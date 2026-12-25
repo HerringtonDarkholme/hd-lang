@@ -1,0 +1,13 @@
+# test: an alias's argument keeps the lifetimes its function types write, where the alias uses it
+# Spec 07 Function Types: fn.type.lifetime.call.written. `Swapped` puts its
+# first argument second, beside one that writes no lifetime.
+struct Point:
+    x: i32
+
+type Reads = fn(&'static Point) -> i32
+type Free = fn(&Point) -> i32
+type Swapped[S, T] = (T, S)
+
+fn local(t: Swapped[Reads, Free]) -> i32:
+    q := Point { x: 1 }
+    (t._0)(&q) + (t._1)(&q) # diagnostic: static-reference-source

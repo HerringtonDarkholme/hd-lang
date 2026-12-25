@@ -27,10 +27,27 @@ pub(crate) struct Root {
     pub facts: InitFacts,
 }
 
+/// Notes the crossing closures of the finished body `b`: the instruction of
+/// each, and whether its marker is `Send`. Cost: the body once for each.
+pub(crate) fn note_roots(cx: &BodyCx<'_>, b: &Body, closures: &[(usize, bool)]) {
+    if closures.is_empty() {
+        return;
+    }
+    let topo = Topology::new(b);
+    let roots: Vec<Root> = (closures.iter())
+        .map(|&(i, send)| Root {
+            node: b.syn[i],
+            send,
+            facts: root_facts(b, &topo, i),
+        })
+        .collect();
+    cx.init.borrow_mut().crossing_roots.extend(roots);
+}
+
 /// The top-level bindings closure `i` of `b` reads, and the functions it
 /// calls, nested closures included. Cost: the body's instructions once,
 /// plus one parent step per closure for each instruction's sub-body.
-pub(crate) fn root_facts(b: &Body, topo: &Topology, i: usize) -> InitFacts {
+fn root_facts(b: &Body, topo: &Topology, i: usize) -> InitFacts {
     let root = b.data[i][0];
     // Each sub-body's parent sub-body, from the closures that make them.
     let mut parent: HashMap<u32, u32> = HashMap::default();
@@ -164,30 +181,46 @@ fn global_holds(
     )
 }
 
+/// The top-level bindings whose type threads may not share
+/// (`fn.crossing.global.send`): it is not `Send` and `Sync`, as the solver
+/// answers them, explicit impls among them (`module.marker.explicit.only`).
+/// None of a runtime module's, whose storage is the instance's own
+/// (`fn.crossing.global.runtime`). Cost: two solver goals for each.
+pub(crate) fn unshared(cx: &BodyCx<'_>) -> HashSet<DefId> {
+    let init = cx.init.borrow();
+    let mut decls_local = crate::value::InlineDecls::default();
+    let decls = cx.decls(&mut decls_local);
+    let (mut memo, global) = Default::default();
+    init.globals
+        .values()
+        .filter(|g| !hd_iface::runtime_module(&cx.names.module_of(g.def)))
+        .filter(|g| {
+            ![cx.names.known.send, cx.names.known.sync]
+                .into_iter()
+                .all(|m| {
+                    m == DefId::NONE || global_holds(cx, &decls, (&mut memo, &global), g.ty, m)
+                })
+        })
+        .map(|g| g.def)
+        .collect()
+}
+
 /// The module's [`Reach`]. A call through a dispatch key reaches the
 /// key's default and the module's implementations of it. Cost: the
 /// module's facts once, and one probe per dispatch key.
 #[must_use]
 pub fn summary(cx: &BodyCx<'_>) -> Reach {
     let init = cx.init.borrow();
-    let send_trait = cx.names.known.send;
-    let mut decls_local = crate::value::InlineDecls::default();
-    let decls = cx.decls(&mut decls_local);
     let hash = |d: DefId| cx.names.path_hash(d);
-    let (mut memo, global) = Default::default();
+    let unshared = unshared(cx);
     // Runtime modules' storage is the instance's own
     // (`fn.crossing.global.runtime`).
     let mut bad: Vec<(Hash128, u8)> = init
         .globals
         .values()
-        .filter(|g| !hd_resolve::runtime_module(&cx.names.module_of(g.def)))
+        .filter(|g| !hd_iface::runtime_module(&cx.names.module_of(g.def)))
         .map(|g| {
-            // `fn.crossing.global.send`: shared by every thread, so `Send`
-            // and `Sync`, as the solver answers them, explicit impls among
-            // them (`module.marker.explicit.only`).
-            let send = [send_trait, cx.names.known.sync].into_iter().all(|m| {
-                m == DefId::NONE || global_holds(cx, &decls, (&mut memo, &global), g.ty, m)
-            });
+            let send = !unshared.contains(&g.def);
             (hash(g.def), u8::from(!g.short) | (u8::from(!send) << 1))
         })
         .filter(|&(_, v)| v != 0)

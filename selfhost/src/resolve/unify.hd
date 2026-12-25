@@ -1,12 +1,13 @@
-## Unification of two implementation heads, as `crates/hd_resolve/src/
-## header.rs`'s `Universe::unify`: first-order unification over the two
-## heads' parameters, with Huet's near-linear class merging and one occurs
+## Unification of two implementation heads, as the Rust checker's
+## `hd_iface::Universe::unify`: first-order unification over the two heads'
+## parameters, with Huet's near-linear class merging and one occurs
 ## check at the end (`trait.overlap.unify`: types are finite), on explicit
 ## stacks. rustc's coherence instantiates both heads with inference
 ## variables; here a parameter is its own variable.
 ##
 ## Cost: near-linear in the distinct types of the two heads.
 use pkg.resolve.names.Names
+use pkg.types.intern.NONE
 use pkg.types.pool.TyData
 
 ## An outer constructor two unifying types share (`HeadKey`): a tag and its
@@ -236,6 +237,32 @@ pub fn unify(names: *mut Names, a: u32, b: u32, oa: u32, ob: u32) -> bool:
     if a == b:
         return true
     Unifier { names, oa, ob }.solve(a, b)
+
+## The target of the head `b` in the first common instance of the two heads,
+## each a target, its trait arguments and the declaration whose parameters it
+## is over; `.None` when they have none. `arity` is the count of `b`'s
+## parameters.
+pub fn common(names: *mut Names, a: &Head, b: &Head, arity: usize) -> u32?:
+    whole := fn(h: &Head) -> u32:
+        list := names.pool.list(&[[h.target]..., names.pool.list_items(h.args)...])
+        names.pool.product(list, NONE)
+    let mut u = Unifier { names, oa: a.def, ob: b.def }
+    if !u.solve(whole(a), whole(b)):
+        return .None
+    let mut args: List[u32] = []
+    for k in 0..arity:
+        args.push(
+            match u.sub.get(&(b.def, u16(k))).copied():
+                .Some(t) => t
+                .None => names.pool.intern_ty(&.Param(b.def, u16(k)))
+        )
+    .Some(names.pool.subst_owner(b.target, b.def, &args))
+
+## The head of an implementation.
+pub struct Head:
+    pub def: u32
+    pub target: u32
+    pub args: u32
 
 tests:
     use pkg.resolve.names.new_names

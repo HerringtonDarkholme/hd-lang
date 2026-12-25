@@ -9,18 +9,19 @@
 ## a segment tree for each binding, and those that a loop or a `match`
 ## brings back out of the instructions' order.
 ##
-## The port answers only whether a conflict exists: the Rust checker takes a
-## body with one, for its message.
-##
 ## Cost: the instructions, each loan's holders and uses, and each access's
-## candidate loans times the nesting depth.
+## candidate loans times the nesting depth. An error costs the nodes of its
+## place and a binary search, for no other is reported inside or around it.
 use std.collections.Set
 use pkg.check.deps.gen.Gen
 use pkg.check.deps.order.Order
 use pkg.check.deps.opaque.opaque_param
 use pkg.check.deps.place.{NOWHERE, Path, is_mut}
 use pkg.check.deps.regions.Solution
+use pkg.check.deps.scope.within
 use pkg.check.deps.stab.{Stab, stab}
+use pkg.check.deps.words.{InCall, Row, Words, source_name}
+use pkg.resolve.src.Src
 use pkg.tir.body.{BARE_LOCAL, Body, PROJ_DEREF, PROJ_KIND, is_const, calls_signature, word}
 use pkg.tir.slots.{Operand, slots, taken}
 use pkg.tir.tag.{COERCE, LOOP, MATCH, READ, REF, STORE}
@@ -147,20 +148,75 @@ pub struct Exclusive['a]:
     # By local: the instructions that read it, and its whole stores.
     reads: List[List[u32]] = []
     sets: List[List[u32]] = []
+    # The closure parameters at a call's lifetime, and the closure's nodes.
+    bound: Map[u32, (u32, u32)] = {}
     # The accesses and loans compared, for cost tests.
     work: *mut usize = box(0)
 
-## Whether the solved body has a conflicting access.
-pub fn conflicts(g: &Gen, sol: &Solution) -> bool:
+# What keeps a loan alive after an access: a local, a value without a name,
+# or nothing.
+enum Holder:
+    Local(l: u32)
+    Value
+    Gone
+
+# The nodes of the errors found, no one inside another.
+struct Marked:
+    src: *Src
+    # Every node inside an error's.
+    inside: Set[u32] = Set::new()
+    # How many errors start at the nodes up to each, as a binary indexed tree.
+    starts: Map[usize, u32] = {}
+
+impl Marked:
+    fn add(&mut self, node: u32) -> void:
+        for n in usize(node)..self.src.end(usize(node)):
+            _ := self.inside.insert(u32(n))
+        let at = usize(node) + 1
+        end := self.src.end(0)
+        while at <= end:
+            self.starts[at] = self.starts.get(&at).copied().unwrap_or(0) + 1
+            at += lowest(at)
+
+    # The errors that start before node `n`.
+    fn before(&self, n: usize) -> u32:
+        let sum: u32 = 0
+        let at = n
+        while at > 0:
+            sum += self.starts.get(&at).copied().unwrap_or(0)
+            at -= lowest(at)
+        sum
+
+    # Whether an error lies at `node` or inside it.
+    fn holds(&self, node: u32) -> bool:
+        n := usize(node)
+        !self.starts.is_empty() && self.before(self.src.end(n)) > self.before(n)
+
+    # Whether an error lies at `node`, inside it or around it.
+    fn meets(&self, node: u32) -> bool:
+        self.inside.contains(&node) || self.holds(node)
+
+# The lowest bit of `n` that is set.
+fn lowest(n: usize) -> usize:
+    n ^ (n & (n - 1))
+
+## The accesses of the solved body that conflict with a reference.
+pub fn conflicts(g: &Gen, sol: &Solution, words: &Words) -> List[Row]:
+    let mut found: List[(u32, string)] = []
     if g.f.places.loan.all(fn(p): p._0 == NONE):
-        return false
-    order := Order::new(g.f.b, g.f.src)
+        return []
+    order := Order::new(g.f.b, g.f.src, g.f.topo)
     let mut x = Exclusive { g, sol, order, users: users(g.f.b) }
     x.note_locals()
+    for (at, nodes) in &g.bound:
+        x.bound[at._0] = *nodes
     sites := x.sites()
-    found := (!sites.is_empty() && x.live_conflict(&sites)) || x.call_conflict()
+    let mut marked = Marked { src: g.f.src }
+    if !sites.is_empty():
+        x.live_conflicts(&sites, &mut marked, words, &mut found)
+    x.call_conflicts(&marked, words, &mut found)
     g.ls.u.work += *x.work
-    found
+    [for (node, message) in found => (node, "conflicting-access", message)]
 
 impl['a] Exclusive['a]:
     fn pool(&self) -> &Pool:
@@ -329,38 +385,73 @@ impl['a] Exclusive['a]:
                 out.push((word(i), place, word(i), .Use))
         out
 
-    # Whether an access changes, moves or, under `&mut`, uses a place while
-    # a holder of a loan of it is used later.
-    fn live_conflict(&self, sites: &List[Site]) -> bool:
+    # The name of the binding whose storage `root` is; `.None` for one
+    # without a name in the source.
+    fn name(&self, root: u32) -> string?:
+        g := self.g
+        if root & BARE_LOCAL == 0:
+            return source_name(g.ls.u.names.text(g.f.b.local_name[usize(root)]))
+        def := root ^ BARE_LOCAL
+        item := g.ls.u.item(def)?
+        source_name(g.ls.u.names.text(item.name))
+
+    # Each access that changes, moves or, under `&mut`, uses a place while a
+    # holder of a loan of it is used later. A move comes first, so its error
+    # says so.
+    fn live_conflicts(
+        &self,
+        sites: &List[Site],
+        marked: &mut Marked,
+        words: &Words,
+        out: &mut List[(u32, string)],
+    ) -> void:
         index := self.index(sites)
         let mut all = self.moves()
         all.extend(self.writes())
         if sites.any(fn(s): s.excl):
             all.extend(self.accesses())
         for touch in &all:
-            if self.g.f.b.syn[usize(touch._0)] == NONE:
+            node := self.g.f.b.syn[usize(touch._0)]
+            if node == NONE || marked.meets(node):
                 continue
             for k in index.candidates(self.g.f.b, &self.order, touch._2, touch._1._0):
-                if self.meets(&sites[usize(k)], touch):
-                    return true
-        false
+                s := &sites[usize(k)]
+                holder := match self.meets(s, touch):
+                    .Local(l) => self.name(l)
+                    .Value => .None
+                    .Gone => continue
+                place := self.name(touch._1._0)
+                message := if touch._3 == .Move:
+                    words.moved_under(place, holder)
+                else:
+                    words.changed_under(place, holder, s.excl)
+                out.push((node, message))
+                marked.add(node)
+                break
 
-    fn meets(&self, s: &Site, touch: &Touch) -> bool:
+    # What keeps a loan of `s` alive past the access `touch` of its place.
+    fn meets(&self, s: &Site, touch: &Touch) -> Holder:
         let (i, place, at, access) = touch
         *self.work += 1
         if s.at == i || (access == .Use && !s.excl) || !self.g.f.places.overlap(s.place, place):
-            return false
+            return .Gone
         order := &self.order
         for (h, other) in &s.holders:
             if !order.hop(s.at, at, h) || order.kills(other, s.at, at):
                 continue
+            # A closure's parameter at a call's lifetime holds its loan until
+            # the call ends, so for the rest of the closure's body
+            # (`fn.closure.lifetime.call.loan`).
+            node := self.g.f.b.syn[usize(touch._0)]
+            if self.bound.get(&h).is_some_and(fn(nodes: &(u32, u32)): within(*nodes, node)):
+                return .Local(h)
             for u in &self.reads[usize(h)]:
                 if order.hop(at, *u, h) && !order.kills(&self.sets[usize(h)], at, *u):
-                    return true
+                    return .Local(h)
         for (v, user) in &s.temps:
             if v != i && order.flows(s.at, v) && order.flows(v, at) && order.before_use(at, user):
-                return true
-        false
+                return .Value
+        .Gone
 
     # Where each loan may be live: the instructions from its `Ref` to the
     # last use of a holder, and the loops and `match`es that hold either.
@@ -387,7 +478,9 @@ impl['a] Exclusive['a]:
                 last = .Some(max(last.unwrap_or(0), user))
             for (h, _) in &s.holders:
                 reads := &self.reads[usize(h)]
-                if !reads.is_empty():
+                if self.bound.contains_key(&h):
+                    last = .Some(NONE)
+                else if !reads.is_empty():
                     last = .Some(max(last.unwrap_or(0), reads[reads.len() - 1]))
                 theirs := match around.get(&h):
                     .Some(known) => *known
@@ -428,9 +521,10 @@ impl['a] Exclusive['a]:
                 c = self.order.parent(c)
         out
 
-    # Whether a call takes `&` of a place that a later argument writes or
-    # moves, or `&mut` of one that another argument uses.
-    fn call_conflict(&self) -> bool:
+    # Each call that takes `&` of a place that a later argument writes or
+    # moves, or `&mut` of one that another argument uses: one error for a
+    # call, and none where one inside it is `marked`.
+    fn call_conflicts(&self, marked: &Marked, words: &Words, out: &mut List[(u32, string)]) -> void:
         g := self.g
         b := g.f.b
         let mut receivers: Map[u32, u32] = {}
@@ -439,8 +533,9 @@ impl['a] Exclusive['a]:
                 receivers[call] = arg
         let mut by_comp: Map[u32, *List[u32]] = {}
         let mut tables: Tables? = .None
+        let mut told: Set[u32] = Set::new()
         for c in 0..b.len():
-            if !calls_signature(b.tags[c]) || b.syn[c] == NONE:
+            if !calls_signature(b.tags[c]) || b.syn[c] == NONE || marked.holds(b.syn[c]):
                 continue
             args := taken(b, c)
             # The loans that the arguments hold, by the binding they are of.
@@ -458,11 +553,12 @@ impl['a] Exclusive['a]:
                     writes.sort_by_key(fn(x: &Touch): x._2)
                     tables = .Some(Tables { writes, moves: self.moves(), touches: self.accesses() })
                 let .Some(t) = &tables else:
-                    return true
+                    break
                 receiver := receivers.get(&word(c)) == .Some(v)
-                if self.argument_conflict(t, &args, *v, word(c), receiver, &held):
-                    return true
-        false
+                let (node, how) = self.argument_conflict(t, &args, *v, word(c), receiver, &held)
+                if node != NONE && told.insert(node):
+                    out.push((node, words.in_call(self.name(place._0), how)))
+                    break
 
     fn held_by(
         &self,
@@ -484,6 +580,8 @@ impl['a] Exclusive['a]:
                         .None => out[root] = [(*u, i)]
         out
 
+    # The node that conflicts with argument `v` of `call`, or `NONE`, and
+    # how it uses the place that the call takes.
     fn argument_conflict(
         &self,
         t: &Tables,
@@ -492,19 +590,19 @@ impl['a] Exclusive['a]:
         call: u32,
         receiver: bool,
         held: &Map[u32, List[(u32, u32)]],
-    ) -> bool:
+    ) -> (u32, InCall):
         g := self.g
         b := g.f.b
         places := &g.f.places
         place := places.loan[usize(v)]
         # A pointer that the callee can only keep lends nothing.
         if self.passed_pointer(v)._1 == place._0 && opaque_param(g.ls.u, b, usize(call), v):
-            return false
+            return (NONE, .Use)
         if !is_mut(self.pool(), b.ty[usize(v)]):
-            return (
-                self.hits(&t.writes, place, v, call, &[])
-                || self.hits(&t.moves, place, v, call, &[])
-            )
+            moved := self.hit(&t.moves, place, v, call, &[])
+            if moved != NONE:
+                return (moved, .Move)
+            return (self.hit(&t.writes, place, v, call, &[]), .Write)
         match held.get(&place._0):
             .Some(list) =>
                 for (u, i) in list:
@@ -514,8 +612,8 @@ impl['a] Exclusive['a]:
                     match g.f.parts.get(&i):
                         .Some((c, part)) if c != call => q = part
                         _ => pass
-                    if u != v && i != v && places.overlap(place, q):
-                        return true
+                    if u != v && i != v && b.syn[usize(u)] != NONE && places.overlap(place, q):
+                        return (b.syn[usize(u)], .Use)
             .None => pass
         # A pointer passed beside a reference into what it points at may be
         # written through (`ref.excl.args.pointer`), but one that the callee
@@ -528,17 +626,20 @@ impl['a] Exclusive['a]:
             for u in args:
                 let (read, root) = self.passed_pointer(*u)
                 if *u != v && root == place._0:
-                    if !opaque_param(g.ls.u, b, usize(call), *u):
-                        return true
-                    kept.push(read)
+                    if opaque_param(g.ls.u, b, usize(call), *u):
+                        kept.push(read)
+                    else if b.syn[usize(*u)] != NONE:
+                        return (b.syn[usize(*u)], .Use)
         if places.is_site(b, self.pool(), &*g.f.src, usize(v)):
-            return self.hits(&t.touches, place, v, call, &kept)
-        false
+            return (self.hit(&t.touches, place, v, call, &kept), .Use)
+        (NONE, .Use)
 
-    # Whether an access of `list`, in the order of its effects, overlaps
-    # `place` between the instructions `lo` and `hi`, but for those that
-    # the instructions `but` make.
-    fn hits(&self, list: &List[Touch], place: Path, lo: u32, hi: u32, but: &List[u32]) -> bool:
+    # The node of the first access of `list`, which is in the order of the
+    # effects, that overlaps `place` between the instructions `lo` and `hi`,
+    # but for those that the instructions `but` make; or `NONE`. An access
+    # that no syntax makes is where its effect happens.
+    fn hit(&self, list: &List[Touch], place: Path, lo: u32, hi: u32, but: &List[u32]) -> u32:
+        syn := &self.g.f.b.syn
         let k: usize = 0
         let end = list.len()
         while k < end:
@@ -547,12 +648,19 @@ impl['a] Exclusive['a]:
                 k = mid + 1
             else:
                 end = mid
+        let first = NONE
+        let out = NONE
         while k < list.len() && list[k]._2 < hi:
             *self.work += 1
-            if self.g.f.places.overlap(place, list[k]._1) && !but.contains(&list[k]._0):
-                return true
+            let (i, path, at, _) = &list[k]
             k += 1
-        false
+            if first <= i || !self.g.f.places.overlap(place, path) || but.contains(&i):
+                continue
+            node := if syn[usize(i)] != NONE: syn[usize(i)] else: syn[usize(at)]
+            if node != NONE:
+                first = i
+                out = node
+        out
 
     # The read of the whole pointer that argument `u` passes, and the binding
     # it reads, or `NONE`.

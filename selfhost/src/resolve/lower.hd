@@ -1,18 +1,16 @@
 ## Written types lowered to pool types: names, arguments, aliases, rows,
-## lifetimes and generic parameter lists, as
-## `crates/hd_resolve/src/written.rs` and the type half of
-## `crates/hd_resolve/src/lower.rs`.
+## lifetimes and generic parameter lists, as `crates/hd_iface/src/written.rs`
+## lowers those a body writes.
 ##
 ## rustc splits this between late resolution and `HirTyLowerer`; as in Go's
 ## types2 `typexpr.go`, one walk here resolves a name, lowers its
-## arguments by the kind of each slot and applies the constructor. Where
-## the Rust code takes a `Scope` trait shared with body lowering, these
-## functions take the header's [`Lower`]; the walk recurses per written
-## type nesting, which the parser bounds (`grammar.limit.nesting`).
+## arguments by the kind of each slot and applies the constructor. The walk
+## recurses per written type nesting, which the parser bounds (`grammar.limit.nesting`).
 ##
 ## Cost: each function is linear in its written names and arguments, plus
 ## one probe per name; a walk over a lowered type visits each distinct
 ## node once.
+use pkg.resolve.fn_written.all_zero
 use pkg.resolve.assoc.{
     TraitUse,
     TraitView,
@@ -34,10 +32,12 @@ use pkg.resolve.scope.{ITEM, MODULE as MODULE_BINDING}
 use pkg.resolve.show.show_ty
 use pkg.resolve.src.{Span, is_type}
 use pkg.resolve.state.{
+    HOLES,
     AliasBody,
     ConstEntry,
     FN_PARAMS,
     GENERIC_PARAMS,
+    Gen,
     Lower,
     NameEntry,
     Param,
@@ -64,6 +64,7 @@ use pkg.syntax.kind.{
     IMPL_DECL,
     IMPL_TYPE,
     LIFETIME_PARAMETER,
+    INFER_TYPE,
     NAMED_TYPE,
     OPTIONAL_TYPE,
     PAREN_TYPE,
@@ -159,6 +160,8 @@ pub struct Args:
     ## Associated-type bindings (`dyn Supplier[Item = i32]`).
     pub bindings: List[(u32, u32)] = []
     pub row: u32? = .None
+    ## The node of each of `tys`.
+    pub nodes: List[usize] = []
 
 ## The trait a trait-value type names.
 pub fn trait_of(l: &Lower, t: u32) -> u32?:
@@ -381,24 +384,30 @@ fn head(l: &mut Lower, n: usize, segs: &Segs) -> NameOf:
     if l.is_outer(sym):
         outer_not_taken(l, first, span)
         return .Poison
+    report_unknown_type(l, first, ft, span, false)
+    .Poison
+
+## Reports that nothing declares the type `first`, which the token `ft`
+## writes, with the module to import it from or the type that it misspells: a
+## struct for a literal (`made`), as no other type's name starts one.
+pub fn report_unknown_type(l: &mut Lower, first: string, ft: u32, span: Span, made: bool) -> void:
     hint := l.import_hint(first)
     let best: string? = .None
     let numeric = ""
     if hint.text.is_empty():
-        best = type_typo(l, first)
+        best = type_typo(l, first, made)
         numeric = numeric_type_hint(first)
     l.error("unknown-type", span, "no type named `$first`${hint.text}${did_you_mean(best)}$numeric")
     hint.add_fix(l.src, &mut l.diags)
     match best:
         .Some(b) => l.diags.add_fix("write `$b`", true, l.src.token_span(ft), b)
         .None => pass
-    .Poison
 
 # The type a misspelt `name` most likely meant (#2332): a struct, enum,
 # alias or newtype in scope, a type parameter, or a builtin type. A near
 # candidate is looked up in the scope, which notes it (#248). One pass
 # over the names in scope, on an error only.
-fn type_typo(l: &mut Lower, name: string) -> string?:
+fn type_typo(l: &mut Lower, name: string, made: bool) -> string?:
     let mut params: Map[string, bool] = {}
     for p in &l.gn.tys.items:
         params[l.names.text(p.name)] = true
@@ -415,18 +424,27 @@ fn type_typo(l: &mut Lower, name: string) -> string?:
     ranked := near(name, &candidates)
     let mut accepted: List[bool] = []
     for (_, c) in &ranked:
-        accepted.push(names_type(l, c) || params.contains_key(&c) || builtin_ty(c).is_some())
+        accepted.push(
+            if made:
+                kind_named(l, c) == .Some(STRUCT)
+            else:
+                names_type(l, c) || params.contains_key(&c) || builtin_ty(c).is_some()
+        )
     best_of(&ranked, &accepted)
 
 # Whether `name` reaches a struct, enum, alias or newtype here.
 fn names_type(l: &mut Lower, name: string) -> bool:
-    let kind: u8? = match l.locals.at(l.names.sym(name), l.at):
+    kind := kind_named(l, name)
+    kind == .Some(STRUCT) || kind == .Some(ENUM) || kind == .Some(ALIAS) || kind == .Some(NEWTYPE)
+
+# The kind of the declaration that `name` reaches here.
+fn kind_named(l: &mut Lower, name: string) -> u8?:
+    match l.locals.at(l.names.sym(name), l.at):
         .Some((_, k)) => .Some(k)
         .None =>
             match l.scope_def(name):
                 .Some(d) => l.u.kind_of(d)
                 .None => .None
-    kind == .Some(STRUCT) || kind == .Some(ENUM) || kind == .Some(ALIAS) || kind == .Some(NEWTYPE)
 
 fn slot_at(l: &mut Lower, def: u32, position: usize) -> Slot:
     match l.u.slot(def, position):
@@ -513,6 +531,7 @@ pub fn args_of(l: &mut Lower, n: usize, def: u32) -> Args:
                 else:
                     t = ty(l, a)
         out.tys.push(t)
+        out.nodes.push(a)
         if position == 1:
             lane_count(l, def, t, n, a)
     out
@@ -538,9 +557,9 @@ fn bare_in_row_slot(l: &mut Lower, n: usize, def: u32, position: usize) -> void:
 pub fn before(s: Span) -> Span:
     Span { file: s.file, lo: s.lo, hi: s.lo }
 
-# `types.simd.lane-count`: `N` of `Simd[T, N]` and `Mask[T, N]`, written
-# at `a` in `n`, is a power of two from 1 to 64.
-fn lane_count(l: &mut Lower, def: u32, t: u32, n: usize, a: usize) -> void:
+## `types.simd.lane-count`: `N` of `Simd[T, N]` and `Mask[T, N]`, written
+## at `a` in `n`, is a power of two from 1 to 64.
+pub fn lane_count(l: &mut Lower, def: u32, t: u32, n: usize, a: usize) -> void:
     if def != l.names.known.simd && def != l.names.known.mask:
         return
     match l.names.pool.get(t):
@@ -554,20 +573,23 @@ fn lane_count(l: &mut Lower, def: u32, t: u32, n: usize, a: usize) -> void:
                 )
         _ => pass
 
-# An argument in a const slot of declared type `want`
-# (`types.generic.const.argument`): a bare const parameter is its own
-# type, and a closed const expression its evaluated value
-# (`types.generic.const.evaluate`). A bare type or row parameter is a
-# kind error.
-fn const_arg(l: &mut Lower, argument: usize, want: u8?) -> u32:
+## An argument in a const slot of declared type `want`
+## (`types.generic.const.argument`): a bare const parameter is its own
+## type, and a closed const expression its evaluated value
+## (`types.generic.const.evaluate`). A bare type or row parameter is a
+## kind error.
+pub fn const_arg(l: &mut Lower, argument: usize, want: u8?) -> u32:
     span := l.src.span(argument)
     if l.src.kind(argument) == NAMED_TYPE:
         segs := segments(l, argument)
         if segs.len() == 1:
             let (name, token) = segs[0]
-            kind := match param_named(l, l.sym(token)):
+            sym := l.sym(token)
+            kind := match param_named(l, sym):
                 .Some(.Type(_)) => "type"
                 .Some(.Row) => "row"
+                # Its declaration has the error.
+                .Some(.Const(_, _, .None)) => return POISON
                 _ => ""
             if !kind.is_empty():
                 l.error(
@@ -606,46 +628,57 @@ fn const_arg(l: &mut Lower, argument: usize, want: u8?) -> u32:
             l.error(e.code, span, e.message)
             POISON
 
-# The parameter `name` around a local declaration, as in scope here.
-fn outer_arg(l: &Lower, name: u32) -> u32?:
-    match l.gn.ty_named(name):
+# The parameter `name` around a local declaration, as in the scope `gn`.
+fn outer_arg(names: *mut Names, gn: &Gen, name: u32) -> u32?:
+    match gn.ty_named(name):
         .Some(t) => return .Some(t)
         .None => pass
-    if l.gn.self_ty.is_some() && l.names.text(name) == "Self":
+    if gn.self_ty.is_some() && names.text(name) == "Self":
         # The enclosing trait's `Self`, in its own body.
-        return l.gn.self_ty
-    match l.gn.consts.last_index(name):
+        return gn.self_ty
+    match gn.consts.last_index(name):
         .Some(i) =>
-            c := l.gn.consts.items[i]
-            return .Some(l.names.pool.intern_ty(&.Param(c.owner, c.index)))
+            c := gn.consts.items[i]
+            return .Some(names.pool.intern_ty(&.Param(c.owner, c.index)))
         .None => pass
-    i := l.gn.rows.last_index(name)?
-    r := l.gn.rows.items[i]
-    .Some(l.names.pool.generic_param(r.owner, r.index, true))
+    i := gn.rows.last_index(name)?
+    r := gn.rows.items[i]
+    .Some(names.pool.generic_param(r.owner, r.index, true))
 
-# `args` written for `def`, after the type, const and row parameters it
-# takes from around it (`names.local-type.refs`), each the one of the same
-# name in scope here. One not in scope is an enclosing parameter a local
-# impl does not take (`names.local-type.refs.impl`).
-fn with_outer_args(l: &mut Lower, def: u32, args: &List[u32], span: Span) -> List[u32]:
-    let .Some(gs) = l.u.generics_of(def) else:
-        return args.clone()
+## The type, const and row parameters that the declaration `def` with the
+## parameters `gs` takes from around it (`names.local-type.refs`), each the
+## one of the same name in the scope `gn`; and the error of the first that is
+## not in scope, an enclosing parameter that a local implementation does not
+## take (`names.local-type.refs.impl`).
+pub fn outer_args(
+    names: *mut Names,
+    gn: &Gen,
+    def: u32,
+    gs: &List[Generic],
+) -> (List[u32], string?):
     let mut out: List[u32] = []
-    let reported = false
+    let missing: string? = .None
     for g in gs.iter():
         if !g.outer:
             break
-        t := outer_arg(l, g.name)
-        if t.is_none() && !reported:
-            owner := l.names.display_name(def)
-            name := l.names.text(g.name)
-            l.error(
-                "local-impl-outer-parameter",
-                span,
+        t := outer_arg(names, gn, g.name)
+        if t.is_none() && missing.is_none():
+            owner := names.display_name(def)
+            name := names.text(g.name)
+            missing = .Some(
                 "`$owner` takes the enclosing parameter `$name`, which this local impl does not take; $ONLY_THROUGH",
             )
-            reported = true
         out.push(t.unwrap_or(POISON))
+    (out, missing)
+
+# `args` written for `def`, after the parameters it takes from around it.
+fn with_outer_args(l: &mut Lower, def: u32, args: &List[u32], span: Span) -> List[u32]:
+    let .Some(gs) = l.u.generics_of(def) else:
+        return args.clone()
+    let (taken, missing) = outer_args(l.names, &l.gn, def, &*gs)
+    for message in missing:
+        l.error("local-impl-outer-parameter", span, message)
+    let mut out = taken
     out.extend(args.clone())
     out
 
@@ -734,7 +767,7 @@ fn apply(l: &mut Lower, def: u32, kind: u8, args: &Args, n: usize, referent: boo
     written := args.tys.len()
     full := with_outer_args(l, def, &args.tys, span)
     taken := full.len() - written
-    let filled = full
+    let mut filled = full
     # A declaration whose parameters are unknown is broken: its arguments
     # stay as written.
     match l.u.generics_of(def):
@@ -753,7 +786,9 @@ fn apply(l: &mut Lower, def: u32, kind: u8, args: &Args, n: usize, referent: boo
             owner := if kind == ALIAS: l.names.known.alias_params else: def
             filled = fill_type_args(l.names, owner, gs, &filled)
             for k in filled.len()..gs.len():
-                if gs[k].default.is_none():
+                if l.infers:
+                    filled.push(l.hole())
+                else if gs[k].default.is_none():
                     param := l.names.text(gs[k].name)
                     l.error(
                         "partial-generic-arguments",
@@ -763,7 +798,7 @@ fn apply(l: &mut Lower, def: u32, kind: u8, args: &Args, n: usize, referent: boo
                     return POISON
         .None => pass
     if kind == ALIAS:
-        record_alias_use(l, def, &filled)
+        record_alias_use(l, def, &filled, args, n)
         t := expand_alias(l, def, &filled, span)
         # A row alias is row-kinded (`req.row.alias.type-or-key`).
         match l.names.pool.get(t):
@@ -779,8 +814,79 @@ fn apply(l: &mut Lower, def: u32, kind: u8, args: &Args, n: usize, referent: boo
     # (`grammar.type.row-argument.kind`).
     if row_in_type_slot(l, def, &filled, span):
         return POISON
+    note_bounds(l, def, .None, &filled, args, n)
     list := l.names.pool.list(&filled)
     l.names.pool.intern_ty(&.Adt(.Declared(def), list))
+
+# Keeps for the body each argument `all` of `def`, written as `args` in the
+# use `n`, with each bound of its parameter (`Ck::check_written_bounds`).
+# `self_ty` is there when `def` is a trait.
+fn note_bounds(
+    l: &mut Lower,
+    def: u32,
+    self_ty: u32?,
+    all: &List[u32],
+    args: &Args,
+    n: usize,
+) -> void:
+    if l.bounded.is_none():
+        return
+    let .Some(gs) = l.u.generics_of(def) else:
+        return
+    note_goals(l, gs, &bound_goals(l.names, def, gs, self_ty, all), args, n)
+
+# Keeps `goals`, each at the node its argument is written at. The arguments
+# from around a local declaration come first, and no node writes them.
+fn note_goals(
+    l: &mut Lower,
+    gs: &List[Generic],
+    goals: &List[(usize, u32, u32)],
+    args: &Args,
+    n: usize,
+) -> void:
+    outer := gs.iter().filter(fn(g): g.outer).count()
+    let .Some(out) = &mut l.bounded else:
+        return
+    for (k, t, bound) in goals:
+        let at: usize? = if k < outer: .None else: args.nodes.get(k - outer)
+        out.push((at.unwrap_or(n), t, bound))
+
+## Each argument `args` of a use of `def`, whose parameters `gs` are, with each
+## bound of its parameter, and the parameter's index. `self_ty` is there when
+## `def` is a trait: its parameter 0 is `Self`. An argument that is its
+## parameter's default asks nothing: the declaration answered for it
+## (`types.generic.default.bound`).
+pub fn bound_goals(
+    names: *mut Names,
+    def: u32,
+    gs: &List[Generic],
+    self_ty: u32?,
+    args: &List[u32],
+) -> List[(usize, u32, u32)]:
+    let mut out: List[(usize, u32, u32)] = []
+    pool := &mut names.pool
+    for i in 0..gs.len():
+        if i >= args.len():
+            break
+        g := &gs[i]
+        if g.bounds.is_empty():
+            continue
+        let own: u32? = .None
+        for d in g.default:
+            own = .Some(
+                match self_ty:
+                    .Some(s) => pool.subst_trait_params(d, def, .Some(s), args)
+                    .None => pool.subst_owner(d, def, args)
+            )
+        if own == .Some(args[i]):
+            continue
+        for b in &g.bounds:
+            bound := match self_ty:
+                .Some(s) => pool.subst_trait_params(*b, def, .Some(s), args)
+                .None => pool.subst_owner(*b, def, args)
+            if pool.trait_value(bound).is_some():
+                out.push((i, args[i], bound))
+    out
 
 # `grammar.type.row-argument.kind`: reports a row among `args` that fills
 # a type parameter of `def`. The other way round, a type in a row slot, is
@@ -817,6 +923,27 @@ pub fn trait_value(l: &mut Lower, n: usize, self_ty: u32?) -> u32?:
     found := find_path(l, &segs, l.src.span(n))
     trait_value_from(l, n, &segs, self_ty, found)
 
+## [`trait_value`] of the one key that a body names at `n`, which no row alias
+## is (`req.row.alias.type-or-key`).
+pub fn key_value(l: &mut Lower, n: usize) -> u32?:
+    segs := segments(l, n)
+    if !segs.is_empty() && l.is_poisoned(l.sym(segs[0]._1)):
+        return .None
+    span := l.src.span(n)
+    found := find_path(l, &segs, span)
+    match found:
+        .Item(def, ALIAS) =>
+            body := l.u.alias_body(def).map(fn(a): a.body).unwrap_or(POISON)
+            match l.names.pool.get(body):
+                .Row(_) =>
+                    name := [for (part, _) in &segs => part].join(".")
+                    says := "`$name` is a row alias, not a type or one key: write it in a row after `\$`, as in `\$ $name`"
+                    l.error("generic-kind-mismatch", span, says)
+                    return .None
+                _ => pass
+        _ => pass
+    trait_value_from(l, n, &segs, .None, found)
+
 ## [`trait_value`] once its name has resolved to `found`.
 pub fn trait_value_from(l: &mut Lower, n: usize, segs: &Segs, self_ty: u32?, found: Found) -> u32?:
     span := l.src.span(n)
@@ -826,7 +953,11 @@ pub fn trait_value_from(l: &mut Lower, n: usize, segs: &Segs, self_ty: u32?, fou
     let (def, kind) = trait_found(l, segs, span, found, false)?
     args := args_of(l, n, def)
     _ := lifetime_args(l, n, def, kind)
-    apply_trait(l, def, &args, self_ty, span)
+    t := apply_trait(l, def, &args, self_ty, span)?
+    if l.bounded.is_some():
+        for (_, all) in l.names.pool.trait_value(t):
+            note_bounds(l, def, self_ty.or(.Some(t)), &l.names.pool.list_items(all), &args, n)
+    .Some(t)
 
 # A trait `def` applied to its written `args` where a trait goes: no more
 # than it takes (`types.generic.too-long`), each of its kind, after the
@@ -913,6 +1044,9 @@ pub fn row_of(l: &mut Lower, node: usize?) -> u32:
         match trait_value_from(l, c, &segs, .None, found):
             .Some(t) =>
                 require_complete(l, t, l.src.span(c))
+                if l.bounded.is_some() && rejects_key(l, t, c):
+                    data.keys.push(POISON)
+                    continue
                 data.keys.push(with_super_bindings(l.names, l.u, t))
             .None =>
                 # A key that names no trait is reported; the poison key
@@ -922,6 +1056,18 @@ pub fn row_of(l: &mut Lower, node: usize?) -> u32:
                     poisoned = true
                     data.keys.push(POISON)
     l.names.pool.row(&data)
+
+## Reports the key `t`, written at `n` in a body, that is `Inspectable` or
+## extends it (`req.key.inspectable.error`); whether it is. A header's keys
+## are judged with its types (`pkg.check.written`).
+pub fn rejects_key(l: &mut Lower, t: u32, n: usize) -> bool:
+    let .Some(def) = trait_of(l, t) else:
+        return false
+    if !l.u.trait_implies(def, l.names.known.inspectable):
+        return false
+    message := "${show_ty(l.names, t)} is `Inspectable` or extends it, so it cannot be a requirement key"
+    l.error("inspectable-requirement", l.src.span(n), message)
+    true
 
 # `req.row.param.unmarked`: a type-kinded parameter written in a row.
 # Reports whether `name` is such a parameter.
@@ -938,17 +1084,19 @@ fn type_param_in_row(l: &mut Lower, c: usize, name: string, sym: u32) -> bool:
                 )
             return true
         .None => pass
+    message := "`$name` is a type parameter used in a row: declare it as `\$$name`"
     let .Some(i) = l.gn.decls.last_index(sym) else:
-        return false
+        # A parameter of the body around a local function, whose declaration is
+        # another's to change.
+        if l.gn.tys.last_index(sym).is_none():
+            return false
+        l.error("generic-kind-mismatch", l.src.span(c), message)
+        return true
     decl := l.gn.decls.items[i].span
     if l.kind_reported.contains_key(&decl.lo):
         return true
     l.kind_reported[decl.lo] = true
-    l.error(
-        "generic-kind-mismatch",
-        l.src.span(c),
-        "`$name` is a type parameter used in a row: declare it as `\$$name`",
-    )
+    l.error("generic-kind-mismatch", l.src.span(c), message)
     l.diags.add_fix("declare `$name` as a row parameter", true, before(decl), "\$")
     true
 
@@ -990,16 +1138,17 @@ fn expand_alias(l: &mut Lower, def: u32, args: &List[u32], span: Span) -> u32:
 # Keeps `def[args]` for stage B when `def` bounds a parameter, as
 # expansion leaves no trace of it (`trait.bound.unsatisfied`): one push per
 # use, O(the alias's parameters and bounds) to substitute.
-fn record_alias_use(l: &mut Lower, def: u32, args: &List[u32]) -> void:
+fn record_alias_use(l: &mut Lower, def: u32, args: &List[u32], written: &Args, n: usize) -> void:
     item := l.u.use_item
-    # Types lowered outside an item's header belong to no item's check.
-    if item == NONE:
+    # Types lowered outside an item's header belong to no item's check, but
+    # for those of a body.
+    if item == NONE && l.bounded.is_none():
         return
     let .Some(gs) = l.u.generics_of(def) else:
         return
     # Each non-default argument with each of its parameter's bounds, the
     # arguments substituted by position (`types.generic.default.bound`).
-    let mut goals: List[(u16, u32, u32)] = []
+    let mut goals: List[(usize, u32, u32)] = []
     for i in 0..gs.len():
         g := &gs[i]
         if g.row || g.bounds.is_empty() || i >= args.len():
@@ -1010,14 +1159,18 @@ fn record_alias_use(l: &mut Lower, def: u32, args: &List[u32]) -> void:
                     continue
             .None => pass
         for b in &g.bounds:
-            goals.push((u16(i), args[i], instantiate_alias(l.names, *b, args)))
+            goals.push((i, args[i], instantiate_alias(l.names, *b, args)))
     if goals.is_empty():
+        return
+    if l.bounded.is_some():
+        note_goals(l, gs, &goals, written, n)
         return
     if !l.u.alias_uses.contains_key(&item):
         l.u.alias_uses[item] = []
     slot := l.u.use_slot
     match l.u.alias_uses.get_mut(&item):
-        .Some(uses) => uses.push(AliasUse { slot, goals })
+        .Some(uses) =>
+            uses.push(AliasUse { slot, goals: [for (k, t, bound) in goals => (u16(k), t, bound)] })
         .None => pass
 
 # `Self` in a local declaration with none of its own: the target of the
@@ -1053,6 +1206,7 @@ fn named(l: &mut Lower, n: usize, referent: bool) -> u32:
         .Ty(t) => return t
         .Poison => return POISON
     from := l.slot_count()
+    fn_from := l.fn_written.len()
     # An opaque type in a type argument of a list, a map or a trait, where
     # no local reference may be, borrows nothing
     # (`types.opaque.borrows.position`).
@@ -1092,6 +1246,12 @@ fn named(l: &mut Lower, n: usize, referent: bool) -> u32:
         )
     t := apply(l, def, kind, &args, n, referent)
     given := lifetime_args(l, n, def, kind)
+    if kind == ALIAS:
+        # The arguments' own slots, before the alias's take their place.
+        written := match (&l.slots, from):
+            (.Some(slots), .Some(at)) => slots.slice(at, slots.len())
+            _ => []
+        place_alias_fns(l, def, &args.tys, &written, &given, fn_from, t)
     match from:
         .Some(at) =>
             placed := match &arg_slots:
@@ -1143,6 +1303,7 @@ fn slot_items(
     while true:
         let .Some((n, entered)) = stack.pop() else:
             break
+        names.work += 1
         if done.contains_key(&n):
             continue
         if !holds_slots(names, n):
@@ -1183,6 +1344,7 @@ pub fn borrowing_opaques(names: *mut Names, t: u32) -> usize:
     while true:
         let .Some((n, entered)) = stack.pop() else:
             break
+        names.work += 1
         if done.contains_key(&n):
             continue
         if !holds_slots(names, n):
@@ -1290,6 +1452,153 @@ fn place_alias_slots(
             true
         .None => false
 
+# Puts the lifetimes that the function types of an alias's body and of its
+# arguments write where the type it expands to has them, in place of the
+# arguments' own since `before` (`fn.type.lifetime.call.written`).
+fn place_alias_fns(
+    l: &mut Lower,
+    def: u32,
+    args: &List[u32],
+    written: &List[u16],
+    given: &List[u16],
+    before: usize,
+    expanded: u32,
+) -> void:
+    recorded := l.fn_written.since(before)
+    l.fn_written.truncate(before)
+    want := l.names.pool.fn_written_slots(expanded)
+    if want == 0:
+        return
+    let .Some(a) = l.u.alias_body(def) else:
+        return
+    let .Some(gs) = l.u.generics_of(def) else:
+        return
+    if a.fn_lifetimes.is_empty() && all_zero(&recorded) && all_zero(written):
+        return
+    owner := l.names.known.alias_params
+    # Each parameter's argument: its reference slots, which a function type
+    # over the parameter has as its own, and its function types'.
+    let mut parts: List[(List[u16], List[u16])] = []
+    let mut refs: List[bool] = []
+    let mut fns: List[bool] = []
+    let at: usize = 0
+    let fn_at: usize = 0
+    k_types := fill_type_args(l.names, owner, gs, args)
+    for k in 0..k_types.len():
+        n := l.names.pool.ref_slots(k_types[k])
+        m := l.names.pool.fn_written_slots(k_types[k])
+        given_here := k < args.len()
+        parts.push(
+            (
+                if given_here: window(written, at, n) else: zeros(n),
+                if given_here: window(&recorded, fn_at, m) else: zeros(m)
+            )
+        )
+        at += n
+        fn_at += m
+        refs.push(n != 0)
+        fns.push(m != 0)
+    let .Some(items) = fn_slot_items(l.names, a.body, want, owner, &refs, &fns) else:
+        return
+    let declared: usize = 0
+    let mut out: List[u16] = []
+    for item in &items:
+        match item:
+            .Refs(k) => out.extend(parts[usize(k)]._0.clone())
+            .Fns(k) => out.extend(parts[usize(k)]._1.clone())
+            .Own =>
+                lifetime := if declared < a.fn_lifetimes.len(): a.fn_lifetimes[declared] else: 0
+                declared += 1
+                out.push(alias_lifetime(lifetime, given))
+    if out.len() == want:
+        l.fn_written.extend(&out)
+
+# A slot of an alias's body as its use has it: `lifetime` itself where it is
+# `'static`, or the one `given` for the parameter it names.
+fn alias_lifetime(lifetime: u16, given: &List[u16]) -> u16:
+    if lifetime == STATIC_LIFETIME:
+        lifetime
+    else if lifetime > 0 && usize(lifetime) <= given.len():
+        given[usize(lifetime) - 1]
+    else:
+        0
+
+fn zeros(n: usize) -> List[u16]:
+    [for _ in 0..n => 0u16]
+
+# The `n` entries of `v` from `at` on, with zeros past its end.
+fn window(v: &List[u16], at: usize, n: usize) -> List[u16]:
+    [for k in at..at + n => if k < v.len(): v[k] else: 0]
+
+# What gives a type's written slots, in `Pool.fn_written_slots` order: the
+# reference slots of a parameter in a function type, those of the function
+# types in a parameter, or one slot of the type's own.
+@derive(Clone)
+enum FnItem:
+    Refs(param: u32)
+    Fns(param: u32)
+    Own
+
+# The items `t`'s function types meet, in `Pool.fn_written_slots` order;
+# `.None` past `cap` of them. `refs` and `fns` hold the parameters of `owner`
+# whose arguments have slots of each kind. Folds each distinct node once, as
+# [`slot_items`] does.
+fn fn_slot_items(
+    names: *mut Names,
+    t: u32,
+    cap: usize,
+    owner: u32,
+    refs: &List[bool],
+    fns: &List[bool],
+) -> List[FnItem]?:
+    let mut done: Map[u32, List[FnItem]] = {}
+    let mut stack: List[(u32, bool)] = [(t, false)]
+    while true:
+        let .Some((n, entered)) = stack.pop() else:
+            break
+        names.work += 1
+        if done.contains_key(&n):
+            continue
+        d := names.pool.get(n)
+        parts := fn_parts(names, &d)
+        if !entered && !parts.is_empty():
+            stack.push((n, true))
+            for p in &parts:
+                stack.push((*p, false))
+            continue
+        let mut v: List[FnItem] = []
+        for p in &parts:
+            items := done[p].clone()
+            if v.len() + items.len() > cap:
+                return .None
+            v.extend(items)
+        match &d:
+            .Param(o, index) =>
+                if o == owner && usize(index) < fns.len() && fns[usize(index)]:
+                    v.push(.Fns(u32(index)))
+            .Fn(_, _, _, _, _, _) =>
+                for p in &parts:
+                    let .Some(own) = slot_items(names, *p, cap, owner, refs, true) else:
+                        return .None
+                    for item in &own:
+                        v.push(if *item == REF_ITEM: .Own else: .Refs(*item))
+            _ => pass
+        if v.len() > cap:
+            return .None
+        done[n] = v
+    done.remove(&t)
+
+# The parts of `t` whose function types are among its written slots, in
+# order (`Pool.slots_of_data`).
+fn fn_parts(names: *mut Names, d: &TyData) -> List[u32]:
+    match d:
+        .Fn(params, result, _, _, _, _) =>
+            let mut parts = names.pool.list_items(params)
+            parts.push(result)
+            parts
+        .Adt(.Sum, _) => []
+        _ => slot_parts(names, d)
+
 # Lines the slots recorded since `before` up with the reference slots of
 # `t`, lowered from `n`. Where they differ (a type alias, a counted
 # reference), a written lifetime cannot be placed and is not checked yet; a
@@ -1323,7 +1632,7 @@ fn unplaced_slots(l: &mut Lower, n: usize, before: usize) -> void:
         .None => return
     # A field's unplaced lifetime is unknown, and its reads conservative
     # (`ref.lifetime.struct.read`).
-    if written && !l.in_field:
+    if written && !l.in_field && !l.in_newtype:
         l.error("references-not-yet-checked", l.src.span(n), "a lifetime here is not checked yet")
 
 # --- Lifetimes ---
@@ -1581,6 +1890,7 @@ pub fn is_inputs_tuple(l: &Lower, t: u32) -> bool:
         .Adt(.Product(_), _) => true
         .Poison => true
         .Infer(_) => true
+        .Param(owner, _) if owner == HOLES => true
         .Param(_, _) =>
             let .Some(i) = l.gn.tys.of_ty_index(t) else:
                 return false
@@ -1611,13 +1921,38 @@ pub fn ty(l: &mut Lower, n: usize) -> u32:
 ## implementation target; it is never a sized value type in its own right.
 pub fn ty_at(l: &mut Lower, n: usize, referent: bool) -> u32:
     k := l.src.kind(n)
+    if k == INFER_TYPE && l.holes.is_some():
+        return l.hole()
     if k < NAMED_TYPE || k > REST_TYPE:
         return VOID
     from := l.slot_count()
-    t := form(l, n, k, referent)
-    match from:
-        .Some(at) => place_slots(l, n, at, t, false)
-        .None => pass
+    # `T??` is one node in another, for as many marks as
+    # `grammar.limit.chain` allows, so they are kept in a list.
+    let mut marks: List[usize] = []
+    let at = n
+    while l.src.kind(at) == OPTIONAL_TYPE:
+        marks.push(at)
+        let .Some(inner) = l.src.type_child(at) else:
+            break
+        at = inner
+    fn_from := l.fn_written.len()
+    if marks.is_empty():
+        t := form(l, n, k, referent)
+        l.fn_written.settle(fn_from, l.names.pool.fn_written_slots(t))
+        match from:
+            .Some(slot) => place_slots(l, n, slot, t, false)
+            .None => pass
+        l.fn_written.settle(fn_from, l.names.pool.fn_written_slots(t))
+        return t
+    let t = if l.src.kind(at) == OPTIONAL_TYPE: VOID else: ty_at(l, at, false)
+    while true:
+        let .Some(mark) = marks.pop() else:
+            break
+        t = l.names.pool.applied(l.names.known.option, t)
+        match from:
+            .Some(slot) => place_slots(l, mark, slot, t, false)
+            .None => pass
+    l.fn_written.settle(fn_from, l.names.pool.fn_written_slots(t))
     t
 
 # A child of a type form, where `role` says what it names.
@@ -1640,9 +1975,6 @@ fn form(l: &mut Lower, n: usize, k: u16, referent: bool) -> u32:
         return ref_form(l, n)
     if k == FUNCTION_TYPE:
         return function_form(l, n)
-    if k == OPTIONAL_TYPE:
-        t := first_ty(l, n, AS_TYPE)
-        return l.names.pool.applied(l.names.known.option, t)
     if k == PAREN_TYPE:
         return first_ty(l, n, if referent: AS_REFERENT else: AS_TYPE)
     if k == UNION_TYPE:
@@ -1737,7 +2069,9 @@ fn function_form(l: &mut Lower, n: usize) -> u32:
     outer := replace(&mut l.slots, .Some([]))
     held := replace(&mut l.held, .None)
     in_field := l.in_field
+    in_newtype := l.in_newtype
     l.in_field = false
+    l.in_newtype = false
     arrow := l.src.direct_token(n, ARROW)
     suspends := l.src.direct_token(n, BANG).is_some()
     let mut params: List[u32] = []
@@ -1748,7 +2082,10 @@ fn function_form(l: &mut Lower, n: usize) -> u32:
     for c in l.src.type_children(n):
         k := l.src.kind(c)
         if k == REQUIREMENT_ROW:
+            # A row's keys are not among the type's written slots.
+            recorded := l.fn_written.len()
             row = row_of(l, .Some(c))
+            l.fn_written.truncate(recorded)
             continue
         t := child_ty(l, c, AS_TYPE)
         let after = false
@@ -1774,6 +2111,7 @@ fn function_form(l: &mut Lower, n: usize) -> u32:
     slots := replace(&mut l.slots, outer).unwrap_or([])
     l.held = held
     l.in_field = in_field
+    l.in_newtype = in_newtype
     list := l.names.pool.list(&params)
     # Interning a tuple's inputs may change the list's shape: count over
     # what is interned.
@@ -1794,7 +2132,7 @@ fn function_form(l: &mut Lower, n: usize) -> u32:
     for k in ins..own.len():
         if own[k] == 0:
             own[k] = one
-    l.fn_written.extend(own)
+    l.fn_written.extend(&own)
     l.names.pool.intern_ty(&.Fn(list, result, row, suspends, inputs, deps))
 
 # `impl Trait` in a named function's result (`types.opaque.occurrence`).
@@ -1950,12 +2288,6 @@ pub fn with_held(
     resize(lifetimes, refs)
     lifetimes.extend(held.clone())
 
-pub fn all_zero(v: &List[u16]) -> bool:
-    for x in v:
-        if *x != 0:
-            return false
-    true
-
 ## The slot-lifetime lists of `tys` (`Generic::bound_lifetimes`): each of
 ## `written` that has one entry per reference slot of its type, zeros for
 ## one that does not, padded with zeros for the types past `written`; empty
@@ -1977,15 +2309,9 @@ pub fn slot_lists(names: *mut Names, tys: &List[u32], written: List[List[u16]]) 
     out
 
 ## The written lifetimes of every function type in `t`, just lowered
-## (`fn.type.lifetime.call.written`); empty when none writes one. A type an
-## alias expands to holds function types this lowering did not record, so a
-## record that does not cover `t`'s written slots is dropped: no position of
-## it can be trusted.
+## (`fn.type.lifetime.call.written`); empty when none writes one.
 pub fn take_fn_written(l: &mut Lower, t: u32) -> List[u16]:
-    lts := replace(&mut l.fn_written, [])
-    if all_zero(&lts) || lts.len() != l.names.pool.fn_written_slots(t):
-        return []
-    lts
+    l.fn_written.take(l.names.pool.fn_written_slots(t))
 
 # --- Generic parameter lists ---
 
@@ -2041,9 +2367,10 @@ pub fn generics(l: &mut Lower, list: usize?, def: u32, owner: u32, offset: usize
     let defaulted = false
     let position: usize = 0
     for d in declared:
+        said := l.diags.len()
         defaulted = default_rules(l, &params, position, d.row, defaulted, &later)
         position += 1
-        done.push(finish(l, d))
+        done.push(finish(l, d, l.diags.len() == said))
     # `ref.lifetime.struct`, `ref.lifetime.enum`, `ref.lifetime.trait`,
     # `ref.lifetime.alias`: a type's lifetimes follow its type parameters,
     # in the order written, each taking the one lifetime argument by
@@ -2090,7 +2417,7 @@ fn declare(l: &mut Lower, g: usize, def: u32, owner: u32, at: usize) -> Declared
     let mut generic = Generic::plain(name)
     let slot: usize? = .None
     if constant:
-        declared := match l.src.type_child(g):
+        let declared = match l.src.type_child(g):
             .Some(c) => ty(l, c)
             .None => VOID
         match prim_of(l, declared):
@@ -2105,6 +2432,9 @@ fn declare(l: &mut Lower, g: usize, def: u32, owner: u32, at: usize) -> Declared
                 span,
                 "const parameter `$text` has type `$shown`; expected an integer type, `bool`, `char`, or `string`",
             )
+            # What its uses say would follow from this error.
+            declared = POISON
+            generic.default = .Some(POISON)
         _ := l.gn.consts.push(ConstEntry { name, owner, index, ty: declared, span: name_span })
     else if row:
         _ := l.gn.rows.push(RowEntry { name, owner, index })
@@ -2119,8 +2449,8 @@ fn declare(l: &mut Lower, g: usize, def: u32, owner: u32, at: usize) -> Declared
         generic.variance = -1
     .Some(Declared { g: generic, node: g, row, constant, slot })
 
-# Lowers a declared parameter's bounds and default.
-fn finish(l: &mut Lower, d: Declared) -> Generic:
+# Lowers a declared parameter's bounds, and its default unless that has an error.
+fn finish(l: &mut Lower, d: Declared, takes_default: bool) -> Generic:
     let mut g = d.g
     if d.constant:
         return g
@@ -2161,6 +2491,7 @@ fn finish(l: &mut Lower, d: Declared) -> Generic:
         .None => pass
     bind_bounds(l, &mut g, d.slot, bounds, written)
     match l.src.child(d.node, TYPE_DEFAULT):
+        .Some(_) if !takes_default => g.default = .Some(POISON)
         .Some(default) =>
             if d.row:
                 match l.src.child(default, REQUIREMENT_ROW):

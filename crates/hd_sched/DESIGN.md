@@ -49,7 +49,7 @@ owns what each task does.
   file, unit or module ID). A task reads only slots of tasks it depends
   on, so reads never race with writes.
 - **`HeaderCheck(F)` (stage B of
-  [crates/hd_resolve/DESIGN.md §4.10.1](../hd_resolve/DESIGN.md#4101-header-validation-stages)).**
+  [crates/hd_iface/DESIGN.md §4.10.1](../hd_iface/DESIGN.md#4101-header-validation-stages)).**
   One per built unit. It depends on F's own `UnitIface`, which waits
   for the interfaces of the units F uses, so for F's whole closure. It checks written header types against their bounds,
   impl supertraits and supertrait bindings, derived newtype bases and

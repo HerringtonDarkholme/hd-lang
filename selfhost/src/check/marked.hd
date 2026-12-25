@@ -1,0 +1,370 @@
+## What a decorator that the compiler reads asks of its declaration
+## (`crates/hd_check/src/step.rs`, `literals.rs`, `error.rs`): an `@step`
+## function's parameters and result are `Wire` (`annot.step.wire`), an
+## `@num_suffix` or `@str_prefix` function has its marker's signature
+## (`annot.typed-fact.check`), and of an `@error` type the causes and the
+## transparent members are errors (`annot.error.cause.type`,
+## `annot.error.transparent.source`) and the members that a message shows
+## implement `Display` (`annot.error.message.checked`).
+##
+## Rust hd finds these while it writes the function's body, or the bodies that
+## `@error` generates. They depend on the declaration alone, so they are its
+## errors here. A message's other expressions are checked as a body's are.
+##
+## Cost: a goal a parameter, a member and a name that a message shows.
+use pkg.check.header.Heads
+use pkg.check.written.{ask, fails}
+use pkg.resolve.decorators.{decorator_def, decorators, line_of}
+use pkg.resolve.error_type.{ErrVariant, Generated, error_shape, label}
+use pkg.resolve.item.{Field, FnSig, Item, ItemData}
+use pkg.resolve.literal.{decode_piece, strip_piece}
+use pkg.resolve.names.IMPL_PATH
+use pkg.resolve.src.Src
+use pkg.resolve.state.Lower
+use pkg.syntax.kind.{BLOCK, INTERPOLATION, NAME_EXPR, PARAMETER, PARAMETER_LIST}
+use pkg.syntax.token.{STR_HEAD, STR_MID, STR_TAIL, STRING}
+use pkg.types.pool.{EMPTY_LIST, NEVER, POISON, is_float, is_integer, CHAR}
+
+## Whether [`check_marked`] has something to ask of `it`.
+pub fn marked(it: &Item) -> bool:
+    match &it.data:
+        .Fn(_, attrs) => attrs.literal_fn != 0 || attrs.call.step
+        .Method(_, _, _, call) => call.step
+        .Struct(_, _) => true
+        .Enum(_, _, _) => true
+        _ => false
+
+## Checks the item `it`, declared at `node`, which `l` reads.
+pub fn check_marked(h: &mut Heads, l: &mut Lower, node: usize, it: &Item) -> void:
+    match &it.data:
+        .Fn(sig, attrs) =>
+            if attrs.call.step:
+                step(h, l, node, sig)
+            if attrs.literal_fn != 0:
+                literal(h, l, node, sig, attrs.literal_fn)
+        .Method(_, sig, _, call) if call.step => step(h, l, node, sig)
+        .Struct(fields, _) => error_type(h, l, node, it, &[fields.clone()], &[])
+        .Enum(shared, variants, _) =>
+            error_type(h, l, node, it, &[for v in variants => v.fields.clone()], shared)
+        _ => pass
+
+fn bare(h: &mut Heads, trait_: u32) -> u32:
+    h.names.pool.intern_ty(&.TraitValue(trait_, EMPTY_LIST, []))
+
+# Each parameter of a step function, its receiver included, is `Wire`, used or
+# not, since the step's frame may carry it; and so is its result. An omitted
+# result is its body's to tell.
+fn step(h: &mut Heads, l: &mut Lower, node: usize, sig: &FnSig) -> void:
+    src := l.src
+    if src.child(node, BLOCK).is_none():
+        return
+    wire := bare(h, h.names.known.wire)
+    let written: List[usize] = []
+    for list in src.child(node, PARAMETER_LIST):
+        written = src.children_of(list, PARAMETER)
+    # A list with a malformed parameter does not line up with the signature.
+    if written.len() == sig.params.len():
+        for k in 0..written.len():
+            t := sig.params[k]._1
+            if fails(h, t, wire, u32(k + 1)):
+                message := "${h.show(t)} does not implement Wire"
+                h.report_at(src.span(written[k]), "unsatisfied-trait-bound", message)
+    if src.type_child(node).is_none():
+        return
+    for at in line_of(l, node, h.names.known.step):
+        if fails(h, sig.ret, wire, u32(sig.params.len() + 1)):
+            message := "${h.show(sig.ret)} does not implement Wire"
+            h.report_at(src.span(at), "unsatisfied-trait-bound", message)
+
+# The signature of a literal function is `fn(N) -> R` with `N < Num`, or
+# `fn(Template[T]) -> R`, and it never suspends. `kind` is its marker's
+# (`Known.literal_marker`).
+fn literal(h: &mut Heads, l: &mut Lower, node: usize, sig: &FnSig, kind: u8) -> void:
+    let at: usize? = .None
+    for d in decorators(l, node):
+        def := decorator_def(l, d)
+        if at.is_none() && def.is_some_and(fn(m): h.names.known.literal_marker(m) == kind):
+            at = .Some(d)
+    let .Some(line) = at else:
+        return
+    span := l.src.span(line)
+    suffix := kind == 1
+    name := if suffix: "`@num_suffix`" else: "`@str_prefix`"
+    if sig.suspends:
+        h.report_at(span, "type-mismatch", "$name does not fit a suspending function")
+        return
+    if sig.params.len() != 1:
+        h.report_at(span, "type-mismatch", "$name needs a function of exactly one parameter")
+        return
+    t := sig.params[0]._1
+    if suffix:
+        if !number(h, t):
+            message := "$name needs a `Num` parameter, found ${h.show(t)}"
+            h.report_at(span, "unsatisfied-trait-bound", message)
+    else if t != POISON:
+        given := h.names.pool.adt(t).map(fn(a): a._0)
+        if given != .Some(h.names.known.template):
+            h.report_at(span, "type-mismatch", "$name needs a `Template` parameter")
+
+# Whether arithmetic on `t` is built in: a number, or a parameter that a
+# number family bounds.
+fn number(h: &Heads, t: u32) -> bool:
+    match h.names.pool.get(t):
+        .Prim(p) => is_integer(p) || is_float(p) || p == CHAR
+        .Param(_, _) =>
+            known := &h.names.known
+            [known.num, known.integer, known.float].iter().any(fn(f): h.bounds.bounded(t, *(*f)))
+        _ => t == NEVER || t == POISON
+
+# --- `@error` types ---
+
+# The error type `it`, whose variants have the members `fields` and share
+# `shared`. The bodies `@error` generates for it belong to its
+# implementations, whose bounds on the type's parameters hold in them
+# (`annot.error.bounds`).
+fn error_type(
+    h: &mut Heads,
+    l: &mut Lower,
+    node: usize,
+    it: &Item,
+    fields: &List[List[Field]],
+    shared: &List[Field],
+) -> void:
+    let .Some(shape) = error_shape(l, node) else:
+        return
+    # Two variants of one name are an error of their own.
+    if shape.len() != fields.len():
+        return
+    module := h.names.module_node(it.def)
+    name := h.names.display_name(it.def)
+    for g in [Generated.Display, .Error]:
+        def := h.names.child(module, IMPL_PATH, g.segment(name))
+        let .Some(made) = h.u.item(def) else:
+            continue
+        h.bounds.assume_header(def)
+        args := [for k in 0..made.generics.len() => h.names.pool.generic_param(
+            def,
+            u16(k),
+            made.generics[k].row,
+        )]
+        for k in 0..shape.len():
+            v := &shape[k]
+            if v.members.len() != fields[k].len():
+                continue
+            types := [for f in &fields[k] => h.names.pool.subst_owner(f.ty, it.def, &args)]
+            match g:
+                .Display => shown(h, l.src, v, &fields[k], &types, shared)
+                _ => cause(h, l.src, v, &types)
+    h.bounds.assume_header(it.def)
+
+# The member that gives the cause of the variant `v` is an error, an optional
+# one when present.
+fn cause(h: &mut Heads, src: &Src, v: &ErrVariant, types: &List[u32]) -> void:
+    let mut at = 0usize
+    let mut t = 0u32
+    if v.message == .Transparent:
+        t = types[0]
+    else:
+        let .Some((c, _)) = v.cause else:
+            return
+        at = c
+        t = h.names.pool.sole_arg(types[c], h.names.known.option).unwrap_or(types[c])
+    lacks(h, src, t, h.names.known.error, v.members[at])
+
+fn lacks(h: &mut Heads, src: &Src, t: u32, trait_: u32, node: usize) -> void:
+    bound := bare(h, trait_)
+    if fails(h, t, bound, 0):
+        message := "${h.show(t)} does not implement ${h.names.display_name(trait_)}"
+        h.report_at(src.span(node), "unsatisfied-trait-bound", message)
+
+# The members that the message of `v` shows by their names implement
+# `Display`, and so does a transparent one.
+fn shown(
+    h: &mut Heads,
+    src: &Src,
+    v: &ErrVariant,
+    fields: &List[Field],
+    types: &List[u32],
+    shared: &List[Field],
+) -> void:
+    text := match v.message:
+        .Text(n) => n
+        .Transparent =>
+            lacks(h, src, types[0], h.names.known.display, v.members[0])
+            return
+        .Absent => return
+    let mut named: Map[string, u32] = {}
+    for f in shared:
+        # Unnamed shared data is not in scope
+        # (`annot.error.message.shared-unnamed`).
+        if label(h.names, f) == h.names.text(f.name):
+            named[h.names.text(f.name)] = f.ty
+    for k in 0..fields.len():
+        named[label(h.names, &fields[k])] = types[k]
+    # The `$name`s of the text itself, then the names between braces.
+    let mut plain: List[string] = []
+    for t in src.direct_tokens(text):
+        let .Some(kind) = src.tkind(t) else:
+            continue
+        if ![STRING, STR_HEAD, STR_MID, STR_TAIL].contains(&kind):
+            continue
+        # A literal function takes a prefixed string's values as they are.
+        if plain.is_empty() && t == src.span_tokens(text)._0 && !src.text(t).starts_with("\""):
+            return
+        for p in decode_piece(strip_piece(src.text(t), kind)):
+            match p:
+                .Name(n) => plain.push(n)
+                .Text(_) => pass
+    sole := if plain.len() == 1: plain[0] else: "..."
+    for n in &plain:
+        for t in named.get(n).copied():
+            undisplayed(h, src, t, text, sole)
+    for e in src.children_of(text, INTERPOLATION):
+        let .Some(inner) = src.first_child(e) else:
+            continue
+        if src.kind(inner) != NAME_EXPR:
+            continue
+        n := src.node_text(inner)
+        for t in named.get(&n).copied():
+            undisplayed(h, src, t, inner, n)
+
+# The value of type `whole`, which the message shows at `node` as `value`,
+# implements `Display`. A reference shows what it refers to. The error names
+# the innermost bound that is unmet, as a body's does.
+fn undisplayed(h: &mut Heads, src: &Src, whole: u32, node: usize, value: string) -> void:
+    let t = whole
+    while true:
+        let .Ref(inner, _, _) = h.names.pool.get(t) else:
+            break
+        t = inner
+    display := bare(h, h.names.known.display)
+    let .Some(.Fails(info)) = ask(h, t, display, 0) else:
+        return
+    leaf := info.leaf
+    if leaf.n_vars != 0:
+        h.leave("unsatisfied-trait-bound: what a message shows")
+        return
+    let mut message = "${h.show(leaf.self_ty)} does not implement ${h.names.display_name(leaf.trait_)}"
+    known := &h.names.known
+    optional := h.names.pool.sole_arg(leaf.self_ty, known.option).is_some()
+    collection := match h.names.pool.get(leaf.self_ty):
+        .Adt(.Declared(d), _) => d == known.list || d == known.map
+        .Adt(.Product(_), _) => true
+        _ => false
+    if leaf.trait_ == known.display && (optional || collection):
+        message += "; use `debug($value)`"
+        if optional:
+            message += " or `unwrap_or(...)`"
+    h.report_at(src.span(node), "unsatisfied-trait-bound", message)
+
+tests:
+    use pkg.check.alone.judge_declarations as judge
+
+    it("a step function's parameters and result are Wire (annot.step.wire)"):
+        head := "use std.durable.step\nuse std.meta.Wire\n\nstruct Pen:\n    ink: *mut i32\n\n"
+        for (lines, want) in [
+            ("@step\nfn f!(n: i32) -> i32: n\n", []),
+            (
+                "@step\nfn f!(n: i32, pen: Pen) -> i32: n\n",
+                ["unsatisfied-trait-bound 8 Pen does not implement Wire"],
+            ),
+            (
+                "@step\nfn f!() -> Pen: panic(\"\")\n",
+                ["unsatisfied-trait-bound 7 Pen does not implement Wire"],
+            ),
+            ("@step\nfn f![T < Wire](t: T) -> T: t\n", []),
+            (
+                "@step\nfn f![T](t: T) -> i32: 1\n",
+                ["unsatisfied-trait-bound 8 T does not implement Wire"],
+            ),
+            # A method's receiver is a parameter.
+            (
+                "impl Pen:\n    @step\n    fn f!(self) -> i32: 1\n",
+                ["unsatisfied-trait-bound 9 Pen does not implement Wire"],
+            ),
+        ]:
+            judge([("$head$lines", want)])
+
+    it("a literal function has its marker's signature (annot.typed-fact.check)"):
+        head := "use std.num.Num\nuse std.ops.{num_suffix, str_prefix, Template}\n\n"
+        suffix := "@num_suffix\nfn"
+        prefix := "@str_prefix\nfn"
+        for (lines, want) in [
+            ("$suffix a(n: i32) -> i32: n\n", []),
+            ("$suffix a(n: f64) -> i32: 1\n", []),
+            ("$suffix a[N < Num](n: N) -> N: n\n", []),
+            (
+                "$suffix a[N](n: N) -> N: n\n",
+                ["unsatisfied-trait-bound 4 `@num_suffix` needs a `Num` parameter, found N"],
+            ),
+            (
+                "$suffix a(n: string) -> i32: 1\n",
+                ["unsatisfied-trait-bound 4 `@num_suffix` needs a `Num` parameter, found string"],
+            ),
+            (
+                "$suffix a!(n: i32) -> i32: n\n",
+                ["type-mismatch 4 `@num_suffix` does not fit a suspending function"],
+            ),
+            (
+                "$suffix a(n: i32, m: i32) -> i32: n\n",
+                ["type-mismatch 4 `@num_suffix` needs a function of exactly one parameter"],
+            ),
+            ("$prefix a[T](t: Template[T]) -> i32: 1\n", []),
+            (
+                "$prefix a(t: string) -> i32: 1\n",
+                ["type-mismatch 4 `@str_prefix` needs a `Template` parameter"],
+            ),
+            (
+                "$prefix a() -> i32: 1\n",
+                ["type-mismatch 4 `@str_prefix` needs a function of exactly one parameter"],
+            ),
+        ]:
+            judge([("$head$lines", want)])
+
+    it(
+        "the cause of an error is an error (annot.error.cause.type, annot.error.transparent.source)",
+    ):
+        head := "use std.error.Error\n\nstruct P: pass\n\n@error(\"f\")\nstruct F: pass\n\n"
+        lacks := "unsatisfied-trait-bound 11 P does not implement"
+        for (lines, want) in [
+            ("@error\nenum E:\n    @error(\"e\")\n    A(@source why: F)\n", []),
+            ("@error\nenum E:\n    @error(\"e\")\n    A(@source why: F?)\n", []),
+            ("@error\nenum E:\n    @error(\"e\")\n    A(@source why: P)\n", ["$lacks Error"]),
+            ("@error\nenum E:\n    @error(\"e\")\n    A(@source why: P?)\n", ["$lacks Error"]),
+            ("@error\nenum E:\n    @error(\"e\")\n    A(@from why: P)\n", ["$lacks Error"]),
+            ("@error\nenum E:\n    @error(transparent)\n    A(why: F)\n", []),
+            (
+                "@error\nenum E:\n    @error(transparent)\n    A(why: P)\n",
+                ["$lacks Display", "$lacks Error"],
+            ),
+            # The implementation's own bounds hold.
+            ("@error\nenum E[T]:\n    @error(\"e\")\n    A(@source why: T)\n", []),
+            (
+                "@error(\"e\")\nstruct E:\n    @source\n    why: P\n",
+                ["unsatisfied-trait-bound 10 P does not implement Error"],
+            ),
+        ]:
+            judge([("$head$lines", want)])
+
+    it("the members a message shows implement Display (annot.error.message.checked)"):
+        head := "struct P: pass\n\n"
+        dollar := "$"
+        lacks := "does not implement Display"
+        for (message, members, want) in [
+            ("${dollar}n ${dollar}{n}", "n: i32", []),
+            ("${dollar}{p}", "p: P", ["unsatisfied-trait-bound 5 P $lacks"]),
+            ("${dollar}p", "p: *P", ["unsatisfied-trait-bound 5 P $lacks"]),
+            ("n", "p: P", []),
+            (
+                "${dollar}p",
+                "p: P?",
+                ["unsatisfied-trait-bound 5 P? $lacks; use `debug(p)` or `unwrap_or(...)`"],
+            ),
+            (
+                "${dollar}n ${dollar}p",
+                "n: i32, p: P?",
+                ["unsatisfied-trait-bound 5 P? $lacks; use `debug(...)` or `unwrap_or(...)`"],
+            ),
+        ]:
+            source := "$head@error\nenum E:\n    @error(\"$message\")\n    A($members)\n"
+            judge([(source, want)])

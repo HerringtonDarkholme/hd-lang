@@ -456,19 +456,19 @@ fn tabbed_indentation(src: &List[u8], at: u32) -> (u32, u32)?:
 
 # The scope of each `unclosed-delimiter` the lexer reported: from its
 # opener to the next column-0 item start, else to the end of the file.
+# They are sorted, and since each ends at the first item start after its
+# opener, a later one never ends before an earlier one.
+# cost: a sort of the scopes, and a binary search of the item starts each.
 fn unclosed_scopes(toks: &TokenBuf, lexed: &List[Diagnostic]) -> List[(u32, u32)]:
     let mut out: List[(u32, u32)] = []
     for d in lexed:
         if d.code != "unclosed-delimiter":
             continue
         lo := d.lo
-        let end: u32 = NONE
-        for token in &toks.resync:
-            start := toks.start[usize(*token)]
-            if start > lo:
-                end = start
-                break
+        next := toks.resync.partition_point(fn(token): toks.start[usize(*token)] <= lo)
+        end := if next < toks.resync.len(): toks.start[usize(toks.resync[next])] else: NONE
         out.push((lo, end))
+    out.sort()
     out
 
 # The top-level children that hold a parse error (`grammar.recovery.item`),
@@ -514,7 +514,8 @@ fn broken_items(
                 kept.push(node)
     (out, kept)
 
-fn build_item_index(tree: &GreenTree) -> List[usize]:
+## The root's children but `use` and error nodes, in order.
+pub fn build_item_index(tree: &GreenTree) -> List[usize]:
     let mut out: List[usize] = []
     if tree.len() == 0:
         return out
@@ -866,9 +867,10 @@ fn format_count(
         let value: u64 = 0
         let fits = true
         while end < hi && is_digit(src[end]):
-            value = value * 10 + u64(src[end] - 0x30)
-            if value > 4294967295:
-                fits = false
+            # The digits after the one that no longer fits only have an end.
+            if fits:
+                value = value * 10 + u64(src[end] - 0x30)
+                fits = value <= 4294967295
             end += 1
         if !fits:
             return (end, .Some((at - lo, "a literal $what must fit in 32 bits")))
@@ -1228,15 +1230,21 @@ impl Parser:
         end := u32(self.cur.src.len())
         (end, end)
 
-    # Whether the lexer already reported at `offset`. Cost: the unclosed
-    # scopes, then a binary search; `lexed_reach` holds the greatest end
-    # of each prefix, so no lookup scans the prefix.
+    # The end of the last scope of an unclosed delimiter that opens before
+    # `offset`: no other such scope ends later (`unclosed_scopes`).
+    # cost: a binary search.
+    fn unclosed_before(&self, offset: u32) -> u32?:
+        index := self.unclosed.partition_point(fn(scope): scope._0 < offset)
+        if index == 0: .None else: .Some(self.unclosed[index - 1]._1)
+
+    # Whether the lexer already reported at `offset`. Cost: two binary
+    # searches; `lexed_reach` holds the greatest end of each prefix, so no
+    # lookup scans the prefix.
     fn lexed_covers(&self, offset: u32) -> bool:
         # grammar.recovery.unclosed: the lines after an unclosed opener are
         # inside it until the item start that ended it.
-        for (lo, end) in &self.unclosed:
-            if lo < offset && offset <= end:
-                return true
+        if self.unclosed_before(offset).is_some_and(fn(end): offset <= end):
+            return true
         index := self.lexed.partition_point(fn(span): span._0 <= offset)
         if index == 0:
             return false
@@ -1247,18 +1255,14 @@ impl Parser:
     fn at_unclosed_end(&self) -> bool:
         let (at, _) = self.token_span(self.pos())
         end_of_file := self.pos() >= self.count()
-        for (lo, end) in &self.unclosed:
-            if lo < at && (at == end || (end_of_file && end == NONE)):
-                return true
-        false
+        self.unclosed_before(at).is_some_and(fn(end): at == end || end_of_file && end == NONE)
 
     # A lexer error's span or an unclosed delimiter's scope reaches the
     # end of the file, so an error found there is its fallout.
     fn lexed_reaches_end(&self) -> bool:
         end := u32(self.cur.src.len())
-        for (_, scope) in &self.unclosed:
-            if scope == NONE:
-                return true
+        if self.unclosed.last().is_some_and(fn(scope): scope._1 == NONE):
+            return true
         for (_, hi) in &self.lexed:
             if hi >= end:
                 return true
@@ -5097,6 +5101,20 @@ tests:
             at += 1
         assert_equal(tree[at + 1], ADDITIVE_EXPR)
         assert_equal(tree[at + 3], MULTIPLICATIVE_EXPR)
+
+    it("reports a width of any length that does not fit"):
+        for digits in ["4294967296", "9".repeat(40)]:
+            parsed := parse("fn f(x: i32) -> string:\n    \"\${x:$digits}\"\n".to_utf8())
+            assert_equal(parsed.diagnostics.len(), 1)
+            assert_equal(parsed.diagnostics[0].code, "invalid-format-spec")
+
+    it("ends each unclosed scope at the next item"):
+        text := "a := (1\n\nfn f() -> void:\n    pass\n\nb := [2\n\nfn g() -> void:\n    pass\n\nc := (3\n"
+        lexed := lex(text.to_utf8())
+        scopes := unclosed_scopes(&lexed.tokens, &lexed.diagnostics)
+        at := fn(needle: string) -> u32: u32(text.find(needle).expect("a place"))
+        assert_equal(scopes, [(at("(1"), at("fn f")), (at("[2"), at("fn g")), (at("(3"), NONE)])
+        assert_equal(parse(text.to_utf8()).diagnostics.len(), 3)
 
     it("reports a comparison chain once"):
         parsed := parse("x := a < b < c\n".to_utf8())

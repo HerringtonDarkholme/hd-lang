@@ -1,16 +1,17 @@
 ## The build's answers to the ownership passes and to the proofs over an
-## owned body (`crates/hd_driver/src/opt_answers.rs` gives them).
+## owned body.
 ##
-## What a type's layout or a declaration decides is asked once in the
-## stage's life, one record for all of a type's facts, and one for all of a
-## callee's and its arguments. What a callee's summary decides may change
+## What a type or a declaration decides, the stage works out itself, one
+## record for all of a type's facts. What the driver knows of a callee
+## (`crates/hd_driver/src/own_answers.rs`) is asked once in the stage's life,
+## one record for it and its arguments. What a callee's summary decides may change
 ## until its component is built: the driver says when it is settled. Before,
 ## its record is kept for the job only and names no argument, and a pass asks
 ## for each one it reads, as a caller's first reading of one settles it for
 ## every later caller.
 ##
-## Cost: a question per distinct type, item and settled callee of the stage's
-## life, and per unsettled callee and argument of a job.
+## Cost: a question per settled callee of the stage's life, and per unsettled
+## callee and argument of a job.
 use std.testing.{assert, assert_equal}
 
 use pkg.opt.prove.cx.Cx as Proof
@@ -22,7 +23,9 @@ use pkg.opt.cleanup.Questions
 use pkg.tir.body.{Body, Callee, PROJ_DEREF, PROJ_FIELD, PROJ_INDEX, PROJ_KIND, PROJ_VARIANT}
 use pkg.tir.topo.view
 use pkg.types.intern.NONE
-use pkg.types.pool.{BOOL, POISON, TyData, U32}
+use pkg.program.effects.{Effects, effects}
+use pkg.program.types.{Types, pass_of}
+use pkg.types.pool.{BOOL, POISON, STRING, TyData, U32}
 use pkg.types.wire.{Reader, writer}
 
 let SUSPENDS: u32 = 1
@@ -48,24 +51,102 @@ let FAT: u32 = 262144
 fn tri(w: u8) -> Tri:
     if w == 0: .No else if w == 1: .Yes else: .Maybe
 
-fn mode(w: u8) -> ParameterMode:
-    if w == 0: .Uncounted else if w == 1: .Owned else: .Lent
-
 struct OwnType:
-    # Every flag of a type the driver did not answer: it proves nothing, and
-    # the job is declined.
-    flags: u32 = 0
-    drops: Tri = .Maybe
-    copies: Tri = .Maybe
-    by_address: Tri = .Maybe
-    own_drop: Tri = .Maybe
-    value: ParameterMode = .Owned
-    input: ParameterMode = .Owned
+    flags: u32
+    drops: Tri
+    copies: Tri
+    by_address: Tri
+    own_drop: Tri
+    value: ParameterMode
+    input: ParameterMode
     # The reference's target in the passes' view, and in the layout's.
-    target: u32? = .None
-    referent: u32? = .None
-    fields: List[u32]? = .None
-    empty: List[bool]? = .None
+    target: u32?
+    referent: u32?
+    fields: List[u32]?
+    empty: List[bool]
+
+# No value, as in `pkg.program.facts.no_value`.
+fn no_value() -> OwnType:
+    OwnType {
+        flags: 0,
+        drops: .No,
+        copies: .Yes,
+        by_address: .No,
+        own_drop: .No,
+        value: .Uncounted,
+        input: .Uncounted,
+        target: .None,
+        referent: .None,
+        fields: .None,
+        empty: [],
+    }
+
+fn own_type(types: &mut Types, t: u32) -> OwnType:
+    open := types.open(t)
+    pool := &*types.pool
+    let suspends = false
+    let has_row = false
+    match pool.get(pool.fn_view(t)):
+        .Fn(_, _, row, on, _, _) =>
+            suspends = on
+            keys := pool.row_data(row)
+            has_row = !keys.keys.is_empty() || !keys.params.is_empty()
+        _ => pass
+    let function = false
+    let closure = false
+    let trait_value = false
+    match pool.get(t):
+        .Fn(_, _, _, _, _, _) => function = true
+        .Closure(_, _, _, _, _, _) => closure = true
+        .TraitValue(_, _, _) => trait_value = true
+        _ => pass
+    base := types.strip(t)
+    tuple := match types.pool.get(base):
+        .Adt(.Product(_), _) => true
+        _ => false
+    target := types.target(t)
+    let flags: u32 = 0
+    for (on, bit) in [
+        (suspends, SUSPENDS),
+        (has_row, HAS_ROW),
+        (open || types.holds_local(t), MAY_FRAME),
+        (types.single_counted_address(t), ONE_ADDRESS),
+        (types.thin_counted_reference(t), THIN),
+        (types.plain_reference(t), PLAIN),
+        (types.input_transfers(t), TRANSFERS),
+        (types.mutable_ref(t), MUTABLE),
+        (types.in_place_struct(t), STRUCT),
+        (trait_value, TRAIT_VALUE),
+        (types.holds_ref(t), HOLDS_REF),
+        (types.holds_suspension(t), HOLDS_SUSPENSION),
+        (types.holds_local_ref(t), HOLDS_LOCAL),
+        (function || closure, FUNCTION),
+        # A closure's own type is the tuple of its captures once its creator
+        # is owned, so only a function type is surely an object.
+        (function, CLOSURE_OBJECT),
+        (types.counted_refs_only(t), COUNTED_ONLY),
+        (types.counts(t), RELEASES),
+        (tuple, TUPLE),
+    ]:
+        if on:
+            flags = flags | bit
+    match target:
+        .Some((_, true)) => flags = flags | FAT
+        _ => pass
+    referent := target.map(fn(found: (u32, bool)) -> u32: found._0)
+    OwnType {
+        flags,
+        drops: types.drops(t),
+        copies: types.copies(t),
+        by_address: types.by_address(t),
+        own_drop: types.own_drop(t),
+        value: types.mode(t),
+        input: types.input_mode(t),
+        target: if open: .None else: referent,
+        referent,
+        fields: types.struct_fields(t),
+        empty: types.empty_variants(t),
+    }
 
 let CONTEXT: u32 = 1
 let RETAINS: u32 = 2
@@ -87,13 +168,6 @@ struct OwnCall:
     args: List[u32] = []
     stores: List[u64] = []
 
-let SUSPENDING: u32 = 1
-let ITEM_ROW: u32 = 2
-
-struct OwnItem:
-    flags: u32 = 0
-    count: usize? = .None
-
 # What a question of one argument asks.
 let PASSED: u32 = 0
 let COLD: u32 = 1
@@ -112,37 +186,16 @@ struct Callees:
 fn callees() -> Callees:
     Callees { calls: box({}), args: box({}), reached: box({}) }
 
-## What the stage keeps of types and declarations from one job to the next.
+## What the stage keeps of types and callees from one job to the next.
 pub struct OwnTypes:
     types: *mut ByType[*OwnType]
-    # The parts and the parts of a drop, by type and variant or `NONE`.
-    parts: *mut Map[(u32, u32), Kept[(List[u32]?, List[u32]?)]]
-    pairs: *mut Map[(u32, u32), Kept[u32]]
-    values: *mut Map[(u32, u32, u32), Kept[u32]]
-    fields: *mut Map[(u32, u32), Kept[(u32?, u64?)]]
-    items: *mut Map[u32, Kept[OwnItem]]
-    params: *mut Map[(u32, u32, u32), Kept[u32]]
-    # By item and type, by initializer and global, and by callee and type.
-    colds: *mut Map[(u32, u32), Kept[bool]]
-    bindings: *mut Map[(u32, u32), Kept[bool]]
     receivers: *mut Map[(CallKey, u32), Kept[bool]]
     # The callees whose answers no later job changes.
     settled: Callees
+    pub effects: Effects
 
-pub fn own_types() -> OwnTypes:
-    OwnTypes {
-        types: box(by_type()),
-        parts: box({}),
-        pairs: box({}),
-        values: box({}),
-        fields: box({}),
-        items: box({}),
-        params: box({}),
-        colds: box({}),
-        bindings: box({}),
-        receivers: box({}),
-        settled: callees(),
-    }
+pub fn own_types(effects: Effects) -> OwnTypes:
+    OwnTypes { types: box(by_type()), receivers: box({}), settled: callees(), effects }
 
 ## The answers one job of the ownership passes has.
 pub struct Owning:
@@ -171,7 +224,11 @@ pub fn owning(build: &Build, kept: &OwnTypes, job: Job) -> Owning:
     Owning {
         build: build.clone(),
         kept: kept.clone(),
-        places: Cleaning { build: build.clone(), inliner: nothing },
+        places: Cleaning {
+            build: build.clone(),
+            effects: kept.effects.clone(),
+            inliner: nothing,
+        },
         callees: callees(),
         job,
     }
@@ -185,143 +242,24 @@ fn words(r: &mut Reader) -> List[u32]?:
 impl Owning:
     # A type's record, shared by every question about it.
     fn ty(&self, t: u32) -> *OwnType:
-        # No value, as in `pkg.program.facts.no_value`.
         if t == POISON:
-            return box(
-                OwnType {
-                    drops: .No,
-                    copies: .Yes,
-                    by_address: .No,
-                    own_drop: .No,
-                    value: .Uncounted,
-                    input: .Uncounted,
-                },
-            )
-        build := &self.build
-        match build.kept_type(self.kept.types, t):
-            .Some(known) => return known
-            .None => pass
-        let mut tables = build.tables()
-        let .Some(row) = tables.ty(&*build.pool, &*build.paths, t) else:
-            build.decline("a type with no wire form")
-            return box(OwnType {})
-        let (mut r, note) = build.ask("own_type", &tables, &[row])
-        let mut out = OwnType { flags: r.u32() }
-        out.drops = tri(r.u8())
-        out.copies = tri(r.u8())
-        out.by_address = tri(r.u8())
-        out.own_drop = tri(r.u8())
-        out.value = mode(r.u8())
-        out.input = mode(r.u8())
-        match build.read(&mut r):
-            .Some(found) =>
-                out.target = found.ty(r.u32())
-                out.referent = found.ty(r.u32())
-                match words(&mut r):
-                    .Some(rows) =>
-                        out.fields = .Some([for row in rows => found.ty(row).unwrap_or(NONE)])
-                    .None => pass
-                if r.u8() != 0:
-                    out.empty = .Some([for _ in 0..r.count() => r.u8() != 0])
-            .None => build.decline("a type the driver does not know")
-        build.keep_type(self.kept.types, t, box(out), &r, note, "a type the driver does not know")
+            return box(no_value())
+        self.build.of_type(
+            self.kept.types,
+            t,
+            fn(types: &mut Types) -> *OwnType: box(own_type(types, t))
+        )
 
     fn has(&self, t: u32, flag: u32) -> bool:
         # The commonest question: a known type's flags are read in place.
         types := self.kept.types
         match types.known(t):
             .Some(kept) =>
-                self.build.used(kept.note)
+                let mut reads = self.build.reads
+                reads.take_in(kept.note)
                 return kept.value.flags & flag != 0
             .None => pass
         self.ty(t).flags & flag != 0
-
-    # The parts of a value of `t` at `variant`, and those of its drop.
-    fn parts_of(&self, t: u32, variant: u32?) -> (List[u32]?, List[u32]?):
-        if t == POISON:
-            return (.Some([]), .Some([]))
-        build := &self.build
-        key := (t, variant.unwrap_or(NONE))
-        match build.kept(self.kept.parts, &key):
-            .Some(known) => return known
-            .None => pass
-        let mut tables = build.tables()
-        let .Some(row) = tables.ty(&*build.pool, &*build.paths, t) else:
-            build.decline("a type with no wire form")
-            return (.None, .None)
-        let (mut r, note) = build.ask("own_parts", &tables, &[row, key._1])
-        let mut out: (List[u32]?, List[u32]?) = (.None, .None)
-        match build.read(&mut r):
-            .Some(found) =>
-                match words(&mut r):
-                    .Some(rows) =>
-                        out._0 = .Some([for row in rows => found.ty(row).unwrap_or(NONE)])
-                    .None => pass
-                match words(&mut r):
-                    .Some(rows) =>
-                        out._1 = .Some([for row in rows => found.ty(row).unwrap_or(NONE)])
-                    .None => pass
-            .None => build.decline("a type the driver does not know")
-        build.keep(self.kept.parts, key, out, &r, note, "a type the driver does not know")
-
-    # One word about `a` and `b`: bit 0 for a widening of a trait value, bit
-    # 1 for a counted reference lent as a local one.
-    fn pair(&self, a: u32, b: u32) -> u32:
-        if a == POISON || b == POISON:
-            return 0
-        build := &self.build
-        match build.kept(self.kept.pairs, &(a, b)):
-            .Some(known) => return known
-            .None => pass
-        let mut tables = build.tables()
-        first := tables.ty(&*build.pool, &*build.paths, a)
-        second := tables.ty(&*build.pool, &*build.paths, b)
-        let (.Some(first), .Some(second)) = (first, second) else:
-            build.decline("a type with no wire form")
-            return 0
-        let (mut r, note) = build.ask("own_pair", &tables, &[first, second])
-        found := r.u32()
-        build.keep(self.kept.pairs, (a, b), found, &r, note, "a type the driver does not know")
-
-    # Input `k` of `n` of a function value of type `t`: bit 0 for one lent,
-    # bit 1 for one whose counts the caller keeps.
-    fn input(&self, t: u32, k: usize, n: usize) -> u32:
-        if t == POISON:
-            return 0
-        build := &self.build
-        key := (t, u32(k), u32(n))
-        match build.kept(self.kept.values, &key):
-            .Some(known) => return known
-            .None => pass
-        let mut tables = build.tables()
-        let .Some(row) = tables.ty(&*build.pool, &*build.paths, t) else:
-            build.decline("a type with no wire form")
-            return 0
-        let (mut r, note) = build.ask("own_input", &tables, &[row, key._1, key._2])
-        found := r.u32()
-        build.keep(self.kept.values, key, found, &r, note, "a type the driver does not know")
-
-    # Field `k` of `t` in its layout, and the largest value it can hold.
-    fn laid(&self, t: u32, k: u32) -> (u32?, u64?):
-        if t == POISON:
-            return (.None, .None)
-        build := &self.build
-        key := (t, k)
-        match build.kept(self.kept.fields, &key):
-            .Some(known) => return known
-            .None => pass
-        let mut tables = build.tables()
-        let .Some(row) = tables.ty(&*build.pool, &*build.paths, t) else:
-            build.decline("a type with no wire form")
-            return (.None, .None)
-        let (mut r, note) = build.ask("laid_field", &tables, &[row, k])
-        let mut out: (u32?, u64?) = (.None, .None)
-        if r.u8() != 0:
-            found := build.named(&mut r)
-            out._0 = if found == NONE: .None else: .Some(found)
-        if r.u8() != 0:
-            out._1 = .Some(r.u64())
-        build.keep(self.kept.fields, key, out, &r, note, "a type the driver does not know")
 
     fn callee(&self, c: &Callee) -> *OwnCall:
         build := &self.build
@@ -345,9 +283,11 @@ impl Owning:
         if r.u8() != 0:
             out.shared = .Some(u32(r.u8()))
         out.raw = r.u32()
-        external := r.u8() != 0
-        parameters := r.u64()
-        out.writes = Writes { external, parameters, handles: r.u64() }
+        # What the passes made of its body writes, where that is known.
+        out.writes = if r.u8() != 0:
+            Writes { external: r.u8() != 0, parameters: r.u64(), handles: r.u64() }
+        else:
+            self.kept.effects.checked_writes(c)
         for _ in 0..r.count():
             out.args.push(r.u32())
             out.stores.push(r.u64())
@@ -377,32 +317,29 @@ impl Owning:
         found := r.u32()
         build.keep(self.callees.args, key, found, &r, note, "a callee the driver does not know")
 
-    fn item(&self, def: u32) -> OwnItem:
-        build := &self.build
-        match build.kept(self.kept.items, &def):
-            .Some(known) => return known
-            .None => pass
-        let mut tables = build.tables()
-        row := tables.def(&*build.paths, def)
-        let (mut r, note) = build.ask("own_item", &tables, &[row])
-        let mut out = OwnItem { flags: r.u32() }
-        if r.u8() != 0:
-            out.count = .Some(usize(r.u32()))
-        build.keep(self.kept.items, def, out, &r, note, "an item the driver does not know")
+    # The declared type of parameter `k` of a body of `def`, one of `n`, as
+    # the backend reads it; `.None` for another count or no signature.
+    fn param(&self, def: u32, k: usize, n: usize) -> u32?:
+        item := self.build.item(def)
+        if item.arity() != .Some(n):
+            return .None
+        let mut pool = self.build.pool
+        match item.params.get(k):
+            .Some(t) => .Some(pool.erase_fn_deps(t))
+            .None => .Some(u32(STRING))
 
-    # Parameter `k` of `n` of `def`'s own: bit 0 for one received lent, bit
-    # 1 for one declared a local reference.
-    fn param(&self, def: u32, k: usize, n: usize) -> u32:
-        build := &self.build
-        key := (def, u32(k), u32(n))
-        match build.kept(self.kept.params, &key):
-            .Some(known) => return known
-            .None => pass
-        let mut tables = build.tables()
-        row := tables.def(&*build.paths, def)
-        let (mut r, note) = build.ask("own_param", &tables, &[row, key._1, key._2])
-        found := r.u32()
-        build.keep(self.kept.params, key, found, &r, note, "an item the driver does not know")
+    # The one parameter a function value of type `t` takes at `k` of `n`, and
+    # whether a call of it suspends. The outer `.None` is for no function, the
+    # inner for a spread, whose tuple passes as its parts.
+    fn input(&self, t: u32, k: usize, n: usize) -> ((u32, bool)?)?:
+        let mut types = self.build.types()
+        pool := &*self.build.pool
+        let .Fn(params, _, _, suspends, _, _) = pool.get(types.strip(pool.fn_view(t))) else:
+            return .None
+        given := pool.list_items(params)
+        if given.len() != n:
+            return .Some(.None)
+        .Some(.Some((given.get(k)?, suspends)))
 
 impl OwnCx for Owning:
     fn parameter_mode(&self, ty: u32, function: bool) -> ParameterMode:
@@ -412,41 +349,28 @@ impl OwnCx for Owning:
     fn copies_collection(&self, _ty: u32) -> bool:
         false
 
+    # A cold call moves in what the entry it starts owns, but a value with a
+    # `Drop`, which its frame takes over.
     fn cold_parameter_transfers(&self, item: u32, ty: u32) -> bool:
         if ty == POISON:
             return false
-        build := &self.build
-        match build.kept(self.kept.colds, &(item, ty)):
-            .Some(known) => return known
-            .None => pass
-        let mut tables = build.tables()
-        def := tables.def(&*build.paths, item)
-        let .Some(row) = tables.ty(&*build.pool, &*build.paths, ty) else:
-            build.decline("a type with no wire form")
+        facts := self.build.item(item)
+        if !facts.suspends() || facts.intrinsic.is_some():
             return false
-        let (mut r, note) = build.ask("own_cold", &tables, &[def, row])
-        found := r.u8() != 0
-        build.keep(self.kept.colds, (item, ty), found, &r, note, "an item the driver does not know")
+        let mut types = self.build.types()
+        types.mode(ty) == .Owned && !types.holds_drop(ty)
 
+    # A module's init declares the bindings of its module.
     fn declares_binding(&self, init: u32, global: u32) -> bool:
-        build := &self.build
-        key := (init, global)
-        match build.kept(self.kept.bindings, &key):
-            .Some(known) => return known
-            .None => pass
-        let mut tables = build.tables()
-        first := tables.def(&*build.paths, init)
-        second := tables.def(&*build.paths, global)
-        let (mut r, note) = build.ask("own_binding", &tables, &[first, second])
-        found := r.u8() != 0
-        build.keep(self.kept.bindings, key, found, &r, note, "an item the driver does not know")
+        paths := &*self.build.paths
+        paths.def_module(init) == paths.def_module(global)
 
     fn temporary_owner_name(&self) -> u32:
         let mut paths = self.build.paths
         paths.symbols.intern("\$temporary_owner")
 
     fn parameter_count(&self, item: u32) -> usize?:
-        self.item(item).count
+        self.build.item(item).arity()
 
     fn holds_drop(&self, ty: u32) -> Tri:
         self.ty(ty).drops
@@ -492,7 +416,7 @@ impl OwnCx for Owning:
         self.callee(callee).flags & CONTEXT != 0
 
     fn has_requirement_row(&self, item: u32) -> bool:
-        self.item(item).flags & ITEM_ROW != 0
+        self.build.item(item).needs_row()
 
     fn returned_loan(&self, callee: &Callee) -> u32?:
         self.callee(callee).loan
@@ -522,7 +446,9 @@ impl OwnCx for Owning:
         self.ty(ty).target
 
     fn trait_value_widens(&self, from: u32, to: u32) -> bool:
-        self.pair(from, to) & 1 != 0
+        if from == POISON || to == POISON:
+            return false
+        self.build.types().widens(from, to)
 
     fn plain_reference(&self, ty: u32) -> bool:
         self.has(ty, PLAIN)
@@ -569,10 +495,25 @@ impl OwnCx for Owning:
         self.argument(callee, MAY_OWN, k, n) != 0
 
     fn pass_value(&self, fn_ty: u32, k: usize, n: usize) -> Pass:
-        if self.input(fn_ty, k, n) & 1 == 0: .Owned else: .Lent
+        let (t, suspends) = match self.input(fn_ty, k, n):
+            .None => return .Lent
+            # Its parts move in one by one; the packet keeps its own count.
+            .Some(.None) => return .Owned
+            .Some(.Some(found)) => found
+        let mut types = self.build.types()
+        input := types.input_mode(t)
+        if types.copies(t) != .Yes && types.mode(t) == .Owned:
+            return .Owned
+        if suspends && input != .Owned && !types.cold_moves(t):
+            return .Lent
+        pass_of(input)
 
     fn function_lends_counts(&self, fn_ty: u32, k: usize, n: usize) -> bool:
-        self.input(fn_ty, k, n) & 2 != 0
+        let mut types = self.build.types()
+        match self.input(fn_ty, k, n):
+            .None => false
+            .Some(.None) => true
+            .Some(.Some((t, _))) => types.open(t) || types.input_mode(t) != .Owned
 
     fn keeps(&self, callee: &Callee, k: usize, n: usize) -> bool:
         self.argument(callee, KEEPS, k, n) != 0
@@ -587,7 +528,7 @@ impl OwnCx for Owning:
         self.callee(callee).writes
 
     fn call_memory(&self, callee: &Callee) -> CallMemory:
-        match self.build.call(callee).memory:
+        match self.build.memory(callee):
             .None => .Nothing
             .Allocate => .Allocate
             .Derive(k) => .Derive(k)
@@ -596,7 +537,11 @@ impl OwnCx for Owning:
             .Address(k) => .Address(k)
 
     fn local_ref_param(&self, item: u32, k: usize, n: usize) -> bool:
-        self.param(item, k, n) & 2 != 0
+        let .Some(t) = self.param(item, k, n) else:
+            return false
+        match self.build.pool.get(t):
+            .Ref(_, _, false) => true
+            _ => false
 
     fn in_place_struct(&self, ty: u32) -> bool:
         self.has(ty, STRUCT)
@@ -605,10 +550,16 @@ impl OwnCx for Owning:
         self.has(ty, TRAIT_VALUE)
 
     fn received(&self, item: u32, k: usize, n: usize) -> Pass:
-        if self.param(item, k, n) & 1 == 0: .Owned else: .Lent
+        # A suspended body's frame owns what its cold call gave it.
+        if self.build.item(item).suspends():
+            return .Owned
+        let mut types = self.build.types()
+        match self.param(item, k, n):
+            .Some(t) => pass_of(types.mode(t))
+            .None => .Owned
 
     fn suspending(&self, item: u32) -> bool:
-        self.item(item).flags & SUSPENDING != 0
+        self.build.item(item).suspends()
 
     # The passes ask it of their body's own item.
     fn entry_root(&self, _item: u32) -> bool:
@@ -636,7 +587,10 @@ impl OwnCx for Owning:
         self.has(ty, CLOSURE_OBJECT)
 
     fn lends(&self, from: u32, to: u32) -> bool:
-        self.pair(from, to) & 2 != 0
+        if from == POISON || to == POISON:
+            return false
+        let mut types = self.build.types()
+        types.lends(from, to)
 
     fn counted_refs_only(&self, ty: u32) -> bool:
         self.has(ty, COUNTED_ONLY)
@@ -673,13 +627,19 @@ impl OwnCx for Owning:
         self.ty(ty).fields.clone()
 
     fn parts(&self, ty: u32, variant: u32?) -> List[u32]?:
-        self.parts_of(ty, variant)._0
+        if ty == POISON:
+            return .Some([])
+        let mut types = self.build.types()
+        types.parts(ty, variant, drop=false)
 
     fn drop_parts(&self, ty: u32, variant: u32?) -> List[u32]?:
-        self.parts_of(ty, variant)._1
+        if ty == POISON:
+            return .Some([])
+        let mut types = self.build.types()
+        types.parts(ty, variant, drop=true)
 
     fn empty_variants(&self, ty: u32) -> List[bool]?:
-        self.ty(ty).empty.clone()
+        .Some(self.ty(ty).empty.clone())
 
     # The last dereference may be of a shared local reference only when an
     # earlier one, or it, is: the walk ends at the first.
@@ -743,7 +703,8 @@ impl Proof for Owning:
         .Some((found.referent?, found.flags & FAT != 0))
 
     fn field(&self, t: u32, k: u32) -> u32?:
-        self.laid(t, k)._0
+        let mut types = self.build.types()
+        if t == POISON: .None else: types.field(t, k)
 
     fn intrinsic(&self, callee: &Callee) -> string:
         match callee:
@@ -775,9 +736,11 @@ impl Proof for Owning:
         self.job.checked
 
     fn field_max(&self, t: u32, k: u32) -> u64?:
-        self.laid(t, k)._1
+        let mut types = self.build.types()
+        if t == POISON: .None else: types.field_max(t, k)
 
-# A driver that answers 1, or a callee's record, and counts what it is asked.
+# A driver that answers 1, a callee's record, or the record of a declaration
+# with nothing to tell, and counts what it is asked.
 struct Counting:
     asked: usize = 0
     # Whether its callees are settled, and so tell of two arguments, the first
@@ -789,6 +752,21 @@ impl Asker for Counting:
         self.asked += 1
         let mut w = writer()
         w.u32(NONE)
+        if kind == "item":
+            # No types told, and empty tables; then flags, no intrinsic, the
+            # hint, three counts, three rows, no parameters and no data.
+            for _ in 0..4:
+                w.u32(0)
+            w.u32(0)
+            w.u8(0)
+            w.u8(0)
+            for _ in 0..3:
+                w.u32(0)
+            for _ in 0..3:
+                w.u32(NONE)
+            w.u32(0)
+            w.u8(0)
+            return w.bytes
         if kind != "own_call":
             w.u32(1)
             return w.bytes
@@ -815,7 +793,7 @@ tests:
     it("asks nothing about the type of a word that names no value"):
         driver := box(Counting {})
         build := new_build(driver, true, false)
-        job := owning(&build, &own_types(), Job {})
+        job := owning(&build, &own_types(effects(build.clone())), Job {})
         assert(!OwnCx.counted(&job, POISON) && !OwnCx.tracked(&job, POISON))
         assert(!Proof.tracked(&job, POISON) && !job.release_effect(POISON))
         assert(job.copies(POISON) == .Yes && !job.trait_value(POISON))
@@ -831,7 +809,7 @@ tests:
     it("asks for each argument again in the next job until its callee is settled"):
         driver := box(Counting {})
         build := new_build(driver, true, false)
-        kept := own_types()
+        kept := own_types(effects(build.clone()))
         callee := Callee.Item(build.paths.item("app", "main", "f"), 0)
         first := owning(&build, &kept, Job { summarizes: true })
         for _ in 0..3:
@@ -847,7 +825,7 @@ tests:
     it("asks once in the stage's life about a settled callee and all its arguments"):
         driver := box(Counting { settled: true })
         build := new_build(driver, true, false)
-        kept := own_types()
+        kept := own_types(effects(build.clone()))
         callee := Callee.Item(build.paths.item("app", "main", "f"), 0)
         for _ in 0..2:
             job := owning(&build, &kept, Job { summarizes: true })
@@ -864,7 +842,7 @@ tests:
     it("reads no settled callee in a recheck"):
         driver := box(Counting { settled: true })
         build := new_build(driver, true, false)
-        kept := own_types()
+        kept := own_types(effects(build.clone()))
         callee := Callee.Item(build.paths.item("app", "main", "f"), 0)
         first := owning(&build, &kept, Job { summarizes: true })
         assert(first.passes(&callee, 0, 2) == .Lent)
@@ -876,24 +854,26 @@ tests:
     it("asks once in the stage's life however often a declaration is used"):
         driver := box(Counting {})
         build := new_build(driver, true, false)
-        kept := own_types()
+        kept := own_types(effects(build.clone()))
         def := build.paths.item("app", "main", "f")
         global := build.paths.item("app", "main", "g")
         let mut pool = build.pool
         first := pool.reference(u32(U32), false, false)
         second := pool.reference(u32(BOOL), false, false)
         method := Callee.TraitMethod(def, global, u32(U32), 0, 0, 0)
-        # The questions of a pair differ in one part.
+        # A question for each declaration, and for each receiver of a pair.
         for _ in 0..2:
             job := owning(&build, &kept, Job { summarizes: true })
             for _ in 0..100:
-                assert(job.cold_parameter_transfers(def, u32(U32)))
-                assert(job.cold_parameter_transfers(global, u32(U32)))
+                assert(!job.cold_parameter_transfers(def, u32(U32)))
+                assert(!job.cold_parameter_transfers(global, first))
+                assert_equal(job.parameter_count(def), .None)
+                assert(!job.has_requirement_row(global))
                 assert(job.declares_binding(def, global))
                 assert(job.declares_binding(global, def))
                 assert(job.dynamic_receiver_may_load(&method, first))
                 assert(job.dynamic_receiver_may_load(&method, second))
-            assert_equal(driver.asked, 6)
+            assert_equal(driver.asked, 4)
         assert_equal(build.take_declined(), "")
 
     it("asks nothing of a receiver that no table dispatches"):
@@ -902,18 +882,22 @@ tests:
         def := build.paths.item("app", "main", "f")
         let mut pool = build.pool
         shared := pool.reference(u32(U32), false, false)
-        job := owning(&build, &own_types(), Job {})
+        job := owning(&build, &own_types(effects(build.clone())), Job {})
         assert(!job.dynamic_receiver_may_load(&.Item(def, 0), shared))
         method := Callee.TraitMethod(def, def, u32(U32), 0, 0, 0)
         assert(!job.dynamic_receiver_may_load(&method, u32(U32)))
         assert_equal(driver.asked, 0)
 
-    it("asks once in the stage's life about a function type's inputs"):
+    it("asks nothing about types whose layout names no declaration"):
         driver := box(Counting {})
         build := new_build(driver, true, false)
-        kept := own_types()
-        for _ in 0..2:
-            job := owning(&build, &kept, Job { summarizes: true })
-            assert(job.pass_value(u32(U32), 0, 1) == .Lent)
-        assert_equal(driver.asked, 1)
+        kept := own_types(effects(build.clone()))
+        let mut pool = build.pool
+        shared := pool.reference(u32(BOOL), false, false)
+        pair := pool.product(pool.list(&[u32(U32), shared]), NONE)
+        job := owning(&build, &kept, Job { summarizes: true })
+        assert(job.pass_value(u32(U32), 0, 1) == .Lent)
+        assert(job.copies(pair) == .Yes && job.holds_drop(pair) == .No)
+        assert_equal(job.parts(pair, .None).map(fn(p): p.len()), .Some(2))
+        assert_equal(driver.asked, 0)
         assert_equal(build.take_declined(), "")

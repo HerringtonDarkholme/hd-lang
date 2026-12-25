@@ -59,8 +59,8 @@ pub use dbg::{
 pub use unique::unique_body;
 
 use hd_base::{DefId, HashSet, LocalId, NodeIdx, Stage, StageResult};
+use hd_iface::{CallAttrs, FnSig, Generic, Item, ItemData, Lookup, Names};
 use hd_intern::PathKind;
-use hd_resolve::{CallAttrs, FnSig, Generic, Item, ItemData, Lookup, Names};
 use hd_tir::Body;
 use hd_tir::ir::{
     BodyKind, Callee, ChoiceKind, Coercion, NONE, Place, PlaceRoot, Proj, Providers, ReadMode, Ref,
@@ -91,7 +91,7 @@ pub struct Cx<'a, 'n> {
 
 impl Cx<'_, '_> {
     /// A required Structure protocol's declaration from the resolver view.
-    fn trait_data(&self, def: DefId) -> &hd_resolve::TraitData {
+    fn trait_data(&self, def: DefId) -> &hd_iface::TraitData {
         let data = self.items.item(def).and_then(|i| match &i.data {
             ItemData::Trait(data) => Some(data),
             _ => None,
@@ -116,7 +116,7 @@ impl Cx<'_, '_> {
             .map_or(0, |i| i.generics.iter().filter(|g| g.lifetime).count());
         std::iter::once(s)
             .chain(std::iter::repeat_n(
-                hd_resolve::iface::lifetime_arg(pool),
+                hd_iface::iface::lifetime_arg(pool),
                 lifetimes,
             ))
             .collect()
@@ -413,7 +413,7 @@ pub enum GeneratedHandle {
 /// `hd_default` runs its declared default, user code, so it is not one.
 #[must_use]
 pub fn quiet_handle_field(names: &Names<'_>, record: DefId, name: &str) -> bool {
-    let meta = |declared: &str| names.item(hd_resolve::known::META_MODULE, declared) == record;
+    let meta = |declared: &str| names.item(hd_iface::known::META_MODULE, declared) == record;
     (name == "hd_get" && meta("FieldRecord")) || (name == "hd_holds" && meta("VariantRecord"))
 }
 
@@ -984,7 +984,7 @@ impl<'a, 'n> Gen<'a, 'n> {
     }
 
     fn std(&self, name: &str) -> DefId {
-        self.names.item(hd_resolve::known::META_MODULE, name)
+        self.names.item(hd_iface::known::META_MODULE, name)
     }
 
     fn adt(&self, def: DefId, args: &[Ty]) -> Ty {
@@ -1064,7 +1064,7 @@ impl<'a, 'n> Gen<'a, 'n> {
     }
 
     /// The fields of a `std.meta` struct.
-    fn std_fields(&self, def: DefId) -> &'a [hd_resolve::Field] {
+    fn std_fields(&self, def: DefId) -> &'a [hd_iface::Field] {
         let fields = self.cx.items.item(def).and_then(|i| match &i.data {
             ItemData::Struct(fields, _) => Some(fields.as_slice()),
             _ => None,
@@ -1078,7 +1078,7 @@ impl<'a, 'n> Gen<'a, 'n> {
     }
 
     /// A required metadata field's declared index and data.
-    fn std_field(&self, def: DefId, name: &str) -> (u32, &'a hd_resolve::Field) {
+    fn std_field(&self, def: DefId, name: &str) -> (u32, &'a hd_iface::Field) {
         let field = (0u32..)
             .zip(self.std_fields(def))
             .find(|(_, f)| self.names.text(f.name) == name);
@@ -1396,9 +1396,7 @@ impl<'a, 'n> Gen<'a, 'n> {
     /// A categorized panic (`flow.panic.report`), through std's
     /// `panic_with` intrinsic: a `never` value.
     fn panic(&mut self, category: &str, message: &str) -> Ref {
-        let def = self
-            .names
-            .item(hd_resolve::known::BYTES_MODULE, "panic_with");
+        let def = self.names.item(hd_iface::known::BYTES_MODULE, "panic_with");
         let c = self.str_(category);
         let msg = self.str_(message);
         self.b.call(
@@ -1692,7 +1690,7 @@ impl<'a, 'n> Gen<'a, 'n> {
 
     /// The parameters' locals of a body with signature `sig`.
     fn params<const N: usize>(&mut self, sig: &FnSig) -> [(LocalId, Ty); N] {
-        // ruled out: seed::items fixes walk/describe/build at 2/1/1 parameters;
+        // ruled out: `seed_items` (selfhost/src/resolve/seed.hd) fixes walk/describe/build at 2/1/1 parameters;
         // derivation and supplied substitute types without changing the shape.
         std::array::from_fn(|i| {
             let (n, t) = sig.params[i];

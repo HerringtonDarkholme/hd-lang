@@ -5,7 +5,7 @@
 //! parameter types a suggestion can edit. No work on a clean program.
 
 use hd_base::{HashMap, HashSet, NodeIdx, Symbol};
-use hd_resolve::{BindingKind, ModuleScope, Names, Src};
+use hd_iface::{BindingKind, ModuleScope, Names, Src};
 use hd_syntax::SyntaxKind;
 
 #[derive(Clone)]

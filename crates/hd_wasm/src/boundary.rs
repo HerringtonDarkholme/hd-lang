@@ -1533,7 +1533,7 @@ fn handle_vtable_slots(
     // moves into the module.
     drop(tree);
     if let Some(table) = c {
-        m.edit(crate::module::Edit::CTable(table));
+        m.add_c_table(table);
     }
     if let (Some(identity), Some(module)) = (identity, module) {
         record_package_interface(
@@ -1587,7 +1587,7 @@ impl HandleTree<'_, '_> {
     /// reaches, each building its slots once; a diamond's shared ancestor
     /// is built once and its vtable shared. The walk is post-order over an
     /// explicit stack, as deep as the supertrait chain, so a deep chain
-    /// does not deepen the native stack. `trait.super.acyclic` (`hd_resolve`)
+    /// does not deepen the native stack. `trait.super.acyclic` (`hd_iface`)
     /// makes the walk finite.
     fn build(
         &self,
@@ -1650,7 +1650,7 @@ impl HandleTree<'_, '_> {
         let full = arguments.unwrap_or_else(|| pool.list(&[hd_mono::class_ref(pool)]));
         let supers = (input.env.decls().supertraits(owner).iter())
             .map(|&sup| {
-                // ruled out: hd_resolve's supertrait lowering
+                // ruled out: hd_iface's supertrait lowering
                 // (`Lower::supers`, through `Lower::trait_value`) makes
                 // each supertrait a trait value over `Self`, and `subst`
                 // keeps the constructor.
@@ -1834,16 +1834,11 @@ pub fn package_module(identity: &hd_host_abi::schema::Identity, handle: bool) ->
     format!("hd:pkg:{:032x}", h.finish().0)
 }
 
-/// Records a package host interface once per module ([`Module::edit`]).
-pub fn record_package_interface(m: &mut Module, interface: hd_host_abi::schema::Interface) {
-    m.edit(crate::module::Edit::PackageInterface(interface));
-}
-
-/// [`record_package_interface`]'s write. Its module names its trait's
-/// identity and role (`package_module`), and the trait, its called
+/// Records a package host interface once per module. Its module names its
+/// trait's identity and role (`package_module`), and the trait, its called
 /// methods and their signatures decide the rest, so a second record of
 /// one module is the same interface.
-pub(crate) fn add_package_interface(m: &mut Module, interface: hd_host_abi::schema::Interface) {
+pub fn record_package_interface(m: &mut Module, interface: hd_host_abi::schema::Interface) {
     #[cfg(feature = "testing")]
     {
         m.package_interface_probes += 1;

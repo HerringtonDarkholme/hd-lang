@@ -10,33 +10,6 @@ use super::Env;
 /// What a proof of annotation facts reads of the program
 /// (`selfhost/src/mono/origins.hd`).
 impl Env<'_> {
-    pub(crate) fn fact_handle_type(&self, ty: Ty) -> bool {
-        let pool = &self.run.pool;
-        let known = &self.run.known;
-        let record = |t: Ty| {
-            matches!(pool.get(t), TyData::Adt(AdtId::Declared(d), _)
-                if d == known.field || d == known.variant_record)
-        };
-        // `Field[S, F]` is `*FieldRecord[S, F]`; a `&self` method of the
-        // record takes `&FieldRecord`, and a `&h` argument `&Field`.
-        let mut t = ty;
-        for _ in 0..2 {
-            match pool.get(t) {
-                TyData::Ref {
-                    inner,
-                    mutable: false,
-                    ..
-                } => {
-                    if record(inner) {
-                        return true;
-                    }
-                    t = inner;
-                }
-                _ => return false,
-            }
-        }
-        false
-    }
     /// The fact list type: the list `Facts.items` shares.
     pub(crate) fn fact_items_type(&self) -> Option<Ty> {
         let shared = self.data_fields(self.run.known.facts)?.first().copied()?;

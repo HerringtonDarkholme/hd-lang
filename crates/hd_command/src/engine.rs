@@ -249,14 +249,6 @@ impl Default for EngineKind {
 }
 
 impl EngineKind {
-    /// Its name on the command line (`--engine`).
-    pub(crate) const fn name(self) -> &'static str {
-        match self {
-            Self::Node => "node",
-            Self::Wasmtime => "wasmtime",
-        }
-    }
-
     /// The stack a test worker thread needs, when the engine asks for one.
     pub(crate) fn worker_stack(self, level: OptLevel) -> Option<usize> {
         match self {

@@ -11,7 +11,7 @@ description = "The compiler-supplied Structure generator: TIR bodies of a target
 [dependencies]
 hd_base = { workspace = true }
 hd_intern = { workspace = true }
-hd_resolve = { workspace = true }
+hd_iface = { workspace = true }
 hd_tir = { workspace = true }
 hd_types = { workspace = true }
 

@@ -40,7 +40,7 @@ mod representation_conversion_tests {
 mod source_function_tests {
     use hd_base::{DefId, Stage, Symbol};
     use hd_check::testing::source_function;
-    use hd_resolve::{CallAttrs, FnAttrs, FnSig, Item, ItemData, Src};
+    use hd_iface::{CallAttrs, FnAttrs, FnSig, Item, ItemData, Src};
     use hd_syntax::SyntaxKind;
     use hd_types::Ty;
 
@@ -87,7 +87,7 @@ mod source_function_tests {
             DefId::from_raw(1),
             Symbol::from_raw(1),
             false,
-            ItemData::Builtin(hd_resolve::TypeAttrs::default()),
+            ItemData::Builtin(hd_iface::TypeAttrs::default()),
         );
         for header in [None, Some(&non_callable)] {
             let error = source_function(header, node)

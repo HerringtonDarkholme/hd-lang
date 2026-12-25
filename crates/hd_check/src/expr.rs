@@ -8,8 +8,8 @@ use std::fmt::Write as _;
 
 use hd_base::{DefId, HashMap, NotImplemented, Stage, StageResult, TokenIdx};
 use hd_diag::{Code, FixSafety};
+use hd_iface::{Item, ItemData, Src, show_ty_rows_in};
 use hd_intern::PathKind;
-use hd_resolve::{Item, ItemData, Src, show_ty_rows_in};
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 use hd_tir::ir::ReadMode;
 use hd_tir::ir::{Coercion, IntrinsicOp, NONE, PrimOp, Ref, Tag, local_flags};
@@ -38,7 +38,7 @@ pub(crate) enum Indexed {
     Str,
 }
 
-pub(crate) use hd_resolve::literal::{
+pub(crate) use hd_iface::literal::{
     Piece, decode_piece, literal_text, normalize_line_endings, strip_piece,
 };
 
@@ -301,7 +301,7 @@ impl Ck<'_, '_> {
                     let [field] = mark.member.as_slice() else {
                         return None;
                     };
-                    (mark.kind == hd_resolve::MarkKind::Deprecated).then_some(*field)
+                    (mark.kind == hd_iface::MarkKind::Deprecated).then_some(*field)
                 })
                 .collect();
             for f in fields {
@@ -335,7 +335,7 @@ impl Ck<'_, '_> {
                             .cx
                             .lookup
                             .item(def)
-                            .is_some_and(hd_resolve::Item::is_deprecated),
+                            .is_some_and(hd_iface::Item::is_deprecated),
                     method: true,
                     detail: String::new(),
                     def: def.get().is_some().then_some(def),
@@ -551,12 +551,7 @@ impl Ck<'_, '_> {
                     self.lit_arg = None;
                     strip = true;
                 } else {
-                    return self.literal_fn_call(
-                        n,
-                        suffix,
-                        hd_resolve::iface::LITERAL_SUFFIX,
-                        want,
-                    );
+                    return self.literal_fn_call(n, suffix, hd_iface::iface::LITERAL_SUFFIX, want);
                 }
             }
         }
@@ -758,11 +753,11 @@ impl Ck<'_, '_> {
                 }
                 self.optional_interpolation_fixes(ty, self.cx.src.span(e), false, before);
             }
-            let (raw, prefix) = hd_resolve::literal::strip_piece_offset(self.cx.src.text(t), k);
+            let (raw, prefix) = hd_iface::literal::strip_piece_offset(self.cx.src.text(t), k);
             let raw = raw.to_owned();
             let token = self.cx.src.token_span(t);
             let mut pieces = Vec::new();
-            hd_resolve::literal::decode_piece_spanned(&raw, |piece, range| {
+            hd_iface::literal::decode_piece_spanned(&raw, |piece, range| {
                 pieces.push((piece, range));
             });
             for (p, range) in pieces {
@@ -2936,7 +2931,7 @@ impl Ck<'_, '_> {
     pub(crate) fn field_index(
         &self,
         def: hd_base::DefId,
-        fields: &[hd_resolve::Field],
+        fields: &[hd_iface::Field],
     ) -> std::sync::Arc<hd_base::HashMap<hd_base::Symbol, u32>> {
         crate::work::scan_work(1);
         self.cx.global.field_index(def, || {
@@ -3621,7 +3616,7 @@ impl Ck<'_, '_> {
     fn unknown_literal_field(
         &mut self,
         def: hd_base::DefId,
-        fields: &[hd_resolve::Field],
+        fields: &[hd_iface::Field],
         fname: hd_base::Symbol,
         a: NodeRef<'_>,
     ) {
@@ -3679,7 +3674,7 @@ impl Ck<'_, '_> {
             }
             let hint = match segs.as_slice() {
                 [name] => self.import_hint(name),
-                _ => hd_resolve::iface::ImportHint::default(),
+                _ => hd_iface::iface::ImportHint::default(),
             };
             let best = match segs.as_slice() {
                 [name] if hint.text.is_empty() => self.type_typo(None, name),
@@ -3708,7 +3703,7 @@ impl Ck<'_, '_> {
         // (`names.local-type.refs`); none is written.
         let span = self.cx.src.span(name_node);
         let mut targs =
-            hd_resolve::written::with_outer_args(self, def, &[], Some(span)).unwrap_or_default();
+            hd_iface::written::with_outer_args(self, def, &[], Some(span)).unwrap_or_default();
         let taken = targs.len();
         for (i, t) in targ_nodes.iter().enumerate() {
             targs.push(self.explicit_slot_arg(path_node, *t, item.generics.get(taken + i), i)?);
@@ -3719,7 +3714,7 @@ impl Ck<'_, '_> {
         while let Some(g) = item.generics.get(targs.len()) {
             // `ref.lifetime.struct`: a lifetime has its one argument.
             targs.push(if g.lifetime {
-                hd_resolve::lifetime_arg(pool)
+                hd_iface::lifetime_arg(pool)
             } else {
                 self.infer.fresh(pool, VarKind::General)
             });
@@ -3906,9 +3901,9 @@ impl Ck<'_, '_> {
     }
 
     /// The identifier segments of a name or field-path expression
-    /// ([`hd_resolve::facts::name_path`]).
+    /// ([`hd_iface::facts::name_path`]).
     pub(crate) fn segments_expr(&self, n: NodeRef<'_>) -> Vec<String> {
-        let path = hd_resolve::facts::name_path(&self.cx.src, n);
+        let path = hd_iface::facts::name_path(&self.cx.src, n);
         path.into_iter().map(str::to_owned).collect()
     }
 

@@ -1,12 +1,12 @@
 //! Type annotations inside bodies (`crates/hd_check/DESIGN.md` (type checking) §2.4): the same forms
 //! as headers, lowered by the headers' own named-type lowerer
-//! ([`hd_resolve::written`]) through the module scope, the item's type
+//! ([`hd_iface::written`]) through the module scope, the item's type
 //! parameters and the closure's interfaces. An `_` is a fresh variable.
 
 use hd_base::{DefId, Span, StageResult};
 use hd_diag::Code;
+use hd_iface::{BindingKind, Generic, HeadKind, ItemData, Src, written};
 use hd_intern::PathKind;
-use hd_resolve::{BindingKind, Generic, HeadKind, ItemData, Src, written};
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 use hd_tir::ir::{NONE, Ref, Tag};
 use hd_types::AdtId;
@@ -36,7 +36,7 @@ pub(crate) enum Named {
     Missing,
 }
 
-pub(crate) use hd_resolve::NameRole;
+pub(crate) use hd_iface::NameRole;
 
 impl Ck<'_, '_> {
     /// Checks the kinds of explicit arguments to a data, enum, trait or
@@ -104,7 +104,7 @@ impl Ck<'_, '_> {
         let Some(b) = self.cx.scope_at(self.at).lookup(sym) else {
             // A prelude name of test code (`module.prelude.test-assertions`).
             if self.in_tests_block() {
-                return hd_resolve::test_prelude_item(&self.cx.names, name).map(Named::Item);
+                return hd_iface::test_prelude_item(&self.cx.names, name).map(Named::Item);
             }
             return None;
         };
@@ -225,7 +225,7 @@ impl Ck<'_, '_> {
         self.gens.last(symbol).map(|(_, ty)| *ty)
     }
 
-    /// [`hd_resolve::iface::type_typo`] in this body's scope.
+    /// [`hd_iface::iface::type_typo`] in this body's scope.
     pub(crate) fn type_typo(
         &self,
         params: Option<&[hd_base::Symbol]>,
@@ -233,11 +233,11 @@ impl Ck<'_, '_> {
     ) -> Option<String> {
         let scope = (self.cx.scope_at(self.at), self.cx.locals, self.at);
         let kind = |d| self.kind_of_item(d);
-        hd_resolve::iface::type_typo(&self.cx.names, scope, params, name, kind).map(str::to_owned)
+        hd_iface::iface::type_typo(&self.cx.names, scope, params, name, kind).map(str::to_owned)
     }
 
     pub(crate) fn kind_of_item(&self, d: DefId) -> Option<HeadKind> {
-        self.cx.lookup.item(d).and_then(hd_resolve::Item::kind)
+        self.cx.lookup.item(d).and_then(hd_iface::Item::kind)
     }
 
     /// A type constructor already selected by `named_ty_as`, the call
@@ -253,7 +253,7 @@ impl Ck<'_, '_> {
         match &item.data {
             ItemData::Alias { body, .. } => {
                 let alias_params = self.cx.names.known.alias_params;
-                hd_resolve::instantiate_alias(pool, alias_params, *body, &args)
+                hd_iface::instantiate_alias(pool, alias_params, *body, &args)
             }
             ItemData::Struct(_, _)
             | ItemData::Enum { .. }
@@ -271,7 +271,7 @@ impl Ck<'_, '_> {
     /// then each omitted one's default or a fresh variable.
     pub(crate) fn ctor_args(
         &mut self,
-        item: &hd_resolve::Item,
+        item: &hd_iface::Item,
         args: &[Ty],
         n: NodeRef<'_>,
     ) -> Vec<Ty> {
@@ -282,8 +282,8 @@ impl Ck<'_, '_> {
         let args = with_outer.as_deref().unwrap_or(args);
         // An omitted trailing argument takes its default with the earlier
         // arguments substituted (`types.generic.default.written`).
-        let owner = hd_resolve::params_owner(self.cx.names.known, item);
-        let mut args = hd_resolve::fill_type_args(pool, owner, &item.generics, args);
+        let owner = hd_iface::params_owner(self.cx.names.known, item);
+        let mut args = hd_iface::fill_type_args(pool, owner, &item.generics, args);
         self.complete_args(&item.generics, &mut args);
         args
     }
@@ -294,7 +294,7 @@ impl Ck<'_, '_> {
         let pool = self.pool();
         while let Some(g) = generics.get(args.len()) {
             args.push(if g.lifetime {
-                hd_resolve::lifetime_arg(pool)
+                hd_iface::lifetime_arg(pool)
             } else {
                 self.infer.fresh(pool, VarKind::General)
             });
@@ -302,7 +302,7 @@ impl Ck<'_, '_> {
     }
 
     /// A written named type, by the lowerer headers share
-    /// ([`hd_resolve::written`]); where a trait goes, a trait value, or a
+    /// ([`hd_iface::written`]); where a trait goes, a trait value, or a
     /// row alias for a row key.
     fn named_ty_as(&mut self, n: NodeRef<'_>, role: NameRole) -> StageResult<Ty> {
         let pool = self.pool();
@@ -363,7 +363,7 @@ impl Ck<'_, '_> {
         let span = self.cx.src.span(n);
         let lookup = self.cx.lookup;
         let names = self.cx.names;
-        let view = hd_resolve::assoc::LookupView {
+        let view = hd_iface::assoc::LookupView {
             lookup,
             names: &names,
         };
@@ -409,10 +409,10 @@ impl Ck<'_, '_> {
                 (def, Some(t), pool.list_items(args))
             }
             _ if matches!(item.data, ItemData::Alias { .. }) => {
-                let owner = hd_resolve::params_owner(self.cx.names.known, item);
+                let owner = hd_iface::params_owner(self.cx.names.known, item);
                 let with_outer = written::with_outer_args(self, def, written, None)
                     .unwrap_or_else(|| written.to_vec());
-                filled = hd_resolve::fill_type_args(pool, owner, &item.generics, &with_outer);
+                filled = hd_iface::fill_type_args(pool, owner, &item.generics, &with_outer);
                 (owner, None, filled.as_slice())
             }
             _ => return Ok(()),
@@ -642,11 +642,11 @@ impl Ck<'_, '_> {
     /// A trait value type binds every associated type of its trait and
     /// supertraits (trait.dyn.binding.complete.reference-values, req.key.binding.complete).
     fn require_complete(&mut self, t: Ty, at: NodeRef<'_>) {
-        let view = hd_resolve::assoc::LookupView {
+        let view = hd_iface::assoc::LookupView {
             lookup: self.cx.lookup,
             names: &self.cx.names,
         };
-        if let Some(msg) = hd_resolve::assoc::incomplete_message(&self.cx.names, &view, t) {
+        if let Some(msg) = hd_iface::assoc::incomplete_message(&self.cx.names, &view, t) {
             self.err(Code::InvalidDynType, at, &msg);
         }
     }
@@ -824,7 +824,7 @@ impl Ck<'_, '_> {
             return Ok(written::const_arg(self, t, Some(prim)));
         }
         if t.kind() == SyntaxKind::ConstArgument {
-            let msg = hd_resolve::generic_kind_mismatch(
+            let msg = hd_iface::generic_kind_mismatch(
                 position,
                 self.cx.src.node_text(owner),
                 g.map_or("type", Generic::kind_name),
@@ -893,11 +893,11 @@ impl Ck<'_, '_> {
     /// `$ PriceFeed` and `$ PriceFeed[Item = i32]` are one key
     /// (req.key.binding.identity.super).
     fn with_key_bindings(&self, t: Ty) -> Ty {
-        let view = hd_resolve::assoc::LookupView {
+        let view = hd_iface::assoc::LookupView {
             lookup: self.cx.lookup,
             names: &self.cx.names,
         };
-        hd_resolve::assoc::with_super_bindings(self.pool(), &view, t)
+        hd_iface::assoc::with_super_bindings(self.pool(), &view, t)
     }
 
     /// The trait value type a requirement key names, with its trait;
@@ -936,7 +936,7 @@ impl Ck<'_, '_> {
                 "a lifetime inside a function body is not checked yet",
             );
         }
-        hd_resolve::ty_form(pool, known, src, root, role, |n, role, input| {
+        hd_iface::ty_form(pool, known, src, root, role, |n, role, input| {
             match input {
                 Err((code, message)) => {
                     self.err(code, n, &message);
@@ -1103,7 +1103,7 @@ impl Ck<'_, '_> {
 impl<'c> written::Scope<'c> for Ck<'_, 'c> {
     type Stop = hd_base::NotImplemented;
 
-    fn names(&self) -> hd_resolve::Names<'c> {
+    fn names(&self) -> hd_iface::Names<'c> {
         self.cx.names
     }
 
@@ -1195,7 +1195,7 @@ impl<'c> written::Scope<'c> for Ck<'_, 'c> {
             && self.cx.is_enclosing_parameter(self.cx.names.text(sym), at)
     }
 
-    fn import_hint(&self, name: &str) -> hd_resolve::iface::ImportHint {
+    fn import_hint(&self, name: &str) -> hd_iface::iface::ImportHint {
         Ck::import_hint(self, name)
     }
 
@@ -1252,7 +1252,7 @@ impl<'c> written::Scope<'c> for Ck<'_, 'c> {
         let Some(ItemData::Alias { body, .. }) = self.cx.lookup.item(def).map(|i| &i.data) else {
             return Ty::POISON;
         };
-        hd_resolve::instantiate_alias(self.pool(), self.cx.names.known.alias_params, *body, args)
+        hd_iface::instantiate_alias(self.pool(), self.cx.names.known.alias_params, *body, args)
     }
 
     fn infers_omitted(&self) -> bool {
@@ -1266,7 +1266,7 @@ impl<'c> written::Scope<'c> for Ck<'_, 'c> {
         self.complete_args(&item.generics, args);
     }
 
-    fn tops(&mut self) -> std::sync::Arc<hd_resolve::TopBindings> {
+    fn tops(&mut self) -> std::sync::Arc<hd_iface::TopBindings> {
         let src = self.cx.src;
         self.cx.init.borrow_mut().top_bindings(&src)
     }
@@ -1275,12 +1275,8 @@ impl<'c> written::Scope<'c> for Ck<'_, 'c> {
         self.find_local(sym).is_some()
     }
 
-    fn const_item(
-        &mut self,
-        sym: hd_base::Symbol,
-        _: bool,
-    ) -> hd_resolve::const_eval::ConstName<'c> {
-        use hd_resolve::const_eval::ConstName;
+    fn const_item(&mut self, sym: hd_base::Symbol, _: bool) -> hd_iface::const_eval::ConstName<'c> {
+        use hd_iface::const_eval::ConstName;
         match self.scope_name(self.cx.names.text(sym)) {
             Some(Named::Item(d)) => {
                 if self

@@ -20,8 +20,8 @@ contract. §3.11 to §3.23 describe each structure.
 | layout cursor | §3.12 | `hd_syntax::LayoutCursor` |
 | green tree and its wire form | §3.13 | `hd_syntax::GreenTree` |
 | header skeleton, item index | §3.14 | `hd_syntax::HeaderSkeleton`, `Parse::items` |
-| name-resolution tables | §3.15 | `hd_resolve::ModuleScope` |
-| unit interface and blob | §3.16 | `hd_resolve::UnitIface` |
+| name-resolution tables | §3.15 | `hd_iface::ModuleScope` |
+| unit interface and blob | §3.16 | `hd_iface::UnitIface` |
 | impl tables | §3.17 | `hd_types::solver::ImplTable` |
 | TIR | §3.18, [§4.13.11](../../crates/hd_tir/DESIGN.md#41311-the-typed-ir-tir) | `hd_tir::ir::Body` |
 | per-body checker state | §3.19 | `hd_check::body::Ck`, `hd_types::unify::InferTable` |
@@ -228,7 +228,7 @@ Each body's columns are built fresh, not reused per worker.
   code lines (the skeleton's `code_lines`), so a comment or blank-line
   edit moves them without changing the module's semantic key.
 - **Token anchors.** An interface row stores locations as
-  `hd_resolve::anchor::Anchor { decl, member, tok, count }`: the
+  `hd_iface::anchor::Anchor { decl, member, tok, count }`: the
   declaration's index among the file's top-level nodes, the block
   member, the first token counted from the declaration's first token,
   and the token count. A blank line above a declaration, or spaces and
@@ -587,14 +587,14 @@ A module scope answers "what does this name mean here" for headers and
 bodies. `ModulePrep` builds it; the checker reads it on every
 unqualified name.
 
-`hd_resolve::ModuleScope`, frozen after `ModulePrep`: one row per name
+`hd_iface::ModuleScope`, frozen after `ModulePrep`: one row per name
 visible at module level, with `name`, `binding` (an 8-byte `Binding`:
 `Item | Module | Prelude | Ambiguous | Poison` plus a value), `origin`
-(`Own | Use | PubUse | Prelude`) and `use_row`; an `index` from name to
-row; `def`, the module's items as `DefId`s; and the module paths that
-`Module` bindings name. While a unit's interface is built, the scope
-also notes each name looked up (`looked_up`): only the uses that bind
-one of those names count among the reads that key the interface.
+(`Own | Use | PubUse | Prelude`); an `index` from name to row; and the
+module paths that `Module` bindings name. While hd's resolver builds a
+unit's interface, its scope (`selfhost/src/resolve/scope.hd`) also notes
+each name looked up: only the uses that bind one of those names count
+among the reads that key the interface.
 
 - **Body scopes are not here.** Local names live in the checker's scope
   stack (§3.19).
@@ -619,7 +619,7 @@ slots for an interface read from cache.
 **A unit's interface row** (`hd_driver::rows`) has ten sections: the
 blob, header diagnostics, anchors, private names, loop names, REPL module
 uses, API hash, mentioned-unit hashes, documentation and the transitive
-section ([crates/hd_resolve/DESIGN.md §4.11](../../crates/hd_resolve/DESIGN.md#411-the-interface-blob)). The blob holds
+section ([crates/hd_iface/DESIGN.md §4.11](../../crates/hd_iface/DESIGN.md#411-the-interface-blob)). The blob holds
 entry-local tables (§3.20.2), the item index and records, then exports.
 
 - `private_names` lets cross-unit lookup tell `private-import` from
@@ -661,7 +661,7 @@ The solver asks for the impls of one trait, fast-rejected by the head's
 outer constructor. Coherence asks for all heads of one trait. Method
 lookup asks for the inherent impls of one type.
 
-`hd_types::solver::ImplTable`, built by `hd_resolve::impl_table`, has row columns `trait_`, `def`,
+`hd_types::solver::ImplTable`, built by `hd_iface::impl_table`, has row columns `trait_`, `def`,
 `head_key`, `n_params`, `head_self`, `head_args`, `plan` (the
 bound plan), `assoc`, `origin` and `rank`; `by_trait`, each trait's row
 range; and `by_key`, the rows of each trait sorted by head key.

@@ -2,7 +2,7 @@ use hd_base::Stage;
 use hd_check::error::error_bodies;
 use hd_check::testing::with_checker;
 use hd_diag::DiagBuf;
-use hd_resolve::error_type::ErrorShape;
+use hd_iface::error_type::ErrorShape;
 use hd_types::{Ty, TyData, TyList};
 
 #[test]
@@ -34,9 +34,9 @@ fn malformed_source_result_propagates_without_emitting_an_arm() {
         let shape = ErrorShape {
             line: node,
             is_enum: false,
-            variants: vec![hd_resolve::error_type::ErrVariant {
+            variants: vec![hd_iface::error_type::ErrVariant {
                 node,
-                message: hd_resolve::error_type::Message::Absent,
+                message: hd_iface::error_type::Message::Absent,
                 members: Vec::new(),
             }],
         };

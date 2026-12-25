@@ -1,6 +1,6 @@
 use hd_base::{DefId, Stage, Symbol};
 use hd_check::testing::facts_items;
-use hd_resolve::{Field, Item, ItemData, TypeAttrs};
+use hd_iface::{Field, Item, ItemData, TypeAttrs};
 use hd_types::Ty;
 
 fn item(data: ItemData) -> Item {
@@ -47,8 +47,8 @@ fn absent_non_struct_and_empty_metadata_are_internal_errors() {
 #[test]
 fn a_literal_marker_without_its_decorator_keeps_the_checker_unchanged() {
     use hd_check::testing::{Checker, with_checker_items};
-    use hd_resolve::iface::{LITERAL_PREFIX, LITERAL_SUFFIX};
-    use hd_resolve::{FnAttrs, FnSig};
+    use hd_iface::iface::{LITERAL_PREFIX, LITERAL_SUFFIX};
+    use hd_iface::{FnAttrs, FnSig};
     for kind in [LITERAL_SUFFIX, LITERAL_PREFIX] {
         with_checker_items(
             |names| {

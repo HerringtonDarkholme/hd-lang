@@ -359,9 +359,9 @@ impl Env<'_> {
             }
             "c_inlined" => {
                 match self.inlined_instance((t.def(r.u32())?, t.list(r.u32())?)) {
-                    Ok(body) => {
-                        if let Some((body, _)) = opt(body, w) {
-                            self.tell_body(&body, w).ok()?;
+                    Ok(expanded) => {
+                        if let Some(expanded) = opt(expanded, w) {
+                            self.tell_body(&expanded.body, w).ok()?;
                         }
                     }
                     Err(error) => Self::give_error(error, given, w),
@@ -374,6 +374,7 @@ impl Env<'_> {
                 let settling = Settling {
                     marking: self.marking(item, fact, args),
                     lent: declared && self.return_loan_layout(item, args).is_some(),
+                    silent: false,
                 };
                 self.own_words(item, settling, w);
                 Some(())

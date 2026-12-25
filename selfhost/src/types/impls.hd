@@ -362,7 +362,7 @@ pub struct UnitImpls:
 ## Sorts unit `unit`'s rows by how owner lookup reaches them.
 pub fn unit_impls(
     unit: u32,
-    table: ImplTable,
+    table: *ImplTable,
     pool: &Pool,
     paths: &Paths,
     owners: &OwnerMap,
@@ -382,7 +382,7 @@ pub fn unit_impls(
             arg_impls.push(u32(r))
         else:
             unowned.push(u32(r))
-    UnitImpls { table: box(table), arg_impls, unowned }
+    UnitImpls { table, arg_impls, unowned }
 
 impl UnitImpls:
     ## Whether the unit joins the impl universe of a closure holding it.
@@ -721,8 +721,8 @@ tests:
         let mut c = impl_table()
         c.push(&pool, row(tr, i2, u32(STRING)))
         c.index()
-        ub := unit_impls(1, b, &pool, &paths, &owners)
-        uc := unit_impls(2, c, &pool, &paths, &owners)
+        ub := unit_impls(1, box(b), &pool, &paths, &owners)
+        uc := unit_impls(2, box(c), &pool, &paths, &owners)
         assert(!ub.in_universe())
         assert_equal(&uc.unowned, &[0u32])
         let mut maps = context_maps()

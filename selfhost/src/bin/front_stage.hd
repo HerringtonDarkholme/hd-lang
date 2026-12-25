@@ -1,168 +1,30 @@
-# The front stage: the parser, the resolver and the checker in one program,
-# which `hd` runs in place of `hd_resolve::build_unit` when `HD_SELFHOST`
-# names `resolve`, and of the lexer and parser and of `hd_check::check_fn`
-# when it names `syntax` and `check` with it (#3389).
+# The front stage: the compiler's lexer, parser and resolver in one program
+# (#3384), and its checker, whose bodies `hd` takes in place of
+# `hd_check::check_fn`'s when `HD_SELFHOST` names `check`.
 #
 # One instance lives for a run of the driver. It asks for its next job and
-# does it, until there is none:
-#
-# - `syntax KEY`: the file KEY's columns, which the Rust stages read.
-# - a unit, as `pkg.resolve.world` reads one: its interface entry, one
-#   column per section as the driver's store keeps one; what its uses
-#   report; one module of it as the checks read it; or its bodies
-#   (`pkg.check.give`).
-#
-# What a job makes stays for the jobs after it, on this heap and in these
-# types: a file's parse, which its unit's resolution reads, a unit's
-# interface, which its dependents' do, and its build, which its modules are
-# read from and its bodies are checked in. So nothing hd made comes back to
-# it. A file whose parse a job needs first, as one whose syntax the
-# compiler had cached, is parsed then. All of it is freed with the
-# instance, when the run ends. Its requests and columns are in
-# `crates/hd_resolve/DESIGN.md` §4.13.
-#
-# A module comes from the build of its unit. When the run reused the
-# unit's interface, or wants the module's tests, the one module is lowered
-# over that interface, never the unit again.
-#
-# Cost: one parse per file, one resolution per unit, one lowering per
-# module asked for of a reused interface, one question per module or unit
-# asked about, and one read of the tables of each cached interface it
-# opens; an item of one is decoded when it is asked for. Memory: the trees and texts of the run's files and the items of its
-# units.
+# does it (`pkg.front`), until there is none. A question about several modules
+# (`pkg.check.joint`), with what the bodies of each gave, is a job too.
 use pkg.check.give.checked_bodies
-use pkg.driver.{Driver, new_driver}
+use pkg.check.told.{Told, nothing_told}
+use pkg.check.joint.{answer, question}
+use pkg.check.members.{Asks, no_asks}
+use pkg.front.new_front
 use pkg.host.Compiler
-use pkg.resolve.anchor.encode_diags
-use pkg.resolve.iface.{encode_names, unit_iface, write_iface}
-use pkg.resolve.resolver.{bind_scopes, use_paths}
-use pkg.resolve.src.Src
-use pkg.resolve.std_names.index_of
-use pkg.resolve.module.{ModuleOut, Parts, module_out, parts_of}
-use pkg.resolve.unit.{UnitOut, build_unit}
-use pkg.resolve.world.{Goal, Questions, Store, UnitIn, new_store, read_job}
-use pkg.syntax.columns.give
-
-# A unit this run built, which its modules' jobs read.
-struct Held:
-    built: UnitOut
-    unit: UnitIn
-    # Where each module is, and its share of what the build recorded, once
-    # a module was asked for.
-    at: Map[string, usize] = {}
-    parts: Parts? = .None
-
-impl Held:
-    # The module at `path`; `.None` when it does not cross.
-    fn module(&mut self, path: string) -> ModuleOut?:
-        if self.parts.is_none():
-            self.parts = .Some(parts_of(&self.built))
-            for (k, m) in self.unit.mods.iter().enumerate():
-                self.at[m.path] = k
-        let .Some(parts) = &self.parts else:
-            return .None
-        module_out(&self.unit, &self.built, parts, self.at.get(&path).copied()?)
-
-type Built = Map[string, *mut Held]
 
 pub fn main() -> void $ Compiler:
     let compiler: *mut dyn Compiler = $.use(Compiler)
-    driver := new_driver(compiler)
-    store := new_store()
-    let mut built: Built = {}
+    # What the templates of the run's units ask, of every job.
+    let asks: *mut Asks = box(no_asks())
+    let told: *mut Told = box(nothing_told())
+    let mut front = new_front(
+        compiler,
+        fn(unit, built, parts, store): checked_bodies(unit, built, parts, store, asks, told)
+    )
     while true:
-        job := driver.next()
+        job := front.driver.next()
         if job.is_empty():
             return
-        match file_key(&job):
-            .Some(key) =>
-                file := driver.file(key, "-")
-                give(compiler, file.parse, &file.diagnostics, &file.skeleton)
-            .None => resolve(compiler, driver, store, &mut built, job)
-
-# The key of a file's job, `.None` for a unit's.
-fn file_key(job: &List[u8]) -> string?:
-    if job.len() < 7 || job[0] != 115:
-        return .None
-    .Some(string::from_utf8_lossy(job.slice(7, job.len())))
-
-# Does the unit's job `job`, and keeps the build an entry comes from.
-fn resolve(
-    compiler: *mut dyn Compiler,
-    driver: *mut Driver,
-    store: *mut Store,
-    units: &mut Built,
-    job: List[u8],
-) -> void:
-    let (goal, taken) = read_job(store.names, driver, job)
-    let mut unit = taken
-    let sources: List[*Src] = [for m in &unit.mods => m.src]
-    if goal == .Uses:
-        compiler.bytes(13, &encode_diags(&sources, &bind_scopes(&mut unit, store, true).use_diags))
-        return
-    if goal == .Paths:
-        compiler.bytes(13, &encode_diags(&sources, &use_paths(&mut unit, store)))
-        return
-    if goal == .Hints:
-        driver.keep_index(box(index_of(&mut unit, new_store())))
-        return
-    if goal == .Module:
-        give_module(compiler, store, units, unit)
-        return
-    if goal == .Bodies:
-        match units.get(&unit.path):
-            .Some(held) => compiler.bytes(1, &checked_bodies(&held.unit, &held.built, store))
-            # The run reused its interface, so no job built it.
-            .None =>
-                built := build_unit(&mut unit, store)
-                compiler.bytes(1, &checked_bodies(&unit, &built, store))
-                units[unit.path] = box(Held { unit, built })
-        return
-    built := build_unit(&mut unit, store)
-    r := built.unit.r
-    written := write_iface(&unit, &built, &mut r.world, store)
-    # A type with no wire form: the Rust stage reports it.
-    let .Some(entry) = &written else:
-        return
-    compiler.bytes(1, &entry.reads)
-    compiler.bytes(2, &entry.blob)
-    compiler.bytes(3, &entry.diags)
-    compiler.bytes(4, &entry.anchors)
-    compiler.bytes(5, &entry.private_names)
-    compiler.bytes(6, &entry.loop_names)
-    compiler.bytes(7, &entry.module_uses)
-    compiler.bytes(8, &entry.hidden)
-    compiler.bytes(9, &entry.mentions)
-    compiler.bytes(10, &entry.docs)
-    compiler.bytes(11, &entry.transitive)
-    compiler.bytes(12, &encode_names(&built.names.broken_names))
-    compiler.bytes(13, &encode_diags(&sources, &built.use_diags))
-    store.add(unit.path, unit_iface(&unit, &built, &written))
-    units[unit.path] = box(Held { unit, built })
-
-# Gives the only module of `asked`: from its unit's build, or lowered over
-# the unit's interface.
-fn give_module(
-    compiler: *mut dyn Compiler,
-    store: *mut Store,
-    units: &Built,
-    asked: UnitIn,
-) -> void:
-    let mut asked = asked
-    let out: ModuleOut? = .None
-    if !asked.mods[0].with_tests:
-        match units.get(&asked.path):
-            .Some(held) => out = held.module(asked.mods[0].path)
-            .None => pass
-    if out.is_none():
-        asked.over = true
-        built := build_unit(&mut asked, store)
-        out = module_out(&asked, &built, &parts_of(&built), 0)
-    # A type with no wire form: the Rust stage reports it.
-    let .Some(m) = &out else:
-        return
-    compiler.bytes(1, &m.items)
-    compiler.bytes(2, &m.docs)
-    compiler.bytes(3, &m.facts)
-    compiler.bytes(4, &m.use_diags)
-    compiler.bytes(5, &m.test_diags)
+        match question(&job):
+            .Some(of) => compiler.bytes(1, &answer(&job, of))
+            .None => front.run(job)

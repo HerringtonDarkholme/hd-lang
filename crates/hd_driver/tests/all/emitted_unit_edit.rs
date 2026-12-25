@@ -773,12 +773,13 @@ fn an_edit_that_keeps_the_types_emits_no_count_shim() {
     }
 }
 
-/// A link plans a group's boundary only when it emits one of its units
-/// (#3342): an edit of `note` plans as many at 8 functions as at 32, and
-/// a cold build plans one for each function at least. The builds trust
-/// their cache hits: a verifying build emits each reused unit again.
+/// A link asks the program about a body's calls only when it emits one of
+/// its units (#3342): an edit of `note` asks about as many bodies at 8
+/// functions as at 32, and a cold build asks about one for each function
+/// at least. The builds trust their cache hits: a verifying build emits
+/// each reused unit again.
 #[test]
-fn a_warm_link_plans_the_boundaries_of_the_units_it_emits_only() {
+fn a_warm_link_asks_about_the_calls_of_the_units_it_emits_only() {
     let trusting = |store: &MemoryStore, files: &[(String, String)]| {
         let mut src = MemorySources::default();
         for (path, text) in files {
@@ -794,22 +795,22 @@ fn a_warm_link_plans_the_boundaries_of_the_units_it_emits_only() {
         };
         build_packages(&host, "own", &packages, &goal)
     };
-    let mut warm_plans = Vec::new();
+    let mut warm_asked = Vec::new();
     for n in [8, 32] {
         let store = MemoryStore::default();
         let base = program(n, "\"a\"", "x + 1");
-        let (cold, plans) = hd_wasm::work::count_boundary_plans(|| trusting(&store, &base));
-        assert!(plans >= n as u64, "n = {n}: {plans} plans cold");
+        let (cold, asked) = hd_wasm::work::count_body_calls(|| trusting(&store, &base));
+        assert!(asked >= n as u64, "n = {n}: {asked} bodies cold");
         assert!(cold.wasm.is_some(), "{}", cold.render());
         let noted = program(n, "\"b\"", "x + 1");
-        let (warm, plans) = hd_wasm::work::count_boundary_plans(|| trusting(&store, &noted));
+        let (warm, asked) = hd_wasm::work::count_body_calls(|| trusting(&store, &noted));
         assert_eq!(warm.counters.units_emitted.len(), 2, "n = {n}");
         assert_eq!(
             warm.wasm,
             build(&MemoryStore::default(), &noted).wasm,
             "n = {n}"
         );
-        warm_plans.push(plans);
+        warm_asked.push(asked);
     }
-    assert_eq!(warm_plans[0], warm_plans[1], "plans at 8 and 32 functions");
+    assert_eq!(warm_asked[0], warm_asked[1], "bodies at 8 and 32 functions");
 }

@@ -6,7 +6,7 @@
 use pkg.emit.op
 use pkg.emit.unit.{Func, Ins}
 use pkg.wasm_opt.facts.{Env, facts}
-use pkg.wasm_opt.frame.{Frame, frame_of}
+use pkg.wasm_opt.frame.{Frame, frame_in}
 use pkg.wasm_opt.ins.{
     GLOBAL_GET,
     arg,
@@ -53,47 +53,83 @@ fn tests_word(c: u8) -> bool:
 fn simple_push(c: u8) -> bool:
     c == op.LOCAL_GET || number_const(c) || c == GLOBAL_GET
 
-# What the windows of one function read: its frame, and its block structure
-# once one asks.
+# What the windows of one function read: its frame and its block structure,
+# each once one asks.
 struct Known:
-    frame: Frame?
+    params: usize
+    wide: bool
+    frame: Frame? = .None
+    framed: bool = false
     nest: Structure? = .None
+
+impl Known:
+    fn frame(&mut self, b: &List[Ins], env: &Env) -> Frame?:
+        if !self.framed:
+            self.framed = true
+            self.frame = frame_in(b, self.params, self.wide, env)
+        self.frame
+
+# How many of the first `n` instructions of `b` a void block takes that ends
+# after them with no body, or only a branch to its own end: such a block
+# leaves the stack alone.
+fn hollow(b: &List[Ins], n: usize) -> usize:
+    if n == 0:
+        return 0
+    size := if code(&b[n - 1]) == op.BR && arg(&b[n - 1]) == 0: 2 else: 1
+    if n >= size && void_block(b, n - size): size else: 0
+
+# Where the first window that folds stands, or the length of the body. A
+# window reads at most two instructions before it.
+fn first(f: &Func, known: &mut Known, env: &Env) -> usize:
+    b := &f.body
+    let mut near: List[Ins] = []
+    for k in 0..b.len():
+        c := code(&b[k])
+        if c == op.END:
+            if hollow(b, k) != 0:
+                return k
+        else if c == op.IF || c == op.I32_EQZ || c == op.I64_CONST || is_word(&b[k]):
+            near.clear()
+            for before in k.saturating_sub(2)..k:
+                near.push(b[before])
+            if window(b, k, &f.labels, known, env, &mut near) != 0:
+                return k
+    b.len()
 
 ## Rule 7.
 pub fn fold(f: &mut Func, env: &Env) -> bool:
-    let mut known = Known { frame: frame_of(f, env) }
+    let mut known = Known { params: f.params.len(), wide: f.memory64 }
+    let k = first(f, &mut known, env)
+    if k == f.body.len():
+        return false
     let mut origins = remap(f)
     b := take_body(f)
     let mut out: List[Ins] = List::with_capacity(b.len())
-    let changed = false
-    let k: usize = 0
+    for at in 0..k:
+        out.push(b[at])
+    origins.copy(0, k)
     while k < b.len():
-        # A void block with no body, or only a branch to its own end, leaves
-        # the stack alone. Inner ones go first, in the same walk.
+        # Inner blocks go first, in the same walk.
         if code(&b[k]) == op.END:
-            n := out.len()
-            jumps := last_code(&out) == op.BR && arg(&out[n - 1]) == 0
-            open := if jumps: n.saturating_sub(2) else: n.saturating_sub(1)
-            if n > 0 && void_block(&out, open):
-                for _ in open..n:
+            size := hollow(&out, out.len())
+            if size != 0:
+                for _ in 0..size:
                     _ := out.pop()
                     _ := origins.pop()
                 k += 1
-                changed = true
                 continue
         before := out.len()
-        size := window(&b, k, &f.labels, &mut known, &mut out)
+        size := window(&b, k, &f.labels, &mut known, env, &mut out)
         if size == 0:
             out.push(b[k])
             origins.copy(k, k + 1)
             k += 1
         else:
-            changed = true
             origins.merged(k, k + size, out.len() - before)
             k += size
     f.body = out
     origins.finish(f)
-    changed
+    true
 
 # Folds the window at `k` into `out`: how many instructions it took, 0 when
 # no rule holds there.
@@ -102,9 +138,17 @@ fn window(
     k: usize,
     labels: &List[List[u32]],
     known: &mut Known,
+    env: &Env,
     out: &mut List[Ins],
 ) -> usize:
     c0 := code(&b[k])
+    literal := c0 == op.I32_CONST || c0 == op.I64_CONST
+    # Every window but two starts with a constant.
+    if !literal && !is_word(&b[k]):
+        if c0 == op.IF:
+            return select_bool(b, k, out)
+        zeros := c0 == op.I32_EQZ && code_at(b, k + 1) == op.I32_EQZ
+        return if zeros && tests_word(code_at(b, k + 2)): 2 else: 0
     # Each operation by its `i32` form: an address is an `i64` on a 64-bit
     # heap, and an operation takes operands of its own class.
     let (c1, wide) = form(code_at(b, k + 1))
@@ -123,11 +167,6 @@ fn window(
                 out.push(set(arg(&b[k + 1])))
                 return end + 1 - k
             .None => pass
-    if c0 == op.IF:
-        return select_bool(b, k, out)
-    literal := c0 == op.I32_CONST || c0 == op.I64_CONST
-    if !literal && !is_word(&b[k]):
-        return if c0 == op.I32_EQZ && c1 == op.I32_EQZ && tests_word(c2): 2 else: 0
     if literal:
         c := word(&b[k])
         if c == 0:
@@ -161,7 +200,7 @@ fn window(
     if literal && word(&b[k]) < 0x8000_0000 && k + 2 < b.len():
         if facts(&b[k + 2]).loads():
             by := arg(&b[k])
-            fits := match &known.frame:
+            fits := match known.frame(b, env):
                 .Some(frame) =>
                     n := out.len()
                     (
@@ -313,10 +352,15 @@ fn counter(b: &List[Ins], s: usize, reads: &List[u32]) -> Counter?:
 ## whose every read is a narrow store's value. This is the store case of
 ## LLVM's demanded bits (`InstCombinerImpl::SimplifyDemandedBits`).
 pub fn narrow(f: &mut Func) -> bool:
-    let any = false
+    let stores = false
+    let masks = false
     for at in 0..f.body.len():
-        any = any || stored(&f.body, at).is_some()
-    if !any:
+        c := code(&f.body[at])
+        if c == op.I32_STORE8 || c == op.I32_STORE16:
+            stores = true
+        else if c == op.I32_AND && at > 0 && code(&f.body[at - 1]) == op.I32_CONST:
+            masks = true
+    if !stores || !masks:
         return false
     np := f.params.len()
     let (reads, writes) = counts(f)

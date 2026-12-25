@@ -25,6 +25,35 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Component, Path, PathBuf};
 
+/// What the front stage gives of a unit `app` of the one module `text`
+/// (`hd_driver::selfhost`): its interface entry's columns.
+///
+/// # Panics
+/// The stage stops.
+#[must_use]
+pub fn unit_columns(text: &str) -> hd_stages::UnitColumns {
+    use hd_stages::{Given, StageRunner as _};
+    let job = format!(
+        "goal entry\nunit app\nmodule app 0 {}\n{text}\nroots app app app none 0\nend\n",
+        text.len()
+    );
+    let runner = &hd_stages::testing::embedded().runner;
+    let mut front = runner.front().unwrap_or_else(|why| panic!("{why}"));
+    let none = Given::Unit(Box::default());
+    let mut serve = |request: &[u8]| match request {
+        // Its unit, whether it is usable, a test's and published, and the
+        // package outside that has it.
+        b"place app" => b"app 1 0 - -".to_vec(),
+        _ if request.starts_with(b"place ") => b"- 0 0 - -".to_vec(),
+        _ => b"-".to_vec(),
+    };
+    match front.run(job.into_bytes(), none, &mut serve) {
+        Ok(Given::Unit(columns)) => *columns,
+        Ok(Given::Syntax(_)) => unreachable!("ruled out: the job began with a unit's columns"),
+        Err(why) => panic!("{why}"),
+    }
+}
+
 /// One plain source case, with header-selected views and builds.
 #[derive(Clone, Debug)]
 pub struct Case {

@@ -4,7 +4,7 @@
 //! one body, solves them and reads its diagnostics off the solution.
 
 use hd_base::{HashMap, HashSet, NodeIdx, SliceSort as _};
-use hd_resolve::ItemData;
+use hd_iface::ItemData;
 use hd_tir::ir::{NONE, PlaceRoot, Proj, Role, Tag, Word, slots};
 use hd_types::AdtId;
 use hd_types::{Ty, TyData};
@@ -866,7 +866,7 @@ impl Gen<'_, '_> {
                 && !lay
                     .slots
                     .get(k)
-                    .is_some_and(|slot| hd_resolve::iface::is_lifetime_arg(pool, slot.ty))
+                    .is_some_and(|slot| hd_iface::iface::is_lifetime_arg(pool, slot.ty))
             {
                 self.seed(to, Origin::Dependent);
             }
@@ -1038,7 +1038,7 @@ impl Gen<'_, '_> {
                 {
                     let static_bound = s.cx.names.known.static_bound;
                     let rec = b.record(b.data[iu][1]);
-                    let capturing = |f: &hd_resolve::Field| {
+                    let capturing = |f: &hd_iface::Field| {
                         capturing_field(s.pool, static_bound, def, &item.generics, f.ty)
                     };
                     kept.retain_mut(|(v, _, held)| {
@@ -2299,7 +2299,7 @@ fn message(cat: Category, tag: Tag) -> &'static str {
 
 /// Whether field `f` names a lifetime for a suspension of its type
 /// (`ref.dep.suspension.lifetime`).
-fn writes_held(ls: &Layouts<'_>, f: &hd_resolve::Field) -> bool {
+fn writes_held(ls: &Layouts<'_>, f: &hd_iface::Field) -> bool {
     let lts = ls.slot_lifetimes(f.ty, &f.lifetimes);
     (ls.of(f.ty).slots.iter().zip(&lts)).any(|(s, &l)| s.hold && l != 0)
 }

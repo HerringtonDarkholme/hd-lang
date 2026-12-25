@@ -99,7 +99,7 @@ impl<'a> ProjectionCycles<'a> {
     pub(crate) fn check(
         &mut self,
         pool: hd_types::Types<'_>,
-        lookup: &hd_resolve::Lookup<'_>,
+        lookup: &hd_iface::Lookup<'_>,
         impls: hd_types::solver::Impls<'_>,
         global: &hd_types::solver::GlobalMemo,
         ty: Ty,
@@ -152,10 +152,10 @@ impl<'a> ProjectionCycles<'a> {
                         let sub = |f| pool.subst_owner(f, def, type_items);
                         if let Some(item) = lookup.item(def) {
                             match &item.data {
-                                hd_resolve::ItemData::Struct(fs, _) => {
+                                hd_iface::ItemData::Struct(fs, _) => {
                                     children.extend(fs.iter().map(|f| sub(f.ty)));
                                 }
-                                hd_resolve::ItemData::Enum {
+                                hd_iface::ItemData::Enum {
                                     shared, variants, ..
                                 } => {
                                     children.extend(
@@ -165,15 +165,15 @@ impl<'a> ProjectionCycles<'a> {
                                             .map(|f| sub(f.ty)),
                                     );
                                 }
-                                hd_resolve::ItemData::Newtype(base, _) => children.push(sub(*base)),
-                                hd_resolve::ItemData::Fn(..)
-                                | hd_resolve::ItemData::Trait(..)
-                                | hd_resolve::ItemData::Impl { .. }
-                                | hd_resolve::ItemData::Method { .. }
-                                | hd_resolve::ItemData::AssocType { .. }
-                                | hd_resolve::ItemData::Alias { .. }
-                                | hd_resolve::ItemData::Binding(_)
-                                | hd_resolve::ItemData::Builtin(_) => {}
+                                hd_iface::ItemData::Newtype(base, ..) => children.push(sub(*base)),
+                                hd_iface::ItemData::Fn(..)
+                                | hd_iface::ItemData::Trait(..)
+                                | hd_iface::ItemData::Impl { .. }
+                                | hd_iface::ItemData::Method { .. }
+                                | hd_iface::ItemData::AssocType { .. }
+                                | hd_iface::ItemData::Alias { .. }
+                                | hd_iface::ItemData::Binding(_)
+                                | hd_iface::ItemData::Builtin(_) => {}
                             }
                         }
                     }
@@ -292,7 +292,7 @@ impl<'a> ProjectionCycles<'a> {
     pub(crate) fn check_nested(
         &mut self,
         pool: hd_types::Types<'_>,
-        lookup: &hd_resolve::Lookup<'_>,
+        lookup: &hd_iface::Lookup<'_>,
         impls: hd_types::solver::Impls<'_>,
         global: &hd_types::solver::GlobalMemo,
         ty: Ty,
@@ -423,7 +423,7 @@ impl Ck<'_, '_> {
     /// fields are writable places (`fn.param.mut`). So is `mut self`, for
     /// every kind of `Self` (`fn.method.mut-self-value`).
     pub(crate) fn mark_mut_params(&mut self, f: NodeRef<'_>) {
-        let Some(list) = hd_resolve::Src::child(f, SyntaxKind::ParameterList) else {
+        let Some(list) = hd_iface::Src::child(f, SyntaxKind::ParameterList) else {
             return;
         };
         let toks = &self.cx.src.parse.tokens;
@@ -497,7 +497,7 @@ impl InlinePass {
         &mut self,
         global: &hd_types::solver::GlobalMemo,
         pool: hd_types::Types<'_>,
-        lookup: &hd_resolve::Lookup<'_>,
+        lookup: &hd_iface::Lookup<'_>,
         def: DefId,
         f: impl FnOnce(Decided<'_>) -> R,
     ) -> R {
@@ -511,7 +511,7 @@ impl InlinePass {
     /// Chosen once per group per pass, in one pass over the group.
     pub(crate) fn reporter<K: Ord>(
         &mut self,
-        lookup: &hd_resolve::Lookup<'_>,
+        lookup: &hd_iface::Lookup<'_>,
         group: &[DefId],
         key: impl Fn(DefId) -> K,
     ) -> Option<DefId> {
@@ -524,16 +524,16 @@ impl InlinePass {
                     matches!(
                         lookup.item(d).map(|i| &i.data),
                         Some(
-                            hd_resolve::ItemData::Struct(..)
-                                | hd_resolve::ItemData::Enum { .. }
-                                | hd_resolve::ItemData::Newtype(..)
+                            hd_iface::ItemData::Struct(..)
+                                | hd_iface::ItemData::Enum { .. }
+                                | hd_iface::ItemData::Newtype(..)
                         )
                     )
                 })
                 .min_by_key(|&d| {
                     let newtype = matches!(
                         lookup.item(d).map(|i| &i.data),
-                        Some(hd_resolve::ItemData::Newtype(..))
+                        Some(hd_iface::ItemData::Newtype(..))
                     );
                     (newtype, key(d))
                 })
@@ -547,12 +547,12 @@ impl InlinePass {
 /// `types.newtype.no-recursion`); `None` for any other item. They are
 /// the ones [`inline_tys`] gives, so a declaration the value rule reports
 /// is one its decision finds cyclic.
-pub(crate) fn value_fields(data: &hd_resolve::ItemData) -> Option<Vec<Ty>> {
+pub(crate) fn value_fields(data: &hd_iface::ItemData) -> Option<Vec<Ty>> {
     let mut out = Vec::new();
     match data {
-        hd_resolve::ItemData::Struct(..)
-        | hd_resolve::ItemData::Enum { .. }
-        | hd_resolve::ItemData::Newtype(..) => inline_tys(data, &mut out),
+        hd_iface::ItemData::Struct(..)
+        | hd_iface::ItemData::Enum { .. }
+        | hd_iface::ItemData::Newtype(..) => inline_tys(data, &mut out),
         _ => return None,
     }
     Some(out)
@@ -561,12 +561,12 @@ pub(crate) fn value_fields(data: &hd_resolve::ItemData) -> Option<Vec<Ty>> {
 /// The types a value of a declaration holds directly: a struct's fields,
 /// an enum's shared and payload fields, a newtype's base. `List` and `Map`
 /// hold their elements in heap storage and `Suspend` its result in its
-/// task (`hd_resolve` `seed.rs`); an alias is expanded when it is lowered, and
+/// task (`hd_iface` `seed.rs`); an alias is expanded when it is lowered, and
 /// the rest name no type.
-fn inline_tys(data: &hd_resolve::ItemData, out: &mut Vec<Ty>) {
+fn inline_tys(data: &hd_iface::ItemData, out: &mut Vec<Ty>) {
     match data {
-        hd_resolve::ItemData::Struct(fs, _) => out.extend(fs.iter().map(|f| f.ty)),
-        hd_resolve::ItemData::Enum {
+        hd_iface::ItemData::Struct(fs, _) => out.extend(fs.iter().map(|f| f.ty)),
+        hd_iface::ItemData::Enum {
             shared, variants, ..
         } => out.extend(
             shared
@@ -574,15 +574,15 @@ fn inline_tys(data: &hd_resolve::ItemData, out: &mut Vec<Ty>) {
                 .chain(variants.iter().flat_map(|v| &v.fields))
                 .map(|f| f.ty),
         ),
-        hd_resolve::ItemData::Newtype(base, _) => out.push(*base),
-        hd_resolve::ItemData::Builtin(_)
-        | hd_resolve::ItemData::Alias { .. }
-        | hd_resolve::ItemData::Fn(..)
-        | hd_resolve::ItemData::Trait(_)
-        | hd_resolve::ItemData::Impl { .. }
-        | hd_resolve::ItemData::Method { .. }
-        | hd_resolve::ItemData::AssocType { .. }
-        | hd_resolve::ItemData::Binding(_) => {}
+        hd_iface::ItemData::Newtype(base, ..) => out.push(*base),
+        hd_iface::ItemData::Builtin(_)
+        | hd_iface::ItemData::Alias { .. }
+        | hd_iface::ItemData::Fn(..)
+        | hd_iface::ItemData::Trait(_)
+        | hd_iface::ItemData::Impl { .. }
+        | hd_iface::ItemData::Method { .. }
+        | hd_iface::ItemData::AssocType { .. }
+        | hd_iface::ItemData::Binding(_) => {}
     }
 }
 
@@ -678,7 +678,7 @@ pub(crate) fn with_decided<R>(
     global: &hd_types::solver::GlobalMemo,
     local: &mut InlineDecls,
     pool: hd_types::Types<'_>,
-    lookup: &hd_resolve::Lookup<'_>,
+    lookup: &hd_iface::Lookup<'_>,
     def: DefId,
     f: impl FnOnce(Decided<'_>) -> R,
 ) -> R {
@@ -699,15 +699,15 @@ pub(crate) fn holds_itself(
     global: &hd_types::solver::GlobalMemo,
     local: &mut InlineDecls,
     pool: hd_types::Types<'_>,
-    lookup: &hd_resolve::Lookup<'_>,
+    lookup: &hd_iface::Lookup<'_>,
     def: DefId,
 ) -> bool {
     matches!(
         lookup.item(def).map(|i| &i.data),
         Some(
-            hd_resolve::ItemData::Struct(..)
-                | hd_resolve::ItemData::Enum { .. }
-                | hd_resolve::ItemData::Newtype(..)
+            hd_iface::ItemData::Struct(..)
+                | hd_iface::ItemData::Enum { .. }
+                | hd_iface::ItemData::Newtype(..)
         )
     ) && with_decided(global, local, pool, lookup, def, |d| {
         d.get(def).is_some_and(|d| d.cyclic)
@@ -722,7 +722,7 @@ pub(crate) fn holds_itself(
 /// and the declaration is reported. Cost: one lock and probe of the run's
 /// decisions per declaration the row meets, each decided once per run.
 pub(crate) struct SolverDecls<'d, 'm> {
-    pub(crate) decls: hd_resolve::LookupDecls<'d>,
+    pub(crate) decls: hd_iface::LookupDecls<'d>,
     pub(crate) global: &'d hd_types::solver::GlobalMemo,
     /// The asker's own decisions ([`with_decided`]).
     pub(crate) local: std::cell::RefCell<&'m mut InlineDecls>,
@@ -730,13 +730,13 @@ pub(crate) struct SolverDecls<'d, 'm> {
 
 impl<'d, 'm> SolverDecls<'d, 'm> {
     pub(crate) fn new(
-        lookup: &'d hd_resolve::Lookup<'d>,
-        names: hd_resolve::Names<'d>,
+        lookup: &'d hd_iface::Lookup<'d>,
+        names: hd_iface::Names<'d>,
         global: &'d hd_types::solver::GlobalMemo,
         local: &'m mut InlineDecls,
     ) -> Self {
         Self {
-            decls: hd_resolve::LookupDecls {
+            decls: hd_iface::LookupDecls {
                 lookup,
                 pool: names.pool,
                 sealed: names.known.sealed(),
@@ -811,7 +811,7 @@ impl hd_types::solver::Declarations for SolverDecls<'_, '_> {
 /// was decided so.
 fn decide(
     pool: hd_types::Types<'_>,
-    lookup: &hd_resolve::Lookup<'_>,
+    lookup: &hd_iface::Lookup<'_>,
     run: &mut InlineDecls,
     local: &mut InlineDecls,
     root: DefId,
@@ -903,7 +903,7 @@ fn decide(
 #[allow(clippy::too_many_arguments)]
 fn decide_component(
     pool: hd_types::Types<'_>,
-    lookup: &hd_resolve::Lookup<'_>,
+    lookup: &hd_iface::Lookup<'_>,
     known: Decided<'_>,
     defs: &[DefId],
     ids: &HashMap<DefId, usize>,

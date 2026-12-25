@@ -256,6 +256,10 @@ pub fn solver(
     }
 
 impl Solver:
+    ## Ends the body whose goals the memo holds.
+    pub fn end_body(&mut self) -> void:
+        self.memo = body_memo()
+
     ## Answers one goal of `kind` in `env`, charging `fuel`. `memo` is
     ## false for a goal with bindings: they do not reach the answer yet,
     ## and the memo's key leaves them out.
@@ -729,6 +733,7 @@ impl Solver:
         # projection of a parameter, whose trait bounds its associated type.
         match (clause_param(pool, self_ty), env.clauses_of(self_ty)):
             (.Some((owner, param)), .Some(clauses)) =>
+                let mut met = Met { open: pool.has_infer(tref.args) }
                 for i in clauses:
                     # A bound that names no trait, already reported, holds
                     # every trait for its parameter.
@@ -740,8 +745,10 @@ impl Solver:
                     if matcher(NONE).list(pool, have, tref.args) == NO:
                         continue
                     index := u16(min(*i, 0xFFFF))
-                    learned := learned_from(pool, have, tref.args)
-                    return .Some(.Holds(NO_PROOF, .Bound(owner, param, index), learned))
+                    if met.takes(pool, have, tref.args, .Bound(owner, param, index)):
+                        break
+                if met.answer.is_some():
+                    return met.answer
             _ => pass
         # A trait value as self (§9.3): its trait and supertraits. A `&mut
         # dyn` value is not `Copy`, so it meets no bound on a trait whose
@@ -753,8 +760,7 @@ impl Solver:
             return .None
         if moved && self.decls.trait_requires_copy(pool, tref.trait_):
             return .None
-        learned := trait_value_holds(pool, self.decls, (def, args), self_ty, tref)?
-        .Some(.Holds(NO_PROOF, .TraitValue(def), learned))
+        trait_value_holds(pool, self.decls, (def, args), self_ty, tref)
 
     # Matches the head of row `c` against a goal: [`YES`] with the head's
     # arguments, [`MAYBE`], or [`NO`].
@@ -854,7 +860,7 @@ impl Solver:
         # clone method. Inference stalls and fuel limits stay.
         match (&copy.answer, form):
             (.Fails(_), .Adt(.Declared(def), args)) if !self.decls.excludes_auto_clone(def) =>
-                let mut members = match self.decls.copy_decl(def):
+                let mut members = match self.decls.copy_decl(pool, def):
                     .Members(ms) => ms
                     .NotCopy(ms) => ms
                     .Copies => return .Some(copy)
@@ -1235,7 +1241,9 @@ pub fn variables(pool: &Pool, ts: &List[u32]) -> List[u32]:
         match pool.get(t):
             .Infer(v) => out.push(v)
             .Adt(_, args) => kids = pool.list_items(args)
-            .TraitValue(_, args, _) => kids = pool.list_items(args)
+            .TraitValue(_, args, bindings) =>
+                kids = pool.list_items(args)
+                kids.extend([for b in &bindings => b._1])
             .Ref(inner, _, _) => kids.push(inner)
             .Fn(params, result, _, _, _, _) =>
                 kids = pool.list_items(params)
@@ -1263,8 +1271,7 @@ fn learned_from(pool: &Pool, head: u32, goal: u32) -> List[(u32, u32)]:
 # §9.3's rows: a trait value `self_ty` of `value` satisfies a goal on its
 # own trait with equal arguments (`trait.dyn.bound.reference-binding`) and
 # on each supertrait, whose arguments are the elaborated ones
-# (`trait.dyn.bound.reference`). Returns what the goal's bare variables
-# learn, or `.None` when no row holds. Supertraits are walked depth first
+# (`trait.dyn.bound.reference`). `.None` when no row holds. Supertraits are walked depth first
 # in declared order, as an environment is elaborated (§4.2); the graph is
 # acyclic (`trait.super.acyclic`), and a trait met again at the same
 # arguments is skipped.
@@ -1274,8 +1281,9 @@ fn trait_value_holds(
     value: (u32, u32),
     self_ty: u32,
     goal: TraitRef,
-) -> List[(u32, u32)]?:
+) -> Answer?:
     let mut stack: List[(u32, u32)] = [value]
+    let mut met = Met { open: pool.has_infer(goal.args) }
     let mut seen: Set[(u32, u32)] = Set::new()
     while true:
         let .Some((def, args)) = stack.pop() else:
@@ -1290,7 +1298,8 @@ fn trait_value_holds(
                 _ => .None
             if !all_members_available(pool, decls, goal.trait_, reference):
                 return .None
-            return .Some(learned_from(pool, args, goal.args))
+            if met.takes(pool, args, goal.args, .TraitValue(value._0)):
+                break
         argv := pool.list_items(args)
         supers := decls.supertraits(def)
         let k = supers.len()
@@ -1300,7 +1309,29 @@ fn trait_value_holds(
             match pool.trait_value(s):
                 .Some(up) => stack.push(up)
                 .None => pass
-    .None
+    met.answer
+
+# What the instances that a type is assumed to have of a goal's trait answer:
+# the one that fits, or a wait for what tells several apart
+# (`trait.resolve.many-apply`).
+struct Met:
+    # Whether the goal leaves a part of the arguments open. Else one fits.
+    open: bool
+    first: u32 = NONE
+    answer: Answer? = .None
+
+impl Met:
+    # Takes the instance with the arguments `have`, which fits `asked`;
+    # whether the answer is known now.
+    fn takes(&mut self, pool: &mut Pool, have: u32, asked: u32, evidence: Evidence) -> bool:
+        if self.answer.is_none():
+            self.first = have
+            self.answer = .Some(.Holds(NO_PROOF, evidence, learned_from(pool, have, asked)))
+            return !self.open
+        if have == self.first:
+            return false
+        self.answer = .Some(stalled(variables(pool, &pool.list_items(asked))))
+        true
 
 # Whether no member of `trait_` or of its supertraits is unavailable on a
 # `dyn` value, or through a reference to one.
@@ -1393,6 +1424,7 @@ tests:
     struct Decls:
         parts: Map[u32, List[u32]]
         marker: u32
+        supers: Map[u32, List[u32]] = {}
         # Declarations read: the work of the members' proofs.
         reads: *mut usize
 
@@ -1404,7 +1436,10 @@ tests:
             .Struct
 
         fn supertraits(&self, trait_: u32) -> List[u32]:
-            if trait_ == 5: [self.marker] else: []
+            match self.supers.get(&trait_):
+                .Some(ts) => ts.clone()
+                .None =>
+                    if trait_ == 5: [self.marker] else: []
 
         fn has_unavailable_member(&self, trait_: u32) -> bool:
             false
@@ -1418,7 +1453,7 @@ tests:
         fn is_const_slot(&self, def: u32, index: usize) -> bool:
             false
 
-        fn copy_decl(&self, def: u32) -> CopyDecl:
+        fn copy_decl(&self, pool: &Pool, def: u32) -> CopyDecl:
             *self.reads += 1
             match self.parts.get(&def):
                 .Some(ts) => .NotCopy(ts.clone())
@@ -1603,3 +1638,23 @@ tests:
             two := pool.list(&[t, t])
             t = pool.product(two, NONE)
         assert_equal(variables(&pool, &[u32(STRING), t]), [1u32, 0])
+
+    it("waits where several supertraits of a trait value fit"):
+        let mut pool = new_pool()
+        pool.begin_body()
+        i32s := pool.list(&[u32(I32)])
+        bools := pool.list(&[u32(BOOL)])
+        let mut supers: Map[u32, List[u32]] = {}
+        supers[50] = [for a in [i32s, bools] => pool.intern_ty(&.TraitValue(51, a, []))]
+        supers[52] = [pool.intern_ty(&.TraitValue(51, i32s, []))]
+        decls := box(Decls { parts: {}, marker: 0, supers, reads: box(0usize) })
+        open := pool.list(&[pool.intern_ty(&.Infer(0))])
+        for (def, args, says) in [
+            (50u32, open, Answer.Stalled([0], [])),
+            (50, bools, Answer.Holds(NO_PROOF, .TraitValue(50), [])),
+            (52, open, Answer.Holds(NO_PROOF, .TraitValue(52), [(0, u32(I32))])),
+        ]:
+            value := pool.bare_trait(def)
+            goal := TraitRef { trait_: 51, self_ty: value, args }
+            got := trait_value_holds(&mut pool, decls, (def, EMPTY_LIST), value, goal)
+            assert_equal(got, .Some(says))

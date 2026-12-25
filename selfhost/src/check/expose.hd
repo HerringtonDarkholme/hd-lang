@@ -1,0 +1,149 @@
+## The rule that what a public declaration writes names no private type
+## (`module.vis.signature`): `private-type-leak`, as `ItemCheck::leak` and
+## `header_leaks` of `crates/hd_check/src/header.rs`.
+##
+## One error stands for a position, at the first private declaration it
+## reaches: a type's own declaration first, then its parts in order.
+##
+## Cost: each distinct type of the module's headers once ([`Private`]), as
+## rustc's `private_in_public` visits a type's skeleton once a def id.
+use std.collections.Set
+use pkg.check.header.{Fault, Heads}
+use pkg.resolve.iface.ty_parts
+use pkg.resolve.item.{Generic, Item, ItemData, is_impl}
+use pkg.resolve.state.Unit
+use pkg.types.intern.NONE
+
+## The first private declaration each type asked about reaches.
+pub struct Private:
+    ## The declarations whose name the module gives twice: whether other
+    ## modules can use one has two answers, and the name is an error already
+    ## (`names.module.unique`).
+    twice: *Set[u32]
+    found: Map[u32, u32?] = {}
+
+impl Private:
+    pub fn new(twice: *Set[u32]) -> Private:
+        Private { twice }
+
+    ## Whether `d` is a declaration that no other module can use.
+    fn is_private(&self, u: &mut Unit, d: u32) -> bool:
+        (
+            d != NONE
+            && !self.twice.contains(&d)
+            && u.item(d).is_some_and(fn(item: *Item): !item.public)
+        )
+
+    ## The first private declaration that the type `t` names in any part. A
+    ## walk with its own stack: a type's answer comes after its parts'.
+    pub fn reached(&mut self, u: &mut Unit, t: u32) -> u32?:
+        let mut stack = [(t, false)]
+        let mut defs: List[u32] = []
+        let mut kids: List[u32] = []
+        while true:
+            let .Some((at, ready)) = stack.pop() else:
+                break
+            if self.found.contains_key(&at):
+                continue
+            defs.clear()
+            kids.clear()
+            ty_parts(&u.names.pool, at, &mut defs, &mut kids)
+            if !ready:
+                stack.push((at, true))
+                for k in kids.iter().rev():
+                    stack.push((*k, false))
+                continue
+            let first: u32? = .None
+            for d in &defs:
+                if first.is_none() && self.is_private(u, *d):
+                    first = .Some(*d)
+            for k in &kids:
+                if first.is_none():
+                    first = self.found.get(k).copied().flatten()
+            self.found[at] = first
+        self.found.get(&t).copied().flatten()
+
+## Whether other modules see `it`: a `pub` declaration, a member of a public
+## trait, or a `pub` method without a trait on a type they see
+## (`module.vis.signature.coverage`). An implementation is no declaration of
+## its own, and its methods' signatures are its trait's.
+pub fn exposed(h: &mut Heads, it: &Item) -> bool:
+    match &it.data:
+        .Impl(_) => false
+        .AssocType(owner, _, _) =>
+            h.u.item(owner).is_some_and(fn(o: *Item): o.public)
+        .Method(owner, _, _, _) =>
+            let .Some(o) = h.u.item(owner) else:
+                return false
+            match &o.data:
+                .Trait(_) => it.public
+                .Impl(data) if data.trait_def == NONE =>
+                    head := h.u.names.pool.adt(data.self_ty)
+                    it.public && !head.is_some_and(fn(a): h.private.is_private(h.u, a._0))
+                _ => false
+        _ => it.public
+
+## Reports what a written type of a public signature names that is private.
+pub fn leak(h: &mut Heads, t: u32, slot: u32) -> void:
+    let .Some(def) = h.private.reached(h.u, t) else:
+        return
+    names := h.names
+    message := "`${names.display_name(def)}` is private, so the public `${names.display_name(h.item.def)}` cannot name it in its signature"
+    let mut fixes = [(def, true)]
+    for d in hiding(h):
+        if d != NONE:
+            fixes.push((d, false))
+    h.found.push(Fault { item: h.item.def, slot, code: "private-type-leak", message, shows: fixes })
+
+# What can be made private instead: the item, the trait of a trait's method,
+# and for an implementation, which has no `pub` of its own, its target and
+# its trait.
+fn hiding(h: &mut Heads) -> List[u32]:
+    let hide = h.item.def
+    match &h.item.data:
+        .Method(owner, _, _, _) if h.u.item(owner).is_some_and(fn(o: *Item): o.is_trait()) =>
+            hide = owner
+        _ => pass
+    match h.u.item(hide):
+        .Some(item) =>
+            match &item.data:
+                .Impl(data) =>
+                    target := h.u.names.pool.adt(data.self_ty).map(fn(a): a._0).unwrap_or(NONE)
+                    [target, data.trait_def]
+                _ => [hide]
+        .None => [hide]
+
+fn generic_types(gs: &List[Generic], out: &mut List[u32]) -> void:
+    for g in gs:
+        out.extend(g.bounds.clone())
+        for d in g.default:
+            out.push(d)
+
+## The bounds, defaults and supertraits of a public header, each a position
+## of its own at the header.
+pub fn header_leaks(h: &mut Heads, it: &Item) -> void:
+    let mut types: List[u32] = []
+    generic_types(&it.generics, &mut types)
+    match &it.data:
+        .Fn(sig, _) => generic_types(&sig.generics, &mut types)
+        .Method(_, sig, _, _) => generic_types(&sig.generics, &mut types)
+        .Trait(data) => types.extend(data.supers.clone())
+        .AssocType(_, bounds, _) => types.extend(bounds.clone())
+        _ => pass
+    for t in types:
+        leak(h, t, 0)
+
+## An implementation of a public trait for a public target is seen by other
+## modules, so what it binds an associated type to may name nothing private.
+pub fn binding_leaks(h: &mut Heads, it: &Item) -> void:
+    let .Impl(data) = &it.data else:
+        return
+    if data.trait_def == NONE || !is_impl(data.kind) || h.private.is_private(h.u, data.trait_def):
+        return
+    let mut open = h.names.pool.list_items(data.trait_args)
+    open.push(data.self_ty)
+    for t in &open:
+        if h.private.reached(h.u, *t).is_some():
+            return
+    for k in 0..data.assoc.len():
+        leak(h, data.assoc[k]._1, u32(k + 1))

@@ -777,9 +777,9 @@ dependencies = [
  "hd_check",
  "hd_diag",
  "hd_host_abi",
+ "hd_iface",
  "hd_intern",
  "hd_project",
- "hd_resolve",
  "hd_structure",
  "hd_syntax",
  "hd_testkit",
@@ -799,9 +799,9 @@ dependencies = [
  "hd_diag",
  "hd_driver",
  "hd_host_abi",
+ "hd_iface",
  "hd_lsp",
  "hd_project",
- "hd_resolve",
  "hd_run",
  "hd_run_wasmtime",
  "hd_sched",
@@ -855,12 +855,12 @@ dependencies = [
  "hd_diag",
  "hd_driver",
  "hd_host_abi",
+ "hd_iface",
  "hd_intern",
  "hd_layout",
  "hd_mono",
  "hd_opt",
  "hd_project",
- "hd_resolve",
  "hd_run",
  "hd_run_wasmtime",
  "hd_sched",
@@ -887,7 +887,7 @@ dependencies = [
  "hd_check",
  "hd_driver",
  "hd_host_abi",
- "hd_resolve",
+ "hd_iface",
  "hd_tir",
  "hd_types",
  "hd_wasm",
@@ -908,6 +908,23 @@ dependencies = [
  "hd_base",
  "hd_node",
  "hd_stages",
+]
+
+[[package]]
+name = "hd_iface"
+version = "0.0.14"
+dependencies = [
+ "hd_base",
+ "hd_cache",
+ "hd_diag",
+ "hd_driver",
+ "hd_iface",
+ "hd_intern",
+ "hd_project",
+ "hd_sched",
+ "hd_syntax",
+ "hd_testkit",
+ "hd_types",
 ]
 
 [[package]]
@@ -979,23 +996,6 @@ dependencies = [
  "hd_syntax",
  "serde",
  "unicode-ident",
-]
-
-[[package]]
-name = "hd_resolve"
-version = "0.0.14"
-dependencies = [
- "hd_base",
- "hd_cache",
- "hd_diag",
- "hd_driver",
- "hd_intern",
- "hd_project",
- "hd_resolve",
- "hd_sched",
- "hd_syntax",
- "hd_testkit",
- "hd_types",
 ]
 
 [[package]]
@@ -1086,8 +1086,8 @@ name = "hd_structure"
 version = "0.0.14"
 dependencies = [
  "hd_base",
+ "hd_iface",
  "hd_intern",
- "hd_resolve",
  "hd_tir",
  "hd_types",
 ]

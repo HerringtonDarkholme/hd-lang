@@ -1,6 +1,6 @@
 //! The bodies of the implementations `@error` generates (spec 14 "Error
 //! Derivation"; `crates/hd_mono/DESIGN.md` §13.14). Header lowering declares the heads
-//! (`hd_resolve::error_type`); each body here is checked as ordinary code
+//! (`hd_iface::error_type`); each body here is checked as ordinary code
 //! of the error type's module, so a message is type-checked in its
 //! variant's scope (`annot.error.message.checked`). A cause member's type
 //! must implement `Error`, checked as a bound before its conversion to
@@ -25,8 +25,8 @@ use hd_base::HashMap;
 
 use hd_base::{DefId, LocalId, NotImplemented, Stage, StageResult, Symbol};
 use hd_diag::DiagBuf;
-use hd_resolve::error_type::{ErrorShape, Generated, Message, interpolated, label};
-use hd_resolve::{Field, FnSig, ItemData};
+use hd_iface::error_type::{ErrorShape, Generated, Message, interpolated, label};
+use hd_iface::{Field, FnSig, ItemData};
 use hd_syntax::NodeRef;
 use hd_tir::Body;
 use hd_tir::ir::ReadMode;
@@ -62,7 +62,7 @@ pub fn error_bodies(
         .lookup
         .item(ty)
         .ok_or_else(|| invalid_error_metadata("resolved @error target"))?;
-    let fields = hd_resolve::error_type::fields(&item.data)
+    let fields = hd_iface::error_type::fields(&item.data)
         .into_iter()
         .map(<[Field]>::to_vec)
         .collect();
@@ -107,7 +107,7 @@ pub fn error_bodies(
             Generated::Error => Part::ErrorCause,
             Generated::From { .. } => Part::ErrorFrom,
         };
-        out.push(match crate::ported::generated(cx, method, part)? {
+        out.push(match crate::ported::generated(cx, method, part, diags)? {
             Some(body) => body,
             None => target.body(cx, g, def, method, &sig, diags)?,
         });

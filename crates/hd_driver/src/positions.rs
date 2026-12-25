@@ -23,8 +23,8 @@ use std::sync::{Arc, OnceLock};
 
 use hd_base::wire::{Reader, Writer};
 use hd_base::{BuildProfile, DefId, FileId, Hash128, NodeIdx, PathId, SliceSort as _};
+use hd_iface::{Generic, Names, Src, show_ty_full};
 use hd_intern::{PathKind, PathTable, ShardedInterner};
-use hd_resolve::{Generic, Names, Src, show_ty_full};
 use hd_syntax::{Parse, parse};
 use hd_types::AdtId;
 use hd_types::{Ty, TyData};

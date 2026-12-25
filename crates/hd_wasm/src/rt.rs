@@ -1065,12 +1065,12 @@ fn program_keys(input: &Input<'_>) -> Vec<(i64, String)> {
 /// keeps every slot, gets a trap with no import for it.
 fn host_vtable(input: &Input<'_>, m: &mut Module, key: Ty) -> StageResult<usize> {
     // ruled out: a requirement row lists traits (`req.row.syntax.signature`;
-    // hd_resolve lowers each key with `Lower::trait_value`), an entry
+    // hd_iface lowers each key with `Lower::trait_value`), an entry
     // point's row is closed, and a bridged key's wire trait
     // (`ProgramEnv::host_bridge`) is a trait value too.
     let (def, args) = input.pool.trait_value_parts(key);
     // ruled out: module.host.package.not-generic. The `@host` marker check
-    // (hd_resolve lower/decorators.rs) and hd_check header::boundary, for
+    // (hd_iface lower/decorators.rs) and hd_check header::boundary, for
     // a runtime profile's host trait, reject a host trait with type
     // parameters, so a provider key names no instance.
     debug_assert!(
@@ -1137,7 +1137,7 @@ fn profile_vtable(
         None => profile_tree(input, m, def, def, key, at, &mut methods)?,
     };
     if let Some(table) = c_table {
-        m.edit(crate::module::Edit::CTable(table));
+        m.add_c_table(table);
     }
     if let (Some(identity), Some(module)) = (package, module) {
         crate::boundary::record_package_interface(
@@ -1197,7 +1197,7 @@ fn c_vtable(
     crate::drive::vtable(input, m, def, slots, Vec::new())
 }
 
-// ruled out: hd_resolve checks trait.super.acyclic before collection.
+// ruled out: hd_iface checks trait.super.acyclic before collection.
 // Shared ancestors in a diamond need neither a cycle check nor a visited set.
 fn profile_tree(
     input: &Input<'_>,
@@ -1270,7 +1270,7 @@ fn profile_tree(
                 .arguments
                 .unwrap_or_else(|| input.pool.list(&[hd_mono::class_ref(input.pool)]));
             let sup = hd_mono::subst(input.pool, input.env, def, full, sup);
-            // ruled out: hd_resolve's supertrait lowering (`Lower::supers`,
+            // ruled out: hd_iface's supertrait lowering (`Lower::supers`,
             // through `Lower::trait_value`) makes each supertrait a trait
             // value over `Self`, and `subst` keeps the constructor.
             let (parent, args) = input.pool.trait_value_parts(sup);

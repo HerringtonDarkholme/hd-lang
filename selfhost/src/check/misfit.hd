@@ -1,0 +1,531 @@
+## The errors of a pattern that does not fit the value it is matched with
+## (`Ck::declare_pattern_subject`): a variant written without its dot, one
+## that the enum lacks, a number of parts that the value has not, and a name
+## or a field written twice.
+##
+## Its names are bound to values that are lost (`check.unknown`), so no use
+## of one is an error too, and its arm is rejected: it neither takes a value
+## nor hides an arm after it.
+##
+## Cost: one visit of the pattern's nodes, and for a misspelt variant one
+## pass over the enum's.
+use pkg.check.body.{Ck, Declined, Patterns}
+use pkg.check.decide.What
+use pkg.check.misuse.{meant, respell, variants_of}
+use pkg.check.naming.check_bindable
+use pkg.check.repair.result_patterns
+use pkg.check.report.{report, settled_type, shown}
+use pkg.resolve.src.Span
+use pkg.resolve.item.Field
+use pkg.resolve.suggest.did_you_mean
+use pkg.syntax.kind.{BINDING_PATTERN, DATA_PATTERN_FIELD, SPREAD_PATTERN}
+use pkg.tir.body.L_ASSIGNED
+use pkg.types.intern.NONE
+use pkg.types.pool.{POISON, TyData, VOID}
+use pkg.types.unify.GENERAL
+
+## Rejects the pattern at `p`, whose error is reported, and binds the names
+## it holds.
+pub fn reject(ck: &mut Ck, p: usize, seen: &mut Patterns) -> Result[What, Declined]:
+    seen.rejected = true
+    end := ck.src.end(p)
+    let n = p
+    while n < end:
+        kind := ck.src.kind(n)
+        names := (
+            kind == BINDING_PATTERN
+            || kind == SPREAD_PATTERN
+            || (kind == DATA_PATTERN_FIELD && ck.src.first_child(n).is_none())
+        )
+        if names:
+            match ck.src.name(n):
+                # `_...` binds nothing.
+                .Some(token) if ck.src.text(token) != "_" => bind_lost(ck, token, n, seen)?
+                _ => pass
+        n += 1
+    .Ok(.Wild)
+
+fn bind_lost(ck: &mut Ck, token: u32, n: usize, seen: &mut Patterns) -> Result[void, Declined]:
+    sym := ck.sym(token)
+    # A field that names itself twice is the error already.
+    if ck.src.kind(n) != DATA_PATTERN_FIELD:
+        once(ck, sym, n, seen)
+    check_bindable(ck, sym, n)
+    l := ck.b.local(u32(POISON), sym, L_ASSIGNED, ck.syn(n))
+    ck.scopes[ck.scopes.len() - 1][sym] = l
+    .Ok(())
+
+## Notes that the pattern of an arm binds the name `sym` at `n`, and reports
+## it if it does so already.
+pub fn once(ck: &mut Ck, sym: u32, n: usize, seen: &mut Patterns) -> void:
+    if !seen.names.insert(sym):
+        name := ck.names.text(sym)
+        report(ck, "duplicate-binding", n, "`$name` is bound twice in one pattern")
+
+## Reports `Self` as the pattern `p` (`flow.match.self-pattern`).
+pub fn self_pattern(ck: &mut Ck, p: usize, seen: &mut Patterns) -> What:
+    report(
+        ck,
+        "type-used-as-value",
+        p,
+        "`Self` names a type, not a binding: write `_`, a name, or a variant such as `Self.Variant`",
+    )
+    seen.rejected = true
+    .Wild
+
+## Reports the variant at the token `name` of the pattern `p`, which has no
+## dot before it (`flow.match.bare-variant`, `flow.match.bare-payload`).
+pub fn bare_variant(
+    ck: &mut Ck,
+    p: usize,
+    name: u32,
+    seen: &mut Patterns,
+) -> Result[What, Declined]:
+    report(ck, "bare-variant-pattern", p, "write `.${ck.src.text(name)}` or a qualified name")
+    at := ck.src.token_span(name)
+    before := Span { file: at.file, lo: at.lo, hi: at.lo }
+    ck.m.reports.add_fix("write `.` before the variant", true, before, ".")
+    # A plain name stands for the variant and binds nothing.
+    if ck.src.kind(p) == BINDING_PATTERN:
+        seen.rejected = true
+        return .Ok(.Wild)
+    reject(ck, p, seen)
+
+## Reports the variant at the token `name` of the pattern `p`, which the type
+## `t` of the matched value lacks: once for each such type of a match, as its
+## arms then share one cause.
+pub fn unknown_variant(
+    ck: &mut Ck,
+    p: usize,
+    name: u32,
+    t: u32,
+    seen: &mut Patterns,
+) -> Result[What, Declined]:
+    text := ck.src.text(name)
+    if ck.names.pool.has_infer(t):
+        # A bound still to prove, or the values of a join, may decide it.
+        if !ck.is_open(t) || ck.class(t) != GENERAL || !ck.owed.is_empty() || ck.joins.len() != 0:
+            return .Err("unknown variant of an open type")
+        report(
+            ck,
+            "cannot-infer-type",
+            p,
+            "the type of the matched value is not known here; annotate it so `.$text` can be checked",
+        )
+        # The match's other patterns share the cause.
+        _ := ck.infer.unify(&mut ck.names.pool, t, u32(POISON))
+        return reject(ck, p, seen)
+    if ck.declared_type(t).is_none():
+        message := "`.$text` needs an enum subject, not ${shown(ck, t)}"
+        report(ck, "missing-contextual-enum-type", p, message)
+        return reject(ck, p, seen)
+    if seen.lacking.insert(t):
+        variants := variant_names(ck, t)
+        best := meant(text, &variants)
+        known := match best:
+            .Some(b) => "; did you mean `.$b`?"
+            .None => variant_list(&variants)
+        report(ck, "unknown-variant", p, "no variant `.$text` of ${shown(ck, t)}$known")
+        respell(ck, name, best)
+        result_patterns(ck, seen.subject, p)
+    reject(ck, p, seen)
+
+# The names of the variants of the enum type `t`.
+fn variant_names(ck: &Ck, t: u32) -> List[string]:
+    [for v in variants_of(ck, t) => ck.names.text(v._0)]
+
+# How many variants of an enum a message lists.
+let LISTED: usize = 4
+
+# The variants of an enum at the end of a message: all of a few, and the
+# first with a count of the rest of many (`variant_list`).
+fn variant_list(names: &List[string]) -> string:
+    dotted := [for v in names => "`.$v`"]
+    n := dotted.len()
+    if n == 0:
+        return ""
+    if n == 1:
+        return "; its only variant is ${dotted[0]}"
+    if n <= LISTED:
+        head := dotted.slice(0, n - 1).join(", ")
+        return "; its variants are $head and ${dotted[n - 1]}"
+    head := dotted.slice(0, LISTED).join(", ")
+    "; its variants are $head and ${n - LISTED} more"
+
+## Reports the pattern `p` of a variant that has another number of fields
+## than it (`flow.match.payload.arity`).
+pub fn variant_arity(ck: &mut Ck, p: usize, seen: &mut Patterns) -> Result[What, Declined]:
+    report(ck, "pattern-arity", p, "the variant has another number of fields")
+    reject(ck, p, seen)
+
+## The pattern `()` at `p` for a value of the type `t`: it matches the one
+## value of `void`, and no other (`flow.match.unit.type`).
+pub fn unit_pattern(ck: &mut Ck, p: usize, t: u32, seen: &mut Patterns) -> Result[What, Declined]:
+    if ck.names.pool.has_assoc(t) || ck.names.pool.has_opaque(t):
+        return .Err("unit pattern of a type still open")
+    if ck.infer.unify(&mut ck.names.pool, u32(VOID), t).is_none():
+        return .Ok(.Wild)
+    report(ck, "type-mismatch", p, "in pattern: expected (), found ${shown(ck, t)}")
+    reject(ck, p, seen)
+
+## Reports the tuple pattern `p` for a value of the type `t0` that is no tuple
+## or has other parts. `written` is how many patterns it has for elements,
+## and whether a spread pattern ends it (`flow.match.tuple.arity`,
+## `flow.match.spread.arity`, `flow.match.spread.fixed-tuple`,
+## `flow.match.spread.required`).
+pub fn tuple_shape(
+    ck: &mut Ck,
+    p: usize,
+    t0: u32,
+    written: (usize, bool),
+    seen: &mut Patterns,
+) -> Result[What, Declined]:
+    t := settled_type(ck, t0)?
+    let (count, spread) = written
+    of := shown(ck, t)
+    # `void` is the tuple of no elements.
+    let parts: (List[u32], u32)? = if t == VOID:
+        .Some(([], NONE))
+    else:
+        ck.names.pool.product_parts(t)
+    message := match parts:
+        .Some((elems, rest)) =>
+            if rest != NONE && spread:
+                "the tuple takes ${elems.len()} patterns before its spread, found $count"
+            else if rest != NONE:
+                "$of has a rest element, so its pattern ends in a spread pattern"
+            else if spread:
+                "$of has no rest element to spread"
+            else:
+                noun := if elems.len() == 1: "element" else: "elements"
+                "$of has ${elems.len()} $noun, but the pattern has $count"
+        .None => "in pattern: $of is not a tuple"
+    report(ck, "type-mismatch", p, message)
+    reject(ck, p, seen)
+
+## Reports the spread pattern `p` that no tuple pattern ends with, for a value
+## of the type `t0` (`flow.match.spread.fixed-tuple`).
+pub fn stray_spread(ck: &mut Ck, p: usize, t0: u32, seen: &mut Patterns) -> Result[What, Declined]:
+    t := settled_type(ck, t0)?
+    of := shown(ck, t)
+    report(ck, "type-mismatch", p, "a spread pattern needs a tuple with a rest element, not $of")
+    reject(ck, p, seen)
+
+## Reports the field at the token `name`, which a pattern writes at `n` for
+## the second time (`flow.match.data.fields.duplicate`).
+pub fn repeated_field(ck: &mut Ck, name: u32, n: usize) -> void:
+    text := ck.src.text(name)
+    report(ck, "duplicate-pattern-field", n, "`$text` appears twice in this pattern")
+
+## Reports that the variant at the token `of._0` has no payload field with the
+## name at the token `of._1`, which the pattern `n` is for
+## (`flow.match.payload.unknown`).
+pub fn unknown_payload(ck: &mut Ck, of: (u32, u32), fields: &List[Field], n: usize) -> void:
+    let (variant, token) = of
+    text := ck.src.text(token)
+    names := [for f in fields => ck.names.text(f.name)]
+    best := meant(text, &names)
+    report(
+        ck,
+        "unknown-field",
+        n,
+        "no field `$text` of variant `${ck.src.text(variant)}`${did_you_mean(best)}",
+    )
+    respell(ck, token, best)
+
+## The field of the type `t` that the data pattern's field `n` names at the
+## token `name`, and its type; `.None` for one that `t` has not, which is
+## reported (`flow.match.data.fields.unknown`). A field private to another
+## module is an error, and matched all the same
+## (`flow.match.data.public`).
+pub fn pattern_field(ck: &mut Ck, t: u32, name: u32, n: usize) -> Result[(u32, u32)?, Declined]:
+    if ck.names.pool.has_assoc(t) || ck.names.pool.has_opaque(t) || ck.is_open(t):
+        return .Err("struct pattern of a type still open")
+    let mut names: List[string] = []
+    match ck.names.pool.get(t):
+        .Adt(.Declared(def), args) =>
+            let .Some(item) = ck.m.u.item(def) else:
+                return .Err("struct pattern")
+            match &item.data:
+                .Struct(fields, _) =>
+                    match ck.field_index(def, fields, ck.sym(name)):
+                        .Some(k) =>
+                            f := &fields[usize(k)]
+                            if !ck.visible(def, f):
+                                text := ck.src.text(name)
+                                of := shown(ck, t)
+                                message := "the field `$text` of $of is private to its module"
+                                report(ck, "private-member", n, message)
+                            types := ck.names.pool.list_items(args)
+                            return .Ok(.Some((k, ck.names.pool.subst_owner(f.ty, def, &types))))
+                        .None => pass
+                    names = [for f in fields if ck.visible(def, f) => ck.names.text(f.name)]
+                .Enum(shared, _, _) if shared.is_empty() => pass
+                _ => return .Err("struct pattern")
+        .Param(_, _) => return .Err("struct pattern")
+        .Prim(_) => pass
+        .Adt(.Product(_), _) => pass
+        _ => return .Err("struct pattern")
+    text := ck.src.text(name)
+    best := meant(text, &names)
+    report(ck, "unknown-field", n, "no field `$text` on ${shown(ck, t)}${did_you_mean(best)}")
+    # A name alone is also the one it binds.
+    if ck.src.first_child(n).is_some():
+        respell(ck, name, best)
+    .Ok(.None)
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.checked_after
+    use pkg.check.report.{errors, errors_after}
+
+    it("reads the variants of an enum once for all the names of one"):
+        looked := fn(n: usize) -> usize:
+            variants := [for k in 0..n => "    V$k\n"].join("")
+            arms := [for k in 0..n => "        .V$k => E.V$k\n"].join("")
+            source := "enum E:\n$variants\nfn f(e: E) -> E:\n    match e:\n$arms"
+            let (bodies, work) = checked_after([], source)
+            assert(bodies[0].body.is_ok())
+            work
+        few := looked(20)
+        assert(few >= 20)
+        assert(looked(200) <= 10 * few)
+
+    it("binds and matches names between backticks"):
+        source := """enum Shape:
+    `match`
+    Line(`if`: i32)
+
+struct P:
+    `for`: i32
+
+fn f(s: Shape, p: P) -> i32:
+    let `let` = 1
+    let P { `for` } = p
+    let (`in`, _) = (2, 3)
+    `else` := fn(`fn`: i32): `fn` + `let`
+    match s:
+        .`match` => `else`(`in`)
+        .Line(`if`) => `if` + `for`
+"""
+        assert_equal(errors(source), "")
+
+    it("reports a variant without its dot and one that its enum lacks"):
+        source := """enum Shape:
+    Dot
+    Line(n: i32)
+
+fn f(s: Shape, n: i32) -> i32:
+    match s:
+        Dot => 1
+        Line(k) => k
+    match s:
+        .Dto => 1
+        .Circle(r) => r
+        _ => 0
+    match n:
+        .Dot => 1
+        _ => 0
+"""
+        assert_equal(
+            errors(source),
+            """7 bare-variant-pattern: write `.Dot` or a qualified name
+  fix: .Dot => 1
+8 bare-variant-pattern: write `.Line` or a qualified name
+  fix: .Line(k) => k
+10 unknown-variant: no variant `.Dto` of Shape; did you mean `.Dot`?
+  fix: .Dot => 1
+14 missing-contextual-enum-type: `.Dot` needs an enum subject, not i32""",
+        )
+
+    it("lists the variants of an enum when none is near"):
+        source := """enum Few:
+    One
+    Two
+
+enum Many:
+    A1
+    B2
+    C3
+    D4
+    E5
+    F6
+
+fn f(a: Few, b: Many) -> i32:
+    x := match a:
+        .Nothing => 1
+        _ => 0
+    y := match b:
+        .Nothing => 1
+        _ => 0
+    x + y
+"""
+        assert_equal(
+            errors(source),
+            """15 unknown-variant: no variant `.Nothing` of Few; its variants are `.One` and `.Two`
+18 unknown-variant: no variant `.Nothing` of Many; its variants are `.A1`, `.B2`, `.C3`, `.D4` and 2 more""",
+        )
+
+    it("reports parts that the value has not, and names written twice"):
+        source := """enum Shape:
+    Line(n: i32, m: i32)
+
+struct P:
+    x: i32
+    y: i32
+
+fn f(s: Shape, p: P, t: (i32, i32)) -> i32:
+    a := match s:
+        .Line(k) => k
+    let (b, c, d) = t
+    let (e, e) = t
+    let P { x: g, x: h } = p
+    let (i, j) = p
+    let z: string = a
+    b + c + d + e + g + h + i + j
+"""
+        assert_equal(
+            errors(source),
+            """10 pattern-arity: the variant has another number of fields
+11 type-mismatch: (i32, i32) has 2 elements, but the pattern has 3
+12 duplicate-binding: `e` is bound twice in one pattern
+13 duplicate-pattern-field: `x` appears twice in this pattern
+14 type-mismatch: in pattern: P is not a tuple""",
+        )
+
+    it("reports a tuple pattern of another shape"):
+        source := """use std.collections.List
+
+fn f(n: i32, u: (i32, i32), t: (i32, List[i32]...)) -> i32:
+    match n:
+        () => 1
+        _ => 0
+    match n:
+        (a, b...) => 1
+        _ => 0
+    match u:
+        (a, b...) => a
+    match t:
+        (a, b) => 1
+    match t:
+        (a, c, b...) => 1
+    let (g, h) = t
+    let (a, _...) = t
+    a
+"""
+        assert_equal(
+            errors_after(
+                [
+                    ("std.core", ""),
+                    ("std.ops", ""),
+                    ("std.collections", "pub struct List[T]:\n    len: usize\n"),
+                ],
+                source,
+            ),
+            """5 type-mismatch: in pattern: expected (), found i32
+8 type-mismatch: in pattern: i32 is not a tuple
+11 type-mismatch: (i32, i32) has no rest element to spread
+13 type-mismatch: (i32, List[i32]...) has a rest element, so its pattern ends in a spread pattern
+15 type-mismatch: the tuple takes 1 patterns before its spread, found 2
+16 type-mismatch: (i32, List[i32]...) has a rest element, so its pattern ends in a spread pattern""",
+        )
+
+    it("reports the fields that a variant or a struct has not, or has twice"):
+        source := """enum Shape:
+    Dot
+    Line(n: i32, m: i32)
+
+struct P:
+    x: i32
+    y: i32
+
+fn f(s: Shape, p: P, n: i32, u: (i32, i32)) -> i32:
+    match s:
+        .Line(q=1) => 1
+        .Line(m2=2, n=1) => 1
+        .Line(n=1, n=2) => 1
+        .Line(1, n=2) => 1
+        .Line(1, 2, 3) => 1
+        .Line => 1
+        .Dot(3) => 1
+        .Line(m=2, n=1) => 1
+        .Line(1, m=k) => k
+        _ => 0
+    match p:
+        P { x, z } => x
+        P { yy: 2, x: 1 } => 1
+        P { x: 1, x: 2 } => 1
+        P { x, x } => 1
+        P { y: 1, x } => x
+        _ => 1
+    match n:
+        P { x } => 1
+        _ => 2
+    match s:
+        P { x } => 1
+        _ => 2
+    match u:
+        P { x } => 1
+        _ => 2
+"""
+        assert_equal(
+            errors(source),
+            """11 unknown-field: no field `q` of variant `Line`
+12 unknown-field: no field `m2` of variant `Line`; did you mean `m`?
+  fix: .Line(m=2, n=1) => 1
+13 duplicate-pattern-field: `n` appears twice in this pattern
+14 duplicate-pattern-field: `n` appears twice in this pattern
+15 pattern-arity: the variant has another number of fields
+16 pattern-arity: the variant has another number of fields
+17 pattern-arity: the variant has another number of fields
+22 unknown-field: no field `z` on P
+23 unknown-field: no field `yy` on P; did you mean `y`?
+  fix: P { y: 2, x: 1 } => 1
+24 duplicate-pattern-field: `x` appears twice in this pattern
+25 duplicate-pattern-field: `x` appears twice in this pattern
+29 unknown-field: no field `x` on i32
+32 unknown-field: no field `x` on Shape
+35 unknown-field: no field `x` on (i32, i32)""",
+        )
+
+    it("reports a field of another module's struct that it keeps private"):
+        lib := "pub struct Case:\n    pub seen: i32\n    kept: i32\n"
+        source := """use pkg.lib.Case
+
+fn f(c: Case) -> i32:
+    let Case { seen, kept } = c
+    let Case { seen: a, kep: b } = c
+    seen + kept + a + b
+"""
+        assert_equal(
+            errors_after([("std.core", ""), ("std.ops", ""), ("app.lib", lib)], source),
+            """4 private-member: the field `kept` of Case is private to its module
+5 unknown-field: no field `kep` on Case""",
+        )
+
+    it("asks for the type of a matched value that nothing decides"):
+        source := """fn make[T]() -> T:
+    while true: pass
+
+fn f() -> i32:
+    match make():
+        .Some(.Some(x), y) => x + y
+        .None => 0
+        _ => 1
+
+fn g() -> i32:
+    let .Some(y) = make() else:
+        return 1
+    y
+
+fn h() -> i32:
+    let m: i32? = make()
+    match m:
+        .Some(x) => x
+        .None => 0
+"""
+        assert_equal(
+            errors(source),
+            """6 cannot-infer-type: the type of the matched value is not known here; annotate it so `.Some` can be checked
+11 cannot-infer-type: the type of the matched value is not known here; annotate it so `.Some` can be checked""",
+        )

@@ -35,7 +35,6 @@
 ## and per value it takes or gives, all in arrays of the body's length.
 use pkg.emit.op
 use pkg.emit.unit.{Func, Ins}
-use pkg.wasm_opt.cfg.Cfg
 use pkg.wasm_opt.facts.{Env, facts, stack}
 use pkg.wasm_opt.ins.{
     GLOBAL_GET,
@@ -54,9 +53,10 @@ use pkg.wasm_opt.ins.{
 }
 use pkg.wasm_opt.live.live
 use pkg.wasm_opt.operands.guard_end
+use pkg.wasm_opt.paths.Solver
 
-pub fn run(f: &mut Func, env: &Env, blocks: Cfg?) -> bool:
-    let .Some(l) = live(f, blocks) else:
+pub fn run(f: &mut Func, env: &Env, known: Solver?) -> bool:
+    let .Some(l) = live(f, known) else:
         return false
     dead := l.dead_accesses(f)
     walk := decide(f, env, &dead)

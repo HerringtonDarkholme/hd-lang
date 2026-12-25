@@ -14,7 +14,7 @@ use std::sync::Mutex;
 
 use hd_base::{Hash128, HashMap, StableHasher};
 use hd_tir::own::ParamFields;
-use hd_tir::own::memory_effects::Writes;
+use hd_tir::own::Writes;
 
 use super::{Kind, lends, memory_answer, optional, record};
 use crate::own::{Exclusive, Node};

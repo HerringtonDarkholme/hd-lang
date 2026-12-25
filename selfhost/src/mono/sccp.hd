@@ -143,6 +143,31 @@ pub struct Values:
     ## test's work.
     pub work: usize
 
+## Whether [`Values.step`] may give the value `w` one: false for an
+## instruction it has no rule for, such as a call, so a caller that needs
+## every value of a join known can leave without a solve.
+pub fn may_know(b: &Body, w: u32) -> bool:
+    if w == NONE:
+        return false
+    if is_const(w):
+        return true
+    i := usize(w)
+    tag := b.tags[i]
+    if tag == NEW_VARIANT:
+        return no_payload(b, i)
+    if tag == COERCE:
+        return transparent(b, i)
+    (
+        tag == BLOCK
+        || tag == SCOPE
+        || tag == READ
+        || tag == PRIM
+        || tag == AND
+        || tag == OR
+        || tag == IF
+        || tag == MATCH
+    )
+
 ## The values of `b`'s instructions when parameter `p` of each of
 ## `defaults` holds its value; `.None` when no parameter `p` exists.
 pub fn values_at(b: &Body, defaults: &List[(u32, Value)], wasm64: bool) -> Values?:

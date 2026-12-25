@@ -19,7 +19,6 @@ mod emission;
 mod emit;
 mod layout;
 mod module;
-mod op;
 mod origins;
 pub mod ported;
 mod rt;
@@ -39,7 +38,7 @@ use hd_types::{InternPool, Ty};
 pub use boundary::package_module;
 #[cfg(feature = "checked-report")]
 pub use count_audit::resolve as resolve_count_audit;
-pub use emit::{Settle, Settled, settled};
+pub use emit::{Settled, settled};
 pub use module::{Session, Sym, shared_heap_pages};
 pub use origins::{FunctionOrigins, InstructionOrigin, MappedModule, StaticData};
 pub use rt::{DISPATCH_ARMS, Helper};
@@ -343,9 +342,9 @@ pub struct Input<'a> {
     /// Each instance's TIR body, by instance: its instance body (a
     /// default argument's or a plan's), its supplied body, or its item's.
     pub body: &'a (dyn Fn(InstId) -> Option<&'a Body> + Sync),
-    /// Each instance's settled boundary ([`settled`]), with what settling
-    /// it read.
-    pub boundary: &'a (dyn Fn(InstId) -> Option<Settle> + Sync),
+    /// What settling each instance's body read ([`settled`]), which the
+    /// instance's unit reads too.
+    pub settling: &'a (dyn Fn(InstId) -> Option<std::sync::Arc<SummaryReads>> + Sync),
     /// The private `std.num` implementations of floating power and
     /// remainder, which Wasm has no native instructions for.
     pub float_ops: FloatOps,
@@ -951,14 +950,14 @@ fn link_hooked(
     let Some(transformed) = testing::emit::transformed_bodies(input) else {
         return link_prepared(input, track_origins, session, previous);
     };
-    // Replace final TIR before shared body facts and its ownership boundary.
+    // Replace final TIR before the facts that its instances share.
     // The hook's local input keeps both consistent throughout emission.
     let body = |id| transformed.get(&id).or_else(|| (input.body)(id));
-    let boundary = |id| {
+    let settling = |id| {
         if transformed.contains_key(&id) {
             None
         } else {
-            (input.boundary)(id)
+            (input.settling)(id)
         }
     };
     let test_input = Input {
@@ -975,7 +974,7 @@ fn link_hooked(
         collected: input.collected,
         order: input.order,
         body: &body,
-        boundary: &boundary,
+        settling: &settling,
         float_ops: input.float_ops,
         result: input.result,
         entry: input.entry.clone(),

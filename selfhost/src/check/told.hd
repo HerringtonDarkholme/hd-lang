@@ -1,0 +1,56 @@
+## What the check of a module finds of the declarations that it reads, kept
+## for the run's other modules: the layouts of types, the maps of functions
+## and which types hold themselves. Each is a fact of a declaration and of
+## what that one names, so it is the same whichever module asks first, and
+## each module that asks has in its closure what the fact rests on. What an
+## implementation decides is no such fact: a module sees those of its own
+## closure.
+##
+## Cost: each fact is found once a run, on each thread that asks.
+use pkg.check.contain.{Contained, contained}
+use pkg.check.deps.call.{Known, known}
+use pkg.check.deps.layout.layouts
+use pkg.resolve.state.Unit
+
+pub struct Told:
+    known: (*mut Known)? = .None
+    pub contained: *mut Contained
+
+pub fn nothing_told() -> Told:
+    Told { contained: box(contained()) }
+
+impl Told:
+    ## What is known of the functions and the types that bodies name, read
+    ## from here on through the unit `u`.
+    pub fn known(&mut self, u: *mut Unit) -> *mut Known:
+        match self.known:
+            .Some(found) =>
+                found.ls.u = u
+                return found
+            .None => pass
+        let made: *mut Known = box(known(layouts(u, u.names.known.suspend)))
+        self.known = .Some(made)
+        made
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.{laid_out_across, std_bodies}
+
+    it("lays out what a declaration names once for all the modules that call it"):
+        held := "pub struct Held:\n    a: i64\n\n"
+        given := "${held}pub fn first(x: &Held) -> &Held: x\n"
+        let mut mods = [("app.given", given)]
+        for k in 0..4:
+            uses := "use pkg.given.{Held, first}\n\n"
+            mods.push(("app.m$k", "${uses}pub fn g(x: &Held) -> &Held: first(x)\n"))
+        assert_equal(laid_out_across(mods).slice(2, 5), [0, 0, 0])
+
+    it("asks the other units for a trait's template once"):
+        let (u, _) = std_bodies("pub fn f() -> void: pass\n")
+        wanted := u.names.item("std.ops", "Tuple")
+        let mut steps: List[usize] = []
+        for _ in 0..3:
+            before := u.work
+            assert_equal(u.template_of(wanted), .None)
+            steps.push(u.work - before)
+        assert_equal(steps, [1, 0, 0])

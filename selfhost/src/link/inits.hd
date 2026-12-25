@@ -81,6 +81,8 @@ fn place_literals(l: &mut Linker, all: bool) -> void:
         match row._1:
             .Static(x) if is_pending(&x) => row._1 = Ins.Static(l.data.settled(x))
             _ => pass
+    data := &l.data
+    l.m.bodies.settle(fn(id): data.settled(DataAddr { data: id, offset: 0 }).data)
 
 # A checked build's teardown neither releases nor gives back a binding whose
 # every value is a constant now, so it is written again without them.

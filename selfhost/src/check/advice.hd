@@ -1,0 +1,258 @@
+## What an `unknown-method` error advises (#3384): the `use` of the trait that
+## has the method (`names.method-lookup.hint.use`), the call that hd writes
+## for a Rust constructor or conversion, or the method that a misspelt name
+## meant (`Ck::method_hint`).
+##
+## Cost: on an error only. One comparison with each method in scope
+## (`suggest.near`), and a proof for each trait that has the name or a near
+## one.
+use pkg.check.body.{Ck, is_plain}
+use pkg.check.goals.{judge, trait_vars}
+use pkg.check.report.{report, shown}
+use pkg.check.soft.hinted
+use pkg.resolve.item.Item
+use pkg.resolve.src.Span
+use pkg.resolve.suggest.{best_of, did_you_mean, near}
+use pkg.syntax.kind.{ARGUMENT_LIST, CALL_EXPR}
+use pkg.syntax.token.COLON_COLON
+use pkg.types.canon.TraitRef
+use pkg.types.impls.head_key
+use pkg.types.intern.NONE
+use pkg.types.pool.STRING
+
+## Reports that the type `t` has no method that the token `name` names, for
+## the call or the reference `n`, as `says` words it. `valued` when a value of
+## the type would be its receiver.
+pub fn unknown_method(ck: &mut Ck, t: u32, name: u32, n: usize, valued: bool, says: string) -> void:
+    sym := ck.sym(name)
+    hidden := unavailable(ck, t, sym)
+    if !hidden.is_empty():
+        named := [for d in &hidden => ck.names.display_name(*d)]
+        listed := named.join("`, `")
+        hint := if hidden.len() == 1: ck.import_hint(named[0]) else: ck.import_hint("")
+        match hint.path:
+            .Some(path) =>
+                report(ck, "unknown-method", n, "$says; `$listed` supplies it; add `use $path`")
+                hint.add_fix(ck.src, &mut *ck.m.reports)
+            .None =>
+                report(
+                    ck,
+                    "unknown-method",
+                    n,
+                    "$says; `$listed` supplies it but is not available here, add a `use` for it",
+                )
+        return
+    called := ck.src.text(name)
+    if called == "new" || called == "from":
+        match call_form(ck, t):
+            .Some((form, verb)) =>
+                report(ck, "unknown-method", n, "$says; hd $verb `$form` with a call: `$form(..)`")
+                form_fix(ck, form, name, n)
+                return
+            .None => pass
+    ranked := near(called, &names_of(ck, t, valued))
+    fits := [for (_, c) in &ranked => applies(ck, t, ck.names.sym(c), valued)]
+    best := best_of(&ranked, &fits)
+    report(ck, "unknown-method", n, "$says${did_you_mean(best)}")
+    for b in best:
+        ck.m.reports.add_fix("write `$b`", true, ck.src.token_span(name), b)
+
+## The call `x.into()` at `n`, whose receiver `base` has no such method, was
+## reported last. Where the type `want` is expected and hd makes it with a
+## call, the error says so.
+pub fn into_form(ck: &mut Ck, base: usize, want: u32?, n: usize) -> void:
+    let .Some(w) = hinted(ck, want) else:
+        return
+    let .Some((form, verb)) = call_form(ck, w) else:
+        return
+    last := ck.m.reports.rows.len()
+    if last == 0:
+        return
+    row := &mut ck.m.reports.rows[last - 1]
+    if row.code != "unknown-method" || row.span != ck.src.span(n):
+        return
+    row.message += "; hd $verb `$form` with a call: `$form(..)`"
+    if !ck.src.node_text(n).contains("#"):
+        to := "$form(${ck.src.node_text(base)})"
+        ck.m.reports.add_fix("write `$form(..)`", false, ck.src.span(n), to)
+
+# The type that hd makes with a call where Rust writes `T::new(x)`,
+# `T::from(x)` or `x.into()`, by the name that the call has, and what the call
+# does: a number, which a cast converts to (`types.cast.syntax`), or a newtype,
+# which its constructor makes (`types.newtype.construct`).
+fn call_form(ck: &mut Ck, t0: u32) -> (string, string)?:
+    t := ck.infer.resolve(&mut ck.names.pool, t0)
+    if ck.numeric(t) && !ck.is_open(t):
+        return .Some((shown(ck, t), "converts to"))
+    let (def, _) = ck.names.pool.adt(t)?
+    match &ck.m.u.item(def)?.data:
+        .Newtype(_, _, _) => .Some((ck.names.display_name(def), "constructs"))
+        _ => .None
+
+# The fix of `T::new(x)`: it loses its `::new`. Only a call with the one
+# argument that a cast or a constructor takes (`types.cast.argument`).
+fn form_fix(ck: &mut Ck, form: string, name: u32, n: usize) -> void:
+    if ck.src.kind(n) != CALL_EXPR || name == 0 || ck.src.tkind(name - 1) != .Some(COLON_COLON):
+        return
+    let .Some(list) = ck.src.child(n, ARGUMENT_LIST) else:
+        return
+    args := ck.src.children(list)
+    if args.len() != 1 || !is_plain(ck.src.kind(args[0])):
+        return
+    at := ck.src.token_span(name)
+    cut := Span { ...at, lo: ck.src.token_span(name - 1).lo }
+    if ck.src.text.slice(usize(cut.lo), usize(cut.hi)).contains("#"):
+        return
+    ck.m.reports.add_fix("write `$form(..)`", false, cut, "")
+
+# The traits that have a method `sym`, that the type `t` implements and that
+# are not available here.
+fn unavailable(ck: &mut Ck, t: u32, sym: u32) -> List[u32]:
+    match ck.names.pool.get(t):
+        .Param(_, _) => return []
+        .TraitValue(_, _, _) => return []
+        _ => pass
+    seen := [for (trait_, _) in ck.traits_with(sym) => trait_]
+    let mut out: List[u32] = []
+    for trait_ in ck.m.bounds.traits_of(t, false):
+        if !seen.contains(&trait_) && declares(ck, trait_, sym) && has(ck, t, trait_):
+            out.push(trait_)
+    out
+
+fn declares(ck: &mut Ck, trait_: u32, sym: u32) -> bool:
+    match ck.m.u.item(trait_):
+        .Some(item) =>
+            match &item.data:
+                .Trait(data) =>
+                    data.methods.iter().any(fn(m): m._0 == sym)
+                _ => false
+        .None => false
+
+# Whether the type `t` may implement `trait_`, with whatever arguments.
+fn has(ck: &mut Ck, t: u32, trait_: u32) -> bool:
+    let .Some(vars) = trait_vars(ck, trait_) else:
+        return false
+    args := ck.names.pool.list(&vars)
+    match judge(ck, TraitRef { trait_, self_ty: t, args }):
+        .Ok(.Proves(_)) => true
+        .Ok(.Waits(_)) => true
+        _ => false
+
+# The names of the methods that a call on the type `t` may find: its own that
+# this module may call, those of its bounds, and those of the traits in scope.
+fn names_of(ck: &mut Ck, t: u32, valued: bool) -> List[string]:
+    let mut syms = own_names(ck, t, valued)
+    syms.extend(ck.m.bounds.method_names(t))
+    for sym in ck.m.by_method.keys():
+        syms.push(*sym)
+    for sym in ck.m.local_methods.keys():
+        syms.push(*sym)
+    let mut reached = [t]
+    if ck.names.pool.trait_value(t).is_some():
+        for of in ck.m.keys.supers_of(&mut *ck.m.u, t).iter():
+            reached.push(*of)
+    for of in reached:
+        let .Some((def, _)) = ck.names.pool.trait_value(of) else:
+            continue
+        for item in ck.m.u.item(def):
+            match &item.data:
+                .Trait(data) => syms.extend([for (sym, _) in &data.methods => sym])
+                _ => pass
+    [for s in syms => ck.names.text(s)]
+
+# Those that the type `t` declares, with a receiver when `valued`.
+fn own_names(ck: &mut Ck, t: u32, valued: bool) -> List[u32]:
+    let mut out: List[u32] = []
+    for block in ck.m.u.inherent_of(head_key(&ck.names.pool, t)):
+        let .Impl(data) = &block.data else:
+            continue
+        for (name, def) in &data.methods:
+            if ck.may_call(def) && (!valued || ck.receiver_kind(def).is_ok()):
+                out.push(name)
+    out
+
+# Whether a call of `sym` on the type `t` finds a method.
+fn applies(ck: &mut Ck, t: u32, sym: u32, valued: bool) -> bool:
+    if ck.names.pool.trait_value(t).is_some() || own_names(ck, t, valued).contains(&sym):
+        return true
+    if ck.m.bounds.bound_method(t, sym).is_some():
+        return true
+    for (trait_, def) in ck.traits_with(sym):
+        if (!valued || ck.receiver_kind(def).is_ok()) && has(ck, t, trait_):
+            return true
+    false
+
+tests:
+    use pkg.check.alone.library
+    use pkg.check.report.placed_errors
+    use std.testing.assert_equal
+
+    fn judge_calls(others: List[(string, string)], head: string, cases: List[(string, string)]):
+        for (line, says) in cases:
+            got := placed_errors(others.clone(), head, "    $line\n")
+            assert_equal(got, says, reason=line)
+
+    it("names the method that a misspelt one meant"):
+        head := "trait Shout:\n    fn shout(&self) -> i32\n\nstruct S:\n    n: i32\n\nimpl Shout for S:\n    fn shout(&self) -> i32: 1\n\nimpl S:\n    fn whisper(&self) -> i32: 2\n    fn whisked() -> i32: 2\n\n"
+        with_s := "${head}fn f[T < Shout](s: S, t: &T, d: &dyn Shout) -> void:\n"
+        judge_calls(
+            library(),
+            with_s,
+            [
+                (
+                    "_ := s.wisper()",
+                    "1:10 unknown-method: no method `wisper` on S; did you mean `whisper`?",
+                ),
+                (
+                    "_ := s.shuot()",
+                    "1:10 unknown-method: no method `shuot` on S; did you mean `shout`?",
+                ),
+                (
+                    "_ := t.shuot()",
+                    "1:10 unknown-method: no method `shuot` on T; did you mean `shout`?",
+                ),
+                (
+                    "_ := d.shuot()",
+                    "1:10 unknown-method: no method `shuot` on Shout; did you mean `shout`?",
+                ),
+                # A function without a receiver is no method of a value.
+                ("_ := s.whiskd()", "1:10 unknown-method: no method `whiskd` on S"),
+                ("_ := s.zzz()", "1:10 unknown-method: no method `zzz` on S"),
+            ],
+        )
+
+    it("names the `use` of the trait that has the method (names.method-lookup.hint.use)"):
+        lib := "use pkg.kinds.S\n\npub trait Shout:\n    fn shout(&self) -> i32\n\nimpl Shout for S:\n    fn shout(&self) -> i32: 1\n"
+        kinds := "pub struct S:\n    pub n: i32\n"
+        judge_calls(
+            [("app.kinds", kinds), ("app.loud", lib), library()...],
+            "use pkg.kinds.S\n\nfn f(s: S) -> void:\n",
+            [
+                (
+                    "_ := s.shout()",
+                    "1:10 unknown-method: no method `shout` on S; `Shout` supplies it but is not available here, add a `use` for it",
+                ),
+            ],
+        )
+
+    it("gives the call that hd writes for `T::new(x)`, `T::from(x)` and `x.into()`"):
+        judge_calls(
+            library(),
+            "type Path(string)\n\nstruct S:\n    n: i32\n\nstruct P:\n    n: i32\n\nfn f(n: S) -> void:\n",
+            [
+                (
+                    "_ := Path::new(\"x\")",
+                    "1:10 unknown-method: no method `new` on Path; hd constructs `Path` with a call: `Path(..)`",
+                ),
+                (
+                    "_ := Path::from(\"x\")",
+                    "1:10 unknown-method: no method `from` on Path; hd constructs `Path` with a call: `Path(..)`",
+                ),
+                (
+                    "let a: f64 = n.into()",
+                    "1:18 unknown-method: no method `into` on S; hd converts to `f64` with a call: `f64(..)`",
+                ),
+                ("let a: P = n.into()", "1:16 unknown-method: no method `into` on S"),
+                ("_ := S::new(n)", "1:10 unknown-method: no method `new` on S"),
+            ],
+        )

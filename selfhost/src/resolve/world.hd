@@ -1,7 +1,6 @@
 ## What one unit's resolution reads from outside it: its modules, and the
-## world's answers about other modules and units (`hd_resolve::World`),
-## as the Rust driver writes them in a unit bundle
-## (`crates/hd_driver/src/resolve_trace.rs`). A question the bundle does
+## world's answers about other modules and units, as the Rust driver writes
+## them in a unit bundle (`crates/hd_driver/src/unit_stage.rs`). A question the bundle does
 ## not answer is noted, and the view prints it, so it never passes as an
 ## answer. A run inside the compiler asks the driver instead
 ## ([`Questions`]).
@@ -9,14 +8,15 @@ use std.collections.Set
 use pkg.hash.xxh3.Hash128
 use pkg.resolve.hints.{Home, ImportHint, ImportIndex}
 use pkg.resolve.inherent.by_head
-use pkg.resolve.item.{Generic, Item, Records, decode_items}
+use pkg.resolve.item.{Generic, Item, ModuleMark, Records, decode_items}
 use pkg.resolve.names.{Names, new_names}
 use pkg.resolve.scope.{AMBIGUOUS, Binding, ITEM, MODULE, ModuleScope, NO_ROW, PRELUDE, poison}
 use pkg.resolve.src.Src
 use pkg.resolve.std_names.std_index
 use pkg.resolve.uses.{ACCESS_ALL, ACCESS_NONE, ACCESS_UNIT, DevDep, UseRoots}
 use pkg.syntax.file.File
-use pkg.types.impls.HeadKey
+use pkg.types.fuel.BODY_FUEL
+use pkg.types.impls.{HeadKey, ImplTable, MemberStep}
 use pkg.types.pool.Pool
 use pkg.types.wire.{Reader, reader}
 
@@ -30,6 +30,25 @@ pub struct ModIn:
     ## top-level declaration and `use` of the input is then exported, so
     ## later inputs see it whatever its `pub`.
     pub session: (*mut Session)? = .None
+    ## Whether its top level runs as the program's entry behavior in this run
+    ## (`module.init.entry-module.selected`).
+    pub runs: bool = false
+    ## Whether its public `main` is an entry point
+    ## (`module.entry.definition`), whichever module this run starts.
+    pub entry: bool = false
+    ## Its path as its declarations print, when that is another
+    ## (`trait.typeid.name.package`, `trait.typeid.name.single-file`).
+    pub prints: string? = .None
+    ## Its file, as the record of a call site names it
+    ## (`fn.caller.record`).
+    pub file: string = ""
+    ## Whether the check records what the linter reads (`check.noted`), and
+    ## then whether it keeps that of a body with an error too.
+    pub facts: bool? = .None
+    ## The capabilities that the test runner binds for its test cases, each a
+    ## module and a name (`module.testing.runner-provider`): none when the
+    ## check leaves the cases out.
+    pub binds: List[(string, string)] = []
 
 ## What a REPL input sees besides its own names (`SessionScope`):
 ## `src/lib.hd`'s scope, its private declarations included, with each
@@ -46,35 +65,9 @@ pub struct Session:
     ## declares them (`src/lib.hd` or `repl#N`), the module and its unit.
     ## `bind_scopes` takes them (`nest_session`).
     pub outer: List[(string, string, string)] = []
-
-impl Session:
-    # Reads a `bind NAME ORIGIN BY TARGET...` row, whose target is `module
-    # PATH`, `item MODULE NAME KIND` or `prelude MODULE NAME KIND` (a kind
-    # of `-` is unknown), `ambiguous` or `poison`. The driver nested the scopes, so
-    # each name has one row.
-    fn bind(&mut self, names: *mut Names, v: &List[string]) -> bool:
-        if v.len() < 5:
-            return false
-        let .Ok(origin) = v[2].parse::[u8]() else:
-            return false
-        let b = poison()
-        if v[4] == "module" && v.len() == 6:
-            b = Binding { kind: MODULE, value: u32(self.scope.modules.len()) }
-            self.scope.modules.push(v[5])
-        else if (v[4] == "item" || v[4] == "prelude") && v.len() == 8:
-            def := names.item(v[5], v[6])
-            b = Binding { kind: if v[4] == "item": ITEM else: PRELUDE, value: def }
-            match v[7].parse::[u8]():
-                .Ok(kind) => self.kinds[def] = kind
-                .Err(_) => pass
-        else if v[4] == "ambiguous":
-            b = Binding { kind: AMBIGUOUS, value: u32(self.scope.name.len()) }
-        else if v[4] != "poison":
-            return false
-        self.scope.bind(v[1], b, origin, NO_ROW)
-        if v[3] != "-":
-            self.declared_by[v[1]] = v[3]
-        true
+    ## Those modules once `scope` has their names: what declares them, and the
+    ## module.
+    pub nested: List[(string, string)] = []
 
 ## What the driver wants of a unit, the first line of the job it gives
 ## (`UnitGoal`).
@@ -87,7 +80,7 @@ pub enum Goal:
     ## Which of its use paths name no root or no module, for a unit the run
     ## builds no interface of (`use_paths`).
     Paths
-    ## Its function bodies, for the check stage.
+    ## The function bodies of the modules it names, for the check stage.
     Bodies
     ## One module of it, private items and all (`ModOut`).
     Module
@@ -102,9 +95,20 @@ pub trait Questions:
     ## parsed once a run.
     fn file(&mut self, key: string, module: string) -> *File
     fn ask(&mut self, question: string, key: string) -> string
+    ## What the project says of the module `module`, the same all run.
+    fn place(&mut self, module: string) -> *Place
+    ## Forgets the places and ranks a job before asked for, so that a
+    ## trace of this one holds what it asks.
+    fn forget(&mut self) -> void:
+        pass
     ## The interface of the unit `key`, which `iface` answered `1` for:
     ## what [`decode_iface`] reads.
     fn interface(&mut self, key: string) -> List[u8]
+    ## The top-level bindings that the check of the module `module` of a REPL
+    ## session gave: what [`earlier_bindings`](pkg.check.earlier) reads.
+    fn bindings(&mut self, module: string) -> List[u8]:
+        _ := module
+        []
     ## The import index this run built (`std_index`), and a place to keep
     ## it. The driver takes its rows.
     fn held_index(&mut self) -> (*ImportIndex)?:
@@ -112,7 +116,33 @@ pub trait Questions:
     fn keep_index(&mut self, index: *ImportIndex) -> void:
         _ := index
 
-## The world's answers to one unit's questions.
+## What the project says of one path, whether or not a module is there.
+pub struct Place:
+    ## The module's unit.
+    pub unit: string?
+    ## Whether a `use` may name it.
+    pub usable: bool
+    pub test: bool
+    ## Whether its parent publishes it; none when there is no such module.
+    pub published: bool?
+    ## The file outside the source root that would be this module.
+    pub outside: string?
+
+## A [`Place`] as the driver words it: a word per field, and the rest of
+## the line for the last.
+pub fn place_of(answer: string) -> Place:
+    w := words(answer)
+    file := rest(answer, 4)
+    Place {
+        unit: if w[0] == "-": .None else: .Some(w[0]),
+        usable: w[1] == "1",
+        test: w[2] == "1",
+        published: published_of(published_byte(w[3])),
+        outside: if file == "-": .None else: .Some(file)
+    }
+
+## The world's answers to one unit's questions: a bundle's are in the
+## maps, and the driver is asked for the others.
 pub struct Answers:
     ## Whom to ask what the maps below do not hold, in the compiler.
     pub live: (*mut dyn Questions)? = .None
@@ -139,6 +169,8 @@ pub struct Answers:
     pub held: bool = false
     ## Each unit an interface may name, by its place in the build's table.
     pub rank: Map[string, usize] = {}
+    ## The most steps that the check of an item may take.
+    pub fuel: u64 = BODY_FUEL
 
 impl Answers:
     fn read(&mut self, module: string) -> void:
@@ -164,7 +196,14 @@ impl Answers:
     ## The units of the closure of `unit` that hold an implementation which
     ## neither its trait nor its type leads to.
     pub fn universe(&mut self, unit: string) -> List[string]:
-        found := self.answer("universe", unit).unwrap_or("")
+        self.units("universe", unit)
+
+    ## Every unit of the closure of `unit`.
+    pub fn closure(&mut self, unit: string) -> List[string]:
+        self.units("closure", unit)
+
+    fn units(&mut self, question: string, unit: string) -> List[string]:
+        found := self.answer(question, unit).unwrap_or("")
         [for u in found.split(",") if !u.is_empty() => u]
 
     ## The unit of `module`, if it has one.
@@ -175,61 +214,39 @@ impl Answers:
     ## The unit of `module`, asked by the interface writer, not by the
     ## lowering, so no read.
     pub fn holder(&mut self, module: string) -> string?:
-        let found = "-"
         match self.unit.get(&module):
-            .Some(u) => found = *u
-            .None =>
-                match self.answer("unit", module):
-                    .Some(u) =>
-                        found = u
-                        self.unit[module] = u
-                    .None => pass
-        if found == "-": .None else: .Some(found)
+            .Some(u) =>
+                return if *u == "-": .None else: .Some(*u)
+            .None => pass
+        self.place("unit", module)?.unit
 
     pub fn usable(&mut self, module: string) -> bool:
         self.read(module)
         match self.usable.get(&module):
             .Some(b) => return *b
             .None => pass
-        let .Some(a) = self.answer("usable", module) else:
-            return false
-        self.usable[module] = a == "1"
-        a == "1"
+        self.place("usable", module).is_some_and(fn(p): p.usable)
 
     pub fn test_only(&mut self, module: string) -> bool:
         self.read(module)
         match self.test.get(&module):
             .Some(b) => return *b
             .None => pass
-        let .Some(a) = self.answer("test", module) else:
-            return false
-        self.test[module] = a == "1"
-        a == "1"
+        self.place("test", module).is_some_and(fn(p): p.test)
 
     pub fn published(&mut self, module: string) -> bool?:
         self.read(module)
-        let found: u8 = 2
         match self.published.get(&module).copied():
-            .Some(p) => found = p
-            .None =>
-                match self.answer("published", module):
-                    .Some(a) =>
-                        found = published_byte(a)
-                        self.published[module] = found
-                    .None => pass
-        if found == 2: .None else: .Some(found == 1)
+            .Some(p) => return published_of(p)
+            .None => pass
+        self.place("published", module)?.published
 
     pub fn outside_source(&mut self, module: string) -> string?:
-        let found = "-"
         match self.outside.get(&module):
-            .Some(o) => found = *o
-            .None =>
-                match self.answer("outside", module):
-                    .Some(o) =>
-                        found = o
-                        self.outside[module] = o
-                    .None => pass
-        if found == "-": .None else: .Some(found)
+            .Some(o) =>
+                return if *o == "-": .None else: .Some(*o)
+            .None => pass
+        self.place("outside", module)?.outside
 
     ## Whether the world gives unit `unit`'s interface.
     pub fn has_iface(&mut self, unit: string) -> bool:
@@ -262,6 +279,15 @@ impl Answers:
             .None => pass
         self.hints.hint(name)
 
+    # What the driver says of `module`; a bundle's reader notes `question`
+    # as missing.
+    fn place(&mut self, question: string, module: string) -> (*Place)?:
+        match self.live:
+            .Some(live) => .Some(live.place(module))
+            .None =>
+                self.missing.push("$question $module")
+                .None
+
     # The driver's answer to a question the maps do not hold; a bundle's
     # reader notes it as missing.
     fn answer(&mut self, question: string, key: string) -> string?:
@@ -275,6 +301,9 @@ impl Answers:
 fn published_byte(answer: string) -> u8:
     if answer == "1": 1 else if answer == "0": 0 else: 2
 
+fn published_of(word: u8) -> bool?:
+    if word == 2: .None else: .Some(word == 1)
+
 ## One unit of a bundle.
 pub struct UnitIn:
     pub path: string
@@ -284,6 +313,43 @@ pub struct UnitIn:
     ## which then answers for the modules left out, and for the public
     ## names of these. Their private names are in their own scopes.
     pub over: bool = false
+    ## Whether `mods` are known to be all the unit's modules.
+    pub whole: bool = true
+    ## The host capability traits of the run's profile, each a module and a
+    ## name (`module.profile.definition`), for a unit with an entry module.
+    pub host: List[(string, string)] = []
+    ## The host capability traits that `mods` declare, each a module and a
+    ## name, for a unit with one (`module.boundary.direction`).
+    pub bounds: List[(string, string)] = []
+    ## The traits of the packages' `[host]` tables, each a module, a name and
+    ## the C library that provides it, or `-`, for the same unit.
+    pub provided: List[(string, string, string)] = []
+
+## The implementations of traits that a unit holds, with its modules.
+pub struct Implemented:
+    ## Each module's node.
+    pub modules: List[u32]
+    pub impls: List[*Item]
+    ## Those as the solver looks them up, once a check asked.
+    pub table: (*ImplTable)? = .None
+    ## Those of each trait, once a check asked for a trait's.
+    pub by_trait: Map[u32, List[*Item]]? = .None
+
+impl Implemented:
+    ## The implementations of `trait_`, in the unit's order. Cost: the first
+    ## ask reads each implementation once.
+    pub fn of(&mut self, trait_: u32) -> List[*Item]:
+        if self.by_trait.is_none():
+            let mut by: Map[u32, List[*Item]] = {}
+            for it in &self.impls:
+                match &it.data:
+                    .Impl(data) => by.get_or_insert(data.trait_def, []).push(*it)
+                    _ => pass
+            self.by_trait = .Some(by)
+        match &self.by_trait:
+            .Some(by) =>
+                by.get(&trait_).map(fn(l): l.clone()).unwrap_or([])
+            .None => []
 
 ## A frozen unit interface, as name resolution reads one
 ## (`UnitIface::export`, `is_private`, `loop_names`, `broken_names`).
@@ -305,13 +371,21 @@ pub struct Iface:
     ## interface or this run built it.
     pub of_traits: List[u32] = []
     pub without_trait: List[u32] = []
+    ## The derive templates for declared types, in the unit's order.
+    pub templates: List[u32] = []
+    # Those by the trait each is for, once one is asked for.
+    pub by_trait: Map[u32, u32]? = .None
     ## The modules the uses of a REPL input bind (`module_uses`): the
     ## input's module, the local name and the module it names.
     pub module_uses: List[(string, string, string)] = []
     ## The unit's modules, in order.
     pub modules: List[string] = []
+    ## The lifecycle lines of those modules.
+    pub module_marks: List[ModuleMark] = []
     ## Its deep hash (`UnitIface::deep_hash`).
     pub deep: Hash128 = Hash128 { lo: 0, hi: 0 }
+    ## Its implementations of traits, once a lookup read them all.
+    pub implemented: (*mut Implemented)? = .None
     ## The answers of [`Iface.implementers`], by trait.
     pub heads_of: Map[u32, *Set[u32]] = {}
     ## The implementations without a trait, by the type they are of, once
@@ -367,6 +441,14 @@ impl Iface:
                 .None => pass
         out
 
+    ## The first derive template of `trait_def` for declared types
+    ## (`annot.template.form`). Cost: the first ask reads each template of the
+    ## unit once.
+    pub fn template_of(&mut self, trait_def: u32) -> u32?:
+        if self.by_trait.is_none():
+            self.by_trait = .Some(templates_by_trait(&self.items_of(self.templates.clone())))
+        self.by_trait.as_ref()?.get(&trait_def).copied()
+
     ## The implementations without a trait of the types `head`. Cost: the
     ## first ask reads each such implementation of the unit once.
     pub fn inherent_of(&mut self, head: HeadKey, names: &Names) -> List[*Item]:
@@ -394,6 +476,15 @@ impl Iface:
         if !it.generics.is_empty():
             self.generics[it.def] = box(it.generics.clone())
 
+## The first of the derive templates `all` for each trait.
+pub fn templates_by_trait(all: &List[*Item]) -> Map[u32, u32]:
+    let mut out: Map[u32, u32] = {}
+    for it in all:
+        match &it.data:
+            .Impl(data) => _ := out.get_or_insert(data.trait_def, it.def)
+            _ => pass
+    out
+
 fn read_names(r: &mut Reader, rows: &mut Map[(string, string), bool]) -> void:
     for _ in 0..r.count():
         module := r.str()
@@ -409,6 +500,8 @@ pub fn decode_iface(names: *mut Names, bytes: List[u8]) -> Iface?:
         records: .Some(decoded.records),
         of_traits: decoded.of_traits,
         without_trait: decoded.without_trait,
+        templates: decoded.templates,
+        module_marks: decoded.module_marks,
     }
     for e in &decoded.exports:
         i.exports[(e.module, e.name)] = (e.def, e.kind)
@@ -431,13 +524,18 @@ pub struct Store:
     pub module_unit: Map[string, string] = {}
     pub names: *mut Names
     ## The scope of `src/lib.hd`, once a REPL input's session took it.
-    pub lib: (*Library)? = .None
+    pub lib: (*mut Library)? = .None
+    ## What the templates of tuples and unions ask of each member, by
+    ## template, `.None` for one that cannot be told (`check.plans`).
+    pub plans: Map[u32, List[MemberStep]?] = {}
 
 ## `src/lib.hd` as a REPL session sees it: its scope, private names
 ## included, and the head kind of each declaration the scope binds.
 pub struct Library:
     pub scope: *ModuleScope
     pub kinds: Map[u32, u8]
+    ## Its private declarations, once the bodies of an input are checked.
+    pub private: List[*Item]? = .None
 
 impl Store:
     ## The implementations with no trait of unit `unit`'s interface, which
@@ -586,11 +684,19 @@ fn read_units(
         line := c.line()
         if line.is_empty():
             continue
+        if line == "forget":
+            match live:
+                .Some(driver) => driver.forget()
+                .None => pass
+            continue
         w := words(line)
         if w[0] != "unit" || w.len() < 2:
             return .Err("expected a unit line, found '$line'")
         let mut mods: List[ModIn] = []
         let mut answers = Answers { live }
+        let mut host: List[(string, string)] = []
+        let mut bounds: List[(string, string)] = []
+        let mut provided: List[(string, string, string)] = []
         while true:
             if c.done():
                 return .Err("unit ${w[1]}: no end line")
@@ -635,6 +741,32 @@ fn read_units(
                 else:
                     ACCESS_NONE
                 mods[k].roots.doc_test = v[5] == "1"
+            else if v[0] == "entry" && v.len() == 3 && !mods.is_empty():
+                k := mods.len() - 1
+                mods[k].runs = v[1] == "1"
+                mods[k].entry = v[2] == "1"
+            else if v[0] == "prints" && !mods.is_empty():
+                k := mods.len() - 1
+                mods[k].prints = .Some(rest(next, 1))
+            else if v[0] == "at" && !mods.is_empty():
+                k := mods.len() - 1
+                mods[k].file = rest(next, 1)
+            else if v[0] == "facts" && v.len() == 2 && !mods.is_empty():
+                k := mods.len() - 1
+                mods[k].facts = .Some(v[1] == "1")
+            else if v[0] == "binds" && v.len() == 3 && !mods.is_empty():
+                k := mods.len() - 1
+                mods[k].binds.push((v[1], v[2]))
+            else if v[0] == "host" && v.len() == 3:
+                host.push((v[1], v[2]))
+            else if v[0] == "fuel" && v.len() == 2:
+                let .Ok(steps) = v[1].parse::[u64]() else:
+                    return .Err("bad fuel line '$next'")
+                answers.fuel = steps
+            else if v[0] == "bounds" && v.len() == 3:
+                bounds.push((v[1], v[2]))
+            else if v[0] == "provides" && v.len() == 4:
+                provided.push((v[1], v[2], v[3]))
             else if v[0] == "dep" && v.len() == 3 && !mods.is_empty():
                 k := mods.len() - 1
                 mods[k].roots.deps.push((v[1], v[2]))
@@ -651,11 +783,6 @@ fn read_units(
                 let .Some(s) = mods[mods.len() - 1].session else:
                     return .Err("unit ${w[1]}: '$next' is in no session")
                 s.outer.push((v[1], v[2], v[3]))
-            else if v[0] == "bind" && !mods.is_empty():
-                let .Some(s) = mods[mods.len() - 1].session else:
-                    return .Err("unit ${w[1]}: '$next' is in no session")
-                if !s.bind(names, &v):
-                    return .Err("bad bind line '$next'")
             else if v[0] == "ask" && v.len() >= 4:
                 key := v[2]
                 answer := rest(next, 3)
@@ -682,5 +809,5 @@ fn read_units(
                     answers.iface[key] = answer == "1"
             else:
                 return .Err("unit ${w[1]}: unexpected line '$next'")
-        units.push(UnitIn { path: w[1], mods, answers })
+        units.push(UnitIn { path: w[1], mods, answers, host, bounds, provided })
     .Ok(units)

@@ -21,7 +21,7 @@ use hd_base::{
     DefId, Fuel, InferVar, LocalId, ModuleId, NotImplemented, Span, Stage, StageResult, Symbol,
 };
 use hd_diag::{Code, DiagBuf};
-use hd_resolve::{FnSig, Item, ItemData, Lookup, ModuleScope, MustUse, Names, Src};
+use hd_iface::{FnSig, Item, ItemData, Lookup, ModuleScope, MustUse, Names, Src};
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 use hd_tir::Body;
 use hd_tir::ir::ReadMode;
@@ -61,11 +61,11 @@ pub struct BodyCx<'a> {
     pub source_facts: Option<std::cell::RefCell<crate::comparison::SourceFacts>>,
     /// The module's block-local declarations, lifted to hidden items
     /// (`crates/hd_tir/DESIGN.md` "Local items lift to hidden module items").
-    pub locals: &'a hd_resolve::Locals,
+    pub locals: &'a hd_iface::Locals,
     /// The module's declarations' parameter names by the bytes they
     /// enclose, made on the first name that reaches nothing
     /// ([`Self::is_enclosing_parameter`]).
-    pub enclosing: std::cell::OnceCell<hd_resolve::EnclosingParams>,
+    pub enclosing: std::cell::OnceCell<hd_iface::EnclosingParams>,
     /// A closed receiver's candidates of a trait under this context's
     /// impl view, indexed by their trait arguments' heads, made on the
     /// first method call that asks ([`Ck::instantiations`]).
@@ -116,7 +116,7 @@ impl<'a> BodyCx<'a> {
     /// reached nothing (`names.local-type.refs.impl`).
     pub(crate) fn is_enclosing_parameter(&self, name: &str, at: u32) -> bool {
         self.enclosing
-            .get_or_init(|| hd_resolve::EnclosingParams::new(&self.src))
+            .get_or_init(|| hd_iface::EnclosingParams::new(&self.src))
             .holds(name, at)
     }
 
@@ -255,10 +255,19 @@ fn poisoned(
     verify_tir: bool,
 ) -> StageResult<Body> {
     diags.error(Code::ItemTooComplex, span, TOO_COMPLEX);
+    poison_body((item, kind), at.index(), verify_tir)
+}
+
+/// The body of an item that has an error: a single poison value at `at`.
+pub(crate) fn poison_body(
+    (item, kind): (DefId, BodyKind),
+    at: hd_base::NodeIdx,
+    verify_tir: bool,
+) -> StageResult<Body> {
     let mut b = TirBuilder::new(item, kind).with_verification(verify_tir);
     let blk = b.open_block();
-    let p = b.emit(Tag::Poison, NONE, NONE, Ty::POISON, at.index());
-    let root = b.close_block(blk, Some(p), Ty::POISON, at.index());
+    let p = b.emit(Tag::Poison, NONE, NONE, Ty::POISON, at);
+    let root = b.close_block(blk, Some(p), Ty::POISON, at);
     b.finish(root, &[])
         .map_err(|e| VerifyError::bug(Stage::Body, "TIR verifier", &e))
 }
@@ -457,7 +466,7 @@ pub(crate) struct Ck<'a, 'c> {
     pub(crate) rets: crate::frames::Frames<Ty>,
     pub opaque_annotation: Option<(u32, bool)>,
     /// Type parameters by name: the impl's, then the function's.
-    pub gens: hd_resolve::GenericScope<(Symbol, Ty)>,
+    pub gens: hd_iface::GenericScope<(Symbol, Ty)>,
     /// The const parameters among them, with their declared types
     /// (`types.generic.const.parameter`).
     pub const_gens: Vec<(Symbol, ParamRef, Prim)>,
@@ -719,7 +728,7 @@ pub(crate) struct Ck<'a, 'c> {
     /// whose extent holds it are in scope (`names.local-type.name`).
     pub at: u32,
     /// The stretch of the module between local impls' ends that `at` is
-    /// in ([`hd_resolve::Locals::impl_stretch`]): the local impls in scope
+    /// in ([`hd_iface::Locals::impl_stretch`]): the local impls in scope
     /// there (`trait.impl.local.lookup`) change only with it.
     pub impl_stretch: usize,
     /// The module the body is written in: a member is visible from it
@@ -1042,7 +1051,7 @@ pub(crate) fn new_ck<'a, 'c>(
         inline: crate::value::InlineDecls::default(),
         rets: crate::frames::Frames::new(ret),
         opaque_annotation: None,
-        gens: hd_resolve::GenericScope::default(),
+        gens: hd_iface::GenericScope::default(),
         const_gens: Vec::new(),
         using_bind: false,
         cleanup_blocks: Vec::new(),
@@ -1180,9 +1189,9 @@ pub(crate) fn new_ck<'a, 'c>(
                 // `annot.template.qualified-self`).
                 if matches!(
                     kind,
-                    hd_resolve::ImplKind::Template
-                        | hd_resolve::ImplKind::TupleTemplate
-                        | hd_resolve::ImplKind::UnionTemplate
+                    hd_iface::ImplKind::Template
+                        | hd_iface::ImplKind::TupleTemplate
+                        | hd_iface::ImplKind::UnionTemplate
                 ) {
                     ck.in_template = Some(*owner);
                     let st = cx.names.known.structure;
@@ -1224,7 +1233,7 @@ pub(crate) fn new_ck<'a, 'c>(
                 // The trait's own parameters, by name, with their bounds.
                 ck.add_generics(*owner, 1, &o.generics);
             }
-            // ruled out: hd_resolve gives a method an impl or a trait as
+            // ruled out: hd_iface gives a method an impl or a trait as
             // its owner (`ItemData::Method::owner`).
             ItemData::Fn(..)
             | ItemData::Struct(..)
@@ -1277,7 +1286,7 @@ pub(crate) fn walk_supertraits<R>(
     pool: hd_types::Types<'_>,
     (root, args): (DefId, TyList),
     fill: Fill,
-    mut visit: impl FnMut(DefId, TyList, &hd_resolve::TraitData) -> Option<R>,
+    mut visit: impl FnMut(DefId, TyList, &hd_iface::TraitData) -> Option<R>,
 ) -> Option<R> {
     let mut seen: HashSet<DefId> = HashSet::default();
     let mut stack = vec![(root, args)];
@@ -1448,7 +1457,7 @@ pub(crate) fn add_bound(
     // Headers carry their defaults filled; a bound the checker forms
     // itself is filled the same way, so the clause matches its goals.
     let args = match lookup.item(def) {
-        Some(it) => hd_resolve::fill_trait_args(pool, def, &it.generics, args, Some(self_ty)),
+        Some(it) => hd_iface::fill_trait_args(pool, def, &it.generics, args, Some(self_ty)),
         None => args,
     };
     if !env.push(self_ty, def, args, bindings) {
@@ -1670,6 +1679,7 @@ fn check_fn_body_as(
                 part: crate::ported::Part::Function,
                 node: node.index(),
             },
+            diags,
         )?
     {
         return Ok(done);
@@ -1818,7 +1828,7 @@ fn fn_body_steps(
     }
     // `fn.caller.site-argument`: the call site's record, after the written
     // parameters, when the function reads it.
-    if item.fn_attrs().is_some_and(hd_resolve::FnAttrs::takes_site) {
+    if item.fn_attrs().is_some_and(hd_iface::FnAttrs::takes_site) {
         let name = cx.names.syms.intern(crate::caller::SITE);
         let l =
             ck.b.local(Ty::STRING, name, local_flags::PARAM, node.index());
@@ -1917,7 +1927,7 @@ pub fn check_default(
         part: crate::ported::Part::Default,
         node: expr.index(),
     };
-    if let Some((body, ..)) = crate::ported::body(cx, key)? {
+    if let Some((body, ..)) = crate::ported::body(cx, key, diags)? {
         return Ok(body);
     }
     match default_steps(cx, owner, input, expr, diags) {
@@ -2034,9 +2044,9 @@ impl Ck<'_, '_> {
             },
             _ if pool.has_infer(t) => {
                 let shown = pool.map_children(t, &mut LiteralDefaults(self));
-                hd_resolve::show_ty_in(&self.cx.names, pool, shown)
+                hd_iface::show_ty_in(&self.cx.names, pool, shown)
             }
-            _ => hd_resolve::show_ty_in(&self.cx.names, pool, t),
+            _ => hd_iface::show_ty_in(&self.cx.names, pool, t),
         }
     }
 
@@ -2421,7 +2431,7 @@ impl Ck<'_, '_> {
     /// Declares an item's type parameters with their bounds.
     /// `offset` is the index of the first parameter: a trait's own
     /// parameters follow its `Self`.
-    fn add_generics(&mut self, owner: DefId, offset: usize, gs: &[hd_resolve::Generic]) {
+    fn add_generics(&mut self, owner: DefId, offset: usize, gs: &[hd_iface::Generic]) {
         let pool = self.pool();
         for (i, g) in gs.iter().enumerate() {
             let index = u16::try_from(offset + i).unwrap_or(u16::MAX);
@@ -2475,7 +2485,7 @@ impl Ck<'_, '_> {
             // open takes its default (`types.literal.local.class.open`).
             let fill = |ret: Ty| {
                 self.cx.lookup.item(def).map_or(args, |it| {
-                    hd_resolve::fill_trait_args(pool, def, &it.generics, args, Some(ret))
+                    hd_iface::fill_trait_args(pool, def, &it.generics, args, Some(ret))
                 })
             };
             let open = self.infer.resolve(pool, ret);
@@ -2704,9 +2714,9 @@ impl Ck<'_, '_> {
         // test modules and integration test files alike.
         let in_test_code = self.in_tests_block()
             || hd_project::role_of(self.cx.file_name) == hd_project::Role::Test;
-        let bound = (hd_resolve::is_prelude_name(text)
+        let bound = (hd_iface::is_prelude_name(text)
             && self.cx.scope_at(self.at).bound_from_outside(name))
-            || (in_test_code && hd_resolve::is_test_prelude_name(text));
+            || (in_test_code && hd_iface::is_test_prelude_name(text));
         if bound {
             let msg = format!("`{text}` shadows a prelude name");
             self.err(Code::PreludeNameShadow, at, &msg);
@@ -3517,7 +3527,7 @@ impl Ck<'_, '_> {
             return;
         };
         for (assoc, bound) in bindings {
-            let Some(hd_resolve::ItemData::AssocType { owner, .. }) =
+            let Some(hd_iface::ItemData::AssocType { owner, .. }) =
                 self.cx.lookup.item(assoc).map(|i| &i.data)
             else {
                 continue;
@@ -3711,7 +3721,7 @@ impl Ck<'_, '_> {
     /// is a `$name` piece, which has no node of its own; `None` for any
     /// other node or a string with another value.
     fn sole_name_piece(&self, e: NodeRef<'_>) -> Option<String> {
-        use hd_resolve::literal::{Piece, decode_piece, strip_piece};
+        use hd_iface::literal::{Piece, decode_piece, strip_piece};
         if e.kind() != SyntaxKind::StringExpr || e.children().next().is_some() {
             return None;
         }
@@ -3845,7 +3855,7 @@ impl Ck<'_, '_> {
         let Some(binding) = self.cx.scope_at(span.lo).lookup(sym) else {
             return;
         };
-        if binding.kind != hd_resolve::BindingKind::Item
+        if binding.kind != hd_iface::BindingKind::Item
             || DefId::from_raw(binding.value) != self.cx.names.known.debug_fn
         {
             return;
@@ -5643,7 +5653,7 @@ impl Ck<'_, '_> {
             return false;
         }
         self.cx.scope_at(at).lookup(sym).is_some_and(|binding| {
-            binding.kind == hd_resolve::BindingKind::Item && DefId::from_raw(binding.value) == def
+            binding.kind == hd_iface::BindingKind::Item && DefId::from_raw(binding.value) == def
         })
     }
 
@@ -6969,7 +6979,7 @@ impl Ck<'_, '_> {
         let Some(impl_item) = self.cx.lookup.item(owner) else {
             return;
         };
-        let hd_resolve::ItemData::Impl { self_ty, .. } = &impl_item.data else {
+        let hd_iface::ItemData::Impl { self_ty, .. } = &impl_item.data else {
             return;
         };
         let self_ty = *self_ty;
@@ -6986,13 +6996,13 @@ impl Ck<'_, '_> {
         }
         let global = self.cx.names.pool;
         let var_of = |d: DefId| self.declared_variances(d);
-        let mut seen = vec![hd_resolve::variance::Seen::default(); generics.len()];
+        let mut seen = vec![hd_iface::variance::Seen::default(); generics.len()];
         for (a, v) in global.list_items(args).iter().copied().zip(&declared) {
-            hd_resolve::variance::walk(global, a, *v, owner, &var_of, &mut seen);
+            hd_iface::variance::walk(global, a, *v, owner, &var_of, &mut seen);
         }
         let derived: Vec<i8> = seen.iter().map(|s| s.derived()).collect();
-        let mut found = vec![hd_resolve::variance::Seen::default(); generics.len()];
-        hd_resolve::variance::walk(global, ret, 1, owner, &var_of, &mut found);
+        let mut found = vec![hd_iface::variance::Seen::default(); generics.len()];
+        hd_iface::variance::walk(global, ret, 1, owner, &var_of, &mut found);
         for ((g, marker), seen) in generics.iter().zip(&derived).zip(&found) {
             if seen.breaks(*marker) {
                 let msg = format!(
@@ -7038,19 +7048,11 @@ impl Ck<'_, '_> {
             let facts = self.spec.take_facts();
             self.cx.init.borrow_mut().facts.insert(item, facts);
         }
-        if !self.spec.crossing_closures.is_empty() {
-            let b = self.b.body();
-            let topo = hd_tir::ir::Topology::new(b);
-            let send = self.cx.names.known.send;
-            let roots: Vec<crate::crossing::Root> = (self.spec.crossing_closures.iter())
-                .map(|&(i, marker)| crate::crossing::Root {
-                    node: b.syn[i as usize],
-                    send: marker == send,
-                    facts: crate::crossing::root_facts(b, &topo, i as usize),
-                })
-                .collect();
-            self.cx.init.borrow_mut().crossing_roots.extend(roots);
-        }
+        let send = self.cx.names.known.send;
+        let crossing: Vec<(usize, bool)> = (self.spec.crossing_closures.iter())
+            .map(|&(i, marker)| (i as usize, marker == send))
+            .collect();
+        crate::crossing::note_roots(self.cx, self.b.body(), &crossing);
         let pool = self.pool();
         let n = self.b.body_mut().ty.len();
         self.fulfill(0, deferred::BODY)?;
@@ -7638,20 +7640,20 @@ fn value_dropped(
 /// with their rows when only rows differ, then qualified, then with full
 /// paths, until the two differ.
 pub(crate) fn show_pair(
-    names: &hd_resolve::Names<'_>,
+    names: &hd_iface::Names<'_>,
     pool: hd_types::Types<'_>,
     (w, g): (String, String),
     (want, got): (Ty, Ty),
 ) -> (String, String) {
     let with_rows = w == g;
     let (w, g) = if with_rows {
-        let rows = |t| hd_resolve::show_ty_rows_in(names, pool, t);
+        let rows = |t| hd_iface::show_ty_rows_in(names, pool, t);
         (rows(want), rows(got))
     } else {
         (w, g)
     };
     if w.trim_start_matches("mut ") == g.trim_start_matches("mut ") {
-        let qualified = |t| hd_resolve::iface::show_ty_diagnostic_in(names, pool, t, with_rows);
+        let qualified = |t| hd_iface::iface::show_ty_diagnostic_in(names, pool, t, with_rows);
         let (qw, qg) = (qualified(want), qualified(got));
         // A view of the same item still has the same qualified name.
         if qw.trim_start_matches("mut ") != qg.trim_start_matches("mut ") {
@@ -7659,7 +7661,7 @@ pub(crate) fn show_pair(
         }
         // Homonymous owners/types still need distinct paths. There are
         // exactly two qualified forms, never a retry/fixpoint over types.
-        let full = |t| hd_resolve::iface::show_ty_qualified_in(names, pool, t, with_rows);
+        let full = |t| hd_iface::iface::show_ty_qualified_in(names, pool, t, with_rows);
         let (qw, qg) = (full(want), full(got));
         if qw.trim_start_matches("mut ") != qg.trim_start_matches("mut ") {
             return (qw, qg);

@@ -1,0 +1,487 @@
+## The types that the derivation blocks of a REPL input are for and that an
+## earlier module of its session declares: a session is one module for them
+## (`annot.block.module`, `cli.repl.declarations`).
+##
+## Within one module, a derivation reads the facts of a declaration and of the
+## block with no trait where they are written. Those of another module are
+## nodes of another source, which only the scope of that module gives a
+## meaning. So each module of the session that writes facts of the type is a
+## layer: its facts are checked there, one body for each place, and the layer
+## above has a call of that body where it would have the facts themselves
+## ([`Source.Earlier`]).
+##
+## Cost: one build of each module that declares such a type or a block with no
+## trait for one, one visit of each such block of the session, and the facts of
+## a type once an input.
+use pkg.check.body
+use pkg.check.body.{Checked, Declined, Module}
+use pkg.check.derive.{FactBodies, Place, Places, declared_places, edit, member_lines, place_bodies}
+use pkg.check.facts.Source
+use pkg.resolve.checks.is_traitless
+use pkg.resolve.item.Item
+use pkg.resolve.names.Names
+use pkg.structure.gen.hidden_method
+use pkg.types.intern.NONE
+
+## What the names of the bodies of a block's facts begin with, for a block
+## with no trait in another module than its type's.
+pub let BLOCK_FACTS: string = "block "
+
+## The modules of an input's session that its derivation blocks read, and the
+## types that they declare, as they are asked for.
+pub struct Layers:
+    modules: Map[u32, (*Module, *Map[u32, usize])?] = {}
+    types: Map[u32, (*Layer)?] = {}
+    # The block with no trait that another module of the session gives each
+    # type (`annot.no-trait.unique`).
+    blocks: Map[u32, u32]? = .None
+
+impl Layers:
+    pub fn new() -> Layers:
+        Layers {}
+
+## What one module of a session writes of the facts of a type: its
+## declaration, edited by the block with no trait that the module may hold, or
+## such a block alone.
+pub struct Layer:
+    pub m: *Module
+    pub nodes: *Map[u32, usize]
+    ## The type, and its item.
+    pub data: u32
+    pub item: *Item
+    ## The blocks with no trait whose lines are among the facts.
+    pub blocks: List[u32]
+    pub places: Places
+    # The declaration or the block, for what has no place of its own.
+    node: usize
+    # What the names of its facts' bodies begin with: a block's are apart from
+    # the declaration's, which a derivation of the type's module calls.
+    prefix: string
+    below: (*Layer)?
+
+## The facts of one place that a layer below holds, as a source of the same
+## place in the layer above: a call of the body that makes them.
+@derive(Clone)
+pub struct Earlier:
+    pub body: u32
+    ## The arguments of the type, whose parameters the body has.
+    pub args: u32
+    pub place: Place
+    pub layer: *Layer
+
+## What the session of the input `m` holds of the type `data` when another
+## module declares it: the last layer below `m`'s own blocks.
+pub fn earlier_type(m: *Module, data: u32) -> (*Layer)?:
+    match m.layers.types.get(&data).copied():
+        .Some(known) => return known
+        .None => pass
+    found := last_layer(m, data)
+    m.layers.types[data] = found
+    found
+
+fn last_layer(m: *Module, data: u32) -> (*Layer)?:
+    names := m.u.names
+    session := m.u.r.sessions.get(&m.path)?.clone()
+    home := names.module_node(data)
+    if home == names.module(m.path) || !session.contains(&home):
+        return .None
+    let (dm, nodes) = read_module(m, home)?
+    item := dm.u.item(data)?
+    node := nodes.get(&data).copied()?
+    block := no_trait_block(m, &session, data)
+    within := block.and_then(fn(b) -> usize?: nodes.get(&b).copied())
+    first := box(
+        Layer {
+            m: dm,
+            nodes,
+            data,
+            item,
+            blocks: if within.is_some(): [block?] else: [],
+            places: declared_places(dm, &*item, node, within)?,
+            node,
+            prefix: "",
+            below: .None,
+        }
+    )
+    if block.is_none() || within.is_some():
+        return .Some(first)
+    let (bm, theirs) = read_module(m, names.module_node(block?))?
+    at := theirs.get(&block?).copied()?
+    let mut places = above(names, first)
+    edit(bm, &*item, &mut places, &member_lines(bm.src, at), true)
+    .Some(
+        box(
+            Layer {
+                m: bm,
+                nodes: theirs,
+                data,
+                item,
+                blocks: [block?],
+                places,
+                node: at,
+                prefix: BLOCK_FACTS,
+                below: .Some(first),
+            },
+        ),
+    )
+
+# The module `module` of the session, and the node of each of its
+# declarations.
+fn read_module(m: *Module, module: u32) -> (*Module, *Map[u32, usize])?:
+    match m.layers.modules.get(&module).copied():
+        .Some(known) => return known
+        .None => pass
+    path := m.u.names.module_of(module)
+    let found: (*Module, *Map[u32, usize])? = .None
+    for live in m.u.r.world.live:
+        let (of, heads, _) = body.read_module(path, live, m.u.store, m.u.plans)
+        let mut nodes: Map[u32, usize] = {}
+        for h in &heads:
+            _ := nodes.get_or_insert(h.def, h.node)
+        found = .Some((of, box(nodes)))
+    m.layers.modules[module] = found
+    found
+
+## Whether another module of the session of `m` has the block with no trait of
+## the type `data`.
+pub fn other_block(m: *Module, data: u32) -> bool:
+    match m.u.r.sessions.get(&m.path).map(fn(s): s.clone()):
+        .Some(session) => no_trait_block(m, &session, data).is_some()
+        .None => false
+
+# The block with no trait of `data` in the other modules of `session`.
+fn no_trait_block(m: *Module, session: &List[u32], data: u32) -> u32?:
+    if m.layers.blocks.is_none():
+        m.layers.blocks = .Some(session_blocks(m, session))
+    m.layers.blocks.as_ref()?.get(&data).copied()
+
+fn session_blocks(m: *Module, session: &List[u32]) -> Map[u32, u32]:
+    names := m.u.names
+    u := &mut *m.u
+    let mut out: Map[u32, u32] = {}
+    for node in session:
+        if *node == names.module(m.path):
+            continue
+        let .Some(unit) = u.r.world.module_unit(names.module_of(*node)) else:
+            continue
+        if !u.store.open(&mut u.r.world, unit):
+            continue
+        for it in u.store.inherent_impls(unit):
+            let .Impl(data) = &it.data else:
+                continue
+            if !is_traitless(names, data) || names.module_node(it.def) != *node:
+                continue
+            for (def, _) in names.pool.adt(data.self_ty):
+                _ := out.get_or_insert(def, it.def)
+    out
+
+## The places of the type of `layer` for the module above it, over the type's
+## own parameters.
+pub fn above(names: *mut Names, layer: *Layer) -> Places:
+    let mut own: List[u32] = []
+    generics := layer.item.own_generics()
+    for i in 0..generics.len():
+        own.push(names.pool.generic_param(layer.data, u16(i), generics[i].row))
+    args := names.pool.list(&own)
+    raised := fn(p: &Place) -> Place:
+        let mut out = p.clone()
+        out.edited = false
+        # A place that a block does not edit has the facts below it.
+        if p.sources.is_empty() || (layer.below.is_some() && !p.edited):
+            return out
+        body := hidden_method(names, layer.data, "${layer.prefix}${p.name}")
+        out.sources = [.Earlier(box(Earlier { body, args, place: p.clone(), layer }))]
+        out
+    Places {
+        of_type: raised(&layer.places.of_type),
+        variants: [for p in &layer.places.variants => raised(p)],
+        members: [for ps in &layer.places.members => [for p in ps => raised(p)]],
+    }
+
+## The bodies that make the facts of `layer` and of those below it, which join
+## `out` ([`place_bodies`]).
+pub fn layer_bodies(layer: *Layer, out: &mut List[Checked]) -> Result[FactBodies, Declined]:
+    let mut all = [layer]
+    # The declaration, and the one block with no trait.
+    for below in layer.below:
+        all.insert(0, below)
+    let made: FactBodies? = .None
+    for l in &all:
+        made = .Some(place_bodies(l.m, (l.data, l.node), l.prefix, &l.places, made, out)?)
+    .Ok(made.unwrap_or(FactBodies {}))
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.check.alone.beside_std
+    use pkg.check.body.{checked_module, checked_templates}
+    use pkg.check.held.fact_errors
+    use pkg.check.members.no_asks
+    use pkg.check.part.DERIVED
+    use pkg.check.plans.{plans_of, templates_of}
+    use pkg.check.view.from_store
+    use pkg.resolve.iface.{unit_iface, write_iface}
+    use pkg.resolve.src.Src
+    use pkg.resolve.unit.{UnitOut, build_unit}
+    use pkg.resolve.uses.UseRoots
+    use pkg.resolve.world.{Answers, ModIn, Place, Questions, Session, UnitIn, new_store}
+    use pkg.syntax.file.File
+    use pkg.tir.view as tir_view
+    use pkg.tir.wire.write_body
+
+    # The driver of a session: the job of each input before the one checked, and
+    # the units of std.
+    struct Inputs:
+        std: *mut dyn Questions
+        modules: List[string]
+        jobs: Map[string, string] = {}
+        # The modules asked for.
+        asked: List[string] = []
+
+    impl Inputs:
+        # The unit that holds `module`, an input or a module of std.
+        fn holds(&self, module: string) -> string?:
+            if module.starts_with("repl."):
+                .Some(module)
+            else if module == "std" || self.modules.contains(&module):
+                .Some("std")
+            else:
+                .None
+
+    impl Questions for Inputs:
+        fn file(&mut self, key: string, module: string) -> *File:
+            panic("the file $key of $module is not asked for")
+
+        fn ask(&mut self, question: string, key: string) -> string:
+            if question == "module":
+                self.asked.push(key)
+                return self.jobs[&key]
+            if question == "iface" && self.holds(key).is_some():
+                return "1"
+            self.std.ask(question, key)
+
+        fn place(&mut self, module: string) -> *Place:
+            unit := self.holds(module)
+            if unit.is_none():
+                return box(Place { ...*self.std.place(module), published: .None })
+            box(Place { unit, usable: true, test: false, published: .Some(true), outside: .None })
+
+        fn interface(&mut self, key: string) -> List[u8]:
+            panic("the interface of $key is held")
+
+        fn bindings(&mut self, _module: string) -> List[u8]:
+            []
+
+    # What the check of an input found: its errors, and the bodies of the facts
+    # that its derivations read, each with the calls that it makes.
+    struct Found:
+        errors: List[string]
+        facts: List[string]
+        asked: List[string]
+
+    # The check of each of `inputs`, the inputs of one session in order.
+    fn session(inputs: &List[string]) -> List[Found]:
+        store := new_store()
+        let (std, _) = beside_std("", "app", store)
+        modules := [for m in &std._0.mods => m.path]
+        world := box(Inputs { std: from_store(store), modules })
+        let mut out: List[Found] = []
+        let mut outer: List[(string, string, string)] = []
+        for (k, source) in inputs.iter().enumerate():
+            path := "repl.n${k + 1}"
+            modules := [for (_, module, _) in &outer => module]
+            nests := [for (by, module, unit) in &outer => "nest $by $module $unit\n"].join("")
+            world.jobs[
+                path
+            ] = "goal uses\nunit $path\nmodule $path 0 ${source.len()}\n$source\nroots repl $path repl none 0\nsession ${modules.join(" ")}\n${nests}end\n"
+            s := box(Session { modules, outer: outer.clone() })
+            src := box(Src::new(0, source.bytes().collect()))
+            roots := UseRoots { pkg: "repl", base: path, floor: "repl" }
+            mods := [ModIn { path, with_tests: false, src, roots, session: .Some(s) }]
+            let mut unit = UnitIn { path, mods, answers: Answers { live: .Some(world) } }
+            built := build_unit(&mut unit, store)
+            r := built.unit.r
+            entry := write_iface(&unit, &built, &mut r.world, store)
+            store.add(path, unit_iface(&unit, &built, &entry))
+            outer.push(("repl#${k + 1}", path, path))
+            out.push(found(&unit, &built, &std))
+            out[k].asked = world.asked.clone()
+            world.asked.clear()
+        out
+
+    fn found(unit: &UnitIn, built: &UnitOut, std: &(UnitIn, UnitOut)) -> Found:
+        let mut errors = [for d in &built.diags.rows => "${d.code}: ${d.message}"]
+        errors.extend([for d in &built.use_diags.rows => "${d.code}: ${d.message}"])
+        heads := &built.heads[0]
+        built.unit.plans = .Some(
+            box(plans_of([(&std._0, &std._1)], built.unit.r.world.live, built.unit.store)),
+        )
+        let (m, bodies) = checked_module(built.unit, &unit.mods[0], &built.scopes[0], heads)
+        let mut asks = no_asks()
+        asks.read(m, &bodies)
+        for path in asks.missing(m):
+            if path.starts_with("repl."):
+                let (of, read) = templates_of(
+                    path,
+                    m.u.r.world.live.unwrap(),
+                    m.u.store,
+                    m.u.plans.unwrap(),
+                )
+                asks.read(of, &read)
+                continue
+            for k in 0..std._0.mods.len():
+                at := &std._0.mods[k]
+                if at.path == path:
+                    let (scope, theirs) = (std._1.scopes[k].scope, &std._1.heads[k])
+                    let (of, read) = checked_templates(std._1.unit, at.src, scope, path, theirs)
+                    asks.read(of, &read)
+        declared := fact_errors(m, built, 0, &asks)
+        src := unit.mods[0].src
+        lines := fn(lo: u32) -> usize: src.text.slice(0, usize(lo)).split("\n").count()
+        for d in &declared.rows:
+            errors.push("${d.code} ${lines(d.span.lo)}: ${d.message}")
+        errors.extend([for why in &declared.left => "left $why"])
+        names := m.u.names
+        let mut facts: List[string] = []
+        for b in &bodies:
+            for d in &b.refusal.rows:
+                errors.push("${d.code} ${lines(d.span.lo)}: ${d.message}")
+            if b.part != DERIVED:
+                continue
+            match &b.body:
+                .Ok(body) =>
+                    text := tir_view.read(write_body(body, &names.pool, &names.paths).unwrap_or([]))
+                    calls := [for line in text.split("\n") if line.contains("Call ") => line.trim()]
+                    facts.push([names.path(b.def), calls...].join("\n"))
+                .Err(why) => errors.push("${names.path(b.def)} declined: $why")
+        Found { errors, facts, asked: [] }
+
+    fn show() -> string:
+        "use std.meta.{Field, Structure, Variant, Walker}\n\nstruct Column:\n    name: string\n\nfn column(name: string) -> Column: Column { name }\n\ntrait Show:\n    fn show(&self) -> i64\n\nstruct Shower:\n    n: i64\n\nimpl[S, 's] Walker[S, 's] for Shower:\n    type Error = never\n    fn variant(&mut self, v: Variant[S]) -> Result[void, never]: .Ok(())\n    fn member[F](&mut self, h: Field[S, F], value: &'s F) -> Result[void, never]: .Ok(())\n\nimpl[T] Show for T by Structure:\n    fn show(&self) -> i64:\n        let mut w = Shower { n: 0 }\n        _ := T::walk(self, &mut w)\n        w.n\n"
+
+    # What the last of the inputs reports, after [`show`] and those before it,
+    # which report nothing.
+    fn last(inputs: &List[string]) -> Found:
+        let mut all = session(&[show(), inputs.clone()...])
+        out := all.pop().unwrap()
+        for f in &all:
+            assert_equal(&f.errors, &[], reason=inputs.join("\n"))
+        out
+
+    # The calls of the bodies that the last input makes of facts, but those that
+    # build a list, each body's after its name.
+    fn calls(inputs: &List[string]) -> List[string]:
+        f := last(inputs)
+        assert_equal(f.errors, [], reason=inputs.join("\n"))
+        [for b in &f.facts => b.split("\n")
+            .filter(fn(l): !l.contains("FromListLiteral"))
+            .map(fn(l): l.split(" = ").last().unwrap_or(l))
+            .collect::[List[string]]()
+            .join("; ")]
+
+    it("a derivation sees the facts of each input (annot.block.module)"):
+        row := "struct Row:\n    @column(\"a\")\n    id: i32\n    total: i32\n"
+        block := "impl Row by Structure:\n    total += [column(\"b\")]\n"
+        shows := "impl Show for Row by Structure"
+        id := "repl/n2/Row.structure member facts 0 0; Call repl/n1/column[] (\"a\") : Column"
+        total := "Row.structure block member facts 0 1; Call repl/n1/column[] (\"b\") : Column"
+        copied := "Call std/core/Clone.clone for List[*dyn Inspectable] [] via Impl (%1) : List[*dyn Inspectable]"
+        assert_equal(calls(&[row, shows]), [id])
+        assert_equal(calls(&[row, block, shows]), [id, "repl/n2/$total"])
+        # The block of the same input.
+        assert_equal(calls(&[row, "$block\n$shows"]), [id, "repl/n2/$total"])
+        # A block in the module of the type is the declaration's.
+        assert_equal(
+            calls(&["$row\n$block", shows]),
+            [id, "repl/n2/Row.structure member facts 0 1; Call repl/n1/column[] (\"b\") : Column"],
+        )
+        # A member line adds to what the inputs before it hold, or replaces it.
+        own := "repl/n4/impl Show for Row by Structure.structure member facts 0"
+        assert_equal(
+            calls(&[row, block, "$shows:\n    id = [1]\n    total += [true]"]),
+            [
+                id,
+                "repl/n2/$total",
+                "$own 0",
+                "$own 1; DefaultCall [repl/n2/Row.structure block member facts 0 1 []] [] : Facts; $copied",
+            ],
+        )
+
+    it("a fact of a generic type is asked for at the target's arguments"):
+        two := "struct Two[T]:\n    @column(\"a\")\n    first: T\n"
+        found := calls(&[two, "impl Show for Two[i32] by Structure:\n    first += [true]"])
+        assert(
+            found[1].contains("DefaultCall [repl/n2/Two.structure member facts 0 0 [i32]] []"),
+            reason=found[1],
+        )
+
+    it("one place holds one fact of each type across a session (annot.line.duplicate)"):
+        row := "struct Row:\n    @column(\"a\")\n    id: i32\n    total: i32\n"
+        block := "impl Row by Structure:\n    total += [column(\"b\")]\n"
+        twice := "this place already holds a fact of the type Column; a second one is a duplicate"
+        for (inputs, want) in [
+            (
+                [row, "impl Row by Structure:\n    id += [column(\"b\")]"],
+                ["duplicate-fact 2: $twice"],
+            ),
+            (
+                [row, "impl Show for Row by Structure:\n    id += [column(\"b\")]"],
+                ["duplicate-fact 2: $twice"],
+            ),
+            (
+                [row, block, "impl Show for Row by Structure:\n    total += [column(\"c\")]"],
+                ["duplicate-fact 2: $twice"],
+            ),
+            ([row, block, "impl Show for Row by Structure:\n    total = [column(\"c\")]"], []),
+        ]:
+            assert_equal(last(&inputs).errors, want, reason=inputs.join("\n"))
+
+    it("what a derivation owes its template is judged across a session"):
+        serde := "use std.encoding.serde.{Serialize, rename, rename_all, tag}\n\n"
+        block := "impl Serialize for E by Structure"
+        tagged := "${serde}@tag(\"kind\")\nenum E:\n    A(size: i32)\n"
+        for (inputs, want) in [
+            # `annot.serde.unique-wire-name`
+            (
+                [
+                    "${serde}struct S:\n    @rename(\"b\")\n    a: i32\n    b: i32\n",
+                    "impl Serialize for S by Structure",
+                ],
+                [
+                    "duplicate-wire-name 1: fields `a` and `b` both use the wire name `b` when deriving Serialize",
+                ],
+            ),
+            # `std-serde.enum-tagging.declaration`
+            ([tagged, block], []),
+            (
+                [tagged, "$block:\n    Self = []"],
+                [
+                    "enum-tagging-not-on-declaration 2: a per-trait replacement cannot remove the enum declaration's tagging fact",
+                ],
+            ),
+            # A block with no trait may tag an enum of an earlier input.
+            (
+                [
+                    "${serde}enum E:\n    A(size: i32)\n",
+                    "impl E by Structure:\n    Self += [tag(\"kind\")]",
+                ],
+                [],
+            ),
+            (
+                [
+                    "${serde}enum E:\n    A(size: i32)\n",
+                    "impl E by Structure:\n    Self += [tag(\"size\")]",
+                ],
+                [
+                    "enum-tag-name-conflict 1: the member `size` conflicts with the tagged enum field name",
+                ],
+            ),
+        ]:
+            assert_equal(last(&inputs).errors, want, reason=inputs.join("\n"))
+
+    it("reads each module of a session once, whatever derives of its types"):
+        for n in [4usize, 16]:
+            types := [for i in 0..n => "struct T$i:\n    @column(\"a\")\n    id: i32\n\n"].join("")
+            shows := [for i in 0..n => "impl Show for T$i by Structure\n"].join("")
+            f := last(&[types, shows])
+            assert_equal(f.asked, ["repl.n2", "repl.n1"])
+            assert_equal(f.facts.len(), n)

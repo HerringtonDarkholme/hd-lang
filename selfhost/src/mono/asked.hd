@@ -665,7 +665,7 @@ impl Declarations for Asked:
         self.of(trait_).trait_arity
 
     fn close(&self, pool: *mut Pool, t: u32) -> u32:
-        if pool.has_opaque(t) || pool.has_assoc(t): self.build.close(t, false) else: t
+        if pool.has_opaque(t) || pool.has_assoc(t): self.build.close(pool, t) else: t
 
 impl Planner for Asked:
     fn plan(&self, def: u32, b: &Body) -> *BodyPlan?:

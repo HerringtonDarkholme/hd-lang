@@ -20,14 +20,13 @@ use pkg.tir.body.{
     L_PARAM,
     PROJ_DEREF,
     PROJ_KIND,
-    calls_signature,
     is_const,
     takes_call_loans,
     word,
 }
 use pkg.tir.loans.{Holder, Loans, Site}
 use pkg.tir.tag.{READ, REF, STORE}
-use pkg.tir.topo.{PlaceView, topology, view}
+use pkg.tir.topo.{PlaceView, view}
 use pkg.types.intern.NONE
 use pkg.types.pool.{Pool, STRING}
 
@@ -169,7 +168,7 @@ pub fn run_loans(g: &Gen, sol: &Solution) -> Loans:
         guard := match g.f.calls.get(&i):
             .Some(sig) => sig.guard
             .None => false
-        result := calls_signature(tag) && guard && !lent_reads.contains(&i)
+        result := guard && !lent_reads.contains(&i)
         if !result && !g.f.runtime[usize(i)]:
             continue
         # A `*T` read takes a loan only where a call lends it as a local
@@ -233,7 +232,7 @@ fn by_region(
     held: &mut Held,
 ) -> Set[u32]:
     # A value holds the loans that its own sub-body takes.
-    sub := topology(g.f.b).sub
+    sub := &g.f.topo.sub
     let mut by_comp: Map[u32, *List[u32]] = {}
     let mut transfers: Set[u32] = Set::new()
     # A task holds no run-time loan: a suspending call's argument loans end

@@ -28,4 +28,4 @@ struct User:
     name: string
 
 fn run() -> Box[i32]:
-    Box::make(3)
+    Box::[string]::make(3)

@@ -1,0 +1,276 @@
+## The reference slots that the types a body names by a path write
+## `'static` (`ref.static.form`): in a type argument, as in
+## `Held::[&'static P] { .. }` and `keep::[&'static P](x)`, or in the alias
+## that the path names.
+##
+## Cost: each instruction once, and for each such name the slots of the type
+## it names.
+use std.collections.Set
+use pkg.check.body.{Ck, Declined}
+use pkg.check.deps.call.WrittenCalls
+use pkg.check.deps.gen.Static
+use pkg.check.deps.layout.{Key, Layouts}
+use pkg.check.deps.regions.STATIC_VALUE
+use pkg.resolve.state.STATIC_LIFETIME
+use pkg.tir.body.{Callee, calls_signature, is_const, word}
+use pkg.tir.tag.{AWAIT, CALL, CLOSURE, ITEM_REF, NEW_VARIANT}
+use pkg.types.intern.NONE
+
+# What the port cannot place.
+let UNPLACED: string = "lifetime in a type"
+
+## Reads the names of the finished body: what its calls take, and the values
+## of each type.
+pub fn written_static(
+    ck: &mut Ck,
+    ls: &mut Layouts,
+) -> Result[(WrittenCalls, List[Static]), Declined]:
+    let mut calls = WrittenCalls {}
+    let mut values: List[Static] = []
+    let mut used: Set[usize] = Set::new()
+    b := &ck.b.body
+    for i in 0..b.len():
+        if (b.tags[i] != CALL && b.tags[i] != AWAIT) || b.syn[i] == NONE:
+            continue
+        list := ck.type_list(usize(b.syn[i]))
+        for places in ck.static_args.get(&list):
+            calls.args[word(i)] = [for w in places => (w.at, w.slots.clone())]
+            _ := used.insert(list)
+    for (v, head) in ck.static_made.clone():
+        _ := used.insert(ck.type_list(head))
+        if is_const(v):
+            continue
+        t := ck.b.body.ty[usize(v)]
+        if ck.b.body.tags[usize(v)] == CLOSURE:
+            calls.variants[ck.b.body.syn[usize(v)]] = variant_input(ck, ls, v, head)
+                .ok_or(UNPLACED)?
+            continue
+        slots := static_slots(ck, ls, head, t).ok_or(UNPLACED)?
+        if !slots.is_empty():
+            values.push(Static { value: v, slots, cat: STATIC_VALUE })
+    for (v, head) in ck.static_owners.clone():
+        _ := used.insert(ck.type_list(head))
+        slots := owner_slots(ck, ls, v, head).ok_or(UNPLACED)?
+        if ck.b.body.tags[usize(v)] == ITEM_REF:
+            calls.items[v] = slots
+        else:
+            calls.owners[v] = slots
+    for (v, list) in ck.static_items.clone():
+        _ := used.insert(list)
+        calls.items.get_or_insert(v, []).extend(own_slots(ck, ls, v, list).ok_or(UNPLACED)?)
+    # Any other form does not say which of its values such a type has.
+    for (list, _) in &ck.static_args:
+        if !used.contains(list):
+            return .Err(UNPLACED)
+    for (head, _) in &ck.static_aliases:
+        if !used.contains(&ck.type_list(*head)):
+            return .Err(UNPLACED)
+    .Ok((calls, values))
+
+# The type that `def` declares, over its own parameters.
+fn whole_type(ck: &mut Ck, def: u32) -> u32?:
+    gs := ck.m.u.generics_of(def)?
+    let mut params: List[u32] = []
+    for k in 0..gs.len():
+        params.push(ck.names.pool.generic_param(def, u16(k), gs[k].row))
+    .Some(ck.applied(def, ck.names.pool.list(&params)))
+
+# The slots of the type `t`, which `head` names, that the name writes
+# `'static`; `.None` when the two do not line up.
+fn static_slots(ck: &mut Ck, ls: &mut Layouts, head: usize, t: u32) -> List[usize]?:
+    given := match ck.static_args.get(&ck.type_list(head)):
+        .Some(list) => list.clone()
+        .None => []
+    let whole = t
+    let mut lifetimes: List[u16] = []
+    let owner = ck.names.known.alias_params
+    let outer: usize = 0
+    match ck.static_aliases.get(&head).copied():
+        .Some(d) =>
+            item := ck.m.u.item(d)?
+            let .Alias(body, written, _) = &item.data else:
+                return .None
+            whole = body
+            lifetimes = written.clone()
+        .None =>
+            let (def, _) = ck.names.pool.adt(t)?
+            for g in &*ck.m.u.generics_of(def)?:
+                if g.outer:
+                    outer += 1
+            owner = def
+            whole = whole_type(ck, def)?
+    keys := ls.line_up(whole, t, false)?
+    own := ls.of(whole).written_slots()
+    let mut out: List[usize] = []
+    for k in 0..keys.len():
+        statik := match keys[k]:
+            .Decl(d) =>
+                match own.position(fn(s): *s == d):
+                    .Some(p) => lifetimes.get(p) == .Some(STATIC_LIFETIME)
+                    .None => false
+            .Param(o, index, s) if o == owner =>
+                let found = false
+                for w in &given:
+                    if w.at + outer == usize(index):
+                        ty := ck.infer.resolve(&mut ck.names.pool, w.ty)
+                        at := ls.of(ty).written_slots()
+                        found = found || w.slots.any(fn(p): at.get(*p) == .Some(s))
+                found
+            _ => false
+        if statik:
+            out.push(k)
+    .Some(out)
+
+# The slots `slots` of the type `t` as those of the type parameters that the
+# declared type `of` has there.
+fn parameters(ls: &mut Layouts, of: u32, t: u32, slots: &List[usize]) -> List[Key]?:
+    keys := ls.line_up(of, t, false)?
+    let mut out: List[Key] = []
+    for k in slots:
+        match keys[*k]:
+            .Param(owner, index, slot) => out.push(.Param(owner, index, slot))
+            # The declaration writes the reference itself.
+            _ => return .None
+    .Some(out)
+
+# What the type that `head` names writes `'static`, as slots of the type
+# parameters that the function `v` calls, or is, has them for.
+fn owner_slots(ck: &mut Ck, ls: &mut Layouts, v: u32, head: usize) -> List[Key]?:
+    if is_const(v):
+        return .None
+    let (def, targs) = match callee(ck, usize(v))?:
+        .TraitMethod(trait_, _, self_ty, _, _, _) =>
+            return .Some([for s in static_slots(ck, ls, head, self_ty)? => .Param(trait_, 0, s)])
+        .Item(def, targs) => (def, targs)
+    item := ck.m.u.item(def)?
+    let .Method(parent, _, _, _) = &item.data else:
+        return .None
+    block := ck.m.u.item(parent)?
+    given := ck.names.pool.list_items(targs)
+    match &block.data:
+        .Impl(data) =>
+            own := given.slice(0, block.generics.len())
+            t := ck.names.pool.subst_owner(data.self_ty, parent, &own)
+            slots := static_slots(ck, ls, head, t)?
+            parameters(ls, data.self_ty, t, &slots)
+        # A trait's method as a value has its receiver's type first.
+        .Trait(_) =>
+            .Some([for s in static_slots(ck, ls, head, given.get(0)?)? => .Param(parent, 0, s)])
+        _ => .None
+
+# What instruction `i` calls, or the function that it is.
+fn callee(ck: &Ck, i: usize) -> Callee?:
+    b := &ck.b.body
+    if b.tags[i] == ITEM_REF:
+        return .Some(.Item(b.record(b.a[i]).get(0)?, b.record(b.b[i]).get(0)?))
+    if calls_signature(b.tags[i]): b.callee(i) else: .None
+
+# The slots that the type arguments at `list` of the named function `v` write
+# `'static`.
+fn own_slots(ck: &mut Ck, ls: &mut Layouts, v: u32, list: usize) -> List[Key]?:
+    if is_const(v):
+        return .None
+    let .Item(def, _) = callee(ck, usize(v))? else:
+        return .None
+    item := ck.m.u.item(def)?
+    generics := match &item.data:
+        .Fn(sig, _) => sig.generics.clone()
+        .Method(_, sig, _, _) => sig.generics.clone()
+        _ => return .None
+    # An argument stands for a parameter that has a name.
+    named := [for k in 0..generics.len() if !generics[k].anonymous => k]
+    let mut out: List[Key] = []
+    for w in ck.static_args.get(&list)?.clone():
+        ty := ck.infer.resolve(&mut ck.names.pool, w.ty)
+        at := ls.of(ty).written_slots()
+        for p in &w.slots:
+            out.push(.Param(def, u16(named.get(w.at)?), at.get(*p)?))
+    .Some(out)
+
+# The lifetimes at the inputs of the closure `v` that builds a variant of the
+# type that `head` names.
+fn variant_input(ck: &mut Ck, ls: &mut Layouts, v: u32, head: usize) -> List[u16]?:
+    b := &ck.b.body
+    let .Fn(params, t, _, _, _, _) = ck.names.pool.get(b.ty[usize(v)]) else:
+        return .None
+    root := b.sub_root[usize(b.a[usize(v)])]
+    made := usize(b.b[usize(root)])
+    if b.tags[made] != NEW_VARIANT:
+        return .None
+    k := usize(b.a[made])
+    input := ck.names.pool.list_at(params, 0)
+    let (def, _) = ck.names.pool.adt(t)?
+    item := ck.m.u.item(def)?
+    let .Enum(_, variants, _) = &item.data else:
+        return .None
+    slots := static_slots(ck, ls, head, t)?
+    given := parameters(ls, whole_type(ck, def)?, t, &slots)?
+    keys := ls.line_up(variants[k].fields[0].ty, input, false)?
+    .Some(
+        [for s in ls.of(input).written_slots() => if given.contains(&keys[s]):
+            STATIC_LIFETIME
+        else:
+            0]
+    )
+
+# What the bodies of the tests name.
+let HEAD: string = "struct P:\n    n: i32\n\nlet ONE: P = P { n: 1 }\n\nstruct Held[T]:\n    v: T\n\nimpl[T] Held[T]:\n    fn of(v: T) -> Held[T]: Held { v }\n\ntrait Kind[A]:\n    fn same(self, a: A) -> i32\n\nimpl[T] Kind[T] for Held[T]:\n    fn same(self, a: T) -> i32: 1\n\nenum Opt[T]:\n    Full(T)\n    Empty\n\nstruct Pair[A, B]:\n    a: A\n    b: B\n\ntype Own[T](T)\n\ntype Lent = &P\n\ntype Hold(Lent)\n\ntype Fixed = Held[&'static P]\n\ntype Maybe = Opt[&'static P]\n\ntype With[A] = Pair[A, &'static P]\n\nfn take[T](x: T) -> i32: 1\n\nfn need[T](t: T, x: &'static P) -> i32: 1\n\nfn keep[T, U](t: T, u: U) -> T: t\n\n"
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.verdict
+
+    # Each line takes `&ONE` for `@`, and no reference that is not static.
+    fn only_static(lines: List[string]) -> void:
+        for line in lines:
+            for (given, says) in [("&ONE", "taken"), ("q", "static-reference-source")]:
+                body := line.replace("@", given)
+                assert_equal(
+                    verdict("${HEAD}fn f(q: &P) -> void:\n    _ := $body\n"),
+                    says,
+                    reason=body,
+                )
+
+    it("holds a value to the type that its path names (ref.static.form)"):
+        only_static(
+            [
+                "Held::[&'static P] { v: @ }",
+                "Opt::[&'static P].Full(@)",
+                "Own::[&'static P](@)",
+                "Pair::[_, &'static P] { a: (q, q), b: @ }",
+                "Fixed { v: @ }",
+                "Fixed { ...Held { v: &ONE }, v: @ }",
+                "Maybe.Full(@)",
+                "With::[&P] { a: q, b: @ }",
+                "With::[&'static P] { a: @, b: &ONE }",
+            ],
+        )
+
+    it("holds a call to the type before its function's name"):
+        only_static(
+            [
+                "Held::[&'static P]::of(@)",
+                "Fixed::of(@)",
+                "Held::[&'static P]::same(Held { v: @ }, &ONE)",
+                "keep::[&P, &'static P](q, @)",
+            ],
+        )
+
+    it("holds the inputs of a function value to its type arguments"):
+        only_static(
+            [
+                "(take::[&'static P])(@)",
+                "(Held::[&'static P]::of)(@)",
+                "(Fixed::of)(@)",
+                "(Opt::[&'static P].Full)(@)",
+                "(Maybe.Full)(@)",
+                "(Held::[&'static P]::same)(Held { v: @ }, &ONE)",
+                "((take::[&'static P], 1)._0)(@)",
+                # The parameter that writes it comes after what `T` holds.
+                "(need::[&P])(q, @)",
+            ],
+        )
+
+    it("takes an alias of a local reference (types.newtype.construct-ref)"):
+        source := "${HEAD}fn f(q: &P) -> bool:\n    Lent(Hold(q)) is q\n"
+        assert_equal(verdict(source), "taken")

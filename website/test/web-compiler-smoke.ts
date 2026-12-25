@@ -130,11 +130,11 @@ operations.nfc_utf8 = (...args) => {
   return normalize(...args);
 };
 const nfcInstance = (await WebAssembly.instantiate(readFileSync(COMPILER_WASM), imports)).instance;
-const nfc = nfcInstance.exports as unknown as CompilerExports;
-nfcExports = nfc;
+const checked = nfcInstance.exports as unknown as CompilerExports;
+nfcExports = checked;
 initializeStd(nfcInstance, readCompilerStd());
 const checkFiles = (files: Record<string, string>) =>
-  compile(nfc, encodeRequest(files, "src/lib.hd", GOAL.check));
+  compile(checked, encodeRequest(files, "src/lib.hd", GOAL.check));
 assert.equal(checkFiles({ "src/lib.hd": "pub fn value() -> i32: +1\n" }).status, STATUS.ok);
 assert.equal(nfcCalls, 0, "ASCII checking never calls normalization");
 assert.equal(checkFiles({ "src/lib.hd": "pub fn café() -> i32: +1\n" }).status, STATUS.ok);
@@ -159,7 +159,6 @@ for (const names of [
   assert.ok((result.json.diagnostics ?? []).some(({ code }) => code === "duplicate-module-name"));
   if (names[1] === "cafe\u0301") {
     assert.ok((result.json.diagnostics ?? []).some(({ code }) => code === "invalid-module-path"));
-    assert.ok(nfcCalls > 0, "a module path takes the page's normalization");
   }
 }
 assert.ok(nfcCalls > 0, "module paths are normalized by the host");

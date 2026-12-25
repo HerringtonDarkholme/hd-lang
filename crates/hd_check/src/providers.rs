@@ -3,7 +3,7 @@
 //! ambient runtime context, and no walk through enclosing scopes per call.
 
 use hd_base::{DefId, HashMap, NotImplemented, PathId, Range32, Stage, StageResult};
-use hd_resolve::ItemData;
+use hd_iface::ItemData;
 use hd_tir::ir::{
     Body, Callee, Coercion, NONE, Providers, ReadMode, Ref, Tag, Topology, place, u32_of,
 };

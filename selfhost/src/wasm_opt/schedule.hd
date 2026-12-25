@@ -16,10 +16,10 @@ use pkg.wasm_opt.ins.{
     GLOBAL_SET,
     NONE,
     NOWHERE,
+    Uses,
     arg,
     code,
     code_at,
-    counts,
     is_call,
     moved_offset,
     remap,
@@ -30,8 +30,9 @@ use pkg.wasm_opt.ins.{
 }
 use pkg.wasm_opt.wide.{form, sized}
 
-pub fn run(f: &mut Func, env: &Env) -> bool:
-    locals := schedule_locals(f, env)
+## Both rules, where `uses` is the body's [`counts`].
+pub fn run(f: &mut Func, env: &Env, uses: &Uses) -> bool:
+    locals := schedule_locals(f, env, uses)
     stores := schedule_stores(f, env)
     locals || stores
 
@@ -121,10 +122,34 @@ impl Order:
         origins.finish(f)
         true
 
-fn schedule_locals(f: &mut Func, env: &Env) -> bool:
+# Whether the instruction at `i` sets a local past the parameters whose one
+# read comes after one more push without effect.
+fn set_aside(b: &List[Ins], i: usize, np: usize, reads: &List[u32], writes: &List[u32]) -> bool:
+    if code(&b[i]) != op.LOCAL_SET || code_at(b, i + 2) != op.LOCAL_GET:
+        return false
+    a := arg(&b[i])
+    if a != arg(&b[i + 2]) || usize(a) < np || reads[a] != 1 || writes[a] != 1:
+        return false
+    push := code(&b[i + 1])
+    (
+        push == op.LOCAL_GET
+        || push == GLOBAL_GET
+        || push == op.I32_CONST
+        || push == op.I64_CONST
+        || static_const(push)
+    )
+
+fn schedule_locals(f: &mut Func, env: &Env, uses: &Uses) -> bool:
     np := f.params.len()
-    let (reads, writes) = counts(f)
     n := f.body.len()
+    let (reads, writes) = (&uses._0, &uses._1)
+    let any = false
+    for i in 0..n:
+        if set_aside(&f.body, i, np, reads, writes):
+            any = true
+            break
+    if !any:
+        return false
     let mut stack_ = StackStarts {}
     let mut local_write: List[usize] = List::filled(reads.len(), NOWHERE)
     let mut global_write: Map[u32, usize] = {}
@@ -133,39 +158,31 @@ fn schedule_locals(f: &mut Func, env: &Env) -> bool:
     let i: usize = 0
     while i < n:
         c := code(&f.body[i])
-        if c == op.LOCAL_SET && code_at(&f.body, i + 2) == op.LOCAL_GET:
-            a := arg(&f.body[i])
-            if a == arg(&f.body[i + 2]) && usize(a) >= np && reads[a] == 1 && writes[a] == 1:
-                match stack_.single_result():
-                    .Some(start) =>
-                        push := code(&f.body[i + 1])
-                        what := arg(&f.body[i + 1])
-                        let movable = true
-                        if push == op.LOCAL_GET:
-                            movable = precedes(local_write[what], start.before)
-                        else if push == GLOBAL_GET:
-                            movable = (
-                                precedes(
-                                    global_write.get(&what).copied().unwrap_or(NOWHERE),
-                                    start.before,
-                                )
-                                && precedes(call, start.before)
+        if c == op.LOCAL_SET && set_aside(&f.body, i, np, reads, writes):
+            match stack_.single_result():
+                .Some(start) =>
+                    push := code(&f.body[i + 1])
+                    what := arg(&f.body[i + 1])
+                    let movable = true
+                    if push == op.LOCAL_GET:
+                        movable = precedes(local_write[what], start.before)
+                    else if push == GLOBAL_GET:
+                        movable = (
+                            precedes(
+                                global_write.get(&what).copied().unwrap_or(NOWHERE),
+                                start.before,
                             )
-                        else:
-                            movable = (
-                                push == op.I32_CONST
-                                || push == op.I64_CONST
-                                || static_const(push)
-                            )
-                        if movable:
-                            order.start(n)
-                            order.move_before(i + 1, start.at)
-                            order.remove(i)
-                            order.remove(i + 2)
-                            stack_.moved_push(i + 1, start)
-                            i += 3
-                            continue
-                    .None => pass
+                            && precedes(call, start.before)
+                        )
+                    if movable:
+                        order.start(n)
+                        order.move_before(i + 1, start.at)
+                        order.remove(i)
+                        order.remove(i + 2)
+                        stack_.moved_push(i + 1, start)
+                        i += 3
+                        continue
+                .None => pass
         if writes_local(c):
             local_write[arg(&f.body[i])] = i
         else if c == GLOBAL_SET:
@@ -195,7 +212,34 @@ struct Sum:
     id: usize
     above: u32?
 
+# Whether the instruction at `i` adds a constant that an offset may hold.
+fn adds_constant(b: &List[Ins], i: usize) -> bool:
+    let (c, wide) = form(code(&b[i]))
+    (
+        c == op.I32_ADD
+        && i > 0
+        && code(&b[i - 1]) == sized(op.I32_CONST, wide)
+        && word(&b[i - 1]) < 0x8000_0000
+    )
+
+# Whether the value on top of the stack before the instruction at `at` may be
+# part of an address there or later: nothing else takes it at once.
+fn outlives(b: &List[Ins], at: usize, env: &Env) -> bool:
+    if at >= b.len():
+        return false
+    match stack(&b[at], env):
+        .Some((0, _)) => true
+        .Some(_) => form(code(&b[at]))._0 == op.I32_ADD || with_offset(&b[at], 0).is_some()
+        .None => false
+
 fn schedule_stores(f: &mut Func, env: &Env) -> bool:
+    let any = false
+    for i in 0..f.body.len():
+        if adds_constant(&f.body, i) && outlives(&f.body, i + 1, env):
+            any = true
+            break
+    if !any:
+        return false
     let depth: usize = 0
     let (base, size) = match frame_of(f, env):
         .Some(frame) => (frame.base, frame.size)
@@ -236,13 +280,7 @@ fn schedule_stores(f: &mut Func, env: &Env) -> bool:
             _ := active.pop()
         depth = below + pushes
         # An address and what adds to it are words of its memory's class.
-        let (c, wide) = form(code(&f.body[i]))
-        if (
-            c == op.I32_ADD
-            && i > 0
-            && code(&f.body[i - 1]) == sized(op.I32_CONST, wide)
-            && word(&f.body[i - 1]) < 0x8000_0000
-        ):
+        if adds_constant(&f.body, i):
             addend := arg(&f.body[i - 1])
             let under: u32? = match address:
                 .Some(sum) => sum.above
@@ -261,7 +299,7 @@ fn schedule_stores(f: &mut Func, env: &Env) -> bool:
                     fits: above.is_some(),
                 }
             )
-        else if c == op.I32_ADD:
+        else if form(code(&f.body[i]))._0 == op.I32_ADD:
             # `x + c + y` is `x + y + c`: the constant goes on to the load or
             # store of the sum. The other operand may be anything, so the
             # sum is no longer known to fit.
@@ -294,11 +332,13 @@ fn schedule_stores(f: &mut Func, env: &Env) -> bool:
     order.finish(f)
 
 tests:
+    use pkg.wasm_opt.ins.counts
     use pkg.wasm_opt.case.{case, text}
 
     fn ran(params: usize, locals: usize, body: string) -> string:
         let mut f = case(params, locals, body)
-        _ := run(&mut f, &Env { arity: [.Some((0, 1))], stack: 9 })
+        uses := counts(&f)
+        _ := run(&mut f, &Env { arity: [.Some((0, 1))], stack: 9 }, &uses)
         text(&f)
 
     it("an address's added constant moves into the access"):

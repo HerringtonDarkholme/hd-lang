@@ -1,0 +1,122 @@
+## What the compiler's own functions do to memory, by their names: rustc's
+## `#[rustc_allocator]` and LLVM's intrinsic attributes. Any other function
+## earns what is said of it from its code.
+use pkg.inline.allocations.CallMemory
+use pkg.own.full_copy.sink.Action
+
+# These write nothing: a trait value's downcasts and type identity, which
+# compare its type; the reads and conversions of a string, a character or a
+# number, which give a scalar or a new value; an integer's bit counts and
+# bounds; a raw load; and the panic, which never returns. One that writes
+# through a `&mut` argument is not here.
+let READS_ONLY: List[string] = [
+    "sqrt",
+    "threads_reachable",
+    "int_wrapping_add",
+    "int_wrapping_sub",
+    "int_wrapping_mul",
+    "int_widening_mul",
+    "int_trailing_zeros",
+    "int_leading_zeros",
+    "int_count_ones",
+    "int_rotate_left",
+    "int_rotate_right",
+    "int_min",
+    "int_max",
+    "ptr_offset",
+    "mem_string_bytes",
+    "mem_ref_address",
+    "mem_load_u8",
+    "mem_load_u16",
+    "mem_load_u32",
+    "mem_load_u64",
+    "ptr_size_of",
+    "ptr_align_of",
+    "ptr_needs_drop",
+    "ptr_ref",
+    "ptr_mut",
+    "downcast_ref",
+    "downcast_mut",
+    "type_id_of",
+    "bytes_len",
+    "bytes_at",
+    "bytes_index",
+    "bytes_index_set",
+    "bytes_index_pair",
+    "bytes_mismatch",
+    "bytes_slice",
+    "string_from_bytes",
+    "string_lower",
+    "string_upper",
+    "char_from_scalar",
+    "char_scalar",
+    "panic",
+    "panic_message",
+]
+
+## Whether intrinsic `key` writes no memory a value reaches.
+pub fn reads_only(key: string) -> bool:
+    READS_ONLY.contains(&key)
+
+## Whether intrinsic `key` only measures a type.
+pub fn measures(key: string) -> bool:
+    key == "ptr_size_of" || key == "ptr_align_of" || key == "ptr_needs_drop"
+
+## What intrinsic `key` does to raw memory. A write reaches only the block
+## that the argument it names addresses.
+pub fn memory_of(key: string) -> CallMemory:
+    match key:
+        "mem_new_string" => .Allocate
+        "mem_string_bytes" => .Derive(0)
+        "ptr_offset" => .Derive(0)
+        "mem_ref_address" => .Address(0)
+        "thread_spawn" => .Write(0)
+        "format_int" => .Write(1)
+        _ =>
+            if key.starts_with("mem_load_"):
+                return .Load(0)
+            let writes = key.starts_with("mem_store_") || key == "mem_copy" || key == "mem_fill"
+            for op in ["add", "sub", "cmpxchg", "store", "swap", "and", "or", "xor"]:
+                writes = writes || key.starts_with("mem_atomic_${op}_")
+            if writes: .Write(0) else: .None
+
+## Whether a call of intrinsic `key` keeps none of its arguments, and gives
+## none back but as [`memory_of`] says.
+pub fn lends_all(key: string) -> bool:
+    if key == "thread_spawn":
+        return false
+    match memory_of(key):
+        .None => measures(key) || key == "bytes_len" || key == "bytes_at"
+        _ => true
+
+## What a call of intrinsic `key` is to the byte buffers (`Action`). `byte`
+## says whether its type argument is `u8` alone.
+pub fn action_of(key: string, byte: bool) -> Action:
+    match key:
+        "bytes_len" => .Length
+        "mem_string_bytes" => .Base
+        "mem_copy" => .Copy
+        "panic" => .Panic
+        "ptr_offset" if byte => .Offset
+        "ptr_size_of" if byte => .Size(1)
+        "ptr_align_of" if byte => .Align(1)
+        _ => .Other
+
+tests:
+    use std.testing.assert
+
+    # The argument a call writes through, if any.
+    fn written(key: string) -> u32?:
+        match memory_of(key):
+            .Write(k) => .Some(k)
+            _ => .None
+
+    it("knows which raw operations write"):
+        for key in ["mem_store_u8", "mem_atomic_cmpxchg_u64", "mem_fill", "thread_spawn"]:
+            assert(written(key) == .Some(0) && !reads_only(key), reason=key)
+        for key in ["mem_atomic_fence", "mem_atomic_wait_u32", "mem_grow", "ptr_write", "f"]:
+            assert(written(key).is_none() && !reads_only(key) && !lends_all(key), reason=key)
+        for key in ["mem_load_u16", "ptr_offset", "ptr_size_of"]:
+            assert(reads_only(key) && lends_all(key), reason=key)
+        # Each gives back what it is given in a form no table follows.
+        assert(reads_only("ptr_mut") && !lends_all("ptr_mut") && !lends_all("thread_spawn"))
