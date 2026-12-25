@@ -180,7 +180,8 @@ fn rooms_of(b: &Body, s: &Sources, ask: &dyn Addresses) -> List[Origin]:
                 found = match (at, found):
                     (.External, _) => found
                     (_, .None) => .Some(at)
-                    (_, .Some(known)) => .Some(if same(&at, &known): at else: .External)
+                    (_, .Some(known)) =>
+                        .Some(if same(&at, &known): at else: .External)
             rooms[i] = found.unwrap_or(.External)
     rooms
 

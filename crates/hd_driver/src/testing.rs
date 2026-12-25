@@ -12,7 +12,6 @@
 //! read per build and one flag read per hook it passes
 //! (`own::test_hooks`).
 
-pub use crate::own::place_types::substitute;
 pub use crate::own::test_hooks::{
     ReadKind, forget_reads, nested_owning_keeps_assumptions, verify_stored_bodies,
 };

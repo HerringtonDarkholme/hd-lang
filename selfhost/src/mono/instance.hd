@@ -1,5 +1,4 @@
-## The one builder of a generic instance's body: a port of
-## `hd_mono::instance`. The item's body is copied once, every type it
+## The one builder of a generic instance's body. The item's body is copied once, every type it
 ## records substituted at the instance's arguments, and each trait call
 ## chosen through a bound chosen again at its now concrete receiver.
 ## Swift's `GenericSpecializer` does the same per substitution map.

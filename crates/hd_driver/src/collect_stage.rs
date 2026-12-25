@@ -455,17 +455,6 @@ impl Env<'_> {
                     self.write_list(args, w)?;
                 }
             }
-            "c_scopes" => {
-                let scopes = self.local_scopes(t.def(r.u32())?);
-                w.len_of(&scopes);
-                for ranges in scopes {
-                    w.len_of(&ranges);
-                    for (first, end) in ranges {
-                        w.u32(first);
-                        w.u32(end);
-                    }
-                }
-            }
             _ => return None,
         }
         Some(())

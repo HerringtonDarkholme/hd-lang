@@ -403,33 +403,6 @@ pub fn reorder(b: &mut Body, order: &[u32], new_of: &mut Vec<u32>) -> Result<(),
     crate::ir::renumber(b, &mut crate::ir::Through { new_of, konst: 0 })
 }
 
-/// Drops the labels whose blocks a relisting deleted (a dead arm's, a
-/// cleanup suite no way out runs) and renumbers the rest, so every label
-/// row names a block (invariant 5). Cost: one pass over the rows.
-pub fn compact_labels(b: &mut Body) {
-    let mut new_of = vec![NONE; b.label_inst.len()];
-    let mut kept = Vec::with_capacity(b.label_inst.len());
-    for (l, &blk) in b.label_inst.iter().enumerate() {
-        if blk != NONE {
-            new_of[l] = u32_of(kept.len());
-            kept.push(blk);
-        }
-    }
-    if kept.len() == b.label_inst.len() {
-        return;
-    }
-    for i in 0..b.len() {
-        let (oa, ob) = b.tags[i].operands();
-        for (slot, op) in [oa, ob].into_iter().enumerate() {
-            let w = b.data[i][slot];
-            if op == crate::ir::Op::Label && w != NONE {
-                b.data[i][slot] = new_of[w as usize];
-            }
-        }
-    }
-    b.label_inst = kept;
-}
-
 /// Puts the instruction columns in `order`: row `k` becomes old row
 /// `order[k]`.
 pub(crate) fn permute_columns(b: &mut Body, order: &[u32]) {

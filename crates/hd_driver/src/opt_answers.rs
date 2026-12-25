@@ -8,7 +8,7 @@
 //! checked body notes that body, by which a later build knows when to build
 //! what used it again.
 
-use super::own::{Traversal, note_reads, reading, room_bytes};
+use super::own::{Traversal, note_reads, room_bytes};
 use super::own_answers::tri;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, Hash128, PathId};
@@ -188,16 +188,8 @@ impl Env<'_> {
         let (start, push) = self.fact_builder();
         words.push(row_of(&mut tables, start));
         words.push(row_of(&mut tables, push));
-        let forwards = self.fact_start_forwards();
-        let forwards = (forwards.iter())
-            .map(|&(def, args)| Some([tables.def(def), tables.list(args).ok()?]))
-            .collect::<Option<Vec<_>>>()?;
         w.tell(tables.finish());
         for word in words {
-            w.u32(word);
-        }
-        w.len_of(&forwards);
-        for word in forwards.into_iter().flatten() {
             w.u32(word);
         }
         Some(())
@@ -274,8 +266,7 @@ impl Env<'_> {
             "close" | "reveal" | "choice" | "directory" => {
                 self.type_answer(kind, r, t, w)?;
             }
-            "body" | "sole_caller" | "lifted_args" | "lifted" | "once" | "init" | "constant"
-            | "factory" | "closure" | "closure_shares" => self.body_answer(kind, r, t, w)?,
+            "body" | "sole_caller" | "constant" => self.body_answer(kind, r, t, w)?,
             "member" | "supplied" | "counted_build" | "template" => {
                 self.structure_answer(kind, r, t, w)?;
             }
@@ -366,8 +357,8 @@ impl Env<'_> {
         }
         w.u32(tables.def(owner));
         w.u32(up.map_or(NONE, |(up, _)| tables.def(up)));
+        w.len_of(&rows);
         if rows.contains(&true) {
-            w.len_of(&rows);
             for row in rows {
                 w.u8(u8::from(row));
             }
@@ -530,7 +521,8 @@ impl Env<'_> {
         Some(())
     }
 
-    /// The answers a checked body gives.
+    /// The answers an item's checked body gives, from which the stage makes
+    /// every other (`pkg.program.made`).
     fn body_answer(
         &self,
         kind: &str,
@@ -538,77 +530,18 @@ impl Env<'_> {
         t: &Tables,
         w: &mut Message<'_>,
     ) -> Option<()> {
-        if let "closure" | "closure_shares" = kind {
-            let closure = t.ty(r.u32())?;
-            if let hd_types::TyData::Closure { item, .. } = self.run.pool.get(closure) {
-                note_reads(&[item]);
-            }
-            if kind == "closure_shares" {
-                w.u8(u8::from(self.closure_shares(closure)));
-                return Some(());
-            }
-            let code = self.closure_body(closure);
-            self.write_code(code.as_ref().map(|(b, h, _)| (b, *h)), w)?;
-            if let Some((.., shared)) = code {
-                w.len_of(&shared);
-                for on in shared {
-                    w.u8(u8::from(on));
-                }
-            }
-            return Some(());
-        }
         let def = t.def(r.u32())?;
         if kind == "sole_caller" {
             self.write_def(self.sole_caller(def).unwrap_or(DefId::NONE), w);
             return Some(());
         }
-        if kind == "once" {
-            let args = t.list(r.u32())?;
-            let (code, reads) = reading(|| self.once_body(def, args));
-            // A body keeps its kind over every edit, so that it is no
-            // factory reads nothing a build must check again.
-            if code.is_some() || !self.has_other_kind(def) {
-                note_reads(&reads);
-            }
-            return self.write_code(code.as_ref().map(|(b, h)| (&**b, *h)), w);
-        }
         note_reads(&[def]);
-        match kind {
-            "body" => {
-                let code = Env::checked_body(self, def);
-                self.write_code(code.map(|(b, h)| (b, *h)), w)
-            }
-            "lifted_args" => {
-                let args = t.list(r.u32())?;
-                let (sub, first) = (r.u32(), r.u32());
-                let (own, context) = (t.list(r.u32())?, t.list(r.u32())?);
-                let made = [sub, first, own.0, context.0];
-                if let Some(args) = opt(self.lifted_args(def, args, made), w) {
-                    self.write_list(args, w)?;
-                }
-                Some(())
-            }
-            "lifted" => {
-                let code = self.lifted_body(def, t.list(r.u32())?);
-                self.write_code(code.as_ref().map(|(b, h)| (b, *h)), w)
-            }
-            "factory" => {
-                let code = self.fact_origin_source(def, t.list(r.u32())?);
-                self.write_code(code.as_ref().map(|b| (b, Hash128(0))), w)
-            }
-            "init" => {
-                let code = self.init_source(def);
-                self.write_code(code.map(|(b, h, _)| (&**b, *h)), w)
-            }
-            "constant" => {
-                if let Some((init, value)) = opt(self.stored_constant(def), w) {
-                    self.write_def(init, w);
-                    w.u32(value);
-                }
-                Some(())
-            }
-            _ => None,
+        if kind == "body" {
+            let code = Env::checked_body(self, def);
+            return self.write_code(code.map(|(b, h)| (b, *h)), w);
         }
+        self.write_def(self.constant_init(def).unwrap_or(DefId::NONE), w);
+        Some(())
     }
 
     /// The answers the structure generator gives.

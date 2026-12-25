@@ -11,6 +11,7 @@ pub use self.{
     freshness,
     intrinsics,
     job,
+    made,
     memory,
     owning,
     passes,

@@ -20,7 +20,6 @@
 
 use hd_base::SliceSort as _;
 use hd_types::AdtId;
-use std::borrow::Cow;
 use std::cell::RefCell;
 use std::fmt::Write as _;
 
@@ -39,7 +38,7 @@ use hd_types::solver::{
 };
 use hd_types::{InternPool, Ty, TyData, TyList};
 
-use super::opt_stage::Shared;
+use super::opt_stage::{Shared, Start};
 use super::{Env, LazyBody, ProgramTables, Run, lock};
 
 /// The operation selected by collection for a supplied body.
@@ -58,7 +57,6 @@ pub(crate) enum GeneratedHandle {
 }
 
 mod facts;
-pub(crate) mod place_types;
 mod program;
 pub(crate) mod reuse;
 pub(super) mod walk;
@@ -1990,7 +1988,7 @@ impl Env<'_> {
     /// first, as the checker roots its bodies' (`hd_tir::ir::root_places`).
     pub(super) fn owned_generated(&self, mut body: Body, marking: Marking) -> StageResult<Body> {
         // A generated body is built at its concrete type and gets no
-        // `hd_mono::instantiate`, so a trait call it chose through a bound,
+        // `pkg.mono.instance.instantiate`, so a trait call it chose through a bound,
         // as a list literal's builder calls, is chosen at its closed
         // receiver here, as `fold_and_inline` chooses a plain body's.
         hd_tir::inline::rechoose(&mut body, &|t, s, a| Env::select_choice(self, t, s, a));
@@ -2029,156 +2027,6 @@ impl hd_opt::whole::MutationEnv for Env<'_> {
 }
 
 impl Env<'_> {
-    pub(super) fn lifted_args(
-        &self,
-        def: DefId,
-        args: TyList,
-        [sub, first, own, context]: [u32; 4],
-    ) -> Option<TyList> {
-        let (generic, _) = Env::checked_body(self, def)?;
-        let around = self.lifting(def, generic).scope(sub as usize);
-        let own = self.run.pool.list_items(TyList(own));
-        hd_mono::lifted_args(
-            &self.run.pool,
-            self,
-            def,
-            args,
-            &around,
-            (first, own, TyList(context)),
-        )
-    }
-
-    pub(super) fn lifted_body(&self, def: DefId, at: TyList) -> Option<(Body, Hash128)> {
-        let (generic, hash) = Env::checked_body(self, def)?;
-        let template = self.lifted_template(def, at, generic)?;
-        // The function, not the sub-bodies of its parameters' defaults.
-        let sub = (self.lifted_subs(def, at).into_iter()).find(|&k| generic.sub_is_generic(k))?;
-        let choose = |t, s, a| Env::select_choice(self, t, s, a);
-        // One build per lifted instance: the inliner asks once per callee
-        // key (`selfhost/src/inline/memo.hd`), as collection builds an instance.
-        lock(&self.run.counters).instances_built += 1;
-        let body = hd_mono::instantiate(
-            &self.run.pool,
-            self,
-            def,
-            at,
-            Cow::Borrowed(&*template),
-            &choose,
-        );
-        let budget = hd_opt::inline::COPY_METADATA_BUDGET;
-        Some((hd_tir::inline::function_body(&body, sub, budget)?, *hash))
-    }
-
-    pub(super) fn once_body(
-        &self,
-        def: DefId,
-        args: TyList,
-    ) -> Option<(std::sync::Arc<Body>, Hash128)> {
-        // A tuple's or union's handle is a member of its supplied family,
-        // built at its closed target; another target's is its own
-        // generated body, instantiated.
-        if let Some((family, at)) = self.supplied_member((def, args)) {
-            let body = family.bodies.get(at)?;
-            return (body.kind == hd_tir::BodyKind::Handle)
-                .then(|| (std::sync::Arc::new(body.clone()), family.hash));
-        }
-        let (checked, hash) = Env::checked_body(self, def)?;
-        if checked.kind != hd_tir::BodyKind::Handle {
-            return None;
-        }
-        let choose = |t, s, a| Env::select_choice(self, t, s, a);
-        let body = hd_mono::instantiate(
-            &self.run.pool,
-            self,
-            def,
-            args,
-            Cow::Borrowed(checked),
-            &choose,
-        );
-        Some((std::sync::Arc::new(body), *hash))
-    }
-
-    /// Whether `def` has a body that is no handle factory's.
-    pub(super) fn has_other_kind(&self, def: DefId) -> bool {
-        reading(|| Env::checked_body(self, def))
-            .0
-            .is_some_and(|(b, _)| b.kind != hd_tir::BodyKind::Handle)
-    }
-
-    pub(super) fn closure_shares(&self, closure: Ty) -> bool {
-        let TyData::Closure { item, sub, .. } = self.run.pool.get(closure) else {
-            return false;
-        };
-        let Some((checked, _)) = Env::checked_body(self, item) else {
-            return false;
-        };
-        (0..checked.len())
-            .find(|&i| {
-                checked.tags[i] == hd_tir::Tag::Closure
-                    && checked.data[i][0] == sub
-                    && !checked.is_instantiation(i)
-            })
-            .is_some_and(|made| {
-                let record = checked.record(checked.data[made][1]);
-                let (start, count) = (record[0] as usize, record[1] as usize);
-                checked.cap_mode[start..start + count]
-                    .iter()
-                    .any(|m| m.shares())
-            })
-    }
-
-    pub(super) fn closure_body(&self, closure: Ty) -> Option<(Body, Hash128, Vec<bool>)> {
-        let TyData::Closure {
-            item,
-            sub,
-            args,
-            captures,
-            ..
-        } = self.run.pool.get(closure)
-        else {
-            return None;
-        };
-        if args != TyList::EMPTY {
-            return None;
-        }
-        let (checked, hash) = Env::checked_body(self, item)?;
-        // The literal that makes the closure: its captures, by value and
-        // in the order of the type's, are the copy's first locals.
-        let made = (0..checked.len()).find(|&i| {
-            checked.tags[i] == hd_tir::Tag::Closure
-                && checked.data[i][0] == sub
-                && !checked.is_instantiation(i)
-        })?;
-        let record = checked.record(checked.data[made][1]);
-        let (start, count) = (*record.first()? as usize, *record.get(1)? as usize);
-        let modes = checked.cap_mode.get(start..start + count)?;
-        if count != self.run.pool.list_items(captures).len() {
-            return None;
-        }
-        let shared = modes.iter().map(|m| m.shares()).collect();
-        let choose = |t, s, a| Env::select_choice(self, t, s, a);
-        let body = hd_mono::instantiate(
-            &self.run.pool,
-            self,
-            item,
-            TyList::EMPTY,
-            Cow::Borrowed(checked),
-            &choose,
-        );
-        let budget = hd_opt::inline::COPY_METADATA_BUDGET;
-        let copy = hd_tir::inline::function_body(&body, sub as usize, budget)?;
-        // A generic local function inside would need the item's instance
-        // arguments, which the copy's caller does not have.
-        if (0..copy.len()).any(|i| copy.tags[i] == hd_tir::Tag::Closure && copy.is_instantiation(i))
-        {
-            return None;
-        }
-        let mut h = StableHasher::new("closure-code");
-        h.hash(*hash);
-        h.u32(sub);
-        Some((copy, h.finish(), shared))
-    }
-
     pub(super) fn retained_call_cost(&self, callee: &Callee) -> usize {
         let def = match *callee {
             Callee::Item { def, .. } => def,
@@ -2625,9 +2473,9 @@ impl Env<'_> {
 }
 
 impl Env<'_> {
-    /// The init body of the module of top-level binding `def`, and the
-    /// value its one store gives ([`Env::constant_global`]).
-    pub(super) fn stored_constant(&self, def: DefId) -> Option<(DefId, u32)> {
+    /// The init body of the module of top-level binding `def`, whose one
+    /// store gives its value; `None` when the binding is no constant.
+    pub(super) fn constant_init(&self, def: DefId) -> Option<DefId> {
         let run = self.run;
         let m = run.item_module(def)?.idx();
         let names = run.names();
@@ -2639,30 +2487,7 @@ impl Env<'_> {
             return None;
         }
         note_reads(&[init]);
-        let (.., stored) = self.init_source(init)?;
-        Some((init, *stored.get(&def)?))
-    }
-
-    /// Module init `init` at its instance, with its hash and the bindings
-    /// it stores once, made once per run.
-    pub(super) fn init_source(&self, init: DefId) -> Option<&super::InitSource> {
-        let run = self.run;
-        let m = run.item_module(init)?.idx();
-        let made = run.init_sources[m].get_or_init(|| {
-            let (checked, hash) = Env::checked_body(self, init)?;
-            let choose = |t, s, a| Env::select_choice(self, t, s, a);
-            let body = hd_mono::instantiate(
-                &run.pool,
-                self,
-                init,
-                TyList::EMPTY,
-                Cow::Borrowed(checked),
-                &choose,
-            );
-            let stored = hd_opt::static_data::stored_globals(&body);
-            Some((std::sync::Arc::new(body), *hash, stored))
-        });
-        made.as_ref()
+        Some(init)
     }
 
     /// The parameters `node` takes with no count by its declaration alone:
@@ -2717,28 +2542,6 @@ impl Env<'_> {
 }
 
 impl Env<'_> {
-    pub(super) fn fact_origin_source(&self, def: DefId, args: TyList) -> Option<Body> {
-        if !self.run.gates.runs(Step::FactProofs) {
-            return None;
-        }
-        let (raw, _) = self.checked_body(def)?;
-        let generated = matches!(
-            hd_structure::generated_body(&self.run.names(), def),
-            Some(hd_structure::GeneratedBody::Facts | hd_structure::GeneratedBody::Handle(_))
-        );
-        if !generated && raw.kind != hd_tir::BodyKind::Fact {
-            return None;
-        }
-        Some(hd_mono::instantiate(
-            &self.run.pool,
-            self,
-            def,
-            args,
-            Cow::Borrowed(raw),
-            &|t, s, a| Env::select_choice(self, t, s, a),
-        ))
-    }
-
     /// Instance `(def, args)` as collection keys it ([`Node`]).
     pub(super) fn node(&self, def: DefId, args: TyList) -> Node {
         (def, hd_mono::rowless(&self.run.pool, self, def, args))
@@ -2872,74 +2675,21 @@ impl Env<'_> {
         Some(self.node(def, args))
     }
 
-    /// The template of a lifted generic local function's instance at
-    /// `args` ([`Self::lifted_subs`]): `generic` pruned to that
-    /// function, made once per item and function; `None` for an item's
-    /// own instance.
-    fn lifted_template(
-        &self,
-        def: DefId,
-        args: TyList,
-        generic: &Body,
-    ) -> Option<std::sync::Arc<Body>> {
-        self.lifting(def, generic);
-        let ts = self.lifted_subs(def, args);
-        let &first = ts.first()?;
-        let mut memo = lock(&self.run.lifted);
-        memo.entry((def, first))
-            .or_insert_with(|| {
-                (hd_tir::ir::function_template(generic, &ts).ok()).map(std::sync::Arc::new)
-            })
-            .clone()
-    }
-
-    /// The generic local functions of item `def`, with checked body
-    /// `generic`, once per run (`hd_tir::ir::Lifting`).
-    fn lifting(&self, def: DefId, generic: &Body) -> std::sync::Arc<hd_tir::ir::Lifting> {
-        let pool = &self.run.pool;
-        let mut liftings = lock(&self.run.liftings);
-        let entry = liftings.entry(def);
-        let lifting =
-            entry.or_insert_with(|| std::sync::Arc::new(hd_tir::ir::Lifting::new(generic, pool)));
-        lifting.clone()
-    }
-
     /// A lifted generic local function's own body shows as `path#k` in
     /// the own and WAT views.
     fn render_lifted(&self, (def, args): Node, owned: &Body) {
         if self.run.host.render_tir.is_empty() {
             return;
         }
-        for k in self.lifted_subs(def, args) {
+        let lifted = lock(&self.run.lifted).get(&(def, args)).cloned();
+        for k in lifted.unwrap_or_default() {
             let k = u16::try_from(k).unwrap_or(u16::MAX);
             self.run.render_own(self.p, def, k, owned, false);
         }
     }
 
-    /// The lifted generic local functions instance `(def, args)` is the
-    /// code of, once its template's shape is known (`hd_tir::ir::Lifting`).
-    fn lifted_subs(&self, def: DefId, args: TyList) -> Vec<usize> {
-        let pool = &self.run.pool;
-        let Some(lifting) = lock(&self.run.liftings).get(&def).cloned() else {
-            return Vec::new();
-        };
-        let owner = ProgramEnv::generics_owner(self, def);
-        let skip = ProgramEnv::parent(self, owner).map_or(0, |p| p.1);
-        let items = pool.list_items(args);
-        let bound = |index: u32| {
-            let param = hd_types::ParamRef {
-                owner,
-                index: u16::try_from(index).unwrap_or(u16::MAX),
-            };
-            items
-                .get(skip + index as usize)
-                .is_some_and(|&t| pool.get(t) != TyData::Param(param))
-        };
-        lifting.targets(&bound)
-    }
-
     /// Instance `node`'s body before the passes: an item's own body, or a
-    /// generic item's at its type arguments (`hd_mono::instantiate`: its
+    /// generic item's at its type arguments (`pkg.mono.instance.instantiate`: its
     /// types substituted, its bound calls chosen as impl or builtin
     /// calls); then folded and inlined
     /// ([`Env::fold_and_inline`]). A non-generic item's own body is its
@@ -2951,31 +2701,6 @@ impl Env<'_> {
         let _span = super::phase("collect: inline");
         // The inliner asks a referent's layout per call site: once per run instead.
         hd_layout::cached_for_run(self.run.layout_key, || self.instance_uncached(node))
-    }
-
-    /// Item `def`'s checked body at `args`, before any pass: its source
-    /// body instantiated as collection chooses its trait calls. `None`
-    /// for a compiler-supplied member, an intrinsic, or no body.
-    fn checked_instance(&self, (def, args): Node) -> Option<Body> {
-        if self.supplied_member((def, args)).is_some() || ProgramEnv::intrinsic(self, def).is_some()
-        {
-            return None;
-        }
-        let (generic, _) = self
-            .run
-            .lazy_body(self.p, def)
-            .and_then(|b| self.run.decode(b))?;
-        if args == TyList::EMPTY {
-            return Some(generic.clone());
-        }
-        Some(hd_mono::instantiate(
-            &self.run.pool,
-            self,
-            def,
-            args,
-            Cow::Borrowed(generic),
-            &|t, s, a| Env::select_choice(self, t, s, a),
-        ))
     }
 
     /// Whether `def` is an intrinsic other than a `std.simd` one, whose
@@ -2998,7 +2723,7 @@ impl Env<'_> {
             return Ok(None);
         }
         let walk = supplied.is_some() && self.supplied_walk_family((def, args)).is_some();
-        let (generic, hash) = if let Some((family, at)) = &supplied {
+        let (body, hash) = if let Some((family, at)) = &supplied {
             (&family.bodies[*at], family.hash)
         } else {
             let Some((raw, hash)) = self
@@ -3010,37 +2735,19 @@ impl Env<'_> {
             };
             (raw, *hash)
         };
-        // A lifted generic local function's instance starts from its own
-        // template, so it costs the function, not its item.
-        let lifted = (supplied.is_none() && args != TyList::EMPTY)
-            .then(|| self.lifted_template(def, args, generic))
-            .flatten();
-        let generic = lifted.as_deref().unwrap_or(generic);
-        let mut body = if args == TyList::EMPTY {
-            generic.clone()
-        } else {
+        let generic = args != TyList::EMPTY;
+        if generic {
             lock(&self.run.counters).instances_built += 1;
-            // A private template's own `Structure` calls are the
-            // compiler's walk at its receiver, as collection chooses them
-            // for its methods alone (`private_structure`).
-            let (private, structure) = self.private_templates();
-            let walk = private
-                .iter()
-                .any(|&(own, ..)| own == def)
-                .then_some(structure);
-            let generic = Cow::Borrowed(generic);
-            hd_mono::instantiate(&self.run.pool, self, def, args, generic, &|t, s, a| {
-                if walk == Some(t) {
-                    return Some(Chosen::Builtin(0));
-                }
-                Env::select_choice(self, t, s, a)
-            })
-        };
-        if supplied.is_some() && !walk {
-            // A generated body's places are rooted at their locals, as the
-            // checker roots its own (`Env::owned_generated`).
-            Self::root(&mut body);
         }
+        // A private template's own `Structure` calls are the compiler's walk
+        // at its receiver, as collection chooses them for its methods alone
+        // (`private_structure`).
+        let walks = generic
+            && self
+                .private_templates()
+                .0
+                .iter()
+                .any(|&(own, ..)| own == def);
         let builds = || {
             let names = self.run.names();
             names.paths.segment(hd_base::PathId::from_raw(def.raw())) == "build"
@@ -3056,12 +2763,16 @@ impl Env<'_> {
         } else {
             Shared::None
         };
-        let (hash, equation) = self.fold_and_inline(&mut body, args, hash, shared)?;
-        Ok(Some(Expanded {
+        let start = Start {
             body,
             hash,
-            equation,
-        }))
+            // An item with no arguments has one instance.
+            given: supplied.is_some() || !generic,
+            rooted: supplied.is_some() && !walk,
+            walks,
+            shared,
+        };
+        self.fold_and_inline((def, args), &start).map(Some)
     }
 
     /// Generic instance `node`'s body after the passes
@@ -3976,16 +3687,23 @@ impl Run<'_> {
     pub(super) fn own_body(
         &self,
         p: &ProgramTables,
-        body: Body,
+        body: &Body,
         hash: Hash128,
     ) -> Option<(Body, Hash128)> {
         let _work = OwnWork::enter();
         let owned = self.with_env(p, |env| {
-            let mut body = body;
+            let start = Start {
+                body,
+                hash,
+                given: true,
+                rooted: false,
+                walks: false,
+                shared: Shared::None,
+            };
             // As in `Env::inlined_instance`: each layout once per run.
-            let (hash, _) = hd_layout::cached_for_run(self.layout_key, || {
+            let Expanded { body, hash, .. } = hd_layout::cached_for_run(self.layout_key, || {
                 let _span = super::phase("collect: inline");
-                env.fold_and_inline(&mut body, TyList::EMPTY, hash, Shared::None)
+                env.fold_and_inline((body.item, TyList::EMPTY), &start)
             })?;
             if self.summaries.is_none() {
                 return env.own_inlined(body, hash, TyList::EMPTY);
