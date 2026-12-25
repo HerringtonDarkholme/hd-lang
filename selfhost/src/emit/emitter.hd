@@ -417,10 +417,9 @@ fn bodies_of(inst: &Inst, gives: (&Adapts)?) -> List[u32]:
 ## it: what tests and the step counts of `bin/emit_steps.hd` start from.
 pub fn em_of_body(b: Body) -> Em:
     let mut em = new_em(Link::empty(new_cx(new_pool(), new_env(), false), Paths::new()))
-    em.facts = box(facts(&b, &[]))
-    em.b = box(b)
-    em.bodies[0] = em.b
-    em.facts_of[0] = em.facts
+    em.lend_body(0, b)
+    em.b = em.bodies[&0]
+    em.facts = em.facts_of[&0]
     em
 
 pub fn new_em(link: Link) -> Em:

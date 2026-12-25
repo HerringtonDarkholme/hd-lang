@@ -93,7 +93,9 @@ fn value_uses(cx: &mut Cx, b: &Body, topo: &Topology, calls: &BodyCalls) -> Valu
         for op in &ops:
             takes := match op.role:
                 .Dropped => continue
-                .Lend => false
+                # A coercion that lends its source, as one to a trait value
+                # does, may still be handed the count.
+                .Lend => b.tags[i] == tag.COERCE && took_source(b, topo, i)
                 .Consume =>
                     b.tags[i] != tag.COERCE || !lends_operand(cx, b, i) || took_source(b, topo, i)
                 .Tail => gives_tail(b, topo, i)
@@ -577,7 +579,9 @@ tests:
     use std.testing.assert_equal
     use pkg.emit.layout.{new_cx, new_env}
     use pkg.own.draft.draft
-    use pkg.types.pool.{STRING, VOID, new_pool}
+    use pkg.tir.body.Place
+    use pkg.tir.tag.C_REF_TO_TRAIT_VALUE
+    use pkg.types.pool.{I32, STRING, VOID, new_pool}
 
     ## The reason of a copy of a parameter that a call is given, straight or
     ## from a local it is stored in. The call `takes` it or borrows it, and
@@ -608,3 +612,26 @@ tests:
         assert_equal(reason(false, true, false), .SecondOwner)
         assert_equal(reason(false, true, true), .SecondOwner)
         assert_equal(reason(false, false, false), .Conservative("copy read"))
+
+    it("a trait value that takes its source's count stores the copy it came from"):
+        let mut cx = new_cx(new_pool(), new_env(), false)
+        counter := cx.pool.reference(u32(I32), true, true)
+        shown := cx.pool.intern_ty(&.TraitValue(9, 0, []))
+        for handed in [true, false]:
+            let mut d = draft()
+            first := d.local(counter)
+            cell := d.binding(counter)
+            read := d.copy(first, counter)
+            d.put(cell, [], read)
+            moved := d.part(cell, [], READ_MOVE, counter)
+            _ := d.coerce(C_REF_TO_TRAIT_VALUE, moved, shown)
+            # The loan of the source ends right there when it hands its count on.
+            if handed:
+                at := d.b.place(&Place { root: .Value(moved), proj: [] })
+                _ := d.b.emit(tag.LOAN_END, at, NONE, u32(VOID), 1)
+            else:
+                _ := d.drop_value(moved)
+            _ := d.part(first, [.Deref], READ_COPY, u32(I32))
+            found := reasons(&mut cx, &d.body(), &BodyCalls { owned: [], kept: [], quiet: [] })
+            let expected: Reason = if handed: .Stored else: .Conservative("copy read")
+            assert_equal(found.get_ref(&read).unwrap(), &expected)
