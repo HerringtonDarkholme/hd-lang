@@ -11,7 +11,7 @@
 ## may hold a reference to each of `n` others, as a writer that is lent every
 ## field of a wide record, still costs `n` sets of `n`, as in any solver
 ## that propagates whole sets.
-use pkg.own.addresses.{Addresses, address_read, addresses, holds, no_addresses, raw_address}
+use pkg.own.addresses.{Addresses, address_read, Shared, holds, no_addresses, raw_address}
 use pkg.own.cx.OwnCx
 use pkg.own.origins.{
     F_DEPENDENCY,
@@ -30,17 +30,28 @@ use pkg.tir.body.{Body, PROJ_DEREF, PROJ_KIND, READ_COPY, READ_MOVE, REF_MUT, is
 use pkg.tir.facts.{in_place, local_in_place}
 use pkg.tir.slots.{Operand, Use, for_blocks, operands}
 use pkg.tir.tag.{
+    AND,
+    BLOCK,
     BREAK,
     CALL,
     CALL_VALUE,
     CLOSURE,
     COERCE,
     DROP,
+    GUARD,
+    IF,
     INTRINSIC,
+    IS,
+    LOOP,
+    MATCH,
+    OR,
+    PRIM,
     READ,
     REF,
     RETURN,
     STORE,
+    SWITCH_INT,
+    SWITCH_TAG,
 }
 use pkg.tir.topo.{Root, is_await, view}
 use pkg.types.intern.NONE
@@ -88,7 +99,7 @@ pub struct Reach:
     ldep: List[Origins] = []
     ## Root-owner queries only: the local each read's chain starts at.
     pub read_roots: List[Root] = []
-    pub at: Addresses
+    pub at: *Addresses
     # The checker's call-loan rows, sorted.
     loans: List[LoanRow] = []
     ## The candidates a use lets escape.
@@ -126,7 +137,7 @@ pub struct Reach:
     pub loans_only: bool = false
 
 pub fn new_reach() -> Reach:
-    Reach { at: no_addresses(), work: box(new_worklist()) }
+    Reach { at: box(no_addresses()), work: box(new_worklist()) }
 
 # The place word of value `v` when it reads all of a local.
 fn whole_local_read(b: &Body, v: u32) -> u32?:
@@ -578,6 +589,9 @@ impl Reach:
             if x == NONE || usize(x) >= self.val.len():
                 return false
             return self.grow_fact(F_VALUE, usize(x), m)
+        # Most instructions make a plain value and keep no operand.
+        if keeps_nothing(tag) && !holds(cx, b.ty[i]):
+            return false
         ops.load(b, i)
         let mut m = NOWHERE
         let mut consumed = NOWHERE
@@ -742,6 +756,25 @@ impl Reach:
             return (access, raw)
         (access.with(raw), raw.without(&access))
 
+# Whether an instruction of `tag` neither keeps an operand nor hands one on,
+# but in its value.
+fn keeps_nothing(tag: u8) -> bool:
+    (
+        tag == READ
+        || tag == PRIM
+        || tag == BLOCK
+        || tag == IF
+        || tag == LOOP
+        || tag == MATCH
+        || tag == SWITCH_INT
+        || tag == SWITCH_TAG
+        || tag == GUARD
+        || tag == IS
+        || tag == AND
+        || tag == OR
+        || tag == DROP
+    )
+
 # Whether call `i` may store what argument `from` points into through
 # argument `into`.
 fn may_store(b: &Body, cx: *dyn OwnCx, i: usize, into: &Use, from: &Use) -> bool:
@@ -761,6 +794,7 @@ pub fn origin_uses(
     b: &Body,
     cx: *dyn OwnCx,
     t: &mut Reach,
+    at: &mut Shared,
     targets: List[(u32, u32)],
     values: &List[u32],
     out: &mut List[Reached],
@@ -782,9 +816,7 @@ pub fn origin_uses(
     for j in 0..values.len():
         t.cands.push(NONE)
         t.grow_fact(F_DEPENDENCY, usize(values[j]), origin_bit(first + j))
-    # Root selection has already computed the addresses.
-    if !t.roots:
-        t.at = addresses(b, cx)
+    t.at = at.of(b, cx)
     t.prepare(b, cx)
     t.solve(b, cx)
     let mut ops = Ops {}
@@ -796,6 +828,7 @@ pub fn origin_uses(
             out.push(Reached { inst: word(i), bit: k, drop_only: raw.contains(k) })
 
 tests:
+    use pkg.own.addresses.unfound
     use pkg.own.draft.{TEXT, draft, table}
     use pkg.tir.body.{BARE_LOCAL, Place, READ_COPY, REF_LOCAL}
     use pkg.types.pool.USIZE
@@ -818,7 +851,15 @@ tests:
         let mut found: List[Reached] = []
         let mut t = new_reach()
         t.loans_only = loans_only
-        origin_uses(&d.body(), box(cx), &mut t, [(s, BARE_LOCAL | s)], &[], &mut found)
+        origin_uses(
+            &d.body(),
+            box(cx),
+            &mut t,
+            &mut unfound(),
+            [(s, BARE_LOCAL | s)],
+            &[],
+            &mut found,
+        )
         [for r in &found if r.inst == read => r.drop_only]
 
     it("an address made from a count holds no loan of what was counted"):

@@ -43,6 +43,23 @@ pub struct Addresses:
 pub fn no_addresses() -> Addresses:
     Addresses {}
 
+## The addresses of one body, found when first asked for: the solvers of a
+## pass share them while it leaves the body as it is.
+pub struct Shared:
+    found: *Addresses? = .None
+
+pub fn unfound() -> Shared:
+    Shared {}
+
+impl Shared:
+    pub fn of(&mut self, b: &Body, cx: *dyn OwnCx) -> *Addresses:
+        match self.found:
+            .Some(at) => return at
+            .None => pass
+        at := box(addresses(b, cx))
+        self.found = .Some(at)
+        at
+
 impl Addresses:
     pub fn is_address(&self, v: usize) -> bool:
         self.addr.get(v).unwrap_or(false)
@@ -214,7 +231,7 @@ fn made_from(
             out.push(s.value)
     false
 
-pub fn addresses(b: &Body, cx: *dyn OwnCx) -> Addresses:
+fn addresses(b: &Body, cx: *dyn OwnCx) -> Addresses:
     n := b.len()
     let mut t = Addresses {
         addr: List::filled(n, false),

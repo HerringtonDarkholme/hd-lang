@@ -23,6 +23,7 @@
 ##
 ## Cost: the backward walk over a bit a candidate; the links that meet each
 ## write; and a sweep a round over the candidates.
+use pkg.own.addresses.unfound
 use pkg.own.cx.{OwnCx, Pass}
 use pkg.own.derive_facts.{Facts, facts_of}
 use pkg.own.derive_source.{Source, Sources, Through, Walker, sources, walker}
@@ -300,12 +301,13 @@ impl Backward for Crossing:
 pub fn run(b: &mut Body, topo: &Topology, cx: *dyn OwnCx, pool: *mut Pool) -> Derived:
     constructors := rc_sources(b, cx)
     index_forwarded_reads(b, &constructors)
-    frame_uses := frame_reference_uses(b, topo, cx)
+    let mut at = unfound()
+    frame_uses := frame_reference_uses(b, topo, cx, &mut at)
     let mut f = facts_of(b, topo, cx, pool, &constructors)
     let mut root_uses: List[(u32, u32)] = []
     if f.l.any(fn(l): l.bit != NONE):
         let mut found: List[FrameUse] = []
-        roots(b, cx, &mut found)
+        roots(b, cx, &mut at, &mut found)
         for u in &found:
             # A use through raw addresses alone blocks no move.
             bit := f.l[usize(u.local)].bit

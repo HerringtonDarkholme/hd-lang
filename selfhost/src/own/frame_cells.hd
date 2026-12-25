@@ -5,7 +5,7 @@
 ##
 ## Cost: one pass to number the candidates, then the worklist of
 ## `pkg.own.reach`: O(candidates a fact holds * (instructions + reads)).
-use pkg.own.addresses.addresses
+use pkg.own.addresses.Shared
 use pkg.own.cx.OwnCx
 use pkg.own.frame.{FrameUse, Mark}
 use pkg.own.origins.{NOWHERE, Origins, origins_below}
@@ -253,6 +253,7 @@ pub fn cell_uses(
     topo: &Topology,
     cx: *dyn OwnCx,
     undecided: bool,
+    at: &mut Shared,
     uses: &mut List[FrameUse],
     marks: &mut List[Mark],
 ) -> void:
@@ -281,7 +282,7 @@ pub fn cell_uses(
                 lent_bits = lent_bits.with(t.bit[usize(*l)])
             .None => pass
     t.clear_facts(b)
-    t.at = addresses(b, cx)
+    t.at = at.of(b, cx)
     t.prepare(b, cx)
     t.solve(b, cx)
     kept := origins_below(t.cands.len()).without(&t.out)
