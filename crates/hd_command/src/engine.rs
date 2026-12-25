@@ -23,6 +23,8 @@ use hd_run::{HostSetup, Limits, RunEnd};
 
 pub(crate) use crate::node::{CaseRun, HostCase, PanicInfo, Snapshot};
 
+mod given;
+mod node_stage;
 #[cfg_attr(not(feature = "wasmtime"), path = "engine/no_wasmtime.rs")]
 mod wasmtime;
 #[cfg(feature = "wasmtime")]
@@ -249,6 +251,14 @@ impl Default for EngineKind {
 }
 
 impl EngineKind {
+    /// Its name on the command line (`--engine`).
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Node => "node",
+            Self::Wasmtime => "wasmtime",
+        }
+    }
+
     /// The stack a test worker thread needs, when the engine asks for one.
     pub(crate) fn worker_stack(self, level: OptLevel) -> Option<usize> {
         match self {
@@ -996,11 +1006,58 @@ impl Drop for NodeSession {
 pub(crate) fn native_key(epochs: bool) -> Result<hd_base::Hash128, String> {
     wasmtime::native_key(epochs)
 }
-/// The runner of the ported stages' programs, each its release image's path.
+/// Whether ported stages run in a Node process: this build has no
+/// Wasmtime. Their images are then their Wasm modules.
+pub(crate) const STAGES_ON_NODE: bool = wasmtime::UNAVAILABLE.is_some();
+
+/// The engine that runs the ported stages, for which they are built.
+pub(crate) const STAGE_ENGINE: EngineKind = if STAGES_ON_NODE {
+    EngineKind::Node
+} else {
+    EngineKind::Wasmtime
+};
+
+/// The runner of the ported stages' programs, each its image's path. `dir`
+/// is where the Node host's modules may be written.
 pub(crate) fn stage_runner(
-    stages: &[(crate::selfhost::Program, &std::path::Path)],
+    stages: &[(crate::selfhost::Program, &Path)],
+    dir: &Path,
 ) -> Result<std::sync::Arc<dyn hd_driver::selfhost::StageRunner>, String> {
+    if STAGES_ON_NODE {
+        return Ok(std::sync::Arc::new(node_stage::NodeStages::new(
+            stages,
+            dir,
+            node_stage::exit_unusable,
+        )));
+    }
     wasmtime::stage_runner(stages)
+}
+
+/// The key of what makes a stage's image from its Wasm.
+pub(crate) fn stage_image_key() -> Result<hd_base::Hash128, String> {
+    if STAGES_ON_NODE {
+        return Ok(hd_base::hash128(b"stage-wasm-v1"));
+    }
+    native_key(false)
+}
+
+/// The image of a stage's module, of key `key`. cost: one native compile,
+/// or on Node one copy.
+pub(crate) fn stage_image(wasm: &[u8], key: hd_base::Hash128) -> Result<Vec<u8>, String> {
+    if STAGES_ON_NODE {
+        return Ok(wasm.to_vec());
+    }
+    precompile(wasm).and_then(|native| hd_run::artifact::encode(native, wasm, key))
+}
+
+/// Whether `path`, which its key names, is the whole image of `key`. A
+/// module has no key inside: it is written elsewhere and renamed, so one
+/// that is there is whole.
+pub(crate) fn has_stage_image(path: &Path, key: hd_base::Hash128) -> bool {
+    if STAGES_ON_NODE {
+        return path.is_file();
+    }
+    hd_run::artifact::Native::open(path).is_ok_and(|image| image.key == key)
 }
 /// A plain run's release image: no epoch checks.
 pub(crate) fn precompile(wasm: &[u8]) -> Result<Vec<u8>, String> {

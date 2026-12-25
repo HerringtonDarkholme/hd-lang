@@ -18,6 +18,7 @@ build_stage selfhost check
 build_stage "$declines" front
 hd="${2:-}"
 if [[ -z "$hd" ]]; then
+  bash scripts/build-stages.sh
   cargo build --release --locked -p hd_command --no-default-features --features wasmtime
   # Kept apart: a default build writes the same path.
   cp target/release/hd target/hd-reduced

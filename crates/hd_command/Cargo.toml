@@ -62,6 +62,7 @@ hd_run = { workspace = true }
 hd_run_wasmtime = { workspace = true, optional = true }
 hd_sched = { workspace = true, features = ["threads"] }
 hd_resolve = { workspace = true }
+hd_stages = { workspace = true }
 hd_syntax = { workspace = true }
 # The global allocator under `work::Counting` (#1802 draft 07). Its `v2`
 # C library, as uv pins it: v3.3.2 crashes on x86 CPUs without POPCNT.
