@@ -4092,7 +4092,12 @@ impl Ck:
             open,
             name: self.names.text(item.name),
         }
+        reported := self.m.reports.len()
         let mut refs = arguments(self, c, &inputs, recv, args, n)?
+        # A rejected argument makes the call of a function an error value, so
+        # its context reports nothing more.
+        if c.owner == NONE && recv.is_none() && self.m.reports.len() != reported:
+            return .Ok(error_value(self, n))
         if c.owner != NONE && !sig.suspends:
             self.method_result(&sig.generics, &vars, ret, want)?
         if boxes:

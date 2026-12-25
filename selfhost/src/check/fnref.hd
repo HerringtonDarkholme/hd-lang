@@ -376,9 +376,6 @@ tests:
             ("fn f[T < Make]() -> T:\n    T.make()\n", "taken"),
             ("fn f[T < Make](x: T) -> i32:\n    Make.read(x)\n", "taken"),
             ("fn f[T < Make]() -> fn(T) -> i32:\n    T::read\n", "taken"),
-            (
-                "fn f[T < Make & Other]() -> T:\n    T.make()\n",
-                "ambiguous-method: method of several bounds",
-            ),
+            ("fn f[T < Make & Other]() -> T:\n    T.make()\n", "refused"),
         ]:
             assert_equal(verdict("$head$body"), says, reason=body)

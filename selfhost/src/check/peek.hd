@@ -96,7 +96,7 @@ fn step(ck: &mut Ck, n: usize, of: u32) -> Result[u32?, Declined]:
             let .Some(inner) = ck.ref_inner(t) else:
                 break
             t = inner
-        path := ck.field_path(t, ck.src.span_tokens(n)._1)?
+        path := ck.field_path(t, ck.src.span_tokens(n)._1, n)?
         return .Ok(.Some(path[path.len() - 1]._1))
     # An element of a list or a value of a map.
     whole := ck.ref_inner(of).unwrap_or(of)

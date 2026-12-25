@@ -144,6 +144,13 @@ tests:
             if says == "":
                 assert_equal(verdict(source), "taken", reason=body)
 
+    it("reports a placeholder outside a pipe once, though a call holds it"):
+        head := "fn add(x: i32, y: i32) -> string: \"\"\n\nfn run(f: fn(i32) -> string) -> i32: 1\n\n"
+        assert_equal(
+            errors("${head}fn f() -> i32:\n    run(add(_, 1))\n"),
+            "6 placeholder-outside-pipe: `_` stands for a pipe's value only in its step",
+        )
+
     it("checks a long chain of pipes in linear work"):
         linear(fn(n: usize) -> string:
             steps := [for _ in 0..n => " |> twice"].join("")
