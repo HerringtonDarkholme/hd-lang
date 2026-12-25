@@ -45,8 +45,9 @@ pub struct ClosureCode:
     pub shared: List[bool]
 
 pub trait Program:
-    ## Whether this is a release build, which copies ordinary functions
-    ## and remembers each copy.
+    ## Whether the build walks the whole program with summaries, as an
+    ## optimized one does in any profile: it copies ordinary functions and
+    ## remembers each copy.
     fn release(&self) -> bool
     ## Whether the pipeline holds `const_fold` (#1518): a copy whose only
     ## effect is one known result is copied as that result.

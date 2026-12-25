@@ -214,6 +214,8 @@ impl Env<'_> {
             "type" => self.type_facts(t.ty(r.u32())?, w)?,
             "item" => self.item_facts(t.def(r.u32())?, w)?,
             "call" => self.call_facts(&read_callee(r, t)?, w)?,
+            "guards" => w.u8(u8::from(self.returns_guard(t.def(r.u32())?))),
+            "may_write" => w.u8(u8::from(self.declared_write(&read_callee(r, t)?))),
             "effects" => self.effect_facts(&read_callee(r, t)?, w),
             "buffer" => self.write_def(self.run.known.buffer, w),
             "part" | "close" | "reveal" | "choice" | "directory" => {
@@ -303,7 +305,6 @@ impl Env<'_> {
         let of_signature =
             |on: fn(&(Vec<Ty>, bool, bool)) -> bool| signature.as_ref().is_some_and(on);
         w.u32(flags(&[
-            self.returns_guard(def),
             self.facts_factory(def),
             self.reads_fact(def),
             self.frees(def),
@@ -358,7 +359,6 @@ impl Env<'_> {
     }
 
     fn call_facts(&self, callee: &Callee, w: &mut Message<'_>) -> Option<()> {
-        w.u8(u8::from(self.declared_write(callee)));
         let (kind, k) = match self.call_memory(callee) {
             CallMemory::None => (0, 0),
             CallMemory::Allocate => (1, 0),

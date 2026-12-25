@@ -56,6 +56,8 @@ pub struct Build:
     bodies: *mut Map[u32, Kept[(*Hashed)?]]
     effects: *mut Map[((u32, u32, u32), (u32, u32, u32, u32)), Kept[EffectFacts]]
     callers: *mut Map[u32, Kept[u32]]
+    guards: *mut Map[u32, Kept[bool]]
+    writes: *mut Map[((u32, u32, u32), (u32, u32, u32, u32)), Kept[bool]]
     choices: *mut Map[(u32, u32, u32), Kept[Chosen?]]
     # A type closed, or with its opaque results opened alone.
     closed: *mut Map[(u32, bool), Kept[u32]]
@@ -68,10 +70,12 @@ pub struct Build:
     # Why the running job is declined: the first question with no answer yet.
     declined: *mut string
     pub known: *mut Known
-    pub release: bool
+    # Whether the build walks the whole program with summaries, as an
+    # optimized one does in any profile: the inliner copies ordinary functions.
+    pub whole: bool
     pub wasm64: bool
 
-pub fn new_build(asker: *mut dyn Asker, release: bool, wasm64: bool) -> Build:
+pub fn new_build(asker: *mut dyn Asker, whole: bool, wasm64: bool) -> Build:
     Build {
         pool: box(new_pool()),
         paths: box(Paths::new()),
@@ -85,6 +89,8 @@ pub fn new_build(asker: *mut dyn Asker, release: bool, wasm64: bool) -> Build:
         bodies: box({}),
         effects: box({}),
         callers: box({}),
+        guards: box({}),
+        writes: box({}),
         choices: box({}),
         closed: box({}),
         shares: box({}),
@@ -95,7 +101,7 @@ pub fn new_build(asker: *mut dyn Asker, release: bool, wasm64: bool) -> Build:
         reads: box(reads()),
         declined: box(""),
         known: box(Known {}),
-        release,
+        whole,
         wasm64,
     }
 
@@ -383,6 +389,35 @@ impl Build:
         let (mut r, note) = self.ask("effects", &tables, &words)
         found := read_effects(&mut r)
         self.keep(self.effects, key, found, &r, note, "effects the driver does not know")
+
+    ## Whether `def` gives back a guard of its caller's: one byte. It reads
+    ## `def`'s body, which no declaration of it does, so an edit there builds
+    ## again only the bodies that ask.
+    pub fn guards(&self, def: u32) -> bool:
+        match self.kept(self.guards, &def):
+            .Some(known) => return known
+            .None => pass
+        let mut tables = self.tables()
+        row := tables.def(&*self.paths, def)
+        let (mut r, note) = self.ask("guards", &tables, &[row])
+        found := r.u8() != 0
+        self.keep(self.guards, def, found, &r, note, "an item the driver does not know")
+
+    ## Whether `c`'s declaration lets it write memory its caller reaches: one
+    ## byte. It is asked apart from [`Build.call`] as [`Build.guards`] is
+    ## from [`Build.item`].
+    pub fn may_write(&self, c: &Callee) -> bool:
+        key := callee_key(c)
+        match self.kept(self.writes, &key):
+            .Some(known) => return known
+            .None => pass
+        let mut tables = self.tables()
+        let .Some(words) = self.callee_words(&mut tables, c) else:
+            self.decline("a callee with no wire form")
+            return true
+        let (mut r, note) = self.ask("may_write", &tables, &words)
+        found := r.u8() != 0
+        self.keep(self.writes, key, found, &r, note, "a callee the driver does not know")
 
     ## The one caller of `def`, or `NONE`.
     pub fn sole_caller(&self, def: u32) -> u32:

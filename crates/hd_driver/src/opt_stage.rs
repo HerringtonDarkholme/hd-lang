@@ -267,6 +267,7 @@ impl Env<'_> {
         let mut told = Told::default();
         let mut w = Message::new(&mut told);
         w.u8(u8::from(self.run.pool.target() == WasmTarget::Wasm64));
+        w.u8(u8::from(self.run.summarizes()));
         w.u8(u8::from(
             self.run.build_profile == hd_base::BuildProfile::Release,
         ));

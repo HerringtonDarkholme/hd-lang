@@ -117,24 +117,23 @@ pub fn read_type(r: &mut Reader, pool: &mut Pool, paths: &mut Paths, told: &mut 
             .None => pass
     out
 
-let GUARDS: u32 = 1
-let FACTORY: u32 = 2
-let READS_FACT: u32 = 4
-let FREES: u32 = 8
-let HANDLE: u32 = 16
-let LIST_EMPTY: u32 = 32
-let WALKS: u32 = 64
-let BUILDS: u32 = 128
-let DESCRIBES: u32 = 256
-let DERIVED: u32 = 512
-let COLD: u32 = 1024
-let FRESH: u32 = 2048
-let TRAIT_METHOD: u32 = 4096
-let SIGNED: u32 = 8192
-let SUSPENDS: u32 = 16384
-let HAS_ROW: u32 = 32768
-let ROW_PARAMS: u32 = 65536
-let IN_IMPL: u32 = 131072
+let FACTORY: u32 = 1
+let READS_FACT: u32 = 2
+let FREES: u32 = 4
+let HANDLE: u32 = 8
+let LIST_EMPTY: u32 = 16
+let WALKS: u32 = 32
+let BUILDS: u32 = 64
+let DESCRIBES: u32 = 128
+let DERIVED: u32 = 256
+let COLD: u32 = 512
+let FRESH: u32 = 1024
+let TRAIT_METHOD: u32 = 2048
+let SIGNED: u32 = 4096
+let SUSPENDS: u32 = 8192
+let HAS_ROW: u32 = 16384
+let ROW_PARAMS: u32 = 32768
+let IN_IMPL: u32 = 65536
 
 let HINTS: List[Hint] = [.Default, .Auto, .Always, .Never]
 
@@ -149,9 +148,6 @@ pub struct ItemFacts:
     pub scope: Scope = Scope {}
 
 impl ItemFacts:
-    pub fn guards(&self) -> bool:
-        self.flags & GUARDS != 0
-
     pub fn factory(&self) -> bool:
         self.flags & FACTORY != 0
 
@@ -211,7 +207,7 @@ impl ItemFacts:
 
 ## The facts that prove nothing: a function that stays a call.
 pub fn unknown_item() -> ItemFacts:
-    ItemFacts { flags: GUARDS | HANDLE | SUSPENDS | ROW_PARAMS }
+    ItemFacts { flags: HANDLE | SUSPENDS | ROW_PARAMS }
 
 ## After the intrinsic's name: the hint's place in [`HINTS`]; the count of
 ## the owning impl's or trait's parameters and the trait's arity, 0 without
@@ -238,7 +234,6 @@ pub fn read_item(r: &mut Reader, pool: &mut Pool, paths: &mut Paths, told: &mut 
     out
 
 pub struct CallFacts:
-    pub writes: bool = true
     pub memory: CallMemory = .None
     ## The item and arguments a trait call chosen as an impl runs.
     pub target: (u32, u32)? = .None
@@ -247,7 +242,6 @@ pub struct CallFacts:
 
 ## The target is a byte, then tables and its rows.
 pub fn read_call(r: &mut Reader, pool: &mut Pool, paths: &mut Paths, told: &mut Told) -> CallFacts:
-    writes := r.u8() != 0
     kind := r.u8()
     k := u32(r.u8())
     let memory: CallMemory = .None
@@ -268,7 +262,7 @@ pub fn read_call(r: &mut Reader, pool: &mut Pool, paths: &mut Paths, told: &mut 
                 def := t.def(r.u32()).unwrap_or(NONE)
                 target = .Some((def, t.list(r.u32()).unwrap_or(NONE)))
             .None => pass
-    CallFacts { writes, memory, target, retained: usize(r.u32()) }
+    CallFacts { memory, target, retained: usize(r.u32()) }
 
 ## What a call does by its callee's body and all it calls.
 pub struct EffectFacts:
