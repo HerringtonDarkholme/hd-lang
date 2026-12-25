@@ -242,6 +242,30 @@ tests:
 5 unknown-name: `nothing` is not defined""",
         )
 
+    it("hides no error that is independent of an unknown name"):
+        assert_equal(
+            errors(
+                """fn g(a: i32, b: string) -> i32: a
+
+fn f(n: i32) -> string:
+    let before: bool = n
+    x := gone + 1
+    let y: bool = n
+    g(x, n)
+    let z: string = x
+    let w: string = g(gone, "b")
+    n
+""",
+            ),
+            """4 type-mismatch: in binding: expected bool, found i32
+5 unknown-name: `gone` is not defined
+6 type-mismatch: in binding: expected bool, found i32
+7 type-mismatch: in argument: expected string, found i32
+9 type-mismatch: in binding: expected string, found i32
+9 unknown-name: `gone` is not defined
+10 type-mismatch: in result: expected string, found i32""",
+        )
+
     it("declines a name that may be declared where the port does not look"):
         assert_equal(errors("fn f[T](n: i32) -> i32:\n    a := T\n    n\n"), "")
         assert_equal(errors("fn f(n: i32) -> i32:\n    a := Union._0\n    n\n"), "")
