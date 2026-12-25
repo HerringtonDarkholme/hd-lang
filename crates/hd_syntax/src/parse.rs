@@ -220,10 +220,12 @@ pub fn parse(source: &[u8]) -> Parse {
     #[cfg(not(feature = "rust-syntax"))]
     {
         let text = core::str::from_utf8(source).unwrap_or_default();
-        let parser = PARSER
-            .get()
-            .expect("this build has no Rust parser: install the ported one before parsing");
-        parser(text).unwrap_or_else(|why| panic!("{why}"))
+        let parsed = PARSER.get().map_or_else(
+            || Err("this build has no Rust parser, and no ported one is installed".to_owned()),
+            |parser| parser(text),
+        );
+        // A parser that stops is a compiler bug, as a panic in the Rust one is.
+        parsed.unwrap_or_else(|why| panic!("{why}"))
     }
 }
 

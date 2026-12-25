@@ -142,6 +142,8 @@ fn given_image(program: Program) -> Result<(hd_base::Hash128, PathBuf), String> 
             return Err(refuse(format!("it is older than {}", path.display())));
         }
         if path.is_dir() {
+            // cost: one listing of each folder of `src`, 60 files in all, in a
+            // build without the Rust stages only.
             let entries =
                 std::fs::read_dir(&path).map_err(|e| format!("{}: {e}", path.display()))?;
             for entry in entries {
