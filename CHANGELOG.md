@@ -1,5 +1,452 @@
 # Changelog
 
+## v0.0.14 — 2026-12-25
+
+Changes since v0.0.13.
+
+### Breaking
+
+- Retired `module.rt.memory.grow.refused` (lang/10-modules.md).
+
+### [#3373](https://github.com/HerringtonDarkholme/hd-lang/issues/3373) Heap.pop: Floyd's descend-to-leaf sift, then measure a 4-ary layout
+
+- Heap.pop: Floyd's descend-to-leaf sift (`f89716570`).
+
+### [#3342](https://github.com/HerringtonDarkholme/hd-lang/issues/3342) Incremental builds: any declaration edit re-inlines and re-owns every body; a 37 KLOC release rebuild takes 4 s for an unused function
+
+- Skip intrinsic bodies when planning closure specialization (`c2e29693a`).
+
+### [#3377](https://github.com/HerringtonDarkholme/hd-lang/issues/3377) Fold constant key checks before linking both writers
+
+- Propagate local field values through flag checks (`047734260`).
+
+### [#3337](https://github.com/HerringtonDarkholme/hd-lang/issues/3337) Compiler: fact lookups in derived templates never fold in release, so one @rename links 50 KB
+
+- Select the regular writer for distinct renamed fields (`32afaf6ed`).
+
+### [#3378](https://github.com/HerringtonDarkholme/hd-lang/issues/3378) Fully unroll small loops with a proven constant trip count
+
+- Fold fully unrolled shared iterator scans on release flag copies (`cef866126`).
+
+### [#3382](https://github.com/HerringtonDarkholme/hd-lang/issues/3382) unknown-name: suggest the std import before an edit-distance guess
+
+- Suggest public std re-exports before spelling corrections (`65ebca9c3`).
+
+### [#3386](https://github.com/HerringtonDarkholme/hd-lang/issues/3386) Share string length tests and loads across literal equality chains
+
+- Share short string loads along literal equality chains (`1ff58ee77`).
+
+### Other changes
+
+- hd doc --std: label the printed path and name the entry page (`5c94b2a5e`).
+- Defer the inliner's outer lent query until a counted argument (`8a5b273d1`).
+- Merge codex/3342-intrinsics: incremental release edits skip intrinsic bodies and defer the lent query (#3342) (`18d96bfa4`).
+- Owned verifier: a local reference into caller-held storage ends no borrow (`f7cab3f1e`).
+- Reject duplicate static wire names in each derived serde view (`3ea8044e5`).
+- Carry literal strings across fact factories and record constructors (`b38d1cd0f`).
+- Prove overflow checks away from loop counters and length bounds (#3370) (`8322ff2d7`).
+- Tie the driver's list-length bound to std's room limit (`818a8391d`).
+- Separate static duplicate names from computed collisions in stage cases (`b54b0aa36`).
+- Price the #3375 verifier rule: it emits no code (`00822492a`).
+- hd doc --std: print the entry page with / on every host (`5f9b21894`).
+- Merge codex/3337-review: reject duplicate static wire names and fold literal fact constructors (#3337) (`1febe20dd`).
+- Emit: report a Prim word without an operator instead of panicking (`66e12dadf`).
+- Release the flag string table before rewriting the copy (`f086e7b71`).
+- Keep the concrete fact type through a constant indexed load (`6be8a9140`).
+- spec: split the cli.doc.std.json sentence under the 25-word limit (`2169032c4`).
+- Keep a nonregular child in the recursive flag fixture (`d01c61d8d`).
+- hd-writing-log: lane E5's three rows from the #3372 size probe (`fa2d8b49a`).
+- Merge codex/3377-fields: propagate local field values and literal string equality through flag checks (#3377) (`a3f6509f8`).
+- Merge codex/3337-finish: the regular writer for distinct renamed fields (#3337) (`b330e6bfc`).
+- Unroll unsigned countdowns across early returns (`740b11475`).
+- Merge main into lane/3375 for the Windows doc path fix (`5070bbc64`).
+- Stage tests: HD_STAGE_ONLY runs only the named cases (`e34a717d7`).
+- Merge lane/3370: prove overflow checks away from loop counters and length bounds (#3370) (`5ce80e1c0`).
+- Merge lane/3375: a local reference into caller-held storage ends no borrow in the owned verifier (#3375) (`e22a8976c`).
+- Check optimized template calls against the actual linked functions (`93d6d23d8`).
+- Merge codex/3378-countdown: fully unroll small constant-trip loops (#3378) (`e439e215c`).
+- Stage tests: a filtered run may start no Node host (`8532d7e6f`).
+- Borrow an element copy of a list a local owns (#3379) (`37c8ec0c0`).
+- Keep generated string decision arms in hd fixture files (`42810dd82`).
+- wasm64 step 1: the Wasm target as one build parameter, spec and front half (#3385) (`a15bf125d`).
+- Merge origin/main into lane/3385 (`6cee73b02`).
+- Merge codex/3382-import-advice: suggest public std re-exports before spelling corrections (#3382) (`8395022f9`).
+- Merge codex/3386-string-decisions: share short string loads along literal equality chains (#3386) (`0e2f5bee9`).
+- Self-host: the equivalence harness for ported stages (#3388) (`60890f131`).
+- Verifier: a frame write leaves an element of a buffer room as it was (`9bcffc486`).
+- Merge main into lane/3379 (`e1509f9da`).
+- Bless loop-list-cache: an element copy of a list a local owns borrows (`bee904386`).
+- Call a ported stage from the Rust driver through Wasmtime (#3389) (`7b3f160a7`).
+- Writing log: five rows from the #3379 verifier repro (`97b17129e`).
+- Check: `?` on a poisoned operand reports nothing more (`4f64ee6cd`).
+- Self-host: Unicode identifier and NFC tables in hd (#3387) (`196b4269c`).
+- Ported stage calls: in-memory input, reused call threads (#3389) (`e4e4645bf`).
+- Merge remote-tracking branch 'origin/main' into lane/3389 (`e8f98a72f`).
+- Merge lane/3379: an element copy of a list a local owns borrows the element (#3379) (`82eeb3517`).
+- Wasm64 back end: addresses take the target's class, the heap is a memory64 (#3385) (`b31234c79`).
+- Merge remote-tracking branch 'origin/main' into lane/3385 (`2660f8afe`).
+- Merge lane/3388: the self-host equivalence harness and Unicode tables (#3388, #3387) (`cd2222bc8`).
+- Ported stage failure stops at stage Parse, not a panic (#3389) (`f5d786af8`).
+- Self-host: the lexer (#3384 step 1) (`92b411c33`).
+- Merge remote-tracking branch 'origin/main' into lane/3388 (`a46e47508`).
+- Merge remote-tracking branch 'origin/main' into lane/3389 (`14ce1a2de`).
+- Parser: a line that begins with a binary operator names the line it continues (`93f5f2d54`).
+- Wasm64: contexts, loans, closures, host scalars and the runtime helpers a program reaches (#3385) (`703e913eb`).
+- Self-host lexer: std's UTF-8 check, and no ASCII rescan for NFC (#3384) (`a0bef84de`).
+- Merge lane/3389: a compiler stage written in hd, called through Wasmtime (#3389) (`72c0cce9e`).
+- Cleanup: README pins the current release; 20 branches and 15 GB swept (`7e6b075bd`).
+- Self-host: the parser, layout pass and green tree (#3384 step 2) (`8d43fd9f8`).
+- Self-host: skim and XXH3-128 (#3384 step 2) (`567e2a30e`).
+- Lent host references for native providers; the stage crosses @host (#3389) (`acadd8a9d`).
+- Merge remote-tracking branch 'origin/main' into lane/3389 (`c8462e50b`).
+- Self-host: pin stage0 to hd 0.0.13 and measure against it (#3384) (`d3e0873d4`).
+- Merge remote-tracking branch 'origin/main' into lane/3388 (`f3356f3a4`).
+- Merge lane/3388: the hd lexer, parser, green tree and skim (#3384 step 1) (`83c4d3d4f`).
+- Self-host: the formatter (#3384 step 2) (`c0dad6cb5`).
+- The real syntax stage: selfhost's `syntax-stage` lexes through lent lists (#3389) (`a33d220ed`).
+- Merge remote-tracking branch 'origin/main' into lane/3389 (`f2cfdc9eb`).
+- Merge remote-tracking branch 'origin/main' into lane/3388 (`b68dbef24`).
+- Wasm64: suspension, the task runtime, checked builds and trait values (#3385) (`38d7abb4e`).
+- The harness reads selfhost's host table; hd check through the lexer (#3389) (`bef18e7de`).
+- Merge remote-tracking branch 'origin/main' into lane/3385 (`8fda7f116`).
+- The lexer tests read their program from a .hd file (#3389) (`7dcaafcb2`).
+- Merge lane/3388: the hd formatter (#3384 step 2) (`d27e840ca`).
+- CLI: `--target wasm32|wasm64` and `[build] target` select the Wasm target (#3385) (`ca9016418`).
+- Self-host: interning, the type pool and entry-local tables (#3384 step 3b, milestone 1) (`8752bbb06`).
+- Merge remote-tracking branch 'origin/main' into lane/3384-check (`8bbd5c51e`).
+- c_tables: neither provider errs on the trait's lent references (#3389) (`47dfe3861`).
+- Wasm64: vector memory, lane indexes and mask counts use the address class (#3385) (`9c44269f9`).
+- Merge remote-tracking branch 'origin/main' into lane/3385 (`9ea5d4a1b`).
+- Self-host harness: build the check inputs in batches over one Reuse (#3384) (`d9ea9ec8f`).
+- Self-host: use resolution and module scopes (#3384 step 3a, milestone 1) (`4e9b07fe5`).
+- Merge remote-tracking branch 'origin/main' into lane/3384-resolve (`f1295d958`).
+- Self-host harness: build the resolve inputs in batches over one Reuse (#3384) (`665c5ad21`).
+- Parser: a `pub` field named by a keyword reports the reserved word (`d3ed5a6df`).
+- Checker: name an out-of-range literal by its written value (`06d0a60f6`).
+- Check: an index store at a poisoned key reports nothing more (`90a6f18d6`).
+- Self-host resolve: literal decoding (#3384 milestone 2, first part) (`25080ca20`).
+- Self-host: the unifier and its replay view (#3384 milestone 2) (`ad79a5d6f`).
+- Merge lane/3389: native references across @host, and the ported lexer as a driver stage (#3389) (`7e36ed1d0`).
+- Merge lane/3385: the wasm64 target behind --target (#3385) (`bd054a456`).
+- Merge lane/3384-check: the hd type pool, wire tables and unifier (#3384 step 3b, milestones 1-2) (`6c35b4b4d`).
+- Check: an out-of-range plain literal shows its unsigned value (`510cea4f1`).
+- Self-host: canonical goals; the check inputs go once read (#3384 milestone 3, part 1) (`737850677`).
+- Merge remote-tracking branch 'origin/main' into lane/3384-check (`7f06f3865`).
+- Self-host resolve: generic parameter scopes (#3384 milestone 2) (`b1bbc4b91`).
+- Self-host: impl head matching (#3384 milestone 3, part 2) (`1c24c681c`).
+- Merge remote-tracking branch 'origin/main' into lane/3384-resolve (`76ea39c39`).
+- Cache: the TIR content hash covers the whole owned section (`561bf7beb`).
+- Merge lane/3384-check: canonical goals and impl head matching in hd (#3384 step 3b, milestone 3 parts 1-2) (`9e64c1eec`).
+- Wasm64: threads, steps and async-mutex waiters use address words (#3385) (`a1fa8c462`).
+- Const evaluation: an explicit stack, and each named constant read once (`6d5bf4ca7`).
+- Merge lane/3384-resolve: use resolution and module scopes in hd (#3384 step 3a, milestone 1) (`9cd1d247d`).
+- Solver: a goal costs a body the same computed or reused (rule TS-5) (`107eaa3c7`).
+- Self-host: the trait solver and its replay view (#3384 milestone 3) (`138e2c98f`).
+- Merge remote-tracking branch 'origin/main' into lane/3384-check (`828116633`).
+- Wasm64: the allocator, cycle buffers, loan map and checked runtime use address words (#3385) (`2b1fac7af`).
+- Merge remote-tracking branch 'origin/main' into lane/3385 (`9d7a2e778`).
+- Merge lane/3384-check: the trait solver in hd (#3384 step 3b, milestone 3) (`228ec546b`).
+- Self-host harness: the stages run on Node unless the build has Wasmtime (`560f1d76e`).
+- Cleanup: design docs follow wasm64 and the solver fix; 4 worktrees swept (`28fb2696e`).
+- TIR builder and verifier: captures and cleanup suites cost their own work (`bfd80682f`).
+- Self-host: the TIR model, codec, builder, verifier and text form (#3384 milestone 5) (`f45813b96`).
+- Merge remote-tracking branch 'origin/main' into lane/3384-check (`fa1c23c64`).
+- A move of an uncounted value ends no borrow (`0990f03fe`).
+- Variance: a local trait's marker is read from its own parameters (`1e0f56ecd`).
+- Wasm64: threads run on Node; the shared heap declares 16 GiB (#3385) (`7ccda3440`).
+- Self-host: hd_resolve's headers, items, interface and diagnostics in hd (`83153cafd`).
+- Merge main into lane/3384-resolve (`cc77ef81d`).
+- Self-host harness: compare a stage's output as it is printed (`eb3f28159`).
+- Wasm64: a stage case runs std's runtime words; the switch-work bound counts the arms (#3385) (`c3beecd64`).
+- Merge lane/3384-check: the TIR model, codec, builder and verifier in hd (#3384 step 3b, milestone 5) (`20fb295dd`).
+- Merge remote-tracking branch origin/main into lane/3384-node (`005f139a8`).
+- Self-host: the hd parser runs in the compiler (HD_SELFHOST=syntax) (`5ca017f90`).
+- Self-host: loan placement, place rooting and the read-mark verifier (#3384 milestone 6) (`5bb0cec09`).
+- Merge lane/3384-node into lane/3384-check: the Node harness and the parser plug (`950d30fd3`).
+- Self-host: a raw pointer's memory is not its value's place (#3384 milestone 6) (`2c00170da`).
+- Self-host: the stage tests expect the ported parser's tree (`919b54750`).
+- Merge lane/3384-resolve into lane/3384-check (`3a09cbc01`).
+- Merge lane/3384-node into lane/3384-check (`2440b2f69`).
+- Verify ownership: a way out that releases a local is one of its ends (`90e2666eb`).
+- Interface reads: a definition with no module asks the world nothing (`7ef068201`).
+- Wasm64: uncalled, handle and row-adapter slots pass addresses as addresses (#3385) (`5032a34bf`).
+- Verify ownership: a way out that releases a local is one of its ends (`14fb6c86c`).
+- Ownership: more ways to return past a borrowed view (`487f01c89`).
+- Ownership case: the view keeps a count of its own (`067deed0b`).
+- Price of the return-past-a-view fix (`3bc8d1226`).
+- Merge lane/return-past-view into lane/3384-check (`ec54a22d9`).
+- Merge lane/3384-node: stage comparisons on Node, and the hd parser in the compiler (#3384) (`58571f02d`).
+- Merge remote-tracking branch 'origin/main' into lane/return-past-view (`eed90fddb`).
+- Self-host: the first function bodies checked in hd (#3384 milestone 6a) (`6b6779fe7`).
+- Verifier: a hoisted room pointer still names the list it was read from (`2eb198a33`).
+- Self-host check: calls, casts, floats and annotated bindings (#3384 milestone 6a) (`68ef9979f`).
+- REPL: a later input may hold a template or a default of an earlier trait (`05bb2986a`).
+- Self-host: hd_resolve's port runs in the compiler (#3384 step 3a) (`9790a516b`).
+- Verifier: a hoisted room pointer still names the list it was read from (`3393d8a96`).
+- hd writing log: the second check slice of the port (`d0cc467ae`).
+- Merge main into lane/3384-resolve (`ff102dbb6`).
+- Merge the resolve plug (lane/3384-resolve) into lane/3384-check (`44ba8cc8d`).
+- Merge lane/return-past-view: an early return keeps the count of a view it releases (#3384) (`3a1bb0e1d`).
+- Merge main into lane/3384-resolve (`484828b55`).
+- Merge lane/borrow-through-load: the verifier follows a hoisted room pointer to its list (#3384) (`1bba09182`).
+- WIP: a byte list's limit, not usize, bounds Cursor and MemoryFs writes (#3385) (`4a604aa89`).
+- WIP: self-host: the hd checker's bodies run in the compiler (HD_SELFHOST=check, #3384 milestone 6a) (`e81d9ca38`).
+- Const evaluation: a natural type's step gives its answer as a value (`2d82a018f`).
+- Merge main into lane/3384-resolve (`fd54060ae`).
+- Driver: a failed import in another module explains the unknown types here (`808590042`).
+- Merge remote-tracking branch 'origin/lane/3384-resolve' into lane/3384-check (`d27cf9cc2`).
+- Merge remote-tracking branch 'origin/main' into lane/3384-check (`09ded3bc0`).
+- Resolve trace: the documentation section is named in full (`3efd911d1`).
+- Merge branch 'lane/poison-invariant' into lane/3384-check (`2528f1478`).
+- Self-host: HD_SELFHOST=check, the check stage's frame and its counts (#3384 milestone 6a) (`9c3ee15e7`).
+- CI scope fixtures: the resolve trace's `docs` column names no path (`35ee77605`).
+- Top-level bindings take their types when inference ends (`1e2a32c14`).
+- Revert "CI scope fixtures: the resolve trace's `docs` column names no path" (`c8d41ff6b`).
+- Merge the resolve lane's trace rename into lane/3384-check (`fa6895b90`).
+- Self-host check: omitted result types, and `if` as a value (#3384 milestone 6b) (`d244c7ee2`).
+- Self-host check: structs, enums, tuples, optionals and typed globals (#3384 milestone 7) (`39bb60acd`).
+- Self-host: the parser and the resolver run as one program (#3384) (`de3d7942c`).
+- Merge lane/poison-invariant: a failed import explains the unknown types in the modules that use it (#3384) (`c7e194705`).
+- Merge remote-tracking branch 'origin/main' into lane/3385 (`e6dd33f4d`).
+- Self-host check: methods, generic bodies, moves and stores into places (#3384 milestones 6b, 7) (`312cba1b9`).
+- Self-host check: `match` (#3384 milestone 7) (`782c9d1e2`).
+- Header rules hold for the items of a tests: block (`8ce5a59d3`).
+- BREAKING: tests: blocks now report header errors (`4dfe7d8ee`).
+- Self-host check: newtypes, paths, written type arguments and methods of primitives (#3384 milestones 6b, 7) (`094da4996`).
+- Merge lane/3384-resolve: the hd resolver runs in the compiler with HD_SELFHOST=resolve (#3384) (`64ba0b797`).
+- Merge remote-tracking branch 'origin/main' into lane/3384-check (`ff5a7b5b1`).
+- Merge main into lane/3384-resolve (`5c3fa5d5f`).
+- Self-host check: `e?`, `&e` and `&mut e` (#3384 milestone 7) (`65c8bb794`).
+- Self-host check: a match's rows are split once, and fields are found by name (`af766e882`).
+- Std limits, a thread's page table and the shared owner table fit a 64-bit heap (#3385) (`3bef279a7`).
+- Wasm64: the release of an owned local tests its address as an address (#3385) (`7c2f914d8`).
+- Self-host check: no search of a body's literals or a type's methods per use (`f7d807224`).
+- Self-host resolve: format state.hd (`293c2d181`).
+- Front stage: a file's text is asked for by its module (`26c219d34`).
+- Self-host check: a body's type parameters are lent to each written type (`e2fc8c5b2`).
+- Selfhost test: the module cycle is an hd file (`4b9bb1c1a`).
+- Self-host check: bounds are proved by the hd trait solver (`83b51e3db`).
+- Test: read std's shared heap pages as numbers, not as hd source (#3385) (`38f240e80`).
+- Self-host check: methods of traits, through a bound and on a type (`62f160881`).
+- Merge lane/3384-check into lane/3384-resolve (`bfbceaaf7`).
+- Wasm64: a C provider's addresses, lengths and `usize`s are 64-bit (#3385) (`6e27fb78c`).
+- Self-host check: a match takes no more work than Rust hd gives it (`066902c1f`).
+- Self-host check: the rules of a body that the port did not know (`a7df41a6a`).
+- Merge lane/3384-resolve-check-merge: the front stage gives the checker its unit (`a3363193c`).
+- Std: the room limit is a function, so a REPL session reads its value (#3385) (`8f0a4f2d8`).
+- REPL: a runtime constant that a later input reads first has its value (#3385) (`4cdaa721d`).
+- Interfaces: a function with an unknown crossing marker is read back (`f5351258c`).
+- Self-host harness: the hd checker's bodies counted for each part of the corpus (`d87b319f4`).
+- Shared heap: a new heap's real start cost, and a threaded C provider on Wasm64 (#3385) (`2d399e06d`).
+- Merge lane/3384-resolve: the parser and name resolution run as one hd program (#3384) (`d4c93f3bb`).
+- Selfhost test: a match at the work limit is the ported checker's (`37c9f7863`).
+- Merge remote-tracking branch 'origin/main' into lane/3384-check-budget (`0fce773af`).
+- Front stage: a module for the Rust checks comes from hd (#3384) (`454dc073f`).
+- Merge main into lane/3384-resolve (`9981402ee`).
+- Selfhost: the select pass and the loop nest in hd (#3384) (`ba3591583`).
+- Selfhost mono: constants, lanes, body plans and type depths (`a8b7426d6`).
+- Self-host inline: dead code, unused results and the body copy (`53ccd85b6`).
+- Selfhost test: the match at the work limit is made from an hd file (`c88aca26c`).
+- Merge the trait solver's use into lane/3384-check, with what it accepted wrongly (`380899937`).
+- Selfhost mono: instance keys, the instance table, instantiation, rows and effects (`d7f44f79b`).
+- Self-host inline: the body copy and local closures (`dda5a9103`).
+- Selfhost mono: known values and constant folds (`8f50a5682`).
+- Self-host inline: argument facts, site constants and the copy stack (`f98dd600e`).
+- Selfhost: control, prove and unroll in hd (#3384) (`77ac5a03b`).
+- Merge lane/3384-mono: instantiation and constant folds for the inliner (`d0e778463`).
+- Selfhost mono: annotation fact origins (`a95b57e41`).
+- Test builds: one set of features, so an edit compiles each crate once (`cb23f9222`).
+- Merge lane/3384-resolve: the hd resolver gives each module to the checker, and a false unknown-name is gone (#3384) (`a27bb2eaa`).
+- Self-host inline: which copies a call may take (`cb3e01aa8`).
+- Merge main into lane/3384-one-feature-set (`1e051aa0f`).
+- Merge main into lane/3385 (`612b1516e`).
+- CI: Windows host tests no longer wait for a macOS machine (`7ab7d2568`).
+- The one feature set is a crate of its own, hd_features (`d3253307f`).
+- Selfhost test: the match at the work limit has a public main (`55c84a247`).
+- Selfhost: tag_map, sroa, known_ctor and clone_copy in hd (#3384) (`9a1b98be5`).
+- Self-host inline: replay four passes on the recorded runs (`cb19a87d8`).
+- Selfhost check: list and map literals build through std's builder traits (`e8ee50246`).
+- CI: nothing retries a macOS job (`3ff134af7`).
+- Selfhost check: the checker's state is open to its other files (`c1035ac1a`).
+- Pass recorder: the Rust passes' inputs, answers and outputs, for the hd ports to replay (#3384) (`eb93db698`).
+- Merge lane/3384-check-rows: the checker's parts are public to its other files (#3384) (`9125cee09`).
+- Selfhost mono: the program's queries, type names, layout hashes and call targets (`b00fe9a74`).
+- Selfhost check: the region solver and its loan sets (`00843425c`).
+- Selfhost: known_variant in hd (#3384) (`b49e08abd`).
+- Self-host inline: the flag solver, and tests of the copy decisions (`0cb3f0c1d`).
+- Merge lane/3384-pass-recorder: the recorder, its reader and runner (`f6486bd90`).
+- Merge lane/3384-pass-recorder: the recorder, its hd reader and the replay runner (#3384) (`46b6e0fba`).
+- Merge lane/3384-pass-recorder into lane/3384-opt: recorded passes replay through the optimizer's ports (`23508db50`).
+- Selfhost check: the lifetime slots of a type and a call's dependence signature (#3384) (`21e022a96`).
+- Selfhost check: a module's top-level statements are its `Init` body (`2ac3730ba`).
+- Selfhost mono: collection (`a70edc516`).
+- Selfhost: ten release passes give Rust's body on every recording (#3384) (`812c14719`).
+- Selfhost check: a top-level list of references is left to Rust for now (`5fc3e2e76`).
+- Merge main into lane/3384-check: the front stage's module goal beside the check stage's bodies (`b995eaf43`).
+- Self-host inline: the inliner's driver (`5d7a5666c`).
+- Selfhost test: the bodies left out of the comparison are named, and so are the modules no input reaches (`e222fd829`).
+- Merge lane/3384-mono: collection and call targets (`68ca6d034`).
+- Merge lane/3384-check-rows: the checker's parts are public to its other files (`894645b6c`).
+- Selfhost check: a function that assigns a binding stays with Rust's check (`47ea86a7e`).
+- Selfhost check: the constraints of a body's references and its conflicts (#3384) (`ba9b94bd6`).
+- Merge lane/3384-check-budget into lane/3384-check-loans (#3384) (`b82ee787f`).
+- Selfhost check: requirement rows, providers and trait value references (#3384) (`8a0616036`).
+- Selfhost check: a trait's method is compared as `sig_differs` does (`dcc9580f1`).
+- Merge lane/3384-check-budget into lane/3384-check-rows (#3384) (`937a8c46b`).
+- Merge lane/3385: wasm64 memory past 4 GiB, the shared heap fix, and Windows CI apart from macOS (#3385) (`64ad3f542`).
+- Pass recordings hold the inliner, and each variant of an input (#3384) (`05bd70a18`).
+- Selfhost check: a checked body carries its least row (#3384) (`3c5a9cbac`).
+- Selfhost: loads of static data resolve in hd (#3384) (`42ec4bdc6`).
+- A build can leave out the Rust parser and resolver (#3384) (`cf8781cd2`).
+- Self-host inline: whole-program scans and flag folds (`47cbc8ca1`).
+- Merge lane/3384-pass-recorder: inline_calls recordings (`80c769f84`).
+- Merge lane/3384-opt: the optimizer passes the inliner runs, static data included (`65f075c53`).
+- Self-host resolver: encode_docs has one doc comment (`f1a0331b0`).
+- CI scope check: an input that the selfhost harness names is no input of the driver's own tests (`58d3cea9b`).
+- Selfhost check: the compiler takes a module's `Init` body from the stage (`cc400cc28`).
+- Selfhost layout: SIMD legalization, count shims and type facts (`de2daac67`).
+- Selfhost: the pipelines, the step table and the body plans in hd (#3384) (`794fd1516`).
+- Merge lane/3384-inline into lane/3384-opt: the inliner the specializers run (`dac951e2d`).
+- Reduced build: the costs and the missing parser are stated (`02d38204e`).
+- Merge main into lane/3384-check: wasm64 memory past 4 GiB (#3385) (`050a7f7fe`).
+- Merge lane/3384-check-budget into lane/3384-check-module (#3384) (`f1c5986f7`).
+- Merge lane/3384-mono into lane/3384-opt: instances and origins the specializers use (`0f8d23db0`).
+- Reduced build: the listing cost names the right count (`2ae3a018c`).
+- Merge lane/3384-check-rows: requirement rows, providers and trait value references (#3384) (`b3d20c9bd`).
+- Selfhost mono: item and function templates, and the program a recording answers (`f4d8fbb1b`).
+- Merge lane/3384-check-module: a module's initialization and its method conformance (#3384) (`94f7b2e12`).
+- Selfhost check: a body may keep, return and store local references (#3384) (`2d45e651d`).
+- Selfhost mono: replays of instantiation, effects and collection (`b695ac676`).
+- Self-host own: argument promotion and the write index (`ee61b8afc`).
+- Merge lane/3384-one-feature-set: an edit compiles each crate once for every test build (#3384) (`d540080d2`).
+- Merge lane/3384-check-rows into lane/3384-check-module (#3384) (`5f41b1029`).
+- The structure and fact specializers and constant vectors in hd (#3384) (`8577013b7`).
+- Merge lane/3384-inline into lane/3384-opt (`b44c0476a`).
+- Merge lane/3384-mono into lane/3384-opt (`e71a47e92`).
+- Selfhost check: bang calls, cold calls and join (#3384) (`81b4f9100`).
+- Pass recordings hold instantiation, effects, plans and the folds the inliner runs (#3384) (`b66e77538`).
+- Reduced build: a parser that fails is an internal error, not a panic (`6ce9f534e`).
+- Selfhost check: string interpolation, format specs and string escapes (#3384) (`58a698f08`).
+- Merge main into lane/3384-skip-rust (`e85f385b1`).
+- Merge main into lane/3384-pass-recorder (`cb8bb789a`).
+- Selfhost check: a trait's default methods are checked over its `Self` (`8bccbdb93`).
+- Diagnostic::internal_error: the row DiagBuf makes of a compiler bug (`872f11b3d`).
+- Selfhost mono: opaque results, closed types, and tests of collection (`07dab93bd`).
+- Selfhost check: varargs, race! and the list form of join (#3384) (`d0bf60916`).
+- Selfhost check: an enum's shared constructor data is part of `Init` (`c64de7d33`).
+- Full copies move into their destination's room in hd (#3384) (`695140e1d`).
+- Merge lane/3384-pass-recorder: instantiation, effects and folds recorded (#3384) (`9b212a781`).
+- Self-host inliner: static data, initializers, readers, and the replay (`ee14e34a3`).
+- Merge lane/3384-check-budget into lane/3384-check-loans (#3384) (`7b5911cc9`).
+- Selfhost layout: layouts from a program's declarations, tested (`3d5adf932`).
+- Selfhost layout: a closure environment's payload (`96fd34d2f`).
+- Selfhost mono: the lending test of `hd_mono`, ported (`0bd5517bc`).
+- Merge lane/3384-check-module into lane/3384-check-loans (#3384) (`75686c336`).
+- Selfhost mono: collection tests of release glue and supertrait tables (`700b25161`).
+- Selfhost check: the bodies of default values (`76dbd0d31`).
+- WIP: closures and calls of function values (`019d20cca`).
+- Merge lane/3384-check-loans: what a suspension holds follows from its slots (#3384) (`c7e9c021c`).
+- Self-host inliner: price before asking whether a body copies (`f3e067e39`).
+- Merge lane/3384-check-rows into lane/3384-check-loans (#3384) (`40980af4c`).
+- The check stage hands back the bodies of default values (`e32c6e920`).
+- Selfhost layout: one `env_mem`, the emission lane's (`30abfc0d3`).
+- The cleanup of copies and instances runs in hd (#3384) (`d20c89794`).
+- Merge lane/3384-check-loans: module initialization, and local references beside suspensions (#3384) (`199ab18b5`).
+- Merge lane/3384-check: the hd checker runs inside the compiler (#3384) (`0d89540e8`).
+- Merge lane/3384-check into lane/3384-skip-rust (#3384) (`368c380d7`).
+- Merge lane/3384-mono; self-host inliner: fold a flag's body, on E33's recorded program (`04b014c67`).
+- Selfhost mono: instantiation gives Rust's bodies on every recording (`3ef0ee7fc`).
+- Merge lane/3384-check-loans: the region solver and interpolation under the module-level checks (`13925950f`).
+- Selfhost mono: tests of closed types (`eaf551e4a`).
+- Merge lane/3384-check-loans: string interpolation and the merged module and row checks (#3384) (`a093c1c0f`).
+- Merge lane/3384-check-loans; closures and calls of function values (#3384) (`59a45701d`).
+- Self-host inliner: replay the splice, a body's own literals and list lengths (`60c8b616b`).
+- Byte appends and call effects are proved in hd (#3384) (`6040a83c6`).
+- Selfhost check: the bodies that `@error` generates (`5f61d62c8`).
+- Selfhost check: a pattern borrows a payload that moves (#3384) (`5e27d4d7c`).
+- Self-host: the ownership passes up to place moves (#3384) (`210a599a1`).
+- Selfhost check: a call through a bound gives the caller's lifetimes (#3384) (`b8e07b3eb`).
+- Selfhost check: calls of functions with attributes, and a caller's record inside a tracked function (#3384) (`cf9c07123`).
+- Merge 210a599a15 (lane/3384-own): the ownership passes ported so far (`eb6cbca67`).
+- Merge lane/3384-opt; self-host inliner: fold a flag's fact lookups (`355f86d96`).
+- Merge lane/3384-inline into lane/3384-opt; eight more optimizer passes replay (#3384) (`e0ad0c54c`).
+- Merge lane/3384-check-rows into lane/3384-check-loans: closures (#3384) (`b79db84e9`).
+- Selfhost check: the forwarding methods of `impl T for S by field` (`535e77bf9`).
+- Merge main into lane/3384-skip-rust (#3384) (`b8129a6e4`).
+- Self-host inliner: the rest of hd_opt::inline's unit tests (`012a33277`).
+- Merge lane/3384-check-rows: closures and function values, now with those that suspend, and trailing blocks (#3384) (`cb9811dfd`).
+- Selfhost check: the facts of a function (`70f682d21`).
+- Self-host inliner: tests of the splice, captured variables and unread chains (`8ac0d87d7`).
+- Selfhost check: functions and methods as values (#3384) (`065fbe174`).
+- Selfhost check: a walker's hook may ask more of its member (`18f518a77`).
+- Self-host: what the derivation of drops reads of a body (#3384) (`66f11e488`).
+- Selfhost check: the bodies come back in source order (#3384) (`8479454d9`).
+- Merge lane/3384-check-module: enum shared data, default values and the bodies of `@error` (#3384) (`f1760b196`).
+- Selfhost own: drop flags and drop elaboration (#3384) (`0a29602b2`).
+- Merge 66f11e4881 (lane/3384-own): the files derive reads (`f617e2a71`).
+- Merge lane/3384-check-bang into lane/3384-check-loans: suspension and attributes, with row adapters (#3384) (`8516b2a93`).
+- Self-host inliner: the budget counts the words a body reaches, and a kept copy holds no others (`a7ce12600`).
+- Merge lane/3384-skip-rust: a build can leave out the Rust parser and resolver (#3384) (`a0d6aa16c`).
+- Merge lane/3384-opt into lane/3384-opt-stage: the optimizer passes in hd (#3384) (`7e81d8e5d`).
+- Merge lane/3384-check-bang: suspending closures, trailing blocks and attributed calls; function values join at the union of their rows (#3384) (`10e5033a7`).
+- Merge lane/3384-opt (e0ad0c54cb): the cleanup asks its own questions for the initializer fold (`481ce9661`).
+- Selfhost mono: collection, host boundary and crossing dispatcher tests (#3384) (`9e82c7089`).
+- The loop proofs are tested form by form, and one entry runs the optimizer in order (#3384) (`be1cb5fde`).
+- Selfhost check: stores of local references, and tests of each borrow rule (#3384) (`b86303c4d`).
+- Merge lane/3384-check-module: forwarding methods, facts and walker hooks; suspension tested by its spec rules (#3384) (`be5c0ffb1`).
+- Known-variant folds, constant returns and proved fact lookups have tests for each form (#3384) (`8d7c31851`).
+- Merge lane/3384-pass-recorder: ownership passes in hd, replayed from recordings (#3384) (`349729946`).
+- Merge lane/3384-check-rows: functions and methods as values, and function values that join at the union of their rows (#3384) (`3772f6f0e`).
+- Selfhost own: the move pass (#3384) (`913394e84`).
+- Self-host: one program runs the optimizer's cleanup of a body on the driver's answers (#3384) (`42e4c419c`).
+- Merge lane/3384-opt: one entry runs the optimizer in order (#3384) (`a37b9dbfd`).
+- Self-host optimizer entry: the pool is shared, as its cleanup takes it (#3384) (`ec277dfd6`).
+- Merge main into lane/3384-opt (#3384) (`43ff79059`).
+- Selfhost check: a cause is lent from the error, and tests of what `@error` and facts make (`6078d754d`).
+- Selfhost own: the counts of results that copy borrowed bits (#3384) (`448e8cafe`).
+- Merge main into lane/3384-check (#3384) (`5f268b7f8`).
+- Inliner in hd: test that inlined programs do what they did; keep an unsolved flag a call (#3384) (`4a42b8520`).
+- Pre-commit: a merge that only brings in main's Rust is not linted again (`3022011fe`).
+- A ported optimizer stage takes the cleanup of inlined copies and instances (#3384) (`55bb2b43f`).
+- Merge lane/3384-check-bang: local references, bang calls, interpolation and trait defaults (#3384) (`9257e98f4`).
+- Say what the inliner's behaviour test leaves out (#3384) (`5e323bf40`).
+- Selfhost check: loops, ranges, indexes, and goals with open types (#3384) (`b3c120211`).
+- Selfhost check: operators through their traits (#3384) (`f29fbde8d`).
+- Self-host moves and result counts: long borrow and donor chains are linear (#3384) (`b0a08fd99`).
+- Merge main into lane/3384-inline (#3384) (`d6c38e6a4`).
+- Merge lane/3384-opt into lane/3384-inline (#3384) (`939e135f5`).
+- Merge lane/3384-check-loans: stores of local references, borrowed payloads and lifetimes through a bound (#3384) (`e0b43ddd6`).
+- Merge lane/3384-opt and main into lane/3384-opt-stage (#3384) (`5f3f52073`).
+- Writing log: one copy of each row after the merge (#3384) (`3a3eae705`).
+- Merge lane/3384-own-elab: every ownership pass written so far, beside the optimizer (#3384) (`1ba7eb57c`).
+- Self-host owned verifier: every owned value has one consumer or one drop on each path (#3384) (`81ff56c12`).
+- Selfhost resolve: an interface read from bytes lists no derive template as an implementation (`760cf0591`).
+- Self-host ownership: old values and boundary counts are written as statements (#3384) (`835abbb96`).
+- Merge lane/3384-check-budget: loops, ranges, indexes, operators through traits, named and default arguments, and what a body has beside it (#3384) (`f38b0bcf7`).
+- Self-host: the owned verifier judges what the ownership passes give (#3384) (`3424c540f`).
+- Merge lane/3384-check-module: derive templates are no implementations, the cause of an `@error` type, and tests of its generated bodies (#3384) (`89de68b4f`).
+- Self-host optimizer stage: a job names the notes of the answers it used (#3384) (`19ef387b0`).
+- Self-host owned verifier: modes and rows, the elaborated body, closed instances, raw access after a drop (#3384) (`7059a50a4`).
+- The optimizer's stage: kept answers' reads are recorded, and results verified by the right rule (#3384) (`b6251012e`).
+- Merge lane/3384-opt: the optimizer, inliner, layout and mono passes in hd (#3384) (`fbc75dd2b`).
+- Self-host owned verifier: no read of an emptied place (#3384) (`236d027b4`).
+- Known-null in hd: unneeded drops, the exit set, empty stores, cancel releases (#3384) (`cfae8eae7`).
+- Merge main into lane/3384-own-elab: the optimizer, inliner, layout and mono passes in hd (#3384) (`2a7ffc425`).
+- Merge lane/3384-inline: the inliner in hd, tested on random programs (#3384) (`9406455e5`).
+- The borrow derivation's facts and source walk in hd (#3384) (`89e1876ea`).
+- Merge main into lane/3384-opt-stage (#3384) (`65c61d7d8`).
+- Merge main into lane/3384-own-elab: the inliner in hd (#3384) (`29309a368`).
+- The stage's generated programs name their functions links (#3384) (`9de3c1b03`).
+- The borrow derivation in hd: write index, solve, joins and edits (#3384) (`c78e665c9`).
+- Merge lane/3384-check-bang: operators, loops, bang calls and error reports in the hd checker (#3384) (`68e413573`).
+- A failure of the optimizer's stage is a reported compiler bug, not a panic (#3384) (`70a5f177f`).
+- Merge lane/3384-opt-stage: the optimizer's cleanup runs in hd behind HD_SELFHOST=opt (#3384) (`369407d04`).
+- Merge main into lane/3384-opt-stage (#3384) (`f155542a4`).
+- Merge lane/3384-own-elab: the ownership passes and the owned verifier in hd (#3384) (`9c45b15ed`).
+- Merge lane/3384-opt-stage: the optimizer's cleanup runs in hd behind HD_SELFHOST=opt (#3384) (`d8ffcb230`).
+- Two doc comments stand on their own functions again (#3384) (`bc2c13695`).
+- BREAKING: v0.0.14's entries move under their version (`9e2188ca8`).
+
 ## v0.0.13 — 2026-12-23
 
 Changes since v0.0.12.

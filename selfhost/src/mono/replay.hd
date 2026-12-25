@@ -2,7 +2,7 @@
 use pkg.mono.collect.{Roots, collect}
 use pkg.mono.effects.scanner
 use pkg.mono.env.{Planner, ProgramEnv}
-use pkg.mono.folds.{fold, specialize}
+use pkg.mono.folds.{collapse, collapse_quiet, fold, specialize}
 use pkg.mono.instance.{close_body, instantiate}
 use pkg.mono.lanes.Shape
 use pkg.mono.recorded.recorded
@@ -20,6 +20,8 @@ pub fn port(name: string) -> Port?:
         "fold" => .Some(folded)
         "specialize" => .Some(specialized)
         "specialize_defaults" => .Some(specialized_defaults)
+        "collapse" => .Some(collapsed)
+        "collapse_quiet" => .Some(collapsed_quiet)
         "instantiate" => .Some(instantiated)
         "close_body" => .Some(closed)
         "effects" => .Some(scanned)
@@ -59,6 +61,17 @@ fn specialized_defaults(r: &mut Recording, b: &mut Body) -> Result[List[u32], st
         let value: Value = if row.word() == 0: .Scalar(row.wide()) else: .Variant(row.word())
         values.push((at, value))
     .Ok(replace(b, specialize(b, &values, r.width == 64)))
+
+fn collapsed(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
+    .Ok(replace(b, collapse(b, r.width == 64)))
+
+fn collapsed_quiet(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
+    a := r.answers
+    quiet := fn(at: usize) -> bool:
+        let mut q = question("quiet")
+        q.word(word(at))
+        a.ask(&q).flag()
+    .Ok(replace(b, collapse_quiet(b, quiet, r.width == 64)))
 
 # What collection's own selection chose for a bound call.
 fn pick(a: *mut Answers, trait_: u32, self_ty: u32, targs: u32) -> Chosen?:

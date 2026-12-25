@@ -1,0 +1,56 @@
+## Bodies that write through an address into a string's memory.
+use pkg.own.cx.OwnCx
+use pkg.own.draft.{TEXT, draft, table}
+use pkg.tir.body.{Body, READ_BORROW}
+
+## A callee that gives the address of its argument's memory, and one that
+## writes through its argument. An address has type 0.
+pub let VIEW: u32 = 20
+pub let POKE: u32 = 21
+
+pub fn raw_facts() -> *dyn OwnCx:
+    let mut cx = table()
+    cx.views = [VIEW]
+    cx.pokes = [POKE]
+    box(cx)
+
+## `s := make(); at := view(s); poke(at)`, with `s` a local or the call's
+## value, dropped before the write if `early`, and stored again between if
+## `refills`.
+pub fn viewed(in_local: bool, early: bool, refills: bool) -> Body:
+    let mut d = draft()
+    made := d.make(TEXT)
+    let mut s = made
+    let l = 0u32
+    if in_local:
+        l = d.binding(TEXT)
+        d.b.set(l, made, 1)
+        s = d.b.get(l, READ_BORROW, TEXT, 1)
+    at := d.call(VIEW, [s], 0)
+    if early:
+        _ := if in_local: d.drop_local(l) else: d.drop_value(made)
+    if refills:
+        new := d.make(TEXT)
+        d.b.set(l, new, 1)
+    _ := d.call(POKE, [at], 0)
+    if !early:
+        _ := if in_local: d.drop_local(l) else: d.drop_value(made)
+    d.body()
+
+## An address that goes through `n` locals, each read before the one that
+## fills it is stored, as a loop reads them; then its owner drops and it is
+## written through.
+pub fn long_chain(n: usize) -> Body:
+    let mut d = draft()
+    made := d.make(TEXT)
+    locals := [for _ in 0..n + 1 => d.binding(0)]
+    for k in 0..n:
+        # Last link first, so that no pass in order carries it far.
+        from := d.copy(locals[n - 1 - k], 0)
+        d.b.set(locals[n - k], from, 1)
+    view := d.call(VIEW, [made], 0)
+    d.b.set(locals[0], view, 1)
+    _ := d.drop_value(made)
+    last := d.copy(locals[n], 0)
+    _ := d.call(POKE, [last], 0)
+    d.body()

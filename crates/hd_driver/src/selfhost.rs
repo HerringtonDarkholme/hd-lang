@@ -61,13 +61,22 @@ pub enum Ported {
     /// `hd_check::check_fn`: a unit, as the resolve stage reads it, in;
     /// the finished TIR of the function bodies it checked out.
     Check,
+    /// `hd_opt::cleanup`: an instance's body, or an inlined copy, in; the
+    /// body its passes make out.
+    Opt,
     /// `hd_wasm`'s emission: a link's request in (`hd_wasm::ported`),
     /// stored units out, one per instance it does not refuse.
     Emit,
 }
 
 impl Ported {
-    pub const ALL: [Ported; 4] = [Ported::Syntax, Ported::Resolve, Ported::Check, Ported::Emit];
+    pub const ALL: [Ported; 5] = [
+        Ported::Syntax,
+        Ported::Resolve,
+        Ported::Check,
+        Ported::Opt,
+        Ported::Emit,
+    ];
 
     /// Whether this build leaves the stage's Rust implementation out: the
     /// ported one then always runs.
@@ -77,7 +86,7 @@ impl Ported {
             Ported::Syntax => !cfg!(feature = "rust-syntax"),
             Ported::Resolve => !cfg!(feature = "rust-resolve"),
             // The Rust checker takes the bodies the stage leaves out.
-            Ported::Check => false,
+            Ported::Check | Ported::Opt => false,
             // The Rust emitter takes the instances the stage refuses.
             Ported::Emit => false,
         }
@@ -90,6 +99,7 @@ impl Ported {
             Ported::Syntax => "syntax",
             Ported::Resolve => "resolve",
             Ported::Check => "check",
+            Ported::Opt => "opt",
             Ported::Emit => "emit",
         }
     }
@@ -117,6 +127,10 @@ pub trait StageRunner: Send + Sync {
     /// Starts the check stage for one unit: a program of its own, which
     /// takes the unit as a job, as the front stage does.
     fn check(&self) -> Result<Box<dyn Front>, String>;
+
+    /// Starts an instance of the optimizer's stage for a run of the driver,
+    /// whose build `settings` describe (`crate::opt_stage`).
+    fn opt(&self, settings: Vec<u8>) -> Result<Box<dyn Front>, String>;
 }
 
 /// One running front stage: an instance that takes jobs, one at a time,
@@ -151,6 +165,7 @@ struct Installed {
     syntax: bool,
     resolve: bool,
     check: bool,
+    opt: bool,
     emit: bool,
     identity: String,
 }
@@ -172,6 +187,7 @@ pub fn install(runner: Arc<dyn StageRunner>, stages: &[(Ported, Hash128)]) -> Re
         syntax: stages.iter().any(|(s, _)| *s == Ported::Syntax),
         resolve: stages.iter().any(|(s, _)| *s == Ported::Resolve),
         check: stages.iter().any(|(s, _)| *s == Ported::Check),
+        opt: stages.iter().any(|(s, _)| *s == Ported::Opt),
         emit: stages.iter().any(|(s, _)| *s == Ported::Emit),
         identity,
     };
@@ -186,6 +202,11 @@ pub fn install(runner: Arc<dyn StageRunner>, stages: &[(Ported, Hash128)]) -> Re
 /// The ported stages' part of the compiler's identity, when any runs.
 pub(crate) fn identity() -> Option<&'static str> {
     INSTALLED.get().map(|i| i.identity.as_str())
+}
+
+/// What runs the ported optimizer's stage, when it is selected.
+pub(crate) fn opt() -> Option<&'static dyn StageRunner> {
+    (INSTALLED.get().filter(|i| i.opt)).map(|i| &*i.runner)
 }
 
 /// What the ported stages hold for one run of the driver: the front

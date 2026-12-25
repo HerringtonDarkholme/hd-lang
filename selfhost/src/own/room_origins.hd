@@ -1,0 +1,267 @@
+## Where the references a body holds point, by the room pointer reads and
+## the `Ref`s they are made from, and which ends of such references change
+## nothing: the parts of `hd_tir::own::derive` that the derivation and the
+## verifier share. Each doc there gives the proof behind its rule.
+##
+## Cost: every row settles once along its one parent, linear in the
+## instructions and locals.
+use pkg.own.cx.{CallMemory, OwnCx}
+use pkg.own.rooms.Rooms
+use pkg.own.shape.is_borrow
+use pkg.tir.body.{Body, L_PARAM, PROJ_DEREF, is_const, word}
+use pkg.tir.facts.local_in_place
+use pkg.tir.tag.{CALL, COERCE, DROP, READ, REF, SCOPE, STORE}
+use pkg.tir.topo.{PlaceView, Root, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{Pool, TyData}
+
+## How many dereferences a place goes through.
+pub fn derefs(b: &Body, p: &PlaceView) -> usize:
+    let n: usize = 0
+    for k in p.from..p.to:
+        if b.extra[k] == PROJ_DEREF:
+            n += 1
+    n
+
+## Whether `ty` is a local reference, `&T` or `&mut T`.
+pub fn local_reference(pool: &Pool, ty: u32) -> bool:
+    match pool.get(ty):
+        .Ref(_, _, counted) => !counted
+        _ => false
+
+## A row's one parent: its answer, the row it takes one from, or neither.
+pub enum Parent:
+    Answer(word: u32)
+    Row(at: usize)
+    Nothing
+
+fn parent_row(b: &Body, v: u32) -> Parent:
+    if !is_const(v) && usize(v) < b.len(): .Row(usize(v)) else: .Nothing
+
+## Each row's answer through its parents; a cycle has none.
+pub fn resolve(parents: &List[Parent]) -> List[u32]:
+    n := parents.len()
+    let mut found: List[u32] = List::filled(n, NONE)
+    # 0 unvisited, 1 on the path, 2 settled.
+    let mut state: List[u8] = List::filled(n, 0)
+    let mut path: List[usize] = []
+    for start in 0..n:
+        let at = start
+        let answer = NONE
+        while true:
+            if state[at] == 2:
+                answer = found[at]
+                break
+            if state[at] == 1:
+                break
+            state[at] = 1
+            path.push(at)
+            match parents[at]:
+                .Answer(w) =>
+                    answer = w
+                    break
+                .Row(next) => at = next
+                .Nothing => break
+        for k in &path:
+            found[*k] = answer
+            state[*k] = 2
+        path.clear()
+    found
+
+fn one_bit(mask: u32) -> bool:
+    mask != 0 && mask & (mask - 1) == 0
+
+## Per value, the room pointer read a reference into a `Buffer`'s room was
+## made from, else `NONE` (`element_room_reads`). `held` gives per local
+## the value its one whole store put there; empty for none.
+pub fn element_room_reads(b: &Body, cx: *dyn OwnCx, held: &List[u32]) -> List[u32]:
+    resolve(&[for i in 0..b.len() => room_parent(b, cx, held, i)])
+
+fn room_parent(b: &Body, cx: *dyn OwnCx, held: &List[u32], i: usize) -> Parent:
+    tag := b.tags[i]
+    if tag == READ:
+        if cx.room_pointer(b, b.a[i]):
+            return .Answer(word(i))
+        p := view(b, b.a[i])
+        let .Some(l) = p.local() else:
+            return .Nothing
+        if !p.whole():
+            return .Nothing
+        return parent_row(b, held.get(usize(l)).unwrap_or(NONE))
+    if tag == SCOPE:
+        return parent_row(b, b.wrapper_value(i).unwrap_or(NONE))
+    if tag == COERCE && b.same_value_coercion(i):
+        return parent_row(b, b.a[i])
+    if tag == CALL:
+        let .Some(c) = b.callee(i) else:
+            return .Nothing
+        mask := cx.raw_addresses(&c)
+        k := match cx.call_memory(&c):
+            .Derive(k) => usize(k)
+            _ =>
+                if !cx.plain_result(&c) || !one_bit(mask):
+                    return .Nothing
+                usize(mask.trailing_zeros())
+        return parent_row(b, b.call_args(i).get(k).unwrap_or(NONE))
+    .Nothing
+
+## Where a body's references point (`ReferenceOrigins`).
+pub struct Origins:
+    ## Per value, then per local: the place of the room pointer read that
+    ## the element address held there points into, else `NONE`.
+    pub element: List[u32] = []
+    ## The same, and the place of a `Ref` behind a dereference.
+    pub place: List[u32] = []
+    ## Per local with one whole store that nothing else fills, addresses or
+    ## captures: the value it stores, else `NONE`.
+    pub held: List[u32] = []
+
+fn resolved(b: &Body, rooms: &List[u32], refs: bool) -> List[u32]:
+    resolve(&[for i in 0..b.len() => origin_parent(b, rooms, refs, i)])
+
+fn origin_parent(b: &Body, rooms: &List[u32], refs: bool, i: usize) -> Parent:
+    tag := b.tags[i]
+    if tag == READ:
+        return .Nothing
+    if rooms[i] != NONE:
+        return .Answer(b.a[usize(rooms[i])])
+    if tag == REF && refs && derefs(b, &view(b, b.a[i])) > 0:
+        return .Answer(b.a[i])
+    if tag == SCOPE:
+        return parent_row(b, b.wrapper_value(i).unwrap_or(NONE))
+    if tag == COERCE && b.same_value_coercion(i):
+        return parent_row(b, b.a[i])
+    .Nothing
+
+## The body's [`Origins`], from its [`element_room_reads`] `rooms`.
+pub fn reference_origins(b: &Body, rooms: &List[u32]) -> Origins:
+    n := b.len()
+    locals := b.local_ty.len()
+    let mut element = resolved(b, rooms, false)
+    let mut place = resolved(b, rooms, true)
+    let mut stores: List[u32] = List::filled(locals, 0)
+    let mut held: List[u32] = List::filled(locals, NONE)
+    let mut addressed: List[bool] = [for f in &b.local_flags => *f & L_PARAM != 0]
+    for i in 0..n:
+        if b.tags[i] != STORE && b.tags[i] != REF:
+            continue
+        let .Some(local) = local_in_place(b, b.a[i]) else:
+            continue
+        l := usize(local)
+        if b.tags[i] == STORE:
+            stores[l] += 1
+            held[l] = b.b[i]
+            if !view(b, b.a[i]).whole():
+                addressed[l] = true
+        else:
+            addressed[l] = true
+    for c in &b.cap_local:
+        addressed[usize(*c)] = true
+    element.resize(n + locals, NONE)
+    place.resize(n + locals, NONE)
+    for l in 0..locals:
+        v := held[l]
+        if !is_const(v) && usize(v) < n && stores[l] == 1 && !addressed[l]:
+            element[n + l] = element[usize(v)]
+            place[n + l] = place[usize(v)]
+        else:
+            held[l] = NONE
+    Origins { element, place, held }
+
+## Whether the storage at `root` outlives every reference into it that the
+## body ends, by a holder in the read's source (`holder_origin`). With
+## `caller_held`, only storage this body can never release passes.
+pub fn holder_origin(
+    b: &Body,
+    pool: &Pool,
+    origins: &Origins,
+    from: &Root,
+    caller_held: bool,
+) -> bool:
+    n := b.len()
+    let root = *from
+    # Each step goes to a place an earlier row names, or to a local's one
+    # store: no chain is longer than the rows.
+    for _ in 0..origins.place.len():
+        let key: usize = 0
+        let ty: u32 = 0
+        match root:
+            .Local(l) =>
+                ty = b.local_ty[usize(l)]
+                if b.local_flags[usize(l)] & L_PARAM != 0:
+                    return !caller_held || local_reference(pool, ty)
+                key = n + usize(l)
+            .Value(v) =>
+                key = usize(v)
+                ty = b.ty[key]
+            .Global(_, _) => return true
+            .Const(_) => return true
+            _ => return false
+        origin := origins.place.get(key).unwrap_or(NONE)
+        if origin != NONE:
+            root = view(b, origin).root
+            continue
+        lent := local_reference(pool, ty)
+        # The place whose root is next, or the value that is.
+        let place = NONE
+        let value = NONE
+        match root:
+            .Local(l) =>
+                if lent:
+                    value = origins.held[usize(l)]
+            .Value(v) =>
+                i := usize(v)
+                tag := b.tags[i]
+                if tag == REF || tag == READ && (lent || is_borrow(b, v)):
+                    place = b.a[i]
+                else if tag == SCOPE && lent:
+                    value = b.wrapper_value(i).unwrap_or(NONE)
+                else if tag == COERCE && lent && b.same_value_coercion(i):
+                    value = b.a[i]
+            _ => pass
+        if place != NONE:
+            root = view(b, place).root
+        else if value != NONE && !is_const(value) && usize(value) < n:
+            root = .Value(value)
+        else:
+            return !caller_held && !lent
+    false
+
+# The local reference value a whole `Drop` ends, or `NONE`.
+fn ended_value(b: &Body, pool: &Pool, i: usize) -> u32:
+    if b.tags[i] != DROP:
+        return NONE
+    p := view(b, b.a[i])
+    match p.root:
+        .Value(v) =>
+            if p.whole() && local_reference(pool, b.ty[usize(v)]): v else: NONE
+        _ => NONE
+
+## Per instruction: a `Drop` that ends a reference into a room and changes
+## nothing a borrow reads (`silent_reference_ends`).
+pub fn silent_ends(
+    b: &Body,
+    cx: *dyn OwnCx,
+    pool: &Pool,
+    origins: &Origins,
+    owned: &Rooms,
+) -> List[bool]:
+    let mut silent: List[bool] = List::filled(b.len(), false)
+    let mut ended: List[usize] = []
+    for i in 0..b.len():
+        if ended_value(b, pool, i) != NONE:
+            ended.push(i)
+    if ended.is_empty():
+        return silent
+    rooms := element_room_reads(b, cx, &[])
+    for i in &ended:
+        room := rooms[usize(ended_value(b, pool, *i))]
+        if room == NONE:
+            continue
+        p := view(b, b.a[usize(room)])
+        owned_room := match p.root:
+            .Local(l) => owned.exposed.get(usize(l)) == .Some(false)
+            _ => false
+        if derefs(b, &p) > 0 || owned_room:
+            silent[*i] = holder_origin(b, pool, origins, &p.root, false)
+    silent

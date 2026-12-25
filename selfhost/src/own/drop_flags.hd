@@ -1,0 +1,717 @@
+## Drop flags as statements, for a local and an instruction's value: a port
+## of `hd_tir::own::drop_flags`. A value root's flag is a `bool` local; a
+## cell's statement writes the flag slots of the cell's layout instead,
+## which every body that shares the cell reads.
+##
+## Follows rustc's `MoveData` and `ElaborateDrops`: one path per place that
+## a move, a store or a drop names, interned by (parent, step). A path
+## needs a flag only if cleanup can read its root and a move empties it or
+## a path under it; any other node with a hook reads the flag of its
+## nearest path above. A hook at a node runs when that flag and those of
+## every flagged path under it hold, so a store sets only the paths at and
+## under its place. A root whose type may hold a hook gets flags.
+##
+## `FlagSet [p] $f` sets path `p`'s flag `$f`; `FlagClear [p] $f` clears
+## it. Each init of a root (a parameter at its entry, a `Store`, a value
+## where it is made) sets the flags at and under its place; each `Read
+## move`, and each `Drop` of a root dropped at more than one site, clears
+## them. A cell is whole when it is made, so a parameter's gets no entry
+## statement; its `Drop` releases the cell, so it clears nothing; and a
+## whole move releases the cell too, so its clear goes before the move. A
+## slot keeps its address after a whole move, so its whole path's flag is
+## a local.
+##
+## A root's key is the word that names it: a bare local's place word, or a
+## value's number.
+##
+## Cost: one walk, O(instructions + place steps), a hash probe a step; then
+## one statement per flagged path under each init, move or drop, which is
+## the output's size.
+use std.collections.Set
+use std.ops.{Fn, FnMut}
+use std.testing.{assert, assert_equal}
+use pkg.own.cx.{OwnCx, Tri}
+use pkg.own.shape.{is_borrow, takes_counts}
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    CAP_FRAME,
+    CAP_MOVE,
+    CAP_SHARED,
+    CONST_BIT,
+    L_ASSIGNED,
+    L_PARAM,
+    L_READ,
+    L_UNREAD_SLOT,
+    PROJ_FIELD,
+    READ_COPY,
+    READ_MOVE,
+    ROOT_LOCAL,
+    ROOT_VALUE,
+    is_const,
+    word,
+}
+use pkg.tir.count.{
+    AT_OPERATION,
+    Info,
+    OLD_VALUE,
+    PART_LOCAL,
+    PART_RESULT,
+    R_OVERWRITTEN,
+    after,
+    has_info,
+    member,
+    read_info,
+}
+use pkg.tir.exits.cancel_releases
+use pkg.tir.facts.in_place
+use pkg.tir.slots.{Operand, Use, operands, slots}
+use pkg.tir.splice.{Edits, Insert, push_record}
+use pkg.tir.tag.{
+    BLOCK,
+    CLOSURE,
+    DROP,
+    FLAG_CLEAR,
+    FLAG_SET,
+    INTRINSIC,
+    I_EMPTY,
+    I_PARAM_OWNED,
+    READ,
+    RELEASE,
+    STORE,
+    SWITCH_TAG,
+}
+use pkg.tir.topo.{Topology, is_await, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, I32, VOID}
+
+## A body's move paths, roots first in the order the walk meets them.
+pub struct MovePaths:
+    pub key: List[u32] = []
+    ## The path one step up, or `NONE` for a root's whole path.
+    pub parent: List[u32] = []
+    ## The step from the parent, as its place word, or `NONE` for a root's
+    ## whole path.
+    pub step: List[u32] = []
+    ## A `Read move`, or a `Drop` of a root dropped at more than one site,
+    ## empties the path.
+    pub moved: List[bool] = []
+    ## The first path one step down, and the next under the same parent.
+    child: List[u32] = []
+    sibling: List[u32] = []
+    by_key: Map[u32, u32] = {}
+    by_step: Map[(u32, u32), u32] = {}
+
+## The key of place word `w`'s root, when it names a part of a local or an
+## instruction's value in place, by fields and variants only.
+pub fn key_of(b: &Body, w: u32) -> u32?:
+    p := view(b, w)
+    if !in_place(b, &p):
+        return .None
+    match p.root:
+        .Local(l) => .Some(BARE_LOCAL | l)
+        .Value(v) => .Some(v)
+        _ => .None
+
+pub fn is_local(key: u32) -> bool:
+    key & BARE_LOCAL != 0
+
+## The local that `key` names.
+pub fn local_of(key: u32) -> usize:
+    usize(key & ~BARE_LOCAL)
+
+## The type of root `key`.
+pub fn key_ty(b: &Body, key: u32) -> u32:
+    if is_local(key): b.local_ty[local_of(key)] else: b.ty[usize(key)]
+
+## The step words of place word `w`.
+pub fn step_words(b: &Body, w: u32) -> List[u32]:
+    p := view(b, w)
+    b.extra.slice(p.from, p.to)
+
+## The place word of `key` then `steps`: a bare local, or a new record.
+pub fn word_of(b: &mut Body, key: u32, steps: &List[u32]) -> u32:
+    if is_local(key) && steps.is_empty():
+        return key
+    at := word(b.extra.len())
+    b.extra.push(word(steps.len() + 2))
+    b.extra.push(if is_local(key): ROOT_LOCAL else: ROOT_VALUE)
+    b.extra.push(key & ~BARE_LOCAL)
+    for s in steps:
+        b.extra.push(*s)
+    at
+
+## The table of `b`'s moves, stores and drops of places in a root that
+## `tracked` admits. `dropped` counts each root's drop sites beyond its
+## `Drop` statements; a drop of a root `cell` admits empties nothing.
+pub fn move_paths(
+    b: &Body,
+    mut tracked: impl FnMut(u32) -> bool,
+    cell: impl Fn(u32) -> bool,
+    dropped: &Map[u32, u32],
+) -> MovePaths:
+    let mut out = MovePaths {}
+    let mut drops: Map[u32, u32] = {}
+    for i in 0..b.len():
+        if b.tags[i] == DROP:
+            match key_of(b, b.a[i]):
+                .Some(key) => drops[key] = drops.get(&key).copied().unwrap_or(0) + 1
+                .None => pass
+    for i in 0..b.len():
+        tag := b.tags[i]
+        if tag != READ && tag != STORE && tag != DROP:
+            continue
+        let .Some(key) = key_of(b, b.a[i]) else:
+            continue
+        if !tracked(key):
+            continue
+        let mut moved = tag == READ && b.b[i] == READ_MOVE
+        if tag == DROP && !cell(key):
+            sites := drops.get(&key).copied().unwrap_or(0)
+            moved = sites + dropped.get(&key).copied().unwrap_or(0) > 1
+        let at = out.root(key)
+        p := view(b, b.a[i])
+        for k in p.from..p.to:
+            at = out.child_of(at, b.extra[k])
+        out.moved[usize(at)] = out.moved[usize(at)] || moved
+    out
+
+impl MovePaths:
+    fn push(&mut self, key: u32, parent: u32, step: u32) -> u32:
+        at := word(self.key.len())
+        self.key.push(key)
+        self.parent.push(parent)
+        self.step.push(step)
+        self.moved.push(false)
+        self.child.push(NONE)
+        self.sibling.push(NONE)
+        if parent != NONE:
+            self.sibling[usize(at)] = self.child[usize(parent)]
+            self.child[usize(parent)] = at
+        at
+
+    fn root(&mut self, key: u32) -> u32:
+        match self.by_key.get(&key).copied():
+            .Some(at) => at
+            .None =>
+                at := self.push(key, NONE, NONE)
+                self.by_key[key] = at
+                at
+
+    fn child_of(&mut self, parent: u32, step: u32) -> u32:
+        match self.by_step.get(&(parent, step)).copied():
+            .Some(at) => at
+            .None =>
+                at := self.push(self.key[usize(parent)], parent, step)
+                self.by_step[(parent, step)] = at
+                at
+
+    # The whole path of root `key`, when the table holds it.
+    fn whole(&self, key: u32) -> u32?:
+        self.by_key.get(&key).copied()
+
+    # The path of place word `w`, when the table holds it.
+    fn find(&self, b: &Body, w: u32) -> u32?:
+        let at = self.whole(key_of(b, w)?)?
+        p := view(b, w)
+        for k in p.from..p.to:
+            at = self.by_step.get(&(at, b.extra[k])).copied()?
+        .Some(at)
+
+    ## Per path, whether it needs a flag: a moved path, and each path above
+    ## one, since a drop of the parent must skip the moved part's hook. One
+    ## pass up from each, which ends at a marked path: O(paths).
+    pub fn flagged(&self) -> List[bool]:
+        let mut out: List[bool] = List::filled(self.key.len(), false)
+        for at in 0..self.key.len():
+            if !self.moved[at]:
+                continue
+            let p = word(at)
+            while p != NONE && !out[usize(p)]:
+                out[usize(p)] = true
+                p = self.parent[usize(p)]
+        out
+
+    # `at` and each path under it whose flag `flags` holds, in the order
+    # their statements go. A path with no flag has none under it.
+    fn each_flag(&self, at: u32, flags: &List[u32]) -> List[u32]:
+        let mut out: List[u32] = []
+        let mut stack: List[u32] = [at]
+        while true:
+            let .Some(p) = stack.pop() else:
+                return out
+            if flags[usize(p)] == NONE:
+                continue
+            out.push(p)
+            let c = self.child[usize(p)]
+            while c != NONE:
+                stack.push(c)
+                c = self.sibling[usize(c)]
+
+    # The place word of path `at`.
+    fn place_word(&self, b: &mut Body, at: u32) -> u32:
+        let mut steps: List[u32] = []
+        let p = usize(at)
+        while self.step[p] != NONE:
+            steps.push(self.step[p])
+            p = usize(self.parent[p])
+        steps.reverse()
+        word_of(b, self.key[usize(at)], &steps)
+
+## Per local, whether it lives in a cell or a frame slot, which keeps its
+## flags in its layout, and whether that is a slot.
+pub fn cells(b: &Body) -> (List[bool], List[bool]):
+    let mut cells: List[bool] = List::filled(b.local_ty.len(), false)
+    let mut in_slot: List[bool] = List::filled(b.local_ty.len(), false)
+    for (_, l, kind) in &b.storage:
+        cells[usize(l)] = true
+        if kind == 0:
+            in_slot[usize(l)] = true
+    for c in 0..b.cap_local.len():
+        if b.cap_mode[c] == CAP_SHARED || b.cap_mode[c] == CAP_FRAME:
+            cells[usize(b.cap_local[c])] = true
+    (cells, in_slot)
+
+## Whether the drops of `key`, no cell, read its flags: its value holds a
+## hook, or it is a local kept by address that counts or holds one. A
+## closure kept by address has no part to open.
+pub fn reads_flags(b: &Body, cx: *dyn OwnCx, key: u32) -> bool:
+    ty := key_ty(b, key)
+    memory := is_local(key) && cx.by_address(ty) != .No && cx.counted(ty)
+    if cx.holds_drop(ty) == .No && !memory:
+        return false
+    (
+        cx.drop_parts(ty, .None).is_some()
+        || cx.drop_parts(ty, .Some(0)).is_some()
+        || memory && cx.function_value(ty)
+    )
+
+## Each value of `b` that the body reads only by parts: its every use is
+## the root of a `Read` of a path of fields and variant payloads, or a
+## `SwitchTag` on its tag. Nothing takes such a value whole, so a `Read
+## move` of a part leaves no place to empty (Rust's MIR moves each leaf of
+## a nested pattern out of one place). All false in a body that suspends,
+## where a cancel block releases a value whole. Cost: the operand words.
+pub fn part_read_only(b: &Body) -> List[bool]:
+    for tag in &b.tags:
+        if is_await(*tag):
+            return List::filled(b.len(), false)
+    let mut out: List[bool] = List::filled(b.len(), true)
+    let mut ops: List[Operand] = []
+    for i in 0..b.len():
+        tag := b.tags[i]
+        let root: u32 = NONE
+        if tag == SWITCH_TAG:
+            root = b.a[i]
+        else if tag == READ && b.a[i] & BARE_LOCAL == 0:
+            p := view(b, b.a[i])
+            if !p.whole() && in_place(b, &p):
+                root = p.value().unwrap_or(NONE)
+        slots(b, i, &mut ops)
+        for op in &ops:
+            statement := match op.slot:
+                .Block => true
+                .Inst => tag == BLOCK
+                _ => false
+            if !statement && op.value != root && !is_const(op.value) && usize(op.value) < b.len():
+                out[usize(op.value)] = false
+    out
+
+## Whether `Read move` `i` takes a field path of a value the body reads
+## only by parts, which leaves nothing to empty. Not of a borrow: its
+## parts are the place it reads, which stays.
+pub fn leaves_no_place(b: &Body, by_parts: &List[bool], i: usize) -> bool:
+    if b.tags[i] != READ || b.b[i] != READ_MOVE || b.a[i] & BARE_LOCAL != 0:
+        return false
+    match view(b, b.a[i]).value():
+        .Some(v) => by_parts[usize(v)] && !is_borrow(b, v)
+        .None => false
+
+## Whether `Read move` `i`, of a local's or a value's place, is followed
+## past its counts by an `Empty` of that place. The backend names a part of
+## a value's words for a move with none.
+pub fn emptied(b: &Body, topo: &Topology, i: usize) -> bool:
+    if topo.blk[i] == NONE || key_of(b, b.a[i]).is_none():
+        return true
+    let (blk, pos) = after(b, topo, i)
+    match member(b, blk, pos):
+        .Some(e) => b.tags[usize(e)] == INTRINSIC && b.a[usize(e)] == I_EMPTY
+        .None => false
+
+# Keeps only the moves of roots that cleanup can read, as rustc's
+# `ElaborateDrops` starts from surviving drops: known-null has removed those
+# it proves empty. A capture may be read in another body, and a heap cell
+# has its own drop glue. The steps visited: one per instruction, capture,
+# exit key and path, and two per local.
+fn prune(
+    b: &mut Body,
+    cells: &List[bool],
+    in_slot: &List[bool],
+    dropped: &Map[u32, u32],
+    paths: &mut MovePaths,
+) -> usize:
+    let work: usize = 0
+    let mut roots: Set[u32] = Set::new()
+    for key in dropped.keys():
+        work += 1
+        _ := roots.insert(*key)
+    for l in &b.cap_local:
+        work += 1
+        _ := roots.insert(BARE_LOCAL | *l)
+    for l in 0..cells.len():
+        work += 1
+        if cells[l] && !in_slot[l]:
+            _ := roots.insert(BARE_LOCAL | word(l))
+    for i in 0..b.len():
+        work += 1
+        let key: u32? = .None
+        if b.tags[i] == DROP:
+            key = key_of(b, b.a[i])
+        else if b.tags[i] == RELEASE:
+            match read_info(b, i):
+                .Some(c) =>
+                    if c.part == PART_LOCAL:
+                        key = .Some(BARE_LOCAL | c.index)
+                    else if c == OLD_VALUE:
+                        key = key_of(b, b.a[usize(b.a[i])])
+                .None => pass
+        match key:
+            .Some(k) => _ := roots.insert(k)
+            .None => pass
+    for l in 0..in_slot.len():
+        work += 1
+        if in_slot[l] && !roots.contains(&(BARE_LOCAL | word(l))):
+            b.local_flags[l] = b.local_flags[l] | L_UNREAD_SLOT
+    # Every path under a root has the same readers, so filter first.
+    for at in 0..paths.key.len():
+        work += 1
+        paths.moved[at] = paths.moved[at] && roots.contains(&paths.key[at])
+    work
+
+# What the statements are written from: per flagged path its flag local and
+# its place word.
+struct Flags:
+    paths: MovePaths
+    local: List[u32]
+    word: List[u32]
+
+impl Flags:
+    # `tag` for the flags at and under path `at`, before `pos` of `blk`.
+    fn put(&self, ed: &mut Edits, blk: u32, pos: u32, tag: u8, at: u32, syn: u32) -> void:
+        for p in &self.paths.each_flag(at, &self.local):
+            a := self.word[usize(*p)]
+            _ := ed.insert(
+                Insert { block: blk, pos, tag, a, b: self.local[usize(*p)], ty: VOID, syn },
+            )
+
+# Whether a root's type may hold a hook, asked once per root.
+struct Hooked:
+    cx: *dyn OwnCx
+    known: Map[u32, bool] = {}
+
+impl Hooked:
+    fn holds(&mut self, b: &Body, key: u32) -> bool:
+        match self.known.get(&key).copied():
+            .Some(yes) => yes
+            .None =>
+                yes := self.cx.holds_drop(key_ty(b, key)) != .No
+                self.known[key] = yes
+                yes
+
+    # [`Hooked.holds`], or memory keeps it: which roots the table holds.
+    fn admits(&mut self, b: &Body, cells: &List[bool], key: u32) -> bool:
+        match self.known.get(&key).copied():
+            .Some(yes) => yes
+            .None =>
+                yes := self.cx.holds_drop(key_ty(b, key)) != .No || self.in_memory(b, cells, key)
+                self.known[key] = yes
+                yes
+
+    # Whether local `key`, no cell, is kept by address and counts or holds
+    # a hook: its slot is not zeroed, so its whole path keeps a flag.
+    fn in_memory(&self, b: &Body, cells: &List[bool], key: u32) -> bool:
+        if !is_local(key) || cells[local_of(key)]:
+            return false
+        ty := key_ty(b, key)
+        self.cx.by_address(ty) != .No && (self.cx.counted(ty) || self.cx.holds_drop(ty) != .No)
+
+fn count_up(m: &mut Map[u32, u32], key: u32) -> void:
+    m[key] = m.get(&key).copied().unwrap_or(0) + 1
+
+## Writes the drop flags of `b`'s locals and values as edits.
+pub fn run(b: &mut Body, cx: *dyn OwnCx, topo: &Topology, ed: &mut Edits) -> void:
+    let (cells, in_slot) = cells(b)
+    let mut dropped: Map[u32, u32] = {}
+    for (_, l) in &b.exit_drops:
+        count_up(&mut dropped, BARE_LOCAL | l)
+    releases := cancel_releases(b)
+    for (_, v) in &releases:
+        count_up(&mut dropped, v)
+    let mut hooked = Hooked { cx }
+    let mut paths = table(b, &cells, &dropped, &mut hooked)
+    # A store that may find its local holding a value releases the old one,
+    # but the local may be empty there, and a hook must not run on an empty
+    # value: a hooked local's whole flag says whether it holds one.
+    for i in 0..b.len():
+        if b.tags[i] != RELEASE || !has_info(b, i, &OLD_VALUE):
+            continue
+        p := view(b, b.a[usize(b.a[i])])
+        match p.local():
+            .Some(l) =>
+                if p.whole() && !cells[usize(l)]:
+                    match paths.whole(BARE_LOCAL | l):
+                        .Some(at) => paths.moved[usize(at)] = true
+                        .None => pass
+            .None => pass
+    consumed := takers(b, topo, &cells, &dropped, !releases.is_empty(), &mut hooked, &mut paths)
+    if !in_slot.contains(&true) && !paths.moved.contains(&true):
+        return
+    _ := prune(b, &cells, &in_slot, &dropped, &mut paths)
+    flagged := paths.flagged()
+    if !flagged.contains(&true):
+        return
+    f := make_flags(b, cx, paths, &flagged)
+    for (i, at) in &consumed:
+        let (blk, pos) = after(b, topo, usize(i))
+        f.put(ed, blk, pos, FLAG_CLEAR, at, b.syn[usize(i)])
+    starts := entries(b, cx, &cells, &in_slot, &f, ed)
+    updates(b, topo, &cells, &f, ed)
+    # A parameter's whole flag starts as whether this instance owns it, a
+    # link-time fact the backend lowers to a constant.
+    for (root, syn, l, at) in &starts:
+        k := CONST_BIT | word(b.consts.len())
+        b.consts.push((u32(I32), u64(l)))
+        args := push_record(b, &[k])
+        op := Insert {
+            block: root,
+            pos: 0,
+            tag: INTRINSIC,
+            a: I_PARAM_OWNED,
+            b: args,
+            ty: u32(BOOL),
+            syn: syn,
+        }
+        e := ed.insert(op)
+        store := Insert {
+            block: root,
+            pos: 0,
+            tag: STORE,
+            a: BARE_LOCAL | f.local[usize(at)],
+            b: word(b.len()) + e,
+            ty: VOID,
+            syn: syn,
+        }
+        _ := ed.insert(store)
+
+# The table of the roots whose type may hold a hook, or that memory keeps;
+# the whole path of each of the latter needs a flag.
+fn table(b: &Body, cells: &List[bool], dropped: &Map[u32, u32], hooked: &mut Hooked) -> MovePaths:
+    let mut out = move_paths(
+        b,
+        fn(k: u32): hooked.admits(b, cells, k),
+        fn(k: u32): is_local(k) && cells[local_of(k)],
+        dropped,
+    )
+    for at in 0..out.key.len():
+        if out.parent[at] == NONE && hooked.in_memory(b, cells, out.key[at]):
+            out.moved[at] = true
+    out
+
+# The instructions that take a root whole, each with its path, marked
+# moved: a closure that moves a capture, and, where a cancel block releases
+# a value, an operand that may also consume it. A function value's argument
+# whose counts stay with the caller is no such operand: its `Drop` after
+# the call releases them, so its flag stays set.
+fn takers(
+    b: &Body,
+    topo: &Topology,
+    cells: &List[bool],
+    dropped: &Map[u32, u32],
+    cancels: bool,
+    hooked: &mut Hooked,
+    paths: &mut MovePaths,
+) -> List[(u32, u32)]:
+    let mut out: List[(u32, u32)] = []
+    for i in 0..b.len():
+        if b.tags[i] != CLOSURE || topo.blk[i] == NONE || b.record_len(b.b[i]) < 2:
+            continue
+        r := usize(b.b[i]) + 1
+        for c in usize(b.extra[r])..usize(b.extra[r]) + usize(b.extra[r + 1]):
+            key := BARE_LOCAL | b.cap_local[c]
+            # A cell moved into a closure goes with its count, not its value.
+            if b.cap_mode[c] == CAP_MOVE && !cells[local_of(key)] && hooked.holds(b, key):
+                at := paths.root(key)
+                paths.moved[usize(at)] = true
+                out.push((word(i), at))
+    if !cancels:
+        return out
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in 0..b.len():
+        operands(b, i, &mut scratch, &mut ops)
+        for op in &ops:
+            if !dropped.contains_key(&op.value) || topo.blk[i] == NONE:
+                continue
+            if !hooked.holds(b, op.value) || op.role == .Dropped || op.role == .Tail:
+                continue
+            if takes_counts(b, hooked.cx, i, op, NONE):
+                at := paths.root(op.value)
+                paths.moved[usize(at)] = true
+                out.push((word(i), at))
+    out
+
+# One flag local and one place word per flagged path.
+fn make_flags(b: &mut Body, cx: *dyn OwnCx, paths: MovePaths, flagged: &List[bool]) -> Flags:
+    let mut local: List[u32] = List::filled(flagged.len(), NONE)
+    let mut words: List[u32] = List::filled(flagged.len(), NONE)
+    for at in 0..flagged.len():
+        if !flagged[at]:
+            continue
+        local[at] = word(b.local_ty.len())
+        key := paths.key[at]
+        syn := if is_local(key): b.local_syn[local_of(key)] else: b.syn[usize(key)]
+        b.local_ty.push(u32(BOOL))
+        b.local_name.push(cx.temporary_owner_name())
+        b.local_syn.push(syn)
+        b.local_flags.push(L_ASSIGNED | L_READ)
+        words[at] = paths.place_word(b, word(at))
+    Flags { paths, local, word: words }
+
+# The flags set where a sub-body starts: a parameter is whole there, and so
+# is a capture the closure holds by its own copy. A parameter whose drops
+# read its flag is the caller's when it is lent: gives those, whose whole
+# flag starts as whether the instance owns it, as (root, position, local,
+# path).
+fn entries(
+    b: &Body,
+    cx: *dyn OwnCx,
+    cells: &List[bool],
+    in_slot: &List[bool],
+    f: &Flags,
+    ed: &mut Edits,
+) -> List[(u32, u32, u32, u32)]:
+    let mut starts: List[(u32, u32, u32, u32)] = []
+    n := cells.len()
+    let mut sub_of: List[usize] = List::filled(b.local_ty.len(), 0)
+    for s in 1..b.sub_params.len():
+        for l in &b.sub_param_locals(s):
+            sub_of[usize(*l)] = s
+    for l in 0..sub_of.len():
+        if b.local_flags[l] & L_PARAM == 0 || l < n && cells[l] && !in_slot[l]:
+            continue
+        key := BARE_LOCAL | word(l)
+        # A parameter no move empties has no flag, and so none under it.
+        let .Some(at) = f.paths.whole(key) else:
+            continue
+        if f.local[usize(at)] == NONE:
+            continue
+        root := b.sub_root[sub_of[l]]
+        syn := b.syn[usize(root)]
+        if cells[l] || !reads_flags(b, cx, key):
+            f.put(ed, root, 0, FLAG_SET, at, syn)
+            continue
+        let c = f.paths.child[usize(at)]
+        while c != NONE:
+            f.put(ed, root, 0, FLAG_SET, c, syn)
+            c = f.paths.sibling[usize(c)]
+        starts.push((root, syn, word(l), at))
+    for i in 0..b.len():
+        if b.tags[i] != CLOSURE || b.record_len(b.b[i]) < 2:
+            continue
+        root := b.sub_root.get(usize(b.a[i])).unwrap_or(NONE)
+        if root == NONE:
+            continue
+        r := usize(b.b[i]) + 1
+        for c in usize(b.extra[r])..usize(b.extra[r]) + usize(b.extra[r + 1]):
+            l := b.cap_local[c]
+            if cells[usize(l)]:
+                continue
+            match f.paths.whole(BARE_LOCAL | l):
+                .Some(at) => f.put(ed, root, 0, FLAG_SET, at, b.syn[usize(root)])
+                .None => pass
+    starts
+
+# The flags each instruction sets where it makes a value or stores one, and
+# clears where it moves or drops one. `after` runs only where a statement
+# goes, and a count is never one, so each run of them is scanned once.
+fn updates(b: &Body, topo: &Topology, cells: &List[bool], f: &Flags, ed: &mut Edits) -> void:
+    for i in 0..b.len():
+        if topo.blk[i] == NONE:
+            continue
+        syn := b.syn[i]
+        match f.paths.whole(word(i)):
+            .Some(at) =>
+                let (blk, pos) = after(b, topo, i)
+                f.put(ed, blk, pos, FLAG_SET, at, syn)
+            .None => pass
+        tag := b.tags[i]
+        if tag != STORE && tag != DROP && !(tag == READ && b.b[i] == READ_MOVE):
+            continue
+        let .Some(at) = f.paths.find(b, b.a[i]) else:
+            continue
+        key := f.paths.key[usize(at)]
+        cell := is_local(key) && cells[local_of(key)]
+        if tag == DROP && (cell || !f.paths.moved[usize(at)]):
+            continue
+        set := if tag == STORE: FLAG_SET else: FLAG_CLEAR
+        if tag == READ && cell:
+            f.put(ed, topo.blk[i], topo.pos[i], set, at, syn)
+        else:
+            let (blk, pos) = after(b, topo, i)
+            f.put(ed, blk, pos, set, at, syn)
+
+fn put_row(b: &mut Body, tag: u8, a: u32, w: u32) -> void:
+    b.tags.push(tag)
+    b.a.push(a)
+    b.b.push(w)
+    b.ty.push(u32(VOID))
+    b.syn.push(NONE)
+
+# `n` locals, each with a field moved out, put back and the whole dropped,
+# and one more local only dropped.
+fn moved_fields(n: u32) -> Body:
+    let mut b = Body { item: 1, kind: 0 }
+    for _ in 0..=n:
+        b.local_ty.push(VOID)
+        b.local_flags.push(0)
+    for l in 0..n:
+        at := l * 5
+        put_row(&mut b, READ, at, READ_MOVE)
+        put_row(&mut b, STORE, at, 0)
+        put_row(&mut b, DROP, BARE_LOCAL | l, 0)
+        for w in [4u32, ROOT_LOCAL, l, PROJ_FIELD | 1, PROJ_FIELD]:
+            b.extra.push(w)
+    put_row(&mut b, DROP, BARE_LOCAL | n, 0)
+    b
+
+fn all_paths(b: &Body, cell: bool) -> MovePaths:
+    move_paths(b, fn(_k: u32): true, fn(_k: u32): cell, &{})
+
+tests:
+    it("a moved field flags its path and the paths above it only"):
+        paths := all_paths(&moved_fields(1), false)
+        # $0, $0 .1, $0 .1 .0, then $1, which nothing moves.
+        assert_equal(paths.flagged(), [true, true, true, false])
+        assert_equal(paths.parent, [NONE, 0, 1, NONE])
+        assert_equal(paths.moved, [false, false, true, false])
+
+    it("reads each row once, and a field move needs a surviving drop"):
+        for n in [100u32, 1000]:
+            let mut b = moved_fields(n)
+            # Known-null has removed every other drop.
+            for k in 0..usize(n) / 2:
+                b.tags[6 * k + 2] = READ
+                b.b[6 * k + 2] = READ_COPY
+            let mut paths = all_paths(&b, true)
+            all := List::filled(b.local_ty.len(), true)
+            work := prune(&mut b, &all, &all, &{}, &mut paths)
+            assert_equal(work, b.len() + 2 * all.len() + paths.key.len())
+            flags := paths.flagged()
+            for l in 0..usize(n):
+                assert_equal(flags.slice(3 * l, 3 * l + 3), List::filled(3, l % 2 == 1))
+                assert_equal(b.local_flags[l] & L_UNREAD_SLOT != 0, l % 2 == 0)
+
+    it("the table grows linearly with the places named"):
+        assert_equal(all_paths(&moved_fields(100), false).key.len(), 301)
+        large := all_paths(&moved_fields(1000), false)
+        assert_equal(large.flagged(), [for k in 0..3001 => k < 3000])

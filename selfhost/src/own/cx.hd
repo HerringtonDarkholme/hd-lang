@@ -1,0 +1,719 @@
+## What the ownership passes ask of the program besides the body (`OwnCx`
+## of `hd_tir::own`, which documents each question): layout and signature
+## facts, never another body's. [`Recorded`] answers from a recording.
+pub use pkg.own.memory_effects.{Writes}
+use pkg.tir.body.{Body, Callee}
+use pkg.tir.recording.{Answers, question}
+
+## Whether a value of a type may be copied.
+@derive(Eq)
+pub enum Tri:
+    No
+    Yes
+    ## It holds a type parameter that an instance decides.
+    Maybe
+
+## How a call passes one argument: the callee owns its count, or not.
+@derive(Eq)
+pub enum Pass:
+    Owned
+    Lent
+
+## A concrete parameter's count convention.
+@derive(Eq)
+pub enum ParameterMode:
+    Uncounted
+    Owned
+    Lent
+
+## How a compiler-supplied call relates to raw memory.
+@derive(Eq)
+pub enum CallMemory:
+    Nothing
+    ## The call returns a fresh allocation.
+    Allocate
+    ## The result derives its address from argument `k`.
+    Derive(k: u32)
+    ## The call writes through argument `k`.
+    Write(k: u32)
+    ## The call reads the memory at argument `k`'s address, and no other.
+    Load(k: u32)
+    ## The call returns the address its reference argument `k` points at.
+    Address(k: u32)
+
+pub trait OwnCx:
+    ## The count convention of one parameter or function-value input.
+    fn parameter_mode(&self, ty: u32, function: bool) -> ParameterMode
+    ## Whether a boundary copy counts a collection's buffer.
+    fn copies_collection(&self, ty: u32) -> bool
+    ## Whether a cold frame takes over `item`'s parameter of `ty`.
+    fn cold_parameter_transfers(&self, item: u32, ty: u32) -> bool
+    ## Whether init body `init` declares and initializes `global`.
+    fn declares_binding(&self, init: u32, global: u32) -> bool
+    ## A resolvable internal name for an owner made after checking.
+    fn temporary_owner_name(&self) -> u32
+    ## The declared parameter count, when a signature is available.
+    fn parameter_count(&self, item: u32) -> usize?
+    ## Whether `ty` holds an inline `Drop` value.
+    fn holds_drop(&self, ty: u32) -> Tri
+    ## Whether a value of `ty` lives by address in an instance.
+    fn by_address(&self, ty: u32) -> Tri
+    ## Whether `ty` itself, not only a part, has a `Drop`.
+    fn own_drop(&self, ty: u32) -> Tri
+    ## Whether a function type declares a suspending body.
+    fn function_suspends(&self, ty: u32) -> bool
+    ## Whether a function type's row names keys or row parameters.
+    fn function_has_requirement_row(&self, ty: u32) -> bool
+    ## Whether dispatch may load a trait value through a thin receiver.
+    fn dynamic_receiver_may_load(&self, callee: &Callee, receiver: u32) -> bool
+    ## Whether a call's ABI may construct a temporary row context.
+    fn call_has_requirement_context(&self, callee: &Callee) -> bool
+    ## Whether the body's ABI has requirement keys or row parameters.
+    fn has_requirement_row(&self, item: u32) -> bool
+    ## The argument a direct call forwards as its borrowed result.
+    fn returned_loan(&self, callee: &Callee) -> u32?
+    ## Whether the call returns borrowed bits for a counted result.
+    fn retains_result(&self, callee: &Callee) -> bool
+    ## The argument whose storage the call's counted result shares.
+    fn shared_argument(&self, callee: &Callee) -> u32?
+    ## Whether a compiler-known call only reads storage.
+    fn call_reads_storage_only(&self, callee: &Callee) -> bool
+    ## Whether a value of `ty` holds a counted leaf.
+    fn counted(&self, ty: u32) -> bool
+    ## Whether the layout may be exactly one thin local reference.
+    fn may_frame_referent(&self, ty: u32) -> bool
+    ## Whether the value is exactly one counted address.
+    fn single_counted_address(&self, ty: u32) -> bool
+    ## Whether the type is a thin counted reference, `*T`.
+    fn thin_counted_reference(&self, ty: u32) -> bool
+    ## A reference's target type.
+    fn reference_target(&self, ty: u32) -> u32?
+    ## Whether the conversion reads an erased referent's data owner.
+    fn trait_value_widens(&self, from: u32, to: u32) -> bool
+    ## Whether every count `ty` holds is a local reference's.
+    fn plain_reference(&self, ty: u32) -> bool
+    ## Whether the backend tracks a value of `ty`.
+    fn tracked(&self, ty: u32) -> bool
+    ## A reference's target type, and whether it is a trait value.
+    fn reference(&self, ty: u32) -> (u32, bool)?
+    ## Whether a function value's input transfers its native owner.
+    fn input_transfers(&self, ty: u32) -> bool
+    ## Whether `ty` is a mutable reference.
+    fn mutable_ref(&self, ty: u32) -> bool
+    ## Whether `ty` is a map.
+    fn is_map(&self, ty: u32) -> bool
+    ## The item type of a list type.
+    fn list_element(&self, ty: u32) -> u32?
+    ## Whether the call adds two integers and wraps in every build.
+    fn wrapping_add(&self, callee: &Callee) -> bool
+    ## Whether `callee` is a pointer's `as_ref`.
+    fn pointer_ref(&self, callee: &Callee) -> bool
+    ## Whether the reference result is a plain address.
+    fn plain_result(&self, callee: &Callee) -> bool
+    ## The arguments, by bit, that hold a raw address the call uses.
+    fn raw_addresses(&self, callee: &Callee) -> u32
+    ## How argument `k` of `n` of a call is passed.
+    fn passes(&self, callee: &Callee, k: usize, n: usize) -> Pass
+    ## Whether a suspending argument uses the owned cold ABI.
+    fn cold_argument_transfers(&self, callee: &Callee, k: usize, n: usize) -> bool
+    ## Whether an ordinary call's parameter may receive an owned count.
+    fn call_argument_may_own(&self, callee: &Callee, k: usize, n: usize) -> bool
+    ## [`OwnCx.passes`] for a `CallValue` of a function of type `fn_ty`.
+    fn pass_value(&self, fn_ty: u32, k: usize, n: usize) -> Pass
+    ## Whether the caller keeps a function-value argument's counts.
+    fn function_lends_counts(&self, fn_ty: u32, k: usize, n: usize) -> bool
+    ## Whether a call may keep its argument `k` of `n` past the call.
+    fn keeps(&self, callee: &Callee, k: usize, n: usize) -> bool
+    ## Whether the call may store origins from argument `from` through `into`.
+    fn stores_arg(&self, callee: &Callee, into: usize, from: usize) -> bool
+    ## Whether a call may reach memory outside its arguments.
+    fn may_write(&self, callee: &Callee) -> bool
+    ## The call's effect summary.
+    fn call_writes(&self, callee: &Callee) -> Writes
+    ## The raw-memory relation of a compiler-supplied call.
+    fn call_memory(&self, callee: &Callee) -> CallMemory
+    ## Whether parameter `k` of `n` is declared `&T` or `&mut T`.
+    fn local_ref_param(&self, item: u32, k: usize, n: usize) -> bool
+    ## Whether `ty` is a struct, whose value lies in its place.
+    fn in_place_struct(&self, ty: u32) -> bool
+    ## Whether `ty` is a trait value.
+    fn trait_value(&self, ty: u32) -> bool
+    ## How the body of `item` receives its own parameter `k` of `n`.
+    fn received(&self, item: u32, k: usize, n: usize) -> Pass
+    ## Whether the body of `item` suspends.
+    fn suspending(&self, item: u32) -> bool
+    ## Whether `item` is a root only the entry calls.
+    fn entry_root(&self, item: u32) -> bool
+    ## Whether a value of `ty` may hold a list or a map in place.
+    fn holds_coll(&self, ty: u32) -> bool
+    ## Whether a value of `ty` may hold a reference.
+    fn holds_ref(&self, ty: u32) -> bool
+    ## Whether a value of `ty` may hold a suspension.
+    fn holds_suspension(&self, ty: u32) -> bool
+    ## Whether a value of `ty` may hold a local reference.
+    fn holds_local_ref(&self, ty: u32) -> bool
+    ## Whether `ty` is a function value's type.
+    fn function_value(&self, ty: u32) -> bool
+    ## Whether a `Closure` of type `ty` makes a closure object.
+    fn closure_object(&self, ty: u32) -> bool
+    ## Whether the coercion lends a counted reference as a local one.
+    fn lends(&self, from: u32, to: u32) -> bool
+    ## Whether every reference `ty` may hold is counted, and it holds one.
+    fn counted_refs_only(&self, ty: u32) -> bool
+    ## Whether a value of `ty` may be copied.
+    fn copies(&self, ty: u32) -> Tri
+    ## Whether the release summaries read the body's result.
+    fn summarizes(&self) -> bool
+    ## The first fields of parameter `k`'s referent the callee may touch.
+    fn param_fields(&self, callee: &Callee, k: usize) -> List[u32]?
+    ## A struct's ordered field types, substituted at `ty`.
+    fn struct_fields(&self, ty: u32) -> List[u32]?
+    ## The parts of a value laid out in place, of `variant` for an enum.
+    fn parts(&self, ty: u32, variant: u32?) -> List[u32]?
+    ## [`OwnCx.parts`], and an enum's variants though it has a `Drop`.
+    fn drop_parts(&self, ty: u32, variant: u32?) -> List[u32]?
+    ## Whether each in-place variant has no counted field or `Drop`.
+    fn empty_variants(&self, ty: u32) -> List[bool]?
+    ## Whether the place is reached through an immutable local reference.
+    fn shared_place(&self, b: &Body, w: u32) -> bool
+    ## Whether the place reads a `Buffer`'s room pointer.
+    fn room_pointer(&self, b: &Body, w: u32) -> bool
+
+## The answers a recorded pass was given. One it did not ask for is noted
+## in `answers.missing`, and answered with zeros.
+pub struct Recorded:
+    pub answers: *mut Answers
+
+fn mode_of(w: u32) -> ParameterMode:
+    if w == 0: .Uncounted else if w == 1: .Owned else: .Lent
+
+fn tri_of(w: u32) -> Tri:
+    if w == 0: .No else if w == 1: .Yes else: .Maybe
+
+fn memory_of(kind: u32, k: u32) -> CallMemory:
+    match kind:
+        1 => .Allocate
+        2 => .Derive(k)
+        3 => .Write(k)
+        4 => .Load(k)
+        5 => .Address(k)
+        _ => .Nothing
+
+impl OwnCx for Recorded:
+    fn parameter_mode(&self, ty: u32, function: bool) -> ParameterMode:
+        a := self.answers
+        let mut q = question("parameter_mode")
+        q.ty(&*a, ty)
+        q.flag(function)
+        let mut r = a.ask(&q)
+        mode_of(r.word())
+
+    fn copies_collection(&self, ty: u32) -> bool:
+        a := self.answers
+        let mut q = question("copies_collection")
+        q.ty(&*a, ty)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn cold_parameter_transfers(&self, item: u32, ty: u32) -> bool:
+        a := self.answers
+        let mut q = question("cold_parameter_transfers")
+        q.def(&*a, item)
+        q.ty(&*a, ty)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn declares_binding(&self, init: u32, global: u32) -> bool:
+        a := self.answers
+        let mut q = question("declares_binding")
+        q.def(&*a, init)
+        q.def(&*a, global)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn temporary_owner_name(&self) -> u32:
+        a := self.answers
+        let mut r = a.given("temporary_owner_name")
+        r.sym(&*a)
+
+    fn parameter_count(&self, item: u32) -> usize?:
+        a := self.answers
+        let mut q = question("parameter_count")
+        q.def(&*a, item)
+        let mut r = a.ask(&q)
+        if r.some(): .Some(usize(r.word())) else: .None
+
+    fn holds_drop(&self, ty: u32) -> Tri:
+        a := self.answers
+        let mut q = question("holds_drop")
+        q.ty(&*a, ty)
+        let mut r = a.ask(&q)
+        tri_of(r.word())
+
+    fn by_address(&self, ty: u32) -> Tri:
+        a := self.answers
+        let mut q = question("by_address")
+        q.ty(&*a, ty)
+        let mut r = a.ask(&q)
+        tri_of(r.word())
+
+    fn own_drop(&self, ty: u32) -> Tri:
+        a := self.answers
+        let mut q = question("own_drop")
+        q.ty(&*a, ty)
+        let mut r = a.ask(&q)
+        tri_of(r.word())
+
+    fn function_suspends(&self, ty: u32) -> bool:
+        a := self.answers
+        let mut q = question("function_suspends")
+        q.ty(&*a, ty)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn function_has_requirement_row(&self, ty: u32) -> bool:
+        a := self.answers
+        let mut q = question("function_has_requirement_row")
+        q.ty(&*a, ty)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn dynamic_receiver_may_load(&self, callee: &Callee, receiver: u32) -> bool:
+        a := self.answers
+        let mut q = question("dynamic_receiver_may_load")
+        q.callee(&*a, callee)
+        q.ty(&*a, receiver)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn call_has_requirement_context(&self, callee: &Callee) -> bool:
+        a := self.answers
+        let mut q = question("call_has_requirement_context")
+        q.callee(&*a, callee)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn has_requirement_row(&self, item: u32) -> bool:
+        a := self.answers
+        let mut q = question("has_requirement_row")
+        q.def(&*a, item)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn returned_loan(&self, callee: &Callee) -> u32?:
+        a := self.answers
+        let mut q = question("returned_loan")
+        q.callee(&*a, callee)
+        let mut r = a.ask(&q)
+        if r.some(): .Some(r.word()) else: .None
+
+    fn retains_result(&self, callee: &Callee) -> bool:
+        a := self.answers
+        let mut q = question("retains_result")
+        q.callee(&*a, callee)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn shared_argument(&self, callee: &Callee) -> u32?:
+        a := self.answers
+        let mut q = question("shared_argument")
+        q.callee(&*a, callee)
+        let mut r = a.ask(&q)
+        if r.some(): .Some(r.word()) else: .None
+
+    fn call_reads_storage_only(&self, callee: &Callee) -> bool:
+        a := self.answers
+        let mut q = question("call_reads_storage_only")
+        q.callee(&*a, callee)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn counted(&self, ty: u32) -> bool:
+        a := self.answers
+        let mut q = question("counted")
+        q.ty(&*a, ty)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn may_frame_referent(&self, ty: u32) -> bool:
+        a := self.answers
+        let mut q = question("may_frame_referent")
+        q.ty(&*a, ty)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn single_counted_address(&self, ty: u32) -> bool:
+        a := self.answers
+        let mut q = question("single_counted_address")
+        q.ty(&*a, ty)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn thin_counted_reference(&self, ty: u32) -> bool:
+        a := self.answers
+        let mut q = question("thin_counted_reference")
+        q.ty(&*a, ty)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn reference_target(&self, ty: u32) -> u32?:
+        a := self.answers
+        let mut q = question("reference_target")
+        q.ty(&*a, ty)
+        let mut r = a.ask(&q)
+        if r.some(): .Some(r.ty(&*a)) else: .None
+
+    fn trait_value_widens(&self, from: u32, to: u32) -> bool:
+        a := self.answers
+        let mut q = question("trait_value_widens")
+        q.ty(&*a, from)
+        q.ty(&*a, to)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn plain_reference(&self, ty: u32) -> bool:
+        a := self.answers
+        let mut q = question("plain_reference")
+        q.ty(&*a, ty)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn tracked(&self, ty: u32) -> bool:
+        a := self.answers
+        let mut q = question("tracked")
+        q.ty(&*a, ty)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn reference(&self, ty: u32) -> (u32, bool)?:
+        a := self.answers
+        let mut q = question("reference")
+        q.ty(&*a, ty)
+        let mut r = a.ask(&q)
+        if !r.some():
+            return .None
+        t := r.ty(&*a)
+        .Some((t, r.flag()))
+
+    fn input_transfers(&self, ty: u32) -> bool:
+        a := self.answers
+        let mut q = question("input_transfers")
+        q.ty(&*a, ty)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn mutable_ref(&self, ty: u32) -> bool:
+        a := self.answers
+        let mut q = question("mutable_ref")
+        q.ty(&*a, ty)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn is_map(&self, ty: u32) -> bool:
+        a := self.answers
+        let mut q = question("is_map")
+        q.ty(&*a, ty)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn list_element(&self, ty: u32) -> u32?:
+        a := self.answers
+        let mut q = question("list_element")
+        q.ty(&*a, ty)
+        let mut r = a.ask(&q)
+        if r.some(): .Some(r.ty(&*a)) else: .None
+
+    fn wrapping_add(&self, callee: &Callee) -> bool:
+        a := self.answers
+        let mut q = question("wrapping_add")
+        q.callee(&*a, callee)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn pointer_ref(&self, callee: &Callee) -> bool:
+        a := self.answers
+        let mut q = question("pointer_ref")
+        q.callee(&*a, callee)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn plain_result(&self, callee: &Callee) -> bool:
+        a := self.answers
+        let mut q = question("plain_result")
+        q.callee(&*a, callee)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn raw_addresses(&self, callee: &Callee) -> u32:
+        a := self.answers
+        let mut q = question("raw_addresses")
+        q.callee(&*a, callee)
+        let mut r = a.ask(&q)
+        r.word()
+
+    fn passes(&self, callee: &Callee, k: usize, n: usize) -> Pass:
+        a := self.answers
+        let mut q = question("pass")
+        q.callee(&*a, callee)
+        q.len(k)
+        q.len(n)
+        let mut r = a.ask(&q)
+        if r.word() == 0: .Owned else: .Lent
+
+    fn cold_argument_transfers(&self, callee: &Callee, k: usize, n: usize) -> bool:
+        a := self.answers
+        let mut q = question("cold_argument_transfers")
+        q.callee(&*a, callee)
+        q.len(k)
+        q.len(n)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn call_argument_may_own(&self, callee: &Callee, k: usize, n: usize) -> bool:
+        a := self.answers
+        let mut q = question("call_argument_may_own")
+        q.callee(&*a, callee)
+        q.len(k)
+        q.len(n)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn pass_value(&self, fn_ty: u32, k: usize, n: usize) -> Pass:
+        a := self.answers
+        let mut q = question("pass_value")
+        q.ty(&*a, fn_ty)
+        q.len(k)
+        q.len(n)
+        let mut r = a.ask(&q)
+        if r.word() == 0: .Owned else: .Lent
+
+    fn function_lends_counts(&self, fn_ty: u32, k: usize, n: usize) -> bool:
+        a := self.answers
+        let mut q = question("function_lends_counts")
+        q.ty(&*a, fn_ty)
+        q.len(k)
+        q.len(n)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn keeps(&self, callee: &Callee, k: usize, n: usize) -> bool:
+        a := self.answers
+        let mut q = question("keeps")
+        q.callee(&*a, callee)
+        q.len(k)
+        q.len(n)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn stores_arg(&self, callee: &Callee, into: usize, from: usize) -> bool:
+        a := self.answers
+        let mut q = question("stores_arg")
+        q.callee(&*a, callee)
+        q.len(into)
+        q.len(from)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn may_write(&self, callee: &Callee) -> bool:
+        a := self.answers
+        let mut q = question("may_write")
+        q.callee(&*a, callee)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn call_writes(&self, callee: &Callee) -> Writes:
+        a := self.answers
+        let mut q = question("call_writes")
+        q.callee(&*a, callee)
+        let mut r = a.ask(&q)
+        external := r.flag()
+        parameters := r.wide()
+        Writes { external, parameters, handles: r.wide() }
+
+    fn call_memory(&self, callee: &Callee) -> CallMemory:
+        a := self.answers
+        let mut q = question("call_memory")
+        q.callee(&*a, callee)
+        let mut r = a.ask(&q)
+        kind := r.word()
+        memory_of(kind, r.word())
+
+    fn local_ref_param(&self, item: u32, k: usize, n: usize) -> bool:
+        a := self.answers
+        let mut q = question("local_ref_param")
+        q.def(&*a, item)
+        q.len(k)
+        q.len(n)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn in_place_struct(&self, ty: u32) -> bool:
+        a := self.answers
+        let mut q = question("in_place_struct")
+        q.ty(&*a, ty)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn trait_value(&self, ty: u32) -> bool:
+        a := self.answers
+        let mut q = question("trait_value")
+        q.ty(&*a, ty)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn received(&self, item: u32, k: usize, n: usize) -> Pass:
+        a := self.answers
+        let mut q = question("received")
+        q.def(&*a, item)
+        q.len(k)
+        q.len(n)
+        let mut r = a.ask(&q)
+        if r.word() == 0: .Owned else: .Lent
+
+    fn suspending(&self, item: u32) -> bool:
+        a := self.answers
+        let mut q = question("suspending")
+        q.def(&*a, item)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn entry_root(&self, item: u32) -> bool:
+        a := self.answers
+        let mut q = question("entry_root")
+        q.def(&*a, item)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn holds_coll(&self, ty: u32) -> bool:
+        a := self.answers
+        let mut q = question("holds_coll")
+        q.ty(&*a, ty)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn holds_ref(&self, ty: u32) -> bool:
+        a := self.answers
+        let mut q = question("holds_ref")
+        q.ty(&*a, ty)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn holds_suspension(&self, ty: u32) -> bool:
+        a := self.answers
+        let mut q = question("holds_suspension")
+        q.ty(&*a, ty)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn holds_local_ref(&self, ty: u32) -> bool:
+        a := self.answers
+        let mut q = question("holds_local_ref")
+        q.ty(&*a, ty)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn function_value(&self, ty: u32) -> bool:
+        a := self.answers
+        let mut q = question("function_value")
+        q.ty(&*a, ty)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn closure_object(&self, ty: u32) -> bool:
+        a := self.answers
+        let mut q = question("closure_object")
+        q.ty(&*a, ty)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn lends(&self, from: u32, to: u32) -> bool:
+        a := self.answers
+        let mut q = question("lends")
+        q.ty(&*a, from)
+        q.ty(&*a, to)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn counted_refs_only(&self, ty: u32) -> bool:
+        a := self.answers
+        let mut q = question("counted_refs_only")
+        q.ty(&*a, ty)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn copies(&self, ty: u32) -> Tri:
+        a := self.answers
+        let mut q = question("copies")
+        q.ty(&*a, ty)
+        let mut r = a.ask(&q)
+        tri_of(r.word())
+
+    fn summarizes(&self) -> bool:
+        a := self.answers
+        let mut r = a.given("summarizes")
+        r.flag()
+
+    fn param_fields(&self, callee: &Callee, k: usize) -> List[u32]?:
+        a := self.answers
+        let mut q = question("param_fields")
+        q.callee(&*a, callee)
+        q.len(k)
+        let mut r = a.ask(&q)
+        yes := r.flag()
+        items := r.sequence()
+        if yes: .Some(items) else: .None
+
+    fn struct_fields(&self, ty: u32) -> List[u32]?:
+        a := self.answers
+        let mut q = question("struct_fields")
+        q.ty(&*a, ty)
+        let mut r = a.ask(&q)
+        yes := r.flag()
+        n := usize(r.word())
+        items := [for _ in 0..n => r.ty(&*a)]
+        if yes: .Some(items) else: .None
+
+    fn parts(&self, ty: u32, variant: u32?) -> List[u32]?:
+        a := self.answers
+        let mut q = question("parts")
+        q.ty(&*a, ty)
+        q.maybe(variant)
+        let mut r = a.ask(&q)
+        yes := r.flag()
+        n := usize(r.word())
+        items := [for _ in 0..n => r.ty(&*a)]
+        if yes: .Some(items) else: .None
+
+    fn drop_parts(&self, ty: u32, variant: u32?) -> List[u32]?:
+        a := self.answers
+        let mut q = question("drop_parts")
+        q.ty(&*a, ty)
+        q.maybe(variant)
+        let mut r = a.ask(&q)
+        yes := r.flag()
+        n := usize(r.word())
+        items := [for _ in 0..n => r.ty(&*a)]
+        if yes: .Some(items) else: .None
+
+    fn empty_variants(&self, ty: u32) -> List[bool]?:
+        a := self.answers
+        let mut q = question("empty_variants")
+        q.ty(&*a, ty)
+        let mut r = a.ask(&q)
+        yes := r.flag()
+        items := r.flags()
+        if yes: .Some(items) else: .None
+
+    fn shared_place(&self, b: &Body, w: u32) -> bool:
+        a := self.answers
+        let mut q = question("shared_place")
+        q.place(&*a, b, w)
+        let mut r = a.ask(&q)
+        r.flag()
+
+    fn room_pointer(&self, b: &Body, w: u32) -> bool:
+        a := self.answers
+        let mut q = question("room_pointer")
+        q.place(&*a, b, w)
+        let mut r = a.ask(&q)
+        r.flag()

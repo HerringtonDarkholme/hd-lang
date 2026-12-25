@@ -1,0 +1,265 @@
+## Unbounded sets of candidate numbers, and the worklist of the analysis
+## that grows them: a port of `hd_tir::own::frame::origins`. A set within
+## one word stays inline; a wider one keeps only its nonzero words, shared
+## until a union changes them, so an independent reference costs one word
+## even in a body with many owners.
+##
+## Cost: each operation the words of its operands.
+use std.testing.{assert, assert_equal}
+
+## A set of candidates. `Wide` holds (word index, word) pairs, sorted, at
+## least one past word 0.
+pub enum Origins:
+    Small(set: u64)
+    Wide(words: *List[(usize, u64)])
+
+pub let NOWHERE: Origins = .Small(0)
+
+let ALL_ONES: u64 = 0xFFFFFFFFFFFFFFFF
+
+pub fn origin_bit(k: usize) -> Origins:
+    set := 1u64 << (k % 64)
+    if k < 64: .Small(set) else: .Wide(box([(k / 64, set)]))
+
+fn packed(words: List[(usize, u64)]) -> Origins:
+    if words.is_empty():
+        return .Small(0)
+    if words.len() == 1 && words[0]._0 == 0:
+        return .Small(words[0]._1)
+    .Wide(box(words))
+
+## The set of `bits`, which are in order.
+pub fn origins_of(bits: &List[usize]) -> Origins:
+    let mut words: List[(usize, u64)] = []
+    for k in bits:
+        at := *k / 64
+        set := 1u64 << (*k % 64)
+        last := words.len()
+        if last > 0 && words[last - 1]._0 == at:
+            words[last - 1]._1 |= set
+        else:
+            words.push((at, set))
+    packed(words)
+
+## The first `n` candidates.
+pub fn origins_below(n: usize) -> Origins:
+    let mut words: List[(usize, u64)] = [for k in 0..n / 64 => (k, ALL_ONES)]
+    if n % 64 != 0:
+        words.push((n / 64, ALL_ONES >> (64 - n % 64)))
+    packed(words)
+
+impl Origins:
+    pub fn first_word(&self) -> u64:
+        match self:
+            .Small(set) => set
+            .Wide(words) =>
+                if words[0]._0 == 0: words[0]._1 else: 0
+
+    pub fn is_empty(&self) -> bool:
+        match self:
+            .Small(set) => set == 0
+            .Wide(_) => false
+
+    pub fn contains(&self, k: usize) -> bool:
+        at := k / 64
+        set := 1u64 << (k % 64)
+        match self:
+            .Small(mine) => at == 0 && mine & set != 0
+            .Wide(words) =>
+                match words.binary_search_by_key(&at, fn(w: &(usize, u64)) -> usize: w._0):
+                    .Ok(p) => words[p]._1 & set != 0
+                    .Err(_) => false
+
+    fn words(&self) -> List[(usize, u64)]:
+        match self:
+            .Small(set) =>
+                if set == 0: [] else: [(0, set)]
+            .Wide(words) => words.clone()
+
+    pub fn is_subset(&self, of: &Origins) -> bool:
+        match self:
+            .Small(set) => return set & ~of.first_word() == 0
+            .Wide(mine) =>
+                match of:
+                    .Small(_) => return false
+                    .Wide(theirs) =>
+                        let k: usize = 0
+                        for i in 0..mine.len():
+                            let (at, set) = mine[i]
+                            while k < theirs.len() && theirs[k]._0 < at:
+                                k += 1
+                            if k == theirs.len() || theirs[k]._0 != at || set & ~theirs[k]._1 != 0:
+                                return false
+                        true
+
+    ## The candidates, in order.
+    pub fn bits(&self) -> List[usize]:
+        let mut out: List[usize] = []
+        match self:
+            .Small(set) => word_bits(0, set, &mut out)
+            .Wide(words) =>
+                for i in 0..words.len():
+                    let (at, set) = words[i]
+                    word_bits(64 * at, set, &mut out)
+        out
+
+    pub fn with(&self, other: Origins) -> Origins:
+        match (*self, other):
+            (.Small(a), .Small(b)) => return .Small(a | b)
+            _ => pass
+        # A union that adds nothing is the wider side, shared.
+        if other.is_subset(self):
+            return *self
+        if self.is_subset(&other):
+            return other
+        a := self.words()
+        b := other.words()
+        let mut out: List[(usize, u64)] = List::with_capacity(a.len() + b.len())
+        let i: usize = 0
+        let j: usize = 0
+        while i < a.len() || j < b.len():
+            if j == b.len() || i < a.len() && a[i]._0 < b[j]._0:
+                out.push(a[i])
+                i += 1
+            else if i == a.len() || b[j]._0 < a[i]._0:
+                out.push(b[j])
+                j += 1
+            else:
+                out.push((a[i]._0, a[i]._1 | b[j]._1))
+                i += 1
+                j += 1
+        packed(out)
+
+    # The words of `self`, each kept where `other` has it, or where it
+    # has not.
+    fn masked(&self, other: &Origins, keep: bool) -> Origins:
+        match (*self, *other):
+            (.Small(a), .Small(b)) =>
+                return .Small(if keep: a & b else: a & ~b)
+            _ => pass
+        a := self.words()
+        b := other.words()
+        let mut out: List[(usize, u64)] = []
+        let j: usize = 0
+        for i in 0..a.len():
+            let (at, set) = a[i]
+            while j < b.len() && b[j]._0 < at:
+                j += 1
+            theirs := if j < b.len() && b[j]._0 == at: b[j]._1 else: 0
+            left := if keep: set & theirs else: set & ~theirs
+            if left != 0:
+                out.push((at, left))
+        packed(out)
+
+    pub fn within(&self, other: &Origins) -> Origins:
+        self.masked(other, true)
+
+    pub fn without(&self, other: &Origins) -> Origins:
+        self.masked(other, false)
+
+    ## Whether the two sets share a candidate.
+    pub fn meets(&self, other: &Origins) -> bool:
+        !self.within(other).is_empty()
+
+# Clearing the lowest bit visits only the bits set.
+fn word_bits(from: usize, set: u64, out: &mut List[usize]) -> void:
+    let rest = set
+    while rest != 0:
+        out.push(from + usize(rest.trailing_zeros()))
+        rest &= rest - 1
+
+## Which column of facts a transfer reads.
+pub let F_VALUE: u32 = 0
+pub let F_HELD: u32 = 1
+pub let F_DEPENDENCY: u32 = 2
+pub let F_LOCAL_DEPENDENCY: u32 = 3
+
+## A dense work queue of the instruction transfers, with only the
+## dependencies that were read. A transfer that grows a fact queues each
+## reader once, in the order they first read it.
+pub struct Worklist:
+    ## Whether a run is on; off, nothing is queued.
+    pub on: bool = false
+    n: usize = 0
+    locals: usize = 0
+    current: u32 = 0
+    readers: List[List[u32]] = []
+    edges: Map[(u32, u32), bool] = {}
+    queue: List[u32] = []
+    head: usize = 0
+    pending: List[bool] = []
+    ## Transfers run: the counted tests' work.
+    pub steps: usize = 0
+
+pub fn new_worklist() -> Worklist:
+    Worklist {}
+
+impl Worklist:
+    pub fn begin(&mut self, n: usize, locals: usize) -> void:
+        self.on = true
+        self.n = n
+        self.locals = locals
+        self.readers = [for _ in 0..2 * (n + locals) => []]
+        self.edges = {}
+        self.queue = [for i in 0..n => u32(i)]
+        self.head = 0
+        self.pending = List::filled(n, true)
+
+    fn key(&self, kind: u32, index: usize) -> usize:
+        if kind == F_VALUE:
+            return index
+        if kind == F_HELD:
+            return self.n + index
+        if kind == F_DEPENDENCY:
+            return self.n + self.locals + index
+        2 * self.n + self.locals + index
+
+    ## The current transfer read a fact.
+    pub fn read(&mut self, kind: u32, index: usize) -> void:
+        key := self.key(kind, index)
+        i := self.current
+        if self.edges.insert((u32(key), i), true).is_none():
+            self.readers[key].push(i)
+
+    pub fn grew(&mut self, kind: u32, index: usize) -> void:
+        key := self.key(kind, index)
+        for k in 0..self.readers[key].len():
+            i := self.readers[key][k]
+            if !self.pending[usize(i)]:
+                self.pending[usize(i)] = true
+                self.queue.push(i)
+
+    ## The next transfer to run; the run is over when there is none.
+    pub fn next(&mut self) -> usize?:
+        if self.head == self.queue.len():
+            self.on = false
+            return .None
+        i := self.queue[self.head]
+        self.head += 1
+        # The entries already run are dropped once they are half of it.
+        if self.head > 1024 && self.head * 2 > self.queue.len():
+            self.queue = self.queue.slice(self.head, self.queue.len())
+            self.head = 0
+        self.current = i
+        self.pending[usize(i)] = false
+        self.steps += 1
+        .Some(usize(i))
+
+tests:
+    it("unites and subtracts across words"):
+        let mut all = NOWHERE
+        let mut odds = NOWHERE
+        for k in 0..2000usize:
+            all = all.with(origin_bit(k))
+            if k % 2 == 1:
+                odds = odds.with(origin_bit(k))
+        assert_equal(all.bits(), [for k in 0..2000usize => k])
+        assert_equal(all.within(&odds).bits(), odds.bits())
+        assert_equal(all.without(&odds).bits(), [for k in 0..1000usize => 2 * k])
+        assert(all.without(&all).is_empty())
+        assert(odds.is_subset(&all) && !all.is_subset(&odds))
+        assert(origins_below(2000).is_subset(&all) && all.is_subset(&origins_below(2000)))
+        assert_equal(origins_of(&odds.bits()).bits(), odds.bits())
+        # A high-numbered candidate visits no zero words.
+        assert_equal(origin_bit(1000000).words().len(), 1)
+        assert(all.contains(1999) && !all.contains(2000) && !odds.contains(0))

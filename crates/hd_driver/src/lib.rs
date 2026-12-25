@@ -73,6 +73,7 @@ mod diag_rows;
 pub mod diagnostics;
 pub mod ide;
 mod import_hints;
+pub mod opt_stage;
 mod own;
 mod package_result;
 pub use own::copy_report_label;
@@ -1943,6 +1944,8 @@ struct Run<'a> {
     /// ([`hd_opt::steps::Gates`]); its key is in every owned body's and
     /// unit's key.
     gates: hd_opt::steps::Gates,
+    /// The ported optimizer's instances, when `HD_SELFHOST` names it.
+    opt: opt_stage::Instances,
     /// The build profile emitted code follows ([`Packages::build_profile`]).
     build_profile: BuildProfile,
     /// Whether a checked build links the report's hooks ([`Packages::report`]).
@@ -3702,6 +3705,7 @@ fn run_setup<'r>(
         pipeline,
         planner,
         gates,
+        opt: opt_stage::Instances::default(),
         build_profile,
         body_fuel: packages.body_fuel,
         checked_report: packages.report,

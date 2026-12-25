@@ -123,3 +123,82 @@ pub fn close(
         # An impl's binding may name a function type with a dependency map.
         .Done(n) => pool.erase_fn_deps(n)
         .TooDeep(_) => POISON
+
+# One trait method whose default body's result is `hidden`: the tests'.
+struct Listed:
+    trait_: u32
+    method: u32
+    args: u32
+    hidden: u32
+
+impl Results for Listed:
+    fn opaque_trait(&self, method: u32) -> u32?:
+        if method == self.method: .Some(self.trait_) else: .None
+
+    fn opaque_result(&self, pool: &mut Pool, owner: u32, site: u32) -> (u32, u32)?:
+        if owner == self.method: .Some((self.args, self.hidden)) else: .None
+
+tests:
+    use std.testing.assert_equal
+    use pkg.mono.table_env.{Sig, Tables, table_env}
+    use pkg.tir.body.{L_PARAM, READ_COPY}
+    use pkg.tir.builder.builder
+    use pkg.types.intern.Paths
+    use pkg.types.pool.{BOOL, EMPTY_LIST, I32, STRING, new_pool}
+
+    it("a trait method's opaque result is the selected implementation's"):
+        let mut pool = new_pool()
+        let mut paths = Paths::new()
+        defs := [for name in ["Shape", "Shape.make", "impl", "own", "impl2", "id"] => paths.item(
+            "app",
+            "main",
+            name,
+        )]
+        trait_ := defs[0]
+        method := defs[1]
+        i := u32(I32)
+        text := u32(STRING)
+        me := pool.intern_ty(&.Param(trait_, 0))
+        selves := pool.list(&[me])
+        declared := pool.intern_ty(&.Opaque(method, 5, false, selves, u32(BOOL)))
+        let mut tables = Tables {}
+        tables.sigs[method] = Sig { params: [me], ret: declared }
+        tables.parents[method] = (trait_, 1)
+        # `i32` implements the method; `string` takes the trait's default.
+        tables.impls[(trait_, i)] = (defs[2], [])
+        tables.impls[(trait_, text)] = (defs[4], [])
+        tables.impl_methods[(defs[2], method)] = defs[3]
+        tables.sigs[defs[3]] = Sig { params: [i], ret: u32(BOOL) }
+        env := table_env(&paths, &defs, tables)
+        let results: *dyn Results = box(Listed { trait_, method, args: selves, hidden: me })
+        at := fn(pool: &mut Pool, t: u32) -> u32?:
+            args := pool.list(&[t])
+            asked := pool.intern_ty(&.Opaque(method, 5, false, args, u32(BOOL)))
+            wrapped := pool.list(&[asked, i])
+            pair := pool.product(wrapped, NONE)
+            reveal_in(pool, env, results, pair)
+        chosen := pool.list(&[u32(BOOL), i])
+        assert_equal(at(&mut pool, i), .Some(pool.product(chosen, NONE)))
+        # The default's own result, at its arguments.
+        default_ := pool.list(&[text, i])
+        assert_equal(at(&mut pool, text), .Some(pool.product(default_, NONE)))
+        # A receiver no implementation answers has none.
+        assert_equal(at(&mut pool, u32(BOOL)), .None)
+
+    it("a body's opaque result is its root's type"):
+        let mut pool = new_pool()
+        i := u32(I32)
+        declared := pool.intern_ty(&.Opaque(9, 2, false, EMPTY_LIST, u32(BOOL)))
+        let mut b = builder(9, 0)
+        root := b.open_block()
+        x := b.local(i, 0, L_PARAM, 1)
+        v := b.get(x, READ_COPY, i, 1)
+        end := b.close_block(root, v, i, 1)
+        match b.finish(end, &[], &[]):
+            .Ok(body) =>
+                assert_equal(
+                    body_result(&mut pool, &body, .Some(declared), 2),
+                    .Some((EMPTY_LIST, i)),
+                )
+                assert_equal(body_result(&mut pool, &body, .Some(declared), 3), .None)
+            .Err(errs) => panic(errs[0].what)

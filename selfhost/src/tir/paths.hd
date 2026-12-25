@@ -37,6 +37,11 @@ impl Paths:
     fn depth(&self, id: u32) -> u32:
         if id == ROOT_PATH: 0 else: self.node(id).depth
 
+    ## The path `id`, not the empty one, extends, and its last step.
+    pub fn link(&self, id: u32) -> (u32, u32):
+        node := self.node(id)
+        (node.parent, node.step)
+
     ## `parent` extended by one step.
     pub fn push(&mut self, parent: u32, step: u32) -> u32:
         key := (parent, step)

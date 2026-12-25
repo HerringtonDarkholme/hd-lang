@@ -4,11 +4,12 @@
 //! `HD_SELFHOST` is a comma list of stage names. `syntax` runs the
 //! executable `syntax-stage` of the one `selfhost` package. `resolve` runs
 //! `front-stage`, which holds the parser too, so `syntax,resolve` runs
-//! that one program. `check` runs `check-stage` and `emit` runs `emit-stage`.
-//! The package's other executables print the views the equivalence harness
-//! compares or replay recorded inputs. The package ships beside `hd` as std
-//! does: `HD_SELFHOST_PATH`, else `selfhost/` beside a shipped
-//! executable, else the checkout's. A program's release image is built
+//! that one program. `check` runs `check-stage`, `opt` runs `opt-stage` and
+//! `emit` runs `emit-stage`. The package's other executables print the views
+//! the equivalence harness compares or replay recorded inputs. The package
+//! ships beside `hd` as std does: `HD_SELFHOST_PATH`, else `selfhost/`
+//! beside a shipped executable, else the checkout's. A program's release
+//! image is built
 //! once, by this `hd`'s Rust stages, and kept in `<cache>/selfhost/` under
 //! the key of the build's inputs (its sources, std and this compiler,
 //! `hd_driver::result_key`), the key `hd build --release` keeps its
@@ -90,6 +91,8 @@ pub(crate) enum Program {
     Front,
     /// The check stage, an instance per unit.
     Check,
+    /// The optimizer's stage, an instance per thread that cleans bodies.
+    Opt,
     /// The emit stage, an instance per link.
     Emit,
 }
@@ -99,6 +102,7 @@ impl Program {
     fn of(stage: Ported, selected: &[Ported]) -> Program {
         match stage {
             Ported::Check => Program::Check,
+            Ported::Opt => Program::Opt,
             Ported::Resolve => Program::Front,
             Ported::Syntax if selected.contains(&Ported::Resolve) => Program::Front,
             Ported::Syntax => Program::Syntax,
@@ -111,6 +115,7 @@ impl Program {
             Program::Syntax => "syntax",
             Program::Front => "front",
             Program::Check => "check",
+            Program::Opt => "opt",
             Program::Emit => "emit",
         }
     }

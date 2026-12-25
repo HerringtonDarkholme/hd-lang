@@ -1,0 +1,87 @@
+## Bits bound to interned paths, found by the paths that may alias one: a
+## port of `PathBits` of `hd_tir::ir::paths`.
+##
+## Cost: a binding makes one row per prefix; a query visits three kinds of
+## step per depth of its path, and the bits it finds.
+use pkg.tir.body.{PROJ_DEREF, PROJ_FIELD, PROJ_KIND, PROJ_VARIANT}
+use pkg.tir.paths.{Paths, ROOT_PATH}
+
+# No kind of step.
+let NO_KIND: u32 = 1
+
+pub struct PathBits:
+    exact: Map[(u32, u32), u32]
+    # By root, prefix and the kind of the step below it: each path there
+    # with its bit.
+    below: Map[(u32, u32, u32), List[(u32, u32)]]
+
+pub fn path_bits() -> PathBits:
+    PathBits { exact: {}, below: {} }
+
+impl PathBits:
+    pub fn get(&self, root: u32, path: u32) -> u32?:
+        self.exact.get(&(root, path)).copied()
+
+    ## The bit of `path` below `root`, which is `bit` when it has none.
+    pub fn bind(&mut self, paths: &Paths, root: u32, path: u32, bit: u32) -> u32:
+        match self.exact.get(&(root, path)).copied():
+            .Some(old) => return old
+            .None => pass
+        self.exact[(root, path)] = bit
+        let id = path
+        while id != ROOT_PATH:
+            let (parent, step) = paths.link(id)
+            self.below.get_or_insert((root, parent, step & PROJ_KIND), []).push((path, bit))
+            id = parent
+        bit
+
+    ## Each bit of a path that may share storage with `path` below `root`,
+    ## with whether `path` covers it: the path and its descendants, then
+    ## its strict ancestors and the siblings of another kind.
+    pub fn aliases(&self, paths: &Paths, root: u32, path: u32) -> List[(u32, bool)]:
+        let mut out: List[(u32, bool)] = []
+        if self.exact.is_empty():
+            return out
+        let id = path
+        # The kind of the step just climbed; `NO_KIND` at `path` itself.
+        let child = NO_KIND
+        while true:
+            covered := child == NO_KIND
+            match self.exact.get(&(root, id)):
+                .Some(bit) => out.push((*bit, covered))
+                .None => pass
+            for kind in [PROJ_FIELD, PROJ_VARIANT, PROJ_DEREF]:
+                if kind == child:
+                    continue
+                match self.below.get(&(root, id, kind)):
+                    .Some(bits) =>
+                        for (other, bit) in bits:
+                            if covered || paths.may_alias(path, other):
+                                out.push((bit, covered))
+                    .None => pass
+            if id == ROOT_PATH:
+                break
+            let (parent, step) = paths.link(id)
+            child = step & PROJ_KIND
+            id = parent
+        out
+
+tests:
+    use std.testing.assert_equal
+    use pkg.tir.paths.paths
+
+    it("finds the paths that may share storage"):
+        let mut table = paths()
+        item := table.push(ROOT_PATH, PROJ_FIELD | 0)
+        some := table.push(item, PROJ_VARIANT | 1)
+        value := table.push(some, PROJ_FIELD | 0)
+        other := table.push(ROOT_PATH, PROJ_FIELD | 1)
+        let mut bits = path_bits()
+        assert_equal(bits.bind(&table, 7, some, 0), 0)
+        assert_equal(bits.bind(&table, 7, value, 1), 1)
+        assert_equal(bits.bind(&table, 7, other, 2), 2)
+        assert_equal(bits.bind(&table, 7, some, 3), 0)
+        assert_equal(bits.aliases(&table, 7, item), [(0, true), (1, true)])
+        assert_equal(bits.aliases(&table, 7, value), [(1, true), (0, false)])
+        assert_equal(bits.aliases(&table, 7, other), [(2, true)])
+        assert_equal(bits.aliases(&table, 8, item), [])

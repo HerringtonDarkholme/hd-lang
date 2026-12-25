@@ -56,6 +56,12 @@ module = "bin.emit"
 name = "passes"
 module = "bin.passes"
 
+# The optimizer's stage, which `hd` runs in place of the Rust cleanup of
+# copies and instances when `HD_SELFHOST=opt` names it.
+[[executable]]
+name = "opt-stage"
+module = "bin.opt_stage"
+
 [host]
 "host.Compiler" = "provider.ts"
 

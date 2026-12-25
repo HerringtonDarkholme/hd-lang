@@ -88,6 +88,16 @@ fn usage() -> ExitCode {
     ExitCode::from(HD_FAILURE)
 }
 
+/// Installs the ported stages `HD_SELFHOST` names, as `hd` does before a
+/// command that compiles, for a test that calls the driver itself.
+///
+/// # Errors
+/// As the command's: an unknown stage, or one that does not build.
+#[cfg(feature = "testing")]
+pub fn install_stages() -> Result<(), String> {
+    selfhost::install()
+}
+
 /// Runs the command on a thread with a pool worker's stack
 /// (`hd_sched::pool::WORKER_STACK`), so `hd fmt` and a one-thread build,
 /// which run on this thread, take the chains a worker takes
