@@ -207,7 +207,7 @@ pub fn run_loans(g: &Gen, sol: &Solution) -> Loans:
             held.value(v, k)
             v = b.a[usize(v)]
         held.value(v, k)
-    transfers := by_region(g, sol, &index, &mut held)
+    transfers := by_region(g, sol, &index, &sites.list, &mut held)
     for k in 0..sites.list.len():
         at := usize(sites.list[k].at)
         if b.tags[at] != REF:
@@ -225,7 +225,15 @@ pub fn run_loans(g: &Gen, sol: &Solution) -> Loans:
 
 # Each value and local holds the loans of its regions. Returns the values
 # whose exposed references carry a guard.
-fn by_region(g: &Gen, sol: &Solution, index: &List[u32], held: &mut Held) -> Set[u32]:
+fn by_region(
+    g: &Gen,
+    sol: &Solution,
+    index: &List[u32],
+    sites: &List[Site],
+    held: &mut Held,
+) -> Set[u32]:
+    # A value holds the loans that its own sub-body takes.
+    sub := topology(g.f.b).sub
     let mut by_comp: Map[u32, *List[u32]] = {}
     let mut transfers: Set[u32] = Set::new()
     # A task holds no run-time loan: a suspending call's argument loans end
@@ -242,7 +250,8 @@ fn by_region(g: &Gen, sol: &Solution, index: &List[u32], held: &mut Held) -> Set
             _ := transfers.insert(word(v))
         for r in &at.r:
             for k in &*sites_of(g, sol, index, *r, &mut by_comp):
-                held.value(word(v), *k)
+                if sub[usize(sites[usize(*k)].at)] == sub[v]:
+                    held.value(word(v), *k)
     for l in 0..g.locals:
         if is_task(g.f.b.local_ty[usize(l)]):
             continue

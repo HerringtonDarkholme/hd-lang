@@ -21,6 +21,7 @@
 ## the unifier's work.
 use std.mem.replace
 use std.collections.Set
+use pkg.check.args.{Formals, arguments}
 use pkg.check.default.{DEFAULT, check_defaults}
 use pkg.check.error.check_errors
 use pkg.check.facts.check_facts
@@ -32,6 +33,7 @@ use pkg.check.closures.{
     adapt_rows,
     bounded,
     call_value,
+    call_with,
     capture_modes,
     closure,
     fitted,
@@ -56,6 +58,7 @@ use pkg.check.fnref.{
     member_of_trait,
     member_of_type,
     path_value,
+    registers,
     trait_named,
 }
 use pkg.check.init.{
@@ -71,6 +74,7 @@ use pkg.check.init.{
 use pkg.check.interp.{IntegerWrite, Waiting, settle_writes, string_expr}
 use pkg.check.lends.{Guards, Lent, guard_changes, is_local_ref}
 use pkg.check.moves.{mark_reads, moves_out_of_place}
+use pkg.check.localfn.{Form, local_fn}
 use pkg.check.needs.{
     DECLARED,
     Frame,
@@ -100,7 +104,7 @@ use pkg.check.using.{direct_call, register, using_stmt}
 use pkg.check.vararg.vararg
 use pkg.check.useful.{MATCH_WORK, usefulness}
 use pkg.resolve.locals.Locals
-use pkg.resolve.lower.ty as lower_ty
+use pkg.resolve.lower.{fill_type_args, ty as lower_ty}
 use pkg.resolve.heads.{
     ENUM as ENUM_HEAD,
     FN as FN_HEAD,
@@ -127,6 +131,7 @@ use pkg.resolve.state.{
 use pkg.syntax.kind.{
     ADDITIVE_EXPR,
     ARGUMENT,
+    NAMED_ARGUMENT,
     ARGUMENT_LIST,
     ASSIGNMENT_STMT,
     BINDING_EXPR,
@@ -161,6 +166,7 @@ use pkg.syntax.kind.{
     ELSE_IF_CLAUSE,
     EXPR_STMT,
     FIELD_EXPR,
+    FN_DECL,
     FOR_EXPR,
     INDEX_EXPR,
     RANGE_EXPR,
@@ -741,11 +747,11 @@ pub struct Joined:
     pub value: u32
     pub syn: u32
 
-# Whether every parameter of `gs` takes a type: none is a lifetime, a row
-# or a constant.
+# Whether no parameter of `gs` is a row or a constant. A lifetime is a
+# parameter that every use gives one argument.
 pub fn plain(gs: &List[Generic]) -> bool:
     for g in gs:
-        if g.lifetime || g.row || g.const_type.is_some():
+        if g.row || g.const_type.is_some():
             return false
     true
 
@@ -872,6 +878,8 @@ pub struct Ck:
     pub subs: List[OpenSub] = []
     pub writing: Set[u32] = Set::new()
     pub changed: Set[u32] = Set::new()
+    # The parameters of each local function, by the local of its name.
+    pub forms: Map[u32, Form] = {}
     # The expression statement being checked, which may be a binding.
     pub stmt_binding: usize = 0
     # The open places where values join into their least common type, by
@@ -1526,6 +1534,9 @@ impl Ck:
             if void_tail && t != VOID && t != NEVER:
                 return .Err("value in a void function")
             return .Ok(if t == NEVER: NEVER else: VOID)
+        if kind == FN_DECL:
+            local_fn(self, s)?
+            return .Ok(VOID)
         if kind == LET_STMT:
             return self.let_stmt(s, &kids)
         if kind == USING_STMT:
@@ -1652,7 +1663,7 @@ impl Ck:
                     match self.m.u.generics_of(def):
                         .Some(gs) =>
                             if !plain(&*gs):
-                                return .Err("lifetime, row or constant parameter")
+                                return .Err("row or constant parameter")
                             if gs.iter().any(fn(g): !g.bounds.is_empty()):
                                 self.owe(&*gs, def, &self.names.pool.list_items(args))
                         .None => pass
@@ -1668,8 +1679,19 @@ impl Ck:
                         for b in &tr.generics[k].bounds:
                             bound := self.names.pool.subst_trait_params(*b, def, .None, &given)
                             self.owed.push((given[k], bound))
+                .Fn(_, _, row, _, _, _) => self.keys_of(row)?
                 _ => pass
             self.names.pool.children(at, &mut work)
+        .Ok(())
+
+    # The written row `row` names no inspectable trait
+    # (`req.key.inspectable.error`).
+    pub fn keys_of(&self, row: u32) -> Result[void, Declined]:
+        for k in &self.names.pool.row_data(row).keys:
+            match self.names.pool.trait_value(*k):
+                .Some((def, _)) if self.m.u.trait_implies(def, self.names.known.inspectable) =>
+                    return .Err("key that is inspectable")
+                _ => pass
         .Ok(())
 
     # Owes each bound of the parameters `gs` of `def` at the arguments
@@ -2174,8 +2196,10 @@ impl Ck:
             return .Err("alias")
         if !lifetimes.is_empty():
             return .Err("alias of a lifetime")
-        vars := self.type_args(&item.generics, item.def, written)?
-        .Ok(self.names.pool.subst_owner(body, item.def, &vars))
+        # Every alias's parameters have one owner.
+        owner := self.names.known.alias_params
+        vars := self.type_args(&item.generics, owner, written)?
+        .Ok(self.names.pool.subst_owner(body, owner, &vars))
 
     # An argument for each parameter of a type's `gs`: those written, then
     # new variables (`Ck::ctor_args`).
@@ -2185,9 +2209,10 @@ impl Ck:
         def: u32,
         written: &List[u32],
     ) -> Result[List[u32], Declined]:
-        if gs.iter().any(fn(g): g.default.is_some()):
-            return .Err("default type argument")
-        self.fresh_vars(gs, def, written)
+        # An omitted argument takes its default with the earlier ones in it
+        # (`types.generic.default.written`).
+        filled := fill_type_args(self.names, def, gs, written)
+        self.fresh_vars(gs, def, &filled)
 
     # An argument for each parameter `gs` of `def`: those written, then new
     # variables. The body owes their bounds.
@@ -2198,11 +2223,8 @@ impl Ck:
         written: &List[u32],
     ) -> Result[List[u32], Declined]:
         rows := gs.iter().any(fn(g): g.row)
-        if (
-            gs.iter().any(fn(g): g.lifetime || g.const_type.is_some())
-            || (rows && !written.is_empty())
-        ):
-            return .Err("lifetime, row or constant parameter")
+        if gs.iter().any(fn(g): g.const_type.is_some()) || (rows && !written.is_empty()):
+            return .Err("row or constant parameter")
         if written.len() > gs.len():
             return .Err("too many type arguments")
         # Nothing names the parameter of an `impl Trait`
@@ -2211,7 +2233,12 @@ impl Ck:
             return .Err("type arguments beside an anonymous parameter")
         let mut out = written.clone()
         while out.len() < gs.len():
-            out.push(self.infer.fresh(&mut self.names.pool, GENERAL))
+            # A lifetime takes its one argument (`ref.lifetime.struct`).
+            t := if gs[out.len()].lifetime:
+                self.names.pool.reference(VOID, false, false)
+            else:
+                self.infer.fresh(&mut self.names.pool, GENERAL)
+            out.push(t)
         self.owe(gs, def, &out)
         .Ok(out)
 
@@ -2944,7 +2971,7 @@ impl Ck:
         let .Enum(_, variants, _) = &item.data else:
             return .Err("variant of no enum")
         if !plain(&item.generics):
-            return .Err("lifetime, row or constant parameter")
+            return .Err("row or constant parameter")
         sym := self.sym(name)
         for k in 0..variants.len():
             if variants[k].name != sym:
@@ -3368,7 +3395,7 @@ impl Ck:
         # parameters (`fn.trailing.arguments`), which `closure` checks.
         match block:
             .Some(b) =>
-                if spread || callee == VARIANT_EXPR:
+                if callee == VARIANT_EXPR:
                     return .Err("trailing block")
                 args.push(b)
             .None => pass
@@ -3391,13 +3418,22 @@ impl Ck:
             .Some(l) =>
                 if !written.is_empty():
                     return .Err("type arguments of a function value")
+                form := self.forms.get(&l).map(fn(f): f.clone())
                 f := self.read_local(l, path)
+                return call_with(self, f, form, &args, n)
+            .None => pass
+        # A top-level binding that holds a function value
+        # (`module.init.binding`).
+        match self.global_value(text, path)?:
+            .Some(f) =>
+                if !written.is_empty():
+                    return .Err("type arguments of a function value")
                 return call_value(self, f, &args, n)
             .None => pass
         match self.scope.lookup(text):
             .Some(b) =>
                 if b.kind != ITEM:
-                    return .Err("call of a binding")
+                    return .Err("call of a name that is no item")
                 c := Member { def: b.value, written }
                 return self.call_item(&c, &args, n, want)
             .None => pass
@@ -3519,8 +3555,13 @@ impl Ck:
             .filter(fn(k: &string): *k == "caller_location" || *k == "caller_args")
         if self.names.module_of(c.def) == "std.meta" && accessor.is_none():
             return .Err("call of a structure's handle")
-        if args.is_empty() && c.def == self.names.item("std.task", "race"):
-            return .Err("race of no tasks")
+        if c.def == self.names.item("std.task", "race"):
+            if args.is_empty():
+                return .Err("race of no tasks")
+            if self.src.kind(args[0]) == NAMED_ARGUMENT:
+                return .Err("race of a named list")
+        if registers(self, c.def):
+            return .Err("test registration in a body")
         # A default may hold a call of `block_on` only inside a closure
         # (`req.drive.block-on.direct`).
         if (
@@ -3559,42 +3600,6 @@ impl Ck:
             match self.m.results.get(&c.def):
                 .Some(t) => ret = *t
                 .None => return .Err("call of a function with an omitted result")
-        let mut refs: List[u32] = []
-        match recv:
-            .Some(r) => refs.push(r)
-            .None => pass
-        skip := refs.len()
-        # Each argument's parameter, in source order, and whether each
-        # parameter has one. A vararg is the last parameter, and collects
-        # what follows the others.
-        fixed := sig.params.len() - (if sig.variadic: 1usize else: 0usize)
-        let mut given: List[bool] = [for k in 0..sig.params.len() => k < skip || k >= fixed]
-        let mut at: List[usize] = []
-        let mut collected: List[usize] = []
-        let named = false
-        for k in 0..args.len():
-            i := if self.src.kind(args[k]) == NAMED_ARGUMENT:
-                named = true
-                name := self.sym(self.first(args[k]))
-                let i = 0usize
-                while i < fixed && sig.params[i]._0 != name:
-                    i += 1
-                i
-            else if named:
-                return .Err("argument after a named one")
-            else:
-                skip + k
-            if sig.variadic && !named && i >= fixed:
-                collected.push(args[k])
-                at.push(fixed)
-                continue
-            if i >= fixed || given[i]:
-                return .Err("argument count")
-            given[i] = true
-            at.push(i)
-        for i in 0..given.len():
-            if !given[i] && !sig.defaults.get(i).unwrap_or(false):
-                return .Err("argument count")
         owed := self.owed.len()
         vars := self.fresh_vars(&sig.generics, c.def, &c.written)?
         self.owed_by_call(owed)
@@ -3612,48 +3617,8 @@ impl Ck:
             self.result_hint(ret, want, &vars)
         else if recv.is_some() && takes_closure(self, c, sig):
             self.result_hint(ret, want, &[])
-        refs.extend([for _ in skip..sig.params.len() => NONE])
-        for k in 0..args.len():
-            if at[k] == fixed:
-                # Each separate argument is checked before a named one.
-                if refs[fixed] == NONE:
-                    if collected.iter().any(fn(e): self.src.kind(*(*e)) == BLOCK):
-                        return .Err("trailing block")
-                    refs[fixed] = vararg(self, &collected, formals[fixed], n)?
-                continue
-            formal := formals[at[k]]
-            joins := open[at[k]] && !self.is_open(formal)
-            e := if self.src.kind(args[k]) == NAMED_ARGUMENT:
-                self.src.children(args[k])[0]
-            else:
-                args[k]
-            if self.src.kind(e) == SPREAD_EXPR:
-                return .Err("spread argument")
-            takes := wanted(self, c, &sig.generics, sig.params[at[k]]._1, &vars)?
-            written := self.src.kind(self.unwrapped(e))
-            literal := written == CLOSURE_EXPR || written == BLOCK
-            let hint = formal
-            match &takes:
-                .Some(f) if literal => hint = f.ty
-                _ => pass
-            let (r, t) = self.expr(e, .Some(hint))?
-            if self.shallow(t) == NEVER || self.shallow(t) == VOID:
-                return .Err("argument without a value")
-            match &takes:
-                .Some(f) =>
-                    open := self.is_open(formal)
-                    let (v, own) = bounded(self, (r, t), &f, e, literal, open)?
-                    r = v
-                    t = own
-                .None => pass
-            if joins && self.shallow(t) != self.shallow(formal):
-                bare := self.src.kind(self.unwrapped(e))
-                if bare != LITERAL_EXPR && bare != STRING_EXPR:
-                    return .Err("arguments that join")
-            refs[at[k]] = self.coerce(r, t, formal, e)?
-        if sig.variadic && refs[fixed] == NONE:
-            refs[fixed] = vararg(self, &[], formals[fixed], n)?
-        self.omitted(c, &vars, (&given, &formals), &mut refs, n)?
+        inputs := Formals { sig: sig.clone(), vars: vars.clone(), types: formals, open }
+        let mut refs = arguments(self, c, &inputs, recv, args, n)?
         if c.owner != NONE && !sig.suspends:
             self.method_result(&sig.generics, &vars, ret, want)?
         if boxes:
@@ -3736,50 +3701,6 @@ impl Ck:
         for k in 0..gs.len():
             if !gs[k].bounds.is_empty() && !self.is_open(vars[k]) && self.unsolved(vars[k]):
                 return .Err("type argument that a bound fills")
-        .Ok(())
-
-    # Fills the places in `refs` of the parameters `given` has no argument
-    # for: each a call of the default's body, after every written argument,
-    # with the values before it (`Tag::DefaultCall`).
-    fn omitted(
-        &mut self,
-        c: &Member,
-        vars: &List[u32],
-        of: (&List[bool], &List[u32]),
-        refs: &mut List[u32],
-        n: usize,
-    ) -> Result[void, Declined]:
-        let (given, formals) = of
-        if !given.contains(&false):
-            return .Ok(())
-        if c.through.is_some():
-            return .Err("default argument of a trait's method")
-        let mut targs = c.owner_args.clone()
-        targs.extend(vars.clone())
-        list := self.names.pool.list(&targs)
-        let .Some(item) = self.m.u.item(c.def) else:
-            return .Err("callee")
-        params := match &item.data:
-            .Fn(sig, _) => sig.params.clone()
-            .Method(_, sig, _, _) => sig.params.clone()
-            _ => return .Err("callee")
-        for i in 0..given.len():
-            if given[i]:
-                continue
-            # What the result may hold a loan of is not followed.
-            if self.names.pool.ref_slots(formals[i]) != 0:
-                return .Err("default argument that is a reference")
-            body := self.names.child(c.def, HIDDEN, self.names.text(params[i]._0))
-            callee := self.b.record(&[body, list])
-            let none: Providers = .None
-            earlier := self.b.call_args_record(&refs.slice(0, i), &none)
-            v := self.b.emit(DEFAULT_CALL, callee, earlier, formals[i], self.syn(n))
-            refs[i] = v
-            for k in 0..i:
-                match self.names.pool.get(params[k]._1):
-                    .Ref(_, excl, false) =>
-                        self.lent.push(Lent { arg: refs[k], call: v, excl, receiver: false })
-                    _ => pass
         .Ok(())
 
     # The references that the call `v` of a function with the signature

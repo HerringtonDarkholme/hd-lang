@@ -122,6 +122,9 @@ pub let ALL_SLOTS: usize = 0xFFFF_FFFF
 
 ## Where a field's slots lie in an instance's.
 pub struct FieldMap:
+    ## Whether a function type its declaration writes gives an input a
+    ## lifetime, which the type itself does not keep.
+    pub inputs: bool = false
     ## The field's type in the instance.
     pub ty: u32
     ## For each of its slots the instance's slot it is, or [`ALL_SLOTS`];
@@ -193,6 +196,23 @@ pub fn param_of(pool: &Pool, t: u32) -> (u32, u16)?:
     match pool.get(t):
         .Param(o, i) => .Some((o, i))
         _ => .None
+
+## Whether a write through slot `k` of layout `l` reaches storage that
+## another holder sees: it lies behind a `&mut` or a `*mut`.
+pub fn under_mut(ls: &Layouts, l: &Layout, k: usize) -> bool:
+    if k >= l.slots.len():
+        return false
+    if l.slots[k].shared_mut:
+        return true
+    for j in 0..k:
+        if l.slots[j].end > k && writable(&ls.u.names.pool, l.slots[j].ty):
+            return true
+    false
+
+fn writable(pool: &Pool, t: u32) -> bool:
+    match pool.get(t):
+        .Ref(_, mutable, _) => mutable
+        _ => false
 
 ## The type parameters `t` holds outside a projection, which a type argument
 ## with no slot of its own passes whole, and whether it holds a trait value
@@ -670,7 +690,9 @@ impl Layouts:
                     .Enum(shared, variants, _) if variant != NONE && shared.is_empty() =>
                         variants.get_ref(usize(variant))?.fields.get_ref(j)?.clone()
                     _ => return .None
-                .Some(box(self.declared_field(def, &item.generics, args, &field)))
+                let mut made = self.declared_field(def, &item.generics, args, &field)
+                made.inputs = field.fn_lifetimes.any(fn(l): *l != 0)
+                .Some(box(made))
             _ => .None
 
     # Where the slots of field `field` of `def` lie in its instance at the

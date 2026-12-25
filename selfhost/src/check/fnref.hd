@@ -39,7 +39,10 @@ pub fn declaration(
     let .Some(item) = ck.m.u.item(def) else:
         return .Err("name of an item")
     match &item.data:
-        .Fn(_, _) => unbound(ck, Member { def, written }, want, n)
+        .Fn(_, _) =>
+            if registers(ck, def):
+                return .Err("test registration in a body")
+            unbound(ck, Member { def, written }, want, n)
         .Binding(ty) if written.is_empty() =>
             .Ok((ck.b.read_global(def, READ_USE, ty, ck.syn(n)), ty))
         .Struct(fields, _) if fields.is_empty() =>
@@ -48,6 +51,23 @@ pub fn declaration(
             none := ck.b.record(&[])
             .Ok((ck.b.emit(NEW_STRUCT, NONE, none, t, ck.syn(n)), t))
         _ => .Err("name of an item")
+
+## Whether `def` registers a test, which only a statement in test position
+## does (`module.testing.direct-call`), or runs a package's executable, which
+## only an integration test does (`std-testing.hd-run.integration-only`).
+pub fn registers(ck: &Ck, def: u32) -> bool:
+    if ck.names.module_of(def) != "std.testing":
+        return false
+    let .Some(item) = ck.m.u.item(def) else:
+        return false
+    name := ck.names.text(item.name)
+    (
+        name == "it"
+        || name == "it_each"
+        || name == "it_prop"
+        || name == "it_prop_with"
+        || name == "hd_run"
+    )
 
 ## `path::[T]` as a value (`Ck::explicit_item_value`).
 pub fn explicit(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
