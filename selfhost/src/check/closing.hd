@@ -23,6 +23,7 @@ use pkg.tir.topo.{Topology, view}
 use pkg.types.canon.TraitRef
 use pkg.types.intern.NONE
 use pkg.types.answer.NO_PROOF
+use pkg.types.pool.Pool
 
 ## A use of the value `value` at the node `node` that is an error if what
 ## `proof` asks to be `'static` for `goal` is.
@@ -45,7 +46,13 @@ fn stored(place: string) -> string:
 pub fn unregistered(ck: &mut Ck, topo: &Topology, root: u32) -> List[Marker]:
     let mut closing: Map[u32, u32] = {}
     let mut seen: Set[u32] = Set::new()
-    for t in ck.b.body.ty.clone():
+    let last = NONE
+    for i in 0..ck.b.body.ty.len():
+        t := ck.b.body.ty[i]
+        # Most instructions have a type that no declaration marks.
+        if t == last || !may_mark(&ck.names.pool, t):
+            continue
+        last = t
         if seen.insert(t):
             for proof in marked(ck, t):
                 closing[t] = proof
@@ -87,6 +94,13 @@ pub fn unregistered(ck: &mut Ck, topo: &Topology, root: u32) -> List[Marker]:
             }
             out.push(Marker { value: v, goal, proof, node, says })
     out
+
+# Whether `t` is a declared type or a parameter, which alone can be marked.
+fn may_mark(pool: &Pool, t: u32) -> bool:
+    match pool.get(t):
+        .Adt(_, _) => true
+        .Param(_, _) => true
+        _ => false
 
 # What proves the lifetimes that the marker of the type `t` asks for, or
 # `NO_PROOF`; `.None` for a type that is not marked.

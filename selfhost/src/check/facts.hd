@@ -415,7 +415,7 @@ pub fn no_target(ck: &mut Ck, at: usize, why: string) -> void:
 fn target(ck: &mut Ck, e: usize) -> Result[u32?, Declined]:
     let head = e
     while [FIELD_EXPR, PATH_EXPR, TYPE_ARGS_EXPR].contains(&ck.src.kind(head)):
-        head = ck.parts(head)[0]
+        head = ck.part(head, 0)
     kind := ck.src.kind(e)
     if ck.src.kind(head) != NAME_EXPR || kind == TYPE_ARGS_EXPR:
         no_target(ck, e, "this argument is not a name")
@@ -429,7 +429,7 @@ fn target(ck: &mut Ck, e: usize) -> Result[u32?, Declined]:
         return match ck.named_item(token):
             .Some(def) => .Ok(function(ck, def, e))
             .None => absent(ck, name, token, e)
-    base := ck.parts(e)[0]
+    base := ck.part(e, 0)
     member := ck.src.span_tokens(e)._1
     match ck.module_named(base):
         .Some(module) =>

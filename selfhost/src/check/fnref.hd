@@ -97,7 +97,7 @@ pub fn misplaced_run(ck: &mut Ck, def: u32, n: usize) -> bool:
 ## `path::[T]` as a value (`Ck::explicit_item_value`).
 pub fn explicit(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
     v := given(ck, n, want)?
-    list := ck.parts(n)[1]
+    list := ck.part(n, 1)
     if ck.static_args.contains_key(&list):
         ck.static_items.push((v._0, list))
     .Ok(v)
@@ -123,7 +123,7 @@ fn given(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
 
 ## `Owner::name` as a value (`Ck::path_value`).
 pub fn path_value(ck: &mut Ck, n: usize, written: List[u32], want: u32?) -> Result[Value, Declined]:
-    base := ck.parts(n)[0]
+    base := ck.part(n, 0)
     name := ck.src.span_tokens(n)._1
     match ck.module_named(base):
         .Some(module) =>
@@ -155,7 +155,7 @@ pub fn path_value(ck: &mut Ck, n: usize, written: List[u32], want: u32?) -> Resu
 ## arguments written after it (`trait.qualified.trait-arguments`).
 pub fn trait_named(ck: &mut Ck, base: usize) -> Result[(u32, List[u32])?, Declined]:
     listed := ck.src.kind(base) == TYPE_ARGS_EXPR
-    head := if listed: ck.parts(base)[0] else: base
+    head := if listed: ck.part(base, 0) else: base
     let .Some((def, _)) = ck.item_path(head)? else:
         return .Ok(.None)
     let .Some(item) = ck.m.u.item(def) else:
@@ -165,7 +165,7 @@ pub fn trait_named(ck: &mut Ck, base: usize) -> Result[(u32, List[u32])?, Declin
         _ => return .Ok(.None)
     if !listed:
         return .Ok(.Some((def, [])))
-    list := ck.parts(base)[1]
+    list := ck.part(base, 1)
     written := ck.written_args(list)?
     if written.len() > item.generics.len():
         of := ck.names.display_name(def)

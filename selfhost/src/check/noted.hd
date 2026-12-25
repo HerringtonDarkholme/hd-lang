@@ -272,7 +272,7 @@ fn leaves(ck: &Ck, s: usize) -> bool:
     kids := ck.parts(w)
     let cond = kids[0]
     while ck.src.kind(cond) == PAREN_EXPR:
-        cond = ck.parts(cond)[0]
+        cond = ck.part(cond, 0)
     (
         ck.src.kind(cond) == LITERAL_EXPR
         && ck.src.tkind(ck.first(cond)) == .Some(KW_TRUE)
@@ -289,7 +289,7 @@ pub fn note_discarded(ck: &Ck, e: usize, last: bool, v: (u32, u32), from: usize)
     selected := selected_item(ck, e, r)
     known := ck.names.item("std.format", "debug")
     prelude_debug := selected == .Some(known)
-    bare := prelude_debug && ck.src.kind(e) == CALL_EXPR && ck.src.kind(ck.parts(e)[0]) == NAME_EXPR
+    bare := prelude_debug && ck.src.kind(e) == CALL_EXPR && ck.src.kind(ck.part(e, 0)) == NAME_EXPR
     standard_debug := bare && standard_name(ck, "debug", known, e)
     standard_dbg := bare && standard_name(ck, "dbg", ck.names.item("std.format", "dbg"), e)
     x := &mut *ck.m.notes

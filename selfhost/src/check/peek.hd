@@ -46,10 +46,10 @@ fn known(ck: &Ck, n: usize) -> Link?:
 fn before(ck: &Ck, n: usize) -> usize?:
     kind := ck.src.kind(n)
     if kind == PAREN_EXPR || kind == DEREF_EXPR:
-        return .Some(ck.parts(n)[0])
+        return .Some(ck.part(n, 0))
     if kind == FIELD_EXPR:
         # A name after a module's is no part of a value.
-        base := ck.parts(n)[0]
+        base := ck.part(n, 0)
         return if ck.module_named(base).is_none(): .Some(base) else: .None
     if kind == INDEX_EXPR:
         kids := ck.parts(n)
@@ -124,7 +124,7 @@ fn variant_ty(ck: &mut Ck, links: &mut List[usize]) -> Result[u32?, Declined]:
     let (variant, field) = (links[links.len() - 1], links[links.len() - 2])
     if ck.src.kind(variant) != FIELD_EXPR || ck.src.kind(field) != FIELD_EXPR:
         return .Ok(.None)
-    let .Some(t) = ck.named_type(ck.parts(variant)[0])? else:
+    let .Some(t) = ck.named_type(ck.part(variant, 0))? else:
         return .Ok(.None)
     whole := ck.infer.resolve(&mut ck.names.pool, t)
     if shared_param(ck, whole, ck.src.span_tokens(field)._1).is_none():

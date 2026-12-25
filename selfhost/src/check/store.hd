@@ -208,7 +208,7 @@ fn reach(ck: &mut Ck, n: usize, use_: PlaceUse) -> Result[Reached, Declined]:
             links.push(at)
         else if kind != PAREN_EXPR:
             break
-        at = ck.parts(at)[0]
+        at = ck.part(at, 0)
     let (ty, root) = started(ck, at)?
     let found = ty
     while true:
@@ -219,7 +219,7 @@ fn reach(ck: &mut Ck, n: usize, use_: PlaceUse) -> Result[Reached, Declined]:
             if !spoiled(ck, found):
                 found = ck.field_named(t, ck.src.span_tokens(link)._1, link)?._1
             continue
-        key := ck.parts(link)[1]
+        key := ck.part(link, 1)
         if spoiled(ck, t):
             _ := ck.expr(key, .None)?
             found = t
@@ -244,7 +244,7 @@ fn started(ck: &mut Ck, n: usize) -> Result[(u32, usize), Declined]:
             return .Ok((t, n))
     for (_, t) in ck.module_binding(n):
         return .Ok((t, n))
-    at := if kind == DEREF_EXPR: ck.parts(n)[0] else: n
+    at := if kind == DEREF_EXPR: ck.part(n, 0) else: n
     v := ck.expr(at, .None)?
     ck.parked[at] = v
     if kind != DEREF_EXPR:

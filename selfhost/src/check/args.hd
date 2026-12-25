@@ -246,7 +246,7 @@ fn unnamed(ck: &Ck, to: &Slots, at: usize, args: &List[usize]) -> List[usize]:
 fn alone(ck: &mut Ck, e: usize) -> Result[void, Declined]:
     kind := ck.src.kind(e)
     if kind == SPREAD_EXPR:
-        _ := ck.expr(ck.parts(e)[0], .None)?
+        _ := ck.expr(ck.part(e, 0), .None)?
     else:
         _ := ck.expr(e, if kind == BLOCK: .Some(POISON) else: .None)?
     .Ok(())
@@ -485,7 +485,7 @@ fn chosen_first(
                 if spread && hints.misplaced(at, rest.len()):
                     # The vararg's check reports it.
                     return .Ok(out)
-                e := if spread: ck.parts(args[i])[0] else: args[i]
+                e := if spread: ck.part(args[i], 0) else: args[i]
                 part := Part { hint: hints.at(at, spread), formal: formals.at(at, spread) }
                 at += 1
                 if part.hint.is_some() && is_literal_fn(ck, e):
@@ -789,7 +789,7 @@ fn spread_into(
     parts: List[Value]?,
     types: &List[u32],
 ) -> Result[List[u32], Declined]:
-    e := ck.parts(whole)[0]
+    e := ck.part(whole, 0)
     let .Some(elems) = parts else:
         lost := error_value(ck, e)._0
         return .Ok([for _ in types => lost])
@@ -806,7 +806,7 @@ fn spread_parts(
     count: usize,
     vararg: bool,
 ) -> Result[List[Value]?, Declined]:
-    e := ck.parts(whole)[0]
+    e := ck.part(whole, 0)
     let (r, t0) = ck.expr(e, .None)?
     t := ck.infer.resolve(&mut ck.names.pool, t0)
     if t == NEVER:
@@ -913,7 +913,7 @@ pub fn wrapped(
                 let .Some(parts) = spread_parts(ck, e, 1, false)? else:
                     value = .Some(error_value(ck, e)._0)
                     continue
-                value = .Some(wrap(ck, parts[0], ck.parts(e)[0])?)
+                value = .Some(wrap(ck, parts[0], ck.part(e, 0))?)
             .Nothing(.Some(_)) => _ := kept(ck, e, want, takes)?
             .Nothing(.None) => alone(ck, e)?
             _ => pass

@@ -995,7 +995,7 @@ pub fn bounded(
 # The spread `e` of the tuple `input` that a function takes as its inputs,
 # whose arity may be open (`Ck::tuple_inputs_args`).
 fn spread_inputs(ck: &mut Ck, whole: usize, input: u32) -> Result[List[u32], Declined]:
-    e := ck.parts(whole)[0]
+    e := ck.part(whole, 0)
     let (r, t0) = ck.expr(e, .None)?
     t := ck.infer.resolve(&mut ck.names.pool, t0)
     # `expr.call.spread.unknown`
@@ -1124,7 +1124,7 @@ pub fn call_with(
             says := "${shown(ck, sig)} takes its inputs `${shown(ck, formals[0])}` as one spread, as in `f(args...)`: their arity is not known here"
             report(ck, "type-mismatch", n, says)
             for a in args:
-                e := if ck.src.kind(*a) == SPREAD_EXPR: ck.parts(*a)[0] else: *a
+                e := if ck.src.kind(*a) == SPREAD_EXPR: ck.part(*a, 0) else: *a
                 _ := ck.expr(e, if ck.src.kind(e) == BLOCK: .Some(POISON) else: .None)?
             return .Ok(error_value(ck, n))
         refs = spread_inputs(ck, args[0], formals[0])?

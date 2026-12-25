@@ -63,7 +63,7 @@ pub fn family_literal(ck: &mut Ck, to: u32, e: usize, n: usize) -> Value?:
                 return .None
         else if kind != PAREN_EXPR:
             break
-        core = ck.parts(core)[0]
+        core = ck.part(core, 0)
     token := ck.first(core)
     if ck.src.kind(core) != LITERAL_EXPR || ck.src.tkind(token) != .Some(NUMBER):
         return .None

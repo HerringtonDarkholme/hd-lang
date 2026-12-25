@@ -81,7 +81,7 @@ pub fn ambiguous(
     call := if path: "" else: "(..)"
     # `Type::name` names no value.
     at := if path: n else: ck.parts(n).first().unwrap_or(n)
-    typed := ck.src.kind(at) == PATH_EXPR && ck.named_type(ck.parts(at)[0])?.is_some()
+    typed := ck.src.kind(at) == PATH_EXPR && ck.named_type(ck.part(at, 0))?.is_some()
     of := if typed: "`${shown(ck, t)}::$called`" else: "`$called` on ${shown(ck, t)}"
     says := "$of is ambiguous: the traits $by each supply it; write `Trait::$called$call`"
     report(ck, "ambiguous-method", n, says)

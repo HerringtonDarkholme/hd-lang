@@ -56,7 +56,7 @@ pub fn let_pattern(
         .Some(clause) =>
             entry := ck.paths.here()
             block := ck.b.open_block()
-            let (_, ty) = ck.block_value(ck.parts(clause)[0], .Some(VOID))?
+            let (_, ty) = ck.block_value(ck.part(clause, 0), .Some(VOID))?
             # `flow.let.else.falls-through`.
             if ty != NEVER:
                 report(

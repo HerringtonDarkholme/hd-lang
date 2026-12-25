@@ -337,7 +337,7 @@ fn fields_of(ck: &Ck, e: usize) -> usize:
             n += 1
         else if kind != PAREN_EXPR:
             break
-        at = ck.parts(at)[0]
+        at = ck.part(at, 0)
     n
 
 # Whether a place of type `t` is lent to `Display.write`: it holds no

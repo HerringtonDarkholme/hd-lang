@@ -294,7 +294,10 @@ impl['a] Exclusive['a]:
     fn value_holds(&self, v: u32, loan: u32) -> bool:
         match self.g.val(v):
             .Some(view) =>
-                view.r.any(fn(r): self.sol.holds(*r, loan))
+                for r in view.r:
+                    if self.sol.holds(r, loan):
+                        return true
+                false
             .None => false
 
     # By loan, each value that holds it until a later instruction, with that
@@ -310,10 +313,10 @@ impl['a] Exclusive['a]:
                 continue
             let .Some(view) = g.val(word(v)) else:
                 continue
-            for r in &view.r:
-                if self.sol.empty(*r):
+            for r in view.r:
+                if self.sol.empty(r):
                     continue
-                for l in &*self.site_loans(*r, &mut by_comp):
+                for l in &*self.site_loans(r, &mut by_comp):
                     list := &mut out[usize(*l)]
                     if list.is_empty() || list[list.len() - 1]._0 != word(v):
                         list.push((word(v), user))
@@ -576,10 +579,10 @@ impl['a] Exclusive['a]:
         for u in args:
             let .Some(view) = g.val(*u) else:
                 continue
-            for r in &view.r:
-                if self.sol.empty(*r):
+            for r in view.r:
+                if self.sol.empty(r):
                     continue
-                for l in &*self.site_loans(*r, by_comp):
+                for l in &*self.site_loans(r, by_comp):
                     let .Site(i) = &g.loans[usize(*l)] else:
                         continue
                     root := g.f.places.loan[usize(i)]._0

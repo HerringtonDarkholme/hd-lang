@@ -167,7 +167,7 @@ fn argument_at(ck: &Ck, k: usize) -> usize:
         match ck.parts(n).get(0):
             .Some(first) => n = first
             .None => return ck.at
-    list := ck.parts(n)[1]
+    list := ck.part(n, 1)
     ck.src.children(list).get(k).unwrap_or(list)
 
 fn names_type(ck: &mut Ck, t: u32) -> bool:

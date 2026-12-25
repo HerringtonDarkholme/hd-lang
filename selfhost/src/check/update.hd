@@ -29,9 +29,9 @@ pub fn update_source(
 ) -> Result[u32, Declined]:
     let (def, target, types) = of
     at := inits[0]
-    let (source, found) = ck.expr(ck.parts(at)[0], .Some(target))?
+    let (source, found) = ck.expr(ck.part(at, 0), .Some(target))?
     # `expr.update.exact-type`
-    ck.expect_at(found, target, ck.parts(at)[0])?
+    ck.expect_at(found, target, ck.part(at, 0))?
     let runs = false
     let mut named: Set[u32] = Set::new()
     for a in inits.slice(1, inits.len()):
