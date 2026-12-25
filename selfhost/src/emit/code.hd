@@ -1,5 +1,5 @@
 ## The code writer: one unit being made, its symbol table and the function
-## being written (`Func` and `Symbols` of `crates/hd_wasm/src/module.rs`).
+## being written.
 ##
 ## Cost: O(1) an instruction, plus one hash of a symbol per call.
 use pkg.emit.op
@@ -282,8 +282,8 @@ impl Code:
         id := self.symbol(s)
         self.push(.TableSlot(id))
 
-    ## Pushes the address of the static closure object whose code is `s`
-    ## (`Module::fn_object`): one per code instance.
+    ## Pushes the address of the static closure object whose code is `s`: one
+    ## per code instance.
     pub fn fn_object(&mut self, s: Sym) -> void:
         id := self.symbol(s)
         at := match self.object_at.get(&id):
@@ -296,7 +296,7 @@ impl Code:
         self.push(.VTable(u64(LOCAL) | at))
 
     ## Pushes the address of the vtable that coercion `at` gives a value of
-    ## type `from` (`Module::trait_table`), which the merge builds.
+    ## type `from`, which the merge builds.
     pub fn trait_table(&mut self, at: u32, from: u32) -> void:
         k := u64(self.unit.objects.len())
         names := u32(self.unit.names.len())
@@ -305,7 +305,7 @@ impl Code:
         self.push(.VTable(u64(LOCAL) | k))
 
     ## A call of helper `h` through the function table, for a path a caller
-    ## rarely takes: an engine inlines none of it (`Func::cold_helper`).
+    ## rarely takes: an engine inlines none of it.
     pub fn cold_helper(&mut self, h: Helper, params: List[u8], results: List[u8]) -> void:
         id := self.symbol(.Helper(h))
         self.push(.TableSlot(id))
@@ -321,7 +321,7 @@ impl Code:
         self.cold_helper(h, List::filled(words, self.ptr()), [])
         self.op(op.UNREACHABLE)
 
-    ## A count by `to` of `width` values of form `of` (`Func::count`).
+    ## A count by `to` of `width` values of form `of`.
     pub fn count(&mut self, retain: bool, of: Of, width: u32, to: Sym) -> void:
         id := self.symbol(to)
         count := Count { to: id, width: u16(width), retain, of }
@@ -376,13 +376,13 @@ impl Code:
         if self.f.memory64:
             self.op(op.I64_EXTEND_I32_U)
 
-    ## The parent vtable that the vtable on the stack names `off` bytes in
-    ## (`Func::vtable_step`): a word of 4 bytes on both targets.
+    ## The parent vtable that the vtable on the stack names `off` bytes in: a
+    ## word of 4 bytes on both targets.
     pub fn vtable_step(&mut self, off: u32) -> void:
         self.put(mem(op.I32_LOAD, u64(off), 2, HEAP))
         self.widen()
 
-    ## Pushes the address of a top-level binding (`Func::address`).
+    ## Pushes the address of a top-level binding.
     pub fn address(&mut self, at: &Address) -> void:
         match at:
             .Static(d) =>
@@ -467,8 +467,8 @@ impl Code:
             self.get(xs[k])
             self.store_leaf(&leaves[k], 0)
 
-    ## The address of static record `bytes`, `relocs` of whose words are
-    ## static addresses themselves (`Module::static_record`).
+    ## The address of static record `bytes`, `relocs` of whose words are static
+    ## addresses themselves.
     pub fn record(
         &mut self,
         bytes: List[u8],
@@ -490,8 +490,7 @@ impl Code:
         self.f.mark_static(at)
         self.push(.Static(at))
 
-    ## Asks for `size` zero bytes of static data of their own
-    ## (`Module::static_slot`): their address.
+    ## Asks for `size` zero bytes of static data of their own: their address.
     pub fn static_slot(&mut self, size: u32, align: u32) -> DataAddr:
         self.unit.statics.push(.Slot(size, align))
         DataAddr { data: LOCAL | u32(self.unit.statics.len() - 1), offset: 0 }

@@ -1,10 +1,9 @@
 ## Signatures of many values, and functions of many locals, over the local
-## stack (`crates/hd_wasm/src/wide.rs`). A struct passes as its fields, so one
-## of a thousand fields is a thousand parameters, more than an engine takes. As
-## clang's `byval` and `sret` do on Wasm, a signature of more than [`WIDTH`]
-## parameters takes the address of a frame that holds them, and one of more
-## than [`WIDTH`] results takes the address of the frame to write them to, its
-## last parameter.
+## stack. A struct passes as its fields, so one of a thousand fields is a
+## thousand parameters, more than an engine takes. As clang's `byval` and
+## `sret` do on Wasm, a signature of more than [`WIDTH`] parameters takes the
+## address of a frame that holds them, and one of more than [`WIDTH`] results
+## takes the address of the frame to write them to, its last parameter.
 ##
 ## Every function, call and indirect call of such a signature changes alike, so
 ## closures, vtables and helpers agree. The caller makes the frame; the callee

@@ -1,10 +1,10 @@
 ## Rule 15 for a `drop` whose value was pushed earlier in its straight-line
-## run, under values that sets took off the stack since (#2928,
-## `crates/hd_wasm/src/opt/buried.rs`). A struct is its leaves in locals: a
-## read of one from memory pushes every leaf's load, then sets each leaf's
-## local, the last first. A leaf nothing reads has its set turned into a
-## `drop` (rule 12), which leaves `load a; load b; load c; local.set x; drop;
-## drop`, and the drop next to each load is not the one that takes its value.
+## run, under values that sets took off the stack since (#2928). A struct is
+## its leaves in locals: a read of one from memory pushes every leaf's load,
+## then sets each leaf's local, the last first. A leaf nothing reads has its
+## set turned into a `drop` (rule 12), which leaves `load a; load b; load c;
+## local.set x; drop; drop`, and the drop next to each load is not the one that
+## takes its value.
 ##
 ## This reads each run's stack once: per value, the instruction that pushed
 ## it when that has no effect but its value ([`Facts.pure`]). A `drop` of such

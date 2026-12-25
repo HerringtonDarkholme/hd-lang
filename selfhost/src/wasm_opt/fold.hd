@@ -1,6 +1,5 @@
-## Rules 7 and 21: folds the constants of each window of instructions, and
-## the masks a narrow store makes redundant (`fold` of
-## `crates/hd_wasm/src/opt.rs` and `opt/narrow.rs`).
+## Rules 7 and 21: folds the constants of each window of instructions, and the
+## masks a narrow store makes redundant.
 ##
 ## Cost: one walk of fixed windows and one rebuild each; the block structure
 ## is scanned at the first test that never holds.

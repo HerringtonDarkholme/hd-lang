@@ -1,10 +1,10 @@
-## Makes a loop that appends one repeated byte pattern a `memory.fill`
-## (`crates/hd_wasm/src/opt/fill.rs`), like LLVM's `LoopIdiomRecognize`
-## (`processLoopStridedStore`). Instead of alias analysis, the whole passing
-## path must hold just two inductions and one store: `i += 1; if cap <= len:
-## grow; base[len * width] = v; len += 1`. A version test keeps the loop for
-## every trip the capacity does not cover, so its growing arm can do anything.
-## It runs on the final blocks, when locals and addresses are explicit.
+## Makes a loop that appends one repeated byte pattern a `memory.fill`, like
+## LLVM's `LoopIdiomRecognize` (`processLoopStridedStore`). Instead of alias
+## analysis, the whole passing path must hold just two inductions and one
+## store: `i += 1; if cap <= len: grow; base[len * width] = v; len += 1`. A
+## version test keeps the loop for every trip the capacity does not cover, so
+## its growing arm can do anything. It runs on the final blocks, when locals
+## and addresses are explicit.
 ##
 ## Cost: one fixed window per instruction, one block index and one rebuild.
 use pkg.emit.op

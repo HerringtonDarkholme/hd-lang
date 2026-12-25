@@ -20,8 +20,7 @@
         local.get $t1
         i64.const 4
         i64.rem_s
-        i64.const 0
-        i64.eq
+        i64.eqz
         if
           local.get $t1
           i64.const 100
@@ -33,8 +32,7 @@
             local.get $t1
             i64.const 400
             i64.rem_s
-            i64.const 0
-            i64.eq
+            i64.eqz
           else
             i32.const 1
           end
@@ -111,10 +109,8 @@
     i64.const 100
     i64.div_s
     i64.sub
-    i64.const 306
+    i64.const -719162
     i64.add
-    i64.const 719468
-    i64.sub
     local.get $t3
     i64.extend_i32_u
     i64.add
@@ -144,8 +140,7 @@
         local.get $t1
         i64.const 4
         i64.rem_s
-        i64.const 0
-        i64.eq
+        i64.eqz
         if
           local.get $t1
           i64.const 100
@@ -157,8 +152,7 @@
             local.get $t1
             i64.const 400
             i64.rem_s
-            i64.const 0
-            i64.eq
+            i64.eqz
           else
             i32.const 1
           end
@@ -235,10 +229,8 @@
     i64.const 100
     i64.div_s
     i64.sub
-    i64.const 306
+    i64.const -719162
     i64.add
-    i64.const 719468
-    i64.sub
     local.get $t3
     i64.extend_i32_u
     i64.add

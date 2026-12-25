@@ -454,13 +454,15 @@ pub fn store(em: &mut Em, i: u32, p: &Place, v: u32) -> Result[void, string]:
     moved := take(em, v, i)
     em.push(v)?
     em.set_all(&ls)
-    dst := em.code.offset(r, part.offset)
     if ls.is_empty():
         return .Ok(())
     if !moved:
         count.emit(&mut em.code, em.link.retain, &way, &ls, true)
-    old := em.code.load_locals(dst, &m.leaves)
-    em.code.store_locals(dst, &m.leaves, &ls)
+    # The field lies within its object, so its offset cannot wrap: the accesses
+    # take it, and no address of the field is made.
+    leaves := [for l in &m.leaves => Leaf { ...*l, offset: l.offset + part.offset }]
+    old := em.code.load_locals(r, &leaves)
+    em.code.store_locals(r, &leaves, &ls)
     if store_releases(em, i):
         was := because(em, .Overwritten)
         count.emit(&mut em.code, em.link.retain, &way, &old, false)
@@ -699,16 +701,18 @@ fn refer_from(
 ) -> Result[void, string]:
     match at:
         .Mem(a, off) =>
-            base := em.code.offset(a, off)
             let (ft, part) = fold(em, t, path)?
-            field := em.code.offset(base, part.offset)
+            field := off + part.offset
             if fat:
                 m := memory(em, ft)?
                 _ := em.counts.way(&mut em.link.cx, &mut em.code, ft, ALL)?
-                for l in &em.code.load_locals(field, &m.leaves):
-                    em.code.get(*l)
+                for l in &m.leaves:
+                    em.code.get(a)
+                    em.code.load(l, field)
             else:
-                em.code.get(field)
+                em.code.get(a)
+                if field != 0:
+                    em.code.addr_add(field)
         .Vals(ls) =>
             let (ft, part) = fold(em, t, path)?
             if !fat:

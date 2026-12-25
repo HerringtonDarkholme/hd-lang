@@ -747,8 +747,7 @@ impl Coded for CallRes:
             _ => .None
 
 ## A function the linker writes: the runtime's entries, allocation and
-## counting, vtable slots, scans, host calls and task frames. Each variant
-## is documented where Rust declares it (`rt.rs`, `Helper`).
+## counting, vtable slots, scans, host calls and task frames.
 @derive(Eq, Hash, Debug)
 pub enum Helper:
     MemoryCopy(source: u32, dest: u32)

@@ -1,5 +1,4 @@
-## Rule 26: shrink-wraps the local-stack frame
-## (`crates/hd_wasm/src/opt/shrink_wrap.rs`).
+## Rule 26: shrink-wraps the local-stack frame.
 ##
 ## A function's frame is reserved at entry, its address in one local, the
 ## frame base, and given back at every way out (`pkg.emit.frame`). When every

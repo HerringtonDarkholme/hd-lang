@@ -1,7 +1,5 @@
 ## Sets of locals for the dataflow passes, a set per slot: dense bit rows
-## ([`Rows`]) when they fit the body, else persistent sets
-## ([`Persistent`]). `live_set.rs` and the `Slots` of
-## `crates/hd_wasm/src/opt.rs`.
+## ([`Rows`]) when they fit the body, else persistent sets ([`Persistent`]).
 ##
 ## The persistent sets are big-endian Patricia tries (Okasaki and Gill,
 ## "Fast Mergeable Integer Maps", 1998) in one arena: a block's set shares

@@ -1,9 +1,8 @@
 ## How a program starts: the program's section of a link's request, and what
 ## the host finds in the module because of it, its exports.
 ##
-## The Rust half (`crates/hd_wasm/src/rt/asked.rs`) lists each root and each
-## key of their rows once; a key names its provider's vtable among the
-## program's.
+## The request (`crates/hd_wasm/src/rt/asked.rs`) lists each root and each key
+## of their rows once; a key names its provider's vtable among the program's.
 ##
 ## Cost: linear in the section, and for a root in its own row.
 use std.collections.Set

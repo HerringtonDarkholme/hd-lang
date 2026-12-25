@@ -4,7 +4,7 @@
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl['s] Scope['s].spawn[u64]" (func $"impl['s] Scope['s].spawn[u64]" (param i32 i32) (result i32)))
   (import "fixture" "impl[T < Send] Handle[T].join[u64]" (func $"impl[T < Send] Handle[T].join[u64]" (param i32) (result i64)))
@@ -66,8 +66,7 @@
         i64.const 10
         i64.div_u
         local.tee $remaining
-        i64.const 0
-        i64.eq
+        i64.eqz
         br_if 1
         br 0
       end
@@ -83,7 +82,7 @@
     i32.ge_u
     if
       local.get $t1
-      call $rt:release_ref
+      call $rt:release_known
     end
   )
   (func $init.init
@@ -170,7 +169,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $n
     local.get $t0
@@ -203,7 +202,7 @@
   (func $main#1 (param $env i32) (param $s i32) (param $ctx i32) (result i64)
     ;; 37 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: bump() + u64(seen()) + add(2)).join())
     local.get $s
-    i32.const 764 ;; &vtable[main#2]
+    i32.const 768 ;; &vtable[main#2]
     call $"impl['s] Scope['s].spawn[u64]"
     return_call $"impl[T < Send] Handle[T].join[u64]"
   )

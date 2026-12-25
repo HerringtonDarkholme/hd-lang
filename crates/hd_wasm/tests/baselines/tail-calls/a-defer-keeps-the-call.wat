@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:retain_fields" (func $rt:retain_fields (param i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
@@ -98,7 +98,7 @@
             i32.or
             if
               local.get $t1
-              call $rt:release_ref
+              call $rt:release_known
             end
           end
           br 1
@@ -129,7 +129,7 @@
           i32.or
           if
             local.get $t1
-            call $rt:release_ref
+            call $rt:release_known
           end
         end
     ;; 13 |     let mut k = 0

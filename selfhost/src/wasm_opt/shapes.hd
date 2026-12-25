@@ -1,11 +1,10 @@
-## Rules 5, 6, 19 and 24: rewrites each `if` of those shapes (`shapes` of
-## `crates/hd_wasm/src/opt.rs` and `opt/branch_shapes.rs`). Each rule reads
+## Rules 5, 6, 19 and 24: rewrites each `if` of those shapes. Each rule reads
 ## the body's `if`s once and rewrites every site in one rebuild: rule 5's
 ## branch-only arms, then rule 24 ([`pkg.wasm_opt.threads`]), before rule 6
 ## joins a tag's two writes into a value, then rule 6, then rule 19
-## ([`pkg.wasm_opt.chains`]). A site that a rewrite of the same rule makes
-## (the inner `&&` of `a && b && c` feeds the branch once the outer one does)
-## is rewritten in the same rebuild, so no rule runs again for nesting.
+## ([`pkg.wasm_opt.chains`]). A site that a rewrite of the same rule makes (the
+## inner `&&` of `a && b && c` feeds the branch once the outer one does) is
+## rewritten in the same rebuild, so no rule runs again for nesting.
 ##
 ## Cost: linear in the body: at most four rebuilds, one per rule.
 use pkg.emit.op

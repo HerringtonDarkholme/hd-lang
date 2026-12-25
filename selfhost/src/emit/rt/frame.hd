@@ -1,8 +1,8 @@
-## Task frames (`crates/hd_wasm/src/task.rs`): the prefix every frame of
-## suspending code starts with, its flags, and the checks of a poll and of a
-## cancel. The layout is the one place both the emitter's state machines and
-## the runtime's own frames read, as `core::task::RawTask`'s header is in
-## async executors: two function slots, a state, flags, a child.
+## Task frames: the prefix every frame of suspending code starts with, its
+## flags, and the checks of a poll and of a cancel. The layout is the one place
+## both the emitter's state machines and the runtime's own frames read, as
+## `core::task::RawTask`'s header is in async executors: two function slots, a
+## state, flags, a child.
 ##
 ## Cost: O(1) code and time a helper; a frame's zeroing is linear in it.
 use std.mem.replace

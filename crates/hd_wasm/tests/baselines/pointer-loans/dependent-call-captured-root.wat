@@ -9,7 +9,7 @@
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[*mut P, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[*mut P, usize]" (param i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
@@ -222,7 +222,7 @@
       i32.const 0
       call $borrow_then_change#1
       local.get $t1
-      call $rt:release_ref
+      call $rt:release_known
       i32.const 0
       local.set $change.0
       i32.const 0
@@ -267,11 +267,11 @@
       i32.const 0
       local.set $d
       local.get $t2
-      call $rt:release_ref
+      call $rt:release_known
       i32.const 0
       local.set $t2
       local.get $t2
-      call $rt:release_ref
+      call $rt:release_known
     end
     local.get $change.0
     local.get $change.1
@@ -389,7 +389,7 @@
           local.get $env
           i32.store $heap
           local.get $previous
-          call $rt:release_ref
+          call $rt:release_known
           i32.const 0
           local.set $previous
           br 0

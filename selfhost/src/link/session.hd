@@ -1,7 +1,5 @@
 ## A REPL session's modules: each input is a module of its own that imports
-## what the earlier ones define, and exports all of its own for the later ones
-## (`Session`, `import_session` and the session parts of `link_inner` of
-## `crates/hd_wasm/src/module.rs`).
+## what the earlier ones define, and exports all of its own for the later ones.
 ##
 ## The first module holds the heap, the table and the runtime's state. A later
 ## one appends to the table, and gets a segment of the heap for its static

@@ -1,5 +1,5 @@
 ## A module's static data: its symbols, their layout, and the bytes the module
-## need not hold (`crates/hd_wasm/src/static_data.rs`).
+## need not hold.
 ##
 ## Code names static data by symbol and offset ([`DataAddr`]) until its last
 ## step, as an object file's code does until wasm-ld resolves its

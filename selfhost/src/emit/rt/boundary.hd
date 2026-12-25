@@ -1,6 +1,5 @@
-## Values at the host boundary (`crates/hd_wasm/src/boundary.rs`): the
-## arguments of a host call, its results, and the encoder and decoder of each
-## type, in the exchange buffer.
+## Values at the host boundary: the arguments of a host call, its results, and
+## the encoder and decoder of each type, in the exchange buffer.
 ##
 ## The format is a tagless binary one, as protobuf's varints without its
 ## field keys: both sides know the type. An integer is LEB128, zigzag when
@@ -167,8 +166,11 @@ pub fn release_arguments(
 ) -> void:
     let .Locals(ls) = given else:
         panic("arguments that are no parameters")
+    start := f.Code.f.body.len()
     for (first, way) in parts:
         emit(&mut f.Code, p.runtime.retain, &way, &ls.slice(usize(first), ls.len()), false)
+    if p.tools:
+        f.Code.f.note_runtime_count(start, .Release, "host arguments", .LastUse)
 
 fn result_classes(res: &CallRes) -> List[u8]:
     match res:

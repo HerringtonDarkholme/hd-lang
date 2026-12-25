@@ -1,7 +1,6 @@
-## The constants that module inits store (`constants` of
-## `crates/hd_wasm/src/opt.rs`). A top-level binding that one instruction
-## writes, a constant stored by an init, is read as that constant, and the
-## store goes. An init runs before any code that reads its bindings
+## The constants that module inits store. A top-level binding that one
+## instruction writes, a constant stored by an init, is read as that constant,
+## and the store goes. An init runs before any code that reads its bindings
 ## (`module.init.binding`), so every read sees the constant. A checked build's
 ## teardown zeroes each binding after the program ends; that store is no write
 ## the program reads. A binding whose global starts with its value

@@ -1,7 +1,6 @@
 ## Rules 8 and 9: a value set aside only to push another first swaps their
-## order on the stack, and an address's added constant moves into the offset
-## of the load or store that takes it (`schedule` of
-## `crates/hd_wasm/src/opt.rs`). Both read straight-line stack effects; the
+## order on the stack, and an address's added constant moves into the offset of
+## the load or store that takes it. Both read straight-line stack effects; the
 ## single-use locals go first, so the store walk sees the stack order they
 ## leave.
 ##

@@ -1,8 +1,7 @@
-## Where each stack value of a body comes from (#3302):
-## `crates/hd_wasm/src/opt/operands.rs`. A run is a straight line of one
-## block: it ends at a branch, at an arm's edge and at an instruction of no
-## known stack effect ([`stack`]). Two scans read two kinds of run, and a
-## rule builds the one it asks:
+## Where each stack value of a body comes from (#3302). A run is a straight
+## line of one block: it ends at a branch, at an arm's edge and at an
+## instruction of no known stack effect ([`stack`]). Two scans read two kinds
+## of run, and a rule builds the one it asks:
 ##
 ## - [`Starts`] reads operand runs, where a nested block counts as one
 ##   instruction, which pops its `if`'s test and pushes its results. Per

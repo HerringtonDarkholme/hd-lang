@@ -105,6 +105,9 @@ pub struct Program:
     pub cancellable: bool = false
     ## A reachable idle hook: a driver runs it before it waits.
     pub idle: bool = false
+    ## A tool asks what the module holds, so the counts that the runtime's
+    ## functions do say why.
+    pub tools: bool = false
     ## A test build counts the polls of the tasks that wait together.
     pub counts_polls: bool = false
     ## The frame of each suspending instance: its bytes, and what a cold call

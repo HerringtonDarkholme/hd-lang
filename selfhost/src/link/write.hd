@@ -1,6 +1,5 @@
 ## The linked module as bytes: numbers for its imports, functions, types,
-## globals, table slots and static data, and then its sections (`link_inner` of
-## `crates/hd_wasm/src/module.rs`).
+## globals, table slots and static data, and then its sections.
 ##
 ## Every number follows from the order the program was merged in, never from a
 ## map's, so the same input gives the same bytes.
@@ -167,7 +166,7 @@ pub fn write(l: &Linker, options: &Options) -> Result[Linked, string]:
     for f in &l.m.funcs:
         objects.push(
             match f:
-                .Some(f) => encode(f, l.tools)
+                .Some(f) => encode(f, l.p.tools)
                 .None => Object {}
         )
     # The helpers follow the program's own functions.
@@ -738,7 +737,7 @@ fn code_of(
         placed := objects[*id].link(&mut body, fn(r, to): w.relocation(r, to, l, layout))
         rows := &placed.lines
         sized(&mut out.bytes, &body)
-        if l.tools:
+        if l.p.tools:
             numbers := Numbers { index: &w.index, global: &w.global, vtable: &w.vtable, layout }
             size := u32(body.len()) - 1
             out.functions.push(origins.of(l, *id, f, name, &placed.places, size, &numbers))

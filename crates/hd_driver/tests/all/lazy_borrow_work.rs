@@ -1,5 +1,5 @@
 //! #1540: the emitter decides which enum reads through `&` a match reads
-//! in place (`Em::lazy_borrow`, `Em::nested_lazy`) from a per-body use
+//! in place (`Lazy` of `selfhost/src/emit/place.hd`) from a per-body use
 //! fact, so a body with n matches through `&` costs O(n), not n body
 //! scans (.agents/skills/shared-rules.md "Cost Model").
 

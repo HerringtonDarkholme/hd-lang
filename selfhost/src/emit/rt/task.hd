@@ -1,7 +1,6 @@
-## The runtime's own tasks (`crates/hd_wasm/src/task.rs`): a host operation
-## as a leaf frame, a provider's method driven to its first wait, a cleanup,
-## a wait that never ends, a wait on a cell, and the driver of a root that
-## suspends.
+## The runtime's own tasks: a host operation as a leaf frame, a provider's
+## method driven to its first wait, a cleanup, a wait that never ends, a wait
+## on a cell, and the driver of a root that suspends.
 ##
 ## A call that completes at once makes no frame (`HostDrive`), as Rust's
 ## `async` functions allocate nothing until they are boxed; one that waits

@@ -486,8 +486,8 @@ fn used(a: &Func, b: &Func, globals: bool) -> List[u32]:
     out.dedup()
     out
 
-# What a helper pops and pushes (`rt::arity`); `.None` for one whose counts
-# lie in a boundary type.
+# What a helper pops and pushes; `.None` for one whose counts lie in a boundary
+# type.
 fn arity(h: &Helper) -> (usize, usize)?:
     match h:
         .MemoryCopy(_, _) => .Some((3, 0))

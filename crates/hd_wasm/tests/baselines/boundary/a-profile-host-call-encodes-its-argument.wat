@@ -2,14 +2,14 @@
 (module
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "hd:Vault/keep" (func $hd:Vault/keep (param i32) (result i32)))
+  (import "fixture" "rt:leb_get" (func $rt:leb_get (param i32) (result i64 i32)))
+  (import "fixture" "rt:panic'1" (func $rt:panic'1))
+  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "rt:memory_copy/1/0" (func $rt:memory_copy/1/0 (param i32 i32 i32)))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:leb_put" (func $rt:leb_put (param i32 i64) (result i32)))
   (import "fixture" "rt:fit" (func $rt:fit (param i32)))
   (import "fixture" "rt:memory_copy/0/1" (func $rt:memory_copy/0/1 (param i32 i32 i32)))
-  (import "fixture" "rt:leb_get" (func $rt:leb_get (param i32) (result i64 i32)))
-  (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
-  (import "fixture" "rt:memory_copy/1/0" (func $rt:memory_copy/1/0 (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "buf" (memory $buf 1))
   (import "fixture" "table0" (table $table0 3 funcref))
@@ -73,58 +73,83 @@
     call $rt:dec'1
     drop
   )
-  (func $rt:enc'2 (param $t2 i32) (param $t0 i32) (result i32) (local $t1 i64)
-    ;; (no span)
-    local.get $t0
-    i64.extend_i32_s
-    local.set $t1
-    local.get $t2
-    local.get $t1
-    i64.const 1
-    i64.shl
-    local.get $t1
-    i64.const 63
-    i64.shr_s
-    i64.xor
-    call $rt:leb_put
-    local.set $t2
-    local.get $t2
-  )
-  (func $rt:enc'3 (param $t0 i32) (param $t2 i32) (param $t1 i32) (result i32)
-    ;; (no span)
-    local.get $t0
-    local.get $t1
-    i64.extend_i32_u
-    call $rt:leb_put
-    local.set $t0
-    local.get $t0
-    local.get $t1
-    i32.add
-    call $rt:fit
-    local.get $t0
-    local.get $t2
-    local.get $t1
-    call $rt:memory_copy/0/1
-    local.get $t0
-    local.get $t1
-    i32.add
-    local.set $t0
-    local.get $t0
-  )
   (func $rt:enc'1 (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32)
     ;; (no span)
     local.get $t0
     local.get $t1
     local.get $t2
-    call $rt:enc'3
-    local.set $t0
-    local.get $t0
-    local.get $t3
     call $rt:enc'2
     local.set $t0
     local.get $t0
+    local.get $t3
+    call $rt:enc'3
+    local.set $t0
+    local.get $t0
   )
-  (func $rt:dec'2 (param $t0 i32) (result i32 i32) (local $t1 i64)
+  (func $rt:dec'1 (param $t0 i32) (result i32 i32 i32 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+    ;; (no span)
+    local.get $t0
+    call $rt:dec'2
+    local.set $t0
+    local.set $t1
+    local.set $t2
+    local.get $t0
+    call $rt:dec'3
+    local.set $t0
+    local.set $t3
+    local.get $t2
+    local.get $t1
+    local.get $t3
+    local.get $t0
+  )
+  (func $rt:dec'2 (param $t0 i32) (result i32 i32 i32) (local $t3 i32) (local $t1 i64) (local $t2 i32)
+    ;; (no span)
+    local.get $t0
+    call $rt:leb_get
+    local.set $t0
+    local.set $t1
+    local.get $t1
+    i64.const 4294967295
+    i64.gt_u
+    if
+      call $rt:panic'1
+      unreachable
+    end
+    local.get $t1
+    i32.wrap_i64
+    local.set $t2
+    local.get $t2
+    memory.size $buf
+    i32.const 16
+    i32.shl
+    local.get $t0
+    i32.sub
+    i32.gt_u
+    if
+      call $rt:panic'1
+      unreachable
+    end
+    i32.const 16
+    local.set $t3
+    local.get $t2
+    if
+      local.get $t2
+      call $rt:str
+      local.set $t3
+      local.get $t3
+      local.get $t0
+      local.get $t2
+      call $rt:memory_copy/1/0
+      local.get $t0
+      local.get $t2
+      i32.add
+      local.set $t0
+    end
+    local.get $t3
+    local.get $t2
+    local.get $t0
+  )
+  (func $rt:dec'3 (param $t0 i32) (result i32 i32) (local $t1 i64)
     ;; (no span)
     local.get $t0
     call $rt:leb_get
@@ -148,65 +173,49 @@
     local.get $t1
     i64.ne
     if
-      call $rt:panic'1
-      unreachable
-    end
-    local.get $t1
-    i32.wrap_i64
-    local.get $t0
-  )
-  (func $rt:dec'3 (param $t0 i32) (result i32 i32 i32) (local $t1 i32) (local $t2 i32)
-    ;; (no span)
-    local.get $t0
-    call $rt:leb_get
-    local.set $t0
-    i32.wrap_i64
-    local.set $t1
-    local.get $t1
-    memory.size $buf
-    i32.const 16
-    i32.shl
-    local.get $t0
-    i32.sub
-    i32.gt_u
-    if
       call $rt:panic'2
       unreachable
     end
-    i32.const 16
-    local.set $t2
     local.get $t1
-    if
-      local.get $t1
-      call $rt:str
-      local.set $t2
-      local.get $t2
-      local.get $t0
-      local.get $t1
-      call $rt:memory_copy/1/0
-      local.get $t0
-      local.get $t1
-      i32.add
-      local.set $t0
-    end
-    local.get $t2
-    local.get $t1
+    i32.wrap_i64
     local.get $t0
   )
-  (func $rt:dec'1 (param $t0 i32) (result i32 i32 i32 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $rt:enc'2 (param $t0 i32) (param $t2 i32) (param $t1 i32) (result i32)
     ;; (no span)
     local.get $t0
-    call $rt:dec'3
+    local.get $t1
+    i64.extend_i32_u
+    call $rt:leb_put
     local.set $t0
-    local.set $t1
-    local.set $t2
     local.get $t0
-    call $rt:dec'2
-    local.set $t0
-    local.set $t3
+    local.get $t1
+    i32.add
+    call $rt:fit
+    local.get $t0
     local.get $t2
     local.get $t1
-    local.get $t3
+    call $rt:memory_copy/0/1
     local.get $t0
+    local.get $t1
+    i32.add
+    local.set $t0
+    local.get $t0
+  )
+  (func $rt:enc'3 (param $t2 i32) (param $t0 i32) (result i32) (local $t1 i64)
+    ;; (no span)
+    local.get $t0
+    i64.extend_i32_s
+    local.set $t1
+    local.get $t2
+    local.get $t1
+    i64.const 1
+    i64.shl
+    local.get $t1
+    i64.const 63
+    i64.shr_s
+    i64.xor
+    call $rt:leb_put
+    local.set $t2
+    local.get $t2
   )
 )

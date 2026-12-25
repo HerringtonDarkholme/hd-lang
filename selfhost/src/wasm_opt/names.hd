@@ -1,9 +1,9 @@
-## A rebuild of a body whose branches name their labels (`Out` of
-## `crates/hd_wasm/src/opt/chains.rs`). A rule that moves runs of code in
-## and out of blocks changes their branch depths. Rather than shifting each
-## moved run, every branch names its target by the instruction that opens it
-## ([`Structure.of`]), the rebuild copies those names, and one last pass turns
-## each name back into a depth from the heights the labels opened at.
+## A rebuild of a body whose branches name their labels. A rule that moves runs
+## of code in and out of blocks changes their branch depths. Rather than
+## shifting each moved run, every branch names its target by the instruction
+## that opens it ([`Structure.of`]), the rebuild copies those names, and one
+## last pass turns each name back into a depth from the heights the labels
+## opened at.
 ##
 ## Cost: linear in the instructions and branch-table entries written.
 use pkg.emit.op

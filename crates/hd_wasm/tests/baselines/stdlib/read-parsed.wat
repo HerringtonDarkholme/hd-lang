@@ -727,10 +727,16 @@
     i32.const 524 ;; &"Leaf"
     i32.const 4
     call $"read_parsed[Leaf, std.encoding.json.JsonReader]"
+    local.set $value.0
+    local.set $value.1
+    local.set $value.2
     local.get $t0
     i32.const 8
     i32.add
     call $"release_value[std.encoding.json.JsonReader]"
+    local.get $value.2
+    local.get $value.1
+    local.get $value.0
     local.get $t0
     i32.const 624
     i32.add

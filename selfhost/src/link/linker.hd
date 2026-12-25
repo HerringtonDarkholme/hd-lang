@@ -1,6 +1,5 @@
 ## The module a link builds: its symbol tables, the units merged into them, and
-## the functions that the program reaches (`Symbols`, `Module::merge` and
-## `Module::reach` of `crates/hd_wasm/src/module.rs`).
+## the functions that the program reaches.
 ##
 ## Each unit numbers its own names, globals, signatures and data. The merge
 ## gives each entry the module's number, one a content, and renumbers the
@@ -63,10 +62,9 @@ pub struct Linker:
     pub never: Set[Hash128] = Set::new()
     ## The runtime's instances that count, and what each does.
     pub counting: Map[Hash128, CountAction] = {}
-    ## Whether a tool asked what the module holds (`pkg.link.origins`): what is
+    ## For a tool that asks what the module holds (`pkg.link.origins`): what is
     ## at a static address, by the name its code gave it, and each binding's
     ## path.
-    pub tools: bool = false
     pub labels: Map[DataAddr, string] = {}
     pub storage_names: Map[Hash128, string] = {}
     ## Whether each count is a plain call now.

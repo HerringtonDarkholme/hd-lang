@@ -1,5 +1,4 @@
-## Rules 1 to 4, 15 and 17: the straight-line rules on sets, gets and drops
-## (`pairs`, `forward`, `drops` and `exits` of `crates/hd_wasm/src/opt.rs`).
+## Rules 1 to 4, 15 and 17: the straight-line rules on sets, gets and drops.
 ## Each is a constant number of walks over the body.
 use pkg.emit.op
 use pkg.emit.unit.{Func, Ins}

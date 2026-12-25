@@ -47,7 +47,7 @@ pub struct Lowered<'a> {
     pub shape: &'a dyn Fn(Ty) -> Shape,
     /// How many captured values a call of a closure of type `t` stores
     /// into the caller's frame as the callee's environment
-    /// (`Em::call_value`): its image's leaves past the table slot, or 0
+    /// (`closure.hd`): its image's leaves past the table slot, or 0
     /// for a function value that passes its environment as it is.
     pub closure_image: &'a dyn Fn(Ty) -> usize,
 }
@@ -80,7 +80,7 @@ impl Lowering {
 use Lowering::{Call, Free, Ops};
 
 /// Each intrinsic key the emitter lowers, sorted, with its lowering
-/// (`Em::intrinsic`, `Em::ptr`, `Em::ptr_ref`): every key of
+/// (`kernel.hd`): every key of
 /// `hd_resolve::intrinsics::INTRINSICS` and the seeded ones
 /// (`hd_resolve::seed`), which a test holds to.
 pub const INTRINSICS: &[(&str, Lowering)] = &[
@@ -272,7 +272,7 @@ fn ends_in_break(b: &Body, i: usize) -> bool {
 }
 
 /// A copy of a value in memory: its two addresses, its size and the
-/// `memory.copy` (`bulk`).
+/// `memory.copy` (`selfhost/src/link/bulk.hd`).
 const MEMORY_COPY: usize = 4;
 
 /// A suspension point: its frame's spill and reload, the state store
@@ -340,7 +340,7 @@ impl Lowered<'_> {
             // A trait value's type identity against a constant.
             Tag::Is => 3,
             Tag::Intrinsic => match IntrinsicOp::from_u32(a) {
-                // A bounds check and a byte load (`Em::str_at`).
+                // A bounds check and a byte load (`text.hd`).
                 // Logical discriminant conversion (including niche compare/
                 // select), then a fixed expression or one indexed load.
                 Some(IntrinsicOp::TagMap) => {
@@ -532,7 +532,7 @@ impl Lowered<'_> {
 }
 
 /// An operator: one instruction, or the few its lowering writes around it
-/// (`Em::prim`): a division's zero check, a negation's or a complement's
+/// (`arith.hd`): a division's zero check, a negation's or a complement's
 /// constant, a minimum's compare and `select`, a saturating add's
 /// overflow test.
 fn prim(op: u32) -> usize {

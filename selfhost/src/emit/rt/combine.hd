@@ -1,6 +1,5 @@
-## Tasks that wait together (`crates/hd_wasm/src/task.rs`): the frames of
-## `join!` over a list, which keeps every result, and of `race!`, which keeps
-## the first and cancels the rest.
+## Tasks that wait together: the frames of `join!` over a list, which keeps
+## every result, and of `race!`, which keeps the first and cancels the rest.
 ##
 ## A join polls only the children that woke. Its wakers are a 31-way tree
 ## whose nodes' ready bits summarize the nodes below, as the kernel's

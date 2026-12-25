@@ -1,6 +1,5 @@
-## An emitted unit: what one instance's emission made, as a later link
-## merges it (`Emitted` and `Func` of `crates/hd_wasm/src/module.rs`), its
-## stored form (`module/wire.rs`), and a listing of it for the views.
+## An emitted unit: what one instance's emission made, as a later link merges
+## it, its stored form (`module/wire.rs`), and a listing of it for the views.
 ##
 ## As wasm-ld's object files do, a unit names only its own tables: each
 ## function, global and signature is an index into the unit's lists, with
@@ -295,8 +294,8 @@ impl Func:
             .None => .Some(at)
 
     ## Notes that the code from instruction `start` on is one count, of
-    ## `subject` for `reason` (`Func::note_count`): each of its origins
-    ## becomes a note that names the origin.
+    ## `subject` for `reason`: each of its origins becomes a note that names
+    ## the origin.
     pub fn note_count(
         &mut self,
         start: usize,
@@ -335,6 +334,36 @@ impl Func:
                         notes[source] = note
                         note
                 origins[k] = .Some(note)
+        self.origins = .Some(origins)
+
+    ## Notes that the code from instruction `start` on, which stands for no
+    ## code of the source, is one count, of `subject` for `reason`.
+    pub fn note_runtime_count(
+        &mut self,
+        start: usize,
+        action: CountAction,
+        subject: string,
+        reason: Reason,
+    ) -> void:
+        if start == self.body.len():
+            return
+        note := CountOrigin {
+            origin: .None,
+            site: self.count_sites,
+            action,
+            subject,
+            reason,
+            inlined: false,
+        }
+        self.count_sites += 1
+        base := self.count_origin_base.unwrap_or(0)
+        self.count_origin_base = .Some(base)
+        at := base + u32(self.count_origins.len())
+        self.count_origins.push(note)
+        let mut origins = replace(&mut self.origins, .None)
+            .unwrap_or(List::filled(self.body.len(), .None))
+        for k in start..origins.len():
+            origins[k] = .Some(at)
         self.origins = .Some(origins)
 
     ## Names local `l` for development tools, when they ask.

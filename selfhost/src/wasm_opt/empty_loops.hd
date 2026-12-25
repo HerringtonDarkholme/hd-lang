@@ -1,12 +1,11 @@
-## Deletes finite induction loops whose counter nothing observes
-## (`crates/hd_wasm/src/opt/empty_loops.rs`): `loop; local.get i; N; i <
-## N; i32.eqz; br_if 1; i += 1; br 0; end`, where both reads of `i` are the
-## loop's own. A strict comparison followed by a unit increment reaches its
-## bound without wrapping, signed or not; a larger step, an inclusive
-## comparison or another backedge has no such proof. `br_if 1` must land where
-## the deleted loop would fall through: label 1 is a `block` or an `if` of no
-## result, which ends right after the loop. This is the local form of LLVM
-## `LoopDeletion`'s finite, side-effect-free loop rule.
+## Deletes finite induction loops whose counter nothing observes: `loop;
+## local.get i; N; i < N; i32.eqz; br_if 1; i += 1; br 0; end`, where both
+## reads of `i` are the loop's own. A strict comparison followed by a unit
+## increment reaches its bound without wrapping, signed or not; a larger step,
+## an inclusive comparison or another backedge has no such proof. `br_if 1`
+## must land where the deleted loop would fall through: label 1 is a `block` or
+## an `if` of no result, which ends right after the loop. This is the local
+## form of LLVM `LoopDeletion`'s finite, side-effect-free loop rule.
 ##
 ## Cost: O(instructions + locals): a candidate stops at its first control
 ## instruction, so nested loops never read an enclosing body again.

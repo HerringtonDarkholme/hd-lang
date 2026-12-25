@@ -1,6 +1,5 @@
-## Calls that cost more than what they run (`call_retains_directly` and
-## `inline_leaves` of `crates/hd_wasm/src/module.rs`), found once the passes
-## have emptied the bodies that they do.
+## Calls that cost more than what they run, found once the passes have emptied
+## the bodies that they do.
 ##
 ## A leaf only pushes constants or globals: its call is the `drop` of its
 ## arguments and that. A forwarder is glue that hands its parameters to one

@@ -78,8 +78,8 @@ Unreachable functions and helpers do not enter the final module.
 
 Collection supplies concrete bodies and call targets; emission writes
 symbolic scalar functions; linking assigns function and table indices.
-Emission expands its suspension markers (`LoadAll`, `SpillBase`) before
-`Module::define`: no stored or linked body holds one. The link's cleanup
+Emission expands its own suspension markers: no stored or linked body
+holds one. The link's cleanup
 phases, and the body checks a debug or checked build runs between them,
 are `hd_opt::steps::phases` (crates/hd_opt/DESIGN.md §3.2).
 
@@ -149,9 +149,8 @@ reusable slots track peak concurrent nodes, plus any exhausted slots.
 The linker derives the waker feature from reachable helpers, including
 cached functions. A module with no node constructor links no registry or
 waiter traversal; ordinary host completions still use their own handle
-generations and wake table. The direct weak-handle test in `task.rs`
-exercises stale-slot reuse, multiple awaiters, registry growth and
-exhausted generations.
+generations and wake table. `selfhost/tests/tasks.test.ts` runs
+random tasks under random schedules, whose slots are reused.
 
 **Wait cells.** std's channels wait on a wake that hd code sends, not a
 host (`req.combinator.wait-cell`). Three compiler intrinsics give std one
@@ -610,7 +609,7 @@ issue-backed exceptions; there is no per-backend rollout pass list.
   in modules plus uses, and no chain of modules nests a call.
   `hd.test(N, ctx)` and the unit dispatch each go by a `br_table`, so an instance's
   exports, which every instantiate builds, are constant in the case count.
-  Over more than 256 arms (`rt::DISPATCH_ARMS`) a dispatch is a tree of
+  Over more than 256 arms (`selfhost/src/emit/rt/entry.hd`) a dispatch is a tree of
   functions of at most 256 arms each, as LLVM splits a large switch into
   a tree of tables: a level picks its part by a shift and passes it the
   rest by a mask. An engine's optimizing compile of one function is
@@ -729,7 +728,7 @@ String operations are emitted by `selfhost/src/emit/text.hd` and runtime helpers
   `lib/std/cmp.hd`). Integer
   text is written backward into a 20-byte string buffer and is its tail.
   `char_scalar`, `char_from_scalar` and the float bit casts are inline.
-- **Scans.** `bytes_index_set` calls `rt:bytes_index_set` (`scan.rs`),
+- **Scans.** `bytes_index_set` calls `rt:bytes_index_set` (`emit/rt/scan.hd`),
   linked only when reached, one per constant set. A constant set
   that a few compares cover (flipped blocks, spans, single bytes, chosen
   greedily) tests each lane with them; std.encoding.json's escape set is
@@ -770,7 +769,7 @@ count call; any other count calls its type's retain or release shim, a
 lowered TIR body per type (`hd_layout::shims`, as rustc's
 `drop_glue::<T>`), which counts the type's own fields and calls the
 shims of the parts that have their own. A heap object's release glue
-(`rt.rs`) releases its payload the same way.
+(`emit/rt/glue.hd`) releases its payload the same way.
 
 - **Runtime roots.** The driver collects the runtime functions and runs
   their initializers before allocation. Linking retains only reachable
@@ -954,7 +953,7 @@ link builds their vtables in `emit/dyn_value.rs` (§23.8).
 
 - **Function values.** The address of a closure object whose offset 0
   holds the code instance's function-table slot; a capture-free value is
-  the code's one static object (`Module::fn_object`), count 0. A code
+  the code's one static object (`fn_object` of `emit/code.hd`), count 0. A code
   instance takes the object first, then its parameters, then the
   providers of its type's row in key order, so a call of a value pushes
   them, loads the code at offset 0 and makes one `call_indirect`, or a direct
@@ -1306,7 +1305,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
 
 Suspending code uses §14's state machine, waker, entry driver
 and cancellation (spec/lang/11-requirements-and-suspension.md, Cancellation) over
-counted frames in memory 0 (`selfhost/src/emit/susp.hd`, `task.rs`).
+counted frames in memory 0 (`selfhost/src/emit/susp.hd`, `emit/rt/task.hd`).
 
 - **The frame.** A frame is a counted object. Its payload starts with
   the task prefix: the poll slot (`F_POLL`, a table slot), the cancel
@@ -1448,7 +1447,7 @@ counted frames in memory 0 (`selfhost/src/emit/susp.hd`, `task.rs`).
   its node, and frame drop/trace glue handles a node saved while pending.
   Dev builds export the `i32` global `hd.all_polls`: 30 separately woken
   children take exactly 60 child polls. `race!` is §14.5's frame over the
-  list (`task::race_*`). The results of done children are released by the
+  list (`emit/rt/combine.hd`). The results of done children are released by the
   cancellation branch and by the release glue.
 - **The waker and the entry driver.** `hd.wake(n)` marks completed host
   handles in a growable wake table (`WakeTab`). A host leaf frame (the
@@ -1473,7 +1472,7 @@ counted frames in memory 0 (`selfhost/src/emit/susp.hd`, `task.rs`).
 
 ### 23.22 Code Size: The Local Cleanup And The Allocator
 
-The allocator is `lib/std/rt/alloc.hd`, with its size budget in `opt.rs`.
+The allocator is `lib/std/rt/alloc.hd`.
 
 - **The local cleanup.** Emission gives every TIR value a fresh local, and
   checks every integer operation. Before encoding, `opt::locals` rewrites
@@ -1519,7 +1518,7 @@ The allocator is `lib/std/rt/alloc.hd`, with its size budget in `opt.rs`.
     to, and a void `if`'s empty `else`, go, then any void block no
     branch targets (`opt::blocks`, once before the last local cleanup
     and once at the end).
-  The numbered list in the module doc of `opt.rs` is the full rule set.
+  The numbered list in the module doc of `selfhost/src/wasm_opt/mod.hd` is the full rule set.
   Across functions, `opt::constants` reads a top-level binding as its
   constant when an init stores that constant and nothing else writes
   it, as the allocator's `PAGE` and tag constants.
@@ -1550,7 +1549,7 @@ The allocator is `lib/std/rt/alloc.hd`, with its size budget in `opt.rs`.
 Host value codecs implement the ABI table, test-runner traits, host
 handles and runtime-profile traits, so programs that use `fs`, `process`,
 `host`, `sys`, `net`, `http`, `time` and `random` run on this backend
-(`boundary.rs`).
+(`emit/rt/boundary.hd`).
 
 - **One wire format, generated in the module.** The host contract stays
   crates/hd_run_wasmtime/DESIGN.md §17: the exchange buffer is the memory exported as
@@ -1823,8 +1822,7 @@ reads, and the counts of the code it generates.
   exit rows, place words and flattened argument slots, without input-depth recursion.
   Bodies without eligible borrowed inputs or captures build no census.
 - **Balanced pairs.** A part's read moves where no path touches the part
-  again, so no copy and drop of it stand as a pair. `opt.rs` cancels no
-  counts.
+  again, so no copy and drop of it stand as a pair.
 - **Counts.** `std.rt.checked` totals retains and releases; a checked
   entry exports them as `hd.retained` and `hd.released`.
 - **Checked by** `crates/hd_driver/tests/std_rt/count_tests.hd`, whose
@@ -1901,7 +1899,7 @@ whose row changes and `$.Context` values on the linear backend
 The backend reclaims reference cycles by synchronous trial deletion
 (Bacon and Rajan, ECOOP 2001). The collector is hd in
 `std.rt.cycle` (`lib/std/rt/cycle.hd`); the backend adds what only it can
-build (`rt.rs`'s `Helper::Collect`, `CycleTrace`, `CycleRelease`,
+build (`Helper::Collect`, `CycleTrace`, `CycleRelease`,
 `CycleFree` and `Opaque`, and `cycle.rs`'s per-type analysis).
 
 - **What takes part.** An object whose type can be on a cycle, which
@@ -1964,7 +1962,7 @@ build (`rt.rs`'s `Helper::Collect`, `CycleTrace`, `CycleRelease`,
   providers and the child retain their separate ownership. The suspension
   plan selects the resume state; these saved zeros encode that state's
   live ownership, so tracing and final release cannot disagree.
-- **Running frames.** `task::guard_frame` sets `RUNNING` around body,
+- **Running frames.** `guard` of `emit/rt/frame.hd` sets `RUNNING` around body,
   helper poll and helper cancel execution, restoring its previous bit on
   every return. Direct resumed calls go straight to `Part::Body`, so the
   body itself is guarded, including a fresh body's materialized frame.
@@ -2064,9 +2062,9 @@ build (`rt.rs`'s `Helper::Collect`, `CycleTrace`, `CycleRelease`,
   (`free`, `release`, `release_known`) and without (`std.rt.alloc`'s
   `free_block`, `release_acyclic`, `release_known_acyclic`;
   `std.rt.checked`'s `free_acyclic`, `release_acyclic`,
-  `release_known_acyclic`). `Module::finish` looks through what the exports
+  `release_known_acyclic`). `link/choices.hd` looks through what the exports
   reach for a descriptor that `push_desc` of `emit/rt/object.hd` pushed with `CYCLIC`. When
-  there is none, it sets `Module::acyclic`, points the runtime at the
+  there is none, it points the runtime at the
   releases without hooks, and builds every helper again. `rt:new` then
   never collects, `rt:release_ref` has no
   `Tracing` check, and neither the entry's poll nor checked mode's
@@ -2084,11 +2082,11 @@ A value's Wasm values are its flattened fields (§23.3), so a
 function that takes or returns a struct of a thousand fields would have a
 thousand parameters or results. V8 refuses a function type of more than
 1000 parameters or 1000 results at instantiation, and wasmparser, which
-wasmtime validates with, has the same limits. `wide.rs` lowers such
+wasmtime validates with, has the same limits. `link/wide.hd` lowers such
 signatures before encoding, as clang's and Rust's wasm32 `byval` and
 `sret` do:
 
-- **The bound** is 64 Wasm values (`wide::WIDTH`). Any bound under 1000
+- **The bound** is 64 Wasm values (`WIDTH` of `link/wide.hd`). Any bound under 1000
   is correct; 64 keeps every ordinary signature, a struct of some thirty
   strings included, as Wasm values, and moves only rare wide ones. The
   parameters and the results are bounded apart.
@@ -2406,7 +2404,7 @@ anchors and panic reporting keep their behavior.
   and any other value by its index, `$N.1`), by the role of a parameter that is no TIR local (`frame`,
   `env`, `ctx`, `providerN`, `providerN.vtable`, and `args`
   for a wide signature's frame address), or not at all for a temporary.
-  Local renumbering (rule 10 of `opt.rs`) and wide-signature lowering
+  Local renumbering (rule 10 of `wasm_opt/mod.hd`) and wide-signature lowering
   carry the names to the final indices. Each static data address a body
   pushes is listed with what it holds: bytes, a vtable's slot functions,
   or a name (`empty-object`, `empty-buffer`, `""`, a top-level binding's
@@ -2563,7 +2561,7 @@ frame on the **local stack** instead.
   is a load through the slot's address.
 - **The local stack** shares the checked frame region and pointer of
   §23.29. A function reserves its slots at entry and restores the pointer
-  at every exit (`wide::locals_frame`). Slot headers have zero counts;
+  at every exit (`emit/frame.hd`). Slot headers have zero counts;
   page-table classification keeps references to frame storage uncounted.
   A single-use aggregate initializer can write directly into its slot
   when the declaration does not release an older payload. A borrowed

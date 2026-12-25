@@ -1,11 +1,10 @@
-## Tail calls (#2422, `crates/hd_wasm/src/tail.rs`): the last step that edits
-## code. A call that the IR marked ([`Site.tail`]) becomes a `return_call`
-## where its function returns its results and runs nothing after it; every
-## other mark is cleared, so a mark left after [`run`] is a jump. This is
-## LLVM's split: `TailCallElim` marks a call `tail` when it reads no frame of
-## its caller, and instruction selection emits the jump only in tail position
-## (`isInTailCallPosition`), with matching return types. Running last, it
-## leaves every earlier pass a plain call.
+## Tail calls (#2422): the last step that edits code. A call that the IR marked
+## ([`Site.tail`]) becomes a `return_call` where its function returns its
+## results and runs nothing after it; every other mark is cleared, so a mark
+## left after [`run`] is a jump. This is LLVM's split: `TailCallElim` marks a
+## call `tail` when it reads no frame of its caller, and instruction selection
+## emits the jump only in tail position (`isInTailCallPosition`), with matching
+## return types. Running last, it leaves every earlier pass a plain call.
 ##
 ## First, a marked call of the function itself whose result only wrapping adds
 ## take on the way out becomes a jump back to the body's start, with an

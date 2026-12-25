@@ -1,6 +1,6 @@
 //! Suspending bodies (`crates/hd_wasm/DESIGN.md` §23.21, job 13): the
 //! state machine of §14.2 over a frame in linear memory. A frame is a
-//! counted object: the task prefix ([`F_POLL`] to [`F_CHILD`]), then a
+//! counted object: the task prefix (`selfhost/src/emit/rt/task.hd`, `F_POLL` to `F_CHILD`), then a
 //! scalar region with resident slots for values required on resume. A point
 //! records child/state metadata; accesses use the resident slots rather than
 //! serializing a row. A resume branches through the structural state numbering

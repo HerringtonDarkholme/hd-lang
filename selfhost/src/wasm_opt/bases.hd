@@ -1,5 +1,5 @@
 ## Rule 22: an innermost loop's element base with the header's offset folded
-## in, in a local of its own (#2863, `crates/hd_wasm/src/opt/bases.rs`).
+## in, in a local of its own (#2863).
 ##
 ## A list's element is at `b + i * size + 16`: the header's bytes are the
 ## access's offset. An AArch64 memory operand takes an index register or an

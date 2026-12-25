@@ -1,9 +1,8 @@
-## Lookup tables for dense choices of constants (`crates/hd_wasm/src/tables.rs`):
-## `if x == 0 A else if x == 1 B else C`, whose every arm only sets the same
-## locals to constants or leaves one, loads them from a row of static data
-## picked by `min(x, last)`. The last row is the final `else`, for every value
-## out of range. Calls, stores, branches and reads of other locals cannot
-## become table entries.
+## Lookup tables for dense choices of constants: `if x == 0 A else if x == 1 B
+## else C`, whose every arm only sets the same locals to constants or leaves
+## one, loads them from a row of static data picked by `min(x, last)`. The last
+## row is the final `else`, for every value out of range. Calls, stores,
+## branches and reads of other locals cannot become table entries.
 ##
 ## This is LLVM's `SimplifyCFG` switch-to-lookup-table
 ## (`switchToLookupTable`), on the chain of comparisons that emission writes

@@ -1,7 +1,6 @@
 ## Rule 11: a release of zero, a store of zero into a local that holds zero,
-## and an `if` with no `else` on such a local go, where forward facts prove
-## the local zero on every path, loops included (`zero_releases` of
-## `crates/hd_wasm/src/opt.rs`).
+## and an `if` with no `else` on such a local go, where forward facts prove the
+## local zero on every path, loops included.
 ##
 ## The locals that may not be zero flow along the body's paths by the steps
 ## of [`pkg.wasm_opt.paths`].

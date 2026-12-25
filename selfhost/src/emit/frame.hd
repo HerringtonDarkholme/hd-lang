@@ -1,7 +1,6 @@
-## A function's frame of slots on the local stack: a port of
-## `locals_frame` in `crates/hd_wasm/src/wide.rs`. The entry checks the
-## bytes left before it takes them, and every way out of the function gives
-## them back, as LLVM's prologue and epilogue insertion does for wasm's
+## A function's frame of slots on the local stack. The entry checks the bytes
+## left before it takes them, and every way out of the function gives them
+## back, as LLVM's prologue and epilogue insertion does for wasm's
 ## `__stack_pointer`.
 ##
 ## Cost: one pass over the body, plus the labels of its table branches.
@@ -17,8 +16,8 @@ let EXHAUSTED: string = ("stack-exhausted: the call stack ran out; check for rec
 fn one(code: u8, a: u32) -> Ins:
     .Op(with(code, u64(a)))
 
-## The code that takes `size` bytes of the local stack and leaves their
-## address in local `base` (`wide::frame_enter`).
+## The code that takes `size` bytes of the local stack and leaves their address
+## in local `base`.
 fn enter(code: &mut Code, base: u32, size: u32) -> List[Ins]:
     top := code.global(.Stack)
     limit := code.global(.StackLimit)

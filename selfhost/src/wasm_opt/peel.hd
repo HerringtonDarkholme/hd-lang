@@ -1,9 +1,9 @@
 ## Rule 27: peels an innermost loop's first trip for loads whose address is
-## stable but may be invalid on entry (`crates/hd_wasm/src/opt/peel.rs`). Like
-## LLVM `LoopPeel`'s `peelToTurnInvariantLoadsDereferenceable`, the load must
-## dominate the backedge and nothing in the loop may write memory. The first
-## copy keeps every guard, their order and the zero-trip exit, and keeps each
-## load's value; later trips read that. No load moves past an exit.
+## stable but may be invalid on entry. Like LLVM `LoopPeel`'s
+## `peelToTurnInvariantLoadsDereferenceable`, the load must dominate the
+## backedge and nothing in the loop may write memory. The first copy keeps
+## every guard, their order and the zero-trip exit, and keeps each load's
+## value; later trips read that. No load moves past an exit.
 ##
 ## A loop with a second normal exit stays, as in `canPeel`
 ## (`IsBlockFollowedByDeoptOrUnreachable`): cloning an early successful exit

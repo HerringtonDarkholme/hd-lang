@@ -1,8 +1,7 @@
-## Rule 19 at every site in one rebuild (#1978,
-## `crates/hd_wasm/src/opt/chains.rs`): a short-circuit value `T; if (result
-## i32) X else i32.const K end` (`&&` for K = 0, `||` for K = 1) whose result
-## only feeds a branch becomes a chain of branches. The value form makes a
-## backend join the two arms and test the joined value, which Cranelift does
+## Rule 19 at every site in one rebuild (#1978): a short-circuit value `T; if
+## (result i32) X else i32.const K end` (`&&` for K = 0, `||` for K = 1) whose
+## result only feeds a branch becomes a chain of branches. The value form makes
+## a backend join the two arms and test the joined value, which Cranelift does
 ## not thread.
 ##
 ## The test after the value, flipped by each `i32.eqz` before it, is one of:

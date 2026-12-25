@@ -1,6 +1,5 @@
 ## The link of one program: units in, one module out ([`link`]), with the
-## optimizer as one step of it (`link_prepared` of `crates/hd_wasm/src/lib.rs`,
-## and `finish_link` and `link_inner` of its `module.rs`).
+## optimizer as one step of it.
 ##
 ## 1. Merge every unit into one module, in order, and write the entry's
 ##    functions and the runtime's helpers that the program reaches.
@@ -63,7 +62,7 @@ pub fn link(input: Input) -> Result[Linked, string]:
             for key in hooks.keys():
                 l.retained.push(l.name(&.Inst(key)))
         .None => pass
-    if l.tools:
+    if l.p.tools:
         for (at, name) in replace(&mut input.labels, []):
             l.labels[at] = name
         for (key, name) in replace(&mut input.storage_names, []):
@@ -131,7 +130,7 @@ fn linker(input: &Input) -> Linker:
     for key in &input.ready:
         _ := p.ready.insert(*key)
     let mut l = new_linker(p)
-    l.tools = input.tools
+    l.p.tools = input.tools
     for i in &input.insts:
         if i.flags & RUNTIME != 0:
             _ := l.p.rt_insts.insert(i.key)

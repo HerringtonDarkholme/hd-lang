@@ -1,10 +1,9 @@
-## The local rules of a function body, in their order, until they settle
-## (`locals` of `crates/hd_wasm/src/opt.rs`): at most two sweeps of the ten
-## rule groups, independent of body width and nesting depth. Zero and
-## liveness cleanup run in each sweep, exposing their results to the next one
-## without waiting for a global fixpoint. The rewrites are optional: any
-## remaining pattern is valid input code. A group that has already seen the
-## current body is skipped.
+## The local rules of a function body, in their order, until they settle: at
+## most two sweeps of the ten rule groups, independent of body width and
+## nesting depth. Zero and liveness cleanup run in each sweep, exposing their
+## results to the next one without waiting for a global fixpoint. The rewrites
+## are optional: any remaining pattern is valid input code. A group that has
+## already seen the current body is skipped.
 
 use pkg.emit.unit.Func
 use pkg.wasm_opt.cfg.Cfg
