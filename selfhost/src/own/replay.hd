@@ -4,6 +4,7 @@ use pkg.own.copy_modes.{copy_borrows, copy_captures, lend_places}
 use pkg.own.cx.{OwnCx, Recorded}
 use pkg.own.lent_moves
 use pkg.own.copy_struct.expand
+use pkg.own.counts.state_counts
 use pkg.own.drop_flags
 use pkg.own.elaborate.elaborate
 use pkg.own.insert
@@ -12,7 +13,11 @@ use pkg.own.local_refs
 use pkg.own.place_moves.move_places
 use pkg.own.return_loan.forward_places
 use pkg.own.scopes.lower
+use pkg.own.lend_parameters
+use pkg.own.loan_ends.loan_ends
+use pkg.own.self_store
 use pkg.own.share_counters.share_counters
+use pkg.own.tail
 use pkg.own.temporaries
 use pkg.own.values.{aliases, forward}
 use pkg.tir.body.Body
@@ -111,6 +116,38 @@ pub fn ported(name: string) -> Port?:
                 match move_places(b, asked(r)):
                     .Ok(moves) => .Ok(with_list(r, [1], "empty_stores_out", &moves.empty_stores))
                     .Err(why) => .Err(why)
+            )
+        "own.self_store" =>
+            .Some(fn(r, b):
+                let mut empty = r.answers.given("empty_stores").sequence()
+                match self_store.run(b, asked(r), &mut empty):
+                    .Ok(_) => .Ok(with_list(r, [1], "empty_stores_out", &empty))
+                    .Err(why) => .Err(why)
+            )
+        "own.lend_parameters" =>
+            .Some(fn(r, b):
+                fixed := [for w in r.answers.given("unlendable").sequence() => w != 0]
+                let mut empty = r.answers.given("empty_stores").sequence()
+                match lend_parameters.run(b, asked(r), &fixed, &mut empty):
+                    .Ok(_) => .Ok(with_list(r, [1], "empty_stores_out", &empty))
+                    .Err(why) => .Err(why)
+            )
+        "own.loan_ends" =>
+            .Some(fn(r, b):
+                loan_ends(b, asked(r))
+                .Ok([])
+            )
+        "own.counts" =>
+            .Some(fn(r, b):
+                empty := r.answers.given("empty_stores").sequence()
+                done := state_counts(b, asked(r), &empty)
+                .Ok(r.answers.done(&done))
+            )
+        "own.tail" =>
+            .Some(fn(r, b):
+                wraps := r.answers.given("wraps").word() != 0
+                _ := tail.mark(b, asked(r), wraps)
+                .Ok([])
             )
         "own.drop_flags" =>
             .Some(fn(r, b):

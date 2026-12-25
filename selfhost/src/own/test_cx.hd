@@ -19,6 +19,8 @@ pub struct TestCx:
     pub mutable: List[u32] = []
     pub pointers: List[u32] = []
     pub targets: Map[u32, u32] = {}
+    ## Struct types, whose values lie in their places.
+    pub structs: List[u32] = []
     ## Collection types.
     pub lists: List[u32] = []
     ## A type's parts, by variant or `NONE`.
@@ -35,6 +37,8 @@ pub struct TestCx:
     ## through it.
     pub views: List[u32] = []
     pub pokes: List[u32] = []
+    ## Callees that add two integers and wrap.
+    pub wrapping_adds: List[u32] = []
     ## Trait values, conversions that load an erased owner, and function
     ## types that suspend.
     pub traits: List[u32] = []
@@ -145,7 +149,7 @@ impl OwnCx for TestCx:
         .None
 
     fn wrapping_add(&self, callee: &Callee) -> bool:
-        false
+        self.wrapping_adds.contains(&def_of(callee))
 
     fn pointer_ref(&self, callee: &Callee) -> bool:
         false
@@ -190,7 +194,7 @@ impl OwnCx for TestCx:
         self.ref_params
 
     fn in_place_struct(&self, ty: u32) -> bool:
-        false
+        self.structs.contains(&ty)
 
     fn trait_value(&self, ty: u32) -> bool:
         self.traits.contains(&ty)

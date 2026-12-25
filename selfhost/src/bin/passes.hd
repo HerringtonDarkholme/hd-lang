@@ -28,9 +28,9 @@ use std.process.ExitCode
 use pkg.inline.replay as inline
 use pkg.layout.replay as layout
 use pkg.mono.replay as mono
+use pkg.opt.replay as opt
 use pkg.own.judge.{Word, judge}
 use pkg.own.replay as own
-use pkg.opt.replay as opt
 use pkg.tir.body.Body
 use pkg.tir.recording.{Port, Recording, read_recording}
 use pkg.tir.render.{TYPE_BYTES, render}
@@ -41,9 +41,13 @@ use pkg.types.wire.reader
 
 # The ported passes, by the recorder's name for each.
 fn ported(name: string) -> Port?:
-    if name.starts_with("own"):
-        return own.ported(name)
-    for found in [inline.ported(name), mono.port(name), layout.port(name), opt.ported(name)]:
+    for found in [
+        own.ported(name),
+        inline.ported(name),
+        mono.port(name),
+        layout.port(name),
+        opt.ported(name),
+    ]:
         if found.is_some():
             return found
     .None
