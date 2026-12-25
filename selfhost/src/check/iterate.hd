@@ -167,7 +167,8 @@ fn no_items(ck: &mut Ck, t: u32, n: usize) -> Result[Value, Declined]:
         return .Err("unsatisfied-trait-bound: opaque or open type")
     of := shown(ck, t)
     report(ck, "unsatisfied-trait-bound", n, "$of does not implement Iterable: `for` has no items")
-    .Err("body of a loop without items")
+    # What the loop does with items is not checked.
+    .Ok(error_value(ck, n))
 
 ## The `else` suite of a loop, and the type its value and each `break` value
 ## join.
@@ -289,7 +290,10 @@ pub fn iterate(
             match cursor_item(ck, inner)?:
                 .Some(t) =>
                     if !writable:
-                        return .Err("not-writable: loop over a shared reference to an iterator")
+                        # `flow.for.iterator.shared-reference`
+                        says := "a loop cannot advance an iterator through a shared reference; use `&mut`"
+                        report(ck, "not-writable", source, says)
+                        return .Ok(error_value(ck, n))
                     advances = true
                     .Some((inner, t))
                 .None => .None
@@ -476,8 +480,15 @@ tests:
         pass
 """,
             ),
-            "not-writable: loop over a shared reference to an iterator",
+            "not-writable",
         )
+
+    it("checks what follows a loop that has no items"):
+        source := "use std.iter.{Iterable, Iterator}\n\n${LOOPS}fn f(d: &Down) -> void:\n    for _ in d:\n        pass\n    for _ in true:\n        pass\n    nope\n"
+        iter := "pub trait Iterator[T]:\n    fn next(&mut self) -> T?\n\npub trait Iterable[T]:\n    type IntoIter < Iterator[T]\n    fn into_iter(self) -> Self::IntoIter\n"
+        found := told([("std.iter", iter)], source)
+        codes := [for f in found.split(", ") => f.split(" ").last().unwrap_or("")]
+        assert_equal(codes, ["not-writable", "unsatisfied-trait-bound", "unknown-name"])
 
     it("takes a reference whose type is iterable"):
         assert_equal(

@@ -29,7 +29,7 @@ use pkg.types.pool.{EMPTY_LIST, NEVER, POISON, TYPE_DEPTH, is_float}
 pub type Goals = List[(usize, u32, u32)]
 
 let TOO_DEEP: string = "this type nests deeper than the compiler allows; name a struct to wrap part of it"
-let TOO_MANY: string = "this type holds more references than the compiler allows, counting each use of a part; keep them in a list"
+pub let TOO_MANY: string = "this type holds more references than the compiler allows, counting each use of a part; keep them in a list"
 
 ## The goals of the arguments `args` of `def`, whose parameters `generics`
 ## are. `self_ty` is there when `def` is a trait: its parameter 0 is `Self`.

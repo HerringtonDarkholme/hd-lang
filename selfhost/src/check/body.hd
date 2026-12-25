@@ -88,6 +88,8 @@ use pkg.check.closures.{
     capture_modes,
     closure,
     fitted,
+    only_reads,
+    part_bound,
     note_store_through,
     takes_closure,
     union_rows,
@@ -3370,7 +3372,14 @@ impl Ck:
         if kind == TUPLE_EXPR && self.assign_op(lhs) == EQ:
             return tuple_store(self, s, lhs, rhs)
         if kind != FIELD_EXPR && kind != DEREF_EXPR:
-            return .Err("assignment to a value")
+            # `grammar.stmt.assign-place`, `expr.assign.tuple.no-compound`
+            says := if kind == TUPLE_EXPR:
+                "a compound assignment changes one place, not a tuple of places"
+            else:
+                "this expression is not a place that can be assigned"
+            report(self, "invalid-assignment-target", lhs, says)
+            _ := self.expr(rhs, .None)?
+            return .Ok(error_value(self, s)._0)
         base := self.parts(lhs)[0]
         target := if kind == FIELD_EXPR && self.named_type(base)?.is_none():
             b := self.place_for(base, .None, .Write)?
@@ -3396,10 +3405,12 @@ impl Ck:
         let p = match target:
             .Place(p) => p
             .Value(_, t) =>
-                if kind != FIELD_EXPR || self.named_type(base)?.is_some():
-                    return .Err("assignment to a value")
                 if !spoiled(self, t):
-                    no_variable(self, lhs)
+                    if kind == FIELD_EXPR && self.named_type(base)?.is_none():
+                        no_variable(self, lhs)
+                    else:
+                        says := "this expression is not a place that can be assigned"
+                        report(self, "invalid-assignment-target", lhs, says)
                 return .Ok(error_value(self, s)._0)
         match p.root:
             .Local(l) => self.add_flags(l, L_READ)
@@ -3592,7 +3603,10 @@ impl Ck:
         let .Some(inner) = self.ref_inner(t) else:
             return no_deref(self, t, n)
         if self.names.pool.trait_value(inner).is_some():
-            return .Err("trait value read whole")
+            # `trait.dyn.reference-no-bare-read`
+            says := "a trait value referent cannot be read as a bare value"
+            report(self, "trait-used-as-type", n, says)
+            return .Ok(error_value(self, n))
         .Ok(self.deref(r, t, self.syn(n)))
 
     # The place `*e` at `n` for the value `v` of `e`.
@@ -5188,7 +5202,9 @@ impl Ck:
                 return constructor_value(self, t, k, wants[0], want, n)
             if fields.len() > 1:
                 return .Ok(unsaturated(self, name, fields.len(), n))
-        let .Some(refs) = payload(self, self.names.text(sym), fields, &wants, args, n)? else:
+        bounds := [for f in fields => part_bound(self, def, &item.generics, f.ty, &types)?]
+        called := self.names.text(sym)
+        let .Some(refs) = payload(self, called, fields, &wants, &bounds, args, n)? else:
             return .Ok(error_value(self, n))
         payload := self.b.record(&refs)
         .Ok((self.b.emit(NEW_VARIANT, k, payload, t, self.syn(n)), t))
@@ -5267,11 +5283,13 @@ impl Ck:
                 # own as anywhere else, and is no return of a hidden one.
                 ft = self.infer.resolve(&mut self.names.pool, ft)
             inits := self.src.children(a)
+            takes := part_bound(self, def, &item.generics, fields[k].ty, &types)?
             values[k] = if inits.is_empty():
                 # A name in scope (`data.literal.shorthand.unknown`).
                 let (r, t) = match self.bound_local(sym, a)?:
                     .Some(l) => self.read_local(l, a)
                     .None => self.item_name(a, .Some(ft))?
+                let (r, t) = only_reads(self, (r, t), &takes, a)
                 self.coerce(r, t, ft, a)?
             else:
                 around := self.lending
@@ -5282,6 +5300,7 @@ impl Ck:
                     self.lending = .Some((inits[0], false))
                 let (r, t) = self.expr(inits[0], .Some(ft))?
                 self.lending = around
+                let (r, t) = only_reads(self, (r, t), &takes, a)
                 self.coerce(r, t, ft, a)?
             seen[k] = true
         args := self.names.pool.list(&types)
@@ -5887,13 +5906,15 @@ impl Ck:
         t := self.applied(c.def, self.names.pool.list(&vars))
         let .Some(inner) = inner else:
             return self.unwrapping(t, args, n)
+        takes := part_bound(self, c.def, &item.generics, inner, &vars)?
         if !plain:
             want := self.names.pool.subst_owner(inner, c.def, &vars)
             wrap := fn(ck: &mut Ck, v: Value, e: usize) -> Result[u32, Declined]:
                 if ck.unwrapped_newtype(v, t, e)?.is_some():
                     return .Err("newtype unwrapped by a spread")
                 ck.coerce(v._0, v._1, want, e)
-            let .Some(held) = wrapped(self, self.names.text(item.name), want, args, n, wrap)? else:
+            called := self.names.text(item.name)
+            let .Some(held) = wrapped(self, called, want, &takes, args, n, wrap)? else:
                 return .Ok(error_value(self, n))
             record := self.b.record(&[held])
             return .Ok((self.b.emit(NEW_STRUCT, NONE, record, t, self.syn(n)), t))
@@ -5904,6 +5925,7 @@ impl Ck:
         match self.unwrapped_newtype((r, from), t, args[0])?:
             .Some(v) => return .Ok(v)
             .None => pass
+        let (r, from) = only_reads(self, (r, from), &takes, args[0])
         held := self.coerce(r, from, kept, args[0])?
         record := self.b.record(&[held])
         .Ok((self.b.emit(NEW_STRUCT, NONE, record, t, self.syn(n)), t))

@@ -22,7 +22,7 @@ use pkg.check.report.{
 use std.collections.Set
 use pkg.check.body.{Ck, Declined, Member, Value}
 use pkg.resolve.show.show_ty
-use pkg.check.closures.{bounded, wanted}
+use pkg.check.closures.{FnWant, bounded, kept, wanted}
 use pkg.check.crossing.{crossing_argument, passed}
 use pkg.check.lends.Lent
 use pkg.check.localfn.local_default
@@ -554,12 +554,13 @@ pub fn payload(
     name: string,
     fields: &List[Field],
     wants: &List[u32],
+    bounds: &List[Option[FnWant]],
     args: &List[usize],
     n: usize,
 ) -> Result[List[u32]?, Declined]:
     to := Slots {
         names: [for f in fields => f.name],
-        takes: block_fits(ck, args, wants)?,
+        takes: block_fits(ck, args, wants, bounds)?,
         name,
         unknown: "unknown-field",
     }
@@ -569,12 +570,12 @@ pub fn payload(
         e := args[i]
         given := if ck.src.kind(e) == NAMED_ARGUMENT: ck.src.children(e)[0] else: e
         match &m.gives[i]:
-            .One(k) => slots[k] = ck.stored(given, wants[k])?
+            .One(k) => slots[k] = kept(ck, given, wants[k], &bounds[k])?
             .Each(free) =>
                 values := spread(ck, e, &[for k in free => wants[*k]], false)?
                 for k in 0..free.len():
                     slots[free[k]] = values[k]
-            .Nothing(.Some(k)) => _ := ck.stored(given, wants[k])?
+            .Nothing(.Some(k)) => _ := kept(ck, given, wants[k], &bounds[k])?
             .Nothing(.None) => alone(ck, e)?
             _ => pass
     .Ok(if m.short: .None else: .Some(slots))
@@ -586,43 +587,50 @@ pub fn wrapped(
     ck: &mut Ck,
     name: string,
     want: u32,
+    bound: &Option[FnWant],
     args: &List[usize],
     n: usize,
     wrap: fn(&mut Ck, Value, usize) -> Result[u32, Declined],
 ) -> Result[u32?, Declined]:
-    to := Slots { names: [NONE], takes: block_fits(ck, args, &[want])?, name }
+    to := Slots { names: [NONE], takes: block_fits(ck, args, &[want], &[bound.clone()])?, name }
     m := matched(ck, &to, args, n)
     let value: u32? = .None
     for i in 0..args.len():
         e := args[i]
         match &m.gives[i]:
-            .One(_) => value = .Some(ck.stored(e, want)?)
+            .One(_) => value = .Some(kept(ck, e, want, bound)?)
             .Each(_) =>
                 let .Some(parts) = spread_parts(ck, e, 1, false)? else:
                     value = .Some(error_value(ck, e)._0)
                     continue
                 value = .Some(wrap(ck, parts[0], ck.parts(e)[0])?)
-            .Nothing(.Some(_)) => _ := ck.stored(e, want)?
+            .Nothing(.Some(_)) => _ := kept(ck, e, want, bound)?
             .Nothing(.None) => alone(ck, e)?
             _ => pass
     .Ok(if m.short: .None else: value)
 
 # Whether the last of `args` is a trailing block that a field of the last of
-# the types `wants` takes.
-fn block_fits(ck: &mut Ck, args: &List[usize], wants: &List[u32]) -> Result[bool, Declined]:
+# the types `wants` takes, by its type or by its bound of `bounds`
+# (`fn.trailing.fn-bound`).
+fn block_fits(
+    ck: &mut Ck,
+    args: &List[usize],
+    wants: &List[u32],
+    bounds: &List[Option[FnWant]],
+) -> Result[bool, Declined]:
     let .Some(e) = args.last() else:
         return .Ok(false)
     let .Some(want) = wants.last() else:
         return .Ok(false)
     if ck.src.kind(e) != BLOCK:
         return .Ok(false)
-    t := ck.infer.resolve(&mut ck.names.pool, want)
+    let t = ck.infer.resolve(&mut ck.names.pool, want)
+    match bounds.last():
+        .Some(.Some(f)) => t = f.ty
+        _ => pass
     match ck.names.pool.get(t):
         .Fn(params, _, _, _, inputs, _) =>
             .Ok(inputs != TUPLE && ck.names.pool.list_len(params) == 0)
-        # A parameter's `Fn` bound may take it.
-        .Infer(_) => .Err("trailing block of a type still open")
-        .Param(_, _) => .Err("trailing block of a type still open")
         _ => .Ok(false)
 
 tests:

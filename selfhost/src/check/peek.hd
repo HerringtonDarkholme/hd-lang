@@ -191,7 +191,7 @@ pub fn receiver_place_ty(ck: &mut Ck, n: usize) -> Result[u32?, Declined]:
         if ck.ref_inner(whole).is_some():
             for found in peek(ck, n)?:
                 return .Ok(.Some(found))
-    if through_index(ck, n): .Ok(.Some(operands(ck, n)?)) else: .Ok(.None)
+    if through_index(ck, n): operands(ck, n) else: .Ok(.None)
 
 tests:
     use std.testing.{assert, assert_equal}
