@@ -34,7 +34,7 @@ use pkg.tir.owned.verify.verify_owned
 use pkg.program.asker.Asker
 use pkg.program.build.{Build, new_build}
 use pkg.program.cleaning.Cleaning
-use pkg.program.effects.{Effects, effects}
+use pkg.program.effects.{Effects, Told as Written, effects}
 use pkg.program.env.Env
 use pkg.program.fact_folds.{Passes, folding}
 use pkg.program.passes.{Copies, Factories, Layouts, declared_facts}
@@ -307,6 +307,13 @@ impl Stage:
             cx := box(owning(&self.build, &self.types, job))
             copy_captures(&mut body, cx)
         folded := self.folded(&mut body, args, whole)
+        # All that asks comes before the result, whose tables the driver reads
+        # after its answers.
+        effects := &self.types.effects
+        let equation: Written? = if self.build.whole && folded.is_ok():
+            .Some(effects.equation(&body))
+        else:
+            .None
         let mut out = self.made(&body, folded)
         let mut inliner = self.inliner
         match &mut *inliner:
@@ -315,8 +322,9 @@ impl Stage:
                 let mut told = writer()
                 for n in [work.preparations, work.simplified, work.rows, work.depth]:
                     told.u64(u64(n))
-                if self.build.whole:
-                    self.types.effects.tell_equation(&body, &mut told)
+                match &equation:
+                    .Some(equation) => effects.tell_equation(equation, &mut told)
+                    .None => pass
                 unknown := self.build.take_declined()
                 if !unknown.is_empty():
                     return flagged(DECLINED, unknown)
@@ -545,12 +553,15 @@ impl Stage:
         let mut out = writer()
         out.u8(MADE)
         for i in 0..b.len():
+            # No other row's words name a callee.
+            if b.tags[i] != CALL:
+                continue
             match b.callee(i):
-                .Some(c) if b.tags[i] == CALL =>
+                .Some(c) =>
                     let (declared, inliner, gone) = self.types.effects.observed(&b, i, &c)
                     for on in [declared, cx.may_write(&c), inliner, gone]:
                         out.u8(if on: 1 else: 0)
-                _ => pass
+                .None => pass
         unknown := self.build.take_declined()
         if unknown.is_empty(): out.bytes else: flagged(DECLINED, unknown)
 
