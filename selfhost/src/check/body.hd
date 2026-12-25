@@ -3210,12 +3210,6 @@ impl Ck:
         # The result has the types its arguments solved
         # (`Ck::open_projections`).
         ret = self.infer.resolve(&mut self.names.pool, ret)
-        # Through a bound, the caller's lifetimes in the trait's arguments
-        # reach the result (`Ck::bound_ids`), which the port does not map.
-        by_bound := c.through.is_some_and(fn(by): by.choice == CHOICE_BOUND)
-        if by_bound && c.owner_args.iter().any(fn(t): self.names.pool.has_param(*(*t))):
-            if self.names.pool.has_param(ret):
-                return .Err("result that names an argument of a bound's trait")
         let mut targs = c.owner_args.clone()
         targs.extend(vars)
         list := self.names.pool.list(&targs)
