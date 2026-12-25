@@ -240,7 +240,7 @@ fn quiet_forwarder(env: &Env<'_>, def: DefId) -> bool {
         return false;
     };
     let names = env.run.names();
-    let Some(hd_resolve::ItemData::Struct(fields, _)) = env.p.items.get(record).map(|i| &i.data)
+    let Some(hd_iface::ItemData::Struct(fields, _)) = env.p.items.get(record).map(|i| &i.data)
     else {
         return false;
     };

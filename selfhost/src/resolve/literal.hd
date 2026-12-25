@@ -1,5 +1,5 @@
 ## Literal token decoding shared by header lowering and body checking, as
-## `crates/hd_resolve/src/literal.rs` (`lex.int.forms`, `lex.suffix.form`,
+## `crates/hd_iface/src/literal.rs` (`lex.int.forms`, `lex.suffix.form`,
 ## `lex.escape.*`): string pieces and their escapes, and the parts of a
 ## number token. Every function is one pass over its token's text.
 use std.convert.TryFrom

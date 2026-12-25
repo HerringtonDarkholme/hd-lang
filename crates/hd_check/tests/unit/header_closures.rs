@@ -2,7 +2,7 @@
 use hd_check::header::{HeaderCx, private_items};
 use hd_check::testing::with_checker_items;
 use hd_diag::Code;
-use hd_resolve::{Generic, Item, ItemData, TypeAttrs};
+use hd_iface::{Generic, Item, ItemData, TypeAttrs};
 use hd_types::{AdtId, FnDeps, Inputs, RowId, Ty, TyData, TyList};
 
 #[test]

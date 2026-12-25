@@ -2,15 +2,15 @@
 //! `trait.derive.newtype.base`): each applies the base type's method to the
 //! wrapped values and wraps the result back. Header lowering declares one
 //! method per method of the trait, with the trait's signature at `Self` =
-//! the newtype (`hd_resolve::lower`, as for a delegation). Erased newtypes
+//! the newtype (`hd_iface::lower`, as for a delegation). Erased newtypes
 //! forward to their base implementation directly, so no adapter bodies are
 //! built here; only the position findings are reported, by the same
 //! forwarder that writes a delegation's (`crate::delegate`).
 
 use hd_base::{DefId, StageResult};
 use hd_diag::DiagBuf;
+use hd_iface::{ImplKind, Item, ItemData};
 use hd_intern::PathKind;
-use hd_resolve::{ImplKind, Item, ItemData};
 use hd_syntax::NodeRef;
 use hd_tir::ir::ReadMode;
 use hd_tir::ir::{BlockMark, NONE, Ref, Tag};
@@ -63,7 +63,7 @@ pub fn derived_newtype_findings<'i>(
         if def != newtype {
             continue;
         }
-        let Some(ItemData::Newtype(inner, _)) = cx.lookup.item(def).map(|i| &i.data) else {
+        let Some(ItemData::Newtype(inner, ..)) = cx.lookup.item(def).map(|i| &i.data) else {
             continue;
         };
         let ca = pool.list_items(args);

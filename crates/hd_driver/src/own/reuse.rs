@@ -391,7 +391,7 @@ impl Env<'_> {
 
     fn unique_caller(&self, id: Hash128) -> Option<hd_base::DefId> {
         use hd_base::DefId;
-        use hd_resolve::ItemData;
+        use hd_iface::ItemData;
         use hd_tir::ir::{Callee, Tag};
         let bodies = &self.p.bodies.all;
         let m = bodies.get(&id)?.wire.as_ref()?.0;

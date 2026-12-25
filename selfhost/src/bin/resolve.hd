@@ -1,4 +1,4 @@
-# The resolve stage of the self-hosted compiler (#3384).
+# The resolver, for the harness that compares two builds of it (#3384).
 #
 #     resolve --batch BUNDLE...   prints the views of each BUNDLE
 #
@@ -14,12 +14,11 @@ use std.fs.{FsRead, read_bytes}
 use std.path.Path
 use std.process.ExitCode
 use std.text.StringBuilder
-use pkg.resolve.resolver.scope_stage
 use pkg.resolve.iface.{unit_iface, write_iface}
 use pkg.resolve.module.{module_out, parts_of}
 use pkg.resolve.unit.{UnitOut, build_unit}
 use pkg.resolve.uses.tests_block
-use pkg.resolve.view.{diags_view, iface_view, items_view, module_view, scope_view}
+use pkg.resolve.view.{iface_view, module_view}
 use pkg.resolve.world.{Store, UnitIn, new_store, read_bundle}
 
 fn record(name: string, status: string, text: string) -> void $ Console:
@@ -69,47 +68,33 @@ pub fn main!() -> ExitCode $ Args + Console + FsRead:
     for k in 1..values.len():
         file := values[k]
         let .Ok(bytes) = read_bytes!(Path(file)) else:
-            record("scope", "error", "cannot read $file")
+            record("iface", "error", "cannot read $file")
             continue
         match read_bundle(store.names, bytes):
             .Ok(units) =>
-                text := StringBuilder::new()
-                shown := StringBuilder::new()
                 sections := StringBuilder::new()
-                found := StringBuilder::new()
                 held := StringBuilder::new()
                 module := StringBuilder::new()
                 let mut added: List[string] = []
                 for unit in units:
                     let mut u = unit
-                    stage := scope_stage(&mut u, store)
-                    scope_view(store.names, &u, &stage, text)
                     built := build_unit(&mut u, store)
-                    items_view(store.names, &u, &built, shown)
-                    diags_view(&u, &built, found)
                     r := built.unit.r
                     iface := write_iface(&u, &built, &mut r.world, store)
                     iface_view(u.path, &iface, &r.world.missing, sections)
                     store.add(u.path, unit_iface(&u, &built, &iface))
                     held.push("unit ${u.path}\n")
                     module.push("unit ${u.path}\n")
-                    if iface.is_some():
-                        modules_views(&u, &built, store, held, module)
+                    modules_views(&u, &built, store, held, module)
                     if !is_std_unit(u.path):
                         added.push(u.path)
                 for path in &added:
                     store.drop(*path)
-                record("scope", "ok", text.build())
-                record("items", "ok", shown.build())
                 record("iface", "ok", sections.build())
-                record("diags", "ok", found.build())
                 record("held", "ok", held.build())
                 record("module", "ok", module.build())
             .Err(message) =>
-                record("scope", "error", message)
-                record("items", "error", message)
                 record("iface", "error", message)
-                record("diags", "error", message)
                 record("held", "error", message)
                 record("module", "error", message)
     ExitCode(0)

@@ -243,7 +243,7 @@ pub trait ProgramEnv: LayoutEnv {
     fn intrinsic(&self, def: DefId) -> Option<String>;
     /// Whether intrinsic `key` lowers to a host operation whose arguments
     /// leave hd and whose result (a `Suspend[T]`'s `T`) enters it through
-    /// their boundary codecs (`hd_resolve::intrinsics::crosses_host`).
+    /// their boundary codecs (`hd_iface::intrinsics::crosses_host`).
     fn host_intrinsic(&self, _key: &str) -> bool {
         false
     }
@@ -3324,7 +3324,7 @@ impl Cx<'_> {
                     current.parents.push(id);
                     stack.push(current);
                 } else {
-                    // ruled out: a cycle, by `trait.super.acyclic` in hd_resolve.
+                    // ruled out: a cycle, by `trait.super.acyclic` in hd_iface.
                     let supers = dyn_graph::direct_supers(self.pool, self.env, def, args, from);
                     stack.push(current);
                     stack.push(Frame {
@@ -3592,7 +3592,7 @@ impl Cx<'_> {
     /// stack and memoized per trait in `memo`.
     fn slot_layout(&self, root: DefId, memo: &mut HashMap<DefId, Hash128>) -> Hash128 {
         let (pool, env) = (self.pool, self.env);
-        // ruled out: a cycle, by `trait.super.acyclic` in hd_resolve.
+        // ruled out: a cycle, by `trait.super.acyclic` in hd_iface.
         let supers = |d: DefId| {
             let supers = (env.decls().supertraits(d).iter())
                 // ruled out: a non-trait supertype. Resolver::supers_of

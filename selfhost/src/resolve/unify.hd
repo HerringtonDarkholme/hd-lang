@@ -1,6 +1,6 @@
-## Unification of two implementation heads, as `crates/hd_resolve/src/
-## header.rs`'s `Universe::unify`: first-order unification over the two
-## heads' parameters, with Huet's near-linear class merging and one occurs
+## Unification of two implementation heads, as the Rust checker's
+## `hd_iface::Universe::unify`: first-order unification over the two heads'
+## parameters, with Huet's near-linear class merging and one occurs
 ## check at the end (`trait.overlap.unify`: types are finite), on explicit
 ## stacks. rustc's coherence instantiates both heads with inference
 ## variables; here a parameter is its own variable.

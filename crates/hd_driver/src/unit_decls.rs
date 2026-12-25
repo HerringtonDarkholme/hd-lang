@@ -7,7 +7,7 @@
 //! fingerprints rather than on the whole crate.
 //!
 //! The graph: one node per non-std item of the program, its fingerprint
-//! the hash of its record ([`hd_resolve::item_fingerprint`]), and one per
+//! the hash of its record ([`hd_iface::item_fingerprint`]), and one per
 //! distinct type a record names, its fingerprint the type's content hash.
 //! A record names each of its types by that hash, and a type's row names
 //! its parts by theirs, so each distinct type is written once per link
@@ -35,7 +35,7 @@ use std::cell::{Cell, RefCell};
 use hd_base::sharded::Memo;
 use hd_base::wire::Writer;
 use hd_base::{DefId, Hash128, HashMap, PathId, SliceSort as _, StableHasher};
-use hd_resolve::{ItemData, Names};
+use hd_iface::{ItemData, Names};
 use hd_types::part_sets::PartSets;
 use hd_types::wire::TableWriter;
 use hd_types::{InternPool, Ty, TyData};
@@ -122,7 +122,7 @@ impl TyHashes<'_, '_> {
             if !expanded {
                 stack.push((u, true));
                 parts.clear();
-                hd_resolve::ty_parts(pool, u, &mut defs, &mut parts);
+                hd_iface::ty_parts(pool, u, &mut defs, &mut parts);
                 stack.extend(parts.iter().map(|&p| (p, false)));
                 continue;
             }
@@ -171,7 +171,7 @@ impl Decls {
     /// records name, one visit per node and edge.
     pub(crate) fn new<'i>(
         names: &Names<'_>,
-        items: impl Iterator<Item = &'i hd_resolve::Item>,
+        items: impl Iterator<Item = &'i hd_iface::Item>,
     ) -> Self {
         Self::graph(names, items).unwrap_or(Decls {
             deep: HashMap::default(),
@@ -184,7 +184,7 @@ impl Decls {
 
     fn graph<'i>(
         names: &Names<'_>,
-        items: impl Iterator<Item = &'i hd_resolve::Item>,
+        items: impl Iterator<Item = &'i hd_iface::Item>,
     ) -> Option<Self> {
         let tys = TyHashes {
             names,
@@ -200,7 +200,7 @@ impl Decls {
         for item in items {
             at.insert(item.def, number(nodes.len())?);
             // A record with no wire form has no fingerprint and names nothing.
-            let f = hd_resolve::item_fingerprint(names, item, &memo).ok();
+            let f = hd_iface::item_fingerprint(names, item, &memo).ok();
             rows += f.as_ref().map_or(0, |f| f.rows);
             nodes.push(Node {
                 key: names.path_hash(item.def),
@@ -505,5 +505,5 @@ fn own_defs(pool: &InternPool, t: Ty, defs: &mut Vec<DefId>, parts: &mut Vec<Ty>
         | TyData::Infer(_)
         | TyData::Canon(_) => {}
     }
-    hd_resolve::ty_parts(pool, t, defs, parts);
+    hd_iface::ty_parts(pool, t, defs, parts);
 }

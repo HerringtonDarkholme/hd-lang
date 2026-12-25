@@ -1,6 +1,6 @@
 use hd_base::{DefId, Stage, Symbol};
 use hd_check::testing::resolved_callable;
-use hd_resolve::{CallAttrs, FnAttrs, FnSig, Item, ItemData, TypeAttrs};
+use hd_iface::{CallAttrs, FnAttrs, FnSig, Item, ItemData, TypeAttrs};
 use hd_types::Ty;
 
 #[test]

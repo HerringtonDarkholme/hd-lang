@@ -3,7 +3,7 @@
 //! a function, or supplies type-name metadata to an hd printer factory.
 
 use hd_base::{DefId, NotImplemented, StageResult};
-use hd_resolve::ItemData;
+use hd_iface::ItemData;
 use hd_tir::Body;
 use hd_tir::ir::{
     BlockMark, BodyKind, Callee, Place, Proj, Providers, ReadMode, Ref, Tag, TirBuilder, ref_word,
@@ -12,7 +12,7 @@ use hd_types::{AdtId, Prim, Ty, TyData};
 
 use super::{Cx, Gen, Handles, Mem, SYN, Shape, Target, Var};
 
-use hd_resolve::known::{FORMAT_MODULE as FORMAT, REMOTE_MODULE as REMOTE};
+use hd_iface::known::{FORMAT_MODULE as FORMAT, REMOTE_MODULE as REMOTE};
 
 /// A raw declaration's traversal metadata, without any public trait opt-in.
 /// Private traversals see the fields held by the value, including enum
@@ -33,7 +33,7 @@ pub fn target(cx: &Cx<'_, '_>, ty: Ty) -> Option<Target> {
     let item = cx.items.item(def)?;
     let shown = names.text(item.name).to_owned();
     let sub = |t: Ty| pool.subst_owner(t, def, args);
-    let member = |i: usize, f: &hd_resolve::Field| {
+    let member = |i: usize, f: &hd_iface::Field| {
         let declared = names.text(f.name).to_owned();
         Mem {
             name: declared.clone(),
@@ -66,7 +66,7 @@ pub fn target(cx: &Cx<'_, '_>, ty: Ty) -> Option<Target> {
             facts: None,
             shared: Vec::new(),
         }],
-        ItemData::Newtype(base, _) => vec![Var {
+        ItemData::Newtype(base, ..) => vec![Var {
             name: shown.clone(),
             index: 0,
             def,
@@ -179,7 +179,7 @@ pub fn printer_body(cx: &Cx<'_, '_>, item: DefId, ty: Ty, debug: bool) -> StageR
         // implements and not its concrete type (`module.dbg.value.trait-value`).
         // A closure's own type prints as its signature
         // (`module.dbg.value.function`).
-        let shown = hd_resolve::show_ty_full(names, pool.fn_view(ty));
+        let shown = hd_iface::show_ty_full(names, pool.fn_view(ty));
         let shown = match pool.get(ty) {
             TyData::TraitValue { .. } => format!("dyn {shown}"),
             _ => shown,
@@ -270,7 +270,7 @@ pub fn codec_body(cx: &Cx<'_, '_>, item: DefId, ty: Ty, take: bool) -> StageResu
                 cx.stage,
                 format!(
                     "no `Wire` codec for `{}` yet (#2288)",
-                    hd_resolve::show_ty_full(names, ty)
+                    hd_iface::show_ty_full(names, ty)
                 ),
             ));
         }

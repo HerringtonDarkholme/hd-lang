@@ -11,7 +11,7 @@ use hd_types::AdtId;
 
 use hd_base::{DefId, NodeIdx, StageResult, Symbol};
 use hd_diag::{Code, DiagBuf};
-use hd_resolve::{ImplKind, ItemData, Src};
+use hd_iface::{ImplKind, ItemData, Src};
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 use hd_tir::Body;
 use hd_tir::ir::ReadMode;
@@ -89,15 +89,11 @@ pub fn input_bindings(cx: &BodyCx<'_>) -> Vec<InputBinding> {
 /// bound as top-level bindings (`cli.repl.redeclare.binding`,
 /// `cli.repl.redeclare.type`). The unit interface cannot see those
 /// names: the bindings come from the earlier inputs' checks.
-pub fn earlier_binding_clashes(
-    cx: &BodyCx<'_>,
-    heads: &[hd_resolve::Head<'_>],
-    diags: &mut DiagBuf,
-) {
+pub fn earlier_binding_clashes(cx: &BodyCx<'_>, heads: &[hd_iface::Head<'_>], diags: &mut DiagBuf) {
     let init = cx.init.borrow();
     for h in heads
         .iter()
-        .filter(|h| h.kind != hd_resolve::HeadKind::Impl && h.local.is_none() && h.test.is_none())
+        .filter(|h| h.kind != hd_iface::HeadKind::Impl && h.local.is_none() && h.test.is_none())
     {
         let Some(by) = init
             .earlier
@@ -107,7 +103,7 @@ pub fn earlier_binding_clashes(
         else {
             continue;
         };
-        let (code, hint) = if h.kind.is_type() || h.kind == hd_resolve::HeadKind::Trait {
+        let (code, hint) = if h.kind.is_type() || h.kind == hd_iface::HeadKind::Trait {
             (Code::DuplicateType, "give the new one another name")
         } else {
             (
@@ -119,7 +115,7 @@ pub fn earlier_binding_clashes(
             "`{}` is already declared by {by}; {hint}",
             cx.names.text(h.name)
         );
-        diags.error(code, hd_resolve::head_name_span(&cx.src, h), &msg);
+        diags.error(code, hd_iface::head_name_span(&cx.src, h), &msg);
     }
 }
 
@@ -338,7 +334,7 @@ pub struct ModuleInit {
     impl_methods: Option<ImplMethods>,
     /// The module's top-level bindings by name, which a named constant
     /// reads; built on first use (#1673).
-    top_bindings: Option<std::sync::Arc<hd_resolve::TopBindings>>,
+    top_bindings: Option<std::sync::Arc<hd_iface::TopBindings>>,
     /// The module's crossing closures, for `fn.crossing.global`
     /// ([`crate::crossing::check`]).
     pub(crate) crossing_roots: Vec<crate::crossing::Root>,
@@ -396,7 +392,7 @@ impl ModuleInit {
     /// module's init or an earlier REPL input: one lookup by its name,
     /// which is the last segment of its path. A binding of another module
     /// is in neither, and only its own module may write it.
-    pub(crate) fn global_mutable(&self, names: &hd_resolve::Names<'_>, def: DefId) -> bool {
+    pub(crate) fn global_mutable(&self, names: &hd_iface::Names<'_>, def: DefId) -> bool {
         let Some(sym) = names.syms.find(names.display_name(def)) else {
             return false;
         };
@@ -438,11 +434,11 @@ impl ModuleInit {
     /// The top-level bindings of the module whose source is `src`.
     pub(crate) fn top_bindings(
         &mut self,
-        src: &hd_resolve::Src<'_>,
-    ) -> std::sync::Arc<hd_resolve::TopBindings> {
+        src: &hd_iface::Src<'_>,
+    ) -> std::sync::Arc<hd_iface::TopBindings> {
         std::sync::Arc::clone(
             self.top_bindings
-                .get_or_insert_with(|| std::sync::Arc::new(hd_resolve::TopBindings::of(src))),
+                .get_or_insert_with(|| std::sync::Arc::new(hd_iface::TopBindings::of(src))),
         )
     }
 
@@ -523,7 +519,7 @@ fn shown_statement<'t>(cx: &BodyCx<'_>, stmts: &[NodeRef<'t>]) -> Option<NodeRef
 
 /// The global that holds one variant's shared field (`data.shared.not-stored`).
 #[must_use]
-pub fn shared_global(names: &hd_resolve::Names<'_>, variant: DefId, field: &str) -> DefId {
+pub fn shared_global(names: &hd_iface::Names<'_>, variant: DefId, field: &str) -> DefId {
     names.member(variant, hd_intern::PathKind::Hidden, field)
 }
 
@@ -1290,7 +1286,7 @@ impl Ck<'_, '_> {
     /// [`Ck::const_tree`] takes them: `None` for a float, a string or an
     /// expression that is not constant. A failed evaluation is an error.
     fn const_scalar(&mut self, n: NodeRef<'_>, want: hd_types::Prim) -> Option<u64> {
-        use hd_resolve::const_eval::{ConstName, const_initializer};
+        use hd_iface::const_eval::{ConstName, const_initializer};
         if want.is_float() || want == hd_types::Prim::String {
             return None;
         }
@@ -1337,7 +1333,7 @@ impl Ck<'_, '_> {
         let params: Vec<(Symbol, Ty)> = shared.iter().map(|f| (f.name, f.ty)).collect();
         // The enum's variants by name, the first of a repeated name
         // winning, built once: one lookup per syntax variant, not a scan.
-        let mut by_name: hd_base::HashMap<&str, &hd_resolve::iface::Variant> =
+        let mut by_name: hd_base::HashMap<&str, &hd_iface::iface::Variant> =
             hd_base::HashMap::default();
         for x in variants {
             crate::work::shared_variant_probe();
@@ -1754,7 +1750,7 @@ impl Ck<'_, '_> {
         let scope = self.cx.scope_at(self.at);
         let row = *scope.index.get(&name)? as usize;
         let b = scope.binding[row];
-        if b.kind != hd_resolve::BindingKind::Item || scope.origin[row] == hd_resolve::Origin::Own {
+        if b.kind != hd_iface::BindingKind::Item || scope.origin[row] == hd_iface::Origin::Own {
             return None;
         }
         let def = DefId::from_raw(b.value);
@@ -1779,7 +1775,7 @@ impl Ck<'_, '_> {
         let sym = self.cx.names.syms.intern(name);
         let scope = self.cx.scope_at(self.at);
         let own = scope.index.get(&sym).is_some_and(|&row| {
-            scope.origin[row as usize] == hd_resolve::Origin::Own
+            scope.origin[row as usize] == hd_iface::Origin::Own
                 && scope.binding[row as usize].value == def.raw()
         });
         if own {

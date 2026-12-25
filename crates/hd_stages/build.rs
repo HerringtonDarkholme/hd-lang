@@ -36,8 +36,7 @@ fn main() {
     watch(&listed);
     let list =
         std::fs::read_to_string(&listed).unwrap_or_else(|e| panic!("{}: {e}", listed.display()));
-    let page = std::env::var_os("CARGO_FEATURE_PAGE").is_some();
-    let (mut code, mut all, mut packed) = (String::new(), String::new(), String::new());
+    let (mut code, mut all) = (String::new(), String::new());
     for line in list.lines().filter(|l| !l.starts_with('#')) {
         let Some((name, inputs)) = line.split_once(':') else {
             continue;
@@ -74,50 +73,64 @@ fn main() {
             code,
             "/// The `{name}` stage (`selfhost/src/bin/{name}_stage.hd`).\npub const {item}: &[u8] = {value};"
         );
-        if page && PAGE.contains(&name) {
-            let _ = writeln!(
-                packed,
-                "pub const {item}: &[u8] = include_bytes!({:?});",
-                pack(&root, &kept).display().to_string()
-            );
-        }
         let _ = write!(all, "({name:?}, {item}), ");
     }
     let _ = writeln!(
         code,
         "/// Every stage by its name.\npub const ALL: &[(&str, &[u8])] = &[{all}];"
     );
-    if page {
-        let _ = writeln!(
-            code,
-            "/// The page's stages as `scripts/pack-stage.ts` stores them.\npub mod packed {{\n{packed}}}"
-        );
+    if std::env::var_os("CARGO_FEATURE_PAGE").is_some() {
+        code.push_str(&pack(&root, &out));
     }
     std::fs::write(out.join("stages.rs"), code).expect("write stages.rs");
 }
 
 /// The stages that the page's compiler holds.
-const PAGE: [&str; 4] = ["page_syntax", "page_doc", "page_opt", "code"];
+const PAGE: [&str; 3] = ["code", "page_front", "page_opt"];
 
-/// Writes the packed form of `module` beside it, with Node.
+/// Writes the page's modules, the copies in `out`, as one packed file there,
+/// with Node, and gives the source that names it and where each one is in it.
 ///
-/// cost: about 3 s for the 6 MB of the code stage, once per module.
-fn pack(root: &Path, module: &Path) -> PathBuf {
+/// cost: about 4 s for the 7 MB of the modules, once per set of them.
+fn pack(root: &Path, out: &Path) -> String {
     let script = root.join("scripts/pack-stage.ts");
     watch(&script);
-    let packed = module.with_extension("wasm.zst");
+    let packed = out.join("page.zst");
     let output = Command::new("node")
         .arg("--no-warnings")
-        .args([&script, module, &packed])
+        .args([&script, &packed])
+        .args(PAGE.map(|name| out.join(format!("{name}.wasm"))))
         .output()
-        .unwrap_or_else(|e| panic!("packing a stage for the page runs `node` on PATH: {e}"));
+        .unwrap_or_else(|e| panic!("packing the page's stages runs `node` on PATH: {e}"));
     assert!(
         output.status.success(),
         "{} failed: {}",
         script.display(),
         String::from_utf8_lossy(&output.stderr)
     );
-    packed
+    let mut code = format!(
+        "/// The page's stages as `scripts/pack-stage.ts` stores them.\n\
+         #[allow(clippy::unreadable_literal)]\n\
+         pub mod packed {{\n\
+         /// Their modules, one after another, as one Zstandard frame.\n\
+         pub const FRAME: &[u8] = include_bytes!({:?});\n",
+        packed.display().to_string()
+    );
+    let lengths = String::from_utf8(output.stdout).expect("pack-stage.ts prints UTF-8");
+    let mut at = 0;
+    for (name, len) in PAGE.iter().zip(lengths.lines()) {
+        let len: usize = len.parse().expect("pack-stage.ts prints lengths");
+        let _ = writeln!(
+            code,
+            "/// The `{name}` stage's bytes in the unpacked frame.\n\
+             pub const {}: core::ops::Range<usize> = {at}..{};",
+            name.to_uppercase(),
+            at + len
+        );
+        at += len;
+    }
+    code.push_str("}\n");
+    code
 }
 
 fn watch(path: &Path) {

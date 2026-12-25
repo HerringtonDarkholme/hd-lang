@@ -37,10 +37,7 @@ fn prelude_names_follow_export_identity_not_declaration_spelling_or_home() {
     // User source cannot shadow a prelude name; metadata can still carry
     // distinct declarations with those spellings. Never shorten their IDs.
     assert_eq!(names.get(user_list, exported), None);
-    let prelude_width: usize = hd_resolve::PRELUDE
-        .iter()
-        .map(|(_, names)| names.len())
-        .sum();
+    let prelude_width: usize = hd_iface::PRELUDE.iter().map(|(_, names)| names.len()).sum();
     assert_eq!(probes.get(), prelude_width);
     assert_eq!(names.get(user_map, exported), None);
     assert_eq!(names.get(error, exported), None);
@@ -85,9 +82,6 @@ fn concurrent_first_names_share_one_export_index() {
             });
         }
     });
-    let width: usize = hd_resolve::PRELUDE
-        .iter()
-        .map(|(_, names)| names.len())
-        .sum();
+    let width: usize = hd_iface::PRELUDE.iter().map(|(_, names)| names.len()).sum();
     assert_eq!(probes.load(Ordering::Relaxed), width);
 }

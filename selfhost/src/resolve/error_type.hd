@@ -1,4 +1,4 @@
-## The shape of an error type (`crates/hd_resolve/src/error_type.rs`):
+## The shape of an error type (as `crates/hd_iface/src/error_type.rs`):
 ## each variant's message form and each member's cause marker, which header
 ## lowering reads to declare the generated `Display`, `Error` and `From`
 ## implementations with their bounds. Invalid forms are reported by the

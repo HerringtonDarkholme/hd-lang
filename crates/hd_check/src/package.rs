@@ -2,7 +2,7 @@
 use hd_base::scc::{Event, Online};
 use hd_base::{DefId, HashMap, HashSet, SliceSort as _, Span};
 use hd_diag::{Code, DiagBuf};
-use hd_resolve::Item;
+use hd_iface::Item;
 use hd_tir::{Body, opaque};
 use hd_types::{InternPool, TyData};
 

@@ -1,7 +1,7 @@
 mod interpolation_metadata_tests {
     use hd_base::{DefId, Stage, Symbol};
     use hd_check::testing::{interpolation_buffer_field, with_checker_items};
-    use hd_resolve::{Field, Item, ItemData, TypeAttrs};
+    use hd_iface::{Field, Item, ItemData, TypeAttrs};
     use hd_types::Ty;
 
     fn item(data: ItemData) -> Item {

@@ -1,16 +1,15 @@
 ## Function signatures, fields and the shape rules of parameter and field
-## lists, as the `sig`, `fields` and `enum_names` parts of
-## `crates/hd_resolve/src/lower.rs`.
+## lists.
 ##
 ## As rustc's `lower_fn_decl` and Go types2's `funcType` do, a signature is
 ## one pass: its generics, then its parameters in order, then its result,
 ## with the slots each writes recorded beside. Cost: linear in the
 ## declaration's nodes; a parameter list is bounded by the limit of
 ## `fn.limit.parameters`, and names are compared by symbol.
+use pkg.resolve.fn_written.all_zero
 use pkg.resolve.assoc.TraitView
 use pkg.resolve.item.{Crossing, Field, FnSig, Generic}
 use pkg.resolve.lower.{
-    all_zero,
     begin_slots,
     bind_bounds,
     borrowing_opaques,
@@ -285,7 +284,7 @@ fn parameter(l: &mut Lower, p: usize, i: usize, owner: u32, out: &mut Params) ->
     type_kind := match type_node:
         .Some(t) => l.src.kind(t)
         .None => 0
-    l.fn_written = []
+    l.fn_written.truncate(0)
     let t = VOID
     if type_kind == IMPL_TYPE:
         let (param, g) = anonymous_parameter(
@@ -353,7 +352,7 @@ fn sig_in_scope(l: &mut Lower, f: usize, owner: u32) -> FnSig:
     l.opaque_result = .Some((owner, 0, ins > 0))
     recorded := l.slot_count().unwrap_or(0)
     l.result_paths = .Some(ResultPaths { params: out.list.clone(), ins: recorded })
-    l.fn_written = []
+    l.fn_written.truncate(0)
     result_node := l.src.type_child(f)
     ret := ty_in_slot(l, u32(out.list.len()) + 1, result_node)
     out.fn_lifetimes.push(take_fn_written(l, ret))
@@ -551,7 +550,7 @@ pub fn fields(l: &mut Lower, holder: usize?, lifetimes: bool) -> List[Field]:
         slots_around := begin_slots(l)
         let holds: List[u16]? = if lifetimes: .Some([]) else: .None
         held_around := replace(&mut l.held, holds)
-        l.fn_written = []
+        l.fn_written.truncate(0)
         slot := l.u.use_next
         l.u.use_next = slot + 1
         t := ty_in_slot(l, slot, l.src.type_child(f))
