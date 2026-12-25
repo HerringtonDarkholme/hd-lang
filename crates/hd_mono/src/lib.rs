@@ -2195,7 +2195,16 @@ impl Cx<'_> {
         let Some(callee) = instance.as_deref().or_else(|| self.env.body(def)) else {
             return Ok(None);
         };
-        let Some(transformed) = defaults::specialize(callee, &values, self.pool.target()) else {
+        let transformed = hd_tir::replay::remade(
+            || self.env.names(),
+            "specialize_defaults",
+            callee,
+            |callee, rec| {
+                rec.given("defaults", &values);
+                defaults::specialize(callee, &values, self.pool.target())
+            },
+        );
+        let Some(transformed) = transformed else {
             return Ok(None);
         };
         let key = self.push_copy(def, inst, &values, || Arc::new(transformed), parent)?;
@@ -4119,7 +4128,10 @@ impl Cx<'_> {
         };
         let effects = match &mut self.effects {
             Some(store) => store.effects(input)?,
-            None => input.run(|d| env.intrinsic(d).as_deref() == Some("threads_reachable")),
+            None => input.recorded(
+                || env.names(),
+                |d| env.intrinsic(d).as_deref() == Some("threads_reachable"),
+            ),
         };
         for Effect {
             at: ix,

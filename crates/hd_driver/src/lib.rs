@@ -4699,13 +4699,23 @@ impl Run<'_> {
         let from_fn = names.member(owner, PathKind::Member, "from_fn");
         let from_list = names.member(owner, PathKind::Member, "from_list");
         let b = &names.known.boundary;
-        let changed = hd_opt::simd_reference::fold(
-            &self.pool,
+        let items = (from_fn, from_list, b.push, b.list_with_capacity);
+        let changed = hd_tir::replay::pass(
+            || Some((&self.pool, &self.paths, &self.syms)),
+            "simd_reference",
             body,
-            from_fn,
-            from_list,
-            b.push,
-            b.list_with_capacity,
+            |body, rec| {
+                rec.given("items", items);
+                let (from_fn, from_list, push, with_capacity) = items;
+                hd_opt::simd_reference::fold(
+                    &self.pool,
+                    body,
+                    from_fn,
+                    from_list,
+                    push,
+                    with_capacity,
+                )
+            },
         );
         if !changed {
             return hash;

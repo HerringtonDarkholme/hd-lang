@@ -370,7 +370,10 @@ pub trait CleanupEnv: OptEnv + OwnCx + Sized {
         if gates.runs_on(Step::DiscardDead, facts) {
             self.discard_dead(body);
             if gates.runs_on(Step::FoldInitializers, facts) {
-                let next = crate::inline::fold_initializers(self, body, hash);
+                let next =
+                    crate::inline::recorded(self, "fold_initializers", body, hash, |env, body| {
+                        crate::inline::fold_initializers(env, body, hash)
+                    });
                 if next != hash {
                     hash = next;
                     fold(self, body, true);

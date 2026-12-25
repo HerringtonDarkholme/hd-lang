@@ -624,6 +624,20 @@ impl hd_opt::prove::Cx for Env<'_> {
 }
 
 impl Env<'_> {
+    /// `hd_opt::clone_copy` of `body`, recorded.
+    fn clone_copy(&self, body: &mut Body) -> bool {
+        let clone = self.run.known.clone;
+        hd_tir::replay::pass(
+            || Some(self.tables()),
+            "clone_copy",
+            body,
+            |body, rec| {
+                rec.given("clone", clone);
+                hd_opt::clone_copy::run(body, clone)
+            },
+        )
+    }
+
     /// The run's tables, by which a recording of a pass names its ids
     /// (`hd_tir::replay`).
     pub(super) fn tables(&self) -> hd_tir::replay::Names<'_> {
@@ -4218,7 +4232,7 @@ impl Env<'_> {
         // ownership passes count as they count `let x = y`, never a call
         // (`ref.clone.copy`). Before the inliner, so a copied callee has
         // its reads too.
-        let clone_read = hd_opt::clone_copy::run(body, self.run.known.clone);
+        let clone_read = self.clone_copy(body);
         let streamed_hash = if self.run.gates.runs(Step::StreamPieces) {
             self.stream_pieces(body, hash)
                 .map_err(|e| NotImplemented::bug(Stage::Collect, e))?
@@ -4239,7 +4253,7 @@ impl Env<'_> {
         let clone_read = (self.run.gates.runs_on(
             Step::CloneCopyWalk,
             fact::of(&[(walk_copied, fact::WALK_COPIED)]),
-        ) && hd_opt::clone_copy::run(body, self.run.known.clone))
+        ) && self.clone_copy(body))
             || clone_read;
         let inlined_hash = hd_opt::inline::inline_calls(self, body, args, facts);
         let inlined = streamed || walk_copied || inlined_hash != facts;
