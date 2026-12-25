@@ -159,7 +159,15 @@ impl<'i, 'a> Bases<'i, 'a> {
             let env = input.env;
             let item = t.item[id.idx()];
             let mut h = StableHasher::new("emit-unit-base-v1");
-            let (body, names) = self.body_hash(id)?;
+            let (body, names) = match t.sub[id.idx()] {
+                // It has no body but where collection built its call: its
+                // code is one call of its target, which the calls below
+                // hold, over what the item's declaration says.
+                hd_mono::Sub::Adapter if (input.body)(id).is_none() => {
+                    (StableHasher::new("emit-adapter").finish(), &[][..])
+                }
+                _ => self.body_hash(id)?,
+            };
             // A generic owned form can name its arguments by position.
             // Keep their stable identities even when a caller reads this
             // base without the unit key. The declaration walk below also
