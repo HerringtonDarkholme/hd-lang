@@ -71,6 +71,7 @@ pub struct World:
     pair_ptr: u32
     choice: u32
     action: u32
+    taker: u32
     once: u32
     once_ref: u32
     crate: u32
@@ -87,14 +88,28 @@ pub fn world() -> World:
     choice := pool.intern_ty(&.Adt(.Declared(4), 0))
     empty := pool.list(&[])
     action := pool.intern_ty(&.Fn(empty, NOTHING, EMPTY_ROW, false, 0, NO_DEPS))
+    taking := pool.list(&[TEXT])
+    taker := pool.intern_ty(&.Fn(taking, NOTHING, EMPTY_ROW, false, 0, NO_DEPS))
     once := pool.intern_ty(&.Adt(.Declared(5), 0))
     crate := pool.intern_ty(&.Adt(.Declared(6), 0))
     once_ref := pool.intern_ty(&.Ref(once, false, false))
     cx := TestCx {
         unique: [once, crate],
         enums: [choice],
-        functions: [action],
-        counted: [TEXT, pair, hooked, holder, choice, action, once, crate, text_ptr, pair_ptr],
+        functions: [action, taker],
+        counted: [
+            TEXT,
+            pair,
+            hooked,
+            holder,
+            choice,
+            action,
+            taker,
+            once,
+            crate,
+            text_ptr,
+            pair_ptr,
+        ],
         pointers: [text_ptr, pair_ptr],
         mutable: [text_ptr, pair_ptr],
         hooked: [hooked, holder],
@@ -130,6 +145,7 @@ pub fn world() -> World:
         pair_ptr,
         choice,
         action,
+        taker,
         once,
         once_ref,
         crate,
@@ -148,6 +164,7 @@ struct Program:
     pair_ptrs: List[u32] = []
     choices: List[u32] = []
     actions: List[u32] = []
+    takers: List[u32] = []
     loops: List[u32] = []
 
 impl Program:
@@ -276,15 +293,57 @@ impl Program:
             self.d.modes.push(if ty == NONE: CAP_COPY else: CAP_SHARED)
         self.d.b.close_sub(&m, root, self.world.action, 1)
 
+    # A closure that takes a string, which is its own: it reads what it
+    # captured, then gives the argument away or only looks at it, and the
+    # body releases what it was given in the second case.
+    fn taker_closure(&mut self) -> u32:
+        texts := self.texts.clone()
+        let mut caught: List[u32] = []
+        if self.pick(2) == 0:
+            caught.push(self.one(&texts))
+        p := self.d.binding(TEXT)
+        m := self.d.b.open_sub(&[p])
+        for l in &caught:
+            self.d.b.capture(&m, *l)
+        inner := self.d.b.open_block()
+        for l in &caught:
+            self.d.look(self.d.b.get(*l, READ_COPY, TEXT, 1))
+        v := self.d.b.get(p, READ_COPY, TEXT, 1)
+        if self.pick(2) == 0:
+            self.d.eat(v)
+        else:
+            self.d.look(v)
+        root := self.d.b.close_block(inner, NONE, NOTHING, 1)
+        for _ in &caught:
+            self.d.modes.push(CAP_COPY)
+        self.d.b.close_sub(&m, root, self.world.taker, 1)
+
+    # Calls closure `l` with a copy of a string.
+    fn call_taker(&mut self, l: u32) -> void:
+        texts := self.texts.clone()
+        v := self.d.b.get(l, READ_COPY, self.world.taker, 1)
+        arg := self.d.b.get(self.one(&texts), READ_COPY, TEXT, 1)
+        args := self.d.b.call_args_record(&[arg], &.None)
+        _ := self.d.b.emit(CALL_VALUE, v, args, NOTHING, 1)
+
     # A statement about closures: makes, copies, calls or gives one away.
     fn acts(&mut self) -> void:
         ty := self.world.action
         actions := self.actions.clone()
         l := self.one(&actions)
-        match self.pick(5):
+        match self.pick(7):
+            5 =>
+                t := self.one(&self.takers.clone())
+                v := self.taker_closure()
+                self.d.b.set(t, v, 1)
+                self.call_taker(t)
+            6 => self.call_taker(self.one(&self.takers.clone()))
             0 =>
                 v := self.closure()
                 self.d.b.set(l, v, 1)
+                # Most are called, so that the body is run.
+                if self.pick(3) != 0:
+                    self.call_action(l)
             1 =>
                 v := self.closure()
                 self.d.eat(v)
@@ -295,10 +354,13 @@ impl Program:
             3 =>
                 v := self.d.b.get(l, READ_COPY, ty, 1)
                 self.d.eat(v)
-            _ =>
-                v := self.d.b.get(l, READ_COPY, ty, 1)
-                args := self.d.b.call_args_record(&[], &.None)
-                _ := self.d.b.emit(CALL_VALUE, v, args, NOTHING, 1)
+            _ => self.call_action(l)
+
+    # Calls closure `l`, which runs its body with the captures it holds.
+    fn call_action(&mut self, l: u32) -> void:
+        v := self.d.b.get(l, READ_COPY, self.world.action, 1)
+        args := self.d.b.call_args_record(&[], &.None)
+        _ := self.d.b.emit(CALL_VALUE, v, args, NOTHING, 1)
 
     # Gives a value that is not copied away: a local, or its part 0.
     fn give(&mut self, l: u32, part: bool) -> void:
@@ -566,6 +628,11 @@ pub fn program(world: *World, seed: u32, size: usize) -> Body:
         v := p.closure()
         p.d.b.set(l, v, 1)
         p.actions.push(l)
+        p.call_action(l)
+    l := p.d.binding(world.taker)
+    v := p.taker_closure()
+    p.d.b.set(l, v, 1)
+    p.takers.push(l)
     for text in [true, false]:
         l := p.d.binding(if text: world.text_ptr else: world.pair_ptr)
         v := p.pointer(text)
@@ -575,6 +642,11 @@ pub fn program(world: *World, seed: u32, size: usize) -> Body:
         else:
             p.pair_ptrs.push(l)
     p.block(size, 3)
+    # What the statements left in each closure's captures is what it sees.
+    for l in p.actions.clone():
+        p.call_action(l)
+    for l in p.takers.clone():
+        p.call_taker(l)
     p.d.body()
 
 ## What the passes and the verifier say of a program.
@@ -639,6 +711,10 @@ pub struct Sweep:
     pub paths: usize = 0
     ## The paths that ran to the end, and the statements of them all.
     pub whole: usize = 0
+    ## The paths that stopped where the program ends, as at a panic, and
+    ## those cut off for their length: neither checks what is left.
+    pub ended: usize = 0
+    pub cut: usize = 0
     pub steps: usize = 0
     ## What a pass, the verifier or a path says is wrong, by seed.
     pub wrong: List[string] = []
@@ -664,10 +740,82 @@ pub fn sweep(from: u32, count: u32, size: usize, ways: u32) -> Sweep:
                 out.steps += path.steps
                 match path.stop:
                     .None => out.whole += 1
-                    .Some(.Ends) => pass
+                    .Some(.Ends) => out.ended += 1
+                    .Some(.Cut) => out.cut += 1
                     .Some(.Fault(what)) => out.wrong.push("$seed lent $lent way $way: $what")
                     .Some(.Skip(what)) => out.wrong.push("$seed is not run: $what")
     out
+
+## What the two checks say of bodies with one count or drop taken out.
+pub struct Damage:
+    ## The bodies the verifier refuses, then those it accepts, each by what
+    ## the machine says: a fault; nothing, though the statement released or
+    ## counted something; nothing, as the exit set drops the same place
+    ## again; nothing, as the statement found nothing to do on any path; and
+    ## nothing, as no path ran it.
+    pub refused: List[usize] = [0, 0, 0, 0, 0]
+    pub accepted: List[usize] = [0, 0, 0, 0, 0]
+    ## The bodies neither check refuses, though a path ran the statement and
+    ## nothing makes up for it, by seed.
+    pub missed: List[string] = []
+
+## Takes one count or drop, which its seed picks, out of each of `count`
+## generated programs, and asks both checks, the machine on `ways` paths
+## with parameters owned and as many with them lent. `passes
+## damage=FROM,COUNT,SIZE,WAYS` runs it.
+pub fn damage_sweep(from: u32, count: u32, size: usize, ways: u32) -> Damage:
+    world := box(world())
+    let mut out = Damage {}
+    for seed in from..from + count:
+        let .Ok(b) = finished(world, seed, size) else:
+            continue
+        at := picked(&b, seed)
+        x := b.record(b.a[usize(at._0)])[at._1]
+        let mut less = b.clone()
+        damage(&mut less, at, false)
+        refused := !verified(world, &less).broken.is_empty()
+        let reached = false
+        let ran = false
+        let caught = false
+        for lent in [false, true]:
+            for way in 0..ways:
+                pick := way.wrapping_mul(40_503)
+                match run_path(&b, world.cx, lent, pick).ran.get(&x):
+                    .Some(acted) =>
+                        reached = true
+                        ran = ran || *acted
+                    .None => pass
+                caught = caught || run_path(&less, world.cx, lent, pick).fault().is_some()
+        let said: usize = 1
+        if caught:
+            said = 0
+        else if !reached:
+            said = 4
+        else if !ran:
+            said = 3
+        else if dropped_again(&b, x):
+            said = 2
+        if refused:
+            out.refused[said] += 1
+        else:
+            out.accepted[said] += 1
+            if said == 1:
+                out.missed.push("$seed: ${stated_as(&b, x)}")
+    out
+
+# Count or drop `x` of `b` as text: a count with the operation it is of.
+fn stated_as(b: &Body, x: u32) -> string:
+    i := usize(x)
+    name := TAG_NAMES[usize(b.tags[i])]
+    if b.tags[i] == DROP || usize(b.a[i]) >= b.len():
+        return "%$x $name"
+    of := TAG_NAMES[usize(b.tags[usize(b.a[i])])]
+    "%$x $name ${debug(b.record(b.b[i]))} of a $of"
+
+# The count or drop of `b` that `seed` picks.
+fn picked(b: &Body, seed: u32) -> (u32, usize):
+    sites := releases(b)
+    sites[usize(seed.wrapping_mul(7_919) >> 3) % sites.len()]
 
 # Whether `x` drops a whole local that the exit set drops too.
 fn dropped_again(b: &Body, x: u32) -> bool:
@@ -758,8 +906,7 @@ tests:
         for seed in 0..300u32:
             let .Ok(b) = finished(world, seed, 14) else:
                 continue
-            sites := releases(&b)
-            at := sites[usize(seed.wrapping_mul(7_919) >> 3) % sites.len()]
+            at := picked(&b, seed)
             x := b.record(b.a[usize(at._0)])[at._1]
             # A drop run again finds its place empty, so only the verifier
             # tells; it trusts the exit set, so only a path tells the other.
@@ -772,9 +919,18 @@ tests:
             let caught = false
             for way in 0..8u32:
                 pick := way.wrapping_mul(40_503)
-                ran = ran || run_path(&b, world.cx, true, pick).ran.contains_key(&x)
+                ran = ran || run_path(&b, world.cx, true, pick).ran.get(&x) == .Some(&true)
                 caught = caught || run_path(&less, world.cx, true, pick).fault().is_some()
             tried += if ran: 1 else: 0
             # The exit set drops the place of an early drop again.
             assert(caught || !ran || dropped_again(&b, x), "$seed: without %$x")
         assert(tried > 150, "only $tried statements ran")
+
+    it("a count taken out of a closure body is found, as its calls run it"):
+        got := damage_sweep(0, 400, 14, 8)
+        caught := got.refused[0] + got.accepted[0]
+        # Before closure bodies ran, 120 of 400 were never run and 213 caught.
+        unrun := got.refused[4] + got.accepted[4]
+        assert(got.missed.is_empty(), "missed ${debug(got.missed.clone())}")
+        assert(caught > 250, "$caught of 400 caught")
+        assert(unrun < 60, "$unrun of 400 statements no path runs")
