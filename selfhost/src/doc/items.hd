@@ -102,8 +102,11 @@ impl Draft:
         Draft { sig: head, text }
 
     fn done(self) -> Signature:
+        # Read whole, since v0.0.14 cannot lend a pointer that a wide value
+        # holds.
+        text := self.text
         let mut sig = self.sig
-        sig.text = self.text.build()
+        sig.text = text.build()
         sig
 
     # Appends `member` on lines of its own, indented one level.
