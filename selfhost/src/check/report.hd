@@ -32,7 +32,7 @@ use pkg.check.goals.{judge, refuted, unmet}
 use pkg.check.lacks.{field_note, float_note, marked_fields}
 use pkg.check.normal.rigid
 use pkg.check.repair.{boxed, made_at, missing_else, one_element, other_family, void_try}
-use pkg.check.rows.pending.{named, put_type, unnamed, waits_name}
+use pkg.check.rows.pending.{named, type_to_name, unnamed, waits_name}
 use pkg.check.rows.solve.Lacking
 use pkg.types.intern.NONE
 use pkg.resolve.names.Names
@@ -267,8 +267,7 @@ pub fn in_words(ck: &mut Ck, list: &List[u32]) -> string:
     out.join(", ")
 
 ## The errors `rows` with the name of each type that waited for the rows
-## `found`, or `.None` where one lacks a row, or where two types that an error
-## tells apart are one.
+## `found`, or `.None` where two types that an error tells apart are one.
 pub fn named_rows(names: *mut Names, rows: List[Diag], found: *List[u32]) -> List[Diag]?:
     let mut out: List[Diag] = []
     for d in rows:
@@ -276,10 +275,10 @@ pub fn named_rows(names: *mut Names, rows: List[Diag], found: *List[u32]) -> Lis
             out.push(d)
             continue
         message := named(d.message, fn(a, b):
-            x := put_type(&mut names.pool, a, found)?
+            x := type_to_name(&mut names.pool, a, found)
             if b == NONE:
                 return .Some(show_ty(names, x))
-            y := put_type(&mut names.pool, b, found)?
+            y := type_to_name(&mut names.pool, b, found)
             if x == y:
                 return .None
             .Some(told_apart(names, (x, show_ty(names, x)), (y, show_ty(names, y)))._0)

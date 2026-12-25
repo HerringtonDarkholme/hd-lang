@@ -43,6 +43,7 @@ use pkg.check.report.{
     no_conversion,
     not_known,
     position,
+    spoiled,
     unlike,
     report,
     shown,
@@ -329,6 +330,8 @@ pub fn check_row(ck: &mut Ck, row0: u32, n: usize) -> Result[void, Declined]:
         return .Ok(())
     d := ck.names.pool.row_data(row)
     for key in &d.keys:
+        if spoiled(ck, *key):
+            continue
         if ck.names.pool.trait_value(*key).is_none():
             return .Err("key that names no trait ${shown(ck, *key)}")
         require_key(ck, *key, n)?
@@ -349,7 +352,7 @@ pub fn check_row(ck: &mut Ck, row0: u32, n: usize) -> Result[void, Declined]:
 pub fn key_among(ck: &mut Ck, keys: &List[u32], want: u32) -> Result[bool, Declined]:
     pool := &mut ck.names.pool
     row := pool.row(&RowData { keys: keys.clone(), params: [] })
-    if supplies(ck, row, want):
+    if supplies(ck, row, want) || spoiled(ck, want):
         return .Ok(true)
     let .Some((def, _)) = ck.names.pool.trait_value(want) else:
         return .Err("key that names no trait")

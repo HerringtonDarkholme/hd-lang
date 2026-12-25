@@ -19,7 +19,7 @@ use pkg.check.args.{Formals, arguments}
 use pkg.check.binds.{default_of, fill_defaults}
 use pkg.check.consts.{Slots, settle as settle_constants, unsolvable}
 use pkg.check.body.{Ck, Declined, Member, Value}
-use pkg.check.closures.{Parts, call_with, closure_value, name_type}
+use pkg.check.closures.{Parts, call_with, closure_value, name_type, no_receiver}
 use pkg.check.needs.solve_pending
 use pkg.check.report.{report, shown}
 use pkg.check.unsolved.open_name
@@ -226,7 +226,7 @@ pub fn local_fn(ck: &mut Ck, n: usize) -> Result[void, Declined]:
         if ck.src.kind(*p) != PARAMETER:
             return .Err("closure parameter form")
         let .Some(t) = ck.src.name(*p) else:
-            return .Err("closure parameter form")
+            return .Err(no_receiver(ck, *p))
         # `fn.vararg.final`
         if form.variadic:
             name := ck.names.text(form.names[form.names.len() - 1])

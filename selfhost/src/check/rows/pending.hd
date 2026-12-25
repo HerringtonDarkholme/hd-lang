@@ -21,7 +21,7 @@ use pkg.check.rows.keys.RowKeys
 use pkg.check.rows.solve.{Edge, at_args}
 use pkg.resolve.state.Unit
 use pkg.types.intern.NONE
-use pkg.types.pool.{EMPTY_LIST, Pool, RowData, RowParam}
+use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, Pool, RowData, RowParam}
 
 # The first of the owners of pending rows, past every definition.
 let FIRST: u32 = 0xF0000000
@@ -302,6 +302,15 @@ pub fn put_type(pool: &mut Pool, t: u32, found: *List[u32]) -> u32?:
     lacks := box(false)
     made := pool.subst(t, fn(owner: u32, index: u16) -> u32?: argument(found, owner, index, lacks))
     if *lacks: .None else: .Some(made)
+
+## [`put_type`] for an error to name, where a row that was not found, as one of
+## a call whose types the body left open, shows as none.
+pub fn type_to_name(pool: &mut Pool, t: u32, found: *List[u32]) -> u32:
+    empty := pool.intern_ty(&.Row(EMPTY_ROW))
+    pool.subst(t, fn(owner: u32, index: u16) -> u32?:
+        lacks := box(false)
+        argument(found, owner, index, lacks).or(if *lacks: .Some(empty) else: .None)
+    )
 
 ## `row` with the rows `found` in place of the pending ones; `.None` when one
 ## of them was not found.

@@ -279,6 +279,10 @@ impl SourceFacts {
                 def: Some(tables.def(r.u32())?),
             });
         }
+        // The names of locals, which no reader here takes.
+        for _ in 0..r.count() {
+            let _ = (r.u32(), r.u32(), r.u32(), r.str());
+        }
         (r.ok() && r.at_end()).then_some(out)
     }
 

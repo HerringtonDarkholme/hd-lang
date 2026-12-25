@@ -28,6 +28,7 @@ use pkg.check.noted.{
     enter_step,
     labels_used,
     leave_step,
+    local_named,
     member_used,
     module_used,
     name_used,
@@ -2250,7 +2251,7 @@ pub fn fn_body(
             .None => pass
         if changeable.contains(&name):
             _ := ck.writable.insert(l)
-    note_params(&ck, node)
+    note_params(&mut ck, node)
     if takes_site(attrs):
         site_param(&mut ck, word(node))
     if omitted:
@@ -2454,6 +2455,7 @@ impl Ck:
             report_later(self, l, n)
         else if flags & L_SHORT != 0 && self.paths.skips(l):
             report_skipped(self, l, n)
+        local_named(self, l, n)
         .Some(l)
 
     pub fn add_flags(&mut self, l: u32, flags: u16) -> void:
@@ -6387,8 +6389,7 @@ impl Ck:
     ) -> Result[Value, Declined]:
         v := self.item_call(c, args, n, want)?
         match self.m.u.kind_of(c.def):
-            .Some(kind) if kind != FN_HEAD =>
-                self.named_by(v._0, self.callee_of(n), false)
+            .Some(kind) if kind != FN_HEAD => self.named_by(v._0, self.callee_of(n), false)
             _ => pass
         .Ok(v)
 

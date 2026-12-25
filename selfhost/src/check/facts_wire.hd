@@ -24,7 +24,9 @@
 ## - `uses`: the definitions `owner` and `def`, the names of the member with
 ##   their count, and the bytes `lo` and `hi`;
 ## - `members`: the name, the flags `method` and `deprecated`, the text
-##   `detail`, and the definition.
+##   `detail`, and the definition;
+## - `mentions`: the node, the local, the node that declared it, and the text
+##   `ty`.
 use pkg.lint.facts.SourceFacts
 use pkg.tir.body.word
 use pkg.types.intern.{NONE, Paths}
@@ -115,6 +117,12 @@ pub fn write_facts(facts: &SourceFacts, tables: &mut TableWriter, paths: &Paths)
         w.u8(flags([x.method, x.deprecated]))
         w.str(x.detail)
         w.u32(tables.def(paths, x.def))
+    w.len(facts.mentions.len())
+    for x in &facts.mentions:
+        w.u32(word(x.node))
+        w.u32(x.local)
+        w.u32(word(x.declared))
+        w.str(x.ty)
     w.bytes
 
 tests:
@@ -123,6 +131,7 @@ tests:
         Binding,
         Comparison,
         Discarded,
+        Mention,
         Mutability,
         Offered,
         ParameterWrite,
@@ -204,6 +213,9 @@ tests:
             f.members.push(
                 Offered { name, method: bit(of, 0), deprecated: bit(of, 1), detail, def: r.u32() },
             )
+        for _ in 0..r.count():
+            let (at, local, declared) = (node(&mut r), r.u32(), node(&mut r))
+            f.mentions.push(Mention { node: at, local, declared, ty: r.str() })
         assert(r.ok())
         assert(r.at_end(), reason="every byte is read")
         f
@@ -271,6 +283,7 @@ tests:
                 Offered { name: "n", method: false, deprecated: true, detail: "i32", def: defs[0] },
                 Offered { name: "add", method: true, deprecated: false, detail: "", def: defs[2] },
             ],
+            mentions: [Mention { node: 22, local: 23, declared: 24, ty: "string" }],
         }
         let mut tables = table_writer()
         bytes := write_facts(&given, &mut tables, &names.paths)
