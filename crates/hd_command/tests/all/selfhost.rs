@@ -230,9 +230,14 @@ fn a_program_checks_through_the_front_stage_which_parses_each_file_once() {
     }
     assert!(units > 10 && files >= units, "{units} {files}");
     // With both, a file's columns are one call more and no parse more. A
-    // file's text goes in when it is parsed, so once.
+    // file's text goes in when it is parsed, so once. The hint for the
+    // unknown type parses the rest of std too, whose columns no one asks for.
     let (_, calls, parses) = agrees("syntax,resolve");
-    assert_eq!((calls, parses), (units + files, files));
+    assert_eq!(parses, files);
+    assert!(
+        calls > units && calls < units + files,
+        "{calls} {units} {files}"
+    );
     // The entries answer a second run.
     let (_, calls, parses) = agrees("syntax,resolve");
     assert_eq!((calls, parses), (0, 0));
