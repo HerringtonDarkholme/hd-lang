@@ -16,7 +16,8 @@ pub struct Kept:
     pub cat: u8
     pub held: bool
 
-fn static_bounded(names: &Names, g: &Generic) -> bool:
+## Whether `'static` bounds the generic `g` (`ref.generic.static`).
+pub fn static_bounded(names: &Names, g: &Generic) -> bool:
     for t in &g.bounds:
         match names.pool.trait_value(*t):
             .Some((def, _)) if def == names.known.static_bound => return true

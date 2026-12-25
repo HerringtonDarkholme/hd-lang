@@ -13,6 +13,7 @@ use pkg.check.bounds.{CHOICE_BOUND, CHOICE_TRAIT_VALUE}
 use pkg.check.closures.captures_nothing_lent
 use pkg.check.deps.layout.layouts
 use pkg.check.deps.sig.dep_of
+use pkg.check.lends.Lent
 use pkg.check.needs.row_at
 use pkg.resolve.item.FnSig
 use pkg.resolve.scope.ITEM
@@ -39,7 +40,10 @@ pub fn declaration(
     let .Some(item) = ck.m.u.item(def) else:
         return .Err("name of an item")
     match &item.data:
-        .Fn(_, _) => unbound(ck, Member { def, written }, want, n)
+        .Fn(_, _) =>
+            if registers(ck, def):
+                return .Err("test registration in a body")
+            unbound(ck, Member { def, written }, want, n)
         .Binding(ty) if written.is_empty() =>
             .Ok((ck.b.read_global(def, READ_USE, ty, ck.syn(n)), ty))
         .Struct(fields, _) if fields.is_empty() =>
@@ -48,6 +52,23 @@ pub fn declaration(
             none := ck.b.record(&[])
             .Ok((ck.b.emit(NEW_STRUCT, NONE, none, t, ck.syn(n)), t))
         _ => .Err("name of an item")
+
+## Whether `def` registers a test, which only a statement in test position
+## does (`module.testing.direct-call`), or runs a package's executable, which
+## only an integration test does (`std-testing.hd-run.integration-only`).
+pub fn registers(ck: &Ck, def: u32) -> bool:
+    if ck.names.module_of(def) != "std.testing":
+        return false
+    let .Some(item) = ck.m.u.item(def) else:
+        return false
+    name := ck.names.text(item.name)
+    (
+        name == "it"
+        || name == "it_each"
+        || name == "it_prop"
+        || name == "it_prop_with"
+        || name == "hd_run"
+    )
 
 ## `path::[T]` as a value (`Ck::explicit_item_value`).
 pub fn explicit(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
@@ -177,6 +198,8 @@ fn member_fn(ck: &mut Ck, c: &Member, skip: usize) -> Result[MemberFn, Declined]
         return .Err("value of an attributed function")
     if ck.names.module_of(c.def) == "std.meta":
         return .Err("value of a structure's handle")
+    if registers(ck, c.def):
+        return .Err("value of a test registration")
     match call.intrinsic:
         .Some(k) if !ck.plain_intrinsic(c.def, ck.names.text(k)) =>
             return .Err("value of an intrinsic")
@@ -308,6 +331,16 @@ fn bound(
     r := ck.b.call(&callee, &refs, &.None, f.result, syn)
     if f.suspends:
         ck.b.body.tags[usize(r)] = AWAIT
+    for k in 0..refs.len():
+        let lent = kind
+        if k > 0:
+            lent = match ck.names.pool.get(f.params[k - 1]):
+                .Ref(_, excl, counted) => .Some((excl, counted))
+                _ => .None
+        match lent:
+            .Some((excl, false)) =>
+                ck.lent.push(Lent { arg: refs[k], call: r, excl, receiver: k == 0 })
+            _ => pass
     root := ck.b.close_block(open, r, f.result, syn)
     captures_nothing_lent(ck, &mark)?
     v := ck.b.close_sub(&mark, root, f.ty, syn)

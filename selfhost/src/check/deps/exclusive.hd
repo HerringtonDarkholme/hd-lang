@@ -171,6 +171,8 @@ impl['a] Exclusive['a]:
         self.sets = [for _ in &b.local_ty => []]
         for i in 0..b.len():
             tag := b.tags[i]
+            for l in b.captures(i):
+                self.reads[usize(l)].push(word(i))
             if tag != READ && tag != REF && tag != STORE:
                 continue
             p := view(b, b.a[i])
@@ -311,7 +313,11 @@ impl['a] Exclusive['a]:
         let mut out: List[Touch] = []
         for i in 0..b.len():
             tag := b.tags[i]
-            if base[i] || (tag != READ && tag != REF && (tag != STORE || self.declares(i))):
+            if base[i]:
+                continue
+            for l in b.captures(i):
+                out.push((word(i), (l, 0), word(i), .Use))
+            if tag != READ && tag != REF && (tag != STORE || self.declares(i)):
                 continue
             place := self.g.f.places.at[i]
             if place._0 != NONE:
