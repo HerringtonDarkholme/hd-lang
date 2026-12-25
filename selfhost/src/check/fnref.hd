@@ -128,6 +128,18 @@ pub fn template_self(ck: &Ck, trait_: u32) -> u32?:
         return .None
     .Some(data.self_ty)
 
+## Whether the body is one of a template's.
+pub fn in_template(ck: &Ck) -> bool:
+    let .Some(item) = ck.m.u.item(ck.env) else:
+        return false
+    let .Method(owner, _, _, _) = &item.data else:
+        return false
+    let .Some(block) = ck.m.u.item(owner) else:
+        return false
+    match &block.data:
+        .Impl(data) => is_template(data.kind)
+        _ => false
+
 ## Whether `def` is a hook of a walker, describer or source that is generic
 ## over the member it takes, which only generated code calls through a type
 ## parameter (`annot.walker.generic-member-hook-call`). A source's `missing`

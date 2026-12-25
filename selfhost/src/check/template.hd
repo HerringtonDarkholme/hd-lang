@@ -54,6 +54,10 @@ tests:
             found := told(line, "")
             assert(found.contains(called), reason="$line: $found")
 
+    it("refuses a binding of the module, before its type is asked"):
+        for bound in ["K := 1\n", "let K: i32 = 1\n"]:
+            assert_equal(told("K", bound), "refused", reason=bound)
+
     it("leaves a call of `Structure` outside a template"):
         bodies := with_std("use std.meta.Structure\n\nfn f() -> string:\n    Structure::name()\n")
         assert_equal(

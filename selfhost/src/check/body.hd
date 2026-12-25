@@ -65,6 +65,7 @@ use pkg.check.report.{
     meet_refused,
     mismatch,
     outcome,
+    report,
     stand_in,
 }
 use pkg.resolve.diag.Diags
@@ -78,6 +79,7 @@ use pkg.check.fnref.{
     chosen,
     declaration,
     explicit,
+    in_template,
     is_member_hook,
     member_of_trait,
     member_of_type,
@@ -2293,6 +2295,19 @@ impl Ck:
     # one. The type of a binding with none written comes from its
     # initializer, which the port does not check.
     pub fn global(&mut self, name: string) -> Result[(u32, u32)?, Declined]:
+        found := self.found_global(name)
+        # A template body names none
+        # (`module.package.template-private.no-binding`).
+        named := match &found:
+            .Ok(at) => at.is_some()
+            .Err(_) => self.m.tops.contains_key(&name)
+        if named && in_template(self):
+            message := "a template body cannot name the top-level binding `$name`"
+            report(self, "template-names-binding", self.at, message)
+            return .Err("what follows a binding that a template names")
+        found
+
+    fn found_global(&mut self, name: string) -> Result[(u32, u32)?, Declined]:
         m := self.m
         match self.top:
             .Some(top) =>
