@@ -131,7 +131,9 @@ pub fn crossing_argument(ck: &mut Ck, c: &Crossing, e: usize) -> Result[u32, Dec
 pub fn misused(ck: &mut Ck, l: u32, n: usize) -> bool:
     if !ck.crossings.params.contains_key(&l):
         return false
-    captured := ck.subs.iter().any(fn(s): l < s.base)
+    let captured = false
+    for s in &ck.subs:
+        captured = captured || l < s.base
     if !captured && ck.crossings.uses.contains(&ck.syn(n)):
         return false
     says := "a crossing parameter may only be called, or passed on whole to another crossing parameter"

@@ -269,6 +269,10 @@ fn linked(links: &List[Link], from: List[Var]) -> Set[Var]:
     let mut out: Set[Var] = Set::new()
     if from.is_empty():
         return out
+    if links.is_empty():
+        for v in from:
+            _ := out.insert(v)
+        return out
     let mut near: Map[Var, List[Var]] = {}
     for (a, b) in links:
         for (x, y) in [(a, b), (b, a)]:
@@ -457,7 +461,14 @@ impl['a] Gen['a]:
 
     ## The regions of the top slots of `v`.
     pub fn tops(&self, v: &View) -> List[u32]:
-        self.split(v).top
+        if v.r.is_empty():
+            return []
+        l := self.ls.of(v.ty)
+        let mut out: List[u32] = []
+        for k in 0..v.r.len():
+            if (if k < l.slots.len(): l.slots[k].top else: k == 0):
+                out.push(v.r[k])
+        out
 
     # Every region of `from` flows into every one of `to`, through a hub.
     fn each_into(&mut self, from: &List[u32], to: &List[u32]) -> void:
