@@ -140,8 +140,7 @@ fn narrow_addr(em: &mut Em) -> void:
     if em.link.cx.wasm64:
         em.code.op(op.I32_WRAP_I64)
 
-## `Vector` instruction `i` of operation word `word` on `args`
-## (`Em::vector`).
+## `Vector` instruction `i` of operation word `word` on `args`.
 pub fn operate(em: &mut Em, i: u32, word: u32, args: &List[u32]) -> Result[void, string]:
     checks := word & UNCHECKED == 0
     v := word & ~UNCHECKED
@@ -328,8 +327,8 @@ fn compare(em: &mut Em, p: u32, s: &VectorShape, signed: bool) -> Result[void, s
     lanes(em, EQ[3] + (if at > 1: 1 + at / 2 else: at))
     .Ok(())
 
-## Lane-wise `Prim` `i`, operator `p`, on `ops` (`Em::vector_prim`): per
-## piece, after `simd_legalize` wrote the sequences of its table.
+## Lane-wise `Prim` `i`, operator `p`, on `ops`: per piece, after
+## `simd_legalize` wrote the sequences of its table.
 pub fn prim(em: &mut Em, i: u32, p: u32, ops: &List[u32]) -> Result[void, string]:
     x := ops[0]
     s := shape_of(em, em.ty_of(x))?
@@ -414,9 +413,9 @@ fn float_code(p: u32, f: usize) -> Result[u32, string]:
             return .Ok(F_ADD[f] + u32(k))
     if p == tag.P_NEG: .Ok(F_NEG[f]) else: .Err("a float lane-wise operator")
 
-## Lane `index` of vector `v` (`Em::lane`), or for a `test` whether a mask
-## lane is set: the extract of a constant lane below `N`; else a check, and
-## a byte swizzle per piece that brings the lane to lane 0.
+## Lane `index` of vector `v`, or for a `test` whether a mask lane is set: the
+## extract of a constant lane below `N`; else a check, and a byte swizzle per
+## piece that brings the lane to lane 0.
 fn lane(em: &mut Em, test: bool, v: u32, index: u32, checks: bool) -> Result[void, string]:
     s := shape_of(em, em.ty_of(v))?
     let (p, per) = s.pieces()
@@ -486,9 +485,9 @@ fn lane_index(em: &mut Em, r: u32, n: u32, checks: bool) -> Result[u32, string]:
     em.code.set(narrow)
     .Ok(narrow)
 
-## The vector `args[0]` with lane `args[1]` replaced by `args[2]`
-## (`Em::with_lane`): `replace_lane` at a constant index, else per piece a
-## `bitselect` of the value where the lane indices equal the index.
+## The vector `args[0]` with lane `args[1]` replaced by `args[2]`:
+## `replace_lane` at a constant index, else per piece a `bitselect` of the
+## value where the lane indices equal the index.
 fn with_lane(em: &mut Em, args: &List[u32], s: &VectorShape, checks: bool) -> Result[void, string]:
     let (p, per) = s.pieces()
     match index_const(em, args[1]).filter(fn(c): *c < s.lanes):
@@ -521,8 +520,8 @@ fn lane_value(em: &mut Em, x: u32, s: &VectorShape) -> Result[void, string]:
     .Ok(())
 
 ## Vector operation `v` that moves lanes between a vector and a list or a
-## string (`Em::vector_memory`): the check `at <= len && N <= len - at`,
-## then each piece at its offset.
+## string: the check `at <= len && N <= len - at`, then each piece at its
+## offset.
 fn memory(em: &mut Em, i: u32, v: u32, args: &List[u32], checks: bool) -> Result[void, string]:
     writes := v == tag.V_STORE
     let (list, at) = if writes: (args[1], args[2]) else: (args[0], args[1])
@@ -585,8 +584,8 @@ fn list_offsets(em: &mut Em, t: u32) -> Result[(u32, u32), string]:
         return .Err("a vector memory operation on no list")
     .Ok((outer.parts[0].offset + inner.parts[0].offset, outer.parts[1].offset))
 
-## `first_set` of the `u64` bitmask `bits` (`Em::first_set`): `None` when it
-## is zero, else `Some` of its trailing zeros.
+## `first_set` of the `u64` bitmask `bits`: `None` when it is zero, else
+## `Some` of its trailing zeros.
 fn first_set(em: &mut Em, i: u32, bits: u32, t: u32) -> Result[void, string]:
     at := em.code.local(em.code.ptr())
     let .Some(vs) = em.link.cx.variants(em.link.cx.strip(t)) else:
@@ -630,12 +629,12 @@ fn first_n(em: &mut Em, count: u32, s: &VectorShape) -> Result[void, string]:
         compare(em, tag.P_GT, s, true)?
     .Ok(())
 
-## Lane-wise cast `i` of `x`, shape `s`, to shape `to`, with a float side
-## (`Em::float_cast`), per result piece. At one width: `trunc_sat` or
-## `convert`; `simd_legalize` sends only `i32` and `u32` here. To twice the
-## width: `promote_low` or `convert_low` of a source piece's low or high
-## half. To half: `demote` or `trunc_sat_zero` of two source pieces, their
-## low halves joined by a shuffle.
+## Lane-wise cast `i` of `x`, shape `s`, to shape `to`, with a float side, per
+## result piece. At one width: `trunc_sat` or `convert`; `simd_legalize` sends
+## only `i32` and `u32` here. To twice the width: `promote_low` or
+## `convert_low` of a source piece's low or high half. To half: `demote` or
+## `trunc_sat_zero` of two source pieces, their low halves joined by a
+## shuffle.
 fn float_cast(
     em: &mut Em,
     i: u32,
@@ -680,11 +679,10 @@ fn convert(em: &mut Em, step: u32?) -> void:
         .Some(code) => lanes(em, code)
         .None => pass
 
-## Piece `j` of a cast of `m`, shape `from`, to lanes of width `to`
-## (`Em::cast_piece`): a mask's (`unsigned` none), or a lane-wise one of
-## `unsigned` lanes. Each step twice as wide takes a half, extended by its
-## sign, or by zeros for unsigned lanes; each step half as wide packs two
-## pieces.
+## Piece `j` of a cast of `m`, shape `from`, to lanes of width `to`: a mask's
+## (`unsigned` none), or a lane-wise one of `unsigned` lanes. Each step twice
+## as wide takes a half, extended by its sign, or by zeros for unsigned lanes;
+## each step half as wide packs two pieces.
 fn cast_piece(
     em: &mut Em,
     m: u32,
@@ -712,10 +710,10 @@ fn cast_piece(
         lanes(em, EXTEND_LOW_S[x] + zero + (if high: 1 else: 0))
     .Ok(())
 
-## Piece `j` of `m` in lanes of width `x`, half as wide as the next
-## (`Em::narrow_piece`): two pieces of that width packed, a mask's by a
-## signed pack, which is exact as its lanes are 0 or -1, and a `value`'s by
-## its low bits, then an unsigned pack. At most three widths deep.
+## Piece `j` of `m` in lanes of width `x`, half as wide as the next: two
+## pieces of that width packed, a mask's by a signed pack, which is exact as
+## its lanes are 0 or -1, and a `value`'s by its low bits, then an unsigned
+## pack. At most three widths deep.
 fn narrow_piece(
     em: &mut Em,
     m: u32,

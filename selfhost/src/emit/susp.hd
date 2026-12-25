@@ -316,9 +316,9 @@ pub fn resume_arms(em: &mut Em, i: u32, arms: &List[u32]) -> Result[void, string
             .None => pass
     .Ok(())
 
-## Schedules `items`, the statements of a block that holds a state
-## (`Em::resume_list`): one `br_table` enters the segment that holds the
-## resumed state, and fresh code falls through them all.
+## Schedules `items`, the statements of a block that holds a state: one
+## `br_table` enters the segment that holds the resumed state, and fresh code
+## falls through them all.
 pub fn resume_list(em: &mut Em, items: &List[u32]) -> void:
     let mut points: List[usize] = []
     let mut ranges: List[(u32, u32)] = []
@@ -367,8 +367,8 @@ enum Step:
     Else
     End
 
-## Pushes which of `ranges` holds the resumed state, by halves
-## (`susp::segment_selector`): code linear in them, run in their logarithm.
+## Pushes which of `ranges` holds the resumed state, by halves: code linear in
+## them, run in their logarithm.
 fn segment(code: &mut Code, pc: u32, ranges: &List[(u32, u32)]) -> void:
     let mut stack = [Step.Ranges(0, ranges.len())]
     while true:
@@ -393,8 +393,8 @@ fn segment(code: &mut Code, pc: u32, ranges: &List[(u32, u32)]) -> void:
 
 # The frame.
 
-## Makes the frame when there is none (`Em::ensure_frame`): `parked` when it
-## leaves this run, else for its slots alone.
+## Makes the frame when there is none: `parked` when it leaves this run, else
+## for its slots alone.
 fn ensure(em: &mut Em, parked: bool) -> void:
     base := em.susp.spill_base
     own := em.susp.own
@@ -493,9 +493,9 @@ pub fn open_resumed(em: &mut Em) -> void:
     em.code.op(op.ELSE)
 
 ## Makes a local for each object that a local reference in parameters
-## `plocals` names, which the frame counts (`FrameRefs::new`,
-## `frame_referents::for_type`). Each variant test is one row, after the
-## test around it, whatever the references under it.
+## `plocals` names, which the frame counts (`FrameRefs::new`). Each variant
+## test is one row, after the test around it, whatever the references under
+## it.
 pub fn hold_referents(em: &mut Em, plocals: &List[u32]) -> void:
     for l in plocals:
         if !own.states_part(em, tag.RETAIN, own.AT_COLD, own.PART_REFERENT, *l):
@@ -568,8 +568,8 @@ fn exited(em: &mut Em) -> void:
     mark(&mut em.code, FRAME, EXITED, true)
     em.code.op(op.END)
 
-## Pushes the frame result at the body's end (`Em::exit_frame`): 0, or the
-## frame when this run left by its cancellation.
+## Pushes the frame result at the body's end: 0, or the frame when this run
+## left by its cancellation.
 pub fn exit_frame(em: &mut Em) -> void:
     exited(em)
     em.code.get(em.susp.cancelled)
@@ -592,8 +592,8 @@ pub fn ready_frame(em: &mut Em) -> void:
 # Cancellation.
 
 ## Marks this task cancelled at the point whose cancellation branch is at
-## `at`, as the task it awaits is (`Em::cancel_here`), and goes there. A
-## child in local `child` becomes the frame's.
+## `at`, as the task it awaits is, and goes there. A child in local `child`
+## becomes the frame's.
 fn cancel_here(em: &mut Em, at: usize, child: u32?) -> void:
     ensure(em, true)
     match child:
@@ -632,8 +632,8 @@ fn cancel_task(em: &mut Em, c: u32, wait: u32) -> void:
     em.code.op(op.END)
     em.code.op(op.END)
 
-## The last step of a cancellation, at way out `i` (`Em::leave_cancelled`):
-## through the counting exit, or by the body's one way out.
+## The last step of a cancellation, at way out `i`: through the counting exit,
+## or by the body's one way out.
 pub fn leave_cancelled(em: &mut Em, i: u32) -> Result[void, string]:
     if !em.susp.on:
         return .Err("a cancellation of no suspending body")
@@ -662,9 +662,8 @@ pub fn await(em: &mut Em, i: u32, a: u32, w: u32) -> Result[void, string]:
         return await_ready_slot(em, i)
     point(em, i, a, w)
 
-## A point (`Em::point`): its await in a block whose end is its
-## cancellation, entered on a resume for one or when the awaited child
-## turns out cancelled.
+## A point: its await in a block whose end is its cancellation, entered on a
+## resume for one or when the awaited child turns out cancelled.
 fn point(em: &mut Em, i: u32, a: u32, w: u32) -> Result[void, string]:
     let .Some(k) = em.susp.states.get(&i).copied() else:
         return .Err("a suspension point of no state")
@@ -818,9 +817,8 @@ fn release_children(em: &mut Em, i: u32, c: u32) -> Result[void, string]:
     em.code.zero(node)
     .Ok(())
 
-## A point inside a waiting suite (`Em::shielded_point`): once it completes
-## in a task cancelled meanwhile, it takes its cancel block, the rest of
-## the suites.
+## A point inside a waiting suite: once it completes in a task cancelled
+## meanwhile, it takes its cancel block, the rest of the suites.
 fn shielded(em: &mut Em, i: u32, k: u32, a: u32, w: u32) -> Result[void, string]:
     blk := cancel_block(&*(em.b), i).unwrap_or(NONE)
     if blk == NONE || em.b.record(em.b.a[usize(blk)]).is_empty():
@@ -847,7 +845,7 @@ fn shielded(em: &mut Em, i: u32, k: u32, a: u32, w: u32) -> Result[void, string]
     em.enter(blk, NONE)
     .Ok(())
 
-## The await of point `i` at state `k` (`Em::await_point`).
+## The await of point `i` at state `k`.
 fn step(em: &mut Em, i: u32, k: u32, a: u32, w: u32) -> Result[void, string]:
     t := em.b.tags[usize(i)]
     if t == tag.AWAIT_VALUE:
@@ -872,8 +870,8 @@ fn results_of(em: &mut Em, i: u32) -> Result[(List[u32], List[u8]), string]:
     vs := em.classes_of(em.ty_of(i))?
     .Ok(([for v in &*vs => em.code.local(*v)], (*vs).clone()))
 
-## Stores the await's result in locals `tmp` as `i`'s
-## (`Em::store_awaited`). It arrives with its count, which a `&dyn` owns.
+## Stores the await's result in locals `tmp` as `i`'s. It arrives with its
+## count, which a `&dyn` owns.
 fn store_awaited(em: &mut Em, i: u32, tmp: &List[u32]) -> Result[void, string]:
     for l in tmp:
         em.code.get(*l)
@@ -885,9 +883,8 @@ fn fresh_again(em: &mut Em) -> void:
     em.code.i32(0)
     em.code.set(em.susp.pc)
 
-## Pushes the arguments and providers of cold call `i` of callee `at`
-## (`Em::push_cold_args`), whose copies are only made while local `child`
-## is 0: the context it built.
+## Pushes the arguments and providers of cold call `i` of callee `at`, whose
+## copies are only made while local `child` is 0: the context it built.
 pub fn cold_args(em: &mut Em, i: u32, at: u32, child: u32?) -> Result[u32?, string]:
     args := em.b.call_args(usize(i))
     transfers := em.link.callees[usize(at)].transfers.clone()
@@ -897,8 +894,8 @@ pub fn cold_args(em: &mut Em, i: u32, at: u32, child: u32?) -> Result[u32?, stri
         dyn_value.cold_operand(em, i, k, args[k], transfers[k], child)?
     provider.pass_to(em, i, at)
 
-## `g!(x)` of known callee `at` (`Em::await_direct`): its body, called with
-## the frame's child on a resume.
+## `g!(x)` of known callee `at`: its body, called with the frame's child on a
+## resume.
 fn await_direct(em: &mut Em, i: u32, k: u32, at: u32) -> Result[void, string]:
     child := em.code.local(em.code.ptr())
     em.code.zero(child)
@@ -980,9 +977,9 @@ pub fn poll(em: &mut Em, s: u32, tmp: &List[u32], vs: &List[u8], ready: u32) -> 
     em.set_all(tmp)
     em.code.set(ready)
 
-## An await of a suspension as a value (`Em::await_stored`), polled through
-## its poll slot: value `a`, which the frame counts while it waits, or the
-## cold frame of dynamic call `to`, whose count the frame takes.
+## An await of a suspension as a value, polled through its poll slot: value
+## `a`, which the frame counts while it waits, or the cold frame of dynamic
+## call `to`, whose count the frame takes.
 fn await_stored(em: &mut Em, i: u32, k: u32, a: u32, to: (*DynCall)?) -> Result[void, string]:
     s := em.code.local(em.code.ptr())
     held := em.code.local(I32)
@@ -1029,8 +1026,8 @@ fn await_stored(em: &mut Em, i: u32, k: u32, a: u32, to: (*DynCall)?) -> Result[
     fresh_again(em)
     store_awaited(em, i, &tmp)
 
-## `x.m!(args)` through drive slot `slot` (`Em::await_driven`): a fresh start
-## gives a frame only when it waits, and a resume polls that.
+## `x.m!(args)` through drive slot `slot`: a fresh start gives a frame only
+## when it waits, and a resume polls that.
 fn await_driven(em: &mut Em, i: u32, k: u32, to: *DynCall, slot: u32) -> Result[void, string]:
     s := em.code.local(em.code.ptr())
     held := em.code.local(I32)
@@ -1091,13 +1088,13 @@ pub fn no_frame(em: &mut Em, s: u32, ready: u32) -> void:
     em.code.addr_op(op.I32_EQZ, op.I64_EQZ)
     em.code.set(ready)
 
-## The offset of a waker node's ready bits (`task::w_ready`).
+## The offset of a waker node's ready bits.
 fn ready_bits(em: &Em) -> u64:
     if em.link.cx.wasm64: 12 else: 8
 
-## `join!(a, b, ...)` (`Em::await_all`): the first poll polls every child,
-## and a later one the unfinished children whose bit is set in the waker
-## node, which holds the enclosing ones alive.
+## `join!(a, b, ...)`: the first poll polls every child, and a later one the
+## unfinished children whose bit is set in the waker node, which holds the
+## enclosing ones alive.
 fn await_all(em: &mut Em, i: u32, k: u32, w: u32) -> Result[void, string]:
     children := em.b.record(w)
     tys := em.link.cx.tuple_members(em.link.cx.strip(em.ty_of(i)))
@@ -1209,9 +1206,9 @@ fn await_all(em: &mut Em, i: u32, k: u32, w: u32) -> Result[void, string]:
 
 # Shielded points.
 
-## Opens a shielded point's block (`Em::shield_enter`): resumed under
-## `abandon()`, it kills its waiting child with no step and leaves with
-## `out` and the results zero, so the suite goes on.
+## Opens a shielded point's block: resumed under `abandon()`, it kills its
+## waiting child with no step and leaves with `out` and the results zero, so
+## the suite goes on.
 fn shield_enter(em: &mut Em, k: u32, child: u32, tmp: &List[u32], out: u32) -> void:
     wait := em.code.local(I32)
     em.begin(op.BLOCK, .Plain)
@@ -1229,9 +1226,9 @@ fn shield_enter(em: &mut Em, k: u32, child: u32, tmp: &List[u32], out: u32) -> v
     em.code.op(op.END)
 
 ## Closes a shielded point's block after the step left its waiting child, or
-## 0, in `out` (`Em::shield_leave`). One that waits under `abandon()`, or
-## was cancelled elsewhere, is abandoned, and so is this cleanup. A child
-## that a fresh step made, as local `fresh` is 0, loses its count.
+## 0, in `out`. One that waits under `abandon()`, or was cancelled elsewhere,
+## is abandoned, and so is this cleanup. A child that a fresh step made, as
+## local `fresh` is 0, loses its count.
 fn shield_leave(em: &mut Em, i: u32, out: u32, fresh: u32) -> Result[void, string]:
     wait := em.code.local(I32)
     em.code.get(out)
@@ -1276,7 +1273,7 @@ fn release_child(em: &mut Em, i: u32, c: u32) -> Result[void, string]:
     .Ok(())
 
 ## One count more or less on the object in local `c`, which part `part` of
-## point `i` states (`Em::count_point_ref`).
+## point `i` states.
 fn count_ref(em: &mut Em, i: u32, part: u32, c: u32, retain: bool) -> Result[void, string]:
     t := if retain: tag.RETAIN else: tag.RELEASE
     let .Some(why) = operation_reason(em, i, t, part, 0) else:
@@ -1307,7 +1304,7 @@ pub fn note_moved(em: &mut Em, r: u32, user: u32) -> void:
         rs.push(r)
         em.susp.moving[user] = rs
 
-## Zeroes the values whose counts moved into `user` (`Em::settle`).
+## Zeroes the values whose counts moved into `user`.
 pub fn settle(em: &mut Em, user: u32) -> void:
     if !em.susp.on:
         return
@@ -1317,8 +1314,7 @@ pub fn settle(em: &mut Em, user: u32) -> void:
                 zero(em, *r)
         .None => pass
 
-## Zeroes moved value `r` before a branch leaves what took it
-## (`Em::settle_value`).
+## Zeroes moved value `r` before a branch leaves what took it.
 pub fn settle_value(em: &mut Em, r: u32) -> void:
     if !em.susp.on:
         return
@@ -1336,7 +1332,7 @@ fn zero(em: &mut Em, r: u32) -> void:
         em.code.zero(*l)
 
 ## Releases the parameters' objects that the frame counts, and the wakers of
-## its `join!`s, at the body's exit (`Em::release_all`).
+## its `join!`s, at the body's exit.
 pub fn release_all(em: &mut Em) -> Result[void, string]:
     # It runs at no instruction's place but the body's.
     place := em.here()
@@ -1359,8 +1355,7 @@ pub fn release_all(em: &mut Em) -> Result[void, string]:
     em.back_to(place)
     .Ok(())
 
-## One count less on a parameter's object in local `held`
-## (`Em::release_frame_referent`).
+## One count less on a parameter's object in local `held`.
 pub fn release_referent(em: &mut Em, held: u32, conditional: bool) -> void:
     if conditional:
         em.code.get(held)

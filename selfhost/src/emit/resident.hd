@@ -36,8 +36,8 @@ pub fn store_op(v: u8, at: u32) -> Op:
         return vector_store(16, at, 4)
     mem(codes[usize(v)], u64(at), bytes_of(v).trailing_zeros(), HEAP)
 
-## Each local of `vals` that is `kept`, in order, with its offset in the
-## frame from `start` on, and the frame's payload size (`susp::save_area`).
+## Each local of `vals` that is `kept`, in order, with its offset in the frame
+## from `start` on, and the frame's payload size.
 pub fn save_area(vals: &List[u8], kept: &List[bool], start: u32) -> (List[Saved], u32):
     let at = start
     let mut out: List[Saved] = []
@@ -57,8 +57,7 @@ fn meet(s: &mut Sets, slot: &mut List[u32?], at: usize, w: u32) -> void:
         .None => .Some(w)
 
 ## Which locals a run from just after instruction `at` may read before it
-## writes them (`opt::live_after`); `.None` when the body's branches are
-## not analysed.
+## writes them; `.None` when the body's branches are not analysed.
 ##
 ## A local is live there exactly when some block reads it first while some
 ## path to that block leaves it unwritten. One forward pass over the blocks
@@ -127,7 +126,7 @@ fn add(f: &Func) -> Op:
     plain(if f.memory64: op.I64_ADD else: op.I32_ADD)
 
 ## Loads the saved locals of `f`, a body that never waits, once, where it
-## starts over a cold frame (`susp_spill::initial`).
+## starts over a cold frame.
 pub fn initial(f: &mut Func, area: &List[Saved]) -> void:
     let mut out: List[Ins] = List::with_capacity(f.body.len() + 3 * area.len())
     let mut origins = remap(f)
@@ -144,10 +143,9 @@ pub fn initial(f: &mut Func, area: &List[Saved]) -> void:
     f.body = out
     origins.finish(f)
 
-## Gives each local of `area` its slot in `f`, a body that may wait
-## (`susp_spill::resident`): the slots lie `start` to `size` in the frame,
-## or before there is one `below` bytes past the address in local `stack`.
-## Local `base` holds their address.
+## Gives each local of `area` its slot in `f`, a body that may wait: the slots
+## lie `start` to `size` in the frame, or before there is one `below` bytes
+## past the address in local `stack`. Local `base` holds their address.
 pub fn resident(
     f: &mut Func,
     area: &List[Saved],

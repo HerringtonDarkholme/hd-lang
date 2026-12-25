@@ -9,9 +9,8 @@
 ## at the call for the variants that count nothing ([`Test`]).
 ##
 ## Cost: each type's facts are made once per link and portion, parts first,
-## on an explicit stack, from its own parts' facts. Where the Rust stage
-## asks each part's again by recursion, a chain of types held by value
-## costs its length here, and no native depth.
+## on an explicit stack, from its own parts' facts, so a chain of types
+## held by value costs its length and no native depth.
 use pkg.emit.code.{Code, I32}
 use pkg.emit.digest.{Digests, new_digests}
 use pkg.emit.layout.{Cx, Disc, Flat, Leaf}
@@ -429,10 +428,9 @@ impl Counts:
         .Ok(key)
 
     ## Counts `portion` of the `t` value at the address in local `at` by the
-    ## type's in-place shim, asked for alone in `code`'s unit
-    ## (`rt::in_place_shim`): asking [`Counts.way`] would make the type's
-    ## other forms too, each O(its values) for a nest of tuples kept by
-    ## address.
+    ## type's in-place shim, asked for alone in `code`'s unit: asking
+    ## [`Counts.way`] would make the type's other forms too, each O(its
+    ## values) for a nest of tuples kept by address.
     pub fn in_place(
         &mut self,
         cx: &mut Cx,
@@ -576,9 +574,9 @@ fn address_of(cx: &mut Cx, t: u32, f: &Flat, p: usize, index: u32) -> u32?:
                     if usize(untagged) == v && null: .Some(index) else: .None
                 .Direct => .None
 
-## Where a value being counted lies (`emit::count::Lies`): its locals, or
-## memory `base` bytes past the address in local `at`, laid out there as
-## `leaves`. A count of one in memory loads only what it counts.
+## Where a value being counted lies: its locals, or memory `base` bytes past
+## the address in local `at`, laid out there as `leaves`. A count of one in
+## memory loads only what it counts.
 pub enum Lies:
     Locals(ls: List[u32])
     Mem(at: u32, base: u32, leaves: List[Leaf])

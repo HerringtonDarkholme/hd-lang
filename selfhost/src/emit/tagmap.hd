@@ -319,8 +319,7 @@ pub fn chosen(em: &mut Em, i: u32) -> Result[void, string]:
         return .Err("a malformed match plan")
     lower(em, i, s, &plan)
 
-## Whether `Match` `i` is a constant of its tag, which it then computes
-## (`Em::match_value`).
+## Whether `Match` `i` is a constant of its tag, which it then computes.
 pub fn match_value(em: &mut Em, i: u32) -> Result[bool, string]:
     if em.homes.placed.contains_key(&i) || susp.range(em, i).is_some():
         return .Ok(false)
@@ -414,7 +413,7 @@ fn table(em: &mut Em, values: &List[u64], wide: bool) -> void:
     em.code.op(if memory64: op.I64_ADD else: op.I32_ADD)
     em.code.put(if wide: mem(op.I64_LOAD, 0, 3, HEAP) else: mem(op.I32_LOAD, 0, 2, HEAP))
 
-## The packed entry of `map` whose first bit is on the stack (`Em::bit`).
+## The packed entry of `map` whose first bit is on the stack.
 fn entry(em: &mut Em, s: u32, map: u64, w: u32) -> Result[void, string]:
     let .Some(vs) = em.link.cx.variants(em.ty_of(s)) else:
         return .Err("a match plan of no enum")
@@ -438,8 +437,7 @@ fn entry(em: &mut Em, s: u32, map: u64, w: u32) -> Result[void, string]:
         em.code.op(op.I32_AND)
     .Ok(())
 
-## Pushes whether enum value `s` is in the set `test` names
-## (`Em::tag_test`).
+## Pushes whether enum value `s` is in the set `test` names.
 fn holds(em: &mut Em, s: u32, test: &TagTest) -> Result[void, string]:
     if em.orderings.contains_key(&s):
         match ordering.relation(test):
@@ -464,7 +462,7 @@ fn holds(em: &mut Em, s: u32, test: &TagTest) -> Result[void, string]:
             em.code.op(op.I32_GE_U)
     .Ok(())
 
-## Pushes enum value `s`'s variant index (`Em::tag_cell`).
+## Pushes enum value `s`'s variant index.
 fn variant(em: &mut Em, s: u32) -> Result[void, string]:
     flat := place.flat_of(em, em.ty_of(s))?
     match &flat.disc:

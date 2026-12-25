@@ -226,7 +226,7 @@ fn is_captured(em: &Em, l: u32) -> bool:
     em.facts.captured.contains_key(&l)
 
 ## The flag locals that the root's cancel block tests, and the locals it
-## releases: what a drop before the first poll reads (`Em::cold_reads`).
+## releases: what a drop before the first poll reads.
 fn cold_reads(em: &Em) -> (List[u32], List[u32]):
     b := em.b
     let mut flags: List[u32] = []
@@ -276,8 +276,8 @@ fn over_frame(
         reserve(&mut em.code, base, below + size - start)
     em.steps += u64(coalesce.counted(&mut em.code.f))
 
-## Makes the body of an instance that completes at once a plain function:
-## over no frame, whose parameter and result go (`susp::direct_body`).
+## Makes the body of an instance that completes at once a plain function: over
+## no frame, whose parameter and result go.
 fn direct(f: &mut Func) -> void:
     np := u32(f.params.len())
     _ := f.params.remove(0)
@@ -612,8 +612,7 @@ fn keep_captures(em: &mut Em, f: &Frame, fr: u32, ci: u32) -> Result[void, strin
         closure.give_up(em, 0)
     .Ok(())
 
-## One count more on captured local `l`, whose cell or value `ls` holds
-## (`Em::count_local`).
+## One count more on captured local `l`, whose cell or value `ls` holds.
 fn count_capture(em: &mut Em, l: u32, ls: &List[u32]) -> Result[void, string]:
     if em.is_cell(l):
         em.code.get(ls[0])
@@ -704,9 +703,8 @@ fn poll_frame(em: &mut Em, f: &Frame) -> Func:
     pending(em, f)
     taken(em)
 
-## The poll of an instance that completes at once (`susp::ready_poll`): the
-## body, a plain function, called with the arguments the frame holds. Those
-## it borrows end here.
+## The poll of an instance that completes at once: the body, a plain function,
+## called with the arguments the frame holds. Those it borrows end here.
 fn ready_poll(em: &mut Em, made: &Made, f: &Frame) -> Result[Func, string]:
     open_poll(em, f, .Some(.Conservative("ready poll")))
     out := [for v in &f.results => em.code.local(*v)]

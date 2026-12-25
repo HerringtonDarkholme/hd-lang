@@ -60,6 +60,12 @@ impl Run<'_> {
         self.no_lint();
     }
 
+    #[cfg(feature = "rust-resolve")]
+    pub(crate) fn lint_reads_uses(&self, _: usize) -> bool {
+        self.no_lint();
+        false
+    }
+
     pub(crate) fn lint_module(
         &self,
         _: usize,

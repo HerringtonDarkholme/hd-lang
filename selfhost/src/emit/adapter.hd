@@ -62,8 +62,7 @@ pub fn write(em: &mut Em, inst: Inst, gives: Adapts) -> Result[void, string]:
         t := gives.params[k]
         vs := em.classes_of(t)?
         if em.link.cx.holds(t, COUNTED):
-            # What the value's caller lends the adapter, and what it gives
-            # (`shims::input_portions`).
+            # What the value's caller lends the adapter, and what it gives.
             transfers := em.link.cx.flag(t, INPUT_TRANSFER)
             thin := em.link.cx.flag(t, INPUT_THIN)
             at := u32(params.len())

@@ -65,8 +65,7 @@ impl Words:
         low := self.next()?
         .Ok(u64(low) | u64(self.next()?) << 32)
 
-## Stores each of `values` in its binding, its globals or its memory
-## (`Em::init_values`).
+## Stores each of `values` in its binding, its globals or its memory.
 pub fn aggregates(em: &mut Em, values: &List[Aggregate]) -> Result[void, string]:
     for v in values:
         let mut fresh: List[Fresh] = []
@@ -106,7 +105,7 @@ fn push(em: &mut Em, p: &Piece, val: u8) -> void:
             em.code.f.name_static(at)
             em.code.push(.Static(at))
 
-## The values of constant `v` in order (`Em::const_parts`).
+## The values of constant `v` in order.
 fn pieces(em: &mut Em, v: &Aggregate, fresh: &mut List[Fresh]) -> Result[List[Piece], string]:
     let mut words = Words { all: v.words.clone() }
     let mut out: List[Piece] = []

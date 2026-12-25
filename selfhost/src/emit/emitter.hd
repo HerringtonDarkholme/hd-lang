@@ -148,7 +148,7 @@ pub struct Here:
     origin: u32?
     reason: Reason?
 
-## What is left to do, last first (`control::Task`).
+## What is left to do, last first.
 pub enum Task:
     Block(blk: u32, dest: u32)
     EndBlock(blk: u32, dest: u32, tail: u32, labelled: bool)
@@ -472,8 +472,7 @@ fn lowers(t: u8) -> bool:
     )
 
 impl Em:
-    ## The unit of `inst`, which gives `adapts` when it is an adapter
-    ## (`emit::instance`).
+    ## The unit of `inst`, which gives `adapts` when it is an adapter.
     pub fn instance(&mut self, inst: Inst, adapts: Adapts?) -> Result[Unit, string]:
         # The link writes an init's constants out of its code first.
         shares := self.link.options & OPTIMIZED == 0 && inst.flags & INIT == 0
@@ -738,7 +737,7 @@ impl Em:
         .Ok(())
 
     ## Notes for the function being written what development tools ask, and
-    ## the counts that a checked build names (`Em::annotate_func`).
+    ## the counts that a checked build names.
     pub fn trace(&mut self) -> void:
         tools := self.link.on(ORIGINS)
         f := &mut self.code.f
@@ -784,8 +783,8 @@ impl Em:
             .Some(c) => f.name_local(c, "ctx")
             .None => pass
 
-    ## Names the Wasm locals of each local of the body: one of several
-    ## values by the path of each in it (`Em::name_locals`).
+    ## Names the Wasm locals of each local of the body: one of several values
+    ## by the path of each in it.
     fn name_locals(&mut self) -> void:
         for (l, held) in &self.locals:
             ls := *held
@@ -828,8 +827,7 @@ impl Em:
         _ := self.counted_bodies.remove(&at)
         _ := self.settled.remove(&at)
 
-    ## Whether the function holds a value that ends with work anywhere
-    ## (`Em::counts_anything`).
+    ## Whether the function holds a value that ends with work anywhere.
     fn counts_anything(&mut self) -> bool:
         if !self.cells.is_empty() || loan.any(self):
             return true
@@ -977,8 +975,8 @@ impl Em:
         self.code.get(self.computed(r)[k])
         .Ok(())
 
-    ## The value of `r` when the build fixes it in a program without
-    ## threads (`Em::no_thread_value`): no local holds it.
+    ## The value of `r` when the build fixes it in a program without threads:
+    ## no local holds it.
     fn no_thread_value(&self, r: u32) -> bool?:
         if self.link.on(THREADS): .None else: self.guards.value(r, false)
 
@@ -1098,7 +1096,7 @@ impl Em:
         .Ok(())
 
     ## Pushes value `k` of constant `r`. A string's static data is asked
-    ## for each time one of its two values is, as the Rust stage asks.
+    ## for each time one of its two values is.
     fn konst_part(&mut self, r: u32, k: usize) -> Result[void, string]:
         let .Some((t, bits)) = self.b.const_of(r) else:
             return .Err("a malformed constant")
@@ -1141,9 +1139,8 @@ impl Em:
         self.locals[l] = ls
         .Ok(ls)
 
-    ## Where branch or wrapper `i`'s value goes: its blocks write it in
-    ## place when it is planned there, else into its own locals
-    ## (`Em::branch_value`).
+    ## Where branch or wrapper `i`'s value goes: its blocks write it in place
+    ## when it is planned there, else into its own locals.
     fn branch_value(&mut self, i: u32) -> Result[void, string]:
         if self.homes.placed.contains_key(&i):
             self.homes.written[i] = true
@@ -1219,7 +1216,7 @@ impl Em:
         out
 
     ## The position of the first of `items` of type `never` that code which
-    ## reads values follows: the block ends there (`Em::dead_from`).
+    ## reads values follows: the block ends there.
     fn dead_from(&self, items: &List[u32], tail: u32) -> usize?:
         for k in 0..items.len():
             i := items[k]
@@ -1714,8 +1711,7 @@ impl Em:
                 self.store(i)
             .Ptr(v) => place.pointed(self, i, v)
 
-    ## `Read [$l]`: a borrow only parts are read of is the local's own
-    ## locals (`Em::own_local_read`).
+    ## `Read [$l]`: a borrow only parts are read of is the local's own locals.
     fn local_read(&mut self, i: u32, l: u32, mode: u32) -> Result[void, string]:
         if mode == READ_MOVE:
             own.moved_out(self, i, l)
@@ -1815,8 +1811,8 @@ impl Em:
         provider.release(self, i, made)?
         .Ok(())
 
-    ## `DefaultCall` `i`, an omitted argument (`Em::default_call`): a call of
-    ## its default's body with the earlier arguments, or a constant.
+    ## `DefaultCall` `i`, an omitted argument: a call of its default's body
+    ## with the earlier arguments, or a constant.
     fn default_call(&mut self, i: u32) -> Result[void, string]:
         match self.calls.get(&i):
             .Some(.ConstDefault(bits)) =>
@@ -1843,8 +1839,8 @@ impl Em:
             _ => .Err("a default of no function")
 
     ## Pushes what call `i` gives callee `at` in the leaf ABI: its arguments
-    ## and its providers. Gives the context it built (`Em::push_args`).
-    ## `first` is the leading `u64` that a crossing helper takes.
+    ## and its providers. Gives the context it built. `first` is the leading
+    ## `u64` that a crossing helper takes.
     fn arguments(&mut self, i: u32, at: u32, lends: u64, first: u64?) -> Result[u32?, string]:
         args := self.b.call_args(usize(i))
         c := &self.link.callees[usize(at)]
@@ -1866,7 +1862,7 @@ impl Em:
         provider.pass_to(self, i, at)
 
     ## Stores the `ret` that call `i` gave, or ends the path when it gives
-    ## none (`Em::call_results`).
+    ## none.
     pub fn results(&mut self, i: u32, ret: u32) -> Result[void, string]:
         if self.ty_of(i) == NEVER:
             self.code.op(op.UNREACHABLE)

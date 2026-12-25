@@ -183,7 +183,7 @@ fn select(em: &mut Em, i: u32, ops: &List[u32]) -> Result[void, string]:
     .Ok(())
 
 ## The bits of `r` when it is a constant of one integer word of the class
-## `wide` names (`Em::const_i64`, `Em::const_u32`).
+## `wide` names.
 fn const_word(em: &mut Em, r: u32, wide: bool) -> Result[u64?, string]:
     let .Some((t, bits)) = em.b.const_of(r) else:
         return .Ok(.None)
@@ -526,8 +526,7 @@ fn checked_by_constant(em: &mut Em, p: u32, ops: &List[u32], n: &Num) -> Result[
     em.code.op(arithmetic(p, wide))
     .Ok(true)
 
-## Pushes whether the computed `r = x p y` exceeds its declared width
-## (`Em::int_overflow`).
+## Pushes whether the computed `r = x p y` exceeds its declared width.
 fn overflowed(em: &mut Em, p: u32, n: &Num, x: u32, y: u32, r: u32) -> void:
     if n.wide():
         wide_overflow(em, p, n.signed, x, y, r)

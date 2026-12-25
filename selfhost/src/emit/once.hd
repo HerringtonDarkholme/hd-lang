@@ -43,8 +43,7 @@ fn kept(em: &mut Em, where: u32, held: &List[u32], ret: u32) -> Result[void, str
         .None => pass
     .Ok(())
 
-## The way in (`OnceCell::enter`): a value already there returns, with a
-## count of its own.
+## The way in: a value already there returns, with a count of its own.
 pub fn enter(em: &mut Em, results: &List[u8], ret: u32) -> Result[void, string]:
     n := results.len()
     if em.link.on(CHECKED):
@@ -81,8 +80,8 @@ pub fn enter(em: &mut Em, results: &List[u8], ret: u32) -> Result[void, string]:
     em.forbid_by(1)
     .Ok(())
 
-## The way out, past the one exit (`OnceCell::leave`): the globals take a
-## copy of the result, which has its caller's count.
+## The way out, past the one exit: the globals take a copy of the result,
+## which has its caller's count.
 pub fn leave(em: &mut Em, results: &List[u8], ret: u32) -> Result[void, string]:
     held := [for v in results => em.code.local(*v)]
     em.set_all(&held)
