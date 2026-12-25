@@ -1,0 +1,408 @@
+## `for` and ranges (`Ck::for_expr`, `Ck::iterate` and `Ck::range_expr`).
+##
+## `for p in e:` runs over the iterator protocol: `into_iter`, unless `e` is
+## an iterator already, then a loop around `next` and a match on its option,
+## as in rustc's lowering of `for`. The loop owns the cursor in a local of
+## its own and advances it through a `&mut` to it.
+##
+## Cost: two solves of the loop's goals, and the pattern's match.
+use pkg.check.body.{Ck, Declined, Patterns, Value}
+use pkg.check.bounds.CHOICE_BUILTIN
+use pkg.check.comprehend.Builder
+use pkg.check.decide.{Arm, Part, Pattern}
+use pkg.check.goals.{judge, projected, trait_call}
+use pkg.syntax.kind.{ELSE_CLAUSE, LITERAL_EXPR, PAREN_EXPR}
+use pkg.syntax.token.{DOT_DOT, DOT_DOT_EQ, KW_TRUE}
+use pkg.tir.body.{Callee, L_ASSIGNED, Providers, READ_COPY, READ_USE}
+use pkg.tir.tag.{BREAK, IF, MATCH, NEW_STRUCT}
+use pkg.types.canon.TraitRef
+use pkg.types.intern.{MEMBER, NONE}
+use pkg.types.pool.{BOOL, CHAR, NEVER, USIZE, VOID}
+use pkg.types.unify.GENERAL
+
+# `a..b` and the other ranges: a struct of std, whose bounds have one type.
+pub fn range_expr(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
+    kids := ck.parts(n)
+    names := ck.names
+    let of = names.known.range
+    if kids.is_empty():
+        t := ck.applied(names.known.range_full, ck.names.pool.list(&[]))
+        return .Ok((ck.b.emit(NEW_STRUCT, NONE, ck.b.record(&[]), t, ck.syn(n)), t))
+    if kids.len() == 1:
+        first := ck.src.tkind(ck.first(n))
+        starts_open := first == .Some(DOT_DOT) || first == .Some(DOT_DOT_EQ)
+        of = if starts_open: names.known.range_to else: names.known.range_from
+    # The element of an expected range type, for bounds that are literals.
+    let hint: u32? = .None
+    match want:
+        .Some(w) =>
+            match ck.nominal(w):
+                .Some((def, args)) =>
+                    if (
+                        def == names.known.range
+                        || def == names.known.range_from
+                        || def == names.known.range_to
+                    ):
+                        hint = .Some(ck.names.pool.list_at(args, 0))
+                .None => pass
+        .None => pass
+    element := ck.infer.fresh(&mut ck.names.pool, GENERAL)
+    let mut values: List[u32] = []
+    for k in &kids:
+        let (r, t) = ck.expr(*k, .Some(element))?
+        if ck.shallow(t) == NEVER:
+            return .Err("operand that never completes")
+        values.push(ck.coerce(r, t, element, *k)?)
+    match hint:
+        .Some(h) if ck.is_open(element) && ck.class(element) != GENERAL => ck.expect_ty(element, h)?
+        _ => pass
+    if !ck.numeric(element) || ck.shallow(element) == u32(CHAR):
+        return .Err("range of no number")
+    if of != names.known.range_from:
+        inclusive := ck.src.direct_token(n, DOT_DOT_EQ).is_some()
+        values.push(ck.b.const_value(u32(BOOL), if inclusive: 1 else: 0))
+    t := ck.applied(of, ck.names.pool.list(&[element]))
+    record := ck.b.record(&values)
+    .Ok((ck.b.emit(NEW_STRUCT, NONE, record, t, ck.syn(n)), t))
+
+# The item type of `t` if it is an iterator (`Ck::iterator_item`), learned.
+fn cursor_item(ck: &mut Ck, t: u32) -> Result[u32?, Declined]:
+    item := ck.infer.fresh(&mut ck.names.pool, GENERAL)
+    goal := TraitRef {
+        trait_: ck.names.known.iterator,
+        self_ty: t,
+        args: ck.names.pool.list(&[item]),
+    }
+    match judge(ck, goal)?:
+        .Proves(p) =>
+            if ck.infer.unify_batch(&mut ck.names.pool, &p.learned).is_some():
+                return .Err("goal with no one proof")
+            .Ok(.Some(ck.infer.resolve(&mut ck.names.pool, item)))
+        .Fails => .Ok(.None)
+        _ => .Err("loop over an open type")
+
+## The `else` suite of a loop, and the type its value and each `break` value
+## join.
+type Els = (usize, u32)
+
+## The loop `n` that `run` checks, of the type `want` if that is known. With
+## an `else` it is a value, whose type is a least common type as an `if`'s is
+## (`flow.loop.else.type`, `Ck::loop_site`).
+pub fn loop_site(
+    ck: &mut Ck,
+    n: usize,
+    want: u32?,
+    run: fn(&mut Ck, usize, Els?) -> Result[Value, Declined],
+) -> Result[Value, Declined]:
+    let .Some(clause) = ck.src.child(n, ELSE_CLAUSE) else:
+        return run(ck, n, .None)
+    suite := ck.parts(clause)[0]
+    let (site, closes) = ck.join_target(want)
+    out := run(ck, n, .Some((suite, site)))?
+    if closes:
+        ck.close_join(site)
+    .Ok(out)
+
+# The loop's normal exit: its `else` suite, whose value the `break` carries
+# when `valued` (`Ck::loop_exit`).
+fn loop_exit(ck: &mut Ck, label: u32, els: Els?, valued: bool, at: u32) -> Result[void, Declined]:
+    let v = NONE
+    match els:
+        .Some((suite, result)) =>
+            # What follows the loop is reached from a `break` too, so a suite
+            # that never completes does not end every path to it.
+            entry := ck.paths.here()
+            let (tail, _) = ck.block_value(suite, .Some(result))?
+            ck.paths.rejoin(entry)
+            if valued:
+                v = tail.unwrap_or(NONE)
+        .None => pass
+    _ := ck.b.emit(BREAK, label, v, NEVER, at)
+    .Ok(())
+
+fn result_of(els: Els?) -> u32:
+    match els:
+        .Some((_, t)) => t
+        .None => NONE
+
+## `for p in e: body`.
+pub fn for_loop(ck: &mut Ck, n: usize, els: Els?) -> Result[Value, Declined]:
+    kids := ck.parts(n)
+    body := kids[2]
+    run := fn(ck: &mut Ck) -> Result[void, Declined]:
+        _ := ck.block_value(body, .Some(VOID))?
+        .Ok(())
+    iterate(ck, (kids[0], kids[1]), n, .None, els, run)
+
+## `while c: body` (`Ck::while_loop`).
+pub fn while_loop(ck: &mut Ck, e: usize, els: Els?) -> Result[Value, Declined]:
+    kids := ck.parts(e)
+    let (cond, body) = (kids[0], kids[1])
+    let lit = cond
+    while ck.src.kind(lit) == PAREN_EXPR:
+        lit = ck.parts(lit)[0]
+    # `flow.while.infinite`
+    forever := (
+        ck.src.kind(lit) == LITERAL_EXPR
+        && ck.src.tkind(ck.first(lit)) == .Some(KW_TRUE)
+        && !ck.has_break(body)
+    )
+    at := ck.syn(e)
+    label := ck.b.open_loop()
+    block := ck.b.open_block()
+    let (c, ct) = ck.expr(cond, .Some(u32(BOOL)))?
+    ck.expect_ty(ct, u32(BOOL))?
+    ck.loops.push((label, result_of(els)))
+    inner := ck.b.open_block()
+    ck.paths.then(cond)
+    _ := ck.block_value(body, .Some(VOID))?
+    ck.paths.leave_loop()
+    then := ck.b.close_block(inner, NONE, VOID, ck.syn(body))
+    _ := ck.loops.pop()
+    out := ck.b.open_block()
+    # The value of a suite that no loop reaches goes nowhere
+    # (`flow.while.infinite.else`).
+    loop_exit(ck, label, els, !forever, at)?
+    exit := ck.b.close_block(out, NONE, VOID, at)
+    arms := ck.b.record(&[then, exit])
+    _ := ck.b.emit(IF, c, arms, VOID, at)
+    closed := ck.b.close_block(block, NONE, VOID, at)
+    ty := if forever: NEVER else if els.is_some(): result_of(els) else: VOID
+    .Ok((ck.b.close_loop(label, closed, ty, at), ty))
+
+## The loop of the form `n` over `of`, a pattern and what it takes its items
+## from, that runs `body` for each. `built` is what the loop alone fills,
+## which starts with room for as many items as the cursor says are left.
+pub fn iterate(
+    ck: &mut Ck,
+    of: (usize, usize),
+    n: usize,
+    built: Builder?,
+    els: Els?,
+    body: fn(&mut Ck) -> Result[void, Declined],
+) -> Result[Value, Declined]:
+    let (pattern, source) = of
+    let (sr, found) = ck.expr(source, .None)?
+    st := ck.infer.resolve(&mut ck.names.pool, found)
+    if st == NEVER || st == VOID || ck.is_open(st):
+        return .Err("loop over an open type")
+    names := ck.names
+    let cursor = sr
+    let cursor_ty = st
+    let item: u32 = NONE
+    # A cursor behind a reference is the one the loop advances; a reference
+    # to anything else iterates as its own type says.
+    let advances = false
+    let through: (u32, u32)? = match ck.names.pool.get(st):
+        .Ref(inner, writable, _) =>
+            match cursor_item(ck, inner)?:
+                .Some(t) =>
+                    if !writable:
+                        return .Err("not-writable: loop over a shared reference to an iterator")
+                    advances = true
+                    .Some((inner, t))
+                .None => .None
+        _ => .None
+    match through:
+        .Some((inner, t)) =>
+            cursor_ty = inner
+            item = t
+        .None =>
+            match ck.nominal(st):
+                # The one implementation over every integer names std's cursor, so
+                # its type is known before the element's is (`flow.for.range.cursor`).
+                # The bound is proved once the body's uses fix the element.
+                .Some((def, args)) if def == names.known.range || def == names.known.range_from =>
+                    item = ck.names.pool.list_at(args, 0)
+                    iter := if def == names.known.range:
+                        names.known.range_iter
+                    else:
+                        names.known.range_from_iter
+                    cursor_ty = ck.applied(iter, args)
+                    ck.owed.push(
+                        (st, ck.names.pool.intern_ty(&.TraitValue(names.known.iterable, args, []))),
+                    )
+                    method := ck.names.child(names.known.iterable, MEMBER, "into_iter")
+                    callee := Callee.TraitMethod(
+                        names.known.iterable,
+                        method,
+                        st,
+                        args,
+                        CHOICE_BUILTIN,
+                        0,
+                    )
+                    let none: Providers = .None
+                    cursor = ck.b.call(&callee, &[sr], &none, cursor_ty, ck.syn(source))
+                _ =>
+                    match cursor_item(ck, st)?:
+                        .Some(t) => item = t
+                        .None =>
+                            made := trait_call(
+                                ck,
+                                names.known.iterable,
+                                "into_iter",
+                                (sr, found),
+                                &[],
+                                source,
+                            )?
+                            cursor = made.value
+                            cursor_ty = made.ty
+                            item = made.args[0]
+    at := ck.syn(n)
+    held := if advances:
+        cursor
+    else:
+        own := ck.hold(cursor, cursor_ty, ck.syn(source))
+        ck.make_ref(&own, true, false, ck.syn(source))
+    held_ty := ck.b.body.ty[usize(held)]
+    iter := ck.b.local(held_ty, ck.names.sym("\$iter"), L_ASSIGNED, at)
+    ck.b.set(iter, held, at)
+    match &built:
+        .Some(b) =>
+            # The lower bound is a hint, as in rustc's `Vec::from_iter`:
+            # every item is still pushed.
+            now := ck.b.get(iter, READ_USE, held_ty, at)
+            shared := ck.names.pool.intern_ty(&.Ref(cursor_ty, false, false))
+            seen := ck.retype(now, shared, at)
+            hint := trait_call(ck, names.known.iterator, "size_hint", (seen, cursor_ty), &[], n)?
+            room := ck.b.field(hint.value, 0, READ_COPY, u32(USIZE), at)
+            b.start(ck, room, at)
+        .None => pass
+    label := ck.b.open_loop()
+    round := ck.b.open_block()
+    now := ck.b.get(iter, READ_USE, held_ty, at)
+    next := trait_call(ck, names.known.iterator, "next", (now, cursor_ty), &[], n)?
+    option := ck.applied(names.known.option, ck.names.pool.list(&[item]))
+    ck.expect_ty(next.ty, option)?
+    ck.loops.push((label, result_of(els)))
+    ck.scopes.push({})
+    let mut seen = Patterns {}
+    bound := ck.pattern(pattern, item, .None, &mut seen)?
+    # `flow.for.pattern.irrefutable`: it matches every item.
+    ck.covered(&seen.list, &[Arm { pattern: bound, guard: NONE }])?
+    block := ck.b.open_block()
+    entry := ck.paths.here()
+    body(ck)?
+    ck.paths.rejoin(entry)
+    first := ck.b.close_block(block, NONE, VOID, at)
+    _ := ck.scopes.pop()
+    _ := ck.loops.pop()
+    out := ck.b.open_block()
+    loop_exit(ck, label, els, true, at)?
+    last := ck.b.close_block(out, NONE, VOID, at)
+    # `.Some(p)` is the body's, `.None` the loop's end.
+    word := fn(x: usize) -> u32: u32(x)
+    seen.list.push(
+        Pattern {
+            at: NONE,
+            what: .Variant(1, 2, 1, [Part { k: 0, ty: item, at: word(pattern), pattern: bound }]),
+        },
+    )
+    seen.list.push(Pattern { at: NONE, what: .Wild })
+    top := word(seen.list.len())
+    arms := [Arm { pattern: top - 2, guard: NONE }, Arm { pattern: top - 1, guard: NONE }]
+    seen.moving[option] = ck.moves(option)?
+    seen.moving[next.ty] = ck.moves(next.ty)?
+    choose := ck.decided(seen, arms, (next.value, next.ty, false), n)?
+    record := ck.b.record(&[choose, first, last])
+    _ := ck.b.emit(MATCH, next.value, record, VOID, at)
+    whole := ck.b.close_block(round, NONE, VOID, at)
+    ty := if els.is_some(): result_of(els) else: VOID
+    .Ok((ck.b.close_loop(label, whole, ty, at), ty))
+
+# A cursor, and a container whose reference is iterable, for the tests.
+let LOOPS: string = """struct Down:
+    left: i32
+
+impl Iterator[i32] for Down:
+    fn next(&mut self) -> i32?:
+        self.left -= 1
+        if self.left < 0: .None else: .Some(self.left)
+
+struct Bag:
+    n: i32
+
+impl Iterable[i32] for &Bag:
+    type IntoIter = Down
+    fn into_iter(self) -> Down:
+        Down { left: self.n }
+
+"""
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.{verdict, verdict_of_loop}
+
+    it("advances the iterator that a `&mut` refers to"):
+        assert_equal(
+            verdict_of_loop(
+                LOOPS
+                + """fn f(d: &mut Down) -> i32:
+    let mut sum: i32 = 0
+    for x in d:
+        sum += x
+    sum
+""",
+            ),
+            "taken",
+        )
+
+    it("advances no iterator through a shared reference"):
+        assert_equal(
+            verdict_of_loop(
+                LOOPS
+                + """fn f(d: &Down) -> void:
+    for _ in d:
+        pass
+""",
+            ),
+            "not-writable: loop over a shared reference to an iterator",
+        )
+
+    it("takes a reference whose type is iterable"):
+        assert_equal(
+            verdict_of_loop(
+                LOOPS
+                + """fn f(b: &Bag) -> i32:
+    let mut sum: i32 = 0
+    for x in b:
+        sum += x
+    sum
+""",
+            ),
+            "taken",
+        )
+
+    it("gives a loop with `else` the type its values join"):
+        head := "fn stop(k: i32) -> bool: k == 1\n\nfn f(k: i32) -> i32:\n"
+        for (body, says) in [
+            # flow.loop.else.value
+            ("    while stop(k):\n        break 1\n    else:\n        k\n", "taken"),
+            ("    while stop(k):\n        pass\n    else:\n        2\n", "taken"),
+            (
+                "    while stop(k):\n        break\n    else:\n        2\n",
+                "break value of another loop form",
+            ),
+            ("    while stop(k):\n        break 1\n    2\n", "break value of another loop form"),
+            # flow.loop.else.type
+            ("    while stop(k):\n        break true\n    else:\n        2\n", "type mismatch"),
+            ("    v := while stop(k):\n        break 1\n    else:\n        k\n    v\n", "taken"),
+            (
+                "    v := while stop(k):\n        break true\n    else:\n        k\n    1\n",
+                "no common type",
+            ),
+            # The inner loop's `break` is its own.
+            (
+                "    while stop(k):\n        while stop(k):\n            break\n        break 1\n    else:\n        2\n",
+                "taken",
+            ),
+            # flow.while.infinite.else
+            ("    while true:\n        pass\n    else:\n        2\n", "taken"),
+            # names.definite.skipped: a `break` reaches what follows the
+            # loop, past a suite that never completes.
+            (
+                "    let n = 0\n    _ := stop(k) && (x := 1) > 0\n    v := while stop(n):\n        break 1\n    else:\n        return 2\n    x + v\n",
+                "binding a path may skip",
+            ),
+        ]:
+            assert_equal(verdict("$head$body"), says, reason=body)

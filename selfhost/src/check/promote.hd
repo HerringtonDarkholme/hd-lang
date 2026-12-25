@@ -1,0 +1,118 @@
+## Member promotion through embedded parts (`names.promote.member`): a port of
+## `crates/hd_check/src/promote.rs`. A promoted member is its explicit path
+## through the embedded fields, so the lookup finds only the path, and a
+## caller walks it like written field reads (`names.promoted.path`). A
+## conflict is an error at the struct's declaration, so the first hit at the
+## smallest depth is the one member.
+##
+## Cost: one lookup for each part of the struct, whose depth the language
+## limits (`data.embed.depth`).
+use pkg.check.body.Ck
+
+# The deepest chain of embedded parts (`data.embed.depth`).
+let MAX_DEPTH: usize = 3
+
+## One step of a field path: the field's index and its type.
+pub type Step = (u32, u32)
+
+## The path to the field `sym` of a part of the struct type `t`, which has no
+## field of that name itself (`Ck::promoted_field_path`): the embedded fields
+## in turn, then the field. Only a `pub` or an embedded field is promoted.
+pub fn promoted_field(ck: &mut Ck, t: u32, sym: u32) -> List[Step]?:
+    let mut level: List[(u32, List[Step])] = [(t, [])]
+    for _ in 0..MAX_DEPTH:
+        let mut next: List[(u32, List[Step])] = []
+        for (ty, path) in &level:
+            for part in parts(ck, ty):
+                let mut longer = path.clone()
+                longer.push(part)
+                next.push((part._1, longer))
+        for (ty, path) in &next:
+            match public_field(ck, ty, sym):
+                .Some(step) =>
+                    let mut whole = path.clone()
+                    whole.push(step)
+                    return .Some(whole)
+                .None => pass
+        level = next
+    .None
+
+# The embedded fields of the struct type `t`.
+fn parts(ck: &mut Ck, t: u32) -> List[Step]:
+    let .Some((def, args)) = ck.names.pool.adt(t) else:
+        return []
+    let .Some(item) = ck.m.u.item(def) else:
+        return []
+    let .Struct(fields, _) = &item.data else:
+        return []
+    types := ck.names.pool.list_items(args)
+    let mut out: List[Step] = []
+    for k in 0..fields.len():
+        if fields[k].embedded:
+            out.push((u32(k), ck.names.pool.subst_owner(fields[k].ty, def, &types)))
+    out
+
+# The field `sym` of the part type `t`, where a struct that embeds it has it.
+fn public_field(ck: &mut Ck, t: u32, sym: u32) -> Step?:
+    let (def, args) = ck.names.pool.adt(t)?
+    item := ck.m.u.item(def)?
+    let .Struct(fields, _) = &item.data else:
+        return .None
+    k := ck.field_index(def, fields, sym)?
+    f := &fields[usize(k)]
+    if !f.public && !f.embedded:
+        return .None
+    types := ck.names.pool.list_items(args)
+    .Some((k, ck.names.pool.subst_owner(f.ty, def, &types)))
+
+# A struct that embeds another, to three levels, for the tests.
+let PARTS: string = "struct Inner:\n    pub xs: Pair[User, User]\n    hidden: i32\n\nstruct Base:\n    pub inner: Inner\n\nstruct Outer:\n    Base\n    own: i32\n\nstruct Far:\n    Outer\n\n"
+
+tests:
+    use pkg.check.alone.judge
+
+    it("reads and changes a promoted field at its explicit path"):
+        judge(
+            [
+                (
+                    "names.promoted.path",
+                    "${PARTS}fn f(o: &Outer) -> i32:\n    o.inner.xs.a.age\n",
+                    "taken",
+                ),
+                (
+                    "names.promoted.path",
+                    "${PARTS}fn f(o: Outer) -> i32:\n    o.inner.xs.a.age\n",
+                    "taken",
+                ),
+                (
+                    "names.promoted.path",
+                    "${PARTS}fn f(o: &mut Outer) -> void:\n    change(&mut o.inner.xs.a)\n",
+                    "taken",
+                ),
+                (
+                    "names.promoted.path",
+                    "${PARTS}fn f(o: &mut Far) -> void:\n    o.inner.xs.a.age = 2\n    change(&mut o.inner.xs.b)\n",
+                    "taken",
+                ),
+                (
+                    "names.promoted.readonly",
+                    "${PARTS}fn f(o: &Outer) -> void:\n    o.inner.xs.a.age = 2\n",
+                    "place not writable",
+                ),
+                (
+                    "names.promote.member",
+                    "struct Base:\n    hidden: i32\n\nstruct Outer:\n    Base\n\nfn f(o: &Outer) -> i32:\n    o.hidden\n",
+                    "unknown field",
+                ),
+                (
+                    "ref.excl.args",
+                    "${PARTS}fn f(o: &mut Outer) -> void:\n    both(&mut o.inner.xs.a, &o.Base.inner.xs.a)\n",
+                    "conflicting-access: conflicting use of a borrowed place",
+                ),
+                (
+                    "ref.move.out-of-place",
+                    "struct Base[T]:\n    pub x: T\n\nstruct Outer[T]:\n    Base[T]\n\nfn f[T](o: &mut Outer[T]) -> void:\n    take(o.x)\n",
+                    "move-out-of-place: move out of a place",
+                ),
+            ],
+        )

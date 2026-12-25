@@ -110,6 +110,14 @@ impl BitArena:
     pub fn get(&self, at: usize, bit: u32) -> bool:
         self.cells[at + usize(bit / 64)] & mask(bit) != 0
 
+    ## Sets word `k` of state `at`.
+    pub fn put(&mut self, at: usize, k: usize, value: u64) -> void:
+        self.work += 1
+        self.cells[at + k] = value
+
+    pub fn word(&self, at: usize, k: usize) -> u64:
+        self.cells[at + k]
+
     ## State `at`'s words.
     pub fn row(&self, at: usize) -> List[u64]:
         self.cells.slice(at, at + self.words)
@@ -201,6 +209,10 @@ impl Flow:
 ## only sets or clears fixed bits, whatever the live ones are; it may
 ## record what it sees while [`Backward.recording`] is on.
 pub trait Backward:
+    ## The walk goes into sub-body `sub` next, whose facts may need another
+    ## number of words.
+    fn open(&mut self, sub: usize, s: &mut BitArena) -> void:
+        pass
     ## The solver probes each transfer with recording off, then records in
     ## one lexical pass at the fixed point.
     fn recording(&mut self, record: bool) -> void
@@ -577,8 +589,9 @@ fn postorder(next: &List[List[u32]]) -> List[u32]:
 ## the states in `s`.
 pub fn backward[A < Backward](b: &Body, s: &mut Flow, a: &mut A) -> void:
     let mut graph = Graph {}
-    for root in &b.sub_root:
-        graph.build(b, *root)
+    for sub in 0..b.sub_root.len():
+        a.open(sub, &mut s.arena)
+        graph.build(b, b.sub_root[sub])
         solve(b, s, a, &graph)
 
 fn solve[A < Backward](b: &Body, s: &mut Flow, a: &mut A, graph: &Graph) -> void:

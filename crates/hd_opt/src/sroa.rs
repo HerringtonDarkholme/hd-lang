@@ -131,6 +131,12 @@ pub enum ColdSpill {
     LowPressure,
 }
 
+impl hd_tir::replay::Put for ColdSpill {
+    fn put(&self, s: &mut hd_tir::replay::Sink<'_>) {
+        s.word(*self as u32);
+    }
+}
+
 /// Runs the pass over `b`; whether it changed anything. `spill` allows
 /// step 2's spills (the pipeline's `cold_spill` knob).
 ///

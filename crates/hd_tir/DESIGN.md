@@ -133,17 +133,32 @@ through the frame of
 as the job `goal bodies`, and gives it no other input. The program is its
 own, with an instance for each unit.
 
-- **Output.** Column 1 of `Compiler.bytes`: for each body the stage
-  checked, its module's index in the unit, its declaration's node, and the
-  length and bytes of its finished TIR (`hd_tir::wire`).
+- **Output.** Column 1 of `Compiler.bytes`: the wire tables that hold the
+  path of each body's definition, then for each body the stage checked its
+  module's index in the unit, the row of its definition, a byte that says
+  what it is of that, its node or `NONE`, and the length and bytes of its finished TIR (`hd_tir::wire`) and of what it has
+  beside it (`hd_types::wire::Beside`): the row it solved where the
+  declaration omits it, and the implementations its calls take for the
+  bounds of what they call.
+- **Keys.** A definition, a part and a node name a body
+  (`hd_check::ported::Key`). The part tells apart what no node does: a
+  function's own body or a forwarding method's, a default's value, each
+  method that `@error` generates, a derived method, the module's
+  initialization and a function's facts. The byte's values only grow
+  (`selfhost/src/check/part.hd`). Two bodies of one key, or an unknown part,
+  make the frame unreadable, which is a bug of the stage.
 - **Declined bodies.** The stage leaves out a body that holds a form it
-  does not port, that reports anything, or that uses a key. The Rust
+  does not port or that reports anything. The Rust
   checker takes the whole body then, so its diagnostics never depend on
   the stage. `HD_WORK`'s `stage_bodies` counts the bodies it gave.
 - **Order.** `hd_check::ported` answers inside `check_fn_body`, which
   result and row inference, summaries and the body stage all go through.
-  The body's initialization facts come from its TIR
-  (`crossing::body_facts`).
+  The body's initialization facts come from its TIR and from the
+  implementations beside it.
+- **Nothing else.** The stage declines a body that needs any other fact of
+  the check: a crossing closure, a reference to `dbg`, a callable a
+  template names, a structure a template reads, a conversion that a solved
+  row decides.
 - **Not asked.** A REPL input (it sees earlier inputs' bindings), a run
   that collects source facts, a template's opt-in, and the second body of
   a `@cfg` pair.

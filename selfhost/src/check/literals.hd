@@ -1,0 +1,182 @@
+## Literal functions (spec/lang/05-expressions.md "Literal Suffixes" and
+## "Prefixed Strings"; `crates/hd_check/src/literals.rs`): `250ms` is the
+## call `ms(250)` of a function marked `@num_suffix`, and `sql"..."` the call
+## of one marked `@str_prefix` with the string's raw text and its values.
+##
+## Cost: that of the call, and one pass over a string's text.
+use pkg.check.body.{Ck, Declined, Member, Value}
+use pkg.check.vararg.list_of
+use pkg.resolve.literal.{normalize_line_endings, strip_piece}
+use pkg.resolve.scope.ITEM
+use pkg.syntax.kind.INTERPOLATION
+use pkg.syntax.token.{FORMAT_SPEC, STRING, STR_HEAD, STR_MID, STR_TAIL}
+use pkg.tir.tag.NEW_STRUCT
+use pkg.types.intern.NONE
+use pkg.types.pool.{NEVER, STRING as STRING_TY, VOID}
+
+## What marks a function for a number's suffix, and for a string's prefix.
+pub let SUFFIX: u8 = 1
+pub let PREFIX: u8 = 2
+
+## The call of the literal function `name` with the literal at `n`
+## (`Ck::literal_fn_call`).
+pub fn literal_call(
+    ck: &mut Ck,
+    n: usize,
+    name: string,
+    kind: u8,
+    want: u32?,
+) -> Result[Value, Declined]:
+    let .Some(b) = ck.scope.lookup(name) else:
+        return .Err("literal of no function")
+    if b.kind != ITEM:
+        return .Err("literal of no function")
+    marked := match ck.m.u.item(b.value):
+        .Some(item) =>
+            match &item.data:
+                .Fn(_, attrs) => attrs.literal_fn == kind
+                _ => false
+        .None => false
+    if !marked:
+        return .Err("literal of no function")
+    # The argument is the literal itself, which is then read as one.
+    ck.lit_arg = .Some(n)
+    v := ck.call_member(&Member { def: b.value }, .None, &[n], n, want)?
+    ck.lit_arg = .None
+    .Ok(v)
+
+## The string `n` whose first token starts with a prefix
+## (`Ck::prefixed_string`).
+pub fn prefixed(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
+    if ck.lit_arg == .Some(n):
+        ck.lit_arg = .None
+        return template(ck, n, want)
+    first := ck.src.text(ck.first(n))
+    let .Some(at) = first.find("\"") else:
+        return .Err("form of a prefixed string")
+    literal_call(ck, n, first.slice(0, at), PREFIX, want)
+
+# A piece of a prefixed string's raw text, kept as written
+# (`expr.prefix.raw-parts`), or a `$name` value.
+enum Raw:
+    Text(text: string)
+    Name(name: string)
+
+# Splits raw text at its `$name` references. A backslash keeps the next
+# character as text, so `\$x` is no reference, and neither is `$5`.
+fn split_raw(raw: string) -> List[Raw]:
+    let mut out: List[Raw] = []
+    let text = ""
+    chars := normalize_line_endings(raw).chars().collect::[List[char]]()
+    let i: usize = 0
+    while i < chars.len():
+        c := chars[i]
+        i += 1
+        if c == '\\':
+            text += "$c"
+            if i < chars.len():
+                text += "${chars[i]}"
+                i += 1
+        else if c == '$' && i < chars.len() && (chars[i].is_alphabetic() || chars[i] == '_'):
+            let name = ""
+            while i < chars.len() && (chars[i].is_alphanumeric() || chars[i] == '_'):
+                name += "${chars[i]}"
+                i += 1
+            out.push(.Text(text))
+            text = ""
+            out.push(.Name(name))
+        else:
+            text += "$c"
+    out.push(.Text(text))
+    out
+
+# The `Template[T]` that a prefix function takes: the raw texts, one more
+# than the values, and the values (`Ck::template_arg`).
+fn template(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
+    def := ck.names.item("std.ops", "Template")
+    let .Some(w) = want else:
+        return .Err("template without a type")
+    asked := ck.infer.resolve(&mut ck.names.pool, w)
+    let .Some(elem) = ck.names.pool.sole_arg(asked, def) else:
+        return .Err("template without a type")
+    let mut texts: List[u32] = []
+    let mut values: List[u32] = []
+    let cur = ""
+    kids := ck.src.children(n)
+    let next: usize = 0
+    for t in ck.src.direct_tokens(n):
+        kind := ck.src.tkind(t).unwrap_or(0)
+        if kind != STRING && kind != STR_HEAD && kind != STR_MID && kind != STR_TAIL:
+            continue
+        if (kind == STR_MID || kind == STR_TAIL) && next < kids.len():
+            ip := kids[next]
+            next += 1
+            inner := ck.src.children(ip)
+            if ck.src.kind(ip) != INTERPOLATION || inner.is_empty():
+                return .Err("interpolation form")
+            if ck.src.direct_token(ip, FORMAT_SPEC).is_some():
+                # `expr.interp.spec.template`
+                return .Err("format spec in a template")
+            texts.push(ck.b.const_str(cur))
+            cur = ""
+            v := ck.expr(inner[0], .Some(elem))?
+            values.push(template_value(ck, v, elem, inner[0])?)
+        for p in split_raw(strip_piece(ck.src.text(t), kind)):
+            match p:
+                .Text(s) => cur += s
+                .Name(name) =>
+                    sym := ck.names.sym(name)
+                    v := match ck.bound_local(sym)?:
+                        .Some(l) => ck.read_local(l, n)
+                        .None =>
+                            let .Some(v) = ck.global_value(name, n)? else:
+                                return .Err("interpolated name")
+                            v
+                    texts.push(ck.b.const_str(cur))
+                    cur = ""
+                    values.push(template_value(ck, v, elem, n)?)
+    texts.push(ck.b.const_str(cur))
+    list := ck.names.known.list
+    of_text := ck.names.pool.applied(list, u32(STRING_TY))
+    raw := list_of(ck, &texts, of_text, n)?
+    of_value := ck.names.pool.applied(list, elem)
+    held := list_of(ck, &values, of_value, n)?
+    ty := ck.names.pool.applied(def, elem)
+    record := ck.b.record(&[raw, held])
+    .Ok((ck.b.emit(NEW_STRUCT, NONE, record, ty, ck.syn(n)), ty))
+
+# A value of a template. One for a trait value reference that is no
+# reference itself goes into an object of its own (`Ck::template_value`).
+fn template_value(ck: &mut Ck, v: Value, elem: u32, n: usize) -> Result[u32, Declined]:
+    let (r, t0) = v
+    found := ck.shallow(t0)
+    if found == NEVER || found == VOID:
+        return .Err("interpolated value")
+    let erased = false
+    match ck.ref_inner(elem):
+        .Some(inner) => erased = ck.names.pool.trait_value(inner).is_some()
+        .None => pass
+    if !erased || ck.ref_inner(t0).is_some():
+        return ck.coerce(r, t0, elem, n)
+    t := ck.zonk(t0)?
+    spot := ck.hold(r, t, ck.syn(n))
+    made := ck.make_ref(&spot, false, true, ck.syn(n))
+    _ := ck.boxes.insert(made)
+    ty := ck.b.body.ty[usize(made)]
+    ck.coerce(made, ty, elem, n)
+
+tests:
+    use std.testing.assert_equal
+
+    it("keeps a prefixed string's text as written, and splits it at each name"):
+        shown := fn(raw: string) -> string:
+            let mut out: List[string] = []
+            for p in split_raw(raw):
+                match p:
+                    .Text(s) => out.push("'$s'")
+                    .Name(s) => out.push(s)
+            out.join(" ")
+        assert_equal(shown(""), "''")
+        assert_equal(shown("a \$b_1 c"), "'a ' b_1 ' c'")
+        assert_equal(shown("\$a\$b"), "'' a '' b ''")
+        assert_equal(shown("\\\$a \\n \$5"), "'\\\$a \\n \$5'")

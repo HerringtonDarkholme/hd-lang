@@ -43,6 +43,7 @@ use std::thread::ThreadId;
 use hd_base::Hash128;
 use hd_base::SliceSort as _;
 use hd_base::work::Counter;
+use hd_resolve::iface::Names;
 use hd_syntax::columns::{Columns, Syntax};
 
 use crate::unit_stage::file_key;
@@ -61,13 +62,36 @@ pub enum Ported {
     /// `hd_check::check_fn`: a unit, as the resolve stage reads it, in;
     /// the finished TIR of the function bodies it checked out.
     Check,
+    /// `hd_opt::cleanup`: an instance's body, or an inlined copy, in; the
+    /// body its passes make out.
+    Opt,
     /// `hd_wasm`'s emission: a link's request in (`hd_wasm::ported`),
     /// stored units out, one per instance it does not refuse.
     Emit,
 }
 
 impl Ported {
-    pub const ALL: [Ported; 4] = [Ported::Syntax, Ported::Resolve, Ported::Check, Ported::Emit];
+    pub const ALL: [Ported; 5] = [
+        Ported::Syntax,
+        Ported::Resolve,
+        Ported::Check,
+        Ported::Opt,
+        Ported::Emit,
+    ];
+
+    /// Whether this build leaves the stage's Rust implementation out: the
+    /// ported one then always runs.
+    #[must_use]
+    pub fn alone(self) -> bool {
+        match self {
+            Ported::Syntax => !cfg!(feature = "rust-syntax"),
+            Ported::Resolve => !cfg!(feature = "rust-resolve"),
+            // The Rust checker takes the bodies the stage leaves out.
+            Ported::Check | Ported::Opt => false,
+            // The Rust emitter takes the instances the stage refuses.
+            Ported::Emit => false,
+        }
+    }
 
     /// The name `HD_SELFHOST` and the `selfhost/` package use.
     #[must_use]
@@ -76,6 +100,7 @@ impl Ported {
             Ported::Syntax => "syntax",
             Ported::Resolve => "resolve",
             Ported::Check => "check",
+            Ported::Opt => "opt",
             Ported::Emit => "emit",
         }
     }
@@ -103,6 +128,10 @@ pub trait StageRunner: Send + Sync {
     /// Starts the check stage for one unit: a program of its own, which
     /// takes the unit as a job, as the front stage does.
     fn check(&self) -> Result<Box<dyn Front>, String>;
+
+    /// Starts an instance of the optimizer's stage for a run of the driver,
+    /// whose build `settings` describe (`crate::opt_stage`).
+    fn opt(&self, settings: Vec<u8>) -> Result<Box<dyn Front>, String>;
 }
 
 /// One running front stage: an instance that takes jobs, one at a time,
@@ -137,6 +166,7 @@ struct Installed {
     syntax: bool,
     resolve: bool,
     check: bool,
+    opt: bool,
     emit: bool,
     identity: String,
 }
@@ -158,17 +188,26 @@ pub fn install(runner: Arc<dyn StageRunner>, stages: &[(Ported, Hash128)]) -> Re
         syntax: stages.iter().any(|(s, _)| *s == Ported::Syntax),
         resolve: stages.iter().any(|(s, _)| *s == Ported::Resolve),
         check: stages.iter().any(|(s, _)| *s == Ported::Check),
+        opt: stages.iter().any(|(s, _)| *s == Ported::Opt),
         emit: stages.iter().any(|(s, _)| *s == Ported::Emit),
         identity,
     };
     INSTALLED
         .set(installed)
-        .map_err(|_| "ported stages are already selected for this process".to_owned())
+        .map_err(|_| "ported stages are already selected for this process".to_owned())?;
+    #[cfg(not(feature = "rust-syntax"))]
+    hd_syntax::install_parser(parse);
+    Ok(())
 }
 
 /// The ported stages' part of the compiler's identity, when any runs.
 pub(crate) fn identity() -> Option<&'static str> {
     INSTALLED.get().map(|i| i.identity.as_str())
+}
+
+/// What runs the ported optimizer's stage, when it is selected.
+pub(crate) fn opt() -> Option<&'static dyn StageRunner> {
+    (INSTALLED.get().filter(|i| i.opt)).map(|i| &*i.runner)
 }
 
 /// What the ported stages hold for one run of the driver: the front
@@ -226,9 +265,14 @@ impl Session {
     /// caller records the stop at [`Stage::Parse`] (`report_stop`), and no
     /// Rust stage stands in for it, which would hide the bug.
     pub(crate) fn syntax(&self, text: &Arc<str>, path: &str) -> Result<Syntax, NotImplemented> {
-        let rust = || Syntax::lexed(hd_syntax::lex(text.as_bytes()));
+        let rust = |why| {
+            if Ported::Syntax.alone() {
+                return Err(no_result(Ported::Syntax, Stage::Parse, path, why));
+            }
+            Ok(Syntax::lexed(hd_syntax::lex(text.as_bytes())))
+        };
         let Some(installed) = INSTALLED.get().filter(|i| i.syntax) else {
-            return Ok(rust());
+            return rust(NOT_INSTALLED);
         };
         let ported = if installed.resolve {
             let job = format!("syntax {}", file_key(text)).into_bytes();
@@ -250,16 +294,21 @@ impl Session {
                 format!("the ported `syntax` stage failed on {path}: {why}"),
             )
         })?;
-        Ok(ported.unwrap_or_else(|| {
-            hd_base::work::add(Counter::StageDeclined, 1);
-            rust()
-        }))
+        match ported {
+            Some(syntax) if syntax.has_tree() || !Ported::Syntax.alone() => Ok(syntax),
+            Some(_) => rust("it gave tokens and no tree"),
+            None => {
+                hd_base::work::add(Counter::StageDeclined, 1);
+                rust(DECLINED)
+            }
+        }
     }
 
     /// The front stage's columns for the unit at `path`, or `None` when it
     /// is not selected or declines the unit, which the Rust stage then
     /// resolves; `HD_WORK` counts both as for [`Self::syntax`]. `bundle`
-    /// makes the unit's job, and `serve` answers its requests.
+    /// makes the unit's job, and `serve` answers its requests. The second
+    /// part is std's import index, when a hint made the stage build it.
     ///
     /// # Errors
     /// As [`Self::syntax`]'s.
@@ -268,19 +317,114 @@ impl Session {
         path: &str,
         bundle: impl FnOnce() -> Vec<u8>,
         serve: &mut dyn FnMut(&str) -> Vec<u8>,
-    ) -> Result<Option<UnitColumns>, NotImplemented> {
-        let Some(installed) = INSTALLED.get().filter(|i| i.resolve) else {
-            return Ok(None);
+    ) -> Result<(Option<UnitColumns>, Option<Vec<u8>>), NotImplemented> {
+        let rust = |why| {
+            if Ported::Resolve.alone() {
+                return Err(no_result(Ported::Resolve, Stage::UnitIface, path, why));
+            }
+            Ok(None)
         };
-        let columns = match self.run(installed, bundle(), Given::Unit(Box::default()), serve) {
+        let Some(installed) = INSTALLED.get().filter(|i| i.resolve) else {
+            return rust(NOT_INSTALLED).map(|none| (none, None));
+        };
+        let mut columns = match self.run(installed, bundle(), Given::Unit(Box::default()), serve) {
             Ok(Given::Unit(columns)) => *columns,
             Ok(Given::Syntax(_)) => return Err(resolve_bug(path, "a unit's job gave a file")),
             Err(why) => return Err(resolve_bug(path, &why)),
         };
+        let [.., hints] = &mut columns;
+        let hints = hints.take();
         let given = crate::unit_stage::given(columns);
+        // A job for the index alone gives no other column.
+        if given.is_none() && hints.is_some() {
+            return Ok((None, hints));
+        }
         hd_base::work::add(Counter::StageDeclined, u64::from(given.is_none()));
-        Ok(given)
+        given
+            .map_or_else(|| rust(DECLINED), |given| Ok(Some(given)))
+            .map(|given| (given, hints))
     }
+
+    /// Whether the front stage runs.
+    #[cfg(feature = "rust-resolve")]
+    pub(crate) fn resolves() -> bool {
+        INSTALLED.get().is_some_and(|i| i.resolve)
+    }
+
+    /// The bodies the ported check stage gives of the unit at `path`, one
+    /// table for each of its `modules` modules, or `None` when no such stage
+    /// is selected. The front stage gives them when it runs, from the build
+    /// it holds of the unit; else an instance of the check stage does. The
+    /// Rust checker takes every body a table leaves out; `HD_WORK`'s
+    /// `stage_bodies` counts those the stage gave.
+    ///
+    /// # Errors
+    /// As [`Self::syntax`]'s.
+    pub(crate) fn check(
+        &self,
+        names: &Names<'_>,
+        path: &str,
+        modules: usize,
+        bundle: impl FnOnce() -> Vec<u8>,
+        serve: &mut dyn FnMut(&str) -> Vec<u8>,
+    ) -> Result<Option<Vec<hd_check::ported::Ported>>, NotImplemented> {
+        let Some(installed) = INSTALLED.get().filter(|i| i.check) else {
+            return Ok(None);
+        };
+        let columns = Given::Unit(Box::default());
+        let ran = if installed.resolve {
+            self.run(installed, bundle(), columns, serve)
+        } else {
+            let stage = installed.runner.check();
+            let ran = stage.and_then(|mut stage| stage.run(bundle(), columns, serve));
+            hd_base::work::add(Counter::StageCalls, u64::from(ran.is_ok()));
+            ran
+        };
+        let given = ran
+            .and_then(|given| match given {
+                Given::Unit(columns) => {
+                    let [bodies, ..] = *columns;
+                    bodies.ok_or_else(|| "the stage gave no column 1".to_owned())
+                }
+                // ruled out: a job's columns stay the kind it was given.
+                Given::Syntax(_) => Err("a unit's job gave a file".to_owned()),
+            })
+            .and_then(|bytes| {
+                crate::unit_stage::bodies(names, &bytes, modules)
+                    .ok_or_else(|| "its bodies do not read".into())
+            });
+        given.map(Some).map_err(|why| {
+            NotImplemented::bug(
+                Stage::Body,
+                format!("the ported `check` stage failed on unit {path}: {why}"),
+            )
+        })
+    }
+}
+
+const NOT_INSTALLED: &str = "it is not installed";
+const DECLINED: &str = "it declined it";
+
+/// The stop of a build that leaves `stage`'s Rust implementation out, when
+/// the ported one has no result for `path`: nothing stands in for it.
+fn no_result(stage: Ported, at: Stage, path: &str, why: &str) -> NotImplemented {
+    let name = stage.name();
+    NotImplemented::bug(
+        at,
+        format!(
+            "the ported `{name}` stage has no result for {path}: {why}, and this build has no Rust `{name}` stage"
+        ),
+    )
+}
+
+/// What `hd_syntax::parse` calls in a build without the Rust parser: each
+/// text in an instance of its own, dropped with its tree.
+#[cfg(not(feature = "rust-syntax"))]
+fn parse(text: &str) -> Result<hd_syntax::Parse, String> {
+    let syntax = Session::default().syntax(&Arc::from(text), "a text a tool reads");
+    syntax
+        .map(|syntax| syntax.into_parse(text.as_bytes()))
+        .map_err(|stop| stop.what)
 }
 
 /// The answer to the front stage's `source` request: a file it parses
@@ -288,47 +432,6 @@ impl Session {
 pub(crate) fn source(text: &str) -> Vec<u8> {
     hd_base::work::add(Counter::StageParses, 1);
     text.as_bytes().to_vec()
-}
-
-/// The bodies the ported check stage gives of the unit at `path`, one
-/// table for each of its `modules` modules, or `None` when no such stage
-/// is selected. The Rust checker takes every body a table leaves out;
-/// `HD_WORK`'s `stage_bodies` counts those the stage gave.
-///
-/// # Errors
-/// As [`Session::syntax`]'s.
-pub(crate) fn check(
-    path: &str,
-    modules: usize,
-    bundle: impl FnOnce() -> Vec<u8>,
-    serve: &mut dyn FnMut(&str) -> Vec<u8>,
-) -> Result<Option<Vec<hd_check::ported::Ported>>, NotImplemented> {
-    let Some(installed) = INSTALLED.get().filter(|i| i.check) else {
-        return Ok(None);
-    };
-    let given = installed
-        .runner
-        .check()
-        .and_then(|mut stage| stage.run(bundle(), Given::Unit(Box::default()), serve))
-        .and_then(|given| match given {
-            Given::Unit(columns) => {
-                let [bodies, ..] = *columns;
-                bodies.ok_or_else(|| "the stage gave no column 1".to_owned())
-            }
-            // ruled out: a job's columns stay the kind it was given.
-            Given::Syntax(_) => Err("a unit's job gave a file".to_owned()),
-        })
-        .and_then(|bytes| {
-            crate::unit_stage::bodies(&bytes, modules)
-                .ok_or_else(|| "its bodies do not read".into())
-        });
-    hd_base::work::add(Counter::StageCalls, u64::from(given.is_ok()));
-    given.map(Some).map_err(|why| {
-        NotImplemented::bug(
-            Stage::Body,
-            format!("the ported `check` stage failed on unit {path}: {why}"),
-        )
-    })
 }
 
 /// The stop of a resolve stage that failed on the unit at `path`.

@@ -1,0 +1,241 @@
+## Tests of [`pkg.opt.structures`] and [`pkg.opt.fact_specialize`], over
+## bodies built here.
+use std.testing.{assert, assert_equal}
+
+use pkg.inline.fake.Fake
+use pkg.inline.program.Hashed
+use pkg.mono.keys.canons
+use pkg.mono.origins.{Builder, Item, Shape, Sources}
+use pkg.mono.stable.ZERO
+use pkg.opt.fact_specialize.{Facts, specialize_calls as fold_facts}
+use pkg.opt.structures.env.Cx
+use pkg.opt.structures.fake.Nothing
+use pkg.opt.structures.ordered.cursor
+use pkg.opt.structures.specialize.{drop_unread_records, specialize_calls}
+use pkg.tir.body.{
+    Body,
+    CHOICE_BOUND,
+    KIND_FACT,
+    KIND_FN,
+    L_PARAM,
+    Place,
+    Proj,
+    READ_COPY,
+    REF_LOCAL,
+}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.tag.{CALL, IF, NEW_STRUCT, NEW_VARIANT, PRIM, P_ADD, P_GE, READ, REF, RETURN, STORE}
+use pkg.tir.verify.verify_checked
+use pkg.types.intern.{NONE, Paths}
+use pkg.types.pool.{BOOL, EMPTY_LIST, I32, NEVER, Pool, USIZE, VOID, new_pool}
+
+let INT: u32 = 2
+let LEN: u32 = 41
+let AT: u32 = 42
+let INDEX: u32 = 43
+let WALK: u32 = 50
+let HANDLE: u32 = 60
+let LOUD: u32 = 61
+let FIND: u32 = 70
+let EMPTY: u32 = 71
+let START: u32 = 900
+
+fn item(b: &mut TirBuilder, def: u32, args: &List[u32], ty: u32) -> u32:
+    b.call(&.Item(def, EMPTY_LIST), args, &.None, ty, NONE)
+
+fn finish(b: TirBuilder, root: u32) -> Body:
+    b.finish(root, &[], &[]).unwrap()
+
+fn context(env: Fake, items: Nothing) -> Cx:
+    Cx { env: box(env), passes: box(Fake {}), items: box(items) }
+
+# `[*l.f]`.
+fn field(b: &mut TirBuilder, l: u32, f: u32) -> u32:
+    b.place(&Place { root: .Local(l), proj: [Proj.Deref, .Field(f)] })
+
+# A source's `next` over the directory's members, whose counter is field 3.
+# `step` is what it adds, `kept` whether it stores the sum, and `reject`
+# adds a call that could skip a member.
+fn next(step: u64, kept: bool, reject: bool) -> Body:
+    us := u32(USIZE)
+    let mut b = builder(1, KIND_FN)
+    source := b.local(INT, 0, L_PARAM, NONE)
+    directory := b.local(INT, 0, L_PARAM, NONE)
+    root := b.open_block()
+    counter := field(&mut b, source, 3)
+    infos := field(&mut b, directory, 0)
+    all := b.emit(REF, infos, 0, INT, NONE)
+    at := b.emit(READ, counter, READ_COPY, us, NONE)
+    size := item(&mut b, LEN, &[all], us)
+    over := b.prim(P_GE, &[at, size], u32(BOOL), NONE)
+    done := b.open_block()
+    nothing := b.record(&[])
+    absent := b.emit(NEW_VARIANT, 0, nothing, INT, NONE)
+    held := b.record(&[absent])
+    ok := b.emit(NEW_VARIANT, 0, held, INT, NONE)
+    _ := b.emit(RETURN, ok, NONE, u32(NEVER), NONE)
+    yes := b.close_block(done, NONE, u32(NEVER), NONE)
+    arms := b.record(&[yes, NONE])
+    _ := b.emit(IF, over, arms, u32(VOID), NONE)
+    info := b.call(
+        &.TraitMethod(44, INDEX, INT, EMPTY_LIST, CHOICE_BOUND, 0),
+        &[all, at],
+        &.None,
+        INT,
+        NONE,
+    )
+    if reject:
+        _ := item(&mut b, 99, &[], u32(VOID))
+    one := b.const_value(us, step)
+    sum := b.prim(P_ADD, &[at, one], us, NONE)
+    if kept:
+        _ := b.emit(STORE, counter, sum, u32(VOID), NONE)
+    where_ := b.place(&Place { root: .Value(info), proj: [.Deref, .Field(1)] })
+    position := b.emit(READ, where_, READ_COPY, us, NONE)
+    members := b.get(directory, READ_COPY, INT, NONE)
+    key := item(&mut b, AT, &[members, position], INT)
+    given := b.record(&[key])
+    out := b.emit(NEW_VARIANT, 0, given, INT, NONE)
+    end := b.close_block(root, out, INT, NONE)
+    finish(b, end)
+
+# `n` calls of each of two handle factories, unread.
+fn handles(n: usize) -> Body:
+    let mut b = builder(1, KIND_FN)
+    root := b.open_block()
+    for _ in 0..n:
+        _ := item(&mut b, HANDLE, &[], INT)
+        _ := item(&mut b, LOUD, &[], INT)
+    end := b.close_block(root, NONE, u32(VOID), NONE)
+    finish(b, end)
+
+# A body whose only statement calls item `def`.
+fn caller(own: u32, def: u32) -> Body:
+    let mut b = builder(own, KIND_FN)
+    root := b.open_block()
+    _ := item(&mut b, def, &[], u32(VOID))
+    end := b.close_block(root, NONE, u32(VOID), NONE)
+    finish(b, end)
+
+fn defs(b: &Body) -> List[u32]:
+    let mut out: List[u32] = []
+    for i in 0..b.len():
+        if b.tags[i] == CALL:
+            match b.callee(i):
+                .Some(.Item(def, _)) => out.push(def)
+                _ => pass
+    out
+
+# Factory 80 gives a record of an empty list, and 81 the list itself.
+struct Factories:
+    asked: usize = 0
+
+impl Sources for Factories:
+    fn fact_source(&mut self, _pool: &mut Pool, item: Item) -> Body?:
+        self.asked += 1
+        if item._0 != 80 && item._0 != 81:
+            return .None
+        let mut b = builder(item._0, KIND_FACT)
+        root := b.open_block()
+        let made = b.call(
+            &.TraitMethod(899, START, INT, EMPTY_LIST, CHOICE_BOUND, 0),
+            &[],
+            &.None,
+            5,
+            NONE,
+        )
+        if item._0 == 80:
+            fields := b.record(&[made])
+            made = b.emit(NEW_STRUCT, NONE, fields, 6, NONE)
+        end := b.close_block(root, made, if item._0 == 80: 6 else: 5, NONE)
+        .Some(finish(b, end))
+
+# `n` times: `test(&factory())`, where the lookup asks for `targs`.
+fn asked(pool: *mut Pool, n: usize, factory: u32, test: u32, targs: u32, ty: u32) -> Body:
+    given := if factory == 80: 6u32 else: 5
+    borrowed := pool.reference(given, false, false)
+    let mut b = builder(1, KIND_FN)
+    root := b.open_block()
+    for _ in 0..n:
+        made := item(&mut b, factory, &[], given)
+        place := b.place(&Place { root: .Value(made), proj: [] })
+        lent := b.emit(REF, place, REF_LOCAL, borrowed, NONE)
+        _ := b.call(&.Item(test, targs), &[lent], &.None, ty, NONE)
+    end := b.close_block(root, NONE, u32(VOID), NONE)
+    finish(b, end)
+
+fn facts() -> Facts[Factories]:
+    Facts {
+        sources: Factories {},
+        paths: box(Paths::new()),
+        canons: canons(),
+        shape: Shape { items: .Some(5), facts: .Some(6) },
+        factory_shape: Shape {
+            items: .Some(5),
+            facts: .Some(6),
+            factory: true,
+            builder: .Some(Builder { start: START, push: 901, forwards: [] }),
+        },
+    }
+
+tests:
+    it("a counted next gives its counter's field"):
+        cx := context(Fake {}, Nothing { len: LEN, at: AT, index: INDEX })
+        assert_equal(cursor(&cx, &next(1, true, false)), .Some(3u32))
+        for (step, kept, reject) in [(2u64, true, false), (1, false, false), (1, true, true)]:
+            assert_equal(cursor(&cx, &next(step, kept, reject)), .None)
+
+    it("unread quiet handles go, and each factory is asked once"):
+        for n in [1usize, 100]:
+            items := Nothing { handles: { HANDLE: true, LOUD: false } }
+            count := items.asked
+            cx := context(Fake {}, items)
+            let mut b = handles(n)
+            hash := drop_unread_records(&cx, &mut b, ZERO)
+            assert(hash != ZERO)
+            assert_equal(defs(&b), List::filled(n, LOUD))
+            assert_equal(*count, 2)
+
+    it("copies a generated walk once, not the walk it calls"):
+        for release in [false, true]:
+            walk := caller(WALK, WALK)
+            env := Fake { release, bodies: { WALK: box(Hashed { body: walk, hash: ZERO }) } }
+            cx := context(env, Nothing { walks: [WALK] })
+            let pool: *mut Pool = box(new_pool())
+            let mut b = caller(1, WALK)
+            before := b.len()
+            hash := specialize_calls(&cx, pool, &mut b, ZERO)
+            assert_equal(hash != ZERO, release)
+            assert_equal(b.len() > before, release)
+            assert_equal(defs(&b), [WALK])
+            # The verifier reads a body without its source positions.
+            b.anchors = []
+            assert(verify_checked(&b).is_empty())
+
+    it("a lookup in an empty list and its emptiness test fold"):
+        for n in [1usize, 100]:
+            cx := context(Fake {}, Nothing { lookups: [FIND], empties: [EMPTY] })
+            let pool: *mut Pool = box(new_pool())
+            want := pool.list(&[u32(I32)])
+            let mut env = facts()
+            let mut b = asked(pool, n, 80, FIND, want, INT)
+            assert(fold_facts(&cx, pool, &mut env, &mut b, ZERO) != ZERO)
+            # The factory and the lookup itself, once each.
+            assert_equal(env.sources.asked, 2)
+            # The factory still runs: only an inert one may go later.
+            assert_equal(defs(&b), List::filled(n, 80u32))
+            assert_equal([for t in &b.tags if *t == NEW_VARIANT => 1].len(), n)
+            let mut c = asked(pool, n, 81, EMPTY, EMPTY_LIST, u32(BOOL))
+            assert(fold_facts(&cx, pool, &mut env, &mut c, ZERO) != ZERO)
+            assert_equal(defs(&c), List::filled(n, 81u32))
+            for i in 0..c.len():
+                if c.tags[i] == PRIM:
+                    assert_equal(c.const_of(c.record(c.b[i])[0]), .Some((u32(BOOL), 0u64)))
+
+    it("a body with no lookup keeps its hash and asks for no factory"):
+        cx := context(Fake {}, Nothing {})
+        let pool: *mut Pool = box(new_pool())
+        let mut env = facts()
+        let mut b = asked(pool, 3, 80, FIND, EMPTY_LIST, INT)
+        assert_equal(fold_facts(&cx, pool, &mut env, &mut b, ZERO), ZERO)
+        assert_equal(env.sources.asked, 0)

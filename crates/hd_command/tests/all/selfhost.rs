@@ -251,10 +251,10 @@ fn a_rebuild_asks_the_ported_emitter_for_what_an_edit_reaches() {
     };
     let cache = dir.join("cache");
     crate::own_objects(&cache);
-    for (output, profile) in [
-        ("debug", &["build"][..]),
-        ("release", &["build", "--release"][..]),
-    ] {
+    // Named, since a `dist` build's release output is a `.cwasm` module.
+    let portable = ["build", "--engine=node", "--format=wasm"];
+    let release = [&portable[..], &["--release"]].concat();
+    for (output, profile) in [("debug", &portable[..]), ("release", &release[..])] {
         let mut builds = 0;
         // The module a build makes, and its counters.
         let mut build = |ported: bool| {
@@ -380,9 +380,14 @@ fn a_program_checks_through_the_front_stage_which_parses_each_file_once() {
     }
     assert!(units > 10 && files >= units, "{units} {files}");
     // With both, a file's columns are one call more and no parse more. A
-    // file's text goes in when it is parsed, so once.
+    // file's text goes in when it is parsed, so once. The hint for the
+    // unknown type parses the rest of std too, whose columns no one asks for.
     let (_, calls, parses) = agrees("syntax,resolve");
-    assert_eq!((calls, parses), (units + files, files));
+    assert_eq!(parses, files);
+    assert!(
+        calls > units && calls < units + files,
+        "{calls} {units} {files}"
+    );
     // The entries answer a second run.
     let (_, calls, parses) = agrees("syntax,resolve");
     assert_eq!((calls, parses), (0, 0));
@@ -488,9 +493,44 @@ fn a_front_stage_that_stops_ends_the_run_with_an_internal_error() {
     assert!(!stderr.contains("panicked at"), "{out:?}");
 }
 
+/// A name no `use` brought in: the front stage builds std's import index
+/// for the resolver's hint, the store keeps it, and the checker's hint
+/// reads it back. A checker that asks first has the stage build it.
+#[test]
+fn a_hint_reads_the_import_index_the_front_stage_built_once() {
+    let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost");
+    let resolver = (
+        include_str!("programs/selfhost/hint_type.hd"),
+        "unknown-type: no type named `StringBuilder`; add `use std.text.StringBuilder`",
+    );
+    let checker = (
+        include_str!("programs/selfhost/hint_value.hd"),
+        "unknown-name: `min` is not defined; add `use std.cmp.min`",
+    );
+    for (name, order) in [
+        ("hint-type", [resolver, checker]),
+        ("hint-value", [checker, resolver]),
+    ] {
+        let dir = empty_package(name);
+        let work = dir.join("work.json");
+        // Std's modules are parsed for the index, in the first run only.
+        for (k, (text, hint)) in order.into_iter().enumerate() {
+            std::fs::write(dir.join("src/main.hd"), text).unwrap();
+            let out = check_stage(&dir, &work, "syntax,resolve", Some(&package));
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert!(stderr.contains(hint), "{stderr}");
+            let report = std::fs::read_to_string(&work).unwrap();
+            let parses = counter(&report, "stage_parses");
+            assert_eq!(parses > 50, k == 0, "{name} {k}: {report}");
+            assert_eq!(counter(&report, "stage_declined"), 0, "{report}");
+        }
+    }
+}
+
 /// The real check stage: the bodies hd checked are taken in place of the
 /// Rust checker's. The program builds to the bytes it builds to without
-/// the stage, a module's initialization order sees the calls of a ported
+/// the stage, a binding that a ported function assigns is read again and not
+/// taken for a constant, a module's initialization order sees the calls of a ported
 /// body, and a body with an error is the Rust checker's to report.
 #[test]
 fn a_program_is_checked_and_built_through_the_ported_bodies() {
@@ -515,15 +555,27 @@ fn a_program_is_checked_and_built_through_the_ported_bodies() {
     let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost");
     let build = ["build"];
     let mut images = Vec::new();
-    for package in [None, Some(package.as_path())] {
-        let out = run_stage(&dir, &work, "check", package, &build);
+    let mut taken = Vec::new();
+    // Without a stage, through the check stage alone, and through the front
+    // stage, which checks the units it resolved.
+    for (stages, package) in [
+        ("check", None),
+        ("check", Some(package.as_path())),
+        ("syntax,resolve,check", Some(package.as_path())),
+    ] {
+        let out = run_stage(&dir, &work, stages, package, &build);
         assert!(out.status.success(), "{out:?}");
         images.push(std::fs::read(built(&dir)).unwrap());
+        let report = std::fs::read_to_string(&work).unwrap();
+        taken.push(counter(&report, "stage_bodies"));
     }
-    assert!(images[0] == images[1], "the two builds differ");
-    let report = std::fs::read_to_string(&work).unwrap();
-    // `numbers.hd`'s eighteen, and what std's modules give.
-    assert!(counter(&report, "stage_bodies") >= 18, "{report}");
+    assert!(images[0] == images[1], "the check stage's build differs");
+    assert!(images[0] == images[2], "the front stage's build differs");
+    // `numbers.hd`'s twenty-eight functions, three defaults, its
+    // initialization, four methods of its errors, a forwarded one and a
+    // function's facts, and what std's modules give.
+    assert!(taken[1] >= 38, "{taken:?}");
+    assert_eq!(taken[1], taken[2], "{taken:?}");
 
     std::fs::write(
         dir.join("src/early.hd"),
@@ -535,12 +587,14 @@ fn a_program_is_checked_and_built_through_the_ported_bodies() {
     for code in ["top-level-read-before-initialization", "type-mismatch"] {
         assert!(stderr.contains(code), "{stderr}");
     }
-    let ported = check_stage(&dir, &work, "check", Some(&package));
-    assert_eq!(String::from_utf8_lossy(&ported.stderr), stderr);
-    assert_eq!(ported.status.code(), rust.status.code());
-    let report = std::fs::read_to_string(&work).unwrap();
-    // `through` and `limit`: `wrong` reports an error.
-    assert_eq!(counter(&report, "stage_bodies"), 2, "{report}");
+    for stages in ["check", "syntax,resolve,check"] {
+        let ported = check_stage(&dir, &work, stages, Some(&package));
+        assert_eq!(String::from_utf8_lossy(&ported.stderr), stderr);
+        assert_eq!(ported.status.code(), rust.status.code());
+        let report = std::fs::read_to_string(&work).unwrap();
+        // `through` and `limit`: `wrong` reports an error.
+        assert_eq!(counter(&report, "stage_bodies"), 2, "{report}");
+    }
 }
 
 /// A match just under `MATCH_WORK` is the port's and builds to the same
@@ -619,8 +673,92 @@ fn an_unknown_stage_name_is_refused() {
     assert_eq!(out.status.code(), Some(101), "{out:?}");
     assert!(
         String::from_utf8_lossy(&out.stderr).contains(
-            "HD_SELFHOST names `link`, which is no ported stage; the stages are: syntax, resolve, check, emit"
+            "HD_SELFHOST names `link`, which is no ported stage; the stages are: syntax, resolve, check, opt, emit"
         ),
         "{out:?}"
     );
+}
+
+/// `hd build --release` of `main` through the ported optimizer's stage on
+/// `jobs` threads: the module, and the work report.
+fn optimized(name: &str, main: &str, jobs: &str) -> (Vec<u8>, String) {
+    let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost");
+    let dir = empty_package(name);
+    std::fs::write(dir.join("src/main.hd"), main).unwrap();
+    let manifest = "[package]\nname = \"empty\"\n\n[[executable]]\nname = \"out\"\nmodule = \"main\"\n\n[capabilities]\nConsole = true\n";
+    std::fs::write(dir.join("hd.toml"), manifest).unwrap();
+    let cache = dir.join("cache");
+    crate::own_objects(&cache);
+    let work = dir.join("work.json");
+    let out = crate::hd_cmd(&dir, &cache)
+        .env("HD_SELFHOST", "opt")
+        .env("HD_SELFHOST_PATH", &package)
+        .env("HD_WORK", &work)
+        .env("HD_JOBS", jobs)
+        .args(["build", "--release", "--format", "wasm"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let report = std::fs::read_to_string(&work).unwrap();
+    (
+        std::fs::read(dir.join("build/release/out.wasm")).unwrap(),
+        report,
+    )
+}
+
+/// The optimizer's stage gives a body that no other job shaped: one
+/// instance that takes every body and eight that share them make the same
+/// module, whichever took which.
+#[test]
+fn the_optimizers_stage_makes_the_same_module_on_any_number_of_threads() {
+    use std::fmt::Write as _;
+    let mut main = String::new();
+    for k in 0..40 {
+        writeln!(
+            main,
+            "fn link{k}(items: &List[i32]) -> i32:\n    let all = {k}\n    for x in items:\n        all += x * {k}\n    all\n"
+        )
+        .unwrap();
+    }
+    main.push_str("pub fn main() -> void $ Console:\n    items := [1, 2, 3]\n");
+    for k in 0..40 {
+        writeln!(main, "    println(link{k}(&items))").unwrap();
+    }
+    let (one, report) = optimized("opt-one", &main, "1");
+    assert!(counter(&report, "stage_calls") > 40, "{report}");
+    let (eight, _) = optimized("opt-eight", &main, "8");
+    assert!(one == eight, "the module depends on the threads");
+}
+
+/// A chain of calls thousands deep starts no job inside another, so it
+/// takes neither native stack nor an instance per link, nor a job per copied
+/// link, and its jobs grow with its functions.
+#[test]
+fn a_deep_chain_of_calls_takes_one_optimizer_job_at_a_time() {
+    use std::fmt::Write as _;
+    let calls = |depth: usize| {
+        let mut main = String::from("fn link0(n: i32) -> i32: n\n\n");
+        for k in 1..=depth {
+            writeln!(
+                main,
+                "fn link{k}(n: i32) -> i32:\n    if n == {k}: 0 else: link{}(n + 1)\n",
+                k - 1
+            )
+            .unwrap();
+        }
+        writeln!(
+            main,
+            "pub fn main() -> void $ Console:\n    println(link{depth}(1))"
+        )
+        .unwrap();
+        let (_, report) = optimized(&format!("opt-chain-{depth}"), &main, "1");
+        counter(&report, "stage_calls")
+    };
+    let (short, long) = (calls(1000), calls(4000));
+    // The caller's job cleans the links it copies: fewer jobs than links.
+    // A job that starts another fails the build.
+    assert!(short < 1000, "{short} {long}");
+    // Four times the links, about four times the jobs.
+    assert!(long >= 3 * short, "{short} {long}");
+    assert!(long <= 5 * short, "{short} {long}");
 }

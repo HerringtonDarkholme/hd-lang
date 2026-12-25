@@ -38,6 +38,7 @@ use hd_resolve::AllocKind;
 use hd_tir::inline::Chosen;
 use hd_tir::ir::{Body, Callee, ChoiceKind, Tag};
 use hd_tir::own::{CallMemory, OwnCx, OwnScratch, Pass, Summary, Tri, Uncopied};
+use hd_tir::replay::pass;
 use hd_types::solver::{
     BodyMemo, ConcreteTraitRef, ParamEnv, Selection, SolveCx, Solver, TableSolver, TraitRef,
 };
@@ -57,6 +58,11 @@ pub(super) struct PlacePart {
 pub(super) type PlaceSubstitutions = HashMap<(DefId, TyList), HashMap<Ty, Ty>>;
 
 impl Env<'_> {
+    /// The type of field `field` of a `ty`, at `variant` of an enum.
+    pub(super) fn field_part(&self, ty: Ty, variant: Option<u32>, field: u32) -> Option<Ty> {
+        self.own_place_part(PlacePart { ty, variant, field })
+    }
+
     /// O(1) indexed declaration access; substitute just the selected field.
     /// Cache each type edge, never copy/scan every field for each reference.
     fn own_place_part(&self, key: PlacePart) -> Option<Ty> {
@@ -536,6 +542,9 @@ const fn room_bytes(target: hd_base::WasmTarget) -> u64 {
 /// The check proofs' type and call facts (`hd_opt::prove`), from the
 /// backend's layout and the call record.
 impl hd_opt::prove::Cx for Env<'_> {
+    fn names(&self) -> Option<hd_tir::replay::Names<'_>> {
+        Some(self.tables())
+    }
     fn target(&self) -> hd_base::WasmTarget {
         self.run.pool.target()
     }
@@ -615,6 +624,26 @@ impl hd_opt::prove::Cx for Env<'_> {
 }
 
 impl Env<'_> {
+    /// `hd_opt::clone_copy` of `body`, recorded.
+    fn clone_copy(&self, body: &mut Body) -> bool {
+        let clone = self.run.known.clone;
+        hd_tir::replay::pass(
+            || Some(self.tables()),
+            "clone_copy",
+            body,
+            |body, rec| {
+                rec.given("clone", clone);
+                hd_opt::clone_copy::run(body, clone)
+            },
+        )
+    }
+
+    /// The run's tables, by which a recording of a pass names its ids
+    /// (`hd_tir::replay`).
+    pub(super) fn tables(&self) -> hd_tir::replay::Names<'_> {
+        (&self.run.pool, &self.run.paths, &self.run.syms)
+    }
+
     /// Whether argument `k` of a call of `callee` leaves the call with
     /// nothing keeping it (#1449): its parameter is a bare type parameter
     /// of the callee's own that no lifetime bounds and no other parameter
@@ -672,6 +701,9 @@ impl Env<'_> {
 }
 
 impl OwnCx for Env<'_> {
+    fn names(&self) -> Option<hd_tir::replay::Names<'_>> {
+        Some(self.tables())
+    }
     fn declares_binding(&self, init: DefId, global: DefId) -> bool {
         let names = self.run.names();
         names.module_node(init) == names.module_node(global)
@@ -2378,11 +2410,6 @@ impl Env<'_> {
     /// (`hd_tir::own::summary`) and its parameter fields. A build that
     /// does not verify pays one flag test for each.
     pub(super) fn own_passes(&self, mut body: Body, summarize: bool) -> StageResult<Passed> {
-        // A body's passes never run another's; the tables are taken out
-        // anyway, so a nested run would only start from empty ones. They
-        // are only reused allocations: what a caller needs of them is
-        // read here, before they go back (#3303).
-        let mut scratch = SCRATCH.with(RefCell::take);
         // Each instruction names itself until the passes renumber the
         // body, the inliner's copies their call: the line table's anchors
         // stay the `check` entry's.
@@ -2395,6 +2422,11 @@ impl Env<'_> {
         let returns = summarize
             .then(|| hd_tir::own::returned_param(&body))
             .flatten();
+        // A body's passes never run another's; the tables are taken out
+        // anyway, so a nested run would only start from empty ones. They
+        // are only reused allocations: what a caller needs of them is
+        // read here, before they go back (#3303).
+        let mut scratch = SCRATCH.with(RefCell::take);
         // Each type's layout once per run on this thread, not once per
         // body or per query of it; in the ownership view, even for a body
         // a link generates ([`Env::owning`]).
@@ -2415,10 +2447,15 @@ impl Env<'_> {
             // After the proofs, which read a conditional step as written.
             let refused = refused.and_then(|()| {
                 if gates.runs(Step::Select) {
-                    hd_opt::select::run(
+                    let wraps = gates.reads(Step::Select, Release);
+                    pass(
+                        || Some(self.tables()),
+                        "select",
                         &mut body,
-                        gates.reads(Step::Select, Release),
-                        self.run.pool.target(),
+                        |body, rec| {
+                            rec.given("wraps", wraps);
+                            hd_opt::select::run(body, wraps, self.run.pool.target())
+                        },
                     )?;
                 }
                 Ok(())
@@ -2454,7 +2491,19 @@ impl Env<'_> {
         // (`hd_tir::own::elaborate`).
         hd_tir::own::elaborate(&mut body, self)
             .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
-        let elaborated = census.then(|| hd_tir::own::census::Census::of(&body));
+        Ok(Passed {
+            body: self.lowered(body)?,
+            summary,
+            relies,
+            fields,
+        })
+    }
+
+    /// An elaborated body as a backend emits it and the store keeps it: its
+    /// vectors legalized and its tail calls marked.
+    fn lowered(&self, mut body: Body) -> StageResult<Body> {
+        let gates = self.run.gates;
+        let elaborated = (gates.runs(Step::Census)).then(|| hd_tir::own::census::Census::of(&body));
         // The Wasm table's vector legalization (`hd_layout::simd_legalize`):
         // a body with no vector pays one scan, a type test per `Prim`.
         let vectors = (0..body.len())
@@ -2487,12 +2536,7 @@ impl Env<'_> {
         if let Some(elaborated) = &elaborated {
             self.removes_only(&body, "vector legalization and tail calls", elaborated)?;
         }
-        Ok(Passed {
-            body,
-            summary,
-            relies,
-            fields,
-        })
+        Ok(body)
     }
 
     /// The build's internal error when `body` holds a count statement of
@@ -2711,7 +2755,7 @@ impl Env<'_> {
     /// body owned on a thread that emits a link's units would otherwise
     /// put its answers in that link's cache, which the link's emission
     /// then reads, and a closure's type lays out apart in each (#2641).
-    fn with_lowered<R>(&self, f: impl FnOnce(&hd_wasm::cost::Lowered<'_>) -> R) -> R {
+    pub(super) fn with_lowered<R>(&self, f: impl FnOnce(&hd_wasm::cost::Lowered<'_>) -> R) -> R {
         let key = |def| ProgramEnv::intrinsic(self, def);
         let shape = |t: Ty| {
             if self.is_open(t) {
@@ -2800,16 +2844,7 @@ impl OptEnv for Env<'_> {
             // so it is quiet only when those run nothing a program sees
             // (`inert_handle`, `annot.fact.eval.lazy`).
             hd_tir::Tag::Call => match body.callee(i) {
-                Some(hd_tir::ir::Callee::Item { def, targs }) => {
-                    self.run.known.is_fact_lookup(def)
-                        || match hd_structure::generated_body(&self.run.names(), def) {
-                            Some(hd_structure::GeneratedBody::Facts) => true,
-                            Some(hd_structure::GeneratedBody::Handle(_)) => {
-                                matches!(self.inert_handle(def, targs), Some((true, _)))
-                            }
-                            _ => false,
-                        }
-                }
+                Some(hd_tir::ir::Callee::Item { def, targs }) => self.quiet_item(def, targs),
                 _ => false,
             },
             hd_tir::Tag::Drop => body
@@ -2885,36 +2920,12 @@ impl OptEnv for Env<'_> {
     }
 
     fn constant_global(&self, def: DefId) -> Option<hd_opt::static_data::Constant> {
-        let run = self.run;
-        let m = run.item_module(def)?.idx();
-        let names = run.names();
-        let path = &run.table.modules[m].path;
-        let init = hd_check::default_body_def(&names, names.item(path, "init"), "init");
-        // Its value depends on the init body, which each asker records,
-        // whatever the answer, as it does whether the binding is constant.
-        if !self.module_constants(m, init)?.contains(&def) {
-            return None;
-        }
-        note_reads(&[init]);
-        let made = run.init_sources[m].get_or_init(|| {
-            let (checked, hash) = OptEnv::checked_body(self, init)?;
-            let choose = |t, s, a| OptEnv::select_choice(self, t, s, a);
-            let body = hd_mono::instantiate(
-                &run.pool,
-                self,
-                init,
-                TyList::EMPTY,
-                Cow::Borrowed(checked),
-                &choose,
-            );
-            let stored = hd_opt::static_data::stored_globals(&body);
-            Some((std::sync::Arc::new(body), *hash, stored))
-        });
-        let (body, hash, stored) = made.as_ref()?;
+        let (init, value) = self.stored_constant(def)?;
+        let (body, hash, _) = self.init_source(init)?;
         Some(hd_opt::static_data::Constant {
             body: body.clone(),
             hash: *hash,
-            value: *stored.get(&def)?,
+            value,
         })
     }
 
@@ -3018,20 +3029,28 @@ impl OptEnv for Env<'_> {
         // No `decided`: only a derived copy takes the structure and facts
         // folds (`OptEnv::prepare_copy`), and only in a pipeline with
         // `const_fold`, whose fold runs whether or not they decided.
-        self.simplify_inlined(copy, Cleanup::Copy { inlined }, hash, &self.run.gates)
-            .ok()
+        self.clean(copy, Cleanup::Copy { inlined }, hash).ok()
     }
 
     fn clean_copy(&self, copy: &mut Body) {
         // A copy the pass refuses stays as it was: it is only priced.
         if self.run.gates.runs(Step::SiteSroa) {
             let copies = |t| hd_tir::own::OwnCx::copies(self, t) == hd_tir::own::Tri::Yes;
-            let _ = hd_opt::sroa::run(
+            let spill = hd_opt::sroa::ColdSpill::Off;
+            let _ = pass(
+                || Some(self.tables()),
+                "sroa",
                 copy,
-                &self.run.pool,
-                &copies,
-                hd_opt::sroa::ColdSpill::Off,
-                &|_| false,
+                |copy, rec| {
+                    rec.given("spill", spill);
+                    hd_opt::sroa::run(
+                        copy,
+                        &self.run.pool,
+                        &|t| rec.ask("copies", t, || copies(t)),
+                        spill,
+                        &|def| rec.ask("intrinsic", def, || false),
+                    )
+                },
             );
         }
     }
@@ -3040,13 +3059,32 @@ impl OptEnv for Env<'_> {
         if self.run.gates.runs(Step::SiteKnownCtor) {
             let copies = |t| hd_tir::own::OwnCx::copies(self, t) == hd_tir::own::Tri::Yes;
             let payload = self.run.syms.intern("$payload");
-            let mapped = hd_opt::known_ctor::map_returns(
+            let mapped = pass(
+                || Some(self.tables()),
+                "map_returns",
                 copy,
-                &copies,
-                &|t| !OwnCx::counted(self, t) && self.holds_drop(t) == Tri::No,
-                self.run.pool.target(),
+                |copy, rec| {
+                    let plain = |t| !OwnCx::counted(self, t) && self.holds_drop(t) == Tri::No;
+                    hd_opt::known_ctor::map_returns(
+                        copy,
+                        &|t| rec.ask("copies", t, || copies(t)),
+                        &|t| rec.ask("plain", t, || plain(t)),
+                        self.run.pool.target(),
+                    )
+                },
             );
-            let threaded = hd_opt::known_ctor::run(copy, &copies, payload).ok()? || mapped;
+            let threaded = pass(
+                || Some(self.tables()),
+                "known_ctor",
+                copy,
+                |copy, rec| {
+                    rec.given("temp", payload);
+                    let copies = |t| rec.ask("copies", t, || copies(t));
+                    hd_opt::known_ctor::run(copy, &copies, payload)
+                },
+            )
+            .ok()?
+                || mapped;
             if self
                 .run
                 .gates
@@ -3061,7 +3099,13 @@ impl OptEnv for Env<'_> {
                 }
                 self.discard_dead(copy);
             }
-            hd_opt::control::run(copy, self.run.pool.target()).ok()?;
+            pass(
+                || Some(self.tables()),
+                "control",
+                copy,
+                |copy, _| hd_opt::control::run(copy, self.run.pool.target()),
+            )
+            .ok()?;
         }
         Some(())
     }
@@ -3687,6 +3731,72 @@ impl OptEnv for Env<'_> {
 }
 
 impl Env<'_> {
+    /// The init body of the module of top-level binding `def`, and the
+    /// value its one store gives ([`OptEnv::constant_global`]).
+    pub(super) fn stored_constant(&self, def: DefId) -> Option<(DefId, u32)> {
+        let run = self.run;
+        let m = run.item_module(def)?.idx();
+        let names = run.names();
+        let path = &run.table.modules[m].path;
+        let init = hd_check::default_body_def(&names, names.item(path, "init"), "init");
+        // Its value depends on the init body, which each asker records,
+        // whatever the answer, as it does whether the binding is constant.
+        if !self.module_constants(m, init)?.contains(&def) {
+            return None;
+        }
+        note_reads(&[init]);
+        let (.., stored) = self.init_source(init)?;
+        Some((init, *stored.get(&def)?))
+    }
+
+    /// Module init `init` at its instance, with its hash and the bindings
+    /// it stores once, made once per run.
+    pub(super) fn init_source(&self, init: DefId) -> Option<&super::InitSource> {
+        let run = self.run;
+        let m = run.item_module(init)?.idx();
+        let made = run.init_sources[m].get_or_init(|| {
+            let (checked, hash) = OptEnv::checked_body(self, init)?;
+            let choose = |t, s, a| OptEnv::select_choice(self, t, s, a);
+            let body = hd_mono::instantiate(
+                &run.pool,
+                self,
+                init,
+                TyList::EMPTY,
+                Cow::Borrowed(checked),
+                &choose,
+            );
+            let stored = hd_opt::static_data::stored_globals(&body);
+            Some((std::sync::Arc::new(body), *hash, stored))
+        });
+        made.as_ref()
+    }
+
+    /// Whether a call of `def` at `args` has no effect a caller sees: a
+    /// generated body that builds a record once, or a fact lookup.
+    pub(super) fn quiet_item(&self, def: DefId, args: TyList) -> bool {
+        self.run.known.is_fact_lookup(def)
+            || match hd_structure::generated_body(&self.run.names(), def) {
+                Some(hd_structure::GeneratedBody::Facts) => true,
+                Some(hd_structure::GeneratedBody::Handle(_)) => {
+                    matches!(self.inert_handle(def, args), Some((true, _)))
+                }
+                _ => false,
+            }
+    }
+
+    /// The parameters `node` takes with no count by its declaration alone:
+    /// [`Env::lent_mask`] without the summary, which `node`'s own component
+    /// does not have while it is built. An answer the stage keeps must not
+    /// depend on when it was asked.
+    pub(super) fn declared_lends(&self, node: Node) -> u64 {
+        let returned = self
+            .return_loan_layout(node.0, node.1)
+            .map_or(0, |p| 1u64 << p);
+        returned | self.default_borrows(node)
+    }
+}
+
+impl Env<'_> {
     /// What the solver selects for `trait_` at a closed receiver and trait
     /// arguments: an impl item, or a compiler-supplied implementation by
     /// the checker's word for it (`hd_check` `choice_of`); `None` for an
@@ -4161,7 +4271,7 @@ impl Env<'_> {
         // ownership passes count as they count `let x = y`, never a call
         // (`ref.clone.copy`). Before the inliner, so a copied callee has
         // its reads too.
-        let clone_read = hd_opt::clone_copy::run(body, self.run.known.clone);
+        let clone_read = self.clone_copy(body);
         let streamed_hash = if self.run.gates.runs(Step::StreamPieces) {
             self.stream_pieces(body, hash)
                 .map_err(|e| NotImplemented::bug(Stage::Collect, e))?
@@ -4182,9 +4292,9 @@ impl Env<'_> {
         let clone_read = (self.run.gates.runs_on(
             Step::CloneCopyWalk,
             fact::of(&[(walk_copied, fact::WALK_COPIED)]),
-        ) && hd_opt::clone_copy::run(body, self.run.known.clone))
+        ) && self.clone_copy(body))
             || clone_read;
-        let inlined_hash = hd_opt::inline::inline_calls(self, body, args, facts);
+        let inlined_hash = self.inline(body, args, facts)?;
         let inlined = streamed || walk_copied || inlined_hash != facts;
         // Inlining substitutes a known handle for a callee's parameter, so
         // a lookup the callee made is now foldable here (#3337).
@@ -4199,7 +4309,7 @@ impl Env<'_> {
             decided,
             clone_read,
         };
-        self.simplify_inlined(body, cleanup, hash, &self.run.gates)
+        self.clean(body, cleanup, hash)
     }
 
     /// Instance `(def, args)` as collection keys it ([`Node`]).
@@ -4937,11 +5047,7 @@ impl Env<'_> {
     }
 
     pub(super) fn lent_mask(&self, node: Node) -> u64 {
-        let returned = self
-            .return_loan_layout(node.0, node.1)
-            .map_or(0, |p| 1u64 << p);
-        returned
-            | self.default_borrows(node)
+        self.declared_lends(node)
             | (self.run.summaries.as_ref())
                 .and_then(|all| all.recorded.lent(self.run, node))
                 .unwrap_or(0)
@@ -4962,10 +5068,7 @@ impl Env<'_> {
     /// call. The reverse would move a value the callee only borrows. A
     /// checked build asserts the rule.
     pub(super) fn decided_lent_mask(&self, node: Node) -> u64 {
-        let fixed = self
-            .return_loan_layout(node.0, node.1)
-            .map_or(0, |p| 1u64 << p)
-            | self.default_borrows(node);
+        let fixed = self.declared_lends(node);
         let Some(all) = &self.run.summaries else {
             return fixed;
         };

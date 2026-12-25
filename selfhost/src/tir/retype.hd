@@ -1,0 +1,197 @@
+## Mapping every type a body records: a port of
+## `hd_tir::ir::{map_body_types, record_type_words}` and of
+## `hd_mono::instance::{substitute_body, settled}`.
+##
+## Cost: one pass over the type columns and the records; the map runs once
+## per distinct type, and each distinct type list is rebuilt once. LLVM's
+## `ValueMapper` memoizes types over a clone the same way.
+use std.ops.FnMut
+use pkg.tir.body.{BARE_LOCAL, Body, Providers, ROOT_GLOBAL}
+use pkg.tir.tag.{
+    AWAIT,
+    CALL,
+    CLOSURE,
+    COERCE,
+    CONTEXT_NEW,
+    DEFAULT_CALL,
+    ITEM_REF,
+    OPS_A,
+    OPS_B,
+    OP_PLACE,
+    PROVIDER_GET,
+    WITH,
+}
+use pkg.types.pool.{POISON, Pool}
+
+## The `extra` positions that hold a type or a type list, each once, with
+## whether it is a list: callees, `ItemRef`, `DefaultCall`, instantiated
+## closures, `ProviderGet`, `With` and `ContextNew`, `RowAdapt` evidence,
+## provider keys and global place roots. One pass over the instructions,
+## plus a sort of the words that instructions may share.
+pub fn record_type_words(b: &Body) -> List[(usize, bool)]:
+    let mut out: List[(usize, bool)] = []
+    for i in 0..b.len():
+        inst_type_words(b, i, &mut out)
+    let mut shared: List[usize] = []
+    for i in 0..b.len():
+        match b.call_providers(i):
+            .Pairs(start, len) =>
+                for k in 0..usize(len) / 2:
+                    shared.push(usize(start) + 2 * k)
+            _ => pass
+    shared.sort()
+    shared.dedup()
+    for at in &shared:
+        out.push((*at, false))
+    shared.clear()
+    for i in 0..b.len():
+        tag := usize(b.tags[i])
+        if OPS_A[tag] == OP_PLACE:
+            global_type(b, b.a[i], &mut shared)
+        if OPS_B[tag] == OP_PLACE:
+            global_type(b, b.b[i], &mut shared)
+    shared.sort()
+    shared.dedup()
+    for at in &shared:
+        out.push((*at, false))
+    out
+
+# The position of the type of place `w`'s root, when it is a global.
+fn global_type(b: &Body, w: u32, out: &mut List[usize]) -> void:
+    if w & BARE_LOCAL == 0 && b.extra.get(usize(w) + 1) == .Some(ROOT_GLOBAL):
+        out.push(usize(w) + 3)
+
+## The type words of instruction `i`'s own records, without its call's
+## provider keys or a global place root's type.
+pub fn inst_type_words(b: &Body, i: usize, out: &mut List[(usize, bool)]) -> void:
+    tag := b.tags[i]
+    a := usize(b.a[i])
+    w := usize(b.b[i])
+    if tag == CALL || tag == AWAIT:
+        # `[0, def, targs]` or `[1, trait, method, self_ty, targs, kind,
+        # value]` (`Callee.words`).
+        at := a + 1
+        match b.extra.get(at):
+            .Some(0) => out.push((at + 2, true))
+            .Some(1) =>
+                out.push((at + 3, false))
+                out.push((at + 4, true))
+            _ => pass
+    else if tag == COERCE:
+        if b.row_adaptation(i).is_some():
+            out.push((w + 2, true))
+    else if tag == PROVIDER_GET:
+        out.push((a + 1, false))
+    else if tag == WITH || tag == CONTEXT_NEW:
+        for k in 0..usize(b.extra[a]) / 2:
+            out.push((a + 1 + 2 * k, false))
+    else if tag == ITEM_REF:
+        out.push((w + 1, true))
+    else if tag == DEFAULT_CALL:
+        out.push((a + 2, true))
+    else if tag == CLOSURE && b.is_instantiation(i):
+        out.push((w + 4, true))
+        if b.record_len(b.b[i]) == 5:
+            out.push((w + 5, true))
+
+## The distinct types `b` records that hold an opaque result, or with
+## `assoc` a projection too, those of its type lists included: what a caller
+## that must not hold the pool while it opens them asks for first. One flag
+## test per type word.
+pub fn open_types(pool: &Pool, b: &Body, assoc: bool) -> List[u32]:
+    # A list's flags join its items'.
+    open := fn(pool: &Pool, w: u32) -> bool: pool.has_opaque(w) || (assoc && pool.has_assoc(w))
+    let mut out: List[u32] = []
+    for col in [&b.ty, &b.local_ty]:
+        for t in col:
+            if open(pool, *t):
+                out.push(*t)
+    for (t, _) in &b.consts:
+        if open(pool, t):
+            out.push(t)
+    for (at, is_list) in record_type_words(b):
+        w := b.extra[at]
+        if !open(pool, w):
+            continue
+        if is_list:
+            out.extend(pool.list_items(w))
+        else:
+            out.push(w)
+    out.sort()
+    out.dedup()
+    out
+
+struct Memo:
+    types: Map[u32, u32] = {}
+    lists: Map[u32, u32] = {}
+
+impl Memo:
+    fn ty[F < FnMut(&mut Pool, u32) -> u32](&mut self, pool: &mut Pool, t: u32, f: &mut F) -> u32:
+        match self.types.get(&t):
+            .Some(u) => return *u
+            .None => pass
+        u := (*f)(pool, t)
+        self.types[t] = u
+        u
+
+    fn list[F < FnMut(&mut Pool, u32) -> u32](&mut self, pool: &mut Pool, l: u32, f: &mut F) -> u32:
+        match self.lists.get(&l):
+            .Some(m) => return *m
+            .None => pass
+        let mut items = pool.list_items(l)
+        for k in 0..items.len():
+            items[k] = self.ty(pool, items[k], f)
+        m := pool.list(&items)
+        self.lists[l] = m
+        m
+
+## Maps every type `b` records through `f`, which runs once per distinct
+## type, and rebuilds each distinct type list once.
+pub fn substitute_body[F < FnMut(&mut Pool, u32) -> u32](
+    pool: &mut Pool,
+    b: &mut Body,
+    mut f: F,
+) -> void:
+    let mut memo = Memo {}
+    for i in 0..b.ty.len():
+        b.ty[i] = memo.ty(pool, b.ty[i], &mut f)
+    for i in 0..b.local_ty.len():
+        b.local_ty[i] = memo.ty(pool, b.local_ty[i], &mut f)
+    for i in 0..b.consts.len():
+        let (t, bits) = b.consts[i]
+        b.consts[i] = (memo.ty(pool, t, &mut f), bits)
+    for (at, is_list) in record_type_words(b):
+        w := b.extra[at]
+        b.extra[at] = if is_list: memo.list(pool, w, &mut f) else: memo.ty(pool, w, &mut f)
+
+## Whether every type an instance body records is settled enough to copy
+## or specialize: no projection left open and no poison, constants
+## included; and unless `open`, no type parameter or opaque type either.
+pub fn settled(pool: &Pool, b: &Body, open: bool) -> bool:
+    for (t, _) in &b.consts:
+        if t == POISON:
+            return false
+    for col in [&b.ty, &b.local_ty]:
+        for t in col:
+            if *t == POISON || pool.has_assoc(*t):
+                return false
+            if !open && (pool.has_param(*t) || pool.has_opaque(*t)):
+                return false
+    true
+
+## Whether `b` records an opaque result or a projection, which
+## `close_body` opens. An O(1) flag test per type word.
+pub fn is_open(pool: &Pool, b: &Body) -> bool:
+    for col in [&b.ty, &b.local_ty]:
+        for t in col:
+            if pool.has_opaque(*t) || pool.has_assoc(*t):
+                return true
+    for (t, _) in &b.consts:
+        if pool.has_opaque(t) || pool.has_assoc(t):
+            return true
+    for (at, is_list) in record_type_words(b):
+        w := b.extra[at]
+        # A list's flags join its items'.
+        if pool.has_opaque(w) || pool.has_assoc(w):
+            return true
+    false

@@ -1,4 +1,7 @@
 ## Functions the ported checker takes.
+use std.error.Error
+use std.meta.facts_of
+
 let LIMIT: i32 = 40
 
 ## The greatest common divisor, by Euclid.
@@ -138,3 +141,80 @@ pub fn tallied() -> string:
     count := t.twice(6)
     let (names, to) = paired(["a", "b"], Point { x: 3 })
     "$count ${t.marks.join(" ")} ${to.x} ${to.y} ${last_of(&names, "c")}"
+
+# A binding a function assigns, which is no constant of the module, and a
+# chain, whose first name is bound last.
+let runs = power_of_two(2)
+first := second := gcd(12u64, 18)
+step := 3u32
+
+pub fn again() -> u32:
+    runs += step
+    runs
+
+pub fn bound() -> u64:
+    first * 10 + second
+
+# Default values: a field's, and parameters' that see those before them.
+struct Scale:
+    by: u64 = 3
+    base: u64
+
+fn scaled(x: u64, by: u64 = x + 1, scale: Scale = Scale { base: by }) -> u64:
+    x * by * scale.by + scale.base
+
+pub fn scales() -> u64:
+    scaled(2) + scaled(2, 5) + scaled(2, 5, Scale { by: 1, base: 7 })
+
+# Bodies the compiler makes: an error's messages, cause and conversion, a
+# method forwarded to a part, and a function's facts.
+@error("$digits digits")
+struct Unread:
+    digits: i32
+
+@error
+enum Problem:
+    @error("cannot read")
+    Read(@from cause: Unread)
+    @error("$_0 is out of range")
+    Range(i32)
+
+fn unread(digits: i32) -> Result[i32, Unread]:
+    if digits > 2: .Err(Unread { digits }) else: .Ok(digits)
+
+fn read(digits: i32) -> Result[i32, Problem]:
+    n := unread(digits)?
+    if n == 2: .Err(.Range(n)) else: .Ok(n)
+
+trait Area:
+    fn area(&self) -> i32
+
+impl Area for Circle:
+    fn area(&self) -> i32:
+        self.radius * self.radius * 3
+
+struct Disc:
+    Circle
+    name: string
+
+impl Area for Disc by Circle
+
+struct Unit:
+    name: string
+
+fn unit(name: string) -> Unit:
+    Unit { name: "$name$name" }
+
+@unit("m")
+fn length() -> i32:
+    2
+
+pub fn made() -> string:
+    disc := Disc { Circle: Circle { center: Point { x: 1 }, radius: 2 }, name: "d" }
+    shown := match (read(3), read(2)):
+        (.Err(a), .Err(b)) => "$a, $b, ${a.source().is_some()}"
+        _ => "read"
+    of := match facts_of(length).find::[Unit]():
+        .Some(u) => u.name
+        .None => "none"
+    "$shown ${disc.area()} ${length()}$of"

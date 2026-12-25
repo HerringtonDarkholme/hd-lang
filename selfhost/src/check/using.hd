@@ -1,0 +1,295 @@
+## Values that their scope disposes: `using`, `using!` and the calls of
+## `@auto_closing` functions, a port of `crates/hd_check/src/using.rs`.
+##
+## Each registers a suite, one call of the value's `dispose`, at its
+## statement. The enclosing block is then a scope (`Ck.block_value`), whose
+## ways out run its suites last in, first out.
+##
+## Cost: one or two goals and a constant number of instructions a
+## registration.
+use pkg.check.body.{Ck, Declined, Member, Spot, Through}
+use pkg.check.bounds.Found
+use pkg.check.goals.{judge, prove}
+use pkg.check.needs.{call_needs, dyn_method}
+use pkg.check.suspend.bang_context
+use pkg.syntax.kind.{BINDING_PATTERN, CALL_EXPR, PAREN_EXPR, TRAILING_CALL_EXPR}
+use pkg.syntax.token.BANG
+use pkg.tir.body.{Callee, L_READ, L_SHORT, Providers, READ_USE}
+use pkg.tir.tag.AWAIT
+use pkg.types.canon.TraitRef
+use pkg.types.intern.{MEMBER, NONE}
+use pkg.types.pool.VOID
+use pkg.types.unify.GENERAL
+
+## `using[!] name [: T] = e`: a binding that no later statement assigns
+## (`flow.using.binding.v2`), and the suite that disposes it.
+pub fn using_stmt(ck: &mut Ck, s: usize) -> Result[void, Declined]:
+    if ck.cleanups.is_empty():
+        return .Err("cleanup outside a scope")
+    awaits := ck.src.direct_token(s, BANG).is_some()
+    parts := ck.parts(s)
+    l := ck.let_parts(s, &parts)?
+    ck.add_flags(l, L_SHORT | L_READ)
+    dispose_suite(ck, l, ck.b.body.local_ty[usize(l)], awaits, s)
+
+## The call that the expression statement `e0` may use as its direct
+## auto-closing call, through parentheses or a trailing block.
+pub fn direct_call(ck: &Ck, e0: usize) -> usize?:
+    let e = e0
+    while ck.src.kind(e) == PAREN_EXPR:
+        e = ck.src.first_child(e)?
+    if ck.src.kind(e) == TRAILING_CALL_EXPR:
+        return .Some(ck.src.child(e, CALL_EXPR).unwrap_or(e))
+    if ck.src.kind(e) == CALL_EXPR: .Some(e) else: .None
+
+## Keeps the result `v` of the auto-closing call `at` in a local without a
+## name, and registers its suite: by the synchronous protocol where the type
+## has it, else by the suspending one (`Ck::register_auto_closing`).
+pub fn register(ck: &mut Ck, v: u32, t0: u32, at: usize) -> Result[void, Declined]:
+    if ck.cleanups.is_empty():
+        return .Err("cleanup outside a scope")
+    let .Local(l) = ck.hold(v, t0, ck.syn(at)).root else:
+        return .Err("cleanup of no local")
+    _ := ck.closers.insert(v)
+    _ := ck.closer_locals.insert(l)
+    ck.add_flags(l, L_SHORT | L_READ)
+    t := ck.infer.resolve(&mut ck.names.pool, t0)
+    # The synchronous protocol is taken where the type has both.
+    awaits := match judge(ck, goal(ck, t, "Disposable"))?:
+        .Proves(_) => false
+        .Fails => true
+        _ => return .Err("protocol of an auto-closing value")
+    dispose_suite(ck, l, t, awaits, at)?
+    last := ck.cleanups.len() - 1
+    ck.cleanups[last] = true
+    .Ok(())
+
+# That `t` has the std trait `name`, for a row that its implementation fixes.
+fn goal(ck: &mut Ck, t: u32, name: string) -> TraitRef:
+    row := ck.infer.fresh(&mut ck.names.pool, GENERAL)
+    args := ck.names.pool.list(&[row])
+    TraitRef { trait_: ck.names.item("std.ops", name), self_ty: t, args }
+
+# The method `dispose` of the std trait `name` for a value of the solved
+# type `t`. The trait's row argument is what its implementation fixes.
+fn disposal(ck: &mut Ck, t: u32, name: string) -> Result[Member, Declined]:
+    asked := goal(ck, t, name)
+    let (trait_, args) = (asked.trait_, asked.args)
+    p := prove(ck, asked)?
+    row := ck.names.pool.list_at(args, 0)
+    .Ok(
+        Member {
+            def: ck.names.child(trait_, MEMBER, "dispose"),
+            owner: trait_,
+            owner_args: [ck.infer.resolve(&mut ck.names.pool, row)],
+            through: .Some(Through { self_ty: t, choice: p.choice._0, value: p.choice._1 }),
+        },
+    )
+
+# Registers the suite that disposes local `l` of type `t0` at `s`: one call
+# of `dispose` on the local's own place, or on the reference that it holds
+# (`flow.using.place.v2`, `flow.using.reference.v2`).
+fn dispose_suite(ck: &mut Ck, l: u32, t0: u32, awaits: bool, s: usize) -> Result[void, Declined]:
+    t := ck.infer.resolve(&mut ck.names.pool, t0)
+    name := if awaits: "AsyncDisposable" else: "Disposable"
+    let of = t
+    let held: (bool, bool)? = .None
+    match ck.names.pool.get(t):
+        .Ref(inner, mutable, counted) =>
+            of = ck.infer.resolve(&mut ck.names.pool, inner)
+            held = .Some((mutable, counted))
+        _ => pass
+    by_value := ck.names.pool.trait_value(of).is_some()
+    m := if by_value:
+        # Of the trait value's traits, only the protocol's method is meant.
+        found := dyn_method(ck, of, t, ck.names.sym("dispose"))?
+        if found.owner != ck.names.item("std.ops", name):
+            return .Err("disposal of a trait value")
+        found
+    else:
+        disposal(ck, of, name)?
+    if held.is_some_and(fn(h): !h._0):
+        return .Err("disposal through a shared reference")
+    at := ck.src.child(s, BINDING_PATTERN).unwrap_or(s)
+    block := ck.b.open_block()
+    recv := match held:
+        .Some((_, counted)) =>
+            v := ck.b.get(l, READ_USE, t, ck.syn(s))
+            if by_value:
+                ck.deref(v, t, ck.syn(s))._0
+            else:
+                to := ck.names.pool.reference(of, true, counted)
+                ck.retype(v, to, ck.syn(at))
+        .None => ck.make_ref(&Spot { root: .Local(l), path: [], ty: t }, true, false, ck.syn(s))
+    let .Some(item) = ck.m.u.item(m.def) else:
+        return .Err("callee")
+    let .Method(_, sig, _, _) = &item.data else:
+        return .Err("callee")
+    if sig.suspends:
+        bang_context(ck)?
+    call_needs(ck, &m, &sig.generics, &[], sig.row)?
+    let .Some(by) = &m.through else:
+        return .Err("callee")
+    callee := Callee.TraitMethod(
+        m.owner,
+        m.def,
+        by.self_ty,
+        ck.names.pool.list(&m.owner_args),
+        by.choice,
+        by.value,
+    )
+    let none: Providers = .None
+    refs := [recv]
+    v := ck.b.call(&callee, &refs, &none, VOID, ck.syn(s))
+    if sig.suspends:
+        ck.b.body.tags[usize(v)] = AWAIT
+    ck.lend(sig, &refs, v)
+    suite := ck.b.close_block(block, NONE, VOID, ck.syn(s))
+    ck.b.defer(suite, ck.syn(s))
+    .Ok(())
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.check.alone.{checked_after, functions}
+    use pkg.tir.tag.{CALL, DEFER, SCOPE}
+    use pkg.tir.verify.verify_checked
+
+    # The protocols and `defer` of `lib/std/ops.hd`.
+    fn ops() -> string:
+        "pub trait Disposable[$ R = $()]:\n    fn dispose(&mut self) -> void $ R\n\npub trait AsyncDisposable[$ R = $()]:\n    fn dispose!(&mut self) -> void $ R\n\npub trait AutoClosing:\n    pass\n\npub struct Guard:\n    n: i32\n\nimpl AutoClosing for Guard\n\nimpl Disposable for Guard:\n    fn dispose(&mut self) -> void: pass\n\n@auto_closing\npub fn guard(n: i32) -> Guard: Guard { n }\n\npub struct Slow:\n    n: i32\n\nimpl AutoClosing for Slow\n\nimpl AsyncDisposable for Slow:\n    fn dispose!(&mut self) -> void: pass\n\n@auto_closing\npub fn slow(n: i32) -> Slow: Slow { n }\n"
+
+    # Types of either protocol, of both and of neither.
+    fn head() -> string:
+        "use std.ops.{Disposable, AsyncDisposable, guard, slow}\n\npub struct File:\n    pub n: i32\n\nimpl File:\n    pub fn touch(&mut self) -> void: pass\n\nimpl Disposable for File:\n    fn dispose(&mut self) -> void: pass\n\npub struct Conn:\n    pub n: i32\n\nimpl AsyncDisposable for Conn:\n    fn dispose!(&mut self) -> void: pass\n\npub struct Both:\n    pub n: i32\n\nimpl Disposable for Both:\n    fn dispose(&mut self) -> void: pass\n\nimpl AsyncDisposable for Both:\n    fn dispose!(&mut self) -> void: pass\n\npub struct Plain:\n    pub n: i32\n\npub fn open() -> File: File { n: 1 }\n\n"
+
+    # The scopes, registrations and calls of the last function of `source`, in
+    # the order of its instructions, or why it is declined. The verifier takes
+    # the body.
+    fn shape(source: string) -> string:
+        let (all, _) = checked_after([("std.ops", ops())], "${head()}$source")
+        bodies := functions(all)
+        match &bodies[bodies.len() - 1].body:
+            .Ok(b) =>
+                broken := [for e in &verify_checked(b) => (*e).what]
+                assert_equal(broken, [], reason=source)
+                let mut out: List[string] = []
+                for t in &b.tags:
+                    if *t == SCOPE:
+                        out.push("scope")
+                    else if *t == DEFER:
+                        out.push("defer")
+                    else if *t == AWAIT:
+                        out.push("await")
+                    else if *t == CALL:
+                        out.push("call")
+                out.join(" ")
+            .Err(why) => "declined: $why"
+
+    fn says(rows: List[(string, string)]) -> void:
+        for (source, want) in rows:
+            assert_equal(shape(source), want, reason=source)
+
+    # Why each source is declined: every row that says otherwise is listed.
+    fn refused(rows: List[(string, string)]) -> void:
+        let mut wrong: List[string] = []
+        for (source, want) in rows:
+            found := shape(source)
+            if found != "declined: $want":
+                wrong.push("$source  $found, not $want")
+        assert_equal(wrong.join("\n"), "")
+
+    it("registers the disposal of a `using` binding at its statement"):
+        says(
+            [
+                # `flow.using.register.split`, `flow.using.forms.split`.
+                ("fn f() -> void:\n    using a = open()\n", "call call defer scope"),
+                ("fn f() -> void:\n    using a: File = open()\n", "call call defer scope"),
+                # The value of the block is made before its suites run.
+                ("fn f() -> i32:\n    using a = open()\n    a.n\n", "call call defer scope"),
+                # `flow.using.order.v2`: one scope holds every suite.
+                (
+                    "fn f() -> void:\n    using a = open()\n    using b = open()\n",
+                    "call call defer call call defer scope",
+                ),
+                # `flow.using.loop.v2`: the body of a loop is a scope.
+                (
+                    "fn f() -> void:\n    while true:\n        using a = open()\n",
+                    "call call defer scope",
+                ),
+                # A block that registers nothing is no scope.
+                ("fn f() -> i32:\n    a := open()\n    a.n\n", "call"),
+            ],
+        )
+
+    it("disposes by the protocol that the statement names"):
+        says(
+            [
+                # `flow.using.protocol.required-row`: the spelling selects.
+                ("fn f!() -> void:\n    using! a = Conn { n: 1 }\n", "await defer scope"),
+                ("fn f!() -> void:\n    using! a = Both { n: 1 }\n", "await defer scope"),
+                ("fn f!() -> void:\n    using a = Both { n: 1 }\n", "call defer scope"),
+                # `flow.using.reference.v2`: what the reference names.
+                ("fn f(x: &mut File) -> void:\n    using a = x\n", "call defer scope"),
+            ],
+        )
+        refused(
+            [
+                ("fn f() -> void:\n    using a = Plain { n: 1 }\n", "goal with no one proof"),
+                ("fn f() -> void:\n    using a = Conn { n: 1 }\n", "goal with no one proof"),
+                ("fn f!() -> void:\n    using! a = open()\n", "goal with no one proof"),
+                # `flow.using.reference.read-only.v2`.
+                (
+                    "fn f(x: &File) -> void:\n    using a = x\n",
+                    "disposal through a shared reference",
+                ),
+                # `flow.using.async.driver`.
+                (
+                    "fn f() -> void:\n    using! a = Conn { n: 1 }\n",
+                    "bang call outside a suspending function",
+                ),
+            ],
+        )
+
+    it("keeps a `using` binding as it is"):
+        refused(
+            [
+                # `flow.using.binding.v2`, `flow.using.place.v2`.
+                (
+                    "fn f() -> void:\n    using a = open()\n    a = open()\n",
+                    "assignment to a constant binding",
+                ),
+                ("fn f() -> void:\n    using a = open()\n    a.touch()\n", "receiver not writable"),
+                # `flow.using.scopes.v2`: only its own suite holds the name.
+                (
+                    "fn f() -> i32:\n    if true:\n        using a = open()\n    a.n\n",
+                    "member of a type",
+                ),
+            ],
+        )
+
+    it("registers what an auto-closing call gives, in the block of its statement"):
+        says(
+            [
+                # `flow.auto-closing.statement`, `flow.auto-closing.order`.
+                ("fn f() -> void:\n    guard(1)\n", "call call defer scope"),
+                ("fn f() -> void:\n    (guard(1))\n", "call call defer scope"),
+                (
+                    "fn f() -> void:\n    using a = open()\n    guard(1)\n",
+                    "call call defer call call defer scope",
+                ),
+                ("fn f() -> i32:\n    guard(1)\n    2\n", "call call defer scope"),
+                ("fn f(c: bool) -> void:\n    if c:\n        guard(1)\n", "call call defer scope"),
+                # `flow.auto-closing.cleanup`: the protocol its type has.
+                ("fn f!() -> void:\n    slow(1)\n", "call await defer scope"),
+            ],
+        )
+        refused(
+            [
+                # `flow.auto-closing.call-value`, `flow.auto-closing.binding`.
+                ("fn f() -> void:\n    a := guard(1)\n", "call of an auto-closing function"),
+                ("fn f() -> void:\n    _ := guard(1)\n", "call of an auto-closing function"),
+                ("fn f() -> void:\n    using a = guard(1)\n", "call of an auto-closing function"),
+                ("fn f() -> i32:\n    guard(1).n\n", "call of an auto-closing function"),
+                ("fn f() -> void:\n    slow(1)\n", "bang call outside a suspending function"),
+            ],
+        )

@@ -1,0 +1,83 @@
+## The annotation facts proven in one body at one parameter context: a port
+## of `Cx::fact_proof` of `hd_mono`.
+use pkg.mono.cx.Cx
+use pkg.mono.env.{BodyRef, ProgramEnv}
+use pkg.mono.origins.{
+    Item,
+    Origin,
+    Sources,
+    UNKNOWN,
+    factory_calls,
+    prepare_sources,
+    starts_fact_list,
+}
+use pkg.tir.body.Body
+use pkg.types.pool.Pool
+
+# The metadata factories' bodies, asked of the program.
+struct Factories:
+    env: *dyn ProgramEnv
+
+impl Sources for Factories:
+    fn fact_source(&mut self, pool: &mut Pool, item: Item) -> Body?:
+        self.env.fact_source(pool, item)
+
+## The facts of each value of `b` when its parameters carry `context`;
+## empty when collection proves none, or `b` has nothing to start from.
+## `concrete` names the exact dynamic types a fold proved for some values
+## before it lowered them, kept beside the ordinary proofs. Cost: one proof
+## per distinct body and context.
+pub fn fact_proof(
+    cx: &mut Cx,
+    b: BodyRef,
+    context: Origin,
+    concrete: &List[(u32, u32)],
+) -> *List[Origin]:
+    if !cx.proves_facts:
+        return cx.no_facts
+    key := (b.id, context)
+    match cx.fact_proofs.get(&key):
+        .Some(hit) => return *hit
+        .None => pass
+    body := b.body
+    params := cx.fact_origins.fields(context)
+    let mut factories = Factories { env: cx.env }
+    prepare_sources(
+        &mut cx.fact_origins,
+        cx.pool,
+        cx.paths,
+        &mut cx.canons,
+        &cx.factory_shape,
+        &mut cx.fact_sources,
+        &mut factories,
+        body,
+        fn(_b): pass,
+        cx.wasm64,
+    )
+    let starts = !concrete.is_empty() || params.any(fn(p): *p != UNKNOWN)
+    starts = starts || starts_fact_list(body, &cx.shape)
+    if !starts:
+        for call in factory_calls(body):
+            if cx.fact_sources.get(&call).copied().unwrap_or(UNKNOWN) != UNKNOWN:
+                starts = true
+                break
+    let mut values: List[Origin] = []
+    if starts:
+        env := cx.env
+        let ops: (fn(u32) -> string?)? = .Some(fn(d): env.intrinsic(d))
+        values = cx.fact_origins.analyze(
+            cx.pool,
+            cx.paths,
+            &mut cx.canons,
+            &cx.shape,
+            body,
+            &params,
+            &cx.fact_sources,
+            &ops,
+            cx.wasm64,
+        )
+    for (value, ty) in concrete:
+        values[usize(value)] = cx.fact_origins.dynamic(cx.pool, cx.paths, &mut cx.canons, ty)
+    found := box(values)
+    cx.fact_proofs[key] = found
+    found

@@ -1,0 +1,566 @@
+## Conditional updates and two-way values as selects, on owned TIR, after
+## the bounds proofs: a port of `hd_opt::select`, whose module comment
+## gives the soundness of each form.
+##
+## - `if c: n += k` becomes `n = n + select(c, k, 0)`, where the operator
+##   has a right identity and cannot panic.
+## - `if c: a else: b` of reads of scalar locals becomes `select(c, a, b)`.
+## - `a || r` with a cheap right side that cannot trap becomes the eager
+##   `a | r`, unless a branch tests the operator.
+##
+## LLVM reaches these forms through `SimplifyCFG`'s
+## `FoldTwoEntryPHINode` and `InstCombine`'s `foldSelectIntoOp`.
+##
+## Cost: one pass over the tags, and each arm's members once; then one
+## rebuild of each touched block record and one renumbering. Linear in the
+## body.
+use std.testing.{assert, assert_equal}
+use pkg.opt.prove.facts.prim_op
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    CONST_BIT,
+    L_ASSIGNED,
+    L_MUTATED,
+    L_PARAM,
+    L_READ,
+    READ_COPY,
+    is_const,
+    word,
+}
+use pkg.tir.builder.builder
+use pkg.tir.splice.{push_record, reorder}
+use pkg.tir.tag.{
+    AND,
+    BLOCK,
+    BREAK,
+    COERCE,
+    C_IDENTITY,
+    IF,
+    OR,
+    PRIM,
+    P_ADD,
+    P_AND,
+    P_BIT_AND,
+    P_BIT_OR,
+    P_BIT_XOR,
+    P_EQ,
+    P_GE,
+    P_GT,
+    P_LE,
+    P_LT,
+    P_MAX,
+    P_MIN,
+    P_MUL,
+    P_NE,
+    P_NEG,
+    P_NOT,
+    P_OR,
+    P_SELECT,
+    P_SHL,
+    P_SHR,
+    P_SUB,
+    READ,
+    SCOPE,
+    STORE,
+}
+use pkg.tir.topo.{Topology, topology}
+use pkg.tir.verify.verify_checked
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, I32, STRING, U16, U32, U8, USIZE, VOID, is_integer}
+
+# One `If` to rewrite.
+enum Plan:
+    # The `If` at `at`, whose arm `arm` (the other arm `other`, `NONE` or
+    # an empty block) updates a local with operation `prim`, whose operand
+    # `slot` becomes `select(c, v, e)`, or `select(c, e, v)` when `then` is
+    # false.
+    Update(at: u32, arm: u32, other: u32, prim: u32, slot: usize, then: bool)
+    # The value `If` at `at` whose arms are only reads.
+    Value(at: u32, then: u32, otherwise: u32)
+    # The `||` or `&&` at `at` whose right side, block `rhs`, runs
+    # unconditionally as the eager `op` of the two `bool`s.
+    Eager(at: u32, rhs: u32, op: u32)
+
+impl Plan:
+    fn site(&self) -> u32:
+        match self:
+            .Update(at, _, _, _, _, _) => at
+            .Value(at, _, _) => at
+            .Eager(at, _, _) => at
+
+## Rewrites `b`'s conditional updates and two-way values as selects;
+## whether it changed anything. `wraps`: integer overflow wraps (the
+## release profile), so `+ - * << >>` qualify. `usize_bits` is the
+## target's address width. An error is a malformed body.
+pub fn run(b: &mut Body, wraps: bool, usize_bits: u32) -> Result[bool, string]:
+    if !b.tags.any(fn(t: &u8) -> bool: *t == IF || *t == OR || *t == AND):
+        return .Ok(false)
+    topo := topology(b)
+    let mut st = Select { topo, wraps, work: b.len() }
+    st.rewrite(b, usize_bits)
+
+struct Select:
+    topo: Topology
+    wraps: bool
+    # Instructions and members looked at: the counted test's work.
+    work: usize
+
+# Whether `ty` is one Wasm value with no count: an integer, a float, a
+# `bool` or a `char`.
+pub fn scalar(ty: u32) -> bool:
+    ty < u32(STRING)
+
+# The local instruction `m` reads, when it is a `Read` of a bare local of
+# a scalar type: no effect, no panic, no count.
+fn local_read(b: &Body, m: u32) -> u32?:
+    i := usize(m)
+    w := b.a[i]
+    if b.tags[i] == READ && w & BARE_LOCAL != 0 && b.b[i] == READ_COPY && scalar(b.ty[i]):
+        return .Some(w & ~BARE_LOCAL)
+    .None
+
+# Whether instruction `m` is an identity coercion of a scalar, which emits
+# nothing, so it runs wherever its operand does.
+fn identity_coerce(b: &Body, m: u32) -> bool:
+    i := usize(m)
+    b.tags[i] == COERCE && b.coercion(i) == C_IDENTITY && scalar(b.ty[i])
+
+# Whether value `r` is a read of `local` among an update arm's reads.
+fn reads_n(b: &Body, members: &List[u32], r: u32, local: u32) -> bool:
+    for k in 0..members.len() - 2:
+        if members[k] == r:
+            return local_read(b, r) == .Some(local)
+    false
+
+# A local with more than one store.
+let MANY: u32 = 0xFFFFFFFE
+
+impl Select:
+    # Which instructions are an `If`'s test: its condition, and through a
+    # `!`, an `||` or `&&` that is one, a block or scope whose value is
+    # one, or a read of a local stored only once, that operator's operand
+    # and right side, the block's tail and break values, or the stored
+    # value. Each instruction is marked once.
+    fn branch_tests(&mut self, b: &Body) -> List[bool]:
+        n := b.len()
+        let mut once: List[u32] = List::filled(b.local_ty.len(), NONE)
+        # The breaks to each block, as a list threaded through `next`.
+        let mut head: List[u32] = List::filled(n, NONE)
+        let mut next: List[u32] = List::filled(n, NONE)
+        let mut pending: List[u32] = []
+        for i in 0..n:
+            tag := b.tags[i]
+            if tag == STORE && b.a[i] & BARE_LOCAL != 0:
+                l := usize(b.a[i] & ~BARE_LOCAL)
+                if l < once.len():
+                    once[l] = if once[l] == NONE: b.b[i] else: MANY
+            else if tag == BREAK:
+                to := usize(b.label_inst.get(usize(b.a[i])).unwrap_or(NONE))
+                if to < n:
+                    next[i] = head[to]
+                    head[to] = word(i)
+            else if tag == IF:
+                pending.push(b.a[i])
+        let mut is_test: List[bool] = List::filled(n, false)
+        while true:
+            let .Some(r) = pending.pop() else:
+                break
+            self.work += 1
+            if is_const(r) || is_test[usize(r)]:
+                continue
+            i := usize(r)
+            is_test[i] = true
+            tag := b.tags[i]
+            if tag == OR || tag == AND:
+                pending.push(b.a[i])
+                pending.push(b.b[i])
+            else if tag == PRIM && b.a[i] == P_NOT:
+                for w in b.record(b.b[i]):
+                    pending.push(w)
+            else if tag == BLOCK:
+                pending.push(b.b[i])
+                let k = head[i]
+                while k != NONE:
+                    self.work += 1
+                    pending.push(b.b[usize(k)])
+                    k = next[usize(k)]
+            else if tag == SCOPE:
+                pending.push(b.a[i])
+            else:
+                match local_read(b, r):
+                    .Some(x) =>
+                        if once[usize(x)] != MANY:
+                            pending.push(once[usize(x)])
+                    .None => pass
+        is_test
+
+    # Whether `blk` is a block no `Break` or `Continue` names.
+    fn plain_block(&self, b: &Body, blk: u32) -> bool:
+        b.tags.get(usize(blk)) == .Some(BLOCK) && self.topo.label_of[usize(blk)] == NONE
+
+    # Whether arm `blk` is absent, or a block with no member, no value and
+    # no label.
+    fn empty(&self, b: &Body, blk: u32) -> bool:
+        (
+            blk == NONE
+            || (
+                self.plain_block(b, blk)
+                && b.record_len(b.a[usize(blk)]) == 0
+                && b.b[usize(blk)] == NONE
+            )
+        )
+
+    # Whether value arm `blk` computes nothing but reads of locals, each
+    # perhaps under an identity coercion, and has a value.
+    fn reads_only(&mut self, b: &Body, blk: u32) -> bool:
+        if !self.plain_block(b, blk) || b.b[usize(blk)] == NONE:
+            return false
+        for m in b.record(b.a[usize(blk)]):
+            self.work += 1
+            if local_read(b, m).is_none() && !identity_coerce(b, m):
+                return false
+        true
+
+    # The plan for `If` `at`, or `.None` where it keeps its branch.
+    fn plan(&mut self, b: &Body, at: u32) -> Plan?:
+        rec := b.b[usize(at)]
+        arms := b.record_len(rec)
+        if arms != 1 && arms != 2:
+            return .None
+        then := b.extra[usize(rec) + 1]
+        otherwise := if arms == 2: b.extra[usize(rec) + 2] else: NONE
+        ty := b.ty[usize(at)]
+        if ty == VOID:
+            on := self.empty(b, otherwise)
+            if !on && !self.empty(b, then):
+                return .None
+            arm := if on: then else: otherwise
+            other := if on: otherwise else: then
+            let (prim, slot) = self.update(b, arm)?
+            return .Some(.Update(at, arm, other, prim, slot, on))
+        if scalar(ty) && self.reads_only(b, then) && self.reads_only(b, otherwise):
+            return .Some(.Value(at, then, otherwise))
+        .None
+
+    # The eager plan for `||` or `&&` `at`: its right side is a plain block
+    # whose value is a `bool` and whose members all may run early.
+    fn eager(&mut self, b: &Body, at: u32) -> Plan?:
+        rhs := b.b[usize(at)]
+        if b.ty[usize(at)] != u32(BOOL) || !self.plain_block(b, rhs) || b.b[usize(rhs)] == NONE:
+            return .None
+        for m in b.record(b.a[usize(rhs)]):
+            self.work += 1
+            if !self.speculable(b, m):
+                return .None
+        .Some(.Eager(at, rhs, if b.tags[usize(at)] == OR: P_OR else: P_AND))
+
+    # Whether member `m` of a right side may run where its operator does
+    # not: it has no effect and never traps. Division, remainder, power and
+    # conversion may trap.
+    fn speculable(&self, b: &Body, m: u32) -> bool:
+        i := usize(m)
+        if !scalar(b.ty[i]):
+            return false
+        if b.tags[i] == READ:
+            return local_read(b, m).is_some()
+        if b.tags[i] != PRIM:
+            return false
+        op := prim_op(b, i)
+        if op == P_ADD || op == P_SUB || op == P_MUL || op == P_SHL || op == P_SHR || op == P_NEG:
+            return self.wraps
+        (
+            op == P_EQ
+            || op == P_NE
+            || op == P_LT
+            || op == P_LE
+            || op == P_GT
+            || op == P_GE
+            || op == P_AND
+            || op == P_OR
+            || op == P_BIT_AND
+            || op == P_BIT_OR
+            || op == P_BIT_XOR
+            || op == P_NOT
+            || op == P_MIN
+            || op == P_MAX
+            || op == P_SELECT
+        )
+
+    # Update arm `arm`'s operation and the operand slot of its `v`, when
+    # the arm is reads of locals, then `p = op(n, v)` (or `op(v, n)` for a
+    # commutative `op`), then `Store [n] p`, for an integer local `n` that
+    # lives in Wasm locals.
+    fn update(&mut self, b: &Body, arm: u32) -> (u32, usize)?:
+        if !self.plain_block(b, arm) || b.b[usize(arm)] != NONE:
+            return .None
+        members := b.record(b.a[usize(arm)])
+        if members.len() < 2:
+            return .None
+        self.work += members.len()
+        store := usize(members[members.len() - 1])
+        p := members[members.len() - 2]
+        at := usize(p)
+        w := b.a[store]
+        if b.tags[store] != STORE || w & BARE_LOCAL == 0 || b.b[store] != p || b.tags[at] != PRIM:
+            return .None
+        for k in 0..members.len() - 2:
+            if local_read(b, members[k]).is_none():
+                return .None
+        local := w & ~BARE_LOCAL
+        ty := b.local_ty[usize(local)]
+        op := prim_op(b, at)
+        checked := op == P_ADD || op == P_SUB || op == P_MUL || op == P_SHL || op == P_SHR
+        if !checked && op != P_BIT_AND && op != P_BIT_OR && op != P_BIT_XOR:
+            return .None
+        operands := b.record(b.b[at])
+        if operands.len() != 2:
+            return .None
+        let slot: usize = 1
+        if !reads_n(b, &members, operands[0], local):
+            ordered := op == P_SUB || op == P_SHL || op == P_SHR
+            if ordered || !reads_n(b, &members, operands[1], local):
+                return .None
+            slot = 0
+        int := scalar(ty) && is_integer(u8(ty))
+        fits := int && b.ty[at] == ty && (self.wraps || !checked)
+        if fits && self.in_wasm_locals(b, arm, local): .Some((p, slot)) else: .None
+
+    # Whether `local`, in the sub-body of `at`, lives in Wasm locals: it
+    # has no storage row (`Body.storage`, sorted).
+    fn in_wasm_locals(&self, b: &Body, at: u32, local: u32) -> bool:
+        sub := self.topo.sub[usize(at)]
+        k := b.storage.partition_point(
+            fn(r: &(u32, u32, u8)) -> bool: r._0 < sub || (r._0 == sub && r._1 < local)
+        )
+        k == b.storage.len() || b.storage[k]._0 != sub || b.storage[k]._1 != local
+
+    # Plans every rewrite, then applies them: the arms' members move to
+    # the `If`'s block where the arm stood; an update gains its `select`
+    # before its operation and loses its `If`; a value `If` becomes its
+    # `select`. One record for each touched block, then one renumbering.
+    fn rewrite(&mut self, b: &mut Body, usize_bits: u32) -> Result[bool, string]:
+        n := b.len()
+        is_test := self.branch_tests(b)
+        let mut plans: List[Plan] = []
+        for i in 0..n:
+            tag := b.tags[i]
+            found := if tag == IF:
+                self.plan(b, word(i))
+            else if (tag == OR || tag == AND) && !is_test[i]:
+                self.eager(b, word(i))
+            else:
+                .None
+            match found:
+                .Some(p) => plans.push(p)
+                .None => pass
+        if plans.is_empty():
+            return .Ok(false)
+        let mut dead: List[bool] = List::filled(n, false)
+        # Each moved arm: its members, in order, standing in its place.
+        let mut spliced: Map[u32, List[u32]] = {}
+        # Each new `select`, by the operation it stands before.
+        let mut before: List[(u32, u32)] = []
+        let mut touched: List[u32] = List::with_capacity(plans.len())
+        for p in &plans:
+            match p:
+                .Update(at, arm, other, prim, slot, then) =>
+                    c := b.a[usize(at)]
+                    ty := b.ty[usize(prim)]
+                    let mut now = b.record(b.b[usize(prim)])
+                    v := now[slot]
+                    e := identity(b, ty, prim_op(b, usize(prim)), usize_bits)
+                    args := if then: [c, v, e] else: [c, e, v]
+                    select := push_prim(b, P_SELECT, &args, ty, prim)
+                    now[slot] = select
+                    b.b[usize(prim)] = push_record(b, &now)
+                    let mut list: List[u32] = []
+                    for m in b.record(b.a[usize(arm)]):
+                        if m == prim:
+                            list.push(select)
+                        list.push(m)
+                    spliced[arm] = list
+                    before.push((prim, select))
+                    dead[usize(at)] = true
+                    dead[usize(arm)] = true
+                    if other != NONE:
+                        dead[usize(other)] = true
+                .Value(at, then, otherwise) =>
+                    args := [b.a[usize(at)], b.b[usize(then)], b.b[usize(otherwise)]]
+                    for arm in [then, otherwise]:
+                        spliced[arm] = b.record(b.a[usize(arm)])
+                        dead[usize(arm)] = true
+                    b.tags[usize(at)] = PRIM
+                    b.a[usize(at)] = P_SELECT
+                    b.b[usize(at)] = push_record(b, &args)
+                .Eager(at, rhs, op) =>
+                    args := [b.a[usize(at)], b.b[usize(rhs)]]
+                    spliced[rhs] = b.record(b.a[usize(rhs)])
+                    dead[usize(rhs)] = true
+                    b.tags[usize(at)] = PRIM
+                    b.a[usize(at)] = op
+                    b.b[usize(at)] = push_record(b, &args)
+            touched.push(self.topo.blk[usize(p.site())])
+        touched.sort()
+        touched.dedup()
+        for blk in &touched:
+            members := b.record(b.a[usize(*blk)])
+            self.work += members.len()
+            let mut list: List[u32] = List::with_capacity(members.len())
+            for m in &members:
+                match spliced.get(m):
+                    .Some(moved) => list.extend(moved.clone())
+                    .None =>
+                        if !dead[usize(*m)]:
+                            list.push(*m)
+            b.a[usize(*blk)] = push_record(b, &list)
+        # The column order: each kept instruction where it was, each new
+        # `select` just before its operation, which follows the reads.
+        before.sort()
+        let mut order: List[u32] = List::with_capacity(b.len())
+        let k: usize = 0
+        for i in 0..n:
+            while k < before.len() && usize(before[k]._0) == i:
+                order.push(before[k]._1)
+                k += 1
+            if !dead[i]:
+                order.push(word(i))
+        _ := reorder(b, &order)?
+        .Ok(true)
+
+## Appends a new `Prim op` of `args` of type `ty`, at the source position
+## of instruction `like`: its number.
+pub fn push_prim(b: &mut Body, op: u32, args: &List[u32], ty: u32, like: u32) -> u32:
+    rec := push_record(b, args)
+    at := word(b.len())
+    b.tags.push(PRIM)
+    b.a.push(op)
+    b.b.push(rec)
+    b.ty.push(ty)
+    b.syn.push(b.syn[usize(like)])
+    if !b.anchors.is_empty():
+        b.anchors.push(b.anchors[usize(like)])
+    at
+
+## The largest `usize` of a target whose addresses have `bits` bits.
+pub fn usize_max(bits: u32) -> u64:
+    if bits == 32: 0xFFFFFFFF else: 0xFFFFFFFFFFFFFFFF
+
+# The right identity of `op` on integer type `ty`, as a constant: 1 for
+# `*`, all ones for `&` (sign-extended for a signed type, as the backend
+# keeps a narrow value), else 0.
+fn identity(b: &mut Body, ty: u32, op: u32, usize_bits: u32) -> u32:
+    let bits: u64 = 0
+    if op == P_MUL:
+        bits = 1
+    else if op == P_BIT_AND:
+        bits = if ty == u32(U8):
+            0xFF
+        else if ty == u32(U16):
+            0xFFFF
+        else if ty == u32(U32):
+            0xFFFFFFFF
+        else if ty == u32(USIZE):
+            usize_max(usize_bits)
+        else:
+            0xFFFFFFFFFFFFFFFF
+    b.consts.push((ty, bits))
+    word(b.consts.len() - 1) | CONST_BIT
+
+# `k` statements `if c: n = n op 1` over one `i32` local `n` and one
+# `bool` parameter `c`, then `n`.
+fn updates(k: usize, op: u32) -> Body:
+    i32_ := u32(I32)
+    let mut b = builder(3, 0)
+    c := b.local(u32(BOOL), 0, L_READ | L_PARAM, 1)
+    n := b.local(i32_, 1, L_READ | L_ASSIGNED | L_MUTATED, 1)
+    root := b.open_block()
+    zero := b.const_value(i32_, 0)
+    b.set(n, zero, 1)
+    for _ in 0..k:
+        test := b.get(c, READ_COPY, u32(BOOL), 1)
+        ab := b.open_block()
+        old := b.get(n, READ_COPY, i32_, 1)
+        one := b.const_value(i32_, 1)
+        new := b.prim(op, &[old, one], i32_, 1)
+        b.set(n, new, 1)
+        arm := b.close_block(ab, NONE, VOID, 1)
+        arms := b.record(&[arm])
+        _ := b.emit(IF, test, arms, VOID, 1)
+    value := b.get(n, READ_COPY, i32_, 1)
+    r := b.close_block(root, value, i32_, 1)
+    b.finish(r, &[], &[]).unwrap()
+
+fn tagged(b: &Body, tag: u8) -> usize:
+    b.tags.filter(fn(t: &u8) -> bool: *t == tag).len()
+
+fn selects(b: &Body) -> usize:
+    [for i in 0..b.len() if b.tags[i] == PRIM && b.a[i] == P_SELECT => i].len()
+
+# `k` statements `n = n || m op 1` over a `bool` local `n` and an `i32`
+# parameter `m`, then `n`.
+fn ors(k: usize, op: u32) -> Body:
+    i32_ := u32(I32)
+    let mut b = builder(3, 0)
+    m := b.local(i32_, 0, L_READ | L_PARAM, 1)
+    n := b.local(u32(BOOL), 1, L_READ | L_ASSIGNED | L_MUTATED, 1)
+    root := b.open_block()
+    no := b.const_value(u32(BOOL), 0)
+    b.set(n, no, 1)
+    for _ in 0..k:
+        left := b.get(n, READ_COPY, u32(BOOL), 1)
+        rb := b.open_block()
+        value := b.get(m, READ_COPY, i32_, 1)
+        one := b.const_value(i32_, 1)
+        let test = b.prim(op, &[value, one], if op == P_GT: u32(BOOL) else: i32_, 1)
+        if op != P_GT:
+            test = b.prim(P_GT, &[test, one], u32(BOOL), 1)
+        rhs := b.close_block(rb, test, u32(BOOL), 1)
+        both := b.emit(OR, left, rhs, u32(BOOL), 1)
+        b.set(n, both, 1)
+    value := b.get(n, READ_COPY, u32(BOOL), 1)
+    r := b.close_block(root, value, u32(BOOL), 1)
+    b.finish(r, &[], &[]).unwrap()
+
+# The work of the pass on `k` updates.
+fn work_of(k: usize) -> usize:
+    let mut b = updates(k, P_ADD)
+    let mut st = Select { topo: topology(&b), wraps: true, work: b.len() }
+    assert_equal(st.rewrite(&mut b, 32), .Ok(true))
+    assert_equal(selects(&b), k)
+    st.work
+
+tests:
+    it("makes every update a select, and the work is linear"):
+        small := work_of(100)
+        large := work_of(1000)
+        assert(small > 0 && large <= 11 * small && large >= 9 * small)
+        let mut b = updates(100, P_ADD)
+        assert_equal(run(&mut b, true, 32), .Ok(true))
+        assert_equal(tagged(&b, IF), 0)
+        assert_equal(verify_checked(&b).len(), 0)
+        # Each update's operand is its select, whose identity is a 0.
+        for i in 0..b.len():
+            if b.tags[i] == PRIM && b.a[i] == P_ADD:
+                rhs := usize(b.record(b.b[i])[1])
+                assert_equal(b.a[rhs], P_SELECT)
+                assert_equal(b.const_of(b.record(b.b[rhs])[2]), .Some((u32(I32), 0)))
+
+    it("keeps the branch of a checked add but not of an or"):
+        let mut add = updates(3, P_ADD)
+        assert_equal(run(&mut add, false, 32), .Ok(false))
+        assert_equal(tagged(&add, IF), 3)
+        let mut or = updates(3, P_BIT_OR)
+        assert_equal(run(&mut or, false, 32), .Ok(true))
+        assert_equal(tagged(&or, IF), 0)
+        assert_equal(selects(&or), 3)
+
+    it("runs a cheap right side eagerly unless it may trap"):
+        let mut b = ors(3, P_GT)
+        assert_equal(run(&mut b, false, 32), .Ok(true))
+        assert_equal(tagged(&b, OR), 0)
+        assert_equal(verify_checked(&b).len(), 0)
+        # A checked add may panic, where a wrapping one may not.
+        let mut add = ors(3, P_ADD)
+        assert_equal(run(&mut add, false, 32), .Ok(false))
+        assert_equal(run(&mut add, true, 32), .Ok(true))

@@ -1,0 +1,364 @@
+## Whether one call takes a prepared copy, and how its parameters bind: the
+## half of `inline_round` in `hd_opt::inline` after the callee's copy is
+## known. The copy is priced as this site's arguments simplify it, as
+## LLVM's `CallAnalyzer` prices a callee.
+use std.collections.Set
+use pkg.hash.xxh3.Hash128
+use pkg.inline.args.{
+    Origin,
+    captured_read_args,
+    fresh_writer_args,
+    reference_read_args,
+    weakened_read_args,
+    writer_arguments,
+    writer_origins,
+    writer_uses,
+}
+use pkg.inline.calls.{Site, loan_sites}
+use pkg.inline.callee.is_scalar
+use pkg.inline.policy.{CALL_PENALTY, Key, Policy}
+use pkg.inline.price.{RowCost, SlotArgs, cold_rows, slot_params}
+use pkg.inline.program.{Hashed, Hint}
+use pkg.inline.substitute.{
+    ArgConstant,
+    SlotField,
+    lent_producers,
+    site_constants,
+    slot_arguments,
+    slot_fields,
+    substitute_constants,
+    substitute_fields,
+}
+use pkg.mono.folds.{collapse, fold}
+use pkg.opt.known_variant.arguments.{Arguments, arguments}
+use pkg.opt.known_variant.run.run_given
+use pkg.opt.known_variant.walk.Given
+use pkg.opt.static_data.statics.{Statics, statics}
+use pkg.own.promote.{Census, census}
+use pkg.own.writes.Writes
+use pkg.tir.body.{Body, KIND_INIT, Callee}
+use pkg.tir.stores.{FieldStores, field_stores_for_lends}
+use pkg.tir.topo.topology
+use pkg.types.intern.NONE
+use pkg.types.pool.{NEVER, Pool}
+
+# Which rows of the caller write, and the uses of its references.
+struct Effects:
+    writes: Writes
+    census: Census
+
+## The caller's analyses, each built on first use in a round, as LLVM's
+## analysis manager does. A list with no row is one not built yet.
+pub struct Facts:
+    pub loop_of: List[u32] = []
+    pub sub: List[u32] = []
+    cold: List[bool] = []
+    effects: Effects? = .None
+    loans: List[bool] = []
+    origins: List[Origin?]? = .None
+    uses: List[u32]? = .None
+    lends: FieldStores? = .None
+    # The variants the caller's arguments give.
+    arguments: Arguments? = .None
+    # Built-once data the caller reads, for forwarders' loans.
+    statics: Statics? = .None
+
+pub fn facts() -> Facts:
+    Facts {}
+
+impl Facts:
+    pub fn need_loops(&mut self, b: &Body) -> void:
+        if self.loop_of.is_empty():
+            t := topology(b)
+            self.loop_of = t.loop_of.clone()
+            self.sub = t.sub.clone()
+
+    fn need_effects[C < RowCost](&mut self, p: &Policy[C], b: &Body) -> void:
+        if self.effects.is_none():
+            self.effects = .Some(Effects { writes: p.passes.writes(b), census: census(b) })
+
+## A call a round asks a copy for.
+pub struct Asking:
+    pub call: usize
+    pub key: Key
+    pub hint: Hint
+    pub in_loop: bool
+    ## A lifted function's captures, and whether the call runs one.
+    pub environment: List[(u32, u32)]
+    pub lifted: bool
+    ## Whether the call passes a closure value its copy reads captures from.
+    pub callee: bool
+
+## A call that takes its copy.
+pub struct Chosen:
+    pub site: Site
+    pub hash: Hash128
+    ## Whether the copy writes a scalar through a reference the caller
+    ## knows, which may expose facts for another call.
+    pub writer: bool
+
+# How a copy binds its parameters.
+struct Binding:
+    by_value: u64
+    by_ref: u64
+
+## Simplifies `copy` under what a call gives its parameters:
+## constants replace their reads, scalar replacement lets the copy's own
+## bindings reach them, the variants passed decide its tag tests, and the
+## folder sweeps what that leaves. False where a pass refuses the copy.
+##
+## Cost: linear in the copy, once per site with a known argument.
+pub fn simplify_given[C < RowCost](
+    p: &Policy[C],
+    pool: *mut Pool,
+    copy: &mut Body,
+    given: &List[Given],
+    constants: &List[ArgConstant],
+    fields: &List[SlotField],
+    lent: u64,
+) -> bool:
+    let changed = substitute_constants(copy, constants, fn(t: u32) -> bool: is_scalar(pool, t)) != 0
+    if !given.is_empty() || !fields.is_empty():
+        p.passes.clean_copy(pool, copy)
+    if !fields.is_empty():
+        slots := slot_params(copy, lent)
+        found := substitute_fields(copy, fields, &slots, fn(t: u32) -> bool: is_scalar(pool, t))
+        changed = changed || found != 0
+    if !given.is_empty():
+        env := p.env
+        decided := run_given(
+            copy,
+            fn(callee: &Callee) -> bool: env.call_may_write(callee),
+            given,
+            if env.wasm64(): 64 else: 32
+        )
+        changed = changed || decided
+    if changed:
+        match fold(copy, fn(_t): .None, true, p.env.wasm64()):
+            .Some(folded) => *copy = folded
+            .None => pass
+    # Generic copies keep their joins until the site's facts have had their
+    # chance to remove them: thread only the surviving exits.
+    p.passes.thread_copy(pool, copy)
+
+# How call `c` binds an ordinary callee's reference parameters, or `.None`
+# where the call stays. Prefers a reader's referent by value where each
+# argument names a place the copy may read once; a small release reader can
+# otherwise keep the reference itself.
+fn bind_references[C < RowCost](
+    p: &Policy[C],
+    pool: *mut Pool,
+    b: &Body,
+    facts: &mut Facts,
+    a: &Asking,
+    copy: &Body,
+    writer_refs: u64?,
+    borrowed_writer: bool,
+) -> Binding?:
+    c := a.call
+    release := p.env.release()
+    promote := p.by_value(pool, copy)
+    let (whole, counted, rooted) = match &promote:
+        .Some(v) => (v.mask, v.counted, v.rooted)
+        .None => (0u64, 0u64, 0u64)
+    # A referent that holds a `std.rt.Drop` keeps its reference, as a small
+    # release reader may. By value, the passes copy it where something
+    # writes or moves around it: a second owner, dropped at the copy's end
+    # even where a value read from it still lives.
+    kept := whole & rooted
+    mask := whole & ~kept
+    let args: u64 = 0
+    if promote.is_some():
+        facts.need_effects(p, b)
+        writing := p.writes_beyond_cells(pool, copy)
+        match &mut facts.effects:
+            .Some(e) =>
+                args = e.census.inline_args(
+                    b,
+                    &mut e.writes,
+                    c,
+                    counted,
+                    writing,
+                    fn(f: &Callee): p.env.call_may_write(f)
+                )
+            .None => pass
+    else if writer_refs.is_some():
+        if facts.uses.is_none():
+            facts.uses = .Some(writer_uses(b))
+        match &facts.uses:
+            .Some(uses) => args = fresh_writer_args(b, c, uses)
+            .None => pass
+    # `fits` took each argument for one that lends a place no counted
+    # pointer leads to; this site's own arguments decide.
+    lends := p.site_lends(pool, b, c)
+    reads := release && p.read_only_refs(pool, copy, lends)
+    let references: u64 = 0
+    let bindings: u64 = 0
+    if reads:
+        args |= captured_read_args(b, c)
+        references = reference_read_args(b, c)
+        facts.need_effects(p, b)
+        match &facts.effects:
+            .Some(e) =>
+                weakened := weakened_read_args(
+                    b,
+                    c,
+                    fn(b: &Body, i: usize, user: usize) -> bool: e.census.promotable_ref(b, i, user)
+                )
+                bindings = weakened | e.census.lent_shared_args(b, c)
+            .None => pass
+    if promote.is_none():
+        if !release:
+            return .None
+        if reads:
+            let by_ref: u64 = 0
+            for (k, _) in p.reference_params(pool, copy, true).unwrap_or([]):
+                by_ref |= 1u64 << u64(k)
+            return .Some(Binding { by_value: 0, by_ref })
+        if p.read_only_refs(pool, copy, p.assumed_lends()):
+            # It fit only as such a reader.
+            return .None
+        match writer_refs:
+            .Some(refs) =>
+                # A writer does not keep an independent scalar reader from
+                # its by-value binding.
+                let values: u64 = 0
+                match &facts.origins:
+                    .Some(origins) =>
+                        values = p.writer_values(pool, copy, b, c, refs, origins) & args
+                    .None => pass
+                return .Some(Binding { by_value: values, by_ref: refs & ~values })
+            .None => pass
+        if borrowed_writer:
+            # Ordinary owning bindings keep the call's loans.
+            return .Some(Binding { by_value: 0, by_ref: 0 })
+        if b.kind != KIND_INIT:
+            match p.reference_extents(pool, copy, true, .Some((a.key.def, a.key.args))):
+                .Some(e) =>
+                    if e.needs != 0:
+                        if facts.statics.is_none():
+                            facts.statics = .Some(statics(b))
+                        match &mut facts.statics:
+                            .Some(index) =>
+                                if e.needs & ~p.loan_free(pool, b, c, index, true) != 0:
+                                    return .None
+                            .None => pass
+                    return .Some(Binding { by_value: 0, by_ref: e.refs })
+                .None => pass
+        return if a.in_loop: .Some(Binding { by_value: 0, by_ref: 0 }) else: .None
+    if args & mask == mask && kept == 0:
+        return .Some(Binding { by_value: mask, by_ref: 0 })
+    # A Drop owner keeps its address. A shared reader can keep a field's or
+    # call result's evaluated reference when no write lies between its last
+    # read and its return.
+    if !reads:
+        return .None
+    missing := mask & ~(args | references | bindings)
+    if missing != 0:
+        e := p.reference_extents(pool, copy, false, .None)?
+        if missing & ~e.refs != 0 || e.needs != 0:
+            return .None
+    .Some(Binding { by_value: mask & args, by_ref: kept | (mask & ~args & ~bindings) })
+
+## Whether call `a` of `b` takes `made`, its callee's prepared copy. A call
+## refused for its price adds the calls that store what it lends to
+## `pending`: one of them inlining may bring it within its threshold.
+##
+## Cost: the copy and the call's operands a constant number of times, and
+## each analysis of `b` once a round.
+pub fn choose[C < RowCost](
+    p: &Policy[C],
+    pool: *mut Pool,
+    b: &Body,
+    facts: &mut Facts,
+    pending: &mut Set[usize],
+    a: &Asking,
+    made: &Hashed,
+    loops_only: bool,
+) -> Chosen?:
+    c := a.call
+    let mut copy = made.body.clone()
+    single := match a.hint:
+        .Single(_) => true
+        _ => false
+    always := a.hint == .Always
+    release := p.env.release()
+    borrowed_writer := release && p.borrowed_writer(pool, &copy)
+    if !p.bind_call(pool, b, c, &mut copy, true):
+        return .None
+    let mut writer_refs = p.scalar_writer_refs(pool, &copy)
+    match writer_refs:
+        .Some(mask) =>
+            if facts.origins.is_none():
+                facts.origins = .Some(writer_origins(b))
+            match &facts.origins:
+                .Some(origins) if writer_arguments(b, c, mask, origins) => pass
+                _ => writer_refs = .None
+        .None => pass
+    if loops_only && !a.in_loop && !always && writer_refs.is_none():
+        return .None
+    result := p.declared(&a.key, &copy)
+    bound := if a.hint == .Default && p.takes_reference(pool, result, &copy):
+        bind_references(p, pool, b, facts, a, &copy, writer_refs, borrowed_writer)?
+    else:
+        Binding { by_value: 0, by_ref: 0 }
+    if !always && !single:
+        if facts.arguments.is_none():
+            facts.arguments = .Some(arguments(b))
+        given := match &facts.arguments:
+            .Some(known) => known.given(b, c)
+            .None => []
+        constants := site_constants(b, c)
+        lent := slot_arguments(b, c)
+        let mut fields: List[SlotField] = []
+        if lent != 0:
+            if facts.lends.is_none():
+                facts.lends = .Some(field_stores_for_lends(b))
+            match &facts.lends:
+                .Some(lends) => fields = slot_fields(b, c, lends)
+                .None => pass
+        if !given.is_empty() || !constants.is_empty() || !fields.is_empty():
+            if !simplify_given(p, pool, &mut copy, &given, &constants, &fields, lent):
+                return .None
+        slots := slot_params(&copy, lent)
+        facts.need_loops(b)
+        if facts.cold.is_empty():
+            facts.cold = cold_rows(b)
+        let threshold = p.site_threshold(&a.hint, b, c, &facts.loop_of, &facts.cold)
+        # LLVM's `getCallsiteCost` credits the removed instruction and call
+        # penalty. The shared bindings still compute their addresses.
+        if a.hint == .Shared && p.rows.lowers_to_call(b, c):
+            threshold += 1 + CALL_PENALTY
+        small := p.fits_size(pool, &copy, threshold, &SlotArgs { cost: &p.rows, slots })
+        # A copy that is one known value costs nothing.
+        if !small && !(p.env.const_fold() && collapse(&copy, p.env.wasm64()).is_some()):
+            if release && lent != 0:
+                match &facts.lends:
+                    .Some(lends) =>
+                        for row in lent_producers(b, c, lends):
+                            _ := pending.insert(usize(row))
+                    .None => pass
+            return .None
+    if bound.by_value != 0:
+        copy = p.passes.promote(pool, &copy, bound.by_value)
+    # A reference parameter whose argument is a plain place names that
+    # place in the copy, whatever admitted it, so a loop around the call
+    # sees one place (#3018).
+    if facts.loans.is_empty():
+        facts.loans = loan_sites(b)
+    places := p.place_refs(pool, b, c, &copy, &facts.loans) & ~bound.by_value
+    .Some(
+        Chosen {
+            site: Site {
+                call: c,
+                copy,
+                by_value: bound.by_value,
+                by_ref: bound.by_ref | places,
+                places,
+                callee: a.callee,
+                environment: a.environment.clone(),
+            },
+            hash: made.hash,
+            writer: writer_refs.is_some(),
+        },
+    )

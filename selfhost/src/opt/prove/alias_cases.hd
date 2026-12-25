@@ -1,0 +1,534 @@
+## What a write through one pointer leaves true of a load through another.
+## A shared parameter's guarantee covers a scope, not the whole call: a
+## writer the caller could not have aliased keeps it, an unknown one ends
+## it. A port of the tests of `hd_opt::prove`'s parameter aliases.
+use std.testing.{assert, assert_equal}
+use pkg.opt.prove.cx.Cx
+use pkg.opt.prove.facts.facts
+use pkg.opt.prove.load_reuse
+use pkg.opt.prove.loop_loads
+use pkg.tir.body.{
+    Body,
+    Callee,
+    L_CAPTURED,
+    L_CAPTURED_ASSIGNED,
+    L_PARAM,
+    PROJ_DEREF,
+    PROJ_FIELD,
+    Place,
+    Proj,
+    READ_BORROW,
+    READ_COPY,
+    is_const,
+    local_place,
+}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.tag.{
+    BREAK,
+    IF,
+    INTRINSIC,
+    I_STR_EQ,
+    NEW_STRUCT,
+    P_ADD,
+    P_GE,
+    P_LT,
+    READ,
+    REF,
+    SCOPE,
+    STORE,
+}
+use pkg.tir.facts.local_read
+use pkg.tir.topo.{topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, NEVER, VOID}
+use std.mem.swap
+
+let LIST: u32 = 29_000
+let SHARED: u32 = 29_001
+let MUTABLE: u32 = 29_002
+let RAW: u32 = 29_003
+let RECORD: u32 = 29_004
+let ROOM: u32 = 29_005
+let BOXED: u32 = 29_006
+let US: u32 = 8
+
+# A list type with every kind of pointer to it, and a record of a shared
+# reference and a `usize`.
+struct AliasCx:
+    bits: u32
+
+impl Cx for AliasCx:
+    fn usize_bits(&self) -> u32:
+        self.bits
+
+    fn tracked(&self, t: u32) -> bool:
+        t == LIST || t == RAW || t == BOXED
+
+    fn ref_target(&self, t: u32) -> (u32, bool)?:
+        if t == SHARED || t == MUTABLE || t == BOXED:
+            return .Some((LIST, false))
+        if t == RAW: .Some((LIST, true)) else: .None
+
+    fn field(&self, t: u32, k: u32) -> u32?:
+        if t == RECORD:
+            if k == 0:
+                return .Some(SHARED)
+            return if k == 1: .Some(US) else: .None
+        if t != LIST:
+            return .None
+        if k <= 1:
+            return .Some(US)
+        if k == 2:
+            return .Some(u32(BOOL))
+        if k == 3:
+            return .Some(ROOM)
+        if k == 4: .Some(BOXED) else: .None
+
+    fn intrinsic(&self, callee: &Callee) -> string:
+        match callee:
+            .Item(2, _) => "panic"
+            .Item(3, _) => "ptr_write"
+            .Item(4, _) => "ptr_mut"
+            _ => ""
+
+    fn shared_ref(&self, t: u32) -> bool:
+        t == SHARED
+
+    fn mutable_ref(&self, t: u32) -> bool:
+        t == MUTABLE
+
+    fn room_pointer(&self, b: &Body, w: u32) -> bool:
+        v := view(b, w)
+        v.to > v.from && b.extra[v.to - 1] == PROJ_FIELD | 3
+
+    fn call_writes(&self, callee: &Callee) -> bool:
+        match callee:
+            .Item(9, _) => false
+            _ => true
+
+# Who writes: another parameter's `&mut` (`Formal`, which the caller lent
+# apart), a raw pointer, a top-level binding, an unknown call, or a `&mut`
+# a closure may change.
+@derive(Eq, Debug)
+enum Writer:
+    Formal
+    Raw
+    Global
+    Opaque
+    Captured
+
+fn writers() -> List[Writer]:
+    [.Formal, .Raw, .Global, .Opaque, .Captured]
+
+fn call(b: &mut TirBuilder, def: u32, args: &List[u32], ty: u32) -> u32:
+    b.call(&.Item(def, 16), args, &.None, ty, 0)
+
+fn write(b: &mut TirBuilder, kind: &Writer) -> void:
+    let mut place = Place { root: .Global(70, LIST), proj: [.Field(0)] }
+    match kind:
+        .Opaque =>
+            _ := call(b, 90, &[], VOID)
+            return
+        .Global => pass
+        _ =>
+            ty := match kind:
+                .Raw => RAW
+                _ => MUTABLE
+            flags := match kind:
+                .Captured => L_PARAM | L_CAPTURED_ASSIGNED
+                _ => L_PARAM
+            target := b.local(ty, 0, flags, 0)
+            place = Place { root: .Local(target), proj: [.Deref, .Field(0)] }
+    value := b.const_value(US, 7)
+    at := b.place(&place)
+    _ := b.emit(STORE, at, value, VOID, 0)
+
+fn load(b: &mut TirBuilder, l: u32, k: u32, ty: u32) -> u32:
+    at := b.place(&Place { root: .Local(l), proj: [.Deref, .Field(k)] })
+    b.emit(READ, at, READ_COPY, ty, 0)
+
+# The loads of `*xs .k` through a shared reference.
+fn memory_loads(b: &Body, k: u32) -> List[usize]:
+    let mut out: List[usize] = []
+    for i in 0..b.len():
+        if b.tags[i] != READ:
+            continue
+        v := view(b, b.a[i])
+        if v.to - v.from != 2 || b.extra[v.from] != PROJ_DEREF:
+            continue
+        if b.extra[v.from + 1] != PROJ_FIELD | k:
+            continue
+        match v.root:
+            .Local(l) if b.local_ty[usize(l)] == SHARED => out.push(i)
+            _ => pass
+    out
+
+# The loads in a loop that are not of a whole local.
+fn looped(b: &Body) -> usize:
+    topo := topology(b)
+    let n: usize = 0
+    for i in 0..b.len():
+        if b.tags[i] == READ && topo.loop_of[i] != NONE && local_read(b, i).is_none():
+            n += 1
+    n
+
+fn close_root(mut b: TirBuilder, root: usize) -> Body:
+    block := b.close_block(root, NONE, VOID, 0)
+    b.finish(block, &[], &[22]).unwrap()
+
+fn close_loop(b: &mut TirBuilder, label: u32, block: usize) -> void:
+    body := b.close_block(block, NONE, VOID, 0)
+    _ := b.close_loop(label, body, VOID, 0)
+
+# Reuses `b`'s loads; the work it took.
+fn reuse(b: &mut Body) -> usize:
+    work := box(0usize)
+    let mut p = facts(b, box(AliasCx { bits: 32 }), work)
+    done := load_reuse.run(&mut p)
+    swap(b, &mut p.b)
+    assert_equal(done, .Ok(()))
+    *work
+
+# Moves `b`'s invariant loads out of its loops; the work it took.
+fn hoist(b: &mut Body) -> usize:
+    work := box(0usize)
+    let mut p = facts(b, box(AliasCx { bits: 32 }), work)
+    p.count()
+    done := loop_loads.run(&mut p)
+    swap(b, &mut p.b)
+    assert_equal(done, .Ok(()))
+    *work
+
+# `for i in 0..*xs .0: if i >= *xs .0: panic(); *xs .1`, with a write
+# before the loop or first in it.
+fn loop_body(writer: (&Writer)?, before_loop: bool) -> Body:
+    let mut b = builder(1, 0)
+    root := b.open_block()
+    xs := b.local(SHARED, 0, L_PARAM, 0)
+    index := b.local(US, 0, 0, 0)
+    bound := b.local(US, 0, 0, 0)
+    zero := b.const_value(US, 0)
+    one := b.const_value(US, 1)
+    b.set(index, zero, 0)
+    len := load(&mut b, xs, 0, US)
+    b.set(bound, len, 0)
+    match writer:
+        .Some(w) if before_loop => write(&mut b, w)
+        _ => pass
+    label := b.open_loop()
+    block := b.open_block()
+    i := b.get(index, READ_COPY, US, 0)
+    end := b.get(bound, READ_COPY, US, 0)
+    inside := b.prim(P_LT, &[i, end], u32(BOOL), 0)
+    yes := b.open_block()
+    stay := b.close_block(yes, NONE, VOID, 0)
+    no := b.open_block()
+    _ := b.emit(BREAK, label, NONE, NEVER, 0)
+    leave := b.close_block(no, NONE, NEVER, 0)
+    test_arms := b.record(&[stay, leave])
+    _ := b.emit(IF, inside, test_arms, VOID, 0)
+    match writer:
+        .Some(w) if !before_loop => write(&mut b, w)
+        _ => pass
+    j := b.get(index, READ_COPY, US, 0)
+    now := load(&mut b, xs, 0, US)
+    outside := b.prim(P_GE, &[j, now], u32(BOOL), 0)
+    pb := b.open_block()
+    _ := call(&mut b, 2, &[], VOID)
+    fails := b.close_block(pb, NONE, VOID, 0)
+    arms := b.record(&[fails, NONE])
+    _ := b.emit(IF, outside, arms, VOID, 0)
+    _ := load(&mut b, xs, 1, US)
+    before := b.get(index, READ_COPY, US, 0)
+    next := b.prim(P_ADD, &[before, one], US, 0)
+    b.set(index, next, 0)
+    close_loop(&mut b, label, block)
+    close_root(b, root)
+
+# The guards decided once `b`'s loads are out of its loops.
+fn decided(mut b: Body) -> usize:
+    _ := hoist(&mut b)
+    let n: usize = 0
+    for i in 0..b.len():
+        if b.tags[i] == IF && is_const(b.a[i]):
+            n += 1
+    n
+
+# `width` loads after a write, in `depth` nested scopes; each has a write
+# of its own before it when the writer is scoped.
+fn scoped_reads(width: usize, depth: usize, scoped: bool) -> Body:
+    let mut b = builder(1, 0)
+    root := b.open_block()
+    xs := b.local(SHARED, 0, L_PARAM, 0)
+    let writer: Writer = if scoped: .Formal else: .Opaque
+    let mut scopes: List[usize] = []
+    for _ in 0..depth:
+        scopes.push(b.open_block())
+    write(&mut b, &writer)
+    for _ in 0..width:
+        if scoped:
+            write(&mut b, &writer)
+        _ := load(&mut b, xs, 1, US)
+    while true:
+        let .Some(s) = scopes.pop() else:
+            break
+        child := b.close_block(s, NONE, VOID, 0)
+        empty := b.record(&[])
+        _ := b.emit(SCOPE, child, empty, VOID, 0)
+    close_root(b, root)
+
+# A loop that stores one field of each of `width` captured records and
+# reads through the reference the other field holds.
+fn updated_records(width: usize, overwritten: bool, expose: bool, opaque: bool) -> Body:
+    let mut b = builder(1, 0)
+    root := b.open_block()
+    reference := b.local(SHARED, 0, L_PARAM, 0)
+    first := b.get(reference, READ_COPY, SHARED, 0)
+    zero := b.const_value(US, 0)
+    let mut slots: List[u32] = []
+    for _ in 0..width:
+        slot := b.local(RECORD, 0, L_CAPTURED | L_CAPTURED_ASSIGNED, 0)
+        args := b.record(&[first, zero])
+        initial := b.emit(NEW_STRUCT, NONE, args, RECORD, 0)
+        b.set(slot, initial, 0)
+        if expose:
+            address := b.place(&local_place(slot))
+            _ := b.emit(REF, address, 0, MUTABLE, 0)
+        slots.push(slot)
+    label := b.open_loop()
+    block := b.open_block()
+    let (k, stored) = if overwritten: (0u32, first) else: (1u32, zero)
+    for slot in &slots:
+        dest := b.place(&Place { root: .Local(*slot), proj: [.Field(k)] })
+        _ := b.emit(STORE, dest, stored, VOID, 0)
+        source := b.place(&Place { root: .Local(*slot), proj: [.Field(0), .Deref, .Field(1)] })
+        borrowed := b.place(&Place { root: .Local(*slot), proj: [.Field(0), .Deref] })
+        _ := b.emit(REF, borrowed, 0, SHARED, 0)
+        _ := b.emit(READ, source, READ_COPY, US, 0)
+    if opaque:
+        write(&mut b, &.Opaque)
+    close_loop(&mut b, label, block)
+    close_root(b, root)
+
+# A loop of `width` writes through a raw pointer, each before a load of
+# another reference.
+fn pointer_writes(width: usize, indirect: bool, shared: bool) -> Body:
+    let mut b = builder(1, 0)
+    root := b.open_block()
+    xs := b.local(if shared: SHARED else: MUTABLE, 0, L_PARAM, 0)
+    raw := b.local(RAW, 0, L_PARAM, 0)
+    zero := b.const_value(US, 0)
+    label := b.open_loop()
+    block := b.open_block()
+    for _ in 0..width:
+        pointer := b.get(raw, READ_COPY, RAW, 0)
+        if indirect:
+            address := call(&mut b, 4, &[pointer], MUTABLE)
+            dest := b.place(&Place { root: .Value(address), proj: [.Deref, .Field(0)] })
+            _ := b.emit(STORE, dest, zero, VOID, 0)
+        else:
+            _ := call(&mut b, 3, &[pointer, zero], VOID)
+        _ := load(&mut b, xs, 1, US)
+    close_loop(&mut b, label, block)
+    close_root(b, root)
+
+fn borrow(b: &mut TirBuilder, xs: u32) -> void:
+    at := b.place(&Place { root: .Local(xs), proj: [.Deref] })
+    _ := b.emit(READ, at, READ_BORROW, LIST, 0)
+
+# A loop that borrows `*xs` in one arm of an `if`, `width` times.
+fn conditional_borrows(width: usize, across_call: bool, exits: bool, demand: bool) -> Body:
+    let mut b = builder(1, 0)
+    root := b.open_block()
+    xs := b.local(SHARED, 0, L_PARAM, 0)
+    take := b.local(u32(BOOL), 0, L_PARAM, 0)
+    label := b.open_loop()
+    block := b.open_block()
+    cond := b.get(take, READ_COPY, u32(BOOL), 0)
+    yb := b.open_block()
+    for _ in 0..width:
+        borrow(&mut b, xs)
+    if across_call:
+        _ := call(&mut b, 9, &[], VOID)
+    else:
+        first := b.const_str("first")
+        second := b.const_str("second")
+        args := b.record(&[first, second])
+        _ := b.emit(INTRINSIC, I_STR_EQ, args, u32(BOOL), 0)
+    yes := b.close_block(yb, NONE, VOID, 0)
+    nb := b.open_block()
+    if exits:
+        _ := b.emit(BREAK, label, NONE, NEVER, 0)
+    no := b.close_block(nb, NONE, VOID, 0)
+    arms := b.record(&[yes, no])
+    _ := b.emit(IF, cond, arms, VOID, 0)
+    if demand:
+        borrow(&mut b, xs)
+    close_loop(&mut b, label, block)
+    close_root(b, root)
+
+# Hoists that body's borrows and checks how many stay; the work.
+fn borrowed(width: usize, across_call: bool, exits: bool, demand: bool) -> usize:
+    let mut b = conditional_borrows(width, across_call, exits, demand)
+    work := hoist(&mut b)
+    topo := topology(&b)
+    retained := across_call && !exits && !demand
+    let n: usize = 0
+    for i in 0..b.len():
+        if b.tags[i] == READ && b.ty[i] == LIST && local_read(&b, i).is_none():
+            assert_equal(topo.loop_of[i] != NONE, retained)
+            n += 1
+    assert_equal(n, if retained: width else: 1)
+    work
+
+# Reuses the loads of [`scoped_reads`] past scoped writers; the work.
+fn census(width: usize, depth: usize) -> usize:
+    let mut b = scoped_reads(width, depth, true)
+    work := reuse(&mut b)
+    assert_equal(memory_loads(&b, 1).len(), 1)
+    work
+
+tests:
+    it("reuses a shared parameter's load only past a scoped writer"):
+        for w in &writers():
+            let mut b = builder(1, 0)
+            root := b.open_block()
+            xs := b.local(SHARED, 0, L_PARAM, 0)
+            _ := load(&mut b, xs, 1, US)
+            write(&mut b, w)
+            _ := load(&mut b, xs, 1, US)
+            let mut body = close_root(b, root)
+            _ := reuse(&mut body)
+            assert_equal(memory_loads(&body, 1).len(), if *w == Writer.Formal: 1 else: 2)
+
+    it("moves a load out of a loop only past a scoped writer"):
+        for w in &writers():
+            let mut b = loop_body(.Some(w), false)
+            _ := hoist(&mut b)
+            topo := topology(&b)
+            let n: usize = 0
+            for i in &memory_loads(&b, 1):
+                if topo.loop_of[*i] != NONE:
+                    n += 1
+            assert_equal(n, if *w == Writer.Formal: 0 else: 1)
+
+    it("keeps a shared scalar past a counted write only of another type"):
+        # The shared parameter may point at the same object as the box, so
+        # only another scalar type is apart. A second dereference (field 4)
+        # loses that proof, even for a bool store.
+        let cases: List[(List[u32], bool, List[bool])] = [
+            ([2], false, [false, true, false]),
+            ([0], false, [true, false, true]),
+            ([1], false, [true, false, true]),
+            ([4], false, [true, true, true]),
+            ([0, 2], false, [true, true, true]),
+            ([2], true, [true, true, true]),
+        ]
+        for (fields, opaque, expected) in &cases:
+            let mut b = builder(1, 0)
+            root := b.open_block()
+            xs := b.local(SHARED, 0, L_PARAM, 0)
+            target := b.local(BOXED, 0, L_PARAM, 0)
+            label := b.open_loop()
+            block := b.open_block()
+            for k in fields:
+                let mut proj: List[Proj] = [.Deref, .Field(*k)]
+                if *k == 4:
+                    proj.push(.Deref)
+                    proj.push(.Field(2))
+                value := b.const_value(if *k >= 2: u32(BOOL) else: US, 1)
+                at := b.place(&Place { root: .Local(target), proj })
+                _ := b.emit(STORE, at, value, VOID, 0)
+            if opaque:
+                write(&mut b, &.Opaque)
+            _ := load(&mut b, xs, 1, US)
+            _ := load(&mut b, xs, 2, u32(BOOL))
+            _ := load(&mut b, xs, 3, ROOM)
+            close_loop(&mut b, label, block)
+            let mut body = close_root(b, root)
+            _ := hoist(&mut body)
+            topo := topology(&body)
+            for k in 0..3usize:
+                loads := memory_loads(&body, u32(k) + 1)
+                assert_equal(loads.len(), 1)
+                assert_equal(topo.loop_of[loads[0]] != NONE, expected[k])
+
+    it("keeps the bounds guard after an unknown write before the loop"):
+        let unknown: Writer = .Opaque
+        let lent: Writer = .Formal
+        assert_equal(decided(loop_body(.None, true)), 1)
+        assert_equal(decided(loop_body(.Some(&lent), true)), 1)
+        assert_equal(decided(loop_body(.Some(&unknown), true)), 0)
+
+    it("leaves a load in its scope after an unknown writer"):
+        let mut b = scoped_reads(2, 2, false)
+        _ := reuse(&mut b)
+        loads := memory_loads(&b, 1)
+        assert_equal(loads.len(), 1)
+        topo := topology(&b)
+        owner := topo.owner[usize(topo.blk[loads[0]])]
+        assert_equal(b.tags[usize(owner)], SCOPE)
+
+    it("takes the census of scoped writers in linear work"):
+        small := census(100, 20)
+        wide := census(1000, 20)
+        assert(small > 0 && wide <= 11 * small)
+        assert(wide <= census(1000, 2) + 200)
+
+    it("keeps an unexposed sibling reference past a record's update"):
+        let mut b = updated_records(100, false, false, false)
+        small := hoist(&mut b)
+        assert_equal(looped(&b), 0)
+        let mut wide = updated_records(1000, false, false, false)
+        large := hoist(&mut wide)
+        assert_equal(looped(&wide), 0)
+        assert(small > 0 && large <= 11 * small)
+        for (over, expose, opaque) in [
+            (true, false, false),
+            (false, true, false),
+            (false, false, true),
+        ]:
+            let mut c = updated_records(1, over, expose, opaque)
+            _ := hoist(&mut c)
+            assert_equal(looped(&c), 1)
+
+    it("keeps only a shared referent past a typed pointer's write"):
+        for indirect in [false, true]:
+            let mut b = pointer_writes(100, indirect, true)
+            small := hoist(&mut b)
+            assert_equal(looped(&b), 0)
+            let mut wide = pointer_writes(1000, indirect, true)
+            large := hoist(&mut wide)
+            assert_equal(looped(&wide), 0)
+            assert(small > 0 && large <= 11 * small)
+            let mut c = pointer_writes(1, indirect, false)
+            _ := hoist(&mut c)
+            assert_equal(looped(&c), 1)
+
+    it("does not take a conditional borrow across a call"):
+        _ := borrowed(8, false, false, false)
+        for (exits, demand) in [(false, false), (true, false), (false, true)]:
+            small := borrowed(100, true, exits, demand)
+            assert(small > 0 && borrowed(1000, true, exits, demand) <= 11 * small)
+
+    it("moves a scalar out of its inner loop and no further than a call"):
+        let mut b = builder(1, 0)
+        root := b.open_block()
+        xs := b.local(SHARED, 0, L_PARAM, 0)
+        outer := b.open_loop()
+        block := b.open_block()
+        _ := call(&mut b, 9, &[], VOID)
+        inner := b.open_loop()
+        inside := b.open_block()
+        _ := load(&mut b, xs, 1, US)
+        _ := load(&mut b, xs, 1, US)
+        close_loop(&mut b, inner, inside)
+        close_loop(&mut b, outer, block)
+        let mut body = close_root(b, root)
+        _ := hoist(&mut body)
+        topo := topology(&body)
+        loads := memory_loads(&body, 1)
+        assert_equal(loads.len(), 1)
+        owner := topo.loop_of[loads[0]]
+        assert(owner != NONE)
+        assert_equal(topo.loop_of[usize(owner)], NONE)

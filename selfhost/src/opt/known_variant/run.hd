@@ -1,0 +1,192 @@
+## Known-variant folding (`hd_opt::known_variant`, #2993), before the
+## ownership passes in a release build: a tag test on a place whose variant
+## an earlier test on the same place established, with nothing between them
+## that may write the place, goes straight to the arm that variant selects.
+## The same walk folds an integer comparison, and clears a bounds check,
+## that a dominating comparison of the same operands decides.
+##
+## This is the dominated-condition fold of LLVM's
+## `CorrelatedValuePropagation` over `PredicateInfo`, and of Swift SIL's
+## `SimplifyCFG`, which folds a `switch_enum` a dominating one on the same
+## value decided.
+##
+## A test decided to one target keeps only that target, as its default. An
+## arm of a `match` no decision reaches any more holds an `Unreachable`, and
+## the decision folder (`pkg.mono`) then removes the code nothing reaches.
+##
+## Cost: linear in the body: the topology, the tree, the keys and the kills
+## are each one pass, and the walk visits each instruction once.
+use std.collections.Set as Seen
+use pkg.mono.folds.unreachable_arm
+use pkg.opt.known_ctor.mapping.mapped_bits
+use pkg.opt.known_variant.compare.{apply, candidates}
+use pkg.opt.known_variant.state.Access
+use pkg.opt.known_variant.stores.{Tree, tree}
+use pkg.opt.known_variant.walk.{Given, is_tag_map, walk_of}
+use pkg.tir.body.{Body, CONST_BIT, Callee, word}
+use pkg.tir.splice.push_record
+use pkg.tir.tag.{
+    BLOCK,
+    COERCE,
+    C_IDENTITY,
+    GUARD,
+    PRIM,
+    READ,
+    RETURN,
+    STORE,
+    SWITCH_INT,
+    SWITCH_TAG,
+    TO_ARM,
+    UNREACHABLE,
+}
+use pkg.tir.topo.topology
+use pkg.types.intern.NONE
+use pkg.types.pool.{NEVER, VOID}
+
+## Folds each tag test a dominating test on the same place decides, and each
+## comparison and check a dominating comparison decides. `writes` says
+## whether a call of a callee may write memory its caller reaches, and
+## `access` what an intrinsic call is to a comparison. Returns whether it
+## changed `b`; the caller then sweeps what nothing reaches.
+pub fn run(b: &mut Body, writes: fn(&Callee) -> bool, access: Access, usize_bits: u32) -> bool:
+    let mut work: usize = 0
+    counted(b, writes, .Some(access), &[], usize_bits, &mut work)
+
+## [`run`] on a copy of a callee for one call site, whose arguments give
+## `given`, as LLVM's `InlineCost` simplifies a callee under the site's
+## constant arguments. A given fact holds wherever the body reads its
+## parameter: the body never writes the parameter (checked here), and a
+## shared reference's referent is a place no write reaches for the call.
+pub fn run_given(
+    b: &mut Body,
+    writes: fn(&Callee) -> bool,
+    given: &List[Given],
+    usize_bits: u32,
+) -> bool:
+    let mut work: usize = 0
+    counted(b, writes, .None, given, usize_bits, &mut work)
+
+## The static payloads deciding tag tests expose, by switch, and the tree
+## that orders the body's rows; none for a body with no test. A site may ask
+## about a forwarded value, but must still run its original read, moves
+## included, and all control leading to it.
+pub fn projections(b: &Body, writes: fn(&Callee) -> bool) -> (Map[u32, u32], Tree)?:
+    let mut work: usize = 0
+    if !has_test(b):
+        return .None
+    t := tree(b, &topology(b), &mut work)
+    let mut w = walk_of(b, &t, .None, work)
+    w.kills(b, &t, writes)
+    w.walk(b, &t)
+    let mut values: Map[u32, u32] = {}
+    for (switch, arm, _) in &w.decided:
+        match w.payload(b, switch, arm):
+            .Some(v) => values[switch] = v
+            .None => pass
+    .Some((values, t))
+
+# Whether `b` tests a variant.
+fn has_test(b: &Body) -> bool:
+    for i in 0..b.len():
+        if b.tags[i] == SWITCH_TAG || is_tag_map(b, i):
+            return true
+    false
+
+## [`run`] or [`run_given`], adding what it visits to `work`.
+pub fn counted(
+    b: &mut Body,
+    writes: fn(&Callee) -> bool,
+    access: Access?,
+    given: &List[Given],
+    usize_bits: u32,
+    work: &mut usize,
+) -> bool:
+    compares := access.is_some() && candidates(b)
+    if !compares && !has_test(b):
+        return false
+    t := tree(b, &topology(b), work)
+    let mut w = walk_of(b, &t, if compares: access else: .None, *work)
+    w.seed(b, given)
+    w.kills(b, &t, writes)
+    w.walk(b, &t)
+    *work = w.s.work
+    let changed = apply(&w.s.cmp, b)
+    for (row, bits) in &w.mapped:
+        i := usize(row)
+        match mapped_bits(b.ty[i], bits, usize_bits):
+            .Some(bits) =>
+                b.consts.push((b.ty[i], bits))
+                b.tags[i] = COERCE
+                b.a[i] = word(b.consts.len() - 1) | CONST_BIT
+                b.b[i] = push_record(b, &[C_IDENTITY, NONE])
+                changed = true
+            .None => pass
+    let mut matches: List[u32] = []
+    for (s, blk, m) in &w.decided:
+        # A switch that makes a value (`value?`) and is left with a target
+        # that never finishes stays as it is: as one arm that never
+        # finishes, its value type no longer matches its arm, and as a
+        # `never` switch with one arm the ownership passes borrow what the
+        # arm moves out of the scrutinee across its drop. A `match`
+        # statement, or a switch the checker typed `never`, is decided.
+        made := b.ty[usize(s)]
+        if b.ty[usize(blk)] == NEVER && made != VOID && made != NEVER:
+            continue
+        b.b[usize(s)] = push_record(b, &[blk])
+        changed = true
+        if m != NONE:
+            matches.push(m)
+    matches.sort()
+    matches.dedup()
+    for m in &matches:
+        unreached_arms(b, *m, work)
+    changed
+
+# Makes each arm of `match` `m` that no decision reaches any more hold an
+# `Unreachable`. A decision with a statement this does not follow keeps
+# every arm.
+fn unreached_arms(b: &mut Body, m: u32, count: &mut usize) -> void:
+    blocks := b.record(b.b[usize(m)])
+    if blocks.is_empty():
+        return
+    let mut reached: List[bool] = List::filled(blocks.len(), false)
+    let mut work: List[u32] = [blocks[0]]
+    let mut seen: Seen[u32] = Seen::new()
+    while !work.is_empty():
+        blk := work[work.len() - 1]
+        _ := work.pop()
+        if b.tags.get(usize(blk)) != .Some(BLOCK) || !seen.insert(blk):
+            continue
+        list := b.a[usize(blk)]
+        for k in 0..b.record_len(list):
+            *count += 1
+            x := usize(b.extra[usize(list) + 1 + k])
+            tag := b.tags[x]
+            if tag == TO_ARM:
+                if usize(b.a[x]) + 1 < reached.len():
+                    reached[usize(b.a[x]) + 1] = true
+            else if tag == SWITCH_TAG || tag == SWITCH_INT:
+                rec := b.record(b.b[x])
+                let c: usize = 1
+                while c < rec.len():
+                    work.push(rec[c])
+                    c += 2
+                if rec.len() % 2 == 1:
+                    work.push(rec[rec.len() - 1])
+            else if tag == GUARD:
+                # If the guard holds, its first block, else its second: both
+                # run their `ToArm`s.
+                work.extend(b.record(b.b[x]))
+            else if (
+                tag != BLOCK
+                && tag != READ
+                && tag != STORE
+                && tag != PRIM
+                && tag != COERCE
+                && tag != UNREACHABLE
+                && tag != RETURN
+            ):
+                return
+    for k in 1..blocks.len():
+        if !reached[k]:
+            unreachable_arm(b, blocks[k])

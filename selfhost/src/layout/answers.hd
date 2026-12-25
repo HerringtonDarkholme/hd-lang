@@ -1,0 +1,166 @@
+## What the program answers about each type a layout reads, asked of the
+## program and kept in the layout's tables ([`Env`]): a port of
+## `hd_layout::rows`. The layout then reads one table, whether a recording
+## or the running compiler filled it.
+##
+## Cost: each type's answers once, shallow once at most before that, on a
+## work list, so no native depth follows a type's.
+use std.collections.Set
+use std.ops.FnMut
+use pkg.emit.layout.{CLASS_REF, Cx, DROP, ENUM, MASK, NEWTYPE, SHALLOW, SIMD, SUSPEND}
+use pkg.layout.simd_legalize.Vectors
+use pkg.mono.keys.is_class_ref
+use pkg.mono.env.{ProgramEnv, StdKind}
+use pkg.mono.subst.{enum_variants, product_fields, strip_newtype}
+
+## A declared struct, whose fields are known: [`pkg.layout.facts`] asks. A
+## recorded layout table has no such bit.
+pub let STRUCT: u32 = 1 << 14
+
+## The types answered so far, of one program at one layout context.
+pub struct Answered:
+    vectors: Vectors
+    deep: Set[u32] = Set::new()
+    shallow: Set[u32] = Set::new()
+    ## The types asked about: the counted test's work.
+    pub work: usize = 0
+
+pub fn answered(vectors: Vectors) -> Answered:
+    Answered { vectors }
+
+impl Answered:
+    ## Answers `t` and every type it is made of: what it holds by value,
+    ## and a reference's target, which a layout only strips. `input` gives
+    ## a type's `INPUT_*` bits, which the ownership passes decide.
+    pub fn note[F < FnMut(u32) -> u32](
+        &mut self,
+        cx: &mut Cx,
+        env: *dyn ProgramEnv,
+        t: u32,
+        mut input: F,
+    ) -> void:
+        let mut stack: List[(u32, bool)] = [(t, false)]
+        while true:
+            let .Some((u, shallow)) = stack.pop() else:
+                break
+            if self.deep.contains(&u) || shallow && self.shallow.contains(&u):
+                continue
+            self.work += 1
+            strip := strip_newtype(&mut cx.pool, env, u)
+            class := if is_class_ref(&cx.pool, u): CLASS_REF else: 0
+            if shallow:
+                _ := self.shallow.insert(u)
+                cx.env.add(u, strip, SHALLOW | class, [], [])
+                stack.push((strip, true))
+                continue
+            _ := self.deep.insert(u)
+            let mut flags = class | input(u)
+            let mut variants: List[List[u32]] = []
+            let mut fields: List[u32] = []
+            match cx.pool.get(u):
+                .Ref(inner, _, _) => stack.push((inner, true))
+                .Adt(id, args) =>
+                    # A std kind's or a vector's parts are not laid out.
+                    let mut plain = true
+                    match id:
+                        .Declared(def) =>
+                            if env.std_kind(def) == .Suspend:
+                                flags = flags | SUSPEND
+                                plain = false
+                            if env.is_vector(def):
+                                flags = flags | (if def == self.vectors.mask: MASK else: SIMD)
+                                plain = false
+                            if env.newtype_base(def).is_some():
+                                flags = flags | NEWTYPE
+                            else if env.data_fields(def).is_some():
+                                flags = flags | STRUCT
+                            if env.has_drop(def):
+                                flags = flags | DROP
+                        _ => pass
+                    if plain:
+                        match enum_variants(&mut cx.pool, env, id, args):
+                            .Some(vs) =>
+                                flags = flags | ENUM
+                                variants = vs
+                            .None => fields = product_fields(&mut cx.pool, env, id, args)
+                _ => pass
+            for v in &variants:
+                for f in v:
+                    stack.push((*f, false))
+            for f in &fields:
+                stack.push((*f, false))
+            stack.push((strip, false))
+            cx.env.add(u, strip, flags, variants, fields)
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.emit.layout.{Layout, new_cx, new_env}
+    use pkg.mono.table_env.{Tables, table_env}
+    use pkg.types.intern.{NONE, Paths}
+    use pkg.types.pool.{BOOL, EMPTY_LIST, I32, I64, U8, new_pool}
+
+    fn laid(cx: &mut Cx, env: *dyn ProgramEnv, t: u32) -> Layout:
+        let mut a = answered(Vectors { simd: NONE, mask: NONE })
+        a.note(cx, env, t, fn(_t: u32) -> u32: 0)
+        match cx.layout(t):
+            .Some(l) => l
+            .None => panic("a type without a layout")
+
+    it("a program's own types are laid out for each address width"):
+        for wide in [false, true]:
+            let mut cx = new_cx(new_pool(), new_env(), wide)
+            i := u32(I32)
+            small := u32(U8)
+            counted := cx.pool.reference(i, false, true)
+            maybe := cx.pool.intern_ty(&.Adt(.Declared(3), EMPTY_LIST))
+            let mut tables = Tables {}
+            tables.fields[1] = [small, u32(I64), small]
+            tables.fields[2] = [small, counted]
+            tables.enums[3] = [[], [u32(BOOL)]]
+            tables.fields[4] = [i]
+            tables.newtypes[4] = i
+            tables.fields[5] = [maybe, maybe]
+            env := table_env(&Paths::new(), &[], tables)
+            at := fn(cx: &mut Cx, def: u32) -> Layout:
+                t := cx.pool.intern_ty(&.Adt(.Declared(def), EMPTY_LIST))
+                laid(cx, env, t)
+            # The widest field first, as rustc's `univariant` orders them.
+            mixed := at(&mut cx, 1)
+            assert_equal((mixed.size, mixed.align), (16, 8))
+            assert_equal(mixed.fields, .Some([8, 0, 9]))
+            # An address is the target's pointer class.
+            let word: u32 = if wide: 8 else: 4
+            held := at(&mut cx, 2)
+            assert_equal((held.size, held.align), (2 * word, word))
+            assert_equal(held.fields, .Some([word, 0]))
+            # `None` takes a free value of the `bool`.
+            assert_equal(at(&mut cx, 3).size, 1)
+            assert_equal(at(&mut cx, 4).size, 4)
+            assert_equal(at(&mut cx, 5).size, 2)
+
+    it("each type of a chain is asked once"):
+        let mut cx = new_cx(new_pool(), new_env(), false)
+        let mut tables = Tables {}
+        for k in 1u32..1000:
+            t := cx.pool.intern_ty(&.Adt(.Declared(k + 1), EMPTY_LIST))
+            tables.fields[k] = [t, t]
+        tables.fields[1000] = []
+        env := table_env(&Paths::new(), &[], tables)
+        first := cx.pool.intern_ty(&.Adt(.Declared(1), EMPTY_LIST))
+        let mut a = answered(Vectors { simd: NONE, mask: NONE })
+        a.note(&mut cx, env, first, fn(_t: u32) -> u32: 0)
+        assert_equal(a.work, 1000)
+
+    it("a closure's payload starts with its code and holds shared captures by address"):
+        for wide in [false, true]:
+            let mut cx = new_cx(new_pool(), new_env(), wide)
+            env := table_env(&Paths::new(), &[], Tables {})
+            for t in [u32(I64), u32(U8)]:
+                _ := laid(&mut cx, env, t)
+            let .Some((whole, places)) = cx.env_mem(&[.Some(u32(U8)), .None, .Some(u32(I64))]) else:
+                panic("captures without a layout")
+            # The code, then each capture in order at its own alignment.
+            assert_equal([for p in &places => p.offset], [4, 8, 16])
+            assert_equal((whole.size, whole.align), (24, 8))
+            # The shared one is an address, whatever it points to.
+            assert_equal(whole.leaves[places[1].first].bytes, if wide: 8 else: 4)

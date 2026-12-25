@@ -1,0 +1,472 @@
+## Which pointer loans need a run-time check, over the whole program
+## (`hd_tir::own::pointer::decide`; `ref.convert.lend.loan`). The checker
+## places each loan as `LoanBegin` and `LoanClose`; a loan is kept when an
+## access through a counted pointer may meet it: the program accesses its
+## object type somewhere else, and either the loan leaves its function or
+## something in its range does so, itself or through what it calls.
+##
+## Types stand for objects, as in a type-based alias analysis, and a trait
+## value for the types converted to it. Only what the loans ask about goes
+## into the call graph's summaries, so a program with no loan that another
+## access may meet pays for its instances' own accesses alone.
+use std.collections.Set
+use pkg.own.pointer.context.{Instance, PointerCx}
+use pkg.own.pointer.effects.{EffectIndex, effect_index, summaries}
+use pkg.own.pointer.facts.{
+    Access,
+    Crossed,
+    Prepared,
+    access_at,
+    accesses,
+    dyn_types,
+    pointer_locals,
+    prepare,
+}
+use pkg.own.pointer.loans.{Loan, Site, loans}
+use pkg.tir.body.{Body, word}
+use pkg.tir.tag.LOAN_BEGIN
+
+## The link's answers that the emitter reads.
+pub struct Decisions:
+    ## Each loan that is checked: its instance, the value lent and the
+    ## crossing.
+    pub kept: Set[(u32, u32, u32)] = Set::new()
+    ## Some checked loan leaves its function.
+    pub returned: bool = false
+    ## Per instance and access, the objects its place crosses, if any.
+    pub crossed: Map[(u32, u32), Crossed] = {}
+    ## Each object type that is lent under a check, and whether ever
+    ## exclusively.
+    pub lent: Map[u32, bool] = {}
+    ## The payload types behind each trait's `*dyn`.
+    pub dyn_types: Map[u32, List[u32]] = {}
+    ## The steps the loans took, for the counted test.
+    pub work: usize = 0
+
+# How many instructions of the program write and read each object type.
+struct Counts:
+    writes: Map[u32, u32] = {}
+    reads: Map[u32, u32] = {}
+
+impl Counts:
+    # Marks the sites whose object an instruction besides `own` writes, or
+    # for an exclusive loan reads; whether there is one. Cost: the sites and
+    # the accesses of `own`, both as many as a trait's payload types for a
+    # `*dyn` receiver.
+    fn mark(&self, loan: &mut Loan, own: &Access) -> bool:
+        writes := objects_of(&own.writes)
+        reads := objects_of(&own.reads)
+        let any = false
+        for list in [&mut loan.sites, &mut loan.wholes]:
+            for site in list:
+                object := site.object
+                w := self.writes.get(&object).copied().unwrap_or(0)
+                r := self.reads.get(&object).copied().unwrap_or(0)
+                site.met = (
+                    w > (if writes.contains(&object): 1 else: 0)
+                    || site.unique && r > (if reads.contains(&object): 1 else: 0)
+                )
+                any = any || site.met
+        any
+
+fn objects_of(list: &List[(u32, u32)]) -> Set[u32]:
+    let mut out: Set[u32] = Set::new()
+    for (object, _) in list:
+        _ := out.insert(object)
+    out
+
+# The loans of one instance that something else in the program may meet.
+struct Borrower:
+    row: u32
+    loans: List[Loan]
+
+## Decides every loan of `instances`, whose bodies are in `bodies`, each
+## once however many instances share it.
+pub fn decide(bodies: &List[Body], instances: &List[Instance], cx: *dyn PointerCx) -> Decisions:
+    types := dyn_types(cx)
+    let mut prepared: List[Prepared] = [for b in bodies => prepare(b)]
+    let mut out = Decisions {}
+    let mut all: List[List[Access]] = List::with_capacity(instances.len())
+    let mut borrowers: List[Borrower] = []
+    for row in 0..instances.len():
+        this := &instances[row]
+        b := &bodies[usize(this.body)]
+        pre := &prepared[usize(this.body)]
+        rows := pre.instructions(this.sub)
+        pointers := pointer_locals(cx, b, &rows)
+        found := accesses(cx, &types, word(row), b, pre, &pointers, &rows)
+        if rows.any(fn(i) -> bool: b.tags[usize(*i)] == LOAN_BEGIN):
+            list := loans(cx, &types, word(row), b, pre, &pointers, &rows, &mut out.work)
+            borrowers.push(Borrower { row: word(row), loans: list })
+        for access in &found:
+            if !access.crossed.steps.is_empty():
+                out.crossed[(word(row), access.at)] = access.crossed.clone()
+        all.push(found)
+    out.dyn_types = types
+    if borrowers.is_empty():
+        return out
+    counts := count(bodies, instances, &all)
+    nothing := Access { at: 0 }
+    let mut asked: List[u32] = []
+    let mut open: List[Borrower] = []
+    for borrower in borrowers:
+        own := &all[usize(borrower.row)]
+        let mut left: List[Loan] = []
+        for loan in borrower.loans:
+            let mut loan = loan
+            access := match access_at(own, loan.at):
+                .Some(k) => &own[k]
+                .None => &nothing
+            if !counts.mark(&mut loan, access):
+                continue
+            for list in [&loan.sites, &loan.wholes]:
+                for site in list:
+                    if site.met:
+                        asked.push(site.object)
+            left.push(loan)
+        if !left.is_empty():
+            open.push(Borrower { row: borrower.row, loans: left })
+    if open.is_empty():
+        return out
+    sums := summaries(&all, &asked)
+    for borrower in &open:
+        row := borrower.row
+        own := &all[usize(row)]
+        pre := &prepared[usize(instances[usize(row)].body)]
+        index := effect_index(own, &sums)
+        for loan in &borrower.loans:
+            keep(&mut out, &index, pre, row, loan)
+    out
+
+# Keeps the crossings of `loan` that an access may meet.
+fn keep(out: &mut Decisions, index: &EffectIndex, pre: &Prepared, row: u32, loan: &Loan) -> void:
+    # An access through the loan's own parameter is the loan's holder.
+    scope := pre.owners.scope(loan.at, loan.from)
+    let mut work: usize = 0
+    let mut kept: List[&Site] = []
+    for site in &loan.sites:
+        if (
+            site.met
+            && (
+                loan.escapes
+                || index.meets(
+                    loan.from,
+                    loan.to,
+                    loan.at,
+                    site.object,
+                    site.unique,
+                    scope,
+                    &mut work,
+                )
+            )
+        ):
+            kept.push(site)
+    # Its call activates the reservation of the last crossing, and of the
+    # whole object, so those exist whenever another one does.
+    partial := !kept.is_empty() && loan.activated && scope.is_some()
+    if partial && loan.is_ref:
+        kept.push(&loan.sites[loan.sites.len() - 1])
+    for site in &loan.wholes:
+        if (
+            partial
+            || site.met && (
+                loan.escapes
+                || index.meets(
+                    loan.from,
+                    loan.to,
+                    loan.at,
+                    site.object,
+                    site.unique,
+                    scope,
+                    &mut work,
+                )
+            )
+        ):
+            kept.push(site)
+    out.work += work
+    out.returned = out.returned || loan.escapes && !kept.is_empty()
+    for site in &kept:
+        _ := out.kept.insert((row, loan.at, site.step))
+        let mut unique = out.lent.get_or_insert(site.object, false)
+        *unique = *unique || site.unique
+
+# An instruction counts once however many copies of its body run it, as a
+# recursive run of it does: the copies' accesses are the loan's own. Its
+# name is its source, its syntax node and its rank among the accesses at
+# that node.
+fn count(bodies: &List[Body], instances: &List[Instance], all: &List[List[Access]]) -> Counts:
+    let mut copies: Map[u32, u32] = {}
+    for this in instances:
+        *copies.get_or_insert(this.source, 0) += 1
+    let mut out = Counts {}
+    let mut seen: Set[(u32, bool, u32, u32, u32)] = Set::new()
+    for row in 0..instances.len():
+        this := &instances[row]
+        b := &bodies[usize(this.body)]
+        copied := copies[&this.source] > 1
+        # The last access of the instance that counted each object.
+        let mut last: Map[(bool, u32), u32] = {}
+        let mut ranks: Map[u32, u32] = {}
+        for k in 0..all[row].len():
+            access := &all[row][k]
+            node := b.syn[usize(access.at)]
+            rank := ranks.get(&node).copied().unwrap_or(0)
+            ranks[node] = rank + 1
+            for (writes, list) in [(true, &access.writes), (false, &access.reads)]:
+                for (object, _) in list:
+                    if last.get(&(writes, object)).copied() == .Some(word(k)):
+                        continue
+                    last[(writes, object)] = word(k)
+                    if copied && !seen.insert((object, writes, this.source, node, rank)):
+                        continue
+                    if writes:
+                        *out.writes.get_or_insert(object, 0) += 1
+                    else:
+                        *out.reads.get_or_insert(object, 0) += 1
+    out
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.own.pointer.cases.{
+        DYN,
+        Facts,
+        OBJECT,
+        OTHER,
+        POINTER,
+        SHARED,
+        UNIQUE,
+        UNIQUE_DYN,
+        begin,
+        close,
+        decided,
+        field_of,
+        function,
+        nest,
+        read,
+        write,
+    }
+    use pkg.own.pointer.facts.ROOT_STEP
+    use pkg.own.pointer.loans.WHOLE_STEP
+    use pkg.own.draft.draft
+    use pkg.tir.body.{
+        CAP_SHARED,
+        LOAN_ACTIVATE,
+        LOAN_EXCL,
+        LOAN_TRANSFER,
+        READ_COPY,
+        READ_MOVE,
+        REF_MUT,
+    }
+    use pkg.tir.tag.C_IDENTITY
+    use pkg.types.intern.NONE
+
+    # The crossings kept, in order.
+    fn steps(d: &Decisions) -> List[(u32, u32)]:
+        let mut out: List[(u32, u32)] = []
+        for (row, _, step) in &d.kept:
+            out.push((row, step))
+        out.sort()
+        out
+
+    it("a loan is kept for a write in its range, and a unique one for a read"):
+        for unique in [true, false]:
+            for writes in [true, false]:
+                for inside in [true, false]:
+                    b := function(fn(d, p, q):
+                        r := field_of(d, p, if unique: REF_MUT else: 0)
+                        l := begin(d, r, if unique: LOAN_EXCL else: 0)
+                        if !inside:
+                            close(d, l, NONE)
+                        if writes:
+                            write(d, q)
+                        else:
+                            read(d, q)
+                        if inside:
+                            close(d, l, NONE)
+                    )
+                    found := decided(&[b], Facts {})
+                    kept := inside && (writes || unique)
+                    assert_equal(steps(&found), if kept: [(0, 0)] else: [])
+                    assert_equal(
+                        found.lent.get(&OBJECT).copied(),
+                        if kept: .Some(unique) else: .None
+                    )
+                    assert(!found.returned)
+
+    it("a loan with no close lasts to the end, and one handed on outlives it"):
+        for transfer in [true, false]:
+            b := function(fn(d, p, q):
+                write(d, q)
+                l := begin(d, field_of(d, p, 0), 0)
+                if transfer: close(d, l, LOAN_TRANSFER) else: write(d, q)
+            )
+            found := decided(&[b], Facts {})
+            assert_equal(steps(&found), [(0, 0)])
+            assert_equal(found.returned, transfer)
+
+    it("a loan is checked for what a call may do, at any depth"):
+        # `row` 1 calls 2, which writes, or reads, or is unknown.
+        for how in [0, 1, 2, 3]:
+            let at: u32 = NONE
+            caller := function(fn(d, p, _q):
+                l := begin(d, field_of(d, p, 0), 0)
+                at = d.call(50, [], 0)
+                close(d, l, NONE)
+            )
+            let inner: u32 = NONE
+            middle := function(fn(d, _p, _q): inner = d.call(51, [], 0))
+            last := function(fn(d, p, _q):
+                if how == 0:
+                    write(d, p)
+                if how == 1:
+                    read(d, p)
+            )
+            # A write that no call reaches, so the type is written.
+            other := function(fn(d, p, _q): write(d, p))
+            let callees: List[u32] = if how == 2: [] else: [2]
+            facts := Facts { calls: { (0, at): [1], (1, inner): callees } }
+            found := decided(&[caller, middle, last, other], facts)
+            assert_equal(steps(&found), if how == 0 || how == 2: [(0, 0)] else: [])
+
+    it("a loan that outlives a loop's round meets what comes before it"):
+        for inside in [true, false]:
+            b := function(fn(d, p, q):
+                c := d.param(0)
+                let l: u32 = 0
+                d.repeat(c, fn(d):
+                    write(d, q)
+                    l = begin(d, field_of(d, p, 0), 0)
+                    if inside:
+                        close(d, l, NONE)
+                )
+                if !inside:
+                    close(d, l, NONE)
+            )
+            assert_equal(steps(&decided(&[b], Facts {})), if inside: [] else: [(0, 0)])
+
+    it("the copies of one body do not meet each other"):
+        lends := fn():
+            function(fn(d, p, _q):
+                r := field_of(d, p, REF_MUT)
+                l := begin(d, r, LOAN_EXCL)
+                _ := d.call(50, [], 0)
+                write(d, p)
+                close(d, l, NONE)
+            )
+        # The write is an instruction besides the loan's, in one copy or two.
+        bodies := [lends()]
+        for sources in [[0u32, 0], [0u32, 1]]:
+            rows := [for s in &sources => Instance { body: 0, sub: 0, source: *s }]
+            found := decide(&bodies, &rows, box(Facts {}))
+            assert_equal(steps(&found), [(0, 0), (1, 0)])
+        only := function(fn(d, p, _q):
+            l := begin(d, field_of(d, p, REF_MUT), LOAN_EXCL)
+            _ := d.call(50, [], 0)
+            close(d, l, NONE)
+        )
+        bodies2 := [only]
+        for (sources, kept) in [([0u32, 0], false), ([0u32, 1], true)]:
+            rows := [for s in &sources => Instance { body: 0, sub: 0, source: *s }]
+            found := decide(&bodies2, &rows, box(Facts {}))
+            assert_equal(found.kept.is_empty(), !kept)
+
+    it("what the loan's own parameter does is no conflict"):
+        for own in [true, false]:
+            let v: u32 = 0
+            let param: u32 = 0
+            b := function(fn(d, p, q):
+                v = d.b.get(p, READ_COPY, POINTER, 1)
+                l := begin(d, v, LOAN_EXCL)
+                param = d.binding(UNIQUE)
+                d.b.set(param, d.coerce(C_IDENTITY, v, UNIQUE), 1)
+                write(d, param)
+                if !own:
+                    write(d, q)
+                close(d, l, NONE)
+                write(d, q)
+            )
+            let mut b = b
+            kept := if own: [] else: [(0u32, WHOLE_STEP)]
+            b.inlined.borrowed = [(param, v)]
+            assert_equal(steps(&decided(&[b.clone()], Facts {})), kept)
+            # Its write is an access of the object all the same.
+            b.inlined.borrowed = []
+            assert_equal(steps(&decided(&[b], Facts {})), [(0, WHOLE_STEP)])
+
+    it("a `*T` lent whole is on its object, and a two-phase loan is unique"):
+        for activates in [true, false]:
+            b := function(fn(d, p, q):
+                v := d.b.get(p, READ_COPY, POINTER, 1)
+                l := begin(d, v, 0)
+                read(d, q)
+                if activates:
+                    _ := begin(d, v, LOAN_ACTIVATE)
+                close(d, l, NONE)
+            )
+            found := decided(&[b], Facts {})
+            assert_equal(steps(&found), if activates: [(0, WHOLE_STEP)] else: [])
+
+    it("a `*dyn` receiver is on every type converted to its trait"):
+        let at: u32 = 0
+        b := function(fn(d, _p, q):
+            t := d.param(DYN)
+            at = d.b.get(t, READ_COPY, UNIQUE_DYN, 1)
+            l := begin(d, at, 0)
+            write(d, q)
+            close(d, l, NONE)
+        )
+        for (from, kept) in [(OBJECT, true), (OTHER, false)]:
+            facts := Facts { dyns: { (0, at): 9 }, conversions: [(from, [9]), (from, [9, 8])] }
+            found := decided(&[b.clone()], facts)
+            assert_equal(found.dyn_types[&9].clone(), [from])
+            assert_equal(found.dyn_types[&8].clone(), [from])
+            assert_equal(steps(&found), if kept: [(0, WHOLE_STEP)] else: [])
+
+    it("a pointer lent to a local-reference parameter is an access"):
+        for lends in [true, false]:
+            let call: u32 = 0
+            b := function(fn(d, p, q):
+                l := begin(d, field_of(d, p, 0), 0)
+                v := d.b.get(q, READ_COPY, POINTER, 1)
+                call = d.call(50, [v], 0)
+                close(d, l, NONE)
+            )
+            quiet := function(fn(_d, _p, _q): pass)
+            let mut facts = Facts { calls: { (0, call): [1] } }
+            if lends:
+                facts.receivers[(0, call)] = true
+            else:
+                facts.params[(0, call)] = [SHARED]
+            assert_equal(steps(&decided(&[b, quiet], facts)), if lends: [(0, 0)] else: [])
+
+    it("a place crosses its read's pointers, and a moved value's none"):
+        for mode in [READ_COPY, READ_MOVE]:
+            let mut d = draft()
+            s := d.binding(OBJECT)
+            d.closure([s])
+            v := d.b.get(s, mode, OBJECT, 1)
+            at := d.of(v, [.Field(1), .Deref, .Field(0)], READ_COPY, 0)
+            let mut b = d.body()
+            b.cap_mode[0] = CAP_SHARED
+            found := decided(&[b], Facts {})
+            got := found.crossed[&(0, at)].steps.clone()
+            assert_equal(
+                got,
+                if mode == READ_COPY: [(ROOT_STEP, OBJECT), (1, OTHER)] else: [(1, OTHER)]
+            )
+
+    it("loans in nested loops take linear work"):
+        fn work(loans: usize, depth: usize) -> usize:
+            b := function(fn(d, p, q):
+                c := d.param(0)
+                nest(d, c, depth, fn(d):
+                    for _ in 0..loans:
+                        _ := begin(d, field_of(d, p, 0), 0)
+                )
+                write(d, q)
+            )
+            found := decided(&[b], Facts {})
+            assert_equal(found.kept.len(), loans)
+            found.work
+        small := work(50, 20)
+        assert(work(500, 200) <= small * 15, "50 loans in 20 loops take $small")

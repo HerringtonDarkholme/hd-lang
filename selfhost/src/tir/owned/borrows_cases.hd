@@ -1,0 +1,99 @@
+## Bodies in which something runs between a borrow and its last use.
+use std.ops.FnMut
+use pkg.own.cx.OwnCx
+use pkg.own.draft.{Draft, TEXT, draft, table}
+use pkg.own.forwards.rc_sources
+use pkg.own.frame_lends.{frame_reference_origins, reference_uses}
+use pkg.own.test_cx.TestCx
+use pkg.tir.body.{Body, Place, Proj, READ_BORROW, READ_COPY, REF_LOCAL}
+use pkg.tir.owned.alias.aliases
+use pkg.tir.owned.borrows.borrows
+use pkg.tir.tag.REF
+use pkg.tir.topo.topology
+use pkg.tir.verify.VerifyError
+use pkg.types.pool.{Pool, new_pool}
+
+## A call that may write.
+pub let WRITER: u32 = 30
+## A call that writes through a raw address.
+pub let RAW: u32 = 31
+
+## Reference types over a string.
+pub struct Types:
+    pub pool: Pool
+    pub shared: u32
+    pub unique: u32
+    pub counted: u32
+
+pub fn types() -> Types:
+    let mut pool = new_pool()
+    shared := pool.reference(TEXT, false, false)
+    unique := pool.reference(TEXT, true, false)
+    counted := pool.reference(TEXT, false, true)
+    Types { pool, shared, unique, counted }
+
+impl Types:
+    ## The facts for them, to change.
+    pub fn facts(&self) -> TestCx:
+        let mut cx = table()
+        cx.writes = [WRITER, RAW]
+        cx.pokes = [RAW]
+        cx.local_refs = [self.shared, self.unique]
+        cx.mutable = [self.unique]
+        cx.pointers = [self.counted]
+        cx.counted.push(self.counted)
+        cx.keeps_args = false
+        cx
+
+    ## The findings in `b`, and the walk's work.
+    pub fn found(&self, b: &Body, cx: *dyn OwnCx) -> (List[string], usize):
+        al := aliases(b, cx, reference_uses(b, cx).escaping)
+        origins := frame_reference_origins(b, &rc_sources(b, cx)).roots
+        let mut errs: List[VerifyError] = []
+        work := borrows(b, &topology(b), cx, &self.pool, &al, &origins, &mut errs)
+        ([for e in errs => e.what], work)
+
+    ## What crosses a borrow of field 0 of a local, used after `between`.
+    pub fn crossing(&self, mut between: impl FnMut(&mut Draft, u32) -> void) -> List[string]:
+        let mut d = draft()
+        l := d.local(TEXT)
+        r := d.part(l, [.Field(0)], READ_BORROW, TEXT)
+        between(&mut d, l)
+        d.look(r)
+        self.found(&d.body(), box(self.facts()))._0
+
+    ## What crosses a borrow of field 0 behind the first of two reference
+    ## parameters, both of which `between` gets.
+    pub fn behind(
+        &self,
+        first: u32,
+        second: u32,
+        mut between: impl FnMut(&mut Draft, u32, u32) -> void,
+    ) -> List[string]:
+        let mut d = draft()
+        p := d.param(first)
+        q := d.param(second)
+        r := d.part(p, [.Deref, .Field(0)], READ_BORROW, TEXT)
+        between(&mut d, p, q)
+        d.look(r)
+        let mut cx = self.facts()
+        cx.ref_params = true
+        self.found(&d.body(), box(cx))._0
+
+    ## What crosses a borrow of the element that field 0 of a local points
+    ## at, the room of its buffer; `between` gets the owner and the address.
+    pub fn in_room(&self, mut between: impl FnMut(&mut Draft, u32, u32) -> void) -> List[string]:
+        let mut d = draft()
+        owner := d.param(TEXT)
+        at := d.part(owner, [.Field(0)], READ_COPY, self.shared)
+        r := d.of(at, [.Deref], READ_BORROW, TEXT)
+        between(&mut d, owner, at)
+        d.look(r)
+        let mut cx = self.facts()
+        cx.rooms = [owner]
+        self.found(&d.body(), box(cx))._0
+
+## A reference of type `ty` to `proj` of local `l`.
+pub fn lend(d: &mut Draft, l: u32, proj: List[Proj], flags: u32, ty: u32) -> u32:
+    at := d.b.place(&Place { root: .Local(l), proj })
+    d.b.emit(REF, at, REF_LOCAL | flags, ty, 1)

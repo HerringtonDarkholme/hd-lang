@@ -1,0 +1,180 @@
+## Where a body's function values come from: a port of
+## `hd_opt::value_flow`. It reads only the body's own TIR, so it runs once
+## per body, never per instance.
+##
+## Cost: one pass over the body's instructions and locals, then a walk from
+## each called parameter to the sub-bodies around the call that stops where an
+## earlier walk went, so the rest is linear in the lists `called_in` gives.
+## `hd_opt` scans every parameter call for each closure and parameter
+## instead, which is quadratic in a body of many closures.
+use std.testing.{assert, assert_equal}
+
+use pkg.tir.body.{
+    Body,
+    KIND_FN,
+    L_ASSIGNED,
+    L_CAPTURED_ASSIGNED,
+    L_MUTATED,
+    L_PARAM,
+    L_READ,
+    READ_COPY,
+    is_const,
+    word,
+}
+use pkg.tir.builder.builder
+use pkg.tir.facts.local_read
+use pkg.tir.stores.{LocalStores, local_stores}
+use pkg.tir.tag.{CALL_VALUE, CLOSURE, ITEM_REF}
+use pkg.tir.topo.topology
+use pkg.types.intern.NONE
+
+pub struct ValueFlow:
+    # Per local, the `Store`s that write it or a field of it.
+    sets: LocalStores
+    # Each instruction's sub-body.
+    subs: List[u32]
+    # The item's own parameter locals, in parameter order: those of sub 0.
+    params: List[u32]
+    # Per local, its place in `params`, or `NONE`.
+    ordinal: List[u32]
+    # Per sub-body, the item parameters called in it or in a sub-body nested
+    # in it, ascending.
+    called: List[List[u32]]
+    # The steps of the walks that fill `called`, for the counted test.
+    walked: usize = 0
+
+pub fn value_flow(b: &Body) -> ValueFlow:
+    sets := local_stores(b)
+    let mut inner: List[bool] = List::filled(b.local_flags.len(), false)
+    for sub in 1..b.sub_params.len():
+        for l in &b.sub_param_locals(sub):
+            if usize(*l) < inner.len():
+                inner[usize(*l)] = true
+    let mut params: List[u32] = []
+    let mut ordinal: List[u32] = List::filled(b.local_flags.len(), NONE)
+    for l in 0..b.local_flags.len():
+        if b.local_flags[l] & L_PARAM != 0 && !inner[l]:
+            ordinal[l] = word(params.len())
+            params.push(word(l))
+    topo := topology(b)
+    # A sub's parent holds its defining closure, opened before it, so it has
+    # the smaller number.
+    n := b.sub_root.len()
+    let mut parent: List[u32] = List::filled(n, 0)
+    for i in 0..b.len():
+        if b.tags[i] == CLOSURE:
+            k := b.a[i]
+            if usize(k) < n && topo.sub[i] < k:
+                parent[usize(k)] = topo.sub[i]
+    let mut flow = ValueFlow {
+        sets,
+        subs: topo.sub.clone(),
+        params,
+        ordinal,
+        called: [for _ in 0..n => []],
+    }
+    let mut calls: List[(u32, u32)] = []
+    for i in 0..b.len():
+        if b.tags[i] == CALL_VALUE:
+            match flow.param(b, b.a[i]):
+                .Some(p) => calls.push((p, flow.subs[i]))
+                .None => pass
+    # In parameter order, a sub that holds the parameter last had it from an
+    # earlier call of the same one, and so did every sub around it.
+    calls.sort()
+    for (p, sub) in &calls:
+        let c = usize(sub)
+        flow.walked += 1
+        while flow.called[c].last() != .Some(p):
+            flow.walked += 1
+            flow.called[c].push(p)
+            if c == 0 || usize(parent[c]) >= c:
+                break
+            c = usize(parent[c])
+    flow
+
+impl ValueFlow:
+    ## How many parameters the item has.
+    pub fn param_count(&self) -> usize:
+        self.params.len()
+
+    ## The item parameters called in sub-body `k` or in one nested in it,
+    ## ascending: the calls an instance of `k` specialized on one makes
+    ## direct, itself or through the sub-bodies it creates.
+    pub fn called_in(&self, k: u32) -> List[u32]:
+        self.called.get(usize(k)).unwrap_or([])
+
+    ## The `Closure` or `ItemRef` instruction whose value the operand `w` of
+    ## instruction `at` is, made in `at`'s sub-body: the operand itself, or a
+    ## local whose only write is one `Store` of it, not a parameter and never
+    ## written through `mut` or from a closure. It has the operand's type. A
+    ## closure made in an enclosing sub-body does not count: its key there
+    ## may be under other type arguments than this instance's.
+    pub fn made(&self, b: &Body, w: u32, at: usize) -> u32?:
+        if is_const(w):
+            return .None
+        let made = w
+        match local_read(b, usize(w)):
+            .Some(l) =>
+                flags := b.local_flags.get(usize(l)).unwrap_or(L_PARAM)
+                made = self.sets.unique(usize(l))?
+                if flags & (L_PARAM | L_MUTATED | L_CAPTURED_ASSIGNED) != 0 || is_const(made):
+                    return .None
+            .None => pass
+        tag := b.tags[usize(made)]
+        if (
+            (tag == CLOSURE || tag == ITEM_REF)
+            && self.subs[usize(made)] == self.subs[at]
+            && b.ty[usize(made)] == b.ty[usize(w)]
+        ):
+            .Some(made)
+        else:
+            .None
+
+    ## The index of the item parameter that operand `w` reads, when it is a
+    ## read of a parameter nothing writes: in sub-body 0, or in a sub-body
+    ## that captures it.
+    pub fn param(&self, b: &Body, w: u32) -> u32?:
+        if is_const(w):
+            return .None
+        l := usize(local_read(b, usize(w))?)
+        p := self.ordinal.get(l)?
+        if (
+            p == NONE
+            || b.local_flags[l] & (L_ASSIGNED | L_MUTATED | L_CAPTURED_ASSIGNED) != 0
+            || !self.sets.of(l).is_empty()
+        ):
+            return .None
+        .Some(p)
+
+## An item for the tests, of `n` parameters: closure `k` of `n`, in the root, calls
+## parameter `k`, and the root calls none.
+pub fn closures(n: u32) -> Body:
+    let mut b = builder(3, KIND_FN)
+    root := b.open_block()
+    params := [for _ in 0..n => b.local(12, 0, L_PARAM | L_READ, 1)]
+    for k in 0..n:
+        mark := b.open_sub(&[])
+        body := b.open_block()
+        f := b.get(params[usize(k)], READ_COPY, 12, 1)
+        args := b.call_args_record(&[], &.None)
+        _ := b.emit(CALL_VALUE, f, args, 2, 1)
+        end := b.close_block(body, NONE, 2, 1)
+        _ := b.close_sub(&mark, end, 12, 1)
+    end := b.close_block(root, NONE, 2, 1)
+    b.finish(end, &[], &[]).unwrap()
+
+tests:
+    it("lists each sub-body's called parameters, those of nested ones too"):
+        b := closures(3)
+        flow := value_flow(&b)
+        assert_equal(flow.param_count(), 3)
+        assert_equal(flow.called_in(0), [0, 1, 2])
+        for k in 0..3u32:
+            assert_equal(flow.called_in(k + 1), [k])
+        assert_equal(flow.called_in(9), [])
+
+    it("walks once from each called parameter"):
+        flow := value_flow(&closures(1000))
+        assert(flow.walked <= 3 * 1000)
+        assert_equal(flow.called_in(0).len(), 1000)

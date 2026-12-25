@@ -1,0 +1,1260 @@
+## Collection's state and the resolution of one call: a port of `Cx` of
+## `hd_mono` (`crates/hd_mono/DESIGN.md` §13). An instance is pushed once
+## by its complete normalized key; each question a program repeats, an
+## applied signature, a resolved method, a type's digest, is answered once
+## and kept, as rustc's `fn_sig` and `resolve_instance_raw` queries are.
+##
+## Cost: one entry per distinct question. The walks over types and over
+## generic callees are explicit stacks.
+use std.collections.Set
+use pkg.hash.xxh3.Hash128
+use pkg.mono.boundary.note_host_intrinsic
+use pkg.mono.effects.{Scanner, scanner}
+use pkg.mono.env.{
+    BodyRef,
+    CrossingItems,
+    Outcome,
+    Picked,
+    Planner,
+    ProgramEnv,
+    StepItems,
+    Stop,
+    Template,
+    bug,
+}
+use pkg.mono.folds.{constant, specialize}
+use pkg.mono.instances.{MAX_CHAIN, MAX_DEPTH, SourceAt, Step, source_decl}
+use pkg.mono.keys.{Canons, Sub, canons, is_class_ref}
+use pkg.mono.layout_hash.{Layouts, layouts}
+use pkg.mono.naming.shown_type
+use pkg.mono.origins.{Item, Origin, Origins, Shape, origins}
+use pkg.mono.plan.{BodyPlan, Source}
+use pkg.mono.program.{CallTarget, Collected, Target, TargetKind}
+use pkg.mono.rows.{has_row_params, rowless}
+use pkg.mono.scalar.integer_width
+use pkg.mono.stable.{Stable, ZERO, stable}
+use pkg.mono.subst.{enum_variants, product_fields, strip_newtype, subst}
+use pkg.mono.type_depth.{Depths, depths}
+use pkg.mono.value.{Defaults, Known, Value, exclusive, promoted, specialized_key}
+use pkg.tir.body.{Body, Callee, S_EXCLUSIVE, is_const}
+use pkg.tir.tag.{
+    AWAIT,
+    AWAIT_VALUE,
+    CALL,
+    CALL_VALUE,
+    COERCE,
+    C_REF_TO_TRAIT_VALUE,
+    C_ROW_ADAPT,
+    DEFAULT_CALL,
+    is_simd_key,
+}
+use pkg.types.intern.{NONE, Paths}
+use pkg.types.sealed.SealedTraits
+use pkg.types.pool.{EMPTY_LIST, F64, POISON, Pool, VOID}
+
+## A table slot whose method no call through a trait value has named yet:
+## what resolving its target takes.
+pub struct PendingSlot:
+    pub table: u32
+    ## Its index in `slot_methods`.
+    pub slot: usize
+    pub trait_: u32
+    pub trait_args: u32
+    ## The type whose implementation fills the slot.
+    pub self_ty: u32
+    ## The instance whose coercion built the table.
+    pub parent: u32
+
+## A slot resolved after its table was built, or given an exclusive copy.
+pub struct SlotAt:
+    pub table: u32
+    pub slot: usize
+    pub method: u32
+
+## A lifted `Wire` crossing literal an instance numbers: its number, its
+## function's code instance and type (`fn.crossing.lift`).
+pub struct Crossing:
+    pub number: u64
+    pub key: Hash128
+    pub ty: u32
+
+pub struct Cx['a]:
+    pub pool: &'a mut Pool
+    pub paths: &'a Paths
+    pub env: *dyn ProgramEnv
+    pub planner: *dyn Planner
+    ## Whether the target's addresses are 64 bits wide.
+    pub wasm64: bool
+    pub out: Collected = Collected {}
+    ## The instances to scan, in push order.
+    pub work: List[u32] = []
+    ## The next of them to scan.
+    pub next: usize = 0
+    ## Each instance by its key.
+    pub ids: Map[Hash128, u32] = {}
+    ## The instruction being scanned, where a request over a limit is
+    ## reported.
+    pub at: SourceAt? = .None
+    ## How the instance being scanned reaches the requests it makes now.
+    pub step: Step = .Call
+    ## Each type's digest, layout hash and nesting depth, for the build.
+    pub canons: Canons = canons()
+    pub layouts: Layouts = layouts()
+    pub depths: Depths = depths()
+    # Bodies numbered so far.
+    bodies: u32 = 0
+    generic: Map[u32, BodyRef?] = {}
+    item_bodies: Map[Item, BodyRef?] = {}
+    loans: Map[u32, *List[u32]] = {}
+    scanners: Map[(u32, bool), *Scanner] = {}
+    plans: Map[(u32, u32), *BodyPlan?] = {}
+    spec: Map[u32, List[bool]?] = {}
+    scopes: Map[u32, *List[List[(u32, u32)]]] = {}
+    ## Each item's deepest closed type in its source body (§13.4).
+    pub closed: Map[u32, u32] = {}
+    signatures: Map[(u32, u32, u32), Hash128] = {}
+    ## Resolved methods, by method, self type, arguments and chosen impl.
+    methods: Map[(u32, u32, u32, u32), CallTarget] = {}
+    direct: Map[Item, CallTarget] = {}
+    selected: Map[(u32, u32, u32, u32), Picked] = {}
+    unsupplied: Set[(u32, u32)] = Set::new()
+    ## Whether an item's body can tell `&T` from `&mut T` in its type
+    ## parameters, and each type with its outer permissions shared.
+    observed: Map[u32, bool] = {}
+    shared: Map[u32, u32] = {}
+    drop_checked: Set[u32] = Set::new()
+    host_intrinsics: Set[Item] = Set::new()
+    ## One table per concrete instantiated trait: the concrete type, the
+    ## trait and its arguments.
+    pub tables: Map[(u32, u32, u32), u32] = {}
+    pub pending: Map[u32, List[PendingSlot]] = {}
+    ## The default methods of host handle trees, by method, each with its
+    ## body's instance arguments, until a call names it.
+    pub host_pending: Map[u32, List[u32]] = {}
+    ## The tables the exclusive slots pass has looked at, and the slots
+    ## resolved later that it has not.
+    pub slots_seen: usize = 0
+    pub late_slots: List[SlotAt] = []
+    ## The trait methods some dynamic call reaches with a receiver its
+    ## caller loans no object exclusively for, and the slots that run an
+    ## exclusive copy, each with its plain target.
+    pub dyn_shared: Set[u32] = Set::new()
+    pub exclusive_slotted: List[(SlotAt, CallTarget)] = []
+    ## Per scanned instance, each trait whose table layout its code may
+    ## read, and each table its coercions build.
+    pub slot_users: List[(u32, u32)] = []
+    pub table_users: List[(u32, u32)] = []
+    ## The numbered literals in first-seen order, their numbers by code
+    ## instance, and how many suspend and do not: each dispatcher jumps on
+    ## its number through one dense table.
+    pub crossings: List[Crossing] = []
+    pub crossing_numbers: Map[Hash128, u64] = {}
+    pub crossing_counts: (u64, u64) = (0, 0)
+    pub crossing: CrossingItems? = .None
+    pub steps: StepItems? = .None
+    ## The dispatchers a body calls, generated after the work list drains,
+    ## and the code instance each of their arms calls.
+    pub crossing_run: u32? = .None
+    pub step_pick: Item? = .None
+    pub crossing_arms: List[Hash128] = []
+    pub step_arms: List[Hash128] = []
+    pub worker_sends: bool = false
+    pub step_sends: bool = false
+    ## The instances scanned while no thread had started, which skipped
+    ## code under a `threads_reachable()` guard: each is scanned again once
+    ## one does.
+    pub unthreaded: List[u32] = []
+    ## Std's private templates, the trait of structural traversal, and the
+    ## traits the compiler supplies.
+    pub templates: List[Template]
+    pub structure: u32
+    pub sealed: SealedTraits
+    ## Whether this build proves annotation facts, what a proof of an
+    ## instance's body and of a metadata factory's reads, and the proof of
+    ## a build that makes none.
+    pub proves_facts: bool
+    pub shape: Shape
+    pub factory_shape: Shape
+    pub no_facts: *List[Origin]
+    pub fact_origins: Origins = origins()
+    pub fact_sources: Map[Item, Origin] = {}
+    ## Per instance, the facts its parameters carry.
+    pub fact_contexts: Map[u32, Origin] = {}
+    pub fact_proofs: Map[(u32, Origin), *List[Origin]] = {}
+
+## The state collection starts in.
+pub fn new_cx['a](
+    pool: &'a mut Pool,
+    paths: &'a Paths,
+    env: *dyn ProgramEnv,
+    planner: *dyn Planner,
+    wasm64: bool,
+) -> Cx['a]:
+    let (templates, structure) = env.private_templates()
+    proves_facts := env.proves_facts()
+    let mut shape = Shape {}
+    let mut factory_shape = Shape { factory: true }
+    if proves_facts:
+        shape.items = env.fact_items_type()
+        shape.facts = env.fact_value_type()
+        factory_shape.items = shape.items
+        factory_shape.facts = shape.facts
+        factory_shape.builder = env.fact_builder()
+        match env.fact_builder():
+            .Some(b) =>
+                let mut builder = b
+                builder.forwards = env.fact_start_forwards()
+                shape.builder = .Some(builder)
+            .None => pass
+    Cx {
+        pool,
+        paths,
+        env,
+        planner,
+        wasm64,
+        templates,
+        structure,
+        sealed: env.sealed(),
+        proves_facts,
+        shape,
+        factory_shape,
+        no_facts: box([]),
+        crossing: env.crossing_items(),
+        steps: env.step_items(),
+    }
+
+## A call its body's plan gives argument sources, in the instance `id`
+## being scanned.
+pub struct Site:
+    pub id: u32
+    pub body: BodyRef
+    ## The call instruction.
+    pub at: u32
+    pub sources: List[Source?]
+    ## Whether the call is in the instance's own sub-body.
+    pub own: bool
+
+## What specialization does at a call: call this copy, call the plain
+## instance, or record nothing.
+pub enum Specialize:
+    Copy(target: CallTarget)
+    Plain
+    Skip
+
+## Whether the compiler writes the body of a call of intrinsic `key` at its
+## exact argument.
+fn writes_body(key: string) -> bool:
+    [
+        "debug_texts",
+        "dbg_printer",
+        "wire_put",
+        "wire_take",
+        "stub_as",
+        "interface_of",
+        "type_number",
+        "is_copy",
+        "crossing_sent",
+        "step_sent",
+        "crossing_unique",
+        "serve",
+        "build_id",
+    ].contains(&key)
+
+## A reference type's parameter.
+pub fn is_ref(pool: &Pool, t: u32) -> bool:
+    match pool.get(t):
+        .Ref(_, _, _) => true
+        _ => false
+
+impl['a] Cx['a]:
+    ## `t` at instance arguments `args` of `item`.
+    pub fn subst(&mut self, item: u32, args: u32, t: u32) -> u32:
+        subst(self.pool, self.env, item, args, t)
+
+    ## The list `[self_ty, targs...]`.
+    pub fn with_self(&mut self, self_ty: u32, targs: &List[u32]) -> u32:
+        let mut all: List[u32] = [self_ty]
+        all.extend(targs.clone())
+        self.pool.list(&all)
+
+    ## The digest of `t`.
+    pub fn canon(&mut self, t: u32) -> Hash128:
+        self.canons.of(self.pool, self.paths, t)
+
+    ## `layout_hash(t)`.
+    pub fn layout(&mut self, t: u32) -> Hash128:
+        self.layouts.of(self.pool, self.paths, self.env, &mut self.canons, t)
+
+    ## `body` under a number of its own.
+    pub fn adopt(&mut self, body: *Body) -> BodyRef:
+        self.bodies += 1
+        BodyRef { id: self.bodies - 1, body }
+
+    ## `def`'s checked body.
+    pub fn checked(&mut self, def: u32) -> BodyRef?:
+        match self.generic.get(&def):
+            .Some(hit) => return *hit
+            .None => pass
+        let found: BodyRef? = match self.env.body(def):
+            .Some(body) => .Some(self.adopt(body))
+            .None => .None
+        self.generic[def] = found
+        found
+
+    ## `item`'s instance body at `args`, asked once per build.
+    pub fn item_body(&mut self, item: u32, args: u32) -> Outcome[BodyRef?]:
+        match self.item_bodies.get(&(item, args)):
+            .Some(hit) => return .Ok(*hit)
+            .None => pass
+        let found: BodyRef? = match self.env.instance_body(self.pool, item, args)?:
+            .Some(body) => .Some(self.adopt(body))
+            .None => .None
+        self.item_bodies[(item, args)] = found
+        .Ok(found)
+
+    ## The values `b` loans exclusively, sorted.
+    pub fn loaned(&mut self, b: BodyRef) -> *List[u32]:
+        match self.loans.get(&b.id):
+            .Some(hit) => return *hit
+            .None => pass
+        found := box(self.env.exclusive_loans(b.body))
+        self.loans[b.id] = found
+        found
+
+    ## `b`'s requests under this program's threads.
+    pub fn scanner(&mut self, b: BodyRef) -> *Scanner:
+        key := (b.id, self.out.threads)
+        match self.scanners.get(&key):
+            .Some(hit) => return *hit
+            .None => pass
+        env := self.env
+        found := box(
+            scanner(b.body, self.out.threads, fn(d): env.intrinsic(d) == .Some("threads_reachable"))
+        )
+        self.scanners[key] = found
+        found
+
+    ## The plan of `b`, a body of `def`, asked once per body.
+    pub fn plan(&mut self, def: u32, b: BodyRef) -> *BodyPlan?:
+        match self.plans.get(&(def, b.id)):
+            .Some(hit) => return *hit
+            .None => pass
+        found := self.planner.plan(def, b.body)
+        self.plans[(def, b.id)] = found
+        found
+
+    ## Each sub-body of `owner`'s generic local function scopes.
+    pub fn local_scopes(&mut self, owner: u32) -> *List[List[(u32, u32)]]:
+        match self.scopes.get(&owner):
+            .Some(hit) => return *hit
+            .None => pass
+        found := box(self.env.local_scopes(owner))
+        self.scopes[owner] = found
+        found
+
+    ## The key of `item`'s plain instance at `args`.
+    pub fn plain_key(&mut self, item: u32, args: u32) -> Hash128:
+        plain := self.canons.instance_key(self.pool, self.paths, item, .Body(0), args)
+        specialized_key(plain, &[], &[])
+
+    ## Pushes the instance of `item`'s code `sub` at `args` that `parent`
+    ## requests; its key. A new instance over a limit of §13.4 stops
+    ## collection.
+    pub fn push(&mut self, item: u32, sub: Sub, args: u32, parent: u32) -> Outcome[Hash128]:
+        self.push_specialized(item, sub, args, &[], &[], parent)
+
+    pub fn push_specialized(
+        &mut self,
+        item: u32,
+        sub: Sub,
+        args: u32,
+        known: &Known,
+        defaults: &Defaults,
+        parent: u32,
+    ) -> Outcome[Hash128]:
+        # The lookup compares the complete normalized key: a raw permission
+        # difference does not grow the instance graph.
+        match self.out.table.find(item, sub, args, known, defaults):
+            .Some(id) => return .Ok(self.out.table.key[usize(id)])
+            .None => pass
+        let deepest: u32 = 0
+        for t in self.pool.list_items(args):
+            d := self.depths.of(self.pool, t)
+            if d > deepest:
+                deepest = d
+        growth := self.out.table.growth(parent, args, deepest, self.step)
+        chain := self.out.table.request_chain_len(parent, growth)
+        if growth.grown() > MAX_DEPTH || chain > MAX_CHAIN:
+            return .Err(self.stop_too_deep(item, args, parent, growth.grown(), chain))
+        # Like rustc's spanned mono-item edges, an instance keeps where it
+        # was first requested. An edge std or the compiler makes inherits
+        # the incoming origin; a user instruction starts one.
+        let origin = source_decl(item)
+        if parent != NONE:
+            origin = self.out.table.origin[usize(parent)]
+            match self.at:
+                .Some(at) =>
+                    if !self.env.source_is_std(&at):
+                        origin = at
+                .None => pass
+        plain := self.canons.instance_key(self.pool, self.paths, item, sub, args)
+        key := specialized_key(plain, known, defaults)
+        let (id, _) = self.out.table.push(item, sub, args, known, defaults, growth, parent, key)
+        self.out.table.origin[usize(id)] = origin
+        self.ids[key] = id
+        self.work.push(id)
+        .Ok(key)
+
+    ## [`Cx.push_specialized`] of the copy of `item`'s body at `args` that
+    ## `defaults` marks, which runs `copy`.
+    pub fn push_copy(
+        &mut self,
+        item: u32,
+        args: u32,
+        defaults: &Defaults,
+        copy: *Body,
+        parent: u32,
+    ) -> Outcome[Hash128]:
+        key := self.push_specialized(item, .Body(0), args, &[], defaults, parent)?
+        id := self.ids[&key]
+        if !self.out.bodies.contains_key(&id):
+            self.out.bodies[id] = self.adopt(copy)
+        .Ok(key)
+
+    # The stop at a limit (§13.4): the request of `item` at `args` from
+    # `parent`, at the instruction being scanned, with the first three
+    # instances of the chain and the last.
+    fn stop_too_deep(&self, item: u32, args: u32, parent: u32, depth: u32, chain: u32) -> Stop:
+        let mut ids: List[u32] = []
+        let p = parent
+        while p != NONE:
+            ids.push(p)
+            p = self.out.table.parent[usize(p)]
+        ids.reverse()
+        let mut shown: List[string] = []
+        for k in 0..(if ids.len() < 3: ids.len() else: 3):
+            id := usize(ids[k])
+            shown.push(self.shown(self.out.table.item[id], self.out.table.args[id]))
+        if ids.len() > 3:
+            shown.push("...")
+        shown.push(self.shown(item, args))
+        why := if depth > MAX_DEPTH:
+            "its type arguments nest $depth deeper than where it began, past the limit of $MAX_DEPTH"
+        else:
+            "its generic request chain is $chain long, past the limit of $MAX_CHAIN"
+        last := self.env.describe(item)
+        .TooDeep(
+            self.at,
+            "instantiating `$last` does not end: $why; the chain: ${shown.join(" -> ")}",
+        )
+
+    # An instance as the stop names it. Each type argument is cut: the last
+    # instance's can have 2^33 leaves.
+    fn shown(&self, item: u32, args: u32) -> string:
+        name := self.env.describe(item)
+        if self.pool.list_len(args) == 0:
+            return "`$name`"
+        let mut parts: List[string] = []
+        for t in self.pool.list_items(args):
+            parts.push(shown_type(self.pool, self.env, t))
+        "`$name[${parts.join(", ")}]`"
+
+    ## The target of the instance `key` of `def` at `args`.
+    pub fn instance_target(&mut self, key: Hash128, def: u32, args: u32) -> CallTarget:
+        ret := self.subst(def, args, self.env.ret(def).unwrap_or(VOID))
+        CallTarget { key, item: def, args, ret, kind: .Instance }
+
+    # Whether `t` targets its item's plain instance.
+    pub fn plain_instance(&self, t: &CallTarget) -> bool:
+        if !t.is_instance():
+            return false
+        match self.out.table.find(t.item, .Body(0), t.args, &[], &[]):
+            .Some(id) => self.out.table.key[usize(id)] == t.key
+            .None => false
+
+    # The exclusive mask `b` of instance `caller` relies on: its own
+    # exclusive copy's, or 0 when it is no such copy.
+    fn own_exclusive(&mut self, b: BodyRef, caller: u32) -> u64:
+        if b.body.sub_flags.get(0).unwrap_or(0) & S_EXCLUSIVE == 0:
+            return 0
+        item := self.out.table.item[usize(caller)]
+        args := self.out.table.args[usize(caller)]
+        match self.env.exclusive_body(self.pool, item, args):
+            .Some((relies, _)) => relies
+            .None => 0
+
+    # Whether call `at` of `b` may run a copy that relies on `relies`.
+    fn exclusive_call(&mut self, b: BodyRef, at: u32, relies: u64, caller: u32) -> bool:
+        own := self.own_exclusive(b, caller)
+        loaned := self.loaned(b)
+        self.env.exclusive_call(b.body, at, relies, own, loaned)
+
+    ## Call `at` of `b`, instance `caller`'s, as a call of its callee's
+    ## exclusive copy (#1118), where the callee has one, the target is its
+    ## plain instance and the arguments qualify; else `t`.
+    pub fn exclusive_target(
+        &mut self,
+        b: BodyRef,
+        at: u32,
+        t: CallTarget,
+        caller: u32,
+    ) -> Outcome[CallTarget]:
+        if !self.plain_instance(&t):
+            return .Ok(t)
+        let .Some((relies, copy)) = self.env.exclusive_body(self.pool, t.item, t.args) else:
+            return .Ok(t)
+        if !self.exclusive_call(b, at, relies, caller):
+            return .Ok(t)
+        let mut out = t
+        out.key = self.push_copy(t.item, t.args, &[exclusive()], copy, caller)?
+        .Ok(out)
+
+    ## Argument promotion (#1151): call `at` of `b`, instance `caller`'s,
+    ## as a call of its callee's promoted copy, where the callee has one,
+    ## the target is its plain instance, and each promoted argument is a
+    ## reference to a local of `b`.
+    pub fn promoted_target(
+        &mut self,
+        b: BodyRef,
+        at: u32,
+        t: &CallTarget,
+        caller: u32,
+    ) -> Outcome[CallTarget?]:
+        if !self.plain_instance(t):
+            return .Ok(.None)
+        let (want, held) = self.env.promotable(b.body, at)
+        if want == 0:
+            return .Ok(.None)
+        # A call that may also run the exclusive copy runs the promoted
+        # copy of that one, which borrows what it reads across calls.
+        exclusively := match self.env.exclusive_body(self.pool, t.item, t.args):
+            .Some((relies, _)) => self.exclusive_call(b, at, relies, caller)
+            .None => false
+        let .Some((by_value, copy)) = self.env.promoted_body(
+            self.pool,
+            t.item,
+            t.args,
+            exclusively,
+            want,
+            held,
+        ) else:
+            return .Ok(.None)
+        let mut marks: Defaults = [promoted(by_value)]
+        if exclusively:
+            marks.push(exclusive())
+        let mut out = *t
+        out.key = self.push_copy(t.item, t.args, &marks, copy, caller)?
+        .Ok(.Some(out))
+
+    ## A direct call that omits a pure constant default can use a body
+    ## whose constant decisions were folded before collection.
+    pub fn default_target(
+        &mut self,
+        b: BodyRef,
+        at: u32,
+        def: u32,
+        targs: u32,
+        parent: u32,
+    ) -> Outcome[CallTarget?]:
+        operands := b.body.call_args(usize(at))
+        if !operands.any(fn(v): omits(b.body, *v)):
+            return .Ok(.None)
+        if self.env.intrinsic(def).is_some() || !self.env.has_body(def):
+            return .Ok(.None)
+        wasm64 := self.wasm64
+        let mut values: Defaults = []
+        for p in 0..operands.len():
+            if !omits(b.body, operands[p]):
+                continue
+            default := b.body.record(b.body.a[usize(operands[p])]).get(0).unwrap_or(NONE)
+            match self.env.body(default):
+                .Some(body) =>
+                    match constant(body, wasm64):
+                        .Some(value) => values.push((u32(p), value))
+                        .None => pass
+                .None => pass
+        if values.is_empty():
+            return .Ok(.None)
+        args := self.classify(def, targs)
+        inst := rowless(self.pool, self.env, def, args)
+        # The copy of the body the instance runs: its instance body, whose
+        # summary decides how the copy takes its parameters.
+        let callee = self.item_body(def, inst)?
+        if callee.is_none():
+            callee = self.checked(def)
+        let .Some(own) = callee else:
+            return .Ok(.None)
+        let .Some(folded) = specialize(own.body, &values, wasm64) else:
+            return .Ok(.None)
+        key := self.push_copy(def, inst, &values, box(folded), parent)?
+        .Ok(.Some(self.instance_target(key, def, args)))
+
+    ## Whether a reference's permission matters to `def`'s body: whether it
+    ## or a generic callee can observe it. A permission affects identity
+    ## and implementation selection, not layout, so otherwise both share one
+    ## instance. A cycle is conservatively observed.
+    fn observes_permission(&mut self, def: u32) -> bool:
+        # Each open item's body and the next row to look at.
+        let mut path: List[(u32, *Body, usize)] = []
+        let mut open: Set[u32] = Set::new()
+        let next: u32? = .Some(def)
+        let answer = false
+        while true:
+            match next:
+                .Some(d) =>
+                    next = .None
+                    answer = match self.observed.get(&d):
+                        .Some(hit) => *hit
+                        .None => true
+                    if !self.observed.contains_key(&d) && !open.contains(&d):
+                        match self.env.shape_body(d):
+                            .Some(body) =>
+                                open.insert(d)
+                                path.push((d, body, 0))
+                                answer = false
+                            .None => pass
+                .None => pass
+            let .Some((d, body, from)) = path.pop() else:
+                break
+            let i = from
+            while !answer && i < body.len():
+                match self.row_observes(body, i):
+                    .No => i += 1
+                    .Yes => answer = true
+                    .Callee(callee) =>
+                        next = .Some(callee)
+                        i += 1
+                        break
+            if next.is_some():
+                path.push((d, body, i))
+                continue
+            open.remove(&d)
+            self.observed[d] = answer
+        answer
+
+    # Whether row `i` observes a permission of its body's type parameters.
+    fn row_observes(&self, b: &Body, i: usize) -> Observes:
+        tag := b.tags[i]
+        if tag == CALL_VALUE || tag == AWAIT_VALUE || tag == DEFAULT_CALL:
+            return .Yes
+        let yes = false
+        if tag == COERCE:
+            how := b.coercion(i)
+            from := b.value_ty(b.a[i]).unwrap_or(POISON)
+            # A row wrapper embeds whole key IDs and projections; equal
+            # two-word function layouts cannot erase those.
+            if how == C_ROW_ADAPT:
+                yes = self.pool.has_param(from) || self.pool.has_param(b.ty[i])
+            else if how == C_REF_TO_TRAIT_VALUE:
+                yes = self.pool.has_param(from)
+        else if tag == CALL || tag == AWAIT:
+            match b.callee(i):
+                .Some(.TraitMethod(_, _, self_ty, targs, _, _)) =>
+                    yes = self.pool.has_param(self_ty) || self.list_has_param(targs)
+                .Some(.Item(callee, targs)) if self.list_has_param(targs) =>
+                    match self.env.intrinsic(callee):
+                        .Some(key) =>
+                            yes = (
+                                key == "type_id_of"
+                                || key == "downcast_ref"
+                                || key == "downcast_mut"
+                            )
+                        .None => return .Callee(callee)
+                _ => pass
+        if yes: .Yes else: .No
+
+    fn list_has_param(&self, list: u32) -> bool:
+        for t in self.pool.list_items(list):
+            if self.pool.has_param(t):
+                return true
+        false
+
+    # `t` with the permissions of the references outside any signature
+    # shared. A function, trait value or projection carries a signature or
+    # dictionary whose selection can distinguish them.
+    fn shared_permission(&mut self, t: u32) -> u32:
+        let mut stack: List[(u32, bool)] = [(t, false)]
+        while true:
+            let .Some((u, ready)) = stack.pop() else:
+                break
+            if self.shared.contains_key(&u):
+                continue
+            match self.pool.get(u):
+                .Ref(inner, _, counted) =>
+                    if ready:
+                        self.shared[u] = self.pool.reference(self.shared[&inner], false, counted)
+                    else:
+                        stack.push((u, true))
+                        stack.push((inner, false))
+                .Adt(id, args) =>
+                    items := self.pool.list_items(args)
+                    if ready:
+                        all := self.pool.list(&[for x in items => self.shared[&x]])
+                        self.shared[u] = self.pool.intern_ty(&.Adt(id, all))
+                    else:
+                        stack.push((u, true))
+                        let k = items.len()
+                        while k > 0:
+                            k -= 1
+                            stack.push((items[k], false))
+                _ => self.shared[u] = u
+        self.shared[&t]
+
+    ## A1 (§13.2): instance arguments with the permissions `def` cannot
+    ## observe shared.
+    pub fn classify(&mut self, def: u32, args: u32) -> u32:
+        let mut shared: List[u32] = []
+        for t in self.pool.list_items(args):
+            shared.push(self.shared_permission(t))
+        out := self.pool.list(&shared)
+        if out != args && self.observes_permission(def): args else: out
+
+    ## The target of a call of `def` at full arguments `args`.
+    pub fn target(&mut self, def: u32, args: u32, parent: u32) -> Outcome[CallTarget]:
+        match self.direct.get(&(def, args)):
+            .Some(hit) => return .Ok(*hit)
+            .None => pass
+        target := self.resolve_direct(def, args, parent)?
+        # Only registered instances: the first push has already checked
+        # growth and recorded the parent. Dispatchers can still be pending.
+        if target.is_instance() && self.ids.contains_key(&target.key):
+            self.direct[(def, args)] = target
+        .Ok(target)
+
+    fn resolve_direct(&mut self, def: u32, args: u32, parent: u32) -> Outcome[CallTarget]:
+        intrinsic := self.env.intrinsic(def)
+        match intrinsic:
+            .Some(key) if writes_body(key) =>
+                self.worker_sends = self.worker_sends || key == "crossing_sent"
+                self.step_sends = self.step_sends || key == "step_sent"
+                return self.written_target(def, key, args, parent)
+            _ => pass
+        # The dispatchers are generated once every literal is numbered.
+        match self.steps:
+            .Some(steps) if steps.pick == def =>
+                shared := self.classify(def, args)
+                inst := rowless(self.pool, self.env, def, shared)
+                self.step_pick = .Some((def, inst))
+                key := self.plain_key(def, inst)
+                return .Ok(self.instance_target(key, def, shared))
+            _ => pass
+        ret := self.env.ret(def).unwrap_or(VOID)
+        match self.crossing:
+            .Some(items) if items.run == def =>
+                self.crossing_run = .Some(def)
+                key := self.plain_key(def, EMPTY_LIST)
+                return .Ok(CallTarget { key, item: def, args: EMPTY_LIST, ret, kind: .Instance })
+            _ => pass
+        # Every other intrinsic goes through the backend's lowering table,
+        # even when its std declaration has a source body: that body is only
+        # a placeholder. A `std.simd` intrinsic is the exception: a call is
+        # its `Vector` operation, and its body, which a function value of it
+        # reaches, is its reference body.
+        match intrinsic:
+            .Some(key) =>
+                if key == "simd_bitcast":
+                    bitcast_size(self.pool, args)?
+                if !is_simd_key(key):
+                    # The first thread: the code a scan skipped under a
+                    # `threads_reachable()` guard is reached after all.
+                    if key == "thread_spawn" && !self.out.threads:
+                        self.out.threads = true
+                        self.work.extend(self.unthreaded.clone())
+                        self.unthreaded.clear()
+                    if self.env.host_intrinsic(key) && self.host_intrinsics.insert((def, args)):
+                        note_host_intrinsic(self, def, args)?
+                    at := self.subst(def, args, ret)
+                    return .Ok(
+                        CallTarget { key: ZERO, item: def, args, ret: at, kind: .Intrinsic(key) },
+                    )
+            .None => pass
+        # A supplied tuple traversal calls its cached factory directly. Its
+        # exact first argument selects the generated body; never erase it.
+        items := self.pool.list_items(args)
+        if !items.is_empty() && self.out.supplied.contains_key(&(def, items[0])):
+            key := self.push(def, .Body(0), args, parent)?
+            return .Ok(self.instance_target(key, def, args))
+        if !self.env.has_body(def):
+            # Specialization may leave direct calls to a supplied family's
+            # factories after removing the traversal that registered them.
+            if !items.is_empty():
+                own := [for k in 1..items.len() => items[k]]
+                match self.supplied_target(def, items[0], &own, parent)?:
+                    .Some(target) => return .Ok(target)
+                    .None => pass
+            # A body-less inherent method is an intrinsic method of std
+            # (`trait.impl.intrinsic`), such as `f64.sqrt`: the backend
+            # lowers it per self type, the impl's head under the call's
+            # arguments.
+            match self.impl_owner(def):
+                .Some(head) =>
+                    at := self.subst(def, args, ret)
+                    self_ty := self.subst(def, args, head)
+                    op := self.env.builtin(def)
+                    return .Ok(
+                        CallTarget {
+                            key: ZERO,
+                            item: def,
+                            args: EMPTY_LIST,
+                            ret: at,
+                            kind: .Builtin(self_ty, op),
+                        },
+                    )
+                .None => pass
+            name := self.env.describe(def)
+            return bug("a call of the body-less `$name`, which is not an intrinsic")
+        shared := self.classify(def, args)
+        # One instance serves every row of the item's own row parameters
+        # (`req.poly.one-body`): it is keyed at the open row, and the
+        # target keeps the call's rows, whose keys the caller passes in the
+        # context.
+        inst := rowless(self.pool, self.env, def, shared)
+        key := self.push(def, .Body(0), inst, parent)?
+        .Ok(self.instance_target(key, def, shared))
+
+    # The head of the impl `def` is a member of.
+    fn impl_owner(&self, def: u32) -> u32?:
+        let (owner, _) = self.env.parent(def)?
+        let (head, _, _) = self.env.impl_head(owner)?
+        .Some(head)
+
+    ## The implementation of `trait_` for `self_ty`, or `choice` at it.
+    pub fn select(&mut self, trait_: u32, self_ty: u32, args: u32, choice: u32) -> Outcome[Picked]:
+        key := (trait_, self_ty, args, choice)
+        match self.selected.get(&key):
+            .Some(hit) => return .Ok(hit.clone())
+            .None => pass
+        # The sealed `Inspectable` is the compiler's at every concrete
+        # type: its one method spells the type, so selection needs no
+        # proof. Checking enforces where the language requires the bound; a
+        # lookup the checker exempts, a typed fact's read through a handle,
+        # needs a runtime identity whatever its type arguments are
+        # (`annot.handle.fact.key`).
+        let picked: Picked = .Builtin
+        if (
+            choice != NONE
+            || (trait_ != self.sealed.inspectable && !self.env.stub_answers(trait_, self_ty))
+        ):
+            match self.env.select(self.pool, trait_, self_ty, args, choice):
+                .Some(found) => picked = found
+                .None =>
+                    name := self.env.describe(trait_)
+                    at := shown_type(self.pool, self.env, self_ty)
+                    return bug("no implementation of trait `$name` for type `$at`")
+        self.selected[key] = picked.clone()
+        .Ok(picked)
+
+    ## Whether an implementation of `trait_` for `self_ty` can be selected.
+    pub fn implements(&mut self, trait_: u32, self_ty: u32, args: u32) -> bool:
+        self.select(trait_, self_ty, args, NONE).is_ok()
+
+    ## A call of a compiler-supplied impl's method whose body the compiler
+    ## generates per self type: an instance of the trait method at
+    ## `[self_ty, targs...]`. `.None` when emission lowers the method.
+    pub fn supplied_target(
+        &mut self,
+        method: u32,
+        self_ty: u32,
+        targs: &List[u32],
+        parent: u32,
+    ) -> Outcome[CallTarget?]:
+        at := (method, self_ty)
+        if !self.out.supplied.contains_key(&at):
+            # A later family may register this method, so the live table
+            # above is checked before a negative factory answer.
+            if self.unsupplied.contains(&at):
+                return .Ok(.None)
+            let .Some(bodies) = self.env.supplied_body(self.pool, method, self_ty)? else:
+                self.unsupplied.insert(at)
+                return .Ok(.None)
+            # The whole family is registered before any body is scanned:
+            # directories call field and variant factories, which also have
+            # no source body.
+            for body in bodies:
+                own := (body.item, self_ty)
+                if !self.out.supplied.contains_key(&own):
+                    self.out.supplied[own] = self.adopt(box(body))
+        args := self.with_self(self_ty, targs)
+        key := self.push(method, .Body(0), args, parent)?
+        .Ok(.Some(self.instance_target(key, method, args)))
+
+    ## A `Copy` type's fallback `Clone` (`ref.clone.copy`): the std body
+    ## `copy_clone` at the type, as rustc's builtin `Clone` candidates
+    ## lower to a copy shim. `.None` for any other trait.
+    pub fn copy_clone_target(
+        &mut self,
+        trait_: u32,
+        self_ty: u32,
+        parent: u32,
+    ) -> Outcome[CallTarget?]:
+        copy_clone := self.env.copy_clone()
+        if trait_ != self.sealed.clone || copy_clone == NONE:
+            return .Ok(.None)
+        args := self.pool.list(&[self_ty])
+        .Ok(.Some(self.target(copy_clone, args, parent)?))
+
+    # A call whose body the compiler writes at the exact argument
+    # ([`writes_body`]): an instance keyed like any other, with no shared
+    # permission, since the body reads the type's declaration.
+    fn written_target(
+        &mut self,
+        def: u32,
+        key: string,
+        args: u32,
+        parent: u32,
+    ) -> Outcome[CallTarget]:
+        # `build_id` alone has no type argument: one body per build.
+        ty := self.pool.list_items(args).get(0).unwrap_or(VOID)
+        if !self.out.supplied.contains_key(&(def, ty)):
+            # A class placeholder or a type parameter has no declaration to
+            # print: its text is implementation-defined
+            # (`module.dbg.value.generic`).
+            let holds = false
+            if key == "dbg_printer":
+                holds = self.implements_debug(ty)
+            else if key == "is_copy":
+                # A class placeholder stands for a move-only argument.
+                copy := self.sealed.copy
+                holds = !is_class_ref(self.pool, ty) && self.implements(copy, ty, EMPTY_LIST)
+            body := self.env.dbg_body(self.pool, def, key, ty, holds)?
+            self.out.supplied[(def, ty)] = self.adopt(box(body))
+        # `step_sent`'s one body serves every row of its code.
+        inst := rowless(self.pool, self.env, def, args)
+        made := self.push(def, .Body(0), inst, parent)?
+        .Ok(self.instance_target(made, def, args))
+
+    # Whether the concrete `ty` implements `Debug`, bounds included. A
+    # tuple's `Debug` is a template that checks its elements only when it
+    # is instantiated, so the elements decide here.
+    fn implements_debug(&mut self, ty: u32) -> bool:
+        debug_trait := self.env.debug_trait()
+        let mut todo: List[u32] = [ty]
+        while true:
+            let .Some(t) = todo.pop() else:
+                break
+            if is_class_ref(self.pool, t):
+                return false
+            match self.pool.get(t):
+                .Adt(.Product(_), args) => todo.extend(self.pool.list_items(args))
+                _ =>
+                    if !self.implements(debug_trait, t, EMPTY_LIST):
+                        return false
+        true
+
+    ## Records the method instance release glue calls for a concrete type
+    ## that implements `std.rt.Drop`, and for each type its fields and
+    ## payloads hold, at any depth, in depth-first preorder, fields in
+    ## order. Cost: each distinct type once.
+    pub fn note_drop(&mut self, ty: u32, parent: u32) -> Outcome[void]:
+        let mut stack: List[u32] = [ty]
+        while true:
+            let .Some(t) = stack.pop() else:
+                break
+            if !self.drop_checked.insert(t):
+                continue
+            match (self.pool.adt(t), self.env.drop_items()):
+                (.Some(_), .Some((trait_, method))) if self.implements(trait_, t, EMPTY_LIST) =>
+                    # Drop glue reaches the parts of a type the parent
+                    # holds: a step that grows only when a part nests
+                    # deeper.
+                    step := self.step
+                    self.step = .Part
+                    found := self.method_target(trait_, method, t, &[], NONE, parent)
+                    self.step = step
+                    target := found?
+                    if !target.is_instance():
+                        return bug("a `std.rt.Drop` implementation without an hd body")
+                    self.out.drop_glue[t] = target.key
+                _ => pass
+            match self.pool.get(t):
+                .Adt(id, args) =>
+                    let mut parts: List[u32] = []
+                    match enum_variants(self.pool, self.env, id, args):
+                        .Some(variants) =>
+                            for v in variants:
+                                parts.extend(v)
+                        .None => parts = product_fields(self.pool, self.env, id, args)
+                    parts.reverse()
+                    stack.extend(parts)
+                _ => pass
+        .Ok(())
+
+    # A call of a method the compiler lowers per self type.
+    fn builtin_target(&mut self, method: u32, self_ty: u32, targs: &List[u32]) -> CallTarget:
+        all := self.with_self(self_ty, targs)
+        ret := self.subst(method, all, self.env.ret(method).unwrap_or(VOID))
+        let kind: TargetKind = .Builtin(self_ty, self.env.builtin(method))
+        CallTarget { key: ZERO, item: method, args: EMPTY_LIST, ret, kind }
+
+    # `t` with an outer nominal newtype erased to its base. A newtype
+    # derives its base's implementations, so a call uses the base method
+    # directly, with no adapter instance.
+    fn erased_self(&mut self, t: u32) -> u32?:
+        base := strip_newtype(self.pool, self.env, t)
+        if base == t: .None else: .Some(base)
+
+    ## The target of a trait method at a concrete self type: the impl's
+    ## method, the trait's default body, or a built-in lowering.
+    pub fn method_target(
+        &mut self,
+        trait_: u32,
+        method: u32,
+        self_ty: u32,
+        targs: &List[u32],
+        choice: u32,
+        parent: u32,
+    ) -> Outcome[CallTarget]:
+        key := (method, self_ty, self.pool.list(targs), choice)
+        match self.methods.get(&key):
+            .Some(hit) => return .Ok(*hit)
+            .None => pass
+        # Erasing a newtype asks again at its base, with no choice: each
+        # step strips every nominal layer, so there is at most one.
+        let at = self_ty
+        let pick = choice
+        let found: CallTarget? = .None
+        while found.is_none():
+            found = self.resolve_method(trait_, method, at, targs, pick, parent)?
+            if found.is_none():
+                at = strip_newtype(self.pool, self.env, at)
+                pick = NONE
+        target := found.unwrap()
+        if target.is_instance() && self.ids.contains_key(&target.key):
+            self.methods[key] = target
+        .Ok(target)
+
+    # [`Cx.method_target`] of one self type; `.None` when the method is
+    # that of the type's erased base.
+    fn resolve_method(
+        &mut self,
+        trait_: u32,
+        method: u32,
+        self_ty: u32,
+        targs: &List[u32],
+        choice: u32,
+        parent: u32,
+    ) -> Outcome[CallTarget?]:
+        arity := self.env.trait_arity(trait_)
+        n := if arity < targs.len(): arity else: targs.len()
+        trait_args := self.pool.list(&[for k in 0..n => targs[k]])
+        let mut all: List[u32] = []
+        let impl_ = NONE
+        match self.select(trait_, self_ty, trait_args, choice)?:
+            .Impl(def, args) =>
+                impl_ = def
+                all = args
+            .StructuralClone =>
+                # A nominal newtype has the representation of its base. A
+                # written implementation on the wrapper won selection
+                # before this fallback.
+                if self.erased_self(self_ty).is_some():
+                    return .Ok(.None)
+                for t in &self.templates.clone():
+                    if t.trait_ == trait_ && t.method == method:
+                        args := self.pool.list(&[self_ty])
+                        return .Ok(.Some(self.target(t.own, args, parent)?))
+                return bug("the standard Clone template is missing")
+            .Builtin =>
+                copied := self.copy_clone_target(trait_, self_ty, parent)?
+                if copied.is_some():
+                    return .Ok(copied)
+                supplied := self.supplied_target(method, self_ty, targs, parent)?
+                if supplied.is_some():
+                    return .Ok(supplied)
+                return .Ok(.Some(self.builtin_target(method, self_ty, targs)))
+        # A derived implementation on a nominal newtype forwards to the
+        # base type's. Hand-written methods on newtypes keep their bodies.
+        if self.env.is_derived_newtype_impl(impl_) && self.erased_self(self_ty).is_some():
+            return .Ok(.None)
+        match self.env.impl_method(impl_, method):
+            .Some(m) if self.env.has_body(m) =>
+                for k in n..targs.len():
+                    all.push(targs[k])
+                args := self.pool.list(&all)
+                .Ok(.Some(self.target(m, args, parent)?))
+            .Some(m) =>
+                let mut out = self.builtin_target(method, self_ty, targs)
+                out.item = m
+                out.kind = .Builtin(self_ty, self.env.builtin(m))
+                .Ok(.Some(out))
+            .None =>
+                args := self.with_self(self_ty, targs)
+                .Ok(.Some(self.target(method, args, parent)?))
+
+    # The parameters of `def` a known value is worth specializing on, by
+    # its plan as a callee.
+    fn spec_params(&mut self, def: u32) -> List[bool]?:
+        match self.spec.get(&def):
+            .Some(hit) => return hit.clone()
+            .None => pass
+        let found: List[bool]? = .None
+        # An intrinsic is never specialized. Asking for its shape first
+        # would own the placeholder body just to discard the plan (#3342).
+        if self.env.intrinsic(def).is_none():
+            match self.env.shape_body(def):
+                .Some(body) =>
+                    match self.planner.plan(def, body):
+                        .Some(plan) => found = plan.spec_params.clone()
+                        .None => pass
+                .None => pass
+        self.spec[def] = found.clone()
+        found
+
+    # How many specializations nest at `id`: 0 for a plain instance, else
+    # one more than at the instance that requested it. A sub-body that
+    # carries its instance's known closures is part of that instance.
+    fn copy_depth(&self, id: u32) -> u32:
+        let at = id
+        let depth: u32 = 0
+        while at != NONE && !self.out.table.known[usize(at)].is_empty():
+            if self.out.table.sub[usize(at)] == .Body(0):
+                depth += 1
+            at = self.out.table.parent[usize(at)]
+        depth
+
+    ## Specialization at call `at` of `def`
+    ## (`crates/hd_opt/DESIGN.md`, collection rule 2): the instance of
+    ## `def` specialized on the known closures the call passes for the
+    ## parameters the callee's plan marks. An argument is a known closure
+    ## when its source is an instruction whose target is a closure's code
+    ## instance, or a parameter the scanned instance is specialized on: a
+    ## copy that passes it to itself finds itself. Its type must be the
+    ## parameter's at the copy's arguments. A copy past the planner's
+    ## depth, or no known closure, leaves the plain instance.
+    ##
+    ## A call outside the instance's own sub-body that passes a parameter
+    ## on is skipped: this instance never emits it, and the sub-body that
+    ## does may be a copy that resolves it to itself.
+    pub fn copy_target(
+        &mut self,
+        at: &Site,
+        calls: &Map[u32, Target],
+        def: u32,
+        targs: u32,
+    ) -> Outcome[Specialize]:
+        let .Some(marked) = self.spec_params(def) else:
+            return .Ok(.Plain)
+        params := self.env.params(def).unwrap_or([])
+        args := at.body.body.call_args(usize(at.at))
+        if args.len() != marked.len() || params.len() != marked.len():
+            return .Ok(.Plain)
+        if at.sources.len() != args.len():
+            return .Ok(.Plain)
+        own_known := self.out.table.known[usize(at.id)].clone()
+        let mut found: List[(usize, Hash128)] = []
+        for p in 0..args.len():
+            if !marked[p]:
+                continue
+            match at.sources[p]:
+                .Some(.Made(m)) =>
+                    match calls.get(&m):
+                        .Some(.Closure(key)) => found.push((p, key))
+                        _ => pass
+                .Some(.Param(q)) =>
+                    if !at.own:
+                        return .Ok(.Skip)
+                    for (k, key) in &own_known:
+                        if k == q:
+                            found.push((p, key))
+                            break
+                .None => pass
+        if found.is_empty():
+            return .Ok(.Plain)
+        shared := self.classify(def, targs)
+        item := self.out.table.item[usize(at.id)]
+        own := self.out.table.args[usize(at.id)]
+        let mut known: Known = []
+        for (p, key) in found:
+            want := self.subst(def, shared, params[p])
+            has := self.subst(item, own, at.body.body.value_ty(args[p]).unwrap_or(POISON))
+            if want == has:
+                known.push((u32(p), key))
+        if known.is_empty():
+            return .Ok(.Plain)
+        inst := rowless(self.pool, self.env, def, shared)
+        new := self.out.table.find(def, .Body(0), inst, &known, &[]).is_none()
+        if new && self.copy_depth(at.id) >= self.planner.spec_depth():
+            return .Ok(.Plain)
+        key := self.push_specialized(def, .Body(0), inst, &known, &[], at.id)?
+        # As in `target`: keyed at the open row, called at the call's rows.
+        .Ok(.Copy(self.instance_target(key, def, shared)))
+
+    ## What a code entry reads of a call's target: the callee's identity,
+    ## instance and signature. The key is call-specific, as a promoted and
+    ## an ordinary copy's are; only the substituted signature is shared.
+    pub fn hash_target(&mut self, t: &CallTarget, reps: &mut Stable) -> void:
+        reps.hash(t.key)
+        key := (t.item, t.args, t.ret)
+        match self.signatures.get(&key):
+            .Some(sig) =>
+                reps.hash(*sig)
+                return
+            .None => pass
+        let mut h = stable("callee-signature-v1")
+        h.hash(self.env.path_hash(t.item))
+        h.hash(self.canon(t.ret))
+        params := self.env.params(t.item).unwrap_or([])
+        h.len(params.len())
+        for p in params:
+            at := self.subst(t.item, t.args, p)
+            h.hash(self.canon(at))
+        bounds := self.env.bounded(t.item).unwrap_or([])
+        h.len(bounds.len())
+        for b in bounds:
+            h.u8(if b: 1 else: 0)
+        for k in self.env.row_keys(self.pool, t.item, t.args):
+            h.hash(self.canon(k))
+        sig := h.finish()
+        self.signatures[key] = sig
+        reps.hash(sig)
+
+    ## What an item body's code reads of its own signature, which its TIR
+    ## does not hold: its parameter and result layouts, whether it
+    ## suspends, and its row's keys, which are its provider parameters
+    ## (§12.4). Two programs may give one item path one body under two
+    ## rows, and must not share code.
+    pub fn hash_signature(&mut self, item: u32, args: u32, reps: &mut Stable) -> void:
+        for t in self.signature(item):
+            at := self.subst(item, args, t)
+            reps.hash(self.layout(at))
+        reps.u8(self.env.return_loan_parameter(item, args).unwrap_or(0xFF))
+        reps.u8(if self.env.suspends(item): 1 else: 0)
+        # A row parameter's context is a parameter too.
+        reps.u8(if has_row_params(self.env, item): 1 else: 0)
+        for k in self.env.row_keys(self.pool, item, args):
+            reps.hash(self.canon(k))
+
+    ## An item's parameter and result types as declared.
+    pub fn signature(&self, item: u32) -> List[u32]:
+        let mut out = self.env.params(item).unwrap_or([])
+        match self.env.ret(item):
+            .Some(t) => out.push(t)
+            .None => pass
+        out
+
+enum Observes:
+    No
+    Yes
+    ## What the callee observes.
+    Callee(def: u32)
+
+# Whether value `v` of `b` is an omitted argument's default call.
+fn omits(b: &Body, v: u32) -> bool:
+    !is_const(v) && b.tags.get(usize(v)) == .Some(DEFAULT_CALL)
+
+# `std-simd.bitcast.size`: `Simd[T, N]::bitcast::[U, M]` at type arguments
+# `[T, N, U, M]` keeps the vector's size.
+fn bitcast_size(pool: &Pool, args: u32) -> Outcome[void]:
+    let a = pool.list_items(args)
+    if a.len() == 4 && lane_bytes(pool, a[0], a[1]) != lane_bytes(pool, a[2], a[3]):
+        return .Err(.BitcastSize)
+    .Ok(())
+
+fn lane_bytes(pool: &Pool, lane: u32, count: u32) -> u64?:
+    match (pool.get(lane), pool.get(count)):
+        (.Prim(p), .Const(.Int(_, bits))) =>
+            # No lane is a `usize`, so no width depends on the target.
+            whole := integer_width(p, false)
+            width := if whole != 0: u64(whole) else if p == F64: 64 else: 32
+            .Some(width / 8 * bits)
+        _ => .None

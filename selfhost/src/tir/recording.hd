@@ -1,0 +1,617 @@
+## One recorded run of a pass (`hd_tir::replay`, whose module doc is the
+## format): the body it took, the questions it asked of the program with
+## their answers, and the body and the value it gave. A ported pass runs on
+## the input, asks through [`Answers`], and its output must be the recorded
+## one byte for byte (`pkg.bin.passes`).
+##
+## An id of a question is a row of the recording's own tables, so an
+## argument is written with [`Question`], which looks up its row, and an
+## answer is read with [`Answer`], which gives this run's id. A question the
+## Rust pass did not ask has no answer: it is noted in `Answers.missing`,
+## and the replay declines the recording instead of comparing.
+##
+## A pass whose questions are about bodies it is changing is recorded in the
+## order it asks (`Rec::in_order`): its port walks the rows with
+## `Answers.step`, and a step that asks something else than the next row
+## names both, which is where the port went another way.
+##
+## Cost: one table read per recording, one pass over its question words,
+## and one map lookup per question.
+use std.mem.{replace, swap}
+use pkg.tir.body.{Body, CHOICE_IMPL, CHOICE_TRAIT_VALUE, Callee, word}
+use pkg.tir.topo.{step, view}
+use pkg.tir.wire.{read_body, write_body}
+use pkg.types.intern.{NONE, Paths}
+use pkg.types.pool.{EMPTY_LIST, Pool, new_pool}
+use pkg.types.wire.{Reader, TAG_LIST, TAG_ROW, Tables, read_tables, reader}
+
+## The recorded questions of one run.
+pub struct Answers:
+    names: Map[string, u32]
+    words: List[u32]
+    # The rows, by the hash of the name and the arguments: the first row,
+    # and each row's next of the same hash, as word offsets.
+    first: Map[u32, usize]
+    next: Map[usize, usize]
+    tables: Tables
+    # The table row of each of this run's ids.
+    ty_rows: Map[u32, u32]
+    list_rows: Map[u32, u32]
+    def_rows: Map[u32, u32]
+    sym_rows: Map[u32, u32]
+    symbols: List[string]
+    bodies: List[List[u8]]
+    body_rows: Map[List[u8], u32]
+    # The next row of a recording in order, as a word offset.
+    at: usize
+    # Per name, the row [`Answers.follow`] reads next of it.
+    after: Map[u32, usize]
+    ## The questions asked that the recording does not hold.
+    pub missing: List[string]
+    ## Whether [`Answers.guess`] may answer in the recording's place, and
+    ## the questions it did so for.
+    pub strict: bool = false
+    pub guesses: List[string] = []
+
+## A question's arguments, as words. An id the recording does not name makes
+## the question one it does not hold.
+pub struct Question:
+    name: string
+    words: List[u32]
+    known: bool
+
+## An answer's words, read in order. Past its end it gives zeros, as a
+## missing one does.
+pub struct Answer:
+    words: List[u32]
+    pos: usize
+
+## One recording, its tables in this run's.
+pub struct Recording:
+    pub item: string
+    pub pass_name: string
+    ## The Wasm target's address width: 32 or 64.
+    pub width: u8
+    pub pool: Pool
+    pub paths: Paths
+    pub input: List[u8]
+    pub answers: *mut Answers
+    ## The recorded output, which is the input when the pass changed nothing.
+    pub output: List[u8]
+    pub changed: bool
+
+impl Recording:
+    ## The pool, shared for a run as a build's is: passes ask their
+    ## questions while they hold it. [`Recording.give`] puts it back.
+    pub fn lend(&mut self) -> *mut Pool:
+        box(replace(&mut self.pool, new_pool()))
+
+    pub fn give(&mut self, pool: *mut Pool) -> void:
+        swap(&mut self.pool, &mut *pool)
+
+## What a replay calls: a function that runs the port on the body, asking
+## the recording's answers, and gives the words of the pass's value, as the
+## recording's `result` row holds them, or why it declines the input.
+pub type Port = fn(&mut Recording, &mut Body) -> Result[List[u32], string]
+
+fn mix(h: u64, w: u32) -> u64:
+    ((h ^ u64(w)) * 0x01000193) & 0xFFFFFFFF
+
+fn row_hash(name: u32, args: &List[u32], from: usize, to: usize) -> u32:
+    let mut h = mix(0x811C9DC5, name)
+    for k in from..to:
+        h = mix(h, args[k])
+    u32(h)
+
+# Each id's row, for the rows of `tags` that `list` picks.
+fn rows_of(ids: &List[u32]) -> Map[u32, u32]:
+    let mut rows: Map[u32, u32] = {}
+    for k in 0..ids.len():
+        if !rows.contains_key(&ids[k]):
+            rows[ids[k]] = u32(k)
+    rows
+
+# The questions' blob, or `.None` when malformed.
+fn read_answers(bytes: List[u8], pool: &mut Pool, paths: &mut Paths) -> Answers?:
+    let mut r = reader(bytes)
+    tables := read_tables(&mut r, pool, paths, &[])?
+    let mut names: Map[string, u32] = {}
+    for k in 0..r.count():
+        names[r.str()] = u32(k)
+    let mut words: List[u32] = []
+    for _ in 0..r.count():
+        words.push(r.u32())
+    let mut bodies: List[List[u8]] = []
+    for _ in 0..r.count():
+        bodies.push(r.blob())
+    if !r.ok() || !r.at_end():
+        return .None
+    let mut first: Map[u32, usize] = {}
+    let mut next: Map[usize, usize] = {}
+    let at: usize = 0
+    while at < words.len():
+        if at + 3 > words.len():
+            return .None
+        args := at + 3 + usize(words[at + 1])
+        end := args + usize(words[at + 2])
+        if end > words.len():
+            return .None
+        h := row_hash(words[at], &words, at + 3, args)
+        match first.insert(h, at):
+            .Some(older) => next[at] = older
+            .None => pass
+        at = end
+    let mut ty_rows: Map[u32, u32] = {}
+    let mut list_rows: Map[u32, u32] = {}
+    for k in 0..tables.rows.len():
+        id := tables.rows[k]
+        if tables.tags[k] == TAG_LIST:
+            list_rows[id] = u32(k)
+        else if tables.tags[k] != TAG_ROW:
+            ty_rows[id] = u32(k)
+    def_rows := rows_of(&tables.paths)
+    sym_rows := rows_of(&tables.syms)
+    let mut body_rows: Map[List[u8], u32] = {}
+    for k in 0..bodies.len():
+        body_rows[bodies[k].clone()] = u32(k)
+    symbols := [for s in &tables.syms => paths.symbols.resolve(*s)]
+    .Some(
+        Answers {
+            names,
+            words,
+            first,
+            next,
+            tables,
+            ty_rows,
+            list_rows,
+            def_rows,
+            sym_rows,
+            symbols,
+            bodies,
+            body_rows,
+            at: 0,
+            after: {},
+            missing: [],
+        },
+    )
+
+## Reads one recording into fresh tables; `.None` when malformed.
+pub fn read_recording(bytes: List[u8]) -> Recording?:
+    let mut r = reader(bytes)
+    item := r.str()
+    pass_name := r.str()
+    width := r.u8()
+    input := r.blob()
+    questions := r.blob()
+    changed := r.u8() != 0
+    written := r.blob()
+    if !r.ok() || !r.at_end() || width != 32 && width != 64:
+        return .None
+    let mut pool = new_pool()
+    let mut paths = Paths::new()
+    answers := read_answers(questions, &mut pool, &mut paths)?
+    output := if changed: written else: input.clone()
+    .Some(
+        Recording {
+            item,
+            pass_name,
+            width,
+            pool,
+            paths,
+            input,
+            answers: box(answers),
+            output,
+            changed,
+        },
+    )
+
+pub fn question(name: string) -> Question:
+    Question { name, words: [], known: true }
+
+impl Question:
+    fn row(&mut self, row: u32?) -> void:
+        match row:
+            .Some(row) => self.words.push(row)
+            .None => self.known = false
+
+    pub fn word(&mut self, w: u32) -> void:
+        self.words.push(w)
+
+    pub fn flag(&mut self, yes: bool) -> void:
+        self.words.push(if yes: 1 else: 0)
+
+    pub fn ty(&mut self, a: &Answers, t: u32) -> void:
+        self.row(a.ty_rows.get(&t).copied())
+
+    pub fn list(&mut self, a: &Answers, l: u32) -> void:
+        self.row(a.list_rows.get(&l).copied())
+
+    pub fn def(&mut self, a: &Answers, d: u32) -> void:
+        if d == NONE:
+            self.words.push(NONE)
+        else:
+            self.row(a.def_rows.get(&d).copied())
+
+    pub fn sym(&mut self, a: &Answers, s: u32) -> void:
+        self.row(a.sym_rows.get(&s).copied())
+
+    ## A text, which is a symbol row.
+    pub fn text(&mut self, a: &Answers, text: &string) -> void:
+        self.row(a.symbols.index_of(text).map(fn(k): word(k)))
+
+    ## A body, by the bytes [`write_body`] gives.
+    pub fn body(&mut self, a: &Answers, bytes: &List[u8]) -> void:
+        self.row(a.body_rows.get(bytes).copied())
+
+    ## A `u64`, such as half a hash or a mask, its low word first.
+    pub fn wide(&mut self, w: u64) -> void:
+        self.words.push(u32(w & 0xFFFFFFFF))
+        self.words.push(u32(w >> 32))
+
+    ## An option of a word.
+    pub fn maybe(&mut self, w: u32?) -> void:
+        match w:
+            .Some(w) =>
+                self.word(1)
+                self.word(w)
+            .None => self.word(0)
+
+    ## A count or a position.
+    pub fn len(&mut self, n: usize) -> void:
+        self.words.push(word(n))
+
+    pub fn callee(&mut self, a: &Answers, c: &Callee) -> void:
+        match c:
+            .Item(def, targs) =>
+                self.word(0)
+                self.def(a, def)
+                self.list(a, targs)
+            .TraitMethod(trait_, method, self_ty, targs, choice, value) =>
+                self.word(1)
+                self.def(a, trait_)
+                self.def(a, method)
+                self.ty(a, self_ty)
+                self.list(a, targs)
+                self.word(choice)
+                if choice == CHOICE_IMPL || choice == CHOICE_TRAIT_VALUE:
+                    self.def(a, value)
+                else:
+                    self.word(value)
+
+    ## Place word `w` of `b`, by what a fact of a place may read: its
+    ## root's kind and type, and its steps (`PlaceAt`).
+    pub fn place(&mut self, a: &Answers, b: &Body, w: u32) -> void:
+        p := view(b, w)
+        let (kind, ty) = match p.root:
+            .Local(l) => (0u32, b.local_ty.get(usize(l)))
+            .Value(v) => (1u32, b.value_ty(v))
+            .Const(c) => (2u32, b.value_ty(c))
+            .Global(_, t) => (3u32, t_some(t))
+            .Ptr(v) => (4u32, b.value_ty(v))
+            .Other => (5u32, no_type())
+        self.word(kind)
+        match ty:
+            .Some(t) =>
+                self.word(1)
+                self.ty(a, t)
+            .None => self.word(0)
+        self.len(p.to - p.from)
+        for k in p.from..p.to:
+            match step(b.extra[k]):
+                .Field(f) =>
+                    self.word(0)
+                    self.word(f)
+                .Deref =>
+                    self.word(1)
+                    self.word(0)
+                .Variant(v) =>
+                    self.word(2)
+                    self.word(v)
+
+fn t_some(t: u32) -> u32?:
+    .Some(t)
+
+fn no_type() -> u32?:
+    .None
+
+impl Answers:
+    # The words of question `q`'s answer.
+    fn find(&self, q: &Question) -> List[u32]?:
+        if !q.known:
+            return .None
+        name := *self.names.get(&q.name)?
+        n := q.words.len()
+        let at = *self.first.get(&row_hash(name, &q.words, 0, n))?
+        while true:
+            if self.words[at] == name && usize(self.words[at + 1]) == n:
+                let same = true
+                for k in 0..n:
+                    if self.words[at + 3 + k] != q.words[k]:
+                        same = false
+                        break
+                if same:
+                    from := at + 3 + n
+                    return .Some(self.words.slice(from, from + usize(self.words[at + 2])))
+            at = *self.next.get(&at)?
+        .None
+
+    ## The answer to `q`, noted as missing when the recording has none.
+    pub fn ask(&mut self, q: &Question) -> Answer:
+        match self.find(q):
+            .Some(words) => Answer { words, pos: 0 }
+            .None =>
+                self.missing.push(q.name)
+                Answer { words: [], pos: 0 }
+
+    ## The answer to `q`, or when the recording has none and `strict` is
+    ## set, `word`: the answer under which a verifier refuses no less.
+    pub fn guess(&mut self, q: &Question, word: u32) -> Answer:
+        if self.strict && self.find(q).is_none():
+            self.guesses.push(q.name)
+            return Answer { words: [word], pos: 0 }
+        self.ask(q)
+
+    ## The answer to `q`, or `.None`, and nothing noted, when the recording
+    ## has none.
+    pub fn asked(&self, q: &Question) -> Answer?:
+        words := self.find(q)?
+        .Some(Answer { words, pos: 0 })
+
+    # The name of the row at word `at`.
+    fn row_name(&self, at: usize) -> string:
+        if at >= self.words.len():
+            return "nothing"
+        for (name, k) in &self.names:
+            if *k == self.words[at]:
+                return *name
+        "nothing"
+
+    ## The answer to `q`, which must be the next row of a recording in
+    ## order. When it is not, every later answer is missing as well, so
+    ## `missing` starts with the first place the port asks otherwise.
+    pub fn step(&mut self, q: &Question) -> Answer:
+        at := self.at
+        n := q.words.len()
+        name := self.names.get(&q.name).copied()
+        let same = (
+            self.missing.is_empty()
+            && q.known
+            && at < self.words.len()
+            && name == .Some(self.words[at])
+            && usize(self.words[at + 1]) == n
+        )
+        if same:
+            for k in 0..n:
+                if self.words[at + 3 + k] != q.words[k]:
+                    same = false
+                    break
+        if !same:
+            if self.missing.is_empty():
+                next := self.row_name(at)
+                self.missing.push("${q.name} at word $at, where the recording asks $next")
+            return Answer { words: [], pos: 0 }
+        from := at + 3 + n
+        self.at = from + usize(self.words[at + 2])
+        Answer { words: self.words.slice(from, self.at), pos: 0 }
+
+    ## The answer to `q`, which must be the next row of its name. For a
+    ## question about the body at hand, whose row alone it names: its
+    ## answers follow the order it is asked in, while a port may ask the
+    ## others in any order.
+    pub fn follow(&mut self, q: &Question) -> Answer:
+        let .Some(name) = self.names.get(&q.name).copied() else:
+            self.missing.push("${q.name} is never asked")
+            return Answer { words: [], pos: 0 }
+        let at = self.after.get(&name).copied().unwrap_or(0)
+        while at < self.words.len() && self.words[at] != name:
+            at += 3 + usize(self.words[at + 1]) + usize(self.words[at + 2])
+        if at >= self.words.len():
+            self.missing.push("${q.name} is asked more often")
+            return Answer { words: [], pos: 0 }
+        args := at + 3
+        from := args + usize(self.words[at + 1])
+        end := from + usize(self.words[at + 2])
+        self.after[name] = end
+        if self.words.slice(args, from) != q.words:
+            if self.missing.is_empty():
+                self.missing.push("${q.name} in another order")
+            return Answer { words: [], pos: 0 }
+        Answer { words: self.words.slice(from, end), pos: 0 }
+
+    ## Whether every question of a recording in order was asked: the row
+    ## left is the value's.
+    pub fn walked(&self) -> bool:
+        self.row_name(self.at) == "result"
+
+    ## An input of the pass that is no body, by its name.
+    pub fn given(&mut self, name: string) -> Answer:
+        self.ask(&question(name))
+
+    ## Whether the pass asked anything, beyond the rows `written` names.
+    pub fn asks_beyond(&self, written: &List[string]) -> bool:
+        for (name, _) in &self.names:
+            if !written.contains(name):
+                return true
+        false
+
+    ## Whether the recording holds a row of `name` with no arguments.
+    pub fn holds(&self, name: string) -> bool:
+        self.find(&question(name)).is_some()
+
+    ## Whether the recording holds a question `name`, of any arguments. Cost:
+    ## one step a row.
+    pub fn asks(&self, name: string) -> bool:
+        let .Some(k) = self.names.get(&name) else:
+            return false
+        let at: usize = 0
+        while at + 2 < self.words.len():
+            if self.words[at] == *k:
+                return true
+            at += 3 + usize(self.words[at + 1]) + usize(self.words[at + 2])
+        false
+
+    ## The words a value `Result[void, string]` has in a recording. An error
+    ## the recording has no text for gives a row no recording has.
+    pub fn done(&self, value: &Result[void, string]) -> List[u32]:
+        match value:
+            .Ok(_) => [1]
+            .Err(why) =>
+                [0, self.symbols.index_of(&why).map(fn(k): word(k)).unwrap_or(NONE)]
+
+    ## How many bodies the recording's answers name.
+    pub fn body_count(&self) -> usize:
+        self.bodies.len()
+
+    ## Body row `k`, read into the recording's tables.
+    pub fn body_at(&self, k: usize, pool: &mut Pool, paths: &mut Paths) -> Body?:
+        read_body(self.bodies.get(k)?, pool, paths)
+
+    ## The recorded value of the pass.
+    pub fn result(&self) -> List[u32]:
+        self.find(&question("result")).unwrap_or([])
+
+impl Answer:
+    pub fn word(&mut self) -> u32:
+        at := self.pos
+        self.pos += 1
+        self.words.get(at).unwrap_or(0)
+
+    pub fn flag(&mut self) -> bool:
+        self.word() != 0
+
+    pub fn wide(&mut self) -> u64:
+        lo := u64(self.word())
+        lo | (u64(self.word()) << 32)
+
+    pub fn ty(&mut self, a: &Answers) -> u32:
+        a.tables.ty(self.word()).unwrap_or(0)
+
+    pub fn list(&mut self, a: &Answers) -> u32:
+        a.tables.list(self.word()).unwrap_or(EMPTY_LIST)
+
+    pub fn def(&mut self, a: &Answers) -> u32:
+        a.tables.def(self.word()).unwrap_or(NONE)
+
+    pub fn sym(&mut self, a: &Answers) -> u32:
+        a.tables.sym(self.word()).unwrap_or(NONE)
+
+    ## A text, which is a symbol row.
+    pub fn text(&mut self, a: &Answers) -> string:
+        a.symbols.get(usize(self.word())).unwrap_or("")
+
+    ## A body, read into the recording's tables.
+    pub fn body(&mut self, a: &Answers, pool: &mut Pool, paths: &mut Paths) -> Body?:
+        bytes := a.bodies.get(usize(self.word()))?
+        read_body(bytes.clone(), pool, paths)
+
+    ## Each flag of a sequence.
+    pub fn flags(&mut self) -> List[bool]:
+        n := usize(self.word())
+        [for _ in 0..n => self.flag()]
+
+    ## Each word of a sequence.
+    pub fn sequence(&mut self) -> List[u32]:
+        n := usize(self.word())
+        [for _ in 0..n => self.word()]
+
+    ## Whether every word was read.
+    pub fn at_end(&self) -> bool:
+        self.pos == self.words.len()
+
+    ## Whether an option holds a value, which follows.
+    pub fn some(&mut self) -> bool:
+        self.flag()
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.types.pool.{BOOL, STRING, U32}
+    use pkg.types.wire.{table_writer, writer}
+
+    # A recording of pass `probe`: `counted(string) = 1`, `counted(bool) =
+    # 0`, an option of a type, and the value 7.
+    fn probe(changed: bool) -> List[u8]:
+        let mut pool = new_pool()
+        let mut paths = Paths::new()
+        item := paths.item("app", "main", "f")
+        body := Body { item, kind: 0 }
+        input := write_body(&body, &pool, &paths).expect("a body")
+        let mut t = table_writer()
+        text := t.ty(&pool, &paths, u32(STRING)).expect("a row")
+        flag := t.ty(&pool, &paths, u32(BOOL)).expect("a row")
+        def := t.def(&paths, item)
+        let mut q = writer()
+        t.write(&paths, &mut q)
+        q.u32(3)
+        q.str("counted")
+        q.str("holder")
+        q.str("result")
+        let rows: List[List[u32]] = [
+            [0, 1, 1, text, 1],
+            [0, 1, 1, flag, 0],
+            [1, 2, 3, def, 4, 1, flag, def],
+            [2, 0, 1, 7],
+        ]
+        words := rows.flat_map(fn(row): row.clone())
+        q.len(words.len())
+        for w in &words:
+            q.u32(*w)
+        q.u32(0)
+        let mut w = writer()
+        w.str("app/main.f")
+        w.str("probe")
+        w.u8(32)
+        w.blob(&input)
+        w.blob(&q.bytes)
+        w.u8(if changed: 1 else: 0)
+        w.blob(&(if changed: input.clone() else: []))
+        w.bytes
+
+    it("answers each recorded question and notes the others"):
+        let .Some(r) = read_recording(probe(false)) else:
+            panic("a recording")
+        assert_equal(r.pass_name, "probe")
+        assert_equal(r.output, r.input)
+        let mut a = r.answers
+        fn counted(a: *mut Answers, t: u8) -> bool:
+            let mut q = question("counted")
+            q.ty(&*a, u32(t))
+            a.ask(&q).flag()
+        assert(counted(a, STRING))
+        assert(!counted(a, BOOL))
+        assert(a.missing.is_empty())
+        assert(!counted(a, U32))
+        assert_equal(a.missing.clone(), ["counted"])
+        assert_equal(a.result(), [7])
+        assert(!a.holds("counted"))
+
+    it("walks the questions in order and names the first that differs"):
+        let .Some(r) = read_recording(probe(false)) else:
+            panic("a recording")
+        let mut a = r.answers
+        fn counted(a: *mut Answers, t: u8) -> bool:
+            let mut q = question("counted")
+            q.ty(&*a, u32(t))
+            a.step(&q).flag()
+        assert(counted(a, STRING))
+        assert(!a.walked())
+        assert(!counted(a, STRING))
+        assert_equal(a.missing.clone(), ["counted at word 5, where the recording asks counted"])
+
+    it("reads an answer's ids as this run's"):
+        let .Some(r) = read_recording(probe(true)) else:
+            panic("a recording")
+        let mut r = r
+        item := r.paths.item("app", "main", "f")
+        let mut q = question("holder")
+        q.def(&*r.answers, item)
+        q.word(4)
+        let mut found = r.answers.ask(&q)
+        assert(found.some())
+        assert_equal(found.ty(&*r.answers), u32(BOOL))
+        assert_equal(found.def(&*r.answers), item)
+        assert(found.at_end())
+
+    it("refuses a cut recording"):
+        whole := probe(true)
+        for n in 0..whole.len():
+            assert(read_recording(whole.slice(0, n)).is_none(), reason="$n bytes")

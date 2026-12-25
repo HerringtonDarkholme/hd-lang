@@ -1,0 +1,502 @@
+## Recognizes the counted source idiom by data flow, independent of the
+## implementing type. A constant directory alone does not imply order: a
+## source can repeat, reorder, reject or skip members.
+##
+## Cost: each function visits the rows of the bodies it is given once, and
+## `sequence` stops at one copy budget over all the hooks it reads.
+use std.collections.Set
+
+use pkg.hash.xxh3.Hash128
+use pkg.inline.calls.known_call
+use pkg.inline.policy.COPY_METADATA_BUDGET
+use pkg.mono.stable.stable
+use pkg.opt.prove.facts.prim_op
+use pkg.opt.structures.env.Cx
+use pkg.opt.structures.specialize.instance
+use pkg.tir.body.{Body, Callee, LOAN_RESULT, Place, Proj, is_const, word}
+use pkg.tir.facts.local_read
+use pkg.tir.tag.{
+    BLOCK,
+    BREAK,
+    CALL,
+    COERCE,
+    IF,
+    LOAN_BEGIN,
+    LOAN_CLOSE,
+    LOOP,
+    MATCH,
+    NEW_STRUCT,
+    NEW_VARIANT,
+    PRIM,
+    P_ADD,
+    P_GE,
+    READ,
+    REF,
+    RETURN,
+    STORE,
+    SWITCH_TAG,
+    TO_ARM,
+}
+use pkg.types.intern.NONE
+use pkg.types.pool.{Pool, USIZE}
+
+# What a row of a source's `next` is known to give.
+@derive(Eq)
+enum Value:
+    Unknown
+    Cursor(field: u32)
+    Directory
+    Infos
+    Length
+    AtEnd(field: u32)
+    Info
+    Position
+    Increment
+    Key
+    Success
+
+# The only exit allowed before the step is `return Ok(None)`.
+fn exhausted(b: &Body, branch: u32) -> bool:
+    arms := b.record(branch)
+    if arms.len() != 2 || arms[1] != NONE:
+        return false
+    rows := b.record(b.a[usize(arms[0])])
+    if rows.len() != 3:
+        return false
+    (
+        is_variant(b, rows[0], &[])
+        && is_variant(b, rows[1], &[rows[0]])
+        && b.tags[usize(rows[2])] == RETURN
+        && b.a[usize(rows[2])] == rows[1]
+    )
+
+# Whether `row` builds variant 0 of `parts`.
+fn is_variant(b: &Body, row: u32, parts: &List[u32]) -> bool:
+    i := usize(row)
+    b.tags[i] == NEW_VARIANT && b.a[i] == 0 && b.record(b.b[i]) == *parts
+
+fn value(values: &List[Value], w: u32) -> Value:
+    values.get(usize(w)).unwrap_or(.Unknown)
+
+# The place `p` as a local's steps, or a value's.
+fn read_value(
+    b: &Body,
+    i: usize,
+    p: &Place,
+    values: &List[Value],
+    locals: &List[Value],
+    stored: bool,
+) -> Value:
+    proj := &p.proj
+    n := proj.len()
+    deref := n > 0 && proj[0] == .Deref
+    match p.root:
+        .Local(l) =>
+            if n == 0:
+                return if l == 1: .Directory else: locals[usize(l)]
+            if n != 2 || !deref:
+                return .Unknown
+            match proj[1]:
+                .Field(f) =>
+                    if l == 0 && !stored && b.tags[i] == READ && b.ty[i] == u32(USIZE):
+                        .Cursor(f)
+                    else if l == 1 && f == 0:
+                        .Infos
+                    else if f == 1 && locals[usize(l)] == .Info:
+                        .Position
+                    else:
+                        .Unknown
+                _ => .Unknown
+        .Value(r) =>
+            if !deref || value(values, r) != .Info:
+                .Unknown
+            else if n == 1:
+                .Info
+            else if n == 2 && proj[1] == .Field(1):
+                .Position
+            else:
+                .Unknown
+        _ => .Unknown
+
+## The field of the source that counts its members, when `b` is a `next` that
+## gives each member of the directory in order. It interprets the
+## straight-line prefix and the success path. Reads of the source must be of
+## one `usize` field; after its single increment no read can see the old
+## cursor except a saved value. No other operation or exit may disappear.
+pub fn cursor(cx: &Cx, b: &Body) -> u32?:
+    if b.sub_root.len() != 1:
+        return .None
+    root := usize(b.sub_root[0])
+    # Only the root and the early-return block may run: a nested block could
+    # hold user effects.
+    let blocks: usize = 0
+    for tag in &b.tags:
+        if *tag == BLOCK:
+            blocks += 1
+    if blocks != 2:
+        return .None
+    let mut values: List[Value] = [for _ in 0..b.len() => Value.Unknown]
+    let mut locals: List[Value] = [for _ in 0..b.local_ty.len() => Value.Unknown]
+    let field: u32? = .None
+    let stored = false
+    let indexed = false
+    for row in b.record(b.a[root]):
+        i := usize(row)
+        tag := b.tags[i]
+        a := b.a[i]
+        w := b.b[i]
+        if tag == LOAN_BEGIN || tag == LOAN_CLOSE || tag == BLOCK:
+            continue
+        let v: Value = .Unknown
+        if tag == READ || tag == REF:
+            v = read_value(b, i, &b.decode_place(a)?, &values, &locals, stored)
+        else if tag == CALL:
+            args := b.call_args(i)
+            match b.callee(i)?:
+                .Item(def, _) =>
+                    if args.len() == 1 && value(&values, args[0]) == .Infos:
+                        if cx.items.directory_method(def, "len", b.ty[usize(args[0])]):
+                            v = .Length
+                    else if (
+                        args.len() == 2
+                        && value(&values, args[0]) == .Directory
+                        && value(&values, args[1]) == .Position
+                        && cx.items.directory_method(def, "at", b.ty[usize(args[0])])
+                    ):
+                        v = .Key
+                .TraitMethod(_, method, _, _, _, _) =>
+                    if (
+                        args.len() == 2
+                        && method == cx.items.index_method()
+                        && value(&values, args[0]) == .Infos
+                        && value(&values, args[1]) == .Cursor(field?)
+                        && !indexed
+                    ):
+                        indexed = true
+                        v = .Info
+        else if tag == PRIM:
+            args := b.record(w)
+            if args.len() != 2:
+                return .None
+            let .Cursor(f) = value(&values, args[0]) else:
+                return .None
+            op := prim_op(b, i)
+            if op == P_GE && value(&values, args[1]) == .Length:
+                v = .AtEnd(f)
+            else if (
+                op == P_ADD
+                && field == .Some(f)
+                && b.const_of(args[1]) == .Some((u32(USIZE), 1))
+            ):
+                v = .Increment
+        else if tag == IF && field.is_none():
+            let .AtEnd(f) = value(&values, a) else:
+                return .None
+            if !exhausted(b, w):
+                return .None
+            field = .Some(f)
+            continue
+        else if tag == STORE:
+            p := b.decode_place(a)?
+            let .Local(l) = p.root else:
+                return .None
+            if p.proj.is_empty() && l > 1:
+                held := value(&values, w)
+                if held == .Unknown:
+                    return .None
+                locals[usize(l)] = held
+                continue
+            if (
+                l != 0
+                || field.is_none()
+                || p.proj != [.Deref, .Field(field.unwrap_or(0))]
+                || !indexed
+                || stored
+                || value(&values, w) != .Increment
+            ):
+                return .None
+            stored = true
+            continue
+        else if tag == NEW_VARIANT && a == 0 && stored:
+            args := b.record(w)
+            if args.len() != 1 || value(&values, args[0]) != .Key:
+                return .None
+            v = .Success
+        if v == .Unknown:
+            return .None
+        values[i] = v
+    if value(&values, b.b[root]) == .Success: field else: .None
+
+# The local `row` reads, stores or lends whole.
+fn local(b: &Body, row: u32) -> u32?:
+    p := b.decode_place(b.a[usize(row)])?
+    match p.root:
+        .Local(l) if p.proj.is_empty() => .Some(l)
+        _ => .None
+
+# The field of parameter 0's referent `row` names.
+fn field(b: &Body, row: u32) -> u32?:
+    p := b.decode_place(b.a[usize(row)])?
+    if p.proj.len() != 2 || p.proj[0] != .Deref:
+        return .None
+    match (p.root, p.proj[1]):
+        (.Local(l), .Field(f)) if l == 0 => .Some(f)
+        _ => .None
+
+## Whether the source call `call` of `b` takes starts its cursor at 0: its
+## constructor, assignment, loan and call must be adjacent, so no code
+## between them can set the cursor or redirect the mutable loan.
+pub fn starts_at_zero(b: &Body, call: usize, at: u32) -> bool:
+    if (
+        call < 3
+        || b.tags[call - 3] != NEW_STRUCT
+        || b.tags[call - 2] != STORE
+        || b.tags[call - 1] != REF
+    ):
+        return false
+    let .Some(first) = b.record(b.b[call - 3]).get(usize(at)) else:
+        return false
+    let .Some(l) = local(b, word(call - 2)) else:
+        return false
+    (
+        b.const_of(first) == .Some((u32(USIZE), 0))
+        && b.b[call - 2] == word(call - 3)
+        && local(b, word(call - 1)) == .Some(l)
+        && b.call_args(call) == [word(call - 1)]
+    )
+
+# Whether `b` borrows its first input only to read fields, so it cannot
+# change the input's cursor.
+fn reads_only(b: &Body) -> bool:
+    # A path that may return an error after earlier members were initialized
+    # keeps the slot-based cleanup.
+    if b.sub_root.len() != 1:
+        return false
+    root := usize(b.sub_root[0])
+    result := usize(b.b[root])
+    if b.tags[root] != BLOCK || b.tags.get(result) != .Some(NEW_VARIANT) || b.a[result] != 0:
+        return false
+    for i in 0..b.len():
+        tag := b.tags[i]
+        if tag == READ || tag == STORE || tag == REF:
+            let .Some(p) = b.decode_place(b.a[i]) else:
+                return false
+            match p.root:
+                .Local(l) if l == 0 =>
+                    if tag != READ || field(b, word(i)).is_none():
+                        return false
+                _ => pass
+        else if !(
+            tag == LOAN_BEGIN
+            || tag == LOAN_CLOSE
+            || tag == CALL
+            || tag == COERCE
+            || tag == NEW_VARIANT
+            || tag == BLOCK
+        ):
+            return false
+    true
+
+# The callee of a hook that only passes its three inputs on.
+fn forward(b: &Body) -> Callee?:
+    if b.sub_root.len() != 1:
+        return .None
+    root := usize(b.sub_root[0])
+    if b.tags[root] != BLOCK:
+        return .None
+    rows := b.record(b.a[root])
+    if rows.len() != 5:
+        return .None
+    let (receiver, handle, coerce, previous, call) = (rows[0], rows[1], rows[2], rows[3], rows[4])
+    if (
+        b.b[root] != call
+        || local_read(b, usize(receiver)) != .Some(0)
+        || local_read(b, usize(handle)) != .Some(1)
+        || local_read(b, usize(previous)) != .Some(2)
+        || b.tags[usize(coerce)] != COERCE
+        || b.a[usize(coerce)] != handle
+        || b.tags[usize(call)] != CALL
+        || b.call_args(usize(call)) != [receiver, coerce, previous]
+    ):
+        return .None
+    b.callee(usize(call))
+
+## Whether the hooks of build `b` leave the source's cursor alone: the field
+## that holds the subject of its `variant` hook, if it has one, and a digest
+## of the hooks. Each selected method is inspected once per closed argument
+## list; a bridge and what it delegates to charge one allowance.
+pub fn sequence(cx: &Cx, pool: *mut Pool, b: &Body, target: u32) -> (u32?, Hash128)?:
+    let mut key = stable("structure-sequence-v1")
+    let budget = COPY_METADATA_BUDGET
+    let mut seen: Set[(u32, u32)] = Set::new()
+    let subject: u32? = .None
+    source := cx.items.source_trait()
+    for i in 0..b.len():
+        let .Some(callee) = known_call(b, i) else:
+            continue
+        let .TraitMethod(trait_, method, _, _, _, _) = callee else:
+            continue
+        if (
+            trait_ != source
+            || cx.items.source_method(method, "next")
+            || cx.items.source_method(method, "missing")
+        ):
+            continue
+        target_of := cx.env.impl_target(&callee)?
+        if !seen.insert(target_of):
+            continue
+        hook := instance(cx, pool, target_of._0, target_of._1, budget)?
+        budget = hook.left
+        key.hash(hook.hash)
+        if cx.items.source_method(method, "variant"):
+            subject = .Some(held(cx, pool, &hook.body, target)?)
+        else if !reads_only(&hook.body):
+            forwarded := forward(&hook.body)?
+            let .TraitMethod(trait_, inner, _, _, _, _) = forwarded else:
+                return .None
+            if (
+                !cx.items.source_method(method, "data_member")
+                || trait_ != source
+                || !cx.items.source_method(inner, "member")
+            ):
+                return .None
+            let (def, args) = cx.env.impl_target(&forwarded)?
+            delegate := instance(cx, pool, def, args, budget)?
+            if !reads_only(&delegate.body):
+                return .None
+            budget = delegate.left
+            key.hash(delegate.hash)
+    .Some((subject, key.finish()))
+
+# The `n` statements of `block`, without the loans of results. Both iterator
+# calls disappear with the traversal, and their result markers only carry
+# guards; every other loan and instruction stays visible.
+fn protocol(b: &Body, block: u32, n: usize) -> List[u32]?:
+    if b.tags[usize(block)] != BLOCK:
+        return .None
+    let mut out: List[u32] = []
+    for row in b.record(b.a[usize(block)]):
+        i := usize(row)
+        if carries_result(b, i) || (b.tags[i] == LOAN_CLOSE && carries_result(b, usize(b.a[i]))):
+            continue
+        out.push(row)
+    if out.len() == n: .Some(out) else: .None
+
+fn carries_result(b: &Body, i: usize) -> bool:
+    b.tags[i] == LOAN_BEGIN && b.b[i] == LOAN_RESULT
+
+fn tag_of(b: &Body, row: u32) -> u8:
+    b.tags[usize(row)]
+
+# Whether `row` calls trait method `method` on `arg` alone.
+fn calls(b: &Body, row: u32, method: u32, arg: u32) -> bool:
+    if tag_of(b, row) != CALL || b.call_args(usize(row)) != [arg]:
+        return false
+    match b.callee(usize(row)):
+        .Some(.TraitMethod(_, m, _, _, _, _)) => m == method
+        _ => false
+
+# The local `row` stores `val` into.
+fn sets(b: &Body, row: u32, val: u32) -> u32?:
+    if tag_of(b, row) == STORE && b.b[usize(row)] == val: local(b, row) else: .None
+
+fn reads(b: &Body, row: u32, l: u32) -> bool:
+    tag_of(b, row) == READ && local(b, row) == .Some(l)
+
+# The field of the borrowed source a `variant` hook asks each handle about,
+# when the hook is a `for` over the supplied list that returns the first
+# handle that holds the field. The list has every tag exactly once, so no code
+# after it ends can run. This matches the lowered iterator protocol and both
+# arms, with the origin of the returned handle.
+fn held(cx: &Cx, pool: *mut Pool, b: &Body, target: u32) -> u32?:
+    if b.sub_root.len() != 1:
+        return .None
+    outer := protocol(b, b.sub_root[0], 8)?
+    let (choices, into, init, loan) = (outer[0], outer[1], outer[2], outer[3])
+    let (save, body, lp) = (outer[4], outer[5], outer[6])
+    let (start, step) = cx.items.list_iteration()
+    if (
+        !reads(b, choices, 1)
+        || !calls(b, into, start, choices)
+        || tag_of(b, loan) != REF
+        || local(b, loan)? != sets(b, init, into)?
+        || tag_of(b, lp) != LOOP
+        || b.a[usize(lp)] != body
+    ):
+        return .None
+    turn := protocol(b, body, 6)?
+    let (it, next, some, none) = (turn[0], turn[1], turn[2], turn[3])
+    let (decision, branch) = (turn[4], turn[5])
+    if (
+        !reads(b, it, sets(b, save, loan)?)
+        || !calls(b, next, step, it)
+        || tag_of(b, branch) != MATCH
+        || b.a[usize(branch)] != next
+        || b.record(b.b[usize(branch)]) != [decision, some, none]
+    ):
+        return .None
+    choice := protocol(b, decision, 3)?
+    let (yes, no, switch) = (choice[0], choice[1], choice[2])
+    taken := protocol(b, yes, 3)?
+    let (payload, store, first) = (taken[0], taken[1], taken[2])
+    second := protocol(b, no, 1)?[0]
+    leave := protocol(b, none, 1)?[0]
+    if (
+        tag_of(b, switch) != SWITCH_TAG
+        || b.a[usize(switch)] != next
+        || b.record(b.b[usize(switch)]) != [1, yes, no]
+        || tag_of(b, first) != TO_ARM
+        || b.a[usize(first)] != 0
+        || tag_of(b, second) != TO_ARM
+        || b.a[usize(second)] != 1
+        || tag_of(b, leave) != BREAK
+        || tag_of(b, payload) != READ
+    ):
+        return .None
+    place := b.decode_place(b.a[usize(payload)])?
+    from_next := match place.root:
+        .Value(v) => v == next
+        _ => false
+    if !from_next || place.proj != [Proj.Variant(1), .Field(0)]:
+        return .None
+    item := sets(b, store, payload)?
+    test := protocol(b, some, 7)?
+    let (handle, begin, subject, holds) = (test[0], test[1], test[2], test[3])
+    let (end, found, branches) = (test[4], test[5], test[6])
+    answer := protocol(b, found, 3)?
+    let (value, ok, ret) = (answer[0], answer[1], answer[2])
+    if (
+        !reads_through(b, handle, item)
+        || !reads_through(b, value, item)
+        || tag_of(b, begin) != LOAN_BEGIN
+        || tag_of(b, end) != LOAN_CLOSE
+        || tag_of(b, subject) != READ
+        || tag_of(b, holds) != CALL
+        || b.call_args(usize(holds)) != [handle, subject]
+        || tag_of(b, branches) != IF
+        || b.a[usize(branches)] != holds
+        || b.record(b.b[usize(branches)]) != [found, NONE]
+        || !is_variant(b, ok, &[value])
+        || tag_of(b, ret) != RETURN
+        || b.a[usize(ret)] != ok
+    ):
+        return .None
+    let .Item(def, _) = b.callee(usize(holds))? else:
+        return .None
+    lent := match pool.get(b.ty[usize(subject)]):
+        .Ref(inner, mutable, counted) => !mutable && !counted && inner == target
+        _ => false
+    if !lent || !cx.items.directory_method(def, "holds", b.ty[usize(handle)]):
+        return .None
+    field(b, subject)
+
+# Whether `row` reads what local `l` refers to.
+fn reads_through(b: &Body, row: u32, l: u32) -> bool:
+    if tag_of(b, row) != READ:
+        return false
+    match b.decode_place(b.a[usize(row)]):
+        .Some(p) =>
+            match p.root:
+                .Local(x) => x == l && p.proj == [Proj.Deref]
+                _ => false
+        .None => false

@@ -15,9 +15,9 @@
 ## fuel where Rust hd's takes it (`Ck::matrix`, `Ck::chain`), and the tree
 ## stops when that runs out.
 use std.mem.replace
-use pkg.tir.body.{Place, PlaceRoot, Proj, READ_USE, is_const, word}
+use pkg.tir.body.{Place, PlaceRoot, Proj, READ_USE, REF_LOCAL, REF_MUT, is_const, word}
 use pkg.tir.builder.{TirBuilder, builder}
-use pkg.tir.tag.{GUARD, IF, READ, SWITCH_TAG, TO_ARM, UNREACHABLE}
+use pkg.tir.tag.{GUARD, IF, READ, REF, SWITCH_TAG, TO_ARM, UNREACHABLE}
 use pkg.types.intern.NONE
 use pkg.types.pool.{BOOL, NEVER, Pool, U32, new_pool}
 use pkg.types.unify.{InferTable, infer_table}
@@ -155,6 +155,9 @@ pub struct Decision:
     arms: List[Arm]
     # Whether a value of each column's solved type moves.
     moving: Map[u32, bool]
+    # The names that take a reference to their payload, with its type and
+    # whether it is a `&mut` (`ref.match.borrow`).
+    borrowed: Map[u32, (u32, bool)]
     # Where the decision's own reads start, and the matched value when a
     # name binds all of it.
     start: usize
@@ -168,21 +171,25 @@ pub struct Decision:
     limit: u64
 
 ## The decision on value `v` of type `ty`. `whole` is whether a name binds
-## all of a value that moves, which `v` reads from a local's place.
+## all of a value that moves, which `v` reads from a local's place. `types`
+## is whether a value of each type a pattern meets moves, and the names that
+## take references to their payloads.
 pub fn decision(
     b: &TirBuilder,
     patterns: List[Pattern],
     arms: List[Arm],
-    moving: Map[u32, bool],
+    types: (Map[u32, bool], Map[u32, (u32, bool)]),
     subject: (u32, u32, bool),
     limit: u64,
 ) -> Decision:
     let (v, ty, whole) = subject
+    let (moving, borrowed) = types
     rows := [for k in 0..arms.len() => Row { cells: [arms[k].pattern], sets: [], arm: k }]
     let mut d = Decision {
         patterns,
         arms,
         moving,
+        borrowed,
         start: b.body.len(),
         root: if whole: v else: NONE,
         limit,
@@ -348,6 +355,21 @@ impl Decision:
     # into the block this leaves open.
     fn leaf(&mut self, b: &mut TirBuilder, first: &Row) -> Step?:
         for (l, column, at) in &first.sets:
+            match self.borrowed.get(&l):
+                .Some((ty, mutable)) =>
+                    # The column's place, or the column is the reference.
+                    let place: Place? = .None
+                    if column.place != NONE:
+                        place = b.body.decode_place(column.place)
+                    else if !is_const(column.v) && b.body.tags[usize(column.v)] == READ:
+                        place = b.body.decode_place(b.body.a[usize(column.v)])
+                    let v = column.v
+                    match place:
+                        .Some(p) => v = borrow(b, p, ty, mutable, at).unwrap_or(v)
+                        .None => pass
+                    b.set(l, v, at)
+                    continue
+                .None => pass
             v := if column.moves || column.v == NONE: self.reread(b, &column, at) else: column.v
             b.set(l, v, at)
         g := self.arms[first.arm].guard
@@ -436,8 +458,9 @@ impl Decision:
         subs: &List[List[Part]],
         sorted: bool,
     ) -> (List[Column], Map[u32, usize]):
-        # The first part that reads each field, and whether any tests it.
-        let mut found: List[(Part, bool)] = []
+        # The first part that reads each field, whether any tests it, and
+        # what every one of them borrows it as, if they agree.
+        let mut found: List[(Part, bool, (u32, bool)?)] = []
         let mut index: Map[u32, usize] = {}
         for parts in subs:
             self.work += parts.len()
@@ -445,20 +468,35 @@ impl Decision:
                 if !self.reads(p.pattern):
                     continue
                 tested := self.needs_value(p.pattern)
+                let kind: (u32, bool)? = .None
+                match &self.patterns[usize(p.pattern)].what:
+                    .Bind(l) => kind = self.borrowed.get(&l).copied()
+                    _ => pass
                 match index.get(&p.k):
-                    .Some(at) => found[*at]._1 = found[*at]._1 || tested
+                    .Some(at) =>
+                        found[*at]._1 = found[*at]._1 || tested
+                        if found[*at]._2 != kind:
+                            found[*at]._2 = .None
                     .None =>
                         index[p.k] = found.len()
-                        found.push((p.clone(), tested))
+                        found.push((p.clone(), tested, kind))
         if sorted:
-            found.sort_by_key(fn(x: &(Part, bool)) -> u32: x._0.k)
+            found.sort_by_key(fn(x: &(Part, bool, (u32, bool)?)) -> u32: x._0.k)
             for at in 0..found.len():
                 index[found[at]._0.k] = at
         let mut columns: List[Column] = []
-        for (part, tested) in &found:
+        for (part, tested, kind) in &found:
             let mut proj = base.proj.clone()
             proj.push(.Field(part.k))
             place := Place { root: base.root.clone(), proj }
+            match kind:
+                .Some((ty, mutable)) =>
+                    match borrow(b, place.clone(), ty, mutable, part.at):
+                        .Some(v) =>
+                            columns.push(Column { v, ty, moves: false })
+                            continue
+                        .None => pass
+                .None => pass
             columns.push(self.column(b, pool, infer, &place, &part, tested))
         (columns, index)
 
@@ -719,6 +757,24 @@ impl Decision:
         parts := self.part_columns(b, pool, infer, &base, &subs, true)
         self.specialized(m, j, &parts, picked, &subs)
 
+# A reference of type `ty` to `place`, reached from the reference that the
+# matched value was read through (`Ck::pattern_place_ref`): each read the
+# place starts from is taken into its path, up to a dereference. `.None` for
+# a place that no reference leads to. Cost: the reads of its path.
+fn borrow(b: &mut TirBuilder, given: Place, ty: u32, mutable: bool, at: u32) -> u32?:
+    let mut place = given
+    while !place.proj.iter().any(fn(p): is_deref(*p)):
+        let .Value(x) = place.root else:
+            return .None
+        if is_const(x) || b.body.tags[usize(x)] != READ:
+            return .None
+        inner := b.body.decode_place(b.body.a[usize(x)])?
+        let mut proj = inner.proj.clone()
+        proj.extend(place.proj.clone())
+        place = Place { root: inner.root, proj }
+    to := b.place(&place)
+    .Some(b.emit(REF, to, if mutable: REF_MUT | REF_LOCAL else: REF_LOCAL, ty, at))
+
 # Two ascending lists as one.
 fn merged(a: &List[usize], b: &List[usize]) -> List[usize]:
     let mut out: List[usize] = List::with_capacity(a.len() + b.len())
@@ -747,7 +803,7 @@ fn work_of(patterns: List[Pattern], roots: &List[u32]) -> usize:
     v := b.local(u32(U32), 1, 0, NONE)
     arms := [for p in roots => Arm { pattern: *p, guard: NONE }]
     read := b.get(v, READ_USE, u32(U32), NONE)
-    let mut d = decision(&b, patterns, arms, {}, (read, u32(U32), false), 1 << 22)
+    let mut d = decision(&b, patterns, arms, ({}, {}), (read, u32(U32), false), 1 << 22)
     while d.run(&mut b, &mut pool, &mut infer).is_some():
         cond := b.const_value(u32(BOOL), 0)
         d.answer(&mut b, cond)

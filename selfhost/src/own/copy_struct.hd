@@ -1,0 +1,95 @@
+## In-place copy-updates exposed to the borrow and move passes: a port of
+## `hd_tir::own::copy_struct`. Each field a `CopyStruct` of an instruction's
+## value keeps becomes an ordinary `Read copy`, and the update a
+## `NewStruct`, so a field at the source's last use moves by the same rules
+## as an explicit read. A constant base keeps its form: it owns no count.
+##
+## Cost: each field and replacement a constant number of times, one splice,
+## and at most one body's worth of copied path prefixes.
+use pkg.own.cx.OwnCx
+use pkg.own.places.{field_place, value_field}
+use pkg.tir.body.{BARE_LOCAL, Body, PROJ_FIELD, PROJ_INDEX, PROJ_KIND, READ_COPY, is_const, word}
+use pkg.tir.splice.{Insert, edits, push_record}
+use pkg.tir.tag.{COPY_STRUCT, NEW_STRUCT, READ}
+use pkg.tir.topo.{topology, view}
+use pkg.types.intern.NONE
+
+pub fn expand(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
+    if !b.tags.contains(&COPY_STRUCT):
+        return .Ok(())
+    topo := topology(b)
+    let mut ed = edits()
+    n := b.len()
+    # A wide update of a deep place must not copy width times depth words.
+    # The reads past the budget share the source's own value.
+    let budget = n
+    for i in 0..n:
+        if b.tags[i] != COPY_STRUCT || topo.blk[i] == NONE || is_const(b.a[i]):
+            continue
+        let .Some(fields) = cx.struct_fields(b.ty[i]) else:
+            continue
+        let mut values: List[u32] = List::filled(fields.len(), NONE)
+        pairs := b.record(b.b[i])
+        let k: usize = 0
+        while k + 1 < pairs.len():
+            values[usize(pairs[k])] = pairs[k + 1]
+            k += 2
+        # The checker's reads of the copied fields at the spread, and each
+        # kept field, read the spread's own place, so the spread itself is
+        # used by nothing and a kept field moves out of that place.
+        source := usize(b.a[i])
+        let direct = b.tags[source] == READ && topo.blk[source] == topo.blk[i]
+        let mut early: List[(usize, u32)] = []
+        if direct:
+            for v in &values:
+                if is_const(*v) || b.tags[usize(*v)] != READ:
+                    continue
+                p := view(b, b.a[usize(*v)])
+                if p.to != p.from + 1 || p.value() != .Some(b.a[i]):
+                    continue
+                step := b.extra[p.from]
+                if step & PROJ_KIND == PROJ_FIELD:
+                    early.push((usize(*v), step & PROJ_INDEX))
+            at := b.a[source]
+            prefix := if at & BARE_LOCAL != 0: 0 else: b.record_len(at).saturating_sub(2)
+            let kept = early.len()
+            for v in &values:
+                if *v == NONE:
+                    kept += 1
+            # No overflow: both are below the body's size.
+            cost := prefix * kept
+            if cost > budget:
+                direct = false
+            else:
+                budget -= cost
+        if direct:
+            for (r, f) in &early:
+                b.a[r] = field_place(b, b.a[source], f)
+        position := if direct: topo.pos[source] + 1 else: topo.pos[i]
+        for f in 0..fields.len():
+            if values[f] != NONE:
+                continue
+            place := if direct:
+                field_place(b, b.a[source], word(f))
+            else:
+                value_field(b, b.a[i], word(f))
+            values[f] = (
+                word(n)
+                + ed.insert(
+                    Insert {
+                        block: topo.blk[i],
+                        pos: position,
+                        tag: READ,
+                        a: place,
+                        b: READ_COPY,
+                        ty: fields[f],
+                        syn: b.syn[i],
+                    },
+                )
+            )
+        record := push_record(b, &values)
+        b.tags[i] = NEW_STRUCT
+        b.a[i] = NONE
+        b.b[i] = record
+    _ := ed.apply(b, &topo)?
+    .Ok(())

@@ -1,0 +1,1021 @@
+## Which reads borrow: the one place each count is decided
+## (`docs/compiler/ownership.md#ownership-per-instance`). A port of
+## `hd_tir::own::derive`.
+##
+## A read borrows when its value only lends and nothing changes its source
+## while it lives. One backward walk finds what each live read crosses. A
+## `Drop` of a place on the way is not yet a change: it goes when that place
+## turns out to own nothing. The solve then goes from everything borrowing
+## down to what holds, so no decision depends on the order of the reads.
+##
+## A **binding** is a local whose one `Store` is of a read that borrows: it
+## owns nothing, its drops go and it leaves the exit set. A parameter its
+## caller keeps stays unowned while no read of it keeps a count. A read
+## whose reader needs a count and that could move does so instead: the count
+## then costs nothing.
+##
+## The solve sweeps the reads from the last to the first, which carries a
+## needed count from a read to the one it reads through, and back, which
+## carries what a source owns to the reads below it; each sweep sees what it
+## just decided. So a chain of any depth settles in a fixed number of
+## sweeps, as an iterative data-flow analysis does in reverse postorder.
+## Rust counts what each round decided only in the next, one link of a chain
+## a round.
+##
+## Cost: the backward walk over a bit a candidate; the links that meet each
+## write; and a sweep a round over the candidates.
+use pkg.own.cx.{OwnCx, Pass}
+use pkg.own.derive_facts.{Facts, facts_of}
+use pkg.own.derive_source.{Source, Sources, Through, Walker, sources, walker}
+use pkg.own.derive_writes.{Writes, index_writes}
+use pkg.own.forwards.{index_forwarded_reads, rc_sources}
+use pkg.own.frame.{FrameUse, roots}
+use pkg.own.frame_lends.frame_reference_uses
+use pkg.own.match_reads.{MatchReads, decision_only, flatten, match_reads}
+use pkg.own.places.steps_meet
+use pkg.own.room_origins.derefs
+use pkg.own.shape.{
+    borrowed_alias,
+    dyn_view,
+    is_borrow,
+    parameter_join_reads,
+    parameter_join_with,
+    provider_ref,
+}
+use pkg.tir.body.{
+    Body,
+    KIND_DEFAULT,
+    KIND_DERIVE_INSTANCE,
+    KIND_FN,
+    PROJ_DEREF,
+    PROJ_KIND,
+    READ_BORROW,
+    READ_COPY,
+    is_const,
+    word,
+}
+use pkg.tir.facts.{Rows, buckets, in_place, params}
+use pkg.tir.flow.{Backward, BitArena, backward, flow}
+use pkg.tir.splice.Edits
+use pkg.tir.tag.{DROP, MATCH, READ, REF, RETURN, STORE}
+use pkg.tir.topo.{Topology, is_await, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.Pool
+
+## What the derivation found.
+pub struct Derived:
+    pub facts: Facts
+    ## The exclusive parameters its borrows rely on, a bit each.
+    pub relies: u64 = 0
+    ## The solve's sweeps and the bits it checked, for the tests.
+    pub sweeps: usize = 0
+    pub work: usize = 0
+
+# Exclusive mode: the reads whose source is reached by one parameter's
+# reference: through every binding, and by their own walk.
+struct Exclusive:
+    param: u32
+    local: u32
+    every: List[u64]
+    own: List[u64]
+
+# The backward walk: which reads lived across what.
+struct Crossing:
+    f: Facts
+    s: Sources
+    writes: Writes
+    record: bool = false
+    # The reads that lived across a call that may write (`kept` without the
+    # calls an exclusive reference keeps it from), a write through a
+    # reference or through memory, a change of a room, and a suspension.
+    calls: List[u64]
+    kept: List[u64]
+    reached: List[u64]
+    memory: List[u64]
+    rooms: List[u64]
+    suspended: List[u64]
+    single: List[u64]
+    relied: List[u64]
+    exclusive: List[Exclusive] = []
+    relies: u64 = 0
+    # (bit, what a `Drop` it crossed empties, bindings up): a value, or the
+    # instruction count and a local.
+    crossed: List[(u32, u32, u32)] = []
+    # Each use of what may point into what a binding holds, as an
+    # instruction and a bit: that use keeps the binding's read live.
+    root_uses: List[(u32, u32)]
+    mask: List[u64]
+    stack: List[(u32, u32)] = []
+    n: usize
+
+fn bit_of(k: u32) -> u64:
+    1u64 << u64(k % 64)
+
+fn has(words: &List[u64], k: u32) -> bool:
+    k != NONE && words[usize(k / 64)] & bit_of(k) != 0
+
+fn put(words: &mut List[u64], k: u32) -> void:
+    words[usize(k / 64)] |= bit_of(k)
+
+fn cut(words: &mut List[u64], k: u32) -> void:
+    if k != NONE:
+        words[usize(k / 64)] &= ~bit_of(k)
+
+# Everything live and in `mask` has changed.
+fn mark(changed: &mut List[u64], s: &BitArena, live: usize, mask: &List[u64]) -> void:
+    for k in 0..changed.len():
+        changed[k] |= s.word(live, k) & mask[k]
+
+impl Crossing:
+    fn all(&mut self) -> void:
+        for k in 0..self.mask.len():
+            self.mask[k] = ~0u64
+
+    # Bit `bit`'s source changed, or crossed the `Drop` of what `dropped`
+    # names, `levels` bindings up.
+    fn note(&mut self, bit: u32, dropped: u32, levels: u32) -> void:
+        if dropped != NONE:
+            self.crossed.push((bit, dropped, levels))
+        else if levels < self.f.bits[usize(bit)].levels:
+            self.f.bits[usize(bit)].levels = levels
+
+    # The change at every live read below `bit`, whose sources go on
+    # through it, one binding further each time one leads to it.
+    fn note_kids(&mut self, bit: u32, dropped: u32, s: &BitArena, live: usize) -> void:
+        self.stack.push((bit, 0))
+        while true:
+            let .Some((at, levels)) = self.stack.pop() else:
+                break
+            for k in self.s.kids.from(usize(at))..self.s.kids.to(usize(at)):
+                kid := self.s.kids.items[k]
+                through := self.f.bits[usize(kid)].stop != NONE
+                below := if through: levels + 1 else: levels
+                if s.get(live, kid):
+                    self.note(kid, dropped, below)
+                self.stack.push((kid, below))
+
+    # What instruction `i` may change, against every live read.
+    fn change_at(&mut self, i: usize, tag: u8, s: &BitArena, live: usize) -> void:
+        if !self.record:
+            return
+        let (from, to) = self.writes.of(i)
+        e := self.writes.effects[i]
+        if from == to && !e.reach && !e.may && !is_await(tag):
+            if self.f.room_reach.at.get(i) != .Some(true):
+                return
+        self.all()
+        for k in from..to:
+            self.meet(i, tag, k, s, live)
+        if e.reach:
+            # A trivial store overwrites no counted word and releases
+            # nothing, so it changes no read of one counted address.
+            if e.trivial:
+                for k in 0..self.mask.len():
+                    self.mask[k] &= ~self.single[k]
+            if e.through != NONE:
+                cut(&mut self.mask, self.f.v[usize(e.through)].bit)
+            # A write through one exclusive reference reaches what no other
+            # parameter's does.
+            if e.writer != NONE:
+                for x in &self.exclusive:
+                    if x.param != e.writer:
+                        for k in 0..self.mask.len():
+                            self.relied[k] |= s.word(live, k) & x.own[k]
+                            self.mask[k] &= ~x.own[k]
+            mark(&mut self.reached, s, live, &self.mask)
+            if e.memory:
+                mark(&mut self.memory, s, live, &self.mask)
+        if e.may:
+            self.all()
+            callee := if e.callee == NONE: NONE else: self.f.v[usize(e.callee)].bit
+            # The call cannot change its own callee; its exclusive copy,
+            # which lends it, still relies on the parameter.
+            if callee != NONE:
+                cut(&mut self.mask, callee)
+                for x in &self.exclusive:
+                    if s.get(live, callee) && has(&x.own, callee):
+                        self.relies |= bit_of(x.param)
+            mark(&mut self.calls, s, live, &self.mask)
+            # The call reaches the place only through the reference, so only
+            # when it receives the reference itself.
+            for x in &self.exclusive:
+                if self.f.receives.binary_search(&(word(i), x.local)).is_ok():
+                    continue
+                for k in 0..self.mask.len():
+                    self.relied[k] |= s.word(live, k) & x.every[k] & self.mask[k]
+                    self.mask[k] &= ~x.every[k]
+            mark(&mut self.kept, s, live, &self.mask)
+        if self.f.room_reach.at.get(i) == .Some(true):
+            self.all()
+            mark(&mut self.rooms, s, live, &self.mask)
+        if is_await(tag):
+            self.all()
+            mark(&mut self.suspended, s, live, &self.mask)
+
+    # Write `k` of instruction `i` against each read whose source goes
+    # through the same local or value.
+    fn meet(&mut self, i: usize, tag: u8, k: usize, s: &BitArena, live: usize) -> void:
+        w := self.writes.rows[k]
+        capture := self.f.capture_drops.at(i)
+        let dropped = NONE
+        let local = false
+        match w.dropped:
+            .Nothing => pass
+            .Value(v) => dropped = v
+            .Local(l) =>
+                dropped = word(self.n) + l
+                local = true
+        key := usize(w.key)
+        for r in self.s.keys.from(key)..self.s.keys.to(key):
+            let (bit, link) = self.s.rows[usize(self.s.keys.items[r])]
+            at := link.start
+            paths := &self.s.paths
+            steps := &self.writes.steps
+            end := w.start + w.len
+            reaches := steps_meet(paths, at, at + link.len, steps, w.start, end)
+            direct := w.direct && steps_meet(paths, at, at + link.own, steps, w.start, end)
+            # A child's place goes on below this one's, so it is reached
+            # wherever this one is.
+            kids := (direct || reaches) && self.s.kids.from(usize(bit)) < self.s.kids.to(usize(bit))
+            hit := direct || reaches && (w.cut == NONE || word(link.len) > w.cut)
+            if !hit && !kids:
+                # `(*p).a` and `(*p).b` are disjoint, as in rustc's
+                # `places_conflict`: spare this read the store's heap effect.
+                if tag == STORE && !reaches && link.referent && w.direct && w.cut == 0:
+                    cut(&mut self.mask, bit)
+                continue
+            if local && capture.preserves(link.own > 0 && steps_deref(paths[at])):
+                continue
+            if hit && s.get(live, bit):
+                self.note(bit, dropped, 0)
+            if kids:
+                self.note_kids(bit, dropped, s, live)
+
+fn steps_deref(w: u32) -> bool:
+    w & PROJ_KIND == PROJ_DEREF
+
+impl Backward for Crossing:
+    fn recording(&mut self, record: bool) -> void:
+        self.record = record
+
+    # A read's value is made here: dead before. What carries it on is still
+    # its read's.
+    fn stmt(&mut self, b: &Body, x: u32, s: &mut BitArena, live: usize) -> void:
+        bit := self.f.v[usize(x)].bit
+        if bit != NONE && self.f.bits[usize(bit)].read == x:
+            if self.record:
+                self.f.bits[usize(bit)].seen = true
+            s.set(live, bit, false)
+
+    fn uses(&mut self, b: &Body, v: u32, s: &mut BitArena, live: usize) -> void:
+        if is_const(v):
+            return
+        if self.f.v[usize(v)].bit != NONE:
+            s.set(live, self.f.v[usize(v)].bit, true)
+        root := self.f.reference_roots[usize(v)]
+        if root != NONE && self.f.l[usize(root)].bit != NONE:
+            s.set(live, self.f.l[usize(root)].bit, true)
+
+    fn reads(&mut self, b: &Body, x: u32, s: &mut BitArena, live: usize) -> void:
+        i := usize(x)
+        tag := b.tags[i]
+        # A store uses its place's root before it writes: its change reaches
+        # what lives after it, not that use, as in MIR.
+        if tag == STORE:
+            self.change_at(i, tag, s, live)
+        if tag == READ || tag == REF || tag == STORE:
+            match view(b, b.a[i]).local():
+                .Some(l) =>
+                    if self.f.l[usize(l)].bit != NONE:
+                        s.set(live, self.f.l[usize(l)].bit, true)
+                .None => pass
+        let k = self.root_uses.partition_point(fn(u: &(u32, u32)) -> bool: u._0 < x)
+        while k < self.root_uses.len() && self.root_uses[k]._0 == x:
+            s.set(live, self.root_uses[k]._1, true)
+            k += 1
+        if tag != STORE:
+            self.change_at(i, tag, s, live)
+
+## Derives which reads of `b` borrow, and which parameters and bindings the
+## body owns none of. Forwarded reads are indexed in `b`.
+pub fn run(b: &mut Body, topo: &Topology, cx: *dyn OwnCx, pool: &Pool) -> Derived:
+    constructors := rc_sources(b, cx)
+    index_forwarded_reads(b, &constructors)
+    frame_uses := frame_reference_uses(b, topo, cx)
+    let mut f = facts_of(b, topo, cx, pool, &constructors)
+    let mut root_uses: List[(u32, u32)] = []
+    if f.l.any(fn(l): l.bit != NONE):
+        let mut found: List[FrameUse] = []
+        roots(b, cx, &mut found)
+        for u in &found:
+            # A use through raw addresses alone blocks no move.
+            bit := f.l[usize(u.local)].bit
+            if bit != NONE && !u.drop_only && b.tags[usize(u.inst)] != DROP:
+                root_uses.push((u.inst, bit))
+        root_uses.sort()
+        root_uses.dedup()
+    let mut w = walker()
+    let mut s = sources(b, cx, &mut f, &mut w)
+    writes := index_writes(b, cx, pool, &f, &mut w, &frame_uses)
+    bits := f.bits.len()
+    words := (bits + 63) / 64
+    none := List::filled(words, 0u64)
+    s.fold_all(&f, &.EveryBinding)
+    let mut exclusive: List[Exclusive] = []
+    for k in 0..bits:
+        let (local, param) = s.eff[k].excl
+        if param == NONE:
+            continue
+        let at = exclusive.len()
+        for i in 0..exclusive.len():
+            if exclusive[i].param == param:
+                at = i
+        if at == exclusive.len():
+            exclusive.push(Exclusive { param, local, every: none.clone(), own: none.clone() })
+        put(&mut exclusive[at].every, word(k))
+    s.fold_all(&f, &.NoBinding)
+    let mut single = none.clone()
+    for k in 0..bits:
+        if s.single[k]:
+            put(&mut single, word(k))
+        for x in 0..exclusive.len():
+            if has(&exclusive[x].every, word(k)) && s.eff[k].excl._1 != NONE:
+                put(&mut exclusive[x].own, word(k))
+    let mut walk = Crossing {
+        f,
+        s,
+        writes,
+        calls: none.clone(),
+        kept: none.clone(),
+        reached: none.clone(),
+        memory: none.clone(),
+        rooms: none.clone(),
+        suspended: none.clone(),
+        single,
+        relied: none.clone(),
+        exclusive,
+        root_uses,
+        mask: none.clone(),
+        n: b.len(),
+    }
+    if bits > 0:
+        let mut states = flow(bits)
+        backward(b, &mut states, &mut walk)
+    solve(b, topo, cx, walk)
+
+# How the caller holds a parameter: the body owns it, or none of it, or none
+# of it while no read keeps a count. Then its signature decides, which is
+# asked only once one does.
+let OWNED: u8 = 0
+let UNKEPT: u8 = 1
+let LENT: u8 = 2
+
+struct Solve:
+    w: Crossing
+    cx: *dyn OwnCx
+    # Per local, for a parameter; and its position, or `NONE`.
+    holds: List[u8]
+    position: List[u32]
+    params: usize = 0
+    suspends: bool
+    # Per read, whether it may keep a count; per value, whether a read that
+    # does reads from it.
+    taker: List[bool]
+    taken: List[bool]
+    # The crossed drops of each bit.
+    crossed: Rows
+    sweeps: usize = 0
+    work: usize = 0
+
+fn solve(b: &Body, topo: &Topology, cx: *dyn OwnCx, walk: Crossing) -> Derived:
+    let mut t = Solve {
+        cx,
+        holds: List::filled(b.local_ty.len(), OWNED),
+        position: List::filled(b.local_ty.len(), NONE),
+        suspends: b.kind != KIND_DEFAULT && cx.suspending(b.item),
+        taker: [for i in 0..b.len() => may_take(b, cx, &walk.f, i)],
+        taken: List::filled(b.len(), false),
+        crossed: buckets(0, &[]),
+        w: walk,
+    }
+    t.w.crossed.sort()
+    t.w.crossed.dedup()
+    bits := [for (bit, _, _) in &t.w.crossed => bit]
+    t.crossed = buckets(t.w.f.bits.len(), &bits)
+    t.start(b)
+    # Bindings settle first: a read through one depends on how it ended.
+    for all in [false, true]:
+        while t.sweep(b, all):
+            pass
+    t.rely(b, topo)
+    t.uncounted(b, topo)
+    t.joins(b, topo)
+    Derived { facts: t.w.f, relies: t.w.relies, sweeps: t.sweeps, work: t.work }
+
+fn may_take(b: &Body, cx: *dyn OwnCx, f: &Facts, i: usize) -> bool:
+    (
+        b.tags[i] == READ
+        && (f.v[i].keeps || f.v[i].bit != NONE || f.store_of(i) != NONE)
+        && cx.counted(b.ty[i])
+    )
+
+impl Solve:
+    # Whether bit `k`'s source, as far as the bindings lead, changed while
+    # it lived.
+    fn changed(&self, k: u32) -> bool:
+        w := &self.w
+        e := &w.s.eff[usize(k)]
+        calls := if e.excl._1 != NONE: has(&w.kept, k) else: has(&w.calls, k)
+        level := w.f.bits[usize(k)].levels
+        (
+            !e.known
+            || level != NONE && level <= w.s.levels[usize(k)]
+            || e.heap && !e.frozen && calls
+            || (e.heap || e.behind) && !e.frozen && !e.room && has(&w.reached, k)
+            || e.room && (has(&w.memory, k) || has(&w.rooms, k))
+            || !e.frame && has(&w.suspended, k)
+        )
+
+    # The state from which the sweeps go down: every read borrows that may
+    # as far as its first binding, or through all of them.
+    fn start(&mut self, b: &Body) -> void:
+        bits := self.w.f.bits.len()
+        for through in [Through.NoBinding, Through.EveryBinding]:
+            self.w.s.fold_all(&self.w.f, &through)
+            for k in 0..bits:
+                if self.w.f.bits[k].seen && !self.changed(word(k)):
+                    self.w.f.v[usize(self.w.f.bits[k].read)].borrows = true
+        list := params(b)
+        self.params = list.len()
+        lends := b.kind == KIND_FN || b.kind == KIND_DERIVE_INSTANCE || b.kind == KIND_DEFAULT
+        # A copy into an addressed parameter's place would lose its snapshot
+        # while another alias can change it.
+        quiet := !self.w.writes.effects.any(fn(e): e.may || e.reach)
+        for at in 0..list.len():
+            l := usize(list[at])
+            x := self.w.f.l[l]
+            ty := b.local_ty[l]
+            self.position[l] = word(at)
+            plain := x.stores == 0 && !x.captured && self.cx.counted(ty)
+            if b.kind == KIND_DEFAULT && self.cx.copies(ty) != .Yes:
+                # A default body borrows the arguments that do not copy.
+                self.holds[l] = LENT
+            else if lends && plain && (!x.reached || x.shared_lends_only && quiet):
+                if !self.suspends:
+                    self.holds[l] = UNKEPT
+                else if self.received(b, l) == .Lent:
+                    self.holds[l] = LENT
+            self.w.f.l[l].unowned = self.holds[l] != OWNED
+        for l in 0..b.local_ty.len():
+            bit := self.w.f.l[l].bit
+            if bit != NONE:
+                read := usize(self.w.f.bits[usize(bit)].read)
+                self.w.f.l[l].unowned = self.w.f.v[read].borrows
+        for i in 0..b.len():
+            if !self.w.f.v[i].borrows:
+                self.count(b, i)
+        self.w.s.fold_all(&self.w.f, &.Borrowing)
+
+    # Read `i` does not borrow: what it reads from is needed if it keeps a
+    # count.
+    fn count(&mut self, b: &Body, i: usize) -> void:
+        if !self.taker[i] || !self.w.f.takes(i):
+            return
+        match view(b, b.a[i]).root:
+            .Local(l) =>
+                self.w.f.l[usize(l)].kept += 1
+                if self.holds[usize(l)] == UNKEPT:
+                    lent := self.received(b, usize(l)) == .Lent
+                    self.holds[usize(l)] = if lent: LENT else: OWNED
+                    self.w.f.l[usize(l)].unowned = lent
+            .Value(v) => self.taken[usize(v)] = true
+            _ => pass
+
+    # Read `r` holds its count after all, and so does its binding.
+    fn hold(&mut self, b: &Body, r: usize) -> void:
+        self.w.f.v[r].borrows = false
+        bit := self.w.f.v[r].bit
+        if bit != NONE && usize(self.w.f.bits[usize(bit)].read) == r:
+            bind := self.w.f.bits[usize(bit)].bind
+            if bind != NONE:
+                self.w.f.l[usize(bind)].unowned = false
+        self.count(b, r)
+
+    # One sweep down the reads and one back up; whether the one up, which
+    # has each source as it stands, changed any.
+    fn sweep(&mut self, b: &Body, all: bool) -> bool:
+        self.sweeps += 1
+        n := self.w.s.order.len()
+        for i in 0..n:
+            _ := self.check(b, self.w.s.order[n - 1 - i], all)
+        let more = false
+        for i in 0..n:
+            k := self.w.s.order[i]
+            self.w.s.fold(&self.w.f, usize(k), &.Borrowing)
+            if self.check(b, k, all):
+                more = true
+        more
+
+    # How the signature of `b` passes its parameter `l`.
+    fn received(&self, b: &Body, l: usize) -> Pass:
+        self.cx.received(b.item, usize(self.position[l]), self.params)
+
+    fn owns_local(&self, b: &Body, l: usize) -> bool:
+        if !self.w.f.l[l].unowned:
+            return true
+        !self.suspends && self.position[l] != NONE && self.received(b, l) == .Owned
+
+    # The read a place's root is, when the place lies in it and that read
+    # borrows: itself, or what a borrowing binding holds.
+    fn borrowed_root(&self, b: &Body, w: u32) -> usize?:
+        p := view(b, w)
+        if !in_place(b, &p):
+            return .None
+        r := match p.root:
+            .Value(v) => usize(v)
+            .Local(l) =>
+                bit := self.w.f.l[usize(l)].bit
+                if bit == NONE:
+                    return .None
+                usize(self.w.f.bits[usize(bit)].read)
+            _ => return .None
+        if b.tags[r] == READ && self.w.f.v[r].borrows: .Some(r) else: .None
+
+    # Whether the place at `w` lies, through reads that borrow, in a value
+    # or local that owns or may own.
+    fn owned_chain(&self, b: &Body, w: u32) -> bool:
+        let at = w
+        while true:
+            match self.borrowed_root(b, at):
+                .Some(r) => at = b.a[r]
+                .None => break
+        p := view(b, at)
+        if !in_place(b, &p):
+            return false
+        match p.root:
+            .Value(v) => !self.w.f.v[usize(v)].borrows
+            .Local(l) => self.owns_local(b, usize(l))
+            _ => false
+
+    # Whether every `Drop` bit `k` crossed empties what owns nothing.
+    fn crossed_ok(&self, b: &Body, k: u32) -> bool:
+        for at in self.crossed.from(usize(k))..self.crossed.to(usize(k)):
+            let (_, what, levels) = self.w.crossed[usize(self.crossed.items[at])]
+            if levels > self.w.s.levels[usize(k)]:
+                continue
+            i := usize(what)
+            if i >= b.len():
+                if !self.w.f.l[i - b.len()].unowned:
+                    return false
+            else if !provider_ref(b, i):
+                bit := self.w.f.v[i].bit
+                if bit == NONE:
+                    return false
+                if !self.w.f.v[usize(self.w.f.bits[usize(bit)].read)].borrows:
+                    return false
+        true
+
+    # Whether bit `k`'s read stops borrowing.
+    fn check(&mut self, b: &Body, k: u32, all: bool) -> bool:
+        self.work += 1
+        bind := self.w.f.bits[usize(k)].bind
+        r := usize(self.w.f.bits[usize(k)].read)
+        x := self.w.f.v[r]
+        if !x.borrows || !all && bind == NONE:
+            return false
+        # What reads this value for a consumer needs a count. Where this
+        # read could move, that count costs nothing here, and borrowing
+        # would make it a retain there.
+        needed := (
+            self.taken[r]
+            || x.alias != NONE && self.taken[usize(x.alias)]
+            || bind != NONE && self.w.f.l[usize(bind)].kept > 0
+        )
+        let moves = false
+        let owns = false
+        if needed:
+            p := view(b, b.a[r])
+            # It could move only out of what can own, by a place a move takes.
+            owned := match p.root:
+                .Local(l) => self.owns_local(b, usize(l))
+                .Value(v) => !self.w.f.v[usize(v)].borrows
+                _ => true
+            moves = owned && in_place(b, &p)
+            # A value no instance copies keeps its count, and so does each
+            # borrowing read it is a part of, down to one that can move out
+            # of what owns it.
+            owns = !moves && self.cx.copies(b.ty[r]) != .Yes && self.owned_chain(b, b.a[r])
+        relies := self.w.f.probe && has(&self.w.relied, k) && self.w.s.eff[usize(k)].excl._1 != NONE
+        if !moves && !owns && !relies && !self.changed(k) && self.crossed_ok(b, k):
+            return false
+        self.w.f.v[r].moves = moves
+        if owns:
+            self.w.f.v[r].keeps = true
+            # The chain is found before any of it stops borrowing.
+            let mut chain: List[usize] = []
+            let at = b.a[r]
+            while true:
+                let .Some(v) = self.borrowed_root(b, at) else:
+                    break
+                chain.push(v)
+                at = b.a[v]
+            for v in &chain:
+                self.w.f.v[*v].keeps = true
+                self.hold(b, *v)
+        self.hold(b, r)
+        true
+
+    # The parameters an exclusive copy would rely on, if it pays: a borrow
+    # saves a retain and a release, so a body whose only gains are on
+    # conditional exits must save one operation in a hundred, as LLVM's
+    # `FunctionSpecialization` weighs savings by size.
+    fn rely(&mut self, b: &Body, topo: &Topology) -> void:
+        let exits: usize = 0
+        let relies: u64 = 0
+        let pays = !self.w.f.probe
+        for k in 0..self.w.f.bits.len():
+            if !has(&self.w.relied, word(k)):
+                continue
+            param := self.w.s.eff[k].excl._1
+            if param == NONE || self.changed(word(k)):
+                continue
+            relies |= bit_of(param)
+            if conditional_exit(b, topo, usize(self.w.f.bits[k].read)):
+                exits += 1
+            else:
+                pays = true
+        if pays || exits * 200 >= b.len():
+            self.w.relies |= relies
+
+    # What borrows though it has no count to end or drop.
+    fn uncounted(&mut self, b: &Body, topo: &Topology) -> void:
+        let mut open: List[usize] = []
+        for r in 0..b.len():
+            if b.tags[r] != READ || b.b[r] != READ_COPY:
+                continue
+            x := self.w.f.v[r]
+            # The trait value a `&dyn` is made of, read through a reference:
+            # the checker keeps it unchanged while the `&dyn` lives.
+            if x.uses == 1 && view(b, b.a[r]).first_is_deref(b):
+                if dyn_view(b, self.cx, usize(x.user)).is_some():
+                    self.w.f.v[r].borrows = true
+            if !x.keeps && self.cx.copies(b.ty[r]) != .Yes:
+                if x.uses == 0:
+                    self.w.f.v[r].borrows = true
+                else:
+                    open.push(r)
+        if open.is_empty() || !b.tags.contains(&MATCH):
+            return
+        # A match decides through a value no instance copies by borrowing
+        # it: nothing can move out of a scrutinee behind a dereference, and
+        # nothing writes its place while the decision runs.
+        borrows := [for x in &self.w.f.v => x.borrows]
+        let mut reads = match_reads(b, topo, &borrows)
+        decided := decision_only(b, &reads)
+        for r in &open:
+            behind := derefs(b, &view(b, b.a[*r])) > 0
+            if !self.cx.counted(b.ty[*r]) && reads.get(*r) || behind && decided[*r]:
+                if !self.w.f.v[*r].borrows:
+                    reads.borrows(*r)
+                self.w.f.v[*r].borrows = true
+
+    # A selection of whole parameters that only lends its value borrows
+    # them: they live for the whole call.
+    fn joins(&mut self, b: &Body, topo: &Topology) -> void:
+        if !self.cx.summarizes() || self.cx.suspending(b.item):
+            return
+        let mut groups: List[Join] = []
+        for i in 0..b.len():
+            x := self.w.f.v[i]
+            # A closure's suspension and parameters are not the function's.
+            if topo.sub[i] != 0 || x.stored == NONE || x.uses != 1 || x.keeps:
+                continue
+            let .Some(local) = self.w.f.binding(b, x.stored) else:
+                continue
+            if self.w.f.l[usize(local)].kept != 0:
+                continue
+            let .Some(reads) = parameter_join_with(
+                b,
+                word(i),
+                fn(v): self.w.f.v[usize(v)].uses <= 1
+            ) else:
+                continue
+            match self.sources_of(b, &reads):
+                .Some(sources) => groups.push(Join { local, reads, sources })
+                .None => pass
+        if groups.is_empty():
+            return
+        kept := [for l in &self.w.f.l => l.kept]
+        active := retain_joins(&kept, &[for g in &groups => g.sources.clone()], &mut self.work)
+        for g in 0..groups.len():
+            if !active[g]:
+                continue
+            self.w.f.l[usize(groups[g].local)].unowned = true
+            for r in &groups[g].reads:
+                self.w.f.v[usize(*r)].borrows = true
+                self.w.f.v[usize(*r)].moves = false
+            for (p, owned) in &groups[g].sources:
+                if owned:
+                    self.w.f.l[usize(p)].kept -= 1
+                if self.w.f.l[usize(p)].kept == 0:
+                    self.w.f.l[usize(p)].unowned = true
+
+    # The parameter each read of a join is of, and whether the read keeps a
+    # count; `.None` where one cannot be lent for the whole call.
+    fn sources_of(&self, b: &Body, reads: &List[u32]) -> List[(u32, bool)]?:
+        let mut out: List[(u32, bool)] = []
+        for read in reads:
+            r := usize(*read)
+            p := view(b, b.a[r]).local()?
+            x := self.w.f.l[usize(p)]
+            ty := b.ty[r]
+            if (
+                x.stores != 0
+                || x.captured
+                || x.reached
+                || !self.cx.counted(ty)
+                || self.cx.copies(ty) != .Yes
+                || self.cx.holds_drop(ty) != .No
+            ):
+                return .None
+            out.push((p, !self.w.f.v[r].borrows && self.w.f.takes(r)))
+        .Some(out)
+
+struct Join:
+    local: u32
+    reads: List[u32]
+    sources: List[(u32, bool)]
+
+# The groups to keep: a parameter some other owned read keeps rejects each
+# group that uses it, once, and what that uncovers in turn. Cost: the
+# groups' sources and the locals.
+fn retain_joins(kept: &List[u32], groups: &List[List[(u32, bool)]], work: &mut usize) -> List[bool]:
+    let mut of: List[u32] = []
+    let mut users: List[u32] = []
+    let mut credit: List[u32] = List::filled(kept.len(), 0)
+    for g in 0..groups.len():
+        for (p, owned) in &groups[g]:
+            *work += 1
+            of.push(p)
+            users.push(word(g))
+            if owned:
+                credit[usize(p)] += 1
+    by := buckets(kept.len(), &of)
+    let mut active: List[bool] = List::filled(groups.len(), true)
+    let mut bad: List[usize] = []
+    let mut rejected: List[bool] = List::filled(kept.len(), false)
+    for p in 0..kept.len():
+        if credit[p] < kept[p]:
+            rejected[p] = true
+            bad.push(p)
+    while true:
+        let .Some(p) = bad.pop() else:
+            break
+        for k in by.from(p)..by.to(p):
+            *work += 1
+            g := usize(users[usize(by.items[k])])
+            if !active[g]:
+                continue
+            active[g] = false
+            for (q, owned) in &groups[g]:
+                *work += 1
+                i := usize(q)
+                if owned:
+                    credit[i] -= 1
+                if !rejected[i] && credit[i] < kept[i]:
+                    rejected[i] = true
+                    bad.push(i)
+    active
+
+# An explicit return in a nested block outside loops: an infrequent exit.
+fn conditional_exit(b: &Body, topo: &Topology, read: usize) -> bool:
+    block := topo.blk[read]
+    if topo.loop_of[read] != NONE || block == NONE || topo.is_root[usize(block)]:
+        return false
+    list := b.a[usize(block)]
+    n := b.record_len(list)
+    n > 0 && b.tags[usize(b.extra[usize(list) + n])] == RETURN
+
+impl Derived:
+    ## Per local, whether the derivation rules out lending it, which
+    ## `lend_parameters` asks.
+    pub fn unlendable(&self) -> List[bool]:
+        [for l in &self.facts.l => l.unowned || l.stores != 0 || l.captured || l.reached]
+
+    ## Writes the modes, the forwarded reads and the exit rows into `b`; the
+    ## drops of what owns nothing now go to `ed`.
+    pub fn apply(&self, b: &mut Body, topo: &Topology, ed: &mut Edits) -> void:
+        f := &self.facts
+        for r in 0..b.len():
+            if f.v[r].borrows:
+                b.b[r] = READ_BORROW
+        # Only what shares the read's own carrier borrows its count: a
+        # stored, reused or separately ended value is a boundary.
+        let mut forwarded: List[(u32, u32)] = []
+        for (value, read) in &b.forwarded_reads:
+            end := f.v[usize(read)].alias
+            x := f.v[usize(value)]
+            passes := x.uses == 1 && x.stored == NONE && x.alias != NONE
+            carrier := if passes && (!x.dropped || x.rewrapped): x.alias else: value
+            if is_borrow(b, read) && end != NONE && end == carrier:
+                forwarded.push((value, read))
+        b.forwarded_reads = forwarded
+        for i in 0..b.len():
+            if b.tags[i] != DROP:
+                continue
+            p := view(b, b.a[i])
+            if !p.whole():
+                continue
+            gone := match p.root:
+                .Value(v) => self.lent(b, v)
+                .Local(l) => f.l[usize(l)].unowned
+                _ => false
+            if gone:
+                ed.remove(word(i))
+        flatten(b, topo)
+        b.exit_drops = [for row in &b.exit_drops if !f.l[usize(row._1)].unowned => *row]
+
+    # Whether value `v` owns no count: its read borrows.
+    fn lent(&self, b: &Body, v: u32) -> bool:
+        x := self.facts.v[usize(v)]
+        if x.borrows || borrowed_alias(b, v).is_some():
+            return true
+        if x.bit != NONE:
+            if self.facts.v[usize(self.facts.bits[usize(x.bit)].read)].borrows:
+                return true
+        match parameter_join_reads(b, v):
+            .Some(reads) =>
+                reads.all(fn(r) -> bool: self.facts.v[usize(*r)].borrows)
+            .None => false
+
+    ## The kept bits of the body's summary, and its borrows bits; `.None`
+    ## for a body that is no function's or that suspends.
+    pub fn kept(&self, b: &Body, cx: *dyn OwnCx) -> (u64, u64)?:
+        function := b.kind == KIND_FN || b.kind == KIND_DERIVE_INSTANCE
+        if b.kind != KIND_DEFAULT && (!function || cx.suspending(b.item)):
+            return .None
+        let kept: u64 = 0
+        let borrows: u64 = 0
+        list := params(b)
+        for k in 0..list.len():
+            if k >= 64:
+                break
+            l := usize(list[k])
+            x := self.facts.l[l]
+            ty := b.local_ty[l]
+            if cx.holds_drop(ty) == .Yes:
+                # Its hooks run at the callee's exit, as a dev build runs
+                # them. A default body borrows what does not copy.
+                if b.kind != KIND_DEFAULT || cx.copies(ty) == .Yes:
+                    kept |= bit_of(word(k))
+                continue
+            if !cx.counted(ty):
+                continue
+            if !x.unowned || x.kept > 0:
+                kept |= bit_of(word(k))
+            else if cx.received(b.item, k, list.len()) == .Owned:
+                borrows |= bit_of(word(k))
+        .Some((kept, borrows))
+
+tests:
+    use std.ops.Fn
+    use pkg.own.draft.{Draft, POINTER, TEXT, draft}
+    use pkg.own.test_cx.TestCx
+    use pkg.tir.body.L_PARAM
+    use pkg.tir.splice.edits
+    use pkg.tir.topo.topology
+    use pkg.types.pool.{VOID, new_pool}
+
+    fn cx(unique: bool) -> *dyn OwnCx:
+        box(
+            TestCx {
+                counted: [TEXT, POINTER],
+                pointers: [POINTER],
+                unique: if unique: [TEXT] else: [],
+                takes: [9],
+                writes: [10],
+            }
+        )
+
+    struct Done:
+        body: Body
+        d: Derived
+        rows: List[u32]
+
+    impl Done:
+        fn borrows(&self, v: u32) -> bool:
+            self.d.facts.v[usize(v)].borrows
+
+        fn gone(&self, i: u32) -> bool:
+            self.rows[usize(i)] == NONE
+
+    fn derived(d: Draft, cx: *dyn OwnCx) -> Done:
+        let mut body = d.body()
+        topo := topology(&body)
+        found := run(&mut body, &topo, cx, &new_pool())
+        let mut ed = edits()
+        found.apply(&mut body, &topo, &mut ed)
+        match ed.apply(&mut body, &topo):
+            .Ok(rows) => Done { body, d: found, rows }
+            .Err(why) => panic(why)
+
+    # A read of `l` that lends to one call, `between` it and its use.
+    fn lends(between: impl Fn(&mut Draft, u32) -> void) -> bool:
+        let mut d = draft()
+        l := d.local(TEXT)
+        r := d.copy(l, TEXT)
+        between(&mut d, l)
+        d.look(r)
+        dropped := d.drop_value(r)
+        _ := d.drop_local(l)
+        done := derived(d, cx(false))
+        assert_equal(done.gone(dropped), done.borrows(r))
+        done.borrows(r)
+
+    it("a read that only lends borrows, while nothing changes its source"):
+        assert(lends(fn(_d: &mut Draft, _l: u32): pass))
+        assert(
+            !lends(fn(d: &mut Draft, l: u32):
+                v := d.make(TEXT)
+                d.b.set(l, v, 1)
+            )
+        )
+        # Nothing else reaches a plain local, so a call changes no source.
+        assert(lends(fn(d: &mut Draft, _l: u32): _ := d.call(10, [], u32(VOID))))
+        assert(!lends(fn(d: &mut Draft, l: u32): _ := d.drop_local(l)))
+
+    it("a binding of a borrow owns nothing: its drop and exit row go"):
+        for eats in [false, true]:
+            let mut d = draft()
+            l := d.local(TEXT)
+            x := d.empty(TEXT)
+            r := d.copy(l, TEXT)
+            d.b.set(x, r, 1)
+            again := d.copy(x, TEXT)
+            if eats:
+                _ := d.call(9, [again], u32(VOID))
+            else:
+                d.look(again)
+                _ := d.drop_value(again)
+            ends := d.drop_local(x)
+            kept := d.drop_local(l)
+            done := derived(d, cx(false))
+            assert_equal(done.gone(ends), !eats)
+            assert(!done.gone(kept))
+            assert_equal(done.body.exit_drops, if eats: [(0, l), (0, x)] else: [(0, l)])
+
+    it("a parameter is lent until a read of it keeps a count"):
+        for eats in [false, true]:
+            let mut d = draft()
+            p := d.param(TEXT)
+            r := d.copy(p, TEXT)
+            _ := d.call(if eats: 9 else: 8, [r], u32(VOID))
+            if !eats:
+                _ := d.drop_value(r)
+            dropped := d.drop_local(p)
+            done := derived(d, cx(false))
+            assert_equal(done.gone(dropped), !eats)
+            assert_equal(done.d.kept(&done.body, cx(false)), .Some(if eats: (1, 0) else: (0, 1)))
+            assert_equal(done.d.unlendable(), [!eats])
+
+    # `depth` reads, each of a part of the one before, and a use of the last.
+    fn nest(depth: usize, eats: bool, unique: bool) -> (Done, List[u32]):
+        let mut d = draft()
+        l := d.local(TEXT)
+        let mut reads = [d.part(l, [.Field(0)], READ_COPY, TEXT)]
+        for k in 1..depth:
+            reads.push(d.of(reads[k - 1], [.Field(0)], READ_COPY, TEXT))
+        _ := d.call(if eats: 9 else: 8, [reads[depth - 1]], u32(VOID))
+        for k in 0..depth:
+            if !eats || k > 0:
+                _ := d.drop_value(reads[depth - 1 - k])
+        _ := d.drop_local(l)
+        (derived(d, cx(unique)), reads)
+
+    it("a part that needs a count takes its own, or moves with all around it"):
+        for unique in [false, true]:
+            let (lent, reads) = nest(4, false, unique)
+            assert(reads.all(fn(r) -> bool: lent.borrows(*r)))
+            let (held, inner) = nest(4, true, unique)
+            for k in 0..4:
+                assert_equal(held.borrows(inner[k]), !unique && k < 3)
+
+    it("a nest of parts settles in the same sweeps at any depth"):
+        let (small, _) = nest(10, true, true)
+        let (large, _) = nest(2000, true, true)
+        assert_equal(large.d.sweeps, small.d.sweeps)
+        assert(large.d.sweeps <= 4, "${large.d.sweeps}")
+        assert(large.d.work <= 4 * 2000, "${large.d.work}")
+
+    it("a parameter another read keeps rejects each selection of it once"):
+        # Group k selects parameters k and k + 1; parameter 0 is kept twice.
+        let n: usize = 1000
+        let mut kept: List[u32] = List::filled(n + 1, 2)
+        kept[0] = 2
+        kept[n] = 1
+        groups := [for k in 0..n => [(word(k), true), (word(k + 1), true)]]
+        let mut work: usize = 0
+        assert(!retain_joins(&kept, &groups, &mut work).any(fn(a: &bool): *a))
+        assert(work <= 8 * n, "${work}")
+        kept[0] = 1
+        assert(retain_joins(&kept, &groups, &mut work).all(fn(a: &bool): *a))

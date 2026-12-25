@@ -1,4 +1,8 @@
 #![forbid(unsafe_code)]
+// Without `rust-resolve`, `build_unit` and what only it calls have no
+// caller: rustc checks them and generates no code. They keep their places
+// until the port deletes them, rather than a `cfg` on each.
+#![cfg_attr(not(feature = "rust-resolve"), allow(dead_code))]
 //! `hd_resolve`: use resolution, the unit interface builder, derived
 //! heads, orphan and visibility checks, and interface validation
 //! (`crates/hd_resolve/DESIGN.md` §4.9, §4.10, §4.12; `docs/compiler/data-structures.md`
@@ -50,10 +54,12 @@ pub use locals::{Innermost, Locals};
 pub use lower::{
     Cx, EnclosingParams, Head, Kinds, LocalItem, LocalSite, ModIn, ModOut, NameRole, PRELUDE,
     Reads, Recorded, SessionScope, TopBindings, USE_CODES, UnitOut, UseDecl, World,
-    bare_in_row_slot, body_nodes, build_unit, head_name_span, heads, inputs_tuple, is_prelude_name,
+    bare_in_row_slot, body_nodes, head_name_span, heads, inputs_tuple, is_prelude_name,
     is_test_prelude_name, local_items, prelude_rows, row_slot, runtime_module, test_prelude_item,
-    test_use_decls, tests_items, traitless_block, ty_form, use_decls, use_diags,
+    test_use_decls, tests_items, traitless_block, ty_form, use_decls,
 };
+#[cfg(feature = "rust-resolve")]
+pub use lower::{build_unit, use_diags};
 pub use view::Src;
 
 /// What a module-level name is bound to (§3.15).

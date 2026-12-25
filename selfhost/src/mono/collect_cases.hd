@@ -1,0 +1,268 @@
+## Small programs the tests of collection run.
+use pkg.mono.collect.{Roots, collect}
+use pkg.mono.env.{Planner, ProgramEnv, Stop}
+use pkg.mono.program.{Collected, Target}
+use pkg.mono.table_env.{Sig, TableEnv, Tables, table_env}
+use pkg.tir.body.{Body, CHOICE_TRAIT_VALUE, L_PARAM, READ_COPY}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.tag.{C_REF_TO_TRAIT_VALUE, DEFAULT_CALL, ITEM_REF, NEW_TUPLE}
+use pkg.types.intern.{NONE, Paths}
+use pkg.types.pool.{EMPTY_LIST, I32, Pool, STRING, VOID, new_pool}
+
+pub struct Program:
+    pub pool: Pool
+    pub paths: Paths
+    pub defs: List[u32]
+    pub tables: Tables
+
+pub fn program() -> Program:
+    Program { pool: new_pool(), paths: Paths::new(), defs: [], tables: Tables {} }
+
+impl Program:
+    pub fn def(&mut self, name: string) -> u32:
+        d := self.paths.item("app", "main", name)
+        self.defs.push(d)
+        d
+
+    pub fn function(&mut self, def: u32, params: List[u32], ret: u32, body: Body) -> void:
+        self.tables.sigs[def] = Sig { params, ret }
+        self.tables.bodies[def] = box(body)
+
+    ## A trait of no parameters, and its trait value's type.
+    pub fn trait_(&mut self, name: string, methods: List[u32]) -> (u32, u32):
+        d := self.def(name)
+        for m in &methods:
+            self.tables.parents[*m] = (d, 1)
+        self.tables.methods[d] = methods
+        (d, self.pool.intern_ty(&.TraitValue(d, EMPTY_LIST, [])))
+
+    ## `m` of `trait_` with parameters `params` after `self`.
+    pub fn method(&mut self, trait_: u32, m: u32, params: &List[u32], ret: u32) -> void:
+        let mut all: List[u32] = [self.pool.intern_ty(&.Param(trait_, 0))]
+        all.extend(params.clone())
+        self.tables.sigs[m] = Sig { params: all, ret }
+
+    ## A generic function of one parameter that gives it back.
+    pub fn generic(&mut self, name: string) -> u32:
+        d := self.def(name)
+        t := self.pool.intern_ty(&.Param(d, 0))
+        self.tables.generics[d] = [false]
+        self.function(d, [t], t, identity(d, t))
+        d
+
+    ## An impl of `trait_` for `self_ty`, which fixes the arguments `args`,
+    ## with a body for each of `methods`.
+    pub fn implement(
+        &mut self,
+        trait_: u32,
+        self_ty: u32,
+        args: List[u32],
+        methods: &List[u32],
+    ) -> void:
+        impl_ := self.def("impl${self.defs.len()}")
+        self.tables.fixed[(trait_, self_ty)] = args
+        self.tables.impls[(trait_, self_ty)] = (impl_, [])
+        self.tables.heads[impl_] = (trait_, self_ty, 0)
+        for m in methods:
+            own := self.def("own${self.defs.len()}")
+            self.tables.impl_methods[(impl_, *m)] = own
+            self.tables.parents[*m] = (trait_, 1)
+            self.method(trait_, *m, &[], u32(I32))
+            self.function(own, [self_ty], self_ty, identity(own, self_ty))
+
+    ## What collection gives from `entry`.
+    pub fn run(self, entry: u32) -> (Result[Collected, Stop], Pool, Paths):
+        let mut pool = self.pool
+        paths := self.paths
+        made := table_env(&paths, &self.defs, self.tables)
+        let env: *dyn ProgramEnv = made
+        let planner: *dyn Planner = made
+        roots := Roots { entry: .Some(entry) }
+        out := collect(&mut pool, &paths, env, planner, &roots, false)
+        (out, pool, paths)
+
+pub fn finished(b: TirBuilder, root: u32) -> Body:
+    match b.finish(root, &[], &[]):
+        .Ok(body) => body
+        .Err(errs) => panic(errs[0].what)
+
+## `main` calls `id` at each of `args`, one constant of each type.
+pub fn calls_of(main: u32, id: u32, lists: &List[(u32, u32)]) -> Body:
+    let mut b = builder(main, 0)
+    root := b.open_block()
+    for (ty, targs) in lists:
+        v := if ty == u32(STRING): b.const_str("x") else: b.const_value(ty, 1)
+        _ := b.call(&.Item(id, targs), &[v], &.None, ty, 1)
+    end := b.close_block(root, NONE, VOID, 1)
+    finished(b, end)
+
+## A function of one parameter that gives it back.
+pub fn identity(def: u32, ty: u32) -> Body:
+    let mut b = builder(def, 0)
+    root := b.open_block()
+    x := b.local(ty, 0, L_PARAM, 1)
+    v := b.get(x, READ_COPY, ty, 1)
+    end := b.close_block(root, v, ty, 1)
+    finished(b, end)
+
+## A function of `x: ty` that calls itself at `targs` with `(x, x)`.
+pub fn growing(def: u32, ty: u32, wider: u32, targs: u32) -> Body:
+    let mut b = builder(def, 0)
+    root := b.open_block()
+    x := b.local(ty, 0, L_PARAM, 1)
+    left := b.get(x, READ_COPY, ty, 1)
+    right := b.get(x, READ_COPY, ty, 1)
+    fields := b.record(&[left, right])
+    both := b.emit(NEW_TUPLE, fields, 0, wider, 1)
+    _ := b.call(&.Item(def, targs), &[both], &.None, VOID, 1)
+    end := b.close_block(root, NONE, VOID, 1)
+    finished(b, end)
+
+## `main` makes a trait value `value` of an `i32` and calls `method` on it.
+pub fn trait_calls(main: u32, trait_: u32, method: u32, value: u32, selves: u32) -> Body:
+    let mut b = builder(main, 0)
+    root := b.open_block()
+    one := b.const_value(u32(I32), 1)
+    erased := b.coerce(C_REF_TO_TRAIT_VALUE, 0, one, value, 1)
+    _ := b.call(
+        &.TraitMethod(trait_, method, value, EMPTY_LIST, CHOICE_TRAIT_VALUE, 0),
+        &[erased],
+        &.None,
+        u32(I32),
+        1,
+    )
+    end := b.close_block(root, NONE, VOID, 1)
+    finished(b, end)
+
+## A function of `code: fn(i32) -> i32` at type arguments `targs` in scope:
+## a closure literal that gives its parameter back, a reference to `named`,
+## and the omitted arguments whose defaults are `defaults`.
+pub fn code_values(def: u32, code: u32, named: u32, defaults: &List[u32]) -> Body:
+    i := u32(I32)
+    let mut b = builder(def, 0)
+    root := b.open_block()
+    x := b.local(i, 0, L_PARAM, 1)
+    m := b.open_sub(&[x])
+    inner := b.open_block()
+    v := b.get(x, READ_COPY, i, 1)
+    end := b.close_block(inner, v, i, 1)
+    _ := b.close_sub(&m, end, code, 1)
+    item := b.record(&[named])
+    none := b.record(&[EMPTY_LIST])
+    _ := b.emit(ITEM_REF, item, none, code, 1)
+    for d in defaults:
+        rec := b.record(&[*d, EMPTY_LIST])
+        args := b.record(&[])
+        _ := b.emit(DEFAULT_CALL, rec, args, i, 1)
+    last := b.close_block(root, NONE, VOID, 1)
+    finished(b, last)
+
+## A default's body: the constant `bits`, or a call of `made`.
+pub fn default_value(def: u32, bits: u64, made: u32?) -> Body:
+    let mut b = builder(def, 0)
+    root := b.open_block()
+    v := match made:
+        .Some(f) => b.call(&.Item(f, EMPTY_LIST), &[], &.None, u32(I32), 1)
+        .None => b.const_value(u32(I32), bits)
+    end := b.close_block(root, v, u32(I32), 1)
+    finished(b, end)
+
+## One call of a random program: the function called, and its type argument,
+## a closed type or the caller's own (`.None`).
+pub struct Edge:
+    pub callee: usize
+    pub arg: u32?
+
+## A call graph of `n` generic functions of one parameter, each calling up to
+## three, itself included, at `i32`, `string` or its own argument: the same
+## graph for the same `seed`.
+pub fn random_graph(seed: u64, n: usize) -> List[List[Edge]]:
+    let state = seed
+    let mut out: List[List[Edge]] = []
+    for _ in 0..n:
+        let mut edges: List[Edge] = []
+        for _ in 0..3:
+            state = (state * 1103515245 + 12345) % 2147483648
+            r := state / 65536
+            if r % 4 == 0:
+                continue
+            let arg: u32? = match (r / 4) % 3:
+                0 => .Some(u32(I32))
+                1 => .Some(u32(STRING))
+                _ => .None
+            edges.push(Edge { callee: usize(r / 12) % n, arg })
+        out.push(edges)
+    out
+
+## The program of `graph`, whose entry calls function 0 at `i32`: it, its
+## entry and its functions.
+pub fn graph_program(graph: &List[List[Edge]]) -> (Program, u32, List[u32]):
+    let mut p = program()
+    main := p.def("main")
+    defs := [for k in 0..graph.len() => p.def("f$k")]
+    ints := p.pool.list(&[u32(I32)])
+    texts := p.pool.list(&[u32(STRING)])
+    p.function(main, [], VOID, calls_of(main, defs[0], &[(u32(I32), ints)]))
+    for k in 0..graph.len():
+        def := defs[k]
+        t := p.pool.intern_ty(&.Param(def, 0))
+        own := p.pool.list(&[t])
+        p.tables.generics[def] = [false]
+        let mut b = builder(def, 0)
+        root := b.open_block()
+        x := b.local(t, 0, L_PARAM, 1)
+        for e in &graph[k]:
+            ty := e.arg.unwrap_or(t)
+            v := if ty == t:
+                b.get(x, READ_COPY, t, 1)
+            else if ty == u32(STRING):
+                b.const_str("x")
+            else:
+                b.const_value(ty, 1)
+            targs := if ty == t: own else if ty == u32(STRING): texts else: ints
+            _ := b.call(&.Item(defs[e.callee], targs), &[v], &.None, ty, 1)
+        last := b.get(x, READ_COPY, t, 1)
+        end := b.close_block(root, last, t, 1)
+        p.function(def, [t], t, finished(b, end))
+    (p, main, defs)
+
+## The instances `graph` reaches from function 0 at `i32`, each as (function,
+## argument), breadth-first: the plain search that collection must agree with.
+pub fn reached(graph: &List[List[Edge]]) -> List[(usize, u32)]:
+    let mut out: List[(usize, u32)] = [(0, u32(I32))]
+    let at: usize = 0
+    while at < out.len():
+        let (k, own) = out[at]
+        at += 1
+        for e in &graph[k]:
+            next := (e.callee, e.arg.unwrap_or(own))
+            if !out.contains(&next):
+                out.push(next)
+    out
+
+## A body with a closure literal of each type of `codes`, which
+## `number`, at the type arguments beside it, numbers; then a call of `run`.
+pub fn crossings(main: u32, number: u32, codes: &List[(u32, u32)], run: u32) -> Body:
+    let mut b = builder(main, 0)
+    root := b.open_block()
+    for (code, targs) in codes:
+        m := b.open_sub(&[])
+        inner := b.open_block()
+        one := b.const_value(u32(I32), 1)
+        end := b.close_block(inner, one, u32(I32), 1)
+        made := b.close_sub(&m, end, code, 1)
+        literal := b.const_value(u32(I32), 0)
+        _ := b.call(&.Item(number, targs), &[literal, made], &.None, u32(I32), 1)
+    _ := b.call(&.Item(run, EMPTY_LIST), &[], &.None, VOID, 1)
+    end := b.close_block(root, NONE, VOID, 1)
+    finished(b, end)
+
+## A function that does nothing.
+pub fn empty(def: u32) -> Body:
+    calls_of(def, def, &[])
+
+## The instructions `calls` has a target for, in order.
+pub fn sorted_rows(calls: &Map[u32, Target]) -> List[u32]:
+    let mut rows: List[u32] = [for r in calls.keys() => *r]
+    rows.sort()
+    rows

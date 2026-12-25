@@ -1,0 +1,255 @@
+## The parameters that can supply the receiver of a `Facts.find`: a port of
+## `hd_mono::facts::useful`. As in LLVM's `ADCE`, a newly demanded value
+## walks its operands once through a worklist, rather than carrying
+## parameter sets over every instruction. It admits candidates and proves
+## nothing: whole-root aliases, mutations and unknown calls may mark extra
+## parameters.
+##
+## Cost: the resolved calls, their argument edges, and the demanded values
+## and locals with their operands. A body's stores and control flow are
+## indexed once, when a value of it is first demanded. A program with no
+## find call reads no body.
+use std.collections.Set
+use std.ops.FnMut
+use pkg.hash.xxh3.Hash128
+use pkg.mono.env.BodyRef
+use pkg.mono.program.Target
+use pkg.tir.body.{Body, is_const, word}
+use pkg.tir.facts.params
+use pkg.tir.slots.{Operand, slots}
+use pkg.tir.stores.{LocalStores, local_stores}
+use pkg.tir.tag.{BREAK, CLOSURE, OPS_A, OPS_B, OP_PLACE, RETURN}
+use pkg.tir.topo.{topology, view}
+use pkg.types.intern.NONE
+
+## The ordinary body an instance selected, before any fact context.
+pub struct Selected:
+    pub id: u32
+    pub body: BodyRef
+    pub sub: u32
+
+## The parameters of each instance a find may read, and the walk's work.
+pub struct Useful:
+    ## Per instance with one, whether each of its explicit parameters may.
+    pub flags: Map[u32, List[bool]] = {}
+    pub calls: usize = 0
+    pub nodes: usize = 0
+    pub edges: usize = 0
+    pub indexes: usize = 0
+    pub control_rows: usize = 0
+
+@derive(Eq, Hash)
+enum Node:
+    Value(group: u32, row: u32)
+    Local(group: u32, local: u32)
+    Result(group: u32, sub: u32)
+
+impl Node:
+    fn group(&self) -> u32:
+        match self:
+            .Value(g, _) => g
+            .Local(g, _) => g
+            .Result(g, _) => g
+
+struct Control:
+    returns: List[List[u32]]
+    breaks: Map[u32, List[u32]]
+
+# One body, shared by the instances that run it.
+struct Group:
+    body: *Body
+    params: Map[u32, *List[u32]] = {}
+    stores: (*LocalStores)? = .None
+    control: (*Control)? = .None
+
+impl Group:
+    fn params(&mut self, sub: u32) -> *List[u32]:
+        match self.params.get(&sub):
+            .Some(hit) => return *hit
+            .None => pass
+        let mut own: List[u32] = []
+        if sub == 0:
+            own = params(self.body)
+        else if usize(sub) < self.body.sub_root.len():
+            own = self.body.sub_param_locals(usize(sub))
+        found := box(own)
+        self.params[sub] = found
+        found
+
+    fn stores(&mut self, work: &mut Useful) -> *LocalStores:
+        match self.stores:
+            .Some(hit) => return hit
+            .None => pass
+        work.indexes += 1
+        found := box(local_stores(self.body))
+        self.stores = .Some(found)
+        found
+
+    fn control(&mut self, work: &mut Useful) -> *Control:
+        match self.control:
+            .Some(hit) => return hit
+            .None => pass
+        b := self.body
+        topo := topology(b)
+        let mut returns: List[List[u32]] = [for _ in 0..b.sub_root.len() => []]
+        let mut breaks: Map[u32, List[u32]] = {}
+        for i in 0..b.len():
+            work.control_rows += 1
+            if b.tags[i] == RETURN:
+                returns[usize(topo.sub[i])].push(word(i))
+            else if b.tags[i] == BREAK:
+                match b.label_inst.get(usize(b.a[i])):
+                    .Some(target) => breaks.get_or_insert(target, []).push(word(i))
+                    .None => pass
+        found := box(Control { returns, breaks })
+        self.control = .Some(found)
+        found
+
+fn push_value(nodes: &mut List[Node], group: u32, value: u32) -> void:
+    if value != NONE && !is_const(value):
+        nodes.push(.Value(group, value))
+
+## Which parameters of each selected body a find may read. `calls` holds
+## each instance's targets and `ids` each instance by its key.
+pub fn useful[F < FnMut(u32) -> bool](
+    selected: &List[Selected],
+    calls: &List[Map[u32, Target]],
+    ids: &Map[Hash128, u32],
+    mut is_find: F,
+) -> Useful:
+    let mut out = Useful {}
+    let mut groups: List[Group] = []
+    let mut by_body: Map[u32, u32] = {}
+    let mut instances: Map[u32, (u32, u32)] = {}
+    for s in selected:
+        if !by_body.contains_key(&s.body.id):
+            by_body[s.body.id] = word(groups.len())
+            groups.push(Group { body: s.body.body })
+        instances[s.id] = (by_body[&s.body.id], s.sub)
+    let mut queue: List[Node] = []
+    for s in selected:
+        if usize(s.id) >= calls.len():
+            continue
+        let (g, _) = instances[&s.id]
+        for (row, target) in &calls[usize(s.id)]:
+            out.calls += 1
+            let .Some(call) = target.call() else:
+                continue
+            if !is_find(call.item):
+                continue
+            args := s.body.body.call_args(usize(*row))
+            if !args.is_empty():
+                push_value(&mut queue, g, args[0])
+            match callee(ids, &instances, target):
+                .Some((to, sub)) =>
+                    match groups[usize(to)].params(sub).get(0):
+                        .Some(local) => queue.push(.Local(to, local))
+                        .None => pass
+                .None => pass
+    if queue.is_empty():
+        return out
+    # Only the edges between bodies are built ahead. The order values are
+    # first marked in cannot change what is marked, so the map's order is
+    # free.
+    let mut edges: Map[Node, List[Node]] = {}
+    for s in selected:
+        if usize(s.id) >= calls.len():
+            continue
+        let (g, _) = instances[&s.id]
+        for (row, target) in &calls[usize(s.id)]:
+            out.calls += 1
+            let .Some((to, sub)) = callee(ids, &instances, target) else:
+                continue
+            if s.body.body.tags[usize(*row)] == CLOSURE:
+                continue
+            args := s.body.body.call_args(usize(*row))
+            own := groups[usize(to)].params(sub)
+            for k in 0..(if own.len() < args.len(): own.len() else: args.len()):
+                if !is_const(args[k]):
+                    edges.get_or_insert(.Local(to, own[k]), []).push(.Value(g, args[k]))
+            edges.get_or_insert(.Value(g, *row), []).push(.Result(to, sub))
+    let mut seen: Set[Node] = Set::new()
+    let mut read: Set[u32] = Set::new()
+    let mut ops: List[Operand] = []
+    while true:
+        let .Some(node) = queue.pop() else:
+            break
+        if !seen.insert(node):
+            continue
+        out.nodes += 1
+        let mut next = edges.remove(&node).unwrap_or([])
+        g := node.group()
+        b := groups[usize(g)].body
+        match node:
+            .Local(_, local) =>
+                read.insert(g)
+                for (row, _) in groups[usize(g)].stores(&mut out).of(usize(local)):
+                    next.push(.Value(g, row))
+            .Result(_, sub) =>
+                match b.sub_root.get(usize(sub)):
+                    .Some(root) => push_value(&mut next, g, root)
+                    .None => pass
+                for row in groups[usize(g)].control(&mut out).returns.get(usize(sub)).unwrap_or([]):
+                    next.push(.Value(g, row))
+            .Value(_, row) =>
+                i := usize(row)
+                if i >= b.len():
+                    continue
+                operands_of(b, g, i, &mut ops, &mut next)
+                if !b.label_inst.is_empty():
+                    match groups[usize(g)].control(&mut out).breaks.get(&row):
+                        .Some(rows) =>
+                            for r in rows:
+                                next.push(.Value(g, *r))
+                        .None => pass
+        out.edges += next.len()
+        queue.extend(next)
+    for s in selected:
+        let (g, sub) = instances[&s.id]
+        if !read.contains(&g):
+            continue
+        own := groups[usize(g)].params(sub)
+        flags := [for k in 0..own.len() => seen.contains(&.Local(g, own[k]))]
+        if flags.contains(&true):
+            out.flags[s.id] = flags
+    out
+
+# What the value of instruction `i` reads: its operands, its places'
+# locals, and a closure's captures.
+fn operands_of(b: &Body, g: u32, i: usize, ops: &mut List[Operand], next: &mut List[Node]) -> void:
+    slots(b, i, ops)
+    for op in ops:
+        match op.slot:
+            .Inst => pass
+            _ => push_value(next, g, op.value)
+    tag := usize(b.tags[i])
+    for (at, op) in [(b.a[i], OPS_A[tag]), (b.b[i], OPS_B[tag])]:
+        if op == OP_PLACE && at != NONE:
+            match view(b, at).local():
+                .Some(local) => next.push(.Local(g, local))
+                .None => pass
+    if b.tags[i] == CLOSURE:
+        captures := b.record(b.b[i])
+        if captures.len() >= 2:
+            for k in captures[0]..captures[0] + captures[1]:
+                next.push(.Local(g, b.cap_local[usize(k)]))
+
+fn callee(
+    ids: &Map[Hash128, u32],
+    instances: &Map[u32, (u32, u32)],
+    target: &Target,
+) -> (u32, u32)?:
+    key := target.key()?
+    instances.get(ids.get(&key)?).copied()
+
+tests:
+    use pkg.mono.useful_cases.{breaks_and_returns, forwarded, no_find}
+
+    it("marks each node once through a recursive chain of forwarders"):
+        forwarded()
+
+    it("reads no body when nothing finds"):
+        no_find()
+
+    it("follows a result through explicit returns and break values"):
+        breaks_and_returns()

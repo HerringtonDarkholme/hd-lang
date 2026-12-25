@@ -286,6 +286,24 @@ pub trait RowCost {
     }
 }
 
+/// A [`RowCost`] whose answers a recording holds: a row is a question by
+/// its number, about the body at hand.
+pub struct AskedCost<'a, 'p>(pub &'a dyn RowCost, pub &'a crate::replay::Rec<'p>);
+
+impl RowCost for AskedCost<'_, '_> {
+    fn row(&self, body: &Body, i: usize, labelled: bool) -> usize {
+        self.1
+            .ask("row", (i, labelled), || self.0.row(body, i, labelled))
+    }
+    fn slot_access(&self, body: &Body, i: usize) -> usize {
+        self.1.ask("slot_access", i, || self.0.slot_access(body, i))
+    }
+    fn lowers_to_call(&self, body: &Body, i: usize) -> bool {
+        self.1
+            .ask("lowers_to_call", i, || self.0.lowers_to_call(body, i))
+    }
+}
+
 /// A [`RowCost`] for one site's copy whose reference parameters in
 /// `slots` (per local) lend caller slots: an access through one costs
 /// what it costs on the slot ([`RowCost::slot_access`]), LLVM's
@@ -806,6 +824,14 @@ pub struct Site {
     /// written arguments, to the copy's last parameter: the closure whose
     /// captures the copy reads ([`bind_captures`], #2910).
     pub callee: bool,
+}
+
+/// The call, the copy, its three masks and whether the callee is passed.
+impl crate::replay::Put for Site {
+    fn put(&self, s: &mut crate::replay::Sink<'_>) {
+        let masks = (self.by_value, self.by_ref, self.places);
+        (self.call, &self.copy, masks, self.callee).put(s);
+    }
 }
 
 /// A site that passed its checks: its parameters a `Store` binds (local,

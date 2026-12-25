@@ -56,6 +56,12 @@ use crate::plan::{BodyPlan, Planner, Source};
 /// What collection reads about the program (the driver implements it over
 /// TIR and interfaces).
 pub trait ProgramEnv: LayoutEnv {
+    /// The run's tables, by which a recording names its ids
+    /// (`hd_tir::replay`); `None` records nothing.
+    fn names(&self) -> Option<hd_tir::replay::Names<'_>> {
+        None
+    }
+
     /// An ordinary std implementation needed by this primitive operation.
     /// Collection follows the implicit call only in a reachable instance,
     /// as rustc's mono collector follows backend-inserted helper calls.
@@ -991,7 +997,8 @@ pub fn subst(pool: &InternPool, env: &dyn ProgramEnv, item: DefId, args: TyList,
 
 /// A substituted type `s` with its opaque results opened and its
 /// projections normalized, as [`subst`] leaves them.
-pub(crate) fn close(pool: &InternPool, env: &dyn ProgramEnv, s: Ty) -> Ty {
+#[must_use]
+pub fn close(pool: &InternPool, env: &dyn ProgramEnv, s: Ty) -> Ty {
     let s = reveal(pool, env, s).unwrap_or(Ty::POISON);
     if pool.has_assoc(s) {
         // An impl's binding may name a function type with a dependency map.
@@ -2189,7 +2196,16 @@ impl Cx<'_> {
         let Some(callee) = instance.as_deref().or_else(|| self.env.body(def)) else {
             return Ok(None);
         };
-        let Some(transformed) = defaults::specialize(callee, &values, self.pool.target()) else {
+        let transformed = hd_tir::replay::remade(
+            || self.env.names(),
+            "specialize_defaults",
+            callee,
+            |callee, rec| {
+                rec.given("defaults", &values);
+                defaults::specialize(callee, &values, self.pool.target())
+            },
+        );
+        let Some(transformed) = transformed else {
             return Ok(None);
         };
         let key = self.push_copy(def, inst, &values, || Arc::new(transformed), parent)?;
@@ -4113,7 +4129,10 @@ impl Cx<'_> {
         };
         let effects = match &mut self.effects {
             Some(store) => store.effects(input)?,
-            None => input.run(|d| env.intrinsic(d).as_deref() == Some("threads_reachable")),
+            None => input.recorded(
+                || env.names(),
+                |d| env.intrinsic(d).as_deref() == Some("threads_reachable"),
+            ),
         };
         for Effect {
             at: ix,

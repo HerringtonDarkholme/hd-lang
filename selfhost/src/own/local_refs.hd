@@ -1,0 +1,219 @@
+## Accesses through a fully visible local reference become accesses of the
+## local's own place: a port of `hd_tir::own::local_refs`, local scalar
+## replacement before storage selection. An address a call, a capture, an
+## identity or a pointer operation observes keeps its storage, as in LLVM's
+## SROA; no path that dereferences memory enters the proof.
+##
+## Cost: a fixed number of passes over the instructions, locals and
+## operands. An origin has at most `FIELDS` steps; a longer path keeps its
+## storage.
+use pkg.own.cx.OwnCx
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    L_PARAM,
+    PROJ_DEREF,
+    PROJ_FIELD,
+    PROJ_KIND,
+    REF_LOCAL,
+    REF_TAKES,
+    ROOT_LOCAL,
+    is_const,
+    word,
+}
+use pkg.own.shape.provider_ref
+use pkg.tir.slots.{Operand, Use, operands}
+use pkg.tir.splice.{edits, push_record}
+use pkg.tir.tag.{CLOSURE, COERCE, LOAN_END, OPS_A, OP_PLACE, READ, REF, STORE}
+use pkg.tir.topo.{topology, view}
+
+# Bounds copied steps independently of the depth of an alias chain.
+let FIELDS: usize = 64
+
+# A place of a local reached by fields only: the field steps' words.
+@derive(Clone)
+struct Origin:
+    local: u32
+    fields: List[u32]
+
+fn copied(origins: &List[Origin?], at: usize) -> Origin?:
+    match &origins[at]:
+        .Some(o) => .Some(o.clone())
+        .None => .None
+
+fn value(origins: &List[Origin?], v: u32) -> Origin?:
+    if is_const(v): .None else: copied(origins, usize(v))
+
+# The place that word `w` reaches by dereferencing a reference whose origin
+# is known, then by fields.
+fn through(b: &Body, w: u32, values: &List[Origin?], locals: &List[Origin?]) -> Origin?:
+    p := view(b, w)
+    if !p.first_is_deref(b):
+        return .None
+    let mut origin = match p.root:
+        .Local(l) => copied(locals, usize(l))?
+        .Value(v) => value(values, v)?
+        _ => return .None
+    for k in p.from + 1..p.to:
+        s := b.extra[k]
+        if s & PROJ_KIND != PROJ_FIELD || origin.fields.len() == FIELDS:
+            return .None
+        origin.fields.push(s)
+    .Some(origin)
+
+pub fn run(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
+    if !cx.summarizes() || cx.suspending(b.item) || !b.tags.contains(&REF):
+        return .Ok(())
+    n := b.len()
+    for i in 0..n:
+        if b.tags[i] == CLOSURE && cx.function_suspends(b.ty[i]):
+            return .Ok(())
+    for i in 0..n:
+        if OPS_A[usize(b.tags[i])] == OP_PLACE:
+            p := view(b, b.a[i])
+            if p.to - p.from > 2 * FIELDS:
+                return .Ok(())
+    let mut eligible: List[bool] = List::with_capacity(b.local_ty.len())
+    for ty in &b.local_ty:
+        eligible.push(!cx.counted(*ty) && !cx.holds_ref(*ty) && cx.holds_drop(*ty) == .No)
+    for l in &b.cap_local:
+        eligible[usize(*l)] = false
+    # Per instruction, the local a whole store writes.
+    let mut stores: List[u32] = List::filled(b.local_ty.len(), 0)
+    for i in 0..n:
+        if b.tags[i] == STORE:
+            match whole_local(b, i):
+                .Some(l) => stores[usize(l)] += 1
+                .None => pass
+    let mut values: List[Origin?] = List::with_capacity(n)
+    let mut locals: List[Origin?] = [for _ in 0..b.local_ty.len() => .None]
+    let mut rewritten: List[Origin?] = List::with_capacity(n)
+    for i in 0..n:
+        tag := b.tags[i]
+        w := b.b[i]
+        let place: Origin? = .None
+        if tag == READ || tag == STORE || tag == REF:
+            place = through(b, b.a[i], &values, &locals)
+        if tag == STORE:
+            match whole_local(b, i):
+                .Some(l) =>
+                    if stores[usize(l)] == 1 && b.local_flags[usize(l)] & L_PARAM == 0:
+                        locals[usize(l)] = value(&values, w)
+                .None => pass
+        let origin: Origin? = .None
+        if cx.plain_reference(b.ty[i]):
+            if tag == REF && w & REF_LOCAL != 0 && w & REF_TAKES == 0:
+                origin = match &place:
+                    .Some(o) => .Some(o.clone())
+                    .None => own_place(b, i, &eligible)
+            else if tag == READ:
+                origin = match whole_local(b, i):
+                    .Some(l) => copied(&locals, usize(l))
+                    .None => .None
+            else if tag == COERCE && b.same_value_coercion(i) && !provider_ref(b, i):
+                origin = value(&values, b.a[i])
+        rewritten.push(place)
+        values.push(origin)
+    let mut bad: List[bool] = List::filled(b.local_ty.len(), false)
+    for l in &b.cap_local:
+        spoil(&locals[usize(*l)], &mut bad)
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in 0..n:
+        tag := b.tags[i]
+        if tag == REF && values[i].is_none():
+            match view(b, b.a[i]).root:
+                .Local(l) => bad[usize(l)] = true
+                _ => pass
+        operands(b, i, &mut scratch, &mut ops)
+        for op in &ops:
+            if values[usize(op.value)].is_none():
+                continue
+            let allowed = false
+            if tag == READ || tag == REF:
+                allowed = rewritten[i].is_some() || values[i].is_some()
+            else if tag == STORE && op.value == b.b[i]:
+                allowed = match whole_local(b, i):
+                    .Some(l) => stores[usize(l)] == 1 && locals[usize(l)].is_some()
+                    .None => false
+            else if tag == STORE:
+                allowed = rewritten[i].is_some()
+            else if tag == COERCE:
+                allowed = values[i].is_some()
+            else if tag == LOAN_END:
+                allowed = view(b, b.a[i]).whole()
+            if !allowed:
+                spoil(&values[usize(op.value)], &mut bad)
+        if OPS_A[usize(tag)] != OP_PLACE:
+            continue
+        p := view(b, b.a[i])
+        match p.root:
+            .Local(l) =>
+                let allowed = false
+                if tag == READ || tag == STORE:
+                    allowed = p.whole() || rewritten[i].is_some()
+                else if tag == REF:
+                    allowed = values[i].is_some()
+                else if tag == LOAN_END:
+                    allowed = p.whole()
+                if !allowed:
+                    spoil(&locals[usize(l)], &mut bad)
+            _ => pass
+    topo := topology(b)
+    let mut ed = edits()
+    for i in 0..n:
+        if good(&values[i], &bad):
+            ed.remove(word(i))
+            continue
+        match &rewritten[i]:
+            .Some(o) =>
+                if !bad[usize(o.local)]:
+                    b.a[i] = place_word(b, o)
+            .None => pass
+        if b.tags[i] != STORE && b.tags[i] != LOAN_END:
+            continue
+        p := view(b, b.a[i])
+        if !p.whole():
+            continue
+        gone := match p.root:
+            .Local(l) => good(&locals[usize(l)], &bad)
+            .Value(v) => good(&values[usize(v)], &bad)
+            _ => false
+        if gone:
+            ed.remove(word(i))
+    _ := ed.apply(b, &topo)?
+    .Ok(())
+
+fn whole_local(b: &Body, i: usize) -> u32?:
+    p := view(b, b.a[i])
+    if p.whole(): p.local() else: .None
+
+# The place `Ref` `i` takes of an eligible local by fields.
+fn own_place(b: &Body, i: usize, eligible: &List[bool]) -> Origin?:
+    p := view(b, b.a[i])
+    l := p.local()?
+    if !eligible[usize(l)] || p.to - p.from > FIELDS:
+        return .None
+    let mut fields: List[u32] = []
+    for k in p.from..p.to:
+        if b.extra[k] & PROJ_KIND != PROJ_FIELD:
+            return .None
+        fields.push(b.extra[k])
+    .Some(Origin { local: l, fields })
+
+fn spoil(origin: &(Origin?), bad: &mut List[bool]) -> void:
+    match origin:
+        .Some(o) => bad[usize(o.local)] = true
+        .None => pass
+
+fn good(origin: &(Origin?), bad: &List[bool]) -> bool:
+    match origin:
+        .Some(o) => !bad[usize(o.local)]
+        .None => false
+
+fn place_word(b: &mut Body, o: &Origin) -> u32:
+    if o.fields.is_empty():
+        return BARE_LOCAL | o.local
+    let mut words = [ROOT_LOCAL, o.local]
+    words.extend(o.fields.clone())
+    push_record(b, &words)

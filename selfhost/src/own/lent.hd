@@ -1,0 +1,128 @@
+## Lent cold frames: a suspending call made cold whose frame only awaits in
+## the caller's root, so the caller's locals it refers to outlive it and
+## its frame counts none of their objects. A port of `hd_tir::own::lent`,
+## whose module doc states the conditions.
+##
+## Cost: one scan of the body, plus one of the uses of each candidate
+## call's frame value and of a local it is stored in.
+use pkg.own.cx.OwnCx
+use pkg.own.shape.arg_of
+use pkg.own.uses.{UseRows, use_rows}
+use pkg.tir.body.{BARE_LOCAL, Body, L_PARAM, REF_FRAME, REF_LENT, REF_LOCAL, REF_TAKES, word}
+use pkg.tir.facts.local_in_place
+use pkg.tir.slots.{Operand, Use, operands}
+use pkg.tir.tag.{AWAIT_ALL, AWAIT_VALUE, CALL, READ, REF, STORE}
+use pkg.tir.topo.{Topology, view}
+
+# What the body does with each local: its bare reads in the root, how many
+# bare stores it has there, and whether anything else touches it.
+struct Locals:
+    reads: List[List[u32]]
+    stores: List[u32]
+    opaque: List[bool]
+
+fn locals(b: &Body, topo: &Topology) -> Locals:
+    n := b.local_ty.len()
+    let mut t = Locals {
+        reads: [for _ in 0..n => []],
+        stores: List::filled(n, 0),
+        opaque: List::filled(n, false),
+    }
+    for c in &b.cap_local:
+        t.opaque[usize(*c)] = true
+    for i in 0..b.len():
+        tag := b.tags[i]
+        if tag != READ && tag != STORE && tag != REF:
+            continue
+        let .Some(local) = view(b, b.a[i]).local() else:
+            continue
+        l := usize(local)
+        bare := b.a[i] & BARE_LOCAL != 0 && topo.sub[i] == 0
+        if bare && tag == READ:
+            t.reads[l].push(word(i))
+        else if bare && tag == STORE:
+            t.stores[l] += 1
+        else:
+            t.opaque[l] = true
+    t
+
+# Whether instruction `u` awaits in the root.
+fn awaits(b: &Body, topo: &Topology, u: usize) -> bool:
+    (b.tags[u] == AWAIT_ALL || b.tags[u] == AWAIT_VALUE) && topo.sub[u] == 0
+
+# Whether only awaits in the root use value `v`; each goes to `points`.
+fn awaited_only(b: &Body, topo: &Topology, uses: &UseRows, v: u32, points: &mut List[u32]) -> bool:
+    for k in uses.from(v)..uses.to(v):
+        if !awaits(b, topo, usize(uses.user[k])):
+            return false
+        points.push(uses.user[k])
+    true
+
+# The `Ref` arguments of call `c` its frame would count, when each is a
+# reference to a root local's storage that only the call uses.
+fn lendable(b: &Body, topo: &Topology, cx: *dyn OwnCx, uses: &UseRows, c: usize) -> List[usize]?:
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    operands(b, c, &mut scratch, &mut ops)
+    let mut refs: List[usize] = []
+    for op in &ops:
+        v := usize(op.value)
+        if arg_of(op).is_none() || !cx.may_frame_referent(b.ty[v]):
+            continue
+        if b.tags[v] != REF || topo.sub[v] != 0:
+            return .None
+        if b.b[v] & (REF_LOCAL | REF_TAKES | REF_FRAME) != REF_LOCAL:
+            return .None
+        if local_in_place(b, b.a[v]).is_none():
+            return .None
+        for k in uses.from(op.value)..uses.to(op.value):
+            if usize(uses.user[k]) != c:
+                return .None
+        refs.push(v)
+    if refs.is_empty(): .None else: .Some(refs)
+
+# The awaits of call `c`'s frame, when nothing else uses it.
+fn frame_awaits(b: &Body, topo: &Topology, uses: &UseRows, t: &Locals, c: u32) -> List[u32]?:
+    let mut points: List[u32] = []
+    for k in uses.from(c)..uses.to(c):
+        u := usize(uses.user[k])
+        if awaits(b, topo, u):
+            points.push(word(u))
+            continue
+        if b.tags[u] != STORE || b.b[u] != c || topo.sub[u] != 0 || b.a[u] & BARE_LOCAL == 0:
+            return .None
+        l := usize(b.a[u] & ~BARE_LOCAL)
+        if b.local_flags[l] & L_PARAM != 0 || t.opaque[l] || t.stores[l] != 1:
+            return .None
+        for r in &t.reads[l]:
+            if !awaited_only(b, topo, uses, *r, &mut points):
+                return .None
+    if points.is_empty(): .None else: .Some(points)
+
+## Marks each lent call's `Ref` arguments, and gives `access` each await of
+## its frame with each local its `Ref`s address, as (await, local).
+pub fn run(b: &mut Body, topo: &Topology, cx: *dyn OwnCx, access: &mut List[(u32, u32)]) -> void:
+    let mut calls: List[usize] = []
+    for i in 0..b.len():
+        if b.tags[i] == CALL && topo.sub[i] == 0:
+            match b.callee(i):
+                .Some(.Item(def, _)) =>
+                    if cx.suspending(def):
+                        calls.push(i)
+                _ => pass
+    if calls.is_empty():
+        return
+    uses := use_rows(b, fn(op: &Use) -> bool: op.role != .Dropped)
+    t := locals(b, topo)
+    for c in &calls:
+        let .Some(refs) = lendable(b, topo, cx, &uses, *c) else:
+            continue
+        let .Some(points) = frame_awaits(b, topo, &uses, &t, word(*c)) else:
+            continue
+        for v in &refs:
+            b.b[*v] |= REF_LENT
+            match local_in_place(b, b.a[*v]):
+                .Some(l) =>
+                    for p in &points:
+                        access.push((*p, l))
+                .None => pass

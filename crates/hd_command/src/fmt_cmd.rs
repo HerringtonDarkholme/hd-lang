@@ -154,11 +154,16 @@ fn syntax_errors(text: &str, shown: &str, diags: &[hd_diag::Diagnostic]) -> Vec<
         .iter()
         .map(|d| {
             let (line, column) = lines.line_column((d.primary.lo as usize).min(text.len()));
-            let mut out = Diag::error(
-                Some(d.code),
-                "the file does not parse, so `hd fmt` leaves it as it is",
-            )
-            .at(shown, Some(line));
+            // A parser that failed is a bug of `hd`, not a mistake in the file.
+            let error = if d.message.starts_with(hd_diag::INTERNAL_ERROR) {
+                Diag::error(None, &d.message)
+            } else {
+                Diag::error(
+                    Some(d.code),
+                    "the file does not parse, so `hd fmt` leaves it as it is",
+                )
+            };
+            let mut out = error.at(shown, Some(line));
             out.column = Some(column);
             out
         })

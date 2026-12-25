@@ -51,6 +51,8 @@ pub struct Known:
     pub fills_defaults: u32
     pub skips: u32
     pub inspectable: u32
+    ## What a provider that is a value moves into an object with.
+    pub host_provider: u32
     pub num: u32
     pub integer: u32
     pub signed: u32
@@ -64,8 +66,10 @@ pub struct Known:
     pub eq: u32
     pub partial_ord: u32
     pub ord: u32
+    pub ordering: u32
     pub hash: u32
     pub display: u32
+    pub string_builder: u32
     pub debug: u32
     pub iterator: u32
     pub iterable: u32
@@ -77,6 +81,15 @@ pub struct Known:
     pub wire: u32
     pub remote: u32
     ## What a list and a map literal build through.
+    pub index: u32
+    pub index_mut: u32
+    pub index_set: u32
+    pub range: u32
+    pub range_from: u32
+    pub range_to: u32
+    pub range_full: u32
+    pub range_iter: u32
+    pub range_from_iter: u32
     pub from_list_literal: u32
     pub from_map_literal: u32
     pub suspend: u32
@@ -96,6 +109,7 @@ impl Known:
     ## Interns each known item's path.
     pub fn new(paths: &mut Paths) -> Known:
         core := module_in(paths, "std.core")
+        entry := module_in(paths, "std.rt.entry")
         ops := module_in(paths, "std.ops")
         meta := module_in(paths, "std.meta")
         num := module_in(paths, "std.num")
@@ -104,6 +118,7 @@ impl Known:
         simd := module_in(paths, "std.simd")
         cmp := module_in(paths, "std.cmp")
         format := module_in(paths, "std.format")
+        text := module_in(paths, "std.text")
         iter := module_in(paths, "std.iter")
         remote := module_in(paths, "std.remote")
         sync := module_in(paths, "std.sync")
@@ -148,6 +163,7 @@ impl Known:
             fills_defaults: paths.intern(meta, ITEM, "fills_defaults"),
             skips: paths.intern(meta, ITEM, "skips"),
             inspectable: paths.intern(meta, ITEM, "Inspectable"),
+            host_provider: paths.intern(entry, ITEM, "host_provider"),
             num: paths.intern(num, ITEM, "Num"),
             integer: paths.intern(num, ITEM, "Integer"),
             signed: paths.intern(num, ITEM, "Signed"),
@@ -161,8 +177,10 @@ impl Known:
             eq: paths.intern(core, ITEM, "Eq"),
             partial_ord: paths.intern(cmp, ITEM, "PartialOrd"),
             ord: paths.intern(cmp, ITEM, "Ord"),
+            ordering: paths.intern(cmp, ITEM, "Ordering"),
             hash: paths.intern(core, ITEM, "Hash"),
             display: paths.intern(format, ITEM, "Display"),
+            string_builder: paths.intern(text, ITEM, "StringBuilder"),
             debug: paths.intern(format, ITEM, "Debug"),
             iterator: paths.intern(iter, ITEM, "Iterator"),
             iterable: paths.intern(iter, ITEM, "Iterable"),
@@ -173,6 +191,15 @@ impl Known:
             sync: paths.intern(meta, ITEM, "Sync"),
             wire: paths.intern(meta, ITEM, "Wire"),
             remote: paths.intern(remote, ITEM, "Remote"),
+            index: paths.intern(ops, ITEM, "Index"),
+            index_mut: paths.intern(ops, ITEM, "IndexMut"),
+            index_set: paths.intern(ops, ITEM, "IndexSet"),
+            range: paths.intern(ops, ITEM, "Range"),
+            range_from: paths.intern(ops, ITEM, "RangeFrom"),
+            range_to: paths.intern(ops, ITEM, "RangeTo"),
+            range_full: paths.intern(ops, ITEM, "RangeFull"),
+            range_iter: paths.intern(ops, ITEM, "RangeIter"),
+            range_from_iter: paths.intern(ops, ITEM, "RangeFromIter"),
             from_list_literal: paths.intern(iter, ITEM, "FromListLiteral"),
             from_map_literal: paths.intern(iter, ITEM, "FromMapLiteral"),
             suspend: paths.intern(task, ITEM, "Suspend"),

@@ -379,6 +379,12 @@ pub fn is_call(tag: u8) -> bool:
 pub fn takes_call_loans(tag: u8) -> bool:
     tag == CALL || tag == CALL_VALUE || tag == AWAIT || tag == AWAIT_VALUE
 
+## Whether `tag` calls a declared function or a function value, whose
+## signature says what the result holds of the arguments. The callee of an
+## `AWAIT_VALUE` is a value whose suspension already holds them.
+pub fn calls_signature(tag: u8) -> bool:
+    is_call(tag) || tag == CALL_VALUE
+
 ## Whether `tag` has an argument record with a provider footer.
 pub fn has_footer(tag: u8) -> bool:
     takes_call_loans(tag) || tag == DEFAULT_CALL
@@ -487,6 +493,14 @@ impl Body:
             return false
         n := self.record_len(self.b[i])
         n == 4 || n == 5
+
+    ## The locals that the closure literal `i` captures; none for another
+    ## instruction.
+    pub fn captures(&self, i: usize) -> List[u32]:
+        if self.tags[i] != CLOSURE || self.is_instantiation(i):
+            return []
+        row := self.record(self.b[i])
+        [for c in row[0]..row[0] + row[1] => self.cap_local[usize(c)]]
 
     ## A `CellFlag` intrinsic's constant row and the place word it holds.
     pub fn cell_flag_place(&self, i: usize) -> (usize, u32)?:

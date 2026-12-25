@@ -1,0 +1,329 @@
+## The body a call copies, at the call's types: a port of `instance`,
+## `inline_callee`, `lifted_call`, `closure_call`, `closure_code` and
+## `constant_intrinsic` of `hd_opt::inline`.
+use pkg.hash.xxh3.Hash128
+use pkg.inline.args.{in_frame, known_value}
+use pkg.inline.calls.{copyable, known_call}
+use pkg.inline.closures.bind_captures
+use pkg.inline.policy.{
+    HINT_THRESHOLD,
+    Key,
+    LOCALLY_HOT_THRESHOLD,
+    Policy,
+    holds_local,
+    metadata_fits,
+}
+use pkg.inline.price.{RowCost, leaf}
+use pkg.inline.program.{Hashed, Hint}
+use pkg.mono.scalar.integer_bound
+use pkg.tir.body.{Body, KIND_DEFAULT, KIND_DERIVE_INSTANCE, KIND_FN, L_PARAM, is_const, word}
+use pkg.tir.builder.builder
+use pkg.tir.retype.settled
+use pkg.tir.tag.{BLOCK, CALL, CALL_VALUE, COERCE, DEFAULT_CALL, REF, SCOPE}
+use pkg.tir.topo.{is_await, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{EMPTY_LIST, I32, Pool, STRING}
+
+## A callee's body at the call's types, and whether it copies as written.
+pub struct Instantiated:
+    pub copy: Hashed
+    pub fits: bool
+
+## A `CallValue` of a closure whose own type is known (#2910): its type,
+## its item, and its captures' types.
+pub struct KnownClosure:
+    pub ty: u32
+    pub item: u32
+    pub captures: List[u32]
+
+## A call of a generic local function: its instance's arguments, and the
+## environment binding the copy's captures, its first locals, to the
+## caller's.
+pub struct LiftedCall:
+    pub args: u32
+    pub environment: List[(u32, u32)]
+
+fn no_providers(b: &Body, i: usize) -> bool:
+    match b.call_providers(i):
+        .None => true
+        _ => false
+
+# Whether evaluating a default needs the runtime guard against `block_on`.
+fn needs_bracket(b: &Body) -> bool:
+    for t in &b.tags:
+        if *t == CALL || *t == CALL_VALUE || *t == DEFAULT_CALL || is_await(*t):
+            return true
+    false
+
+# Whether a default's result is a reference to all of one of its own
+# locals, a new object that the reference takes: the copy relocates that
+# local before ownership decides its storage.
+fn returns_new_object(b: &Body) -> bool:
+    let v = b.sub_root.get(0).unwrap_or(NONE)
+    while !is_const(v):
+        i := usize(v)
+        tag := b.tags[i]
+        if tag == BLOCK:
+            v = b.b[i]
+        else if tag == SCOPE || (tag == COERCE && b.row_adaptation(i).is_none()):
+            v = b.a[i]
+        else if tag == REF:
+            p := view(b, b.a[i])
+            return match p.local():
+                .Some(l) => p.whole() && b.local_flags[usize(l)] & L_PARAM == 0
+                .None => false
+        else:
+            return false
+    false
+
+## Call `c` of `b`, whose instance is at `args`, when it runs a generic
+## local function the body instantiates (Swift's `apply` of a
+## `function_ref`). A value that reaches the call through a local captures
+## nothing: the local may outlive the locals it would read.
+pub fn lifted_call[C < RowCost](
+    p: &Policy[C],
+    pool: *mut Pool,
+    b: &Body,
+    sets: &List[u32],
+    c: usize,
+    args: u32,
+) -> LiftedCall?:
+    made := usize(known_value(b, sets, c)?)
+    if !b.is_instantiation(made) || !no_providers(b, c):
+        return .None
+    match pool.get(b.ty[made]):
+        .Fn(_, _, _, suspends, _, _) if suspends => return .None
+        _ => pass
+    record := b.record(b.b[made])
+    if record.len() < 4:
+        return .None
+    let (start, count) = (record[0], record[1])
+    if count > 0 && word(made) != b.a[c]:
+        return .None
+    context := record.get(4).unwrap_or(EMPTY_LIST)
+    at := p.env.lifted_args(b.item, args, b.a[made], record[2], record[3], context)?
+    .Some(
+        LiftedCall {
+            args: at,
+            environment: [for j in 0..count => (j, b.cap_local[usize(start + j)])],
+        },
+    )
+
+## The closure `CallValue` `c` calls, when a copy of its code can stand for
+## the call (#2910): a literal of a non-generic item that does not suspend
+## and captures only numbers, `bool`s and `char`s, by value, or through a
+## cell the copy writes as the code would (#3141). A call through a
+## reference passes no value the copy could read captures from, so it
+## copies only a closure with none.
+pub fn closure_call[C < RowCost](
+    p: &Policy[C],
+    pool: *mut Pool,
+    b: &Body,
+    c: usize,
+) -> KnownClosure?:
+    if b.tags[c] != CALL_VALUE || !no_providers(b, c):
+        return .None
+    let ty = b.value_ty(b.a[c])?
+    let through_ref = false
+    match pool.get(ty):
+        .Ref(inner, _, _) =>
+            ty = inner
+            through_ref = true
+        _ => pass
+    let .Closure(item, _, args, sig, list, _) = pool.get(ty) else:
+        return .None
+    captures := pool.list_items(list)
+    if args != EMPTY_LIST:
+        return .None
+    for t in &captures:
+        if !is_scalar(pool, *t):
+            return .None
+    if !captures.is_empty() && (through_ref || (p.env.closure_shares(ty) && !in_frame(b, c))):
+        return .None
+    match pool.get(sig):
+        .Fn(_, _, _, suspends, _, _) if !suspends => .Some(KnownClosure { ty, item, captures })
+        _ => .None
+
+## Whether `t` is a primitive that counts nothing.
+pub fn is_scalar(pool: *mut Pool, t: u32) -> bool:
+    match pool.get(t):
+        .Prim(prim) => prim != STRING
+        _ => false
+
+# The code of the closure whose own type is `args`' one type, its captures
+# read from the closure value, its last parameter.
+#
+# A shared capture's member is its cell's address, a `*mut` as the
+# closure's own environment holds: an access through it takes the cell's
+# borrow check, as the closure's code does.
+fn closure_code[C < RowCost](p: &Policy[C], pool: *mut Pool, args: u32) -> Hashed?:
+    if pool.list_len(args) != 1:
+        return .None
+    ty := pool.list_at(args, 0)
+    let .Closure(_, _, _, _, list, _) = pool.get(ty) else:
+        return .None
+    let mut found = p.env.closure_body(ty)?
+    captures := pool.list_items(list)
+    if !captures.is_empty():
+        let mut members: List[u32] = []
+        for k in 0..captures.len():
+            cell := found.shared.get(k).unwrap_or(false)
+            members.push(if cell: pool.reference(captures[k], true, true) else: captures[k])
+        let mut fields: List[u32] = [u32(I32)]
+        for t in &members:
+            fields.push(*t)
+        elems := pool.list(&fields)
+        repr := pool.intern_ty(&.Adt(.Product(false), elems))
+        if !bind_captures(&mut found.code.body, ty, repr, &captures, &members):
+            return .None
+    .Some(found.code)
+
+# An intrinsic that is a constant at concrete types, lowered before branch
+# folding: an integer type's bounds, and whether a type is `Copy`, as
+# collection selects the marker. Its placeholder body never runs.
+fn constant_intrinsic[C < RowCost](
+    p: &Policy[C],
+    pool: *mut Pool,
+    key: &Key,
+    name: string,
+) -> Hashed?:
+    result := p.passes.subst(pool, key.def, key.args, p.env.result(key.def)?)
+    bits := match name:
+        "int_min" => integer_bound(result, true, p.env.wasm64())?
+        "int_max" => integer_bound(result, false, p.env.wasm64())?
+        "is_copy" =>
+            if pool.list_len(key.args) != 1:
+                return .None
+            ty := pool.list_at(key.args, 0)
+            if p.is_open(pool, ty):
+                return .None
+            copies := p.env.select_choice(p.env.copy_trait(), ty, EMPTY_LIST).is_some()
+            if copies: 1u64 else: 0
+        _ => return .None
+    source := p.env.checked_body(key.def)?
+    root := source.body.sub_root.get(0)?
+    syn := source.body.syn.get(usize(root))?
+    let mut b = builder(key.def, KIND_FN)
+    block := b.open_block()
+    value := b.const_value(result, bits)
+    done := b.close_block(block, value, result, syn)
+    match b.finish(done, &[], &[]):
+        .Ok(body) => .Some(Hashed { body, hash: source.hash })
+        .Err(_) => .None
+
+fn calls_itself[C < RowCost](p: &Policy[C], b: &Body, def: u32) -> bool:
+    for c in 0..b.len():
+        match known_call(b, c):
+            .Some(.Item(d, _)) =>
+                if d == def:
+                    return true
+            .Some(callee) =>
+                match p.env.impl_target(&callee):
+                    .Some((d, _)) if d == def => return true
+                    _ => pass
+            .None => pass
+    false
+
+## Whether `body` adds little enough metadata, or `def`'s hint asks for a
+## copy whatever its cost.
+pub fn metadata_allowed[C < RowCost](p: &Policy[C], def: u32, body: &Body) -> bool:
+    p.env.inline_hint(def) != .Default || metadata_fits(body)
+
+# The checker's body of `def`, when a call of it may inline: a function
+# with a body of its own, not marked `@inline(.Never)` or `@cold`, that
+# does not call itself. Dev builds consider only `@inline` functions.
+#
+# An undecorated or `.Auto` body is priced here by size only: whether it
+# copies is judged on its simplified copy, where a closure nothing reads
+# has gone.
+fn inline_callee[C < RowCost](p: &Policy[C], pool: *mut Pool, def: u32) -> (*Hashed)?:
+    hint := p.hint(pool, &Key { def, args: EMPTY_LIST, form: .Item })
+    decorated := hint == .Auto || hint == .Always
+    if (
+        !(p.env.release() || decorated)
+        || p.env.intrinsic(def).is_some()
+        || hint == .Never
+        || p.env.frees(def)
+    ):
+        return .None
+    _ := p.env.signature(def)?
+    checked := p.env.checked_body(def)?
+    # A `With` can hold many keys in very few instructions, so the metadata
+    # bound comes before any copy.
+    if !metadata_allowed(p, def, &checked.body):
+        return .None
+    # Any other derived body keeps its call, which the facts folds read.
+    if checked.body.kind == KIND_DERIVE_INSTANCE && !p.structure_method(def):
+        return .None
+    # Defaults that may call other code keep their runtime guard.
+    if checked.body.kind == KIND_DEFAULT:
+        lends := match p.env.result(def):
+            .Some(t) => holds_local(pool, &[t])
+            .None => false
+        if needs_bracket(&checked.body) || (lends && !returns_new_object(&checked.body)):
+            return .None
+    fits := match hint:
+        .Default => p.priced(&checked.body, LOCALLY_HOT_THRESHOLD, &p.rows, false)
+        .Auto => p.priced(&checked.body, LOCALLY_HOT_THRESHOLD, &p.rows, false)
+        .Never => false
+        _ => copyable(&checked.body)
+    if !fits || calls_itself(p, &checked.body, def): .None else: .Some(checked)
+
+## The callee's body at the call's types; `.None` when no copy of it can
+## inline, or its types do not settle.
+pub fn instance[C < RowCost](p: &Policy[C], pool: *mut Pool, key: &Key) -> Instantiated?:
+    let mut copy = match key.form:
+        .Lifted => p.env.lifted_body(key.def, key.args)?
+        .Closure => closure_code(p, pool, key.args)?
+        .Item =>
+            name := if p.env.const_fold(): p.env.intrinsic(key.def) else: .None
+            match name:
+                .Some(name) => constant_intrinsic(p, pool, key, name)?
+                .None =>
+                    checked := inline_callee(p, pool, key.def)?
+                    let mut body = checked.body.clone()
+                    p.passes.instantiate(pool, key.def, key.args, &mut body)
+                    Hashed { body, hash: checked.hash }
+    # A projection left open names a type the caller's bounds may fix, which
+    # the call's type already shows: such a copy waits.
+    if !settled(pool, &copy.body, true):
+        return .None
+    if !p.passes.promote_inputs(pool, &mut copy.body):
+        return .None
+    if p.env.const_fold() && !p.passes.map_tags(pool, &mut copy.body):
+        return .None
+    if key.local():
+        if (
+            !metadata_fits(&copy.body)
+            || !p.priced(&copy.body, LOCALLY_HOT_THRESHOLD, &p.rows, true)
+        ):
+            return .None
+    else if p.structure_method(key.def):
+        # A structure traversal expands before its size is judged. One that
+        # did not expand would only rebind its operands.
+        prepared := p.passes.prepare_copy(pool, &mut copy.body, copy.hash)
+        if prepared == copy.hash && !leaf(&copy.body):
+            return .None
+        copy.hash = prepared
+    fits := p.fits(pool, key, &copy.body)
+    .Some(Instantiated { copy, fits })
+
+## The body of `def`, a function with no parameters, at `args`, with the
+## folds its own instance takes: its checked hash, and the prepared body.
+## Only such a function makes one value at every call.
+pub fn prepared[C < RowCost](
+    p: &Policy[C],
+    pool: *mut Pool,
+    def: u32,
+    args: u32,
+) -> (Hash128, Hashed)?:
+    sig := p.env.signature(def)?
+    if !sig.params.is_empty() || sig.suspends || sig.row || p.env.intrinsic(def).is_some():
+        return .None
+    checked := p.env.checked_body(def)?
+    let mut body = checked.body.clone()
+    p.passes.instantiate(pool, def, args, &mut body)
+    if !settled(pool, &body, false):
+        return .None
+    hash := p.passes.prepare_copy(pool, &mut body, checked.hash)
+    .Some((checked.hash, Hashed { body, hash }))

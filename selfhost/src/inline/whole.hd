@@ -1,0 +1,558 @@
+## Scans of every instance's body before emission: a port of
+## `hd_opt::whole`, whose results a release link's backend consumes. The
+## flag solver's half is `flags`.
+use std.collections.Set
+use pkg.hash.xxh3.Hash128
+use pkg.inline.flags.{coinductive_cycles, is_flag_method, propagate_waits}
+use pkg.mono.env.ProgramEnv
+use pkg.mono.instances.{FRESH}
+use pkg.mono.keys.Sub
+use pkg.mono.program.{Collected, CallTarget, Target, VTable}
+use pkg.mono.rows.slot_methods
+use pkg.mono.stable.{stable}
+use pkg.mono.subst.subst
+use pkg.tir.body.{Body, L_MUTATED, L_PARAM, REF_LOCAL, word, Callee, KIND_FN, CHOICE_BOUND}
+use pkg.tir.builder.{builder}
+use pkg.tir.facts.stored_local
+use pkg.tir.tag.{AWAIT, CALL_VALUE, REF, STORE, AWAIT_VALUE}
+use pkg.tir.topo.{is_await, topology, view}
+use pkg.types.intern.{NONE}
+use pkg.types.pool.{Pool, EMPTY_LIST, VOID}
+use std.cmp.{min}
+
+## What a scan reads of the backend's layout.
+pub trait Layout:
+    ## The referent of a mutable counted reference.
+    fn mutable_counted_target(&self, t: u32) -> u32?
+    ## `t` with its newtypes erased.
+    fn strip(&self, t: u32) -> u32
+
+## The program's instances as the backend emits them: their ids in content
+## order, and each one's body, `.None` where it is unavailable.
+pub struct Emitted:
+    pub order: List[u32]
+    pub bodies: List[(*Body)?]
+
+## The concrete types whose existing heap objects the program can write:
+## the targets of its mutable counted references, and the reassignable
+## locals whose cell a counted reference can keep. `.None` where a body is
+## unavailable, so every reference edge must stay cycle-capable.
+##
+## Cost: the bodies' rows, and each distinct type expanded once a program.
+pub fn mutation_targets(
+    pool: *mut Pool,
+    env: *dyn ProgramEnv,
+    layout: *dyn Layout,
+    all: &Collected,
+    code: &Emitted,
+) -> Set[u32]?:
+    let mut targets: Set[u32] = Set::new()
+    let mut seen: Set[u32] = Set::new()
+    for id in &code.order:
+        i := usize(*id)
+        if all.table.sub[i] == .Adapter:
+            continue
+        b := code.bodies[i]?
+        item := all.table.item[i]
+        args := all.table.args[i]
+        let mut closed: Map[u32, u32] = {}
+        let mut work: List[u32] = []
+        for list in [&b.ty, &b.local_ty]:
+            for t in list:
+                if !closed.contains_key(t):
+                    c := subst(pool, env, item, args, *t)
+                    closed[*t] = c
+                    work.push(c)
+        expand_types(pool, env, layout, work, &mut seen, &mut targets)
+        let mut writes: List[u32] = List::filled(b.local_ty.len(), 0)
+        for k in 0..b.len():
+            if b.tags[k] == STORE:
+                match stored_local(&*b, k):
+                    .Some((l, whole)) if whole => writes[usize(l)] += 1
+                    _ => pass
+        for k in 0..b.len():
+            if b.tags[k] != REF || b.b[k] & REF_LOCAL != 0:
+                continue
+            if layout.mutable_counted_target(closed[&b.ty[k]]).is_some():
+                continue
+            let .Some(l) = view(&*b, b.a[k]).local() else:
+                continue
+            # A parameter's cell holds the caller's value.
+            flags := b.local_flags[usize(l)]
+            if flags & L_PARAM == 0 && (flags & L_MUTATED != 0 || writes[usize(l)] > 1):
+                _ := targets.insert(layout.strip(closed[&b.local_ty[usize(l)]]))
+    .Some(targets)
+
+# Adds the mutable counted references nested anywhere in the concrete types
+# `work`. A worklist: a chain of field types as long as the program takes
+# no stack.
+fn expand_types(
+    pool: *mut Pool,
+    env: *dyn ProgramEnv,
+    layout: *dyn Layout,
+    work: List[u32],
+    seen: &mut Set[u32],
+    out: &mut Set[u32],
+) -> void:
+    let mut work = work
+    while true:
+        let .Some(t) = work.pop() else:
+            return
+        if !seen.insert(t):
+            continue
+        match layout.mutable_counted_target(t):
+            .Some(target) => _ := out.insert(target)
+            .None => pass
+        match pool.get(t):
+            .Adt(id, args) =>
+                push_all(pool, args, &mut work)
+                match id:
+                    .Declared(def) =>
+                        for field in env.data_fields(def).unwrap_or([]):
+                            work.push(subst(pool, env, def, args, field))
+                    _ => pass
+            .Ref(inner, _, _) => work.push(inner)
+            .Fn(own, result, _, _, _, _) =>
+                push_all(pool, own, &mut work)
+                work.push(result)
+            .Closure(_, _, _, sig, captures, _) =>
+                push_all(pool, captures, &mut work)
+                work.push(sig)
+            .TraitValue(_, args, bindings) =>
+                push_all(pool, args, &mut work)
+                for (_, ty) in &bindings:
+                    work.push(ty)
+            .Opaque(_, _, _, args, bound) =>
+                push_all(pool, args, &mut work)
+                work.push(bound)
+            .Assoc(_, _, self_ty, args) =>
+                work.push(self_ty)
+                push_all(pool, args, &mut work)
+            _ => pass
+
+fn push_all(pool: *mut Pool, list: u32, out: &mut List[u32]) -> void:
+    for t in pool.list_items(list):
+        out.push(t)
+
+fn is_own_body(sub: &Sub) -> bool:
+    match sub:
+        .Body(k) => k == 0
+        .Adapter => false
+
+fn runs_instance(t: &CallTarget) -> bool:
+    match t.kind:
+        .Instance => true
+        _ => false
+
+## The instances whose call can re-enter themselves and that the
+## coinductive flag rule covers (`annot.bound.recursive.flag`): a flag
+## method on a cycle of the call graph collection found. Every call it
+## cannot name, a trait value's or a function value's, may reach every
+## flag. Such a method's code answers a call made while the same instance
+## evaluates with `true`.
+##
+## Cost: one Tarjan walk, linear in instances, targets and flags.
+pub fn coinductive_flags(
+    pool: *mut Pool,
+    env: *dyn ProgramEnv,
+    all: &Collected,
+    code: &Emitted,
+) -> Set[Hash128]:
+    n := all.table.len()
+    let mut by_key: Map[Hash128, usize] = {}
+    let mut flag: List[bool] = []
+    for i in 0..n:
+        by_key[all.table.key[i]] = i
+        own := is_own_body(&all.table.sub[i])
+        flag.push(own && is_flag_method(pool, env, all.table.item[i], all.table.args[i]))
+    let mut edges: List[List[usize]] = []
+    for i in 0..n:
+        edges.push(call_edges(all, code, &by_key, i, n))
+    cyclic := coinductive_cycles(&flag, &edges)
+    let mut out: Set[Hash128] = Set::new()
+    for i in 0..n:
+        if cyclic[i]:
+            _ := out.insert(all.table.key[i])
+    out
+
+# The instances `i`'s code may call, and `n` for a call it cannot name.
+fn call_edges(
+    all: &Collected,
+    code: &Emitted,
+    by_key: &Map[Hash128, usize],
+    i: usize,
+    n: usize,
+) -> List[usize]:
+    let mut out: List[usize] = []
+    calls := all.calls.get_ref(i)
+    # A body that is unavailable may call anything.
+    let dynamic = code.bodies[i].is_none()
+    match code.bodies[i]:
+        .Some(b) =>
+            for at in 0..b.len():
+                if b.tags[at] == CALL_VALUE && !known_call_value(calls, word(at)):
+                    dynamic = true
+                    break
+        .None => pass
+    match calls:
+        .Some(calls) =>
+            for target in calls.values():
+                let key: Hash128? = match target:
+                    .Call(t) =>
+                        if runs_instance(&t): .Some(t.key) else: .None
+                    .CrossingNumber(t, _) =>
+                        if runs_instance(&t): .Some(t.key) else: .None
+                    .Default(t, _, _) =>
+                        if runs_instance(&t): .Some(t.key) else: .None
+                    .KnownClosure(key) => .Some(key)
+                    .Dyn =>
+                        dynamic = true
+                        .None
+                    # Making a closure or a trait value calls nothing.
+                    _ => .None
+                match key:
+                    .Some(key) =>
+                        match by_key.get(&key):
+                            .Some(j) => out.push(*j)
+                            .None => pass
+                    .None => pass
+        .None => pass
+    if dynamic:
+        out.push(n)
+    out
+
+# Whether collection made function-value call `at` direct.
+fn known_call_value(calls: (&Map[u32, Target])?, at: u32) -> bool:
+    match calls:
+        .Some(calls) =>
+            match calls.get(&at):
+                .Some(.KnownClosure(_)) => true
+                .Some(.Dead) => true
+                _ => false
+        .None => false
+
+## What the proof that a bang instance completes at once asks of the
+## program.
+pub trait Drives:
+    fn suspends(&self, def: u32) -> bool
+    ## Whether a trait's arguments are all rows.
+    fn rows_only(&self, trait_: u32) -> bool
+    ## Whether a method has no type arguments of its own.
+    fn plain_method(&self, method: u32) -> bool
+    ## The methods a table of the trait lists, in slot order.
+    fn slot_methods(&self, trait_: u32) -> List[u32]
+    ## Whether the program's tables keep method `method`'s slot.
+    fn keeps(&self, all: &Collected, trait_: u32, method: u32) -> bool
+
+pub struct ProgramDrives:
+    pub env: *dyn ProgramEnv
+
+impl Drives for ProgramDrives:
+    fn suspends(&self, def: u32) -> bool:
+        self.env.suspends(def)
+
+    fn rows_only(&self, trait_: u32) -> bool:
+        !self.env.generic_rows(trait_).contains(&false)
+
+    fn plain_method(&self, method: u32) -> bool:
+        self.env.bounded(method).unwrap_or([]).is_empty()
+
+    fn slot_methods(&self, trait_: u32) -> List[u32]:
+        slot_methods(self.env, trait_)
+
+    fn keeps(&self, all: &Collected, trait_: u32, method: u32) -> bool:
+        all.keeps(self.env, trait_, method)
+
+## Whether a drive slot has the method's own ABI: no method type arguments,
+## and only row arguments on its trait. Proof and emission share it.
+pub fn drivable[D < Drives](env: &D, trait_: u32, method: u32) -> bool:
+    env.rows_only(trait_) && drive_method(env, method)
+
+fn drive_method[D < Drives](env: &D, method: u32) -> bool:
+    env.suspends(method) && env.plain_method(method)
+
+## The bang instances and drive slots proved to complete at once.
+pub struct Ready:
+    pub instances: Set[Hash128]
+    pub slots: Set[u32]
+
+## The bang instances that complete at once (#2419): an item's own body of
+## a suspending function, other than a `held` one, whose suspension points
+## are all bang calls of instances that complete at once: no await of a
+## stored suspension, `join!` or `race!`. A drive slot is ready only where
+## every collected implementation is and no host table supplies its trait. A
+## caller lowers such a call as a plain one, which is then no suspension
+## point. Calls in a cycle complete at once: this is the greatest fixed
+## point, found by marking the callers of each instance that may wait.
+##
+## Cost: one topology per body with a suspension point, then linear in
+## instances, slots and call edges.
+##
+## An error is a fault of collection's: a kept slot or instance without its
+## body, or a dynamic await without a trait method.
+pub fn completes_at_once[D < Drives](
+    env: &D,
+    all: &Collected,
+    code: &Emitted,
+    held: fn(u32) -> bool,
+) -> Result[Ready, string]:
+    n := all.table.len()
+    let mut by_key: Map[Hash128, u32] = {}
+    for i in 0..n:
+        if is_own_body(&all.table.sub[i]):
+            by_key[all.table.key[i]] = word(i)
+    let mut waits: List[bool] = List::filled(n, true)
+    let mut edges: List[(u32, u32)] = []
+    let mut slots: Map[u32, u32] = {}
+    if !all.all_slots:
+        # LLVM's `WholeProgramDevirt` likewise needs a closed target set.
+        # Dispatch stays dynamic; every target is proved not to wait.
+        slot_edges(env, all, &by_key, &mut waits, &mut edges, &mut slots)?
+    for id in &code.order:
+        i := usize(*id)
+        item := all.table.item[i]
+        if !is_own_body(&all.table.sub[i]) || !env.suspends(item) || held(item):
+            continue
+        let .Some(b) = code.bodies[i] else:
+            return .Err("a collected bang instance without its body")
+        let mut mine: List[u32] = []
+        let ready = true
+        for at in points(&*b):
+            let target: u32? = .None
+            if b.tags[at] == AWAIT:
+                match call_at(all, i, at):
+                    .Some(.Call(t)) if runs_instance(&t) => target = by_key.get(&t.key).copied()
+                    .Some(.Dyn) =>
+                        match b.callee(at):
+                            .Some(.TraitMethod(_, method, _, _, _, _)) =>
+                                target = slots.get(&method).copied()
+                            _ => return .Err("a dynamic await without a trait-method callee")
+                    _ => pass
+            match target:
+                .Some(j) => mine.push(j)
+                .None =>
+                    ready = false
+                    break
+        if ready:
+            waits[i] = false
+            for j in &mine:
+                edges.push((*j, *id))
+    _ := propagate_waits(&mut waits, &edges)
+    let mut out = Ready { instances: Set::new(), slots: Set::new() }
+    for i in 0..n:
+        if !waits[i]:
+            _ := out.instances.insert(all.table.key[i])
+    for (method, at) in &slots:
+        if !waits[usize(*at)]:
+            _ := out.slots.insert(*method)
+    .Ok(out)
+
+# The suspension points of `b`'s own sub-body: closures are instances of
+# their own.
+fn points(b: &Body) -> List[usize]:
+    if !b.tags.any(fn(t: &u8) -> bool: is_await(*t)):
+        return []
+    topo := topology(b)
+    [for at in 0..b.len() if topo.sub[at] == 0 && is_await(b.tags[at]) => at]
+
+fn call_at(all: &Collected, i: usize, at: usize) -> (&Target)?:
+    all.calls[i].get(&word(at))
+
+# Adds a node per kept bang slot, which waits where a host may supply its
+# trait, and an edge from each collected implementation.
+fn slot_edges[D < Drives](
+    env: &D,
+    all: &Collected,
+    by_key: &Map[Hash128, u32],
+    waits: &mut List[bool],
+    edges: &mut List[(u32, u32)],
+    slots: &mut Map[u32, u32],
+) -> Result[void, string]:
+    # Per trait, its declared slots, and whether each is a kept drive slot.
+    let mut methods: Map[u32, List[(u32, bool)]] = {}
+    for table in &all.vtables:
+        trait_ := table.trait_
+        if !methods.contains_key(&trait_):
+            compatible := env.rows_only(trait_)
+            let mut list: List[(u32, bool)] = []
+            for m in env.slot_methods(trait_):
+                kept := env.keeps(all, trait_, m)
+                list.push((m, compatible && kept && drive_method(env, m)))
+            methods[trait_] = list
+        host := all.host_traits.contains(&trait_)
+        own := &methods[&trait_]
+        for k in 0..min(own.len(), table.slots.len()):
+            let (method, driven) = own[k]
+            if !driven:
+                continue
+            slot := match slots.get(&method).copied():
+                .Some(slot) => slot
+                .None =>
+                    at := word(waits.len())
+                    waits.push(false)
+                    slots[method] = at
+                    at
+            if host:
+                waits[usize(slot)] = true
+            let callee: u32? = match &table.slots[k]:
+                .Some(t) =>
+                    if runs_instance(&t): by_key.get(&t.key).copied() else: .None
+                .None => .None
+            match callee:
+                .Some(callee) => edges.push((callee, slot))
+                .None => return .Err("a kept bang slot without its collected method instance")
+    .Ok(())
+
+# The one trait and method of the test programs.
+let TRAIT: u32 = 900
+let METHOD: u32 = 901
+
+# A program of bang functions: item `k`'s instance has key `k`, and its
+# body has the suspension points given.
+enum Point:
+    # `Await` of a call of the item.
+    Of(item: u32)
+    # `Await` of a method through a trait value.
+    Through(method: u32)
+    # `Await` of a stored suspension.
+    Stored
+
+fn key_of(item: u32) -> Hash128:
+    let mut h = stable("test")
+    h.u32(item)
+    h.finish()
+
+fn call_of(item: u32) -> CallTarget:
+    CallTarget { key: key_of(item), item, args: EMPTY_LIST, ret: u32(VOID), kind: .Instance }
+
+struct Bangs:
+    all: Collected = Collected {}
+    code: Emitted = Emitted { order: [], bodies: [] }
+
+impl Bangs:
+    fn define(&mut self, item: u32, points: &List[Point]) -> void:
+        nothing := u32(VOID)
+        let mut t = builder(item, KIND_FN)
+        block := t.open_block()
+        let mut targets: Map[u32, Target] = {}
+        for p in points:
+            match p:
+                .Of(k) =>
+                    at := t.call(&.Item(k, EMPTY_LIST), &[], &.None, nothing, NONE)
+                    t.body.tags[usize(at)] = AWAIT
+                    targets[at] = .Call(call_of(k))
+                .Through(m) =>
+                    callee := Callee.TraitMethod(TRAIT, m, nothing, EMPTY_LIST, CHOICE_BOUND, 0)
+                    at := t.call(&callee, &[], &.None, nothing, NONE)
+                    t.body.tags[usize(at)] = AWAIT
+                    targets[at] = .Dyn
+                .Stored =>
+                    v := t.const_value(nothing, 0)
+                    _ := t.emit(AWAIT_VALUE, v, NONE, nothing, NONE)
+        root := t.close_block(block, NONE, nothing, NONE)
+        body := match t.finish(root, &[], &[]):
+            .Ok(b) => b
+            .Err(_) => panic("a malformed body")
+        let (id, _) = self.all.table.push(
+            item,
+            .Body(0),
+            EMPTY_LIST,
+            &[],
+            &[],
+            FRESH,
+            NONE,
+            key_of(item),
+        )
+        self.all.calls.push(targets)
+        self.code.order.push(id)
+        self.code.bodies.push(.Some(box(body)))
+
+    # A table of `TRAIT` whose one method runs `item`.
+    fn table(&mut self, item: u32) -> void:
+        self.all.vtables.push(
+            VTable {
+                trait_: TRAIT,
+                slots: [.Some(call_of(item))],
+                recv: [.Payload],
+                parents: [],
+                digest: key_of(0),
+            },
+        )
+
+    fn ready(&self) -> (List[u32], bool):
+        found := match completes_at_once(&OneTrait {}, &self.all, &self.code, fn(_d): false):
+            .Ok(r) => r
+            .Err(why) => panic(why)
+        let mut out: List[u32] = []
+        for id in &self.code.order:
+            item := self.all.table.item[usize(*id)]
+            if found.instances.contains(&key_of(item)):
+                out.push(item)
+        (out, found.slots.contains(&METHOD))
+
+struct OneTrait: pass
+
+impl Drives for OneTrait:
+    fn suspends(&self, _def: u32) -> bool:
+        true
+
+    fn rows_only(&self, _trait: u32) -> bool:
+        true
+
+    fn plain_method(&self, _method: u32) -> bool:
+        true
+
+    fn slot_methods(&self, _trait: u32) -> List[u32]:
+        [METHOD]
+
+    fn keeps(&self, _all: &Collected, _trait: u32, _method: u32) -> bool:
+        true
+
+tests:
+    it("completes a chain and a cycle, and not what awaits a stored suspension"):
+        let mut p = Bangs {}
+        p.define(1, &[.Of(2)])
+        p.define(2, &[])
+        p.define(3, &[.Of(4)])
+        p.define(4, &[.Of(3)])
+        p.define(5, &[.Of(2), .Of(6)])
+        p.define(6, &[.Stored])
+        assert_equal(p.ready()._0, [1, 2, 3, 4])
+
+    it("completes a drive slot only where every implementation does"):
+        let mut p = Bangs {}
+        p.define(1, &[.Through(METHOD)])
+        p.define(2, &[])
+        p.define(3, &[.Of(2)])
+        p.table(2)
+        p.table(3)
+        assert_equal(p.ready(), ([1, 2, 3], true))
+        p.define(4, &[.Stored])
+        p.table(4)
+        assert_equal(p.ready(), ([2, 3], false))
+
+    it("waits for a slot a host may supply"):
+        let mut p = Bangs {}
+        p.define(1, &[.Through(METHOD)])
+        p.define(2, &[])
+        p.table(2)
+        _ := p.all.host_traits.insert(TRAIT)
+        assert_equal(p.ready(), ([2], false))
+        let mut p = Bangs {}
+        p.define(1, &[.Through(METHOD)])
+        p.define(2, &[])
+        p.table(2)
+        p.all.all_slots = true
+        assert_equal(p.ready(), ([2], false))
+
+    it("takes a call it cannot name as one that may call anything"):
+        let mut p = Bangs {}
+        p.define(1, &[.Of(2)])
+        p.define(2, &[.Through(METHOD)])
+        let mut by_key: Map[Hash128, usize] = {}
+        by_key[key_of(1)] = 0
+        by_key[key_of(2)] = 1
+        assert_equal(call_edges(&p.all, &p.code, &by_key, 0, 2), [1])
+        assert_equal(call_edges(&p.all, &p.code, &by_key, 1, 2), [2])
+        p.code.bodies[0] = .None
+        assert_equal(call_edges(&p.all, &p.code, &by_key, 0, 2), [1, 2])

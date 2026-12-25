@@ -91,6 +91,12 @@ struct Verifier['a]:
     ops: List[Operand] = []
     suites: Suites = Suites {}
 
+## The invariants of every body, whatever its phase.
+pub fn verify_structure(b: &Body) -> List[VerifyError]:
+    let mut v = Verifier { b }
+    v.structure()
+    v.errs
+
 ## Verifies a checked body, or a lowered one built with its counts stated.
 pub fn verify_checked(b: &Body) -> List[VerifyError]:
     let mut v = Verifier { b }

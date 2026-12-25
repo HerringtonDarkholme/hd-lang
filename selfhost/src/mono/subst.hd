@@ -1,0 +1,121 @@
+## Substitution of an instance's arguments: a port of `hd_mono::{subst,
+## substitute}` and of `strip_newtype`, `enum_variants` and
+## `product_fields` of `hd_mono::layout`.
+##
+## Cost: [`Pool.subst`]'s, one step per distinct parameter-holding part.
+use pkg.mono.env.ProgramEnv
+use pkg.types.intern.NONE
+use pkg.types.pool.{AdtId, Pool, TyData}
+
+## `t`, a type of `item`'s declaration or body, at the instance arguments
+## `args`: the owner's (impl or trait) first, then the item's own. A
+## projection whose base becomes concrete resolves to the impl's binding.
+pub fn subst(pool: &mut Pool, env: *dyn ProgramEnv, item: u32, args: u32, t: u32) -> u32:
+    s := substitute(pool, env, item, args, t)
+    close(pool, env, s)
+
+## A substituted type with its opaque results opened and its projections
+## normalized.
+pub fn close(pool: &mut Pool, env: *dyn ProgramEnv, t: u32) -> u32:
+    if pool.has_opaque(t) || pool.has_assoc(t): env.close(pool, t) else: t
+
+## Whose parameters the types of an item's declaration and body use.
+pub struct Scope:
+    ## The item whose own parameters they are.
+    pub own: u32 = NONE
+    ## The impl or trait it is a member of, or `NONE`, and that one's
+    ## parameter count (a trait's counts `Self`).
+    pub up: u32 = NONE
+    pub count: usize = 0
+    ## Whether `up` is an impl, and a trait's own parameter count.
+    pub in_impl: bool = false
+    pub arity: usize = 0
+
+pub fn scope_of(env: *dyn ProgramEnv, item: u32) -> Scope:
+    own := env.generics_owner(item)
+    let .Some((up, count)) = env.parent(own) else:
+        return Scope { own }
+    in_impl := env.impl_head(up).is_some()
+    Scope { own, up, count, in_impl, arity: if in_impl: 0 else: env.trait_arity(up) }
+
+## Replaces parameters without opening a hidden result. A trait member's
+## `Self::Out` names the trait's own arguments implicitly; they are filled
+## in from the instance's, so its projection selects the impl of that
+## instantiation, not the first impl at `Self`.
+pub fn substitute(pool: &mut Pool, env: *dyn ProgramEnv, item: u32, args: u32, t: u32) -> u32:
+    if !pool.has_param(t) && !pool.has_assoc(t):
+        return t
+    substitute_in(pool, &scope_of(env, item), args, t)
+
+## [`substitute`] in a scope asked for once.
+pub fn substitute_in(pool: &mut Pool, scope: &Scope, args: u32, t: u32) -> u32:
+    if !pool.has_param(t) && !pool.has_assoc(t):
+        return t
+    own := scope.own
+    up := scope.up
+    n := scope.count
+    a := pool.list_items(args)
+    if up == NONE:
+        return pool.subst_owner(t, own, &a)
+    given := a.clone()
+    let s = pool.subst(t, fn(owner: u32, index: u16) -> u32?:
+        if owner == own:
+            given.get(n + usize(index))
+        else if owner == up:
+            given.get(usize(index))
+        else:
+            .None
+    )
+    if scope.in_impl:
+        return s
+    arity := scope.arity
+    trait_args := if arity + 1 <= a.len(): pool.list(&a.slice(1, arity + 1)) else: pool.list(&[])
+    pool.with_assoc_args(s, up, trait_args)
+
+## Follows nominal newtypes to their bases: a newtype erases to its base at
+## run time (`types.newtype.construct-ref`). The checker rejects a newtype
+## that contains itself, so the walk ends: O(the newtypes stripped).
+pub fn strip_newtype(pool: &mut Pool, env: *dyn ProgramEnv, t: u32) -> u32:
+    match pool.get(t):
+        # A closure's own type is the tuple of its code and its captures.
+        .Closure(_, _, _, sig, _, _) => return env.closure_repr(pool, t).unwrap_or(sig)
+        _ => pass
+    let at = t
+    while true:
+        let .Some((def, args)) = pool.adt(at) else:
+            break
+        let .Some(base) = env.newtype_base(def) else:
+            break
+        given := pool.list_items(args)
+        at = pool.subst_owner(base, def, &given)
+    at
+
+## The payload types of a declared or anonymous enum at `args`
+## (`types.union.representation`); `.None` for a product.
+pub fn enum_variants(
+    pool: &mut Pool,
+    env: *dyn ProgramEnv,
+    id: AdtId,
+    args: u32,
+) -> List[List[u32]]?:
+    match id:
+        .Sum => .Some([for t in pool.list_items(args) => [t]])
+        .Product(_) => .None
+        .Declared(def) =>
+            let mut vs = env.enum_declared(def)?
+            for v in 0..vs.len():
+                for k in 0..vs[v].len():
+                    vs[v][k] = subst(pool, env, def, args, vs[v][k])
+            .Some(vs)
+
+## Product fields, substituted for a declaration and already concrete for
+## an anonymous product. A sum has variants rather than fields.
+pub fn product_fields(pool: &mut Pool, env: *dyn ProgramEnv, id: AdtId, args: u32) -> List[u32]:
+    match id:
+        .Product(_) => pool.list_items(args)
+        .Sum => []
+        .Declared(def) =>
+            let mut fields = env.data_fields(def).unwrap_or([])
+            for k in 0..fields.len():
+                fields[k] = subst(pool, env, def, args, fields[k])
+            fields

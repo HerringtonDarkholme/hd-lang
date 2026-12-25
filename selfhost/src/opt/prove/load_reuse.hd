@@ -1,0 +1,368 @@
+## Loads read once while nothing between can write them, in release: a port
+## of `hd_opt::prove::load_reuse`, whose module comment gives the rules.
+## Redundant-load elimination over dominator scopes, as LLVM's `EarlyCSE`,
+## with alias classes a write kills, as Cranelift's alias analysis: a field
+## of a shared-reference parameter, which only a store scoped to a distinct
+## mutable parameter leaves alone; or a field of any other parameter's
+## referent, which a plain store to another field of it leaves alone.
+##
+## Cost: one pass for the kill counts and the candidates, then per
+## candidate a hash lookup, an amortized constant pop of its key's stack of
+## dominating leaders, a walk of the loops around it, and binary searches
+## over its root's stores.
+use pkg.opt.prove.facts.{Facts, new_local}
+use pkg.opt.prove.memory.writes_memory
+use pkg.opt.prove.places.{Defs, defs}
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    PROJ_DEREF,
+    PROJ_FIELD,
+    PROJ_INDEX,
+    PROJ_KIND,
+    PROJ_VARIANT,
+    READ_BORROW,
+    READ_COPY,
+    ROOT_LOCAL,
+    ROOT_VALUE,
+    word,
+}
+use pkg.tir.splice.{Insert, edits, push_record}
+use pkg.tir.tag.{READ, REF, RETAIN, SCOPE, STORE}
+use pkg.tir.topo.{PlaceView, Topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{POISON, VOID}
+
+# A candidate: the load; the projection of its place that ends at a second
+# dereference, whose reference it reads, or `WHOLE`; its key; and the type
+# of what it reads, `NONE` when no group may start at it.
+struct Load:
+    row: u32
+    part: usize
+    key: u32
+    ty: u32
+
+let WHOLE: usize = 0xFFFF_FFFF
+
+# A load group: where its read goes, its first load, and every load the
+# read serves, the first among them.
+struct Group:
+    block: u32
+    pos: u32
+    leader: u32
+    key: u32
+    ty: u32
+    members: List[(u32, usize)]
+
+# The class of a key through a shared parameter, and of any other through a
+# reference its root holds: the field, or `NONE` for the whole referent.
+let SHARED: u32 = 0xFFFF_FFFE
+
+fn class_of(p: &Facts, d: &Defs, key: u32) -> u32?:
+    if d.deref_count(key) != 1 || d.first_step(key) != PROJ_DEREF:
+        return .None
+    if p.cx.shared_ref(p.b.local_ty[usize(d.root_of(key))]):
+        return .Some(SHARED)
+    match d.proj(key).get(1):
+        .Some(s) if s & PROJ_KIND == PROJ_FIELD => .Some(s & PROJ_INDEX)
+        _ => .Some(NONE)
+
+fn emptied(p: &Facts, d: &Defs, key: u32, to: u32) -> bool:
+    root := usize(d.root_of(key))
+    p.sets.empty_count(root) != 0 && p.sets.emptied(&p.b, root, 0, to, &d.proj(key))
+
+# Sorted instructions: how many are from `lo` to `hi`.
+fn between(rows: (&List[u32])?, lo: u32, hi: u32) -> u32:
+    match rows:
+        .Some(v) =>
+            word(
+                v.partition_point(fn(s: &u32) -> bool: *s <= hi)
+                - v.partition_point(fn(s: &u32) -> bool: *s < lo)
+            )
+        .None => 0
+
+## Reads each redundant load from the local its group's first load fills.
+## An error is a malformed body, whose splice fails.
+pub fn run(p: &mut Facts) -> Result[void, string]:
+    n := p.b.len()
+    let mut d = defs(&p.b)
+    # The writes before each instruction that kill a key of another
+    # parameter's referent, and those that kill a shared parameter's.
+    let mut any: List[u32] = [0]
+    let mut unscoped: List[u32] = [0]
+    # The stores of an uncounted value to a field of a referent, by root
+    # local and by root and field.
+    let mut keyed: Map[(u32, u32), List[u32]] = {}
+    let mut keyed_root: Map[u32, List[u32]] = {}
+    let mut loads: List[Load] = []
+    for i in 0..n:
+        x := word(i)
+        # A count's header word is no place's byte.
+        writes := p.b.tags[i] != RETAIN && writes_memory(p, x)
+        destination := if writes: store_key(p, &mut d, x) else: .None
+        let scoped = false
+        match destination:
+            .Some((key, s)) =>
+                scoped = s
+                if key != NONE:
+                    match class_of(p, &d, key):
+                        .Some(field) if field != SHARED =>
+                            root := d.root_of(key)
+                            keyed.get_or_insert((root, field), []).push(x)
+                            keyed_root.get_or_insert(root, []).push(x)
+                        _ => pass
+            .None => pass
+        any.push(any[i] + (if writes: 1u32 else: 0u32))
+        unscoped.push(unscoped[i] + (if writes && !scoped: 1u32 else: 0u32))
+        if p.awaits[usize(p.topo.sub[i])]:
+            continue
+        match candidate(p, x):
+            .Some((part, place, ty)) =>
+                match key_of(p, &mut d, &place, x):
+                    .Some(key) =>
+                        if class_of(p, &d, key).is_some() && p.fixed(x, usize(d.root_of(key))):
+                            loads.push(Load { row: x, part, key, ty })
+                    .None => pass
+            .None => pass
+    # Each load joins the group of the nearest earlier load of its key that
+    # dominates it, when nothing between kills the key: per key a stack of
+    # group leaders, each dominating the one above it.
+    topo := &p.topo
+    let mut groups: List[Group] = []
+    let mut open: Map[u32, List[usize]] = {}
+    for load in &loads:
+        x := load.row
+        key := load.key
+        class := class_of(p, &d, key).unwrap_or(NONE)
+        stack := open.get_or_insert(key, [])
+        let joined = false
+        while !stack.is_empty():
+            g := &groups[stack[stack.len() - 1]]
+            if topo.sub[usize(g.leader)] == topo.sub[usize(x)]:
+                match p.nest.child_above(g.block, x):
+                    .Some(c) if topo.pos[usize(c)] >= g.pos => break
+                    _ => pass
+            _ := stack.pop()
+        if !stack.is_empty():
+            at := stack[stack.len() - 1]
+            l := groups[at].leader
+            hi := range_end(topo, l, x)
+            let killed = true
+            if class == SHARED:
+                killed = unscoped[usize(hi) + 1] != unscoped[usize(l)]
+            else:
+                let apart: u32 = 0
+                if class != NONE:
+                    # A store to another field of the same referent is apart.
+                    root := d.root_of(key)
+                    apart = (
+                        between(keyed_root.get(&root), l, hi)
+                        - between(keyed.get(&(root, class)), l, hi)
+                        - between(keyed.get(&(root, NONE)), l, hi)
+                    )
+                killed = any[usize(hi) + 1] - any[usize(l)] != apart
+            # A member restarts at the group's value, so the key's root must
+            # not be emptied before then.
+            if !killed && !emptied(p, &d, key, hi):
+                groups[at].members.push((x, load.part))
+                joined = true
+            else:
+                _ := stack.pop()
+        if joined || load.ty == NONE:
+            continue
+        # A shared parameter's read moves up only past scoped writers and
+        # while no move or drop empties its root before `x`.
+        let (block, pos) = (topo.blk[usize(x)], topo.pos[usize(x)])
+        if class == SHARED && !emptied(p, &d, key, if x == 0: 0 else: x - 1):
+            let (up, k) = anchor(&p.b, topo, x, &unscoped)
+            block = up
+            pos = k
+        stack.push(groups.len())
+        groups.push(Group { block, pos, leader: x, key, ty: load.ty, members: [(x, load.part)] })
+    let mut ed = edits()
+    for g in &groups:
+        if g.members.len() < 2 || g.block == NONE:
+            continue
+        root := d.root_of(g.key)
+        let mut words: List[u32] = [ROOT_LOCAL, root]
+        for s in d.proj(g.key):
+            words.push(s)
+        place := push_record(&mut p.b, &words)
+        syn := p.b.syn[usize(g.leader)]
+        read := (
+            word(n)
+            + ed.insert(
+                Insert {
+                    block: g.block,
+                    pos: g.pos,
+                    tag: READ,
+                    a: place,
+                    b: if p.cx.tracked(g.ty): READ_BORROW else: READ_COPY,
+                    ty: g.ty,
+                    syn,
+                }
+            )
+        )
+        # A whole load reads a local the group's read fills; a longer place
+        # restarts at the read's value, a write through which keeps it.
+        let local = NONE
+        for (_, part) in &g.members:
+            if part == WHOLE && local == NONE:
+                name := p.b.local_syn[usize(root)]
+                local = new_local(&mut p.b, g.ty, p.cx.load_name(), name) | BARE_LOCAL
+                _ := ed.insert(
+                    Insert {
+                        block: g.block,
+                        pos: g.pos,
+                        tag: STORE,
+                        a: local,
+                        b: read,
+                        ty: VOID,
+                        syn,
+                    },
+                )
+        for (x, part) in &g.members:
+            if part == WHOLE:
+                p.b.a[usize(x)] = local
+            else:
+                let mut w: List[u32] = [ROOT_VALUE, read, PROJ_DEREF]
+                v := view(&p.b, p.b.a[usize(x)])
+                for k in v.from + part + 1..v.to:
+                    w.push(p.b.extra[k])
+                p.b.a[usize(x)] = push_record(&mut p.b, &w)
+    if !ed.is_empty():
+        _ := ed.apply(&mut p.b, &p.topo)?
+    .Ok(())
+
+# Where a shared parameter's group reads: before the outermost inlined
+# scope with no unknown writer before `x`. Each scope always runs its
+# block, so the read also serves later loads.
+fn anchor(b: &Body, topo: &Topology, x: u32, unscoped: &List[u32]) -> (u32, u32):
+    let block = topo.blk[usize(x)]
+    let pos = topo.pos[usize(x)]
+    while block != NONE && !topo.is_root[usize(block)]:
+        owner := topo.owner[usize(block)]
+        if owner == NONE || b.tags[usize(owner)] != SCOPE:
+            break
+        first := topo.first[usize(owner)]
+        if first > x || unscoped[usize(x) + 1] != unscoped[usize(first)]:
+            break
+        block = topo.blk[usize(owner)]
+        pos = topo.pos[usize(owner)]
+    (block, pos)
+
+# The candidate load of instruction `x`: a copy through exactly one
+# dereference, or the reference a place with a second dereference reads
+# before it. Its place is rooted at a local, with fields and dereferences
+# only up to the load.
+fn candidate(p: &Facts, x: u32) -> (usize, PlaceView, u32)?:
+    b := &p.b
+    i := usize(x)
+    tag := b.tags[i]
+    if tag != READ && tag != STORE && tag != REF || b.a[i] & BARE_LOCAL != 0:
+        return .None
+    v := view(b, b.a[i])
+    root := v.local()?
+    let seen: usize = 0
+    let second = WHOLE
+    for k in v.from..v.to:
+        if b.extra[k] == PROJ_DEREF:
+            seen += 1
+            if seen == 2:
+                second = k - v.from
+                break
+    # A counted value's borrow would hold its place in a local, so only an
+    # uncounted copy is a whole load.
+    if seen == 0 || (seen == 1 && (tag != READ || b.b[i] != READ_COPY || p.cx.tracked(b.ty[i]))):
+        return .None
+    to := if second == WHOLE: v.to else: v.from + second
+    for k in v.from..to:
+        if b.extra[k] & PROJ_KIND == PROJ_VARIANT:
+            return .None
+    place := PlaceView { root: v.root, from: v.from, to }
+    if second == WHOLE:
+        return .Some((WHOLE, place, b.ty[i]))
+    .Some((second, place, part_ty(p, b.local_ty[usize(root)], v.from, to)))
+
+# The type of the thin reference that the projection words from `from` to
+# `to` reach from a value of type `start`, or `NONE`.
+fn part_ty(p: &Facts, start: u32, from: usize, to: usize) -> u32:
+    let ty = start
+    for k in from..to:
+        w := p.b.extra[k]
+        if w & PROJ_KIND == PROJ_FIELD:
+            ty = p.cx.field(ty, w & PROJ_INDEX).unwrap_or(NONE)
+        else:
+            ty = p.cx.ref_target(ty).unwrap_or((NONE, false))._0
+        if ty == NONE:
+            return NONE
+    match p.cx.ref_target(ty):
+        .Some((_, false)) => ty
+        _ => NONE
+
+## A plain store's canonical destination, or `NONE`, and whether it is
+## scoped to a mutable borrowed parameter. The parameter guarantee excludes
+## a shared parameter's aliases, but covers no pointer's target, global,
+## captured cell or destructor.
+pub fn store_key(p: &Facts, d: &mut Defs, x: u32) -> (u32, bool)?:
+    b := &p.b
+    i := usize(x)
+    if b.tags[i] != STORE:
+        return .None
+    v := view(b, b.a[i])
+    let raw = false
+    let local = false
+    match v.root:
+        .Other => return .None
+        .Ptr(_) => raw = true
+        .Local(_) => local = true
+        _ => pass
+    p.scan(v.to - v.from)
+    uncounted := !p.cx.tracked(b.value_ty(b.b[i]).unwrap_or(POISON))
+    if !uncounted && !raw:
+        return .None
+    full := key_of(p, d, &v, x)
+    # Variant payloads stay inside the borrowed value, but dereferencing a
+    # pointer stored there may leave that value's scope.
+    let scope = full
+    for j in v.from..v.to:
+        if b.extra[j] & PROJ_KIND != PROJ_VARIANT:
+            continue
+        scope = .None
+        let leaves = false
+        for k in j..v.to:
+            leaves = leaves || b.extra[k] == PROJ_DEREF
+        if !leaves:
+            scope = key_of(p, d, &PlaceView { root: v.root, from: v.from, to: j }, x)
+        break
+    let scoped = false
+    if uncounted && local:
+        match scope:
+            .Some(key) =>
+                root := usize(d.root_of(key))
+                scoped = (
+                    d.deref_count(key) == 1
+                    && d.first_step(key) == PROJ_DEREF
+                    && p.cx.mutable_ref(b.local_ty[root])
+                    && p.fixed(x, root)
+                )
+            .None => pass
+    .Some((full.unwrap_or(NONE), scoped))
+
+# The key of place `v` that instruction `at` names, when no memory is read
+# on its way.
+fn key_of(p: &Facts, d: &mut Defs, v: &PlaceView, at: u32) -> u32?:
+    match d.place(p, v, at):
+        .Some(def) if def.mem_at == NONE => .Some(def.key)
+        _ => .None
+
+## The last instruction whose writes may reach load `x` from load `l`: the
+## one before `x`, or the end of the outermost loop around `x` that `l` is
+## outside of.
+pub fn range_end(topo: &Topology, l: u32, x: u32) -> u32:
+    let hi = x - 1
+    let lp = topo.loop_of[usize(x)]
+    while lp != NONE && !(topo.first[usize(lp)] <= l && l < lp):
+        hi = lp
+        lp = topo.loop_of[usize(lp)]
+    hi

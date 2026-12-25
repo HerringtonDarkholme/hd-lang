@@ -1,0 +1,241 @@
+## What each reference value refers to, as a key in one place tree a body: a
+## port of `hd_opt::prove::places`. A key is a node of the tree: a local,
+## then fields and dereferences. Equal places are one node, as rustc's
+## `MovePathIndex` names each move path once.
+##
+## A value's definition has at most one parent, an earlier instruction, and
+## is computed once from its parent's: a chain of any length costs one step
+## a definition. A `move` read ends a chain, since it empties the place it
+## reads. A definition holds only while its root local keeps the value it
+## had at [`Def.root_at`] and the memory read on the way, first at
+## [`Def.mem_at`], is not written: a consumer checks both.
+use pkg.opt.prove.facts.Facts
+use pkg.tir.body.{
+    Body,
+    L_CAPTURED,
+    L_CAPTURED_ASSIGNED,
+    PROJ_DEREF,
+    PROJ_KIND,
+    PROJ_VARIANT,
+    READ_MOVE,
+    is_const,
+    word,
+}
+use pkg.tir.facts.local_read
+use pkg.tir.tag.{COERCE, C_IDENTITY, READ, REF, SCOPE}
+use pkg.tir.topo.{PlaceView, view}
+use pkg.types.intern.NONE
+
+## A reference value's referent, the instruction that reads its key's root
+## local, and the first on its way that reads memory through a reference,
+## or `NONE`.
+pub struct Def:
+    pub key: u32
+    pub root_at: u32
+    pub mem_at: u32
+
+# An instruction's definition, or the earlier instruction it needs first.
+enum Found:
+    Is(def: Def?)
+    Needs(row: u32)
+
+## One body's place tree and definitions.
+pub struct Defs:
+    # Each node's parent and last step, `NONE` for a local; its root local
+    # and its number of dereferences.
+    parent: List[u32] = []
+    step: List[u32] = []
+    local: List[u32] = []
+    derefs: List[u32] = []
+    children: Map[(u32, u32), u32] = {}
+    roots: List[u32]
+    done: List[bool]
+    memo: List[Def?]
+
+pub fn defs(b: &Body) -> Defs:
+    Defs {
+        roots: List::filled(b.local_ty.len(), NONE),
+        done: List::filled(b.len(), false),
+        memo: List::filled(b.len(), .None),
+    }
+
+impl Defs:
+    fn node(&mut self, parent: u32, step: u32, local: u32, derefs: u32) -> u32:
+        self.parent.push(parent)
+        self.step.push(step)
+        self.local.push(local)
+        self.derefs.push(derefs)
+        word(self.parent.len() - 1)
+
+    fn root(&mut self, l: u32) -> u32:
+        if self.roots[usize(l)] == NONE:
+            self.roots[usize(l)] = self.node(NONE, NONE, l, 0)
+        self.roots[usize(l)]
+
+    # The key of projection word `step` from the place `k` names.
+    fn child(&mut self, k: u32, step: u32) -> u32:
+        match self.children.get(&(k, step)):
+            .Some(c) => return *c
+            .None => pass
+        let more: u32 = if step == PROJ_DEREF: 1 else: 0
+        c := self.node(k, step, self.local[usize(k)], self.derefs[usize(k)] + more)
+        self.children[(k, step)] = c
+        c
+
+    ## The local key `k` starts from.
+    pub fn root_of(&self, k: u32) -> u32:
+        self.local[usize(k)]
+
+    ## How many dereferences key `k` takes.
+    pub fn deref_count(&self, k: u32) -> u32:
+        self.derefs[usize(k)]
+
+    ## Key `k`'s projection words, first to last.
+    pub fn proj(&self, k: u32) -> List[u32]:
+        let mut out: List[u32] = []
+        let at = k
+        while self.parent[usize(at)] != NONE:
+            out.push(self.step[usize(at)])
+            at = self.parent[usize(at)]
+        out.reverse()
+        out
+
+    ## Key `k`'s first projection word, or `NONE`.
+    pub fn first_step(&self, k: u32) -> u32:
+        let at = k
+        let step = NONE
+        while self.parent[usize(at)] != NONE:
+            step = self.step[usize(at)]
+            at = self.parent[usize(at)]
+        step
+
+    ## The definition of place `v`, which instruction `at` names.
+    pub fn place(&mut self, p: &Facts, v: &PlaceView, at: u32) -> Def?:
+        while true:
+            match self.of_place(p, v, at):
+                .Is(d) => return d
+                .Needs(j) => self.resolve(p, j)
+
+    # Computes instruction `i`'s definition and those it needs, each once,
+    # off a stack. Only a later instruction needs one, so the top is never
+    # computed yet.
+    fn resolve(&mut self, p: &Facts, i: u32) -> void:
+        let mut stack: List[u32] = [i]
+        while !stack.is_empty():
+            x := stack[stack.len() - 1]
+            match self.compute(p, x):
+                .Is(d) =>
+                    p.scan(1)
+                    self.memo[usize(x)] = d
+                    self.done[usize(x)] = true
+                    _ := stack.pop()
+                .Needs(j) => stack.push(j)
+
+    # The definition of value `v` as the parent of instruction `i`.
+    fn of_value(&self, v: u32, i: u32) -> Found:
+        if is_const(v) || v >= i:
+            return .Is(.None)
+        if self.done[usize(v)]: .Is(self.memo[usize(v)]) else: .Needs(v)
+
+    fn compute(&mut self, p: &Facts, x: u32) -> Found:
+        b := &p.b
+        i := usize(x)
+        tag := b.tags[i]
+        if tag == READ:
+            match local_read(b, i):
+                .Some(l) =>
+                    match single(p, usize(l), x):
+                        .Some(w) =>
+                            match self.of_value(w, x):
+                                .Is(.None) => pass
+                                found => return found
+                        .None => pass
+                    # A move empties `l`: the value's referent is named by
+                    # the local it moves into.
+                    if b.b[i] == READ_MOVE:
+                        return .Is(.None)
+                    root := self.root(l)
+                    return .Is(
+                        .Some(Def { key: self.child(root, PROJ_DEREF), root_at: x, mem_at: NONE }),
+                    )
+                .None => pass
+            if b.b[i] == READ_MOVE:
+                return .Is(.None)
+            match self.of_place(p, &view(b, b.a[i]), x):
+                .Is(.Some(d)) =>
+                    through := d.mem_at == NONE && self.deref_count(d.key) != 0
+                    return .Is(
+                        .Some(
+                            Def {
+                                key: self.child(d.key, PROJ_DEREF),
+                                root_at: d.root_at,
+                                mem_at: if through: x else: d.mem_at
+                            }
+                        )
+                    )
+                found => return found
+        if tag == REF:
+            return self.of_place(p, &view(b, b.a[i]), x)
+        if tag == COERCE && b.coercion(i) == C_IDENTITY:
+            return self.of_value(b.a[i], x)
+        if tag == SCOPE && p.sets.breaks.get(usize(b.a[i])) == .Some(1):
+            match b.wrapper_value(i):
+                .Some(w) => return self.of_value(w, x)
+                .None => pass
+        .Is(.None)
+
+    # The definition of place `v` that instruction `at` names. A reference
+    # local set once is keyed by what it refers to, so two copies of one
+    # reference name one place.
+    fn of_place(&mut self, p: &Facts, v: &PlaceView, at: u32) -> Found:
+        b := &p.b
+        deref := v.first_is_deref(b)
+        let def: Def? = .None
+        match v.root:
+            .Local(l) =>
+                if deref:
+                    match single(p, usize(l), at):
+                        .Some(w) =>
+                            match self.of_value(w, at):
+                                .Is(d) => def = d
+                                found => return found
+                        .None => pass
+                if def.is_none():
+                    return self.walk(b, v, 0, Def { key: self.root(l), root_at: at, mem_at: NONE })
+            .Value(x) =>
+                if !deref:
+                    return .Is(.None)
+                match self.of_value(x, at):
+                    .Is(d) => def = d
+                    found => return found
+            _ => return .Is(.None)
+        match def:
+            .Some(d) => self.walk(b, v, 1, d)
+            .None => .Is(.None)
+
+    # Definition `from` through the steps of place `v` past the first
+    # `skip`.
+    fn walk(&mut self, b: &Body, v: &PlaceView, skip: usize, from: Def) -> Found:
+        let key = from.key
+        for k in v.from + skip..v.to:
+            if b.extra[k] & PROJ_KIND == PROJ_VARIANT:
+                return .Is(.None)
+            key = self.child(key, b.extra[k])
+        .Is(.Some(Def { ...from, key }))
+
+# The value local `l`'s one store gives it where `at` reads it: a local no
+# reference, cell or capture can change behind its store, and not a counted
+# pointer a run-time loan goes through.
+fn single(p: &Facts, l: usize, at: u32) -> u32?:
+    let (set, value) = p.sets.stores.only(l)?
+    b := &p.b
+    if (
+        value != NONE
+        && !p.sets.referenced[l]
+        && !(p.sets.loan_roots[l] && p.counted_pointer(b.local_ty[l]))
+        && b.local_flags[l] & (L_CAPTURED | L_CAPTURED_ASSIGNED) == 0
+        && !p.cell(at, l)
+        && p.dominates(set, at)
+    ):
+        return .Some(value)
+    .None

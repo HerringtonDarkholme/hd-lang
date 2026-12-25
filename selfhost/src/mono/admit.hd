@@ -1,0 +1,362 @@
+## Instances specialized on the facts one parameter carries: a port of
+## `hd_mono::facts::collect`. Like LLVM's `FunctionSpecialization`, a
+## candidate is a function at one argument's signature; unlike its clone
+## limit, a candidate is admitted only when a body it reaches really folds.
+##
+## Ordinary selection completes first, so usefulness reads the chosen
+## targets rather than a second approximate call graph. Cost: one proof and
+## fold per distinct body and context, and each edge between candidates
+## once.
+use pkg.hash.xxh3.Hash128
+use pkg.mono.cx.Cx
+use pkg.mono.env.{BodyRef, FactFold, Outcome}
+use pkg.mono.facts_of.fact_proof
+use pkg.mono.origins.{Item, Origin, UNKNOWN}
+use pkg.mono.program.{CallTarget, Target}
+use pkg.mono.stable.stable
+use pkg.mono.useful.{Selected, useful}
+use pkg.mono.value.promoted_mask
+use pkg.tir.body.word
+
+# The mark slots of a fact context's signature, past those of the
+# exclusive and promoted copies.
+let LOW_SLOT: u32 = 0xFFFFFFFD
+let HIGH_SLOT: u32 = 0xFFFFFFFC
+
+struct Candidate:
+    base: u32
+    context: Origin
+    ## A direct fold; a forwarder shares its base's body instead.
+    folded: BodyRef? = .None
+    ## The candidates that call it, until it is known to be productive.
+    callers: List[usize] = []
+    productive: bool = false
+    registered: Hash128? = .None
+
+struct Admission:
+    useful: Map[u32, List[bool]] = {}
+    ## The useful parameters by item, arguments and promotion: a folded
+    ## body can expose a new copy of a selected function, whose parameters
+    ## are the same.
+    signatures: Map[(u32, u32, u64), List[bool]] = {}
+    direct: Map[Item, List[bool]] = {}
+    calls: List[Map[u32, Target]] = []
+    keys: Map[(u32, Origin), usize] = {}
+    nodes: List[Candidate] = []
+    next: usize = 0
+    positive: List[usize] = []
+    ## Edges read while marking: the counted test's work.
+    work: usize = 0
+
+impl Admission:
+    fn candidate(&mut self, base: u32, context: Origin) -> usize:
+        match self.keys.get(&(base, context)):
+            .Some(id) => return *id
+            .None => pass
+        id := self.nodes.len()
+        self.nodes.push(Candidate { base, context })
+        self.keys[(base, context)] = id
+        id
+
+    fn mark(&mut self, id: usize) -> void:
+        if !self.nodes[id].productive:
+            self.nodes[id].productive = true
+            self.positive.push(id)
+
+    fn reaches(&mut self, parent: usize, child: usize) -> void:
+        if self.nodes[child].productive:
+            self.mark(parent)
+        else:
+            self.nodes[child].callers.push(parent)
+
+    # Each candidate turns productive once and each edge is read once. A
+    # cycle of forwarders with no fold stays unregistered.
+    fn spread(&mut self) -> void:
+        while true:
+            let .Some(id) = self.positive.pop() else:
+                break
+            callers := self.nodes[id].callers.clone()
+            self.nodes[id].callers.clear()
+            for parent in callers:
+                self.work += 1
+                self.mark(parent)
+
+## The instance bodies' selected copies at known facts. `drain` scans the
+## instances pushed so far.
+pub fn specialize_facts(cx: &mut Cx, drain: fn(&mut Cx) -> Outcome[void]) -> Outcome[void]:
+    if !cx.proves_facts:
+        return .Ok(())
+    let mut selected: List[Selected] = []
+    for id in 0..cx.out.table.len():
+        match cx.out.table.sub[id]:
+            .Body(sub) =>
+                match selected_body(cx, word(id)):
+                    .Some(body) => selected.push(Selected { id: word(id), body, sub: u32(sub) })
+                    .None => pass
+            .Adapter => pass
+    env := cx.env
+    found := useful(&selected, &cx.out.calls, &cx.ids, fn(d): env.is_fact_find(d))
+    if found.flags.is_empty():
+        return .Ok(())
+    let mut adm = Admission { useful: found.flags, calls: cx.out.calls.clone() }
+    # The table's order, never a map's, decides the candidates' order and
+    # the argument each call picks.
+    for i in 0..cx.out.table.len():
+        if cx.out.table.sub[i] != .Body(0):
+            continue
+        match adm.useful.get(&word(i)):
+            .Some(flags) =>
+                key := signature(cx, i)
+                let mut mask = adm.signatures.get(&key).unwrap_or(&[]).clone()
+                while mask.len() < flags.len():
+                    mask.push(false)
+                for k in 0..flags.len():
+                    mask[k] = mask[k] || flags[k]
+                adm.signatures[key] = mask
+            .None => pass
+    let first: usize = 0
+    while true:
+        end := cx.out.table.len()
+        for i in first..end:
+            retarget(cx, word(i), &mut adm)?
+        drain(cx)?
+        if cx.out.table.len() == end:
+            return .Ok(())
+        first = end
+        # The new instances' calls, before they are retargeted: a candidate
+        # always starts from an ordinary instance.
+        for i in end..cx.out.calls.len():
+            adm.calls.push(cx.out.calls[i].clone())
+
+fn signature(cx: &Cx, i: usize) -> (u32, u32, u64):
+    table := &cx.out.table
+    (table.item[i], table.args[i], promoted_mask(&table.defaults[i]))
+
+# The body instance `id` runs.
+fn selected_body(cx: &mut Cx, id: u32) -> BodyRef?:
+    match cx.out.bodies.get(&id):
+        .Some(body) => return .Some(*body)
+        .None => pass
+    item := cx.out.table.item[usize(id)]
+    match cx.out.supplied_body(cx.pool, item, cx.out.table.args[usize(id)]):
+        .Some(body) => .Some(body)
+        .None => cx.checked(item)
+
+# The parameters of `base` a candidate may specialize: declared as facts, a
+# reference to them, or a member or variant handle, which carries its facts
+# behind one static record, and useful to a find.
+fn mask_of(cx: &mut Cx, base: u32, adm: &mut Admission) -> List[bool]:
+    i := usize(base)
+    if cx.out.table.sub[i] != .Body(0):
+        return []
+    let .Some(facts) = cx.shape.facts else:
+        return []
+    item := cx.out.table.item[i]
+    args := cx.out.table.args[i]
+    if !adm.direct.contains_key(&(item, args)):
+        let mut declared: List[bool] = []
+        for p in cx.env.params(item).unwrap_or([]):
+            ty := cx.subst(item, args, p)
+            reference := match cx.pool.get(ty):
+                .Ref(inner, mutable, counted) => inner == facts && !mutable && !counted
+                _ => false
+            declared.push(ty == facts || reference || cx.env.fact_handle_type(ty))
+        adm.direct[(item, args)] = declared
+    let mut mask = adm.direct[&(item, args)].clone()
+    let mut flags: List[bool] = []
+    match adm.useful.get(&base):
+        .Some(own) => flags = own.clone()
+        .None => flags = adm.signatures.get(&signature(cx, i)).unwrap_or(&[]).clone()
+    for k in 0..mask.len():
+        mask[k] = mask[k] && flags.get(k) == .Some(true)
+    mask
+
+# The candidates call `at` of `b` to `target` could run. Each names exactly
+# one parameter: independent recursive arguments never multiply.
+fn options(
+    cx: &mut Cx,
+    b: BodyRef,
+    at: usize,
+    values: &List[Origin],
+    target: &CallTarget,
+    adm: &mut Admission,
+) -> List[usize]:
+    if values.is_empty() || !target.is_instance():
+        return []
+    let .Some(base) = cx.ids.get(&target.key).copied() else:
+        return []
+    mask := mask_of(cx, base, adm)
+    by_value := promoted_mask(&cx.out.table.defaults[usize(base)])
+    args := b.body.call_args(at)
+    let mut out: List[usize] = []
+    for p in 0..mask.len():
+        if !mask[p]:
+            continue
+        # A constant's word is past every row, so it has no origin.
+        let origin = values.get(usize(args.get(p).unwrap_or(0xFFFFFFFF))).unwrap_or(UNKNOWN)
+        if p < 64 && by_value & (1 << u64(p)) != 0:
+            origin = cx.fact_origins.dereference(origin)
+        if !cx.fact_origins.contains_facts(origin):
+            continue
+        let mut params: List[Origin] = List::filled(p + 1, UNKNOWN)
+        params[p] = origin
+        context := cx.fact_origins.parts(params)
+        out.push(adm.candidate(base, context))
+    out
+
+# Proves and folds the candidates not yet planned, with those they reach.
+# Each is planned once per ordinary base, parameter and shape.
+fn plan_candidates(cx: &mut Cx, adm: &mut Admission) -> Outcome[void]:
+    while adm.next < adm.nodes.len():
+        id := adm.next
+        adm.next += 1
+        base := adm.nodes[id].base
+        context := adm.nodes[id].context
+        let .Some(original) = selected_body(cx, base) else:
+            continue
+        match fold(cx, base, context, original)?:
+            .Some(made) =>
+                body := cx.adopt(made.body)
+                if !made.concrete.is_empty():
+                    _ := fact_proof(cx, body, context, &made.concrete)
+                adm.nodes[id].folded = .Some(body)
+                adm.mark(id)
+                continue
+            .None => pass
+        values := fact_proof(cx, original, context, &[])
+        if usize(base) >= adm.calls.len():
+            continue
+        for row in 0..original.body.len():
+            match adm.calls[usize(base)].get(&word(row)).copied():
+                .Some(.Call(target)) =>
+                    for child in options(cx, original, row, values, &target, adm):
+                        adm.reaches(id, child)
+                _ => pass
+    adm.spread()
+    .Ok(())
+
+fn fold(cx: &mut Cx, base: u32, context: Origin, original: BodyRef) -> Outcome[FactFold?]:
+    item := cx.out.table.item[usize(base)]
+    args := cx.out.table.args[usize(base)]
+    params := cx.fact_origins.fields(context)
+    defaults := cx.out.table.defaults[usize(base)].clone()
+    if !cx.env.is_fact_find(item):
+        return cx.env.fact_context_body(
+            cx.pool,
+            item,
+            args,
+            original.body,
+            &defaults,
+            &params,
+            &mut cx.fact_origins,
+            &mut cx.fact_sources,
+        )
+    n := cx.pool.list_len(args)
+    if n == 0:
+        return .Ok(.None)
+    want := cx.fact_origins.type_identity(
+        cx.pool,
+        cx.paths,
+        &mut cx.canons,
+        cx.pool.list_at(args, n - 1),
+    )
+    match cx.fact_origins.find(params.get(0).unwrap_or(UNKNOWN), want):
+        .Some(slot) => cx.env.fact_find_body(cx.pool, item, args, slot, promoted_mask(&defaults))
+        .None => .Ok(.None)
+
+# The key of candidate `id`'s instance, pushed on its first use. Its
+# parent is its base's: facts add no generic instantiation, and the base
+# passed the depth and chain checks at these arguments.
+fn register(cx: &mut Cx, id: usize, adm: &mut Admission) -> Outcome[Hash128]:
+    match adm.nodes[id].registered:
+        .Some(key) => return .Ok(key)
+        .None => pass
+    base := adm.nodes[id].base
+    context := adm.nodes[id].context
+    b := usize(base)
+    fields := cx.fact_origins.fields(context)
+    hash := cx.fact_origins.signature(&fields)
+    let mut marks = cx.out.table.defaults[b].clone()
+    marks.push((LOW_SLOT, .Scalar(hash.lo)))
+    marks.push((HIGH_SLOT, .Scalar(hash.hi)))
+    known := cx.out.table.known[b].clone()
+    item := cx.out.table.item[b]
+    args := cx.out.table.args[b]
+    parent := cx.out.table.parent[b]
+    key := cx.push_specialized(item, .Body(0), args, &known, &marks, parent)?
+    copy := cx.ids[&key]
+    let body = adm.nodes[id].folded
+    if body.is_none():
+        body = selected_body(cx, base)
+    match body:
+        .Some(found) => cx.out.bodies[copy] = found
+        .None => pass
+    cx.fact_contexts[copy] = context
+    adm.nodes[id].registered = .Some(key)
+    .Ok(key)
+
+# Points each call of instance `id` at the first productive candidate of
+# its target. The instance's own scan stands: its hash gains the chosen
+# targets, in instruction order.
+fn retarget(cx: &mut Cx, id: u32, adm: &mut Admission) -> Outcome[void]:
+    if usize(id) >= cx.out.calls.len():
+        return .Ok(())
+    calls := cx.out.calls[usize(id)].clone()
+    let eligible = false
+    for (_, target) in &calls:
+        match target:
+            .Call(call) =>
+                match cx.ids.get(&call.key).copied():
+                    .Some(base) =>
+                        if mask_of(cx, base, adm).contains(&true):
+                            eligible = true
+                            break
+                    .None => pass
+            _ => pass
+    if !eligible:
+        return .Ok(())
+    let .Some(body) = selected_body(cx, id) else:
+        return .Ok(())
+    context := cx.fact_contexts.get(&id).copied().unwrap_or(UNKNOWN)
+    values := fact_proof(cx, body, context, &[])
+    let mut reps = stable("fact-context-retargets-v1")
+    reps.hash(cx.out.callee_reps[usize(id)])
+    let changed = false
+    for row in 0..body.body.len():
+        let .Some(.Call(target)) = calls.get(&word(row)).copied() else:
+            continue
+        found := options(cx, body, row, values, &target, adm)
+        plan_candidates(cx, adm)?
+        for c in found:
+            if !adm.nodes[c].productive:
+                continue
+            key := register(cx, c, adm)?
+            if key != target.key:
+                let mut to = target
+                to.key = key
+                reps.u32(word(row))
+                cx.hash_target(&to, &mut reps)
+                cx.out.calls[usize(id)][word(row)] = .Call(to)
+                changed = true
+            break
+    if changed:
+        cx.out.callee_reps[usize(id)] = reps.finish()
+    .Ok(())
+
+tests:
+    it("productivity reads each edge once and leaves dead cycles alone"):
+        for width in [100usize, 1000]:
+            size := width * 20
+            let mut adm = Admission {}
+            for i in 0..2 * size:
+                assert_equal(adm.candidate(0, word(i + 1)), i)
+                assert_equal(adm.candidate(0, word(i + 1)), i)
+            for first in [0usize, size]:
+                for i in 0..size:
+                    adm.reaches(first + i, first + (i + 1) % size)
+            adm.mark(0)
+            adm.spread()
+            for i in 0..2 * size:
+                assert_equal(adm.nodes[i].productive, i < size)
+            adm.spread()
+            assert_equal(adm.work, size)

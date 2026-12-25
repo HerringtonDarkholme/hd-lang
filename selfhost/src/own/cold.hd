@@ -1,0 +1,34 @@
+## The parameters a cold frame or its fresh body receives lent: a port of
+## `hd_tir::own::cold`. The ABI may supply the count instead, as for a
+## concrete `Drop` value; the declaration then lowers no copy.
+use pkg.own.cx.{OwnCx, Tri}
+use pkg.tir.body.{Body, word}
+use pkg.tir.facts.params
+use pkg.tir.tag.CLOSURE
+
+## The sub-bodies that suspend by declaration, which survives an optimizer
+## that erased the point. The instances of one closure share a contract.
+pub fn sub_bodies(b: &Body, cx: *dyn OwnCx) -> List[u32]:
+    let mut seen: List[bool] = List::filled(b.sub_root.len(), false)
+    seen[0] = cx.suspending(b.item)
+    for i in 0..b.len():
+        if b.tags[i] != CLOSURE || !cx.function_suspends(b.ty[i]):
+            continue
+        sub := usize(b.a[i])
+        if sub != 0 && sub < seen.len():
+            seen[sub] = true
+    [for s in 0..seen.len() if seen[s] => word(s)]
+
+## The explicit parameters of sub-body `sub`, without its captures.
+pub fn locals(b: &Body, sub: u32) -> List[u32]:
+    if sub == 0: params(b) else: b.sub_param_locals(usize(sub))
+
+## Each explicit value parameter a cold body copies, as (its root, local).
+pub fn parameters(b: &Body, cx: *dyn OwnCx) -> List[(u32, u32)]:
+    let mut out: List[(u32, u32)] = []
+    for sub in &sub_bodies(b, cx):
+        for l in &locals(b, *sub):
+            ty := b.local_ty[usize(*l)]
+            if cx.counted(ty) && (*sub != 0 || cx.holds_drop(ty) != .Yes):
+                out.push((b.sub_root[usize(*sub)], *l))
+    out

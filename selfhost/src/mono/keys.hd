@@ -1,0 +1,314 @@
+## Instance keys: a port of the key half of `hd_mono::layout`
+## (`crates/hd_mono/DESIGN.md` §13.3).
+##
+## `canon(T)` is a structural encoding over stable paths, as a Merkle
+## digest: each part of a compound type enters as its own digest. Equal
+## types hash equal however they were built, and the walk is linear in the
+## distinct types of `T`, never in its tree. rustc's `Fingerprint` of a
+## `Ty` caches the same way (`WithCachedTypeInfo::stable_hash`). The Rust
+## walk recurses per level; this one keeps an explicit stack.
+##
+## Cost: one hash per distinct type of a build, plus its direct parts.
+use pkg.hash.xxh3.Hash128
+use pkg.mono.stable.{Stable, hash_order, stable}
+use pkg.types.intern.Paths
+use pkg.types.pool.{CANON_MARKERS, ConstValue, Pool, STRING, TyData, inputs_word}
+
+## The marker that stands for a move-only type argument in an instance's
+## arguments: one non-null reference, the only class a key shares (A1,
+## §13.2).
+pub let CLASS_REF: u32 = CANON_MARKERS
+
+pub fn class_ref(pool: &mut Pool) -> u32:
+    pool.intern_ty(&.Canon(CLASS_REF))
+
+pub fn is_class_ref(pool: &Pool, t: u32) -> bool:
+    match pool.get(t):
+        .Canon(n) => n == CLASS_REF
+        _ => false
+
+pub fn is_trait_value(pool: &Pool, t: u32) -> bool:
+    pool.trait_value(t).is_some()
+
+## Each type's `canon` digest, for one build.
+pub struct Canons:
+    done: Map[u32, Hash128]
+    ## Types hashed: the counted test's work.
+    pub work: usize
+
+pub fn canons() -> Canons:
+    Canons { done: {}, work: 0 }
+
+impl Canons:
+    pub fn of(&mut self, pool: &Pool, paths: &Paths, t: u32) -> Hash128:
+        match self.done.get(&t):
+            .Some(h) => return *h
+            .None => pass
+        let mut stack: List[(u32, bool)] = [(t, false)]
+        let mut kids: List[u32] = []
+        while true:
+            let .Some((u, ready)) = stack.pop() else:
+                break
+            if self.done.contains_key(&u):
+                continue
+            if !ready:
+                kids.clear()
+                pool.children(u, &mut kids)
+                if kids.any(fn(k): !self.done.contains_key(k)):
+                    stack.push((u, true))
+                    for k in &kids:
+                        stack.push((*k, false))
+                    continue
+            self.work += 1
+            h := self.node(pool, paths, u)
+            self.done[u] = h
+        self.done[&t]
+
+    # `t`'s digest, from its parts'.
+    fn node(&self, pool: &Pool, paths: &Paths, t: u32) -> Hash128:
+        let mut h = stable("canon")
+        match pool.get(t):
+            .Prim(p) =>
+                h.u8(0)
+                h.u8(p)
+            .Never => h.u8(1)
+            .Adt(.Declared(def), args) =>
+                h.u8(2)
+                h.hash(paths.hash(def))
+                self.list(pool, args, &mut h)
+            .Adt(.Product(rest), args) =>
+                h.u8(3)
+                items := pool.list_items(args)
+                n := if rest && !items.is_empty(): items.len() - 1 else: items.len()
+                h.len(n)
+                for k in items:
+                    h.hash(self.done[&k])
+            .Adt(.Sum, args) =>
+                h.u8(20)
+                self.list(pool, args, &mut h)
+            # The dependency map is erased before monomorphization.
+            .Fn(params, result, row, suspends, inputs, _) =>
+                h.u8(5)
+                self.list(pool, params, &mut h)
+                h.hash(self.done[&result])
+                self.row(pool, paths, row, &mut h)
+                h.u32(inputs_word(inputs, suspends))
+            .Closure(item, sub, args, sig, captures, writes) =>
+                h.u8(12)
+                h.hash(paths.hash(item))
+                h.u32(sub)
+                self.list(pool, args, &mut h)
+                h.hash(self.done[&sig])
+                self.list(pool, captures, &mut h)
+                h.u8(if writes: 1 else: 0)
+            .TraitValue(def, args, bindings) =>
+                h.u8(6)
+                h.hash(paths.hash(def))
+                self.list(pool, args, &mut h)
+                # In content order: the item's path, then its type.
+                let mut bs: List[(Hash128, Hash128)] = List::with_capacity(bindings.len())
+                for (a, b) in &bindings:
+                    bs.push((paths.hash(a), self.done[&b]))
+                bs.sort_by(fn(a, b):
+                    match hash_order(&a._0, &b._0):
+                        .Equal => hash_order(&a._1, &b._1)
+                        o => o
+                )
+                h.len(bs.len())
+                for (a, b) in &bs:
+                    h.hash(a)
+                    h.hash(b)
+            # The permission and the kind are the type's identity
+            # (`ref.type.distinct`, `ref.type.kind-distinct`).
+            .Ref(inner, mutable, counted) =>
+                h.u8(17)
+                let m: u8 = if mutable: 1 else: 0
+                let c: u8 = if counted: 2 else: 0
+                h.u8(m | c)
+                h.hash(self.done[&inner])
+            .Row(r) =>
+                h.u8(8)
+                self.row(pool, paths, r, &mut h)
+            .Poison => h.u8(9)
+            .Opaque(owner, site, _, args, bound) =>
+                h.u8(18)
+                h.hash(paths.hash(owner))
+                h.u32(site)
+                self.list(pool, args, &mut h)
+                h.hash(self.done[&bound])
+            .Param(owner, index) =>
+                h.u8(10)
+                h.hash(paths.hash(owner))
+                h.u16(index)
+            .Assoc(assoc, trait_, self_ty, args) =>
+                h.u8(11)
+                h.hash(paths.hash(assoc))
+                h.hash(paths.hash(trait_))
+                h.hash(self.done[&self_ty])
+                self.list(pool, args, &mut h)
+            # A variable never reaches a key; its form is encoded, never
+            # its run-local number.
+            .Infer(_) => h.u8(12)
+            .Canon(n) =>
+                h.u8(13)
+                h.u32(n)
+            .Context(r) =>
+                h.u8(14)
+                self.row(pool, paths, r, &mut h)
+            # A string is its text's stable path.
+            .Const(.Str(p)) =>
+                h.u8(19)
+                h.u8(STRING)
+                h.hash(paths.hash(p))
+            .Const(v) =>
+                h.u8(19)
+                h.u8(v.prim())
+                h.u64(v.bits())
+        h.finish()
+
+    fn list(&self, pool: &Pool, l: u32, h: &mut Stable) -> void:
+        n := pool.list_len(l)
+        h.len(n)
+        for k in 0..n:
+            h.hash(self.done[&pool.list_at(l, k)])
+
+    # A row's keys in content order (§6.5): the pool lists them in this
+    # run's interning order, which must not reach a key.
+    fn row(&self, pool: &Pool, paths: &Paths, r: u32, h: &mut Stable) -> void:
+        d := pool.row_data(r)
+        let mut keys: List[Hash128] = [for k in &d.keys => self.done[k]]
+        keys.sort_by(hash_order)
+        h.len(keys.len())
+        for k in &keys:
+            h.hash(*k)
+        let mut params: List[(Hash128, u16)] = [for p in &d.params => (
+            paths.hash(p.owner),
+            p.index,
+        )]
+        params.sort_by(fn(a, b):
+            match hash_order(&a._0, &b._0):
+                .Equal => a._1.cmp(&b._1)
+                o => o
+        )
+        h.len(params.len())
+        for (o, i) in &params:
+            h.hash(o)
+            h.u16(i)
+
+    ## `instance_key = H("inst", item path, sub, [canon(arg) or class])`
+    ## (§13.3), over the arguments as the table holds them.
+    pub fn instance_key(
+        &mut self,
+        pool: &Pool,
+        paths: &Paths,
+        item: u32,
+        sub: Sub,
+        args: u32,
+    ) -> Hash128:
+        let mut h = stable("inst")
+        h.hash(paths.hash(item))
+        sub.hash_into(&mut h)
+        n := pool.list_len(args)
+        h.len(n)
+        for k in 0..n:
+            t := pool.list_at(args, k)
+            if is_class_ref(pool, t):
+                h.u8(1)
+                h.str("Ref")
+            else:
+                h.u8(0)
+                h.hash(self.of(pool, paths, t))
+        h.finish()
+
+    ## The trait values among `keys`, one per content, in content order: a
+    ## row's keys as its instance takes their providers.
+    pub fn key_order(&mut self, pool: &Pool, paths: &Paths, keys: &List[u32]) -> List[u32]:
+        let mut keyed: List[(Hash128, u32)] = List::with_capacity(keys.len())
+        for k in keys:
+            if is_trait_value(pool, *k):
+                keyed.push((self.of(pool, paths, *k), *k))
+        keyed.sort_by(fn(a, b): hash_order(&a._0, &b._0))
+        let mut out: List[u32] = List::with_capacity(keyed.len())
+        for i in 0..keyed.len():
+            if i == 0 || keyed[i]._0 != keyed[i - 1]._0:
+                out.push(keyed[i]._1)
+        out
+
+## Which code of its item an instance is.
+@derive(Eq, Hash, Debug)
+pub enum Sub:
+    ## A body of the item's TIR: 0 for the item's own, `k` for its closure
+    ## body `k`.
+    Body(k: u16)
+    ## A function reference's adapter, which has no TIR (§13.11): its code
+    ## forwards to one call that collection records as instruction 0.
+    Adapter
+
+impl Sub:
+    ## The kind, then the body index: an adapter never shares a key with a
+    ## body.
+    pub fn hash_into(&self, h: &mut Stable) -> void:
+        match self:
+            .Body(k) =>
+                h.u8(0)
+                h.u16(k)
+            .Adapter => h.u8(1)
+
+tests:
+    use pkg.types.intern.NONE
+    use pkg.types.pool.{EMPTY_LIST, I32, RowData, new_pool}
+
+    it("types that differ in one part have their own digests"):
+        let mut pool = new_pool()
+        let mut paths = Paths::new()
+        item := paths.item("p", "m", "f")
+        other := paths.item("p", "m", "g")
+        let mut memo = canons()
+        one := pool.list(&[u32(I32)])
+        two := pool.list(&[u32(I32), u32(I32)])
+        rest := pool.intern_ty(&.Adt(.Product(true), two))
+        plain := pool.intern_ty(&.Adt(.Product(false), two))
+        single := pool.intern_ty(&.Adt(.Product(false), one))
+        sum := pool.intern_ty(&.Adt(.Sum, two))
+        named := pool.intern_ty(&.Adt(.Declared(item), two))
+        all := [rest, plain, single, sum, named, u32(I32)]
+        for i in 0..all.len():
+            for j in 0..i:
+                assert(memo.of(&pool, &paths, all[i]) != memo.of(&pool, &paths, all[j]))
+        a := memo.instance_key(&pool, &paths, item, .Body(0), one)
+        assert(a != memo.instance_key(&pool, &paths, other, .Body(0), one))
+        assert(a != memo.instance_key(&pool, &paths, item, .Body(1), one))
+        assert(a != memo.instance_key(&pool, &paths, item, .Adapter, one))
+        assert(a != memo.instance_key(&pool, &paths, item, .Body(0), EMPTY_LIST))
+        class := pool.list(&[class_ref(&mut pool)])
+        assert(a != memo.instance_key(&pool, &paths, item, .Body(0), class))
+
+    it("a row's keys hash in content order"):
+        let mut memo = canons()
+        let mut seen: List[Hash128] = []
+        for flip in [false, true]:
+            let mut pool = new_pool()
+            let mut paths = Paths::new()
+            a := paths.item("p", "m", "A")
+            b := paths.item("p", "m", "B")
+            first := pool.bare_trait(if flip: b else: a)
+            second := pool.bare_trait(if flip: a else: b)
+            row := pool.row(&RowData { keys: [first, second], params: [] })
+            t := pool.intern_ty(&.Row(row))
+            let mut fresh = canons()
+            seen.push(fresh.of(&pool, &paths, t))
+            order := fresh.key_order(&pool, &paths, &[first, second, first])
+            assert_equal(order.len(), 2)
+        assert_equal(seen[0], seen[1])
+        assert_equal(memo.work, 0)
+
+    it("a type that doubles per level costs its distinct parts"):
+        for depth in [20u32, 900]:
+            let mut pool = new_pool()
+            paths := Paths::new()
+            let t = u32(I32)
+            for _ in 0..depth:
+                t = pool.product(pool.list(&[t, t]), NONE)
+            let mut memo = canons()
+            _ := memo.of(&pool, &paths, t)
+            assert_equal(memo.work, usize(depth) + 1)

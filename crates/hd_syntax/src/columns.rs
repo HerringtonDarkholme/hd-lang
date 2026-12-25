@@ -226,7 +226,13 @@ impl Syntax {
             Some(t) => {
                 Parse::from_parts(self.lexed.tokens, t.green, t.diagnostics, t.broken, t.whole)
             }
+            #[cfg(feature = "rust-syntax")]
             None => crate::parse_lexed(source, self.lexed),
+            #[cfg(not(feature = "rust-syntax"))]
+            None => Parse::failed(&format!(
+                "the ported stage gave the tokens of {} bytes and no tree",
+                source.len()
+            )),
         }
     }
 }

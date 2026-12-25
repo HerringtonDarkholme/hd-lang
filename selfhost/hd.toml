@@ -55,6 +55,17 @@ module = "bin.emit"
 name = "wasm-opt"
 module = "bin.wasm_opt"
 
+# Not a stage: replays recorded passes through their ports.
+[[executable]]
+name = "passes"
+module = "bin.passes"
+
+# The optimizer's stage, which `hd` runs in place of the Rust cleanup of
+# copies and instances when `HD_SELFHOST=opt` names it.
+[[executable]]
+name = "opt-stage"
+module = "bin.opt_stage"
+
 [host]
 "host.Compiler" = "provider.ts"
 

@@ -1,13 +1,12 @@
 ## Whether a method of a trait's implementation is the trait's method: a port
 ## of `Ck::check_impl_method` (`crates/hd_check/src/conform.rs`), which
 ## reports what differs. The port says only that a method conforms, and
-## leaves any other to Rust hd: one that differs, and one of a trait whose
-## methods another rule reads, `Remote` (`module.remote.r2.impl`) or the
-## walkers of `std.meta` (`annot.walker.strengthen-member-hook`), as those
-## differ from what is written.
+## leaves any other to Rust hd: one that differs, one of a remote trait
+## (`module.remote.r2.impl`).
 ##
 ## Cost: the two signatures' types, and one walk of the supertraits.
 use std.collections.Set
+use pkg.check.deps.fit.borrows_fit
 use pkg.resolve.item.{DELEGATED, FnSig, ImplData, Item, WRITTEN}
 use pkg.resolve.state.Unit
 use pkg.types.intern.NONE
@@ -25,57 +24,55 @@ fn bound(pool: &Pool, data: &ImplData, t: u32) -> u32?:
     .None
 
 # Whether the implementation's type `got` is the trait's `want`
-# (`same_but_projections`), where a projection is the type the
-# implementation binds it to. Any other projection is left to Rust hd.
+# (`same_but_projections`). A projection the implementation binds is that
+# binding, and any other matches any type. A projection of `got` is not
+# normalized here, so where one stands against another type the answer is
+# no. Cost: one visit of each pair of types, a pair once.
 fn same(pool: &Pool, data: &ImplData, want: u32, got: u32) -> bool:
     let mut stack = [(want, got)]
     let mut seen: Set[(u32, u32)] = Set::new()
     while true:
         let .Some((w, g)) = stack.pop() else:
             break
-        if w == g || !seen.insert((w, g)):
+        if w == g:
             continue
         if !pool.has_assoc(w):
             return false
+        if !seen.insert((w, g)):
+            continue
         match (pool.get(w), pool.get(g)):
             (.Assoc(_, _, _, _), _) =>
-                let .Some(b) = bound(pool, data, w) else:
-                    return false
-                stack.push((b, g))
+                match bound(pool, data, w):
+                    .Some(b) => stack.push((b, g))
+                    .None => pass
             (.Ref(a, mutable, counted), .Ref(b, other, kind)) =>
                 if mutable != other || counted != kind:
                     return false
                 stack.push((a, b))
             (.Adt(a, xs), .Adt(b, ys)) =>
-                if a != b || pool.list_len(xs) != pool.list_len(ys):
+                if a != b || !pair_up(pool, xs, ys, &mut stack):
                     return false
-                for k in 0..pool.list_len(xs):
-                    stack.push((pool.list_at(xs, k), pool.list_at(ys, k)))
+            (.TraitValue(a, xs, _), .TraitValue(b, ys, _)) =>
+                if a != b || !pair_up(pool, xs, ys, &mut stack):
+                    return false
+            (.Fn(xs, a, _, _, _, _), .Fn(ys, b, _, _, _, _)) =>
+                stack.push((a, b))
+                if !pair_up(pool, xs, ys, &mut stack):
+                    return false
             _ => return false
     true
 
-# Whether the result borrows from the parameters that the trait's does
-# (`trait.impl.lifetime.subtype`): it holds no local reference, or both
-# signatures leave every lifetime to one same elision. Any other pair is
-# left to Rust hd.
-fn borrows_alike(pool: &Pool, data: &ImplData, want: &FnSig, sig: &FnSig) -> bool:
-    if pool.ref_slots(sig.ret) == 0:
-        return true
-    (
-        pool.ref_slots(sig.ret) == pool.ref_slots(want.ret)
-        && pool.ref_slots(data.self_ty) == 0
-        && pool.ref_slots(data.trait_args) == 0
-        && data.trait_lifetimes.is_empty()
-        && data.self_lifetimes.is_empty()
-        && data.trait_slots.is_empty()
-        && want.receiver == sig.receiver
-        && want.lifetimes == sig.lifetimes
-        && want.paths.is_empty()
-        && sig.paths.is_empty()
-    )
+# Pairs the types of two lists, which are of one length or do not match.
+fn pair_up(pool: &Pool, xs: u32, ys: u32, stack: &mut List[(u32, u32)]) -> bool:
+    if pool.list_len(xs) != pool.list_len(ys):
+        return false
+    for k in 0..pool.list_len(xs):
+        stack.push((pool.list_at(xs, k), pool.list_at(ys, k)))
+    true
 
-# Whether `trait_def` or a trait above it is one another rule reads.
-fn special(u: &mut Unit, trait_def: u32) -> bool:
+# Whether a trait above `trait_def` is `Remote` (`is_remote_trait`).
+# `.None` when a trait cannot be read.
+fn is_remote(u: &mut Unit, trait_def: u32) -> bool?:
     remote := u.names.known.remote
     let mut stack = [trait_def]
     let mut seen: Set[u32] = Set::new()
@@ -84,55 +81,96 @@ fn special(u: &mut Unit, trait_def: u32) -> bool:
             break
         if !seen.insert(def):
             continue
-        if def == remote || u.names.module_of(def) == "std.meta":
-            return true
-        let .Some(item) = u.item(def) else:
-            return true
-        let .Trait(data) = &item.data else:
-            return true
+        let .Trait(data) = &u.item(def)?.data else:
+            return .None
         for s in &data.supers:
             match u.names.pool.get(*s):
+                .TraitValue(above, _, _) if above == remote => return .Some(true)
                 .TraitValue(above, _, _) => stack.push(above)
-                _ => return true
+                _ => return .None
+    .Some(false)
+
+# Whether `t` mentions the parameter `index` of `owner`. Cost: each type
+# in `t` once.
+fn mentions(pool: &Pool, t: u32, owner: u32, index: u16) -> bool:
+    let mut work = [t]
+    let mut seen: Set[u32] = Set::new()
+    while true:
+        let .Some(at) = work.pop() else:
+            break
+        if !seen.insert(at):
+            continue
+        match pool.get(at):
+            .Param(o, i) =>
+                if o == owner && i == index:
+                    return true
+            _ => pool.children(at, &mut work)
     false
 
-## Whether the method `def`, `sig` of the implementation `data`, may be
-## checked here: it is of no trait, or it conforms to the trait's.
-pub fn conforms(u: &mut Unit, data: &ImplData, def: u32, name: u32, sig: &FnSig) -> bool:
-    if data.trait_def == NONE:
-        return true
-    if (data.kind != WRITTEN && data.kind != DELEGATED) || special(u, data.trait_def):
+# Whether the method `method`, `sig`, of the trait `trait_def` is a hook
+# that a structure's members are given to: an implementation may ask more of
+# the member's type (`annot.walker.strengthen-member-hook`,
+# `structure_member_role`). A describer's takes the member's handle, and a
+# walker's or a source's its value too.
+fn takes_member(u: &Unit, trait_def: u32, method: u32, sig: &FnSig) -> bool:
+    known := &u.names.known
+    describes := trait_def == known.describer
+    if !describes && trait_def != known.walker && trait_def != known.source:
         return false
+    if sig.generics.is_empty() || sig.generics[0].row:
+        return false
+    let uses: usize = 0
+    for k in 1..sig.params.len():
+        if mentions(&u.names.pool, sig.params[k]._1, method, 0):
+            uses += 1
+    if describes: uses == 1 else: uses >= 2
+
+## Why the method `def`, `sig` of the implementation `block`, is left to
+## Rust hd: `.None` when it is of no trait or conforms to the trait's.
+pub fn nonconforming(u: *mut Unit, block: *Item, def: u32, name: u32, sig: &FnSig) -> string?:
+    let .Impl(data) = &block.data else:
+        return .None
+    if data.trait_def == NONE || (data.kind != WRITTEN && data.kind != DELEGATED):
+        return .None
     let .Some(item) = u.item(data.trait_def) else:
-        return false
+        return .Some("method of an unread trait")
     let .Trait(declared) = &item.data else:
-        return false
+        return .Some("method of an unread trait")
     let .Some((_, method)) = declared.methods.iter().find(fn(m): m._0 == name) else:
-        return false
+        return .Some("method the trait does not declare")
     let .Some(of) = u.item(method) else:
-        return false
+        return .Some("method of an unread trait")
     let .Method(_, want, _, _) = &of.data else:
-        return false
+        return .Some("method of an unread trait")
     if (
         want.params.len() != sig.params.len()
         || want.generics.len() != sig.generics.len()
         || want.suspends != sig.suspends
-        || !want.wheres.is_empty()
-        || !sig.wheres.is_empty()
         || sig.defaults.iter().any(fn(d): *(*d))
     ):
-        return false
+        return .Some("method that differs from the trait's")
+    match is_remote(u, data.trait_def):
+        .Some(false) => pass
+        .Some(true) => return .Some("method of a remote trait")
+        .None => return .Some("method of an unread trait")
+    lifetimes := block.generics.iter().filter(fn(g): g.lifetime).count()
+    strengthens := takes_member(u, data.trait_def, method, want)
     pool := &mut u.names.pool
-    if !borrows_alike(pool, data, want, sig):
-        return false
-    # The trait's types: the result, the parameters, the row, and each
-    # parameter's bounds, instantiated with one memo.
+    # The trait's types, instantiated with one memo: the result, the
+    # parameters, the row, each parameter's bounds and default, and the
+    # `where` conditions.
     let mut wants = [want.ret]
     for (_, t) in &want.params:
         wants.push(t)
     wants.push(pool.intern_ty(&.Row(want.row)))
     for g in &want.generics:
         wants.extend(g.bounds.clone())
+        match g.default:
+            .Some(d) => wants.push(d)
+            .None => pass
+    for (t, b) in &want.wheres:
+        wants.push(t)
+        wants.push(b)
     let mut args = [data.self_ty]
     args.extend(pool.list_items(data.trait_args))
     let mut own: List[u32] = []
@@ -151,23 +189,43 @@ pub fn conforms(u: &mut Unit, data: &ImplData, def: u32, name: u32, sig: &FnSig)
     for k in 0..=count:
         t := wants[k]
         got := if k == 0: sig.ret else: sig.params[k - 1]._1
-        if pool.has_opaque(t) || pool.has_poison(t) || pool.has_assoc(got):
-            return false
+        if pool.has_opaque(t):
+            return .Some("method of an opaque result")
+        if pool.has_poison(t) || pool.has_poison(got):
+            return .Some("type error")
         if !same(pool, data, t, got):
-            return false
+            if pool.has_assoc(got):
+                return .Some("method with a projection")
+            return .Some("method that differs from the trait's")
     if wants[count + 1] != pool.intern_ty(&.Row(sig.row)):
-        return false
+        return .Some("method of another row than the trait's")
     let at = count + 2
     for k in 0..want.generics.len():
         w := &want.generics[k]
         g := &sig.generics[k]
-        if w.default.is_some() || g.default.is_some() || w.bounds.len() != g.bounds.len():
-            return false
         let mut wb = [for i in at..at + w.bounds.len() => wants[i]]
         let mut gb = g.bounds.clone()
         at += w.bounds.len()
         wb.sort()
         gb.sort()
-        if wb != gb:
-            return false
-    true
+        if wb != gb && !strengthens:
+            return .Some("method with other bounds than the trait's")
+        let default: u32? = .None
+        if w.default.is_some():
+            default = .Some(wants[at])
+            at += 1
+        if default != g.default:
+            return .Some("method that differs from the trait's")
+    # A condition on a type the implementation fixes is not repeated
+    # (`trait.where.impl.concrete`).
+    let mut wheres: List[(u32, u32)] = []
+    for _ in &want.wheres:
+        match pool.get(wants[at]):
+            .Param(_, _) => wheres.push((wants[at], wants[at + 1]))
+            _ => pass
+        at += 2
+    if wheres != sig.wheres:
+        return .Some("method with other bounds than the trait's")
+    if !borrows_fit(u, data, lifetimes, want, sig):
+        return .Some("trait-method-signature: result that borrows from another parameter")
+    .None

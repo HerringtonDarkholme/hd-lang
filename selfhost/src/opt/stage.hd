@@ -1,0 +1,143 @@
+## The optimizer's part of one instance's build, in the order it runs:
+## [`Stage.before_inline`], the inliner, [`Stage.after_inline`], the
+## ownership passes, then [`after_own`]. The caller rechooses closed trait
+## calls and promotes inputs first.
+##
+## Cost: each step once, and the copies and the fact lookups once more when
+## a structure walk or the inliner copied code in: no fixpoint.
+use std.testing.{assert, assert_equal}
+
+use pkg.hash.xxh3.Hash128
+use pkg.mono.origins.Sources
+use pkg.mono.stable.ZERO
+use pkg.opt.cleanup.{Cleaner, Cleanup}
+use pkg.opt.clone_copy
+use pkg.opt.fact_specialize
+use pkg.opt.fact_specialize.Facts
+use pkg.opt.pipeline.{F_RELEASE_PROOFS, pipeline}
+use pkg.opt.prove.cx.{Cx, Plain}
+use pkg.opt.prove.facts.NONNEG
+use pkg.opt.prove.run as prove
+use pkg.opt.select
+use pkg.opt.steps.{CLONE_COPY_WALK, Gates, H_WALK_COPIED, PROVE, SELECT, STREAM_PIECES, gates}
+use pkg.opt.structures.specialize.specialize_calls
+use pkg.tir.body.{Body, L_ASSIGNED, READ_COPY}
+use pkg.tir.builder.builder
+use pkg.tir.tag.{IF, P_ADD, P_LT, P_REM}
+use pkg.tir.verify.verify_checked
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, I32, Pool, VOID}
+
+pub struct Stage[S]:
+    pub cleaner: Cleaner
+    pub facts: Facts[S]
+    ## `Clone.clone`, whose builtin call on a `Copy` type is a read.
+    pub clone: u32
+
+## What [`Stage.before_inline`] did, which the later steps read.
+pub struct Before:
+    pub hash: Hash128
+    ## Whether code was streamed or a structure walk copied in.
+    pub copied: bool
+    pub decided: bool
+    pub clone_read: bool
+
+impl[S < Sources] Stage[S]:
+    ## Copies, streamed text pieces, generated structure walks and proved
+    ## fact lookups, before the inliner reads the body.
+    pub fn before_inline(
+        &mut self,
+        pool: *mut Pool,
+        b: &mut Body,
+        first: Hash128,
+    ) -> Result[Before, string]:
+        # Before the inliner, so that a copied callee has its reads too.
+        let clone_read = clone_copy.run(b, self.clone)
+        let hash = first
+        let copied = false
+        gates := self.cleaner.gates
+        if gates.runs(STREAM_PIECES):
+            match self.cleaner.stream_pieces(pool, b, hash)?:
+                .Some(next) =>
+                    hash = next
+                    copied = true
+                .None => pass
+        cx := &self.cleaner.cx
+        structure := specialize_calls(cx, pool, b, hash)
+        found := fact_specialize.specialize_calls(cx, pool, &mut self.facts, b, structure)
+        walked := structure != hash
+        # A selected hook can expose new builtin copies.
+        if gates.runs_on(CLONE_COPY_WALK, if walked: H_WALK_COPIED else: 0):
+            again := clone_copy.run(b, self.clone)
+            clone_read = clone_read || again
+        .Ok(Before { hash: found, copied: copied || walked, decided: found != hash, clone_read })
+
+    ## Folds what the inliner decided and cleans the final instance; `hash`
+    ## is the inliner's.
+    pub fn after_inline(
+        &mut self,
+        pool: *mut Pool,
+        b: &mut Body,
+        before: &Before,
+        hash: Hash128,
+    ) -> Result[Hash128, string]:
+        inlined := hash != before.hash
+        let next = hash
+        # Inlining puts a known handle where a callee had its parameter.
+        if inlined:
+            cx := &self.cleaner.cx
+            next = fact_specialize.specialize_calls(cx, pool, &mut self.facts, b, hash)
+        cleanup := Cleanup.Instance(
+            before.copied || inlined,
+            before.decided || next != hash,
+            before.clone_read,
+        )
+        self.cleaner.simplify_inlined(pool, b, &cleanup, next)
+
+## The proofs and the conditional moves over an owned body. The moves come
+## last: the proofs read a conditional step as written.
+pub fn after_own(b: &mut Body, cx: *dyn Cx, gates: &Gates) -> Result[void, string]:
+    bits := cx.usize_bits()
+    prove.run(b, cx, gates.reads(PROVE, .Flag(F_RELEASE_PROOFS)))?
+    if gates.runs(SELECT):
+        _ := select.run(b, gates.reads(SELECT, .Release), bits)?
+    .Ok(())
+
+# `x = 5; y = 9; if x < 7: y += 1; x % 3`.
+fn conditional_remainder() -> Body:
+    ty := u32(I32)
+    let mut b = builder(1, 0)
+    root := b.open_block()
+    x := b.local(ty, 0, L_ASSIGNED, 0)
+    y := b.local(ty, 0, L_ASSIGNED, 0)
+    five := b.const_value(ty, 5)
+    b.set(x, five, 0)
+    nine := b.const_value(ty, 9)
+    b.set(y, nine, 0)
+    seven := b.const_value(ty, 7)
+    read := b.get(x, READ_COPY, ty, 0)
+    less := b.prim(P_LT, &[read, seven], u32(BOOL), 0)
+    yb := b.open_block()
+    one := b.const_value(ty, 1)
+    before := b.get(y, READ_COPY, ty, 0)
+    more := b.prim(P_ADD, &[before, one], ty, 0)
+    b.set(y, more, 0)
+    yes := b.close_block(yb, NONE, VOID, 0)
+    arms := b.record(&[yes, NONE])
+    _ := b.emit(IF, less, arms, VOID, 0)
+    three := b.const_value(ty, 3)
+    now := b.get(x, READ_COPY, ty, 0)
+    _ := b.prim(P_REM, &[now, three], ty, 0)
+    block := b.close_block(root, NONE, VOID, 0)
+    b.finish(block, &[], &[]).unwrap()
+
+tests:
+    it("proves from a branch as written, then makes it a move, in release only"):
+        for release in [false, true]:
+            let mut b = conditional_remainder()
+            plan := pipeline(false, release)
+            chosen := gates(&plan, release, !release, true)
+            assert_equal(after_own(&mut b, box(Plain { bits: 32 }), &chosen), .Ok(()))
+            assert_equal(b.a.contains(&(P_REM | NONNEG)), release)
+            assert_equal(b.tags.contains(&IF), !release)
+            assert_equal(verify_checked(&b).len(), 0)

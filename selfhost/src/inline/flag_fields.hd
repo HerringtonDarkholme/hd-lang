@@ -1,0 +1,571 @@
+## Constant propagation through local records on a flag method's private
+## copy: a port of `hd_opt::inline::flag_fields`. Like rustc MIR's
+## `dataflow_const_prop`, it bounds the number of tracked places. The
+## structured forward walk handles jumps and joins, and runs no callee.
+## Only `folds.local_only` can authorize dropping the original evaluation.
+use std.collections.Set
+use pkg.mono.keys.Canons
+use pkg.mono.origins.{
+    Item,
+    Origin,
+    Origins,
+    Shape,
+    Sources,
+    origins_for_local_folding,
+    prepare_sources,
+}
+use pkg.mono.scalar.{arithmetic, comparison, primitive}
+use pkg.tir.body.{Body, CONST_BIT, is_const, word, Proj}
+use pkg.tir.flow.{BitArena, Forward, Suites, flow, forward}
+use pkg.tir.nest.nest
+use pkg.tir.splice.push_record
+use pkg.tir.stores.{FieldStores, field_stores, field_stores_with}
+use pkg.tir.tag.{
+    AND,
+    BREAK,
+    CALL,
+    COERCE,
+    C_IDENTITY,
+    IF,
+    INTRINSIC,
+    I_STR_EQ,
+    LOOP,
+    MATCH,
+    NEW_STRUCT,
+    NEW_TUPLE,
+    NEW_VARIANT,
+    OR,
+    PRIM,
+    READ,
+    SCOPE,
+    STORE,
+    SWITCH_INT,
+    SWITCH_TAG,
+}
+use pkg.tir.topo.{PlaceView, Topology, step, topology, view}
+use pkg.types.intern.{NONE, Paths}
+use pkg.types.pool.{Pool, USIZE}
+use std.ops.{Fn}
+
+# The frontier is one word per place. Like rustc's place limit this caps
+# time and memory per node independent of the record width.
+let MAX_PLACES: usize = 32
+
+## The declarations the fold asks about.
+pub trait Declared:
+    ## The compiler's name of an intrinsic declaration.
+    fn intrinsic(&self, def: u32) -> string?
+    ## The body of a compiler-owned metadata factory.
+    fn fact_source(&self, pool: &mut Pool, item: Item) -> Body?
+
+## What the fold asks of the program to know a type's fact list, with the
+## types of the body's instance.
+pub struct FactCx['a]:
+    pub pool: *mut Pool
+    pub paths: *mut Paths
+    pub canons: &'a mut Canons
+    pub env: *dyn Declared
+    pub shape: &'a Shape
+    pub factory_shape: &'a Shape
+    pub wasm64: bool
+
+# The metadata factories' bodies, asked of the program.
+struct Factories:
+    env: *dyn Declared
+
+impl Sources for Factories:
+    fn fact_source(&mut self, pool: &mut Pool, item: Item) -> Body?:
+        self.env.fact_source(pool, item)
+
+# The origin of each value of `b`, in `origins`.
+fn prove(cx: &mut FactCx, origins: &mut Origins, b: &Body) -> List[Origin]:
+    let mut sources: Map[Item, Origin] = {}
+    let mut factories = Factories { env: cx.env }
+    prepare_sources(
+        origins,
+        cx.pool,
+        &*cx.paths,
+        cx.canons,
+        cx.factory_shape,
+        &mut sources,
+        &mut factories,
+        b,
+        fn(_b): pass,
+        cx.wasm64,
+    )
+    let none: (fn(u32) -> string?)? = .None
+    origins.analyze(cx.pool, &*cx.paths, cx.canons, cx.shape, b, &[], &sources, &none, cx.wasm64)
+
+## Whether `Call` `i` only makes an address: an offset computes one,
+## `ptr_ref` returns it, and a shared downcast compares descriptors.
+## `local_only` checks the effects of its arguments.
+pub fn quiet_address(intrinsic: impl Fn(u32) -> string?, b: &Body, i: usize) -> bool:
+    if b.tags[i] != CALL:
+        return false
+    match b.callee(i):
+        .Some(.Item(def, _)) =>
+            match intrinsic(def):
+                .Some("ptr_offset") => true
+                .Some("ptr_ref") => true
+                .Some("downcast_ref") => true
+                _ => false
+        _ => false
+
+## Whether `b` compares strings, which gates the cost of the walk. Its
+## transfer works on any constant word.
+pub fn candidate(b: &Body) -> bool:
+    for i in 0..b.len():
+        if b.tags[i] == INTRINSIC && b.a[i] == I_STR_EQ:
+            return true
+    false
+
+# Makes instruction `i` the constant `bits` of its own type. Its operands
+# stay for the ordinary effect check.
+fn answer(b: &mut Body, i: usize, bits: u64) -> void:
+    k := CONST_BIT | word(b.consts.len())
+    b.consts.push((b.ty[i], bits))
+    b.tags[i] = COERCE
+    b.a[i] = k
+    b.b[i] = push_record(b, &[C_IDENTITY, NONE])
+
+# Whether `t` is a shared reference to the fact list type `items`.
+fn shares(pool: *mut Pool, t: u32?, items: u32?) -> bool:
+    match t:
+        .Some(t) =>
+            match pool.get(t):
+                .Ref(inner, mutable, _) => !mutable && items == .Some(inner)
+                _ => false
+        .None => false
+
+# Whether `p` is exactly the steps `want` from its root.
+fn steps_are(b: &Body, p: &PlaceView, want: &List[Proj]) -> bool:
+    if p.to - p.from != want.len():
+        return false
+    for k in 0..want.len():
+        if step(b.extra[p.from + k]) != want[k]:
+            return false
+    true
+
+## Replaces the reads of a shared fact list's length, which is field 1, by
+## the length where the list has a known origin. Its producer stays in
+## place for the ordinary effect check.
+pub fn lengths(cx: &mut FactCx, b: &mut Body) -> void:
+    items := cx.shape.items
+    if items.is_none():
+        return
+    let mut origins = origins_for_local_folding()
+    values := prove(cx, &mut origins, b)
+    length := [Proj.Deref, Proj.Field(1)]
+    let mut stores: FieldStores? = .None
+    for k in 0..b.len():
+        if b.tags[k] != READ || b.ty[k] != u32(USIZE):
+            continue
+        p := view(b, b.a[k])
+        if !steps_are(b, &p, &length):
+            continue
+        let root: u32 = 0
+        match p.root:
+            .Value(v) => root = v
+            .Local(l) =>
+                if stores.is_none():
+                    stores = .Some(field_stores(b))
+                let .Some(known) = &stores else:
+                    continue
+                if !known.whole_unchanged(usize(l)):
+                    continue
+                match known.initializer(usize(l)):
+                    .Some((_, v)) => root = v
+                    .None => continue
+            _ => continue
+        if is_const(root) || !shares(cx.pool, b.value_ty(root), items):
+            continue
+        match origins.items_length(values[usize(root)]):
+            .Some(n) => answer(b, k, u64(n))
+            .None => pass
+
+# Flow joins states by bitwise union. A word paired with its complement
+# survives exactly when every reaching store agrees. Zero is unreachable,
+# and `code(NONE)` is a live unknown value.
+fn code(x: u32) -> u64:
+    u64(x) | (u64(~x) << 32)
+
+# The word a state's `v` holds, `NONE` where stores disagree or none is
+# known.
+fn decoded(v: u64) -> u32:
+    w := u32(v & 0xFFFF_FFFF)
+    if v == code(w): w else: NONE
+
+# The operand word that produced each value, or `NONE`. Joining
+# incompatible origins loses a proof. Values never escape this body.
+struct Walk['a, 'b]:
+    cx: &'a mut FactCx['b]
+    # Whether to read the origins of fact lists too.
+    facts: bool
+    inputs: List[Origin]
+    origins: Origins
+    # Per value, the list and slot a pointer of it is at.
+    pointers: List[(u32, usize)?]
+    tags: List[u32?]
+    visits: usize = 0
+    # Each tracked place, a local and a member or the whole, `NONE`.
+    slots: Map[(u32, u32), usize] = {}
+    reads: List[u32]
+    fields: FieldStores
+    topo: &'a Topology
+    chosen: List[u32?]
+    joined: List[bool]
+    bits: List[u64?]
+    # Each constant string's first equal.
+    text: List[usize]
+
+impl['a, 'b] Walk['a, 'b]:
+    fn word(&self, w: u32) -> u32:
+        if is_const(w): w else: self.reads[usize(w)]
+
+    fn bits_of(&self, b: &Body, w: u32) -> u64?:
+        v := self.word(w)
+        if v == NONE:
+            return .None
+        match b.const_of(v):
+            .Some((_, bits)) => .Some(bits)
+            .None => self.bits[usize(v)]
+
+    # Stores `value` at place `a`. Cost: at most `MAX_PLACES` for a whole
+    # store.
+    fn store(&self, b: &Body, s: &mut BitArena, st: usize, a: u32, value: u32) -> void:
+        p := view(b, a)
+        let .Some(l) = p.local() else:
+            return
+        if p.whole():
+            made := self.word(value)
+            for ((local, f), slot) in &self.slots:
+                if local != l:
+                    continue
+                let held = NONE
+                if f == NONE:
+                    held = made
+                else if !is_const(made) && b.tags[usize(made)] == NEW_STRUCT:
+                    held = b.record(b.b[usize(made)]).get(usize(f)).unwrap_or(NONE)
+                s.put(st, *slot, code(held))
+        else if p.to - p.from == 1:
+            match step(b.extra[p.from]):
+                .Field(f) =>
+                    match self.slots.get(&(l, f)):
+                        .Some(slot) => s.put(st, *slot, code(value))
+                        .None => pass
+                _ => pass
+
+    # Block `blk` gives `w` to what runs it.
+    fn give(&mut self, b: &Body, blk: u32, w: u32) -> void:
+        o := self.topo.owner[usize(blk)]
+        if o == NONE || usize(o) >= b.len():
+            return
+        owner := usize(o)
+        tag := b.tags[owner]
+        if tag == AND || tag == OR:
+            left := b.a[owner]
+            match self.bits_of(b, left):
+                .Some(bits) =>
+                    short := (bits == 0) == (tag == AND)
+                    self.reads[owner] = self.word(if short: left else: w)
+                .None => pass
+            return
+        joins := tag == MATCH || tag == IF || tag == SCOPE || tag == SWITCH_TAG || tag == SWITCH_INT
+        if !joins:
+            return
+        v := self.word(w)
+        clash := self.joined[owner] && self.reads[owner] != v
+        self.reads[owner] = if clash: NONE else: v
+        self.joined[owner] = true
+
+    fn calc(&self, b: &Body, i: usize) -> u64?:
+        args := b.record(b.b[i])
+        if args.len() != 2:
+            return .None
+        l := self.bits_of(b, args[0])?
+        r := self.bits_of(b, args[1])?
+        if b.tags[i] == INTRINSIC:
+            if b.a[i] != I_STR_EQ:
+                return .None
+            return .Some(if self.text.get(usize(l))? == self.text.get(usize(r))?: 1 else: 0)
+        p := primitive(b.value_ty(args[0])?)?
+        found := comparison(b.a[i], p, l, r, self.cx.wasm64)
+        if found.is_some(): found else: arithmetic(b.a[i], p, l, r, self.cx.wasm64)
+
+    # Follows a cursor over a known fact list; whether `i` made one. Only a
+    # shared reference to a list with a proved origin gives a cursor. An
+    # offset can reach the end, but only an element in bounds supplies a
+    # dynamic type.
+    fn pointer(&mut self, b: &Body, i: usize) -> bool:
+        if !self.facts:
+            return false
+        if b.tags[i] == READ:
+            match self.list_start(b, i):
+                .Some(list) =>
+                    self.pointers[i] = .Some((list, 0))
+                    return true
+                .None => return false
+        self.moved(b, i).is_some()
+
+    # The known list whose buffer pointer `Read` `i` reads.
+    fn list_start(&self, b: &Body, i: usize) -> u32?:
+        p := view(b, b.a[i])
+        if !steps_are(b, &p, &[.Deref, .Field(0), .Field(0)]):
+            return .None
+        l := usize(p.local()?)
+        if !self.fields.whole_unchanged(l):
+            return .None
+        let (_, root) = self.fields.initializer(l)?
+        if is_const(root) || !shares(self.cx.pool, b.value_ty(root), self.cx.shape.items):
+            return .None
+        list := self.origins.dereference(self.inputs[usize(root)])
+        _ := self.origins.items_length(list)?
+        .Some(list)
+
+    # `Call` `i` of a pointer intrinsic on a known cursor.
+    fn moved(&mut self, b: &Body, i: usize) -> void?:
+        let .Item(def, targs) = b.callee(i)? else:
+            return .None
+        args := b.call_args(i)
+        let (list, slot) = self.pointers.get(usize(self.word(args.get(0)?))).flatten()?
+        len := self.origins.items_length(list)?
+        match self.cx.env.intrinsic(def)?:
+            "ptr_offset" =>
+                delta := self.bits_of(b, args.get(1)?)?
+                if delta > u64(len - slot):
+                    return .None
+                self.pointers[i] = .Some((list, slot + usize(delta)))
+            "ptr_ref" if slot < len => self.pointers[i] = .Some((list, slot))
+            "downcast_ref" if slot < len =>
+                actual := self.origins.concrete(self.origins.field(list, slot))?
+                want := self.cx.pool.list_items(targs).get(0)?
+                id := self.origins.type_identity(
+                    self.cx.pool,
+                    &*self.cx.paths,
+                    self.cx.canons,
+                    want,
+                )
+                self.tags[i] = .Some(if actual == id: 1 else: 0)
+            _ => return .None
+        .Some(())
+
+    # The word `Read` `i` gives, or `.None`.
+    fn read(&self, b: &Body, i: usize, s: &BitArena, st: usize) -> u32?:
+        p := view(b, b.a[i])
+        match self.fields.field(i):
+            .Some(key) =>
+                w := decoded(s.word(st, self.slots[&key]))
+                if w != NONE:
+                    return .Some(self.word(w))
+            .None => pass
+        let v: u32 = 0
+        match p.root:
+            .Local(l) =>
+                match self.slots.get(&(l, NONE)):
+                    .Some(slot) =>
+                        v = decoded(s.word(st, *slot))
+                        if v == NONE:
+                            return .None
+                    .None =>
+                        if !self.fields.whole_unchanged(usize(l)):
+                            return .None
+                        let (_, stored) = self.fields.initializer(usize(l))?
+                        v = self.word(stored)
+            .Value(x) => v = self.word(x)
+            _ => return .None
+        n := p.to - p.from
+        if n > 2:
+            return .None
+        for k in 0..n:
+            # A constant and an unknown value have no parts.
+            tag := b.tags.get(usize(v))?
+            j := usize(v)
+            match step(b.extra[p.from + k]):
+                .Deref =>
+                    if k + 1 != n || tag != CALL || !self.names_element(b, j):
+                        return .None
+                .Variant(want) =>
+                    if tag != NEW_VARIANT || b.a[j] != want:
+                        return .None
+                .Field(f) =>
+                    if tag != NEW_VARIANT && tag != NEW_STRUCT && tag != NEW_TUPLE:
+                        return .None
+                    v = self.word(b.record(b.b[j]).get(usize(f))?)
+        .Some(v)
+
+    # Whether call `j` is a `ptr_ref` of a known cursor.
+    fn names_element(&self, b: &Body, j: usize) -> bool:
+        if self.pointers.get(j).flatten().is_none():
+            return false
+        match b.callee(j):
+            .Some(.Item(def, _)) => self.cx.env.intrinsic(def) == .Some("ptr_ref")
+            _ => false
+
+impl['a, 'b] Forward for Walk['a, 'b]:
+    fn suites_from(&self) -> Suites:
+        .FromEnd(true)
+
+    fn enter(&mut self, b: &Body, x: u32, _s: &mut BitArena, _st: usize) -> void:
+        i := usize(x)
+        if b.tags[i] == IF:
+            match self.bits_of(b, b.a[i]):
+                .Some(test) =>
+                    arm := if test == 0: 1usize else: 0
+                    self.chosen[i] = .Some(b.record(b.b[i]).get(arm).unwrap_or(NONE))
+                .None => pass
+        if b.tags[i] != SWITCH_TAG:
+            return
+        v := usize(self.word(b.a[i]))
+        let tag = self.tags.get(v).flatten()
+        if tag.is_none() && b.tags.get(v) == .Some(NEW_VARIANT):
+            tag = .Some(b.a[v])
+        let .Some(want) = tag else:
+            return
+        # `[tag, block]` for each case, then the default's block.
+        words := b.record(b.b[i])
+        if words.is_empty():
+            return
+        let found = words[words.len() - 1]
+        for k in 0..words.len() / 2:
+            if words[2 * k] == want:
+                found = words[2 * k + 1]
+                break
+        self.chosen[i] = .Some(found)
+
+    fn case(&mut self, _b: &Body, x: u32, blk: u32, s: &mut BitArena, st: usize) -> void:
+        match self.chosen[usize(x)]:
+            .Some(k) if k != blk => s.fill(st, 0)
+            _ => pass
+
+    fn tail(&mut self, b: &Body, blk: u32, s: &mut BitArena, st: usize) -> void:
+        w := b.b[usize(blk)]
+        if s.word(st, 0) != 0 && w != NONE:
+            self.give(b, blk, w)
+
+    fn stmt(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
+        i := usize(x)
+        self.visits += 1
+        if s.word(st, 0) == 0:
+            return
+        tag := b.tags[i]
+        if (tag == READ || tag == CALL) && self.pointer(b, i):
+            self.reads[i] = x
+        else if tag == READ:
+            self.reads[i] = self.read(b, i, s, st).unwrap_or(NONE)
+        else if tag == NEW_STRUCT || tag == NEW_VARIANT || tag == NEW_TUPLE:
+            self.reads[i] = x
+        else if tag == COERCE && b.same_value_coercion(i):
+            self.reads[i] = self.word(b.a[i])
+        else if tag == BREAK && b.b[i] != NONE:
+            self.give(b, b.label_inst[usize(b.a[i])], b.b[i])
+        else if tag == PRIM || tag == INTRINSIC:
+            self.bits[i] = self.calc(b, i)
+            if self.bits[i].is_some():
+                self.reads[i] = x
+        else if tag == STORE:
+            self.store(b, s, st, b.a[i], b.b[i])
+        else:
+            self.reads[i] = NONE
+
+# Whether the walk takes `b`: one sub-body with no loop or cleanup suite,
+# that writes at most `MAX_PLACES` members of its locals. The bound comes
+# before `FieldStores` lists each local's members.
+fn walkable(b: &Body) -> bool:
+    if b.sub_root.len() != 1:
+        return false
+    let mut writes: Set[(u32, u32)] = Set::new()
+    for i in 0..b.len():
+        tag := b.tags[i]
+        if tag == LOOP || (tag == SCOPE && b.b[i] != NONE && b.record_len(b.b[i]) != 0):
+            return false
+        if tag != STORE:
+            continue
+        p := view(b, b.a[i])
+        let .Some(l) = p.local() else:
+            continue
+        if p.whole():
+            continue
+        match step(b.extra[p.from]):
+            .Field(f) =>
+                writes.insert((l, f))
+                if writes.len() > MAX_PLACES:
+                    return false
+            _ => pass
+    true
+
+## Folds what `b` computes from its locals' members, and with `facts` from
+## its fact lists; the instructions walked. One acyclic pass: at most
+## `MAX_PLACES` words cross an edge, each constructor projection has at
+## most two steps, and each string's bytes are hashed once. A body with a
+## loop or a cleanup suite is left alone.
+pub fn fold(cx: &mut FactCx, b: &mut Body, facts: bool) -> usize:
+    if !walkable(b):
+        return 0
+    let mut first: Map[string, usize] = {}
+    let mut text: List[usize] = []
+    for k in 0..b.strings.len():
+        match first.get(&b.strings[k]).copied():
+            .Some(at) => text.push(at)
+            .None =>
+                first[b.strings[k]] = k
+                text.push(k)
+    topo := topology(b)
+    let mut origins = origins_for_local_folding()
+    let mut inputs: List[Origin] = []
+    if facts:
+        inputs = prove(cx, &mut origins, b)
+    n := b.len()
+    let mut walk = Walk {
+        cx,
+        facts,
+        inputs,
+        origins,
+        pointers: List::filled(n, .None),
+        tags: List::filled(n, .None),
+        reads: List::filled(n, NONE),
+        fields: field_stores_with(b, &topo, &nest(b, &topo)),
+        topo: &topo,
+        chosen: List::filled(n, .None),
+        joined: List::filled(n, false),
+        bits: List::filled(n, .None),
+        text,
+    }
+    for i in 0..n:
+        let key = walk.fields.field(i)
+        if key.is_none() && facts && b.tags[i] == READ:
+            match view(b, b.a[i]).local():
+                .Some(l) =>
+                    whole := usize(l)
+                    if (
+                        walk.fields.whole_unchanged(whole)
+                        && walk.fields.initializer(whole).is_none()
+                    ):
+                        key = .Some((l, NONE))
+                .None => pass
+        match key:
+            .Some(key) =>
+                if !walk.slots.contains_key(&key):
+                    walk.slots[key] = walk.slots.len()
+                    if walk.slots.len() > MAX_PLACES:
+                        return 0
+            .None => pass
+    if !walk.slots.is_empty() || facts:
+        let mut s = flow(64 * walk.slots.len())
+        st := s.arena.alloc()
+        s.arena.fill(st, code(NONE))
+        _ := forward(b, &topo, &mut s, &mut walk, b.sub_root[0], st)
+    # Only a known switch successor or a pure operation's answer. Every
+    # argument evaluation, call, store and drop stays for `local_only`,
+    # even one on a path the proof never visits.
+    visits := walk.visits
+    chosen := walk.chosen
+    bits := walk.bits
+    for i in 0..n:
+        match chosen[i]:
+            .Some(k) if b.tags[i] == SWITCH_TAG => b.b[i] = push_record(b, &[k])
+            _ => pass
+    for i in 0..n:
+        match bits[i]:
+            .Some(v) => answer(b, i, v)
+            .None => pass
+    visits

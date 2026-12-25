@@ -1,0 +1,151 @@
+## What collection gave, as text, a line per fact: what a recording holds
+## and a replay compares. A declaration is its path's hash, a type its
+## canonical digest, and a set or a map is in the order of those, so the
+## text names no run's numbers.
+##
+## Cost: one line per instance, target, table and row of the output, and a
+## sort of each set.
+use pkg.hash.xxh3.Hash128
+use pkg.mono.keys.{Canons, Sub, canons}
+use pkg.mono.program.{BoundaryCodecs, CallTarget, Collected, Target}
+use pkg.types.intern.{NONE, Paths}
+use pkg.types.pool.Pool
+
+struct Shower['a]:
+    pool: &'a Pool
+    paths: &'a Paths
+    canons: Canons
+
+fn bit(b: bool) -> string:
+    if b: "1" else: "0"
+
+fn maybe(key: Hash128?) -> string:
+    match key:
+        .Some(k) => k.hex()
+        .None => "-"
+
+fn number(id: u32) -> string:
+    if id == NONE: "-" else: "$id"
+
+impl['a] Shower['a]:
+    fn def(&self, d: u32) -> string:
+        if d == NONE: "-" else: self.paths.hash(d).hex()
+
+    fn ty(&mut self, t: u32) -> string:
+        self.canons.of(self.pool, self.paths, t).hex()
+
+    fn types(&mut self, list: u32) -> string:
+        [for t in self.pool.list_items(list) => self.ty(t)].join(",")
+
+    fn call(&mut self, c: &CallTarget) -> string:
+        kind := match &c.kind:
+            .Instance => "instance"
+            .Intrinsic(key) => "intrinsic:$key"
+            .Builtin(self_ty, op) =>
+                o := match op:
+                    .Some(o) => "$o"
+                    .None => "-"
+                "builtin:${self.ty(self_ty)}:$o"
+        "${c.key.hex()} ${self.def(c.item)} [${self.types(c.args)}] ${self.ty(c.ret)} $kind ${c.lends}"
+
+    fn calls(&mut self, list: &List[CallTarget]) -> string:
+        [for c in list => self.call(c)].join("; ")
+
+    fn target(&mut self, t: &Target) -> string:
+        match t:
+            .Call(c) => "call ${self.call(&c)}"
+            .CrossingNumber(c, n) => "crossing $n ${self.call(&c)}"
+            .Default(c, bracket, owned) => "default ${bit(bracket)} ${bit(owned)} ${self.call(&c)}"
+            .ConstDefault(bits) => "const $bits"
+            .VTable(id) => "table $id"
+            .Dyn => "dyn"
+            .Closure(key) => "closure ${key.hex()}"
+            .KnownClosure(key) => "known ${key.hex()}"
+            .Dead => "dead"
+
+    fn codecs(&mut self, c: &BoundaryCodecs) -> string:
+        let mut out = [
+            maybe(c.package_encode),
+            maybe(c.package_decode),
+            maybe(c.encode),
+            maybe(c.decode),
+            maybe(c.handle_ref),
+        ]
+        match &c.seq:
+            .Some(s) =>
+                out.push(
+                    "seq ${self.ty(s.elem)} (${self.calls(&s.span)}) (${self.calls(&s.build)})",
+                )
+            .None => pass
+        match &c.table:
+            .Some(m) =>
+                walk := if m.walk.is_empty():
+                    ""
+                else:
+                    "${self.ty(m.cursor)} ${self.ty(m.next)} ${self.calls(&m.walk)}"
+                types := "${self.ty(m.key)} ${self.ty(m.value)}"
+                out.push("map $types ($walk) (${self.calls(&m.build)})")
+            .None => pass
+        out.join(" ")
+
+## The lines of `out`.
+pub fn shown(out: &Collected, pool: &Pool, paths: &Paths) -> List[string]:
+    let mut s = Shower { pool, paths, canons: canons() }
+    let mut lines: List[string] = ["threads ${bit(out.threads)}"]
+    t := &out.table
+    for k in 0..t.len():
+        sub := match t.sub[k]:
+            .Body(n) => "$n"
+            .Adapter => "adapter"
+        lines.push("instance $k ${t.key[k].hex()} ${s.def(t.item[k])} $sub [${s.types(t.args[k])}]")
+        o := &t.origin[k]
+        node := number(o.node)
+        lines.push(
+            " base ${t.base[k]} args ${t.arg_depth[k]} closed ${t.closed_depth[k]}"
+            + " parent ${number(t.parent[k])}"
+            + " origin ${s.def(o.item)} ${bit(o.derived)} $node",
+        )
+        rep := maybe(out.callee_reps.get(k))
+        facts := maybe(out.slot_facts.get(k))
+        lines.push(" lent ${t.lent_of(u32(k))} rep $rep facts $facts")
+        let mut rows = [for (row, _) in &out.calls[k] => *row]
+        rows.sort()
+        for row in &rows:
+            target := out.calls[k][row]
+            lines.push(" %$row ${s.target(&target)}")
+    for v in &out.vtables:
+        parents := [for p in &v.parents => "$p"].join(",")
+        lines.push("vtable ${s.def(v.trait_)} ${v.digest.hex()} [$parents]")
+        for k in 0..v.slots.len():
+            recv := match v.recv.get(k):
+                .Some(.Payload) => "payload"
+                .Some(.ReadThrough) => "through"
+                .None => "-"
+            slot := match &v.slots[k]:
+                .Some(c) => s.call(&c)
+                .None => "-"
+            lines.push(" $recv $slot")
+    for key in &out.inits:
+        lines.push("init ${key.hex()}")
+    for key in &out.extra:
+        lines.push("extra ${key.hex()}")
+    for (name, one) in [("worker", out.worker), ("step", out.step)]:
+        match one:
+            .Some((d, key)) => lines.push("$name ${s.def(d)} ${key.hex()}")
+            .None => pass
+    let mut sorted: List[string] = []
+    for d in &out.data:
+        sorted.push("data ${s.def(*d)}")
+    for d in &out.host_traits:
+        sorted.push("host-trait ${s.def(*d)}")
+    for d in &out.dyn_methods:
+        sorted.push("dyn-method ${s.def(*d)}")
+    for ((d, u), c) in &out.host_defaults:
+        sorted.push("host-default ${s.def(d)} ${s.ty(u)} ${s.call(c)}")
+    for (u, key) in &out.drop_glue:
+        sorted.push("drop ${s.ty(*u)} ${key.hex()}")
+    for (u, c) in &out.boundary:
+        sorted.push("boundary ${s.ty(*u)} ${s.codecs(c)}")
+    sorted.sort()
+    lines.append(&mut sorted)
+    lines

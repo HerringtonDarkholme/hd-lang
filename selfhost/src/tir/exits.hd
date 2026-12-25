@@ -1,0 +1,93 @@
+## A body's cancel blocks and parameter ownership: ports of
+## `hd_tir::ir::Body::{cancel_block, cancel_releases, released_at,
+## param_owned}`.
+use std.collections.Set
+use pkg.tir.body.{Body, CONST_BIT, is_const}
+use pkg.tir.count.R_CANCELLED
+use pkg.tir.tag.{BLOCK, DROP, IF, INTRINSIC, I_PARAM_OWNED, READ, RELEASE, STORE}
+use pkg.tir.topo.{Topology, view}
+use pkg.types.intern.NONE
+
+## The block cancelling at suspension point `at` runs. One binary search.
+pub fn cancel_block(b: &Body, at: u32) -> u32?:
+    k := b.cancel.binary_search_by_key(&at, fn(r: &(u32, u32)) -> u32: r._0).ok()?
+    .Some(b.cancel[k]._1)
+
+## Each value a cancel block releases, as (point, value).
+pub fn cancel_releases(b: &Body) -> List[(u32, u32)]:
+    let mut out: List[(u32, u32)] = []
+    let mut values: List[u32] = []
+    for (at, blk) in &b.cancel:
+        values.clear()
+        released_by(b, blk, &mut values)
+        for v in &values:
+            out.push((at, *v))
+    out
+
+## The values cancelling at point `at` releases. Cost: the statements of
+## its cancel block and of the guards in it.
+pub fn released_at(b: &Body, at: u32) -> List[u32]:
+    let mut out: List[u32] = []
+    match cancel_block(b, at):
+        .Some(blk) => released_by(b, blk, &mut out)
+        .None => pass
+    out
+
+# The values cancel block `blk` releases, onto `out`.
+fn released_by(b: &Body, blk: u32, out: &mut List[u32]) -> void:
+    if b.tags.get(usize(blk)) != .Some(BLOCK):
+        return
+    let mut stack: List[(u32, bool)] = [(blk, true)]
+    while true:
+        let .Some((at, top)) = stack.pop() else:
+            return
+        for s in &b.record(b.a[usize(at)]):
+            i := usize(*s)
+            tag := b.tags[i]
+            if tag == RELEASE && top:
+                out.push(b.a[i])
+            else if tag == DROP && !top && b.b[i] == R_CANCELLED:
+                match view(b, b.a[i]).value():
+                    .Some(v) => out.push(v)
+                    .None => pass
+            else if tag == IF:
+                for x in &b.record(b.b[i]):
+                    if *x != NONE:
+                        stack.push((*x, false))
+
+## The parameter local whose ownership value `v` is, if it is one.
+pub fn param_owned(b: &Body, v: u32) -> u32?:
+    if is_const(v) || b.tags.get(usize(v)) != .Some(INTRINSIC) || b.a[usize(v)] != I_PARAM_OWNED:
+        return .None
+    k := b.at(usize(b.b[usize(v)]) + 1)? & ~CONST_BIT
+    let (_, bits) = b.consts.get(usize(k))?
+    if bits > 0xFFFFFFFF: .None else: .Some(u32(bits))
+
+## Each flag local a parameter's ownership starts, as (place word,
+## parameter): a `Store` of its `ParamOwned`. One pass over the body.
+pub fn param_flag_starts(b: &Body) -> Set[(u32, u32)]:
+    let mut out: Set[(u32, u32)] = Set::new()
+    for i in 0..b.len():
+        if b.tags[i] == STORE:
+            match param_owned(b, b.b[i]):
+                .Some(l) => _ := out.insert((b.a[i], l))
+                .None => pass
+    out
+
+## Whether statement `i` runs only where this instance owns parameter `l`:
+## an `If` around it tests `ParamOwned` of `l`, or a flag local that
+## `starts` ([`param_flag_starts`]) says begins as it. Cost: one step per
+## enclosing block.
+pub fn owned_guard(b: &Body, topo: &Topology, i: usize, l: u32, starts: &Set[(u32, u32)]) -> bool:
+    let blk = topo.blk[i]
+    while blk != NONE:
+        at := topo.owner[usize(blk)]
+        if at == NONE:
+            return false
+        c := b.a[usize(at)]
+        if b.tags[usize(at)] == IF && !is_const(c):
+            flag := b.tags[usize(c)] == READ && starts.contains(&(b.a[usize(c)], l))
+            if flag || param_owned(b, c) == .Some(l):
+                return true
+        blk = topo.blk[usize(at)]
+    false

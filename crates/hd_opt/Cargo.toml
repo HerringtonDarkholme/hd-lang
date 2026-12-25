@@ -8,6 +8,10 @@ repository.workspace = true
 include.workspace = true
 description = "The pass manager: pass declarations, body-unit passes, pipelines as data, and the pipeline hash (hd compiler internals, no stable API; install `hd-lang`)"
 
+[features]
+# The recording of the inliner (`inline::tape`).
+test-utils = ["hd_tir/test-utils"]
+
 [dependencies]
 hd_base = { workspace = true }
 hd_mono = { workspace = true }

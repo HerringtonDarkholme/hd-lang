@@ -1,0 +1,350 @@
+## The coinductive flag methods (`annot.bound.recursive.flag`): a port of
+## that part of `hd_opt::whole`. A flag method takes no parameters and gives
+## a `bool`; a call of one made while the same instance evaluates reads
+## `true`. This solves the flags whose value does not depend on which one
+## the program asks first.
+use std.ops.FnMut
+use pkg.mono.env.ProgramEnv
+use pkg.mono.rows.has_row_params
+use pkg.resolve.scc.{components, is_cycle}
+use pkg.tir.body.word
+use pkg.tir.topo.csr
+use pkg.types.pool.{BOOL, Pool}
+
+## Whether `item` at `args` is a flag method: a method with no parameters,
+## a `bool` result, no requirement row, and no suspension.
+pub fn is_flag_method(pool: *mut Pool, env: *dyn ProgramEnv, item: u32, args: u32) -> bool:
+    if env.parent(item).is_none():
+        return false
+    match env.params(item):
+        .Some(own) if own.is_empty() => pass
+        _ => return false
+    if env.ret(item) != .Some(u32(BOOL)) || env.suspends(item) || has_row_params(env, item):
+        return false
+    env.row_keys(pool, item, args).is_empty()
+
+## The flags of `0..n` on a cycle of `edges`, where node `n` stands for
+## every dynamic call and reaches each flag, so a flag that may reach
+## itself through one is on a cycle too. Cost: one Tarjan walk, linear in
+## nodes and edges.
+pub fn coinductive_cycles(flag: &List[bool], edges: &List[List[usize]]) -> List[bool]:
+    n := flag.len()
+    let mut graph = edges.clone()
+    graph.push([for i in 0..n if flag[i] => i])
+    let mut cyclic: List[bool] = List::filled(n, false)
+    for members in &components(&graph):
+        if !is_cycle(&graph, members):
+            continue
+        for m in members:
+            if *m < n:
+                cyclic[*m] = flag[*m]
+    cyclic
+
+## The flags' values, `.None` where one stays a call whose re-entry the
+## backend answers at run time, and how many evaluations that took.
+pub struct Solution:
+    pub values: List[bool?]
+    pub evaluations: usize
+
+## Solves the flags of a call graph. Node `i` calls
+## `callees[from[i]..from[i + 1]]`, and `local[i]` says whether it has no
+## effect a caller sees, those calls aside. `eval(i, seeds)` gives node
+## `i`'s value where a call of node `j` returns `seeds[j]`, `.None` meaning
+## any value, when that decides it.
+##
+## The run-time rule is co-SLD resolution's (Simon, Gupta et al., ICLP
+## 2006). A folded value must be what the rule gives in every context, so
+## each component, callees first, is solved in two passes, in each of which
+## a member changes once:
+##
+## 1. The greatest set of members that evaluate to `true` when the set
+##    reads `true` and every other member is unknown.
+## 2. Each other member that its own re-entry reading `true`, the set and
+##    the members already settled decide is settled to that value.
+##
+## A member neither pass decides keeps its run-time flag, and so does every
+## member whose value depends on it. One with an effect, or that calls one,
+## never folds.
+##
+## Cost: two linear walks and at most `2 * (n + e)` evaluations. `seeds` is
+## kept in place, so an evaluation costs its own body.
+pub fn solve_flags(
+    from: &List[u32],
+    callees: &List[u32],
+    local: &List[bool],
+    mut eval: impl FnMut(usize, &List[bool?]) -> bool?,
+) -> Solution:
+    n := local.len()
+    let mut graph: List[List[usize]] = List::with_capacity(n)
+    let mut reversed: List[(u32, u32)] = List::with_capacity(callees.len())
+    for i in 0..n:
+        let mut row: List[usize] = []
+        for k in usize(from[i])..usize(from[i + 1]):
+            row.push(usize(callees[k]))
+            reversed.push((callees[k], word(i)))
+        graph.push(row)
+    let (at, callers) = csr(n, &reversed)
+    # The effects spread to every caller.
+    let mut pure = local.clone()
+    let mut spread = [for i in 0..n if !pure[i] => i]
+    while true:
+        let .Some(j) = spread.pop() else:
+            break
+        for k in usize(at[j])..usize(at[j + 1]):
+            i := usize(callers[k])
+            if pure[i]:
+                pure[i] = false
+                spread.push(i)
+    groups := components(&graph)
+    let mut group_of: List[usize] = List::filled(n, 0)
+    for c in 0..groups.len():
+        for m in &groups[c]:
+            group_of[*m] = c
+    # What a call of each node reads: a finished component's value, `true`
+    # for the set, and what is settled so far.
+    let mut seeds: List[bool?] = List::filled(n, .None)
+    let mut in_set: List[bool] = List::filled(n, false)
+    let evaluations: usize = 0
+    for c in 0..groups.len():
+        let mut list: List[usize] = []
+        for m in &groups[c]:
+            if pure[*m]:
+                in_set[*m] = true
+                seeds[*m] = .Some(true)
+                list.push(*m)
+        while true:
+            let .Some(x) = list.pop() else:
+                break
+            if !in_set[x]:
+                continue
+            evaluations += 1
+            if eval(x, &seeds) == .Some(true):
+                continue
+            in_set[x] = false
+            seeds[x] = .None
+            for k in usize(at[x])..usize(at[x + 1]):
+                i := usize(callers[k])
+                if group_of[i] == c && in_set[i]:
+                    list.push(i)
+        for m in &groups[c]:
+            if pure[*m] && !in_set[*m]:
+                list.push(*m)
+        while true:
+            let .Some(x) = list.pop() else:
+                break
+            if seeds[x].is_some():
+                continue
+            evaluations += 1
+            # Its own re-entry reads `true`.
+            seeds[x] = .Some(true)
+            value := eval(x, &seeds)
+            seeds[x] = value
+            if value.is_none():
+                continue
+            for k in usize(at[x])..usize(at[x + 1]):
+                i := usize(callers[k])
+                if group_of[i] == c && pure[i] && seeds[i].is_none():
+                    list.push(i)
+    Solution { values: seeds, evaluations }
+
+## Marks in `waits` every node that reaches a waiting one: `edges` lead
+## from a callee to its caller. The edges followed. Cost: linear in nodes
+## and edges, each followed at most once.
+pub fn propagate_waits(waits: &mut List[bool], edges: &List[(u32, u32)]) -> usize:
+    let (at, callers) = csr(waits.len(), edges)
+    let mut stack: List[usize] = []
+    for i in 0..waits.len():
+        if waits[i]:
+            stack.push(i)
+    let followed: usize = 0
+    while true:
+        let .Some(j) = stack.pop() else:
+            break
+        for k in usize(at[j])..usize(at[j + 1]):
+            followed += 1
+            caller := usize(callers[k])
+            if !waits[caller]:
+                waits[caller] = true
+                stack.push(caller)
+    followed
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    # A flag body in postfix order: constants, calls of other flags, `!`,
+    # `&&` and `||`.
+    @derive(Clone)
+    enum Op:
+        Is(yes: bool)
+        Ask(j: usize)
+        Not
+        And
+        Or
+
+    # Kleene's strong three-valued reading.
+    fn evaluate(ops: &List[Op], seeds: &List[bool?]) -> bool?:
+        let mut stack: List[bool?] = []
+        for op in ops:
+            match *op:
+                .Is(yes) => stack.push(.Some(yes))
+                .Ask(j) => stack.push(seeds[j])
+                .Not =>
+                    a := stack.pop().expect("an operand")
+                    stack.push(a.map(fn(v): !v))
+                .And => join(&mut stack, false)
+                .Or => join(&mut stack, true)
+        stack.pop().expect("a value")
+
+    # `decides` alone settles the join, and so do two known values.
+    fn join(stack: &mut List[bool?], decides: bool) -> void:
+        b := stack.pop().expect("an operand")
+        a := stack.pop().expect("an operand")
+        if a == .Some(decides) || b == .Some(decides):
+            stack.push(.Some(decides))
+        else if a.is_some() && b.is_some():
+            stack.push(.Some(!decides))
+        else:
+            stack.push(.None)
+
+    # The run-time answer: a call of a flag on `active`, a bit set, reads
+    # `true`; any other evaluates its body with itself active.
+    fn answer(bodies: &List[List[Op]], x: usize, active: u32) -> bool:
+        let mut seeds: List[bool?] = List::filled(bodies.len(), .None)
+        now := active | (1u32 << u32(x))
+        for op in &bodies[x]:
+            match *op:
+                .Ask(j) =>
+                    if seeds[j].is_none():
+                        on := now & (1u32 << u32(j)) != 0
+                        seeds[j] = .Some(on || answer(bodies, j, now))
+                _ => pass
+        evaluate(&bodies[x], &seeds).expect("every call is answered")
+
+    fn solve(bodies: &List[List[Op]]) -> Solution:
+        let mut from: List[u32] = [0]
+        let mut callees: List[u32] = []
+        for body in bodies:
+            let mut out: List[u32] = []
+            for op in body:
+                match *op:
+                    .Ask(j) =>
+                        if !out.contains(&word(j)):
+                            out.push(word(j))
+                    _ => pass
+            for j in &out:
+                callees.push(*j)
+            from.push(word(callees.len()))
+        local := List::filled(bodies.len(), true)
+        solve_flags(&from, &callees, &local, fn(i, seeds): evaluate(&bodies[i], seeds))
+
+    struct Random:
+        state: u64
+
+    impl Random:
+        fn below(&mut self, m: u64) -> u64:
+            self.state = self.state ^ (self.state << 13)
+            self.state = self.state ^ (self.state >> 7)
+            self.state = self.state ^ (self.state << 17)
+            self.state % m
+
+        # A random body over `n` flags, `depth` operators deep.
+        fn body(&mut self, n: u64, depth: usize, out: &mut List[Op]) -> void:
+            k := self.below(if depth == 0: 2 else: 6)
+            if k == 0:
+                out.push(.Is(self.below(4) != 0))
+            else if k == 1:
+                out.push(.Ask(usize(self.below(n))))
+            else if k == 2:
+                self.body(n, depth - 1, out)
+                out.push(.Not)
+            else:
+                self.body(n, depth - 1, out)
+                self.body(n, depth - 1, out)
+                out.push(if k == 3: .And else: .Or)
+
+    it("keeps every flag's run-time answer over random systems"):
+        let mut random = Random { state: 0x9E37_79B9_7F4A_7C15 }
+        let folded: usize = 0
+        let kept: usize = 0
+        for _ in 0..2000:
+            n := usize(1 + random.below(5))
+            let mut bodies: List[List[Op]] = []
+            for _ in 0..n:
+                let mut out: List[Op] = []
+                random.body(u64(n), 3, &mut out)
+                bodies.push(out)
+            values := solve(&bodies).values
+            let mut release = bodies.clone()
+            for x in 0..n:
+                match values[x]:
+                    .Some(v) =>
+                        folded += 1
+                        release[x] = [.Is(v)]
+                    .None => kept += 1
+            for x in 0..n:
+                assert_equal(answer(&bodies, x, 0), answer(&release, x, 0))
+        assert(folded > kept)
+
+    it("settles the rule's cases"):
+        let itself: List[List[Op]] = [[.Ask(0), .Not]]
+        assert_equal(solve(&itself).values, [.Some(false)])
+        # Two that negate each other answer by which is asked first.
+        let other: List[List[Op]] = [[.Ask(1), .Not], [.Ask(0), .Not]]
+        assert_equal(solve(&other).values, [.None, .None])
+        let cycle: List[List[Op]] = [
+            [.Ask(1), .Is(true), .And],
+            [.Ask(0), .Ask(2), .Or],
+            [.Is(true), .Ask(2), .And],
+        ]
+        assert_equal(solve(&cycle).values, [.Some(true), .Some(true), .Some(true)])
+        let falls: List[List[Op]] = [
+            [.Ask(1), .Ask(2), .And],
+            [.Ask(0), .Ask(2), .And],
+            [.Is(false)],
+        ]
+        assert_equal(solve(&falls).values, [.Some(false), .Some(false), .Some(false)])
+
+    # 20 layers of 1,000 flags, each the `&&` of two of the next layer, the
+    # last calling back to the first.
+    fn layered(all: bool) -> Solution:
+        let width: usize = 1000
+        n := 20 * width
+        let mut bodies: List[List[Op]] = []
+        for i in 0..n:
+            layer := (i / width + 1) % 20 * width
+            let mut ops: List[Op] = [.Ask(layer + i % width), .Ask(layer + (i + 1) % width), .And]
+            if i == 0 && !all:
+                ops.push(.Is(false))
+                ops.push(.And)
+            bodies.push(ops)
+        solve(&bodies)
+
+    it("solves 20,000 flags in linear work"):
+        regular := layered(true)
+        for v in &regular.values:
+            assert(*v == .Some(true))
+        assert_equal(regular.evaluations, 20_000)
+        falls := layered(false)
+        for v in &falls.values:
+            assert(*v == .Some(false))
+        assert(falls.evaluations <= 2 * (20_000 + 40_000), reason="${falls.evaluations}")
+
+    it("finds the flags on a cycle and only those"):
+        # 0 calls itself; 1 and 2 each other; 3 and 4, no flag, each other;
+        # 5 calls 1; 6 makes a dynamic call; 7, no flag, calls itself.
+        flag := [true, true, true, true, false, true, true, false]
+        let edges: List[List[usize]] = [[0], [2], [1], [4], [3], [1], [8], [7]]
+        assert_equal(
+            coinductive_cycles(&flag, &edges),
+            [true, true, true, true, false, false, true, false],
+        )
+
+    it("follows each edge once to spread a wait"):
+        let n: u32 = 20_000
+        edges := [for i in 0..n => (i, (i + 1000) % n)]
+        let mut waits: List[bool] = List::filled(usize(n), false)
+        assert_equal(propagate_waits(&mut waits, &edges), 0)
+        for i in 0usize..1000:
+            waits[i] = true
+        assert_equal(propagate_waits(&mut waits, &edges), usize(n))
+        assert(!waits.contains(&false))

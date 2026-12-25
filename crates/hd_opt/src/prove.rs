@@ -27,6 +27,7 @@ use hd_tir::ir::{
     Body, Callee, Coercion, LocalStores, NONE, Nest, PrimOp, Proj, ReadMode, Ref, Step, Tag,
     Topology, loan_word, local_flags,
 };
+use hd_tir::replay::{Names, PlaceAt, Rec};
 use hd_types::{Prim, Ty};
 
 mod clamp;
@@ -43,6 +44,11 @@ mod vectors;
 /// The type and call facts the proofs read, which the backend's layout
 /// decides: the driver answers them from `hd_layout` and the call record.
 pub trait Cx {
+    /// The run's tables, by which a recording names its ids
+    /// (`hd_tir::replay`); `None` records nothing.
+    fn names(&self) -> Option<Names<'_>> {
+        None
+    }
     /// The build's Wasm target: the width of `usize`, which bounds what a
     /// proof may assume of one (`types.usize.behavior`).
     fn target(&self) -> hd_base::WasmTarget;
@@ -107,6 +113,55 @@ pub trait Cx {
     }
 }
 
+/// `cx`, its answers recorded by `rec`.
+struct Asked<'a, 'p> {
+    cx: &'a dyn Cx,
+    rec: &'a Rec<'p>,
+}
+
+macro_rules! asks {
+    ($($name:ident($($arg:ident: $ty:ty),*) -> $ret:ty;)*) => {$(
+        fn $name(&self, $($arg: $ty),*) -> $ret {
+            (self.rec).ask(stringify!($name), ($($arg,)*), || self.cx.$name($($arg),*))
+        }
+    )*};
+}
+
+// A question left to its default would answer otherwise than `cx` does.
+#[deny(clippy::missing_trait_methods)]
+impl Cx for Asked<'_, '_> {
+    asks! {
+        tracked(t: Ty) -> bool;
+        release_effect(t: Ty) -> bool;
+        load_name() -> hd_base::Symbol;
+        tuple(t: Ty) -> bool;
+        ref_target(t: Ty) -> Option<(Ty, bool)>;
+        field(t: Ty, k: u32) -> Option<Ty>;
+        intrinsic(callee: &Callee) -> Option<String>;
+        shared_ref(t: Ty) -> bool;
+        mutable_ref(t: Ty) -> bool;
+        call_writes(callee: &Callee) -> bool;
+        vector_lanes(t: Ty) -> Option<u32>;
+        field_max(t: Ty, k: u32) -> Option<u64>;
+    }
+    fn names(&self) -> Option<Names<'_>> {
+        self.cx.names()
+    }
+    fn target(&self) -> hd_base::WasmTarget {
+        self.cx.target()
+    }
+    fn room_pointer(&self, b: &Body, word: u32) -> bool {
+        (self.rec).ask("room_pointer", PlaceAt(b, word), || {
+            self.cx.room_pointer(b, word)
+        })
+    }
+    // The profile and the body's item decide it, neither of which a proof
+    // changes.
+    fn checked_arithmetic(&self, b: &Body) -> bool {
+        (self.rec).ask("checked_arithmetic", (), || self.cx.checked_arithmetic(b))
+    }
+}
+
 /// Clears the bounds check of each access `b` proves in range.
 /// `release` enables the release-only proofs. A sub-body with an await point is
 /// left alone: a resume enters its blocks in the middle, where the
@@ -117,6 +172,22 @@ pub trait Cx {
 /// # Errors
 /// The splice of the header statements failing, a malformed body.
 pub fn run(b: &mut Body, cx: &dyn Cx, release: bool) -> Result<(), String> {
+    hd_tir::replay::pass(
+        || cx.names(),
+        "prove",
+        b,
+        |b, rec| {
+            rec.given("release", release);
+            if rec.on() {
+                clear_checks(b, &Asked { cx, rec }, release)
+            } else {
+                clear_checks(b, cx, release)
+            }
+        },
+    )
+}
+
+fn clear_checks(b: &mut Body, cx: &dyn Cx, release: bool) -> Result<(), String> {
     let mut proven = Vec::new();
     let (divides, sums) = if release {
         signs::census(b)

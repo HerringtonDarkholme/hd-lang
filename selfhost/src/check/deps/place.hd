@@ -1,0 +1,207 @@
+## Where the storage of each place of a body starts and the steps to it, and
+## the loan that each instruction may take of it: a port of the path half of
+## `dep_results/constraints/exclusive.rs`.
+##
+## Rust hd walks from a place through the reads it starts from each time it
+## asks. Here each step is interned, as rustc's `MovePathLookup` does it, and
+## one pass gives every read its path from its source's, so a chain of reads
+## costs its length once.
+use pkg.resolve.src.Src
+use pkg.syntax.kind.{BINDING_PATTERN, DATA_PATTERN_FIELD, NAMED_PATTERN, REF_EXPR}
+use pkg.tir.body.{BARE_LOCAL, Body, PROJ_DEREF, PROJ_FIELD, PROJ_KIND, is_const}
+use pkg.tir.tag.{COERCE, READ, REF, STORE}
+use pkg.tir.topo.view
+use pkg.types.intern.NONE
+use pkg.types.pool.Pool
+
+## A binding's storage and the steps from it: a local, or a top-level
+## binding's definition with [`BARE_LOCAL`]; the steps' number in the table.
+pub type Path = (u32, u32)
+
+## The path of what has none.
+pub let NOWHERE: Path = (NONE, 0)
+
+# A step below a path: its parent, its projection word and its length.
+struct Node:
+    parent: u32
+    step: u32
+    depth: u32
+
+pub struct Places:
+    edges: Map[(u32, u32), u32] = {}
+    nodes: List[Node] = [Node { parent: 0, step: 0, depth: 0 }]
+    ## The path of the place each read, reference and store names, and of the
+    ## place that a conversion of a read keeps.
+    pub at: List[Path] = []
+    ## The path each instruction's loan is of, if it may take one.
+    pub loan: List[Path] = []
+
+pub fn is_mut(pool: &Pool, t: u32) -> bool:
+    match pool.get(t):
+        .Ref(_, mutable, _) => mutable
+        _ => false
+
+pub fn is_mut_local(pool: &Pool, t: u32) -> bool:
+    match pool.get(t):
+        .Ref(_, mutable, counted) => mutable && !counted
+        _ => false
+
+pub fn is_counted(pool: &Pool, t: u32) -> bool:
+    match pool.get(t):
+        .Ref(_, _, counted) => counted
+        _ => false
+
+pub fn is_uncounted(pool: &Pool, t: u32) -> bool:
+    match pool.get(t):
+        .Ref(_, _, counted) => !counted
+        _ => false
+
+# Whether two steps from one place reach separate storage: two fields.
+fn separates(a: u32, b: u32) -> bool:
+    a != b && a & PROJ_KIND == PROJ_FIELD && b & PROJ_KIND == PROJ_FIELD
+
+impl Places:
+    ## One pass over the instructions and their places' steps.
+    pub fn new(b: &Body, pool: &Pool) -> Places:
+        let mut p = Places {}
+        for i in 0..b.len():
+            tag := b.tags[i]
+            let at = NOWHERE
+            let loan = NOWHERE
+            excl := is_mut(pool, b.ty[i])
+            if tag == READ || tag == REF || tag == STORE:
+                at = p.place(b, b.a[i])
+                if tag == REF:
+                    loan = at
+                else if tag == READ && (excl || is_counted(pool, b.ty[i])):
+                    loan = p.deref(at)
+            else if tag == COERCE && b.row_adaptation(i).is_none() && !is_const(b.a[i]):
+                v := usize(b.a[i])
+                if b.tags[v] == READ || b.tags[v] == COERCE:
+                    at = p.at[v]
+                if (
+                    !excl
+                    && b.same_value_coercion(i)
+                    && b.tags[v] == READ
+                    && (is_mut(pool, b.ty[v]) || is_counted(pool, b.ty[v]))
+                ):
+                    loan = p.deref(at)
+            p.at.push(at)
+            p.loan.push(loan)
+        p
+
+    fn push(&mut self, parent: u32, step: u32) -> u32:
+        match self.edges.get(&(parent, step)):
+            .Some(id) => return *id
+            .None => pass
+        id := u32(self.nodes.len())
+        self.nodes.push(Node { parent, step, depth: self.nodes[usize(parent)].depth + 1 })
+        self.edges[(parent, step)] = id
+        id
+
+    fn deref(&mut self, at: Path) -> Path:
+        let (root, path) = at
+        if root == NONE: NOWHERE else: (root, self.push(path, PROJ_DEREF))
+
+    fn place(&mut self, b: &Body, word: u32) -> Path:
+        p := view(b, word)
+        let (root, start) = match p.root:
+            .Local(l) => (l, 0u32)
+            .Global(d, _) => (d | BARE_LOCAL, 0u32)
+            .Value(v) if b.tags[usize(v)] == READ || b.tags[usize(v)] == COERCE => self.at[usize(v)]
+            _ => NOWHERE
+        if root == NONE:
+            return NOWHERE
+        let path = start
+        for k in p.from..p.to:
+            path = self.push(path, b.extra[k])
+        (root, path)
+
+    fn cut(&self, from: u32, depth: u32) -> u32:
+        let id = from
+        while self.nodes[usize(id)].depth > depth:
+            id = self.nodes[usize(id)].parent
+        id
+
+    ## Whether the two paths may share storage: from one root, neither goes
+    ## to another field than the other (`spec_overlap`).
+    pub fn overlap(&self, x: Path, y: Path) -> bool:
+        let (rx, px) = x
+        let (ry, py) = y
+        if rx != ry || rx == NONE:
+            return false
+        dx := self.nodes[usize(px)].depth
+        dy := self.nodes[usize(py)].depth
+        common := if dx < dy: dx else: dy
+        let a = self.cut(px, common)
+        let c = self.cut(py, common)
+        while a != c:
+            m := &self.nodes[usize(a)]
+            n := &self.nodes[usize(c)]
+            if separates(m.step, n.step):
+                return false
+            a = m.parent
+            c = n.parent
+        true
+
+    ## The path of `steps` from `at`.
+    pub fn below(&mut self, at: Path, steps: &List[u32]) -> Path:
+        let (root, path) = at
+        if root == NONE:
+            return NOWHERE
+        let to = path
+        for s in steps:
+            to = self.push(to, *s)
+        (root, to)
+
+    ## Whether `x` is `outer` or a part of it.
+    pub fn inside(&self, x: Path, outer: Path) -> bool:
+        x._0 == outer._0 && self.cut(x._1, self.nodes[usize(outer._1)].depth) == outer._1
+
+    ## Whether the path is one dereference of its root.
+    pub fn is_one_deref(&self, x: Path) -> bool:
+        n := &self.nodes[usize(x._1)]
+        n.depth == 1 && n.step == PROJ_DEREF
+
+    ## Whether the path's first step is a dereference.
+    pub fn starts_deref(&self, x: Path) -> bool:
+        self.nodes[usize(self.cut(x._1, 1))].step == PROJ_DEREF
+
+    ## Whether `Ref` `i` is one the source or a pattern writes, whose loan
+    ## the conflict check follows (`ref.excl.shared`).
+    pub fn is_site(&self, b: &Body, pool: &Pool, src: &Src, i: usize) -> bool:
+        if b.tags[i] != REF || b.syn[i] == NONE || self.loan[i]._0 == NONE:
+            return false
+        kind := src.kind(usize(b.syn[i]))
+        (
+            kind == REF_EXPR
+            || kind == BINDING_PATTERN
+            || kind == NAMED_PATTERN
+            || kind == DATA_PATTERN_FIELD
+            || from_counted(b, pool, i)
+        )
+
+    ## Whether instruction `i` passes a `&mut` on for a while: a read that is
+    ## one of `reborrows`, or a conversion of a read.
+    pub fn is_reborrow(&self, b: &Body, pool: &Pool, reborrowed: bool, i: usize) -> bool:
+        if self.loan[i]._0 == NONE:
+            return false
+        if b.tags[i] == READ:
+            return reborrowed
+        if b.tags[i] != COERCE || b.row_adaptation(i).is_some() || is_const(b.a[i]):
+            return false
+        v := usize(b.a[i])
+        b.tags[v] == READ && is_mut_local(pool, b.ty[v])
+
+# Whether `Ref` `i` is `&*p` of a pointer value `p`.
+fn from_counted(b: &Body, pool: &Pool, i: usize) -> bool:
+    p := view(b, b.a[i])
+    match p.root:
+        .Value(v) =>
+            (
+                p.to - p.from == 1
+                && b.extra[p.from] == PROJ_DEREF
+                && is_counted(pool, b.ty[usize(v)])
+                && is_uncounted(pool, b.ty[i])
+            )
+        _ => false

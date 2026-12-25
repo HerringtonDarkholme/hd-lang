@@ -1,0 +1,170 @@
+## Tests of [`pkg.inline.driver`] over small programs of `i32` functions
+## held in a table. Every body the inliner gives is verified.
+use std.testing.{assert, assert_equal}
+use pkg.inline.driver.{Inliner, inliner}
+use pkg.inline.fake.{Fake, NO_HASH}
+use pkg.inline.policy.{Policy, Priced}
+use pkg.inline.price.EachRow
+use pkg.inline.program.{Hashed, Hint, Signature}
+use pkg.tir.body.{Body, KIND_FN, L_PARAM, READ_COPY}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.tag.{CALL, P_ADD}
+use pkg.tir.verify.verify_checked
+use pkg.types.intern.NONE
+use pkg.types.pool.{EMPTY_LIST, I32, new_pool, Pool}
+
+let INT: u32 = u32(I32)
+
+# `fn def(p): p` with `adds` of 1, then a call of each of `calls` in turn on
+# the value so far.
+fn chain(def: u32, adds: usize, calls: &List[u32]) -> Body:
+    let mut b = builder(def, KIND_FN)
+    root := b.open_block()
+    p := b.local(INT, NONE, L_PARAM, NONE)
+    one := b.const_value(INT, 1)
+    let v = b.get(p, READ_COPY, INT, NONE)
+    for _ in 0..adds:
+        v = b.prim(P_ADD, &[v, one], INT, NONE)
+    for f in calls:
+        v = b.call(&.Item(*f, EMPTY_LIST), &[v], &.None, INT, NONE)
+    done := b.close_block(root, v, INT, NONE)
+    match b.finish(done, &[], &[]):
+        .Ok(body) => body
+        .Err(_) => panic("a malformed body")
+
+fn define(world: &mut Fake, def: u32, body: Body) -> void:
+    world.bodies[def] = box(Hashed { body, hash: NO_HASH })
+    world.results[def] = INT
+    world.signatures[def] = Signature { params: [INT], suspends: false, row: false }
+
+fn inliner_of(world: Fake) -> Inliner[EachRow]:
+    shared := box(world)
+    inliner(Policy { env: shared, passes: shared, rows: Priced { cost: EachRow {} } })
+
+# The body of function `def` with its calls copied.
+fn inlined(work: &mut Inliner[EachRow], def: u32) -> Body:
+    let pool: *mut Pool = box(new_pool())
+    let mut b = work.policy.env.checked_body(def).expect("a function").body.clone()
+    _ := work.inline_calls(pool, &mut b, EMPTY_LIST, NO_HASH)
+    # A copy's rows keep their callee's anchors, which the verifier takes
+    # only after the ownership passes.
+    let mut plain = b.clone()
+    plain.anchors.clear()
+    for e in &verify_checked(&plain):
+        panic(debug(e))
+    b
+
+# The functions `b` calls, in order.
+fn called(b: &Body) -> List[u32]:
+    let mut out: List[u32] = []
+    for i in 0..b.len():
+        if b.tags[i] == CALL:
+            match b.callee(i):
+                .Some(.Item(def, _)) => out.push(def)
+                _ => pass
+    out
+
+tests:
+    it("copies a small function's calls bottom-up"):
+        let mut world = Fake {}
+        define(&mut world, 1, chain(1, 0, &[2, 3]))
+        define(&mut world, 2, chain(2, 2, &[3]))
+        define(&mut world, 3, chain(3, 2, &[]))
+        let mut work = inliner_of(world)
+        assert_equal(called(&inlined(&mut work, 1)), [])
+        # Function 3 is made once for both of its callers.
+        assert_equal(work.work.preparations, 2)
+
+    it("keeps a call of a function too large for its site"):
+        let mut world = Fake {}
+        define(&mut world, 1, chain(1, 0, &[2]))
+        define(&mut world, 2, chain(2, 300, &[]))
+        assert_equal(called(&inlined(&mut inliner_of(world), 1)), [2])
+
+    it("keeps a `.Never` call and, in dev, every undecorated one"):
+        let cases: List[(bool, Hint, usize)] = [
+            (true, .Never, 1),
+            (true, .Default, 0),
+            (false, .Default, 1),
+            (false, .Auto, 0),
+            (false, .Always, 0),
+        ]
+        for (release, hint, left) in cases:
+            let mut world = Fake { release }
+            define(&mut world, 1, chain(1, 0, &[2]))
+            define(&mut world, 2, chain(2, 2, &[]))
+            world.hints[2] = hint
+            assert_equal(called(&inlined(&mut inliner_of(world), 1)).len(), left)
+
+    it("keeps the calls of a cycle"):
+        let mut world = Fake {}
+        define(&mut world, 1, chain(1, 1, &[2]))
+        define(&mut world, 2, chain(2, 1, &[2]))
+        assert_equal(called(&inlined(&mut inliner_of(world), 1)), [2])
+        let mut world = Fake {}
+        define(&mut world, 1, chain(1, 1, &[2]))
+        define(&mut world, 2, chain(2, 1, &[3]))
+        define(&mut world, 3, chain(3, 1, &[2]))
+        let mut work = inliner_of(world)
+        assert_equal(called(&inlined(&mut work, 1)), [2])
+        assert(work.memo.recursive.contains(&(2, EMPTY_LIST)))
+        assert(work.memo.recursive.contains(&(3, EMPTY_LIST)))
+
+    it("calls a forwarder chain's end, and no end of a cycle"):
+        let mut world = Fake {}
+        define(&mut world, 1, chain(1, 0, &[10]))
+        for k in 10u32..2000:
+            define(&mut world, k, chain(k, 0, &[k + 1]))
+        define(&mut world, 2000, chain(2000, 300, &[]))
+        let mut work = inliner_of(world)
+        assert_equal(called(&inlined(&mut work, 1)), [2000])
+        # Only the end was asked for a copy.
+        assert_equal(work.work.preparations, 1)
+        let mut world = Fake {}
+        define(&mut world, 1, chain(1, 0, &[2]))
+        define(&mut world, 2, chain(2, 0, &[3]))
+        define(&mut world, 3, chain(3, 0, &[2]))
+        assert_equal(called(&inlined(&mut inliner_of(world), 1)).len(), 1)
+
+    # The work of a chain of `n` functions, each adding once.
+    fn deep(n: u32) -> (usize, usize, usize):
+        let mut world = Fake {}
+        for k in 1..n:
+            define(&mut world, k, chain(k, 1, &[k + 1]))
+        define(&mut world, n, chain(n, 1, &[]))
+        let mut work = inliner_of(world)
+        _ := inlined(&mut work, 1)
+        (work.work.preparations, work.work.depth, work.work.rows)
+
+    it("takes a chain of any depth with no recursion, in linear work"):
+        let (made, depth, rows) = deep(1000)
+        let (more, deeper, further) = deep(10_000)
+        assert_equal((made, more), (999, 9999))
+        # The last function is a leaf, whose copy waits for nothing.
+        assert_equal((depth, deeper), (998, 9998))
+        assert(rows <= 5 * 1000 && further <= 5 * 10_000, reason="$rows rows, then $further")
+
+    it("makes each callee once for a wide caller"):
+        let mut world = Fake {}
+        let mut calls: List[u32] = []
+        for k in 2u32..502:
+            calls.push(k)
+            calls.push(k)
+            define(&mut world, k, chain(k, 1, &[]))
+        define(&mut world, 1, chain(1, 0, &calls))
+        let mut work = inliner_of(world)
+        assert_equal(called(&inlined(&mut work, 1)), [])
+        assert_equal(work.work.preparations, 500)
+
+    it("bounds what a chain of doubling calls grows to"):
+        # Copied without a limit, the first body would hold 2^60 calls.
+        for levels in [20u32, 60]:
+            let mut world = Fake {}
+            for k in 1..levels:
+                define(&mut world, k, chain(k, 1, &[k + 1, k + 1]))
+            define(&mut world, levels, chain(levels, 1, &[]))
+            let mut work = inliner_of(world)
+            b := inlined(&mut work, 1)
+            assert(b.len() < 2000 && !called(&b).is_empty(), reason="${b.len()} rows")
+            assert(work.work.preparations <= usize(levels))
+            assert(work.work.rows <= 5000 * usize(levels), reason="${work.work.rows} rows read")

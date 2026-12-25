@@ -3605,6 +3605,12 @@ fn pool<R: Send>(len: usize, order: &[usize], run: impl Fn(usize) -> R + Sync) -
 
 #[test]
 fn specification_conformance_passes_except_known_failures() {
+    judge_the_suite();
+}
+
+/// The selected cases, judged: the test above, and with a ported stage in
+/// place of a Rust one `hd_command/tests/stage_conformance.rs`.
+pub(crate) fn judge_the_suite() {
     let mode = engine_mode();
     let all = cases();
     let only = filtered(all.clone());

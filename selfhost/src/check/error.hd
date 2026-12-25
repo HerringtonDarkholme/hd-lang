@@ -1,0 +1,452 @@
+## The bodies of the implementations that `@error` generates
+## (`crates/hd_check/src/error.rs`, spec 14 "Error Derivation"): the message
+## of each variant, its cause, and the variant that holds a `@from`
+## payload. Each is checked as ordinary code of the error type's module, so
+## a message is checked in its variant's scope (`annot.error.message.checked`).
+##
+## A body tests one variant after another, each in the last one's `else`.
+## Rust hd recurses to write them and copies the variants left at each step;
+## here they open in one loop and close in another. Cost: a visit a variant,
+## and each message once.
+use std.collections.Set
+use pkg.check.body.{
+    Checked,
+    Ck,
+    Declined,
+    ImplUse,
+    Member,
+    Module,
+    Owner,
+    Through,
+    Value,
+    generic_scope,
+    plain,
+    scope_generics,
+}
+use pkg.check.part.{ERROR_CAUSE, ERROR_FROM, ERROR_MESSAGE}
+use pkg.check.needs.{DECLARED, Frame, taken_uses}
+use pkg.check.rows.solve.Uses
+use pkg.resolve.error_type.{ErrVariant, Generated, error_line, error_shape, interpolated, label}
+use pkg.resolve.heads.{ENUM, Head, STRUCT}
+use pkg.resolve.item.{Field, FnSig, Generic}
+use pkg.resolve.names.IMPL_PATH
+use pkg.resolve.state.Lower
+use pkg.tir.body.{Body, L_ASSIGNED, L_PARAM, Place, Proj, READ_USE, REF_LOCAL, word}
+use pkg.tir.builder.builder
+use pkg.tir.tag.{NEW_STRUCT, NEW_VARIANT, READ, REF, SWITCH_TAG, UNREACHABLE}
+use pkg.types.fuel.{BODY_FUEL, fuel}
+use pkg.types.intern.{HIDDEN, MEMBER, NONE}
+use pkg.types.pool.{EMPTY_ROW, NEVER, STRING}
+
+# The error type whose bodies are written.
+struct Target:
+    ty: u32
+    is_enum: bool
+    # Where its `@error` line is.
+    line: usize
+    shape: List[ErrVariant]
+    # Each variant's members, over the type's parameters.
+    fields: List[List[Field]]
+    # Each variant's name and declaration.
+    variants: List[(u32, u32)]
+    # The enum's named shared parameters (`annot.error.message.shared`).
+    shared: List[Field]
+
+# One generated body as it is written.
+struct Making:
+    # The method's one parameter, and its type.
+    param: (u32, u32)
+    ret: u32
+    # The type's parameters as those of the implementation.
+    args: List[u32]
+    # Whether it is `Error.source`, not `Display.to_string`.
+    cause: bool
+
+## Checks the bodies that each `@error` type of the module generates. None
+## has a node of its own.
+pub fn check_errors(m: *Module, heads: &List[Head], out: &mut List[Checked]) -> void:
+    names := m.u.names
+    for h in heads:
+        if h.kind != STRUCT && h.kind != ENUM:
+            continue
+        let .Some(target) = target_of(m, h) else:
+            continue
+        let mut made: List[Generated] = [.Display, .Error]
+        for i in 0..target.shape.len():
+            match target.shape[i].cause:
+                .Some((c, true)) => made.push(.From(i, c))
+                _ => pass
+        module := names.module_node(target.ty)
+        for g in made:
+            # A `@from` of a bare type parameter has no implementation, and
+            # an `Error` without a cause no method.
+            def := names.child(module, IMPL_PATH, g.segment(names.display_name(target.ty)))
+            let .Some(item) = m.u.item(def) else:
+                continue
+            let .Impl(data) = &item.data else:
+                continue
+            let .Some((_, method)) = data.methods.first() else:
+                continue
+            let .Some(written) = m.u.item(method) else:
+                continue
+            let .Method(_, sig, _, _) = &written.data else:
+                continue
+            outer := Owner { def, self_ty: .Some(data.self_ty) }
+            names.pool.begin_body()
+            let mut uses = Uses {}
+            let mut taken: List[ImplUse] = []
+            body := error_body(
+                m,
+                &target,
+                &g,
+                method,
+                sig,
+                &outer,
+                &item.generics,
+                &mut uses,
+                &mut taken,
+            )
+            names.pool.end_body()
+            part := match g:
+                .Display => ERROR_MESSAGE
+                .Error => ERROR_CAUSE
+                .From(_, _) => ERROR_FROM
+            out.push(Checked { def: method, node: usize(NONE), body, part, uses, taken })
+
+# The error type that `h` declares, if it is one.
+fn target_of(m: *Module, h: &Head) -> Target?:
+    l := Lower::new(m.u, m.src, m.path, m.scope, m.locals)
+    shape := error_shape(&l, h.node)?
+    line := error_line(&l, h.node)?
+    names := m.u.names
+    item := m.u.item(h.def)?
+    let mut fields: List[List[Field]] = []
+    let mut variants: List[(u32, u32)] = []
+    let mut named: List[Field] = []
+    let is_enum = false
+    match &item.data:
+        .Enum(shared, all, _) =>
+            is_enum = true
+            for v in all:
+                fields.push(v.fields.clone())
+                variants.push((v.name, v.def))
+            # Unnamed shared data is not in scope
+            # (`annot.error.message.shared-unnamed`).
+            for f in shared:
+                if label(names, f) == names.text(f.name):
+                    named.push(f.clone())
+        .Struct(own, _) =>
+            fields.push(own.clone())
+            variants.push((item.name, h.def))
+        _ => return .None
+    .Some(Target { ty: h.def, is_enum, line, shape, fields, variants, shared: named })
+
+fn error_body(
+    m: *Module,
+    t: &Target,
+    g: &Generated,
+    method: u32,
+    sig: &FnSig,
+    outer: &Owner,
+    generics: &List[Generic],
+    uses: &mut Uses,
+    taken: &mut List[ImplUse],
+) -> Result[Body, Declined]:
+    if !plain(generics):
+        return .Err("lifetime, row or constant parameter")
+    # Two variants of one name are an error.
+    if t.shape.len() != t.fields.len():
+        return .Err("name declared twice")
+    let mut ck = Ck {
+        m,
+        names: m.u.names,
+        src: m.src,
+        scope: m.scope,
+        b: builder(method, 0),
+        env: method,
+        ret: sig.ret,
+        # No block of a message is the body's own.
+        fn_body: usize(NONE),
+        node: t.line,
+        self_ty: outer.self_ty,
+        gn: generic_scope(m, outer, generics, method, &[]),
+        fuel: fuel(BODY_FUEL),
+    }
+    scope_generics(&mut ck, outer, generics, method, &[])
+    ck.rows.push(Frame { kind: DECLARED, row: EMPTY_ROW })
+    _ := ck.carry(sig.ret)?
+    let (name, ty) = sig.params[0]
+    _ := ck.carry(ty)?
+    at := word(t.line)
+    root := ck.b.open_block()
+    # The parameter has no name in scope (`annot.error.message.no-self`).
+    p := ck.b.local(ty, name, L_PARAM, at)
+    args := [for i in 0..generics.len() => ck.names.pool.intern_ty(&.Param(outer.def, u16(i)))]
+    let mut x = Making { param: (p, ty), ret: sig.ret, args, cause: false }
+    tail := match g:
+        .Display => by_variant(&mut ck, t, &x, &[for k in 0..t.shape.len() => k])?
+        .Error =>
+            x.cause = true
+            # Every variant without a cause shares one `.None`.
+            let mut arms = [for k in 0..t.shape.len() if t.caused(k) => k]
+            for k in 0..t.shape.len():
+                if !t.caused(k):
+                    arms.push(k)
+                    break
+            by_variant(&mut ck, t, &x, &arms)?
+        .From(variant, _) =>
+            v := ck.b.get(p, READ_USE, ty, at)
+            rec := ck.b.record(&[v])
+            if t.is_enum:
+                ck.b.emit(NEW_VARIANT, word(variant), rec, sig.ret, at)
+            else:
+                ck.b.emit(NEW_STRUCT, NONE, rec, sig.ret, at)
+    end := ck.b.close_block(root, tail, sig.ret, at)
+    *uses = taken_uses(&mut ck)?
+    ck.finish(end, taken)
+
+impl Target:
+    # Whether the members of variant `k` line up with its declaration.
+    fn aligned(&self, k: usize) -> bool:
+        self.fields[k].len() == self.shape[k].members.len()
+
+    # Whether variant `k` has a cause: a member's, or a transparent
+    # member's own.
+    fn caused(&self, k: usize) -> bool:
+        v := &self.shape[k]
+        self.aligned(k) && (v.message == .Transparent || v.cause.is_some())
+
+# What the body gives for the variant its parameter holds
+# (`Target::dispatch`): each variant of `arms` but the last tests its tag,
+# and the last is every other one. A struct is its one variant.
+fn by_variant(ck: &mut Ck, t: &Target, x: &Making, arms: &List[usize]) -> Result[u32, Declined]:
+    let .Some(last) = arms.last() else:
+        return .Ok(ck.b.emit(UNREACHABLE, NONE, NONE, NEVER, word(t.line)))
+    # Each tested variant's block, and the mark of its `else`.
+    let mut open: List[(u32, usize)] = []
+    for i in 0..arms.len() - 1:
+        k := arms[i]
+        block := ck.b.open_block()
+        v := arm(ck, t, x, k)?
+        then := ck.b.close_block(block, v, x.ret, word(t.shape[k].node))
+        open.push((then, ck.b.open_block()))
+    let v = arm(ck, t, x, last)?
+    while true:
+        let .Some((then, other)) = open.pop() else:
+            break
+        k := arms[open.len()]
+        at := word(t.shape[k].node)
+        rest := ck.b.close_block(other, v, x.ret, at)
+        # The value the receiver refers to, read whole for its tag.
+        r := ck.b.get(x.param._0, READ_USE, x.param._1, at)
+        let (value, _) = ck.deref(r, x.param._1, at)
+        sides := ck.b.record(&[word(k), then, rest])
+        v = ck.b.emit(SWITCH_TAG, value, sides, x.ret, at)
+    .Ok(v)
+
+fn arm(ck: &mut Ck, t: &Target, x: &Making, k: usize) -> Result[u32, Declined]:
+    if x.cause: cause(ck, t, x, k) else: message(ck, t, x, k)
+
+# The text of variant `k` (`annot.error.message.*`,
+# `annot.error.transparent.display`).
+fn message(ck: &mut Ck, t: &Target, x: &Making, k: usize) -> Result[u32, Declined]:
+    names := ck.names
+    # Members that do not line up with the declaration are none.
+    if t.aligned(k):
+        match &t.shape[k].message:
+            .Text(text) => return written(ck, t, x, k, text)
+            .Transparent =>
+                return .Ok(forwarded(ck, t, x, k, (names.known.display, "to_string"))?._0)
+            .Absent => pass
+    name := names.text(t.variants[k]._0)
+    .Ok(ck.b.const_str(name))
+
+# The cause of variant `k` (`annot.error.cause.*`,
+# `annot.error.transparent.source`): lent in place, as `Error.source`
+# borrows its result from the error (`trait.error.reference-source`).
+fn cause(ck: &mut Ck, t: &Target, x: &Making, k: usize) -> Result[u32, Declined]:
+    names := ck.names
+    v := &t.shape[k]
+    if !t.caused(k):
+        return .Ok(no_cause(ck, x, v.node))
+    if v.message == .Transparent:
+        let (r, found) = forwarded(ck, t, x, k, (names.known.error, "source"))?
+        return ck.coerce(r, found, x.ret, v.members[0])
+    let .Some((c, _)) = v.cause else:
+        return .Ok(no_cause(ck, x, v.node))
+    node := v.members[c]
+    at := word(node)
+    let .Some(erased) = names.pool.sole_arg(x.ret, names.known.option) else:
+        return .Err("result of `Error.source`")
+    ty := names.pool.subst_owner(t.fields[k][c].ty, t.ty, &x.args)
+    # `annot.error.cause.type`.
+    held := names.pool.sole_arg(ty, names.known.option)
+    ck.owed.push((held.unwrap_or(ty), names.pool.bare_trait(names.known.error)))
+    let .Some(inner) = held else:
+        let (r, found) = lent(ck, t, x, (k, c), ty, &[])
+        d := ck.coerce(r, found, erased, node)?
+        return ck.coerce(d, erased, x.ret, node)
+    # An optional cause is one only when present
+    # (`annot.error.cause.optional`): the tag is tested where the member
+    # lies, and the payload lent from there.
+    place := member_place(ck, t, x, (k, c), &[])
+    whole := ck.b.emit(READ, place, READ_USE, ty, at)
+    block := ck.b.open_block()
+    let (r, found) = lent(ck, t, x, (k, c), inner, &[.Variant(1), .Field(0)])
+    d := ck.coerce(r, found, erased, node)?
+    some := ck.coerce(d, erased, x.ret, node)?
+    then := ck.b.close_block(block, some, x.ret, at)
+    other := ck.b.open_block()
+    none := no_cause(ck, x, node)
+    rest := ck.b.close_block(other, none, x.ret, at)
+    sides := ck.b.record(&[1, then, rest])
+    .Ok(ck.b.emit(SWITCH_TAG, whole, sides, x.ret, at))
+
+fn no_cause(ck: &mut Ck, x: &Making, node: usize) -> u32:
+    none := ck.b.record(&[])
+    ck.b.emit(NEW_VARIANT, 0, none, x.ret, word(node))
+
+# The call of the method `what` of a trait on the one member of variant `k`.
+fn forwarded(
+    ck: &mut Ck,
+    t: &Target,
+    x: &Making,
+    k: usize,
+    what: (u32, string),
+) -> Result[Value, Declined]:
+    names := ck.names
+    let (trait_, method) = what
+    ty := names.pool.subst_owner(t.fields[k][0].ty, t.ty, &x.args)
+    let .Some((choice, value)) = ck.chosen_for(ty, trait_) else:
+        return .Err("transparent member that is no error")
+    let (r, _) = lent(ck, t, x, (k, 0), ty, &[])
+    c := Member {
+        def: names.child(trait_, MEMBER, method),
+        owner: trait_,
+        through: .Some(Through { self_ty: ty, choice, value }),
+    }
+    ck.call_member(&c, .Some(r), &[], t.shape[k].members[0], .None)
+
+# The message `text` of variant `k`, with the members and the shared
+# parameters it names bound (`annot.error.message.scope`).
+fn written(ck: &mut Ck, t: &Target, x: &Making, k: usize, text: usize) -> Result[u32, Declined]:
+    names := ck.names
+    let mut used: Set[string] = Set::new()
+    for name in interpolated(ck.src, text):
+        _ := used.insert(name)
+    let mut scope: Map[u32, u32] = {}
+    for j in 0..t.fields[k].len():
+        f := &t.fields[k][j]
+        name := label(names, f)
+        if !used.contains(&name):
+            continue
+        at := word(t.shape[k].members[j])
+        ty := names.pool.subst_owner(f.ty, t.ty, &x.args)
+        # A member that does not copy is lent.
+        let (r, bound) = if ck.carry(ty)?:
+            place := member_place(ck, t, x, (k, j), &[])
+            (ck.b.emit(READ, place, READ_USE, ty, at), ty)
+        else:
+            lent(ck, t, x, (k, j), ty, &[])
+        sym := names.sym(name)
+        l := ck.b.local(bound, sym, L_ASSIGNED, at)
+        ck.b.set(l, r, at)
+        scope[sym] = l
+    for f in &t.shared:
+        name := names.text(f.name)
+        if !used.contains(&name) || scope.contains_key(&f.name):
+            continue
+        def := names.child(t.variants[k]._1, HIDDEN, name)
+        r := ck.b.read_global(def, READ_USE, f.ty, word(text))
+        l := ck.b.local(f.ty, f.name, L_ASSIGNED, word(text))
+        ck.b.set(l, r, word(text))
+        scope[f.name] = l
+    ck.scopes.push(scope)
+    let (r, found) = ck.expr(text, .Some(u32(STRING)))?
+    _ := ck.scopes.pop()
+    ck.coerce(r, found, u32(STRING), text)
+
+# The place of member `at` (a variant and a position) of the value that the
+# parameter refers to, then `rest` inside it.
+fn member_place(ck: &mut Ck, t: &Target, x: &Making, at: (usize, usize), rest: &List[Proj]) -> u32:
+    let mut proj: List[Proj] = [.Deref]
+    if t.is_enum:
+        proj.push(.Variant(word(at._0)))
+    proj.push(.Field(word(at._1)))
+    proj.extend(rest.clone())
+    ck.b.place(&Place { root: .Local(x.param._0), proj })
+
+# A shared reference to the member `at`, or to `rest` inside it, of type
+# `ty`.
+fn lent(
+    ck: &mut Ck,
+    t: &Target,
+    x: &Making,
+    at: (usize, usize),
+    ty: u32,
+    rest: &List[Proj],
+) -> Value:
+    place := member_place(ck, t, x, at, rest)
+    to := ck.names.pool.reference(ty, false, false)
+    (ck.b.emit(REF, place, REF_LOCAL, to, word(t.shape[at._0].members[at._1])), to)
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.check.alone.with_std
+
+    # The lines of the body `name` of `source` that show a value given for a
+    # variant or a variant tested, each without its number and its type.
+    fn steps(source: string, name: string) -> List[string]:
+        bodies := with_std(source)
+        text := bodies.get(&"app/$name 0").copied().unwrap_or("no body")
+        if !text.contains("%"):
+            return [text]
+        let mut out: List[string] = []
+        for line in text.split("\n"):
+            let .Some(at) = line.find(" = ") else:
+                continue
+            step := line.slice(at + 3, line.len())
+            end := step.find(" : ").unwrap_or(step.len())
+            for kind in ["Block \"", "Ref ", "SwitchTag ", "NewVariant "]:
+                if step.starts_with(kind):
+                    out.push(step.slice(0, end))
+        out
+
+    it("gives each variant its message, or its name"):
+        source := "@error\nenum E:\n    A\n    @error(\"no way\")\n    B(n: string)\n    C(m: string)\n"
+        # The last variant is every other one, so it has no test.
+        assert_equal(
+            steps(source, "error Display for E.to_string"),
+            [
+                "Block \"A\"",
+                "Block \"no way\"",
+                "Block \"C\"",
+                "SwitchTag %3 [#1 %1 %2]",
+                "SwitchTag %6 [#0 %0 %5]",
+            ],
+        )
+
+    it("lends the cause of a variant from the error, an optional one when present"):
+        source := "@error\nenum E:\n    A\n    C(@from inner: F)\n    D(@source why: F?)\n\n@error(\"f\")\nstruct F: pass\n"
+        assert_equal(
+            steps(source, "error Error for E.source"),
+            [
+                "Ref local [*$0 as #1 .0]",
+                "Ref local [*$0 as #2 .0 as #1 .0]",
+                "NewVariant #0 []",
+                "SwitchTag %8 [#1 %16 %18]",
+                "NewVariant #0 []",
+                "SwitchTag %23 [#2 %20 %22]",
+                "SwitchTag %26 [#1 %7 %25]",
+            ],
+        )
+        assert_equal(steps(source, "error From 1.0 for E.from"), ["NewVariant #1 [%0]"])
+
+    it("leaves a cause that is no error, and a message that names no member"):
+        cause := "@error\nenum E:\n    A(@source why: P)\n\nstruct P: pass\n"
+        assert_equal(steps(cause, "error Error for E.source"), ["unproved bound"])
+        # The error itself has no name in its message.
+        for name in ["other", "self"]:
+            source := "@error(\"got ${"$"}$name\")\nstruct E:\n    n: string\n"
+            text := steps(source, "error Display for E.to_string")
+            assert(!text[0].contains("Block"), reason=text[0])
