@@ -80,8 +80,11 @@ pub enum Goal:
     ## Which of its use paths name no root or no module, for a unit the run
     ## builds no interface of (`use_paths`).
     Paths
-    ## The function bodies of the modules it names, for the check stage.
+    ## The function bodies of the modules it names, checked.
     Bodies
+    ## What the templates that tuples and unions derive with ask of each
+    ## member (`pkg.check.plans`).
+    Plans
     ## One module of it, private items and all (`ModOut`).
     Module
     ## The import index of its modules, which are all of std's.
@@ -657,6 +660,7 @@ pub fn read_job(names: *mut Names, live: *mut dyn Questions, bytes: List[u8]) ->
         "goal uses" => Goal.Uses
         "goal paths" => Goal.Paths
         "goal bodies" => Goal.Bodies
+        "goal plans" => Goal.Plans
         "goal module" => Goal.Module
         "goal hints" => Goal.Hints
         _ => panic("expected a goal, found '$line'")

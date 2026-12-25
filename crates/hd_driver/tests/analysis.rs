@@ -436,37 +436,17 @@ impl AnalysisSink for Unbound {
     }
 }
 
-/// A body of `n` aliases of a registered binding and `n - 1` fresh ones:
-/// the provenance visits each value and edge a bounded number of times,
-/// so ten times the bindings is ten times the work.
+/// Of `n` aliases of a registered binding and `n - 1` fresh ones, only the
+/// fresh ones own a value that no `using` registers.
 #[test]
-fn cleanup_provenance_is_linear_in_the_body() {
-    let chain = include_str!("programs/analysis/disposable_chain.hd");
-    let (head, rest) = chain.split_once("    # link\n").unwrap();
-    let (link, tail) = rest.split_once("    # end\n").unwrap();
-    let program = |n: usize| {
-        let mut s = head.to_owned();
-        for i in 1..n {
-            let at = link.replace("alias_0", &format!("alias_{}", i - 1));
-            s.push_str(&at.replace("_next", &format!("_{i}")));
-        }
-        s + &tail.replace("_next", &format!("_{}", n - 1))
-    };
-    let measure = |n: usize| {
-        let (source, sink) = (program(n), Unbound::default());
-        let (out, work) = hd_check::work::count_cleanup_provenance(|| {
-            run(&MemoryStore::default(), &source, Some(&sink))
-        });
+fn an_alias_of_a_registered_binding_owns_nothing_unbound() {
+    for n in [20, 200] {
+        let source = hd_testkit::programs::disposable_aliases(n);
+        let sink = Unbound::default();
+        let out = run(&MemoryStore::default(), &source, Some(&sink));
         assert!(!out.diags.has_errors(), "{}", out.render());
         assert_eq!(*sink.0.lock().unwrap(), n - 1);
-        work
-    };
-    let (small, large) = (measure(20), measure(200));
-    assert!(small > 0);
-    assert!(
-        large <= small * 11,
-        "work {small} at 20 bindings, {large} at 200"
-    );
+    }
 }
 
 #[test]

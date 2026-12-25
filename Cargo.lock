@@ -780,7 +780,6 @@ dependencies = [
  "hd_iface",
  "hd_intern",
  "hd_project",
- "hd_structure",
  "hd_syntax",
  "hd_testkit",
  "hd_tir",

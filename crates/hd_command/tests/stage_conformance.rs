@@ -9,7 +9,8 @@
 //!
 //! The selection, engine, pipeline and checked-mode variables are the
 //! suite's own (`hd_driver/tests/conformance.rs`). Without `HD_SELFHOST` it
-//! does nothing.
+//! does nothing; an empty one judges the stages that always run, the front
+//! and the code stage.
 //!
 //! A pass says nothing of a body that the Rust stages took, so each case is
 //! kept with what the stages left to Rust and why, one JSON object a line,
@@ -274,7 +275,7 @@ fn main() {
         println!("Judges the ported stages named by HD_SELFHOST with the conformance suite.");
         return;
     }
-    if std::env::var_os("HD_SELFHOST").is_none_or(|stages| stages.is_empty()) {
+    if std::env::var_os("HD_SELFHOST").is_none() {
         println!("no HD_SELFHOST: nothing to judge");
         return;
     }

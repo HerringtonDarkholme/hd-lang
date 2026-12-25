@@ -41,24 +41,22 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 use std::thread::ThreadId;
 
 use hd_base::work::Counter;
-use hd_base::{Hash128, HashMap, UnitId};
+use hd_base::{DefId, Hash128, HashMap, UnitId};
 use hd_iface::iface::Names;
 use hd_syntax::columns::{Columns, Syntax};
+use hd_types::solver::MemberStep;
 
 use crate::unit_stage::file_key;
 
 pub use crate::unit_stage::UnitEntry;
 pub use hd_stages::{Front, Given, StageRunner, UnitColumns};
 
-/// A stage that is written in hd and that `HD_SELFHOST` can name. The checker
-/// and the optimizer still have a Rust version, which takes what the hd one
-/// declines. The parser and the resolver have none: the front stage always
+/// A stage that is written in hd and that `HD_SELFHOST` can name. The
+/// optimizer still has a Rust version, which takes what the hd one declines.
+/// The parser, the resolver and the checker have none: the front stage always
 /// runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Ported {
-    /// `hd_check::check_fn`, a job of the front stage: the finished TIR of
-    /// the function bodies it checked.
-    Check,
     /// `hd_opt::cleanup`: an instance's body, or an inlined copy, in; the
     /// body its passes make out.
     Opt,
@@ -70,13 +68,12 @@ pub enum Ported {
 }
 
 impl Ported {
-    pub const ALL: [Ported; 3] = [Ported::Check, Ported::Opt, Ported::Code];
+    pub const ALL: [Ported; 2] = [Ported::Opt, Ported::Code];
 
     /// The name `HD_SELFHOST` and the `selfhost/` package use.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
-            Ported::Check => "check",
             Ported::Opt => "opt",
             Ported::Code => "code",
         }
@@ -90,7 +87,6 @@ impl Ported {
 
 struct Installed {
     runner: Arc<dyn StageRunner>,
-    check: bool,
     opt: bool,
     identity: String,
 }
@@ -146,7 +142,6 @@ fn installs(
     let selected = |stage| stages.iter().any(|(s, _)| *s == stage);
     Installed {
         runner,
-        check: selected(Ported::Check),
         opt: selected(Ported::Opt),
         identity,
     }
@@ -344,11 +339,9 @@ impl Held<'_> {
             .map(drop)
     }
 
-    /// The bodies the ported checker gives for `job`, of the unit at
-    /// `path`: one table for each of its `modules`. The front stage
-    /// makes them from the build it holds of the unit. The Rust checker
-    /// takes every body a table leaves out; `HD_WORK`'s `stage_bodies`
-    /// counts those the stage gave.
+    /// What the checker gives for `job`, of the unit at `path`: one table for
+    /// each of its `modules`, made from the build this instance holds of the
+    /// unit. `HD_WORK`'s `stage_bodies` counts the bodies.
     ///
     /// # Errors
     /// As [`Self::syntax`]'s.
@@ -359,18 +352,49 @@ impl Held<'_> {
         job: Vec<u8>,
         serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
     ) -> Result<Vec<hd_check::ported::Ported>, NotImplemented> {
+        self.checked(path, job, serve, |bytes| {
+            crate::unit_stage::bodies(names, bytes, modules)
+        })
+    }
+
+    /// What the templates of a module ask of the members of a tuple or a
+    /// union ([`crate::unit_stage::plans`]), for `job`, of the module at
+    /// `path`.
+    ///
+    /// # Errors
+    /// As [`Self::syntax`]'s.
+    pub(crate) fn plans(
+        &mut self,
+        names: &Names<'_>,
+        path: &str,
+        job: Vec<u8>,
+        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
+    ) -> Result<Vec<(DefId, Arc<[MemberStep]>)>, NotImplemented> {
+        self.checked(path, job, serve, |bytes| {
+            crate::unit_stage::plans(names, bytes)
+        })
+    }
+
+    /// The first column that `job`, a check of what is at `path`, gives, which
+    /// `read` reads.
+    fn checked<T>(
+        &mut self,
+        path: &str,
+        job: Vec<u8>,
+        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
+        read: impl FnOnce(&[u8]) -> Option<T>,
+    ) -> Result<T, NotImplemented> {
         let bug = |why: &str| {
             NotImplemented::bug(
                 Stage::Body,
-                format!("the front stage failed on the bodies of unit {path}: {why}"),
+                format!("the front stage failed on the bodies of {path}: {why}"),
             )
         };
         match self.run(job, Given::Unit(Box::default()), serve, bug)? {
             Given::Unit(columns) => {
-                let [bodies, ..] = *columns;
-                let bytes = bodies.ok_or_else(|| bug(NOTHING))?;
-                crate::unit_stage::bodies(names, &bytes, modules)
-                    .ok_or_else(|| bug("its bodies do not read"))
+                let [answer, ..] = *columns;
+                read(&answer.ok_or_else(|| bug(NOTHING))?)
+                    .ok_or_else(|| bug("its answer does not read"))
             }
             // ruled out: a job's columns stay the kind it was given.
             Given::Syntax(_) => Err(bug("a unit's job gave a file")),
@@ -567,12 +591,6 @@ impl Session {
                 .unwrap_or_else(PoisonError::into_inner);
         }
     }
-}
-
-/// Whether `HD_SELFHOST` names the checker, whose job
-/// [`Held::check`] is.
-pub(crate) fn checks() -> bool {
-    installed().is_some_and(|i| i.check)
 }
 
 /// Why a job that gave no column failed.

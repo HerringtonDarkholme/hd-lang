@@ -1,28 +1,16 @@
-# The front stage: the compiler's lexer, parser and resolver in one program
-# (#3384), and its checker, whose bodies `hd` takes in place of
-# `hd_check::check_fn`'s when `HD_SELFHOST` names `check`.
+# The front stage: the compiler's lexer, parser, resolver and checker in one
+# program (#3384).
 #
 # One instance lives for a run of the driver. It asks for its next job and
-# does it (`pkg.front`), until there is none. A question about several modules
-# (`pkg.check.joint`), with what the bodies of each gave, is a job too.
-use pkg.check.give.checked_bodies
-use pkg.check.joint.{answer, question}
-use pkg.check.members.{Asks, no_asks}
+# does it (`pkg.front`), until there is none.
 use pkg.front.new_front
 use pkg.host.Compiler
 
 pub fn main() -> void $ Compiler:
     let compiler: *mut dyn Compiler = $.use(Compiler)
-    # What the templates of the run's units ask, of every job.
-    let asks: *mut Asks = box(no_asks())
-    let mut front = new_front(
-        compiler,
-        fn(unit, built, parts, store): checked_bodies(unit, built, parts, store, asks)
-    )
+    let mut front = new_front(compiler)
     while true:
         job := front.driver.next()
         if job.is_empty():
             return
-        match question(&job):
-            .Some(of) => compiler.bytes(1, &answer(&job, of))
-            .None => front.run(job)
+        front.run(job)

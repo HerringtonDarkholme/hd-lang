@@ -12,6 +12,7 @@
 //! stored one.
 
 use std::fmt::Write as _;
+use std::sync::Arc;
 
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, FileId, HashMap, ModuleId, NodeIdx};
@@ -23,6 +24,7 @@ use hd_check::ported::{
 use hd_iface::UnitIface;
 use hd_iface::iface::{ImportIndex, Names};
 use hd_project::UseRoots;
+use hd_types::solver::{MemberOn, MemberStep};
 use hd_types::wire::Tables;
 
 use hd_stages::UnitColumns as Columns;
@@ -38,6 +40,10 @@ pub enum UnitGoal {
     /// The unit's function bodies, for the check stage ([`bodies`]): the
     /// first column alone.
     Bodies,
+    /// What the templates that tuples and unions derive with, those of the
+    /// only module the bundle names, ask of each member ([`plans`]): the
+    /// first column alone.
+    Plans,
     /// One module of the unit, the only one the bundle names, as the
     /// checks read it (`Run::lower_module`): five columns, its items, their
     /// documentation, its facts (`hd_iface::module_wire`), and what its
@@ -58,6 +64,7 @@ impl UnitGoal {
             UnitGoal::Entry => "entry",
             UnitGoal::Uses => "uses",
             UnitGoal::Bodies => "bodies",
+            UnitGoal::Plans => "plans",
             UnitGoal::Module => "module",
             UnitGoal::Hints => "hints",
             UnitGoal::Paths => "paths",
@@ -457,8 +464,33 @@ pub(crate) fn bodies(names: &Names<'_>, bytes: &[u8], modules: &[Checking]) -> O
     if !out.iter().all(Ported::refusals_shown) {
         return None;
     }
-    Ported::settle(&mut out);
     Some(out)
+}
+
+/// The member steps of each template of a module whose plan is known
+/// (`encode_plans` of `selfhost/src/check/plans.hd`), or `None` when they do
+/// not read.
+pub(crate) fn plans(names: &Names<'_>, bytes: &[u8]) -> Option<Vec<(DefId, Arc<[MemberStep]>)>> {
+    let mut r = Reader::new(bytes);
+    let tables = Tables::read(&mut r, names.pool, names.paths, names.syms)?;
+    let mut out = Vec::new();
+    for _ in 0..r.count() {
+        let template = tables.def(r.u32())?;
+        let steps = (0..r.count()).map(|_| {
+            Some(MemberStep {
+                on: match r.u8() {
+                    0 => MemberOn::Elements,
+                    1 => MemberOn::RestItem,
+                    2 => MemberOn::RestList,
+                    _ => return None,
+                },
+                trait_: tables.def(r.u32())?,
+                args: tables.list(r.u32())?,
+            })
+        });
+        out.push((template, steps.collect::<Option<Arc<[_]>>>()?));
+    }
+    (r.ok() && r.at_end()).then_some(out)
 }
 
 #[cfg(test)]
