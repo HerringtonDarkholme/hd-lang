@@ -37,7 +37,7 @@ use pkg.tir.body.{
     is_const,
 }
 use pkg.tir.builder.SubMark
-use pkg.tir.tag.{CALL_VALUE, CLOSURE, COERCE, C_ROW_ADAPT, C_ROW_SUBSUME, READ}
+use pkg.tir.tag.{CALL_VALUE, CLOSURE, COERCE, C_ROW_ADAPT, C_ROW_SUBSUME, ITEM_REF, READ}
 use pkg.tir.topo.view
 use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_LIST, FIXED, NEVER, NO_DEPS, TUPLE, TyData, VOID}
@@ -249,9 +249,9 @@ fn dependency_map(ck: &mut Ck, types: &List[u32], ret: u32, expected: u32) -> Re
         _ => pass
     .Ok(pool.fn_deps_written(&params, result, &[]))
 
-# A capture that holds a local reference, or may in an instance, needs the
-# rules of a closure's lifetime (`Ck::local_ref_captures`).
-fn captures_nothing_lent(ck: &mut Ck, mark: &SubMark) -> Result[void, Declined]:
+## A capture that holds a local reference, or may in an instance, needs the
+## rules of a closure's lifetime (`Ck::local_ref_captures`).
+pub fn captures_nothing_lent(ck: &mut Ck, mark: &SubMark) -> Result[void, Declined]:
     for l in ck.b.open_captures(mark):
         t := ck.infer.resolve(&mut ck.names.pool, ck.b.body.local_ty[usize(l)])
         if ck.names.pool.ref_slots(t) != 0:
@@ -370,13 +370,24 @@ pub fn bounded(
         return .Ok(v)
     if f.read_only && ck.writing.contains(&r):
         return .Err("closure that changes a capture for an `Fn` bound")
-    if f.read_only && !literal:
+    if f.read_only && !literal && !reads_only(ck, r):
         return .Err("function value for an `Fn` bound")
     out := ck.coerce(r, t, f.ty, e)?
     # A trailing block takes the bound's signature.
     if literal && open && out == r && ck.src.kind(e) != BLOCK:
         return .Ok((r, own_type(ck, r, f.ty)))
     .Ok((out, f.ty))
+
+# Whether the function value `r` is a function's name or a closure, not a
+# value of unknown captures (`Ck::check_read_only_fn`).
+fn reads_only(ck: &Ck, r: u32) -> bool:
+    let v = r
+    while !is_const(v) && ck.b.body.tags[usize(v)] == COERCE:
+        v = ck.b.body.a[usize(v)]
+    if is_const(v):
+        return false
+    tag := ck.b.body.tags[usize(v)]
+    tag == ITEM_REF || tag == CLOSURE
 
 ## A call of the function value `f` (`Ck::call_value_form`).
 pub fn call_value(ck: &mut Ck, f0: Value, args: &List[usize], n: usize) -> Result[Value, Declined]:
@@ -513,6 +524,29 @@ fn recipe(ck: &mut Ck, source: u32, target: u32) -> Result[u32?, Declined]:
         pairs.push(key)
         pairs.push(k)
     .Ok(if projects: .Some(ck.names.pool.list(&pairs)) else: .None)
+
+## Two function values that meet at a site without a written type, where the
+## earlier ones have the type `types._1` and the new one `types._0`: the site
+## takes the union of their rows (`req.row.union.literal.type`,
+## `Ck::lct_meet`). Types that differ in more than their own rows have no
+## common type.
+pub fn union_rows(ck: &mut Ck, var: u32, types: (u32, u32)) -> Result[void, Declined]:
+    let (got, cur) = types
+    pool := &mut ck.names.pool
+    match (pool.get(got), pool.get(cur)):
+        (.Fn(p, r, x, s, i, d), .Fn(q, t, y, u, j, e)) if (p, r, s, i, d) == (q, t, u, j, e) =>
+            if pool.has_infer(got) || pool.has_infer(cur):
+                return .Err("open rows that join")
+            let mut both = pool.row_data(y)
+            more := pool.row_data(x)
+            both.keys.extend(more.keys)
+            both.params.extend(more.params)
+            row := pool.row(&both)
+            joined := pool.intern_ty(&.Fn(q, t, row, u, j, e))
+            if joined != cur:
+                ck.infer.rebind(pool, var, joined)
+            .Ok(())
+        _ => .Err("functions without a common type")
 
 # A closure that changes a capture is called through a place that may change
 # (`Ck::fn_mut_callee`).

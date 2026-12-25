@@ -260,6 +260,7 @@ pub struct Bounds:
     # name: the first clause that declares each, and the method. A type is
     # indexed when it is first asked about.
     methods: Map[(u32, u32), (usize, u32)] = {}
+    unclear: Set[(u32, u32)] = Set::new()
     indexed: Set[u32] = Set::new()
     # The tuple and union templates whose steps for each member a solve asked
     # for (`TuplePlans`), which the port does not make: an answer that went
@@ -329,6 +330,7 @@ impl Bounds:
     pub fn assume(&mut self, def: u32) -> void:
         self.env = box(param_env())
         self.methods = {}
+        self.unclear = Set::new()
         self.indexed = Set::new()
         let .Some(item) = self.u.item(def) else:
             return
@@ -385,8 +387,14 @@ impl Bounds:
                     continue
                 for (sym, method) in &data.methods:
                     self.u.work += 1
-                    if !self.methods.contains_key(&(t, sym)):
-                        self.methods[(t, sym)] = (i, method)
+                    match self.methods.get(&(t, sym)):
+                        .Some((_, known)) if known != method =>
+                            # Several bounds' traits declare it.
+                            _ := self.unclear.insert((t, sym))
+                        .Some(_) => pass
+                        .None => self.methods[(t, sym)] = (i, method)
+        if self.unclear.contains(&(t, name)):
+            return .None
         let (i, method) = self.methods.get(&(t, name)).copied()?
         .Some((i, self.env.clause_trait[i], self.env.clause_args[i], method))
 
