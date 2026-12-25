@@ -1,0 +1,37 @@
+## What a reference may point into (`dep_results.rs`'s `Origin`): the loans
+## of one body's region solve.
+
+@derive(Eq, Hash, Debug)
+pub enum Origin:
+    ## What reference slot `slot` of parameter `param` refers to, which the
+    ## caller owns.
+    Param(param: u32, slot: usize)
+    ## The own storage of a local, a parameter's included.
+    Local(local: u32)
+    ## The hidden local of `&e` on a value, at the `Ref`.
+    Hidden(at: u32)
+    ## A top-level binding.
+    Global(def: u32)
+    ## A constant literal's static data (`ref.static.literal`).
+    Literal
+    ## A result slot with a non-static lifetime.
+    Dependent
+    ## A shared or exclusive `Ref` of a place, or a binding a call reads as
+    ## `&`, for the conflict check only (`ref.excl.shared`, `ref.excl.call`).
+    Site(at: u32)
+    ## A `Ref` or an argument through a pointer: a run-time loan only
+    ## (`ref.excl.alias.loan`).
+    Lent(at: u32)
+    ## A reference made through the counted one that an instruction reads: a
+    ## guard that leaves only with a dependent result
+    ## (`ref.local.pointer-root`).
+    Through(at: u32)
+
+impl Origin:
+    ## Whether the origin only marks a loan, and is no storage.
+    pub fn is_mark(&self) -> bool:
+        match self:
+            .Dependent => true
+            .Site(_) => true
+            .Lent(_) => true
+            _ => false

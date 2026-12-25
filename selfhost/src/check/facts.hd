@@ -1,0 +1,221 @@
+## The facts of a function (`crates/hd_check/src/facts.rs`, annotations,
+## "Function Facts"): one hidden body, `Facts { items: [...] }`, that makes
+## the value of each decorator line in source order, as ordinary code of the
+## function's module. `facts_of(f)` calls it.
+##
+## The other fact expressions of a module, those of a type, its members and
+## its derivation blocks, make no body: Rust hd checks them for their
+## diagnostics only.
+##
+## Cost: each decorator's expression once, and a call for each.
+use pkg.check.body.{
+    Checked,
+    Ck,
+    Declined,
+    ImplUse,
+    Member,
+    Module,
+    Owner,
+    Spot,
+    generic_scope,
+    plain,
+    scope_generics,
+}
+use pkg.check.default.DEFAULT
+use pkg.check.lends.Lent
+use pkg.check.needs.{DECLARED, Frame, as_dyn, taken_uses}
+use pkg.check.rows.solve.Uses
+use pkg.resolve.decorators.fact_lines
+use pkg.resolve.heads.{FN, Head}
+use pkg.resolve.item.Generic
+use pkg.resolve.scope.ITEM
+use pkg.resolve.state.Lower
+use pkg.syntax.kind.NAME_EXPR
+use pkg.tir.body.{Body, L_ASSIGNED, READ_USE, word}
+use pkg.tir.builder.builder
+use pkg.tir.tag.NEW_STRUCT
+use pkg.types.fuel.{BODY_FUEL, fuel}
+use pkg.types.intern.{HIDDEN, NONE}
+use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, NEVER, USIZE, VOID}
+
+## The kind of a facts body (`BodyKind::Fact`). Rust hd checks it as a
+## default's, whose kind its bytes have, and gives it this one after.
+pub let FACT: u8 = 3
+
+## Checks the facts body of each function whose decorators attach values.
+pub fn check_facts(m: *Module, heads: &List[Head], out: &mut List[Checked]) -> void:
+    names := m.u.names
+    for h in heads:
+        if h.kind != FN:
+            continue
+        let .Some(item) = m.u.item(h.def) else:
+            continue
+        let .Fn(sig, attrs) = &item.data else:
+            continue
+        if !attrs.has_facts:
+            continue
+        def := names.child(h.def, HIDDEN, "facts")
+        names.pool.begin_body()
+        let mut uses = Uses {}
+        let mut taken: List[ImplUse] = []
+        body := facts_body(m, h, def, &sig.generics, &mut uses, &mut taken)
+        names.pool.end_body()
+        out.push(Checked { def, node: h.node, body, kind: FACT, uses, taken })
+
+# The body of the facts of the function that `h` declares
+# (`check_fact_list`).
+fn facts_body(
+    m: *Module,
+    h: &Head,
+    def: u32,
+    generics: &List[Generic],
+    uses: &mut Uses,
+    taken: &mut List[ImplUse],
+) -> Result[Body, Declined]:
+    names := m.u.names
+    if !plain(generics):
+        return .Err("lifetime, row or constant parameter")
+    let mut l = Lower::new(m.u, m.src, m.path, m.scope, m.locals)
+    values := fact_lines(&mut l, h.node)
+    facts := names.known.facts
+    # `Facts` shares its list, its first field.
+    let .Some(items) = shared_items(m, facts) else:
+        return .Err("`Facts` without its items")
+    ty := names.pool.intern_ty(&.Adt(.Declared(facts), EMPTY_LIST))
+    outer := Owner { def: NONE, self_ty: .None }
+    let mut ck = Ck {
+        m,
+        names,
+        src: m.src,
+        scope: m.scope,
+        b: builder(def, DEFAULT),
+        env: h.def,
+        ret: ty,
+        # No block of a decorator is the body's own.
+        fn_body: usize(NONE),
+        node: h.node,
+        self_ty: .None,
+        gn: generic_scope(m, &outer, &[], h.def, generics),
+        fuel: fuel(BODY_FUEL),
+    }
+    scope_generics(&mut ck, &outer, &[], h.def, generics)
+    ck.rows.push(Frame { kind: DECLARED, row: EMPTY_ROW })
+    _ := ck.carry(ty)?
+    at := word(h.node)
+    root := ck.b.open_block()
+    tv := names.pool.bare_trait(names.known.inspectable)
+    erased := names.pool.reference(tv, false, true)
+    let mut made: List[u32] = []
+    for e in values:
+        ck.node = e
+        let (r, t) = fact_value(&mut ck, e)?
+        found := ck.shallow(t)
+        if found == NEVER || found == VOID:
+            return .Err("fact without a value")
+        spot := ck.hold(r, t, word(e))
+        object := ck.make_ref(&spot, false, true, word(e))
+        shared := ck.b.body.ty[usize(object)]
+        made.push(as_dyn(&mut ck, (object, shared), tv, erased, e)?)
+    list := listed(&mut ck, &made, items, at)?
+    spot := ck.hold(list, items, at)
+    shared := ck.make_ref(&spot, false, true, at)
+    parts := ck.b.record(&[shared])
+    value := ck.b.emit(NEW_STRUCT, NONE, parts, ty, at)
+    end := ck.b.close_block(root, value, ty, at)
+    *uses = taken_uses(&mut ck)?
+    ck.finish(end, taken)
+
+# The type of the list that `Facts` refers to.
+fn shared_items(m: *Module, facts: u32) -> u32?:
+    item := m.u.item(facts)?
+    let .Struct(fields, _) = &item.data else:
+        return .None
+    ty := fields.first()?.ty
+    match m.u.names.pool.get(ty):
+        .Ref(inner, _, _) => .Some(inner)
+        _ => .Some(ty)
+
+# The value of the decorator expression `e`: a bare name of a function calls
+# it (`annot.decorator.bare-call-defaults`).
+fn fact_value(ck: &mut Ck, e: usize) -> Result[(u32, u32), Declined]:
+    let called: u32? = .None
+    if ck.src.kind(e) == NAME_EXPR:
+        match ck.scope.lookup(ck.src.text(ck.first(e))):
+            .Some(b) if b.kind == ITEM && is_function(ck, b.value) => called = .Some(b.value)
+            _ => pass
+    let (r, t) = match called:
+        .Some(def) => ck.call_member(&Member { def }, .None, &[], e, .None)?
+        .None => ck.expr(e, .None)?
+    # gap: a typed fact is matched against the type it is attached to
+    # (`annot.typed-fact.infer`).
+    match ck.nominal(t):
+        .Some((def, _)) if is_typed_fact(ck, def) => return .Err("typed fact")
+        _ => pass
+    .Ok((r, t))
+
+fn is_function(ck: &Ck, def: u32) -> bool:
+    let .Some(item) = ck.m.u.item(def) else:
+        return false
+    match &item.data:
+        .Fn(_, _) => true
+        _ => false
+
+fn is_typed_fact(ck: &Ck, def: u32) -> bool:
+    let .Some(item) = ck.m.u.item(def) else:
+        return false
+    match &item.data:
+        .Struct(_, attrs) => attrs.fact_pattern.is_some()
+        .Enum(_, _, attrs) => attrs.fact_pattern.is_some()
+        .Newtype(_, attrs) => attrs.fact_pattern.is_some()
+        _ => false
+
+# A list of type `ty` that holds `values` (`Ck::list_of_parts`).
+fn listed(ck: &mut Ck, values: &List[u32], ty: u32, at: u32) -> Result[u32, Declined]:
+    let .Some((_, args)) = ck.nominal(ty) else:
+        return .Err("`Facts` without its items")
+    targs := ck.names.pool.list_items(args)
+    trait_ := ck.names.known.from_list_literal
+    choice := ck.builder_choice(false)?
+    count := ck.b.const_value(u32(USIZE), u64(values.len()))
+    l := ck.b.local(ty, ck.names.sym("\$ref"), L_ASSIGNED, at)
+    made := ck.builder_call("literal_with_capacity", trait_, ty, &targs, choice, [count], at)
+    ck.b.set(l, made, at)
+    for v in values:
+        recv := ck.make_ref(&Spot { root: .Local(l), path: [], ty }, true, false, at)
+        call := ck.builder_call("literal_push", trait_, ty, &targs, choice, [recv, *v], at)
+        ck.lent.push(Lent { arg: recv, call, excl: true, receiver: true })
+    .Ok(ck.b.get(l, READ_USE, ty, at))
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.check.alone.with_std
+
+    # The calls of the facts body of `f` in the module `source` with their
+    # arguments, in order, or why it was declined.
+    fn made(source: string) -> List[string]:
+        head := "struct Tag:\n    n: i32\n\nfn tag(n: i32) -> Tag: Tag { n }\n\nfn bare() -> Tag: Tag { n: 0 }\n\nfn none() -> void: pass\n\n"
+        text := with_std(head + source).get(&"app/f.facts 3").copied().unwrap_or("no body")
+        if !text.contains("%"):
+            return [text]
+        [for line in text.split("\n") if line.contains("= Call ") => line.slice(
+            line.find("= Call ").unwrap_or(0) + 7,
+            line.len(),
+        )]
+
+    it("makes the value of each line in source order, then their list"):
+        found := made("@tag(1)\n@track_caller\n@bare\n@tag(2)\nfn f() -> void: pass\n")
+        assert_equal(found.len(), 7)
+        # `@track_caller` attaches no value, and a bare name is called.
+        assert_equal(
+            found.slice(0, 3),
+            ["app/tag[] (1:i32) : Tag", "app/bare[] () : Tag", "app/tag[] (2:i32) : Tag"],
+        )
+        assert(found[3].contains("literal_with_capacity") && found[3].contains("(3:usize)"))
+        for call in found.slice(4, 7):
+            assert(call.contains("literal_push"), reason=call)
+
+    it("has no body without a line that attaches a value"):
+        assert_equal(made("@track_caller\nfn f() -> void: pass\n"), ["no body"])
+
+    it("leaves a line that gives no value"):
+        assert_equal(made("@none()\nfn f() -> void: pass\n"), ["fact without a value"])

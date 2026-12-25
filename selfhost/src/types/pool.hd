@@ -142,13 +142,13 @@ pub fn const_from_bits(prim: u8, bits: u64) -> ConstValue:
     .Int(prim, bits)
 
 ## A declared row parameter: its owner and index.
-@derive(Eq, Debug)
+@derive(Eq, Clone, Debug)
 pub struct RowParam:
     pub owner: u32
     pub index: u16
 
 ## A row: its keys and declared row parameters. Interning sorts both.
-@derive(Eq, Debug)
+@derive(Eq, Clone, Debug)
 pub struct RowData:
     pub keys: List[u32]
     pub params: List[RowParam]

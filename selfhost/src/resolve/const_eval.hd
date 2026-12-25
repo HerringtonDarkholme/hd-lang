@@ -953,6 +953,28 @@ pub fn const_argument[S < ConstScope](
                     .Poison => .Ok(.Poison)
             .Ok(.Value(const_value(names, &v)))
 
+## The bits of `init`, a top-level binding's initializer, as a constant
+## expression of the binding's scalar type `want` (`module.init.constant`,
+## `const_initializer`). `.None` when it is not one or is a string, whose
+## bytes are static data; an error when its evaluation fails, as an
+## overflow does.
+pub fn const_initializer[S < ConstScope](
+    s: &mut S,
+    src: *Src,
+    init: usize,
+    want: u8,
+    ptr_bits: u32,
+    read: *mut ConstRead,
+) -> Result[u64?, ConstError]:
+    let mut ev = Eval { read, ptr_bits }
+    match ev.run(s, src, init, .Some(want)):
+        .Ok(.Int(neg, mag, p)) if p == want => .Ok(.Some(bits_of(neg, mag)))
+        .Ok(.Bool(b)) if want == BOOL =>
+            .Ok(.Some(if b: 1 else: 0))
+        .Ok(.Char(c)) if want == CHAR => .Ok(.Some(u64(c.to_u32())))
+        .Err(.Error(e)) if e.code == "const-evaluation-failed" => .Err(e)
+        _ => .Ok(.None)
+
 tests:
     use pkg.resolve.state.top_bindings
     use pkg.types.pool.{I64, U64}

@@ -1,0 +1,17 @@
+## The variables of a call's map (`dep_results.rs`'s `Var`): the name under
+## which a slot of an argument or a result shares its origins with others.
+
+@derive(Eq, Hash, Debug)
+pub enum Var:
+    ## A lifetime of the callee's.
+    Life(id: u32)
+    ## A slot of what a type parameter stands for.
+    Param(owner: u32, index: u16, slot: usize)
+    ## Every argument, as a suspension holds them.
+    Held
+    ## The calling body's own lifetime, as a bound writes it for a trait
+    ## argument (`ref.lifetime.trait.bound-argument`).
+    Own(id: u32)
+
+## Two variables that are one.
+pub type Link = (Var, Var)
