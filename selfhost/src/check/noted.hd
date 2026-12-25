@@ -11,7 +11,8 @@
 ##
 ## A name counts as used where it is written, so it is recorded where the
 ## check reads that name, whatever the name is then used for. Only a name of a
-## declaration with a lifecycle line is kept.
+## declaration with a lifecycle line is kept, but for a search of references,
+## which asks for each name ([`ModIn.names`]).
 ##
 ## No code is checked twice: what the checker tries and undoes is types, and
 ## the instructions of a constant's initializer. So no fact is taken back.
@@ -37,7 +38,7 @@ use pkg.resolve.module.Parts
 use pkg.resolve.scope.ITEM
 use pkg.resolve.state.Unit
 use pkg.resolve.unit.UnitOut
-use pkg.resolve.world.UnitIn
+use pkg.resolve.world.{ModIn, UnitIn}
 use pkg.syntax.kind.{
     BINDING_PATTERN,
     BLOCK,
@@ -82,6 +83,7 @@ use pkg.tir.tag.{
 }
 use pkg.tir.topo.{view, writes_nothing}
 use pkg.types.canon.TraitRef
+use pkg.types.intern.NONE
 use pkg.types.pool.{PRIMS, VOID}
 use pkg.types.unify.GENERAL
 use std.mem.replace
@@ -109,7 +111,11 @@ pub struct Notes:
     pub on: bool = false
     # Whether a body with an error keeps them.
     always: bool = false
-    draft: SourceFacts = SourceFacts {}
+    # Whether each written name is kept.
+    names: bool = false
+    ## The expression whose members a completion asks for, or `NONE`.
+    pub receiver: usize = usize(NONE)
+    pub draft: SourceFacts = SourceFacts {}
     # The operands' types of each comparison, and what each discarded
     # expression drops.
     operands: List[(u32, u32)] = []
@@ -125,9 +131,21 @@ pub struct Notes:
 pub fn no_notes() -> Notes:
     Notes {}
 
-## Asks for the facts of the module's bodies, as [`ModIn.facts`] says.
-pub fn ask_notes(m: *Module, facts: bool?) -> void:
-    *m.notes = Notes { on: facts.is_some(), always: facts == .Some(true) }
+## Asks for the facts of the module's bodies that `at` names.
+pub fn ask_notes(m: *Module, at: &ModIn) -> void:
+    let receiver = usize(NONE)
+    let asked = at.receiver
+    while true:
+        let .Some(n) = asked else:
+            break
+        receiver = n
+        asked = if m.src.kind(n) == PAREN_EXPR: m.src.first_child(n) else: .None
+    *m.notes = Notes {
+        on: at.facts.is_some(),
+        always: at.facts == .Some(true),
+        names: at.names,
+        receiver,
+    }
 
 ## The end of a body that is `ok`: what is recorded of it, and none of it is
 ## the next one's.
@@ -140,15 +158,17 @@ pub fn end_notes(m: *Module, ok: bool) -> SourceFacts:
 ## The facts recorded so far, and none after.
 pub fn begin_again(m: *Module) -> Notes:
     let (on, always) = (m.notes.on, m.notes.always)
-    replace(&mut *m.notes, Notes { on, always })
+    let (names, receiver) = (m.notes.names, m.notes.receiver)
+    replace(&mut *m.notes, Notes { on, always, names, receiver })
 
-## The names that the headers of each module of `unit` write, which the
-## resolver recorded in `parts`. Cost: one step a name.
+## The names of declarations with a lifecycle line that the headers of each
+## module of `unit` write, which the resolver recorded in `parts`; the driver
+## has every one itself ([`ModIn.names`]). Cost: one step a name.
 pub fn header_facts(unit: &UnitIn, built: &UnitOut, parts: &Parts) -> List[SourceFacts]:
     let mut out: List[SourceFacts] = []
     for m in &unit.mods:
         let mut facts = SourceFacts {}
-        if m.facts.is_some():
+        if m.facts.is_some() && !m.names:
             for w in parts.written_in(m.src.file):
                 for use_ in marked(built.unit, w.owner, w.def, [], (w.span.lo, w.span.hi)):
                     facts.uses.push(use_)
@@ -178,7 +198,11 @@ fn token_used(ck: &Ck, def: u32, member: List[u32], token: u32) -> void:
     used(ck, def, member, (s.lo, s.hi))
 
 fn used(ck: &Ck, def: u32, member: List[u32], at: (u32, u32)) -> void:
-    for use_ in marked(ck.m.u, ck.b.body.item, def, member, at):
+    owner := ck.b.body.item
+    if ck.m.notes.names:
+        ck.m.notes.draft.uses.push(use_of(ck.m.u, owner, def, &member, at))
+        return
+    for use_ in marked(ck.m.u, owner, def, member, at):
         ck.m.notes.draft.uses.push(use_)
 
 # The use at `at` of `def`, or of its member `member`, in the declaration
@@ -186,8 +210,11 @@ fn used(ck: &Ck, def: u32, member: List[u32], at: (u32, u32)) -> void:
 fn marked(u: *mut Unit, owner: u32, def: u32, member: List[u32], at: (u32, u32)) -> WrittenUse?:
     if !u.is_marked(def, &member):
         return .None
-    member := [for name in &member => u.names.text(*name)]
-    .Some(WrittenUse { owner, def, member, lo: at._0, hi: at._1 })
+    .Some(use_of(u, owner, def, &member, at))
+
+fn use_of(u: *mut Unit, owner: u32, def: u32, member: &List[u32], at: (u32, u32)) -> WrittenUse:
+    names := [for name in member => u.names.text(*name)]
+    WrittenUse { owner, def, member: names, lo: at._0, hi: at._1 }
 
 ## Notes that the token `token` names the module `path`
 ## (`cli.lint.deprecated.module`).
@@ -611,7 +638,7 @@ fn disposable(ck: &mut Ck, t: u32, n: usize, known: &mut Map[(u32, usize), bool]
     found
 
 tests:
-    use pkg.check.alone.{checked_after, list_modules, noted_after}
+    use pkg.check.alone.{asked_after, checked_after, list_modules, noted_after}
     use pkg.lint.facts.Module as Linted
     use pkg.lint.kit.{FakeDecls, checked}
     use pkg.lint.run.analyze
@@ -1011,4 +1038,12 @@ tests:
         assert_equal(
             [for f in &analyze(&module) => "${f.code} ${f.message}"],
             ["deprecated `old` is deprecated: gone", "deprecated `label` is deprecated: gone"],
+        )
+
+    it("records each name that a body writes when a search asks"):
+        source := "struct S:\n    n: i32\n\nimpl S:\n    fn get(&self) -> i32: self.n\n\nfn make(n: i32) -> S: S { n }\n\nfn f() -> i32: make(1).get() + make(2).n + zzz\n"
+        let (facts, src) = asked_after(source)
+        assert_equal(
+            told("use", &facts, src),
+            ["5 n n", "7 S ", "7 n n", "9 make ", "9 get ", "9 make ", "9 n n"],
         )

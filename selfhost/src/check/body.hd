@@ -305,6 +305,7 @@ use pkg.check.interp.{IntegerWrite, Waiting, settle_writes, string_expr, unshown
 use pkg.check.lending.{lends_kind, lent_parts}
 use pkg.check.lends.{Guards, Lent, guard_changes, is_local_ref}
 use pkg.check.normal.{default_projected, stood, normal, rigid}
+use pkg.check.offered.note_receiver
 use pkg.check.meet.weaker
 use pkg.check.moved.{changed_in_guard, moved_uses, moves_out_of_place, viewed_in_guards}
 use pkg.check.methods.{ambiguous, sole_trait, opaque_method, family_method, too_deep, undecided}
@@ -985,7 +986,7 @@ pub fn checked_module(
 ) -> (*Module, List[Checked]):
     src := at.src
     let (m, bodies, first) = entered(u, at, scopes, heads, told)
-    ask_notes(m, at.facts)
+    ask_notes(m, at)
     let mut out: List[Checked] = []
     # The top-level statements come before each body that reads what they
     # bind (`module.init`), and find the results that they read as they go
@@ -3861,7 +3862,9 @@ impl Ck:
             other => other?
         found := self.infer.shallow_or_closed(&mut self.names.pool, t)
         # A projection whose base is known by now is read as what it is.
-        .Ok((r, if self.names.pool.has_assoc(found): self.normal(found) else: found))
+        known := if self.names.pool.has_assoc(found): self.normal(found) else: found
+        note_receiver(self, n, known)
+        .Ok((r, known))
 
     pub fn expr_node(&mut self, n: usize, expected: u32?) -> Result[Value, Declined]:
         kind := self.src.kind(n)

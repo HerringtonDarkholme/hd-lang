@@ -45,6 +45,11 @@ pub struct ModIn:
     ## Whether the check records what the linter reads (`check.noted`), and
     ## then whether it keeps that of a body with an error too.
     pub facts: bool? = .None
+    ## Whether it then records each name that the module's bodies write, not
+    ## only those of a declaration with a lifecycle line.
+    pub names: bool = false
+    ## The expression whose members it then records, for a completion.
+    pub receiver: usize? = .None
     ## The capabilities that the test runner binds for its test cases, each a
     ## module and a name (`module.testing.runner-provider`): none when the
     ## check leaves the cases out.
@@ -757,6 +762,14 @@ fn read_units(
             else if v[0] == "facts" && v.len() == 2 && !mods.is_empty():
                 k := mods.len() - 1
                 mods[k].facts = .Some(v[1] == "1")
+            else if v[0] == "names" && v.len() == 1 && !mods.is_empty():
+                k := mods.len() - 1
+                mods[k].names = true
+            else if v[0] == "receiver" && v.len() == 2 && !mods.is_empty():
+                let .Ok(node) = v[1].parse::[usize]() else:
+                    return .Err("bad receiver line '$next'")
+                k := mods.len() - 1
+                mods[k].receiver = .Some(node)
             else if v[0] == "binds" && v.len() == 3 && !mods.is_empty():
                 k := mods.len() - 1
                 mods[k].binds.push((v[1], v[2]))

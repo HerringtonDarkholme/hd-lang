@@ -269,6 +269,16 @@ impl SourceFacts {
                 span: hd_base::Span { file, lo, hi },
             });
         }
+        for _ in 0..r.count() {
+            let (name, of) = (r.str().to_owned(), r.u8());
+            out.members.push(Member {
+                name,
+                method: bit(of, 0),
+                deprecated: bit(of, 1),
+                detail: r.str().to_owned(),
+                def: Some(tables.def(r.u32())?),
+            });
+        }
         (r.ok() && r.at_end()).then_some(out)
     }
 

@@ -1,5 +1,6 @@
 ## Checks a module on its own, for the checker's tests.
 use std.testing.{assert, assert_equal}
+use pkg.syntax.kind.FIELD_EXPR
 use pkg.check.body.{Checked, Module, check_module, checked_module, checked_templates}
 use pkg.check.cases.Cases
 use pkg.check.boundary.Hosts
@@ -426,6 +427,24 @@ pub fn noted_after(
         out.extend(&c.taken.facts)
     u := built.unit
     (out, unit.mods[k].src, u.work)
+
+## The facts of the module `source`, which may have errors, that an editor asks
+## for: each name that it writes, and the members of the value before its last
+## `.`.
+pub fn asked_after(source: string) -> (SourceFacts, *Src):
+    let (mut unit, built) = unit_after(library(), source, false, .Some(true))
+    k := unit.mods.len() - 1
+    src := unit.mods[k].src
+    let last: u32 = 0
+    for n in 0..src.end(0):
+        if src.kind(n) == FIELD_EXPR && src.span(n).hi > last:
+            last = src.span(n).hi
+            unit.mods[k].receiver = src.first_child(n)
+    unit.mods[k].names = true
+    let mut out = SourceFacts {}
+    for c in checked_in(&unit, &built, k)._1:
+        out.extend(&c.taken.facts)
+    (out, src)
 
 # What test cases read of std.
 let TESTING: string = "use std.process.Termination\nuse std.time.Duration\n\npub trait TestRunner:\n    fn row(&mut self, count: usize) -> usize\n    fn report_timeout(&mut self, millis: i64) -> void\n\npub fn assert(condition: bool, reason: string = \"\") -> void: pass\n\npub fn it_each[A, T < Termination, \$ R](\n    name: string,\n    rows: A,\n    ignore: string? = .None,\n    timeout: Duration? = .None,\n    body: fn!(A) -> T \$ R,\n) -> void \$ R:\n    panic(\"\")\n\nfn each_case![A, T, \$ R](\n    _name: string,\n    rows: A,\n    _ignore: string?,\n    _timeout: Duration?,\n    body: fn!(A) -> T \$ R,\n) -> T \$ R + TestRunner:\n    body!(rows)\n\nfn case_timeout(limit: Duration) -> void \$ TestRunner:\n    \$.use(TestRunner).report_timeout(limit.millis)\n"

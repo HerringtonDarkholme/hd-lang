@@ -1,0 +1,103 @@
+## What a completion offers after the `.` of a value: the fields that the
+## module sees, through references, and the methods that a call on the value
+## finds, as the hint of a misspelt one does (`check.advice`).
+##
+## The driver names the expression before the `.` ([`ModIn.receiver`]), and
+## the check of that expression answers with its type.
+##
+## Cost: for that one expression, the fields of its type, and a proof for each
+## method name that its type may reach.
+use pkg.check.advice.called_methods
+use pkg.check.body.{Ck, Operand}
+use pkg.check.report.{defaulted, shown}
+use pkg.lint.facts.Offered
+use pkg.resolve.item.Item
+use pkg.types.intern.MEMBER
+
+## Notes the members of the type `t`, which the check of `n` found, when a
+## completion asks for those of `n`.
+pub fn note_receiver(ck: &mut Ck, n: usize, t: u32) -> void:
+    if ck.m.notes.receiver != n:
+        return
+    members := offers(ck, t)
+    ck.m.notes.draft.members = members
+
+## [`note_receiver`] of the place or value `of`.
+pub fn note_operand(ck: &mut Ck, n: usize, of: &Operand) -> void:
+    match of:
+        .Place(p) => note_receiver(ck, n, p.ty)
+        .Value(_, t) => note_receiver(ck, n, t)
+
+fn offers(ck: &mut Ck, t0: u32) -> List[Offered]:
+    # A number whose type is still open has the methods of its default type.
+    let t = defaulted(ck, t0)
+    while true:
+        match ck.ref_inner(t):
+            .Some(inner) => t = inner
+            .None => break
+    let mut out: List[Offered] = []
+    for (def, args) in ck.names.pool.adt(t):
+        given := ck.names.pool.list_items(args)
+        for item in ck.m.u.item(def):
+            fields := match &item.data:
+                .Struct(own, _) => own
+                .Enum(shared, _, _) => shared
+                _ => continue
+            for f in fields:
+                if !ck.visible(def, f):
+                    continue
+                name := ck.names.text(f.name)
+                ty := ck.names.pool.subst_owner(f.ty, def, &given)
+                out.push(
+                    Offered {
+                        name,
+                        method: false,
+                        deprecated: is_deprecated(&*item, .Some(f.name)),
+                        detail: shown(ck, ty),
+                        def: ck.names.child(def, MEMBER, name),
+                    },
+                )
+    for (name, def) in called_methods(ck, t):
+        deprecated := ck.m.u.item(def).is_some_and(fn(it): is_deprecated(it, .None))
+        out.push(Offered { name, method: true, deprecated, detail: "", def })
+    out
+
+# Whether a `@deprecated` line marks the item, or its member `member`.
+fn is_deprecated(item: &Item, member: u32?) -> bool:
+    item.marks.iter()
+        .any(fn(m): !m.experimental && m.member.first() == member && m.member.len() < 2)
+
+tests:
+    use pkg.check.alone.asked_after
+    use std.testing.assert_equal
+
+    # What is offered after the last `.` of `line`, in a function whose body it
+    # ends, beside a few types.
+    fn offers_at(line: string) -> string:
+        head := "trait Loud:\n    fn loud(&self) -> i32\n\ntrait Shout < Loud:\n    fn shout(&self) -> i32\n\nstruct S:\n    n: i32\n    @deprecated\n    old: W[bool]\n\nstruct W[T]:\n    item: T\n\nenum E(code: i32):\n    A -> E(1)\n\nimpl Loud for S:\n    fn loud(&self) -> i32: 1\n\nimpl S:\n    fn whisper(&self) -> i32: 2\n    fn make() -> i32: 2\n    @deprecated\n    fn worse(&self) -> i32: 2\n\n"
+        let (facts, _) = asked_after(
+            "${head}fn f[T < Shout](s: S, r: &mut S, w: W[u8], t: &T, d: &dyn Shout, e: E) -> void:\n    $line\n",
+        )
+        let mut out: List[string] = []
+        for m in &facts.members:
+            old := if m.deprecated: " deprecated" else: ""
+            out.push(if m.method: "${m.name}()$old" else: "${m.name}: ${m.detail}$old")
+        out.join(", ")
+
+    it("offers the fields and the methods of a value"):
+        of_s := "n: i32, old: W[bool] deprecated, loud(), whisper(), worse() deprecated"
+        for (line, want) in [
+            ("s.n", of_s),
+            ("r.whisper()", of_s),
+            ("(s).n", of_s),
+            ("s.zzz", of_s),
+            ("s.old.item", "item: bool"),
+            ("w.item", "item: u8"),
+            ("t.shout()", "loud(), shout()"),
+            ("d.shout()", "loud(), shout()"),
+            ("e.code", "code: i32"),
+        ]:
+            assert_equal(offers_at(line), want, reason=line)
+
+    it("offers them in a body with an error"):
+        assert_equal(offers_at("a := b\n    w.item"), "item: u8")
