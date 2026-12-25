@@ -233,6 +233,7 @@ use pkg.check.interp.{IntegerWrite, Waiting, settle_writes, string_expr}
 use pkg.check.lending.{lends_kind, lent_parts}
 use pkg.check.lends.{Guards, Lent, guard_changes, is_local_ref}
 use pkg.check.normal.{normal, rigid}
+use pkg.check.meet.weaker
 use pkg.check.moved.{changed_in_guard, moved_uses, moves_out_of_place, viewed_in_guards}
 use pkg.check.methods.{one_applies, sole_trait, opaque_method, family_method}
 use pkg.check.moves.mark_reads
@@ -270,7 +271,14 @@ use pkg.check.rows.pending.Pending
 use pkg.check.rows.keys.RowKeys
 use pkg.check.rows.solve.Uses
 use pkg.check.skipped.Paths
-use pkg.check.promote.{Step, promoted_field, beside_promoted, promoted_method}
+use pkg.check.promote.{
+    PROMOTED,
+    Step,
+    beside_promoted,
+    part_receiver,
+    promoted_field,
+    promoted_part,
+}
 use pkg.check.store.{element_store, tuple_store}
 use pkg.check.step.step_body
 use pkg.check.suspend.{
@@ -528,6 +536,7 @@ use pkg.tir.tag.{
     CLOSURE,
     C_IDENTITY,
     C_ROW_SUBSUME,
+    C_VARIANCE,
     C_SUSPEND_FN_TO_CTOR,
     C_CLOSURE_TO_FN,
     C_WEAKEN,
@@ -1259,6 +1268,8 @@ pub fn withdraw(out: &mut List[Checked]) -> void:
             callers.get_or_insert(e.callee, []).push(i)
         for (e, _, _, _) in &out[i].uses.waits:
             callers.get_or_insert(e.callee, []).push(i)
+        for (e, _, _) in &out[i].uses.defaults:
+            callers.get_or_insert(e.callee, []).push(i)
     while !failed.is_empty():
         let .Some(d) = failed.pop() else:
             break
@@ -1390,6 +1401,16 @@ pub struct Through:
     pub choice: u32
     pub value: u32
 
+# How many of each are open: names, loops, cleanup scopes, rows, functions
+# and blocks.
+struct Nesting:
+    scopes: usize
+    loops: usize
+    cleanups: usize
+    rows: usize
+    subs: usize
+    blocks: usize
+
 pub struct Ck:
     pub m: *Module
     pub names: *mut Names
@@ -1487,6 +1508,9 @@ pub struct Ck:
     pub soft: usize = 0
     # The values stored in the top-level bindings that write no type.
     pub global_values: List[u32] = []
+    ## The counted references to values that hold a reference, each of which
+    ## becomes one to a trait value, whose type no longer names it.
+    pub erased: List[u32] = []
     # The functions of cold joins, which capture nothing.
     pub cold_joins: Set[u32] = Set::new()
     # The instructions made for interpolated values of an open type.
@@ -1844,7 +1868,7 @@ pub fn fn_body(
     if !ck.fuel.charge(NODE_FUEL * u64(src.end(node) - node)):
         return .Err(PAST_FUEL)
     if !omitted:
-        _ := ck.carry(sig.ret)?
+        _ := ck.carry(ret)?
     root := ck.b.open_block()
     # The parameters written `mut`, each the function's own changeable copy
     # (`Ck::mark_mut_params`).
@@ -2078,10 +2102,18 @@ impl Ck:
             if !failed && kind != needs:
                 no_target(self, optional, joined, n)
         layers := self.option_layers(joined)
+        functions := callable(&self.names.pool.get(joined))
         for x in self.joins.remove(&var).unwrap_or([]):
             wraps := self.option_layers(x.ty) < layers
             widens := !wraps && self.infer.resolve(&mut self.names.pool, x.ty) != joined
-            how := if wraps: C_WRAP_SOME else if widens: C_ROW_SUBSUME else: C_IDENTITY
+            how := if wraps:
+                C_WRAP_SOME
+            else if !widens:
+                C_IDENTITY
+            else if functions:
+                C_ROW_SUBSUME
+            else:
+                C_VARIANCE
             kind := self.b.record(&[how, NONE])
             _ := self.b.fill(x.slot, COERCE, x.value, kind, var, x.syn)
 
@@ -2151,7 +2183,7 @@ impl Ck:
         element := self.infer.resolve(&mut self.names.pool, inner)
         for t in reached:
             found := self.infer.resolve(&mut self.names.pool, t)
-            if found != full && found != element:
+            if found != full && weaker(&mut self.names.pool, found, element) != .Some(element):
                 return .Ok(.None)
         self.infer.rebind(&mut self.names.pool, var, full)
         .Ok(.Some(true))
@@ -2195,9 +2227,20 @@ impl Ck:
         # (`types.lct.conversions`).
         a := self.infer.resolve(&mut self.names.pool, got)
         b := self.infer.resolve(&mut self.names.pool, var)
-        if a != b && self.names.pool.has_ref(a) && self.option_arg(b) != .Some(a):
-            return .Err("references that join")
-        if a != b && (self.names.pool.has_fn(a) || self.names.pool.has_fn(b)):
+        functions := self.names.pool.has_fn(a) || self.names.pool.has_fn(b)
+        if a != b && self.names.pool.has_ref(a) && !functions:
+            # One optional layer less is wrapped, as the type inside.
+            whole := self.option_layers(a) == self.option_layers(b)
+            into := if whole: b else: self.option_arg(b).unwrap_or(b)
+            met := weaker(&mut self.names.pool, a, into)
+            if met.is_none() || (!whole && met != .Some(into)):
+                no_common_type(self, a, b, n)?
+                _ := self.unjoined.insert(var)
+                return stand_in(self, v, var, n)
+            for t in met:
+                if whole && t != b:
+                    self.infer.rebind(&mut self.names.pool, var, t)
+        if a != b && functions:
             if self.option_layers(a) == self.option_layers(b):
                 top := callable(&self.names.pool.get(a)) || callable(&self.names.pool.get(b))
                 # Rows meet only at the top (`types.lct.no-combine`).
@@ -2457,7 +2500,12 @@ impl Ck:
                         tail = .Some(r)
                         ty = t
                 continue
-            t := self.stmt(s, last && !valued && self.fn_body == block)?
+            opened := self.nesting()
+            out := self.stmt(s, last && !valued && self.fn_body == block)
+            kind := self.src.kind(s)
+            # The names that a declaration would have made are unknown.
+            declares := kind == LET_STMT || kind == USING_STMT || kind == FN_DECL
+            t := if out == .Err(REPORTED) && !declares && self.leave(&opened): VOID else: out?
             if t == NEVER:
                 diverged = true
             if last && diverged:
@@ -2486,12 +2534,13 @@ impl Ck:
     pub fn stmt(&mut self, s: usize, void_tail: bool) -> Result[u32, Declined]:
         names := self.opens.names.len()
         before := self.m.reports.len()
+        owed := self.owed.len()
         out := self.stmt_node(s, void_tail)
         match &out:
             # What declined the statement may be what decides them.
             .Err(why) if why != REPORTED => pass
             _ if self.later.is_some() => pass
-            _ => settle_names(self, names, before)
+            _ => settle_names(self, names, owed, before)
         out
 
     fn stmt_node(&mut self, s: usize, void_tail: bool) -> Result[u32, Declined]:
@@ -3241,12 +3290,37 @@ impl Ck:
     # made of the value has the solved type.
     pub fn expr(&mut self, n: usize, want: u32?) -> Result[Value, Declined]:
         around := replace(&mut self.at, n)
-        names := self.scopes.len()
+        opened := self.nesting()
         v := self.expr_node(n, want)
         self.at = around
-        # What an expression that stopped at an error declared ends with it.
-        self.scopes.truncate(names)
+        self.scopes.truncate(opened.scopes)
+        if v == .Err(REPORTED) && !self.leave(&opened):
+            return v
         self.settled(n, v)
+
+    # What is open around the node to check next.
+    fn nesting(&self) -> Nesting:
+        Nesting {
+            scopes: self.scopes.len(),
+            loops: self.loops.len(),
+            cleanups: self.cleanups.len(),
+            rows: self.rows.len(),
+            subs: self.subs.len(),
+            blocks: self.b.depth(),
+        }
+
+    # Ends what a node that stopped at an error left open since `opened`, so
+    # that what follows it is checked too. A function that it left open is not
+    # ended here: that error ends what is around it as well.
+    fn leave(&mut self, opened: &Nesting) -> bool:
+        if self.subs.len() != opened.subs:
+            return false
+        self.scopes.truncate(opened.scopes)
+        self.loops.truncate(opened.loops)
+        self.cleanups.truncate(opened.cleanups)
+        self.rows.truncate(opened.rows)
+        self.b.leave(opened.blocks)
+        true
 
     # The value `v` that the check of the expression `n` gave.
     pub fn settled(&mut self, n: usize, v: Result[Value, Declined]) -> Result[Value, Declined]:
@@ -3881,25 +3955,14 @@ impl Ck:
         n: usize,
         use_: PlaceUse,
     ) -> Result[Operand, Declined]:
-        let mut spot = match base:
-            .Place(p) if self.ref_inner(p.ty).is_none() => p
-            .Place(p) =>
-                let (v, t) = self.read_spot(&p, self.syn(n))
-                ty := self.ref_inner(t).unwrap_or(t)
-                Spot { root: .Deref(v, t), path: [], ty }
+        let mut spot = match self.opened(base, n):
+            .Place(p) => p
             .Value(v, t) =>
-                let .Some(ty) = self.ref_inner(t) else:
-                    whole := self.infer.resolve(&mut self.names.pool, t)
-                    for f in shared_param(self, whole, name):
-                        return self.shared_step((v, t), &f, name, n, use_)
-                    let (r, ft) = self.field_of(v, t, name, (at, n))?
-                    return .Ok(.Value(r, ft))
-                Spot { root: .Deref(v, t), path: [], ty }
-        while true:
-            let .Some(ty) = self.ref_inner(spot.ty) else:
-                break
-            let (v, t) = self.read_spot(&spot, self.syn(n))
-            spot = Spot { root: .Deref(v, t), path: [], ty }
+                whole := self.infer.resolve(&mut self.names.pool, t)
+                for f in shared_param(self, whole, name):
+                    return self.shared_step((v, t), &f, name, n, use_)
+                let (r, ft) = self.field_of(v, t, name, (at, n))?
+                return .Ok(.Value(r, ft))
         for f in shared_param(self, spot.ty, name):
             v := self.read_spot(&spot, self.syn(n))
             return self.shared_step(v, &f, name, n, use_)
@@ -3907,6 +3970,22 @@ impl Ck:
             spot.path.push((k, ft))
             spot.ty = ft
         .Ok(.Place(spot))
+
+    # The operand `base` with each reference around it read: a place of no
+    # reference, or a value that is none.
+    pub fn opened(&mut self, base: Operand, n: usize) -> Operand:
+        let mut spot = match base:
+            .Place(p) => p
+            .Value(v, t) =>
+                let .Some(ty) = self.ref_inner(t) else:
+                    return .Value(v, t)
+                Spot { root: .Deref(v, t), path: [], ty }
+        while true:
+            let .Some(ty) = self.ref_inner(spot.ty) else:
+                break
+            let (v, t) = self.read_spot(&spot, self.syn(n))
+            spot = Spot { root: .Deref(v, t), path: [], ty }
+        .Place(spot)
 
     # The shared field `f`, written `name`, of the enum value `v`: the place
     # that holds its variant's, or for a write its value.
@@ -4189,6 +4268,19 @@ impl Ck:
         _ := self.expr(e, .Some(VOID))?
         .Ok(self.parts(e)[0])
 
+    # The trait value at the place `base` as the receiver of its method
+    # `method`, called `name`, which may change it.
+    fn own_trait_value(&mut self, base: usize, method: u32, name: u32) -> Result[u32, Declined]:
+        excl := match self.receiver_kind(method)?:
+            .Some((mutable, _)) => mutable
+            .None => false
+        if excl:
+            let .Place(p) = self.place_for(base, .None, .Mut)? else:
+                return .Err("receiver place")
+            if !place_writable(self, &p, .Receiver(self.src.text(name)), base):
+                return .Ok(error_value(self, base)._0)
+        .Ok(self.expr(base, .None)?._0)
+
     # The method `name` of the value that `base` names, its receiver, and
     # the type of `base`: for a call of it, or for a reference to it when
     # `bound`. The method is `NONE` where an error left no receiver.
@@ -4221,11 +4313,18 @@ impl Ck:
         if self.names.pool.trait_value(vt).is_some() && self.inherent(vt, name)?.is_none():
             # The reference is read through, and the trait value passes what
             # it holds to the method itself (`trait.dyn.ref.member`).
-            c := match dyn_method(self, vt, outer, self.sym(name), n):
+            # A method of the trait value itself has it by value
+            # (`trait.own.dyn-inherent.receiver`), as a place.
+            by_ref := vt != outer
+            through := if by_ref: outer else: self.names.pool.reference(vt, true, false)
+            c := match dyn_method(self, vt, through, self.sym(name), n):
                 .Err(why) if why == ABSENT => return .Err(no_method(self, vt, name, n, true))
                 other => other?
             if !written.is_empty():
                 return .Err("type arguments of a trait value's method")
+            if !by_ref:
+                held := self.own_trait_value(base, c.def, name)?
+                return .Ok((c, held, outer))
             let (v, t) = match op:
                 .Some(v) => v
                 .None => self.expr(base, .None)?
@@ -4237,6 +4336,8 @@ impl Ck:
                 if vt != outer && own_method(self, outer, self.sym(name), false)?.is_some():
                     return .Err("reference's own method that its referent lacks")
                 return .Err(no_method(self, vt, name, n, true))
+            .Err(why) if why == PROMOTED =>
+                return part_receiver(self, (base, op), vt, name, written, n)
             other => other?
         c := Member { ...looked, written }
         takes := match self.receiver_kind(c.def):
@@ -4424,8 +4525,8 @@ impl Ck:
         t := self.infer.resolve(&mut self.names.pool, t0)
         if self.is_open(t):
             return .Err("method of an open type")
-        match promoted_method(self, t, name):
-            .Some(path) => return .Err(beside_promoted(self, t, &path, name, n)?)
+        match promoted_part(self, t, name):
+            .Some((_, path)) => return .Err(beside_promoted(self, t, &path, name, n)?)
             .None => pass
         if !self.m.knows_traits:
             return .Err("trait in scope that cannot be read")
@@ -4747,13 +4848,21 @@ impl Ck:
                 return []
         words
 
+    # Whether `want` is a tuple type that is a rest alone, which `()` builds.
+    fn wants_rest(&self, want: u32?) -> bool:
+        let .Some(w) = want else:
+            return false
+        match self.names.pool.product_parts(self.shallow(w)):
+            .Some((elems, rest)) => elems.is_empty() && rest != NONE
+            .None => false
+
     # `(a, b)`, each element against the expected tuple's
     # (`Ck::tuple_expr`).
     pub fn tuple_expr(&mut self, n: usize, want: u32?) -> Result[Value, Declined]:
         kids := self.parts(n)
-        if kids.is_empty():
+        if kids.is_empty() && !self.wants_rest(want):
             return .Ok((NONE, VOID))
-        spread := self.src.kind(kids[kids.len() - 1]) == SPREAD_EXPR
+        spread := kids.last().is_some_and(fn(k): self.src.kind(k) == SPREAD_EXPR)
         plain := kids.slice(0, kids.len() - (if spread: 1usize else: 0usize))
         let mut wants: List[u32] = []
         # The expected rest tuple, and its rest's list type.
@@ -5292,13 +5401,26 @@ impl Ck:
             written = self.written_args(inner[1])?
         if self.src.kind(path) == SUSPEND_EXPR:
             path = self.parts(path)[0]
+        else if bang && self.src.kind(path) == PAREN_EXPR:
+            # `((f!::[T]))()` names the function as `f!::[T]()` does.
+            path = self.unwrapped(path)
+            if self.src.kind(path) == TYPE_ARGS_EXPR:
+                inner := self.parts(path)
+                path = inner[0]
+                written = self.written_args(inner[1])?
+            path = self.parts(path)[0]
         callee := self.src.kind(path)
         member := callee == FIELD_EXPR || callee == PATH_EXPR
         no_args := given.is_empty() && block.is_none()
         local := callee == NAME_EXPR && self.find_local(self.sym(self.first(path))).is_some()
         # `s!()` of a stored suspension; a name a member may have is looked
         # up first.
-        if bang && no_args && (local || (callee != NAME_EXPR && callee != VARIANT_EXPR && !member)):
+        if (
+            bang
+            && no_args
+            && written.is_empty()
+            && (local || (callee != NAME_EXPR && callee != VARIANT_EXPR && !member))
+        ):
             if local:
                 match self.find_local(self.sym(self.first(path))):
                     .Some(l) => note_call(self, l, path, n)
@@ -5722,12 +5844,6 @@ impl Ck:
             r := self.make_ref(&spot, true, true, self.syn(n))
             _ := self.boxes.insert(r)
             return .Ok((r, self.b.body.ty[usize(r)]))
-        # An argument never solves a parameter to a bare trait value
-        # (`types.generic.infer.no-bare-dyn`).
-        for t in &vars:
-            solved := self.shallow(*t)
-            if self.names.pool.trait_value(solved).is_some():
-                return .Err("parameter that is a trait value")
         if serves:
             served_root(self, vars[0], n)?
         through := chosen(self, c, n)?
@@ -6801,7 +6917,7 @@ impl Ck:
             .None => pass
         if !erring(self):
             ambiguous_calls(self)
-        settle_names(self, 0, 0)
+        settle_names(self, 0, 0, 0)
         settle_calls(self)
         if !erring(self):
             untyped(self)
@@ -6838,10 +6954,7 @@ impl Ck:
                 args := ck.names.pool.list_items(ck.b.body.extra[at])
                 let mut closed: List[u32] = []
                 for a in args:
-                    z := ck.zonk(a)?
-                    if tag == DEFAULT_CALL && ck.names.pool.ref_slots(z) != 0:
-                        return .Err("local reference type")
-                    closed.push(z)
+                    closed.push(ck.zonk(a)?)
                 ck.b.body.extra[at] = ck.names.pool.list(&closed)
                 if through && ck.b.body.extra[from + 5] == CHOICE_BUILTIN:
                     node := usize(ck.b.body.syn[i])
@@ -7275,6 +7388,12 @@ tests:
         assert_equal(world.fetched.clone(), ["lib", "base"])
         assert(bodies[0].body.is_ok(), reason=bodies[0].body.clone().err().unwrap_or(""))
         assert_equal(bodies[1].body.clone().err(), .Some("refused"))
+
+    it("calls a method of a trait value on what `self` holds"):
+        shape := "trait Shape:\n    fn area(&self) -> i32\n    fn grow(&mut self) -> void\n\nimpl dyn Shape:\n"
+        assert_equal(verdict("${shape}    fn double(self) -> i32: self.area() * 2\n"), "taken")
+        assert_equal(verdict("${shape}    fn grown(mut self) -> void: self.grow()\n"), "taken")
+        assert_equal(verdict("${shape}    fn grown(self) -> void: self.grow()\n"), "not-writable")
 
     it("chooses among every trait in scope that declares a method, read or not"):
         world := box(Packages {})

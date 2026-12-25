@@ -13,6 +13,7 @@ use std.hash.Hash
 use std.mem.replace
 use pkg.check.deps.asked.{Asked, Stands, asks, slot_origins}
 use pkg.check.deps.bound.{Lives, impl_slots, value_slots}
+use pkg.check.deps.defaults.default_map
 use pkg.check.deps.fn_flows.{
     Param,
     Spot,
@@ -53,7 +54,8 @@ use pkg.check.deps.sig.{
     trait_lifetimes,
 }
 use pkg.check.deps.var.{Link, Var}
-use pkg.resolve.item.{FnSig, Generic, Item}
+use pkg.resolve.item.{Field, FnSig, Generic, Item}
+use pkg.resolve.state.Unit
 use pkg.tir.body.{
     Body,
     CHOICE_BOUND,
@@ -65,35 +67,35 @@ use pkg.tir.body.{
     word,
 }
 use pkg.check.deps.regions.{FIELD_CAPTURE, FLOW, FORWARD, STATIC_PARAM, STATIC_PROOF}
-use pkg.tir.tag.{CALL_VALUE, CLOSURE, COERCE, REF}
-use pkg.types.intern.NONE
+use pkg.tir.tag.{CALL_VALUE, CLOSURE, COERCE, DEFAULT_CALL, REF}
+use pkg.types.intern.{HIDDEN, NONE}
 use pkg.types.pool.{Pool, VOID}
 
 ## A call's map over the types it instantiates.
 pub struct CallSig:
     ## Each parameter's type, its argument's where the two line up, and the
     ## variable each of its slots takes.
-    pub params: List[(u32, List[Var])]
+    pub params: List[(u32, List[Var])] = []
     ## By parameter, then slot: the category of the check of what a function
     ## value there captured, by where the callee keeps it; [`FLOW`] where it
     ## has a position.
-    pub cats: List[List[u8]]
+    pub cats: List[List[u8]] = []
     ## Each result slot's variables.
-    pub outs: List[List[Var]]
+    pub outs: List[List[Var]] = []
     ## What a result with no slots takes.
-    pub bare: List[Var]
+    pub bare: List[Var] = []
     ## Whether the result takes the variables.
-    pub result: bool
+    pub result: bool = false
     ## Whether the result may hold a guard: a call of hd code.
-    pub guard: bool
+    pub guard: bool = false
     ## Whether the call may store through a `&mut` argument
     ## (`ref.generic.store`, `ref.lifetime.store.call`).
-    pub store: bool
+    pub store: bool = false
     ## The arguments whose reference the result holds (`ref.excl.call`).
-    pub held: List[u32]
-    pub loan_slots: List[LoanSlot]
+    pub held: List[u32] = []
+    pub loan_slots: List[LoanSlot] = []
     ## The variables that are one.
-    pub links: List[Link]
+    pub links: List[Link] = []
     ## Variables whose origins flow into others: what a closure captured or
     ## returned into the results it may leave by.
     pub flows: List[Link] = []
@@ -107,6 +109,9 @@ pub struct CallSig:
     ## Each closure literal that the call takes at its own lifetimes, and the
     ## one at each of its inputs, or 0 (`fn.closure.lifetime.call`).
     pub closures: List[(u32, List[u16])] = []
+    ## Whether any slot of the result may refer to what the call makes, as a
+    ## default's may (resolve/fresh.hd).
+    pub fresh: bool = false
 
 impl CallSig:
     # Whether an argument has a lifetime that another place may name.
@@ -140,6 +145,10 @@ pub struct Calls:
     ## By call, the bounds it takes whose proofs ask for `'static`.
     pub asked: Map[u32, List[Asked]] = {}
     pub prover: Prover
+    # The structs whose fields were read, and the bodies of the defaults
+    # among them that make what they refer to.
+    owners: Set[u32] = Set::new()
+    fresh: Set[u32] = Set::new()
 
 ## The type of argument `a` for a parameter of type `decl`: its own, but the
 ## counted address a `&self` call takes of a temporary is the local reference
@@ -450,6 +459,15 @@ impl Through:
         l := slot_of(&self.target, usize(index), s)
         if l != 0: .Some(.Life(l)) else: .None
 
+# The fields of the struct `owner`.
+fn fields_of(u: *mut Unit, owner: u32) -> List[Field]:
+    match u.item(owner):
+        .Some(item) =>
+            match &item.data:
+                .Struct(fields, _) => fields.clone()
+                _ => []
+        .None => []
+
 ## The signature of the function or method `item`.
 pub fn sig_of(item: &Item) -> FnSig?:
     match &item.data:
@@ -501,6 +519,8 @@ impl Calls:
                 held = true
         if !holds:
             return .Ok(.None)
+        if b.tags[i] == DEFAULT_CALL:
+            return self.of_default(ls, b, i)
         if b.tags[i] == CALL_VALUE:
             function := b.ty[usize(b.a[i])]
             return self.of_value(ls, b, i, function)
@@ -547,6 +567,35 @@ impl Calls:
         out.guard = out.result && !intrinsic(item)
         out.store = held && out.shared() && writes(ls, &sig)
         self.finish(ls, b, i, &mut out)
+        .Ok(.Some(out))
+
+    # Whether `body`, the default of a field of `owner`, makes what its value
+    # refers to. The fields of a struct are read once.
+    fn fresh_field(&mut self, ls: &mut Layouts, owner: u32, body: u32) -> bool:
+        if self.owners.insert(owner):
+            for f in fields_of(ls.u, owner):
+                ls.u.work += 1
+                if f.fresh:
+                    names := ls.u.names
+                    _ := self.fresh.insert(names.child(owner, HIDDEN, names.text(f.name)))
+        self.fresh.contains(&body)
+
+    # The map of the default call `i` over the arguments before its own
+    # (`fn.default.earlier-borrows`); a field's borrows from no argument.
+    fn of_default(&mut self, ls: &mut Layouts, b: &Body, i: usize) -> Result[CallSig?, string]:
+        if !ls.holds(b.ty[i]):
+            return .Ok(.None)
+        owner := ls.u.names.paths.parent(b.record(b.a[i])[0])
+        let .Some(sig) = ls.u.item(owner).and_then(fn(item): sig_of(item)) else:
+            outs := [for _ in 0..ls.count(b.ty[i]) => []]
+            fresh := self.fresh_field(ls, owner, b.record(b.a[i])[0])
+            return .Ok(if fresh: .Some(CallSig { outs, fresh }) else: .None)
+        count := b.call_args(i).len()
+        let mut dep = default_map(ls, &mut self.lives, &sig, count)
+        dep.params.truncate(count)
+        by := Through { trait_def: NONE, target: [], own: [], by_bound: false }
+        let mut out = self.mapped(ls, b, i, &dep, &by, (NONE, .None), [])?
+        out.fresh = sig.fresh.contains(&u16(count))
         .Ok(.Some(out))
 
     # The map of the call `i` of a function value, that of its type `own`

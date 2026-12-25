@@ -73,6 +73,7 @@ use pkg.syntax.kind.{
     REF_EXPR,
     RANGE_PATTERN,
     RETURN_STMT,
+    SPREAD_EXPR,
     TUPLE_EXPR,
     TUPLE_PATTERN,
     WHILE_EXPR,
@@ -1041,6 +1042,7 @@ let PLACES: List[(u16, string)] = [
     (MAP_ENTRY, "map"),
     (TUPLE_EXPR, "tuple element"),
     (DERIVATION, "member line list"),
+    (SPREAD_EXPR, "list spread"),
     (INDEX_EXPR, "index"),
     (RANGE_EXPR, "range bound"),
 ]
@@ -1546,3 +1548,7 @@ tests:
         # fn.closure.type.distinct
         source := "fn f() -> void:\n    let g = fn(): 1\n    g = fn(): 2\n"
         assert_equal(told([], source), "3 type-mismatch")
+
+    it("checks what follows a statement that stops at an error"):
+        source := "struct P:\n    n: i32\n\nfn f(p: P, on: bool) -> i32:\n    if on:\n        missing[0] = 1\n        other[0] = 1\n    let a: bool = 3\n    1\n"
+        assert_equal(told([], source), "6 unknown-name, 7 unknown-name, 8 type-mismatch")

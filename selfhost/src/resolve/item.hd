@@ -65,6 +65,9 @@ pub struct FnSig:
     pub generics: List[Generic] = []
     pub params: List[(u32, u32)] = []
     pub defaults: List[bool] = []
+    ## The parameters whose default makes what a place outside the call may
+    ## refer to (resolve/fresh.hd).
+    pub fresh: List[u16] = []
     pub ret: u32
     pub row: u32
     pub suspends: bool = false
@@ -86,6 +89,9 @@ pub struct Field:
     pub public: bool = true
     pub has_default: bool = false
     pub embedded: bool = false
+    ## Whether its default makes what its value may refer to
+    ## (resolve/fresh.hd).
+    pub fresh: bool = false
     pub lifetimes: List[u16] = []
     pub fn_lifetimes: List[u16] = []
 
@@ -457,7 +463,8 @@ impl ItemWriter:
             let (name, ty) = s.params[i]
             self.sym(name)
             self.ty(ty)
-            self.flag(i < s.defaults.len() && s.defaults[i])
+            has := i < s.defaults.len() && s.defaults[i]
+            self.out.u8(bit(has, 0) | bit(s.fresh.contains(&u16(i)), 1))
         self.ty(s.ret)
         row := self.tables.row_id(&self.names.pool, &self.names.paths, s.row)
         self.row(row)
@@ -497,7 +504,9 @@ impl ItemWriter:
         for f in fs:
             self.sym(f.name)
             self.ty(f.ty)
-            self.out.u8(bit(f.public, 0) | bit(f.has_default, 1) | bit(f.embedded, 2))
+            self.out.u8(
+                bit(f.public, 0) | bit(f.has_default, 1) | bit(f.embedded, 2) | bit(f.fresh, 3),
+            )
             self.lifetimes(&f.lifetimes)
             self.lifetimes(&f.fn_lifetimes)
 
@@ -865,10 +874,14 @@ fn get_sig(r: &mut Reader, t: &Tables) -> FnSig?:
     generics := get_generics(r, t)?
     let mut params: List[(u32, u32)] = []
     let mut defaults: List[bool] = []
-    for _ in 0..r.count():
+    let mut fresh: List[u16] = []
+    for k in 0..r.count():
         name := t.sym(r.u32())?
         params.push((name, t.ty(r.u32())?))
-        defaults.push(r.u8() != 0)
+        given := r.u8()
+        defaults.push(given != 0)
+        if given & 2 != 0:
+            fresh.push(u16(k))
     ret := t.ty(r.u32())?
     row := t.rows.get(usize(r.u32()))?
     flags := r.u8()
@@ -901,6 +914,7 @@ fn get_sig(r: &mut Reader, t: &Tables) -> FnSig?:
             generics,
             params,
             defaults,
+            fresh,
             ret,
             row,
             suspends: flags & 1 != 0,
@@ -931,6 +945,7 @@ fn get_fields(r: &mut Reader, t: &Tables) -> List[Field]?:
                 public: flags & 1 != 0,
                 has_default: flags & 2 != 0,
                 embedded: flags & 4 != 0,
+                fresh: flags & 8 != 0,
                 lifetimes,
                 fn_lifetimes,
             },

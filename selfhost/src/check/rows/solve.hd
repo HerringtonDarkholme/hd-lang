@@ -53,6 +53,9 @@ pub struct Uses:
     ## The calls below a written row, which must entail the callee's: that
     ## row, the call's node, and whether the row is a closure's.
     pub waits: List[(Edge, u32, u32, bool)] = []
+    ## The calls in a default, which must need nothing: the default's node and
+    ## the call's.
+    pub defaults: List[(Edge, u32, u32)] = []
     ## The values that go where a row is expected which must entail theirs:
     ## that row after their own, the value's node, and its place as an error
     ## names it. Either row may hold rows that are not known yet.

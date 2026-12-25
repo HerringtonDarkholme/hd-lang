@@ -548,7 +548,7 @@ fn shared_args(
             ck.scopes[ck.scopes.len() - 1][shared[i].name] = l
             ck.b.set(l, out[i], word(e))
         # `data.shared.default.empty-row`
-        ck.rows.push(Frame { kind: DECLARED, row: EMPTY_ROW, default: true })
+        ck.rows.push(Frame { kind: DECLARED, row: EMPTY_ROW, default: true, of: word(e) })
         v := shared_value(ck, e, shared[k].ty)?
         _ := ck.rows.pop()
         _ := ck.scopes.pop()

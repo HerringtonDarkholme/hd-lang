@@ -17,6 +17,7 @@ use pkg.check.deps.regions.{
     MARKED,
     BOUND,
     CALLER_PLACE,
+    ERASED,
     Edge,
     RESULT,
     SCOPED_STATIC,
@@ -71,6 +72,12 @@ fn outlives(g: &Gen, o: &Origin, l: u32) -> bool:
         _ => false
 
 impl['a] Rules['a]:
+    fn temporary(&self, o: &Origin) -> bool:
+        match o:
+            .Hidden(_) => true
+            .Local(l) => self.g.ls.u.names.text(self.g.f.b.local_name[usize(l)]).starts_with("\$")
+            _ => false
+
     fn new(g: &'a Gen['a], sol: &'a Solution, given: &'a List[Results]) -> Rules['a]:
         let mut out = Rules { g, sol, given }
         b := g.f.b
@@ -160,6 +167,7 @@ impl['a] Rules['a]:
             || cat == TOP_LEVEL
             || cat == STATIC_PARAM
             || cat == STATIC_PROOF
+            || cat == ERASED
             || cat == MARKED
             || cat == SCOPED_STATIC
         ):
@@ -185,6 +193,8 @@ impl['a] Rules['a]:
             match o:
                 .Through(_) => return true
                 _ => pass
+            if of.fresh && self.temporary(o) || of.deep && self.statik(o):
+                return true
             return match &of.dep:
                 .Some(dep) => self.closure_allows(of.sub, dep, o, ids) || self.captured(of, e.to, l)
                 .None =>

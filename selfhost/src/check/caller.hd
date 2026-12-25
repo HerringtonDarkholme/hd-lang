@@ -78,6 +78,11 @@ pub fn site_arg(ck: &mut Ck, n: usize, args: &List[usize], texts: bool) -> u32:
     record := site_record(ck, n, if bare: [] else: args.clone())
     ck.b.const_str(record)
 
+## The hidden argument of the call in the function value made at `n`: the
+## record of that place, with no arguments (`fn.caller.value`).
+pub fn value_site(ck: &mut Ck, n: usize) -> u32:
+    ck.b.const_str(site_record(ck, n, []))
+
 fn is_whole(kind: u16) -> bool:
     kind == SPREAD_EXPR || kind == BLOCK
 

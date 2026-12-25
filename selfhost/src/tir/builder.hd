@@ -219,6 +219,15 @@ impl TirBuilder:
         self.open.push(self.scratch.len())
         self.open.len()
 
+    ## How many blocks are open.
+    pub fn depth(&self) -> usize:
+        self.open.len()
+
+    ## Drops the open blocks past the first `depth`; their instructions join
+    ## the one around them.
+    pub fn leave(&mut self, depth: usize) -> void:
+        self.open.truncate(depth)
+
     ## Drops the innermost open block; its instructions join the outer one.
     pub fn cancel_block(&mut self, mark: usize) -> void:
         assert_equal(mark, self.open.len())

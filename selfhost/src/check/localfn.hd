@@ -544,8 +544,6 @@ pub fn settle_instances(ck: &mut Ck) -> Result[void, Declined]:
             z := ck.zonk(t)?
             if ck.names.pool.ref_slots(z) != 0:
                 return .Err("reference argument of a local function")
-            if ck.names.pool.trait_value(z).is_some():
-                return .Err("parameter that is a trait value")
             solved.push(z)
         ck.b.body.extra[at + 4] = ck.names.pool.list(&solved)
     .Ok(())

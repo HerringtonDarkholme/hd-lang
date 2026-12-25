@@ -186,11 +186,13 @@ pub fn operation(
     left := match checked:
         .Some((v, t)) => read_ref(ck, op, Side { v, t, held: false, n: l })?
         .None =>
-            # Two variants give each other no type
+            # A variant on the left takes the type of the right operand
+            # (`expr.eq.contextual-operand`). Two give each other none
             # (`expr.eq.contextual-both`).
+            let want: u32? = .None
             if is_equality(op) && contextual(ck, l) && !contextual(ck, r):
-                return .Err("contextual left operand")
-            operand(ck, op, l, .None, .None)?
+                want = .Some(ck.infer.fresh(&mut ck.names.pool, GENERAL))
+            operand(ck, op, l, .None, want)?
     with_left(ck, op, left, r, n)
 
 ## `left op r` at the node `n`: the operand `r` is checked against what the
@@ -618,7 +620,7 @@ fn ordered(ck: &mut Ck, op: u8, left: &Side, right0: &Side, n: usize) -> Result[
     .Ok((ck.b.emit(SWITCH_TAG, v, cases, u32(BOOL), syn), u32(BOOL)))
 
 tests:
-    use std.testing.{assert, assert_equal}
+    use std.testing.assert_equal
     use pkg.check.alone.{checked_after, functions, told}
     use pkg.tir.tag.{CALL, IS, PRIM}
     use pkg.tir.verify.verify_checked
@@ -750,6 +752,11 @@ tests:
         for (takes, says) in [("i32", ""), ("P", ""), ("Q", "13 type-mismatch")]:
             source := "${head}fn f(a: $takes?) -> bool:\n    a == .None\n"
             assert_equal(told([("std.core", core)], source), says, reason=takes)
+        # A variant on the left takes the type on its right
+        # (`expr.eq.contextual-operand`).
+        for left in [".None", ".Some(1)"]:
+            source := "${head}fn f(a: i32?) -> bool:\n    $left == a\n"
+            assert_equal(told([("std.core", core)], source), "", reason=left)
 
     it("reports an operator that no implementation takes"):
         head := "struct V:\n    n: i32\n\nstruct W:\n    n: i32\n\nimpl Mul[i32] for V:\n    type Output = V\n    fn mul(self, by: i32) -> V: self\n\nimpl Neg for V:\n    type Output = V\n    fn neg(self) -> V: self\n\n"

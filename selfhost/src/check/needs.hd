@@ -101,6 +101,9 @@ pub let INFERRED: u8 = 2
 ## A `$.with` block, which adds its keys to those around it.
 pub let WITH: u8 = 3
 
+# What `requirement-in-default` says.
+let IN_DEFAULT: string = "a default cannot use a provider"
+
 pub struct Frame:
     pub kind: u8
     pub row: u32 = EMPTY_ROW
@@ -108,6 +111,8 @@ pub struct Frame:
     pub used: RowData = RowData { keys: [], params: [] }
     ## Whether the body is a default's, which has no caller to name a key.
     pub default: bool = false
+    ## That default's node.
+    pub of: u32 = NONE
 
 # Whether the row parameters of `owner` are the body's own.
 fn owns(ck: &Ck, owner: u32) -> bool:
@@ -171,7 +176,7 @@ fn missing(ck: &mut Ck, what: string, n: usize) -> Result[void, Declined]:
         k -= 1
     if ck.rows[k].default:
         if ck.rows[k].kind != ANY:
-            report(ck, "requirement-in-default", n, "a default cannot use a provider")
+            report(ck, "requirement-in-default", n, IN_DEFAULT)
             ck.rows[k].kind = ANY
         return .Ok(())
     if k > 0:
@@ -553,7 +558,8 @@ fn open_needs(ck: &mut Ck, edge: Edge, n: usize) -> Result[void, Declined]:
                     return check_row(ck, less, n)
                 .None => pass
             if ck.rows[k].default:
-                return .Err("default that calls a function of an open row")
+                ck.uses.defaults.push((e, ck.rows[k].of, ck.syn(n)))
+                return .Ok(())
             if ck.rows[k].kind == INFERRED:
                 row := ck.m.pending.stand(&mut ck.names.pool, e)
                 ck.rows[k].used.params.extend(ck.names.pool.row_data(row).params)
@@ -700,6 +706,8 @@ pub fn taken_uses(ck: &mut Ck) -> Result[Uses, Declined]:
         solved := (solved_edge(ck, e)?, row, n, closure)
         if waits.insert(solved.clone()):
             out.waits.push(solved)
+    for (e, of, n) in replace(&mut ck.uses.defaults, []):
+        out.defaults.push((solved_edge(ck, e)?, of, n))
     for (got, want, n, place) in replace(&mut ck.uses.fits, []):
         out.fits.push((solved_row(ck, got)?, solved_row(ck, want)?, n, place))
     for s in replace(&mut ck.uses.same, []):
@@ -808,6 +816,19 @@ pub fn settle(m: *Module, out: &mut List[Checked]) -> void:
                     src.span(usize(n)),
                     "in $place: the function's row lists `$what`, which the expected row does not",
                 )
+        # One error is enough for a default.
+        let mut asking: Set[u32] = Set::new()
+        for (e, default, n) in &c.uses.defaults:
+            let .Some(callee) = m.pending.local(e.callee).or(rows.get(&e.callee).copied()) else:
+                why = .Some("callee left to Rust")
+                break
+            pool := &mut u.names.pool
+            let .Some(whole) = put_row(pool, m.pending.at_args(pool, &e, callee), held) else:
+                why = .Some("callee left to Rust")
+                break
+            need := keys.less(u, whole, e.minus)
+            if !keys.entails(u, EMPTY_ROW, need) && asking.insert(default):
+                said.error("requirement-in-default", src.span(usize(n)), IN_DEFAULT)
         for s in &c.uses.same:
             let equal = true
             for (a, b) in &s.rows:
@@ -1450,10 +1471,11 @@ pub fn as_dyn(
         r = ck.b.coerce(C_WEAKEN, NONE, r, got, ck.syn(n))
     if ck.names.pool.trait_value(inner).is_none():
         ck.owed.push(Owed { t: inner, bound: tv, at: n, why, value: r })
-        # What a trait value holds must outlive the object that a counted
-        # reference shares (`ref.dep.trait`).
+        # A trait value's type names nothing that it holds, so what a counted
+        # reference shares holds only static references
+        # (`ref.local.escape.counted`).
         if counted && ck.names.pool.ref_slots(inner) != 0:
-            return .Err("trait value that holds a reference")
+            ck.erased.push(r)
         return .Ok(dyn_ref(ck, r, got, tv, to, C_REF_TO_TRAIT_VALUE, n))
     if !reaches(ck, inner, tv)?:
         # The way may go over an edge that a reported cycle lost.
@@ -1799,3 +1821,11 @@ tests:
         ]:
             source := "${head}\nfn f($params) -> i32$row:\n    $body\n"
             assert_equal(told([], source), says, reason="$params: $body")
+
+    it("holds a default to no key once the rows it reads are known"):
+        head := "trait K\n\nfn free() -> i32: 7\n\nfn asks() -> i32:\n    _ := \$.use(K)\n    1\n\n"
+        for (body, says) in [
+            ("enum S(at: i32 = free()):\n    A -> S()\n", ""),
+            ("enum S(at: i32 = asks() + asks()):\n    A -> S()\n", "9 requirement-in-default"),
+        ]:
+            assert_equal(told([], "$head$body"), says, reason=body)
