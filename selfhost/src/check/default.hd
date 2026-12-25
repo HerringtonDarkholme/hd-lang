@@ -164,7 +164,7 @@ fn default_body(
 
 tests:
     use std.testing.{assert, assert_equal}
-    use pkg.check.alone.all_alone
+    use pkg.check.alone.{all_alone, end_of}
 
     # Each default of `source`: why it is declined, or its locals and
     # instructions.
@@ -176,7 +176,7 @@ tests:
                 out.push(
                     match &c.body:
                         .Ok(b) => "l${b.local_ty.len()} i${b.tags.len()}"
-                        .Err(why) => why
+                        .Err(_) => end_of(c)
                 )
         out
 
