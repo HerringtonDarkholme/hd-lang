@@ -13,7 +13,7 @@ use pkg.emit.sym.{DataAddr, Sym}
 use pkg.emit.unit.{LOCAL, Static, Unit}
 use pkg.link.input.Input
 use pkg.link.link.link
-use pkg.link.probe.{host, request, unit}
+use pkg.link.probe.{host, later, request, unit}
 use pkg.wasm_opt.case
 
 fn inst(k: usize) -> Sym:
@@ -80,6 +80,25 @@ fn records(n: usize) -> List[Unit]:
         units.push(unit("f$k", [inst((k + 1) % n)], [.Bytes(word(k + n), 4), next], text))
     units
 
+# One function that copies each of the `n` addresses of a table.
+fn table(n: usize) -> List[Unit]:
+    let mut one = unit("main", [host("seen")], [.Bytes([1, 2, 3, 4], 4)], "")
+    one.main.locals = [0]
+    own := DataAddr { data: LOCAL, offset: 0 }
+    one.statics.push(.Record(List::filled(4 * n, 0), 4, [for k in 0..n => (u32(4 * k), own)]))
+    for k in 0..n:
+        one.main.body.extend(
+            case.body("get 0; static ${LOCAL + 1} ${4 * k}; i32 4; MemoryCopy 0 0"),
+        )
+    [one]
+
+# The input of a session that reads each of its `n` own bindings.
+fn bindings(n: usize) -> Unit:
+    let mut one = unit("main", [host("seen")], [], "")
+    for k in 0u32..u32(n):
+        one.main.body.extend(case.body("global.get ${LOCAL + k}; call $LOCAL"))
+    one
+
 fn program(shape: string, n: usize, optimized: bool) -> Input?:
     units := match shape:
         "functions" => functions(n)
@@ -87,6 +106,8 @@ fn program(shape: string, n: usize, optimized: bool) -> Input?:
         "locals" => locals(n)
         "nested" => nested(n)
         "records" => records(n)
+        "table" => table(n)
+        "bindings" => return .Some(later(bindings(n), n, optimized))
         _ => return .None
     .Some(request(units, 1, optimized))
 

@@ -5,11 +5,13 @@ use pkg.emit.rt.probe.{key, runtime}
 use pkg.emit.rt.program.Program
 use pkg.emit.rt.start.Asked
 use pkg.emit.code.I32
-use pkg.emit.sym.{Import, Sym}
+use pkg.emit.sym.{DataAddr, Import, Sym}
 use pkg.emit.unit.{LOCAL, Static, Unit}
 use pkg.link.data.TOOLCHAIN
 use pkg.link.input.{Input, Inst}
+use pkg.link.link.link
 use pkg.link.linker.{Linker, new_linker}
+use pkg.link.session.Epoch
 use pkg.wasm_opt.case.{case, text}
 
 ## An empty program, of std's functions as `pkg.emit.rt.probe` numbers them.
@@ -74,6 +76,35 @@ pub fn request(units: List[Unit], roots: usize, optimized: bool) -> Input:
             names: .None,
         },
     }
+
+# std's allocator and what else a session's first module keeps.
+fn std() -> List[Unit]:
+    [for k in 0..22 => unit("std$k", [], [], "Unreachable")]
+
+## A request to link `unit`, which reads the `n` bindings that it adds as its
+## globals, as an input of a REPL session after an empty one.
+pub fn later(unit: Unit, n: usize, optimized: bool) -> Input:
+    let mut first = request(std(), 0, false)
+    first.open = true
+    first.session = .Some(Epoch { previous: .None, bindings: [], kept: [] })
+    earlier := link(first).expect("an empty input links").session
+
+    let mut own = unit
+    keys := [for k in 0..n => key(u64(1000 + k))]
+    own.globals = [for k in &keys => .Binding(*k)]
+    let mut input = request([own], 0, optimized)
+    input.insts[0].key = key(100)
+    input.asked.entry = .Fixture([key(100)])
+    input.open = true
+    input.slots = List::filled(n, (4, 4))
+    input.session = .Some(
+        Epoch {
+            previous: earlier,
+            bindings: [for k in 0..n => (keys[k], DataAddr { data: u32(k), offset: 0 })],
+            kept: [],
+        },
+    )
+    input
 
 ## The sections of module `bytes`, in order: each one's number, or a custom
 ## one's name, and its content.

@@ -143,6 +143,8 @@ impl Data:
     pub fn record(&mut self, bytes: List[u8], align: u32, pointers: List[(u32, DataAddr)]) -> u32:
         if pointers.is_empty():
             return self.bytes(bytes, align)
+        let mut pointers = pointers
+        pointers.sort_by_key(fn(p): p._0)
         key := (bytes, pointers)
         match self.record_at.get(&key).copied():
             .Some(id) =>
@@ -227,9 +229,12 @@ impl Data:
         if d.slot.is_some() || end > d.bytes.len():
             return .None
         let mut pointers: List[(i64, DataAddr)] = []
-        for (p, target) in &d.pointers:
-            if usize(p) < end && usize(p) + 4 > start:
-                pointers.push((i64(p) - i64(at.offset), target))
+        # Code may read each word of a table, so a read looks only at its own.
+        let k = d.pointers.partition_point(fn(p): usize(p._0) + 4 <= start)
+        while k < d.pointers.len() && usize(d.pointers[k]._0) < end:
+            let (p, target) = d.pointers[k]
+            pointers.push((i64(p) - i64(at.offset), target))
+            k += 1
         .Some(Read { bytes: d.bytes.slice(start, end), pointers })
 
     ## Which symbols the addresses `roots` reach, directly or through the
@@ -314,7 +319,9 @@ impl Layout:
         # ruled out: an engine refuses a module over 1 GiB.
         if start + usize(size) >= usize(PENDING - STATIC_BASE):
             panic("too much static data")
-        self.bytes.resize(start + usize(size), 0)
+        # `resize` makes room for no more than it adds, so many slots would each
+        # move the data before them.
+        self.bytes.extend(List::filled(start + usize(size) - self.bytes.len(), 0))
         STATIC_BASE + u32(start)
 
     ## Writes `value` at offset `word` of the data.
@@ -494,6 +501,14 @@ tests:
         got := d.read(&DataAddr { data: r, offset: 6 }, 2).unwrap()
         assert_equal(got.pointers, [(-2, zero(a))])
         assert_equal(d.read(&zero(r), 4).unwrap().pointers.len(), 0)
+        # Its pointers come in no order.
+        three := d.record(
+            List::filled(12, u8(0)),
+            4,
+            [for p in [8u32, 0, 4] => (p, DataAddr { data: a, offset: p })],
+        )
+        cut := d.read(&DataAddr { data: three, offset: 3 }, 2).unwrap()
+        assert_equal(cut.pointers, [(-3, zero(a)), (1, DataAddr { data: a, offset: 4 })])
 
     it("leaves a hole only where it saves bytes"):
         let mut d = Data {}

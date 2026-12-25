@@ -17,7 +17,15 @@ const PACKAGE = resolve(import.meta.dirname, "../..");
  * takes slightly more than four, and the counts have no noise. */
 const MOST = 4.2;
 /** Each shape of `src/bin/link_steps.hd`, and its smaller size. */
-const SHAPES = { functions: 1000, statements: 2000, locals: 1000, nested: 1000, records: 1000 };
+const SHAPES = {
+  functions: 1000,
+  statements: 2000,
+  locals: 1000,
+  nested: 1000,
+  records: 1000,
+  table: 1000,
+  bindings: 1000,
+};
 
 const LOOP = 0x03;
 const [GET, SET] = [0x23, 0x24];
