@@ -300,16 +300,12 @@ pub fn closure_value(
             if inputs != TUPLE:
                 formals = ck.names.pool.list_items(params)
             if trailing:
-                if inputs != FIXED || !formals.is_empty():
-                    return .Err("trailing block for a parameter that takes none")
                 # It suspends when the parameter does
                 # (`fn.trailing.suspending`).
                 suspends = awaited
             expected_ret = .Some(result)
             wanted = .Some(Wanted { params: formals.clone(), result, deps, lends: lends && argued })
-        # One that no parameter takes, which an error says.
-        .Poison if trailing => pass
-        _ if trailing => return .Err("trailing block for a parameter that takes none")
+        # An error says that no parameter takes a trailing block.
         _ => pass
     spoilt := want.is_some_and(fn(w): ck.shallow(w) == POISON)
     base := u32(ck.b.body.local_ty.len())
@@ -1026,9 +1022,9 @@ pub fn call_with(
     if spoiled(ck, t):
         # Its arguments are still checked.
         for a in args:
-            if ck.src.kind(*a) == NAMED_ARGUMENT || ck.src.kind(*a) == SPREAD_EXPR:
-                return .Err("form of an argument after an error")
-            _ := ck.expr(*a, .Some(u32(POISON)))?
+            kind := ck.src.kind(*a)
+            e := if kind == NAMED_ARGUMENT || kind == SPREAD_EXPR: ck.parts(*a)[0] else: *a
+            _ := ck.expr(e, .Some(u32(POISON)))?
         return .Ok(error_value(ck, n))
     match ck.ref_inner(t):
         .Some(inner) =>
@@ -1353,7 +1349,15 @@ pub fn capture_modes(ck: &mut Ck, crossing: &List[u8?]) -> Result[List[u8], Decl
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.{FN_TRAITS, checked_alone, judge, judge_with_fns, verdict, verdict_with_fns}
+    use pkg.check.alone.{
+        FN_TRAITS,
+        checked_alone,
+        judge,
+        judge_with_fns,
+        told,
+        verdict,
+        verdict_with_fns,
+    }
     use pkg.check.report.placed_errors
 
     # How each sub-body of the last body of `source` takes its captures.
@@ -1603,3 +1607,15 @@ tests:
         ]:
             source := "fn f() -> void:\n    let n = 0\n    $body\n"
             assert_equal(placed_errors([("std.ops", FN_TRAITS)], head, source), says, reason=body)
+
+    it("reads each argument of a callee in error"):
+        head := ""
+        for (body, says) in [
+            ("fn f() -> void:\n    lost(a=gone)", "2 unknown-name"),
+            ("fn f() -> void:\n    lost(gone...)", "2 unknown-name"),
+            (
+                "fn f() -> void:\n    let g: Lost = 1\n    g(a=gone, b=1)\n    g(gone...)",
+                "2 unknown-type, 3 unknown-name, 4 unknown-name",
+            ),
+        ]:
+            assert_equal(told([], "${head}$body\n"), says, reason=body)

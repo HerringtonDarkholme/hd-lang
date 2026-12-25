@@ -70,7 +70,8 @@ pub fn range_expr(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
         broken = broken || spoiled(ck, t)
         values.push(ck.coerce(r, t, element, *k)?)
     match hint:
-        .Some(h) if ck.is_open(element) && ck.class(element) != GENERAL => ck.expect_ty(element, h)?
+        .Some(h) if ck.is_open(element) && ck.class(element) != GENERAL =>
+            ck.expect_at(element, h, kids[0])?
         _ => pass
     if broken && is_unknown(ck, element):
         _ := ck.infer.unify(&mut ck.names.pool, element, POISON)
@@ -714,3 +715,19 @@ fn f() -> usize:
             ("fn f[T](k: T) -> void:\n    for x in k: pass", "unsatisfied-trait-bound"),
         ]:
             assert_equal(verdict_of_loop("$head$body\n"), says, reason=body)
+
+    it("holds the bounds of a range to the type that is expected of it"):
+        ops := "pub struct Range[T]:\n    pub start: T\n    pub end: T\n    pub inclusive: bool\n"
+        head := "use std.ops.Range\n\n"
+        for (body, says) in [
+            (
+                "fn f() -> void:\n    let r: Range[string] = 1..2",
+                "4 type-mismatch, 4 type-mismatch",
+            ),
+            ("fn f() -> void:\n    let r: Range[u8] = 1..2", ""),
+            (
+                "fn f() -> void:\n    let r: Range[string] = \"a\"..2",
+                "4 type-mismatch, 4 type-mismatch",
+            ),
+        ]:
+            assert_equal(told([("std.ops", ops)], "$head$body\n"), says, reason=body)

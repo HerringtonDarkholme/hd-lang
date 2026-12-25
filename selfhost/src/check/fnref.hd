@@ -737,8 +737,8 @@ tests:
             ("fn f() -> void:\n    two(Tr::it, P::it)", ""),
             ("fn f() -> void:\n    two(P::it, Tr::it)", ""),
             ("fn f() -> i32:\n    let g: fn(&P) -> i32 = Tr::it\n    g(&P { x: 1 })", ""),
-            ("fn f() -> void:\n    let g: fn(&Q) -> i32 = Tr::it", "18 unsatisfied-trait-bound"),
-            ("fn f() -> void:\n    let g: fn(&P) -> bool = Tr::it", "18 type-mismatch"),
-            ("fn f() -> void:\n    g := Tr::it", "18 cannot-infer-type"),
+            ("fn f() -> void:\n    let g: fn(&Q) -> i32 = Tr::it", "16 unsatisfied-trait-bound"),
+            ("fn f() -> void:\n    let g: fn(&P) -> bool = Tr::it", "16 type-mismatch"),
+            ("fn f() -> void:\n    g := Tr::it", "16 cannot-infer-type"),
         ]:
             assert_equal(told([], "${head}$body\n"), says, reason=body)

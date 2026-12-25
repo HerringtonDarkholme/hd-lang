@@ -5687,6 +5687,7 @@ impl Ck:
     # and one call an item.
     pub fn builder_expr(&mut self, n: usize, map: bool, want: u32?) -> Result[Value, Declined]:
         arity := if map: 2usize else: 1usize
+        said := self.m.reports.len()
         built := prepared(self, n, map, want)?
         kids := self.parts(n)
         syn := self.syn(n)
@@ -5722,7 +5723,17 @@ impl Ck:
             if closes:
                 self.close_join(site)
                 # The items' type is none that the literal's own takes.
-                self.expect_ty(built.targs[arity - 1 - i], site)?
+                k := arity - 1 - i
+                let (joined, takes) = (self.shallow(site), built.targs[k])
+                if (
+                    joined == NEVER
+                    || self.infer.unify(&mut self.names.pool, joined, takes).is_none()
+                ):
+                    continue
+                # An item in error says no more, and a spread says it itself.
+                if self.m.reports.len() == said:
+                    for e in kids.iter().find(fn(e): self.src.kind(*(*e)) != SPREAD_EXPR):
+                        mismatch(self, joined, takes, if map: self.parts(*e)[k] else: *e)?
         for i in 0..items.len():
             match lists.get(&i):
                 .Some(from) => built.extend(self, from)?
@@ -6471,6 +6482,7 @@ impl Ck:
             types: formals,
             open,
             name: self.names.text(item.name),
+            received: recv.is_some(),
             crossing: crossings_of(self.m.u, sig),
             soft,
             ret,

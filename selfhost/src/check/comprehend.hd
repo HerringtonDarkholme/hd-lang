@@ -407,3 +407,23 @@ tests:
                 says,
                 reason=body,
             )
+
+    it("holds the items of a literal to the number type of another"):
+        head := "fn same[T](a: List[T], b: List[T]) -> void: pass\n\n"
+        for (body, says) in [
+            # `types.literal.int-not-float`, `types.lct.sites`
+            ("fn f() -> void:\n    same([1, 2], [\"a\"])", "type-mismatch"),
+            ("fn f() -> void:\n    same([1], [1.5])", "type-mismatch"),
+            ("fn f() -> void:\n    same([1], [1u8, 2])", "taken"),
+            ("fn f() -> void:\n    same([1], [panic(\"\")])", "taken"),
+            ("fn f() -> void:\n    same([1], [])", "taken"),
+            ("fn f() -> void:\n    same([1], [lost, \"a\"])", "unknown-name"),
+            ("fn f() -> void:\n    same([1], [[\"a\"]...])", "type-mismatch"),
+            ("fn f(a: List[u8], b: List[u8]) -> void:\n    same([1], [a..., b...])", "taken"),
+            ("fn f() -> void:\n    same([1], [[\"a\"]..., \"b\"])", "type-mismatch, type-mismatch"),
+        ]:
+            assert_equal(
+                verdict_with_lists("use std.collections.List\n\n$head$body\n"),
+                says,
+                reason=body,
+            )
