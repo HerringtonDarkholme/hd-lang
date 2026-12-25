@@ -218,7 +218,7 @@ tests:
     use pkg.check.members.no_asks
     use pkg.check.part.DERIVED
     use pkg.check.plans.{plans_of, templates_of}
-    use pkg.check.view.from_store
+    use pkg.check.alone.from_store
     use pkg.resolve.iface.{unit_iface, write_iface}
     use pkg.resolve.src.Src
     use pkg.resolve.unit.{UnitOut, build_unit}

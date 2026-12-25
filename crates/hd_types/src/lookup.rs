@@ -408,20 +408,14 @@ impl<'a> Impls<'a> {
     #[must_use]
     pub fn tuple_plan(self, template: DefId) -> Option<std::sync::Arc<[MemberStep]>> {
         let Impls::Owned(v) = self;
-        let steps = v.plans.and_then(|p| p.tuple_plan(template));
-        #[cfg(feature = "testing")]
-        crate::solve_replay::tuple_plan(template, steps.as_ref());
-        steps
+        v.plans.and_then(|p| p.tuple_plan(template))
     }
 
     /// Whether `n` written arguments leave some of the trait's implicit.
     #[must_use]
     pub fn implicit_args(self, trait_: DefId, n: usize) -> bool {
         let Impls::Owned(v) = self;
-        let arity = (v.arity)(trait_);
-        #[cfg(feature = "testing")]
-        crate::solve_replay::arity(trait_, arity);
-        n < arity
+        n < (v.arity)(trait_)
     }
 
     /// Whether the universe's unowned rows answer a probe of
@@ -568,14 +562,10 @@ impl<'a> Impls<'a> {
         let before = refs.len();
         v.extra.unowned.candidates(trait_, key, &mut refs);
         seen.unowned |= refs.len() > before;
-        #[cfg(feature = "testing")]
-        let unowned = refs.len();
         if open {
             seen.dir = true;
             v.extra.directory.candidates(trait_, key, &mut refs);
         }
-        #[cfg(feature = "testing")]
-        crate::solve_replay::probed(v, pool, (trait_, self_ty, args), &refs, (before, unowned));
         refs.sort_stable_by_key(|r| (position(r.module), r.row));
         refs.dedup();
         let mut rows = one_row_per_impl(

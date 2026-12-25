@@ -2608,6 +2608,7 @@ lang/requirements/requirement-rows/row-aliases/row-alias-cycle.hd	type	reject	la
 lang/requirements/requirement-rows/least-row-solutions/ambiguous-row-pattern.hd	type	reject	lang/11-requirements-and-suspension.md#r-req.row.least.ambiguous
 lang/requirements/requirement-rows/least-row-solutions/ambiguous-row-pattern-parameter-line.hd	type	reject	lang/11-requirements-and-suspension.md#r-req.row.least.ambiguous.reported
 lang/requirements/requirement-rows/least-row-solutions/row-pattern-fixed-by-parameter.hd	type	accept	lang/11-requirements-and-suspension.md#r-req.row.least.fixed
+lang/requirements/requirement-rows/least-row-solutions/a-row-fixed-inside-another-type.hd	runtime	accept	lang/11-requirements-and-suspension.md#r-req.row.least.fixed
 lang/requirements/requirement-rows/row-subsumption/row-subsumption-list.hd	type	accept	lang/11-requirements-and-suspension.md#r-req.row.subsume
 lang/requirements/requirement-rows/row-subsumption/row-subsumption-sites.hd	type	accept	lang/11-requirements-and-suspension.md#r-req.row.subsume.sites
 lang/requirements/requirement-rows/row-subsumption/row-subsumption-missing-key.hd	type	reject	lang/11-requirements-and-suspension.md#r-req.row.subsume.missing

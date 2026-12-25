@@ -258,7 +258,9 @@ impl Told {
                 declaration: Some((m, declared.0, declared.1)),
             });
         }
-        let k = (self.uses).binary_search_by_key(&at, |u| (u.lo, u.hi)).ok()?;
+        let k = (self.uses)
+            .binary_search_by_key(&at, |u| (u.lo, u.hi))
+            .ok()?;
         let &ResolvedUse { def, kind, .. } = &self.uses[k];
         Some(Hit {
             kind,

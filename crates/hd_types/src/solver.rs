@@ -383,19 +383,6 @@ impl ParamEnv {
         self.keys.last().copied().unwrap_or(EnvKey::EMPTY)
     }
 
-    /// The clauses, in order: self type, trait, arguments and bindings.
-    #[cfg(feature = "testing")]
-    pub(crate) fn clauses(&self) -> impl Iterator<Item = (Ty, DefId, TyList, &[(DefId, Ty)])> {
-        (0..self.len()).map(|i| {
-            (
-                self.clause_self[i],
-                self.clause_trait[i],
-                self.clause_args[i],
-                self.clause_bindings[i].as_slice(),
-            )
-        })
-    }
-
     /// Whether a clause on `self_ty`, `trait_` and `args` is present.
     #[must_use]
     pub fn contains(&self, self_ty: Ty, trait_: DefId, args: TyList) -> bool {
@@ -1769,32 +1756,12 @@ pub struct BodyMemo {
     /// The canonical folds of types canonicalized with no variable
     /// numbered yet ([`canonicalize`]).
     canon: CanonMemo,
-    /// The memo's place in its body's goal recorder
-    /// ([`crate::solve_replay`]).
-    #[cfg(feature = "testing")]
-    replay: Option<crate::solve_replay::Memo>,
 }
 
 impl BodyMemo {
-    /// A memo whose goals `rec` records.
-    #[cfg(feature = "testing")]
-    #[must_use]
-    pub fn recording(rec: &Arc<Mutex<crate::solve_replay::Recorder>>) -> Self {
-        BodyMemo {
-            replay: Some(crate::solve_replay::Memo::new(rec)),
-            ..BodyMemo::default()
-        }
-    }
-
     /// Forgets every answer: the body's context changed.
     pub fn reset(&mut self) {
-        #[cfg(feature = "testing")]
-        let replay = (self.replay.as_ref()).map(crate::solve_replay::Memo::renewed);
-        *self = BodyMemo {
-            #[cfg(feature = "testing")]
-            replay,
-            ..BodyMemo::default()
-        };
+        *self = BodyMemo::default();
     }
 
     /// The body's own entries (not the global ones it used).
@@ -4443,39 +4410,23 @@ fn clause_param(pool: Types<'_>, t: Ty) -> Option<ParamRef> {
     }
 }
 
-/// Answers one goal: [`Solver::solve`] without its recording hook.
-pub(crate) fn solve_unrecorded(
-    cx: &mut SolveCx<'_>,
-    goal: &Goal,
-    fuel: &mut Fuel,
-) -> StageResult<Answer> {
-    let mut s = Search::new(cx, fuel);
-    match goal {
-        // Bindings do not reach the answer yet, so a goal that has
-        // some is asked without the memo, whose key leaves them out.
-        Goal::Implements { tref, bindings } => Ok(s
-            .goal(Ask::Implements(*tref), 1, true, bindings.is_empty())?
-            .answer),
-        Goal::Instantiations { self_ty, trait_ } => {
-            let ask = Ask::Instantiations(*self_ty, *trait_);
-            Ok(s.goal(ask, 1, true, true)?.answer)
-        }
-        Goal::Methods {
-            receiver, traits, ..
-        } => s.methods(*receiver, traits),
-    }
-}
-
 impl Solver for TableSolver {
     fn solve(&self, cx: &mut SolveCx<'_>, goal: &Goal, fuel: &mut Fuel) -> StageResult<Answer> {
-        #[cfg(feature = "testing")]
-        if let Some(memo) = cx.body_memo.replay.clone() {
-            let before = fuel.left();
-            let answer = solve_unrecorded(cx, goal, fuel)?;
-            memo.record(cx, goal, (before, fuel.left()), &answer);
-            return Ok(answer);
+        let mut s = Search::new(cx, fuel);
+        match goal {
+            // Bindings do not reach the answer yet, so a goal that has
+            // some is asked without the memo, whose key leaves them out.
+            Goal::Implements { tref, bindings } => Ok(s
+                .goal(Ask::Implements(*tref), 1, true, bindings.is_empty())?
+                .answer),
+            Goal::Instantiations { self_ty, trait_ } => {
+                let ask = Ask::Instantiations(*self_ty, *trait_);
+                Ok(s.goal(ask, 1, true, true)?.answer)
+            }
+            Goal::Methods {
+                receiver, traits, ..
+            } => s.methods(*receiver, traits),
         }
-        solve_unrecorded(cx, goal, fuel)
     }
 
     fn select(&self, cx: &mut SolveCx<'_>, tref: ConcreteTraitRef) -> StageResult<Selection> {
