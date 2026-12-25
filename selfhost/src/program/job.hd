@@ -22,7 +22,7 @@ use pkg.tir.tag.{LOAN_BEGIN, LOAN_CLOSE}
 use pkg.tir.wire.{read_body, write_body}
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{EMPTY_LIST, VOID, new_pool}
-use pkg.types.wire.{reader, writer}
+use pkg.types.wire.{Reader, reader, writer}
 
 # What a result begins with.
 let DECLINED: u8 = 0
@@ -73,9 +73,20 @@ fn flagged(status: u8, why: string) -> List[u8]:
     out.bytes
 
 impl Stage:
-    ## Runs `job` and gives its result: the new body with its hash; or why
-    ## the job is declined, or why a pass refused the body.
+    ## Runs `job` and gives its result: the notes of the answers it used
+    ## (`pkg.program.build`), then the new body with its hash; or why the
+    ## job is declined, or why a pass refused the body.
     pub fn run(&self, job: List[u8]) -> List[u8]:
+        let mut made = self.clean(job)
+        notes := self.build.take_notes()
+        let mut out = writer()
+        out.u32(u32(notes.len()))
+        for n in &notes:
+            out.u32(*n)
+        out.bytes.append(&mut made)
+        out.bytes
+
+    fn clean(&self, job: List[u8]) -> List[u8]:
         let mut r = reader(job)
         instance := r.u8() != 0
         inlined := r.u8() != 0
@@ -111,13 +122,26 @@ impl Stage:
 struct Table:
     answers: Map[string, List[u8]] = {}
     asked: Map[string, usize] = {}
+    noted: string = ""
 
 impl Asker for Table:
     fn ask(&mut self, kind: string, _request: &List[u8]) -> List[u8]:
         self.asked[kind] = self.asked.get(&kind).copied().unwrap_or(0) + 1
         match self.answers.get(&kind):
-            .Some(bytes) => bytes.clone()
+            .Some(bytes) =>
+                # Answer 5 is noted, and any other read nothing.
+                let mut w = writer()
+                w.u32(if kind == self.noted: 5 else: NONE)
+                w.bytes.append(&mut bytes.clone())
+                w.bytes
             .None => []
+
+# A result past its notes, and the notes.
+fn result(bytes: List[u8]) -> (Reader, List[u32]):
+    let mut r = reader(bytes)
+    n := r.u32()
+    notes := [for _ in 0..n => r.u32()]
+    (r, notes)
 
 # A release build on wasm32 with no pipeline flag.
 fn plain_settings() -> List[u8]:
@@ -161,7 +185,7 @@ tests:
         table := box(Table { answers: { "item": plain_item() } })
         stage := new_stage(table, plain_settings())
         for n in [3usize, 2000]:
-            let mut r = reader(stage.run(guarded(n)))
+            let (mut r, _) = result(stage.run(guarded(n)))
             assert_equal(r.u8(), MADE)
             assert(r.hash() != ZERO)
             let mut pool = new_pool()
@@ -180,13 +204,22 @@ tests:
     it("declines a job whose question has no answer, and only that one"):
         table := box(Table {})
         stage := new_stage(table, plain_settings())
-        let mut r = reader(stage.run(guarded(1)))
+        let (mut r, _) = result(stage.run(guarded(1)))
         assert_equal(r.u8(), DECLINED)
         assert_equal(r.str(), "an item the driver does not know")
         let mut answered = table
         answered.answers["item"] = plain_item()
-        assert_equal(reader(stage.run(guarded(1))).u8(), MADE)
+        let (mut again, _) = result(stage.run(guarded(1)))
+        assert_equal(again.u8(), MADE)
 
     it("refuses a job that does not read"):
         stage := new_stage(box(Table {}), plain_settings())
-        assert_equal(reader(stage.run([1, 2])).u8(), FAILED)
+        let (mut r, _) = result(stage.run([1, 2]))
+        assert_equal(r.u8(), FAILED)
+
+    it("names the note of an answer in each job that used it, kept or new"):
+        table := box(Table { answers: { "item": plain_item() }, noted: "item" })
+        stage := new_stage(table, plain_settings())
+        for n in [3usize, 1, 0, 2]:
+            let (_, notes) = result(stage.run(guarded(n)))
+            assert_equal(notes, if n > 0: [5] else: [])
