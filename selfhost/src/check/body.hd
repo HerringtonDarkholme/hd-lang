@@ -222,6 +222,7 @@ use pkg.check.deps.escape.IN_COUNTED_SELF
 use pkg.check.deps.kept.capturing
 use pkg.check.deps.words.lifetime_names
 use pkg.check.escapes.{
+    Kept,
     counted as counted_escape,
     counted_self,
     escaping,
@@ -1563,6 +1564,8 @@ pub struct Ck:
     pub declared_refs: Set[u32] = Set::new()
     pub kept_captures: Set[u32] = Set::new()
     pub kept_receivers: Set[u32] = Set::new()
+    # What closures and method references keep that must be static.
+    pub keeps: List[Kept] = []
     # How many of the errors leave the body whole (`check.report.soften`).
     pub soft: usize = 0
     # The values stored in the top-level bindings that write no type.

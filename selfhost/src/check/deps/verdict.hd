@@ -114,10 +114,7 @@ impl['a] Rules['a]:
         out
 
     fn statik(&self, o: &Origin) -> bool:
-        match o:
-            .Literal => true
-            .Static(_) => true
-            _ => own_allows(self.g.ls, &self.g.f.own, o, STATIC)
+        is_static(self.g, o)
 
     fn owned(&self, e: &Edge, o: &Origin) -> bool:
         match self.owns.get(&self.sol.component(e.to)):
@@ -289,6 +286,26 @@ impl['a] Rules['a]:
                     return false
             return own_allows(self.g.ls, own, o, l)
         false
+
+## Whether each reference that the local `l` holds is static.
+pub fn holds_static(g: &Gen, sol: &Solution, l: u32) -> bool:
+    for r in g.tops(&g.local(l)):
+        for k in sol.loans(r):
+            o := &g.loans[usize(k)]
+            settled := match o:
+                .Site(_) => true
+                .Lent(_) => true
+                .Outside(_) => true
+                _ => is_static(g, o)
+            if !settled:
+                return false
+    true
+
+fn is_static(g: &Gen, o: &Origin) -> bool:
+    match o:
+        .Literal => true
+        .Static(_) => true
+        _ => own_allows(g.ls, &g.f.own, o, STATIC)
 
 # The body's own lifetimes of the parameter slots that region `r` holds.
 fn lifetimes_at(g: &Gen, sol: &Solution, r: u32) -> List[u32]:

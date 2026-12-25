@@ -144,15 +144,16 @@ fn gather(src: &Src, scope: &ModuleScope, names: &Names) -> CaptureFixes:
     out
 
 ## Offers the fix-its of the closure `n`, which captures the local reference
-## `l`, with the last error; `writes` for a `&mut`.
-pub fn offer(ck: &mut Ck, n: usize, l: u32, writes: bool) -> void:
+## `l`, with the last error; `writes` for a `&mut`. `locals` are the names that
+## read a local.
+pub fn offer(ck: &mut Ck, n: usize, l: u32, writes: bool, locals: &Set[u32]) -> void:
     if ck.m.fixes.is_none():
         *ck.m.fixes = .Some(gather(&*ck.src, &*ck.m.scope, &*ck.names))
     path := ck.src.above(n)
     let .Some(known) = &*ck.m.fixes else:
         return
     let mut fixes: List[Fix] = []
-    match callee_edits(ck, known, &path, n, writes):
+    match callee_edits(ck.src, known, &path, n, writes, locals):
         .Some(edits) =>
             word := if writes: "FnMut" else: "Fn"
             fixes.push(
@@ -179,13 +180,13 @@ pub fn offer(ck: &mut Ck, n: usize, l: u32, writes: bool) -> void:
 # of this file, which writes a `fn(...)` type there
 # (`ref.local.escape.fn-capture.fix-callee`).
 fn callee_edits(
-    ck: &Ck,
+    src: *Src,
     known: &CaptureFixes,
     path: &List[usize],
     n: usize,
     writes: bool,
+    locals: &Set[u32],
 ) -> List[Edit]?:
-    src := ck.src
     parent := path.last()?
     let callee = parent
     let at: usize = 0
@@ -210,9 +211,9 @@ fn callee_edits(
     else:
         return .None
     # A local that shadows a function names no declaration here.
-    if src.kind(callee) != NAME_EXPR || ck.find_local(ck.sym(ck.first(callee))).is_some():
+    if src.kind(callee) != NAME_EXPR || locals.contains(&u32(callee)):
         return .None
-    found := known.functions.get(&src.text(ck.first(callee)))?
+    found := known.functions.get(&src.text(src.parse.tree.first_token[callee]))?
     param := found.params.get(at)?
     name := if writes: &found.changing else: &found.shared
     ty := src.child(param, FUNCTION_TYPE)?
@@ -332,3 +333,28 @@ fn copy_edits(
                 edits.push(Edit { lo: end, hi: lo, text: "$nl${" ".repeat(back)}" })
         _ => pass
     .Some(edits)
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.checked_alone
+
+    it(
+        "offers to change the callee unless a local hides it (ref.local.escape.fn-capture.fix-callee)",
+    ):
+        head := "fn keep(g: fn() -> i32) -> i32:\n    g()\n\n"
+        copy := "capture a copy of `*x`"
+        callee := "take the callee's parameter as `impl Fn(...)`"
+        for (body, says) in [
+            ("fn f(x: &i32) -> i32:\n    keep(fn(): *x)\n", [callee, copy]),
+            ("fn f(x: &i32, keep: fn(fn() -> i32) -> i32) -> i32:\n    keep(fn(): *x)\n", [copy]),
+            (
+                "fn f(x: &i32) -> i32:\n    keep := fn(g: fn() -> i32): g()\n    keep(fn(): *x)\n",
+                [copy],
+            ),
+        ]:
+            let (bodies, _) = checked_alone("$head$body")
+            let mut found: List[string] = []
+            for c in &bodies:
+                for row in &c.refusal.rows:
+                    found.extend([for fix in &row.fixes => fix.message])
+            assert_equal(found, says, reason=body)

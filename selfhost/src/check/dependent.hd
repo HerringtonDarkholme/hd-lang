@@ -34,7 +34,8 @@ use pkg.check.deps.sig.{ANY, DepSig, Elided, NO_SOURCE, STATIC, dep_of, dep_of_f
 use pkg.check.deps.words.{Row, Words, lifetime_names}
 use pkg.check.deps.var.Var
 use pkg.check.default.DEFAULT
-use pkg.check.deps.verdict.{misplaced, unscoped}
+use pkg.check.deps.verdict.{holds_static, misplaced, unscoped}
+use pkg.check.escapes.not_kept
 use pkg.check.moves.Moved
 use pkg.check.report.{meet_declared, report}
 use pkg.check.static_names.written_static
@@ -530,6 +531,7 @@ pub fn dependent(
         && found.closures.is_empty()
         && omitted.is_empty()
         && statics.is_empty()
+        && ck.keeps.is_empty()
     ):
         return .Ok(no_loans())
     let mut own = DepSig { params: [], outs: [], ret: VOID, elided: .Missing }
@@ -688,6 +690,7 @@ pub fn dependent(
             errors.push((x.node, "unregistered-auto-closing", x.says))
     errors.extend(unscoped(&g, &sol, &skip, base, &out.returned, &words))
     errors.extend(conflicts(&g, &sol, &words))
+    kept := [for x in &ck.keeps if x.known || !holds_static(&g, &sol, x.local) => x.clone()]
     for of in &results:
         if of.deep:
             errors.extend(borrowed_twice(&g, &sol, of, &sees, &taken))
@@ -699,9 +702,10 @@ pub fn dependent(
                 for l in held_by(&g, &sol, *v):
                     if ck.writable.contains(&l) && !sees.contains(&l):
                         return .Err("default that lends a shared variable")
-    loans := if errors.is_empty(): run_loans(&g, &sol) else: no_loans()
+    loans := if errors.is_empty() && kept.is_empty(): run_loans(&g, &sol) else: no_loans()
     if stated:
         meet_declared(ck)
+    not_kept(ck, &kept)
     for (node, code, text) in errors:
         # A receiver that may not be kept has its error.
         kept := ck.kept_receivers.contains(&ck.src.span(usize(node)).lo)
@@ -1604,6 +1608,49 @@ tests:
                     "taken",
                 ),
             ],
+        )
+
+    it("keeps a static reference in any closure"):
+        cases := [
+            ("fn f(x: &'static i32) -> fn() -> i32:\n    fn(): *x\n", "taken"),
+            ("fn f() -> fn() -> i32:\n    x := &LIT\n    fn(): *x\n", "taken"),
+            ("fn f() -> i32:\n    x := &ONE.name\n    g := fn(): *x\n    g()\n", "taken"),
+            ("fn f(x: Kept) -> fn() -> i32:\n    fn(): *x.r\n", "taken"),
+            ("fn f(x: Kept) -> fn() -> i32:\n    r := x.r\n    fn(): (fn(): *r)()\n", "taken"),
+            ("fn f(x: (i32, &'static i32)) -> fn() -> i32:\n    fn(): *x._1\n", "taken"),
+            ("fn f(x: &'static User) -> fn() -> &'static i32:\n    fn(): &x.name\n", "taken"),
+            ("fn f[T < 'static](x: &'static T) -> fn() -> &'static T:\n    fn(): x\n", "taken"),
+            ("fn f(x: &'static User) -> fn() -> i32:\n    x::years\n", "taken"),
+            ("fn f() -> i32:\n    x := &ONE\n    g := x::years\n    g()\n", "taken"),
+            ("fn f(x: &i32) -> fn() -> i32:\n    fn(): *x\n", "local-reference-escapes"),
+            (
+                "fn f() -> i32:\n    x := &VAR.age\n    g := fn(): *x\n    g()\n",
+                "local-reference-escapes",
+            ),
+            (
+                "fn f(y: &i32, c: bool) -> i32:\n    x := if c: &LIT else: y\n    g := fn(): *x\n    g()\n",
+                "local-reference-escapes",
+            ),
+            (
+                "fn f(x: (&'static i32, &i32)) -> fn() -> i32:\n    fn(): *x._0\n",
+                "local-reference-escapes",
+            ),
+            (
+                "fn f[T](x: (&'static i32, T)) -> fn() -> i32:\n    fn(): *x._0\n",
+                "local-reference-escapes",
+            ),
+            ("fn f(x: &User) -> fn() -> i32:\n    x::years\n", "local-reference-escapes"),
+            (
+                "fn f() -> i32:\n    x := &VAR\n    g := x::years\n    g()\n",
+                "local-reference-escapes",
+            ),
+        ]
+        judge(
+            [for (source, says) in cases => (
+                "ref.static.not-local",
+                "$STATICS${"\nimpl User:\n    fn years(&self) -> i32: self.age\n\n"}$source",
+                says,
+            )],
         )
 
     it("passes only static data where a parameter is written `&'static`"):
