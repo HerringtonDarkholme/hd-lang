@@ -4,6 +4,7 @@
 ## `FnMut` value (`crates/hd_check/src/writable.rs`). The change picks the
 ## sentence; what blocks it, and how its binding was declared, pick the
 ## clause, the code and the fix.
+use pkg.check.noted.note_write
 use pkg.check.body.{Ck, Spot}
 use pkg.check.naming.mut_fix
 use pkg.check.report.{position, report, shown}
@@ -38,6 +39,9 @@ let NO_PLACE: string = "calling an `FnMut` value may change it, so the callee mu
 ## Whether `change` may write the place `p`, which `at` names. Reports why not.
 pub fn place_writable(ck: &mut Ck, p: &Spot, change: Change, at: usize) -> bool:
     if ck.writable(p):
+        match (&p.root, &change):
+            (.Local(l), .Receiver(_)) => note_write(ck, l, at)
+            _ => pass
         return true
     match p.root:
         .Local(l) =>

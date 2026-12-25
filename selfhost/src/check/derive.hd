@@ -12,6 +12,7 @@
 ## Cost: each fact expression once for each `Structure` that edits its
 ## place, and the members of the target once.
 use std.collections.Set
+use pkg.lint.facts.SourceFacts
 use pkg.check.body.{Checked, Declined, Module, Taken}
 use pkg.check.facts.{Attached, FACT, FactTarget, Source, facts_body}
 use pkg.check.part.DERIVED
@@ -155,7 +156,8 @@ fn every_place(
         names.pool.end_body()
         # The check of the declaration reports the errors of its facts
         # (`check.declared`), once whatever derives from it.
-        let (body, _) = outcome(m, at, checked)
+        let (body, _) = outcome(m, at, checked, &mut taken)
+        taken.facts = SourceFacts {}
         let why: Declined? = match &body:
             .Ok(_) => .None
             .Err(w) => .Some(w.clone())

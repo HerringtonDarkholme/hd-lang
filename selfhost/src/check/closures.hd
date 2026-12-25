@@ -12,6 +12,7 @@
 ## local one step an open closure.
 use std.collections.Set
 use std.mem.replace
+use pkg.check.noted.note_param
 use pkg.check.args.{Formals, arguments}
 use pkg.check.body.{Ck, Declined, Member, Spot, Value}
 use pkg.check.crossing.{close_literal, value_call}
@@ -567,6 +568,7 @@ fn parameter(
     ck.scopes[ck.scopes.len() - 1][name] = l
     if ck.src.direct_token(p, KW_MUT).is_some():
         _ := ck.writable.insert(l)
+        note_param(ck, l, p)
     locals.push(l)
     types.push(t)
     .Ok(written)

@@ -89,7 +89,7 @@ fn emit(m: *Module, h: &Head, work: Work, out: &mut List[Checked]) -> void:
         (.Some(item), .Facts(sources, _)) =>
             facts_body(m, &at, def, item.own_generics(), sources, &mut uses, &mut taken)
     names.pool.end_body()
-    let (body, refusal) = outcome(m, def, checked)
+    let (body, refusal) = outcome(m, def, checked, &mut taken)
     out.push(Checked { def, node, body, refusal, kind: FACT, part, uses, taken })
 
 ## The nodes of the declaration `decl` that decorators precede, in source

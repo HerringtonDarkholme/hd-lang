@@ -6,6 +6,7 @@
 ##
 ## Cost: one check of each operand, one lookup of the left type's
 ## implementations and one solve, which the solver remembers.
+use pkg.check.noted.note_comparison
 use pkg.check.body.{Ck, Declined, Value, prim_op}
 use pkg.check.apart.apart
 use pkg.check.report.{
@@ -210,6 +211,8 @@ pub fn operation(
     right := operand(ck, op, r, .Some(left.t), want)?
     if spoiled(ck, right.t):
         return .Ok(error_value(ck, n))
+    if by_ref(op) && !is_equality(op):
+        note_comparison(ck, n, left.t, right.t)
     if !by_ref(op) && by_method(ck, op, left.t, right.t):
         # A plain operand also fits an optional one: two implementations then
         # apply (`trait.resolve.many-apply`).

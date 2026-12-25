@@ -110,7 +110,7 @@ pub fn check_errors(m: *Module, heads: &List[Head], out: &mut List[Checked]) -> 
                 &mut taken,
             )
             names.pool.end_body()
-            let (body, refusal) = outcome(m, method, checked)
+            let (body, refusal) = outcome(m, method, checked, &mut taken)
             part := match g:
                 .Display => ERROR_MESSAGE
                 .Error => ERROR_CAUSE

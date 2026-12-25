@@ -87,7 +87,7 @@ pub fn check_forwarders(m: *Module, heads: &List[Head], out: &mut List[Checked])
             let mut taken = Taken {}
             checked := forwarder(m, &part, def, sig, &outer, &item.generics, &mut uses, &mut taken)
             names.pool.end_body()
-            let (body, refusal) = outcome(m, def, checked)
+            let (body, refusal) = outcome(m, def, checked, &mut taken)
             out.push(Checked { def, node: usize(NONE), body, refusal, uses, taken })
 
 # The index and type of the embedded field `by` of the struct type `t`.
