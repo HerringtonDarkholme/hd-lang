@@ -1,0 +1,41 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# expected: every build verifies; the loan of `p` begins after the reference that the arm binds
+use std.console.println
+
+struct Part:
+    n: i32
+    names: List[string]
+
+struct Whole:
+    part: Part?
+    seen: i32
+
+# The arm reads the payload through the reference.
+fn read(w: *mut Whole, k: i32?) -> i32:
+    match (&w.part, k):
+        (.Some(p), .Some(j)) if j > 1 => p.n + j
+        _ => 0
+
+# Only the guard reads it, so the loan ends before the arm writes.
+fn changed(w: *mut Whole, k: i32?) -> i32:
+    match (&w.part, k):
+        (.Some(p), .Some(j)) if p.names.len() == usize(j) =>
+            w.part = .None
+            j
+        (.Some(p), _) if p.n > 5 => p.n
+        _ => -1
+
+# A guarded arm within another's payload, and a guard that fails.
+fn nested(w: *mut Whole, k: i32??) -> string:
+    match (&w.part, k):
+        (.Some(p), .Some(.Some(j))) if p.n == j => p.names[0]
+        (.Some(p), .Some(.None)) if p.names.len() > 1 => p.names[1]
+        (.Some(p), _) => "${p.n}"
+        (.None, _) => "none"
+
+pub fn main() -> void $ Console:
+    w := box(Whole { part: Part { n: 7, names: ["a", "b"] }, seen: 0 })
+    println("${read(w, 2)} ${read(w, 1)} ${read(w, .None)}")
+    println("${nested(w, .Some(7))} ${nested(w, .Some(.None))} ${nested(w, .Some(8))}")
+    println("${changed(w, 3)} ${changed(w, 2)} ${changed(w, 2)} ${nested(w, .None)}")

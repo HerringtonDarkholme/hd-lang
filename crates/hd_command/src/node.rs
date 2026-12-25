@@ -395,7 +395,8 @@ impl Scratch {
         if !wasm.is_empty()
             && let Some(artifacts) = hd_driver::host_artifacts(wasm).map_err(str::to_owned)?
         {
-            std::fs::write(s.0.join("main.host.mjs"), artifacts.javascript)
+            let glue = crate::host_text::javascript(&artifacts)?;
+            std::fs::write(s.0.join("main.host.mjs"), glue)
                 .map_err(|e| format!("{}: {e}", s.0.display()))?;
         }
         Ok(s)

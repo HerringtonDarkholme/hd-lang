@@ -8,7 +8,8 @@
 //! members and an instruction's blocks before the block or instruction
 //! (the verifier's def-before-use and the passes' span reasoning read that
 //! order). So an edit takes the column position just before the first
-//! instruction of the statement it precedes, and the whole body is
+//! instruction of the statement it precedes, and after the statements
+//! that run before it ([`floors`]), and the whole body is
 //! renumbered once: every word that names an instruction, by the operand
 //! schema, and the columns that name instructions (labels, sub-body roots,
 //! fallback rows).
@@ -112,6 +113,7 @@ pub(crate) struct Tables {
     removed: Vec<u32>,
     dead: Vec<bool>,
     blocks: Vec<u32>,
+    floor: Vec<u32>,
     anchor: Vec<(u32, u32)>,
     order: Vec<u32>,
     new_of: Vec<u32>,
@@ -202,6 +204,33 @@ fn frame(b: &Body, a: u32) -> Option<u32> {
     b.inlined_frame(a).map(|(_, _, call)| call)
 }
 
+/// Fills `floor` with the lowest column position of an edit before each
+/// instruction: past the statement that runs before it in its block, and
+/// past the one before that block, and so on out. A block that another
+/// instruction runs is listed too, but runs there and not where it is
+/// listed, so it is no such statement.
+///
+/// The first instruction inside a statement is mostly later than that. It
+/// is not where the statement runs a match guard, whose block the checker
+/// writes with the arms, before the decision tree: the `LoanBegin` of a
+/// reference that a pattern binds then stood before the reference, at the
+/// guard's block.
+///
+/// Cost: each block's members once, from the last block, since a block
+/// comes after its members.
+fn floors(b: &Body, topo: &Topology, floor: &mut Vec<u32>) {
+    super::fill(floor, b.len(), 0);
+    for i in (0..b.len()).rev().filter(|&i| b.tags[i] == Tag::Block) {
+        let mut past = floor[i];
+        for &m in b.record(b.data[i][0]) {
+            floor[m as usize] = past;
+            if topo.owner[m as usize] == NONE {
+                past = m + 1;
+            }
+        }
+    }
+}
+
 /// Splices the edits into `b`, whose block structure is `topo`, and
 /// renumbers it.
 pub(crate) fn apply(b: &mut Body, topo: &Topology, t: &mut Tables) -> Result<(), String> {
@@ -244,11 +273,14 @@ pub(crate) fn apply(b: &mut Body, topo: &Topology, t: &mut Tables) -> Result<(),
     }
     // Each edit's column position: before the first instruction of the
     // statement it precedes, or after a block's last statement.
+    if !t.edits.is_empty() {
+        floors(b, topo, &mut t.floor);
+    }
     t.anchor.clear();
     for (e, ed) in t.edits.iter().enumerate() {
         let members = b.record(b.data[ed.block as usize][0]);
         let at = match members.get(ed.pos as usize) {
-            Some(&m) => topo.first[m as usize],
+            Some(&m) => topo.first[m as usize].max(t.floor[m as usize]),
             None => match members.last() {
                 Some(&m) => m + 1,
                 None => topo.first[ed.block as usize],
@@ -624,5 +656,86 @@ mod tests {
         );
         let new = b.tags.iter().position(|&t| t == Tag::FlagSet).unwrap();
         assert_eq!(b.anchors[new], NONE);
+    }
+
+    /// A guarded match arm that binds a reference, as the checker writes
+    /// it: the guard's block comes before the decision tree that runs it.
+    #[test]
+    fn an_insertion_before_a_guarded_arm_stands_after_the_arms_binding() {
+        let at = NodeIdx::from_raw(1);
+        let mut tb = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
+        let callee = Callee::Item {
+            def: DefId::from_raw(7),
+            targs: TyList::EMPTY,
+        };
+        let call = |tb: &mut TirBuilder| tb.call(&callee, &[], Providers::None, Ty::VOID, at);
+        let root = tb.open_block();
+        let guard = tb.open_block();
+        let test = call(&mut tb);
+        let guard = tb.close_block(guard, Some(test), Ty::VOID, at);
+        let bound = call(&mut tb);
+        let leaf = tb.open_block();
+        let fail = tb.open_block();
+        let fail = tb.close_block(fail, None, Ty::NEVER, at);
+        let arms = tb.refs_record(&[fail, fail]);
+        tb.emit(Tag::Guard, guard.0, arms, Ty::NEVER, at);
+        tb.close_block(leaf, None, Ty::NEVER, at);
+        let root = tb.close_block(root, None, Ty::VOID, at);
+        let mut b = tb.body().clone();
+        b.sub_root[0] = root.0;
+        let topo = Topology::new(&b);
+        let n = u32_of(b.len());
+        let (blk, pos) = (topo.blk[bound.0 as usize], topo.pos[bound.0 as usize]);
+        assert!(
+            topo.first[bound.0 as usize + 3] < bound.0,
+            "the guard is within the leaf"
+        );
+        let begin = BatchInsert {
+            block: blk,
+            pos: pos + 1,
+            tag: Tag::LoanBegin,
+            data: [bound.0, 0],
+            ty: Ty::VOID,
+            syn: at,
+        };
+        let new_of = insert_batch(&mut b, &topo, &[begin]).unwrap();
+        let (site, begin) = (new_of[bound.0 as usize], new_of[n as usize]);
+        assert_eq!(b.data[begin as usize][0], site);
+        assert_eq!(begin, site + 1);
+    }
+
+    /// A block that the statement itself runs is listed before it, and is
+    /// no statement that runs first: a load hoisted before a loop is a
+    /// value of the loop's body.
+    #[test]
+    fn an_insertion_before_a_loop_stands_before_the_loops_body() {
+        let at = NodeIdx::from_raw(1);
+        let mut tb = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
+        let callee = Callee::Item {
+            def: DefId::from_raw(7),
+            targs: TyList::EMPTY,
+        };
+        let root = tb.open_block();
+        let before = tb.call(&callee, &[], Providers::None, Ty::VOID, at);
+        let label = tb.open_loop();
+        let body = tb.open_block();
+        let inner = tb.call(&callee, &[], Providers::None, Ty::VOID, at);
+        let body = tb.close_block(body, None, Ty::VOID, at);
+        let whole = tb.close_loop(label, body, Ty::VOID, at);
+        let root = tb.close_block(root, None, Ty::VOID, at);
+        let mut b = tb.finish(root, &[]).unwrap();
+        let topo = Topology::new(&b);
+        let n = b.len();
+        let hoisted = BatchInsert {
+            block: topo.blk[whole.0 as usize],
+            pos: topo.pos[whole.0 as usize],
+            tag: Tag::Call,
+            data: b.data[before.0 as usize],
+            ty: Ty::VOID,
+            syn: at,
+        };
+        let new_of = insert_batch(&mut b, &topo, &[hoisted]).unwrap();
+        assert_eq!(new_of[n], new_of[before.0 as usize] + 1);
+        assert!(new_of[n] < new_of[inner.0 as usize]);
     }
 }

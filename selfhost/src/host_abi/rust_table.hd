@@ -1,0 +1,103 @@
+## `crates/hd_host_abi/src/table.rs`: the host call table as the Rust crates
+## read it.
+use std.text.StringBuilder
+use pkg.host_abi.names.rust_literal
+use pkg.host_abi.table.{
+    BRIDGES,
+    Codec,
+    HostMethod,
+    HostTrait,
+    PRIMITIVES,
+    RUNTIME_ABI_REVISION,
+    RUNTIME_IMPORTS,
+    RUNTIME_MODULES,
+    Table,
+}
+
+## The widest line of the repository's Rust, which rustfmt keeps.
+pub let WIDTH: usize = 100
+
+## A codec, as Rust writes it.
+pub fn codec(c: &Codec) -> string:
+    match c:
+        .Void => "Codec::Void"
+        .Scalar(.I32) => "Codec::Scalar(Scalar::I32)"
+        .Scalar(.I64) => "Codec::Scalar(Scalar::I64)"
+        .Scalar(.F64) => "Codec::Scalar(Scalar::F64)"
+        .Buffer(of) => "Codec::Buffer(${rust_literal(of)})"
+
+## The argument that a method's grant checks, as Rust writes it.
+pub fn resource(m: &HostMethod) -> string:
+    let .Some(r) = m.resource else:
+        return "None"
+    name := match r:
+        .Path => "Path"
+        .Host => "Host"
+        .Addr => "Addr"
+        .EnvName => "EnvName"
+        .Program => "Program"
+        .SysName => "SysName"
+    "Some(ResourceArg::$name)"
+
+fn method(m: &HostMethod) -> string:
+    params := [for p in &m.params => codec(p)].join(", ")
+    wait := if m.waits: "May" else: "Never"
+    "        HostMethod { name: ${rust_literal(m.name)}, params: &[$params], result: ${codec(&m.result)}, wait: Wait::$wait, resource: ${resource(m)} },\n"
+
+fn traits(out: *mut StringBuilder, list: &List[HostTrait]) -> void:
+    for t in list:
+        out.push(
+            "    HostTrait { key: ${rust_literal(t.key)}, std_path: ${rust_literal(t.std_path)}, methods: &[\n",
+        )
+        for m in &t.methods:
+            out.push(method(m))
+        out.push("    ] },\n")
+
+fn strings(list: &List[string]) -> string:
+    [for s in list => "    ${rust_literal(*s)},\n"].join("")
+
+HEAD := """//! The host call table, generated from `selfhost/src/host_abi/table.hd` by
+//! `tests/abi_model.rs`. Do not edit: `HD_BLESS=1 cargo test -p hd_host_abi
+//! --test abi_model` rewrites it, and the text there says what each part is.
+
+use crate::{Codec, HostMethod, HostTrait, ProviderBridge, ResourceArg, Scalar, Wait};
+
+"""
+
+## The file's text. Cost: linear in it.
+pub fn rust_table(table: &Table) -> string:
+    out := StringBuilder::new()
+    out.push(HEAD)
+    out.push("/// Compatibility revision for installed Wasm programs.\n")
+    out.push("pub const RUNTIME_ABI_REVISION: u32 = $RUNTIME_ABI_REVISION;\n")
+    out.push("\n/// Std's capability traits.\npub static TABLE: &[HostTrait] = &[\n")
+    traits(out, &table.traits)
+    out.push(
+        "];\n\n/// The test runner's host traits, and a worker instance's.\npub static RUNNERS: &[HostTrait] = &[\n",
+    )
+    traits(out, &table.runners)
+    out.push(
+        "];\n\n/// Host handles (§17.4), named `<Trait>.<method>`.\npub static HANDLES: &[HostTrait] = &[\n",
+    )
+    traits(out, &table.handles)
+    out.push(
+        "];\n\n/// The capabilities that library code provides over a host wire trait.\npub static PROVIDER_BRIDGES: &[ProviderBridge] = &[\n",
+    )
+    for b in &BRIDGES:
+        out.push(
+            "    ProviderBridge { public_path: ${rust_literal(b.public_path)}, wire_path: ${rust_literal(b.wire_path)}, adapter: ${rust_literal(b.adapter)} },\n",
+        )
+    out.push(
+        "];\n\n/// Non-capability import modules (§16.4).\npub const RUNTIME_MODULES: &[&str] = &[\n",
+    )
+    out.push(strings(&RUNTIME_MODULES))
+    out.push(
+        "];\n\n/// The runtime's own imports, of module `hd:rt` (§17.2).\npub const RUNTIME_IMPORTS: &[&str] = &[\n",
+    )
+    out.push(strings(&RUNTIME_IMPORTS))
+    out.push(
+        "];\n\n/// The host primitives, imports of module `hd:prim`.\npub const PRIMITIVES: &[&str] = &[\n",
+    )
+    out.push(strings(&PRIMITIVES))
+    out.push("];\n")
+    out.build()
