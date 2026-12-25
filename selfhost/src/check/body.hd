@@ -55,7 +55,17 @@ use pkg.check.closures.{
 use pkg.check.conform.nonconforming
 use pkg.check.part.{FUNCTION, INITIALIZATION}
 use pkg.check.goals.{choose, settle_choice}
-use pkg.check.report.{REFUSED, Refusal, erring, meet_refused, mismatch, outcome, stand_in}
+use pkg.check.report.{
+    Failed,
+    Owing,
+    REFUSED,
+    Refusal,
+    erring,
+    meet_refused,
+    mismatch,
+    outcome,
+    stand_in,
+}
 use pkg.resolve.diag.Diags
 use pkg.check.index.{index_expr, index_place, through_index}
 use pkg.check.iterate.{for_loop, loop_site, range_expr, while_loop}
@@ -919,6 +929,8 @@ pub struct Ck:
     pub closer_locals: Set[u32] = Set::new()
     # The literal classes that took `usize` by default.
     pub fell_back: Set[u32] = Set::new()
+    # The literal classes that took any default.
+    pub defaults: Set[u32] = Set::new()
     # The available keys, outermost first (`Ck::rows`), the declarations
     # whose row parameters are the body's own, and what the body needs of
     # rows that are found with its own.
@@ -984,6 +996,10 @@ pub struct Ck:
     # The bounds the body's uses of generic items have, each a type and a
     # trait value, proved once its types are solved.
     pub owed: List[(u32, u32)] = []
+    # The node that owes each of them, and what for (`Owing`).
+    pub owed_at: List[(usize, Owing)] = []
+    # The expression being checked.
+    pub at: usize = 0
     # The open types a pattern asked about, and whether a value of each was
     # taken to move.
     pub guessed: List[(u32, bool)] = []
@@ -1512,7 +1528,7 @@ impl Ck:
                     return .Err("reference conversion")
                 tv := self.infer.resolve(pool, to)
                 if !same && pool.trait_value(tv).is_some():
-                    return as_dyn(self, (v, g), tv, w, n)
+                    return as_dyn(self, (v, g), tv, w, .Dyn, n)
                 if self.infer.unify(pool, from, to).is_some():
                     return .Err("reference conversion")
                 if counted == other:
@@ -1766,7 +1782,7 @@ impl Ck:
     pub fn written_ty(&mut self, n: usize) -> Result[u32, Declined]:
         t := self.lowered(n, lower_ty)?
         _ := self.carry(t)?
-        self.owe_within(t)?
+        self.owe_within(t, n)?
         .Ok(t)
 
     # What `form` makes of the type syntax at `n`, in the body's scope.
@@ -1815,14 +1831,14 @@ impl Ck:
         self.gn = replace(&mut l.gn, Gen::new())
         for used in l.u.alias_uses.remove(&BODY_TYPE).unwrap_or([]):
             for (_, arg, bound) in &used.goals:
-                self.owed.push((arg, bound))
+                self.owe_one(arg, bound, .Written, n)
         if l.diags.len() != 0:
             return .Err("type error")
         .Ok(t)
 
-    # Owes the bounds of each generic type that `t` names
+    # Owes the bounds of each generic type that `t`, written at `n`, names
     # (`types.generic.bound.use`).
-    pub fn owe_within(&mut self, t: u32) -> Result[void, Declined]:
+    pub fn owe_within(&mut self, t: u32, n: usize) -> Result[void, Declined]:
         let mut work = [t]
         let mut seen: Set[u32] = Set::new()
         while true:
@@ -1837,7 +1853,8 @@ impl Ck:
                             if !plain(&*gs):
                                 return .Err("row or constant parameter")
                             if gs.iter().any(fn(g): !g.bounds.is_empty()):
-                                self.owe(&*gs, def, &self.names.pool.list_items(args))
+                                own := self.names.pool.list_items(args)
+                                self.owe_all(&*gs, def, &own, .Written, n)
                         .None => pass
                 .None => pass
             match self.names.pool.get(at):
@@ -1850,7 +1867,7 @@ impl Ck:
                             break
                         for b in &tr.generics[k].bounds:
                             bound := self.names.pool.subst_trait_params(*b, def, .None, &given)
-                            self.owed.push((given[k], bound))
+                            self.owe_one(given[k], bound, .Written, n)
                 .Fn(_, _, row, _, _, _) => self.keys_of(row)?
                 _ => pass
             self.names.pool.children(at, &mut work)
@@ -1869,9 +1886,45 @@ impl Ck:
     # Owes each bound of the parameters `gs` of `def` at the arguments
     # `args`.
     pub fn owe(&mut self, gs: &List[Generic], def: u32, args: &List[u32]) -> void:
+        self.owe_all(gs, def, args, .Used, self.at)
+
+    fn owe_all(
+        &mut self,
+        gs: &List[Generic],
+        def: u32,
+        args: &List[u32],
+        why: Owing,
+        n: usize,
+    ) -> void:
         for k in 0..gs.len():
             for b in &gs[k].bounds:
-                self.owed.push((args[k], self.names.pool.subst_owner(*b, def, args)))
+                self.owe_one(args[k], self.names.pool.subst_owner(*b, def, args), why, n)
+
+    # Owes that `t` implements `bound`, which the node `n` needs.
+    pub fn owe_one(&mut self, t: u32, bound: u32, why: Owing, n: usize) -> void:
+        self.owed.push((t, bound))
+        self.owed_at.push((n, why))
+
+    # Whether the default of a literal decided a part of `t`, as it was before
+    # it was solved. A bound may be what decides such a type, so one that
+    # fails at the default is not known to be an error. Cost: one visit of
+    # each distinct part.
+    fn by_default(&mut self, t: u32) -> bool:
+        let mut seen: Set[u32] = Set::new()
+        let mut work = [t]
+        while true:
+            let .Some(at) = work.pop() else:
+                return false
+            for v in variables(&self.names.pool, &[at]):
+                if !seen.insert(v):
+                    continue
+                var := self.names.pool.intern_ty(&.Infer(v))
+                match self.infer.class_of(&self.names.pool, var):
+                    .Some(class) if self.defaults.contains(&class) => return true
+                    _ => pass
+                bound := self.shallow(var)
+                if bound != var:
+                    work.push(bound)
 
     # The environment of the body's bounds, built when it is first asked.
     pub fn assume(&mut self) -> void:
@@ -1890,7 +1943,8 @@ impl Ck:
             self.called.push((from, self.owed.len(), stmt))
 
     # Proves the bounds the body owes, each distinct one once, and gives the
-    # implementations its calls take. Cost: a solve for each distinct bound,
+    # implementations its calls take. One that fails is an error where it is
+    # owed (`trait.bound.unsatisfied`). Cost: a solve for each distinct bound,
     # and one lookup for each.
     pub fn prove_owed(&mut self) -> Result[List[ImplUse], Declined]:
         if self.owed.is_empty():
@@ -1898,13 +1952,19 @@ impl Ck:
         self.assume()
         let mut found: Map[(u32, u32), Proof] = {}
         let mut goals: List[(u32, u32)] = []
-        for (t, bound) in replace(&mut self.owed, []):
+        nodes := replace(&mut self.owed_at, [])
+        let mut failed = Failed::new()
+        for (k, (t, bound)) in replace(&mut self.owed, []).into_iter().enumerate():
             goal := (self.zonk(t)?, self.zonk(bound)?)
             goals.push(goal)
             if !found.contains_key(&goal):
-                let .Some(by) = self.m.bounds.taken(goal._0, goal._1) else:
-                    return .Err("unproved bound")
-                found[goal] = by
+                match self.m.bounds.taken(goal._0, goal._1):
+                    .Some(by) => found[goal] = by
+                    .None if self.by_default(t) || self.by_default(bound) =>
+                        return .Err("unsatisfied-trait-bound: decided by a literal's default")
+                    .None => failed.unmet(self, goal, nodes[k])?
+        if erring(self):
+            return .Err(REFUSED)
         let mut seen: Set[ImplUse] = Set::new()
         let mut out: List[ImplUse] = []
         for (from, to, stmt) in replace(&mut self.called, []):
@@ -2080,7 +2140,10 @@ impl Ck:
     # comes back solved as far as it is known (`Ck::norm_ty`), so what is
     # made of the value has the solved type.
     pub fn expr(&mut self, n: usize, want: u32?) -> Result[Value, Declined]:
-        let (r, t) = self.expr_node(n, want)?
+        around := replace(&mut self.at, n)
+        v := self.expr_node(n, want)
+        self.at = around
+        let (r, t) = v?
         .Ok((r, self.infer.shallow_or_closed(&mut self.names.pool, t)))
 
     pub fn expr_node(&mut self, n: usize, want: u32?) -> Result[Value, Declined]:
@@ -2982,6 +3045,11 @@ impl Ck:
             .Param(_, _) => [self.infer.fresh(&mut self.names.pool, GENERAL)]
             _ => self.fresh_vars(&block.generics, block.def, &[])?
         self.owed_by_call(owed)
+        # Where a bound here fails, the method of a trait is called
+        # (`trait.resolve.inherent-first`).
+        if self.m.by_method.contains_key(&sym):
+            for k in owed..self.owed_at.len():
+                self.owed_at[k] = (self.at, .Recovers)
         target := self.names.pool.subst_owner(data.self_ty, block.def, &vars)
         if self.infer.unify(&mut self.names.pool, target, t).is_some():
             return .Err("method of another instantiation")
@@ -4578,14 +4646,15 @@ impl Ck:
             _ := self.infer.unify(&mut self.names.pool, var, d)
         .Ok(self.infer.resolve(&mut self.names.pool, r))
 
-    # Notes that the literal class of `t` is about to take its default, when
-    # that is `usize` (`flow.panic.report.fallback`).
+    # Notes that the literal class of `t` is about to take its default, and
+    # apart when that is `usize` (`flow.panic.report.fallback`).
     pub fn note_fallback(&mut self, t: u32) -> void:
+        at := self.shallow(t)
+        let .Some(class) = self.infer.class_of(&self.names.pool, at) else:
+            return
+        _ := self.defaults.insert(class)
         if self.class(t) == INT_LIT:
-            at := self.shallow(t)
-            match self.infer.class_of(&self.names.pool, at):
-                .Some(class) => _ := self.fell_back.insert(class)
-                .None => pass
+            _ := self.fell_back.insert(class)
 
     # The body's checked `usize` operations whose type came from a literal's
     # default, each with the local such an operation reads
@@ -4680,7 +4749,8 @@ impl Ck:
                     closed.push(z)
                 ck.b.body.extra[at] = ck.names.pool.list(&closed)
                 if through && ck.b.body.extra[from + 5] == CHOICE_BUILTIN:
-                    settle_choice(&mut ck, from)?
+                    node := usize(ck.b.body.syn[i])
+                    settle_choice(&mut ck, from, node)?
         settle_instances(&mut ck)?
         for l in 0..ck.b.body.local_ty.len():
             t := ck.b.body.local_ty[l]
@@ -5087,7 +5157,7 @@ tests:
         assert_equal(before, 1)
         assert_equal(world.fetched.clone(), ["lib", "base"])
         assert(bodies[0].body.is_ok(), reason=bodies[0].body.clone().err().unwrap_or(""))
-        assert_equal(bodies[1].body.clone().err(), .Some("unproved bound"))
+        assert_equal(bodies[1].body.clone().err(), .Some("refused"))
 
     it("chooses among every trait in scope that declares a method, read or not"):
         world := box(Packages {})

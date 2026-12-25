@@ -283,7 +283,7 @@ fn cause(ck: &mut Ck, t: &Target, x: &Making, k: usize) -> Result[u32, Declined]
     ty := names.pool.subst_owner(t.fields[k][c].ty, t.ty, &x.args)
     # `annot.error.cause.type`.
     held := names.pool.sole_arg(ty, names.known.option)
-    ck.owed.push((held.unwrap_or(ty), names.pool.bare_trait(names.known.error)))
+    ck.owe_one(held.unwrap_or(ty), names.pool.bare_trait(names.known.error), .Used, node)
     let .Some(inner) = held else:
         let (r, found) = lent(ck, t, x, (k, c), ty, &[])
         d := ck.coerce(r, found, erased, node)?
@@ -446,7 +446,7 @@ tests:
 
     it("leaves a cause that is no error, and a message that names no member"):
         cause := "@error\nenum E:\n    A(@source why: P)\n\nstruct P: pass\n"
-        assert_equal(steps(cause, "error Error for E.source"), ["unproved bound"])
+        assert_equal(steps(cause, "error Error for E.source"), ["refused"])
         # The error itself has no name in its message.
         for name in ["other", "self"]:
             source := "@error(\"got ${"$"}$name\")\nstruct E:\n    n: string\n"

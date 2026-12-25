@@ -7,6 +7,7 @@
 ##
 ## Cost: two solves of the loop's goals, and the pattern's match.
 use pkg.check.body.{Ck, Declined, Patterns, Value}
+use pkg.check.report.{report, shown}
 use pkg.check.bounds.CHOICE_BUILTIN
 use pkg.check.comprehend.Builder
 use pkg.check.decide.{Arm, Part, Pattern}
@@ -78,8 +79,18 @@ fn cursor_item(ck: &mut Ck, t: u32) -> Result[u32?, Declined]:
             if ck.infer.unify_batch(&mut ck.names.pool, &p.learned).is_some():
                 return .Err("goal with no one proof")
             .Ok(.Some(ck.infer.resolve(&mut ck.names.pool, item)))
-        .Fails => .Ok(.None)
+        .Fails(_) => .Ok(.None)
         _ => .Err("loop over an open type")
+
+# A loop over the value at `n` of type `t`, which has no items. The type of the
+# pattern is unknown then, so the loop's body is not checked.
+fn no_items(ck: &mut Ck, t: u32, n: usize) -> Result[Value, Declined]:
+    # An opaque type's bounds, which are not read yet, may give them.
+    if ck.names.pool.has_opaque(t) || ck.names.pool.has_poison(t):
+        return .Err("unsatisfied-trait-bound: opaque or open type")
+    of := shown(ck, t)
+    report(ck, "unsatisfied-trait-bound", n, "$of does not implement Iterable: `for` has no items")
+    .Err("body of a loop without items")
 
 ## The `else` suite of a loop, and the type its value and each `break` value
 ## join.
@@ -184,6 +195,9 @@ pub fn iterate(
     let (pattern, source) = of
     let (sr, found) = ck.expr(source, .None)?
     st := ck.infer.resolve(&mut ck.names.pool, found)
+    # No implementation is for a number, whichever type a literal has.
+    if st != NEVER && st != VOID && ck.is_open(st) && ck.class(st) != GENERAL:
+        return no_items(ck, st, source)
     if st == NEVER || st == VOID || ck.is_open(st):
         return .Err("loop over an open type")
     names := ck.names
@@ -219,9 +233,8 @@ pub fn iterate(
                     else:
                         names.known.range_from_iter
                     cursor_ty = ck.applied(iter, args)
-                    ck.owed.push(
-                        (st, ck.names.pool.intern_ty(&.TraitValue(names.known.iterable, args, []))),
-                    )
+                    bound := ck.names.pool.intern_ty(&.TraitValue(names.known.iterable, args, []))
+                    ck.owe_one(st, bound, .Used, source)
                     method := ck.names.child(names.known.iterable, MEMBER, "into_iter")
                     callee := Callee.TraitMethod(
                         names.known.iterable,
@@ -237,6 +250,13 @@ pub fn iterate(
                     match cursor_item(ck, st)?:
                         .Some(t) => item = t
                         .None =>
+                            trait_ := names.known.iterable
+                            some := ck.infer.fresh(&mut ck.names.pool, GENERAL)
+                            args := ck.names.pool.list(&[some])
+                            match judge(ck, TraitRef { trait_, self_ty: st, args })?:
+                                .Fails(leaf) if leaf.trait_ == trait_ =>
+                                    return no_items(ck, st, source)
+                                _ => pass
                             made := trait_call(
                                 ck,
                                 names.known.iterable,

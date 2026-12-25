@@ -9,6 +9,7 @@
 use std.collections.Set
 use std.mem.replace
 use pkg.check.body.{Checked, Ck, Declined, Member, Module, Spot, Through, Value, withdraw}
+use pkg.check.report.Owing
 use pkg.check.bounds.CHOICE_TRAIT_VALUE
 use pkg.check.rows.keys.RowKeys
 use pkg.check.rows.solve.{Edge, Uses, at_args, least_rows, through}
@@ -478,7 +479,7 @@ pub fn key_node(ck: &mut Ck, n: usize) -> Result[(u32, u32), Declined]:
                 return .Err("key of a bounded trait")
         .None => pass
     for t in ck.names.pool.list_items(args):
-        ck.owe_within(t)?
+        ck.owe_within(t, n)?
     .Ok((found, def))
 
 ## Whether a trait, or one of its supertraits, has a method that changes
@@ -698,7 +699,7 @@ fn install(ck: &mut Ck, v: Value, key: u32, def: u32, n: usize) -> Result[u32, D
         inner := ck.zonk(t)?
         if ck.names.pool.ref_slots(inner) != 0:
             return .Err("provider that holds a reference")
-        ck.owed.push((inner, key))
+        ck.owe_one(inner, key, .Dyn, n)
         ret := ck.names.pool.reference(inner, true, true)
         list := ck.names.pool.list(&[inner])
         callee := Callee.Item(ck.names.known.host_provider, list)
@@ -740,7 +741,14 @@ pub fn dyn_ref(ck: &mut Ck, src: u32, src_ty: u32, tv: u32, to: u32, kind: u32, 
 ## `tv` (`Ck::convert_to_dyn_ref`): the value it refers to is shared
 ## (`trait.dyn.ref.share`), or a trait value widens to a supertrait's
 ## (`trait.dyn.ref.widen`). `v` is writable if `to` is.
-pub fn as_dyn(ck: &mut Ck, v: Value, tv: u32, to: u32, n: usize) -> Result[u32, Declined]:
+pub fn as_dyn(
+    ck: &mut Ck,
+    v: Value,
+    tv: u32,
+    to: u32,
+    why: Owing,
+    n: usize,
+) -> Result[u32, Declined]:
     let (r0, got0) = v
     let (.Ref(inner0, from_mut, from_counted), .Ref(_, mutable, counted)) = (
         ck.names.pool.get(got0),
@@ -771,7 +779,7 @@ pub fn as_dyn(ck: &mut Ck, v: Value, tv: u32, to: u32, n: usize) -> Result[u32, 
         got = ck.names.pool.reference(inner, false, counted)
         r = ck.b.coerce(C_WEAKEN, NONE, r, got, ck.syn(n))
     if ck.names.pool.trait_value(inner).is_none():
-        ck.owed.push((inner, tv))
+        ck.owe_one(inner, tv, why, n)
         # What a trait value holds must outlive the object that a counted
         # reference shares (`ref.dep.trait`).
         if counted && ck.names.pool.ref_slots(inner) != 0:

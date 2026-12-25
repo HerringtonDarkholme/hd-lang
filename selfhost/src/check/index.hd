@@ -183,6 +183,6 @@ pub fn literal_key(ck: &mut Ck, index: u32, t: u32, key: u32) -> Result[void, De
         asked := TraitRef { trait_: index, self_ty: t, args: ck.names.pool.list(&args) }
         match judge(ck, asked)?:
             .Proves(_) => return ck.expect_ty(key, *d)
-            .Fails => pass
+            .Fails(_) => pass
             _ => return .Err("index several implementations may take")
     .Ok(())

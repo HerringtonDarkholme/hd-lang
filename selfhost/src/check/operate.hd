@@ -281,10 +281,13 @@ fn same_place(ck: &mut Ck, left: &Side, right: &Side, n: usize) -> Result[Value,
     if ck.infer.unify(&mut ck.names.pool, a, c).is_some():
         ck.infer.rollback(mark)
         to := ck.infer.resolve(&mut ck.names.pool, c)
+        owed := ck.owed.len()
         if ck.names.pool.trait_value(to).is_some():
             l = ck.coerce(left.v, left.t, right.t, left.n)?
         else:
             r = ck.coerce(right.v, right.t, left.t, right.n)?
+        for k in owed..ck.owed.len():
+            ck.owed_at[k] = (n, .Identity)
     .Ok((ck.b.emit(IS, l, r, u32(BOOL), ck.syn(n)), u32(BOOL)))
 
 # The trait and method of an arithmetic operator.

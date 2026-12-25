@@ -20,8 +20,9 @@
 ## error costs one descent from the function to its node, the text of its
 ## types, whose length is bounded, and its place in the sort of the body's
 ## errors.
-use pkg.check.alone.checked_after
+use pkg.check.alone.{checked_after, std_bodies}
 use pkg.check.body.{Ck, Declined, Module}
+use pkg.check.goals.judge
 use pkg.resolve.diag.{Diag, Diags}
 use pkg.resolve.show.show_ty
 use pkg.syntax.kind.{
@@ -31,6 +32,7 @@ use pkg.syntax.kind.{
     BINDING_EXPR,
     BREAK_STMT,
     CALL_EXPR,
+    CLOSURE_EXPR,
     DATA_EXPR,
     DATA_FIELD_INIT,
     DEFAULT_VALUE,
@@ -54,6 +56,7 @@ use pkg.syntax.kind.{
 use pkg.syntax.lexer.{Edit, Fix}
 use pkg.tir.tag.C_IDENTITY
 use pkg.tir.body.word
+use pkg.types.canon.TraitRef
 use pkg.types.intern.NONE
 use pkg.types.pool.{
     F32,
@@ -72,6 +75,7 @@ use pkg.types.pool.{
 }
 use pkg.types.wire.writer
 use pkg.types.unify.{FLOAT_LIT, GENERAL}
+use std.collections.Set
 use std.mem.replace
 use std.testing.assert
 
@@ -300,6 +304,92 @@ fn convert_fix(ck: &mut Ck, want: u32, n: usize) -> void:
             },
         )
 
+## What a body owes a bound for, which is what a failure of it is called.
+pub enum Owing:
+    ## A type that is written, whose arguments its declaration bounds.
+    Written
+    ## A use: a call, a literal, a loop or a value put in a text.
+    Used
+    ## A value that becomes a trait value.
+    Dyn
+    ## `is` between a value and a trait value.
+    Identity
+    ## A type's own method, where a trait in scope has one of the name.
+    Recovers
+
+## The bounds of one body that failed.
+pub struct Failed:
+    # Each type that a node was told of. A type with one bound unmet gets no
+    # second error there (`trait.bound.unsatisfied`).
+    told: Set[(usize, u32)] = Set::new()
+    # The types that a written type may not have as arguments. What is made at
+    # such a type owes the same bounds and repeats nothing.
+    written: Set[u32] = Set::new()
+
+impl Failed:
+    pub fn new() -> Failed:
+        Failed {}
+
+    ## The bound `goal`, a solved type and a trait value, which nothing is
+    ## known to prove, is owed at the node `at`. Reports that the type lacks
+    ## the trait, or declines what may be another error or a bound that this
+    ## port does not prove. Cost: one solve, which the solver remembers.
+    pub fn unmet(
+        &mut self,
+        ck: &mut Ck,
+        goal: (u32, u32),
+        at: (usize, Owing),
+    ) -> Result[void, Declined]:
+        let (t, bound) = goal
+        let (n, why) = at
+        let .TraitValue(trait_, args, bindings) = ck.names.pool.get(bound) else:
+            return .Err("unproved bound")
+        if trait_ == ck.names.known.static_bound:
+            return .Err("local-reference-escapes: bound by `'static`")
+        if !bindings.is_empty():
+            return .Err("unsatisfied-trait-bound: bound with a binding")
+        # Only the arguments or the row of such a bound can differ.
+        if ck.m.bounds.bounded(t, trait_):
+            return .Err("unsatisfied-trait-bound: type with a bound on the trait")
+        for part in [t, bound]:
+            if (
+                ck.names.pool.has_opaque(part)
+                || ck.names.pool.has_infer(part)
+                || ck.names.pool.has_poison(part)
+            ):
+                return .Err("unsatisfied-trait-bound: opaque or open type")
+        # A closure literal that changes a capture is told of the change.
+        if (
+            trait_ == ck.names.known.fn_trait
+            && (n..ck.src.end(n)).into_iter().any(fn(x): ck.src.kind(*x) == CLOSURE_EXPR)
+        ):
+            return .Err("not-writable: closure where `Fn` is needed")
+        let .Fails(leaf) = judge(ck, TraitRef { trait_, self_ty: t, args })? else:
+            return .Err("unproved bound")
+        if self.written.contains(&t) || !self.told.insert((n, t)):
+            return .Ok(())
+        let mut message = "${shown(ck, t)} does not implement ${shown(ck, bound)}"
+        if leaf.trait_ != trait_ || leaf.self_ty != t:
+            part := ck.names.pool.intern_ty(&.TraitValue(leaf.trait_, leaf.args, []))
+            message += ", since ${shown(ck, leaf.self_ty)} does not implement ${shown(ck, part)}"
+        match ck.names.pool.get(leaf.self_ty):
+            .Param(_, _) => message += "; declare that bound on ${shown(ck, leaf.self_ty)}"
+            _ => pass
+        code := match why:
+            .Written =>
+                _ := self.written.insert(t)
+                "unsatisfied-trait-bound"
+            .Used => "unsatisfied-trait-bound"
+            .Recovers => return .Err("method of a type or of a trait")
+            .Dyn =>
+                message = "in ${position(ck, n)}: $message"
+                "type-mismatch"
+            .Identity =>
+                message = "`is` compares two references to one type: $message"
+                "incompatible-identity-operands"
+        report(ck, code, n, message)
+        .Ok(())
+
 fn callable(t: &TyData) -> bool:
     match t:
         .Fn(_, _, _, _, _, _) => true
@@ -442,3 +532,50 @@ tests:
         # `h` calls `g`, but the error is in `f`.
         for (_, rows, cause) in shown.slice(1, 3):
             assert_equal((rows, cause), (0, .Some(first)))
+
+    it("reports a type without the trait that a call needs, where the call is"):
+        head := "trait Show:\n    fn show(&self) -> i32\n\nstruct P:\n    a: i32\n\nstruct Q:\n    a: i32\n\nimpl Show for Q:\n    fn show(&self) -> i32: 1\n\nstruct Box[T < Show]:\n    a: T\n\nfn see[T < Show](a: T) -> void: pass\n\n"
+        for (body, expected) in [
+            ("see(Q { a: 1 })", ""),
+            ("see(P { a: 1 })", "19 unsatisfied-trait-bound: P does not implement Show"),
+            ("let b: Box[P] = p", "19 unsatisfied-trait-bound: P does not implement Show"),
+            (
+                "see(t)",
+                "19 unsatisfied-trait-bound: T does not implement Show; declare that bound on T",
+            ),
+        ]:
+            assert_equal(
+                errors("${head}fn f[T](t: T, p: Box[P]) -> void:\n    $body\n"),
+                expected,
+                reason=body,
+            )
+
+    it("names the part of a type that lacks the trait"):
+        source := "trait Show:\n    fn show(&self) -> i32\n\nstruct Pair[T]:\n    a: T\n\nimpl[T < Show] Show for Pair[T]:\n    fn show(&self) -> i32: 1\n\nfn see[T < Show](a: T) -> void: pass\n\nfn f(p: Pair[bool]) -> void:\n    see(p)\n    see(p)\n"
+        why := "Pair[bool] does not implement Show, since bool does not implement Show"
+        assert_equal(
+            errors(source),
+            "13 unsatisfied-trait-bound: $why\n14 unsatisfied-trait-bound: $why",
+        )
+
+    it("opens each declaration below a type before it answers"):
+        for (item, says) in [("i32", ""), ("*mut i32", "List[*mut i32] does not implement Send")]:
+            source := "use std.meta.Send\n\nfn send[T < Send](v: &T) -> void: pass\n\nfn f(v: &List[$item]) -> void:\n    send(v)\n"
+            let (_, bodies) = std_bodies(source)
+            told := [for c in &bodies for d in &c.refusal.rows => d.message]
+            assert_equal(told.join("\n"), says)
+
+    it("reports a type's first unmet bound, and once where it is written and made"):
+        head := "trait A:\n    fn a(&self) -> i32\n\ntrait B:\n    fn b(&self) -> i32\n\nstruct P:\n    n: i32\n\nstruct Two[T < A & B]:\n    a: T\n\n"
+        assert_equal(
+            errors("${head}fn f(p: P, q: P) -> void:\n    let t: Two[P] = Two { a: p }\n"),
+            "14 unsatisfied-trait-bound: P does not implement A",
+        )
+        assert_equal(
+            errors("${head}fn f(p: P) -> void:\n    t := Two { a: p }\n"),
+            "14 unsatisfied-trait-bound: P does not implement A",
+        )
+
+    it("calls a value that is no trait value a mismatch"):
+        source := "trait A:\n    fn a(&self) -> i32\n\nstruct P:\n    n: i32\n\nfn see(a: &dyn A) -> void: pass\n\nfn f(p: &P) -> void:\n    see(p)\n"
+        assert_equal(errors(source), "10 type-mismatch: in argument: P does not implement A")

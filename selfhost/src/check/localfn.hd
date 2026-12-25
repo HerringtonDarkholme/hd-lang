@@ -252,9 +252,9 @@ fn type_params(ck: &mut Ck, at: usize) -> Result[(List[Generic], usize), Decline
                 .None => pass
         ck.m.carried.declare(t, copies)
         for b in &gs[k].bounds:
-            owe_bound(ck, t, *b)?
+            owe_bound(ck, t, *b, at)?
         match gs[k].default:
-            .Some(d) => ck.owe_within(d)?
+            .Some(d) => ck.owe_within(d, at)?
             .None => pass
         _ := ck.generics.insert(gs[k].name)
     ck.added.extend(gs.clone())
@@ -264,18 +264,18 @@ fn type_params(ck: &mut Ck, at: usize) -> Result[(List[Generic], usize), Decline
 # What the trait value `bound` of `t` requires of its own arguments
 # (`types.generic.bound.use`). The body proves it at its end, when it knows
 # every bound of the list.
-fn owe_bound(ck: &mut Ck, t: u32, bound: u32) -> Result[void, Declined]:
+fn owe_bound(ck: &mut Ck, t: u32, bound: u32, n: usize) -> Result[void, Declined]:
     let .TraitValue(def, args, _) = ck.names.pool.get(bound) else:
         return .Err("bound of a local function")
     let .Some(item) = ck.m.u.item(def) else:
         return .Err("bound of a local function")
     given := ck.names.pool.list_items(args)
     for k in 0..given.len():
-        ck.owe_within(given[k])?
+        ck.owe_within(given[k], n)?
         if k < item.generics.len():
             for b in &item.generics[k].bounds:
                 want := ck.names.pool.subst_trait_params(*b, def, .Some(t), &given)
-                ck.owed.push((given[k], want))
+                ck.owe_one(given[k], want, .Written, n)
     .Ok(())
 
 # How many type parameters the body's item declares.
@@ -314,7 +314,7 @@ fn instance_vars(ck: &mut Ck, made: &Template, written: List[u32]) -> Result[Lis
     for k in 0..vars.len():
         for b in &made.gs[k].bounds:
             bound := ck.names.pool.subst_owner(*b, ck.b.body.item, &whole)
-            ck.owed.push((vars[k], bound))
+            ck.owe_one(vars[k], bound, .Used, ck.at)
     ck.owed_by_call(from)
     .Ok(vars)
 
@@ -535,11 +535,8 @@ tests:
             ),
             # A bound is proved at each use, and in the header.
             ("    fn of[T < Shown](x: T) -> i32:\n        x.show()\n    of(k)\n", "taken"),
-            ("    fn of[T < Shown](x: T) -> i32:\n        1\n    of(true)\n", "unproved bound"),
-            (
-                "    fn of[A, T < Needs[A]](x: T, a: A) -> i32:\n        1\n    k\n",
-                "unproved bound",
-            ),
+            ("    fn of[T < Shown](x: T) -> i32:\n        1\n    of(true)\n", "refused"),
+            ("    fn of[A, T < Needs[A]](x: T, a: A) -> i32:\n        1\n    k\n", "refused"),
             ("    fn of[A < Shown, T < Needs[A]](x: T, a: A) -> i32:\n        1\n    k\n", "taken"),
             # ref.generic.static.capture: a closure keeps a value whose type
             # names a parameter only where that meets `'static`.

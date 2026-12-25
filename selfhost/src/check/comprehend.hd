@@ -72,9 +72,8 @@ impl Builder:
         if item != elem:
             return .Err("spread whose items convert")
         args := ck.names.pool.list(&[elem])
-        ck.owed.push(
-            (from.ty, ck.names.pool.intern_ty(&.TraitValue(ck.names.known.iterable, args, []))),
-        )
+        bound := ck.names.pool.intern_ty(&.TraitValue(ck.names.known.iterable, args, []))
+        ck.owe_one(from.ty, bound, .Used, from.at)
         let mut targs = self.targs.clone()
         targs.push(from.ty)
         self.call(ck, "literal_extend", &targs, [from.value], ck.syn(from.at))

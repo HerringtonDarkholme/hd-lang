@@ -21,7 +21,7 @@ pub fn sole_trait(ck: &mut Ck, t: u32, found: &List[(u32, u32)]) -> Result[(u32,
         vars := [for _ in 0..arity => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
         args := ck.names.pool.list(&vars)
         match judge(ck, TraitRef { trait_, self_ty: t, args })?:
-            .Fails => continue
+            .Fails(_) => continue
             .Unsure => return .Err("method several traits declare")
             _ => pass
         if one.is_some():

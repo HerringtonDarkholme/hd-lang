@@ -6,6 +6,7 @@
 ##
 ## Cost: a constant number of calls a piece and value of the literal.
 use pkg.check.body.{Ck, Declined, Value}
+use pkg.check.report.{Failed, Owing}
 use pkg.check.lends.Lent
 use pkg.check.literals.prefixed
 use pkg.resolve.literal.{decode_piece, strip_piece}
@@ -423,7 +424,7 @@ fn display_call(
     if !open:
         ck.assume()
         let .Some(found) = ck.m.bounds.choice(t, trait_) else:
-            return .Err("interpolated value of an unproved Display")
+            return unshown(ck, t, n)
         choice = found
     let mut refs = [receiver]
     refs.extend(dest)
@@ -501,10 +502,19 @@ pub fn settle_writes(ck: &mut Ck) -> Result[void, Declined]:
         w := ck.waiting[k]
         at := usize(ck.b.body.a[usize(w.call)]) + 1
         let .Some((choice, value)) = ck.m.bounds.choice(ck.b.body.extra[at + 3], w.trait_) else:
-            return .Err("interpolated value of an unproved Display")
+            of := ck.b.body.extra[at + 3]
+            return unshown(ck, of, usize(ck.b.body.syn[usize(w.call)]))
         ck.b.body.extra[at + 5] = choice
         ck.b.body.extra[at + 6] = value
     .Ok(())
+
+# The value at `n` is written into a text, and its type `t` is not known to
+# implement `Display`.
+fn unshown[T](ck: &mut Ck, t: u32, n: usize) -> Result[T, Declined]:
+    bound := ck.names.pool.bare_trait(ck.names.known.display)
+    let mut failed = Failed::new()
+    failed.unmet(ck, (t, bound), (n, .Used))?
+    .Err("text of a value without `Display`")
 
 # ---------------------------------------------------------- format specs
 

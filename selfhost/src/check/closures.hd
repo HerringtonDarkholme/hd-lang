@@ -377,7 +377,7 @@ fn parameter(
                 return .Err("lifetime of a closure parameter")
         t = ck.lowered(c, lower_ty)?
         _ := ck.carry(t)?
-        ck.owe_within(t)?
+        ck.owe_within(t, c)?
     if t == NONE:
         if locals.len() >= formals.len():
             return .Err("closure parameter without a type")
@@ -1018,7 +1018,7 @@ tests:
                 "fn f[F < FnMut(i32) -> i32](g: F) -> i32:\n    g(1)\n",
                 "call of a closure that changes a capture",
             ),
-            ("fn f[F < FnMut(i32) -> i32](g: F) -> i32:\n    read(g)\n", "unproved bound"),
+            ("fn f[F < FnMut(i32) -> i32](g: F) -> i32:\n    read(g)\n", "refused"),
             # fn.trait.mut.call
             ("fn f[F < FnMut(i32) -> i32](h: &mut Has[F]) -> i32:\n    (h.g)(1)\n", "taken"),
             (

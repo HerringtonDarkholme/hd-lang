@@ -163,7 +163,12 @@ pub fn facts_body(
         spot := ck.hold(r, t, word(e))
         object := ck.make_ref(&spot, false, true, word(e))
         shared := ck.b.body.ty[usize(object)]
-        made.push(as_dyn(&mut ck, (object, shared), tv, erased, e)?)
+        # A fact is any value (`annot.facts.value`): its trait value owes no
+        # bound.
+        owed := ck.owed.len()
+        made.push(as_dyn(&mut ck, (object, shared), tv, erased, .Used, e)?)
+        ck.owed.truncate(owed)
+        ck.owed_at.truncate(owed)
     list := listed(&mut ck, &made, items, at)?
     value := facts_value(&mut ck, list, items, ty, at)
     end := ck.b.close_block(root, value, ty, at)

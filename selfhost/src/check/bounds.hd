@@ -267,7 +267,9 @@ pub enum Proof:
 ## What the solver says of a goal.
 pub enum Found:
     Proves(p: Proved)
-    Fails
+    ## No implementation gives it, in any unit of the closure. The goal that
+    ## failed is it, or a bound of the one implementation that fits.
+    Fails(leaf: TraitRef)
     ## Its one head is known, which teaches these, and a bound of it waits
     ## on an open type.
     Waits(learned: List[(u32, u32)])
@@ -545,7 +547,9 @@ impl Bounds:
         match answer:
             .Holds(obligations, evidence, learned) if obligations == NO_PROOF =>
                 self.proved(evidence, learned)
-            .Fails(_) => .Fails
+            .Fails(info) =>
+                at := &info.leaf
+                .Fails(TraitRef { trait_: at.trait_, self_ty: at.self_ty, args: at.args })
             .Stalled(_, learned) if headed => .Waits(learned)
             _ => .Unsure
 
@@ -587,13 +591,26 @@ impl Bounds:
             return if self.decls.missing.is_empty(): .Some(answer) else: .None
         .None
 
+    # Opens the units of the declarations that the last solve lacked;
+    # whether one is known now. A declaration of a unit that was read by
+    # another of its modules is new too. An answer without one that stays
+    # unknown is not kept.
+    fn read_missing(&mut self) -> bool:
+        missing := [for d in &*self.decls.missing => *d]
+        let grew = false
+        for d in &missing:
+            grew = self.read_unit(*d) || grew
+            if self.u.held_item(*d)._0:
+                grew = true
+        if !missing.is_empty() && !grew:
+            self.global.forget()
+        grew
+
     # Reads the units that lookups asked for; whether one is new.
     fn read_asked(&mut self) -> bool:
-        let mut asked: List[u32] = [for d in &*self.asked => *d]
-        for d in &*self.decls.missing:
-            asked.push(*d)
+        asked := [for d in &*self.asked => *d]
         self.asked.clear()
-        let grew = false
+        let grew = self.read_missing()
         for d in &asked:
             grew = self.read_unit(*d) || grew
         grew
@@ -644,14 +661,10 @@ impl Bounds:
                 self.unplanned.clear()
                 self.global.forget()
                 return .None
-            let grew = false
-            let mut missing: List[u32] = []
-            for d in &*self.decls.missing:
-                missing.push(*d)
-            for d in &missing:
-                grew = self.read_unit(*d) || grew
+            whole := self.decls.missing.is_empty()
+            let grew = self.read_missing()
             match answer:
-                .Holds(obligations, evidence, learned) if missing.is_empty() =>
+                .Holds(obligations, evidence, learned) if whole =>
                     if !learned.is_empty() || evidence == .Poison:
                         return .None
                     if obligations != NO_PROOF && self.has_origins(goal):

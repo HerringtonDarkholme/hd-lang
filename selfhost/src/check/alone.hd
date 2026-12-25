@@ -29,7 +29,7 @@ let STD: List[(string, string)] = [
     ),
     (
         "std.meta",
-        "use std.collections.list.List\n\npub trait Inspectable:\n    fn runtime_type(&self) -> i32\n\npub struct Facts:\n    pub items: *List[*dyn Inspectable]\n\n@intrinsic(\"facts_of\")\npub fn facts_of[F](f: F) -> Facts: panic(\"\")\n\npub struct Variant[S]: pass\n\npub struct Field[S, F]: pass\n\npub trait Describer[S]:\n    type Error\n    fn variant(&mut self, v: Variant[S]) -> Result[void, Self::Error]\n    fn member[F](&mut self, h: Field[S, F]) -> Result[void, Self::Error]\n",
+        "use std.collections.list.List\n\npub trait Marker\n\npub trait Send < Marker\n\npub trait Inspectable:\n    fn runtime_type(&self) -> i32\n\npub struct Facts:\n    pub items: *List[*dyn Inspectable]\n\n@intrinsic(\"facts_of\")\npub fn facts_of[F](f: F) -> Facts: panic(\"\")\n\npub struct Variant[S]: pass\n\npub struct Field[S, F]: pass\n\npub trait Describer[S]:\n    type Error\n    fn variant(&mut self, v: Variant[S]) -> Result[void, Self::Error]\n    fn member[F](&mut self, h: Field[S, F]) -> Result[void, Self::Error]\n",
     ),
     (
         "std.error",
@@ -39,8 +39,9 @@ let STD: List[(string, string)] = [
     ("std.collections", "pub use std.collections.list.{List}\n"),
     (
         "std.collections.list",
-        "use std.core.Copy\n\npub struct List[T]:\n    len: usize\n\nimpl[T] !Copy for List[T]\n",
+        "use std.core.Copy\nuse std.rt.memory.Buffer\n\npub struct List[T]:\n    buffer: Buffer[T]\n    len: usize\n\nimpl[T] !Copy for List[T]\n",
     ),
+    ("std.rt.memory", "pub struct Buffer[T]:\n    first: T\n"),
     (
         "std.iter",
         "use std.collections.list.List\n\npub trait FromListLiteral[T]:\n    fn literal_with_capacity(capacity: usize) -> Self\n    fn literal_push(&mut self, value: T) -> void\n\nimpl[T] FromListLiteral[T] for List[T]:\n    fn literal_with_capacity(capacity: usize) -> List[T]: panic(\"\")\n    fn literal_push(&mut self, value: T) -> void: pass\n",
