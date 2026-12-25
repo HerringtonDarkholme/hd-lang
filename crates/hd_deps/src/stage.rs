@@ -30,8 +30,8 @@ use crate::wire::{
 
 /// How this process runs the stage.
 pub struct Setup {
-    /// Starts an instance, whose first job is the given settings.
-    pub start: fn(Vec<u8>) -> Result<Box<dyn Front>, String>,
+    /// Starts an instance.
+    pub start: fn() -> Result<Box<dyn Front>, String>,
     /// The key of the stage: another stage's kept answers are not used.
     pub key: Hash128,
     /// This toolchain's version (`module.toolchain.*`).
@@ -192,6 +192,17 @@ impl Remote {
         serde_json::to_vec(&settings).map_err(|e| e.to_string())
     }
 
+    /// An instance, whose first job, its settings, gives nothing.
+    fn start(&self, setup: &Setup) -> Result<Box<dyn Front>, String> {
+        let settings = self.settings(setup)?;
+        (setup.start)()
+            .and_then(|mut front| {
+                front.run(settings, Given::Unit(Box::default()), &mut |_| Vec::new())?;
+                Ok(front)
+            })
+            .map_err(|why| failed(&why))
+    }
+
     /// Runs `job`, telling `seen` each request, its answer and whether it
     /// only read.
     fn answer(
@@ -202,7 +213,7 @@ impl Remote {
         let setup = setup()?;
         let mut front = match self.front.take() {
             Some(front) => front,
-            None => (setup.start)(self.settings(setup)?).map_err(|why| failed(&why))?,
+            None => self.start(setup)?,
         };
         let machine = &mut self.machine;
         let mut serve = |request: &[u8]| {

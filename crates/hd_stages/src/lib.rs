@@ -37,6 +37,9 @@ pub enum Program {
     /// What `hd` does with `hd.toml`, `hd.sum` and the version cache, an
     /// instance per command that needs one. No stage of a build either.
     Packages,
+    /// The words of a command's report, and its fixes, an instance per
+    /// command, as the formatter.
+    Diag,
 }
 
 impl Program {
@@ -51,6 +54,7 @@ impl Program {
             Program::Emit => "emit",
             Program::Format => "fmt",
             Program::Packages => "packages",
+            Program::Diag => "diag",
         }
     }
 }

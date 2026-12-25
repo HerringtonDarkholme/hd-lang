@@ -32,6 +32,7 @@ use hd_driver::selfhost::{Front, Ported};
 use hd_stages::Program;
 
 use crate::disk;
+use crate::node::exit_unusable;
 use crate::report::Reporter;
 
 /// Whether this build leaves out a stage's Rust implementation.
@@ -81,7 +82,7 @@ pub(crate) fn install() -> Result<(), String> {
         keys.push((*stage, key));
     }
     let paths: Vec<_> = images.iter().map(|(p, _, path)| (*p, &**path)).collect();
-    let runner = crate::engine::stage_runner(&paths, beside(paths[0].1))?;
+    let runner = crate::engine::stage_runner(&paths, beside(paths[0].1), exit_unusable)?;
     hd_driver::selfhost::install(runner, &keys)
 }
 
@@ -98,13 +99,40 @@ fn program_of(stage: Ported, selected: &[Ported]) -> Program {
     }
 }
 
-/// Starts the formatter, whose module is in the binary (`hd_stages`).
-///
-/// cost: one hash of the module, and its image, made once per module.
+/// Starts the formatter.
 pub(crate) fn start_formatter() -> Result<Box<dyn Front>, String> {
+    start_tool(Program::Format, hd_stages::FMT)
+}
+
+/// Starts the program that words a command's report. An error of the cache is
+/// one of the errors it words, so without a place to keep its image it runs
+/// from memory, and without a Node to run it on the command goes on.
+pub(crate) fn start_reporter() -> Result<Box<dyn Front>, String> {
+    let module = hd_stages::DIAG?;
+    load_tool(Program::Diag, module, |_| ())
+        .or_else(|why| crate::engine::tool_in_memory(Program::Diag, module).map_err(|_| why))
+}
+
+/// Starts a tool's `program`, whose module is in the binary (`hd_stages`).
+fn start_tool(program: Program, module: hd_stages::Stage) -> Result<Box<dyn Front>, String> {
     crate::cache_cap()?;
-    let (_, path) = module_image(Program::Format, hd_stages::FMT?)?;
-    crate::engine::stage_runner(&[(Program::Format, &path)], beside(&path))?.format()
+    load_tool(program, module?, exit_unusable)
+}
+
+/// cost: one hash of the module, and its image, made once per module.
+fn load_tool(
+    program: Program,
+    module: &[u8],
+    unusable: fn(&str),
+) -> Result<Box<dyn Front>, String> {
+    tool_runner(program, module, unusable)?.tool(program)
+}
+
+type Runner = std::sync::Arc<dyn hd_driver::selfhost::StageRunner>;
+
+fn tool_runner(program: Program, module: &[u8], unusable: fn(&str)) -> Result<Runner, String> {
+    let (_, path) = module_image(program, module)?;
+    crate::engine::stage_runner(&[(program, &path)], beside(&path), unusable)
 }
 
 /// Says how this process runs the package stage, whose module is in the
@@ -122,16 +150,16 @@ pub(crate) fn install_packages() {
     });
 }
 
-/// Starts the package stage. Its instances share one runner, and so on Node
-/// one process, one after another.
-fn start_packages(settings: Vec<u8>) -> Result<Box<dyn Front>, String> {
-    type Runner = std::sync::Arc<dyn hd_driver::selfhost::StageRunner>;
+/// Starts the package stage. A command may need two instances, one per cache
+/// directory it names, which share the loaded image, and on Node a process.
+fn start_packages() -> Result<Box<dyn Front>, String> {
     static RUNNER: std::sync::OnceLock<Result<Runner, String>> = std::sync::OnceLock::new();
-    let runner = RUNNER.get_or_init(|| {
-        let (_, path) = module_image(Program::Packages, hd_stages::PACKAGES?)?;
-        crate::engine::stage_runner(&[(Program::Packages, &path)], beside(&path))
-    });
-    runner.as_ref().map_err(Clone::clone)?.packages(settings)
+    let runner =
+        RUNNER.get_or_init(|| tool_runner(Program::Packages, hd_stages::PACKAGES?, exit_unusable));
+    runner
+        .as_ref()
+        .map_err(Clone::clone)?
+        .tool(Program::Packages)
 }
 
 /// Where the `selfhost` package is.

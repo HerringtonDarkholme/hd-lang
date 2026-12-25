@@ -1,12 +1,8 @@
 ## What a lint reports: the diagnostics of `hd_diag::DiagBuf`, as the
 ## linter (`crates/hd_lint`) fills them. A rule writes a finding without
 ## a policy; [`pkg.lint.policy.Policy`] then drops it or sets its severity.
+pub use pkg.resolve.diag.{Severity}
 use pkg.syntax.lexer.{Edit, Fix}
-
-@derive(Eq, Debug)
-pub enum Severity:
-    Warning
-    Error
 
 ## One finding: the lint's code, the bytes it points at, its message and
 ## its fixes. `lo..hi` are bytes of the module's file.

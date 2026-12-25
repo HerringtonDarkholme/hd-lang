@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use hd_driver::selfhost::{self, Front, Ported, StageRunner};
+use hd_stages::Program;
 use hd_syntax::columns::{Column, Columns, Syntax, Tag};
 
 /// Runs the stage `module` on a text: the page's answer, `stageAnswer`'s.
@@ -49,12 +50,8 @@ impl StageRunner for Page {
         Err(absent("opt"))
     }
 
-    fn format(&self) -> Result<Box<dyn Front>, String> {
-        Err(absent("fmt"))
-    }
-
-    fn packages(&self, _: Vec<u8>) -> Result<Box<dyn Front>, String> {
-        Err(absent("packages"))
+    fn tool(&self, program: Program) -> Result<Box<dyn Front>, String> {
+        Err(absent(program.name()))
     }
 }
 

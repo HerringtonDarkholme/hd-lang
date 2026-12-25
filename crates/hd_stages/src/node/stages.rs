@@ -179,12 +179,8 @@ impl StageRunner for NodeStages {
         self.jobs_with(Program::Opt, settings)
     }
 
-    fn format(&self) -> Result<Box<dyn Front>, String> {
-        self.jobs(Program::Format)
-    }
-
-    fn packages(&self, settings: Vec<u8>) -> Result<Box<dyn Front>, String> {
-        self.jobs_with(Program::Packages, settings)
+    fn tool(&self, program: Program) -> Result<Box<dyn Front>, String> {
+        self.jobs(program)
     }
 }
 

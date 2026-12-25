@@ -3,7 +3,10 @@ import { runStage } from "../../../host/stage.ts";
 /** What a stage gave: a status byte, 0, and each column as its tag, its
  * element width and its length in bytes, `u32`s, and its bytes; or 1 and why
  * the stage failed. `hd_web`'s `stage.rs` reads it. */
-export function stageAnswer(module: WebAssembly.Module, source: Uint8Array): Uint8Array {
+export function stageAnswer(
+  module: WebAssembly.Module,
+  source: Uint8Array,
+): Uint8Array<ArrayBuffer> {
   const parts: Uint8Array[] = [Uint8Array.of(0)];
   try {
     runStage(module, {

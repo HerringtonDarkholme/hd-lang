@@ -5,6 +5,8 @@ use std::sync::Arc;
 
 use hd_syntax::columns::{Columns, Syntax};
 
+use crate::Program;
+
 /// How many columns a unit's job gives: those of a unit's entry, and std's
 /// import index (`hd_driver`'s `UnitGoal::Hints`).
 pub const COLUMNS: usize = 14;
@@ -34,12 +36,9 @@ pub trait StageRunner: Send + Sync {
     /// whose build `settings` describe (`hd_driver::opt_stage`).
     fn opt(&self, settings: Vec<u8>) -> Result<Box<dyn Front>, String>;
 
-    /// Starts an instance of the formatter, whose job is a source.
-    fn format(&self) -> Result<Box<dyn Front>, String>;
-
-    /// Starts an instance of the package stage, whose first job is its
-    /// settings (`hd_deps::stage`).
-    fn packages(&self, settings: Vec<u8>) -> Result<Box<dyn Front>, String>;
+    /// Starts an instance of a tool's `program`, which is no stage of a
+    /// build, such as the formatter.
+    fn tool(&self, program: Program) -> Result<Box<dyn Front>, String>;
 }
 
 /// One running front stage: an instance that takes jobs, one at a time,

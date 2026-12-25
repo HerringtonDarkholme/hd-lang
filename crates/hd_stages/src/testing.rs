@@ -43,14 +43,17 @@ fn runner(program: Program, wasm: &[u8]) -> Result<(Arc<NodeStages>, Hash128), S
     Ok((Arc::new(stages), key))
 }
 
-/// Starts the embedded package stage, whose first job is `settings`.
+/// Starts the embedded package stage.
 ///
 /// # Errors
 /// As [`embedded`] panics, and as the stage's start.
-pub fn packages(settings: Vec<u8>) -> Result<Box<dyn Front>, String> {
+pub fn packages() -> Result<Box<dyn Front>, String> {
     static STAGE: OnceLock<Result<Arc<NodeStages>, String>> = OnceLock::new();
     let stage = STAGE.get_or_init(|| Ok(runner(Program::Packages, crate::PACKAGES?)?.0));
-    stage.as_ref().map_err(Clone::clone)?.packages(settings)
+    stage
+        .as_ref()
+        .map_err(Clone::clone)?
+        .tool(Program::Packages)
 }
 
 /// Gives `hd_syntax::parse` the embedded stage, in a test whose subject

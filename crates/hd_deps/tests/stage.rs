@@ -12,19 +12,31 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use hd_deps::{Edits, Mode, Remote, Sum};
 use hd_diag::Code;
 use hd_project::{CAPABILITY_KEYS, Grant};
-use hd_stages::Front;
+use hd_stages::{Front, Given};
 use hd_testkit::Scratch;
 
 /// The instances started so far, by the one test that counts them.
 static STARTED: AtomicUsize = AtomicUsize::new(0);
 
 fn install() {
-    fn start(settings: Vec<u8>) -> Result<Box<dyn Front>, String> {
-        // The instance of the jobs about texts is shared by the tests.
-        if !settings.starts_with(br#"{"cache":"","#) {
-            STARTED.fetch_add(1, Ordering::SeqCst);
+    /// An instance that is counted by its settings: the one of the jobs
+    /// about texts, which names no cache, is shared by the tests.
+    struct Counted(Box<dyn Front>);
+    impl Front for Counted {
+        fn run(
+            &mut self,
+            job: Vec<u8>,
+            given: Given,
+            serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
+        ) -> Result<Given, String> {
+            if job.starts_with(br#"{"cache":""#) && !job.starts_with(br#"{"cache":"","#) {
+                STARTED.fetch_add(1, Ordering::SeqCst);
+            }
+            self.0.run(job, given, serve)
         }
-        hd_stages::testing::packages(settings)
+    }
+    fn start() -> Result<Box<dyn Front>, String> {
+        Ok(Box::new(Counted(hd_stages::testing::packages()?)))
     }
     hd_deps::install(|| hd_deps::Setup {
         start,

@@ -194,7 +194,7 @@ pub(crate) struct Session {
 
 /// `serve`, for the requests of a stage of the driver, which are words. One
 /// that is no UTF-8 has no answer, as any other the driver does not know.
-fn words(serve: &mut dyn FnMut(&str) -> Vec<u8>) -> impl FnMut(&[u8]) -> Vec<u8> {
+pub fn words(serve: &mut dyn FnMut(&str) -> Vec<u8>) -> impl FnMut(&[u8]) -> Vec<u8> {
     move |request| serve(&String::from_utf8_lossy(request))
 }
 
