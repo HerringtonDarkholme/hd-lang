@@ -6,6 +6,11 @@
 ## or value ([`stand`]), as Rust hd's proxy rows do. Once the rows are found
 ## ([`found`]), each type of each body takes them (`needs.fill`).
 ##
+## The row of a local function or closure that its own body names stands in
+## the same way, as that of a callee past every definition
+## ([`Pending.declare`]). It is known where the function ends, but for the
+## rows of the functions around it that it calls.
+##
 ## Cost: one entry for each function, arguments and providers that such a row
 ## has, and at the end one visit of the types of the module's bodies, if any
 ## row was pending.
@@ -20,6 +25,9 @@ use pkg.types.pool.{EMPTY_LIST, Pool, RowData, RowParam}
 # The first of the owners of pending rows, past every definition.
 let FIRST: u32 = 0xF0000000
 
+# The first number of a local function, past every definition.
+let LOCAL: u32 = 0xE0000000
+
 ## The rows of one module that are not known yet.
 pub struct Pending:
     pub edges: List[Edge] = []
@@ -29,8 +37,111 @@ pub struct Pending:
     pub open: List[usize] = []
     ## Whether a message names such a row. Its body is then left out.
     pub named: bool = false
+    # The row of each local function that names itself or may, `NONE` until its
+    # body ends, and those of the body being checked.
+    pub locals: List[u32] = []
+    pub fresh: List[usize] = []
 
 impl Pending:
+    ## The number of a local function whose row its body finds.
+    pub fn declare(&mut self) -> u32:
+        self.locals.push(NONE)
+        LOCAL + u32(self.locals.len() - 1)
+
+    ## The local function `callee` has the row `row`, which may hold those of
+    ## the functions around it.
+    pub fn close(&mut self, callee: u32, row: u32) -> void:
+        self.locals[usize(callee - LOCAL)] = row
+        self.fresh.push(usize(callee - LOCAL))
+
+    ## The row of the local function `callee`, once its body has ended.
+    pub fn local(&self, callee: u32) -> u32?:
+        if !is_local(callee) || self.locals[usize(callee - LOCAL)] == NONE:
+            return .None
+        .Some(self.locals[usize(callee - LOCAL)])
+
+    ## The rows of the local functions of the body being checked, each to put
+    ## back as it is solved.
+    pub fn take_fresh(&mut self) -> List[(u32, u32)]:
+        [for k in replace(&mut self.fresh, []) => (LOCAL + u32(k), self.locals[k])]
+
+    ## Puts back a row of [`Pending.take_fresh`].
+    pub fn solve(&mut self, callee: u32, row: u32) -> void:
+        self.locals[usize(callee - LOCAL)] = row
+
+    ## `t` with what `with_` gives in place of each parameter, in the arguments
+    ## of the pending rows of `t` too, whose substitution waits for the rows.
+    ## Cost: a visit to each distinct part of `t` and of those arguments.
+    pub fn put(&mut self, pool: &mut Pool, t: u32, with_: fn(u32, u16) -> u32?) -> u32:
+        let made: *mut Map[usize, u32] = box({})
+        if !self.edges.is_empty():
+            let mut met: Set[usize] = Set::new()
+            let mut work = [for k in self.in_types(pool, &[t]) => (k, false)]
+            while true:
+                let .Some((k, ready)) = work.pop() else:
+                    break
+                e := self.edges[k].clone()
+                if !ready:
+                    if met.insert(k):
+                        work.push((k, true))
+                        work.extend(
+                            [for p in self.held(pool, &e) if !met.contains(&p) => (p, false)],
+                        )
+                    continue
+                own := fn(owner: u32, index: u16) -> u32?:
+                    if owner >= FIRST:
+                        made.get(&number(owner, index)).copied()
+                    else:
+                        with_(owner, index)
+                let mut now = e.clone()
+                now.args = put_list(pool, e.args, own)
+                now.owner_args = put_list(pool, e.owner_args, own)
+                now.minus = pool.subst_row(e.minus, own)
+                if now != e:
+                    row := self.stand(pool, now)
+                    made[k] = pool.intern_ty(&.Row(row))
+        pool.subst(t, fn(owner: u32, index: u16) -> u32?:
+            if owner >= FIRST: made.get(&number(owner, index)).copied() else: with_(owner, index)
+        )
+
+    ## The row `row` of a callee at the arguments of `edge`, as [`at_args`]
+    ## gives it, for one that may hold pending rows.
+    pub fn at_args(&mut self, pool: &mut Pool, edge: &Edge, row: u32) -> u32:
+        if !waits(&pool.row_data(row).params):
+            return at_args(pool, edge, row)
+        own := pool.list_items(edge.args)
+        outer := pool.list_items(edge.owner_args)
+        let (callee, owner) = (edge.callee, edge.owner)
+        t := pool.intern_ty(&.Row(row))
+        whole := self.put(pool, t, fn(of: u32, index: u16) -> u32?:
+            if of == callee:
+                own.get(usize(index))
+            else if of == owner:
+                outer.get(usize(index))
+            else:
+                .None
+        )
+        match pool.get(whole):
+            .Row(r) => r
+            _ => row
+
+    ## The numbers of the pending rows in `types`.
+    pub fn in_types(&self, pool: &mut Pool, types: &List[u32]) -> List[usize]:
+        let met: *mut Set[usize] = box(Set::new())
+        for t in types:
+            _ := pool.subst(*t, fn(owner: u32, index: u16) -> u32?:
+                if owner >= FIRST:
+                    _ := met.insert(number(owner, index))
+                .None
+            )
+        [for k in &*met if *k < self.edges.len() => *k]
+
+    ## The numbers of the pending rows among the arguments of `e`.
+    pub fn held(&self, pool: &mut Pool, e: &Edge) -> List[usize]:
+        let mut types = pool.list_items(e.args)
+        types.extend(pool.list_items(e.owner_args))
+        self.in_types(pool, &types)
+
     ## The edge that the row parameter `p` stands for, if it is one.
     pub fn edge(&self, p: &RowParam) -> Edge?:
         self.at(p.owner, p.index)
@@ -60,6 +171,8 @@ impl Pending:
     pub fn end_body(&mut self) -> void:
         for k in replace(&mut self.open, []):
             self.edges[k] = Edge { callee: NONE, args: EMPTY_LIST }
+        for k in replace(&mut self.fresh, []):
+            self.locals[k] = NONE
 
     ## Whether the type `t` holds a pending row.
     pub fn in_type(&self, pool: &mut Pool, t: u32) -> bool:
@@ -72,21 +185,48 @@ impl Pending:
         )
         *found
 
+## Whether a row of `params` is not known yet.
+pub fn waits(params: &List[RowParam]) -> bool:
+    params.any(fn(p: &RowParam): p.owner >= FIRST)
+
+## Whether `callee` is a number of [`Pending.declare`].
+pub fn is_local(callee: u32) -> bool:
+    callee >= LOCAL && callee < FIRST
+
+# The types of `list`, each with what `with_` gives for its parameters.
+fn put_list(pool: &mut Pool, list: u32, with_: fn(u32, u16) -> u32?) -> u32:
+    let mut out: List[u32] = []
+    for t in pool.list_items(list):
+        out.push(pool.subst(t, with_))
+    pool.list(&out)
+
 fn number(owner: u32, index: u16) -> usize:
     usize(owner - FIRST) << 16 | usize(index)
 
 ## The rows that `pending` stands for, by number and each as the argument of a
 ## row parameter, where `rows` holds those of the functions; `NONE` for one of
-## a function without a row there. The
-## arguments of a pending row may hold others, which are found first.
+## a function without a row there. The arguments of a pending row, and the row
+## of a local function, may hold others, which are found first.
 pub fn found(
     u: &mut Unit,
     keys: &mut RowKeys,
-    pending: &Pending,
+    pending: &mut Pending,
     rows: &Map[u32, u32],
 ) -> *List[u32]:
-    let out: *mut List[u32] = box([for _ in &pending.edges => NONE])
-    let mut state = [for _ in &pending.edges => 0u8]
+    # Each callee's row at its arguments first, which may stand for more.
+    let mut wholes: List[u32] = []
+    let k: usize = 0
+    while k < pending.edges.len():
+        e := pending.edges[k].clone()
+        pool := &mut u.names.pool
+        wholes.push(
+            match pending.local(e.callee).or(rows.get(&e.callee).copied()):
+                .Some(row) => pending.at_args(pool, &e, row)
+                .None => NONE
+        )
+        k += 1
+    let out: *mut List[u32] = box([for _ in &wholes => NONE])
+    let mut state = [for _ in &wholes => 0u8]
     for first in 0..out.len():
         let mut work = [first]
         while true:
@@ -95,36 +235,29 @@ pub fn found(
             if state[k] == 2:
                 _ := work.pop()
                 continue
-            e := pending.edges[k].clone()
-            parts := held(u, pending, &e)
+            pool := &mut u.names.pool
             if state[k] == 0:
                 state[k] = 1
+                let mut parts = pending.held(pool, &pending.edges[k])
+                if wholes[k] != NONE:
+                    parts.extend(
+                        [for p in pool.row_data(wholes[k]).params if pending.holds(
+                            p.owner,
+                            p.index,
+                        ) => number(p.owner, p.index)],
+                    )
                 work.extend([for p in &parts if state[*p] == 0 => *p])
                 continue
             state[k] = 2
             _ := work.pop()
-            let .Some(row) = rows.get(&e.callee).copied() else:
+            if wholes[k] == NONE:
                 continue
-            pool := &mut u.names.pool
-            whole := at_args(pool, &e, row)
-            match put_row(pool, whole, out):
+            match put_row(pool, wholes[k], out):
                 .Some(need) =>
-                    less := keys.less(u, need, e.minus)
+                    less := keys.less(u, need, pending.edges[k].minus)
                     out[k] = u.names.pool.intern_ty(&.Row(less))
                 .None => pass
     out
-
-# The numbers of the pending rows among the arguments of `e`.
-fn held(u: &mut Unit, pending: &Pending, e: &Edge) -> List[usize]:
-    let met: *mut Set[usize] = box(Set::new())
-    for list in [e.args, e.owner_args]:
-        for t in u.names.pool.list_items(list):
-            _ := u.names.pool.subst(t, fn(owner: u32, index: u16) -> u32?:
-                if owner >= FIRST:
-                    _ := met.insert(number(owner, index))
-                .None
-            )
-    [for k in &*met if *k < pending.edges.len() => *k]
 
 ## What the parameter `index` of `owner` becomes, with `lacks` set for a row
 ## that was not found.

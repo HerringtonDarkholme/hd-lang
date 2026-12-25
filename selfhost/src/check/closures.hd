@@ -20,9 +20,9 @@ use pkg.check.deps.escape.{Escapes, holds_local_ref}
 use pkg.check.deps.fn_flows.scoped_generic
 use pkg.check.escapes.{check_captures, sourceless}
 use pkg.check.lends.Lent
-use pkg.check.localfn.{Form, Template}
+use pkg.check.localfn.{Form, Template, own_count}
 use pkg.check.naming.{check_bindable, check_unbound}
-use pkg.check.needs.{DECLARED, Frame, INFERRED, check_row, fit_row}
+use pkg.check.needs.{DECLARED, Frame, INFERRED, check_row, close_row, fit_row}
 use pkg.check.opaque.{close_result, leave_result, open_result}
 use pkg.check.pipe.suspending_step
 use pkg.check.report.{
@@ -36,12 +36,15 @@ use pkg.check.report.{
     stand_in,
     spoiled,
 }
+use pkg.check.rows.keys.RowKeys
+use pkg.check.rows.pending.waits
+use pkg.check.rows.solve.Edge
 use pkg.check.suspend.{await_cold, awaits, cold}
 use pkg.check.writable.{no_callee_place, place_writable}
 use pkg.resolve.item.{FnSig, Generic, Item}
 use pkg.resolve.lower.{row_of, ty as lower_ty}
 use pkg.resolve.src.is_type
-use pkg.resolve.state.{FN_PARAMS, Lower}
+use pkg.resolve.state.{FN_PARAMS, Lower, Unit}
 use pkg.syntax.kind.{
     BLOCK,
     CLOSURE_EXPR,
@@ -55,6 +58,7 @@ use pkg.syntax.kind.{
 }
 use pkg.syntax.token.{BANG, ELLIPSIS, KW_MUT, LIFETIME}
 use pkg.tir.body.{
+    Body,
     BARE_LOCAL,
     CAP_COPY,
     CAP_SHARED,
@@ -119,6 +123,10 @@ pub struct OpenSub:
     ## Whether its own result needs a call of it: one that no written result
     ## around the call ends (`fn.decl.omitted-cycle.resolve`).
     pub looped: bool = false
+    ## The number of its row, where it has a name and writes none
+    ## ([`Pending.declare`]), and the type parameters in scope in its body.
+    pub callee: u32 = NONE
+    pub own_params: u32 = EMPTY_LIST
 
 ## What a closure expression, a local function, a trailing block and a
 ## default of a local function's parameter share (`ClosureParts`).
@@ -137,6 +145,9 @@ pub struct Parts:
     ## The type parameters of a generic local function, and the number of
     ## the first.
     pub generic: (List[Generic], usize)? = .None
+
+## What an error says of a requirement key that a recursive call grows.
+let KEY_TOO_DEEP: string = "this recursive call grows an inferred requirement key past the instantiation depth limit; write the function's `\$` clause"
 
 # How a closure's body sees a parameter: as its own, or as a default sees
 # the ones before its own, lent unless copied
@@ -361,6 +372,15 @@ pub fn closure_value(
         t := signature(ck, &types, declared, written, suspends, &wanted, n)?
         own = ck.b.local(t, p.name, if p.fixed: L_ASSIGNED | L_SHORT else: L_ASSIGNED, ck.syn(n))
         ck.scopes[around_params][p.name] = own
+    # A row that it does not write is found where its body ends.
+    let callee = NONE
+    let own_params = EMPTY_LIST
+    if own != NONE && row.is_none():
+        callee = ck.m.pending.declare()
+        let mut params: List[u32] = []
+        for k in 0..own_count(ck) + ck.added.len():
+            params.push(ck.names.pool.intern_ty(&.Param(ck.b.body.item, u16(k))))
+        own_params = ck.names.pool.list(&params)
     mark := ck.b.open_sub(&locals)
     first := ck.b.body.len()
     depth := ck.subs.len()
@@ -375,6 +395,8 @@ pub fn closure_value(
             bound: if wrote: depth + 1 else: around_bound,
             fixed: p.fixed,
             low: depth,
+            callee,
+            own_params,
         }
     )
     if own != NONE:
@@ -420,15 +442,25 @@ pub fn closure_value(
         return .Err("closure form")
     if own != NONE:
         _ := ck.owns.remove(&own)
-    given := if frame.kind == INFERRED: ck.names.pool.row(&frame.used) else: written
+    let given = written
+    if frame.kind == INFERRED && callee == NONE:
+        given = ck.names.pool.row(&frame.used)
+    else if frame.kind == INFERRED:
+        let .Some(least) = close_row(ck, callee, own_params, &frame.used) else:
+            report(ck, "instantiation-too-deep", n, KEY_TOO_DEEP)
+            return .Err(REPORTED)
+        given = least
     captured := own != NONE && ck.b.body.local_flags[usize(own)] & L_CAPTURED != 0
     recurs := captured || ck.templates.get(&own).is_some_and(fn(made): made.used)
     circular := !wrote && calls_itself(ck, &sub, recurs, n)?
     # Its callers have nothing to say of a type that an error left out.
     result := if circular: POISON else: declared
     sig := signature(ck, &types, result, given, suspends, &wanted, n)?
-    if recurs && !circular && ck.zonk(ck.b.body.local_ty[usize(own)])? != sig:
-        return .Err("recursive closure whose row is inferred")
+    if recurs && !circular:
+        # What its body read of its type is its type but for the row.
+        read := ck.zonk(ck.b.body.local_ty[usize(own)])?
+        if with_row(ck, read, given) != ck.zonk(sig)?:
+            return .Err("recursive closure whose type its body changed")
     if captured:
         # The name is a shared cell made before the closure, and set after
         # it (`fn.local.capture-rules`).
@@ -452,9 +484,22 @@ pub fn closure_value(
 ## joins to, where a written result around the read ends the cycle
 ## (`fn.decl.omitted-cycle.resolve`), and else none, which is an error that
 ## [`calls_itself`] reports.
-pub fn name_type(ck: &mut Ck, l: u32, t: u32) -> u32:
+pub fn name_type(ck: &mut Ck, l: u32, t0: u32) -> u32:
     let .Some(at) = ck.owns.get(&l).copied() else:
-        return t
+        return t0
+    let t = t0
+    if ck.subs[at].callee != NONE:
+        # The row that its body needs is not known yet, and stands for itself.
+        own := Edge {
+            callee: ck.subs[at].callee,
+            args: EMPTY_LIST,
+            owner: ck.b.body.item,
+            owner_args: ck.subs[at].own_params,
+        }
+        row := ck.m.pending.stand(&mut ck.names.pool, own)
+        t = with_row(ck, t, row)
+        # A closure within it that captures it has the type in its own.
+        ck.b.body.local_ty[usize(l)] = t
     if ck.subs[at].written:
         return t
     if ck.subs[at].fixed:
@@ -468,6 +513,12 @@ pub fn name_type(ck: &mut Ck, l: u32, t: u32) -> u32:
     let .Fn(params, _, row, suspends, inputs, deps) = ck.names.pool.get(t) else:
         return t
     ck.names.pool.intern_ty(&.Fn(params, POISON, row, suspends, inputs, deps))
+
+# The function type `t` with the row `row`.
+fn with_row(ck: &mut Ck, t: u32, row: u32) -> u32:
+    let .Fn(params, result, _, suspends, inputs, deps) = ck.names.pool.get(t) else:
+        return t
+    ck.names.pool.intern_ty(&.Fn(params, result, row, suspends, inputs, deps))
 
 # Whether the closed `sub` of the node `n`, which writes no result type,
 # needs its own result to find it, itself or through those within it
@@ -1073,17 +1124,22 @@ pub fn deps_fit(pool: &Pool, got: u32, want: u32) -> bool:
 ## supplies it (`Ck::finalize_row_adaptations`). Cost: one pass over the
 ## instructions, and each pair of rows once.
 pub fn adapt_rows(ck: &mut Ck) -> Result[void, Declined]:
+    adapt_body(&mut *ck.m.u, &mut *ck.m.keys, &mut ck.b.body)
+
+## [`adapt_rows`] of the body `b`, again once the rows of its functions that
+## were pending are found.
+pub fn adapt_body(u: &mut Unit, keys: &mut RowKeys, b: &mut Body) -> Result[void, Declined]:
     let mut recipes: Map[(u32, u32), u32?] = {}
-    for i in 0..ck.b.body.len():
-        kind := ck.b.body.coercion(i)
-        if kind != C_ROW_SUBSUME && kind != C_VARIANCE:
+    for i in 0..b.len():
+        kind := b.coercion(i)
+        if kind != C_ROW_SUBSUME && kind != C_VARIANCE && kind != C_ROW_ADAPT:
             continue
-        at := usize(ck.b.body.b[i]) + 1
-        let .Some(got) = ck.b.body.value_ty(ck.b.body.a[i]) else:
+        at := usize(b.b[i]) + 1
+        let .Some(got) = b.value_ty(b.a[i]) else:
             continue
         let (.Fn(_, _, source, _, _, _), .Fn(_, _, target, _, _, _)) = (
-            ck.names.pool.get(got),
-            ck.names.pool.get(ck.b.body.ty[i]),
+            u.names.pool.get(got),
+            u.names.pool.get(b.ty[i]),
         ) else:
             continue
         if source == target:
@@ -1091,30 +1147,34 @@ pub fn adapt_rows(ck: &mut Ck) -> Result[void, Declined]:
         found := match recipes.get(&(source, target)):
             .Some(known) => *known
             .None =>
-                made := recipe(ck, source, target)?
+                made := recipe(u, keys, source, target)?
                 recipes[(source, target)] = made
                 made
         match found:
             .Some(list) =>
-                ck.b.body.extra[at] = C_ROW_ADAPT
-                ck.b.body.extra[at + 1] = list
+                b.extra[at] = C_ROW_ADAPT
+                b.extra[at + 1] = list
             .None => pass
     .Ok(())
 
 # Each key of row `source` and the key of row `target` that supplies it;
 # `.None` where each supplies itself.
-fn recipe(ck: &mut Ck, source: u32, target: u32) -> Result[u32?, Declined]:
-    index := ck.m.keys.index(&mut *ck.m.u, target)
+fn recipe(u: &mut Unit, keys: &mut RowKeys, source: u32, target: u32) -> Result[u32?, Declined]:
+    let (from_, to) = (u.names.pool.row_data(source), u.names.pool.row_data(target))
+    if waits(&from_.params) || waits(&to.params):
+        # [`adapt_body`] comes back once the rows are found.
+        return .Ok(.None)
+    index := keys.index(u, target)
     let mut pairs: List[u32] = []
     let projects = false
-    for key in ck.names.pool.row_data(source).keys:
-        from := index.direct_supplier(&ck.names.pool, key).or(index.supplier(&ck.names.pool, key))
+    for key in from_.keys:
+        from := index.direct_supplier(&u.names.pool, key).or(index.supplier(&u.names.pool, key))
         let .Some(k) = from else:
             return .Err("row with a key nothing supplies")
         projects = projects || k != key
         pairs.push(key)
         pairs.push(k)
-    .Ok(if projects: .Some(ck.names.pool.list(&pairs)) else: .None)
+    .Ok(if projects: .Some(u.names.pool.list(&pairs)) else: .None)
 
 ## Two function values that meet at a site without a written type, where the
 ## earlier ones have the type `types._1` and the new one `types._0`: the site
