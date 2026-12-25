@@ -37,10 +37,10 @@ fn a_chain_of_six_thousand_links_checks_on_the_pool() {
 
 /// The declaration walk for written local references (`local_refs`) takes
 /// the syntax tree with a work stack too (#1180). The parser admits 10,000
-/// links (`grammar.limit.chain`), and below that a dev build checks, formats
+/// links (`grammar.limit.chain`), and below that a dev build checks
 /// and builds the chain on a worker's stack (#1775).
 #[test]
-fn a_chain_of_ten_thousand_links_checks_formats_and_builds() {
+fn a_chain_of_ten_thousand_links_checks_and_builds() {
     let text = format!(
         "{}\npub fn main() -> void $ Console:\n    println(run(\" a \"))\n",
         program(10_000)
@@ -61,13 +61,6 @@ fn a_chain_of_ten_thousand_links_checks_formats_and_builds() {
     );
     assert!(!out.diags.has_errors(), "{}", out.render());
     assert!(out.wasm.is_some());
-    let formatted = std::thread::Builder::new()
-        .stack_size(hd_sched::pool::WORKER_STACK)
-        .spawn(move || hd_fmt::format(&text).is_ok())
-        .expect("thread")
-        .join()
-        .expect("fmt");
-    assert!(formatted);
 }
 
 #[test]
@@ -92,10 +85,10 @@ fn with_main(ty: &str, body: &str) -> String {
     )
 }
 
-/// Checks, formats and, with `build`, builds `text` on a worker's stack.
-fn checks_formats_builds(text: String, build_it: bool) {
+/// Checks and, with `build`, builds `text` on a worker's stack.
+fn checks_builds(text: &str, build_it: bool) {
     let mut src = MemorySources::default();
-    src.insert("main.hd", &text);
+    src.insert("main.hd", text);
     let store = crate::warm_store();
     let host = Host {
         executor: Executor::Pool(2),
@@ -111,13 +104,6 @@ fn checks_formats_builds(text: String, build_it: bool) {
     let out = build(&host, "app", &goal);
     assert!(!out.diags.has_errors(), "{}", out.render());
     assert_eq!(out.wasm.is_some(), build_it);
-    let formatted = std::thread::Builder::new()
-        .stack_size(hd_sched::pool::WORKER_STACK)
-        .spawn(move || hd_fmt::format(&text).is_ok())
-        .expect("thread")
-        .join()
-        .expect("fmt");
-    assert!(formatted);
 }
 
 /// #1994: count every liveness rewrite sweep as well as persistent-set
@@ -162,24 +148,27 @@ fn power_chain_liveness_work_is_near_linear() {
 
 /// A prefix operator is one link of `grammar.limit.chain` (#1955): the
 /// parser takes 10,000 of them in a loop, and below that limit a dev
-/// build checks, formats and builds them on a worker's stack, `*` and
+/// build checks and builds them on a worker's stack, `*` and
 /// `&` alternating as well as `-` alone.
 #[test]
-fn a_prefix_chain_of_ten_thousand_operators_checks_formats_and_builds() {
-    checks_formats_builds(with_main("i32", &format!("{}x", "- ".repeat(10_000))), true);
-    checks_formats_builds(
-        with_main("i32", &format!("{}x", "* & ".repeat(5_000))),
+fn a_prefix_chain_of_ten_thousand_operators_checks_and_builds() {
+    checks_builds(
+        &with_main("i32", &format!("{}x", "- ".repeat(10_000))),
+        true,
+    );
+    checks_builds(
+        &with_main("i32", &format!("{}x", "* & ".repeat(5_000))),
         true,
     );
 }
 
 /// `**` is a binary operator, one link each (#1955): 10,000 of them
-/// check, format and build on a worker's stack. Persistent liveness sets
+/// check and build on a worker's stack. Persistent liveness sets
 /// remove the quadratic build cost previously tracked by #1994.
 #[test]
-fn a_power_chain_of_ten_thousand_operators_checks_formats_and_builds() {
-    checks_formats_builds(
-        with_main("u32", &format!("x{}", " ** x".repeat(10_000))),
+fn a_power_chain_of_ten_thousand_operators_checks_and_builds() {
+    checks_builds(
+        &with_main("u32", &format!("x{}", " ** x".repeat(10_000))),
         true,
     );
 }

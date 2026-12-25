@@ -92,7 +92,7 @@ Tools and front ends:
 - `hd_lint`: read-only advice over checked source facts, behind `hd lint`.
 - `hd_deps`: version selection, fetching with `git`, tree hashes, `hd.sum`,
   and lazy native std source loading from its generated manifest.
-- `hd_fmt`: the green-tree formatter.
+- `selfhost/src/fmt`: the formatter, an hd program that `hd_stages` holds.
 - `hd_doc`: documentation pages for `hd doc`.
 - `hd_lsp`: the language server's core, with no I/O, behind `hd lsp`.
   [DESIGN.md](../../crates/hd_lsp/DESIGN.md)

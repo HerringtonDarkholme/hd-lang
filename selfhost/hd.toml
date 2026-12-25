@@ -80,6 +80,11 @@ module = "bin.rt_tasks"
 name = "rt-link"
 module = "bin.rt_link"
 
+# Checks the repository's formatting with this checkout's formatter.
+[[executable]]
+name = "format"
+module = "bin.format"
+
 [host]
 "host.Compiler" = "provider.ts"
 
@@ -88,6 +93,7 @@ Args = true
 Clock = true
 Console = true
 FsRead = true
+FsWrite = true
 "pkg.host.Compiler" = true
 
 [dev-capabilities]
