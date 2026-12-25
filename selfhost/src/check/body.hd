@@ -27,6 +27,7 @@ use pkg.check.bounds.{Bounds, CHOICE_BOUND, CHOICE_TRAIT_VALUE, bounds}
 use pkg.check.carried.Carried
 use pkg.check.conform.nonconforming
 use pkg.check.decide.{Arm, Ask, Part, Pattern, What, decision}
+use pkg.check.delegate.check_forwarders
 use pkg.check.dependent.dependent
 use pkg.check.init.{
     INIT,
@@ -533,6 +534,7 @@ pub fn check_module(
     let mut defaults: List[Checked] = []
     check_defaults(m, heads, &mut defaults)
     check_errors(m, heads, &mut defaults)
+    check_forwarders(m, heads, &mut defaults)
     let mut named: Map[u32, usize] = {}
     for c in &defaults:
         named[c.def] = named.get(&c.def).copied().unwrap_or(0) + 1
