@@ -1,0 +1,41 @@
+## The compiler's driver as a stage that `hd` runs sees it: the jobs it
+## gives, and its answers to what the stage asks, through the host trait
+## (`crates/hd_resolve/DESIGN.md` §4.13).
+use pkg.host.Compiler
+use pkg.resolve.world.Questions
+use pkg.syntax.file.File
+
+## The driver, asked with a line of words. The answer is read back in a
+## second call, once the list that takes it has its length.
+pub struct Driver:
+    compiler: *mut dyn Compiler
+    # The run's parsed files, by the driver's key.
+    files: Map[string, *File] = {}
+
+pub fn new_driver(compiler: *mut dyn Compiler) -> *mut Driver:
+    box(Driver { compiler })
+
+impl Driver:
+    fn read(&mut self, request: string) -> List[u8]:
+        let mut into = List::filled(self.compiler.ask(&request.to_utf8()), u8(0))
+        self.compiler.answer(&mut into)
+        into
+
+    ## Ends the job before, and takes the next; empty when there is none.
+    pub fn next(&mut self) -> List[u8]:
+        self.read("next")
+
+impl Questions for Driver:
+    fn file(&mut self, key: string, module: string) -> *File:
+        match self.files.get(&key).copied():
+            .Some(file) => return file
+            .None => pass
+        file := box(File::new(self.read("source $module")))
+        self.files[key] = file
+        file
+
+    fn ask(&mut self, question: string, key: string) -> string:
+        string::from_utf8_lossy(self.read("$question $key"))
+
+    fn interface(&mut self, key: string) -> List[u8]:
+        self.read("interface $key")

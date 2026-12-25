@@ -306,6 +306,36 @@ missing.
 A build without tests, clippy and the release profile keep copies of their
 own.
 
+## Builds Without The Ported Rust
+
+`hd_command`'s default features `rust-syntax` and `rust-resolve` are the
+Rust implementation of the stages ported to hd: the parser, and the unit
+and module resolver. A build without them compiles less Rust and always
+runs the hd stages, with no `HD_SELFHOST`:
+
+```sh
+(cd selfhost && hd build --release --engine wasmtime --format wasm src/bin/front_stage.hd)
+cargo build -p hd_command --no-default-features --features wasmtime
+```
+
+- **The stages' module** is built by another `hd`, a released one or a
+  default build, since this one cannot parse without it. This one reads it
+  from `selfhost/build/` (or below `HD_SELFHOST_PATH`) and caches its native
+  image. A missing module, or one older than a source of `selfhost/`, is an
+  error that gives the command.
+- **Nothing stands in for a stage.** What it declines or fails on is an
+  internal error that names the stage and the file.
+- **Tools** (`hd fmt`, `hd doc`, `hd lint`, `hd lsp`, the REPL, doc tests)
+  call `hd_syntax::parse`, which runs the hd parser there.
+- **Test builds** always have both features (`hd_features`). CI lints the
+  reduced build on each push, and `scripts/reduced-build.sh` builds and runs
+  it on the schedule.
+- **Another ported stage** adds a feature beside these two and a line in
+  `Ported::alone` (`crates/hd_driver/src/selfhost.rs`).
+
+Still compiled: the lexer and the skims, and in `hd_resolve` what the
+checker and the import hints call.
+
 ## Pre-Commit Hook
 
 The repository hook is [`.githooks/pre-commit`](../.githooks/pre-commit).

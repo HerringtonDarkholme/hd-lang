@@ -143,7 +143,7 @@ pub trait Declarations:
     ## a `dyn` value (`trait.dyn.member.unavailable`).
     fn has_unavailable_member(&self, trait_: u32) -> bool
     ## The same through a trait value reference.
-    fn has_unavailable_reference_member(&self, trait_: u32, mutable: bool) -> bool
+    fn has_unavailable_reference_member(&self, pool: &Pool, trait_: u32, mutable: bool) -> bool
     ## Whether a declaration is local to a block suite
     ## (`trait.inspectable.not.local`).
     fn is_local(&self, def: u32) -> bool
@@ -155,7 +155,7 @@ pub trait Declarations:
     ## The declaration opts out of `Clone` or owns a `Drop` hook.
     fn excludes_auto_clone(&self, def: u32) -> bool
     ## Whether the trait's `Self` is `Copy` (`ref.copy.trait.explicit`).
-    fn trait_requires_copy(&self, trait_: u32) -> bool
+    fn trait_requires_copy(&self, pool: &Pool, trait_: u32) -> bool
 
 ## A row's answer: it holds when every subgoal does (each on the same
 ## trait, one level deeper), or it fails, or it waits for inference.
@@ -975,7 +975,7 @@ tests:
         fn has_unavailable_member(&self, trait_: u32) -> bool:
             false
 
-        fn has_unavailable_reference_member(&self, trait_: u32, mutable: bool) -> bool:
+        fn has_unavailable_reference_member(&self, pool: &Pool, trait_: u32, mutable: bool) -> bool:
             false
 
         fn is_local(&self, def: u32) -> bool:
@@ -992,7 +992,7 @@ tests:
         fn excludes_auto_clone(&self, def: u32) -> bool:
             false
 
-        fn trait_requires_copy(&self, trait_: u32) -> bool:
+        fn trait_requires_copy(&self, pool: &Pool, trait_: u32) -> bool:
             false
 
     # A view with no impl.
@@ -1003,7 +1003,7 @@ tests:
         let units: Map[u32, UnitImpls] = {}
         box(
             ImplView {
-                paths: box(paths),
+                module_of: fn(d: u32) -> u32: paths.def_module(d),
                 owners: owner_map(),
                 own: .None,
                 units,

@@ -7,6 +7,7 @@
 ## context, and rustc between the resolver and `ItemCtxt`; as there, one
 ## unit-wide table answers every lookup and one short-lived context walks
 ## a header. Every lookup is a hash probe.
+use std.collections.Set
 use pkg.resolve.assoc.TraitView
 use pkg.resolve.const_eval.{ConstName, ConstRead, ConstScope, new_const_read}
 use pkg.resolve.diag.Diags
@@ -14,6 +15,7 @@ use pkg.resolve.enclosing.Enclosing
 use pkg.resolve.generic_scope.{Entry, Scoped}
 use pkg.resolve.heads.{ALIAS, BINDING, ENUM, FN, IMPL, NEWTYPE, STRUCT, TRAIT}
 use pkg.resolve.hints.ImportHint
+use pkg.resolve.inherent.{builtin_home, by_head, by_name}
 use pkg.resolve.item.{AliasUse, Generic, Item, ResultPath}
 use pkg.resolve.locals.Locals
 use pkg.resolve.names.{MEMBER, Names}
@@ -23,6 +25,7 @@ use pkg.resolve.src.{Span, Src}
 use pkg.resolve.variance.Variances
 use pkg.resolve.world.Store
 use pkg.syntax.kind.{BINDING_EXPR, BINDING_PATTERN, EXPR_STMT}
+use pkg.types.impls.HeadKey
 use pkg.types.intern.NONE
 use pkg.types.pool.PRIM_NAMES
 
@@ -108,6 +111,15 @@ pub struct Unit:
     pub not_copy: Map[u32, bool] = {}
     pub not_clone: Map[u32, (u32, Span)] = {}
     pub inline_sites: Map[u32, Span] = {}
+    # The unit's own types that implement a trait, by trait.
+    own_heads: Map[u32, *Set[u32]] = {}
+    # The unit's own implementations without a trait, by their type.
+    own_inherent: Map[HeadKey, List[*Item]]? = .None
+    # The answers of [`Unit.inherent_of`], by the methods' names.
+    methods: Map[HeadKey, Map[u32, List[(*Item, u32)]]] = {}
+    ## The methods and the literals that name lookups and negations looked
+    ## at so far, for cost tests (`work::scan_work`).
+    pub work: usize = 0
     ## What the headers' written paths name (`ModOut::uses`).
     pub written: List[Written] = []
     # The unit that holds each module, by the module's node.
@@ -147,6 +159,23 @@ impl Unit:
             return .None
         .Some(unit)
 
+    # The unit that holds the std module `path`, which no name of this unit
+    # need lead to, when it is another's.
+    fn home_unit(&mut self, path: string) -> string?:
+        node := self.names.module(path)
+        unit := match self.units.get(&node).copied().flatten():
+            .Some(known) => known
+            .None =>
+                found := self.store.holder(&mut self.r.world, path)?
+                self.units[node] = .Some(found)
+                self.reads.push(node)
+                found
+        if unit == self.r.unit:
+            return .None
+        if !self.store.units.contains_key(&unit) && !self.store.open(&mut self.r.world, unit):
+            return .None
+        .Some(unit)
+
     ## The items lowered from here on belong to `item`, their slots counted
     ## from 1.
     pub fn enter_item(&mut self, item: u32) -> void:
@@ -162,6 +191,49 @@ impl Unit:
         module := self.names.module_node(d)
         self.unit_of(module) == .Some(self.r.unit)
 
+    ## The item `d` when it can be told without opening a unit, and whether it
+    ## can: `.None` is then no declaration. It interns nothing, so a solve
+    ## that holds the pool may ask ([`Pool.take`]).
+    pub fn held_item(&mut self, d: u32) -> (bool, (*Item)?):
+        match self.own.get(&d).copied():
+            .Some(it) => return (true, .Some(it))
+            .None => pass
+        match self.seeds.get(&d).copied():
+            .Some(it) => return (true, .Some(it))
+            .None => pass
+        let .Some(unit) = self.units.get(&self.names.module_node(d)).copied().flatten() else:
+            return (false, .None)
+        if unit == self.r.unit:
+            return (true, .None)
+        match self.store.units.get_mut(&unit):
+            .Some(i) => (true, i.item(d))
+            .None => (false, .None)
+
+    ## The implementations of traits the unit that declares `d` holds, with
+    ## its name and its modules. Cost: the first ask of a unit reads each
+    ## such implementation once.
+    pub fn trait_impls(&mut self, d: u32) -> (string, List[u32], List[*Item])?:
+        node := self.names.module_node(d)
+        unit := self.unit_of(node)?
+        if unit == self.r.unit:
+            let mut modules: Set[u32] = Set::new()
+            for (def, _) in &self.own:
+                _ := modules.insert(self.names.module_node(*def))
+            impls := [for (_, it) in &self.own if it.of_trait() => *it]
+            return .Some((unit, [for m in &modules => *m], impls))
+        if !self.store.open(&mut self.r.world, unit):
+            return .None
+        i := self.store.units.get_mut(&unit)?
+        modules := [for m in &i.modules => self.names.module(*m)]
+        .Some((unit, modules, i.trait_impls()))
+
+    ## The std module that holds a language type's implementations, as a
+    ## definition of it, when the unit is there.
+    pub fn home_of(&mut self, head: HeadKey) -> u32?:
+        module := builtin_home(self.names, head)?
+        _ := self.home_unit(module)?
+        .Some(self.names.item(module, ""))
+
     ## The item `d` of a seed or of another unit's interface.
     pub fn item(&mut self, d: u32) -> (*Item)?:
         match self.own.get(&d).copied():
@@ -174,6 +246,128 @@ impl Unit:
         match self.store.units.get_mut(&unit):
             .Some(i) => i.item(d)
             .None => .None
+
+    ## Whether the nominal type `d` implements the trait `trait_def` in the
+    ## unit that declares it, where an implementation of a foreign trait
+    ## without arguments has to be. Cost: one pass over that unit's
+    ## implementations, once a trait.
+    pub fn implements(&mut self, d: u32, trait_def: u32) -> bool:
+        let .Some(unit) = self.iface_unit(d) else:
+            if self.own_heads.get(&trait_def).is_none():
+                let mut heads: Set[u32] = Set::new()
+                for (_, it) in &self.own:
+                    match it.implements(trait_def, &self.names.pool):
+                        .Some(head) => _ := heads.insert(head)
+                        .None => pass
+                self.own_heads[trait_def] = box(heads)
+            return self.own_heads.get(&trait_def).is_some_and(fn(h: &*Set[u32]): h.contains(&d))
+        match self.store.units.get_mut(&unit):
+            .Some(i) => i.implementers(trait_def, &self.names.pool).contains(&d)
+            .None => false
+
+    ## The implementations without a trait of the types `head`: this unit's,
+    ## those of the unit that declares a nominal type, and for a type of the
+    ## language those of the std module that holds them (`inherent_home`).
+    ## Cost: the first ask of a unit reads its implementations once.
+    pub fn inherent_of(&mut self, head: HeadKey) -> List[*Item]:
+        if self.own_inherent.is_none():
+            own := [for (_, it) in &self.own => *it]
+            self.own_inherent = .Some(by_head(&own, self.names))
+        let mut out = match &self.own_inherent:
+            .Some(index) =>
+                index.get(&head).map(fn(l: &List[*Item]) -> List[*Item]: l.clone()).unwrap_or([])
+            .None => []
+        declared := match head:
+            .Ctor(d) => self.iface_unit(d)
+            _ => .None
+        home := match builtin_home(self.names, head):
+            .Some(module) => self.home_unit(module)
+            .None => .None
+        let mut units = [for unit in declared => unit]
+        match home:
+            .Some(unit) if !units.contains(&unit) => units.push(unit)
+            _ => pass
+        for unit in &units:
+            match self.store.units.get_mut(unit):
+                .Some(i) => out.extend(i.inherent_of(head, self.names))
+                .None => pass
+        out
+
+    ## Whether the unit that declares `d` can be read.
+    pub fn reads(&mut self, d: u32) -> bool:
+        match self.unit_of(self.names.module_node(d)):
+            .Some(unit) => unit == self.r.unit || self.store.open(&mut self.r.world, unit)
+            .None => false
+
+    ## Whether [`Unit.inherent_of`] sees every implementation of the types
+    ## `head`: each unit it asks can be read.
+    pub fn reads_inherent(&mut self, head: HeadKey) -> bool:
+        match head:
+            .Ctor(d) if !self.reads(d) => return false
+            _ => pass
+        let .Some(path) = builtin_home(self.names, head) else:
+            return true
+        if self.home_unit(path).is_some():
+            return true
+        node := self.names.module(path)
+        self.units.get(&node).copied().flatten() == .Some(self.r.unit)
+
+    ## The methods `name` of the implementations without a trait of the types
+    ## `head`, each with its block. Cost: the candidates; the first ask of a
+    ## head reads each of its methods once.
+    pub fn inherent_named(&mut self, head: HeadKey, name: u32) -> List[(*Item, u32)]:
+        if !self.methods.contains_key(&head):
+            index := by_name(&self.inherent_of(head))
+            for (_, list) in &index:
+                self.work += list.len()
+            self.methods[head] = index
+        found := match self.methods.get(&head):
+            .Some(index) =>
+                index.get(&name)
+                    .map(fn(l: &List[(*Item, u32)]) -> List[(*Item, u32)]: l.clone())
+                    .unwrap_or([])
+            .None => []
+        self.work += found.len()
+        found
+
+    ## Whether a value of parameter `index` of the function or type `owner`
+    ## copies: a bound of it implies `Copy` (`ref.copy.generic.explicit`).
+    pub fn param_copies(&mut self, owner: u32, index: u16) -> bool:
+        let .Some(it) = self.item(owner) else:
+            return false
+        let .Some(g) = it.own_generics().get(usize(index)) else:
+            return false
+        for b in &g.bounds:
+            match self.names.pool.trait_value(*b):
+                .Some((d, _)) =>
+                    if self.trait_implies(d, self.names.known.copy):
+                        return true
+                .None => pass
+        false
+
+    ## Whether the trait `d` is `wanted` or has it above it
+    ## (`trait_implies_copy`). Cost: one visit a supertrait.
+    pub fn trait_implies(&mut self, d: u32, wanted: u32) -> bool:
+        let mut seen: Set[u32] = Set::new()
+        let mut work = [d]
+        while true:
+            let .Some(at) = work.pop() else:
+                break
+            if at == wanted:
+                return true
+            if !seen.insert(at):
+                continue
+            match self.item(at):
+                .Some(it) =>
+                    match &it.data:
+                        .Trait(t) =>
+                            for s in &t.supers:
+                                match self.names.pool.trait_value(*s):
+                                    .Some((above, _)) => work.push(above)
+                                    .None => pass
+                        _ => pass
+                .None => pass
+        false
 
     ## The declared parameters of `d`, when they are known
     ## (`with_generics`).
