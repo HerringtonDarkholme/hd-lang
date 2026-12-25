@@ -173,6 +173,13 @@ fn clean(f: &mut Func, env: &Env, last: bool) -> bool:
                 drop_rows(f, &gone)
                 changed = true
         .None => pass
+    let any = false
+    for at in 0..f.body.len():
+        if void_block(&f.body, at):
+            any = true
+            break
+    if !any:
+        return changed
     s := structure(f)
     if !s.valid:
         return changed

@@ -68,6 +68,7 @@ fn link_code(i: &Ins) -> u8:
         .VTable(_) => VTABLE
 
 ## The code of instruction `at` of `b`, [`ABSENT`] past its end.
+@inline(.Always)
 pub fn code_at(b: &List[Ins], at: usize) -> u8:
     if at < b.len(): code(&b[at]) else: ABSENT
 
@@ -89,9 +90,15 @@ pub fn word2(i: &Ins) -> u64:
         _ => 0
 
 ## The local, depth, constant bits or id that `i` names.
+@inline(.Always)
 pub fn arg(i: &Ins) -> u32:
     match i:
         .Op(o) => u32(o.a)
+        _ => link_arg(i)
+
+# The number that an instruction of the link names, or 0.
+fn link_arg(i: &Ins) -> u32:
+    match i:
         .Call(to, _) => to
         .CallCount(c, _) => c.to
         .GlobalGet(id) => id
@@ -251,10 +258,14 @@ impl Remap:
                     return self.source[k]
         .None
 
+    @inline(.Always)
     pub fn copy(&mut self, from: usize, to: usize) -> void:
         if self.on:
-            for k in from..to:
-                self.output.push(self.source[k])
+            self.rows(from, to)
+
+    fn rows(&mut self, from: usize, to: usize) -> void:
+        for k in from..to:
+            self.output.push(self.source[k])
 
     ## `count` rows that rows `from..to` became.
     pub fn merged(&mut self, from: usize, to: usize, count: usize) -> void:
@@ -341,18 +352,22 @@ impl Edit:
 
 ## Leaves out of `f` each instruction that `gone` marks.
 pub fn drop_rows(f: &mut Func, gone: &List[bool]) -> void:
-    body := take_body(f)
     let mut origins = remap(f)
-    let mut out: List[Ins] = List::with_capacity(body.len())
-    for at in 0..body.len():
+    b := &mut f.body
+    let kept: usize = 0
+    for at in 0..b.len():
         if !gone[at]:
-            out.push(body[at])
+            b[kept] = b[at]
             origins.copy(at, at + 1)
-    f.body = out
+            kept += 1
+    b.truncate(kept)
     origins.finish(f)
 
+## Each local's reads and writes ([`counts`]).
+pub type Uses = (List[u32], List[u32])
+
 ## Each local's reads and writes; a `local.tee` is a write.
-pub fn counts(f: &Func) -> (List[u32], List[u32]):
+pub fn counts(f: &Func) -> Uses:
     n := f.params.len() + f.locals.len()
     let mut reads: List[u32] = List::filled(n, 0)
     let mut writes: List[u32] = List::filled(n, 0)
