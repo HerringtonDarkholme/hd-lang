@@ -2,9 +2,10 @@
 #
 #     wasm-opt PASS FILE [K]
 #
-# FILE is a link's recording, as `emit` reads it, and PASS a `+` list of the
+# FILE is a link's recording, as `emit` reads it, or a `.txt` of hand-written
+# functions (`tests/wasm_opt/cases.txt`), and PASS a `+` list of the
 # names in `pkg.wasm_opt.steps`; what precedes a `=` in it only prepares the
-# functions. For each function the hd emitter makes, or function K alone, it
+# functions. For each function, or function K alone, it
 # prints a line that `tests/wasm_opt/run.mjs` runs: `K NAME KINDS SIZE SIZE
 # BEFORE AFTER`, the instruction counts and the modules in hex. With K it
 # also lists the two bodies, to stderr.
@@ -16,7 +17,7 @@ use std.path.Path
 use std.process.ExitCode
 use pkg.emit.unit.{Func, Unit}
 use pkg.wasm_opt.steps
-use pkg.wasm_opt.subject.{Link, link}
+use pkg.wasm_opt.subject.{Link, link, written}
 
 pub fn main!() -> ExitCode $ Args + Console + FsRead:
     values := args()
@@ -28,7 +29,11 @@ pub fn main!() -> ExitCode $ Args + Console + FsRead:
         .Err(error) =>
             eprintln("${values[1]}: $error")
             return ExitCode(1)
-    let .Some(l) = link(bytes) else:
+    found := if values[1].ends_with(".txt"):
+        string::from_utf8(bytes).ok().map(fn(text): written(text))
+    else:
+        link(bytes)
+    let .Some(l) = found else:
         eprintln("${values[1]}: malformed")
         return ExitCode(1)
     let mut l = l

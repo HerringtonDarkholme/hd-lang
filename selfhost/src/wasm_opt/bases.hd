@@ -147,12 +147,7 @@ pub fn run(f: &mut Func, env: &Env) -> bool:
         e.upto(k)
         match e.body[k]:
             .Op(o) if o.code != op.LOCAL_GET =>
-                lowered := Op {
-                    code: o.code,
-                    a: o.a - u64(bases[n].offset),
-                    b: o.b,
-                    simd: o.simd,
-                }
+                lowered := Op { code: o.code, a: o.a - u64(bases[n].offset), b: o.b, simd: o.simd }
                 e.one(.Op(lowered), k)
             _ => e.one(get(locals[n]), k)
         e.skip(k + 1)
@@ -162,14 +157,15 @@ pub fn run(f: &mut Func, env: &Env) -> bool:
 tests:
     use pkg.wasm_opt.case.{case, text}
 
-
     fn ran(body: string) -> string:
         let mut f = case(2, 1, body)
         if run(&mut f, &Env {}): text(&f) else: "stays"
 
     it("an invariant base takes the least offset before the loop"):
         assert_equal(
-            ran("Loop; get 0; get 1; I32Add; I32Load8U 16 0 0; Drop; get 1; get 0; I32Add; i32 7; I32Store8 17 0 0; get 1; i32 1; I32Add; tee 1; BrIf 0; End"),
+            ran(
+                "Loop; get 0; get 1; I32Add; I32Load8U 16 0 0; Drop; get 1; get 0; I32Add; i32 7; I32Store8 17 0 0; get 1; i32 1; I32Add; tee 1; BrIf 0; End",
+            ),
             "get 0; i32 16; I32Add; set 3; Loop; get 3; get 1; I32Add; I32Load8U 0 0 0; Drop; get 1; get 3; I32Add; i32 7; I32Store8 1 0 0; get 1; i32 1; I32Add; tee 1; BrIf 0; End",
         )
 

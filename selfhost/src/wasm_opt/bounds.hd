@@ -169,7 +169,7 @@ fn header(b: &List[Ins], s: &Structure, at: usize) -> Header?:
             unrolled: .None,
             first: branch + 1,
             until,
-        },
+        }
     )
 
 # `a * v + b`, where `v` is the counter at the header's test: exact integers,
@@ -297,11 +297,14 @@ fn step_fits(b: &List[Ins], s: &Structure, at: usize, head: usize, width: u32) -
     target := arg(&b[at + 1])
     if target < to_loop:
         return false
-    target != to_loop || (
-        at >= head + 4
-        && shaped(b, at - 3, &[op.LOCAL_GET, op.I32_CONST, op.I32_ADD])
-        && arg(&b[at - 3]) == arg(&b[at])
-        && arg(&b[at - 2]) <= width
+    (
+        target != to_loop
+        || (
+            at >= head + 4
+            && shaped(b, at - 3, &[op.LOCAL_GET, op.I32_CONST, op.I32_ADD])
+            && arg(&b[at - 3]) == arg(&b[at])
+            && arg(&b[at - 2]) <= width
+        )
     )
 
 # The word loaded into `limit` in the straight-line run just before the loop's
@@ -480,7 +483,7 @@ fn plan(b: &List[Ins], s: &Structure, head: usize, census: &mut Census) -> Plan?
                         start: if kind == .Other: at else: at - 1,
                         end: stop,
                         flag: false,
-                    },
+                    }
                 )
                 # The fast copy never enters the check's `if`.
                 _ := walk.stack.pop()
@@ -488,8 +491,9 @@ fn plan(b: &List[Ins], s: &Structure, head: usize, census: &mut Census) -> Plan?
                 continue
             _ => pass
         next := code_at(b, at + 1)
-        leaves := next == op.RETURN || (
-            next == op.BR && arg(&b[at + 1]) >= s.depth[at + 1] - s.depth[head] - 1
+        leaves := (
+            next == op.RETURN
+            || (next == op.BR && arg(&b[at + 1]) >= s.depth[at + 1] - s.depth[head] - 1)
         )
         walk.step(&b[at], leaves)
         at += 1
@@ -691,11 +695,14 @@ pub fn run(f: &mut Func, fallbacks: &mut List[usize]) -> bool:
 tests:
     use pkg.wasm_opt.case.{case, text}
 
-    fn head() -> string: "Block; Loop; get 2; get 0; I32GeU; BrIf 1; "
+    fn head() -> string:
+        "Block; Loop; get 2; get 0; I32GeU; BrIf 1; "
 
-    fn step() -> string: "; get 2; i32 1; I32Add; set 2; Br 0; End; End"
+    fn step() -> string:
+        "; get 2; i32 1; I32Add; set 2; Br 0; End; End"
 
-    fn check(index: string) -> string: "$index; get 1; I32GeU; If; Unreachable; End"
+    fn check(index: string) -> string:
+        "$index; get 1; I32GeU; If; Unreachable; End"
 
     # A loop of local 2 up to local 0 whose body is `body`.
     fn ran(body: string) -> string:

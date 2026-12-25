@@ -141,10 +141,9 @@ impl Structure:
 
     ## The loops that hold no other loop, in order.
     pub fn innermost(&self, body: &List[Ins]) -> List[usize]:
-        [
-            for at in 0..body.len()
-            if code(&body[at]) == op.LOOP && !self.nested[at] && self.end[at] != NOWHERE => at
-        ]
+        [for at in 0..body.len() if code(&body[at]) == op.LOOP && !self.nested[at] && self.end[
+            at
+        ] != NOWHERE => at]
 
     ## Each construct's number in order, from 1, at its opener, `else` and
     ## `end`, for a pass that keeps state per label; the function is 0.

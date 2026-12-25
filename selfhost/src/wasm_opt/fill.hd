@@ -40,7 +40,8 @@ struct Fill:
 # The width and byte of storing `value` with `store`, when every byte of it is
 # one byte and the store has no offset.
 fn splat(value: &Ins, store: &Ins) -> (u32, u32)?:
-    let .Op(at) = store else: return .None
+    let .Op(at) = store else:
+        return .None
     v := code(value)
     let width: u32 = 0
     if v == op.I32_CONST:
@@ -228,4 +229,6 @@ tests:
         assert(!fills(appends("i32 8; I32Mul; ", "i32 0; I32Store 0 2 0")))
         assert(!fills(appends("", "i32 7; I32Store8 1 0 0")))
         assert(!fills(appends("", "get 2; I32Store8 0 0 0")))
-        assert(!fills(appends("", "i32 7; I32Store8 0 0 0").replace("get 4; get 2", "get 3; get 2")))
+        assert(
+            !fills(appends("", "i32 7; I32Store8 0 0 0").replace("get 4; get 2", "get 3; get 2")),
+        )

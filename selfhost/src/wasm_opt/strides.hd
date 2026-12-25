@@ -10,7 +10,19 @@
 ## lookahead per instruction and one rebuild.
 use pkg.emit.op
 use pkg.emit.unit.{Func, Ins}
-use pkg.wasm_opt.ins.{NOWHERE, arg, code, edit, get, i32c, ins, new_local, set, shaped, writes_local}
+use pkg.wasm_opt.ins.{
+    NOWHERE,
+    arg,
+    code,
+    edit,
+    get,
+    i32c,
+    ins,
+    new_local,
+    set,
+    shaped,
+    writes_local,
+}
 use pkg.wasm_opt.structure.structure
 
 struct Pair:
@@ -129,20 +141,18 @@ pub fn run(f: &mut Func) -> bool:
                 e.put(&[i32c(stride), ins(op.I32_ADD)], k, to)
             e.skip(to)
         e.upto(end - 1)
-        e.put(
-            &[get(pointer), i32c(stride), ins(op.I32_ADD), set(pointer)],
-            end - 1,
-            end,
-        )
+        e.put(&[get(pointer), i32c(stride), ins(op.I32_ADD), set(pointer)], end - 1, end)
     e.finish(f)
     true
 
 tests:
     use pkg.wasm_opt.case.{case, text}
 
-    fn now() -> string: "get 0; get 1; i32 12; I32Mul; I32Add; call 1"
+    fn now() -> string:
+        "get 0; get 1; i32 12; I32Mul; I32Add; call 1"
 
-    fn next() -> string: "get 0; get 1; i32 1; I32Add; i32 12; I32Mul; I32Add; call 1"
+    fn next() -> string:
+        "get 0; get 1; i32 1; I32Add; i32 12; I32Mul; I32Add; call 1"
 
     fn ran(body: string) -> string:
         let mut f = case(2, 0, "Loop; $body; get 1; i32 1; I32Add; set 1; Br 0; End")

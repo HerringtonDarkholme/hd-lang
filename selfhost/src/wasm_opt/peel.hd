@@ -99,12 +99,16 @@ fn address(c: u8) -> bool:
 
 # The class a load of the heap gives, for the loads that are worth a local.
 fn loaded(i: &Ins) -> u8?:
-    let .Op(o) = i else: return .None
+    let .Op(o) = i else:
+        return .None
     if o.b >> 32 != 0:
         return .None
     c := o.code
     narrow := (
-        c == op.I32_LOAD8_U || c == op.I32_LOAD8_S || c == op.I32_LOAD16_U || c == op.I32_LOAD16_S
+        c == op.I32_LOAD8_U
+        || c == op.I32_LOAD8_S
+        || c == op.I32_LOAD16_U
+        || c == op.I32_LOAD16_S
     )
     if c == op.I32_LOAD || narrow:
         .Some(0)
