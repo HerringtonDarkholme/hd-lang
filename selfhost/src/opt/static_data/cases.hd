@@ -1,0 +1,461 @@
+## Bodies the static data tests build, as `hd_opt::static_data`'s own tests
+## do. The record's type is opaque to the pass: any type stands in.
+use std.collections.Map
+use std.testing.{assert, assert_equal}
+
+use pkg.hash.xxh3.Hash128
+use pkg.opt.static_data.env.{Constant, Environment, Operation}
+use pkg.opt.static_data.source.{evaluated, stored_globals}
+use pkg.opt.static_data.statics.{Leaf, for_loads, statics}
+use pkg.opt.static_data.values.evaluate
+use pkg.tir.body.{
+    Body,
+    Callee,
+    KIND_FN,
+    KIND_HANDLE,
+    KIND_INIT,
+    L_ASSIGNED,
+    L_PARAM,
+    L_READ,
+    Place,
+    PlaceRoot,
+    READ_COPY,
+    READ_MOVE,
+    REF_LOCAL,
+    REF_MUT,
+    local_place,
+    word,
+}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.tag.{BREAK, IF, ITEM_REF, NEW_STRUCT, NEW_TUPLE, P_ADD, READ, REF, STORE}
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, EMPTY_LIST, I32, NEVER, USIZE, VOID}
+
+let FACTORY: u32 = 9
+let GETTER: u32 = 11
+let GLOBAL: u32 = 13
+let RECORD: u32 = 13
+let FUNC: u32 = 12
+let SHARED: u32 = 9000
+let MUTABLE: u32 = 9001
+
+let ZERO: Hash128 = Hash128 { lo: 0, hi: 0 }
+
+# A program with one built-once item and one init body.
+struct Program:
+    once: *Body? = .None
+    init: *Body? = .None
+    stored: Map[u32, u32] = Map::new()
+    fetched: *mut usize
+
+impl Environment for Program:
+    fn wasm64(&self) -> bool:
+        false
+
+    fn read_only(&self, t: u32) -> bool:
+        t == SHARED
+
+    fn shared(&self, t: u32) -> bool:
+        t == SHARED
+
+    fn once_body(&self, def: u32, args: u32) -> (*Body, Hash128)?:
+        let mut n = self.fetched
+        *n += 1
+        if def != FACTORY:
+            return .None
+        .Some((self.once?, ZERO))
+
+    fn constant_global(&self, def: u32) -> Constant?:
+        let mut n = self.fetched
+        *n += 1
+        .Some(Constant { body: self.init?, hash: ZERO, value: *self.stored.get(&def)? })
+
+    fn operation(&self, def: u32) -> Operation:
+        if def == 41: .Allocate else if def == 42: .Offset else if def == 43: .Borrow else: .Unknown
+
+fn program() -> Program:
+    Program { fetched: box(0usize) }
+
+fn invoke(b: &mut TirBuilder, def: u32, args: &List[u32], ty: u32) -> u32:
+    b.call(&.Item(def, EMPTY_LIST), args, &.None, ty, 1)
+
+# `{ 7, GETTER }`.
+fn pair(b: &mut TirBuilder) -> u32:
+    seven := b.const_value(u32(I32), 7)
+    def := b.record(&[GETTER])
+    args := b.record(&[EMPTY_LIST])
+    item := b.emit(ITEM_REF, def, args, FUNC, 1)
+    members := b.record(&[seven, item])
+    b.emit(NEW_STRUCT, NONE, members, RECORD, 1)
+
+# A built-once body: `r := { 7, GETTER }; *r`, `depth` scopes around the
+# record, its reference taken mutably too with `lent`.
+fn factory(lent: bool, depth: usize) -> Body:
+    let mut b = builder(FACTORY, KIND_HANDLE)
+    root := b.open_block()
+    r := b.local(RECORD, 0, L_ASSIGNED, 1)
+    let mut scopes: List[(u32, usize, usize)] = []
+    for _ in 0..depth:
+        label := b.open_loop()
+        scope := b.open_scope()
+        block := b.open_block()
+        scopes.push((label, scope, block))
+    let made = pair(&mut b)
+    while true:
+        let .Some((label, scope, block)) = scopes.pop() else:
+            break
+        _ := b.emit(BREAK, label, made, u32(NEVER), 1)
+        inner := b.close_block(block, NONE, u32(NEVER), 1)
+        b.body.label_inst[usize(label)] = inner
+        made = b.close_scope(scope, inner, RECORD, 1)
+    b.set(r, made, 1)
+    at := b.place(&local_place(r))
+    if lent:
+        _ := b.emit(REF, at, REF_MUT, MUTABLE, 1)
+    result := b.emit(REF, at, 0, SHARED, 1)
+    end := b.close_block(root, result, SHARED, 1)
+    b.finish(end, &[], &[]).unwrap()
+
+# `width` reads of each field through a call of the factory, with the places.
+fn caller(width: usize) -> (Body, List[Place]):
+    let mut b = builder(3, KIND_FN)
+    root := b.open_block()
+    let mut reads: List[Place] = []
+    for _ in 0..width:
+        handle := invoke(&mut b, FACTORY, &[], SHARED)
+        for (field, ty) in [(0u32, u32(I32)), (1, FUNC)]:
+            place := Place { root: .Value(handle), proj: [.Deref, .Field(field)] }
+            at := b.place(&place)
+            _ := b.emit(READ, at, 0, ty, 1)
+            reads.push(place)
+    end := b.close_block(root, NONE, u32(VOID), 1)
+    (b.finish(end, &[], &[]).unwrap(), reads)
+
+# The leaves of the caller's reads, the work and the fetches.
+fn leaves(width: usize, lent: bool) -> (List[Leaf?], usize, usize):
+    let mut env = program()
+    env.once = .Some(box(factory(lent, 0)))
+    let (body, reads) = caller(width)
+    let mut index = statics(&body)
+    let mut found: List[Leaf?] = []
+    for place in &reads:
+        found.push(index.leaf(&env, &body, place))
+    (found, index.work, *env.fetched)
+
+# A module init that stores `{7, GETTER}` into each of `bindings` top-level
+# bindings, and the first again with `twice`.
+fn init(bindings: u32, twice: bool) -> Body:
+    let mut b = builder(5, KIND_INIT)
+    root := b.open_block()
+    for k in 0..bindings:
+        made := pair(&mut b)
+        at := b.place(&Place { root: .Global(GLOBAL + k, RECORD), proj: [] })
+        _ := b.emit(STORE, at, made, u32(VOID), 1)
+        if twice && k == 0:
+            _ := b.emit(STORE, at, made, u32(VOID), 1)
+    end := b.close_block(root, NONE, u32(VOID), 1)
+    b.finish(end, &[], &[]).unwrap()
+
+# The leaves of `G.0` and `G.1` for each of `width` bindings, the work and the
+# bindings asked for.
+fn global_leaves(width: u32, twice: bool) -> (List[Leaf?], usize, usize):
+    let mut env = program()
+    let mut work: usize = 0
+    source := init(width, twice)
+    env.stored = stored_globals(&source, &mut work)
+    env.init = .Some(box(source))
+    let mut b = builder(3, KIND_FN)
+    root := b.open_block()
+    let mut reads: List[Place] = []
+    for k in 0..width:
+        for field in 0..2u32:
+            place := Place { root: .Global(GLOBAL + k, RECORD), proj: [.Field(field)] }
+            at := b.place(&place)
+            _ := b.emit(READ, at, 0, u32(I32), 1)
+            reads.push(place)
+    end := b.close_block(root, NONE, u32(VOID), 1)
+    body := b.finish(end, &[], &[]).unwrap()
+    let mut index = statics(&body)
+    let mut found: List[Leaf?] = []
+    for place in &reads:
+        found.push(index.leaf(&env, &body, place))
+    (found, work + index.work, *env.fetched)
+
+fn is_seven(leaf: &Option[Leaf]) -> bool:
+    match leaf:
+        .Some(.Const(_, ty, bits)) => ty == u32(I32) && bits == 7
+        _ => false
+
+fn is_item(leaf: &Option[Leaf]) -> bool:
+    match leaf:
+        .Some(.Item(_, _)) => true
+        _ => false
+
+@derive(Eq)
+enum Gate:
+    Skip
+    Take
+    Unknown
+    Expose
+
+# A record of `width` zeros whose every field a branch adds one to, then
+# moved: the body and the move's row.
+fn updated_record(width: usize, gate: Gate) -> (Body, u32):
+    let mut b = builder(FACTORY, KIND_HANDLE)
+    root := b.open_block()
+    zero := b.const_value(u32(USIZE), 0)
+    one := b.const_value(u32(USIZE), 1)
+    cond := match gate:
+        .Unknown => invoke(&mut b, GETTER, &[], u32(BOOL))
+        .Skip => b.const_value(u32(BOOL), 0)
+        _ => b.const_value(u32(BOOL), 1)
+    members := b.record(&List::filled(width, zero))
+    made := b.emit(NEW_TUPLE, NONE, members, RECORD, 1)
+    l := b.local(RECORD, 0, L_ASSIGNED, 1)
+    b.set(l, made, 1)
+    mark := b.open_block()
+    for k in 0..width:
+        place := b.place(&Place { root: .Local(l), proj: [.Field(word(k))] })
+        read := b.emit(READ, place, READ_COPY, u32(USIZE), 1)
+        next := b.prim(P_ADD, &[read, one], u32(USIZE), 1)
+        _ := b.emit(STORE, place, next, u32(VOID), 1)
+    arm := b.close_block(mark, NONE, u32(VOID), 1)
+    arms := b.record(&[arm, NONE])
+    _ := b.emit(IF, cond, arms, u32(VOID), 1)
+    if gate == .Expose:
+        p := b.place(&local_place(l))
+        lend := b.emit(REF, p, REF_LOCAL | REF_MUT, MUTABLE, 1)
+        _ := invoke(&mut b, GETTER, &[lend], u32(VOID))
+    moved := b.get(l, READ_MOVE, RECORD, 1)
+    end := b.close_block(root, moved, RECORD, 1)
+    (b.finish(end, &[], &[]).unwrap(), moved)
+
+@derive(Eq)
+enum Write:
+    Ordered
+    Repeated
+    Gap
+    Escape
+    OtherAllocation
+    Indirect(lent: bool)
+
+# A built-once record of a pointer to `width` cells, cell `i` a record of
+# `i + 11`, or of a reference to that record.
+fn array(width: usize, mode: Write) -> Body:
+    let mut b = builder(FACTORY, KIND_HANDLE)
+    root := b.open_block()
+    alloc := invoke(&mut b, if mode == .OtherAllocation: 40 else: 41, &[], u32(I32))
+    fields := b.record(&[alloc])
+    ptr := b.emit(NEW_STRUCT, NONE, fields, RECORD, 1)
+    for i in 0..width:
+        k := match mode:
+            .Repeated => 0usize
+            .Gap => i + 1
+            _ => i
+        n := b.const_value(u32(I32), u64(k))
+        address := invoke(&mut b, 42, &[ptr, n], RECORD)
+        field := b.const_value(u32(I32), u64(i + 11))
+        payload := b.record(&[field])
+        let value = b.emit(NEW_STRUCT, NONE, payload, RECORD, 1)
+        match mode:
+            .Indirect(lent) =>
+                l := b.local(RECORD, 0, L_ASSIGNED, 1)
+                b.set(l, value, 1)
+                at := b.place(&local_place(l))
+                if lent:
+                    _ := b.emit(REF, at, REF_MUT, MUTABLE, 1)
+                value = b.emit(REF, at, 0, SHARED, 1)
+            _ => pass
+        target := b.place(&Place { root: .Ptr(address), proj: [] })
+        _ := b.emit(STORE, target, value, u32(VOID), 1)
+    if mode == .Escape:
+        _ := invoke(&mut b, 44, &[ptr], u32(VOID))
+    outer := b.record(&[ptr])
+    record := b.emit(NEW_STRUCT, NONE, outer, RECORD, 1)
+    l := b.local(RECORD, 0, L_ASSIGNED, 1)
+    b.set(l, record, 1)
+    place := b.place(&local_place(l))
+    result := b.emit(REF, place, 0, SHARED, 1)
+    end := b.close_block(root, result, SHARED, 1)
+    b.finish(end, &[], &[]).unwrap()
+
+# What the number in cell `k` of `body`'s array is, and the work.
+fn read_cell(body: Body, k: usize, indirect: bool) -> (Leaf?, usize):
+    env := program()
+    let mut b = builder(GETTER, KIND_FN)
+    root := b.open_block()
+    handle := invoke(&mut b, FACTORY, &[], SHARED)
+    at := b.place(&Place { root: .Value(handle), proj: [.Deref, .Field(0)] })
+    ptr := b.emit(READ, at, 0, RECORD, 1)
+    n := b.const_value(u32(I32), u64(k))
+    address := invoke(&mut b, 42, &[ptr, n], RECORD)
+    let item = invoke(&mut b, 43, &[address], SHARED)
+    if indirect:
+        through := b.place(&Place { root: .Value(item), proj: [.Deref] })
+        item = b.emit(READ, through, 0, SHARED, 1)
+    place := Place { root: .Value(item), proj: [.Deref, .Field(0)] }
+    last := b.place(&place)
+    _ := b.emit(READ, last, 0, u32(I32), 1)
+    end := b.close_block(root, NONE, u32(VOID), 1)
+    reader := b.finish(end, &[], &[]).unwrap()
+    let mut work: usize = 0
+    source := box(evaluated(&env, body, ZERO, false, &mut work))
+    let mut index = for_loads(&reader)
+    index.supply(FACTORY, EMPTY_LIST, source, .None)
+    leaf := index.leaf(&env, &reader, &place)
+    (leaf, work + index.work)
+
+fn bits(leaf: &Option[Leaf]) -> u64?:
+    match leaf:
+        .Some(.Const(_, _, n)) => .Some(n)
+        _ => .None
+
+tests:
+    it("reads a member of built-once data, each source fetched once"):
+        let (found, _, fetched) = leaves(3, false)
+        for k in 0..3:
+            assert(is_seven(&found[2 * k]))
+            assert(is_item(&found[2 * k + 1]))
+        assert_equal(fetched, 1)
+
+    it("keeps a read of a record lent mutably"):
+        let (found, _, _) = leaves(3, true)
+        assert(found.iter().all(fn(f): f.is_none()))
+
+    it("reads built-once data in linear work"):
+        let (_, small, _) = leaves(1000, false)
+        let (found, large, _) = leaves(10_000, false)
+        assert(found.iter().all(fn(f): f.is_some()))
+        assert(large <= 10 * small + 64)
+        assert(large <= 8 * 2 * 10_000)
+
+    it("reads a function field of a binding stored once, not its number"):
+        let (found, _, fetched) = global_leaves(3, false)
+        for k in 0..3:
+            assert(found[2 * k].is_none())
+            assert(is_item(&found[2 * k + 1]))
+        assert_equal(fetched, 3)
+        let (twice, _, _) = global_leaves(3, true)
+        assert(twice[1].is_none() && twice[3].is_some() && twice[5].is_some())
+
+    it("reads bindings in linear work"):
+        let (_, small, _) = global_leaves(1000, false)
+        let (found, large, _) = global_leaves(10_000, false)
+        assert(is_item(&found[19_999]))
+        assert(large <= 10 * small + 64)
+        assert(large <= 16 * 10_000)
+
+    it("never lets an evaluated source delete the original call"):
+        let (body, reads) = caller(1)
+        env := program()
+        for lent in [false, true]:
+            let mut work: usize = 0
+            source := box(evaluated(&env, factory(lent, 0), ZERO, false, &mut work))
+            let mut index = statics(&body)
+            index.supply(FACTORY, EMPTY_LIST, source, .None)
+            leaf := index.leaf(&env, &body, &reads[0])
+            assert_equal(is_seven(&leaf), !lent)
+            assert_equal(leaf.is_none(), lent)
+            let (inert, asked) = index.inert_calls(&env, &body)
+            assert_equal(asked, [0])
+            assert(!inert.contains(&true))
+
+    it("indexes nested initializer scopes once for all readers"):
+        env := program()
+        for (depth, width) in [(1usize, 1usize), (20, 1000), (1000, 1000)]:
+            let (body, reads) = caller(width)
+            built := factory(false, depth)
+            rows := built.len()
+            let mut work: usize = 0
+            source := box(evaluated(&env, built, ZERO, false, &mut work))
+            let mut index = statics(&body)
+            index.supply(FACTORY, EMPTY_LIST, source, .None)
+            for k in 0..reads.len():
+                leaf := index.leaf(&env, &body, &reads[k])
+                assert(if k % 2 == 0: is_seven(&leaf) else: is_item(&leaf))
+            assert(work + index.work <= 4 * rows + 12 * width)
+
+    it("supplies conditional writes only when decided and unescaped"):
+        for gate in [Gate.Skip, Gate.Unknown, Gate.Expose]:
+            let (b, _) = updated_record(3, gate)
+            let mut work: usize = 0
+            match evaluate(&b, &program(), &mut work):
+                .Some(made) => assert(made.fields.is_empty())
+                .None => pass
+
+    it("updates scalars in one pass through the selected arm"):
+        for width in [1usize, 100, 1000]:
+            let (b, moved) = updated_record(width, .Take)
+            let mut work: usize = 0
+            made := evaluate(&b, &program(), &mut work).unwrap()
+            assert_equal(made.fields.len(), width)
+            for (row, _, _, n) in &made.fields:
+                assert(row == moved && n == 1)
+            assert(work <= 2 * b.len())
+
+    it("loads a cell only of a closed fresh allocation"):
+        for width in [2usize, 1000]:
+            body := array(width, .Ordered)
+            rows := body.len()
+            let (leaf, work) = read_cell(body, width - 1, false)
+            assert_equal(bits(&leaf), .Some(u64(width) + 10))
+            assert(work <= 2 * rows + 100)
+        assert(read_cell(array(2, .Ordered), 2, false)._0.is_none())
+        for mode in [Write.Repeated, Write.Gap, Write.Escape, Write.OtherAllocation]:
+            assert(read_cell(array(2, mode), 0, false)._0.is_none())
+        let mut body = array(2, .Ordered)
+        body.kind = KIND_FN
+        assert(read_cell(body, 0, false)._0.is_none())
+
+    it("follows a cell to an immutable record, not to a mutable alias"):
+        assert_equal(bits(&read_cell(array(4, .Indirect(false)), 2, true)._0), .Some(13))
+        assert(read_cell(array(4, .Indirect(true)), 2, true)._0.is_none())
+
+    it("asks each needed argument to be immutable at each site"):
+        env := program()
+        for width in [1usize, 1000]:
+            let mut b = builder(GETTER, KIND_FN)
+            root := b.open_block()
+            fixed := invoke(&mut b, FACTORY, &[], SHARED)
+            writable := invoke(&mut b, FACTORY, &[], MUTABLE)
+            let mut calls: List[(usize, bool)] = []
+            for _ in 0..width:
+                for arg in [fixed, writable]:
+                    c := invoke(&mut b, 45, &[fixed, arg], u32(I32))
+                    calls.push((usize(c), arg == fixed))
+            end := b.close_block(root, NONE, u32(VOID), 1)
+            body := b.finish(end, &[], &[]).unwrap()
+            let mut work: usize = 0
+            source := box(evaluated(&env, factory(false, 0), ZERO, false, &mut work))
+            let mut index = for_loads(&body)
+            index.supply(FACTORY, EMPTY_LIST, source, .None)
+            for (call, expected) in &calls:
+                args := body.call_args(call)
+                proved := index.immutable_arguments(&env, &body, &args, 3)
+                assert_equal(proved.is_some(), expected)
+            assert_equal(index.work, 3 * width)
+
+    it("replaces a binding only by one dominating shared definition"):
+        env := program()
+        for (same, dominates, mode, expected) in [
+            (true, true, READ_COPY, true),
+            (false, true, READ_COPY, false),
+            (true, false, READ_COPY, false),
+            (true, true, READ_MOVE, false),
+        ]:
+            let mut work: usize = 0
+            source := box(evaluated(&env, factory(false, 0), ZERO, false, &mut work))
+            let mut b = builder(GETTER, KIND_FN)
+            root := b.open_block()
+            l := b.local(SHARED, 0, L_ASSIGNED | L_READ, 1)
+            first := invoke(&mut b, FACTORY, &[], SHARED)
+            second := if same: first else: invoke(&mut b, FACTORY, &[], SHARED)
+            for v in [first, second]:
+                b.set(l, v, 1)
+                _ := b.get(l, mode, SHARED, 1)
+            end := b.close_block(root, NONE, u32(VOID), 1)
+            body := b.finish(end, &[], &[]).unwrap()
+            let mut index = for_loads(&body)
+            index.supply(FACTORY, EMPTY_LIST, source, .None)
+            found := index.shared_bindings(&env, &body, fn(v: u32, i: u32): dominates)
+            assert_equal(found[usize(l)].is_some(), expected)

@@ -1,0 +1,77 @@
+## An integer wide enough for any sum or product of two hd integers: a
+## 128-bit two's complement value in two halves. The range proofs compare
+## exact results with a type's limits, as LLVM's `ConstantRange` does in a
+## width past the operands'.
+use std.testing.{assert, assert_equal}
+
+@derive(Eq, Debug)
+pub struct Wide:
+    pub hi: i64
+    pub lo: u64
+
+pub let ZERO: Wide = Wide { hi: 0, lo: 0 }
+
+pub fn wide(x: u64) -> Wide:
+    Wide { hi: 0, lo: x }
+
+pub fn wide_signed(x: i64) -> Wide:
+    Wide { hi: if x < 0: -1 else: 0, lo: u64(x) }
+
+impl Wide:
+    pub fn less(&self, o: &Wide) -> bool:
+        self.hi < o.hi || (self.hi == o.hi && self.lo < o.lo)
+
+    pub fn is_negative(&self) -> bool:
+        self.hi < 0
+
+    pub fn min(&self, o: &Wide) -> Wide:
+        if o.less(self): *o else: *self
+
+    pub fn max(&self, o: &Wide) -> Wide:
+        if self.less(o): *o else: *self
+
+    pub fn add(&self, o: &Wide) -> Wide:
+        lo := self.lo.wrapping_add(o.lo)
+        let carry: i64 = if lo < self.lo: 1 else: 0
+        Wide { hi: self.hi.wrapping_add(o.hi).wrapping_add(carry), lo }
+
+    pub fn neg(&self) -> Wide:
+        Wide { hi: ~self.hi, lo: ~self.lo }.add(&wide(1))
+
+    pub fn sub(&self, o: &Wide) -> Wide:
+        self.add(&o.neg())
+
+    # The magnitude, for a value whose magnitude fits 64 bits.
+    fn size(&self) -> u64:
+        if self.hi < 0: self.neg().lo else: self.lo
+
+    ## The product of two values of hd integer types. A magnitude past
+    ## every hd type's range keeps only that it is past.
+    pub fn mul(&self, o: &Wide) -> Wide:
+        let (lo, hi) = self.size().widening_mul(o.size())
+        let top: u64 = if hi >> 62 != 0: 1u64 << 62 else: hi
+        product := Wide { hi: i64(top), lo }
+        if self.is_negative() != o.is_negative(): product.neg() else: product
+
+    ## The quotient, toward zero, of two values of hd integer types.
+    pub fn div(&self, o: &Wide) -> Wide:
+        q := wide(self.size() / o.size())
+        if self.is_negative() != o.is_negative(): q.neg() else: q
+
+    pub fn abs(&self) -> Wide:
+        if self.hi < 0: self.neg() else: *self
+
+tests:
+    it("adds, multiplies and divides past 64 bits"):
+        top := wide(0xFFFF_FFFF_FFFF_FFFF)
+        low := wide_signed(-0x7FFF_FFFF_FFFF_FFFF).sub(&wide(1))
+        assert(top.less(&top.add(&wide(1))))
+        assert(low.sub(&wide(1)).less(&low))
+        assert_equal(top.add(&wide(1)).sub(&wide(1)), top)
+        assert(top.less(&top.mul(&top)) && low.mul(&top).less(&low))
+        assert_equal(wide_signed(-7).mul(&wide_signed(-3)), wide(21))
+        assert_equal(wide_signed(-7).mul(&wide(3)), wide_signed(-21))
+        assert_equal(wide_signed(-7).div(&wide(2)), wide_signed(-3))
+        assert_equal(low.div(&wide_signed(-1)), wide(1u64 << 63))
+        assert_equal(wide_signed(-1).max(&ZERO), ZERO)
+        assert_equal(wide_signed(-1).min(&ZERO), wide_signed(-1))

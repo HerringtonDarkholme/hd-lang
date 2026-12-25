@@ -1,0 +1,460 @@
+## Constant-result enum matches before inline pricing: a port of
+## `hd_opt::tag_map`. As LLVM `SimplifyCFG`'s `SwitchToLookupTable`, it
+## sinks identical destinations first, then picks a constant, a select, a
+## linear map, a bitmap or a dense table. A plan maps logical variant
+## numbers; a sparse decision never expands past a constant times its
+## cases. The decision's reads stay in order.
+##
+## Cost: one topology, disjoint decision chains and arm statements, one
+## rewrite of each parent's list and one reorder.
+use std.testing.{assert, assert_equal}
+use pkg.opt.types.{Simple, Types}
+use pkg.tir.body.{BARE_LOCAL, Body, L_PARAM, Place, READ_COPY, is_const, word}
+use pkg.tir.builder.builder
+use pkg.tir.facts.stored_local
+use pkg.tir.nest.nest
+use pkg.tir.splice.{push_record, reorder}
+use pkg.tir.tag.{
+    BLOCK,
+    INTRINSIC,
+    I_TAG_MAP,
+    MATCH,
+    READ,
+    REF,
+    STORE,
+    SWITCH_TAG,
+    TO_ARM,
+    UNREACHABLE,
+}
+use pkg.tir.tag_map.{TagMap, TagTest, decode}
+use pkg.tir.topo.{Topology, is_await, topology, view}
+use pkg.tir.verify.verify_checked
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, CHAR, I64, NEVER, PRIMS, U64, USIZE, VOID, is_integer}
+
+pub struct Fold:
+    at: usize
+    head: u32
+    ## The decision's reads, in order.
+    pub pre: List[u32]
+    pub subject: u32
+    output: u32
+    # The place every arm stores to, or `NONE` for a match's own value.
+    store: u32
+    pub map: TagMap
+
+## Folds closed constant matches; whether there was one. An error is an
+## instruction that survives a fold and names a removed arm.
+pub fn run[T < Types](b: &mut Body, types: &T) -> Result[bool, string]:
+    if !b.tags.contains(&MATCH):
+        return .Ok(false)
+    for t in &b.tags:
+        if is_await(*t):
+            return .Ok(false)
+    topo := topology(b)
+    let mut work: usize = 0
+    let mut folds: List[Fold] = []
+    for at in 0..b.len():
+        if b.tags[at] == MATCH:
+            match analyze(b, &topo, at, types, true, &mut work):
+                .Some(f) => folds.push(f)
+                .None => pass
+    if folds.is_empty():
+        return .Ok(false)
+    tree := nest(b, &topo)
+    # A detached block can still have a parent in the topology. It has no
+    # preorder interval and is outside the region that runs.
+    folds.retain(fn(f: &Fold) -> bool: tree.entry[f.at] != NONE)
+    if folds.is_empty():
+        return .Ok(false)
+    n := b.len()
+    let mut gone: List[bool] = List::filled(n, false)
+    let mut touched: List[bool] = List::filled(n, false)
+    let mut insert: Map[u32, List[u32]] = {}
+    for f in folds:
+        at := f.at
+        for k in usize(tree.entry[at]) + 1..=usize(tree.exit[at]):
+            gone[usize(tree.order[k])] = true
+        let mut pre = f.pre
+        let value = at
+        if f.store != NONE:
+            b.tags[at] = STORE
+            b.a[at] = f.store
+            b.b[at] = f.head
+            pre.push(f.head)
+            value = usize(f.head)
+        for r in &pre:
+            gone[usize(*r)] = false
+        insert[word(at)] = pre
+        touched[usize(topo.blk[at])] = true
+        b.tags[value] = INTRINSIC
+        b.ty[value] = f.output
+        b.a[value] = I_TAG_MAP
+        b.b[value] = f.map.encode(b, f.subject)
+    for i in 0..n:
+        if !touched[i]:
+            continue
+        let mut members: List[u32] = []
+        for r in b.record(b.a[i]):
+            match insert.get(&r):
+                .Some(pre) =>
+                    for x in pre:
+                        members.push(*x)
+                .None => pass
+            if !gone[usize(r)]:
+                members.push(r)
+        b.a[i] = push_record(b, &members)
+    let mut order: List[u32] = List::with_capacity(n)
+    for i in 0..n:
+        if !gone[i]:
+            order.push(word(i))
+    _ := reorder(b, &order)?
+    .Ok(true)
+
+# Block `blk`'s statements but its child blocks, when nothing breaks to it.
+fn items(b: &Body, topo: &Topology, blk: u32) -> List[u32]?:
+    if blk == NONE || b.tags[usize(blk)] != BLOCK || topo.label_of[usize(blk)] != NONE:
+        return .None
+    let mut out = b.record(b.a[usize(blk)])
+    out.retain(fn(r: &u32) -> bool: b.tags[usize(*r)] != BLOCK)
+    .Some(out)
+
+fn sole(b: &Body, topo: &Topology, blk: u32) -> usize?:
+    list := items(b, topo, blk)?
+    tail := b.b[usize(blk)]
+    if list.len() == 1 && (tail == NONE || tail == list[0]): .Some(usize(list[0])) else: .None
+
+# An arm's stored local, or `NONE`, and its constant's type and bits.
+fn arm(b: &Body, topo: &Topology, blk: u32) -> (u32, u32, u64)?:
+    list := items(b, topo, blk)?
+    let value = b.b[usize(blk)]
+    let dest = NONE
+    if list.len() == 1 && (value == NONE || value == list[0]):
+        i := usize(list[0])
+        let (local, true) = stored_local(b, i)? else:
+            return .None
+        dest = local
+        value = b.b[i]
+    else if !list.is_empty():
+        return .None
+    let (ty, bits) = b.const_of(value)?
+    .Some((dest, ty, bits))
+
+## A value match left in place for ownership: its fold, for the emitter to
+## reuse once the loan and drop order is fixed. A store needs a rewrite of
+## the body, so it stays as written.
+pub fn at_emission[T < Types](b: &Body, topo: &Topology, at: usize, types: &T) -> Fold?:
+    if b.tags.get(at) != .Some(MATCH) || b.ty[at] == VOID:
+        return .None
+    let mut work: usize = 0
+    analyze(b, topo, at, types, false, &mut work)
+
+# Whether `v` is a read of a place in a value.
+fn temporary(b: &Body, v: u32) -> bool:
+    !is_const(v) && b.tags[usize(v)] == READ && view(b, b.a[usize(v)]).value().is_some()
+
+fn analyze[T < Types](
+    b: &Body,
+    topo: &Topology,
+    at: usize,
+    types: &T,
+    moving: bool,
+    work: &mut usize,
+) -> Fold?:
+    if topo.blk[at] == NONE || topo.label_of[at] != NONE:
+        return .None
+    blocks := b.record(b.b[at])
+    if blocks.len() < 3:
+        return .None
+    decision := blocks[0]
+    let mut pre = items(b, topo, decision)?
+    head := pre.pop()?
+    tail := b.b[usize(decision)]
+    if (tail != NONE && tail != head) || b.tags[usize(head)] != SWITCH_TAG:
+        return .None
+    subject := b.a[usize(head)]
+    # A match keeps a temporary that owns a borrowed scrutinee alive
+    # through its decision, and a map has no such region: a projected read
+    # must not be moved away from its owner.
+    if moving && (temporary(b, b.a[at]) || temporary(b, subject)):
+        return .None
+    for i in &pre:
+        if b.tags[usize(*i)] != READ || (moving && temporary(b, *i)):
+            return .None
+    let (dest, output, _) = arm(b, topo, blocks[1])?
+    if output >= u32(PRIMS):
+        return .None
+    prim := u8(output)
+    if !is_integer(prim) && prim != BOOL && prim != CHAR:
+        return .None
+    wide := prim == I64 || prim == U64
+    if dest != NONE:
+        if b.ty[at] != VOID || b.local_ty[usize(dest)] != output:
+            return .None
+    else if b.ty[at] != output:
+        return .None
+    let mut values: List[u64] = List::with_capacity(blocks.len() - 1)
+    for k in 1..blocks.len():
+        *work += 1
+        let (place, ty, bits) = arm(b, topo, blocks[k])?
+        if place != dest || ty != output:
+            return .None
+        values.push(if wide: bits else: bits & 0xFFFF_FFFF)
+    let mut cases: List[(u32, u64)] = []
+    let mut seen: Map[u32, bool] = {}
+    let cur = usize(head)
+    let rest: u64? = .None
+    while true:
+        rec := b.record(b.b[cur])
+        if rec.is_empty():
+            return .None
+        let k: usize = 0
+        while k + 2 < rec.len():
+            *work += 1
+            if seen.contains_key(&rec[k]):
+                return .None
+            seen[rec[k]] = true
+            cases.push((rec[k], target(b, &values, sole(b, topo, rec[k + 1])?)?))
+            k += 2
+        other := rec[rec.len() - 1]
+        if other == NONE:
+            break
+        next := sole(b, topo, other)?
+        if b.tags[next] == SWITCH_TAG && b.a[next] == subject:
+            cur = next
+            continue
+        if b.tags[next] != UNREACHABLE:
+            rest = .Some(target(b, &values, next)?)
+        break
+    tags := types.variants(b.value_ty(subject)?)?
+    map := plan(&cases, rest, tags, wide, work)?
+    store := if dest == NONE: NONE else: dest | BARE_LOCAL
+    .Some(Fold { at, head, pre, subject, output, store, map })
+
+fn target(b: &Body, values: &List[u64], i: usize) -> u64?:
+    if b.tags[i] == TO_ARM: values.get(usize(b.a[i])) else: .None
+
+# The one variant whose case gives `v`, when no other case or default does.
+fn alone(cases: &List[(u32, u64)], rest: u64?, v: u64) -> u32?:
+    if rest == .Some(v):
+        return .None
+    let found: u32? = .None
+    for (case, x) in cases:
+        if x == v:
+            if found.is_some():
+                return .None
+            found = .Some(case)
+    found
+
+## The plan for `cases`, each a variant and its arm's value, and the
+## default arm's value `rest`, over an enum of `tags` variants.
+pub fn plan(
+    cases: &List[(u32, u64)],
+    rest: u64?,
+    tags: usize,
+    wide: bool,
+    work: &mut usize,
+) -> TagMap?:
+    # The distinct values in order of first use, at most three kept.
+    let mut distinct: List[u64] = []
+    for (_, v) in cases:
+        if distinct.len() < 3 && !distinct.contains(&v):
+            distinct.push(v)
+    match rest:
+        .Some(v) if distinct.len() < 3 && !distinct.contains(&v) => distinct.push(v)
+        _ => pass
+    if distinct.is_empty():
+        return .None
+    if distinct.len() == 1:
+        return .Some(.One(distinct[0]))
+    if distinct.len() == 2:
+        let yes = distinct[0]
+        let no = distinct[1]
+        match alone(cases, rest, yes):
+            .Some(tag) => return .Some(.Two(.Is(tag), yes, no))
+            .None => pass
+        match alone(cases, rest, no):
+            .Some(tag) => return .Some(.Two(.Is(tag), no, yes))
+            .None => pass
+        # The set on the side of 1, so a `bool`'s test is the value.
+        if yes == 0 && no == 1:
+            yes = 1
+            no = 0
+        all := table(cases, rest, tags, work)?
+        if tags > 64:
+            return .Some(lookup(&all))
+        return .Some(.Two(tag_set(&all, yes, no), yes, no))
+    all := table(cases, rest, tags, work)?
+    match line(&all, wide):
+        .Some(p) => return .Some(p)
+        .None => pass
+    match bits(&all):
+        .Some(p) => return .Some(p)
+        .None => pass
+    .Some(lookup(&all))
+
+# The test that a tag's value is `yes`, not `no`: a range of the tags where
+# one holds every `yes` and no `no`, else a mask of the `yes` tags.
+fn tag_set(all: &List[u64?], yes: u64, no: u64) -> TagTest:
+    let first_yes = NONE
+    let last_yes = NONE
+    let first_no = NONE
+    let last_no = NONE
+    let mask: u64 = 0
+    for k in 0..all.len():
+        if all[k] == .Some(yes):
+            if first_yes == NONE:
+                first_yes = word(k)
+            last_yes = word(k)
+            mask |= 1u64 << word(k)
+        else if all[k] == .Some(no):
+            if first_no == NONE:
+                first_no = word(k)
+            last_no = word(k)
+    if first_yes == NONE:
+        return .Mask(0)
+    if first_no == NONE:
+        return .Mask(0xFFFF_FFFF_FFFF_FFFF)
+    if last_yes < first_no:
+        return .Below(last_yes + 1)
+    if last_no < first_yes: .From(first_yes) else: .Mask(mask)
+
+# Each tag's value, `.None` for a tag no case or default names; no table
+# for a sparse decision wider than a machine word.
+fn table(cases: &List[(u32, u64)], rest: u64?, tags: usize, work: &mut usize) -> List[u64?]?:
+    if tags > 64 && tags / 2 + tags % 2 > cases.len():
+        return .None
+    *work += tags
+    let mut all: List[u64?] = List::filled(tags, rest)
+    for (case, v) in cases:
+        if usize(case) >= tags:
+            return .None
+        all[usize(case)] = .Some(v)
+    .Some(all)
+
+# `c + tag * d` through every named tag's value, wrapping at the word: the
+# first two give the slope, then every tag is checked against the line.
+fn line(all: &List[u64?], wide: bool) -> TagMap?:
+    let mask: u64 = if wide: 0xFFFF_FFFF_FFFF_FFFF else: 0xFFFF_FFFF
+    let mut named: List[(u64, u64)] = []
+    for k in 0..all.len():
+        match all[k]:
+            .Some(v) => named.push((u64(k), v))
+            .None => pass
+    if named.len() < 2:
+        return .None
+    let (t0, v0) = named[0]
+    let (t1, v1) = named[1]
+    dv := v1.wrapping_sub(v0) & mask
+    dt := t1 - t0
+    if dv % dt != 0:
+        return .None
+    d := dv / dt
+    c := v0.wrapping_sub(t0.wrapping_mul(d)) & mask
+    for (t, v) in &named:
+        if c.wrapping_add(t.wrapping_mul(d)) & mask != v:
+            return .None
+    .Some(.Line(c, d))
+
+# Every tag's value in `w` bits of one 64-bit map, `w` the least power of
+# two that holds each.
+fn bits(all: &List[u64?]) -> TagMap?:
+    let widest: u64? = .None
+    for v in all:
+        match v:
+            .Some(v) =>
+                if v > widest.unwrap_or(0) || widest.is_none():
+                    widest = .Some(v)
+            .None => pass
+    top := widest?
+    let w: u32 = 1
+    while w < 64 && top >> w != 0:
+        w *= 2
+    if w > 32 || u64(all.len()) * u64(w) > 64:
+        return .None
+    let map: u64 = 0
+    for k in 0..all.len():
+        map |= all[k].unwrap_or(0) << (word(k) * w)
+    .Some(.Bits(map, w))
+
+fn lookup(all: &List[u64?]) -> TagMap:
+    .Table([for v in all => v.unwrap_or(0)])
+
+# A match of `width` arms, arm `k` giving `k` by its value or by a store.
+fn decision(stores: bool, split: bool, width: u32, borrowed: bool) -> Body:
+    us := u32(USIZE)
+    let mut b = builder(1, 0)
+    root := b.open_block()
+    dst := b.local(us, 0, 0, 0)
+    other := b.local(us, 0, 0, 0)
+    let value = b.const_value(us, 0)
+    if borrowed:
+        place := b.place(&Place { root: .Local(dst), proj: [] })
+        owner := b.emit(REF, place, 0, us, 0)
+        through := b.place(&Place { root: .Value(owner), proj: [.Deref] })
+        value = b.emit(READ, through, READ_COPY, us, 0)
+    ty := if stores: VOID else: us
+    let mut arms: List[u32] = [NONE]
+    for k in 0..width:
+        mark := b.open_block()
+        y := b.const_value(us, u64(k))
+        if stores:
+            b.set(if split && k == 1: other else: dst, y, 0)
+        arms.push(b.close_block(mark, if stores: NONE else: y, ty, 0))
+    mark := b.open_block()
+    let mut cases: List[u32] = []
+    for k in 0..width:
+        go := b.open_block()
+        _ := b.emit(TO_ARM, k, NONE, NEVER, 0)
+        cases.push(k)
+        cases.push(b.close_block(go, NONE, NEVER, 0))
+    cases.push(NONE)
+    record := b.record(&cases)
+    _ := b.emit(SWITCH_TAG, value, record, VOID, 0)
+    arms[0] = b.close_block(mark, NONE, NEVER, 0)
+    list := b.record(&arms)
+    let result = b.emit(MATCH, value, list, ty, 0)
+    if stores:
+        result = b.get(dst, READ_COPY, us, 0)
+    block := b.close_block(root, result, us, 0)
+    b.finish(block, &[], &[]).unwrap()
+
+tests:
+    it("packs a map by logical variant"):
+        let mut work: usize = 0
+        assert_equal(
+            plan(&[(0, 4), (1, 7), (2, 1)], .None, 3, false, &mut work),
+            .Some(.Bits(0x174, 4)),
+        )
+        let values: List[u64] = [0, 123_456, 6, 90012, 124, 7]
+        cases := [for k in 0..6 => (word(k), values[k])]
+        assert_equal(plan(&cases, .None, 6, false, &mut work), .Some(.Table(values.clone())))
+        assert_equal(plan(&cases, .Some(7), 1_000_000, false, &mut work), .None)
+        assert_equal(plan(&[(2, 5), (0, 1), (1, 3)], .None, 3, true, &mut work), .Some(.Line(1, 2)))
+
+    it("keeps a projected scrutinee's temporary alive through the decision"):
+        for stores in [true, false]:
+            let mut b = decision(stores, false, 3, true)
+            assert_equal(run(&mut b, &Simple { variants: 3 }), .Ok(false))
+            at := b.tags.index_of(&MATCH).unwrap()
+            late := at_emission(&b, &topology(&b), at, &Simple { variants: 3 })
+            assert_equal(late.is_some(), !stores)
+            match late:
+                .Some(f) =>
+                    assert(f.pre.is_empty())
+                    assert_equal(f.subject, b.a[at])
+                    assert_equal(f.map, .Line(0, 1))
+                .None => pass
+
+    it("folds direct values and stores to one place"):
+        for stores in [true, false]:
+            for width in [3u32, 100, 1000]:
+                let mut b = decision(stores, false, width, false)
+                assert_equal(run(&mut b, &Simple { variants: usize(width) }), .Ok(true))
+                assert(verify_checked(&b).is_empty())
+                row := b.tags.index_of(&INTRINSIC).unwrap()
+                assert_equal(decode(&b, b.b[row]).unwrap()._1, .Line(0, 1))
+                assert_equal(b.tags.contains(&STORE), stores)
+                assert(!b.tags.contains(&MATCH))
+        let mut b = decision(true, true, 3, false)
+        assert_equal(run(&mut b, &Simple { variants: 3 }), .Ok(false))

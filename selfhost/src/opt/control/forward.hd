@@ -1,0 +1,357 @@
+## Void continuation forwarding before pricing: a port of
+## `hd_opt::control`. LLVM's `TryToSimplifyUncondBranchFromEmptyBlock`
+## redirects predecessors through empty forwarders. Here lexical scopes
+## remain: only a void `Break`'s destination changes, through
+## continuations that do nothing but break to an ancestor, so the same
+## scopes exit in the same order. No value, suite, loan operation, loop
+## backedge or ordinary instruction moves.
+##
+## Cost: one topology and nest, fixed row censuses, and a static ancestor
+## forest with path compression: the rows and the label edges.
+use std.testing.{assert, assert_equal}
+use pkg.opt.control.contexts.declaration
+use pkg.opt.control.returns.{escapes, merge, untouched}
+use pkg.mono.value.Value
+use pkg.tir.body.{Body, L_PARAM, Providers, READ_COPY, word}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.labels.compact_labels
+use pkg.tir.nest.nest
+use pkg.tir.tag.{
+    BLOCK,
+    BREAK,
+    CALL,
+    COERCE,
+    C_IDENTITY,
+    IF,
+    OPS_A,
+    OPS_B,
+    OP_LABEL,
+    P_EQ,
+    SCOPE,
+    SWITCH_INT,
+    SWITCH_TAG,
+}
+use pkg.tir.topo.topology
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, I32, NEVER, VOID}
+
+## Merges constant returns, then redirects void breaks through proven
+## forwarding scopes and drops the labels nothing names. `values` gives
+## each instruction's known value. Whether anything changed.
+pub fn run(b: &mut Body, values: fn(&Body) -> List[Value?]) -> Result[bool, string]:
+    let mut work: usize = 0
+    counted(b, values, &mut work)
+
+fn counted(
+    b: &mut Body,
+    values: fn(&Body) -> List[Value?],
+    work: &mut usize,
+) -> Result[bool, string]:
+    merged := merge(b, values, work)?
+    .Ok(voids(b, work) || merged)
+
+fn voids(b: &mut Body, work: &mut usize) -> bool:
+    if !untouched(b) || b.label_inst.is_empty():
+        return false
+    redirected := b.tags.contains(&BREAK) && redirect(b, work)
+    clear_unused(b, work) || redirected
+
+# Whether `i` is a scope with no suite and no value.
+fn void_scope(b: &Body, i: usize) -> bool:
+    if b.tags[i] != SCOPE || b.ty[i] != VOID || b.record_len(b.b[i]) != 0:
+        return false
+    blk := usize(b.a[i])
+    b.tags[blk] == BLOCK && b.ty[blk] == VOID && b.b[blk] == NONE
+
+fn redirect(b: &mut Body, work: &mut usize) -> bool:
+    n := b.len()
+    topo := topology(b)
+    nst := nest(b, &topo)
+    # After each executable member, without the owned blocks declared there
+    # or the empty, unlabelled markers ordinary elimination left.
+    let mut following: List[u32] = List::filled(n, NONE)
+    for i in 0..n:
+        *work += 1
+        if b.tags[i] != BLOCK:
+            continue
+        let after = NONE
+        at := usize(b.a[i]) + 1
+        let k = b.record_len(b.a[i])
+        while k > 0:
+            k -= 1
+            *work += 1
+            m := b.extra[at + k]
+            following[usize(m)] = after
+            j := usize(m)
+            marker := topo.owner[j] == NONE && b.ty[j] != VOID
+            if !declaration(b, &topo, m) || marker:
+                after = m
+    # Keep the backend's paired-transfer guard: a decision with two arms
+    # that can leave their arm is protected whole.
+    let mut used: List[bool] = List::filled(b.label_inst.len(), false)
+    escape := escapes(b, &topo, &nst, &mut used)
+    let mut blocked: List[bool] = List::filled(n, false)
+    for r in &nst.order:
+        *work += 1
+        i := usize(*r)
+        p := nst.parent[i]
+        if p != NONE && blocked[usize(p)]:
+            blocked[i] = true
+        let outgoing: usize = 0
+        tag := b.tags[i]
+        if tag == IF:
+            for a in b.record(b.b[i]):
+                *work += 1
+                if a != NONE && escape[usize(a)] < nst.entry[usize(a)]:
+                    outgoing += 1
+        else if tag == SWITCH_TAG || tag == SWITCH_INT:
+            cases := b.record(b.b[i])
+            for k in 0..cases.len():
+                # `(key, block)` pairs, then the default.
+                if k % 2 == 0 && k + 1 != cases.len():
+                    continue
+                *work += 1
+                a := cases[k]
+                if a != NONE && escape[usize(a)] < nst.entry[usize(a)]:
+                    outgoing += 1
+        if outgoing >= 2:
+            blocked[i] = true
+    let mut continuation: List[u32] = List::filled(n, NONE)
+    # Parents precede children. Falling out through enclosing void scopes
+    # exits them; it never enters or skips another scope.
+    for r in &nst.order:
+        *work += 1
+        i := usize(*r)
+        if !void_scope(b, i) || blocked[i]:
+            continue
+        let target = NONE
+        if following[i] == NONE:
+            p := topo.blk[i]
+            if p != NONE && b.b[usize(p)] == NONE:
+                owner := topo.owner[usize(p)]
+                if owner != NONE && void_scope(b, usize(owner)):
+                    target = continuation[usize(owner)]
+        else:
+            j := usize(following[i])
+            if b.tags[j] == BREAK && b.b[j] == NONE:
+                target = b.a[j]
+        if target == NONE || usize(target) >= b.label_inst.len():
+            continue
+        if b.label_inst[usize(target)] == NONE:
+            continue
+        to := usize(b.label_inst[usize(target)])
+        blk := usize(b.a[i])
+        if (
+            b.tags[to] == BLOCK
+            && b.ty[to] == VOID
+            && b.b[to] == NONE
+            && topo.sub[to] == topo.sub[i]
+            && nst.entry[to] < nst.entry[blk]
+            && nst.entry[blk] <= nst.exit[to]
+        ):
+            continuation[i] = target
+    let mut route: List[u32] = [for l in 0..b.label_inst.len() => word(l)]
+    for l in 0..route.len():
+        *work += 1
+        if b.label_inst[l] == NONE:
+            continue
+        owner := topo.owner[usize(b.label_inst[l])]
+        if owner != NONE && continuation[usize(owner)] != NONE:
+            route[l] = continuation[usize(owner)]
+    # The forest is fixed and each path is compressed once, so a later
+    # find follows one edge.
+    for l in 0..route.len():
+        _ := find(&mut route, word(l), work)
+    let changed = false
+    for i in 0..n:
+        *work += 1
+        if b.tags[i] != BREAK || b.b[i] != NONE || blocked[i]:
+            continue
+        from := b.a[i]
+        # A lone local exit already falls through. With other incoming
+        # edges, the whole join is threaded together.
+        if !used[usize(from)] && following[i] == NONE && topo.blk[i] == b.label_inst[usize(from)]:
+            continue
+        to := find(&mut route, from, work)
+        if from != to:
+            b.a[i] = to
+            changed = true
+    changed
+
+# Folding can remove a label's last edge even without a redirect. Loop
+# labels also name implicit backedges: those and every scope stay.
+fn clear_unused(b: &mut Body, work: &mut usize) -> bool:
+    let mut used: List[bool] = List::filled(b.label_inst.len(), false)
+    for i in 0..b.len():
+        *work += 1
+        tag := usize(b.tags[i])
+        if OPS_A[tag] == OP_LABEL && b.a[i] != NONE:
+            used[usize(b.a[i])] = true
+        if OPS_B[tag] == OP_LABEL && b.b[i] != NONE:
+            used[usize(b.b[i])] = true
+    let removed = false
+    for l in 0..used.len():
+        *work += 1
+        target := b.label_inst[l]
+        if !used[l] && target != NONE && b.tags[usize(target)] == BLOCK:
+            removed = true
+            b.label_inst[l] = NONE
+    if removed:
+        compact_labels(b)
+    removed
+
+fn find(parent: &mut List[u32], from: u32, work: &mut usize) -> u32:
+    let root = from
+    while parent[usize(root)] != root:
+        *work += 1
+        root = parent[usize(root)]
+    let at = from
+    while parent[usize(at)] != at:
+        *work += 1
+        next := parent[usize(at)]
+        parent[usize(at)] = root
+        at = next
+    root
+
+# No instruction known; a constant word still is.
+fn unknown(b: &Body) -> List[Value?]:
+    List::filled(b.len(), .None)
+
+fn effect(b: &mut TirBuilder, def: u32) -> void:
+    _ := b.call(&.Item(def, 16), &[], &.None, VOID, 0)
+
+# `depth` nested scopes each followed by a break to the one around it, and
+# `width` breaks out of the innermost.
+fn chain(depth: usize, width: usize, barrier: bool) -> (Body, u32):
+    let mut b = builder(92, 0)
+    rb := b.open_block()
+    input := b.local(u32(I32), 0, L_PARAM, 0)
+    let mut marks: List[(u32, usize, usize)] = []
+    for _ in 0..=depth:
+        label := word(b.body.label_inst.len())
+        b.body.label_inst.push(NONE)
+        marks.push((label, b.open_scope(), b.open_block()))
+    inner := marks[depth]._0
+    for k in 0..width:
+        if k + 1 < width:
+            value := b.get(input, READ_COPY, u32(I32), 0)
+            constant := b.const_value(u32(I32), u64(k))
+            cond := b.prim(P_EQ, &[value, constant], u32(BOOL), 0)
+            ab := b.open_block()
+            _ := b.emit(BREAK, inner, NONE, NEVER, 0)
+            arm := b.close_block(ab, NONE, NEVER, 0)
+            arms := b.record(&[arm, NONE])
+            _ := b.emit(IF, cond, arms, VOID, 0)
+        else:
+            _ := b.emit(BREAK, inner, NONE, NEVER, 0)
+    outer := marks[0]._0
+    let k = marks.len()
+    while k > 0:
+        k -= 1
+        let (label, scope, block) = marks[k]
+        done := b.close_block(block, NONE, VOID, 0)
+        b.body.label_inst[usize(label)] = done
+        _ := b.close_scope(scope, done, VOID, 0)
+        if k > 0:
+            if barrier:
+                effect(&mut b, 9003)
+            _ := b.emit(BREAK, marks[k - 1]._0, NONE, NEVER, 0)
+    effect(&mut b, 9001)
+    outer_block := b.body.label_inst[usize(outer)]
+    root := b.close_block(rb, NONE, VOID, 0)
+    (b.finish(root, &[], &[]).unwrap(), outer_block)
+
+# `if c: f(); break 'l 9 else: g(); break 'l 7` inside `depth` scopes.
+# `mode` 1: the second arm falls through to the break after the scopes; 2:
+# there is an effect before that break.
+fn diamond(depth: usize, mode: u8) -> Body:
+    i := u32(I32)
+    let mut b = builder(94, 0)
+    rb := b.open_block()
+    input := b.local(u32(BOOL), 0, L_PARAM, 0)
+    cond := b.get(input, READ_COPY, u32(BOOL), 0)
+    yes := b.const_value(i, 9)
+    no := b.const_value(i, 7)
+    b.body.label_inst.push(NONE)
+    scope := b.open_scope()
+    block := b.open_block()
+    let mut wrappers: List[(usize, usize)] = []
+    for _ in 0..depth:
+        wrappers.push((b.open_scope(), b.open_block()))
+    falls := if mode == 0: NEVER else: VOID
+    ab := b.open_block()
+    effect(&mut b, 9101)
+    _ := b.emit(BREAK, 0, yes, NEVER, 0)
+    x := b.close_block(ab, NONE, NEVER, 0)
+    zb := b.open_block()
+    effect(&mut b, 9102)
+    if mode == 0:
+        _ := b.emit(BREAK, 0, no, NEVER, 0)
+    z := b.close_block(zb, NONE, falls, 0)
+    arms := b.record(&[x, z])
+    _ := b.emit(IF, cond, arms, falls, 0)
+    let k = depth
+    while k > 0:
+        k -= 1
+        done := b.close_block(wrappers[k]._1, NONE, falls, 0)
+        _ := b.close_scope(wrappers[k]._0, done, falls, 0)
+    if mode == 2:
+        effect(&mut b, 9104)
+    if mode != 0:
+        _ := b.emit(BREAK, 0, no, NEVER, 0)
+    done := b.close_block(block, NONE, i, 0)
+    b.body.label_inst[0] = done
+    result := b.close_scope(scope, done, i, 0)
+    root := b.close_block(rb, result, i, 0)
+    b.finish(root, &[], &[]).unwrap()
+
+fn count(b: &Body, tag: u8) -> usize:
+    [for t in &b.tags if *t == tag => *t].len()
+
+tests:
+    it("forwards a chain and its fan-in with linear work"):
+        let previous: usize = 0
+        for size in [100usize, 1000]:
+            let (mut b, outer) = chain(size, size, false)
+            before := b.tags.clone()
+            let mut work: usize = 0
+            assert_equal(counted(&mut b, unknown, &mut work), .Ok(true))
+            assert(work > 0 && work < 128 * b.len())
+            assert(previous == 0 || work <= 11 * previous)
+            previous = work
+            assert(b.tags == before)
+            topo := topology(&b)
+            let forwarded: usize = 0
+            for i in 0..b.len():
+                if b.tags[i] == BREAK && b.label_inst[usize(b.a[i])] == outer:
+                    if topo.blk[i] != outer:
+                        forwarded += 1
+            assert_equal(forwarded, size)
+            assert_equal(run(&mut b, unknown), .Ok(false))
+
+    it("skips no call and keeps a direct exit's fall-through"):
+        let (mut called, _) = chain(1, 3, true)
+        assert_equal(run(&mut called, unknown), .Ok(false))
+        let (mut direct, _) = chain(3, 1, false)
+        assert_equal(run(&mut direct, unknown), .Ok(false))
+
+    it("merges constant returns without moving either effect"):
+        for mode in [0u8, 1]:
+            let mut b = diamond(4, mode)
+            assert_equal(run(&mut b, unknown), .Ok(true))
+            assert_equal(count(&b, BREAK), 0)
+            assert_equal(count(&b, CALL), 2)
+            assert_equal(b.label_inst.len(), 0)
+            assert_equal(run(&mut b, unknown), .Ok(false))
+        let mut kept = diamond(4, 2)
+        assert_equal(run(&mut kept, unknown), .Ok(false))
+
+    it("merges through deep wrappers with linear work"):
+        let previous: usize = 0
+        for depth in [100usize, 1000]:
+            let mut b = diamond(depth, 0)
+            let mut work: usize = 0
+            assert_equal(counted(&mut b, unknown, &mut work), .Ok(true))
+            assert(work < 64 * b.len())
+            assert(previous == 0 || work <= 11 * previous)
+            previous = work

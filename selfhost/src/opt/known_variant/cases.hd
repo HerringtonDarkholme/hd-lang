@@ -1,0 +1,452 @@
+## Bodies the known-variant tests build, as `hd_opt::known_variant`'s own
+## tests do. The enum's type is opaque to the pass: `bool` stands in.
+use std.testing.{assert, assert_equal}
+use pkg.opt.known_variant.arguments.counted_arguments
+use pkg.opt.known_variant.run.{counted, projections}
+use pkg.opt.known_variant.state.Check
+use pkg.opt.known_variant.walk.Given
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    CONST_BIT,
+    Callee,
+    L_ASSIGNED,
+    L_PARAM,
+    L_READ,
+    Place,
+    READ_COPY,
+    READ_MOVE,
+    READ_USE,
+    is_const,
+    word,
+}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.tag.{
+    AND,
+    BREAK,
+    COERCE,
+    IF,
+    INTRINSIC,
+    I_TAG_MAP,
+    MATCH,
+    NEW_VARIANT,
+    P_GE,
+    P_GT,
+    P_LE,
+    P_LT,
+    P_NE,
+    READ,
+    REF,
+    SCOPE,
+    STORE,
+    SWITCH_TAG,
+    TO_ARM,
+    UNREACHABLE,
+}
+use pkg.tir.tag_map.TagMap
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, EMPTY_LIST, I32, I64, I8, NEVER, U64, U8, VOID}
+
+let ENUM: u32 = 11
+let INT: u32 = 2
+let LONG: u32 = 3
+let BOTH: u16 = 3
+
+# What runs before a test of the same place inside a tested arm.
+@derive(Eq)
+enum Between:
+    Nothing
+    Store
+    Call
+
+fn call(b: &mut TirBuilder, def: u32, args: &List[u32]) -> u32:
+    b.call(&.Item(def, EMPTY_LIST), args, &.None, VOID, 1)
+
+fn at(b: &mut TirBuilder, x: u32, through: bool) -> u32:
+    b.place(&Place { root: .Local(x), proj: if through: [.Deref] else: [] })
+
+# `match place: .0 => a0, .1 => a1`.
+fn test(b: &mut TirBuilder, x: u32, through: bool, a0: u32, a1: u32, ty: u32) -> u32:
+    dec := b.open_block()
+    from := at(b, x, through)
+    read := b.emit(READ, from, READ_USE, ENUM, 1)
+    m0 := b.open_block()
+    _ := b.emit(TO_ARM, 0, NONE, NEVER, 1)
+    c0 := b.close_block(m0, NONE, NEVER, 1)
+    m1 := b.open_block()
+    _ := b.emit(TO_ARM, 1, NONE, NEVER, 1)
+    c1 := b.close_block(m1, NONE, NEVER, 1)
+    cases := b.record(&[1, c0, c1])
+    _ := b.emit(SWITCH_TAG, read, cases, NEVER, 1)
+    decision := b.close_block(dec, NONE, NEVER, 1)
+    arms := b.record(&[decision, a0, a1])
+    b.emit(MATCH, read, arms, ty, 1)
+
+# An arm that makes the constant `bits`.
+fn arm(b: &mut TirBuilder, bits: u64) -> u32:
+    m := b.open_block()
+    v := b.const_value(INT, bits)
+    b.close_block(m, v, INT, 1)
+
+# `depth` nested matches of `x`, or of `*x` with `through`.
+fn level(b: &mut TirBuilder, x: u32, through: bool, depth: u32, between: Between) -> u32:
+    m := b.open_block()
+    match between:
+        .Nothing => pass
+        .Store =>
+            v := b.const_value(ENUM, 0)
+            to := at(b, x, through)
+            _ := b.emit(STORE, to, v, VOID, 1)
+        .Call => _ := call(b, 7, &[])
+    inner := if depth > 1: level(b, x, through, depth - 1, between) else: b.const_value(INT, 1)
+    a0 := b.close_block(m, inner, INT, 1)
+    a1 := arm(b, 0)
+    test(b, x, through, a0, a1, INT)
+
+fn nests(width: u32, depth: u32, through: bool, between: Between) -> Body:
+    let mut b = builder(3, 0)
+    root := b.open_block()
+    x := b.local(if through: 9001 else: ENUM, 0, L_PARAM | L_READ, 1)
+    total := b.local(INT, 1, L_ASSIGNED, 1)
+    for _ in 0..width:
+        v := level(&mut b, x, through, depth, between)
+        b.set(total, v, 1)
+    end := b.close_block(root, NONE, VOID, 1)
+    b.finish(end, &[], &[]).unwrap()
+
+# How many switches are left with one target.
+fn narrowed(b: &Body) -> usize:
+    let n: usize = 0
+    for i in 0..b.len():
+        if b.tags[i] == SWITCH_TAG && b.record_len(b.b[i]) == 1:
+            n += 1
+    n
+
+# The switches the pass narrows in `b`, its work and the body's size.
+fn folded(mut b: Body, writes: bool, given: &List[Given]) -> (usize, usize, usize):
+    let mut work: usize = 0
+    _ := counted(
+        &mut b,
+        fn(c: &Callee): writes,
+        .Some(fn(c: &Callee) -> Check?: .None),
+        given,
+        32,
+        &mut work,
+    )
+    (narrowed(&b), work, b.len())
+
+# Whether the work per instruction of `large` is at most `per` tenths of
+# `small`'s.
+fn flat(small: (usize, usize, usize), large: (usize, usize, usize), per: usize) -> bool:
+    let (_, sw, sl) = small
+    let (_, lw, ll) = large
+    u64(lw) * u64(sl) * 10 <= u64(sw) * u64(ll) * u64(per)
+
+# `depth` nested scopes, the innermost a match on `x` whose arm 0 leaves it
+# and whose arm 1 does not finish, or leaves it too with `twice`.
+fn exits(b: &mut TirBuilder, x: u32, depth: u32, twice: bool) -> void:
+    label := b.open_loop()
+    scope := b.open_scope()
+    body := b.open_block()
+    if depth > 1:
+        exits(b, x, depth - 1, twice)
+        _ := b.emit(BREAK, label, NONE, NEVER, 1)
+    else:
+        m0 := b.open_block()
+        _ := b.emit(BREAK, label, NONE, NEVER, 1)
+        a0 := b.close_block(m0, NONE, NEVER, 1)
+        m1 := b.open_block()
+        if twice:
+            _ := b.emit(BREAK, label, NONE, NEVER, 1)
+        else:
+            _ := b.emit(UNREACHABLE, NONE, NONE, NEVER, 1)
+        a1 := b.close_block(m1, NONE, NEVER, 1)
+        _ := test(b, x, false, a0, a1, NEVER)
+    end := b.close_block(body, NONE, NEVER, 1)
+    b.body.label_inst[usize(label)] = end
+    _ := b.close_scope(scope, end, VOID, 1)
+
+fn scoped(width: u32, depth: u32, twice: bool) -> Body:
+    let mut b = builder(3, 0)
+    root := b.open_block()
+    x := b.local(ENUM, 0, L_PARAM | L_READ, 1)
+    total := b.local(INT, 1, L_ASSIGNED, 1)
+    for _ in 0..width:
+        exits(&mut b, x, depth, twice)
+        a0 := arm(&mut b, 1)
+        a1 := arm(&mut b, 0)
+        v := test(&mut b, x, false, a0, a1, INT)
+        b.set(total, v, 1)
+    end := b.close_block(root, NONE, VOID, 1)
+    b.finish(end, &[], &[]).unwrap()
+
+# What happens to a `&` of a built local before its test.
+@derive(Eq)
+enum Lend:
+    None
+    Loaded
+    Passed
+
+# `width` times: `y := .1`, then `match y`; or with `given` only `match x`.
+fn built(width: u32, given: bool, lend: Lend) -> Body:
+    let mut b = builder(3, 0)
+    root := b.open_block()
+    x := b.local(ENUM, 0, L_PARAM | L_READ, 1)
+    total := b.local(INT, 1, L_ASSIGNED, 1)
+    for _ in 0..width:
+        let tested = x
+        if !given:
+            tested = b.local(ENUM, 2, BOTH, 1)
+            none := b.record(&[])
+            made := b.emit(NEW_VARIANT, 1, none, ENUM, 1)
+            b.set(tested, made, 1)
+            if lend != .None:
+                r := b.emit(REF, tested | BARE_LOCAL, 0, ENUM, 1)
+                if lend == .Passed:
+                    _ := call(&mut b, 7, &[r])
+                else:
+                    p := b.local(ENUM, 3, BOTH, 1)
+                    b.set(p, r, 1)
+                    from := at(&mut b, p, true)
+                    _ := b.emit(READ, from, READ_USE, ENUM, 1)
+        a0 := arm(&mut b, 1)
+        a1 := arm(&mut b, 0)
+        v := test(&mut b, tested, false, a0, a1, INT)
+        b.set(total, v, 1)
+    end := b.close_block(root, NONE, VOID, 1)
+    b.finish(end, &[], &[]).unwrap()
+
+# `y0 := .1`, then `links` copies, then `f(y)`, or `f(&y)` with `lend`; with
+# `before`, `g(&y)` first. What `f` gives its parameter, and the work.
+fn chain(links: u32, lend: bool, before: bool) -> (List[Given], usize):
+    let mut b = builder(3, 0)
+    root := b.open_block()
+    let y = b.local(ENUM, 0, BOTH, 1)
+    none := b.record(&[])
+    made := b.emit(NEW_VARIANT, 1, none, ENUM, 1)
+    b.set(y, made, 1)
+    for _ in 0..links:
+        next := b.local(ENUM, 1, BOTH, 1)
+        read := b.get(y, READ_USE, ENUM, 1)
+        b.set(next, read, 1)
+        y = next
+    if before:
+        r := b.emit(REF, y | BARE_LOCAL, 0, ENUM, 1)
+        _ := call(&mut b, 8, &[r])
+    arg := if lend: b.emit(REF, y | BARE_LOCAL, 0, ENUM, 1) else: b.get(y, READ_USE, ENUM, 1)
+    c := call(&mut b, 7, &[arg])
+    end := b.close_block(root, NONE, VOID, 1)
+    body := b.finish(end, &[], &[]).unwrap()
+    let mut work: usize = 0
+    args := counted_arguments(&body, &mut work)
+    (args.given(&body, usize(c)), work)
+
+# Two maps of one value: a constructor's, or parameter 0's referent's.
+fn maps(plan: &TagMap, ty: u32, variant: u32?, clobber: bool) -> (Body, List[usize]):
+    let mut b = builder(200, 0)
+    root := b.open_block()
+    x := b.local(if variant.is_some(): ENUM else: 9001, 0, L_PARAM | L_READ, 1)
+    let mut rows: List[usize] = []
+    let mut sources: List[u32] = []
+    for k in 0..2:
+        if k == 1 && clobber:
+            _ := call(&mut b, 201, &[])
+        source := match variant:
+            .Some(v) =>
+                none := b.record(&[])
+                b.emit(NEW_VARIANT, v, none, ENUM, 1)
+            .None =>
+                from := at(&mut b, x, true)
+                b.emit(READ, from, READ_COPY, ENUM, 1)
+        zero := b.const_value(u32(U64), 0)
+        args := b.record(&[source, zero, zero])
+        rows.push(usize(b.emit(INTRINSIC, I_TAG_MAP, args, ty, 1)))
+        sources.push(source)
+    end := b.close_block(root, NONE, VOID, 1)
+    let mut body = b.finish(end, &[], &[]).unwrap()
+    for k in 0..2:
+        body.b[rows[k]] = plan.encode(&mut body, sources[k])
+    (body, rows)
+
+fn compare(b: &mut TirBuilder, op: u32, a: u32, c: u32) -> u32:
+    x := b.get(a, READ_COPY, LONG, 1)
+    y := b.get(c, READ_COPY, LONG, 1)
+    b.prim(op, &[x, y], u32(BOOL), 1)
+
+fn when(b: &mut TirBuilder, cond: u32, mark: usize) -> void:
+    then := b.close_block(mark, NONE, VOID, 1)
+    arms := b.record(&[then, NONE])
+    _ := b.emit(IF, cond, arms, VOID, 1)
+
+# A body of parameters `a` and `c` and a local `total`, `width` times:
+# `if a <op> c: ... if a <last> c: total = 1`, `depth` tests around the
+# last, a store of local `store` before each when it is one.
+fn tests_of(width: u32, depth: u32, op: u32, last: u32, swap: bool, store: u32) -> Body:
+    let mut b = builder(3, 0)
+    root := b.open_block()
+    a := b.local(LONG, 0, L_PARAM | L_READ, 1)
+    c := b.local(LONG, 1, L_PARAM | L_READ, 1)
+    total := b.local(LONG, 2, L_ASSIGNED, 1)
+    for _ in 0..width:
+        let mut open: List[(u32, usize)] = []
+        for k in 0..depth + 1:
+            if store != NONE:
+                zero := b.const_value(LONG, 0)
+                b.set(store, zero, 1)
+            cond := if k < depth:
+                compare(&mut b, op, a, c)
+            else if swap:
+                compare(&mut b, last, c, a)
+            else:
+                compare(&mut b, last, a, c)
+            mark := b.open_block()
+            open.push((cond, mark))
+        one := b.const_value(LONG, 1)
+        b.set(total, one, 1)
+        while true:
+            let .Some((cond, mark)) = open.pop() else:
+                break
+            when(&mut b, cond, mark)
+    end := b.close_block(root, NONE, VOID, 1)
+    b.finish(end, &[], &[]).unwrap()
+
+# `width` times `if a < c && a < c && ..`, `terms` of them.
+fn chains(width: u32, terms: u32) -> Body:
+    let mut b = builder(3, 0)
+    root := b.open_block()
+    a := b.local(LONG, 0, L_PARAM | L_READ, 1)
+    c := b.local(LONG, 1, L_PARAM | L_READ, 1)
+    for _ in 0..width:
+        let x = compare(&mut b, P_LT, a, c)
+        for _ in 1..terms:
+            m := b.open_block()
+            y := compare(&mut b, P_LT, a, c)
+            right := b.close_block(m, y, u32(BOOL), 1)
+            x = b.emit(AND, x, right, u32(BOOL), 1)
+        mark := b.open_block()
+        when(&mut b, x, mark)
+    end := b.close_block(root, NONE, VOID, 1)
+    b.finish(end, &[], &[]).unwrap()
+
+# The comparisons folded to a constant, the work and the size.
+fn decided(mut b: Body) -> (usize, usize, usize):
+    let mut work: usize = 0
+    _ := counted(
+        &mut b,
+        fn(c: &Callee): true,
+        .Some(fn(c: &Callee) -> Check?: .None),
+        &[],
+        32,
+        &mut work,
+    )
+    let n: usize = 0
+    for i in 0..b.len():
+        if b.tags[i] == COERCE && is_const(b.a[i]):
+            n += 1
+    (n, work, b.len())
+
+tests:
+    it("keeps one target of a test an outer test decides"):
+        assert_equal(folded(nests(3, 4, false, .Nothing), true, &[])._0, 9)
+        assert_equal(folded(nests(3, 4, true, .Nothing), true, &[])._0, 9)
+        # A call writes no local that nothing lends, and one that writes
+        # nothing keeps a fact behind a reference.
+        assert_equal(folded(nests(3, 4, false, .Call), true, &[])._0, 9)
+        assert_equal(folded(nests(3, 4, true, .Call), false, &[])._0, 9)
+
+    it("keeps both targets past a write"):
+        assert_equal(folded(nests(3, 4, false, .Store), true, &[])._0, 0)
+        assert_equal(folded(nests(3, 4, true, .Store), true, &[])._0, 0)
+        assert_equal(folded(nests(3, 4, true, .Call), true, &[])._0, 0)
+
+    it("asks whether a call writes only for a key in memory"):
+        for (through, want) in [(false, 0usize), (true, 12)]:
+            let mut b = nests(3, 4, through, .Call)
+            asked := box(0usize)
+            writes := fn(c: &Callee) -> bool:
+                let mut n = asked
+                *n += 1
+                true
+            let mut work: usize = 0
+            _ := counted(&mut b, writes, .None, &[], 32, &mut work)
+            assert_equal(*asked, want)
+
+    it("takes linear work in width and depth"):
+        small := folded(nests(100, 2, true, .Nothing), true, &[])
+        assert(flat(small, folded(nests(1000, 2, true, .Nothing), true, &[]), 11))
+        assert(flat(small, folded(nests(50, 20, true, .Nothing), true, &[]), 15))
+
+    it("carries a fact out of a scope with one break"):
+        assert_equal(folded(scoped(3, 1, false), true, &[])._0, 5)
+        assert_equal(folded(scoped(3, 5, false), true, &[])._0, 5)
+        # Two breaks, one per variant: nothing is known after the scope.
+        assert_equal(folded(scoped(3, 5, true), true, &[])._0, 0)
+        small := folded(scoped(100, 2, false), true, &[])
+        assert(flat(small, folded(scoped(1000, 2, false), true, &[]), 11))
+        assert(flat(small, folded(scoped(50, 20, false), true, &[]), 15))
+
+    it("decides a test of a built variant and of a given one"):
+        given := [Given { param: 0, deref: false, variant: 1 }]
+        assert_equal(folded(built(3, false, .None), true, &[])._0, 3)
+        assert_equal(folded(built(3, true, .None), true, &given)._0, 3)
+        assert_equal(folded(built(3, false, .Loaded), true, &[])._0, 3)
+        assert_equal(folded(built(3, false, .Passed), true, &[])._0, 0)
+        for lend in [Lend.None, Lend.Loaded, Lend.Passed]:
+            small := folded(built(100, false, lend), true, &[])
+            assert(flat(small, folded(built(1000, false, lend), true, &[]), 11))
+
+    it("gives a chain of copies its variant, each link resolved once"):
+        for lend in [false, true]:
+            let (small, few) = chain(100, lend, false)
+            let (large, many) = chain(1000, lend, false)
+            want := [Given { param: 0, deref: lend, variant: 1 }]
+            assert_equal(small, want.clone())
+            assert_equal(large, want)
+            assert(many <= 11 * few)
+            assert_equal(chain(3, lend, true)._0, [])
+
+    it("folds a tag map of a known variant to its type's width"):
+        let plans: List[(TagMap, u32, u32, u64)] = [
+            (.Line(0xFFFF_FFFF_FFFF_FFFF, 2), 1, u32(U64), 1),
+            (.Table([0, 255]), 1, u32(I8), 0xFFFF_FFFF_FFFF_FFFF),
+            (.One(0x1FF), 0, u32(U8), 255),
+        ]
+        for (plan, variant, ty, value) in &plans:
+            let (body, rows) = maps(plan, ty, .Some(variant), false)
+            let mut b = body
+            let mut work: usize = 0
+            assert(counted(&mut b, fn(c: &Callee): true, .None, &[], 32, &mut work))
+            for i in &rows:
+                assert_equal(b.tags[*i], COERCE)
+                assert_equal(b.const_of(b.a[*i]), .Some((ty, value)))
+
+    it("keeps a given fact behind a reference until a write"):
+        given := [Given { param: 0, deref: true, variant: 1 }]
+        for clobber in [false, true]:
+            let (body, rows) = maps(&.Table([4, 9]), INT, .None, clobber)
+            let mut b = body
+            let mut work: usize = 0
+            assert(counted(&mut b, fn(c: &Callee): true, .None, &given, 32, &mut work))
+            assert_equal(b.tags[rows[0]], COERCE)
+            assert_equal(b.tags[rows[1]], if clobber: INTRINSIC else: COERCE)
+
+    it("folds a comparison an outer one decides"):
+        assert_equal(decided(tests_of(3, 4, P_LT, P_GE, false, NONE))._0, 12)
+        # A store of an operand kills the fact, one of another local does not.
+        assert_equal(decided(tests_of(3, 4, P_LT, P_GE, false, 0))._0, 0)
+        assert_equal(decided(tests_of(3, 4, P_LT, P_GE, false, 2))._0, 12)
+        for (outer, inner, swap, want) in [
+            (P_LT, P_GT, true, 1usize),
+            (P_LT, P_LE, true, 1),
+            (P_LT, P_NE, false, 1),
+            (P_LE, P_LT, false, 0),
+            (P_NE, P_LT, false, 0),
+        ]:
+            assert_equal(decided(tests_of(1, 1, outer, inner, swap, NONE))._0, want)
+
+    it("folds each later term of a chain in linear work"):
+        assert_equal(decided(chains(3, 5))._0, 12)
+        assert(flat(decided(chains(100, 2)), decided(chains(100, 20)), 15))
+        small := decided(tests_of(100, 2, P_LT, P_GE, false, NONE))
+        assert(flat(small, decided(tests_of(1000, 2, P_LT, P_GE, false, NONE)), 11))
+        assert(flat(small, decided(tests_of(50, 20, P_LT, P_GE, false, NONE)), 15))

@@ -1,0 +1,479 @@
+## Full unrolling of proven counted loops, before ownership elaboration: a
+## port of `hd_opt::unroll`. As LLVM's `LoopUnrollPass`
+## (`analyzeLoopUnrollCost`), only the feasible successor of a switch on
+## the counter is copied; the ordinary folder sees the straight-line code.
+##
+## Cost: the budget is the body's own size, shared by every loop, and an
+## attempted copy spends its cost even on failure. One pass over the
+## candidate loops and one reorder of the body.
+use std.mem.swap
+use std.testing.{assert, assert_equal}
+use pkg.opt.prove.cx.Plain
+use pkg.opt.prove.facts.facts
+use pkg.opt.prove.trips.{Trip, exact}
+use pkg.tir.body.{BARE_LOCAL, Body, CONST_BIT, READ_COPY, is_call, is_const, word}
+use pkg.tir.builder.builder
+use pkg.tir.facts.anchor
+use pkg.tir.labels.compact_labels
+use pkg.tir.nest.Nest
+use pkg.tir.repeat.{Regions, regions}
+use pkg.tir.splice.{push_record, reorder}
+use pkg.tir.tag.{
+    BLOCK,
+    BREAK,
+    CALL,
+    CLOSURE,
+    COERCE,
+    CONTINUE,
+    C_IDENTITY,
+    DEFER,
+    IF,
+    ITEM_REF,
+    LOOP,
+    OPS_A,
+    OPS_B,
+    OP_BLOCKS,
+    OP_META,
+    OP_PLACE,
+    OP_RECORD,
+    OP_VALUES,
+    PROVIDER_GET,
+    P_ADD,
+    P_LT,
+    SCOPE,
+    SWITCH_INT,
+}
+use pkg.tir.topo.{Topology, is_await}
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, NEVER, USIZE, VOID}
+
+## Expands `b`'s proven loops. Whether there was one; an error is a region
+## that could not be copied, a malformed body.
+pub fn run(b: &mut Body, usize_bits: u32) -> Result[bool, string]:
+    if !b.tags.contains(&LOOP):
+        return .Ok(false)
+    let mut p = facts(b, box(Plain { bits: usize_bits }), box(0))
+    p.count()
+    let mut loops: List[Trip] = []
+    for i in 0..p.b.len():
+        if p.b.tags[i] == LOOP:
+            match exact(&p, word(i), usize_bits):
+                .Some(trip) => loops.push(trip)
+                .None => pass
+    swap(b, &mut p.b)
+    if loops.is_empty(): .Ok(false) else: expand(b, &p.topo, &p.nest, &loops)
+
+# A switch on the counter: the read's ordinal offset, its arms and the
+# default.
+struct Dispatch:
+    offset: u32
+    arms: Map[u32, u32]
+    default: u32
+
+struct Index:
+    trip: Trip
+    arms: (u32, u32)
+    reads: Map[u32, u32]
+    switches: Map[u32, Dispatch]
+    terminal_arms: Map[u32, bool]
+    # Each block's members, without the arms of decided switches: the
+    # chosen one is put back before its owner in each iteration.
+    blocks: Map[u32, List[u32]]
+
+# One copy: its instructions in order, each block's live members, and the
+# arm each decided switch takes.
+struct Iteration:
+    rows: List[u32] = []
+    blocks: List[(u32, List[u32])] = []
+    chosen: List[(u32, u32)] = []
+
+fn index(
+    b: &Body,
+    topo: &Topology,
+    rows: &List[u32],
+    trip: &Trip,
+    forwarders: &List[u32],
+) -> Index?:
+    let mut reads: Map[u32, u32] = {}
+    # A switch may read an ordinal through a coercion or a scope's result.
+    # A scope can run effects before it yields the ordinal, so it is not
+    # itself replaced by a constant.
+    let mut selectors: Map[u32, u32] = {}
+    for (r, offset) in &trip.reads:
+        reads[r] = offset
+        selectors[r] = offset
+    let mut switches: Map[u32, Dispatch] = {}
+    for r in rows:
+        i := usize(*r)
+        tag := b.tags[i]
+        # The backedge must be the loop's sole latch. A closure has a body
+        # of its own, and a defer registers with its scope.
+        if tag == CLOSURE || tag == DEFER || tag == CONTINUE || tag == LOOP || is_await(tag):
+            return .None
+        let alias = NONE
+        if tag == COERCE:
+            if b.same_value_coercion(i):
+                alias = b.a[i]
+        else if tag == SCOPE:
+            alias = forwarders[i]
+        if alias != NONE:
+            match selectors.get(&alias).copied():
+                .Some(offset) => selectors[*r] = offset
+                .None => pass
+        if tag == SWITCH_INT:
+            match selectors.get(&b.a[i]).copied():
+                .Some(offset) =>
+                    cases := b.record(b.b[i])
+                    if cases.is_empty():
+                        return .None
+                    let mut arms: Map[u32, u32] = {}
+                    let k: usize = 0
+                    while k + 2 < cases.len():
+                        if !arms.contains_key(&cases[k]):
+                            arms[cases[k]] = cases[k + 1]
+                        k += 2
+                    switches[*r] = Dispatch { offset, arms, default: cases[cases.len() - 1] }
+                .None => pass
+    let mut blocks: Map[u32, List[u32]] = {}
+    let mut terminal_arms: Map[u32, bool] = {}
+    for r in rows:
+        if b.tags[usize(*r)] != BLOCK:
+            continue
+        let mut members: List[u32] = []
+        for m in b.record(b.a[usize(*r)]):
+            owner := topo.owner[usize(m)]
+            if trip.terminal._0 != NONE && owner == trip.terminal._0:
+                terminal_arms[m] = true
+            if owner != trip.test && !switches.contains_key(&owner):
+                members.push(m)
+        blocks[*r] = members
+    arms := b.record(b.b[usize(trip.test)])
+    .Some(
+        Index {
+            trip: trip.clone(),
+            arms: (arms.get(0)?, arms.get(1).unwrap_or(NONE)),
+            reads,
+            switches,
+            terminal_arms,
+            blocks,
+        },
+    )
+
+impl Index:
+    # The counter's value, in the guest's `usize`. A read after the step is
+    # strictly before the final header visit.
+    fn ordinal(&self, iteration: u32, offset: u32) -> u32:
+        phase := iteration.wrapping_add(offset)
+        if self.trip.descending: self.trip.trips.wrapping_sub(phase) else: phase
+
+    # Whether iteration `k` takes the test's second arm.
+    fn second(&self, k: u32) -> bool:
+        (k == self.trip.trips) != self.trip.exits_on_true
+
+    # The postorder of iteration `k`'s live blocks, charged to `budget`;
+    # `.None` once it is spent.
+    fn select(
+        &self,
+        block: u32,
+        k: u32,
+        costs: &List[(usize, usize)],
+        budget: &mut usize,
+    ) -> Iteration?:
+        final := k == self.trip.trips
+        let mut out = Iteration {}
+        let mut decided: Map[u32, bool] = {}
+        let mut stack: List[(u32, bool)] = [(block, false)]
+        while true:
+            let .Some((row, exit)) = stack.pop() else:
+                break
+            if exit:
+                out.rows.push(row)
+                continue
+            let (ordinary, side) = costs[usize(row)]
+            if *budget < side:
+                return .None
+            *budget -= side
+            let .Some(members) = self.blocks.get(&row) else:
+                price := if decided.contains_key(&row): 2 else: ordinary
+                if *budget < price:
+                    return .None
+                *budget -= price
+                out.rows.push(row)
+                continue
+            if *budget < 1 + members.len():
+                return .None
+            *budget -= 1 + members.len()
+            stack.push((row, true))
+            let mut live: List[u32] = List::with_capacity(members.len())
+            for m in members:
+                # The final visit may still run effects after the comparison
+                # and before the routed exit: those stay, then the proved
+                # transfer ends the block.
+                if final && self.trip.terminal._0 != NONE:
+                    if self.terminal_arms.contains_key(m):
+                        continue
+                    if *m == self.trip.terminal._0:
+                        live.push(self.trip.terminal._1)
+                        live.push(*m)
+                        out.chosen.push((*m, self.trip.terminal._1))
+                        decided[*m] = true
+                        break
+                if *m == self.trip.test:
+                    arm := if self.second(k): self.arms._1 else: self.arms._0
+                    if arm != NONE:
+                        live.push(arm)
+                    live.push(*m)
+                    if final:
+                        break
+                    continue
+                match self.switches.get(m):
+                    .Some(d) =>
+                        arm := d.arms.get(&self.ordinal(k, d.offset)).copied().unwrap_or(d.default)
+                        if arm == NONE:
+                            return .None
+                        live.push(arm)
+                        out.chosen.push((*m, arm))
+                        decided[*m] = true
+                    .None => pass
+                live.push(*m)
+            let at = live.len()
+            while at > 0:
+                at -= 1
+                stack.push((live[at], false))
+            out.blocks.push((row, live))
+        .Some(out)
+
+# Copies one iteration's live records. `scratch` has the original numbers
+# and this iteration's record offsets; its counter and branch instructions
+# are patched anew each time.
+fn append(
+    scratch: &mut Body,
+    out: &mut Body,
+    topo: &Topology,
+    copies: &Regions,
+    ix: &Index,
+    k: u32,
+    chosen: &Iteration,
+) -> Result[void, string]:
+    extra := scratch.extra.len()
+    for (row, live) in &chosen.blocks:
+        scratch.a[usize(row)] = push_record(scratch, live)
+    for (row, arm) in &chosen.chosen:
+        scratch.b[usize(row)] = push_record(scratch, &[arm])
+    arms := if ix.second(k): [NONE, ix.arms._1] else: [ix.arms._0, NONE]
+    scratch.b[usize(ix.trip.test)] = push_record(scratch, &arms)
+    identity := push_record(scratch, &[C_IDENTITY, NONE])
+    for row in &chosen.rows:
+        match ix.reads.get(row).copied():
+            .Some(offset) =>
+                i := usize(*row)
+                c := word(out.consts.len()) | CONST_BIT
+                out.consts.push((scratch.ty[i], u64(ix.ordinal(k, offset))))
+                scratch.tags[i] = COERCE
+                scratch.a[i] = c
+                scratch.b[i] = identity
+            .None => pass
+    copies.append(scratch, topo, &chosen.rows, out)?
+    scratch.extra.truncate(extra)
+    .Ok(())
+
+# The words a copy of instruction `i` writes.
+fn price(b: &Body, i: usize) -> usize:
+    tag := b.tags[i]
+    let words: usize = 1
+    for (op, w) in [(OPS_A[usize(tag)], b.a[i]), (OPS_B[usize(tag)], b.b[i])]:
+        if (
+            w != NONE
+            && (
+                op == OP_RECORD
+                || op == OP_VALUES
+                || op == OP_BLOCKS
+                || (op == OP_PLACE && w & BARE_LOCAL == 0)
+                || (op == OP_META && (tag == ITEM_REF || tag == PROVIDER_GET))
+            )
+        ):
+            words += b.record_len(w)
+    if is_call(tag):
+        match b.call_providers(i):
+            .Pairs(_, n) => words += usize(n)
+            _ => pass
+    words
+
+## The value of each scope with exactly one producing exit, or `NONE`:
+## instructions after that exit need not define its result.
+pub fn scope_forwarders(b: &Body) -> List[u32]:
+    n := b.len()
+    let mut counts: List[u32] = List::filled(n, 0)
+    let mut values: List[u32] = List::filled(n, NONE)
+    for i in 0..n:
+        if b.tags[i] == BREAK:
+            blk := usize(b.label_inst.get(usize(b.a[i])).unwrap_or(NONE))
+            if blk < n:
+                counts[blk] += 1
+                values[blk] = b.b[i]
+    let mut out: List[u32] = List::filled(n, NONE)
+    for i in 0..n:
+        if b.tags[i] != SCOPE || b.record_len(b.b[i]) != 0:
+            continue
+        blk := usize(b.a[i])
+        if counts.get(blk) == .Some(1) && b.tags[blk] == BLOCK && b.b[blk] == NONE:
+            out[i] = values[blk]
+    out
+
+struct Plan:
+    at: usize
+    index: Index
+    copies: List[Iteration]
+
+# Replaces each loop with a labelled scope of one scope an iteration. The
+# header runs one final time, with the exit path's effects; a break keeps
+# its destination, now the outer scope's block.
+fn expand(b: &mut Body, topo: &Topology, nst: &Nest, loops: &List[Trip]) -> Result[bool, string]:
+    n := b.len()
+    copies := regions(b)
+    let mut costs: List[(usize, usize)] = List::with_capacity(n)
+    let total = n + b.extra.len()
+    for i in 0..n:
+        side := copies.side_cost(word(i))
+        costs.push((price(b, i), side))
+        total += side
+    forwarders := scope_forwarders(b)
+    # At most one body's worth of growth, with the region it replaces.
+    let mut budget: usize = 2 * total
+    # Copies share local storage, and a named borrowed parameter records one
+    # argument: its definition cannot be repeated.
+    let mut named: List[bool] = List::filled(n, false)
+    for (parameter, argument) in &b.inlined.borrowed:
+        if parameter != NONE && usize(argument) < n:
+            named[usize(argument)] = true
+    let mut repeated: List[bool] = List::filled(n, false)
+    let mut plans: List[Plan] = []
+    for trip in loops:
+        at := usize(trip.at)
+        if (
+            b.b[at] != NONE
+            || b.ty[at] != VOID
+            || topo.label_of[at] == NONE
+            || usize(trip.trips) >= budget
+        ):
+            continue
+        let .Some(ix) = index(b, topo, &nst.own(trip.at), trip, &forwarders) else:
+            continue
+        let mut iterations: List[Iteration] = []
+        let whole = true
+        for k in 0..=trip.trips:
+            let .Some(copy) = ix.select(b.a[at], k, &costs, &mut budget) else:
+                whole = false
+                break
+            for r in &copy.rows:
+                if named[usize(*r)]:
+                    if repeated[usize(*r)]:
+                        whole = false
+                        break
+                    repeated[usize(*r)] = true
+            if !whole:
+                break
+            iterations.push(copy)
+        if whole:
+            plans.push(Plan { at, index: ix, copies: iterations })
+    if plans.is_empty():
+        return .Ok(false)
+    let mut scratch = b.clone()
+    if b.anchors.is_empty():
+        b.anchors = [for i in 0..n => word(i)]
+    let mut removed: List[bool] = List::filled(n, false)
+    # The new instructions that go before each loop's block.
+    let mut before: Map[usize, (usize, usize)] = {}
+    empty := push_record(b, &[])
+    for plan in &plans:
+        at := plan.at
+        block := usize(b.a[at])
+        for r in nst.own(word(at)):
+            removed[usize(r)] = true
+        removed[block] = false
+        let mut members: List[u32] = []
+        first := b.len()
+        for k in 0..plan.copies.len():
+            append(&mut scratch, b, topo, &copies, &plan.index, word(k), &plan.copies[k])?
+            copied := word(b.len() - 1)
+            members.push(copied)
+            members.push(word(b.len()))
+            b.tags.push(SCOPE)
+            b.a.push(copied)
+            b.b.push(empty)
+            b.ty.push(VOID)
+            b.syn.push(b.syn[at])
+            b.anchors.push(anchor(b, word(at)))
+        before[block] = (first, b.len())
+        b.label_inst[usize(topo.label_of[at])] = word(block)
+        b.tags[at] = SCOPE
+        b.a[at] = word(block)
+        b.b[at] = empty
+        b.ty[block] = VOID
+        b.a[block] = push_record(b, &members)
+        b.b[block] = NONE
+    let mut order: List[u32] = List::with_capacity(b.len())
+    for i in 0..n:
+        match before.get(&i):
+            .Some((from, to)) =>
+                for x in from..to:
+                    order.push(word(x))
+            .None => pass
+        if !removed[i]:
+            order.push(word(i))
+    _ := reorder(b, &order)?
+    compact_labels(b)
+    .Ok(true)
+
+# `i = 0; while i < bound: f(i); i += 1`, or the call alone in a switch arm
+# picked by `i`.
+fn counted_loop(bound: u64) -> Body:
+    us := u32(USIZE)
+    let mut b = builder(1, 0)
+    rb := b.open_block()
+    index := b.local(us, 0, 0, 0)
+    zero := b.const_value(us, 0)
+    one := b.const_value(us, 1)
+    end := b.const_value(us, bound)
+    b.set(index, zero, 0)
+    label := b.open_loop()
+    block := b.open_block()
+    current := b.get(index, READ_COPY, us, 0)
+    c := b.prim(P_LT, &[current, end], u32(BOOL), 0)
+    yes := b.open_block()
+    stay := b.close_block(yes, NONE, VOID, 0)
+    no := b.open_block()
+    _ := b.emit(BREAK, label, NONE, NEVER, 0)
+    leave := b.close_block(no, NONE, NEVER, 0)
+    arms := b.record(&[stay, leave])
+    _ := b.emit(IF, c, arms, VOID, 0)
+    value := b.get(index, READ_COPY, us, 0)
+    _ := b.call(&.Item(9, 16), &[value], &.None, VOID, 0)
+    old := b.get(index, READ_COPY, us, 0)
+    next := b.prim(P_ADD, &[old, one], us, 0)
+    b.set(index, next, 0)
+    done := b.close_block(block, NONE, VOID, 0)
+    _ := b.close_loop(label, done, VOID, 0)
+    root := b.close_block(rb, NONE, VOID, 0)
+    b.finish(root, &[], &[]).unwrap()
+
+tests:
+    it("copies a proven loop's body once a trip"):
+        for bits in [32u32, 64]:
+            let mut b = counted_loop(1)
+            assert_equal(run(&mut b, bits), .Ok(true))
+            assert(!b.tags.contains(&LOOP))
+            let calls: usize = 0
+            for i in 0..b.len():
+                if b.tags[i] == CALL:
+                    arg := b.call_args(i)[0]
+                    assert(!is_const(arg) && b.tags[usize(arg)] == COERCE)
+                    assert_equal(b.const_of(b.a[usize(arg)]), .Some((u32(USIZE), 0)))
+                    calls += 1
+            assert_equal(calls, 1)
+
+    it("leaves a loop past the body's own size"):
+        let mut b = counted_loop(1000)
+        before := b.len()
+        assert_equal(run(&mut b, 32), .Ok(false))
+        assert_equal(b.len(), before)
