@@ -997,7 +997,8 @@ pub fn subst(pool: &InternPool, env: &dyn ProgramEnv, item: DefId, args: TyList,
 
 /// A substituted type `s` with its opaque results opened and its
 /// projections normalized, as [`subst`] leaves them.
-pub(crate) fn close(pool: &InternPool, env: &dyn ProgramEnv, s: Ty) -> Ty {
+#[must_use]
+pub fn close(pool: &InternPool, env: &dyn ProgramEnv, s: Ty) -> Ty {
     let s = reveal(pool, env, s).unwrap_or(Ty::POISON);
     if pool.has_assoc(s) {
         // An impl's binding may name a function type with a dependency map.
