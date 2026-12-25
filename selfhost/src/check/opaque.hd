@@ -7,10 +7,14 @@
 ## the bound (`fn.opaque.occurrence-bound`). rustc's defining scope does the
 ## same with a hidden type per opaque type.
 ##
-## Cost: a result's type once to open it. A conversion into a type with an
-## occurrence visits twice types down to it; no other conversion does more
-## than ask whether the body has occurrences. The occurrences are looked up
-## one by one: a result annotation has few.
+## Cost: a result's type once to open it, each type in it once. A
+## conversion into a type with an occurrence visits each pair of a value's
+## type and an expected one down to it once, though an alias may repeat them
+## (`type P[T] = (T, T)`); no other conversion does more than ask whether the
+## body has occurrences. Whether a type is a hidden one is one lookup, and a
+## type of a call of the body's own function is opened once a body.
+use std.collections.Set
+use std.mem.replace
 use pkg.check.body.{Ck, Declined}
 use pkg.types.intern.NONE
 use pkg.types.pool.{NEVER, Pool, RowData, TyMap}
@@ -24,10 +28,13 @@ pub struct Slot:
 
 pub struct Opened:
     pub slots: List[Slot] = []
-    # The hidden types that a call of the body's own function has.
-    pub recursive: List[u32] = []
+    ## Each type read so far with hidden types for its opaque ones.
+    pub to: Map[u32, u32] = {}
+    # Whether a call of the body's own function has the hidden types.
+    pub recursive: bool = false
 
-# Replaces the opaque types of `to`, or with none, collects them.
+# Replaces the opaque types of `to`, which keeps each type it maps, or with
+# none, collects them.
 struct Opening:
     to: Map[u32, u32]
     met: List[(u32, u32)]
@@ -40,12 +47,14 @@ impl TyMap for Opening:
         match self.to.get(&t).copied():
             .Some(hidden) => return hidden
             .None => pass
-        match pool.get(t):
+        out := match pool.get(t):
             .Opaque(_, _, borrows, _, bound) =>
                 self.met.push((t, bound))
                 self.borrows = self.borrows || borrows
                 t
             _ => pool.map_children(t, self)
+        self.to[t] = out
+        out
 
     fn row(&mut self, pool: &mut Pool, r: u32) -> u32:
         d := pool.row_data(r)
@@ -62,24 +71,18 @@ pub fn open_result(ck: &mut Ck, t: u32) -> Result[u32, Declined]:
         return .Err("opaque type that borrows")
     let mut to: Map[u32, u32] = {}
     for (opaque, bound) in &found.met:
-        if to.contains_key(&opaque):
-            continue
         hidden := ck.infer.fresh(&mut ck.names.pool, GENERAL)
+        match ck.names.pool.get(hidden):
+            .Infer(v) => ck.infer.mark(v)
+            _ => pass
         to[opaque] = hidden
         ck.opened.slots.push(Slot { opaque, bound, hidden })
-    let mut opening = Opening { to, met: [], borrows: false }
-    .Ok(opening.ty(&mut ck.names.pool, t))
+    ck.opened.to = to
+    .Ok(own_call(ck, t))
 
 ## Whether `t` is a hidden type of this body's result.
 pub fn is_hidden(ck: &Ck, t: u32) -> bool:
-    if ck.opened.slots.is_empty():
-        return false
-    let .Some(class) = ck.infer.class_of(&ck.names.pool, t) else:
-        return false
-    for s in &ck.opened.slots:
-        if ck.infer.class_of(&ck.names.pool, s.hidden) == .Some(class):
-            return true
-    false
+    ck.infer.is_marked(&ck.names.pool, t)
 
 ## Fixes the hidden types where a value of type `got` goes into `want`, and
 ## gives `got` as the body knows it: a call of this same function has the
@@ -90,13 +93,16 @@ pub fn constrain(ck: &mut Ck, got0: u32, want0: u32) -> Result[u32, Declined]:
     let got = got0
     known := ck.infer.resolve(&mut ck.names.pool, got0)
     if ck.names.pool.has_opaque(known):
-        got = own_call(ck, got0)
+        got = own_call(ck, known)
+        ck.opened.recursive = ck.opened.recursive || got != known
     let mut work = [(got, want0)]
+    let mut seen: Set[(u32, u32)] = Set::new()
     while true:
         let .Some((g0, want)) = work.pop() else:
             break
-        if !ck.names.pool.has_infer(want):
+        if !ck.names.pool.has_infer(want) || !seen.insert((g0, want)):
             continue
+        ck.m.u.work += 1
         g := ck.shallow(g0)
         if g == NEVER:
             continue
@@ -124,18 +130,13 @@ pub fn constrain(ck: &mut Ck, got0: u32, want0: u32) -> Result[u32, Declined]:
             _ => pass
     .Ok(got)
 
-# The type of a call of this body's own function: its opaque types are the
-# hidden ones, which the call does not decide.
-fn own_call(ck: &mut Ck, got: u32) -> u32:
-    t := ck.infer.resolve(&mut ck.names.pool, got)
-    let mut to: Map[u32, u32] = {}
-    for s in &ck.opened.slots:
-        to[s.opaque] = s.hidden
-    let mut opening = Opening { to, met: [], borrows: false }
+# `t` with the hidden types for the opaque ones of the body's own result,
+# which a call of the function itself does not decide.
+fn own_call(ck: &mut Ck, t: u32) -> u32:
+    let mut opening = Opening { to: replace(&mut ck.opened.to, {}), met: [], borrows: false }
     out := opening.ty(&mut ck.names.pool, t)
-    if out != t:
-        for s in &ck.opened.slots:
-            ck.opened.recursive.push(s.hidden)
+    ck.m.u.work += opening.met.len() + 1
+    ck.opened.to = opening.to
     out
 
 ## Settles each hidden type once the body is checked, and owes its bound
@@ -149,7 +150,7 @@ pub fn close_result(ck: &mut Ck) -> Result[void, Declined]:
         let (hidden, bound) = (s.hidden, s.bound)
         if ck.is_open(hidden) && ck.class(hidden) == GENERAL:
             # Only its own calls give it a value, or nothing does.
-            if ck.opened.recursive.contains(&hidden):
+            if ck.opened.recursive:
                 return .Err("recursive-value-type: hidden result that only its own calls give")
             _ := ck.infer.unify(&mut ck.names.pool, hidden, NEVER)
         t := ck.zonk(hidden)?
@@ -160,7 +161,31 @@ pub fn close_result(ck: &mut Ck) -> Result[void, Declined]:
     .Ok(())
 
 tests:
-    use pkg.check.alone.judge
+    use pkg.check.alone.with_std
+    use std.testing.{assert, assert_equal}
+    use pkg.check.alone.{judge, work_of}
+
+    it("visits a shared type once, and looks a hidden type up once"):
+        show := "trait Display:\n    fn shown(&self) -> i32\n\nimpl Display for i32:\n    fn shown(&self) -> i32:\n        *self\n\n"
+        # `P[P[..]]` nested `n` times over one occurrence: 2^n of them.
+        nested := fn(n: usize) -> usize:
+            let mut ty = "impl Display"
+            let mut lines = "    v0 := +1\n"
+            for k in 0..n:
+                ty = "P[$ty]"
+                lines += "    v${k + 1} := (v$k, v$k)\n"
+            work_of(
+                "${show}type P[T] = (T, T)\n\nfn f(b: bool) -> $ty:\n$lines    if b:\n        return v$n\n    v$n\n",
+            )
+        assert_equal(nested(24) - nested(16), nested(16) - nested(8))
+        # A result of `n` occurrences, and `n` calls of the function itself.
+        wide := fn(n: usize, calls: usize) -> usize:
+            types := [for _ in 0..n => "impl Display"].join(", ")
+            ones := [for _ in 0..n => "+1"].join(", ")
+            again := "    if b:\n        return f(b)\n".repeat(calls)
+            work_of("${show}fn f(b: bool) -> ($types):\n$again    ($ones)\n")
+        assert_equal(wide(300, 1) - wide(200, 1), wide(200, 1) - wide(100, 1))
+        assert_equal(wide(2, 300) - wide(2, 200), wide(2, 200) - wide(2, 100))
 
     it("gives each opaque occurrence one hidden type"):
         show := "trait Display:\n    fn shown(&self) -> i32\n\nimpl Display for i32:\n    fn shown(&self) -> i32:\n        *self\n\nimpl Display for string:\n    fn shown(&self) -> i32:\n        1\n\n"
@@ -228,3 +253,31 @@ tests:
                 ),
             ],
         )
+
+    it("adds the clause of an opaque type once a type"):
+        # Each call's result has an opaque type of its own until its literal
+        # has a type, and then one that all `n` share: `n + 1` clauses.
+        source := fn(n: usize) -> string:
+            calls := "    _ := make(+1).mark()\n".repeat(n)
+            "trait Mark:\n    fn mark(&self) -> i32\n\nimpl Mark for i32:\n    fn mark(&self) -> i32:\n        *self\n\nfn make[T < Mark](a: T) -> impl Mark:\n    a\n\nfn f() -> void:\n${calls}    pass\n"
+        let (few, some, many) = (work_of(source(50)), work_of(source(100)), work_of(source(150)))
+        assert_equal(many - some, some - few)
+
+    it("writes one body as the same bytes whatever is checked before it"):
+        # `f` calls through a bound of its own, of an opaque type and of a
+        # trait value; the functions before it intern names and types of
+        # theirs, and one has the same opaque type at another argument.
+        traits := "trait Mark:\n    fn mark(&self) -> i32\n\nimpl Mark for i32:\n    fn mark(&self) -> i32:\n        *self\n\nfn make[T < Mark](a: T) -> impl Mark:\n    a\n\n"
+        before := "trait Zeta:\n    fn zeta(&self) -> string\n\nstruct Yak:\n    n: (u8, string)\n\nimpl Mark for Yak:\n    fn mark(&self) -> i32: 1\n\nfn first[A < Zeta & Mark, B < Mark](a: A, b: B, y: Yak) -> i32:\n    make(y).mark() + a.mark() + b.mark()\n\n"
+        own := "fn f[T < Mark](a: T, d: &dyn Mark) -> i32:\n    x := a.mark() + d.mark()\n    x + make(+1).mark()\n"
+        hash := fn(source: string) -> string:
+            text := with_std(source).get(&"app/f 0").copied().unwrap_or("no function f")
+            text.lines()
+                .find(fn(l): l.starts_with("hash "))
+                .unwrap_or(text)
+                .split(" content")
+                .next()
+                .unwrap_or("")
+        alone := hash("$traits$own")
+        assert(alone.starts_with("hash "), reason=alone)
+        assert_equal(hash("$traits$before$own"), alone)

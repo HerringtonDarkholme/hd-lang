@@ -112,7 +112,7 @@ pub fn settle_choice(ck: &mut Ck, from: usize) -> Result[void, Declined]:
     waited := ck.b.body.extra[from + 6] == PENDING
     let base = self_ty
     # Below references only a call with no evidence at all is asked again.
-    if ck.b.body.extra[from + 6] == 0:
+    if ck.b.body.extra[from + 5] == CHOICE_BUILTIN && ck.b.body.extra[from + 6] == 0:
         while true:
             let .Ref(inner, _, _) = ck.names.pool.get(base) else:
                 break

@@ -11,13 +11,16 @@
 ## Cost: the units' resolution, one check and one write of each body.
 use std.collections.Set
 use pkg.check.body.check_module
+use pkg.check.bounds.BY_BOUND
 use pkg.resolve.iface.{unit_iface, write_iface}
+use pkg.resolve.names.Names
 use pkg.resolve.unit.{UnitOut, build_unit}
 use pkg.resolve.world.{Questions, Store, UnitIn, read_bundle}
 use pkg.syntax.file.File
+use pkg.tir.body.{Body, CHOICE_BOUND, CHOICE_IMPL, CHOICE_NAMES, CHOICE_TRAIT_VALUE, is_call}
 use pkg.tir.verify.verify_checked
 use pkg.tir.view as tir_view
-use pkg.tir.wire.write_body
+use pkg.tir.wire.{read_body, write_body}
 use pkg.types.wire.reader
 
 ## Whether a unit path names a unit of std, which stays for the inputs
@@ -127,13 +130,17 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
                             out.push("invalid $path ${e.invariant} ${e.what}\n")
                         match write_body(&body, &names.pool, &names.paths):
                             .Some(bytes) =>
-                                if bytes == want:
+                                let mut theirs = want
+                                if bytes != theirs:
+                                    theirs = settled(names, theirs)
+                                if bytes == theirs:
                                     same += 1
                                 else:
                                     out.push("differs $path\n")
-                                    out.push(tir_view.read(bytes))
+                                    out.push(tir_view.read(bytes.clone()))
                                     out.push("rust\n")
-                                    out.push(tir_view.read(want))
+                                    out.push(tir_view.read(theirs.clone()))
+                                    out.push(columns(names, bytes, theirs))
                             .None => out.push("unwritten $path\n")
                     # Both checkers refuse it: Rust hd reports, the port declines.
                     .Err(_) if want.is_empty() => refused += 1
@@ -161,3 +168,109 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
     for (why, n) in &declined:
         counts += "declined $n $why\n"
     .Ok(counts + out.join(""))
+
+# The columns in which two encoded bodies differ, each with its first
+# differing rows: what the text of a body leaves out, such as the value of a
+# call's choice, a loan's slot or a node.
+fn columns(names: *mut Names, one: List[u8], two: List[u8]) -> string:
+    let .Some(a) = read_body(one, &mut names.pool, &mut names.paths) else:
+        return "column unread\n"
+    let .Some(b) = read_body(two, &mut names.pool, &mut names.paths) else:
+        return "column unread\n"
+    let mut out = ""
+    for (name, x, y) in [
+        ("a", &a.a, &b.a),
+        ("b", &a.b, &b.b),
+        ("ty", &a.ty, &b.ty),
+        ("syn", &a.syn, &b.syn),
+        ("extra", &a.extra, &b.extra),
+        ("local_ty", &a.local_ty, &b.local_ty),
+        ("local_syn", &a.local_syn, &b.local_syn),
+        ("sub_root", &a.sub_root, &b.sub_root),
+        ("label_inst", &a.label_inst, &b.label_inst),
+        ("cap_local", &a.cap_local, &b.cap_local),
+    ]:
+        out += column(name, x, y)
+    out += choices(names, &a, &b)
+    out += typed(names, "ty", &a.ty, &b.ty)
+    out += typed(names, "local_ty", &a.local_ty, &b.local_ty)
+    if a.fallback != b.fallback:
+        out += "column fallback ${a.fallback.len()} ${b.fallback.len()}\n"
+    if a.held_args != b.held_args:
+        out += "column held_args ${a.held_args.len()} ${b.held_args.len()}\n"
+    if a.loan_slots.len() != b.loan_slots.len():
+        out += "column loan_slots ${a.loan_slots.len()} ${b.loan_slots.len()}\n"
+    out
+
+fn column(name: string, x: &List[u32], y: &List[u32]) -> string:
+    if x.len() != y.len():
+        return "column $name rows ${x.len()} ${y.len()}\n"
+    let mut rows: List[string] = []
+    for k in 0..x.len():
+        if x[k] != y[k] && rows.len() < 8:
+            rows.push("$k: ${x[k]} ${y[k]}")
+    if rows.is_empty(): "" else: "column $name rows ${rows.join(", ")}\n"
+
+# The trait calls whose choices differ, each with both: the text names the
+# kind of a choice, not its value.
+fn choices(names: *mut Names, a: &Body, b: &Body) -> string:
+    if a.len() != b.len():
+        return ""
+    shown := fn(kind: u32, value: u32) -> string:
+        named := kind == CHOICE_IMPL || kind == CHOICE_TRAIT_VALUE
+        what := if named: names.path(value) else: "$value"
+        "${CHOICE_NAMES[usize(kind)]} $what"
+    let mut out = ""
+    for k in 0..a.len():
+        if !is_call(a.tags[k]) || !is_call(b.tags[k]):
+            continue
+        match (a.callee(k), b.callee(k)):
+            (
+                .Some(.TraitMethod(_, _, _, _, one, by)),
+                .Some(.TraitMethod(_, _, _, _, two, of)),
+            ) if one != two || by != of =>
+                out += "choice of %$k: ${shown(one, by)}, ${shown(two, of)}\n"
+            _ => pass
+    out
+
+# Rust hd's body `bytes` with the value words that hd's checker writes for a
+# call through a bound or a trait value (`BY_BOUND`): Rust hd writes the
+# clause's number, and for a disposal the trait of the value.
+fn settled(names: *mut Names, bytes: List[u8]) -> List[u8]:
+    let .Some(body) = read_body(bytes.clone(), &mut names.pool, &mut names.paths) else:
+        return bytes
+    let mut b = body
+    for k in 0..b.len():
+        if !is_call(b.tags[k]):
+            continue
+        at := usize(b.a[k])
+        match b.callee(k):
+            .Some(.TraitMethod(trait_, _, _, _, kind, _)) =>
+                if kind == CHOICE_BOUND:
+                    b.extra[at + 7] = BY_BOUND
+                else if kind == CHOICE_TRAIT_VALUE:
+                    b.extra[at + 7] = trait_
+            _ => pass
+    write_body(&b, &names.pool, &names.paths).unwrap_or(bytes)
+
+# The first two types that differ in one column, as the pool holds them: the
+# text of an opaque type leaves out its owner, site and arguments.
+fn typed(names: *mut Names, name: string, x: &List[u32], y: &List[u32]) -> string:
+    for k in 0..x.len():
+        if k < y.len() && x[k] != y[k]:
+            return "types $name row $k:\n${tree(names, x[k])}and\n${tree(names, y[k])}"
+    ""
+
+# `t` and the types in it, each once.
+fn tree(names: *mut Names, t: u32) -> string:
+    let mut out = ""
+    let mut work = [t]
+    let mut seen: Set[u32] = Set::new()
+    while true:
+        let .Some(at) = work.pop() else:
+            break
+        if !seen.insert(at):
+            continue
+        out += "  #$at ${debug(names.pool.get(at))}\n"
+        names.pool.children(at, &mut work)
+    out

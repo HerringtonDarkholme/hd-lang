@@ -30,7 +30,7 @@ use pkg.check.default.{DEFAULT, check_defaults}
 use pkg.check.error.check_errors
 use pkg.check.facts.{check_facts, facts_of_call}
 use pkg.check.binding.let_pattern
-use pkg.check.bounds.{Bounds, CHOICE_BOUND, CHOICE_BUILTIN, CHOICE_TRAIT_VALUE, Proof, bounds}
+use pkg.check.bounds.{BY_BOUND, Bounds, CHOICE_BOUND, CHOICE_BUILTIN, CHOICE_TRAIT_VALUE, Proof, bounds}
 use pkg.check.caller.{caller_access, site_arg, site_param, takes_site}
 use pkg.check.carried.Carried
 use pkg.check.closures.{
@@ -56,7 +56,7 @@ use pkg.check.opaque.{Opened, close_result, constrain, is_hidden, open_result}
 use pkg.check.crossing.{
     Crossings,
     crossing_modes,
-    crossing_of,
+    crossings_of,
     declarable,
     finish_crossings,
     mark_once,
@@ -1220,13 +1220,14 @@ pub fn fn_body(
                         .Some(t) => _ := changeable.insert(ck.sym(t))
                         .None => return .Err("mutable parameter")
         .None => pass
+    crossing := crossings_of(sig)
     for k in 0..sig.params.len():
         let (name, ty) = sig.params[k]
         _ := ck.carry(ty)?
         l := ck.b.local(ty, name, L_PARAM, word(node))
         ck.scopes[0][name] = l
-        match crossing_of(sig, k):
-            .Some(c) => ck.crossings.params.push((l, c.marker))
+        match crossing.get(&k):
+            .Some(c) => ck.crossings.params[l] = c.marker
             .None => pass
         if changeable.contains(&name):
             _ := ck.writable.insert(l)
@@ -2846,7 +2847,7 @@ impl Ck:
                 .Some(own) => return .Ok(own)
                 .None => return self.trait_method(solved, sym)
         self.assume()
-        let .Some((clause, trait_, args, def)) = self.m.bounds.bound_method(solved, sym) else:
+        let .Some((_, trait_, args, def)) = self.m.bounds.bound_method(solved, sym) else:
             return .Err("method of a parameter no bound declares")
         # Only generated code calls the hooks of a structure's members.
         known := &self.names.known
@@ -2858,7 +2859,7 @@ impl Ck:
                 owner: trait_,
                 owner_args: self.names.pool.list_items(args),
                 through: .Some(
-                    Through { self_ty: solved, choice: CHOICE_BOUND, value: word(clause) },
+                    Through { self_ty: solved, choice: CHOICE_BOUND, value: BY_BOUND },
                 ),
             },
         )
@@ -3805,7 +3806,13 @@ impl Ck:
             self.result_hint(ret, want, &vars)
         else if recv.is_some() && takes_closure(self, c, sig):
             self.result_hint(ret, want, &[])
-        inputs := Formals { sig: sig.clone(), vars: vars.clone(), types: formals, open }
+        inputs := Formals {
+            sig: sig.clone(),
+            vars: vars.clone(),
+            types: formals,
+            open,
+            crossing: crossings_of(sig),
+        }
         let mut refs = arguments(self, c, &inputs, recv, args, n)?
         if c.owner != NONE && !sig.suspends:
             self.method_result(&sig.generics, &vars, ret, want)?

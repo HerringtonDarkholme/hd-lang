@@ -10,11 +10,11 @@
 ## parameters.
 use pkg.check.body.{Ck, Declined, Member}
 use pkg.check.closures.{bounded, wanted}
-use pkg.check.crossing.{crossing_argument, crossing_of, passed}
+use pkg.check.crossing.{crossing_argument, passed}
 use pkg.check.lends.Lent
 use pkg.check.localfn.local_default
 use pkg.check.vararg.vararg
-use pkg.resolve.item.FnSig
+use pkg.resolve.item.{Crossing, FnSig}
 use pkg.resolve.names.HIDDEN
 use pkg.syntax.kind.{BLOCK, CLOSURE_EXPR, LITERAL_EXPR, NAMED_ARGUMENT, SPREAD_EXPR, STRING_EXPR}
 use pkg.tir.body.READ_USE
@@ -29,6 +29,8 @@ pub struct Formals:
     pub vars: List[u32]
     pub types: List[u32]
     pub open: List[bool]
+    ## The crossing parameters by their index.
+    pub crossing: Map[usize, Crossing] = {}
     ## A local function's defaults (`localfn.Form`).
     pub hidden: List[(u32, u32)] = []
 
@@ -135,8 +137,8 @@ fn argument(ck: &mut Ck, c: &Member, f: &Formals, k: usize, e: usize) -> Result[
     match &takes:
         .Some(w) if w.scoped && literal => ck.lending = .Some(e)
         _ => pass
-    let crosses: u32? = match crossing_of(&f.sig, k):
-        .Some(x) => .Some(crossing_argument(ck, &x, e)?)
+    let crosses: u32? = match f.crossing.get(&k):
+        .Some(x) => .Some(crossing_argument(ck, x, e)?)
         .None => .None
     let (r, t) = ck.expr(e, .Some(hint))?
     ck.lending = around

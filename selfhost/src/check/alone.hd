@@ -78,8 +78,13 @@ fn read_back(names: *mut Names, out: IfaceOut?) -> Iface:
 ## by its path and kind: its text (`tir.view`), or why it was declined.
 ## `home` is the module's path; one in `std` may use what only std may.
 pub fn with_std(source: string, home: string = "app") -> Map[string, string]:
+    with_std_counted(source, home)._0
+
+## [`with_std`], and what the check of the module counted (`Unit.work`).
+pub fn with_std_counted(source: string, home: string) -> (Map[string, string], usize):
     store := new_store()
     let mut out: Map[string, string] = {}
+    let work: usize = 0
     for path in ["std", home]:
         given := if path == "std": STD.clone() else: [(path, source)]
         let mut mods: List[ModIn] = []
@@ -107,6 +112,7 @@ pub fn with_std(source: string, home: string = "app") -> Map[string, string]:
             continue
         built.unit.r.world.live = .Some(from_store(store))
         names := store.names
+        built.unit.work = 0
         for c in check_module(
             built.unit,
             unit.mods[0].src,
@@ -120,7 +126,8 @@ pub fn with_std(source: string, home: string = "app") -> Map[string, string]:
                     tir_view.read(bytes)
                 .Err(why) => why
             out["${names.path(c.def)} ${c.kind}"] = text
-    out
+        work = built.unit.work
+    (out, work)
 
 ## `bodies` without the module's initialization and default values.
 pub fn functions(bodies: List[Checked]) -> List[Checked]:

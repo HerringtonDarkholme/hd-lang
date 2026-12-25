@@ -11,8 +11,10 @@
 ## literal's number and encoded captures (`fn.crossing.lift`). So a call here
 ## encodes nothing. In the callee, a call of the parameter gives `false`.
 ##
-## Cost: for a crossing literal its instructions once and one call a capture;
-## for a body with a crossing parameter one pass over its instructions.
+## Cost: for a crossing literal one call a capture; the instructions of
+## crossing literals once, however deep they nest (`TirBuilder.reroot`); for
+## a body with a crossing parameter one pass over its instructions, with one
+## lookup for each place.
 use std.collections.Set
 use pkg.check.body.{Ck, Declined, Value}
 use pkg.check.closures.OpenSub
@@ -57,7 +59,7 @@ let REMOTE: string = "std.remote"
 ## What a body's crossings are, besides its instructions.
 pub struct Crossings:
     ## The function's crossing parameters and their markers.
-    pub params: List[(u32, u32)] = []
+    pub params: Map[u32, u32] = {}
     ## The nodes that call a crossing parameter or pass it on, its only uses
     ## (`fn.crossing.parameter.uses`).
     pub uses: Set[u32] = Set::new()
@@ -73,12 +75,12 @@ pub struct Lifted:
     pub held: u32
     pub types: List[u32]
 
-## The crossing parameter `k` of `sig`.
-pub fn crossing_of(sig: &FnSig, k: usize) -> Crossing?:
+## The crossing parameters of `sig` by their index.
+pub fn crossings_of(sig: &FnSig) -> Map[usize, Crossing]:
+    let mut out: Map[usize, Crossing] = {}
     for c in &sig.crossing:
-        if usize(c.param) == k:
-            return .Some(c.clone())
-    .None
+        out[usize(c.param)] = c.clone()
+    out
 
 ## Whether the crossings of `sig` can be checked here. Each marker names
 ## `Marker` among its supertraits (`fn.crossing.parameter.marker`).
@@ -113,7 +115,7 @@ pub fn crossing_argument(ck: &mut Ck, c: &Crossing, e: usize) -> Result[u32, Dec
         return .Ok(c.marker)
     if kind == NAME_EXPR:
         match ck.find_local(ck.sym(ck.first(e))):
-            .Some(l) if ck.crossings.params.contains(&(l, c.marker)) =>
+            .Some(l) if ck.crossings.params.get(&l).copied() == .Some(c.marker) =>
                 _ := ck.crossings.uses.insert(ck.syn(e))
                 return .Ok(c.marker)
             _ => pass
@@ -121,7 +123,8 @@ pub fn crossing_argument(ck: &mut Ck, c: &Crossing, e: usize) -> Result[u32, Dec
 
 ## Notes the call at `n` of local `l`, whose name is at `path`.
 pub fn note_call(ck: &mut Ck, l: u32, path: usize, n: usize) -> void:
-    if ck.crossings.params.iter().any(fn(p): p._0 == l):
+    ck.m.u.work += 1
+    if ck.crossings.params.contains_key(&l):
         _ := ck.crossings.uses.insert(ck.syn(path))
         _ := ck.crossings.uses.insert(ck.syn(n))
 
@@ -309,7 +312,8 @@ fn wire_param(ck: &Ck, f: u32) -> u32?:
     if at & BARE_LOCAL == 0:
         return .None
     l := at & ~BARE_LOCAL
-    if ck.crossings.params.contains(&(l, ck.names.known.wire)): .Some(l) else: .None
+    wire := ck.crossings.params.get(&l).copied() == .Some(ck.names.known.wire)
+    if wire: .Some(l) else: .None
 
 # A `Wire` crossing parameter of the type `f`, `fn(..) -> T`, as its callee
 # holds it: `fn(bool, ..) -> Result[C, List[u8]]`, where `C` is the call's
@@ -362,7 +366,7 @@ pub fn finish_crossings(ck: &mut Ck) -> Result[void, Declined]:
     if x.params.is_empty():
         return .Ok(())
     let mut codes: Map[u32, u32] = {}
-    for (l, marker) in &x.params.clone():
+    for (l, marker) in x.params.clone():
         if ck.b.body.local_flags[usize(l)] & L_CAPTURED != 0:
             return .Err("crossing-closure-not-literal: capture of a crossing parameter")
         f := ck.b.body.local_ty[usize(l)]
@@ -423,9 +427,12 @@ pub fn mark_once(ck: &mut Ck) -> List[(usize, u32)]:
         return was
     for i in 0..ck.b.body.len():
         at := ck.b.body.a[i]
+        if ck.b.body.tags[i] == READ:
+            ck.m.u.work += 1
         if (
             ck.b.body.tags[i] == READ
-            && ck.crossings.params.iter().any(fn(p): at == p._0 | BARE_LOCAL)
+            && at & BARE_LOCAL != 0
+            && ck.crossings.params.contains_key(&(at & ~BARE_LOCAL))
         ):
             was.push((i, ck.b.body.b[i]))
             ck.b.body.b[i] = READ_MOVE
@@ -451,7 +458,7 @@ pub fn crossing_modes(ck: &mut Ck) -> Result[List[u8?], Declined]:
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.with_std
+    use pkg.check.alone.{with_std, with_std_counted}
 
     fn head() -> string:
         """use std.collections.list.List
@@ -576,6 +583,23 @@ fn plain(code: fn() -> i32) -> i32:
                 ),
             ],
         )
+
+    it("looks a crossing parameter up once a use, however many there are"):
+        # `n` crossing parameters, at most 32, each called once, and a call that gives
+        # each its literal.
+        work := fn(n: usize) -> usize:
+            params := [for k in 0..n => "c$k: fn() -> i32 + Send"].join(", ")
+            calls := [for k in 0..n => "    _ := c${k}()\n"].join("")
+            literals := [for _ in 0..n => "fn() -> i32: 1"].join(", ")
+            let (bodies, steps) = with_std_counted(
+                "${head()}fn f($params) -> void:\n${calls}    pass\n\nfn g() -> void:\n    f($literals)\n",
+                "app",
+            )
+            for name in ["app/f 0", "app/g 0"]:
+                text := bodies[&name]
+                assert(text.starts_with("reencode"), reason="$name: $text")
+            steps
+        assert_equal(work(32) - work(22), work(22) - work(12))
 
     it("owes each capture's marker, and moves what does not copy"):
         all_say(
