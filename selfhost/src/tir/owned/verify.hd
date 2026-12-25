@@ -3,8 +3,11 @@
 ## body, 10 and 23 to 25.
 use std.ops.FnMut
 use pkg.own.cx.OwnCx
+use pkg.own.frame_lends.reference_uses
 use pkg.tir.body.{Body, CHECKED, ELABORATED}
+use pkg.tir.owned.alias.aliases
 use pkg.tir.owned.balance.balance
+use pkg.tir.owned.emptied.emptied
 use pkg.tir.owned.raw_owners.raw_owners
 use pkg.tir.owned.rows.{closed, decided, lowered, wrappers}
 use pkg.tir.topo.topology
@@ -57,6 +60,10 @@ pub fn each_rule(
     let mut errs: List[VerifyError] = []
     raw_owners(b, &topo, cx, &mut errs)
     found("raw_owners", errs)
+    al := aliases(b, cx, reference_uses(b, cx).escaping)
+    let mut errs: List[VerifyError] = []
+    _ := emptied(b, &topo, cx, &al, &mut errs)
+    found("emptied", errs)
     let mut errs: List[VerifyError] = []
     balance(b, &topo, cx, &mut errs)
     found("balance", errs)

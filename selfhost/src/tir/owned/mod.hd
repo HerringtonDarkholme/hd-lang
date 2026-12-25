@@ -1,2 +1,13 @@
 ## The verifier of a body after the ownership passes: `hd_tir::ir::owned`.
-pub use self.{balance, balance_cases, locals, raw_cases, raw_owners, rows, rows_cases, verify}
+pub use self.{
+    alias,
+    balance,
+    balance_cases,
+    emptied,
+    locals,
+    raw_cases,
+    raw_owners,
+    rows,
+    rows_cases,
+    verify,
+}

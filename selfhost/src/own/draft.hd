@@ -5,7 +5,7 @@ use pkg.own.cx.OwnCx
 use pkg.own.test_cx.TestCx
 use pkg.tir.body.{BARE_LOCAL, Body, CAP_COPY, L_PARAM, Place, Proj, READ_COPY}
 use pkg.tir.builder.{TirBuilder, builder}
-use pkg.tir.tag.{AWAIT, BREAK, CLOSURE, DROP, IF, PROVIDER_GET, READ, REF, SCOPE}
+use pkg.tir.tag.{AWAIT, BREAK, CLOSURE, DROP, IF, PROVIDER_GET, READ, REF, SCOPE, STORE}
 use pkg.types.intern.NONE
 use pkg.types.pool.{BOOL, NEVER, STRING, VOID}
 
@@ -106,6 +106,16 @@ impl Draft:
     pub fn of(&mut self, v: u32, proj: List[Proj], mode: u32, ty: u32) -> u32:
         at := self.b.place(&Place { root: .Value(v), proj })
         self.b.emit(READ, at, mode, ty, 1)
+
+    ## Stores `v` at a part of local `l`.
+    pub fn put(&mut self, l: u32, proj: List[Proj], v: u32) -> void:
+        at := self.b.place(&Place { root: .Local(l), proj })
+        _ := self.b.emit(STORE, at, v, NOTHING, 1)
+
+    ## Stores `v` at a part of what value `at` refers to.
+    pub fn put_at(&mut self, at: u32, proj: List[Proj], v: u32) -> void:
+        w := self.b.place(&Place { root: .Value(at), proj })
+        _ := self.b.emit(STORE, w, v, NOTHING, 1)
 
     ## Drops the part of local `l`, or of value `v`, at fields `path`.
     pub fn drop_part(&mut self, l: u32, path: &List[u32]) -> u32:
