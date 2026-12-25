@@ -253,6 +253,54 @@ impl Remap:
 pub fn take_body(f: &mut Func) -> List[Ins]:
     replace(&mut f.body, [])
 
+## A body written again from ranges of itself and new instructions, in order.
+pub struct Edit:
+    pub body: List[Ins]
+    out: List[Ins]
+    origins: Remap
+    # The first instruction not yet copied or skipped.
+    at: usize = 0
+
+## Takes `f`'s body out to edit it, with room for `extra` more instructions.
+pub fn edit(f: &mut Func, extra: usize) -> Edit:
+    origins := remap(f)
+    body := take_body(f)
+    Edit { out: List::with_capacity(body.len() + extra), body, origins }
+
+impl Edit:
+    ## Copies the instructions up to `to`.
+    pub fn upto(&mut self, to: usize) -> void:
+        self.range(self.at, to)
+        self.at = to
+
+    ## Copies `from..to`, wherever the edit stands.
+    pub fn range(&mut self, from: usize, to: usize) -> void:
+        for k in from..to:
+            self.out.push(self.body[k])
+        self.origins.copy(from, to)
+
+    ## Leaves out the instructions up to `to`.
+    pub fn skip(&mut self, to: usize) -> void:
+        self.at = to
+
+    ## Appends `code`, with the origin of `from..to`.
+    pub fn put(&mut self, code: &List[Ins], from: usize, to: usize) -> void:
+        for i in code:
+            self.out.push(*i)
+        self.origins.merged(from, to, code.len())
+
+    ## Appends `code` with origin `origin`.
+    pub fn place(&mut self, code: &List[Ins], origin: u32?) -> void:
+        for i in code:
+            self.out.push(*i)
+        self.origins.repeat(origin, code.len())
+
+    ## Copies the rest and gives the body back to `f`.
+    pub fn finish(mut self, f: &mut Func) -> void:
+        self.upto(self.body.len())
+        f.body = self.out
+        self.origins.finish(f)
+
 ## Leaves out of `f` each instruction that `gone` marks.
 pub fn drop_rows(f: &mut Func, gone: &List[bool]) -> void:
     body := take_body(f)
