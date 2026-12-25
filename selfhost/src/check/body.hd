@@ -3813,7 +3813,10 @@ impl Ck:
     pub fn at_owner(&mut self, c: &Member, t: u32) -> u32:
         match c.through:
             .Some(by) =>
-                self.names.pool.subst_trait_params(t, c.owner, .Some(by.self_ty), &c.owner_args)
+                pool := &mut self.names.pool
+                at := pool.subst_trait_params(t, c.owner, .Some(by.self_ty), &c.owner_args)
+                # `Self::Out` leaves the trait's arguments to the call.
+                pool.with_assoc_args(at, c.owner, pool.list(&c.owner_args))
             .None =>
                 if c.owner_args.is_empty():
                     return t

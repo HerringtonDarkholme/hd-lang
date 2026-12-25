@@ -17,9 +17,9 @@ use pkg.tir.wire.write_body
 let STD: List[(string, string)] = [
     (
         "std.core",
-        "use std.meta.Structure\n\npub trait Copy: pass\n\npub trait Clone:\n    fn clone(&self) -> Self\n\nimpl[T] Clone for T by Structure:\n    fn clone(&self) -> T: panic(\"\")\n\npub trait Eq: pass\n\npub trait Hash: pass\n",
+        "use std.meta.Structure\n\npub trait Copy\n\npub trait Clone:\n    fn clone(&self) -> Self\n\nimpl[T] Clone for T by Structure:\n    fn clone(&self) -> T: panic(\"\")\n\npub trait Eq\n\npub trait Hash\n",
     ),
-    ("std.num", "pub trait Num: pass\n"),
+    ("std.num", "pub trait Num\n"),
     ("std.option", "pub struct Home: pass\n"),
     ("std.text", "pub struct Home: pass\n"),
     (
@@ -130,6 +130,8 @@ pub fn checked_after(others: List[(string, string)], source: string) -> (List[Ch
     let mut answers = Answers {}
     for (path, text) in [others..., ("app", source)]:
         src := box(Src::new(mods.len(), text.bytes().collect()))
+        # A broken item only poisons its names, without a diagnostic.
+        assert(src.broken.is_empty(), reason="syntax error in `$path`: $text")
         roots := UseRoots { pkg: "app", base: "app", floor: "app" }
         mods.push(ModIn { path, with_tests: false, src, roots })
         answers.unit[path] = "app"
