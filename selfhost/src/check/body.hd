@@ -81,7 +81,7 @@ use pkg.check.suspend.{
 use pkg.check.vararg.vararg
 use pkg.check.useful.{MATCH_WORK, usefulness}
 use pkg.resolve.locals.Locals
-use pkg.resolve.lower.ty as lower_ty
+use pkg.resolve.lower.{fill_type_args, ty as lower_ty}
 use pkg.resolve.heads.{
     ENUM as ENUM_HEAD,
     FN as FN_HEAD,
@@ -670,11 +670,11 @@ pub struct Joined:
     pub value: u32
     pub syn: u32
 
-# Whether every parameter of `gs` takes a type: none is a lifetime, a row
-# or a constant.
+# Whether no parameter of `gs` is a row or a constant. A lifetime is a
+# parameter that every use gives one argument.
 pub fn plain(gs: &List[Generic]) -> bool:
     for g in gs:
-        if g.lifetime || g.row || g.const_type.is_some():
+        if g.row || g.const_type.is_some():
             return false
     true
 
@@ -1504,7 +1504,7 @@ impl Ck:
                     match self.m.u.generics_of(def):
                         .Some(gs) =>
                             if !plain(&*gs):
-                                return .Err("lifetime, row or constant parameter")
+                                return .Err("row or constant parameter")
                             if gs.iter().any(fn(g): !g.bounds.is_empty()):
                                 self.owe(&*gs, def, &self.names.pool.list_items(args))
                         .None => pass
@@ -1970,8 +1970,10 @@ impl Ck:
             return .Err("alias")
         if !lifetimes.is_empty():
             return .Err("alias of a lifetime")
-        vars := self.type_args(&item.generics, item.def, written)?
-        .Ok(self.names.pool.subst_owner(body, item.def, &vars))
+        # Every alias's parameters have one owner.
+        owner := self.names.known.alias_params
+        vars := self.type_args(&item.generics, owner, written)?
+        .Ok(self.names.pool.subst_owner(body, owner, &vars))
 
     # An argument for each parameter of a type's `gs`: those written, then
     # new variables (`Ck::ctor_args`).
@@ -1981,9 +1983,10 @@ impl Ck:
         def: u32,
         written: &List[u32],
     ) -> Result[List[u32], Declined]:
-        if gs.iter().any(fn(g): g.default.is_some()):
-            return .Err("default type argument")
-        self.fresh_vars(gs, def, written)
+        # An omitted argument takes its default with the earlier ones in it
+        # (`types.generic.default.written`).
+        filled := fill_type_args(self.names, def, gs, written)
+        self.fresh_vars(gs, def, &filled)
 
     # An argument for each parameter `gs` of `def`: those written, then new
     # variables. The body owes their bounds.
@@ -1994,11 +1997,8 @@ impl Ck:
         written: &List[u32],
     ) -> Result[List[u32], Declined]:
         rows := gs.iter().any(fn(g): g.row)
-        if (
-            gs.iter().any(fn(g): g.lifetime || g.const_type.is_some())
-            || (rows && !written.is_empty())
-        ):
-            return .Err("lifetime, row or constant parameter")
+        if gs.iter().any(fn(g): g.const_type.is_some()) || (rows && !written.is_empty()):
+            return .Err("row or constant parameter")
         if written.len() > gs.len():
             return .Err("too many type arguments")
         # Nothing names the parameter of an `impl Trait`
@@ -2007,7 +2007,12 @@ impl Ck:
             return .Err("type arguments beside an anonymous parameter")
         let mut out = written.clone()
         while out.len() < gs.len():
-            out.push(self.infer.fresh(&mut self.names.pool, GENERAL))
+            # A lifetime takes its one argument (`ref.lifetime.struct`).
+            t := if gs[out.len()].lifetime:
+                self.names.pool.reference(VOID, false, false)
+            else:
+                self.infer.fresh(&mut self.names.pool, GENERAL)
+            out.push(t)
         self.owe(gs, def, &out)
         .Ok(out)
 
@@ -2693,7 +2698,7 @@ impl Ck:
         let .Enum(_, variants, _) = &item.data else:
             return .Err("variant of no enum")
         if !plain(&item.generics):
-            return .Err("lifetime, row or constant parameter")
+            return .Err("row or constant parameter")
         sym := self.sym(name)
         for k in 0..variants.len():
             if variants[k].name != sym:

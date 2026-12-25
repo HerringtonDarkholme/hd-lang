@@ -223,15 +223,19 @@ fn dependency_map(ck: &mut Ck, types: &List[u32], ret: u32, expected: u32) -> Re
     params := [for t in types => ck.infer.resolve(&mut ck.names.pool, *t)]
     result := ck.infer.resolve(&mut ck.names.pool, ret)
     pool := &mut ck.names.pool
-    if pool.ref_slots(result) != 0:
-        return .Err("closure that returns a local reference")
+    outputs := usize(pool.ref_slots(result))
     let inputs: usize = 0
     for t in &params:
         inputs += usize(pool.ref_slots(*t))
     match pool.deps_of(expected):
-        .Some((ins, outs)) if ins.len() == inputs && outs.is_empty() => return .Ok(expected)
+        .Some((ins, outs)) if ins.len() == inputs && outs.len() == outputs => return .Ok(expected)
         _ => pass
-    .Ok(pool.fn_deps_written(&params, result, &[]))
+    deps := pool.fn_deps_written(&params, result, &[])
+    match pool.deps_of(deps):
+        .Some((_, outs)) if outs.contains(&0) =>
+            return .Err("closure result with no source for its reference")
+        _ => pass
+    .Ok(deps)
 
 # A capture that holds a local reference, or may in an instance, needs the
 # rules of a closure's lifetime (`Ck::local_ref_captures`).
