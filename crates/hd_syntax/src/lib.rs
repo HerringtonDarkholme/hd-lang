@@ -30,7 +30,7 @@ pub fn normalize_nfc(text: &str) -> String {
     {
         NFC_NORMALIZER.with(|hook| {
             hook.get()
-                .expect("install the web NFC normalizer before lexing")(text)
+                .expect("install the web NFC normalizer before compiling")(text)
         })
     }
     #[cfg(not(target_arch = "wasm32"))]
@@ -66,7 +66,7 @@ thread_local! {
     static NFC_NORMALIZER: std::cell::Cell<Option<NfcNormalizer>> = const { std::cell::Cell::new(None) };
 }
 
-/// Installs this worker's normalizer before it lexes any source.
+/// Installs this worker's normalizer before it reads any module path.
 #[cfg(target_arch = "wasm32")]
 pub fn set_nfc_normalizer(normalize: NfcNormalizer) {
     NFC_NORMALIZER.with(|hook| hook.set(Some(normalize)));
