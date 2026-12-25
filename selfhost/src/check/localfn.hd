@@ -14,11 +14,13 @@
 ## Cost: that of its closures, one visit a node, and for a use of a generic
 ## one a step for each of its captures. Each default names every
 ## parameter of the list, at most the language's limit of them.
+use std.collections.Set
 use pkg.check.args.{Formals, arguments}
 use pkg.check.binds.{default_of, fill_defaults}
 use pkg.check.consts.settle as settle_constants
 use pkg.check.body.{Ck, Declined, Member, Value}
 use pkg.check.closures.{Parts, call_with, closure_value, name_type}
+use pkg.check.needs.solve_pending
 use pkg.check.report.report
 use pkg.check.unsolved.open_name
 use pkg.check.naming.{check_bindable, check_unbound}
@@ -39,10 +41,10 @@ use pkg.syntax.kind.{
     REQUIREMENT_ROW,
 }
 use pkg.syntax.token.{BANG, LIFETIME}
-use pkg.tir.body.{KIND_FN, L_READ, L_VIEW, S_GENERIC}
+use pkg.tir.body.{KIND_FN, L_READ, L_VIEW, S_GENERIC, word}
 use pkg.tir.tag.{CALL_VALUE, CLOSURE}
 use pkg.types.intern.NONE
-use pkg.types.pool.{EMPTY_ROW, POISON, VOID}
+use pkg.types.pool.{EMPTY_ROW, POISON, Pool, TyMap, VOID}
 use pkg.types.unify.GENERAL
 
 ## The parameters of a local function as its calls see them (`LocalForm`).
@@ -125,6 +127,44 @@ pub struct Template:
     ## Whether its own body uses it.
     pub used: bool = false
 
+## A use of a generic local function while the body of one is open: the
+## function's sub-body, and each closure open around the use, with the number
+## of its first own local, the local of its name and how many locals it had
+## captured before.
+pub struct OwnUse:
+    pub of: u32
+    pub crossed: List[(u32, u32, u32, usize)]
+
+## The types with the captures `of` gives for the closures of `item` in place
+## of those they were made with.
+pub struct LateCaptures['a]:
+    pub item: u32
+    pub of: &'a mut Map[u32, u32]
+    pub memo: Map[u32, u32]
+
+impl['a] TyMap for LateCaptures['a]:
+    fn ty(&mut self, pool: &mut Pool, t: u32) -> u32:
+        if !pool.has_fn(t):
+            return t
+        match self.memo.get(&t):
+            .Some(done) => return *done
+            .None => pass
+        made := match pool.get(t):
+            .Closure(item, sub, args, sig, _, writes) if (
+                item == self.item
+                && self.of.contains_key(&sub)
+            ) =>
+                pool.intern_ty(&.Closure(item, sub, args, sig, self.of[&sub], writes))
+            _ => pool.map_children(t, self)
+        self.memo[t] = made
+        made
+
+    fn row(&mut self, _pool: &mut Pool, r: u32) -> u32:
+        r
+
+    fn keeps_deps(&self) -> bool:
+        true
+
 ## The statement `fn name(params) -> R: body` at `n`.
 pub fn local_fn(ck: &mut Ck, n: usize) -> Result[void, Declined]:
     let .Some(at) = ck.src.name(n) else:
@@ -193,6 +233,8 @@ pub fn local_fn(ck: &mut Ck, n: usize) -> Result[void, Declined]:
     }
     let ((r, sig), l) = closure_value(ck, n, .None, &parts)?
     ck.b.body.local_ty[usize(l)] = sig
+    if parts.generic.is_some():
+        solve_pending(ck, sig)
     match ck.templates.get_mut(&l):
         .Some(made) =>
             made.ty = sig
@@ -295,8 +337,8 @@ fn type_params(
     ck.ranges.push((first, first + gs.len()))
     .Ok((gs, first))
 
-# How many type parameters the body's item declares.
-fn own_count(ck: &Ck) -> usize:
+## How many type parameters the body's item declares.
+pub fn own_count(ck: &Ck) -> usize:
     let .Some(item) = ck.m.u.item(ck.b.body.item) else:
         return 0
     match &item.data:
@@ -371,13 +413,23 @@ fn instance(ck: &mut Ck, l: u32, vars: &List[u32], n: usize) -> Result[Value, De
             # What its body joins to may name its own type parameters.
             if ck.names.pool.has_infer(of):
                 return .Err("recursive use of a generic function whose result is open")
-            if ck.subs[ck.subs.len() - 1].mark.sub != made.sub:
-                return .Err("recursive use inside a closure")
             match ck.templates.get_mut(&l):
                 .Some(t) => t.used = true
                 .None => pass
+    # What it captures is known once the bodies around it end.
+    if ck.templates.values().any(fn(t): t.caps.is_none()):
+        crossed := [for s in &ck.subs => (
+            s.mark.sub,
+            s.base,
+            s.own,
+            ck.b.open_captures(&s.mark).len(),
+        )]
+        ck.own_uses.push(OwnUse { of: made.sub, crossed })
     whole := numbered(ck, &made, vars)
-    ty := ck.names.pool.subst_owner(of, ck.b.body.item, &whole)
+    item := ck.b.body.item
+    ty := ck.m.pending.put(&mut ck.names.pool, of, fn(owner: u32, index: u16) -> u32?:
+        if owner == item: whole.get(usize(index)) else: .None
+    )
     record := ck.b.record(&[0, 0, u32(made.first), ck.names.pool.list(vars)])
     .Ok((ck.b.emit(CLOSURE, made.sub, record, ty, ck.syn(n)), ty))
 
@@ -412,6 +464,60 @@ pub fn call_instance(
             known.want = want
         .None => pass
     call_with(ck, f, form, args, n)
+
+## A closure in the body of a generic local function that uses the function
+## captures what the function does (`fn.local.capture-rules`), which is known
+## once the function's body ends: gives each closure those captures, where
+## they would have stood (`LocalRows::solve_captures`, `Ck::capture_late`). A
+## worklist over the uses, since a function may use one around it. Cost: one
+## step for each capture of a function and each closure around a use of it.
+pub fn capture_late(ck: &mut Ck) -> Result[void, Declined]:
+    if ck.own_uses.is_empty():
+        return .Ok(())
+    let mut at: Map[u32, usize] = {}
+    let mut held: Set[(u32, u32)] = Set::new()
+    let mut work: List[(u32, u32)] = []
+    for i in 0..ck.b.body.len():
+        if ck.b.body.tags[i] == CLOSURE && !ck.b.body.is_instantiation(i):
+            sub := ck.b.body.a[i]
+            at[sub] = i
+            for l in ck.b.body.captures(i):
+                _ := held.insert((sub, l))
+                work.push((sub, l))
+    let mut uses: Map[u32, List[usize]] = {}
+    for k in 0..ck.own_uses.len():
+        uses.get_or_insert(ck.own_uses[k].of, []).push(k)
+    # For each closure, what it captures late and how many it had by then.
+    let mut late: Map[u32, List[(usize, usize, u32)]] = {}
+    while true:
+        let .Some((of, l)) = work.pop() else:
+            break
+        for k in uses.get(&of).map(fn(ks): ks.clone()).unwrap_or([]):
+            for (sub, base, own, had) in &ck.own_uses[k].crossed:
+                if (l < base || l == own) && held.insert((sub, l)):
+                    late.get_or_insert(sub, []).push((had, k, l))
+                    work.push((sub, l))
+    for (sub, more) in &mut late:
+        i := at[sub]
+        if ck.crossings.closures.iter().any(fn(c): c._0 == word(i)):
+            return .Err("late capture of a crossing closure")
+        more.sort()
+        let mut caps: List[u32] = []
+        next := box(0usize)
+        had := ck.b.body.captures(i)
+        for k in 0..had.len() + 1:
+            while *next < more.len() && more[*next]._0 <= k:
+                caps.push(more[*next]._2)
+                *next += 1
+            if k < had.len():
+                caps.push(had[k])
+        types := [for l in &caps => ck.b.body.local_ty[usize(*l)]]
+        ck.late_captures[*sub] = ck.names.pool.list(&types)
+        record := usize(ck.b.body.b[i])
+        ck.b.body.extra[record + 1] = word(ck.b.body.cap_local.len())
+        ck.b.body.extra[record + 2] = word(caps.len())
+        ck.b.body.cap_local.extend(caps)
+    .Ok(())
 
 ## Ends the uses of generic local functions: each has the captures of the
 ## declaration's closure and solved type arguments
@@ -592,7 +698,7 @@ tests:
             ),
             (
                 "fn f() -> i32 \$ Log:\n    fn g(x: i32) -> i32:\n        if x == 0: \$.use(Log).log() else: g(x - 1)\n    g(1)\n",
-                "recursive closure whose row is inferred",
+                "taken",
             ),
             (
                 "fn f() -> i32 \$ Log:\n    fn g(x: i32) -> i32 \$ Log:\n        if x == 0: \$.use(Log).log() else: g(x - 1)\n    g(1)\n",
@@ -600,6 +706,56 @@ tests:
             ),
         ]:
             assert_equal(verdict("$head$body"), says, reason=body)
+
+    it("finds the least row of a local function that calls itself"):
+        head := "trait Log:\n    fn log(&self) -> i32\n\ntrait Other:\n    fn other(&self) -> i32\n\nstruct One:\n    n: i32\n\nimpl Log for One:\n    fn log(&self) -> i32:\n        self.n\n\n"
+        walk := "    fn walk(k: i32) -> i32:\n        if k == 0: return \$.use(Log).log()\n"
+        for (row, body, says) in [
+            (" \$ Log", "$walk        walk(k - 1)\n    walk(n)\n", ""),
+            ("", "$walk        walk(k - 1)\n    walk(n)\n", "missing-requirement"),
+            # Through a closure in it, whose row holds the function's.
+            (" \$ Log", "$walk        g := fn(): walk(k - 1)\n        g()\n    walk(n)\n", ""),
+            # A block that supplies the key takes it off the closure's row.
+            (
+                " \$ Log",
+                "$walk        let g: fn() -> i32 = fn():\n            \$.with(Log=One { n: 1 }):\n                walk(k - 1)\n        g()\n    walk(n)\n",
+                "",
+            ),
+            # What waits for the row is judged once it is known.
+            (
+                " \$ Log",
+                "$walk        let g: fn(i32) -> i32 = walk\n        g(k - 1)\n    walk(n)\n",
+                "type-mismatch",
+            ),
+            (
+                " \$ Log",
+                "$walk        g := fn() -> i32 \$ Other: walk(k - 1)\n        1\n    walk(n)\n",
+                "missing-requirement",
+            ),
+            (
+                " \$ Log",
+                "$walk        h := Option.Some(walk)\n        let g: Option[fn(i32) -> i32] = h\n        1\n    walk(n)\n",
+                "type-mismatch",
+            ),
+            (
+                " \$ Log",
+                "$walk        h := Option.Some(walk)\n        let g: Option[fn(i32) -> i32 \$ Log] = h\n        1\n    walk(n)\n",
+                "",
+            ),
+        ]:
+            source := "${head}pub fn f(n: i32) -> i32$row:\n$body"
+            assert_equal(verdict(source), if says == "": "taken" else: says, reason=body)
+
+    it("gives a closure in a generic local function what its use captures"):
+        for body in [
+            "        g := fn() -> i32: rec(n, n - 1)\n        g()\n",
+            "        g := fn() -> i32:\n            h := fn() -> i32: rec(true, n - 1)\n            h()\n        g()\n",
+            "        fn over[U](u: U) -> i32:\n            h := fn() -> i32: rec(false, n - 1)\n            h()\n        k := fn() -> i32: over(n)\n        k()\n",
+        ]:
+            says := verdict(
+                "fn f(k: i32) -> i32:\n    fn rec[T](x: T, n: i32) -> i32:\n        if n == 0: return k\n${body}    rec(1, 3)\n",
+            )
+            assert_equal(says, "taken", reason=body)
 
     it("checks a generic local function over its own type parameters"):
         for (body, says) in [

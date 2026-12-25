@@ -258,6 +258,11 @@ tests:
                     "type-mismatch",
                 ),
                 (
+                    "fn.opaque.occurrence",
+                    "${show}struct H[T]:\n    v: T\n    n: i32\n\nimpl Display for Maybe[i32]:\n    fn shown(&self) -> i32: 2\n\nfn m() -> Maybe[i32]: m()\n\nfn f(b: bool) -> H[impl Display]:\n    if b:\n        return H::[Maybe[i32]] { v: m(), n: 1 }\n    held := H::[Maybe[i32]] { v: m(), n: 2 }\n    H { ...held, v: m() }\n",
+                    "taken",
+                ),
+                (
                     "fn.opaque.occurrence-bound",
                     "${show}struct S:\n    n: i32\n\nfn f() -> impl Display:\n    S { n: 1 }\n",
                     "unsatisfied-trait-bound",

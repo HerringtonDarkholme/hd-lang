@@ -33,6 +33,17 @@ pub struct Edge:
     pub owner_args: u32 = EMPTY_LIST
     pub minus: u32 = EMPTY_ROW
 
+## The rows that must be the same for a value of the type `got` to be one of
+## `want` (`types.variance.function`): its node, and its place as an error
+## names it.
+@derive(Clone)
+pub struct Same:
+    pub rows: List[(u32, u32)]
+    pub got: u32
+    pub want: u32
+    pub node: u32
+    pub place: string
+
 ## What a body asks of rows not known while it was checked.
 @derive(Clone)
 pub struct Uses:
@@ -40,14 +51,17 @@ pub struct Uses:
     pub used: RowData = RowData { keys: [], params: [] }
     pub edges: List[Edge] = []
     ## The calls below a written row, which must entail the callee's: that
-    ## row and the call's node.
-    pub waits: List[(Edge, u32, u32)] = []
+    ## row, the call's node, and whether the row is a closure's.
+    pub waits: List[(Edge, u32, u32, bool)] = []
     ## The calls in a default, which must need nothing: the default's node and
     ## the call's.
     pub defaults: List[(Edge, u32, u32)] = []
     ## The values that go where a row is expected which must entail theirs:
-    ## that row, the value's node, and its place as an error names it.
-    pub fits: List[(Edge, u32, u32, string)] = []
+    ## that row after their own, the value's node, and its place as an error
+    ## names it. Either row may hold rows that are not known yet.
+    pub fits: List[(u32, u32, u32, string)] = []
+    ## The values with a type inside which rows must be the same.
+    pub same: List[Same] = []
     ## The body's function in the source.
     pub node: u32 = NONE
 

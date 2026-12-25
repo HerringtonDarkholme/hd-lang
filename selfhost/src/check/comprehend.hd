@@ -8,10 +8,9 @@
 ##
 ## Cost: one visit a node, as the loops it stands for.
 use pkg.check.apart.apart
-use pkg.check.report.{no_common_type, spoiled, wrong_value}
-use pkg.check.bounds.CHOICE_IMPL
-use pkg.check.body.{Ck, Declined, Spot, Value}
-use pkg.check.closures.union_rows
+use pkg.check.report.{mismatch, no_common_type, spoiled, wrong_value}
+use pkg.check.bounds.{CHOICE_IMPL, Head}
+use pkg.check.body.{Ck, Declined, Joined, Spot, Value}
 use pkg.check.goals.{choose, judge, meet_all, trait_call}
 use pkg.check.iterate.iterate
 use pkg.check.lends.Lent
@@ -144,20 +143,13 @@ pub fn spread_operand(ck: &mut Ck, e: usize, elem: u32, list: u32) -> Result[Spr
         # It contributes its item type (`expr.list.spread.inferred`).
         if ck.is_open(item):
             return .Err("no common type")
-        if ck.unjoined.contains(&elem) || spoiled(ck, item):
-            return .Ok(Spread { value, ty: POISON, item: POISON, at: e })
-        if ck.infer.unify(&mut ck.names.pool, elem, item).is_some():
-            # Either may convert to the other (`types.lct.conversions`).
-            if !apart(ck, item, elem) || !apart(ck, elem, item):
-                return .Err("no common type")
-            no_common_type(ck, item, elem, e)?
-            _ := ck.unjoined.insert(elem)
-            return .Ok(Spread { value, ty: POISON, item: POISON, at: e })
-        # Functions of other rows give the list the union of them.
-        a := ck.infer.resolve(&mut ck.names.pool, item)
-        b := ck.infer.resolve(&mut ck.names.pool, elem)
-        if a != b && ck.names.pool.has_fn(a):
-            union_rows(ck, elem, (a, b))?
+        match ck.join_type(item, elem, e)?:
+            .Known if !spoiled(ck, item) => pass
+            .Joins =>
+                syn := ck.syn(e)
+                for values in ck.joins.get_mut(&elem):
+                    values.push(Joined { ty: item, slot: NONE, value: NONE, syn })
+            _ => return .Ok(Spread { value, ty: POISON, item: POISON, at: e })
     .Ok(Spread { value, ty, item, at: e })
 
 # How the type `t` is built from a literal, where it is (`expr.list.builder`,
@@ -175,21 +167,23 @@ fn builds(
     match judge(ck, goal)?:
         .Fails(leaf, _) if leaf == goal => return .Ok(.None)
         .Fails(_, _) => pass
-        _ => return .Ok(.Some((targs, choose(ck, goal)?)))
+        _ =>
+            choice := choose(ck, goal)?
+            if choice._0 == CHOICE_IMPL && !ck.opened.slots.is_empty():
+                # The proof gives what a hidden type of the result is so far,
+                # and an item has to be of that one (`fn.opaque.occurrence`).
+                heads := ck.m.bounds.heads(goal).ok_or("literal builder of a trait value")?
+                own := [for _ in &targs => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
+                for h in &heads:
+                    if h.def == choice._1 && matched(ck, h, t, &own).is_some():
+                        return .Ok(.Some((own, choice)))
+            return .Ok(.Some((targs, choice)))
     heads := ck.m.bounds.heads(goal).ok_or("literal builder of a trait value")?
     let mut met: List[(u32, List[u32])] = []
     for h in &heads:
-        vars := [for _ in 0..h.params => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
-        of := ck.names.pool.subst_owner(h.self_ty, h.def, &vars)
-        mark := ck.infer.snapshot()
-        if ck.infer.unify(&mut ck.names.pool, of, t).is_none():
-            let mut pairs: List[(u32, u32)] = []
-            for (k, a) in ck.names.pool.list_items(h.args).into_iter().enumerate():
-                pairs.push((targs[k], ck.names.pool.subst_owner(a, h.def, &vars)))
-            if meet_all(ck, &pairs):
-                met.push((h.def, vars))
-                continue
-        ck.infer.rollback(mark)
+        match matched(ck, h, t, &targs):
+            .Some(vars) => met.push((h.def, vars))
+            .None => pass
     let .Some((def, vars)) = met.pop() else:
         return .Ok(.None)
     if !met.is_empty():
@@ -202,6 +196,22 @@ fn builds(
     for k in from..ck.owed.len():
         ck.owed[k].why = .Written
     .Ok(.Some((targs, (CHOICE_IMPL, def))))
+
+# The arguments of the implementation `h` for the type `t`, where it gives the
+# trait's `targs`, which it solves; `.None`, with nothing solved, for one that
+# does not fit.
+fn matched(ck: &mut Ck, h: &Head, t: u32, targs: &List[u32]) -> List[u32]?:
+    vars := [for _ in 0..h.params => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
+    of := ck.names.pool.subst_owner(h.self_ty, h.def, &vars)
+    mark := ck.infer.snapshot()
+    if ck.infer.unify(&mut ck.names.pool, of, t).is_none():
+        let mut pairs: List[(u32, u32)] = []
+        for (k, a) in ck.names.pool.list_items(h.args).into_iter().enumerate():
+            pairs.push((targs[k], ck.names.pool.subst_owner(a, h.def, &vars)))
+        if meet_all(ck, &pairs):
+            return .Some(vars)
+    ck.infer.rollback(mark)
+    .None
 
 ## What the literal or comprehension `n` builds where a `want` is expected
 ## (`Ck::literal_target`): the expected type, or what its optional holds, if
@@ -347,9 +357,21 @@ tests:
             ("_x := [1, xs...]", "taken"),
             ("_x := [1, k...]", "type-mismatch"),
             ("_x := [true, xs...]", "no-common-type"),
+            # types.lct.optional
+            ("_x := [none, xs...]", "taken"),
+            ("_x := [xs..., none]", "taken"),
+            ("_x := [xs..., 1, none, xs...]", "taken"),
+            ("_x := [xs..., deep]", "no-common-type"),
             # types.lct.no-common
             ("_x := [if b: 1 else: true]", "no-common-type"),
             ("_x := [1, true]", "no-common-type"),
         ]:
-            source := "use std.collections.List\n\nfn f(k: i32, b: bool, xs: List[i32]) -> void:\n    $body\n"
+            source := "use std.collections.List\n\nfn f(k: i32, b: bool, xs: List[i32], none: Option[i32], deep: Option[Option[i32]]) -> void:\n    $body\n"
             assert_equal(verdict_with_lists(source), says, reason=body)
+
+    it("gives an item of a hidden type's own literal that one type"):
+        # fn.opaque.occurrence-no-join
+        head := "use std.iter.FromListLiteral\n\ntrait Shown:\n    fn shown(&self) -> i32\n\nimpl Shown for i32:\n    fn shown(&self) -> i32: 1\n\nimpl Shown for Option[i32]:\n    fn shown(&self) -> i32: 2\n\nstruct Bucket[T]:\n    value: Option[T]\n\nimpl[T] FromListLiteral[T] for Bucket[T]:\n    fn literal_with_capacity(capacity: usize) -> Bucket[T]:\n        Bucket { value: .None }\n    fn literal_push(&mut self, item: T) -> void:\n        self.value = .Some(item)\n\n"
+        for (first, says) in [("+1", "taken"), (".Some(+1)", "type-mismatch")]:
+            source := "${head}fn f(b: bool) -> Bucket[impl Shown]:\n    if b:\n        return [$first]\n    [+2]\n"
+            assert_equal(verdict_with_lists(source), says, reason=first)

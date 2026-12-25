@@ -9,6 +9,7 @@
 use std.collections.Set
 use std.mem.replace
 use pkg.check.binds.fills_from
+use pkg.check.closures.adapt_body
 use pkg.check.body.{
     ABSENT,
     Checked,
@@ -37,6 +38,7 @@ use pkg.check.report.{
     mismatch,
     no_conversion,
     position,
+    unlike,
     report,
     shown,
     shown_pair,
@@ -50,8 +52,8 @@ use pkg.check.collide.can_coincide
 use pkg.check.misuse.no_method
 use pkg.check.providers.give_providers
 use pkg.check.rows.keys.RowKeys
-use pkg.check.rows.pending.{argument, found as pending_rows, put_row}
-use pkg.check.rows.solve.{Edge, Uses, at_args, both, least_rows, through}
+use pkg.check.rows.pending.{argument, found as pending_rows, is_local, put_row, waits}
+use pkg.check.rows.solve.{Edge, MAX_KEY_DEPTH, Uses, at_args, both, key_depth, least_rows, through}
 use pkg.resolve.assoc.with_super_bindings
 use pkg.resolve.diag.Diags
 use pkg.resolve.heads.{Head, IMPL as IMPL_HEAD, body_nodes}
@@ -322,6 +324,33 @@ fn open_key(ck: &Ck, k: u32, known: &List[u32]) -> bool:
     pool := &ck.names.pool
     k == POISON || pool.has_infer(k) || known.any(fn(h): *h == POISON || pool.has_infer(*h))
 
+## The row `row` as solved so far, with that of each local function whose body
+## has ended.
+pub fn known_row(ck: &mut Ck, row: u32) -> u32:
+    let at = ck.infer.resolve_row(&mut ck.names.pool, row)
+    while true:
+        let mut out = ck.names.pool.row_data(at)
+        if !waits(&out.params):
+            break
+        let same = true
+        for p in replace(&mut out.params, []):
+            edge := ck.m.pending.edge(&p)
+            known := match &edge:
+                .Some(e) => ck.m.pending.local(e.callee)
+                .None => .None
+            match (edge, known):
+                (.Some(e), .Some(r)) =>
+                    seen := ck.m.pending.at_args(&mut ck.names.pool, &e, r)
+                    d := ck.names.pool.row_data(ck.m.keys.less(&mut *ck.m.u, seen, e.minus))
+                    out.keys.extend(d.keys)
+                    out.params.extend(d.params)
+                    same = false
+                _ => out.params.push(p)
+        if same:
+            break
+        at = ck.names.pool.row(&out)
+    at
+
 ## A function value of row `got0` goes where one of row `want0` is expected
 ## (`Ck::fit_row`): an open variable of the wanted row takes the least
 ## solution, and a row that is not a part of the wanted one does not fit
@@ -334,8 +363,8 @@ pub fn fit_row(
     n: usize,
     place: string? = .None,
 ) -> Result[bool, Declined]:
-    got := ck.infer.resolve_row(&mut ck.names.pool, got0)
-    want := ck.infer.resolve_row(&mut ck.names.pool, want0)
+    got := known_row(ck, got0)
+    want := known_row(ck, want0)
     if got == want:
         return .Ok(true)
     let (g, w) = (ck.names.pool.row_data(got), ck.names.pool.row_data(want))
@@ -345,6 +374,11 @@ pub fn fit_row(
         match ck.names.pool.get(*k):
             .Infer(_) => open.push(*k)
             _ => known.push(*k)
+    if open.is_empty() && (waits(&g.params) || waits(&w.params)):
+        # Whether it fits is known once those rows are.
+        what := place.unwrap_or_else(fn(): position(ck, n))
+        ck.uses.fits.push((got, want, ck.syn(n), what))
+        return .Ok(true)
     none := ck.names.pool.intern_ty(&.Row(EMPTY_ROW))
     let mut beyond: List[u32] = []
     for k in &g.keys:
@@ -359,14 +393,8 @@ pub fn fit_row(
             beyond.push(*k)
     let mut params: List[RowParam] = []
     for p in &g.params:
-        if w.params.contains(p):
-            continue
-        match ck.m.pending.edge(p):
-            .Some(e) if open.is_empty() =>
-                # Whether it fits is known once its row is.
-                what := place.unwrap_or_else(fn(): position(ck, n))
-                ck.uses.fits.push((e, want, ck.syn(n), what))
-            _ => params.push(p.clone())
+        if !w.params.contains(p):
+            params.push(p.clone())
     if open.is_empty():
         if beyond.is_empty() && params.is_empty():
             return .Ok(true)
@@ -520,11 +548,12 @@ fn open_needs(ck: &mut Ck, edge: Edge, n: usize) -> Result[void, Declined]:
         around := ck.names.pool.row(&minus)
         e.minus = both(&mut ck.names.pool, around, e.minus)
         # A closure's row is part of its type. The rows of the functions are
-        # known once a default is checked.
-        if k > 0 || f.default:
+        # known once a default is checked, and a local function's where its
+        # body ends.
+        if k > 0 || f.default || is_local(e.callee):
             match row_now(ck, e.callee):
                 .Some(row) =>
-                    seen := at_args(&mut ck.names.pool, &e, row)
+                    seen := ck.m.pending.at_args(&mut ck.names.pool, &e, row)
                     less := ck.m.keys.less(&mut *ck.m.u, seen, e.minus)
                     return check_row(ck, less, n)
                 .None => pass
@@ -538,7 +567,7 @@ fn open_needs(ck: &mut Ck, edge: Edge, n: usize) -> Result[void, Declined]:
         if ck.rows[k].kind != DECLARED:
             ck.uses.edges.push(e)
         else:
-            ck.uses.waits.push((e, ck.rows[k].row, ck.syn(n)))
+            ck.uses.waits.push((e, ck.rows[k].row, ck.syn(n), k > 0))
         return .Ok(())
     .Err("call without a row")
 
@@ -547,6 +576,8 @@ fn open_needs(ck: &mut Ck, edge: Edge, n: usize) -> Result[void, Declined]:
 ## of the rows found for the first time; one that is not found is not looked
 ## for again.
 pub fn row_now(ck: &mut Ck, def: u32) -> u32?:
+    if is_local(def):
+        return ck.m.pending.local(def)
     known := &mut *ck.m.known_rows
     match known.get(&def).copied():
         .Some(row) =>
@@ -581,6 +612,80 @@ pub fn row_now(ck: &mut Ck, def: u32) -> u32?:
         known[group[i]] = rows[i]
     known.get(&def).copied()
 
+## Ends the search for the row of the local function `callee`, whose body uses
+## `used` and whose own type parameters are `own`: the least row that holds
+## `used` and what its own calls need of it (`req.row.omitted.cycle`). A call
+## at `own` adds nothing, whatever the `$.with` blocks around it supply, and
+## the rows of the functions around it stay in it until those end. `.None`
+## where a key grows past the limit. Cost: that of a semi-naive worklist, one
+## step for each of its keys and each call at other arguments.
+pub fn close_row(ck: &mut Ck, callee: u32, own: u32, used: &RowData) -> u32?:
+    let mut calls: List[Edge] = []
+    let mut first = RowData { keys: used.keys.clone(), params: [] }
+    for p in &used.params:
+        match ck.m.pending.edge(p):
+            .Some(e) if e.callee == callee =>
+                let mut at = e
+                at.owner_args = resolved_list(ck, e.owner_args)
+                if at.owner_args != own:
+                    calls.push(at)
+            _ => first.params.push(p.clone())
+    let mut keys: Set[u32] = Set::new()
+    let mut params: Set[(u32, u16)] = Set::new()
+    let mut out = RowData { keys: [], params: [] }
+    let mut queue: List[(u32, bool)] = [(ck.names.pool.row(&first), false)]
+    while true:
+        let .Some((delta, crossed)) = queue.pop() else:
+            break
+        solved := ck.infer.resolve_row(&mut ck.names.pool, delta)
+        d := ck.names.pool.row_data(solved)
+        let mut fresh = RowData { keys: [], params: [] }
+        for k in d.keys:
+            if crossed && key_depth(&ck.names.pool, k) > MAX_KEY_DEPTH:
+                return .None
+            if keys.insert(k):
+                fresh.keys.push(k)
+        for p in d.params:
+            if params.insert((p.owner, p.index)):
+                fresh.params.push(p)
+        if fresh.keys.is_empty() && fresh.params.is_empty():
+            continue
+        row := ck.names.pool.row(&fresh)
+        for e in &calls:
+            seen := ck.m.pending.at_args(&mut ck.names.pool, e, row)
+            queue.push((ck.m.keys.less(&mut *ck.m.u, seen, e.minus), true))
+        out.keys.extend(fresh.keys)
+        out.params.extend(fresh.params)
+    row := ck.names.pool.row(&out)
+    ck.m.pending.close(callee, row)
+    .Some(row)
+
+## Solves what is known by now in the arguments of the pending rows that the
+## type `t` holds. A type is made anew for each solution, but such a row is
+## only a number in it, and one in the type of a generic local function has to
+## name that one's type parameters for a use to replace them. Cost: a visit to
+## each distinct part of `t` and of those arguments.
+pub fn solve_pending(ck: &mut Ck, t: u32) -> void:
+    let mut work = ck.m.pending.in_types(&mut ck.names.pool, &[t])
+    let mut seen: Set[usize] = Set::new()
+    while true:
+        let .Some(k) = work.pop() else:
+            break
+        if !seen.insert(k):
+            continue
+        let mut e = ck.m.pending.edges[k].clone()
+        e.args = resolved_list(ck, e.args)
+        e.owner_args = resolved_list(ck, e.owner_args)
+        e.minus = ck.infer.resolve_row(&mut ck.names.pool, e.minus)
+        work.extend(ck.m.pending.held(&mut ck.names.pool, &e))
+        ck.m.pending.edges[k] = e
+
+fn resolved_list(ck: &mut Ck, list: u32) -> u32:
+    let mut out: List[u32] = []
+    for t in ck.names.pool.list_items(list):
+        out.push(ck.infer.resolve(&mut ck.names.pool, t))
+    ck.names.pool.list(&out)
+
 ## What the body needs, once its types are solved: each call once.
 pub fn taken_uses(ck: &mut Ck) -> Result[Uses, Declined]:
     base := &mut ck.rows[0]
@@ -588,22 +693,32 @@ pub fn taken_uses(ck: &mut Ck) -> Result[Uses, Declined]:
         used: replace(&mut base.used, RowData { keys: [], params: [] }),
         node: if ck.top.is_some(): NONE else: word(ck.node)
     }
+    for (callee, row) in ck.m.pending.take_fresh():
+        solved := solved_row(ck, row)?
+        ck.m.pending.solve(callee, solved)
     let mut edges: Set[Edge] = Set::new()
     for e in replace(&mut ck.uses.edges, []):
         solved := solved_edge(ck, e)?
         if edges.insert(solved.clone()):
             out.edges.push(solved)
-    let mut waits: Set[(Edge, u32, u32)] = Set::new()
-    for (e, row, n) in replace(&mut ck.uses.waits, []):
-        solved := (solved_edge(ck, e)?, row, n)
+    let mut waits: Set[(Edge, u32, u32, bool)] = Set::new()
+    for (e, row, n, closure) in replace(&mut ck.uses.waits, []):
+        solved := (solved_edge(ck, e)?, row, n, closure)
         if waits.insert(solved.clone()):
             out.waits.push(solved)
     for (e, of, n) in replace(&mut ck.uses.defaults, []):
         out.defaults.push((solved_edge(ck, e)?, of, n))
-    for (e, row, n, place) in replace(&mut ck.uses.fits, []):
-        out.fits.push(
-            (solved_edge(ck, e)?, ck.infer.resolve_row(&mut ck.names.pool, row), n, place),
-        )
+    for (got, want, n, place) in replace(&mut ck.uses.fits, []):
+        out.fits.push((solved_row(ck, got)?, solved_row(ck, want)?, n, place))
+    for s in replace(&mut ck.uses.same, []):
+        let mut now = s.clone()
+        now.rows = []
+        for (a, b) in &s.rows:
+            x := solved_row(ck, a)?
+            now.rows.push((x, solved_row(ck, b)?))
+        now.got = ck.zonk(s.got)?
+        now.want = ck.zonk(s.want)?
+        out.same.push(now)
     while true:
         let .Some(k) = ck.m.pending.open.last() else:
             break
@@ -616,7 +731,15 @@ fn solved_edge(ck: &mut Ck, e: Edge) -> Result[Edge, Declined]:
     let mut out = e
     out.args = solved_list(ck, e.args)?
     out.owner_args = solved_list(ck, e.owner_args)?
+    out.minus = solved_row(ck, e.minus)?
     .Ok(out)
+
+fn solved_row(ck: &mut Ck, row: u32) -> Result[u32, Declined]:
+    t := ck.names.pool.intern_ty(&.Row(row))
+    z := ck.zonk(t)?
+    match ck.names.pool.get(z):
+        .Row(solved) => .Ok(solved)
+        _ => .Err("row that is no row")
 
 fn solved_list(ck: &mut Ck, list: u32) -> Result[u32, Declined]:
     if list == EMPTY_LIST:
@@ -641,7 +764,8 @@ pub fn settle(m: *Module, out: &mut List[Checked]) -> void:
     # The other body of each `@cfg` pair that writes no row.
     let mut others: List[usize] = []
     for i in 0..out.len():
-        if out[i].body.is_ok() && m.open_rows.contains(&out[i].def):
+        # One with an error has the row of what it used before that.
+        if !out[i].is_left() && m.open_rows.contains(&out[i].def):
             if !seen.insert(out[i].def):
                 others.push(i)
                 continue
@@ -655,12 +779,13 @@ pub fn settle(m: *Module, out: &mut List[Checked]) -> void:
             .Some(list) =>
                 rows[group[k]] = list[k]
                 out[at[k]].row = list[k]
-            .None => out[at[k]].body = .Err("key that grows without end")
+            .None if out[at[k]].body.is_ok() => out[at[k]].body = .Err("key that grows without end")
+            .None => pass
         out[at[k]].uses = replace(&mut uses[k], Uses {})
     if found.is_none():
         withdraw(out)
         return
-    held := pending_rows(u, keys, &*m.pending, &rows)
+    held := pending_rows(u, keys, &mut *m.pending, &rows)
     let failed = false
     # A pair has one signature (`annot.cfg.signature`): the row of its first
     # body, which the other's needs are held to.
@@ -679,14 +804,10 @@ pub fn settle(m: *Module, out: &mut List[Checked]) -> void:
             continue
         let mut said = Diags::new()
         let why: string? = .None
-        for (e, want, n, place) in &c.uses.fits:
-            let .Some(callee) = rows.get(&e.callee).copied() else:
-                why = .Some("callee left to Rust")
-                break
-            whole := through(u, keys, &e, callee)
+        for (got, want, n, place) in &c.uses.fits:
             pool := &mut u.names.pool
             let (.Some(need), .Some(row)) = (
-                put_row(pool, whole, held),
+                put_row(pool, got, held),
                 put_row(pool, want, held),
             ) else:
                 why = .Some("callee left to Rust")
@@ -700,33 +821,52 @@ pub fn settle(m: *Module, out: &mut List[Checked]) -> void:
         # One error is enough for a default.
         let mut asking: Set[u32] = Set::new()
         for (e, default, n) in &c.uses.defaults:
-            let .Some(callee) = rows.get(&e.callee).copied() else:
+            let .Some(callee) = m.pending.local(e.callee).or(rows.get(&e.callee).copied()) else:
                 why = .Some("callee left to Rust")
                 break
-            whole := through(u, keys, &e, callee)
-            let .Some(need) = put_row(&mut u.names.pool, whole, held) else:
+            pool := &mut u.names.pool
+            let .Some(whole) = put_row(pool, m.pending.at_args(pool, &e, callee), held) else:
                 why = .Some("callee left to Rust")
                 break
+            need := keys.less(u, whole, e.minus)
             if !keys.entails(u, EMPTY_ROW, need) && asking.insert(default):
                 said.error("requirement-in-default", src.span(usize(n)), IN_DEFAULT)
-        for (e, row, n) in &c.uses.waits:
-            let .Some(callee) = rows.get(&e.callee).copied() else:
+        for s in &c.uses.same:
+            let equal = true
+            for (a, b) in &s.rows:
+                pool := &mut u.names.pool
+                let (.Some(x), .Some(y)) = (put_row(pool, a, held), put_row(pool, b, held)) else:
+                    why = .Some("callee left to Rust")
+                    break
+                equal = equal && keys.entails(u, x, y) && keys.entails(u, y, x)
+            if equal:
+                continue
+            lacks := box(false)
+            put := fn(owner: u32, index: u16) -> u32?: argument(held, owner, index, lacks)
+            let (got, want) = (u.names.pool.subst(s.got, put), u.names.pool.subst(s.want, put))
+            said.error(
+                "type-mismatch",
+                src.span(usize(s.node)),
+                unlike(u.names, got, want, s.place),
+            )
+        for (e, row, n, closure) in &c.uses.waits:
+            let .Some(callee) = m.pending.local(e.callee).or(rows.get(&e.callee).copied()) else:
                 why = .Some("callee left to Rust")
                 break
-            whole := through(u, keys, &e, callee)
             pool := &mut u.names.pool
-            let (.Some(need), .Some(row)) = (
-                put_row(pool, whole, held),
+            let (.Some(whole), .Some(row)) = (
+                put_row(pool, m.pending.at_args(pool, &e, callee), held),
                 put_row(pool, row, held),
             ) else:
                 why = .Some("callee left to Rust")
                 break
+            need := keys.less(u, whole, e.minus)
             if keys.entails(u, row, need):
                 continue
             if c.uses.node != NONE && unresolved_entry(u.names, src, usize(c.uses.node), row):
                 why = .Some("missing-requirement: row with an unresolved name")
             else:
-                lacking(u, keys, src, &mut said, (c.uses.node, usize(n)), row, need)
+                lacking(u, keys, src, &mut said, (c.uses.node, usize(n), closure), row, need)
         if said.len() != 0:
             in_order(&mut said.rows)
             c.body = .Err(REFUSED)
@@ -784,19 +924,27 @@ fn fill(m: *Module, out: &mut List[Checked], found: *List[u32]) -> void:
             .Err(_) => pass
         if *left:
             c.body = .Err("callee left to Rust")
+    for c in &mut *out:
+        adapted := match &mut c.body:
+            .Ok(b) => adapt_body(&mut *m.u, &mut *m.keys, b)
+            .Err(_) => .Ok(())
+        match adapted:
+            .Ok(_) => pass
+            .Err(why) => c.body = .Err(why)
 
 # Reports what the call `n` of a function without a written row needs and
-# `row`, that of the calling function `node`, does not supply.
+# `row`, that of the calling function `node` or of a closure in it, does not
+# supply.
 fn lacking(
     u: &mut Unit,
     keys: &mut RowKeys,
     src: *Src,
     said: &mut Diags,
-    at: (u32, usize),
+    at: (u32, usize, bool),
     row: u32,
     need: u32,
 ) -> void:
-    let (node, n) = at
+    let (node, n, closure) = at
     index := keys.index(u, row)
     have := u.names.pool.row_data(row).params
     d := u.names.pool.row_data(need)
@@ -808,7 +956,7 @@ fn lacking(
         if !have.contains(p):
             lacked.push("the row `\$ ${u.names.param_name(p.owner, p.index)}`")
     top := node == NONE
-    note := if top: "" else: row_note(u.names, src, usize(node), row)
+    note := if top || closure: "" else: row_note(u.names, src, usize(node), row)
     for what in lacked:
         why := if top: at_top("this needs $what") else: lacks(what, note)
         said.error("missing-requirement", src.span(n), why)

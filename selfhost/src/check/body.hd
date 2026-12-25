@@ -128,6 +128,7 @@ use pkg.check.misuse.{
 }
 use pkg.check.typed.handle_fact
 use pkg.check.report.{
+    defaulted,
     excused,
     in_order,
     shown,
@@ -238,7 +239,17 @@ use pkg.check.moved.{changed_in_guard, moved_uses, moves_out_of_place, viewed_in
 use pkg.check.methods.{one_applies, sole_trait, opaque_method, family_method}
 use pkg.check.moves.mark_reads
 use pkg.check.literals.{SUFFIX, literal_call}
-use pkg.check.localfn.{Form, Template, call_instance, instance_value, local_fn, settle_instances}
+use pkg.check.localfn.{
+    Form,
+    LateCaptures,
+    OwnUse,
+    Template,
+    call_instance,
+    capture_late,
+    instance_value,
+    local_fn,
+    settle_instances,
+}
 use pkg.check.needs.{
     DECLARED,
     Frame,
@@ -259,6 +270,7 @@ use pkg.check.needs.{
 use pkg.check.results.{Bodies, Reads, drive, result_of, result_variance, unstated}
 use pkg.check.rows.pending.Pending
 use pkg.check.rows.keys.RowKeys
+use pkg.check.rounding.narrowed
 use pkg.check.rows.solve.Uses
 use pkg.check.skipped.Paths
 use pkg.check.promote.{
@@ -604,6 +616,7 @@ use pkg.types.pool.{
     is_integer,
     is_local,
     is_unsigned,
+    TyMap,
 }
 use pkg.types.solver.variables
 use pkg.types.unify.{
@@ -1193,7 +1206,8 @@ pub fn conclude(
     taken: Taken,
 ) -> Checked:
     let (body, refusal) = outcome(m, def, checked)
-    if body.is_ok() && m.open_rows.contains(&def) && !m.used_rows.contains_key(&def):
+    told := body.is_ok() || !refusal.is_none()
+    if told && m.open_rows.contains(&def) && !m.used_rows.contains_key(&def):
         m.used_rows[def] = uses.clone()
     # Its callers read a type that none of them is to blame for.
     if !refusal.is_none() && m.open_results.contains(&def):
@@ -1247,16 +1261,21 @@ pub fn call_groups(
             out.push(group)
     out
 
+impl Checked:
+    ## Whether the port left the body to Rust hd: it has no error.
+    pub fn is_left(&self) -> bool:
+        self.body.is_err() && self.refusal.is_none()
+
 # Declines each body that needs the row of one that was declined.
 pub fn withdraw(out: &mut List[Checked]) -> void:
     let mut callers: Map[u32, List[usize]] = {}
     let mut failed: List[u32] = []
     for i in 0..out.len():
-        if out[i].body.is_err():
+        if out[i].is_left():
             failed.push(out[i].def)
         for e in &out[i].uses.edges:
             callers.get_or_insert(e.callee, []).push(i)
-        for (e, _, _) in &out[i].uses.waits:
+        for (e, _, _, _) in &out[i].uses.waits:
             callers.get_or_insert(e.callee, []).push(i)
         for (e, _, _) in &out[i].uses.defaults:
             callers.get_or_insert(e.callee, []).push(i)
@@ -1269,8 +1288,16 @@ pub fn withdraw(out: &mut List[Checked]) -> void:
                 out[i].body = .Err("callee left to Rust")
                 failed.push(out[i].def)
 
+# How a type meets those before it: it joins them, has no common type with
+# them, or is one whose place needs no conversion.
+pub enum Meeting:
+    Joins
+    Apart
+    Known
+
 # A value where values join: its type, the instruction kept for its
-# conversion, the value and its node.
+# conversion, the value and its node. The items of a spread have no value
+# (`NONE`), and convert where the spread does.
 pub struct Joined:
     pub ty: u32
     pub slot: u32
@@ -1300,8 +1327,8 @@ pub struct Patterns:
     pub list: List[Pattern] = []
     ## Whether one tests a range.
     pub ranges: bool = false
-    # Whether a value of each solved type that a pattern meets moves.
-    pub moving: Map[u32, bool] = {}
+    # The types of what the patterns meet.
+    pub met: Set[u32] = Set::new()
     # The names the arm's pattern binds, and whether one takes a value
     # that moves.
     pub names: Set[u32] = Set::new()
@@ -1542,6 +1569,10 @@ pub struct Ck:
     pub lit_arg: usize? = .None
     # The generic local functions, by the locals of their names.
     pub templates: Map[u32, Template] = {}
+    # The uses of generic local functions in the closures of their own bodies,
+    # and the types of what each closure captures by them.
+    pub own_uses: List[OwnUse] = []
+    pub late_captures: Map[u32, u32] = {}
     # The type parameters that local functions add after the item's own,
     # and the ranges of those in scope (`Ck::generic_sources`).
     pub added: List[Generic] = []
@@ -2100,6 +2131,8 @@ impl Ck:
         layers := self.option_layers(joined)
         functions := callable(&self.names.pool.get(joined))
         for x in self.joins.remove(&var).unwrap_or([]):
+            if x.slot == NONE:
+                continue
             wraps := self.option_layers(x.ty) < layers
             widens := !wraps && self.infer.resolve(&mut self.names.pool, x.ty) != joined
             how := if wraps:
@@ -2184,22 +2217,36 @@ impl Ck:
         self.infer.rebind(&mut self.names.pool, var, full)
         .Ok(.Some(true))
 
-    # A value of type `got` that joins `var` (`Ck::join_value`). An optional
-    # layer is the one conversion between the types here.
+    # A value of type `got` that joins `var` (`Ck::join_value`).
     pub fn join_value(&mut self, v: u32, got: u32, var: u32, n: usize) -> Result[u32, Declined]:
+        match self.join_type(got, var, n)?:
+            .Known => return .Ok(v)
+            .Apart => return stand_in(self, v, var, n)
+            .Joins => pass
+        slot := self.b.reserve()
+        self.b.body.ty[usize(slot)] = got
+        syn := self.syn(n)
+        match self.joins.get_mut(&var):
+            .Some(values) => values.push(Joined { ty: got, slot, value: v, syn })
+            .None => pass
+        .Ok(slot)
+
+    # Joins the type `got` of the value or the spread's items at `n` to
+    # `var`. An optional layer is the one conversion between the types here.
+    pub fn join_type(&mut self, got: u32, var: u32, n: usize) -> Result[Meeting, Declined]:
         # A place reports once: after a value that does not join, the others
         # are not compared.
         if self.unjoined.contains(&var):
-            return stand_in(self, v, var, n)
+            return .Ok(.Apart)
         # What an error left without a type joins any other.
         if spoiled(self, var):
-            return .Ok(v)
+            return .Ok(.Known)
         if spoiled(self, got):
             if self.is_open(var):
                 _ := self.infer.unify(&mut self.names.pool, var, u32(POISON))
-            return .Ok(v)
+            return .Ok(.Known)
         if settles(self, var, got):
-            return .Ok(v)
+            return .Ok(.Known)
         # The first value solves the variable. One still open is aliased
         # rather than bound, so a later widening leaves its own type alone.
         let first: u32? = match self.shape(var):
@@ -2218,7 +2265,7 @@ impl Ck:
         if failed:
             no_common_type(self, got, var, n)?
             _ := self.unjoined.insert(var)
-            return stand_in(self, v, var, n)
+            return .Ok(.Apart)
         # Types that hold references of two kinds may unify to either
         # (`types.lct.conversions`).
         a := self.infer.resolve(&mut self.names.pool, got)
@@ -2232,7 +2279,7 @@ impl Ck:
             if met.is_none() || (!whole && met != .Some(into)):
                 no_common_type(self, a, b, n)?
                 _ := self.unjoined.insert(var)
-                return stand_in(self, v, var, n)
+                return .Ok(.Apart)
             for t in met:
                 if whole && t != b:
                     self.infer.rebind(&mut self.names.pool, var, t)
@@ -2243,17 +2290,11 @@ impl Ck:
                 if !top && self.option_layers(a) == 0:
                     no_common_type(self, a, b, n)?
                     _ := self.unjoined.insert(var)
-                    return stand_in(self, v, var, n)
+                    return .Ok(.Apart)
                 union_rows(self, var, (a, b))?
             else if self.option_arg(a) != .Some(b) && self.option_arg(b) != .Some(a):
                 return .Err("functions without a common type")
-        slot := self.b.reserve()
-        self.b.body.ty[usize(slot)] = got
-        syn := self.syn(n)
-        match self.joins.get_mut(&var):
-            .Some(values) => values.push(Joined { ty: got, slot, value: v, syn })
-            .None => pass
-        .Ok(slot)
+        .Ok(.Joins)
 
     # A value of type `got`, of the node `n`, where `want` is expected
     # (`Ck::coerce`): one type, a writable reference as a read-only one, or
@@ -2330,7 +2371,7 @@ impl Ck:
                 tv := self.infer.resolve(pool, to)
                 if !same && !one_trait && pool.trait_value(tv).is_some():
                     return as_dyn(self, (v, g), tv, w, .Dyn, n)
-                if !converts(self, g, w)?:
+                if !converts(self, g, w, n)?:
                     mismatch(self, g, whole, n)?
                     return stand_in(self, v, w, n)
                 weakens := (
@@ -2381,7 +2422,7 @@ impl Ck:
         # in their lifetimes.
         if !met || self.names.pool.has_fn(g) || self.names.pool.has_fn(w):
             self.infer.rollback(mark)
-            if !converts(self, g, w)?:
+            if !converts(self, g, w, n)?:
                 mismatch(self, g, whole, n)?
                 return stand_in(self, v, w, n)
         fitted(self, v, g, w, n)
@@ -4912,7 +4953,8 @@ impl Ck:
     fn wants_rest(&self, want: u32?) -> bool:
         let .Some(w) = want else:
             return false
-        match self.names.pool.product_parts(self.shallow(w)):
+        t := self.shallow(w)
+        match self.names.pool.product_parts(t):
             .Some((elems, rest)) => elems.is_empty() && rest != NONE
             .None => false
 
@@ -5095,7 +5137,11 @@ impl Ck:
                 says := "the field `${self.src.text(label)}` is given twice"
                 report(self, "duplicate-field", a, says)
                 continue
-            ft := self.normal(self.names.pool.subst_owner(fields[k].ty, def, &types))
+            let ft = self.normal(self.names.pool.subst_owner(fields[k].ty, def, &types))
+            if source.is_some():
+                # The copied value fixed the type, so a field converts to its
+                # own as anywhere else, and is no return of a hidden one.
+                ft = self.infer.resolve(&mut self.names.pool, ft)
             inits := self.src.children(a)
             values[k] = if inits.is_empty():
                 # A name in scope (`data.literal.shorthand.unknown`).
@@ -6284,7 +6330,7 @@ impl Ck:
                 break
         let .Some(pattern) = whole else:
             return .Ok(v)
-        if self.reads_local(v) || self.ref_inner(t).is_some() || !self.moves(t)?:
+        if self.reads_local(v) || self.ref_inner(t).is_some() || !self.may_move(t)?:
             return .Ok(v)
         at := self.syn(pattern)
         l := self.b.local(t, self.names.sym("\$matched"), L_ASSIGNED, at)
@@ -6333,11 +6379,10 @@ impl Ck:
         if self.later.is_some():
             return .Ok(self.b.close_block(block, NONE, NEVER, self.syn(n)))
         # The arms may have solved a part's type since its pattern was read.
-        read := [for (t, _) in &seen.moving => *t]
         let mut moving: Map[u32, bool] = {}
-        for t in read:
-            solved := self.infer.resolve(&mut self.names.pool, t)
-            moving[solved] = self.moves(solved)?
+        for t in &seen.met:
+            solved := self.infer.resolve(&mut self.names.pool, *t)
+            moving[solved] = self.may_move(solved)?
         spans := if seen.ranges: spans(self, &seen.list) else: {}
         let mut tree = decision(
             &self.b,
@@ -6386,6 +6431,16 @@ impl Ck:
         self.guessed.push((solved, moves))
         .Ok(moves)
 
+    # Whether a value of type `t` may move: one with a part still open may,
+    # and is taken out of its place as one that does, which a value that
+    # copies may be too.
+    pub fn may_move(&mut self, t: u32) -> Result[bool, Declined]:
+        if self.class(t) != GENERAL:
+            return .Ok(false)
+        # An open number has its default there, and copies.
+        solved := defaulted(self, t)
+        if self.names.pool.has_infer(solved): .Ok(true) else: .Ok(!self.carry(solved)?)
+
     # Declares the pattern at `p` against the type `t0` and binds its names
     # in the innermost scope (`Ck::declare_pattern`); its number in `seen`.
     # `lent` is, below a local reference, whether that is a `&mut`: a payload
@@ -6405,7 +6460,7 @@ impl Ck:
             what := reject(self, p, seen)?
             seen.list.push(Pattern { at: word(p), what })
             return .Ok(word(seen.list.len() - 1))
-        seen.moving[t] = self.moves(t)?
+        _ := seen.met.insert(t)
         let below = lent
         if kind != WILDCARD_PATTERN && kind != BINDING_PATTERN:
             while true:
@@ -6414,7 +6469,7 @@ impl Ck:
                 if !counted:
                     below = .Some(below.unwrap_or(true) && mutable)
                 t = self.infer.resolve(&mut self.names.pool, inner)
-            seen.moving[t] = self.moves(t)?
+            _ := seen.met.insert(t)
         let what: What = if kind == WILDCARD_PATTERN:
             .Wild
         else if kind == BINDING_PATTERN:
@@ -6468,7 +6523,8 @@ impl Ck:
         seen: &mut Patterns,
     ) -> Result[u32, Declined]:
         solved := self.infer.resolve(&mut self.names.pool, t0)
-        moves := self.moves(solved)?
+        # Behind a reference the answer decides the name's own type.
+        moves := if below.is_some(): self.moves(solved)? else: self.may_move(solved)?
         let t = t0
         let borrows = false
         match below:
@@ -6544,7 +6600,7 @@ impl Ck:
         let value = f64::from_bits(bits)
         if subject == u32(F32):
             text := self.literals.last().map(fn(x): x.text).unwrap_or("")
-            value = f64(narrowed(text, bits)?)
+            value = f64(narrowed(text, bits).ok_or("float literal")?)
         if value == 0.0:
             return .Ok("f0")
         signed := if negative: -value else: value
@@ -6638,7 +6694,7 @@ impl Ck:
             let what: What = .Wild
             match self.src.name(last):
                 .Some(name) if self.src.text(name) != "_" =>
-                    seen.moving[self.infer.resolve(&mut self.names.pool, rest)] = self.moves(rest)?
+                    _ := seen.met.insert(rest)
                     what = .Bind(self.bind_part(name, last, rest, below, seen)?)
                 _ => pass
             seen.list.push(Pattern { at: word(last), what })
@@ -6808,7 +6864,7 @@ impl Ck:
                 continue
             subs := self.src.children(f)
             pattern := if subs.is_empty():
-                seen.moving[self.infer.resolve(&mut self.names.pool, ty)] = self.moves(ty)?
+                _ := seen.met.insert(ty)
                 l := self.bind_part(name, f, ty, below, seen)?
                 seen.list.push(Pattern { at: word(f), what: .Bind(l) })
                 word(seen.list.len() - 1)
@@ -6841,14 +6897,25 @@ impl Ck:
     pub fn zonk(&mut self, t: u32) -> Result[u32, Declined]:
         r := self.normal(self.infer.resolve(&mut self.names.pool, t))
         if !self.names.pool.has_infer(r):
-            return .Ok(r)
+            return .Ok(self.with_late(r))
         for v in variables(&self.names.pool, &[r]):
             var := self.names.pool.intern_ty(&.Infer(v))
             let .Some(d) = literal_default(self.class(var)) else:
                 return .Err("unsolved type")
             self.note_fallback(var)
             _ := self.infer.unify(&mut self.names.pool, var, d)
-        .Ok(self.normal(self.infer.resolve(&mut self.names.pool, r)))
+        solved := self.normal(self.infer.resolve(&mut self.names.pool, r))
+        .Ok(self.with_late(solved))
+
+    # `t` with what the uses of generic local functions captured late in the
+    # own type of each closure that holds one ([`capture_late`]).
+    fn with_late(&mut self, t: u32) -> u32:
+        if self.late_captures.is_empty() || !self.names.pool.has_fn(t):
+            return t
+        LateCaptures { item: self.b.body.item, of: &mut self.late_captures, memo: {} }.ty(
+            &mut self.names.pool,
+            t,
+        )
 
     # Notes that the literal class of `t` is about to take its default, and
     # apart when that is `usize` (`flow.panic.report.fallback`).
@@ -6913,7 +6980,7 @@ impl Ck:
                 if t == u32(F32):
                     # The decimal text converts to the final width at once,
                     # so the constant is rounded once.
-                    value = f64(narrowed(x.text, bits)?).copysign(value)
+                    value = f64(narrowed(x.text, bits).ok_or("float literal")?).copysign(value)
                     self.b.body.consts[at] = (open, value.to_bits())
                 if !value.is_finite():
                     out_of_range(self, &x, t)
@@ -6965,6 +7032,7 @@ impl Ck:
     ## (`Ck::finish_with`).
     pub fn close(self, root: u32, uses: &mut Uses, taken: &mut Taken) -> Result[Body, Declined]:
         let mut ck = self
+        capture_late(&mut ck)?
         *uses = taken_uses(&mut ck)?
         open := ck.b.body.ty.clone()
         let mut copied: List[bool] = List::with_capacity(ck.b.body.len())
@@ -7057,20 +7125,6 @@ impl Ck:
 pub let SIGNED_BITS: List[u32] = [7, 15, 31, 63]
 pub let UNSIGNED_BITS: List[u32] = [8, 16, 32, 64, 32]
 
-# The `f32` nearest to the decimal `text`, whose nearest `f64` has the
-# magnitude `bits`. Declines the one that `f32.parse` may round twice: it
-# rounds the nearest `f64`, which is wrong only when that lies halfway between
-# two `f32`s.
-fn narrowed(text: string, bits: u64) -> Result[f32, Declined]:
-    let .Ok(narrow) = text.parse::[f32]() else:
-        return .Err("float literal")
-    read := f64::from_bits(bits).abs()
-    near := f64(narrow)
-    step := if read > near: narrow.to_bits() + 1 else: narrow.to_bits().wrapping_sub(1)
-    if read != near && (read - near).abs() == (f64(f32::from_bits(step)) - read).abs():
-        return .Err("float literal halfway between two")
-    .Ok(narrow)
-
 # Whether the literal `bits`, one `below` zero or not, fits primitive `t`.
 pub fn fits(t: u32, bits: u64, below: bool) -> bool:
     if t >= u32(CHAR) || is_float(u8(t)):
@@ -7087,7 +7141,7 @@ pub fn fits(t: u32, bits: u64, below: bool) -> bool:
 
 tests:
     use pkg.check.report.errors
-    use pkg.check.alone.{checked_alone, functions, linear, verdict, work_of}
+    use pkg.check.alone.{checked_alone, functions, linear, verdict, verdict_with_lists, work_of}
     use pkg.resolve.unit.build_unit
     use pkg.resolve.uses.UseRoots
     use pkg.resolve.iface.{encode_dependency, write_iface}
@@ -7202,14 +7256,16 @@ tests:
         assert_equal(at("k", "u64"), "index by a u64")
         assert_equal(at("k", "i32"), "type-mismatch")
 
-    it("reads a reference that is an operand, and leaves a contextual left one"):
+    it("reads a reference that is an operand, and types a contextual left one"):
         of := fn(e: string) -> string:
             verdict("fn f(a: &i32, b: &mut i32, c: i32) -> bool:\n    $e\n")
         assert_equal(of("a == c"), "taken")
         assert_equal(of("a < b"), "taken")
         assert_equal(of("c + a * b > 0"), "taken")
         assert_equal(of("a == true"), "type-mismatch")
-        assert_equal(of(".None == c"), "contextual left operand")
+        # The left one is of the right one's optional type, which this std
+        # has no `Eq` for.
+        assert_equal(of(".None == c"), "unsatisfied-trait-bound")
 
     it("checks a method that differs from the trait's by its own signature"):
         for (method, says) in [
@@ -7223,6 +7279,14 @@ tests:
         ]:
             source := "trait Get:\n    fn get(&self, by: i32) -> i32\n\nstruct S:\n    x: i32\n\n"
             assert_equal(verdict("${source}impl Get for S:\n    $method\n"), says, reason=method)
+
+    it("binds a part whose type an arm solves"):
+        for (of, says) in [("i32", "taken"), ("List[i32]", "taken"), ("bool", "taken")]:
+            source := "use std.collections.List\n\nfn take(v: $of) -> i32:\n    1\n\npub fn f() -> i32:\n    x := Option.None\n    match x:\n        .Some(v) => take(v)\n        .None => 0\n"
+            assert_equal(verdict_with_lists(source), says, reason=of)
+        # A value that moves is taken once.
+        twice := "fn both[T](v: T, w: T) -> i32:\n    1\n\nfn one[T](v: T) -> i32:\n    1\n\npub fn f[T](k: T) -> i32:\n    x := Option.None\n    match x:\n        .Some(v) => both(v, k) + one(v)\n        .None => 0\n"
+        assert_equal(verdict(twice), "use-of-moved-value")
 
     it("borrows a payload that moves below a reference"):
         # A payload of type `T` moves. Below a `&` the name is shared.
