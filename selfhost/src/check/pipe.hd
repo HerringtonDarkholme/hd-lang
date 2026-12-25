@@ -25,7 +25,7 @@ use std.mem.replace
 fn is_bare(ck: &Ck, step: usize) -> bool:
     let at = step
     while ck.src.kind(at) == FIELD_EXPR:
-        at = ck.parts(at)[0]
+        at = ck.part(at, 0)
     ck.src.kind(at) == NAME_EXPR || ck.src.kind(at) == PATH_EXPR
 
 # What a step holds, in source order: its own `_`, those inside a closure in

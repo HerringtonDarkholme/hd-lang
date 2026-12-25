@@ -38,7 +38,7 @@ fn assigned(ck: &Ck, n: usize) -> string?:
     over := above(ck)[n]
     if ck.src.kind(over) != ASSIGNMENT_STMT:
         return .None
-    target := ck.parts(over)[0]
+    target := ck.part(over, 0)
     let (written, _) = bound_by(ck, target)?
     if target == n || written.is_some():
         return .None

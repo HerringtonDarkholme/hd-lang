@@ -152,7 +152,7 @@ pub fn compared(names: &Names, trait_: u32) -> bool:
 # The derivations of the module `m` that have a template, each with it.
 fn templated(m: *Module) -> List[(*Item, u32)]:
     let mut out: List[(*Item, u32)] = []
-    for it in &m.u.derivations_in(m.u.names.module(m.path)):
+    for it in &m.u.derivations_in(m.node):
         let .Impl(data) = &it.data else:
             continue
         if data.trait_def == NONE || data.kind != DERIVED && data.kind != DERIVATION:

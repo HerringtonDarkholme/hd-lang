@@ -97,7 +97,7 @@ pub fn write_summary(
     names := m.u.names
     gathered := &*m.gathered
     let (found, own) = bindings(m, bodies)
-    module := names.module(m.path)
+    module := m.node
     package := names.package_node(module)
     let none: Set[u32] = Set::new()
     let mut stmts: List[Part] = []

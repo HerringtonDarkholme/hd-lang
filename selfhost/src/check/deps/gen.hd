@@ -39,6 +39,7 @@ use pkg.check.deps.regions.{
     TOP_LEVEL,
     Solution,
 }
+use pkg.check.deps.run.{Regions, no_regions}
 use pkg.check.deps.sig.{ANON, ANY, DepSig, NO_SOURCE, STATIC}
 use pkg.check.deps.var.{Link, Var}
 use pkg.resolve.src.Src
@@ -83,7 +84,7 @@ use pkg.types.intern.NONE
 
 ## The regions of a value or a part of one, one per slot of its type.
 pub struct View:
-    pub r: List[u32]
+    pub r: Regions
     pub ty: u32
 
 impl View:
@@ -92,8 +93,8 @@ impl View:
 
 # Regions by whether their slot is a top one.
 struct Split:
-    top: List[u32] = []
-    inner: List[u32] = []
+    top: Regions = no_regions()
+    inner: Regions = no_regions()
 
 # Whether a place is read, so that its parts take what the whole holds, and
 # whether it is written, so that the whole takes what its parts do.
@@ -325,11 +326,11 @@ impl['a] Gen['a]:
         for k in 0..self.f.paths.len():
             v := self.local(self.f.paths[k]._0)
             if !v.r.is_empty():
-                self.seed(v.r[0], .Outside(k))
+                self.seed(v.r.at(0), .Outside(k))
         for (l, slots) in self.f.static_locals.clone():
             rs := self.local(l).r
             for s in slots:
-                _ := self.pinned.insert(rs[s])
+                _ := self.pinned.insert(rs.at(s))
         self.lent_variables()
         for i in 0..self.f.b.len():
             self.at = word(i)
@@ -339,7 +340,7 @@ impl['a] Gen['a]:
             rs := self.local(l).r
             for s in slots:
                 node := self.f.b.local_syn[usize(l)]
-                self.checked(rs[s], self.stat, STATIC_LOCAL, node)
+                self.checked(rs.at(s), self.stat, STATIC_LOCAL, node)
         for k in 0..self.f.statics.len():
             self.static_slots(k)
         self.call_loans()
@@ -423,9 +424,9 @@ impl['a] Gen['a]:
     fn here(&self) -> u32:
         self.f.b.syn[usize(self.at)]
 
-    fn regions(&self, key: usize) -> List[u32]:
+    fn regions(&self, key: usize) -> Regions:
         let (start, end) = self.t.slots(key)
-        [for r in start..end => r]
+        .Run(start, end)
 
     ## The regions of value `v`; `.None` for a constant.
     pub fn val(&self, v: u32) -> View?:
@@ -454,31 +455,33 @@ impl['a] Gen['a]:
         for k in 0..v.r.len():
             top := if k < l.slots.len(): l.slots[k].top else: k == 0
             if top:
-                out.top.push(v.r[k])
+                out.top.push(v.r.at(k))
             else:
-                out.inner.push(v.r[k])
+                out.inner.push(v.r.at(k))
         out
 
     ## The regions of the top slots of `v`.
-    pub fn tops(&self, v: &View) -> List[u32]:
+    pub fn tops(&self, v: &View) -> Regions:
         if v.r.is_empty():
-            return []
+            return no_regions()
         l := self.ls.of(v.ty)
-        let mut out: List[u32] = []
+        if v.r.len() == 1 && (l.slots.is_empty() || l.slots[0].top):
+            return v.r.clone()
+        let mut out = no_regions()
         for k in 0..v.r.len():
             if (if k < l.slots.len(): l.slots[k].top else: k == 0):
-                out.push(v.r[k])
+                out.push(v.r.at(k))
         out
 
     # Every region of `from` flows into every one of `to`, through a hub.
-    fn each_into(&mut self, from: &List[u32], to: &List[u32]) -> void:
+    fn each_into(&mut self, from: &Regions, to: &Regions) -> void:
         if from.is_empty() || to.is_empty():
             return
         h := self.t.fresh(1)
-        for f in from:
-            self.flow(*f, h)
-        for t in to:
-            self.flow(h, *t)
+        for k in 0..from.len():
+            self.flow(from.at(k), h)
+        for k in 0..to.len():
+            self.flow(h, to.at(k))
 
     fn hubs(&mut self, a: &Split, b: &Split) -> void:
         self.each_into(&a.top, &b.top)
@@ -493,9 +496,9 @@ impl['a] Gen['a]:
         if !merge && a.r.len() == b.r.len() && la.tops == lb.tops:
             for k in 0..a.r.len():
                 if inv || under_mut(&*self.ls, &*lb, k):
-                    self.equal(a.r[k], b.r[k])
+                    self.equal(a.r.at(k), b.r.at(k))
                 else:
-                    self.flow(a.r[k], b.r[k])
+                    self.flow(a.r.at(k), b.r.at(k))
             return
         sa := self.split(a)
         sb := self.split(b)
@@ -516,7 +519,7 @@ impl['a] Gen['a]:
         lc := self.ls.of(ty)
         n := self.width(ty)
         if v.r.len() == 1 && self.ls.count(v.ty) == 0:
-            return View { r: List::filled(n, v.r[0]), ty }
+            return View { r: .Of(List::filled(n, v.r.at(0))), ty }
         let mut slots: List[usize]? = .None
         match at:
             .Some(map) if map.len() == n && lc.tops.all(fn(k): map[*k] < v.r.len()) =>
@@ -524,7 +527,7 @@ impl['a] Gen['a]:
             _ => pass
         let mut fresh = Split {}
         let mut stored = Split {}
-        let mut out: List[u32] = []
+        let mut out = no_regions()
         for k in 0..n:
             capture := written.contains(&k)
             let mapped: u32? = match &slots:
@@ -579,10 +582,7 @@ impl['a] Gen['a]:
                         .Some((false, d)) => steps = !d || self.ls.count(inner) != 0
                         _ => pass
                     if steps:
-                        v = View {
-                            r: v.r.slice(if v.r.is_empty(): 0 else: 1, v.r.len()),
-                            ty: inner,
-                        }
+                        v = View { r: v.r.slice(1, v.r.len()), ty: inner }
                     else if self.counted_holding(v.ty):
                         v = View { r: v.r, ty: inner }
                     else:
@@ -695,7 +695,7 @@ impl['a] Gen['a]:
                 match self.top(v):
                     .Some(from) => self.flow(from, r)
                     .None => pass
-            .Past(l) => self.flow(self.local(l).r[0], r)
+            .Past(l) => self.flow(self.local(l).r.at(0), r)
             .Unknown => pass
 
     # `Ref` `i` of a place `at` behind a result path's parameter that is
@@ -748,7 +748,7 @@ impl['a] Gen['a]:
                     p._1.get(k).is_some_and(fn(id): id != 0 && id < ANON)
                 .None => false
             if k >= lay.slots.len() || !lay.slots[k].fun || lay.slots[k].hold || named:
-                self.seed(v.r[k], .Param(l, k))
+                self.seed(v.r.at(k), .Param(l, k))
 
     # The region of the body's own lifetime `l`.
     fn own_lifetime(&mut self, l: u32) -> u32:
@@ -829,23 +829,23 @@ impl['a] Gen['a]:
     # address of a temporary, its own and those of what it refers to. Also
     # whether it is a trait value lent through a counted reference.
     fn arg(&mut self, a: u32, at: u32) -> (View, bool):
-        let mut v = self.val(a).unwrap_or(View { r: [], ty: at })
+        let mut v = self.val(a).unwrap_or(View { r: no_regions(), ty: at })
         if at == v.ty:
             return (v, false)
         pool := self.ls
         if is_dyn(&pool.u.names.pool, v.ty) && referent(&pool.u.names.pool, at) == v.ty:
             return self.dyn_arg(a, &v.r, at)
-        let mut r = v.r.slice(0, if v.r.is_empty(): 0 else: 1)
+        let mut r = v.r.slice(0, 1).list()
         match self.place_at(self.f.b.a[usize(a)], &READS):
             .Some(p) => r.extend(p.r)
             .None => pass
-        (View { r, ty: at }, false)
+        (View { r: .Of(r), ty: at }, false)
 
     # The trait value `a`, whose regions are `held`, lent as the reference
     # `at` to it (`ref.dep.trait`): the slots of the local reference it was
     # read through. Otherwise the reference's own slot holds what `held`
     # holds, and its lifetime arguments nothing.
-    fn dyn_arg(&mut self, a: u32, held: &List[u32], at: u32) -> (View, bool):
+    fn dyn_arg(&mut self, a: u32, held: &Regions, at: u32) -> (View, bool):
         b := self.f.b
         n := self.width(at)
         let lent = false
@@ -868,14 +868,14 @@ impl['a] Gen['a]:
                                 _ => pass
                 _ => pass
         own := self.t.fresh(1)
-        for r in held:
-            self.flow(*r, own)
+        for r in held.clone():
+            self.flow(r, own)
         let mut r = [own]
         if n > 1:
             rest := self.t.fresh(n - 1)
             for k in 0..n - 1:
                 r.push(rest + word(k))
-        (View { r, ty: at }, lent)
+        (View { r: .Of(r), ty: at }, lent)
 
     # The local reference that a trait value reference is made from, through
     # its block and the conversion to the trait value.
@@ -906,7 +906,7 @@ impl['a] Gen['a]:
             lay := self.ls.of(me.ty)
             for k in 0..lay.slots.len():
                 if (sig.fresh || sig.outs[k].is_empty()) && !lay.slots[k].fun:
-                    self.seed(me.r[k], .Hidden(word(i)))
+                    self.seed(me.r.at(k), .Hidden(word(i)))
 
     # What the function values in the argument at `node`, whose regions are
     # `v`, for a parameter of type `t`, captured is checked by where the
@@ -914,8 +914,8 @@ impl['a] Gen['a]:
     fn kept(&mut self, v: &View, t: u32, cats: &List[u8], node: u32) -> void:
         let hub: u32? = if v.r.len() != self.ls.of(t).slots.len():
             h := self.t.fresh(1)
-            for r in &v.r:
-                self.flow(*r, h)
+            for r in v.r.clone():
+                self.flow(r, h)
             .Some(h)
         else:
             .None
@@ -970,7 +970,7 @@ impl['a] Gen['a]:
                 if v.r.len() != vs.len():
                     continue
                 for k in 0..vs.len():
-                    if self.pinned.contains(&v.r[k]):
+                    if self.pinned.contains(&v.r.at(k)):
                         statics.push(vs[k])
         of_own := linked(&sig.links, fixed)
         of_static := linked(&sig.links, statics)
@@ -1029,12 +1029,12 @@ impl['a] Gen['a]:
             lay := self.ls.of(at)
             if any:
                 r := vars.region(&mut self.t, .Life(ANY))
-                self.each_into(&v.r, &[r])
+                self.each_into(&v.r, &.Run(r, r + 1))
             # A suspension keeps the counted reference that the call lends
             # (`ref.dep.suspension.counted`).
             if held && !lent_dyn:
                 r := vars.region(&mut self.t, .Held)
-                self.each_into(&v.r, &[r])
+                self.each_into(&v.r, &.Run(r, r + 1))
             for k in 0..vs.len():
                 if k >= v.r.len():
                     break
@@ -1046,32 +1046,32 @@ impl['a] Gen['a]:
                 bound := base == FLOW && of_own.contains(id)
                 end := if k < lay.slots.len(): lay.slots[k].end else: k + 1
                 if under_mut(&*self.ls, &*lay, k):
-                    self.equal(v.r[k], r)
+                    self.equal(v.r.at(k), r)
                 else if !is_static && !bound:
-                    self.flow_into(v.r[k], r, base)
+                    self.flow_into(v.r.at(k), r, base)
                 if is_static:
-                    self.flow(v.r[k], r)
+                    self.flow(v.r.at(k), r)
                     # What a call puts behind a mutable reference is told of
                     # where it is given.
-                    if self.pinned.contains(&v.r[k]):
+                    if self.pinned.contains(&v.r.at(k)):
                         continue
-                    self.checked(v.r[k], self.stat, STATIC_VALUE, self.node(a))
+                    self.checked(v.r.at(k), self.stat, STATIC_VALUE, self.node(a))
                     continue
                 if bound:
-                    self.checked(v.r[k], r, BOUND, self.node(a))
+                    self.checked(v.r.at(k), r, BOUND, self.node(a))
                 # What lies behind the slot outlives it.
                 for j in k + 1..end:
                     if j >= v.r.len():
                         break
                     if bound:
-                        self.checked(v.r[j], r, BOUND, self.node(a))
+                        self.checked(v.r.at(j), r, BOUND, self.node(a))
                     else:
-                        self.flow_into(v.r[j], r, base)
+                        self.flow_into(v.r.at(j), r, base)
         lay := self.ls.of(me.ty)
         if sig.guard:
             for s in &lay.tops:
                 if !lay.slots[*s].fun:
-                    self.seed(me.r[*s], .Lent(word(i)))
+                    self.seed(me.r.at(*s), .Lent(word(i)))
         if !sig.result:
             return
         # A result slot with no source holds what the called value captured
@@ -1081,7 +1081,7 @@ impl['a] Gen['a]:
         tag := self.f.b.tags[i]
         if tag == CALL_VALUE:
             match self.val(self.f.b.a[i]):
-                .Some(function) => captured = self.tops(&function)
+                .Some(function) => captured = self.tops(&function).list()
                 .None => pass
             if sig.default:
                 captured.extend(self.lent.get(&called_local(self.f.b, i)).copied())
@@ -1089,7 +1089,7 @@ impl['a] Gen['a]:
             let mut from = captured
             for v in &sig.bare:
                 from.push(vars.region(&mut self.t, *v))
-            self.each_into(&from, &me.r)
+            self.each_into(&.Of(from), &me.r)
             return
         for k in 0..me.r.len():
             if k >= sig.outs.len():
@@ -1097,7 +1097,7 @@ impl['a] Gen['a]:
             lent := under_mut(&*self.ls, &*lay, k)
             if sig.outs[k].is_empty() || sig.default:
                 for c in &captured:
-                    self.flow(*c, me.r[k])
+                    self.flow(*c, me.r.at(k))
             let dependent = false
             for v in &sig.outs[k]:
                 match v:
@@ -1105,11 +1105,11 @@ impl['a] Gen['a]:
                     _ => pass
                 r := vars.region(&mut self.t, *v)
                 if lent:
-                    self.equal(r, me.r[k])
+                    self.equal(r, me.r.at(k))
                 else:
-                    self.flow(r, me.r[k])
+                    self.flow(r, me.r.at(k))
             if dependent && !is_lifetime_arg(&self.ls.u.names.pool, lay.slots[k].ty):
-                self.seed(me.r[k], .Dependent)
+                self.seed(me.r.at(k), .Dependent)
 
     fn closure_inputs(&mut self, c: usize, lts: &List[u16], vars: &mut Vars) -> void:
         b := self.f.b
@@ -1126,7 +1126,7 @@ impl['a] Gen['a]:
                 l := lts.get(next).unwrap_or(0)
                 next += 1
                 if l != 0 && j < rs.len():
-                    self.flow(rs[j], vars.region(&mut self.t, .Life(u32(l))))
+                    self.flow(rs.at(j), vars.region(&mut self.t, .Life(u32(l))))
                     self.bound[(p, j)] = nodes
 
     # Each argument that is a loan's own site gives its value the loan.
@@ -1149,8 +1149,8 @@ impl['a] Gen['a]:
         if to.r.len() != from.r.len():
             return
         for k in 0..to.r.len():
-            if self.pinned.contains(&to.r[k]):
-                self.checked(from.r[k], self.stat, STATIC_VALUE, node)
+            if self.pinned.contains(&to.r.at(k)):
+                self.checked(from.r.at(k), self.stat, STATIC_VALUE, node)
 
     # A mutable reference `me` to the place `w` changes its pinned slots.
     fn lend_pinned(&mut self, w: u32, me: &View) -> void:
@@ -1159,8 +1159,8 @@ impl['a] Gen['a]:
         if to.r.len() + 1 != me.r.len():
             return
         for k in 0..to.r.len():
-            if self.pinned.contains(&to.r[k]):
-                _ := self.pinned.insert(me.r[k + 1])
+            if self.pinned.contains(&to.r.at(k)):
+                _ := self.pinned.insert(me.r.at(k + 1))
 
     # `[place] = v`: the place takes the value, and one the caller owns only
     # what outlives it (`ref.lifetime.store`).
@@ -1184,15 +1184,15 @@ impl['a] Gen['a]:
         into := self.tops(&to)
         if from.len() == into.len() && self.ls.of(value.ty).tops.len() == from.len():
             for k in 0..from.len():
-                self.checked(from[k], into[k], CALLER_PLACE, self.here())
+                self.checked(from.at(k), into.at(k), CALLER_PLACE, self.here())
             return
         if from.is_empty():
             return
         h := self.t.fresh(1)
-        for f in &from:
-            self.flow(*f, h)
-        for r in &into:
-            self.checked(h, *r, CALLER_PLACE, self.here())
+        for f in from:
+            self.flow(f, h)
+        for r in into:
+            self.checked(h, r, CALLER_PLACE, self.here())
 
     # Whether the place is a field written `&'static T`.
     fn static_field(&mut self, w: u32) -> bool:
@@ -1233,7 +1233,7 @@ impl['a] Gen['a]:
         self.at = v
         for s in self.f.statics[k].slots.clone():
             if s < view.r.len():
-                self.checked(view.r[s], self.stat, self.f.statics[k].cat, self.node(v))
+                self.checked(view.r.at(s), self.stat, self.f.statics[k].cat, self.node(v))
 
     fn static_value(&mut self, v: u32) -> void:
         match self.top(v):
@@ -1250,7 +1250,7 @@ impl['a] Gen['a]:
                 break
             s := &lay.slots[k]
             if s.top && s.fun && (held || !s.hold):
-                self.checked(v.r[k], self.stat, if s.hold: HELD else: cat, node)
+                self.checked(v.r.at(k), self.stat, if s.hold: HELD else: cat, node)
 
     # Each destination that keeps a function value or a suspension. A call
     # checks its arguments itself.
@@ -1360,7 +1360,7 @@ impl['a] Gen['a]:
                 i,
             )
             if passes:
-                self.seed(me.r[0], .Site(at))
+                self.seed(me.r.at(0), .Site(at))
         if tag == REF && !self.pinned.is_empty() && is_mut(&pool.u.names.pool, me.ty):
             self.lend_pinned(a, &me)
         if tag == REF_DYN:
@@ -1407,8 +1407,8 @@ impl['a] Gen['a]:
                         .On(.Global(_)) => pass
                         .On(.Static(_)) => pass
                         _ =>
-                            for r in &me.r:
-                                self.lies_in(&found, *r)
+                            for r in me.r.clone():
+                                self.lies_in(&found, r)
                 .None => pass
         else if calls_signature(tag) || tag == DEFAULT_CALL:
             self.call(i, &me)
@@ -1418,7 +1418,8 @@ impl['a] Gen['a]:
             for l in b.captures(i):
                 held := self.tops(&self.local(l))
                 if self.f.kept_captures.contains(&l):
-                    self.each_into(&held, &[self.reported_in(a)])
+                    into := self.reported_in(a)
+                    self.each_into(&held, &.Run(into, into + 1))
                 else:
                     self.each_into(&held, &me.r)
         else if tag == COERCE && b.row_adaptation(i).is_some():
@@ -1435,7 +1436,7 @@ impl['a] Gen['a]:
                 .Some(t) => is_counted(&pool.u.names.pool, t)
                 .None => false
             if from && is_uncounted(&pool.u.names.pool, me.ty) && !me.r.is_empty():
-                self.lend(at, me.r[0])
+                self.lend(at, me.r.at(0))
         else if tag == NEW_STRUCT || tag == NEW_VARIANT || tag == NEW_TUPLE:
             variant := if tag == NEW_VARIANT: a else: NONE
             parts := b.record(b.b[i])
@@ -1490,14 +1491,14 @@ impl['a] Gen['a]:
         inv := is_mut(&pool.u.names.pool, me.ty)
         at := self.lies(h, place, inv)
         held := self.place_at(place, &Way { reads: true, writes: inv })
-        if !self.path_ref(h, &at, me.r[0]):
-            self.lies_in(&at, me.r[0])
+        if !self.path_ref(h, &at, me.r.at(0)):
+            self.lies_in(&at, me.r.at(0))
         if self.f.places.is_site(self.f.b, &pool.u.names.pool, &*self.f.src, i):
-            self.seed(me.r[0], .Site(h))
+            self.seed(me.r.at(0), .Site(h))
         else if self.f.runtime_site(h):
-            self.seed(me.r[0], .Lent(h))
+            self.seed(me.r.at(0), .Lent(h))
         match self.through_pointer(place):
-            .Some(p) => self.seed(me.r[0], .Through(p))
+            .Some(p) => self.seed(me.r.at(0), .Through(p))
             .None => pass
         inner := View { r: me.r.slice(1, me.r.len()), ty: referent(&pool.u.names.pool, me.ty) }
         let from: View? = .None
@@ -1512,7 +1513,7 @@ impl['a] Gen['a]:
                     .Some(p) =>
                         n := self.width(inner.ty)
                         first := self.t.fresh(n)
-                        part := View { r: [for k in 0..n => first + word(k)], ty: inner.ty }
+                        part := View { r: .Run(first, first + word(n)), ty: inner.ty }
                         self.relate(&p, &part, false, false)
                         self.hidden[h] = part.copy()
                         from = .Some(part)
@@ -1534,13 +1535,13 @@ impl['a] Gen['a]:
         let .Some(view) = self.val(v) else:
             return
         self.at = v
-        let mut from = if of.deep: view.r.clone() else: self.tops(&view)
+        let from = if of.deep: view.r.clone() else: self.tops(&view)
         n := into.len()
         if from.len() != n:
             h := self.t.fresh(1)
-            for r in &from:
-                self.flow(*r, h)
-            from = List::filled(n, h)
+            for r in from:
+                self.flow(r, h)
+            from = .Of(List::filled(n, h))
         for k in 0..n:
             # A slot without a source has an error of its own.
             if of.ids[k].contains(&NO_SOURCE):
@@ -1549,9 +1550,9 @@ impl['a] Gen['a]:
                 _ := self.opened.insert(into[k])
             match &of.scoped:
                 .Some((literal, spots)) =>
-                    self.captures(from[k], into[k], !of.ids[k].is_empty(), literal, spots.get(k))
+                    self.captures(from.at(k), into[k], !of.ids[k].is_empty(), literal, spots.get(k))
                 .None => pass
-            self.checked(from[k], into[k], RESULT, NONE)
+            self.checked(from.at(k), into[k], RESULT, NONE)
 
     # What a scoped closure returns at a slot, `named` where a lifetime of its
     # map names it: a position of a type parameter bounded by `'static` holds

@@ -28,6 +28,7 @@ use pkg.check.deps.regions.{
     TOP_LEVEL,
 }
 use pkg.check.deps.scope.{Nodes, Scope, within}
+use pkg.check.deps.run.no_regions
 use pkg.check.deps.sig.{DepSig, NO_SOURCE, PATH, STATIC, within as slots_within}
 use pkg.check.deps.words.{CALLER_PLACE_MESSAGE, Row, Words, kept_message}
 use pkg.tir.body.{Body, L_PARAM, is_const, word}
@@ -92,7 +93,7 @@ impl['a] Rules['a]:
                 if !is_mut(&g.ls.u.names.pool, lay.slots[*s].ty):
                     continue
                 for j in *s + 1..lay.slots[*s].end:
-                    c := sol.component(v.r[j])
+                    c := sol.component(v.r.at(j))
                     match out.caller.get_mut(&c):
                         .Some(list) => list.push((l, j))
                         .None => out.caller[c] = [(l, j)]
@@ -724,8 +725,8 @@ impl['a] Uses['a]:
                 .Hidden(h) =>
                     match self.g.hidden.get(&h):
                         .Some(v) => self.g.tops(v)
-                        .None => []
-                _ => []
+                        .None => no_regions()
+                _ => no_regions()
             for r in held:
                 out.push((r, st))
         out

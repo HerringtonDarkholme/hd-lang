@@ -90,7 +90,7 @@ pub fn data_head(ck: &mut Ck, at: usize) -> Result[(u32, List[u32])?, Declined]:
             .None => pass
         let .Some(def) = ck.named_item(token) else:
             return .Ok(.None)
-        written := if path == at: [] else: ck.written_args(ck.parts(at)[1])?
+        written := if path == at: [] else: ck.written_args(ck.part(at, 1))?
         of = .Some((def, written))
     else:
         of = ck.item_path(at)?
@@ -114,7 +114,7 @@ fn built(ck: &Ck, t: u32) -> (u32, List[u32])?:
 pub fn unknown_data(ck: &mut Ck, at: usize, n: usize) -> Result[Value, Declined]:
     path := named_path(ck, at)
     if ck.src.kind(path) == FIELD_EXPR:
-        if ck.module_named(ck.parts(path)[0]).is_some():
+        if ck.module_named(ck.part(path, 0)).is_some():
             return .Err(
                 "ruled out: literal of an unknown type (name resolution gives each one it names)",
             )
@@ -158,7 +158,7 @@ pub fn no_data(ck: &mut Ck, item: *Item, at: usize, n: usize) -> Result[Value, D
 
 # The path at `at`, without its type arguments.
 fn named_path(ck: &Ck, at: usize) -> usize:
-    if ck.src.kind(at) == TYPE_ARGS_EXPR: ck.parts(at)[0] else: at
+    if ck.src.kind(at) == TYPE_ARGS_EXPR: ck.part(at, 0) else: at
 
 fn path_text(ck: &Ck, path: usize) -> string:
     [for t in ck.src.tokens(path) => ck.src.text(t)].join("")

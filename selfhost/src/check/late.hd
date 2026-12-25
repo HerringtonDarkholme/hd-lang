@@ -151,12 +151,12 @@ fn take(m: &Module, def: u32, key: u32, only: u32?, f: &mut Facts) -> void:
     # A method that the trait fills has its body there, and one of another
     # module may call each method of the implementation.
     filled := !data.methods.any(fn(x: &(u32, u32)): only == .Some(x._0))
-    outside := names.module_node(data.trait_def) != names.module(m.path)
+    outside := names.module_node(data.trait_def) != m.node
     for (name, method) in &data.methods:
         if only.is_none() || only == .Some(name) || filled && outside:
             f.calls.push(method)
     written := data.kind == WRITTEN || data.kind == ERROR_IMPL
-    own := names.module_node(def) == names.module(m.path)
+    own := names.module_node(def) == m.node
     if written && (own || item.generics.is_empty()):
         return
     f.dispatch.push(key)

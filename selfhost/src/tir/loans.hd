@@ -159,13 +159,12 @@ fn walk_of['t](b: &Body, topo: &'t Topology, loans: &'t Loans) -> (Walk['t], usi
     }
     (walk, usize(bits))
 
-## Places `loans` in `b`. An error is a malformed insertion, a compiler
+## Places `loans` in `b`, whose block structure is `topo`. An error is a malformed insertion, a compiler
 ## bug.
-pub fn place(b: &mut Body, loans: &Loans) -> Result[void, string]:
+pub fn place(b: &mut Body, topo: &Topology, loans: &Loans) -> Result[void, string]:
     if loans.sites.is_empty():
         return .Ok(())
-    topo := topology(b)
-    let (mut walk, bits) = walk_of(b, &topo, loans)
+    let (mut walk, bits) = walk_of(b, topo, loans)
     let mut s = flow(bits)
     backward(b, &mut s, &mut walk)
     # Nothing is live after a sub-body's end: the loans its root's tail
@@ -177,7 +176,7 @@ pub fn place(b: &mut Body, loans: &Loans) -> Result[void, string]:
     let mut batch = edits()
     for ed in walk.inserts(b, &loans.transfers):
         _ := batch.insert(ed)
-    _ := batch.apply(b, &topo)?
+    _ := batch.apply(b, topo)?
     .Ok(())
 
 # The local instruction `x` reads: a place rooted at it, but not a whole
@@ -473,7 +472,7 @@ fn work(loans: usize, ifs: usize, breaks: usize) -> usize:
     let mut s = flow(bits)
     backward(&b, &mut s, &mut walk)
     total := s.arena.work + walk.work
-    place(&mut b, &given).unwrap()
+    place(&mut b, &topo, &given).unwrap()
     let begins: usize = 0
     for i in 0..b.len():
         if b.tags[i] == LOAN_BEGIN:
@@ -511,7 +510,8 @@ fn nested(n: usize) -> usize:
 tests:
     it("begins a loan after its site and closes it after its last read"):
         let (mut b, given) = shape(1, 0, 0)
-        place(&mut b, &given).unwrap()
+        topo := topology(&b)
+        place(&mut b, &topo, &given).unwrap()
         assert_equal(b.tags.slice(0, b.len() - 1), [REF, LOAN_BEGIN, STORE, READ, LOAN_CLOSE])
         assert_equal(b.a[4], 1)
 

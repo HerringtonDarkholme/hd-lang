@@ -613,7 +613,7 @@ fn shared_args(
     # (`expr.call.spread.inputs`).
     for e in spread_at:
         if late:
-            _ := ck.expr(ck.parts(e)[0], .None)?
+            _ := ck.expr(ck.part(e, 0), .None)?
             continue
         from := min(plain.len(), shared.len())
         values := spread(ck, e, &[for f in &shared.slice(from, shared.len()) => f.ty], false)?
