@@ -638,7 +638,7 @@ fn record_trait_header(l: &mut Lower, h: &Head) -> void:
         l.u.generics[h.def] = box(gs)
     let (bounds, _) = supers(l, h, self_ty)
     if !l.u.supers.contains_key(&h.def):
-        l.u.supers[h.def] = bounds
+        l.u.set_supers(h.def, bounds)
 
 # --- Supertrait cycles ---
 
@@ -718,7 +718,7 @@ pub fn cut_supertrait_cycles(u: *mut Unit, m: &Mods) -> void:
     for from in &cuts:
         bounds := u.supers[from].clone()
         left := without_edges(u.names, &bounds, &u.cut_supers[from])
-        u.supers[*from] = left
+        u.set_supers(*from, left)
 
 fn def_at(m: &Mods, sites: &List[(usize, usize)], j: usize) -> u32:
     let (k, i) = sites[j]

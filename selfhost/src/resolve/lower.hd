@@ -17,9 +17,7 @@ use pkg.resolve.assoc.{
     assoc_decls,
     bound_clashes,
     clash_message,
-    incomplete_message,
     resolve_bindings,
-    with_super_bindings,
 }
 use pkg.resolve.const_eval.const_argument
 use pkg.resolve.heads.{ALIAS, BINDING, ENUM, FN, IMPL, NEWTYPE, STRUCT, TRAIT}
@@ -1016,7 +1014,7 @@ pub fn check_clashes(l: &mut Lower, self_ty: u32, bounds: &List[u32], span: Span
 # supertraits (`trait.dyn.binding.complete.reference-values`,
 # `req.key.binding.complete`).
 fn require_complete(l: &mut Lower, t: u32, span: Span) -> void:
-    match incomplete_message(l.names, l.u, t):
+    match l.u.incomplete(t):
         .Some(message) => l.error("invalid-dyn-type", span, message)
         .None => pass
 
@@ -1057,7 +1055,7 @@ pub fn row_of(l: &mut Lower, node: usize?) -> u32:
                 if l.bounded.is_some() && rejects_key(l, t, c):
                     data.keys.push(POISON)
                     continue
-                data.keys.push(with_super_bindings(l.names, l.u, t))
+                data.keys.push(l.u.full_key(t))
             .None =>
                 # A key that names no trait is reported; the poison key
                 # stands for it, so what the body needs from the row
@@ -2067,7 +2065,7 @@ fn dyn_form(l: &mut Lower, n: usize, referent: bool) -> u32:
                     return POISON
                 .None => pass
         .None => pass
-    full := with_super_bindings(l.names, l.u, t)
+    full := l.u.full_key(t)
     require_complete(l, full, span)
     full
 
