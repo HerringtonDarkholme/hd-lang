@@ -1,0 +1,31 @@
+# expect-stdout: 2 3 5
+# test: a top-level binding whose type only a bound names takes the literal default, read by a function or by a later statement
+# Spec lang/14 annot.literal-default.fallback.
+trait Unit:
+    fn unit() -> Self
+
+struct Meter:
+    value: i32
+
+@literal_default
+impl Unit for Meter:
+    fn unit() -> Meter:
+        Meter { value: 2 }
+
+struct Foot:
+    value: i32
+
+impl Unit for Foot:
+    fn unit() -> Foot:
+        Foot { value: 3 }
+
+fn feet_of(foot: &Foot) -> i32:
+    foot.value
+
+let one = Unit.unit()
+let two = Unit.unit()
+let feet = feet_of(&two)
+let pair = (Unit.unit(), Unit.unit())
+
+pub fn main() -> void $ Console:
+    println("${one.value} ${two.value} ${pair._0.value + feet}")

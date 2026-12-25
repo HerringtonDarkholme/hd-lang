@@ -26,9 +26,26 @@ module = "bin.syntax_stage"
 name = "emit-stage"
 module = "bin.emit_stage"
 
+# The parser and the resolver in one program, which `hd` runs in place of
+# `hd_resolve::build_unit` when `HD_SELFHOST` names `resolve`, and of the
+# lexer and parser when it names `syntax` too.
+[[executable]]
+name = "front-stage"
+module = "bin.front_stage"
+
 [[executable]]
 name = "check"
 module = "bin.check"
+
+[[executable]]
+name = "bodies"
+module = "bin.bodies"
+
+# The check stage `hd` runs in place of `hd_check::check_fn` when
+# `HD_SELFHOST=check` names it.
+[[executable]]
+name = "check-stage"
+module = "bin.check_stage"
 
 [[executable]]
 name = "emit"

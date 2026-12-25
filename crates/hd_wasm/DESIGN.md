@@ -2984,8 +2984,9 @@ reaches, and one whose units are all stored makes no call.
 - **The request** (`ported::Link`) holds the asked instances alone, and
   what emission reads outside their
   bodies: the options, each type's answers (`hd_layout::rows`), the
-  bodies in their wire form, their ownership boundaries, the callees and
-  each instance's call targets. Types and declarations are named by
+  bodies in their wire form, their ownership boundaries, the callees, and
+  each instance's call targets, kept pointer loans, captures and
+  provider rows. Types and declarations are named by
   position in one table each. It is linear in the bodies and the calls.
 - **The answer** is a unit in its stored form (§23.41) per instance, or
   why the port refuses it. The Rust emitter makes a refused one, so both

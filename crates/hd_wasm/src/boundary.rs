@@ -951,12 +951,14 @@ pub fn uncalled_slot_at(
 ) -> StageResult<Helper> {
     let (pool, env) = (input.pool, input.env);
     let (params, ret) = signature(pool, env, m, arguments);
-    let mut all = vec![Val::I32];
+    // The receiver's data and a suspending method's frame are addresses.
+    let ptr = Val::pointer(pool.target());
+    let mut all = vec![ptr];
     for p in &params {
         all.extend(layout::vals(pool, env, *p)?);
     }
     let results = if env.suspends(m) {
-        vec![Val::I32]
+        vec![ptr]
     } else {
         layout::vals(pool, env, ret)?
     };
@@ -1026,7 +1028,7 @@ pub fn host_slot(
         if let Some(param) = lent_param(input, *pt) {
             args.push(match param {
                 hd_host_abi::c::Param::List { .. } => HostArg::Span(span_of(input, *pt)?),
-                _ => HostArg::Scalar(Val::I32),
+                _ => HostArg::Scalar(Val::pointer(input.pool.target())),
             });
             types.push(*pt);
             continue;
@@ -1184,7 +1186,10 @@ pub fn c_slot(
             Param::Bool | Param::Num(_) | Param::Ref { .. } => {
                 args.push(HostArg::Scalar(one(*pt)?));
             }
-            Param::Str => args.extend([HostArg::Scalar(Val::I32), HostArg::Scalar(Val::I32)]),
+            Param::Str => {
+                let word = HostArg::Scalar(Val::pointer(input.pool.target()));
+                args.extend([word.clone(), word]);
+            }
             Param::List { .. } => args.push(HostArg::Span(span_of(input, *pt)?)),
         }
     }
@@ -1823,8 +1828,9 @@ impl HandleTree<'_, '_> {
             for p in &params {
                 pv.extend(layout::vals(pool, env, *p)?);
             }
+            // A suspending method's result is its frame, an address.
             let results = if env.suspends(method) {
-                vec![Val::I32]
+                vec![Val::pointer(pool.target())]
             } else {
                 layout::vals(pool, env, ret)?
             };
@@ -1884,7 +1890,7 @@ impl CallRes {
             CallRes::Scalar(v) => vec![*v],
             CallRes::Usize => vec![Val::I64],
             CallRes::Buf(b) => b.vals(),
-            CallRes::Handle(_) => vec![Val::I32, Val::I32],
+            CallRes::Handle(h) => vec![h.ptr, h.ptr],
         }
     }
 
@@ -1951,7 +1957,7 @@ pub fn push_args(f: &mut Func, args: &[HostArg], get: &dyn Fn(&mut Func, u32)) -
                 f.call(Sym::Inst(*base));
                 get(f, k);
                 f.call(Sym::Inst(*len));
-                params.extend([Val::I32, Val::I32]);
+                params.extend([Val::pointer(f.target); 2]);
             }
             // ruled out: the first loop keeps only scalars and spans.
             HostArg::Str | HostArg::Buf(_) => {}

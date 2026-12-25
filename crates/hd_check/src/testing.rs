@@ -161,6 +161,7 @@ pub fn with_checker_items(
         session: &[],
         fuel: Fuel::BODY_DEFAULT,
         verify_tir: false,
+        ported: None,
     };
     let mut diags = DiagBuf::default();
     let mut ck = new_ck(

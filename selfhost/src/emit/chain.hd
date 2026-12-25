@@ -54,9 +54,6 @@ pub struct Chains:
     pub runs: Map[u32, Chain] = {}
     pub skip: Map[u32, bool] = {}
     pub walked: Map[u32, bool] = {}
-    ## How often each value is used other than to end it; empty until a
-    ## test asks.
-    uses: List[u32] = []
 
 impl Chains:
     pub fn none() -> Chains:
@@ -80,9 +77,13 @@ fn count_uses(b: &Body) -> List[u32]:
 
 ## How often value `v` is used other than to end it.
 pub fn uses(em: &mut Em, v: u32) -> u32:
-    if em.chains.uses.is_empty():
-        em.chains.uses = count_uses(&*(em.b))
-    em.chains.uses[usize(v)]
+    match em.uses_of.get(&em.body_at):
+        .Some(uses) => return uses[usize(v)]
+        .None => pass
+    uses := count_uses(&*(em.b))
+    n := uses[usize(v)]
+    em.uses_of[em.body_at] = uses
+    n
 
 ## The words of the place that value `x` reads, when it is a read that
 ## moves nothing. A bare local has none of its own: its place word is it.
@@ -186,7 +187,7 @@ fn link(em: &mut Em, head: &Test, e: u32, ty: u32) -> (u32, u64)?:
     items := em.items(em.b.a[usize(e)])
     tail := em.b.b[usize(e)]
     j := items.last()?
-    if tail != NONE && tail != j:
+    if tail != NONE && tail != j || em.homes.placed.contains_key(&j):
         return .None
     t := test_of(em, j)?
     own := own_test(em, head, &t)?

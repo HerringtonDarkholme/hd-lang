@@ -6,6 +6,10 @@ export default {
     return 0;
   },
   source(_into: Uint8Array): void {},
+  ask(_request: Uint8Array): number {
+    return 0;
+  },
+  answer(_into: Uint8Array): void {},
   bytes(_tag: number, _column: Uint8Array): void {},
   halves(_tag: number, _column: Uint16Array): void {},
   words(_tag: number, _column: Uint32Array): void {},

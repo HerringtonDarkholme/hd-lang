@@ -202,9 +202,12 @@ pub fn build(m: &Module, row: &RowAdapter) -> Func {
     f.op(I::If(BlockType::Empty));
     f.op(I::Unreachable);
     f.op(I::End);
-    // The original closure object, at offset 4 of the adapter's.
+    // The original closure object, after the adapter's 4-byte code slot,
+    // at its address's alignment (`hd_layout::env_mem`): offset 4 on
+    // Wasm32, 8 on Wasm64.
+    let original = u64::from(m.ptr().bytes());
     f.get(0);
-    f.op(I::I32Load(mem(HEAP, 4, 2)));
+    f.addr_load(original);
     for p in 1..incoming {
         f.get(p);
     }
@@ -213,7 +216,7 @@ pub fn build(m: &Module, row: &RowAdapter) -> Func {
         f.call(Sym::Inst(*code));
     } else {
         f.get(0);
-        f.op(I::I32Load(mem(HEAP, 4, 2)));
+        f.addr_load(original);
         f.op(I::I32Load(mem(HEAP, 0, 2)));
         f.call_indirect(row.params.clone(), row.results.clone());
     }

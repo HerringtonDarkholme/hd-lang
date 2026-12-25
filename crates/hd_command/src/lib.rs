@@ -174,6 +174,9 @@ fn dispatch_command() -> ExitCode {
         // `cli.repl.open.terminal`: `hd` with no arguments on a terminal
         // opens the REPL. `cli.stdin.program`: without a terminal, it runs
         // standard input as a single-file program.
+        if let Err(error) = selfhost::install() {
+            return fail(&error);
+        }
         if std::io::stdin().is_terminal() {
             return repl_command();
         }
@@ -307,11 +310,11 @@ fn repl_script_command(args: &[OsString]) -> ExitCode {
 /// Follow command dispatch: a source argument to `fmt` is not a program run.
 fn compiles(command: &str, arguments: &[OsString]) -> bool {
     match command {
-        "run" | "build" | "check" | "lint" | "test" | "doc" | "lsp" => true,
+        "run" | "build" | "check" | "lint" | "test" | "doc" | "lsp" | "--repl" => true,
         "install" => !arguments.iter().any(|a| a == "--list"),
         "uninstall" | "--installed" => false,
         "help" | "--help" | "--version" | "new" | "clean" | "add" | "update" | "remove"
-        | "fetch" | "release" | "fmt" | "cache" | "--repl" => false,
+        | "fetch" | "release" | "fmt" | "cache" => false,
         _ => arguments
             .iter()
             .take_while(|a| *a != "--")

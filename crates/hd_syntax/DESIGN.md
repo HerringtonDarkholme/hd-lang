@@ -289,9 +289,9 @@ for a binary search.
 ### 4.7 The Stage Frame
 
 A ported syntax stage (#3389, `hd_driver::selfhost`) runs outside this
-crate, as an hd program under Wasmtime, and hands back the columns this
-crate builds. `src/columns.rs` holds the column tags and the code that
-takes them. The stage reads its source and gives each column through its
+crate, as an hd program under Wasmtime, a fresh instance per file, and
+hands back the columns this crate builds. `src/columns.rs` holds the
+column tags and the code that takes them. The stage reads its source and gives each column through its
 `@host` trait, whose lists are lent to the compiler's native provider for
 the call (`module.host.package.native-references`, the provider is
 `hd_command`'s `engine/wasmtime/stage.rs`). The trait is
@@ -302,6 +302,12 @@ package's executable `syntax-stage`:
 source_len() -> usize; source(into: &mut List[u8])
 bytes(tag, &List[u8]); halves(tag, &List[u16]); words(tag, &List[u32])
 ```
+
+With `HD_SELFHOST=syntax,resolve` the front stage gives these columns
+instead (`hd_resolve`'s DESIGN, §4.13): the same tags through the same
+methods, but one instance for the run, which keeps each parse and
+resolves units from it. It reads a file's text as the answer to a
+request, not by `source`.
 
 The tags are `columns::Tag`, numbered from 1: the token columns of
 `TokenBuf` (`TokKind` u8, `TokStart`, `TokEnd`, `LineFirst`,

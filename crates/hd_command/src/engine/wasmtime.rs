@@ -296,6 +296,8 @@ pub(crate) fn worker_stack(level: hd_driver::OptLevel) -> usize {
 struct Stages {
     syntax: Option<stage::SyntaxStage>,
     emit: Option<stage::EmitStage>,
+    front: Option<stage::front::FrontStage>,
+    check: Option<stage::front::FrontStage>,
 }
 
 impl hd_driver::selfhost::StageRunner for Stages {
@@ -315,15 +317,31 @@ impl hd_driver::selfhost::StageRunner for Stages {
         };
         loaded.emit(request)
     }
+
+    fn front(&self) -> Result<Box<dyn hd_driver::selfhost::Front>, String> {
+        let Some(loaded) = &self.front else {
+            return Err("the front stage is not loaded".to_owned());
+        };
+        Ok(Box::new(loaded.start()?))
+    }
+
+    fn check(&self) -> Result<Box<dyn hd_driver::selfhost::Front>, String> {
+        let Some(loaded) = &self.check else {
+            return Err("the check stage is not loaded".to_owned());
+        };
+        Ok(Box::new(loaded.start()?))
+    }
 }
 
 #[allow(unsafe_code)]
 pub(crate) fn stage_runner(
-    stages: &[(hd_driver::selfhost::Ported, &std::path::Path)],
+    stages: &[(crate::selfhost::Program, &std::path::Path)],
 ) -> Result<std::sync::Arc<dyn hd_driver::selfhost::StageRunner>, String> {
     let mut loaded = Stages {
         syntax: None,
         emit: None,
+        front: None,
+        check: None,
     };
     for (stage, path) in stages {
         let _span = hd_base::trace::span("phase", || format!("selfhost {} load", stage.name()));
@@ -332,11 +350,17 @@ pub(crate) fn stage_runner(
         // publishes a new file for every build, never rewriting a mapped one.
         let image = unsafe { hd_run_wasmtime::Stage::load(stage.name(), &native) }?;
         match stage {
-            hd_driver::selfhost::Ported::Syntax => {
+            crate::selfhost::Program::Syntax => {
                 loaded.syntax = Some(stage::SyntaxStage::new(image)?);
             }
-            hd_driver::selfhost::Ported::Emit => {
+            crate::selfhost::Program::Emit => {
                 loaded.emit = Some(stage::EmitStage::new(image)?);
+            }
+            crate::selfhost::Program::Front => {
+                loaded.front = Some(stage::front::FrontStage::new("front", image)?);
+            }
+            crate::selfhost::Program::Check => {
+                loaded.check = Some(stage::front::FrontStage::new("check", image)?);
             }
         }
     }

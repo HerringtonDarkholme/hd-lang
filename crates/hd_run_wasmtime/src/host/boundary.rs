@@ -71,11 +71,11 @@ pub(crate) struct Region {
 /// A region's length in bytes.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Len {
-    Fixed(u32),
+    Fixed(usize),
     /// Parameter `count` elements of `width` bytes.
     Count {
         count: usize,
-        width: u32,
+        width: usize,
     },
 }
 
@@ -169,12 +169,6 @@ fn deliver(caller: &mut Caller<'_, Host>, delivery: Delivery) -> wasmtime::Resul
         directory.publish();
     }
     Ok(())
-}
-
-/// A parameter as a heap offset or a count: a wasm32 `usize`, past 2 GiB
-/// too ([`usize_arg`]).
-fn unsigned(params: &[Val], i: usize) -> wasmtime::Result<u32> {
-    Ok(u32::try_from(usize_arg(params, i)?).unwrap_or(u32::MAX))
 }
 
 fn past_heap() -> wasmtime::Error {
@@ -398,14 +392,14 @@ impl Site {
             .ok_or_else(past_heap)
     }
 
-    fn extent(params: &[Val], region: Region) -> wasmtime::Result<(u32, u32)> {
+    fn extent(params: &[Val], region: Region) -> wasmtime::Result<(usize, usize)> {
         let len = match region.len {
             Len::Fixed(n) => n,
-            Len::Count { count, width } => unsigned(params, count)?
+            Len::Count { count, width } => usize_arg(params, count)?
                 .checked_mul(width)
                 .ok_or_else(past_heap)?,
         };
-        Ok((unsigned(params, region.at)?, len))
+        Ok((usize_arg(params, region.at)?, len))
     }
 
     /// The request of a call with `params`.
@@ -497,9 +491,7 @@ impl Site {
                 let mut rest = rest;
                 for region in regions.iter().filter(|r| r.mutable) {
                     let (offset, len) = Self::extent(params, *region)?;
-                    let (bytes, tail) = rest
-                        .split_at_checked(usize::try_from(len).map_err(|_| bad())?)
-                        .ok_or_else(bad)?;
+                    let (bytes, tail) = rest.split_at_checked(len).ok_or_else(bad)?;
                     put_heap(caller, offset, bytes)?;
                     rest = tail;
                 }
@@ -546,8 +538,7 @@ impl Probe for HostProbe<'_> {
 
 /// Writes `bytes` at `offset` of the guest heap.
 #[allow(unsafe_code)]
-fn put_heap(caller: &mut Caller<'_, Host>, offset: u32, bytes: &[u8]) -> wasmtime::Result<()> {
-    let start = usize::try_from(offset).map_err(|_| past_heap())?;
+fn put_heap(caller: &mut Caller<'_, Host>, start: usize, bytes: &[u8]) -> wasmtime::Result<()> {
     let end = start.checked_add(bytes.len()).ok_or_else(past_heap)?;
     match caller.data().c_heap.clone() {
         Some(wasmtime::Extern::Memory(memory)) => {

@@ -60,9 +60,21 @@ pub(crate) fn root_facts(b: &Body, topo: &Topology, i: usize) -> InitFacts {
         }
         found
     };
+    facts_where(b, |x| within(topo.sub[x]))
+}
+
+/// The top-level bindings `b` reads and the functions it calls, its
+/// closures' included, as its check records them. Cost: one pass over the
+/// body.
+pub(crate) fn body_facts(b: &Body) -> InitFacts {
+    facts_where(b, |_| true)
+}
+
+/// The reads and calls of the instructions of `b` that `counts` holds for.
+fn facts_where(b: &Body, mut counts: impl FnMut(usize) -> bool) -> InitFacts {
     let mut facts = InitFacts::default();
     for x in 0..b.len() {
-        if !within(topo.sub[x]) {
+        if !counts(x) {
             continue;
         }
         let tag = b.tags[x];

@@ -2,7 +2,17 @@
 ## `hd_tir::ir::slots`. One schema serves the wire form's readers, the
 ## verifier and the passes, as LLVM's `TableGen` operand tables do, so
 ## they agree on what a use is.
-use pkg.tir.body.{BARE_LOCAL, Body, RETURN_BORROWED, ROOT_PTR, ROOT_VALUE, Slot, has_footer, word}
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    CONST_BIT,
+    RETURN_BORROWED,
+    ROOT_PTR,
+    ROOT_VALUE,
+    Slot,
+    has_footer,
+    word,
+}
 use pkg.tir.tag.{
     BLOCK,
     BREAK,
@@ -191,3 +201,51 @@ pub fn for_blocks(b: &Body, i: usize, scratch: &mut List[Operand], out: &mut Lis
     for s in scratch:
         if s.slot.is_block() && b.tags.get(usize(s.value)) == .Some(BLOCK):
             out.push(s.value)
+
+## How an instruction uses one of its value operands (`Role`).
+@derive(Eq)
+pub enum Role:
+    ## The use reads the value and keeps nothing.
+    Lend
+    ## The use takes the value's count.
+    Consume
+    ## Argument `k` of a call or a context constructor.
+    Arg(k: u32)
+    ## A block's tail, which its block's value takes.
+    Tail
+    ## The place of a `Drop`: no use, the value's end.
+    Dropped
+
+## One value operand of an instruction.
+pub struct Use:
+    pub value: u32
+    pub role: Role
+    pub at: Loc
+
+## The value operands instruction `i` reads, in emission order, onto `out`,
+## which is emptied first: its value and provider slots, but no constant
+## and no `NONE`. One definition serves the passes and their verifier, so
+## they agree on what a use is. Cost: its operands.
+pub fn operands(b: &Body, i: usize, scratch: &mut List[Operand], out: &mut List[Use]) -> void:
+    out.clear()
+    slots(b, i, scratch)
+    let provider: u32 = 0
+    for s in scratch:
+        let role: Role = match s.slot:
+            .Lend => .Lend
+            .Consume => .Consume
+            .Arg(k) => .Arg(k)
+            .Tail => .Tail
+            .Dropped => .Dropped
+            .Provider =>
+                # A context takes its providers; a call and a `With` lend them.
+                if b.tags[i] == CONTEXT_NEW:
+                    provider += 1
+                    .Arg(provider - 1)
+                else:
+                    .Lend
+            .ProviderRef => .Lend
+            .Block => continue
+            .Inst => continue
+        if s.value & CONST_BIT == 0 && usize(s.value) < b.len():
+            out.push(Use { value: s.value, role, at: s.at })

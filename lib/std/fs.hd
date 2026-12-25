@@ -32,7 +32,6 @@
 # (spec/std/fs.md). The default profile binds the host's file system
 # (src/commands/default-profile.ts).
 use std.contract.require
-use std.convert.TryFrom
 use std.encoding.{Deserialize, Serialize}
 use std.format.DebugWriter
 use std.io.{Cursor, IoError, Read, ReadAt, Seek, SeekFrom, Write}
@@ -2077,9 +2076,10 @@ impl MemoryOpenState:
             return .Ok(())
         position := if self.append: u64(data.bytes.len()) else: self.at
         next := position.checked_add(u64(bytes.len())).ok_or(IoError.Other("file offset overflow"))?
-        end := usize::try_from(next)
-            .map_err(fn(_error): IoError.Other("file offset exceeds the target address space"))?
-        # Ruled out: position <= next, and next was checked to fit usize.
+        if next > rt.most_values::[u8]():
+            return .Err(IoError.Other("file offset exceeds the target address space"))
+        # Ruled out: position <= next, and next was checked to fit a byte list.
+        end := usize(next)
         start := usize(position)
         self.edit(fn(data):
             if end > data.bytes.len():
@@ -2118,8 +2118,9 @@ impl MemoryOpenState:
         _ := self.data()?
         if !self.writable:
             return .Err(.Other("file was not opened for writing"))
-        size := usize::try_from(length)
-            .map_err(fn(_error): IoError.Other("file length exceeds the target address space"))?
+        if length > rt.most_values::[u8]():
+            return .Err(IoError.Other("file length exceeds the target address space"))
+        size := usize(length)
         self.edit(fn(data):
             data.bytes.resize(size, 0)
             data.modified = .None

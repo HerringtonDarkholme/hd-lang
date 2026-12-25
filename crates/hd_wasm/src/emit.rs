@@ -48,7 +48,7 @@ mod closure;
 mod const_value;
 pub(crate) mod control;
 mod count;
-mod ctx;
+pub(crate) mod ctx;
 pub(crate) mod payload;
 pub(crate) use ctx::ctx_lookup;
 pub(crate) use ctx::key_id;
@@ -4334,7 +4334,7 @@ impl Em<'_, '_, '_> {
                 self.f.addr_const(0);
                 self.push(args[0])?;
                 self.push(args[1])?;
-                self.f.helper(crate::task::thread_watch());
+                self.f.helper(crate::task::thread_watch(self.m.ptr()));
                 self.store(i)
             }
             // `std-remote.steps.run.named`: a host leaf frame whose `hd:rt`
@@ -4359,7 +4359,7 @@ impl Em<'_, '_, '_> {
             "step_foreign" => {
                 match self.open_ctx {
                     Some(c) => self.f.get(c),
-                    None => self.f.i32(0),
+                    None => self.f.addr_const(0),
                 }
                 self.f.helper(Helper::StepForeign);
                 self.store(i)
@@ -4377,16 +4377,18 @@ impl Em<'_, '_, '_> {
                 self.store(i)
             }
             "thread_spawn" => {
-                for (arg, offset) in [(1, 8), (2, 20)] {
+                // Closure objects are addresses (`rt::ThreadBlock`).
+                let b = crate::rt::ThreadBlock::of(self.m);
+                for (arg, offset) in [(1, b.run), (2, b.work)] {
                     self.push(args[0])?;
                     self.comp(args[arg], 0)?;
-                    self.f.op(I::I32Store(mem(HEAP, offset, 2)));
+                    self.f.addr_store(offset);
                 }
                 self.push(args[0])?;
                 self.f.call(Sym::Import(Import::new(
                     "hd:rt",
                     "thread_spawn",
-                    &[Val::I32],
+                    &[self.m.ptr()],
                     &[Val::I32],
                 )));
                 self.store(i)

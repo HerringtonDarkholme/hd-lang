@@ -130,10 +130,13 @@ fn switch_values(copies: u32) -> String {
 /// with more arms than a `select` takes: 40 variants, mapped to a mask, a
 /// line, and values that keep their table. Planning one visits each arm,
 /// each case of its switch and each of at most 64 tags once, so the
-/// counted work is linear in the matches.
+/// counted work is linear in the matches. The work of std's own matches
+/// and equality chains is the same at each size, so the bound is on the
+/// work the added arms cost: the difference between the two sizes.
 #[test]
 fn constant_arm_matches_compute_in_work_linear_in_their_arms() {
     let mut measured = Vec::new();
+    let mut counted = Vec::new();
     for copies in [100, 1000] {
         let mut sources = MemorySources::default();
         let text = switch_values(copies);
@@ -164,8 +167,10 @@ fn constant_arm_matches_compute_in_work_linear_in_their_arms() {
         let arms = u64::from(copies * 3 * 40);
         eprintln!("switch values x{copies}: {arms} arms, {work} work");
         assert!(work >= arms, "{work} < {arms}");
-        assert!(work <= 4 * arms, "{work} > 4 * {arms}");
         measured.push(work);
+        counted.push(arms);
     }
+    let (added, more) = (measured[1] - measured[0], counted[1] - counted[0]);
+    assert!(added <= 4 * more, "{added} > 4 * {more}: {measured:?}");
     assert!(measured[1] <= 11 * measured[0], "{measured:?}");
 }

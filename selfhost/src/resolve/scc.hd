@@ -1,0 +1,69 @@
+## Strongly connected components, dependencies first, as `hd_base::scc`:
+## Tarjan's algorithm on an explicit stack, so a chain of n declarations
+## takes no native recursion. Cost: linear in nodes and edges.
+
+## The components of the graph whose node v has the successors `edges[v]`,
+## each after every component it reaches; its members in index order.
+pub fn components(edges: &List[List[usize]]) -> List[List[usize]]:
+    n := edges.len()
+    let unseen: usize = 0xFFFF_FFFF
+    let mut order: List[usize] = [for _ in 0..n => unseen]
+    let mut low: List[usize] = [for _ in 0..n => 0usize]
+    let mut on_stack: List[bool] = [for _ in 0..n => false]
+    let mut open: List[usize] = []
+    let mut out: List[List[usize]] = []
+    let next: usize = 0
+    for root in 0..n:
+        if order[root] != unseen:
+            continue
+        # Each entry is a node and the next of its edges to follow.
+        let mut path: List[(usize, usize)] = [(root, 0)]
+        while !path.is_empty():
+            top := path.len() - 1
+            let (v, at) = path[top]
+            if at == 0:
+                order[v] = next
+                low[v] = next
+                next += 1
+                open.push(v)
+                on_stack[v] = true
+            if at < edges[v].len():
+                path[top] = (v, at + 1)
+                w := edges[v][at]
+                if order[w] == unseen:
+                    path.push((w, 0))
+                else if on_stack[w] && order[w] < low[v]:
+                    low[v] = order[w]
+                continue
+            _ := path.pop()
+            if !path.is_empty():
+                let (parent, _) = path[path.len() - 1]
+                if low[v] < low[parent]:
+                    low[parent] = low[v]
+            if low[v] == order[v]:
+                let mut comp: List[usize] = []
+                while true:
+                    let .Some(w) = open.pop() else:
+                        break
+                    on_stack[w] = false
+                    comp.push(w)
+                    if w == v:
+                        break
+                comp.sort()
+                out.push(comp)
+    out
+
+## Whether the component `comp` holds a cycle.
+pub fn is_cycle(edges: &List[List[usize]], comp: &List[usize]) -> bool:
+    comp.len() > 1 || edges[comp[0]].contains(&comp[0])
+
+tests:
+    it("components come after what they reach"):
+        let edges: List[List[usize]] = [[1], [2], [1, 3], [], [0, 4]]
+        assert_equal(components(&edges), [[3], [1, 2], [0], [4]])
+        assert(is_cycle(&edges, &[4]) && !is_cycle(&edges, &[3]))
+
+    it("a long chain takes no recursion"):
+        let n: usize = 100_000
+        let edges: List[List[usize]] = [for i in 0..n => if i + 1 < n: [i + 1] else: []]
+        assert_equal(components(&edges).len(), n)

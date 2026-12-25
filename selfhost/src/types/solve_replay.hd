@@ -139,7 +139,7 @@ impl Declarations for Recorded:
     fn has_unavailable_member(&self, trait_: u32) -> bool:
         self.fact(UNAVAILABLE, trait_, 0)
 
-    fn has_unavailable_reference_member(&self, trait_: u32, mutable: bool) -> bool:
+    fn has_unavailable_reference_member(&self, pool: &Pool, trait_: u32, mutable: bool) -> bool:
         self.fact(UNAVAILABLE_REF, trait_, if mutable: 1 else: 0)
 
     fn is_local(&self, def: u32) -> bool:
@@ -158,7 +158,7 @@ impl Declarations for Recorded:
     fn excludes_auto_clone(&self, def: u32) -> bool:
         self.fact(NO_AUTO_CLONE, def, 0)
 
-    fn trait_requires_copy(&self, trait_: u32) -> bool:
+    fn trait_requires_copy(&self, pool: &Pool, trait_: u32) -> bool:
         self.fact(NEEDS_COPY, trait_, 0)
 
 # A recording being read: its tables, and the rebuilt place of each impl
@@ -342,7 +342,7 @@ impl Source:
             plans[d] = if known: .Some(steps) else: .None
         .Some(
             ImplView {
-                paths,
+                module_of: fn(d: u32) -> u32: paths.def_module(d),
                 owners,
                 own,
                 units,

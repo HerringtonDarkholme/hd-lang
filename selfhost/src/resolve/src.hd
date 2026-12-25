@@ -6,7 +6,7 @@
 use pkg.syntax.lexer.NONE
 use pkg.syntax.parser.{Parse, parse}
 use pkg.syntax.token.{IDENT, KW_PUB, RAW_IDENT}
-use pkg.syntax.kind.{NAMED_TYPE, REQUIREMENT_ROW}
+use pkg.syntax.kind.{BLOCK, NAMED_TYPE, REQUIREMENT_ROW}
 
 ## A byte span of one module's file: the module's index in its unit and
 ## the bytes `lo..hi`.
@@ -16,25 +16,36 @@ pub struct Span:
     pub lo: u32
     pub hi: u32
 
-## A parsed module: its index in its unit, its parse and its text.
+## A parsed module: its index in its unit, its parse and its text. The
+## parse is shared with whoever holds the file, so a module costs its
+## list of items.
 pub struct Src:
     pub file: usize
-    pub parse: Parse
+    pub parse: *Parse
     pub text: string
     ## The root's children that hold no parse error, in order
     ## (`Src::items`).
     pub items: List[usize]
+    ## The root's children that hold one, in order.
+    pub broken: List[usize]
 
 impl Src:
     ## Parses `source`, the file of module `file` of its unit.
     pub fn new(file: usize, source: List[u8]) -> Src:
         text := string::from_utf8_lossy(source.clone())
-        parsed := parse(source)
-        let mut items: List[usize] = []
-        for c in parsed.tree.children(0):
-            if !is_broken(&parsed, c):
-                items.push(c)
-        Src { file, parse: parsed, text, items }
+        Src::of(file, box(parse(source)), text, false)
+
+    ## Module `file` of its unit, whose parse is `parsed` and text `text`.
+    ## When a query asks about it (`asked`), an item whose parse errors
+    ## left its tree whole counts as one that has none
+    ## (`cli.lsp.documents`).
+    pub fn of(file: usize, parsed: *Parse, text: string, asked: bool) -> Src:
+        broken := if asked:
+            [for n in &parsed.broken if !holds(&parsed.whole, *n) => *n]
+        else:
+            parsed.broken.clone()
+        items := [for c in parsed.tree.children(0) if !holds(&broken, c) => c]
+        Src { file, parse: parsed, text, items, broken }
 
     ## The node's kind.
     pub fn kind(&self, node: usize) -> u16:
@@ -69,7 +80,7 @@ impl Src:
 
     ## Whether `node` is a top-level child that holds a parse error.
     pub fn is_broken(&self, node: usize) -> bool:
-        is_broken(&self.parse, node)
+        holds(&self.broken, node)
 
     ## The token's kind, or `.None` past the tokens.
     pub fn tkind(&self, t: u32) -> u8?:
@@ -106,6 +117,54 @@ impl Src:
                 return .Some(t)
         .None
 
+    ## The first identifier token anywhere in the node (`Src::first_ident`).
+    pub fn first_ident(&self, node: usize) -> u32?:
+        let (lo, hi) = self.span_tokens(node)
+        if lo == NONE || hi == NONE:
+            return .None
+        for t in lo..hi + 1:
+            k := self.parse.tokens.kind[usize(t)]
+            if k == IDENT || k == RAW_IDENT:
+                return .Some(t)
+        .None
+
+    ## The first identifier in the node after its first token of `kind`: a
+    ## declaration's name after its keyword.
+    pub fn name_after(&self, node: usize, kind: u8) -> u32?:
+        let seen = false
+        for t in self.tokens(node):
+            k := self.parse.tokens.kind[usize(t)]
+            if k == kind:
+                seen = true
+            else if seen && (k == IDENT || k == RAW_IDENT):
+                return .Some(t)
+        .None
+
+    ## The children of `kind`, in order.
+    pub fn children_of(&self, node: usize, kind: u16) -> List[usize]:
+        let mut out: List[usize] = []
+        for c in self.children(node):
+            if self.kind(c) == kind:
+                out.push(c)
+        out
+
+    ## The children that are types, in order, a requirement row included.
+    pub fn type_children(&self, node: usize) -> List[usize]:
+        let mut out: List[usize] = []
+        for c in self.children(node):
+            if is_type(self.kind(c)):
+                out.push(c)
+        out
+
+    ## The node's first child, if any.
+    pub fn first_child(&self, node: usize) -> usize?:
+        if node + 1 < self.end(node): .Some(node + 1) else: .None
+
+    ## The node's source text.
+    pub fn node_text(&self, node: usize) -> string:
+        s := self.span(node)
+        self.text.slice(usize(s.lo), usize(s.hi))
+
     ## Whether the node's own tokens hold `pub`.
     pub fn is_pub(&self, node: usize) -> bool:
         self.direct_token(node, KW_PUB).is_some()
@@ -113,6 +172,15 @@ impl Src:
     ## The node's first and last token, `NONE` for none.
     pub fn span_tokens(&self, node: usize) -> (u32, u32):
         (self.parse.tree.first_token[node], self.parse.tree.last_token[node])
+
+    ## The last token of the node's header, before its block.
+    pub fn head_last(&self, node: usize) -> u32:
+        let (lo, hi) = self.span_tokens(node)
+        match self.child(node, BLOCK):
+            .Some(b) =>
+                let (first, _) = self.span_tokens(b)
+                if first > lo: first - 1 else: hi
+            .None => hi
 
     ## The node's tokens, in order.
     pub fn tokens(&self, node: usize) -> List[u32]:
@@ -154,16 +222,14 @@ impl Src:
 pub fn is_type(k: u16) -> bool:
     k >= NAMED_TYPE && k <= REQUIREMENT_ROW
 
-## Whether `node` is one of `parsed`'s broken top-level children: a binary
-## search of the sorted list.
-fn is_broken(parsed: &Parse, node: usize) -> bool:
-    broken := &parsed.broken
+## Whether the sorted list `nodes` holds `node`: a binary search.
+fn holds(nodes: &List[usize], node: usize) -> bool:
     let low: usize = 0
-    let high = broken.len()
+    let high = nodes.len()
     while low < high:
         middle := low + (high - low) / 2
-        if broken[middle] < node:
+        if nodes[middle] < node:
             low = middle + 1
         else:
             high = middle
-    low < broken.len() && broken[low] == node
+    low < nodes.len() && nodes[low] == node

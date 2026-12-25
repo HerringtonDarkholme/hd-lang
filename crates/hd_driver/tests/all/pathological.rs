@@ -2713,6 +2713,43 @@ fn local_declarations_are_found_by_one_probe_each() {
     });
 }
 
+/// `n` named constants, each the one before it plus 0, and a const
+/// argument that names the last.
+fn const_chain(n: usize) -> String {
+    let mut s = String::from("struct Wide[N < const u64]:\n    v: i32\n\nc0 := 1\n");
+    for i in 1..n {
+        let _ = writeln!(s, "c{i} := c{} + 0", i - 1);
+    }
+    let _ = write!(
+        s,
+        "\nfn f(a: &Wide[c{}]) -> i32: a.v\n\npub fn main() -> void: pass\n",
+        n - 1
+    );
+    s
+}
+
+// Const evaluation is a stack machine that keeps what it read of a
+// module's named constants: a chain of n reads each once, for its own
+// initializer and for a const argument's type, and recurses on none.
+#[test]
+fn a_chain_of_named_constants_is_read_once_each_on_a_small_stack() {
+    on_small_stack(|| {
+        let mut base = 0;
+        for n in [1_000, 10_000] {
+            let (out, nodes) =
+                hd_resolve::work::count_const_nodes(|| compile(&const_chain(n), &Goal::Analyze));
+            assert!(out.diags.is_empty(), "{n}: {}", out.render());
+            if n == 1_000 {
+                base = nodes;
+            }
+            assert!(
+                base > 0 && nodes <= 10 * base + 100,
+                "const nodes for 1,000 and {n} constants: {base}, {nodes}"
+            );
+        }
+    });
+}
+
 /// A local function inside a function of 1,024 type parameters, whose
 /// parameter names an unknown type, and whose body names `n` unknown const
 /// arguments: the uses scale, as a function has at most 32 parameters

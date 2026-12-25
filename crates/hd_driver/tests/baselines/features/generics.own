@@ -96,7 +96,7 @@ fn keep[T](x: T) -> List[T]:
 >   local $5 capacity: usize [read]
 >   local $7 size: usize [read]
 >   local $8 alignment: usize [read]
->   %0 = Retain %66 Entry local $0 #0 : ()
+>   %0 = Retain %69 Entry local $0 #0 : ()
     let mut out: List[T] = []
 >   %1 = Block - : ()
 >   %2 = Block - : ()
@@ -122,10 +122,9 @@ fn keep[T](x: T) -> List[T]:
 >   %22 = Block - : never
 >   %23 = Scope %22 [] : never
 >   %24 = Block - : ()
->   %25 = Block - : ()
+>   %26 = Block - : ()
 >   %27 = Block - : ()
 >   %28 = Block - : ()
->   %29 = Block - : ()
 >   %30 = Block - : ()
 >   %31 = Block - : ()
 >   %32 = Block - : ()
@@ -138,33 +137,36 @@ fn keep[T](x: T) -> List[T]:
 >   %39 = Block - : ()
 >   %40 = Block - : ()
 >   %41 = Block - : ()
->   %42 = Block - : usize
->   %43 = Scope %42 [] : usize
->   %44 = NewStruct [%43] : Ptr[T]
->   %45 = Read copy [$5] : usize
->   %46 = NewStruct [%44 %45] : Buffer[T]
->   %47 = Break L1 %46 : never
->   %48 = Block - : Buffer[T]
->   %49 = Scope %48 [] : Buffer[T]
->   %50 = NewStruct [%49 0:usize] : List[T]
->   %51 = Break L2 %50 : never
->   %52 = Block - : List[T]
->   %53 = Scope %52 [] : List[T]
->   %54 = Break L3 %53 : never
+>   %42 = Block - : ()
+>   %43 = Block - : ()
+>   %44 = Block - : ()
+>   %45 = Block - : usize
+>   %46 = Scope %45 [] : usize
+>   %47 = NewStruct [%46] : Ptr[T]
+>   %48 = Read copy [$5] : usize
+>   %49 = NewStruct [%47 %48] : Buffer[T]
+>   %50 = Break L1 %49 : never
+>   %51 = Block - : Buffer[T]
+>   %52 = Scope %51 [] : Buffer[T]
+>   %53 = NewStruct [%52 0:usize] : List[T]
+>   %54 = Break L2 %53 : never
 >   %55 = Block - : List[T]
 >   %56 = Scope %55 [] : List[T]
->   %57 = Box #2 #0 : ()
->   %58 = Store [$2] %56 : ()
->   %66 = Block %64 : List[T]
+>   %57 = Break L3 %56 : never
+>   %58 = Block - : List[T]
+>   %59 = Scope %58 [] : List[T]
+>   %60 = Box #2 #0 : ()
+>   %61 = Store [$2] %59 : ()
+>   %69 = Block %67 : List[T]
     out.push(x)
->   %59 = Ref mut local frame [$2] : &mut List[T]
->   %60 = Read move [$0] : T
->   %61 = Intrinsic Empty [] : ()
->   %62 = Call std/collections.list/impl[T] List[T].push[T] (%59, %60) : ()
->   %63 = Drop [%59] : ()
+>   %62 = Ref mut local frame [$2] : &mut List[T]
+>   %63 = Read move [$0] : T
+>   %64 = Intrinsic Empty [] : ()
+>   %65 = Call std/collections.list/impl[T] List[T].push[T] (%62, %63) : ()
+>   %66 = Drop [%62] : ()
     out
->   %64 = Read move [$2] : List[T]
->   %65 = Intrinsic Empty [] : ()
+>   %67 = Read move [$2] : List[T]
+>   %68 = Intrinsic Empty [] : ()
 >   exit sub 0 drops [$0]
 >   storage sub 0: $2 slot
 >   summary kept [$0] writes

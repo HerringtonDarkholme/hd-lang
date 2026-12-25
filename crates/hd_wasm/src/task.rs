@@ -1381,21 +1381,27 @@ pub fn host_cold(m: &Module, leaf: &HostLeaf<'_>) -> Func {
 /// `std.thread`'s wait for its thread's end (`module.rt.thread.running`):
 /// a leaf of `hd:rt` `thread_watch(address, seen)`, whose host waits off
 /// this thread until the word at `address` no longer holds `seen`, and
-/// whose cancel ends that wait. Cost: one frame and one host operation.
-pub fn thread_watch() -> Helper {
-    let word = |offset| Leaf {
+/// whose cancel ends that wait. The address is the target's address
+/// class (`ptr`), as Emscripten's `MEMORY64` widens a pointer argument;
+/// `seen` is a 32-bit word on every target. Cost: one frame and one host
+/// operation.
+pub fn thread_watch(ptr: Val) -> Helper {
+    let word = |offset, val: Val, bytes| Leaf {
         offset,
-        val: Val::I32,
-        bytes: 4,
+        val,
+        bytes,
         signed: false,
     };
+    // An address is 8 bytes as an `i64`, 4 as an `i32`.
+    let wide: u8 = if ptr == Val::I64 { 8 } else { 4 };
+    let seen = u32::from(wide);
     Helper::HostCold {
         module: "hd:rt".to_owned(),
         method: "thread_watch".to_owned(),
-        args: vec![HostArg::Scalar(Val::I32); 2],
+        args: vec![HostArg::Scalar(ptr), HostArg::Scalar(Val::I32)],
         area: Elem {
-            size: 8,
-            leaves: vec![word(0), word(4)],
+            size: seen + 4,
+            leaves: vec![word(0, ptr, wide), word(seen, Val::I32, 4)],
             counted: crate::rt::Counted::None,
             parts: Vec::new(),
             cyclic: false,
@@ -2693,7 +2699,7 @@ fn results_room(f: &mut Func, n: u32, size: u32) {
     // that cannot hold it.
     if wasm32 {
         f.get(bytes);
-        f.op(Instruction::I64Const(0xfffe_0000));
+        f.op(Instruction::I64Const(crate::ROOM_BYTES.cast_signed()));
         f.op(Instruction::I64GtU);
         f.op(Instruction::If(BlockType::Empty));
         panic(f, "heap-exhausted: a buffer does not fit the heap");

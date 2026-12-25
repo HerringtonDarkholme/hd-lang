@@ -1,0 +1,50 @@
+hd> use std.meta.{Describer, Field, Structure, Variant}
+hd>
+hd> trait Named:
+...     fn named(&self) -> string
+...
+hd> trait Unit:
+...     fn unit() -> Self
+...
+hd> impl Named for i32:
+...     fn named(&self) -> string: "i32"
+...
+hd> struct Names:
+...     parts: List[string]
+...
+hd> impl[S] Describer[S] for Names:
+...     type Error = never
+...     fn variant(&mut self, v: Variant[S]) -> Result[void, never]:
+...         .Ok(())
+...     fn member[F](&mut self, h: Field[S, F]) -> Result[void, never]:
+...         self.parts.push(h.info.name)
+...         .Ok(())
+...
+hd> impl[T] Named for T by Structure:
+...     fn named(&self) -> string:
+...         let mut names = Names { parts: [] }
+...         match T.describe(&mut names):
+...             .Ok(_) => names.parts.join(",")
+...             .Err(_) => ""
+...
+hd> @derive(Named)
+... struct Q:
+...     x: i32
+...     y: i32
+...
+hd> Q { x: 1, y: 2 }.named()
+"x,y" : string
+hd>
+hd> struct Meter:
+...     value: i32
+...
+hd> @literal_default
+... impl Unit for Meter:
+...     fn unit() -> Meter: Meter { value: 2 }
+...
+hd> fn default_value() -> i32: Unit.unit().value
+hd> default_value()
+2 : i32
+hd> let meter = Unit.unit()
+hd> meter.value
+2 : i32
