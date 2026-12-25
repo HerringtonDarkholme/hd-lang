@@ -165,3 +165,101 @@ fn dispatcher(cx: &mut Cx, def: u32, args: u32, suspends: bool) -> Outcome[void]
     if left != n:
         return bug("a crossing dispatcher's arm numbered another literal")
     .Ok(())
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.mono.collect_cases.{calls_of, growing, identity, program, trait_calls}
+    use pkg.mono.table_env.Sig
+    use pkg.types.pool.{I32, STRING}
+
+    it("a generic function is one instance per distinct argument"):
+        let mut p = program()
+        main := p.def("main")
+        id := p.def("id")
+        t := p.pool.intern_ty(&.Param(id, 0))
+        i := u32(I32)
+        ints := p.pool.list(&[i])
+        texts := p.pool.list(&[u32(STRING)])
+        p.function(
+            main,
+            [],
+            VOID,
+            calls_of(main, id, &[(i, ints), (u32(STRING), texts), (i, ints)]),
+        )
+        p.function(id, [t], t, identity(id, t))
+        p.tables.generics[id] = [false]
+        let (out, _, _) = p.run(main)
+        match out:
+            .Ok(c) =>
+                assert_equal(c.table.item, [main, id, id])
+                assert_equal(c.table.args, [EMPTY_LIST, ints, texts])
+                assert_equal(c.table.parent, [NONE, 0, 0])
+                # Each call goes to the instance at its own argument.
+                let mut keys: List[Hash128] = []
+                let mut rows: List[u32] = [for r in c.calls[0].keys() => *r]
+                rows.sort()
+                for r in rows:
+                    match c.calls[0][&r]:
+                        .Call(call) => keys.push(call.key)
+                        _ => panic("a call without a call target")
+                assert_equal(keys, [c.table.key[1], c.table.key[2], c.table.key[1]])
+            .Err(e) => panic("${debug(&e)}")
+
+    it("a function that calls itself at a larger type stops at the limit"):
+        let mut p = program()
+        main := p.def("main")
+        grow := p.def("grow")
+        t := p.pool.intern_ty(&.Param(grow, 0))
+        pair := p.pool.list(&[t, t])
+        wider := p.pool.product(pair, NONE)
+        next := p.pool.list(&[wider])
+        i := u32(I32)
+        ints := p.pool.list(&[i])
+        p.function(main, [], VOID, calls_of(main, grow, &[(i, ints)]))
+        p.function(grow, [t], VOID, growing(grow, t, wider, next))
+        p.tables.generics[grow] = [false]
+        let (out, _, _) = p.run(main)
+        match out:
+            .Err(.TooDeep(_, message)) =>
+                assert(
+                    message.starts_with(
+                        "instantiating `def$grow` does not end: its type arguments nest 33 deeper",
+                    ),
+                )
+            .Err(e) => panic("${debug(&e)}")
+            .Ok(_) => panic("an instantiation that does not end was collected")
+
+    it("a table fills only the slots a trait value call names"):
+        let mut p = program()
+        main := p.def("main")
+        trait_ := p.def("Shape")
+        area := p.def("Shape.area")
+        name := p.def("Shape.name")
+        own := p.def("Square.area")
+        other := p.def("Square.name")
+        impl_ := p.def("impl")
+        i := u32(I32)
+        value := p.pool.intern_ty(&.TraitValue(trait_, EMPTY_LIST, []))
+        me := p.pool.intern_ty(&.Param(trait_, 0))
+        selves := p.pool.list(&[value])
+        p.tables.methods[trait_] = [area, name]
+        for m in [area, name]:
+            p.tables.sigs[m] = Sig { params: [me], ret: i }
+            p.tables.parents[m] = (trait_, 1)
+        p.tables.impls[(trait_, i)] = (impl_, [])
+        p.tables.impl_methods[(impl_, area)] = own
+        p.tables.impl_methods[(impl_, name)] = other
+        p.tables.heads[impl_] = (trait_, i, 0)
+        p.function(own, [i], i, identity(own, i))
+        p.function(other, [i], i, identity(other, i))
+        p.function(main, [], VOID, trait_calls(main, trait_, area, value, selves))
+        let (out, _, _) = p.run(main)
+        match out:
+            .Ok(c) =>
+                assert_equal(c.vtables.len(), 1)
+                filled := [for s in &c.vtables[0].slots => s.map(fn(call): call.item)]
+                assert_equal(filled, [.Some(own), .None])
+                # The method no call names has no instance.
+                assert_equal(c.table.item, [main, own])
+                assert(c.dyn_methods.contains(&area) && !c.dyn_methods.contains(&name))
+            .Err(e) => panic("${debug(&e)}")

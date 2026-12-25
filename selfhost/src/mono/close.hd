@@ -1,0 +1,125 @@
+## A concrete type as an instance uses it: a port of `close`, `reveal` and
+## `opaque_result` of `hd_mono`. Its opaque results are opened
+## ([`pkg.tir.opaque`]) and then its projections normalized over the impl
+## tables ([`pkg.types.projection`]). The driver's `ProgramEnv.close` is
+## this, over what only the driver has: a body's own result facts and the
+## impl view.
+##
+## Cost: each distinct opaque type opened once and each distinct part
+## normalized once per binding depth, for one call. The bounds of both walks
+## make a type past them poison, as the Rust does: checked instances have
+## proven the bounds, so only invalid TIR meets them.
+use pkg.mono.env.ProgramEnv
+use pkg.mono.subst.substitute
+use pkg.tir.body.Body
+use pkg.tir.opaque.{facts, result_at, reveal}
+use pkg.types.impls.ImplView
+use pkg.types.intern.NONE
+use pkg.types.pool.{POISON, Pool}
+use pkg.types.projection.{normalize, reads}
+
+## What a type's closing asks besides the program's declarations.
+pub trait Results:
+    ## The trait `method` is a member of; `.None` for any other function.
+    fn opaque_trait(&self, method: u32) -> u32?
+    ## The declared arguments and hidden type of occurrence `site` in
+    ## `owner`'s own body ([`body_result`]).
+    fn opaque_result(&self, pool: &mut Pool, owner: u32, site: u32) -> (u32, u32)?
+
+## [`Results.opaque_result`] of a body and its item's declared result.
+pub fn body_result(pool: &mut Pool, b: &Body, declared: u32?, site: u32) -> (u32, u32)?:
+    for f in &facts(pool, b, declared):
+        if f.site == site:
+            return match pool.get(f.opaque):
+                .Opaque(_, _, _, args, _) => .Some((args, f.hidden))
+                _ => .None
+    .None
+
+# The trait whose implementation decides `(owner, site)`: that of a trait
+# method, for an occurrence its declared result names. A nested function in a
+# trait default keeps its own occurrences, which are body facts and not the
+# method's contract.
+fn deciding(
+    pool: &Pool,
+    env: *dyn ProgramEnv,
+    results: *dyn Results,
+    owner: u32,
+    site: u32,
+) -> u32?:
+    trait_ := results.opaque_trait(owner)?
+    ret := env.ret(owner)?
+    _ := result_at(pool, ret, ret, site)?
+    .Some(trait_)
+
+# The hidden result of `(owner, site)` at `args`: the selected
+# implementation's, for a trait method's.
+fn hidden(
+    pool: &mut Pool,
+    env: *dyn ProgramEnv,
+    results: *dyn Results,
+    owner: u32,
+    site: u32,
+    args: u32,
+) -> (u32, u32)?:
+    if results.opaque_trait(owner).is_some():
+        # A method with no declared result has none to open.
+        _ := env.ret(owner)?
+    let .Some(trait_) = deciding(pool, env, results, owner, site) else:
+        return results.opaque_result(pool, owner, site)
+    actual := pool.list_items(args)
+    n := env.trait_arity(trait_)
+    if actual.len() < 1 + n:
+        return .None
+    trait_args := pool.list(&actual.slice(1, 1 + n))
+    let .Some(.Impl(impl_, own)) = env.select(pool, trait_, actual[0], trait_args, NONE) else:
+        return .None
+    let .Some(selected) = env.impl_method(impl_, owner) else:
+        # The trait's default body shares its Self, trait and method
+        # arguments.
+        return results.opaque_result(pool, owner, site)
+    # A parameter neither the head nor a `Bind` step fixes is poison.
+    if own.contains(&u32(POISON)):
+        return .None
+    let mut given = own
+    given.extend(actual.slice(1 + n, actual.len()))
+    list := pool.list(&given)
+    result := substitute(pool, env, selected, list, env.ret(selected)?)
+    declared := substitute(pool, env, owner, args, env.ret(owner)?)
+    # The selected signature can use a concrete result or its own opaque
+    # declaration. The latter stays lazy, so reveal's cycle guard applies.
+    .Some((args, result_at(pool, declared, result, site)?))
+
+## `t` with every opaque result in it replaced by its hidden type; `.None`
+## when one cannot be opened: a trait method's result at a receiver that
+## selects no impl, or a cycle.
+pub fn reveal_in(pool: &mut Pool, env: *dyn ProgramEnv, results: *dyn Results, t: u32) -> u32?:
+    if !pool.has_opaque(t):
+        return .Some(t)
+    open := fn(p: &mut Pool, owner: u32, site: u32, args: u32) -> (u32, u32)?:
+        hidden(p, env, results, owner, site, args)
+    # Only the arguments that select an implementation open first.
+    first := fn(p: &mut Pool, owner: u32, site: u32) -> usize:
+        match deciding(p, env, results, owner, site):
+            .Some(trait_) => 1 + env.trait_arity(trait_)
+            .None => 0
+    made := reveal(pool, t, open, first)
+    match made:
+        .Ok(out) => .Some(out)
+        .Err(_) => .None
+
+## `t`, a substituted type, with its opaque results opened and its
+## projections normalized.
+pub fn close(
+    pool: &mut Pool,
+    env: *dyn ProgramEnv,
+    results: *dyn Results,
+    view: &ImplView,
+    t: u32,
+) -> u32:
+    s := reveal_in(pool, env, results, t).unwrap_or(POISON)
+    if !pool.has_assoc(s):
+        return s
+    match normalize(pool, view, s, &mut reads()):
+        # An impl's binding may name a function type with a dependency map.
+        .Done(n) => pool.erase_fn_deps(n)
+        .TooDeep(_) => POISON

@@ -11,6 +11,7 @@ pub use self.{
     loans,
     marks,
     nest,
+    opaque,
     paths,
     rechoose,
     recording,
