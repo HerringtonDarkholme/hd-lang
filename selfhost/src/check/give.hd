@@ -389,14 +389,14 @@ tests:
         source := "fn f(a: u8) -> u8:\n    let mut b = a\n    b\n"
         plain := frame(source, "")
         asked := frame(source, "facts 0\n")
-        # A length, and the eight counts and the one binding of 21 bytes.
-        assert_equal(asked.len() - plain.len(), 4 + 8 * 4 + 21)
+        # A length, and the nine counts and the one binding of 21 bytes.
+        assert_equal(asked.len() - plain.len(), 4 + 9 * 4 + 21)
         assert_equal(frame(source, "facts 1\n"), asked)
         # A body with an error gives them only when asked for too.
         broken := "fn f(a: u8) -> u8:\n    let mut b = a\n    c\n"
         gone := frame(broken, "")
-        assert_equal(frame(broken, "facts 0\n").len() - gone.len(), 4 + 8 * 4)
-        assert_equal(frame(broken, "facts 1\n").len() - gone.len(), 4 + 8 * 4 + 21)
+        assert_equal(frame(broken, "facts 0\n").len() - gone.len(), 4 + 9 * 4)
+        assert_equal(frame(broken, "facts 1\n").len() - gone.len(), 4 + 9 * 4 + 21)
 
     it("gives the test cases only to a job that says what the runner binds"):
         source := "fn f(a: u8) -> u8: a\n"

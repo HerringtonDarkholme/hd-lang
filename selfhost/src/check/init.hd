@@ -670,12 +670,13 @@ fn bound_name(ck: &mut Ck, pat: usize) -> Result[string, Declined]:
     met_twice(ck, name, pat)
     .Ok(name)
 
-# Notes an earlier top-level binding of the `name` bound at `at`: one of the two
-# is an error of the module's declarations (`names.module.unique`). A name of a
-# REPL input's session is not bound again (`cli.repl.redeclare.binding`).
+# Reports the second binding of a `name` at the top level, bound at `at`
+# (`names.bind.no-redeclare`). A name of a REPL input's session is not bound
+# again either (`cli.repl.redeclare.binding`).
 fn met_twice(ck: &mut Ck, name: string, at: usize) -> void:
     match ck.top:
-        .Some(top) if top.globals.contains_key(&name) => meet_declared(ck)
+        .Some(top) if top.globals.contains_key(&name) =>
+            report(ck, "duplicate-binding", at, "`$name` is already bound in this scope")
         _ => pass
     for why in clash(ck.m, name):
         report(ck, "duplicate-binding", at, why)
@@ -985,8 +986,8 @@ tests:
         assert_equal(v[&"init"], "c0 s3")
         assert_equal(v[&"g"], "")
 
-    it("owes the read of a name bound twice to the error of its declaration"):
-        assert_equal(told([], "let a: i32 = +1\nlet a: i32 = +2\nlet b: i32 = a\n"), "")
+    it("reports a name that is bound twice (names.bind.no-redeclare)"):
+        assert_equal(told([], "let a: i32 = +1\nlet a: i32 = +2\nlet b: i32 = a\n"), "2 duplicate-binding")
         assert_equal(told([], "fn a() -> i32: 1\n\nlet a: i32 = +2\nlet b: i32 = +3\n"), "")
 
     it("stores a chain from its last name to its first"):

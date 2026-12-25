@@ -391,6 +391,39 @@ fn f(s: Shape, p: P, t: (i32, i32)) -> i32:
 14 type-mismatch: in pattern: P is not a tuple""",
         )
 
+    it("reports a pattern of another type (flow.match.data.nominal)"):
+        source := """enum One:
+    A
+
+enum Two:
+    A
+
+struct P:
+    x: i32
+
+struct Q:
+    x: i32
+
+fn f(a: One, p: P) -> i32:
+    b := match a:
+        Two.A => 1
+    c := match a:
+        Three.A => 1
+    let Q { x } = p
+    let R { x: y } = p
+    match p.x:
+        P {} => 1
+        _ => 0
+"""
+        assert_equal(
+            errors(source),
+            """15 type-mismatch: in pattern: expected One, found Two
+17 unknown-type: no type named `Three`
+18 type-mismatch: in pattern: expected P, found Q
+19 unknown-type: no type named `R`
+21 type-mismatch: in pattern: expected i32, found P""",
+        )
+
     it("reports a tuple pattern of another shape"):
         source := """use std.collections.List
 

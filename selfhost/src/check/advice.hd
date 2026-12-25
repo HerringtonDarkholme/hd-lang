@@ -142,13 +142,19 @@ fn has(ck: &mut Ck, t: u32, trait_: u32) -> bool:
 # The names of the methods that a call on the type `t` may find: its own that
 # this module may call, those of its bounds, and those of the traits in scope.
 fn names_of(ck: &mut Ck, t: u32, valued: bool) -> List[string]:
-    let mut syms = own_names(ck, t, valued)
+    let mut syms = [for (sym, _) in own_names(ck, t, valued) => sym]
     syms.extend(ck.m.bounds.method_names(t))
     for sym in ck.m.by_method.keys():
         syms.push(*sym)
     for sym in ck.m.local_methods.keys():
         syms.push(*sym)
+    syms.extend([for (sym, _) in value_methods(ck, t) => sym])
+    [for s in syms => ck.names.text(s)]
+
+# The methods of the trait value `t`: those of its trait and its supertraits.
+fn value_methods(ck: &mut Ck, t: u32) -> List[(u32, u32)]:
     let mut reached = [t]
+    let mut out: List[(u32, u32)] = []
     if ck.names.pool.trait_value(t).is_some():
         for of in ck.m.keys.supers_of(&mut *ck.m.u, t).iter():
             reached.push(*of)
@@ -157,31 +163,56 @@ fn names_of(ck: &mut Ck, t: u32, valued: bool) -> List[string]:
             continue
         for item in ck.m.u.item(def):
             match &item.data:
-                .Trait(data) => syms.extend([for (sym, _) in &data.methods => sym])
+                .Trait(data) => out.extend(data.methods.clone())
                 _ => pass
-    [for s in syms => ck.names.text(s)]
+    out
 
 # Those that the type `t` declares, with a receiver when `valued`.
-fn own_names(ck: &mut Ck, t: u32, valued: bool) -> List[u32]:
-    let mut out: List[u32] = []
+fn own_names(ck: &mut Ck, t: u32, valued: bool) -> List[(u32, u32)]:
+    let mut out: List[(u32, u32)] = []
     for block in ck.m.u.inherent_of(head_key(&ck.names.pool, t)):
         let .Impl(data) = &block.data else:
             continue
         for (name, def) in &data.methods:
             if ck.may_call(def) && (!valued || ck.receiver_kind(def).is_ok()):
-                out.push(name)
+                out.push((name, def))
     out
 
 # Whether a call of `sym` on the type `t` finds a method.
 fn applies(ck: &mut Ck, t: u32, sym: u32, valued: bool) -> bool:
-    if ck.names.pool.trait_value(t).is_some() || own_names(ck, t, valued).contains(&sym):
-        return true
-    if ck.m.bounds.bound_method(t, sym).is_some():
-        return true
+    (
+        ck.names.pool.trait_value(t).is_some()
+        || own_names(ck, t, valued).iter().any(fn(own): own._0 == sym)
+        || supplied(ck, t, sym, valued).is_some()
+    )
+
+# The method `sym` of the type `t` that a bound of it or a trait in scope has.
+fn supplied(ck: &mut Ck, t: u32, sym: u32, valued: bool) -> u32?:
+    for (_, _, _, def) in ck.m.bounds.bound_method(t, sym):
+        return .Some(def)
     for (trait_, def) in ck.traits_with(sym):
         if (!valued || ck.receiver_kind(def).is_ok()) && has(ck, t, trait_):
-            return true
-    false
+            return .Some(def)
+    .None
+
+## The methods that a call on a value of the type `t` finds, by their names,
+## and the declaration of each: its own, else that in the trait which gives it.
+pub fn called_methods(ck: &mut Ck, t: u32) -> List[(string, u32)]:
+    let mut own: Map[u32, u32] = {}
+    for (sym, def) in own_names(ck, t, true):
+        _ := own.get_or_insert(sym, def)
+    for (sym, def) in value_methods(ck, t):
+        _ := own.get_or_insert(sym, def)
+    let mut names = names_of(ck, t, true)
+    names.sort()
+    names.dedup()
+    let mut out: List[(string, u32)] = []
+    for name in names:
+        sym := ck.names.sym(name)
+        found := own.get(&sym).copied()
+        for def in found.or_else(fn(): supplied(ck, t, sym, true)):
+            out.push((name, def))
+    out
 
 tests:
     use pkg.check.alone.library
