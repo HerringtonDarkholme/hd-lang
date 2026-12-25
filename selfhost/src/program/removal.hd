@@ -123,7 +123,14 @@ pub fn removal_of(b: &Body, ask: &dyn Calls) -> Removal:
                 _ => false
         else if tag == PRIM:
             op := b.a[i]
-            compares := op == P_EQ || op == P_NE || op == P_LT || op == P_LE || op == P_GT || op == P_GE
+            compares := (
+                op == P_EQ
+                || op == P_NE
+                || op == P_LT
+                || op == P_LE
+                || op == P_GT
+                || op == P_GE
+            )
             compares || op == P_BIT_AND || op == P_BIT_OR || op == P_BIT_XOR || op == P_NOT
         else:
             (

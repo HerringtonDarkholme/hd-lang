@@ -148,11 +148,7 @@ pub fn new_stage(asker: *mut dyn Asker, settings: List[u8]) -> Stage:
     let folder: Folder = box(.None)
     cleaner := Cleaner {
         cx: Cx { env: box(env.clone()), passes: box(copies.clone()), items: box(env.clone()) },
-        ask: box(Cleaning {
-            build: build.clone(),
-            effects: effects.clone(),
-            inliner: folder,
-        }),
+        ask: box(Cleaning { build: build.clone(), effects: effects.clone(), inliner: folder }),
         gates: steps,
     }
     let mut cleanup = copies.cleaner
@@ -876,7 +872,7 @@ fn ordinary() -> Map[string, fn(&Talk) -> List[u8]]:
         "item": plain_item,
         "lends": no_mask,
         "retained": none,
-        "summaries": writing
+        "summaries": writing,
     }
 
 # `n` calls of one function, each result's loan closed after it.

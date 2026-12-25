@@ -23,8 +23,7 @@ pub fn read_writes(r: &mut Reader) -> Writes:
 pub fn write_transfer(t: &Transfer, out: &mut Writer) -> void:
     let (references, handles): (List[u32], List[u32]) = match t:
         .Arguments(references) => (references.map(origin_word), [])
-        .WithHandles(references, handles) =>
-            (references.map(origin_word), handles.map(handle_word))
+        .WithHandles(references, handles) => (references.map(origin_word), handles.map(handle_word))
         # ruled out: `equation_of` makes none.
         .Any(_) => ([], [])
     out.len(1 + references.len() + handles.len())
