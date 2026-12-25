@@ -27,7 +27,7 @@ use std::time::Instant;
 
 use hd_base::SliceSort as _;
 use hd_driver::Output;
-use hd_syntax::parse;
+use hd_testkit::parse;
 
 use super::{
     Case, Fixture, Phase, Store, Verdict, byte_line, caught, check_errors, check_fixture,

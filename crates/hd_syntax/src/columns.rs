@@ -356,6 +356,7 @@ impl Columns {
         if self.put.iter().all(|p| !p) {
             return Ok(None);
         }
+        crate::work::lexed_bytes(self.len as usize);
         if let Some(tag) = TOKEN_TAGS.iter().find(|t| !self.put[**t as usize]) {
             return bad(format!("the stage gave no {tag:?} column"));
         }

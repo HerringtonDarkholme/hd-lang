@@ -75,6 +75,8 @@ Services, driver and runtime:
 - `hd_sched`: the serial and threaded executors over the task
   graph. Leaf crate. [DESIGN.md](../../crates/hd_sched/DESIGN.md)
 - `hd_driver`: the task graph of a run; assembles every output.
+- `hd_stages`: the compiler stages written in hd, as Wasm modules, what the
+  driver asks of a stage's runner, and the runner on Node.
 - `hd_run`: the engine-neutral embedding API, the poll and wake driver, the
   test runner core and the live-execution journal and durable runs.
 - `hd_run_wasmtime`: the wasmtime engine and its host providers; outside the
@@ -122,8 +124,8 @@ Tools and front ends:
 - **`unsafe_code` is denied** workspace-wide. It is allowed per item only
   where code touches memory or the OS directly: `hd_base`'s `AppendVec`;
   the wasm exports of `hd_web` and `hd_wat`; in `hd_run`, its run lock files, signal handlers and group slots; in `hd_command`, the counting
-  allocator (`work.rs`), the load average, the Node job object
-  (`node_job.rs`) and the Wasmtime run; and in `hd_run_wasmtime`, running
+  allocator (`work.rs`), the load average and the Wasmtime run; in
+  `hd_stages`, the Node process's owner (`node/job.rs`); and in `hd_run_wasmtime`, running
   compiled code, host replies, the native C providers and the code cache.
 
 ## Cross-Cutting Design Docs

@@ -387,7 +387,7 @@ fn node_text<'s>(text: &'s str, toks: &hd_syntax::TokenBuf, node: NodeRef<'_>) -
 /// The generic parameters and lifetimes a declaration's own brackets
 /// declare: name, bound as written, and the name's byte span in `text`.
 fn declared_generics(text: &str) -> Vec<(String, Option<String>, (usize, usize))> {
-    let parse = hd_syntax::parse(text.as_bytes());
+    let parse = crate::parse(text.as_bytes());
     let toks = &parse.tokens;
     let Some(decl) = parse.tree.root().children().next() else {
         return Vec::new();
@@ -742,7 +742,7 @@ fn search_type(text: &str, resolve: impl Fn(&str) -> Option<String>) -> String {
 /// suspends, by the `!` after its name (`fn sleep!(…)`), its input types,
 /// receiver first with `self` typed as `self_ty`, and its result type.
 fn callable(signature: &str, self_ty: &str) -> Option<(bool, Vec<String>, String)> {
-    let parse = hd_syntax::parse(signature.as_bytes());
+    let parse = crate::parse(signature.as_bytes());
     let toks = &parse.tokens;
     let decl = parse
         .tree

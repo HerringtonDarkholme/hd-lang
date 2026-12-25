@@ -243,17 +243,18 @@ pub fn parse(source: &[u8]) -> Parse {
 }
 
 /// Parses a text, or says why it could not.
-#[cfg(not(feature = "rust-syntax"))]
 pub type Parser = fn(&str) -> Result<Parse, String>;
 
 #[cfg(not(feature = "rust-syntax"))]
 static PARSER: std::sync::OnceLock<Parser> = std::sync::OnceLock::new();
 
 /// Gives a build without the Rust parser the one [`parse`] calls, for the
-/// rest of the process. The first one stays.
-#[cfg(not(feature = "rust-syntax"))]
+/// rest of the process. The first one stays. A build with it has no use for one.
 pub fn install_parser(parser: Parser) {
+    #[cfg(not(feature = "rust-syntax"))]
     let _ = PARSER.set(parser);
+    #[cfg(feature = "rust-syntax")]
+    let _ = parser;
 }
 
 fn build_item_index(tree: &GreenTree) -> Vec<NodeIdx> {

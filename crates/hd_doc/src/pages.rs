@@ -1005,7 +1005,7 @@ mod tests {
     #[test]
     fn repeated_impl_ids_follow_their_members_across_reordering() {
         let source = include_str!("../../../spec/conformance/cli/doc-layout/src/lib.hd");
-        let parse = hd_syntax::parse(source.as_bytes());
+        let parse = hd_testkit::parse(source.as_bytes());
         let mut items = items::linked_items(source, &parse, false, false);
         let line = items
             .iter_mut()

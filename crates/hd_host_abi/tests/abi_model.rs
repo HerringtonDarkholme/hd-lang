@@ -94,7 +94,7 @@ fn std_decls() -> BTreeMap<String, Vec<(String, Decl)>> {
     files.sort_stable();
     for f in files {
         let src = std::fs::read_to_string(&f).expect("std file");
-        let p = hd_syntax::parse(src.as_bytes());
+        let p = hd_stages::testing::parse(src.as_bytes());
         let module = f
             .strip_prefix(root())
             .unwrap_or(&f)

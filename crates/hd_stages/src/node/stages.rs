@@ -15,19 +15,18 @@
 //! cost: one Node per instance alive at once; per call one write of the
 //! input, and one read and one copy of each column.
 
+use std::ffi::OsStr;
 use std::io::{self, BufReader, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use hd_driver::selfhost::{Front, Given, StageRunner};
-use hd_syntax::columns::{Column, Columns, Syntax};
+use crate::{Front, Given, Program, StageRunner};
+use hd_syntax::columns::{Columns, Syntax};
 
-use super::given::{copied, put};
-use crate::node::{HOST, NODE_ENGINE, OLD_NODE, node_command};
-use crate::node_job::NodeChild;
-use crate::selfhost::Program;
+use super::{HOST, NODE_ENGINE, NodeChild, OLD_NODE, command, no_node, publish};
+use crate::columns::{copied, take};
 
 /// The host's modules that the process loads.
 const MODULES: [&str; 4] = [
@@ -50,17 +49,12 @@ enum Frame {
     Failed(String),
 }
 
-/// Ends `hd` as `hd run` does when there is no Node, or one too old:
-/// nothing it compiles can go on, and it is no compiler bug to report.
-pub(crate) fn exit_unusable(why: &str) {
-    let _ = crate::fail(why);
-    std::process::exit(crate::HD_FAILURE.into());
-}
-
 /// The stages' modules, and the processes that wait for a job.
-pub(crate) struct NodeStages {
+pub struct NodeStages {
     /// What to do when there is no Node to use; a test goes on.
     unusable: fn(&str),
+    /// The program that starts Node.
+    node: &'static OsStr,
     modules: Vec<(Program, PathBuf)>,
     /// Where the host's modules are written, once.
     host: PathBuf,
@@ -71,9 +65,16 @@ pub(crate) struct NodeStages {
 
 impl NodeStages {
     /// Runs the module at each path; the host's modules go under `dir`.
-    pub(crate) fn new(modules: &[(Program, &Path)], dir: &Path, unusable: fn(&str)) -> NodeStages {
+    #[must_use]
+    pub fn new(
+        modules: &[(Program, &Path)],
+        dir: &Path,
+        node: &'static OsStr,
+        unusable: fn(&str),
+    ) -> NodeStages {
         NodeStages {
             unusable,
+            node,
             modules: modules.iter().map(|(p, m)| (*p, m.to_path_buf())).collect(),
             host: dir.join(format!("host-{:032x}", host_key().0)),
             idle: Arc::default(),
@@ -93,7 +94,9 @@ impl NodeStages {
         let idle = lock(&self.idle).pop();
         let mut process = match idle {
             Some(process) => process,
-            None => Process::start(&self.host, self.unusable).map_err(|e| of(name, &e))?,
+            None => {
+                Process::start(&self.host, self.node, self.unusable).map_err(|e| of(name, &e))?
+            }
         };
         process
             .send(RUN, module.as_bytes())
@@ -276,35 +279,6 @@ impl Drop for Running {
     }
 }
 
-/// Puts a column where the job's go, unless one was refused before it.
-fn take(given: &mut Result<Given, String>, tag: u32, width: u8, bytes: &[u8]) {
-    let Ok(columns) = given else {
-        return;
-    };
-    let whole = |rest: &[u8]| {
-        rest.is_empty()
-            .then_some(())
-            .ok_or_else(|| format!("the stage gave part of an element in column {tag}"))
-    };
-    let taken = match width {
-        1 => put(columns, tag, Column::Bytes(bytes)),
-        2 => {
-            let (halves, rest) = bytes.as_chunks::<2>();
-            let halves: Vec<u16> = halves.iter().map(|b| u16::from_le_bytes(*b)).collect();
-            whole(rest).and_then(|()| put(columns, tag, Column::Halves(&halves)))
-        }
-        4 => {
-            let (words, rest) = bytes.as_chunks::<4>();
-            let words: Vec<u32> = words.iter().map(|b| u32::from_le_bytes(*b)).collect();
-            whole(rest).and_then(|()| put(columns, tag, Column::Words(&words)))
-        }
-        _ => Err(format!("the stage gave column {tag} of width {width}")),
-    };
-    if let Err(why) = taken {
-        *given = Err(why);
-    }
-}
-
 /// A failure of stage `name`.
 fn of(name: &str, why: &str) -> String {
     format!("the `{name}` stage on Node: {why}")
@@ -323,9 +297,9 @@ struct Process {
 }
 
 impl Process {
-    fn start(host: &Path, unusable: fn(&str)) -> Result<Process, String> {
+    fn start(host: &Path, node: &OsStr, unusable: fn(&str)) -> Result<Process, String> {
         write_host(host)?;
-        let mut command = node_command();
+        let mut command = command(node);
         command
             .arg(host.join("stage-node.js"))
             .arg(NODE_ENGINE)
@@ -336,7 +310,7 @@ impl Process {
         // cost: one per instance alive at once; an idle one is taken first.
         let mut child = spawn(command).map_err(|e| match e.kind() {
             io::ErrorKind::NotFound => {
-                let why = crate::node::no_node(&e);
+                let why = no_node(&e);
                 unusable(&why);
                 why
             }
@@ -466,7 +440,7 @@ fn spawn(command: Command) -> io::Result<NodeChild> {
         std::thread::spawn(move || {
             for (command, reply) in starts {
                 // cost: one Node process per instance alive at once.
-                let _ = reply.send(crate::node_job::spawn(command, false));
+                let _ = reply.send(super::spawn(command, false));
             }
         });
         Mutex::new(starter)
@@ -503,11 +477,11 @@ fn write_host(dir: &Path) -> Result<(), String> {
     }
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     for name in MODULES {
-        crate::publish(&dir.join(name), module_text(name).as_bytes())?;
+        publish(&dir.join(name), module_text(name).as_bytes())?;
     }
     Ok(())
 }
 
 #[cfg(test)]
-#[path = "node_stage_tests.rs"]
+#[path = "stages_tests.rs"]
 mod tests;

@@ -33,7 +33,7 @@ use hd_run_wasmtime::native::{Answer, Borrowed, Dispatched, Failure, Handles, Ho
 use hd_syntax::columns::Column;
 
 use super::{Op, Ops};
-use crate::engine::given::{copied, put};
+use hd_stages::columns::{copied, put};
 
 /// What the caller sends the instance's thread.
 type Job = (Vec<u8>, Given);

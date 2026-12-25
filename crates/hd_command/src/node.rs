@@ -14,7 +14,12 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use crate::report::quote;
 
-include!(concat!(env!("OUT_DIR"), "/host.rs"));
+use hd_stages::node::{HOST, NODE_ENGINE, NodeChild, OLD_NODE, no_node, spawn};
+
+/// `node` with the stack of the programs it runs.
+pub(crate) fn node_command() -> Command {
+    hd_stages::node::command(node_program())
+}
 
 /// A provider selected from the declaring package after root manifest consent.
 #[derive(Clone)]
@@ -455,7 +460,7 @@ fn execute(wasm: &[u8], host: &HostSetup, providers: &[HostProvider]) -> RunEnd 
         .arg(&config)
         .args(&host.args);
     // cost: one Node process per program run, O(argv/config bytes) setup.
-    let status = crate::node_job::spawn(command, true).and_then(|mut child| {
+    let status = spawn(command, true).and_then(|mut child| {
         #[cfg(unix)]
         {
             relay.attach(&child)?;
@@ -513,13 +518,6 @@ fn execute(wasm: &[u8], host: &HostSetup, providers: &[HostProvider]) -> RunEnd 
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => RunEnd::Internal(no_node(&e)),
         Err(e) => RunEnd::Internal(format!("node: {e}")),
     }
-}
-
-/// What to say when there is no `node` to start.
-pub(crate) fn no_node(error: &std::io::Error) -> String {
-    format!(
-        "the Node engine cannot start: no `node` program is on PATH ({error}); install Node.js {NODE_ENGINE} or later"
-    )
 }
 
 /// The file where `hd run`'s Node host records the process groups of the
@@ -651,10 +649,7 @@ impl SignalRelay {
         Ok(())
     }
     /// Waits for the [attached](Self::attach) `child` to end and reaps it.
-    fn wait(
-        &self,
-        child: &mut crate::node_job::NodeChild,
-    ) -> std::io::Result<std::process::ExitStatus> {
+    fn wait(&self, child: &mut NodeChild) -> std::io::Result<std::process::ExitStatus> {
         use std::sync::PoisonError;
         // Keep the PID waitable until forwarding is disabled. This prevents a
         // late broker callback from signalling a reused PID after reaping.
@@ -761,8 +756,8 @@ impl TestHost {
     }
     /// Spawns `command` and attaches the relay to it.
     /// cost: one process per call; callers start one per test command or program.
-    fn spawn(&self, command: Command) -> Result<crate::node_job::NodeChild, String> {
-        let child = crate::node_job::spawn(command, false).map_err(|e| format!("node: {e}"))?;
+    fn spawn(&self, command: Command) -> Result<NodeChild, String> {
+        let child = spawn(command, false).map_err(|e| format!("node: {e}"))?;
         #[cfg(unix)]
         if let Err(error) = self.relay.attach(&child) {
             let mut child = child;
@@ -772,10 +767,7 @@ impl TestHost {
         }
         Ok(child)
     }
-    fn wait(
-        &self,
-        child: &mut crate::node_job::NodeChild,
-    ) -> Result<std::process::ExitStatus, String> {
+    fn wait(&self, child: &mut NodeChild) -> Result<std::process::ExitStatus, String> {
         #[cfg(unix)]
         let status = self.relay.wait(child);
         #[cfg(not(unix))]
@@ -783,7 +775,7 @@ impl TestHost {
         status.map_err(|e| format!("node: {e}"))
     }
     /// Stops a host that broke its protocol.
-    fn kill(&self, child: &mut crate::node_job::NodeChild) {
+    fn kill(&self, child: &mut NodeChild) {
         let _ = child.kill();
         let _ = self.wait(child);
     }
@@ -1074,64 +1066,16 @@ fn grants_json(g: &Grants) -> String {
     out
 }
 
+/// Ends `hd` as `hd run` does when there is no Node, or one too old:
+/// nothing it compiles can go on, and it is no compiler bug to report.
+pub(crate) fn exit_unusable(why: &str) {
+    let _ = crate::fail(why);
+    std::process::exit(crate::HD_FAILURE.into());
+}
+
 /// The Node every host process starts: `node` from PATH; in `hd_command`'s own
 /// unit tests, the version `.node-version` pins, so an older PATH Node
 /// fails them once at setup (`hd_testkit::node`, #2059).
-/// V8's stack in KiB for the program's Wasm on Node's main thread: 16 MiB,
-/// as wasmtime's `max_wasm_stack` and a worker thread's (`host/run-support.ts`
-/// `PROGRAM_STACK`, #2396). V8 trusts the flag, so the thread must be larger:
-/// [`node_command`] raises the stack limit Node's process starts with to
-/// twice this, and passes the flag only when it could.
-const NODE_STACK_KIB: u64 = 16 << 10;
-
-/// `node` with the program's stack ([`NODE_STACK_KIB`]).
-pub(crate) fn node_command() -> Command {
-    // cost: one getrlimit and at most one setrlimit per `hd` process.
-    let mut command = Command::new(node_program());
-    // A host must never inherit ownership of its caller's process group.
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt as _;
-        command.process_group(0);
-    }
-    if node_stack_raised() {
-        command.arg(format!("--stack-size={NODE_STACK_KIB}"));
-    }
-    command
-}
-
-/// Whether this process's stack limit, which Node's main thread inherits,
-/// is at least twice [`NODE_STACK_KIB`], raised once if the hard limit
-/// allows. Unlimited counts as enough.
-#[cfg(unix)]
-fn node_stack_raised() -> bool {
-    use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
-    static RAISED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *RAISED.get_or_init(|| {
-        let want = (2 * NODE_STACK_KIB) << 10;
-        let now = getrlimit(Resource::Stack);
-        if now.current.is_none_or(|current| current >= want) {
-            return true;
-        }
-        now.maximum.is_none_or(|maximum| maximum >= want)
-            && setrlimit(
-                Resource::Stack,
-                Rlimit {
-                    current: Some(want),
-                    maximum: now.maximum,
-                },
-            )
-            .is_ok()
-    })
-}
-
-/// Elsewhere Node keeps V8's own stack: the main thread's size is fixed
-/// when `node` is linked.
-#[cfg(not(unix))]
-fn node_stack_raised() -> bool {
-    false
-}
-
 pub(crate) fn node_program() -> &'static std::ffi::OsStr {
     #[cfg(test)]
     {
@@ -1142,10 +1086,6 @@ pub(crate) fn node_program() -> &'static std::ffi::OsStr {
         std::ffi::OsStr::new("node")
     }
 }
-
-/// The test host's exit status when `node` is older than [`NODE_ENGINE`]
-/// (`host/test.ts`).
-pub(crate) const OLD_NODE: i32 = 78;
 
 /// Runs `cases` of a test program in one Node process, each in a fresh
 /// instance, and hands each result to `done` as it ends.

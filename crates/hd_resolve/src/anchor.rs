@@ -694,7 +694,7 @@ mod tests {
             include_str!("../tests/all/inputs/trait_queries.hd"),
             include_str!("../tests/all/inputs/anchor_index.hd"),
         ] {
-            let parsed = hd_syntax::parse(text.as_bytes());
+            let parsed = hd_testkit::parse(text.as_bytes());
             assert!(parsed.diagnostics.is_empty());
             let src = Src {
                 parse: &parsed,
@@ -742,7 +742,7 @@ mod tests {
                 let text: String = (0..width)
                     .map(|i| unit.replace("ItemMARK", &format!("Item{i}")))
                     .collect();
-                let parsed = hd_syntax::parse(text.as_bytes());
+                let parsed = hd_testkit::parse(text.as_bytes());
                 assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
                 let src = Src {
                     parse: &parsed,
