@@ -110,7 +110,7 @@ use pkg.check.suspend.{
     join_tasks,
     unread_suspension,
 }
-use pkg.check.unknown.{is_lost, lost, unknown_name}
+use pkg.check.unknown.{is_lost, lost, type_as_value, unknown_name}
 use pkg.check.using.{direct_call, register, using_stmt}
 use pkg.check.vararg.vararg
 use pkg.check.useful.{MATCH_WORK, usefulness}
@@ -3607,14 +3607,25 @@ impl Ck:
                     return self.conversion(t, args, n)
                 return .Err("call of an alias")
             _ => return self.call_member(c, .None, args, n, want)
-        if args.len() != 1:
-            return .Err("call of a type")
+        plain := args.len() == 1 && self.src.kind(args[0]) != NAMED_ARGUMENT
+        if !plain || self.src.kind(args[0]) == SPREAD_EXPR:
+            # Only a call that unwraps a newtype names a type
+            # (`types.newtype.construct`).
+            if inner.is_some():
+                return .Err("arguments of a newtype")
+            return type_as_value(self, c.def, n)
         vars := self.type_args(&item.generics, c.def, &c.written)?
         t := self.applied(c.def, self.names.pool.list(&vars))
         let .Some(inner) = inner else:
             # Only a newtype's value converts by the name of the type it wraps.
             let (r, from) = self.expr(args[0], .None)?
-            return self.unwrapped_newtype((r, from), t, n)?.ok_or("call of a type")
+            if is_lost(self, from):
+                return .Ok(lost(self, n))
+            if self.shallow(from) == POISON || self.shallow(from) == NEVER:
+                return .Err("call of a type")
+            match self.unwrapped_newtype((r, from), t, n)?:
+                .Some(v) => return .Ok(v)
+                .None => return type_as_value(self, c.def, n)
         kind := self.src.kind(self.unwrapped(args[0]))
         if kind == IF_EXPR || kind == MATCH_EXPR:
             return .Err("newtype of a joined value")

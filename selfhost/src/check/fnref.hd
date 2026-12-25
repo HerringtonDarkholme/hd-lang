@@ -15,6 +15,7 @@ use pkg.check.deps.layout.layouts
 use pkg.check.deps.sig.dep_of
 use pkg.check.lends.Lent
 use pkg.check.needs.row_at
+use pkg.check.unknown.type_as_value
 use pkg.resolve.item.{FnSig, is_template}
 use pkg.resolve.scope.ITEM
 use pkg.resolve.state.STATIC_LIFETIME
@@ -47,11 +48,13 @@ pub fn declaration(
         .Binding(ty) if written.is_empty() =>
             .Ok((ck.b.read_global(def, READ_USE, ty, ck.syn(n)), ty))
         .Struct(fields, _) if fields.is_empty() =>
+            if !written.is_empty():
+                return .Err("type arguments of a struct's value")
             args := ck.type_args(&item.generics, def, &written)?
             t := ck.applied(def, ck.names.pool.list(&args))
             none := ck.b.record(&[])
             .Ok((ck.b.emit(NEW_STRUCT, NONE, none, t, ck.syn(n)), t))
-        _ => .Err("name of an item")
+        _ => type_as_value(ck, def, n)
 
 ## Whether `def` registers a test, which only a statement in test position
 ## does (`module.testing.direct-call`), or runs a package's executable, which

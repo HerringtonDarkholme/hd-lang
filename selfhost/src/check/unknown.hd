@@ -1,6 +1,7 @@
-## A name that nothing declares (`unknown-name`, `Ck::unknown_name`): its
-## error, with the std module to import it from or the name in scope that it
-## misspells.
+## A name that has no value: one that nothing declares (`unknown-name`,
+## `Ck::unknown_name`), with the std module to import it from or the name in
+## scope that it misspells, and one of a type or a trait
+## (`type-used-as-value`).
 ##
 ## The use goes on as a value of the type `POISON`, of which nothing more is
 ## reported (`check.report`). A name that may be declared in a way this port
@@ -14,6 +15,7 @@ use pkg.resolve.src.Span
 use pkg.resolve.hints.ImportHint
 use pkg.resolve.scope.ITEM
 use pkg.resolve.suggest.{best_of, did_you_mean, near}
+use pkg.syntax.kind.{CALL_EXPR, PAREN_EXPR, TYPE_ARGS_EXPR}
 use pkg.tir.tag.POISON as POISON_TAG
 use pkg.types.intern.NONE
 use pkg.types.pool.{POISON, PRIM_NAMES}
@@ -89,6 +91,35 @@ pub fn unknown_name(ck: &mut Ck, name: string, n: usize, role: Role) -> Result[V
             ck.m.reports.add_fix("write `$b`", true, ck.src.token_span(first), b)
         _ => pass
     .Ok(lost(ck, n))
+
+## The declaration `def`, which the node `n` uses as a value: a type, an
+## alias or a trait has none (`names.type-as-value`,
+## `Ck::type_as_value`).
+pub fn type_as_value(ck: &mut Ck, def: u32, n: usize) -> Result[Value, Declined]:
+    let .Some(item) = ck.m.u.item(def) else:
+        return .Err("name of an item")
+    what := match &item.data:
+        .Trait(_) => "a trait"
+        .Struct(_, _) => "a type"
+        .Enum(_, _, _) => "a type"
+        .Newtype(_, _) => "a type"
+        .Builtin(_) => "a type"
+        .Alias(_, _) => "a type"
+        _ => return .Err("name of an item")
+    name := named_by(ck, n)
+    report(ck, "type-used-as-value", n, "`$name` is $what, not a value")
+    .Ok(lost(ck, n))
+
+# The path that the node `n` begins with, a name, a call of one or either
+# with type arguments, as it is written.
+fn named_by(ck: &mut Ck, n: usize) -> string:
+    let at = n
+    while true:
+        kind := ck.src.kind(at)
+        if kind != CALL_EXPR && kind != TYPE_ARGS_EXPR && kind != PAREN_EXPR:
+            break
+        at = ck.parts(at)[0]
+    [for t in ck.src.tokens(at) => ck.src.text(t)].join("")
 
 ## The value of the node `n`, which an error left without one.
 pub fn lost(ck: &mut Ck, n: usize) -> Value:
@@ -213,4 +244,34 @@ tests:
 
     it("declines a name that may be declared where the port does not look"):
         assert_equal(errors("fn f[T](n: i32) -> i32:\n    a := T\n    n\n"), "")
-        assert_equal(errors("fn f(n: i32) -> i32:\n    a := i32\n    n\n"), "")
+        assert_equal(errors("fn f(n: i32) -> i32:\n    a := Union._0\n    n\n"), "")
+
+    it("reports a type, an alias and a trait that stand where a value does"):
+        source := """struct User:
+    name: string
+trait Named:
+    fn name(&self) -> string
+type Many = User
+
+fn f(n: i32) -> i32:
+    a := User
+    let b = Many
+    c := Named
+    d := User()
+    e := User(1, n)
+    h := User(2)
+    i := i32
+    g := User(name="x").name
+    n
+"""
+        assert_equal(
+            errors(source),
+            """8 type-used-as-value: `User` is a type, not a value
+9 type-used-as-value: `Many` is a type, not a value
+10 type-used-as-value: `Named` is a trait, not a value
+11 type-used-as-value: `User` is a type, not a value
+12 type-used-as-value: `User` is a type, not a value
+13 type-used-as-value: `User` is a type, not a value
+14 type-used-as-value: `i32` is a type, not a value
+15 type-used-as-value: `User` is a type, not a value""",
+        )
