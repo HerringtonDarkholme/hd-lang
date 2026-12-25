@@ -1,0 +1,568 @@
+## Requirement contexts (`crates/hd_mono/DESIGN.md` 12.4, `emit/ctx.rs`): a
+## list buffer of entries, each a key's id and its provider, the trait
+## value's counted data and its vtable. An entry function builds one of the
+## host's providers, a function value's adapter one from another, and a
+## body finds a key by a scan.
+##
+## Cost: a scan is linear in the context's entries, which are the keys of a
+## row; an adapter is one pass over them, each looked up in a balanced tree
+## of the keys it supplies.
+use pkg.emit.code.{ABSOLUTE, EMPTY_STRING, HEAP, I32, I64}
+use pkg.emit.layout.Leaf
+use pkg.emit.op
+use pkg.emit.rt.program.{LIST_ELEMS, LIST_LEN, Program}
+use pkg.emit.rt.write.Asm
+use pkg.emit.sym.{DataAddr, Elem, Global, Helper, RootProvider, RowAdapter}
+use pkg.emit.unit.{LOCAL, Unit}
+
+## The key id's offset in the first entry of a context, then its data's; an
+## entry's vtable is an address word further.
+let KEY: u32 = LIST_ELEMS
+let DATA: u32 = 24
+
+## An entry's bytes: the key id, then two address words.
+fn entry_bytes(p: &Program) -> u32:
+    8 + 2 * p.word()
+
+## A context as a list's element type.
+pub fn entry_elem(p: &Program) -> Elem:
+    ptr := if p.memory64: I64 else: I32
+    word := p.word()
+    let bytes = u8(word)
+    Elem {
+        size: entry_bytes(p),
+        leaves: [
+            Leaf { offset: 0, val: I64, bytes: 8, signed: false },
+            Leaf { offset: 8, val: ptr, bytes, signed: false },
+            Leaf { offset: 8 + word, val: ptr, bytes, signed: false },
+        ],
+        counted: .Address(1, false),
+        parts: [],
+        cyclic: true,
+        leaf: false,
+    }
+
+## Pushes the end of the entries of the context in local `at`, as an address
+## the entries' own offsets are added to: its address plus their bytes.
+fn push_end(f: &mut Asm, p: &Program, at: u32, length_at: u32) -> void:
+    f.get(at)
+    f.load32(length_at)
+    f.widen()
+    f.with_addr(op.I32_MUL, entry_bytes(p))
+    f.get(at)
+    f.on_addr(op.I32_ADD)
+
+## `rt:ctx_find(context, key) -> entry`: the first entry of `key`, less the
+## entries' offset. A context lacks no key a body asks for.
+pub fn ctx_find(p: &Program) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:ctx_find", [ptr, I64], [ptr])
+    end := f.local(ptr)
+    f.get(0)
+    f.on_addr(op.I32_EQZ)
+    f.then()
+    f.trap()
+    f.end()
+    push_end(&mut f, p, 0, LIST_LEN)
+    f.set(end)
+    f.open()
+    f.again()
+    f.get(0)
+    f.get(end)
+    f.on_addr(op.I32_GE_U)
+    f.then()
+    f.trap()
+    f.end()
+    f.get(0)
+    f.load64(KEY)
+    f.get(1)
+    f.op(op.I64_EQ)
+    f.br_if(1)
+    f.get(0)
+    f.addr_add(entry_bytes(p))
+    f.set(0)
+    f.repeat()
+    f.get(0)
+    f.finish()
+
+## Copies the `len` entries (a local) of context `from` to the address in
+## local `at`, with a count more on each provider.
+fn copy_entries(f: &mut Asm, p: &Program, at: u32, from: u32, len: u32) -> void:
+    f.get(at)
+    f.get(from)
+    f.addr_add(LIST_ELEMS)
+    f.get(len)
+    f.widen()
+    f.with_addr(op.I32_MUL, entry_bytes(p))
+    f.copy(HEAP, HEAP)
+    f.get(at)
+    f.get(len)
+    f.run(.CopyElems(entry_elem(p)))
+
+## `rt:ctx_new(n, context) -> context`: a new one with room for `n` entries
+## before a copy of those of `context`, which may be 0.
+pub fn ctx_new(p: &Program) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:ctx_new", [I32, ptr], [ptr])
+    len := f.local(I32)
+    made := f.local(ptr)
+    at := f.local(ptr)
+    f.get(1)
+    f.addr_nonzero()
+    f.then()
+    f.get(1)
+    f.load32(LIST_LEN)
+    f.set(len)
+    f.end()
+    f.get(0)
+    f.get(len)
+    f.op(op.I32_ADD)
+    f.run(.ListBuf(entry_elem(p)))
+    f.set(made)
+    f.get(made)
+    f.get(0)
+    f.get(len)
+    f.op(op.I32_ADD)
+    f.store32(LIST_LEN)
+    f.get(len)
+    f.then()
+    f.get(made)
+    f.addr_add(LIST_ELEMS)
+    f.get(0)
+    f.widen()
+    f.with_addr(op.I32_MUL, entry_bytes(p))
+    f.on_addr(op.I32_ADD)
+    f.set(at)
+    copy_entries(&mut f, p, at, 1, len)
+    f.end()
+    f.get(made)
+    f.finish()
+
+## What the adapter's tree of keys has left to write.
+enum Task:
+    Range(lo: usize, hi: usize)
+    Else
+    End
+
+## `rt:row_adapter`: a function value of one row called with another's
+## context, as GHC applies evidence (`WpEvApp`): it builds the context the
+## code asks for, each key from the entry that supplies it, by the path of
+## supertrait vtables, and calls the code. An open row's other entries are
+## copied after them.
+##
+## Cost: one allocation, and a step of the tree per level for each incoming
+## entry until every supplier is found. The flags that say which are found
+## lie in the new buffer past its length, where no drop or trace looks. The
+## code is linear in the keys and their paths.
+pub fn row_adapter(p: &Program, row: &RowAdapter) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:row_adapter", row.params.clone(), row.results.clone())
+    incoming := u32(row.params.len()) - 1
+    wanted := u32(row.entries.len())
+    # Each supplier's entries, in the suppliers' signed order.
+    let mut at_key: Map[u64, usize] = {}
+    let mut groups: List[(u64, List[usize])] = []
+    for k in 0..row.entries.len():
+        key := row.entries[k].supplier
+        match at_key.get(&key).copied():
+            .Some(g) => groups[g]._1.push(k)
+            .None =>
+                at_key[key] = groups.len()
+                groups.push((key, [k]))
+    groups.sort_by_key(fn(g): g._0 ^ 0x8000_0000_0000_0000)
+    suppliers := u32(groups.len())
+    size := entry_bytes(p)
+    tail := f.local(I32)
+    out := f.local(ptr)
+    flags := f.local(ptr)
+    at := f.local(ptr)
+    end := f.local(ptr)
+    id := f.local(I64)
+    remaining := f.local(I32)
+    if row.open:
+        f.get(incoming)
+        f.addr_nonzero()
+        f.then()
+        f.get(incoming)
+        f.load32(LIST_LEN)
+        f.set(tail)
+        f.end()
+    f.i32(wanted + (suppliers + size - 1) / size)
+    f.get(tail)
+    f.op(op.I32_ADD)
+    f.run(.ListBuf(entry_elem(p)))
+    f.set(out)
+    f.get(out)
+    f.i32(wanted)
+    f.get(tail)
+    f.op(op.I32_ADD)
+    f.store32(LIST_LEN)
+    push_end(&mut f, p, out, LIST_LEN)
+    f.addr_add(LIST_ELEMS)
+    f.set(flags)
+    f.get(flags)
+    f.i32(0)
+    f.addr(suppliers)
+    f.fill(HEAP)
+    if row.open:
+        f.get(tail)
+        f.then()
+        f.get(out)
+        f.addr_add(LIST_ELEMS + wanted * size)
+        f.set(at)
+        copy_entries(&mut f, p, at, incoming, tail)
+        f.end()
+    f.i32(suppliers)
+    f.set(remaining)
+    f.get(incoming)
+    f.addr_nonzero()
+    f.then()
+    f.get(incoming)
+    f.set(at)
+    push_end(&mut f, p, incoming, LIST_LEN)
+    f.set(end)
+    f.open()
+    f.again()
+    f.get(at)
+    f.get(end)
+    f.on_addr(op.I32_GE_U)
+    f.get(remaining)
+    f.op(op.I32_EQZ)
+    f.op(op.I32_OR)
+    f.br_if(1)
+    f.get(at)
+    f.load64(KEY)
+    f.set(id)
+    # The tree is written from a list of tasks: its depth takes no native
+    # stack.
+    let mut tasks: List[Task] = [Task.Range(0, groups.len())]
+    while true:
+        let .Some(task) = tasks.pop() else:
+            break
+        match task:
+            .Else => f.otherwise()
+            .End => f.end()
+            .Range(lo, hi) if lo < hi =>
+                mid := lo + (hi - lo) / 2
+                key := groups[mid]._0
+                f.get(id)
+                f.i64(key)
+                f.op(op.I64_EQ)
+                f.then()
+                f.get(flags)
+                f.load8(u32(mid))
+                f.op(op.I32_EQZ)
+                f.then()
+                f.get(flags)
+                f.i32(1)
+                f.store8(u32(mid))
+                f.drop_one(remaining)
+                for j in &groups[mid]._1:
+                    entry := &row.entries[*j]
+                    off := u32(*j) * size
+                    f.get(out)
+                    f.i64(entry.required)
+                    f.store64(KEY + off)
+                    f.get(out)
+                    f.get(at)
+                    f.load_word(DATA)
+                    f.store_word(DATA + off)
+                    f.get(out)
+                    f.get(at)
+                    f.load_word(DATA + p.word())
+                    for step in &entry.projection:
+                        f.vtable_step(*step)
+                    f.store_word(DATA + p.word() + off)
+                    f.get(at)
+                    f.load_word(DATA)
+                    f.retain(p.runtime.retain)
+                f.end()
+                f.otherwise()
+                f.get(id)
+                f.i64(key)
+                f.op(op.I64_LT_S)
+                f.then()
+                tasks.push(.End)
+                tasks.push(.End)
+                tasks.push(.Range(mid + 1, hi))
+                tasks.push(.Else)
+                tasks.push(.Range(lo, mid))
+            .Range(_, _) => pass
+    f.get(at)
+    f.addr_add(size)
+    f.set(at)
+    f.repeat()
+    f.end()
+    # ruled out: the checker gives the wrapper a row that supplies every key.
+    f.get(remaining)
+    f.then()
+    f.trap()
+    f.end()
+    # The original closure object, after the adapter's code slot, at its
+    # address's alignment.
+    f.get(0)
+    f.load_word(p.word())
+    for l in 1..incoming:
+        f.get(l)
+    f.get(out)
+    match &row.code:
+        .Some(code) => f.inst(code)
+        .None =>
+            f.get(0)
+            f.load_word(p.word())
+            f.load32(0)
+            f.call_indirect(row.params.clone(), row.results.clone())
+    # The results stay on the stack while the context is released.
+    f.get(out)
+    f.run(.ReleaseRef)
+    f.finish()
+
+## The rows a root's `providers` take in its context and its table: each
+## one's own key and its supertraits'.
+pub fn root_rows(providers: &List[RootProvider]) -> u32:
+    let mut n: u32 = 0
+    for one in providers:
+        n += 1 + u32(one.supers.len())
+    n
+
+## The running root's own providers, in a program that runs steps: a count,
+## then a row each, laid out as a context's entry, at the address the global
+## `StepRoots` holds. [`step_foreign`] tells them from a `$.with` provider by
+## identity, as Koka's markers tell the handler that serves an operation. A
+## row keeps no count: the root holds its providers while a step runs.
+pub struct Roots:
+    table: DataAddr
+    row: u32
+    data: u32
+    vtable: u32
+
+let ROOT_ROWS: u32 = 8
+
+## Makes the running root's table one of `n` rows; `.None` in a program that
+## runs no step.
+pub fn begin_roots(f: &mut Asm, p: &Program, n: u32) -> Roots?:
+    if p.step_keys.is_none():
+        return .None
+    table := f.static_slot(ROOT_ROWS + entry_bytes(p) * n, 8)
+    f.static_addr(table)
+    f.global_set(.StepRoots)
+    f.static_addr(table)
+    f.i32(n)
+    f.store32(0)
+    data := f.local(f.ptr())
+    vtable := f.local(f.ptr())
+    .Some(Roots { table, row: 0, data, vtable })
+
+impl Roots:
+    ## Records the provider on the stack, its data under its vtable, and
+    ## leaves it there: a row for its key and one for each supertrait's.
+    fn record(&mut self, f: &mut Asm, p: &Program, one: &RootProvider) -> void:
+        f.set(self.vtable)
+        f.set(self.data)
+        self.write(f, p, one.key, &[])
+        for (key, path) in &one.supers:
+            self.write(f, p, key, path)
+        f.get(self.data)
+        f.get(self.vtable)
+
+    fn write(&mut self, f: &mut Asm, p: &Program, key: u64, path: &List[u32]) -> void:
+        at := ROOT_ROWS + entry_bytes(p) * self.row
+        self.row += 1
+        f.static_addr(self.table)
+        f.i64(key)
+        f.store64(at)
+        f.static_addr(self.table)
+        f.get(self.data)
+        f.store_word(at + 8)
+        f.static_addr(self.table)
+        f.get(self.vtable)
+        for step in path:
+            f.vtable_step(*step)
+        f.store_word(at + 8 + p.word())
+
+## Pushes each host provider: no data beside its vtable, or, for a key whose
+## trait has a method by reference, what its adapter returns for that. The
+## locals given back hold the data of those the entry owns, which
+## [`release_all`] takes once the root's call returned.
+pub fn push_providers(
+    f: &mut Asm,
+    p: &Program,
+    providers: &List[RootProvider],
+    roots: &mut (Roots?),
+) -> List[u32]:
+    let mut owned: List[u32] = []
+    for one in providers:
+        f.addr(0)
+        f.Code.f.body.push(.VTable(one.vtable))
+        match one.wrap:
+            .Some(key) => f.inst(key)
+            .None => pass
+        match roots.as_mut():
+            .Some(table) => table.record(f, p, one)
+            .None => pass
+        if one.owned:
+            vtable := f.local(f.ptr())
+            data := f.local(f.ptr())
+            f.set(vtable)
+            f.tee(data)
+            f.get(vtable)
+            owned.push(data)
+    owned
+
+pub fn release_all(f: &mut Asm, owned: &List[u32]) -> void:
+    for data in owned:
+        f.get(*data)
+        f.run(.ReleaseRef)
+
+## Pushes a root's context: a new one with an entry for each provider and
+## each supertrait key it supplies, in the local given back, or 0 for no
+## entry. A provider an adapter made moves its count into its entry, so
+## releasing the context frees it.
+pub fn push_context(
+    f: &mut Asm,
+    p: &Program,
+    entries: &List[RootProvider],
+    roots: &mut (Roots?),
+) -> u32?:
+    if entries.is_empty():
+        f.addr(0)
+        return .None
+    ptr := f.ptr()
+    made := f.local(ptr)
+    data := f.local(ptr)
+    vtable := f.local(ptr)
+    f.i32(root_rows(entries))
+    f.addr(0)
+    f.run(.CtxNew)
+    f.set(made)
+    let mut off: u32 = 0
+    for one in entries:
+        _ := push_providers(f, p, &[one.clone()], roots)
+        f.set(vtable)
+        f.set(data)
+        for k in 0..one.supers.len() + 1:
+            # The provider's own key, then each supertrait's: the same data,
+            # counted once more, behind the widened vtable.
+            f.get(made)
+            f.i64(if k == 0: one.key else: one.supers[k - 1]._0)
+            f.store64(KEY + off)
+            f.get(made)
+            f.get(data)
+            f.store_word(DATA + off)
+            f.get(made)
+            f.get(vtable)
+            if k > 0:
+                for step in &one.supers[k - 1]._1:
+                    f.vtable_step(*step)
+            f.store_word(DATA + p.word() + off)
+            if k > 0 && one.wrap.is_some():
+                f.get(data)
+                f.retain(p.runtime.retain)
+            off += entry_bytes(p)
+    f.get(made)
+    .Some(made)
+
+## `rt:step_foreign(context) -> name`: the name of the first key whose
+## provider is not the running root's own, the empty string when all are. An
+## entry that an earlier one of its key shadows does not count.
+##
+## Cost: each entry of the context against the root's rows, once, and only a
+## step about to start asks.
+pub fn step_foreign(p: &Program) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    size := entry_bytes(p)
+    let mut f = p.func("rt:step_foreign", [ptr], [ptr, ptr])
+    at := f.local(ptr)
+    end := f.local(ptr)
+    root := f.local(ptr)
+    root_end := f.local(ptr)
+    id := f.local(I64)
+    f.open()
+    f.get(0)
+    f.on_addr(op.I32_EQZ)
+    f.br_if(0)
+    f.get(0)
+    f.set(at)
+    push_end(&mut f, p, 0, LIST_LEN)
+    f.set(end)
+    f.again()
+    f.get(at)
+    f.get(end)
+    f.on_addr(op.I32_GE_U)
+    f.br_if(1)
+    f.get(at)
+    f.load64(KEY)
+    f.set(id)
+    # The root's row of this key; `root` stops at it, or past the last.
+    f.global_get(.StepRoots)
+    f.tee(root)
+    f.addr_nonzero()
+    f.then()
+    push_end(&mut f, p, root, 0)
+    f.set(root_end)
+    f.open()
+    f.again()
+    f.get(root)
+    f.get(root_end)
+    f.on_addr(op.I32_GE_U)
+    f.br_if(1)
+    f.get(root)
+    f.load64(ROOT_ROWS)
+    f.get(id)
+    f.op(op.I64_EQ)
+    f.br_if(1)
+    f.get(root)
+    f.addr_add(size)
+    f.set(root)
+    f.repeat()
+    f.end()
+    # The root's own provider goes on to the next entry.
+    f.get(root)
+    f.get(root_end)
+    f.on_addr(op.I32_LT_U)
+    f.then()
+    let offsets: List[u32] = [0, p.word()]
+    for word in &offsets:
+        f.get(root)
+        f.load_word(ROOT_ROWS + 8 + *word)
+        f.get(at)
+        f.load_word(DATA + *word)
+        f.on_addr(op.I32_EQ)
+    f.op(op.I32_AND)
+    f.then()
+    f.get(at)
+    f.addr_add(size)
+    f.set(at)
+    f.br(2)
+    f.end()
+    f.end()
+    # Any other is foreign, unless an earlier entry shadows it.
+    f.get(0)
+    f.get(id)
+    f.run(.CtxFind)
+    f.get(at)
+    f.on_addr(op.I32_EQ)
+    f.then()
+    match &p.step_keys:
+        .Some(names) =>
+            for (key, name) in names:
+                f.get(id)
+                f.i64(key)
+                f.op(op.I64_EQ)
+                f.then()
+                f.text(&name)
+                f.give()
+                f.end()
+        .None => pass
+    f.text(&"a key of its row")
+    f.give()
+    f.end()
+    f.get(at)
+    f.addr_add(size)
+    f.set(at)
+    f.br(0)
+    f.end()
+    f.end()
+    f.addr(EMPTY_STRING)
+    f.addr(0)
+    f.finish()

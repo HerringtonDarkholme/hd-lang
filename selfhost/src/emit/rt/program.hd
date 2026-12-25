@@ -1,0 +1,131 @@
+## What the runtime's functions ask of the program they are written for: the
+## std functions they call and the facts of the finished link (`Runtime` and
+## `Module` of `crates/hd_wasm`).
+use std.collections.Set
+
+use pkg.emit.rt.write.{Asm, new_asm}
+use pkg.emit.sym.Sym
+use pkg.emit.unit.StoredBinding
+use pkg.hash.xxh3.Hash128
+
+## An object's header: its count and its descriptor, 4 bytes each
+## (`module::HEADER`).
+pub let HEADER: u32 = 8
+
+## The descriptor's fields: the release glue's table slot plus one, the
+## allocation class, and the two collector flags. The glue field's top bit
+## says it is an owned-address mask, a bit per payload word.
+pub let GLUE: u32 = 0xFFFF
+pub let MASKED: u32 = 0x8000
+pub let MASK_WORDS: u32 = 15
+pub let CLASS_SHIFT: u32 = 25
+pub let CLASS_MASK: u32 = 0x3E00_0000
+pub let BUFFERED: u32 = 0x4000_0000
+pub let CYCLIC: u32 = 0x8000_0000
+
+## A list buffer's payload: capacity, length, 8 bytes that keep the
+## elements 8-aligned, the elements.
+pub let LIST_LEN: u32 = 4
+pub let LIST_ELEMS: u32 = 16
+
+## The checked build's audit.
+pub struct Checked:
+    pub audit: Hash128
+    pub observe_unique: Hash128
+    pub drain_quarantine: Hash128
+    ## Told of each block the collector frees, in a build with the report.
+    pub collected: Hash128? = .None
+
+## std's runtime functions, by instance. The link puts the ones without
+## collector hooks in `free`, `release` and `release_known` when the program
+## is acyclic.
+pub struct Runtime:
+    pub alloc: Hash128
+    pub free: Hash128
+    pub retain: Hash128
+    pub release: Hash128
+    pub retain_known: Hash128
+    pub release_known: Hash128
+    pub block_of: Hash128
+    pub block_bytes: Hash128
+    ## The collector's.
+    pub collect: Hash128
+    pub adopt_deferred: Hash128
+    pub due: Hash128
+    pub opaque: Hash128
+    pub visit: Hash128
+    pub cycle_release: Hash128
+    ## The free that skips the collector's candidate test.
+    pub raw_free: Hash128
+    ## The small classes' tables, and their slow path.
+    pub small_metadata: Hash128
+    pub small_alloc: Hash128
+    pub checked: Checked? = .None
+
+## The owned-address masks the descriptors hold: those of recursive layouts,
+## which the drain runs unrolled, whether there are others, and whether the
+## collector meets one.
+pub struct Masks:
+    pub unrolled: List[u32] = []
+    pub walked: bool = false
+    pub traced: bool = false
+
+## A constant-initialized binding in a Wasm global: its class, its first
+## bits, and whether a checked teardown gives it them back.
+pub struct ConstInit:
+    pub key: Hash128
+    pub val: u8
+    pub bits: u64
+    pub reset: bool
+
+pub struct Program:
+    pub runtime: Runtime
+    pub memory64: bool = false
+    ## No object takes part in cycle collection.
+    pub acyclic: bool = false
+    ## Something reachable starts a thread.
+    pub threads: bool = false
+    ## Some object has a constant small allocation class.
+    pub fixed_allocations: bool = false
+    pub optimized: bool = false
+    ## A checked build that reports each allocation's kind.
+    pub allocation_kinds: bool = false
+    pub wakers: bool = false
+    pub cancellable: bool = false
+    pub masks: Masks = Masks {}
+    ## The release glues the drain calls directly.
+    pub drain_glues: List[Sym] = []
+    ## The module inits in order, those whose call does nothing, those of
+    ## the runtime modules, and the instances of the collector.
+    pub inits: List[Hash128] = []
+    pub quiet_inits: Set[Hash128] = Set::new()
+    pub rt_insts: Set[Hash128] = Set::new()
+    pub cycle_insts: Set[Hash128] = Set::new()
+    ## The bindings a checked teardown releases, and the constants it gives
+    ## back, in key order.
+    pub stored: List[(Hash128, StoredBinding)] = []
+    pub const_inits: List[ConstInit] = []
+    ## In a program that runs steps, each key a context can hold and its
+    ## trait's name.
+    pub step_keys: List[(u64, string)]? = .None
+
+impl Program:
+    ## A new function of the runtime, named `name`.
+    pub fn func(&self, name: string, params: List[u8], results: List[u8]) -> Asm:
+        new_asm(name, params, results, self.memory64)
+
+    pub fn checked(&self) -> bool:
+        self.runtime.checked.is_some()
+
+    ## Whether an object's free reads its class from its descriptor.
+    pub fn frees_by_class(&self) -> bool:
+        self.fixed_allocations && !self.checked()
+
+    ## An address word's bytes.
+    pub fn word(&self) -> u32:
+        if self.memory64: 8 else: 4
+
+    ## Whether init `k` runs at an entry: not one that does nothing, nor the
+    ## collector's in a program that links no collector.
+    pub fn runs(&self, k: &Hash128) -> bool:
+        !self.quiet_inits.contains(k) && !(self.acyclic && self.cycle_insts.contains(k))

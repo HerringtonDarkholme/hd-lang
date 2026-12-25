@@ -1,0 +1,279 @@
+## The counts of a payload or a run of elements: release and retain glue,
+## list buffers, and the counts a vtable slot takes for its target.
+##
+## Glue counts a value where it lies, as Swift's value witnesses and rustc's
+## `drop_in_place` do: a small struct's counts inline, a value kept by
+## address by one call of its shim, any other by the leaves its count reads.
+##
+## Cost: code linear in the leaves the counts read; at run time a constant
+## number of steps per element or part.
+use pkg.emit.code.{I32, I64}
+use pkg.emit.count.{Lies, count_address, emit, emit_at}
+use pkg.emit.layout.Leaf
+use pkg.emit.op
+use pkg.emit.rt.object.{count_known, exhausted, free_loaded, new_helper, push_desc}
+use pkg.emit.rt.program.{HEADER, LIST_ELEMS, LIST_LEN, Program}
+use pkg.emit.rt.write.Asm
+use pkg.emit.sym.{Counted, Elem, Global, Helper, RefLayout, Sym}
+use pkg.emit.unit.Unit
+use pkg.hash.xxh3.Hash128
+
+## A list buffer's kind in the checked build's report.
+let LIST_KIND: u8 = 5
+
+pub fn counts(c: &Counted) -> bool:
+    match c:
+        .None => false
+        _ => true
+
+## A count of the value where it lies, in glue: a small struct's counts
+## inline, with no call of its shim.
+pub fn count_here(f: &mut Asm, p: &Program, way: &Counted, lies: &Lies, retain: bool) -> void:
+    match way:
+        .Shims(s) if s.small.is_some() =>
+            match &s.small:
+                .Some(each) =>
+                    for c in each:
+                        emit_at(&mut f.Code, p.runtime.retain, c, lies, retain)
+                .None => pass
+        _ => emit_at(&mut f.Code, p.runtime.retain, way, lies, retain)
+
+## `rt:drop(payload)` and `rt:retain_fields(payload)`: each part's count.
+## A part gives its count only its own leaves, so the whole is linear in
+## them. An optional's address is loaded once, for its test and its count.
+pub fn parts_glue(
+    p: &Program,
+    leaves: &List[Leaf],
+    parts: &List[(u32, Counted)],
+    retain: bool,
+) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func(if retain: "rt:retain_fields" else: "rt:drop", [ptr], [])
+    for (first, way) in parts:
+        let first: u32 = first
+        match way:
+            .Optional(index, known) =>
+                leaf := leaves[usize(first + index)]
+                held := f.local(leaf.val)
+                f.get(0)
+                f.load(&leaf, 0)
+                f.set(held)
+                emit(&mut f.Code, p.runtime.retain, &.Optional(0, known), &[held], retain)
+            _ =>
+                n := width(&way)
+                own := leaves.slice(usize(first), usize(first + n))
+                count_here(&mut f, p, &way, &.Mem(0, 0, own), retain)
+    f.finish()
+
+## The values of a part that its count may read.
+fn width(way: &Counted) -> u32:
+    match way:
+        .None => 0
+        .Address(index, _) => index + 1
+        .Optional(index, _) => index + 1
+        .Shims(s) => s.width
+
+## `rt:release_spilled(value)`: the value in heap form in a stack frame,
+## after a zeroed header, where its hook runs.
+pub fn release_spilled(p: &Program, size: u32, leaves: &List[Leaf], shim: Hash128) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:release_spilled", [for l in leaves => l.val], [])
+    base := f.local(ptr)
+    at := f.local(ptr)
+    bytes := (HEADER + size + 7) / 8 * 8
+    # The room left is compared before the subtraction, so a large frame
+    # cannot wrap.
+    f.global_get(.Stack)
+    f.global_get(.StackLimit)
+    f.on_addr(op.I32_SUB)
+    f.with_addr(op.I32_LT_U, bytes)
+    f.then()
+    f.run(.Panic("stack-exhausted: the call stack ran out; check for recursion that never ends"))
+    f.end()
+    f.global_get(.Stack)
+    f.with_addr(op.I32_SUB, bytes)
+    f.tee(base)
+    f.global_set(.Stack)
+    f.get(base)
+    f.i64(0)
+    f.store64(0)
+    f.get(base)
+    f.addr_add(HEADER)
+    f.set(at)
+    f.store_locals(at, leaves, &[for k in 0..leaves.len() => u32(k)])
+    f.get(at)
+    f.call(.Shim(shim, false, 1, true))
+    f.get(base)
+    f.addr_add(bytes)
+    f.global_set(.Stack)
+    f.finish()
+
+## The extra word of a cycle-capable buffer in a program with threads.
+fn slot_bytes(p: &Program, elem: &Elem) -> u32:
+    if p.threads && elem.cyclic && counts(&elem.counted): p.word() else: 0
+
+## `rt:list_buf(capacity) -> payload`: an empty buffer. Its capacity is all
+## that the allocator's block holds.
+pub fn list_buf(p: &Program, elem: &Elem) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:list_buf", [I32], [ptr])
+    buffer := f.local(ptr)
+    slot := slot_bytes(p, elem)
+    let taken: u32 = LIST_ELEMS + HEADER + slot
+    if elem.size != 0:
+        f.get(0)
+        f.with_i32(op.I32_GT_U, (0xFFFF_FFFF - taken) / elem.size)
+        exhausted(&mut f, "a list does not fit the heap")
+    f.get(0)
+    f.with_i32(op.I32_MUL, elem.size)
+    f.with_i32(op.I32_ADD, LIST_ELEMS)
+    f.widen()
+    counted := counts(&elem.counted)
+    if counted && p.allocation_kinds && p.checked():
+        id := f.symbol(.Helper(Helper.DropElems(elem.clone())))
+        f.Code.f.body.push(.Descriptor(id, LIST_KIND))
+        f.with_i32(op.I32_ADD, if elem.cyclic: 0x8000_0001 else: 1)
+        if elem.cyclic:
+            f.Code.f.body.push(.DrainGlue(id))
+    else:
+        let glue: Sym? = if counted: .Some(.Helper(Helper.DropElems(elem.clone()))) else: .None
+        push_desc(&mut f, glue, elem.cyclic, false)
+    f.run(new_helper(p, .None, elem.cyclic && counted))
+    f.set(buffer)
+    f.get(buffer)
+    if elem.size == 0:
+        f.i32(0xFFFF_FFFF)
+    else:
+        f.get(buffer)
+        f.with_addr(op.I32_SUB, HEADER)
+        f.inst(p.runtime.block_bytes)
+        f.with_addr(op.I32_SUB, taken)
+        f.with_addr(op.I32_DIV_U, elem.size)
+        f.narrow()
+    f.store32(0)
+    f.get(buffer)
+    f.i32(0)
+    f.store32(LIST_LEN)
+    f.get(buffer)
+    f.finish()
+
+## `rt:drop_elems(payload)`: each element of a buffer released.
+pub fn drop_elems(p: &Program, elem: &Elem) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:drop_elems", [ptr], [])
+    at := f.local(ptr)
+    n := f.local(I32)
+    f.get(0)
+    f.load32(LIST_LEN)
+    f.set(n)
+    f.get(0)
+    f.addr_add(LIST_ELEMS)
+    f.set(at)
+    each(&mut f, p, elem, at, n, false)
+    f.finish()
+
+## `rt:copy_elems(at, n)`: one count more on each of `n` elements.
+pub fn copy_elems(p: &Program, elem: &Elem) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    let mut f = p.func("rt:copy_elems", [ptr, I32], [])
+    each(&mut f, p, elem, 0, 1, true)
+    f.finish()
+
+fn each(f: &mut Asm, p: &Program, elem: &Elem, at: u32, n: u32, retain: bool) -> void:
+    f.while_nonzero(n)
+    match &elem.counted:
+        .Address(index, known) if elem.leaf && !retain =>
+            f.get(at)
+            f.load(&elem.leaves[usize(index)], 0)
+            release_leaf(f, p, known, false)
+        .Optional(index, known) if elem.leaf && !retain =>
+            f.get(at)
+            f.load(&elem.leaves[usize(index)], 0)
+            release_leaf(f, p, known, true)
+        way => count_here(f, p, way, &.Mem(at, 0, elem.leaves.clone()), retain)
+    f.get(at)
+    f.addr_add(elem.size)
+    f.set(at)
+    f.drop_one(n)
+    f.repeat()
+
+## One count less on the address on the stack, whose block holds nothing to
+## release: the last frees it at once, with no drain, even inside one. This
+## is Perceus' drop specialization (Reinking et al., PLDI 2021), decided by
+## the element's type. A string's address may lie inside its block, so std's
+## `release` finds the block.
+fn release_leaf(f: &mut Asm, p: &Program, known: bool, optional: bool) -> void:
+    ptr := f.ptr()
+    address := f.local(ptr)
+    block := f.local(ptr)
+    count := f.local(I32)
+    desc := f.local(I32)
+    f.set(address)
+    if optional:
+        f.get(address)
+        f.addr_nonzero()
+        f.then()
+    if !p.acyclic:
+        f.global_get(.Tracing)
+        f.then()
+        f.get(address)
+        count_address(&mut f.Code, p.runtime.retain, known, false)
+        f.otherwise()
+    f.open()
+    if known:
+        count_known(f, p, address, block, count, true)
+    else:
+        f.get(address)
+        f.inst(p.runtime.release)
+        f.tee(block)
+        f.on_addr(op.I32_EQZ)
+        f.br_if(0)
+    if p.frees_by_class():
+        f.get(block)
+        f.load32(4)
+        f.set(desc)
+    free_loaded(f, p, block, desc)
+    f.end()
+    if !p.acyclic:
+        f.end()
+    if optional:
+        f.end()
+
+## One count less, or more, on the value of layout `value` in locals `ls`.
+pub fn count_value(
+    f: &mut Asm,
+    p: &Program,
+    value: &RefLayout,
+    ls: &List[u32],
+    retain: bool,
+) -> void:
+    emit(&mut f.Code, p.runtime.retain, &value.counted, ls, retain)
+
+## The value the address in local `at` names, in new locals with a count of
+## their own.
+pub fn load_value(f: &mut Asm, p: &Program, at: u32, value: &RefLayout) -> List[u32]:
+    ls := f.load_locals(at, &value.leaves)
+    count_value(f, p, value, &ls, true)
+    ls
+
+## One count more on the value in locals `ls`, when the callee it is lent to
+## owns that parameter.
+##
+## ruled out: a value with a `Drop` hook. It is unique, so its caller moves
+## or clones it: a retain would let the hook run twice.
+pub fn own_lent(f: &mut Asm, p: &Program, way: &Counted, ls: &List[u32]) -> void:
+    match way:
+        .None => return
+        .Shims(s) =>
+            if s.hooked:
+                panic("a unique value lent to a parameter that owns it")
+        _ => pass
+    emit(&mut f.Code, p.runtime.retain, way, ls, true)
+
+## Reads a count to decide that its owner is the only one; a checked build
+## counts the test.
+pub fn unique_count(f: &mut Asm, p: &Program) -> void:
+    f.load32(0)
+    match &p.runtime.checked:
+        .Some(c) => f.inst(c.observe_unique)
+        .None => pass

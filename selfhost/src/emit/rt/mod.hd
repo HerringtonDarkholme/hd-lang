@@ -1,0 +1,151 @@
+## The functions the runtime needs in a module, written on demand
+## (`crates/hd_wasm/src/rt.rs`, `helper`): each as a unit of its own, which
+## the link merges like an instance's.
+pub use self.{bulk, context, entry, glue, object, program, scan, slot, text, write}
+
+use pkg.emit.code.{I32, I64}
+use pkg.emit.rt.bulk
+use pkg.emit.rt.context
+use pkg.emit.rt.entry
+use pkg.emit.rt.glue
+use pkg.emit.rt.object
+use pkg.emit.rt.scan
+use pkg.emit.rt.slot
+use pkg.emit.rt.text
+use pkg.emit.rt.program.Program
+use pkg.emit.rt.slot.Call
+use pkg.emit.sym.Helper
+use pkg.emit.unit.Unit
+
+## The function `h` names. `.None` for the helpers of task frames, wakes and
+## host calls, whose bodies `task.rs` and `boundary.rs` write.
+pub fn helper(h: &Helper, p: &Program) -> Unit?:
+    ptr := if p.memory64: I64 else: I32
+    .Some(
+        match h:
+            .MemoryCopy(from, to) => bulk.bulk(p, from, to, true)
+            .MemoryFill(to) => bulk.bulk(p, to, to, false)
+            .CanCancel =>
+                let mut f = p.func("rt:can_cancel", [], [I32])
+                f.i32(if p.cancellable: 1 else: 0)
+                f.finish()
+            .CancellationRoot => p.func("rt:cancellation_root", [], []).finish()
+            .EntryInit(inits) => entry.entry_init(p, inits)
+            .EntryPoll(main, providers, results, report, then, .None, context) =>
+                root := entry.Root { main, providers, context, results, report, then }
+                entry.entry_poll(p, &root)
+            .CheckedPoll(poll, audit) => entry.checked_poll(p, poll, audit)
+            .CollectPoll(poll) => entry.collect_poll(p, poll)
+            .TestPoll(polls, again) => entry.test_poll(p, polls, &.Some(again.clone()))
+            .TestPollPart(polls) => entry.test_poll(p, polls, &.None)
+            .TestInit(inits) => entry.test_init(p, false, inits)
+            .TestInitPart(inits) => entry.test_init(p, true, inits)
+            .TestInitWalk(inits, graph) => entry.test_init_walk(p, inits, &graph)
+            .EntryReset => entry.entry_reset(p)
+            .EntryCall(func) => entry.entry_call(p, func)
+            .Teardown => entry.teardown(p)
+            .ThreadStart => entry.thread_start(p)
+            .PackageHandleRelease(module) => entry.package_handle_release(p, &module)
+            .ForbidCheck =>
+                let mut f = p.func("rt:forbid_check", [], [])
+                f.global_get(.Forbid)
+                f.then()
+                f.run(.Panic("suspension-forbidden-context: block_on in a forbidden context"))
+                f.end()
+                f.finish()
+            .Collect => object.collect(p)
+            .CycleTrace => object.cycle_trace(p)
+            .CycleRelease => object.cycle_release(p)
+            .CycleFree => object.cycle_free(p)
+            .Opaque =>
+                let mut f = p.func("rt:opaque", [ptr], [])
+                f.get(0)
+                f.inst(p.runtime.opaque)
+                f.finish()
+            .RetainKnown =>
+                let mut f = p.func("rt:retain_known", [ptr], [])
+                f.get(0)
+                f.inst(p.runtime.retain_known)
+                f.finish()
+            .RetainAny =>
+                let mut f = p.func("rt:retain_any", [ptr], [])
+                f.get(0)
+                f.retain(p.runtime.retain)
+                f.finish()
+            .Alloc => object.alloc(p)
+            .New => object.new_object(p, .None, false)
+            .NewFixed(size) => object.new_object(p, .Some(size), false)
+            .NewCycle => object.new_object(p, .None, true)
+            .NewFixedCycle(size) => object.new_object(p, .Some(size), true)
+            .AllocClass(class, bytes) => object.alloc_class(p, class, bytes)
+            .FreeClass => object.free_class(p)
+            .FreeClassLoaded => object.free_class_loaded(p)
+            .FreeFrame => object.free_frame(p)
+            .ReleaseRef => object.release_ref(p, false)
+            .ReleaseKnown => object.release_ref(p, true)
+            .ReleaseDrain => object.release_drain(p)
+            .RetainFields(leaves, parts) => glue.parts_glue(p, leaves, parts, true)
+            .DropParts(leaves, parts) => glue.parts_glue(p, leaves, parts, false)
+            .ReleaseSpilled(size, leaves, shim) => glue.release_spilled(p, size, leaves, shim)
+            .ListBuf(elem) => glue.list_buf(p, elem)
+            .DropElems(elem) => glue.drop_elems(p, elem)
+            .CopyElems(elem) => glue.copy_elems(p, elem)
+            .CtxFind => context.ctx_find(p)
+            .CtxNew => context.ctx_new(p)
+            .RowAdapter(row) => context.row_adapter(p, row)
+            .StepForeign => context.step_foreign(p)
+            .DynSlot(
+                target,
+                body,
+                result,
+                leaves,
+                table,
+                params,
+                results,
+                receiver,
+                own,
+                given,
+                ctx,
+            ) =>
+                call := Call {
+                    params: params.clone(),
+                    results: results.clone(),
+                    result: result.clone(),
+                    receiver: receiver.clone(),
+                    own: own.clone(),
+                    given: given.clone(),
+                    ctx: ctx.clone(),
+                }
+                slot.dyn_slot(p, target, body, leaves, table, &call)
+            .DynRead(target, result, read, params, results, receiver, own, given, ctx) =>
+                call := Call {
+                    params: params.clone(),
+                    results: results.clone(),
+                    result: result.clone(),
+                    receiver: receiver.clone(),
+                    own: own.clone(),
+                    given: given.clone(),
+                    ctx: ctx.clone(),
+                }
+                slot.dyn_read(p, target, read, &call)
+            .DynTrap(params, results) => slot.dyn_trap(p, params, results)
+            .TypeIdOf(parts) => slot.type_id(p, &parts, [])
+            .RuntimeType(parts) => slot.type_id(p, &parts, [ptr])
+            .TypeInfo(parts) => slot.type_info(p, &parts)
+            .Panic(message) => text.panic_text(p, &message)
+            .PanicStr => text.panic_str(p)
+            .PanicWith => text.panic_with(p)
+            .ToBuf => text.to_buf(p)
+            .Str => text.str_new(p)
+            .StrAppend => text.str_append(p)
+            .StrEq => text.str_eq(p)
+            .FmtInt(signed) => text.fmt_int(p, signed)
+            .HostPrim(name, result) => text.host_prim(p, &name, result)
+            .MapSeed => text.map_seed(p)
+            .PathIsWindows => text.path_is_windows(p)
+            .BytesIndexSet(set) => scan.index_set(p, set)
+            .BytesIndex => scan.index(p)
+            .BytesIndexPair => scan.index_pair(p)
+            .BytesMismatch => scan.mismatch(p)
+            _ => return .None
+    )

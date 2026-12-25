@@ -1,0 +1,281 @@
+## The instructions the runtime's functions are written with, over the code
+## writer: an address operation takes the target's address class, so one
+## body serves Wasm32 and Wasm64.
+##
+## Cost: O(1) an instruction.
+use pkg.emit.code.{Code, HEAP, I32, I64, new_code}
+use pkg.emit.op
+use pkg.emit.op.{Op, mem, with}
+use pkg.emit.sym.{DataAddr, Global, Helper, Import, Sym}
+use pkg.emit.unit.{LOCAL, Unit}
+use pkg.hash.xxh3.Hash128
+
+## The Wasm memory of the exchange buffer (`module::BUF`), 32-bit on every
+## target.
+pub let BUF: u32 = 1
+
+## The largest 64-bit address; an address of 32 bits takes its low half.
+pub let ONES: u64 = 0xFFFF_FFFF_FFFF_FFFF
+
+## The instruction on `i64` that `code` is on `i32`.
+fn widened(code: u8) -> u8:
+    if code == op.I32_ADD:
+        op.I64_ADD
+    else if code == op.I32_SUB:
+        op.I64_SUB
+    else if code == op.I32_MUL:
+        op.I64_MUL
+    else if code == op.I32_DIV_U:
+        op.I64_DIV_U
+    else if code == op.I32_AND:
+        op.I64_AND
+    else if code == op.I32_SHL:
+        op.I64_SHL
+    else if code == op.I32_SHR_U:
+        op.I64_SHR_U
+    else if code == op.I32_EQZ:
+        op.I64_EQZ
+    else if code == op.I32_EQ:
+        op.I64_EQ
+    else if code == op.I32_NE:
+        op.I64_NE
+    else if code == op.I32_LT_U:
+        op.I64_LT_U
+    else if code == op.I32_GT_U:
+        op.I64_GT_U
+    else if code == op.I32_LE_U:
+        op.I64_LE_U
+    else if code == op.I32_GE_U:
+        op.I64_GE_U
+    else:
+        # ruled out: the runtime writes no other operation on addresses.
+        panic("no address form of instruction $code")
+
+## A function of the runtime being written: a [`Code`] with the runtime's
+## own forms.
+pub struct Asm:
+    Code
+
+pub fn new_asm(name: string, params: List[u8], results: List[u8], memory64: bool) -> Asm:
+    let mut code = new_code(name, params, results, memory64)
+    code.f.reason = .None
+    Asm { Code: code }
+
+impl Asm:
+    pub fn finish(self) -> Unit:
+        self.Code.finish()
+
+    ## `code`, an `i32` operation, on values of class `v`.
+    pub fn on(&mut self, v: u8, code: u8) -> void:
+        self.op(if v == I64: widened(code) else: code)
+
+    ## `code`, an `i32` operation, on addresses.
+    pub fn on_addr(&mut self, code: u8) -> void:
+        self.on(self.ptr(), code)
+
+    ## New locals of classes `vals`.
+    pub fn new_locals(&mut self, vals: &List[u8]) -> List[u32]:
+        [for v in vals => self.local(*v)]
+
+    pub fn tee(&mut self, l: u32) -> void:
+        self.op1(op.LOCAL_TEE, l)
+
+    ## Control: each opener is closed by [`Asm.end`].
+    pub fn open(&mut self) -> void:
+        self.block(op.BLOCK)
+
+    pub fn again(&mut self) -> void:
+        self.block(op.LOOP)
+
+    pub fn then(&mut self) -> void:
+        self.block(op.IF)
+
+    pub fn otherwise(&mut self) -> void:
+        self.op(op.ELSE)
+
+    pub fn end(&mut self) -> void:
+        self.op(op.END)
+
+    pub fn br(&mut self, depth: u32) -> void:
+        self.op1(op.BR, depth)
+
+    pub fn br_if(&mut self, depth: u32) -> void:
+        self.op1(op.BR_IF, depth)
+
+    pub fn give(&mut self) -> void:
+        self.op(op.RETURN)
+
+    pub fn trap(&mut self) -> void:
+        self.op(op.UNREACHABLE)
+
+    ## Opens a loop that ends once `i32` local `x` is 0; [`Asm.repeat`]
+    ## closes it.
+    pub fn while_nonzero(&mut self, x: u32) -> void:
+        self.open()
+        self.again()
+        self.get(x)
+        self.op(op.I32_EQZ)
+        self.br_if(1)
+
+    ## Opens a loop over the `i32` local `i` below `n`, unsigned;
+    ## [`Asm.next`] closes it.
+    pub fn while_below(&mut self, i: u32, n: u32) -> void:
+        self.open()
+        self.again()
+        self.get(i)
+        self.get(n)
+        self.op(op.I32_GE_U)
+        self.br_if(1)
+
+    pub fn repeat(&mut self) -> void:
+        self.br(0)
+        self.end()
+        self.end()
+
+    pub fn next(&mut self, i: u32) -> void:
+        self.bump(i, 1)
+        self.repeat()
+
+    ## `code` of the `i32` on the stack and the constant `k`.
+    pub fn with_i32(&mut self, code: u8, k: u32) -> void:
+        self.i32(k)
+        self.op(code)
+
+    ## `code`, an `i32` operation, of the address on the stack and `k`.
+    pub fn with_addr(&mut self, code: u8, k: u32) -> void:
+        self.addr(k)
+        self.on_addr(code)
+
+    ## `local += by`.
+    pub fn bump(&mut self, l: u32, by: u32) -> void:
+        self.get(l)
+        self.with_i32(op.I32_ADD, by)
+        self.set(l)
+
+    ## `local -= 1`.
+    pub fn drop_one(&mut self, l: u32) -> void:
+        self.get(l)
+        self.with_i32(op.I32_SUB, 1)
+        self.set(l)
+
+    ## The `i32` on the stack as an address, zero-extended.
+    pub fn widen(&mut self) -> void:
+        if self.f.memory64:
+            self.op(op.I64_EXTEND_I32_U)
+
+    ## The address on the stack, a count below 4 GiB, as an `i32`.
+    pub fn narrow(&mut self) -> void:
+        if self.f.memory64:
+            self.op(op.I32_WRAP_I64)
+
+    ## The largest address.
+    pub fn addr_ones(&mut self) -> void:
+        self.int(self.f.memory64, ONES)
+
+    ## An access of the heap at `offset`, `1 << align` aligned.
+    pub fn at(&mut self, code: u8, offset: u64, align: u32) -> void:
+        self.put(mem(code, offset, align, HEAP))
+
+    pub fn load32(&mut self, offset: u32) -> void:
+        self.at(op.I32_LOAD, u64(offset), 2)
+
+    pub fn store32(&mut self, offset: u32) -> void:
+        self.at(op.I32_STORE, u64(offset), 2)
+
+    pub fn load64(&mut self, offset: u32) -> void:
+        self.at(op.I64_LOAD, u64(offset), 3)
+
+    pub fn store64(&mut self, offset: u32) -> void:
+        self.at(op.I64_STORE, u64(offset), 3)
+
+    pub fn load8(&mut self, offset: u32) -> void:
+        self.at(op.I32_LOAD8_U, u64(offset), 0)
+
+    pub fn store8(&mut self, offset: u32) -> void:
+        self.at(op.I32_STORE8, u64(offset), 0)
+
+    ## The address word at `offset`.
+    pub fn load_word(&mut self, offset: u32) -> void:
+        if self.f.memory64:
+            self.load64(offset)
+        else:
+            self.load32(offset)
+
+    pub fn store_word(&mut self, offset: u32) -> void:
+        if self.f.memory64:
+            self.store64(offset)
+        else:
+            self.store32(offset)
+
+    ## One step of a vtable widening: the parent's address, a 4-byte static
+    ## word at `offset` of the table on the stack.
+    pub fn vtable_step(&mut self, offset: u32) -> void:
+        self.load32(offset)
+        self.widen()
+
+    pub fn copy(&mut self, from: u32, to: u32) -> void:
+        self.put(Op { code: op.MEMORY_COPY, a: u64(from), b: u64(to), simd: 0 })
+
+    pub fn fill(&mut self, memory: u32) -> void:
+        self.op1(op.MEMORY_FILL, memory)
+
+    pub fn inst(&mut self, key: Hash128) -> void:
+        self.call(.Inst(key))
+
+    ## A call of helper `h` as its kind asks: a panic that formats goes
+    ## through the table and never returns, and a count is one.
+    pub fn run(&mut self, h: Helper) -> void:
+        match &h:
+            .Panic(_) =>
+                self.helper(h.clone())
+                self.trap()
+            .PanicStr => self.panic_with(h.clone(), 2)
+            .PanicWith => self.panic_with(h.clone(), 4)
+            .RetainKnown => self.count(true, .Known, 1, .Helper(h.clone()))
+            .ReleaseKnown => self.count(false, .Known, 1, .Helper(h.clone()))
+            .ReleaseRef => self.count(false, .Address, 1, .Helper(h.clone()))
+            _ => self.helper(h.clone())
+
+    ## One count more on the address on the stack, by std's `retain`.
+    pub fn retain(&mut self, retain: Hash128) -> void:
+        self.count(true, .Address, 1, .Inst(retain))
+
+    pub fn table_slot(&mut self, s: Sym) -> void:
+        id := self.symbol(s)
+        self.Code.f.body.push(.TableSlot(id))
+
+    pub fn static_addr(&mut self, at: DataAddr) -> void:
+        self.address(&.Static(at))
+
+    ## Zeroed static memory of `size` bytes.
+    pub fn static_slot(&mut self, size: u32, align: u32) -> DataAddr:
+        at := DataAddr { data: LOCAL | u32(self.Code.unit.statics.len()), offset: 0 }
+        self.Code.unit.statics.push(.Slot(size, align))
+        at
+
+    ## Static data `bytes`.
+    pub fn static_bytes(&mut self, bytes: List[u8], align: u32) -> DataAddr:
+        at := DataAddr { data: LOCAL | u32(self.Code.unit.statics.len()), offset: 0 }
+        self.Code.unit.statics.push(.Bytes(bytes, align))
+        at
+
+    ## Pushes the string `text`, a view of static data.
+    pub fn text(&mut self, text: &string) -> void:
+        self.string_address(text.bytes().collect(), true)
+        self.addr(u32(text.len()))
+
+    ## The static closure object of the capture-free function `code`.
+    pub fn fn_object(&mut self, code: Sym) -> void:
+        id := self.symbol(code)
+        k := self.Code.unit.fn_objects.len()
+        self.Code.unit.fn_objects.push(id)
+        self.Code.f.body.push(.VTable(u64(LOCAL) | u64(k)))
+
+    ## Zeroes global `g`, of class `v`.
+    pub fn clear(&mut self, g: Global, v: u8) -> void:
+        self.push_zero(v)
+        self.global_set(g)
+
+    ## Calls a function of the host module `hd:rt`.
+    pub fn host(&mut self, name: string, params: List[u8], results: List[u8]) -> void:
+        self.call(.Import(Import { module: "hd:rt", name, params, results }))

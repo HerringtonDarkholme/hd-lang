@@ -1,0 +1,183 @@
+## Vtable slots (`crates/hd_wasm/DESIGN.md` 23.25): a dynamic call lends its
+## receiver and arguments, and a slot gives its target the counts that the
+## target's own convention asks for.
+##
+## Cost: code linear in the slot's values.
+use pkg.emit.code.{I32, I64}
+use pkg.emit.count.emit
+use pkg.emit.layout.Leaf
+use pkg.emit.op
+use pkg.emit.rt.glue.{count_value, counts, load_value, own_lent}
+use pkg.emit.rt.program.Program
+use pkg.emit.rt.write.Asm
+use pkg.emit.sym.{Counted, Helper, RefLayout, RefRead, SlotCtx, Sym, TypeIdParts}
+use pkg.emit.unit.{Site, Unit}
+use pkg.hash.xxh3.Hash128
+
+## What every slot states of its call.
+pub struct Call:
+    pub params: List[u8]
+    pub results: List[u8]
+    ## The count a result forwarded from an argument takes.
+    pub result: Counted
+    ## How the receiver, and each argument by its number of values, counts
+    ## when the target owns it.
+    pub receiver: Counted
+    pub own: List[(u32, Counted)]
+    ## The arguments the call hands over and the target only borrows.
+    pub given: List[(u32, RefLayout)]
+    pub ctx: SlotCtx?
+
+## `rt:dyn_slot`: calls `target`, whose receiver is the data itself, or the
+## `leaves` it points to, with a vtable of its own when `table` names one.
+pub fn dyn_slot(
+    p: &Program,
+    target: Hash128,
+    body: bool,
+    leaves: &(List[Leaf]?),
+    table: u64?,
+    c: &Call,
+) -> Unit:
+    let mut f = slot(p, "rt:dyn_slot", c)
+    let mut receiver: List[u32] = match leaves:
+        .Some(ls) => f.load_locals(0, ls)
+        .None => [0]
+    match table:
+        .Some(k) =>
+            vtable := f.local(f.ptr())
+            f.Code.f.body.push(.VTable(k))
+            f.set(vtable)
+            receiver.push(vtable)
+        .None => pass
+    own_lent(&mut f, p, &c.receiver, &receiver)
+    own_arguments(&mut f, p, c)
+    let to: Sym = if body: .Part(target, .Body) else: .Inst(target)
+    call(&mut f, c, &receiver, to)
+    if p.optimized:
+        # The link jumps to the target where nothing follows the call.
+        match f.Code.f.body.pop():
+            .Some(.Call(id, site)) =>
+                f.Code.f.body.push(.Call(id, Site { at: site.at, tail: true }))
+            .Some(other) => f.Code.f.body.push(other)
+            .None => pass
+    retain_result(&mut f, p, c)
+    release_given(&mut f, p, c)
+    f.finish()
+
+## `rt:dyn_read`: the receiver is the value at the data's address, read with
+## a count of its own. A target that owns it takes that count; one that
+## borrows it has it released after.
+pub fn dyn_read(p: &Program, target: Hash128, read: &RefRead, c: &Call) -> Unit:
+    let mut f = slot(p, "rt:dyn_read", c)
+    receiver := load_value(&mut f, p, 0, &read.value)
+    own_arguments(&mut f, p, c)
+    call(&mut f, c, &receiver, .Inst(target))
+    retain_result(&mut f, p, c)
+    if !counts(&c.receiver):
+        count_value(&mut f, p, &read.value, &receiver, false)
+    release_given(&mut f, p, c)
+    f.finish()
+
+fn slot(p: &Program, name: string, c: &Call) -> Asm:
+    let mut params: List[u8] = [if p.memory64: I64 else: I32]
+    params.extend(c.params.clone())
+    p.func(name, params, c.results.clone())
+
+## The locals of the arguments of `own`, whose values follow the receiver.
+fn arguments(own: &List[(u32, Counted)]) -> List[List[u32]]:
+    let mut out: List[List[u32]] = []
+    let mut first: u32 = 1
+    for (n, _) in own:
+        out.push([for l in first..first + n => l])
+        first += n
+    out
+
+fn own_arguments(f: &mut Asm, p: &Program, c: &Call) -> void:
+    ls := arguments(&c.own)
+    for k in 0..ls.len():
+        own_lent(f, p, &c.own[k]._1, &ls[k])
+
+## Calls `to` with the receiver, the arguments, and, when the method has a
+## row, its keys' providers from the context the slot takes last, which goes
+## on to a target with row parameters.
+fn call(f: &mut Asm, c: &Call, receiver: &List[u32], to: Sym) -> void:
+    for l in receiver:
+        f.get(*l)
+    n := u32(c.params.len())
+    match &c.ctx:
+        .None =>
+            for l in 1..n + 1:
+                f.get(l)
+        .Some(ctx) =>
+            for l in 1..n:
+                f.get(l)
+            for id in &ctx.ids:
+                entry := f.local(f.ptr())
+                f.get(n)
+                f.i64(*id)
+                f.run(.CtxFind)
+                f.tee(entry)
+                f.load_word(24)
+                f.get(entry)
+                f.load_word(if f.Code.f.memory64: 32 else: 28)
+            if ctx.forward:
+                f.get(n)
+    f.call(to)
+
+## One count more on a result the target forwarded from an argument, before
+## any owner of it ends.
+fn retain_result(f: &mut Asm, p: &Program, c: &Call) -> void:
+    if !counts(&c.result):
+        return
+    ls := f.new_locals(&c.results)
+    for k in 0..ls.len():
+        f.set(ls[ls.len() - 1 - k])
+    emit(&mut f.Code, p.runtime.retain, &c.result, &ls, true)
+    for l in &ls:
+        f.get(*l)
+
+fn release_given(f: &mut Asm, p: &Program, c: &Call) -> void:
+    if c.given.is_empty():
+        return
+    ls := arguments(&c.own)
+    for (k, value) in &c.given:
+        count_value(f, p, value, &ls[usize(k)], false)
+
+## `rt:dyn_trap`: a slot no call can reach.
+pub fn dyn_trap(p: &Program, params: &List[u8], results: &List[u8]) -> Unit:
+    let mut f = p.func("rt:dyn_trap", params.clone(), results.clone())
+    f.trap()
+    f.finish()
+
+## `rt:type_id(..) -> descriptor`, which ignores its parameters: the
+## descriptor's own function makes it.
+pub fn type_id(p: &Program, parts: &TypeIdParts, params: List[u8]) -> Unit:
+    let mut f = p.func("rt:type_id", params, [if p.memory64: I64 else: I32])
+    f.run(.TypeInfo(parts.clone()))
+    f.finish()
+
+## `rt:type_info() -> descriptor`: a type's key and its printed name, two
+## strings in static memory, written on the first call. Its first word is
+## written last, so a nonzero one says the whole is there.
+pub fn type_info(p: &Program, parts: &TypeIdParts) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    word := p.word()
+    let mut f = p.func("rt:type_info", [], [ptr])
+    at := f.static_slot(4 * word, word)
+    f.Code.unit.labels.push((at, "type descriptor ${parts.name}"))
+    f.static_addr(at)
+    f.load_word(0)
+    f.on_addr(op.I32_EQZ)
+    f.then()
+    texts := [parts.shown.clone(), parts.name.clone()]
+    for k in 0..2:
+        off := if k == 0: 2 * word else: 0
+        f.static_addr(at)
+        f.addr(u32(texts[k].len()))
+        f.store_word(off + word)
+        f.static_addr(at)
+        f.string_address(texts[k].bytes().collect(), true)
+        f.store_word(off)
+    f.end()
+    f.static_addr(at)
+    f.finish()
