@@ -1,0 +1,5 @@
+# test: a literal precision with more digits than any integer holds is an error
+# Spec 01 Interpolation: lex.interp.spec.count.
+
+fn shown(x: f64) -> string:
+    "${x:.99999999999999999999999999}"  # diagnostic: invalid-format-spec
