@@ -19,7 +19,7 @@ use pkg.tir.wire.write_body
 let STD: List[(string, string)] = [
     (
         "std.core",
-        "use std.meta.Structure\n\npub trait Copy\n\npub trait Clone:\n    fn clone(&self) -> Self\n\nimpl[T] Clone for T by Structure:\n    fn clone(&self) -> T: panic(\"\")\n\npub trait Eq:\n    fn eq(&self, other: &Self) -> bool\n\npub trait Hash\n\npub trait Listed:\n    fn listed(&self) -> i32\n\nimpl[T] Listed for T by Structure:\n    fn listed(&self) -> i32: 0\n",
+        "use std.meta.Structure\n\npub trait Copy\n\npub trait Clone:\n    fn clone(&self) -> Self\n\nimpl[T] Clone for T by Structure:\n    fn clone(&self) -> T: panic(\"\")\n\npub trait Eq:\n    fn eq(&self, other: &Self) -> bool\n\nimpl[T] Eq for T by Structure:\n    fn eq(&self, other: &T) -> bool: true\n\npub trait Hash\n\npub trait Listed:\n    fn listed(&self) -> i32\n\nimpl[T] Listed for T by Structure:\n    fn listed(&self) -> i32: 0\n",
     ),
     ("std.num", "pub trait Num\n"),
     ("std.option", "pub struct Home: pass\n"),

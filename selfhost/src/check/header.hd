@@ -31,6 +31,7 @@ use pkg.check.contain.{Contained, contained}
 use pkg.check.expose.{Private, binding_leaks, exposed, header_leaks, leak}
 use pkg.check.fulfil.{check_impl, missing_members}
 use pkg.check.report.in_order
+use pkg.check.optin.opt_in
 use pkg.check.signature.check_signature
 use pkg.check.written.{
     alias_uses,
@@ -46,6 +47,7 @@ use pkg.resolve.heads.Head
 use pkg.resolve.item.{Generic, Item, ItemData}
 use pkg.resolve.names.Names
 use pkg.resolve.show.show_ty
+use pkg.resolve.scope.ITEM
 use pkg.resolve.src.{Span, Src}
 use pkg.resolve.state.Unit
 use pkg.resolve.unit.UnitOut
@@ -86,6 +88,12 @@ pub struct Heads:
     pub cycles: Set[u32] = Set::new()
     ## The instances none of whose members holds itself.
     pub whole: Set[u32] = Set::new()
+    ## Whether `Structure` names std's here (`annot.block.structure-use`).
+    pub structured: bool
+    ## Where the derivation blocks that placement rejects start.
+    pub rejected: Set[u32]
+    ## The members, by their type and slot, that lack a derived trait.
+    pub uncovered: Set[(u32, u32)] = Set::new()
     ## Whether the item has its one `type-too-large`, and its one
     ## `item-too-complex`, after which no goal is asked.
     pub too_deep: bool = false
@@ -159,6 +167,13 @@ pub fn unit_errors(built: &UnitOut, mods: &List[ModIn]) -> List[Declared]:
     let mut out: List[Declared] = []
     for k in 0..mods.len():
         given := replace(&mut clashes[k], [])
+        structured := match built.scopes[k].scope.lookup("Structure"):
+            .Some(b) => b.kind == ITEM && b.value == u.names.known.structure
+            .None => false
+        let mut rejected: Set[u32] = Set::new()
+        for d in &built.diags.rows:
+            if d.code == "misplaced-derivation" && d.span.file == k:
+                _ := rejected.insert(d.span.lo)
         out.push(
             module_errors(
                 u,
@@ -168,6 +183,8 @@ pub fn unit_errors(built: &UnitOut, mods: &List[ModIn]) -> List[Declared]:
                 &built.anchors[k],
                 &built.heads[k],
                 given,
+                structured,
+                rejected,
             ),
         )
     out
@@ -180,6 +197,8 @@ fn module_errors(
     anchors: &List[AnchorRow],
     heads: &List[Head],
     given: List[Fault],
+    structured: bool,
+    rejected: Set[u32],
 ) -> Declared:
     if items.is_empty():
         return Declared { rows: [], left: [], work: 0 }
@@ -191,6 +210,8 @@ fn module_errors(
         found: given,
         inline: contained(),
         private: Private::new(),
+        structured,
+        rejected,
     }
     let mut nodes: Map[u32, usize] = {}
     for head in heads:
@@ -329,6 +350,7 @@ fn check_item(h: &mut Heads, src: &Src, node: usize?, it: &Item) -> void:
                 check_type(h, a, 0)
             check_impl(h, it)
             missing_members(h, src, node, it)
+            opt_in(h, src, node, it)
         _ => pass
 
 # The bounds a parameter is written with are written types too
@@ -560,6 +582,45 @@ tests:
                 (
                     "${pair}fn f['a, T < Saved = Pair[&'static i32, &'a i32]](x: T) -> void: pass\n",
                     ["left local-reference-escapes: a default proved for a lifetime"],
+                ),
+            ],
+        )
+
+    it("a derivation has a template, and its members the trait (annot.derive.other)"):
+        head := "use std.core.{Eq, Listed}\nuse std.meta.Structure\n\n"
+        judge(
+            [
+                # `Hash` of this std has none.
+                (
+                    "use std.core.Hash\nuse std.core.Eq\n\n@derive(Eq, Hash)\nstruct P:\n    pub x: F\n\nstruct F: pass\n\nimpl Eq for F:\n    fn eq(&self, other: &F) -> bool: true\n",
+                    ["underivable-trait 4 `Hash` has no template and cannot be derived"],
+                ),
+                (
+                    "${head}struct P:\n    pub x: i32\n\nimpl Eq for P by Structure\n\nimpl Listed for P by Structure\n",
+                    [
+                        "underivable-trait 7 `Eq` is derived only with `@derive`, so a derivation block cannot derive it",
+                        "left member-not-derivable: what a template asks of the members",
+                    ],
+                ),
+                (
+                    "${head}struct P:\n    pub x: i32 = 1\n    pub y: i32\n\nimpl Listed for P by Structure:\n    x = pass\n    y = pass\n",
+                    [
+                        "omitted-member-without-default 10 `y` is omitted but declares no default for `build` to use",
+                        "left member-not-derivable: what a template asks of the members",
+                    ],
+                ),
+                (
+                    "${head}@derive(Eq)\nstruct P[T]:\n    pub x: T\n    pub y: Q\n\nstruct Q: pass\n",
+                    [
+                        "derive-field-missing-trait 7 the member `y` of type Q does not implement Eq, so P[T] cannot derive Eq",
+                    ],
+                ),
+                (
+                    "${head}@derive(Eq)\nenum E:\n    None\n    One(at: Q)\n    Two(Q, F)\n\nstruct Q: pass\n\nstruct F: pass\n\nimpl Eq for F:\n    fn eq(&self, other: &F) -> bool: true\n",
+                    [
+                        "derive-field-missing-trait 7 the member `One.at` of type Q does not implement Eq, so E cannot derive Eq",
+                        "derive-field-missing-trait 8 the member `Two._0` of type Q does not implement Eq, so E cannot derive Eq",
+                    ],
                 ),
             ],
         )
