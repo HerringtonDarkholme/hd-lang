@@ -27,7 +27,10 @@ enum Step:
     Enter(t: u32)
     Leave(t: u32)
 
-let CYCLE: string = "recursive-value-type: type that contains itself by value"
+pub let CYCLE: string = "recursive-value-type: type that contains itself by value"
+
+## Why the body that holds such a type is refused.
+pub let HOLDS_ITSELF: string = "this instance contains itself by value through an associated payload; use a counted reference (`*`) to break the cycle"
 
 impl Projected:
     ## Forgets the answers, which a local implementation may change.
@@ -173,7 +176,7 @@ fn make[S < Source]() -> Holder[S]:
     .Empty
 
 """
-        cycle := "recursive-value-type: type that contains itself by value"
+        cycle := "recursive-value-type"
         for (source, says) in [
             ("fn f() -> void:\n    x := make::[Provider[i32]]()\n", cycle),
             ("fn f() -> void:\n    x := (make::[Provider[i32]](), 1)\n", cycle),
@@ -183,9 +186,11 @@ fn make[S < Source]() -> Holder[S]:
             ("fn f(x: &Shared[Three]) -> i32:\n    y := x\n    1\n", "taken"),
         ]:
             let (bodies, _) = checked_alone("$head$source")
-            found := match &bodies[bodies.len() - 1].body:
-                .Ok(_) => "taken"
-                .Err(why) => why
+            last := &bodies[bodies.len() - 1]
+            found := match (&last.body, last.refusal.rows.first()):
+                (.Ok(_), _) => "taken"
+                (_, .Some(d)) => d.code
+                (.Err(why), .None) => why
             assert_equal(found, says, reason=source)
 
     it("enters each type once"):

@@ -175,7 +175,7 @@ fn unit_rows(
 ) -> (List[Declared], List[Derived]):
     let mut derived: List[Derived] = []
     let mut out = unit_errors(built, &unit.mods, entries_of(store.names, unit))
-    let (always, kept) = always_errors(built.unit, &[for (_, bodies) in modules => bodies])
+    let (always, kept) = always_errors(built.unit, &[for (m, bodies) in modules => (m.src, bodies)])
     for d in always.rows:
         out[d.span.file].rows.push(d)
     for k in 0..out.len():

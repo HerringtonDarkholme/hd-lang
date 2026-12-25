@@ -87,7 +87,7 @@ use pkg.check.bounds.{
 }
 use pkg.check.caller.{Lines, caller_access, site_arg, site_param, takes_site}
 use pkg.check.carried.{Carried, IN_ERROR}
-use pkg.check.projected.Projected
+use pkg.check.projected.{CYCLE, HOLDS_ITSELF, Projected}
 use pkg.check.closing.unregistered
 use pkg.check.closures.{
     Built,
@@ -2204,7 +2204,13 @@ impl Ck:
             meet_declared(self)
             return .Ok(true)
         self.assume()
-        self.m.projected.check(&mut *self.m.bounds, t)?
+        match self.m.projected.check(&mut *self.m.bounds, t):
+            .Err(why) if why == CYCLE =>
+                # One of the body's types says it for each that holds it.
+                if !erring(self):
+                    report(self, "recursive-value-type", self.at, HOLDS_ITSELF)
+                return .Ok(true)
+            other => other?
         self.excused_part(self.m.carried.check(&mut *self.m.bounds, t), true)
 
     # `found` of a type, and `other` when a type it holds has an error.
@@ -7404,6 +7410,8 @@ impl Ck:
             ck.b.body.ty[i] = z
             tag := ck.b.body.tags[i]
             ck.move_to(usize(ck.b.body.syn[i]))
+            if ck.b.body.syn[i] != NONE:
+                ck.at = usize(ck.b.body.syn[i])
             if ck.closers.contains(&word(i)):
                 copied.push(false)
             else:
@@ -7429,6 +7437,8 @@ impl Ck:
                 for a in ck.names.pool.list_items(ck.b.body.extra[at]):
                     closed.push(ck.zonk(a)?)
                 ck.b.body.extra[at] = ck.names.pool.list(&closed)
+        if erring(&ck):
+            return .Err(REFUSED)
         settle_instances(&mut ck)?
         for l in 0..ck.b.body.local_ty.len():
             t := ck.b.body.local_ty[l]

@@ -116,6 +116,9 @@ pub struct Frame:
     ## Whether the body is a test case's: an `INFERRED` frame whose keys the
     ## runner binds, which `row` lists.
     pub runner: bool = false
+    # The calls of functions whose rows are found later, each by the row that
+    # stands for it, and its node.
+    pub calls: List[((u32, u16), usize)] = []
 
 # Whether the row parameters of `owner` are the body's own.
 fn owns(ck: &Ck, owner: u32) -> bool:
@@ -582,7 +585,9 @@ fn open_needs(ck: &mut Ck, edge: Edge, n: usize) -> Result[void, Declined]:
                 return .Ok(())
             if ck.rows[k].kind == INFERRED:
                 row := ck.m.pending.stand(&mut ck.names.pool, e)
-                ck.rows[k].used.params.extend(ck.names.pool.row_data(row).params)
+                for p in ck.names.pool.row_data(row).params:
+                    ck.rows[k].calls.push(((p.owner, p.index), n))
+                    ck.rows[k].used.params.push(p)
                 return .Ok(())
         if ck.rows[k].runner:
             ck.uses.waits.push((e.clone(), ck.rows[k].row, ck.syn(n), false))
@@ -638,24 +643,28 @@ pub fn row_now(ck: &mut Ck, def: u32) -> u32?:
 ## `used` and whose own type parameters are `own`: the least row that holds
 ## `used` and what its own calls need of it (`req.row.omitted.cycle`). A call
 ## at `own` adds nothing, whatever the `$.with` blocks around it supply, and
-## the rows of the functions around it stay in it until those end. `.None`
-## where a key grows past the limit. Cost: that of a semi-naive worklist, one
+## the rows of the functions around it stay in it until those end. The error is
+## the call that grows a key past the limit. Cost: that of a semi-naive worklist, one
 ## step for each of its keys and each call at other arguments.
-pub fn close_row(ck: &mut Ck, callee: u32, own: u32, used: &RowData) -> u32?:
-    let mut calls: List[Edge] = []
-    let mut first = RowData { keys: used.keys.clone(), params: [] }
-    for p in &used.params:
+pub fn close_row(ck: &mut Ck, callee: u32, own: u32, frame: &Frame) -> Result[u32, usize]:
+    let mut calls: List[(Edge, usize)] = []
+    let mut nodes: Map[(u32, u16), usize] = {}
+    for (p, n) in &frame.calls:
+        _ := nodes.get_or_insert(p, n)
+    let mut first = RowData { keys: frame.used.keys.clone(), params: [] }
+    for p in &frame.used.params:
         match ck.m.pending.edge(p):
             .Some(e) if e.callee == callee =>
                 let mut at = e
                 at.owner_args = resolved_list(ck, e.owner_args)
                 if at.owner_args != own:
-                    calls.push(at)
+                    calls.push((at, nodes.get(&(p.owner, p.index)).copied().unwrap_or(ck.at)))
             _ => first.params.push(p.clone())
     let mut keys: Set[u32] = Set::new()
     let mut params: Set[(u32, u16)] = Set::new()
     let mut out = RowData { keys: [], params: [] }
-    let mut queue: List[(u32, bool)] = [(ck.names.pool.row(&first), false)]
+    # Each part of the row, and the call it came through.
+    let mut queue: List[(u32, usize?)] = [(ck.names.pool.row(&first), .None)]
     while true:
         let .Some((delta, crossed)) = queue.pop() else:
             break
@@ -663,8 +672,9 @@ pub fn close_row(ck: &mut Ck, callee: u32, own: u32, used: &RowData) -> u32?:
         d := ck.names.pool.row_data(solved)
         let mut fresh = RowData { keys: [], params: [] }
         for k in d.keys:
-            if crossed && key_depth(&ck.names.pool, k) > MAX_KEY_DEPTH:
-                return .None
+            for call in crossed:
+                if key_depth(&ck.names.pool, k) > MAX_KEY_DEPTH:
+                    return .Err(call)
             if keys.insert(k):
                 fresh.keys.push(k)
         for p in d.params:
@@ -673,14 +683,14 @@ pub fn close_row(ck: &mut Ck, callee: u32, own: u32, used: &RowData) -> u32?:
         if fresh.keys.is_empty() && fresh.params.is_empty():
             continue
         row := ck.names.pool.row(&fresh)
-        for e in &calls:
-            seen := ck.m.pending.at_args(&mut ck.names.pool, e, row)
-            queue.push((ck.m.keys.less(&mut *ck.m.u, seen, e.minus), true))
+        for (e, call) in &calls:
+            seen := ck.m.pending.at_args(&mut ck.names.pool, &e, row)
+            queue.push((ck.m.keys.less(&mut *ck.m.u, seen, e.minus), .Some(call)))
         out.keys.extend(fresh.keys)
         out.params.extend(fresh.params)
     row := ck.names.pool.row(&out)
     ck.m.pending.close(callee, row)
-    .Some(row)
+    .Ok(row)
 
 ## Solves what is known by now in the arguments of the pending rows that the
 ## type `t` holds. A type is made anew for each solution, but such a row is
@@ -1902,3 +1912,8 @@ tests:
             ),
         ]:
             assert_equal(told([], "$head$body"), says, reason=body)
+
+    it("reports a local function's call that grows a key without end at the call"):
+        # types.generic.instantiation-depth.error
+        source := "trait Repo[T]:\n    fn count(&self) -> i32\n\nstruct Box[T]:\n    x: T\n\nfn outer() -> void:\n    fn grow[T](n: i32) -> i32:\n        if n == 0:\n            return \$.use(Repo[T]).count()\n        grow::[Box[T]](n - 1)\n"
+        assert_equal(told([], source), "11 instantiation-too-deep")

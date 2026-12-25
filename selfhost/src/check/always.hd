@@ -14,7 +14,7 @@ use pkg.check.report.REFUSED
 use pkg.resolve.diag.Diags
 use pkg.resolve.item.FnSig
 use pkg.resolve.scc.components
-use pkg.resolve.src.Span
+use pkg.resolve.src.{Span, Src}
 use pkg.resolve.state.Unit
 use pkg.tir.body.{Body, CHOICE_IMPL, is_call}
 use pkg.tir.tag.{CLOSURE, DEFAULT_CALL, DEFER, WITH}
@@ -29,8 +29,9 @@ struct Marked:
     bad: bool
 
 ## The errors of the marked functions of the unit `u`, whose modules have
-## the bodies `modules`, in source order, and why the port leaves one.
-pub fn always_errors(u: *mut Unit, modules: &List[&List[Checked]]) -> (Diags, List[string]):
+## the bodies `modules`, each with its source, in source order, and why the port
+## leaves one.
+pub fn always_errors(u: *mut Unit, modules: &List[(*Src, &List[Checked])]) -> (Diags, List[string]):
     let mut errors = Diags::new()
     let mut left: List[string] = []
     let mut marked: List[Marked] = []
@@ -41,16 +42,19 @@ pub fn always_errors(u: *mut Unit, modules: &List[&List[Checked]]) -> (Diags, Li
     for k in 0..marked.len():
         index[marked[k].def] = k
     let mut found: List[(&Checked)?] = [for _ in &marked => .None]
-    for bodies in modules:
-        for c in *bodies:
+    for (src, bodies) in modules:
+        for c in bodies.iter():
             if c.kind == 0:
                 for k in index.get(&c.def).copied():
-                    found[k] = .Some(c)
+                    # Of the two declarations of a `@cfg` pair, the marked one.
+                    span := src.span(c.node)
+                    at := marked[k].at
+                    if span.lo <= at.lo && at.hi <= span.hi:
+                        found[k] = .Some(c)
     let mut calls: List[List[usize]] = [for _ in &marked => []]
     for k in 0..marked.len():
         x := &mut marked[k]
         let .Some(sig) = signature(u, x.def) else:
-            left.push("$CODE: a function of each profile")
             continue
         let why = declared(&sig)
         match found[k]:
@@ -81,13 +85,13 @@ pub fn always_errors(u: *mut Unit, modules: &List[&List[Checked]]) -> (Diags, Li
     errors.rows.sort_by_key(fn(d): (d.span.file, d.span.lo))
     (errors, left)
 
-# The signature of `def`; none for one that each `@cfg` profile declares.
+# The signature of `def`, which both declarations of a `@cfg` pair have.
 fn signature(u: *mut Unit, def: u32) -> FnSig?:
     let .Some(item) = u.item(def) else:
         return .None
     match &item.data:
-        .Fn(sig, attrs) if !attrs.call.configured => .Some(sig.clone())
-        .Method(_, sig, _, call) if !call.configured => .Some(sig.clone())
+        .Fn(sig, _) => .Some(sig.clone())
+        .Method(_, sig, _, _) => .Some(sig.clone())
         _ => .None
 
 # Why the signature `sig` keeps a call from being copied.
@@ -138,7 +142,10 @@ tests:
         for (source, want) in cases:
             text := "$head$source"
             let (u, bodies) = std_bodies(text)
-            let (errors, left) = always_errors(u, &[&bodies])
+            let (errors, left) = always_errors(
+                u,
+                &[(box(Src::new(0, text.bytes().collect())), &bodies)],
+            )
             let mut got: List[string] = []
             for d in &errors.rows:
                 line := text.slice(0, usize(d.span.lo)).split("\n").count() - 1
@@ -168,6 +175,15 @@ tests:
                 (
                     "struct S: pass\n\nimpl S:\n    @inline(.Always)\n    fn m!(&self) -> void: pass\n",
                     [why(4, "it suspends")],
+                ),
+                # annot.cfg.pair: the marked body of a pair.
+                (
+                    "@cfg(.Debug)\nfn f() -> i32:\n    g := fn(x: i32) -> i32: x\n    g(1)\n\n@cfg(.Release)\n@inline(.Always)\nfn f() -> i32: 1\n",
+                    [],
+                ),
+                (
+                    "@cfg(.Debug)\n@inline(.Always)\nfn f() -> i32:\n    g := fn(x: i32) -> i32: x\n    g(1)\n\n@cfg(.Release)\nfn f() -> i32: 1\n",
+                    [why(2, "it makes a closure")],
                 ),
                 # Another choice promises nothing.
                 ("@inline\nfn f!() -> void: pass\n", []),
