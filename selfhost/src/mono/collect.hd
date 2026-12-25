@@ -171,12 +171,19 @@ tests:
     use pkg.mono.collect_cases.{
         calls_of,
         code_values,
+        crossings,
         default_value,
+        empty,
+        graph_program,
         growing,
         identity,
         program,
+        random_graph,
+        reached,
+        sorted_rows,
         trait_calls,
     }
+    use pkg.mono.env.CrossingItems
     use pkg.mono.table_env.Sig
     use pkg.types.pool.{EMPTY_ROW, FIXED, I32, NO_DEPS, STRING}
 
@@ -363,4 +370,63 @@ tests:
                 assert(targets.contains(&.ConstDefault(7)))
                 assert(targets.contains(&.Closure(c.table.key[1])))
                 assert(targets.contains(&.Closure(c.table.key[2])))
+            .Err(e) => panic("${debug(&e)}")
+
+    it("each reachable instance is there once, in the same order on each run"):
+        for seed in 1..60:
+            graph := random_graph(u64(seed), 12)
+            let mut keys: List[List[Hash128]] = []
+            for _ in 0..2:
+                let (p, main, defs) = graph_program(&graph)
+                let (out, pool, _) = p.run(main)
+                match out:
+                    .Ok(c) =>
+                        assert_equal(c.table.item[0], main)
+                        let mut found: List[(usize, u32)] = []
+                        for i in 1..c.table.len():
+                            f := defs.position(fn(d): *d == c.table.item[i]).unwrap()
+                            found.push((f, pool.list_at(c.table.args[i], 0)))
+                        assert_equal(found, reached(&graph))
+                        keys.push(c.table.key.clone())
+                    .Err(e) => panic("${debug(&e)}")
+            assert_equal(keys[0].clone(), keys[1].clone())
+
+    it("a crossing dispatcher has an arm per sendable literal, by its number"):
+        let mut p = program()
+        main := p.def("main")
+        run := p.def("crossing_run")
+        serve := p.def("worker_serve")
+        wire := p.def("Wire")
+        number := p.generic("crossing_number")
+        i := u32(I32)
+        p.tables.sigs[number] = Sig { params: [i, p.pool.intern_ty(&.Param(number, 0))], ret: i }
+        p.tables.crossing = .Some(CrossingItems { number, run, serve, wire })
+        # `i32` crosses a wire and `string` does not.
+        p.implement(wire, i, [], &[])
+        let mut codes: List[(u32, u32)] = []
+        for result in [i, u32(STRING), i]:
+            code := p.pool.intern_ty(&.Fn(EMPTY_LIST, result, EMPTY_ROW, false, FIXED, NO_DEPS))
+            codes.push((code, p.pool.list(&[code])))
+        p.function(run, [], VOID, empty(run))
+        p.function(main, [], VOID, crossings(main, number, &codes, run))
+        let (out, _, _) = p.run(main)
+        match out:
+            .Ok(c) =>
+                let mut code: List[Hash128] = []
+                let mut numbers: List[u64] = []
+                for r in sorted_rows(&c.calls[0]):
+                    match c.calls[0][&r]:
+                        .Closure(key) => code.push(key)
+                        .CrossingNumber(_, n) => numbers.push(n)
+                        _ => pass
+                assert_equal(numbers, [0, 1, 2])
+                # The arms call the first and the last literal's code
+                # directly; the second's result cannot cross.
+                at := c.table.item.position(fn(d): *d == run).unwrap()
+                let mut arms: List[Hash128] = []
+                for r in sorted_rows(&c.calls[at]):
+                    match c.calls[at][&r]:
+                        .KnownClosure(key) => arms.push(key)
+                        _ => panic("an arm that calls no known closure")
+                assert_equal(arms, [code[0], code[2]])
             .Err(e) => panic("${debug(&e)}")
