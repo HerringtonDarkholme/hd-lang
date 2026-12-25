@@ -1,0 +1,610 @@
+## Why each copy that a body reads was copied, for the counts that a checked
+## build and development tools name (`docs/compiler/ownership.md`, "The One
+## Place Each Count Is Decided"). The names change no code.
+##
+## A copy is `Stored` when a use of its value consumes it while its source
+## keeps a count of its own: the source has none to give (a lent parameter, a
+## borrowed temporary, a place behind a dereference or in a top-level
+## binding), or it is used again after the read. A store of the read alone
+## into a value local whose every use lends binds the value and consumes
+## nothing. It is a `SecondOwner` when its value only lends and a write may
+## change its source while it lives: a store into the same local, a `&mut` of
+## it, or, for a place behind a dereference, a store through one and any call
+## that may write. No fact here explains any other copy.
+##
+## Cost: a few passes over a body that has a copy, and a sort of the
+## statements around each use of what a copy reads.
+use std.cmp.min
+use pkg.emit.boundary.lends_operand
+use pkg.emit.layout.Cx
+use pkg.emit.own.is_boundary
+use pkg.emit.request.BodyCalls
+use pkg.emit.sym.Reason
+use pkg.own.shape.{is_borrow, lends_arg, loan_read, owner_takes_tail}
+use pkg.own.values.{PLACE, classify}
+use pkg.tir.body.{Body, READ_COPY, READ_MOVE, REF_MUT, S_BORROWED_RESULT, is_const, word}
+use pkg.tir.facts.shares
+use pkg.tir.slots.{Operand, Use, operands, slots}
+use pkg.tir.tag
+use pkg.tir.topo.{Root, Topology, halts, topology, view}
+use pkg.types.intern.NONE
+
+fn copies(b: &Body, i: usize) -> bool:
+    b.tags[i] == tag.READ && b.b[i] == READ_COPY
+
+## The reason of each copy read of `b`, by instruction. `calls` says what its
+## calls do.
+pub fn reasons(cx: &mut Cx, b: &Body, calls: &BodyCalls) -> Map[u32, Reason]:
+    let mut out: Map[u32, Reason] = {}
+    let any = false
+    for i in 0..b.len():
+        any = any || copies(b, i)
+    if !any:
+        return out
+    topo := topology(b)
+    places := places_of(b)
+    let mut uses = value_uses(cx, b, &topo, calls)
+    bind_locals(b, &mut uses)
+    # A `move` read hands on what it took: a reader that consumes it consumes
+    # the value it reads. Arms come before decisions in the columns, so a
+    # second round reaches what the first left.
+    for _ in 0..2:
+        for k in 0..b.len():
+            i := b.len() - 1 - k
+            if b.tags[i] == tag.READ && b.b[i] == READ_MOVE && uses.consumed[i]:
+                match view(b, b.a[i]).root:
+                    .Value(v) => uses.consumed[usize(v)] = true
+                    _ => pass
+    again := used_again(b, &topo, &places)
+    changed := changes(b, &topo, &places, calls, &uses.last)
+    for r in 0..b.len():
+        if !copies(b, r):
+            continue
+        let why: Reason = .Conservative("copy read")
+        if !uses.consumed[r]:
+            if changed[r]:
+                why = .SecondOwner
+        else if again[r] || !gives(b, &places, r):
+            why = .Stored
+        out[word(r)] = why
+    out
+
+# How the values of a body are used: whether some use consumes each, the last
+# use of each, `NONE` for none, and how many it has besides `Drop`s.
+struct Values:
+    consumed: List[bool]
+    last: List[u32]
+    count: List[u32]
+
+fn value_uses(cx: &mut Cx, b: &Body, topo: &Topology, calls: &BodyCalls) -> Values:
+    n := b.len()
+    let mut out = Values {
+        consumed: List::filled(n, false),
+        last: List::filled(n, NONE),
+        count: List::filled(n, 0),
+    }
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    # The next rows of `calls`, which follow the instructions.
+    let owned: usize = 0
+    let kept: usize = 0
+    for i in 0..n:
+        operands(b, i, &mut scratch, &mut ops)
+        for op in &ops:
+            takes := match op.role:
+                .Dropped => continue
+                .Lend => false
+                .Consume =>
+                    b.tags[i] != tag.COERCE || !lends_operand(cx, b, i) || took_source(b, topo, i)
+                .Tail => gives_tail(b, topo, i)
+                .Arg(k) =>
+                    at := (word(i), k)
+                    while owned < calls.owned.len() && calls.owned[owned] < at:
+                        owned += 1
+                    while kept < calls.kept.len() && calls.kept[kept] < at:
+                        kept += 1
+                    if b.tags[i] == tag.CONTEXT_NEW:
+                        cx.is_trait_value(b.record_at(b.a[i], 2 * usize(k)))
+                    else:
+                        (
+                            calls.owned.get(owned) == .Some(at)
+                            && calls.kept.get(kept) != .Some(at)
+                            && !lends_arg(b, i, k)
+                        )
+            v := usize(op.value)
+            out.last[v] = word(i)
+            out.count[v] += 1
+            if takes:
+                out.consumed[v] = true
+        if b.tags[i] != tag.LOAN_END:
+            continue
+        # A reference to a value lives to its loan's end.
+        let .Value(r) = view(b, b.a[i]).root else:
+            continue
+        let .Some(made) = loan_ref(b, r) else:
+            continue
+        match view(b, b.a[made]).root:
+            .Value(v) =>
+                if out.count[usize(v)] != 0:
+                    out.last[usize(v)] = word(i)
+            _ => pass
+    out
+
+# Whether the owner of block `i`, or its sub-body's result, takes its tail.
+fn gives_tail(b: &Body, topo: &Topology, i: usize) -> bool:
+    if b.sub_root.get(0) == .Some(word(i)):
+        if b.sub_flags.get(0).unwrap_or(0) & S_BORROWED_RESULT != 0:
+            return false
+    owner := topo.owner[i]
+    topo.is_root[i] || owner == NONE || owner_takes_tail(b, owner, word(i))
+
+# The `Ref` whose loan value `v` carries: `v` itself, or the result that a
+# `Scope` or a block yields, on to its `Ref`.
+fn loan_ref(b: &Body, v: u32) -> usize?:
+    let at = v
+    while !is_const(at):
+        i := usize(at)
+        t := b.tags[i]
+        if t == tag.REF:
+            return .Some(i)
+        if t != tag.SCOPE && t != tag.BLOCK:
+            return .None
+        at = if t == tag.SCOPE: b.a[i] else: b.b[i]
+    .None
+
+# Whether coercion `i` took its source's count: the next statement but for
+# counts ends the source's loan, where a stated retain would stand; or, past
+# a `&dyn` built from the block that `i` ends, the one after that.
+fn took_source(b: &Body, topo: &Topology, i: usize) -> bool:
+    let next = following(b, topo, i)
+    if next == NONE && topo.blk[i] != NONE:
+        blk := usize(topo.blk[i])
+        owner := topo.owner[blk]
+        if b.b[blk] == word(i) && owner != NONE && b.tags[usize(owner)] == tag.REF_DYN:
+            next = following(b, topo, usize(owner))
+    if next == NONE || b.tags[usize(next)] != tag.LOAN_END:
+        return false
+    p := view(b, b.a[usize(next)])
+    p.whole() && p.value() == .Some(b.a[i])
+
+# The statement after `i` in its block, past the counts that its operation
+# lowers, or `NONE`.
+fn following(b: &Body, topo: &Topology, i: usize) -> u32:
+    blk := topo.blk[i]
+    if blk == NONE:
+        return NONE
+    list := b.a[usize(blk)]
+    for k in usize(topo.pos[i]) + 1..b.record_len(list):
+        x := b.record_at(list, k)
+        if !is_boundary(b, usize(x)):
+            return x
+    NONE
+
+# A store into all of a value local whose every use lends binds the value, as
+# a borrow's binding does: it consumes nothing, and the value lives as long as
+# the local is named.
+fn bind_locals(b: &Body, uses: &mut Values) -> void:
+    let mut lends = [for c in &classify(b) => *c != PLACE]
+    let mut last: List[u32] = List::filled(b.local_ty.len(), NONE)
+    for i in 0..b.len():
+        t := b.tags[i]
+        if t == tag.READ || t == tag.DROP || t == tag.REF:
+            p := view(b, b.a[i])
+            let .Some(l) = p.local() else:
+                continue
+            last[usize(l)] = word(i)
+            if t == tag.READ && uses.consumed[i] && !p.has_deref(b):
+                lends[usize(l)] = false
+        else if t == tag.CLOSURE:
+            let (from, to) = captures(b, i)
+            for c in from..to:
+                if !shares(b.cap_mode.get(c).unwrap_or(0)):
+                    lends[usize(b.cap_local[c])] = false
+    for i in 0..b.len():
+        if b.tags[i] != tag.STORE || is_const(b.b[i]):
+            continue
+        p := view(b, b.a[i])
+        let .Some(l) = p.local() else:
+            continue
+        v := usize(b.b[i])
+        if !p.whole() || !lends[usize(l)] || uses.count[v] != 1:
+            continue
+        uses.consumed[v] = false
+        named := last[usize(l)]
+        if named != NONE && named > uses.last[v]:
+            uses.last[v] = named
+
+# The rows of `cap_local` that `Closure` `i` captures.
+fn captures(b: &Body, i: usize) -> (usize, usize):
+    from := usize(b.record_at(b.b[i], 0))
+    (from, from + usize(b.record_at(b.b[i], 1)))
+
+# What the places of a body rest on: by local, whether a closure shares it
+# through a cell, whether an exit releases it, and the borrow it holds, or
+# `NONE`.
+struct Places:
+    cells: List[bool]
+    released: List[bool]
+    held: List[u32]
+
+fn places_of(b: &Body) -> Places:
+    n := b.local_ty.len()
+    let mut out = Places {
+        cells: List::filled(n, false),
+        released: List::filled(n, false),
+        held: List::filled(n, NONE),
+    }
+    for c in 0..b.cap_local.len():
+        if shares(b.cap_mode.get(c).unwrap_or(0)):
+            out.cells[usize(b.cap_local[c])] = true
+    for (_, l) in &b.exit_drops:
+        out.released[usize(l)] = true
+    for i in 0..b.len():
+        if b.tags[i] != tag.STORE:
+            continue
+        let .Some(read) = loan_read(b, b.b[i]) else:
+            continue
+        p := view(b, b.a[i])
+        match p.local():
+            .Some(l) if p.whole() => out.held[usize(l)] = read
+            _ => pass
+    out
+
+# What a place rests on: its root, through the reads of a chain, or `Other`
+# for a chain too long to follow; and whether a step on the way is a
+# dereference, or the root a global, a pointer or a cell.
+struct Source:
+    root: Root
+    behind: bool
+
+# How many reads of a chain are followed: a longer one's source may be any
+# place.
+let CHAIN: usize = 16
+
+fn source(b: &Body, places: &Places, w: u32) -> Source:
+    let at = w
+    let behind = false
+    for _ in 0..CHAIN:
+        p := view(b, at)
+        behind = behind || p.has_deref(b)
+        match p.root:
+            .Value(v) if b.tags[usize(v)] == tag.READ => at = b.a[usize(v)]
+            .Value(v) => return Source { root: .Value(v), behind }
+            .Local(l) => return Source { root: .Local(l), behind: behind || places.cells[usize(l)] }
+            .Const(v) => return Source { root: .Const(v), behind }
+            _ => break
+    Source { root: .Other, behind: true }
+
+# [`source`] on through the borrows that binding locals hold: a binding owns
+# nothing, so what it holds is what may change.
+fn held_source(b: &Body, places: &Places, w: u32) -> Source:
+    let at = w
+    let behind = false
+    for _ in 0..CHAIN:
+        from := source(b, places, at)
+        behind = behind || from.behind
+        match from.root:
+            .Local(l) if places.held[usize(l)] != NONE => at = b.a[usize(places.held[usize(l)])]
+            _ => return Source { root: from.root, behind }
+    Source { root: .Other, behind: true }
+
+# Whether the source of copy read `r` has a count it could give.
+fn gives(b: &Body, places: &Places, r: usize) -> bool:
+    from := source(b, places, b.a[r])
+    if from.behind:
+        return false
+    match from.root:
+        .Local(l) => places.released[usize(l)]
+        .Value(v) => !is_borrow(b, v)
+        _ => false
+
+# Where the value of read `r` may start to live, by instruction: a read in a
+# match's decision precedes its arm's uses in time and follows them in the
+# columns, so its range starts with the whole match.
+fn read_start(b: &Body, topo: &Topology, r: usize) -> u32:
+    let from = topo.first[r]
+    let x = r
+    while !topo.is_root[x] && topo.blk[x] != NONE:
+        blk := topo.blk[x]
+        x = usize(blk)
+        owner := topo.owner[x]
+        if owner != NONE && b.tags[usize(owner)] == tag.MATCH:
+            if b.record_first(b.b[usize(owner)]) == .Some(blk):
+                from = min(from, topo.first[usize(owner)])
+    from
+
+# Whether a write may change the source of each copy read while its value
+# lives, up to its use `last`. One sweep keeps the latest write of each local
+# and through a dereference, and answers each read at its value's last use.
+fn changes(
+    b: &Body,
+    topo: &Topology,
+    places: &Places,
+    calls: &BodyCalls,
+    last: &List[u32],
+) -> List[bool]:
+    n := b.len()
+    let mut head: List[u32] = List::filled(n, NONE)
+    let mut next: List[u32] = List::filled(n, NONE)
+    for r in 0..n:
+        if copies(b, r) && last[r] != NONE:
+            end := usize(last[r])
+            next[r] = head[end]
+            head[end] = word(r)
+    let mut written: List[u32] = List::filled(b.local_ty.len(), NONE)
+    let indirect = NONE
+    let quiet: usize = 0
+    let mut out: List[bool] = List::filled(n, false)
+    for i in 0..n:
+        t := b.tags[i]
+        if t == tag.STORE || t == tag.REF:
+            p := view(b, b.a[i])
+            match p.local():
+                .Some(l) if t == tag.STORE || b.b[i] & REF_MUT != 0 => written[usize(l)] = word(i)
+                _ => pass
+            if t == tag.STORE && p.has_deref(b):
+                indirect = word(i)
+        else if t == tag.CALL:
+            while quiet < calls.quiet.len() && calls.quiet[quiet] < word(i):
+                quiet += 1
+            if calls.quiet.get(quiet) != .Some(word(i)):
+                indirect = word(i)
+        else if t == tag.CALL_VALUE:
+            indirect = word(i)
+        let r = head[i]
+        while r != NONE:
+            read := usize(r)
+            from := held_source(b, places, b.a[read])
+            start := read_start(b, topo, read)
+            wrote := match from.root:
+                .Local(l) => written[usize(l)]
+                _ => NONE
+            out[read] = (
+                wrote != NONE && wrote >= start
+                || from.behind && indirect != NONE && indirect >= start
+            )
+            r = next[read]
+    out
+
+# What happens to a root in a block, by the position of the statement that
+# holds it.
+enum What:
+    # Something uses it.
+    Touched
+    # A store renews all of it.
+    Renewed
+    # Copy read `read` asks whether something uses it later, before position
+    # `stop`; or, in the body of its innermost loop, whether something but
+    # the read, which touches it if `own`, uses it in any round.
+    Asked(read: u32, stop: u32)
+    Round(read: u32, own: bool)
+
+struct Event:
+    block: u32
+    root: u32
+    pos: u32
+    what: What
+
+# Whether the source of each copy read is used again after it, by a read, a
+# reference or a capture of the same local or a use of the same value, that
+# may run after the read; or in a loop around the read that stores no whole
+# value into the local.
+#
+# A use and a read meet in the innermost block around both: there the use
+# comes later, and no exit between them leaves that block. In two arms of one
+# statement neither runs after the other. So each touch and each read is
+# noted in every block around it, and one sort by block, root and position
+# answers all reads.
+fn used_again(b: &Body, topo: &Topology, places: &Places) -> List[bool]:
+    n := b.len()
+    locals := word(b.local_ty.len())
+    let mut out: List[bool] = List::filled(n, false)
+    let mut root_of: List[u32] = List::filled(n, NONE)
+    let mut asked: List[bool] = List::filled(n + usize(locals), false)
+    for r in 0..n:
+        if !copies(b, r):
+            continue
+        root := match source(b, places, b.a[r]).root:
+            .Local(l) => l
+            .Value(v) => locals + v
+            _ => continue
+        root_of[r] = root
+        asked[usize(root)] = true
+    exits := exits_of(b, topo)
+    let mut events: List[Event] = []
+    let mut roots: List[u32] = []
+    let mut words: List[Operand] = []
+    for i in 0..n:
+        touched(b, i, &mut words, &mut roots)
+        roots.retain(fn(r): asked[usize(*r)])
+        for root in &roots:
+            let x = i
+            while topo.blk[x] != NONE:
+                block := topo.blk[x]
+                events.push(Event { block, root: *root, pos: topo.pos[x], what: .Touched })
+                let .Some(up) = around(topo, block) else:
+                    break
+                x = up
+        if b.tags[i] == tag.STORE:
+            p := view(b, b.a[i])
+            match p.local():
+                .Some(l) if p.whole() && asked[usize(l)] =>
+                    let x = i
+                    while topo.blk[x] != NONE:
+                        block := topo.blk[x]
+                        events.push(Event { block, root: l, pos: topo.pos[x], what: .Renewed })
+                        let .Some(up) = around(topo, block) else:
+                            break
+                        x = up
+                _ => pass
+        root := root_of[i]
+        if root == NONE:
+            continue
+        # The shallowest block that an exit after the read leaves for.
+        let floor = NONE
+        let x = i
+        while topo.blk[x] != NONE:
+            block := topo.blk[x]
+            if floor > exits.depth[usize(block)]:
+                what := What.Asked(word(i), exits.next[x])
+                events.push(Event { block, root, pos: topo.pos[x], what })
+            floor = min(floor, exits.floor[x])
+            let .Some(up) = around(topo, block) else:
+                break
+            x = up
+        inner := topo.loop_of[i]
+        if inner != NONE:
+            what := What.Round(word(i), roots.contains(&root))
+            events.push(Event { block: b.a[usize(inner)], root, pos: 0, what })
+    events.sort_by_key(fn(e): (e.block, e.root, e.pos))
+    let from: usize = 0
+    while from < events.len():
+        let to = from
+        let touches: usize = 0
+        let renewed = false
+        while to < events.len():
+            e := &events[to]
+            if e.block != events[from].block || e.root != events[from].root:
+                break
+            match e.what:
+                .Touched => touches += 1
+                .Renewed => renewed = true
+                _ => pass
+            to += 1
+        # The first touch past the position being read, last first.
+        let later = NONE
+        let here = NONE
+        let at = NONE
+        let k = to
+        while k > from:
+            k -= 1
+            e := &events[k]
+            if e.pos != at:
+                if here != NONE:
+                    later = here
+                at = e.pos
+                here = NONE
+            match e.what:
+                .Touched => here = e.pos
+                .Renewed => pass
+                .Asked(read, stop) =>
+                    if later != NONE && later < stop:
+                        out[usize(read)] = true
+                .Round(read, own) =>
+                    if !renewed && touches > (if own: 1usize else: 0):
+                        out[usize(read)] = true
+        from = to
+    out
+
+# The statement that runs block `blk`, in the block around it.
+fn around(topo: &Topology, blk: u32) -> usize?:
+    owner := topo.owner[usize(blk)]
+    if topo.is_root[usize(blk)] || owner == NONE: .None else: .Some(usize(owner))
+
+# The roots that instruction `i` uses, each once: locals by number, then
+# values past them.
+fn touched(b: &Body, i: usize, words: &mut List[Operand], out: &mut List[u32]) -> void:
+    out.clear()
+    t := b.tags[i]
+    if t == tag.READ || t == tag.REF:
+        match view(b, b.a[i]).local():
+            .Some(l) => out.push(l)
+            .None => pass
+    else if t == tag.CLOSURE:
+        let (from, to) = captures(b, i)
+        for c in from..to:
+            out.push(b.cap_local[c])
+    if t != tag.DROP:
+        slots(b, i, words)
+        for w in &*words:
+            if w.slot.is_value() && !is_const(w.value):
+                out.push(word(b.local_ty.len()) + w.value)
+    if out.len() > 1:
+        out.sort()
+        out.dedup()
+
+# By statement, the position of the next one in its block that leaves the
+# block, and the depth of the shallowest block that a later one there leaves;
+# and by block its depth. A jump to a loop leaves the loop's body alone.
+struct Exits:
+    next: List[u32]
+    floor: List[u32]
+    depth: List[u32]
+
+fn exits_of(b: &Body, topo: &Topology) -> Exits:
+    n := b.len()
+    let mut depth: List[u32] = List::filled(n, 0)
+    # What encloses an instruction has a higher number.
+    for k in 0..n:
+        i := n - 1 - k
+        if topo.is_root[i]:
+            continue
+        if b.tags[i] == tag.BLOCK && topo.owner[i] != NONE:
+            parent := topo.blk[usize(topo.owner[i])]
+            if parent != NONE:
+                depth[i] = depth[usize(parent)] + 1
+        else if topo.blk[i] != NONE:
+            depth[i] = depth[usize(topo.blk[i])]
+    let mut out = Exits { next: List::filled(n, NONE), floor: List::filled(n, NONE), depth: [] }
+    for blk in 0..n:
+        if b.tags[blk] != tag.BLOCK:
+            continue
+        let next = NONE
+        let floor = NONE
+        len := b.record_len(b.a[blk])
+        for k in 0..len:
+            pos := len - 1 - k
+            x := b.record_at(b.a[blk], pos)
+            i := usize(x)
+            out.next[i] = next
+            out.floor[i] = floor
+            t := b.tags[i]
+            let leaves = NONE
+            if halts(b, x):
+                leaves = 0
+            else if t == tag.BREAK || t == tag.CONTINUE:
+                target := b.label_inst.get(usize(b.a[i])).unwrap_or(NONE)
+                if target != NONE:
+                    let past: u32 = if b.tags[usize(target)] == tag.BLOCK: 0 else: 1
+                    leaves = depth[usize(target)] + past
+            if leaves != NONE:
+                next = word(pos)
+                floor = min(floor, leaves)
+    out.depth = depth
+    out
+
+tests:
+    use std.testing.assert_equal
+    use pkg.emit.layout.{new_cx, new_env}
+    use pkg.own.draft.draft
+    use pkg.types.pool.{STRING, VOID, new_pool}
+
+    ## The reason of a copy of a parameter that a call is given, straight or
+    ## from a local it is stored in. The call `takes` it or borrows it, and
+    ## the parameter is written before the call or not.
+    fn reason(takes: bool, writes: bool, binding: bool) -> Reason:
+        s := u32(STRING)
+        let mut d = draft()
+        p := d.param(s)
+        read := d.copy(p, s)
+        let argument = read
+        let bound = NONE
+        if binding:
+            bound = d.binding(s)
+            d.put(bound, [], read)
+        if writes:
+            fresh := d.make(s)
+            d.put(p, [], fresh)
+        if binding:
+            argument = d.copy(bound, s)
+        call := d.call(if takes: 9 else: 8, [argument], u32(VOID))
+        let owned: List[(u32, u32)] = if takes: [(call, 0)] else: []
+        let mut cx = new_cx(new_pool(), new_env(), false)
+        found := reasons(&mut cx, &d.body(), &BodyCalls { owned, kept: [], quiet: [] })
+        found.get_ref(&read).unwrap().clone()
+
+    it("a copy is stored by what consumes it, or made for a write while it lives"):
+        assert_equal(reason(true, false, false), .Stored)
+        assert_equal(reason(false, true, false), .SecondOwner)
+        assert_equal(reason(false, true, true), .SecondOwner)
+        assert_equal(reason(false, false, false), .Conservative("copy read"))

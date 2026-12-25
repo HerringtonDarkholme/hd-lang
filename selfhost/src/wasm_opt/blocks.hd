@@ -11,6 +11,7 @@ use pkg.wasm_opt.ins.{
     NONE,
     arg,
     block_results,
+    branches,
     code,
     code_at,
     drop_rows,
@@ -173,6 +174,13 @@ fn clean(f: &mut Func, env: &Env, last: bool) -> bool:
                 drop_rows(f, &gone)
                 changed = true
         .None => pass
+    let any = false
+    for at in 0..f.body.len():
+        if void_block(&f.body, at):
+            any = true
+            break
+    if !any:
+        return changed
     s := structure(f)
     if !s.valid:
         return changed
@@ -205,7 +213,12 @@ fn clean(f: &mut Func, env: &Env, last: bool) -> bool:
                 count -= 1
         if (opens(c) || c == op.END) && idle[s.opener[at]]:
             continue
-        made.push(relabel(f, body[at], fn(d): count - kept[kept.len() - 1 - usize(d)]))
+        made.push(
+            if branches(c):
+                relabel(f, body[at], fn(d): count - kept[kept.len() - 1 - usize(d)])
+            else:
+                body[at]
+        )
         origins.copy(at, at + 1)
     f.body = made
     origins.finish(f)

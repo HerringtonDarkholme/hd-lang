@@ -1,6 +1,5 @@
-## The Wasm instructions an emitted function holds, numbered as the
-## `ops!` listing of `crates/hd_wasm/src/op.rs` numbers them: a stored unit
-## holds these numbers. Generated from that listing, in its order.
+## The Wasm instructions an emitted function holds. A stored unit holds
+## these numbers, so a change to one needs a new `VERSION` in `unit.hd`.
 use pkg.emit.codec.{Coded, In, Out}
 
 pub let ATOMIC_FENCE: u8 = 0

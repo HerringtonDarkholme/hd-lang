@@ -489,7 +489,7 @@ impl Cx:
             .Some(s) => *s
             .None => t
 
-    fn is_trait_value(&self, t: u32) -> bool:
+    pub fn is_trait_value(&self, t: u32) -> bool:
         match self.pool.get(t):
             .TraitValue(_, _, _) => true
             _ => false

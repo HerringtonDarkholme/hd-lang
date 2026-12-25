@@ -33,6 +33,7 @@ use pkg.link.input.Table
 use pkg.wasm_opt.constant.VTable
 use pkg.wasm_opt.ins.{ABSOLUTE, index_of, symbol}
 use pkg.wasm_opt.module.Module
+use pkg.wasm_opt.stored.Numbers
 
 pub struct Linker:
     pub m: Module = Module {}
@@ -77,59 +78,6 @@ pub struct Linker:
 ## An empty module for program `p`.
 pub fn new_linker(p: Program) -> Linker:
     Linker { p }
-
-# The module's numbers of one unit's entries.
-struct Remap:
-    names: List[u32] = []
-    globals: List[u32] = []
-    signatures: List[u32] = []
-    data: List[u32] = []
-    objects: List[u64] = []
-
-fn local(id: u32) -> bool:
-    id & LOCAL != 0
-
-impl Remap:
-    fn at(&self, at: DataAddr) -> DataAddr:
-        if local(at.data):
-            DataAddr { data: self.data[at.data & ~LOCAL], offset: at.offset }
-        else:
-            at
-
-    fn name(&self, id: u32) -> u32:
-        if local(id): self.names[id & ~LOCAL] else: id
-
-    fn global(&self, id: u32) -> u32:
-        if local(id): self.globals[id & ~LOCAL] else: id
-
-    fn func(&self, f: &mut Func) -> void:
-        for k in 0..f.body.len():
-            f.body[k] = match f.body[k]:
-                .Op(o) => Ins.Op(o)
-                .Static(x) => .Static(self.at(x))
-                .Static64(x) => .Static64((self.at(x._0), self.at(x._1)))
-                .Call(to, site) => .Call(self.name(to), site)
-                .CallCount(count, site) =>
-                    let mut count = count
-                    count.to = self.name(count.to)
-                    .CallCount(count, site)
-                .GlobalGet(g) => .GlobalGet(self.global(g))
-                .GlobalSet(g) => .GlobalSet(self.global(g))
-                .TableSlot(to) => .TableSlot(self.name(to))
-                .Glue(to) => .Glue(self.name(to))
-                .DrainGlue(to) => .DrainGlue(self.name(to))
-                .Descriptor(to, kind) => .Descriptor(self.name(to), kind)
-                .CallIndirect(sig, site) =>
-                    .CallIndirect(if local(sig): self.signatures[sig & ~LOCAL] else: sig, site)
-                .VTable(k) =>
-                    .VTable(if k & u64(LOCAL) != 0: self.objects[k & ~u64(LOCAL)] else: k)
-        for k in 0..f.data_refs.len():
-            f.data_refs[k] = self.at(f.data_refs[k])
-        match &mut f.statics:
-            .Some(statics) =>
-                for k in 0..statics.len():
-                    statics[k] = self.at(statics[k])
-            .None => pass
 
 ## Whether `s` is a function that a unit defines, not a helper or an import.
 pub fn is_instance(s: &Sym) -> bool:
@@ -225,7 +173,7 @@ impl Linker:
     ## The module's symbols of the data `statics`, which `rank` asks for.
     pub fn place(&mut self, statics: List[Static], rank: u8) -> List[u32]:
         self.data.rank = rank
-        let mut r = Remap {}
+        let mut r = Numbers {}
         for s in statics:
             id := match s:
                 .Bytes(bytes, align) => self.data.bytes(bytes, align)
@@ -240,11 +188,10 @@ impl Linker:
         r.data
 
     ## Merges `unit`, whose code is of rank `rank` and whose trait tables are
-    ## `tables`, in order: defines its functions but the main one, which it
-    ## gives in the module's numbers.
-    pub fn merge(&mut self, unit: Unit, tables: &List[u64], rank: u8) -> Func:
+    ## `tables`, in order: defines its functions, the main one as symbol `id`.
+    pub fn merge(&mut self, id: u32, unit: Unit, tables: &List[u64], rank: u8) -> void:
         let mut unit = unit
-        let mut r = Remap {}
+        let mut r = Numbers {}
         for s in &unit.names:
             r.names.push(self.name(s))
         for g in &unit.globals:
@@ -259,7 +206,7 @@ impl Linker:
                     next += 1
                     tables[next - 1]
             r.objects.push(k)
-        self.merged += unit.statics.len() + r.names.len() + r.globals.len() + unit.main.body.len()
+        self.merged += unit.statics.len() + r.names.len() + r.globals.len()
         r.data = self.place(replace(&mut unit.statics, []), rank)
         for (at, name) in replace(&mut unit.labels, []):
             self.labels[r.at(at)] = name
@@ -267,21 +214,24 @@ impl Linker:
             self.ask(ask)
         for edit in replace(&mut unit.edits, []):
             self.edit(edit, &r)
-        for (id, f) in replace(&mut unit.defines, []):
+        let mut funcs = [for (at, f) in replace(&mut unit.defines, []) => (r.name(at), f)]
+        funcs.push((id, replace(&mut unit.main, Func {})))
+        ids := [for (at, _) in &funcs => at]
+        for (at, f) in funcs:
             let mut f = f
             self.merged += f.body.len()
             r.func(&mut f)
-            self.define(r.name(id), f, rank)
-        let mut main = replace(&mut unit.main, Func {})
-        r.func(&mut main)
-        main
+            self.define(at, f, rank)
+        if !unit.codes.is_empty():
+            codes := replace(&mut unit.codes, [])
+            self.m.bodies.keep(r, ids.into_iter().zip(codes).collect())
 
     ## Queues count shim `ask` when it is new.
     pub fn ask(&mut self, ask: &ShimRequest) -> void:
         if self.shims_seen.insert(ask.key):
             self.shims.push(ask.clone())
 
-    fn edit(&mut self, edit: Edit, r: &Remap) -> void:
+    fn edit(&mut self, edit: Edit, r: &Numbers) -> void:
         match edit:
             .Stored(key, binding) =>
                 let mut binding = binding
@@ -318,6 +268,7 @@ impl Linker:
             self.order.push(id)
         self.ranks[id] = rank
         self.m.funcs[id] = .Some(f)
+        self.m.bodies.forget(id)
 
     ## Makes each count of each function, and of each one defined from here
     ## on, a plain call.
@@ -333,8 +284,7 @@ impl Linker:
         let .Helper(h) = self.m.names[id].clone() else:
             return
         unit := helper(&h, &self.p)
-        f := self.merge(unit, &[], TOOLCHAIN)
-        self.define(id, f, TOOLCHAIN)
+        self.merge(id, unit, &[], TOOLCHAIN)
 
     ## Which functions the exports, the kept functions and the trait tables
     ## reach, writing each helper among them that is not there.
@@ -428,8 +378,7 @@ tests:
         )
         for (n, u) in [(0u64, a), (1, b)]:
             id := l.name(&.Inst(key(n)))
-            f := l.merge(u, &[], TOOLCHAIN)
-            l.define(id, f, TOOLCHAIN)
+            l.merge(id, u, &[], TOOLCHAIN)
         assert_equal(body(&l, 0), "call 1; call 2; static 0+0")
         assert_equal(body(&l, 3), "call 2; static 1+0; static 0+1")
         assert_equal(l.order.clone(), [0, 3])
@@ -459,12 +408,12 @@ tests:
         n := 3000u64
         for k in 0..n:
             id := l.name(&.Inst(key(k)))
-            f := l.merge(
+            l.merge(
+                id,
                 unit("a", [.Inst(key(k + 1)), .Inst(key(0))], [], "call #0; call #1"),
                 &[],
                 TOOLCHAIN,
             )
-            l.define(id, f, TOOLCHAIN)
         l.define(u32(n), Func {}, TOOLCHAIN)
         l.exports.push(("main", 0))
         assert_equal(l.merged, usize(n) * 4)

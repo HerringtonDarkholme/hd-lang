@@ -16,6 +16,7 @@ use std.mem.replace
 use std.ops.FnMut
 use pkg.emit.adapter
 use pkg.emit.arith.{OPERATOR, operate}
+use pkg.emit.boundary.{Census, census}
 use pkg.emit.cell
 use pkg.emit.cell.Slots
 use pkg.emit.chain.{Chains, chain, find_runs}
@@ -31,6 +32,7 @@ use pkg.emit.layout.{COUNTED, LOCAL, TRACKED, new_cx, new_env}
 use pkg.emit.loan
 use pkg.emit.closure
 use pkg.emit.constant
+use pkg.emit.copied
 use pkg.emit.loan.{Borrows, Shared}
 use pkg.emit.provider
 use pkg.emit.provider.Providers
@@ -49,6 +51,7 @@ use pkg.emit.place.Lazy
 use pkg.emit.payload.specialize
 use pkg.emit.share
 use pkg.emit.shim
+use pkg.emit.short
 use pkg.emit.tagmap
 use pkg.emit.text
 use pkg.emit.text.{IN_RANGE, Texts}
@@ -60,7 +63,7 @@ use pkg.emit.indirect.Homes
 use pkg.emit.op
 use pkg.emit.request.{
     Adapts,
-    Boundary,
+    BodyCalls,
     CHECKED,
     COINDUCTIVE,
     CallKind,
@@ -203,7 +206,7 @@ pub struct Em:
     pub code: Code
     pub calls: *Map[u32, Target]
     ## The host leaf that each `task_step_frame` call makes.
-    pub leaves: Map[u32, Unit]
+    pub leaves: Map[u32, Sym]
     ## The vtable walks its calls make beside those of the slots they reach.
     pub paths: Walks
     ## Whether integer arithmetic wraps and shift counts are masked: in the
@@ -211,7 +214,7 @@ pub struct Em:
     ## (`types.arith.release`, `module.rt.std-only`).
     pub wraps: bool
     ## The references read as what they name: the promoted arguments
-    ## (`own::boundary`), and a builtin's operands while it runs.
+    ## (`boundary.hd`), and a builtin's operands while it runs.
     pub retyped: Dense[u32]
     ## Each value's Wasm locals, and each TIR local's, once made.
     pub vals: Dense[value.Held]
@@ -239,7 +242,9 @@ pub struct Em:
     pub counting: bool
     pub ret: List[u32]
     pub entered: List[(usize, usize)]
-    pub boundary: *Boundary
+    ## What the boundaries of the body's instances rest on (`boundary.hd`).
+    census_of: Map[u32, *Census]
+    pub census: *Census
     ## The operands whose counts moved into the instruction that reads
     ## them, the values and locals that hold a loan and so no count, and
     ## the local references that own the object they name (`own.hd`).
@@ -278,7 +283,7 @@ pub struct Em:
     pub deciding: List[u32]
     ## The comparisons that only decisions read (`ordering.queries`).
     pub orderings: Map[u32, u32]
-    ## The parameters this function borrows (`own::boundary`).
+    ## The parameters this function borrows (`boundary.hd`).
     pub borrowed: Dense[bool]
     ## Each inlined anchor's own anchor in the function with the one of the
     ## body it stands in, and each frame's position among the function's.
@@ -303,6 +308,10 @@ pub struct Em:
     ## have Wasm classes.
     pub body_at: u32
     pub uses_of: Map[u32, List[u32]]
+    pub short_uses: Map[u32, *short.Uses]
+    ## In a build that names its counts, why each copy is copied
+    ## (`copied.hd`).
+    pub copy_reasons: Map[u32, *Map[u32, Reason]]
     pub loans_of: Map[u32, *Shared]
     ## What the function keeps in memory (`indirect.hd`).
     pub homes: Homes
@@ -408,7 +417,7 @@ fn bodies_of(inst: &Inst, gives: (&Adapts)?) -> List[u32]:
 ## it: what tests and the step counts of `bin/emit_steps.hd` start from.
 pub fn em_of_body(b: Body) -> Em:
     let mut em = new_em(Link::empty(new_cx(new_pool(), new_env(), false), Paths::new()))
-    em.facts = box(facts(&b))
+    em.facts = box(facts(&b, &[]))
     em.b = box(b)
     em.bodies[0] = em.b
     em.facts_of[0] = em.facts
@@ -432,7 +441,7 @@ pub fn new_em(link: Link) -> Em:
         vals: new_dense(),
         locals: new_dense(),
         facts_of: {},
-        facts: box(facts(&Body { item: 0, kind: 0 })),
+        facts: box(facts(&Body { item: 0, kind: 0 }, &[])),
         counts: new_counts(paths),
         key: Hash128 { lo: 0, hi: 0 },
         sub: 0,
@@ -445,7 +454,8 @@ pub fn new_em(link: Link) -> Em:
         counting: false,
         ret: [],
         entered: [],
-        boundary: box(Boundary { consumers: [], subs: [] }),
+        census_of: {},
+        census: box(Census::none()),
         moved: new_dense(),
         moves: [],
         loans: new_dense(),
@@ -479,6 +489,8 @@ pub fn new_em(link: Link) -> Em:
         pinned: false,
         body_at: 0,
         uses_of: {},
+        short_uses: {},
+        copy_reasons: {},
         loans_of: {},
         homes: Homes::new(&[]),
         counted_bodies: {},
@@ -570,9 +582,10 @@ impl Em:
         self.b = self.body(at)?
         self.body_at = at
         self.facts = self.facts_of[&at]
+        self.census = self.census_of[&at]
         self.key = inst.key
         self.sub = inst.sub
-        self.scan(&inst)?
+        self.scan()?
         # A closure's code takes its environment first, and one context
         # last, which a function with row parameters takes too.
         made_by := self.facts.made_by[usize(self.sub)]
@@ -729,7 +742,14 @@ impl Em:
         if suspending:
             susp.open_resumed(self)
         if self.counting:
-            own.enter(self)?
+            own.enter(
+                self,
+                &plocals,
+                if self.sub == 0: inst.lends else: 0,
+                inst.flags & SUSPENDS != 0,
+                suspending,
+                calls_cold,
+            )?
             cell.box_params(self, root)?
         if self.sub == 0 && self.b.kind == KIND_INIT:
             constant.aggregates(self, &inst.aggregates)?
@@ -744,7 +764,7 @@ impl Em:
         if self.counting:
             own.open_exit(self)
             own.bind_loans(self)?
-            own.bind_short(self)
+            short.bind(self)
         indirect.plan(self, self.live_tail(root))?
         self.enter(root, NONE)
         self.run()?
@@ -879,22 +899,35 @@ impl Em:
         let .Some(read) = self.link.body(at) else:
             return .Err("a malformed body")
         let b: *Body = box(read)
-        self.bodies[at] = b
-        self.facts_of[at] = box(facts(&*b))
-        self.steps += u64(b.len())
+        self.know(at, b)
         .Ok(b)
+
+    # Keeps `b` as body `at` with what it says of itself.
+    fn know(&mut self, at: u32, b: *Body) -> void:
+        let none: List[(u32, u32)] = []
+        calls := self.link.body_calls.get_ref(usize(at))
+        f := facts(&*b, calls.map(fn(c): &c.owned).unwrap_or(&none))
+        self.census_of[at] = box(census(&mut self.link.cx, &*b, &f))
+        self.facts_of[at] = box(f)
+        self.steps += u64(b.len())
+        self.bodies[at] = b
 
     ## Makes `b` body `at`, one the stage made and the request does not hold.
     pub fn lend_body(&mut self, at: u32, b: Body) -> void:
-        self.facts_of[at] = box(facts(&b))
-        self.steps += u64(b.len())
-        self.bodies[at] = box(b)
+        self.know(at, box(b))
+
+    ## How many bodies it holds.
+    pub fn held_bodies(&self) -> usize:
+        self.bodies.len()
 
     ## Forgets body `at` and all that is known of it.
     pub fn drop_body(&mut self, at: u32) -> void:
         _ := self.bodies.remove(&at)
         _ := self.facts_of.remove(&at)
+        _ := self.census_of.remove(&at)
         _ := self.uses_of.remove(&at)
+        _ := self.short_uses.remove(&at)
+        _ := self.copy_reasons.remove(&at)
         _ := self.loans_of.remove(&at)
         _ := self.counted_bodies.remove(&at)
         _ := self.settled.remove(&at)
@@ -946,23 +979,23 @@ impl Em:
 
     ## The instruction or block that consumes value `r`, `NONE` for none.
     pub fn consumer(&self, r: u32) -> u32:
-        self.boundary.consumers.get(usize(r)).unwrap_or(NONE)
+        self.census.consumers.get(usize(r)).unwrap_or(NONE)
 
     ## Refuses the function when it holds a tag no elaborated body has or a
     ## type with no layout. Cost: one pass over the body, and one layout per type.
-    fn scan(&mut self, inst: &Inst) -> Result[void, string]:
+    fn scan(&mut self) -> Result[void, string]:
         b := self.b
         if b.phase != ELABORATED && b.phase != LOWERED:
             return .Err("an unelaborated body")
-        self.boundary = match inst.boundary:
-            .Some(at) => self.link.boundaries[usize(at)]
-            .None => box(Boundary { consumers: [], subs: [] })
         self.retyped.clear()
-        match self.boundary.subs.get_ref(usize(self.sub)):
-            .Some(rows) =>
-                for (r, t) in &rows.promoted:
-                    self.retyped[r] = t
-            .None => pass
+        for (r, t) in &self.census.promoted[usize(self.sub)]:
+            self.retyped[r] = t
+        named := self.link.on(CHECKED) || self.link.on(ORIGINS)
+        if named && !self.copy_reasons.contains_key(&self.body_at):
+            let none = BodyCalls { owned: [], kept: [], quiet: [] }
+            calls := self.link.body_calls.get_ref(usize(self.body_at)).unwrap_or(&none)
+            found := copied.reasons(&mut self.link.cx, &*b, calls)
+            self.copy_reasons[self.body_at] = box(found)
         rows := self.facts.rows[usize(self.sub)].clone()
         self.steps += u64(rows.len())
         for i in &rows:

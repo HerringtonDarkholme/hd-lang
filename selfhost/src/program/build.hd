@@ -14,6 +14,7 @@ use std.cmp.max
 use std.ops.FnMut
 use pkg.hash.xxh3.Hash128
 use pkg.inline.program.{ClosureCode, Hashed}
+use pkg.opt.simd_reference
 use pkg.opt.structures.env.{Supplied, Traversal}
 use pkg.program.asker.Asker
 use pkg.program.reads.{Reads, reads}
@@ -288,6 +289,16 @@ impl Build:
         let mut told = self.told
         read_told_body(r, &mut *pool, &mut *paths, &mut *told)
 
+    ## A body as the checker made it, with its constant vectors folded
+    ## (`std-simd.from-fn.constant`), before any pass reads or copies it.
+    ## Cost: one scan of its calls, and none without `std.simd`.
+    pub fn read_checked(&self, r: &mut Reader) -> Body?:
+        let mut body = self.read_body(r)?
+        vectors := &self.known.vectors
+        if vectors.from_fn != NONE:
+            _ := simd_reference.fold(&*self.pool, &mut body, vectors, self.wasm64)
+        .Some(body)
+
     ## The answer to a `kind` question about what `tables` names, by `words`,
     ## and its note.
     pub fn ask(&self, kind: string, tables: &TableWriter, words: &List[u32]) -> (Reader, u32):
@@ -472,7 +483,7 @@ impl Build:
         if r.u8() == 0:
             return .None
         hash := r.hash()
-        match self.read_body(r):
+        match self.read_checked(r):
             .Some(body) => .Some(Hashed { body, hash })
             .None =>
                 self.decline("a body that does not read")
