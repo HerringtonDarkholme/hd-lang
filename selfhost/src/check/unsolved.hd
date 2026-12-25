@@ -13,7 +13,7 @@ use pkg.check.body.Ck
 use pkg.check.binds.unpicked
 use pkg.check.goals.{PENDING, judge, meet_all, open_parts}
 use pkg.check.normal.unstood
-use pkg.check.report.{is_unknown, report, shown}
+use pkg.check.report.{above, is_unknown, report, shown}
 use pkg.resolve.src.Src
 use pkg.syntax.kind.{
     ADDITIVE_EXPR,
@@ -391,7 +391,11 @@ fn unsolved(ck: &mut Ck, asked: List[Open], before: usize, says: string) -> void
             .Some(list) => holds_error(list, span.lo, span.hi)
             .None => false
         if !own && !others:
-            report(ck, "cannot-infer-type", x.at, says)
+            operand := if says == UNSOLVED && x.at != 0:
+                right_operand(ck.src, x.at, above(ck)[x.at])
+            else:
+                .None
+            report(ck, "cannot-infer-type", x.at, operand.unwrap_or(says))
             last = .Some(x.at)
         var := ck.shallow(x.var)
         _ := ck.infer.unify(&mut ck.names.pool, var, POISON)
@@ -443,16 +447,20 @@ pub fn untyped(ck: &mut Ck) -> void:
             report(ck, "cannot-infer-type", n, says)
             ck.m.reports.add_fix("write `pass`", true, ck.src.span(n), "pass")
             continue
-        right := above.is_some_and(
-            fn(p): BINARY.contains(&ck.src.kind(p)) && ck.src.children(p).last() == .Some(n)
-        )
-        if right:
-            span := ck.src.span(n)
-            text := ck.src.text.slice(usize(span.lo), usize(span.hi))
-            says := "$UNTYPED: `$text` is an operator's right operand, which gets no expected type from it"
-            report(ck, "cannot-infer-type", n, says)
-        else:
-            report(ck, "cannot-infer-type", n, UNTYPED)
+        operand := match above:
+            .Some(p) => right_operand(ck.src, n, p)
+            .None => .None
+        says := operand.unwrap_or(UNTYPED)
+        report(ck, "cannot-infer-type", n, says)
+
+# What to do about the value `n` in `p`, when it is the right operand of an
+# operator: no type is expected of it.
+fn right_operand(src: &Src, n: usize, p: usize) -> string?:
+    if !BINARY.contains(&src.kind(p)) || src.children(p).last() != .Some(n):
+        return .None
+    span := src.span(n)
+    text := src.text.slice(usize(span.lo), usize(span.hi))
+    .Some("$UNTYPED: `$text` is an operator's right operand, which gets no expected type from it")
 
 # Whether a part of `t` is open that no literal's default decides.
 fn undecided(ck: &mut Ck, t: u32) -> bool:
