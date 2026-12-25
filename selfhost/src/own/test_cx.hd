@@ -26,6 +26,8 @@ pub struct TestCx:
     pub lists: List[u32] = []
     ## A type's parts, by variant or `NONE`.
     pub types: Map[(u32, u32), List[u32]] = {}
+    ## Enum types, whose variants without parts count nothing.
+    pub enums: List[u32] = []
     ## Callees that take their arguments' counts, and that write memory.
     pub takes: List[u32] = []
     pub writes: List[u32] = []
@@ -40,6 +42,8 @@ pub struct TestCx:
     pub pokes: List[u32] = []
     ## The locals whose place ending in field 0 is a buffer's room pointer.
     pub rooms: List[u32] = []
+    ## Function types.
+    pub functions: List[u32] = []
     ## Whether a call may keep an argument past its return.
     pub keeps_args: bool = true
     ## Callees that add two integers and wrap.
@@ -226,7 +230,7 @@ impl OwnCx for TestCx:
         self.local_refs.contains(&ty)
 
     fn function_value(&self, ty: u32) -> bool:
-        false
+        self.functions.contains(&ty)
 
     fn closure_object(&self, ty: u32) -> bool:
         false
@@ -256,6 +260,13 @@ impl OwnCx for TestCx:
         self.parts(ty, variant)
 
     fn empty_variants(&self, ty: u32) -> List[bool]?:
+        if !self.enums.contains(&ty):
+            return .None
+        let mut out: List[bool] = []
+        while true:
+            match self.types.get(&(ty, u32(out.len()))):
+                .Some(parts) => out.push(parts.is_empty())
+                .None => return .Some(out)
         .None
 
     fn shared_place(&self, b: &Body, w: u32) -> bool:

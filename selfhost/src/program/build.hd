@@ -24,6 +24,7 @@ use pkg.program.facts.{
     read_effects,
     read_item,
     read_known,
+    no_value,
     read_type,
     unknown_item,
     unknown_type,
@@ -32,11 +33,11 @@ use pkg.tir.body.{CHOICE_IMPL, CHOICE_TRAIT_VALUE, Callee, Body}
 use pkg.tir.rechoose.{Chosen}
 use pkg.tir.wire.{read_body}
 use pkg.types.intern.{NONE, Paths}
-use pkg.types.pool.{Pool, new_pool}
+use pkg.types.pool.{POISON, Pool, new_pool}
 use pkg.types.wire.{Reader, TableWriter, read_tables, reader, table_writer, writer}
 
-# An answer, and the driver's note of what it read, or `NONE`.
-struct Kept[T]:
+## An answer, and the driver's note of what it read, or `NONE`.
+pub struct Kept[T]:
     value: T
     note: u32
 
@@ -93,7 +94,8 @@ pub fn new_build(asker: *mut dyn Asker, release: bool, wasm64: bool) -> Build:
         wasm64,
     }
 
-fn key_of(c: &Callee) -> ((u32, u32, u32), (u32, u32, u32, u32)):
+## What names callee `c` in a table.
+pub fn callee_key(c: &Callee) -> ((u32, u32, u32), (u32, u32, u32, u32)):
     match c:
         .Item(def, targs) => ((0, def, targs), (0, 0, 0, 0))
         .TraitMethod(trait_, method, self_ty, targs, choice, value) =>
@@ -133,17 +135,17 @@ impl Build:
         let mut reads = self.reads
         reads.note(note)
 
-    # What `memo` keeps for `key`, noted as used.
-    fn kept[K < Eq & Hash, T < Clone](&self, memo: *mut Map[K, Kept[T]], key: &K) -> T?:
+    ## What `memo` keeps for `key`, noted as used.
+    pub fn kept[K < Eq & Hash, T < Clone](&self, memo: *mut Map[K, Kept[T]], key: &K) -> T?:
         match memo.get(key):
             .Some(known) =>
                 self.used(known.note)
                 .Some(known.value.clone())
             .None => .None
 
-    # Keeps `value` for `key`; or, where the answer `r` did not read,
-    # declines the job for `why`.
-    fn keep[K < Eq & Hash, T < Clone](
+    ## Keeps `value` for `key`; or, where the answer `r` did not read,
+    ## declines the job for `why`.
+    pub fn keep[K < Eq & Hash, T < Clone](
         &self,
         memo: *mut Map[K, Kept[T]],
         key: K,
@@ -159,9 +161,9 @@ impl Build:
         memo[key] = Kept { value: value.clone(), note }
         value
 
-    # The answer to a `kind` question about what `tables` names, by `words`,
-    # and its note.
-    fn ask(&self, kind: string, tables: &TableWriter, words: &List[u32]) -> (Reader, u32):
+    ## The answer to a `kind` question about what `tables` names, by `words`,
+    ## and its note.
+    pub fn ask(&self, kind: string, tables: &TableWriter, words: &List[u32]) -> (Reader, u32):
         let mut out = writer()
         tables.write(&*self.paths, &mut out)
         for w in words:
@@ -175,6 +177,8 @@ impl Build:
         (r, note)
 
     pub fn ty(&self, t: u32) -> TypeFacts:
+        if t == POISON:
+            return no_value()
         let mut types = self.types
         match types.get(&t):
             .Some(known) =>
@@ -217,8 +221,8 @@ impl Build:
         parts[key] = Kept { value: found, note }
         found
 
-    # The type an answer names: its tables, then the type's row.
-    fn named(&self, r: &mut Reader) -> u32:
+    ## The type an answer names: its tables, then the type's row.
+    pub fn named(&self, r: &mut Reader) -> u32:
         let mut pool = self.pool
         let mut paths = self.paths
         match read_tables(r, &mut *pool, &mut *paths, &[]):
@@ -245,7 +249,7 @@ impl Build:
         found
 
     pub fn call(&self, c: &Callee) -> CallFacts:
-        key := key_of(c)
+        key := callee_key(c)
         let mut calls = self.calls
         match calls.get(&key):
             .Some(known) =>
@@ -266,9 +270,9 @@ impl Build:
         calls[key] = Kept { value: found.clone(), note }
         found
 
-    # The words of `c`, its ids as rows of `tables`: 0, the item and its
-    # arguments; or 1, the trait, method, self type, arguments and choice.
-    fn callee_words(&self, tables: &mut TableWriter, c: &Callee) -> List[u32]?:
+    ## The words of `c`, its ids as rows of `tables`: 0, the item and its
+    ## arguments; or 1, the trait, method, self type, arguments and choice.
+    pub fn callee_words(&self, tables: &mut TableWriter, c: &Callee) -> List[u32]?:
         pool := &*self.pool
         paths := &*self.paths
         match c:
@@ -347,7 +351,7 @@ impl Build:
 
     ## What a call of `c` does by its callee's body and all it calls.
     pub fn effect(&self, c: &Callee) -> EffectFacts:
-        key := key_of(c)
+        key := callee_key(c)
         match self.kept(self.effects, &key):
             .Some(known) => return known
             .None => pass
