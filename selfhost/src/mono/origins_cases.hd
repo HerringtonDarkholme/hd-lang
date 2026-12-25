@@ -148,7 +148,7 @@ struct Chain:
     visits: usize
 
 impl Sources for Chain:
-    fn fact_source(&mut self, _pool: &mut Pool, item: Item) -> Body?:
+    fn fact_source(&mut self, item: Item) -> Body?:
         self.visits += 1
         let next: u32? = if item._0 > 0:
             .Some(item._0 - 1)
@@ -166,14 +166,14 @@ fn chain(width: usize, depth: u32, cyclic: bool) -> (usize, usize, bool?, usize)
     let mut o = origins()
     let mut memo = canons()
     let mut sources: Map[Item, Origin] = {}
-    let mut pool = new_pool()
-    paths := Paths::new()
+    pool := box(new_pool())
+    paths := box(Paths::new())
     let mut visits: List[usize] = []
     for _ in 0..2:
         prepare_sources(
             &mut o,
-            &mut pool,
-            &paths,
+            pool,
+            paths,
             &mut memo,
             &shape([]),
             &mut sources,

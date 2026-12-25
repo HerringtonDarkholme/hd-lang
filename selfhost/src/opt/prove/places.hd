@@ -1,7 +1,7 @@
-## What each reference value refers to, as a key in one place tree a body: a
-## port of `hd_opt::prove::places`. A key is a node of the tree: a local,
-## then fields and dereferences. Equal places are one node, as rustc's
-## `MovePathIndex` names each move path once.
+## What each reference value refers to, as a key in one place tree a body. A
+## key is a node of the tree: a local, then fields and dereferences. Equal
+## places are one node, as rustc's `MovePathIndex` names each move path
+## once.
 ##
 ## A value's definition has at most one parent, an earlier instruction, and
 ## is computed once from its parent's: a chain of any length costs one step

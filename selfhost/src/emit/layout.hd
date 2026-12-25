@@ -22,6 +22,8 @@
 ## no native stack depth and costs its length.
 use std.collections.Set
 use pkg.emit.dense.{Dense, new_dense}
+use pkg.types.intern.NONE
+use pkg.types.vectors.{VectorShape, vector_shape}
 use pkg.types.pool.{
     BOOL,
     CHAR,
@@ -62,9 +64,6 @@ pub let VALUE_SIZE: u32 = 0x7FFF_FFFF
 ## The most scalar values a struct, tuple or enum passes as values; a
 ## larger one lives by address (rustc's `PassMode::Indirect`).
 pub let INDIRECT: u32 = 16
-
-## The most lanes a `std.simd` vector has (`types.simd.lane-count`).
-let SIMD_LANES: u64 = 64
 
 ## What a laid-out type's view shows beside its layout and facts
 ## (`hd_layout::replay::shown`).
@@ -220,39 +219,15 @@ pub struct Part:
     pub count: usize
     pub offset: u32
 
-## A `std.simd` vector's lanes: `lanes` lanes of primitive `lane`.
-@derive(Eq, Debug)
-pub struct VectorShape:
-    pub lane: u8
-    pub lanes: u32
-    pub mask: bool
-
-impl VectorShape:
-    pub fn lane_bytes(&self) -> u32:
-        l := self.lane
-        if l == I8 || l == U8:
-            1
-        else if l == I16 || l == U16:
-            2
-        else if l == I64 || l == U64 || l == F64:
-            8
-        else:
-            4
-
-    ## The pieces of the register form, and the lanes each holds.
-    pub fn pieces(&self) -> (u32, u32):
-        per := 16 / self.lane_bytes()
-        ((self.lanes + per - 1) / per, per)
-
-    ## The memory form: the lanes packed, aligned to the smaller of the
-    ## size and 16, one `v128` leaf per 16 bytes.
-    pub fn mem(&self) -> Mem:
-        size := self.lane_bytes() * self.lanes
-        piece := if size < 16: size else: 16
-        let mut leaves: List[Leaf] = []
-        for k in 0..size / piece:
-            leaves.push(Leaf { offset: k * piece, val: VAL_V128, bytes: u8(piece), signed: false })
-        Mem { size, align: piece, leaves, niche: .None, uninhabited: false }
+## The memory form: the lanes packed, aligned to the smaller of the
+## size and 16, one `v128` leaf per 16 bytes.
+pub fn vector_mem(v: &VectorShape) -> Mem:
+    size := v.lane_bytes() * v.lanes
+    piece := if size < 16: size else: 16
+    let mut leaves: List[Leaf] = []
+    for k in 0..size / piece:
+        leaves.push(Leaf { offset: k * piece, val: VAL_V128, bytes: u8(piece), signed: false })
+    Mem { size, align: piece, leaves, niche: .None, uninhabited: false }
 
 ## Whether `t`'s layout failed: past the value size, or a vector a rule
 ## refuses. The link's error names what failed; the view prints only that it
@@ -389,7 +364,7 @@ impl Layout:
         leaves := match &self.repr:
             .Scalars => self.leaves.clone()
             .Vector(shape) =>
-                if self.by_address(): [] else: shape.mem().leaves
+                if self.by_address(): [] else: vector_mem(&shape).leaves
             .Memory => []
         Mem {
             size: self.size,
@@ -734,19 +709,10 @@ impl Cx:
 
     ## The lanes of `std.simd.Simd` (`Mask`) with type arguments `args`.
     pub fn vector_of(&self, mask: bool, args: u32) -> Result[VectorShape, Failed]:
-        items := self.pool.list_items(args)
-        if items.len() < 2:
-            return .Err(Failed { what: "a vector type without its two arguments" })
-        let .Prim(lane) = self.pool.get(self.strip(items[0])) else:
-            return .Err(Failed { what: "a vector lane that is no `Lane`" })
-        if !(is_integer(lane) && lane != USIZE || lane == F32 || lane == F64):
-            return .Err(Failed { what: "a vector lane that is no `Lane`" })
-        let .Const(.Int(_, bits)) = self.pool.get(items[1]) else:
-            return .Err(Failed { what: "a vector lane count that is no `usize`" })
-        if bits == 0 || bits & (bits - 1) != 0 || bits > SIMD_LANES:
-            return .Err(Failed { what: "simd-lane-count" })
-        kept := if mask: mask_lane(lane) else: lane
-        .Ok(VectorShape { lane: kept, lanes: u32(bits), mask })
+        lane := if self.pool.list_len(args) == 0: NONE else: self.strip(self.pool.list_at(args, 0))
+        match vector_shape(&self.pool, mask, lane, args):
+            .Ok(shape) => .Ok(shape)
+            .Err(what) => .Err(Failed { what })
 
     ## `t` and every type it holds by value that `done` lacks, parts
     ## first (`hd_layout::by_parts`), each stripped: the order to compute
@@ -815,7 +781,7 @@ impl Cx:
                 match self.vector_shape(t):
                     .Some(shape) =>
                         return match shape:
-                            .Ok(s) => .Some(s.mem())
+                            .Ok(s) => .Some(vector_mem(&s))
                             .Err(_) => .None
                     _ => pass
                 declared := match id:
@@ -957,7 +923,7 @@ impl Cx:
             .Some(shape) =>
                 let .Ok(s) = shape else:
                     return .None
-                m := s.mem()
+                m := vector_mem(&s)
                 n := u32(m.leaves.len())
                 let mut l = new_layout(m, n, .None)
                 l.repr = .Vector(s)
@@ -1235,16 +1201,6 @@ fn push_leaf(
 ) -> void:
     if k < at.len():
         out.push(RefLeaf { value: at[k], counted, guards: guards.clone() })
-
-## A mask's lane: the signed integer of the lane's width.
-fn mask_lane(lane: u8) -> u8:
-    if lane == I8 || lane == U8:
-        return I8
-    if lane == I16 || lane == U16:
-        return I16
-    if lane == I64 || lane == U64 || lane == F64:
-        return I64
-    I32
 
 ## A reference's layout: its place's address, never null, or a trait
 ## value's two words.

@@ -1,10 +1,9 @@
-## Void continuation forwarding before pricing: a port of
-## `hd_opt::control`. LLVM's `TryToSimplifyUncondBranchFromEmptyBlock`
-## redirects predecessors through empty forwarders. Here lexical scopes
-## remain: only a void `Break`'s destination changes, through
-## continuations that do nothing but break to an ancestor, so the same
-## scopes exit in the same order. No value, suite, loan operation, loop
-## backedge or ordinary instruction moves.
+## Void continuation forwarding before pricing. LLVM's
+## `TryToSimplifyUncondBranchFromEmptyBlock` redirects predecessors through
+## empty forwarders. Here lexical scopes remain: only a void `Break`'s
+## destination changes, through continuations that do nothing but break to an
+## ancestor, so the same scopes exit in the same order. No value, suite, loan
+## operation, loop backedge or ordinary instruction moves.
 ##
 ## Cost: one topology and nest, fixed row censuses, and a static ancestor
 ## forest with path compression: the rows and the label edges.
@@ -66,7 +65,27 @@ fn void_scope(b: &Body, i: usize) -> bool:
     blk := usize(b.a[i])
     b.tags[blk] == BLOCK && b.ty[blk] == VOID && b.b[blk] == NONE
 
+# Whether some void scope's block has a label, the only kind of join a
+# `Break` is ever sent past.
+fn forwards(b: &Body, work: &mut usize) -> bool:
+    let mut labelled: List[bool] = []
+    for i in 0..b.len():
+        *work += 1
+        if !void_scope(b, i):
+            continue
+        if labelled.is_empty():
+            labelled = List::filled(b.len(), false)
+            for r in &b.label_inst:
+                *work += 1
+                if *r != NONE:
+                    labelled[usize(*r)] = true
+        if labelled[usize(b.a[i])]:
+            return true
+    false
+
 fn redirect(b: &mut Body, work: &mut usize) -> bool:
+    if !forwards(b, work):
+        return false
     n := b.len()
     topo := topology(b)
     nst := nest(b, &topo)

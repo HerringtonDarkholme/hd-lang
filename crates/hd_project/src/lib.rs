@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 //! `hd_project`: manifests, module discovery and identity, units, the
 //! unit graph and the `SourceSet` trait (`docs/compiler/design-overview.md` §2.1,
-//! `crates/hd_resolve/DESIGN.md` §4.7 and §4.8).
+//! `crates/hd_iface/DESIGN.md` §4.7 and §4.8).
 //!
 //! No file system access here (§2.2 rule 3): sources come through
 //! `SourceSet`, which the CLI implements over the disk and `hd_web` over JS.
@@ -500,7 +500,7 @@ pub struct Module {
     pub id: ModuleId,
     pub file: FileId,
     pub path: String,
-    /// Its compile unit (`crates/hd_resolve/DESIGN.md` §4.8): a strongly
+    /// Its compile unit (`crates/hd_iface/DESIGN.md` §4.8): a strongly
     /// connected group of the module graph, once [`ModuleGraph::build`]
     /// has grouped the table; until then the module alone, or its
     /// package's test unit.
@@ -717,7 +717,7 @@ impl UseRoots {
 }
 
 /// One compile unit: a strongly connected group of the module graph, its
-/// modules in path order (`crates/hd_resolve/DESIGN.md` §4.8).
+/// modules in path order (`crates/hd_iface/DESIGN.md` §4.8).
 #[derive(Clone, Debug)]
 pub struct Unit {
     pub id: UnitId,
@@ -954,7 +954,7 @@ impl ModuleTable {
                     && p.entries.contains(&module_below(&e.path));
                 let id = ModuleId::from_raw(u32::try_from(t.modules.len()).expect("modules"));
                 let stem = e.path.trim_end_matches(".hd");
-                // The test unit (`crates/hd_resolve/DESIGN.md` §4.8): every
+                // The test unit (`crates/hd_iface/DESIGN.md` §4.8): every
                 // test module of a package, wherever its file lies, is one
                 // unit, after the units its uses reach; so no library unit
                 // holds test code (`module.cycle.test-code`). Any other

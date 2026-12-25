@@ -1,9 +1,8 @@
-## A call's temporary context owns its row's provider data: a port of
-## `hd_tir::own::call_row`. The copy and the context's last use are two
-## statements. The last provider of a scope may instead hand its owner to
-## the call at the scope's end: its conditional `Release` leaves the
-## ordinary `Drop` in place unless lowering picks that exact provider for
-## that call.
+## A call's temporary context owns its row's provider data. The copy and the
+## context's last use are two statements. The last provider of a scope may
+## instead hand its owner to the call at the scope's end: its conditional
+## `Release` leaves the ordinary `Drop` in place unless lowering picks that
+## exact provider for that call.
 use std.testing.assert_equal
 use pkg.own.cold.sub_bodies
 use pkg.own.cx.OwnCx

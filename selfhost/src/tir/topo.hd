@@ -4,6 +4,7 @@
 ## which block lists each instruction, which instruction runs each block,
 ## and what follows from the two (`docs/compiler/tir-v2.md`, "Data layout
 ## of the passes").
+use std.meta.inline
 use std.cmp.{max, min}
 use std.testing.{assert, assert_equal}
 use pkg.tir.body.{
@@ -23,7 +24,7 @@ use pkg.tir.body.{
     word,
 }
 use pkg.tir.nest.{nest, nest_in_order}
-use pkg.tir.slots.{Operand, for_blocks}
+use pkg.tir.slots.{for_blocks, may_run}
 use pkg.tir.tag.{
     AND,
     AWAIT,
@@ -207,9 +208,12 @@ pub fn topology(b: &Body) -> Topology:
     t.build(b)
     t
 
+# `v` as `n` times `x`, in bulk copies.
 fn refill[T < Copy](v: &mut List[T], n: usize, x: T) -> void:
-    v.clear()
-    v.resize(n, x)
+    if v.len() == n:
+        v.fill(x)
+    else:
+        *v = List::filled(n, x)
 
 impl Topology:
     ## Rebuilds every column for `b`, reusing their storage. Cost: the
@@ -223,35 +227,39 @@ impl Topology:
         refill(&mut self.is_root, n, false)
         refill(&mut self.label_of, n, NONE)
         refill(&mut self.loop_of, n, NONE)
-        self.first.clear()
+        refill(&mut self.first, n, 0)
         self.shared.clear()
         # Each runner of a block after its first, with that block.
         let mut again: List[(u32, u32)] = []
-        let mut scratch: List[Operand] = []
         let mut blocks: List[u32] = []
         for i in 0..n:
             let f = word(i)
-            if b.tags[i] == BLOCK:
+            tag := b.tags[i]
+            if tag == BLOCK:
                 at := usize(b.a[i]) + 1
                 for p in 0..b.record_len(b.a[i]):
                     m := usize(b.extra[at + p])
                     if m < n:
                         self.blk[m] = word(i)
                         self.pos[m] = word(p)
-                        if m < i && self.first[m] < f:
-                            f = self.first[m]
+                        if m < i:
+                            f = min(f, self.first[m])
+            # Few instructions run a block, and a block runs none itself.
+            if !may_run(tag):
+                self.first[i] = f
+                continue
             blocks.clear()
-            for_blocks(b, i, &mut scratch, &mut blocks)
+            for_blocks(b, i, &mut blocks)
             for x in &blocks:
                 k := usize(*x)
                 if k < i && self.first[k] < f:
                     f = self.first[k]
                 before := self.owner[k]
-                if before == NONE || b.tags[i] != DEFER:
+                if before == NONE || tag != DEFER:
                     if before != NONE && before != word(i) && b.tags[usize(before)] != DEFER:
                         again.push((*x, before))
                     self.owner[k] = word(i)
-            self.first.push(f)
+            self.first[i] = f
         # A cancel block no list holds; its point runs it.
         for (at, blk) in &b.cancel:
             if usize(blk) < n:
@@ -329,33 +337,52 @@ impl Topology:
 
     # A child block inherits from the instruction that runs it, so a loop
     # body sees its loop rather than the listing block.
+    @inline
     fn parent(&self, i: usize) -> usize:
-        usize(if self.owner[i] == NONE: self.blk[i] else: self.owner[i])
+        runner := self.owner[i]
+        usize(if runner == NONE: self.blk[i] else: runner)
 
     # Resolves parents before children, independently of instruction
-    # numbering: each node is pushed and popped once, on the heap. The
-    # provisional 0 also ends malformed parent cycles.
+    # numbering: a node whose parent is resolved at once, any other after its
+    # chain of parents, on the heap. The provisional 0 also ends malformed
+    # parent cycles.
     fn inherit(&mut self, b: &Body) -> void:
-        self.work = 0
         let mut pending: List[usize] = []
-        for k in 0..b.len():
-            self.work += 1
-            let i = b.len() - 1 - k
-            while i < b.len() && self.sub[i] == NONE:
-                self.work += 1
+        n := b.len()
+        self.work = n
+        for k in 0..n:
+            i := n - 1 - k
+            if self.sub[i] != NONE:
+                continue
+            p := self.parent(i)
+            if p >= n:
                 self.sub[i] = 0
-                pending.push(i)
-                i = self.parent(i)
+                continue
+            above := self.sub[p]
+            if above != NONE:
+                self.sub[i] = above
+                self.loop_of[i] = self.around(b, i, p)
+                continue
+            let x = i
+            while x < n && self.sub[x] == NONE:
+                self.work += 1
+                self.sub[x] = 0
+                pending.push(x)
+                x = self.parent(x)
             while true:
                 let .Some(x) = pending.pop() else:
                     break
                 self.work += 1
                 p := self.parent(x)
-                if p >= b.len():
-                    continue
-                self.sub[x] = self.sub[p]
-                body := b.tags[x] == BLOCK && b.tags[p] == LOOP && b.a[p] == word(x)
-                self.loop_of[x] = if body: word(p) else: self.loop_of[p]
+                if p < n:
+                    self.sub[x] = self.sub[p]
+                    self.loop_of[x] = self.around(b, x, p)
+
+    # The loop whose body holds `x`, from its parent `p`, which has its own.
+    @inline
+    fn around(&self, b: &Body, x: usize, p: usize) -> u32:
+        body := b.tags[p] == LOOP && b.a[p] == word(x) && b.tags[x] == BLOCK
+        if body: word(p) else: self.loop_of[p]
 
 ## A compressed row table of `n` rows from `(row, value)` pairs, by a
 ## counting sort: row `r`'s values are `out[at[r]..at[r + 1]]`, in pair
@@ -363,14 +390,17 @@ impl Topology:
 pub fn csr(n: usize, pairs: &List[(u32, u32)]) -> (List[u32], List[u32]):
     let mut at: List[u32] = List::filled(n + 1, 0)
     for (r, _) in pairs:
-        at[usize(r) + 1] += 1
+        at[usize(r)] += 1
+    # Each row's end, which its pairs, last first, move to its start.
     for k in 0..n:
         at[k + 1] += at[k]
-    let mut fill = at.clone()
     let mut out: List[u32] = List::filled(pairs.len(), 0)
-    for (r, v) in pairs:
-        out[usize(fill[usize(r)])] = v
-        fill[usize(r)] += 1
+    let i = pairs.len()
+    while i > 0:
+        i -= 1
+        let (r, v) = pairs[i]
+        at[usize(r)] -= 1
+        out[usize(at[usize(r)])] = v
     (at, out)
 
 # Owners precede their blocks, as lowering that appends a block makes

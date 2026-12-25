@@ -1,12 +1,12 @@
 ## Declaration-fact folds using the same source proof as collection's
-## argument-context specialization: a port of `hd_opt::fact_specialize`. Fact
-## values still evaluate normally.
+## argument-context specialization. Fact values still evaluate normally.
 ##
 ## Cost: one scan for lookups; a body with one takes the origin walk, a use
 ## count and one more scan. The constants a body gains are bounded by its own
 ## row count, so repeated reads of a wide record can't multiply its width.
 use std.collections.Set
 
+use pkg.opt.builds.optimizes
 use pkg.hash.xxh3.Hash128
 use pkg.inline.calls.{Site, inline_sites, plain_call}
 use pkg.mono.keys.Canons
@@ -111,7 +111,7 @@ pub fn specialize_calls[S < Sources](
     b: &mut Body,
     hash: Hash128,
 ) -> Hash128:
-    if !cx.env.release():
+    if !(optimizes() && cx.env.release()):
         return hash
     let lookup = false
     let emptiness = false
@@ -130,7 +130,7 @@ pub fn specialize_calls[S < Sources](
     prepare_sources(
         &mut origins,
         pool,
-        &*facts.paths,
+        facts.paths,
         &mut facts.canons,
         &facts.factory_shape,
         &mut sources,

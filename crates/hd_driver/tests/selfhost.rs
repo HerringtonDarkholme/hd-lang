@@ -9,9 +9,10 @@
 //! reference with it.
 //!
 //! A stage whose Rust is gone has the bootstrap check that stays: the
-//! syntax stage's reference is the one that the last release built from
-//! the same sources, embedded in this test (`hd_stages`), whose columns
-//! `hd_testkit::stages::whole_view` renders. The stage here is built by this
+//! reference of the syntax and resolve stages is the one that the last
+//! release built from the same sources, embedded in this test
+//! (`hd_stages`), whose columns `hd_testkit::stages::whole_view` and the
+//! driver's `resolve_trace` render. The stage here is built by this
 //! checkout's `hd`, so a difference is one between the two compilers.
 //!
 //! ```sh
@@ -31,7 +32,7 @@
 //! `HD_SELFHOST_STAGE=resolve` runs that stage alone.
 //! `HD_SELFHOST_KEEP=1` keeps the inputs of the files that passed too, to
 //! run a port on them without this test.
-//! `HD_SELFHOST_VIEWS=1` also writes the Rust views of each resolve bundle
+//! `HD_SELFHOST_VIEWS=1` also writes the reference views of each resolve bundle
 //! beside it, as the stage's own `--batch` output, so a port iterates on
 //! `host/run.ts STAGE.wasm --batch N.bundle` without this test.
 //! `HD_SELFHOST_CHECKED=1` builds the stages in checked mode, where a count
@@ -59,12 +60,11 @@
 //! and never fails, so the port's progress is a number at every commit.
 //!
 //! The check stage reads what resolve writes, not source: for each corpus
-//! file the Rust stages build, the unit interface blobs of its package,
+//! file the compiler builds, the unit interface blobs of its package,
 //! and once the blobs of every std unit (`interface_inputs`). Its `types`
 //! view reads each blob's entry-local tables into the self-hosted type
 //! pool and writes them back, and the Rust tables must write back to the
-//! same bytes too. Until the self-hosted resolve stage writes the blobs,
-//! the Rust builds do (#3384).
+//! same bytes too.
 //!
 //! The port must also build with its stage0 compiler, the released `hd`
 //! that `selfhost/STAGE0` pins (version and release checksums). With
@@ -106,17 +106,15 @@ struct Stage {
 enum Input {
     /// A corpus file's bytes.
     Source,
-    /// The unit interface blobs the Rust stages write for a corpus file
-    /// ([`interface_inputs`]): the check stage's input until the
-    /// self-hosted resolve stage writes them (#3384).
+    /// The unit interface blobs of a corpus file ([`interface_inputs`]).
     Interfaces,
     /// What a fixture link of a batch of corpus files laid out, with
     /// what it read of the program ([`link_inputs`]), on each target.
     Links,
     /// The unit bundles of a corpus file built as a program
     /// ([`program_inputs`]): each unit's modules and the world's answers
-    /// to its resolution, which the Rust driver writes down, with the Rust
-    /// stage's view of them.
+    /// to its resolution, which the driver writes down, with the views of
+    /// what the embedded front stage gave.
     Programs,
     /// A program input's bundle with each body the Rust checker made of
     /// it ([`body_inputs`]): the checker's input and its reference.
@@ -139,7 +137,7 @@ const STAGES: &[Stage] = &[
     Stage {
         name: "resolve",
         entry: "bin.resolve",
-        views: &["scope", "items", "iface", "diags", "held", "module"],
+        views: &["iface", "held", "module"],
         input: Input::Programs,
     },
     Stage {
@@ -1218,7 +1216,7 @@ fn rust_view(view: &str, text: &str) -> Option<String> {
 
 /// The check stage's inputs, one bundle file each under the scratch
 /// directory: for each corpus file outside `lib/std/`, the interface blob
-/// of its module (`hd_resolve::encode_items`) from a `Goal::Analyze` build
+/// of its module (`hd_iface::encode_items`) from a `Goal::Analyze` build
 /// of an `app` package that holds [`BATCH`] corpus files, each as its own
 /// module `f<k>.hd`; and when the corpus holds `lib/std/` files, one
 /// bundle per std unit, from an analyze build of std itself as the root
@@ -1477,7 +1475,7 @@ enum Linked {
 const PANICKED: &str = "compiler panic";
 
 /// Whether `text` has a `use` of a runtime module, `std.rt` or one under
-/// it, as `hd_resolve::known::runtime_module` names them.
+/// it, as `hd_iface::known::runtime_module` names them.
 fn uses_runtime_module(text: &str) -> bool {
     (text.lines())
         .filter_map(|line| line.trim_start().strip_prefix("use std.rt"))
@@ -1571,7 +1569,7 @@ fn route_bodies(input: impl Fn(&str) -> Option<usize>) -> BTreeMap<usize, Vec<Re
 }
 
 /// The resolve stage's inputs, one bundle file each under the scratch
-/// directory, with the Rust stage's views of them: for each corpus file
+/// directory, with the views of what the front stage gave of them: for each corpus file
 /// outside `lib/std/`, the units of a traced interface-only build
 /// ([`hd_driver::Packages::resolve_trace`]) of an `app` package that
 /// holds [`BATCH`] corpus files, each as its own module `f<k>.hd`; first,
@@ -1584,7 +1582,7 @@ fn route_bodies(input: impl Fn(&str) -> Option<usize>) -> BTreeMap<usize, Vec<Re
 /// check inputs, d9ea9ec8fb). Then one write of each bundle.
 ///
 /// [`Reuse`]: hd_driver::Reuse
-fn program_inputs(root: &Path, files: &[String]) -> (Vec<(String, PathBuf)>, Vec<[String; 6]>) {
+fn program_inputs(root: &Path, files: &[String]) -> (Vec<(String, PathBuf)>, Vec<[String; 3]>) {
     let dir = scratch(root).join("selfhost-resolve");
     std::fs::create_dir_all(&dir).expect("the resolve input directory");
     let store = hd_cache::MemoryStore::default();
@@ -1606,20 +1604,10 @@ fn program_inputs(root: &Path, files: &[String]) -> (Vec<(String, PathBuf)>, Vec
     let keep_views = std::env::var_os("HD_SELFHOST_VIEWS").is_some();
     let write = |name: String, file: &str, units: &[hd_driver::ResolveTrace]| {
         let mut bundle = Vec::new();
-        let [
-            mut scope,
-            mut items,
-            mut iface,
-            mut diags,
-            mut held,
-            mut module,
-        ] = [const { String::new() }; 6];
+        let [mut iface, mut held, mut module] = [const { String::new() }; 3];
         for unit in units {
             bundle.extend_from_slice(&unit.bundle);
-            scope.push_str(&unit.scope);
-            items.push_str(&unit.items);
             iface.push_str(&unit.iface);
-            diags.push_str(&unit.diags);
             held.push_str(&unit.held);
             module.push_str(&unit.module);
         }
@@ -1627,19 +1615,12 @@ fn program_inputs(root: &Path, files: &[String]) -> (Vec<(String, PathBuf)>, Vec
         std::fs::write(&path, &bundle).expect("write a resolve input");
         if keep_views {
             let mut views = String::new();
-            for (view, text) in [
-                ("scope", &scope),
-                ("items", &items),
-                ("iface", &iface),
-                ("diags", &diags),
-                ("held", &held),
-                ("module", &module),
-            ] {
+            for (view, text) in [("iface", &iface), ("held", &held), ("module", &module)] {
                 let _ = write!(views, "{view} ok {}\n{text}", text.len());
             }
-            std::fs::write(path.with_extension("views"), views).expect("write the Rust views");
+            std::fs::write(path.with_extension("views"), views).expect("write the views");
         }
-        ((name, path), [scope, items, iface, diags, held, module])
+        ((name, path), [iface, held, module])
     };
     let own: Vec<(usize, &String)> = files
         .iter()
@@ -1870,8 +1851,8 @@ fn tir_read(bytes: &[u8], out: &mut String) {
         hd_tir::wire::tir_hash(bytes).0,
         hd_tir::wire::content_hash(bytes).0
     );
-    let known = hd_resolve::KnownItems::new(&paths);
-    let names = hd_resolve::Names {
+    let known = hd_iface::KnownItems::new(&paths);
+    let names = hd_iface::Names {
         pool: &pool,
         paths: &paths,
         syms: &syms,
@@ -1929,7 +1910,7 @@ fn tir_finish(input: &[u8], finished: &[u8], out: &mut String) {
         .collect();
     let transfers = (0..r.count()).map(|_| r.u32()).collect();
     place(&mut b, &sites, &rows, &transfers).expect("the loans the checker placed");
-    hd_tir::ir::root_places(&mut b, None, &mut hd_tir::ir::RootTables::default());
+    hd_tir::ir::root_places(&mut b, &mut hd_tir::ir::RootTables::default());
     let same = hd_tir::wire::write_body(&b, &pool, &paths, &syms).is_ok_and(|w| w == finished);
     let _ = writeln!(out, "finish {}", if same { "identical" } else { "differs" });
     let mut findings = |b: &hd_tir::Body| {
@@ -2376,7 +2357,9 @@ impl NodeOutput<'_> {
         );
         self.rest = later;
         // cost: one Node process per `ARG_BYTES` of input paths.
-        let mut command = hd_testkit::node::command();
+        // It has the stack that `hd` gives a stage on Node.
+        let node = hd_testkit::node::binary();
+        let mut command = hd_stages::node::command(node.as_os_str());
         if let Some(dir) = self.dir {
             command.current_dir(dir);
         }

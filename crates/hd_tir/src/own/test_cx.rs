@@ -89,21 +89,3 @@ macro_rules! own_cx {
     };
 }
 pub(crate) use own_cx;
-
-/// [`super::run`] over a test body built with unmarked reads, as the
-/// checker would mark it were every value a copy: each `use` read is a
-/// `copy`, and one through a pointer a `move` (`module.rt.ptr.read`).
-pub(crate) fn run(
-    b: &mut crate::ir::Body,
-    cx: &dyn super::OwnCx,
-    scratch: &mut super::OwnScratch,
-) -> Result<(), String> {
-    use crate::ir::{ReadMode, Tag};
-    for i in 0..b.len() {
-        if b.tags[i] == Tag::Read && b.data[i][1] == ReadMode::Use as u32 {
-            let ptr = b.ptr_target(i).is_some();
-            b.data[i][1] = if ptr { ReadMode::Move } else { ReadMode::Copy } as u32;
-        }
-    }
-    super::run(b, cx, scratch)
-}

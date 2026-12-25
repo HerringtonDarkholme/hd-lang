@@ -44,7 +44,7 @@ mod type_depth;
 /// (`ProgramEnv::local_scopes`).
 type LocalScopes = Arc<Vec<Vec<(u32, u32)>>>;
 
-pub use instance::{close_body, instantiate, settled, substitute_body};
+pub use instance::{instantiate, settled};
 pub use type_depth::type_argument_depth;
 
 pub use crate::layout::Sub;
@@ -243,7 +243,7 @@ pub trait ProgramEnv: LayoutEnv {
     fn intrinsic(&self, def: DefId) -> Option<String>;
     /// Whether intrinsic `key` lowers to a host operation whose arguments
     /// leave hd and whose result (a `Suspend[T]`'s `T`) enters it through
-    /// their boundary codecs (`hd_resolve::intrinsics::crosses_host`).
+    /// their boundary codecs (`hd_iface::intrinsics::crosses_host`).
     fn host_intrinsic(&self, _key: &str) -> bool {
         false
     }
@@ -376,9 +376,6 @@ pub trait ProgramEnv: LayoutEnv {
     /// Only the optimized pipeline's release summaries set one
     /// (`crates/hd_opt/DESIGN.md` §9).
     fn lends(&self, _item: DefId, _args: TyList) -> u64;
-    /// The checked body forwards only this parameter to its result. A
-    /// structural fact, independent of ownership-summary processing order.
-    fn pass_through_parameter(&self, item: DefId) -> Option<u8>;
     /// That pass-through's concrete layout can support a borrowed result:
     /// count-bearing Copy data with no Drop and a materialized body.
     /// This fact alone does not change a call's result convention.
@@ -3327,7 +3324,7 @@ impl Cx<'_> {
                     current.parents.push(id);
                     stack.push(current);
                 } else {
-                    // ruled out: a cycle, by `trait.super.acyclic` in hd_resolve.
+                    // ruled out: a cycle, by `trait.super.acyclic` in hd_iface.
                     let supers = dyn_graph::direct_supers(self.pool, self.env, def, args, from);
                     stack.push(current);
                     stack.push(Frame {
@@ -3595,7 +3592,7 @@ impl Cx<'_> {
     /// stack and memoized per trait in `memo`.
     fn slot_layout(&self, root: DefId, memo: &mut HashMap<DefId, Hash128>) -> Hash128 {
         let (pool, env) = (self.pool, self.env);
-        // ruled out: a cycle, by `trait.super.acyclic` in hd_resolve.
+        // ruled out: a cycle, by `trait.super.acyclic` in hd_iface.
         let supers = |d: DefId| {
             let supers = (env.decls().supertraits(d).iter())
                 // ruled out: a non-trait supertype. Resolver::supers_of

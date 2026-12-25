@@ -178,17 +178,6 @@ impl DataAddr {
             offset: at,
         }
     }
-    /// Whether the address is not 0 wherever the layout puts its symbol:
-    /// static data starts at `STATIC_BASE` and stays below [`PENDING`],
-    /// so an offset below [`PENDING`] into it cannot wrap to 0.
-    #[must_use]
-    pub const fn nonzero(self) -> bool {
-        if self.data.0 == DataId::ABS.0 {
-            self.offset != 0
-        } else {
-            self.offset < PENDING
-        }
-    }
 }
 
 /// An `i32` word of a constant: a number, or a static address that the
@@ -379,18 +368,6 @@ pub struct Import {
     pub name: String,
     pub params: Vec<Val>,
     pub results: Vec<Val>,
-}
-
-impl Import {
-    #[must_use]
-    pub fn new(module: &str, name: &str, params: &[Val], results: &[Val]) -> Self {
-        Import {
-            module: module.to_owned(),
-            name: name.to_owned(),
-            params: params.to_vec(),
-            results: results.to_vec(),
-        }
-    }
 }
 
 pub use hd_layout::Val;

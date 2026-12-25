@@ -1,0 +1,12 @@
+pub struct Name:
+    first: string
+    last: string
+
+pub struct User:
+    name: Name
+
+pub fn parts(left: &User, right: &User) -> (&'right.name.first string, &'left.name.last string):
+    (&right.name.first, &left.name.last)
+
+pub fn tuple(entry: &(i32, User)) -> &'entry._1.name.first string:
+    &entry._1.name.first

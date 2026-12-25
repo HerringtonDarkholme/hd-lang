@@ -179,9 +179,14 @@ mod tests {
         for (width, depth) in [(1, 1), (1000, 1), (1, 20), (1000, 20)] {
             let (body, _) = body(width, depth, 0)?;
             let cx = Cx(Cell::new(false));
+            let writes = |effects: &WriteEffects<'_>| {
+                (effects.equation_in(&cx, &[], &[]))
+                    .evaluate(|callee| cx.call_writes(callee))
+                    .any()
+            };
             let (effects, work) = crate::ir::flow::work::measure(|| {
                 let effects = WriteEffects::new(&body);
-                assert!(!effects.writes(&cx));
+                assert!(!writes(&effects));
                 effects
             });
             assert!(
@@ -190,7 +195,7 @@ mod tests {
             );
             cx.0.set(true);
             assert!(
-                effects.writes(&cx),
+                writes(&effects),
                 "cached index must not freeze callee effects"
             );
         }

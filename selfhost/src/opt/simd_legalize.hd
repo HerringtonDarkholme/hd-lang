@@ -1,0 +1,755 @@
+## The Wasm table's semantic legalization of every `std.simd` vector
+## operation of an instance body, as plain TIR, after which a backend maps
+## each operation to a fixed sequence and decides nothing.
+##
+## The register form is one 16-byte piece per 16 bytes of the vector, or
+## one piece whose lanes past a narrower vector's are dead. A piecewise
+## operation, whose result piece `k` reads only operand piece `k`, is legal
+## at any width. A cross-lane operation on more than one piece, or one that
+## would read a dead lane, becomes piece operations here (LLVM's
+## `LegalizeVectorTypes`, split and widen; Cranelift's lowering of the same
+## operations for its 128-bit targets; Binaryen's SIMD128 operations as the
+## legal set).
+##
+## Cost: a body with no vector instruction pays one scan of its tags. Else,
+## per operation, O(pieces) instructions, O(pieces^2) for `swizzle_dyn`, at
+## most 32 pieces (`Simd[u64, 64]`), and one splice of the body.
+use std.ops.Fn
+use pkg.tir.body.{Body, PROJ_FIELD, READ_COPY, ROOT_VALUE, is_const, word}
+use pkg.tir.splice.{Edits, Insert, edits, push_record}
+use pkg.tir.tag.{
+    NEW_STRUCT,
+    NEW_TUPLE,
+    P_ADD,
+    P_BIT_AND,
+    P_BIT_OR,
+    P_BIT_XOR,
+    P_CONV,
+    P_DIV,
+    P_EQ,
+    P_GE,
+    P_GT,
+    P_LE,
+    P_LT,
+    P_MAX,
+    P_MIN,
+    P_MUL,
+    P_NE,
+    P_NEG,
+    P_NOT,
+    P_SAT_ADD,
+    P_SAT_SUB,
+    P_SELECT,
+    P_SHL,
+    P_SHR,
+    P_SUB,
+    PRIM,
+    READ,
+    V_ALL,
+    V_ANY,
+    V_BITCAST,
+    V_CONST,
+    V_COUNT,
+    V_FIRST_SET,
+    V_INTERLEAVE,
+    V_JOIN,
+    V_LANE,
+    V_LOOKUP16,
+    V_PIECE,
+    V_REDUCE_MAX,
+    V_REDUCE_MIN,
+    V_REDUCE_SUM,
+    V_REVERSE,
+    V_SET_LANES,
+    V_SPLAT,
+    V_SWIZZLE_DYN,
+    V_TO_BITMASK,
+    V_WITH_LANE,
+    VECTOR,
+}
+use pkg.tir.topo.topology
+use pkg.types.intern.NONE
+use pkg.types.vectors.{VectorShape, vector_shape}
+use pkg.types.pool.{ConstValue, F32, F64, I16, I32, I64, I8, Pool, TyData, U16, U32, U64, U8, USIZE}
+
+let ALL_ONES: u64 = 0xFFFF_FFFF_FFFF_FFFF
+
+## The declarations of `std.simd`'s two vector types.
+pub struct Vectors:
+    pub simd: u32
+    pub mask: u32
+
+## Why a body was refused: the instruction, when one operation's own types
+## are at fault, or the vector type, when it has no lanes to legalize.
+@derive(Debug)
+pub struct Refused:
+    pub what: string
+    pub at: usize? = .None
+    pub ty: u32 = NONE
+
+fn refused[T](what: string) -> Result[T, Refused]:
+    .Err(Refused { what })
+
+## Whether instruction `i` of `b` is a vector operation at concrete types: a
+## `Vector`, or a `Prim` on a `std.simd` vector. A generic body's owned form
+## only summarizes it; its instances are legalized.
+pub fn vector_at(b: &Body, pool: &Pool, vectors: Vectors, i: usize) -> bool:
+    tag := b.tags[i]
+    if tag != VECTOR && tag != PRIM:
+        return false
+    # The first operand, without a copy of the record.
+    r := b.b[i]
+    first := if b.record_len(r) == 0: NONE else: b.extra[usize(r) + 1]
+    t := if first == NONE || is_const(first): b.ty[i] else: b.ty[usize(first)]
+    vector := match pool.get(t):
+        .Adt(.Declared(d), _) => tag == VECTOR || d == vectors.simd || d == vectors.mask
+        _ => tag == VECTOR
+    vector && !pool.has_param(t) && !pool.has_param(b.ty[i])
+
+## Legalizes `b`'s vector operations for Wasm SIMD128: the count of the
+## instructions it added.
+pub fn simd_legalize(b: &mut Body, pool: &mut Pool, vectors: Vectors) -> Result[usize, Refused]:
+    n := b.len()
+    let mut ops: List[usize] = []
+    for i in 0..n:
+        if vector_at(b, &*pool, vectors, i):
+            ops.push(i)
+    if ops.is_empty():
+        return .Ok(0)
+    topo := topology(b)
+    let mut lz = Lz { b, pool, vectors, ins: edits(), old: word(n) }
+    for i in &ops:
+        lz.blk = topo.blk[*i]
+        lz.pos = topo.pos[*i]
+        lz.syn = lz.b.syn[*i]
+        args := lz.b.record(lz.b.b[*i])
+        if lz.b.tags[*i] == PRIM:
+            lz.prim_one(*i, &args)?
+        else:
+            lz.vector_one(*i, &args)?
+    made := lz.ins
+    count := made.inserts.len()
+    if count > 0:
+        match made.apply(b, &topo):
+            .Ok(_) => pass
+            .Err(what) => return refused(what)
+    .Ok(count)
+
+# The insertions before one instruction, after all those before it.
+struct Lz['a]:
+    b: &'a mut Body
+    pool: &'a mut Pool
+    vectors: Vectors
+    ins: Edits
+    old: u32
+    blk: u32 = 0
+    pos: u32 = 0
+    syn: u32 = 0
+
+fn is_float(lane: u8) -> bool:
+    lane == F32 || lane == F64
+
+# The bits of an integer lane, 0 for a float.
+fn int_bits(s: &VectorShape) -> u32:
+    if is_float(s.lane): 0 else: s.lane_bytes() * 8
+
+# The least and the greatest value of an integer lane below 32 bits, as the
+# bits of an `i32`'s sign extension to 64.
+fn int_bounds(s: &VectorShape) -> (u64, u64):
+    bits := s.lane_bytes() * 8
+    if s.lane == I8 || s.lane == I16:
+        top := u64(1) << (bits - 1)
+        (u64(0).wrapping_sub(top), top - 1)
+    else:
+        (0, (u64(1) << bits) - 1)
+
+fn ones(set: bool) -> u64:
+    if set: ALL_ONES else: 0
+
+fn log2(size: u32) -> u64:
+    match size:
+        1 => 0
+        2 => 1
+        4 => 2
+        _ => 3
+
+# How two pieces become one ([`Lz.combine`]).
+enum How:
+    Op(op: u32)
+    MinMax(max: bool)
+
+impl['a] Lz['a]:
+    # One `Vector` instruction.
+    fn vector_one(&mut self, i: usize, args: &List[u32]) -> Result[void, Refused]:
+        op := self.b.a[i]
+        t := self.b.ty[i]
+        let .Some(x) = args.first() else:
+            return .Ok(())
+        at := self.ty_of(x)
+        y := args.get(1).unwrap_or(NONE)
+        if op == V_BITCAST:
+            if self.bytes(at)? != self.bytes(t)?:
+                what := "a `bitcast` keeps the vector's size, but this one changes it"
+                return .Err(Refused { what, at: .Some(i) })
+        else if op == V_SWIZZLE_DYN:
+            if y == NONE:
+                return refused("a vector operand")
+            return self.swizzle(i, x, y)
+        else if op == V_REVERSE:
+            if self.shape(at)?.pieces()._0 == 1:
+                return .Ok(())
+            ps := self.pieces(x, at)?
+            pt := self.piece_ty(at)?
+            let mut out: List[u32] = []
+            for k in 0..ps.len():
+                out.push(self.vop(V_REVERSE, &[ps[ps.len() - 1 - k]], pt))
+            _ := self.join(&out, t)?
+            self.settle(i)
+        else if op == V_INTERLEAVE:
+            if self.shape(at)?.pieces()._0 == 1:
+                return .Ok(())
+            if y == NONE:
+                return refused("a vector operand")
+            return self.interleave(i, x, y)
+        else if op == V_REDUCE_SUM || op == V_REDUCE_MIN || op == V_REDUCE_MAX:
+            return self.reduce(i, x, op)
+        else if op == V_ANY || op == V_ALL:
+            if self.single_full(at)?:
+                return .Ok(())
+            s := self.shape(at)?
+            pt := self.piece_ty(at)?
+            all := op == V_ALL
+            ps := self.pieces(x, at)?
+            let how: How = .Op(if all: P_BIT_AND else: P_BIT_OR)
+            let mut acc = self.tree(ps, &how, pt)
+            if s.lanes < s.pieces()._1:
+                # Dead lanes false for `any`, true for `all`.
+                fix := self.lanes(pt, fn(l: u32) -> u64: ones((l < s.lanes) != all))
+                acc = self.prim(if all: P_BIT_OR else: P_BIT_AND, &[acc, fix], pt)
+            _ := self.vop(op, &[acc], t)
+            self.settle(i)
+        else if op == V_TO_BITMASK:
+            if !self.single_full(at)?:
+                _ := self.bits(x)?
+                self.settle(i)
+        else if op == V_COUNT || op == V_FIRST_SET:
+            # On Wasm both read the bitmask (`popcnt`, `ctz`).
+            bits := self.bits(x)?
+            _ := self.vop(op, &[bits], t)
+            self.settle(i)
+        else if op == V_SET_LANES:
+            # `MaskLanes { bits: self.to_bitmask(), shift: 0 }`.
+            bits := self.bits(x)?
+            zero := self.konst(U32, 0)
+            rec := push_record(self.b, &[bits, zero])
+            _ := self.put(NEW_STRUCT, NONE, rec, t)
+            self.settle(i)
+        .Ok(())
+
+    # `swizzle_dyn`: piece `j` of the result is the `or` over source pieces
+    # `s` of the byte swizzle of piece `s` by the indices of piece `j` less
+    # `s * K`, each index past the piece's live lanes raised past 15 (`gt_u`,
+    # `or`) and, for wider lanes, made byte indices: spread to the lane's
+    # bytes (a constant byte shuffle), times the lane size, plus `0, 1, ...`.
+    # `P * P` byte swizzles.
+    fn swizzle(&mut self, i: usize, v: u32, idx: u32) -> Result[void, Refused]:
+        t := self.b.ty[i]
+        s := self.shape(t)?
+        let (p, k) = s.pieces()
+        size := s.lane_bytes()
+        live := if s.lanes < k: s.lanes else: k
+        if size == 1 && p == 1 && live == 16:
+            return .Ok(())
+        bt := self.vec_ty(self.vectors.simd, U8, 16)
+        mbt := self.vec_ty(self.vectors.mask, U8, 16)
+        let mut srcs: List[u32] = []
+        for x in &self.pieces(v, t)?:
+            srcs.push(self.vop(V_BITCAST, &[*x], bt))
+        ix := self.pieces(idx, self.ty_of(idx))?
+        pt := self.piece_ty(t)?
+        let mut out: List[u32] = []
+        for j in 0..p:
+            off := j * k % 16
+            let mut spread = ix[usize(j * k / 16)]
+            if size > 1:
+                pat := self.lanes(bt, fn(l: u32) -> u64: u64(off + l / size))
+                spread = self.vop(V_LOOKUP16, &[spread, pat], bt)
+            let mut acc = NONE
+            for from in 0..srcs.len():
+                base := word(from) * k
+                let mut rel = spread
+                if base > 0:
+                    c := self.lanes(bt, fn(_l: u32) -> u64: u64(base))
+                    rel = self.prim(P_SUB, &[spread, c], bt)
+                if size > 1 || live < 16:
+                    last := self.lanes(bt, fn(_l: u32) -> u64: u64(live - 1))
+                    over := self.prim(P_GT, &[rel, last], mbt)
+                    past := self.vop(V_BITCAST, &[over], bt)
+                    rel = self.prim(P_BIT_OR, &[rel, past], bt)
+                if size > 1:
+                    shift := self.konst(U32, log2(size))
+                    scaled := self.prim(P_SHL, &[rel, shift], bt)
+                    within := self.lanes(bt, fn(l: u32) -> u64: u64(l % size))
+                    rel = self.prim(P_ADD, &[scaled, within], bt)
+                got := self.vop(V_LOOKUP16, &[srcs[from], rel], bt)
+                acc = if acc == NONE: got else: self.prim(P_BIT_OR, &[acc, got], bt)
+            if acc == NONE:
+                return refused("a vector of no pieces")
+            out.push(self.vop(V_BITCAST, &[acc], pt))
+        _ := self.join(&out, t)?
+        self.settle(i)
+        .Ok(())
+
+    # `interleave` of `P` pieces each: output piece `q` of the `2P` is the
+    # low (`q` even) or high half's zip of input pieces `q / 2`.
+    fn interleave(&mut self, i: usize, x: u32, y: u32) -> Result[void, Refused]:
+        t := self.ty_of(x)
+        pt := self.piece_ty(t)?
+        xs := self.pieces(x, t)?
+        ys := self.pieces(y, t)?
+        two := self.pool.list(&[pt, pt])
+        pair := self.pool.intern_ty(&.Adt(.Product(false), two))
+        let mut out: List[u32] = []
+        for k in 0..xs.len():
+            z := self.vop(V_INTERLEAVE, &[xs[k], ys[k]], pair)
+            for half in u32(0)..2:
+                rec := push_record(self.b, &[ROOT_VALUE, z, PROJ_FIELD | half])
+                out.push(self.put(READ, rec, READ_COPY, pt))
+        high := out.split_off(out.len() / 2)
+        lo := self.join(&out, t)?
+        hi := self.join(&high, t)?
+        rec := push_record(self.b, &[lo, hi])
+        _ := self.put(NEW_TUPLE, NONE, rec, self.b.ty[i])
+        self.settle(i)
+        .Ok(())
+
+    # A reduction as the halves tree (`std-simd.reduce`): whole pieces first,
+    # then the upper half of the live lanes onto the lower, by a byte
+    # shuffle; lane 0 is the result.
+    fn reduce(&mut self, i: usize, v: u32, op: u32) -> Result[void, Refused]:
+        t := self.ty_of(v)
+        s := self.shape(t)?
+        pt := self.piece_ty(t)?
+        ps := self.pieces(v, t)?
+        let how: How = if op == V_REDUCE_SUM: .Op(P_ADD) else: .MinMax(op == V_REDUCE_MAX)
+        let mut acc = self.tree(ps, &how, pt)
+        bt := self.vec_ty(self.vectors.simd, U8, 16)
+        size := s.lane_bytes()
+        per := s.pieces()._1
+        let mut half = (if s.lanes < per: s.lanes else: per) / 2
+        while half > 0:
+            from := half * size
+            raw := self.vop(V_BITCAST, &[acc], bt)
+            pat := self.lanes(bt, fn(l: u32) -> u64: u64(l + from))
+            low := self.vop(V_LOOKUP16, &[raw, pat], bt)
+            moved := self.vop(V_BITCAST, &[low], pt)
+            acc = self.combine(&how, acc, moved, pt)
+            half /= 2
+        zero := self.konst(USIZE, 0)
+        _ := self.vop(V_LANE, &[acc, zero], self.b.ty[i])
+        self.settle(i)
+        .Ok(())
+
+    fn combine(&mut self, how: &How, x: u32, y: u32, t: u32) -> u32:
+        match how:
+            .Op(op) => self.prim(op, &[x, y], t)
+            .MinMax(max) => self.min_max(x, y, t, max)
+
+    # The halves tree over `ps`: `j` with `j + len / 2`, until one.
+    fn tree(&mut self, mut ps: List[u32], how: &How, t: u32) -> u32:
+        while ps.len() > 1:
+            h := ps.len() / 2
+            for j in 0..h:
+                ps[j] = self.combine(how, ps[j], ps[j + h], t)
+            ps.truncate(h)
+        ps[0]
+
+    # Lane-wise `min` (`max`) of vectors of type `t`: SIMD128's below 64
+    # bits, else a compare and a select; floats by `float_min_max`.
+    fn min_max(&mut self, x: u32, y: u32, t: u32, max: bool) -> u32:
+        match self.shape(t):
+            .Ok(s) =>
+                if is_float(s.lane):
+                    return self.float_min_max(x, y, t, max)
+                if s.lane_bytes() < 8:
+                    return self.prim(if max: P_MAX else: P_MIN, &[x, y], t)
+            .Err(_) => pass
+        m := self.compare(if max: P_GT else: P_LT, x, y, t)
+        self.prim(P_SELECT, &[m, x, y], t)
+
+    # The lane-wise compare `op` of `x` and `y` of type `t`, as its mask.
+    # Wasm has no unsigned 64-bit compare: both sides flip their sign bits
+    # and compare signed.
+    fn compare(&mut self, op: u32, x: u32, y: u32, t: u32) -> u32:
+        mt := self.retag(t, self.vectors.mask)
+        let (wide, n) = match self.shape(t):
+            .Ok(s) => (s.lane == U64, s.lanes)
+            .Err(_) => (false, u32(2))
+        if !wide || op == P_EQ || op == P_NE:
+            return self.prim(op, &[x, y], mt)
+        st := self.vec_ty(self.vectors.simd, I64, n)
+        sign := self.lanes(st, fn(_l: u32) -> u64: u64(1) << 63)
+        let mut flipped: List[u32] = []
+        for v in &[x, y]:
+            raw := self.vop(V_BITCAST, &[*v], st)
+            flipped.push(self.prim(P_BIT_XOR, &[raw, sign], st))
+        smt := self.retag(st, self.vectors.mask)
+        m := self.prim(op, &flipped, smt)
+        self.vop(V_BITCAST, &[m], mt)
+
+    # A lane-wise `Prim`: SIMD128's own instruction, or the Wasm table's
+    # sequence for an 8-bit multiply, a 64-bit unsigned compare, minimum or
+    # maximum, a 32 or 64-bit saturating `+` or `-`, integer division, which
+    # Wasm has no vector form of, a float minimum or maximum, and a cast with
+    # a float side. Float `+ - * /`, unary `-` and the compares are SIMD128's:
+    # IEEE 754, one rounding, no fusing, subnormals kept.
+    fn prim_one(&mut self, i: usize, args: &List[u32]) -> Result[void, Refused]:
+        op := self.b.a[i]
+        t := self.b.ty[i]
+        let .Some(x) = args.first() else:
+            return refused("a vector operand")
+        y := args.get(1).unwrap_or(NONE)
+        at := self.ty_of(x)
+        s := self.shape(at)?
+        size := s.lane_bytes()
+        float := is_float(s.lane)
+        minimum := op == P_MIN || op == P_MAX
+        if op == P_CONV && (float || is_float(self.shape(t)?.lane)):
+            _ := self.convert(x, &s, t)?
+        else if minimum && float:
+            _ := self.float_min_max(x, y, t, op == P_MAX)
+        else if op == P_DIV:
+            if float:
+                return .Ok(())
+            _ := self.divide(x, y, t, &s)
+        else if op == P_MUL && size == 1:
+            _ := self.mul8(x, y, t)?
+        else if (op == P_LT || op == P_LE || op == P_GT || op == P_GE) && s.lane == U64:
+            _ := self.compare(op, x, y, at)
+        else if minimum && size == 8:
+            _ := self.min_max(x, y, t, op == P_MAX)
+        else if (op == P_SAT_ADD || op == P_SAT_SUB) && size >= 4:
+            _ := self.saturate(x, y, t, &s, op == P_SAT_ADD)
+        else:
+            return .Ok(())
+        self.settle(i)
+        .Ok(())
+
+    # A 32 or 64-bit saturating `+` (`add`) or `-`.
+    fn saturate(&mut self, x: u32, y: u32, t: u32, s: &VectorShape, add: bool) -> u32:
+        bits := s.lane_bytes() * 8
+        plain := self.prim(if add: P_ADD else: P_SUB, &[x, y], t)
+        if s.lane == I32 || s.lane == I64:
+            # Overflow where the result's sign differs from both inputs'
+            # (`+`), or from `x`'s and `x ^ y`'s (`-`); it saturates to `MIN`
+            # or `MAX` by `x`'s sign.
+            p := self.prim(P_BIT_XOR, &[if add: y else: x, plain], t)
+            q := self.prim(P_BIT_XOR, &[x, if add: plain else: y], t)
+            both := self.prim(P_BIT_AND, &[p, q], t)
+            top := self.konst(U32, u64(bits - 1))
+            over := self.prim(P_SHR, &[both, top], t)
+            sign := self.prim(P_SHR, &[x, top], t)
+            most := self.lanes(t, fn(_l: u32) -> u64: ALL_ONES >> (65 - bits))
+            bound := self.prim(P_BIT_XOR, &[sign, most], t)
+            mt := self.retag(t, self.vectors.mask)
+            m := self.vop(V_BITCAST, &[over], mt)
+            return self.prim(P_SELECT, &[m, bound, plain], t)
+        # A sum below `x` wrapped past the maximum; a difference is below
+        # zero when `x < y`.
+        m := if add: self.compare(P_LT, plain, x, t) else: self.compare(P_LT, x, y, t)
+        bound := self.lanes(t, fn(_l: u32) -> u64: ones(add))
+        self.prim(P_SELECT, &[m, bound, plain], t)
+
+    # IEEE 754-2019 `minimumNumber` (`maximumNumber`) of float vectors `x`
+    # and `y` (`std-simd.float.min-max`), the Wasm table's five
+    # instructions: SIMD128's `min`, which puts `-0.0` below `0.0` but gives
+    # NaN for a NaN lane, then a NaN `x` lane takes `y`'s and a NaN `y` lane
+    # `x`'s, so two NaNs give `x`'s bits.
+    fn float_min_max(&mut self, x: u32, y: u32, t: u32, max: bool) -> u32:
+        least := self.prim(if max: P_MAX else: P_MIN, &[x, y], t)
+        mt := self.retag(t, self.vectors.mask)
+        nan_x := self.prim(P_NE, &[x, x], mt)
+        m := self.prim(P_SELECT, &[nan_x, y, least], t)
+        nan_y := self.prim(P_NE, &[y, y], mt)
+        self.prim(P_SELECT, &[nan_y, x, m], t)
+
+    # `cast` of `x`, shape `s`, to `to`, with a float side (`std-simd.cast`).
+    # Float to and from `i32`/`u32`, and `f32` to and from `f64`, are one
+    # SIMD128 conversion per piece, which saturates (NaN to 0) or rounds to
+    # nearest even as the scalar cast does. A float to an 8 or 16-bit integer
+    # truncates to `i32`, saturating, is clamped to the target's bounds, then
+    # keeps its low bits, now exact; an 8 or 16-bit integer widens to `i32`,
+    # exact, then converts. SIMD128 converts no 64-bit integer: each lane
+    # converts as a scalar.
+    fn convert(&mut self, x: u32, s: &VectorShape, to: u32) -> Result[u32, Refused]:
+        ts := self.shape(to)?
+        i32t := self.vec_ty(self.vectors.simd, I32, s.lanes)
+        from := int_bits(s)
+        into := int_bits(&ts)
+        if from == 64 || into == 64:
+            return .Ok(self.scalar_convert(x, s, to, &ts))
+        if (from == 0 || from == 32) && (into == 0 || into == 32):
+            return .Ok(self.prim(P_CONV, &[x], to))
+        let mut w = self.prim(P_CONV, &[x], i32t)
+        if from == 0:
+            let (low, high) = int_bounds(&ts)
+            lo := self.lanes(i32t, fn(_l: u32) -> u64: low)
+            hi := self.lanes(i32t, fn(_l: u32) -> u64: high)
+            w = self.prim(P_MAX, &[w, lo], i32t)
+            w = self.prim(P_MIN, &[w, hi], i32t)
+        .Ok(self.prim(P_CONV, &[w], to))
+
+    # `cast` of `x`, shape `s`, to `to`, lane by lane as scalars: the first
+    # lane splatted, then each other lane written.
+    fn scalar_convert(&mut self, x: u32, s: &VectorShape, to: u32, ts: &VectorShape) -> u32:
+        let mut acc = NONE
+        for k in 0..s.lanes:
+            at := self.konst(USIZE, u64(k))
+            p := self.vop(V_LANE, &[x, at], u32(s.lane))
+            q := self.prim(P_CONV, &[p], u32(ts.lane))
+            acc = if k == 0:
+                self.vop(V_SPLAT, &[q], to)
+            else:
+                self.vop(V_WITH_LANE, &[acc, at, q], to)
+        acc
+
+    # An 8-bit multiply, which SIMD128 lacks, as two 16-bit ones per piece:
+    # the low bytes' product, and the high bytes' shifted up.
+    fn mul8(&mut self, x: u32, y: u32, t: u32) -> Result[u32, Refused]:
+        w := self.vec_ty(self.vectors.simd, U16, 8)
+        xs := self.pieces(x, t)?
+        ys := self.pieces(y, t)?
+        pt := self.piece_ty(t)?
+        low := self.lanes(w, fn(_l: u32) -> u64: 0xff)
+        eight := self.konst(U32, 8)
+        let mut out: List[u32] = []
+        for k in 0..xs.len():
+            p := self.vop(V_BITCAST, &[xs[k]], w)
+            q := self.vop(V_BITCAST, &[ys[k]], w)
+            product := self.prim(P_MUL, &[p, q], w)
+            even := self.prim(P_BIT_AND, &[product, low], w)
+            hi := self.prim(P_SHR, &[p, eight], w)
+            not_low := self.prim(P_NOT, &[low], w)
+            qh := self.prim(P_BIT_AND, &[q, not_low], w)
+            odd := self.prim(P_MUL, &[hi, qh], w)
+            both := self.prim(P_BIT_OR, &[even, odd], w)
+            out.push(self.vop(V_BITCAST, &[both], pt))
+        self.join(&out, t)
+
+    # Integer `/`, which SIMD128 lacks: each live lane divided as a scalar,
+    # in order, so a zero in a live lane panics and a dead lane is never
+    # read. A signed `-1` divisor takes the vector's wrapping negation
+    # instead (`MIN / -1` wraps), its lane divided by 1.
+    fn divide(&mut self, x: u32, y: u32, t: u32, s: &VectorShape) -> u32:
+        lane := u32(s.lane)
+        let mut by = y
+        let mut minus = NONE
+        if s.lane == I8 || s.lane == I16 || s.lane == I32 || s.lane == I64:
+            all := self.lanes(t, fn(_l: u32) -> u64: ALL_ONES)
+            minus = self.compare(P_EQ, y, all, t)
+            one := self.lanes(t, fn(_l: u32) -> u64: 1)
+            by = self.prim(P_SELECT, &[minus, one, y], t)
+        let mut acc = x
+        for k in 0..s.lanes:
+            at := self.konst(USIZE, u64(k))
+            p := self.vop(V_LANE, &[x, at], lane)
+            q := self.vop(V_LANE, &[by, at], lane)
+            d := self.prim(P_DIV, &[p, q], lane)
+            acc = self.vop(V_WITH_LANE, &[acc, at, d], t)
+        if minus == NONE:
+            return acc
+        neg := self.prim(P_NEG, &[x], t)
+        self.prim(P_SELECT, &[minus, neg, acc], t)
+
+    # Mask `m`'s bits as a `u64`: piece `k`'s bitmask shifted left by
+    # `k * K` and `or`-ed; bits from `N` up cleared below 64 lanes.
+    fn bits(&mut self, m: u32) -> Result[u32, Refused]:
+        t := self.ty_of(m)
+        s := self.shape(t)?
+        k := s.pieces()._1
+        wide := u32(U64)
+        ps := self.pieces(m, t)?
+        let mut acc = NONE
+        for j in 0..ps.len():
+            let mut x = self.vop(V_TO_BITMASK, &[ps[j]], wide)
+            if j > 0:
+                by := self.konst(U32, u64(word(j) * k))
+                x = self.prim(P_SHL, &[x, by], wide)
+            acc = if acc == NONE: x else: self.prim(P_BIT_OR, &[acc, x], wide)
+        if acc == NONE:
+            return refused("a mask of no pieces")
+        if s.lanes >= k:
+            return .Ok(acc)
+        live := self.konst(U64, (u64(1) << s.lanes) - 1)
+        .Ok(self.prim(P_BIT_AND, &[acc, live], wide))
+
+    # The pieces of `v` of type `t`: `v` itself when it is one full piece.
+    fn pieces(&mut self, v: u32, t: u32) -> Result[List[u32], Refused]:
+        if self.single_full(t)?:
+            return .Ok([v])
+        p := self.shape(t)?.pieces()._0
+        pt := self.piece_ty(t)?
+        let mut out: List[u32] = []
+        for j in 0..p:
+            k := self.konst(USIZE, u64(j))
+            out.push(self.vop(V_PIECE, &[v, k], pt))
+        .Ok(out)
+
+    # The vector of type `t` of pieces `ps`.
+    fn join(&mut self, ps: &List[u32], t: u32) -> Result[u32, Refused]:
+        op := if self.single_full(t)?: V_BITCAST else: V_JOIN
+        .Ok(self.vop(op, ps, t))
+
+    # Instruction `i` becomes the last insertion.
+    fn settle(&mut self, i: usize) -> void:
+        match self.ins.inserts.pop():
+            .Some(x) =>
+                self.b.tags[i] = x.tag
+                self.b.a[i] = x.a
+                self.b.b[i] = x.b
+            .None => pass
+
+    fn put(&mut self, tag: u8, a: u32, b: u32, ty: u32) -> u32:
+        (
+            self.old
+            + self.ins.insert(
+                Insert { block: self.blk, pos: self.pos, tag, a, b, ty, syn: self.syn },
+            )
+        )
+
+    fn vop(&mut self, op: u32, args: &List[u32], ty: u32) -> u32:
+        rec := push_record(self.b, args)
+        self.put(VECTOR, op, rec, ty)
+
+    fn prim(&mut self, op: u32, args: &List[u32], ty: u32) -> u32:
+        rec := push_record(self.b, args)
+        self.put(PRIM, op, rec, ty)
+
+    # Constant `bits` of primitive type `prim`, as an operand.
+    fn konst(&mut self, prim: u8, bits: u64) -> u32:
+        self.b.consts.push((u32(prim), bits))
+        word(self.b.consts.len() - 1) | 0x80000000
+
+    # A constant vector of type `t`, lane `l` `f(l)`.
+    fn lanes[F < Fn(u32) -> u64](&mut self, t: u32, f: F) -> u32:
+        let (lane, n) = match self.shape(t):
+            .Ok(s) => (s.lane, s.lanes)
+            .Err(_) => (U8, u32(16))
+        let mut refs: List[u32] = List::with_capacity(usize(n))
+        for l in 0..n:
+            refs.push(self.konst(lane, f(l)))
+        self.vop(V_CONST, &refs, t)
+
+    fn ty_of(&self, r: u32) -> u32:
+        if !is_const(r) && r >= self.old:
+            return self.ins.inserts[usize(r - self.old)].ty
+        self.b.value_ty(r).unwrap_or(NONE)
+
+    fn args_of(&self, t: u32) -> (u32, u32)?:
+        if t == NONE:
+            return .None
+        match self.pool.get(t):
+            .Adt(.Declared(d), args) =>
+                if d == self.vectors.simd || d == self.vectors.mask: .Some((d, args)) else: .None
+            _ => .None
+
+    fn shape(&self, t: u32) -> Result[VectorShape, Refused]:
+        let .Some((def, args)) = self.args_of(t) else:
+            return refused("a vector of no vector type")
+        # A closed type's lane is a primitive: no `Lane` is a newtype.
+        lane := if self.pool.list_len(args) == 0: NONE else: self.pool.list_at(args, 0)
+        match vector_shape(&*self.pool, def == self.vectors.mask, lane, args):
+            .Ok(s) => .Ok(s)
+            .Err(what) => .Err(Refused { what, ty: t })
+
+    # The size of a vector of type `t`.
+    fn bytes(&self, t: u32) -> Result[u32, Refused]:
+        s := self.shape(t)?
+        .Ok(s.lane_bytes() * s.lanes)
+
+    # Whether `t` is exactly one full register piece.
+    fn single_full(&self, t: u32) -> Result[bool, Refused]:
+        s := self.shape(t)?
+        .Ok(s.lanes == s.pieces()._1)
+
+    # `t`'s piece type: the same vector of `16 / size_of(T)` lanes.
+    fn piece_ty(&mut self, t: u32) -> Result[u32, Refused]:
+        per := self.shape(t)?.pieces()._1
+        let .Some((def, args)) = self.args_of(t) else:
+            return refused("a vector of no vector type")
+        lane := self.pool.list_at(args, 0)
+        .Ok(self.with(def, lane, per))
+
+    # `t`'s vector type of `def` (`Simd` or `Mask`) with its lanes.
+    fn retag(&mut self, t: u32, def: u32) -> u32:
+        match self.args_of(t):
+            .Some((_, args)) => self.pool.intern_ty(&.Adt(.Declared(def), args))
+            .None => t
+
+    fn vec_ty(&mut self, def: u32, lane: u8, n: u32) -> u32:
+        self.with(def, u32(lane), n)
+
+    fn with(&mut self, def: u32, lane: u32, n: u32) -> u32:
+        count := self.pool.intern_ty(&.Const(.Int(USIZE, u64(n))))
+        args := self.pool.list(&[lane, count])
+        self.pool.intern_ty(&.Adt(.Declared(def), args))
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.opt.simd_cases.{added, operation, vector}
+    use pkg.types.pool.new_pool
+
+    use pkg.types.pool.BOOL
+
+    it("an operation SIMD128 has is left alone"):
+        let mut c = new_pool()
+        v := vector(&mut c, false, U8, 16)
+        wide := vector(&mut c, false, U32, 16)
+        assert_equal(added(&mut c, VECTOR, V_REVERSE, &[v], v, 3), 0)
+        assert_equal(added(&mut c, VECTOR, V_SWIZZLE_DYN, &[v, v], v, 3), 0)
+        assert_equal(added(&mut c, PRIM, P_ADD, &[wide, wide], wide, 3), 0)
+
+    it("a cross-lane operation costs its pieces, each time the same"):
+        let mut c = new_pool()
+        v := vector(&mut c, false, U16, 32)
+        m := vector(&mut c, false, U8, 32)
+        for n in &[usize(1), 10, 40]:
+            # 4 pieces: 16 piece swizzles, and the reduction's 3 piece steps
+            # and 3 lane steps.
+            assert_equal(added(&mut c, VECTOR, V_SWIZZLE_DYN, &[v, m], v, *n), 186 * *n)
+            assert_equal(added(&mut c, VECTOR, V_REDUCE_MIN, &[v], u32(U16), *n), 22 * *n)
+
+    it("every lane and width legalizes to a body that verifies"):
+        let mut c = new_pool()
+        for lane in &[I8, U8, I16, U16, I32, U32, I64, U64, F32, F64]:
+            for n in &[u32(1), 2, 4, 8, 16, 32, 64]:
+                v := vector(&mut c, false, *lane, *n)
+                m := vector(&mut c, true, *lane, *n)
+                bytes := vector(&mut c, false, U8, *n)
+                pair := c.list(&[v, v])
+                both := c.intern_ty(&.Adt(.Product(false), pair))
+                scalar := u32(*lane)
+                for op in &[P_ADD, P_MUL, P_DIV, P_MIN, P_MAX, P_SAT_ADD, P_SAT_SUB]:
+                    _ := added(&mut c, PRIM, *op, &[v, v], v, 1)
+                for op in &[P_LT, P_LE, P_GT, P_GE, P_EQ, P_NE]:
+                    _ := added(&mut c, PRIM, *op, &[v, v], m, 1)
+                for op in &[V_REDUCE_SUM, V_REDUCE_MIN, V_REDUCE_MAX]:
+                    _ := added(&mut c, VECTOR, *op, &[v], scalar, 1)
+                for op in &[V_ANY, V_ALL]:
+                    _ := added(&mut c, VECTOR, *op, &[m], u32(BOOL), 1)
+                _ := added(&mut c, VECTOR, V_TO_BITMASK, &[m], u32(U64), 1)
+                _ := added(&mut c, VECTOR, V_REVERSE, &[v], v, 1)
+                _ := added(&mut c, VECTOR, V_INTERLEAVE, &[v, v], both, 1)
+                _ := added(&mut c, VECTOR, V_SWIZZLE_DYN, &[v, bytes], v, 1)
+                for to in &[I8, U16, I32, U64, F32, F64]:
+                    w := vector(&mut c, false, *to, *n)
+                    _ := added(&mut c, PRIM, P_CONV, &[v], w, 1)
+
+    it("a `bitcast` that changes the size is refused at its instruction"):
+        let mut c = new_pool()
+        v := vector(&mut c, false, U8, 16)
+        w := vector(&mut c, false, U8, 32)
+        let mut b = operation(VECTOR, V_BITCAST, &[v], w, 1)
+        match simd_legalize(&mut b, &mut c, Vectors { simd: 900, mask: 901 }):
+            .Ok(_) => assert(false)
+            .Err(e) => assert_equal(e.at, .Some(usize(1)))

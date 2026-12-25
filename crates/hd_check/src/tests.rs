@@ -14,7 +14,7 @@ use hd_types::AdtId;
 
 use hd_base::{DefId, StageResult};
 use hd_diag::{Code, DiagBuf};
-use hd_resolve::{FnAttrs, FnSig, Item, ItemData, Src};
+use hd_iface::{FnAttrs, FnSig, Item, ItemData, Src};
 use hd_syntax::{NodeRef, SyntaxKind};
 use hd_tir::Body;
 use hd_tir::ir::{BodyKind, Ref};
@@ -80,7 +80,7 @@ pub struct TestsOut {
 /// the module's test items.
 #[must_use]
 pub fn tests_block_statements<'t>(src: &Src<'t>) -> Vec<NodeRef<'t>> {
-    hd_resolve::tests_items(src)
+    hd_iface::tests_items(src)
         .filter(|s| {
             !matches!(
                 s.kind(),
@@ -128,12 +128,12 @@ fn registration<'t>(
     Some((call, kind.to_owned(), block))
 }
 
-fn unknown_registration_hint(cx: &BodyCx<'_>, s: NodeRef<'_>) -> hd_resolve::iface::ImportHint {
+fn unknown_registration_hint(cx: &BodyCx<'_>, s: NodeRef<'_>) -> hd_iface::iface::ImportHint {
     let Some(expr) = (s.kind() == SyntaxKind::ExprStmt)
         .then(|| s.children().next())
         .flatten()
     else {
-        return hd_resolve::iface::ImportHint::default();
+        return hd_iface::iface::ImportHint::default();
     };
     let call = match expr.kind() {
         SyntaxKind::CallExpr => Some(expr),
@@ -141,7 +141,7 @@ fn unknown_registration_hint(cx: &BodyCx<'_>, s: NodeRef<'_>) -> hd_resolve::ifa
         _ => None,
     };
     let Some(callee) = call.and_then(|c| c.children().next()) else {
-        return hd_resolve::iface::ImportHint::default();
+        return hd_iface::iface::ImportHint::default();
     };
     let name = cx.src.text(cx.src.first(callee));
     let sym = cx.names.syms.intern(name);
@@ -149,9 +149,9 @@ fn unknown_registration_hint(cx: &BodyCx<'_>, s: NodeRef<'_>) -> hd_resolve::ifa
     if callee.kind() != SyntaxKind::NameExpr
         || cx.scope_at(at).lookup(sym).is_some()
         || cx.locals.at(sym, at).is_some()
-        || hd_resolve::test_prelude_item(&cx.names, name).is_some()
+        || hd_iface::test_prelude_item(&cx.names, name).is_some()
     {
-        return hd_resolve::iface::ImportHint::default();
+        return hd_iface::iface::ImportHint::default();
     }
     let mut import = cx.lookup.import_hint(name);
     import.text = format!("; `{name}` is unknown or not imported{}", import.text);
@@ -174,11 +174,11 @@ fn registration_kind(cx: &BodyCx<'_>, callee: NodeRef<'_>) -> Option<&'static st
                 return None;
             }
             match scope.lookup(sym) {
-                Some(b) if b.kind == hd_resolve::BindingKind::Item => DefId::from_raw(b.value),
+                Some(b) if b.kind == hd_iface::BindingKind::Item => DefId::from_raw(b.value),
                 Some(_) => return None,
                 // A prelude name of test code, which registration
                 // statements are (`module.prelude.test-assertions`).
-                None => hd_resolve::test_prelude_item(&cx.names, src.text(src.first(callee)))?,
+                None => hd_iface::test_prelude_item(&cx.names, src.text(src.first(callee)))?,
             }
         }
         SyntaxKind::FieldExpr => {
@@ -191,7 +191,7 @@ fn registration_kind(cx: &BodyCx<'_>, callee: NodeRef<'_>) -> Option<&'static st
                 return None;
             }
             let b = scope.lookup(sym)?;
-            if b.kind != hd_resolve::BindingKind::Module {
+            if b.kind != hd_iface::BindingKind::Module {
                 return None;
             }
             let module = scope.modules.get(b.value as usize)?;
@@ -214,7 +214,7 @@ fn registration_kind(cx: &BodyCx<'_>, callee: NodeRef<'_>) -> Option<&'static st
     } else if cx
         .lookup
         .item(def)
-        .and_then(hd_resolve::Item::intrinsic)
+        .and_then(hd_iface::Item::intrinsic)
         .is_some_and(|k| cx.names.text(k) == "test_case")
     {
         Some("it")
@@ -630,7 +630,7 @@ pub(crate) fn case_result(cx: &BodyCx<'_>, tries: bool) -> Ty {
 /// generics and parameters are the registration's, so the case passes the
 /// call's arguments as they are, each default after the values it reads
 /// (lib/std/testing.hd; `crates/hd_tir/DESIGN.md` §4.13.9, invariant 15).
-pub(crate) fn case_runner(known: &hd_resolve::KnownItems, def: DefId) -> Option<DefId> {
+pub(crate) fn case_runner(known: &hd_iface::KnownItems, def: DefId) -> Option<DefId> {
     if def == known.it_each {
         Some(known.each_case)
     } else if def == known.it_prop {

@@ -254,9 +254,47 @@ pub struct TableWriter:
     hashes: Map[u32, Hash128]
     ## The types written as their hash, each once, in first-use order.
     hashed_tys: List[u32]
-    ## The types the reader supplies ([`TableWriter.knowing`]), each by its
-    ## first position in that list.
-    known: Map[u32, u32]
+    ## The types the reader has, each a row of its position there
+    ## ([`TableWriter.knowing`], [`table_telling`]).
+    known: (*Told)?
+    ## The types written in full, in row order: what a reader of the rows has
+    ## once it read them.
+    made: List[u32]
+
+## The types two programs that talk have told each other, in the order they
+## were told (`hd_types::wire::Told`). Each keeps its own copy, so a later
+## table names one by its position, at any depth of the type; and each table
+## begins with how many its writer had, so a reader that missed one refuses
+## the table instead of taking one type for another.
+##
+## Cost: one entry per distinct type told, and a table's rows are the types it
+## is the first to name.
+pub struct Told:
+    types: List[u32] = []
+    at: Map[u32, u32] = {}
+
+impl Told:
+    ## Nothing told yet.
+    pub fn new() -> Told:
+        Told {}
+
+    ## Takes in what a table told.
+    pub fn learn(&mut self, types: &List[u32]) -> void:
+        for t in types:
+            if !self.at.contains_key(t):
+                self.at[*t] = u32(self.types.len())
+            self.types.push(*t)
+
+    ## Every type, by position.
+    pub fn types(&self) -> &List[u32]:
+        &self.types
+
+    ## How many it holds.
+    pub fn len(&self) -> usize:
+        self.types.len()
+
+    pub fn is_empty(&self) -> bool:
+        self.types.is_empty()
 
 pub fn table_writer() -> TableWriter:
     TableWriter {
@@ -274,8 +312,16 @@ pub fn table_writer() -> TableWriter:
         hashing: false,
         hashes: {},
         hashed_tys: [],
-        known: {},
+        known: .None,
+        made: [],
     }
+
+## A writer whose tables name each type `told` holds by its position: a
+## talk's, which [`TableWriter.tell`] ends.
+pub fn table_telling(told: *Told) -> TableWriter:
+    let mut w = table_writer()
+    w.known = .Some(told)
+    w
 
 ## A writer for a fingerprint, never a cache entry: each type `hashes`
 ## holds a hash for is one row of that hash, not its rows, so a
@@ -345,9 +391,26 @@ impl TableWriter:
     ## A writer whose tables name each of `known` by its position, not by
     ## its rows (#3342). Cost: one map entry per known type.
     pub fn knowing(&mut self, known: &List[u32]) -> void:
-        for k in 0..known.len():
-            if !self.known.contains_key(&known[k]):
-                self.known[known[k]] = u32(k)
+        let mut told = Told {}
+        told.learn(known)
+        self.known = .Some(box(told))
+
+    ## Ends a talk's tables, which [`read_told`] reads: how many types `told`
+    ## had, then the tables, whose types it learns.
+    pub fn tell(&self, paths: &Paths, told: &mut Told, out: &mut Writer) -> void:
+        out.u32(u32(told.types.len()))
+        self.write(paths, out)
+        told.learn(&self.made)
+
+    ## The types written in full, in row order.
+    pub fn told(&self) -> &List[u32]:
+        &self.made
+
+    # The position of `t` among the types the reader has.
+    fn position(&self, t: u32) -> u32?:
+        match &self.known:
+            .Some(told) => told.at.get(&t).copied()
+            .None => .None
 
     ## The types written as their hash, each once, in first-use order.
     pub fn hashed_tys(&self) -> List[u32]:
@@ -506,10 +569,10 @@ impl TableWriter:
                 continue
             if expanded:
                 last = self.ty_row(pool, paths, u)?
+                self.made.push(u)
                 continue
-            match self.known.get(&u):
-                .Some(i) =>
-                    position := *i
+            match self.position(u):
+                .Some(position) =>
                     last = self.row(TAG_KNOWN, &[position])
                     self.ty_index[u] = last
                     continue
@@ -709,6 +772,15 @@ pub fn read_tables(
     known: &List[u32],
 ) -> Tables?:
     read_in(r, pool, paths, known, false)
+
+## Reads the tables [`TableWriter.tell`] wrote, and learns what they tell;
+## `.None` when `told` is not what their writer had.
+pub fn read_told(r: &mut Reader, pool: &mut Pool, paths: &mut Paths, told: &mut Told) -> Tables?:
+    if usize(r.u32()) != told.types.len():
+        return .None
+    t := read_in(r, pool, paths, &told.types, false)?
+    told.learn(&t.made())
+    .Some(t)
 
 ## Reads the tables of a unifier replay recording, whose rows may hold
 ## inference variables and canonical placeholders (`TAG_INFER`,
@@ -928,6 +1000,14 @@ fn read_row(
     .None
 
 impl Tables:
+    ## The types whose rows are theirs, in row order.
+    pub fn made(&self) -> List[u32]:
+        let mut out: List[u32] = []
+        for (k, tag) in self.tags.iter().enumerate():
+            if *tag != TAG_LIST && *tag != TAG_ROW && *tag != TAG_KNOWN:
+                out.push(self.rows[k])
+        out
+
     pub fn def(&self, row: u32) -> u32?:
         self.paths.get(usize(row))
 

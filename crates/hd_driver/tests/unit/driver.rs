@@ -16,7 +16,7 @@ use crate::support::warm_std_store;
 use hd_driver::testing::*;
 use hd_driver::*;
 
-use hd_resolve::{Item, ItemData};
+use hd_iface::{Item, ItemData};
 
 mod program_items_tests {
     use super::{DefId, Item, ItemData, ProgramItems};
@@ -27,12 +27,12 @@ mod program_items_tests {
             DefId::from_raw(raw),
             Symbol::from_raw(raw),
             public,
-            ItemData::Struct(Vec::new(), hd_resolve::TypeAttrs::default()),
+            ItemData::Struct(Vec::new(), hd_iface::TypeAttrs::default()),
         )
     }
 
-    fn items(list: Vec<Item>) -> hd_resolve::Items {
-        hd_resolve::Items::new(list)
+    fn items(list: Vec<Item>) -> hd_iface::Items {
+        hd_iface::Items::new(list)
     }
 
     #[test]
@@ -1460,9 +1460,7 @@ mod instantiation_chain_tests {
                 }
                 let (small, large) = (measured[0], measured[1]);
                 assert!(large.preparations <= 4 * small.preparations);
-                assert!(large.polls <= 4 * small.polls);
                 assert!(large.rows <= 4 * small.rows);
-                assert!(large.ancestor_queries <= 4 * small.ancestor_queries);
                 assert!(large.depth <= small.depth);
             }
         }
@@ -1512,16 +1510,12 @@ mod instantiation_chain_tests {
             eprintln!("inliner chain {count}: {work:?}");
             assert!(work.preparations >= count, "{work:?}");
             assert!(work.preparations <= count + 1000, "{work:?}");
-            assert!(work.polls <= 3 * work.preparations + 1000, "{work:?}");
             assert!(work.rows <= 32 * count + 10_000, "{work:?}");
-            assert!(work.ancestor_queries <= 4 * count + 10_000, "{work:?}");
             assert_eq!(work.depth, count);
             measured.push(work);
         }
         assert!(measured[1].preparations <= 11 * measured[0].preparations);
-        assert!(measured[1].polls <= 11 * measured[0].polls);
         assert!(measured[1].rows <= 11 * measured[0].rows);
-        assert!(measured[1].ancestor_queries <= 11 * measured[0].ancestor_queries);
     }
 
     /// The release inliner's work over `width` chains of `depth` calls,
@@ -1532,7 +1526,7 @@ mod instantiation_chain_tests {
         depth: usize,
         awaited: bool,
         link: &str,
-    ) -> hd_opt::inline::InlineWork {
+    ) -> hd_driver::InlineWork {
         use std::fmt::Write as _;
         let bang = if awaited { "!" } else { "" };
         let mut source = String::new();
@@ -1586,14 +1580,11 @@ mod instantiation_chain_tests {
                 let nodes = width * depth;
                 assert!(work.preparations <= nodes + 1000, "{work:?}");
                 assert!(work.rows <= 32 * nodes + 10_000, "{work:?}");
-                assert!(work.ancestor_queries <= 4 * nodes + 10_000, "{work:?}");
                 assert_eq!(work.depth, depth);
                 measured.push(work);
             }
             assert!(measured[1].preparations <= 11 * measured[0].preparations);
-            assert!(measured[1].polls <= 11 * measured[0].polls);
             assert!(measured[1].rows <= 11 * measured[0].rows);
-            assert!(measured[1].ancestor_queries <= 11 * measured[0].ancestor_queries);
         }
     }
 
@@ -1614,7 +1605,6 @@ mod instantiation_chain_tests {
                 measured.push(work);
             }
             assert!(measured[1].preparations <= 11 * measured[0].preparations);
-            assert!(measured[1].polls <= 11 * measured[0].polls);
             assert!(measured[1].rows <= 11 * measured[0].rows);
         }
     }
@@ -1683,7 +1673,6 @@ mod instantiation_chain_tests {
         }
         assert!(measured[1].simplified <= 11 * measured[0].simplified);
         assert!(measured[1].preparations <= 11 * measured[0].preparations);
-        assert!(measured[1].polls <= 11 * measured[0].polls);
         assert!(measured[1].rows <= 11 * measured[0].rows);
     }
 
@@ -1765,7 +1754,7 @@ mod secondary_label_codec_tests {
     fn header_and_module_label_transport_keeps_anchors() {
         let labels = vec![(
             "app.other".to_owned(),
-            hd_resolve::anchor::Anchor {
+            hd_iface::anchor::Anchor {
                 decl: 2,
                 member: 1,
                 tok: 3,

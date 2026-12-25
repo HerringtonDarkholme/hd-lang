@@ -36,7 +36,7 @@ use std::rc::Rc;
 use hd_base::SliceSort as _;
 use hd_base::{DefId, HashMap, HashSet, NodeIdx, Symbol};
 use hd_diag::Code;
-use hd_resolve::ItemData;
+use hd_iface::ItemData;
 use hd_syntax::{GreenTree, NodeRef, SyntaxKind, TokenKind};
 use hd_tir::ir::{
     Body, BodyKind, Callee, ChoiceKind, NONE, PlaceRoot, Proj, Role, Tag, Word, slots,
@@ -78,8 +78,8 @@ const NO_SOURCE: u32 = u32::MAX - 1;
 
 /// The static lifetime of a slot written `&'static T` (`ref.static.form`):
 /// what flows into it must be a static source (`ref.static.source.error`).
-const STATIC: u32 = hd_resolve::STATIC_LIFETIME as u32;
-const STATIC_U16: u16 = hd_resolve::STATIC_LIFETIME;
+const STATIC: u32 = hd_iface::STATIC_LIFETIME as u32;
+const STATIC_U16: u16 = hd_iface::STATIC_LIFETIME;
 
 /// The mark of a returned slot that names result path `k`: `PATH + k`
 /// beside its lifetime (`ref.result.path.callee`).
@@ -98,7 +98,7 @@ pub(super) struct OwnPath {
 
 /// The layout slot of each result reference slot of `ret` that names a
 /// field path, and its parameter (`ref.result.path.form`).
-fn path_slots(ls: &Layouts<'_>, ret: Ty, paths: &[hd_resolve::ResultPath]) -> Vec<(usize, u32)> {
+fn path_slots(ls: &Layouts<'_>, ret: Ty, paths: &[hd_iface::ResultPath]) -> Vec<(usize, u32)> {
     let mut j = 0;
     let mut out = Vec::new();
     for (r, s) in ls.of(ret).slots.iter().enumerate() {
@@ -145,7 +145,7 @@ impl DepSig {
     /// A crossing parameter's closure lends its captured references for
     /// the lifetime its marker bound names (`ref.frozen.lifetime`): its
     /// capture slot takes that lifetime, as a written reference slot does.
-    fn with_crossing(mut self, ls: &Layouts<'_>, crossing: &[hd_resolve::Crossing]) -> DepSig {
+    fn with_crossing(mut self, ls: &Layouts<'_>, crossing: &[hd_iface::Crossing]) -> DepSig {
         for c in crossing.iter().filter(|c| c.lifetime != 0) {
             if let Some((t, ids)) = self.params.get_mut(usize::from(c.param))
                 && let Some(k) = ls.of(*t).slots.iter().position(|s| s.fun)
@@ -258,7 +258,7 @@ impl DepSig {
 
     /// `ref.result.path.lifetime`: a result slot that names a field path
     /// takes its parameter's lifetime.
-    fn with_paths(mut self, ls: &Layouts<'_>, paths: &[hd_resolve::ResultPath]) -> DepSig {
+    fn with_paths(mut self, ls: &Layouts<'_>, paths: &[hd_iface::ResultPath]) -> DepSig {
         for (r, p) in path_slots(ls, self.ret, paths) {
             let id = self
                 .params
@@ -605,7 +605,7 @@ fn arg_ids(ls: &Layouts<'_>, args: &[Ty], lts: &[u32]) -> Vec<Vec<u32>> {
 
 /// A trait's `k`-th lifetime parameter's lifetime, where `ids` are the
 /// slot lifetimes of its arguments: the one its argument's slot names.
-fn trait_lifetimes(generics: &[hd_resolve::Generic], ids: &[Vec<u32>]) -> Vec<u32> {
+fn trait_lifetimes(generics: &[hd_iface::Generic], ids: &[Vec<u32>]) -> Vec<u32> {
     (generics.iter().enumerate())
         .filter(|(_, g)| g.lifetime)
         .map(|(k, _)| ids.get(k).and_then(|x| x.first()).copied().unwrap_or(0))
@@ -1363,7 +1363,7 @@ impl<'a> Layouts<'a> {
     /// argument's one top slot.
     fn lifetime_slot(
         &self,
-        generics: &[hd_resolve::Generic],
+        generics: &[hd_iface::Generic],
         type_items: &[Ty],
         l: u16,
     ) -> Option<usize> {
@@ -1463,7 +1463,7 @@ impl<'a> Layouts<'a> {
                     })
                     .map(|(k, _)| k)
                     .collect();
-                let statik = field.lifetimes.first() == Some(&hd_resolve::STATIC_LIFETIME)
+                let statik = field.lifetimes.first() == Some(&hd_iface::STATIC_LIFETIME)
                     && matches!(pool.get(f), TyData::Ref { counted: false, .. });
                 Some(FieldMap {
                     ty,
@@ -1517,7 +1517,7 @@ fn own_proj(pool: Types<'_>, lifetimed: Lifetimed<'_>, t: Ty) -> bool {
 }
 
 /// [`Lifetimed`] by `lookup`.
-pub(crate) fn lifetimed<'l>(lookup: &'l hd_resolve::Lookup<'_>) -> impl Fn(DefId) -> bool + 'l {
+pub(crate) fn lifetimed<'l>(lookup: &'l hd_iface::Lookup<'_>) -> impl Fn(DefId) -> bool + 'l {
     move |d| {
         lookup
             .item(d)
@@ -1769,7 +1769,7 @@ struct CallSig {
     flows: Vec<(Var, Var)>,
 }
 
-fn canonical_impl_head(pool: Types<'_>, t: Ty, declaration: &hd_resolve::Item) -> Ty {
+fn canonical_impl_head(pool: Types<'_>, t: Ty, declaration: &hd_iface::Item) -> Ty {
     pool.subst(t, &|p: ParamRef| {
         (p.owner == declaration.def).then(|| {
             let generics = &declaration.generics;
@@ -1812,7 +1812,7 @@ impl StaticProofQueries {
 /// memoized per head; O(proof nodes + slots) in all.
 pub(crate) fn proof_statics<'o, V: Copy + Eq + std::hash::Hash>(
     ls: &Layouts<'_>,
-    (lookup, impls): (&hd_resolve::Lookup<'_>, Impls<'_>),
+    (lookup, impls): (&hd_iface::Lookup<'_>, Impls<'_>),
     resolve: &dyn Fn(Ty) -> Ty,
     roots: impl IntoIterator<Item = (&'o RegionObligations, Ty, ProofSlots<V>)>,
 ) -> hd_base::StageResult<HashSet<V>> {
@@ -1938,8 +1938,8 @@ pub(crate) fn proof_statics<'o, V: Copy + Eq + std::hash::Hash>(
                 trait_slots,
                 ..
             } = &declaration.data
-                && (self_lifetimes.contains(&hd_resolve::STATIC_LIFETIME)
-                    || trait_slots.contains(&hd_resolve::STATIC_LIFETIME))
+                && (self_lifetimes.contains(&hd_iface::STATIC_LIFETIME)
+                    || trait_slots.contains(&hd_iface::STATIC_LIFETIME))
             {
                 let mut lifetimes = ls.slot_lifetimes(table.head_self[r], self_lifetimes);
                 let mut at = 0;
@@ -2167,7 +2167,7 @@ pub(crate) enum Written {
 /// each other slot's lifetime (0: none written, which nothing requires). One line-up of `declared` with
 /// `goal`, then [`proof_statics`].
 pub(crate) fn written_escapes(
-    (lookup, impls, suspend): (&hd_resolve::Lookup<'_>, Impls<'_>, DefId),
+    (lookup, impls, suspend): (&hd_iface::Lookup<'_>, Impls<'_>, DefId),
     pool: Types<'_>,
     proof: &RegionObligations,
     (declared, goal): (Ty, Ty),
@@ -2728,7 +2728,7 @@ impl Ck<'_, '_> {
     /// The map a function value of `sig` carries, its parameters from
     /// `skip` on (`fn.type.lifetime.value`); also what a trait implementation's
     /// method must fit against the trait's (`trait.impl.lifetime.subtype`).
-    pub(crate) fn sig_fn_deps(&self, sig: &hd_resolve::FnSig, skip: usize) -> hd_types::FnDeps {
+    pub(crate) fn sig_fn_deps(&self, sig: &hd_iface::FnSig, skip: usize) -> hd_types::FnDeps {
         let pool = self.pool();
         if pool.ref_slots(sig.ret) == 0 {
             return hd_types::FnDeps::NONE;
@@ -2746,8 +2746,8 @@ impl Ck<'_, '_> {
     /// (`trait.opaque.impl-result`).
     pub(crate) fn trait_fn_deps(
         &self,
-        tsig: &hd_resolve::FnSig,
-        sig: &hd_resolve::FnSig,
+        tsig: &hd_iface::FnSig,
+        sig: &hd_iface::FnSig,
         (trait_, trait_args): (DefId, hd_types::TyList),
         (trait_lifetimes, self_lifetimes, trait_slots): (&[u16], &[u16], &[u16]),
         impl_lifetime_count: usize,
@@ -3021,7 +3021,7 @@ impl Ck<'_, '_> {
             let ItemData::Impl { trait_slots, .. } = &declaration.data else {
                 return Err(bug("an outlives head lost its declaration"));
             };
-            if !trait_slots.contains(&hd_resolve::STATIC_LIFETIME) {
+            if !trait_slots.contains(&hd_iface::STATIC_LIFETIME) {
                 continue;
             }
             let Some(generic) = self
@@ -3068,7 +3068,7 @@ impl Ck<'_, '_> {
                     .ok_or_else(|| bug("an impl argument lost its head correspondence"))?;
                 crate::work::scan_work(from.len() + into.len());
                 for (&from, &into) in from.iter().zip(into) {
-                    if !matches!(into, Key::Decl(k) if h_lts.get(k) == Some(&hd_resolve::STATIC_LIFETIME))
+                    if !matches!(into, Key::Decl(k) if h_lts.get(k) == Some(&hd_iface::STATIC_LIFETIME))
                     {
                         continue;
                     }
@@ -4185,7 +4185,7 @@ impl Ck<'_, '_> {
                 }
             } else if def.get().is_some() {
                 let args = pool.list_items(args);
-                let field = |f: &hd_resolve::Field| pool.subst_owner(f.ty, def, args);
+                let field = |f: &hd_iface::Field| pool.subst_owner(f.ty, def, args);
                 let item = self.cx.lookup.item(def).map(|it| &it.data);
                 if let Some(ItemData::Struct(fs, _)) = item {
                     for (j, f) in fs.iter().enumerate() {
@@ -4224,7 +4224,7 @@ impl Ck<'_, '_> {
     /// The map a call of the function or method `sig` passes and returns
     /// its arguments' origins by (`ref.dep.position`): the receiver's
     /// lifetime elides, and a result path takes its parameter's.
-    fn call_dep(ls: &Layouts<'_>, sig: &hd_resolve::FnSig) -> DepSig {
+    fn call_dep(ls: &Layouts<'_>, sig: &hd_iface::FnSig) -> DepSig {
         DepSig::new(ls, &sig.params, sig.receiver, sig.ret, &sig.lifetimes)
             .with_paths(ls, &sig.paths)
             .with_crossing(ls, &sig.crossing)
@@ -4400,7 +4400,7 @@ impl Ck<'_, '_> {
         };
         let mut out = Vec::new();
         for (k, &l) in field.fn_lifetimes.get(lo..lo + n)?.iter().enumerate() {
-            if l == hd_resolve::STATIC_LIFETIME {
+            if l == hd_iface::STATIC_LIFETIME {
                 out.push((k, STATIC_SLOT));
             } else if l != 0 {
                 out.push((k, ls.lifetime_slot(&item.generics, type_items, l)?));
@@ -4447,13 +4447,13 @@ impl Ck<'_, '_> {
 
     /// [`Ck::written_inputs`] of the part `path` of parameter `p`: a
     /// function type in its declared type
-    /// ([`hd_resolve::FnSig::fn_lifetimes`]), or one in a struct's field
-    /// ([`hd_resolve::Field::fn_lifetimes`]) at the lifetime the
+    /// ([`hd_iface::FnSig::fn_lifetimes`]), or one in a struct's field
+    /// ([`hd_iface::Field::fn_lifetimes`]) at the lifetime the
     /// parameter's type gives that struct's lifetime.
     fn trace_param(
         &self,
         ls: &Layouts<'_>,
-        sig: &hd_resolve::FnSig,
+        sig: &hd_iface::FnSig,
         values: &FnValues<'_>,
         (p, path): (usize, &[Part]),
         out: &mut Vec<(usize, Var)>,
@@ -4625,7 +4625,7 @@ impl Ck<'_, '_> {
 
     /// The generics of `owner`: a function's or a method's signature's,
     /// or a type's, a trait's or an implementation's own.
-    fn generics_of(&self, owner: DefId) -> Option<&[hd_resolve::Generic]> {
+    fn generics_of(&self, owner: DefId) -> Option<&[hd_iface::Generic]> {
         let it = self.cx.lookup.item(owner)?;
         Some(it.sig().map_or(&it.generics[..], |s| &s.generics[..]))
     }
@@ -4774,7 +4774,7 @@ impl Ck<'_, '_> {
     fn self_bound_ids(
         &self,
         ls: &Layouts<'_>,
-        tr: &hd_resolve::Item,
+        tr: &hd_iface::Item,
         trait_: DefId,
     ) -> Vec<Vec<u32>> {
         if !tr.generics.iter().any(|g| g.lifetime) {
@@ -4786,7 +4786,7 @@ impl Ck<'_, '_> {
         for (k, g) in tr.generics.iter().enumerate() {
             if g.lifetime {
                 n += 1;
-                args.push(hd_resolve::lifetime_arg(pool));
+                args.push(hd_iface::lifetime_arg(pool));
                 ids.push(vec![n]);
             } else {
                 let index = u16::try_from(k + 1).unwrap_or(u16::MAX);
@@ -4901,7 +4901,7 @@ impl Ck<'_, '_> {
     /// its trait, the lifetime of each slot of its arguments, and its
     /// arguments. Each slot the bound writes takes its lifetime, and each
     /// slot of a type parameter of `def` the argument's (`lts`, one per
-    /// reference slot, as [`hd_resolve::TraitData::super_lifetimes`]).
+    /// reference slot, as [`hd_iface::TraitData::super_lifetimes`]).
     fn bound_in(
         ls: &Layouts<'_>,
         (def, args): (DefId, &[Ty]),
@@ -4961,7 +4961,7 @@ impl Ck<'_, '_> {
         ls: &Layouts<'_>,
         b: &Body,
         i: usize,
-        sig: &hd_resolve::FnSig,
+        sig: &hd_iface::FnSig,
     ) -> Vec<(Var, Var)> {
         let pool = ls.pool;
         let mut links = Vec::new();
@@ -5006,7 +5006,7 @@ impl Ck<'_, '_> {
         &self,
         ls: &Layouts<'_>,
         owner: DefId,
-        generics: &[hd_resolve::Generic],
+        generics: &[hd_iface::Generic],
         targs: &[Ty],
         links: &mut Vec<(Var, Var)>,
     ) {
@@ -5055,7 +5055,7 @@ impl Ck<'_, '_> {
         ls: &Layouts<'_>,
         b: &Body,
         i: usize,
-        sig: &hd_resolve::FnSig,
+        sig: &hd_iface::FnSig,
         dep: &DepSig,
     ) -> Vec<(u32, Vec<Proj>)> {
         let slots = path_slots(ls, sig.ret, &sig.paths);
@@ -5681,7 +5681,7 @@ impl Ck<'_, '_> {
     fn own_paths(
         &self,
         ls: &Layouts<'_>,
-        sig: &hd_resolve::FnSig,
+        sig: &hd_iface::FnSig,
         f: NodeRef<'_>,
         errs: &mut Vec<(NodeIdx, Code, String)>,
     ) -> Vec<OwnPath> {
@@ -6313,7 +6313,7 @@ enum Spot {
     Fn(usize, usize),
     /// The part lies under the struct or variant field the path's step
     /// at this index reads, whose declared type is not a type parameter:
-    /// the field's own record ([`hd_resolve::Field::fn_lifetimes`]) holds
+    /// the field's own record ([`hd_iface::Field::fn_lifetimes`]) holds
     /// what its function types write.
     Field(usize),
     /// The part lies under a struct or variant field in the result of a
@@ -6336,8 +6336,8 @@ enum Spot {
 /// write, in [`Types::ref_slots`] order (`fn.closure.lifetime.call`).
 pub(crate) fn bound_inputs<'s>(
     pool: Types<'_>,
-    known: &hd_resolve::KnownItems,
-    sig: &'s hd_resolve::FnSig,
+    known: &hd_iface::KnownItems,
+    sig: &'s hd_iface::FnSig,
     index: u16,
 ) -> &'s [u16] {
     let Some(g) = sig.generics.get(usize::from(index)) else {
@@ -6388,8 +6388,8 @@ fn own_kind(s: &Slot) -> Option<bool> {
 /// `F < Fn(T) -> R` (`ref.generic.outlives.argument-result`).
 fn bound_output(
     pool: Types<'_>,
-    known: &hd_resolve::KnownItems,
-    sig: &hd_resolve::FnSig,
+    known: &hd_iface::KnownItems,
+    sig: &hd_iface::FnSig,
     index: u16,
 ) -> Option<Ty> {
     let g = sig.generics.get(usize::from(index))?;
@@ -6417,8 +6417,8 @@ fn bound_output(
 /// function value one walk of its type.
 fn fn_param_flows(
     pool: Types<'_>,
-    known: &hd_resolve::KnownItems,
-    (def, sig): (Option<DefId>, &hd_resolve::FnSig),
+    known: &hd_iface::KnownItems,
+    (def, sig): (Option<DefId>, &hd_iface::FnSig),
     arg_ty: &dyn Fn(usize) -> Option<Ty>,
 ) -> Vec<(ParamRef, ParamRef)> {
     let mut out: Vec<(ParamRef, ParamRef)> = Vec::new();

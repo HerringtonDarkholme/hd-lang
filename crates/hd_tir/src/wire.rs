@@ -19,7 +19,7 @@ use hd_base::{
     Symbol, hash128,
 };
 use hd_intern::{PathTable, ShardedInterner};
-use hd_types::wire::{TableWriter, Tables};
+use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{InternPool, Ty, TyList};
 
 use crate::ir::{
@@ -480,12 +480,62 @@ pub fn write_body_knowing(
     syms: &ShardedInterner,
     known: &[Ty],
 ) -> StageResult<(Vec<u8>, Vec<PathId>)> {
+    let (bytes, names, _) = write_body_for(b, pool, paths, syms, &Told::of(known))?;
+    Ok((bytes, names))
+}
+
+/// Writes a body of a talk ([`Told`]) as [`read_told_body`] reads it: how
+/// many types the talk had told, then the body as a blob.
+pub fn tell_body(
+    b: &Body,
+    pool: &InternPool,
+    paths: &PathTable,
+    syms: &ShardedInterner,
+    told: &mut Told,
+    w: &mut Writer,
+) -> StageResult<()> {
+    let (bytes, _, made) = write_body_for(b, pool, paths, syms, told)?;
+    w.u32(crate::ir::u32_of(told.types().len()));
+    w.blob(&bytes);
+    told.learn(&made);
+    Ok(())
+}
+
+/// Reads what the other side of a talk wrote for [`tell_body`]'s reader;
+/// `None` when it does not read, or `told` is not what its writer had.
+pub fn read_told_body(
+    r: &mut Reader<'_>,
+    pool: &InternPool,
+    paths: &PathTable,
+    syms: &ShardedInterner,
+    told: &mut Told,
+) -> Option<Body> {
+    let had = r.u32() as usize;
+    let bytes = r.blob();
+    if !r.ok() || had != told.types().len() {
+        return None;
+    }
+    let mut made = Vec::new();
+    let (body, _) = decode(bytes, pool, paths, syms, told.types(), &mut made)?;
+    told.learn(&made);
+    Some(body)
+}
+
+/// A body's bytes for a reader that has `told`, the paths it names, and the
+/// types it writes in full.
+fn write_body_for(
+    b: &Body,
+    pool: &InternPool,
+    paths: &PathTable,
+    syms: &ShardedInterner,
+    told: &Told,
+) -> StageResult<(Vec<u8>, Vec<PathId>, Vec<Ty>)> {
     let (body, words) = compact(b)?;
-    let out = encode(&body, words, pool, paths, syms, known)?;
+    let out = encode(&body, words, pool, paths, syms, told)?;
     debug_assert!(
         matches!(
-            read_body_knowing(&out.0, pool, paths, syms, known).map(|(back, _)| {
-                encode(&back, body_id_words(&back)?, pool, paths, syms, known)
+            read_body_knowing(&out.0, pool, paths, syms, told.types()).map(|(back, _)| {
+                encode(&back, body_id_words(&back)?, pool, paths, syms, told)
             }),
             Some(Ok(again)) if again.0 == out.0
         ),
@@ -505,9 +555,9 @@ fn encode(
     pool: &InternPool,
     paths: &PathTable,
     syms: &ShardedInterner,
-    known: &[Ty],
-) -> StageResult<(Vec<u8>, Vec<PathId>)> {
-    let mut t = TableWriter::new(pool, paths, syms).knowing(known);
+    told: &Told,
+) -> StageResult<(Vec<u8>, Vec<PathId>, Vec<Ty>)> {
+    let mut t = TableWriter::new(pool, paths, syms).telling(told);
     let (item, columns, hashed_columns) = encode_columns(b, words, &mut t)?;
     let mut w = Writer::default();
     t.write(&mut w);
@@ -520,7 +570,8 @@ fn encode(
     out.extend_from_slice(&hashed.to_le_bytes());
     out.extend_from_slice(&w.bytes);
     out.extend_from_slice(&columns.bytes);
-    Ok((out, t.paths().collect()))
+    let names = t.paths().collect();
+    Ok((out, names, t.made()))
 }
 
 /// Encodes `b` against `t`, the tables that several bodies share: its item,
@@ -1184,8 +1235,20 @@ pub fn read_body_knowing(
     syms: &ShardedInterner,
     known: &[Ty],
 ) -> Option<(Body, Vec<PathId>)> {
+    decode(bytes, pool, paths, syms, known, &mut Vec::new())
+}
+
+/// [`read_body_knowing`], and into `made` the types the bytes hold in full.
+fn decode(
+    bytes: &[u8],
+    pool: &InternPool,
+    paths: &PathTable,
+    syms: &ShardedInterner,
+    known: &[Ty],
+    made: &mut Vec<Ty>,
+) -> Option<(Body, Vec<PathId>)> {
     let mut r = Reader::new(bytes.get(4..)?);
-    let t = Tables::read_knowing(&mut r, pool, paths, syms, known)?;
+    let t = Tables::read_making(&mut r, pool, paths, syms, known, made)?;
     let item = t.def(r.u32())?;
     let kind = *KINDS.get(r.u8() as usize)?;
     let mut b = Body::new(item, kind);
@@ -1341,10 +1404,9 @@ mod tests {
             b.finish(root, &[]).expect("a coercion's body")
         };
         let at = |b: &crate::ir::Body| (0..b.len()).position(|i| b.tags[i] == Tag::Coerce);
-        let mut body = coerced(Coercion::ClosureToFn, NONE);
-        let whole = write_body(&body, &pool, &paths, &syms).expect("a whole closure's form");
-        let i = at(&body).expect("the coercion");
-        body.set_closure_in_frame(i);
+        let whole = coerced(Coercion::ClosureToFn, NONE);
+        let whole = write_body(&whole, &pool, &paths, &syms).expect("a whole closure's form");
+        let body = coerced(Coercion::ClosureToFn, 1);
         let bytes = write_body(&body, &pool, &paths, &syms).expect("an in-frame closure's form");
         assert_ne!(tir_hash(&bytes), tir_hash(&whole), "the flag is hashed");
         let back = read_body(&bytes, &pool, &paths, &syms).expect("reads back");
@@ -1500,7 +1562,6 @@ mod tests {
         assert_eq!(tir_hash(&bytes), tir_hash(&again));
         assert_eq!(back.item, paths2.item("app", "main", "f"));
     }
-
     #[test]
     fn a_local_instantiations_enclosing_types_relocate_into_a_fresh_pool() {
         let (pool, paths, syms) = (
@@ -2011,7 +2072,7 @@ mod tests {
     }
 
     /// An elaborated drop's `CellFlag` holds its place word in a constant
-    /// (`own::elaborate`): a record nothing reaches before the place's
+    /// (`pkg.own.elaborate`): a record nothing reaches before the place's
     /// moves it when the wire form compacts `extra`, and the constant
     /// moves with it, so the flag still names the drop's place.
     #[test]

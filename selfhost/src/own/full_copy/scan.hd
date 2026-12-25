@@ -143,7 +143,7 @@ impl Scan:
 fn owner_takes_tail(b: &Body, i: usize, blk: u32) -> bool:
     tag := b.tags[i]
     if tag == MATCH:
-        return b.record(b.b[i]).get(0) != .Some(blk)
+        return b.record_get(b.b[i], 0) != .Some(blk)
     if tag == SCOPE || tag == GUARD:
         return b.a[i] == blk
     (
@@ -186,7 +186,6 @@ fn first_field(b: &Body, i: usize) -> u32?:
 # of joins. An unknown input, a loop-carried value included, loses the proof.
 struct Literals:
     known: List[bool]
-    ops: List[Operand] = []
     blocks: List[u32] = []
 
 impl Literals:
@@ -218,7 +217,7 @@ impl Literals:
         if !(tag == SCOPE || tag == IF || tag == MATCH || tag == SWITCH_INT || tag == SWITCH_TAG):
             return false
         self.blocks.clear()
-        for_blocks(b, i, &mut self.ops, &mut self.blocks)
+        for_blocks(b, i, &mut self.blocks)
         let seen = false
         for blk in &self.blocks:
             if owner_takes_tail(b, i, *blk):

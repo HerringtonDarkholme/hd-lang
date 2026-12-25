@@ -13,8 +13,6 @@
 //! (`own::test_hooks`).
 
 pub use crate::own::place_types::substitute;
-#[cfg(not(target_arch = "wasm32"))]
-pub use crate::own::test_hooks::metadata::{arm_metadata_checks, metadata_checks};
 pub use crate::own::test_hooks::{
     ReadKind, forget_reads, hide_thread_guards, nested_owning_keeps_assumptions,
     verify_stored_bodies,
@@ -152,12 +150,12 @@ pub fn cache_sections(
 pub struct ProgramItems(crate::ProgramItems);
 
 impl ProgramItems {
-    pub fn add_checked(&mut self, items: hd_resolve::Items) {
+    pub fn add_checked(&mut self, items: hd_iface::Items) {
         self.0.add_checked(items);
     }
 
     #[must_use]
-    pub fn get(&self, def: hd_base::DefId) -> Option<&hd_resolve::Item> {
+    pub fn get(&self, def: hd_base::DefId) -> Option<&hd_iface::Item> {
         self.0.get(def)
     }
 
@@ -181,7 +179,7 @@ pub fn texts_ready(texts: Vec<std::sync::Arc<str>>) -> crate::Texts<'static> {
 }
 
 /// A secondary label anchored to its declaration: module, anchor, message.
-pub type Label = (String, hd_resolve::anchor::Anchor, String);
+pub type Label = (String, hd_iface::anchor::Anchor, String);
 
 /// `labels` written to an interface entry and read back, and whether the
 /// reader ended clean at the end.

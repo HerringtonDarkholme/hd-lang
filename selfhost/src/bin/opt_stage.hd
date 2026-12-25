@@ -1,20 +1,20 @@
-# The optimizer's stage that `hd` runs in place of the Rust passes when
-# `HD_SELFHOST=opt` names it (#3384). The first job is the build's settings;
-# each one after is a body, whose result is column 1 (`pkg.program.job`).
-use pkg.driver.new_driver
+# The optimizer's stage, which every build of `hd` runs (#3384): inlining,
+# cleanup, the ownership passes and the proofs. The first job is the build's
+# settings; each one after is a body, whose result is column 1
+# (`pkg.program.job`).
 use pkg.host.Compiler
 use pkg.program.asker.Host
 use pkg.program.job.new_stage
 
 pub fn main() -> void $ Compiler:
     let compiler: *mut dyn Compiler = $.use(Compiler)
-    driver := new_driver(compiler)
-    settings := driver.next()
+    let mut host = Host { compiler }
+    settings := host.next()
     if settings.is_empty():
         return
-    stage := new_stage(box(Host { compiler }), settings)
+    stage := new_stage(box(host.clone()), settings)
     while true:
-        job := driver.next()
+        job := host.next()
         if job.is_empty():
             return
         compiler.bytes(1, &stage.run(job))

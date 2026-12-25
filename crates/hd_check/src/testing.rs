@@ -24,11 +24,9 @@ use std::sync::Arc;
 
 use hd_base::{DefId, FileId, Fuel, HashMap, InferVar, LocalId, StageResult};
 use hd_diag::DiagBuf;
+use hd_iface::error_type::ErrorShape;
+use hd_iface::{Field, FnSig, Item, KnownItems, Locals, Lookup, ModuleScope, Names, Src, Variant};
 use hd_intern::{PathTable, ShardedInterner};
-use hd_resolve::error_type::ErrorShape;
-use hd_resolve::{
-    Field, FnSig, Item, KnownItems, Locals, Lookup, ModuleScope, Names, Src, Variant,
-};
 use hd_syntax::NodeRef;
 use hd_tir::ir::{Ref, TirBuilder};
 use hd_types::lookup::Unseen;
@@ -108,14 +106,14 @@ pub fn with_checker_items(
     };
     let item = names.item("app.main", "test");
     let parsed = hd_syntax::Parse::stopped();
-    let index = hd_resolve::iface::IfaceIndex::default();
+    let index = hd_iface::iface::IfaceIndex::default();
     let items = items(names);
     let interfaces = [];
     let lookup = Lookup::new(
         &items,
         &interfaces,
         &index,
-        hd_resolve::iface::ImportHints::Index(&hd_resolve::iface::EMPTY_IMPORT_INDEX),
+        hd_iface::iface::ImportHints::Index(&hd_iface::iface::EMPTY_IMPORT_INDEX),
     );
     let owners = OwnerMap::default();
     let extra = UniverseImpls::default();

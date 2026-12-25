@@ -1,21 +1,78 @@
 ## Moves: a `copy` read whose place no path reads again becomes a `move`,
-## which takes the place's count and leaves it empty. A port of
-## `hd_tir::own::moves`, whose module doc states the rules by number:
-## locals (1), whole temporaries (2), parts (3), the last `Ref` of a local
+## which takes the place's count and leaves it empty. The
+## rules, by number below: locals (1), whole temporaries (2), parts (3), the last `Ref` of a local
 ## in a cell (4), a closure's captures (5), and a copy of a match binding
 ## read as the place the binding borrowed (6).
 ##
 ## "No path reads it again" is backward liveness with a bit per candidate
 ## local, value and part, as rustc's `MaybeLiveLocals` over its move paths.
 ## A `borrow` lives on its place: using it uses the candidate at the end of
-## its chain of borrows and binding locals. The Rust pass follows that
-## chain at each use, 16 links at most, and a binding's last store only;
-## here each borrow's ends are found once, for chains of any length and
+## its chain of borrows and binding locals. Each borrow's ends are found once, for chains of any length and
 ## every store.
 ##
 ## A moved place is read on no path afterwards. A store after the move
 ## refills it, and every drop that stays releases what the move left. A
 ## drop that goes comes straight after the move.
+##
+## 1. **Locals.** A `copy` read of a local `[$l]`, or of a field of one
+##    (`[$l .a .b]`), after which no path reads `$l` again before a store
+##    replaces all of it, moves. Its local is not addressed and lives in
+##    no cell (a `Ref` or a shared capture reaches it), no cleanup suite
+##    touches it, and no `borrow` reads it. A non-copyable local a closure
+##    shares lives in its cell as an addressed one does: its last whole
+##    read moves the value out, since the checker lets no closure that
+##    captures it run after that read (`ref.move.capture.live`). Collection copies share their
+##    buffer by count; there is no `Pin` instruction or eager pin copy.
+##    A counted part or one no instance copies has a
+##    liveness bit of its own (`ref.move.field`): its read moves when no
+##    path touches that part again, though another part of the local is
+##    still read (`eat(p.a)` then `p.b.len()`), a temporary's too; in a
+##    local a `Ref` addresses, only for a part no instance copies, where no
+##    live reference use overlaps it, and the
+##    local's `Drop` stays whole, the backend zeroing the moved part in
+##    the cell. A non-copyable local with no counted leaf owns no count,
+##    and its reads move all the same: a copy of it is never chosen.
+## 2. **Temporaries.** A `copy` of a whole temporary `[%v]` at its last
+##    use moves when the temporary's `Drop` follows it in its block: the
+##    copy is the temporary's count, and known-null deletes the drop.
+## 3. **Partial moves.** A `copy` of a field or payload field of a
+##    temporary or a local (`[%v as .Ok .0]`, `[$l .a]`) at the last use
+##    of the base moves, when the part holds a counted leaf (a scalar part
+##    copies for free). The base's `Drop` stays whole and releases what the
+##    move left, the moved part being zero. A copied part stays a copy
+##    when the base, or a part on the way to it, has a `Drop` hook of its
+##    own (`Hooks`): a move would leave that value partly moved, and its
+##    hook would not run (`module.rt.drop.glue`). A part no instance
+##    copies moves there all the same, at `ref.move.field`'s sites.
+## 4. **References at last access.** A `Ref` of a whole local that lives
+##    in a cell, after which no path reaches the local, takes the local's
+##    count of the cell (`REF_TAKES`); the local's `Drop` right after
+##    it goes. A later whole-value read can instead move the value out of
+##    the cell, which stays for the local's `Drop` (known-null, "Boxes").
+##    Not in a sub-body that holds a suspension point (an
+##    `Await`, as known-null's points), whose frame saves the cell's local
+##    at each point. A frame local's `Ref` never takes a count
+##    (`REF_FRAME`); its final whole read may move the slot payload
+##    when insertion put the local's drop immediately after it. Elsewhere,
+##    as in a branch, a second walk counts each use of what may point into
+##    the slot as a read of it, drops aside (`frame`), and the read moves
+##    when no such use follows it on any path.
+##
+## 5. **Captures at last use.** A closure's `Copy` capture of a whole
+##    candidate local (no cell) that no path touches after the `Closure`
+##    becomes a `Move` when the local's whole `Drop` is the next thing to
+##    touch it in the closure's block: the environment takes the local's
+##    count, and the drop goes (`capture_moves`). Not a capture that
+##    more than one `Closure` reads: a lifted generic local function's
+##    instantiations and its defining `Closure` share its declaration's
+##    captures (`the lift pass`), so each environment takes its own
+##    copy, as Swift's lifted function takes its captures by one
+##    convention whatever its type arguments.
+##
+## 6. **Forwarding.** A `copy` read of a whole binding local reads the
+##    place its binding borrowed (`[$s as .Some .0]`), so rules 1 and 3
+##    move it out of the owned value at that place's last use
+##    (`forward`).
 ##
 ## Cost: per body one pass over the instructions, a hashed path per place
 ## and one row of the parts it may share storage with; the walk's bits per
@@ -23,11 +80,13 @@
 ## uses of root locals, one more when a frame local's last read has no drop
 ## after it, and one per 64 addressed parts.
 use std.testing.{assert, assert_equal}
+use pkg.own.addresses.{Shared, unfound}
 use pkg.own.cx.{OwnCx, Tri}
 use pkg.own.frame.{FrameUse, Mark, Query, analyze, part_uses, roots}
 use pkg.own.reach.Reached
 use pkg.own.shape.{closure_to_frame_fn, is_borrow, is_loan_value, loan_read, owned_value, tracked}
 use pkg.resolve.scc.components
+use pkg.tir.bits.BitArena
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
@@ -50,7 +109,7 @@ use pkg.tir.body.{
     word,
 }
 use pkg.tir.facts.{in_place, local_in_place, only_fields, shares}
-use pkg.tir.flow.{Backward, BitArena, backward, flow}
+use pkg.tir.flow.{Backward, backward, flow}
 use pkg.tir.path_bits.path_bits
 use pkg.tir.paths.{ROOT_PATH, paths}
 use pkg.tir.slots.{Operand, Use, operands}
@@ -291,9 +350,10 @@ fn last_uses(b: &Body, topo: &Topology, cx: *dyn OwnCx) -> Moves?:
             apart = true
             break
     known := uses.len()
+    let mut at = unfound()
     if apart:
-        frame_uses(b, topo, cx, &mut t, &mut uses)
-    root_uses(b, cx, &t, &mut uses)
+        frame_uses(b, topo, cx, &mut at, &mut t, &mut uses)
+    root_uses(b, cx, &mut at, &t, &mut uses)
     if apart || uses.len() > known:
         t.solve(b, &uses)
     .Some(t)
@@ -648,12 +708,15 @@ fn chains(b: &Body, t: &mut Moves) -> void:
                     row = other
                     continue
                 if row != 0:
-                    ends.append(&mut t.end_rows[usize(row)].clone())
+                    for end in &t.end_rows[usize(row)]:
+                        ends.push(*end)
                     row = 0
-                ends.append(&mut t.end_rows[usize(other)].clone())
+                for end in &t.end_rows[usize(other)]:
+                    ends.push(*end)
         if !ends.is_empty():
             if row != 0:
-                ends.append(&mut t.end_rows[usize(row)].clone())
+                for end in &t.end_rows[usize(row)]:
+                    ends.push(*end)
             t.work += ends.len()
             ends.sort()
             ends.dedup()
@@ -696,18 +759,13 @@ fn reference_uses(b: &Body, cx: *dyn OwnCx, t: &Moves) -> (List[(u32, u32)], Lis
                     targets.push((l, b.a[i]))
                     bits.push(t.own[i])
             .None => pass
-    let from: usize = 0
-    while from < targets.len():
-        to := if from + 64 < targets.len(): from + 64 else: targets.len()
-        let mut found: List[Reached] = []
-        escaped := part_uses(b, cx, targets.slice(from, to), &mut found)
-        for r in &found:
-            if !r.drop_only:
-                uses.push((r.inst, bits[from + r.bit]))
-        for k in 0..to - from:
-            if escaped >> u64(k) & 1 != 0:
-                pinned[usize(bits[from + k])] = true
-        from = to
+    let mut found: List[Reached] = []
+    escaped := part_uses(b, cx, &targets, &mut found)
+    for r in &found:
+        if !r.drop_only:
+            uses.push((r.inst, bits[r.bit]))
+    for k in escaped.bits():
+        pinned[usize(bits[k])] = true
     (uses, pinned)
 
 # Whether `i` is a whole read of a frame local that the walk found last,
@@ -725,12 +783,13 @@ fn frame_uses(
     b: &Body,
     topo: &Topology,
     cx: *dyn OwnCx,
+    at: &mut Shared,
     t: &mut Moves,
     uses: &mut List[(u32, u32)],
 ) -> void:
     let mut found: List[FrameUse] = []
     let mut marks: List[Mark] = []
-    solved := analyze(b, topo, cx, .Frames, &mut found, &mut marks)
+    solved := analyze(b, topo, cx, .Frames, at, &mut found, &mut marks)
     for u in &found:
         l := usize(u.local)
         if u.framed && !u.drop_only && t.frame[l] && t.lnum[l] != NONE:
@@ -742,9 +801,18 @@ fn frame_uses(
 # The uses of each root local through what points into its object. A
 # binding local owns no count of what it holds: a use through it is one of
 # what its loan lives on.
-fn root_uses(b: &Body, cx: *dyn OwnCx, t: &Moves, uses: &mut List[(u32, u32)]) -> void:
+fn root_uses(
+    b: &Body,
+    cx: *dyn OwnCx,
+    at: &mut Shared,
+    t: &Moves,
+    uses: &mut List[(u32, u32)],
+) -> void:
     let mut found: List[FrameUse] = []
-    roots(b, cx, &mut found)
+    wanted := [for l in 0..t.locals => t.lnum[l] != NONE || !t.ends_of(l).is_empty()]
+    if !wanted.contains(&true):
+        return
+    roots(b, cx, &wanted, at, &mut found)
     for u in &found:
         if u.drop_only || b.tags[usize(u.inst)] == DROP:
             continue
@@ -920,7 +988,7 @@ fn capture_moves(b: &mut Body, topo: &Topology, t: &Moves, ed: &mut Edits) -> vo
 tests:
     use pkg.own.draft.{HOLDER, HOOKED, MAYBE, ONCE, PAIR, POINTER, TEXT, draft, facts}
     use pkg.own.moves_cases.{loop_reads, moved}
-    use pkg.tir.body.READ_BORROW
+    use pkg.tir.body.{Place, READ_BORROW}
     use pkg.tir.topo.topology
 
     it("a local moves at its last read, and a store begins a new life"):
@@ -1138,3 +1206,23 @@ tests:
                 .None => panic("the body has candidates")
         small := work(200)
         assert(work(2000) <= small * 11, "a chain of 200 takes ${small}")
+
+    it("only a part of a value with a `Drop` of its own is under a hook"):
+        let mut d = draft()
+        plain := d.local(HOLDER)
+        hooked := d.local(HOOKED)
+        cell := d.param(POINTER)
+        whole := BARE_LOCAL | plain
+        inner := d.b.place(&Place { root: .Local(plain), proj: [.Field(0), .Field(1)] })
+        beside := d.b.place(&Place { root: .Local(plain), proj: [.Field(1)] })
+        part := d.b.place(&Place { root: .Local(hooked), proj: [.Field(0)] })
+        behind := d.b.place(&Place { root: .Local(cell), proj: [.Deref] })
+        global := d.b.place(&Place { root: .Global(1, HOLDER), proj: [] })
+        b := d.body()
+        let mut hooks = Hooks { parts: {} }
+        under := [for w in [whole, inner, beside, part, behind, global] => hooks.under(
+            &b,
+            facts(),
+            w,
+        )]
+        assert_equal(under, [false, true, false, true, false, false])

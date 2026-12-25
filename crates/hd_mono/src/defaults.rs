@@ -2,7 +2,7 @@
 //! The transformed TIR keeps instruction indices stable for source locations
 //! and call targets; code generation receives this same body.
 
-use hd_base::{Hash128, Range32, StableHasher, WasmTarget};
+use hd_base::{Hash128, StableHasher, WasmTarget};
 use hd_tir::ir::{
     Body, Coercion, NONE, Op, PlaceRoot, PrimOp, Proj, ReadMode, Ref, Root, Tag, VecOp, Word,
     local_flags, ref_word, slots, use_counts,
@@ -195,7 +195,7 @@ struct Values {
 impl Values {
     /// `None` when a parameter `defaults` names does not exist. `calls`
     /// gives the result of a `Call` its caller knows (a flag method's
-    /// solved value, `hd_opt::whole::solve_flags`); every other call's
+    /// solved value, `selfhost/src/inline/flags.hd`); every other call's
     /// result is unknown.
     fn new(
         body: &Body,
@@ -815,7 +815,7 @@ impl Values {
     fn switched_with(&self, body: &Body, i: usize, visit: &mut impl FnMut()) -> Option<u32> {
         let rec = body.record(body.data[i][1]);
         // A switch of no cases runs its default, whatever its operand
-        // (`hd_opt::known_variant` leaves a decided test so).
+        // (`selfhost/src/opt/known_variant` leaves a decided test so).
         if let &[default] = rec {
             return (default != NONE).then_some(default);
         }
@@ -1243,117 +1243,6 @@ fn specialize_swept(
     Some(out)
 }
 
-/// A copy of `body` that only makes its result, where the result is a
-/// known value and running the body has no effect: the inliner's copy of
-/// a function whose every way out gives one constant (a derived per-type
-/// flag over its members' flags, once their copies are folded too, #1518)
-/// is one instruction, however large it was. Like LLVM's IPSCCP
-/// replacing a call to a function that returns a constant. `None` for any
-/// other body, one with sub-bodies, or one already that small. Cost: one
-/// pass of [`Values`], O(n).
-#[must_use]
-pub fn collapse(body: &Body, t: WasmTarget) -> Option<Body> {
-    let &[root] = body.sub_root.as_slice() else {
-        return None;
-    };
-    let values = Values::compute(body, &[], &|_| None, t);
-    values
-        .word(body, root)
-        .filter(|_| values.pure[root as usize] & PURE != 0)
-        .and_then(|value| collapsed(body, root, value))
-        .or_else(|| (values.pure[root as usize] & LITERAL != 0).then(|| body.clone()))
-}
-
-/// [`collapse`] for a body whose effects all stay in its own frame: it
-/// writes only its own locals, makes values, and calls only what
-/// `quiet(body, i)` vouches for (a `Call` or a `Drop` with no effect a
-/// caller sees: a generated structure handle, a type with no drop glue).
-/// A derived flag runs a describer over its type, which binds handles and
-/// lends a describer local, and still only makes its result (#1445). Like
-/// LLVM's `FunctionAttrs` inferring `readnone` from local-only stores
-/// before IPSCCP folds its calls. Cost: one pass, O(n).
-#[must_use]
-pub fn collapse_quiet(
-    body: &Body,
-    quiet: &dyn Fn(&Body, usize) -> bool,
-    t: WasmTarget,
-) -> Option<Body> {
-    if !local_only(body, quiet) {
-        return None;
-    }
-    constant_copy(body, value_given(body, &|_| None, t)?)
-}
-
-/// Whether running `body` has no effect its caller sees: its one root
-/// only writes its own locals, makes values, and calls only what
-/// `quiet(body, i)` vouches for ([`collapse_quiet`]'s test). Cost: one
-/// pass, O(n).
-#[must_use]
-pub fn local_only(body: &Body, quiet: &dyn Fn(&Body, usize) -> bool) -> bool {
-    if body.sub_root.len() != 1 {
-        return false;
-    }
-    for i in 0..body.len() {
-        let a = body.data[i][0];
-        let ok = match body.tags[i] {
-            Tag::Block
-            | Tag::Scope
-            | Tag::Break
-            | Tag::ToArm
-            | Tag::If
-            | Tag::Match
-            | Tag::SwitchTag
-            | Tag::SwitchInt
-            | Tag::Unreachable
-            | Tag::Read
-            | Tag::Ref
-            | Tag::LoanEnd
-            // A run-time loan's statements change nothing a caller sees.
-            | Tag::LoanBegin
-            | Tag::LoanClose
-            | Tag::OwnLoans
-            | Tag::Release
-            | Tag::NewStruct
-            | Tag::NewVariant
-            | Tag::NewTuple
-            | Tag::And
-            | Tag::Or => true,
-            Tag::Coerce => transparent(body, i),
-            Tag::Prim => PrimOp::from_u32(a) == Some(PrimOp::Not),
-            // A store into a local of its own, not a parameter's referent.
-            Tag::Store => body.decode_place(a).is_some_and(|p| {
-                matches!(p.root, hd_tir::ir::PlaceRoot::Local(l)
-                    if body.local_flags[l.idx()] & local_flags::PARAM == 0)
-                    && !p.proj.contains(&hd_tir::ir::Proj::Deref)
-            }),
-            Tag::Call | Tag::Drop => quiet(body, i),
-            _ => false,
-        };
-        if !ok {
-            return false;
-        }
-    }
-    true
-}
-
-/// The value `body`'s root makes when each `Call` `calls` answers
-/// returns that answer ([`Values`] over the seeded results), or `None`
-/// when that does not decide it. An unknown result decides an operator or
-/// a decision only where every value it could take gives one answer, as
-/// Kleene's strong three-valued logic reads unknowns. Cost: one pass,
-/// O(n).
-#[must_use]
-pub fn value_given(
-    body: &Body,
-    calls: &dyn Fn(usize) -> Option<Value>,
-    t: WasmTarget,
-) -> Option<Value> {
-    let &[root] = body.sub_root.as_slice() else {
-        return None;
-    };
-    Values::compute(body, &[], calls, t).word(body, root)
-}
-
 /// The explicit case targets and the default of a switch record.
 fn switch_blocks(body: &Body, record: u32) -> impl Iterator<Item = u32> + '_ {
     let row = body.record(record);
@@ -1478,72 +1367,6 @@ fn reachable_given(body: &Body, calls: &dyn Fn(usize) -> Option<Value>) -> Vec<b
         }
     }
     live
-}
-
-/// `body` as one instruction that makes `value` ([`collapse`]'s copy);
-/// `None` for a body already that small.
-#[must_use]
-pub fn constant_copy(body: &Body, value: Value) -> Option<Body> {
-    let &[root] = body.sub_root.as_slice() else {
-        return None;
-    };
-    collapsed(body, root, value)
-}
-
-/// `body` as one instruction that makes `value`, its root's result.
-fn collapsed(body: &Body, root: u32, value: Value) -> Option<Body> {
-    let (ty, syn) = (body.ty[root as usize], body.syn[root as usize]);
-    let mut out = Body::new(body.item, body.kind);
-    // A constant copy has no operands, labels or non-parameter locals.
-    // Keeping their dead tables makes a one-row result grow with every
-    // enclosing copy, defeating both folding and the inliner's metadata
-    // bound. Preserve only the argument contract; Values excludes string
-    // constants, so no literal table is referenced by the known value.
-    for local in hd_tir::own::params(body) {
-        let local = local as usize;
-        out.local_ty.push(body.local_ty[local]);
-        out.local_name.push(body.local_name[local]);
-        out.local_syn.push(body.local_syn[local]);
-        out.local_flags.push(body.local_flags[local]);
-    }
-    out.sub_params.push(Range32::default());
-    out.sub_flags.clone_from(&body.sub_flags);
-    out.label.clone_from(&body.label);
-    // An instruction the fold made has no checker instruction of its own;
-    // a body with no anchors (the checker's) keeps none.
-    let anchored = !body.anchors.is_empty();
-    let mut push = |tag: Tag, data: [u32; 2], ty: Ty| {
-        out.tags.push(tag);
-        out.data.push(data);
-        out.ty.push(ty);
-        out.syn.push(syn);
-        if anchored {
-            out.anchors.push(NONE);
-        }
-        index(out.tags.len() - 1)
-    };
-    // Records: an empty one, then the root's list.
-    let empty = 0;
-    let (members, tail) = match value {
-        Value::Scalar(bits) => {
-            let at = index(out.consts.len());
-            out.consts.push((ty, bits));
-            (Vec::new(), Ref::konst(at).0)
-        }
-        Value::Variant(tag) => {
-            let made = push(Tag::NewVariant, [tag, empty], ty);
-            (vec![made], made)
-        }
-    };
-    if body.len() <= members.len() + 1 {
-        return None;
-    }
-    out.extra.push(0);
-    out.extra.push(index(members.len()));
-    out.extra.extend_from_slice(&members);
-    let root = push(Tag::Block, [empty + 1, tail], ty);
-    out.sub_root = vec![root];
-    Some(out)
 }
 
 /// How [`specialize`] folds one decision.
@@ -2010,6 +1833,19 @@ mod tests {
         assert!(errors.is_empty(), "specialized TIR: {errors:?}");
     }
 
+    /// The value `body`'s root makes when each `Call` `calls` answers
+    /// returns that answer.
+    fn value_given(
+        body: &Body,
+        calls: &dyn Fn(usize) -> Option<Value>,
+        t: WasmTarget,
+    ) -> Option<Value> {
+        let &[root] = body.sub_root.as_slice() else {
+            return None;
+        };
+        Values::compute(body, &[], calls, t).word(body, root)
+    }
+
     /// Whether instruction `r` no longer runs: removed, or the
     /// `Unreachable` a dead arm keeps.
     fn gone(out: &Body, r: Ref) -> bool {
@@ -2352,39 +2188,8 @@ mod tests {
         assert!(errors.is_empty(), "specialized TIR: {errors:?}");
     }
 
-    /// A body whose only effect is one known result collapses to it; one
-    /// that also calls something does not.
     #[test]
-    fn a_pure_constant_body_collapses_to_its_value() {
-        let n = NodeIdx::NONE;
-        for call in [false, true] {
-            let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
-            let root = b.open_block();
-            if call {
-                b.call(&item(2), &[], Providers::None, Ty::VOID, n);
-            }
-            let left = inlined(&mut b, &[1], None);
-            let rhs = b.open_block();
-            let right = inlined(&mut b, &[1, 1], Some(1));
-            let rhs = b.close_block(rhs, Some(right), Ty::BOOL, n);
-            let and = b.emit(Tag::And, left.0, rhs.0, Ty::BOOL, n);
-            let root = b.close_block(root, Some(and), Ty::BOOL, n);
-            let body = b.finish(root, &[]).expect("valid function body");
-            let Some(out) = collapse(&body, WasmTarget::Wasm32) else {
-                assert!(call, "a pure constant body collapses");
-                continue;
-            };
-            assert!(!call, "a call is an effect");
-            assert_eq!(out.len(), 1);
-            let tail = out.data[0][1];
-            assert_eq!(out.consts[(tail & !Ref::CONST_BIT) as usize], (Ty::BOOL, 1));
-            let errors = hd_tir::ir::verify(&out);
-            assert!(errors.is_empty(), "collapsed TIR: {errors:?}");
-        }
-    }
-
-    #[test]
-    fn literal_aggregates_keep_their_ir_and_are_not_scalar_facts() -> Result<(), String> {
+    fn literal_aggregates_are_not_scalar_facts() -> Result<(), String> {
         let pool = hd_types::InternPool::default();
         let ty = pool.product(pool.list(&[Ty::I32, Ty::STRING]), None);
         for effect in [false, true] {
@@ -2406,65 +2211,8 @@ mod tests {
                 let tuple = b.emit(Tag::NewTuple, NONE, fields, ty, n);
                 let root = b.close_block(root, Some(tuple), ty, n);
                 let body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
-                let folded = collapse(&body, WasmTarget::Wasm32);
-                assert_eq!(folded.is_some(), !effect && !unknown);
-                if let Some(out) = folded {
-                    assert_eq!(out.tags, body.tags);
-                    assert_eq!(out.strings, body.strings);
-                }
                 assert_eq!(value_given(&body, &|_| None, WasmTarget::Wasm32), None);
-                if !effect && !unknown {
-                    let mut scalar = body.clone();
-                    let root = scalar.sub_root[0] as usize;
-                    scalar.ty[root] = Ty::I32;
-                    scalar.data[root][1] = number.0;
-                    let out =
-                        collapse(&scalar, WasmTarget::Wasm32).ok_or("a retained literal body")?;
-                    assert!(
-                        out.tags.contains(&Tag::NewTuple),
-                        "constructors are not erasable"
-                    );
-                }
             }
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn constant_copies_keep_parameters_without_dead_metadata() -> Result<(), String> {
-        for width in [1000, 10000] {
-            let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
-            let root = b.open_block();
-            // A dead local before the parameter also checks its dense remap.
-            b.local(Ty::BOOL, Symbol::from_raw(0), 0, NodeIdx::NONE);
-            b.local(
-                Ty::I32,
-                Symbol::from_raw(1),
-                local_flags::PARAM,
-                NodeIdx::NONE,
-            );
-            for _ in 0..width {
-                b.local(Ty::BOOL, Symbol::from_raw(0), 0, NodeIdx::NONE);
-                b.words_record(&[1, 2, 3]);
-                b.const_str("dead literal");
-            }
-            let value = b.const_value(Ty::BOOL, 1);
-            let args = b.refs_record(&[value]);
-            let not = b.emit(Tag::Prim, PrimOp::Not as u32, args, Ty::BOOL, NodeIdx::NONE);
-            let args = b.refs_record(&[not]);
-            let value = b.emit(Tag::Prim, PrimOp::Not as u32, args, Ty::BOOL, NodeIdx::NONE);
-            let root = b.close_block(root, Some(value), Ty::BOOL, NodeIdx::NONE);
-            let body = b
-                .finish(root, &[])
-                .map_err(|errors| format!("{errors:?}"))?;
-            let out = collapse(&body, WasmTarget::Wasm32).ok_or("pure boolean collapses")?;
-            assert_eq!(out.local_ty, [Ty::I32]);
-            assert_eq!(out.local_name, [Symbol::from_raw(1)]);
-            assert_eq!(hd_tir::own::params(&out), [0]);
-            assert_eq!(out.extra, [0, 0]);
-            assert_eq!(out.consts, [(Ty::BOOL, 1)]);
-            assert!(out.strings.is_empty());
-            assert_eq!(hd_tir::ir::verify(&out), []);
         }
         Ok(())
     }

@@ -119,6 +119,37 @@ fn a_callee_that_starts_keeping_owns_its_caller_again() {
     }
 }
 
+/// `m1.fill` makes its closure's function value in its own frame, which the
+/// passes record as the coercion's evidence. Its owned form is stored like
+/// any other, so an edit to `main` alone does not own it again.
+#[test]
+fn a_body_with_a_function_value_in_its_frame_is_owned_once() {
+    let files = |start: u32| {
+        let main = format!(
+            "use pkg.m1.fill\n\npub fn main() -> void $ Console:\n    println(\"${{fill({start})}}\")\n"
+        );
+        vec![
+            (
+                "m1.hd".to_owned(),
+                include_str!("programs/owned_release_edit/m1_frame_value.hd").to_owned(),
+            ),
+            ("main.hd".to_owned(), main),
+        ]
+    };
+    let store = MemoryStore::default();
+    let cold = build(&store, &files(1));
+    let owned = |out: &Output, name: &str| out.counters.bodies_owned.iter().any(|b| b == name);
+    assert!(
+        owned(&cold, "own/m1/fill"),
+        "{:?}",
+        cold.counters.bodies_owned
+    );
+    let warm = build(&store, &files(2));
+    let fresh = build(&MemoryStore::default(), &files(2));
+    assert_eq!(warm.wasm, fresh.wasm);
+    assert_eq!(warm.counters.bodies_owned, ["own/main/main"]);
+}
+
 /// `a` and `b` each inline `m1.scale`; the walk inlines `a` first, and
 /// `b` takes the inliner's remembered copy, whose reads it records as its
 /// own. After an edit to `scale`'s body alone, a warm build inlines

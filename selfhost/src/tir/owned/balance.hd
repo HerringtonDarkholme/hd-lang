@@ -1,5 +1,5 @@
 ## Every owned value has exactly one consumer or one `Drop` on each path
-## (invariant 23, `Balance` of `hd_tir::ir::owned`).
+## (invariant 23).
 ##
 ## A forward walk of each sub-body's structured control flow carries bit
 ## sets, joined by union ("on some path"), and a loop runs to a fixed
@@ -30,10 +30,11 @@ use pkg.own.cx.OwnCx
 use pkg.own.frame_lends.{NeutralStores, neutral_stores}
 use pkg.own.parts.{EmptyVariants, Slots, empty_variants, part_slots, takes}
 use pkg.own.shape.{is_loan_value, takes_counts, tracked}
+use pkg.tir.bits.BitArena
 use pkg.tir.body.{BARE_LOCAL, Body, READ_MOVE, REF_TAKES, is_const, word}
 use pkg.tir.exits.{cancel_block, released_at}
-use pkg.tir.facts.{local_in_place, shares}
-use pkg.tir.flow.{BitArena, Forward, Suites, flow, forward, row_bit}
+use pkg.tir.facts.{buckets, local_in_place, shares}
+use pkg.tir.flow.{Forward, Suites, flow, forward}
 use pkg.tir.owned.locals.{SubLocals, sub_locals}
 use pkg.tir.slots.{Operand, Use, operands}
 use pkg.tir.tag.{
@@ -57,8 +58,11 @@ use pkg.types.intern.NONE
 
 # What one sub-body's states have a bit for.
 struct Domain:
+    # In the order of [`Rounds`], so a loop's values are a range.
     values: List[u32] = []
+    # Those that the exit set lacks first: `unlisted` of them.
     locals: List[u32] = []
+    unlisted: u32 = 0
     # Each root something takes a part of, a value or `n` plus a local,
     # and its key among the part slots.
     keys: List[(u32, u32)] = []
@@ -82,7 +86,7 @@ struct Balance:
     exit: List[bool]
     owned: List[bool]
     flag_places: Map[u32, u32]
-    loop_of: List[u32]
+    rounds: Rounds
     # Each block's owner, `NONE` for a sub-body's root.
     owner: List[u32]
     # Where the bits of each set start; that of the values that may hold
@@ -113,7 +117,7 @@ fn walk_all(b: &Body, topo: &Topology, cx: *dyn OwnCx) -> (List[VerifyError], us
         root := b.sub_root[sub]
         if usize(root) >= b.len():
             continue
-        s.arena.words = walk.open(b, sub, &locals)
+        s.resize(walk.open(b, sub, &locals))
         st := s.arena.alloc()
         # An entry local outside the exit set is a lent parameter.
         for l in &locals.entry[sub]:
@@ -149,14 +153,26 @@ fn new_balance(b: &Body, topo: &Topology, cx: *dyn OwnCx, locals: &SubLocals) ->
     for c in 0..b.cap_local.len():
         if shares(b.cap_mode[c]):
             owned[usize(b.cap_local[c])] = true
+    rounds := rounds_of(topo)
+    let mut listed: List[bool] = List::filled(b.local_ty.len(), false)
     for sub in 0..subs:
         domain := &mut domains[sub]
+        rounds.sort(&mut domain.values)
+        for l in &locals.exit[sub]:
+            listed[usize(*l)] = true
         for l in &locals.entry[sub]:
             domain.locals.push(*l)
         for l in &locals.exit[sub]:
             domain.locals.push(*l)
-        domain.locals.sort()
+        domain.locals.sort_by_key(fn(l: &u32) -> u64:
+            (if listed[usize(*l)]: 1u64 << 32 else: 0) | u64(*l)
+        )
         domain.locals.dedup()
+        domain.unlisted = word(
+            domain.locals.partition_point(fn(l: &u32) -> bool: !listed[usize(*l)])
+        )
+        for l in &locals.exit[sub]:
+            listed[usize(*l)] = false
     let mut keys: Map[(usize, u32), u32] = {}
     let mut taken: List[(u32, u32, u32)] = []
     for (i, a) in &takes(b, fn(_i): true):
@@ -195,7 +211,7 @@ fn new_balance(b: &Body, topo: &Topology, cx: *dyn OwnCx, locals: &SubLocals) ->
         exit: List::filled(b.local_ty.len(), false),
         owned,
         flag_places: flag_places(b),
-        loop_of: topo.loop_of.clone(),
+        rounds,
         owner: [for i in 0..n => if topo.is_root[i]: NONE else: topo.owner[i]],
         reported: List::filled(n, false),
     }
@@ -221,22 +237,52 @@ fn starts_with(b: &Body, p: &PlaceView, path: &PlaceView) -> bool:
             return false
     true
 
-# The set bits of `row` from bit `from` to bit `to`, both at word starts,
-# counted from `from`.
-fn bits_of(row: &List[u64], from: u32, to: u32) -> List[u32]:
-    let mut out: List[u32] = []
-    for w in usize(from / 64)..usize(to / 64):
-        let left = row[w]
-        while left != 0:
-            out.push(word(w * 64) + u32(left.trailing_zeros()) - from)
-            left &= left - 1
-    out
+# The loops of a body in preorder: a loop's number, and the last number of
+# a loop inside it. What no loop holds has number 0.
+struct Rounds:
+    loop_of: List[u32]
+    number: List[u32]
+    last: List[u32]
 
-fn aligned(n: u32) -> u32:
-    (n + 63) / 64 * 64
+fn rounds_of(topo: &Topology) -> Rounds:
+    loop_of := topo.loop_of.clone()
+    inside := buckets(loop_of.len(), &loop_of)
+    let mut number: List[u32] = List::filled(loop_of.len(), 0)
+    let mut last: List[u32] = List::filled(loop_of.len(), 0)
+    let next: u32 = 1
+    # A loop to enter, or one to leave.
+    let mut stack: List[(u32, bool)] = []
+    for x in 0..loop_of.len():
+        if loop_of[x] == NONE && inside.from(x) < inside.to(x):
+            stack.push((word(x), true))
+        while true:
+            let .Some((lp, enters)) = stack.pop() else:
+                break
+            i := usize(lp)
+            if !enters:
+                last[i] = next - 1
+                continue
+            number[i] = next
+            next += 1
+            stack.push((lp, false))
+            for k in inside.from(i)..inside.to(i):
+                y := usize(inside.items[k])
+                if inside.from(y) < inside.to(y):
+                    stack.push((word(y), true))
+    Rounds { loop_of, number, last }
+
+impl Rounds:
+    # The number of the innermost loop that holds `x`.
+    fn of(&self, x: u32) -> u32:
+        lp := self.loop_of[usize(x)]
+        if lp == NONE: 0 else: self.number[usize(lp)]
+
+    # Puts each loop's values together.
+    fn sort(&self, values: &mut List[u32]) -> void:
+        values.sort_by_key(fn(v: &u32) -> u32: self.of(*v))
 
 impl Balance:
-    # Numbers sub-body `sub`'s values, locals and parts: the words of a
+    # Numbers sub-body `sub`'s values, locals and parts: the bits of a
     # state.
     fn open(&mut self, b: &Body, sub: usize, locals: &SubLocals) -> usize:
         self.domain = sub
@@ -250,13 +296,12 @@ impl Balance:
             self.part_keys[usize(root)] = key
         for l in &locals.exit[sub]:
             self.exit[usize(*l)] = true
-        self.gone = aligned(word(domain.values.len()))
+        self.gone = word(domain.values.len())
         self.in_parts = 2 * self.gone
         self.full = 3 * self.gone
-        self.taken = self.full + aligned(word(domain.locals.len()))
-        self.held = self.taken + aligned(domain.parts)
-        words := usize((self.held + aligned(domain.parts)) / 64)
-        if words == 0: 1 else: words
+        self.taken = self.full + word(domain.locals.len())
+        self.held = self.taken + domain.parts
+        usize(self.held + domain.parts)
 
     # Clears what `open` numbered.
     fn close(&mut self, sub: usize, locals: &SubLocals) -> void:
@@ -456,39 +501,33 @@ impl Balance:
                 .None => pass
 
     # The first local that may hold a value and that the exit set lacks.
-    fn missing(&self, row: &List[u64]) -> u32?:
-        for k in &bits_of(row, self.full, self.taken):
-            l := self.domains[self.domain].locals[usize(*k)]
-            if !self.exit[usize(l)]:
-                return .Some(l)
-        .None
-
-    # The values that may hold their count.
-    fn live(&self, row: &List[u64]) -> List[u32]:
-        values := &self.domains[self.domain].values
-        [for k in &bits_of(row, 0, self.gone) => values[usize(*k)]]
+    fn missing(&self, s: &BitArena, st: usize) -> u32?:
+        domain := &self.domains[self.domain]
+        k := s.first(s.set_of(st), self.full, self.full + domain.unlisted)?
+        .Some(domain.locals[usize(k - self.full)])
 
     # Where a sub-body ends: nothing owned but what the exit set drops.
     fn at_exit(&mut self, x: u32, s: &BitArena, st: usize) -> void:
-        row := s.row(st)
-        match self.live(&row).get(0):
-            .Some(v) => self.err(x, "%$v is still owned where its sub-body ends at %$x")
+        match s.first(s.set_of(st), 0, self.gone):
+            .Some(k) =>
+                v := self.domains[self.domain].values[usize(k)]
+                self.err(x, "%$v is still owned where its sub-body ends at %$x")
             .None => pass
-        match self.missing(&row):
+        match self.missing(s, st):
             .Some(l) => self.err(x, "local $l may hold a value at the exit, which does not drop it")
             .None => pass
 
     # Suspension point `x`, which cancelling leaves through the exit: its
     # cancel block releases what is owned there.
     fn at_point(&mut self, b: &Body, x: u32, s: &BitArena, st: usize) -> void:
-        row := s.row(st)
         let mut released = released_at(b, x)
         released.sort()
-        for v in &self.live(&row):
-            if released.binary_search(v).is_err():
+        for k in &s.bits(s.set_of(st), 0, self.gone):
+            v := self.domains[self.domain].values[usize(*k)]
+            if released.binary_search(&v).is_err():
                 self.err(x, "%$v is owned at suspension point %$x, whose cancel block lacks it")
                 return
-        match self.missing(&row):
+        match self.missing(s, st):
             .Some(l) =>
                 self.err(
                     x,
@@ -592,13 +631,17 @@ impl Forward for Balance:
 
     # No value that loop `lp` computes is still owned where it goes round.
     fn back(&mut self, b: &Body, x: u32, lp: u32, s: &mut BitArena, st: usize) -> void:
-        for v in &self.live(&s.row(st)):
-            let l = self.loop_of[usize(*v)]
-            while l != NONE && l != lp:
-                l = self.loop_of[usize(l)]
-            if l == lp:
+        values := &self.domains[self.domain].values
+        rounds := &self.rounds
+        first := rounds.number[usize(lp)]
+        last := rounds.last[usize(lp)]
+        from := values.partition_point(fn(v: &u32) -> bool: rounds.of(*v) < first)
+        to := values.partition_point(fn(v: &u32) -> bool: rounds.of(*v) <= last)
+        match s.first(s.set_of(st), word(from), word(to)):
+            .Some(k) =>
+                v := values[usize(k)]
                 self.err(x, "%$v is still owned where loop %$lp goes round at %$x")
-                return
+            .None => pass
 
     fn exit(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
         self.at_exit(x, s, st)

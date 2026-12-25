@@ -138,6 +138,8 @@ mod selfhost;
 #[cfg(unix)]
 mod signals;
 mod spread_position;
+#[cfg(feature = "wasmtime")]
+mod stage_work;
 mod stat_manifest;
 mod test_bodies;
 mod test_cmd;

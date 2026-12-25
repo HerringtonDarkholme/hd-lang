@@ -32,7 +32,8 @@ pub mod wire;
 
 // Owner decision 2026-10-12 (`crates/hd_web/DESIGN.md` §6, Q1): the wasm exports
 // carry `#[unsafe(no_mangle)]`. This module is the only exception to the
-// crate's `deny(unsafe_code)`, and it has no `unsafe` blocks.
+// crate's `deny(unsafe_code)`; its one use of `unsafe` lends a borrow to a
+// call that JS makes back.
 #[cfg(target_arch = "wasm32")]
 #[allow(unsafe_code)]
 mod exports;
@@ -169,10 +170,11 @@ pub struct Session {
 impl Session {
     /// The property engine's module (`std.testing.engine`) for this std,
     /// which the web build ships beside the std bundle
-    /// (`tools/tasks/build-web-compiler.hd`).
+    /// (`tools/tasks/build-web-compiler.hd`): a dev build, as every program
+    /// it steps is, since the page's optimizer stage makes no other.
     pub fn engine(&self) -> Result<std::sync::Arc<[u8]>, String> {
         let none = MemorySources::default();
-        hd_driver::engine_wasm(&Host::serial(&self.std, &none, &self.store))
+        hd_driver::engine_wasm(&Host::serial(&self.std, &none, &self.store), PIPELINE.1)
     }
 
     #[must_use]

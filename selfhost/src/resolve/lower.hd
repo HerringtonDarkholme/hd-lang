@@ -1,18 +1,16 @@
 ## Written types lowered to pool types: names, arguments, aliases, rows,
-## lifetimes and generic parameter lists, as
-## `crates/hd_resolve/src/written.rs` and the type half of
-## `crates/hd_resolve/src/lower.rs`.
+## lifetimes and generic parameter lists, as `crates/hd_iface/src/written.rs`
+## lowers those a body writes.
 ##
 ## rustc splits this between late resolution and `HirTyLowerer`; as in Go's
 ## types2 `typexpr.go`, one walk here resolves a name, lowers its
-## arguments by the kind of each slot and applies the constructor. Where
-## the Rust code takes a `Scope` trait shared with body lowering, these
-## functions take the header's [`Lower`]; the walk recurses per written
-## type nesting, which the parser bounds (`grammar.limit.nesting`).
+## arguments by the kind of each slot and applies the constructor. The walk
+## recurses per written type nesting, which the parser bounds (`grammar.limit.nesting`).
 ##
 ## Cost: each function is linear in its written names and arguments, plus
 ## one probe per name; a walk over a lowered type visits each distinct
 ## node once.
+use pkg.resolve.fn_written.all_zero
 use pkg.resolve.assoc.{
     TraitUse,
     TraitView,
@@ -1053,6 +1051,7 @@ fn named(l: &mut Lower, n: usize, referent: bool) -> u32:
         .Ty(t) => return t
         .Poison => return POISON
     from := l.slot_count()
+    fn_from := l.fn_written.len()
     # An opaque type in a type argument of a list, a map or a trait, where
     # no local reference may be, borrows nothing
     # (`types.opaque.borrows.position`).
@@ -1092,6 +1091,12 @@ fn named(l: &mut Lower, n: usize, referent: bool) -> u32:
         )
     t := apply(l, def, kind, &args, n, referent)
     given := lifetime_args(l, n, def, kind)
+    if kind == ALIAS:
+        # The arguments' own slots, before the alias's take their place.
+        written := match (&l.slots, from):
+            (.Some(slots), .Some(at)) => slots.slice(at, slots.len())
+            _ => []
+        place_alias_fns(l, def, &args.tys, &written, &given, fn_from, t)
     match from:
         .Some(at) =>
             placed := match &arg_slots:
@@ -1143,6 +1148,7 @@ fn slot_items(
     while true:
         let .Some((n, entered)) = stack.pop() else:
             break
+        names.work += 1
         if done.contains_key(&n):
             continue
         if !holds_slots(names, n):
@@ -1183,6 +1189,7 @@ pub fn borrowing_opaques(names: *mut Names, t: u32) -> usize:
     while true:
         let .Some((n, entered)) = stack.pop() else:
             break
+        names.work += 1
         if done.contains_key(&n):
             continue
         if !holds_slots(names, n):
@@ -1290,6 +1297,153 @@ fn place_alias_slots(
             true
         .None => false
 
+# Puts the lifetimes that the function types of an alias's body and of its
+# arguments write where the type it expands to has them, in place of the
+# arguments' own since `before` (`fn.type.lifetime.call.written`).
+fn place_alias_fns(
+    l: &mut Lower,
+    def: u32,
+    args: &List[u32],
+    written: &List[u16],
+    given: &List[u16],
+    before: usize,
+    expanded: u32,
+) -> void:
+    recorded := l.fn_written.since(before)
+    l.fn_written.truncate(before)
+    want := l.names.pool.fn_written_slots(expanded)
+    if want == 0:
+        return
+    let .Some(a) = l.u.alias_body(def) else:
+        return
+    let .Some(gs) = l.u.generics_of(def) else:
+        return
+    if a.fn_lifetimes.is_empty() && all_zero(&recorded) && all_zero(written):
+        return
+    owner := l.names.known.alias_params
+    # Each parameter's argument: its reference slots, which a function type
+    # over the parameter has as its own, and its function types'.
+    let mut parts: List[(List[u16], List[u16])] = []
+    let mut refs: List[bool] = []
+    let mut fns: List[bool] = []
+    let at: usize = 0
+    let fn_at: usize = 0
+    k_types := fill_type_args(l.names, owner, gs, args)
+    for k in 0..k_types.len():
+        n := l.names.pool.ref_slots(k_types[k])
+        m := l.names.pool.fn_written_slots(k_types[k])
+        given_here := k < args.len()
+        parts.push(
+            (
+                if given_here: window(written, at, n) else: zeros(n),
+                if given_here: window(&recorded, fn_at, m) else: zeros(m)
+            )
+        )
+        at += n
+        fn_at += m
+        refs.push(n != 0)
+        fns.push(m != 0)
+    let .Some(items) = fn_slot_items(l.names, a.body, want, owner, &refs, &fns) else:
+        return
+    let declared: usize = 0
+    let mut out: List[u16] = []
+    for item in &items:
+        match item:
+            .Refs(k) => out.extend(parts[usize(k)]._0.clone())
+            .Fns(k) => out.extend(parts[usize(k)]._1.clone())
+            .Own =>
+                lifetime := if declared < a.fn_lifetimes.len(): a.fn_lifetimes[declared] else: 0
+                declared += 1
+                out.push(alias_lifetime(lifetime, given))
+    if out.len() == want:
+        l.fn_written.extend(&out)
+
+# A slot of an alias's body as its use has it: `lifetime` itself where it is
+# `'static`, or the one `given` for the parameter it names.
+fn alias_lifetime(lifetime: u16, given: &List[u16]) -> u16:
+    if lifetime == STATIC_LIFETIME:
+        lifetime
+    else if lifetime > 0 && usize(lifetime) <= given.len():
+        given[usize(lifetime) - 1]
+    else:
+        0
+
+fn zeros(n: usize) -> List[u16]:
+    [for _ in 0..n => 0u16]
+
+# The `n` entries of `v` from `at` on, with zeros past its end.
+fn window(v: &List[u16], at: usize, n: usize) -> List[u16]:
+    [for k in at..at + n => if k < v.len(): v[k] else: 0]
+
+# What gives a type's written slots, in `Pool.fn_written_slots` order: the
+# reference slots of a parameter in a function type, those of the function
+# types in a parameter, or one slot of the type's own.
+@derive(Clone)
+enum FnItem:
+    Refs(param: u32)
+    Fns(param: u32)
+    Own
+
+# The items `t`'s function types meet, in `Pool.fn_written_slots` order;
+# `.None` past `cap` of them. `refs` and `fns` hold the parameters of `owner`
+# whose arguments have slots of each kind. Folds each distinct node once, as
+# [`slot_items`] does.
+fn fn_slot_items(
+    names: *mut Names,
+    t: u32,
+    cap: usize,
+    owner: u32,
+    refs: &List[bool],
+    fns: &List[bool],
+) -> List[FnItem]?:
+    let mut done: Map[u32, List[FnItem]] = {}
+    let mut stack: List[(u32, bool)] = [(t, false)]
+    while true:
+        let .Some((n, entered)) = stack.pop() else:
+            break
+        names.work += 1
+        if done.contains_key(&n):
+            continue
+        d := names.pool.get(n)
+        parts := fn_parts(names, &d)
+        if !entered && !parts.is_empty():
+            stack.push((n, true))
+            for p in &parts:
+                stack.push((*p, false))
+            continue
+        let mut v: List[FnItem] = []
+        for p in &parts:
+            items := done[p].clone()
+            if v.len() + items.len() > cap:
+                return .None
+            v.extend(items)
+        match &d:
+            .Param(o, index) =>
+                if o == owner && usize(index) < fns.len() && fns[usize(index)]:
+                    v.push(.Fns(u32(index)))
+            .Fn(_, _, _, _, _, _) =>
+                for p in &parts:
+                    let .Some(own) = slot_items(names, *p, cap, owner, refs, true) else:
+                        return .None
+                    for item in &own:
+                        v.push(if *item == REF_ITEM: .Own else: .Refs(*item))
+            _ => pass
+        if v.len() > cap:
+            return .None
+        done[n] = v
+    done.remove(&t)
+
+# The parts of `t` whose function types are among its written slots, in
+# order (`Pool.slots_of_data`).
+fn fn_parts(names: *mut Names, d: &TyData) -> List[u32]:
+    match d:
+        .Fn(params, result, _, _, _, _) =>
+            let mut parts = names.pool.list_items(params)
+            parts.push(result)
+            parts
+        .Adt(.Sum, _) => []
+        _ => slot_parts(names, d)
+
 # Lines the slots recorded since `before` up with the reference slots of
 # `t`, lowered from `n`. Where they differ (a type alias, a counted
 # reference), a written lifetime cannot be placed and is not checked yet; a
@@ -1323,7 +1477,7 @@ fn unplaced_slots(l: &mut Lower, n: usize, before: usize) -> void:
         .None => return
     # A field's unplaced lifetime is unknown, and its reads conservative
     # (`ref.lifetime.struct.read`).
-    if written && !l.in_field:
+    if written && !l.in_field && !l.in_newtype:
         l.error("references-not-yet-checked", l.src.span(n), "a lifetime here is not checked yet")
 
 # --- Lifetimes ---
@@ -1614,10 +1768,12 @@ pub fn ty_at(l: &mut Lower, n: usize, referent: bool) -> u32:
     if k < NAMED_TYPE || k > REST_TYPE:
         return VOID
     from := l.slot_count()
+    fn_from := l.fn_written.len()
     t := form(l, n, k, referent)
     match from:
         .Some(at) => place_slots(l, n, at, t, false)
         .None => pass
+    l.fn_written.settle(fn_from, l.names.pool.fn_written_slots(t))
     t
 
 # A child of a type form, where `role` says what it names.
@@ -1737,7 +1893,9 @@ fn function_form(l: &mut Lower, n: usize) -> u32:
     outer := replace(&mut l.slots, .Some([]))
     held := replace(&mut l.held, .None)
     in_field := l.in_field
+    in_newtype := l.in_newtype
     l.in_field = false
+    l.in_newtype = false
     arrow := l.src.direct_token(n, ARROW)
     suspends := l.src.direct_token(n, BANG).is_some()
     let mut params: List[u32] = []
@@ -1748,7 +1906,10 @@ fn function_form(l: &mut Lower, n: usize) -> u32:
     for c in l.src.type_children(n):
         k := l.src.kind(c)
         if k == REQUIREMENT_ROW:
+            # A row's keys are not among the type's written slots.
+            recorded := l.fn_written.len()
             row = row_of(l, .Some(c))
+            l.fn_written.truncate(recorded)
             continue
         t := child_ty(l, c, AS_TYPE)
         let after = false
@@ -1774,6 +1935,7 @@ fn function_form(l: &mut Lower, n: usize) -> u32:
     slots := replace(&mut l.slots, outer).unwrap_or([])
     l.held = held
     l.in_field = in_field
+    l.in_newtype = in_newtype
     list := l.names.pool.list(&params)
     # Interning a tuple's inputs may change the list's shape: count over
     # what is interned.
@@ -1794,7 +1956,7 @@ fn function_form(l: &mut Lower, n: usize) -> u32:
     for k in ins..own.len():
         if own[k] == 0:
             own[k] = one
-    l.fn_written.extend(own)
+    l.fn_written.extend(&own)
     l.names.pool.intern_ty(&.Fn(list, result, row, suspends, inputs, deps))
 
 # `impl Trait` in a named function's result (`types.opaque.occurrence`).
@@ -1950,12 +2112,6 @@ pub fn with_held(
     resize(lifetimes, refs)
     lifetimes.extend(held.clone())
 
-pub fn all_zero(v: &List[u16]) -> bool:
-    for x in v:
-        if *x != 0:
-            return false
-    true
-
 ## The slot-lifetime lists of `tys` (`Generic::bound_lifetimes`): each of
 ## `written` that has one entry per reference slot of its type, zeros for
 ## one that does not, padded with zeros for the types past `written`; empty
@@ -1977,15 +2133,9 @@ pub fn slot_lists(names: *mut Names, tys: &List[u32], written: List[List[u16]]) 
     out
 
 ## The written lifetimes of every function type in `t`, just lowered
-## (`fn.type.lifetime.call.written`); empty when none writes one. A type an
-## alias expands to holds function types this lowering did not record, so a
-## record that does not cover `t`'s written slots is dropped: no position of
-## it can be trusted.
+## (`fn.type.lifetime.call.written`); empty when none writes one.
 pub fn take_fn_written(l: &mut Lower, t: u32) -> List[u16]:
-    lts := replace(&mut l.fn_written, [])
-    if all_zero(&lts) || lts.len() != l.names.pool.fn_written_slots(t):
-        return []
-    lts
+    l.fn_written.take(l.names.pool.fn_written_slots(t))
 
 # --- Generic parameter lists ---
 

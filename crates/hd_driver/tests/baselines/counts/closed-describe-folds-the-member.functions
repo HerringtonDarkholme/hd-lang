@@ -6,7 +6,7 @@ std/rt.alloc/alloc_class#0
 std/rt.alloc/release_acyclic#0
 std/rt.bytes/impl ByteBuffer for TextBuffer.take_text#0
 std/rt.memory/impl[T] Buffer[T].take#0 [u8]
-std/testing/check_equal#0 [usize]
+std/testing/unequal#0 [usize]
 std/rt.alloc/block_of#0
 app/main/main#0
 std/rt.alloc/move_table#0

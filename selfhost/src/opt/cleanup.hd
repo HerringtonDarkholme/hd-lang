@@ -8,6 +8,7 @@
 use std.collections.Set
 use std.testing.{assert, assert_equal}
 
+use pkg.opt.builds.optimizes
 use pkg.hash.xxh3.Hash128
 use pkg.inline.allocations.{CallMemory, Memory as Allocations, remove_allocations}
 use pkg.inline.dead.{Effects, remove_dead}
@@ -355,7 +356,7 @@ impl Cleaner:
     ## instruction order. `.None` when nothing changed.
     pub fn stream_pieces(
         &self,
-        pool: &Pool,
+        pool: *mut Pool,
         b: &mut Body,
         hash: Hash128,
     ) -> Result[Hash128?, string]:
@@ -386,7 +387,7 @@ impl Cleaner:
             return .Ok(.None)
         ask := self.ask
         let mut loans: Map[u32, bool] = {}
-        for (t, (inner, mutable)) in self.refs(pool, b):
+        for (t, (inner, mutable)) in self.refs(&*pool, b):
             loans[t] = !mutable && !ask.is_open(inner) && !ask.tracked(inner)
         held := box(loans)
         loan := fn(t: u32) -> bool: held.contains_key(&t)
@@ -409,7 +410,7 @@ impl Cleaner:
         let (inlined, decided, instance, clone_read) = match cleanup:
             .Instance(inlined, decided, clone_read) => (inlined, decided, true, clone_read)
             .Copy(inlined) => (inlined, false, false, false)
-        folding := gates.runs(FOLD)
+        folding := optimizes() && gates.runs(FOLD)
         base := (
             bit(instance, H_INSTANCE)
             | bit(inlined, H_INLINED)
@@ -420,12 +421,12 @@ impl Cleaner:
         )
         bits := self.usize_bits()
         let hash = self.prune_result_guards(b, first)?
-        if gates.runs_on(SROA, base):
+        if optimizes() && gates.runs_on(SROA, base):
             types := Known { ask: self.ask, cx: self.cx.clone(), refs: self.refs(&*pool, b) }
             _ := split(b, &types, gates.knobs().cold_spill)?
         types := Known { ask: self.ask, cx: self.cx.clone() }
         # A match on an inlined body's constructors jumps to its arms.
-        if gates.runs_on(KNOWN_CTOR, base):
+        if optimizes() && gates.runs_on(KNOWN_CTOR, base):
             _ := mapping.run(b, &types, bits)
             _ := thread.run(b, &types, self.ask.ctor_payload())?
         let known = false
@@ -434,11 +435,11 @@ impl Cleaner:
         if folding:
             # Only the final instance grows: a priced copy cannot expand again
             # in each parent.
-            if gates.runs_on(UNROLL, base):
+            if optimizes() && gates.runs_on(UNROLL, base):
                 expanded = unroll.run(b, bits)?
             # A tag test, comparison or bounds check a dominating one decides
             # goes before the folder settles what that decides.
-            if gates.runs_on(KNOWN_VARIANT, base):
+            if optimizes() && gates.runs_on(KNOWN_VARIANT, base):
                 ask := self.ask
                 cx := self.cx.clone()
                 writes := fn(c: &Callee) -> bool: ask.declared_write(c)
@@ -452,7 +453,7 @@ impl Cleaner:
         facts := base | bit(known, H_KNOWN) | bit(expanded, H_EXPANDED) | bit(changed, H_CHANGED)
         if gates.runs_on(DISCARD_DEAD, facts):
             self.discard_dead(pool, b)
-            if gates.runs_on(FOLD_INITIALIZERS, facts):
+            if optimizes() && gates.runs_on(FOLD_INITIALIZERS, facts):
                 next := self.ask.fold_initializers(pool, b, hash)
                 if next != hash:
                     hash = next
@@ -460,7 +461,7 @@ impl Cleaner:
                     self.discard_dead(pool, b)
             # Arithmetic sunk past a reservation must never delay an overflow's
             # panic: the gate reads the overflow mode too.
-            if gates.runs_on(FORWARD_COPIES, facts):
+            if optimizes() && gates.runs_on(FORWARD_COPIES, facts):
                 self.copies(pool, b)?
         # Copies, folds and sweeps leave capture facts behind the closures and
         # references they removed: recomputed once for every later pass.
@@ -481,7 +482,7 @@ impl Cleaner:
     ## Scalar replacement of a derived copy at its site. One the pass refuses
     ## stays as it was: it is only priced.
     pub fn clean_site(&self, pool: *mut Pool, b: &mut Body) -> void:
-        if self.gates.runs(SITE_SROA):
+        if optimizes() && self.gates.runs(SITE_SROA):
             types := Known { ask: self.ask, cx: self.cx.clone(), refs: self.refs(&*pool, b) }
             _ := split(b, &types, .Off)
 
@@ -489,13 +490,13 @@ impl Cleaner:
     ## pass refuses it.
     pub fn thread_site(&self, pool: *mut Pool, b: &mut Body) -> Result[void, string]:
         gates := &*self.gates
-        if !gates.runs(SITE_KNOWN_CTOR):
+        if !optimizes() || !gates.runs(SITE_KNOWN_CTOR):
             return .Ok(())
         bits := self.usize_bits()
         types := Known { ask: self.ask, cx: self.cx.clone() }
         mapped := mapping.run(b, &types, bits)
         threaded := thread.run(b, &types, self.ask.ctor_payload())? || mapped
-        if gates.runs_on(SITE_FOLD, bit(threaded, H_THREADED)):
+        if optimizes() && gates.runs_on(SITE_FOLD, bit(threaded, H_THREADED)):
             # The site's first fold came before threading: normalize the
             # landings it exposed once, before what will splice is priced.
             made := fold(b, fn(_t): .None, true, bits == 64)

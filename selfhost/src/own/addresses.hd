@@ -1,7 +1,5 @@
-## Raw addresses: which values may become an address, where in a local
-## they were read from, and which local owns the memory they reach. A port
-## of the address analysis of `hd_tir::own::frame` (`addresses`, `owners`),
-## whose comments give each rule's reason.
+## Raw addresses: which values may become an address, where in a local they
+## were read from, and which local owns the memory they reach.
 ##
 ## Cost: one backward pass over the body, and one more each time a local
 ## gains an addressed place, whose number the local's type bounds; the
@@ -45,6 +43,23 @@ pub struct Addresses:
 pub fn no_addresses() -> Addresses:
     Addresses {}
 
+## The addresses of one body, found when first asked for: the solvers of a
+## pass share them while it leaves the body as it is.
+pub struct Shared:
+    found: *Addresses? = .None
+
+pub fn unfound() -> Shared:
+    Shared {}
+
+impl Shared:
+    pub fn of(&mut self, b: &Body, cx: *dyn OwnCx) -> *Addresses:
+        match self.found:
+            .Some(at) => return at
+            .None => pass
+        at := box(addresses(b, cx))
+        self.found = .Some(at)
+        at
+
 impl Addresses:
     pub fn is_address(&self, v: usize) -> bool:
         self.addr.get(v).unwrap_or(false)
@@ -69,7 +84,7 @@ pub fn address_read(b: &Body, cx: *dyn OwnCx, i: usize) -> bool:
 ## Whether a value of `ty` may carry origins: a reference, or a
 ## suspension, whose type does not show the references it holds.
 pub fn holds(cx: *dyn OwnCx, ty: u32) -> bool:
-    cx.holds_ref(ty) || cx.holds_suspension(ty)
+    cx.holds(ty)
 
 # A scalar other than `usize` is a count or a value, never an address.
 fn numeric(ty: u32) -> bool:
@@ -216,7 +231,7 @@ fn made_from(
             out.push(s.value)
     false
 
-pub fn addresses(b: &Body, cx: *dyn OwnCx) -> Addresses:
+fn addresses(b: &Body, cx: *dyn OwnCx) -> Addresses:
     n := b.len()
     let mut t = Addresses {
         addr: List::filled(n, false),

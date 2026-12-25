@@ -273,36 +273,6 @@ pub struct LCodec {
 }
 
 impl LTy {
-    /// Flattened signature width, without allocating values or descending
-    /// through recursive codecs. Record nesting uses an explicit worklist.
-    #[must_use]
-    pub fn value_count(&self) -> usize {
-        self.value_count_with(&mut || {})
-    }
-
-    pub fn value_count_with(&self, visit: &mut impl FnMut()) -> usize {
-        let mut work = vec![self];
-        let mut count = 0;
-        while let Some(ty) = work.pop() {
-            visit();
-            count += match ty {
-                LTy::Void | LTy::Never(_) => 0,
-                LTy::Int { .. } | LTy::Char | LTy::F32 | LTy::F64 | LTy::Object(_) => 1,
-                LTy::Str(_) | LTy::Handle(_) => 2,
-                LTy::Seq(q) => q.held.vals.len(),
-                LTy::Table(t) => t.held.vals.len(),
-                LTy::Record(fields) => {
-                    work.extend(fields);
-                    0
-                }
-                LTy::Enum(enumeration) => enumeration.layout.mem.leaves.len(),
-                LTy::Codec(codec) => codec.vals.len(),
-                LTy::Named(named) => named.vals.len(),
-            };
-        }
-        count
-    }
-
     /// The type's Wasm values (`layout::vals`).
     #[must_use]
     pub fn vals(&self) -> Vec<Val> {
@@ -1617,7 +1587,7 @@ impl HandleTree<'_, '_> {
     /// reaches, each building its slots once; a diamond's shared ancestor
     /// is built once and its vtable shared. The walk is post-order over an
     /// explicit stack, as deep as the supertrait chain, so a deep chain
-    /// does not deepen the native stack. `trait.super.acyclic` (`hd_resolve`)
+    /// does not deepen the native stack. `trait.super.acyclic` (`hd_iface`)
     /// makes the walk finite.
     fn build(
         &self,
@@ -1680,7 +1650,7 @@ impl HandleTree<'_, '_> {
         let full = arguments.unwrap_or_else(|| pool.list(&[hd_mono::class_ref(pool)]));
         let supers = (input.env.decls().supertraits(owner).iter())
             .map(|&sup| {
-                // ruled out: hd_resolve's supertrait lowering
+                // ruled out: hd_iface's supertrait lowering
                 // (`Lower::supers`, through `Lower::trait_value`) makes
                 // each supertrait a trait value over `Self`, and `subst`
                 // keeps the constructor.
@@ -1849,19 +1819,6 @@ pub enum CallRes {
     /// puts behind its trait value as a decoded handle is
     /// (`wrap_handle`): a C provider's handle (`module.host.package.c-handles`).
     Handle(LHandle),
-}
-
-impl CallRes {
-    #[must_use]
-    pub fn vals(&self) -> Vec<Val> {
-        match self {
-            CallRes::Void => vec![],
-            CallRes::Scalar(v) => vec![*v],
-            CallRes::Usize => vec![Val::I64],
-            CallRes::Buf(b) => b.vals(),
-            CallRes::Handle(h) => vec![h.ptr, h.ptr],
-        }
-    }
 }
 
 /// Length-delimited full nominal identity, independent of dependency aliases.

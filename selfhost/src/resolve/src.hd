@@ -1,5 +1,5 @@
 ## One parsed module as name resolution reads it, as
-## `crates/hd_resolve/src/view.rs`'s `Src`: its tokens, text and spans
+## `crates/hd_iface/src/view.rs`'s `Src`: its tokens, text and spans
 ## over the green tree, and the tree walks `hd_syntax::NodeRef` gives.
 ## A node is its preorder index; its descendants are the run of indices
 ## after it, so every walk here is a loop, never a recursion.

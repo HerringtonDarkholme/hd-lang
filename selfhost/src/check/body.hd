@@ -1678,7 +1678,7 @@ impl Ck:
                         match &item.data:
                             .Struct(_, attrs) => attrs.must_use.is_some()
                             .Enum(_, _, attrs) => attrs.must_use.is_some()
-                            .Newtype(_, attrs) => attrs.must_use.is_some()
+                            .Newtype(_, _, attrs) => attrs.must_use.is_some()
                             .Builtin(attrs) => attrs.must_use.is_some()
                             _ => false
                     .None => false
@@ -2293,10 +2293,10 @@ impl Ck:
         match &item.data:
             .Enum(_, _, _) => pass
             .Struct(_, _) => pass
-            .Newtype(_, _) => pass
+            .Newtype(_, _, _) => pass
             .Builtin(_) => pass
             .Binding(_) => return .Ok(.None)
-            .Alias(_, _) => return .Ok(.Some(self.alias(item, &written)?))
+            .Alias(_, _, _) => return .Ok(.Some(self.alias(item, &written)?))
             _ => return .Err("member of a type")
         args := self.type_args(&item.generics, def, &written)?
         .Ok(.Some(self.applied(def, self.names.pool.list(&args))))
@@ -2318,7 +2318,7 @@ impl Ck:
 
     # The type the alias `item` stands for, at new variables.
     pub fn alias(&mut self, item: *Item, written: &List[u32]) -> Result[u32, Declined]:
-        let .Alias(body, lifetimes) = &item.data else:
+        let .Alias(body, lifetimes, _) = &item.data else:
             return .Err("alias")
         if !lifetimes.is_empty():
             return .Err("alias of a lifetime")
@@ -3620,11 +3620,11 @@ impl Ck:
         let .Some(item) = self.m.u.item(c.def) else:
             return .Err("callee")
         let inner: u32? = match &item.data:
-            .Newtype(inner, _) => .Some(inner)
+            .Newtype(inner, _, _) => .Some(inner)
             .Struct(_, _) => .None
             .Enum(_, _, _) => .None
             .Builtin(_) => .None
-            .Alias(_, _) =>
+            .Alias(_, _, _) =>
                 t := self.alias(item, &c.written)?
                 if t < u32(PRIMS):
                     return self.conversion(t, args, n)
@@ -3660,7 +3660,7 @@ impl Ck:
             return .Ok(.None)
         let .Some(item) = self.m.u.item(def) else:
             return .Err("callee")
-        let .Newtype(inner, _) = &item.data else:
+        let .Newtype(inner, _, _) = &item.data else:
             return .Ok(.None)
         types := self.names.pool.list_items(targs)
         base := self.names.pool.subst_owner(inner, def, &types)
@@ -4676,7 +4676,7 @@ tests:
     use pkg.resolve.unit.build_unit
     use pkg.resolve.uses.UseRoots
     use pkg.resolve.iface.{encode_dependency, write_iface}
-    use pkg.resolve.world.{Answers, ModIn, Questions, UnitIn, new_store}
+    use pkg.resolve.world.{Answers, ModIn, Place, Questions, UnitIn, new_store}
     use pkg.syntax.file.File
 
     it("negates a literal without a search of the body's others"):
@@ -4932,13 +4932,22 @@ tests:
         fn ask(&mut self, question: string, key: string) -> string:
             unit := key.split(".").next().unwrap_or("")
             has := self.built.contains_key(&unit)
-            if question == "unit":
-                return if has: unit else: "-"
-            if question == "outside":
-                return "-"
-            if question == "iface" || question == "usable" || question == "published":
-                return if has && (question != "usable" || key == unit): "1" else: "0"
-            if question == "test": "0" else: ""
+            if question != "iface":
+                return ""
+            if has: "1" else: "0"
+
+        fn place(&mut self, module: string) -> *Place:
+            unit := module.split(".").next().unwrap_or("")
+            has := self.built.contains_key(&unit)
+            box(
+                Place {
+                    unit: if has: .Some(unit) else: .None,
+                    usable: has && module == unit,
+                    test: false,
+                    published: .Some(has),
+                    outside: .None,
+                }
+            )
 
         fn file(&mut self, key: string, module: string) -> *File:
             panic("no file $key of $module")
@@ -4973,13 +4982,7 @@ tests:
             built.unit.r.world.iface[world.withheld] = false
         scope := built.scopes[0].scope
         out := functions(check_module(built.unit, src, scope, name, &built.heads[0]))
-        let .Some(iface) = write_iface(
-            &unit,
-            &built,
-            &mut Answers { live: .Some(world) },
-            store,
-        ) else:
-            panic("no interface")
+        iface := write_iface(&unit, &built, &mut Answers { live: .Some(world) }, store)
         world.built[name] = encode_dependency(&iface, &[], &[name])
         (out, before)
 

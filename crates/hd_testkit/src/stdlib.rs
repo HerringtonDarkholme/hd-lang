@@ -45,18 +45,22 @@ pub fn copy_std_fixture(destination: &std::path::Path) -> std::io::Result<()> {
 
 pub fn std_library() -> &'static hd_driver::StandardLibrary {
     static STD: OnceLock<hd_driver::StandardLibrary> = OnceLock::new();
-    STD.get_or_init(|| {
-        let (root, manifest) = installation();
-        let source = hd_deps::stdlib::StdSources::open(
-            &root,
-            &manifest,
-            hd_driver::NATIVE_STD_HASH,
-            env!("CARGO_PKG_VERSION"),
-            "set HD_STD",
-        )
-        .expect("matching native std source fixture");
-        hd_driver::StandardLibrary::new(Arc::new(source), hd_driver::NATIVE_STD_HASH)
-    })
+    STD.get_or_init(fresh_std_library)
+}
+
+/// A std library of its own, which no run has built an import index of.
+#[must_use]
+pub fn fresh_std_library() -> hd_driver::StandardLibrary {
+    let (root, manifest) = installation();
+    let source = hd_deps::stdlib::StdSources::open(
+        &root,
+        &manifest,
+        hd_driver::NATIVE_STD_HASH,
+        env!("CARGO_PKG_VERSION"),
+        "set HD_STD",
+    )
+    .expect("matching native std source fixture");
+    hd_driver::StandardLibrary::new(Arc::new(source), hd_driver::NATIVE_STD_HASH)
 }
 
 /// [`hd_driver::Host::serial`] over [`std_library`]: the host most tests
@@ -94,7 +98,8 @@ pub fn engine_wasm() -> &'static [u8] {
         let store = hd_cache::MemoryStore::default();
         let none = MemorySources::default();
         let host = crate::serial_host(&none, &store);
-        hd_driver::engine_wasm(&host).expect("the property engine builds")
+        hd_driver::engine_wasm(&host, hd_driver::OptLevel::Optimized)
+            .expect("the property engine builds")
     })
 }
 

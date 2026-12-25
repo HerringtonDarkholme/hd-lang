@@ -3,7 +3,7 @@
 //! closure only computes from the lane index, and a `Simd::from_list` call
 //! of a list literal of build-time constants, become a constant vector, in
 //! every build. Every other `std.simd` operation stays its `Vector`
-//! instruction, which `simd_legalize` (`hd_layout`) gives the target's
+//! instruction, which `pkg.opt.simd_legalize` gives the target's
 //! shape. Cost: one item lookup per body without `std.simd`; else one tag
 //! scan, and for a body with a `from_list` call one constant walk.
 //! A release build folds what inlining makes known later

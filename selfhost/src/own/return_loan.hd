@@ -16,7 +16,7 @@ use pkg.tir.facts.params
 use pkg.tir.slots.{Operand, Use, operands}
 use pkg.tir.splice.push_record
 use pkg.tir.tag.{CALL, DROP, FLAG_CLEAR, FLAG_SET, OPS_A, OP_PLACE, READ, REF, RETURN, STORE}
-use pkg.tir.topo.{Topology, view}
+use pkg.tir.topo.{Topology, topology, view}
 use pkg.tir.verify.VerifyError
 use pkg.types.intern.NONE
 use pkg.types.pool.NEVER
@@ -65,6 +65,20 @@ pub fn forward_places(b: &mut Body, cx: *dyn OwnCx) -> void:
                 at := push_record(b, &words)
                 places[old] = at
                 b.a[i] = at
+
+## Applies a proven root result convention before the ownership passes. The
+## driver has checked the declaration, the layout and the call's ABI. Nested
+## closures keep a convention of their own.
+pub fn prepare(b: &mut Body) -> void:
+    if b.sub_flags.is_empty():
+        return
+    b.sub_flags[0] |= S_BORROWED_RESULT
+    if !b.tags.contains(&RETURN):
+        return
+    topo := topology(b)
+    for i in 0..b.len():
+        if b.tags[i] == RETURN && topo.sub[i] == 0:
+            b.b[i] = RETURN_BORROWED
 
 ## Whether the body's result is borrowed.
 pub fn borrowed_result(b: &Body) -> bool:
@@ -230,6 +244,10 @@ tests:
 
     it("a borrowed result has its marker on the body and its returns"):
         sound := fn(): passes_on(1, TEXT, false, false)
+        let mut b = sound()
+        prepare(&mut b)
+        assert(borrowed_result(&b))
+        assert_equal(marked(b, false, false), [])
         assert_equal(marked(sound(), true, true), [])
         assert_equal(marked(sound(), false, false), [])
         differs := ["a return's ownership mode differs from its function result"]

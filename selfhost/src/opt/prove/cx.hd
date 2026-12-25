@@ -1,5 +1,5 @@
 ## The type and call facts the loop proofs read, which the layout and the
-## call record decide (`hd_opt::prove::Cx`). A default proves nothing.
+## call record decide. A default proves nothing.
 use pkg.tir.body.{Body, Callee}
 use pkg.types.intern.NONE
 

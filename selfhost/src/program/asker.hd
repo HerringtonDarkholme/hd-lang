@@ -8,8 +8,19 @@ pub trait Asker:
 
 ## The compiler, through the stage's host trait, whose requests are text: a
 ## request's bytes go as hexadecimal digits.
+@derive(Clone)
 pub struct Host:
     pub compiler: *mut dyn Compiler
+
+impl Host:
+    ## Ends the job before, and takes the next; empty when there is none.
+    pub fn next(&mut self) -> List[u8]:
+        self.read(&"next".to_utf8())
+
+    fn read(&mut self, request: &List[u8]) -> List[u8]:
+        let mut into = List::filled(self.compiler.ask(request), u8(0))
+        self.compiler.answer(&mut into)
+        into
 
 fn digit(x: u8) -> u8:
     if x < 10: x + 48 else: x + 87
@@ -20,6 +31,4 @@ impl Asker for Host:
         for x in request:
             line.push(digit(x / 16))
             line.push(digit(x % 16))
-        let mut into = List::filled(self.compiler.ask(&line), u8(0))
-        self.compiler.answer(&mut into)
-        into
+        self.read(&line)

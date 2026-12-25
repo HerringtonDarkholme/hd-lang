@@ -44,12 +44,15 @@ while read -r name inputs; do
     inputs="${inputs%% of *}"
   fi
   # shellcheck disable=SC2086 # the inputs are words
-  files="$(find $inputs -type f | LC_ALL=C sort)"
+  found="$(printf '%s\n' $inputs | grep -v =)" swaps="$(printf '%s\n' $inputs | grep = || true)"
+  # shellcheck disable=SC2086
+  files="$(find $found -type f | LC_ALL=C sort)"
   record="$(mktemp "$out/.$name-XXXXXX")"
   # shellcheck disable=SC2086 # the files are words
   record "" STAGE0 $files > "$record"
   # shellcheck disable=SC2086
   [[ -z "$texts" ]] || record "$root/" $texts >> "$record"
+  for swap in $swaps; do printf '== %s\n' "$swap"; done >> "$record"
   if [[ -f "$out/$made" ]] && cmp -s "$record" "$out/$name.inputs"; then
     # Kept as it was, so its time does not change and cargo rebuilds nothing.
     mv "$record" "$out/.$name-last"
@@ -62,6 +65,7 @@ while read -r name inputs; do
   mkdir -p "$package"
   # shellcheck disable=SC2086 # the files are words
   tar -cf - $files | tar -xf - -C "$package"
+  for swap in $swaps; do cp "${swap#*=}" "$package/${swap%%=*}"; done
   # Its manifest names no executable, since most of their modules are absent.
   awk '/^\[/ { skip = /^\[\[executable\]\]/ } !skip' hd.toml > "$package/hd.toml"
   [[ -n "$hd" ]] || hd="$(bash "$root/scripts/stage0.sh")"

@@ -11,7 +11,6 @@ mod driver;
 mod lowered_cost;
 mod own;
 #[cfg(not(target_arch = "wasm32"))]
-mod own_metadata;
 mod own_place_types;
 mod package_result;
 mod positions;

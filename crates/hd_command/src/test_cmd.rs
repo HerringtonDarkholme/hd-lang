@@ -879,7 +879,10 @@ fn test_one(
             clock: &clock,
             executor: crate::executor(),
         };
-        Some(hd_driver::engine_wasm(&host).map_err(|e| report.rep.fail(&e))?)
+        Some(
+            hd_driver::engine_wasm(&host, hd_driver::OptLevel::Optimized)
+                .map_err(|e| report.rep.fail(&e))?,
+        )
     } else {
         None
     };

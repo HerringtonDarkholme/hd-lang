@@ -81,7 +81,7 @@ pub fn fold_from[C < RowCost](
             continue
         let .Some(place) = b.decode_place(b.a[i]) else:
             continue
-        found := index.leaf(&Cells { pool: &*pool, env, sources }, b, &place)
+        found := index.leaf(&Cells { pool, env, sources }, b, &place)
         match found:
             .Some(.Const(source, ty, bits)) if ty == b.ty[i] =>
                 let bits = bits
@@ -125,7 +125,7 @@ pub fn fold_from[C < RowCost](
     # A built-once body's call whose record nothing reads any more goes,
     # where building it runs no code.
     index.refresh(b)
-    let (inert, asked) = index.inert_calls(&Cells { pool: &*pool, env, sources }, b)
+    let (inert, asked) = index.inert_calls(&Cells { pool, env, sources }, b)
     if inert.contains(&true) && drop_unused(b, fn(_b, i): inert.get(i) == .Some(true)):
         for source in &asked:
             used.push((*source, NONE))

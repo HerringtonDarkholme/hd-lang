@@ -93,6 +93,7 @@ use pkg.tir.tag.{
 use pkg.tir.topo.{topology, view, step}
 use pkg.tir.verify.{verify_checked}
 use pkg.types.intern.NONE
+use pkg.types.room.make_room
 use pkg.types.pool.{NEVER, STRING, VOID, BOOL, I32}
 use std.testing.{assert_equal}
 
@@ -778,6 +779,7 @@ fn copy_tables(
     strings := u64(out.strings.len())
     for (ty, bits) in &k.consts:
         out.consts.push((ty, if ty == u32(STRING): bits + strings else: bits))
+    make_room(&mut out.strings, k.strings.len())
     out.strings.append(&mut k.strings)
     # An instantiation's captures moved with it; the shared cells' facts
     # take rows of their own.

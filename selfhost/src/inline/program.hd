@@ -1,8 +1,7 @@
-## What the inliner reads of the program beyond a body: a port of
-## `hd_opt::inline::OptEnv`. The first trait is the driver's tables, its
-## checked bodies and the backend's layout facts, each a pure query. The
-## second is the passes other modules own, which the inliner runs on its
-## copies.
+## What the inliner reads of the program beyond a body. The first trait is the
+## driver's tables, its checked bodies and the backend's layout facts, each a
+## pure query. The second is the passes other modules own, which the inliner
+## runs on its copies.
 use pkg.hash.xxh3.Hash128
 use pkg.opt.static_data.env.Constant
 use pkg.own.writes.Writes
@@ -44,9 +43,12 @@ pub struct ClosureCode:
     pub code: Hashed
     pub shared: List[bool]
 
+## What the three questions of the build's kind gate only an optimized build
+## runs, so each is asked after `optimizes` (`pkg.opt.builds`).
 pub trait Program:
-    ## Whether this is a release build, which copies ordinary functions
-    ## and remembers each copy.
+    ## Whether the build walks the whole program with summaries, as an
+    ## optimized one does in any profile: it copies ordinary functions and
+    ## remembers each copy.
     fn release(&self) -> bool
     ## Whether the pipeline holds `const_fold` (#1518): a copy whose only
     ## effect is one known result is copied as that result.

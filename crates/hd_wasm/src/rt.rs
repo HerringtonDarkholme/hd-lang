@@ -850,13 +850,6 @@ impl Counted {
     pub fn counts(&self) -> bool {
         *self != Counted::None
     }
-
-    /// Whether the value holds a `Drop` value by value, so it is unique:
-    /// its release runs the hook, and no retain makes a second owner.
-    #[must_use]
-    pub fn unique(&self) -> bool {
-        matches!(self, Counted::Shims(s) if s.hooked)
-    }
 }
 
 /// How a value of `t` counts, its shims queued for the drain when it has
@@ -985,15 +978,6 @@ fn addresses(
     Ok(true)
 }
 
-impl Elem {
-    /// Whether an element copied out of a shared buffer needs more than
-    /// its bytes: counts.
-    #[must_use]
-    pub fn counts(&self) -> bool {
-        self.counted.counts()
-    }
-}
-
 /// The host's provider of key `k` for an entry's root: its vtable, and
 /// the adapter that wraps it, if any (`RootProvider`).
 fn root_provider(input: &Input<'_>, m: &mut Module, k: Ty) -> StageResult<RootProvider> {
@@ -1081,12 +1065,12 @@ fn program_keys(input: &Input<'_>) -> Vec<(i64, String)> {
 /// keeps every slot, gets a trap with no import for it.
 fn host_vtable(input: &Input<'_>, m: &mut Module, key: Ty) -> StageResult<usize> {
     // ruled out: a requirement row lists traits (`req.row.syntax.signature`;
-    // hd_resolve lowers each key with `Lower::trait_value`), an entry
+    // hd_iface lowers each key with `Lower::trait_value`), an entry
     // point's row is closed, and a bridged key's wire trait
     // (`ProgramEnv::host_bridge`) is a trait value too.
     let (def, args) = input.pool.trait_value_parts(key);
     // ruled out: module.host.package.not-generic. The `@host` marker check
-    // (hd_resolve lower/decorators.rs) and hd_check header::boundary, for
+    // (hd_iface lower/decorators.rs) and hd_check header::boundary, for
     // a runtime profile's host trait, reject a host trait with type
     // parameters, so a provider key names no instance.
     debug_assert!(
@@ -1213,7 +1197,7 @@ fn c_vtable(
     crate::drive::vtable(input, m, def, slots, Vec::new())
 }
 
-// ruled out: hd_resolve checks trait.super.acyclic before collection.
+// ruled out: hd_iface checks trait.super.acyclic before collection.
 // Shared ancestors in a diamond need neither a cycle check nor a visited set.
 fn profile_tree(
     input: &Input<'_>,
@@ -1286,7 +1270,7 @@ fn profile_tree(
                 .arguments
                 .unwrap_or_else(|| input.pool.list(&[hd_mono::class_ref(input.pool)]));
             let sup = hd_mono::subst(input.pool, input.env, def, full, sup);
-            // ruled out: hd_resolve's supertrait lowering (`Lower::supers`,
+            // ruled out: hd_iface's supertrait lowering (`Lower::supers`,
             // through `Lower::trait_value`) makes each supertrait a trait
             // value over `Self`, and `subst` keeps the constructor.
             let (parent, args) = input.pool.trait_value_parts(sup);

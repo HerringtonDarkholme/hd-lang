@@ -1,12 +1,12 @@
 ## Bodies of one shape and any size, and what the emitter does with them, for
 ## `bin/emit_steps.hd`. Each shape is one block of `n` instructions, or one
 ## record of `n` words, that the emitter asks about once for each of them.
-use pkg.emit.cost.{Lowered, ONE, Size, Sizes}
 use pkg.emit.decide
 use pkg.emit.drive.{block_on_of, closed_before}
 use pkg.emit.emitter.{Em, em_of_body}
 use pkg.emit.request.{Call, CallKind, Inst, Target}
 use pkg.inline.price.RowCost
+use pkg.program.cost.{Lowered, ONE, Size, Sizes}
 use pkg.tir.body.{Body, Callee, ELABORATED, KIND_FN, Place, READ_MOVE}
 use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.tag

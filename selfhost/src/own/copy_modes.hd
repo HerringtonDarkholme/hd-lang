@@ -1,7 +1,6 @@
 ## The ownership passes that settle what each read and capture copies, and
-## which place a borrowed value stands for: ports of `copy_borrows`,
-## `lend_places` and `copy_captures` of `hd_tir::own`. Each is linear in
-## the body's instructions and operands.
+## which place a borrowed value stands for. Each is linear in the body's
+## instructions and operands.
 use pkg.own.cx.{OwnCx, Tri}
 use pkg.own.shape.is_borrow
 use pkg.tir.body.{

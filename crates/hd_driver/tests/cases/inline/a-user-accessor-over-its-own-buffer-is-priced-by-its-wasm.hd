@@ -2,7 +2,7 @@
 # @build: wasmtime release
 # Release: a user-written accessor shaped like `List.index`, over the
 # user's own buffer type, is priced by the Wasm it lowers to
-# (`hd_wasm::cost`): its fields' loads, the bounds test and the element's
+# (`selfhost/src/program/cost.hd`): its fields' loads, the bounds test and the element's
 # load, with the panic arm at its call alone. That is under an ordinary
 # site's threshold, so `Tape.get` and the `Cells.at` it calls are copied
 # into `run`, as `List.index` is into `Tape.get`.

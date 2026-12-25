@@ -943,17 +943,18 @@ fn buffer_root(b: &Body, v: u32, tag: u8) -> Root?:
 
 ## The bodies of the compiler-owned metadata factories.
 pub trait Sources:
-    fn fact_source(&mut self, pool: &mut Pool, item: Item) -> Body?
+    fn fact_source(&mut self, item: Item) -> Body?
 
 ## Proves each metadata factory `b` reaches once, into `sources`; a cycle
 ## contributes unknown. `simplify` runs on the private copy of a factory
-## before its facts are read; no executable body changes. The explicit
-## depth-first stack holds one frame per reachable factory, independent of
-## native depth.
+## before its facts are read; no executable body changes.
+##
+## `env` may add types and paths: nothing here holds the tables while it
+## answers.
 pub fn prepare_sources[S < Sources, F < FnMut(&mut Body) -> void](
     origins: &mut Origins,
-    pool: &mut Pool,
-    paths: &Paths,
+    pool: *mut Pool,
+    paths: *mut Paths,
     canons: &mut Canons,
     shape: &Shape,
     sources: &mut Map[Item, Origin],
@@ -962,44 +963,87 @@ pub fn prepare_sources[S < Sources, F < FnMut(&mut Body) -> void](
     mut simplify: F,
     wasm64: bool,
 ) -> void:
-    let mut stack: List[(Item, Body?)] = [for key in factory_calls(b) => (key, .None)]
-    let mut visiting: Set[Item] = Set::new()
-    let none: (fn(u32) -> string?)? = .None
+    let mut walk = source_walk(b)
+    let mut pool = pool
     while true:
-        let .Some((key, ready)) = stack.pop() else:
+        let .Some(key) = walk.next(
+            origins,
+            &mut *pool,
+            &*paths,
+            canons,
+            shape,
+            sources,
+            wasm64,
+        ) else:
             break
-        match ready:
-            .Some(source) =>
-                values := origins.analyze(
-                    pool,
-                    paths,
-                    canons,
-                    shape,
-                    &source,
-                    &[],
-                    sources,
-                    &none,
-                    wasm64,
-                )
-                sources[key] = match source.sub_root.get(0):
-                    .Some(root) => value(&values, root)
-                    .None => UNKNOWN
-                _ := visiting.remove(&key)
-                continue
+        let mut found = env.fact_source(key)
+        match &mut found:
+            .Some(source) => simplify(source)
             .None => pass
-        if sources.contains_key(&key):
-            continue
-        if !visiting.insert(key):
-            sources[key] = UNKNOWN
-            continue
-        match env.fact_source(pool, key):
-            .Some(found) =>
-                let mut source = found
-                simplify(&mut source)
+        walk.give(sources, key, found)
+
+## The walk of the metadata factories a body reaches, whose caller supplies
+## each body it asks for. The explicit depth-first stack holds one frame per
+## reachable factory, independent of native depth.
+pub struct SourceWalk:
+    stack: List[(Item, Body?)]
+    visiting: Set[Item] = Set::new()
+
+pub fn source_walk(b: &Body) -> SourceWalk:
+    SourceWalk { stack: [for key in factory_calls(b) => (key, .None)] }
+
+impl SourceWalk:
+    ## The next factory whose body [`SourceWalk.give`] must have, once each
+    ## factory whose own calls are done has its facts in `sources`.
+    pub fn next(
+        &mut self,
+        origins: &mut Origins,
+        pool: &mut Pool,
+        paths: &Paths,
+        canons: &mut Canons,
+        shape: &Shape,
+        sources: &mut Map[Item, Origin],
+        wasm64: bool,
+    ) -> Item?:
+        let none: (fn(u32) -> string?)? = .None
+        while true:
+            let .Some((key, ready)) = self.stack.pop() else:
+                break
+            match ready:
+                .Some(source) =>
+                    values := origins.analyze(
+                        pool,
+                        paths,
+                        canons,
+                        shape,
+                        &source,
+                        &[],
+                        sources,
+                        &none,
+                        wasm64,
+                    )
+                    sources[key] = match source.sub_root.get(0):
+                        .Some(root) => value(&values, root)
+                        .None => UNKNOWN
+                    _ := self.visiting.remove(&key)
+                    continue
+                .None => pass
+            if sources.contains_key(&key):
+                continue
+            if !self.visiting.insert(key):
+                sources[key] = UNKNOWN
+                continue
+            return .Some(key)
+        .None
+
+    ## The body `key` asked for, simplified, or none for no factory.
+    pub fn give(&mut self, sources: &mut Map[Item, Origin], key: Item, source: Body?) -> void:
+        match source:
+            .Some(source) =>
                 children := factory_calls(&source)
-                stack.push((key, .Some(source)))
+                self.stack.push((key, .Some(source)))
                 for child in children:
-                    stack.push((child, .None))
+                    self.stack.push((child, .None))
             .None =>
                 sources[key] = UNKNOWN
-                _ := visiting.remove(&key)
+                _ := self.visiting.remove(&key)

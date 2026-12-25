@@ -1,6 +1,6 @@
 ## Whether a type meets a bound: the trait solver (`pkg.types.solver`) over
 ## the implementations and declarations the checker reads, a port of
-## `impl_table` and `LookupDecls` (`crates/hd_resolve/src/iface.rs`).
+## `impl_table` and `LookupDecls` (`crates/hd_iface/src/iface.rs`).
 ##
 ## Rust hd gives the solver every unit of the closure. Here a unit is read
 ## once a goal needs it: those that declare the goal's trait and types, then
@@ -70,7 +70,7 @@ impl Declarations for Decls:
             return .Builtin
         match &item.data:
             .Enum(_, _, _) => .Enum
-            .Newtype(base, _) => .Newtype(base)
+            .Newtype(base, _, _) => .Newtype(base)
             .Struct(_, _) => .Struct
             _ => .Builtin
 
@@ -142,7 +142,7 @@ impl Declarations for Decls:
                     for f in &v.fields:
                         members.push(f.ty)
                 attrs.not_copy
-            .Newtype(base, attrs) =>
+            .Newtype(base, _, attrs) =>
                 members = [base]
                 attrs.not_copy
             _ => return .Copies
@@ -154,7 +154,7 @@ impl Declarations for Decls:
         match &item.data:
             .Struct(_, attrs) => attrs.not_clone || attrs.has_drop
             .Enum(_, _, attrs) => attrs.not_clone || attrs.has_drop
-            .Newtype(_, attrs) => attrs.not_clone || attrs.has_drop
+            .Newtype(_, _, attrs) => attrs.not_clone || attrs.has_drop
             _ => false
 
     # `trait_implies_copy`: one visit a supertrait.

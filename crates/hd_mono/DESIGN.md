@@ -13,7 +13,7 @@ interfaces and does not reach around them:
 | --- | --- | --- |
 | TIR per body (crates/hd_tir/DESIGN.md §4.13.11) | `hd_check` through `hd_tir` | the one typed IR: desugared, generic bodies with explicit coercions, dispatch, decision trees, cleanup scopes, suspension and hook points; read from the `check` entry |
 | the module's check result | `hd_check` | init summary, fact records, diagnostics; whether the module has errors |
-| unit interfaces (crates/hd_resolve/DESIGN.md §4.10) | `hd_resolve` | signatures, impl tables, templates and hidden items, default and fact expressions, per-item hashes |
+| unit interfaces (crates/hd_iface/DESIGN.md §4.10) | `hd_iface` | signatures, impl tables, templates and hidden items, default and fact expressions, per-item hashes |
 | types and rows | `hd_types` | the intern pool, stable paths for every `DefId`, and `StableHash` |
 | init order | `InitOrder` | statement order per module cycle |
 | test plan | `hd_driver` | test programs and their statically registered cases |
@@ -157,7 +157,7 @@ The lowering of each TIR form to linear-memory Wasm is
 with the layouts and the runtime in crates/hd_wasm/DESIGN.md §23.
 
 **Cleanup scopes** are lowered in TIR before the backend sees them, by
-the first ownership pass (`hd_tir/src/own/scopes.rs`). A `Scope` with
+the first ownership pass (`selfhost/src/own/scopes.hd`). A `Scope` with
 suites becomes a plain wrapper: its body's end runs a copy of each suite
 registered so far, last in, first out, and each way out of it (`Break`,
 `Continue`, `Return`, a failing `?` leaf) breaks to a chain shared per
@@ -423,7 +423,7 @@ pipeline runs the passes (§12.6).
    10x) guards how slow dev code may get.
 
 **Budgets.** `hd_opt::inline` prices each site's copy by the Wasm it
-lowers to (`hd_wasm::cost`) against LLVM's thresholds scaled to Wasm
+lowers to (`selfhost/src/program/cost.hd`) against LLVM's thresholds scaled to Wasm
 (`INLINE_THRESHOLD`, `HINT_THRESHOLD`, `LOCALLY_HOT_THRESHOLD`,
 `COLD_SITE_THRESHOLD`, `OPT_SIZE_THRESHOLD`), with at most four copy
 rounds; a wasmtime build's derived methods take `.Auto`, the hinted
@@ -709,7 +709,7 @@ growing type) has no finite instance set.
   layout hash covers its supertrait list, whose bindings shape the key.
   A projection and a binding name the item of the trait that declares
   the associated type, which resolution finds through the supertraits
-  (`hd_resolve::assoc`, crates/hd_check/DESIGN.md (trait solver) §4.1): `dyn NamedSupplier[Item =
+  (`hd_iface::assoc`, crates/hd_check/DESIGN.md (trait solver) §4.1): `dyn NamedSupplier[Item =
   i32]` binds `Supplier.Item`, the item `Self::Item` in `get` names, so
   the lookup is by item, never by name. A `dyn` type also takes the
   bindings its supertrait lists fix, so `dyn Count` under `Count <
@@ -720,7 +720,7 @@ growing type) has no finite instance set.
   the embedded field `E`'s type at `C`'s arguments (crates/hd_check/DESIGN.md (trait solver)
   §3.10), and, for each method of `Tr` with a receiver that its body does
   not write, a forwarding method item with the trait method's signature
-  at `Self = C[...]` (`hd_resolve::lower::delegations`). The checker
+  at `Self = C[...]` (`selfhost/src/resolve/delegate.hd`). The checker
   writes each forwarder's TIR as `Tr::m(self.E, arguments...)`, a
   trait-method call at the part's type with the part's evidence
   (`hd_check::delegate`), as it writes `@error` bodies (§13.14). So
@@ -1055,7 +1055,7 @@ across call sites at the same instantiation and folded when identical
 (§13.7).
 
 Resolve lowers each error type's
-headers as ordinary impls (`ImplKind::Error` in `hd_resolve`), and the
+headers as ordinary impls (`ImplKind::Error` in `hd_iface`), and the
 checker writes their bodies directly (`hd_check/src/error.rs`) rather
 than instantiating a std template: a message needs its variant's scope
 (named, `_N` and shared members, not `self`) and its source spans for

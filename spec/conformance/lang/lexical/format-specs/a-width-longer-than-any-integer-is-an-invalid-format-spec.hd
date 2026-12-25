@@ -1,0 +1,4 @@
+# test: a width of more digits than any integer holds does not fit
+# Spec 01 Format Specs: lex.interp.spec.grammar.
+fn show(x: i32) -> string:
+    "${x:99999999999999999999999999}"  # diagnostic: invalid-format-spec

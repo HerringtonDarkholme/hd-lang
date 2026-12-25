@@ -110,6 +110,11 @@ let OPTIMIZED_FLAGS: u32 = (
     | F_EMIT_OPTIMIZED
 )
 
+impl Pipeline:
+    ## Whether any pass runs that a dev build's pipeline does not have.
+    pub fn optimizes(&self) -> bool:
+        self.flags & OPTIMIZED_FLAGS != 0
+
 ## The pipeline of an engine and level: V8 and browsers run the same one.
 pub fn pipeline(wasmtime: bool, optimized: bool) -> Pipeline:
     if !optimized:

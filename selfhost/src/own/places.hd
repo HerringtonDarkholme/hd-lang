@@ -1,7 +1,5 @@
-## Where places start and how their paths meet, as several ownership
-## passes ask: ports of `Body::read_roots` and `Body::root_local` of
-## `hd_tir::ir::view`, `may_alias_storage` of `hd_tir::ir::paths`,
-## `self_store::field_place`, and the re-rooting `hd_tir::own` does inline.
+## Where places start and how their paths meet, as several ownership passes
+## ask.
 use pkg.tir.body.{BARE_LOCAL, Body, PROJ_DEREF, PROJ_FIELD, PROJ_KIND, ROOT_LOCAL, ROOT_VALUE, word}
 use pkg.tir.tag.READ
 use pkg.tir.topo.{PlaceView, Root, view}

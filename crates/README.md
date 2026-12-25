@@ -18,10 +18,10 @@ in each crate's `Cargo.toml`.
 | `hd_intern` | Interned strings and stable paths | [Interners](../docs/compiler/data-structures.md#33-interners) |
 | `hd_diag` | Diagnostic codes and records | [Diagnostic records](../docs/compiler/data-structures.md#38-diagnostic-records), [diagnostics](hd_tir/DESIGN.md#414-diagnostics) |
 | `hd_syntax` | Lexer, layout, parser, green tree, and skeletons | [Front-half stages](hd_syntax/DESIGN.md#4-front-half-stages) |
-| `hd_project` | A manifest's data, source discovery, modules, units, package graph | [Discovery and units](hd_resolve/DESIGN.md#47-discovery-module-identity-and-units) |
+| `hd_project` | A manifest's data, source discovery, modules, units, package graph | [Discovery and units](hd_iface/DESIGN.md#47-discovery-module-identity-and-units) |
 | `hd_types` | Type storage, inference primitives, rows, solver data | [Types](../docs/compiler/data-structures.md#34-types), [type checking](hd_check/DESIGN.md) |
 | `hd_host_abi` | Host import and ABI descriptions | [Host interface](hd_run_wasmtime/DESIGN.md#17-host-interface-and-embedding) |
-| `hd_resolve` | Names, unit interfaces, hashes, ownership, visibility | [Resolution and interfaces](hd_resolve/DESIGN.md) |
+| `hd_iface` | The interfaces and scopes that hd's resolver gives, as the Rust stages read them | [Resolution and interfaces](hd_iface/DESIGN.md) |
 | `hd_tir` | Typed IR, builder, verifier, printer, wire form | [TIR](hd_tir/DESIGN.md#41311-the-typed-ir-tir), [TIR storage](../docs/compiler/data-structures.md#318-tir) |
 | `hd_structure` | The compiler-supplied `Structure` generator for derivations and tuples | [Type checking](hd_check/DESIGN.md) |
 | `hd_check` | Body checking, trait solving, exhaustiveness, facts, coherence, initialization | [Body checking](hd_tir/DESIGN.md#413-body-checking), [trait solving](hd_check/DESIGN.md#the-trait-solver) |
@@ -220,8 +220,8 @@ check keys, so it cannot reuse an unchecked result.
   CI, as a `.cwasm` on Wasmtime), once over every stage case and every
   `.hd` file of `lib/std`, `spec/conformance`, `tools` and `examples`. It
   compares the output byte for byte with the Rust stage's views, which
-  `STAGES` in `crates/hd_driver/tests/selfhost.rs` lists. The syntax stage has
-  no Rust one: its reference is the stage that the last release built from the
+  `STAGES` in `crates/hd_driver/tests/selfhost.rs` lists. The syntax and resolve stages have
+  no Rust one: their reference is the stage that the last release built from the
   same sources. It also reads 4,008 generated lexer inputs. A stage whose front end isn't ported yet reads
   what the Rust compiler recorded for it. A mismatch fails unless
   `selfhost/KNOWN_MISMATCHES.tsv` names its issue; `-- --report` prints
@@ -334,44 +334,34 @@ bash scripts/build-stages.sh   # 4 s the first time, else 0.3 s
   new feature only after a release has it and the pin has moved. CI builds
   every stage with it on each push.
 
-## Builds Without The Ported Rust
+## What Runs In hd
 
-The lexer, the parser, the skims, the emitter, the optimizer of Wasm and the
-linker are written in hd alone (`selfhost/src/`), and every `hd` runs their
-embedded stages. `hd_command`'s default feature `rust-resolve` is the Rust
-implementation of a stage ported to hd: the unit and module resolver. A build
-without it compiles less Rust and always runs the hd resolver, with no
-`HD_SELFHOST`:
+The lexer, the parser, the skims, the resolver, the emitter, the optimizer of
+Wasm and the linker are written in hd alone (`selfhost/src/`), and every `hd`
+runs their embedded stages: the front stage
+([crates/hd_iface/DESIGN.md §4.13](hd_iface/DESIGN.md#413-the-stage-frame))
+and the code stage. The checker and the optimizer of TIR have an hd version
+beside the Rust one, which `HD_SELFHOST=check,opt` puts in its place, for a
+test or a measurement: `hd` then builds the optimizer from `selfhost/` (or
+`HD_SELFHOST_PATH`), and what the stage declines the Rust one takes.
+`HD_SELFHOST=code` builds the code stage from there too, in place of the
+embedded one.
 
-```sh
-(cd selfhost && hd build --release --engine wasmtime --format wasm src/bin/front_stage.hd)
-cargo build -p hd_command --no-default-features --features wasmtime
-```
-
-- **The front stage's module** is built by another `hd`, a released one or a
-  default build, since this one cannot resolve without it. This one reads it
-  from `selfhost/build/` (or below `HD_SELFHOST_PATH`) and caches its native
-  image. A missing module, or one older than a source of `selfhost/`, is an
-  error that gives the command.
+- **Nothing stands in for the front stage or the code stage.** What the front
+  stage fails on is an internal error that names the file or the unit.
 - **Without `--features wasmtime`** the stages run in one Node process, which
   starts with the first file to parse (`hd_stages/src/node/stages.rs`,
-  `host/stage-node.ts`). Build their modules with `--engine node`: V8 lacks
-  the wide arithmetic that a module for Wasmtime may use.
-- **Nothing stands in for a stage.** What it declines or fails on is an
-  internal error that names the stage and the file.
+  `host/stage-node.ts`).
+- **The ownership passes**, the bounds proofs and selects over an owned body,
+  its verifier and the SIMD legalization run in the optimizer stage
+  (`selfhost/src/program/job.hd`) in every build, native and web. The Rust
+  they replaced is gone, so they have no feature.
 - **Tools** (`hd doc`, `hd lint`, `hd lsp`, the REPL, doc tests) call
   `hd_syntax::parse`, which runs the installed stage.
 - **Tests** parse with the embedded syntax stage, in one Node process per
   test process (`hd_stages/src/testing.rs`). The driver starts it by itself;
   a test that parses without the driver calls `hd_testkit::parse`, or
   `install_parser` before what it tests.
-- **Test builds** always have the feature (`hd_features`). CI lints the
-  reduced build on each push, and `scripts/reduced-build.sh` builds and runs
-  it on the schedule.
-- **Another ported stage** adds a feature beside this one and a line in
-  `Ported::alone` (`crates/hd_driver/src/selfhost.rs`).
-
-Still compiled: in `hd_resolve`, what the checker and the import hints call.
 
 ## Pre-Commit Hook
 

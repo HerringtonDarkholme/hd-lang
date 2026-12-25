@@ -1,4 +1,4 @@
-//! Stage B of header validation (`crates/hd_resolve/DESIGN.md` §4.10.1;
+//! Stage B of header validation (`crates/hd_iface/DESIGN.md` §4.10.1;
 //! `crates/hd_check/DESIGN.md` (trait solver) §1.1, §3.7, §5.1), the `HeaderCheck(F)` task's work:
 //! the header checks that need goals. Written header types against their
 //! declared bounds, each impl's supertraits, and delegation targets are
@@ -16,7 +16,7 @@
 
 use hd_base::{DefId, Fuel, InferVar, StageResult, Symbol};
 use hd_diag::Code;
-use hd_resolve::{FnSig, Generic, ImplKind, Item, ItemData, Lookup, Names};
+use hd_iface::{FnSig, Generic, ImplKind, Item, ItemData, Lookup, Names};
 use hd_types::AdtId;
 use hd_types::solver::{
     Answer, BodyMemo, EnvKey, GlobalMemo, Goal, ImplView, Impls, ParamEnv, SolveCx, Solver,
@@ -98,7 +98,7 @@ impl Finding {
 /// ([`InterfaceCheck::checks`]), in item order: bounds of written header types
 /// (`trait.bound.no-implied`), the supertraits of each impl
 /// (`trait.super.impl-bounds`), and delegation targets.
-pub fn stage_b(cx: &HeaderCx<'_>, items: &hd_resolve::Items) -> StageResult<Vec<Finding>> {
+pub fn stage_b(cx: &HeaderCx<'_>, items: &hd_iface::Items) -> StageResult<Vec<Finding>> {
     let mut held = InterfaceCheck::new(&cx.names, cx.lookup);
     stage_b_over(cx, items.iter().filter(|it| held.checks(it)))
 }
@@ -152,7 +152,7 @@ impl<'n, 'a> InterfaceCheck<'n, 'a> {
 
     /// Whether an interface holds `d` as part of the API: a private type
     /// declaration it carries only for a dependent's `Copy` and marker
-    /// walks (`hd_resolve::interface_items`) is checked with its module.
+    /// walks (`interface_items` in `selfhost/src/resolve/iface.hd`) is checked with its module.
     fn holds(&self, d: DefId) -> bool {
         d == DefId::NONE || self.lookup.interface_satisfies(d, api_item)
     }
@@ -163,7 +163,7 @@ impl<'n, 'a> InterfaceCheck<'n, 'a> {
             return false;
         }
         let (mut defs, mut tys) = (Vec::new(), Vec::new());
-        hd_resolve::header_parts(self.pool, it, &mut defs, &mut tys);
+        hd_iface::header_parts(self.pool, it, &mut defs, &mut tys);
         defs.iter().all(|&d| self.holds(d)) && tys.into_iter().all(|t| self.ty_held(t))
     }
 
@@ -177,7 +177,7 @@ impl<'n, 'a> InterfaceCheck<'n, 'a> {
             if !ready && self.held.contains_key(&u) {
                 continue;
             }
-            hd_resolve::ty_parts(self.pool, u, &mut defs, &mut parts);
+            hd_iface::ty_parts(self.pool, u, &mut defs, &mut parts);
             if ready {
                 let ok = defs.iter().all(|&d| self.holds(d))
                     && parts
@@ -336,7 +336,7 @@ pub fn entry_point(cx: &HeaderCx<'_>, it: &Item, host: &[DefId]) -> StageResult<
                 code: Code::NonhostEntryRequirement,
                 message: format!(
                     "`{}` is not a host capability trait of the runtime profile, so the entry point `{name}` cannot require it",
-                    hd_resolve::show_ty(&cx.names, key)
+                    hd_iface::show_ty(&cx.names, key)
                 ),
             });
         }
@@ -364,7 +364,7 @@ pub fn entry_point(cx: &HeaderCx<'_>, it: &Item, host: &[DefId]) -> StageResult<
             code: Code::UnsatisfiedTraitBound,
             message: format!(
                 "{} does not implement `Termination`, so the entry point `{name}` cannot return it",
-                hd_resolve::show_ty(&cx.names, sig.ret)
+                hd_iface::show_ty(&cx.names, sig.ret)
             ),
         });
     }
@@ -522,11 +522,11 @@ impl<'a> ItemCheck<'_, 'a> {
     }
 
     /// `t` for a message. An alias's types name its parameters by
-    /// position ([`hd_resolve::KnownItems::alias_params`]); they are shown
+    /// position ([`hd_iface::KnownItems::alias_params`]); they are shown
     /// by the names the alias writes them with.
     pub(crate) fn show(&self, t: Ty) -> String {
-        let _shown = self.alias.then(|| hd_resolve::ShowAlias::enter(self.item));
-        hd_resolve::show_ty(&self.cx.names, t)
+        let _shown = self.alias.then(|| hd_iface::ShowAlias::enter(self.item));
+        hd_iface::show_ty(&self.cx.names, t)
     }
 
     pub(crate) fn report(&mut self, slot: u32, code: Code, message: String) {
@@ -561,7 +561,7 @@ impl<'a> ItemCheck<'_, 'a> {
             && self.may_copy(it)
         {
             let name = self.cx.names.display_name(it.def);
-            self.report(hd_resolve::anchor::NEGATIVE_CLONE_SLOT, Code::InvalidNegativeImpl,
+            self.report(hd_iface::anchor::NEGATIVE_CLONE_SLOT, Code::InvalidNegativeImpl,
                 format!("`{name}` can be `Copy` and must implement `Clone`; declare `impl !Copy for {name}` to opt out of both"));
         }
         // Where the signature's row keys start in `tys`.
@@ -582,7 +582,9 @@ impl<'a> ItemCheck<'_, 'a> {
                 .map(|f| f.ty)
                 .collect(),
             ItemData::Impl { self_ty, .. } => vec![*self_ty],
-            ItemData::Alias { body, .. } | ItemData::Newtype(body, _) | ItemData::Binding(body) => {
+            ItemData::Alias { body, .. }
+            | ItemData::Newtype(body, ..)
+            | ItemData::Binding(body) => {
                 vec![*body]
             }
             ItemData::Trait(_) | ItemData::AssocType { .. } | ItemData::Builtin(_) => vec![],
@@ -968,7 +970,7 @@ impl<'a> ItemCheck<'_, 'a> {
     /// The first module-private declaration that the written type `t`
     /// reaches, nested types, union members, arguments and requirement
     /// keys included: a type's own declaration first, then its parts in
-    /// order, the parts [`hd_resolve::ty_parts`] gives every type form. A walk of the
+    /// order, the parts [`hd_iface::ty_parts`] gives every type form. A walk of the
     /// types not asked before in this stage-B pass, with its own stack,
     /// each type's answer after its parts', so a header costs its own
     /// types, not each alias's expansion again (#1825).
@@ -983,7 +985,7 @@ impl<'a> ItemCheck<'_, 'a> {
             if !ready && self.private.contains_key(&u) {
                 continue;
             }
-            hd_resolve::ty_parts(pool, u, &mut defs, &mut parts);
+            hd_iface::ty_parts(pool, u, &mut defs, &mut parts);
             if ready {
                 let found = defs
                     .iter()
@@ -1129,7 +1131,7 @@ impl<'a> ItemCheck<'_, 'a> {
         };
         if *kind == ImplKind::Derived
             && !newtype
-            && hd_resolve::lower::template_of(self.cx.lookup, *trait_).is_none()
+            && hd_iface::lower::template_of(self.cx.lookup, *trait_).is_none()
         {
             return Ok(());
         }
@@ -1293,7 +1295,7 @@ impl<'a> ItemCheck<'_, 'a> {
         let written = |w: Written| match w {
             Written::Declared(d) => match own.get(d).copied().unwrap_or(0) {
                 0 => 0,
-                hd_resolve::STATIC_LIFETIME => u32::from(hd_resolve::STATIC_LIFETIME),
+                hd_iface::STATIC_LIFETIME => u32::from(hd_iface::STATIC_LIFETIME),
                 l => trait_lifetimes
                     .get(usize::from(l) - 1)
                     .map_or(0, |&l| u32::from(l)),
@@ -1592,7 +1594,7 @@ impl<'a> ItemCheck<'_, 'a> {
         let Some((def, args)) = pool.adt(self_ty) else {
             return Ok(());
         };
-        let Some(ItemData::Newtype(inner, _)) = self.cx.lookup.item(def).map(|i| &i.data) else {
+        let Some(ItemData::Newtype(inner, ..)) = self.cx.lookup.item(def).map(|i| &i.data) else {
             return Ok(());
         };
         let args = pool.list_items(args);
@@ -1669,7 +1671,7 @@ impl<'a> ItemCheck<'_, 'a> {
         let pool = self.pool();
         // An elided lifetime is the default's own, never `'static`: an id
         // past every place in scope, and short of `'static`'s.
-        let elided = hd_resolve::STATIC_LIFETIME - 1;
+        let elided = hd_iface::STATIC_LIFETIME - 1;
         let refs = pool.ref_slots(d);
         let subject: Vec<u16> = (0..refs)
             .map(|k| {
@@ -2155,7 +2157,7 @@ impl<'a> ItemCheck<'_, 'a> {
             return;
         }
         let name = names.display_name(it.def);
-        let field = |f: &hd_resolve::Field| names.text(f.name);
+        let field = |f: &hd_iface::Field| names.text(f.name);
         let through = match &it.data {
             ItemData::Struct(fs, _) => format!(
                 "the struct `{name}` holds itself through the field `{}`",
@@ -2294,7 +2296,7 @@ impl<'a> ItemCheck<'_, 'a> {
     fn field_escapes(
         &mut self,
         it: &Item,
-        (def, args, f, ft): (DefId, &[Ty], &hd_resolve::Field, Ty),
+        (def, args, f, ft): (DefId, &[Ty], &hd_iface::Field, Ty),
         tv: Ty,
     ) -> StageResult<bool> {
         let pool = self.pool();
@@ -2838,7 +2840,7 @@ fn c_trait(
                 Code::BoundaryNotSafe,
                 format!(
                     "{} cannot cross {way} a C provider here: {why}",
-                    hd_resolve::show_ty(&cx.names, t)
+                    hd_iface::show_ty(&cx.names, t)
                 ),
             ));
         }
@@ -3256,7 +3258,7 @@ impl ItemCheck<'_, '_> {
                             .map(|f| sub(f.ty))
                             .collect(),
                         // A newtype contains its base (`data.struct.contains`).
-                        Some(ItemData::Newtype(base, _)) => vec![sub(*base)],
+                        Some(ItemData::Newtype(base, ..)) => vec![sub(*base)],
                         _ => Vec::new(),
                     }
                 }

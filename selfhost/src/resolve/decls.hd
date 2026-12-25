@@ -1,5 +1,4 @@
-## Declaration rules that compare several declarations, as
-## `crates/hd_resolve/src/lower/decls.rs`: module names
+## Declaration rules that compare several declarations: module names
 ## (`names.module.unique`), supertrait member names
 ## (`trait.super.no-redeclare`, `trait.sealed.member-names`), inherent
 ## member names (`trait.inherent.unique-unifying`) and embedded types
@@ -312,6 +311,7 @@ fn inherent_members(u: *mut Unit, m: &mut Mods) -> void:
             else:
                 for i in 0..j:
                     cands[i] = true
+            u.names.work += 1 + cands.len()
             let clash = false
             for i in cands.keys():
                 if !clash && members_clash(u, &targets, &decls[*i], &decls[j]):
@@ -428,6 +428,8 @@ struct Embeds:
     # The length of each struct's longest chain, and how it continues.
     depth: List[usize] = []
     via: List[Via] = []
+    # The structs and the embedded fields read.
+    steps: usize = 0
 
 impl Embeds:
     fn new(u: *mut Unit, own: List[u32]) -> Embeds:
@@ -457,6 +459,7 @@ impl Embeds:
                     e.search(*v)
                 else:
                     e.extend(*v)
+        u.names.work += e.steps
         e
 
     fn number(&mut self, d: u32) -> usize:
@@ -471,6 +474,7 @@ impl Embeds:
     # Off a cycle a struct's chain is one more than its longest embedded
     # struct's, which came first: once per struct and field.
     fn extend(&mut self, v: usize) -> void:
+        self.steps += 1 + self.succ[v].len()
         for w in &self.succ[v]:
             len := capped(self.depth[*w] + 1)
             if len > self.depth[v]:
@@ -487,6 +491,7 @@ impl Embeds:
         let exit: usize? = .None
         let mut path: List[(usize, usize)] = [(v, 0)]
         while best < EMBED_CAP && !path.is_empty():
+            self.steps += 1
             top := path.len() - 1
             let (at, k) = path[top]
             if k >= self.succ[at].len() || k >= EMBED_FAN:

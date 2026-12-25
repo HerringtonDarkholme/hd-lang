@@ -149,16 +149,18 @@ pub fn buckets(n: usize, keys: &List[u32]) -> Rows:
     let mut at: List[u32] = List::filled(n + 1, 0)
     for k in keys:
         if usize(*k) < n:
-            at[usize(*k) + 1] += 1
+            at[usize(*k)] += 1
+    # Each group's end, which the numbers, last first, move to its start.
     for i in 0..n:
         at[i + 1] += at[i]
-    let mut fill = at.clone()
     let mut items: List[u32] = List::filled(usize(at[n]), 0)
-    for i in 0..keys.len():
+    let i = keys.len()
+    while i > 0:
+        i -= 1
         k := usize(keys[i])
         if k < n:
-            items[usize(fill[k])] = word(i)
-            fill[k] += 1
+            at[k] -= 1
+            items[usize(at[k])] = word(i)
     Rows { at, items }
 
 ## The local functions that name themselves: such a function's capture of

@@ -14,7 +14,7 @@ use hd_base::SliceSort as _;
 use hd_types::AdtId;
 
 use hd_base::{DefId, Symbol};
-use hd_resolve::{ImplKind, Item, ItemData, Lookup, Names};
+use hd_iface::{ImplKind, Item, ItemData, Lookup, Names};
 use hd_types::TyData;
 
 /// The deepest chain of embedded parts (`data.embed.depth`).

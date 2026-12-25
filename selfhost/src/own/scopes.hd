@@ -1,12 +1,11 @@
-## Cleanup scopes and cancel exits lowered to blocks: a port of
-## `hd_tir::own::scopes`. A `Scope` with suites becomes a plain wrapper.
-## Its body's end runs a copy of each suite registered so far, last in,
-## first out; each way out breaks to a chain shared per (target,
-## registered count), a labelled block whose end runs the suites and takes
-## the jump, as rustc's drop tree shares a drop chain per target. A
-## `Defer` registers its suite where it stands, so no flag is needed; a
-## suite no `Defer` names runs on every way out. Each suspension point
-## gets its cancel block (`Body.cancel`): the suites around it, then a
+## Cleanup scopes and cancel exits lowered to blocks. A `Scope` with suites
+## becomes a plain wrapper. Its body's end runs a copy of each suite
+## registered so far, last in, first out; each way out breaks to a chain
+## shared per (target, registered count), a labelled block whose end runs
+## the suites and takes the jump, as rustc's drop tree shares a drop chain
+## per target. A `Defer` registers its suite where it stands, so no flag is
+## needed; a suite no `Defer` names runs on every way out. Each suspension
+## point gets its cancel block (`Body.cancel`): the suites around it, then a
 ## cancelled `Return`. A shielded point in a waiting suite's copy gets the
 ## scope's cancel exit.
 ##
@@ -19,7 +18,7 @@ use std.collections.Set
 use pkg.tir.body.{Body, L_PARAM, Place, RETURN_CANCELLED, word}
 use pkg.tir.copy.{Remap, SideRows, copy_rows, grow, local_words}
 use pkg.tir.labels.compact_labels
-use pkg.tir.slots.{Operand, for_blocks}
+use pkg.tir.slots.{for_blocks}
 use pkg.tir.splice.{push_record, reorder}
 use pkg.tir.tag.{BLOCK, BREAK, CONTINUE, DEFER, RETURN, SCOPE}
 use pkg.tir.topo.{Topology, halts, is_await, topology}
@@ -125,7 +124,6 @@ impl['r] Remap for Rows['r]:
 pub fn inside(b: &Body, roots: &List[u32]) -> List[u32]:
     let mut out: List[u32] = []
     let mut stack = roots.clone()
-    let mut scratch: List[Operand] = []
     while true:
         let .Some(x) = stack.pop() else:
             break
@@ -135,7 +133,7 @@ pub fn inside(b: &Body, roots: &List[u32]) -> List[u32]:
         out.push(x)
         if b.tags[i] == BLOCK:
             stack.extend(b.record(b.a[i]))
-        for_blocks(b, i, &mut scratch, &mut stack)
+        for_blocks(b, i, &mut stack)
     out
 
 # The suites of `open` from scope `from` on, innermost scope first and each
@@ -515,9 +513,8 @@ impl Walk:
         i := usize(x)
         d := word(self.open.len())
         self.depth[i] = d
-        let mut scratch: List[Operand] = []
         let mut blocks: List[u32] = []
-        for_blocks(src, i, &mut scratch, &mut blocks)
+        for_blocks(src, i, &mut blocks)
         scope := cleanup(src, i)
         if scope:
             b.b[i] = push_record(b, &[])

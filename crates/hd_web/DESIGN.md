@@ -125,8 +125,10 @@ exports are `hd_input(len) -> ptr`, `hd_std() -> status`, `hd_compile() -> statu
 `hd_engine() -> status` (the property engine's module for the held std,
 built once by the web build), `hd_output(kind) -> ptr` and
 `hd_output_len(kind) -> len`. They work over
-buffers the crate owns, so Rust needs no raw-pointer `unsafe` blocks
-(§6).
+buffers the crate owns, so Rust reads through no raw pointer (§6).
+While a compile runs, the page answers the front stage through three more:
+`hd_ask_input(len) -> ptr`, `hd_ask() -> len` and `hd_ask_output() -> ptr`
+([Web Front Stage](#web-front-stage)).
 
 **Hover** (goal 8) takes the playground's files, the hovered file as the
 entry, then its 0-based line and UTF-16 character, and answers
@@ -252,40 +254,64 @@ browser must support the emitted multi-memory and multi-value features.
 
 ## 6. Exports
 
-The six hand-written exports carry `#[unsafe(no_mangle)]` in one
+The nine hand-written exports carry `#[unsafe(no_mangle)]` in one
 `exports` module of `hd_web`, the only module with
-`#[allow(unsafe_code)]`; it has no unsafe blocks. No wasm-bindgen.
+`#[allow(unsafe_code)]`. No wasm-bindgen. Its one pair of unsafe blocks is
+`front_job` and `hd_ask`: JS calls the second inside the first, which lends
+it the closure that answers a stage, and no safe type spans that call.
 
 ## Web Stages
 
-The parser is one hd program (`selfhost/`), and the emitter and the linker
-another. This module's data holds both, so the page downloads and versions
-one file. A Wasm module cannot run another, so the page does, through two
-imports:
+The parser and the resolver are one hd program (`selfhost/`), whose module is
+`page_front_stage.hd`, the optimizer another, `page_opt_stage.hd`, and the
+emitter and the linker a third. This module's data holds them all, so the page downloads and versions one file. A Wasm module
+cannot run another, so the page does, through five imports:
 
-- `hd_web.stage(module, module_len, input, len)` runs a fresh instance of
-  the stage on its input, a text or a link's request, and returns the length
-  of its answer. A module's first call unpacks and compiles it, in the
-  worker, and keeps it.
+- `hd_web.start_stage(frame, frame_len, at, len) -> instance` starts an
+  instance of the module at `at` in the unpacked frame. The first call unpacks
+  the frame and a module's first call compiles it, in the worker, which keeps
+  both.
+  A compile starts one instance of the front stage and keeps it to its end, so
+  the parse of a file and what its unit's resolution reads stay in the stage.
+  The optimizer's instance lives as long as its build.
+- `hd_web.run_job(instance, job, len) -> len` gives the instance its next
+  job and returns the length of the answer. The stage waits for a job in
+  `Page.next!()` (`selfhost/src/host.hd`).
+- `hd_web.stage(frame, frame_len, at, len, input, input_len) -> len` runs a fresh instance
+  of a stage that takes one input, a link's request, and returns the length of
+  its answer.
 - `hd_web.take_answer(output)` writes the answer into a buffer of that
   length: each column as its tag, element width, length and bytes, or why
   the stage failed, which is an internal error of the compiler.
+- `hd_web.end_stage(instance)` drops the instance.
+
+**Questions.** A job asks the compiler for a file's text or another unit's
+interface while it runs. The page writes the question into the buffer that
+`hd_ask_input` gives, `hd_ask` answers it inside the call of `run_job`, and
+`hd_ask_output` is the answer's address. An answer never asks another.
+
+**Hover.** A job that begins `doc ` gives the documentation's entries of a
+file, as the `doc` stage gives `hd lsp`.
 
 The modules are held packed: `scripts/pack-stage.ts` drops the sections that
-say where their code came from, which no page reads, and stores each as a
-Zstandard frame whose window is the whole module. gzip, which servers send
-the page with, looks back only 32 KB, while a module repeats itself over its
-whole length: the code stage is 5.1 MB, 1.8 MB after gzip and 0.92 MB packed.
+say where their code came from, which no page reads, and stores them one after
+another in a Zstandard frame whose window is the whole of it. gzip, which
+servers send the page with, looks back only 32 KB, while a module repeats
+itself over its whole length, and the stages share code, such as the parser's
+and std's. The two are 7.3 MB: 1.44 MB in a frame each, 1.38 MB in one.
 A browser has no synchronous decoder of any wide-window format, and the
 compiler asks for a stage in the middle of a call, so the page brings one of
-4 KB, `fzstd`. It unpacks the code stage in about 0.1 s, once.
+4 KB, `fzstd`. It unpacks the frame in about 0.15 s, once, and keeps it, since
+which stages a compile needs is not known before.
 
 `host/stage.ts` is the stage's own host, the one an `hd` without Wasmtime
-runs in Node. `src/stage.rs` reads the answer.
+runs in Node (`startStage`). `src/stage.rs` reads the answer.
+The page's optimizer holds the development pipeline alone, the only one the
+page builds.
 
 ## Web Unicode Normalization
 
-The syntax stage checks identifiers with its own tables
+The front stage checks identifiers with its own tables
 (`selfhost/src/unicode/`). On wasm32, module-path checks use `hd_syntax`'s
 installed NFC callback. The existing exports state installs it before
 compiling. Native builds keep `unicode-normalization`; the web build's Rust

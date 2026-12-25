@@ -1,6 +1,6 @@
 //! The design's checking stages beyond bodies (`crates/hd_tir/DESIGN.md`
 //! §4.13.1, §4.13.10; `crates/hd_check/DESIGN.md` (trait solver) §5; `crates/hd_sched/DESIGN.md` §6.1):
-//! init order; overlap is `hd_resolve::Universe`.
+//! init order; overlap is `hd_iface::Universe`.
 
 use hd_base::HashMap;
 use std::collections::BTreeSet;

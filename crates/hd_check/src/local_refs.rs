@@ -21,7 +21,7 @@
 
 use hd_base::{HashMap, HashSet, LocalId, TokenIdx};
 use hd_diag::{Code, DiagBuf};
-use hd_resolve::view::Src;
+use hd_iface::view::Src;
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 use hd_tir::ir::Ref;
 use hd_types::AdtId;
@@ -488,7 +488,7 @@ pub fn escape_in(pool: Types<'_>, t: Ty, top_ok: bool, memo: &mut EscapeMemo) ->
                     TyData::TraitValue { args, bindings, .. } => {
                         parts.extend(bindings.iter().rev().map(|&(_, b)| part(b, false)));
                         parts.extend(pool.list_items(args).iter().rev().map(|&a| {
-                            let top = top_ok && hd_resolve::iface::is_lifetime_arg(pool, a);
+                            let top = top_ok && hd_iface::iface::is_lifetime_arg(pool, a);
                             part(a, top)
                         }));
                     }
@@ -583,7 +583,7 @@ pub fn holds_local_ref(pool: Types<'_>, t: Ty) -> bool {
 pub(crate) fn outlives_field(
     pool: Types<'_>,
     def: hd_base::DefId,
-    generics: &[hd_resolve::Generic],
+    generics: &[hd_iface::Generic],
     f: Ty,
 ) -> Option<u16> {
     match pool.get(f) {
@@ -602,7 +602,7 @@ pub(crate) fn capturing_field(
     pool: Types<'_>,
     static_bound: hd_base::DefId,
     def: hd_base::DefId,
-    generics: &[hd_resolve::Generic],
+    generics: &[hd_iface::Generic],
     f: Ty,
 ) -> bool {
     match pool.get(f) {
@@ -620,7 +620,7 @@ pub(crate) fn scoped_fn_generic(
     pool: Types<'_>,
     static_bound: hd_base::DefId,
     owner: hd_base::DefId,
-    sig: &hd_resolve::FnSig,
+    sig: &hd_iface::FnSig,
     index: usize,
 ) -> bool {
     let Some(g) = sig.generics.get(index) else {
@@ -637,7 +637,7 @@ pub(crate) fn scoped_fn_generic(
 pub(crate) fn static_bounded(
     pool: Types<'_>,
     static_bound: hd_base::DefId,
-    g: &hd_resolve::Generic,
+    g: &hd_iface::Generic,
 ) -> bool {
     g.bounds
         .iter()
@@ -677,11 +677,7 @@ pub fn hidden(pool: Types<'_>, t: Ty, p: hd_types::ParamRef) -> bool {
 /// `p` may hold a closure's captured origins at a call of `sig`. Each
 /// type `sig` names `p` in gives it a position, except a function type
 /// and an opaque type, which have none for what `p` holds.
-pub(crate) fn scoped_param(
-    pool: Types<'_>,
-    sig: &hd_resolve::FnSig,
-    p: hd_types::ParamRef,
-) -> bool {
+pub(crate) fn scoped_param(pool: Types<'_>, sig: &hd_iface::FnSig, p: hd_types::ParamRef) -> bool {
     !pool.has_opaque(sig.ret)
         && !sig.params.iter().any(|&(_, t)| hidden(pool, t, p))
         && !hidden(pool, sig.ret, p)

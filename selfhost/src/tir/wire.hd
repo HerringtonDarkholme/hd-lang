@@ -36,7 +36,7 @@ use pkg.tir.tag.{
     COERCE,
     CONTEXT_NEW,
     C_CLOSURE_TO_FN,
-    C_WRAP_SOME,
+    C_WEAKEN,
     DEFAULT_CALL,
     HOLE,
     ITEM_REF,
@@ -52,7 +52,18 @@ use pkg.tir.tag.{
 }
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{EMPTY_LIST, Pool, VOID, new_pool}
-use pkg.types.wire.{Reader, TableWriter, Tables, Writer, read_tables, reader, table_writer, writer}
+use pkg.types.wire.{
+    Reader,
+    TableWriter,
+    Tables,
+    Writer,
+    read_tables,
+    reader,
+    Told,
+    table_telling,
+    table_writer,
+    writer,
+}
 
 ## What an id word of `extra` holds: a definition, a type or a type list.
 @derive(Eq)
@@ -573,6 +584,40 @@ fn write_owned(b: &Body, e: &mut Enc, w: &mut Writer) -> void:
     if tail >= 5:
         put_pairs(w, &b.exit_empty)
 
+# Whether instruction `i` is no coercion or its evidence has a wire form: a
+# row adapter's type list, which is remapped, the plain word of a closure's
+# object in the frame, or none.
+fn evidence_writes(b: &Body, i: usize) -> bool:
+    if b.tags[i] != COERCE || b.row_adaptation(i).is_some() || b.closure_in_frame(i):
+        return true
+    b.record_len(b.b[i]) >= 2 && b.extra[usize(b.b[i]) + 2] == NONE
+
+## What in `b` has no wire form, for the message of a body [`write_body`]
+## refuses: the first instruction whose records or type it does not map, or
+## the first such type of another column. Cost: one walk of the body.
+pub fn unwritable(b: &Body, pool: &Pool, paths: &Paths) -> string:
+    let mut t = table_writer()
+    for i in 0..b.len():
+        name := TAG_NAMES[usize(b.tags[i])]
+        let mut refs = Refs {}
+        if !refs.inst(b, i) || refs.ids.any(fn(id): id._1 >= b.extra.len()):
+            return "the records of `$name` %$i"
+        if !evidence_writes(b, i):
+            return "the evidence of `$name` %$i"
+        if t.ty(pool, paths, b.ty[i]).is_none():
+            return "the type of `$name` %$i"
+        for (kind, at) in &refs.ids:
+            known := match kind:
+                .Def => true
+                .Ty => t.ty(pool, paths, b.extra[at]).is_some()
+                .List => t.list(pool, paths, b.extra[at]).is_some()
+            if !known:
+                return "a type `$name` %$i names"
+    for l in 0..b.local_ty.len():
+        if t.ty(pool, paths, b.local_ty[l]).is_none():
+            return "the type of local $l"
+    "a type of its constants or closures"
+
 ## Encodes a body, with only the `extra` records it reaches; `.None` for a
 ## body whose records or types have no wire form.
 pub fn write_body(b: &Body, pool: &Pool, paths: &Paths) -> List[u8]?:
@@ -581,23 +626,36 @@ pub fn write_body(b: &Body, pool: &Pool, paths: &Paths) -> List[u8]?:
 ## [`write_body`] with the types the entry's key pins, `known`: the body
 ## refers to one by its position there, without writing its table again.
 pub fn write_body_knowing(b: &Body, pool: &Pool, paths: &Paths, known: &List[u32]) -> List[u8]?:
+    let mut t = table_writer()
+    t.knowing(known)
+    write_body_with(b, pool, paths, &mut t)
+
+## Writes a body of a talk ([`Told`]) as [`read_told_body`] reads it: how many
+## types the talk had told, then the body as a blob. `false`, and nothing
+## written, for a body with no wire form.
+pub fn tell_body(b: &Body, pool: &Pool, paths: &Paths, told: *mut Told, out: &mut Writer) -> bool:
+    let mut t = table_telling(told)
+    let .Some(bytes) = write_body_with(b, pool, paths, &mut t) else:
+        return false
+    out.u32(u32(told.len()))
+    out.blob(&bytes)
+    let mut told = told
+    told.learn(t.told())
+    true
+
+fn write_body_with(b: &Body, pool: &Pool, paths: &Paths, t: &mut TableWriter) -> List[u8]?:
     let mut refs = references(b)?
     match compact(b, &mut refs):
-        .Some(moved) => encode(&moved, &refs, pool, paths, known)
-        .None => encode(b, &refs, pool, paths, known)
+        .Some(moved) => encode(&moved, &refs, pool, paths, t)
+        .None => encode(b, &refs, pool, paths, t)
 
 # The columns are written first, which assigns table rows in column order;
 # the bytes are the hashed length, the tables, the item and kind, then the
 # columns.
-fn encode(b: &Body, refs: &Refs, pool: &Pool, paths: &Paths, known: &List[u32]) -> List[u8]?:
+fn encode(b: &Body, refs: &Refs, pool: &Pool, paths: &Paths, t: &mut TableWriter) -> List[u8]?:
     for i in 0..b.len():
-        # `RowAdapt` evidence is remapped, and an in-frame closure's is a flag
-        # that names nothing. Other evidence has no wire form.
-        if b.tags[i] == COERCE && b.row_adaptation(i).is_none() && !b.closure_in_frame(i):
-            if b.record_len(b.b[i]) < 2 || b.extra[usize(b.b[i]) + 2] != NONE:
-                return .None
-    let mut t = table_writer()
-    t.knowing(known)
+        if !evidence_writes(b, i):
+            return .None
     let mut extra = b.extra.clone()
     for (kind, at) in &refs.ids:
         extra[at] = match kind:
@@ -606,7 +664,7 @@ fn encode(b: &Body, refs: &Refs, pool: &Pool, paths: &Paths, known: &List[u32]) 
             .List => t.list(pool, paths, extra[at])?
     item := t.def(paths, b.item)
     let mut columns = writer()
-    let mut e = Enc { t: &mut t, pool, paths }
+    let mut e = Enc { t: &mut *t, pool, paths }
     hashed := write_columns(b, &extra, &mut e, &mut columns)?
     let mut w = writer()
     w.u32(0)
@@ -636,15 +694,28 @@ pub fn read_body_knowing(
     let mut r = reader(bytes)
     _ := r.u32()
     t := read_tables(&mut r, pool, paths, known)?
-    body(&mut r, &t)
+    read_rest(&mut r, &t)
 
 ## Decodes a body whose rows are in `t`, the tables that several bodies share
 ## (`hd_tir::wire::write_body_in`): its item, its kind, then its columns.
 pub fn read_body_in(bytes: List[u8], t: &Tables) -> Body?:
     let mut r = reader(bytes)
-    body(&mut r, t)
+    read_rest(&mut r, t)
 
-fn body(r: &mut Reader, t: &Tables) -> Body?:
+## Reads what the other side of a talk wrote for [`tell_body`]'s reader;
+## `.None` when it does not read, or `told` is not what its writer had.
+pub fn read_told_body(r: &mut Reader, pool: &mut Pool, paths: &mut Paths, told: &mut Told) -> Body?:
+    if usize(r.u32()) != told.len():
+        return .None
+    let mut body = reader(r.blob())
+    _ := body.u32()
+    t := read_tables(&mut body, pool, paths, told.types())?
+    made := read_rest(&mut body, &t)?
+    told.learn(&t.made())
+    .Some(made)
+
+# The body after its tables.
+fn read_rest(r: &mut Reader, t: &Tables) -> Body?:
     item := t.def(r.u32())?
     kind := r.u8()
     if usize(kind) >= KIND_NAMES.len():
@@ -867,18 +938,31 @@ tests:
         assert_equal(tir_hash(&owned).hex(), tir_hash(&moved).hex())
         assert(content_hash(&owned).hex() != content_hash(&moved).hex())
 
-    it("writes an in-frame closure's evidence and refuses other evidence"):
+    it("writes a closure's object in the frame, and says which evidence it refuses"):
         let mut paths = Paths::new()
         let mut pool = new_pool()
-        let mut b = call_body(&mut paths, 0)
-        b.tags = [COERCE]
-        b.a = [NONE]
-        b.b = [0]
-        b.extra = [2, C_CLOSURE_TO_FN, 1]
-        first := write_body(&b, &pool, &paths).unwrap()
-        back := read_body(first.clone(), &mut pool, &mut paths).unwrap()
-        assert(back.closure_in_frame(0))
-        assert_equal(write_body(&back, &pool, &paths).unwrap(), first)
-        for (kind, evidence) in [(C_CLOSURE_TO_FN, 2u32), (C_WRAP_SOME, 1)]:
-            b.extra = [2, kind, evidence]
+        item := paths.item("app", "main", "f")
+        coerced := fn(kind: u32, evidence: u32) -> Body:
+            Body {
+                item,
+                kind: 0,
+                sub_root: [0],
+                sub_params: [(0, 0)],
+                sub_flags: [0],
+                extra: [2, kind, evidence],
+                tags: [COERCE],
+                a: [0],
+                b: [0],
+                ty: [VOID],
+                syn: [0],
+            }
+        for evidence in [NONE, 1]:
+            b := coerced(C_CLOSURE_TO_FN, evidence)
+            bytes := write_body(&b, &pool, &paths).unwrap()
+            back := read_body(bytes, &mut pool, &mut paths).unwrap()
+            assert_equal(back.closure_in_frame(0), evidence == 1)
+            assert_equal(back.extra, [2, C_CLOSURE_TO_FN, evidence])
+        for (kind, evidence) in [(C_CLOSURE_TO_FN, 2u32), (C_WEAKEN, 1)]:
+            b := coerced(kind, evidence)
             assert(write_body(&b, &pool, &paths).is_none())
+            assert_equal(unwritable(&b, &pool, &paths), "the evidence of `Coerce` %0")
