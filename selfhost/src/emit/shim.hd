@@ -146,11 +146,8 @@ tests:
                 for k in 1..depth:
                     t = enum_of(&mut em.link.cx, 20 + k, [[], [t], [t, s]])
                 made := units(&mut em, [release(t)])
-                # A level's release asks for the next one's, in place once
-                # the level is kept by address, and the few above that for
-                # its retain too.
-                levels := usize(depth)
-                assert_equal(made.len() >= levels && made.len() < levels + 10, true)
+                # A level's release asks for the next one's and no other.
+                assert_equal(made.len(), usize(depth))
                 let ops: usize = 0
                 for u in &made:
                     match u:
@@ -159,6 +156,22 @@ tests:
                 assert_equal(ops / usize(depth) < 200, true)
                 # Nothing of a shim's body outlives its unit.
                 assert_equal(em.link.boundaries.len(), 0)
+
+    it("opens a nested tuple in locals in steps linear in its levels"):
+        let mut each: List[u64] = []
+        for depth in [50u32, 200]:
+            let mut em = emitter(false)
+            s := u32(STRING)
+            let t = s
+            for _ in 0..depth:
+                t = tuple(&mut em.link.cx, &[s, t])
+            ask := release(t)
+            before := em.steps
+            made := units(&mut em, [ShimRequest { ...ask, by_value: true }])
+            # Every string is counted here: no level asks for a shim.
+            assert_equal([for u in &made => u.is_ok()], [true])
+            each.push((em.steps - before) / u64(depth))
+        assert_equal(each[1] <= each[0], true)
 
     it("refuses a shim of a type that counts one address"):
         let mut em = emitter(false)

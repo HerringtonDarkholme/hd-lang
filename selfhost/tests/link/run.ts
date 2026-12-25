@@ -9,9 +9,18 @@
 // are linked too, twice each, and only validated.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 const { values, positionals } = parseArgs({
@@ -45,10 +54,20 @@ function said({ status, out, err }: Run): string {
   return `${status}\n${out}\n${err}`.replace(/\b\d+(\.\d+)? ?(ns|us|ms|s)\b/g, "TIME");
 }
 
-/** A new package whose only program is `file`. */
+/**
+ * A new package whose only program is `file`. A `main.hd` brings the modules
+ * in the folders beside it.
+ */
 function pack(file: string, at: string): void {
   mkdirSync(join(at, "src"), { recursive: true });
   copyFileSync(file, join(at, "src/main.hd"));
+  if (basename(file) === "main.hd") {
+    for (const entry of readdirSync(dirname(file), { withFileTypes: true })) {
+      if (entry.isDirectory()) {
+        cpSync(join(dirname(file), entry.name), join(at, "src", entry.name), { recursive: true });
+      }
+    }
+  }
   const manifest = `[package]
 name = "linked"
 
@@ -56,6 +75,10 @@ name = "linked"
 Args = true
 Clock = true
 Console = true
+Env = true
+FsRead = true
+FsWrite = true
+Random = true
 
 [[executable]]
 name = "linked"
