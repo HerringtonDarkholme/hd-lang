@@ -563,11 +563,7 @@ pub fn check_init(
     top: TopLevel,
     diags: &mut DiagBuf,
 ) -> StageResult<(Body, Vec<StmtSummary>)> {
-    // A REPL input shows its value and declares over earlier inputs, which
-    // no stage was given.
-    if top != TopLevel::Input
-        && let Some(done) = crate::ported::init(cx, item, module, stmts, diags)?
-    {
+    if let Some(done) = crate::ported::init(cx, item, module, stmts, diags)? {
         return Ok(done);
     }
     match init_steps(cx, item, module, stmts, top, diags) {

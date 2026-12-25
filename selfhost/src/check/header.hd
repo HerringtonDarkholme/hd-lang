@@ -54,10 +54,11 @@ use pkg.resolve.locals.Locals
 use pkg.resolve.names.{MEMBER, Names}
 use pkg.resolve.show.show_ty
 use pkg.resolve.resolver.ModScopes
-use pkg.resolve.scope.ITEM
+use pkg.resolve.scope.{ITEM, ModuleScope}
 use pkg.resolve.src.{Span, Src}
 use pkg.resolve.state.{Lower, Unit}
 use pkg.resolve.unit.UnitOut
+use pkg.resolve.uses.tests_block
 use pkg.resolve.world.ModIn
 use pkg.syntax.kind.{BLOCK, FN_DECL}
 use pkg.syntax.lexer.{Edit, Fix}
@@ -95,10 +96,7 @@ pub struct Heads:
     pub cycles: Set[u32] = Set::new()
     ## The instances none of whose members holds itself.
     pub whole: Set[u32] = Set::new()
-    ## Whether `Structure` names std's here (`annot.block.structure-use`).
-    pub structured: bool
-    ## Where the derivation blocks that placement rejects start.
-    pub rejected: Set[u32]
+    pub derives: Derivable
     ## The members, by their type and slot, that lack a derived trait.
     pub uncovered: Set[(u32, u32)] = Set::new()
     ## Whether the item has its one `type-too-large`, and its one
@@ -194,7 +192,6 @@ pub fn unit_errors(
     let mut out: List[Declared] = []
     for k in 0..mods.len():
         given := replace(&mut clashes[k], [])
-        let (structured, rejected) = derivable(built, k)
         out.push(
             module_errors(
                 u,
@@ -206,26 +203,42 @@ pub fn unit_errors(
                 &built.anchors[k],
                 &built.heads[k],
                 given,
-                structured,
-                rejected,
+                derivable(built, k, &*mods[k].src),
                 twice,
                 entries,
             ),
         )
     out
 
-## Whether `Structure` names std's in the module `k` of the unit `built`
-## (`annot.block.structure-use`), and where the derivation blocks that
-## placement rejects start. The others have their errors and derive nothing.
-pub fn derivable(built: &UnitOut, k: usize) -> (bool, Set[u32]):
-    structured := match built.scopes[k].scope.lookup("Structure"):
-        .Some(b) => b.kind == ITEM && b.value == built.unit.names.known.structure
-        .None => false
+## Which derivation blocks of a module derive. The others have their errors.
+pub struct Derivable:
+    # Whether `Structure` names std's (`annot.block.structure-use`), outside
+    # the `tests:` block and in it.
+    outside: bool
+    within: bool
+    block: Span?
+    # Where the blocks that placement rejects start.
+    rejected: Set[u32]
+
+impl Derivable:
+    ## Whether the derivation block that starts at the byte `lo` does.
+    pub fn at(&self, lo: u32) -> bool:
+        tested := self.block.as_ref().is_some_and(fn(b): b.lo <= lo && lo < b.hi)
+        (if tested: self.within else: self.outside) && !self.rejected.contains(&lo)
+
+## [`Derivable`] of the module `k` of the unit `built`, whose tree is `src`.
+pub fn derivable(built: &UnitOut, k: usize, src: &Src) -> Derivable:
+    known := built.unit.names.known.structure
+    names := fn(scope: &ModuleScope) -> bool:
+        scope.lookup("Structure").is_some_and(fn(b): b.kind == ITEM && b.value == known)
+    scopes := &built.scopes[k]
+    outside := names(&*scopes.scope)
+    within := scopes.test_scope.is_some_and(fn(s): names(&*s))
     let mut rejected: Set[u32] = Set::new()
     for d in &built.diags.rows:
         if d.code == "misplaced-derivation" && d.span.file == k:
             _ := rejected.insert(d.span.lo)
-    (structured, rejected)
+    Derivable { outside, within, block: tests_block(src), rejected }
 
 fn module_errors(
     u: *mut Unit,
@@ -237,8 +250,7 @@ fn module_errors(
     anchors: &List[AnchorRow],
     heads: &List[Head],
     given: List[Fault],
-    structured: bool,
-    rejected: Set[u32],
+    derives: Derivable,
     twice: *Set[u32],
     entries: *Entries,
 ) -> Declared:
@@ -255,8 +267,7 @@ fn module_errors(
         item: items[0],
         found: given,
         private: Private::new(twice),
-        structured,
-        rejected,
+        derives,
         slots: SlotCounts::new(u.names.known.suspend),
     }
     # Each declaration's node, and whether it is in a `tests:` block.

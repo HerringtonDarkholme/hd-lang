@@ -46,6 +46,9 @@ impl Questions for Driver:
     fn interface(&mut self, key: string) -> List[u8]:
         self.read("interface $key")
 
+    fn bindings(&mut self, module: string) -> List[u8]:
+        self.read("earlier $module")
+
     fn held_index(&mut self) -> (*ImportIndex)?:
         self.index
 

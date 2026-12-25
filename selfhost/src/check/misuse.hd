@@ -446,6 +446,11 @@ tests:
                 "pub fn d(n: i32):\n    n\n",
                 "1 missing-result-type: this declaration must state its result type: write `-> i32`",
             ),
+            # The resolver reports a method of a trait.
+            (
+                "struct S:\n    n: i32\n\ntrait T:\n    fn d(self)\n\nimpl T for S:\n    fn d(self): self.n\n",
+                "",
+            ),
         ]:
             assert_equal(first(source), says, reason=source)
 

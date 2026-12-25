@@ -28,3 +28,6 @@ pub let FACTS: u8 = 7
 pub let DECLARATION_FACTS: u8 = 8
 ## The calls of `annotate` on a declaration, at its node, checked likewise.
 pub let ANNOTATE_CHECK: u8 = 9
+## The body of a test case, at its registration's call (`check.cases`). The
+## function `$testN` that it is of is among the module's cases.
+pub let TEST_CASE: u8 = 10

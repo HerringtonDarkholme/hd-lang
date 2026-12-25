@@ -13,7 +13,7 @@ use std.collections.Set
 use pkg.check.default.DEFAULT
 use pkg.check.report.{report, error_value, settled_type, shown, spoiled}
 use pkg.check.closures.call_value
-use pkg.check.body.{Ck, Declined, SCRIPT, Value}
+use pkg.check.body.{Ck, Declined, Value}
 use pkg.syntax.kind.{
     NAMED_ARGUMENT,
     CALL_EXPR,
@@ -37,6 +37,8 @@ let JOIN_CHILDREN: usize = 31
 ## `f!::[T](..)`, whose bang is before the type arguments
 ## (`grammar.expr.bang-suffix`).
 pub fn awaits(ck: &Ck, n: usize) -> bool:
+    if ck.calls_case == .Some(n):
+        return true
     # A step function's body is `step_do!` at its line (`annot.step.body`).
     if ck.src.kind(n) == DECORATOR:
         return ck.step_block.is_some()
@@ -56,7 +58,7 @@ pub fn bang_context(ck: &mut Ck, n: usize) -> Result[void, Declined]:
         return .Ok(())
     top := ck.suspends.is_empty() && ck.top.is_some()
     # `module.init.script-driver`
-    if top && ck.m.start == SCRIPT:
+    if top && ck.m.drives():
         return .Ok(())
     if ck.suspends.is_empty() && !top:
         report(ck, "suspension-forbidden-context", n, "a default or a fact cannot suspend")

@@ -10,6 +10,7 @@ use std.collections.Set
 use std.mem.replace
 use pkg.check.binds.fills_from
 use pkg.check.closures.{KEY_TOO_DEEP, adapt_body}
+use pkg.check.part.TEST_CASE
 use pkg.check.body.{
     ABSENT,
     Checked,
@@ -18,7 +19,6 @@ use pkg.check.body.{
     Member,
     Module,
     Owed,
-    SCRIPT,
     Spot,
     Through,
     Value,
@@ -78,7 +78,7 @@ use pkg.resolve.assoc.with_super_bindings
 use pkg.resolve.diag.Diags
 use pkg.resolve.heads.{Head, IMPL as IMPL_HEAD, body_nodes}
 use pkg.resolve.item.{FnSig, Generic, TEMPLATE, TUPLE_TEMPLATE, UNION_TEMPLATE}
-use pkg.resolve.lower.{rejects_key, trait_value}
+use pkg.resolve.lower.{key_value, rejects_key}
 use pkg.resolve.names.Names
 use pkg.resolve.scope.{ITEM, ModuleScope}
 use pkg.resolve.show.show_ty
@@ -135,6 +135,9 @@ pub struct Frame:
     pub default: bool = false
     ## That default's node.
     pub of: u32 = NONE
+    ## Whether the body is a test case's: an `INFERRED` frame whose keys the
+    ## runner binds, which `row` lists.
+    pub runner: bool = false
 
 # Whether the row parameters of `owner` are the body's own.
 fn owns(ck: &Ck, owner: u32) -> bool:
@@ -268,21 +271,32 @@ pub fn require_key(ck: &mut Ck, key0: u32, n: usize) -> Result[void, Declined]:
         kind := ck.rows[k].kind
         if kind == ANY:
             return .Ok(())
-        if kind == INFERRED:
+        if kind == INFERRED && !ck.rows[k].runner:
             ck.rows[k].used.keys.push(key)
             return .Ok(())
         if open:
             # A later use solves it, and what supplies it.
             return .Err("requirement of a type not known yet")
         if supplies(ck, ck.rows[k].row, key):
+            if kind == INFERRED:
+                ck.rows[k].used.keys.push(key)
             return .Ok(())
         if kind == DECLARED:
             break
     if ck.names.pool.has_poison(key):
         meet_declared(ck)
         return .Ok(())
+    if ck.rows[0].runner:
+        report(ck, "missing-requirement", n, unbound(shown(ck, key)))
+        return .Ok(())
     what := "`\$ ${shown(ck, key)}`"
     missing(ck, what, n)
+
+# What is wrong with the use of the key `key` in a test case, which its runner
+# does not bind (`module.testing.unit-row.test-runner`,
+# `module.testing.integration-row.unbound.error`).
+fn unbound(key: string) -> string:
+    "this needs `\$ $key`, which the runner does not bind for this test case: bind it with \$.with($key=...)"
 
 fn require_param(ck: &mut Ck, p: &RowParam, n: usize) -> Result[void, Declined]:
     let k = ck.rows.len()
@@ -291,7 +305,7 @@ fn require_param(ck: &mut Ck, p: &RowParam, n: usize) -> Result[void, Declined]:
         kind := ck.rows[k].kind
         if kind == ANY:
             return .Ok(())
-        if kind == INFERRED:
+        if kind == INFERRED && !ck.rows[k].runner:
             ck.rows[k].used.params.push(p.clone())
             return .Ok(())
         if ck.names.pool.row_data(ck.rows[k].row).params.contains(p):
@@ -597,6 +611,8 @@ fn open_needs(ck: &mut Ck, edge: Edge, n: usize) -> Result[void, Declined]:
                 row := ck.m.pending.stand(&mut ck.names.pool, e)
                 ck.rows[k].used.params.extend(ck.names.pool.row_data(row).params)
                 return .Ok(())
+        if ck.rows[k].runner:
+            ck.uses.waits.push((e.clone(), ck.rows[k].row, ck.syn(n), false))
         if ck.rows[k].kind != DECLARED:
             ck.uses.edges.push((e, ck.syn(n)))
         else:
@@ -823,7 +839,8 @@ pub fn settle(m: *Module, out: &mut List[Checked]) -> void:
     let mut others: List[usize] = []
     for i in 0..out.len():
         # One with an error has the row of what it used before that.
-        if !out[i].is_left() && m.open_rows.contains(&out[i].def):
+        infers := out[i].part == TEST_CASE || m.open_rows.contains(&out[i].def)
+        if !out[i].is_left() && infers:
             if !seen.insert(out[i].def):
                 others.push(i)
                 continue
@@ -955,7 +972,10 @@ fn hold(
             need := keys.less(u, whole, e.minus)
             if keys.entails(u, row, need):
                 continue
-            if c.uses.node != NONE && unresolved_entry(u.names, src, usize(c.uses.node), row):
+            if c.part == TEST_CASE:
+                for what in unsupplied(u, keys, row, need):
+                    said.error("missing-requirement", src.span(usize(n)), unbound(what))
+            else if c.uses.node != NONE && unresolved_entry(u.names, src, usize(c.uses.node), row):
                 why = .Some("missing-requirement: row with an unresolved name")
             else:
                 lacking(u, keys, src, &mut said, (c.uses.node, usize(n), closure), row, need)
@@ -1074,7 +1094,7 @@ fn unsupplied(u: &mut Unit, keys: &mut RowKeys, row: u32, need: u32) -> List[str
 ## (`Ck::key_node`).
 pub fn key_node(ck: &mut Ck, n: usize) -> Result[(u32, u32), Declined]:
     found := ck.lowered(n, fn(l, at) -> u32:
-        let .Some(t) = trait_value(l, at, .None) else:
+        let .Some(t) = key_value(l, at) else:
             return NONE
         if rejects_key(l, t, at): NONE else: with_super_bindings(l.names, l.u, t)
     )?
@@ -1140,7 +1160,7 @@ fn selected(ck: &mut Ck, key: u32) -> u32:
     while k > 0:
         k -= 1
         kind := ck.rows[k].kind
-        if kind == ANY || kind == INFERRED:
+        if kind == ANY || (kind == INFERRED && !ck.rows[k].runner):
             break
         index := ck.m.keys.index(&mut *ck.m.u, ck.rows[k].row)
         match index.direct_supplier(&ck.names.pool, key):
@@ -1253,7 +1273,7 @@ fn provider_get(ck: &mut Ck, kn: usize, n: usize, counted: bool) -> Result[Value
 ## `$.with(K = p, ...): block` (`req.with`, `Ck::with_expr`).
 fn with_expr(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
     # `module.init.requirement-free.operations`
-    if ck.top.is_some() && ck.subs.is_empty() && ck.m.start != SCRIPT:
+    if ck.top.is_some() && ck.subs.is_empty() && !ck.m.drives():
         report(ck, "missing-requirement", n, at_top("this enters a provider scope"))
     parts := ck.parts(n)
     if parts.len() != 2:
@@ -1973,3 +1993,24 @@ tests:
             placed_errors([], head, source),
             "2:5 ambiguous-type: these requirement keys fit two ways; write the type arguments explicitly",
         )
+
+    it("takes no row alias as a key, and no type parameter in a row"):
+        head := "trait Db\n\nstruct One: pass\n\nimpl Db for One\n\ntype Row = \$ Db\n\n"
+        for (body, says) in [
+            # req.row.alias.type-or-key
+            (
+                "fn f() -> void:\n    \$.with(Row=One {}):\n        pass\n",
+                "10 generic-kind-mismatch",
+            ),
+            ("fn f() -> void \$ Db:\n    _ := \$.use(Row)\n", "10 generic-kind-mismatch"),
+            # req.row.param.unmarked
+            (
+                "fn f[T]() -> void:\n    fn run[\$ R = \$ T]() -> void \$ R:\n        pass\n",
+                "10 generic-kind-mismatch",
+            ),
+            (
+                "fn f[T]() -> void:\n    fn run() -> void \$ T:\n        pass\n",
+                "10 generic-kind-mismatch",
+            ),
+        ]:
+            assert_equal(told([], "$head$body"), says, reason=body)

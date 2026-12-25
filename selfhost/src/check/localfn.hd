@@ -43,7 +43,7 @@ use pkg.syntax.kind.{
     REQUIREMENT_ROW,
 }
 use pkg.syntax.token.{BANG, LIFETIME}
-use pkg.tir.body.{KIND_FN, L_READ, L_VIEW, S_GENERIC, word}
+use pkg.tir.body.{KIND_FN, KIND_TEST_CASE, L_READ, L_VIEW, S_GENERIC, word}
 use pkg.tir.tag.{CALL_VALUE, CLOSURE}
 use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_ROW, POISON, Pool, TyMap, VOID}
@@ -340,7 +340,7 @@ fn type_params(
 ) -> Result[(List[Generic], usize), Declined]:
     # The parameters of a default's body, or of a binding's, are numbered as
     # another body's are.
-    if ck.b.body.kind != KIND_FN:
+    if ck.b.body.kind != KIND_FN && ck.b.body.kind != KIND_TEST_CASE:
         return .Err("generic local function outside a function")
     owner := ck.b.body.item
     first := own_count(ck) + ck.added.len()

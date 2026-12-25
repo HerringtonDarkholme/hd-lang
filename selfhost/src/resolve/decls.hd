@@ -88,8 +88,13 @@ fn session_redeclared(session: *mut Session, src: &Src, h: &Head, diags: &mut Di
         return
     if session.scope.origin[usize(row)] == FROM_PRELUDE:
         return
-    let .Some(by) = session.declared_by.get(&h.name).copied() else:
-        return
+    match session.declared_by.get(&h.name).copied():
+        .Some(by) => redeclared(by, src, h, diags)
+        .None => pass
+
+## Reports that the declaration `h` of a REPL input has the name of one that
+## `by` made.
+pub fn redeclared(by: string, src: &Src, h: &Head, diags: &mut Diags) -> void:
     k := h.kind
     let code = "duplicate-binding"
     let hint = "give it another name, or bind a `let` and assign it"

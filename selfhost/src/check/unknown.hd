@@ -10,7 +10,7 @@
 ## Cost: nothing for a name that is found. An error costs one pass over the
 ## names in scope.
 use pkg.check.body.{Ck, Declined, Value}
-use pkg.check.naming.in_test_code
+use pkg.check.caller.place
 use pkg.check.report.{error_value, meet_declared, report}
 use pkg.resolve.src.Span
 use pkg.resolve.hints.ImportHint
@@ -39,15 +39,10 @@ let REGISTER: List[string] = ["it", "it_each", "it_prop"]
 # it.
 fn uncertain(ck: &mut Ck, name: string, n: usize, role: Role) -> string?:
     sym := ck.names.sym(name)
-    asserts := name == "assert" || name == "assert_equal"
-    if REGISTER.contains(&name) || (asserts && in_test_code(ck, n)):
-        return .Some("unknown-name: a name of test code")
-    # `Self` may build a newtype, and a parameter of a number family converts as
-    # its types do. A constant parameter is no value
+    # `Self` may build a newtype. A constant parameter is no value
     # (`types.generic.const.no-runtime-value`).
-    called := role == .Call && ck.generics.contains(&sym)
-    if (name == "Self" && ck.self_ty.is_some()) || called:
-        return .Some("unknown-name: a parameter as a value")
+    if name == "Self" && ck.self_ty.is_some():
+        return .Some("unknown-name: `Self` as a value")
     # An assignment sees bindings only.
     if role == .Binding && !names_global(ck, name):
         return .None
@@ -97,6 +92,19 @@ pub fn unknown_in_literal(ck: &mut Ck, name: string, n: usize, at: Span) -> Resu
         .None => pass
     .Ok(())
 
+# The line at which the file's `tests:` block ended before the node `n`, which
+# registers a test by `name` and so is meant for it: that of the first token
+# after the block.
+fn tests_ended(ck: &mut Ck, name: string, n: usize) -> usize?:
+    let .Some(block) = ck.m.test_span.clone() else:
+        return .None
+    if !REGISTER.contains(&name) || ck.src.span(n).lo < block.hi:
+        return .None
+    starts := &ck.src.parse.tokens.start
+    after := starts.partition_point(fn(s): *s < block.hi)
+    let (line, _) = place(ck, starts.get(after).unwrap_or(block.hi))
+    .Some(line)
+
 ## Reports that nothing declares `name`, which the node `n` uses, and gives
 ## the value that stands for it.
 pub fn unknown_name(ck: &mut Ck, name: string, n: usize, role: Role) -> Result[Value, Declined]:
@@ -106,6 +114,10 @@ pub fn unknown_name(ck: &mut Ck, name: string, n: usize, role: Role) -> Result[V
         .Some(why) => return .Err(why)
         .None => pass
     first := ck.first(n)
+    for line in tests_ended(ck, name, n):
+        says := "`$name` is not defined here; this line is outside the `tests:` block, which ended at line $line"
+        report(ck, "unknown-name", n, says)
+        return .Ok(error_value(ck, n))
     if name == "loop" && ck.src.kind(ck.at) == TRAILING_CALL_EXPR && ck.first(ck.at) == first:
         says := "`loop` is not defined; write 'while true:' for an endless loop"
         report(ck, "unknown-name", n, says)
@@ -302,6 +314,20 @@ fn f(n: i32) -> string:
             errors(source).split("\n").next().unwrap_or(""),
             "2 unknown-name: `N` is not defined",
         )
+
+    it("says of a misplaced registration where the `tests:` block ended"):
+        block := "tests:\n    it(\"a\"):\n        pass\n\n"
+        for (source, says) in [
+            (
+                "${block}fn f() -> void:\n    it(\"b\", 1)\n",
+                "6 unknown-name: `it` is not defined here; this line is outside the `tests:` block, which ended at line 5",
+            ),
+            (
+                "fn f() -> void:\n    it_each(\"b\", 1)\n\n$block",
+                "2 unknown-name: `it_each` is not defined",
+            ),
+        ]:
+            assert_equal(errors(source), says, reason=source)
 
     it("says nothing of a name whose `use` failed"):
         for line in ["GONE = 1", "_ := GONE", "GONE(1).x", "_ := 1GONE", "_ := GONE\"a\""]:

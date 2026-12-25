@@ -325,6 +325,13 @@ fn k() -> i32:
 29 binding-not-yet-visible: `a` is a later parameter, so it is not visible in this default""",
         )
 
+    it("calls a closure whose only write is refused as one that writes nothing"):
+        source := "fn f(total: i32) -> void:\n    add := fn(n: i32) -> void: total = \"\"\n    add(1)\n"
+        assert_equal(
+            errors(source),
+            "2 non-reassignable-parameter-binding: parameter `total` cannot be reassigned\n  fix: add := fn(n: i32) -> void: total = \"\"",
+        )
+
     it("reports a module binding named before it is made"):
         source := """fn f(k: i32) -> i32:
     p := &limit
