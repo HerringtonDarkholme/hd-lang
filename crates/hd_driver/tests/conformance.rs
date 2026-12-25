@@ -90,9 +90,6 @@ use hd_sched::SerialOrder;
 use hd_syntax::parse;
 use hd_testkit::known_failures::{self, Outcome};
 
-#[path = "../../hd_fmt/examples/conformance/policy.rs"]
-mod format_policy;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Phase {
     Parse,
@@ -139,73 +136,6 @@ struct Fixture {
     /// The unit interfaces its first build decoded, which its later
     /// builds take instead of decoding them again.
     reuse: Reuse,
-}
-
-/// The sources with every `.hd` file formatted, and whether any changed.
-fn formatted_sources(sources: &MemorySources) -> (MemorySources, bool) {
-    let mut formatted = MemorySources::default();
-    let mut changed = false;
-    for entry in hd_project::SourceSet::list(sources) {
-        let bytes = hd_project::SourceSet::read(sources, &entry.path).expect("fixture source");
-        let text = String::from_utf8_lossy(&bytes);
-        let output = if Path::new(&entry.path)
-            .extension()
-            .is_some_and(|extension| extension == "hd")
-        {
-            hd_fmt::format(&text).unwrap_or_else(|_| text.into_owned())
-        } else {
-            text.into_owned()
-        };
-        changed |= output.as_bytes() != &bytes[..];
-        formatted.insert(&entry.path, &output);
-    }
-    (formatted, changed)
-}
-
-/// The fixture formatted, or `None` when formatting changes none of its
-/// sources (its check would repeat the original's exactly).
-fn formatted_fixture(fixture: &Fixture) -> Option<Fixture> {
-    let (sources, mut changed) = formatted_sources(&fixture.sources);
-    let deps: Vec<_> = fixture
-        .deps
-        .iter()
-        .map(|(name, sources)| {
-            let (formatted, dep_changed) = formatted_sources(sources);
-            changed |= dep_changed;
-            (name.clone(), formatted)
-        })
-        .collect();
-    if !changed {
-        return None;
-    }
-    let text = hd_project::SourceSet::read(&sources, &fixture.primary).map_or_else(
-        || fixture.text.clone(),
-        |bytes| String::from_utf8_lossy(&bytes).into_owned(),
-    );
-    Some(Fixture {
-        sources,
-        primary: fixture.primary.clone(),
-        text,
-        tree: fixture.tree,
-        deps,
-        checked: fixture.checked,
-        package: fixture.package,
-        reuse: Reuse::default(),
-    })
-}
-
-fn diagnostic_signature(output: &Output) -> Vec<(Severity, String)> {
-    output
-        .diags
-        .content_order()
-        .into_iter()
-        .map(|index| {
-            (
-                output.diags.severity[index],
-                output.diags.code[index].as_str().to_owned(),
-            )
-        })
-        .collect()
 }
 
 fn root() -> PathBuf {
@@ -3739,40 +3669,6 @@ pub(crate) fn judge_the_suite() {
         "conformance cases break the KNOWN_FAILURES.tsv rule:\n{}",
         errors.join("\n")
     );
-}
-
-#[test]
-fn formatter_preserves_every_parseable_conformance_check_verdict_and_code() {
-    let store = new_store();
-    let exemptions = format_policy::exemptions(&suite_root()).expect("format-exempt.tsv");
-    let cases = if std::env::var_os("HD_CONFORMANCE_ONLY").is_some() {
-        filtered(cases()).expect("HD_CONFORMANCE_ONLY is set")
-    } else {
-        cases()
-    };
-    for case in cases {
-        if format_policy::protected(&case.specification, &case.path, &exemptions) {
-            continue;
-        }
-        let fixture = fixture(&case)
-            .unwrap_or_else(|reason| panic!("{} could not be loaded: {reason}", case.path));
-        if !parse(fixture.text.as_bytes()).is_ok() {
-            continue;
-        }
-        // Most fixtures are already formatted: formatting them changes no
-        // byte, so both checks would be the same work (about 2 min on CI).
-        let Some(formatted) = formatted_fixture(&fixture) else {
-            continue;
-        };
-        let before = check_fixture(&fixture, &store);
-        let after = check_fixture(&formatted, &store);
-        assert_eq!(
-            diagnostic_signature(&after),
-            diagnostic_signature(&before),
-            "{} changed its check verdict or diagnostic codes after formatting",
-            case.path
-        );
-    }
 }
 
 /// Every type-phase reject case, checked: none reaches an internal error

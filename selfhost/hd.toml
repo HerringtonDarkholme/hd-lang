@@ -33,6 +33,11 @@ module = "bin.emit_stage"
 name = "front-stage"
 module = "bin.front_stage"
 
+# The formatter, which `hd fmt` and the language server run.
+[[executable]]
+name = "fmt-stage"
+module = "bin.fmt_stage"
+
 [[executable]]
 name = "check"
 module = "bin.check"
@@ -75,6 +80,11 @@ module = "bin.rt_tasks"
 name = "rt-link"
 module = "bin.rt_link"
 
+# Checks the repository's formatting with this checkout's formatter.
+[[executable]]
+name = "format"
+module = "bin.format"
+
 [host]
 "host.Compiler" = "provider.ts"
 
@@ -83,6 +93,7 @@ Args = true
 Clock = true
 Console = true
 FsRead = true
+FsWrite = true
 "pkg.host.Compiler" = true
 
 [dev-capabilities]

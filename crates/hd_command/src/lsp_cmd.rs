@@ -27,6 +27,7 @@ use hd_lsp::{Location, Project, Projects, ResponseError, Server};
 use tower_lsp_server::jsonrpc::{Error, ErrorCode, Result};
 use tower_lsp_server::{LanguageServer, LspService};
 
+use crate::formatter::{Formatter, Refused};
 use crate::{Wall, disk, executor, fail};
 
 /// `hd lsp [--stdio]`: serves standard input and output until `exit`, on a
@@ -47,7 +48,17 @@ pub(crate) fn command(args: &[OsString]) -> ExitCode {
         Ok(runtime) => runtime,
         Err(e) => return fail(&format!("cannot start the language server: {e}")),
     };
-    let core = Arc::new(Mutex::new(Server::new(disk::TOOLCHAIN)));
+    let mut formatter = Formatter::default();
+    let core = Server::new(disk::TOOLCHAIN).with_formatter(Box::new(move |text| {
+        formatter.format(text).map_err(|refused| match refused {
+            Refused::Syntax(diags) => diags
+                .into_iter()
+                .next()
+                .map_or_else(|| "syntax error".to_owned(), |d| d.message),
+            Refused::Stage(why) => why,
+        })
+    }));
+    let core = Arc::new(Mutex::new(core));
     let shared = Arc::clone(&core);
     runtime.block_on(async move {
         let projects = Arc::new(DiskProjects::default());

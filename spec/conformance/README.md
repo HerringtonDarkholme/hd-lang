@@ -59,7 +59,7 @@ with a shell loop or glob. To format the suite, use the repository batch
 formatter, which keeps those inputs intact:
 
 ```sh
-cargo run -j 2 -p hd_fmt --example conformance -- --write
+cd selfhost && hd run --release format -- --write ..
 ```
 
 Without `--write`, it checks eligible fixtures without changing them, and
