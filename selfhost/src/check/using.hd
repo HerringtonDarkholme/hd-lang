@@ -136,8 +136,7 @@ fn dispose_suite(ck: &mut Ck, l: u32, t0: u32, awaits: bool, s: usize) -> Result
         by.self_ty,
         ck.names.pool.list(&m.owner_args),
         by.choice,
-        # The trait of the value, not the supertrait that has `dispose`.
-        ck.names.pool.trait_value(of).map(fn(v: (u32, u32)) -> u32: v._0).unwrap_or(by.value)
+        by.value,
     )
     let none: Providers = .None
     refs := [recv]
@@ -152,7 +151,6 @@ fn dispose_suite(ck: &mut Ck, l: u32, t0: u32, awaits: bool, s: usize) -> Result
 tests:
     use std.testing.{assert, assert_equal}
     use pkg.check.alone.{checked_after, functions}
-    use pkg.check.bounds.CHOICE_TRAIT_VALUE
     use pkg.tir.tag.{CALL, DEFER, SCOPE}
     use pkg.tir.verify.verify_checked
 
@@ -223,24 +221,6 @@ tests:
             ],
         )
 
-    # The trait of the disposed trait value, not the one with `dispose`.
-    it("names the trait of a trait value that it disposes"):
-        source := "pub trait Session < Disposable:\n    fn name(&self) -> i32\n\nfn f(s: &mut dyn Session, d: &mut dyn Disposable) -> void:\n    using a = s\n    using b = d\n"
-        let (all, _) = checked_after([("std.ops", ops())], "${head()}$source")
-        bodies := functions(all)
-        let .Ok(b) = &bodies[bodies.len() - 1].body else:
-            panic("a body")
-        let mut own: List[bool] = []
-        for i in 0..b.tags.len():
-            if b.tags[i] != CALL:
-                continue
-            match b.callee(i):
-                .Some(.TraitMethod(trait_, _, _, _, choice, value)) =>
-                    assert_equal(choice, CHOICE_TRAIT_VALUE)
-                    own.push(trait_ == value)
-                _ => pass
-        assert_equal(own, [false, true])
-
     it("disposes by the protocol that the statement names"):
         says(
             [
@@ -271,16 +251,10 @@ tests:
         refused(
             [
                 # `flow.using.binding.v2`, `flow.using.place.v2`.
-                (
-                    "fn f() -> void:\n    using a = open()\n    a = open()\n",
-                    "assignment to a constant binding",
-                ),
+                ("fn f() -> void:\n    using a = open()\n    a = open()\n", "refused"),
                 ("fn f() -> void:\n    using a = open()\n    a.touch()\n", "receiver not writable"),
                 # `flow.using.scopes.v2`: only its own suite holds the name.
-                (
-                    "fn f() -> i32:\n    if true:\n        using a = open()\n    a.n\n",
-                    "member of a type",
-                ),
+                ("fn f() -> i32:\n    if true:\n        using a = open()\n    a.n\n", "refused"),
             ],
         )
 

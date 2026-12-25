@@ -18,9 +18,11 @@ use std.collections.Set
 use pkg.check.body.{Checked, Ck, Declined, ImplUse, Module, NODE_FUEL, PAST_FUEL}
 use pkg.check.binding.let_pattern
 use pkg.check.misuse.takes
+use pkg.check.naming.{check_bindable, is_unseen, report_short, report_unseen}
 use pkg.check.needs.{DECLARED, Frame, taken_uses}
 use pkg.check.report.{error_value, report}
 use pkg.check.rows.solve.Uses
+use pkg.check.unknown.{Role, unknown_name}
 use pkg.resolve.const_eval.{ConstName, ConstScope, const_initializer}
 use pkg.resolve.heads.{FN as FN_HEAD, Head, IMPL as IMPL_HEAD, body_nodes}
 use pkg.resolve.item.Field
@@ -85,6 +87,8 @@ pub struct Global:
 ## number, and the bindings of those before it.
 pub struct TopLevel:
     pub stmt: usize = 0
+    ## The current statement's node.
+    pub at: usize = 0
     pub globals: Map[string, Global] = {}
 
 ## The top-level executable statements of a module, in source order. An
@@ -119,7 +123,9 @@ fn holds(src: &Src, n: usize, kind: u16) -> bool:
 pub fn global_read(ck: &Ck, top: &TopLevel, name: string) -> Result[(u32, u32)?, Declined]:
     match top.globals.get(&name):
         .Some(g) if g.stmt < top.stmt => .Ok(.Some((g.def, g.ty)))
-        .Some(_) => .Err("binding further down")
+        .Some(_) => .Err("binding of this statement")
+        # Its own statement does not see it (`names.scope.not-in-initializer`).
+        .None if ck.m.tops.get(&name) == .Some(&top.at) => .Ok(.None)
         .None if ck.m.tops.contains_key(&name) => .Err("binding further down")
         .None => .Ok(.None)
 
@@ -132,9 +138,17 @@ fn store_global(ck: &mut Ck, def: u32, ty: u32, v: u32, at: usize) -> void:
 pub fn assign_global(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u32, Declined]:
     name := ck.src.text(ck.first(lhs))
     let .Some(stmt) = ck.m.tops.get(&name).copied() else:
-        return .Err("assignment to a global")
-    if ck.src.kind(stmt) != LET_STMT:
-        return .Err("assignment to a constant binding")
+        _ := unknown_name(ck, name, lhs, Role.Binding)?
+        return .Ok(VOID)
+    short := ck.src.kind(stmt) != LET_STMT
+    if short:
+        report_short(ck, name, lhs)
+    if is_unseen(ck, name):
+        # `op=` reads the name too.
+        if !short || ck.assign_op(lhs) != EQ:
+            _ := report_unseen(ck, name, lhs)
+        _ := ck.expr(rhs, .None)?
+        return .Ok(VOID)
     let .Some((def, ty)) = ck.global(name)? else:
         return .Err("assignment to a global")
     v := if ck.assign_op(lhs) == EQ:
@@ -197,6 +211,7 @@ fn init_steps(
         return .Err("no top level")
     for i in 0..stmts.len():
         top.stmt = i
+        top.at = stmts[i]
         first.push(ck.b.body.len())
         start := ck.infer.var_count()
         match top_level(&mut ck, stmts[i], start):
@@ -444,7 +459,7 @@ fn bound_name(ck: &mut Ck, pat: usize) -> Result[string, Declined]:
         return .Err("binding pattern")
     let .Some(t) = ck.src.direct_token(pat, IDENT) else:
         return .Err("binding pattern")
-    ck.bindable(ck.sym(t), t)?
+    check_bindable(ck, ck.sym(t), pat)
     name := ck.src.text(t)
     match ck.top:
         .Some(top) if top.globals.contains_key(&name) => .Err("name bound twice")

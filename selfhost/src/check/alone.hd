@@ -382,7 +382,7 @@ tests:
 
     it("remembers a skipped binding past a branch that never completes"):
         # `names.definite.skipped`: `x` is bound only where `a` holds.
-        skip := "binding a path may skip"
+        skip := "refused"
         head := "fn f(a: bool, b: bool, n: i32) -> i32:\n    c := a && (x := n) > 0\n"
         both := "if b: return 1 else: return 2"
         let mut wrong: List[string] = []
@@ -416,7 +416,7 @@ tests:
 
     it("knows which paths skip a binding, whatever leaves the others"):
         # `x` is bound only where `a` holds; each `rest` reads it or not.
-        skip := "binding a path may skip"
+        skip := "refused"
         head := "fn stop() -> never:\n    while true: pass\n\nfn f(a: bool, b: bool, n: i32) -> i32:\n    c := a && (x := n) > 0\n"
         guard := "fn stop() -> never:\n    while true: pass\n\nfn f(a: bool, b: bool, n: i32) -> i32:\n"
         let mut wrong: List[string] = []

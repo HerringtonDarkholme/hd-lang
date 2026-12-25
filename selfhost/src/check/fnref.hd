@@ -16,8 +16,9 @@ use pkg.check.deps.layout.layouts
 use pkg.check.deps.sig.dep_of
 use pkg.check.lends.Lent
 use pkg.check.needs.{row_at, unavailable}
+use pkg.check.unknown.item_as_value
 use pkg.resolve.item.{FnSig, is_template}
-use pkg.check.misuse.{no_method, type_as_value}
+use pkg.check.misuse.no_method
 use pkg.check.report.{REPORTED, error_value, report, shown, spoiled}
 use pkg.resolve.scope.ITEM
 use pkg.resolve.state.STATIC_LIFETIME
@@ -50,17 +51,13 @@ pub fn declaration(
         .Binding(ty) if written.is_empty() =>
             .Ok((ck.b.read_global(def, READ_USE, ty, ck.syn(n)), ty))
         .Struct(fields, _) if fields.is_empty() =>
+            if !written.is_empty():
+                return .Err("type arguments of a struct's value")
             args := ck.type_args(&item.generics, def, &written)?
             t := ck.applied(def, ck.names.pool.list(&args))
             none := ck.b.record(&[])
             .Ok((ck.b.emit(NEW_STRUCT, NONE, none, t, ck.syn(n)), t))
-        .Trait(_) => .Err("name of an item")
-        .Binding(_) => .Err("name of an item")
-        _ =>
-            # `names.type-as-value`
-            named := if ck.src.kind(n) == TYPE_ARGS_EXPR: ck.parts(n)[0] else: n
-            type_as_value(ck, named)
-            .Ok(error_value(ck, n))
+        _ => item_as_value(ck, def, n)
 
 ## Whether `def` registers a test, which only a statement in test position
 ## does (`module.testing.direct-call`), or runs a package's executable, which
@@ -106,7 +103,8 @@ pub fn path_value(ck: &mut Ck, n: usize, written: List[u32], want: u32?) -> Resu
     name := ck.src.span_tokens(n)._1
     match ck.module_named(base):
         .Some(module) =>
-            def := ck.exported(module, name)?
+            let .Some(def) = ck.exported(module, name, n)? else:
+                return .Ok(error_value(ck, n))
             return declaration(ck, def, written, want, n)
         .None => pass
     match trait_named(ck, base):
@@ -391,6 +389,8 @@ fn bound(
     n: usize,
 ) -> Result[Value, Declined]:
     let (c, recv, rt) = ck.receiver(base, name, written, n, true)?
+    if c.def == NONE:
+        return .Ok((recv, rt))
     if c.through.is_some_and(fn(by): by.choice == CHOICE_TRAIT_VALUE):
         return .Err("trait value's method as a value")
     kind := ck.receiver_kind(c.def)?

@@ -191,14 +191,8 @@ tests:
     it("lets a parameter's default see the parameters before it only"):
         # Every parameter is a local, the later ones not yet visible.
         assert_equal(defaults("fn f(a: i32, b: i32 = a, c: i32) -> i32:\n    a\n"), ["l3 i2"])
-        assert_equal(
-            defaults("fn f(a: i32 = b, b: i32) -> i32:\n    a\n"),
-            ["later parameter in a default"],
-        )
-        assert_equal(
-            defaults("fn f(a: i32 = a) -> i32:\n    a\n"),
-            ["later parameter in a default"],
-        )
+        assert_equal(defaults("fn f(a: i32 = b, b: i32) -> i32:\n    a\n"), ["refused"])
+        assert_equal(defaults("fn f(a: i32 = a) -> i32:\n    a\n"), ["refused"])
 
     it("borrows the parameters before it"):
         # `ref.move.out-of-place`.

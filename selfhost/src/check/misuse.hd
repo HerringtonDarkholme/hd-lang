@@ -25,7 +25,7 @@ pub fn takes(name: string, count: usize) -> string:
         _ => "`$name` takes $count arguments"
 
 ## The name of `among` that a misspelt `name` meant, when only one is near.
-fn meant(name: string, among: &List[string]) -> string?:
+pub fn meant(name: string, among: &List[string]) -> string?:
     ranked := near(name, among)
     best_of(&ranked, &[for _ in 0..ranked.len() => true])
 
@@ -46,7 +46,7 @@ fn fields_of(ck: &mut Ck, def: u32) -> List[string]:
         _ => []
 
 # Offers to write the name `best` over the misspelt one at `token`.
-fn respell(ck: &mut Ck, token: u32, best: string?) -> void:
+pub fn respell(ck: &mut Ck, token: u32, best: string?) -> void:
     match best:
         .Some(b) => ck.m.reports.add_fix("write `$b`", true, ck.src.token_span(token), b)
         .None => pass
@@ -111,7 +111,7 @@ pub fn no_variant(ck: &mut Ck, t: u32, name: u32, n: usize) -> void:
     respell(ck, name, best)
 
 # The variants of the enum type `t`, each with the number of its fields.
-fn variants_of(ck: &Ck, t: u32) -> List[(u32, usize)]:
+pub fn variants_of(ck: &Ck, t: u32) -> List[(u32, usize)]:
     let .Some((def, _)) = ck.names.pool.adt(t) else:
         return []
     let .Some(item) = ck.m.u.item(def) else:
@@ -245,12 +245,6 @@ pub fn unknown_receiver(ck: &mut Ck, t: u32, name: u32, n: usize, called: bool) 
 
 ## Why a body that reads a field its enum's variants share is left to Rust.
 pub let SHARED: string = "shared field of an enum"
-
-## The name `n` of a type is written where a value is needed
-## (`names.type-as-value`).
-pub fn type_as_value(ck: &mut Ck, n: usize) -> void:
-    text := ck.src.text(ck.src.span_tokens(n)._1)
-    report(ck, "type-used-as-value", n, "`$text` is a type, not a value")
 
 ## Whether the enum whose variants share the fields `shared` has one that
 ## `sym`, written `text`, names, or `_k` counts.

@@ -23,8 +23,7 @@ use pkg.resolve.heads.Head
 use pkg.resolve.item.{DERIVATION as DERIVATION_BLOCK, DERIVED as DERIVED_IMPL, Field, Item}
 use pkg.resolve.names.Names
 use pkg.resolve.src.Src
-use pkg.resolve.state.Unit
-use pkg.resolve.state.Lower
+use pkg.resolve.state.{Unit, Lower}
 use pkg.structure.gen.hidden_method
 use pkg.structure.selfref.{SelfRefs, self_refs}
 use pkg.structure.target.{Mem, Shape, Shared, Target, Var}

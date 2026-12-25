@@ -7,7 +7,8 @@
 use pkg.check.body.{Ck, Declined, Spot, Value, is_plain}
 use pkg.check.closures.call_value
 use pkg.check.goals.{judge, trait_call}
-use pkg.check.misuse.{is_function, type_as_value}
+use pkg.check.misuse.is_function
+use pkg.check.unknown.type_as_value
 use pkg.check.report.{error_value, is_unknown, report, shown, spoiled}
 use pkg.resolve.scope.ITEM
 use pkg.resolve.src.Span
@@ -178,7 +179,7 @@ pub fn call_indexed(
             ck.m.reports.add_fix(fix, false, Span { ...at, lo: at.hi }, "::")
             return .Ok(error_value(ck, n))
         if ck.named_type(base)?.is_some():
-            type_as_value(ck, base)
+            _ := type_as_value(ck, base)
             alone(ck, args)?
             return .Ok(error_value(ck, n))
     f := ck.expr(path, .None)?

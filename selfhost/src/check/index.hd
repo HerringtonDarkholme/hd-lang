@@ -36,6 +36,8 @@ pub fn index_expr(ck: &mut Ck, n: usize) -> Result[Value, Declined]:
         _ => pass
     let (r, found) = ck.expr(base, .None)?
     t := ck.infer.resolve(&mut ck.names.pool, found)
+    if spoiled(ck, t):
+        return .Ok(error_value(ck, n))
     inner := ck.ref_inner(t)
     if inner.unwrap_or(t) == u32(STRING) && !sliced:
         let text = r

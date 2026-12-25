@@ -149,7 +149,7 @@ pub fn prepared(ck: &mut Ck, n: usize, map: bool, want: u32?) -> Result[Builder,
         _ => pass
     let mut targs: List[u32] = []
     match target:
-        .Some(t) if t != NEVER && t != VOID && !ck.is_open(t) =>
+        .Some(t) if t != NEVER && t != VOID && !ck.is_open(t) && !spoiled(ck, t) =>
             match ck.nominal(t):
                 .Some((def, args)) if def == of => targs = ck.names.pool.list_items(args)
                 _ => return .Err("literal of another collection")

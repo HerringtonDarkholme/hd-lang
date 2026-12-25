@@ -140,7 +140,7 @@ pub fn operands(ck: &mut Ck, n: usize) -> Result[u32, Declined]:
         t := ck.ref_inner(whole).unwrap_or(whole)
         return .Ok(ck.field_named(t, ck.src.span_tokens(n)._1, n)?._1)
     if kind == NAME_EXPR:
-        return match ck.bound_local(ck.sym(ck.first(n)))?:
+        return match ck.bound_local(ck.sym(ck.first(n)), n)?:
             .Some(l) => .Ok(ck.b.body.local_ty[usize(l)])
             .None => .Err("assignment to a global")
     at := if kind == DEREF_EXPR: ck.parts(n)[0] else: n
@@ -170,7 +170,7 @@ fn places_ty(ck: &mut Ck, n: usize) -> Result[u32, Declined]:
         return .Ok(ck.names.pool.product(ck.names.pool.list(&tys), NONE))
     if kind != NAME_EXPR:
         return .Err("assignment to a tuple")
-    match ck.bound_local(ck.sym(ck.first(n)))?:
+    match ck.bound_local(ck.sym(ck.first(n)), n)?:
         .Some(l) => .Ok(ck.b.body.local_ty[usize(l)])
         .None => .Err("assignment to a tuple")
 

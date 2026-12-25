@@ -182,7 +182,9 @@ pub fn operation(
     left := match checked:
         .Some((v, t)) => read_ref(ck, op, Side { v, t, held: false, n: l })?
         .None =>
-            if is_equality(op) && contextual(ck, l):
+            # Two variants give each other no type
+            # (`expr.eq.contextual-both`).
+            if is_equality(op) && contextual(ck, l) && !contextual(ck, r):
                 return .Err("contextual left operand")
             operand(ck, op, l, .None, .None)?
     if spoiled(ck, left.t):
@@ -190,6 +192,8 @@ pub fn operation(
         return .Ok(error_value(ck, n))
     if op == KW_IS:
         right := operand(ck, op, r, .Some(left.t), .Some(left.t))?
+        if spoiled(ck, right.t):
+            return .Ok(error_value(ck, n))
         return same_place(ck, &left, &right, n)
     # A comparison's trait takes the left type. A right operand of any other
     # is checked against what the candidates of the left type take

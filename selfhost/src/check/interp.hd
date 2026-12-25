@@ -5,12 +5,13 @@
 ## A format spec is constant: its fields become call arguments.
 ##
 ## Cost: a constant number of calls a piece and value of the literal.
-use pkg.check.report.wrong_value
+use pkg.check.report.{wrong_value, Failed, Owing, spoiled}
 use pkg.check.body.{Ck, Declined, Value}
-use pkg.check.report.{Failed, Owing}
 use pkg.check.lends.Lent
+use pkg.check.unknown.unknown_in_literal
+use pkg.resolve.src.Span
+use pkg.resolve.literal.{decode_piece_spanned, strip_piece_offset}
 use pkg.check.literals.prefixed
-use pkg.resolve.literal.{decode_piece, strip_piece}
 use pkg.syntax.kind.{FIELD_EXPR, INTERPOLATION, PAREN_EXPR, STRING_EXPR}
 use pkg.syntax.token.{FORMAT_SPEC, STRING, STR_HEAD, STR_MID, STR_TAIL}
 use pkg.tir.body.{Callee, GENERATED_PIECE, L_ASSIGNED, Providers, is_const}
@@ -253,12 +254,19 @@ fn interpolate(ck: &mut Ck, n: usize, out: &mut Pieces) -> Result[void, Declined
             match spec_of(ck, ip):
                 .Some(spec) => spec_value_pieces(ck, out, &v, &spec, e, n)?
                 .None => prepare(ck, out, &v, e)?
-        for p in decode_piece(strip_piece(ck.src.text(t), kind)):
-            match p:
+        let (raw, prefix) = strip_piece_offset(ck.src.text(t), kind)
+        for p in decode_piece_spanned(raw):
+            match p.piece:
                 .Text(s) => out.text += s
                 .Name(name) =>
-                    v := named(ck, name, n)?
-                    prepare(ck, out, &v, n)?
+                    match named(ck, name, n)?:
+                        .Some(v) => prepare(ck, out, &v, n)?
+                        .None =>
+                            # The name follows the `$`.
+                            token := ck.src.token_span(t)
+                            lo := token.lo + u32(prefix + p.lo + 1)
+                            hi := token.lo + u32(prefix + p.hi)
+                            unknown_in_literal(ck, name, n, Span { file: token.file, lo, hi })?
     .Ok(())
 
 # The interpolated expression `e`: a place passes its address
@@ -311,22 +319,22 @@ fn by_address(ck: &mut Ck, t: u32) -> bool:
         .Infer(_) => false
         _ => true
 
-# The binding a `$name` names.
-fn named(ck: &mut Ck, name: string, n: usize) -> Result[Shown, Declined]:
+# The binding a `$name` names, if there is one.
+fn named(ck: &mut Ck, name: string, n: usize) -> Result[Shown?, Declined]:
     sym := ck.names.sym(name)
-    match ck.bound_local(sym)?:
+    match ck.bound_local(sym, n)?:
         .Some(l) =>
             t := ck.b.body.local_ty[usize(l)]
             if by_address(ck, t):
                 spot := ck.local_spot(l)
                 r := ck.make_ref(&spot, false, false, ck.syn(n))
-                return .Ok(Shown { value: r, ty: t, held: true })
+                return .Ok(.Some(Shown { value: r, ty: t, held: true }))
             let (r, at) = ck.read_local(l, n)
-            return .Ok(Shown { value: r, ty: at, held: false })
+            return .Ok(.Some(Shown { value: r, ty: at, held: false }))
         .None => pass
     let .Some((r, t)) = ck.global_value(name, n)? else:
-        return .Err("interpolated name")
-    .Ok(Shown { value: r, ty: t, held: false })
+        return .Ok(.None)
+    .Ok(.Some(Shown { value: r, ty: t, held: false }))
 
 fn pending_text(ck: &mut Ck, out: &mut Pieces) -> void:
     if out.text.is_empty():
@@ -346,6 +354,8 @@ fn is_open_integer(ck: &Ck, t: u32) -> bool:
 fn prepare(ck: &mut Ck, out: &mut Pieces, v: &Shown, n: usize) -> Result[void, Declined]:
     pending_text(ck, out)
     ty := ck.infer.resolve(&mut ck.names.pool, v.ty)
+    if spoiled(ck, ty):
+        return .Ok(())
     if v.value == NONE || ty == NEVER || ty == VOID:
         return .Err("interpolated value without a value")
     syn := ck.syn(n)
@@ -567,7 +577,7 @@ fn read_count(ck: &mut Ck, count: &(Count?), n: usize) -> Result[u32?, Declined]
         .Some(.Literal(v)) => .Ok(.Some(ck.b.const_value(u32(USIZE), v)))
         .Some(.Name(name)) =>
             sym := ck.names.sym(name)
-            let (r, t) = match ck.bound_local(sym)?:
+            let (r, t) = match ck.bound_local(sym, n)?:
                 .Some(l) => ck.read_local(l, n)
                 .None =>
                     let .Some(v) = ck.global_value(name, n)? else:

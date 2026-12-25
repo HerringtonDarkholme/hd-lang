@@ -6,11 +6,11 @@
 ## its own and advances it through a `&mut` to it.
 ##
 ## Cost: two solves of the loop's goals, and the pattern's match.
-use pkg.check.report.{error_value, wrong_value}
+use pkg.check.report.{error_value, wrong_value, report, shown, spoiled}
 use pkg.check.body.{Ck, Declined, Patterns, Value}
-use pkg.check.report.{report, shown}
 use pkg.check.bounds.CHOICE_BUILTIN
 use pkg.check.comprehend.Builder
+use pkg.check.cover.check_for
 use pkg.check.decide.{Arm, Part, Pattern}
 use pkg.check.goals.{judge, projected, trait_call}
 use pkg.syntax.kind.{ELSE_CLAUSE, LITERAL_EXPR, PAREN_EXPR}
@@ -303,8 +303,8 @@ pub fn iterate(
     let mut seen = Patterns {}
     bound := ck.pattern(pattern, item, .None, &mut seen)?
     # `flow.for.pattern.irrefutable`: it matches every item.
-    if !seen.broken:
-        ck.covered(&seen.list, &[Arm { pattern: bound, guard: NONE }])?
+    if !seen.rejected && !spoiled(ck, item):
+        check_for(ck, &seen.list, bound, pattern)?
     block := ck.b.open_block()
     entry := ck.paths.here()
     body(ck)?
@@ -328,7 +328,7 @@ pub fn iterate(
     arms := [Arm { pattern: top - 2, guard: NONE }, Arm { pattern: top - 1, guard: NONE }]
     seen.moving[option] = ck.moves(option)?
     seen.moving[next.ty] = ck.moves(next.ty)?
-    choose := if seen.broken:
+    choose := if seen.rejected:
         error_value(ck, n)._0
     else:
         ck.decided(seen, arms, (next.value, next.ty, false), n)?
@@ -427,7 +427,7 @@ tests:
             # loop, past a suite that never completes.
             (
                 "    let n = 0\n    _ := stop(k) && (x := 1) > 0\n    v := while stop(n):\n        break 1\n    else:\n        return 2\n    x + v\n",
-                "binding a path may skip",
+                "refused",
             ),
         ]:
             assert_equal(verdict("$head$body"), says, reason=body)

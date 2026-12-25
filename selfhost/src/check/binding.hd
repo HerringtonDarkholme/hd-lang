@@ -10,8 +10,9 @@
 ##
 ## Cost: that of the pattern's `match`, and one move of each name into the
 ## scope around it.
-use pkg.check.report.valueless
+use pkg.check.report.{valueless, report, spoiled}
 use pkg.check.body.{Ck, Declined, Patterns}
+use pkg.check.cover.check_let
 use pkg.check.decide.{Arm, Pattern}
 use pkg.tir.body.word
 use pkg.tir.tag.MATCH
@@ -30,9 +31,12 @@ pub fn let_pattern(
     at: usize,
 ) -> Result[void, Declined]:
     let (v0, found) = ck.expr(rhs, annot)?
-    shown := ck.shallow(found)
-    if (v0 == NONE && shown != VOID) || valueless(ck, found, annot):
+    held := ck.shallow(found)
+    if v0 == NONE && held != VOID:
         return .Err("binding of no value")
+    # The pattern is checked, and it has no instructions yet.
+    if valueless(ck, found, annot):
+        ck.later = .Some("binding of no value")
     let (v, t) = match annot:
         .Some(a) => (ck.coerce(v0, found, a, rhs)?, a)
         .None => (v0, found)
@@ -41,7 +45,9 @@ pub fn let_pattern(
     # The names have a scope of their own until the statement ends: `else`
     # does not see them (`names.let-else.not-in-else`).
     ck.scopes.push({})
+    before := ck.m.reports.len()
     first := ck.pattern(pat, t, .None, &mut seen)?
+    fits := ck.m.reports.len() == before && !spoiled(ck, t)
     names := ck.scopes.pop().unwrap_or({})
     empty := ck.b.open_block()
     let mut suites = [ck.b.close_block(empty, NONE, VOID, ck.syn(pat))]
@@ -53,19 +59,22 @@ pub fn let_pattern(
             let (_, ty) = ck.block_value(ck.parts(clause)[0], .Some(VOID))?
             # `flow.let.else.falls-through`.
             if ty != NEVER:
-                return .Err("`else` that may complete")
+                report(
+                    ck,
+                    "let-else-falls-through",
+                    clause,
+                    "the `else` suite must leave the block",
+                )
             suites.push(ck.b.close_block(block, NONE, NEVER, ck.syn(clause)))
             # The names are read only where the pattern matched.
             ck.paths.rejoin(entry)
             seen.list.push(Pattern { at: word(clause), what: .Wild })
             arms.push(Arm { pattern: word(seen.list.len() - 1), guard: NONE })
         .None => pass
-    if seen.broken:
-        ck.scopes[ck.scopes.len() - 1].extend(names)
-        return .Ok(())
     # Alone, a pattern takes every value (`flow.let.refutable.else`); before
     # an `else`, it does not (`flow.let.else.unreachable`).
-    ck.covered(&seen.list, &arms)?
+    if fits:
+        check_let(ck, &seen.list, first, pat, els)?
     let mut record = [ck.decided(seen, arms, (v, subject, false), at)?]
     record.extend(suites)
     made := ck.b.record(&record)
@@ -77,10 +86,12 @@ pub fn let_pattern(
 
 tests:
     use pkg.check.alone.judge
+    use std.testing.assert_equal
+    use pkg.check.report.errors
 
     it("takes a pattern that covers its value, or one with an else that leaves"):
         head := "enum Shape:\n    Dot\n    Line(n: i32)\n\nenum Only:\n    One(n: i32)\n\nstruct P:\n    x: i32\n    y: i32\n\n"
-        misses := "arms that miss a value or are never reached"
+        misses := "refused"
         f := fn(lines: string) -> string:
             "${head}fn f(s: Shape, o: Only, p: P, b: bool, n: i32) -> i32:\n$lines"
         judge(
@@ -128,17 +139,17 @@ tests:
                 (
                     "flow.let.else.falls-through",
                     f("    let .Line(k) = s else:\n        pass\n    k\n"),
-                    "`else` that may complete",
+                    misses,
                 ),
                 (
                     "flow.let.else.falls-through",
                     f("    let .Line(k) = s else:\n        if b: return 1\n    k\n"),
-                    "`else` that may complete",
+                    misses,
                 ),
                 (
                     "names.let-else.not-in-else",
                     f("    let .Line(k) = s else:\n        return k\n    k\n"),
-                    "name of an item",
+                    "refused",
                 ),
                 (
                     "names.let-else.not-in-else",
@@ -150,16 +161,16 @@ tests:
                 (
                     "names.let-else.after",
                     f("    if b:\n        let .Line(k) = s else:\n            return 0\n    k\n"),
-                    "name of an item",
+                    "refused",
                 ),
                 (
                     "names.definite.skipped",
                     f(
                         "    c := b && (x := n) > 0\n    let .Line(k) = s else:\n        if b: return 1 else: return 2\n    x\n",
                     ),
-                    "binding a path may skip",
+                    misses,
                 ),
-                ("pattern names", f("    let (a, a) = (n, n)\n    a\n"), "name bound twice"),
+                ("pattern names", f("    let (a, a) = (n, n)\n    a\n"), "refused"),
             ],
         )
 
@@ -177,4 +188,39 @@ tests:
                     "taken",
                 ),
             ],
+        )
+
+    it("reports a binding of no value, and an `else` that may complete"):
+        source := """fn stop() -> never:
+    while true: pass
+
+enum Shape:
+    Dot
+    Line(n: i32)
+
+fn f(s: Shape, b: bool) -> i32:
+    x := stop()
+    let y = stop()
+    z := (w := stop())
+    let .Line(a) = s else:
+        pass
+    let .Line(c) = s else:
+        if b: return 1
+    let .Line(d) = s else: 3
+    let .Line(e) = s else:
+        if b: return 1 else: return 2
+    e
+
+fn g() -> i32:
+    let z: i32 = stop()
+    z
+"""
+        assert_equal(
+            errors(source),
+            """9 uninhabited-binding: `x` has no value to bind: the initializer has type `never`, which has no value
+10 uninhabited-binding: `y` has no value to bind: the initializer has type `never`, which has no value
+11 uninhabited-binding: `w` has no value to bind: the initializer has type `never`, which has no value
+12 let-else-falls-through: the `else` suite must leave the block
+14 let-else-falls-through: the `else` suite must leave the block
+16 let-else-falls-through: the `else` suite must leave the block""",
         )

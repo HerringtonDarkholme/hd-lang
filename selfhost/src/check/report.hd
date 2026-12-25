@@ -57,6 +57,7 @@ use pkg.syntax.kind.{
     INDEX_EXPR,
     LET_STMT,
     LIST_EXPR,
+    LITERAL_PATTERN,
     LOGICAL_AND_EXPR,
     LOGICAL_OR_EXPR,
     MAP_ENTRY,
@@ -66,13 +67,15 @@ use pkg.syntax.kind.{
     PAREN_EXPR,
     RANGE_EXPR,
     REF_EXPR,
+    RANGE_PATTERN,
     RETURN_STMT,
     TUPLE_EXPR,
+    TUPLE_PATTERN,
     WHILE_EXPR,
 }
 use pkg.syntax.lexer.{Edit, Fix}
 use pkg.syntax.token.NOT_EQ
-use pkg.tir.body.{is_const, word}
+use pkg.tir.body.{is_const, word, CONST_BIT}
 use pkg.tir.tag.{CALL, C_IDENTITY, POISON as ERROR_TAG}
 use pkg.types.canon.TraitRef
 use pkg.types.solver.variables
@@ -468,29 +471,22 @@ pub fn fixed_elements(
 ## Reports that the literal `x` is no value of its type `t`.
 pub fn out_of_range(ck: &mut Ck, x: &Literal, t: u32) -> void:
     of := shown(ck, t)
-    if t == u32(F32) || t == u32(F64):
-        report(
-            ck,
-            "float-literal-range",
-            x.node,
-            "the floating-point literal is out of the range of $of",
-        )
-        return
-    if x.negated && is_unsigned(u8(t)):
-        report(
-            ck,
-            "type-mismatch",
-            x.node,
-            "a negated literal is of no unsigned type, and $of is one",
-        )
-        return
-    sign := if x.negated: "-" else: ""
-    report(
-        ck,
-        "integer-literal-range",
-        x.node,
-        "the literal $sign${x.text} is out of the range of $of",
-    )
+    let code = "integer-literal-range"
+    says := if t == u32(F32) || t == u32(F64):
+        code = "float-literal-range"
+        "floating-point literal is out of range for $of"
+    else if x.negated && is_unsigned(u8(t)):
+        # `flow.match.range.bound-type`: a bound is outside the type.
+        if ck.src.kind(x.node) != RANGE_PATTERN:
+            code = "type-mismatch"
+        "a negated literal does not fit unsigned $of"
+    else if x.over:
+        "integer literal out of range for $of"
+    else:
+        let (_, bits) = ck.b.body.consts[usize(x.value & ~CONST_BIT)]
+        written := if x.negated: "-${0u64.wrapping_sub(bits)}" else: "$bits"
+        "literal $written does not fit $of"
+    report(ck, code, x.node, says)
 
 ## The unary operator `op` at `n` on a value of the type `t`, which is no
 ## number that it takes (`expr.arith.unary-plus`, `expr.arith.unary-minus`,
@@ -1000,6 +996,8 @@ let PLACES: List[(u16, string)] = [
 pub fn position(ck: &Ck, n: usize) -> string:
     if n == 0:
         return "value"
+    if [LITERAL_PATTERN, RANGE_PATTERN, TUPLE_PATTERN].contains(&ck.src.kind(n)):
+        return "pattern"
     let mut parents = ck.m.parents
     if parents.is_empty():
         parents.extend(parents_of(ck.src))

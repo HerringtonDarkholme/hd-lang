@@ -40,6 +40,10 @@ pub enum What:
     Variant(k: u32, count: usize, fields: u32, parts: List[Part])
     ## A literal of type `ty`; equal keys name one value.
     Literal(key: string, ty: u32)
+    ## The integers of type `ty` from `lo` to `hi`, each as a literal's key or
+    ## empty for an open end (`flow.match.range.half-open`). A match with one
+    ## has no tree yet.
+    Range(lo: string, hi: string, inclusive: bool, ty: u32)
 
 ## A part of a tuple, struct or variant pattern: the field, its type, the
 ## node its value is read at, its pattern, and whether that is the field's

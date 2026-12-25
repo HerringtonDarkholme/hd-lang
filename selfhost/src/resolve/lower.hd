@@ -381,6 +381,12 @@ fn head(l: &mut Lower, n: usize, segs: &Segs) -> NameOf:
     if l.is_outer(sym):
         outer_not_taken(l, first, span)
         return .Poison
+    report_unknown_type(l, first, ft, span)
+    .Poison
+
+## Reports that nothing declares the type `first`, which the token `ft`
+## writes, with the module to import it from or the type that it misspells.
+pub fn report_unknown_type(l: &mut Lower, first: string, ft: u32, span: Span) -> void:
     hint := l.import_hint(first)
     let best: string? = .None
     let numeric = ""
@@ -392,7 +398,6 @@ fn head(l: &mut Lower, n: usize, segs: &Segs) -> NameOf:
     match best:
         .Some(b) => l.diags.add_fix("write `$b`", true, l.src.token_span(ft), b)
         .None => pass
-    .Poison
 
 # The type a misspelt `name` most likely meant (#2332): a struct, enum,
 # alias or newtype in scope, a type parameter, or a builtin type. A near

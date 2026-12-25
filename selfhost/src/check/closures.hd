@@ -19,9 +19,10 @@ use pkg.check.deps.escape.{Escapes, holds_local_ref}
 use pkg.check.deps.fn_flows.scoped_generic
 use pkg.check.lends.Lent
 use pkg.check.localfn.{Form, Template}
+use pkg.check.naming.{check_bindable, check_unbound}
 use pkg.check.needs.{DECLARED, Frame, INFERRED, check_row, fit_row}
 use pkg.check.pipe.suspending_step
-use pkg.check.report.{REPORTED, error_value, is_unknown, mismatch, report, shown, stand_in}
+use pkg.check.report.{REPORTED, error_value, is_unknown, mismatch, report, shown, stand_in, spoiled}
 use pkg.check.suspend.{await_cold, awaits, cold}
 use pkg.resolve.item.{FnSig, Generic, Item}
 use pkg.resolve.lower.{row_of, ty as lower_ty}
@@ -467,7 +468,7 @@ fn parameter(
         for x in ck.src.tokens(c):
             if ck.src.tkind(x) == LIFETIME:
                 return .Err("lifetime of a closure parameter")
-        t = ck.lowered(c, lower_ty)?
+        t = ck.lowered_ty(c)?
         _ := ck.carry(t)?
         ck.owe_within(t, c)?
     if t == NONE:
@@ -493,9 +494,8 @@ fn parameter(
         hidden := ck.b.local(t, name, L_NOT_YET, ck.syn(p))
         ck.scopes[ck.scopes.len() - 1][name] = hidden
         return .Ok(())
-    ck.bindable(name, at)?
-    if ck.scopes[ck.scopes.len() - 1].contains_key(&name):
-        return .Err("duplicate binding")
+    check_bindable(ck, name, p)
+    check_unbound(ck, name, p, "names an earlier parameter")
     lent := seen == SEEN_LENT && !ck.carry(t)?
     l := ck.b.local(t, name, if lent: L_PARAM | L_VIEW else: L_PARAM, ck.syn(p))
     ck.scopes[ck.scopes.len() - 1][name] = l
@@ -794,6 +794,13 @@ pub fn call_with(
     n: usize,
 ) -> Result[Value, Declined]:
     let (f, t) = f0
+    if spoiled(ck, t):
+        # Its arguments are still checked.
+        for a in args:
+            if ck.src.kind(*a) == NAMED_ARGUMENT || ck.src.kind(*a) == SPREAD_EXPR:
+                return .Err("form of an argument after an error")
+            _ := ck.expr(*a, .Some(u32(POISON)))?
+        return .Ok(error_value(ck, n))
     match ck.ref_inner(t):
         .Some(inner) =>
             match ck.names.pool.get(inner):
