@@ -12,8 +12,8 @@
 ## Cost: one walk of the program, and one step a forwarder.
 use pkg.emit.op
 use pkg.emit.sym.DataAddr
-use pkg.emit.unit.{Func, Ins}
-use pkg.link.linker.{Action, Linker}
+use pkg.emit.unit.{CountAction, Func, Ins}
+use pkg.link.linker.Linker
 use pkg.wasm_opt.ins.{
     GLOBAL_GET,
     NONE,
@@ -232,7 +232,9 @@ tests:
     use std.testing.{assert, assert_equal}
 
     it("a call of a function that only pushes constants is those constants"):
-        let mut l = made(&[(0, 0, "i32 3; i32 4; call 1; call 2"), (2, 0, "i32 7; Return"), (1, 0, "get 0")])
+        let mut l = made(
+            &[(0, 0, "i32 3; i32 4; call 1; call 2"), (2, 0, "i32 7; Return"), (1, 0, "get 0")],
+        )
         for k in 1..3:
             l.m.funcs[k].as_mut().unwrap().results = [0]
         run(&mut l)

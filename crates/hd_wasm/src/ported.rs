@@ -512,12 +512,9 @@ pub trait Emitter: Sync {
     }
 }
 
-/// What links `input`'s module in place of the Rust linker. A checked build's
-/// count audit needs the origins, which only that one keeps.
+/// What links `input`'s module in place of the Rust linker.
 pub(crate) fn linker<'a>(input: &Input<'a>) -> Option<&'a dyn Emitter> {
-    input
-        .ported
-        .filter(|p| p.links() && input.runtime.report().is_none())
+    input.ported.filter(|p| p.links())
 }
 
 impl<'a> Link<'a> {

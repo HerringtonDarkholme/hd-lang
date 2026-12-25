@@ -552,7 +552,9 @@ tests:
     it("a wide result comes back through the frame, at each return"):
         pushes := [for k in 0..65 => "i32 $k"].join("; ")
         drops := [for _ in 0..65 => "Drop"].join("; ")
-        let mut l = made(&[(0, 0, "i32 1; call 1; $drops"), (1, 0, "get 0; If; $pushes; Return; End; $pushes")])
+        let mut l = made(
+            &[(0, 0, "i32 1; call 1; $drops"), (1, 0, "get 0; If; $pushes; Return; End; $pushes")],
+        )
         l.m.funcs[1].as_mut().unwrap().results = List::filled(65, I32)
         assert(run(&mut l).is_ok())
         callee := l.func(1).unwrap()

@@ -1102,6 +1102,18 @@ fn locate_unit_error(
     )
 }
 
+/// The runtime's functions, which a session keeps even when input 1 does not
+/// use a facility that a later input needs: its state must have one owner.
+fn session_runtime(input: &Input<'_>) -> Vec<Hash128> {
+    (input.order.iter())
+        .filter_map(|id| {
+            (input.path)(input.collected.table.item[id.idx()])
+                .starts_with("std/rt.")
+                .then_some(input.collected.table.key[id.idx()])
+        })
+        .collect()
+}
+
 fn link_prepared(
     input: &Input<'_>,
     track_origins: bool,
@@ -1346,8 +1358,7 @@ fn link_prepared(
     });
     report_units(input, keys.as_ref(), &units);
     drop(facts);
-    let linker = ported::linker(input).filter(|_| session.is_none() && !track_origins);
-    if let Some(linker) = linker.filter(|_| previous.is_none() && recorded.is_none()) {
+    if let Some(linker) = ported::linker(input).filter(|_| recorded.is_none()) {
         drop(span);
         let units = (units.into_iter())
             // ruled out: `par_each_mut` ran every unit.
@@ -1355,14 +1366,31 @@ fn link_prepared(
             .collect();
         let span = hd_base::trace::span("phase", || "link: request".to_owned());
         let failed = |id, error| locate_unit_error(input, id, error);
-        let request = module::request::encode(input, &mut m, keys.as_ref(), ported, units, failed)?;
+        let epoch = (session.is_some()).then(|| module::request::Epoch {
+            previous,
+            kept: session_runtime(input),
+        });
+        let request = module::request::encode(
+            input,
+            &mut m,
+            keys.as_ref(),
+            ported,
+            units,
+            track_origins,
+            epoch,
+            failed,
+        )?;
         drop(span);
         let _span = hd_base::trace::span("phase", || "link: finish".to_owned());
-        let wasm = linker.link(request)?;
-        return Ok(MappedModule {
-            wasm,
-            functions: Vec::new(),
-        });
+        let answer = linker.link(request)?;
+        let Some(session) = session else {
+            return module::request::decode(answer, track_origins, None);
+        };
+        let mut linked = previous.cloned().unwrap_or_default();
+        let mapped = module::request::decode(answer, track_origins, Some(&mut linked))?;
+        linked.complete(&input.entry);
+        *session = linked;
+        return Ok(mapped);
     }
     for made in units {
         let id = made.id;
@@ -1404,17 +1432,7 @@ fn link_prepared(
         ]);
     }
     if let Some(session) = session {
-        // Retain the base runtime even when input 1 does not use a facility
-        // that a later input needs. Its state must have one owner.
-        let runtime: Vec<_> = input
-            .order
-            .iter()
-            .filter_map(|id| {
-                (input.path)(input.collected.table.item[id.idx()])
-                    .starts_with("std/rt.")
-                    .then_some(input.collected.table.key[id.idx()])
-            })
-            .collect();
+        let runtime = session_runtime(input);
         m.retain_instances(&runtime);
         if previous.is_none() {
             // Extension constants are static storage, not counted heap

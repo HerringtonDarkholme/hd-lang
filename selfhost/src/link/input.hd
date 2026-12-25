@@ -9,12 +9,14 @@
 use pkg.emit.codec.{Coded, In, Out, new_in, new_out, read}
 use pkg.emit.rt.program.ConstInit
 use pkg.emit.rt.start.Asked
-use pkg.emit.sym.{LTy, Sym}
+use pkg.emit.sym.{DataAddr, LTy, Sym}
 use pkg.emit.unit.{Unit, decode}
 use pkg.hash.xxh3.Hash128
+use pkg.link.audit.Hooks
+use pkg.link.session.Epoch
 
 ## The version of the stored form.
-pub let VERSION: u32 = 1
+pub let VERSION: u32 = 2
 
 ## The flags of an instance: a `@cold` function; one whose calls stay
 ## (`@inline(.Never)` or `@cold`); one of the runtime's modules; and one of
@@ -60,6 +62,8 @@ pub struct Input:
     pub open: bool = false
     ## Whether the host reads arguments in the heap.
     pub lends: bool = false
+    ## Whether a tool asks what each function holds (`pkg.link.origins`).
+    pub tools: bool = false
     ## The instances, in content order.
     pub insts: List[Inst] = []
     ## The module inits, in the order they run.
@@ -79,6 +83,14 @@ pub struct Input:
     ## The recursive types that cross a boundary (`Program.named`).
     pub named: List[LTy] = []
     pub asked: Asked
+    ## For a tool, what names the program's static data and its bindings: what
+    ## the units do not say.
+    pub labels: List[(DataAddr, string)] = []
+    pub storage_names: List[(Hash128, string)] = []
+    ## The link of one input of a REPL session.
+    pub session: Epoch? = .None
+    ## The hooks of a checked build that audits its counts.
+    pub audit: Hooks? = .None
     ## A checked build's function that a skipped count calls.
     pub skipped_test: Hash128? = .None
     ## Custom sections to copy, by name, such as a package's contract.
@@ -144,6 +156,7 @@ impl Input:
             self.counts_polls,
             self.open,
             self.lends,
+            self.tools,
         ]
         for f in &flags:
             f.put(&mut o)
@@ -156,6 +169,10 @@ impl Input:
         self.tables.put(&mut o)
         self.named.put(&mut o)
         self.asked.put(&mut o)
+        self.labels.put(&mut o)
+        self.storage_names.put(&mut o)
+        self.session.put(&mut o)
+        self.audit.put(&mut o)
         self.skipped_test.put(&mut o)
         self.sections.put(&mut o)
         (o.w.bytes, o.tys)
@@ -174,6 +191,7 @@ pub fn decode_input(bytes: List[u8], tys: List[u32]) -> Input?:
         counts_polls: read(&mut i)?,
         open: read(&mut i)?,
         lends: read(&mut i)?,
+        tools: read(&mut i)?,
         insts: read(&mut i)?,
         inits: read(&mut i)?,
         shims: read(&mut i)?,
@@ -183,6 +201,10 @@ pub fn decode_input(bytes: List[u8], tys: List[u32]) -> Input?:
         tables: read(&mut i)?,
         named: read(&mut i)?,
         asked: read(&mut i)?,
+        labels: read(&mut i)?,
+        storage_names: read(&mut i)?,
+        session: read(&mut i)?,
+        audit: read(&mut i)?,
         skipped_test: read(&mut i)?,
         sections: read(&mut i)?,
     }

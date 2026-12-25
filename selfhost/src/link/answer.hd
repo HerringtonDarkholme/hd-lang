@@ -1,10 +1,13 @@
 ## The link as the compiler asks for it (`crates/hd_wasm/src/module/request.rs`
 ## writes the request): bytes in, bytes out.
+use pkg.emit.codec.{Coded, new_out}
 use pkg.link.input.decode_input
 use pkg.link.link.link
 
 ## The answer to `request`, which is how many types it names, then its
-## `Input`: a 1 and the module, or a 0 and why there is none. The link gives
+## `Input`: a 1 and the module, or a 0 and why there is none. For a tool or a
+## session, the module's length is before it, and after it what each function
+## holds and what the module adds to the session. The link gives
 ## a type only its number, so its form names each by it.
 pub fn answer(request: List[u8]) -> List[u8]:
     let types: u32 = 0
@@ -15,11 +18,21 @@ pub fn answer(request: List[u8]) -> List[u8]:
     tys := [for t in 0..types => t]
     let .Some(input) = decode_input(request.slice(4, request.len()), tys) else:
         return refused("its request is of another form")
+    more := input.tools || input.session.is_some()
     match link(input):
-        .Ok(wasm) =>
-            let mut out: List[u8] = List::with_capacity(wasm.len() + 1)
+        .Ok(linked) =>
+            let mut out: List[u8] = List::with_capacity(linked.wasm.len() + 1)
             out.push(1)
-            out.extend(wasm)
+            if !more:
+                out.extend(linked.wasm)
+                return out
+            for k in 0u32..4:
+                out.push(u8(linked.wasm.len() >> (8 * k) & 0xFF))
+            out.extend(linked.wasm)
+            let mut rest = new_out()
+            linked.functions.put(&mut rest)
+            linked.session.put(&mut rest)
+            out.extend(rest.w.bytes)
             out
         .Err(why) => refused(why)
 
@@ -49,7 +62,7 @@ tests:
         program := request([unit("a", [host("seen")], [], "i32 7; call #0")], 1, false)
         answered := answer(asked(&program))
         assert_equal(answered[0], 1)
-        assert(.Ok(answered.slice(1, answered.len())) == link(program))
+        assert(answered.slice(1, answered.len()) == link(program).unwrap().wasm)
 
     it("a request with no module is answered with the reason"):
         assert_equal(why(answer([1, 0])), "the request is empty")

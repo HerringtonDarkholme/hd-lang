@@ -148,7 +148,13 @@ tests:
 
     # A program that runs the inits 1 and 2, then reads binding 0.
     fn program(first: string, second: string) -> Linker:
-        let mut l = made(&[(0, 0, "call 3; global.get 0; If; Unreachable; End; global.get 0; global.set 1"), (0, 0, first), (0, 0, second)])
+        let mut l = made(
+            &[
+                (0, 0, "call 3; global.get 0; If; Unreachable; End; global.get 0; global.set 1"),
+                (0, 0, first),
+                (0, 0, second),
+            ],
+        )
         _ := l.global(&Global.Storage(key(50), 0, 0))
         _ := l.global(&Global.Forbid)
         inits := [key(1), key(2)]

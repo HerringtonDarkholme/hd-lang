@@ -12,11 +12,18 @@
 use hd_base::{Hash128, InstId, NotImplemented, Stage, StageResult};
 
 use super::wire::{self, Out, Wire};
-use super::{Edit, Emitted, Module, Object, Symbols};
-use crate::{Input, Reads as _, emit};
+use super::{
+    DataAddr, DescriptorKey, Edit, Emitted, Global, Module, Object, Session, SessionFunction,
+    SessionGlobal, Sym, Symbols, Val,
+};
+use crate::views::CountOperation;
+use crate::{
+    FunctionOrigins, Input, InstructionOrigin, MappedModule, Reads as _, StaticData, emit,
+};
+use std::collections::BTreeMap;
 
 /// The version of the form, which the linker checks.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 
 /// The bits of an instance's flags word.
 mod flags {
@@ -26,14 +33,23 @@ mod flags {
     pub const COLLECTOR: u32 = 1 << 3;
 }
 
+/// The link of one input of a REPL session: what its earlier modules define,
+/// and the runtime's functions, which the first keeps for the later ones.
+pub(crate) struct Epoch<'a> {
+    pub(crate) previous: Option<&'a Session>,
+    pub(crate) kept: Vec<Hash128>,
+}
+
 /// The request for `input`'s link, whose instances' `units` were made against
-/// `m`'s facts. `failed` says where instance's unit that did not emit is.
+/// `m`'s facts. `tools` asks what each function holds. `failed` says where instance's unit that did not emit is.
 pub(crate) fn encode(
     input: &Input<'_>,
     m: &mut Module,
     keys: Option<&crate::units::Keys<'_, '_>>,
     ported: Option<&dyn crate::ported::Emitter>,
     units: Vec<(InstId, Emitted<NotImplemented>)>,
+    tools: bool,
+    epoch: Option<Epoch<'_>>,
     failed: impl Fn(InstId, NotImplemented) -> NotImplemented,
 ) -> StageResult<Vec<u8>> {
     let mut o = Out::linked();
@@ -46,6 +62,7 @@ pub(crate) fn encode(
     m.open_world.put(&mut o);
     let lends = o.w.bytes.len();
     false.put(&mut o);
+    tools.put(&mut o);
 
     // `address_globals` made the bindings' slots, the module's first data.
     let slots = (m.data.iter())
@@ -112,6 +129,30 @@ pub(crate) fn encode(
     }
     m.named_codecs.put(&mut o);
     o.w.bytes.extend(asked);
+    labels(m, tools).put(&mut o);
+    epoch.is_some().put(&mut o);
+    if let Some(Epoch { previous, kept }) = epoch {
+        previous.is_some().put(&mut o);
+        if let Some(previous) = previous {
+            previous.put(&mut o);
+        }
+        let bindings: BTreeMap<_, _> = m.binding_slots.iter().map(|(k, at)| (*k, *at)).collect();
+        bindings.put(&mut o);
+        kept.put(&mut o);
+    }
+    (input.runtime.report().filter(|_| audits(m)))
+        .map(|r| r.count_audit)
+        .map(|h| {
+            [
+                h.mark,
+                h.generated,
+                h.observe,
+                h.header,
+                h.escape,
+                h.escape_range,
+            ]
+        })
+        .put(&mut o);
     (input.runtime.checked.map(|c| c.skipped_test)).put(&mut o);
     let sections = m.package_sections()?;
     o.w.bytes[lends] = u8::from(m.lends());
@@ -131,6 +172,204 @@ pub(crate) fn encode(
     out.w.len_of(&o.tys);
     out.w.bytes.extend(o.w.bytes);
     Ok(out.w.bytes)
+}
+
+/// Whether the link audits its counts: not one of a session or a fixture.
+fn audits(_m: &Module) -> bool {
+    #[cfg(feature = "checked-report")]
+    return _m.count_audit;
+    #[cfg(not(feature = "checked-report"))]
+    false
+}
+
+/// For a tool, what the link's preparation named: the static slots of
+/// bindings, and the bindings.
+fn labels(m: &Module, tools: bool) -> (Labels, BTreeMap<Hash128, String>) {
+    if !tools {
+        return Default::default();
+    }
+    let named = |(at, data): (&DataAddr, &StaticData)| match data {
+        StaticData::Named(name) => Some((*at, name.clone())),
+        _ => None,
+    };
+    let labels: BTreeMap<_, _> = m.static_labels.iter().filter_map(named).collect();
+    let storage = (m.storage_names.iter())
+        .map(|(k, name)| (*k, name.clone()))
+        .collect();
+    (labels.into_iter().collect(), storage)
+}
+
+type Labels = Vec<(DataAddr, String)>;
+
+/// The module of the linker's `answer` (`selfhost/src/link/answer.hd`): with
+/// what each function holds, when the request asked (`tools`), and what a
+/// session's module adds to it.
+pub(crate) fn decode(
+    answer: Vec<u8>,
+    tools: bool,
+    session: Option<&mut Session>,
+) -> StageResult<MappedModule> {
+    if !tools && session.is_none() {
+        return Ok(MappedModule {
+            wasm: answer,
+            functions: Vec::new(),
+        });
+    }
+    let read = || {
+        let (len, rest) = answer.split_first_chunk::<4>()?;
+        let len = usize::try_from(u32::from_le_bytes(*len)).ok()?;
+        let (wasm, rest) = rest.split_at_checked(len)?;
+        let mut i = wire::In::new(rest);
+        let functions = Vec::<FunctionOrigins>::get(&mut i)?;
+        let added = Option::<Session>::get(&mut i)?;
+        if let Some(session) = session {
+            session.add(added?);
+        }
+        Some(MappedModule {
+            wasm: wasm.to_vec(),
+            functions,
+        })
+    };
+    read().ok_or_else(|| bug("an answer of another form"))
+}
+
+impl Session {
+    /// Takes what the session's next module defines.
+    fn add(&mut self, next: Session) {
+        self.modules = next.modules;
+        self.table_len = next.table_len;
+        self.functions.extend(next.functions);
+        self.globals.extend(next.globals);
+        self.table_slots.extend(next.table_slots);
+        self.descriptor_slots.extend(next.descriptor_slots);
+        #[cfg(feature = "checked-report")]
+        for ((_, key), slot) in &self.descriptor_slots {
+            let row = (slot + 1, key.kind);
+            if !self.descriptors.contains(&row) {
+                self.descriptors.push(row);
+            }
+        }
+    }
+}
+
+/// A map's length, as a list's.
+fn count(n: usize) -> u32 {
+    // ruled out: a session defines less than 2^32 functions.
+    u32::try_from(n).unwrap_or(u32::MAX)
+}
+
+/// What its modules define; what its inputs ran is the driver's alone.
+impl Wire for Session {
+    fn put(&self, o: &mut Out) {
+        self.modules.put(o);
+        self.table_len.put(o);
+        count(self.functions.len()).put(o);
+        for (sym, f) in &self.functions {
+            sym.put(o);
+            f.module.put(o);
+            f.name.put(o);
+            f.params.put(o);
+            f.results.put(o);
+        }
+        count(self.globals.len()).put(o);
+        for (global, g) in &self.globals {
+            global.put(o);
+            g.module.put(o);
+            g.name.put(o);
+        }
+        self.table_slots.put(o);
+        count(self.descriptor_slots.len()).put(o);
+        for ((sym, key), slot) in &self.descriptor_slots {
+            sym.put(o);
+            key.kind.put(o);
+            slot.put(o);
+        }
+    }
+    fn get(i: &mut wire::In<'_>) -> Option<Self> {
+        type Function = (Sym, u32, String, Vec<Val>, Vec<Val>);
+        let modules = Wire::get(i)?;
+        let table_len = Wire::get(i)?;
+        let functions = Vec::<Function>::get(i)?
+            .into_iter()
+            .map(|(sym, module, name, params, results)| {
+                let of = SessionFunction {
+                    module,
+                    name,
+                    params,
+                    results,
+                };
+                (sym, of)
+            })
+            .collect();
+        let globals = Vec::<(Global, u32, String)>::get(i)?
+            .into_iter()
+            .map(|(global, module, name)| (global, SessionGlobal { module, name }))
+            .collect();
+        let table_slots = Vec::<(Sym, u32)>::get(i)?.into_iter().collect();
+        let descriptor_slots = Vec::<(Sym, u8, u32)>::get(i)?
+            .into_iter()
+            .map(|(sym, kind, slot)| ((sym, DescriptorKey { kind }), slot))
+            .collect();
+        Some(Session {
+            modules,
+            table_len,
+            functions,
+            globals,
+            table_slots,
+            descriptor_slots,
+            ..Session::default()
+        })
+    }
+}
+
+/// Reads fields in order.
+macro_rules! read_fields {
+    ($t:ident { $($f:ident),+ $(,)? }) => {
+        impl Wire for $t {
+            // Only the linker writes one.
+            fn put(&self, o: &mut Out) {
+                o.unstorable = true;
+            }
+            fn get(i: &mut wire::In<'_>) -> Option<Self> {
+                Some($t { $($f: Wire::get(i)?),+ })
+            }
+        }
+    };
+}
+
+read_fields!(FunctionOrigins {
+    index,
+    name,
+    item,
+    type_args,
+    before_opt,
+    counts,
+    instructions,
+    locals,
+    statics,
+    globals,
+});
+read_fields!(CountOperation {
+    offset,
+    origin,
+    action,
+    subject,
+    reason,
+});
+read_fields!(InstructionOrigin { offset, origin });
+
+impl Wire for StaticData {
+    fn put(&self, o: &mut Out) {
+        o.unstorable = true;
+    }
+    fn get(i: &mut wire::In<'_>) -> Option<Self> {
+        Some(match u8::get(i)? {
+            0 => StaticData::Bytes(Wire::get(i)?),
+            1 => StaticData::Named(Wire::get(i)?),
+            2 => StaticData::VTable(Wire::get(i)?),
+            _ => return None,
+        })
+    }
 }
 
 fn bug(what: &str) -> NotImplemented {

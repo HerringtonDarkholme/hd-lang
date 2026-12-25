@@ -18,9 +18,10 @@ use std.mem.replace
 
 use pkg.emit.rt.program.Program
 use pkg.emit.rt.start.start
-use pkg.emit.sym.{DataAddr, Sym}
-use pkg.emit.unit.{Ins, LOCAL}
+use pkg.emit.sym.{DataAddr, Global, Sym}
+use pkg.emit.unit.{CountAction, Ins, LOCAL}
 use pkg.hash.xxh3.Hash128
+use pkg.link.audit
 use pkg.link.bulk
 use pkg.link.bulk.Helpers
 use pkg.link.choices
@@ -28,9 +29,11 @@ use pkg.link.data.{TOOLCHAIN, no_data}
 use pkg.link.inits
 use pkg.link.input.{COLD, COLLECTOR, Input, NEVER, RUNTIME, Table}
 use pkg.link.leaves
-use pkg.link.linker.{Action, Linker, new_linker}
+use pkg.link.linker.{Linker, new_linker}
+use pkg.link.origins
+use pkg.link.session
 use pkg.link.wide
-use pkg.link.write.{Options, write}
+use pkg.link.write.{Linked, Options, write}
 use pkg.wasm_opt.constant.VTable
 use pkg.wasm_opt.inits.Inits
 use pkg.wasm_opt.ins.{ABSOLUTE, NONE}
@@ -39,12 +42,12 @@ use pkg.wasm_opt.module.Settings
 use pkg.wasm_opt.tables.records
 
 ## The module of the program `input`.
-pub fn link(input: Input) -> Result[List[u8], string]:
+pub fn link(input: Input) -> Result[Linked, string]:
     let mut input = input
     let mut l = linker(&input)
     acyclic := input.asked.acyclic
     let cold = merge(&mut l, &mut input)?
-    entry(&mut l, &input)?
+    entries := entry(&mut l, &input)?
     # The count tests call it, once what the program reaches is known.
     let skipped = NONE
     match &input.skipped_test:
@@ -55,19 +58,51 @@ pub fn link(input: Input) -> Result[List[u8], string]:
                     l.retained.push(id)
                 _ => pass
         .None => pass
+    match &input.audit:
+        .Some(hooks) =>
+            for key in hooks.keys():
+                l.retained.push(l.name(&.Inst(key)))
+        .None => pass
+    if l.tools:
+        for (at, name) in replace(&mut input.labels, []):
+            l.labels[at] = name
+        for (key, name) in replace(&mut input.storage_names, []):
+            l.storage_names[key] = name
+        origins.before(&mut l)
     choices.choose(&mut l, acyclic, input.asked.kinds, input.open)
     choices.settle(&mut l, &cold)
     settings := Settings { open: input.open, acyclic: l.p.acyclic, skipped }
     optimize(&mut l, &settings)
     lower(&mut l)?
+    anchors := match &input.audit:
+        .Some(hooks) => audit.run(&mut l, &hooks)
+        .None => []
+    match &input.session:
+        .Some(epoch) =>
+            match &epoch.previous:
+                .Some(previous) =>
+                    # The calls and the tables name earlier definitions from
+                    # here on.
+                    l.reach()
+                    session.import(&mut l, previous)?
+                    session.relocate(&mut l)
+                .None => pass
+        .None => pass
     if l.p.optimized:
         module.finish(&mut l.m)
     else:
         module.jumps(&mut l.m)
     l.reach()
+    if input.session.is_some():
+        for g in [Global.Stack, Global.StackLimit]:
+            _ := l.global(&g)
     options := Options {
         release: input.release,
         lends: input.lends,
+        audited: input.audit.is_some(),
+        anchors,
+        epoch: replace(&mut input.session, .None),
+        entries,
         sections: replace(&mut input.sections, []),
     }
     write(&l, &options)
@@ -90,6 +125,7 @@ fn linker(input: &Input) -> Linker:
     for key in &input.ready:
         _ := p.ready.insert(*key)
     let mut l = new_linker(p)
+    l.tools = input.tools
     for i in &input.insts:
         if i.flags & RUNTIME != 0:
             _ := l.p.rt_insts.insert(i.key)
@@ -99,11 +135,11 @@ fn linker(input: &Input) -> Linker:
             _ := l.never.insert(i.key)
     r := &asked.runtime
     for key in [r.retain, r.retain_known]:
-        l.counting[key] = Action.Retain
+        l.counting[key] = CountAction.Retain
     for key in [r.release, r.release_known, asked.acyclic._0, asked.acyclic._1]:
-        l.counting[key] = Action.Release
+        l.counting[key] = CountAction.Release
     for key in [r.free, r.raw_free]:
-        l.counting[key] = Action.Free
+        l.counting[key] = CountAction.Free
     let mut known = Inits { keys: input.inits.clone() }
     for c in &input.const_inits:
         known.starts[c.key] = (c.val, c.bits)
@@ -137,8 +173,9 @@ fn merge(l: &mut Linker, input: &mut Input) -> Result[Set[Hash128], string]:
     l.store(&{})
     .Ok(cold)
 
-# Adds what the program's entry needs: the functions its host calls.
-fn entry(l: &mut Linker, input: &Input) -> Result[void, string]:
+# Adds what the program's entry needs: the functions its host calls. Gives
+# those that only one input of a session runs, which no later one imports.
+fn entry(l: &mut Linker, input: &Input) -> Result[List[u32], string]:
     let mut made = start(&l.p, &input.asked)
     placed := l.place(replace(&mut made.statics, []), TOOLCHAIN)
     for (name, s) in &made.exports:
@@ -148,8 +185,16 @@ fn entry(l: &mut Linker, input: &Input) -> Result[void, string]:
         match l.find(&.Inst(*key)):
             .Some(id) => l.retained.push(id)
             .None => return .Err("ruled out: the entry keeps an instance that has no code")
+    match &input.session:
+        .Some(epoch) =>
+            for key in &epoch.kept:
+                l.retained.push(l.name(&.Inst(*key)))
+            # The static data of a later module, which std's heap does not own.
+            if epoch.previous.is_none():
+                l.exports.push(("hd.session.alloc", l.name(&.Helper(.Alloc))))
+        .None => pass
     l.m.roots = [for (_, id) in &l.exports => id]
-    .Ok(())
+    .Ok([for s in &made.inputs => l.name(s)])
 
 # `s` with the module's numbers of its data, which only a test program's graph
 # of units has.
@@ -263,7 +308,7 @@ tests:
         ]
 
     it("a program is one module of what its roots reach"):
-        module := link(request(units(), 1, false)).unwrap()
+        module := link(request(units(), 1, false)).unwrap().wasm
         assert_equal(module.slice(0, 8), [0, 0x61, 0x73, 0x6D, 1, 0, 0, 0])
         assert_equal(function_names(&module), ["test/seen", "a", "b"])
         data := sections(&module).find(fn(s): s._0 == "11").unwrap()._1
@@ -276,23 +321,23 @@ tests:
             (true, [0, 0x41, 3, 0x10, 0, 0x0B]),
         ]:
             sum := unit("a", [host("seen")], [], "i32 1; i32 2; I32Add; call #0")
-            module := link(request([sum], 1, optimized)).unwrap()
+            module := link(request([sum], 1, optimized)).unwrap().wasm
             code := sections(&module).find(fn(s): s._0 == "10").unwrap()._1
             assert_equal(code.slice(2, code.len()), body)
 
     it("the same input always gives the same bytes"):
         for optimized in [false, true]:
-            first := link(request(units(), 1, optimized)).unwrap()
+            first := link(request(units(), 1, optimized)).unwrap().wasm
             for _ in 0..3:
-                assert(link(request(units(), 1, optimized)).unwrap() == first)
+                assert(link(request(units(), 1, optimized)).unwrap().wasm == first)
             # And a stored one gives the bytes that the input itself does.
             let (bytes, tys) = request(units(), 1, optimized).encode()
-            assert(link(decode_input(bytes, tys).unwrap()).unwrap() == first)
+            assert(link(decode_input(bytes, tys).unwrap()).unwrap().wasm == first)
 
     it("the sections of a module are in the order that an engine asks"):
         let mut input = request(units(), 1, false)
         input.sections = [("hd.contract", [1, 2])]
-        module := link(input).unwrap()
+        module := link(input).unwrap().wasm
         assert_equal(
             [for (name, _) in sections(&module) => name],
             ["hd.build", "hd.contract", "1", "2", "3", "5", "7", "10", "11", "name"],
@@ -304,7 +349,7 @@ tests:
         input.memory64 = true
         # A thread's end frees what others gave back to it.
         input.insts.push(Inst { key: key(15), unit: unit("raw_free", [], [], "") })
-        module := link(input).unwrap()
+        module := link(input).unwrap().wasm
         assert_equal(
             [for (name, _) in sections(&module) => name],
             [
@@ -329,11 +374,13 @@ tests:
     it("a release build keeps the names of its functions in its own section"):
         let mut input = request(units(), 1, true)
         input.release = true
-        module := link(input).unwrap()
+        module := link(input).unwrap().wasm
         assert_equal(function_names(&module), ["a", "b"])
         assert(!sections(&module).any(fn(s): s._0 == "name"))
 
     it("a root without code is an error"):
         let mut input = request(units(), 1, false)
         input.asked.entry = .Fixture([key(9)])
-        assert(link(input).unwrap_err().contains("keeps an instance that has no code"))
+        let .Err(why) = link(input) else:
+            panic("it links")
+        assert(why.contains("keeps an instance that has no code"))

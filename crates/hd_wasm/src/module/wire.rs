@@ -73,6 +73,16 @@ pub(crate) struct In<'a> {
     pub(super) tys: &'a [Ty],
 }
 
+impl<'a> In<'a> {
+    /// The reader of `bytes`, which name no type.
+    pub(crate) fn new(bytes: &'a [u8]) -> Self {
+        In {
+            r: Reader::new(bytes),
+            tys: &[],
+        }
+    }
+}
+
 /// A value's stored form.
 pub(crate) trait Wire: Sized {
     fn put(&self, o: &mut Out);

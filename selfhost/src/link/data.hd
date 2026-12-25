@@ -79,8 +79,8 @@ pub struct Layout:
     pub bytes: List[u8] = []
     at: List[u32] = []
     chunks: List[Chunk] = []
-    # The address words, by offset in `bytes`.
-    pointers: List[u32] = []
+    ## The address words, by offset in `bytes`.
+    pub pointers: List[u32] = []
     ## The address of the gap that [`Data.lay_out`] was asked for.
     pub gap: u32 = STATIC_BASE
     # The addresses that marking looked up, for the test of its cost.
@@ -232,14 +232,38 @@ impl Data:
                 pointers.push((i64(p) - i64(at.offset), target))
         .Some(Read { bytes: d.bytes.slice(start, end), pointers })
 
+    ## Which symbols the addresses `roots` reach, directly or through the
+    ## address words of those. A later module of a session holds only these: the
+    ## data that an earlier one's functions name is there.
+    pub fn reached(&self, roots: &List[DataAddr]) -> List[bool]:
+        let mut live: List[bool] = List::filled(self.data.len(), false)
+        let mut work: List[DataAddr] = roots.clone()
+        while true:
+            let .Some(at) = work.pop() else:
+                break
+            if at.data != ABSOLUTE && !live[at.data]:
+                live[at.data] = true
+                for (_, target) in &self.data[at.data].pointers:
+                    work.push(target)
+        live
+
+    ## The bytes of the immutable symbol that begins at `at`.
+    pub fn content(&self, at: &DataAddr) -> List[u8]?:
+        d := self.data.get_ref(usize(at.data))?
+        if d.slot.is_some() || at.offset != 0: .None else: .Some(d.bytes.clone())
+
     ## Places every symbol, by rank, then by alignment, largest first, so
     ## padding falls only where it drops, then by first request: an edit's data
     ## moves only data of its rank and alignment that was asked for after it.
     ## `gap` zero bytes go before the root package's data, for the vtables,
-    ## which code of every rank names.
-    pub fn lay_out(&self, gap: u32) -> Layout:
-        let mut out = Layout { at: List::filled(self.data.len(), 0) }
-        let mut order: List[usize] = [for k in 0..self.data.len() => k]
+    ## which code of every rank names. With `keep`, only the symbols that it
+    ## marks have a place ([`Data.reached`]).
+    pub fn lay_out(&self, gap: u32, keep: (&List[bool])? = .None) -> Layout:
+        let mut out = Layout { at: List::filled(self.data.len(), NONE) }
+        let mut order: List[usize] = []
+        for k in 0..self.data.len():
+            if keep.is_none_or(fn(keep): keep[k]):
+                order.push(k)
         order.sort_by_key(fn(k):
             d := &self.data[*k]
             (d.rank, NONE - d.align, d.seq)
@@ -280,6 +304,10 @@ impl Layout:
     pub fn resolve(&self, at: &DataAddr) -> u32:
         if at.data == ABSOLUTE: at.offset else: self.at[at.data].wrapping_add(at.offset)
 
+    ## Whether `at` has a place.
+    pub fn holds(&self, at: &DataAddr) -> bool:
+        at.data == ABSOLUTE || self.at[at.data] != NONE
+
     # Appends `size` zeros at alignment `align`, and gives their address.
     fn zeros(&mut self, size: u32, align: u32) -> u32:
         start := (self.bytes.len() + usize(align) - 1) / usize(align) * usize(align)
@@ -306,8 +334,9 @@ impl Layout:
         self.pointers.sort()
         let mut work: List[usize] = []
         for at in roots:
-            address := self.resolve(at)
-            self.reach(address, &mut work)
+            # A module of a session leaves out what an earlier one holds.
+            if self.holds(at):
+                self.reach(self.resolve(at), &mut work)
         while true:
             let .Some(k) = work.pop() else:
                 break

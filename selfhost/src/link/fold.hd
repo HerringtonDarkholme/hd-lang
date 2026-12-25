@@ -115,7 +115,7 @@ tests:
         ran([for text in bodies => case.case(1, 0, *text)]).to
 
     fn ran(given: List[Func]) -> Folds:
-        objects := [for f in &given => encode(f)]
+        objects := [for f in &given => encode(f, false)]
         order := [for k in 0..given.len() => u32(k)]
         funcs := [for f in given => .Some(f)]
         folds(&order, &funcs, &objects)

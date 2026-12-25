@@ -7,6 +7,7 @@
 ##
 ## Cost: linear in the module, plus the sort of its imports and its data.
 use std.cmp.max
+use std.collections.Set
 use std.mem.replace
 
 use pkg.emit.code.{F32, F64, HEAP, I32, I64, V128}
@@ -14,16 +15,27 @@ use pkg.emit.encode.{address_const, class, i32_const, leb}
 use pkg.emit.rt.probe.global_class
 use pkg.emit.rt.program.{GLUE, Program}
 use pkg.emit.rt.write.BUF
-use pkg.emit.sym.{Global, Sym}
+use pkg.emit.sym.{DataAddr, Global, Sym}
 use pkg.emit.unit.{Func, Ins}
 use pkg.hash.xxh3.Hash128
 use pkg.link.data.{Layout, STATIC_BASE}
 use pkg.link.fold.folds
 use pkg.link.linker.{Linker, is_instance}
 use pkg.link.object.{Object, Reloc, encode}
+use pkg.link.origins
+use pkg.link.origins.{FunctionOrigins, Numbers}
+use pkg.link.session.{Epoch, Exported, Session}
 use pkg.link.wide.STACK_PAGES
 use pkg.tir.body.INLINED
 use pkg.wasm_opt.ins.{NONE, symbol}
+
+## A link's module, and for a tool that asks, what each function holds.
+@derive(Eq)
+pub struct Linked:
+    pub wasm: List[u8]
+    pub functions: List[FunctionOrigins] = []
+    ## What this module adds to its session.
+    pub session: Session? = .None
 
 ## What the sections need that the linker does not hold.
 pub struct Options:
@@ -31,6 +43,14 @@ pub struct Options:
     pub release: bool = false
     ## Whether the host reads arguments in the heap.
     pub lends: bool = false
+    ## Whether the build audits its counts, and what `pkg.link.audit` wrote of
+    ## its sites.
+    pub audited: bool = false
+    pub anchors: List[u8] = []
+    ## The link of one input of a session, and the functions that only this
+    ## input runs.
+    pub epoch: Epoch? = .None
+    pub entries: List[u32] = []
     ## Custom sections to copy, by name.
     pub sections: List[(string, List[u8])] = []
 
@@ -60,8 +80,11 @@ struct Writer:
     # By symbol: its function's index, and its table slot plus one.
     index: List[u32] = []
     slot: List[u32] = []
-    # Each slot's function.
+    # Each slot's function, from the first slot that is this module's.
     slots: List[u32] = []
+    table_start: u32 = 0
+    # Whether this module's data is where its session says.
+    moved: bool = false
     # The slot of a glue for each kind of allocation, in the order first named.
     kinds: Map[(u32, u8), u32] = {}
     kind_list: List[(u32, u8)] = []
@@ -115,7 +138,7 @@ impl Writer:
     fn slot_of(&mut self, id: u32) -> u32:
         if self.slot[id] == 0:
             self.slots.push(self.index[id])
-            self.slot[id] = u32(self.slots.len())
+            self.slot[id] = self.table_start + u32(self.slots.len())
         self.slot[id] - 1
 
     # The table slot of glue `id` for an allocation of kind `kind`.
@@ -123,7 +146,7 @@ impl Writer:
         match self.kinds.get(&(id, kind)).copied():
             .Some(k) => k
             .None =>
-                k := u32(self.slots.len())
+                k := self.table_start + u32(self.slots.len())
                 self.slots.push(self.index[id])
                 self.kinds[(id, kind)] = k
                 self.kind_list.push((id, kind))
@@ -138,13 +161,13 @@ impl Writer:
             _ => .None
 
 ## The module of `l`, whose functions are final and reached.
-pub fn write(l: &Linker, options: &Options) -> Result[List[u8], string]:
+pub fn write(l: &Linker, options: &Options) -> Result[Linked, string]:
     n := l.m.names.len()
     let mut objects: List[Object] = []
     for f in &l.m.funcs:
         objects.push(
             match f:
-                .Some(f) => encode(f)
+                .Some(f) => encode(f, l.tools)
                 .None => Object {}
         )
     # The helpers follow the program's own functions.
@@ -152,7 +175,15 @@ pub fn write(l: &Linker, options: &Options) -> Result[List[u8], string]:
     for id in 0..n:
         if l.m.funcs[id].is_some() && !is_instance(&l.m.names[id]):
             order.push(u32(id))
-    same := folds(&order, &l.m.funcs, &objects).to
+    let previous: (&Session)? = match &options.epoch:
+        .Some(epoch) => epoch.previous.as_ref()
+        .None => .None
+    # An audit reports what each instance counts by itself, and each later
+    # module of a session may import any of them.
+    same := if options.audited || options.epoch.is_some():
+        order.clone()
+    else:
+        folds(&order, &l.m.funcs, &objects).to
     let mut w = Writer { index: List::filled(n, NONE), slot: List::filled(n, 0) }
 
     # The imports and globals that the code names.
@@ -179,6 +210,30 @@ pub fn write(l: &Linker, options: &Options) -> Result[List[u8], string]:
                                 .Import(_) => imports.push(to)
                                 _ => pass
                         _ => pass
+    if options.epoch.is_some():
+        for g in [Global.Stack, Global.StackLimit]:
+            match l.m.globals.iter().position(fn(x): *x == g):
+                .Some(k) => name_global(&mut w, &mut globals, u32(k))
+                .None => pass
+    match previous:
+        .Some(previous) =>
+            # An export or a table can name an earlier function that no code
+            # here does.
+            let mut held: List[u32] = [for (_, id) in &l.exports => id]
+            for k in 0..l.m.vtables.len():
+                if objects_named[k]:
+                    held.extend(l.m.vtables[k].slots.clone())
+                    held.extend(l.m.vtables[k].drives.clone())
+            for id in held:
+                match &l.m.names[id]:
+                    .Import(_) if !named[id] =>
+                        named[id] = true
+                        imports.push(id)
+                    _ => pass
+            continued(&mut w, l, previous, &mut globals)
+        .None => pass
+    # The globals from here on are this module's own.
+    own := imported_first(&mut w, l, previous, &mut globals)
     imports.sort_by_key(fn(id):
         match &l.m.names[*id]:
             .Import(i) => (i.module.clone(), i.name.clone(), i.params.clone(), i.results.clone())
@@ -211,7 +266,13 @@ pub fn write(l: &Linker, options: &Options) -> Result[List[u8], string]:
         return .Err(
             "$glue_top kinds of object to release are more than a descriptor can name, $GLUE",
         )
-    layout := lay_out(l, &mut w, &objects_named, &defined)
+    let mut words: List[u32] = []
+    let mut keep: List[bool]? = .None
+    match &options.epoch:
+        .Some(epoch) if epoch.previous.is_some() =>
+            keep = .Some(l.data.reached(&own_data(l, &defined, &globals, own, epoch)))
+        _ => pass
+    layout := lay_out(l, &mut w, &objects_named, &defined, keep.as_ref(), &mut words)
     for id in &defined:
         for r in &objects[*id].relocs:
             match r.ins:
@@ -222,7 +283,12 @@ pub fn write(l: &Linker, options: &Options) -> Result[List[u8], string]:
     stack_base := (STATIC_BASE + u32(layout.bytes.len()) + 7) & ~7
     stacked := globals.any(fn(g): l.m.globals[*g] == Global.Stack)
     heap_base := stack_base + (if stacked: STACK_PAGES << 16 else: 0)
-    memory := Memory { stack_base, heap_base, pages: max((heap_base + 0xFFFF) >> 16, 1) }
+    memory := Memory {
+        stack_base,
+        heap_base,
+        pages: max((heap_base + 0xFFFF) >> 16, 1),
+        later: previous.is_some(),
+    }
 
     let mut import_bytes: List[u8] = []
     for id in &imports:
@@ -239,8 +305,20 @@ pub fn write(l: &Linker, options: &Options) -> Result[List[u8], string]:
         text(&mut import_bytes, &"heap")
         import_bytes.push(2)
         shared_heap(&mut import_bytes, l.p.memory64)
+    let import_count = imports.len() + (if l.p.threads: 1 else: 0)
+    match previous:
+        .Some(previous) =>
+            import_count += own + 3
+            import_state(&mut import_bytes, l, previous, &globals, own)
+        .None => pass
     let mut code = code_of(l, &mut w, &defined, &objects, &layout)
-    segments := layout.segments()
+    # A session's later modules may name any of its data.
+    segments := if options.epoch.is_none():
+        layout.segments()
+    else if layout.bytes.is_empty():
+        []
+    else:
+        [(0usize, layout.bytes.len())]
     let mut functions: List[u8] = []
     for id in &defined:
         match &l.m.funcs[*id]:
@@ -263,6 +341,8 @@ pub fn write(l: &Linker, options: &Options) -> Result[List[u8], string]:
         w.custom(&"hd.memory64", &[])
     for (name, bytes) in &options.sections:
         w.custom(&name, bytes)
+    if options.epoch.is_some():
+        w.custom(&"hd.session", &session_section(&w, previous, &layout, &words))
     let mut types: List[u8] = []
     for (params, results) in &w.types:
         types.push(0x60)
@@ -271,35 +351,52 @@ pub fn write(l: &Linker, options: &Options) -> Result[List[u8], string]:
             for v in vals:
                 types.push(class(*v))
     w.counted(TYPES, w.types.len(), &types)
-    import_count := imports.len() + (if l.p.threads: 1 else: 0)
     if import_count > 0:
         w.counted(IMPORTS, import_count, &import_bytes)
     w.counted(FUNCTIONS, functions_len, &functions)
     # An indirect call needs the table even when nothing fills it.
     slots := u64(w.slots.len())
-    if indirect || slots > 0:
+    if options.epoch.is_some() && previous.is_none():
+        # Each later module grows it.
+        let mut table: List[u8] = [0x70, 0]
+        leb(&mut table, slots)
+        w.counted(TABLES, 1, &table)
+    else if previous.is_none() && (indirect || slots > 0):
         let mut table: List[u8] = [0x70, 1]
         leb(&mut table, slots)
         leb(&mut table, slots)
         w.counted(TABLES, 1, &table)
-    memories(&mut w, l, memory.pages)
-    if !globals.is_empty():
+    if previous.is_none():
+        memories(&mut w, l, memory.pages)
+    if globals.len() > own:
         let mut bytes: List[u8] = []
         # The bindings whose globals start with their value.
         let mut starts: Map[Hash128, u64] = {}
         for c in &l.p.const_inits:
             starts[c.key] = c.bits
-        for g in &globals:
-            global_entry(&mut bytes, l.p.memory64, &l.m.globals[*g], &memory, &starts)?
-        w.counted(GLOBALS, globals.len(), &bytes)
-    exports(&mut w, l, options, &globals, &imports)?
+        let mut bindings: Map[Hash128, u32] = {}
+        match &options.epoch:
+            .Some(epoch) =>
+                for (key, at) in &epoch.bindings:
+                    if layout.holds(&at):
+                        bindings[key] = layout.resolve(&at)
+            .None => pass
+        for g in globals.slice(own, globals.len()):
+            match &l.m.globals[g]:
+                .Binding(key) =>
+                    let .Some(at) = bindings.get(&key).copied() else:
+                        return .Err("ruled out: a binding with no place")
+                    binding_entry(&mut bytes, &w, l, at)
+                g => global_entry(&mut bytes, l.p.memory64, g, &memory, &starts)?
+        w.counted(GLOBALS, globals.len() - own, &bytes)
+    added := exports(&mut w, l, options, &globals, own, &defined, &imports)?
     if l.p.threads:
         let mut start: List[u8] = []
         leb(&mut start, u64(heap_init))
         w.section(START, &start)
     if slots > 0:
         let mut elements: List[u8] = [0]
-        i32_const(&mut elements, 0)
+        i32_const(&mut elements, u64(w.table_start))
         elements.push(0x0B)
         leb(&mut elements, slots)
         for f in &w.slots:
@@ -311,16 +408,22 @@ pub fn write(l: &Linker, options: &Options) -> Result[List[u8], string]:
         w.section(DATA_COUNT, &count)
     w.counted(CODE, functions_len, &bodies)
     if !segments.is_empty():
-        w.counted(DATA, segments.len(), &data_of(&layout, &segments, &l.p))
+        data := if previous.is_some():
+            later_data(&w, l, &layout)
+        else:
+            data_of(&layout, &segments, &l.p)
+        w.counted(DATA, segments.len(), &data)
     if !code.lines.is_empty():
         w.custom(&"hd.lines", &counted_rows(&code.lines))
     name_sections(&mut w, l, &imports, &names, options.release)
     if reports(&l.p):
-        w.custom(&"hd.cycles", &allocation_kinds(&w))
+        w.custom(&"hd.cycles", &allocation_kinds(&w, previous))
+    if !options.anchors.is_empty():
+        w.custom(&"hd.count.anchors", &options.anchors)
     # Last, so that a build that resolves the frames can cut it off.
     if !code.paths.is_empty():
         w.custom(&"hd.inlined", &inlined_frames(&code))
-    .Ok(w.out)
+    .Ok(Linked { wasm: w.out, functions: code.functions, session: added })
 
 # Whether a checked build reports what it did not free.
 fn reports(p: &Program) -> bool:
@@ -358,8 +461,16 @@ fn missing(
             )
     .Ok(())
 
-# The static data in place, with the vtables among it.
-fn lay_out(l: &Linker, w: &mut Writer, live: &List[bool], defined: &List[u32]) -> Layout:
+# The static data in place, with the vtables among it. `words` gets where the
+# vtables hold addresses.
+fn lay_out(
+    l: &Linker,
+    w: &mut Writer,
+    live: &List[bool],
+    defined: &List[u32],
+    keep: (&List[bool])?,
+    words: &mut List[u32],
+) -> Layout:
     # A word a slot; a function object has a header, whose count is zero.
     let mut is_object: List[bool] = List::filled(l.m.vtables.len(), false)
     for k in &l.m.objects:
@@ -372,7 +483,7 @@ fn lay_out(l: &Linker, w: &mut Writer, live: &List[bool], defined: &List[u32]) -
         w.vtable.push(at)
         if live[k]:
             at += 4 * u32(v.slots.len() + v.parents.len() + v.drives.len())
-    let mut layout = l.data.lay_out(at)
+    let mut layout = l.data.lay_out(at, keep)
     for k in 0..w.vtable.len():
         w.vtable[k] = if live[k]: w.vtable[k] + layout.gap else: 0
     for k in 0..l.m.vtables.len():
@@ -385,23 +496,193 @@ fn lay_out(l: &Linker, w: &mut Writer, live: &List[bool], defined: &List[u32]) -
             word += 4
         for p in &v.parents:
             layout.write(word, w.vtable[*p])
+            words.push(word)
             word += 4
         for s in &v.drives:
             layout.write(word, w.slot_of(*s))
             word += 4
     let mut roots = l.data_roots.clone()
+    roots.extend(named_data(l, defined))
+    layout.mark(&roots)
+    layout
+
+# The static addresses that the functions name.
+fn named_data(l: &Linker, defined: &List[u32]) -> List[DataAddr]:
+    let mut out: List[DataAddr] = []
     for id in defined:
         match &l.m.funcs[*id]:
             .Some(f) =>
-                roots.extend(f.data_refs.clone())
+                out.extend(f.data_refs.clone())
                 for i in &f.body:
                     match i:
-                        .Static(at) => roots.push(at)
-                        .Static64(at) => roots.extend([at._0, at._1])
+                        .Static(at) => out.push(at)
+                        .Static64(at) => out.extend([at._0, at._1])
                         _ => pass
             .None => pass
-    layout.mark(&roots)
-    layout
+    out
+
+# The addresses that a later module of a session has data for: what its
+# functions name, and its own bindings.
+fn own_data(
+    l: &Linker,
+    defined: &List[u32],
+    globals: &List[u32],
+    own: usize,
+    epoch: &Epoch,
+) -> List[DataAddr]:
+    let mut out = named_data(l, defined)
+    for id in defined:
+        match &l.m.funcs[*id]:
+            .Some(f) => out.extend(f.statics.clone().unwrap_or([]))
+            .None => pass
+    let mut places: Map[Hash128, DataAddr] = {}
+    for (key, at) in &epoch.bindings:
+        places[key] = at
+    for g in globals.slice(own, globals.len()):
+        match &l.m.globals[g]:
+            .Binding(key) =>
+                match places.get(&key).copied():
+                    .Some(at) => out.push(at)
+                    .None => pass
+            _ => pass
+    out
+
+# Goes on where the earlier modules of the session stopped: the table's
+# length, the slots of their functions, and the place of this one's data.
+fn continued(w: &mut Writer, l: &Linker, previous: &Session, globals: &mut List[u32]) -> void:
+    w.table_start = previous.table_len
+    w.moved = true
+    let mut functions: Map[Sym, u32] = {}
+    for (sym, of) in &previous.functions:
+        match l.find(&of.import()):
+            .Some(id) => functions[sym.clone()] = id
+            .None => pass
+    for (sym, slot) in &previous.slots:
+        match functions.get(sym).copied():
+            .Some(id) => w.slot[id] = slot + 1
+            .None => pass
+    for (sym, kind, slot) in &previous.kinds:
+        match functions.get(sym).copied():
+            .Some(id) => w.kinds[(id, kind)] = slot
+            .None => pass
+    match l.m.globals.iter().position(fn(g): *g == Global.SessionData):
+        .Some(k) => name_global(w, globals, u32(k))
+        .None => pass
+
+# Puts the globals that an earlier module defines before the others, and gives
+# how many there are.
+fn imported_first(
+    w: &mut Writer,
+    l: &Linker,
+    previous: (&Session)?,
+    globals: &mut List[u32],
+) -> usize:
+    let .Some(previous) = previous else:
+        return 0
+    let mut theirs: Set[Global] = Set::new()
+    _ := theirs.insert(.SessionData)
+    for (g, _, _) in &previous.globals:
+        _ := theirs.insert(g.clone())
+    let mut first: List[u32] = []
+    let mut rest: List[u32] = []
+    for g in &*globals:
+        if theirs.contains(&l.m.globals[*g]):
+            first.push(*g)
+        else:
+            rest.push(*g)
+    own := first.len()
+    first.extend(rest)
+    for k in 0..first.len():
+        w.global[first[k]] = u32(k)
+    *globals = first
+    own
+
+# The imports of what the earlier modules hold: globals, the two memories and
+# the table.
+fn import_state(
+    out: &mut List[u8],
+    l: &Linker,
+    previous: &Session,
+    globals: &List[u32],
+    own: usize,
+) -> void:
+    let mut places: Map[Global, (u32, string)] = {}
+    for (g, module, name) in &previous.globals:
+        places[g.clone()] = (module, name.clone())
+    for g in globals.slice(0, own):
+        global := &l.m.globals[g]
+        match places.get(global):
+            .Some(place) =>
+                text(out, &"hd:session:${place._0}")
+                text(out, &place._1)
+            .None =>
+                text(out, &"hd:session")
+                text(out, &"data")
+        out.push(3)
+        out.push(class(global_class(global, l.p.memory64)))
+        fixed := *global == Global.SessionData || *global == Global.HeapFloor
+        out.push(if fixed: 0 else: 1)
+    for (name, memory64) in [("hd.session.heap", l.p.memory64), ("hd.x", false)]:
+        text(out, &"hd:session:0")
+        text(out, &name)
+        out.extend([2, if memory64: 4 else: 0, 1])
+    text(out, &"hd:session:0")
+    text(out, &"hd.session.table")
+    out.extend([1, 0x70, 0, 0])
+
+# What a host reads to place this module: the form's version, the module's
+# number, the size of its data, the table's length, and where in the data
+# there are addresses, which the host moves with it.
+fn session_section(
+    w: &Writer,
+    previous: (&Session)?,
+    layout: &Layout,
+    words: &List[u32],
+) -> List[u8]:
+    let mut moved: List[u32] = []
+    if previous.is_some():
+        moved = layout.pointers.clone()
+        moved.extend(words.clone())
+    let mut all: List[u32] = [
+        1,
+        previous.map_or(0u32, fn(p): p.modules),
+        u32(layout.bytes.len()),
+        w.table_start + u32(w.slots.len()),
+        u32(moved.len()),
+    ]
+    all.extend(moved)
+    let mut out: List[u8] = []
+    for n in all:
+        for k in 0u32..4:
+            out.push(u8(n >> (8 * k) & 0xFF))
+    out
+
+# The global that holds the address of a session's binding, at `at`.
+fn binding_entry(out: &mut List[u8], w: &Writer, l: &Linker, at: u32) -> void:
+    out.push(class(if l.p.memory64: I64 else: I32))
+    out.push(1)
+    if w.moved:
+        data_start(out, w, l)
+        address_const(out, l.p.memory64, u64(at - STATIC_BASE))
+        # i64.add or i32.add
+        out.push(if l.p.memory64: 0x7C else: 0x6A)
+    else:
+        address_const(out, l.p.memory64, u64(at))
+    out.push(0x0B)
+
+# Where this module's data starts.
+fn data_start(out: &mut List[u8], w: &Writer, l: &Linker) -> void:
+    out.push(0x23)
+    for k in 0..l.m.globals.len():
+        if l.m.globals[k] == Global.SessionData:
+            leb(out, u64(w.global[k]))
+
+fn later_data(w: &Writer, l: &Linker, layout: &Layout) -> List[u8]:
+    let mut out: List[u8] = [0]
+    data_start(&mut out, w, l)
+    out.push(0x0B)
+    sized(&mut out, &layout.bytes)
+    out
 
 # The code section's bodies, and what the tools' sections say of them, by the
 # functions' indexes.
@@ -412,6 +693,8 @@ struct Code:
     # The inlined frames that a function's lines reach: a path's number, the
     # instruction, and the anchor of its call.
     frames: List[(u32, List[(u32, u32, u32)])] = []
+    # For a tool that asks, what each function holds.
+    functions: List[FunctionOrigins] = []
     paths: List[string] = []
     path_at: Map[string, u32] = {}
 
@@ -436,25 +719,30 @@ fn code_of(
         let .Some(f) = &l.m.funcs[*id] else:
             continue
         at := w.index[*id]
+        let name = f.name.clone()
         if named.get(&f.name).copied().unwrap_or(0) > 1:
             k := taken.get(&f.name).copied().unwrap_or(0)
             taken[f.name.clone()] = k + 1
-            out.names.push((at, "${f.name}#$k"))
-        else:
-            out.names.push((at, f.name.clone()))
+            name = "$name#$k"
+        out.names.push((at, name.clone()))
         match &f.raw:
             .Some(raw) =>
                 sized(&mut out.bytes, raw)
                 continue
             .None => pass
         let mut body: List[u8] = []
-        rows := objects[*id].link(&mut body, fn(r, to): w.relocation(r, to, l, layout))
+        placed := objects[*id].link(&mut body, fn(r, to): w.relocation(r, to, l, layout))
+        rows := &placed.lines
         sized(&mut out.bytes, &body)
+        if l.tools:
+            numbers := Numbers { index: &w.index, global: &w.global, vtable: &w.vtable, layout }
+            size := u32(body.len()) - 1
+            out.functions.push(origins.of(l, *id, f, name, &placed.places, size, &numbers))
         if !rows.is_empty():
             let mut numbers: List[u32] = List::filled(f.inlined.len(), NONE)
             let mut kept: List[(u32, u32, u32)] = []
             let mut lines: List[(u32, u32)] = []
-            for (offset, anchor) in &rows:
+            for (offset, anchor) in rows:
                 lines.push((offset, out.frame(anchor, f, &mut numbers, &mut kept)))
             out.lines.push((at, lines))
             if !kept.is_empty():
@@ -496,6 +784,11 @@ impl Code:
         done
 
 impl Writer:
+    # What code counts a static address from: a session's later module adds the
+    # place of its data.
+    fn from(&self) -> u32:
+        if self.moved: STATIC_BASE else: 0
+
     # Writes what the link knows of `r`.
     fn relocation(&mut self, r: &Reloc, out: &mut List[u8], l: &Linker, layout: &Layout) -> void:
         memory64 := l.p.memory64
@@ -513,7 +806,7 @@ impl Writer:
                 out.push(0x24)
                 leb(out, u64(self.global[g]))
             .TableSlot(to) => i32_const(out, u64(self.slot_of(to).wrapping_add(r.plus)))
-            .Static(at) => address_const(out, memory64, u64(layout.resolve(&at)))
+            .Static(at) => address_const(out, memory64, u64(layout.resolve(&at) - self.from()))
             .Static64(at) =>
                 bits := u64(layout.resolve(&at._1)) << 32 | u64(layout.resolve(&at._0))
                 address_const(out, true, bits)
@@ -523,7 +816,7 @@ impl Writer:
                 out.push(if site.tail: 0x13 else: 0x11)
                 leb(out, u64(t))
                 out.push(0)
-            .VTable(k) => address_const(out, memory64, u64(self.vtable[k]))
+            .VTable(k) => address_const(out, memory64, u64(self.vtable[k] - self.from()))
             i =>
                 match self.glue_slot(&i, l.p.allocation_kinds):
                     .Some(slot) => i32_const(out, u64(slot.wrapping_add(r.plus)))
@@ -535,6 +828,8 @@ struct Memory:
     stack_base: u32
     heap_base: u32
     pages: u32
+    # Whether an earlier module of a session holds it.
+    later: bool
 
 # A heap of all the pages its addresses reach; an engine sets a lower limit.
 fn shared_heap(out: &mut List[u8], memory64: bool) -> void:
@@ -564,7 +859,9 @@ fn global_entry(
     match g:
         # The last partial 4 KiB below the heap may take a count's slow path,
         # which tests by itself; AArch64 compares with a rounded one at once.
-        .HeapFloor => bits = u64(max(m.heap_base & ~0xFFF, 1))
+        # A session's later module may see earlier allocations below its own.
+        .HeapFloor =>
+            bits = if m.later: 1 else: u64(max(m.heap_base & ~0xFFF, 1))
         .HeapTop => bits = u64(m.heap_base)
         .HeapEnd => bits = u64(m.pages) << 16
         .Stack => bits = u64(m.heap_base)
@@ -598,10 +895,12 @@ fn exports(
     l: &Linker,
     options: &Options,
     globals: &List[u32],
+    own: usize,
+    defined: &List[u32],
     imports: &List[u32],
-) -> Result[void, string]:
+) -> Result[Session?, string]:
     let mut bytes: List[u8] = []
-    let n: usize = l.exports.len()
+    let mut n: usize = l.exports.len()
     for (name, id) in &l.exports:
         text(&mut bytes, &name)
         bytes.push(0)
@@ -632,8 +931,74 @@ fn exports(
         bytes.push(2)
         leb(&mut bytes, u64(HEAP))
         n += 1
+    let mut added: Session? = .None
+    match &options.epoch:
+        .Some(epoch) =>
+            added = .Some(
+                session_exports(w, l, options, epoch, globals, own, defined, &mut bytes, &mut n),
+            )
+        .None => pass
     w.counted(EXPORTS, n, &bytes)
-    .Ok(())
+    .Ok(added)
+
+# Exports all that this module defines, by number, for the later ones of its
+# session, and gives what they need to import it.
+fn session_exports(
+    w: &Writer,
+    l: &Linker,
+    options: &Options,
+    epoch: &Epoch,
+    globals: &List[u32],
+    own: usize,
+    defined: &List[u32],
+    out: &mut List[u8],
+    n: &mut usize,
+) -> Session:
+    module := epoch.previous.as_ref().map_or(0u32, fn(p): p.modules)
+    let mut added = Session { modules: module + 1, table_len: w.table_start + u32(w.slots.len()) }
+    for (name, kind, k) in [("hd.session.heap", 2u8, HEAP), ("hd.session.table", 1, 0)]:
+        text(out, &name)
+        out.push(kind)
+        leb(out, u64(k))
+        *n += 1
+    let entries: Set[u32] = [for id in &options.entries => *id].iter().copied().collect()
+    for id in defined:
+        let .Some(f) = &l.m.funcs[*id] else:
+            continue
+        if entries.contains(id):
+            continue
+        index := w.index[*id]
+        name := "hd.session.f.$index"
+        text(out, &name)
+        out.push(0)
+        leb(out, u64(index))
+        *n += 1
+        sym := l.m.names[*id].clone()
+        if w.slot[*id] != 0:
+            added.slots.push((sym.clone(), w.slot[*id] - 1))
+        of := Exported { module, name, params: f.params.clone(), results: f.results.clone() }
+        added.functions.push((sym, of))
+    for g in globals.slice(own, globals.len()):
+        index := w.global[g]
+        name := "hd.session.g.$index"
+        text(out, &name)
+        out.push(3)
+        leb(out, u64(index))
+        *n += 1
+        added.globals.push((l.m.globals[g].clone(), module, name))
+    # An earlier function's glue can get a slot for a kind it had none for.
+    let mut origins: Map[Sym, Sym] = {}
+    match &epoch.previous:
+        .Some(previous) =>
+            for (sym, of) in &previous.functions:
+                origins[of.import()] = sym.clone()
+        .None => pass
+    for (id, kind) in &w.kind_list:
+        sym := match origins.get(&l.m.names[id]):
+            .Some(sym) => sym.clone()
+            .None => l.m.names[id].clone()
+        added.kinds.push((sym, kind, w.kinds.get(&(id, kind)).copied().unwrap_or(0)))
+    added
 
 # The start function of a program on a shared heap: the first instance to run
 # it grows the heap and copies the static data there; a thread's leaves it.
@@ -738,12 +1103,20 @@ fn name_sections(
     w.custom(&"name", &names)
 
 # Each descriptor's slot plus one, as the report reads a header, and the kind
-# of its allocation.
-fn allocation_kinds(w: &Writer) -> List[u8]:
-    let mut out: List[u8] = [1]
+# of its allocation. Counts go on across a session's modules, so a later one
+# lists the earlier ones' too.
+fn allocation_kinds(w: &Writer, previous: (&Session)?) -> List[u8]:
+    let mut rows: List[(u32, u8)] = []
+    match previous:
+        .Some(previous) =>
+            for (_, kind, slot) in &previous.kinds:
+                rows.push((slot, kind))
+        .None => pass
     for (id, kind) in &w.kind_list:
-        slot := w.kinds.get(&(id, kind)).copied().unwrap_or(0) + 1
+        rows.push((w.kinds.get(&(id, kind)).copied().unwrap_or(0), kind))
+    let mut out: List[u8] = [1]
+    for (slot, kind) in rows:
         for k in 0u32..4:
-            out.push(u8(slot >> (8 * k) & 0xFF))
+            out.push(u8(slot + 1 >> (8 * k) & 0xFF))
         out.push(kind)
     out
