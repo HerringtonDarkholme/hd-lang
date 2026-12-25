@@ -1,7 +1,6 @@
 ## Entering a declaration's header: the parameters it takes from around it,
 ## its own, a trait's supertraits, and the members of a trait or an
-## implementation, as the `enter`, `outer_generics_at`, `supers` and
-## `members` parts of `crates/hd_resolve/src/lower.rs`.
+## implementation.
 ##
 ## rustc's `generics_of` keeps a parent link where hd copies the enclosing
 ## parameters (`names.local-type.refs`): a local declaration's header and

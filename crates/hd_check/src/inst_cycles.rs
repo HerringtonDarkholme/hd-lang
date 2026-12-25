@@ -23,7 +23,7 @@
 use hd_base::SliceSort as _;
 use hd_base::{DefId, Hash128, HashMap, HashSet, NodeIdx, Span};
 use hd_diag::{Code, DiagBuf};
-use hd_resolve::ItemData;
+use hd_iface::ItemData;
 use hd_tir::Body;
 use hd_tir::ir::{Callee, ChoiceKind, Tag};
 use hd_types::{ParamRef, Ty, TyData, Types};
@@ -219,7 +219,7 @@ fn body_edges(
                         p.index,
                     )
                 };
-                let show = |t| hd_resolve::show_ty_in(&cx.names, pool, t);
+                let show = |t| hd_iface::show_ty_in(&cx.names, pool, t);
                 out.push(Edge {
                     from: node(b.item, p),
                     to: node(callee, to),

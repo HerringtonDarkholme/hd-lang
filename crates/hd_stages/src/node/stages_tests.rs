@@ -1,7 +1,7 @@
 //! The Node runner on the real syntax stage and on processes that fail.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 
 use crate::{Given, StageRunner as _};
 use hd_base::SliceSort as _;
@@ -46,7 +46,7 @@ fn running(name: &str, script: &str) -> NodeStages {
 }
 
 fn error(stages: &NodeStages, text: &str) -> String {
-    match stages.syntax(&Arc::from(text)) {
+    match stages.syntax(text) {
         Err(why) => why,
         Ok(_) => panic!("the stage must fail"),
     }
@@ -55,11 +55,10 @@ fn error(stages: &NodeStages, text: &str) -> String {
 /// Whether `text` has a syntax error, once the stage's tree holds every byte
 /// of it; an error when the stage gives no such tree.
 fn parses(stages: &NodeStages, text: &str) -> Result<bool, String> {
-    let text: Arc<str> = Arc::from(text);
-    let syntax = stages.syntax(&text)?.ok_or("declined")?;
+    let syntax = stages.syntax(text)?.ok_or("declined")?;
     let lexed = !syntax.lexed.diagnostics.is_empty();
     let parse = syntax.into_parse();
-    if parse.tree.reconstruct(&parse.tokens, &text) != *text {
+    if parse.tree.reconstruct(&parse.tokens, text) != text {
         return Err("the tree is not the text's".to_owned());
     }
     Ok(lexed || !parse.diagnostics.is_empty())

@@ -5,7 +5,7 @@
 
 use hd_base::DefId;
 use hd_diag::Code;
-use hd_resolve::{Field, ItemData};
+use hd_iface::{Field, ItemData};
 use hd_syntax::NodeRef;
 use hd_types::Ty;
 

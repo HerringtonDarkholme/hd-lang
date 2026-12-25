@@ -39,9 +39,6 @@ checked-report = ["checked-builds", "hd_wasm/checked-report"]
 # findings cache (`src/analysis.rs`). The web compiler keeps this feature off
 # and builds `src/analysis_off.rs`, whose hooks do nothing.
 analysis = []
-# The Rust implementation of each ported stage. Without one, the ported stage
-# runs always and nothing stands in for it (`src/selfhost.rs`).
-rust-resolve = ["hd_resolve/rust-resolve"]
 # Runs the tests that compare against the wasmtime engine. A dev-dependency
 # cannot be optional, so the test-only `hd_run_wasmtime` is an optional
 # dependency; the library itself never uses it.
@@ -57,7 +54,7 @@ hd_intern = { workspace = true }
 hd_mono = { workspace = true }
 hd_opt = { workspace = true }
 hd_project = { workspace = true }
-hd_resolve = { workspace = true }
+hd_iface = { workspace = true }
 hd_run_wasmtime = { workspace = true, optional = true }
 hd_sched = { workspace = true }
 hd_stages = { workspace = true }

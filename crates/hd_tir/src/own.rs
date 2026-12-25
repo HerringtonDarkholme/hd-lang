@@ -10,11 +10,9 @@
 use hd_types::Ty;
 
 use crate::ir::{
-    Body, Callee, Coercion, IntrinsicOp, NONE, ReadMode, Ref, Root, Tag, Topology, flow, u32_of,
+    Body, Callee, Coercion, IntrinsicOp, NONE, ReadMode, Ref, Root, Tag, flow, u32_of,
 };
 
-pub mod boundary;
-pub(crate) mod cold;
 pub(crate) mod derive;
 pub mod full_copy;
 #[cfg(test)]
@@ -27,18 +25,14 @@ pub mod loans;
 pub mod pointer;
 pub mod promote;
 mod reason;
-pub(crate) mod retains;
-pub mod short;
 pub(crate) mod splice;
 pub use splice::{BatchInsert, compact_labels, insert_batch, reorder};
 mod storage;
 pub use storage::RecursiveBindings;
 pub use storage::captures as closure_captures;
 pub use storage::settle;
-pub mod values;
 
-pub(crate) use reason::CANCELLED;
-pub use reason::{Reason, copy_reasons};
+pub use reason::Reason;
 
 /// Whether a value of a type may be copied ([`OwnCx::copies`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -308,7 +302,7 @@ pub trait OwnCx {
     /// Whether `callee`'s reference result is a plain address, made from
     /// the one raw address argument [`OwnCx::raw_addresses`] marks: an
     /// intrinsic whose declared shapes say so (`Ptr.as_ref`, `Ptr.as_mut`,
-    /// `hd_resolve::intrinsics::address_reference`), never a name. The
+    /// `hd_iface::intrinsics::address_reference`), never a name. The
     /// default answers no.
     fn plain_result(&self, _callee: &Callee) -> bool {
         false
@@ -625,51 +619,6 @@ pub(crate) fn fill<T: Clone>(v: &mut Vec<T>, n: usize, x: T) {
     v.resize(n, x);
 }
 
-/// Whether instruction `i`'s value is one the passes track: an owned
-/// value that may hold a counted leaf. A block's value is its owner's, and
-/// a statement has none; a switch has one outside a decision tree. A
-/// `borrow` read owns no count.
-pub(crate) fn tracked(b: &Body, cx: &dyn OwnCx, i: usize) -> bool {
-    owned_value(b, i) && cx.counted(b.ty[i])
-}
-
-/// An owned value, including one with no runtime count or drop.
-pub(crate) fn owned_value(b: &Body, i: usize) -> bool {
-    let t = b.ty[i];
-    if t == Ty::VOID || t == Ty::NEVER || t == Ty::POISON {
-        return false;
-    }
-    if b.is_borrow(u32_of(i)) || b.is_borrowed_coercion(u32_of(i)) {
-        return false;
-    }
-    if matches!(
-        b.tags[i],
-        Tag::Block
-            | Tag::Store
-            | Tag::Drop
-            | Tag::LoanEnd
-            | Tag::Retain
-            | Tag::Release
-            | Tag::FlagSet
-            | Tag::FlagClear
-            | Tag::Defer
-            | Tag::Break
-            | Tag::Continue
-            | Tag::Return
-            | Tag::Unreachable
-            | Tag::ToArm
-            | Tag::Guard
-            | Tag::Hole
-            | Tag::Poison
-    ) {
-        return false;
-    }
-    true
-}
-
-/// Whether operand `op` of instruction `i` consumes its value
-/// (`docs/compiler/tir-v2.md`, "Where values are owned"). For a block's
-/// tail, `owner` is the block's owner, `NONE` for a sub-body's root.
 /// Whether instruction `i` is a coercion that lends a counted reference
 /// as a local one ([`OwnCx::lends`]).
 /// A closure's object made in the frame lends the closure's value too
@@ -736,36 +685,12 @@ pub(crate) fn keeps_arg(b: &Body, cx: &dyn OwnCx, i: usize, k: u32) -> bool {
         .is_none_or(|c| cx.keeps(&c, k as usize, b.call_args(i).len()))
 }
 
-pub(crate) fn argument_lends_counts(b: &Body, cx: &dyn OwnCx, i: usize, op: &Operand) -> bool {
-    let Role::Arg(k) = op.role else {
-        return false;
-    };
-    if b.tags[i] != Tag::CallValue {
-        return false;
-    }
-    let callee = Ref(b.data[i][0]);
-    let ty = b.value_ty(callee.0).unwrap_or(Ty::POISON);
-    cx.function_lends_counts(ty, k as usize, b.call_args(i).len())
-}
-
-/// Whether use `op` of instruction `i` takes the value's counts, so that
-/// nothing after `i` releases them: the question a `Drop`, a drop flag, a
-/// known-null bit or a count's consumer asks. It is [`moves_value`] less a
-/// function value's argument whose thin counts stay with the caller
-/// ([`argument_lends_counts`]): the call moves the value's unique parts
-/// and borrows its counts, which the caller's `Drop` releases after it.
-pub(crate) fn takes_counts(b: &Body, cx: &dyn OwnCx, i: usize, op: &Operand, owner: u32) -> bool {
-    moves_value(b, cx, i, op, owner) && !argument_lends_counts(b, cx, i, op)
-}
-
-/// Whether use `op` of instruction `i` moves the value out of its source
-/// to another owner: the question of whether it may be read in place or
-/// stay fresh. Whether its counts move too is [`takes_counts`].
+/// Whether operand `op` of instruction `i` moves the value out of its
+/// source to another owner (`docs/compiler/tir-v2.md`, "Where values are
+/// owned"): the question of whether it may be read in place or stay fresh.
+/// For a block's tail, `owner` is the block's owner, `NONE` for a
+/// sub-body's root.
 pub(crate) fn moves_value(b: &Body, cx: &dyn OwnCx, i: usize, op: &Operand, owner: u32) -> bool {
-    consumes_operand(b, cx, i, op, owner)
-}
-
-fn consumes_operand(b: &Body, cx: &dyn OwnCx, i: usize, op: &Operand, owner: u32) -> bool {
     match op.role {
         Role::Consume => !lending_coercion(b, cx, i),
         Role::Lend | Role::Dropped => false,
@@ -809,66 +734,6 @@ pub(crate) fn lent_arg(b: &Body, i: usize, op: &Operand) -> bool {
     match op.role {
         Role::Arg(k) => b.lends_arg(i, k),
         _ => false,
-    }
-}
-
-/// Each value's consumer in a body after the passes, or `NONE`: the one
-/// use of a tracked value that consumes it as a statement of the value's
-/// own block, or as that block's tail which the block's owner takes. This
-/// is insertion's rule, which gives every other owned value a `Drop`
-/// instead; a backend that emits the body reads it from here, so the two
-/// always agree on which use takes a count.
-pub fn consumers(b: &Body, topo: &Topology, cx: &dyn OwnCx, out: &mut Vec<u32>) {
-    let n = b.len();
-    let Topology {
-        blk,
-        owner,
-        is_root,
-        ..
-    } = topo;
-    // Per value: how many uses, and the last one with its operand.
-    let mut count = vec![0u32; n];
-    let mut last = vec![(NONE, None::<Operand>); n];
-    let mut ops = Vec::new();
-    for i in 0..n {
-        operands(b, i, &mut ops);
-        for op in &ops {
-            // A `DefaultCall`, or a local function's default call, borrows
-            // the earlier arguments before their call consumes them
-            // (invariant 15): it is no use that takes one.
-            if op.role == Role::Dropped || b.tags[i] == Tag::DefaultCall || lent_arg(b, i, op) {
-                continue;
-            }
-            let v = op.value as usize;
-            count[v] += 1;
-            last[v] = (u32::try_from(i).expect("insts"), Some(*op));
-        }
-    }
-    out.clear();
-    out.resize(n, NONE);
-    for v in 0..n {
-        let (u, Some(op)) = last[v] else {
-            continue;
-        };
-        // A borrow owns no count to give.
-        if count[v] != 1 || blk[v] == NONE || b.is_borrow(u32_of(v)) || !tracked(b, cx, v) {
-            continue;
-        }
-        let (direct, tail_owner) = if op.role == Role::Tail {
-            (
-                u == blk[v],
-                if is_root[u as usize] {
-                    NONE
-                } else {
-                    owner[u as usize]
-                },
-            )
-        } else {
-            (blk[u as usize] == blk[v], NONE)
-        };
-        if direct && consumes_operand(b, cx, u as usize, &op, tail_owner) {
-            out[v] = u;
-        }
     }
 }
 

@@ -1,5 +1,5 @@
 ## Declaration-relative source positions for interface items, as
-## `crates/hd_resolve/src/anchor.rs`: an anchor names the top-level
+## `crates/hd_iface/src/anchor.rs`: an anchor names the top-level
 ## declaration by its place among the file's declarations, an optional
 ## member of its block, and a token range inside that node. An edit that
 ## leaves the API text alone leaves every anchor valid. Anchors sit

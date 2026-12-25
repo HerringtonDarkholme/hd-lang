@@ -1,5 +1,5 @@
 ## A unit's checked bodies as the driver takes them (`goal bodies`,
-## `crates/hd_resolve/DESIGN.md` §4.13): the wire tables (`pkg.types.wire`)
+## `crates/hd_iface/DESIGN.md` §4.13): the wire tables (`pkg.types.wire`)
 ## that hold the path of each body's definition, then for each body the port
 ## accepts the index of its module in the unit, the row of its definition,
 ## what it is of that (`pkg.check.part`) in a byte, its node or `NONE`, and

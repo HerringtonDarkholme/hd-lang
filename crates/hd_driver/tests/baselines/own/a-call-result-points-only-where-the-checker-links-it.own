@@ -20,7 +20,7 @@ struct Scratch:
 fn with_scratch[R](mut code: impl FnMut(&mut Scratch) -> R) -> R:
     let mut scratch = Scratch { items: [] }
 > app/main/with_scratch
->   local $0 code: <impl:1> [param read]
+>   local $0 code: impl Trait [param read]
 >   local $2 scratch: Scratch [read assigned captured captured-assigned]
 >   local $3 value: R [:= read assigned]
 >   local $4 total: i32 [read assigned mutated captured]
@@ -40,9 +40,9 @@ fn with_scratch[R](mut code: impl FnMut(&mut Scratch) -> R) -> R:
 >   %64 = Release %65 Exit local $0 #2 : ()
 >   %65 = Block %58 : R
     value := code(&mut scratch)
->   %4 = Read borrow [$0] : <impl:1>
+>   %4 = Read borrow [$0] : impl Trait
 >   %5 = Ref mut local frame [$2] : &mut Scratch
->   %6 = Read borrow [$0] : <impl:1>
+>   %6 = Read borrow [$0] : impl Trait
 >   %7 = CallValue %6 [%5] : R
 >   %8 = LoanEnd [%5] : ()
 >   %9 = Store [$3] %7 : ()
@@ -99,8 +99,8 @@ fn with_scratch[R](mut code: impl FnMut(&mut Scratch) -> R) -> R:
 fn call[R](code: impl Fn() -> R) -> R:
     code()
 > app/main/call
->   local $0 code: <impl:1> [param read]
->   %0 = Read borrow [$0] : <impl:1>
+>   local $0 code: impl Trait [param read]
+>   %0 = Read borrow [$0] : impl Trait
 >   %1 = CallValue %0 [] : R
 >   %2 = Intrinsic ParamOwned [0:i32] : bool
 >   %3 = Drop [$0] : ()
@@ -288,7 +288,7 @@ struct Scratch:
 fn with_scratch[R](mut code: impl FnMut(&mut Scratch) -> R) -> R:
     let mut scratch = Scratch { items: [] }
 > app/main/with_scratch
->   local $0 code: <impl:1> [param read]
+>   local $0 code: impl Trait [param read]
 >   local $2 scratch: Scratch [read assigned captured captured-assigned]
 >   local $3 value: R [:= read assigned]
 >   local $4 total: i32 [read assigned mutated]
@@ -383,9 +383,9 @@ fn with_scratch[R](mut code: impl FnMut(&mut Scratch) -> R) -> R:
 >   %248 = Release %249 Exit local $0 #2 : ()
 >   %249 = Block %242 : R
     value := code(&mut scratch)
->   %60 = Read borrow [$0] : <impl:1>
+>   %60 = Read borrow [$0] : impl Trait
 >   %61 = Ref mut local frame [$2] : &mut Scratch
->   %62 = Read borrow [$0] : <impl:1>
+>   %62 = Read borrow [$0] : impl Trait
 >   %63 = CallValue %62 [%61] : R
 >   %64 = LoanEnd [%61] : ()
 >   %65 = Store [$3] %63 : ()
@@ -578,8 +578,8 @@ fn with_scratch[R](mut code: impl FnMut(&mut Scratch) -> R) -> R:
 fn call[R](code: impl Fn() -> R) -> R:
     code()
 > app/main/call
->   local $0 code: <impl:1> [param read]
->   %0 = Read borrow [$0] : <impl:1>
+>   local $0 code: impl Trait [param read]
+>   %0 = Read borrow [$0] : impl Trait
 >   %1 = CallValue %0 [] tail : R
 >   %2 = Intrinsic ParamOwned [0:i32] : bool
 >   %3 = Drop [$0] : ()

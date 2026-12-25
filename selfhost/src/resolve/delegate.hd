@@ -1,8 +1,7 @@
 ## What implementations take from outside their own text once every item of
-## a unit is lowered, as `crates/hd_resolve/src/lower.rs`'s
-## `drop_extra_methods`, `delegations` and `caller_chains`: a trait's
-## undeclared methods go, a delegating implementation gains its part's
-## members, and call-site reads follow the unit's calls.
+## a unit is lowered: a trait's undeclared methods go, a delegating
+## implementation gains its part's members, and call-site reads follow the
+## unit's calls.
 use pkg.resolve.item.{
     CallAttrs,
     DELEGATED,
@@ -120,7 +119,7 @@ fn part_of(names: *mut Names, d: &ImplData, target: &Item, args: u32) -> (u32, b
                 return .Some((names.pool.subst_owner(f.ty, target.def, &actual), true))
         return .None
     match &target.data:
-        .Newtype(inner, _) => .Some((names.pool.subst_owner(inner, target.def, &actual), false))
+        .Newtype(inner, _, _) => .Some((names.pool.subst_owner(inner, target.def, &actual), false))
         _ => .None
 
 ## The members a delegating implementation `impl Tr for C by E`, or a

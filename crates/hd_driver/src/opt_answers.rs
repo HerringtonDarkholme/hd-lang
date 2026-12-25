@@ -11,10 +11,11 @@
 use super::own::{Traversal, note_reads, reading};
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, Hash128, PathId};
+use hd_iface::ItemData;
+use hd_intern::PathKind;
 use hd_mono::ProgramEnv;
 use hd_mono::facts::SourceEnv;
 use hd_opt::inline::InlineHint;
-use hd_resolve::ItemData;
 use hd_structure::GeneratedBody;
 use hd_tir::inline::Chosen;
 use hd_tir::ir::{Body, Callee, ChoiceKind, NONE};
@@ -139,6 +140,7 @@ impl Env<'_> {
         let known = &self.run.known;
         let mut tables = self.blank(w);
         let (into_iter, next) = self.list_iteration();
+        let [from_fn, from_list, push, with_capacity] = self.vector_constructors();
         let defs = [
             known.copy,
             known.clone,
@@ -153,6 +155,10 @@ impl Env<'_> {
             self.walker_data_member(),
             known.simd,
             known.mask,
+            from_fn,
+            from_list,
+            push,
+            with_capacity,
         ];
         let mut words: Vec<u32> = defs.iter().map(|&d| row_of(&mut tables, d)).collect();
         for ty in [self.fact_items_type(), self.fact_value_type()] {
@@ -181,6 +187,29 @@ impl Env<'_> {
             w.u32(word);
         }
         Some(())
+    }
+
+    /// `Simd::from_fn` and `Simd::from_list`, then the list literal
+    /// protocol's `literal_push` and `literal_with_capacity`: no items in a
+    /// program without `std.simd`.
+    fn vector_constructors(&self) -> [DefId; 4] {
+        let names = self.run.names();
+        if self.p.items.get(names.known.simd).is_none() {
+            return [DefId::NONE; 4];
+        }
+        let owner = names.member(
+            DefId::from_raw(names.module(hd_iface::known::SIMD_MODULE).raw()),
+            PathKind::Impl,
+            "impl[T < Lane, N < const usize] Simd[T, N]",
+        );
+        let made = |name| names.member(owner, PathKind::Member, name);
+        let list = &names.known.boundary;
+        [
+            made("from_fn"),
+            made("from_list"),
+            list.push,
+            list.list_with_capacity,
+        ]
     }
 
     /// The answer to a request of the stage, a kind and the hexadecimal of

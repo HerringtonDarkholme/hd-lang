@@ -204,7 +204,7 @@ impl Ck<'_, '_> {
             return None;
         };
         let item = self.cx.lookup.item(def)?;
-        let hd_resolve::ItemData::Enum { variants, .. } = &item.data else {
+        let hd_iface::ItemData::Enum { variants, .. } = &item.data else {
             return None;
         };
         if !item.generics.is_empty() {
@@ -912,7 +912,7 @@ impl Ck<'_, '_> {
         // A parameter's local is declared at its function.
         if param
             && node.kind() != SyntaxKind::Parameter
-            && let Some(list) = hd_resolve::Src::child(node, SyntaxKind::ParameterList)
+            && let Some(list) = hd_iface::Src::child(node, SyntaxKind::ParameterList)
             && let Some(p) = list.children().find(|p| {
                 p.kind() == SyntaxKind::Parameter
                     && if binding == "self" {

@@ -13,8 +13,8 @@ use hd_types::AdtId;
 
 use hd_base::{DefId, InferVar, StageResult, Symbol, TokenIdx};
 use hd_diag::Code;
+use hd_iface::{FnSig, HeadKind, Item, ItemData, Src};
 use hd_intern::PathKind;
-use hd_resolve::{FnSig, HeadKind, Item, ItemData, Src};
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 use hd_tir::ir::{Callee, ChoiceKind, NONE, PrimOp, Providers, ReadMode, Ref, Tag, local_flags};
 use hd_types::solver::{Answer, Evidence, Goal, PlanStep, TraitRef};
@@ -65,7 +65,7 @@ impl MethodIndex {
     #[must_use]
     pub fn unit(
         unit: hd_base::UnitId,
-        iface: &hd_resolve::UnitIface,
+        iface: &hd_iface::UnitIface,
         pool: hd_types::Types<'_>,
     ) -> Self {
         let mut ix = Self::default();
@@ -101,7 +101,7 @@ impl MethodIndex {
     /// dependency parents; inherited maps within each scope remain flat.
     #[must_use]
     pub fn with_contexts(
-        lookup: &hd_resolve::Lookup<'_>,
+        lookup: &hd_iface::Lookup<'_>,
         pool: hd_types::Types<'_>,
         shared: &[std::sync::Arc<Self>],
     ) -> Self {
@@ -124,7 +124,7 @@ impl MethodIndex {
         &mut self,
         unit: u128,
         pool: hd_types::Types<'_>,
-        items: impl Iterator<Item = &'a hd_resolve::Item>,
+        items: impl Iterator<Item = &'a hd_iface::Item>,
     ) {
         let mut serial = 0usize;
         for (slot, it) in items.enumerate() {
@@ -488,7 +488,7 @@ pub(crate) struct Formals<'a> {
     pub closure_wants: &'a [Option<FnWant>],
     /// The callee's crossing parameters (`fn.crossing.parameter`), by
     /// index among `params`.
-    pub crossing: &'a [hd_resolve::Crossing],
+    pub crossing: &'a [hd_iface::Crossing],
 }
 
 impl<'a> Formals<'a> {
@@ -515,7 +515,7 @@ impl<'a> Formals<'a> {
 /// one for a crossing parameter whose bound names a lifetime
 /// (`ref.frozen.lifetime`). Any other `fn(..)` value holds no local
 /// reference (`ref.local.fn-static`).
-fn lends(crossing: &[hd_resolve::Crossing], j: usize, want: Option<FnWant>) -> bool {
+fn lends(crossing: &[hd_iface::Crossing], j: usize, want: Option<FnWant>) -> bool {
     match crossing.iter().find(|c| usize::from(c.param) == j) {
         Some(c) => c.lifetime != 0,
         None => want.is_some_and(|f| f.scoped),
@@ -568,11 +568,7 @@ fn fn_bound_formals(ck: &Ck, m: &crate::fnref::Member) -> Vec<Option<FnWant>> {
         .collect()
 }
 
-fn fn_bound_want(
-    ck: &Ck,
-    generic: &hd_resolve::Generic,
-    inst: &dyn Fn(Ty) -> Ty,
-) -> Option<FnWant> {
+fn fn_bound_want(ck: &Ck, generic: &hd_iface::Generic, inst: &dyn Fn(Ty) -> Ty) -> Option<FnWant> {
     let pool = ck.pool();
     let Some(read_only) = ck.fn_bound_read_only(&generic.bounds) else {
         return blanket_fn_want(ck, generic);
@@ -626,7 +622,7 @@ fn fn_bound_want(
 /// per bound, reading the trait's function and blanket buckets in its
 /// owners' tables: a blanket's target has no owner, so it sits in its
 /// trait's module (`trait.own.*`).
-fn blanket_fn_want(ck: &Ck, generic: &hd_resolve::Generic) -> Option<FnWant> {
+fn blanket_fn_want(ck: &Ck, generic: &hd_iface::Generic) -> Option<FnWant> {
     let pool = ck.pool();
     let known = &ck.cx.names.known;
     let probe = pool
@@ -856,7 +852,7 @@ impl Ck<'_, '_> {
 
     // ------------------------------------------------------------ names
 
-    pub(crate) fn import_hint(&self, name: &str) -> hd_resolve::iface::ImportHint {
+    pub(crate) fn import_hint(&self, name: &str) -> hd_iface::iface::ImportHint {
         self.cx.lookup.import_hint(name)
     }
 
@@ -1080,7 +1076,7 @@ impl Ck<'_, '_> {
     /// row slot is a kind error (`fn.generic.explicit.row-dollar`,
     /// `req.row.slot.data`), and a const slot takes a const argument.
     /// Empty for any other callee.
-    pub(crate) fn explicit_generics(&self, callee: NodeRef<'_>) -> Vec<hd_resolve::Generic> {
+    pub(crate) fn explicit_generics(&self, callee: NodeRef<'_>) -> Vec<hd_iface::Generic> {
         self.path_generics(callee).unwrap_or_default()
     }
 
@@ -1088,7 +1084,7 @@ impl Ck<'_, '_> {
     /// path; `None` when it names none: a member of a value, type or
     /// trait (`s.f`, `S.f`), whose generics only its call's member lookup
     /// finds.
-    fn path_generics(&self, callee: NodeRef<'_>) -> Option<Vec<hd_resolve::Generic>> {
+    fn path_generics(&self, callee: NodeRef<'_>) -> Option<Vec<hd_iface::Generic>> {
         let callee = self.named_function_callee(callee);
         if let Some(l) = self.local_generic_named(callee)
             && let Some(g) = self.spec.local_generics.get(&l)
@@ -1270,7 +1266,7 @@ impl Ck<'_, '_> {
 
     pub(crate) fn check_fn_targ_kinds(
         &mut self,
-        generics: &[hd_resolve::Generic],
+        generics: &[hd_iface::Generic],
         explicit: &[Ty],
         n: NodeRef<'_>,
     ) {
@@ -1378,7 +1374,7 @@ impl Ck<'_, '_> {
     /// result is deliberately absent from its input-mention summary.
     pub(crate) fn unsolvable_const_slots(
         &mut self,
-        generics: &[hd_resolve::Generic],
+        generics: &[hd_iface::Generic],
         named: &[bool],
         explicit: usize,
         vars: &mut [Ty],
@@ -1713,7 +1709,7 @@ impl Ck<'_, '_> {
         let pool = self.pool();
         let t = self.infer.resolve(pool, t);
         let (def, args) = pool.adt(t)?;
-        let Some(ItemData::Newtype(inner, _)) = self.cx.lookup.item(def).map(|i| &i.data) else {
+        let Some(ItemData::Newtype(inner, ..)) = self.cx.lookup.item(def).map(|i| &i.data) else {
             return None;
         };
         Some(pool.subst_owner(*inner, def, pool.list_items(args)))
@@ -2776,7 +2772,7 @@ impl Ck<'_, '_> {
         {
             // Reuse the already selected variant index; no second variant search.
             let raw: Vec<_> = match &item.data {
-                ItemData::Newtype(inner, _) => vec![*inner],
+                ItemData::Newtype(inner, ..) => vec![*inner],
                 ItemData::Enum { variants, .. } => variant
                     .and_then(|index| variants.get(index as usize))
                     .map_or_default(|v| v.fields.iter().map(|f| f.ty).collect()),
@@ -4092,7 +4088,7 @@ impl Ck<'_, '_> {
                 let form = (explicit, None, CallForm::Item { runner });
                 self.call_member(m, form, (args, &name), (n, bang, want))
             }
-            ItemData::Newtype(inner, _) => {
+            ItemData::Newtype(inner, ..) => {
                 let inner = *inner;
                 let name = self.cx.names.text(item.name).to_owned();
                 let targs = self.ctor_args(item, explicit, n);
@@ -4457,7 +4453,7 @@ impl Ck<'_, '_> {
         self.cx
             .lookup
             .item(def)
-            .and_then(hd_resolve::Item::intrinsic)
+            .and_then(hd_iface::Item::intrinsic)
             .is_some_and(|k| {
                 let k = self.cx.names.text(k);
                 matches!(
@@ -4497,7 +4493,7 @@ impl Ck<'_, '_> {
             .cx
             .lookup
             .item(def)
-            .and_then(hd_resolve::Item::intrinsic)?;
+            .and_then(hd_iface::Item::intrinsic)?;
         match (self.cx.names.text(key), refs) {
             // std's `identity_of(r)` (lib/std/cmp.hd): the identity
             // fields of the reference (`crate::refs`), as the result.
@@ -4608,7 +4604,7 @@ impl Ck<'_, '_> {
                 .cx
                 .lookup
                 .item(*def)
-                .and_then(hd_resolve::Item::intrinsic);
+                .and_then(hd_iface::Item::intrinsic);
             let key = key.map(|k| self.cx.names.text(k));
             if let (Some(k @ ("ptr_read" | "ptr_write")), [p, rest @ ..]) = (key, refs) {
                 let root = hd_tir::ir::PlaceRoot::Ptr(*p);
@@ -5815,7 +5811,7 @@ impl Ck<'_, '_> {
                 // (#2746), from the same std index as a missing name's.
                 let import = match hidden.as_slice() {
                     [tr] => self.cx.lookup.import_hint_of(&self.cx.names, *tr, &names),
-                    _ => hd_resolve::iface::ImportHint::default(),
+                    _ => hd_iface::iface::ImportHint::default(),
                 };
                 let msg = match &import.path {
                     Some(path) => format!("{msg}; `{names}` supplies it; add `use {path}`"),
@@ -8282,9 +8278,9 @@ impl Ck<'_, '_> {
             trait_,
             self_ty,
             kind:
-                hd_resolve::ImplKind::Template
-                | hd_resolve::ImplKind::TupleTemplate
-                | hd_resolve::ImplKind::UnionTemplate,
+                hd_iface::ImplKind::Template
+                | hd_iface::ImplKind::TupleTemplate
+                | hd_iface::ImplKind::UnionTemplate,
             ..
         } = &self.cx.lookup.item(*owner)?.data
         else {
@@ -8348,7 +8344,7 @@ impl Ck<'_, '_> {
                 .cx
                 .lookup
                 .item(def)
-                .and_then(hd_resolve::Item::intrinsic)
+                .and_then(hd_iface::Item::intrinsic)
                 .is_some_and(|k| self.cx.names.text(k) == "test_case")
     }
 

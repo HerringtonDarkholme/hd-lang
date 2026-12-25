@@ -166,13 +166,15 @@ fn plan!(catalog: &mut Catalog, root: Path) -> Result[List[Check], ToolError] $ 
         checks.push(package("scale $name, k = 2", scale_package!(catalog, name, 2)))
     .Ok(checks)
 
+# What `hd` reports of `directory`. The run's checks share `cache`, so only
+# the first few compile the compiler's own programs.
 fn check_at!(
     hd: &HdCommand,
+    cache: Path,
     directory: Path,
     file: string?,
     tool: string,
-) -> Result[List[Diagnostic], ToolError] $ FsWrite + Process + Clock:
-    using! cache = temp_dir!("hd-metrics-cache-").map_err(fn(error): ToolError.Host("$error"))?
+) -> Result[List[Diagnostic], ToolError] $ Process + Clock:
     args := [
         tool,
         "--tests",
@@ -180,7 +182,7 @@ fn check_at!(
         "json",
         (if file.is_some(): [file.unwrap_or("")] else: [])...
     ]
-    output := invoke!(hd, &args, directory, &[("HD_CACHE", string(cache.path))])?
+    output := invoke!(hd, &args, directory, &[("HD_CACHE", string(cache))])?
     found := diagnostics(output.stdout + output.stderr)?
     if output.status != 0 && found.is_empty():
         return .Err(
@@ -193,6 +195,7 @@ fn check_at!(
 fn execute!(
     check: Check,
     hd: &HdCommand,
+    cache: Path,
     root: Path,
     verbose: bool,
 ) -> Result[string?, ToolError] $ FsRead + FsWrite + Process + Clock + Console:
@@ -208,10 +211,10 @@ fn execute!(
     found := match input:
         .Package(files) =>
             write_tree!(directory.path, &files)?
-            check_at!(hd, directory.path, .None, "check")?
+            check_at!(hd, cache, directory.path, .None, "check")?
         .File(file, text, tool) =>
             write_tree!(directory.path, &{ file: text })?
-            check_at!(hd, directory.path, .Some(file), tool)?
+            check_at!(hd, cache, directory.path, .Some(file), tool)?
         .Dependent => []
     match check.judgment:
         .Clean => .Ok(clean(&found))
@@ -240,12 +243,13 @@ pub fn run!(
         if !used.contains_key(&relative):
             problems.push("fixtures/$relative: no check uses it")
     owned := box(hd)
+    using! cache = temp_dir!("hd-metrics-cache-").map_err(fn(error): ToolError.Host("$error"))?
     count := checks.len()
     results := map_join!(checks, 8, fn!(
         check: Check,
     ) -> string? $ FsRead + FsWrite + Process + Clock + Console:
         name := check.name
-        result := execute!(check, &*owned, root, verbose)
+        result := execute!(check, &*owned, cache.path, root, verbose)
         match result:
             .Ok(.None) => .None
             .Ok(.Some(problem)) => .Some("${name}: $problem")

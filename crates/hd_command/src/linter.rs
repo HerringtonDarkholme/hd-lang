@@ -13,9 +13,9 @@ use hd_check::comparison::SourceFacts;
 use hd_diag::{Code, DiagBuf, Severity};
 use hd_driver::Output;
 use hd_driver::analysis::{AnalysisSink, Module, Requests};
+use hd_iface::facts::{DeclView, WrittenUse};
+use hd_iface::{ItemData, Src};
 use hd_project::{LintNames, LintTable, MainSite, Role};
-use hd_resolve::facts::{DeclView, WrittenUse};
-use hd_resolve::{ItemData, Src};
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 
 use crate::selfhost::start_linter;

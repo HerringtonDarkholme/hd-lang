@@ -150,12 +150,12 @@ pub fn cache_sections(
 pub struct ProgramItems(crate::ProgramItems);
 
 impl ProgramItems {
-    pub fn add_checked(&mut self, items: hd_resolve::Items) {
+    pub fn add_checked(&mut self, items: hd_iface::Items) {
         self.0.add_checked(items);
     }
 
     #[must_use]
-    pub fn get(&self, def: hd_base::DefId) -> Option<&hd_resolve::Item> {
+    pub fn get(&self, def: hd_base::DefId) -> Option<&hd_iface::Item> {
         self.0.get(def)
     }
 
@@ -179,7 +179,7 @@ pub fn texts_ready(texts: Vec<std::sync::Arc<str>>) -> crate::Texts<'static> {
 }
 
 /// A secondary label anchored to its declaration: module, anchor, message.
-pub type Label = (String, hd_resolve::anchor::Anchor, String);
+pub type Label = (String, hd_iface::anchor::Anchor, String);
 
 /// `labels` written to an interface entry and read back, and whether the
 /// reader ended clean at the end.
@@ -257,8 +257,8 @@ mod context_graphs;
 pub use context_graphs::unit_contexts;
 
 pub use crate::own::test_hooks::{
-    CallEffect, Price, arm_call_effects, arm_link_layouts, arm_prices, arm_wire_reasons,
-    take_call_effects, take_link_layouts, take_prices, take_wire_reasons,
+    CallEffect, Price, arm_call_effects, arm_link_layouts, arm_prices, take_call_effects,
+    take_link_layouts, take_prices,
 };
 
 /// The actual per-program prelude-name cache, over an export provider.

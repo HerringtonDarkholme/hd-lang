@@ -548,7 +548,7 @@ issue-backed exceptions; there is no per-backend rollout pass list.
 
 - **`std.rt.memory`.** spec/lang/10-modules.md "Memory Intrinsics": plain
   hd declarations in `lib/std/rt/memory.hd` whose bodies are
-  `@intrinsic`, with the `mem_` keys of `hd_resolve::intrinsics::INTRINSICS`. The
+  `@intrinsic`, with the `mem_` keys of `hd_iface::intrinsics::INTRINSICS`. The
   linear backend lowers each to one instruction on memory 0: a
   little-endian load or store at any address, `memory.size`,
   `memory.grow` with its `-1` read as `.None`, `memory.copy`, which
@@ -859,7 +859,7 @@ shims of the parts that have their own. A heap object's release glue
     (`InstanceTable::lent`), as Swift SIL fixes `@owned` and `@guaranteed`
     on each apply operand before IRGen: emission reads only those.
     The boundary rows take back what that costs where they can
-    (`hd_tir::own::boundary::plan`, after collection): a
+    (`selfhost/src/emit/boundary.hd`): a
     function parameter an instance receives borrowed, which the body never
     stores, addresses or captures, and whose every read of all of it lends
     or is an argument a direct callee borrows at this instance too, takes
@@ -2799,7 +2799,7 @@ object files.
   arguments and results, and its loan rows' types, each with its
   ancestors (a method's impl). Each is hashed deeply: a graph of the
   program's non-std items, each an item's record hash
-  (`hd_resolve::item_fingerprint`, its own tables, so names are paths)
+  (`hd_iface::item_fingerprint`, its own tables, so names are paths)
   with an edge to every declaration it names and from every declaration
   an impl names to the impl (a type's `!Copy`, drop hook, associated
   types and trait impls), condensed by Tarjan's algorithm; a component's

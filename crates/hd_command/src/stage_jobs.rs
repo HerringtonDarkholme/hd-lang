@@ -45,11 +45,9 @@ impl Jobs {
             None => (self.start)()?,
         };
         let given = running
-            .run(
-                job,
-                Given::Unit(Box::default()),
-                &mut hd_driver::selfhost::words(answer),
-            )
+            .run(job, Given::Unit(Box::default()), &mut |request| {
+                answer(&String::from_utf8_lossy(request))
+            })
             .map_err(|why| self.failed(&why))?;
         self.running = Some(running);
         match given {

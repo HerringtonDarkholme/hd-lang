@@ -1,35 +1,44 @@
 import { decompress } from "fzstd";
 import { runStage, startStage } from "../../../host/stage.ts";
+import type { ResidentStage, StageCaller } from "../../../host/stage.ts";
 import type { CompilerExports } from "./compiler-wire.ts";
 
-/** What a stage gave: a status byte, 0, and each column as its tag, its
- * element width and its length in bytes, `u32`s, and its bytes; or 1 and why
- * the stage failed. `hd_web`'s `stage.rs` reads it. */
-class Answer {
-  #parts: Uint8Array[] = [Uint8Array.of(0)];
+type Ask = NonNullable<StageCaller["ask"]>;
 
-  column(tag: number, width: number, bytes: Uint8Array): void {
-    const head = new DataView(new ArrayBuffer(12));
-    head.setUint32(0, tag, true);
-    head.setUint32(4, width, true);
-    head.setUint32(8, bytes.length, true);
-    // The view is the stage's memory, valid during this call only.
-    this.#parts.push(new Uint8Array(head.buffer), bytes.slice());
+/** What a stage gave while `work` ran: a status byte, 0, and each column as
+ * its tag, its element width and its length in bytes, `u32`s, and its bytes;
+ * or 1 and why the stage failed. `hd_web`'s `stage.rs` reads it. */
+class Answers {
+  readonly #parts: Uint8Array[] = [];
+
+  /** The caller of a stage whose columns these are. */
+  caller(ask: Ask): StageCaller {
+    return {
+      ask,
+      column: (tag, width, bytes) => {
+        const head = new DataView(new ArrayBuffer(12));
+        head.setUint32(0, tag, true);
+        head.setUint32(4, width, true);
+        head.setUint32(8, bytes.length, true);
+        // The view is the stage's memory, valid during this call only.
+        this.#parts.push(new Uint8Array(head.buffer), bytes.slice());
+      },
+      hashSeed: () => crypto.getRandomValues(new BigInt64Array(1))[0]!,
+    };
   }
 
-  /** What was given since the last call, once `run` ends. */
-  of(run: () => void): Uint8Array<ArrayBuffer> {
+  of(work: () => void): Uint8Array<ArrayBuffer> {
+    const parts = this.#parts;
+    parts.splice(0, parts.length, Uint8Array.of(0));
     try {
-      run();
+      work();
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
-      this.#parts = [Uint8Array.of(1), new TextEncoder().encode(why)];
+      parts.splice(0, parts.length, Uint8Array.of(1), new TextEncoder().encode(why));
     }
-    const parts = this.#parts;
-    this.#parts = [Uint8Array.of(0)];
     const answer = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
     let at = 0;
-    for (const part of parts) {
+    for (const part of parts.splice(0)) {
       answer.set(part, at);
       at += part.length;
     }
@@ -37,136 +46,102 @@ class Answer {
   }
 }
 
-const hashSeed = (): bigint => crypto.getRandomValues(new BigInt64Array(1))[0]!;
-
-/** Runs a job of one stage's instance: the job's bytes, and the answer to
- * each question it asks. */
-type RunJob = (
-  job: Uint8Array,
-  answers: (request: Uint8Array) => Uint8Array,
-) => Uint8Array<ArrayBuffer>;
-
-/** Starts an instance of `module`, which keeps what it learns between jobs. */
-export function startJobs(module: WebAssembly.Module): RunJob {
-  const answer = new Answer();
-  const next = new TextDecoder();
-  let waiting: Uint8Array | undefined;
-  let ask: (request: Uint8Array) => Uint8Array;
-  let advance: (() => boolean) | undefined;
-  return (job, answers) =>
-    answer.of(() => {
-      ask = answers;
-      waiting = job;
-      if (!advance) {
-        advance = startStage(module, {
-          column: (tag, width, bytes) => answer.column(tag, width, bytes),
-          ask(request) {
-            if (waiting && next.decode(request) === "next") {
-              const taken = waiting;
-              waiting = undefined;
-              return taken;
-            }
-            return ask(request);
-          },
-          hashSeed,
-        });
-        // To where it first waits.
-        advance();
-      }
-      if (!advance() || waiting) {
-        throw new Error("the stage ended before its jobs did");
-      }
-    });
-}
-
-// The compiler's web host operations.
+// The compiler's web host operations, over its own exports.
 //
 // NFC normalization: Rust lends the input for one call and owns the output
 // buffer. A zero-capacity call queries the required UTF-8 length; a later
 // call fills that buffer.
 //
-// The stages, which are written in hd: Rust lends a stage's module, which its
-// own data holds packed (`scripts/pack-stage.ts`), and the stage's input. The
-// first call with a module unpacks and compiles it, about 0.1 s for the
-// largest. The answer waits here until Rust takes it into a buffer of its
-// length.
-//
-// The optimizer's stage takes jobs, so an instance of it lives here from its
-// first job until Rust closes it. A question it asks during a job goes to
-// `hd_answer`, with the word Rust gave for the job.
-export function compilerImports(getExports: () => CompilerExports): WebAssembly.Imports {
-  const getMemory = (): WebAssembly.Memory => getExports().memory;
+// The stages, which are written in hd: Rust lends their modules, which its own
+// data holds packed in one frame (`scripts/pack-stage.ts`), and names one by
+// its place in the unpacked frame. The first call unpacks the frame, about
+// 0.15 s, and the first call with a module compiles it. `stage` runs a
+// fresh instance on one job. `start_stage` names an instance that lives
+// until `end_stage` and does a job in each `run_job`, which starts it if none
+// did, so a stage that cannot start fails its job. What a job asks is answered
+// by the compiler, whose call the job is in: `hd_ask` is called inside it.
+// An answer waits here until Rust takes it into a buffer of its length.
+export function compilerImports(
+  getExports: () => Pick<CompilerExports, "memory" | "hd_ask_input" | "hd_ask" | "hd_ask_output">,
+): WebAssembly.Imports {
   const decoder = new TextDecoder("utf-8", { fatal: true });
   const encoder = new TextEncoder();
-  const lent = (at: number, bytes: number): Uint8Array<ArrayBuffer> =>
-    // A copy: the compiler's memory may grow while a stage runs.
-    new Uint8Array(getMemory().buffer, at >>> 0, bytes >>> 0).slice();
-  // By address: a module never moves in the compiler's data.
-  const stages = new Map<number, WebAssembly.Module>();
-  const stageAt = (at: number, bytes: number): WebAssembly.Module => {
-    let module = stages.get(at);
+  // The unpacked frame, and its modules by where they start in it. The page
+  // keeps it: which stages a compile needs is not known before.
+  let frame: Uint8Array<ArrayBuffer> | undefined;
+  const modules = new Map<number, WebAssembly.Module>();
+  const residents = new Map<number, (job: Uint8Array) => Uint8Array>();
+  let started = 0;
+  let answer: Uint8Array = new Uint8Array(0);
+  // Rust's memory may grow in any call, so each view is a fresh one.
+  const view = (at: number, bytes: number) =>
+    new Uint8Array(getExports().memory.buffer, at >>> 0, bytes >>> 0);
+  // A copy: a stage runs, and asks, while the compiler's memory changes.
+  const lent = (at: number, bytes: number) => view(at, bytes).slice();
+  const compiled = (packed: number, packedLength: number, at: number, length: number) => {
+    let module = modules.get(at);
     if (module === undefined) {
       // It allocates what it returns, which its type does not say.
-      const unpacked = decompress(lent(at, bytes)) as Uint8Array<ArrayBuffer>;
-      module = new WebAssembly.Module(unpacked);
-      stages.set(at, module);
+      frame ??= decompress(lent(packed, packedLength)) as Uint8Array<ArrayBuffer>;
+      module = new WebAssembly.Module(frame.subarray(at, at + length));
+      modules.set(at, module);
     }
     return module;
   };
-  const instances = new Map<number, RunJob>();
-  let started = 0;
-  let answer = new Uint8Array(0);
+  const ask: Ask = (request) => {
+    const compiler = getExports();
+    view(compiler.hd_ask_input(request.length), request.length).set(request);
+    const length = compiler.hd_ask();
+    return view(compiler.hd_ask_output(), length);
+  };
   return {
     hd_web: {
       nfc_utf8(input: number, length: number, output: number, capacity: number): number {
-        const text = decoder.decode(new Uint8Array(getMemory().buffer, input >>> 0, length >>> 0));
-        const bytes = encoder.encode(text.normalize("NFC"));
+        const bytes = encoder.encode(decoder.decode(view(input, length)).normalize("NFC"));
         if (capacity >>> 0 !== 0 && capacity >>> 0 >= bytes.length) {
-          new Uint8Array(getMemory().buffer, output >>> 0, bytes.length).set(bytes);
+          view(output, bytes.length).set(bytes);
         }
         return bytes.length;
       },
-      stage(module: number, moduleLength: number, input: number, length: number): number {
-        const given = new Answer();
-        const source = lent(input, length);
-        // The code stage takes jobs: this one, and then an empty one, which
-        // ends it.
-        let job = source;
-        answer = given.of(() =>
-          runStage(stageAt(module, moduleLength), {
-            source,
-            ask() {
-              const next = job;
-              job = new Uint8Array(0);
-              return next;
-            },
-            column: (tag, width, bytes) => given.column(tag, width, bytes),
-            hashSeed,
+      // oxlint-disable-next-line max-params -- the import takes three slices of the compiler's memory.
+      stage(
+        packed: number,
+        packedLength: number,
+        at: number,
+        length: number,
+        input: number,
+        inputLength: number,
+      ): number {
+        const code = compiled(packed, packedLength, at, length);
+        // It asks for its one job, and then for another, which there is not.
+        const jobs = [lent(input, inputLength)];
+        const answers = new Answers();
+        const next: Ask = () => jobs.pop() ?? new Uint8Array(0);
+        answer = answers.of(() => runStage(code, answers.caller(next)));
+        return answer.length;
+      },
+      start_stage(packed: number, packedLength: number, at: number, length: number): number {
+        const code = compiled(packed, packedLength, at, length);
+        const answers = new Answers();
+        let stage: ResidentStage | undefined;
+        started += 1;
+        residents.set(started, (job) =>
+          answers.of(() => {
+            stage ??= startStage(code, answers.caller(ask));
+            stage.run(job);
           }),
         );
-        return answer.length;
-      },
-      start(module: number, moduleLength: number): number {
-        started += 1;
-        instances.set(started, startJobs(stageAt(module, moduleLength)));
         return started;
       },
-      job(instance: number, job: number, length: number, asker: number): number {
-        const run = instances.get(instance)!;
-        answer = run(lent(job, length), (request) => {
-          const { hd_request, hd_answer, hd_answer_len } = getExports();
-          const at = hd_request(request.length) >>> 0;
-          new Uint8Array(getMemory().buffer, at, request.length).set(request);
-          const given = hd_answer(asker);
-          return lent(given, hd_answer_len());
-        });
+      run_job(stage: number, job: number, length: number): number {
+        answer = residents.get(stage)!(lent(job, length));
         return answer.length;
       },
-      close(instance: number): void {
-        instances.delete(instance);
+      end_stage(stage: number): void {
+        residents.delete(stage);
       },
       take_answer(output: number): void {
-        new Uint8Array(getMemory().buffer, output >>> 0, answer.length).set(answer);
+        view(output, answer.length).set(answer);
         answer = new Uint8Array(0);
       },
     },
@@ -178,7 +153,7 @@ function linker() {
   return {
     imports: compilerImports(() => {
       if (exports === undefined) {
-        throw new Error("the compiler called its page before its memory was ready");
+        throw new Error("the compiler called its host before it was ready");
       }
       return exports;
     }),

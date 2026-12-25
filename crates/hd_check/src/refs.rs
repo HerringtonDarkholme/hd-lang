@@ -128,23 +128,23 @@ impl Ck<'_, '_> {
         let Some(item) = self.cx.lookup.item(def) else {
             return Vec::new();
         };
-        let hd_resolve::ItemData::Enum {
+        let hd_iface::ItemData::Enum {
             shared, variants, ..
         } = &item.data
         else {
             return Vec::new();
         };
         let global = self.cx.names.pool;
-        let mut seen = vec![hd_resolve::variance::Seen::default(); item.generics.len()];
+        let mut seen = vec![hd_iface::variance::Seen::default(); item.generics.len()];
         let no_variance = |_: DefId| Vec::new();
         for field in shared.iter().chain(variants.iter().flat_map(|v| &v.fields)) {
             match global.get(field.ty) {
                 TyData::Param(p) if p.owner == def => {}
-                _ => hd_resolve::variance::walk(global, field.ty, 1, def, &no_variance, &mut seen),
+                _ => hd_iface::variance::walk(global, field.ty, 1, def, &no_variance, &mut seen),
             }
         }
         seen.iter()
-            .map(|s| *s == hd_resolve::variance::Seen::default())
+            .map(|s| *s == hd_iface::variance::Seen::default())
             .collect()
     }
 

@@ -1,7 +1,6 @@
 ## The tables a run's name resolution interns into, shared by every stage
-## of it, as `hd_resolve::Names` (`crates/hd_resolve/src/iface.rs`): the
-## stable paths (with their symbols), the type pool, and the std items the
-## compiler recognizes (`known.rs`'s `KnownItems`).
+## of it, as `hd_iface::Names` is by the Rust stages: the stable paths (with
+## their symbols), the type pool, and the std items the compiler recognizes.
 ##
 ## A definition is its path's id in `Paths`, so two definitions are one
 ## when their ids are, and a known item is found by comparing ids, never
@@ -311,6 +310,9 @@ pub struct Names:
     ## The alias whose declaration is being lowered, whose positional
     ## parameters messages name (`ShowAlias`), or `NONE`.
     pub shown_alias: u32 = NONE
+    ## The steps of the resolver's loops whose number no caller bounds: the
+    ## counted tests of `unit.hd` hold them linear in the source.
+    pub work: usize = 0
 
 ## Fresh tables, which hold the known items' paths.
 pub fn new_names() -> *mut Names:

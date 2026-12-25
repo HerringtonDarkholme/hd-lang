@@ -1,6 +1,6 @@
 ## Interface items: what one declaration's header lowers to, and the
 ## records a unit's interface stores them as, as
-## `crates/hd_resolve/src/iface.rs`'s `Item` and `put_item`/`get_item`.
+## `crates/hd_iface/src/iface.rs`'s `Item` and `put_item`/`get_item`.
 ##
 ## Definitions, symbols, types, type lists and rows are the ids of
 ## `Names`' tables. A record names them by the rows of entry-local tables
@@ -194,8 +194,9 @@ pub enum ItemData:
     Method(owner: u32, sig: FnSig, has_body: bool, call: CallAttrs)
     Enum(shared: List[Field], variants: List[Variant], attrs: TypeAttrs)
     AssocType(owner: u32, bounds: List[u32], bound_lifetimes: List[List[u16]])
-    Alias(body: u32, lifetimes: List[u16])
-    Newtype(inner: u32, attrs: TypeAttrs)
+    ## `fn_lifetimes` is as [`Field.fn_lifetimes`].
+    Alias(body: u32, lifetimes: List[u16], fn_lifetimes: List[u16])
+    Newtype(inner: u32, fn_lifetimes: List[u16], attrs: TypeAttrs)
     Builtin(attrs: TypeAttrs)
     Binding(ty: u32)
 
@@ -270,7 +271,7 @@ impl Item:
         self.data = match replace(&mut self.data, .Binding(0)):
             .Struct(fields, a) => .Struct(fields, marked(a))
             .Enum(shared, variants, a) => .Enum(shared, variants, marked(a))
-            .Newtype(inner, a) => .Newtype(inner, marked(a))
+            .Newtype(inner, lifetimes, a) => .Newtype(inner, lifetimes, marked(a))
             other => other
 
     ## Whether the item is one of a `@cfg` pair.
@@ -332,14 +333,14 @@ pub fn record_params(names: *mut Names, item: &Item) -> void:
         names.paths.set_param_name(item.def, index, name)
         index += 1
 
-# Writes records over the entry's tables. A type the wire form has no row
-# for (one with an inference variable or a body's own type) marks the
-# record bad, where the Rust writer returns the stage's error.
+# Writes records over the entry's tables. A header holds no inference
+# variable and no type of a body, which alone have no wire form.
 pub struct ItemWriter:
     names: *mut Names
     pub tables: TableWriter
     pub out: Writer
-    pub bad: bool = false
+    # The item whose record it writes.
+    at: u32 = NONE
 
 impl ItemWriter:
     pub fn new(names: *mut Names) -> ItemWriter:
@@ -366,7 +367,7 @@ impl ItemWriter:
     fn row(&mut self, row: u32?) -> void:
         match row:
             .Some(r) => self.out.u32(r)
-            .None => self.bad = true
+            .None => panic("the header of `${self.names.path(self.at)}` holds a type of a body")
 
     fn ty(&mut self, t: u32) -> void:
         row := self.tables.ty(&self.names.pool, &self.names.paths, t)
@@ -592,13 +593,15 @@ impl ItemWriter:
                 self.def(owner)
                 self.tys(bounds)
                 self.lifetime_lists(bound_lifetimes)
-            .Alias(body, lifetimes) =>
+            .Alias(body, lifetimes, fn_lifetimes) =>
                 self.out.u8(7)
                 self.ty(body)
                 self.lifetimes(lifetimes)
-            .Newtype(inner, attrs) =>
+                self.lifetimes(fn_lifetimes)
+            .Newtype(inner, fn_lifetimes, attrs) =>
                 self.out.u8(8)
                 self.ty(inner)
+                self.lifetimes(fn_lifetimes)
                 self.type_attrs(&attrs)
             .Builtin(attrs) =>
                 self.out.u8(9)
@@ -623,17 +626,17 @@ pub struct Export:
 
 ## The bytes of `items`, `exports` (sorted by module and name) and module
 ## marks (`encode_items`): entry-local tables, then the records at offsets
-## their index names, so one decodes alone. `.None` when a type has no
-## wire form.
+## their index names, so one decodes alone.
 pub fn encode_items(
     names: *mut Names,
     items: &List[*Item],
     exports: &List[Export],
     module_marks: &List[ModuleMark],
-) -> List[u8]?:
+) -> List[u8]:
     let mut body = ItemWriter::new(names)
     let mut index = writer()
     for it in items:
+        body.at = it.def
         def := body.tables.def(&names.paths, it.def)
         index.u32(def)
         index.len(body.out.bytes.len())
@@ -661,15 +664,13 @@ pub fn encode_items(
                 .Some(s) => body.tables.sym(s)
                 .None => NONE
         )
-    if body.bad:
-        return .None
     let mut out = writer()
     body.tables.write(&names.paths, &mut out)
     out.len(items.len())
     out.bytes.extend(index.bytes)
     out.blob(&body.out.bytes)
     out.bytes.extend(tail.bytes)
-    .Some(out.bytes)
+    out.bytes
 
 ## A unit's item records, each decoded when it is asked for
 ## (`Items::with_source`), as rustc decodes a crate's metadata by its
@@ -1023,10 +1024,10 @@ fn get_data(r: &mut Reader, t: &Tables) -> ItemData?:
             .Some(.AssocType(owner, bounds, get_lifetime_lists(r)?))
         7 =>
             body := t.ty(r.u32())?
-            .Some(.Alias(body, get_lifetimes(r)?))
+            .Some(.Alias(body, get_lifetimes(r)?, get_lifetimes(r)?))
         8 =>
             inner := t.ty(r.u32())?
-            .Some(.Newtype(inner, get_type_attrs(r, t)?))
+            .Some(.Newtype(inner, get_lifetimes(r)?, get_type_attrs(r, t)?))
         9 => .Some(.Builtin(get_type_attrs(r, t)?))
         10 => .Some(.Binding(t.ty(r.u32())?))
         _ => .None

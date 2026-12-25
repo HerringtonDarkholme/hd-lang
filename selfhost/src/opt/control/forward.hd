@@ -65,7 +65,27 @@ fn void_scope(b: &Body, i: usize) -> bool:
     blk := usize(b.a[i])
     b.tags[blk] == BLOCK && b.ty[blk] == VOID && b.b[blk] == NONE
 
+# Whether some void scope's block has a label, the only kind of join a
+# `Break` is ever sent past.
+fn forwards(b: &Body, work: &mut usize) -> bool:
+    let mut labelled: List[bool] = []
+    for i in 0..b.len():
+        *work += 1
+        if !void_scope(b, i):
+            continue
+        if labelled.is_empty():
+            labelled = List::filled(b.len(), false)
+            for r in &b.label_inst:
+                *work += 1
+                if *r != NONE:
+                    labelled[usize(*r)] = true
+        if labelled[usize(b.a[i])]:
+            return true
+    false
+
 fn redirect(b: &mut Body, work: &mut usize) -> bool:
+    if !forwards(b, work):
+        return false
     n := b.len()
     topo := topology(b)
     nst := nest(b, &topo)
