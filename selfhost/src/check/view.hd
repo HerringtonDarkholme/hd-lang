@@ -125,7 +125,11 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
                     .Ok(body) =>
                         for e in &verify_checked(&body):
                             out.push("invalid $path ${e.invariant} ${e.what}\n")
-                        match write_body(&body, &names.pool, &names.paths):
+                        # Rust hd names what a fact is attached to after
+                        # the recorder has read the body.
+                        let mut recorded = body
+                        recorded.label = ""
+                        match write_body(&recorded, &names.pool, &names.paths):
                             .Some(bytes) =>
                                 if bytes == want:
                                     same += 1

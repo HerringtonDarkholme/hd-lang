@@ -12,5 +12,6 @@ pub use self.{
     init,
     lends,
     moves,
+    part,
     view,
 }

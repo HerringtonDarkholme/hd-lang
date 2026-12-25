@@ -22,6 +22,7 @@
 use std.mem.replace
 use std.collections.Set
 use pkg.check.args.{Formals, arguments}
+use pkg.check.derive.check_derivations
 use pkg.check.default.{DEFAULT, check_defaults}
 use pkg.check.error.check_errors
 use pkg.check.facts.{check_facts, facts_of_call}
@@ -638,6 +639,7 @@ pub fn check_module(
     check_errors(m, heads, &mut defaults)
     check_forwarders(m, heads, &mut defaults)
     check_facts(m, heads, &mut defaults)
+    check_derivations(m, heads, &mut defaults)
     let mut named: Map[u32, usize] = {}
     for c in &defaults:
         named[c.def] = named.get(&c.def).copied().unwrap_or(0) + 1

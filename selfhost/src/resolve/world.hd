@@ -336,6 +336,19 @@ impl Iface:
                 .None => pass
         out
 
+    ## The derive templates for declared types (`annot.template.form`).
+    ## Cost: the first ask reads each once.
+    pub fn templates(&mut self) -> List[*Item]:
+        defs := match &self.records:
+            .Some(records) => records.templates.clone()
+            .None => return [for (_, it) in &self.items if it.is_template() => *it]
+        let mut out: List[*Item] = []
+        for d in defs:
+            match self.item(d):
+                .Some(it) => out.push(it)
+                .None => pass
+        out
+
     ## The implementations without a trait of the types `head`. Cost: the
     ## first ask reads each such implementation of the unit once.
     pub fn inherent_of(&mut self, head: HeadKey, names: &Names) -> List[*Item]:

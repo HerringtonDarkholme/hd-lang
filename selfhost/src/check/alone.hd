@@ -17,7 +17,7 @@ use pkg.tir.wire.write_body
 let STD: List[(string, string)] = [
     (
         "std.core",
-        "use std.meta.Structure\n\npub trait Copy\n\npub trait Clone:\n    fn clone(&self) -> Self\n\nimpl[T] Clone for T by Structure:\n    fn clone(&self) -> T: panic(\"\")\n\npub trait Eq:\n    fn eq(&self, other: &Self) -> bool\n\npub trait Hash\n",
+        "use std.meta.Structure\n\npub trait Copy\n\npub trait Clone:\n    fn clone(&self) -> Self\n\nimpl[T] Clone for T by Structure:\n    fn clone(&self) -> T: panic(\"\")\n\npub trait Eq:\n    fn eq(&self, other: &Self) -> bool\n\npub trait Hash\n\npub trait Listed:\n    fn listed(&self) -> i32\n\nimpl[T] Listed for T by Structure:\n    fn listed(&self) -> i32: 0\n",
     ),
     ("std.num", "pub trait Num\n"),
     ("std.option", "pub struct Home: pass\n"),
@@ -70,8 +70,18 @@ fn whole(src: &Src) -> void:
 ## Every body of the module `source` over the few declarations of [`STD`],
 ## by its path and kind: its text (`tir.view`), or why it was declined.
 pub fn with_std(source: string) -> Map[string, string]:
-    store := new_store()
     let mut out: Map[string, string] = {}
+    let (names, bodies) = std_bodies(source)
+    for c in &bodies:
+        text := match &c.body:
+            .Ok(b) => tir_view.read(write_body(b, &names.pool, &names.paths).unwrap_or([]))
+            .Err(why) => why.clone()
+        out["${names.path(c.def)} ${c.kind}"] = text
+    out
+
+## Every body of the module `source` over the declarations of [`STD`].
+pub fn std_bodies(source: string) -> (*mut Names, List[Checked]):
+    store := new_store()
     for path in ["std", "app"]:
         given := if path == "std": STD.clone() else: [(path, source)]
         let mut mods: List[ModIn] = []
@@ -98,21 +108,17 @@ pub fn with_std(source: string) -> Map[string, string]:
             store.add(path, read_back(store.names, iface))
             continue
         built.unit.r.world.live = .Some(from_store(store))
-        names := store.names
-        for c in check_module(
-            built.unit,
-            unit.mods[0].src,
-            built.scopes[0].scope,
-            path,
-            &built.heads[0],
-        ):
-            text := match &c.body:
-                .Ok(b) =>
-                    bytes := write_body(b, &names.pool, &names.paths).unwrap_or([])
-                    tir_view.read(bytes)
-                .Err(why) => why
-            out["${names.path(c.def)} ${c.kind}"] = text
-    out
+        return (
+            store.names,
+            check_module(
+                built.unit,
+                unit.mods[0].src,
+                built.scopes[0].scope,
+                path,
+                &built.heads[0],
+            ),
+        )
+    panic("the module is always checked")
 
 ## `bodies` without the module's initialization and default values.
 pub fn functions(bodies: List[Checked]) -> List[Checked]:

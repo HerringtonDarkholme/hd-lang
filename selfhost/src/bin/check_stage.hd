@@ -12,6 +12,7 @@
 # Cost: the unit's resolution, one check of each function body, and one
 # write of each body the port accepts.
 use pkg.check.body.check_module
+use pkg.check.part.DERIVED
 use pkg.driver.{Driver, new_driver}
 use pkg.host.Compiler
 use pkg.resolve.unit.build_unit
@@ -51,6 +52,9 @@ fn check(compiler: *mut dyn Compiler, driver: *mut Driver, job: List[u8]) -> voi
             continue
         for c in check_module(built.unit, m.src, built.scopes[k].scope, m.path, &built.heads[k]):
             let .Ok(body) = c.body else:
+                continue
+            # The Rust checker does not ask for a derivation's bodies yet.
+            if c.part == DERIVED:
                 continue
             # A type with no wire form: the Rust checker takes the body.
             let .Some(bytes) = write_body(&body, &names.pool, &names.paths) else:
