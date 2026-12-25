@@ -1,4 +1,7 @@
 ## Functions the ported checker takes.
+use std.error.Error
+use std.meta.facts_of
+
 let LIMIT: i32 = 40
 
 ## The greatest common divisor, by Euclid.
@@ -162,3 +165,56 @@ fn scaled(x: u64, by: u64 = x + 1, scale: Scale = Scale { base: by }) -> u64:
 
 pub fn scales() -> u64:
     scaled(2) + scaled(2, 5) + scaled(2, 5, Scale { by: 1, base: 7 })
+
+# Bodies the compiler makes: an error's messages, cause and conversion, a
+# method forwarded to a part, and a function's facts.
+@error("$digits digits")
+struct Unread:
+    digits: i32
+
+@error
+enum Problem:
+    @error("cannot read")
+    Read(@from cause: Unread)
+    @error("$_0 is out of range")
+    Range(i32)
+
+fn unread(digits: i32) -> Result[i32, Unread]:
+    if digits > 2: .Err(Unread { digits }) else: .Ok(digits)
+
+fn read(digits: i32) -> Result[i32, Problem]:
+    n := unread(digits)?
+    if n == 2: .Err(.Range(n)) else: .Ok(n)
+
+trait Area:
+    fn area(&self) -> i32
+
+impl Area for Circle:
+    fn area(&self) -> i32:
+        self.radius * self.radius * 3
+
+struct Disc:
+    Circle
+    name: string
+
+impl Area for Disc by Circle
+
+struct Unit:
+    name: string
+
+fn unit(name: string) -> Unit:
+    Unit { name: "$name$name" }
+
+@unit("m")
+fn length() -> i32:
+    2
+
+pub fn made() -> string:
+    disc := Disc { Circle: Circle { center: Point { x: 1 }, radius: 2 }, name: "d" }
+    shown := match (read(3), read(2)):
+        (.Err(a), .Err(b)) => "$a, $b, ${a.source().is_some()}"
+        _ => "read"
+    of := match facts_of(length).find::[Unit]():
+        .Some(u) => u.name
+        .None => "none"
+    "$shown ${disc.area()} ${length()}$of"

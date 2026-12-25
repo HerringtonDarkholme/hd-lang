@@ -1,0 +1,201 @@
+## What a function value passed to a call may keep, and what the call's
+## result holds of what it captured or returns
+## (`ref.generic.outlives.argument-result`, `ref.generic.call.function`): the
+## parts of `call_sig` in `dep_results.rs` and of `local_refs.rs` that read
+## only the callee's signature.
+##
+## Cost: one walk of each parameter's type and of the result's, entering each
+## distinct type once, and the bounds.
+use std.collections.Set
+use pkg.check.deps.kept.static_bounded
+use pkg.check.deps.layout.{Slot, bare_parts, param_of}
+use pkg.resolve.item.{FnSig, Generic}
+use pkg.resolve.names.Names
+use pkg.types.pool.Pool
+
+## A type parameter: its owner and its number.
+pub type Param = (u32, u16)
+
+## Where a top slot of a scoped closure's result lies in the result of its
+## parameter's `Fn` or `FnMut` bound (`fn.closure.lifetime.return.scoped`).
+@derive(Eq)
+pub enum Spot:
+    ## A position of the bound's own, as a reference it writes or the
+    ## suspension of `Suspend[U]`.
+    Own
+    ## A position of a type parameter, as `R` of `F < Fn(T) -> R`.
+    Param
+    ## A position of a type parameter bounded by `'static`.
+    Static
+
+## Whether `t` names the parameter `p` within a function type, where what `p`
+## holds has no position. Each distinct type is entered once on each side.
+pub fn hidden(pool: &Pool, t: u32, p: Param) -> bool:
+    let mut seen: Set[(u32, bool)] = Set::new()
+    let mut work = [(t, false)]
+    while true:
+        let .Some((at, under)) = work.pop() else:
+            break
+        if !pool.has_param(at) || !seen.insert((at, under)):
+            continue
+        match pool.get(at):
+            .Param(owner, index) =>
+                if under && (owner, index) == p:
+                    return true
+            .Ref(inner, _, _) => work.push((inner, under))
+            .Adt(_, args) =>
+                for a in pool.list_items(args):
+                    work.push((a, under))
+            .TraitValue(_, args, _) =>
+                for a in pool.list_items(args):
+                    work.push((a, under))
+            .Fn(params, result, _, _, _, _) =>
+                for a in pool.list_items(params):
+                    work.push((a, true))
+                work.push((result, true))
+            _ => pass
+    false
+
+## Whether an argument of the type parameter `p` may hold a closure's captured
+## origins at a call of `sig`: each type that names `p` gives it a position,
+## but a function type and an opaque type do not
+## (`ref.generic.outlives.instance`).
+pub fn scoped_param(pool: &Pool, sig: &FnSig, p: Param) -> bool:
+    (
+        !pool.has_opaque(sig.ret)
+        && !hidden(pool, sig.ret, p)
+        && !sig.params.any(fn(x): hidden(pool, x._1, p))
+    )
+
+## The inputs' type and the output's of the `Fn` or `FnMut` bound of `g`, and
+## whether its inputs write a lifetime.
+pub fn fn_bound(names: &Names, g: &Generic) -> (u32, u32, bool)?:
+    for k in 0..g.bounds.len():
+        let .Some((def, args)) = names.pool.trait_value(g.bounds[k]) else:
+            continue
+        if names.known.fn_trait_name(def).is_none() || names.pool.list_len(args) < 2:
+            continue
+        inputs := names.pool.list_at(args, 0)
+        n := names.pool.ref_slots(inputs)
+        let writes = false
+        if k < g.bound_lifetimes.len():
+            for j in 0..n:
+                writes = writes || g.bound_lifetimes[k].get(j).unwrap_or(0) != 0
+        return .Some((inputs, names.pool.list_at(args, 1), writes))
+    .None
+
+## Whether a closure written for a parameter whose type is the bare type
+## parameter `index` of the callee may capture local references
+## (`ref.generic.outlives.argument`).
+pub fn scoped_generic(names: &Names, sig: &FnSig, owner: u32, index: u16) -> bool:
+    k := usize(index)
+    (
+        k < sig.generics.len()
+        && !static_bounded(names, &sig.generics[k])
+        && scoped_param(&names.pool, sig, (owner, index))
+    )
+
+## A slot that a value at a position of a bound's own result may fill: whether
+## a suspension's; `.None` for a function type's, which holds no captured
+## origins (`ref.generic.outlives.written`), and a whole referent's.
+pub fn own_kind(s: &Slot) -> bool?:
+    if s.hold:
+        return .Some(true)
+    if s.fun || s.whole: .None else: .Some(false)
+
+# The pairs of a function type, by what each parameter in its result may
+# hold: each one in its inputs.
+struct Pairs:
+    list: List[(Param, Param)] = []
+    seen: Set[(Param, Param)] = Set::new()
+
+impl Pairs:
+    fn push(&mut self, q: Param, p: Param) -> void:
+        if self.seen.insert((q, p)):
+            self.list.push((q, p))
+
+    # The pairs that the map of a function value of type `arg` gives; false
+    # when it gives none that line up.
+    fn by_value(&mut self, names: &mut Names, inputs: &List[u32], result: u32, arg: u32?) -> bool:
+        let .Some(a) = arg else:
+            return false
+        let .Some(flows) = names.pool.fn_hole_flows(inputs, result, a) else:
+            return false
+        # A projection's slot holds what its parameters hold, which the
+        # structural pairs take.
+        let mut found: List[(Param, Param)] = []
+        for (q, p) in flows:
+            match (param_of(&names.pool, q), param_of(&names.pool, p)):
+                (.Some(q), .Some(p)) => found.push((q, p))
+                _ => return false
+        for (q, p) in found:
+            self.push(q, p)
+        true
+
+    fn structural(&mut self, pool: &Pool, inputs: &List[u32], result: u32, written: bool) -> void:
+        let (qs, _) = bare_parts(pool, result)
+        if qs.is_empty():
+            return
+        let mut ps: List[Param] = []
+        let mut seen: Set[Param] = Set::new()
+        for t in inputs:
+            for p in bare_parts(pool, *t)._0:
+                if seen.insert(p):
+                    ps.push(p)
+        for q in qs:
+            if written || ps.any(fn(p): *p != q):
+                for p in &ps:
+                    self.push(q, *p)
+
+## Each (result, input) pair of type parameters where a function type in one
+## of the callee's parameters' types, or a type parameter's `Fn` bound, puts
+## the first in its result and the second in its inputs, and a result
+## position of the first may hold what the second holds at the call. Where the
+## argument is a function value whose type lines up, its map says which
+## (`fn.type.lifetime.result.param.position.shared`). `args` holds each
+## argument's own type.
+pub fn param_flows(
+    names: &mut Names,
+    sig: &FnSig,
+    def: u32,
+    args: &List[u32?],
+) -> List[(Param, Param)]:
+    let mut out = Pairs {}
+    let mut seen: Set[u32] = Set::new()
+    for p in 0..sig.params.len():
+        top := names.pool.fn_view(sig.params[p]._1)
+        let mut work = [top]
+        while true:
+            let .Some(t) = work.pop() else:
+                break
+            if !names.pool.has_param(t) || (t != top && !seen.insert(t)):
+                continue
+            match names.pool.get(t):
+                .Fn(params, result, _, _, _, _) =>
+                    inputs := names.pool.list_items(params)
+                    let written = false
+                    if t == top:
+                        arg := args.get(p).unwrap_or(.None)
+                        if out.by_value(names, &inputs, result, arg):
+                            names.pool.children(t, &mut work)
+                            continue
+                    else:
+                        written = inputs.any(fn(a): names.pool.ref_slots(*a) > 0)
+                    out.structural(&names.pool, &inputs, result, written)
+                _ => pass
+            names.pool.children(t, &mut work)
+    for k in 0..sig.generics.len():
+        let .Some((inputs, output, written)) = fn_bound(names, &sig.generics[k]) else:
+            continue
+        # The argument whose parameter this bare type parameter types.
+        let arg: u32? = .None
+        for p in 0..sig.params.len():
+            if param_of(&names.pool, sig.params[p]._1) == .Some((def, u16(k))):
+                arg = args.get(p).unwrap_or(.None)
+                break
+        items := match names.pool.get(inputs):
+            .Adt(.Product(false), items) => names.pool.list_items(items)
+            _ => [inputs]
+        if !out.by_value(names, &items, output, arg):
+            out.structural(&names.pool, &[inputs], output, written)
+    out.list

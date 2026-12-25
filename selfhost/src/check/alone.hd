@@ -28,7 +28,7 @@ let STD: List[(string, string)] = [
     ),
     (
         "std.meta",
-        "use std.collections.list.List\n\npub trait Inspectable:\n    fn runtime_type(&self) -> i32\n\npub struct Facts:\n    pub items: *List[*dyn Inspectable]\n",
+        "use std.collections.list.List\n\npub trait Inspectable:\n    fn runtime_type(&self) -> i32\n\npub struct Facts:\n    pub items: *List[*dyn Inspectable]\n\n@intrinsic(\"facts_of\")\npub fn facts_of[F](f: F) -> Facts: panic(\"\")\n",
     ),
     (
         "std.error",
@@ -123,7 +123,7 @@ pub fn all_alone(source: string) -> (List[Checked], usize):
 
 # Every body of the module `source` in a unit with the modules `others`,
 # each a path and a source, and what the lookups looked at.
-fn checked_after(others: List[(string, string)], source: string) -> (List[Checked], usize):
+pub fn checked_after(others: List[(string, string)], source: string) -> (List[Checked], usize):
     store := new_store()
     k := others.len()
     let mut mods: List[ModIn] = []
@@ -179,15 +179,28 @@ pub fn linear(source: fn(usize) -> string, per_line: usize) -> void:
     assert_equal(works[1] - works[0], 500 * per_line)
     assert_equal(works[2] - works[1], 1000 * per_line)
 
-## What the check says of the last body of `source`.
+## What the check says of the last body of `source`, which uses only what the
+## compiler supplies of `std.core` and `std.ops`.
 pub fn verdict(source: string) -> string:
-    let (bodies, _) = checked_alone(source)
+    let (every, _) = checked_after([("std.core", ""), ("std.ops", "")], source)
+    bodies := functions(every)
+    match &bodies[bodies.len() - 1].body:
+        .Ok(_) => "taken"
+        .Err(why) => why
+
+## [`verdict`] for a module that uses `Fn` and `FnMut` of `std.ops`.
+pub fn verdict_with_fns(source: string) -> string:
+    ops := "pub trait Tuple\n\npub trait FnMut[I < Tuple, O, \$ R = \$()]:\n    fn call_mut(&mut self, args: I) -> O \$ R\n\npub trait Fn[I < Tuple, O, \$ R = \$()] < FnMut[I, O, \$ R]:\n    fn call(&self, args: I) -> O \$ R\n"
+    let (all, _) = checked_after([("std.ops", ops)], source)
+    bodies := functions(all)
     match &bodies[bodies.len() - 1].body:
         .Ok(_) => "taken"
         .Err(why) => why
 
 ## The types and functions that the programs of [`judge`] use.
-pub let HEAD: string = """struct User:
+pub let HEAD: string = """use std.ops.Fn
+
+struct User:
     name: i32
     age: i32
 
@@ -260,3 +273,137 @@ tests:
         )
         # gap: the port has no form for that proof yet.
         assert_equal(bodies[&"app/f 0"], "method of an unproved trait")
+
+    it("remembers a skipped binding past a branch that never completes"):
+        # `names.definite.skipped`: `x` is bound only where `a` holds.
+        skip := "binding a path may skip"
+        head := "fn f(a: bool, b: bool, n: i32) -> i32:\n    c := a && (x := n) > 0\n"
+        both := "if b: return 1 else: return 2"
+        let mut wrong: List[string] = []
+        for (what, rest, says) in [
+            ("next arm", "    match n:\n        1 =>\n            $both\n        _ => x\n", skip),
+            (
+                "after match",
+                "    match n:\n        1 => 0\n        _ =>\n            $both\n    x\n",
+                skip,
+            ),
+            ("after while", "    while b:\n        $both\n    x\n", skip),
+            ("after closure", "    g := fn() -> i32:\n        $both\n    x\n", skip),
+            ("in closure", "    g := fn() -> i32: x\n    0\n", skip),
+            ("other branch", "    if b:\n        $both\n    x\n", skip),
+            ("no use", "    match n:\n        1 =>\n            $both\n        _ => 0\n", "taken"),
+            (
+                "proved",
+                "    if a && (y := n) > 0:\n        match n:\n            1 => y\n            _ => y\n    else: 0\n",
+                "taken",
+            ),
+            (
+                "guard returns",
+                "    if !(a && (y := n) > 0):\n        return 0\n    match n:\n        1 => 1\n        _ => y\n",
+                "taken",
+            ),
+        ]:
+            found := verdict("$HEAD$head$rest")
+            if found != says:
+                wrong.push("$what: $found")
+        assert_equal(wrong, [])
+
+    it("knows which paths skip a binding, whatever leaves the others"):
+        # `x` is bound only where `a` holds; each `rest` reads it or not.
+        skip := "binding a path may skip"
+        head := "fn stop() -> never:\n    while true: pass\n\nfn f(a: bool, b: bool, n: i32) -> i32:\n    c := a && (x := n) > 0\n"
+        guard := "fn stop() -> never:\n    while true: pass\n\nfn f(a: bool, b: bool, n: i32) -> i32:\n"
+        let mut wrong: List[string] = []
+        for (what, source, says) in [
+            # One branch leaves: the other still has the paths without `x`.
+            ("return in then", "${head}    if b:\n        return 1\n    x\n", skip),
+            ("return in else", "${head}    if b: pass\n    else:\n        return 1\n    x\n", skip),
+            (
+                "return in one arm",
+                "${head}    match n:\n        1 =>\n            return 1\n        _ => pass\n    x\n",
+                skip,
+            ),
+            (
+                "return in every arm but the reader",
+                "${head}    match n:\n        1 =>\n            return 1\n        2 =>\n            return 2\n        _ => x\n",
+                skip,
+            ),
+            # Both branches leave, inside another construct.
+            (
+                "if in if",
+                "${head}    if b:\n        if n > 1: return 1 else: return 2\n    else: pass\n    x\n",
+                skip,
+            ),
+            (
+                "if in else",
+                "${head}    if b: pass\n    else:\n        if n > 1: return 1 else: return 2\n    x\n",
+                skip,
+            ),
+            (
+                "match in match",
+                "${head}    match n:\n        1 =>\n            match b:\n                true => return 1\n                false => return 2\n        _ => x\n",
+                skip,
+            ),
+            (
+                "after match in match",
+                "${head}    match n:\n        1 =>\n            match b:\n                true =>\n                    if a: return 1 else: return 2\n                false => pass\n        _ => pass\n    x\n",
+                skip,
+            ),
+            (
+                "if in a guarded arm",
+                "${head}    match n:\n        k if k > 1 =>\n            if b: return 1 else: return 2\n        _ => x\n",
+                skip,
+            ),
+            # What leaves is a loop without `break`, or a call.
+            ("endless loop in then", "${head}    if b:\n        while true: pass\n    x\n", skip),
+            (
+                "endless loop in both",
+                "${head}    match n:\n        1 =>\n            if b:\n                while true: pass\n            else:\n                while true: pass\n        _ => x\n",
+                skip,
+            ),
+            (
+                "call in both",
+                "${head}    match n:\n        1 =>\n            if b: stop() else: stop()\n        _ => x\n",
+                skip,
+            ),
+            (
+                "break in both",
+                "${head}    while b:\n        if n > 1: break else: break\n    x\n",
+                skip,
+            ),
+            (
+                "continue in both",
+                "${head}    while b:\n        if n > 1: continue else: continue\n    x\n",
+                skip,
+            ),
+            # Only the paths that made `x` are left (`names.definite.diverging`).
+            (
+                "guard returns",
+                "${guard}    if !(a && (x := n) > 0):\n        return 0\n    x\n",
+                "taken",
+            ),
+            (
+                "guard returns in both",
+                "${guard}    if !(a && (x := n) > 0):\n        if b: return 1 else: return 2\n    x\n",
+                "taken",
+            ),
+            (
+                "guard matches",
+                "${guard}    if !(a && (x := n) > 0):\n        match n:\n            1 => return 1\n            _ => return 2\n    x\n",
+                "taken",
+            ),
+            (
+                "guard loops",
+                "${guard}    if !(a && (x := n) > 0):\n        while true: pass\n    x\n",
+                "taken",
+            ),
+            (
+                "guard calls",
+                "${guard}    if !(a && (x := n) > 0):\n        stop()\n    x\n",
+                "taken",
+            ),
+        ]:
+            found := verdict("$HEAD$source")
+            if found != says:
+                wrong.push("$what: $found")
+        assert_equal(wrong, [])

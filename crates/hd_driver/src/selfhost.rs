@@ -42,6 +42,7 @@ use std::thread::ThreadId;
 
 use hd_base::Hash128;
 use hd_base::work::Counter;
+use hd_resolve::iface::Names;
 use hd_syntax::columns::{Columns, Syntax};
 
 use crate::unit_stage::file_key;
@@ -357,6 +358,7 @@ pub(crate) fn source(text: &str) -> Vec<u8> {
 /// # Errors
 /// As [`Session::syntax`]'s.
 pub(crate) fn check(
+    names: &Names<'_>,
     path: &str,
     modules: usize,
     bundle: impl FnOnce() -> Vec<u8>,
@@ -378,7 +380,7 @@ pub(crate) fn check(
             Given::Syntax(_) => Err("a unit's job gave a file".to_owned()),
         })
         .and_then(|bytes| {
-            crate::unit_stage::bodies(&bytes, modules)
+            crate::unit_stage::bodies(names, &bytes, modules)
                 .ok_or_else(|| "its bodies do not read".into())
         });
     hd_base::work::add(Counter::StageCalls, u64::from(given.is_ok()));
