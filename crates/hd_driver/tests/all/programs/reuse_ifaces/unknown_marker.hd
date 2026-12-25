@@ -1,0 +1,2 @@
+pub fn cross(code: fn() -> i32 + Send) -> i32:
+    code()
