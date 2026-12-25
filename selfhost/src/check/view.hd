@@ -11,6 +11,9 @@
 ## Cost: the units' resolution, one check and one write of each body.
 use std.collections.Set
 use pkg.check.body.check_module
+use pkg.check.report.{REFUSED, Refusal}
+use pkg.resolve.names.Names
+use pkg.resolve.src.Src
 use pkg.resolve.iface.{unit_iface, write_iface}
 use pkg.resolve.unit.{UnitOut, build_unit}
 use pkg.resolve.world.{Questions, Store, UnitIn, read_bundle}
@@ -75,6 +78,31 @@ pub fn from_store(store: *mut Store) -> *mut dyn Questions:
 # recorded as the default it is checked as.
 let KINDS: List[string] = ["Fn", "Init", "TestCase", "Default", "Default"]
 
+# The errors of the body `path`, each with its code, its module, its line and
+# its message; `refuses` first when the Rust checker accepts the body.
+fn refusal(
+    names: *mut Names,
+    module: string,
+    src: *Src,
+    path: string,
+    found: Refusal,
+    agreed: bool,
+    out: &mut List[string],
+) -> void:
+    if found.is_none():
+        return
+    if !agreed:
+        out.push("refuses $path\n")
+    for d in &found.rows:
+        line := src.text.slice(0, usize(d.span.lo)).split("\n").count()
+        out.push("report ${d.code} $module:$line ${d.message}\n")
+    match found.partial:
+        .Some(why) => out.push("partial $path $why\n")
+        .None => pass
+    match found.cause:
+        .Some(def) => out.push("caused $path ${names.path(def)}\n")
+        .None => pass
+
 fn count(declined: &mut Map[string, usize], why: string) -> void:
     declined[why] = declined.get(&why).copied().unwrap_or(0) + 1
 
@@ -95,6 +123,8 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
     let mut same: usize = 0
     let mut refused: usize = 0
     let mut declined: Map[string, usize] = {}
+    # Why the port declined the bodies that the Rust checker refuses.
+    let mut open: Map[string, usize] = {}
     let mut out: List[string] = []
     let mut added: List[string] = []
     names := store.names
@@ -125,6 +155,7 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
                 want := match wanted.get_mut(&name):
                     .Some(left) if !left.is_empty() => left.remove(0)
                     _ => continue
+                refusal(names, u.mods[k].path, src, path, c.refusal, want.is_empty(), &mut out)
                 match c.body:
                     .Ok(_) if want.is_empty() => out.push("accepts $path\n")
                     .Ok(body) =>
@@ -145,7 +176,10 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
                                     out.push(tir_view.read(want))
                             .None => out.push("unwritten $path\n")
                     # Both checkers refuse it: Rust hd reports, the port declines.
-                    .Err(_) if want.is_empty() => refused += 1
+                    .Err(why) if want.is_empty() =>
+                        refused += 1
+                        if why != REFUSED:
+                            count(&mut open, why)
                     .Err(why) => count(&mut declined, why)
     for path in &added:
         store.drop(*path)
@@ -172,4 +206,6 @@ pub fn view(input: List[u8], store: *mut Store) -> Result[string, string]:
     let mut counts = "same $same\nrefused $refused\n"
     for (why, n) in &declined:
         counts += "declined $n $why\n"
+    for (why, n) in &open:
+        counts += "open $n $why\n"
     .Ok(counts + out.join(""))

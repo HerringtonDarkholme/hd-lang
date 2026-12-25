@@ -1,0 +1,260 @@
+## What a call may write, and how those effects spread through a component of
+## the call graph: a port of `hd_tir::own::memory_effects`. A write through a
+## parameter past the 64th counts as an external write.
+use std.collections.Deque
+use std.testing.{assert, assert_equal}
+
+use pkg.tir.body.Callee
+
+## Memory a call may change. `handles` are writes that only a proved
+## generated handle in that argument rules out.
+@derive(Eq, Debug)
+pub struct Writes:
+    pub external: bool = false
+    pub parameters: u64 = 0
+    pub handles: u64 = 0
+
+pub fn external() -> Writes:
+    Writes { external: true }
+
+impl Writes:
+    pub fn parameter(index: u32) -> Self:
+        if index < 64: Writes { parameters: 1u64 << u64(index) } else: external()
+
+    pub fn handle(index: u32) -> Self:
+        if index < 64: Writes { handles: 1u64 << u64(index) } else: external()
+
+    pub fn any(&self) -> bool:
+        self.external || self.parameters != 0 || self.handles != 0
+
+    ## Adds `other`, and says whether that changed anything. External memory
+    ## holds every other write.
+    pub fn join(&mut self, other: &Writes) -> bool:
+        before := self.clone()
+        if self.external || other.external:
+            self.external = true
+            self.parameters = 0
+            self.handles = 0
+        else:
+            self.parameters |= other.parameters
+            self.handles |= other.handles
+        before != *self
+
+    # What is here and was not in `sent`.
+    fn delta(&self, sent: &Writes) -> Writes:
+        Writes {
+            external: self.external && !sent.external,
+            parameters: self.parameters & ~sent.parameters,
+            handles: self.handles & ~sent.handles,
+        }
+
+## Where a reference argument points. Only an exact reference to private
+## storage rules a write out; a further dereference stays external.
+pub enum Origin:
+    Private
+    Parameter(index: u32)
+    External
+
+impl Origin:
+    pub fn writes(&self) -> Writes:
+        match self:
+            .Private => Writes {}
+            .Parameter(index) => Writes::parameter(index)
+            .External => external()
+
+## A handle proved to come from a generated factory, or passed on unchanged.
+## Its type alone proves nothing.
+pub enum HandleOrigin:
+    Trusted
+    Parameter(index: u32)
+    Unknown
+
+## What a call adds to its caller: the callee's writes through the origins of
+## its arguments, or one fixed effect when the callee writes anything.
+pub enum Transfer:
+    Arguments(references: List[Origin])
+    WithHandles(references: List[Origin], handles: List[HandleOrigin])
+    Any(writes: Writes)
+
+fn through(
+    writes: &Writes,
+    references: &List[Origin],
+    handles: &List[HandleOrigin],
+    work: &mut usize,
+) -> Writes:
+    *work += 1
+    let mut out = Writes { external: writes.external }
+    let left = writes.parameters
+    while left != 0 && !out.external:
+        *work += 1
+        _ := match references.get(usize(left.trailing_zeros())):
+            .Some(origin) => out.join(&origin.writes())
+            .None => out.join(&external())
+        left &= left - 1
+    left = writes.handles
+    while left != 0 && !out.external:
+        *work += 1
+        need := match handles.get(usize(left.trailing_zeros())):
+            .Some(.Trusted) => Writes {}
+            .Some(.Parameter(index)) => Writes::handle(index)
+            _ => external()
+        _ := out.join(&need)
+        left &= left - 1
+    out
+
+impl Transfer:
+    pub fn apply(&self, effects: &Writes, work: &mut usize) -> Writes:
+        match self:
+            .Arguments(references) => through(effects, references, &[], work)
+            .WithHandles(references, handles) => through(effects, references, handles, work)
+            .Any(writes) =>
+                *work += 1
+                if effects.any(): writes.clone() else: Writes {}
+
+## A call to the member `callee` of its component.
+pub struct Call:
+    pub callee: usize
+    pub transfer: Transfer
+
+## A call before the members of its component have numbers.
+pub struct CallEffect:
+    pub instruction: u32
+    pub callee: Callee
+    pub transfer: Transfer
+
+pub struct BodyEffects:
+    pub direct: Writes
+    pub calls: List[CallEffect]
+
+impl BodyEffects:
+    pub fn evaluate(&self, policy: fn(&Callee) -> Writes) -> Writes:
+        let mut out = self.direct.clone()
+        let mut work: usize = 0
+        for call in &self.calls:
+            if out.external:
+                break
+            _ := out.join(&call.transfer.apply(&policy(&call.callee), &mut work))
+        out
+
+## One member: what it writes itself or through finished callees, and its
+## calls to members.
+pub struct Equation:
+    pub direct: Writes
+    pub calls: List[Call]
+
+## The least writes that satisfy `equations`. A member gains at most 64
+## parameter bits, 64 handle bits and external memory, and an edge carries
+## each gained bit once, so the work is linear in members and calls; the
+## worklist needs no native stack.
+pub fn solve(equations: &List[Equation], work: &mut usize) -> List[Writes]:
+    n := equations.len()
+    let mut callers: List[List[(usize, usize)]] = [for _ in 0..n => []]
+    let mut values: List[Writes] = [for e in equations => e.direct.clone()]
+    let mut sent: List[Writes] = [for _ in 0..n => Writes {}]
+    let mut queued = [for v in &values => v.any()]
+    let mut todo: Deque[usize] = Deque::new()
+    for caller in 0..n:
+        *work += 1
+        if queued[caller]:
+            todo.push_back(caller)
+        calls := &equations[caller].calls
+        for k in 0..calls.len():
+            *work += 1
+            callers[calls[k].callee].push((caller, k))
+    while true:
+        let .Some(callee) = todo.pop_front() else:
+            break
+        *work += 1
+        queued[callee] = false
+        delta := values[callee].delta(&sent[callee])
+        sent[callee] = values[callee].clone()
+        for (caller, k) in &callers[callee]:
+            changed := equations[caller].calls[k].transfer.apply(&delta, work)
+            if values[caller].join(&changed) && !queued[caller]:
+                queued[caller] = true
+                todo.push_back(caller)
+    values
+
+fn solved(equations: &List[Equation]) -> List[Writes]:
+    let mut work: usize = 0
+    solve(equations, &mut work)
+
+fn applied(t: &Transfer, writes: &Writes) -> Writes:
+    let mut work: usize = 0
+    t.apply(writes, &mut work)
+
+# A `width` by `depth` grid: each member calls its right neighbour, in a
+# ring, and the member below it; the first one writes `seed`.
+fn grid(width: usize, depth: usize, seed: &Writes, transfer: &Transfer) -> List[Equation]:
+    let mut out: List[Equation] = []
+    for layer in 0..depth:
+        for column in 0..width:
+            let mut calls = [
+                Call { callee: layer * width + (column + 1) % width, transfer: transfer.clone() },
+            ]
+            if layer != 0:
+                below := (layer - 1) * width + column
+                calls.push(Call { callee: below, transfer: transfer.clone() })
+            direct := if layer + column == 0: seed.clone() else: Writes {}
+            out.push(Equation { direct, calls })
+    out
+
+tests:
+    it("external memory holds every other write"):
+        let mut w = Writes::handle(0)
+        assert(w.any())
+        assert_equal(w.delta(&Writes {}), Writes::handle(0))
+        assert(w.join(&external()))
+        assert_equal(w, external())
+        assert(!w.join(&Writes::handle(3)) && !w.join(&Writes::parameter(1)))
+        assert_equal(Writes::parameter(64), external())
+        assert_equal(Writes::handle(64), external())
+
+    it("only a proved or forwarded handle rules a write out"):
+        for (origin, expected) in [
+            (HandleOrigin.Trusted, Writes {}),
+            (HandleOrigin.Parameter(3), Writes::handle(3)),
+            (HandleOrigin.Unknown, external()),
+        ]:
+            t := Transfer.WithHandles([], [origin])
+            assert_equal(applied(&t, &Writes::handle(0)), expected)
+            assert_equal(applied(&t, &external()), external())
+
+    it("a private argument rules out only the writes through it"):
+        let mut equations = [Equation { direct: Writes::parameter(0), calls: [] }]
+        for (callee, origin) in [
+            (0usize, Origin.Private),
+            (0, Origin.Parameter(1)),
+            (0, Origin.External),
+            (3, Origin.Private),
+        ]:
+            transfer := Transfer.Arguments([origin])
+            equations.push(Equation { direct: Writes {}, calls: [Call { callee, transfer }] })
+        assert_equal(
+            solved(&equations),
+            [Writes::parameter(0), Writes {}, Writes::parameter(1), external(), external()],
+        )
+        assert_equal(applied(&.Arguments([]), &Writes::parameter(1)), external())
+
+    it("each edge carries each bit once"):
+        width := 128usize
+        all := Transfer.Arguments([for k in 0..64u32 => Origin.Parameter(k)])
+        equations := [for node in 0..width => Equation {
+            direct: Writes::parameter(u32(node % 64)),
+            calls: [Call { callee: (node + 1) % width, transfer: all.clone() }],
+        }]
+        let mut work: usize = 0
+        out := solve(&equations, &mut work)
+        assert(out.all(fn(w): *w == Writes { parameters: ~0u64 }))
+        assert(work <= 260 * width)
+
+    it("recursion is linear in width and depth"):
+        for (seed, transfer) in [
+            (Writes::parameter(0), Transfer.Arguments([.Parameter(0)])),
+            (Writes::handle(0), Transfer.WithHandles([], [.Parameter(0)])),
+        ]:
+            for (width, depth) in [(100usize, 20usize), (1000, 20), (20, 1000)]:
+                let mut work: usize = 0
+                out := solve(&grid(width, depth, &seed, &transfer), &mut work)
+                assert(out.all(fn(w): *w == seed))
+                assert(work <= 12 * width * depth)

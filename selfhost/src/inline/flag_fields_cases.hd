@@ -1,0 +1,174 @@
+## Tests of [`pkg.inline.flag_fields`].
+use std.testing.{assert, assert_equal}
+use pkg.inline.flag_fields.{Declared, FactCx, candidate, fold, quiet_address}
+use pkg.mono.keys.canons
+use pkg.mono.origins.{Item, Shape}
+use pkg.tir.body.{Body, KIND_FN, L_MUTATED, L_PARAM, PROJ_FIELD, READ_COPY}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.tag.{BLOCK, CALL, COERCE, IF, INTRINSIC, I_STR_EQ, LOOP, NEW_STRUCT, READ, STORE}
+use pkg.tir.verify.verify_checked
+use pkg.types.intern.{NONE, Paths}
+use pkg.types.pool.{BOOL, EMPTY_LIST, Pool, STRING, VOID, new_pool}
+
+let FLAG: u32 = u32(BOOL)
+let TEXT: u32 = u32(STRING)
+let NOTHING: u32 = u32(VOID)
+# A record type; the fold reads the literal, never the type.
+let RECORD: u32 = FLAG
+
+struct Names: pass
+
+impl Declared for Names:
+    fn intrinsic(&self, def: u32) -> string?:
+        match def:
+            1 => .Some("ptr_offset")
+            2 => .Some("ptr_ref")
+            3 => .Some("downcast_ref")
+            4 => .Some("ptr_write")
+            _ => .None
+
+    fn fact_source(&self, _pool: &mut Pool, _item: Item) -> Body?:
+        .None
+
+fn folded(b: &mut Body) -> usize:
+    let mut pool = new_pool()
+    paths := Paths::new()
+    let mut known = canons()
+    shape := Shape {}
+    let mut cx = FactCx {
+        pool: &mut pool,
+        paths: &paths,
+        canons: &mut known,
+        env: box(Names {}),
+        shape: &shape,
+        factory_shape: &shape,
+        wasm64: false,
+    }
+    fold(&mut cx, b, false)
+
+# A local of one string field, holding `text`.
+fn holder(t: &mut TirBuilder, text: string) -> u32:
+    l := t.local(RECORD, NONE, L_MUTATED, NONE)
+    v := t.const_str(text)
+    fields := t.record(&[v])
+    made := t.emit(NEW_STRUCT, 0, fields, RECORD, NONE)
+    t.set(l, made, NONE)
+    l
+
+fn field_place(t: &mut TirBuilder, l: u32) -> u32:
+    t.record(&[0, l, PROJ_FIELD])
+
+fn equals(t: &mut TirBuilder, l: u32, text: string) -> u32:
+    at := field_place(t, l)
+    v := t.emit(READ, at, READ_COPY, TEXT, NONE)
+    want := t.const_str(text)
+    both := t.record(&[v, want])
+    t.emit(INTRINSIC, I_STR_EQ, both, FLAG, NONE)
+
+fn finished(t: TirBuilder, root: u32) -> Body:
+    let mut t = t
+    match t.finish(root, &[], &[]):
+        .Ok(b) => b
+        .Err(_) => panic("a malformed body")
+
+# The answer of `b`'s one string comparison, where the fold gave one.
+fn compared(b: &Body, i: usize) -> u64?:
+    if b.tags[i] != COERCE:
+        return .None
+    let (_, bits) = b.const_of(b.a[i])?
+    .Some(bits)
+
+fn comparison_row(b: &Body) -> usize:
+    for i in 0..b.len():
+        if b.tags[i] == INTRINSIC:
+            return i
+    panic("no comparison")
+
+tests:
+    it("folds a comparison of a record's string field"):
+        for (want, bits) in [("a", 1u64), ("b", 0)]:
+            let mut t = builder(9, KIND_FN)
+            block := t.open_block()
+            l := holder(&mut t, "a")
+            same := equals(&mut t, l, want)
+            root := t.close_block(block, same, FLAG, NONE)
+            let mut b = finished(t, root)
+            assert(candidate(&b))
+            at := comparison_row(&b)
+            assert(folded(&mut b) > 0)
+            assert_equal(compared(&b, at), .Some(bits))
+            assert(!candidate(&b))
+
+    # `if p: h.f = then_`, then whether `h.f` is "a".
+    fn joined_body(then_: string) -> Body:
+        let mut t = builder(9, KIND_FN)
+        block := t.open_block()
+        p := t.local(FLAG, NONE, L_PARAM, NONE)
+        l := holder(&mut t, "a")
+        test := t.get(p, READ_COPY, FLAG, NONE)
+        slot := t.reserve()
+        arm := t.open_block()
+        v := t.const_str(then_)
+        at := field_place(&mut t, l)
+        _ := t.emit(STORE, at, v, NOTHING, NONE)
+        then_block := t.close_block(arm, NONE, NOTHING, NONE)
+        arms := t.record(&[then_block, NONE])
+        _ := t.fill(slot, IF, test, arms, NOTHING, NONE)
+        same := equals(&mut t, l, "a")
+        root := t.close_block(block, same, FLAG, NONE)
+        finished(t, root)
+
+    it("loses a field whose stores disagree where paths join"):
+        let mut b = joined_body("b")
+        at := comparison_row(&b)
+        _ := folded(&mut b)
+        assert_equal(compared(&b, at), .None)
+
+    it("leaves a body with a loop, and one that writes more than 32 members"):
+        let mut t = builder(9, KIND_FN)
+        block := t.open_block()
+        l := holder(&mut t, "a")
+        lp := t.open_loop()
+        inner := t.open_block()
+        body := t.close_block(inner, NONE, NOTHING, NONE)
+        _ := t.close_loop(lp, body, NOTHING, NONE)
+        same := equals(&mut t, l, "a")
+        root := t.close_block(block, same, FLAG, NONE)
+        let mut b = finished(t, root)
+        assert_equal(folded(&mut b), 0)
+        for (width, walks) in [(32u32, true), (33, false), (5000, false)]:
+            let mut t = builder(9, KIND_FN)
+            block := t.open_block()
+            l := holder(&mut t, "a")
+            for k in 0..width:
+                v := t.const_str("a")
+                at := t.record(&[0, l, PROJ_FIELD | k])
+                _ := t.emit(STORE, at, v, NOTHING, NONE)
+            same := equals(&mut t, l, "a")
+            root := t.close_block(block, same, FLAG, NONE)
+            let mut b = finished(t, root)
+            assert_equal(folded(&mut b) > 0, walks)
+
+    it("walks each instruction once"):
+        let mut t = builder(9, KIND_FN)
+        block := t.open_block()
+        l := holder(&mut t, "a")
+        let same: u32 = 0
+        for _ in 0..1000:
+            same = equals(&mut t, l, "a")
+        root := t.close_block(block, same, FLAG, NONE)
+        let mut b = finished(t, root)
+        n := b.len()
+        visits := folded(&mut b)
+        assert(visits <= n, reason="$visits visits of $n rows")
+        assert(!candidate(&b))
+
+    it("knows the calls that only make an address"):
+        for (def, quiet) in [(1u32, true), (2, true), (3, true), (4, false), (5, false)]:
+            let mut t = builder(9, KIND_FN)
+            block := t.open_block()
+            v := t.call(&.Item(def, EMPTY_LIST), &[], &.None, FLAG, NONE)
+            root := t.close_block(block, v, FLAG, NONE)
+            b := finished(t, root)
+            assert_equal(b.tags[usize(v)], CALL)
+            assert_equal(quiet_address(fn(d): Names {}.intrinsic(d), &b, usize(v)), quiet)

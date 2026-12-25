@@ -222,8 +222,10 @@ fn escapes(b: &Body, pool: &mut Pool) -> bool:
             return true
     false
 
-fn signature(ck: &Ck) -> FnSig?:
-    item := ck.m.u.item(ck.b.body.item)?
+# The signature of the function `of`: the body's own item, or the declaration
+# whose parameters it names, which a default's body has beside its own.
+fn signature(ck: &Ck, of: u32) -> FnSig?:
+    item := ck.m.u.item(of)?
     match &item.data:
         .Fn(sig, _) => .Some(sig.clone())
         .Method(_, sig, _, _) => .Some(sig.clone())
@@ -234,7 +236,7 @@ fn signature(ck: &Ck) -> FnSig?:
 pub fn dependent(ck: &mut Ck, root: u32, ret: u32, moved: Moved) -> Result[Loans, Declined]:
     # gap: what a function type lets a caller pass at a lifetime it writes
     # (`dep_results/fn_inputs.rs`) is not compared yet.
-    match signature(ck):
+    match signature(ck, ck.env):
         .Some(sig) if any_written(&sig.fn_lifetimes) =>
             return .Err("function type that writes a lifetime")
         _ => pass
@@ -272,7 +274,7 @@ pub fn dependent(ck: &mut Ck, root: u32, ret: u32, moved: Moved) -> Result[Loans
         return .Ok(no_loans())
     let mut own = DepSig { params: [], outs: [], ret: VOID, elided: .Missing }
     let base = ck.node
-    match signature(ck):
+    match signature(ck, ck.b.body.item):
         .Some(declared) =>
             if !declared.paths.is_empty() || !declared.crossing.is_empty():
                 return .Err("result that names a path")

@@ -1,0 +1,25 @@
+## Drops the labels whose blocks a relisting deleted and renumbers the
+## rest: a port of `compact_labels` of `hd_tir::own::splice`.
+use pkg.tir.body.{Body, word}
+use pkg.tir.tag.{OPS_A, OPS_B, OP_LABEL}
+use pkg.types.intern.NONE
+
+## Drops the labels whose blocks a relisting deleted (a dead arm's, a
+## cleanup suite no way out runs) and renumbers the rest, so every label
+## row names a block (invariant 5). Cost: one pass over the rows.
+pub fn compact_labels(b: &mut Body) -> void:
+    let mut new_of: List[u32] = List::filled(b.label_inst.len(), NONE)
+    let mut kept: List[u32] = List::with_capacity(b.label_inst.len())
+    for l in 0..b.label_inst.len():
+        if b.label_inst[l] != NONE:
+            new_of[l] = word(kept.len())
+            kept.push(b.label_inst[l])
+    if kept.len() == b.label_inst.len():
+        return
+    for i in 0..b.len():
+        tag := usize(b.tags[i])
+        if OPS_A[tag] == OP_LABEL && b.a[i] != NONE:
+            b.a[i] = new_of[usize(b.a[i])]
+        if OPS_B[tag] == OP_LABEL && b.b[i] != NONE:
+            b.b[i] = new_of[usize(b.b[i])]
+    b.label_inst = kept

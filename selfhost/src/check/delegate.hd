@@ -6,6 +6,7 @@
 ##
 ## Cost: a visit a method, and its parameters.
 use std.collections.Set
+use pkg.check.report.outcome
 use pkg.check.body.{
     Checked,
     Ck,
@@ -83,9 +84,10 @@ pub fn check_forwarders(m: *Module, heads: &List[Head], out: &mut List[Checked])
             names.pool.begin_body()
             let mut uses = Uses {}
             let mut taken: List[ImplUse] = []
-            body := forwarder(m, &part, def, sig, &outer, &item.generics, &mut uses, &mut taken)
+            checked := forwarder(m, &part, def, sig, &outer, &item.generics, &mut uses, &mut taken)
             names.pool.end_body()
-            out.push(Checked { def, node: usize(NONE), body, uses, taken })
+            let (body, refusal) = outcome(m, def, checked)
+            out.push(Checked { def, node: usize(NONE), body, refusal, uses, taken })
 
 # The index and type of the embedded field `by` of the struct type `t`.
 fn part_of(m: *Module, t: u32, by: u32?) -> (u32, u32)?:

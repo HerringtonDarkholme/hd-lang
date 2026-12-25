@@ -15,6 +15,7 @@ use std.collections.Set
 use pkg.check.body.{Checked, Declined, ImplUse, Module}
 use pkg.check.facts.{Attached, FACT, Source, facts_body}
 use pkg.check.part.DERIVED
+use pkg.check.report.outcome
 use pkg.check.rows.solve.Uses
 use pkg.resolve.decorators.{fact_lines, never_a_list}
 use pkg.resolve.checks.is_traitless
@@ -132,7 +133,10 @@ pub fn place_bodies(
         to := Attached { owner: def, node, label: place.label.clone() }
         checked := facts_body(m, &to, at, &item.generics, &place.sources, &mut uses, &mut taken)
         names.pool.end_body()
-        given := checked?
+        # The check of the declaration reports the errors of its facts
+        # (`check.declared`), once whatever derives from it.
+        let (body, _) = outcome(m, at, checked)
+        given := body?
         made.push(
             Checked { def: at, node, body: .Ok(given), kind: FACT, part: DERIVED, uses, taken },
         )

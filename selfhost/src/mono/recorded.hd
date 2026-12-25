@@ -1,0 +1,703 @@
+## The program as a recording answers it: a [`ProgramEnv`] and a [`Planner`]
+## whose every question is a row of the recording (`pkg.tir.recording`). A
+## question's name is its method's, its arguments are the method's in order
+## without the pool, and a body argument is its row in the recording's
+## bodies. An answer's words follow the recorder's value encoding.
+##
+## A question the Rust pass did not ask is noted there and declines the
+## replay, whatever is answered here.
+##
+## Cost: each recorded body is read once, before the pass, so that two
+## answers with one row are one body.
+use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.mono.env.{
+    BoundaryItems,
+    BodyRef,
+    CrossingItems,
+    FactFold,
+    HostBoundary,
+    HostBridge,
+    HostItems,
+    Outcome,
+    Picked,
+    Planner,
+    ProgramEnv,
+    StdKind,
+    StepItems,
+    Template,
+    bug,
+}
+use pkg.mono.instances.SourceAt
+use pkg.mono.origins.{Builder, Item, Origin, Origins}
+use pkg.mono.plan.{BodyPlan, Source}
+use pkg.mono.value.Defaults
+use pkg.tir.body.{Body, word}
+use pkg.tir.recording.{Answer, Answers, Question, question}
+use pkg.types.intern.{NONE, Paths}
+use pkg.types.pool.{ConstValue, Pool}
+use pkg.types.sealed.SealedTraits
+use pkg.types.wire.writer
+
+pub struct Recorded:
+    a: *mut Answers
+    ## The recording's bodies by row; `.None` for a malformed one.
+    pub bodies: List[(*Body)?]
+    rows: Map[Hash128, u32]
+
+# What tells two bodies of one recording apart: every column a pass reads.
+fn body_key(b: &Body) -> Hash128:
+    let mut w = writer()
+    w.u32(b.item)
+    w.u8(b.kind)
+    w.u8(if b.instance: 1 else: 0)
+    w.len(b.tags.len())
+    for t in &b.tags:
+        w.u8(*t)
+    for column in &[&b.a, &b.b, &b.ty, &b.extra, &b.local_ty, &b.sub_root, &b.anchors]:
+        w.len(column.len())
+        for v in *column:
+            w.u32(*v)
+    for (ty, bits) in &b.consts:
+        w.u32(ty)
+        w.u64(bits)
+    for s in &b.strings:
+        w.str(s.clone())
+    xxh3_128(&w.bytes)
+
+## The answers `a` as a program, its bodies read into `pool` and `paths`.
+pub fn recorded(a: *mut Answers, pool: &mut Pool, paths: &mut Paths) -> Recorded:
+    let mut bodies: List[(*Body)?] = []
+    let mut rows: Map[Hash128, u32] = {}
+    for k in 0..a.body_count():
+        match a.body_at(k, pool, paths):
+            .Some(b) =>
+                key := body_key(&b)
+                if !rows.contains_key(&key):
+                    rows[key] = word(k)
+                bodies.push(.Some(box(b)))
+            .None => bodies.push(.None)
+    Recorded { a, bodies, rows }
+
+impl Recorded:
+    fn ask(&self, q: Question) -> Answer:
+        self.a.ask(&q)
+
+    fn plain(&self, name: string) -> Answer:
+        self.ask(question(name))
+
+    # The answer about declaration `def`.
+    fn of(&self, name: string, def: u32) -> Answer:
+        let mut q = question(name)
+        q.def(&*self.a, def)
+        self.ask(q)
+
+    # The answer about declaration `def` at type arguments `args`.
+    fn at(&self, name: string, def: u32, args: u32) -> Answer:
+        let mut q = question(name)
+        q.def(&*self.a, def)
+        q.list(&*self.a, args)
+        self.ask(q)
+
+    fn of_type(&self, name: string, t: u32) -> Answer:
+        let mut q = question(name)
+        q.ty(&*self.a, t)
+        self.ask(q)
+
+    fn maybe_type(&self, from: Answer) -> u32?:
+        let mut from = from
+        if from.some(): .Some(from.ty(&*self.a)) else: .None
+
+    fn maybe_def(&self, from: Answer) -> u32?:
+        let mut from = from
+        if from.some(): .Some(from.def(&*self.a)) else: .None
+
+    fn types(&self, from: &mut Answer) -> List[u32]:
+        n := usize(from.word())
+        [for _ in 0..n => from.ty(&*self.a)]
+
+    fn defs(&self, from: &mut Answer) -> List[u32]:
+        n := usize(from.word())
+        [for _ in 0..n => from.def(&*self.a)]
+
+    fn row_of(&self, b: &Body) -> u32:
+        self.rows.get(&body_key(b)).copied().unwrap_or(NONE)
+
+    fn shared(&self, from: &mut Answer) -> (*Body)?:
+        self.bodies.get(usize(from.word())).unwrap_or(.None)
+
+    fn owned(&self, from: &mut Answer) -> Outcome[Body]:
+        match self.shared(from):
+            .Some(b) => .Ok((*b).clone())
+            .None => bug("a body the recording lacks")
+
+    # The value of a `StageResult`, `.Err` for its error.
+    fn fails(&self, from: &mut Answer) -> Outcome[void]:
+        if from.flag(): .Ok(()) else: bug(from.text(&*self.a))
+
+    fn items(&self, from: &mut Answer) -> List[Item]:
+        n := usize(from.word())
+        [for _ in 0..n => (from.def(&*self.a), from.list(&*self.a))]
+
+    fn source(&self, from: &mut Answer) -> Source:
+        match from.word():
+            0 => .Made(from.word())
+            _ => .Param(from.word())
+
+impl ProgramEnv for Recorded:
+    fn path_hash(&self, def: u32) -> Hash128:
+        let mut got = self.of("path_hash", def)
+        lo := got.wide()
+        Hash128 { lo, hi: got.wide() }
+
+    fn data_fields(&self, def: u32) -> List[u32]?:
+        let mut got = self.of("data_fields", def)
+        if got.some(): .Some(self.types(&mut got)) else: .None
+
+    fn enum_declared(&self, def: u32) -> List[List[u32]]?:
+        let mut got = self.of("enum_declared", def)
+        if !got.some():
+            return .None
+        n := usize(got.word())
+        .Some([for _ in 0..n => self.types(&mut got)])
+
+    fn std_kind(&self, def: u32) -> StdKind:
+        if self.of("std_kind", def).word() == 0: .Suspend else: .Other
+
+    fn raw_buffer(&self, def: u32) -> bool:
+        self.of("raw_buffer", def).flag()
+
+    fn is_vector(&self, def: u32) -> bool:
+        self.of("is_vector", def).flag()
+
+    fn has_drop(&self, def: u32) -> bool:
+        self.of("has_drop", def).flag()
+
+    fn newtype_base(&self, def: u32) -> u32?:
+        self.maybe_type(self.of("newtype_base", def))
+
+    fn closure_repr(&self, pool: &mut Pool, t: u32) -> u32?:
+        self.maybe_type(self.of_type("closure_repr", t))
+
+    fn option(&self) -> u32:
+        self.plain("option").def(&*self.a)
+
+    fn suspend_def(&self) -> u32:
+        self.plain("suspend_def").def(&*self.a)
+
+    fn generics_owner(&self, def: u32) -> u32:
+        self.of("generics_owner", def).def(&*self.a)
+
+    fn parent(&self, def: u32) -> (u32, usize)?:
+        let mut got = self.of("parent", def)
+        if got.some(): .Some((got.def(&*self.a), usize(got.word()))) else: .None
+
+    fn generic_rows(&self, def: u32) -> List[bool]:
+        self.of("generic_rows", def).flags()
+
+    fn bounded(&self, def: u32) -> List[bool]?:
+        let mut got = self.of("bounded", def)
+        if got.some(): .Some(got.flags()) else: .None
+
+    fn where_bounded(&self, def: u32) -> bool:
+        self.of("where_bounded", def).flag()
+
+    fn impl_head(&self, impl_: u32) -> (u32, u32, usize)?:
+        let mut got = self.of("impl_head", impl_)
+        if !got.some():
+            return .None
+        self_ty := got.ty(&*self.a)
+        args := got.list(&*self.a)
+        .Some((self_ty, args, usize(got.word())))
+
+    fn trait_methods(&self, trait_: u32) -> List[u32]:
+        let mut got = self.of("trait_methods", trait_)
+        self.defs(&mut got)
+
+    fn trait_arity(&self, trait_: u32) -> usize:
+        usize(self.of("trait_arity", trait_).word())
+
+    fn supertraits(&self, trait_: u32) -> List[u32]:
+        let mut got = self.of("supertraits", trait_)
+        self.types(&mut got)
+
+    fn supplies(&self, trait_: u32) -> bool:
+        self.of("supplies", trait_).flag()
+
+    fn params(&self, def: u32) -> List[u32]?:
+        let mut got = self.of("params", def)
+        if got.some(): .Some(self.types(&mut got)) else: .None
+
+    fn ret(&self, def: u32) -> u32?:
+        self.maybe_type(self.of("ret", def))
+
+    fn suspends(&self, def: u32) -> bool:
+        self.of("suspends", def).flag()
+
+    fn row_keys(&self, pool: &mut Pool, def: u32, args: u32) -> List[u32]:
+        let mut got = self.at("row_keys", def, args)
+        self.types(&mut got)
+
+    fn select(&self, pool: &mut Pool, trait_: u32, self_ty: u32, args: u32, choice: u32) -> Picked?:
+        let mut q = question("select")
+        q.def(&*self.a, trait_)
+        q.ty(&*self.a, self_ty)
+        q.list(&*self.a, args)
+        q.def(&*self.a, choice)
+        let mut got = self.ask(q)
+        match got.word():
+            0 => .None
+            1 =>
+                def := got.def(&*self.a)
+                .Some(.Impl(def, self.types(&mut got)))
+            2 => .Some(.StructuralClone)
+            _ => .Some(.Builtin)
+
+    fn close(&self, pool: &mut Pool, t: u32) -> u32:
+        # A recording asks only of a type that closing can change.
+        if !pool.has_opaque(t) && !pool.has_assoc(t):
+            return t
+        self.of_type("close", t).ty(&*self.a)
+
+    fn type_name(&self, def: u32) -> string:
+        self.of("type_name", def).text(&*self.a)
+
+    fn printed_name(&self, def: u32) -> string:
+        self.of("printed_name", def).text(&*self.a)
+
+    fn const_literal(&self, v: &ConstValue) -> string:
+        let mut q = question("const_literal")
+        match v:
+            .Int(prim, bits) =>
+                q.word(0)
+                q.word(u32(prim))
+                q.word(u32(bits & 0xFFFFFFFF))
+                q.word(u32(bits >> 32))
+            .Bool(value) =>
+                q.word(1)
+                q.flag(value)
+            .Char(scalar) =>
+                q.word(2)
+                q.word(scalar)
+            .Str(path) =>
+                q.word(3)
+                q.sym(&*self.a, path)
+        self.ask(q).text(&*self.a)
+
+    fn describe(&self, def: u32) -> string:
+        self.of("describe", def).text(&*self.a)
+
+    fn sealed(&self) -> SealedTraits:
+        let mut got = self.plain("sealed")
+        let mut s = SealedTraits {}
+        s.any = got.def(&*self.a)
+        s.any_val = got.def(&*self.a)
+        s.any_ref = got.def(&*self.a)
+        s.inspectable = got.def(&*self.a)
+        s.tuple = got.def(&*self.a)
+        s.fn_trait = got.def(&*self.a)
+        s.fn_mut_trait = got.def(&*self.a)
+        s.structure = got.def(&*self.a)
+        s.union_type = got.def(&*self.a)
+        s.static_bound = got.def(&*self.a)
+        s.copy = got.def(&*self.a)
+        s.clone = got.def(&*self.a)
+        s.list = got.def(&*self.a)
+        s.map = got.def(&*self.a)
+        s.suspend = got.def(&*self.a)
+        s.marker = got.def(&*self.a)
+        s.send = got.def(&*self.a)
+        s.sync = got.def(&*self.a)
+        s.wire = got.def(&*self.a)
+        s.remote = got.def(&*self.a)
+        s.ptr = got.def(&*self.a)
+        s
+
+    fn drop_items(&self) -> (u32, u32)?:
+        let mut got = self.plain("drop_items")
+        if got.some(): .Some((got.def(&*self.a), got.def(&*self.a))) else: .None
+
+    fn copy_clone(&self) -> u32:
+        self.plain("copy_clone").def(&*self.a)
+
+    fn debug_trait(&self) -> u32:
+        self.plain("debug_trait").def(&*self.a)
+
+    fn host_items(&self) -> HostItems:
+        let mut got = self.plain("host_items")
+        let mut h = HostItems {}
+        h.encode = got.def(&*self.a)
+        h.decode = got.def(&*self.a)
+        h.package_encode = got.def(&*self.a)
+        h.package_decode = got.def(&*self.a)
+        h.host_provider = got.def(&*self.a)
+        let mut b = BoundaryItems {}
+        b.as_span = got.def(&*self.a)
+        b.span_base = got.def(&*self.a)
+        b.span_len = got.def(&*self.a)
+        b.room = got.def(&*self.a)
+        b.run_of_room = got.def(&*self.a)
+        b.from_list = got.def(&*self.a)
+        b.list_with_capacity = got.def(&*self.a)
+        b.extend_run = got.def(&*self.a)
+        b.from_map = got.def(&*self.a)
+        b.map_with_capacity = got.def(&*self.a)
+        b.insert = got.def(&*self.a)
+        b.iterable = got.def(&*self.a)
+        b.into_iter = got.def(&*self.a)
+        b.iterator = got.def(&*self.a)
+        b.next = got.def(&*self.a)
+        b.exact = got.def(&*self.a)
+        b.len = got.def(&*self.a)
+        h.boundary = b
+        h
+
+    fn crossing_items(&self) -> CrossingItems?:
+        let mut got = self.plain("crossing_items")
+        if !got.some():
+            return .None
+        number := got.def(&*self.a)
+        run := got.def(&*self.a)
+        serve := got.def(&*self.a)
+        .Some(CrossingItems { number, run, serve, wire: got.def(&*self.a) })
+
+    fn step_items(&self) -> StepItems?:
+        let mut got = self.plain("step_items")
+        if !got.some():
+            return .None
+        pick := got.def(&*self.a)
+        .Some(StepItems { pick, serve: got.def(&*self.a) })
+
+    fn private_templates(&self) -> (List[Template], u32):
+        let mut got = self.plain("private_templates")
+        n := usize(got.word())
+        let mut out: List[Template] = []
+        for _ in 0..n:
+            own := got.def(&*self.a)
+            method := got.def(&*self.a)
+            out.push(Template { own, method, trait_: got.def(&*self.a) })
+        (out, got.def(&*self.a))
+
+    fn has_body(&self, def: u32) -> bool:
+        self.of("has_body", def).flag()
+
+    fn intrinsic(&self, def: u32) -> string?:
+        let mut got = self.of("intrinsic", def)
+        if got.some(): .Some(got.text(&*self.a)) else: .None
+
+    fn host_intrinsic(&self, key: string) -> bool:
+        let mut q = question("host_intrinsic")
+        q.text(&*self.a, &key)
+        self.ask(q).flag()
+
+    fn builtin(&self, def: u32) -> u32?:
+        let mut got = self.of("builtin", def)
+        if got.some(): .Some(got.word()) else: .None
+
+    fn float_operator(&self, op: u32, ty: u32) -> u32?:
+        let mut q = question("float_operator")
+        q.word(op)
+        q.ty(&*self.a, ty)
+        self.maybe_def(self.ask(q))
+
+    fn is_derived_newtype_impl(&self, impl_: u32) -> bool:
+        self.of("is_derived_newtype_impl", impl_).flag()
+
+    fn impl_method(&self, impl_: u32, method: u32) -> u32?:
+        let mut q = question("impl_method")
+        q.def(&*self.a, impl_)
+        q.def(&*self.a, method)
+        self.maybe_def(self.ask(q))
+
+    fn trait_assocs(&self, trait_: u32) -> List[u32]:
+        let mut got = self.of("trait_assocs", trait_)
+        self.defs(&mut got)
+
+    fn stub_answers(&self, trait_: u32, self_ty: u32) -> bool:
+        let mut q = question("stub_answers")
+        q.def(&*self.a, trait_)
+        q.ty(&*self.a, self_ty)
+        self.ask(q).flag()
+
+    fn has_private_field(&self, def: u32) -> bool:
+        self.of("has_private_field", def).flag()
+
+    fn host_bridge(&self, key: u32) -> HostBridge?:
+        let mut got = self.of_type("host_bridge", key)
+        if !got.some():
+            return .None
+        wire := got.ty(&*self.a)
+        .Some(HostBridge { wire, adapter: got.ty(&*self.a) })
+
+    fn host_boundary(&self, def: u32, handle: bool) -> HostBoundary:
+        let mut q = question("host_boundary")
+        q.def(&*self.a, def)
+        q.flag(handle)
+        match self.ask(q).word():
+            0 => .Abi
+            1 => .Profile
+            _ => .Package
+
+    fn self_fixed_args(&self, pool: &mut Pool, trait_: u32, self_ty: u32) -> u32?:
+        let mut q = question("self_fixed_args")
+        q.def(&*self.a, trait_)
+        q.ty(&*self.a, self_ty)
+        let mut got = self.ask(q)
+        if got.some(): .Some(got.list(&*self.a)) else: .None
+
+    fn transfer_adapter(&self, def: u32, args: u32) -> bool:
+        self.at("transfer_adapter", def, args).flag()
+
+    fn return_loan_parameter(&self, item: u32, args: u32) -> u8?:
+        let mut got = self.at("return_loan_parameter", item, args)
+        if got.some(): .Some(u8(got.word())) else: .None
+
+    fn source_is_std(&self, at: &SourceAt) -> bool:
+        let mut q = question("source_is_std")
+        q.def(&*self.a, at.item)
+        q.flag(at.derived)
+        q.word(at.node)
+        self.ask(q).flag()
+
+    fn body(&self, def: u32) -> *Body?:
+        let mut got = self.of("body", def)
+        if got.some(): self.shared(&mut got) else: .None
+
+    fn shape_body(&self, def: u32) -> *Body?:
+        let mut got = self.of("shape_body", def)
+        if got.some(): self.shared(&mut got) else: .None
+
+    fn instance_body(&self, pool: &mut Pool, def: u32, args: u32) -> Outcome[(*Body)?]:
+        let mut got = self.at("instance_body", def, args)
+        self.fails(&mut got)?
+        .Ok(if got.some(): self.shared(&mut got) else: .None)
+
+    fn exclusive_body(&self, pool: &mut Pool, def: u32, args: u32) -> (u64, *Body)?:
+        let mut got = self.at("exclusive_body", def, args)
+        if !got.some():
+            return .None
+        relies := got.wide()
+        .Some((relies, self.shared(&mut got)?))
+
+    fn promoted_body(
+        &self,
+        pool: &mut Pool,
+        def: u32,
+        args: u32,
+        exclusive: bool,
+        want: u64,
+        held: u64,
+    ) -> (u64, *Body)?:
+        let mut q = question("promoted_body")
+        q.def(&*self.a, def)
+        q.list(&*self.a, args)
+        q.flag(exclusive)
+        q.wide(want)
+        q.wide(held)
+        let mut got = self.ask(q)
+        if !got.some():
+            return .None
+        taken := got.wide()
+        .Some((taken, self.shared(&mut got)?))
+
+    fn supplied_body(&self, pool: &mut Pool, method: u32, self_ty: u32) -> Outcome[List[Body]?]:
+        let mut q = question("supplied_body")
+        q.def(&*self.a, method)
+        q.ty(&*self.a, self_ty)
+        let mut got = self.ask(q)
+        self.fails(&mut got)?
+        if !got.some():
+            return .Ok(.None)
+        n := usize(got.word())
+        let mut out: List[Body] = []
+        for _ in 0..n:
+            out.push(self.owned(&mut got)?)
+        .Ok(.Some(out))
+
+    fn dbg_body(
+        &self,
+        pool: &mut Pool,
+        item: u32,
+        key: string,
+        ty: u32,
+        holds: bool,
+    ) -> Outcome[Body]:
+        let mut q = question("dbg_body")
+        q.def(&*self.a, item)
+        q.text(&*self.a, &key)
+        q.ty(&*self.a, ty)
+        q.flag(holds)
+        let mut got = self.ask(q)
+        self.fails(&mut got)?
+        self.owned(&mut got)
+
+    fn own_generated(&self, pool: &mut Pool, b: Body) -> Outcome[Body]:
+        let mut q = question("own_generated")
+        q.word(self.row_of(&b))
+        let mut got = self.ask(q)
+        self.fails(&mut got)?
+        self.owned(&mut got)
+
+    fn crossing_run_body(&self, pool: &mut Pool, item: u32, arms: &List[u32?]) -> Outcome[Body]:
+        self.arms_body("crossing_run_body", item, arms)
+
+    fn step_pick_body(&self, pool: &mut Pool, item: u32, arms: &List[u32?]) -> Outcome[Body]:
+        self.arms_body("step_pick_body", item, arms)
+
+    fn local_scopes(&self, def: u32) -> List[List[(u32, u32)]]:
+        let mut got = self.of("local_scopes", def)
+        n := usize(got.word())
+        let mut out: List[List[(u32, u32)]] = []
+        for _ in 0..n:
+            m := usize(got.word())
+            out.push([for _ in 0..m => (got.word(), got.word())])
+        out
+
+    fn exclusive_loans(&self, b: &Body) -> List[u32]:
+        let mut q = question("exclusive_loans")
+        q.word(self.row_of(b))
+        self.ask(q).sequence()
+
+    fn exclusive_call(&self, b: &Body, at: u32, relies: u64, own: u64, loaned: &List[u32]) -> bool:
+        let mut q = question("exclusive_call")
+        q.word(self.row_of(b))
+        q.word(at)
+        q.wide(relies)
+        q.wide(own)
+        self.ask(q).flag()
+
+    fn promotable(&self, b: &Body, at: u32) -> (u64, u64):
+        let mut q = question("promotable")
+        q.word(self.row_of(b))
+        q.word(at)
+        let mut got = self.ask(q)
+        want := got.wide()
+        (want, got.wide())
+
+    fn proves_facts(&self) -> bool:
+        self.plain("proves_facts").flag()
+
+    fn is_fact_find(&self, def: u32) -> bool:
+        self.of("is_fact_find", def).flag()
+
+    fn fact_source(&self, pool: &mut Pool, item: Item) -> Body?:
+        let mut got = self.at("fact_source", item._0, item._1)
+        if !got.some():
+            return .None
+        match self.shared(&mut got):
+            .Some(b) => .Some((*b).clone())
+            .None => .None
+
+    fn fact_items_type(&self) -> u32?:
+        self.maybe_type(self.plain("fact_items_type"))
+
+    fn fact_value_type(&self) -> u32?:
+        self.maybe_type(self.plain("fact_value_type"))
+
+    fn fact_builder(&self) -> Builder?:
+        let mut got = self.plain("fact_builder")
+        if !got.some():
+            return .None
+        start := got.def(&*self.a)
+        push := got.def(&*self.a)
+        .Some(Builder { start, push, forwards: self.items(&mut got) })
+
+    fn fact_start_forwards(&self) -> List[Item]:
+        let mut got = self.plain("fact_start_forwards")
+        self.items(&mut got)
+
+    fn fact_handle_type(&self, ty: u32) -> bool:
+        self.of_type("fact_handle_type", ty).flag()
+
+    fn fact_find_body(
+        &self,
+        pool: &mut Pool,
+        def: u32,
+        args: u32,
+        slot: usize?,
+        promoted: u64,
+    ) -> Outcome[FactFold?]:
+        let mut q = question("fact_find_body")
+        q.def(&*self.a, def)
+        q.list(&*self.a, args)
+        q.maybe(
+            match slot:
+                .Some(k) => .Some(word(k))
+                .None => .None
+        )
+        q.wide(promoted)
+        self.fold_of(q)
+
+    fn fact_context_body(
+        &self,
+        pool: &mut Pool,
+        def: u32,
+        args: u32,
+        selected: &Body,
+        defaults: &Defaults,
+        params: &List[Origin],
+        origins: &mut Origins,
+        sources: &mut Map[Item, Origin],
+    ) -> Outcome[FactFold?]:
+        key := origins.signature(params)
+        let mut q = question("fact_context_body")
+        q.def(&*self.a, def)
+        q.list(&*self.a, args)
+        q.word(self.row_of(selected))
+        q.wide(key.lo)
+        q.wide(key.hi)
+        self.fold_of(q)
+
+impl Recorded:
+    fn arms_body(&self, name: string, item: u32, arms: &List[u32?]) -> Outcome[Body]:
+        let mut q = question(name)
+        q.def(&*self.a, item)
+        q.len(arms.len())
+        for arm in arms:
+            match arm:
+                .Some(t) =>
+                    q.word(1)
+                    q.ty(&*self.a, t)
+                .None => q.word(0)
+        let mut got = self.ask(q)
+        self.fails(&mut got)?
+        self.owned(&mut got)
+
+    fn fold_of(&self, q: Question) -> Outcome[FactFold?]:
+        let mut got = self.ask(q)
+        self.fails(&mut got)?
+        if !got.some():
+            return .Ok(.None)
+        let .Some(body) = self.shared(&mut got) else:
+            return bug("a body the recording lacks")
+        n := usize(got.word())
+        concrete := [for _ in 0..n => (got.word(), got.ty(&*self.a))]
+        .Ok(.Some(FactFold { body, concrete }))
+
+impl Planner for Recorded:
+    fn plan(&self, def: u32, b: &Body) -> *BodyPlan?:
+        let mut q = question("plan")
+        q.def(&*self.a, def)
+        q.word(self.row_of(b))
+        let mut got = self.ask(q)
+        if !got.some():
+            return .None
+        let mut p = BodyPlan {}
+        for _ in 0..got.word():
+            at := got.word()
+            p.direct.push((at, self.source(&mut got)))
+        for _ in 0..got.word():
+            at := got.word()
+            n := usize(got.word())
+            let mut of: List[Source?] = []
+            for _ in 0..n:
+                of.push(if got.some(): .Some(self.source(&mut got)) else: .None)
+            p.spec_args.push((at, of))
+        for _ in 0..got.word():
+            at := got.word()
+            p.carry.push((at, got.sequence()))
+        if got.some():
+            p.spec_params = .Some(got.flags())
+        .Some(box(p))
+
+    fn spec_depth(&self) -> u32:
+        self.plain("spec_depth").word()

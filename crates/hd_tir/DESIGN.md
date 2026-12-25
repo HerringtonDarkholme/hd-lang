@@ -134,12 +134,19 @@ as the job `goal bodies`, and gives it no other input. The program is its
 own, with an instance for each unit.
 
 - **Output.** Column 1 of `Compiler.bytes`: the wire tables that hold the
-  path of each body's definition, then for each body the stage checked its
+  path of each body's definition, then for each body its
   module's index in the unit, the row of its definition, a byte that says
-  what it is of that, its node or `NONE`, and the length and bytes of its finished TIR (`hd_tir::wire`) and of what it has
-  beside it (`hd_types::wire::Beside`): the row it solved where the
-  declaration omits it, and the implementations its calls take for the
-  bounds of what they call.
+  what it is of that, its node or `NONE`, and a byte that says how it ended:
+  - *Checked* (0): the lengths and bytes of its finished TIR
+    (`hd_tir::wire`), of what it has beside it (`hd_types::wire::Beside`:
+    the row it solved where the declaration omits it, and the
+    implementations its calls take for the bounds of what they call), and
+    of its warnings, of which there are none yet.
+  - *Refused* (1): its errors, each with its code, span, message and
+    fix-its; the reason why the rest of the body was not checked, or an
+    empty string; and the definition whose error the body is refused for,
+    or `NONE`.
+  - *Declined* (2): the reason.
 - **Keys.** A definition, a part and a node name a body
   (`hd_check::ported::Key`). The part tells apart what no node does: a
   function's own body or a forwarding method's, a default's value, each
@@ -147,10 +154,19 @@ own, with an instance for each unit.
   initialization and a function's facts. The byte's values only grow
   (`selfhost/src/check/part.hd`). Two bodies of one key, or an unknown part,
   make the frame unreadable, which is a bug of the stage.
-- **Declined bodies.** The stage leaves out a body that holds a form it
-  does not port or that reports anything. The Rust
-  checker takes the whole body then, so its diagnostics never depend on
-  the stage. `HD_WORK`'s `stage_bodies` counts the bodies it gave.
+- **Refused bodies.** A refusal is final: the Rust checker does not check
+  the body again. `hd_check::ported` reports the errors and gives one poison
+  value, as for a body that ran out of fuel. The stage reports only an
+  error it is certain of. An error it only suspects declines the body, with
+  a reason that names the code (`CODE: words`). One mistake gives one error
+  (rustc's `ErrorGuaranteed`): a value that does not fit counts as one of
+  the type expected, and a type nobody could find is poison, of which
+  nothing is reported. A body that reads such a type from a refused one has
+  no error of its own and names that one. The driver refuses a frame in
+  which no error stands behind such a body, so none fails in silence.
+- **Declined bodies.** The stage declines a body that holds a form it does
+  not port, and the Rust checker takes the whole body. `HD_WORK`'s
+  `stage_bodies` counts the bodies it checked or refused.
 - **Order.** `hd_check::ported` answers inside `check_fn_body`, which
   result and row inference, summaries and the body stage all go through.
   The body's initialization facts come from its TIR and from the

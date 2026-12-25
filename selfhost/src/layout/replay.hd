@@ -1,0 +1,26 @@
+## The ports of this folder on recorded runs (`pkg.bin.passes`).
+use std.mem.replace
+use pkg.emit.layout.{new_cx, new_env}
+use pkg.layout.simd_legalize.{Vectors, simd_legalize}
+use pkg.tir.body.{Body, word}
+use pkg.tir.recording.{Port, Recording}
+use pkg.types.pool.new_pool
+
+## The port of the recorded pass `name`.
+pub fn port(name: string) -> Port?:
+    match name:
+        "simd_legalize" => .Some(legalized)
+        _ => .None
+
+# The value is an option: a refused body has none.
+fn legalized(r: &mut Recording, b: &mut Body) -> Result[List[u32], string]:
+    a := r.answers
+    vectors := Vectors { simd: a.given("simd").def(&*a), mask: a.given("mask").def(&*a) }
+    let mut cx = new_cx(replace(&mut r.pool, new_pool()), new_env(), r.width == 64)
+    done := simd_legalize(b, &mut cx, vectors)
+    r.pool = cx.pool
+    .Ok(
+        match done:
+            .Ok(n) => [1, word(n)]
+            .Err(_) => [0]
+    )

@@ -1,0 +1,147 @@
+## The variants a caller's call sites give their callees' parameters
+## (`hd_opt::known_variant::Arguments`): an argument that is a constructor's
+## value or a shared reference to a place holding one, followed through
+## locals stored once and never exposed, struct literals' fields and
+## same-value coercions. A local whose `&` escapes counts only for the one
+## call that receives every escape: nothing before that call can write it.
+##
+## Each value is resolved once, in evaluation order, and memoized, so a read
+## of a once-stored local, a struct field or a referent takes one step: a
+## chain of any length costs O(1) per link, as value numbering resolves a
+## copy chain in one pass over the dominator tree.
+##
+## Cost: one topology, tree and store pass over the caller, then one pass
+## over the rows and their places' steps; each argument then costs O(1).
+use pkg.opt.known_variant.exposure.{MANY, exposure, merge_escape}
+use pkg.opt.known_variant.stores.{Tree, single_stores, tree}
+use pkg.opt.known_variant.walk.Given
+use pkg.tir.body.{Body, PROJ_DEREF, PROJ_FIELD, PROJ_INDEX, PROJ_KIND, READ_MOVE, is_const, word}
+use pkg.tir.tag.{COERCE, NEW_STRUCT, NEW_VARIANT, READ, REF}
+use pkg.tir.topo.{topology, view}
+use pkg.types.intern.NONE
+
+pub struct Arguments:
+    # Per row: the row whose value it copies, itself when none, or `NONE`
+    # outside the tree.
+    source: List[u32]
+    # Per `Ref` row: the source of the place it names, or `NONE`.
+    referent: List[u32]
+    # Per row: the one call its source holds for, `NONE` for every call; the
+    # same for its referent.
+    needs: List[u32]
+    referent_needs: List[u32]
+
+pub fn arguments(b: &Body) -> Arguments:
+    let mut work: usize = 0
+    counted_arguments(b, &mut work)
+
+## [`arguments`], adding what it visits to `work`.
+pub fn counted_arguments(b: &Body, work: &mut usize) -> Arguments:
+    t := tree(b, &topology(b), work)
+    e := exposure(b, work)
+    single := single_stores(b, &t, &e.written, work)
+    n := b.len()
+    let mut out = Arguments {
+        source: List::filled(n, NONE),
+        referent: List::filled(n, NONE),
+        needs: List::filled(n, NONE),
+        referent_needs: List::filled(n, NONE),
+    }
+    # Evaluation order: a value comes before its users, and a store that
+    # dominates a read before the read, so what a row resolves through is
+    # resolved first; anything else stays unknown.
+    for at in &t.nest.order:
+        *work += 1
+        i := usize(*at)
+        tag := b.tags[i]
+        let found: (u32, u32)? = .None
+        if tag == COERCE:
+            if b.same_value_coercion(i):
+                found = out.known(b.a[i])
+        else if tag == READ:
+            match t.fields.reaching(i):
+                .Some(w) => found = out.known(w)
+                .None =>
+                    if b.b[i] != READ_MOVE:
+                        found = out.place(b, &t, &single, &e.escape, *at, work)
+        let (x, need) = found.unwrap_or((*at, NONE))
+        out.source[i] = x
+        out.needs[i] = need
+        if tag == REF:
+            match out.place(b, &t, &single, &e.escape, *at, work):
+                .Some((x, need)) =>
+                    out.referent[i] = x
+                    out.referent_needs[i] = need
+                .None => pass
+    out
+
+impl Arguments:
+    # The resolved source of value `v` and the call it holds for, when it is.
+    fn known(&self, v: u32) -> (u32, u32)?:
+        x := self.source.get(usize(v))?
+        if x == NONE: .None else: .Some((x, self.needs[usize(v)]))
+
+    # The source of the value the place of row `reader` holds there, and the
+    # call that holds for: its root's, then one memoized step per
+    # projection.
+    fn place(
+        &self,
+        b: &Body,
+        t: &Tree,
+        single: &List[(u32, u32)],
+        escape: &List[u32],
+        reader: u32,
+        work: &mut usize,
+    ) -> (u32, u32)?:
+        p := view(b, b.a[usize(reader)])
+        let (x, need): (u32, u32) = match p.root:
+            .Value(v) => self.known(v)?
+            .Local(l) =>
+                let (store, w) = single[usize(l)]
+                if store == NONE || !t.dominates(b, store, reader):
+                    return .None
+                let (x, need) = self.known(w)?
+                (x, merge_escape(need, escape[usize(l)]))
+            _ => return .None
+        for k in p.from..p.to:
+            *work += 1
+            i := usize(x)
+            kind := b.extra[k] & PROJ_KIND
+            if kind == PROJ_FIELD && b.tags[i] == NEW_STRUCT:
+                f := usize(b.extra[k] & PROJ_INDEX)
+                if f >= b.record_len(b.b[i]):
+                    return .None
+                let (y, more) = self.known(b.extra[usize(b.b[i]) + 1 + f])?
+                x = y
+                need = merge_escape(need, more)
+            else if kind == PROJ_DEREF && b.tags[i] == REF && self.referent[i] != NONE:
+                x = self.referent[i]
+                need = merge_escape(need, self.referent_needs[i])
+            else:
+                return .None
+        if need == MANY: .None else: .Some((x, need))
+
+    ## What call `call`'s arguments give its callee's parameters, by
+    ## position.
+    pub fn given(&self, b: &Body, call: usize) -> List[Given]:
+        let mut out: List[Given] = []
+        # A row outside the tree has no source.
+        if self.source.get(call).unwrap_or(NONE) == NONE:
+            return out
+        args := b.call_args(call)
+        for k in 0..args.len():
+            let .Some((x, need)) = self.known(args[k]) else:
+                continue
+            if need != NONE && need != word(call):
+                continue
+            i := usize(x)
+            # The argument a constructor made, or the place a reference to
+            # one names.
+            if b.tags[i] == NEW_VARIANT:
+                out.push(Given { param: word(k), deref: false, variant: b.a[i] })
+            else if b.tags[i] == REF && self.referent[i] != NONE:
+                more := self.referent_needs[i]
+                r := usize(self.referent[i])
+                if (more == NONE || more == word(call)) && b.tags[r] == NEW_VARIANT:
+                    out.push(Given { param: word(k), deref: true, variant: b.a[r] })
+        out

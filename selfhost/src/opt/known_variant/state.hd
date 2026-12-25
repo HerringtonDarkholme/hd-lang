@@ -1,0 +1,388 @@
+## What the known-variant walk holds (`hd_opt::known_variant::Walk`): the
+## place tree of the tested values, the facts on its nodes, and the
+## generations they are killed with.
+##
+## A fact is keyed by the place a test read, hash-consed as rustc's move
+## paths are, so two reads of one local or of one field through one
+## reference meet at one key. A local written once, whole, and lent to
+## nothing stands for the place its value came from, as of that read. A
+## fact is scoped to the dominator tree's preorder numbers and killed with
+## memory generations, as LLVM's `EarlyCSE` keeps them.
+##
+## Cost: a key takes one step per place projection and per forwarded read;
+## a fact is recorded and dropped once, and a lookup reads the top one.
+use pkg.opt.known_variant.sets.{Set, joined}
+use pkg.opt.known_variant.stores.{LOC, MEM, Tree}
+use pkg.tir.body.{
+    Body,
+    CONST_BIT,
+    Callee,
+    PROJ_DEREF,
+    PROJ_FIELD,
+    PROJ_INDEX,
+    PROJ_KIND,
+    READ_MOVE,
+    is_const,
+    word,
+}
+use pkg.tir.tag.{CALL, COERCE, C_IDENTITY, NEW_STRUCT, NEW_VARIANT, READ, REF, SCOPE}
+use pkg.tir.topo.{Root, view}
+use pkg.types.intern.NONE
+
+## What a call of an `@intrinsic` function is to the comparison folds.
+@derive(Eq)
+pub enum Check:
+    ## `(collection) -> usize`: its length.
+    Len
+    ## `(collection, index)`: checks `index < len`.
+    At
+    ## `(collection, start, end)`: checks `start <= end <= len`.
+    Slice
+
+pub type Access = fn(&Callee) -> Check?
+
+## The steps of a key that are no place projection: a projection word's
+## kind is never `0x80000000`. `LEN` is the length of the collection the
+## place holds; the others are the pair of the place and another key,
+## ordered in the signed or unsigned domain, whose facts are the
+## comparisons'.
+pub let LEN: u32 = 0x80000000
+pub let UNSIGNED_PAIR: u32 = 0x80000001
+pub let SIGNED_PAIR: u32 = 0x80000002
+
+## A place tree: equal places are one node, a number.
+pub struct Keys:
+    ## Per node, the generations it depends on: `MEM` when memory another
+    ## name reaches holds it, `LOC` when it reads a local some store other
+    ## than its initializer writes.
+    pub depends: List[u8] = []
+    ## Per local, its node or `NONE`: a local with one is watched.
+    pub locals: List[u32]
+    values: Map[u32, u32] = {}
+    consts: Map[(u32, u64), u32] = {}
+    children: Map[(u32, u32, u32), u32] = {}
+    ## The locals another name changes, and those only their initializer
+    ## writes.
+    pub exposed: List[bool]
+    pub fixed: List[bool]
+
+## No keys yet, for the locals `exposed` and `fixed` are of.
+pub fn keys(exposed: List[bool], fixed: List[bool]) -> Keys:
+    Keys { locals: List::filled(exposed.len(), NONE), exposed, fixed }
+
+impl Keys:
+    fn node(&mut self, depends: u8) -> u32:
+        self.depends.push(depends)
+        word(self.depends.len() - 1)
+
+    pub fn local(&mut self, l: u32) -> u32:
+        k := usize(l)
+        if self.locals[k] == NONE:
+            mem := if self.exposed[k]: MEM else: 0
+            loc := if self.fixed[k]: 0u8 else: LOC
+            self.locals[k] = self.node(mem | loc)
+        self.locals[k]
+
+    fn value(&mut self, v: u32) -> u32:
+        match self.values.get(&v):
+            .Some(k) => *k
+            .None =>
+                k := self.node(0)
+                self.values[v] = k
+                k
+
+    ## An integer constant's node: no write changes it.
+    pub fn konst(&mut self, ty: u32, bits: u64) -> u32:
+        match self.consts.get(&(ty, bits)):
+            .Some(k) => *k
+            .None =>
+                k := self.node(0)
+                self.consts[(ty, bits)] = k
+                k
+
+    ## Step `step` of node `parent`; `other` is a pair's second key.
+    pub fn child(&mut self, parent: u32, step: u32, other: u32) -> u32:
+        key := (parent, step, other)
+        match self.children.get(&key):
+            .Some(k) => return *k
+            .None => pass
+        let depends = self.depends[usize(parent)]
+        if other != NONE:
+            # A pair changes when either of its places does.
+            depends |= self.depends[usize(other)]
+        else if step == PROJ_DEREF:
+            depends |= MEM
+        k := self.node(depends)
+        self.children[key] = k
+        k
+
+## The memory and local generations current at a point.
+@derive(Eq)
+pub struct Gen:
+    pub mem: u32
+    pub loc: u32
+
+## The reads a fact rests on, one per generation: the earliest whose local
+## generation must still be current, and the earliest whose memory
+## generation must; `NONE` for no read. A pair's operands rest on their own
+## reads: `i < n`, with `n` a length read before a loop that stores `i`,
+## needs `i`'s read for the local generation and `n`'s only for memory.
+pub struct Since:
+    pub loc: u32
+    pub mem: u32
+
+## Both generations as of read `r`.
+pub fn since(r: u32) -> Since:
+    Since { loc: r, mem: r }
+
+## A fact a condition gives where it holds.
+pub struct Truth:
+    pub node: u32
+    pub since: Since
+    pub set: Set
+
+pub struct Fact:
+    pub node: u32
+    pub set: Set
+    ## A proven constructor, for asking a payload's static value only: its
+    ## operands may not dominate the reader, so they are never spliced.
+    pub constructor: u32
+    ## The last preorder number of the fact's scope.
+    pub hi: u32
+    pub at: Gen
+    # The fact on the same node outside this one, or `NONE`.
+    outer: u32
+
+## A pair of keys and the orderings under which a comparison or a check of
+## it holds.
+pub struct Pair:
+    pub node: u32
+    pub since: Since
+    pub mask: u64
+
+## The comparisons' census and results (`compare.hd`).
+pub struct Compares:
+    ## Per row, its comparison's pair in `pairs` or its check in `checks`.
+    pub row: List[u32] = []
+    pub pairs: List[Pair] = []
+    ## A check's needs, `needs[from..to]`: the pairs whose orderings must
+    ## all hold for it to clear.
+    pub checks: List[(u32, u32)] = []
+    pub needs: List[Pair] = []
+    ## Per `and` or `or`: the last preorder number its right operand's facts
+    ## hold through, the end of its chain, and the operator just before it
+    ## in its chain, where that is its left operand.
+    pub ends: Map[u32, u32] = {}
+    pub chained: Map[u32, u32] = {}
+    pub folded: List[(u32, bool)] = []
+    pub cleared: List[u32] = []
+
+pub struct State:
+    ## What a call is to the comparisons; none for a variant-only walk.
+    pub access: Access?
+    pub keys: Keys
+    ## Each local's one whole store and its value.
+    pub single: List[(u32, u32)]
+    ## The initializing stores.
+    pub init: List[bool]
+    ## Each block's `Break`s, and the value of its last one.
+    pub breaks: List[u32]
+    pub broken: List[u32]
+    pub now: Gen = Gen { mem: 0, loc: 0 }
+    pub next: u32 = 0
+    ## Per row, the generations when it ran.
+    pub stamps: List[Gen]
+    ## Every fact in the order recorded. A node's facts are a stack linked
+    ## through `outer`, its top `top[node]`.
+    pub facts: List[Fact] = []
+    pub top: List[u32] = []
+    ## The facts recorded since each open `Scope` opened.
+    pub log: List[u32] = []
+    ## The variant of each key that is a constructor's value, which no
+    ## write changes.
+    pub built: Map[u32, u32] = {}
+    pub cmp: Compares = Compares {}
+    pub work: usize = 0
+
+impl State:
+    ## The instruction whose value instruction `i`, when it is a length, is
+    ## the length of: a `Check.Len` call's argument.
+    fn length_of(&self, b: &Body, i: usize) -> u32?:
+        if b.tags[i] != CALL:
+            return .None
+        access := &self.access?
+        c := b.callee(i)?
+        if access(&c) != .Some(.Len):
+            return .None
+        args := b.call_args(i)
+        if args.is_empty() || is_const(args[0]): .None else: .Some(args[0])
+
+    ## The key of value `v`, which a test reads, and the read its fact rests
+    ## on, the earliest in the forwarding chain. A whole read of a place, or
+    ## a reference to one, stands for the place; a local set once where it
+    ## is read stands for its value. None for a value in a global or behind
+    ## a pointer.
+    pub fn value_key(&mut self, b: &Body, t: &Tree, v: u32) -> (u32, u32)?:
+        self.key(b, t, v, v, true)
+
+    ## The key of the length of collection value `v`.
+    pub fn len_key(&mut self, b: &Body, t: &Tree, v: u32) -> (u32, u32)?:
+        if is_const(v):
+            return .None
+        let (node, at) = self.key(b, t, v, v, false)?
+        .Some((self.keys.child(node, LEN, NONE), at))
+
+    # The key of value `value`, which instruction `v` reads. With `len` a
+    # length is its collection's place's `LEN` step: one level, since a
+    # length is no collection.
+    fn key(&mut self, b: &Body, t: &Tree, value: u32, v: u32, len: bool) -> (u32, u32)?:
+        entry := &t.nest.entry
+        let from = v
+        # The projection words after the root, the first on top.
+        let mut pending: List[u32] = []
+        let root: Root = .Value(value)
+        # The instruction whose place the root is in.
+        let reader = v
+        let node = NONE
+        while node == NONE:
+            self.work += 1
+            match root:
+                .Value(r) =>
+                    if usize(r) >= b.len():
+                        return .None
+                    i := usize(r)
+                    tag := b.tags[i]
+                    let step = NONE
+                    if !pending.is_empty():
+                        step = pending[pending.len() - 1]
+                    reaching := if tag == READ: t.fields.reaching(i) else: .None
+                    copies := tag == READ && b.b[i] != READ_MOVE
+                    lends := tag == REF && step != NONE && step & PROJ_KIND == PROJ_DEREF
+                    match reaching:
+                        .Some(w) =>
+                            from = earlier(entry, from, r)
+                            root = .Value(w)
+                            continue
+                        .None => pass
+                    if copies || lends:
+                        p := view(b, b.a[i])
+                        if lends:
+                            _ := pending.pop()
+                        from = earlier(entry, from, r)
+                        let k = p.to
+                        while k > p.from:
+                            k -= 1
+                            pending.push(b.extra[k])
+                        root = p.root
+                        reader = r
+                        continue
+                    if tag == COERCE && b.coercion(i) == C_IDENTITY:
+                        root = .Value(b.a[i])
+                        continue
+                    if tag == SCOPE:
+                        match b.wrapper_value(i):
+                            .Some(w) if self.breaks[usize(b.a[i])] == 1 =>
+                                root = .Value(w)
+                                continue
+                            _ => pass
+                    # Field `k` of a struct literal is its operand `k`, as
+                    # LLVM's `GVN` forwards a load from a whole store.
+                    if tag == NEW_STRUCT && step != NONE && step & PROJ_KIND == PROJ_FIELD:
+                        k := usize(step & PROJ_INDEX)
+                        if k < b.record_len(b.b[i]):
+                            _ := pending.pop()
+                            root = .Value(b.extra[usize(b.b[i]) + 1 + k])
+                            continue
+                    if len && pending.is_empty():
+                        match self.length_of(b, i):
+                            .Some(of) =>
+                                let (base, at) = self.key(b, t, of, v, false)?
+                                held := self.keys.child(base, LEN, NONE)
+                                return .Some((held, earlier(entry, from, at)))
+                            .None => pass
+                    node = self.keys.value(r)
+                    # A constructor's own value holds its variant wherever
+                    # it is read: SCCP's constant.
+                    if pending.is_empty() && tag == NEW_VARIANT:
+                        self.built[node] = b.a[i]
+                .Local(l) =>
+                    let (store, w) = self.single[usize(l)]
+                    # A local stored once, whole, and lent to nothing holds
+                    # that value wherever the store dominates: a reference
+                    # to a place, or a copy of one, which the rest of the
+                    # chain reads as of `from`.
+                    if store != NONE && t.dominates(b, store, reader) && t.runs(w):
+                        from = earlier(entry, from, w)
+                        root = .Value(w)
+                    else:
+                        node = self.keys.local(l)
+                _ => return .None
+        while !pending.is_empty():
+            self.work += 1
+            step := pending[pending.len() - 1]
+            _ := pending.pop()
+            node = self.keys.child(node, step, NONE)
+        if entry[usize(from)] == NONE: .None else: .Some((node, from))
+
+    pub fn fresh(&mut self) -> u32:
+        self.next += 1
+        self.next
+
+    ## The generations after a statement that started at `before` and may
+    ## change `k` on its ways out.
+    pub fn after(&mut self, before: Gen, k: u8) -> Gen:
+        mem := if k & MEM != 0: self.fresh() else: before.mem
+        loc := if k & LOC != 0: self.fresh() else: before.loc
+        Gen { mem, loc }
+
+    pub fn valid(&self, node: u32, at: Gen) -> bool:
+        d := self.keys.depends[usize(node)]
+        (d & LOC == 0 || at.loc == self.now.loc) && (d & MEM == 0 || at.mem == self.now.mem)
+
+    ## Whether the reads a fact on `node` rests on are still current.
+    pub fn current(&self, node: u32, from: Since) -> bool:
+        d := self.keys.depends[usize(node)]
+        loc := d & LOC == 0 || from.loc == NONE || self.stamps[usize(from.loc)].loc == self.now.loc
+        mem := d & MEM == 0 || from.mem == NONE || self.stamps[usize(from.mem)].mem == self.now.mem
+        loc && mem
+
+    ## The fact on `node` that holds at preorder number `p`, as its index.
+    pub fn fact(&mut self, node: u32, p: u32) -> u32?:
+        n := usize(node)
+        if n >= self.top.len():
+            return .None
+        while self.top[n] != NONE && self.facts[usize(self.top[n])].hi < p:
+            self.work += 1
+            self.top[n] = self.facts[usize(self.top[n])].outer
+        k := self.top[n]
+        if k != NONE && self.valid(node, self.facts[usize(k)].at): .Some(k) else: .None
+
+    pub fn lookup(&mut self, node: u32, p: u32) -> Set?:
+        k := self.fact(node, p)?
+        .Some(self.facts[usize(k)].set)
+
+    ## Records that `node` holds a variant of `set` through preorder number
+    ## `hi`, as read at `from`, where the walk is at `p`.
+    pub fn push(&mut self, node: u32, from: Since, set: Set, p: u32, hi: u32) -> void:
+        if hi >= p && self.current(node, from):
+            self.put(node, set, p, hi, NONE)
+
+    ## Records that `node` holds a variant of `set` from here, preorder
+    ## number `p`, through `hi`.
+    pub fn put(&mut self, node: u32, set: Set, p: u32, hi: u32, constructor: u32) -> void:
+        if hi < p:
+            return
+        met := match self.lookup(node, p):
+            .Some(outer) => set.meet(outer)
+            .None => set
+        while self.top.len() <= usize(node):
+            self.top.push(NONE)
+        k := word(self.facts.len())
+        outer := self.top[usize(node)]
+        self.facts.push(Fact { node, set: met, constructor, hi, at: self.now, outer })
+        self.top[usize(node)] = k
+        self.log.push(k)
+
+# The one of rows `a` and `c` that runs first.
+fn earlier(entry: &List[u32], a: u32, c: u32) -> u32:
+    if entry[usize(c)] < entry[usize(a)]: c else: a

@@ -255,10 +255,19 @@ fn poisoned(
     verify_tir: bool,
 ) -> StageResult<Body> {
     diags.error(Code::ItemTooComplex, span, TOO_COMPLEX);
+    poison_body((item, kind), at.index(), verify_tir)
+}
+
+/// The body of an item that has an error: a single poison value at `at`.
+pub(crate) fn poison_body(
+    (item, kind): (DefId, BodyKind),
+    at: hd_base::NodeIdx,
+    verify_tir: bool,
+) -> StageResult<Body> {
     let mut b = TirBuilder::new(item, kind).with_verification(verify_tir);
     let blk = b.open_block();
-    let p = b.emit(Tag::Poison, NONE, NONE, Ty::POISON, at.index());
-    let root = b.close_block(blk, Some(p), Ty::POISON, at.index());
+    let p = b.emit(Tag::Poison, NONE, NONE, Ty::POISON, at);
+    let root = b.close_block(blk, Some(p), Ty::POISON, at);
     b.finish(root, &[])
         .map_err(|e| VerifyError::bug(Stage::Body, "TIR verifier", &e))
 }
@@ -1670,6 +1679,7 @@ fn check_fn_body_as(
                 part: crate::ported::Part::Function,
                 node: node.index(),
             },
+            diags,
         )?
     {
         return Ok(done);
@@ -1917,7 +1927,7 @@ pub fn check_default(
         part: crate::ported::Part::Default,
         node: expr.index(),
     };
-    if let Some((body, ..)) = crate::ported::body(cx, key)? {
+    if let Some((body, ..)) = crate::ported::body(cx, key, diags)? {
         return Ok(body);
     }
     match default_steps(cx, owner, input, expr, diags) {

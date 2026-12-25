@@ -17,6 +17,7 @@ use pkg.check.facts.{Attached, FACT, Source, checker, facts_body}
 use pkg.check.default.DEFAULT
 use pkg.check.needs.taken_uses
 use pkg.check.part.{ANNOTATE_CHECK, DECLARATION_FACTS}
+use pkg.check.report.outcome
 use pkg.check.rows.solve.Uses
 use pkg.resolve.decorators.{annotate_lines, fact_lines}
 use pkg.resolve.heads.{FN, Head}
@@ -76,7 +77,7 @@ fn emit(m: *Module, h: &Head, twice: bool, work: Work, out: &mut List[Checked]) 
     let mut uses = Uses {}
     let mut taken: List[ImplUse] = []
     names.pool.begin_body()
-    let body: Result[Body, Declined] = match (m.u.item(h.def), &work):
+    let checked: Result[Body, Declined] = match (m.u.item(h.def), &work):
         (_, _) if twice => .Err("name declared twice")
         (.None, _) => .Err("facts of a declaration with no item")
         (.Some(item), .Annotations(lines)) =>
@@ -84,7 +85,8 @@ fn emit(m: *Module, h: &Head, twice: bool, work: Work, out: &mut List[Checked]) 
         (.Some(item), .Facts(sources)) =>
             facts_body(m, &at, def, item.own_generics(), sources, &mut uses, &mut taken)
     names.pool.end_body()
-    out.push(Checked { def, node, body, kind: FACT, part, uses, taken })
+    let (body, refusal) = outcome(m, def, checked)
+    out.push(Checked { def, node, body, refusal, kind: FACT, part, uses, taken })
 
 ## The nodes of the declaration `decl` that decorators precede, in source
 ## order: itself, its members, variants, parameters and methods, but none

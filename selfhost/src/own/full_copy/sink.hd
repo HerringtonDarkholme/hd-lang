@@ -1,0 +1,1234 @@
+## What a small byte-buffer helper does, proved from its checked body: a port
+## of `hd_tir::own::full_copy::sink`. As LLVM's `MemCpyOpt` does for a call
+## slot, it describes effects and no method names. The caller supplies the
+## actions already proved of the callees and which types are byte buffers;
+## an effect or control flow it doesn't know leaves the body `Other`.
+##
+## Cost: one numbering of the body's values, expected linear in rows and
+## operand and place words, and a fixed number of scans of the rows, calls
+## and stores. Nothing recurses, and no scan runs inside another.
+use std.testing.{assert, assert_equal}
+
+use pkg.mono.stable.Stable
+use pkg.tir.body.{Body, KIND_FN, L_PARAM, Place, Proj, READ_COPY, REF_MUT, is_const, word}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.facts.{params, scope_forwarders, stored_local}
+use pkg.tir.stores.local_stores
+use pkg.tir.tag.{
+    BLOCK,
+    BREAK,
+    CALL,
+    CALL_VALUE,
+    COERCE,
+    IF,
+    LOOP,
+    NEW_STRUCT,
+    NEW_TUPLE,
+    PRIM,
+    P_ADD,
+    P_EQ,
+    P_GT,
+    P_LT,
+    P_MUL,
+    P_NOT,
+    P_SUB,
+    READ,
+    REF,
+    RETURN,
+    SCOPE,
+    STORE,
+}
+use pkg.tir.topo.{Topology, step, topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, EMPTY_LIST, NEVER, STRING, USIZE, VOID}
+
+let U32_MAX: u64 = 0xFFFF_FFFF
+
+## What a call does, over its arguments in their declared order.
+@derive(Eq, Hash, Debug)
+pub enum Action:
+    Other
+    ## (receiver, text): adds all of the text once and keeps what was there.
+    Append
+    ## (text): its byte length, and its first byte's address.
+    Length
+    Base
+    ## (destination, source, bytes): copies exactly that many bytes.
+    Copy
+    ## (pointer, bytes), and (capacity, size, alignment): fresh storage.
+    Offset
+    Allocate
+    Size(bytes: u64)
+    Align(bytes: u64)
+    Panic
+    ## (buffer): reads member `field`, and neither changes nor keeps it.
+    Capacity(field: u32)
+    ## (buffer, index): an address in what member `pointer` points to.
+    At(pointer: u32)
+    ## (capacity): a fresh byte buffer with these two members.
+    New(pointer: u32, capacity: u32)
+    ## (a, b): exactly `a + b`, or a panic before it overflows.
+    CheckedSum
+    ## (receiver, extra): makes room, and keeps the bytes and the length.
+    Grow(storage: u32, length: u32)
+    ## (receiver, extra): room to write at its current length.
+    Spare(storage: u32, length: u32)
+    ## (receiver, count): adds the count to the used length alone.
+    Advance(length: u32)
+
+impl Action:
+    # Its number and members, as the digest writes them.
+    fn parts(&self) -> (u8, u64, u64):
+        match self:
+            .Other => (0, 0, 0)
+            .Append => (1, 0, 0)
+            .Length => (2, 0, 0)
+            .Base => (3, 0, 0)
+            .Copy => (4, 0, 0)
+            .Offset => (5, 0, 0)
+            .Allocate => (6, 0, 0)
+            .Size(bytes) => (7, bytes, 0)
+            .Align(bytes) => (8, bytes, 0)
+            .Panic => (9, 0, 0)
+            .Capacity(field) => (10, u64(field), 0)
+            .At(pointer) => (11, u64(pointer), 0)
+            .New(pointer, capacity) => (12, u64(pointer), u64(capacity))
+            .CheckedSum => (13, 0, 0)
+            .Grow(storage, length) => (14, u64(storage), u64(length))
+            .Spare(storage, length) => (15, u64(storage), u64(length))
+            .Advance(length) => (16, u64(length), 0)
+
+    pub fn write_digest(&self, h: &mut Stable) -> void:
+        let (tag, a, b) = self.parts()
+        h.u8(tag)
+        h.u64(a)
+        h.u64(b)
+
+# A value by what computes it; equal expressions have one number.
+@derive(Eq, Hash)
+enum Expr:
+    Nowhere
+    Unknown(row: usize)
+    Param(k: usize)
+    Local(l: usize)
+    Const(ty: u32, bits: u64)
+    Field(base: usize, k: u32)
+    Op(op: u32, args: List[usize])
+    Call(action: Action, args: List[usize])
+    Record(parts: List[usize])
+
+struct Made:
+    row: usize
+    action: Action
+    args: List[usize]
+
+struct Saved:
+    row: usize
+    place: usize
+    value: usize
+
+struct Facts:
+    topo: Topology
+    nodes: List[Expr]
+    ids: Map[Expr, usize]
+    values: List[usize]
+    params: List[u32]
+    calls: List[Made]
+    stores: List[Saved]
+    invalid: bool
+    work: usize
+
+fn pair(args: &List[usize]) -> (usize, usize)?:
+    if args.len() == 2: .Some((args[0], args[1])) else: .None
+
+fn arms(b: &Body, branch: usize) -> (u32, u32)?:
+    r := b.record(b.b[branch])
+    if r.len() == 2: .Some((r[0], r[1])) else: .None
+
+impl Facts:
+    fn intern(&mut self, e: Expr) -> usize:
+        self.work += 1
+        match self.ids.get(&e):
+            .Some(id) => return *id
+            .None => pass
+        id := self.nodes.len()
+        self.nodes.push(e.clone())
+        self.ids[e] = id
+        id
+
+    fn value(&mut self, b: &Body, w: u32) -> usize:
+        if is_const(w):
+            e := match b.const_of(w):
+                .Some((ty, bits)) => Expr.Const(ty, bits)
+                .None => .Nowhere
+            return self.intern(e)
+        match self.values.get(usize(w)):
+            .Some(id) => id
+            .None => self.intern(.Unknown(usize(w)))
+
+    fn list(&mut self, b: &Body, words: &List[u32]) -> List[usize]:
+        let mut out: List[usize] = []
+        for w in words:
+            out.push(self.value(b, *w))
+        out
+
+    # The value or storage at place `w`: the root, at most one dereference
+    # before any field, and its fields.
+    fn place(&mut self, b: &Body, w: u32, locals: &List[usize]) -> usize:
+        p := view(b, w)
+        let base = match p.root:
+            .Local(l) => locals[usize(l)]
+            .Value(v) => self.value(b, v)
+            .Const(v) => self.value(b, v)
+            _ => return self.intern(.Nowhere)
+        for k in p.from..p.to:
+            self.work += 1
+            match step(b.extra[k]):
+                .Deref if k == p.from => pass
+                .Field(f) => base = self.intern(.Field(base, f))
+                _ => return self.intern(.Nowhere)
+        base
+
+    fn param(&self, id: usize, k: usize) -> bool:
+        self.nodes[id] == .Param(k)
+
+    fn constant(&self, id: usize, n: u64) -> bool:
+        match &self.nodes[id]:
+            .Const(_, bits) => bits == n
+            _ => false
+
+    # A `usize` literal that any address width holds.
+    fn literal(&self, id: usize) -> u64?:
+        match &self.nodes[id]:
+            .Const(ty, bits) if ty == u32(USIZE) && bits <= U32_MAX => .Some(bits)
+            _ => .None
+
+    # The field of parameter `k` that `id` is.
+    fn field(&self, id: usize, k: usize) -> u32?:
+        match &self.nodes[id]:
+            .Field(base, f) if self.param(base, k) => .Some(f)
+            _ => .None
+
+    fn op(&self, id: usize, op: u32) -> (usize, usize)?:
+        match &self.nodes[id]:
+            .Op(p, args) if p == op => pair(args)
+            _ => .None
+
+    # Whether `id` is the first field of `base`: a pointer's address.
+    fn address(&self, id: usize, base: usize) -> bool:
+        self.nodes[id] == .Field(base, 0)
+
+    fn is_local(&self, id: usize) -> bool:
+        match &self.nodes[id]:
+            .Local(_) => true
+            _ => false
+
+    fn returned(&self, b: &Body) -> usize?:
+        w := b.b[usize(b.sub_root.get(0)?)]
+        if is_const(w): .None else: self.values.get(usize(w))
+
+    # A literal condition is no row, and proves no guard.
+    fn condition(&self, b: &Body, branch: usize) -> usize?:
+        if is_const(b.a[branch]): .None else: self.values.get(usize(b.a[branch]))
+
+    # The writes besides stores to whole locals, and the calls that may do
+    # more than compute.
+    fn effects(&self) -> usize:
+        let n: usize = 0
+        for c in &self.calls:
+            pure := match &c.action:
+                .Length => true
+                .Base => true
+                .Size(_) => true
+                .Align(_) => true
+                .Capacity(_) => true
+                .At(_) => true
+                .Offset => true
+                _ => false
+            if !pure:
+                n += 1
+        for s in &self.stores:
+            if !self.is_local(s.place):
+                n += 1
+        n
+
+    fn at_root(&self, b: &Body, i: usize) -> bool:
+        self.topo.blk[i] == b.sub_root[0]
+
+    fn all_at_root(&self, b: &Body, rows: &List[usize]) -> bool:
+        rows.all(fn(r): self.at_root(b, *r))
+
+    # Whether every call is one of `rows`.
+    fn calls_are(&self, rows: &List[usize]) -> bool:
+        self.calls.all(fn(c): rows.contains(&c.row))
+
+    # The one call with `action`.
+    fn only(&self, action: &Action) -> &Made?:
+        let found: usize? = .None
+        for k in 0..self.calls.len():
+            if self.calls[k].action == *action:
+                if found.is_some():
+                    return .None
+                found = .Some(k)
+        self.calls.get_ref(found?)
+
+    # Whether a call takes the second parameter alone.
+    fn is_text(&self, args: &List[usize]) -> bool:
+        args.len() == 1 && self.param(args[0], 1)
+
+    # Whether a call takes the receiver and then `value`.
+    fn on_receiver(&self, args: &List[usize], value: usize) -> bool:
+        match pair(args):
+            .Some((receiver, n)) => self.param(receiver, 0) && n == value
+            .None => false
+
+fn has(b: &Body, tags: &List[u8]) -> bool:
+    b.tags.any(fn(t): tags.contains(t))
+
+fn no_records(b: &Body) -> bool:
+    !has(b, &[NEW_STRUCT, NEW_TUPLE])
+
+fn only_ops(b: &Body, ops: &List[u32]) -> bool:
+    for i in 0..b.len():
+        if b.tags[i] == PRIM && !ops.contains(&b.a[i]):
+            return false
+    true
+
+fn single_if(b: &Body) -> usize?:
+    let found: usize? = .None
+    for i in 0..b.len():
+        if b.tags[i] == IF:
+            if found.is_some():
+                return .None
+            found = .Some(i)
+    found
+
+# Numbers every value of `b`. A place's root and a row's operands come
+# before the row. A local stored to more than once keeps its own number, so
+# no loop is taken to run once.
+fn facts(b: &Body, call: &dyn Actions) -> Facts:
+    let mut f = Facts {
+        topo: topology(b),
+        nodes: [],
+        ids: {},
+        values: List::with_capacity(b.len()),
+        params: params(b),
+        calls: [],
+        stores: [],
+        invalid: false,
+        work: 0,
+    }
+    sets := local_stores(b)
+    let mut locals: List[usize] = []
+    for l in 0..b.local_ty.len():
+        locals.push(f.intern(.Local(l)))
+    for k in 0..f.params.len():
+        locals[usize(f.params[k])] = f.intern(.Param(k))
+    scopes := scope_forwarders(b)
+    for i in 0..b.len():
+        f.work += 1
+        tag := b.tags[i]
+        a := b.a[i]
+        w := b.b[i]
+        id := if tag == READ || tag == REF:
+            f.place(b, a, &locals)
+        else if tag == STORE:
+            place := f.place(b, a, &locals)
+            value := f.value(b, w)
+            f.stores.push(Saved { row: i, place, value })
+            match stored_local(b, i):
+                .Some((l, true)) =>
+                    if b.local_flags[usize(l)] & L_PARAM != 0:
+                        f.invalid = true
+                    if sets.unique(usize(l)).is_some():
+                        locals[usize(l)] = value
+                _ => pass
+            f.intern(.Unknown(i))
+        else if tag == COERCE && b.same_value_coercion(i):
+            f.value(b, a)
+        else if tag == SCOPE && scopes[i] != NONE:
+            f.value(b, scopes[i])
+        else if tag == BLOCK && w != NONE:
+            f.value(b, w)
+        else if tag == PRIM:
+            args := f.list(b, &b.record(w))
+            f.intern(.Op(a, args))
+        else if tag == CALL:
+            match b.call_providers(i):
+                .None => pass
+                _ => f.invalid = true
+            action := call.action(i)
+            args := f.list(b, &b.call_args(i))
+            f.calls.push(Made { row: i, action: action.clone(), args: args.clone() })
+            f.intern(.Call(action, args))
+        else if tag == NEW_STRUCT || tag == NEW_TUPLE:
+            args := f.list(b, &b.record(w))
+            f.intern(.Record(args))
+        else:
+            if tag != BLOCK && tag != IF && tag != LOOP && tag != BREAK && tag != RETURN:
+                f.invalid = true
+            f.intern(.Unknown(i))
+        f.values.push(id)
+    f
+
+## What the caller has proved already.
+pub trait Actions:
+    ## The action of the callee of call `i`.
+    fn action(&self, i: usize) -> Action
+    ## Whether `ty` is a byte buffer.
+    fn buffer(&self, ty: u32) -> bool
+
+## What a call of `b` does, given what its callees do.
+pub fn classify(b: &Body, ask: &dyn Actions) -> Action:
+    f := facts(b, ask)
+    decide(b, &f, ask).unwrap_or(.Other)
+
+fn decide(b: &Body, f: &Facts, ask: &dyn Actions) -> Action?:
+    if b.sub_root.len() != 1 || f.invalid || b.kind != KIND_FN || !b.cap_local.is_empty():
+        return .None
+    match straight(b, f, ask):
+        .Some(action) => return .Some(action)
+        .None => pass
+    if !no_records(b):
+        return .None
+    match checked_sum(b, f):
+        .Some(action) => return .Some(action)
+        .None => pass
+    match append(b, f):
+        .Some(action) => return .Some(action)
+        .None => pass
+    match spare(b, f):
+        .Some(action) => return .Some(action)
+        .None => pass
+    grow(b, f)
+
+# The bodies without control flow.
+fn straight(b: &Body, f: &Facts, ask: &dyn Actions) -> Action?:
+    if has(b, &[IF, LOOP, RETURN, BREAK]):
+        return .None
+    arity := f.params.len()
+    result := b.ty[usize(b.sub_root[0])]
+    records := !no_records(b)
+    plain := only_ops(b, &[])
+    # A wrapper keeps the raw copy's contract only when it passes all three
+    # arguments on, unchanged and in order.
+    if arity == 3 && result == VOID && f.stores.is_empty() && !records && plain:
+        if f.calls.len() == 1:
+            c := &f.calls[0]
+            same := (
+                c.args.len() == 3
+                && f.param(c.args[0], 0)
+                && f.param(c.args[1], 1)
+                && f.param(c.args[2], 2)
+            )
+            if c.action == .Copy && f.at_root(b, c.row) && same && b.ty[c.row] == VOID:
+                return .Some(.Copy)
+    effects := f.effects()
+    # A wrapper may lend a field of its receiver instead of all of it.
+    if arity == 2 && !records && effects == 1:
+        second := b.local_ty[usize(f.params[1])]
+        if result == VOID && second == u32(STRING) && plain:
+            for c in &f.calls:
+                if c.action != .Append:
+                    continue
+                match pair(&c.args):
+                    .Some((receiver, text)) if f.at_root(b, c.row) && f.param(text, 1) =>
+                        if f.param(receiver, 0) || f.field(receiver, 0).is_some():
+                            return .Some(.Append)
+                    _ => pass
+                break
+        if second == u32(USIZE) && only_ops(b, &[P_ADD]) && f.stores.len() == 1:
+            s := &f.stores[0]
+            match (f.field(s.place, 0), f.op(s.value, P_ADD)):
+                (.Some(length), .Some((old, n))) if old == s.place && f.param(n, 1) =>
+                    if f.at_root(b, s.row):
+                        return .Some(.Advance(length))
+                _ => pass
+    if !plain:
+        return .None
+    value := f.returned(b)?
+    if !records && effects == 0 && arity == 1 && result == u32(USIZE):
+        if ask.buffer(b.local_ty[usize(f.params[0])]):
+            match f.field(value, 0):
+                .Some(field) => return .Some(.Capacity(field))
+                .None => pass
+    if !records && effects == 0 && arity == 2:
+        match &f.nodes[value]:
+            .Call(.Offset, args) =>
+                match pair(args):
+                    .Some((base, index)) if f.param(index, 1) =>
+                        match f.field(base, 0):
+                            .Some(at) if ask.buffer(b.local_ty[usize(f.params[0])]) =>
+                                return .Some(.At(at))
+                            _ => pass
+                    _ => pass
+            _ => pass
+    if arity == 1 && effects == 1 && ask.buffer(result): fresh(b, f, value) else: .None
+
+# A fresh buffer: a record of the capacity asked for and of a pointer record
+# around that many bytes, and nothing else.
+fn fresh(b: &Body, f: &Facts, value: usize) -> Action?:
+    let .Record(parts) = &f.nodes[value] else:
+        return .None
+    let pointer: u32? = .None
+    let capacity: u32? = .None
+    for k in 0..parts.len():
+        if f.param(parts[k], 0):
+            capacity = .Some(word(k))
+        else if allocated(f, parts[k]):
+            pointer = .Some(word(k))
+    let made: usize = 0
+    for t in &b.tags:
+        if *t == NEW_STRUCT || *t == NEW_TUPLE:
+            made += 1
+    if (
+        made != 2
+        || b.local_ty[usize(f.params[0])] != u32(USIZE)
+        || !f.calls.all(fn(c): f.at_root(b, c.row))
+    ):
+        return .None
+    .Some(.New(pointer?, capacity?))
+
+# Whether `id` is a record of an allocation of the first parameter's count
+# of bytes, at alignment 1.
+fn allocated(f: &Facts, id: usize) -> bool:
+    let .Record(fields) = &f.nodes[id] else:
+        return false
+    if fields.len() != 1:
+        return false
+    match &f.nodes[fields[0]]:
+        .Call(.Allocate, args) if args.len() == 3 =>
+            size := match &f.nodes[args[1]]:
+                .Call(.Size(1), _) => true
+                _ => f.constant(args[1], 1)
+            align := match &f.nodes[args[2]]:
+                .Call(.Align(1), _) => true
+                _ => f.constant(args[2], 1)
+            f.param(args[0], 0) && size && align
+        _ => false
+
+# `if b > max - a: panic(..)`, then `a + b`.
+fn checked_sum(b: &Body, f: &Facts) -> Action?:
+    if (
+        f.params.len() != 2
+        || !f.params.all(fn(l): b.local_ty[usize(*l)] == u32(USIZE))
+        || !f.stores.is_empty()
+        || has(b, &[LOOP, RETURN, BREAK])
+        || !only_ops(b, &[P_NOT, P_SUB, P_GT, P_ADD])
+    ):
+        return .None
+    let sums: usize = 0
+    for i in 0..b.len():
+        if b.tags[i] == PRIM && b.a[i] == P_ADD:
+            sums += 1
+    let (left, right) = f.op(f.returned(b)?, P_ADD)?
+    if sums != 1 || !f.param(left, 0) || !f.param(right, 1):
+        return .None
+    branch := single_if(b)?
+    let (n, remaining) = f.op(f.condition(b, branch)?, P_GT)?
+    let (max, used) = f.op(remaining, P_SUB)?
+    top := match &f.nodes[max]:
+        .Op(op, args) if op == P_NOT => args.len() == 1 && f.constant(args[0], 0)
+        _ => f.constant(max, U32_MAX)
+    panics := f.only(&.Panic)?.row
+    let (yes, no) = arms(b, branch)?
+    if (
+        top
+        && n == right
+        && used == left
+        && f.calls_are(&[panics])
+        && f.at_root(b, branch)
+        && no == NONE
+        && f.topo.blk[panics] == yes
+    ):
+        .Some(.CheckedSum)
+    else:
+        .None
+
+# An early return for an empty text, then its bytes copied into spare room
+# and the length advanced over them.
+fn append(b: &Body, f: &Facts) -> Action?:
+    if (
+        b.ty[usize(b.sub_root[0])] != VOID
+        || f.params.len() != 2
+        || b.local_ty[usize(f.params[1])] != u32(STRING)
+        || has(b, &[LOOP, BREAK])
+        || !only_ops(b, &[P_EQ])
+        || !f.stores.all(fn(s): f.is_local(s.place))
+    ):
+        return .None
+    length := f.only(&.Length)?
+    base := f.only(&.Base)?
+    if !f.is_text(&length.args) || !f.is_text(&base.args):
+        return .None
+    n := f.values[length.row]
+    let found: (usize, u32)? = .None
+    for c in &f.calls:
+        match &c.action:
+            .Spare(_, len) if found.is_none() && f.on_receiver(&c.args, n) =>
+                found = .Some((c.row, len))
+            _ => pass
+    let (reserve, len) = found?
+    copy := f.only(&.Copy)?
+    advance := f.only(&.Advance(len))?
+    rows := [length.row, base.row, reserve, copy.row, advance.row]
+    if (
+        copy.args.len() != 3
+        || !f.address(copy.args[0], f.values[reserve])
+        || !f.address(copy.args[1], f.values[base.row])
+        || copy.args[2] != n
+        || !f.on_receiver(&advance.args, n)
+        || reserve >= copy.row
+        || copy.row >= advance.row
+        || !f.calls_are(&rows)
+        || !f.all_at_root(b, &rows)
+    ):
+        return .None
+    branch := single_if(b)?
+    let (yes, no) = arms(b, branch)?
+    let (left, zero) = f.op(f.condition(b, branch)?, P_EQ)?
+    if (
+        left != n
+        || !f.constant(zero, 0)
+        || no != NONE
+        || !returns_nothing(b, yes)
+        || length.row >= branch
+        || branch >= reserve
+        || !f.at_root(b, branch)
+    ):
+        return .None
+    for i in 0..b.len():
+        if b.tags[i] == RETURN && f.topo.blk[i] != yes:
+            return .None
+    .Some(.Append)
+
+# Whether `block` holds only a `return` of no value.
+fn returns_nothing(b: &Body, block: u32) -> bool:
+    if block == NONE || b.tags.get(usize(block)) != .Some(BLOCK):
+        return false
+    rows := b.record(b.a[usize(block)])
+    rows.len() == 1 && b.tags[usize(rows[0])] == RETURN && b.a[usize(rows[0])] == NONE
+
+# `if extra > capacity - used: grow(..)`, then the address at the length.
+fn spare(b: &Body, f: &Facts) -> Action?:
+    if (
+        f.params.len() != 2
+        || b.local_ty[usize(f.params[1])] != u32(USIZE)
+        || !f.stores.is_empty()
+        || has(b, &[LOOP, RETURN, BREAK])
+        || !only_ops(b, &[P_SUB, P_GT])
+    ):
+        return .None
+    let grown: (usize, u32, u32)? = .None
+    let held: usize? = .None
+    let given: usize? = .None
+    for k in 0..f.calls.len():
+        c := &f.calls[k]
+        match &c.action:
+            .Grow(storage, length) if grown.is_none() =>
+                match pair(&c.args):
+                    .Some((receiver, n)) if f.param(receiver, 0) && f.param(n, 1) =>
+                        grown = .Some((c.row, storage, length))
+                    _ => pass
+            .Capacity(_) if held.is_none() => held = .Some(k)
+            .At(_) if given.is_none() => given = .Some(k)
+            _ => pass
+    let (grow_row, storage, length) = grown?
+    capacity := &f.calls[held?]
+    at := &f.calls[given?]
+    branch := single_if(b)?
+    let (extra, space) = f.op(f.condition(b, branch)?, P_GT)?
+    let (cap, used) = f.op(space, P_SUB)?
+    let (yes, no) = arms(b, branch)?
+    let (buffer, index) = pair(&at.args)?
+    if (
+        capacity.args.len() == 1
+        && f.field(capacity.args[0], 0) == .Some(storage)
+        && f.param(extra, 1)
+        && cap == f.values[capacity.row]
+        && f.field(used, 0) == .Some(length)
+        && no == NONE
+        && f.topo.blk[grow_row] == yes
+        && f.field(buffer, 0) == .Some(storage)
+        && f.field(index, 0) == .Some(length)
+        && f.returned(b) == .Some(f.values[at.row])
+        && f.calls_are(&[capacity.row, grow_row, at.row])
+        && capacity.row < branch
+        && branch < at.row
+        && f.all_at_root(b, &[capacity.row, branch, at.row])
+    ):
+        .Some(.Spare(storage, length))
+    else:
+        .None
+
+# The four stores a growing capacity has: its first value, the seed for an
+# empty buffer, the multiplication, and the exact need past the safe limit.
+struct Growth:
+    initial: usize
+    seed: usize
+    grow: usize
+    limit: usize
+    factor: u64
+
+fn growth(f: &Facts, cap: usize, need: usize, held: usize, lp: usize) -> Growth?:
+    let initial: usize? = .None
+    let seed: usize? = .None
+    let grow: (usize, u64)? = .None
+    let limit: usize? = .None
+    let stores: usize = 0
+    for s in &f.stores:
+        if s.place != cap:
+            continue
+        stores += 1
+        looped := f.topo.loop_of[s.row] == word(lp)
+        product := match f.op(s.value, P_MUL):
+            .Some((x, factor)) if x == cap => f.literal(factor).unwrap_or(0)
+            _ => 0
+        if s.value == held && s.row < lp:
+            initial = .Some(s.row)
+        else if f.literal(s.value).unwrap_or(0) > 0 && s.row < lp:
+            seed = .Some(s.row)
+        else if s.value == need && looped:
+            limit = .Some(s.row)
+        else if product >= 2 && looped:
+            grow = .Some((s.row, product))
+        else:
+            return .None
+    # A second store in one of the roles has none of its own.
+    if stores != 4:
+        return .None
+    let (row, factor) = grow?
+    .Some(Growth { initial: initial?, seed: seed?, grow: row, limit: limit?, factor })
+
+# The new capacity by safe geometric growth, a fresh buffer of it, the old
+# bytes copied there, and the buffer published over the old one.
+fn grow(b: &Body, f: &Facts) -> Action?:
+    if (
+        f.params.len() != 2
+        || b.local_ty[usize(f.params[1])] != u32(USIZE)
+        || !only_ops(b, &[P_EQ, P_LT, P_GT, P_MUL])
+    ):
+        return .None
+    sum := f.only(&.CheckedSum)?
+    let (used, extra) = pair(&sum.args)?
+    length := f.field(used, 0)?
+    if !f.param(extra, 1):
+        return .None
+    let held: (usize, u32)? = .None
+    let made: (usize, u32, usize)? = .None
+    for c in &f.calls:
+        match &c.action:
+            .Capacity(_) if held.is_none() && c.args.len() == 1 =>
+                match f.field(c.args[0], 0):
+                    .Some(storage) => held = .Some((c.row, storage))
+                    .None => pass
+            .New(pointer, _) if made.is_none() =>
+                if c.args.len() != 1:
+                    return .None
+                made = .Some((c.row, pointer, c.args[0]))
+            _ => pass
+    let (cap_row, storage) = held?
+    let (fresh_row, pointer, cap) = made?
+    loops := [for i in 0..b.len() if b.tags[i] == LOOP => i]
+    if storage == length || !f.is_local(cap) || loops.len() != 1:
+        return .None
+    lp := loops[0]
+    need := f.values[sum.row]
+    if (
+        sum.row >= cap_row
+        || cap_row >= lp
+        || lp >= fresh_row
+        || !f.all_at_root(b, &[sum.row, cap_row, lp, fresh_row])
+    ):
+        return .None
+    g := growth(f, cap, need, f.values[cap_row], lp)?
+    # The stored product is the body's only multiplication.
+    for i in 0..b.len():
+        if b.tags[i] == PRIM && b.a[i] == P_MUL && b.b[g.grow] != word(i):
+            return .None
+
+    let seeded: usize? = .None
+    let limited: usize? = .None
+    let looped: usize? = .None
+    for i in 0..b.len():
+        if b.tags[i] != IF:
+            continue
+        test := f.condition(b, i)?
+        first := b.record(b.b[i]).get(0)?
+        empty := match f.op(test, P_EQ):
+            .Some((c, zero)) => c == cap && f.constant(zero, 0)
+            .None => false
+        past := match f.op(test, P_GT):
+            .Some((c, half)) if c == cap =>
+                f.literal(half).unwrap_or(U32_MAX + 1) <= U32_MAX / g.factor
+            _ => false
+        if empty && f.topo.blk[g.seed] == first:
+            seeded = .Some(i)
+        else if past && f.topo.blk[g.limit] == first:
+            limited = .Some(i)
+        else if f.op(test, P_LT) == .Some((cap, need)):
+            looped = .Some(i)
+    let (seed_if, limit_if, loop_if) = (seeded?, limited?, looped?)
+    let (grow_arm, exit_arm) = arms(b, loop_if)?
+    let (limit_arm, limit_else) = arms(b, limit_if)?
+    let (_, seed_else) = arms(b, seed_if)?
+    # Every turn leaves the loop or multiplies safely. A positive capacity
+    # times a factor of at least 2 reaches the limit within the address's
+    # bits, and past the limit the capacity is the need.
+    if (
+        g.initial >= seed_if
+        || seed_if >= lp
+        || limit_if >= g.grow
+        || f.topo.blk[loop_if] != b.a[lp]
+        || f.topo.blk[g.grow] != grow_arm
+        || f.topo.blk[limit_if] != grow_arm
+        || !leaves(b, exit_arm, lp)
+        || !leaves(b, limit_arm, lp)
+        || !f.at_root(b, seed_if)
+        || limit_else != NONE
+        || seed_else != NONE
+    ):
+        return .None
+    moved := moves(b, f, used, storage, pointer, fresh_row)?
+    for i in 0..b.len():
+        tag := b.tags[i]
+        if tag == IF:
+            if i != seed_if && i != limit_if && i != loop_if && moved.guard != .Some(i):
+                return .None
+        else if tag == RETURN:
+            return .None
+        else if tag == BREAK:
+            inside := f.topo.blk[i] == exit_arm || f.topo.blk[i] == limit_arm
+            if b.label_inst.get(usize(b.a[i])) != .Some(word(lp)) || !inside:
+                return .None
+    # The new buffer's store is the one write outside locals.
+    if !f.stores.all(fn(s): f.is_local(s.place) || s.row == moved.publish):
+        return .None
+    if !f.calls_are(&[sum.row, cap_row, fresh_row, moved.to, moved.from, moved.copy]):
+        return .None
+    .Some(.Grow(storage, length))
+
+struct Moved:
+    to: usize
+    from: usize
+    copy: usize
+    publish: usize
+    guard: usize?
+
+# The copy of the `used` bytes into the fresh buffer, which only an empty
+# prefix may skip, and the store that publishes it.
+fn moves(b: &Body, f: &Facts, used: usize, storage: u32, pointer: u32, fresh_row: usize) -> Moved?:
+    made := f.values[fresh_row]
+    let to: usize? = .None
+    let from: usize? = .None
+    for c in &f.calls:
+        match (&c.action, pair(&c.args)):
+            (.At(p), .Some((owner, index))) if f.constant(index, 0) =>
+                if p == pointer && owner == made:
+                    to = .Some(c.row)
+                if f.field(owner, 0) == .Some(storage):
+                    from = .Some(c.row)
+            _ => pass
+    let (new_at, old_at) = (to?, from?)
+    copy := f.only(&.Copy)?
+    let published: usize? = .None
+    for s in &f.stores:
+        if published.is_none() && s.value == made && f.field(s.place, 0) == .Some(storage):
+            published = .Some(s.row)
+    publish := published?
+    if (
+        copy.args.len() != 3
+        || copy.args[2] != used
+        || !f.address(copy.args[0], f.values[new_at])
+        || !f.address(copy.args[1], f.values[old_at])
+        || fresh_row >= new_at
+        || new_at >= copy.row
+        || old_at >= copy.row
+        || copy.row >= publish
+        || !f.at_root(b, publish)
+    ):
+        return .None
+    let guard: usize? = .None
+    if !f.at_root(b, copy.row):
+        block := f.topo.blk[copy.row]
+        branch := usize(f.topo.owner.get(usize(block))?)
+        if b.tags.get(branch) != .Some(IF):
+            return .None
+        let (n, zero) = f.op(f.condition(b, branch)?, P_GT)?
+        if (
+            n != used
+            || !f.constant(zero, 0)
+            || arms(b, branch)? != (block, NONE)
+            || !f.at_root(b, branch)
+        ):
+            return .None
+        guard = .Some(branch)
+    .Some(Moved { to: new_at, from: old_at, copy: copy.row, publish, guard })
+
+# Whether `block` breaks once, out of loop `lp`, and otherwise only moves
+# local values.
+fn leaves(b: &Body, block: u32, lp: usize) -> bool:
+    if block == NONE:
+        return false
+    let breaks: usize = 0
+    for r in &b.record(b.a[usize(block)]):
+        i := usize(*r)
+        if b.tags[i] == BREAK:
+            if b.label_inst.get(usize(b.a[i])) != .Some(word(lp)):
+                return false
+            breaks += 1
+        else if b.tags[i] != READ && b.tags[i] != STORE && b.tags[i] != BLOCK:
+            return false
+    breaks == 1
+
+# Any type that is no buffer, text or width.
+let INT: u32 = 2
+
+# Item `k` does `actions[k]`, and type 7 is the byte buffer.
+struct Known:
+    actions: List[Action]
+    called: List[usize?]
+
+impl Actions for Known:
+    fn action(&self, i: usize) -> Action:
+        match self.called[i]:
+            .Some(k) => self.actions[k].clone()
+            .None => .Other
+
+    fn buffer(&self, ty: u32) -> bool:
+        ty == 7
+
+fn acting(b: &Body, actions: &List[Action]) -> Action:
+    let mut called: List[usize?] = List::filled(b.len(), .None)
+    for i in 0..b.len():
+        if b.tags[i] == CALL:
+            match b.callee(i):
+                .Some(.Item(def, _)) => called[i] = .Some(usize(def))
+                _ => pass
+    classify(b, &Known { actions: actions.clone(), called })
+
+fn takes(b: &mut TirBuilder, types: &List[u32]) -> List[u32]:
+    let mut out: List[u32] = []
+    for t in types:
+        out.push(b.local(*t, 0, L_PARAM, NONE))
+    out
+
+fn finish(b: TirBuilder, root: u32) -> Body:
+    b.finish(root, &[], &[]).unwrap()
+
+fn member(b: &mut TirBuilder, l: u32, k: u32, ty: u32) -> u32:
+    place := b.place(&Place { root: .Local(l), proj: [.Deref, .Field(k)] })
+    b.emit(READ, place, READ_COPY, ty, NONE)
+
+fn call(b: &mut TirBuilder, k: u32, args: &List[u32], ty: u32) -> u32:
+    b.call(&.Item(k, EMPTY_LIST), args, &.None, ty, NONE)
+
+# Field 0 of value `v`: a pointer's address.
+fn inner(b: &mut TirBuilder, v: u32) -> u32:
+    b.field(v, 0, READ_COPY, u32(USIZE), NONE)
+
+# `if test: <rows>`, whose rows `fill` writes.
+fn when(b: &mut TirBuilder, test: u32, fill: fn(&mut TirBuilder) -> void) -> void:
+    open := b.open_block()
+    fill(b)
+    yes := b.close_block(open, NONE, VOID, NONE)
+    arms := b.record(&[yes, NONE])
+    _ := b.emit(IF, test, arms, VOID, NONE)
+
+# `fn(&mut self, text): append(&mut self.7, text)`, written `times` times.
+fn wrapper(times: usize, swapped: bool, result: u32) -> Body:
+    let mut b = builder(3, KIND_FN)
+    l := takes(&mut b, &[INT, u32(STRING)])
+    root := b.open_block()
+    place := b.place(&Place { root: .Local(l[0]), proj: [.Deref, .Field(7)] })
+    r := b.emit(REF, place, REF_MUT, INT, NONE)
+    t := b.get(l[1], READ_COPY, u32(STRING), NONE)
+    args := if swapped: [t, r] else: [r, t]
+    for _ in 0..times:
+        _ := call(&mut b, 0, &args, VOID)
+    tail := if result == VOID: NONE else: b.const_value(result, 7)
+    end := b.close_block(root, tail, result, NONE)
+    finish(b, end)
+
+# `if b > max - a: panic()` then `a + b`; `test` is the comparison.
+fn summed(test: u32, max: u64) -> Body:
+    us := u32(USIZE)
+    let mut b = builder(3, KIND_FN)
+    l := takes(&mut b, &[us, us])
+    root := b.open_block()
+    x := b.get(l[0], READ_COPY, us, NONE)
+    y := b.get(l[1], READ_COPY, us, NONE)
+    top := b.const_value(us, max)
+    left := b.prim(P_SUB, &[top, x], us, NONE)
+    over := b.prim(test, &[y, left], u32(BOOL), NONE)
+    when(&mut b, over, fn(b): _ := call(b, 0, &[], VOID))
+    sum := b.prim(P_ADD, &[x, y], us, NONE)
+    end := b.close_block(root, sum, us, NONE)
+    finish(b, end)
+
+# The append itself: an early return, the reservation, the copy of `from`
+# (0: the text) and the advance.
+fn appended(early: bool, swapped: bool) -> Body:
+    us := u32(USIZE)
+    let mut b = builder(3, KIND_FN)
+    l := takes(&mut b, &[INT, u32(STRING)])
+    root := b.open_block()
+    text := b.get(l[1], READ_COPY, u32(STRING), NONE)
+    n := call(&mut b, 0, &[text], us)
+    zero := b.const_value(us, 0)
+    empty := b.prim(P_EQ, &[n, zero], u32(BOOL), NONE)
+    if early:
+        when(&mut b, empty, fn(b): _ := b.emit(RETURN, NONE, NONE, u32(NEVER), NONE))
+    this := b.get(l[0], READ_COPY, INT, NONE)
+    room := call(&mut b, 1, &[this, n], INT)
+    from := call(&mut b, 2, &[text], INT)
+    dst := inner(&mut b, room)
+    src := inner(&mut b, from)
+    args := if swapped: [src, dst, n] else: [dst, src, n]
+    _ := call(&mut b, 3, &args, VOID)
+    _ := call(&mut b, 4, &[this, n], VOID)
+    end := b.close_block(root, NONE, VOID, NONE)
+    finish(b, end)
+
+# `if extra > capacity(self.0) - self.used: grow(self, extra)`, then
+# `at(self.0, self.1)`.
+fn spared(used: u32) -> Body:
+    us := u32(USIZE)
+    let mut b = builder(3, KIND_FN)
+    l := takes(&mut b, &[INT, us])
+    root := b.open_block()
+    extra := b.get(l[1], READ_COPY, us, NONE)
+    buffer := member(&mut b, l[0], 0, 7)
+    cap := call(&mut b, 0, &[buffer], us)
+    len := member(&mut b, l[0], used, us)
+    left := b.prim(P_SUB, &[cap, len], us, NONE)
+    over := b.prim(P_GT, &[extra, left], u32(BOOL), NONE)
+    receiver := l[0]
+    when(&mut b, over, fn(b):
+        this := b.get(receiver, READ_COPY, INT, NONE)
+        _ := call(b, 1, &[this, extra], VOID)
+    )
+    again := member(&mut b, l[0], 0, 7)
+    index := member(&mut b, l[0], 1, us)
+    out := call(&mut b, 2, &[again, index], INT)
+    end := b.close_block(root, out, INT, NONE)
+    finish(b, end)
+
+# What `grown` changes in the growing body.
+struct Shape:
+    # The first capacity of an empty buffer, the factor, and the limit.
+    seed: u64 = 16
+    factor: u64 = 2
+    half: u64 = U32_MAX / 2
+    # Whether the copy runs only for a used prefix.
+    guarded: bool = true
+    # The length copied is the need, not the used prefix.
+    whole: bool = false
+    # The new buffer is stored before the copy.
+    early: bool = false
+
+fn grown(s: &Shape) -> Body:
+    us := u32(USIZE)
+    let mut b = builder(3, KIND_FN)
+    l := takes(&mut b, &[INT, us])
+    root := b.open_block()
+    used := member(&mut b, l[0], 1, us)
+    extra := b.get(l[1], READ_COPY, us, NONE)
+    need := call(&mut b, 0, &[used, extra], us)
+    buffer := member(&mut b, l[0], 0, 7)
+    first := call(&mut b, 1, &[buffer], us)
+    cap := b.local(us, 0, 0, NONE)
+    b.set(cap, first, NONE)
+    zero := b.const_value(us, 0)
+    seed := b.const_value(us, s.seed)
+    c := b.get(cap, READ_COPY, us, NONE)
+    empty := b.prim(P_EQ, &[c, zero], u32(BOOL), NONE)
+    when(&mut b, empty, fn(b): b.set(cap, seed, NONE))
+    label := b.open_loop()
+    turn := b.open_block()
+    d := b.get(cap, READ_COPY, us, NONE)
+    less := b.prim(P_LT, &[d, need], u32(BOOL), NONE)
+    more := b.open_block()
+    half := b.const_value(us, s.half)
+    e := b.get(cap, READ_COPY, us, NONE)
+    past := b.prim(P_GT, &[e, half], u32(BOOL), NONE)
+    when(&mut b, past, fn(b):
+        b.set(cap, need, NONE)
+        _ := b.emit(BREAK, label, NONE, u32(NEVER), NONE)
+    )
+    factor := b.const_value(us, s.factor)
+    g := b.get(cap, READ_COPY, us, NONE)
+    product := b.prim(P_MUL, &[g, factor], us, NONE)
+    b.set(cap, product, NONE)
+    yes := b.close_block(more, NONE, VOID, NONE)
+    done := b.open_block()
+    _ := b.emit(BREAK, label, NONE, u32(NEVER), NONE)
+    no := b.close_block(done, NONE, u32(NEVER), NONE)
+    sides := b.record(&[yes, no])
+    _ := b.emit(IF, less, sides, VOID, NONE)
+    body := b.close_block(turn, NONE, VOID, NONE)
+    _ := b.close_loop(label, body, VOID, NONE)
+    size := b.get(cap, READ_COPY, us, NONE)
+    made := call(&mut b, 2, &[size], 7)
+    slot := b.place(&Place { root: .Local(l[0]), proj: [.Deref, .Field(0)] })
+    if s.early:
+        _ := b.emit(STORE, slot, made, VOID, NONE)
+    length := if s.whole: need else: used
+    receiver := l[0]
+    copies := fn(b: &mut TirBuilder) -> void:
+        to := call(b, 3, &[made, zero], INT)
+        old := member(b, receiver, 0, 7)
+        from := call(b, 3, &[old, zero], INT)
+        dst := inner(b, to)
+        src := inner(b, from)
+        _ := call(b, 4, &[dst, src, length], VOID)
+    if s.guarded:
+        some := b.prim(P_GT, &[used, zero], u32(BOOL), NONE)
+        when(&mut b, some, copies)
+    else:
+        copies(&mut b)
+    if !s.early:
+        _ := b.emit(STORE, slot, made, VOID, NONE)
+    end := b.close_block(root, NONE, VOID, NONE)
+    finish(b, end)
+
+# A body of `params` whose value `make` computes from them.
+fn valued(types: &List[u32], ty: u32, make: fn(&mut TirBuilder, &List[u32]) -> u32) -> Body:
+    let mut b = builder(3, KIND_FN)
+    l := takes(&mut b, types)
+    root := b.open_block()
+    out := make(&mut b, &l)
+    end := b.close_block(root, out, ty, NONE)
+    finish(b, end)
+
+tests:
+    it("a wrapper of an append passes on both arguments, once"):
+        for (times, swapped, result, action, expected) in [
+            (1usize, false, VOID, Action.Append, Action.Append),
+            (1, false, INT, Action.Append, Action.Other),
+            (2, false, VOID, Action.Append, Action.Other),
+            (1, true, VOID, Action.Append, Action.Other),
+            (1, false, VOID, Action.Other, Action.Other),
+        ]:
+            assert_equal(acting(&wrapper(times, swapped, result), &[action]), expected)
+
+    it("a closure or a call by value is no wrapper"):
+        let mut b = wrapper(1, false, VOID)
+        b.cap_local.push(0)
+        assert_equal(acting(&b, &[.Append]), .Other)
+        let mut c = wrapper(1, false, VOID)
+        for i in 0..c.len():
+            if c.tags[i] == CALL:
+                c.tags[i] = CALL_VALUE
+        assert_equal(acting(&c, &[.Append]), .Other)
+
+    it("a wrapper of a copy keeps every argument in order"):
+        us := u32(USIZE)
+        for (order, expected) in [
+            ([0usize, 1, 2], Action.Copy),
+            ([1, 0, 2], Action.Other),
+            ([0, 1, 1], Action.Other),
+            ([0, 2, 1], Action.Other),
+        ]:
+            let mut b = builder(3, KIND_FN)
+            l := takes(&mut b, &[us, us, us])
+            root := b.open_block()
+            let mut args: List[u32] = []
+            for k in &order:
+                args.push(b.get(l[*k], READ_COPY, us, NONE))
+            _ := call(&mut b, 0, &args, VOID)
+            end := b.close_block(root, NONE, VOID, NONE)
+            assert_equal(acting(&finish(b, end), &[.Copy]), expected)
+
+    it("a sum is checked only by the exact overflow test"):
+        for (test, max, expected) in [
+            (P_GT, U32_MAX, Action.CheckedSum),
+            (P_GT, 100, Action.Other),
+            (P_EQ, U32_MAX, Action.Other),
+        ]:
+            assert_equal(acting(&summed(test, max), &[.Panic]), expected)
+        assert_equal(acting(&summed(P_GT, U32_MAX), &[.Other]), .Other)
+
+    it("a literal condition proves no overflow guard"):
+        us := u32(USIZE)
+        let mut b = builder(3, KIND_FN)
+        l := takes(&mut b, &[us, us])
+        root := b.open_block()
+        x := b.get(l[0], READ_COPY, us, NONE)
+        y := b.get(l[1], READ_COPY, us, NONE)
+        test := b.const_value(u32(BOOL), 0)
+        when(&mut b, test, fn(_b): pass)
+        sum := b.prim(P_ADD, &[x, y], us, NONE)
+        end := b.close_block(root, sum, us, NONE)
+        assert_equal(acting(&finish(b, end), &[]), .Other)
+
+    it("an append reserves, copies the text into the room, and advances"):
+        spare := Action.Spare(0, 1)
+        let known: List[Action] = [.Length, spare, .Base, .Copy, .Advance(1)]
+        assert_equal(acting(&appended(true, false), &known), .Append)
+        assert_equal(acting(&appended(false, false), &known), .Other)
+        assert_equal(acting(&appended(true, true), &known), .Other)
+        let mut other = known.clone()
+        other[4] = .Advance(2)
+        assert_equal(acting(&appended(true, false), &other), .Other)
+
+    it("spare room is at the length the growth keeps"):
+        let known: List[Action] = [.Capacity(1), .Grow(0, 1), .At(0)]
+        assert_equal(acting(&spared(1), &known), .Spare(0, 1))
+        assert_equal(acting(&spared(2), &known), .Other)
+        assert_equal(acting(&spared(1), &[.Capacity(1), .Grow(2, 1), .At(0)]), .Other)
+
+    it("growth multiplies safely, ends, and copies the used prefix"):
+        let known: List[Action] = [.CheckedSum, .Capacity(1), .New(0, 1), .At(0), .Copy]
+        for (shape, grows) in [
+            (Shape {}, true),
+            (Shape { guarded: false }, true),
+            (Shape { factor: 3, half: U32_MAX / 3 }, true),
+            (Shape { factor: 3 }, false),
+            (Shape { factor: 1 }, false),
+            (Shape { seed: 0 }, false),
+            (Shape { whole: true }, false),
+            (Shape { early: true }, false),
+        ]:
+            expected := if grows: Action.Grow(0, 1) else: .Other
+            assert_equal(acting(&grown(&shape), &known), expected)
+        let mut other = known.clone()
+        other[3] = .At(1)
+        assert_equal(acting(&grown(&Shape {}), &other), .Other)
+
+    it("the buffer's own helpers"):
+        us := u32(USIZE)
+        read := valued(&[7], us, fn(b, l): member(b, l[0], 1, us))
+        assert_equal(acting(&read, &[]), .Capacity(1))
+        at := valued(&[7, us], INT, fn(b, l):
+            base := member(b, l[0], 0, us)
+            index := b.get(l[1], READ_COPY, us, NONE)
+            call(b, 0, &[base, index], INT)
+        )
+        assert_equal(acting(&at, &[.Offset]), .At(0))
+        assert_equal(acting(&at, &[.Other]), .Other)
+        for (size, expected) in [(1u64, Action.New(0, 1)), (4, Action.Other)]:
+            made := valued(&[us], 7, fn(b, l):
+                n := b.get(l[0], READ_COPY, us, NONE)
+                one := b.const_value(us, size)
+                align := b.const_value(us, 1)
+                address := call(b, 0, &[n, one, align], us)
+                held := b.record(&[address])
+                pointer := b.emit(NEW_STRUCT, NONE, held, INT, NONE)
+                fields := b.record(&[pointer, n])
+                b.emit(NEW_STRUCT, NONE, fields, 7, NONE)
+            )
+            assert_equal(acting(&made, &[.Allocate]), expected)
+
+    it("unknown calls are numbered in linear work"):
+        run := fn(width: usize) -> usize:
+            let mut b = builder(4, KIND_FN)
+            root := b.open_block()
+            for _ in 0..width:
+                _ := call(&mut b, 0, &[], VOID)
+            end := b.close_block(root, NONE, VOID, NONE)
+            body := finish(b, end)
+            known := Known { actions: [.Other], called: List::filled(body.len(), .None) }
+            assert_equal(classify(&body, &known), .Other)
+            facts(&body, &known).work
+        assert(run(1000) <= 11 * run(100))

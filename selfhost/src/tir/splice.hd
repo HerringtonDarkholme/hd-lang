@@ -286,7 +286,7 @@ pub fn reorder(b: &mut Body, order: &List[u32]) -> Result[List[u32], string]:
     renumber(b, &new_of)?
     .Ok(new_of)
 
-fn permute[T < Copy](v: &mut List[T], order: &List[u32]) -> void:
+pub fn permute[T < Copy](v: &mut List[T], order: &List[u32]) -> void:
     old := replace(v, List::with_capacity(order.len()))
     for o in order:
         v.push(old[usize(*o)])
@@ -294,7 +294,7 @@ fn permute[T < Copy](v: &mut List[T], order: &List[u32]) -> void:
 # Renumbers `b` in place: every operand word, a shared record's once, and
 # every column that names an instruction. A side row whose instruction is
 # deleted goes with it.
-fn renumber(b: &mut Body, new_of: &List[u32]) -> Result[void, string]:
+pub fn renumber(b: &mut Body, new_of: &List[u32]) -> Result[void, string]:
     let mut seen: List[bool] = List::filled(b.extra.len(), false)
     let mut ops: List[Operand] = []
     for i in 0..b.len():

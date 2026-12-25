@@ -8,6 +8,7 @@
 ## diagnostics only.
 ##
 ## Cost: each decorator's expression once, and a call for each.
+use pkg.check.report.outcome
 use pkg.check.body.{
     Checked,
     Ck,
@@ -63,9 +64,10 @@ pub fn check_facts(m: *Module, heads: &List[Head], out: &mut List[Checked]) -> v
         sources := [for e in fact_lines(&mut l, h.node) => Source.Value(e)]
         # The driver names the function in the body.
         at := Attached { owner: h.def, node: h.node, label: "" }
-        body := facts_body(m, &at, def, &sig.generics, &sources, &mut uses, &mut taken)
+        checked := facts_body(m, &at, def, &sig.generics, &sources, &mut uses, &mut taken)
         names.pool.end_body()
-        out.push(Checked { def, node: h.node, body, kind: FACT, part: FACTS, uses, taken })
+        let (body, refusal) = outcome(m, def, checked)
+        out.push(Checked { def, node: h.node, body, refusal, kind: FACT, part: FACTS, uses, taken })
 
 ## Where the facts of one `Facts` value are written (`FactSource`).
 @derive(Clone)
