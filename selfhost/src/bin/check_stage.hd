@@ -2,7 +2,8 @@
 # `HD_SELFHOST=check` names it (#3384). The driver gives a unit as a job
 # and answers what its resolution asks, as it does for the front stage; it
 # runs an instance per unit. The stage gives column 1: for each body it checked, the
-# index of its module in the unit, its node, and the length and bytes of
+# index of its module in the unit, its node, 0 for the module's
+# initialization (`hd_check::ported::init`), and the length and bytes of
 # its TIR's wire form (`pkg.tir.wire`). The Rust checker takes every body that
 # is not there.
 #

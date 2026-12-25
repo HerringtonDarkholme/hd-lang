@@ -71,12 +71,14 @@ impl Num {
         }
     }
 
-    /// Its size in bytes in the guest's linear memory.
+    /// Its size in bytes in the guest's linear memory, whose addresses
+    /// are 64-bit when `memory64` (`types.usize.targets`).
     #[must_use]
-    pub fn bytes(self) -> u8 {
+    pub fn bytes(self, memory64: bool) -> u8 {
         match self {
             Num::I8 | Num::U8 => 1,
             Num::I16 | Num::U16 => 2,
+            Num::Usize if memory64 => 8,
             Num::I32 | Num::U32 | Num::Usize | Num::F32 => 4,
             Num::I64 | Num::U64 | Num::F64 => 8,
         }

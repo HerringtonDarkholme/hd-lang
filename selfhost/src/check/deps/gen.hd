@@ -588,7 +588,8 @@ impl['a] Gen['a]:
         let mut v = self.val(a).unwrap_or(View { r: [], ty: at })
         if at == v.ty:
             return (v, false)
-        if is_dyn(&self.ls.u.names.pool, v.ty) && referent(&self.ls.u.names.pool, at) == v.ty:
+        pool := self.ls
+        if is_dyn(&pool.u.names.pool, v.ty) && referent(&pool.u.names.pool, at) == v.ty:
             return self.dyn_arg(a, &v.r, at)
         let mut r = v.r.slice(0, if v.r.is_empty(): 0 else: 1)
         match self.place_at(self.f.b.a[usize(a)], &READS):
@@ -631,6 +632,25 @@ impl['a] Gen['a]:
             for k in 0..n - 1:
                 r.push(rest + word(k))
         (View { r, ty: at }, lent)
+
+    # The local reference that a trait value reference is made from, through
+    # its block and the conversion to the trait value.
+    fn dyn_source(&self, v: u32) -> View?:
+        b := self.f.b
+        let at = v
+        while !is_const(at):
+            i := usize(at)
+            if b.tags[i] == BLOCK:
+                at = b.b[i]
+            else if b.tags[i] == COERCE && b.row_adaptation(i).is_none():
+                from := b.a[i]
+                t := self.f.ty(from)?
+                if local_ref(&self.ls.u.names.pool, t) == .Some((false, false)):
+                    return self.val(from)
+                at = from
+            else:
+                return .None
+        .None
 
     fn call(&mut self, i: usize, me: &View) -> void:
         let .Some(sig) = self.f.calls.remove(&word(i)) else:
@@ -977,9 +997,15 @@ impl['a] Gen['a]:
             )
             if passes:
                 self.seed(me.r[0], .Site(at))
+        if tag == REF_DYN:
+            match self.dyn_source(a):
+                .Some(from) =>
+                    self.relate(&from, &me, false, false)
+                    return
+                .None => pass
         # `$.use(K)` lends the provider the body received, which lies in no
         # parameter (`req.use.value.local`).
-        if b.coercion(i) == C_PROVIDER_AS_REF && !is_const(a) && b.tags[usize(a)] == PROVIDER_GET:
+        if provider_ref(b, i):
             for r in self.tops(&me):
                 self.seed(r, .Hidden(at))
         if tag == STORE:
@@ -989,12 +1015,6 @@ impl['a] Gen['a]:
             match self.val(v):
                 .Some(from) => self.store(a, &from)
                 .None => pass
-        else if tag == REF_DYN:
-            # The reference to a trait value takes the reference it is made
-            # from as a conversion would (`trait.dyn.ref.convert`).
-            match self.dyn_source(a):
-                .Some(from) => self.relate(&from, &me, false, false)
-                .None => self.parts(i, &me)
         else if tag == INTRINSIC:
             for v in b.record(b.b[i]):
                 match self.val(v):
@@ -1010,6 +1030,15 @@ impl['a] Gen['a]:
         else if tag == READ:
             match self.place_at(a, &READS):
                 .Some(from) => self.relate(&from, &me, false, false)
+                .None if is_dyn(&pool.u.names.pool, me.ty) =>
+                    # A trait value through a counted reference has the
+                    # origins of the place that reference was read from.
+                    found := self.lies(at, a)
+                    match &found:
+                        .On(.Global(_)) => pass
+                        _ =>
+                            for r in &me.r:
+                                self.lies_in(&found, *r)
                 .None => pass
         else if calls_signature(tag):
             self.call(i, &me)
@@ -1045,25 +1074,6 @@ impl['a] Gen['a]:
                 match self.val(op.value):
                     .Some(from) => self.relate(&from, me, false, false)
                     .None => pass
-
-    # The local reference that a reference to a trait value is made from,
-    # through its block and the conversion to the trait value.
-    fn dyn_source(&self, block: u32) -> View?:
-        b := self.f.b
-        let v = block
-        while !is_const(v):
-            at := usize(v)
-            if b.tags[at] == BLOCK:
-                v = b.b[at]
-            else if b.tags[at] == COERCE && b.row_adaptation(at).is_none():
-                from := b.a[at]
-                t := self.f.ty(from)?
-                match local_ref(&self.ls.u.names.pool, t):
-                    .Some((false, false)) => return self.val(from)
-                    _ => v = from
-            else:
-                return .None
-        .None
 
     # Value `v` becomes part `j` of the construction `me`.
     fn part(&mut self, me: &View, variant: u32, j: u32, v: u32) -> void:
@@ -1156,6 +1166,12 @@ fn ends_deref(p: &Place) -> bool:
     match &p.proj[n - 1]:
         .Deref => true
         _ => false
+
+# Whether value `i` is the reference to a provider that the body received.
+fn provider_ref(b: &Body, i: usize) -> bool:
+    if b.tags[i] != COERCE || is_const(b.a[i]):
+        return false
+    b.coercion(i) == C_PROVIDER_AS_REF && b.tags[usize(b.a[i])] == PROVIDER_GET
 
 fn starts_deref(p: &Place) -> bool:
     !p.proj.is_empty() && p.proj[0] == .Deref

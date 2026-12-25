@@ -516,6 +516,8 @@ fn install(ck: &mut Ck, v: Value, key: u32, def: u32, n: usize) -> Result[u32, D
     mutable := trait_is_mutable(ck, def)
     if ck.ref_inner(t).is_none() && !mutable:
         inner := ck.zonk(t)?
+        if ck.names.pool.ref_slots(inner) != 0:
+            return .Err("provider that holds a reference")
         ck.owed.push((inner, key))
         ret := ck.names.pool.reference(inner, true, true)
         list := ck.names.pool.list(&[inner])
@@ -590,6 +592,10 @@ pub fn as_dyn(ck: &mut Ck, v: Value, tv: u32, to: u32, n: usize) -> Result[u32, 
         r = ck.b.coerce(C_WEAKEN, NONE, r, got, ck.syn(n))
     if ck.names.pool.trait_value(inner).is_none():
         ck.owed.push((inner, tv))
+        # What a trait value holds must outlive the object that a counted
+        # reference shares (`ref.dep.trait`).
+        if counted && ck.names.pool.ref_slots(inner) != 0:
+            return .Err("trait value that holds a reference")
         return .Ok(dyn_ref(ck, r, got, tv, to, C_REF_TO_TRAIT_VALUE, n))
     if !ck.m.keys.supers_of(&mut *ck.m.u, inner).contains(&tv):
         return .Err("widening of a trait value")

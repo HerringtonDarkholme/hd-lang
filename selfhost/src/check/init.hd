@@ -1,0 +1,862 @@
+## Module initialization: a port of `hd_check`'s `init.rs`. A module's
+## top-level statements are one `Init` body, checked before the functions
+## that read its bindings. [`late_reads`] then says whether a statement
+## reaches a binding that a later one initializes
+## (`module.init.definite`).
+##
+## A binding of a constant value is given by the body itself and stored by
+## no statement (`module.init.constant`).
+##
+## A statement the port does not check declines the body, but not the
+## statements after it: they still say what type their bindings have, for
+## the functions that read them.
+##
+## Cost: one check of each statement, and one visit of each call and read
+## of the module's bodies.
+use std.cmp.max
+use std.collections.Set
+use pkg.check.body.{Checked, Ck, Declined, Module, NODE_FUEL, PAST_FUEL}
+use pkg.check.needs.{DECLARED, Frame, taken_uses}
+use pkg.check.rows.solve.Uses
+use pkg.resolve.const_eval.{ConstName, ConstScope, const_initializer}
+use pkg.resolve.heads.{FN as FN_HEAD, Head, IMPL as IMPL_HEAD, body_nodes}
+use pkg.resolve.item.Field
+use pkg.resolve.scope.ITEM
+use pkg.resolve.src.{Src, is_type}
+use pkg.resolve.state.{Gen, top_bindings as constant_bindings}
+use pkg.syntax.kind.{
+    ARGUMENT,
+    ARGUMENT_LIST,
+    DEFAULT_VALUE,
+    ENUM_VARIANT,
+    NAMED_ARGUMENT,
+    PARAMETER_LIST,
+    ASSIGNMENT_STMT,
+    BINDING_EXPR,
+    BINDING_PATTERN,
+    BREAK_STMT,
+    CALL_EXPR,
+    CONTINUE_STMT,
+    DATA_EXPR,
+    DATA_FIELD_INIT,
+    DISCARD_STMT,
+    ELSE_CLAUSE,
+    ENUM_DECL,
+    EXPR_STMT,
+    LET_STMT,
+    LIST_EXPR,
+    NAME_EXPR,
+    PAREN_EXPR,
+    RETURN_STMT,
+    SPREAD_EXPR,
+    TYPE_ARGS_EXPR,
+    USING_STMT,
+    VARIANT_SHARED_DATA,
+}
+use pkg.syntax.token.{EQ, IDENT, KW_MUT}
+use pkg.tir.body.{BARE_LOCAL, Body, L_ASSIGNED, Place, READ_USE, ROOT_GLOBAL, word}
+use pkg.tir.builder.builder
+use pkg.tir.tag.{CALL, DEFAULT_CALL, READ, REF, REF_DYN, STORE, WITH}
+use pkg.types.fuel.{BODY_FUEL, fuel}
+use pkg.types.intern.{HIDDEN, NONE}
+use pkg.types.pool.{EMPTY_ROW, NEVER, STRING, VOID, is_float}
+use pkg.types.unify.literal_default
+
+## The body kind of a module's initialization (`BodyKind::Init`).
+pub let INIT: u8 = 1
+
+# The forms of a constant value's words (`hd_tir::ir::const_value`).
+let SCALAR: u32 = 0
+let LIST: u32 = 1
+let BOX: u32 = 2
+let FIELDS: u32 = 3
+
+## A top-level binding while its module's initialization is checked: its
+## type may hold variables of that body.
+pub struct Global:
+    pub def: u32
+    pub ty: u32
+    pub stmt: usize
+
+## The statements of the `Init` body being checked: the current one, by
+## number, and the bindings of those before it.
+pub struct TopLevel:
+    pub stmt: usize = 0
+    pub globals: Map[string, Global] = {}
+
+## The top-level executable statements of a module, in source order. An
+## enum with shared constructor data is one
+## (`data.shared.module-init.order`).
+pub fn init_statements(src: &Src) -> List[usize]:
+    let mut out: List[usize] = []
+    for s in &src.items:
+        k := src.kind(*s)
+        if (
+            k == LET_STMT
+            || k == EXPR_STMT
+            || k == ASSIGNMENT_STMT
+            || k == DISCARD_STMT
+            || k == RETURN_STMT
+            || k == USING_STMT
+            || k == BREAK_STMT
+            || k == CONTINUE_STMT
+            || (k == ENUM_DECL && holds(src, *s, VARIANT_SHARED_DATA))
+        ):
+            out.push(*s)
+    out
+
+fn holds(src: &Src, n: usize, kind: u16) -> bool:
+    for k in n..src.end(n):
+        if src.kind(k) == kind:
+            return true
+    false
+
+## The binding `name` read by a statement of the module: `.None` when the
+## module binds no such name (`Ck::global_read`).
+pub fn global_read(ck: &Ck, top: &TopLevel, name: string) -> Result[(u32, u32)?, Declined]:
+    match top.globals.get(&name):
+        .Some(g) if g.stmt < top.stmt => .Ok(.Some((g.def, g.ty)))
+        .Some(_) => .Err("binding further down")
+        .None if ck.m.tops.contains_key(&name) => .Err("binding further down")
+        .None => .Ok(.None)
+
+fn store_global(ck: &mut Ck, def: u32, ty: u32, v: u32, at: usize) -> void:
+    place := ck.b.place(&Place { root: .Global(def, ty), proj: [] })
+    _ := ck.b.emit(STORE, place, v, VOID, word(at))
+
+## `X = e` and `X op= e` for the module's binding `X`, which a `let` made
+## (`Ck::assign_to`).
+pub fn assign_global(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u32, Declined]:
+    name := ck.src.text(ck.first(lhs))
+    let .Some(stmt) = ck.m.tops.get(&name).copied() else:
+        return .Err("assignment to a global")
+    if ck.src.kind(stmt) != LET_STMT:
+        return .Err("assignment to a constant binding")
+    let .Some((def, ty)) = ck.global(name)? else:
+        return .Err("assignment to a global")
+    v := if ck.assign_op(lhs) == EQ:
+        ck.stored(rhs, ty)?
+    else:
+        let (cur, _) = ck.expr(lhs, .Some(ty))?
+        ck.compound(cur, ty, lhs, rhs, s)?
+    store_global(ck, def, ty, v, s)
+    .Ok(VOID)
+
+## Checks the statements `stmts` of the module as its `Init` body, and
+## records the type of each binding they make. With the body come its
+## statements' first instructions.
+pub fn check_init(
+    m: *Module,
+    stmts: &List[usize],
+    uses: &mut Uses,
+) -> (u32, Result[(Body, List[usize]), Declined]):
+    names := m.u.names
+    item := names.child(names.item(m.path, "init"), HIDDEN, "init")
+    names.pool.begin_body()
+    out := init_steps(m, item, stmts, uses)
+    names.pool.end_body()
+    (item, out)
+
+fn init_steps(
+    m: *Module,
+    item: u32,
+    stmts: &List[usize],
+    uses: &mut Uses,
+) -> Result[(Body, List[usize]), Declined]:
+    let mut ck = Ck {
+        m,
+        names: m.u.names,
+        src: m.src,
+        scope: m.scope,
+        b: builder(item, INIT),
+        ret: VOID,
+        # No block of a statement is the body's own.
+        fn_body: usize(NONE),
+        node: 0,
+        self_ty: .None,
+        gn: Gen::new(),
+        fuel: fuel(BODY_FUEL),
+        suspends: [false],
+        top: .Some(box(TopLevel {})),
+    }
+    # A module's initialization uses no key
+    # (`module.init.requirement-free.non-script`).
+    ck.rows.push(Frame { kind: DECLARED, row: EMPTY_ROW })
+    let failed: Declined? = .None
+    for s in stmts:
+        if !ck.fuel.charge(NODE_FUEL * u64(m.src.end(*s) - *s)):
+            return .Err(PAST_FUEL)
+    root := ck.b.open_block()
+    let mut first: List[usize] = []
+    let .Some(top) = ck.top else:
+        return .Err("no top level")
+    for i in 0..stmts.len():
+        top.stmt = i
+        first.push(ck.b.body.len())
+        start := ck.infer.var_count()
+        match top_level(&mut ck, stmts[i], start):
+            .Ok(_) => pass
+            .Err(why) =>
+                failed = failed.or(.Some(why))
+                # What it left open is not the next statement's.
+                ck.scopes.truncate(1)
+                ck.loops.clear()
+                ck.parked = .None
+        close_literals(&mut ck, start)
+        settle(&mut ck, i)
+    match failed:
+        .Some(why) => return .Err(why)
+        .None => pass
+    end := ck.b.close_block(root, NONE, VOID, NONE)
+    # `module.init.requirement-free.operations`.
+    if ck.b.body.tags.contains(&WITH):
+        return .Err("provider scope at the top level")
+    # An init stores its bindings before their types are settled
+    # (`global_place_types`).
+    let mut seen: Set[u32] = Set::new()
+    for i in 0..ck.b.body.len():
+        tag := ck.b.body.tags[i]
+        w := ck.b.body.a[i]
+        if (tag != READ && tag != REF && tag != STORE) || w & BARE_LOCAL != 0:
+            continue
+        if ck.b.body.extra[usize(w) + 1] == ROOT_GLOBAL && seen.insert(w):
+            at := usize(w) + 3
+            t := ck.zonk(ck.b.body.extra[at])?
+            ck.b.body.extra[at] = t
+    # A goal open after the last statement may have fixed a type.
+    let mut last: List[(string, u32, u32)] = []
+    for (name, g) in &top.globals:
+        last.push((*name, g.def, g.ty))
+    for (name, def, ty) in last:
+        m.globals[name] = .Some((def, ck.zonk(ty)?))
+    *uses = taken_uses(&mut ck)?
+    .Ok((ck.finish(end)?, first))
+
+# Records the types that statement `i` decided. One still open is not a
+# type another body can read yet.
+fn settle(ck: &mut Ck, i: usize) -> void:
+    let .Some(top) = ck.top else:
+        return
+    let mut made: List[(string, u32, u32)] = []
+    for (name, g) in &top.globals:
+        if g.stmt == i:
+            made.push((*name, g.def, g.ty))
+    for (name, def, ty) in made:
+        t := ck.infer.resolve(&mut ck.names.pool, ty)
+        ck.m.globals[name] = if ck.names.pool.has_infer(t): .None else: .Some((def, t))
+
+# Gives each literal class opened since variable `start` its default type
+# (`types.literal.local.class.open`).
+fn close_literals(ck: &mut Ck, start: usize) -> void:
+    for (t, kind) in ck.infer.open_literals_since(&mut ck.names.pool, start):
+        match literal_default(kind):
+            .Some(d) =>
+                ck.note_fallback(t)
+                _ := ck.infer.unify(&mut ck.names.pool, t, d)
+            .None => pass
+
+# One top-level statement (`Ck::top_level`).
+fn top_level(ck: &mut Ck, s: usize, start: usize) -> Result[void, Declined]:
+    kind := ck.src.kind(s)
+    if kind == ENUM_DECL:
+        return shared_init(ck, s)
+    if kind == RETURN_STMT || kind == USING_STMT:
+        return .Err("statement outside a function")
+    kids := ck.parts(s)
+    if kind == EXPR_STMT && !kids.is_empty() && ck.src.kind(kids[0]) == BINDING_EXPR:
+        return top_chain(ck, s, kids[0], start)
+    if kind == LET_STMT:
+        annotated := kids.len() > 1 && is_type(ck.src.kind(kids[1]))
+        rest := if annotated: 2usize else: 1usize
+        if kids.len() != rest + 1 || kids.iter().any(fn(k): ck.src.kind(*(*k)) == ELSE_CLAUSE):
+            return .Err("let else")
+        let ty: u32? = if annotated: .Some(ck.written_ty(kids[1])?) else: .None
+        return top_binding(ck, s, kids[0], ty, kids[rest], start)
+    _ := ck.stmt(s, false)?
+    .Ok(())
+
+# The shared constructor data of the enum at `s` (`Ck::shared_init`): each
+# variant's constructor call sets one binding per shared parameter
+# (`data.shared.module-init`). Cost: each argument and default once.
+fn shared_init(ck: &mut Ck, s: usize) -> Result[void, Declined]:
+    let .Some(t) = ck.src.name(s) else:
+        return .Err("shared constructor data")
+    enum_name := ck.src.text(t)
+    let .Some(item) = ck.m.u.item(ck.names.item(ck.m.path, enum_name)) else:
+        return .Err("shared constructor data")
+    let .Enum(shared, variants, _) = &item.data else:
+        return .Err("shared constructor data")
+    let mut by_name: Map[u32, u32] = {}
+    for v in variants:
+        if by_name.insert(v.name, v.def).is_some():
+            return .Err("name bound twice")
+    # Each parameter's default.
+    let mut defaults: List[usize?] = []
+    match ck.src.child(s, PARAMETER_LIST):
+        .Some(list) =>
+            for p in ck.src.children(list):
+                defaults.push(
+                    match ck.src.child(p, DEFAULT_VALUE):
+                        .Some(d) => ck.src.first_child(d)
+                        .None => .None
+                )
+        .None => pass
+    if defaults.len() != shared.len():
+        return .Err("shared constructor data")
+    for v in s..ck.src.end(s):
+        if ck.src.kind(v) != ENUM_VARIANT:
+            continue
+        let .Some(named) = ck.src.name(v) else:
+            return .Err("shared constructor data")
+        let .Some(variant) = by_name.get(&ck.sym(named)).copied() else:
+            return .Err("shared constructor data")
+        let .Some(call) = ck.src.child(v, VARIANT_SHARED_DATA) else:
+            return .Err("variant without shared data")
+        if ck.src.text(ck.first(call)) != enum_name:
+            return .Err("shared data of another enum")
+        values := shared_args(ck, shared, &defaults, call)?
+        for k in 0..shared.len():
+            f := &shared[k]
+            def := ck.names.child(variant, HIDDEN, ck.names.text(f.name))
+            store_global(ck, def, f.ty, values[k], call)
+    .Ok(())
+
+# The value of each shared parameter that the constructor call `call` gives
+# (`Ck::shared_args`): its arguments in order, then each omitted default,
+# checked in place with the parameters before it in scope
+# (`data.shared.default.eval-order`).
+fn shared_args(
+    ck: &mut Ck,
+    shared: &List[Field],
+    defaults: &List[usize?],
+    call: usize,
+) -> Result[List[u32], Declined]:
+    let mut given: List[u32?] = [for _ in shared => .None]
+    let next: usize = 0
+    args := match ck.src.child(call, ARGUMENT_LIST):
+        .Some(list) => ck.src.children(list)
+        .None => []
+    for a in args:
+        let .Some(e) = ck.src.first_child(a) else:
+            return .Err("named argument")
+        if ck.src.kind(e) == SPREAD_EXPR:
+            return .Err("spread argument")
+        let at = next
+        if ck.src.kind(a) == NAMED_ARGUMENT:
+            name := ck.sym(ck.first(a))
+            match shared.iter().position(fn(f): (*f).name == name):
+                .Some(k) => at = k
+                .None => return .Err("named argument")
+        else:
+            next += 1
+        if at >= shared.len() || given[at].is_some():
+            return .Err("argument count")
+        given[at] = .Some(shared_value(ck, e, shared[at].ty)?)
+    let mut out: List[u32] = []
+    for k in 0..shared.len():
+        match given[k]:
+            .Some(v) =>
+                out.push(v)
+                continue
+            .None => pass
+        let .Some(e) = defaults[k] else:
+            return .Err("missing field")
+        ck.scopes.push({})
+        for i in 0..k:
+            l := ck.b.local(shared[i].ty, shared[i].name, L_ASSIGNED, word(e))
+            ck.scopes[ck.scopes.len() - 1][shared[i].name] = l
+            ck.b.set(l, out[i], word(e))
+        v := shared_value(ck, e, shared[k].ty)?
+        _ := ck.scopes.pop()
+        out.push(v)
+    .Ok(out)
+
+fn shared_value(ck: &mut Ck, e: usize, want: u32) -> Result[u32, Declined]:
+    let (v, t) = ck.expr(e, .Some(want))?
+    if ck.shallow(t) == NEVER:
+        return .Err("operand that never completes")
+    ck.coerce(v, t, want, e)
+
+# The name a top-level pattern binds, when it is one plain name.
+fn bound_name(ck: &mut Ck, pat: usize) -> Result[string, Declined]:
+    if ck.src.kind(pat) != BINDING_PATTERN || ck.src.first_child(pat).is_some():
+        return .Err("binding pattern")
+    let .Some(t) = ck.src.direct_token(pat, IDENT) else:
+        return .Err("binding pattern")
+    ck.bindable(ck.sym(t), t)?
+    name := ck.src.text(t)
+    match ck.top:
+        .Some(top) if top.globals.contains_key(&name) => .Err("name bound twice")
+        _ => .Ok(name)
+
+fn declare(ck: &mut Ck, name: string, ty: u32) -> u32:
+    def := ck.names.item(ck.m.path, name)
+    match ck.top:
+        .Some(top) => top.globals[name] = Global { def, ty, stmt: top.stmt }
+        .None => pass
+    def
+
+# `a := b := e` binds `b` to `e`, then `a` to the value of that binding
+# (`grammar.stmt.chain`): the names from the last to the first.
+fn top_chain(ck: &mut Ck, s: usize, outer: usize, start: usize) -> Result[void, Declined]:
+    # Each name's pattern and the node of its value.
+    let mut chain: List[(usize, usize)] = []
+    let at = outer
+    while ck.src.kind(at) == BINDING_EXPR:
+        kids := ck.parts(at)
+        if kids.len() != 2:
+            return .Err("binding pattern")
+        chain.push((kids[0], kids[1]))
+        at = kids[1]
+    if chain.len() == 1:
+        return top_binding(ck, s, chain[0]._0, .None, chain[0]._1, start)
+    let from: (u32, u32)? = .None
+    while true:
+        let .Some((pat, rhs)) = chain.pop() else:
+            break
+        name := bound_name(ck, pat)?
+        let (v, t) = match from:
+            .Some((def, ty)) => (ck.b.read_global(def, READ_USE, ty, word(rhs)), ty)
+            .None => ck.expr(rhs, .None)?
+        shown := ck.shallow(t)
+        if shown == NEVER || shown == VOID:
+            return .Err("binding of no value")
+        def := declare(ck, name, t)
+        store_global(ck, def, t, v, s)
+        from = .Some((def, t))
+    .Ok(())
+
+# One binding of a plain name (`Ck::top_binding`).
+fn top_binding(
+    ck: &mut Ck,
+    s: usize,
+    pat: usize,
+    annot: u32?,
+    rhs: usize,
+    start: usize,
+) -> Result[void, Declined]:
+    name := bound_name(ck, pat)?
+    # The instructions of a constant's initializer are rolled back.
+    mark := ck.b.checkpoint()
+    literals := ck.literals.len()
+    lent := ck.lent.len()
+    let (v, found) = ck.expr(rhs, annot)?
+    shown := ck.shallow(found)
+    if shown == NEVER || shown == VOID:
+        return .Err("binding of no value")
+    let (r, t) = match annot:
+        .Some(a) => (ck.coerce(v, found, a, rhs)?, a)
+        .None => (v, found)
+    if ck.src.direct_token(pat, KW_MUT).is_some() && ck.numeric(t):
+        return .Err("`let mut` of a primitive")
+    held := ck.shallow(t)
+    match ck.names.pool.get(held):
+        .Prim(_) if ck.src.direct_token(pat, KW_MUT).is_some() =>
+            return .Err("`let mut` of a primitive")
+        _ => pass
+    def := declare(ck, name, t)
+    if const_init(ck, def, t, rhs, start)?:
+        ck.b.rollback(&mark)
+        ck.literals.truncate(literals)
+        ck.lent.truncate(lent)
+        return .Ok(())
+    store_global(ck, def, t, r, s)
+    .Ok(())
+
+# The names of a constant initializer: the module's `:=` bindings, and any
+# other is a value of the run (`Ck::const_scalar`).
+struct Constants:
+    src: *Src
+    tops: *Map[string, usize]
+
+impl ConstScope for Constants:
+    fn const_name(&mut self, name: string, top: bool) -> ConstName:
+        match self.tops.get(&name).copied():
+            .Some(init) => .Binding(self.src, init)
+            .None => .Runtime
+
+# Whether binding `def` of type `t` is constant-initialized by `rhs`
+# (`Ck::const_init`); the body then gives it its value. An evaluation that
+# fails is an error.
+fn const_init(ck: &mut Ck, def: u32, t: u32, rhs: usize, start: usize) -> Result[bool, Declined]:
+    close_literals(ck, start)
+    ty := ck.infer.resolve(&mut ck.names.pool, t)
+    let .Some(words) = const_words(ck, rhs, ty)? else:
+        return .Ok(false)
+    body := &mut ck.b.body
+    match ck.names.pool.get(ty):
+        .Prim(_) => body.const_inits.push((def, ty, words[1], words[2]))
+        _ =>
+            body.const_values.push((def, ty, word(body.const_words.len()), word(words.len())))
+            body.const_words.extend(words)
+    .Ok(true)
+
+# The words of the constant value of `n` of type `t`, or `.None` when `n`
+# is not one (`Ck::const_tree`): a constant expression of an integer type,
+# `bool` or `char`; a list literal of such values; a `box` of a constant
+# value as a `*T`; or a struct literal of constant values that names each
+# field. Cost: one visit of each node of `n`.
+fn const_words(ck: &mut Ck, n0: usize, t0: u32) -> Result[List[u32]?, Declined]:
+    let mut out: List[u32] = []
+    let mut work = [(n0, t0)]
+    while true:
+        let .Some((n1, t1)) = work.pop() else:
+            break
+        let n = n1
+        while ck.src.kind(n) == PAREN_EXPR:
+            let .Some(inner) = ck.src.first_child(n) else:
+                return .Ok(.None)
+            n = inner
+        t := ck.infer.resolve(&mut ck.names.pool, t1)
+        kind := ck.src.kind(n)
+        match ck.names.pool.get(t):
+            .Prim(want) =>
+                let .Some(bits) = const_scalar(ck, n, want)? else:
+                    return .Ok(.None)
+                out.extend([SCALAR, u32(bits), u32(bits >> 32)])
+            .Adt(.Declared(def), args) if def == ck.names.known.list && kind == LIST_EXPR =>
+                items := ck.src.children(n)
+                if items.iter().any(fn(i): ck.src.kind(*(*i)) == SPREAD_EXPR):
+                    return .Ok(.None)
+                out.extend([LIST, word(items.len())])
+                if items.is_empty():
+                    continue
+                first := ck.names.pool.list_at(args, 0)
+                elem := ck.infer.resolve(&mut ck.names.pool, first)
+                let .Prim(want) = ck.names.pool.get(elem) else:
+                    return .Ok(.None)
+                for item in items:
+                    let .Some(bits) = const_scalar(ck, item, want)? else:
+                        return .Ok(.None)
+                    out.extend([u32(bits), u32(bits >> 32)])
+            .Ref(inner, false, true) if kind == CALL_EXPR =>
+                let .Some(arg) = boxed(ck, n) else:
+                    return .Ok(.None)
+                out.push(BOX)
+                work.push((arg, inner))
+            .Adt(.Declared(def), args) if kind == DATA_EXPR =>
+                let .Some(item) = ck.m.u.item(def) else:
+                    return .Ok(.None)
+                let .Struct(fields, _) = &item.data else:
+                    return .Ok(.None)
+                kids := ck.src.children(n)
+                inits := kids.slice(1, kids.len())
+                if (
+                    inits.len() != fields.len()
+                    || inits.iter().any(fn(i): ck.src.kind(*(*i)) != DATA_FIELD_INIT)
+                ):
+                    return .Ok(.None)
+                let mut by_name: Map[u32, usize] = {}
+                for i in inits:
+                    name := ck.sym(ck.first(i))
+                    if !by_name.contains_key(&name):
+                        by_name[name] = i
+                targs := ck.names.pool.list_items(args)
+                out.extend([FIELDS, word(fields.len())])
+                # The last pushed is the next field.
+                for k in 0..fields.len():
+                    f := &fields[fields.len() - 1 - k]
+                    let .Some(field) = by_name.get(&f.name).copied() else:
+                        return .Ok(.None)
+                    let .Some(value) = ck.src.first_child(field) else:
+                        return .Ok(.None)
+                    work.push((value, ck.names.pool.subst_owner(f.ty, def, &targs)))
+            _ => return .Ok(.None)
+    .Ok(.Some(out))
+
+# The argument of `n`, a call of std's `box`.
+fn boxed(ck: &mut Ck, n: usize) -> usize?:
+    kids := ck.parts(n)
+    if kids.len() != 2:
+        return .None
+    name := if ck.src.kind(kids[0]) == TYPE_ARGS_EXPR: ck.src.first_child(kids[0])? else: kids[0]
+    if ck.src.kind(name) != NAME_EXPR || ck.src.text(ck.first(name)) != "box":
+        return .None
+    sym := ck.sym(ck.first(name))
+    if ck.m.tops.contains_key(&"box") || ck.m.locals.at(sym, ck.src.span(name).lo).is_some():
+        return .None
+    b := ck.scope.lookup("box")?
+    if b.kind != ITEM || ck.names.path(b.value) != "std/core/box":
+        return .None
+    args := ck.src.children(kids[1])
+    if args.len() != 1 || ck.src.kind(args[0]) != ARGUMENT:
+        return .None
+    ck.src.first_child(args[0])
+
+# The bits of constant expression `n` of scalar type `want`: `.None` for a
+# float, a string or an expression that is not constant.
+fn const_scalar(ck: &mut Ck, n: usize, want: u8) -> Result[u64?, Declined]:
+    if is_float(want) || want == STRING:
+        return .Ok(.None)
+    m := ck.m
+    let mut scope = Constants { src: m.src, tops: m.constants }
+    read := m.u.const_read(m.path)
+    match const_initializer(&mut scope, m.src, n, want, m.u.ptr_bits, read):
+        .Ok(bits) => .Ok(bits)
+        .Err(_) => .Err("constant that fails")
+
+## The functions of `first`, those without a result type in the order of
+## their calls, that the statements may call before the module's bindings
+## have types: none that names a binding, itself or through another. Cost:
+## one pass over their tokens.
+pub fn before_init(m: &Module, first: &List[(u32, usize)]) -> Set[u32]:
+    let mut names: Map[string, u32] = {}
+    for (def, node) in first:
+        match m.src.name(node):
+            .Some(t) => names[m.src.text(t)] = def
+            .None => pass
+    let mut out: Set[u32] = Set::new()
+    for (def, node) in first:
+        let free = true
+        for t in m.src.tokens(node):
+            if m.src.tkind(t) != .Some(IDENT):
+                continue
+            text := m.src.text(t)
+            other := names.get(&text).copied().unwrap_or(def)
+            if m.tops.contains_key(&text) || (other != def && !out.contains(&other)):
+                free = false
+                break
+        if free:
+            _ := out.insert(def)
+    out
+
+# What a body reads and calls, as far as the module's bindings go.
+struct Facts:
+    # The latest statement that initializes a binding it reads, plus one.
+    reads: usize = 0
+    # The same of the bindings that write no type.
+    open: usize = 0
+    # Whether it calls a default of this module's, which may read any.
+    default: bool = false
+    calls: List[usize] = []
+
+impl Facts:
+    fn read(&mut self, binding: (usize, bool)?) -> void:
+        match binding:
+            .Some((stmt, open)) =>
+                self.reads = max(self.reads, stmt)
+                if open:
+                    self.open = max(self.open, stmt)
+            .None => pass
+
+# Where the module's bindings and bodies are.
+struct Index:
+    module: u32
+    # The number of statements.
+    stmts: usize
+    # Each binding's statement, plus one, and whether it writes no type, by
+    # definition and by name.
+    at: Map[u32, (usize, bool)] = {}
+    named: Map[string, (usize, bool)] = {}
+    # Each body's number by its definition, and those of a name.
+    number: Map[u32, usize] = {}
+    by_name: Map[string, List[usize]] = {}
+    # The number that stands for each method of the module's
+    # implementations of traits.
+    through: usize
+
+## The bodies that keep the rule of `module.init.definite` from holding: a
+## body that a statement reaches before the statement of a binding it reads
+## has run, when the binding writes no type and so has none yet, and the
+## `Init` body itself, number `init`, when it
+## has such a statement (`definite_init`). `first` is each statement's first
+## instruction, empty when the port left the `Init` body to Rust hd.
+##
+## What was left to Rust hd reads each binding and calls each function that
+## its tokens name. A call through a trait reaches every method of the
+## module's implementations of traits, where Rust hd looks at the trait:
+## both only name more bodies. Cost: one pass over the bodies, and one visit
+## of each call.
+pub fn late_reads(
+    m: &Module,
+    heads: &List[Head],
+    bodies: &List[Checked],
+    init: usize,
+    first: &List[usize],
+    stmts: &List[usize],
+) -> List[usize]:
+    let mut order: Map[usize, usize] = {}
+    for i in 0..stmts.len():
+        order[stmts[i]] = i + 1
+    names := m.u.names
+    let mut x = Index { module: names.module(m.path), stmts: stmts.len(), through: bodies.len() }
+    for (name, node) in &m.tops:
+        k := order.get(node).copied().unwrap_or(stmts.len())
+        open := !m.src.children(*node).iter().any(fn(n): is_type(m.src.kind(*(*n))))
+        x.at[names.item(m.path, *name)] = (k, open)
+        x.named[*name] = (k, open)
+    for k in 0..bodies.len():
+        if k == init:
+            continue
+        x.number[bodies[k].def] = k
+        match m.src.name(bodies[k].node):
+            .Some(t) => x.by_name.get_or_insert(m.src.text(t), []).push(k)
+            .None => pass
+    let mut facts: List[Facts] = []
+    for k in 0..bodies.len():
+        match &bodies[k].body:
+            _ if k == init => facts.push(Facts {})
+            .Ok(b) => facts.push(facts_of(m, &x, b, 0, b.len()))
+            .Err(_) => facts.push(named_in(m, &x, bodies[k].node))
+    let mut methods = Facts {}
+    for h in heads:
+        if h.kind != IMPL_HEAD:
+            continue
+        for (def, _) in body_nodes(names, m.src, h):
+            match (m.u.item(h.def), x.number.get(&def)):
+                (.Some(item), .Some(k)) if item.of_trait() => methods.calls.push(*k)
+                _ => pass
+    facts.push(methods)
+    # The first statement to reach a body is the one with the most bindings
+    # still to come, so each body is visited once.
+    let mut met: List[bool] = [for _ in 0..facts.len() => false]
+    let mut out: List[usize] = []
+    let late = false
+    for i in 0..stmts.len():
+        f := match &bodies[init].body:
+            .Ok(body) =>
+                end := if i + 1 < first.len(): first[i + 1] else: body.len()
+                facts_of(m, &x, body, first[i], end)
+            .Err(_) => named_in(m, &x, stmts[i])
+        # The one binding of its own that a statement reads directly is a
+        # chain's inner one, already stored.
+        late = late || (bodies[init].body.is_ok() && (f.default || f.reads > i + 1))
+        for k in reach(&facts, f.calls, &mut met):
+            late = late || facts[k].reads > i
+            if facts[k].open > i:
+                out.push(k)
+    if late:
+        out.push(init)
+    out
+
+# The bodies that calls of `from` lead to and that were not `met` yet.
+fn reach(facts: &List[Facts], from: List[usize], met: &mut List[bool]) -> List[usize]:
+    let mut work = from
+    let mut out: List[usize] = []
+    while true:
+        let .Some(k) = work.pop() else:
+            break
+        if met[k]:
+            continue
+        met[k] = true
+        out.push(k)
+        work.extend(facts[k].calls.clone())
+    out
+
+# The bindings and functions the tokens of `n` name.
+fn named_in(m: &Module, x: &Index, n: usize) -> Facts:
+    let mut f = Facts { calls: [x.through] }
+    for t in m.src.tokens(n):
+        if m.src.tkind(t) != .Some(IDENT):
+            continue
+        text := m.src.text(t)
+        f.read(x.named.get(&text).copied())
+        match x.by_name.get(&text):
+            .Some(ks) => f.calls.extend(ks.clone())
+            .None => pass
+    f
+
+# What the instructions `from..to` of `b` read and call.
+fn facts_of(m: &Module, x: &Index, b: &Body, from: usize, to: usize) -> Facts:
+    let mut f = Facts {}
+    for i in from..to:
+        tag := b.tags[i]
+        if tag == READ || tag == REF || tag == STORE:
+            # A bare local has no place record.
+            if b.a[i] & BARE_LOCAL != 0:
+                continue
+            w := usize(b.a[i])
+            # A store of the whole binding reads nothing of it.
+            whole := tag == STORE && b.extra[w] == 3
+            if b.extra[w + 1] == ROOT_GLOBAL && !whole:
+                f.read(x.at.get(&b.extra[w + 2]).copied())
+        else if tag == CALL || tag == DEFAULT_CALL:
+            let .Some(callee) = b.callee(i) else:
+                continue
+            def := match callee:
+                .Item(def, _) => def
+                .TraitMethod(_, method, _, _, _, _) => method
+            match x.number.get(&def):
+                .Some(k) => f.calls.push(*k)
+                # A default of this module's, which no body here stands for,
+                # may read any binding.
+                .None if m.u.names.module_node(def) == x.module =>
+                    f.default = true
+                    f.read(.Some((x.stmts, true)))
+                .None => pass
+            f.calls.push(x.through)
+        else if tag == REF_DYN:
+            # Another module may call the methods of the trait value.
+            f.calls.push(x.through)
+    f
+
+tests:
+    use pkg.check.body.check_module
+    use pkg.resolve.unit.build_unit
+    use pkg.resolve.uses.UseRoots
+    use pkg.resolve.world.{Answers, ModIn, UnitIn, new_store}
+
+    # The bodies of the module `source`, each with its name.
+    fn bodies_of(source: string) -> List[(string, Checked)]:
+        store := new_store()
+        src := box(Src::new(0, source.bytes().collect()))
+        roots := UseRoots { pkg: "app", base: "app", floor: "app" }
+        mods := [ModIn { path: "app", with_tests: false, src, roots }]
+        let mut answers = Answers {}
+        answers.unit["app"] = "app"
+        let mut unit = UnitIn { path: "app", mods, answers }
+        built := build_unit(&mut unit, store)
+        checked := check_module(built.unit, src, built.scopes[0].scope, "app", &built.heads[0])
+        [for c in checked => (store.names.display_name(c.def), c)]
+
+    # Each body of the module `source`, by its name: why it was declined, or
+    # "" when it was not, and for `init` the constants and instructions.
+    fn verdicts(source: string) -> Map[string, string]:
+        let mut out: Map[string, string] = {}
+        for (name, c) in bodies_of(source):
+            out[name] = match &c.body:
+                .Err(why) => why
+                .Ok(b) if c.kind == INIT => "c${b.const_inits.len()} s${b.len()}"
+                .Ok(_) => ""
+        out
+
+    it("gives a constant without a statement and stores any other value"):
+        v := verdicts("a := 1\nb := a + 1\nc := f()\n\nfn f() -> i32:\n    1\n")
+        # The call, its store and the block.
+        assert_equal(v[&"init"], "c2 s3")
+
+    it("stores a chain from its last name to its first"):
+        v := verdicts("a := b := f()\n\nfn f() -> i32:\n    1\n")
+        # The call and its store, the read of `b` and its store, the block.
+        assert_equal(v[&"init"], "c0 s5")
+
+    it("sets a binding for each shared parameter of each variant"):
+        v := verdicts("enum E(a: i32, b: i32 = a):\n    X -> E(1)\n    Y -> E(b=2, a=3)\n")
+        # `X` stores `a` in a local, reads it for the default and makes two
+        # stores; `Y` makes two; then the block.
+        assert_equal(v[&"init"], "c0 s7")
+        late := verdicts("enum E(a: i32):\n    X -> E()\n")
+        assert_equal(late[&"init"], "missing field")
+
+    it("types a binding from its initializer for the bodies after it"):
+        v := verdicts("a := g()\n\nfn g() -> u8:\n    1\n\nfn f() -> u8:\n    a\n")
+        assert_equal(v[&"f"], "")
+
+    it("declines a statement that reaches a binding made later, and what reads it"):
+        late := "binding read before its initialization"
+        v := verdicts(
+            "a := f()\nb := g()\n\nfn g() -> i32:\n    1\n\nfn f() -> i32:\n    h()\n\nfn h() -> i32:\n    b\n",
+        )
+        assert_equal(v[&"init"], late)
+        assert_equal(v[&"h"], late)
+        assert_equal(v[&"f"], "callee left to Rust")
+        # A binding that writes its type has it from the start.
+        typed := verdicts("let a: i32 = f()\nlet b: i32 = 2\n\nfn f() -> i32:\n    b\n")
+        assert_equal(typed[&"init"], late)
+        assert_equal(typed[&"f"], "")
+
+    it("visits each body once, however many statements reach it"):
+        let facts: List[Facts] = [Facts { reads: 9, calls: [1] }, Facts { calls: [0] }]
+        let mut met = [false, false]
+        assert_equal(reach(&facts, [0, 1], &mut met), [1, 0])
+        assert_equal(reach(&facts, [1, 0], &mut met), [])

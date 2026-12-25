@@ -5,12 +5,67 @@
 ## Cost: each type is laid out once for a [`Layouts`]' lifetime, a part with
 ## no slots is entered once, and a line-up checks each distinct pair of parts
 ## once. Every walk keeps its own stack.
+use std.cmp.min
 use std.collections.Set
 use pkg.check.deps.escape.{Escapes, holds_local_ref}
 use pkg.resolve.item.{Field, Generic}
 use pkg.resolve.state.{STATIC_LIFETIME, Unit}
 use pkg.types.intern.NONE
 use pkg.types.pool.{Pool, VOID}
+
+## The most origin slots a type may have (`hd_base::limits::REFERENCES`).
+let REFERENCES: u32 = 1024
+
+## Whether each type asked about has more origin slots than the limit
+## allows, a part counted at each of its uses (`SlotCounts`).
+##
+## Cost: one visit to each distinct part of the types of a body.
+pub struct SlotCounts:
+    suspend: u32
+    counts: Map[u32, u32] = {}
+
+impl SlotCounts:
+    pub fn new(suspend: u32) -> SlotCounts:
+        SlotCounts { suspend }
+
+    pub fn over(&mut self, pool: &Pool, t: u32) -> bool:
+        let mut stack: List[(u32, bool)] = [(t, false)]
+        while true:
+            let .Some((at, done)) = stack.pop() else:
+                break
+            if self.counts.contains_key(&at):
+                continue
+            let mut parts: List[u32] = []
+            own := self.parts(pool, at, &mut parts)
+            if done:
+                let n = own
+                for p in &parts:
+                    n = min(n + self.counts[p], REFERENCES + 1)
+                self.counts[at] = n
+            else:
+                stack.push((at, true))
+                for p in &parts:
+                    stack.push((*p, false))
+        self.counts[&t] > REFERENCES
+
+    # Puts the parts of `t` whose slots it has into `out`, and returns how
+    # many slots it adds.
+    fn parts(&self, pool: &Pool, t: u32, out: &mut List[u32]) -> u32:
+        match pool.get(t):
+            .Ref(inner, _, counted) =>
+                out.push(inner)
+                return if counted: 0 else: 1
+            .Opaque(_, _, borrows, _, _) =>
+                return if borrows: 1 else: 0
+            .TraitValue(_, args, _) => out.extend(pool.list_items(args))
+            .Adt(d, args) =>
+                out.extend(pool.list_items(args))
+                match d:
+                    .Declared(def) if def == self.suspend => return 1
+                    _ => pass
+            _ =>
+                return if capture_slot(pool, t): 1 else: 0
+        0
 
 ## One origin slot of a type.
 pub struct Slot:
