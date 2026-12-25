@@ -389,3 +389,60 @@ pub fn lower_counts(f: &mut Func) -> void:
         match f.body[k]:
             .CallCount(count, site) => f.body[k] = .Call(count.to, site)
             _ => pass
+
+tests:
+    use pkg.emit.rt.probe.key
+    use pkg.link.probe.{body, empty, made}
+    use pkg.wasm_opt.case.case
+    use std.testing.{assert, assert_equal}
+
+    # A unit that names `names`, whose data are `statics` and whose main
+    # function is `text`: number `k` of its own is `LOCAL + k` there.
+    fn unit(names: List[Sym], statics: List[Static], text: string) -> Unit:
+        own := text.replace("#", "214748364")
+        Unit { names, statics, main: case(0, 0, own) }
+
+    it("units that name one symbol or one datum get one number for it"):
+        let mut l = empty()
+        a := unit([.Inst(key(5)), .Inst(key(6))], [.Bytes([1, 2], 1)], "call #8; call #9; static #8 0")
+        b := unit([.Inst(key(6))], [.Bytes([3], 1), .Bytes([1, 2], 1)], "call #8; static #8 0; static #9 1")
+        for (n, u) in [(0u64, a), (1, b)]:
+            id := l.name(&.Inst(key(n)))
+            f := l.merge(u, &[], TOOLCHAIN)
+            l.define(id, f, TOOLCHAIN)
+        assert_equal(body(&l, 0), "call 1; call 2; static 0+0")
+        assert_equal(body(&l, 3), "call 2; static 1+0; static 0+1")
+        assert_equal(l.order.clone(), [0, 3])
+
+    it("a walk keeps what the exports, the tables and the kept functions reach"):
+        let mut l = made(
+            &[
+                (0, 0, "call 1; vtable 1"),
+                (0, 0, ""),
+                (0, 0, "call 3"),
+                (0, 0, ""),
+                (0, 0, ""),
+                (0, 0, ""),
+                (0, 0, "call 6"),
+            ],
+        )
+        # Table 0 is a trait value's, and 1 and 2 are function objects.
+        l.m.vtables = [VTable { slots: [2] }, VTable { slots: [4] }, VTable { slots: [5] }]
+        l.m.objects = [1, 2]
+        l.reach()
+        kept := [for id in 0u32..7 => l.func(id).is_some()]
+        assert_equal(kept, [true, true, true, true, true, false, false])
+        assert_equal(l.order.clone(), [0, 1, 2, 3, 4])
+
+    it("a merge costs its unit and a walk its functions, not their square"):
+        let mut l = empty()
+        n := 3000u64
+        for k in 0..n:
+            id := l.name(&.Inst(key(k)))
+            f := l.merge(unit([.Inst(key(k + 1)), .Inst(key(0))], [], "call #8; call #9"), &[], TOOLCHAIN)
+            l.define(id, f, TOOLCHAIN)
+        l.define(u32(n), Func {}, TOOLCHAIN)
+        l.exports.push(("main", 0))
+        assert_equal(l.merged, usize(n) * 4)
+        l.reach()
+        assert_equal(l.walked, usize(n) + 1)

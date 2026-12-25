@@ -13,6 +13,7 @@ pub use self.{
     link,
     linker,
     object,
+    probe,
     wide,
     write,
 }

@@ -22,6 +22,7 @@ use pkg.link.linker.Linker
 use pkg.wasm_opt.coalesce.renumber
 use pkg.wasm_opt.ins.{
     CALL_INDIRECT,
+    GLOBAL_SET,
     arg,
     call_anchor,
     code,
@@ -523,3 +524,60 @@ fn exit(f: &Func, b: &Base, i: &Ins, depth: u32, selector: u32, out: &mut List[I
         out.push(ins(op.END))
         out.push(get(selector))
         out.push(*i)
+
+tests:
+    use pkg.emit.rt.probe.key
+    use pkg.link.data.TOOLCHAIN
+    use pkg.link.probe.{body, made}
+    use pkg.wasm_opt.case.{case, fill}
+    use std.testing.{assert, assert_equal}
+
+    fn count(f: &Func, wanted: u8) -> usize:
+        f.body.iter().filter(fn(i): code(*i) == wanted).count()
+
+    it("a wide function reads its parameters from a frame that its caller makes"):
+        pushes := [for k in 0..70 => "i32 $k"].join("; ")
+        let mut l = made(&[(0, 0, "$pushes; call 1; Drop"), (70, 1, "get 3; set 70; get 70")])
+        l.m.funcs[1].as_mut().unwrap().results = [I32]
+        assert(run(&mut l).is_ok())
+        callee := l.func(1).unwrap()
+        assert_equal(callee.params.clone(), [I32])
+        # Its parameters are locals now, past the frame's address.
+        assert_equal(callee.locals.len(), 71)
+        assert_equal(count(callee, op.I32_LOAD), 70)
+        assert(body(&l, 1).ends_with("get 4; set 71; get 71"))
+        caller := l.func(0).unwrap()
+        assert_equal(count(caller, op.I32_STORE), 70)
+
+    it("a wide result comes back through the frame, at each return"):
+        pushes := [for k in 0..65 => "i32 $k"].join("; ")
+        drops := [for _ in 0..65 => "Drop"].join("; ")
+        let mut l = made(&[(0, 0, "i32 1; call 1; $drops"), (1, 0, "get 0; If; $pushes; Return; End; $pushes")])
+        l.m.funcs[1].as_mut().unwrap().results = List::filled(65, I32)
+        assert(run(&mut l).is_ok())
+        callee := l.func(1).unwrap()
+        assert_equal((callee.params.clone(), callee.results.len()), ([I32, I32], 0))
+        assert_equal(count(callee, op.I32_STORE), 130)
+        assert_equal(count(l.func(0).unwrap(), op.I32_LOAD), 65)
+
+    it("a narrow program is left alone, and a host sees no wide signature"):
+        let mut l = made(&[(0, 0, "i32 1; call 1; Drop"), (1, 0, "get 0")])
+        assert(run(&mut l).is_ok())
+        assert_equal(l.m.names.len(), 2)
+        l.define(0, case(65, 0, ""), TOOLCHAIN)
+        match run(&mut l):
+            .Ok(_) => assert(false)
+            .Err(why) => assert(why.starts_with("the export `main`"))
+
+    it("a function of too many locals keeps them in a frame it gives back"):
+        let mut l = made(&[(1, 0, "")])
+        let mut f = case(1, MAX_LOCALS + 1, "")
+        fill(&mut f, "i32 5; set 50001; get 0; If; Return; End; get 50001; Drop")
+        l.define(0, f, TOOLCHAIN)
+        assert(run(&mut l).is_ok())
+        made := l.func(0).unwrap()
+        assert(made.locals.len() < 10)
+        # The stack's address moves once in, and once out at each end.
+        moves := count(made, GLOBAL_SET)
+        assert_equal(moves, 3)
+        assert_equal(count(made, op.MEMORY_FILL), 1)

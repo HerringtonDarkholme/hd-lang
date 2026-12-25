@@ -282,3 +282,71 @@ fn settle_calls(f: &mut Func, ways: &Map[u32, List[Ins]]) -> void:
                     e.one(way, k)
             _ => pass
     e.finish(f)
+
+tests:
+    use pkg.emit.layout.Leaf
+    use pkg.emit.rt.probe.key
+    use pkg.link.probe.{body, empty, made}
+    use pkg.wasm_opt.case.case
+    use pkg.link.data.TOOLCHAIN
+    use std.testing.{assert, assert_equal}
+
+    fn plain() -> (Hash128, Hash128):
+        (key(30), key(31))
+
+    fn leaf(offset: u32) -> Leaf:
+        Leaf { offset, val: 0, bytes: 4, signed: false }
+
+    # A release glue over an object whose one counted address is at 0.
+    fn glue() -> Helper:
+        .DropParts([leaf(0)], [(0, .Address(0, true))])
+
+    # A program that allocates an object whose descriptor is `glue` plus
+    # `flags`.
+    fn allocates(flags: u32) -> Linker:
+        let mut l = made(&[(0, 0, "")])
+        id := l.name(&.Helper(glue()))
+        let mut f = case(0, 0, "Drop")
+        f.body = [.Glue(id), i32c(flags), .Op(op.plain(op.I32_ADD)), .Op(op.plain(op.DROP))]
+        l.define(0, f, TOOLCHAIN)
+        l
+
+    it("a program without a cyclic object links no collector"):
+        let mut l = allocates(1)
+        choose(&mut l, plain(), true, false)
+        assert(l.p.acyclic)
+        assert_equal(l.p.runtime.release, key(30))
+        let mut l = allocates(CYCLIC + 1)
+        choose(&mut l, plain(), true, false)
+        assert(!l.p.acyclic && l.p.runtime.release != key(30))
+        # Code that comes later may bring a cyclic object to an open program.
+        let mut l = allocates(1)
+        choose(&mut l, plain(), true, true)
+        assert(!l.p.acyclic && l.p.cancellable && l.p.wakers)
+
+    it("a mask in the descriptor stands for the glue it describes"):
+        let mut l = allocates(1)
+        choose(&mut l, plain(), false, false)
+        assert(l.p.masks.walked)
+        assert_equal(body(&l, 0), "i32 ${MASKED | 1}; Drop")
+        # A report names each allocation's glue, so there it stays.
+        let mut l = allocates(1)
+        choose(&mut l, plain(), true, false)
+        assert(body(&l, 0).starts_with("glue"))
+
+    it("a call of a cold function goes through the table"):
+        let mut l = made(&[(0, 0, "i32 1; call 1; call 2"), (1, 0, "get 0; Drop"), (0, 0, "")])
+        let mut cold: Set[Hash128] = Set::new()
+        cold.insert(key(1))
+        settle(&mut l, &cold)
+        assert_equal(body(&l, 0), "i32 1; slot 1; call_indirect 0; call 2")
+        assert_equal(l.m.signatures.clone(), [([0], [])])
+
+    it("whether anything can be cancelled is a constant once it is known"):
+        let mut l = made(&[(0, 0, "")])
+        can := l.name(&.Helper(.CanCancel))
+        l.define(0, case(0, 0, "call $can; Drop"), TOOLCHAIN)
+        l.reach()
+        settle(&mut l, &Set::new())
+        assert_equal(body(&l, 0), "i32 0; Drop")
+        assert(l.func(can).is_none())

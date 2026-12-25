@@ -1,0 +1,35 @@
+## A linker of a small program, for the unit tests of the link's steps: its
+## functions are instances numbered in order, each of `i32` values with its
+## body as `pkg.wasm_opt.case` writes one.
+use pkg.emit.rt.probe.{key, runtime}
+use pkg.emit.rt.program.Program
+use pkg.emit.sym.Sym
+use pkg.link.data.TOOLCHAIN
+use pkg.link.linker.{Linker, new_linker}
+use pkg.wasm_opt.case.{case, text}
+
+## An empty program, of std's functions as `pkg.emit.rt.probe` numbers them.
+pub fn empty() -> Linker:
+    new_linker(Program { runtime: runtime(false) })
+
+## The program whose instance `k`, function `k`, has parameters, more locals
+## and a body as `bodies[k]` says, and that exports function 0.
+pub fn made(bodies: &List[(usize, usize, string)]) -> Linker:
+    let mut l = empty()
+    for k in 0..bodies.len():
+        _ := l.name(&.Inst(key(u64(k))))
+    for k in 0..bodies.len():
+        let (params, locals, body) = bodies[k]
+        l.define(u32(k), case(params, locals, body), TOOLCHAIN)
+    l.exports.push(("main", 0))
+    l
+
+## Function `id`'s body, or `gone`.
+pub fn body(l: &Linker, id: u32) -> string:
+    match l.func(id):
+        .Some(f) => text(f)
+        .None => "gone"
+
+## The symbol of function `id`.
+pub fn symbol(l: &Linker, id: u32) -> Sym:
+    l.m.names[id].clone()
