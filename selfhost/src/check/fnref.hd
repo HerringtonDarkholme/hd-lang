@@ -105,8 +105,10 @@ fn given(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
     written := ck.written_args(kids[1])?
     if ck.src.kind(kids[0]) == PATH_EXPR:
         return path_value(ck, kids[0], written, want)
-    let .Some((def, _)) = ck.item_path(kids[0])? else:
-        head := ck.src.kind(kids[0])
+    head := ck.src.kind(kids[0])
+    # A function that has its list is a value.
+    let named: (u32, List[u32])? = if head == TYPE_ARGS_EXPR: .None else: ck.item_path(kids[0])?
+    let .Some((def, _)) = named else:
         if head == NAME_EXPR:
             match ck.visible_local(ck.sym(ck.first(kids[0])), kids[0]):
                 .Some(l) if ck.templates.contains_key(&l) =>

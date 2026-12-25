@@ -59,6 +59,9 @@ pub struct Uses:
     pub used: RowData = RowData { keys: [], params: [] }
     ## The calls of functions that write no row, each at its first call's node.
     pub edges: List[(Edge, u32)] = []
+    ## The keys the body itself uses which hold rows that are not known yet,
+    ## each with the node that asks for it.
+    pub open_keys: List[(u32, u32)] = []
     ## The calls below a written row, which must entail the callee's: that
     ## row, the call's node, and whether the row is a closure's.
     pub waits: List[(Edge, u32, u32, bool)] = []
@@ -77,8 +80,9 @@ pub struct Uses:
     pub node: u32 = NONE
 
 ## The nesting depth of `t`, counted to just past the limit
-## (`results::depth`). Cost: each type once a depth.
-pub fn key_depth(pool: &Pool, t: u32) -> u32:
+## (`results::depth`), and with `rows` through the rows of function types and
+## the types of closures too. Cost: each type once a depth.
+pub fn key_depth(pool: &Pool, t: u32, rows: bool = false) -> u32:
     let mut deepest: Map[u32, u32] = {}
     let mut work: List[(u32, u32)] = [(t, 0)]
     let max: u32 = 0
@@ -95,6 +99,7 @@ pub fn key_depth(pool: &Pool, t: u32) -> u32:
             break
         parts.clear()
         match pool.get(at):
+            _ if rows => pool.children(at, &mut parts)
             .Fn(params, result, _, _, _, _) =>
                 parts = pool.list_items(params)
                 parts.push(result)
