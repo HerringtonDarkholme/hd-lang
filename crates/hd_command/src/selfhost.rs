@@ -298,9 +298,13 @@ fn own_folder() -> Result<PathBuf, String> {
         .map_err(|e| e.to_string())?
         .as_nanos();
     let dir = std::env::temp_dir().join(format!("hd-stages-{}-{nanos}", std::process::id()));
-    let mut builder = std::fs::DirBuilder::new();
+    let builder = std::fs::DirBuilder::new();
     #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    let builder = {
+        let mut builder = builder;
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        builder
+    };
     // It fails when the folder is there, so no other user made it.
     builder
         .create(&dir)
