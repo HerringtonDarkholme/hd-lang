@@ -1,0 +1,19 @@
+# @dump: own wat
+# A generic value's drop after a part moved out of it stays whole in the
+# own view (`Drop [%6]`). The `string` instance releases only the part
+# left, `b`, with one count, and never the emptied `a`.
+# Rule: module.rt.drop.glue.
+struct Two[T]:
+    n: i32
+    a: T
+    b: T
+
+fn two[T](a: T, b: T) -> Two[T]:
+    Two { n: 1, a, b }
+
+# subject
+fn first[T](a: T, b: T) -> T:
+    two(a, b).a
+
+pub fn main() -> void $ Console:
+    println(first("a${1}", "b${2}"))

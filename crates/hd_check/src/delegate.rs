@@ -23,6 +23,7 @@ use hd_types::{ParamRef, Ty, TyData, TyList, with_assoc_args};
 
 use crate::body::{BodyCx, Ck, ExpectPosition, is_out_of_fuel, new_ck, too_complex};
 use crate::newtype::Conversion;
+use crate::ported::Part;
 
 /// The bodies of the forwarding methods of the implementation `imp`,
 /// declared at `node`. A part that is not an embedded field of a data
@@ -93,6 +94,10 @@ pub fn forwarder_bodies(
             .first()
             .is_some_and(|&(_, t)| matches!(pool.get(t), TyData::Ref { counted: true, .. }))
         {
+            continue;
+        }
+        if let Some(body) = crate::ported::generated(cx, def, Part::Function)? {
+            out.push(body);
             continue;
         }
         let tm = names.member(*trait_, PathKind::Member, names.text(name));

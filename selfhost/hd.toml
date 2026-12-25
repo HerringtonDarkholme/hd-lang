@@ -20,6 +20,12 @@ module = "bin.resolve"
 name = "syntax-stage"
 module = "bin.syntax_stage"
 
+# The emit stage `hd` runs before its Rust emitter when `HD_SELFHOST=emit`
+# names it (#3384), through the same trait.
+[[executable]]
+name = "emit-stage"
+module = "bin.emit_stage"
+
 # The parser and the resolver in one program, which `hd` runs in place of
 # `hd_resolve::build_unit` when `HD_SELFHOST` names `resolve`, and of the
 # lexer and parser when it names `syntax` too.
@@ -40,6 +46,10 @@ module = "bin.bodies"
 [[executable]]
 name = "check-stage"
 module = "bin.check_stage"
+
+[[executable]]
+name = "emit"
+module = "bin.emit"
 
 # Not a stage: replays recorded passes through their ports.
 [[executable]]

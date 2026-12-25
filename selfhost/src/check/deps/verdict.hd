@@ -6,7 +6,7 @@
 ## check a constant for each use of a value whose origins are all in scope,
 ## as each component's origins are summed up once.
 use std.collections.Set
-use pkg.check.deps.gen.Gen
+use pkg.check.deps.gen.{Gen, Results}
 use pkg.check.deps.layout.{Layouts, referent}
 use pkg.check.deps.origin.Origin
 use pkg.check.deps.place.{is_mut, is_uncounted}
@@ -16,6 +16,7 @@ use pkg.check.deps.regions.{
     Edge,
     FLOW,
     RESULT,
+    SCOPED_STATIC,
     STATIC_PARAM,
     STATIC_PROOF,
     STATIC_VALUE,
@@ -23,7 +24,7 @@ use pkg.check.deps.regions.{
     TOP_LEVEL,
 }
 use pkg.check.deps.scope.{Nodes, Scope, within}
-use pkg.check.deps.sig.{DepSig, STATIC}
+use pkg.check.deps.sig.{DepSig, PATH, STATIC}
 use pkg.tir.body.{Body, L_PARAM, is_const, word}
 use pkg.tir.tag.{INTRINSIC, READ, REF, STORE}
 use pkg.tir.topo.view
@@ -37,8 +38,9 @@ struct Rules['a]:
     # places the caller owns, and the body's own lifetimes.
     caller: Map[u32, List[(u32, usize)]] = {}
     owns: Map[u32, List[u32]] = {}
-    # The lifetimes of each result region.
-    results: Map[u32, *List[u32]] = {}
+    # Of each result region: its result, and the number of its slot.
+    results: Map[u32, (usize, usize)] = {}
+    given: &'a List[Results]
 
 fn own_allows(ls: *mut Layouts, own: &DepSig, o: &Origin, l: u32) -> bool:
     match o:
@@ -46,8 +48,8 @@ fn own_allows(ls: *mut Layouts, own: &DepSig, o: &Origin, l: u32) -> bool:
         _ => false
 
 impl['a] Rules['a]:
-    fn new(g: &'a Gen['a], sol: &'a Solution, ret: &List[List[u32]]) -> Rules['a]:
-        let mut out = Rules { g, sol }
+    fn new(g: &'a Gen['a], sol: &'a Solution, given: &'a List[Results]) -> Rules['a]:
+        let mut out = Rules { g, sol, given }
         b := g.f.b
         for l in 0..g.locals:
             if b.local_flags[usize(l)] & L_PARAM == 0:
@@ -69,8 +71,9 @@ impl['a] Rules['a]:
             match out.owns.get_mut(&c):
                 .Some(list) => list.push(*l)
                 .None => out.owns[c] = [*l]
-        for k in 0..g.results.len():
-            out.results[g.results[k]] = box(ret[k].clone())
+        for x in 0..g.results.len():
+            for k in 0..g.results[x].len():
+                out.results[g.results[x][k]] = (x, k)
         out
 
     fn statik(&self, o: &Origin) -> bool:
@@ -90,9 +93,20 @@ impl['a] Rules['a]:
         match o:
             .Site(_) => return true
             .Lent(_) => return true
+            # An outside mark leaves only a returned slot of its path.
+            .Outside(k) =>
+                let .Some((x, n)) = self.results.get(&e.to).copied() else:
+                    return true
+                return e.cat != RESULT || !self.given[x].ids[n].contains(&(PATH + word(k)))
             _ => pass
         cat := e.cat
-        if cat == STATIC_VALUE || cat == TOP_LEVEL || cat == STATIC_PARAM || cat == STATIC_PROOF:
+        if (
+            cat == STATIC_VALUE
+            || cat == TOP_LEVEL
+            || cat == STATIC_PARAM
+            || cat == STATIC_PROOF
+            || cat == SCOPED_STATIC
+        ):
             return self.statik(o)
         dependent := match o:
             .Dependent => true
@@ -104,16 +118,21 @@ impl['a] Rules['a]:
                 _ => false)
         )
         if cat == RESULT:
-            let .Some(ids) = self.results.get(&e.to) else:
+            let .Some((x, k)) = self.results.get(&e.to).copied() else:
                 return false
-            if ids.contains(&STATIC):
+            of := &self.given[x]
+            ids := &of.ids[k]
+            if of.dep.is_none() && ids.contains(&STATIC):
                 return self.statik(o)
             if dependent:
                 return true
             match o:
                 .Through(_) => return true
                 _ => pass
-            return ids.any(fn(l): own_allows(self.g.ls, &self.g.f.own, o, *l))
+            return match &of.dep:
+                .Some(dep) => self.closure_allows(of.sub, dep, o, ids) || self.captured(of, e.to, l)
+                .None =>
+                    ids.any(fn(l): own_allows(self.g.ls, &self.g.f.own, o, *l))
         if dependent:
             return true
         if cat == CALLER_PLACE:
@@ -130,6 +149,41 @@ impl['a] Rules['a]:
         if cat == BOUND:
             return global || self.owned(e, o)
         global
+
+    # Whether the target of `e` is written `&'static` (`ref.static.form`).
+    fn wants_static(&self, e: &Edge) -> bool:
+        if e.cat == STATIC_VALUE:
+            return true
+        if e.cat != RESULT:
+            return false
+        match self.results.get(&e.to).copied():
+            .Some((x, k)) => self.given[x].dep.is_none() && self.given[x].ids[k].contains(&STATIC)
+            .None => false
+
+    # Whether the result region `r` of a scoped closure may hold loan `l`, as
+    # the closure's value holds it.
+    fn captured(&self, of: &Results, r: u32, l: u32) -> bool:
+        if !self.g.opened.contains(&r):
+            return false
+        let .Some((literal, _)) = &of.scoped else:
+            return false
+        for c in &self.g.f.b.captures(usize(literal)):
+            for held in self.g.tops(&self.g.local(*c)):
+                if self.sol.holds(held, l):
+                    return true
+        false
+
+    # Whether a returned slot of lifetimes `ids` of closure `sub` may depend
+    # on `o`: a slot of its own parameter of one of them
+    # (`fn.closure.lifetime.return`).
+    fn closure_allows(&self, sub: u32, dep: &DepSig, o: &Origin, ids: &List[u32]) -> bool:
+        let .Param(p, s) = o else:
+            return false
+        params := self.g.f.b.sub_param_locals(usize(sub))
+        for at in 0..params.len():
+            if params[at] == p:
+                return ids.any(fn(l): dep.allows(&mut *self.g.ls, at, s, *l))
+        false
 
     # Whether slot `j` of parameter `q`, a place the caller owns, may take
     # `o`: the run of its referent's top slot has one lifetime, and a result
@@ -170,9 +224,10 @@ fn of_param(o: &Origin, q: u32) -> bool:
         .Param(p, _) => p == q
         _ => false
 
-## Whether a checked edge's source holds what its target may not.
-pub fn misplaced(g: &Gen, sol: &Solution, ret: &List[List[u32]]) -> bool:
-    rules := Rules::new(g, sol, ret)
+## The error where a checked edge's source holds what its target may not:
+## the diagnostic's code, then what it is about.
+pub fn misplaced(g: &Gen, sol: &Solution, results: &List[Results]) -> string?:
+    rules := Rules::new(g, sol, results)
     # gap: a closure over `rules` stops the build ("copy of a non-copyable
     # value": it captures a struct that borrows), so this is
     # `Solution.violations` written out.
@@ -181,8 +236,13 @@ pub fn misplaced(g: &Gen, sol: &Solution, ret: &List[List[u32]]) -> bool:
             continue
         for l in sol.loans(e.from):
             if !rules.allowed(e, l):
-                return true
-    false
+                return .Some(
+                    if rules.wants_static(e):
+                        "static-reference-source: reference that is not static"
+                    else:
+                        "local-reference-escapes: reference kept where it may not go"
+                )
+    .None
 
 # The locals and temporaries that one component's references may point into:
 # the nodes in scope for all of them, and those of every loop that makes one

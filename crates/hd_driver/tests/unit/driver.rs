@@ -1449,7 +1449,7 @@ mod instantiation_chain_tests {
                             ..Packages::default()
                         },
                         &Goal::Fixture {
-                            module: module.into(),
+                            modules: vec![module.into()],
                         },
                     );
                     assert!(!out.diags.has_errors(), "{}", out.render());

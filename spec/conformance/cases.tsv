@@ -8018,6 +8018,7 @@ lang/functions/closure-types/a-closure-that-changes-a-capture-is-not-fn.hd	type	
 lang/functions/closure-types/calling-a-closure-that-changes-a-capture-needs-a-writable-binding.hd	type	reject	lang/07-functions.md#r-fn.closure.type.call.writable
 lang/functions/closure-types/a-recursive-closure-keeps-its-fn-type.hd	runtime	accept	lang/07-functions.md#r-fn.closure.type.recursive
 lang/functions/closure-types/closures-in-default-values-have-their-own-types.hd	runtime	accept	lang/07-functions.md#r-fn.closure.own-type
+lang/functions/closure-types/a-closure-in-a-default-has-a-type-for-each-instance.hd	runtime	accept	lang/07-functions.md#r-fn.closure.own-type
 lang/functions/closure-types/closures-in-generic-local-functions-have-their-own-types.hd	runtime	accept	lang/07-functions.md#r-fn.closure.own-type
 lang/functions/closure-types/closures-in-generic-local-functions-of-a-trait-method-have-their-own-types.hd	runtime	accept	lang/07-functions.md#r-fn.closure.own-type
 lang/functions/closure-types/closures-in-generic-local-functions-beside-a-sibling-have-their-own-types.hd	runtime	accept	lang/07-functions.md#r-fn.closure.own-type

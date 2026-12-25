@@ -17,6 +17,7 @@ use pkg.check.body.{
     generic_scope,
     scope_generics,
 }
+use pkg.check.part.DEFAULT_PART
 use pkg.check.needs.{DECLARED, Frame, taken_uses}
 use pkg.check.rows.solve.Uses
 use pkg.resolve.heads.{Head, STRUCT, body_nodes}
@@ -89,7 +90,7 @@ fn each(m: *Module, slots: &Slots, nodes: &List[usize], out: &mut List[Checked])
         let mut taken: List[ImplUse] = []
         body := default_body(m, def, slots, k, e, &mut uses, &mut taken)
         names.pool.end_body()
-        out.push(Checked { def, node: e, body, kind: DEFAULT, uses, taken })
+        out.push(Checked { def, node: e, body, kind: DEFAULT, part: DEFAULT_PART, uses, taken })
 
 fn default_body(
     m: *Module,
@@ -197,7 +198,10 @@ tests:
 
     it("borrows the parameters before it"):
         # `ref.move.out-of-place`.
-        assert_equal(defaults("fn f[T](a: T, b: T = a) -> i32:\n    1\n"), ["move out of a place"])
+        assert_equal(
+            defaults("fn f[T](a: T, b: T = a) -> i32:\n    1\n"),
+            ["move-out-of-place: move out of a place"],
+        )
 
     it("has the parameters of a method and of its block in scope"):
         assert_equal(

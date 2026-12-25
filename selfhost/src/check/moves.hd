@@ -20,6 +20,7 @@ use pkg.syntax.kind.{ASSIGNMENT_STMT, LET_STMT}
 use pkg.tir.body.{
     Body,
     L_PARAM,
+    L_VIEW,
     READ_BORROW,
     READ_COPY,
     READ_MOVE,
@@ -230,7 +231,9 @@ pub fn moves_out_of_place(b: &Body) -> bool:
             || (match p.root:
                 # A default borrows its function's earlier arguments
                 # (`fn.default.earlier-borrows`).
-                .Local(l) => b.kind == DEFAULT && b.local_flags[usize(l)] & L_PARAM != 0
+                .Local(l) =>
+                    flags := b.local_flags[usize(l)]
+                    flags & L_VIEW != 0 || (b.kind == DEFAULT && flags & L_PARAM != 0)
                 .Value(v) => !is_const(v) && kept[usize(v)]
                 _ => true)
         )
@@ -247,7 +250,7 @@ tests:
                 (
                     "ref.move.use",
                     "fn f[T](x: T, c: bool) -> void:\n    if c:\n        take(x)\n    take(x)\n",
-                    "use of a moved value",
+                    "use-of-moved-value: use of a moved value",
                 ),
                 (
                     "ref.move.use",
@@ -262,7 +265,7 @@ tests:
                 (
                     "ref.move.use",
                     "fn f[T](x: T, c: bool) -> void:\n    while c:\n        take(x)\n",
-                    "use of a moved value",
+                    "use-of-moved-value: use of a moved value",
                 ),
                 (
                     "ref.move.use",
@@ -282,22 +285,22 @@ tests:
                 (
                     "ref.move.use.partial",
                     "fn f[T](p: Pair[T, T]) -> void:\n    take(p.a)\n    take(p.a)\n",
-                    "use of a moved value",
+                    "use-of-moved-value: use of a moved value",
                 ),
                 (
                     "ref.move.use.partial",
                     "fn f[T](p: Pair[T, T]) -> void:\n    take(p.a)\n    take(p)\n",
-                    "use of a moved value",
+                    "use-of-moved-value: use of a moved value",
                 ),
                 (
                     "ref.move.pattern",
                     "fn f[T](m: Maybe[T]) -> void:\n    match m:\n        .Some(x) => take(x)\n        .None => pass\n    take(m)\n",
-                    "use of a moved value",
+                    "use-of-moved-value: use of a moved value",
                 ),
                 (
                     "ref.move.out-of-place",
                     "fn f[T](p: &Pair[T, i32]) -> void:\n    take(p.a)\n",
-                    "move out of a place",
+                    "move-out-of-place: move out of a place",
                 ),
                 (
                     "ref.move.out-of-place",

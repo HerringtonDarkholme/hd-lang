@@ -7,6 +7,7 @@
 ## Cost: a constant number of calls a piece and value of the literal.
 use pkg.check.body.{Ck, Declined, Value}
 use pkg.check.lends.Lent
+use pkg.check.literals.prefixed
 use pkg.resolve.literal.{decode_piece, strip_piece}
 use pkg.syntax.kind.{INTERPOLATION, STRING_EXPR}
 use pkg.syntax.token.{FORMAT_SPEC, STRING, STR_HEAD, STR_MID, STR_TAIL}
@@ -181,9 +182,9 @@ fn read_spec(text: string) -> Spec:
     s
 
 ## The string literal at `n` (`Ck::string_expr`).
-pub fn string_expr(ck: &mut Ck, n: usize) -> Result[Value, Declined]:
+pub fn string_expr(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
     if !ck.src.text(ck.first(n)).starts_with("\""):
-        return .Err("prefixed string")
+        return prefixed(ck, n, want)
     let mut out = Pieces {}
     interpolate(ck, n, &mut out)?
     if out.list.is_empty():

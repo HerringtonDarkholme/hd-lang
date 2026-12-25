@@ -1,0 +1,776 @@
+## Places behind references: a port of the memory half of
+## `crates/hd_wasm/src/emit/refs.rs`. One walk resolves a place step by
+## step from its root, in locals until a dereference, then in memory, and
+## the instruction reads, stores or addresses what it finds there, so only
+## the leaves the place names are loaded. rustc's codegen walks a MIR
+## `Place` the same way (`codegen_place`), and like its match through `&`,
+## an enum that a match only decides on and takes parts of is read in place
+## ([`Lazy`]).
+##
+## Cost: O(steps) a place, plus the leaves it loads or stores.
+use pkg.emit.cell
+use pkg.emit.code.{ABSOLUTE, F32, I32}
+use pkg.emit.count
+use pkg.emit.count.{ALL, Lies}
+use pkg.emit.emitter.Em
+use pkg.emit.indirect
+use pkg.emit.layout.{Flat, Leaf, Mem, Part, RECURSIVE}
+use pkg.emit.op
+use pkg.emit.own.{consume, count_locals, count_value, release_local, store_releases, take}
+use pkg.emit.request.CHECKED
+use pkg.emit.sym.DataAddr
+use pkg.emit.unit.{Address, StoredBinding}
+use pkg.tir.body.{BARE_LOCAL, Place, PlaceRoot, Proj, is_const}
+use pkg.hash.xxh3.Hash128
+use pkg.tir.tag
+use pkg.types.intern.NONE
+use pkg.types.pool.STRING
+
+## A `Ref` that takes its local's count (`hd_tir::ir::ref_word::TAKES`).
+let TAKES: u32 = 2
+
+## Where a step of a place lies: in Wasm locals, or in memory `off` bytes
+## past the address in local `a`.
+enum At:
+    Vals(ls: List[u32])
+    Mem(a: u32, off: u32)
+
+## What a store writes: an instruction's values, or those in locals.
+pub enum Src:
+    Ref(v: u32)
+    Locals(ls: List[u32])
+
+## An enum read in place: the local that holds its address, its offset
+## there, the local of its discriminant cell, and the type of the
+## reference it was read through (`emit::Lazy`).
+pub struct Lazy:
+    pub at: u32
+    pub off: u32
+    pub word: u32
+    pub ref_ty: u32
+
+## What a place's last dereference goes through: its step, the target's
+## stripped type, and whether the reference is a trait value's.
+struct Through:
+    step: usize
+    target: u32
+    fat: bool
+
+pub fn memory(em: &mut Em, t: u32) -> Result[Mem, string]:
+    em.link.cx.mem(t).ok_or("a type with no layout")
+
+pub fn flat_of(em: &mut Em, t: u32) -> Result[Flat, string]:
+    match em.link.cx.flat(t):
+        .Some(.Some(flat)) => .Ok(flat)
+        _ => .Err("a payload of no enum")
+
+## Field `f` of struct, tuple or newtype `t`: its type and its part
+## (`Em::path_step`).
+pub fn step(em: &mut Em, t: u32, f: u32) -> Result[(u32, Part), string]:
+    match em.link.cx.newtype(t):
+        .Some(base) =>
+            n := memory(em, base)?.leaves.len()
+            return .Ok((base, Part { first: 0, count: n, offset: 0 }))
+        .None => pass
+    m := em.link.cx.members(t)
+    .Ok((m.tys[usize(f)], m.parts[usize(f)]))
+
+## The part of `t` that field path `path` reaches (`Em::fold_path`).
+pub fn fold(em: &mut Em, t: u32, path: &List[u32]) -> Result[(u32, Part), string]:
+    let ty = t
+    let mut all = Part { first: 0, count: 0, offset: 0 }
+    if path.is_empty():
+        all.count = memory(em, t)?.leaves.len()
+    for f in path:
+        let (ft, part) = step(em, ty, *f)?
+        ty = ft
+        all = Part {
+            first: all.first + part.first,
+            count: part.count,
+            offset: all.offset + part.offset,
+        }
+    .Ok((ty, all))
+
+## The fields `proj` names, when it is only fields.
+pub fn fields(proj: &List[Proj]) -> List[u32]?:
+    let mut path: List[u32] = []
+    for s in proj:
+        match s:
+            .Field(f) => path.push(f)
+            _ => return .None
+    .Some(path)
+
+## The field a payload step names after its variant.
+fn payload_field(proj: &List[Proj], k: usize) -> Result[u32, string]:
+    match proj.get(k):
+        .Some(.Field(f)) => .Ok(f)
+        _ => .Err("a payload of no field")
+
+fn root_ty(em: &Em, p: &Place) -> Result[u32, string]:
+    match p.root:
+        .Local(l) => .Ok(em.b.local_ty[usize(l)])
+        .Value(v) => .Ok(em.ty_of(v))
+        .Global(_, t) => .Ok(t)
+        .Ptr(_) => .Err("a raw pointer")
+
+## The type `proj` reaches from `t` (`Em::walk_ty`).
+fn walk_ty(em: &mut Em, t: u32, proj: &List[Proj]) -> Result[u32, string]:
+    let ty = t
+    let k: usize = 0
+    while k < proj.len():
+        match proj[k]:
+            .Field(f) => ty = step(em, ty, f)?._0
+            .Deref =>
+                let .Some((target, _)) = em.link.cx.reference(ty) else:
+                    return .Err("a dereference of no reference")
+                ty = target
+            .Variant(v) =>
+                k += 1
+                f := payload_field(proj, k)?
+                let .Some(vs) = em.link.cx.variants(ty) else:
+                    return .Err("a payload of no enum")
+                ty = vs[usize(v)][usize(f)]
+        k += 1
+    .Ok(ty)
+
+## The last dereference of `p` (`Em::last_through`), and the type of the
+## reference there.
+fn last_through(em: &mut Em, p: &Place) -> Result[(Through, u32)?, string]:
+    let k = p.proj.len()
+    while k > 0:
+        k -= 1
+        if p.proj[k] != .Deref:
+            continue
+        root := root_ty(em, p)?
+        t := walk_ty(em, root, &p.proj.slice(0, k))?
+        let .Some((target, fat)) = em.link.cx.reference(t) else:
+            return .Err("a dereference of no reference")
+        return .Ok(.Some((Through { step: k, target, fat }, t)))
+    .Ok(.None)
+
+## The value at `p`'s root (`Em::at_root`).
+fn at_root(em: &mut Em, p: &Place) -> Result[At, string]:
+    match p.root:
+        .Local(l) =>
+            match em.homes.locals.get(&l).copied():
+                .Some((at, off)) => return .Ok(.Mem(at, off))
+                .None => pass
+            .Ok(.Vals(cell.local_value(em, l)?))
+        .Value(v) =>
+            match em.lazies.get(&v).copied():
+                .Some(z) => return .Ok(.Mem(z.at, z.off))
+                .None => pass
+            .Ok(.Vals(value_locals(em, v)?))
+        .Global(def, t) =>
+            h := em.link.paths.hash(def)
+            match em.link.addressed.get(&h).map(fn(at): at.clone()):
+                .Some(slot) =>
+                    a := em.code.local(em.code.ptr())
+                    em.code.address(&slot)
+                    em.code.set(a)
+                    return .Ok(.Mem(a, 0))
+                .None => pass
+            vs := em.classes_of(t)?
+            let mut ls: List[u32] = []
+            for k in 0..vs.len():
+                l := em.code.local(vs[k])
+                ls.push(l)
+                em.code.global_get(.Storage(h, u32(k), vs[k]))
+                em.code.set(l)
+            .Ok(.Vals(ls))
+        .Ptr(_) => .Err("a raw pointer")
+
+## Locals holding value `r`: its own, or new ones for a constant
+## (`Em::local_value_of`).
+fn value_locals(em: &mut Em, r: u32) -> Result[List[u32], string]:
+    if r != NONE && !is_const(r):
+        return .Ok(em.computed(r))
+    ls := [for v in em.classes_of(em.ty_of(r))? => em.code.local(v)]
+    em.push(r)?
+    em.set_all(&ls)
+    .Ok(ls)
+
+## A local holding the one address at `at` (`Em::at_i32`).
+fn address_at(em: &mut Em, at: &At) -> Result[u32, string]:
+    match at:
+        .Vals(ls) => ls.first().ok_or("a reference of no value")
+        .Mem(a, off) =>
+            v := em.code.ptr()
+            x := em.code.local(v)
+            em.code.get(a)
+            em.code.load(&address_leaf(em, off), 0)
+            em.code.set(x)
+            .Ok(x)
+
+fn address_leaf(em: &Em, offset: u32) -> Leaf:
+    Leaf { offset, val: em.code.ptr(), bytes: if em.link.cx.wasm64: 8 else: 4, signed: false }
+
+## Walks `proj` from `at`, of type `t` (`Em::walk_steps`).
+fn walk(em: &mut Em, start: At, t: u32, proj: &List[Proj]) -> Result[(At, u32), string]:
+    let mut at = start
+    let ty = t
+    let k: usize = 0
+    while k < proj.len():
+        match proj[k]:
+            .Field(f) =>
+                let (ft, part) = step(em, ty, f)?
+                ty = ft
+                at = match &at:
+                    .Vals(ls) => At.Vals(ls.slice(part.first, part.first + part.count))
+                    .Mem(a, off) => At.Mem(a, off + part.offset)
+            .Variant(v) =>
+                k += 1
+                f := payload_field(proj, k)?
+                flat := flat_of(em, ty)?
+                let .Some(vs) = em.link.cx.variants(ty) else:
+                    return .Err("a payload of no enum")
+                ty = vs[usize(v)][usize(f)]
+                at = match &at:
+                    .Vals(ls) =>
+                        At.Vals([for s in &flat.positions[usize(v)][usize(f)] => ls[usize(*s)]])
+                    .Mem(a, off) => At.Mem(a, off + flat.offsets[usize(v)][usize(f)])
+            .Deref =>
+                let .Some((target, _)) = em.link.cx.reference(ty) else:
+                    return .Err("a dereference of no reference")
+                at = At.Mem(address_at(em, &at)?, 0)
+                ty = target
+        k += 1
+    .Ok((at, ty))
+
+## Walks the first `upto` steps of instruction `i`'s place `p` from `from`,
+## or from its root (`Em::walk_place`). Where the check of the access just
+## loaded the pointer at a step, the walk resumes at its dereference.
+fn walk_place(em: &mut Em, i: u32, p: &Place, upto: usize, from: At?) -> Result[(At, u32), string]:
+    root := root_ty(em, p)?
+    match em.borrows.walked.get(&i).copied():
+        .Some((at, o)) if at > 0 && at <= upto =>
+            t := walk_ty(em, root, &p.proj.slice(0, at))?
+            return walk(em, .Vals([o]), t, &p.proj.slice(at, upto))
+        _ => pass
+    start := match from:
+        .Some(at) => at
+        .None => at_root(em, p)?
+    walk(em, start, root, &p.proj.slice(0, upto))
+
+## A local that holds the address that the first `upto` steps of `i`'s
+## place `p` reach.
+pub fn pointer_at(em: &mut Em, i: u32, p: &Place, upto: usize) -> Result[u32, string]:
+    let (at, _) = walk_place(em, i, p, upto, .None)?
+    address_at(em, &at)
+
+## The type the first `upto` steps of `p` reach.
+pub fn type_at(em: &mut Em, p: &Place, upto: usize) -> Result[u32, string]:
+    root := root_ty(em, p)?
+    walk_ty(em, root, &p.proj.slice(0, upto))
+
+## Pushes the `t` value at `at`, with no count (`Em::push_at`).
+fn push_at(em: &mut Em, at: &At, t: u32) -> Result[void, string]:
+    match at:
+        .Vals(ls) =>
+            for l in ls:
+                em.code.get(*l)
+        .Mem(a, off) =>
+            m := memory(em, t)?
+            em.code.push_leaves(a, off, &m.leaves)
+    .Ok(())
+
+## Whether the walk of `p` starts at its root's value (`Em::rooted_at`),
+## not at a copy of the address its first step reads.
+fn rooted(p: &Place, reads: bool) -> bool:
+    let derefs = 0
+    for s in &p.proj:
+        if *s == .Deref:
+            derefs += 1
+    let global = false
+    match p.root:
+        .Value(_) =>
+            if derefs <= 1:
+                return false
+        .Global(_, _) => global = true
+        _ => pass
+    if global && reads && !p.proj.is_empty():
+        return true
+    for k in 0..p.proj.len():
+        match p.proj[k]:
+            .Variant(_) => return true
+            .Deref =>
+                if k > 0 || global:
+                    return true
+            .Field(_) => pass
+    false
+
+## Where the walk of `p` through `d` starts, `.None` for its root
+## (`Em::place_start`): a read or a store through its root's own reference
+## copies the address into a local first.
+fn start(em: &mut Em, p: &Place, d: &Through, reads: bool) -> Result[At?, string]:
+    if rooted(p, reads) || d.step != 0 || reads && d.fat:
+        return .Ok(.None)
+    x := em.code.local(em.code.ptr())
+    match p.root:
+        .Local(l) => em.code.get(cell.local_value(em, l)?[0])
+        .Value(v) => em.comp(v, 0)?
+        _ => return .Err("a raw pointer")
+    em.code.set(x)
+    .Ok(.Some(.Vals([x])))
+
+## `Read` `i` of place `p`, which goes through a reference or a value read
+## in place (`Em::place_read`).
+pub fn read(em: &mut Em, i: u32, p: &Place) -> Result[void, string]:
+    root := root_ty(em, p)?
+    let .Some((d, ref_ty)) = last_through(em, p)? else:
+        if payload(em, i, p)?:
+            return .Ok(())
+        from := at_root(em, p)?
+        let (at, t) = walk(em, from, root, &p.proj)?
+        push_at(em, &at, t)?
+        em.store(i)?
+        match at:
+            .Mem(a, off) => indirect.note_copied(em, i, a, off)
+            .Vals(_) => pass
+        return .Ok(())
+    at := d.step
+    target := d.target
+    fat := d.fat
+    from := start(em, p, &d, true)?
+    let (head, _) = walk_place(em, i, p, at, from)?
+    if fat:
+        push_at(em, &head, ref_ty)?
+        return em.store(i)
+    r := address_at(em, &head)?
+    m := memory(em, target)?
+    rest := p.proj.slice(at + 1, p.proj.len())
+    if rest.is_empty():
+        if in_place(em, i, target, ref_ty):
+            word := cell_word(em, target, r, 0)?
+            em.lazies[i] = Lazy { at: r, off: 0, word, ref_ty }
+            return .Ok(())
+        for l in &em.code.load_locals(r, &m.leaves):
+            em.code.get(*l)
+        em.store(i)?
+        indirect.note_copied(em, i, r, 0)
+        return .Ok(())
+    declared := em.link.cx.referent(ref_ty)
+    match fields(&rest):
+        .Some(path) =>
+            let (_, part) = fold(em, declared, &path)?
+            em.code.push_leaves(r, 0, &m.leaves.slice(part.first, part.first + part.count))
+        .None =>
+            let (inner, t) = walk(em, .Mem(r, 0), declared, &rest)?
+            push_at(em, &inner, t)?
+    em.store(i)
+
+# Enums read in place.
+
+## Whether read `i` of a whole `target` through reference type `ref_ty` is
+## an enum that matches read in place (`Em::lazy_borrow`).
+pub fn in_place(em: &mut Em, i: u32, target: u32, ref_ty: u32) -> bool:
+    if !em.facts.part_only[usize(i)] || !em.link.cx.is_value(target):
+        return false
+    if !em.link.cx.is_sum(target):
+        return false
+    em.loans.contains_key(&i) || !em.link.cx.ref_mutable(ref_ty) && !em.needs_drop(target)
+
+## A new local holding the discriminant cell of the enum `t` that lies
+## `off` bytes past local `r`; an enum of one variant has none to load.
+fn cell_word(em: &mut Em, t: u32, r: u32, off: u32) -> Result[u32, string]:
+    flat := flat_of(em, t)?
+    match &flat.disc:
+        .Cell(d) =>
+            word := em.code.local(d.leaf.val)
+            em.code.get(r)
+            em.code.load(&d.leaf, off)
+            em.code.set(word)
+            .Ok(word)
+        .One(_) => .Ok(em.code.local(I32))
+
+## A payload read of an enum read in place (`Em::payload`): the enum there
+## is read in place too, when a match only takes parts of it, and shares
+## the outer one's cell where they are one. False for any other read.
+fn payload(em: &mut Em, i: u32, p: &Place) -> Result[bool, string]:
+    let .Value(a) = p.root else:
+        return .Ok(false)
+    if p.proj.len() != 2:
+        return .Ok(false)
+    let .Some((z, same)) = nested(em, i, a, &p.proj)? else:
+        return .Ok(false)
+    word := if same: z.word else: cell_word(em, em.ty_of(i), z.at, z.off)?
+    em.lazies[i] = Lazy { at: z.at, off: z.off, word, ref_ty: z.ref_ty }
+    .Ok(true)
+
+## The payload at `proj` of enum `a` as an enum read in place, and whether
+## its cell is `a`'s or it has none (`Em::nested_lazy`).
+fn nested(em: &mut Em, i: u32, a: u32, proj: &List[Proj]) -> Result[(Lazy, bool)?, string]:
+    let .Some(z) = em.lazies.get(&a).copied() else:
+        return .Ok(.None)
+    let .Variant(v) = proj[0] else:
+        return .Ok(.None)
+    f := payload_field(proj, 1)?
+    t := em.ty_of(i)
+    if !in_place(em, i, t, z.ref_ty):
+        return .Ok(.None)
+    parent := flat_of(em, em.ty_of(a))?
+    child := flat_of(em, t)?
+    off := z.off + parent.offsets[usize(v)][usize(f)]
+    same := match (&parent.disc, &child.disc):
+        (.Cell(p), .Cell(c)) =>
+            (
+                z.off + p.leaf.offset == off + c.leaf.offset
+                && p.leaf.bytes == c.leaf.bytes
+                && p.leaf.val == c.leaf.val
+            )
+        (_, .One(_)) => true
+        _ => false
+    .Ok(.Some((Lazy { at: z.at, off, word: z.word, ref_ty: z.ref_ty }, same)))
+
+# Stores and references.
+
+## `Store` `i` of `v` through the last reference of `p`
+## (`Em::deref_write_at`): the place takes a count of the new value before
+## it gives up the old one's.
+pub fn store(em: &mut Em, i: u32, p: &Place, v: u32) -> Result[void, string]:
+    if em.diverges(v):
+        em.code.op(op.UNREACHABLE)
+        return .Ok(())
+    let .Some((d, _)) = last_through(em, p)? else:
+        return .Err("a store to a binding")
+    at := d.step
+    target := d.target
+    from := start(em, p, &d, false)?
+    let (head, _) = walk_place(em, i, p, at, from)?
+    r := address_at(em, &head)?
+    let .Some(path) = fields(&p.proj.slice(at + 1, p.proj.len())) else:
+        return .Err("a store to a payload")
+    let (t, part) = fold(em, target, &path)?
+    m := memory(em, t)?
+    way := em.counts.way(&mut em.link.cx, &mut em.code, t, ALL)?
+    ls := [for l in &m.leaves => em.code.local(l.val)]
+    moved := take(em, v, i)
+    em.push(v)?
+    em.set_all(&ls)
+    dst := em.code.offset(r, part.offset)
+    if ls.is_empty():
+        return .Ok(())
+    if !moved:
+        count.emit(&mut em.code, em.link.retain, &way, &ls, true)
+    old := em.code.load_locals(dst, &m.leaves)
+    em.code.store_locals(dst, &m.leaves, &ls)
+    if store_releases(em, i):
+        count.emit(&mut em.code, em.link.retain, &way, &old, false)
+    .Ok(())
+
+## `Store` `i` of `v` in a top-level binding or fields of it: its static
+## slot, whose old value a whole store releases after the write, or its
+## Wasm globals (`Em::place_store`, `Em::replace`, `Em::replace_late`).
+pub fn store_binding(em: &mut Em, i: u32, p: &Place, v: u32) -> Result[void, string]:
+    let .Global(def, root) = p.root else:
+        return .Err("a store to no binding")
+    if em.diverges(v):
+        em.code.op(op.UNREACHABLE)
+        return .Ok(())
+    let .Some(path) = fields(&p.proj) else:
+        return .Err("a store to a payload")
+    h := em.link.paths.hash(def)
+    slot := em.link.addressed.get(&h).map(fn(at): at.clone())
+    note_stored(em, h, root, &slot)?
+    vs := em.classes_of(root)?
+    let (t, part) = fold(em, root, &path)?
+    drops := em.needs_drop(t)
+    releases := drops && store_releases(em, i)
+    let .Some(address) = slot else:
+        to := [for k in part.first..part.first + part.count => (u32(k), vs[k])]
+        if drops:
+            consume(em, v, i)?
+        if releases:
+            old := [for (_, class) in &to => em.code.local(class)]
+            for k in 0..to.len():
+                em.code.global_get(.Storage(h, to[k]._0, to[k]._1))
+                em.code.set(old[k])
+            count_locals(em, &old, t, false)?
+        em.push(v)?
+        for k in 0..to.len():
+            let (at, class) = to[to.len() - 1 - k]
+            em.code.global_set(.Storage(h, at, class))
+        return .Ok(())
+    a := em.code.local(em.code.ptr())
+    em.code.address(&address)
+    em.code.set(a)
+    leaves := memory(em, t)?.leaves
+    whole := path.is_empty()
+    old := if whole: [for l in &leaves => em.code.local(l.val)] else: []
+    if drops:
+        consume(em, v, i)?
+    if releases && whole:
+        for k in 0..old.len():
+            em.code.get(a)
+            em.code.load(&leaves[k], 0)
+            em.code.set(old[k])
+    else if releases:
+        count_value(em, &Lies.Mem(a, part.offset, leaves.clone()), t, false)?
+    store_src(em, a, part.offset, &leaves, &.Ref(v))?
+    if releases && whole:
+        count_locals(em, &old, t, false)?
+    .Ok(())
+
+## Stores the values of `src` as `leaves` of the value `base` bytes past the
+## address in local `at` (`Em::store_src`).
+pub fn store_src(
+    em: &mut Em,
+    at: u32,
+    base: u32,
+    leaves: &List[Leaf],
+    src: &Src,
+) -> Result[void, string]:
+    for k in 0..leaves.len():
+        em.code.get(at)
+        match src:
+            .Ref(v) => em.comp(v, k)?
+            .Locals(ls) => em.code.get(ls[k])
+        em.code.store_leaf(&leaves[k], base)
+    .Ok(())
+
+## Writes `src`, which holds its count already, over the `t` value at the
+## address in local `at`, and then releases the old one, read into `old`,
+## when `Store` `i` says so (`Em::replace_late`).
+pub fn replace_late(
+    em: &mut Em,
+    i: u32,
+    at: u32,
+    leaves: &List[Leaf],
+    t: u32,
+    src: &Src,
+    old: &List[u32],
+) -> Result[void, string]:
+    releases := em.needs_drop(t) && store_releases(em, i)
+    if releases:
+        for k in 0..old.len():
+            em.code.get(at)
+            em.code.load(&leaves[k], 0)
+            em.code.set(old[k])
+    store_src(em, at, 0, leaves, src)?
+    if releases: count_locals(em, old, t, false) else: .Ok(())
+
+## In a checked build, notes binding `h` of type `t` as one whose counts
+## the audit at exit releases (`Em::note_stored`).
+pub fn note_stored(em: &mut Em, h: Hash128, t: u32, slot: &(Address?)) -> Result[void, string]:
+    if !em.link.on(CHECKED):
+        return .Ok(())
+    counted := em.counts.way(&mut em.link.cx, &mut em.code, t, ALL)?
+    match &counted:
+        .None => return .Ok(())
+        _ => pass
+    vals := em.classes_of(t)?
+    leaves := memory(em, t)?.leaves
+    let kept: (Address, List[Leaf])? = match slot:
+        .Some(at) => .Some((at.clone(), leaves))
+        .None => .None
+    em.code.unit.edits.push(.Stored(h, StoredBinding { vals, counted, slot: kept }))
+    .Ok(())
+
+## Stores each constant of `consts` in its binding's memory before an
+## initializer's first statement (`Em::slot_constants`).
+pub fn constants(em: &mut Em, consts: &List[(Hash128, u32, u64)]) -> Result[void, string]:
+    for (h, t, bits) in consts:
+        let .Some(slot) = em.link.addressed.get(&h).map(fn(a): a.clone()) else:
+            continue
+        m := memory(em, t)?
+        match m.leaves.first_ref():
+            .Some(leaf) =>
+                em.code.address(&slot)
+                em.code.scalar(leaf.val, bits)
+                em.code.store_leaf(leaf, 0)
+            .None => pass
+    .Ok(())
+
+## `Read` or `Store` `i` of place `[ptr %p]`, the value at the address of
+## pointer `p` (`Em::ptr_place`). A store writes over what lies there and
+## drops nothing (`module.rt.ptr.write.over`).
+pub fn pointed(em: &mut Em, i: u32, p: u32) -> Result[void, string]:
+    store := em.b.tags[usize(i)] == tag.STORE
+    v := em.b.b[usize(i)]
+    m := memory(em, if store: em.ty_of(v) else: em.b.ty[usize(i)])?
+    at := em.code.local(em.code.ptr())
+    em.comp(p, 0)?
+    em.code.set(at)
+    if !store:
+        em.code.push_leaves(at, 0, &m.leaves)
+        return em.store(i)
+    consume(em, v, i)?
+    store_src(em, at, 0, &m.leaves, &.Ref(v))
+
+## `Ref` `i` of place word `w` (`Em::place_ref`): the place's address, or
+## the trait value there.
+pub fn refer(em: &mut Em, i: u32, w: u32, word: u32) -> Result[void, string]:
+    let .Some(p) = em.b.decode_place(w) else:
+        return .Err("a malformed place")
+    if word & TAKES == 0:
+        return address_of(em, i, &p)
+    # A reference that is no cell's address took a count of its own, and
+    # gives up its local's.
+    l := w & ~BARE_LOCAL
+    if em.is_cell(l) && !fat_ref(em, em.ty_of(i)):
+        # The reference takes the cell's count, and its local's address.
+        at := cell.cell_of(em, l)?
+        em.code.get(at)
+        em.store(i)?
+        em.code.zero(at)
+        return .Ok(())
+    address_of(em, i, &p)?
+    ls := em.local(l)?
+    release_local(em, l, &ls, em.b.local_ty[usize(l)])?
+    for x in &ls:
+        em.code.zero(*x)
+    .Ok(())
+
+fn fat_ref(em: &Em, t: u32) -> bool:
+    match em.link.cx.reference(t):
+        .Some((_, fat)) => fat
+        .None => false
+
+fn address_of(em: &mut Em, i: u32, p: &Place) -> Result[void, string]:
+    match p.root:
+        .Value(v) =>
+            if is_const(v) && p.proj.is_empty():
+                return literal(em, i, v)
+        _ => pass
+    fat := match em.link.cx.reference(em.ty_of(i)):
+        .Some((_, wide)) => wide
+        .None => return .Err("a reference of another type")
+    root := root_ty(em, p)?
+    last := last_through(em, p)?
+    # A place in a cell is an address in it.
+    let ty = root
+    let from: usize = 0
+    at := match &last:
+        .Some((d, _)) =>
+            let (head, _) = walk_place(em, i, p, d.step, .None)?
+            ty = d.target
+            from = d.step + 1
+            if d.fat: head else: At.Mem(address_at(em, &head)?, 0)
+        .None =>
+            match p.root:
+                .Local(l) if em.is_cell(l) => At.Mem(cell.cell_of(em, l)?, 0)
+                _ => at_root(em, p)?
+    # The environment outlives the code's call, so a local reference to a
+    # capture's copy points there; a counted one refers to a whole object.
+    base := match (&at, p.root, last.is_none() && em.link.cx.local_ref(em.ty_of(i), fat)):
+        (.Vals(_), .Local(l), true) =>
+            match em.captured.get(&l).copied():
+                .Some(off) => At.Mem(0, off)
+                .None => at
+        _ => at
+    rest := p.proj.slice(from, p.proj.len())
+    match fields(&rest):
+        .Some(path) => refer_from(em, i, &base, ty, &path, fat)
+        .None =>
+            let .Mem(a, off) = base else:
+                return .Err("a reference to a payload in locals")
+            let (inner, _) = walk(em, .Mem(a, off), ty, &rest)?
+            let .Mem(b, by) = inner else:
+                return .Err("a reference to a payload in locals")
+            em.code.get(b)
+            if by != 0:
+                em.code.addr_add(by)
+            em.store(i)
+
+## The rest of `Ref` `i` from its place's head at `at`, of type `t`, down
+## field path `path` (`Em::ref_from`).
+fn refer_from(
+    em: &mut Em,
+    i: u32,
+    at: &At,
+    t: u32,
+    path: &List[u32],
+    fat: bool,
+) -> Result[void, string]:
+    match at:
+        .Mem(a, off) =>
+            base := em.code.offset(a, off)
+            let (ft, part) = fold(em, t, path)?
+            field := em.code.offset(base, part.offset)
+            if fat:
+                m := memory(em, ft)?
+                _ := em.counts.way(&mut em.link.cx, &mut em.code, ft, ALL)?
+                for l in &em.code.load_locals(field, &m.leaves):
+                    em.code.get(*l)
+            else:
+                em.code.get(field)
+        .Vals(ls) =>
+            let (ft, part) = fold(em, t, path)?
+            if !fat:
+                return copied(em, i, &ls.slice(part.first, part.first + part.count), ft)
+            for l in &ls.slice(part.first, part.first + part.count):
+                em.code.get(*l)
+    em.store(i)
+
+## `Ref` `i` of the `t` value in `ls`, which no cell holds and nothing
+## changes: a new object with a copy (`ref.expr.allocate`).
+fn copied(em: &mut Em, i: u32, ls: &List[u32], t: u32) -> Result[void, string]:
+    m := memory(em, t)?
+    parts := cell.typed_parts(em, t)?
+    object := cell.new_object(
+        em,
+        m.size,
+        cell.drop_parts(&m, &parts),
+        cell.cyclic_holding(em, t),
+        em.link.cx.flag(t, RECURSIVE),
+    )
+    store_src(em, object, 0, &m.leaves, &.Locals(ls.clone()))?
+    if !parts.is_empty():
+        em.code.get(object)
+        em.code.helper(.RetainFields(m.leaves.clone(), parts))
+    em.code.get(object)
+    if em.link.cx.local_ref(em.ty_of(i), false):
+        em.owned_refs[i] = true
+    em.store(i)
+
+## `Ref` `i` of constant `r` (`Em::literal_ref`): the address of its value
+## in static data, as rustc's promoted constants.
+fn literal(em: &mut Em, i: u32, r: u32) -> Result[void, string]:
+    let .Some((t, bits)) = em.b.const_of(r) else:
+        return .Err("a malformed constant")
+    m := memory(em, t)?
+    let mut relocs: List[(u32, DataAddr)] = []
+    let mut bytes: List[u8] = List::filled(usize(m.size), 0)
+    write_constant(em, r, 0, &mut bytes, &mut relocs)?
+    at := em.code.record(bytes, m.align, relocs)
+    em.code.static_addr(at)
+    em.store(i)
+
+## Writes the bits of constant `r` at `off` in `bytes`, and the places of
+## the static addresses among them. A `void` one has none.
+pub fn write_constant(
+    em: &mut Em,
+    r: u32,
+    off: u32,
+    bytes: &mut List[u8],
+    relocs: &mut List[(u32, DataAddr)],
+) -> Result[void, string]:
+    let .Some((t, bits)) = em.b.const_of(r) else:
+        return .Err("a malformed constant")
+    m := memory(em, t)?
+    if m.leaves.is_empty():
+        return .Ok(())
+    let mut words = [bits]
+    if em.link.cx.strip(t) == u32(STRING):
+        let .Some(text) = em.b.strings.get(usize(bits)) else:
+            return .Err("a malformed constant")
+        utf8 := text.to_utf8()
+        words = [0, u64(utf8.len())]
+        at := em.code.string_data(utf8)
+        if at.data == ABSOLUTE:
+            words[0] = u64(at.offset)
+        else:
+            relocs.push((off + m.leaves[0].offset, at))
+    else if m.leaves.len() == 1 && m.leaves[0].val == F32:
+        words = [u64(f32(f64::from_bits(bits)).to_bits())]
+    if words.len() != m.leaves.len():
+        return .Err("a literal of another layout")
+    for k in 0..words.len():
+        write_leaf(bytes, off, &m.leaves[k], words[k])
+    .Ok(())
+
+## Writes `bits` as leaf `l` of the value at `off` in `bytes`.
+pub fn write_leaf(bytes: &mut List[u8], off: u32, l: &Leaf, bits: u64) -> void:
+    le := bits.to_le_bytes()
+    for n in 0..usize(l.bytes):
+        bytes[usize(off + l.offset) + n] = le[n]

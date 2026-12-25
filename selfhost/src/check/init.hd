@@ -16,6 +16,7 @@
 use std.cmp.max
 use std.collections.Set
 use pkg.check.body.{Checked, Ck, Declined, ImplUse, Module, NODE_FUEL, PAST_FUEL}
+use pkg.check.binding.let_pattern
 use pkg.check.needs.{DECLARED, Frame, taken_uses}
 use pkg.check.rows.solve.Uses
 use pkg.resolve.const_eval.{ConstName, ConstScope, const_initializer}
@@ -203,7 +204,7 @@ fn init_steps(
                 # What it left open is not the next statement's.
                 ck.scopes.truncate(1)
                 ck.loops.clear()
-                ck.parked = .None
+                ck.parked.clear()
         close_literals(&mut ck, start)
         settle(&mut ck, i)
     match failed:
@@ -270,11 +271,41 @@ fn top_level(ck: &mut Ck, s: usize, start: usize) -> Result[void, Declined]:
     if kind == LET_STMT:
         annotated := kids.len() > 1 && is_type(ck.src.kind(kids[1]))
         rest := if annotated: 2usize else: 1usize
-        if kids.len() != rest + 1 || kids.iter().any(fn(k): ck.src.kind(*(*k)) == ELSE_CLAUSE):
-            return .Err("let else")
         let ty: u32? = if annotated: .Some(ck.written_ty(kids[1])?) else: .None
-        return top_binding(ck, s, kids[0], ty, kids[rest], start)
+        let els: usize? = if kids.len() > rest + 1: .Some(kids[rest + 1]) else: .None
+        if ck.src.kind(kids[0]) == BINDING_PATTERN && els.is_none():
+            return top_binding(ck, s, kids[0], ty, kids[rest], start)
+        return top_pattern(ck, s, kids[0], ty, kids[rest], els)
     _ := ck.stmt(s, false)?
+    .Ok(())
+
+# `let p = e [else: ..]` for a pattern that is more than a name
+# (`Ck::top_pattern`): each name is a local while the statement runs, which
+# then sets the global of that name. A later statement reads the global.
+fn top_pattern(
+    ck: &mut Ck,
+    s: usize,
+    pat: usize,
+    annot: u32?,
+    rhs: usize,
+    els: usize?,
+) -> Result[void, Declined]:
+    ck.scopes.push({})
+    let_pattern(ck, pat, annot, rhs, els, s)?
+    let mut made: List[(u32, u32)] = []
+    for (name, l) in ck.scopes.pop().unwrap_or({}):
+        made.push((l, name))
+    # In the order the pattern binds them.
+    made.sort()
+    for (l, sym) in made:
+        name := ck.names.text(sym)
+        match ck.top:
+            .Some(top) if top.globals.contains_key(&name) => return .Err("name bound twice")
+            _ => pass
+        t := ck.b.body.local_ty[usize(l)]
+        v := ck.b.get(l, READ_USE, t, word(s))
+        def := declare(ck, name, t)
+        store_global(ck, def, t, v, s)
     .Ok(())
 
 # The shared constructor data of the enum at `s` (`Ck::shared_init`): each

@@ -218,22 +218,34 @@ pub fn local_place(l: u32) -> Place:
 fn value_text(v: u32) -> string:
     if is_const(v): "%c${v & ~CONST_BIT}" else: "%$v"
 
-impl Place:
-    ## The record's words after its length; `.None` for a bare local.
-    pub fn words(&self) -> List[u32]?:
-        let mut w: List[u32] = match &self.root:
-            .Local(l) =>
-                if self.proj.is_empty():
-                    return .None
-                [ROOT_LOCAL, l]
+impl PlaceRoot:
+    ## The root's words in a place record: its kind, then what it names.
+    pub fn words(&self) -> List[u32]:
+        match self:
+            .Local(l) => [ROOT_LOCAL, l]
             .Global(d, t) => [ROOT_GLOBAL, d, t]
             .Value(v) => [ROOT_VALUE, v]
             .Ptr(v) => [ROOT_PTR, v]
+
+impl Proj:
+    ## The step's word in a place record.
+    pub fn word(&self) -> u32:
+        match self:
+            .Field(k) => PROJ_FIELD | (k & PROJ_INDEX)
+            .Deref => PROJ_DEREF
+            .Variant(k) => PROJ_VARIANT | (k & PROJ_INDEX)
+
+impl Place:
+    ## The record's words after its length; `.None` for a bare local.
+    pub fn words(&self) -> List[u32]?:
+        match &self.root:
+            .Local(_) =>
+                if self.proj.is_empty():
+                    return .None
+            _ => pass
+        let mut w = self.root.words()
         for p in &self.proj:
-            match p:
-                .Field(k) => w.push(PROJ_FIELD | (k & PROJ_INDEX))
-                .Deref => w.push(PROJ_DEREF)
-                .Variant(k) => w.push(PROJ_VARIANT | (k & PROJ_INDEX))
+            w.push(p.word())
         .Some(w)
 
     ## Whether a `Store` or a mutable `Ref` may reach the place: a local or
@@ -413,6 +425,16 @@ impl Body:
             .Some(footer) => self.extra.slice(usize(self.b[i]) + 1, footer)
             .None => []
 
+    ## The arguments `CallValue` `i` lends, by bit: the earlier ones that a
+    ## local function's default sees.
+    pub fn call_lends(&self, i: usize) -> u32:
+        if self.tags.get(i) != .Some(CALL_VALUE):
+            return 0
+        match self.call_footer(i):
+            .Some(at) =>
+                if self.extra[at] == 0 && self.extra[at + 2] == 0: self.extra[at + 1] else: 0
+            .None => 0
+
     pub fn call_providers(&self, i: usize) -> Providers:
         let .Some(at) = self.call_footer(i) else:
             return .None
@@ -452,6 +474,11 @@ impl Body:
     pub fn closure_to_fn(&self, i: usize) -> bool:
         self.coercion(i) == C_CLOSURE_TO_FN
 
+    ## Whether the passes gave coercion `i`'s object an area of the frame
+    ## (`Body::closure_to_frame_fn`).
+    pub fn closure_in_frame(&self, i: usize) -> bool:
+        self.closure_to_fn(i) && self.at(usize(self.b[i]) + 2) == .Some(1)
+
     ## A row adapter's `(required key, supplier)` type list.
     pub fn row_adaptation(&self, i: usize) -> u32?:
         if self.coercion(i) != C_ROW_ADAPT:
@@ -467,6 +494,14 @@ impl Body:
         n := self.record_len(self.b[i])
         n == 4 || n == 5
 
+    ## The locals that the closure literal `i` captures; none for another
+    ## instruction.
+    pub fn captures(&self, i: usize) -> List[u32]:
+        if self.tags[i] != CLOSURE || self.is_instantiation(i):
+            return []
+        row := self.record(self.b[i])
+        [for c in row[0]..row[0] + row[1] => self.cap_local[usize(c)]]
+
     ## A `CellFlag` intrinsic's constant row and the place word it holds.
     pub fn cell_flag_place(&self, i: usize) -> (usize, u32)?:
         if self.tags[i] != INTRINSIC || self.a[i] & 0x7FFFFFFF != I_CELL_FLAG:
@@ -477,6 +512,31 @@ impl Body:
         c := usize(arg & ~CONST_BIT)
         let (_, bits) = self.consts.get(c)?
         if bits > 0xFFFFFFFF: .None else: .Some((c, u32(bits)))
+
+    ## The callee, its body's instruction and the call that anchor `a`
+    ## names, when it is an inlined copy's.
+    pub fn inlined_frame(&self, a: u32) -> (u32, u32, u32)?:
+        if a == NONE || a & INLINED == 0:
+            return .None
+        at := a & ~INLINED
+        frames := &self.inlined.frames
+        # The last frame that starts at or before `at`.
+        let lo: usize = 0
+        let hi = frames.len()
+        while lo < hi:
+            mid := (lo + hi) / 2
+            let (first, _, _, _) = frames[mid]
+            if first <= at:
+                lo = mid + 1
+            else:
+                hi = mid
+        if lo == 0:
+            return .None
+        let (first, _, callee, call) = frames[lo - 1]
+        source := match self.inlined.origins.binary_search_by_key(&at, fn(r): r._0):
+            .Ok(k) => self.inlined.origins[k]._1
+            .Err(_) => at - first
+        .Some((callee, source, call))
 
     ## The parameter locals recorded for sub-body `sub`.
     pub fn sub_param_locals(&self, sub: usize) -> List[u32]:
@@ -586,6 +646,15 @@ impl Slot:
         match self:
             .Block => true
             _ => false
+
+    ## Whether the slot takes a value, which is no provider.
+    pub fn is_value(&self) -> bool:
+        match self:
+            .Block => false
+            .Inst => false
+            .Provider => false
+            .ProviderRef => false
+            _ => true
 
     ## Whether the slot uses a value, rather than naming a block or a
     ## statement.
