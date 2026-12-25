@@ -392,20 +392,24 @@ pub fn lower_counts(f: &mut Func) -> void:
 
 tests:
     use pkg.emit.rt.probe.key
-    use pkg.link.probe.{body, empty, made}
+    use pkg.link.probe.{body, empty, made, unit}
     use pkg.wasm_opt.case.case
     use std.testing.{assert, assert_equal}
 
-    # A unit that names `names`, whose data are `statics` and whose main
-    # function is `text`: number `k` of its own is `LOCAL + k` there.
-    fn unit(names: List[Sym], statics: List[Static], text: string) -> Unit:
-        own := text.replace("#", "214748364")
-        Unit { names, statics, main: case(0, 0, own) }
-
     it("units that name one symbol or one datum get one number for it"):
         let mut l = empty()
-        a := unit([.Inst(key(5)), .Inst(key(6))], [.Bytes([1, 2], 1)], "call #8; call #9; static #8 0")
-        b := unit([.Inst(key(6))], [.Bytes([3], 1), .Bytes([1, 2], 1)], "call #8; static #8 0; static #9 1")
+        a := unit(
+            "a",
+            [.Inst(key(5)), .Inst(key(6))],
+            [.Bytes([1, 2], 1)],
+            "call #0; call #1; static #0 0",
+        )
+        b := unit(
+            "b",
+            [.Inst(key(6))],
+            [.Bytes([3], 1), .Bytes([1, 2], 1)],
+            "call #0; static #0 0; static #1 1",
+        )
         for (n, u) in [(0u64, a), (1, b)]:
             id := l.name(&.Inst(key(n)))
             f := l.merge(u, &[], TOOLCHAIN)
@@ -439,7 +443,11 @@ tests:
         n := 3000u64
         for k in 0..n:
             id := l.name(&.Inst(key(k)))
-            f := l.merge(unit([.Inst(key(k + 1)), .Inst(key(0))], [], "call #8; call #9"), &[], TOOLCHAIN)
+            f := l.merge(
+                unit("a", [.Inst(key(k + 1)), .Inst(key(0))], [], "call #0; call #1"),
+                &[],
+                TOOLCHAIN,
+            )
             l.define(id, f, TOOLCHAIN)
         l.define(u32(n), Func {}, TOOLCHAIN)
         l.exports.push(("main", 0))

@@ -238,3 +238,102 @@ fn bulk_operations(l: &mut Linker) -> void:
         _ := bulk.run(&mut f, &data, &mut Named { l })
         l.data = data
         l.m.funcs[k] = .Some(f)
+
+tests:
+    use pkg.emit.rt.probe.key
+    use pkg.emit.unit.Unit
+    use pkg.link.input.{Inst, decode_input}
+    use pkg.link.probe.{function_names, host, request, sections, unit}
+    use std.testing.{assert, assert_equal}
+
+    # `a` calls `b` and shows a datum's first word; `c` is `b` again, and
+    # nothing reaches `d`.
+    fn units() -> List[Unit]:
+        seen := host("seen")
+        [
+            unit(
+                "a",
+                [.Inst(key(1)), .Inst(key(2)), seen.clone()],
+                [.Bytes([1, 2, 3, 4], 4)],
+                "call #0; call #1; static #0 0; I32Load 0 2 0; call #2",
+            ),
+            unit("b", [seen.clone()], [], "i32 7; call #0"),
+            unit("c", [seen.clone()], [], "i32 7; call #0"),
+            unit("d", [seen], [.Bytes(List::filled(64, 9), 1)], "static #0 0; call #0"),
+        ]
+
+    it("a program is one module of what its roots reach"):
+        module := link(request(units(), 1, false)).unwrap()
+        assert_equal(module.slice(0, 8), [0, 0x61, 0x73, 0x6D, 1, 0, 0, 0])
+        assert_equal(function_names(&module), ["test/seen", "a", "b"])
+        data := sections(&module).find(fn(s): s._0 == "11").unwrap()._1
+        assert(data.ends_with(&[1u8, 2, 3, 4]))
+        assert(!data.contains(&9))
+
+    it("an optimized build is folded, and a debug build is as written"):
+        for (optimized, body) in [
+            (false, [0u8, 0x41, 1, 0x41, 2, 0x6A, 0x10, 0, 0x0B]),
+            (true, [0, 0x41, 3, 0x10, 0, 0x0B]),
+        ]:
+            sum := unit("a", [host("seen")], [], "i32 1; i32 2; I32Add; call #0")
+            module := link(request([sum], 1, optimized)).unwrap()
+            code := sections(&module).find(fn(s): s._0 == "10").unwrap()._1
+            assert_equal(code.slice(2, code.len()), body)
+
+    it("the same input always gives the same bytes"):
+        for optimized in [false, true]:
+            first := link(request(units(), 1, optimized)).unwrap()
+            for _ in 0..3:
+                assert(link(request(units(), 1, optimized)).unwrap() == first)
+            # And a stored one gives the bytes that the input itself does.
+            let (bytes, tys) = request(units(), 1, optimized).encode()
+            assert(link(decode_input(bytes, tys).unwrap()).unwrap() == first)
+
+    it("the sections of a module are in the order that an engine asks"):
+        let mut input = request(units(), 1, false)
+        input.sections = [("hd.contract", [1, 2])]
+        module := link(input).unwrap()
+        assert_equal(
+            [for (name, _) in sections(&module) => name],
+            ["hd.build", "hd.contract", "1", "2", "3", "5", "7", "10", "11", "name"],
+        )
+
+    it("a program on a shared heap imports it and copies its own data"):
+        let mut input = request(units(), 1, false)
+        input.threads = true
+        input.memory64 = true
+        # A thread's end frees what others gave back to it.
+        input.insts.push(Inst { key: key(15), unit: unit("raw_free", [], [], "") })
+        module := link(input).unwrap()
+        assert_equal(
+            [for (name, _) in sections(&module) => name],
+            [
+                "hd.build",
+                "hd.memory64",
+                "1",
+                "2",
+                "3",
+                "4",
+                "5",
+                "6",
+                "7",
+                "8",
+                "12",
+                "10",
+                "11",
+                "name",
+            ],
+        )
+        assert(function_names(&module).contains(&"rt:heap_init"))
+
+    it("a release build keeps the names of its functions in its own section"):
+        let mut input = request(units(), 1, true)
+        input.release = true
+        module := link(input).unwrap()
+        assert_equal(function_names(&module), ["a", "b"])
+        assert(!sections(&module).any(fn(s): s._0 == "name"))
+
+    it("a root without code is an error"):
+        let mut input = request(units(), 1, false)
+        input.asked.entry = .Fixture([key(9)])
+        assert(link(input).unwrap_err().contains("keeps an instance that has no code"))

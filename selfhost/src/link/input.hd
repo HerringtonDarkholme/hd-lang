@@ -187,3 +187,59 @@ pub fn decode_input(bytes: List[u8], tys: List[u32]) -> Input?:
         sections: read(&mut i)?,
     }
     if i.r.ok() && i.r.at_end(): .Some(input) else: .None
+
+tests:
+    use pkg.emit.rt.probe.key
+    use pkg.link.probe.{host, request, unit}
+    use std.testing.{assert, assert_equal}
+
+    fn full() -> Input:
+        a := unit(
+            "a",
+            [.Inst(key(1)), host("seen")],
+            [.Bytes([1, 2], 1)],
+            "static #0 0; call #1; call #0",
+        )
+        b := unit("b", [], [], "")
+        let mut input = request([a, b], 1, true)
+        input.memory64 = true
+        input.release = true
+        input.lends = true
+        input.insts[0].rank = 2
+        input.insts[1].flags = COLD | RUNTIME
+        input.insts[1].tables = [1]
+        input.inits = [key(1)]
+        input.shims = [Shim { sym: .Inst(key(9)), unit: unit("shim", [], [], "") }]
+        input.slots = [(4, 4), (8, 8)]
+        input.ready = [key(1)]
+        input.tables = [
+            Table { slots: [.Inst(key(1))] },
+            Table { parents: [0], drives: [host("d")] },
+        ]
+        input.skipped_test = .Some(key(1))
+        input.sections = [("hd.contract", [1, 2, 3])]
+        input
+
+    it("a stored input reads back as it was"):
+        let (bytes, tys) = full().encode()
+        again := decode_input(bytes.clone(), tys.clone()).unwrap()
+        assert_equal(again.encode(), (bytes, tys))
+        assert(again.memory64 && again.optimized && again.release && again.lends)
+        assert(!again.threads && !again.counts_polls && !again.open)
+        assert_equal(
+            [for i in &again.insts => (i.key, i.rank, i.flags)],
+            [(key(0), 2, 0), (key(1), 0, COLD | RUNTIME)],
+        )
+        assert(again.tables == full().tables)
+        assert_equal(again.sections.clone(), [("hd.contract", [1, 2, 3])])
+
+    it("an input that is cut short, or runs on, or is of another version, is refused"):
+        let (bytes, tys) = full().encode()
+        for n in 0..bytes.len():
+            assert(decode_input(bytes.slice(0, n), tys.clone()).is_none(), "$n bytes")
+        let mut longer = bytes.clone()
+        longer.push(0)
+        assert(decode_input(longer, tys.clone()).is_none())
+        let mut newer = bytes.clone()
+        newer[0] += 1
+        assert(decode_input(newer, tys.clone()).is_none())
