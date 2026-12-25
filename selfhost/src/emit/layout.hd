@@ -634,6 +634,14 @@ impl Cx:
             .Ref(target, fat, _) => .Some((target, fat))
             .Value => .None
 
+    ## The type a counted reference `t` names whole and whether it is a
+    ## trait value; `.None` for a local reference or another type.
+    pub fn counted_ref(&self, t: u32) -> (u32, bool)?:
+        match self.kind(t):
+            .Ref(target, fat, whole) =>
+                if whole: .Some((target, fat)) else: .None
+            .Value => .None
+
     ## The type reference `t` refers to, as declared: its newtypes stay, so a
     ## field path steps into them.
     pub fn referent(&self, t: u32) -> u32:
@@ -863,6 +871,24 @@ impl Cx:
     pub fn payload_mem(&mut self, fields: &List[u32]) -> (Mem, List[Part])?:
         _ := self.payload_by(fields, false)?
         self.payload_by(fields, true)
+
+    ## A closure's environment (`hd_layout::env_mem`): its code's table
+    ## slot, then `fields` in order, each a type's value or, for `.None`, a
+    ## cell's address. The layout, and each field's place in it.
+    pub fn env_mem(&mut self, fields: &List[u32?]) -> (Mem, List[Part])?:
+        _ := self.env_by(fields, false)?
+        self.env_by(fields, true)
+
+    fn env_by(&mut self, fields: &List[u32?], full: bool) -> (Mem, List[Part])?:
+        let mut ms = [one(VAL_I32, 4, false)]
+        for f in fields:
+            match f:
+                .Some(t) => ms.push(self.part_mem(t, full)?)
+                .None => ms.push(address(self.wasm64))
+        order := [for k in 0..ms.len() => k]
+        offsets := offsets_in(&ms, &order, 0)?
+        let (m, parts) = place(&ms, &offsets, 0, false)
+        .Some((m, parts.slice(1, parts.len())))
 
     ## A type's [`Layout`] (`hd_layout::layout`), `.None` when it fails.
     pub fn layout(&mut self, t: u32) -> Layout?:

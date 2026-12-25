@@ -36,6 +36,8 @@ pub struct Code:
     name_at: Map[Sym, u32]
     global_at: Map[Global, u32]
     signature_at: Map[(List[u8], List[u8]), u32]
+    ## Each code's static closure object.
+    object_at: Map[u32, u64]
     ## The function being written.
     pub f: Func
 
@@ -45,6 +47,7 @@ pub fn new_code(name: string, params: List[u8], results: List[u8], memory64: boo
         name_at: {},
         global_at: {},
         signature_at: {},
+        object_at: {},
         f: Func { name, params, results, memory64, reason: .Some(Reason.Conservative("entry")) },
     }
 
@@ -69,8 +72,14 @@ impl Code:
     pub fn name(&self, id: u32) -> (&Sym)?:
         self.unit.names.get_ref(usize(id & ~LOCAL))
 
+    ## Whether `id` names an instance's function.
+    pub fn is_instance(&self, id: u32) -> bool:
+        match self.name(id):
+            .Some(.Inst(_)) => true
+            _ => false
+
     ## The id of `g`, the unit's own by its first use.
-    fn global(&mut self, g: Global) -> u32:
+    pub fn global(&mut self, g: Global) -> u32:
         match self.global_at.get(&g):
             .Some(id) => *id
             .None =>
@@ -169,6 +178,24 @@ impl Code:
                 id
         self.f.body.push(.CallIndirect(id, Site { at: self.f.at, tail: false }))
 
+    ## Pushes function `s`'s slot in the table.
+    pub fn table_slot(&mut self, s: Sym) -> void:
+        id := self.symbol(s)
+        self.f.body.push(.TableSlot(id))
+
+    ## Pushes the address of the static closure object whose code is `s`
+    ## (`Module::fn_object`): one per code instance.
+    pub fn fn_object(&mut self, s: Sym) -> void:
+        id := self.symbol(s)
+        at := match self.object_at.get(&id):
+            .Some(at) => *at
+            .None =>
+                at := u64(self.unit.fn_objects.len())
+                self.unit.fn_objects.push(id)
+                self.object_at[id] = at
+                at
+        self.f.body.push(.VTable(u64(LOCAL) | at))
+
     ## A call of helper `h` through the function table, for a path a caller
     ## rarely takes: an engine inlines none of it (`Func::cold_helper`).
     pub fn cold_helper(&mut self, h: Helper, params: List[u8], results: List[u8]) -> void:
@@ -223,6 +250,23 @@ impl Code:
     ## The instruction on addresses: `narrow` on Wasm32, `wide` on Wasm64.
     pub fn addr_op(&mut self, narrow: u8, wide: u8) -> void:
         self.op(if self.f.memory64: wide else: narrow)
+
+    ## Loads the address `off` bytes past the address on the stack.
+    pub fn addr_load(&mut self, off: u32) -> void:
+        wide := self.f.memory64
+        code := if wide: op.I64_LOAD else: op.I32_LOAD
+        self.put(mem(code, u64(off), if wide: 3 else: 2, HEAP))
+
+    ## Stores the address on the stack `off` bytes past the address under it.
+    pub fn addr_store(&mut self, off: u32) -> void:
+        wide := self.f.memory64
+        code := if wide: op.I64_STORE else: op.I32_STORE
+        self.put(mem(code, u64(off), if wide: 3 else: 2, HEAP))
+
+    ## The `i32` on the stack as an address.
+    pub fn widen(&mut self) -> void:
+        if self.f.memory64:
+            self.op(op.I64_EXTEND_I32_U)
 
     ## Pushes the address of a top-level binding (`Func::address`).
     pub fn address(&mut self, at: &Address) -> void:
@@ -306,15 +350,30 @@ impl Code:
             self.get(xs[k])
             self.store_leaf(&leaves[k], 0)
 
-    ## Pushes the address of static record `bytes`, `relocs` of whose words
-    ## are static addresses themselves (`Module::static_record`).
-    pub fn record(&mut self, bytes: List[u8], align: u32, relocs: List[(u32, DataAddr)]) -> void:
+    ## The address of static record `bytes`, `relocs` of whose words are
+    ## static addresses themselves (`Module::static_record`).
+    pub fn record(
+        &mut self,
+        bytes: List[u8],
+        align: u32,
+        relocs: List[(u32, DataAddr)],
+    ) -> DataAddr:
         at := DataAddr { data: LOCAL | u32(self.unit.statics.len()), offset: 0 }
         self.unit.statics.push(
             if relocs.is_empty(): .Bytes(bytes, align) else: .Record(bytes, align, relocs)
         )
+        at
+
+    ## Pushes static address `at`.
+    pub fn static_addr(&mut self, at: DataAddr) -> void:
         self.f.data_refs.push(at)
         self.f.body.push(.Static(at))
+
+    ## Asks for `size` zero bytes of static data of their own
+    ## (`Module::static_slot`): their address.
+    pub fn static_slot(&mut self, size: u32, align: u32) -> DataAddr:
+        self.unit.statics.push(.Slot(size, align))
+        DataAddr { data: LOCAL | u32(self.unit.statics.len() - 1), offset: 0 }
 
     ## Asks for string literal `text` in the static data, and pushes its
     ## address when `pushed`. Every empty string is the one empty value.

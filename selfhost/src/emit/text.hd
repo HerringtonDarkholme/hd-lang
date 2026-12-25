@@ -17,6 +17,8 @@ use pkg.emit.emitter.Em
 use pkg.emit.op
 use pkg.emit.op.mem
 use pkg.emit.own
+use pkg.emit.cell
+use pkg.emit.facts.whole_local
 use pkg.emit.own.{PART_OPERAND, take}
 use pkg.emit.place.flat_of
 use pkg.emit.sym.Helper
@@ -139,16 +141,6 @@ fn place_words(b: &Body, i: u32) -> List[u32]?:
     p := b.decode_place(w)?
     .Some(p.words().unwrap_or([w]))
 
-## The whole local that `Read` or `Store` `i` names, `NONE` for another
-## place.
-fn whole_local(b: &Body, i: u32) -> u32:
-    let .Some(p) = b.decode_place(b.a[usize(i)]) else:
-        return NONE
-    match p.root:
-        .Local(l) =>
-            if p.proj.is_empty(): l else: NONE
-        _ => NONE
-
 ## The values given to the append helper when `left` reads the reference's
 ## place that the store of `i` writes, whose count then moves there
 ## (`Em::appended_place`): only across reads and arithmetic, since a call
@@ -168,11 +160,13 @@ fn appended_place(em: &mut Em, i: u32, left: u32, right: u32) -> Result[List[u32
         return .Err("a malformed place")
     if !between(em, left, i, store, &p.root):
         return .Ok(.None)
-    if p.proj != [Proj.Deref]:
+    bare := p.proj.is_empty()
+    if !bare && p.proj != [Proj.Deref]:
         return .Ok(.None)
     at := match p.root:
-        .Local(l) => em.local(l)?[0]
-        .Value(v) =>
+        .Local(l) if !bare => cell.local_value(em, l)?[0]
+        .Local(l) if em.is_cell(l) => cell.cell_of(em, l)?
+        .Value(v) if !bare =>
             at := em.code.local(em.code.ptr())
             em.comp(v, 0)?
             em.code.set(at)
@@ -224,11 +218,11 @@ fn between(em: &Em, read: u32, i: u32, store: u32, root: &PlaceRoot) -> bool:
                 continue
             # A move empties its place: only another local is no part of
             # this one.
-            l := whole_local(&*b, u32(s))
+            l := whole_local(&*b, s)
             same := match root:
                 .Local(x) => x == l
                 _ => false
-            if l == NONE || same:
+            if l == NONE || same || em.is_cell(l):
                 return false
         else if t == tag.RETAIN:
             # The read's own count.
@@ -261,10 +255,10 @@ fn appended_local(em: &mut Em, i: u32, left: u32) -> Result[List[u32]?, string]:
         return .Ok(.None)
     if b.tags[usize(left)] != tag.READ || b.tags[usize(store)] != tag.STORE:
         return .Ok(.None)
-    l := whole_local(&*b, left)
-    if l == NONE || whole_local(&*b, store) != l || b.b[usize(store)] != i:
+    l := whole_local(&*b, usize(left))
+    if l == NONE || whole_local(&*b, usize(store)) != l || b.b[usize(store)] != i:
         return .Ok(.None)
-    .Ok(.Some(em.local(l)?))
+    if em.is_cell(l): .Ok(.None) else: .Ok(.Some(em.local(l)?))
 
 # Bytes and slices.
 
