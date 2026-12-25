@@ -330,7 +330,7 @@ pub fn fitting(ck: &mut Ck, trait_: u32, t: u32, args: &List[u32]) -> List[u32]:
 # `trait_` that fit it.
 pub fn choices(ck: &mut Ck, trait_: u32, method: u32, fit: &List[u32], n: usize) -> string:
     of := ck.names.display_name(trait_)
-    let mut callee = ck.parts(n)[0]
+    let mut callee = ck.callee_of(n)
     while ck.src.kind(callee) == SUSPEND_EXPR || ck.src.kind(callee) == TYPE_ARGS_EXPR:
         callee = ck.parts(callee)[0]
     dot := ck.src.direct_token(callee, DOT)
@@ -339,7 +339,7 @@ pub fn choices(ck: &mut Ck, trait_: u32, method: u32, fit: &List[u32], n: usize)
     source := ck.src.text
     text := fn(lo: u32, hi: u32) -> string: source.slice(usize(lo), usize(hi))
     recv := ck.src.span(ck.parts(callee)[0])
-    whole := ck.src.span(ck.parts(n)[0])
+    whole := ck.src.span(ck.callee_of(n))
     span := ck.src.span(list)
     given := text(span.lo + 1, span.hi - 1)
     values := if given.trim() == "":
