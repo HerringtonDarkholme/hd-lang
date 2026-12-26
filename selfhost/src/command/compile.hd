@@ -10,6 +10,8 @@
 ## | `files` | the command's name | the files that its `--fix` may change |
 ## | `fixed` | the levels of a [`Check`], and texts by listed path | the reports with those texts |
 ##
+## [`pkg.command.test_jobs`] has those of `hd test`.
+##
 ## Cost: a job's bytes and its answer's, once each way.
 use pkg.diag.record.{Report, read_reports}
 use pkg.host.Launcher
@@ -38,15 +40,21 @@ pub struct Fixable:
     pub listed: string
     pub path: string
 
-fn job(kind: string) -> Writer:
+## A job of `kind`, for its fields.
+pub fn job(kind: string) -> Writer:
     let mut w = writer()
     w.str(kind)
     w
 
-fn put_text(w: &mut Writer, text: string?) -> void:
+pub fn put_text(w: &mut Writer, text: string?) -> void:
     w.u8(if text.is_some(): 1 else: 0)
     for text in text:
         w.str(text)
+
+## The `--target` and `--jobs` of a command line.
+pub fn put_settings(w: &mut Writer, target: string?, jobs: usize?) -> void:
+    put_text(w, target)
+    w.u64(u64(jobs.unwrap_or(0)))
 
 fn put_levels(w: &mut Writer, levels: List[(string, Level)]?) -> void:
     w.u8(if levels.is_some(): 1 else: 0)
@@ -62,7 +70,7 @@ fn put_levels(w: &mut Writer, levels: List[(string, Level)]?) -> void:
             )
 
 ## The answer to `w`, as `read` reads it.
-fn asked![T](w: Writer, read: fn(&mut Reader) -> T) -> Result[T, string] $ Launcher:
+pub fn asked![T](w: Writer, read: fn(&mut Reader) -> T) -> Result[T, string] $ Launcher:
     let mut r = reader($.use(Launcher).compile!(w.bytes)?)
     answer := read(&mut r)
     if r.ok() && r.at_end():
@@ -78,8 +86,7 @@ pub fn check!(check: &Check) -> Result[(u64, List[Report]), string] $ Launcher:
         w.str(*name)
     w.u8(if check.test_code: 1 else: 0)
     w.u8(if check.all: 1 else: 0)
-    put_text(&mut w, check.target)
-    w.u64(u64(check.jobs.unwrap_or(0)))
+    put_settings(&mut w, check.target, check.jobs)
     put_levels(&mut w, check.levels.clone())
     asked!(w, fn(r):
         checked := r.u64()

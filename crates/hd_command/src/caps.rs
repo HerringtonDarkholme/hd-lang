@@ -206,42 +206,6 @@ pub(crate) fn refusal(
     table: &[(String, Grant)],
     flags: &[CapFlag],
 ) -> Option<Diag> {
-    denied(wasm, contract, table, "hd.toml", flags, &|_| {
-        "the program".to_owned()
-    })
-}
-
-/// The same refusal of an integration test program or a doc test under the
-/// test grant (`cli.cap.total.test`); `file` names the test file whose
-/// case needs the capability.
-pub(crate) fn test_refusal(
-    wasm: &[u8],
-    table: &[(String, Grant)],
-    flags: &[CapFlag],
-    file: &dyn Fn(&str) -> String,
-) -> Option<Diag> {
-    let contract = match crate::host_contract(wasm) {
-        Ok(c) => c,
-        Err(e) => return Some(Diag::error(None, &e)),
-    };
-    denied(
-        wasm,
-        contract.as_ref(),
-        table,
-        "`[capabilities]` or `[dev-capabilities]` of hd.toml",
-        flags,
-        &|need| format!("the test program {}", file(need)),
-    )
-}
-
-fn denied(
-    wasm: &[u8],
-    contract: Option<&Contract>,
-    table: &[(String, Grant)],
-    table_name: &str,
-    flags: &[CapFlag],
-    who: &dyn Fn(&str) -> String,
-) -> Option<Diag> {
     let imports = match hd_run::module_imports(wasm) {
         Ok(i) => i,
         Err(e) => return Some(Diag::error(None, &format!("the built module: {e}"))),
@@ -268,7 +232,7 @@ fn denied(
     let setting = table
         .iter()
         .find(|(k, g)| k == need && *g == Grant::Deny)
-        .map(|(k, _)| format!("`{k} = false` in {table_name}"))
+        .map(|(k, _)| format!("`{k} = false` in hd.toml"))
         .or_else(|| {
             flags
                 .iter()
@@ -277,10 +241,7 @@ fn denied(
         })?;
     Some(Diag::error(
         Some(Code::DeniedCapability),
-        &format!(
-            "{} needs {need}, which {setting} denies, so it does not start",
-            who(need)
-        ),
+        &format!("the program needs {need}, which {setting} denies, so it does not start"),
     ))
 }
 

@@ -1,0 +1,620 @@
+## `hd test [FILE]` (spec/cli/command-line.md, "Test Runs"): the compiler
+## builds the test programs of what the command line names, the engines run
+## the cases that are chosen here ([`pkg.command.test_jobs`]), and this
+## judges and prints them ([`pkg.command.test_report`]), keeps the records of
+## `--affected` ([`pkg.command.test_records`]) and rewrites snapshots
+## ([`pkg.command.test_update`]).
+##
+## Cost: the build and the cases; besides them, one step for each case and
+## result, a sort of the cases, and what the records cost.
+use pkg.command.denied.denied
+use pkg.command.engine.{Engine, chosen as chosen_engine}
+use pkg.command.report.{HD_FAILURE, fail}
+use pkg.command.test_jobs.{Case, Chosen, Ended, Plan, Run, Selection, Unit}
+use pkg.command.test_jobs.{build, events, load, start}
+use pkg.command.test_records.{Records, Settings}
+use pkg.command.test_report.{Cursor, Outcome, TestReport, Verdict, base_seed, outcome, slug}
+use pkg.command.test_update.Updates
+use pkg.command.words.{Flags, Words}
+use pkg.diag.record.{Report, error}
+use pkg.hash.xxh3.Hash128
+use pkg.host.Launcher
+use std.console.eprintln
+use std.fs.{FsRead, FsWrite, stat}
+use std.host.Env
+use std.path.Path
+use std.time.Clock
+
+struct Options:
+    json: bool = false
+    ## `--affected`: only the test programs whose fingerprint is not that of
+    ## their last full pass (`cli.test.affected`).
+    affected: bool = false
+    selection: Selection
+    settings: Settings
+    ## `--shrink-fresh`: each shrink attempt runs in a new instance
+    ## (`cli.test.shrink-fresh`).
+    shrink_fresh: bool = false
+    ## `--durable`: each step runs in an instance of its own
+    ## (`cli.test.durable`).
+    durable: bool = false
+
+fn options(args: List[string]) -> Result[Options, string] $ Env + Launcher:
+    let mut words = Words::new(args)
+    let mut flags = Flags {}
+    let mut out = Options { selection: Selection {}, settings: Settings {} }
+    while true:
+        let .Some(word) = words.next() else:
+            break
+        if flags.take(
+            &mut words,
+            word,
+            &[.Format, .Package, .Engine, .Jobs, .TimeLimit, .Cap, .Target],
+        )?:
+            continue
+        match words.value(word, "--filter", "`--filter` needs a value")?:
+            .Some(pattern) =>
+                out.selection.filter = .Some(pattern)
+                continue
+            .None => ()
+        match words.value(word, "--seed", "`--seed` needs a value")?:
+            .Some(value) =>
+                out.settings.seed = .Some(seed(value)?)
+                continue
+            .None => ()
+        match word:
+            # The test programs stay checked, and only the pipeline is
+            # another (`cli.profile.test.release`).
+            "--release" => out.selection.release = true
+            "--update" => out.settings.update = true
+            "--shrink-fresh" => out.shrink_fresh = true
+            "--durable" => out.durable = true
+            "--affected" => out.affected = true
+            _ if word.starts_with("-") => return .Err("`hd test` has no option `$word`")
+            _ if out.selection.file.is_some() => return .Err("`hd test` takes at most one FILE")
+            _ => out.selection.file = .Some(word)
+    out.selection.engine = chosen_engine(flags.engine)?.engine
+    # `cli.test.durable.engine`: the instances of steps are Wasmtime's.
+    if out.durable && out.selection.engine != .Wasmtime:
+        return .Err("a durable run runs on wasmtime; add `--engine wasmtime`")
+    out.json = flags.json
+    out.selection.packages = flags.packages
+    out.selection.jobs = flags.jobs
+    out.selection.target = flags.target
+    out.settings.release = out.selection.release
+    out.settings.time_limit = flags.time_limit
+    out.settings.caps = flags.caps
+    .Ok(out)
+
+## `cli.test.seed.flag`.
+fn seed(value: string) -> Result[i64, string]:
+    match value.parse::[i64]():
+        .Ok(n) if n >= 0 => .Ok(n)
+        _ => .Err("`--seed $value`: N is a whole number")
+
+pub fn run!(args: List[string]) -> u8 $ Clock + Console + Env + FsRead + FsWrite + Launcher:
+    options := match options(args):
+        .Ok(options) => options
+        .Err(why) => return fail(why)
+    let mut report = TestReport::new(options.json)
+    units := match units!(&options.selection):
+        .Ok(units) => units
+        .Err(why) => return report.reporter.fail(why)
+    let unit: u32 = 0
+    while usize(unit) < units.len():
+        match test_unit!(unit, &options, &mut report):
+            .Ok(()) => ()
+            .Err(status) => return status
+        unit += 1
+    report.finish()
+
+## The packages that the command line names.
+fn units!(selection: &Selection) -> Result[List[Unit], string] $ FsRead + Launcher:
+    for file in selection.file:
+        if !selection.packages.is_empty():
+            return .Err("`hd test` takes a FILE or `-p NAME`, not both")
+        path := Path(file)
+        if stat!(path).ok().and_then(fn(e): e).is_some_and(fn(e): e.kind == .Directory):
+            return .Err(
+                "`$file` is a directory, not a FILE; select a package member with `-p NAME`",
+            )
+        if path.extension() != .Some("hd"):
+            return .Err("`$file` is not an .hd file")
+    load!(selection)?
+        .ok_or(
+            "outside any package, `hd test` needs a FILE; pass one, or create a package with `hd new`",
+        )
+
+## Builds the tests of one package, and prints the results of the chosen
+## cases; or ends the command with a status.
+fn test_unit!(
+    unit: u32,
+    options: &Options,
+    report: &mut TestReport,
+) -> Result[void, u8] $ Clock + Console + Env + FsRead + FsWrite + Launcher:
+    let (reports, built) = match build!(unit):
+        .Ok(built) => built
+        .Err(why) => return .Err(report.reporter.fail(why))
+    _ := report.reporter.reports(&reports)
+    let .Some(plan) = built else:
+        return .Err(report.reporter.finish(HD_FAILURE))
+    if plan.cases.is_empty():
+        for file in options.selection.file:
+            # `cli.test.file-empty`, `cli.test.filter.none`.
+            return .Err(
+                report.reporter.fail(
+                    match options.selection.filter:
+                        .Some(pattern) =>
+                            "no test case of `$file` has a name that contains `$pattern`"
+                        .None => "`$file` registers no test case"
+                )
+            )
+    let mut tested = Tested::new(plan.records.len())
+    # `cli.test.affected.where`: a FILE outside any package has no build
+    # directory, so it records nothing, and all of it runs.
+    if plan.single_file:
+        return run_cases!(unit, options, &plan, in_order(&plan, &tested), &mut tested, report)
+    let mut records = Records::new(plan.root)
+    # `cli.test.affected.record`: only a run without a filter runs every
+    # case, so another needs no fingerprint except to skip programs.
+    filtered := options.selection.filter.is_some()
+    let mut prints: List[Hash128] = []
+    if !filtered || options.affected:
+        prints = records.fingerprints!(&plan, &options.settings)
+    if options.affected:
+        for i in 0..prints.len():
+            tested.fresh[i] = records.passed!(plan.records[i].id, prints[i])
+    order := in_order(&plan, &tested)
+    let mut selected: List[bool] = [for _ in &plan.records => false]
+    for case in &plan.cases:
+        selected[case.record] = true
+    for i in 0..selected.len():
+        if selected[i] && tested.fresh[i]:
+            report.skipped += 1
+    ran := run_cases!(unit, options, &plan, order, &mut tested, report)
+    # `cli.test.affected.failed`: also when the run stopped early.
+    for i in 0..selected.len():
+        if tested.failed[i]:
+            match records.forget!(plan.records[i].id):
+                .Ok(()) => ()
+                .Err(why) => return .Err(report.reporter.fail(why))
+    ran?
+    # An ignored case has its outcome from its source alone; a case that
+    # cannot run yet did not run.
+    if !filtered:
+        for i in 0..prints.len():
+            if selected[i] && !tested.fresh[i] && !tested.failed[i] && !tested.unrun[i]:
+                records.record!(plan.records[i].id, prints[i])
+    .Ok(())
+
+## What a run says of each test program.
+struct Tested:
+    ## `--affected` skips it.
+    fresh: List[bool]
+    ## One of its cases failed.
+    failed: List[bool]
+    ## One of its cases cannot run.
+    unrun: List[bool]
+
+impl Tested:
+    fn new(count: usize) -> Tested:
+        none := [for _ in 0..count => false]
+        Tested { fresh: none.clone(), failed: none.clone(), unrun: none }
+
+## The cases to run, in the order of their report: by file, then line, then
+## registration (`cli.test.report.order`).
+fn in_order(plan: &Plan, tested: &Tested) -> List[usize]:
+    let mut order = [for i in 0..plan.cases.len() if !tested.fresh[plan.cases[i].record] => i]
+    order.sort_by_key(fn(i): (plan.cases[*i].file, plan.cases[*i].line, *i))
+    order
+
+## The outcome of a case that is known without running it.
+fn known(case: &Case) -> Verdict?:
+    match &case.fixed:
+        .Some(.Passed) => return .Some(.Passed)
+        .Some(.Failed(why)) => return .Some(.Failed(why))
+        .None => ()
+    match (case.unsupported, case.ignore):
+        (.Some(what), _) => .Some(.Unsupported(what))
+        (_, .Some(reason)) => .Some(.Ignored(reason))
+        _ =>
+            if case.exports.is_some():
+                .None
+            else:
+                .Some(.Unsupported("a case without a checked body"))
+
+## The refusal of the first program with a denied need, before any case runs
+## (`cli.cap.total.test`).
+fn refused(plan: &Plan, chosen: &List[Chosen], options: &Options) -> Report?:
+    let mut runs = [for _ in &plan.programs => false]
+    for one in chosen:
+        runs[plan.cases[one.case].program] = true
+    for i in 0..runs.len():
+        program := &plan.programs[i]
+        if !runs[i]:
+            continue
+        for why in program.fault:
+            return .Some(error(why))
+        for found in denied(
+            &program.needs,
+            &plan.grants,
+            "`[capabilities]` or `[dev-capabilities]` of hd.toml",
+            &options.settings.caps,
+        ):
+            let file = program.name
+            for (need, of) in &program.rows:
+                if need == found.need:
+                    file = of
+                    break
+            return .Some(found.report("the test program $file"))
+    .None
+
+## The cases of a run in the order of their report, and the outcomes that
+## wait for those before them (`cli.test.report.stream`).
+struct Results:
+    ## Their places in the plan.
+    order: List[usize]
+    ## The base seed of each.
+    seeds: List[i64?]
+    cursor: Cursor[Outcome]
+
+impl Results:
+    ## Prints what can be printed now.
+    fn print(
+        &mut self,
+        plan: &Plan,
+        tested: &mut Tested,
+        report: &mut TestReport,
+    ) -> void $ Console:
+        while true:
+            let .Some((at, row, outcome)) = self.cursor.next() else:
+                break
+            case := &plan.cases[self.order[at]]
+            match &outcome.verdict:
+                .Failed(_) => tested.failed[case.record] = true
+                .Panicked(_, _, _, _) => tested.failed[case.record] = true
+                .Unsupported(_) => tested.unrun[case.record] = true
+                _ => ()
+            report.release(case, row, self.seeds[at], outcome)
+
+    ## Takes the outcome of a finished case, which is at `at`, or of its row.
+    ## Each row of an `it_each` case is a case of its own, which its first
+    ## result lists (`std-testing.it-each`), and `filter` chooses among them
+    ## too (`cli.test.filter`).
+    fn finish(
+        &mut self,
+        at: usize,
+        name: string,
+        ended: &Ended,
+        outcome: Outcome,
+        filter: string?,
+    ) -> void:
+        let .Some((row, rows)) = ended.row else:
+            self.cursor.rows(at, [0])
+            self.cursor.finish(at, 0, outcome)
+            return
+        selected := fn(row: u32) -> bool:
+            filter.is_none_or(fn(pattern): "$name[$row]".contains(pattern))
+        if row == 0:
+            self.cursor.rows(at, [for row in 0..rows if selected(row) => row])
+        if row < rows && selected(row):
+            self.cursor.finish(at, row, outcome)
+
+## Runs the cases of `order` and prints the outcome of every one.
+fn run_cases!(
+    unit: u32,
+    options: &Options,
+    plan: &Plan,
+    order: List[usize],
+    tested: &mut Tested,
+    report: &mut TestReport,
+) -> Result[void, u8] $ Console + FsRead + FsWrite + Launcher:
+    seeds := order.map(fn(i): base_seed(&plan.cases[*i], options.settings.seed))
+    let mut results = Results { cursor: Cursor::new(order.len()), order, seeds }
+    let mut chosen: List[Chosen] = []
+    # The place in `order` of each chosen case.
+    let mut places: List[usize] = []
+    for at in 0..results.order.len():
+        case := &plan.cases[results.order[at]]
+        match known(case):
+            .Some(verdict) =>
+                results.cursor.rows(at, [0])
+                results.cursor.finish(at, 0, Outcome { verdict })
+            .None =>
+                chosen.push(
+                    Chosen {
+                        case: results.order[at],
+                        seed: results.seeds[at],
+                        slug: slug(case.name),
+                    },
+                )
+                places.push(at)
+    for refusal in refused(plan, &chosen, options):
+        return .Err(report.reporter.stop(&[refusal]))
+    results.print(plan, tested, report)
+    if chosen.is_empty():
+        return .Ok(())
+    run := Run {
+        unit,
+        update: options.settings.update,
+        shrink_fresh: options.shrink_fresh,
+        durable: options.durable,
+        time_limit: options.settings.time_limit,
+        caps: options.settings.caps.clone(),
+    }
+    match start!(&run, &plan.cases, &chosen):
+        .Ok(()) => ()
+        .Err(why) => return .Err(report.reporter.fail(why))
+    let mut updates = Updates::new()
+    let failure: string? = .None
+    let running = true
+    while running:
+        happened := match events!():
+            .Ok(happened) => happened
+            .Err(why) => return .Err(report.reporter.fail(failure.unwrap_or(why)))
+        for event in happened:
+            match event:
+                .End => running = false
+                .Reports(reports) => _ := report.reporter.reports(&reports)
+                .Stopped => return .Err(report.reporter.finish(HD_FAILURE))
+                .Failed(why) => failure = failure.or(.Some(why))
+                .Ended(ended) =>
+                    at := places[ended.case]
+                    case := &plan.cases[results.order[at]]
+                    let mut outcome = outcome(case, &ended)
+                    match updates.record(&ended.snapshots, &ended.origin):
+                        .Ok(.Some(why)) if outcome.verdict == .Passed =>
+                            outcome.verdict = .Failed(why)
+                        .Ok(_) => ()
+                        .Err(why) => failure = failure.or(.Some(why))
+                    results.finish(at, case.name, &ended, outcome, options.selection.filter)
+        results.print(plan, tested, report)
+    for why in failure:
+        return .Err(report.reporter.fail(why))
+    # `cli.test.snapshot.update`: the literals that the snapshots want.
+    done := match updates.apply!():
+        .Ok(done) => done
+        .Err(why) => return .Err(report.reporter.fail(why))
+    for note in done.notes:
+        eprintln(note)
+    # A run that passed at a snapshot that stayed as it was is a failure.
+    for (why, runs) in done.unwritten:
+        eprintln("error: $why")
+        report.passed = report.passed.saturating_sub(runs)
+        report.failed += runs
+    .Ok(())
+
+tests:
+    use pkg.command.machine.FakeLauncher
+    use pkg.diag.record.write_reports
+    use pkg.types.wire.{Writer, reader, writer}
+    use std.console.MemoryConsole
+    use std.fs.{MemoryFs, create_dir_all, write_text}
+    use std.host.ScriptedEnv
+    use std.testing.it_each
+    use std.time.{ManualClock, Timestamp}
+
+    ## Writes `texts`, each an option.
+    fn put(w: &mut Writer, texts: List[string?]) -> void:
+        for text in texts:
+            w.u8(if text.is_some(): 1 else: 0)
+            for text in text:
+                w.str(text)
+
+    fn put_case(
+        w: &mut Writer,
+        case: (u32, string, string, string),
+        line: u32,
+        ignore: string? = .None,
+    ) -> void:
+        let (program, file, name, kind) = case
+        w.u32(program)
+        for text in [file, name, kind]:
+            w.str(text)
+        w.u32(line)
+        put(w, [ignore, .None, .None])
+        # It runs, and has no fixed outcome.
+        w.u8(1)
+        w.u32(0)
+        w.u32(0)
+        w.u8(0)
+        w.str("")
+        w.u32(program)
+        w.u8(0)
+
+    ## The tests of `/w`: three unit tests and an integration test that needs
+    ## `Http`, which hd.toml denies when `denied`. `only` leaves the table.
+    fn put_plan(w: &mut Writer, denied: bool, only: bool) -> void:
+        w.str("/w")
+        w.u8(0)
+        w.len(1)
+        w.str("Http")
+        w.u8(if denied: 0 else: 1)
+        w.len(1)
+        w.str("src/a.hd")
+        w.hash(Hash128 { lo: 1, hi: 2 })
+        w.len(2)
+        w.str("")
+        w.u8(0)
+        for _ in 0..3:
+            w.len(0)
+        w.str("tests/t.hd")
+        w.u8(0)
+        w.len(1)
+        w.str("Http")
+        w.len(0)
+        w.len(1)
+        w.str("Http")
+        w.str("tests/joined.hd")
+        w.len(if only: 1 else: 4)
+        if !only:
+            put_case(w, (1, "tests/t.hd", "posts", "it"), 1)
+            put_case(w, (0, "src/b.hd", "adds", "it"), 1)
+        put_case(w, (0, "src/a.hd", "rows", "it_each"), 9)
+        if !only:
+            put_case(w, (0, "src/a.hd", "waits", "it"), 2, .Some("later"))
+        w.len(2)
+        for id in ["lib", "t"]:
+            w.str(id)
+            w.len(0)
+            w.u8(0)
+            w.hash(Hash128 { lo: 3, hi: 4 })
+
+    ## A finished case that wrote `failed`, or passed.
+    fn put_ended(w: &mut Writer, case: u32, row: (u32, u32)?, failed: string?) -> void:
+        w.u8(1)
+        w.u32(case)
+        w.u8(if row.is_some(): 1 else: 0)
+        for (row, rows) in row:
+            w.u32(row)
+            w.u32(rows)
+        w.u64(if failed.is_some(): 1 else: 0)
+        w.u8(0)
+        w.str(failed.unwrap_or(""))
+        put(w, [.None, .None, .None, .None, .None, .None])
+        w.u8(0)
+        w.len(0)
+        w.len(0)
+
+    ## What a command did: its status, output and the jobs it asked for.
+    struct Did:
+        status: u8
+        out: string
+        err: string
+        jobs: string
+
+    ## Runs `hd test line` in a package whose cases end in another order than
+    ## that of the report. `adds` passes if `ok`.
+    fn ran!(line: string, disk: *mut MemoryFs, ok: bool = false, denied: bool = false) -> Did:
+        console := MemoryConsole::new()
+        let jobs: *mut List[string] = box([])
+        # How many cases the run was given.
+        let chosen: *mut List[usize] = box([])
+        only := line.contains("--filter")
+        compiler := fn(bytes: List[u8]) -> Result[List[u8], string]:
+            let mut r = reader(bytes)
+            let mut w = writer()
+            kind := r.str()
+            jobs.push(kind)
+            match kind:
+                "tests" =>
+                    w.u8(1)
+                    w.len(1)
+                    put(&mut w, [.None, .None])
+                "test build" =>
+                    write_reports(&mut w, &[])
+                    w.u8(1)
+                    put_plan(&mut w, denied, only)
+                "test run" =>
+                    _ := r.u32()
+                    for _ in 0..4:
+                        _ := r.u8()
+                    _ := r.count()
+                    chosen.push(r.count())
+                "tested" =>
+                    if only:
+                        for row in [2, 0, 1]:
+                            put_ended(&mut w, 0, .Some((row, 3)), .None)
+                    else:
+                        # The last case ends first.
+                        if jobs.len() == 4:
+                            if chosen[0] == 3:
+                                put_ended(&mut w, 2, .None, .None)
+                            put_ended(&mut w, 1, .None, if ok: .None else: .Some("no"))
+                            return .Ok(w.bytes)
+                        put_ended(&mut w, 0, .Some((0, 1)), .None)
+                    w.u8(0)
+                _ => ()
+            .Ok(w.bytes)
+        let words: List[string] = line.split(" ").filter(fn(word): word != "").collect()
+        $.with(
+            Clock=ManualClock::new(Timestamp::from_unix_milliseconds(100_000)),
+            Console=console,
+            Env=ScriptedEnv::new({ "USER": "a" }),
+            FsRead=disk,
+            FsWrite=disk,
+            Launcher=box(FakeLauncher { compiled: compiler }),
+        ):
+            status := run!(words)
+            Did {
+                status,
+                out: console.output().join(""),
+                err: console.error_output().join(""),
+                jobs: jobs.join(" "),
+            }
+
+    fn package!() -> *mut MemoryFs:
+        disk := MemoryFs::new()
+        $.with(FsWrite=disk):
+            create_dir_all!(Path("/w/src")).unwrap()
+            write_text!(Path("/w/src/a.hd"), "\n").unwrap()
+        disk
+
+    it_each("a wrong command line runs nothing", [
+        ("--filter", "`--filter` needs a value"),
+        ("--seed", "`--seed` needs a value"),
+        ("--seed=-1", "`--seed -1`: N is a whole number"),
+        ("--seed x", "`--seed x`: N is a whole number"),
+        ("--fast", "`hd test` has no option `--fast`"),
+        ("a.hd b.hd", "`hd test` takes at most one FILE"),
+        ("--durable --engine node", "a durable run runs on wasmtime; add `--engine wasmtime`"),
+        ("a.hd -p x", "`hd test` takes a FILE or `-p NAME`, not both"),
+        ("/w/src", "`/w/src` is a directory, not a FILE; select a package member with `-p NAME`"),
+        ("a.txt", "`a.txt` is not an .hd file"),
+    ], body=fn!(row: (string, string)):
+        did := ran!(row._0, package!())
+        assert_equal((did.status, did.jobs), (101, ""))
+        assert_equal(did.err, "error: ${row._1}\n")
+    )
+
+    it("results are printed by file, line and row"):
+        did := ran!("", package!())
+        assert_equal(
+            did.out,
+            """IGNORED src/a.hd:2: waits (later)
+FAIL src/b.hd:1: adds
+    no
+    repro: hd test src/b.hd --filter "adds"
+test result: FAILED. 2 passed; 1 failed; 1 ignored
+""",
+        )
+        assert_equal((did.status, did.err), (1, ""))
+        assert_equal(did.jobs, "tests test build test run tested tested")
+
+    it("a filter chooses among the rows of a table"):
+        did := ran!("--filter rows[1] --format json", package!())
+        assert_equal(
+            did.out,
+            """{"kind":"test","name":"rows[1]","outcome":"passed","message":""}
+{"kind":"summary","errors":0,"warnings":0,"passed":1,"failed":0,"ignored":0,"status":0}
+""",
+        )
+        assert_equal(
+            ran!("--filter row", package!()).out,
+            "test result: ok. 3 passed; 0 failed; 0 ignored\n",
+        )
+
+    it("no case runs when a program needs what is denied"):
+        did := ran!("", package!(), denied=true)
+        assert_equal((did.status, did.jobs, did.out), (101, "tests test build", ""))
+        assert(did.err.contains("the test program tests/joined.hd"), did.err)
+        assert_equal(ran!("--filter rows", package!(), denied=true).status, 0)
+
+    it("an affected run skips the programs that passed"):
+        disk := package!()
+        ended := fn(did: Did): did.out.split("test result: ").last().unwrap_or("").trim_end()
+        assert_equal(ended(ran!("--affected", disk)), "FAILED. 2 passed; 1 failed; 1 ignored")
+        # The unit tests failed, and the integration test passed.
+        assert_equal(
+            ended(ran!("--affected", disk, ok=true)),
+            "ok. 2 passed; 0 failed; 1 ignored; 1 program skipped",
+        )
+        did := ran!("--affected", disk, ok=true)
+        assert_equal(ended(did), "ok. 0 passed; 0 failed; 0 ignored; 2 programs skipped")
+        assert_equal(did.jobs, "tests test build")
+        # A full run that fails forgets them.
+        _ := ran!("", disk)
+        assert_equal(
+            ended(ran!("--affected", disk)),
+            "FAILED. 1 passed; 1 failed; 1 ignored; 1 program skipped",
+        )

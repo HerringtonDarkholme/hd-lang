@@ -14,7 +14,7 @@ use hd_project::SourceSet as _;
 
 use crate::check_cmd::{self, Options};
 use crate::linter::{Level, Linter};
-use crate::{disk, stdlib};
+use crate::{disk, stdlib, test_cmd};
 
 /// The answer to `job`, or why it has none.
 pub(crate) fn answer(job: &[u8]) -> Result<Vec<u8>, String> {
@@ -27,6 +27,11 @@ pub(crate) fn answer(job: &[u8]) -> Result<Vec<u8>, String> {
         "check" => check(&mut r),
         "files" => files(&mut r),
         "fixed" => fixed(&mut r),
+        "tests" => test_cmd::load(&mut r),
+        "test build" => test_cmd::build(&mut r),
+        "test run" => test_cmd::run(&mut r),
+        "tested" => test_cmd::tested(&mut r),
+        "test source" => test_cmd::source(&mut r),
         kind => Err(format!("the compiler has no job `{kind}`")),
     };
     // A std that cannot be read fails the command, whatever it found.
@@ -40,7 +45,7 @@ pub(crate) fn answer(job: &[u8]) -> Result<Vec<u8>, String> {
 
 /// The program and this side are of one build, so a job that does not read
 /// whole is a bug of `hd`.
-fn whole(r: &Reader<'_>) -> Result<(), String> {
+pub(crate) fn whole(r: &Reader<'_>) -> Result<(), String> {
     if r.ok() && r.at_end() {
         return Ok(());
     }
@@ -51,16 +56,10 @@ fn check(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let file = text(r).map(Into::into);
     let packages = (0..r.count()).map(|_| r.str().to_owned()).collect();
     let (tests, all) = (r.u8() == 1, r.u8() == 1);
-    let target = text(r);
-    let jobs = r.u64();
+    let settings = settings(r);
     let levels = levels(r)?;
     whole(r)?;
-    if let Some(target) = target {
-        crate::set_target(crate::parse_target(target)?);
-    }
-    if jobs > 0 {
-        crate::set_jobs(usize::try_from(jobs).unwrap_or(usize::MAX));
-    }
+    settings.set()?;
     let (diags, checked) = check_cmd::checked(&Options {
         file,
         packages,
@@ -72,6 +71,31 @@ fn check(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     out.u64(checked as u64);
     out.bytes.extend(encode(&diags));
     Ok(out.bytes)
+}
+
+/// The `--target` and `--jobs` of a command line.
+pub(crate) struct Settings<'a> {
+    target: Option<&'a str>,
+    jobs: u64,
+}
+
+pub(crate) fn settings<'a>(r: &mut Reader<'a>) -> Settings<'a> {
+    Settings {
+        target: text(r),
+        jobs: r.u64(),
+    }
+}
+
+impl Settings<'_> {
+    pub(crate) fn set(&self) -> Result<(), String> {
+        if let Some(target) = self.target {
+            crate::set_target(crate::parse_target(target)?);
+        }
+        if self.jobs > 0 {
+            crate::set_jobs(usize::try_from(self.jobs).unwrap_or(usize::MAX));
+        }
+        Ok(())
+    }
 }
 
 fn text<'a>(r: &mut Reader<'a>) -> Option<&'a str> {

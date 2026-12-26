@@ -193,8 +193,6 @@ fn a_test_run_and_its_executables_build_for_its_engine() {
     );
     let file = path(&dir, "tests/seed.hd");
     check(&[Output::Named, Output::Child], &|flags| {
-        let mut words = args(flags);
-        words.push(file.clone().into());
-        let _ = crate::test_cmd::command(&words);
+        crate::test_cmd::build_and_run(&file, flags);
     });
 }

@@ -21,7 +21,7 @@ use hd_driver::{EngineTarget, OptLevel};
 use hd_run::journal::End;
 use hd_run::{HostSetup, Limits, RunEnd};
 
-pub(crate) use crate::node::{CaseRun, HostCase, PanicInfo, Snapshot};
+pub(crate) use crate::node::{CaseRun, HostCase, Snapshot};
 
 #[cfg_attr(not(feature = "wasmtime"), path = "engine/no_wasmtime.rs")]
 mod wasmtime;

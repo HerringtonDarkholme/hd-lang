@@ -56,7 +56,6 @@ mod jobs_tests {
 mod process_job;
 mod repl;
 mod report;
-mod snapshot_update;
 mod test_cmd;
 mod wat;
 mod work;
@@ -234,7 +233,6 @@ fn dispatch_command() -> ExitCode {
             println!("hd {}", disk::TOOLCHAIN);
             ExitCode::SUCCESS
         }
-        ("test", rest) => test_cmd::command(rest),
         ("--repl", rest) => repl_script_command(rest),
         ("install", rest) => install_cmd::install(rest),
         ("uninstall", rest) => install_cmd::uninstall(rest),
@@ -319,7 +317,7 @@ fn repl_script_command(args: &[OsString]) -> ExitCode {
 /// Follow command dispatch: a FILE after a command is not a program run.
 fn compiles(command: &str, arguments: &[OsString]) -> bool {
     match command {
-        "run" | "build" | "test" | "doc" | "lsp" | "--repl" => true,
+        "run" | "build" | "doc" | "lsp" | "--repl" => true,
         "install" => !arguments.iter().any(|a| a == "--list"),
         "uninstall" | "--installed" => false,
         "--version" | "cache" => false,
@@ -2754,23 +2752,11 @@ mod limit_tests {
 
     #[test]
     fn compiling_follows_dispatch_not_incidental_source_arguments() {
-        for command in ["run", "build", "test"] {
+        for command in ["run", "build"] {
             assert!(compiles(command, &args(&[command])));
         }
-        for command in [
-            "check",
-            "lint",
-            "help",
-            "--help",
-            "--version",
-            "new",
-            "clean",
-            "add",
-            "update",
-            "remove",
-            "fetch",
-            "fmt",
-        ] {
+        // The program hd has its own commands (`launcher::PORTED`).
+        for command in ["--version", "cache", "uninstall"] {
             assert!(!compiles(command, &args(&[command, "main.hd"])));
         }
         assert!(compiles("--release", &args(&["--release", "main.hd"])));

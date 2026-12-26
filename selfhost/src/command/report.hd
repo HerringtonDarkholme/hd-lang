@@ -56,8 +56,11 @@ impl Reporter:
 
     ## The end of the command: the JSON summary, then `status`.
     pub fn finish(&self, status: u8) -> u8 $ Console:
+        self.finish_tests(status, Tests { passed: 0, failed: 0, ignored: 0 })
+
+    ## `finish`, with the counts of `hd test`.
+    pub fn finish_tests(&self, status: u8, counts: Tests) -> u8 $ Console:
         if self.json:
-            counts := Tests { passed: 0, failed: 0, ignored: 0 }
             self.write(
                 summary_line(
                     &Summary {

@@ -290,7 +290,7 @@ as chunks (4 cores).
 
 - The `hd.runtime` section lists each case's export, name, kind (`it`,
   `it_each`, `it_prop`, doc test), file and line. The
-  test plan (`hd_run::tests_model::TestPlan`) lists the cases in content
+  test plan (`Plan` of `selfhost/src/command/test_jobs.hd`) lists the cases in content
   order, after `--filter`.
 - **`it_each`** rows are evaluated at run time
   ([`std-testing.it-each.rows-at-run`](../../spec/std/testing.md#r-std-testing.it-each.rows-at-run)).
@@ -410,6 +410,8 @@ without a `timeout` has no deadline unless `--time-limit` sets one; with
 both, the earlier wins.
 
 ### 19.5 Reports
+
+`selfhost/src/command/test_report.hd` judges and prints the results.
 
 - **Quiet passes.** Passing cases print nothing; a summary line ends the
   run. `--format json` writes one record per case.
