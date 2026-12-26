@@ -635,24 +635,3 @@ pub const PRELUDE: &[(&str, &[&str])] = &[
     (TASK_MODULE, &["Suspend"]),
     ("std.ops", &["Copy", "Clone"]),
 ];
-
-/// Whether `module` is a runtime module, `std.rt` or one under it
-/// (`module.rt.std-only`).
-#[must_use]
-pub(crate) fn runtime_module(module: &str) -> bool {
-    module
-        .strip_prefix(RUNTIME_MODULE)
-        .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
-}
-
-/// The prelude rows `module` sees: `std.core` and runtime modules see
-/// only `std.core`'s names (`module.core.prelude`,
-/// `module.rt.core-prelude`); every other module sees them all.
-#[must_use]
-pub fn prelude_rows(module: &str) -> &'static [(&'static str, &'static [&'static str])] {
-    if module == CORE_MODULE || runtime_module(module) {
-        &PRELUDE[..1]
-    } else {
-        PRELUDE
-    }
-}

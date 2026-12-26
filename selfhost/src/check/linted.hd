@@ -1,0 +1,194 @@
+## What the linter finds in a checked module ([`findings`]). The checker
+## recorded its facts (`pkg.check.noted`), and the unit that it was checked in
+## answers for its declarations ([`Declared`]).
+##
+## Cost: the walk of the module (`pkg.lint.walk`); one lookup for each name that
+## a rule asks about; and, for a unit with a derivation block of one of its types,
+## one pass over its implementations.
+use std.collections.Set
+use pkg.lint.facts.{
+    DeclItem,
+    Decls,
+    Derived,
+    ItemKind,
+    Mark,
+    Module as Linted,
+    SourceFacts,
+    WrittenUse,
+}
+use pkg.lint.finding.Finding
+use pkg.resolve.item.{DERIVED, Item}
+use pkg.resolve.scope.{ITEM, ModuleScope}
+use pkg.resolve.state.Unit
+use pkg.resolve.world.ModIn
+use pkg.types.intern.{HIDDEN, MODULE, NONE, PACKAGE}
+
+## The linter, which a program that has none leaves out.
+pub type Linter = fn(&Linted) -> List[Finding]
+
+## What `lint` finds in the module `m`, checked in `u`, whose scope is `scope`,
+## whose derivation blocks are `blocks` and of which the check noted `facts`.
+pub fn findings(
+    lint: Linter,
+    m: &ModIn,
+    u: *mut Unit,
+    scope: *ModuleScope,
+    blocks: &List[usize],
+    facts: &SourceFacts,
+) -> List[Finding]:
+    decls := box(Declared { u, scope, blocks: blocks.iter().copied().collect() })
+    lint(
+        &Linted {
+            src: m.src,
+            facts: .Some(box(facts.clone())),
+            decls: .Some(decls),
+            main_site: m.main.clone(),
+        },
+    )
+
+struct Declared:
+    u: *mut Unit
+    scope: *ModuleScope
+    blocks: Set[usize]
+
+impl Declared:
+    fn item(&self, def: u32) -> (*Item)?:
+        let mut u = self.u
+        u.item(def)
+
+    # The type or the trait whose member the method `it` is.
+    fn owner(&self, it: *Item) -> u32?:
+        let .Method(owner, _, _, _) = &it.data else:
+            return .None
+        match self.item(owner).map(fn(of): of.data.clone()):
+            .Some(.Impl(data)) =>
+                self.u.names.pool.adt(data.self_ty).map(fn(t): t._0)
+            _ => .Some(owner)
+
+impl Decls for Declared:
+    fn names_clone(&self, name: string) -> bool:
+        self.item_named(name).is_some_and(fn(it): it.def == self.u.names.known.clone)
+
+    fn derivation_block(&self, node: usize) -> bool:
+        self.blocks.contains(&node)
+
+    fn item_named(&self, name: string) -> DeclItem?:
+        bound := self.scope.lookup(name)?
+        if bound.kind != ITEM:
+            return .None
+        def := bound.value
+        kind := match &self.item(def)?.data:
+            .Struct(_, _) => ItemKind.Struct
+            .Enum(_, _, _) => .Enum
+            .Trait(_) => .Trait
+            _ => .Other
+        .Some(DeclItem { def, kind, package: self.u.names.package_node(def) })
+
+    fn derived(&self, targets: &List[u32]) -> List[Derived]:
+        let mut u = self.u
+        let .Some(held) = u.impls_in(u.r.home) else:
+            return []
+        if held.derived.is_none():
+            let mut by_target: Map[u32, List[u32]] = {}
+            for it in &held.impls:
+                u.work += 1
+                match &it.data:
+                    .Impl(data) if data.kind == DERIVED =>
+                        for (target, _) in u.names.pool.adt(data.self_ty):
+                            by_target.get_or_insert(target, []).push(data.trait_def)
+                    _ => pass
+            held.derived = .Some(by_target)
+        let mut out: List[Derived] = []
+        for target in targets:
+            u.work += 1
+            let .Some(by_target) = &held.derived else:
+                break
+            let .Some(traits) = by_target.get(target) else:
+                continue
+            for trait_ in traits:
+                out.push(
+                    Derived {
+                        target: *target,
+                        trait_: *trait_,
+                        package: u.names.package_node(*trait_),
+                        name: u.names.display_name(*trait_),
+                    },
+                )
+        out
+
+    fn deprecation(&self, used: &WrittenUse) -> Mark?:
+        let mut u = self.u
+        member := [for name in &used.member => u.names.sym(*name)]
+        mark := u.deprecated(used.def, &member)?
+        if member.is_empty():
+            # The bodies that an item holds are below it.
+            let at = used.owner
+            while at != NONE:
+                if at == used.def:
+                    return .None
+                if u.names.paths.kind(at) != HIDDEN:
+                    break
+                at = u.names.paths.parent(at)
+        names := u.names
+        .Some(Mark { message: mark.message.map(fn(m): names.text(m)) })
+
+    fn used_name(&self, def: u32) -> string:
+        names := self.u.names
+        name := names.display_name(def)
+        for it in self.item(def):
+            for owner in self.owner(it):
+                return "${names.display_name(owner)}.$name"
+        name
+
+    fn is_module(&self, def: u32) -> bool:
+        [MODULE, PACKAGE].contains(&self.u.names.paths.kind(def))
+
+tests:
+    use pkg.check.alone.found_after
+    use pkg.lint.run.analyze
+
+    fn messages(others: List[(string, string)], source: string) -> List[string]:
+        [for f in found_after(others, source, fn(m): analyze(m)) =>
+        "${f.code}: ${f.message}"]
+
+    fn old() -> string:
+        [
+            "pub fn new() -> i32: 1",
+            "",
+            "@deprecated(\"use new\")",
+            "pub fn old() -> i32: old()",
+            "",
+            "pub struct Tool:",
+            "    pub n: i32",
+            "    @deprecated",
+            "    pub size: i32 = 1",
+            "",
+            "impl Tool:",
+            "    @deprecated",
+            "    pub fn label(&self) -> i32: self.n",
+            "",
+            "@deprecated",
+            "pub struct Mode:",
+            "    pub n: i32",
+            "",
+        ].join("\n")
+
+    it("answers for the marks that uses name, in headers and bodies"):
+        source := "use pkg.lib.{Mode, Tool, old}\n\nfn f(t: Tool, m: Mode) -> i32:\n    old() + t.label() + t.size + m.n\n"
+        assert_equal(
+            messages([("app.lib", old())], source),
+            [
+                "deprecated: `Mode` is deprecated",
+                "deprecated: `old` is deprecated: use new",
+                "deprecated: `Tool.label` is deprecated",
+                "deprecated: `Tool.size` is deprecated",
+            ],
+        )
+
+    it("has nothing to say of a use inside the marked item"):
+        assert_equal(messages([], old()), [])
+
+    it("names a deprecated module by its path"):
+        lib := "@deprecated(\"gone\")\n\npub fn new() -> i32: 1\n"
+        found := messages([("app.lib", lib)], "use pkg.lib\n\nfn f() -> i32: lib.new()\n")
+        assert_equal(found, ["deprecated: `lib` is deprecated: gone"])

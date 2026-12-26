@@ -15,6 +15,8 @@
 ##   and that no check finds (`pkg.check.coherence.apart`).
 ## - `graph start` and `graph told`: the loop of the run's front half, which
 ##   names the other jobs (`pkg.graph.job`).
+## - `fetched PACKAGE`: what the linter says of a fetched package that prints
+##   for debugging, its code and its message (`pkg.lint.run.fetched_debug`).
 ## - `editor` and a question about the names of a module (`pkg.ide.answer`).
 ##
 ## What a job makes stays for the jobs after it, on this heap and in these
@@ -45,6 +47,7 @@ use std.collections.Set
 use pkg.check.coherence.{Apart, apart, write_met}
 use pkg.check.give.checked_bodies
 use pkg.check.joint.{answer, question}
+use pkg.check.linted.Linter
 use pkg.check.members.{Asks, no_asks}
 use pkg.check.told.{Told, nothing_told}
 use pkg.check.plans.encode_plans
@@ -52,12 +55,14 @@ use pkg.driver.{Driver, new_driver}
 use pkg.graph.job.{of_graph, run_graph}
 use pkg.graph.run.Run
 use pkg.host.Compiler
+use pkg.lint.run.fetched_debug
 use pkg.ide.answer.{answer as editor_answer, asked}
 use pkg.ide.context.context_at
 use pkg.resolve.anchor.encode_diags
 use pkg.resolve.diag.Diags
 use pkg.resolve.iface.{encode_names, unit_iface, write_iface}
 use pkg.resolve.resolver.{Exports, bind_scopes, use_paths}
+use pkg.resolve.scope.ITEM
 use pkg.resolve.src.Src
 use pkg.resolve.std_names.index_of
 use pkg.resolve.module.{ModuleOut, Parts, module_out, parts_of}
@@ -111,6 +116,7 @@ impl Held:
             built.scopes.push(whole.scopes[k].clone())
             built.heads.push(whole.heads[k].clone())
             built.anchors.push(whole.anchors[k].clone())
+            built.blocks.push(whole.blocks[k].clone())
             built.test_diags.push(Diags { rows: whole.test_diags[k].rows.clone() })
         (asked, built)
 
@@ -149,10 +155,13 @@ pub struct Front:
     told: *mut Told
     # The loop of the run, in the instance that has it.
     graph: (*mut Run)? = .None
+    # The linter, when the program has one.
+    lint: Linter?
 
-pub fn new_front(compiler: *mut dyn Compiler) -> Front:
+pub fn new_front(compiler: *mut dyn Compiler, lint: Linter? = .None) -> Front:
     Front {
         compiler,
+        lint,
         driver: new_driver(compiler),
         store: new_store(),
         asks: box(no_asks()),
@@ -179,6 +188,13 @@ impl Front:
             found := apart(self.store, world, &units)
             self.compiler.bytes(1, &write_met(self.store.names, &found))
             return
+        for package in fetched(&job):
+            for f in fetched_debug(package, 0, 0):
+                let mut w = writer()
+                w.str(f.code)
+                w.str(f.message)
+                self.compiler.bytes(1, &w.bytes)
+            return
         match file_key(&job):
             .Some(key) =>
                 file := self.driver.file(key, "-")
@@ -197,6 +213,13 @@ fn units_apart(job: &List[u8]) -> List[Apart]?:
             judged: l.starts_with("+"),
         }],
     )
+
+# The package of a job that a fetched package's `dbg` makes.
+fn fetched(job: &List[u8]) -> string?:
+    head := "fetched ".to_utf8()
+    if !job.starts_with(&head):
+        return .None
+    .Some(string::from_utf8_lossy(job.slice(head.len(), job.len())))
 
 # The key of a file's job, `.None` for a unit's.
 fn file_key(job: &List[u8]) -> string?:
@@ -219,6 +242,9 @@ fn resolve(front: &mut Front, job: List[u8]) -> void:
         return
     if goal == .Hints:
         driver.keep_index(box(index_of(&mut unit, new_store())))
+        return
+    if goal == .Scope:
+        compiler.bytes(1, &scope_names(front, unit))
         return
     if goal == .Module:
         give_module(front, unit)
@@ -245,7 +271,15 @@ fn resolve(front: &mut Front, job: List[u8]) -> void:
                 parts := held.parts.as_ref().expect("the build was shared out")
                 compiler.bytes(
                     1,
-                    &checked_bodies(&asked, &built, parts, store, front.asks, front.told),
+                    &checked_bodies(
+                        &asked,
+                        &built,
+                        parts,
+                        store,
+                        front.asks,
+                        front.told,
+                        front.lint,
+                    ),
                 )
             .None =>
                 unit.over = true
@@ -259,6 +293,7 @@ fn resolve(front: &mut Front, job: List[u8]) -> void:
                         store,
                         front.asks,
                         front.told,
+                        front.lint,
                     ),
                 )
         return
@@ -290,9 +325,50 @@ fn alone(asked: &UnitIn) -> bool:
 # Gives the only module of `asked`: from its unit's build, or lowered over
 # the unit's interface.
 fn give_module(front: &mut Front, asked: UnitIn) -> void:
-    let mut asked = asked
     path := asked.mods[0].path
-    held := match front.built.get(&asked.path):
+    m := held_module(front, asked).module(path)
+    compiler := front.compiler
+    compiler.bytes(1, &m.items)
+    compiler.bytes(2, &m.docs)
+    compiler.bytes(3, &m.facts)
+    compiler.bytes(4, &m.use_diags)
+    compiler.bytes(5, &m.test_diags)
+
+# The names that the scope of the only module of `asked` binds, those that
+# stand for nothing or for several left out: a count, then for each the name,
+# the module that it is or that declares what it names, and whether it names an
+# item, whose own name follows (`cli.doc.link.scope`).
+fn scope_names(front: &mut Front, asked: UnitIn) -> List[u8]:
+    path := asked.mods[0].path
+    held := held_module(front, asked)
+    held.share()
+    scope := held.built.scopes[held.place(path)].scope
+    names := front.store.names
+    let mut rows = writer()
+    let count: usize = 0
+    for k in 0..scope.name.len():
+        let item: u32? = .None
+        module := match scope.module_at(u32(k)):
+            .Some(module) => module
+            .None if scope.binding[k].kind == ITEM =>
+                item = .Some(scope.binding[k].value)
+                names.module_of(scope.binding[k].value)
+            .None => continue
+        count += 1
+        rows.str(scope.name[k])
+        rows.str(module)
+        rows.u8(if item.is_some(): 1 else: 0)
+        for def in item:
+            rows.str(names.display_name(def))
+    let mut w = writer()
+    w.len(count)
+    w.append(rows.bytes)
+    w.bytes
+
+# The build that has the only module of `asked`, as [`give_module`] says.
+fn held_module(front: &mut Front, asked: UnitIn) -> *mut Held:
+    let mut asked = asked
+    match front.built.get(&asked.path):
         .Some(held) if !asked.mods[0].with_tests => *held
         _ =>
             asked.over = true
@@ -302,10 +378,3 @@ fn give_module(front: &mut Front, asked: UnitIn) -> void:
             over := box(Held { unit: asked, built })
             front.over = .Some(over)
             over
-    m := held.module(path)
-    compiler := front.compiler
-    compiler.bytes(1, &m.items)
-    compiler.bytes(2, &m.docs)
-    compiler.bytes(3, &m.facts)
-    compiler.bytes(4, &m.use_diags)
-    compiler.bytes(5, &m.test_diags)

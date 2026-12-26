@@ -14,9 +14,8 @@
 use std::fmt::Write as _;
 use std::sync::Arc;
 
-use crate::check::comparison::SourceFacts;
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, FileId, HashMap, ModuleId};
+use hd_base::{DefId, HashMap, ModuleId};
 use hd_iface::iface::{ImportIndex, Names};
 use hd_project::UseRoots;
 use hd_types::impls::{MemberOn, MemberStep};
@@ -42,10 +41,13 @@ pub enum UnitGoal {
     /// first column alone.
     Plans,
     /// One module of the unit, the only one the bundle names, as the
-    /// checks read it (`Run::lower_module`): five columns, its items, their
-    /// documentation, its facts (`hd_iface::module_wire`), and what its
-    /// uses and its `tests:` block report.
+    /// checks read it: five columns, its items, their documentation, its
+    /// facts, and what its uses and its `tests:` block report. Only a trace
+    /// asks (`resolve_trace`).
     Module,
+    /// The names that the scope of the only module the bundle names binds
+    /// (`scope_names` of `selfhost/src/front.hd`): the first column alone.
+    Scope,
     /// Which use paths name no root or no module, for a unit the run
     /// builds no interface of: the last column of [`UnitEntry`] alone.
     Paths,
@@ -63,6 +65,7 @@ impl UnitGoal {
             UnitGoal::Bodies => "bodies",
             UnitGoal::Plans => "plans",
             UnitGoal::Module => "module",
+            UnitGoal::Scope => "scope",
             UnitGoal::Hints => "hints",
             UnitGoal::Paths => "paths",
         }
@@ -208,9 +211,14 @@ pub(crate) fn bundle<'a>(path: &str, mods: impl IntoIterator<Item = ModLines<'a>
             let _ = writeln!(head, "at {file}");
         }
         if let Some(check) = m.check {
-            match check.notes {
+            match &check.notes {
                 Notes::None => {}
-                Notes::Lints => head.push_str("facts 0\n"),
+                Notes::Lints { main } => {
+                    head.push_str("lint\n");
+                    if let Some(main) = main {
+                        let _ = writeln!(head, "{main}");
+                    }
+                }
                 Notes::Names => head.push_str("facts 1\nnames\n"),
                 Notes::Completion { offset } => {
                     let _ = writeln!(head, "facts 1\ncomplete {offset}");
@@ -379,16 +387,18 @@ pub(crate) fn dependency(iface: &HeldIface, modules: &[&str]) -> Vec<u8> {
     w.bytes
 }
 
-/// The facts of a module that a [`UnitGoal::Bodies`] job asks for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What a [`UnitGoal::Bodies`] job asks of a module besides its check.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Notes {
     None,
-    /// Those that a lint reads, of its bodies without errors.
-    Lints,
-    /// Those of every body, and the map of the names the module writes
-    /// (`selfhost/src/ide/names.hd`).
+    /// What the linter finds. `main` is the line of the module's written
+    /// `main`, if it has one (`Run::main_line`).
+    Lints {
+        main: Option<String>,
+    },
+    /// The map of the names the module writes (`selfhost/src/ide/names.hd`).
     Names,
-    /// Those of every body, and what may be written at the byte `offset`
+    /// What may be written at the byte `offset`
     /// (`selfhost/src/ide/complete.hd`).
     Completion {
         offset: u32,
@@ -398,7 +408,6 @@ pub(crate) enum Notes {
 /// A module of a [`UnitGoal::Bodies`] job.
 #[derive(Clone, Debug)]
 pub(crate) struct Checking {
-    pub file: FileId,
     pub notes: Notes,
     /// The capabilities that the test runner binds for its test cases, each
     /// a module and a name; none when the job does not ask for them.
@@ -430,8 +439,9 @@ pub(crate) struct CheckedModule {
     /// For a module with an error, the sections of its bodies and of their
     /// frames as they are with the bodies, when the job asks for them.
     pub whole: Option<[Vec<u8>; 2]>,
-    /// What the linter reads of it, when the job asks for it.
-    pub facts: Option<SourceFacts>,
+    /// What the linter finds in it, when the job asks: rows as those of
+    /// section 0.
+    pub findings: Option<Vec<u8>>,
     /// What it gives an editor, when its job asks (`selfhost/src/ide`): bytes
     /// that only the front stage reads.
     pub told: Option<Vec<u8>>,
@@ -449,11 +459,7 @@ pub(crate) struct Open {
 
 /// What a check stage gave of the modules that its job asked for as `modules`
 /// say. `None` when it does not read. Cost: one copy of each part.
-pub(crate) fn bodies(
-    names: &Names<'_>,
-    bytes: &[u8],
-    modules: &[Checking],
-) -> Option<Vec<CheckedModule>> {
+pub(crate) fn bodies(bytes: &[u8], modules: &[Checking]) -> Option<Vec<CheckedModule>> {
     let mut r = Reader::new(bytes);
     let some = |text: &str| Some(text.to_owned()).filter(|text| !text.is_empty());
     let mut out = Vec::with_capacity(modules.len());
@@ -472,16 +478,13 @@ pub(crate) fn bodies(
             poisoned: some(r.str()),
             bodies: r.u32(),
             whole: (r.u8() == 1).then(|| [r.blob().to_vec(), r.blob().to_vec()]),
-            facts: None,
+            findings: None,
             told: None,
         };
-        if m.notes != Notes::None {
-            let mut facts = Reader::new(r.blob());
-            let tables = Tables::read(&mut facts, names.pool, names.paths, names.syms)?;
-            module.facts = Some(SourceFacts::read(&mut facts, &tables, names.syms, m.file)?);
-        }
-        if matches!(m.notes, Notes::Names | Notes::Completion { .. }) {
-            module.told = Some(r.blob().to_vec());
+        match m.notes {
+            Notes::None => {}
+            Notes::Lints { .. } => module.findings = Some(r.blob().to_vec()),
+            Notes::Names | Notes::Completion { .. } => module.told = Some(r.blob().to_vec()),
         }
         out.push(module);
     }
@@ -523,16 +526,6 @@ mod tests {
 
     #[test]
     fn a_checked_module_reads_whole_or_not_at_all() {
-        let pool = hd_types::InternPool::new();
-        let paths = hd_intern::PathTable::new();
-        let syms = hd_intern::ShardedInterner::default();
-        let known = hd_iface::KnownItems::new(&paths);
-        let names = Names {
-            pool: &pool,
-            paths: &paths,
-            syms: &syms,
-            known: &known,
-        };
         let mut w = Writer::default();
         w.u32(2);
         w.blob(b"rows");
@@ -551,7 +544,6 @@ mod tests {
         w.blob(b"frames");
         let one = w.bytes;
         let module = Checking {
-            file: FileId::from_raw(0),
             notes: Notes::None,
             binds: Vec::new(),
             verify: false,
@@ -559,24 +551,27 @@ mod tests {
             lasting: false,
         };
         let asked = [module.clone(), module];
-        let given = bodies(&names, &one, &asked[..1]).unwrap().remove(0);
+        let given = bodies(&one, &asked[..1]).unwrap().remove(0);
         assert_eq!(given.sections, [b"rows".to_vec(), b"meta".to_vec()]);
-        assert!(given.has_errors && given.broken.is_none() && given.facts.is_none());
+        assert!(given.has_errors && given.broken.is_none() && given.findings.is_none());
         assert_eq!((given.open[0].at, &*given.open[0].why), ((3, 4), "a form"));
         assert_eq!(
             (given.poisoned.as_deref(), given.bodies),
             (Some("app/g"), 7)
         );
         assert_eq!(given.whole.unwrap()[1], b"frames");
-        assert_eq!(
-            bodies(&names, &[&*one, &*one].concat(), &asked)
-                .unwrap()
-                .len(),
-            2
-        );
-        assert!(bodies(&names, &one, &asked).is_none());
-        assert!(bodies(&names, &one[..one.len() - 1], &asked[..1]).is_none());
-        assert!(bodies(&names, &[&*one, b"x"].concat(), &asked[..1]).is_none());
+        assert_eq!(bodies(&[&*one, &*one].concat(), &asked).unwrap().len(), 2);
+        let linted = Checking {
+            notes: Notes::Lints { main: None },
+            ..asked[0].clone()
+        };
+        let mut rows = Writer::default();
+        rows.blob(b"found");
+        let given = bodies(&[&*one, &*rows.bytes].concat(), &[linted]).unwrap();
+        assert_eq!(given[0].findings.as_deref(), Some(&b"found"[..]));
+        assert!(bodies(&one, &asked).is_none());
+        assert!(bodies(&one[..one.len() - 1], &asked[..1]).is_none());
+        assert!(bodies(&[&*one, b"x"].concat(), &asked[..1]).is_none());
     }
 
     #[test]

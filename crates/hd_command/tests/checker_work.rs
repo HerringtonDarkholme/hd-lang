@@ -13,7 +13,7 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use hd_cache::{CacheStore, EntryKind, MemoryStore};
-use hd_driver::{Goal, Output, build};
+use hd_driver::{Goal, Output, Packages, build_packages};
 use hd_project::{MemorySources, SourceSet};
 use hd_testkit::programs::{self as p, Holds};
 
@@ -40,8 +40,17 @@ struct Shape {
     says: Says,
     /// The power of the size that the cost may grow with.
     power: i32,
-    /// Whether its test program is built too.
-    builds: bool,
+    what: What,
+}
+
+/// What is measured.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum What {
+    Check,
+    /// A check with the linter, whose findings are not held to anything.
+    Lint,
+    /// A build of the test program.
+    Tests,
 }
 
 /// The size whose cost is taken off the others.
@@ -57,7 +66,7 @@ macro_rules! shapes {
             large: $large,
             says: $says,
             power: 1,
-            builds: false,
+            what: What::Check,
         }),*]
     };
 }
@@ -238,7 +247,7 @@ fn shapes() -> Vec<Shape> {
             large: 200,
             says: Nothing,
             power: 1,
-            builds: false,
+            what: What::Check,
         },
         modules("modules_that_call_one_type", p::modules_in_many_units_call_one_type),
         modules("chain_of_modules", |n| p::module_chain(n, Holds::Nothing)),
@@ -251,6 +260,14 @@ fn shapes() -> Vec<Shape> {
         modules("chain_of_modules_implementing_their_own_trait", |n| {
             p::module_chain(n, Holds::ItsOwnTrait)
         }),
+        Shape {
+            what: What::Lint,
+            ..modules("linted_derives_of_a_ring_of_modules", p::derives_in_a_ring)
+        },
+        Shape {
+            what: What::Lint,
+            ..modules("linted_bodies", |n| one_file(&p::linted_bodies(n)))
+        },
         // The text has `n * n` patterns, and each class reads its columns.
         Shape {
             name: "match_of_two_arms_per_column",
@@ -259,11 +276,11 @@ fn shapes() -> Vec<Shape> {
             large: 20,
             says: Any("unreachable-match-arm"),
             power: 3,
-            builds: false,
+            what: What::Check,
         },
         // Every test module reaches the initializers of all before it.
         Shape {
-            builds: true,
+            what: What::Tests,
             small: 200,
             large: 800,
             ..modules("tests_of_a_chain_of_modules", p::tested_module_chain)
@@ -280,7 +297,7 @@ fn modules(name: &'static str, source: fn(usize) -> MemorySources) -> Shape {
         large: 200,
         says: NoError,
         power: 1,
-        builds: false,
+        what: What::Check,
     }
 }
 
@@ -321,7 +338,7 @@ struct Cost {
 
 impl Shape {
     fn run(&self, warm: &Warm, src: &MemorySources) -> Output {
-        let goal = if self.builds {
+        let goal = if self.what == What::Tests {
             Goal::Tests {
                 module: None,
                 filter: None,
@@ -329,7 +346,12 @@ impl Shape {
         } else {
             Goal::Analyze
         };
-        build(&hd_testkit::serial_host(src, warm), "app", &goal)
+        let packages = Packages {
+            lints: self.what == What::Lint,
+            ..Packages::default()
+        };
+        let host = hd_testkit::serial_host(src, warm);
+        build_packages(&host, "app", &packages, &goal)
     }
 
     /// The cost at size `n`, or why its diagnostics are not the expected ones.

@@ -1,8 +1,7 @@
-//! The diagnostic-row layout a `check` entry (entry layout 6) and an
-//! analysis cache entry share: each row's code, severity, primary span,
-//! message and fix-its, then what the caller's form has of it besides.
-//! hd writes a `check` entry's (`Rows` of `selfhost/src/check/kept.hd`). Spans
-//! are line-relative ([`Lines`]). Cost: one pass over the rows.
+//! The diagnostic rows of a `check` entry (entry layout 6) and of a module's
+//! findings, as hd writes them (`Rows` of `selfhost/src/check/kept.hd`): each
+//! row's code, severity, primary span, message and fix-its, then its labels.
+//! Spans are line-relative ([`Lines`]). Cost: one pass over the rows.
 
 use hd_base::wire::Reader;
 use hd_base::{FileId, Span};
@@ -20,18 +19,17 @@ pub(crate) fn read_span(r: &mut Reader<'_>, lines: &Lines<'_>, file: FileId) -> 
     }
 }
 
-/// Reads the rows of an entry into `file`. `code` names each row's code and
-/// `labels` reads what follows it; `None` on an unknown code or a bad tag.
+/// Reads the rows of an entry into `file`. `labels` reads what
+/// follows each row's fix-its; `None` on an unknown code or a bad tag.
 pub(crate) fn read_rows(
     r: &mut Reader<'_>,
     lines: &Lines<'_>,
     file: FileId,
-    code: impl Fn(&str) -> Option<Code>,
     mut labels: impl FnMut(&mut Reader<'_>, &mut DiagBuf) -> Option<()>,
 ) -> Option<DiagBuf> {
     let mut buf = DiagBuf::default();
     for _ in 0..r.count() {
-        let code = code(r.str())?;
+        let code = Code::from_name(r.str())?;
         let severity = match r.u8() {
             0 => Severity::Error,
             1 => Severity::Warning,

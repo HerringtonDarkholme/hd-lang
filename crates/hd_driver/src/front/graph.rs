@@ -557,7 +557,6 @@ impl Run<'_> {
             c.deep_hashes.insert(unit.path.clone(), deep);
         }
         self.report_lock().ok(Stage::UnitIface);
-        lock(&self.unindexed).push(unit.id);
         let _ = self.iface[u].set(Some(held));
         let trace = lock(&self.built[u]).as_mut().and_then(|b| b.trace.take());
         if let Some((entry, asked)) = trace

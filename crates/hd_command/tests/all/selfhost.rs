@@ -399,11 +399,10 @@ fn a_program_checks_through_the_front_stage_which_parses_each_file_once() {
 /// The work of an import cycle grows with its modules, not with their
 /// square. A unit resolved from cached syntax parses its files then, and
 /// each is asked for by its module, so its text is hashed once more. The
-/// unit is built once, and gives each of its modules to be checked. An
-/// edit that leaves its interface builds no unit: the module edited is
-/// lowered alone.
+/// unit is built once, for the checks of all its modules. An edit that
+/// leaves its interface builds no unit: the module edited is lowered alone.
 #[test]
-fn a_cycle_of_modules_is_built_once_and_gives_each_module_once() {
+fn a_cycle_of_modules_is_built_once_and_costs_its_modules() {
     // The cycle's bytes, and what the check after an edit of one module's
     // interface hashes and copies.
     let edited = |modules: usize| {
@@ -426,20 +425,20 @@ fn a_cycle_of_modules_is_built_once_and_gives_each_module_once() {
             assert!(out.status.success(), "{out:?}");
             let report = std::fs::read_to_string(&work).unwrap();
             let of = |name| counter(&report, name);
-            let built = [of("stage_ifaces"), of("stage_modules")];
-            (built, [of("stage_key_bytes"), of("stage_copied_bytes")])
+            let bytes = [of("stage_key_bytes"), of("stage_copied_bytes")];
+            (of("stage_ifaces"), bytes)
         };
         check();
         let interface = ("(n: i32)", "(n: i32, more: i32 = 0)");
         module(0, interface);
         let (built, bytes) = check();
-        assert_eq!(built, [1, modules as u64]);
+        assert_eq!(built, 1);
         module(0, ("== 0: 0", "== 0: 1"));
         // Back to the first interface, so the unit is built again, and
         // then only its body differs.
         check();
         module(0, ("== 0: 0", "== 0: 2"));
-        assert_eq!(check().0, [0, 1]);
+        assert_eq!(check().0, 0);
         (text, bytes)
     };
     let (small, few) = edited(8);

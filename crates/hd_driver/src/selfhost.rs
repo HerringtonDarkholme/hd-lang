@@ -379,13 +379,12 @@ impl Held<'_> {
     /// As [`Self::syntax`]'s.
     pub(crate) fn check(
         &mut self,
-        names: &Names<'_>,
         (path, modules): (&str, &[crate::unit_stage::Checking]),
         job: Vec<u8>,
         serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
     ) -> Result<Vec<crate::unit_stage::CheckedModule>, NotImplemented> {
         self.checked(path, job, serve, |bytes| {
-            crate::unit_stage::bodies(names, bytes, modules)
+            crate::unit_stage::bodies(bytes, modules)
         })
     }
 
@@ -552,6 +551,25 @@ impl Held<'_> {
             };
             Some((0..count).map(one).collect())
         })
+    }
+
+    /// The finding that a `dbg` of the fetched package `package` makes.
+    ///
+    /// # Errors
+    /// As [`Self::check`]'s.
+    pub(crate) fn fetched(
+        &mut self,
+        package: &str,
+    ) -> Result<(hd_diag::Code, String), NotImplemented> {
+        let job = format!("fetched {package}").into_bytes();
+        let none = &mut |_: &[u8]| Vec::new();
+        self.answer(
+            "fetched",
+            Stage::Body,
+            job,
+            none,
+            crate::lints::read_fetched,
+        )
     }
 
     /// What the loop of a run does next (`selfhost/src/graph/job.hd`), whose

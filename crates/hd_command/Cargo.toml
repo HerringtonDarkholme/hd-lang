@@ -48,7 +48,7 @@ hd_base = { workspace = true }
 hd_cache = { workspace = true, features = ["disk"] }
 hd_deps = { workspace = true }
 hd_diag = { workspace = true }
-hd_driver = { workspace = true, features = ["threads", "checked-report", "analysis"] }
+hd_driver = { workspace = true, features = ["threads", "checked-report"] }
 hd_host_abi = { workspace = true }
 hd_project = { workspace = true }
 hd_run = { workspace = true }

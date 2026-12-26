@@ -762,7 +762,7 @@ growing type) has no finite instance set.
   layout hash covers its supertrait list, whose bindings shape the key.
   A projection and a binding name the item of the trait that declares
   the associated type, which resolution finds through the supertraits
-  (`hd_iface::assoc`, docs/compiler/type-checking.md (trait solver) §4.1): `dyn NamedSupplier[Item =
+  (`selfhost/src/resolve/assoc.hd`, docs/compiler/type-checking.md (trait solver) §4.1): `dyn NamedSupplier[Item =
   i32]` binds `Supplier.Item`, the item `Self::Item` in `get` names, so
   the lookup is by item, never by name. A `dyn` type also takes the
   bindings its supertrait lists fix, so `dyn Count` under `Count <

@@ -35,10 +35,6 @@ host-artifacts = []
 # never request them and leave this off.
 checked-builds = []
 checked-report = ["checked-builds", "hd_wasm/checked-report"]
-# Lets a client attach one post-verification analysis consumer, with its
-# findings cache (`src/analysis.rs`). The web compiler keeps this feature off
-# and builds `src/analysis_off.rs`, whose hooks do nothing.
-analysis = []
 # Runs the tests that compare against the wasmtime engine. A dev-dependency
 # cannot be optional, so the test-only `hd_run_wasmtime` is an optional
 # dependency; the library itself never uses it. The tests' stages then run

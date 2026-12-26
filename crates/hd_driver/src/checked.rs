@@ -1,21 +1,20 @@
 //! `Body(m)` (`crates/hd_tir/DESIGN.md` §4.13.1 "The Check Stage Frame"): what
 //! hd's checker gave of a module, whose entry it made, and what the run reads
-//! of it beside that entry: the facts of the linter, what an editor asks, and
-//! the text of the bodies that it prints.
+//! of it beside that entry: what an editor asks, and the text of the bodies
+//! that it prints.
 
 use hd_base::wire::Reader;
 use hd_base::work::{Counter, add};
-use hd_base::{FileId, NotImplemented, Span, Stage, stage_log};
-use hd_diag::DiagBuf;
-use hd_iface::{Lookup, ModOut};
+use hd_base::{DefId, FileId, HashMap, NotImplemented, Span, Stage, stage_log};
+use hd_iface::{Item, ItemData};
+use hd_types::Ty;
 
 use crate::unit_stage::CheckedModule;
 use crate::{Run, lock, positions, tir_view, u32_of};
 
 impl Run<'_> {
     /// What the check of module `m` gave, or `None` where it stopped, which is
-    /// reported. The linter and a view of the bodies read the module's own
-    /// names, one more job.
+    /// reported.
     pub(crate) fn check_module(&self, m: usize) -> Option<CheckedModule> {
         let given = match self.given(m).and_then(|given| self.settled(m, given)) {
             Err(e) if !e.bug && !e.out_of_fuel && e.limit.is_none() => {
@@ -31,28 +30,8 @@ impl Run<'_> {
         if let Some(told) = &given.told {
             let _ = self.told[m].set(told.clone());
         }
-        let renders = self.renders_module(m);
-        let lints = !given.has_errors && self.lint_runs(m);
-        if (renders || lints)
-            && let Some(lowered) = self.lower_module(m, &mut DiagBuf::default())
-        {
-            self.with_lookup(m, &lowered, |lookup| {
-                if renders {
-                    self.note_tir(lookup, &given);
-                }
-                if lints {
-                    let of = crate::analysis::Linted {
-                        src: self.src(m),
-                        names: self.names(),
-                        scope: &lowered.scope,
-                        lookup,
-                        facts: given.facts.as_ref(),
-                        blocks: &lowered.blocks,
-                        uses: &lowered.uses,
-                    };
-                    self.lint_module(m, &of);
-                }
-            });
+        if self.renders_module(m) {
+            self.note_tir(&given);
         }
         Some(given)
     }
@@ -84,24 +63,23 @@ impl Run<'_> {
         Err(e)
     }
 
-    /// Calls `with` with the names that the code of module `m` sees.
-    fn with_lookup(&self, m: usize, lowered: &ModOut, with: impl FnOnce(&Lookup<'_>)) {
-        let context = self.view(self.module_units(m));
-        let lib = self.with_lib(m).then(|| self.lib_scope()).flatten();
-        let own: Vec<_> = (lowered.items.iter())
-            .chain(lib.iter().flat_map(|lib| &lib.private))
-            .cloned()
-            .collect();
-        with(&Lookup::new(&own, &context, self.iface_index()));
-    }
-
     /// Keeps the rendered text of each body of the module `given` that the run
-    /// asks for.
-    fn note_tir(&self, lookup: &Lookup<'_>, given: &CheckedModule) {
+    /// asks for. A field's name is with its type, one of the module's own or of
+    /// an interface.
+    fn note_tir(&self, given: &CheckedModule) {
         let names = self.names();
-        let field_names = |t: hd_types::Ty, k: u32| -> Option<(String, hd_types::Ty)> {
+        let own = (given.sections.get(2))
+            .and_then(|items| hd_iface::decode_items(&names, items))
+            .map_or_default(|(items, _)| items);
+        let own: HashMap<DefId, &Item> = own.iter().map(|item| (item.def, item)).collect();
+        let field_names = |t: Ty, k: u32| -> Option<(String, Ty)> {
             let (def, types) = names.pool.adt(t)?;
-            let hd_iface::ItemData::Struct(fields, _) = &lookup.item(def)?.data else {
+            let item = own.get(&def).copied().or_else(|| {
+                let module = self.item_module(def)?;
+                self.iface_of(self.table.modules[module.idx()].unit)?
+                    .item(def)
+            })?;
+            let ItemData::Struct(fields, _) = &item.data else {
                 return None;
             };
             let field = fields.get(k as usize)?;

@@ -5,8 +5,7 @@ Part of the [compiler design](../../docs/compiler/ARCHITECTURE.md).
 Name resolution, header lowering and the interface's encoding run in hd:
 `selfhost/src/resolve/`, in the front stage (§4.13). This crate is what the
 Rust stages after it read of the result: the interface and its items
-(`src/iface.rs`), a module's scope (`src/module_wire.rs`), and the queries
-the driver and the tools share. It goes when those stages run in hd (#3384).
+(`src/iface.rs`), and a typed view of a parsed file (`src/view.rs`). It goes when those stages run in hd (#3384).
 
 ### 4.7 Discovery, Module Identity And Units
 
@@ -656,25 +655,27 @@ names, module uses, hidden hash, mentions, documentation, transitive
 hash); the broken names; and the uses' diagnostics, the one column of
 `goal uses`. A module's are its items, as an entry holds them; their
 documentation; its scopes, anchors, inline sites, derivation blocks and
-written names (`module_wire.rs`); what its uses report; and what its
+written names; what its uses report; and what its
 `tests:` block reports. A stage that gives no column, or an entry with one
 missing, is a compiler bug.
 
 **A module's job never builds a unit.** When this run built the unit, the
 instance holds that build, and the module is read out of it. Otherwise
 the module alone is lowered over the unit's finished interface
-(`Run::lower_module`): every name of the unit, the
+(`held_module` in `selfhost/src/front.hd`): every name of the unit, the
 module's own public ones too, is read through the interface, and only the
 module's own scope holds its private names. A module in the test role
 always takes the second way, since a unit's build leaves its `tests:`
 block out. So a run builds a unit at most once, however many of its
 modules are asked for, and none for an edit that leaves the interface.
-`HD_WORK`'s `stage_ifaces` and `stage_modules` count both. The first module
+`HD_WORK`'s `stage_ifaces` counts the builds. The first module
 read from a build groups the build's records by module once, so a cycle's
 modules cost their own size each.
 
-This goes when the checks are ported: they read the build in place, as
-rustc's read the resolver's tables.
+The checks and the linter read the build in place, as rustc's read the
+resolver's tables. `goal module` gives a module's bytes to the view of the
+resolver's output alone (`hd_driver`'s `src/resolve_trace.rs`), and
+`goal scope` the names a module binds to the documentation and the REPL.
 
 - **Cost.** One parse per file, one resolution per unit, and at most one
   lowering per module checked. One request per module, and per unit

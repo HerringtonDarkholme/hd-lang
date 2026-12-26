@@ -30,8 +30,7 @@ use hd_base::{
 };
 use hd_cache::{CacheStore, EntryKind, MemoryStore, init_key, parse_key, prog_key, toolchain_key};
 use hd_diag::{Code, DiagBuf, Severity};
-use hd_iface::iface::IfaceIndex;
-use hd_iface::{Item, ItemData, Items, ModOut, Names, Src, UnitIface};
+use hd_iface::{Item, ItemData, Items, Names, Src, UnitIface};
 use hd_intern::{PathTable, ShardedInterner};
 use hd_mono::Collected;
 use hd_project::{
@@ -48,10 +47,6 @@ pub use hd_wasm::{FunctionOrigins, InstructionOrigin, StaticData};
 pub use layouts::{FieldLayout, Niche, Place, TypeLayout};
 use starts::{Starts, What};
 
-// The web compiler builds without the analysis hook; `analysis_off.rs`
-// holds the no-op twin of each hook the run calls.
-#[cfg_attr(not(feature = "analysis"), path = "analysis_off.rs")]
-pub mod analysis;
 pub mod bench;
 mod c_tables;
 pub mod check;
@@ -73,6 +68,7 @@ pub mod ide;
 mod joint;
 #[cfg(feature = "fixtures")]
 mod layouts;
+mod lints;
 mod modules;
 mod opt_answers;
 pub mod opt_stage;
@@ -702,7 +698,7 @@ pub struct EntryCapability {
 
 /// The result of a run.
 pub struct Output {
-    /// Policy-free findings from the optional post-verification analysis.
+    /// What the linter found, before any policy ([`Packages::lints`]).
     pub analysis_diags: DiagBuf,
     /// Checked entry rows, including capabilities unused by the linked code.
     pub entry_capabilities: Vec<EntryCapability>,
@@ -767,7 +763,8 @@ pub struct Output {
     pub doc_pages: Vec<String>,
     /// With [`Packages::doc_scopes`], each module of the root package with
     /// the names its scope binds: its own declarations and its `use`s.
-    pub scopes: Vec<(String, Vec<(String, hd_iface::Named)>)>,
+    /// Each scope is as `scope_names` of `selfhost/src/front.hd` writes it.
+    pub scopes: Vec<(String, Vec<u8>)>,
     /// With a [`Packages::query`], the front stage's answer to it, as
     /// `selfhost/src/ide/wire.hd` reads it.
     pub editor: Option<Vec<u8>>,
@@ -1355,13 +1352,6 @@ type GivenModule = Mutex<Option<CheckedModule>>;
 /// §3.9); `None` for a template whose body does not check.
 type Plans = HashMap<DefId, Arc<[MemberStep]>>;
 
-/// `src/lib.hd` lowered for a REPL session: its scope, its kinds, and its
-/// private items, which no interface carries.
-struct LibScope {
-    scope: hd_iface::ModuleScope,
-    private: Vec<Item>,
-}
-
 /// The REPL input modules of a run ([`Goal::ReplInput`]), and which of
 /// them see `src/lib.hd`.
 struct ReplInputs {
@@ -1550,8 +1540,8 @@ impl Drop for Owed<'_> {
 }
 
 struct Run<'a> {
-    /// The attached analysis consumer, when a lint run asked for one.
-    lint: Option<analysis::Lint<'a>>,
+    /// What the linter found, of a run that asks ([`Packages::lints`]).
+    lints: Option<lints::Lints>,
     host: &'a Host<'a>,
     package: String,
     /// Whether the root package is a single-file program
@@ -1741,10 +1731,6 @@ struct RunCaches {
     /// Whether each instance argument only names toolchain declarations.
     std_arguments: Mutex<HashMap<Ty, bool>>,
     language_reach: OnceLock<contexts::Reach>,
-    /// The items of the interfaces, without those of `unindexed` yet
-    /// ([`Run::iface_index`]).
-    indexed: IfaceIndex,
-    unindexed: Mutex<Vec<UnitId>>,
     /// The package's `graph` entry this run fills on a miss.
     graph_parts: OnceLock<GraphParts>,
     program: OnceLock<Box<ProgramTables>>,
@@ -1768,9 +1754,6 @@ struct RunCaches {
     /// Per unit: whether it is an earlier REPL input's, read from the
     /// session ([`Run::read_kept`]), so it has no task.
     kept: OnceLock<Vec<bool>>,
-    /// `src/lib.hd`'s scope, kinds and items, lowered once for the REPL
-    /// inputs' session scopes (`cli.repl.package.lib`).
-    lib_scope: OnceLock<Option<LibScope>>,
     language_context: OnceLock<contexts::UnitSet>,
     /// Std's import index as the store holds it, once the front stage asked.
     index_entry: OnceLock<Option<hd_iface::iface::ImportIndex>>,
@@ -2014,6 +1997,10 @@ pub struct Packages<'a> {
     /// Whether the output holds each root-package module's scope
     /// ([`Output::scopes`]), which `hd doc` resolves its links in.
     pub doc_scopes: bool,
+    /// Whether the linter runs over each module of the root package without
+    /// an error, and over what a check says of fetched packages
+    /// ([`Output::analysis_diags`]).
+    pub lints: bool,
     /// Whether the output holds the resolver's inputs and views of each
     /// unit whose interface the run builds ([`Output::resolve_traces`]),
     /// which the self-host harness gives to another build of it (#3384).
@@ -2482,21 +2469,7 @@ pub fn build_packages(
     packages: &Packages<'_>,
     goal: &Goal,
 ) -> Output {
-    build_packages_inner(host, package, packages, goal, None, None).0
-}
-
-/// `build_packages`, with one optional post-verification analysis consumer.
-// Only a lint client attaches a consumer; the web compiler has none.
-#[cfg(feature = "analysis")]
-#[must_use]
-pub fn build_packages_with_analysis(
-    host: &Host<'_>,
-    package: &str,
-    packages: &Packages<'_>,
-    goal: &Goal,
-    analysis: Option<&dyn analysis::AnalysisSink>,
-) -> Output {
-    build_packages_inner(host, package, packages, goal, analysis, None).0
+    build_packages_inner(host, package, packages, goal, None).0
 }
 
 type HostConsent<'a> = dyn Fn(&[String]) -> bool + 'a;
@@ -2519,7 +2492,7 @@ pub fn granted_c_providers(
     packages: &Packages<'_>,
     consent: &HostConsent<'_>,
 ) -> (Output, Vec<GrantedCProvider>) {
-    build_packages_inner(host, package, packages, &Goal::Analyze, None, Some(consent))
+    build_packages_inner(host, package, packages, &Goal::Analyze, Some(consent))
 }
 
 /// The packages a run lists: the root, its dependencies and std, last.
@@ -2674,7 +2647,7 @@ pub fn result_key(
         (toolchain, host.executor),
     );
     let key = package_result::key(
-        true, goal, package, packages, host, None, &ins, &listing, toolchain,
+        true, goal, package, packages, host, &ins, &listing, toolchain,
     );
     if let Some(d) = packages.discovered {
         *lock(&d.0) = Some((listing, texts.read()));
@@ -2767,7 +2740,6 @@ fn build_packages_inner(
     package: &str,
     packages: &Packages<'_>,
     goal: &Goal,
-    analysis: Option<analysis::Sink<'_>>,
     consent: Option<&HostConsent<'_>>,
 ) -> (Output, Vec<GrantedCProvider>) {
     // The host-supplied std, or the root package itself when it is std.
@@ -2862,25 +2834,11 @@ fn build_packages_inner(
         None
     } else {
         package_result::key(
-            false,
-            goal,
-            package,
-            packages,
-            host,
-            analysis.as_ref(),
-            &ins,
-            &listing,
-            toolchain,
+            false, goal, package, packages, host, &ins, &listing, toolchain,
         )
     };
     if let Some(key) = result_key
-        && let Some(stored) = package_result::read(
-            host.store,
-            toolchain,
-            key,
-            table.modules.len(),
-            analysis.as_ref(),
-        )
+        && let Some(stored) = package_result::read(host.store, toolchain, key, table.modules.len())
     {
         return (
             stored_output(&table, &lazy, stored, package, packages, toolchain),
@@ -2890,7 +2848,7 @@ fn build_packages_inner(
     drop(stored);
     let run = run_setup(
         (host, package, packages, goal),
-        (analysis, consent),
+        consent,
         &ins,
         &sets,
         table,
@@ -2933,7 +2891,7 @@ fn build_packages_inner(
 #[inline(never)]
 fn run_setup<'r>(
     (host, package, packages, goal): (&'r Host<'r>, &str, &Packages<'r>, &Goal),
-    (analysis, consent): (Option<analysis::Sink<'r>>, Option<&HostConsent<'_>>),
+    consent: Option<&HostConsent<'_>>,
     ins: &[PackageIn<'_>],
     sets: &'r [&'r dyn SourceSet],
     mut table: ModuleTable,
@@ -3189,7 +3147,7 @@ fn run_setup<'r>(
     let caches = hd_base::stack::on_heap(RunCaches::default);
     let run = hd_base::stack::on_heap(|| Run {
         caches,
-        lint: analysis::Lint::new(analysis, n),
+        lints: packages.lints.then(|| lints::Lints::new(n)),
         host,
         package: package.to_owned(),
         single_file: packages.single_file,

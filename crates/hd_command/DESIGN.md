@@ -147,17 +147,18 @@ package with an error is not linted. Then:
 
 1. The program gives the package's levels: its `[lint]` table, under the
    command's flags.
-2. `hd_driver` checks each root module again without a cached finding and
-   hands it to the linter (`AnalysisSink`): its text, its checked facts, and
-   the declarations its own decorators, `impl` headers and deprecated uses
-   name, never the whole unit's. The findings, before any level, are cached
-   under the module's Check key and the program's hash.
+2. The package is checked with the linter in the check itself: the job that
+   checks a root module also finds what the linter says of it, from the tree,
+   the types and the declarations it already holds
+   (`selfhost/src/check/linted.hd`). Nothing is checked twice and no facts
+   leave the instance. The findings, before any level, are cached under the
+   module's Check key (`hd_driver`'s `src/lints.rs`).
 3. The program judges all findings at once: the levels, then the
    `# lint-allow:` comments of the selected files.
 
-A module's job costs its text, its facts and its own items, and one lookup
-per name it asks about; the unit's derives are indexed once per unit. The
-driver's threads take turns in the one instance.
+A module costs its text and its own items, and one lookup per name it asks
+about; the unit's derives are indexed once per unit. The modules are linted
+in parallel, as they are checked.
 
 **Reporting** (`report.rs`). What a command says of a program, as text or
 as JSON lines, is worded by an hd program, `selfhost/src/diag`

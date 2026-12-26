@@ -38,15 +38,9 @@ impl Run<'_> {
         if self.stop_source_error() {
             return (0, None);
         }
-        // Typed analysis facts are deliberately off-band, not persisted in Check
-        // entries. Recheck selected root bodies on a Lint miss; dependencies keep
-        // ordinary cache hits, and a Lint hit skips the analysis walk entirely.
-        let cached_analysis = if parses {
-            self.lint_cached(mi, key)
-        } else {
-            None
-        };
-        let analysis_missing = cached_analysis.is_none() && self.lint_runs(mi);
+        // The findings have an entry of their own, and the linter runs in the
+        // check. So one that lints has no use of a stored check without them.
+        let unlinted = self.lints(mi) && !(parses && self.lints_stored(mi, key));
         // The map of a module's names is independent of the check entry.
         // Parse errors can depend on trivia that the check key omits, so
         // never cache them.
@@ -58,7 +52,7 @@ impl Run<'_> {
             let _ = self.told[mi].set(map.to_vec());
         }
         let asked = self.asked_of(mi).is_some();
-        let (cached, _owed) = if !parses || analysis_missing || self.renders_module(mi) || asked {
+        let (cached, _owed) = if !parses || unlinted || self.renders_module(mi) || asked {
             (None, None)
         } else if let Some(sections) = row {
             (Some((sections, CheckInput::Row)), None)
@@ -69,9 +63,6 @@ impl Run<'_> {
             }
         };
         if let Some((sections, entry)) = cached {
-            if let Some(findings) = cached_analysis {
-                self.lint_keep(mi, findings);
-            }
             self.report_lock().ok(Stage::ModulePrep);
             return (0, self.read_check(mi, &sections, entry));
         }
@@ -201,7 +192,7 @@ impl Run<'_> {
             let goal = unit_stage::UnitGoal::Bodies;
             let job = self.modules_job(fi, modules, goal, with_tests, &asks);
             self.checking((fi, m), |instance, serve| {
-                instance.check(&self.names(), (unit.path.as_str(), &asks), job, serve)
+                instance.check((unit.path.as_str(), &asks), job, serve)
             })
             .map(|given| given.into_iter().map(|m| Mutex::new(Some(m))).collect())
         });
@@ -303,7 +294,6 @@ impl Run<'_> {
             Vec::new()
         };
         unit_stage::Checking {
-            file: FileId::from_raw(u32_of(m)),
             notes: self.stage_notes(m),
             binds,
             verify: self.verify_tir,
@@ -322,7 +312,7 @@ impl Run<'_> {
         question: &str,
         units: impl IntoIterator<Item = UnitId>,
     ) -> String {
-        let reach = self.view(units).reach;
+        let reach = self.units_from(units);
         let found = if question == "universe" {
             &reach.loose
         } else {
@@ -339,17 +329,18 @@ impl Run<'_> {
         use unit_stage::Notes;
         if let Some(asked) = self.asked_of(m) {
             asked
-        } else if self.collect_checked_facts(m) {
-            Notes::Lints
+        } else if self.lints(m) {
+            Notes::Lints {
+                main: self.main_line(m),
+            }
         } else {
             Notes::None
         }
     }
 
     /// `ModuleFinish(m)`: stores the `check` entry that hd's checker made
-    /// (`selfhost/src/check/kept.hd` has its sections) and, for an analysis
-    /// run, the module's separate policy-free `lint` entry; and reads the
-    /// entry as a warm run does.
+    /// (`selfhost/src/check/kept.hd` has its sections) and what the linter
+    /// found, when it ran; and reads the entry as a warm run does.
     fn module_finish(&self, m: usize, key: Hash128, given: CheckedModule) -> Option<usize> {
         // Invariant 3 (`crates/hd_tir/DESIGN.md` §4.13.11): `Hole` and
         // `Poison` only where something reported an error. The error may
@@ -365,7 +356,13 @@ impl Run<'_> {
         if parses {
             let parts: Vec<&[u8]> = given.sections.iter().map(Vec::as_slice).collect();
             self.put(EntryKind::Check, key, &parts);
-            self.lint_store(m, key, &self.lines(m));
+        }
+        if let Some(rows) = &given.findings
+            && self.lints_found(m, parses.then_some(key), rows).is_none()
+        {
+            let why = "the linter's findings do not read";
+            let bug = selfhost::resolve_bug(&self.table.modules[m].path, why);
+            self.stage::<()>(Stage::ModuleFinish, Err(bug));
         }
         lock(&self.counters)
             .modules_checked
@@ -393,7 +390,7 @@ impl Run<'_> {
             Some(self.item_span(tables.def(r.u32())?, slot))
         };
         let mut r = Reader::new(bytes);
-        diag_rows::read_rows(&mut r, &lines, file, Code::from_name, |r, buf| {
+        diag_rows::read_rows(&mut r, &lines, file, |r, buf| {
             if r.u8() == 1 {
                 *buf.primary.last_mut()? = declaration(r)?;
             }
@@ -624,7 +621,7 @@ impl Run<'_> {
             t
         };
         self.dbg_in_release();
-        self.lint_dbg_in_dependencies();
+        self.dbg_in_dependencies();
         match &self.goal {
             Goal::Program { .. }
             | Goal::ReplInput { .. }

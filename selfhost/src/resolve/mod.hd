@@ -28,6 +28,7 @@ pub use self.{
     lower,
     module,
     names,
+    overlap,
     prelude,
     resolver,
     online,

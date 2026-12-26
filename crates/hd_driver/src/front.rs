@@ -244,7 +244,7 @@ impl Run<'_> {
 
     /// What the checks of `starts` read: the units they reach and those that
     /// every module reads, whose interfaces are all there.
-    pub(crate) fn view(&self, starts: impl IntoIterator<Item = UnitId>) -> contexts::View<'_, '_> {
+    pub(crate) fn units_from(&self, starts: impl IntoIterator<Item = UnitId>) -> contexts::Reach {
         let loose = |u: u32| {
             self.held(UnitId::from_raw(u))
                 .is_some_and(|held| held.loose)
@@ -271,9 +271,6 @@ impl Run<'_> {
                 all: language.all.union(&one),
             }
         };
-        contexts::View {
-            run: self,
-            reach: self.views.of(&self.graph, starts, own),
-        }
+        self.views.of(&self.graph, starts, own)
     }
 }

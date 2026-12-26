@@ -161,19 +161,8 @@ impl Run<'_> {
         tests: bool,
         checks: &[unit_stage::Checking],
     ) -> Vec<u8> {
-        // The jobs that build a unit, and those that take one module.
-        match goal {
-            unit_stage::UnitGoal::Entry => {
-                hd_base::work::add(hd_base::work::Counter::StageIfaces, 1);
-            }
-            unit_stage::UnitGoal::Module => {
-                hd_base::work::add(hd_base::work::Counter::StageModules, 1);
-            }
-            unit_stage::UnitGoal::Uses
-            | unit_stage::UnitGoal::Paths
-            | unit_stage::UnitGoal::Bodies
-            | unit_stage::UnitGoal::Plans
-            | unit_stage::UnitGoal::Hints => {}
+        if goal == unit_stage::UnitGoal::Entry {
+            hd_base::work::add(hd_base::work::Counter::StageIfaces, 1);
         }
         let unit = &self.table.units[fi];
         let mods: Vec<_> = mods
@@ -639,21 +628,6 @@ impl Run<'_> {
         held.made.get_or_init(read).as_ref()
     }
 
-    /// The directory of the items of every interface that the run has. Cost:
-    /// one entry per item, once.
-    pub(crate) fn iface_index(&self) -> &hd_iface::iface::IfaceIndex {
-        // Held while the entries are added, which a thread that finds none
-        // left to add reads.
-        let mut unindexed = lock(&self.unindexed);
-        for unit in unindexed.drain(..) {
-            if let Some(iface) = self.iface_of(unit) {
-                self.indexed.insert(unit, iface);
-            }
-        }
-        drop(unindexed);
-        &self.indexed
-    }
-
     fn span_index(&self, m: usize) -> &hd_iface::anchor::SpanIndex {
         self.span_indexes[m].get_or_init(|| hd_iface::anchor::SpanIndex::new(&self.src(m)))
     }
@@ -688,7 +662,6 @@ impl Run<'_> {
             .deep_hashes
             .insert(self.table.units[fi].path.clone(), iface.deep);
         self.report_lock().ok(Stage::UnitIface);
-        lock(&self.unindexed).push(self.table.units[fi].id);
         // This run's names, not those of the run that built it.
         let _ = self.iface[fi].set(Some(HeldIface {
             made: Arc::default(),
@@ -943,76 +916,24 @@ impl Run<'_> {
         }
     }
 
-    /// `src/lib.hd` lowered against its frozen interface, once per run.
-    /// Only the tasks of a REPL input whose session holds the library call
-    /// it ([`Run::with_lib`]): the input's closure holds the library's
-    /// unit, so its interface is built first. Another module's task may
-    /// run before that interface and would fix the result at `None` for the
-    /// whole run.
-    pub(crate) fn lib_scope(&self) -> Option<&LibScope> {
-        self.lib_scope
-            .get_or_init(|| {
-                let lib = self.lib_module()?;
-                let o = self.lower_module(lib, &mut DiagBuf::default())?;
-                let private = o
-                    .items
-                    .into_iter()
-                    .filter(|i| !i.public && !matches!(i.data, ItemData::Impl { .. }))
-                    .collect();
-                Some(LibScope {
-                    scope: o.scope,
-                    private,
-                })
-            })
-            .as_ref()
-    }
-
-    /// One module's items (private ones included), scope and kinds,
-    /// against its unit's frozen interface. Header diagnostics are the
-    /// unit interface's and use diagnostics its `HeaderCheck`'s, so
-    /// `diags` here is the caller's to drop.
-    pub(crate) fn lower_module(&self, m: usize, diags: &mut DiagBuf) -> Option<ModOut> {
-        let module = &self.table.modules[m];
-        self.iface_of(module.unit)?;
-        self.stage(Stage::ModulePrep, self.front_module(m, diags))
-    }
-
-    /// [`Self::lower_module`] from the front stage: the module its unit's
-    /// build made, or the one module lowered over the unit's interface.
-    /// cost: the module's sections, written, copied and read once.
-    fn front_module(&self, m: usize, diags: &mut DiagBuf) -> Result<ModOut, NotImplemented> {
-        let module = &self.table.modules[m];
-        let fi = module.unit.idx();
-        let mid = [ModuleId::from_raw(u32_of(m))];
-        let tests = self.role(m) == "test";
-        let job = self.modules_job(fi, &mid, unit_stage::UnitGoal::Module, tests, &[]);
-        let [items, docs, facts, uses, tested, ..] =
-            self.front((fi, Reads::Module(m)), &module.path, job, &mut |_, _| {})?;
-        let sections = [&items, &docs, &facts].map(|s| s.as_deref().unwrap_or_default());
-        let read = |bytes: Option<Vec<u8>>| decode_iface_diags(&bytes?);
-        let out = hd_iface::module_wire::decode_module(&self.names(), module.file, sections)
-            .zip(read(uses))
-            .zip(read(tested));
-        let Some(((mut out, uses), tested)) = out else {
-            let why = "the module it gave does not read";
-            return Err(selfhost::resolve_bug(&module.path, why));
-        };
-        self.place_module_diags(&mid, &uses, diags);
-        self.place_module_diags(&mid, &tested, &mut out.test_diags);
-        Ok(out)
-    }
-
-    /// The scope of each module of the root package, as text (`hd doc`
-    /// links): the module's own declarations and the names its `use`s bind.
-    pub(crate) fn doc_scopes(&self) -> Vec<(String, Vec<(String, hd_iface::Named)>)> {
-        let names = self.names();
+    /// The scope of each module of the root package (`hd doc` links): the
+    /// module's own declarations and the names its `use`s bind.
+    pub(crate) fn doc_scopes(&self) -> Vec<(String, Vec<u8>)> {
         let mut out = Vec::new();
         for (m, module) in self.table.modules.iter().enumerate() {
-            if module.package != 0 || !self.parse_of(m).is_ok() {
+            if module.package != 0
+                || !self.parse_of(m).is_ok()
+                || self.iface_of(module.unit).is_none()
+            {
                 continue;
             }
-            if let Some(o) = self.lower_module(m, &mut DiagBuf::default()) {
-                out.push((module.path.clone(), o.scope.named(&names)));
+            let fi = module.unit.idx();
+            let mid = [ModuleId::from_raw(u32_of(m))];
+            let tests = self.role(m) == "test";
+            let job = self.modules_job(fi, &mid, unit_stage::UnitGoal::Scope, tests, &[]);
+            let given = self.front((fi, Reads::Module(m)), &module.path, job, &mut |_, _| {});
+            if let Some([Some(scope), ..]) = self.stage(Stage::ModulePrep, given) {
+                out.push((module.path.clone(), scope));
             }
         }
         out

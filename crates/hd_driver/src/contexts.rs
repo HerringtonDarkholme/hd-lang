@@ -1,6 +1,5 @@
 //! What units reach, as sets over one shared persistent map, the same integer
-//! trie as methods and impl directories use, and the view of the interfaces
-//! that a set of units reads.
+//! trie as methods and impl directories use.
 use hd_base::UnitId;
 use hd_project::ModuleGraph;
 use std::sync::Mutex;
@@ -109,27 +108,5 @@ impl Contexts {
             }
         }
         out
-    }
-}
-
-pub(crate) struct View<'r, 'a> {
-    pub(crate) run: &'r super::Run<'a>,
-    pub(crate) reach: Reach,
-}
-
-impl hd_iface::iface::InterfaceContext for View<'_, '_> {
-    fn unit(&self, unit: UnitId) -> Option<&hd_iface::UnitIface> {
-        self.reach.all.contains(unit.raw()).then_some(())?;
-        self.run.iface_of(unit).map(|iface| &**iface)
-    }
-
-    fn iter(&self) -> Box<dyn Iterator<Item = &hd_iface::UnitIface> + '_> {
-        let units = self.reach.all.iter();
-        Box::new(units.filter_map(|u| Some(&**self.run.iface_of(UnitId::from_raw(u))?)))
-    }
-
-    /// One probe of the module table, not a scan of the units.
-    fn module(&self, module: &str) -> Option<&hd_iface::UnitIface> {
-        self.unit(self.run.table.unit_of_module(module)?)
     }
 }
