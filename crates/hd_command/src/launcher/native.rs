@@ -120,6 +120,7 @@ fn run(program: &Program, host: &HostSetup, io: HostIo, role: Role) -> Result<Ru
 }
 
 /// What `send` and `next` give.
+#[expect(clippy::unnecessary_wraps, reason = "a codec of `native::Encode`")]
 fn encode_frame(frame: Option<Vec<u8>>, handles: &mut Handles) -> HostResult<Vec<u8>> {
     let mut out = Encoder::new(handles);
     out.tag(usize::from(frame.is_some()));

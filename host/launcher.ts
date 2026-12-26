@@ -10,7 +10,8 @@
 // cost: one process for a program that locks a file, and a line each way per
 // call; one thread and one instance per worker, one compilation for all of
 // them, and a message each way per job.
-import type { ChildProcessWithoutNullStreams } from "node:child_process";
+import type { ChildProcessByStdio } from "node:child_process";
+import type { Readable, Writable } from "node:stream";
 import type { MessagePort } from "node:worker_threads";
 import type { RunConfig } from "./run-here.ts";
 
@@ -21,6 +22,9 @@ const { Worker, MessageChannel, isMainThread, workerData } =
   process.getBuiltinModule("node:worker_threads");
 const { pathToFileURL } = process.getBuiltinModule("node:url");
 
+/** `hd --launcher`, whose errors are this process's. */
+type Child = ChildProcessByStdio<Writable, Readable, null>;
+
 type Result = { ok: true; value: unknown } | { ok: false; error: string };
 type Reply = { id: number; value?: unknown; error?: string };
 
@@ -30,7 +34,7 @@ type Ask = string | Record<string, unknown>;
 /** The lock files of the `hd` at `path`, whose process starts with the first. */
 class LockFiles {
   readonly #path: string;
-  #process: ChildProcessWithoutNullStreams | undefined;
+  #process: Child | undefined;
   readonly #waiting = new Map<number, (result: Result) => void>();
   #asked = 0;
 
@@ -38,7 +42,7 @@ class LockFiles {
     this.#path = path;
   }
 
-  #start(): ChildProcessWithoutNullStreams {
+  #start(): Child {
     const child = spawn(this.#path, ["--launcher"], { stdio: ["pipe", "pipe", "inherit"] });
     createInterface({ input: child.stdout }).on("line", (line) => {
       const { id, value, error }: Reply = JSON.parse(line);
@@ -135,9 +139,11 @@ class Crew {
       return started;
     }
     const { port1: port, port2 } = new MessageChannel();
-    const { grants, hostProviders, program: name }: RunConfig = JSON.parse(
-      readFileSync(config, "utf8"),
-    );
+    const {
+      grants,
+      hostProviders,
+      program: name,
+    }: RunConfig = JSON.parse(readFileSync(config, "utf8"));
     // Beside `run.js`, where the program's glue is.
     const thread = new Worker(new URL("./launcher-worker.js", pathToFileURL(process.argv[1])), {
       workerData: { module, port: port2, config: { grants, hostProviders, program: name } },
