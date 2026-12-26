@@ -7,6 +7,7 @@ use pkg.own.pointer.facts.{
     Access,
     Prepared,
     accesses,
+    erased_at,
     lent_receiver,
     mutable,
     pointer_locals,
@@ -14,17 +15,7 @@ use pkg.own.pointer.facts.{
 }
 use pkg.own.pointer.loans.{Loan, loans}
 use pkg.tir.body.{Body, is_call, word}
-use pkg.tir.tag.{
-    AWAIT,
-    AWAIT_ALL,
-    AWAIT_VALUE,
-    CALL_VALUE,
-    DEFAULT_CALL,
-    LOAN_BEGIN,
-    READ,
-    REF,
-    STORE,
-}
+use pkg.tir.tag.{AWAIT, AWAIT_ALL, AWAIT_VALUE, CALL_VALUE, DEFAULT_CALL, READ, REF, STORE}
 use pkg.tir.topo.view
 
 ## How a body uses a top-level binding, a bit each. It writes it or a place in
@@ -85,15 +76,13 @@ pub fn find(cx: *dyn PointerCx, b: &Body, work: &mut usize) -> Facts:
         rows := pre.instructions(u32(sub))
         pointers := pointer_locals(cx, b, &rows)
         let mut found = Found { accesses: accesses(cx, b, &pre, &pointers, &rows) }
-        let lends = false
         for i in &rows:
             tag := b.tags[usize(*i)]
             if is_call(tag) || tag == CALL_VALUE || tag == DEFAULT_CALL:
                 found.calls.push(*i)
             if tag == AWAIT || tag == AWAIT_VALUE || tag == AWAIT_ALL:
                 found.waits.push(*i)
-            lends = lends || tag == LOAN_BEGIN
-        if lends:
+        if pre.lends:
             found.loans = loans(cx, b, &pre, &pointers, &rows, work)
         out.push(found)
     Facts { subs: out, globals: globals(cx, b, &pre), dyns: dyns(cx, b) }
@@ -104,7 +93,7 @@ fn dyns(cx: *dyn PointerCx, b: &Body) -> List[(u32, u32)]:
     let mut out: List[(u32, u32)] = []
     let mut seen: Set[(u32, u32)] = Set::new()
     for i in 0..b.len():
-        match cx.dyn_receiver(b, word(i)):
+        match erased_at(cx, b, word(i)):
             .Some(def) if seen.insert((def, b.ty[i])) => out.push((def, b.ty[i]))
             _ => pass
     out
@@ -113,7 +102,7 @@ fn dyns(cx: *dyn PointerCx, b: &Body) -> List[(u32, u32)]:
 # the rows, and the operands of the calls.
 fn globals(cx: *dyn PointerCx, b: &Body, pre: &Prepared) -> List[Global]:
     let mut out: List[Global] = []
-    if !names_global(b):
+    if !pre.globals:
         return out
     let mut receivers: Set[u32] = Set::new()
     for i in 0..b.len():
@@ -145,12 +134,3 @@ fn globals(cx: *dyn PointerCx, b: &Body, pre: &Prepared) -> List[Global]:
         if how != 0 && seen.insert((how, def)):
             out.push(Global { how, def, ty })
     out
-
-fn names_global(b: &Body) -> bool:
-    for i in 0..b.len():
-        tag := b.tags[i]
-        if tag == READ || tag == STORE || tag == REF:
-            match view(b, b.a[i]).root:
-                .Global(_, _) => return true
-                _ => pass
-    false

@@ -899,7 +899,6 @@ dependencies = [
  "hd_driver",
  "hd_host_abi",
  "hd_iface",
- "hd_tir",
  "hd_types",
  "hd_wasm",
  "libc",

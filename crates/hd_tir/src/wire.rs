@@ -27,6 +27,9 @@ use crate::ir::{
     Storage, Tag, place,
 };
 
+/// The run's tables, which name the ids that a body holds.
+pub type Names<'p> = (&'p InternPool, &'p PathTable, &'p ShardedInterner);
+
 const KINDS: [BodyKind; 7] = [
     BodyKind::Fn,
     BodyKind::Init,

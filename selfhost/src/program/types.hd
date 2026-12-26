@@ -259,6 +259,13 @@ impl Types:
     pub fn mutable_ref(&mut self, t: u32) -> bool:
         self.lay(t).ref_mutable(t)
 
+    ## [`target`], [`ownership`] and [`mutable_ref`] of a reference.
+    pub fn pointer(&mut self, t: u32) -> (u32, bool, bool, bool)?:
+        cx := self.lay(t)
+        let .Ref(target, fat, whole) = cx.kind(t) else:
+            return .None
+        .Some((target, fat, whole, cx.ref_mutable(t)))
+
     pub fn single_counted_address(&mut self, t: u32) -> bool:
         !self.open(t) && self.lay(t).direct(t)
 

@@ -118,12 +118,7 @@ impl PointerCx for BodyCx:
             .None => []
 
     fn dyn_receiver(&self, b: &Body, v: u32) -> u32?:
-        i := usize(v)
-        if b.tags[i] != READ && b.tags[i] != REF:
-            return .None
-        p := view(b, b.a[i])
-        if p.whole() || b.extra[p.to - 1] & PROJ_KIND != PROJ_DEREF:
-            return .None
+        p := view(b, b.a[usize(v)])
         root := match p.root:
             .Local(l) => b.local_ty[usize(l)]
             .Global(_, ty) => ty

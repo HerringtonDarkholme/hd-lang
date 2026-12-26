@@ -332,11 +332,6 @@ pub struct Input<'a> {
     /// What the calls of a body do ([`BodyCalls`]), asked once per body
     /// whose units a link makes; the second word: the build names its counts.
     pub body_calls: &'a (dyn Fn(&Body, bool) -> StageResult<BodyCalls> + Sync),
-    /// The facts the ownership passes read (`hd_tir::own::OwnCx`). Every
-    /// body went through the passes (`hd_tir::own`), so emission lowers
-    /// their read modes, `Drop`s and exit sets and decides no count itself
-    /// (`docs/compiler/tir-v2.md`, "The ownership passes").
-    pub own_cx: &'a (dyn hd_tir::own::OwnCx + Sync),
     /// The store of emitted units a dev link reads and fills (#2423),
     /// `None` where a link may not share one.
     pub units: Option<&'a dyn UnitStore>,
@@ -924,7 +919,6 @@ fn link_hooked(
         features: input.features,
         host_refs: input.host_refs,
         body_calls: input.body_calls,
-        own_cx: input.own_cx,
         // The store's body hashes are of the bodies before the hook.
         units: None,
         ported: input.ported,

@@ -14311,7 +14311,6 @@ impl Run<'_> {
                 features,
                 host_refs: &c.host_refs,
                 body_calls: &|body, named| env.body_calls(body, named),
-                own_cx: env,
                 units: link_units.as_ref().map(|u| u as &dyn hd_wasm::UnitStore),
                 ported: &ported,
             };
@@ -16540,10 +16539,6 @@ impl Env<'_> {
 }
 
 impl ProgramEnv for Env<'_> {
-    fn names(&self) -> Option<hd_tir::replay::Names<'_>> {
-        Some(self.tables())
-    }
-
     fn source_span(&self, at: hd_tir::ir::SourceAt) -> Option<Span> {
         let module = self.run.item_module(at.item)?;
         if at.node == hd_base::NodeIdx::NONE {

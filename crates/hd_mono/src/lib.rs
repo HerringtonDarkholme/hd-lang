@@ -41,12 +41,6 @@ use crate::layout::{CanonMemo, LayoutEnv, canon};
 /// What collection reads about the program (the driver implements it over
 /// TIR and interfaces).
 pub trait ProgramEnv: LayoutEnv {
-    /// The run's tables, by which a recording names its ids
-    /// (`hd_tir::replay`); `None` records nothing.
-    fn names(&self) -> Option<hd_tir::replay::Names<'_>> {
-        None
-    }
-
     fn body(&self, def: DefId) -> Option<&Body>;
     /// Whether `def` has a body ([`ProgramEnv::body`]), asked without
     /// running the passes over it.

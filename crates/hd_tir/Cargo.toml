@@ -8,9 +8,6 @@ repository.workspace = true
 include.workspace = true
 description = "TIR: the typed IR in columns, its builder, verifier, printer and wire form (hd compiler internals, no stable API; install `hd-lang`)"
 
-[features]
-test-utils = []
-
 [dependencies]
 hd_base = { workspace = true }
 hd_intern = { workspace = true }
