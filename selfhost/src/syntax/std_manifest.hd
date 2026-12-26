@@ -1,0 +1,256 @@
+## What a compiler finds std by (`hd_project::std_bundle`): a manifest of
+## the files that ship as they are, and the bundle that the playground takes
+## instead of them. `src/bin/std_files.hd` writes both.
+##
+## Both have one form: eight bytes that name it, an identity, the manifest's
+## version, the number of files, then for each its path, where its text
+## starts among all, its text's length, the hash of its text, and in a
+## manifest its skim, which is empty for a document that std's documentation
+## includes (`cli.doc.include.std`). The bundle's texts follow. Like a
+## compiler's sysroot archive, it is data that a reader borrows from.
+use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.syntax.columns.{text as put_text, word}
+
+pub let MANIFEST: string = "HDSTM\0\0\u{2}"
+pub let BUNDLE: string = "HDSTD\0\0\u{1}"
+# The first manifests, which name no version.
+let UNVERSIONED: string = "HDSTM\0\0\u{1}"
+
+## A file to write, by its path below the root.
+pub struct File:
+    pub path: string
+    pub text: string
+    ## Its skim, empty for a document.
+    pub skim: List[u8]
+
+## The manifest or the bundle of `files`, in the order of their paths, whose
+## identity is a hash of its own kind. A manifest's covers the skims: it is not
+## another's with the same sources.
+pub fn archive(magic: string, kind: string, files: &List[File]) -> List[u8]:
+    manifest := magic == MANIFEST
+    let mut hashed: List[u8] = []
+    put_text(&mut hashed, kind)
+    for file in files:
+        put_text(&mut hashed, file.path)
+        bytes(&mut hashed, file.text)
+    let mut directory: List[u8] = []
+    word(&mut directory, u32(files.len()))
+    let offset: u64 = 0
+    for file in files:
+        put_text(&mut directory, file.path)
+        long(&mut directory, offset)
+        long(&mut directory, u64(file.text.len()))
+        offset += u64(file.text.len())
+        put_hash(&mut directory, content_stamp(file.text))
+        if manifest:
+            for out in [&mut directory, &mut hashed]:
+                word(out, u32(file.skim.len()))
+                for byte in &file.skim:
+                    out.push(*byte)
+    let mut out = magic.to_utf8()
+    put_hash(&mut out, xxh3_128(&hashed))
+    if manifest:
+        put_text(&mut out, "")
+    out.extend(directory)
+    if !manifest:
+        for file in files:
+            bytes(&mut out, file.text)
+    out
+
+## The hash that stands for a source's text (`hd_project::content_stamp`).
+pub fn content_stamp(text: string) -> Hash128:
+    let mut content: List[u8] = []
+    put_text(&mut content, "source-content-stamp")
+    bytes(&mut content, text)
+    xxh3_128(&content)
+
+fn bytes(out: &mut List[u8], text: string) -> void:
+    out.extend(text.to_utf8())
+
+fn long(out: &mut List[u8], value: u64) -> void:
+    word(out, u32(value & 0xFFFFFFFF))
+    word(out, u32(value >> 32))
+
+fn put_hash(out: &mut List[u8], value: Hash128) -> void:
+    long(out, value.lo)
+    long(out, value.hi)
+
+## A file that a manifest lists.
+@derive(Eq, Debug)
+pub struct Listed:
+    ## Its path below std's root, with `/`.
+    pub path: string
+    ## The length of its text in bytes, and their hash.
+    pub size: u64
+    pub stamp: Hash128
+    # Where its skim is in the manifest.
+    skim_start: usize
+    skim_length: usize
+
+impl Listed:
+    ## Whether it is a document that std's documentation includes, not a
+    ## source: a source has a skim.
+    pub fn is_document(&self) -> bool:
+        self.skim_length == 0
+
+pub struct Manifest:
+    ## The files in the order of their paths.
+    pub files: List[Listed]
+    bytes: List[u8]
+
+impl Manifest:
+    ## The skim of `file`, as `pkg.syntax.file_skim` writes it. Cost: a copy
+    ## of it alone.
+    pub fn skim(&self, file: &Listed) -> List[u8]:
+        self.bytes.slice(file.skim_start, file.skim_start + file.skim_length)
+
+## The identity of the manifest `bytes`, and the version of the `hd` that
+## built it, unless it is of the first form. They are read alone, so that a
+## compiler can name both for a manifest that it cannot read further.
+## `.None` when `bytes` are no manifest.
+pub fn identity(bytes: &List[u8]) -> (Hash128, string?)?:
+    let mut head = Fields {}
+    magic := head.name(bytes).ok()?
+    if magic != MANIFEST && magic != UNVERSIONED:
+        return .None
+    hash := head.hash(bytes).ok()?
+    if magic == UNVERSIONED:
+        return .Some((hash, .None))
+    .Some((hash, .Some(head.text(bytes).ok()?)))
+
+## Reads a manifest, or says what is wrong with it. Cost: linear in the
+## paths; no skim is looked at.
+pub fn read_manifest(bytes: List[u8]) -> Result[Manifest, string]:
+    files := directory(&bytes)?
+    .Ok(Manifest { files, bytes })
+
+fn directory(bytes: &List[u8]) -> Result[List[Listed], string]:
+    let mut fields = Fields {}
+    if fields.name(bytes)? != MANIFEST:
+        return .Err("unknown std bundle format")
+    _ := fields.hash(bytes)?
+    _ := fields.text(bytes)?
+    count := fields.word(bytes)?
+    let mut files: List[Listed] = []
+    let end: u64 = 0
+    # A count that the bytes do not hold ends at the first file they lack.
+    for _ in 0..count:
+        path := fields.text(bytes)?
+        offset := fields.long(bytes)?
+        size := fields.long(bytes)?
+        stamp := fields.hash(bytes)?
+        skim_length := usize(fields.word(bytes)?)
+        skim_start := fields.take(bytes, skim_length)?
+        after := match files.last():
+            .Some(last) => last.path < path
+            .None => true
+        if !is_normal(path) || !after:
+            return .Err("std bundle paths must be normalized, unique and sorted")
+        if offset != end:
+            return .Err("std bundle payload ranges must be contiguous")
+        end = offset.checked_add(size).ok_or("std bundle payload range overflow")?
+        files.push(Listed { path, size, stamp, skim_start, skim_length })
+    if fields.at != bytes.len():
+        return .Err("unexpected native std manifest payload")
+    .Ok(files)
+
+# Reads the fields of a file that may be cut short or no manifest at all.
+struct Fields:
+    at: usize = 0
+
+impl Fields:
+    # Where the next `n` bytes start, which it moves past.
+    fn take(&mut self, bytes: &List[u8], n: usize) -> Result[usize, string]:
+        if n > bytes.len() - self.at:
+            return .Err("truncated std bundle")
+        start := self.at
+        self.at += n
+        .Ok(start)
+
+    fn word(&mut self, bytes: &List[u8]) -> Result[u32, string]:
+        at := self.take(bytes, 4)?
+        let value: u32 = 0
+        for k in 0..usize(4):
+            value |= u32(bytes[at + k]) << u32(8 * k)
+        .Ok(value)
+
+    fn long(&mut self, bytes: &List[u8]) -> Result[u64, string]:
+        low := u64(self.word(bytes)?)
+        .Ok(low | (u64(self.word(bytes)?) << 32))
+
+    fn hash(&mut self, bytes: &List[u8]) -> Result[Hash128, string]:
+        lo := self.long(bytes)?
+        .Ok(Hash128 { lo, hi: self.long(bytes)? })
+
+    # Eight bytes that name a format, which are text in those that are known.
+    fn name(&mut self, bytes: &List[u8]) -> Result[string, string]:
+        at := self.take(bytes, 8)?
+        string::from_utf8(bytes.slice(at, at + 8)).map_err(fn(_e): "unknown std bundle format")
+
+    fn text(&mut self, bytes: &List[u8]) -> Result[string, string]:
+        length := usize(self.word(bytes)?)
+        at := self.take(bytes, length)?
+        string::from_utf8(bytes.slice(at, at + length))
+            .map_err(fn(_e): "invalid std bundle path UTF-8")
+
+# Whether `path` stays below the root on every host.
+fn is_normal(path: string) -> bool:
+    if path.contains("\\") || path.contains(":") || path.contains("\0"):
+        return false
+    !path.split("/").any(fn(part): part == "" || part == "." || part == "..")
+
+tests:
+    use std.testing.it_each
+
+    fn written(paths: List[string]) -> List[u8]:
+        let mut files: List[File] = []
+        for path in paths:
+            let skim: List[u8] = if path.ends_with(".md"): [] else: [7, 8, 9]
+            files.push(File { path, text: "text of $path", skim })
+        archive(MANIFEST, "native-std-manifest", &files)
+
+    it("reads what it writes, a skim only when asked"):
+        read := read_manifest(written(["a.hd", "b/guide.md"])).expect("a manifest")
+        assert_equal(
+            [for f in &read.files => "${f.path} ${f.size} ${f.is_document()}"],
+            ["a.hd 12 false", "b/guide.md 18 true"],
+        )
+        assert_equal(read.files[0].stamp, content_stamp("text of a.hd"))
+        assert_equal(read.skim(&read.files[0]), [7, 8, 9])
+        assert_equal(read.skim(&read.files[1]), [])
+
+    it("the identity is read from the head alone"):
+        bytes := written(["a.hd"])
+        let .Some((hash, version)) = identity(&bytes.slice(0, 28)) else:
+            panic("no identity")
+        assert_equal((hash.hex(), version), (identity(&bytes).unwrap()._0.hex(), .Some("")))
+        first := "HDSTM\0\0\u{1}0123456789abcdef".to_utf8()
+        assert_equal(identity(&first).unwrap()._1, .None)
+        assert(identity(&"no manifest".to_utf8()).is_none() && identity(&[]).is_none())
+
+    it("a manifest that is cut short is one at no length"):
+        bytes := written(["a.hd", "b.md"])
+        for n in 0..bytes.len():
+            assert(read_manifest(bytes.slice(0, n)).is_err(), reason="$n bytes")
+        assert_equal(
+            read_manifest([bytes..., 0]).err(),
+            .Some("unexpected native std manifest payload"),
+        )
+
+    it_each(
+        "a path is one below the root, once, in order",
+        [
+            ["b.hd", "a.hd"],
+            ["a.hd", "a.hd"],
+            ["../a.hd"],
+            ["a//b.hd"],
+            ["a\\b.hd"],
+            ["c:/a.hd"],
+            [""],
+        ],
+        body=fn!(paths: List[string]):
+            assert_equal(
+                read_manifest(written(paths)).err(),
+                .Some("std bundle paths must be normalized, unique and sorted"),
+            )
+    )

@@ -1,0 +1,159 @@
+## The files that documentation includes (`cli.doc.include`), each read once
+## for a command: below a package's directory, or std's, whose included files
+## are entries of its manifest (`cli.doc.include.std`).
+use pkg.deps.sources.has
+use pkg.disk.std_tree.StdTree
+use pkg.doc.examples.{Documentation, IncludeError, documentation}
+use std.fs.{FsRead, canonicalize, read_text}
+use std.path.Path
+
+## Where the paths of include lines start.
+pub enum Root:
+    Package(directory: string)
+    ## Its files are read, and checked, by their manifest alone.
+    Std(tree: *mut StdTree)
+
+pub struct Includes:
+    root: Root
+    # The directory of a package, without links, once a file was asked for.
+    real: Result[Path, string]? = .None
+    # The files read so far, by their path below the root.
+    texts: *mut Map[string, Result[string, string]] = box({})
+
+impl Includes:
+    pub fn new(root: Root) -> Includes:
+        Includes { root }
+
+    ## The text of the file at `path`, below the root and without `..`
+    ## (`pkg.syntax.docs.below_root`), or why it cannot be included. Cost:
+    ## one read of each file, however many lines include it.
+    pub fn read!(&mut self, path: string) -> Result[string, string] $ FsRead:
+        match self.texts.get(&path):
+            .Some(known) => return known.clone()
+            .None => ()
+        read := match self.root:
+            .Package(directory) => self.below!(directory, path)
+            .Std(tree) =>
+                tree.text!(path)
+                    .ok_or("no file of the installed std manifest, or one that does not match it")
+        self.texts[path] = read
+        read
+
+    # A file of the package in `directory`, which no link leads out of it.
+    fn below!(&mut self, directory: string, path: string) -> Result[string, string] $ FsRead:
+        if self.real.is_none():
+            self.real = .Some(canonicalize!(Path(directory)).map_err(fn(e): "$e"))
+        root := self.real.clone().expect("it was just looked up")?
+        file := canonicalize!(root.join(path)).map_err(fn(e): "$e")?
+        if !file.starts_with(root):
+            return .Err("the include path leaves the package root through a symbolic link")
+        if !has!(file, .File):
+            return .Err("cannot read a regular file")
+        read_text!(file).map_err(fn(e): "$e")
+
+    ## The documentation of the source `text` (`pkg.doc.examples`), whose
+    ## module is `module`, with what it includes. Cost: that of
+    ## `documentation`, and for a text with an include line one lex more,
+    ## which says what to read first.
+    pub fn documentation!(
+        &mut self,
+        text: string,
+        module: string,
+        examples: bool,
+    ) -> Result[Documentation, IncludeError] $ FsRead:
+        root := match self.root:
+            .Package(_) => "package"
+            .Std(_) => "std"
+        let wanted: *mut List[string] = box([])
+        note := fn(path: string) -> Result[string, string]:
+            wanted.push(path)
+            .Ok("")
+        # A line that leaves the root ends the file there, now as below.
+        _ := documentation(text, module, root, false, note)
+        for path in wanted.clone():
+            _ := self.read!(path)
+        texts := self.texts
+        given := fn(path: string) -> Result[string, string]:
+            match texts.get(&path):
+                .Some(read) => read.clone()
+                .None => panic("the first pass names every include line")
+        documentation(text, module, root, examples, given)
+
+# A file of the tests, whose own include line stays text
+# (`cli.doc.include.nested`).
+let GUIDE: string = "A guide.\n@include(\"missing.md\")\n```hd\nanswer()\n```\n"
+
+tests:
+    use pkg.disk.std_tree.Place
+    use pkg.deps.testing.Counted
+    use pkg.syntax.std_manifest.{File, MANIFEST, archive, identity}
+    use std.fs.{FsWrite, MemoryFs, create_dir_all, write_bytes, write_text}
+
+    fn source(path: string) -> string:
+        "## @include(\"$path\")\npub fn answer() -> i32: 42\n"
+
+    fn disk!(files: List[(string, string)]) -> *mut Counted:
+        disk := MemoryFs::new()
+        $.with(FsWrite=disk):
+            for (path, text) in files:
+                create_dir_all!(Path(path).parent().unwrap_or(Path("/"))).unwrap()
+                write_text!(Path(path), text).unwrap()
+        box(Counted { files: disk })
+
+    it("a file that many sources include is read once"):
+        for n in [10, 40]:
+            files := disk!([("/w/docs/guide.md", GUIDE)])
+            $.with(FsRead=files):
+                let mut includes = Includes::new(.Package("/w"))
+                for i in 0..n:
+                    path := if i % 2 == 0: "docs/guide.md" else: "./docs/x/../guide.md"
+                    let .Ok(found) = includes.documentation!(source(path), "item$i", true) else:
+                        panic("no documentation")
+                    assert_equal(found.includes, ["docs/guide.md"])
+                    assert_equal([for e in &found.examples => e.name], ["doc item$i.answer[0]"])
+            # The two directories, the kind of the file and the file.
+            assert_equal(files.asked.len(), 4, reason="$n sources")
+
+    it("a line whose file cannot be read ends its source there"):
+        files := disk!([("/w/a.md", "A."), ("/w/d/x", ""), ("/etc/y", "")])
+        files.files.symlink!(Path("/etc/x"), Path("/w/link.md")).unwrap()
+        files.files.write_text!(Path("/etc/x"), "Outside.").unwrap()
+        $.with(FsRead=files):
+            let mut includes = Includes::new(.Package("/w"))
+            error := fn!(path: string) -> string $ FsRead:
+                match Includes::new(.Package("/w")).documentation!(source(path), "m", false):
+                    .Ok(_) => "none"
+                    .Err(e) => "${e.path} ${e.line}:${e.column}: ${e.message}"
+            assert_equal(error!("a.md"), "none")
+            assert_equal(error!("d"), "d 1:1: cannot read a regular file")
+            assert_equal(error!("../a.md"), "../a.md 1:1: the include path leaves the package root")
+            outside := "link.md 1:1: the include path leaves the package root through a symbolic link"
+            assert_equal(error!("link.md"), outside)
+            assert(error!("b.md").starts_with("b.md 1:1: "))
+            assert_equal(includes.read!("a.md"), .Ok("A."))
+
+    it("std's files are those of its manifest"):
+        files := disk!([("/std/guide.md", "Edited."), ("/std/time.md", "Time."), ("/std/x.md", "")])
+        listed := archive(
+            MANIFEST,
+            "native-std-manifest",
+            &[
+                File { path: "guide.md", text: "A guide.", skim: [] },
+                File { path: "time.md", text: "Time.", skim: [] },
+            ],
+        )
+        $.with(FsWrite=files.files):
+            write_bytes!(Path("/std/m"), listed.clone()).unwrap()
+        $.with(FsRead=files):
+            place := Place { root: "/std", manifest: "/std/m", remedy: "" }
+            hash := identity(&listed).unwrap()._0
+            tree := box(StdTree::open!(&place, hash, "1.0.0").expect("a tree"))
+            let mut includes = Includes::new(.Std(tree))
+            assert_equal(includes.read!("time.md"), .Ok("Time."))
+            assert(includes.read!("x.md").is_err())
+            # A file that is not listed is no error of the installation.
+            assert_equal(tree.errors.len(), 0)
+            let .Err(error) = includes.documentation!(source("guide.md"), "time", true) else:
+                panic("a changed file was included")
+            assert(error.message.contains("does not match"), reason=error.message)
+            assert_equal(tree.errors.len(), 1)
