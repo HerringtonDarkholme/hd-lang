@@ -24,7 +24,7 @@ use hd_project::ModuleTable;
 
 use crate::{CacheSection, ResultKey, lock};
 
-const KEPT: [usize; 6] = [0, 1, 4, 5, 6, 8];
+const KEPT: [usize; 7] = [0, 1, 4, 5, 6, 8, 9];
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(u8)]

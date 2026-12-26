@@ -17,3 +17,9 @@ hd> pair.names.len()
 1 : usize
 hd> pair.count
 1 : i32
+hd> [4, 5][1]
+5 : usize
+hd> [-4, -5][1]
+-5 : i32
+hd> [["a"]][0]
+["a"] : List[string]

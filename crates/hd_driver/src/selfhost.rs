@@ -45,6 +45,7 @@ use hd_base::{Hash128, HashMap, UnitId};
 use hd_iface::iface::Names;
 use hd_syntax::columns::{Columns, Syntax};
 
+use crate::host_declarations;
 use crate::unit_stage::file_key;
 
 pub use crate::unit_stage::UnitEntry;
@@ -383,7 +384,7 @@ impl Held<'_> {
         (path, modules): (&str, &[crate::unit_stage::Checking]),
         job: Vec<u8>,
         serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
-    ) -> Result<Vec<hd_check::ported::Ported>, NotImplemented> {
+    ) -> Result<Vec<crate::check::ported::Ported>, NotImplemented> {
         self.checked(path, job, serve, |bytes| {
             crate::unit_stage::bodies(names, bytes, modules)
         })
@@ -476,8 +477,8 @@ fn read_told(r: &mut hd_base::wire::Reader<'_>) -> Option<Vec<Told>> {
 
 impl Held<'_> {
     /// The errors of several modules, where `parts` holds what the check stage
-    /// gave of each: for `unit`, [`hd_check::ported::Joint::part`] of the
-    /// modules of a unit; for `reach`, [`hd_check::ported::Flow::part`] of
+    /// gave of each: for `unit`, [`crate::check::ported::Joint::part`] of the
+    /// modules of a unit; for `reach`, [`crate::check::ported::Flow::part`] of
     /// those of a package.
     ///
     /// # Errors
@@ -491,7 +492,7 @@ impl Held<'_> {
     }
 
     /// How the statements of the modules of a cycle run, whose
-    /// [`hd_check::ported::Flow::part`]s are `parts`, or why none can run next.
+    /// [`crate::check::ported::Flow::part`]s are `parts`, or why none can run next.
     ///
     /// # Errors
     /// As [`Self::check`]'s.
@@ -510,6 +511,19 @@ impl Held<'_> {
             };
             Some(Ok((0..r.count()).map(|_| run(r)).collect()))
         })
+    }
+
+    /// Where the packages' `[host]` tables and their traits marked `@host`
+    /// disagree: `answer` of `selfhost/src/check/hosts.hd`, which says what
+    /// `asked` holds.
+    ///
+    /// # Errors
+    /// As [`Self::check`]'s.
+    pub(crate) fn hosts(
+        &mut self,
+        asked: &[u8],
+    ) -> Result<Vec<host_declarations::Told>, NotImplemented> {
+        self.ask("hosts", &[asked], |r| Some(host_declarations::read_told(r)))
     }
 
     /// The implementations that overlap in `units`, each a path and whether
@@ -771,6 +785,8 @@ fn answer(
     mut job: Vec<u8>,
     serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
 ) -> Result<Vec<u8>, String> {
+    // A request of 80 MB would grow to 160.
+    job.reserve_exact(1);
     job.push(asked as u8);
     let Given::Unit(columns) = stage.run(job, Given::Unit(Box::default()), serve)? else {
         return Err("a unit's job gave a file".to_owned());
@@ -989,8 +1005,7 @@ impl hd_wasm::ported::Emitter for Emit<'_> {
         };
         let (settings, mut told) = (self.env.opt_settings())
             .ok_or_else(|| bug("its settings have no wire form".to_owned()))?;
-        let mut request = link.encode(&settings, self.pool, self.paths, self.syms)?;
-        let bytes = std::mem::take(&mut request.bytes);
+        let bytes = link.encode(&settings, self.pool, self.paths, self.syms)?;
         #[cfg(feature = "testing")]
         let mut recording = recording::start(&bytes);
         let of_link = super::table_stage::OfLink {
@@ -1016,9 +1031,8 @@ impl hd_wasm::ported::Emitter for Emit<'_> {
             let read = run.record_link(p, &mut || of.iter().for_each(|note| note.read()));
             Some(read.map(Into::into))
         };
-        let mut units =
+        let units =
             hd_wasm::ported::read_units(&answer, link, self.pool, self.paths, self.syms, &reads)?;
-        request.settle(&mut units);
         hd_base::work::add(Counter::StageUnits, units.len() as u64);
         Ok(units)
     }

@@ -1,7 +1,7 @@
 ## A build constant's guards (`module.rt.thread.reachable`): the blocks of
 ## a body that run only for one value of a constant such as
 ## `threads_reachable()`, which is known once collection has seen the whole
-## program. A port of `hd_tir::ir::guard`.
+## program. A port of `hd_tir::guard`.
 ##
 ## A `bool` value implies the constant's value through `!`, `&&` and `||`,
 ## so `threaded() && table == 0` guards as `threaded()` does. Cost: one

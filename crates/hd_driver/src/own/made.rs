@@ -17,8 +17,7 @@
 use hd_base::stable::StableHasher;
 use hd_base::{Hash128, PathId};
 use hd_cache::EntryKind;
-use hd_tir::ir::Body;
-use hd_tir::wire::{read_body_knowing, write_body_knowing};
+use hd_tir::Body;
 use hd_types::TyList;
 
 use super::super::{CacheSection, Env, ProgramTables, Run, StageResult, lock};
@@ -97,7 +96,7 @@ impl Env<'_> {
             }
             Some((_, wire)) => {
                 let known = run.pool.list_items(about);
-                let again = write_body_knowing(&made, &run.pool, &run.paths, &run.syms, known)?.0;
+                let again = made.stored(run.tables(), known)?.0;
                 if again != *wire {
                     run.stale(p, "owned form", (made.item, about));
                 }
@@ -115,14 +114,9 @@ impl Run<'_> {
             return None;
         }
         let body = &member.body;
-        let (wire, names) = write_body_knowing(
-            body,
-            &self.pool,
-            &self.paths,
-            &self.syms,
-            self.pool.list_items(about),
-        )
-        .ok()?;
+        let (wire, names) = body
+            .stored(self.tables(), self.pool.list_items(about))
+            .ok()?;
         let mut k = StableHasher::new("owned-written-body-v1");
         self.hash_run_settings(&mut k);
         k.u8(member.settling.marking as u8);
@@ -156,7 +150,7 @@ impl Run<'_> {
         let [wire, reads, decls, bodies] = <[_; 4]>::try_from(sections).ok()?;
         self.reads_unchanged(p, [&reads, &decls, &bodies])?;
         let known = self.pool.list_items(about);
-        let (body, _) = read_body_knowing(&wire, &self.pool, &self.paths, &self.syms, known)?;
+        let (body, _) = Body::read(&wire, self.tables(), known)?;
         let n = (body.item, about);
         self.keep_written_scans(p, n, key, [&wire, &reads, &decls, &bodies], &body);
         Some((body, wire))
@@ -176,8 +170,7 @@ impl Run<'_> {
         // The body is not its item's own, so a read of that one counts.
         let rows = self.read_rows(p, hd_base::DefId::NONE, &mut reads);
         let known = self.pool.list_items(about);
-        let (wire, mut names) =
-            write_body_knowing(made, &self.pool, &self.paths, &self.syms, known).ok()?;
+        let (wire, mut names) = made.stored(self.tables(), known).ok()?;
         names.extend_from_slice(&at.names);
         let nodes = [(made.item, about)];
         let [decls, bodies] = self

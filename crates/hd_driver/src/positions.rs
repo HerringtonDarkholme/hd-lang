@@ -21,12 +21,14 @@
 use hd_base::HashMap;
 use std::sync::{Arc, OnceLock};
 
+use crate::check::ported::Written;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{BuildProfile, DefId, FileId, Hash128, NodeIdx, PathId, SliceSort as _};
-use hd_check::ported::Written;
 use hd_iface::{Generic, Names, Src, show_ty_full};
-use hd_intern::{PathKind, PathTable, ShardedInterner};
+use hd_intern::{PathKind, PathTable};
 use hd_syntax::{Parse, parse};
+use hd_tir::BodyKind;
+use hd_tir::body::Stored;
 use hd_types::AdtId;
 use hd_types::{Ty, TyData};
 
@@ -88,21 +90,9 @@ pub struct ModuleInput {
 }
 
 impl ModuleInput {
-    pub(super) fn insert(
-        &mut self,
-        hash: Hash128,
-        path: String,
-        body: &hd_tir::Body,
-        syms: &ShardedInterner,
-    ) {
-        self.bodies.insert(hash, (path, Body::from_tir(body, syms)));
-    }
-
-    /// As [`Self::insert`], a body that nothing decoded.
+    /// Keeps the locations of a body that this run checked.
     pub(super) fn insert_written(&mut self, hash: Hash128, path: String, body: &Written) {
-        if let Some(at) = body.locations() {
-            let derived = body.kind == hd_tir::ir::BodyKind::DeriveInstance;
-            let found = Body::from_locations(at, derived);
+        if let Some(found) = body.stored().and_then(|at| Body::of(&at, None)) {
             self.bodies.insert(hash, (path, found));
         }
     }
@@ -139,48 +129,22 @@ pub struct Body {
 }
 
 impl Body {
-    fn from_tir(body: &hd_tir::Body, syms: &ShardedInterner) -> Self {
-        Self {
-            // A derived instance's nodes belong to its template source (#311).
-            syn: if body.kind == hd_tir::ir::BodyKind::DeriveInstance {
-                Arc::from([])
-            } else {
-                Arc::from(body.syn.as_slice())
-            },
-            name: String::new(),
-            hidden: false,
-            sites: None,
-            fallback: body
-                .fallback
-                .iter()
-                .map(|[inst, local]| {
-                    let name = local
-                        .checked_sub(1)
-                        .and_then(|l| body.local_name.get(l as usize))
-                        .map(|s| syms.resolve(*s).to_owned());
-                    (*inst, name)
-                })
-                .collect(),
-        }
-    }
-}
-
-impl Body {
-    /// A body from its wire form's locations alone
-    /// ([`hd_tir::wire::read_locations`]), as [`Body::from_tir`] reads
-    /// a decoded one.
-    fn from_locations(at: hd_tir::wire::Locations, derived: bool) -> Self {
-        Self {
+    /// The locations that the stored body `at` holds. The nodes of a derived
+    /// instance belong to its template's source (#311); `derived` says that it
+    /// is one, else its kind does.
+    fn of(at: &Stored<'_>, derived: Option<bool>) -> Option<Self> {
+        let derived = derived.unwrap_or(at.kind == BodyKind::DeriveInstance);
+        Some(Self {
             syn: if derived {
                 Arc::from([])
             } else {
-                Arc::from(at.syn)
+                Arc::from(at.nodes()?)
             },
             name: String::new(),
             hidden: false,
-            fallback: Arc::from(at.fallback),
+            fallback: Arc::from(at.fallback()?),
             sites: None,
-        }
+        })
     }
 }
 
@@ -446,9 +410,8 @@ impl ModuleSource {
     }
 
     /// Reads the module's bodies' locations from its `check` entry: a
-    /// body the build decoded already from it, any other from its wire
-    /// form's locations alone, never decoding its tables or columns
-    /// ([`hd_tir::wire::read_locations`]), so a warm run's positions cost
+    /// body that this run checked as it kept it, any other from its stored
+    /// form's locations alone ([`Stored`]), so a warm run's positions cost
     /// what a cold run's do. The entry's frame names (section 7) list the
     /// bodies' paths in its bodies' order (section 3).
     fn read(&self) -> Option<Module> {
@@ -481,12 +444,10 @@ impl ModuleSource {
             } else {
                 // A bad length-delimited body cannot invalidate later rows.
                 let marked = sites.as_ref().and_then(|s| s.get(i)).map(|s| s.0);
-                let Some(at) = hd_tir::wire::read_locations(bytes, marked.is_none()) else {
+                let Some(body) = Stored::of(bytes).and_then(|at| Body::of(&at, marked)) else {
                     continue;
                 };
-                let derived =
-                    marked.unwrap_or(at.kind == Some(hd_tir::ir::BodyKind::DeriveInstance));
-                Body::from_locations(at, derived)
+                body
             };
             if let (Some(lines), Some(sites)) = (
                 &self.input.code_lines,
@@ -713,7 +674,7 @@ pub fn write_frame_sites(
 ) {
     w.len_of(bodies);
     for b in bodies {
-        let derived = b.kind == hd_tir::ir::BodyKind::DeriveInstance;
+        let derived = b.kind == BodyKind::DeriveInstance;
         w.u8(u8::from(derived));
         let mut nodes: Vec<u32> = if derived {
             Vec::new()

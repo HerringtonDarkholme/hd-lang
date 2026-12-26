@@ -284,7 +284,7 @@ the module file's zero offset.
 
 - **Defaults are not in the interface as expressions.** A caller emits a
   call of the default's own body with the earlier arguments
-  ([crates/hd_check/DESIGN.md (type checking) §1.7](../hd_check/DESIGN.md#17-body-tasks-and-the-exactly-once-rule)),
+  ([docs/compiler/type-checking.md (type checking) §1.7](../../docs/compiler/type-checking.md#17-body-tasks-and-the-exactly-once-rule)),
   so it needs only the parameter's type and the fact that a default
   exists.
 - **Facts carry their type only.** A check needs only a fact's type.
@@ -294,7 +294,7 @@ Interfaces carry no template bodies or their hidden-helper closure;
 template bodies are read from source. Keys cover those reads: a module's
 check key and `HeaderCheck` key take the template
 text hash of each user template module in the closure
-(`template_hashes`, `crates/hd_driver/src/lib.rs`). That hash
+(`template_hashes`, `crates/hd_driver/src/front/checks.rs`). That hash
 (`template_text_hash`, `selfhost/src/syntax/skim.hd`) covers the
 module's API text and top-level statements, every method body of an
 implementation written with `by` (the template's own), and every body
@@ -346,7 +346,7 @@ Every header rule runs in exactly one of three stages:
 | --- | --- | --- | --- |
 | A | `UnitIface(F)`, step 5 | F's headers, its dependencies' interfaces | duplicate declarations; `private-type-leak`; `orphan-impl`; `nonlocal-impl`; `bare-parameter-impl-target`, `trait-value-impl-target`, `invalid-impl-target`; `unconstrained-impl-parameter` (projections included); `sealed-trait-implementation`; `ambiguous-row-pattern`; `misplaced-derivation`; a second template or a derive beside a written impl (`overlapping-impl`); `mixed-derived-law`; `duplicate-inherent-member`; `missing-result-type`; `default-order`; `generic-kind-mismatch`; cycles of aliases and supertraits (`supertrait-cycle`); `ambiguous-associated-type`; declared variance against every use in fields, payloads and methods, private inherent methods included; impl members against the trait: completeness (`missing-trait-method`), signature equality, associated-type bindings complete |
 | B | `HeaderCheck(F)`, after F's interface and its dependencies' interfaces | the solver over frozen impl tables | written types against their declared bounds, for every type written in a header (a `Set[K]` needs `K: Hash` from the item's own bounds: [`trait.bound.no-implied`](../../spec/lang/09-traits.md#r-trait.bound.no-implied)); supertraits of each impl and supertrait bindings (`missing-supertrait-implementation`); a derived newtype's base impl; a delegation target's impl |
-| C | body tasks | bodies | derive-instance member obligations; local impls; everything in [crates/hd_check/DESIGN.md (type checking)](../hd_check/DESIGN.md) |
+| C | body tasks | bodies | derive-instance member obligations; local impls; everything in [docs/compiler/type-checking.md (type checking)](../../docs/compiler/type-checking.md) |
 
 - **Why stage B is a task of its own.** Its goals need the impl tables of
   F and of every dependency. Its answers never change what a dependent's
@@ -498,7 +498,7 @@ run while unrelated units are still being resolved.
 #### 4.12.2 Solving
 
 The solver is designed in
-[crates/hd_check/DESIGN.md (trait solver)](../hd_check/DESIGN.md#the-trait-solver)
+[docs/compiler/type-checking.md (trait solver)](../../docs/compiler/type-checking.md#the-trait-solver)
 and built in `selfhost/src/types/solver.hd`. Candidates come, in order,
 from the parameter environment, a trait value as self, compiler-supplied
 impls of sealed traits, owner tables and the candidate directory, and

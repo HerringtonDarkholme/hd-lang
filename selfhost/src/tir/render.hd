@@ -7,10 +7,12 @@
 ##
 ## Cost: one pass over the body, plus the text.
 use std.cmp.min
+use std.collections.Set
 use std.testing.assert_equal
 use std.text.Parse
 use pkg.tir.body.{
     Body,
+    CAP_FRAME,
     CAP_NAMES,
     CHOICE_NAMES,
     Callee,
@@ -142,6 +144,12 @@ struct Printer['a, 'b]:
     ops: List[Operand] = []
 
 impl['a, 'b] Printer['a, 'b]:
+    fn is_function(&self, t: u32) -> bool:
+        match self.types.pool.get(t):
+            .Fn(_, _, _, _, _, _) => true
+            .Closure(_, _, _, _, _, _) => true
+            _ => false
+
     fn ty(&mut self, t: u32) -> string:
         self.types.show(t)
 
@@ -518,9 +526,24 @@ fn nonneg_and_exact(w: u32, out: &mut List[string]) -> void:
 ## One line per local, sub-body and instruction, then the ownership
 ## columns when the body has them.
 pub fn render(b: &Body, types: &mut Shower, fields: fn(u32, u32) -> (string, u32)?) -> string:
+    render_kept(b, types, fields, &[])
+
+## [`render`], and under each call the function values that it may keep past
+## itself, of the pairs `kept` of a call and an argument's value.
+pub fn render_kept(
+    b: &Body,
+    types: &mut Shower,
+    fields: fn(u32, u32) -> (string, u32)?,
+    kept: &List[(u32, u32)],
+) -> string:
     let mut p = Printer { b, types, fields }
     let mut out: List[string] = []
     out.push("${p.path(b.item)} (${KIND_NAMES[usize(b.kind)]})\n")
+    # The shared locals that may live in the frame.
+    let mut in_frame: Set[u32] = Set::new()
+    for c in 0..min(b.cap_local.len(), b.cap_mode.len()):
+        if b.cap_mode[c] == CAP_FRAME:
+            _ := in_frame.insert(b.cap_local[c])
     for i in 0..b.local_ty.len():
         let mut flags: List[string] = []
         for (bit, name) in &LOCAL_FLAGS:
@@ -529,6 +552,8 @@ pub fn render(b: &Body, types: &mut Shower, fields: fn(u32, u32) -> (string, u32
         shown := if flags.is_empty(): "" else: " [${flags.join(" ")}]"
         name := p.types.paths.symbols.resolve(b.local_name[i])
         out.push("  local \$$i $name: ${p.ty(b.local_ty[i])}$shown\n")
+        if in_frame.contains(&word(i)):
+            out.push("  frame cell [\$$i]\n")
     let mut caps: List[string] = []
     for c in 0..min(b.cap_local.len(), b.cap_mode.len()):
         caps.push("\$${b.cap_local[c]} ${CAP_NAMES[usize(b.cap_mode[c])]}")
@@ -539,6 +564,9 @@ pub fn render(b: &Body, types: &mut Shower, fields: fn(u32, u32) -> (string, u32
     for i in 0..b.len():
         if read[i]:
             out.push(p.inst(i))
+            for (call, value) in kept:
+                if call == word(i) && p.is_function(b.ty[usize(value)]):
+                    out.push("  %$call keeps %$value\n")
     p.owned(&mut out)
     out.join("")
 

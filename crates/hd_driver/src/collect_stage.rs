@@ -18,7 +18,7 @@ use hd_base::{DefId, HashMap, HashSet, NotImplemented, SliceSort as _, Stage, St
 use hd_iface::{ImplKind, ItemData};
 use hd_mono::{Collected, TooDeep};
 use hd_opt::steps::{Input, Step};
-use hd_tir::ir::{Body, NONE, SourceAt, u32_of};
+use hd_tir::{Body, NONE, SourceAt, u32_of};
 use hd_types::impl_wire::{ImplRow, write_plan};
 use hd_types::impls::{ImplTable, MemberStep};
 use hd_types::wire::{TableWriter, Tables, Told};
@@ -274,7 +274,7 @@ impl Env<'_> {
             let t = self.read_told(r, told)?;
             let (reader, ty) = (r.u32(), t.ty(r.u32()));
             let (pool, paths, syms) = self.tables();
-            let body = hd_tir::wire::read_told_body(r, pool, paths, syms, told)?;
+            let body = Body::read_told(r, (pool, paths, syms), told)?;
             let mut w = Message::new(told);
             self.give_owned(body, reader, ty, given, &mut w)?;
             return Some(w.finish());
@@ -531,10 +531,8 @@ impl Env<'_> {
         let Some(body) = self.shape_body(def) else {
             return Vec::new();
         };
-        let mut seen = hd_base::HashSet::default();
-        let all = body.ty.iter().chain(&body.local_ty).copied();
-        all.filter(|&ty| seen.insert(ty) && !self.run.pool.has_param(ty))
-            .collect()
+        let all = body.values().iter().copied();
+        all.filter(|&ty| !self.run.pool.has_param(ty)).collect()
     }
 
     /// Owns `nodes` all at once, so that independent ones are owned on every
@@ -712,7 +710,7 @@ impl Env<'_> {
             rows.def(self.run.known.stub);
             let names = self.run.names();
             for name in ["libm_powf", "float_pow_f64", "float_rem_f64"] {
-                rows.def(names.item("std.num", name));
+                rows.def(names.item(hd_iface::known::NUM_MODULE, name));
             }
             rows.words
                 .u8(u8::from(self.run.gates.runs(Step::FactProofs)));

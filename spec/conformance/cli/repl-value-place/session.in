@@ -11,3 +11,6 @@ pair := Pair { names: ["a"], count: +1 }
 pair.names
 pair.names.len()
 pair.count
+[4, 5][1]
+[-4, -5][1]
+[["a"]][0]

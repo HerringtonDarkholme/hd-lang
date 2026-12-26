@@ -10,7 +10,7 @@ use std::sync::Arc;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, InstId, NodeIdx};
 use hd_intern::{PathTable, ShardedInterner};
-use hd_tir::ir::{Body, NONE, SourceAt};
+use hd_tir::{Body, NONE, SourceAt};
 use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{InternPool, Ty, TyList};
 
@@ -122,7 +122,7 @@ impl Words<'_, '_> {
         };
         let t = &mut out.table;
         if self.flag() {
-            let id = InstId::from_raw(hd_tir::ir::u32_of(t.len()));
+            let id = InstId::from_raw(hd_tir::u32_of(t.len()));
             t.plain.insert((item, sub, args), id);
         }
         t.key.push(key);
@@ -281,7 +281,7 @@ pub fn read_collected(
         .map(|_| Some((InstId::from_raw(r.u32()), Trace::read(r, &t)?)))
         .collect::<Option<_>>()?;
     let made: Vec<Arc<Body>> = (0..made)
-        .map(|_| hd_tir::wire::read_told_body(r, pool, paths, syms, told).map(Arc::new))
+        .map(|_| Body::read_told(r, (pool, paths, syms), told).map(Arc::new))
         .collect::<Option<_>>()?;
     for (at, body) in named.supplied {
         out.supplied.insert(at, body.body(&made)?);

@@ -2185,7 +2185,7 @@ references, and open values.
   counts through the known path. A local reference may point
   inside an object (a field, an element), so a local `&T` value keeps
   the page-table path. The checker keeps a counted reference whole
-  (`hd_check`'s `lower_body_refs`):
+  (`selfhost/src/check`):
   - it makes a counted `Ref` only for a whole object: a local's or a
     value's own storage (a cell, or a frame slot with its zero count
     word, §23.38) or what a counted reference refers to; a place inside
@@ -2797,7 +2797,7 @@ object files.
   settings; not the program's declarations), the link's
   program-wide facts (flags, runtime, driven methods, addressed bindings,
   loan types, coinductive flags), the instance's key and its content: its
-  body without node indices (`hd_tir::wire::content_hash`), entry root, what
+  body without node indices (`hd_tir::body::tir_hash`), entry root, what
   it and its callees receive lent, and what collection found of it, which it
   hashes itself (`selfhost/src/mono/unit_facts.hd`): its call targets by
   stable names, the closures its types reach with what each captures, its
@@ -2998,8 +2998,8 @@ function, a rebuild sends what the edit reaches, and one whose units are all
 stored makes no call.
 
 - **The request** (`ported::Link`) holds, of the asked instances, what the
-  driver alone has: the build's settings, the bodies as columns of whole words
-  (`hd_tir::wire::write_body_in`), since each is read once and never stored,
+  driver alone has: the build's settings, the bodies with their IDs as rows of the
+  request's tables (`hd_tir::body::Body::put`),
   what their calls do, and which constants an initializer writes. Beside them
   is the program's file (`pkg.mono.file`), as collection wrote it: its call
   targets and instances, each behind an index of where its rows start, then

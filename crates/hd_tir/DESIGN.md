@@ -3,7 +3,7 @@
 Part of the [compiler design](../../docs/compiler/ARCHITECTURE.md).
 
 The detailed type-checking design is
-[crates/hd_check/DESIGN.md (type checking)](../hd_check/DESIGN.md); this
+[docs/compiler/type-checking.md (type checking)](../../docs/compiler/type-checking.md); this
 file keeps the summary of body checking and the TIR definition.
 
 ### 4.13 Body Checking
@@ -13,7 +13,7 @@ file keeps the summary of body checking and the TIR definition.
 The checker is hd code (`selfhost/src/check`), a job of the front stage. It
 checks a module at once, on the module's own thread; the modules of a unit
 are checked in parallel. `ModulePrep(m)` asks for it on a cache miss, and
-`hd_check::ported` reads what it gives.
+`hd_driver::check::ported` reads what it gives.
 
 | Phase | Work |
 | --- | --- |
@@ -22,7 +22,7 @@ are checked in parallel. `ModulePrep(m)` asks for it on a cache miss, and
 | Bodies | each body once, in the order of the names it holds; then the rows that wait (`rows/solve.hd`) |
 | Finish | the initialization order (`late.hd`), the module's summary (`summary.hd`), what the linter reads (`noted.hd`), the answer (`give.hd`) |
 
-**Each body is checked to its end once** (crates/hd_check/DESIGN.md (type
+**Each body is checked to its end once** (docs/compiler/type-checking.md (type
 checking) rule TC-4). A body that reads an omitted result not known yet
 waits for that one, below.
 
@@ -89,13 +89,13 @@ that built the module's unit checks it from what it holds.
   length and bytes of its errors that belong to no body (the errors of its
   declarations; with one, the module is refused, whatever its bodies are),
   what its derivations add, a method and its finished TIR each
-  (`hd_check::ported::Derivations`), and
+  (`hd_driver::check::ported::Derivations`), and
   for a module whose job line is `facts 0` what the linter reads of it
   (`SourceFacts::read`), then for each body its
   module's index in the job, the row of its definition, a byte that says
   what it is of that, its node or `NONE`, and a byte that says how it ended:
   - *Checked* (0): the lengths and bytes of its finished TIR
-    (`hd_tir::wire`), of what it has beside it (`hd_types::wire::Beside`:
+    (`pkg.tir.wire`), of what it has beside it (`hd_types::wire::Beside`:
     the row it solved where the declaration omits it, and the
     implementations its calls take for the bounds of what they call), and
     of its warnings, of which there are none yet.
@@ -112,7 +112,7 @@ that built the module's unit checks it from what it holds.
   function reuses its errors, needs the resolver's anchors
   (`hd_iface::anchor`) in their place.
 - **Keys.** A definition, a part and a node name a body
-  (`hd_check::ported::Key`). The part tells apart what no node does: a
+  (`hd_driver::check::ported::Key`). The part tells apart what no node does: a
   function's own body or a forwarding method's, a default's value, each
   method that `@error` generates, the facts of one place that a derivation
   sees, the module's initialization, a function's facts, and the facts and
@@ -120,7 +120,7 @@ that built the module's unit checks it from what it holds.
   errors. The byte's values only grow
   (`selfhost/src/check/part.hd`). Two bodies of one key, or an unknown part,
   make the frame unreadable, which is a bug of the stage.
-- **Refused bodies.** `hd_check::ported` reports the errors and gives one poison
+- **Refused bodies.** `hd_driver::check::ported` reports the errors and gives one poison
   value, as for a body that ran out of fuel. One mistake gives one error
   (rustc's `ErrorGuaranteed`): a value that does not fit counts as one of
   the type expected, and a type nobody could find is poison, of which
@@ -149,14 +149,14 @@ that built the module's unit checks it from what it holds.
   A variable still unsolved at the end is `cannot-infer-type` when no
   solution exists and `ambiguous-type` when several do. The permission
   join, the instantiation choice and its trial bound are in
-  [crates/hd_check/DESIGN.md (type checking) §2.4 and §3.4](../hd_check/DESIGN.md#24-calls-and-use-site-type-arguments).
+  [docs/compiler/type-checking.md (type checking) §2.4 and §3.4](../../docs/compiler/type-checking.md#24-calls-and-use-site-type-arguments).
 - **Tables.** `InferTable` (`selfhost/src/types/unify.hd`) is union-find
   with union by rank and no path compression, so a lookup never writes
   and a rollback undoes each link exactly. Literal widths follow
   [Literal Inference](../../docs/compiler/goals.md#literal-inference):
   literal classes in union-find, the family rule for methods on open
   literals, and no statement retry
-  ([crates/hd_check/DESIGN.md (type checking) §3.6](../hd_check/DESIGN.md#36-literal-widths)).
+  ([docs/compiler/type-checking.md (type checking) §3.6](../../docs/compiler/type-checking.md#36-literal-widths)).
 - **Speculation without copies.** Trying a candidate pushes bindings on a
   trail, and failure pops back to a mark. No checker state is cloned.
 - **No overloading, no disjunctions.** Every call resolves to one callee by
@@ -203,14 +203,14 @@ design:
 - **Mutability and access** checks run during checking, on the
   checker's own access types and local flags, never over TIR
   ([Writable Places](../../spec/lang/04-type-system.md#writable-places);
-  [crates/hd_check/DESIGN.md (type checking) §8](../hd_check/DESIGN.md#8-mutability-access-and-initialization)).
+  [docs/compiler/type-checking.md (type checking) §8](../../docs/compiler/type-checking.md#8-mutability-access-and-initialization)).
 - **Typed holes.** `_` and `todo()` record the expected type and the
   in-scope names whose types fit, for the hole diagnostic.
 - **Definite initialization** of locals and the `let-else` rules are
   one checker pass after overload selection, over the body's committed
   branch records and a side table of the syntax lowering erases, so a
   trial never decides them. They read no emitted code, so checking does
-  not depend on emission (crates/hd_check/DESIGN.md (type checking)
+  not depend on emission (docs/compiler/type-checking.md (type checking)
   §8.4 and rule TC-3).
 
 #### 4.13.4 Rows
@@ -302,7 +302,7 @@ tuple, and a spread `f(args...)` unifies a tuple with a parameter list.
 Tuple rest elements are the `rest` field of the tuple type. Tuple `Eq`,
 `Ord`, `Hash` and `Debug` come from std's tuple templates: `Impl`
 evidence of the template at the tuple type, like any impl
-([crates/hd_check/DESIGN.md (trait solver) §3.9](../hd_check/DESIGN.md#39-compiler-supplied-impls)).
+([docs/compiler/type-checking.md (trait solver) §3.9](../../docs/compiler/type-checking.md#39-compiler-supplied-impls)).
 
 **Arity-generic function types.** A function type's `params` spell its
 inputs tuple in one of three forms (`Inputs`): one parameter per element,
@@ -353,7 +353,7 @@ ranges, `Option` and tuples (`selfhost/src/check/useful.hd`).
   its scope, the opt-in module's items, and both units' closures. An
   opt-in module's check key takes the template text hash of each
   non-std template module in its closure whose trait the module's text
-  names (`template_hashes`, `crates/hd_driver/src/lib.rs`); a
+  names (`template_hashes`, `crates/hd_driver/src/front/checks.rs`); a
   module whose text names neither `derive` nor `Structure` takes none.
   The hash covers the module's API text, the template's method bodies,
   and every body whose signature a caller infers
@@ -393,11 +393,11 @@ ranges, `Option` and tuples (`selfhost/src/check/useful.hd`).
 - **No coinductive assumption.** The derived head is already in the
   target module's impl table, so a member goal such as `List[Tree[T]]:
   Eq` reaches it as an ordinary `Impl` and the search meets no cycle
-  ([crates/hd_check/DESIGN.md (trait solver) §3.10](../hd_check/DESIGN.md#310-derives-delegation-and-error)).
+  ([docs/compiler/type-checking.md (trait solver) §3.10](../../docs/compiler/type-checking.md#310-derives-delegation-and-error)).
 - **Opt-in bodies become the derived methods.** Each checked template
   method becomes a method of the derived implementation: the opt-in body
   is kept, the template's `T` replaced by the target and the methods'
-  parameters by the instance's (`hd_tir::wire::map_ids` rewrites every
+  parameters by the instance's (`pkg.tir.wire.map_ids` rewrites every
   run ID), and each `Structure` call chooses the derivation itself
   (`Impl` choice), so collection calls these bodies directly. The bodies
   and the derived methods' items join the module's check entry.
@@ -531,7 +531,8 @@ same columns.
 
 The storage card is
 [docs/compiler/data-structures.md §3.18](../../docs/compiler/data-structures.md#318-tir).
-The encoding is `hd_tir::ir::Body` (`src/ir.rs`):
+The encoding is `Body` of `selfhost/src/tir/body.hd`, here in Rust's
+notation, with the data words `a` and `b` as one pair:
 
 ```rust
 pub struct Body {
@@ -558,7 +559,7 @@ pub struct Body {
     pub consts: Vec<(Ty, u64)>,         // body-local constants, by constant Ref
     pub strings: Vec<Box<str>>,         // string constants' text
     pub label: Box<str>,                // what a Fact body is attached to, for panics
-    pub fallback: Vec<[u32; 2]>,        // overflow checks on a literal's usize default; outside the hash
+    pub fallback: Vec<[u32; 2]>,        // overflow checks on a literal's usize default; with the local each reads
     pub held_args: Vec<(u32, u32)>,     // a call whose result a bare reference binding stores, and the argument it holds
     pub loan_slots: Vec<LoanSlot>,      // per-call origin groups and reference fragments
     pub const_inits: Vec<(DefId, Ty, [u32; 2])>, // an init body's scalar constant-initialized bindings
@@ -577,8 +578,8 @@ pub struct Inst(pub u32);
 pub struct Ref(pub u32);   // bit 31 clear: an Inst's value; set: a row in this body's consts
 ```
 
-The `Tag` enum and each tag's operand schema come from one `tags!` table
-in `src/ir.rs`, so every encoding goes through it.
+The tags and each tag's operand schema are the tables of
+`selfhost/src/tir/tag.hd`, so every encoding goes through them.
 
 - **Four kinds of reference.** The schema (`Op`) types every operand word
   as one of: a **value** (`Ref`), a **child block** (an `Inst` of a
@@ -603,7 +604,7 @@ in `src/ir.rs`, so every encoding goes through it.
 - **Owned blocks have their owner as parent.** A `Block` named by an
   `If`, `Match` or `Loop` child-block operand is owned by that
   instruction. It is also listed in the enclosing block (invariant 2),
-  and walks skip it there. The structure passes (`ir::topo`) take the
+  and walks skip it there. The structure passes (`pkg.tir.topo`) take the
   owner as its parent, so a loop's body is inside its `Loop`. A guarded
   `match` row has one condition block, named by the `Guard` of every
   decision path that reaches the row. Its owner there is the innermost
@@ -615,7 +616,7 @@ in `src/ir.rs`, so every encoding goes through it.
   a column written once at `finish`. The checker decides the modes
   (rule TC-1); the builder only stores them. No instruction word is
   patched.
-- **Places** (`ir::place`, `Place`; [docs/compiler/tir-v2.md](../../docs/compiler/tir-v2.md#places)).
+- **Places** (`Place`; [docs/compiler/tir-v2.md](../../docs/compiler/tir-v2.md#places)).
   A place is a root (a local, a top-level binding and its type, a value,
   a tier-2 frame slot, or a pointer's target) and projections (dereference, field by
   declaration index, and enum variant). A
@@ -667,7 +668,7 @@ is readonly; `Read [@g]` has the binding's type.
 | `DefaultCall` | a: `[default body DefId, type arguments]`, b: `[earlier argument values, providers]` | the parameter's or field's type, substituted. One per omitted argument, per call |
 | `Coerce` | a: value, b: `[kind, evidence or NONE]` | the target type in `ty`; the kinds are in the table below |
 
-**Coercion kinds** (crates/hd_check/DESIGN.md (type checking) §4.2). Each
+**Coercion kinds** (docs/compiler/type-checking.md (type checking) §4.2). Each
 changes the type, so each is an explicit instruction and invariant 4
 holds.
 
@@ -698,7 +699,7 @@ and a data field default at each construction that omits it
 ([`data.default.eval`](../../spec/lang/08-data-and-enums.md#r-data.default.eval)).
 
 - Each default is a body of its own, kind `Default`, checked once in its
-  declaring module (crates/hd_check/DESIGN.md (type checking) §1.7). Its
+  declaring module (docs/compiler/type-checking.md (type checking) §1.7). Its
   parameters are the callee's earlier parameters; a field default has
   none. Its `DefId`'s stable path is the declaration's path plus the
   parameter or field name.
@@ -744,7 +745,7 @@ a kind and a full 32-bit value.
 | `Builtin` | a `BuiltinImpl` number | a sealed trait answered from the type's form, such as `Any`, `AnyRef`, `Tuple` or `Copy` |
 
 These are the solver's `Evidence` values
-([crates/hd_check/DESIGN.md (trait solver) §8.1](../hd_check/DESIGN.md#81-what-a-holds-answer-carries))
+([docs/compiler/type-checking.md (trait solver) §8.1](../../docs/compiler/type-checking.md#81-what-a-holds-answer-carries))
 written into TIR.
 Tuple `Eq`, `Ord`, `Hash` and `Debug` are `Impl` choices of std's tuple
 templates, not `Builtin`. A `Builtin` callee has no TIR body: collection
@@ -914,7 +915,7 @@ IDs used by `ProviderGet`, `ItemRef`, a global place root,
 `DefaultCall`, `With`, `ContextNew` and calls live in their `extra`
 records. The two data words hold only record offsets, values or
 declaration indices, because the wire writer remaps typed words in
-`extra` (`id_words`, `src/wire.rs`) and never guesses whether a data word
+`extra` (`pkg.tir.wire`) and never guesses whether a data word
 is a run ID.
 
 ##### What The Checker Desugars
@@ -1046,7 +1047,7 @@ impl TirBuilder {
 - **Slots.** An arm's tail coercion is decided at the join, after the arm
   closed. The arm reserves a slot for its tail, and closing the `If` or
   `Match` fills each arm's slot. The verifier rejects an unfilled slot.
-  [crates/hd_check/DESIGN.md (type checking)](../hd_check/DESIGN.md) says when the checker reserves.
+  [docs/compiler/type-checking.md (type checking)](../../docs/compiler/type-checking.md) says when the checker reserves.
 - **Speculation.** `checkpoint` and `rollback` truncate every column,
   `extra` and the scratch stack together.
 
@@ -1174,7 +1175,7 @@ The verifier checks each of these:
     (`selfhost/src/tir/lift.hd`): its code is collection's closure instance at the
     item's arguments followed by its own; an instance body makes a bound
     one a plain sub-body and empties an open one, so it holds none.
-26. **The checker's read marks hold** (`ir::marks`): the checker
+26. **The checker's read marks hold** (`pkg.tir.marks`): the checker
     marks each read `copy` when its type copies, `move` when its value
     moves where it is used, and `borrow` when every use only lends it.
     A `copy` read's type copies; no use of a place follows its `move` on
@@ -1335,53 +1336,66 @@ from the solver, so neither is checked again.
   use (lent, consumed, a call argument, a block tail, a drop); the
   verifier reads the same.
 
-**The wire form** (`write_body`, `src/wire.rs`): one blob per body.
+**The wire form** (`selfhost/src/tir/wire.hd`). A stage writes a body and a
+stage reads it. The driver, which passes it from one to the other and to the
+store, keeps its bytes and never decodes a column (`hd_tir::body`).
 
 | Part | Content |
 | --- | --- |
-| hashed length | `u32`: the byte length of the hashed prefix |
-| tables | the body's own entry-local string, path and type tables; every `Symbol`, `DefId` and `Ty` in that body is a row in them |
-| item, kind, phase | the item's path row, the body kind, the `Phase` and the instance mark, hashed so an instance body's hash differs from its item's checked body's |
-| columns | `tags`, `data`, `ty`, `extra`, the local, sub-body, label and capture columns, `consts`, `strings`, `label`; ID words of `extra` remapped by `id_words`, other words copied |
-| locations | `syn`, `local_syn`, `fallback`: after the hashed prefix |
-| owned section | an owned body's pass columns, `exit_drops` to `inlined`, its frames' callees as path rows; written only when one is non-empty |
+| header | a stored body's only: how many bytes after it the hash covers, and where the block starts |
+| tables | string, path and type tables: a stored body's own, or those that the bodies of one message share |
+| lists | the definitions, names, types and type lists that the body names, each once, as rows of the tables |
+| edits | what whoever reads the body changes in it first |
+| block | the form, the kind, the `Phase` and the instance mark; the item; where the locations start; the outline; the columns, a finished body's pass columns last; `syn` and `local_syn` |
 
-- **One column table.** `columns!` in `src/wire.rs` lists each `Body`
-  column once, with how its rows are written (`Field`, `Row`), and makes
-  the writer, the reader, the owned-section test and `Body::new` from it,
-  as `tags!` lists each tag's operands. A column is added in one place.
-  A golden test pins the encoded bytes of a body with every column set.
+- **A list of ids for each body.** The block names each `DefId`, `Symbol`,
+  type and type list by its place in the body's own lists, so its bytes hold
+  no run ID. Passing a body on writes the lists against the tables of
+  the message, or of the entry, and copies the block. This is how a linker
+  moves an object's code: it reads the symbol table and copies the section.
+- **Two forms.** A stage stores a body packed, each word in one, three or five
+  bytes, and tells it plain: whole words, and the position of each ID word of
+  `extra`, so the reader finds them without a walk of the records. A reader
+  takes either form from either place. Three in five bytes of a plain block
+  are zeros, so the driver keeps one in the store without them
+  (`hd_tir::body::Body::stored`, Cap'n Proto's packing).
+- **The outline** is what the driver asks of a body: how many instructions it
+  has, the types of its values and its locals (the first of its list of
+  types), its result, its parameters, whether it holds a `Hole` or `Poison`,
+  its fallback rows with the locals' names, what it does with the parameters
+  that it may take by address, the constants of an `Init` body, and what each
+  closure literal captures.
+  `pkg.tir.body_ids.outline` writes it, and `hd_tir::body::Body` reads it.
+- **Edits** (`pkg.tir.edits`). A body differs from its stored one in three
+  cases, which the driver writes before the block and the reader applies:
+  a fetched package's calls say that they are not the root package's
+  (`fn.caller.root-package`), the room functions of a checked build use its
+  ledger, and a step of a module cycle runs a part of an `Init` body
+  (`module.init.cycle.step`). The body's key holds each.
 - **Remap, not copy.** Pool indices, `DefId`s and `Symbol`s are run IDs
-  and cannot be written. `id_words` knows the ID-carrying words of each
-  tag, and a tag whose words are not mapped is refused with a structured
-  error, never written with run IDs. `map_ids` rewrites a decoded body
-  into another run's IDs.
-- **Owned bodies too.** A checker's body has no pass output, so its
-  bytes and hash are as before. An owned body (after the ownership
-  passes) adds the owned section after the locations, for a cache of
-  std's owned bodies across builds. An ownership statement's IDs
-  are its place's; a count record holds none.
+  and cannot be written. The writer knows the ID words of each tag's
+  records (`Refs`), and a body with a tag whose words it does not
+  know is refused, never written with run IDs. `map_ids` rewrites a
+  body's IDs in place.
 - **Reached records only.** `extra` is written with only the records
   the body reaches, in first-reach order, every pointer renumbered
   (`compact`). A rebuild leaves records nothing reaches, such as an
   inlined call's callee record, whose IDs no remapping sees; dropping
   them makes the bytes a function of the body's content, the same for
-  every run and thread count. One enumeration (`references`) lists how
+  every run and thread count. One enumeration (`Refs`) lists how
   a word reaches a record: a data word by its `Op`, the `ProviderGet`
   and `ItemRef` meta records, a closure's `sub_params` record (the
   root's only when it has parameters); the ID
-  remapper and the compaction both read it. A debug build decodes every written body and checks that it encodes
-  back to the same bytes.
-- **The TIR hash** (`tir_hash`) is the hash of the hashed prefix. Because
-  tables are per body, it is a function of that body alone, the same on
+  remapper and the compaction both read it.
+- **The TIR hash** (`tir_hash`) is the hash of all of a stored body but its
+  header and its locations. Because
+  the tables are per body, it is a function of that body alone, the same on
   every run and thread count. A module pays for this stability by
   repeating strings, paths and types shared by several bodies once per
   body.
-- **Positions are not hashed.** The location columns come after the
-  hashed prefix, so moving a body, or changing a header so later
+- **Positions are not hashed.** The locations come last,
+  so moving a body, or changing a header so later
   syntax-node indices shift, keeps the hash and reuses its emitted code.
-- **Reading.** `read_body` decodes a body and interns its tables into
-  the current run's pool.
 
 ### 4.14 Diagnostics
 
@@ -1440,16 +1454,16 @@ same way on every run, thread count and cache state.
 | chain length | binary operators and postfix operations on one path, brackets included; `.m(...)` is one; the `?` marks after one type | 10,000; 500 in the browser build (`MAX_CHAIN_LINKS`, same file) | `nesting-too-deep` |
 | trait resolution depth | nested subgoals | 64 | `trait-resolution-depth` |
 | projection depth | associated-type bindings one normalization follows, one after another, in the checker and in codegen | 64 (`PROJECTION_DEPTH` of `selfhost/src/types/projection.hd`) | `trait-resolution-depth` |
-| body fuel | candidates, subgoals, unification steps, matrix cells, trials, joins, obligation retries; memo hits at their stored cost ([crates/hd_check/DESIGN.md (type checking) §11.1](../hd_check/DESIGN.md#111-what-counts)) | `Fuel::BODY_DEFAULT`, 2^24 steps per body (`crates/hd_base/src/lib.rs`) | see below |
+| body fuel | candidates, subgoals, unification steps, matrix cells, trials, joins, obligation retries; memo hits at their stored cost ([docs/compiler/type-checking.md (type checking) §11.1](../../docs/compiler/type-checking.md#111-what-counts)) | `Fuel::BODY_DEFAULT`, 2^24 steps per body (`crates/hd_base/src/lib.rs`) | see below |
 | embedding depth | nested `data` embedding | the spec's | `embedding-too-deep` |
-| type depth | type constructors on the longest path from a type down to a leaf, for a body value's type and a written one; every type walk in `hd_check` and `hd_types` stops there | 1,000 (`hd_base::limits::TYPE_DEPTH`) | `type-too-large` |
+| type depth | type constructors on the longest path from a type down to a leaf, for a body value's type and a written one; every type walk in the checker and `hd_types` stops there | 1,000 (`hd_base::limits::TYPE_DEPTH`) | `type-too-large` |
 | instantiation depth | nesting depth of an instance's type arguments; length of the request chain from a root; also row keys grown by polymorphic recursion | 32; 256 | `instantiation-too-deep`: a build error, and for rows a check error |
 | file size | bytes in one source file; the lexer reads none of a larger one, so every offset fits its `u32` | 16 MiB (`hd_base::limits::FILE_SIZE`) | `file-too-large` |
 | match work | one match's coverage and reachability checks: each state of the usefulness work stack costs one plus its rows, as rustc's pattern complexity counts; also charged to body fuel | 2^22 (`hd_base::limits::MATCH_WORK`) | `match-too-complex`, on the match |
 
 A body that runs out of fuel is `item-too-complex` naming the item, with
 its TIR rolled back to one `Poison`
-([crates/hd_check/DESIGN.md (type checking) §11.2](../hd_check/DESIGN.md#112-running-out)).
+([docs/compiler/type-checking.md (type checking) §11.2](../../docs/compiler/type-checking.md#112-running-out)).
 
 Usefulness is exponential in the worst case: a match over a tuple of
 `bool`s can encode a SAT formula. A match past its work is one

@@ -11,8 +11,8 @@ use std::sync::Arc;
 
 use hd_base::wire::{Reader, Writer};
 use hd_base::{NotImplemented, Stage, StageResult};
-use hd_tir::ir::{Body, NONE};
 use hd_tir::own::{Tri, Uncopied};
+use hd_tir::{Body, NONE};
 use hd_types::TyList;
 use hd_types::wire::Told;
 
@@ -162,11 +162,10 @@ impl Env<'_> {
             declared: false,
             silent: false,
         };
-        let calls = (body.tags.iter()).filter(|&&tag| tag == hd_tir::Tag::Call);
-        let n = calls.count();
         let job = self.own_job(opt_stage::CALLS, body, settled);
         let read = |r: &mut Reader<'_>, told: &mut Told| {
             let tables = self.read_told(r, told)?;
+            let n = r.count();
             let items: Option<Vec<_>> = (0..n).map(|_| tables.def(r.u32())).collect();
             Some(
                 (items?.into_iter())
@@ -202,7 +201,7 @@ impl Env<'_> {
             return NotImplemented::bug(Stage::Emit, why.what);
         };
         let e = NotImplemented::limit(Stage::Emit, hd_base::Limit::BitcastSize, why.what);
-        let at = hd_tir::ir::SourceAt::of(body.item, body, at as usize);
+        let at = hd_tir::SourceAt::of(body.item, body, at as usize);
         match self.source_span(at) {
             Some(span) => e.at(span),
             None => e,
@@ -244,7 +243,7 @@ impl Env<'_> {
             return Some(Err(r.str().to_owned()));
         }
         let (pool, paths, syms) = self.tables();
-        let body = hd_tir::wire::read_told_body(r, pool, paths, syms, told)?;
+        let body = Body::read_told(r, (pool, paths, syms), told)?;
         let mut summary = Summary {
             fields: r.blob().into(),
             view: r.blob().into(),
@@ -267,7 +266,7 @@ impl Env<'_> {
         let exclusive = if summary.relies == 0 {
             None
         } else {
-            Some(hd_tir::wire::read_told_body(r, pool, paths, syms, told)?)
+            Some(Body::read_told(r, (pool, paths, syms), told)?)
         };
         Some(Ok(Owned {
             decided: Decided {

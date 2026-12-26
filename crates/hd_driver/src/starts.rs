@@ -49,7 +49,7 @@ impl Run<'_> {
     /// The body that runs module `path`'s top-level statements.
     pub(super) fn init_def(&self, path: &str) -> DefId {
         let names = self.names();
-        hd_check::init::default_body_def(&names, names.item(path, "init"), "init")
+        crate::check::init::default_body_def(&names, names.item(path, "init"), "init")
     }
 
     /// Whether later inputs of a session extend what this run links.

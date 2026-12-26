@@ -648,6 +648,13 @@ impl Em:
         # last, which a function with row parameters takes too.
         made_by := self.facts.made_by[usize(self.sub)]
         let mut calls = inst.calls
+        # The one call of a function reference's body has no number in the
+        # request ([`Inst.calls`]).
+        match calls.remove(&NONE):
+            .Some(target) =>
+                at := self.b.tags.iter().position(fn(t): *t == tag.CALL).unwrap_or(0)
+                calls[u32(at)] = target
+            .None => pass
         for (i, target) in &mut calls:
             match target:
                 .Dyn(_) => *target = .Dyn(self.dyn_call(*i))

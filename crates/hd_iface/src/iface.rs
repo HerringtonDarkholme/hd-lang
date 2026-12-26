@@ -1,6 +1,6 @@
 //! Interface records, unit interfaces and their blobs, and impl tables
 //! (`crates/hd_iface/DESIGN.md` §4.10 to §4.12; `docs/compiler/data-structures.md` §3.16;
-//! `crates/hd_check/DESIGN.md` (trait solver) §3.3). Types are `hd_types` types in the run's pool; a
+//! `docs/compiler/type-checking.md` (trait solver) §3.3). Types are `hd_types` types in the run's pool; a
 //! blob carries them through entry-local tables.
 
 use hd_base::HashMap;
@@ -283,11 +283,6 @@ pub struct FnSig {
     pub wheres: Vec<(Ty, Ty)>,
     /// The crossing parameters (`fn.crossing.parameter`), by index.
     pub crossing: Vec<Crossing>,
-    /// For a method of a trait bound to a C provider: each parameter, by
-    /// index, that lends the provider a sequence through `std.rt.AsSpan`
-    /// (`module.host.package.c-references`), with the element type the
-    /// checker resolved. The C table reads it and solves no trait.
-    pub spans: Vec<(u16, Ty)>,
 }
 
 /// A crossing parameter's marker bound (`fn.crossing.parameter`): the
@@ -337,7 +332,6 @@ impl FnSig {
             paths: Vec::new(),
             wheres: Vec::new(),
             crossing: Vec::new(),
-            spans: Vec::new(),
         }
     }
 }
@@ -480,7 +474,7 @@ pub struct TypeAttrs {
     pub must_use: Option<MustUse>,
 }
 
-/// What an impl declaration is (`crates/hd_check/DESIGN.md` (trait solver) §3.10, annotations §Templates).
+/// What an impl declaration is (`docs/compiler/type-checking.md` (trait solver) §3.10, annotations §Templates).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum ImplKind {
@@ -1374,8 +1368,7 @@ fn put_sig(w: &mut Writer, t: &mut TableWriter<'_>, s: &FnSig) -> StageResult<()
     w.u8(u8::from(s.suspends)
         | (u8::from(s.variadic) << 1)
         | (u8::from(s.mut_self) << 2)
-        | (u8::from(!s.spans.is_empty()) << 3)
-        | (u8::from(s.receiver) << 4));
+        | (u8::from(s.receiver) << 3));
     w.len_of(&s.lifetimes);
     for l in &s.lifetimes {
         w.u32(u32::from(*l));
@@ -1400,13 +1393,6 @@ fn put_sig(w: &mut Writer, t: &mut TableWriter<'_>, s: &FnSig) -> StageResult<()
         w.u32(u32::from(c.param));
         w.u32(t.def(c.marker));
         w.u32(u32::from(c.lifetime));
-    }
-    if !s.spans.is_empty() {
-        w.len_of(&s.spans);
-        for &(param, elem) in &s.spans {
-            w.u32(u32::from(param));
-            w.u32(t.ty(elem)?);
-        }
     }
     Ok(())
 }
@@ -1456,12 +1442,6 @@ fn get_sig(r: &mut Reader<'_>, t: &Tables) -> Option<FnSig> {
             lifetime,
         });
     }
-    let mut spans = Vec::new();
-    if flags & 8 != 0 {
-        for _ in 0..r.count() {
-            spans.push((u16::try_from(r.u32()).ok()?, t.ty(r.u32())?));
-        }
-    }
     Some(FnSig {
         generics,
         params,
@@ -1470,14 +1450,13 @@ fn get_sig(r: &mut Reader<'_>, t: &Tables) -> Option<FnSig> {
         row,
         suspends: flags & 1 != 0,
         variadic: flags & 2 != 0,
-        receiver: flags & 16 != 0,
+        receiver: flags & 8 != 0,
         mut_self: flags & 4 != 0,
         lifetimes,
         fn_lifetimes,
         paths,
         wheres,
         crossing,
-        spans,
     })
 }
 
@@ -2697,7 +2676,7 @@ pub fn unit_iface(
     }
 }
 
-/// The solver's impl table (`crates/hd_check/DESIGN.md` (trait solver) §3.3) over the impls of a
+/// The solver's impl table (`docs/compiler/type-checking.md` (trait solver) §3.3) over the impls of a
 /// scope: rows grouped by trait, in stable path order within a trait.
 /// Templates take no row; inherent blocks are not trait impls.
 #[must_use]

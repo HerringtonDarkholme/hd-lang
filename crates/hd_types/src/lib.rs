@@ -2,8 +2,8 @@
 //! `hd_types`: the type interner (`InternPool`), rows, poison, the
 //! implementations a unit declares, and the entry-local tables that
 //! carry types and paths into cache entries (`docs/compiler/design-overview.md` §2.1,
-//! `docs/compiler/data-structures.md` §3.4, §3.6, §3.9.2, §3.20.2; `crates/hd_check/DESIGN.md` (type checking) §3;
-//! `crates/hd_check/DESIGN.md` (trait solver)).
+//! `docs/compiler/data-structures.md` §3.4, §3.6, §3.9.2, §3.20.2; `docs/compiler/type-checking.md` (type checking) §3;
+//! `docs/compiler/type-checking.md` (trait solver)).
 
 pub mod content;
 pub mod context_map;

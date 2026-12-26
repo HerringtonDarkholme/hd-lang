@@ -25,7 +25,7 @@ pub mod work;
 use hd_base::{DefId, Hash128, HashSet, InstId, Span, StageResult};
 use hd_mono::Collected;
 use hd_opt::steps::Gates;
-use hd_tir::ir::{Body, SourceAt};
+use hd_tir::{Body, SourceAt};
 use hd_types::{InternPool, Ty};
 
 #[cfg(feature = "checked-report")]
@@ -183,7 +183,7 @@ pub trait UnitStore: Sync {
     /// ([`UnitStore::decls`]).
     fn fingerprint(&self) -> Hash128;
     /// The hash of everything instance `id`'s body holds but its node
-    /// indices (`hd_tir::wire::content_hash`), as emission reads it, and
+    /// indices (`hd_tir::body::tir_hash`), as emission reads it, and
     /// every declaration the body names, with its ancestors. The key
     /// supplies the concrete instance's arguments and their declarations.
     fn body_hash(&self, id: InstId, args: hd_types::TyList) -> Option<(Hash128, Vec<DefId>)>;
@@ -296,57 +296,6 @@ pub fn build_session_extension(
     Ok((mapped, session))
 }
 
-/// Every entry point runs this link.
-fn link(
-    input: &Input<'_>,
-    track_origins: bool,
-    session: Option<&mut Session>,
-    previous: Option<&Session>,
-) -> StageResult<MappedModule> {
-    #[cfg(not(feature = "testing"))]
-    return link_prepared(input, track_origins, session, previous);
-    #[cfg(feature = "testing")]
-    link_hooked(input, track_origins, session, previous)
-}
-
-/// [`link`], with the testing hook's final TIR in place of the input's.
-#[cfg(feature = "testing")]
-fn link_hooked(
-    input: &Input<'_>,
-    track_origins: bool,
-    session: Option<&mut Session>,
-    previous: Option<&Session>,
-) -> StageResult<MappedModule> {
-    let Some(transformed) = testing::emit::transformed_bodies(input) else {
-        return link_prepared(input, track_origins, session, previous);
-    };
-    // Replace final TIR before the facts that its instances share.
-    // The hook's local input keeps both consistent throughout emission.
-    let body = |id| transformed.get(&id).or_else(|| (input.body)(id));
-    let test_input = Input {
-        pool: input.pool,
-        span: input.span,
-        shim_items: input.shim_items,
-        path: input.path,
-        collected: input.collected,
-        order: input.order,
-        body: &body,
-        result: input.result,
-        roots: input.roots.clone(),
-        held: input.held,
-        runs: input.runs,
-        inputs: input.inputs,
-        gates: input.gates,
-        checked: input.checked,
-        report: input.report,
-        features: input.features,
-        // The store's body hashes are of the bodies before the hook.
-        units: None,
-        ported: input.ported,
-    };
-    link_prepared(&test_input, track_origins, session, previous)
-}
-
 /// Says which of a link's units its store held: `HD_WORK`, the trace and the
 /// store's report.
 fn report_units(input: &Input<'_>, keys: Option<&units::Keys<'_, '_>>, units: &[emission::Made]) {
@@ -368,7 +317,7 @@ fn report_units(input: &Input<'_>, keys: Option<&units::Keys<'_, '_>>, units: &[
     );
 }
 
-fn link_prepared(
+fn link(
     input: &Input<'_>,
     track_origins: bool,
     session: Option<&mut Session>,

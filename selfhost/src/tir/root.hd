@@ -1,4 +1,4 @@
-## Places rooted at the local: a port of `hd_tir::ir::root`. The checker
+## Places rooted at the local: a port of `hd_tir::root`. The checker
 ## builds each place one step at a time, a read of the base and then a
 ## projection rooted at that read's value (`%h = Read [$0]`,
 ## `Read [*%h .1]`); [`root_places`] folds every such chain into one place
