@@ -807,13 +807,15 @@ pub fn read_body_knowing(
     let mut r = reader(bytes)
     _ := r.u32()
     t := read_tables(&mut r, pool, paths, known)?
-    read_packed(&mut r, &t)
+    end := r.pos() + r.left()
+    read_packed(&mut r, end, &t)
 
 ## Decodes a body whose rows are in `t`, the tables that several bodies share
 ## (`hd_tir::wire::write_body_in`): its item, its kind, then its columns.
-pub fn read_body_in(bytes: List[u8], t: &Tables) -> Body?:
-    let mut r = reader(bytes)
-    read_packed(&mut r, t)
+## `r` stands at the body, which ends at byte `end`.
+pub fn read_body_in(r: &mut Reader, end: usize, t: &Tables) -> Body?:
+    b := read_packed(r, end, t)?
+    if r.pos() == end: .Some(b) else: .None
 
 ## Reads what the other side of a talk wrote for [`tell_body`]'s reader;
 ## `.None` when it does not read, or `told` is not what its writer had.
@@ -821,7 +823,8 @@ pub fn read_told_body(r: &mut Reader, pool: &mut Pool, paths: &mut Paths, told: 
     if usize(r.u32()) != told.len():
         return .None
     t := read_tables(r, pool, paths, told.types())?
-    let mut b = read_rest(r, &t, .Plain)?
+    # Its bytes go on after it, but it leaves no column out.
+    let mut b = read_rest(r, 0, &t, .Plain)?
     n := usize(r.u32())
     for id in &r.words(n):
         at := usize(*id) / ID_KINDS
@@ -838,9 +841,9 @@ pub fn read_told_body(r: &mut Reader, pool: &mut Pool, paths: &mut Paths, told: 
     told.learn(&t.made())
     .Some(b)
 
-# A stored body after its tables.
-fn read_packed(r: &mut Reader, t: &Tables) -> Body?:
-    let mut b = read_rest(r, t, .Packed)?
+# A stored body after its tables, up to byte `end`.
+fn read_packed(r: &mut Reader, end: usize, t: &Tables) -> Body?:
+    let mut b = read_rest(r, end, t, .Packed)?
     refs := references(&b)?
     for (kind, at) in &refs.ids:
         name_word(&mut b, &kind, at, t)?
@@ -856,23 +859,24 @@ fn name_word(b: &mut Body, kind: &IdKind, at: usize, t: &Tables) -> void?:
     .Some(())
 
 # The body after its tables, its id words still rows of `t`.
-fn read_rest(r: &mut Reader, t: &Tables, form: Form) -> Body?:
+fn read_rest(r: &mut Reader, end: usize, t: &Tables, form: Form) -> Body?:
     item := t.def(r.u32())?
     kind := r.u8()
     if usize(kind) >= KIND_NAMES.len():
         return .None
     let mut b = Body { item, kind }
-    let mut d = Dec { r, t, form }
+    let mut d = Dec { r, end, t, form }
     if !read_columns(&mut b, &mut d)? || !d.r.ok():
         return .None
     if b.a.len() != b.len() || b.b.len() != b.len() || b.ty.len() != b.len():
         return .None
     .Some(b)
 
-# What a column reader has: the bytes, the tables their rows name, and the
-# form.
+# What a column reader has: the bytes and where a stored body's end, the
+# tables their rows name, and the form.
 struct Dec['a]:
     r: &'a mut Reader
+    end: usize
     t: &'a Tables
     form: Form
 
@@ -928,7 +932,7 @@ impl['a] Dec['a]:
 
     # Whether no column is left, which a told body never leaves out.
     fn done(&self) -> bool:
-        self.form == .Packed && self.r.at_end()
+        self.form == .Packed && self.r.pos() >= self.end
 
 fn loan_slot(r: &mut Reader) -> LoanSlot?:
     call := r.u32()

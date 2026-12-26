@@ -21,7 +21,7 @@ use std.mem.replace
 
 use pkg.emit.codec.{Coded, In, Out, new_in, new_out, read}
 use pkg.emit.sym.DataAddr
-use pkg.emit.unit.{Func, Ins, LOCAL, Static, code_len, next_code}
+use pkg.emit.unit.{Func, Ins, LOCAL, Static, next_code}
 use pkg.wasm_opt.bases
 use pkg.wasm_opt.blocks
 use pkg.wasm_opt.bounds
@@ -38,21 +38,27 @@ use pkg.wasm_opt.empty_loops
 use pkg.wasm_opt.facts.Env
 use pkg.wasm_opt.forward
 use pkg.wasm_opt.ins.{ABSOLUTE, symbol}
+use pkg.wasm_opt.last
+use pkg.wasm_opt.last.Limits
 use pkg.wasm_opt.locals
 use pkg.wasm_opt.peel
 use pkg.wasm_opt.shrink_wrap
 use pkg.wasm_opt.static_values
 use pkg.wasm_opt.static_values.Values
-use pkg.wasm_opt.stored.{Edits, Stored}
+use pkg.wasm_opt.stored.{Edits, Hole, Stored, received}
 use pkg.wasm_opt.tables
 use pkg.wasm_opt.tables.Records
 use pkg.wasm_opt.verify.Check
 
 ## The instances that take parts of the work.
 pub trait Crew:
-    ## Gives each of `jobs`, a list of blobs, to the instance of its place, all
-    ## at once; gives their answers one after another, in the same order. An
-    ## instance keeps what it was given before, until the last of these.
+    ## Gives each of `jobs` to the instance of its place, all at once; gives
+    ## their answers one after another, in the same order. An instance keeps
+    ## what it was given before, until the last of these.
+    ##
+    ## The jobs are a list: each is a blob, then the list of its holes, in
+    ## order, three words each ([`Hole`]), which whoever starts the instances
+    ## fills from the link's request.
     fn run(&mut self, jobs: List[u8]) -> List[u8]
 
 ## What the passes of every function read.
@@ -60,6 +66,8 @@ pub struct Shared:
     pub env: Env
     ## Whether `x * 2.0` becomes `x + x`.
     pub double: bool = true
+    ## What the link lowers after these passes.
+    pub limits: Limits = Limits {}
     ## Whether counts take their fast paths in place.
     pub inline: bool = false
     pub kept: Counts = Counts {}
@@ -76,6 +84,8 @@ pub struct Item:
     ## Whether it keeps its counts plain calls and its pairs.
     pub plain: bool
     pub init: bool
+    ## Whether it has had its last passes (`pkg.wasm_opt.last`).
+    pub final: bool = false
     pub f: Func
 
 let FORM: string = "ruled out: a worker is another instance of this program"
@@ -87,6 +97,8 @@ struct Part:
     # The functions whose code it has yet to read, no init and none that keeps
     # its counts plain calls, and what changes in them.
     stored: List[Stored] = []
+    # The bytes that hold their code.
+    source: In
     edits: Edits = Edits {}
     check: Check
     # The static data that a rule made for an item, by its place. The item
@@ -98,7 +110,7 @@ impl Part:
     fn open(&mut self) -> void:
         for unit in replace(&mut self.stored, []):
             for k in 0..unit.funcs.len():
-                f := unit.read(k, &self.edits).expect(FORM)
+                f := unit.read(k, &self.edits, &mut self.source).expect(FORM)
                 self.check.after(&"emission and the link's choices", &f, &self.shared.env)
                 self.items.push(Item { at: unit.funcs[k]._0, plain: false, init: false, f })
 
@@ -152,7 +164,7 @@ impl Part:
         edges
 
     # The rules of each function that `reached` marks, by item, once its counts
-    # are final.
+    # are final, and its last passes when the link lowers nothing of it.
     fn rules(&mut self, reached: &List[bool], vtables: &List[VTable]) -> void:
         shared := &self.shared
         env := &shared.env
@@ -172,6 +184,9 @@ impl Part:
                 locals.run(f, env)
                 coalesce.run(f)
             self.check.after(&"tables", f, env)
+            item.final = last.final(f, env, &shared.limits)
+            if item.final:
+                last.run(f, env, &mut self.check)
             items.push(item)
         self.items = items
 
@@ -225,23 +240,31 @@ pub fn split(
     funcs: List[Func?],
     items: List[Item],
     stored: List[Stored],
+    source: In,
     edits: &Edits,
     shared: Shared,
     check: &Check,
     crew: (*mut dyn Crew)?,
     workers: usize,
 ) -> Parts:
+    let mut source = source
     let total: usize = 0
     for item in &items:
         total += item.f.body.len()
     for unit in &stored:
-        total += unit.len()
+        total += unit.len(&mut source)
     n := if crew.is_none(): 1 else: clamp(total / LEAST, 1, max(workers, 1))
     let mut parts = Parts { crew: if n == 1: .None else: crew, rest: funcs }
     for _ in 0..n:
         parts.at.push([])
         parts.here.push(
-            Part { shared: shared.clone(), items: [], edits: edits.clone(), check: check.clone() },
+            Part {
+                shared: shared.clone(),
+                items: [],
+                source: new_in([], []),
+                edits: edits.clone(),
+                check: check.clone(),
+            },
         )
     let mut held: List[usize] = List::filled(n, 0)
     for item in items:
@@ -253,10 +276,12 @@ pub fn split(
     # A part's stored functions come after its others.
     for unit in stored:
         k := emptiest(&held)
-        held[k] += unit.len() + unit.funcs.len()
+        held[k] += unit.len(&mut source) + unit.funcs.len()
         for (id, _) in &unit.funcs:
             parts.at[k].push(id)
         parts.here[k].stored.push(unit)
+    if n == 1:
+        parts.here[0].source = source
     parts
 
 fn emptiest(held: &List[usize]) -> usize:
@@ -291,7 +316,7 @@ impl Parts:
         else:
             let mut jobs = jobs(self.at.len())
             for part in replace(&mut self.here, []):
-                jobs.add(CONSTANTS, &part)
+                jobs.part(&part)
             self.ask(jobs)
         self.by_symbol(given)
 
@@ -326,17 +351,21 @@ impl Parts:
         self.by_symbol(given)
 
     ## The rules of each function that `reached` marks, by symbol, once its
-    ## counts are final; gives back these functions, by symbol. Tables that the
-    ## rules make join `records`, in the order of their functions' symbols, so
-    ## their numbers do not depend on the split.
+    ## counts are final; gives back these functions, by symbol, and `final` says
+    ## which of them had their last passes. Tables that the rules make join
+    ## `records`, in the order of their functions' symbols, so their numbers do
+    ## not depend on the split.
     pub fn rules(
         self,
         reached: &List[bool],
         vtables: &List[VTable],
         records: &mut Records,
         check: &mut Check,
+        final: &mut List[bool],
     ) -> List[Func?]:
         let mut parts = self
+        final.clear()
+        final.resize(parts.rest.len(), false)
         let mut done: List[Done] = []
         if parts.crew.is_none():
             of := [for at in &parts.at[0] => reached[*at]]
@@ -356,7 +385,8 @@ impl Parts:
                 check.failed = part.failed
             for (at, statics) in part.made:
                 made[part.codes[at]._0] = statics
-            for (at, code) in part.codes:
+            for (at, code, ended) in part.codes:
+                final[at] = ended
                 let mut f = replace(&mut parts.rest[at], .None).expect(FORM)
                 f.take_code(code)
                 funcs[at] = .Some(f)
@@ -395,6 +425,20 @@ impl Jobs:
         self.o.w.u8(step)
         of.put(&mut self.o)
         self.o.w.close(at)
+        self.o.w.len(0)
+
+    # The first job, which gives its instance `part`.
+    fn part(&mut self, part: &Part) -> void:
+        at := self.o.w.bytes.len()
+        self.o.w.len(0)
+        self.o.w.u8(CONSTANTS)
+        let mut holes: List[Hole] = []
+        part.send(&mut self.o, &mut holes)
+        self.o.w.close(at)
+        self.o.w.len(holes.len())
+        for hole in &holes:
+            for n in [hole.at - at - 4, hole.from, hole.len]:
+                self.o.w.len(n)
 
 ## One instance of a crew: it holds a part from its first job to its last.
 pub struct Worker:
@@ -410,7 +454,10 @@ impl Worker:
         let mut o = new_out()
         step := i.r.u8()
         if step == CONSTANTS:
-            self.part = read(&mut i)
+            self.part = received_part(&mut i)
+            match &mut self.part:
+                .Some(part) => part.source = replace(&mut i, new_in([], []))
+                .None => pass
         let .Some(part) = &mut self.part else:
             return []
         if step == CONSTANTS:
@@ -433,14 +480,14 @@ impl Worker:
 # What a part gives back: each function's code, by symbol, the static data its
 # rules made, by place among these, and why a check failed.
 struct Done:
-    codes: List[(u32, Func)]
+    codes: List[(u32, Func, bool)]
     made: List[(u32, List[Static])]
     failed: string?
 
 impl Part:
     fn done(self) -> Done:
         Done {
-            codes: [for item in self.items => (item.at, item.f)],
+            codes: [for item in self.items => (item.at, item.f, item.final)],
             made: self.made,
             failed: self.check.failed,
         }
@@ -448,20 +495,22 @@ impl Part:
 impl Coded for Done:
     fn put(&self, o: &mut Out) -> void:
         o.w.len(self.codes.len())
-        for (at, f) in &self.codes:
+        for (at, f, ended) in &self.codes:
             at.put(o)
             f.put_code(o)
+            ended.put(o)
         self.made.put(o)
         self.failed.put(o)
 
     fn get(i: &mut In) -> Done?:
-        let mut codes: List[(u32, Func)] = []
+        let mut codes: List[(u32, Func, bool)] = []
         for _ in 0..i.r.count():
-            codes.push((read(i)?, next_code(i)?))
+            codes.push((read(i)?, next_code(i)?, read(i)?))
         .Some(Done { codes, made: read(i)?, failed: read(i)? })
 
-impl Coded for Part:
-    fn put(&self, o: &mut Out) -> void:
+impl Part:
+    # Writes it for the instance that takes it, with holes for the stored code.
+    fn send(&self, o: &mut Out, holes: &mut List[Hole]) -> void:
         shared := &self.shared
         env := &shared.env
         env.arity.put(o)
@@ -476,6 +525,8 @@ impl Coded for Part:
             self.check.on,
         ]:
             on.put(o)
+        for n in [shared.limits.width, shared.limits.locals]:
+            u64(n).put(o)
         o.w.len(self.items.len())
         for item in &self.items:
             item.at.put(o)
@@ -485,31 +536,37 @@ impl Coded for Part:
             # A check that fails names its function.
             if self.check.on:
                 item.f.name.put(o)
-        self.stored.put(o)
+        o.w.len(self.stored.len())
+        for unit in &self.stored:
+            unit.send(o, holes)
         self.edits.put(o)
 
-    fn get(i: &mut In) -> Part?:
-        let mut shared = Shared { env: Env {} }
-        shared.env.arity = read(i)?
-        shared.env.signatures = read(i)?
-        shared.env.stack = read(i)?
-        shared.env.limit = read(i)?
-        shared.env.tracing = read(i)?
-        shared.env.floor = read(i)?
-        shared.kept.skipped = read(i)?
-        shared.double = read(i)?
-        shared.inline = read(i)?
-        shared.kept.acyclic = read(i)?
-        shared.kept.known_inlined = read(i)?
-        let mut part = Part { shared, items: [], check: Check { on: read(i)? } }
-        for _ in 0..i.r.count():
-            let mut item = Item { at: read(i)?, plain: read(i)?, init: read(i)?, f: next_code(i)? }
-            if part.check.on:
-                item.f.name = read(i)?
-            part.items.push(item)
-        part.stored = read(i)?
-        part.edits = read(i)?
-        .Some(part)
+# What [`Part.send`] wrote next in `i`, its holes filled.
+fn received_part(i: &mut In) -> Part?:
+    let mut shared = Shared { env: Env {} }
+    shared.env.arity = read(i)?
+    shared.env.signatures = read(i)?
+    shared.env.stack = read(i)?
+    shared.env.limit = read(i)?
+    shared.env.tracing = read(i)?
+    shared.env.floor = read(i)?
+    shared.kept.skipped = read(i)?
+    shared.double = read(i)?
+    shared.inline = read(i)?
+    shared.kept.acyclic = read(i)?
+    shared.kept.known_inlined = read(i)?
+    let mut part = Part { shared, items: [], source: new_in([], []), check: Check { on: read(i)? } }
+    part.shared.limits.width = usize(read::[u64](i)?)
+    part.shared.limits.locals = usize(read::[u64](i)?)
+    for _ in 0..i.r.count():
+        let mut item = Item { at: read(i)?, plain: read(i)?, init: read(i)?, f: next_code(i)? }
+        if part.check.on:
+            item.f.name = read(i)?
+        part.items.push(item)
+    for _ in 0..i.r.count():
+        part.stored.push(received(i)?)
+    part.edits = read(i)?
+    .Some(part)
 
 impl Coded for Edges:
     fn put(&self, o: &mut Out) -> void:
@@ -576,7 +633,12 @@ tests:
         for (k, body) in bodies.iter().enumerate():
             items.push(Item { at: u32(k), plain: false, init: false, f: case(1, 1, *body) })
         env := Env { arity: [.Some((1, 0)), .Some((1, 0))] }
-        let mut part = Part { shared: Shared { env: env.clone() }, items, check: Check {} }
+        let mut part = Part {
+            shared: Shared { env: env.clone() },
+            items,
+            source: new_in([], []),
+            check: Check {},
+        }
         _ := part.constants()
         for item in &mut part.items:
             made := text(&item.f)
