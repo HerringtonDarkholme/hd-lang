@@ -67,7 +67,6 @@ mod contexts;
 mod diag_rows;
 pub mod diagnostics;
 mod front;
-#[cfg(any(test, feature = "testing"))]
 use front::{
     GraphClaim, GraphParts, Lines, body_index, cfg_body_key, configured_body_keys, item_section,
     split_sections,
@@ -1630,7 +1629,7 @@ struct Run<'a> {
     /// (`own.rs`); `None` in a dev build, which computes none.
     summaries: Option<Box<own::Summaries>>,
     /// Each type's `canon` digest, for the instance store keys
-    /// (`own::Run::instance_owned_key`): a type shared by many instances'
+    /// (`hd_wasm`'s units): a type shared by many instances'
     /// arguments is digested once per run.
     type_contents: Mutex<hd_types::content::Contents>,
     /// The root package's per-body fuel, when a test sets it
@@ -1760,8 +1759,8 @@ struct RunCaches {
     /// The roots only the entry calls (`Env::entry_root`): `main`, or the
     /// test cases. Collection sets them before it asks for a body.
     entry_roots: OnceLock<hd_base::HashSet<DefId>>,
-    /// Whether each instance argument only names toolchain declarations.
-    std_arguments: Mutex<HashMap<Ty, bool>>,
+    /// What the store calls each instance ([`own::names`]).
+    instance_names: Mutex<own::names::NameMap>,
     language_metadata: OnceLock<Option<contexts::Metadata>>,
     iface_index: IfaceIndex,
     /// The package's `graph` entry this run fills on a miss.
@@ -4613,20 +4612,17 @@ impl Run<'_> {
         if let Some(owned) = b.owned.get() {
             return owned.as_ref();
         }
-        let Some((raw, hash)) = self.decode(b) else {
+        if self.decode(b).is_none() {
             p.bodies
                 .bad
                 .store(true, std::sync::atomic::Ordering::Relaxed);
             return None;
-        };
-        let key = self
-            .owned_std_key(def, b)
-            .or_else(|| self.package_owned_key(def, b));
+        }
         let mut named = None;
         let owned = b
             .owned
             .get_or_init(|| {
-                let (owned, of_bytes) = self.own_body(p, raw, *hash, key)?;
+                let (owned, of_bytes) = self.own_body(p, def)?;
                 named = of_bytes;
                 Some(owned)
             })

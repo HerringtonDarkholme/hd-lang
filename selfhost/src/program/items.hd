@@ -165,9 +165,9 @@ fn value_attrs(item: &Item) -> TypeAttrs?:
         .Newtype(_, _, attrs) => .Some(attrs)
         _ => .None
 
-# Which hidden body the generator of `Structure` made, which its name alone
-# says (`pkg.structure.methods`): no program writes one.
-fn generated(paths: &Paths, def: u32) -> u32:
+## Which hidden body the generator of `Structure` made, which its name alone
+## says (`pkg.structure.methods`): no program writes one.
+pub fn generated(paths: &Paths, def: u32) -> u32:
     if paths.kind(def) != HIDDEN:
         return 0
     name := paths.segment(def)

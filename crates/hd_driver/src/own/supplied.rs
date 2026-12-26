@@ -13,42 +13,7 @@ use hd_types::Ty;
 use super::super::opt_stage::{Made, WRITE};
 use super::super::{Env, SuppliedFamily, lock};
 
-/// What a hidden method that the generator wrote holds, which its name alone
-/// says (`pkg.structure.methods.generated_body`): no program writes one, so
-/// a `Structure` written by hand is never taken for a generated one.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum GeneratedBody {
-    Build,
-    Walk,
-    /// The handle of a variant, or of a member of one.
-    Handle,
-    /// The directory of the variants, or of the members of one.
-    Directory,
-}
-
 impl Env<'_> {
-    /// What the hidden method `def` holds; `None` for any other item.
-    pub(crate) fn generated_body(&self, def: DefId) -> Option<GeneratedBody> {
-        let paths = &self.run.paths;
-        let name = paths.segment(PathId::from_raw(def.raw()));
-        let mut words = name.strip_prefix("structure ")?.split(' ');
-        Some(match words.next()? {
-            "build" => GeneratedBody::Build,
-            "walk" => GeneratedBody::Walk,
-            "handle" => GeneratedBody::Handle,
-            "choices" | "members" => GeneratedBody::Directory,
-            _ => return None,
-        })
-    }
-
-    pub(crate) fn generated_structure_walk(&self, def: DefId) -> bool {
-        self.generated_body(def) == Some(GeneratedBody::Walk)
-    }
-
-    pub(crate) fn generated_structure_build(&self, def: DefId) -> bool {
-        self.generated_body(def) == Some(GeneratedBody::Build)
-    }
-
     /// The method of `Structure` whose family holds the supplied `method`:
     /// itself, or one that calls that factory of the tuples'.
     fn supplied_root(&self, method: DefId) -> Option<DefId> {
@@ -61,9 +26,12 @@ impl Env<'_> {
         if parent != names.member(st, PathKind::Hidden, "structure tuple").raw() {
             return None;
         }
-        let root = match self.generated_body(method)? {
-            GeneratedBody::Handle => "walk",
-            GeneratedBody::Directory => "build",
+        // The generator names a factory by what it makes, with a space that no
+        // name in a program has (`pkg.structure.methods.generated_body`).
+        let name = names.paths.segment(PathId::from_raw(method.raw()));
+        let root = match name.strip_prefix("structure ")?.split(' ').next()? {
+            "handle" => "walk",
+            "choices" | "members" => "build",
             _ => return None,
         };
         Some(names.member(st, PathKind::Member, root))

@@ -146,7 +146,7 @@ impl Run<'_> {
         k.len(wire.len());
         k.bytes(&wire);
         // The bytes name the types of `about` by position.
-        k.hash(self.node_content((body.item, about))?);
+        k.hash(self.with_env(p, |env| env.name((body.item, about))).id);
         Some(Place {
             key: k.finish(),
             names,

@@ -486,16 +486,14 @@ inlined body (`hd_driver/src/own.rs`), on every body the program
 reaches: a decoded body, and one collection generates (a supplied or a
 `dbg` body, a function reference's call body). A std body's owned form
 in a dev build is the same in every program, so the driver stores it
-and later builds decode it instead of running the passes again
-(`Run::owned_std_key`). A package body's owned form is stored
+and later builds decode it instead of running the passes again. A package body's owned form is stored
 too, keyed by the body, the program's declarations and the build's
 settings, with the bodies the folds and the inliner read, each by TIR
-hash; a later dev build takes it while each still hashes the same
-(`Run::package_owned_key`). A generic instance's owned form is
+hash; a later dev build takes it while each still hashes the same. A generic instance's owned form is
 stored the same way, keyed by its instance key and its generic body's
 TIR hash (a compiler-supplied member's by its family's hash), with the
 bodies its instance's folded and inlined form read
-(`Run::instance_owned_key`). A release build stores each
+(`selfhost/src/program/stored.hd` has the keys). A release build stores each
 component of the walk instead, keyed by its members' identities, keys
 and inlined hashes, with the callee-summary queries its passes made and
 their answers, as rustc's dep graph records a query's reads; a later

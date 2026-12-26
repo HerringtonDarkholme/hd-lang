@@ -77,6 +77,12 @@ impl Rows<'_> {
         Some(())
     }
 
+    pub(super) fn list(&mut self, types: TyList) -> Option<()> {
+        let row = self.tables.list(types).ok()?;
+        self.words.u32(row);
+        Some(())
+    }
+
     pub(super) fn defs(&mut self, defs: &[DefId]) {
         self.words.len_of(defs);
         for &def in defs {

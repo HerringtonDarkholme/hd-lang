@@ -28,7 +28,8 @@ use super::{Env, Node};
 /// (`testing::forget_reads`); the crate does not export it otherwise.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    /// What a call of an instance writes, by [`Run::stable_id`].
+    /// What a call of an instance writes, by its name
+    /// ([`Env::name`]).
     Memory,
     /// The parameter fields of its summary, every row.
     Fields,

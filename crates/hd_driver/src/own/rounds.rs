@@ -113,7 +113,6 @@ impl Env<'_> {
             }
             "w_own" => {
                 for n in walking.named(r)? {
-                    self.run.register(n);
                     let all = self.run.summaries.as_ref()?;
                     all.recorded.set_memory(n, r.blob().into());
                 }
@@ -137,6 +136,7 @@ impl Env<'_> {
     fn reach_round(&self, nodes: &[Node], walking: &mut Walking, w: &mut Writer) {
         let (run, p) = (self.run, self.p);
         let whole = run.summaries.is_some();
+        run.name_all(p, nodes);
         let found = if let &[n] = nodes {
             vec![run.reach(self, n, true)]
         } else {
@@ -170,7 +170,7 @@ impl Env<'_> {
                         continue;
                     }
                     // Its order among them.
-                    w.hash(run.stable_id(n));
+                    w.hash(self.name(n).id);
                     walking.put(&facts.calls, w);
                     w.blob(&facts.equation);
                 }
@@ -277,6 +277,7 @@ impl Run<'_> {
         if fresh.len() < PROBE_BATCH {
             return Vec::new();
         }
+        self.name_all(p, &fresh);
         let found = hd_sched::par_map(&fresh, |&n| {
             self.with_env(p, |env| self.probe_owned(env, n))
         });
