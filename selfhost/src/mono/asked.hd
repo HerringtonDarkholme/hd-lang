@@ -36,6 +36,8 @@ use pkg.mono.instances.SourceAt
 use pkg.mono.keys.canons
 use pkg.mono.origins.{Builder, Item, Origin, Origins}
 use pkg.mono.plan.BodyPlan
+use pkg.mono.remote.{interface, is_remote, served, type_number}
+use pkg.mono.rows.open_row
 use pkg.mono.subst.subst
 use pkg.mono.trace.Trace
 use pkg.mono.value.Defaults
@@ -754,10 +756,7 @@ impl ProgramEnv for Asked:
         match self.build.pool.get(self_ty):
             .Adt(.Declared(def), _) if def == self.start.stub => pass
             _ => return false
-        let mut q = self.question()
-        q.def(trait_)
-        q.ty(self_ty)
-        q.ask("c_stub").u8() != 0
+        is_remote(&self.build, trait_)
 
     fn has_private_field(&self, def: u32) -> bool:
         # ruled out: an anonymous sum has no declaration.
@@ -1085,11 +1084,16 @@ enum Written:
     Dispatcher
 
 impl Asked:
-    fn of_type(&self, kind: string, item: u32, ty: u32) -> Reader:
-        let mut q = self.question()
-        q.def(item)
-        q.ty(ty)
-        q.ask(kind)
+    # The traits that the program writes an implementation of, each once.
+    fn implemented(&self) -> List[u32]:
+        let mut r = self.question().ask("c_implemented")
+        let mut out: List[u32] = []
+        match self.build.read(&mut r):
+            .Some(t) => out = [for _ in 0..r.count() => def_at(&mut r, &t)]
+            .None => pass
+        if !r.ok():
+            self.failed("the traits of a program")
+        out
 
     # `b`, which the compiler wrote, after the ownership passes. The question
     # is tables, who reads the answer, the type's row or `NONE`, and the body.
@@ -1114,42 +1118,31 @@ impl Asked:
             .Some(all) if all.len() == 1 => .Ok(all[0].clone())
             _ => bug("a generated body does not read")
 
-# What a body says that the driver knows alone: each question is the
-# function's row, then the type's.
 impl Says for Asked:
-    # Two words.
     fn number(&self, item: u32, ty: u32) -> u64:
-        let mut r = self.of_type("c_number", item, ty)
-        found := r.u64()
-        if !r.ok():
-            self.failed("a number")
-        found
+        build := &self.build
+        match (build.item(item).intrinsic.clone(), build.pool.get(ty)):
+            (.Some("build_id"), _) =>
+                let mut r = self.question().ask("c_build")
+                found := r.u64()
+                if !r.ok():
+                    self.failed("the build's number")
+                found
+            # std asks for one only at the trait value of a remote trait.
+            (.Some("interface_of"), .TraitValue(def, args, _)) => interface(build, def, args)
+            _ => type_number(build, ty)
 
-    # A type, after its tables.
+    # `T` is `ty`; a step's `R`, its second parameter, is the open row, so the
+    # code takes the caller's context.
     fn code(&self, item: u32, ty: u32) -> u32:
-        let mut r = self.of_type("c_code", item, ty)
-        found := self.build.named(&mut r)
-        if !r.ok():
-            self.failed("crossing code")
-        found
+        let mut pool = self.build.pool
+        match self.params(item):
+            .Some(params) if !params.is_empty() =>
+                open := open_row(&mut *pool)
+                pool.subst_owner(params[0], item, &[ty, open])
+            _ =>
+                self.failed("crossing code")
+                NONE
 
-    # Tables, a count, and of each the trait's row, its arguments', the
-    # implementation's or `NONE`, and the interface number.
-    fn served(&self, item: u32, ty: u32) -> List[Served]:
-        let mut r = self.of_type("c_served", item, ty)
-        let mut out: List[Served] = []
-        match self.build.read(&mut r):
-            .Some(t) =>
-                for _ in 0..r.count():
-                    out.push(
-                        Served {
-                            trait_: def_at(&mut r, &t),
-                            args: t.list(r.u32()).unwrap_or(EMPTY_LIST),
-                            impl_: def_at(&mut r, &t),
-                            interface: r.u64(),
-                        },
-                    )
-            .None => pass
-        if !r.ok():
-            self.failed("the traits of a root")
-        out
+    fn served(&self, ty: u32) -> List[Served]:
+        served(&self.build, &self.implemented(), ty)

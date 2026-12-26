@@ -31,6 +31,7 @@ pub use self.{
     told,
     recorded,
     replay,
+    remote,
     rows,
     scalar,
     scan,

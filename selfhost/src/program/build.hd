@@ -948,6 +948,12 @@ impl Build:
         let mut choosing = self.choosing()
         choosing.fixed(trait_, self_ty)
 
+    ## The implementations of `trait_` that the program writes for `self_ty`,
+    ## each with the arguments of the trait there.
+    pub fn written_at(&self, trait_: u32, self_ty: u32) -> List[(u32, u32)]:
+        let mut choosing = self.choosing()
+        choosing.written_at(trait_, self_ty)
+
     ## `t` with its opaque results opened and, unless `opened` alone, its
     ## projections normalized; `NONE` where that cannot be.
     pub fn closed(&self, t: u32, opened: bool) -> u32:

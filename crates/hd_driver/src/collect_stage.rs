@@ -14,7 +14,8 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, HashMap, NotImplemented, SliceSort as _, Stage, StageResult};
+use hd_base::{DefId, HashMap, HashSet, NotImplemented, SliceSort as _, Stage, StageResult};
+use hd_iface::{ImplKind, ItemData};
 use hd_mono::layout::LayoutEnv as _;
 use hd_mono::{Collected, ProgramEnv, TooDeep};
 use hd_opt::steps::{Input, Step};
@@ -22,7 +23,7 @@ use hd_tir::ir::{Body, NONE, SourceAt, u32_of};
 use hd_types::impl_wire::{ImplRow, write_plan};
 use hd_types::solver::{ImplTable, MemberStep};
 use hd_types::wire::{TableWriter, Tables, Told};
-use hd_types::{Ty, TyData, TyList};
+use hd_types::{Ty, TyList};
 
 use super::opt_answers::{opt, unhex};
 use super::opt_stage::{COLLECT, Made, Message};
@@ -380,8 +381,26 @@ impl Env<'_> {
                 }
                 Some(())
             }
-            "c_number" | "c_code" | "c_served" => {
-                self.answer_written(kind, t.def(r.u32())?, t.ty(r.u32())?, w)
+            "c_build" => {
+                w.u64(self.build_id());
+                Some(())
+            }
+            // The traits of the implementations that the program writes.
+            "c_implemented" => {
+                let written =
+                    |kind: ImplKind, inherent: bool| kind == ImplKind::Written && !inherent;
+                let mut seen = HashSet::default();
+                let traits: Vec<DefId> = (self.p.items.impls(written))
+                    .filter_map(|item| match item.data {
+                        ItemData::Impl { trait_, .. } => Some(trait_),
+                        _ => None,
+                    })
+                    .filter(|&trait_| seen.insert(trait_))
+                    .collect();
+                self.rows(w, |rows| {
+                    rows.defs(&traits);
+                    Some(())
+                })
             }
             "c_inlined" => {
                 match self.inlined_instance((t.def(r.u32())?, t.list(r.u32())?)) {
@@ -440,13 +459,6 @@ impl Env<'_> {
                 w.str(&self.type_name(def));
                 w.str(&self.printed_name(def));
                 w.str(&self.describe(def));
-            }
-            "c_stub" => {
-                w.u8(u8::from(Env::stub_answers(
-                    self,
-                    t.def(r.u32())?,
-                    t.ty(r.u32())?,
-                )));
             }
             "c_bridge" => {
                 if let Some(bridge) = opt(self.host_bridge(t.ty(r.u32())?), w) {
@@ -537,42 +549,6 @@ impl Env<'_> {
         w.u8(1);
         w.u32(1);
         self.give_body(Some(&body), &body, given, w)
-    }
-
-    /// What the body that the stage writes for the function `item` of std at
-    /// `ty` holds and the driver alone knows (`pkg.program.written.Says`).
-    fn answer_written(&self, kind: &str, item: DefId, ty: Ty, w: &mut Message<'_>) -> Option<()> {
-        match kind {
-            "c_number" => {
-                let key = ProgramEnv::intrinsic(self, item)?;
-                w.u64(match &*key {
-                    "build_id" => self.build_id(),
-                    "type_number" => self.type_number(ty),
-                    _ => {
-                        // ruled out: std instantiates `interface_of` only at
-                        // the trait value of `remote::[T]` or of a remote
-                        // reference.
-                        let TyData::TraitValue { def, args, .. } = self.run.pool.get(ty) else {
-                            return None;
-                        };
-                        self.interface(def, args)
-                    }
-                });
-                Some(())
-            }
-            "c_code" => self.write_ty(self.crossing_code(item, ty)?, w),
-            _ => self.rows(w, |rows| {
-                let served = self.served(ty);
-                rows.count(served.len());
-                for one in served {
-                    rows.def(one.trait_);
-                    rows.list(one.args)?;
-                    rows.def(one.impl_.unwrap_or(DefId::NONE));
-                    rows.words.u64(one.interface);
-                }
-                Some(())
-            }),
-        }
     }
 
     /// A byte that is 2, then the error's number.

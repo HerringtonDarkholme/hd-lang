@@ -105,6 +105,8 @@ pub struct Items:
     pub decls: Map[u32, Decl] = {}
     ## Those that are traits, with their methods.
     traits: Map[u32, List[(u32, u32)]] = {}
+    ## The traits that each of them extends.
+    supers: Map[u32, List[u32]] = {}
     pub left: Map[u32, Left] = {}
     ## The implementations of each module, a unit of its own.
     pub impls: Map[u32, List[Impl]] = {}
@@ -143,6 +145,17 @@ impl Items:
         def := self.declare(name, Decl {})
         self.traits[def] = []
         def
+
+    ## [`Items.declare_trait`] of one that extends `above`, which takes no
+    ## argument.
+    pub fn extend_trait(&mut self, name: string, above: u32) -> u32:
+        def := self.declare_trait(name)
+        self.supers[def] = [self.trait_value(above)]
+        def
+
+    ## The type of a value of the trait `def`, which takes no argument.
+    pub fn trait_value(&mut self, def: u32) -> u32:
+        self.pool.intern_ty(&.TraitValue(def, EMPTY_LIST, []))
 
     ## Declares `made`, beside its item.
     pub fn implement(&mut self, made: Impl) -> void:
@@ -236,7 +249,11 @@ impl Items:
                         methods,
                     },
                 )
-            (_, .Some(methods), _) => .Trait(TraitData { methods: methods.clone() })
+            (_, .Some(methods), _) =>
+                supers := match self.supers.get(&def):
+                    .Some(all) => all.clone()
+                    .None => []
+                ItemData.Trait(TraitData { supers, methods: methods.clone() })
             (_, _, .Some(of)) => .Method(of, sig, decl.has_body, call)
             _ => .Fn(sig, FnAttrs { call })
         Item { def, name, public: true, data }

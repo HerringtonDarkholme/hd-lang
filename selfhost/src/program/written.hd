@@ -102,13 +102,13 @@ pub fn dispatcher(build: &Build, item: u32, arms: &List[u32?], steps: bool) -> B
         if steps: step_pick_body(cx, item, &arms) else: crossing_run_body(cx, item, &arms)
     )
 
-## What the driver says of a type for the body that intrinsic writes at it:
+## What the program says of a type for the body that an intrinsic writes at it:
 ## a number, the traits it serves, or its code's type.
 pub trait Says:
     ## The interface number of a trait value, a type's number, or the build's.
     fn number(&self, item: u32, ty: u32) -> u64
     ## The remote traits that a root implements.
-    fn served(&self, item: u32, ty: u32) -> List[Served]
+    fn served(&self, ty: u32) -> List[Served]
     ## The type of the code that a crossing parameter of type `ty` holds.
     fn code(&self, item: u32, ty: u32) -> u32
 
@@ -133,7 +133,7 @@ pub fn written(
         return .Ok(constant(build, item, u32(BOOL), if holds: 1 else: 0))
     # What the driver says comes first: it names types in the build's pool.
     code := if key == "crossing_sent" || key == "step_sent": asks.code(item, ty) else: NONE
-    served := if key == "serve": asks.served(item, ty) else: []
+    served := if key == "serve": asks.served(ty) else: []
     over(build, VOID, fn(cx: &Cx) -> Result[Body, string]:
         match key:
             "dbg_printer" => .Ok(printer_body(cx, item, ty, holds))

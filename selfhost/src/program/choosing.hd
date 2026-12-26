@@ -34,7 +34,7 @@ use pkg.types.impls.{
 }
 use pkg.types.intern.{HIDDEN, NONE}
 use pkg.types.pool.{POISON, Pool}
-use pkg.types.projection.{Norm, impl_args, normalize, reads, self_fixed_args}
+use pkg.types.projection.{Norm, heads_at, impl_args, normalize, reads, self_fixed_args}
 use pkg.types.sealed.{CopyDecl, Declarations, SealedTraits, TypeDecl}
 use pkg.types.solver.{Solver, global_memo, solver}
 
@@ -322,6 +322,12 @@ impl Choosing:
     pub fn fixed(&mut self, trait_: u32, self_ty: u32) -> u32?:
         view := self.view
         self.settled(fn(pool): self_fixed_args(pool, &*view, trait_, self_ty))
+
+    ## The implementations of `trait_` that the program writes for `self_ty`,
+    ## each with the arguments of the trait there.
+    pub fn written_at(&mut self, trait_: u32, self_ty: u32) -> List[(u32, u32)]:
+        view := self.view
+        self.settled(fn(pool): heads_at(pool, &*view, trait_, self_ty, true))
 
     ## `t` with each projection replaced by what it stands for, or `POISON`
     ## for a chain past the limit, which the checker refuses.

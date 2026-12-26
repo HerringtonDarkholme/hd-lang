@@ -1,0 +1,134 @@
+## What the generated parts of remote traits read of the program
+## (`pkg.structure.remote`, `module.remote.*`): whether a trait is remote, a
+## type's number, and the remote traits that a root serves.
+use std.collections.Set
+use pkg.mono.keys.canons
+use pkg.mono.program.reaches
+use pkg.program.build.Build
+use pkg.structure.remote.Served
+use pkg.types.intern.NONE
+
+## Whether `trait_` extends `Remote`, directly or through another trait
+## (`module.remote.trait`). Cost: each of its supertraits once.
+pub fn is_remote(build: &Build, trait_: u32) -> bool:
+    remote := build.known.sealed.remote
+    if remote == NONE || trait_ == remote:
+        return false
+    build := build.clone()
+    reaches(build.pool, trait_, remote, fn(t): build.item(t).supertraits.clone())
+
+## The low bits of `ty`'s canonical digest, the same in every target of a
+## build: an interface's number, and a lifted crossing literal's part of its
+## number (`fn.crossing.lift`). Cost: one hash per distinct type in `ty`.
+pub fn type_number(build: &Build, ty: u32) -> u64:
+    canons().of(&*build.pool, &*build.paths, ty).lo
+
+## The interface number of the remote trait `def[args]`
+## (`module.remote.interface`): its path and type arguments, so every target
+## of a build numbers it alike.
+pub fn interface(build: &Build, def: u32, args: u32) -> u64:
+    let mut pool = build.pool
+    type_number(build, pool.intern_ty(&.TraitValue(def, args, [])))
+
+## The remote traits that the root `s` implements through a written impl, at
+## its arguments (`module.remote.handle-call.interface`); for the trait value
+## of a returned object (`module.remote.r3.returned`), its trait and each
+## remote supertrait. `implemented` are the traits that the program writes an
+## impl of, each once.
+##
+## Cost: those traits' supertraits, and one head match for each impl of a
+## remote one at the head of `s`.
+pub fn served(build: &Build, implemented: &List[u32], s: u32) -> List[Served]:
+    let .TraitValue(def, args, _) = build.pool.get(s) else:
+        # gap: #2288 - a delegated impl (`by E`) of a remote trait is not
+        # served yet; its frames are `WrongHome`.
+        let mut out: List[Served] = []
+        for trait_ in implemented:
+            if !is_remote(build, *trait_):
+                continue
+            for (impl_, args) in build.written_at(*trait_, s):
+                out.push(
+                    Served {
+                        trait_: *trait_,
+                        args,
+                        impl_,
+                        interface: interface(build, *trait_, args),
+                    },
+                )
+        return out
+    let mut pool = build.pool
+    let mut out: List[Served] = []
+    let mut seen: Set[u32] = Set::new()
+    let mut stack = [(def, args)]
+    while true:
+        let .Some((trait_, args)) = stack.pop() else:
+            break
+        if !is_remote(build, trait_) || !seen.insert(trait_):
+            continue
+        # The implicit `Self` precedes a trait's own parameters.
+        own := [s, pool.list_items(args)...]
+        facts := build.item(trait_)
+        for sup in &facts.supertraits:
+            above := pool.subst_owner(*sup, trait_, &own)
+            match pool.get(above):
+                .TraitValue(def, args, _) => stack.push((def, args))
+                _ => pass
+        out.push(Served { trait_, args, impl_: NONE, interface: interface(build, trait_, args) })
+    out
+
+tests:
+    use pkg.program.test_items.{Decl, Impl, Items, build_over, items}
+    use pkg.types.pool.{EMPTY_LIST, STRING}
+
+    # `Remote`, and `n` traits over it, each of which extends the last.
+    fn chain(build: &Build, program: &mut Items, n: usize) -> List[u32]:
+        let mut known = build.known
+        known.sealed.remote = program.declare_trait("Remote")
+        let mut out: List[u32] = []
+        for k in 0..n:
+            above := out.last().unwrap_or(known.sealed.remote)
+            out.push(program.extend_trait("T$k", above))
+        out
+
+    it("serves a remote trait value's trait and those it extends, each once"):
+        for n in [1usize, 40]:
+            let mut program = items()
+            build := build_over(program)
+            traits := chain(&build, program, n)
+            root := program.trait_value(traits[n - 1])
+            found := served(&build, &[], root)
+            assert_equal([for one in &found => one.trait_], [for t in traits.iter().rev() => *t])
+            assert(found.all(fn(one): one.impl_ == NONE && one.args == EMPTY_LIST))
+            # One question for each trait.
+            assert_equal(program.kinds.get(&"item").copied(), .Some(n))
+            assert_equal(build.take_declined(), "")
+
+    it("serves the remote traits that the program implements for a type"):
+        let mut program = items()
+        build := build_over(program)
+        traits := chain(&build, program, 2)
+        plain := program.declare_trait("Plain")
+        s := program.declare_in("m", "S", Decl {})
+        self_ty := program.adt(s)
+        for (k, trait_) in [traits[1], plain].iter().enumerate():
+            def := program.declare_in("m", "impl$k", Decl {})
+            program.implement(Impl { def, trait_: *trait_, self_ty })
+        found := served(&build, &[traits[0], traits[1], plain], self_ty)
+        assert_equal(found.len(), 1)
+        assert_equal(found[0].trait_, traits[1])
+        assert(found[0].impl_ != NONE)
+        assert(served(&build, &[traits[1]], u32(STRING)).is_empty())
+        # Its number is its trait value's, whoever serves it.
+        value := program.trait_value(traits[1])
+        assert_equal(found[0].interface, type_number(&build, value))
+        assert_equal(served(&build, &[], value)[0].interface, found[0].interface)
+        assert(interface(&build, traits[0], EMPTY_LIST) != found[0].interface)
+        assert_equal(build.take_declined(), "")
+
+    it("calls neither the marker itself nor another trait remote"):
+        let mut program = items()
+        build := build_over(program)
+        traits := chain(&build, program, 1)
+        assert(is_remote(&build, traits[0]))
+        assert(!is_remote(&build, build.known.sealed.remote))
+        assert(!is_remote(&build, program.declare_trait("Plain")))
