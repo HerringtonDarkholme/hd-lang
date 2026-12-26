@@ -14,8 +14,8 @@
 //! `wasmtime.rs` has it; a build without the feature compiles
 //! `no_wasmtime.rs` in its place, and naming the engine is an error.
 
-use std::ffi::{OsStr, OsString};
-use std::path::{Path, PathBuf};
+use std::ffi::OsString;
+use std::path::Path;
 
 use hd_driver::{EngineTarget, OptLevel};
 use hd_run::journal::End;
@@ -307,16 +307,6 @@ pub(crate) struct Choice {
 }
 
 impl Choice {
-    /// `--engine NAME`'s engine.
-    pub(crate) const fn named(kind: EngineKind) -> Self {
-        Self { kind, named: true }
-    }
-
-    /// The engine of a command with no `--engine` flag: `HD_ENGINE`, else this build's default.
-    pub(crate) fn from_env() -> Result<Self, String> {
-        from_env().map(|kind| Self { kind, named: false })
-    }
-
     /// Execution and code generation use the same engine choice for
     /// each kind of package host contract. A named engine never changes.
     pub(crate) fn targets(self) -> hd_driver::HostTargets<EngineKind> {
@@ -419,40 +409,6 @@ pub(crate) fn run(
             wasmtime::run(level, image, host, c, sampling, durable)
         }
     }
-}
-
-/// `--profile[=FILE]`: an optional joined path, without consuming a task
-/// name or a guest argument. Native path bytes are preserved.
-pub(crate) fn sampling_flag(argument: &OsStr) -> Option<Result<PathBuf, String>> {
-    if argument == "--profile" {
-        return Some(Ok(PathBuf::from("profile.json")));
-    }
-    let bytes = argument.as_encoded_bytes();
-    let suffix = bytes.strip_prefix(b"--profile=")?;
-    if suffix.is_empty() {
-        return Some(Err("`--profile=FILE` needs a nonempty FILE".into()));
-    }
-    #[cfg(unix)]
-    let path = {
-        use std::os::unix::ffi::OsStrExt as _;
-        PathBuf::from(OsStr::from_bytes(suffix))
-    };
-    #[cfg(windows)]
-    let path = {
-        use std::os::windows::ffi::{OsStrExt as _, OsStringExt as _};
-        PathBuf::from(OsString::from_wide(
-            &argument
-                .encode_wide()
-                .skip(b"--profile=".len())
-                .collect::<Vec<_>>(),
-        ))
-    };
-    #[cfg(not(any(unix, windows)))]
-    let path = match std::str::from_utf8(suffix) {
-        Ok(path) => PathBuf::from(path),
-        Err(error) => return Some(Err(format!("invalid profile path: {error}"))),
-    };
-    Some(Ok(path))
 }
 
 /// Streams of the shared REPL loop. Keep the native stream type when that
@@ -998,7 +954,10 @@ pub(crate) fn native_key(epochs: bool) -> Result<hd_base::Hash128, String> {
 }
 /// Whether ported stages run in a Node process: this build has no
 /// Wasmtime. Their images are then their Wasm modules.
-pub(crate) const STAGES_ON_NODE: bool = wasmtime::UNAVAILABLE.is_some();
+pub(crate) const STAGES_ON_NODE: bool = NO_WASMTIME.is_some();
+
+/// Why this build runs nothing on Wasmtime, if so.
+pub(crate) const NO_WASMTIME: Option<&str> = wasmtime::UNAVAILABLE;
 
 /// The engine that runs the ported stages, for which they are built.
 pub(crate) const STAGE_ENGINE: EngineKind = if STAGES_ON_NODE {
@@ -1066,10 +1025,13 @@ pub(crate) fn has_stage_image(path: &Path, key: hd_base::Hash128) -> bool {
     }
     hd_run::artifact::Native::open(path).is_ok_and(|image| image.key == key)
 }
+
 /// A plain run's release image: no epoch checks.
+#[cfg(feature = "wasmtime")]
 pub(crate) fn precompile(wasm: &[u8]) -> Result<Vec<u8>, String> {
     wasmtime::precompile(wasm)
 }
+
 /// A release image, with epoch checks when `epochs`, reusing the machine
 /// code of the last build of `out`.
 pub(crate) fn precompile_reusing(
@@ -1085,35 +1047,6 @@ mod tests {
     use super::{EngineKind, ProgramLimits, parse_duration, parse_size, time_limit_flag};
     use hd_run::Limits;
     use std::ffi::OsString;
-
-    #[test]
-    fn sampling_flag_keeps_task_and_guest_arguments_separate() {
-        use std::ffi::OsStr;
-        use std::path::PathBuf;
-        assert_eq!(
-            super::sampling_flag(OsStr::new("--profile")),
-            Some(Ok(PathBuf::from("profile.json")))
-        );
-        assert_eq!(
-            super::sampling_flag(OsStr::new("--profile=cpu samples.json")),
-            Some(Ok(PathBuf::from("cpu samples.json")))
-        );
-        assert!(matches!(
-            super::sampling_flag(OsStr::new("--profile=")),
-            Some(Err(_))
-        ));
-        assert_eq!(super::sampling_flag(OsStr::new("--profiled")), None);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn sampling_flag_preserves_native_path_bytes() -> Result<(), Box<dyn std::error::Error>> {
-        use std::os::unix::ffi::OsStrExt;
-        let argument = std::ffi::OsStr::from_bytes(b"--profile=samples-\xff.json");
-        let path = super::sampling_flag(argument).ok_or("profile flag")??;
-        assert_eq!(path.as_os_str().as_bytes(), b"samples-\xff.json");
-        Ok(())
-    }
 
     /// A session's Node that never exits after `close` is killed once the
     /// close bound passes, so dropping the session returns (#2486).
@@ -1245,7 +1178,7 @@ mod tests {
             interfaces: vec![interface("Conn", true), interface("Server", false)],
         };
         let env = |kind| Choice { kind, named: false };
-        let named = Choice::named;
+        let named = |kind| Choice { kind, named: true };
         let none = std::collections::BTreeSet::new();
         for choice in [env(EngineKind::Wasmtime), named(EngineKind::Wasmtime)] {
             assert_eq!(choice.for_module(None, &none), Ok(EngineKind::Wasmtime));

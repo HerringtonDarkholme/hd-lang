@@ -1,0 +1,423 @@
+## `hd build` (`cli.build.*`): each executable of a package, or the module of
+## one FILE, to `build/debug` or `build/release` of the package, tuned for the
+## engine that `hd run` would choose, with the texts that a host of its package
+## traits needs beside it. For Wasmtime a release is a native image
+## (`cli.build.native.*`).
+##
+## Cost: the compiler's builds, and the texts that they make.
+use pkg.command.compile.{CTables, Features, How, Image, Module, module, native, package, write}
+use pkg.command.engine.{Engine, for_module}
+use pkg.command.loaded.{Package, load, no_package, worked_on}
+use pkg.command.options.{Options, options}
+use pkg.command.places.here
+use pkg.command.report.{HD_FAILURE, Reporter, fail}
+use pkg.deps.machine.Machine
+use pkg.deps.place.file_in
+use pkg.deps.program.Program
+use pkg.diag.record.Report
+use pkg.host.Launcher
+use pkg.host_abi.c.header
+use pkg.host_abi.javascript.javascript
+use pkg.host_abi.native_rust.native_rust
+use std.fs.{
+    FsError,
+    FsRead,
+    FsWrite,
+    canonicalize,
+    create_dir_all,
+    read_text,
+    remove_file,
+    stat,
+    write_text,
+}
+use std.host.{Env, Sys}
+use std.path.Path
+use std.time.Clock
+
+## What `artifact!` makes of a program.
+pub struct Wanted:
+    pub program: u64
+    ## The file of its entry module.
+    pub entry: string
+    pub c_tables: bool = false
+    ## Its package's directory, and its file's name there, without the
+    ## extension.
+    pub root: string
+    pub name: string
+    ## Whether it is a FILE's, which goes to `files`.
+    pub files: bool = false
+    ## Whether a native image looks at the time.
+    pub epochs: bool = false
+    ## Whether `hd run` runs it: its host traits may then choose the engine
+    ## (`cli.host.package.native-cli-choice`).
+    pub runs: bool = false
+
+## The end of a command that `why` stopped.
+fn stopped(reporter: &mut Reporter, why: string) -> u8 $ Console:
+    reporter.fail(why)
+
+## What `result` holds, or the status of the command that its error stops.
+pub fn unless_failed[T](
+    result: Result[T, string],
+    reporter: &mut Reporter,
+) -> Result[T, u8] $ Console:
+    match result:
+        .Ok(value) => .Ok(value)
+        .Err(why) => .Err(stopped(reporter, why))
+
+## Reports what a build found, and gives its module if it has no error.
+pub fn unless_reported[T](
+    reports: &List[Report],
+    value: T?,
+    reporter: &mut Reporter,
+) -> Result[T, u8] $ Console:
+    _ := reporter.reports(reports)
+    value.ok_or_else(fn(): reporter.finish(HD_FAILURE))
+
+## The module of `wanted` below `build`, which is a native image for a release
+## on Wasmtime. With `runs`, a module whose host traits choose another engine
+## is not written.
+##
+## Cost: with nothing changed, one lookup, and the write of a module; an image
+## stays where it is.
+pub fn artifact!(
+    wanted: &Wanted,
+    options: &Options,
+    reporter: &mut Reporter,
+) -> Result[Module, u8] $ Console + FsRead + FsWrite + Launcher:
+    engine := options.engine.engine
+    image := options.release && !options.portable && engine == .Wasmtime
+    directory := Path(wanted.root)
+        .join("build")
+        .join(if options.release: "release" else: "debug")
+        .join(if wanted.files: "files" else: "")
+    out := "${directory.join("${wanted.name}.${(if image: "cwasm" else: "wasm")}")}"
+    let mut how = How {
+        release: options.release,
+        engine,
+        features: if !image: Features.Portable else if wanted.runs && !options.engine.named: Features.Chosen else: Features.Own,
+        c_tables: wanted.c_tables,
+        image: if image: .Some(Image { epochs: wanted.epochs, there: .Some(out) }) else: .None
+    }
+    found := unless_failed(module!(wanted.program, .Some(wanted.entry), &how), reporter)?
+    let (reports, built) = match found:
+        (reports, .Some(built)) if built.image =>
+            if (
+                runs_here(wanted, options, &built)
+                && has_companions!(directory, wanted.name, &built)
+            ):
+                return unless_reported(&reports, .Some(built), reporter)
+            how.image = .Some(Image { epochs: wanted.epochs })
+            unless_failed(module!(wanted.program, .Some(wanted.entry), &how), reporter)?
+        found => found
+    let mut built = unless_reported(&reports, built, reporter)?
+    if image && !runs_here(wanted, options, &built):
+        return .Ok(built)
+    written := write_all!(directory, wanted.name, engine, &built)
+    unless_failed(written, reporter)?
+    if image:
+        unless_failed(native!(built.number, wanted.epochs, out), reporter)?
+        built.image = true
+    else:
+        unless_failed(write!(built.number, out), reporter)?
+    .Ok(built)
+
+## Whether a native image of `built` can run: a build that nothing runs makes
+## one all the same.
+fn runs_here(wanted: &Wanted, options: &Options, built: &Module) -> bool:
+    !wanted.runs || for_module(options.engine, &built.contract, &built.tables) == .Ok(.Wasmtime)
+
+fn has_companions!(directory: Path, name: string, built: &Module) -> bool $ FsRead:
+    if built.contract.interfaces.is_empty():
+        return true
+    for extension in ["host.mjs", "host.rs"]:
+        if !is_file!(directory.join("$name.$extension")):
+            return false
+    true
+
+fn is_file!(path: Path) -> bool $ FsRead:
+    stat!(path).ok().and_then(fn(found): found).is_some_and(fn(found): found.kind == .File)
+
+## Writes what goes beside the module `name` in `directory`: with `HD_WAT` its
+## text, the JavaScript glue of its package host traits, and for Wasmtime their
+## Rust companion (`cli.host.package.native-artifact-companion`), without
+## changing the module (`native-portable-identity`). A stale one of a build
+## that needs none goes.
+fn write_all!(
+    directory: Path,
+    name: string,
+    engine: Engine,
+    built: &Module,
+) -> Result[void, string] $ FsWrite:
+    create_dir_all!(directory).map_err(told)?
+    for text in built.text:
+        write_text!(directory.join("$name.wat"), text).map_err(told)?
+    hosted := !built.contract.interfaces.is_empty()
+    let companion: string? = if hosted && engine == .Wasmtime:
+        .Some(native_rust(&built.contract)?)
+    else:
+        .None
+    let glue: string? = if hosted: .Some(javascript(&built.contract, &built.tables)) else: .None
+    beside!(directory.join("$name.host.mjs"), glue)?
+    beside!(directory.join("$name.host.rs"), companion)
+
+fn beside!(path: Path, text: string?) -> Result[void, string] $ FsWrite:
+    match text:
+        .Some(text) => write_text!(path, text).map_err(told)
+        .None =>
+            match remove_file!(path):
+                .Err(.NotFound(_)) => .Ok(())
+                removed => removed.map_err(told)
+
+fn told(error: FsError) -> string:
+    "$error"
+
+## `hd build [FILE]`.
+pub fn run!(
+    args: List[string],
+) -> u8 $ Clock + Console + Env + FsRead + FsWrite + Launcher + Machine + Sys:
+    options := match options(.Build, args):
+        .Ok(options) => options
+        .Err(why) => return fail(why)
+    let mut reporter = Reporter::new(options.json)
+    built := match options.words.len():
+        0 => packages!(&options, &mut reporter)
+        1 => file!(options.words[0], &options, &mut reporter)
+        _ => .Err(reporter.fail("`hd build` takes at most one FILE"))
+    match built:
+        .Ok(()) => reporter.finish(0)
+        .Err(status) => status
+
+## Builds the package of the current directory, or each member that the
+## command works on in turn (`cli.workspace.members`).
+fn packages!(
+    options: &Options,
+    reporter: &mut Reporter,
+) -> Result[void, u8] $ Clock + Console + Env + FsRead + FsWrite + Launcher + Machine + Sys:
+    directories := unless_failed(worked_on!("build", &options.packages), reporter)?
+    for found in unless_failed(load!(directories, &options.builds), reporter)?:
+        package_!(&found, options, reporter)?
+    .Ok(())
+
+## Builds each executable of `found`; a package with none is checked, and
+## writes no module.
+fn package_!(
+    found: &Package,
+    options: &Options,
+    reporter: &mut Reporter,
+) -> Result[void, u8] $ Console + FsRead + FsWrite + Launcher:
+    program := &found.program
+    if program.unread:
+        return .Err(reporter.stop(&program.problems))
+    binds_c := binds_c(program)
+    let checked = false
+    if program.executables.is_empty():
+        let (reports, c_tables) = unless_failed(package!(found.number, binds_c), reporter)?
+        if reporter.reports(&reports):
+            return .Err(reporter.finish(HD_FAILURE))
+        return unless_failed(write_header!(found, c_tables), reporter)
+    for executable in &program.executables:
+        wanted := Wanted {
+            program: found.number,
+            entry: executable.file,
+            c_tables: binds_c,
+            root: found.directory,
+            name: executable.name,
+        }
+        built := artifact!(&wanted, options, reporter)?
+        checked = checked || built.c_tables.is_some()
+        unless_failed(write_header!(found, built.c_tables), reporter)?
+    # A module that was there came with no check, and the header that the
+    # build of the same inputs wrote stands. Only a header that is gone needs
+    # the package checked again for its tables, whose reports are known.
+    if binds_c && !checked && program.problems.is_empty() && !is_file!(header_path(found)):
+        let (_, c_tables) = unless_failed(package!(found.number, true), reporter)?
+        unless_failed(write_header!(found, c_tables), reporter)?
+    .Ok(())
+
+## Whether the package's own `[host]` binds a trait to a C library.
+fn binds_c(program: &Program) -> bool:
+    root := program.host_packages.first()
+    declared := root.and_then(fn(root): root.declarations)
+    providers := declared.and_then(fn(declared): declared.providers)
+    providers.is_some_and(fn(providers):
+        providers.iter().any(fn(p): p.binds_c())
+    )
+
+## Where the C header of `found` goes (`cli.host.c.header`).
+fn header_path(found: &Package) -> Path:
+    Path(found.directory).join("native").join("include").join("${found.name}.h")
+
+## Writes the C header of the package, only when that changes it. Each table
+## comes with its library: that of its trait's `[host]` entry, which a handle
+## that the trait returns shares.
+fn write_header!(found: &Package, c_tables: CTables?) -> Result[void, string] $ FsRead + FsWrite:
+    let .Some(found_tables) = c_tables else:
+        return .Ok(())
+    rows := [for ((path, library), table) in found_tables.names.iter()
+        .zip(&found_tables.tables) => (path, library, table.clone())]
+    text := header(found.name, &rows)
+    path := header_path(found)
+    if read_text!(path) == .Ok(text):
+        return .Ok(())
+    create_dir_all!(path.parent().unwrap_or(path)).map_err(told)?
+    write_text!(path, text).map_err(told)
+
+## `hd build FILE`: the module of a file of the package around it, linked with
+## the rest of that (`cli.mode.start`).
+fn file!(
+    file: string,
+    options: &Options,
+    reporter: &mut Reporter,
+) -> Result[void, u8] $ Clock + Console + Env + FsRead + FsWrite + Launcher + Machine + Sys:
+    path := Path(file)
+    if path.extension() != .Some("hd"):
+        return .Err(reporter.fail("`$file` is not an .hd file; `hd build` takes a FILE.hd"))
+    from := unless_failed(here(), reporter)?
+    full := unless_failed(canonicalize!(from.join(file)).map_err(told), reporter)?
+    found := file_in!("$full", "")
+    let .Some(root) = found.package else:
+        return .Err(reporter.fail(no_package("build")))
+    for package in unless_failed(load!([root], &options.builds), reporter)?:
+        wanted := Wanted {
+            program: package.number,
+            entry: found.listed,
+            root,
+            name: full.file_stem().unwrap_or(""),
+            files: true,
+        }
+        _ := artifact!(&wanted, options, reporter)?
+    .Ok(())
+
+tests:
+    use pkg.command.testing.{SHOP, World}
+    use pkg.host_abi.c.Table
+    use pkg.host_abi.schema.Contract
+    use std.testing.it_each
+
+    fn shop!(toml: string) -> World:
+        World::new!(
+            [
+                ("/work/hd.toml", "$SHOP$toml"),
+                ("/work/src/main.hd", "pass\n"),
+                ("/work/src/a.hd", "pass\n"),
+            ],
+        )
+
+    fn oops() -> Report:
+        Report { code: .None, message: "oops" }
+
+    it_each("a build asks for one module, for the engine that would run it", [
+        (
+            "",
+            [
+                "programs jobs=0 now=5 /work",
+                "module 0 entry=src/main.hd node portable",
+                "write 7 /work/build/debug/shop.wasm",
+            ],
+        ),
+        (
+            "--release --jobs 3 --target wasm64",
+            [
+                "programs target=wasm64 jobs=3 now=5 /work",
+                "module 0 entry=src/main.hd release node portable",
+                "write 7 /work/build/release/shop.wasm",
+            ],
+        ),
+        (
+            "--release --engine wasmtime",
+            [
+                "programs jobs=0 now=5 /work",
+                "module 0 entry=src/main.hd release wasmtime own image there=/work/build/release/shop.cwasm",
+                "native 7 /work/build/release/shop.cwasm",
+            ],
+        ),
+        (
+            "--release --engine wasmtime --format wasm",
+            [
+                "programs jobs=0 now=5 /work",
+                "module 0 entry=src/main.hd release wasmtime portable",
+                "write 7 /work/build/release/shop.wasm",
+            ],
+        ),
+        (
+            "--engine wasmtime src/a.hd",
+            [
+                "programs jobs=0 now=5 /work",
+                "module 0 entry=src/a.hd wasmtime portable",
+                "write 7 /work/build/debug/files/a.wasm",
+            ],
+        ),
+    ], body=fn!(row: (string, List[string])):
+        world := shop!("")
+        assert_equal(world.run!(run, row._0), (0, "", ""))
+        assert_equal(world.compiler.lines(), row._1)
+    )
+
+    it("a package without an executable is checked, and one with an error writes nothing"):
+        world := World::new!([("/work/hd.toml", SHOP), ("/work/src/lib.hd", "pass\n")])
+        assert_equal(world.run!(run, ""), (0, "", ""))
+        assert_equal(world.compiler.lines()[1], "package 0")
+        world.compiler.reports = [oops()]
+        assert_equal(world.run!(run, ""), (101, "", "error: oops\n"))
+        broken := shop!("")
+        broken.compiler.reports = [oops()]
+        assert_equal(broken.run!(run, ""), (101, "", "error: oops\n"))
+        assert_equal(broken.compiler.lines().len(), 2)
+
+    it("a release on Wasmtime takes the image that is there, with what goes beside it"):
+        world := shop!("")
+        world.compiler.there = true
+        assert_equal(world.run!(run, "--release --engine wasmtime"), (0, "", ""))
+        assert_equal(world.compiler.lines().len(), 2)
+        world.compiler.with_trait()
+        for (jobs, before) in [(4, ""), (2, "shop.host.mjs shop.host.rs")]:
+            # The first time the companions are missing.
+            assert_equal(world.run!(run, "--release --engine wasmtime"), (0, "", ""))
+            assert_equal((world.compiler.lines().len(), before), (jobs, before))
+            for name in ["shop.host.mjs", "shop.host.rs"]:
+                assert(!world.text!("/work/build/release/$name").starts_with("no /"))
+
+    it("what goes beside a module is of the last build"):
+        world := shop!("")
+        world.compiler.text = .Some("(module)")
+        world.compiler.with_trait()
+        built := fn!(line: string) -> string:
+            assert_equal(world.run!(run, line), (0, "", ""))
+            world.files!("/work/build/debug")
+        at := "/work/build/debug/shop"
+        assert_equal(built!("--engine wasmtime"), "$at.host.mjs $at.host.rs $at.wat")
+        assert_equal(built!("--engine node"), "$at.host.mjs $at.wat")
+        world.compiler.contract = Contract {}
+        assert_equal(built!(""), "$at.wat")
+
+    it("the C header is written of the build's tables, or of a check's"):
+        let headers: List[string] = []
+        # A module that was there has no tables, so a check finds them.
+        for (there, checks) in [(false, 0), (true, 1)]:
+            world := shop!("[host]\n\"disk.Disk\" = { c = \"disk\" }\n")
+            world.compiler.tables = [
+                Table { module: "hd:pkg:disk", trait_name: "Disk", handle: false, methods: [] },
+            ]
+            world.compiler.there = there
+            assert_equal(world.run!(run, "--release --engine wasmtime"), (0, "", ""))
+            jobs := world.compiler.lines()
+            assert_equal(jobs.iter().filter(fn(job): *job == "package 0 c-tables").count(), checks)
+            headers = [headers..., world.text!("/work/native/include/shop.h")]
+        assert(headers[0].contains("Disk"), headers[0])
+        assert_equal(headers[0], headers[1])
+
+    it_each("what it cannot build is an error", [
+        ("a b", "`hd build` takes at most one FILE"),
+        ("src", "`src` is not an .hd file; `hd build` takes a FILE.hd"),
+        ("src/b.hd", "not found: /work/src/b.hd"),
+        (
+            "../a.hd",
+            "`hd build` works on a package, and no `hd.toml` is at or above here; create a package with `hd new`",
+        ),
+    ], body=fn!(row: (string, string)):
+        world := World::new!(
+            [("/work/hd.toml", SHOP), ("/work/src/main.hd", ""), ("/a.hd", "pass\n")],
+        )
+        assert_equal(world.run!(run, row._0), (101, "", "error: ${row._1}\n"))
+    )

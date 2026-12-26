@@ -13,11 +13,11 @@ struct Fake:
     written: List[string] = []
 
 impl Package for Fake:
-    fn check(&mut self, texts: &List[string]) -> List[Report]:
+    fn check!(&mut self, texts: &List[string]) -> List[Report]:
         self.checks += 1
         (self.diagnose)(texts[0])
 
-    fn write(&mut self, file: usize, text: string) -> Result[void, string]:
+    fn write!(&mut self, file: usize, text: string) -> Result[void, string]:
         match self.refuses:
             .Some(why) => .Err(why)
             .None =>
@@ -49,9 +49,9 @@ fn planned(diags: List[Report], text: string, lint: bool = false) -> Plan:
 fn messages(p: &Plan) -> string:
     [for c in &p.changes => c.message].join(", ")
 
-fn fixing(text: string, diagnose: fn(string) -> List[Report]) -> (Outcome, usize):
+fn fixing!(text: string, diagnose: fn(string) -> List[Report]) -> (Outcome, usize):
     let mut package = Fake { diagnose }
-    done := fix(&mut package, &names(), [text], false)
+    done := fix!(&mut package, &names(), [text], false)
     (done, package.checks)
 
 fn outcome(done: &Outcome) -> string:
@@ -165,7 +165,7 @@ tests:
 
     # `cli.check.fix.overlap`, `cli.check.fix.rounds`: at its new offset.
     it("leaves an overlapped fix-it to the next round"):
-        let (done, _) = fixing(
+        let (done, _) = fixing!(
             "x\n",
             fn(text): [for c in ["a", "b"] if !text.contains(c) => inserting(c, 0, c)]
         )
@@ -174,7 +174,7 @@ tests:
     # `cli.check.fix.rounds`: the diagnostic the second fix-it mends was there
     # before, so it is no new one.
     it("applies a fix-it that the first one makes possible"):
-        let (done, _) = fixing("x\n", fn(text):
+        let (done, _) = fixing!("x\n", fn(text):
             let mut out: List[Report] = []
             if !text.contains("a"):
                 out.push(inserting("a", 0, "a"))
@@ -191,7 +191,7 @@ tests:
 
     # `cli.check.fix.safe`
     it("reverts a fix-it that adds a diagnostic, and keeps the rest"):
-        let (done, _) = fixing("xy\n", fn(text):
+        let (done, _) = fixing!("xy\n", fn(text):
             let mut out: List[Report] = []
             if !text.contains("a"):
                 out.push(inserting("a", 0, "a"))
@@ -206,7 +206,7 @@ tests:
         assert_equal(outcome(&done), "axy | insert a | z")
 
     it("offers a fix-it that an unsafe one overlapped in the next round"):
-        let (done, _) = fixing("x\n", fn(text):
+        let (done, _) = fixing!("x\n", fn(text):
             if text.contains("z"):
                 return [diag("type-mismatch", "brought by z")]
             let mut out = [inserting("z", 0, "z")]
@@ -218,7 +218,7 @@ tests:
 
     # `cli.check.fix.rounds`
     it("stops at the bound"):
-        let (done, checks) = fixing("x\n", fn(_text): [inserting("again", 0, "q")])
+        let (done, checks) = fixing!("x\n", fn(_text): [inserting("again", 0, "q")])
         assert_equal(done.texts[0], "${"q".repeat(ROUNDS)}x\n")
         assert_equal(checks, ROUNDS + 1)
 
@@ -226,18 +226,18 @@ tests:
     # each of 10 halvings. The next check offers only the rejected fix-it,
     # which is skipped, so no round follows. Trying each in turn takes 1,002.
     it("finds one unsafe fix-it among 1,000 in 22 checks"):
-        let (done, checks) = fixing("x".repeat(1000), fn(text): one_bad(text, 637))
+        let (done, checks) = fixing!("x".repeat(1000), fn(text): one_bad(text, 637))
         assert_equal(done.changes.len(), 999)
         assert_equal(done.texts[0], "${"y".repeat(637)}x${"y".repeat(362)}")
         assert_equal(checks, 22)
 
     it("changes nothing with no fix-it"):
-        let (done, checks) = fixing("x\n", fn(_text): [diag("type-mismatch", "no fix-it")])
+        let (done, checks) = fixing!("x\n", fn(_text): [diag("type-mismatch", "no fix-it")])
         assert_equal(outcome(&done), "x |  | no fix-it")
         assert_equal(checks, 1)
 
     it("counts a diagnostic that comes twice where it came once as added"):
-        let (done, _) = fixing("x\n", fn(text):
+        let (done, _) = fixing!("x\n", fn(text):
             let mut out = [diag("type-mismatch", "same")]
             if text.contains("z"):
                 out.push(diag("type-mismatch", "same"))
@@ -254,7 +254,7 @@ tests:
             else:
                 [inserting("a", 1, "a"), diag("type-mismatch", "left")]
         let mut package = Fake { diagnose }
-        done := run(&mut package, "check", &names(), ["xy\n"], false)
+        done := run!(&mut package, "check", &names(), ["xy\n"], false)
         assert_equal(package.written, ["0 xay\n"])
         assert(done.failed)
         assert_equal(
@@ -267,7 +267,7 @@ tests:
             diagnose: fn(text): [for c in ["a"] if !text.contains(c) => inserting(c, 0, c)],
             refuses: .Some("read-only"),
         }
-        done := run(&mut package, "lint", &names(), ["x\n"], false)
+        done := run!(&mut package, "lint", &names(), ["x\n"], false)
         assert_equal(
             done.text,
             "error: f.hd: read-only\nlint result: FAILED. fixed: 0; errors: 1; warnings: 0\n",
