@@ -204,6 +204,7 @@ fn a_collection_keeps_an_entry_of_every_kind() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn gc_reports_an_unreadable_inventory_without_printing_partial_sizes() -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt as _;
