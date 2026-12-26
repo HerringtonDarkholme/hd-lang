@@ -1,5 +1,4 @@
 # test: each code a dynamic block declares is complete, with two distance codes when the block has no match
-# fixture-target: wasm32
 # Spec std Compress, Compress: std-compress.compress.complete-codes.
 # The check reads the first block's header and code lengths (RFC 1951,
 # section 3.2.7) and sums 2^-length over each code, as zlib's

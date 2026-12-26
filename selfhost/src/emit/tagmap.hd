@@ -145,7 +145,7 @@ fn plan_of(em: &mut Em, at: u32) -> (List[u32], u32, Plan)?:
         .Prim(p) =>
             if p == pool.F32 || p == pool.F64 || p == pool.STRING:
                 return .None
-            wide = p == pool.I64 || p == pool.U64
+            wide = p == pool.I64 || p == pool.U64 || (p == pool.USIZE && em.link.cx.wasm64)
         _ => return .None
     let mut values: List[u64] = List::with_capacity(r.len())
     for k in 1..r.len():
