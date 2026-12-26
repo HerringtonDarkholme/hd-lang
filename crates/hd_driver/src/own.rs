@@ -1576,8 +1576,11 @@ impl Run<'_> {
     /// taken, for the walks collection starts next.
     /// Cost: one store probe per dev node, and one lock per component.
     pub(super) fn owned_bottom_up(&self, p: &ProgramTables, roots: &[Node]) {
-        let unowned = roots.iter().copied().filter(|&n| !self.is_owned(p, n));
-        let roots: Vec<Node> = unowned.collect();
+        // A walk has nothing to do for a body that is owned, or that is past
+        // the depth limit, and each walk is a job of its own.
+        let reached =
+            |n: &Node| !self.is_owned(p, *n) && !deep(&self.pool, &mut lock(&p.probes).depths, *n);
+        let roots: Vec<Node> = roots.iter().copied().filter(reached).collect();
         if roots.is_empty() {
             return;
         }
