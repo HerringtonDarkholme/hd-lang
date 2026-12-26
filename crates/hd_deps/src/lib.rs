@@ -15,8 +15,8 @@ mod wire;
 
 pub use cache::{Cache, Scratch};
 pub use stage::{
-    Remote, Setup, add_to_workspace_list, capability_insertion, grant_problem, install, is_version,
-    package_version, parse_manifest, release_of, tag_package,
+    Remote, Setup, add_to_workspace_list, capability_insertion, grant_problem, install,
+    package_version, parse_manifest, release_of,
 };
 pub use wire::{
     Change, Edits, FetchedSource, ManifestError, ManifestProblem, Mode, Package, Place, Problem,

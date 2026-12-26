@@ -29,7 +29,7 @@ fn command!(
             print(text)
             return 0
         .None => ()
-    rest := list.slice(1, list.len())
+    let rest: List[string] = list.iter().skip(1).copied().collect()
     match list.first():
         .Some("fmt") => fmt.run!(rest)
         .Some("help") => help.run!(rest)
@@ -41,3 +41,38 @@ fn command!(
             machine.finish!()
             status
         _ => help.usage()
+
+tests:
+    use pkg.command.machine.FakeLauncher
+    use std.console.MemoryConsole
+    use std.fs.MemoryFs
+    use std.host.{ScriptedEnv, ScriptedSys}
+    use std.process.ScriptedProcess
+    use std.testing.it_each
+    use std.time.{ManualClock, Timestamp}
+
+    it_each("the first word names the command", [
+        ([], "101 usage: hd COMMAND"),
+        (["bogus"], "101 usage: hd COMMAND"),
+        (["--help"], "0 usage: hd COMMAND"),
+        (["help", "fmt"], "0 usage: hd fmt "),
+        (["release", "--help"], "0 usage: hd release "),
+        (["release"], "101 hd release: "),
+        (["fmt", "--bad"], "101 error: `hd fmt` has no option `--bad`"),
+    ], body=fn!(row: (List[string], string)):
+        console := MemoryConsole::new()
+        files := MemoryFs::new()
+        status := $.with(
+            Clock=ManualClock::new(Timestamp::from_unix_milliseconds(0)),
+            Console=console,
+            Env=ScriptedEnv::new({}),
+            FsRead=files,
+            FsWrite=files,
+            Launcher=box(FakeLauncher {}),
+            Process=ScriptedProcess::new(),
+            Sys=ScriptedSys::new({ "current_dir": "/w" }),
+        ):
+            command!(row._0)
+        said := "$status ${console.output().join("")}${console.error_output().join("")}"
+        assert(said.starts_with(row._1), said)
+    )

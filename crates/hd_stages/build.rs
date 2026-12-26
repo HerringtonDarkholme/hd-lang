@@ -71,7 +71,7 @@ fn main() {
         let value = format!("include_bytes!({:?})", kept.display().to_string());
         let _ = writeln!(
             code,
-            "/// The `{name}` stage (`selfhost/src/bin/{name}_stage.hd`).\npub const {item}: &[u8] = {value};"
+            "/// The module of `{name}` in `selfhost/STAGES`.\npub const {item}: &[u8] = {value};"
         );
         let _ = write!(all, "({name:?}, {item}), ");
     }

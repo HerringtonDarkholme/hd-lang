@@ -62,9 +62,6 @@ pub(crate) enum Job<'a> {
     Release {
         key: &'a str,
     },
-    IsVersion {
-        text: &'a str,
-    },
     Select {
         members: &'a [String],
         edited: Option<Edits<'a>>,
@@ -96,10 +93,6 @@ pub(crate) enum Job<'a> {
     },
     PackageVersion {
         directory: &'a str,
-    },
-    TagPackage {
-        directory: &'a str,
-        version: &'a str,
     },
 }
 
