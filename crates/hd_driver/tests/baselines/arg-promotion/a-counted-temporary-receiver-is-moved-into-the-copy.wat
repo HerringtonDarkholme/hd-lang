@@ -4,9 +4,9 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[i64]" (func $"impl[T] List[T].push[i64]" (param i32 i64)))
-  (import "fixture" "release_value[Nums]" (func $"release_value[Nums]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[i64]" (func $"impl[T] Drop for Buffer[T].drop[i64]" (param i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -30,25 +30,22 @@
       call $rt:release_ref
     end
   )
-  (func $nums (param $n i64) (result i32) (local $t0 i32) (local $block i32) (local $t1 i32)
+  (func $nums (param $n i64) (result i32) (local $block i32) (local $t0 i32) (local $t1 i32)
     ;; 42 |     Nums { xs: [n, n] }.count()
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 72
+    i32.const 48
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 72
+    i32.const 48
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     i32.const 24
     call $alloc
     local.tee $block
@@ -61,6 +58,9 @@
     local.get $block
     i32.const 8
     i32.add
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     local.get $t0
     i32.const 2
@@ -98,33 +98,15 @@
     local.get $t1
     i32.store $heap offset=40
     local.get $t0
-    i32.const 1
-    i32.store $heap offset=44
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=48
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=52
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=56
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=60
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=64
-    local.get $t0
     i32.const 32
     i32.add
     call $"impl Nums.count"
     local.get $t0
     i32.const 32
     i32.add
-    call $"release_value[Nums]"
+    call $"impl[T] Drop for Buffer[T].drop[i64]"
     local.get $t0
-    i32.const 72
+    i32.const 48
     i32.add
     global.set $stack
   )
@@ -162,7 +144,8 @@
     local.set $t1
     if
       local.get $t0
-      call $rt:str
+      i32.const 0
+      call $rt:new
       local.set $t1
     end
     local.get $t1

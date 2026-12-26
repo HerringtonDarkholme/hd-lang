@@ -1,0 +1,8 @@
+fn ping(n: u32) -> u32:
+    pong(12 / n) + 1
+
+fn pong(n: u32) -> u32:
+    ping(n - 4) + 2
+
+pub fn main() -> void $ Console:
+    println(ping(3))

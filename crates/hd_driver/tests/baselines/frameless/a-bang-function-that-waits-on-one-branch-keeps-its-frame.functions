@@ -179,7 +179,6 @@ app/main/main#0
 std/rt.alloc/move_table#0
 std/rt.entry/host_provider#0 [std.time.Clock]
 std/rt.alloc/retain#0
-std/rt.cycle/opaque#0
 std/rt.cycle/sweep#0
 std/rt.alloc/free#0
 std/rt.alloc/claim#0
@@ -197,7 +196,6 @@ std/rt.alloc/take#0
 rt:hd:Console/write_sync
 rt:dyn_trap
 rt:hd:Clock/sleep.drive
-rt:str
 rt:release_ref
 rt:panic_str
 rt:release_known
@@ -206,7 +204,6 @@ rt:cancel_child
 rt:frame#0
 rt:panic#0
 rt:poll_check
-rt:cancel_enter
 rt:cancel_check
 rt:cancel_leave
 rt:frame_ensure#1

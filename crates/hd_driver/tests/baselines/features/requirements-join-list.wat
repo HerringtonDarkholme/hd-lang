@@ -3,10 +3,9 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
-  (import "fixture" "rt:cancel_enter" (func $rt:cancel_enter (result i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
@@ -19,12 +18,13 @@
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[Suspend[string]]" (func $"impl[T] List[T].reserve_for[Suspend[string]]" (param i32 i32)))
   (import "fixture" "all_list[string]" (func $"all_list[string]" (param i32 i32 i32 i32) (result i32 i32 i32 i32)))
-  (import "fixture" "rt:free_frame" (func $rt:free_frame (param i32)))
+  (import "fixture" "rt:free_class" (func $rt:free_class (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "rt:frame'4" (func $rt:frame'4 (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
+  (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 32 funcref))
@@ -212,7 +212,8 @@
           i32.const 1
           i32.add
           local.tee $t1
-          call $rt:str
+          i32.const 0
+          call $rt:new
           local.tee $key.0
           local.tee $t5
           local.get $key.1
@@ -359,7 +360,9 @@
   )
   (func $fetch.cancel (param $t1 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32)
     ;; 11 |     pause!()
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -526,7 +529,9 @@
   )
   (func $pause#1.cancel (param $t1 i32) (local $t0 i32)
     ;; 24 |     step := fn!() -> void: pass
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -946,7 +951,9 @@
   )
   (func $pause.cancel (param $t1 i32) (local $t0 i32)
     ;; 24 |     step := fn!() -> void: pass
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -999,7 +1006,7 @@
     ;; 24 |     step := fn!() -> void: pass
     call $rt:frame'3
   )
-  (func $all'1 (param $frame i32) (param $keys.buffer.ptr i32) (param $keys.buffer.capacity i32) (param $keys.len i32) (result i32 i32) (local $t3 i32) (local $t7 i32) (local $t6 i32) (local $count i32) (local $self.buffer.ptr i32) (local $self.buffer.capacity i32) (local $t4 i32) (local $size i32) (local $bytes i64) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $all'1 (param $frame i32) (param $keys.buffer.ptr i32) (param $keys.buffer.capacity i32) (param $keys.len i32) (result i32 i32) (local $t3 i32) (local $t10 i32) (local $t9 i32) (local $count i32) (local $self.buffer.ptr i32) (local $self.buffer.capacity i32) (local $t4 i32) (local $size i32) (local $bytes i64) (local $t8 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32)
     ;; 15 |     let tasks: List[Suspend[string]] = [for k in keys => fetch(k)]
     global.get $stack
     global.get $stack_limit
@@ -1181,7 +1188,16 @@
                 br_if 1
                 local.get $self.buffer.capacity
                 local.get $count
-                call $fetch'2
+                local.set $t5
+                local.set $t6
+                call $rt:frame'1
+                local.tee $t7
+                local.get $t6
+                i32.store $heap offset=24
+                local.get $t7
+                local.get $t5
+                i32.store $heap offset=28
+                local.get $t7
                 local.set $self.buffer.capacity
                 local.get $keys.buffer.ptr
                 local.set $size
@@ -1208,15 +1224,15 @@
                   local.get $size
                   i32.const 1
                   i32.add
-                  local.set $t5
+                  local.set $t8
                   local.get $keys.buffer.ptr
                   local.set $count
                   local.get $frame
                   local.get $t1
-                  local.get $t6
+                  local.get $t9
                   i32.const 0
                   call $rt:frame_ensure'3
-                  local.set $t6
+                  local.set $t9
                   local.tee $frame
                   i32.const 48
                   i32.add
@@ -1237,7 +1253,7 @@
                   local.get $count
                   i32.store $heap offset=8
                   local.get $keys.buffer.ptr
-                  local.get $t5
+                  local.get $t8
                   call $"impl[T] List[T].reserve_for[Suspend[string]]"
                   local.get $keys.buffer.ptr
                   i32.load $heap
@@ -1342,10 +1358,10 @@
                 if
                   local.get $frame
                   local.get $t1
-                  local.get $t6
+                  local.get $t9
                   i32.const 1
                   call $rt:frame_ensure'3
-                  local.set $t6
+                  local.set $t9
                   local.tee $frame
                   i32.const 48
                   i32.add
@@ -1406,7 +1422,7 @@
             i32.const 0
             local.set $keys.buffer.ptr
             i32.const 1
-            local.set $t7
+            local.set $t10
             br 1
           end
     ;; 15 |     let tasks: List[Suspend[string]] = [for k in keys => fetch(k)]
@@ -1501,7 +1517,7 @@
           i32.or
           i32.store $heap offset=12
         end
-        local.get $t7
+        local.get $t10
         if (result i32)
           local.get $frame
           local.get $frame
@@ -1511,10 +1527,12 @@
           i32.store $heap offset=12
           local.get $frame
         else
-          local.get $t6
+          local.get $t9
           if
             local.get $frame
-            call $rt:free_frame
+            i32.const 8
+            i32.sub
+            call $rt:free_class
             i32.const 0
             local.set $frame
           end
@@ -1540,7 +1558,7 @@
     end
     local.get $frame
     local.get $t1
-    local.get $t6
+    local.get $t9
     i32.const 1
     call $rt:frame_ensure'3
     drop
@@ -1616,7 +1634,9 @@
   )
   (func $all.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 15 |     let tasks: List[Suspend[string]] = [for k in keys => fetch(k)]
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1

@@ -31,11 +31,11 @@ use pkg.emit.tables.Table
 use pkg.hash.xxh3.Hash128
 use pkg.emit.tables.TOOLCHAIN
 use pkg.link.data.{Data, no_data}
-use pkg.wasm_opt.object.Object
 use pkg.wasm_opt.constant.VTable
 use pkg.wasm_opt.ends.{Ended, lower_counts}
 use pkg.wasm_opt.ins.{ABSOLUTE, index_of, symbol}
 use pkg.wasm_opt.module.Module
+use pkg.wasm_opt.object.Object
 use pkg.wasm_opt.stored.Numbers
 
 pub struct Linker:
@@ -71,11 +71,11 @@ pub struct Linker:
     ## path.
     pub labels: Map[DataAddr, string] = {}
     pub storage_names: Map[Hash128, string] = {}
+    ## The place of each binding that this input of a REPL session adds.
+    pub places: Map[Hash128, DataAddr] = {}
     ## The final code of each function that a worker kept, once it is back, by
     ## symbol.
     pub ended: List[Object?] = []
-    ## The place of each binding that this input of a REPL session adds.
-    pub places: Map[Hash128, DataAddr] = {}
     ## Whether each count is a plain call now.
     pub lowered: bool = false
     ## The instructions and table entries that merges renumbered, and the
@@ -360,6 +360,8 @@ impl Linker:
             match &mut self.m.funcs[one.at]:
                 .Some(f) =>
                     f.data_refs.extend(one.refs)
+                    f.inlined.extend(one.inlined)
+                    f.frame_paths.extend(one.frame_paths)
                     self.ended[one.at] = .Some(one.object)
                 .None => pass
 

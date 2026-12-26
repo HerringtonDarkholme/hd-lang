@@ -29,6 +29,26 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- A call that takes a boxed collection as `&mut` now counts what it stores
+  there as held by the box, as `*b = &c` and a push into a `let mut` list did
+  (`ref.dep.scope`, `ref.excl.shared`, #3403). The checker used to lose it, so
+  a program could read a reference after its variable's block had ended. Such
+  code is an error now, and so is a box made before the variable it takes a
+  reference to:
+
+  ```hd
+  # before
+  many := box([&a])
+  c := "y"
+  many.push(&c)
+  # after
+  c := "y"
+  many := box([&a])
+  many.push(&c)
+  ```
+
+  Declare the variable before the box, in the box's block or one around it.
+
 ## v0.0.15 — 2026-12-26
 
 - `cargo install --locked --git

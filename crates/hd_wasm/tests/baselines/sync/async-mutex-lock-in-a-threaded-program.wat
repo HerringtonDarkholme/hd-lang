@@ -8,15 +8,14 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl Disposable for Waiters.dispose" (func $"impl Disposable for Waiters.dispose" (param i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
-  (import "fixture" "rt:cancel_enter" (func $rt:cancel_enter (result i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "background[u64]" (func $"background[u64]" (param i32 i32) (result i64 i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
+  (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
   (import "fixture" "rt:frame'3" (func $rt:frame'3 (result i32)))
   (import "fixture" "rt:frame'4" (func $rt:frame'4 (result i32)))
@@ -26,6 +25,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
+  (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "heap" (memory $heap 1 65536 shared))
   (import "fixture" "table0" (table $table0 39 funcref))
   (func $"impl[T] AsyncMutex[T].lock[u64, u64, {open row}]" (param $frame i32) (param $t3 i32) (param $t4 i32) (param $ctx i32) (result i64 i32) (local $t5 i32) (local $t6 i32) (local $t7 i64) (local $t0 i32) (local $t2 i32) (local $t1 i32)
@@ -637,7 +637,9 @@
   )
   (func $"impl[T] AsyncMutex[T].lock.cancel" (param $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; (no span)
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -732,7 +734,7 @@
       end
     end
   )
-  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $result.1 i32) (local $t4 i32) (local $extra i64) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $main (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $result.1 i32) (local $t4 i32) (local $extra i64) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 26 |     extra := background!(fn() -> u64: 2)
     global.get $stack
     global.get $stack_limit
@@ -1047,7 +1049,8 @@
           local.set $provider0.vtable
           if
             local.get $result.1
-            call $rt:str
+            i32.const 0
+            call $rt:new
             local.set $provider0.vtable
           end
           local.get $provider0.vtable
@@ -1180,7 +1183,7 @@
     local.get $t0
     i32.const 0
     i32.const 0
-    call $main'1
+    call $main
     local.get $t0
     local.get $t0
     i32.load $heap offset=12
@@ -1203,7 +1206,9 @@
   )
   (func $main.cancel (param $t1 i32) (local $t0 i32)
     ;; 26 |     extra := background!(fn() -> u64: 2)
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -1223,7 +1228,7 @@
       local.get $t1
       i32.const 0
       i32.const 0
-      call $main'1
+      call $main
       i32.eqz
       if
         local.get $t1
@@ -1262,17 +1267,6 @@
         call $rt:release_ref
       end
     end
-  )
-  (func $main'2 (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
-    ;; 26 |     extra := background!(fn() -> u64: 2)
-    call $rt:frame'1
-    local.tee $t0
-    local.get $t1
-    i32.store $heap offset=24
-    local.get $t0
-    local.get $t2
-    i32.store $heap offset=28
-    local.get $t0
   )
   (func $init.init
     ;; 17 | TOTAL := AsyncMutex::[u64]::new(0)
@@ -1601,7 +1595,9 @@
   )
   (func $add.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 20 |     TOTAL.lock!(fn!(t: &mut u64) -> u64:
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -1776,7 +1772,9 @@
   )
   (func $add#1.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 20 |     TOTAL.lock!(fn!(t: &mut u64) -> u64:
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -1845,7 +1843,7 @@
   )
   (func $add#1'2 (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32) (local $t0 i32)
     ;; 20 |     TOTAL.lock!(fn!(t: &mut u64) -> u64:
-    call $rt:frame'2
+    call $rt:frame'1
     local.tee $t0
     local.get $t1
     i32.store $heap offset=24
@@ -1887,7 +1885,7 @@
     local.get $t0
     i32.eqz
     if
-      call $rt:frame'3
+      call $rt:frame'2
       local.tee $t0
       local.get $t0
       i32.load $heap offset=12
@@ -1921,7 +1919,7 @@
     local.get $t0
     i32.eqz
     if
-      call $rt:frame'1
+      call $rt:frame'3
       local.tee $t0
       local.get $t0
       i32.load $heap offset=12

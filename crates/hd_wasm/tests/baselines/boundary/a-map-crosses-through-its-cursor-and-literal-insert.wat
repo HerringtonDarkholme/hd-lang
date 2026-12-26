@@ -21,7 +21,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "buf" (memory $buf 1))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $m.used i32) (local $m.size i32) (local $m.entry_capacity i32) (local $m.slots.capacity i32) (local $m.slots.ptr i32) (local $m.seed i64) (local $t1 i32) (local $t2 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i64)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $m.used i32) (local $m.size i32) (local $m.entry_capacity i32) (local $m.slots.capacity i32) (local $m.slots.ptr i32) (local $m.seed i64) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i64)
     ;; 17 |     let m: Map[string, i32] = {"a": +1}
     global.get $stack
     global.get $stack_limit
@@ -37,9 +37,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     block
       i32.const 1
       call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_with_capacity[string, i32]"
@@ -49,6 +46,9 @@
       local.set $m.entry_capacity
       local.set $m.size
       local.set $m.used
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       local.get $t0
       i32.const 8
       i32.add

@@ -984,12 +984,16 @@
     local.get $x.0
     local.get $x.1
     i32.load $heap
-    call $left
+    i32.load $heap
+    i32.load $heap
+    call_indirect $table0 (param i32) (result i32)
     i32.add
     local.get $x.0
     local.get $x.1
     i32.load $heap offset=4
-    call $right
+    i32.load $heap
+    i32.load $heap
+    call_indirect $table0 (param i32) (result i32)
     i32.add
   )
   (func $"impl Base for S.d" (param $self i32) (result i32)

@@ -16,7 +16,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 21 funcref))
-  (func $"impl[T] List[T] #2.windows[i32]" (param $t2 i32) (param $t1 i32) (result i32 i32 i32) (local $t0 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t6 i32) (local $t7 i32)
+  (func $"impl[T] List[T] #2.windows[i32]" (param $t2 i32) (param $t1 i32) (result i32 i32 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t0 i32) (local $t6 i32) (local $t7 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -32,9 +32,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     block
       local.get $t1
       i32.eqz
@@ -71,6 +68,9 @@
           br 1
         end
       end
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       local.get $t0
       local.get $t5
       i32.store $heap offset=8
@@ -495,7 +495,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl[T] List[T] #2.chunks[i32]" (param $t3 i32) (param $t1 i32) (result i32 i32 i32) (local $t0 i32) (local $t2 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32)
+  (func $"impl[T] List[T] #2.chunks[i32]" (param $t3 i32) (param $t1 i32) (result i32 i32 i32) (local $t2 i32) (local $t0 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -511,9 +511,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     local.get $t1
     i32.eqz
     if
@@ -530,6 +527,9 @@
         br 1
       end
     end
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     local.get $t0
     local.get $t2
     i32.store $heap offset=8
@@ -685,7 +685,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl[T < Clone] List[T] #2.sorted_by_key[i32, i32, main#closure3]" (param $t1 i32) (param $t3 i32) (param $t4 i32) (result i32 i32 i32) (local $t0 i32) (local $t2 i32)
+  (func $"impl[T < Clone] List[T] #2.sorted_by_key[i32, i32, main#closure3]" (param $t1 i32) (param $t3 i32) (param $t4 i32) (result i32 i32 i32) (local $t2 i32) (local $t0 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -701,9 +701,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     local.get $t1
     i32.load $heap offset=8
     local.set $t2
@@ -714,6 +711,9 @@
     call $"impl[T < Clone] List[T] #2.cloned[i32]"
     local.set $t1
     local.set $t2
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     local.get $t0
     local.get $t2
@@ -1363,7 +1363,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 20 funcref))
-  (func $"impl[T] List[T] #2.windows[i32]" (param $t2 i32) (param $t1 i32) (result i32 i32 i32) (local $t0 i32) (local $t5 i32) (local $t3 i32) (local $t4 i32) (local $t6 i32) (local $t7 i32)
+  (func $"impl[T] List[T] #2.windows[i32]" (param $t2 i32) (param $t1 i32) (result i32 i32 i32) (local $t5 i32) (local $t3 i32) (local $t0 i32) (local $t4 i32) (local $t6 i32) (local $t7 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -1379,9 +1379,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     block
       local.get $t1
       i32.eqz
@@ -1414,6 +1411,9 @@
       i32.const 12
       i32.const 4
       call $room
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       i32.store $heap offset=8
       local.get $t0
       i32.const 0
@@ -1778,9 +1778,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     local.get $t1
     i32.eqz
     if
@@ -1795,6 +1792,9 @@
     i32.const 12
     i32.const 4
     call $room
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     local.get $t0
     i32.const 0
@@ -1948,7 +1948,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl[T < Clone] List[T] #2.sorted_by_key[i32, i32, main#closure3]" (param $t1 i32) (param $t3 i32) (param $t4 i32) (result i32 i32 i32) (local $t0 i32) (local $t2 i32)
+  (func $"impl[T < Clone] List[T] #2.sorted_by_key[i32, i32, main#closure3]" (param $t1 i32) (param $t3 i32) (param $t4 i32) (result i32 i32 i32) (local $t2 i32) (local $t0 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -1964,9 +1964,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     local.get $t1
     i32.load $heap offset=8
     local.set $t2
@@ -1977,6 +1974,9 @@
     call $"impl[T < Clone] List[T] #2.cloned[i32]"
     local.set $t1
     local.set $t2
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     local.get $t0
     local.get $t2
