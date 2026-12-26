@@ -4,4 +4,5 @@ pub struct Left:
     pub n: i32
 
 impl[P] Pick[Left, P] for Target:
-    fn pick(&self, a: &Left, b: &P) -> i32: 1
+    fn pick(&self, a: &Left, b: &P) -> i32:
+        1

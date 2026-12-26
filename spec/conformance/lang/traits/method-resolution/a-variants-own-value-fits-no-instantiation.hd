@@ -16,10 +16,12 @@ trait Put[T]:
 struct S: pass
 
 impl Put[Opt[One]] for S:
-    fn put(&self, x: Opt[One]) -> i32: 1
+    fn put(&self, x: Opt[One]) -> i32:
+        1
 
 impl Put[Opt[Other]] for S:
-    fn put(&self, x: Opt[Other]) -> i32: 2
+    fn put(&self, x: Opt[Other]) -> i32:
+        2
 
 fn f(s: S) -> i32:
-    s.put(.So(.B("")))  # diagnostic: type-mismatch
+    s.put(.So(.B(""))) # diagnostic: type-mismatch

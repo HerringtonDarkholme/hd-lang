@@ -35,4 +35,6 @@ impl Put[Opt[Other]] for S:
 pub fn main() -> void $ Console:
     s := S {}
     one := One.A(4)
-    println("${s.put(.So(.A(1)))} ${s.put(.So(.B(2)))} ${s.put(.So(v=.C("abc")))} ${s.put(.So(one))}")
+    println(
+        "${s.put(.So(.A(1)))} ${s.put(.So(.B(2)))} ${s.put(.So(v=.C("abc")))} ${s.put(.So(one))}",
+    )

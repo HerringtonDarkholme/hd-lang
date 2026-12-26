@@ -10,14 +10,17 @@ struct P:
     x: i32
 
 impl Log[i32] for P:
-    fn log(&self, a: i32) -> i32: self.x + a
+    fn log(&self, a: i32) -> i32:
+        self.x + a
 
 struct Bag[T]:
     v: T?
 
-fn bag[T]() -> Bag[T]: Bag { v: .None }
+fn bag[T]() -> Bag[T]:
+    Bag { v: .None }
 
-fn put[T](b: &mut Bag[T], t: T) -> void: b.v = .Some(t)
+fn put[T](b: &mut Bag[T], t: T) -> void:
+    b.v = .Some(t)
 
 fn need[T < Copy](b: &Bag[T]) -> i32 $ Log[T]:
     match b.v:
@@ -31,5 +34,5 @@ fn f() -> i32 $ Log[i32]:
     n + need(&b)
 
 pub fn main() -> void $ Console:
-    $.with(Log[i32] = P { x: 10 }):
+    $.with(Log[i32]=P { x: 10 }):
         println("${f()}")

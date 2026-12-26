@@ -2,4 +2,4 @@
 # Spec 09 Derivation: trait.derive.field-missing-trait.
 @derive(Eq, Hash)
 struct Q:
-    a: never  # diagnostic: derive-field-missing-trait
+    a: never # diagnostic: derive-field-missing-trait

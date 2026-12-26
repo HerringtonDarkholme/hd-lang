@@ -7,7 +7,8 @@ use std.regex.{Captures, Regex}
 struct Kept:
     words: List[string]
 
-fn same[F](f: F) -> F: f
+fn same[F](f: F) -> F:
+    f
 
 fn count(kept: &Kept) -> usize:
     held := same(fn() -> usize: kept.words.len())

@@ -8,12 +8,15 @@ struct R[T]:
     x: T
 
 impl Disposable[$ Console] for R[i32]:
-    fn dispose(&mut self) -> void $ Console: println("i32 ${self.x}")
+    fn dispose(&mut self) -> void $ Console:
+        println("i32 ${self.x}")
 
 impl Disposable for R[u8]:
-    fn dispose(&mut self) -> void: pass
+    fn dispose(&mut self) -> void:
+        pass
 
-fn same[T](a: T, b: T) -> void: pass
+fn same[T](a: T, b: T) -> void:
+    pass
 
 fn small(k: u8) -> void $():
     let x = 1
