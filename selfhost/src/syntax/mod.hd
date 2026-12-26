@@ -13,6 +13,7 @@ pub use self.{
     names,
     parser,
     skim,
+    std_manifest,
     token,
     view,
 }
