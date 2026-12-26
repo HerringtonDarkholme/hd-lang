@@ -782,7 +782,7 @@ mod main_capability_tests {
     }
 
     #[test]
-    fn diagnostics_skip_only_the_fresh_entry_that_a_row_can_replace() -> Result<(), String> {
+    fn diagnostics_keep_no_entry_and_the_same_capabilities() -> Result<(), String> {
         let mut files = MemorySources::default();
         files.insert("src/lib.hd", "pub fn value() -> i32: +1\n");
         files.insert("tests/one.hd", include_str!("programs/lib/console_test.hd"));
@@ -807,10 +807,7 @@ mod main_capability_tests {
                 return Err(format!("missing {file}"));
             };
             assert!(checked_entry(&full, m).is_some());
-            assert_eq!(
-                checked_entry(&diagnostics, m).is_some(),
-                file == "tests/one.hd"
-            );
+            assert!(checked_entry(&diagnostics, m).is_none());
         }
         let positions = full.positions(&mut PositionPool::default());
         assert_eq!(positions.line("app/value", 0), Some(("src/lib.hd", 1)));

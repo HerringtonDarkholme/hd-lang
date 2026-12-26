@@ -12,7 +12,7 @@
 ##
 ## Cost: one step a name, and a sort.
 use pkg.check.body.{Checked, Module}
-use pkg.host_abi.table.{BRIDGES, TABLE}
+use pkg.host_abi.table.capability_key
 use pkg.ide.declared.{Declarations, declarations, token_at}
 use pkg.ide.lent.borrows
 use pkg.ide.wire.{FIELD, ITEM, LOCAL, METHOD, MODULE}
@@ -225,9 +225,7 @@ fn needs_of(m: *Module, checked: &List[Checked]) -> List[string]?:
             let .TraitValue(def, _, _) = names.pool.get(key) else:
                 return .None
             path := names.path(def).replace("/", ".")
-            wire := BRIDGES.iter().find(fn(b): b.public_path == path).map(fn(b): b.wire_path)
-            host := TABLE.traits.iter().find(fn(t): t.std_path == wire.unwrap_or(path))
-            out.push(host.map(fn(t): t.key).unwrap_or(path))
+            out.push(capability_key(path).unwrap_or(path))
     out.sort()
     out.dedup()
     .Some(out)

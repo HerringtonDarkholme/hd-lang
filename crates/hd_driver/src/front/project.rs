@@ -54,6 +54,27 @@ mod module_is {
     pub(super) const PRINTED: u32 = 16384;
 }
 
+/// What a manifest says of its package's own host traits: the package's
+/// identity, its versioned source, the manifest, the table's line (1 without
+/// one), and each trait that it lists, with its line and its C library.
+fn write_owner(w: &mut Writer, host: Option<&crate::HostPackage>) {
+    w.u8(u8::from(host.is_some()));
+    let Some(host) = host else { return };
+    w.str(&host.identity);
+    optional(w, host.versioned_source.as_deref());
+    w.str(&host.manifest);
+    let table = host.declarations.as_ref();
+    w.u32(table.map_or(1, |table| table.line));
+    let listed = table.and_then(|table| table.providers.as_deref());
+    let listed = listed.unwrap_or_default();
+    w.len_of(listed);
+    for entry in listed {
+        w.str(&entry.trait_path);
+        w.u32(entry.line);
+        optional(w, entry.c.as_deref());
+    }
+}
+
 fn optional(w: &mut Writer, text: Option<&str>) {
     w.u8(u8::from(text.is_some()));
     if let Some(text) = text {
@@ -102,7 +123,9 @@ impl Run<'_> {
         }
         w.len_of(&self.table.packages);
         let roots_of = self.table.roots.iter().zip(&self.table.packages);
-        for ((root, name), uses) in roots_of.zip(&self.table.uses) {
+        let owners = self.host_packages.iter();
+        let owners = hd_base::btree_map(owners.map(|h| (usize::from(h.package), h)));
+        for (p, ((root, name), uses)) in roots_of.zip(&self.table.uses).enumerate() {
             w.str(root);
             w.str(name);
             w.len_of(&uses.deps);
@@ -116,6 +139,7 @@ impl Run<'_> {
                 w.str(root);
                 w.u8(u8::from(*back));
             }
+            write_owner(&mut w, owners.get(&p).copied());
         }
         w.len_of(&self.table.modules);
         for m in 0..self.table.modules.len() {

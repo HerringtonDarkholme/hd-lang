@@ -64,7 +64,7 @@ fn lists_cases_in_content_order_with_their_exports() {
     );
     assert_eq!(out.tests[1].ignore.as_deref(), Some("slow"));
     // A `timeout` runs: the runner checks it (`std-testing.runner.timeout`).
-    assert_eq!(out.tests[2].unsupported, None);
+    assert_eq!(out.tests[2].ignore, None);
     assert!(out.wasm.is_some());
 }
 

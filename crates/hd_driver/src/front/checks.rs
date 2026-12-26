@@ -4,8 +4,8 @@
 use super::{
     Arc, CheckInput, CheckOut, CheckOutput, CheckedModule, EntryKind, ExtTask, Found, Goal,
     Hash128, HashMap, Item, Lines, ModuleId, Mutex, NotImplemented, OwnerMap, Plans, Reader, Role,
-    Run, Spawn, Stage, TaskKind, UnitId, UnitImpls, Writer, decode_regs, is, join_sections, lock,
-    parse_key, u32_of, unit_stage,
+    Run, Spawn, Stage, TaskKind, UnitId, UnitImpls, Writer, is, join_sections, lock, parse_key,
+    u32_of, unit_stage,
 };
 use crate::ide::Told;
 use crate::unit_stage::UnitGoal;
@@ -316,7 +316,6 @@ impl Run<'_> {
             let _ = self.check[m].set(None);
             return None;
         };
-        let lines = self.lines(m);
         let mut meta_reader = Reader::new(meta.as_ref());
         let content = meta_reader.hash();
         let mut found = meta_reader.u8();
@@ -325,10 +324,8 @@ impl Run<'_> {
         if !self.parses(m) {
             found |= is::ERRORS;
         }
-        let regs = sections
-            .get(4)
-            .map_or_default(|b| decode_regs(&mut Reader::new(b.as_ref()), &lines));
-        let _ = self.regs[m].set(regs);
+        let starts = sections.get(4).map_or(&[][..], AsRef::as_ref);
+        let _ = self.starts[m].set(starts.into());
         let dbg = sections.get(6).map_or(&[][..], AsRef::as_ref);
         let _ = self.dbg_refs[m].set(dbg.into());
         if let Some(b) = sections.get(10) {
@@ -360,28 +357,11 @@ impl Run<'_> {
         row
     }
 
-    /// Holds module `m`'s row of its stored entry's `sections`, unless a step
-    /// after the module checks reads the whole entry: the entry capabilities
-    /// read an entry or test module's items. These facts are functions of the
-    /// check key, so a module whose key matches a row needs no entry; a check
-    /// run collects no program. The length of the row.
+    /// Holds module `m`'s row of its stored entry's `sections` in a check run,
+    /// which collects no program: a module whose key matches a row needs no
+    /// entry. The length of the row.
     fn record_row(&self, m: usize, sections: &[impl AsRef<[u8]>]) -> Option<usize> {
-        let regs = self.regs[m].get().map_or(&[][..], Vec::as_slice);
-        (self.analyze() && !self.capabilities_read(m, regs))
-            .then(|| self.rows.make_check(m, sections))
-    }
-
-    /// Whether the entry capabilities read module `m`'s items: an entry
-    /// module's or one with test bodies, of the root package.
-    pub(crate) fn capabilities_read(
-        &self,
-        m: usize,
-        regs: &[crate::check::tests::TestReg],
-    ) -> bool {
-        let module = &self.table.modules[m];
-        module.package == 0
-            && (self.entry_module(m) && module.role != Role::Test
-                || regs.iter().any(|r| r.body.is_some()))
+        (self.analyze()).then(|| self.rows.make_check(m, sections))
     }
 
     #[inline(never)]

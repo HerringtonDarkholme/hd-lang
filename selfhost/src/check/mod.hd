@@ -12,6 +12,7 @@ pub use self.{
     default,
     delegate,
     dependent,
+    entries,
     error,
     facts,
     give,

@@ -379,7 +379,7 @@ impl Plan {
             w.str(text);
         }
         w.u32(case.line);
-        for text in [&case.ignore, &case.expect_panic, &case.unsupported] {
+        for text in [&case.ignore, &case.expect_panic] {
             put_text(w, text.as_deref());
         }
         w.u8(u8::from(case.run.is_some()));
@@ -1019,7 +1019,6 @@ fn prepare(
                 kind: "it".to_owned(),
                 ignore: None,
                 expect_panic: None,
-                unsupported: None,
                 run: None,
                 chunk: 0,
             };

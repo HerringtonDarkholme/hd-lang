@@ -24,7 +24,7 @@ says.
 | Kind | Content | Written by | Read by |
 | --- | --- | --- | --- |
 | `iface` | nothing: a unit's interface is its row of its source set's `depfiles` record. The kind keeps old disk indexes valid | none | none |
-| `check` | one module and role, in sections: diagnostics with severities and fix-its, metadata with the module's content hash, the module's items, TIR (only when the module has no error), test registrations, the module's flow (what its statements and functions read and call), `dbg` references, frame names with each body's frame sites (each syntax node's code line and newlines past its start, so a warm run's positions read no parse or text), its part of its unit's checks, and the C tables of its host traits; a REPL input adds its bindings | `ModuleFinish` | output, the jobs of several modules, D2, `hd check --tests`, `hd test` |
+| `check` | one module and role, in sections: diagnostics with severities and fix-its, metadata with the module's content hash, the module's items, TIR (only when the module has no error), its test cases and what each of its entry points needs of the host (`selfhost/src/check/starts.hd`), the module's flow (what its statements and functions read and call), `dbg` references, frame names with each body's frame sites (each syntax node's code line and newlines past its start, so a warm run's positions read no parse or text), its part of its unit's checks, and the C tables of its host traits; a REPL input adds its bindings | `ModuleFinish` | output, the jobs of several modules, D2, `hd check --tests`, `hd test` |
 | `lint` | a root module's lint findings, under its `check_key` and the linter's identity; a hit skips the analysis walk | `ModulePrep` when the lint hook runs on the module | `ModulePrep` |
 | `uses` | a module's uses index, under its `check_key`: what each name it spells refers to, which references read | `ModulePrep` when the run records uses | hover, definition, references (`hd_driver::ide`) |
 | `parse` | empty: its presence says a file's bytes parse with no diagnostic | `ModulePrep` | `ModulePrep`, before trusting a `check` hit |
@@ -764,9 +764,7 @@ It works as follows.
   text, template text, tokens, docs), the length and code lines, the
   written `use` paths, the flags the driver otherwise scans the text for
   (`tests:` block, `main`, a host marker, `derive`, a fence), the
-  newlines of a text that may register a test case, and once a run has
-  parsed an entry module, its capability-row spans (`EntryFacts`). A
-  module whose
+  newlines of a text that may register a test case. A module whose
   listed stamp is the recorded one takes its skim from the record, so
   every key (`reads_key`, `check_key`, `hdr_key`, the unit deep
   hashes) is computed without its text. The unit and module keys are
@@ -783,16 +781,14 @@ It works as follows.
   with an identity and per check run kind (`hd check`, `hd check
   --tests`, each under the root package's key), one `depfiles` entry
   holds per module: its last check key, the hash of the text it checked,
-  and the `check` entry's diagnostics, meta, test registrations, init
+  and the `check` entry's diagnostics, meta, entry points, init
   summary, `dbg` references and generic edges, sorted by path. A module
   whose key and text hash match its row takes the row: no `check` entry
   is read, and no `parse` entry, since a row is made only from a stored
-  entry, whose text parsed. A module that a step after the checks reads
-  whole gets no row (`Run::record_row`): one with an `@inline(.Always)`
-  item or a hidden result, an entry module, a module with test bodies.
-  These facts are functions of the check key, so a row never stands for
-  a module whose entry the run needs; and an evicted entry is an ordinary
-  miss. A caller that asks for diagnostics only (`hd check`,
+  entry, whose text parsed. Only a check run makes rows
+  (`Run::record_row`): it collects no program, and what an entry point
+  needs is in the row, so it reads no whole entry. An evicted entry is an
+  ordinary miss. A caller that asks for diagnostics only (`hd check`,
   `CheckOutput::Diagnostics`) keeps no whole entry in memory for a freshly
   checked module that gets a row; the default also keeps it for positions. As rustc keeps a fingerprint per node of the previous dep graph
   (`SerializedDepGraph`) and loads a node's result from the on-disk cache

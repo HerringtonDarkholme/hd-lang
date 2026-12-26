@@ -58,6 +58,7 @@ mod chunks;
 pub use chunks::ChunkPrice;
 mod collect_stage;
 pub mod diagnostics;
+mod entries;
 mod front;
 use body_facts::BodyFacts;
 use front::{
@@ -442,8 +443,6 @@ pub struct TestCase {
     pub kind: String,
     pub ignore: Option<String>,
     pub expect_panic: Option<String>,
-    /// Why the case cannot run yet.
-    pub unsupported: Option<String>,
     /// For a case that runs: its numbers for `hd.test(i, ctx)` and
     /// `hd.test.init(j)`, in its chunk's program.
     pub run: Option<(u32, u32)>,
@@ -1556,8 +1555,11 @@ struct Run<'a> {
     /// ([`Self::tuple_plan`]), made when a proof first goes through one.
     template_plans: Vec<OnceLock<Plans>>,
     check: Vec<OnceLock<Option<CheckOut>>>,
-    /// Per module, in a test run: the registrations its check entry holds.
-    regs: Vec<OnceLock<Vec<crate::check::tests::TestReg>>>,
+    /// Per module: its test cases and other entry points, section 4 of its
+    /// `check` entry (`entries.rs`).
+    starts: Vec<OnceLock<Box<[u8]>>>,
+    /// The test plan, its cases numbered as those of one program.
+    plan: OnceLock<Vec<entries::Planned>>,
     /// Each module's references to `dbg` (`module.dbg.release`).
     dbg_refs: Vec<OnceLock<Box<[u8]>>>,
     /// Per unit: `InitOrder`'s runs, one list per module cycle of the
@@ -3087,7 +3089,8 @@ fn run_setup<'r>(
         unsupported: Mutex::default(),
         template_plans: (0..n).map(|_| OnceLock::new()).collect(),
         check: (0..n).map(|_| OnceLock::new()).collect(),
-        regs: (0..n).map(|_| OnceLock::new()).collect(),
+        starts: (0..n).map(|_| OnceLock::new()).collect(),
+        plan: OnceLock::new(),
         dbg_refs: (0..n).map(|_| OnceLock::new()).collect(),
         init_runs: (0..nf).map(|_| OnceLock::new()).collect(),
         // A mapped, session, or TIR-rendering build is one program.
@@ -3284,7 +3287,16 @@ fn run_output(
     } else {
         Vec::new()
     };
-    let cases = run.test_cases();
+    let plan = run.test_plan();
+    // Each body by its stable item path, with its case's name: what a panic
+    // frame in the body names.
+    let test_bodies = (plan.iter())
+        .map(|p| {
+            let names = run.names();
+            let item = names.item(&p.case.module, &p.item);
+            (names.path(item), p.case.name.clone())
+        })
+        .collect();
     // Each module's uses, and the module above each used one, whose
     // `pub use` lines decide whether it is visible.
     let uses = run
@@ -3312,7 +3324,7 @@ fn run_output(
         },
         entry_capabilities,
         c_tables,
-        tests: cases,
+        tests: plan.into_iter().map(|p| p.case).collect(),
         wasm,
         chunks,
         host_artifacts,
@@ -3339,7 +3351,7 @@ fn run_output(
             .iter()
             .map(|m| run.frame_module(&m.path))
             .collect(),
-        test_bodies: run.test_bodies(),
+        test_bodies,
         shown_roots: run.table.shown_roots.clone(),
         counters,
         report,
@@ -4538,11 +4550,8 @@ impl Run<'_> {
                 let cases: Vec<(DefId, Option<usize>)> = self
                     .test_plan()
                     .into_iter()
-                    .filter_map(|(m, r)| {
-                        let body = r.body.as_ref().filter(|_| r.ignore.is_none())?;
-                        let path = &self.table.modules[m].path;
-                        Some((names.item(path, body), Some(m)))
-                    })
+                    .filter(|p| p.case.run.is_some())
+                    .map(|p| (names.item(&p.case.module, &p.item), Some(p.module)))
                     .collect();
                 if cases.is_empty() {
                     return;
@@ -4932,102 +4941,6 @@ impl Run<'_> {
         }
     }
 
-    /// The selected registrations of a test run, in content order: module
-    /// order, then registration order (§19.2). `--filter` keeps the names
-    /// that contain it (`cli.test.filter`), and an `it_each` call whose row
-    /// names `name[i]` may contain it.
-    fn test_plan(&self) -> Vec<(usize, crate::check::tests::TestReg)> {
-        let Goal::Tests { module, filter } = &self.goal else {
-            return Vec::new();
-        };
-        let mut out = Vec::new();
-        for (m, md) in self.table.modules.iter().enumerate() {
-            if md.package != 0 || module.as_ref().is_some_and(|x| *x != md.path) {
-                continue;
-            }
-            for r in self.regs[m].get().into_iter().flatten() {
-                // A row name `name[i]` selects its `it_each` case, whose
-                // rows the runner selects by name.
-                let row_of = |f: &str| {
-                    r.kind == "it_each"
-                        && f.rsplit_once('[').is_some_and(|(n, _)| r.name.ends_with(n))
-                };
-                if filter
-                    .as_ref()
-                    .is_none_or(|f| r.name.contains(f.as_str()) || row_of(f))
-                {
-                    out.push((m, r.clone()));
-                }
-            }
-        }
-        out
-    }
-
-    /// Each body of the test plan, by its stable item path, with its
-    /// case's registered name: what a panic frame in the body names.
-    fn test_bodies(&self) -> Vec<(String, String)> {
-        let names = self.names();
-        self.test_plan()
-            .into_iter()
-            .filter_map(|(m, r)| {
-                let body = r.body.as_ref()?;
-                let item = names.item(&self.table.modules[m].path, body);
-                Some((names.path(item), r.name))
-            })
-            .collect()
-    }
-
-    /// The test plan as `Output::tests` lists it: running cases get their
-    /// numbers for `hd.test(i, ctx)` and `hd.test.init(j)`, in the order
-    /// `collect` roots them, each in its chunk's program.
-    fn test_cases(&self) -> Vec<TestCase> {
-        // Each chunk's running cases, which number from 0 in each.
-        let counts = self.chunk_cases.get().map_or(&[][..], Vec::as_slice);
-        let (mut chunk, mut left) = (0, counts.first().copied().unwrap_or(u32::MAX));
-        // Each module's init number, by its first running case.
-        let mut modules: HashMap<usize, u32> = HashMap::default();
-        let mut next = 0u32;
-        let mut out = Vec::new();
-        for (m, r) in self.test_plan() {
-            let run = if r.body.is_some() && r.ignore.is_none() {
-                if left == 0 {
-                    chunk += 1;
-                    left = counts.get(chunk).copied().unwrap_or(u32::MAX);
-                    modules.clear();
-                    next = 0;
-                }
-                left -= 1;
-                let fresh = u32_of(modules.len());
-                let j = *modules.entry(m).or_insert(fresh);
-                next += 1;
-                Some((next - 1, j))
-            } else {
-                None
-            };
-            // The skim's newlines place the case without the text.
-            let line = if let Some(lines) = &self.skim_of(m).file.newlines {
-                lines.partition_point(|&n| n < r.at) + 1
-            } else {
-                let text = &self.texts[m];
-                let upto = text.get(..r.at as usize).unwrap_or("");
-                upto.matches('\n').count() + 1
-            };
-            out.push(TestCase {
-                module: self.table.modules[m].path.clone(),
-                file: self.table.files.get(m).cloned().unwrap_or_default(),
-                line: u32_of(line),
-                name: r.name,
-                kind: r.kind,
-                ignore: r.ignore,
-                expect_panic: r.expect_panic,
-                unsupported: r.unsupported,
-                run,
-                chunk: u32_of(chunk),
-            });
-        }
-        out
-    }
-
     /// The modules whose initialization a test run of module `m` starts from
     /// too, those that its `tests:` block uses (`module.init.tests`).
     fn tests_use(&self, m: usize) -> Vec<usize> {
@@ -5056,180 +4969,6 @@ impl Run<'_> {
                 (self.names()).member(init, hd_intern::PathKind::Hidden, &run)
             })
             .collect()
-    }
-
-    /// Read checked signatures after the task graph on cold and warm runs.
-    /// Manifest checks must not depend on imports that dead-code removal kept.
-    fn entry_capabilities(&self) -> Vec<EntryCapability> {
-        let names = self.names();
-        let mut out = Vec::new();
-        for (m, module) in self.table.modules.iter().enumerate() {
-            let Some(Some(checked)) = self.check[m].get() else {
-                continue;
-            };
-            // Only an entry module or one with test bodies is parsed: a
-            // warm run reads no other module's text (`crates/hd_cache/DESIGN.md` §5.5),
-            // and decodes no other module's items.
-            let regs = self.regs[m].get().map_or(&[][..], Vec::as_slice);
-            if checked.has_errors() || !self.capabilities_read(m, regs) {
-                continue;
-            }
-            let entry = self.entry_module(m) && module.role != Role::Test;
-            let Some(sections) = checked.entry.as_deref().and_then(split_sections) else {
-                continue;
-            };
-            let Some(items) = sections
-                .get(2)
-                .and_then(|b| hd_iface::decode_items(&names, b))
-            else {
-                continue;
-            };
-            let at = |(lo, hi): (u32, u32)| Span {
-                file: module.file,
-                lo,
-                hi,
-            };
-            let mut entries = Vec::new();
-            if entry {
-                let facts = self.entry_facts(m);
-                let main = names.item(&module.path, "main");
-                if let Some((head, row)) = facts.main {
-                    let entry = if module.role == Role::Task {
-                        CapabilityEntry::Task
-                    } else {
-                        CapabilityEntry::Main
-                    };
-                    entries.push((main, at(row.unwrap_or(head)), entry, row.is_some()));
-                }
-                if module.role == Role::Task {
-                    let init = crate::check::init::default_body_def(
-                        &names,
-                        names.item(&module.path, "init"),
-                        "init",
-                    );
-                    if let Some(statement) = facts.init {
-                        self.capabilities_for_keys(
-                            self.entry_init_keys(init),
-                            at(statement),
-                            &CapabilityEntry::Task,
-                            false,
-                            &mut out,
-                        );
-                    }
-                }
-            }
-            for registration in self.regs[m].get().into_iter().flatten() {
-                if let Some(body) = &registration.body {
-                    let span = at((
-                        registration.at,
-                        registration.at + u32_of(registration.kind.len()),
-                    ));
-                    entries.push((
-                        names.item(&module.path, body),
-                        span,
-                        CapabilityEntry::Test(registration.name.clone()),
-                        false,
-                    ));
-                }
-            }
-            for (def, span, entry, written_row) in entries {
-                if let Some(item) = items.0.iter().find(|i| i.def == def)
-                    && let ItemData::Fn(sig, _) = &item.data
-                {
-                    self.capabilities_for_keys(
-                        self.pool.row_data(sig.row).keys,
-                        span,
-                        &entry,
-                        written_row,
-                        &mut out,
-                    );
-                }
-            }
-        }
-        out.sort_stable_by(|a, b| {
-            (a.span.file.raw(), a.span.lo, &a.selectors).cmp(&(
-                b.span.file.raw(),
-                b.span.lo,
-                &b.selectors,
-            ))
-        });
-        out
-    }
-
-    /// Module `m`'s [`skims::EntryFacts`]: its skim's, else from its parse,
-    /// kept in the skim for the next run.
-    fn entry_facts(&self, m: usize) -> skims::EntryFacts {
-        let skim = Arc::clone(&self.skim_of(m).file);
-        if let Some(facts) = skim.entry.get() {
-            return facts.clone();
-        }
-        let src = self.src(m);
-        let span = |node| {
-            let s = src.span(node);
-            (s.lo, s.hi)
-        };
-        let facts = skims::EntryFacts {
-            main: (src.declarations())
-                .find(|(name, _)| *name == "main")
-                .map(|(_, node)| {
-                    let row = hd_iface::Src::child(node, hd_syntax::SyntaxKind::RequirementRow);
-                    (span(node), row.map(span))
-                }),
-            init: crate::check::init::init_statements(&src)
-                .first()
-                .map(|s| span(*s)),
-        };
-        if skim.entry.set(facts.clone()).is_ok() {
-            self.files.gained(&self.table, m);
-        }
-        facts
-    }
-
-    fn entry_init_keys(&self, def: DefId) -> Vec<Ty> {
-        let Some(p) = self.program() else {
-            return Vec::new();
-        };
-        self.with_env(p, |env| env.root_keys(&[def])).concat()
-    }
-
-    fn capabilities_for_keys(
-        &self,
-        keys: Vec<Ty>,
-        span: Span,
-        entry: &CapabilityEntry,
-        written_row: bool,
-        out: &mut Vec<EntryCapability>,
-    ) {
-        for key in keys {
-            let TyData::TraitValue { def, .. } = self.pool.get(key) else {
-                continue;
-            };
-            let Some((_, identity)) = self.package_trait_identity(def) else {
-                continue;
-            };
-            let selectors = if identity.package == "std" {
-                hd_host_abi::TABLE
-                    .iter()
-                    .find(|t| {
-                        hd_host_abi::public_provider_path(t)
-                            == format!("std.{}", identity.trait_path)
-                            && hd_project::CAPABILITY_KEYS.contains(&t.key)
-                    })
-                    .map_or_else(Vec::new, |t| vec![t.key.to_owned()])
-            } else if self.package_host_identity(def).is_some() {
-                self.package_host_selectors(def)
-            } else {
-                Vec::new()
-            };
-            if !selectors.is_empty() {
-                out.push(EntryCapability {
-                    span,
-                    selectors,
-                    entry: entry.clone(),
-                    written_row,
-                });
-            }
-        }
     }
 
     fn package_trait_identity(&self, d: DefId) -> Option<(u16, hd_host_abi::schema::Identity)> {
@@ -5511,21 +5250,6 @@ impl Env<'_> {
 
 /// What collection asks of the program's tables (`collect_stage.rs`).
 impl Env<'_> {
-    /// The external keys that the row of each root in `defs` requires: its
-    /// signature's, or for a module initializer, which has none, those its
-    /// body reads (`module.init.script-profile`). The entry's capability
-    /// checks read the same answer as collection and emission. None once a
-    /// stop is noted.
-    pub(crate) fn root_keys(&self, defs: &[DefId]) -> Vec<Vec<Ty>> {
-        match self.told_keys(defs) {
-            Ok(keys) => keys,
-            Err(e) => {
-                lock(&self.p.bodies.own_error).get_or_insert_with(|| e.to_string());
-                Vec::new()
-            }
-        }
-    }
-
     /// The closure's `Closure` instruction in its item's body after the
     /// ownership passes, which add captures (a pointer's loan counter):
     /// each capture's type there, a shared one's cell

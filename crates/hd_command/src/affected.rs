@@ -173,10 +173,7 @@ pub(crate) fn cases(cases: &[&hd_driver::TestCase]) -> Hash128 {
         h.u32(c.line);
         h.str(&c.name);
         h.str(&c.kind);
-        h.str(&format!(
-            "{:?}",
-            (&c.ignore, &c.expect_panic, &c.unsupported)
-        ));
+        h.str(&format!("{:?}", (&c.ignore, &c.expect_panic)));
     }
     h.finish()
 }

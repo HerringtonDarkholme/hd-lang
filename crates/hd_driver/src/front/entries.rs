@@ -25,28 +25,6 @@ impl Lines<'_> {
     }
 }
 
-/// Reads a module's test registrations, the section 4 of its `check` entry.
-pub(crate) fn decode_regs(
-    r: &mut Reader<'_>,
-    lines: &Lines<'_>,
-) -> Vec<crate::check::tests::TestReg> {
-    let opt = |r: &mut Reader<'_>| (r.u8() == 1).then(|| r.str().to_owned());
-    let n = r.count();
-    let mut out = Vec::new();
-    for _ in 0..n {
-        out.push(crate::check::tests::TestReg {
-            name: r.str().to_owned(),
-            kind: r.str().to_owned(),
-            body: opt(r),
-            ignore: opt(r),
-            expect_panic: opt(r),
-            unsupported: opt(r),
-            at: lines.read(r),
-        });
-    }
-    out
-}
-
 /// Reads the runs of an `order` job (`selfhost/src/check/together.hd`): one list
 /// per module cycle of the unit.
 pub(crate) fn decode_runs(b: &[u8]) -> Option<Vec<Vec<InitRun>>> {
