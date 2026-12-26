@@ -8,7 +8,7 @@
 use hd_base::{LocalId, SliceSort as _};
 use hd_types::Ty;
 
-use super::{Body, LoanSlot, Loc, NONE, Ref, Tag, place, slots, u32_of};
+use super::{Body, LoanSlot, Loc, NONE, Pointers, Ref, Tag, place, slots, u32_of};
 
 /// A copy's tables: what each kind of word becomes. The defaults keep a
 /// word, so a renumbering names only its instruction table.
@@ -183,7 +183,7 @@ pub(crate) fn renumber(b: &mut Body, map: &mut Through<'_>) -> Result<(), String
     b.exit_empty.retain(|&(at, _)| at != NONE);
     b.exit_empty.sort_stable_by_key(|r| (r.0, r.1.raw()));
     // Its words name rows by distance; the ownership job finds them.
-    b.pointers = Default::default();
+    b.pointers = Pointers::default();
     b.taken = Vec::new();
     SideRows::take(b).copy(b, map)?;
     empty_rootless_subs(b);
