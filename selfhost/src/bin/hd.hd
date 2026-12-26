@@ -1,0 +1,43 @@
+## The program `hd` (#3384): reads the command line and runs the command it
+## names. `crates/hd_command/src/launcher.rs` starts it, for the commands
+## that are here; `PORTED` there lists them.
+##
+## Cost: its command's.
+use pkg.command.fmt
+use pkg.command.help
+use pkg.command.machine.host_machine
+use pkg.command.release
+use pkg.command.words.format_after_command
+use pkg.deps.machine.Machine
+use pkg.host.Launcher
+use std.cli.{Args, args}
+use std.console.print
+use std.fs.{FsRead, FsWrite}
+use std.host.{Env, Sys}
+use std.process.{ExitCode, Process}
+use std.time.Clock
+
+pub fn main!(
+) -> ExitCode $ Args + Clock + Console + Env + FsRead + FsWrite + Launcher + Process + Sys:
+    ExitCode(command!(format_after_command(args())))
+
+fn command!(
+    list: List[string],
+) -> u8 $ Clock + Console + Env + FsRead + FsWrite + Launcher + Process + Sys:
+    match help.asked(&list):
+        .Some(text) =>
+            print(text)
+            return 0
+        .None => ()
+    rest := list.slice(1, list.len())
+    match list.first():
+        .Some("fmt") => fmt.run!(rest)
+        .Some("help") => help.run!(rest)
+        .Some("--help") => help.run!(rest)
+        .Some("release") =>
+            machine := host_machine()
+            status := $.with(Machine=machine):
+                release.run!(rest)
+            machine.finish!()
+            status
+        _ => help.usage()

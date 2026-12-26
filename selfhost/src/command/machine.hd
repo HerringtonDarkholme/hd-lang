@@ -151,9 +151,6 @@ impl Launcher for FakeLauncher:
     fn existing_lock_file!(&mut self, path: string) -> Result[(*mut dyn LockFile)?, string]:
         .Ok(.None)
 
-    fn driver!(&mut self, request: List[u8]) -> Result[List[u8], string]:
-        .Err("no driver")
-
 struct FakeLock:
     path: string
     said: *mut List[string]

@@ -45,10 +45,6 @@ pub trait Launcher:
     fn lock_file!(&mut self, path: string) -> Result[*mut dyn LockFile, string]
     ## The same, for a lock file that is there.
     fn existing_lock_file!(&mut self, path: string) -> Result[(*mut dyn LockFile)?, string]
-    ## What the compiler's Rust half answers to `request`, whose first word
-    ## says what it asks. The call goes with the last of them (pieces 15 to 17
-    ## of #3384).
-    fn driver!(&mut self, request: List[u8]) -> Result[List[u8], string]
 
 ## An open lock file. Other processes see its locks, an `hd` of another
 ## version too: `flock`, or `LockFileEx` over the whole file on Windows. A lock
@@ -58,7 +54,8 @@ pub trait Launcher:
 ## A lock ends with `unlock!`, with `dispose!` or with the process.
 pub trait LockFile:
     ## Waits for the lock, exclusive or shared with other shared ones. Only
-    ## the asking task waits.
+    ## the asking task waits. A cancelled wait may still take the lock:
+    ## `dispose!` ends that.
     fn lock!(&mut self, shared: bool) -> Result[void, string]
     ## Takes the lock if nobody is in its way, and says whether it did.
     fn try_lock!(&mut self, shared: bool) -> Result[bool, string]
