@@ -1,11 +1,9 @@
-## Which reads of a body move their value (`Ck::mark_reads`,
-## `crates/hd_check/src/moves.rs`). `moved.hd` reports what they break.
+## Which reads of a body move their value. `moved.hd` reports what they break.
 ##
-## Rust hd follows each read forward through its uses. Every use of a value
-## is a later instruction, and so is the owner of a block, so one pass from
-## the last instruction to the first answers every read here. A value that
-## a hidden local passes on is not followed: each hidden local so far is a
-## new object that a reference lends, into which its value moves.
+## Every use of a value is a later instruction, and so is the owner of a block,
+## so one pass from the last instruction to the first answers every read here.
+## A value that a hidden local passes on is not followed: each hidden local so
+## far is a new object that a reference lends, into which its value moves.
 ##
 ## Cost: the instructions and their operands, once.
 use std.collections.Set
@@ -45,9 +43,7 @@ use pkg.types.pool.Pool
 
 # Whether `t` is `&mut`.
 fn is_mut_ref(pool: &Pool, t: u32) -> bool:
-    match pool.get(t):
-        .Ref(_, mutable, counted) => mutable && !counted
-        _ => false
+    pool.ref_kind(t).is_some_and(fn(k): k._0 && !k._1)
 
 # Whether argument `k` of call `i` is for a `&mut` parameter, which
 # reborrows it; `lends` holds those, by call and argument value.
@@ -115,8 +111,8 @@ fn hidden_read(b: &Body, names: &Names, i: usize) -> bool:
         .Some(l) => names.text(b.local_name[usize(l)]).starts_with("\$")
         .None => false
 
-# For each value whether it moves where it is used (`Ck::moves`), and
-# whether a use reborrows it for a binding or a field (`Ck::reborrows`).
+# For each value whether it moves where it is used, and whether a use reborrows
+# it for a binding or a field.
 fn used_values(
     b: &Body,
     u: *mut Unit,
@@ -140,30 +136,32 @@ fn used_values(
         i -= 1
         if b.tags[i] == READ && x.moved[i]:
             hidden.passes(b, i)
+        tag := b.tags[i]
+        # A guard's view of a binding takes nothing.
+        if tag == STORE && fills_twin(b, i):
+            continue
         operands(b, i, &mut scratch, &mut ops)
-        for op in &ops:
-            v := usize(op.value)
-            mutable := is_mut_ref(&u.names.pool, b.ty[v])
-            # A guard's view of a binding takes nothing.
-            if b.tags[i] == STORE && fills_twin(b, i):
-                continue
+        if tag == STORE:
             match hidden.stored(b, i):
                 .Some(moves) =>
-                    x.moved[v] = x.moved[v] || moves
+                    for op in &ops:
+                        x.moved[usize(op.value)] = x.moved[usize(op.value)] || moves
                     continue
                 .None => pass
-            if b.closure_to_fn(i):
-                # The function value holds the closure's captures
-                # (`fn.closure.coerce`).
-                x.moved[v] = true
-                continue
-            if b.tags[i] == COERCE:
-                # A conversion to a type that copies reborrows; another
-                # passes the value on.
-                x.moved[v] = x.moved[v] || (!copied[i] && x.moved[i])
-                x.kept[v] = x.kept[v] || (is_mut_ref(&u.names.pool, b.ty[i]) && x.kept[i])
-                continue
-            if op.role == .Consume && mutable && x.stays(i, op.value):
+        if tag == COERCE:
+            # A function value holds the closure's captures
+            # (`fn.closure.coerce`). Another conversion to a type that copies
+            # reborrows, and one to a type that does not passes the value on.
+            moves := b.closure_to_fn(i) || (!copied[i] && x.moved[i])
+            keeps := x.kept[i] && !b.closure_to_fn(i) && is_mut_ref(&u.names.pool, b.ty[i])
+            for op in &ops:
+                v := usize(op.value)
+                x.moved[v] = x.moved[v] || moves
+                x.kept[v] = x.kept[v] || keeps
+            continue
+        for op in &ops:
+            v := usize(op.value)
+            if op.role == .Consume && is_mut_ref(&u.names.pool, b.ty[v]) && x.stays(i, op.value):
                 x.kept[v] = true
                 continue
             if x.moved[v]:
@@ -240,7 +238,7 @@ fn fills_twin(b: &Body, i: usize) -> bool:
 
 impl['a] Uses['a]:
     # Whether instruction `i`, which consumes the `&mut` value `v`, reborrows
-    # it, as the place it goes to is written `&mut` (`Ck::consume_moves`).
+    # it, as the place it goes to is written `&mut`.
     fn stays(&self, i: usize, v: u32) -> bool:
         b := self.b
         tag := b.tags[i]
@@ -291,8 +289,8 @@ impl['a] Uses['a]:
             .Some(d) => is_mut_ref(&self.u.names.pool, d)
             .None => false
 
-    # Whether the type the place `w` is written with is `&mut`
-    # (`Ck::place_is_mut`). A field of a field reborrows.
+    # Whether the type the place `w` is written with is `&mut`. A field of a
+    # field reborrows.
     fn place_is_mut(&self, w: u32) -> bool:
         b := self.b
         let .Some(p) = b.decode_place(w) else:

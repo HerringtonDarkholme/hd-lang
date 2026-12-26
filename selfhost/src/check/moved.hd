@@ -1,8 +1,6 @@
 ## The errors of a body's moves: a value moved out of a place that keeps it
-## (`ref.move.out-of-place`, `Ck::check_moves_out_of_place`), and a use of a
-## value that moved before (`ref.move.use`). A port of the reports of
-## `crates/hd_check/src/moves.rs` and `moves/out_of_place.rs`. The marks'
-## own walk finds the uses (`tir.marks`).
+## (`ref.move.out-of-place`), and a use of a value that moved before
+## (`ref.move.use`). The marks' own walk finds the uses (`tir.marks`).
 ##
 ## Cost: the instructions once, and for each error one walk of a type and of
 ## the nodes above it.
@@ -40,6 +38,7 @@ use pkg.tir.body.{
 }
 use pkg.tir.body.{Body, CAP_MOVE, is_const, word}
 use pkg.tir.marks.{Part, Reuse, reuses}
+use pkg.tir.slots.OperandTable
 use pkg.tir.tag.{CLOSURE, READ, REF, STORE}
 use pkg.tir.topo.{PlaceView, Topology, view}
 use pkg.types.intern.NONE
@@ -228,7 +227,9 @@ fn member_ty(ck: &mut Ck, t: u32, variant: u32, j: usize) -> u32?:
 
 fn out_of_place(ck: &mut Ck, i: usize, from: From) -> Result[void, Declined]:
     if ck.b.body.syn[i] == NONE:
-        return .Err("move-out-of-place: a read with no place in the source")
+        return .Err(
+            "ruled out: move-out-of-place: a read with no place in the source (checked before)",
+        )
     n := usize(ck.b.body.syn[i])
     t := ck.b.body.ty[i]
     why := why_not_copied(ck, t)?
@@ -252,7 +253,7 @@ fn out_of_place(ck: &mut Ck, i: usize, from: From) -> Result[void, Declined]:
                 "cannot move shared field `$name` out of the data every value of its variant shares; $why. Borrow with `&`, or clone it"
             else:
                 "cannot move out of top-level binding `$name`, which every function may read; $why. Borrow with `&`, or clone it"
-        _ => return .Err("move-out-of-place: move out of a place")
+        _ => return .Err("ruled out: move-out-of-place: move out of a place (checked before)")
     report(ck, "move-out-of-place", n, message)
     match from:
         .Global(def) =>
@@ -270,11 +271,18 @@ fn takes(b: &Body) -> bool:
     b.cap_mode.contains(&CAP_MOVE)
 
 ## Reports the first use of each binding after a move of it.
-pub fn moved_uses(ck: &mut Ck, life: CaptureLife) -> Result[void, Declined]:
+pub fn moved_uses(
+    ck: &mut Ck,
+    topo: &Topology,
+    ops: &OperandTable,
+    life: CaptureLife,
+) -> Result[void, Declined]:
     if !takes(&ck.b.body):
         return .Ok(())
-    let .Some(found) = reuses(&ck.b.body, life.uses) else:
-        return .Err("use-of-moved-value: a borrowed value whose place changed")
+    let .Some(found) = reuses(&ck.b.body, topo, ops, life.uses) else:
+        return .Err(
+            "ruled out: use-of-moved-value: a borrowed value whose place changed (checked before)",
+        )
     for r in &found:
         # A lifted literal's captures stand for what it captured
         # (`fn.crossing.lift`).
@@ -284,7 +292,9 @@ pub fn moved_uses(ck: &mut Ck, life: CaptureLife) -> Result[void, Declined]:
         name := ck.names.text(ck.b.body.local_name[usize(local)])
         syn := ck.b.body.syn[usize(r.inst)]
         if syn == NONE:
-            return .Err("use-of-moved-value: a value with no name in the source")
+            return .Err(
+                "ruled out: use-of-moved-value: a value with no name in the source (checked before)",
+            )
         reused(ck, r, (local, part), name, usize(syn))?
     .Ok(())
 
@@ -538,6 +548,19 @@ tests:
                     "3 use-of-moved-value: `x` was moved before this use; $no_copy",
                     "3 clone `x` where it moves: .clone()",
                 ],
+            ),
+            # A round that gives the local no new value uses the moved one.
+            (
+                "fn f[T < Clone](y: T, c: bool) -> void:\n    let x = y.clone()\n    while c:\n        take(x)\n        if c:\n            x = y.clone()\n",
+                [
+                    "4 use-of-moved-value: `x` was moved before this use; $no_copy",
+                    "4 clone `x` where it moves: .clone()",
+                ],
+            ),
+            # One declared in the loop has its value anew in each round.
+            (
+                "fn f[T < Clone](y: T, c: bool) -> void:\n    while c:\n        x := y.clone()\n        take(x)\n",
+                [],
             ),
             # ref.move.field
             (

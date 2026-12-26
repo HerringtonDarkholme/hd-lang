@@ -1,7 +1,6 @@
 ## What a function marked `@inline(.Always)` must be so that each call of it
-## can be copied (`annot.inline.always-copyable.v3`,
-## `hd_check::package::check_inline_always`): it does not suspend, has no
-## requirement row, and its body registers no cleanup, makes no closure and
+## can be copied (`annot.inline.always-copyable.v3`): it does not suspend, has
+## no requirement row, and its body registers no cleanup, makes no closure and
 ## provides nothing. No cycle of calls runs through such functions alone.
 ##
 ## A call within a cycle is within one unit, and each call from a module into
@@ -36,7 +35,7 @@ pub struct Marked:
 
 ## The marked functions `sites`, each with its decorator, by module of the unit
 ## `u`, whose modules have the bodies `modules`, each with its source; the
-## errors of each function alone, in source order; and why the port leaves one.
+## errors of each function alone, in source order; and why the checker leaves one.
 pub fn marked_in(
     u: *mut Unit,
     sites: List[(u32, Span)],
@@ -62,7 +61,7 @@ pub fn marked_in(
             if span.lo > at.lo || at.hi > span.hi:
                 continue
             let mut x = Marked { def: c.def, at }
-            let why = signature(u, c.def).map(fn(sig): declared(&sig)).unwrap_or(.None)
+            let why = signature(u, c.def).map(fn(sig): declared(&*sig)).unwrap_or(.None)
             match &c.body:
                 .Ok(body) =>
                     # A row that it does not write is its body's.
@@ -105,13 +104,8 @@ pub fn copied_around(parts: &List[&List[Marked]]) -> List[Told]:
     out
 
 ## The signature of `def`, which both declarations of a `@cfg` pair have.
-pub fn signature(u: *mut Unit, def: u32) -> FnSig?:
-    let .Some(item) = u.item(def) else:
-        return .None
-    match &item.data:
-        .Fn(sig, _) => .Some(sig.clone())
-        .Method(_, sig, _, _) => .Some(sig.clone())
-        _ => .None
+pub fn signature(u: *mut Unit, def: u32) -> (*FnSig)?:
+    u.item(def)?.sig()
 
 # Why the signature `sig` keeps a call from being copied.
 fn declared(sig: &FnSig) -> string?:

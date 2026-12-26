@@ -1,6 +1,5 @@
-## Whether a solved body keeps its references where they may go, and the
-## error of each that does not: a port of `Gen::verdicts`, `verdict_list`
-## and `scoped_uses`.
+## Whether a solved body keeps its references where they may go, and the error
+## of each that does not.
 ##
 ## Cost: the checked edges, and once for each source component and target
 ## with one rule, the source's loans; for the scope check a constant for
@@ -9,7 +8,7 @@
 ## and its uses, and descends once to the part of a value that an error is
 ## about.
 use std.collections.Set
-use pkg.check.deps.gen.{Gen, Results}
+use pkg.check.deps.gen.{Gen, Results, provider_ref}
 use pkg.check.deps.layout.{Layouts, referent}
 use pkg.check.deps.origin.Origin
 use pkg.check.deps.place.{is_mut, is_uncounted}
@@ -29,12 +28,14 @@ use pkg.check.deps.regions.{
     TOP_LEVEL,
 }
 use pkg.check.deps.scope.{Nodes, Scope, within}
+use pkg.check.deps.run.{Regions, no_regions}
 use pkg.check.deps.sig.{DepSig, NO_SOURCE, PATH, STATIC, within as slots_within}
 use pkg.check.deps.words.{CALLER_PLACE_MESSAGE, Row, Words, kept_message}
 use pkg.tir.body.{Body, L_PARAM, is_const, word}
 use pkg.tir.slots.{Operand, slots}
 use pkg.tir.tag.{AWAIT, CALL, COERCE, INTRINSIC, READ, REF, STORE}
 use pkg.tir.topo.view
+use pkg.types.few.Seen
 use pkg.types.intern.NONE
 
 # What the allowed origins of a checked edge are read from.
@@ -93,7 +94,7 @@ impl['a] Rules['a]:
                 if !is_mut(&g.ls.u.names.pool, lay.slots[*s].ty):
                     continue
                 for j in *s + 1..lay.slots[*s].end:
-                    c := sol.component(v.r[j])
+                    c := sol.component(v.r.at(j))
                     match out.caller.get_mut(&c):
                         .Some(list) => list.push((l, j))
                         .None => out.caller[c] = [(l, j)]
@@ -383,7 +384,7 @@ impl['a] Rules['a]:
         out
 
     # The least origin among `bad` that `told` does not hold.
-    fn least(&self, bad: &List[u32], told: &Set[u32]) -> u32?:
+    fn least(&self, bad: &List[u32], told: &Seen[u32]) -> u32?:
         let out: u32? = .None
         for l in bad:
             if told.contains(l):
@@ -450,7 +451,7 @@ impl['a] Rules['a]:
 
 # The errors of one kind after another, one for each node.
 struct Told:
-    seen: Set[u32] = Set::new()
+    seen: Seen[u32] = Seen::new()
     rows: List[Row] = []
 
 impl Told:
@@ -463,9 +464,9 @@ impl Told:
 ## not, and the loans that a closure may not return.
 pub struct Misplaced:
     pub rows: List[Row] = []
-    pub returned: Set[u32] = Set::new()
+    pub returned: Seen[u32] = Seen::new()
     ## The values that [`MARKED`] asks about and that are not `'static`.
-    pub unmarked: Set[u32] = Set::new()
+    pub unmarked: Seen[u32] = Seen::new()
 
 ## The errors of the references that a body keeps where they may not go.
 ## `words` makes the messages, and is asked for only when there is one.
@@ -479,9 +480,9 @@ pub fn misplaced(g: &Gen, sol: &Solution, results: &List[Results], words: &Words
     let mut of_closure: List[bool] = []
     # A function value kept where it may not go is reported there, and not
     # again where a value holding it is passed on or returned.
-    let mut passed: Set[u32] = Set::new()
+    let mut passed: Seen[u32] = Seen::new()
     # What a value at a slot written `'static` holds.
-    let mut placed: Set[u32] = Set::new()
+    let mut placed: Seen[u32] = Seen::new()
     let mut done: List[bool] = [for _ in &judged.bad => false]
     for x in &judged.broken:
         cat := x.edge.cat
@@ -497,7 +498,7 @@ pub fn misplaced(g: &Gen, sol: &Solution, results: &List[Results], words: &Words
         )
         of_closure.push(closes)
         if cat == STATIC_VALUE:
-            placed.extend(judged.bad[x.bad].clone())
+            placed.extend(&judged.bad[x.bad])
         into := if closes:
             &mut out.returned
         else if cat != BOUND && cat != RESULT && cat != CALLER_PLACE && cat != STATIC_LOCAL:
@@ -506,7 +507,7 @@ pub fn misplaced(g: &Gen, sol: &Solution, results: &List[Results], words: &Words
             continue
         if !done[x.bad]:
             done[x.bad] = true
-            into.extend(judged.bad[x.bad].clone())
+            into.extend(&judged.bad[x.bad])
     # An origin that a call may not pass at a bound's lifetime is reported
     # once, at the first call that passes it.
     let mut bounds: List[(u32, string)] = []
@@ -520,20 +521,22 @@ pub fn misplaced(g: &Gen, sol: &Solution, results: &List[Results], words: &Words
                 o := &g.loans[usize(l)]
                 bounds.push((x.node, words.passed(o, rules.missed(x.edge.to, o))))
             .None => pass
-        passed.extend(judged.bad[x.bad].clone())
+        passed.extend(&judged.bad[x.bad])
     # What was told of already accounts for a result or a store that holds
     # it, but the dependent mark is shared by unrelated calls.
-    let mut told = passed.clone()
-    told.extend(out.returned.clone())
-    let mut unmarked = passed.clone()
-    let none: Set[u32] = Set::new()
-    match g.ids.get(&.Dependent):
-        .Some(l) =>
-            _ := told.remove(l)
-            _ := unmarked.remove(l)
-        .None => pass
+    dependent := g.ids.get(&.Dependent).copied()
+    let mut told: Seen[u32] = Seen::new()
+    let mut unmarked: Seen[u32] = Seen::new()
+    for l in passed.items():
+        if .Some(*l) != dependent:
+            _ := told.insert(*l)
+            _ := unmarked.insert(*l)
+    for l in out.returned.items():
+        if .Some(*l) != dependent:
+            _ := told.insert(*l)
+    let none: Seen[u32] = Seen::new()
     let mut first: Map[usize, u32?] = {}
-    let mut asked: Set[u32] = Set::new()
+    let mut asked: Seen[u32] = Seen::new()
     let mut stores: List[(u32, string)] = []
     let mut kept: List[(u32, string)] = []
     let mut returns: List[(u32, string)] = []
@@ -601,13 +604,20 @@ struct Within:
     looped: bool = false
     of: List[Origin] = []
 
+# Whether instruction `i` reads what the place it names holds: a store does so
+# only to reach the place.
+fn reads(b: &Body, i: usize) -> bool:
+    tag := b.tags[i]
+    tag == READ || tag == REF || (tag == STORE && view(b, b.a[i]).has_deref(b))
+
 struct Uses['a]:
     g: &'a Gen['a]
     sol: &'a Solution
     nodes: Nodes? = .None
-    base: usize
+    # The nodes that the body is made from.
+    made_from: (usize, usize)
     scopes: Map[Origin, Scope?] = {}
-    by_comp: Map[u32, *mut Within] = {}
+    by_set: List[(*mut Within)?]
 
 impl['a] Uses['a]:
     # The node that declares `o`, and whether it is a temporary; `.None` for
@@ -622,15 +632,27 @@ impl['a] Uses['a]:
             _ => return .None
         if n == NONE: .None else: .Some((n, temp))
 
+    # Whether `o` is a provider that `$.use` lends.
+    fn provided(&self, o: &Origin) -> bool:
+        match o:
+            .Hidden(at) => provider_ref(self.g.f.b, usize(at))
+            _ => false
+
     fn scope(&mut self, o: &Origin) -> Scope?:
+        # Every other origin lies in what the caller owns, or in no place.
+        match o:
+            .Local(l) if self.g.f.b.local_flags[usize(l)] & L_PARAM == 0 => pass
+            .Hidden(_) => pass
+            _ => return .None
         match self.scopes.get(o):
             .Some(known) => return *known
             .None => pass
         found := match self.declared(o):
             .Some((n, temp)) =>
                 if self.nodes.is_none():
-                    self.nodes = .Some(Nodes::new(self.g.f.src, self.base))
+                    self.nodes = .Some(Nodes::new(self.g.f.src, self.made_from))
                 match &self.nodes:
+                    .Some(nodes) if self.provided(o) => nodes.provider(n)
                     .Some(nodes) => nodes.scope(n, temp)
                     .None => .None
             .None => .None
@@ -638,30 +660,38 @@ impl['a] Uses['a]:
         found
 
     fn within(&mut self, r: u32) -> *mut Within:
-        c := self.sol.component(r)
-        match self.by_comp.get(&c):
-            .Some(known) => return *known
+        at := self.sol.set_id(r)
+        match self.by_set[at]:
+            .Some(known) => return known
             .None => pass
-        kept := box(self.summed(&[for l in self.sol.loans(r) => self.g.loans[usize(l)]]))
-        self.by_comp[c] = kept
+        let mut kept = box(Within {})
+        for l in self.sol.loans(r):
+            o := self.g.loans[usize(l)]
+            self.add(&mut *kept, &o)
+        self.by_set[at] = .Some(kept)
         kept
 
     fn summed(&mut self, origins: &List[Origin]) -> Within:
         let mut out = Within {}
         for o in origins:
-            let .Some(s) = self.scope(o) else:
-                continue
-            out.of.push(*o)
-            out.lo = if s.lo > out.lo: s.lo else: out.lo
-            out.hi = if s.hi < out.hi: s.hi else: out.hi
-            if s.around._0 < s.around._1:
-                out.looped = true
-                out.loop_lo = if s.around._0 > out.loop_lo: s.around._0 else: out.loop_lo
-                out.loop_hi = if s.around._1 < out.loop_hi: s.around._1 else: out.loop_hi
+            self.add(&mut out, o)
         out
+
+    fn add(&mut self, out: &mut Within, o: &Origin) -> void:
+        let .Some(s) = self.scope(o) else:
+            return
+        out.of.push(*o)
+        out.lo = if s.lo > out.lo: s.lo else: out.lo
+        out.hi = if s.hi < out.hi: s.hi else: out.hi
+        if s.around._0 < s.around._1:
+            out.looped = true
+            out.loop_lo = if s.around._0 > out.loop_lo: s.around._0 else: out.loop_lo
+            out.loop_hi = if s.around._1 < out.loop_hi: s.around._1 else: out.loop_hi
 
     # Whether node `at` may use region `r`, read from the storage `st`.
     fn fits(&mut self, r: u32, st: Origin?, at: u32) -> bool:
+        if self.sol.empty(r):
+            return true
         w := self.within(r)
         if w.of.is_empty():
             return true
@@ -697,16 +727,36 @@ impl['a] Uses['a]:
     fn fitting(&mut self, i: usize) -> bool:
         b := self.g.f.b
         at := b.syn[i]
-        match self.g.val(word(i)):
-            .Some(v) =>
+        if !self.g.bare(word(i)):
+            for v in self.g.val(word(i)):
                 for r in self.g.tops(&v):
                     if !self.fits(r, .None, at):
                         return false
+        if !reads(b, i):
+            return true
+        # Most places lie in one storage, whose regions need no list.
+        match self.g.storage(word(i), b.a[i]):
+            .Some(st) =>
+                for r in self.held(&st):
+                    if !self.fits(r, .Some(st), at):
+                        return false
+                return true
             .None => pass
-        for (r, st) in self.read(i):
-            if !self.fits(r, .Some(st), at):
-                return false
+        for st in self.g.storages(word(i), b.a[i], self.sol):
+            for r in self.held(&st):
+                if !self.fits(r, .Some(st), at):
+                    return false
         true
+
+    # The regions that the local or temporary `st` holds.
+    fn held(&self, st: &Origin) -> Regions:
+        match st:
+            .Local(l) => self.g.tops(&self.g.local(l))
+            .Hidden(h) =>
+                match self.g.hidden.get(&h):
+                    .Some(v) => self.g.tops(v)
+                    .None => no_regions()
+            _ => no_regions()
 
     # What instruction `i` reads of a place: the regions that each local or
     # temporary holds that the place lies in, or that the reference it
@@ -714,19 +764,10 @@ impl['a] Uses['a]:
     fn read(&self, i: usize) -> List[(u32, Origin)]:
         b := self.g.f.b
         let mut out: List[(u32, Origin)] = []
-        tag := b.tags[i]
-        if tag != READ && tag != REF && (tag != STORE || !view(b, b.a[i]).has_deref(b)):
-            return out
-        for st in self.g.storages(word(i), b.a[i], self.sol):
-            let held = match &st:
-                .Local(l) => self.g.tops(&self.g.local(l))
-                .Hidden(h) =>
-                    match self.g.hidden.get(&h):
-                        .Some(v) => self.g.tops(v)
-                        .None => []
-                _ => []
-            for r in held:
-                out.push((r, st))
+        if reads(b, i):
+            for st in self.g.storages(word(i), b.a[i], self.sol):
+                for r in self.held(&st):
+                    out.push((r, st))
         out
 
     # The first bad use of each origin by instruction `i`, of those that
@@ -738,7 +779,6 @@ impl['a] Uses['a]:
         words: &Words,
         out: &mut List[Row],
     ) -> void:
-        b := self.g.f.b
         match self.g.val(word(i)):
             .Some(v) =>
                 for r in self.g.tops(&v):
@@ -797,24 +837,31 @@ impl['a] Uses['a]:
 pub fn unscoped(
     g: &Gen,
     sol: &Solution,
-    skip: &Set[u32],
-    base: usize,
-    returned: &Set[u32],
+    skip: &Seen[u32],
+    made_from: (usize, usize),
+    returned: &Seen[u32],
     words: &Words,
 ) -> List[Row]:
-    let mut uses = Uses { g, sol, base }
+    let mut uses = Uses { g, sol, made_from, by_set: List::filled(sol.count(), .None) }
     let mut out: List[Row] = []
-    let mut used: List[usize] = []
-    let sound = true
-    for i in 0..g.f.b.len():
-        if g.f.b.syn[i] != NONE && !skip.contains(&word(i)):
-            used.push(i)
-            sound = sound && uses.fitting(i)
-    if sound:
+    b := g.f.b
+    let i: usize = 0
+    while (
+        i < b.len()
+        && (
+            b.syn[i] == NONE
+            || g.bare(word(i)) && !reads(b, i)
+            || skip.contains(&word(i))
+            || uses.fitting(i)
+        )
+    ):
+        i += 1
+    if i == b.len():
         return out
+    let mut used = [for i in 0..b.len() if b.syn[i] != NONE && !skip.contains(&word(i)) => i]
     used.sort_by_key(fn(i: &usize): g.f.b.syn[*i])
     let mut told: Set[Origin] = Set::new()
-    for l in returned:
+    for l in returned.items():
         _ := told.insert(g.loans[usize(*l)])
     for i in &used:
         uses.errors(*i, &mut told, words, &mut out)

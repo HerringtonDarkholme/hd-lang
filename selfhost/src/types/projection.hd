@@ -1,7 +1,6 @@
-## Projections on concrete types, and the impl parameters a bound plan
-## fixes: a port of `hd_types::solver`'s `apply_binds_in`,
-## `family_excludes`, `norm_concrete` and `project_concrete` (§3.4, §3.6
-## and §4.3 of `crates/hd_check/DESIGN.md`), with the goals of an impl's
+## Projections on concrete types, and the impl parameters a bound plan fixes: a
+## port of `hd_types::solver`'s `apply_binds_in`, `family_excludes`,
+## `norm_concrete` and `project_concrete` (§3.4), with the goals of an impl's
 ## plan (`plan_goals`, `row_goals`).
 ##
 ## A projection whose base is concrete becomes the binding of the impl
@@ -38,7 +37,7 @@ use pkg.types.impls.{
 }
 use pkg.types.intern.NONE
 use pkg.types.matching.{YES, callable_args, matcher}
-use pkg.types.pool.{POISON, Pool, TyMap}
+use pkg.types.pool.{POISON, Pool, RowData, TyMap}
 
 ## How many associated-type bindings one normal form may follow
 ## (`trait.assoc.projection.depth`).
@@ -60,9 +59,19 @@ pub struct Reads:
     norm: Map[(u32, u32), Norm]
     ## Parts normalized: the work.
     pub work: u64
+    # Whether the keys of a row are parts of it.
+    rows: bool = false
 
 pub fn reads() -> Reads:
     Reads { seen: universe_reads(), keys: [], norm: {}, work: 0 }
+
+## [`reads`] for a program's types, where a row's `Kv[T::Out]` is the key that
+## the binding of `T::Out` gives (`req.key.identity`). The checker compares
+## the keys of a row itself, so for it a row keeps its projections.
+pub fn reads_of_rows() -> Reads:
+    let mut out = reads()
+    out.rows = true
+    out
 
 impl Reads:
     ## The candidate rows of a probe, which the frame records.
@@ -270,10 +279,11 @@ enum Step:
     ## its parts normalized.
     Follow(t: u32, depth: u32, head: u32)
 
-## The type children of a node, in the order `map_children` visits them;
-## rows are left as they are.
+## The type children of a node, in the order `map_children` visits them. A
+## row's keys are left out, but with `rows`.
 pub struct Parts:
     pub out: List[u32]
+    pub rows: bool = false
 
 impl TyMap for Parts:
     fn ty(&mut self, pool: &mut Pool, t: u32) -> u32:
@@ -281,6 +291,8 @@ impl TyMap for Parts:
         t
 
     fn row(&mut self, pool: &mut Pool, r: u32) -> u32:
+        if self.rows:
+            self.out.extend(pool.row_data(r).keys)
         r
 
     fn keeps_deps(&self) -> bool:
@@ -290,6 +302,7 @@ impl TyMap for Parts:
 pub struct Back:
     pub items: List[u32]
     pub at: usize
+    pub rows: bool = false
 
 impl TyMap for Back:
     fn ty(&mut self, pool: &mut Pool, t: u32) -> u32:
@@ -297,7 +310,11 @@ impl TyMap for Back:
         self.items[self.at - 1]
 
     fn row(&mut self, pool: &mut Pool, r: u32) -> u32:
-        r
+        if !self.rows:
+            return r
+        row := pool.row_data(r)
+        keys := [for _ in &row.keys => self.ty(pool, r)]
+        pool.row(&RowData { keys, params: row.params })
 
 ## `t0` with every projection whose base is concrete replaced by the
 ## binding of the impl whose head matches it. A projection on a parameter
@@ -306,7 +323,8 @@ impl TyMap for Back:
 pub fn normalize(pool: &mut Pool, view: &ImplView, t0: u32, reads: &mut Reads) -> Norm:
     let mut steps: List[Step] = [.Enter(t0, 0)]
     let mut done: List[u32] = []
-    let mut parts = Parts { out: [] }
+    rows := reads.rows
+    let mut parts = Parts { out: [], rows }
     # The projection a chain over the limit starts at, once one is met.
     let deep: u32? = .None
     while true:
@@ -332,16 +350,16 @@ pub fn normalize(pool: &mut Pool, view: &ImplView, t0: u32, reads: &mut Reads) -
                         parts.out.push(self_ty)
                         for a in pool.list_items(args):
                             parts.out.push(a)
-                    # An opaque type and a row keep their projections.
+                    # An opaque type keeps its projections.
                     .Opaque(_, _, _, _, _) =>
                         reads.norm[(t, depth)] = .Done(t)
                         done.push(t)
                         continue
-                    .Row(_) =>
+                    .Row(_) if !rows =>
                         reads.norm[(t, depth)] = .Done(t)
                         done.push(t)
                         continue
-                    .Context(_) =>
+                    .Context(_) if !rows =>
                         reads.norm[(t, depth)] = .Done(t)
                         done.push(t)
                         continue
@@ -369,7 +387,7 @@ pub fn normalize(pool: &mut Pool, view: &ImplView, t0: u32, reads: &mut Reads) -
                                 reads.norm[(t, depth)] = .Done(head)
                                 done.push(head)
                     _ =>
-                        r := pool.map_children(t, &mut Back { items, at: 0 })
+                        r := pool.map_children(t, &mut Back { items, at: 0, rows })
                         reads.norm[(t, depth)] = .Done(r)
                         done.push(r)
             .Follow(t, depth, _) => reads.norm[(t, depth)] = .Done(done[done.len() - 1])
@@ -447,10 +465,30 @@ fn bound_args(
 ## impl's head is `self_ty`, a parameter stays unfixed, or two impls fix
 ## different arguments. Cost: one head match per candidate row.
 pub fn self_fixed_args(pool: &mut Pool, view: &ImplView, trait_: u32, self_ty: u32) -> u32?:
-    let mut seen = universe_reads()
     let found: u32? = .None
-    for c in view.candidates(pool, trait_, self_ty, &[], true, &mut seen):
+    for (_, fixed) in heads_at(pool, view, trait_, self_ty, false):
+        match found:
+            .None => found = .Some(fixed)
+            .Some(f) if f == fixed => pass
+            .Some(_) => return .None
+    found
+
+## Each impl of `trait_` whose head is `self_ty`, with the trait arguments
+## that the self type alone fixes there; with `written`, those alone that the
+## program writes as they are. An impl with a parameter it leaves unfixed is
+## not among them. Cost: one head match per candidate row.
+pub fn heads_at(
+    pool: &mut Pool,
+    view: &ImplView,
+    trait_: u32,
+    self_ty: u32,
+    written: bool,
+) -> List[(u32, u32)]:
+    let mut out: List[(u32, u32)] = []
+    for c in view.candidates(pool, trait_, self_ty, &[], true, &mut universe_reads()):
         row := c.r()
+        if written && c.table.origin[row] != .Written:
+            continue
         owner := c.table.def[row]
         head := pool.erase_fn_deps(c.table.head_self[row])
         let .Some(args) = bound_args(pool, view, c.table, row, &[head], &[self_ty]) else:
@@ -458,12 +496,8 @@ pub fn self_fixed_args(pool: &mut Pool, view: &ImplView, trait_: u32, self_ty: u
         if pool.subst_owner(head, owner, &args) != self_ty:
             continue
         erased := pool.erase_fn_deps_list(c.table.head_args[row])
-        fixed := subst_list(pool, erased, owner, &args)
-        match found:
-            .None => found = .Some(fixed)
-            .Some(f) if f == fixed => pass
-            .Some(_) => return .None
-    found
+        out.push((owner, subst_list(pool, erased, owner, &args)))
+    out
 
 ## The bound steps of an impl's plan with its parameters replaced by
 ## `args`, each with its step index.
@@ -587,7 +621,6 @@ pub fn is_template(origin: ImplOrigin) -> bool:
         _ => false
 
 tests:
-    use pkg.types.context_map.context_maps
     use pkg.types.impls.{ImplRow, UnitImpls, impl_table, owner_map, universe_impls, unseen}
     use pkg.types.intern.Paths
     use pkg.types.pool.{EMPTY_LIST, I32, new_pool}
@@ -607,7 +640,6 @@ tests:
             own: .Some(box(t)),
             units,
             universe: 0,
-            maps: box(context_maps()),
             extra: universe_impls(),
             arity: fn(t: u32) -> usize: 0,
             hidden: box(unseen()),
@@ -657,6 +689,24 @@ tests:
         work := r.work
         assert_equal(normalize(&mut pool2, &view2, w2, &mut r), .TooDeep(p2))
         assert_equal(r.work, work, reason="the answer is kept")
+
+    it("normalizes the keys of a row for a program's types alone"):
+        let mut pool = new_pool()
+        let (view, p) = chain(&mut pool, 1)
+        i := u32(I32)
+        asked := pool.applied(5, p)
+        given := pool.applied(5, i)
+        # Both keys are one once the projection is settled.
+        row := pool.row(&RowData { keys: [asked, given], params: [] })
+        want := pool.row(&RowData { keys: [given], params: [] })
+        f := pool.intern_ty(&.Fn(EMPTY_LIST, p, row, false, 0, NONE))
+        settled := pool.intern_ty(&.Fn(EMPTY_LIST, i, want, false, 0, NONE))
+        kept := pool.intern_ty(&.Fn(EMPTY_LIST, i, row, false, 0, NONE))
+        assert_equal(normalize(&mut pool, &view, f, &mut reads_of_rows()), .Done(settled))
+        assert_equal(normalize(&mut pool, &view, f, &mut reads()), .Done(kept))
+        context := pool.intern_ty(&.Context(row))
+        plain := pool.intern_ty(&.Context(want))
+        assert_equal(normalize(&mut pool, &view, context, &mut reads_of_rows()), .Done(plain))
 
     it("normalizes a shared part once, on the heap"):
         let mut pool = new_pool()

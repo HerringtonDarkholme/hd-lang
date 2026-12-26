@@ -1,9 +1,9 @@
-## Whether each use of a value that may point into a local lies in that
-## local's scope (`ref.dep.scope`): a port of the scope part of
-## `dep_results.rs`.
+## Whether each use of a value that may point into a local lies in that local's
+## scope (`ref.dep.scope`).
 ##
 ## Cost: one pass over the function's syntax nodes, made when a use first
-## needs a scope, then the origins of each use.
+## needs a scope, then for the scope of each origin the nodes around it, which
+## the grammar's limits on nesting and chains bound.
 use pkg.resolve.src.Src
 use pkg.syntax.kind.{
     BINDING_EXPR,
@@ -11,6 +11,7 @@ use pkg.syntax.kind.{
     CLOSURE_EXPR,
     COMPREHENSION_EXPR,
     COMPREHENSION_FOR,
+    CONTEXT_EXPR,
     FN_DECL,
     FOR_EXPR,
     LET_STMT,
@@ -25,18 +26,13 @@ type Above = (u32, u32)
 
 let NO_LOOP: (u32, u32) = (0, 0)
 
-## For each syntax node of one function, what encloses it.
+## For each syntax node that one body is made from, what encloses it.
 pub struct Nodes:
     src: *Src
-    # The function's node, which is the first asked about.
+    # The first of them.
     base: usize
-    # The nearest node that may end a binding's scope search.
-    anchor: List[Above] = []
-    # The nearest block, closure or function.
-    suite: List[Above] = []
-    # The nodes of the loop whose every iteration runs the node, before a
-    # closure or a function; empty for none.
-    loops: List[(u32, u32)] = []
+    # The node that holds each; `NONE` where the body is not made from it.
+    parent: List[u32]
 
 ## Where a local is in scope: the nodes `lo..hi`, the nodes of the loop that
 ## makes it anew, and for a binding expression its suite's node and its name's:
@@ -59,57 +55,65 @@ fn is_anchor(kind: u16) -> bool:
         || kind == MATCH_ARM
         || kind == FOR_EXPR
         || kind == COMPREHENSION_FOR
+        || kind == CONTEXT_EXPR
     )
 
 pub fn within(nodes: (u32, u32), n: u32) -> bool:
     nodes._0 <= n && n < nodes._1
 
 impl Nodes:
-    ## Nodes are in preorder, so a node's parent is the last open one before
-    ## it, whose answers are known.
-    pub fn new(src: *Src, base: usize) -> Nodes:
-        let mut out = Nodes { src, base }
-        let mut open: List[usize] = []
-        # The child of each open loop that every iteration runs besides its
-        # head: its first block.
-        let mut bodies: List[usize] = []
-        for n in base..src.end(base):
-            while !open.is_empty() && src.end(open[open.len() - 1]) <= n:
-                _ := open.pop()
-                _ := bodies.pop()
-            if open.is_empty():
-                out.anchor.push((NONE, NONE))
-                out.suite.push((NONE, NONE))
-                out.loops.push(NO_LOOP)
-            else:
-                p := open[open.len() - 1]
-                kind := src.kind(p)
-                here := (u32(p), u32(n))
-                out.anchor.push(if is_anchor(kind): here else: out.anchor[p - base])
-                out.suite.push(if is_suite(kind): here else: out.suite[p - base])
-                around := if kind == FOR_EXPR || kind == WHILE_EXPR:
-                    runs := n == p + 1 || n == bodies[bodies.len() - 1]
-                    if runs: (u32(p), u32(src.end(p))) else: out.loops[p - base]
-                else if kind == COMPREHENSION_EXPR:
-                    (u32(p), u32(src.end(p)))
-                else if kind == CLOSURE_EXPR || kind == FN_DECL:
-                    NO_LOOP
-                else:
-                    out.loops[p - base]
-                out.loops.push(around)
-            loops := src.kind(n) == FOR_EXPR || src.kind(n) == WHILE_EXPR
-            open.push(n)
-            bodies.push(if loops: src.child(n, BLOCK).unwrap_or(n) else: n)
-        out
+    ## The nodes `made_from._0..made_from._1`: a function's with all in it, or
+    ## those that a body with no header uses and what is between them.
+    pub fn new(src: *Src, made_from: (usize, usize)) -> Nodes:
+        let (base, to) = made_from
+        let mut parent: List[u32] = List::filled(to - base, NONE)
+        for n in base..to:
+            end := if src.end(n) < to: src.end(n) else: to
+            let c = n + 1
+            while c < end:
+                parent[c - base] = u32(n)
+                c = src.end(c)
+        Nodes { src, base, parent }
 
     fn holds(&self, n: u32) -> bool:
-        usize(n) >= self.base && usize(n) - self.base < self.anchor.len()
+        usize(n) >= self.base && usize(n) - self.base < self.parent.len()
+
+    # The nearest node above `n` that may end a binding's scope search, or for
+    # a `suite` the nearest block, closure or function.
+    fn above(&self, n: u32, suite: bool) -> Above:
+        let c = usize(n)
+        while self.parent[c - self.base] != NONE:
+            p := usize(self.parent[c - self.base])
+            kind := self.src.kind(p)
+            if is_suite(kind) || (!suite && is_anchor(kind)):
+                return (u32(p), u32(c))
+            c = p
+        (NONE, NONE)
+
+    # The nodes of the loop whose every iteration runs node `n`, before a
+    # closure or a function; empty for none.
+    fn loop_around(&self, n: u32) -> (u32, u32):
+        let c = usize(n)
+        while self.parent[c - self.base] != NONE:
+            p := usize(self.parent[c - self.base])
+            kind := self.src.kind(p)
+            if kind == CLOSURE_EXPR || kind == FN_DECL:
+                break
+            # Besides its head, each iteration runs the loop's first block.
+            runs := if kind == FOR_EXPR || kind == WHILE_EXPR:
+                c == p + 1 || self.src.child(p, BLOCK) == .Some(c)
+            else:
+                kind == COMPREHENSION_EXPR
+            if runs:
+                return (u32(p), u32(self.src.end(p)))
+            c = p
+        NO_LOOP
 
     fn loop_of(&self, n: u32) -> (u32, u32):
         kind := self.src.kind(usize(n))
         if kind == COMPREHENSION_EXPR:
             return (n, u32(self.src.end(usize(n))))
-        if kind == CLOSURE_EXPR || kind == FN_DECL: NO_LOOP else: self.loops[usize(n) - self.base]
+        if kind == CLOSURE_EXPR || kind == FN_DECL: NO_LOOP else: self.loop_around(n)
 
     ## The scope of what node `n` declares: a binding from the end of its
     ## statement to the end of its suite, a `match` arm's in its arm, a
@@ -143,9 +147,9 @@ impl Nodes:
                                 return .Some(Scope { lo: u32(body), hi, around, binder: .None })
                             .None => pass
                     else if kind == COMPREHENSION_FOR:
-                        whole := self.above(u32(p))
-                        if whole != NONE:
-                            hi := u32(self.src.end(usize(whole)))
+                        # The comprehension around it.
+                        let (whole, hi) = self.loop_around(u32(p))
+                        if (whole, hi) != NO_LOOP:
                             return .Some(Scope { lo: whole, hi, around, binder: .None })
                     else if is_suite(kind):
                         return .None
@@ -154,16 +158,30 @@ impl Nodes:
                         start := if temp && at._1 != NONE: at._1 else: from
                         binder := name.map(fn(at): (u32(p), at))
                         return .Some(Scope { lo: start, hi: end, around, binder })
-            next := if lo.is_none(): self.anchor[p - self.base] else: self.suite[p - self.base]
-            if next._0 == NONE:
+            at = self.above(u32(p), lo.is_some())
+            if at._0 == NONE:
                 return .None
-            at = next
         .None
 
-    # The parent of a comprehension's `for`: the comprehension around it.
-    fn above(&self, n: u32) -> u32:
-        let at = self.loops[usize(n) - self.base]
-        if at == NO_LOOP: NONE else: at._0
+    ## The scope of the provider that `$.use` at `n` lends: the block of the
+    ## `$.with` that binds it, or the function or closure whose row has it.
+    ## Its caller or that `$.with` holds it all that time, so a block between
+    ## does not end it (`req.use.value.local`).
+    pub fn provider(&self, n: u32) -> Scope?:
+        if !self.holds(n):
+            return .None
+        let lo = usize(n)
+        let around = NO_LOOP
+        while self.parent[lo - self.base] != NONE:
+            p := usize(self.parent[lo - self.base])
+            kind := self.src.kind(p)
+            if kind == CONTEXT_EXPR && self.src.child(p, BLOCK) == .Some(lo):
+                around = self.loop_of(u32(lo))
+                break
+            lo = p
+            if kind == CLOSURE_EXPR || kind == FN_DECL:
+                break
+        .Some(Scope { lo: u32(lo), hi: u32(self.src.end(lo)), around, binder: .None })
 
     ## Whether node `u` lies in scope `s`: after the binding in its suite, or
     ## around a binding expression's name.
@@ -184,14 +202,33 @@ tests:
                 left -= 1
         0
 
+    fn whole(src: &Src, n: usize) -> (usize, usize):
+        (n, src.end(n))
+
+    it("a provider is in scope for the block or the function that has it (req.use.value.local)"):
+        source := "fn f() -> void $ K:\n    while true:\n        $.with(K = a):\n            if b: $.use(K) else: a\n        if b: $.use(K) else: a\n"
+        src := box(Src::new(0, source.to_utf8()))
+        nodes := Nodes::new(src, whole(&*src, node(&*src, FN_DECL, 0)))
+        let mut seen: List[(string, bool)] = []
+        # The `$.with` is the first context expression.
+        for k in 1..3:
+            s := nodes.provider(u32(node(&*src, CONTEXT_EXPR, k))).unwrap()
+            seen.push(
+                (
+                    src.node_text(usize(s.lo)).split("\n").next().unwrap_or("").trim(),
+                    s.around != NO_LOOP,
+                ),
+            )
+        assert_equal(seen, [("if b: $.use(K) else: a", true), ("fn f() -> void $ K:", false)])
+
     it("a binding is in scope to the end of its suite, and a loop's is made anew"):
         source := "fn f() -> void:\n    a := 1\n    while true:\n        b := a\n        g(b)\n    g(a)\n"
         src := box(Src::new(0, source.to_utf8()))
         f := node(&*src, FN_DECL, 0)
-        nodes := Nodes::new(src, f)
-        whole := node(&*src, WHILE_EXPR, 0)
+        nodes := Nodes::new(src, whole(&*src, f))
+        around := node(&*src, WHILE_EXPR, 0)
         let mut seen: List[(bool, bool)] = []
         for k in 0..2:
             s := nodes.scope(u32(node(&*src, BINDING_EXPR, k)) + 1, false).unwrap()
-            seen.push((within((s.lo, s.hi), u32(src.end(f) - 1)), within(s.around, u32(whole))))
+            seen.push((within((s.lo, s.hi), u32(src.end(f) - 1)), within(s.around, u32(around))))
         assert_equal(seen, [(true, false), (false, true)])

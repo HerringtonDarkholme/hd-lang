@@ -25,41 +25,24 @@ use std::fmt::Write as _;
 
 use hd_base::HashMap;
 use hd_base::{DefId, Hash128, NotImplemented, StableHasher, Stage, StageResult};
-use hd_iface::AllocKind;
 use hd_mono::ProgramEnv;
-use hd_opt::inline::InlineHint;
 use hd_opt::steps::{Input::Release, Step};
-use hd_tir::inline::Chosen;
-use hd_tir::ir::{Body, Callee, ChoiceKind};
-use hd_tir::own::{OwnCx, Pass, Summary, Tri, Uncopied, Writes};
-use hd_types::solver::{
-    BodyMemo, ConcreteTraitRef, ParamEnv, Selection, SolveCx, Solver, TableSolver, TraitRef,
-};
+use hd_tir::ir::Body;
+use hd_tir::own::{Pass, Summary, Tri, Uncopied, Writes};
 use hd_types::{InternPool, Ty, TyData, TyList};
 
+use self::supplied::GeneratedBody;
 use super::opt_stage::{Shared, Start};
 use super::own_answers::{Decided, Member};
 use super::{Env, LazyBody, ProgramTables, Run, lock};
 
-/// The operation selected by collection for a supplied body.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Traversal {
-    Walk,
-    Build,
-    Describe,
-}
-
-/// What a generated handle factory describes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum GeneratedHandle {
-    Variant { variant: u32 },
-    Field { variant: u32, field: u32 },
-}
-
 mod facts;
+mod made;
 mod program;
 pub(crate) mod reuse;
+pub(super) mod scans;
 mod sites;
+pub(super) mod supplied;
 pub(super) mod walk;
 
 thread_local! {
@@ -235,13 +218,6 @@ impl Summaries {
     }
 }
 
-thread_local! {
-    /// The rooting step's tables, for the bodies collection generates.
-    static ROOTS: RefCell<hd_tir::ir::RootTables> = RefCell::new(hd_tir::ir::RootTables::default());
-}
-
-impl Env<'_> {}
-
 /// One run's shared Copy answers and associated-type normal forms.
 #[derive(Default)]
 pub(super) struct CopyFacts {
@@ -277,75 +253,23 @@ impl Env<'_> {
     }
 }
 
-impl OwnCx for Env<'_> {
-    fn holds_drop(&self, ty: Ty) -> Tri {
-        if self.is_open(ty) {
-            Tri::Maybe
-        } else if self.holds_drop_value(ty) {
-            Tri::Yes
-        } else {
-            Tri::No
-        }
-    }
-
-    fn has_requirement_row(&self, item: DefId) -> bool {
-        self.sig(item).map_or_else(
-            || !self.init_keys(item).is_empty(),
-            |sig| {
-                !self.run.pool.row_data(sig.row).keys.is_empty()
-                    || hd_mono::has_row_params(self, item)
-            },
-        )
-    }
-
-    fn counted(&self, ty: Ty) -> bool {
-        // A generic body's open type may count in an instance.
-        self.is_open(ty) || self.layout_facts(ty).0
-    }
-
-    fn reference_target(&self, ty: Ty) -> Option<Ty> {
-        (!self.is_open(ty))
-            .then(|| hd_mono::held::reference_target_type(&self.run.pool, self, ty))
-            .flatten()
-    }
-
-    fn received(&self, item: DefId, k: usize, n: usize) -> Pass {
-        let Some(sig) = self.sig(item) else {
-            return Pass::Owned;
-        };
-        if sig.suspends || self.arity(item, sig) != n {
-            return Pass::Owned;
-        }
-        self.value_parameter(self.param_ty(sig, k))
-    }
-
-    fn entry_root(&self, item: DefId) -> bool {
+impl Env<'_> {
+    /// Whether `item` is a root of the entry that only the entry calls:
+    /// `main`, or a test case. Such a root with no suspension point runs
+    /// as a plain function, on its first poll.
+    pub(super) fn entry_root(&self, item: DefId) -> bool {
         self.run
             .entry_roots
             .get()
             .is_some_and(|roots| roots.contains(&item))
     }
 
-    fn local_ref_param(&self, item: DefId, k: usize, n: usize) -> bool {
-        let Some(sig) = self.sig(item).filter(|s| self.arity(item, s) == n) else {
-            return false;
-        };
-        let pool = &self.run.pool;
-        let t = self.param_ty(sig, k);
-        matches!(pool.get(t), TyData::Ref { counted: false, .. })
-    }
-
-    fn trait_value(&self, ty: Ty) -> bool {
-        let pool = &self.run.pool;
-        let t = ty;
-        matches!(pool.get(t), TyData::TraitValue { .. })
-    }
-
-    fn summarizes(&self) -> bool {
-        self.run.summarizes()
-    }
-
-    fn copies(&self, ty: Ty) -> Tri {
+    /// Whether a value of `ty` may be copied (`ref.copy.structure`): `No`
+    /// when it holds a type declared `!Copy` by value, `Maybe` when it
+    /// holds a type parameter without a `Copy` bound, which an instance
+    /// decides. A `&mut` counts as copied here: a copy of one is a reborrow,
+    /// which takes no count.
+    pub(super) fn copies(&self, ty: Ty) -> Tri {
         let run = self.run.layout_key;
         if let Some(known) = thread_facts(run, |f| f.copies.get(&ty).copied()) {
             return known;
@@ -391,7 +315,7 @@ impl Env<'_> {
         answer
     }
 
-    /// [`OwnCx::copies`] from the run's memo, under its lock.
+    /// [`Env::copies`] from the run's memo, under its lock.
     fn copies_in_run(&self, ty: Ty) -> Tri {
         let mut query = lock(&self.run.copy_types);
         let CopyFacts { memo, normal } = &mut *query;
@@ -495,20 +419,6 @@ pub struct TypeFacts {
 }
 
 impl Env<'_> {
-    /// How many value parameters a body of `def` has: its signature's, and
-    /// the hidden call-site record of a `@track_caller` function that reads
-    /// it (`fn.caller.site-argument`), which each call passes after the written
-    /// arguments. Cost: one item lookup.
-    pub(super) fn arity(&self, def: DefId, sig: &hd_iface::FnSig) -> usize {
-        let hidden = self
-            .p
-            .items
-            .get(def)
-            .and_then(hd_iface::Item::fn_attrs)
-            .is_some_and(hd_iface::FnAttrs::takes_site);
-        sig.params.len() + usize::from(hidden)
-    }
-
     /// The declared type of value parameter `k` of a body with signature
     /// `sig`, as the backend reads it: past the written ones, the hidden
     /// call-site record, a `string`.
@@ -545,16 +455,6 @@ impl Env<'_> {
         };
         lock(&self.run.own_types).entry(t).pass = Some(answer);
         answer
-    }
-
-    /// The selected parameter representation decides the cold entry mode.
-    /// Local references retain their borrowed convention. Counted values
-    /// arrive owned at the constructor and at a fused fresh entry.
-    pub(super) fn cold_transfers_declared(&self, def: DefId, ty: Ty) -> bool {
-        if !ProgramEnv::suspends(self, def) || self.intrinsic(def).is_some() {
-            return false;
-        }
-        self.value_parameter(ty) == Pass::Owned && !self.holds_drop_value(ty)
     }
 
     /// Whether a value of type `t`, which names no parameter, holds a
@@ -644,148 +544,6 @@ impl Env<'_> {
         ))
     }
 
-    /// Roots `body`'s places at their locals (`hd_tir::ir::root_places`).
-    fn root(body: &mut Body) {
-        ROOTS.with(|r| hd_tir::ir::root_places(body, &mut r.borrow_mut()));
-    }
-
-    /// Generate a traversal and its handle family once per concrete target.
-    /// Both specialization and collection reuse this query. The family index
-    /// makes direct factory recovery independent of the eliminated call.
-    pub(super) fn raw_supplied_family(
-        &self,
-        method: DefId,
-        self_ty: Ty,
-    ) -> StageResult<Option<std::sync::Arc<super::SuppliedFamily>>> {
-        if let Some(cell) = lock(&self.p.supplied_families)
-            .get(&(method, self_ty))
-            .cloned()
-            && let Some(result) = cell.get()
-        {
-            return result.clone();
-        }
-        let names = self.run.names();
-        let cx = hd_structure::Cx {
-            names: &names,
-            items: self.p,
-            stage: Stage::Collect,
-        };
-        if let Some(family) = self.stub_family(&cx, method, self_ty)? {
-            return Ok(Some(family));
-        }
-        let Some(root) = hd_structure::supplied_root(&cx, method) else {
-            return Ok(None);
-        };
-        let cell = lock(&self.p.supplied_families)
-            .entry((root, self_ty))
-            .or_default()
-            .clone();
-        if method != root {
-            lock(&self.p.supplied_families)
-                .entry((method, self_ty))
-                .or_insert_with(|| cell.clone());
-        }
-        cell.get_or_init(|| {
-            let Some(target) = hd_structure::dbg_target(&cx, self_ty) else {
-                return Ok(None);
-            };
-            let Some(generated) = hd_structure::supplied(&cx, &target, root)? else {
-                return Ok(None);
-            };
-            {
-                let mut rets = lock(&self.p.supplied_rets);
-                for item in &generated.helpers.items {
-                    if let Some(sig) = item.sig() {
-                        let ret = self.low(sig.ret);
-                        if let Some(old) = rets.insert(item.def, ret) {
-                            // ruled out: supplied factory signatures are templates
-                            // over their explicit target and member arguments.
-                            debug_assert_eq!(
-                                old, ret,
-                                "a supplied factory's return template is stable"
-                            );
-                        }
-                    }
-                }
-            }
-            // Hash the traversal once. Serializing the full target type in
-            // every individual factory would multiply work for wide tuples.
-            let bytes = hd_tir::wire::write_body(
-                &generated.body,
-                &self.run.pool,
-                &self.run.paths,
-                &self.run.syms,
-            )?;
-            let hash = hd_tir::wire::tir_hash(&bytes);
-            let inlineable = hd_opt::inline::bounded_inline_metadata(&generated.body).is_some();
-            let mut bodies = Vec::with_capacity(1 + generated.helpers.bodies.len());
-            let mut index = HashMap::default();
-            for body in std::iter::once(generated.body).chain(generated.helpers.bodies) {
-                index.insert(body.item, bodies.len());
-                bodies.push(body);
-            }
-            Ok(Some(std::sync::Arc::new(super::SuppliedFamily {
-                bodies,
-                index,
-                hash,
-                inlineable,
-            })))
-        })
-        .clone()
-    }
-
-    /// A body collection generates (a supplied method's, a `dbg` body),
-    /// after the ownership passes. Its places are rooted at their locals
-    /// first, as the checker roots its bodies' (`hd_tir::ir::root_places`).
-    pub(super) fn owned_generated(&self, body: Body, marking: Marking) -> StageResult<Body> {
-        let mut owned = self.owned_family(vec![body], marking)?;
-        owned.pop().ok_or_else(no_body)
-    }
-
-    /// [`Env::owned_generated`] of each of `bodies`, which do not call each
-    /// other through a summary: no call names one by an instance.
-    pub(super) fn owned_family(
-        &self,
-        mut bodies: Vec<Body>,
-        marking: Marking,
-    ) -> StageResult<Vec<Body>> {
-        for body in &mut bodies {
-            // A generated body is built at its concrete type and gets no
-            // `pkg.mono.instance.instantiate`, so a trait call it chose through a bound,
-            // as a list literal's builder calls, is chosen at its closed
-            // receiver here, as `fold_and_inline` chooses a plain body's.
-            hd_tir::inline::rechoose(body, &|t, s, a| Env::select_choice(self, t, s, a));
-            Self::root(body);
-        }
-        // The passes read what a callee's summary lends, so it is owned
-        // before them, as the walk owns every other body's callees.
-        if self.run.summarizes() {
-            self.own_callees(&self.callees_of(&bodies)?);
-        }
-        let settling = Settling {
-            marking,
-            lent: false,
-            silent: false,
-        };
-        lock(&self.run.counters).uncached_owned += bodies.len();
-        let own = |member: &Member| {
-            self.run.with_env(self.p, |env| {
-                let made = env.own_passes(std::slice::from_ref(member), false)?;
-                one(made).map(|made| made.body)
-            })
-        };
-        let members = (bodies.into_iter())
-            .map(|body| Member {
-                body,
-                args: TyList::EMPTY,
-                settling,
-                told: false,
-            })
-            .collect::<Vec<_>>();
-        // The bodies are independent.
-        (hd_sched::par_map(&members, own).into_iter()).collect()
-    }
-
     /// Owns the instances `nodes`, whose summaries the passes over a body
     /// that collection makes are about to read.
     pub(super) fn own_callees(&self, nodes: &[Node]) {
@@ -796,326 +554,40 @@ impl Env<'_> {
 }
 
 impl Env<'_> {
-    pub(super) fn derived_method(&self, def: DefId) -> bool {
-        use hd_iface::ImplKind;
-        let items = &self.p.items;
-        let Some(hd_iface::ItemData::Method { owner, .. }) = items.get(def).map(|i| &i.data) else {
-            return false;
-        };
-        matches!(
-            items.get(*owner).map(|i| &i.data),
-            Some(hd_iface::ItemData::Impl { kind, .. }) if matches!(
-                kind,
-                ImplKind::Template
-                    | ImplKind::TupleTemplate
-                    | ImplKind::UnionTemplate
-                    | ImplKind::Derivation
-                    | ImplKind::Derived
-            )
-        )
-    }
-
-    pub(super) fn fresh_allocator(&self, def: DefId) -> bool {
-        self.p
-            .items
-            .get(def)
-            .is_some_and(|i| i.alloc() == AllocKind::Fresh)
-    }
-
-    pub(super) fn frees(&self, def: DefId) -> bool {
-        self.p
-            .items
-            .get(def)
-            .is_some_and(|i| i.alloc() == AllocKind::Free)
-    }
-
-    pub(super) fn cold_item(&self, def: DefId) -> bool {
-        self.p
-            .items
-            .get(def)
-            .is_some_and(|i| i.inline() == hd_iface::iface::COLD)
-    }
-
-    pub(super) fn inline_hint(&self, def: DefId) -> InlineHint {
-        // A scenario-held body is replaced by a pending poll at emission.
-        // Its written body cannot prove readiness or replace that boundary.
-        if self
-            .run
-            .scenario_hold_target()
-            .is_some_and(|(held, _)| held == def)
-        {
-            return InlineHint::Never;
-        }
-        self.p
-            .items
-            .get(def)
-            .map_or(InlineHint::Default, |i| match i.inline() {
-                hd_iface::iface::INLINE_AUTO => InlineHint::Auto,
-                hd_iface::iface::INLINE_ALWAYS => InlineHint::Always,
-                hd_iface::iface::INLINE_NEVER | hd_iface::iface::COLD => InlineHint::Never,
-                _ => InlineHint::Default,
-            })
-    }
-
-    pub(super) fn signature(&self, def: DefId) -> Option<(Vec<Ty>, bool, bool)> {
-        if let Some(sig) = self.sig(def) {
-            return Some((
-                sig.params.iter().map(|&(_, t)| t).collect(),
-                sig.suspends,
-                sig.row != hd_types::RowId::EMPTY,
-            ));
-        }
-        // Defaults have checked parameter locals, but no item signature.
-        // Read their declaration without starting ownership recursively.
-        let (body, _) = self.checked_body(def)?;
-        (body.kind == hd_tir::BodyKind::Default).then(|| {
-            let params = hd_tir::own::params(body)
-                .iter()
-                .map(|&l| body.local_ty[l as usize])
-                .collect();
-            (params, false, false)
-        })
-    }
-
-    pub(super) fn result(&self, def: DefId) -> Option<Ty> {
-        if let Some(sig) = self.sig(def) {
-            return Some(sig.ret);
-        }
-        let (body, _) = self.checked_body(def)?;
-        (body.kind == hd_tir::BodyKind::Default)
-            .then(|| body.sub_root.first().map(|&root| body.ty[root as usize]))
-            .flatten()
-    }
-
     pub(super) fn checked_body(&self, def: DefId) -> Option<&(Body, Hash128)> {
         self.run.decode(self.run.lazy_body(self.p, def)?)
-    }
-
-    /// The item and type arguments a trait call chosen as an impl runs:
-    /// the impl's method at the impl's arguments, bound from the receiver
-    /// and the trait's arguments as selection binds them (`Bind` steps
-    /// included), then the method's own; or the trait's default body at the
-    /// receiver and the call's.
-    pub(super) fn impl_target(&self, callee: &Callee) -> Option<(DefId, TyList)> {
-        let &Callee::TraitMethod {
-            trait_,
-            method,
-            self_ty,
-            targs,
-            choice: (ChoiceKind::Impl, d),
-        } = callee
-        else {
-            return None;
-        };
-        let (pool, impl_) = (&self.run.pool, DefId::from_raw(d));
-        // A trait value receiver dispatches through its table, and a
-        // derived newtype impl forwards to its base's, whatever the choice.
-        if hd_mono::dispatches_through_table(pool, self, self_ty, trait_)
-            || self.intrinsic(method).is_some()
-            || self.is_derived_newtype_impl(impl_)
-        {
-            return None;
-        }
-        let items = pool.list_items(targs);
-        let Some(m) = self.impl_method(impl_, method) else {
-            return Some((method, pool.list(&[&[self_ty], items].concat())));
-        };
-        let (trait_args, own) = items.split_at(self.trait_arity(trait_).min(items.len()));
-        let at = self.impl_row(impl_)?;
-        let table = self.impls.table(at.module)?;
-        let types = pool.types();
-        let row = at.row as usize;
-        let mut all =
-            hd_types::solver::impl_args(types, self.impls, table, row, self_ty, trait_args)?;
-        all.extend_from_slice(own);
-        Some((m, pool.list(&all)))
-    }
-
-    /// As `hd_mono`'s collection chooses a bound's call (`Cx::scan`): a
-    /// trait value dispatches through its table, whatever was chosen, so
-    /// it is left to that; a private template's trait (`DbgStructural`,
-    /// `WireStructural`), which no impl answers, is the compiler's template
-    /// at every receiver (`ProgramEnv::private_templates`; collection reads
-    /// no choice for it);
-    /// any other closed receiver runs the impl or builtin the solver
-    /// selects.
-    pub(super) fn select_choice(
-        &self,
-        trait_: DefId,
-        self_ty: Ty,
-        targs: TyList,
-    ) -> Option<Chosen> {
-        if hd_mono::dispatches_through_table(&self.run.pool, self, self_ty, trait_) {
-            return None;
-        }
-        // Clone's template supplies only the structural fallback. A
-        // concrete bound may select a written impl or a bitwise copy.
-        if trait_ != self.run.known.clone
-            && self
-                .private_templates()
-                .0
-                .iter()
-                .any(|&(.., template)| template == trait_)
-        {
-            return Some(Chosen::Builtin(0));
-        }
-        self.solve(trait_, self_ty, targs)
     }
 
     pub(super) fn sole_caller(&self, def: DefId) -> Option<DefId> {
         self.noted_sole_caller(def)
     }
 
+    /// The family of instance `node`, a `Structure` method that the
+    /// compiler supplies, and its body there, when a caller may copy that.
     pub(super) fn supplied_traversal(
         &self,
-        origin: DefId,
-        callee: &Callee,
-    ) -> Option<(Body, Hash128, TyList, Traversal)> {
-        use Traversal;
-        let Callee::TraitMethod {
-            trait_,
-            method,
-            self_ty,
-            targs,
-            ..
-        } = *callee
-        else {
-            return None;
-        };
-        if trait_ != self.run.known.structure || self.is_open(self_ty) {
-            return None;
-        }
-        let kind = match self
-            .run
-            .names()
-            .paths
-            .segment(hd_base::PathId::from_raw(method.raw()))
-        {
-            "walk" => Traversal::Walk,
-            "build" => Traversal::Build,
-            "describe" => Traversal::Describe,
-            _ => return None,
-        };
-        // As in collection, private templates select the supplied
-        // traversal of the declaration regardless of public evidence.
-        let (templates, _) = self.private_templates();
-        let (def, args) = if templates.iter().any(|&(own, ..)| own == origin) {
-            let pool = &self.run.pool;
-            self.node(
-                method,
-                pool.list(&[&[self_ty], pool.list_items(targs)].concat()),
-            )
-        } else {
-            self.supplied_builtin_node(callee)?
-        };
-        let (family, index) = self.supplied_member((def, args))?;
+        node: Node,
+    ) -> Option<(std::sync::Arc<super::SuppliedFamily>, usize)> {
+        let (family, index) = self.supplied_member(node)?;
+        let path = hd_base::PathId::from_raw(node.0.raw());
         // A counted build can drop the directory and next call. Cap
-        // speculative work by rows and operands before cloning, then
-        // require the full metadata budget on the actual replacement.
+        // speculative work by rows and operands before copying; the inliner
+        // requires the full metadata budget on the actual replacement.
         let template = &family.bodies[index];
-        if !(family.inlineable
-            || kind == Traversal::Build
+        (family.inlineable
+            || self.run.names().paths.segment(path) == "build"
                 && template.len().saturating_add(template.extra.len())
                     <= hd_opt::inline::COPY_METADATA_BUDGET)
-        {
-            return None;
-        }
-        Some((family.bodies[index].clone(), family.hash, args, kind))
+            .then_some((family, index))
     }
 
-    pub(super) fn directory_method(&self, def: DefId, name: &str, receiver: Ty) -> bool {
-        let Some(item) = self.p.items.get(def) else {
-            return false;
-        };
-        let names = self.run.names();
-        let hd_iface::ItemData::Method { owner, .. } = item.data else {
-            return false;
-        };
-        let Some(hd_iface::ItemData::Impl {
-            trait_, self_ty, ..
-        }) = self.p.items.get(owner).map(|i| &i.data)
-        else {
-            return false;
-        };
-        // The source signature fixes the directory type. The proof
-        // follows the original parameter and its infos projection.
-        let TyData::Ref { inner, .. } = names.pool.get(receiver) else {
-            return false;
-        };
-        let Some((expected, _)) = names.pool.adt(inner) else {
-            return false;
-        };
-        *trait_ == DefId::NONE
-            && names.text(item.name) == name
-            && names.pool.sole_arg(*self_ty, expected).is_some()
-    }
     pub(super) fn index_method(&self) -> DefId {
         self.run.known.index_method
-    }
-    pub(super) fn private_template(&self, callee: &Callee) -> Option<Node> {
-        let Callee::TraitMethod {
-            trait_,
-            method,
-            self_ty,
-            targs,
-            choice: (ChoiceKind::Builtin, _),
-        } = *callee
-        else {
-            return None;
-        };
-        let &(def, ..) = self
-            .private_templates()
-            .0
-            .iter()
-            .find(|&&(_, m, t)| m == method && t == trait_)?;
-        if self.is_open(self_ty)
-            || hd_mono::layout::strip_newtype(&self.run.pool, self, self_ty) != self_ty
-        {
-            return None;
-        }
-        // Match collection's private-template selection. In particular a
-        // copy shim or an explicit implementation is never a template.
-        if OwnCx::copies(self, self_ty) != Tri::No
-            || !matches!(
-                self.select_choice(trait_, self_ty, targs)?,
-                Chosen::Builtin(_)
-            )
-        {
-            return None;
-        }
-        Some((def, self.run.pool.list(&[self_ty])))
     }
     pub(super) fn list_iteration(&self) -> (DefId, DefId) {
         let items = &self.run.known.boundary;
         (items.into_iter, items.next)
     }
-    pub(super) fn counted_build(
-        &self,
-        method: DefId,
-        args: TyList,
-        cursor: u32,
-        sequential: bool,
-        subject: Option<u32>,
-    ) -> Option<Body> {
-        let names = self.run.names();
-        let cx = hd_structure::Cx {
-            names: &names,
-            items: self.p,
-            stage: Stage::Collect,
-        };
-        let target = hd_structure::dbg_target(&cx, *names.pool.list_items(args).first()?)?;
-        hd_structure::counted_build(&cx, &target, method, cursor, sequential, subject).ok()?
-    }
-
-    pub(super) fn generated_structure_walk(&self, def: DefId) -> bool {
-        hd_structure::is_generated_walk(&self.run.names(), def)
-    }
-
-    pub(super) fn generated_structure_build(&self, def: DefId) -> bool {
-        hd_structure::generated_body(&self.run.names(), def)
-            == Some(hd_structure::GeneratedBody::Build)
-    }
-
     pub(super) fn describer_trait(&self) -> DefId {
         self.run.known.describer
     }
@@ -1135,54 +607,6 @@ impl Env<'_> {
     pub(super) fn walker_data_member(&self) -> DefId {
         self.run.known.walker_data_member
     }
-
-    pub(super) fn generated_structure_handle(&self, def: DefId) -> Option<GeneratedHandle> {
-        match hd_structure::generated_body(&self.run.names(), def)? {
-            hd_structure::GeneratedBody::Handle(hd_structure::GeneratedHandle::Variant {
-                variant,
-            }) => Some(GeneratedHandle::Variant { variant }),
-            hd_structure::GeneratedBody::Handle(hd_structure::GeneratedHandle::Field {
-                variant,
-                field,
-                ..
-            }) => Some(GeneratedHandle::Field { variant, field }),
-            _ => None,
-        }
-    }
-
-    pub(super) fn reads_fact(&self, def: DefId) -> bool {
-        def == self.run.known.fact_find
-    }
-
-    /// `List.is_empty`, by what it is rather than by its impl's header
-    /// text, which a bound edit changes: the method `is_empty` of an
-    /// inherent implementation for `List`. Cost: two item lookups and a
-    /// scan of that implementation's method rows.
-    pub(super) fn list_is_empty(&self, def: DefId) -> bool {
-        let item = |d: DefId| self.p.items.get(d).map(|i| &i.data);
-        let Some(hd_iface::ItemData::Method { owner, .. }) = item(def) else {
-            return false;
-        };
-        let Some(hd_iface::ItemData::Impl {
-            trait_,
-            self_ty,
-            methods,
-            ..
-        }) = item(*owner)
-        else {
-            return false;
-        };
-        let names = self.run.names();
-        *trait_ == DefId::NONE
-            && self
-                .run
-                .pool
-                .sole_arg(*self_ty, self.run.known.list)
-                .is_some()
-            && methods
-                .iter()
-                .any(|&(name, m)| m == def && names.text(name) == "is_empty")
-    }
 }
 
 impl Env<'_> {
@@ -1193,7 +617,7 @@ impl Env<'_> {
         let m = run.item_module(def)?.idx();
         let names = run.names();
         let path = &run.table.modules[m].path;
-        let init = hd_check::default_body_def(&names, names.item(path, "init"), "init");
+        let init = hd_check::init::default_body_def(&names, names.item(path, "init"), "init");
         // Its value depends on the init body, which each asker records,
         // whatever the answer, as it does whether the binding is constant.
         if !self.module_constants(m, init)?.contains(&def) {
@@ -1216,102 +640,9 @@ impl Env<'_> {
 }
 
 impl Env<'_> {
-    /// What the solver selects for `trait_` at a closed receiver and trait
-    /// arguments: an impl item, or a compiler-supplied implementation by
-    /// the checker's word for it (`hd_check` `choice_of`); `None` for an
-    /// open type or no selection.
-    fn solve(&self, trait_: DefId, self_ty: Ty, targs: TyList) -> Option<Chosen> {
-        let types = self.run.pool.types();
-        let items = types.list_items(targs);
-        let args = &items[..self.trait_arity(trait_).min(items.len())];
-        if std::iter::once(&self_ty)
-            .chain(args)
-            .any(|&t| self.is_open(t))
-        {
-            return None;
-        }
-        let tref = TraitRef {
-            trait_,
-            self_ty,
-            args: types.list(args),
-        };
-        let (universe, global) = self.solving();
-        let mut cx = SolveCx {
-            pool: types,
-            env: &ParamEnv::default(),
-            universe,
-            impls: self.impls,
-            decls: self,
-            body_memo: &mut BodyMemo::default(),
-            global,
-        };
-        match TableSolver.select(&mut cx, ConcreteTraitRef(tref)).ok()? {
-            Selection::Impl { impl_row, .. } => Some(Chosen::Impl(
-                self.impls.table(impl_row.module)?.def[impl_row.row as usize],
-            )),
-            Selection::Builtin(b) => Some(Chosen::Builtin(1 + b as u32)),
-        }
-    }
-}
-
-impl Env<'_> {
     /// Instance `(def, args)` as collection keys it ([`Node`]).
     pub(super) fn node(&self, def: DefId, args: TyList) -> Node {
         (def, hd_mono::rowless(&self.run.pool, self, def, args))
-    }
-
-    fn supplied_walk_node(&self, callee: &Callee) -> Option<Node> {
-        let Callee::TraitMethod { method, .. } = *callee else {
-            return None;
-        };
-        let names = self.run.names();
-        if names.paths.segment(hd_base::PathId::from_raw(method.raw())) != "walk" {
-            return None;
-        }
-        self.supplied_builtin_node(callee)
-    }
-
-    fn supplied_builtin_node(&self, callee: &Callee) -> Option<Node> {
-        let Callee::TraitMethod {
-            trait_,
-            method,
-            self_ty,
-            targs,
-            choice: (ChoiceKind::Builtin | ChoiceKind::Bound, _),
-        } = *callee
-        else {
-            return None;
-        };
-        if trait_ != self.run.known.structure || self.is_open(self_ty) {
-            return None;
-        }
-        let types = self.run.pool.types();
-        let (universe, global) = self.solving();
-        let mut cx = SolveCx {
-            pool: types,
-            env: &ParamEnv::default(),
-            universe,
-            impls: self.impls,
-            decls: self,
-            body_memo: &mut BodyMemo::default(),
-            global,
-        };
-        let tref = TraitRef {
-            trait_,
-            self_ty,
-            args: TyList::EMPTY,
-        };
-        if !matches!(
-            TableSolver.select(&mut cx, ConcreteTraitRef(tref)).ok()?,
-            Selection::Builtin(_)
-        ) {
-            return None;
-        }
-        let args = self
-            .run
-            .pool
-            .list(&[&[self_ty], self.run.pool.list_items(targs)].concat());
-        Some(self.node(method, args))
     }
 
     pub(super) fn supplied_walk_family(
@@ -1325,15 +656,7 @@ impl Env<'_> {
         {
             return None;
         }
-        let items = self.run.pool.list_items(args);
-        let &target = items.first()?;
-        self.supplied_walk_node(&Callee::TraitMethod {
-            trait_: self.run.known.structure,
-            method: def,
-            self_ty: target,
-            targs: self.run.pool.list(&items[1..]),
-            choice: (ChoiceKind::Builtin, 0),
-        })?;
+        let &target = self.run.pool.list_items(args).first()?;
         let family = self.raw_supplied_family(def, target).ok()??;
         (family.bodies.first()?.item == def).then_some(family)
     }
@@ -1364,8 +687,8 @@ impl Env<'_> {
         node: Node,
     ) -> Option<(std::sync::Arc<super::SuppliedFamily>, usize)> {
         if !matches!(
-            hd_structure::generated_body(&self.run.names(), node.0),
-            Some(hd_structure::GeneratedBody::Handle(_))
+            self.generated_body(node.0),
+            Some(GeneratedBody::Handle | GeneratedBody::Directory)
         ) {
             return None;
         }
@@ -1711,16 +1034,23 @@ impl Env<'_> {
             let declared = self.param_ty(signature, usize::from(parameter));
             let ty = hd_mono::subst(&self.run.pool, self, item, args, declared);
             let ret = hd_mono::subst(&self.run.pool, self, item, args, self.low(signature.ret));
-            (self.counted(ret)
-                && self.copies(ret) == Tri::Yes
-                && self.holds_drop(ret) == Tri::No
-                && self.counted(ty)
-                && self.copies(ty) == Tri::Yes
-                && self.holds_drop(ty) == Tri::No)
+            [ret, ty]
+                .into_iter()
+                .all(|t| self.shared_value(t))
                 .then_some(parameter)
         });
         thread_facts(run, |f| f.return_layouts.insert(node, answer));
         answer
+    }
+
+    /// Whether a value of `t` holds a count, copies, and drops nothing of
+    /// its own: a return can lend one.
+    fn shared_value(&self, t: Ty) -> bool {
+        // A generic body's open type may count, or drop, in an instance.
+        !self.is_open(t)
+            && self.layout_facts(t).0
+            && self.copies(t) == Tri::Yes
+            && !self.holds_drop_value(t)
     }
 
     pub(super) fn lent_mask(&self, node: Node) -> u64 {
@@ -1849,7 +1179,7 @@ struct ThreadFacts {
     types: HashMap<Ty, TypeFacts>,
     /// `Run::drop_types` ([`Env::holds_drop_value`]).
     drops: HashMap<Ty, bool>,
-    /// `Run::copy_types` (`OwnCx::copies`).
+    /// `Run::copy_types` (`Env::copies`).
     copies: HashMap<Ty, Tri>,
     /// `Run::own_return_layouts` ([`Env::return_loan_layout`]).
     return_layouts: HashMap<Node, Option<u8>>,
@@ -1945,7 +1275,6 @@ impl hd_types::lookup::UnitContext for Run<'_> {
                 .collect()
         });
         Box::new(built.iter().filter_map(move |&u| {
-            hd_types::work::view_slots(1);
             let table = self.unit_impls(hd_base::UnitId::from_raw(u))?;
             table
                 .table
@@ -2139,7 +1468,7 @@ impl Run<'_> {
     /// - **Left out**: a release build, whose passes read the callees'
     ///   summaries; a build whose root package is std, whose std is not
     ///   the toolchain's and may hold test impls; an entry root
-    ///   (`OwnCx::entry_root`, the program's `main` or test cases). std is
+    ///   (`Env::entry_root`, the program's `main` or test cases). std is
     ///   never a fetched package (`Run::fetched`) or a host package.
     pub(super) fn owned_std_key(&self, def: DefId, b: &LazyBody) -> Option<Hash128> {
         if self.summarizes() {
@@ -2179,7 +1508,7 @@ impl Run<'_> {
     /// query's recorded reads). Keyed:
     /// - the settings in [`Run::owned_std_key`]'s key, and the root
     ///   package's key and settings ([`Run::hash_run_settings`]);
-    /// - whether the body is an entry root (`OwnCx::entry_root`) and its
+    /// - whether the body is an entry root (`Env::entry_root`) and its
     ///   package fetched (`module.dbg.own-code`), and its TIR hash.
     ///
     /// Left out, as for std: a release build, whose passes read the
@@ -2408,17 +1737,14 @@ impl Run<'_> {
         Some(k.finish())
     }
 
-    /// The owned form an `owned` entry's sections hold, while the bodies
-    /// it read are unchanged.
-    fn owned_from(
+    /// `Some` while what an owned form was made from is as its entry says:
+    /// each body read by its TIR hash, each declaration by its deep hash,
+    /// and each body's declarations by their digest.
+    fn reads_unchanged(
         &self,
         p: &ProgramTables,
-        sections: &[super::CacheSection],
-        args: TyList,
-    ) -> Option<Stored> {
-        let [hash, wire, reads, decls, bodies, facts] = sections else {
-            return None;
-        };
+        [reads, decls, bodies]: [&super::CacheSection; 3],
+    ) -> Option<()> {
         for (path, then) in hash_rows(reads)? {
             if p.bodies.all.get(&path)?.tir_hash()? != then {
                 return None;
@@ -2433,6 +1759,23 @@ impl Run<'_> {
                 return None;
             }
         }
+        Some(())
+    }
+
+    /// The owned form an `owned` entry's sections hold, while the bodies
+    /// it read are unchanged.
+    fn owned_from(
+        &self,
+        p: &ProgramTables,
+        key: Hash128,
+        sections: &[super::CacheSection],
+        args: TyList,
+    ) -> Option<Stored> {
+        let [hash, wire, reads, decls, bodies, facts] = sections else {
+            return None;
+        };
+        let made = [&**hash, &**reads, &**decls, &**bodies];
+        self.reads_unchanged(p, [reads, decls, bodies])?;
         let hash = Hash128(u128::from_le_bytes((**hash).try_into().ok()?));
         let (body, names) = hd_tir::wire::read_body_knowing(
             wire,
@@ -2448,7 +1791,42 @@ impl Run<'_> {
             hash,
             named: named(wire, &names, args),
             callees: self.read_facts(facts)?.callees,
+            scans: self.stored_scans(key, made),
         })
+    }
+
+    /// The bodies `reads` that a step over item `def`'s body read, other
+    /// than std's, which the toolchain hash covers, and `def`'s own, as
+    /// rows of a path hash and a TIR hash. `reads` is left sorted, each once.
+    fn read_rows(&self, p: &ProgramTables, def: DefId, reads: &mut Vec<DefId>) -> Vec<u8> {
+        let std = self.table.packages.len() - 1;
+        reads.sort_stable_by_key(|d| d.raw());
+        reads.dedup();
+        let mut rows = Vec::with_capacity(reads.len() * 32);
+        let mut sorted = Vec::with_capacity(reads.len());
+        for &read in &*reads {
+            // A bodyless callee is a declaration, among the decls below.
+            let Some(lazy) = self.lazy_body(p, read) else {
+                continue;
+            };
+            let wire = lazy.wire.as_ref();
+            if read == def
+                || wire.is_some_and(|(m, ..)| usize::from(self.table.modules[*m].package) == std)
+            {
+                continue;
+            }
+            // A body built in this run has no bytes, and no later build
+            // finds its zero hash.
+            let then = lazy.tir_hash().unwrap_or_default();
+            sorted.push((self.paths.hash(hd_base::PathId::from_raw(read.raw())), then));
+        }
+        // Path order, so equal reads give equal bytes in any run.
+        sorted.sort_stable_by_key(|&(path, _)| path.0);
+        for (path, then) in sorted {
+            rows.extend_from_slice(&path.0.to_le_bytes());
+            rows.extend_from_slice(&then.0.to_le_bytes());
+        }
+        rows
     }
 
     /// Stores node `n`'s owned form under `key`, with the bodies its
@@ -2471,34 +1849,7 @@ impl Run<'_> {
             mut reads,
             callees,
         } = store;
-        let def = n.0;
-        let std = self.table.packages.len() - 1;
-        reads.sort_stable_by_key(|d| d.raw());
-        reads.dedup();
-        let mut rows = Vec::with_capacity(reads.len() * 32);
-        let mut sorted = Vec::with_capacity(reads.len());
-        for &read in &reads {
-            // A bodyless callee is a declaration, among the decls below.
-            let Some(lazy) = self.lazy_body(p, read) else {
-                continue;
-            };
-            let wire = lazy.wire.as_ref();
-            if read == def
-                || wire.is_some_and(|(m, ..)| usize::from(self.table.modules[*m].package) == std)
-            {
-                continue;
-            }
-            // A body built in this run has no bytes, and no later build
-            // finds its zero hash.
-            let then = lazy.tir_hash().unwrap_or_default();
-            sorted.push((self.paths.hash(hd_base::PathId::from_raw(read.raw())), then));
-        }
-        // Path order, so equal reads give equal bytes in any run.
-        sorted.sort_stable_by_key(|&(path, _)| path.0);
-        for (path, then) in sorted {
-            rows.extend_from_slice(&path.0.to_le_bytes());
-            rows.extend_from_slice(&then.0.to_le_bytes());
-        }
+        let rows = self.read_rows(p, n.0, &mut reads);
         // Ruled out: a refusal. The wire form maps every tag the passes
         // write, and `every_std_body_owned_form_round_trips` encodes each
         // std body's owned form.
@@ -2517,11 +1868,11 @@ impl Run<'_> {
             callees,
             equation: None,
         })?;
-        self.put(
-            hd_cache::EntryKind::Owned,
-            key,
-            &[&hash.0.to_le_bytes(), &wire, &rows, &decls, &bodies, &facts],
-        );
+        let hash = hash.0.to_le_bytes();
+        let sections: [&[u8]; 6] = [&hash, &wire, &rows, &decls, &bodies, &facts];
+        self.put(hd_cache::EntryKind::Owned, key, &sections);
+        let scans = Self::scans_at(key, [&hash, &rows, &decls, &bodies]);
+        lock(&p.scans).insert(n, scans.into());
         Some(named(&wire, &names, n.1))
     }
 
@@ -2647,7 +1998,7 @@ impl Run<'_> {
         Some(OwnedProbe {
             key: Some(key),
             hit: Some(sections.is_some()),
-            stored: sections.and_then(|s| self.owned_from(env.p, &s, n.1)),
+            stored: sections.and_then(|s| self.owned_from(env.p, key, &s, n.1)),
         })
     }
 
@@ -2951,27 +2302,14 @@ impl Run<'_> {
     /// for collection, an item's own in its lazy body.
     fn take_stored(&self, p: &ProgramTables, n: Node, stored: Stored) {
         let Stored {
-            body, hash, named, ..
+            body,
+            hash,
+            named,
+            scans,
+            ..
         } = stored;
-        #[cfg(feature = "testing")]
-        let armed = test_hooks::verify_stored(self, p, &body);
-        #[cfg(not(feature = "testing"))]
-        let armed = false;
-        // A verifying build holds a stored body to the verifier its cold
-        // build passed, so a store or wire fault fails it as a cold one
-        // would (#2861); `Collect` fails with the first finding.
-        let verify = self.verifies_cache_hits() || (self.verifies_own() && !self.is_std_def(n.0));
-        if armed || verify {
-            let found = match self.with_env(p, |env| env.verify_elaborated(&body)) {
-                Ok(found) => found,
-                Err(e) => Some(e.what),
-            };
-            if let Some(found) = found {
-                let path = self.names().path(body.item);
-                lock(&p.bodies.own_error).get_or_insert(format!("`{path}`: {found}"));
-            }
-            lock(&self.counters).stored_verified += 1;
-        }
+        lock(&p.scans).insert(n, scans.into());
+        self.verify_taken(p, &body);
         if n.1 != TyList::EMPTY {
             let body = std::sync::Arc::new(body);
             keep_wire(p, &body, Some(&body), named);
@@ -2982,6 +2320,32 @@ impl Run<'_> {
         {
             keep_wire(p, body, None, named);
         }
+    }
+
+    /// Verifies `body`, taken from the store, in a build that verifies one:
+    /// `Collect` fails with what the verifier finds first.
+    fn verify_taken(&self, p: &ProgramTables, body: &Body) {
+        #[cfg(feature = "testing")]
+        let armed = test_hooks::verify_stored(self, p, body);
+        #[cfg(not(feature = "testing"))]
+        let armed = false;
+        // A verifying build holds a stored body to the verifier its cold
+        // build passed, so a store or wire fault fails it as a cold one
+        // would (#2861).
+        let verifies =
+            self.verifies_cache_hits() || (self.verifies_own() && !self.is_std_def(body.item));
+        if !armed && !verifies {
+            return;
+        }
+        let found = match self.with_env(p, |env| env.verify_elaborated(body)) {
+            Ok(found) => found,
+            Err(e) => Some(e.what),
+        };
+        if let Some(found) = found {
+            let path = self.names().path(body.item);
+            lock(&p.bodies.own_error).get_or_insert(format!("`{path}`: {found}"));
+        }
+        lock(&self.counters).stored_verified += 1;
     }
 
     /// Owns component `c` of [`Run::owned_bottom_up`] on this thread: a
@@ -3123,6 +2487,7 @@ pub(super) struct Stored {
     /// Those its inlined body calls ([`walk::Facts`]), which the walk probes
     /// next.
     callees: Vec<Node>,
+    scans: scans::Scans,
 }
 
 /// Where a dev build stores an owned form: its key, the bodies its inlining
@@ -3232,15 +2597,6 @@ fn deep(pool: &InternPool, depths: &mut HashMap<Ty, u32>, n: Node) -> bool {
 
 #[cfg(feature = "testing")]
 pub(crate) mod test_hooks;
-
-impl Env<'_> {
-    pub(super) fn facts_factory(&self, def: DefId) -> bool {
-        matches!(
-            hd_structure::generated_body(&self.run.names(), def),
-            Some(hd_structure::GeneratedBody::Facts)
-        )
-    }
-}
 
 #[cfg(test)]
 mod room_bytes_tests {

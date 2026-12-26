@@ -1,6 +1,5 @@
 ## Which locals hold a value that a `using` statement disposes
-## (`cli.lint.unbound-disposable.registered`): a port of
-## `crates/hd_check/src/moves/cleanup.rs`.
+## (`cli.lint.unbound-disposable.registered`).
 ##
 ## A value goes on whole through a store into a local and a read of all of
 ## it, a conversion, the last value of a block to the instruction that runs the

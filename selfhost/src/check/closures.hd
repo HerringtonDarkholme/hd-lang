@@ -1,7 +1,4 @@
-## Closures, the values of function types, and their calls: a port of
-## `closure_body` and its callers (`crates/hd_check/src/expr.rs`) and of
-## `call_value_form`, `fn_bound_want`, `bounded_closure` and `closure_type`
-## (`call.rs`).
+## Closures, the values of function types, and their calls.
 ##
 ## A closure is a sub-body: a local declared before it that it reads or
 ## writes is a capture of each open sub-body it crosses ([`note_use`]). Only
@@ -92,6 +89,7 @@ use pkg.tir.tag.{
 }
 use pkg.tir.topo.view
 use pkg.types.canon.TraitRef
+use pkg.types.few.Few
 use pkg.types.intern.NONE
 use pkg.types.pool.{
     Pool,
@@ -168,9 +166,6 @@ let NOT_SEEN: u8 = 2
 pub struct FnWant:
     pub ty: u32
     pub read_only: bool
-    ## A closure written for the parameter may capture local references for
-    ## the call (`ref.generic.outlives.argument`).
-    pub scoped: bool
 
 ## The type that a constructor builds: its declaration, with its parameters, and
 ## the arguments they have.
@@ -179,9 +174,9 @@ pub struct Built:
     pub generics: List[Generic]
     pub args: List[u32]
 
-## Notes a use of local `l`, whose flags `flags` say how: it is captured
-## into each open closure it crosses, and a write there is a write of a
-## capture (`Ck::note_read`, `Ck::note_write`). Returns the flags to add.
+## Notes a use of local `l`, whose flags `flags` say how: it is captured into
+## each open closure it crosses, and a write there is a write of a capture.
+## Returns the flags to add.
 pub fn note_use(ck: &mut Ck, l: u32, flags: u16) -> u16:
     if flags & (L_READ | L_MUTATED | L_CAPTURED_ASSIGNED) == 0:
         return flags
@@ -201,7 +196,7 @@ pub fn note_use(ck: &mut Ck, l: u32, flags: u16) -> u16:
 
 ## Notes a store through the reference `r`: where it reads a local `&mut`
 ## reference, each open closure that captures the local changes a capture
-## (`Ck::note_ref_write`, `fn.trait.read-only.through`).
+## (`fn.trait.read-only.through`).
 pub fn note_store_through(ck: &mut Ck, r: u32) -> void:
     let v = r
     while !is_const(v) && ck.b.body.tags[usize(v)] == COERCE:
@@ -219,8 +214,8 @@ pub fn note_store_through(ck: &mut Ck, r: u32) -> void:
         if l < ck.subs[k].base:
             ck.subs[k].writes = .Some(ck.subs[k].writes.unwrap_or(l))
 
-## The closure expression at `n` (`Ck::closure`). It has a type of its own
-## unless a function type is expected (`fn.closure.own-type`).
+## The closure expression at `n`. It has a type of its own unless a function
+## type is expected (`fn.closure.own-type`).
 pub fn closure(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
     let (r, sig) = closure_value(ck, n, want, &parts_of(ck, n, NONE)?)?._0
     typed(ck, r, sig, want)
@@ -257,9 +252,9 @@ fn parts_of(ck: &Ck, n: usize, name: u32) -> Result[Parts, Declined]:
     if ck.src.kind(n) == BLOCK:
         return .Ok(Parts { name, body: n })
     let .Some(body) = ck.src.child(n, BLOCK) else:
-        return .Err("closure form")
+        return .Err("ruled out: closure form (the parser builds no other)")
     let ret: usize? = .None
-    for c in ck.src.children(n):
+    for c in ck.src.each(n):
         if is_type(ck.src.kind(c)) && ck.src.kind(c) != REQUIREMENT_ROW:
             ret = .Some(c)
     .Ok(
@@ -275,7 +270,7 @@ fn parts_of(ck: &Ck, n: usize, name: u32) -> Result[Parts, Declined]:
     )
 
 ## The closure with the type of its signature, and the local of the name it is
-## bound to (`Ck::closure_with`).
+## bound to.
 pub fn closure_value(
     ck: &mut Ck,
     n: usize,
@@ -315,13 +310,13 @@ pub fn closure_value(
     let slots: usize = 0
     records := ck.src.kind(n) == CLOSURE_EXPR && p.upto.is_none() && p.generic.is_none()
     around_params := ck.scopes.len() - 1
-    ck.scopes.push({})
+    ck.scopes.push(Few::new())
     match p.params:
         .Some(list) =>
             let at: usize = 0
-            for c in ck.src.children(list):
+            for c in ck.src.each(list):
                 if ck.src.kind(c) != PARAMETER:
-                    return .Err("closure parameter form")
+                    return .Err("ruled out: closure parameter form (the parser builds no other)")
                 seen := match p.upto:
                     .Some(k) =>
                         if at < k: SEEN_LENT else: NOT_SEEN
@@ -381,7 +376,7 @@ pub fn closure_value(
         # is what the body joins to.
         t := signature(ck, &types, (declared, written), suspends, rest, &wanted, n)?
         own = ck.b.local(t, p.name, if p.fixed: L_ASSIGNED | L_SHORT else: L_ASSIGNED, ck.syn(n))
-        ck.scopes[around_params][p.name] = own
+        ck.scopes[around_params].set(p.name, own)
     # A row that it does not write is found where its body ends.
     let callee = NONE
     let in_scope = EMPTY_LIST
@@ -449,9 +444,9 @@ pub fn closure_value(
     ck.ret = outer
     _ := ck.suspends.pop()
     let .Some(frame) = ck.rows.pop() else:
-        return .Err("closure form")
+        return .Err("ruled out: closure form (the parser builds no other)")
     let .Some(sub) = ck.subs.pop() else:
-        return .Err("closure form")
+        return .Err("ruled out: closure form (the parser builds no other)")
     if own != NONE:
         _ := ck.owns.remove(&own)
     let given = written
@@ -471,9 +466,9 @@ pub fn closure_value(
     sig := signature(ck, &types, (result, given), suspends, rest, &wanted, n)?
     if recurs && !circular:
         # What its body read of its type is its type but for the row.
-        read := ck.zonk(ck.b.body.local_ty[usize(own)])?
-        if with_row(ck, read, given) != ck.zonk(sig)?:
-            return .Err("recursive closure whose type its body changed")
+        read := ck.normal(ck.infer.resolve(&mut ck.names.pool, ck.b.body.local_ty[usize(own)]))
+        if with_row(ck, read, given) != ck.normal(ck.infer.resolve(&mut ck.names.pool, sig)):
+            return .Err("ruled out: recursive closure whose type its body changed (checked before)")
     if captured:
         # The name is a shared cell made before the closure, and set after
         # it (`fn.local.capture-rules`).
@@ -553,7 +548,7 @@ fn calls_itself(ck: &mut Ck, sub: &OpenSub, recurs: bool, n: usize) -> Result[bo
     if !sub.looped:
         return .Ok(false)
     let .Some(name) = ck.src.name(n) else:
-        return .Err("closure form")
+        return .Err("ruled out: closure form (the parser builds no other)")
     ck.m.reports.error(
         "recursive-function-needs-result-type",
         ck.src.token_span(name),
@@ -601,6 +596,15 @@ fn vararg_type(ck: &mut Ck, t0: u32) -> bool:
             ck.m.bounds.bounded(t, ck.names.known.tuple)
         _ => false
 
+# `fn.closure.needs-annotation`
+let UNANNOTATED: string = "a closure parameter needs a type annotation here"
+
+## Reports the parameter `p` of a local function that is a `self`, which has
+## no type there and no name.
+pub fn no_receiver(ck: &mut Ck, p: usize) -> Declined:
+    report(ck, "closure-parameter-needs-annotation", p, UNANNOTATED)
+    REPORTED
+
 # Declares the parameter `p`, and gives what its type writes at each
 # reference slot where that is a lifetime. `how` is whether the body sees it,
 # and whether its type may write one, as only a closure expression's may.
@@ -616,11 +620,11 @@ fn parameter(
     let (formals, spoilt) = expected
     let t = NONE
     let mut written: List[u16] = []
-    for c in ck.src.children(p):
+    for c in ck.src.each(p):
         if ck.src.kind(c) == DEFAULT_VALUE && t != NONE:
             continue
         if !is_type(ck.src.kind(c)) || t != NONE:
-            return .Err("closure parameter form")
+            return .Err("ruled out: closure parameter form (the parser builds no other)")
         # That of an `impl` parameter is lowered with its bounds.
         own := ck.anonymous.get(&c).copied()
         lifetime := ck.src.tokens(c).iter().any(fn(x): ck.src.tkind(*(*x)) == LIFETIME)
@@ -644,31 +648,30 @@ fn parameter(
         _ := ck.carry(t)?
     if t == NONE:
         if locals.len() >= formals.len():
-            # `fn.closure.needs-annotation`, unless an error took the type.
+            # None is expected, unless an error took the type.
             if !spoilt:
-                says := "a closure parameter needs a type annotation here"
-                report(ck, "closure-parameter-needs-annotation", p, says)
+                report(ck, "closure-parameter-needs-annotation", p, UNANNOTATED)
             t = POISON
         else:
             t = formals[locals.len()]
     let .Some(at) = ck.src.name(p) else:
-        return .Err("closure parameter form")
+        return .Err(no_receiver(ck, p))
     name := ck.sym(at)
     if ck.src.direct_token(p, ELLIPSIS).is_some() && !vararg_type(ck, t):
         says := "a vararg's type must be a `List`, a tuple type, or a type parameter bounded by `Tuple`"
         report(ck, "type-mismatch", p, says)
     if seen == NOT_SEEN:
         hidden := ck.b.local(t, name, L_NOT_YET, ck.syn(p))
-        ck.scopes[ck.scopes.len() - 1][name] = hidden
+        ck.scopes[ck.scopes.len() - 1].set(name, hidden)
         return .Ok(written)
     check_bindable(ck, name, p)
     check_unbound(ck, name, p, "names an earlier parameter")
     lent := seen == SEEN_LENT && !ck.carry(t)?
     l := ck.b.local(t, name, if lent: L_PARAM | L_VIEW else: L_PARAM, ck.syn(p))
-    ck.scopes[ck.scopes.len() - 1][name] = l
+    ck.scopes[ck.scopes.len() - 1].set(name, l)
     if ck.src.direct_token(p, KW_MUT).is_some():
         _ := ck.writable.insert(l)
-        note_param(ck, l, p)
+    note_param(ck, l, p)
     locals.push(l)
     types.push(t)
     .Ok(written)
@@ -681,8 +684,7 @@ struct Wanted:
     deps: u32
     lends: bool
 
-# The expected type's dependency map when it lines up, else the elided one
-# (`Ck::closure_deps`).
+# The expected type's dependency map when it lines up, else the elided one.
 fn dependency_map(
     ck: &mut Ck,
     types: &List[u32],
@@ -722,8 +724,7 @@ fn dependency_map(
         _ => pass
     .Ok(deps)
 
-# The own type of the closure literal `r` of signature `sig`
-# (`Ck::closure_type`).
+# The own type of the closure literal `r` of signature `sig`.
 fn own_type(ck: &mut Ck, r: u32, sig: u32) -> u32:
     i := usize(r)
     if is_const(r) || ck.b.body.tags[i] != CLOSURE:
@@ -744,9 +745,9 @@ fn own_type(ck: &mut Ck, r: u32, sig: u32) -> u32:
     ck.b.body.ty[i] = own
     own
 
-# The type parameters in scope as arguments, an implementation's first
-# (`Ck::closure_args`). A default's body is an item of its own, with none: its
-# parameters are those of the declaration that writes it.
+# The type parameters in scope as arguments, an implementation's first. A
+# default's body is an item of its own, with none: its parameters are those of
+# the declaration that writes it.
 fn own_args(ck: &mut Ck) -> u32:
     owner := ck.env
     let mut out: List[u32] = []
@@ -813,8 +814,15 @@ pub fn wanted(
         &sig.generics[usize(index)].bound_lifetimes,
     )? else:
         return if literal: blanket_fn(ck, &sig.generics[usize(index)].bounds) else: .Ok(.None)
-    scoped := scoped_generic(&*ck.names, sig, owner, index)
-    .Ok(.Some(FnWant { ty: ck.instance(c, f.ty, vars), read_only: f.read_only, scoped }))
+    .Ok(.Some(FnWant { ty: ck.instance(c, f.ty, vars), read_only: f.read_only }))
+
+## Whether a closure written for the parameter of the type `t` of the callee
+## `c` may capture local references: one of a bare type parameter, whatever
+## bounds it (`ref.generic.outlives.argument`).
+pub fn may_borrow(ck: &Ck, c: &Member, sig: &FnSig, t: u32) -> bool:
+    match ck.names.pool.get(t):
+        .Param(owner, index) if owner == c.def => scoped_generic(&*ck.names, sig, owner, index)
+        _ => false
 
 ## The function type that the bound of the bare parameter `t` of the type `of`
 ## gives what one of its constructors holds; `.None` for any other type.
@@ -827,7 +835,7 @@ pub fn held(ck: &mut Ck, of: &Built, t: u32) -> Result[FnWant?, Declined]:
     let .Some((f, _)) = bound_fn(ck, &g.bounds, &g.bound_lifetimes)? else:
         return .Ok(.None)
     ty := ck.normal(ck.names.pool.subst_owner(f.ty, of.def, &of.args))
-    .Ok(.Some(FnWant { ty, read_only: f.read_only, scoped: false }))
+    .Ok(.Some(FnWant { ty, read_only: f.read_only }))
 
 ## The value `v` at `e` for a part whose bound is `takes`, or an error's where
 ## the bound is `Fn` and the value may change a capture.
@@ -855,14 +863,16 @@ fn blanket_fn(ck: &mut Ck, bounds: &List[u32]) -> Result[FnWant?, Declined]:
         if trait_ == ck.names.known.copy:
             continue
         ck.assume()
-        heads := ck.m.bounds.heads(TraitRef { trait_, self_ty: probe, args }).unwrap_or([])
+        heads := ck.m.bounds.heads(TraitRef { trait_, self_ty: probe, args }).unwrap_or(box([]))
         let found: FnWant? = .None
         let mut several = false
-        for h in heads:
+        for h in &*heads:
             match ck.names.pool.get(h.self_ty):
                 .Param(owner, index) if owner == h.def =>
                     let .Some(item) = ck.m.u.item(owner) else:
-                        return .Err("implementation of a trait")
+                        return .Err(
+                            "ruled out: implementation of a trait (name resolution gives each one it names)",
+                        )
                     g := &item.generics[usize(index)]
                     for (w, _) in bound_fn(ck, &g.bounds, &g.bound_lifetimes)?:
                         several = several || found.is_some()
@@ -911,15 +921,15 @@ fn bound_fn(
         return .Ok(.None)
     parts := ck.names.pool.list_items(args)
     if parts.len() != 3:
-        return .Err("function bound")
+        return .Err("ruled out: function bound (std declares it)")
     let .Row(row) = ck.names.pool.get(parts[2]) else:
-        return .Err("function bound")
+        return .Err("ruled out: function bound (std declares it)")
     deps := ck.names.pool.fn_deps_written(&[parts[0]], parts[1], &written)
     inputs := ck.names.pool.list(&[parts[0]])
     ty := ck.names.pool.intern_ty(&.Fn(inputs, parts[1], row, false, TUPLE, deps))
     n := ck.names.pool.ref_slots(parts[0])
     at := if n <= written.len(): written.slice(0, n) else: []
-    .Ok(.Some((FnWant { ty: normal(ck, ty), read_only, scoped: false }, at)))
+    .Ok(.Some((FnWant { ty: normal(ck, ty), read_only }, at)))
 
 # `ty` with the parameters of an input tuple that is known.
 fn normal(ck: &mut Ck, ty: u32) -> u32:
@@ -934,8 +944,8 @@ fn normal(ck: &mut Ck, ty: u32) -> u32:
         _ => ty
 
 ## The argument `v`, a closure literal or a function value, for a parameter
-## whose bound gives `f` (`Ck::bounded_closure`). `open` when nothing has
-## solved the parameter: a literal then solves it with its own type.
+## whose bound gives `f`. `open` when nothing has solved the parameter: a
+## literal then solves it with its own type.
 pub fn bounded(
     ck: &mut Ck,
     v: Value,
@@ -968,8 +978,8 @@ pub fn bounded(
                 gives := ck.infer.resolve(pool, got)
                 takes := ck.infer.resolve(pool, result)
                 if pool.ref_slots(gives) != 0 && pool.ref_slots(takes) == 0:
-                    if ck.infer.unify(pool, takes, gives).is_some():
-                        return .Err("type-mismatch: closure result")
+                    # Where they differ, the value below has the error.
+                    _ := ck.infer.unify(pool, takes, gives)
                     want = ck.infer.resolve(&mut ck.names.pool, want)
             _ => pass
     out := ck.coerce(r, t, want, e)?
@@ -979,9 +989,9 @@ pub fn bounded(
     .Ok((out, want))
 
 # The spread `e` of the tuple `input` that a function takes as its inputs,
-# whose arity may be open (`Ck::tuple_inputs_args`).
+# whose arity may be open.
 fn spread_inputs(ck: &mut Ck, whole: usize, input: u32) -> Result[List[u32], Declined]:
-    e := ck.parts(whole)[0]
+    e := ck.part(whole, 0)
     let (r, t0) = ck.expr(e, .None)?
     t := ck.infer.resolve(&mut ck.names.pool, t0)
     # `expr.call.spread.unknown`
@@ -994,7 +1004,7 @@ fn spread_inputs(ck: &mut Ck, whole: usize, input: u32) -> Result[List[u32], Dec
     match ck.names.pool.product_parts(solved):
         .Some((elems, rest)) if rest == NONE =>
             .Ok([for k in 0..elems.len() => ck.b.field(v, u32(k), READ_USE, elems[k], ck.syn(e))])
-        .Some(_) => .Err("spread of a rest tuple")
+        .Some(_) => .Err("ruled out: spread of a rest tuple (checked before)")
         .None => .Ok([v])
 
 # Whether the function value `v`, given at `e` where an `Fn` bound is, may
@@ -1028,7 +1038,7 @@ fn changes(ck: &mut Ck, v: Value, e: usize) -> bool:
     report(ck, "unsatisfied-trait-bound", e, says)
     true
 
-## A call of the function value `f` (`Ck::call_value_form`).
+## A call of the function value `f`.
 pub fn call_value(ck: &mut Ck, f0: Value, args: &List[usize], n: usize) -> Result[Value, Declined]:
     call_with(ck, f0, .None, args, n)
 
@@ -1080,7 +1090,7 @@ pub fn call_with(
         # The lifetimes of the function that made it are not the body's own.
         .Opaque(_, _, _, _, exposed) => bound = bound_fn(ck, &[exposed], &[])?
         _ => pass
-    # What its `Fn` or `FnMut` bound exposes (`Ck::fn_bound_type`).
+    # What its `Fn` or `FnMut` bound exposes.
     match &bound:
         .Some((found, at)) =>
             if !found.read_only:
@@ -1110,7 +1120,7 @@ pub fn call_with(
             says := "${shown(ck, sig)} takes its inputs `${shown(ck, formals[0])}` as one spread, as in `f(args...)`: their arity is not known here"
             report(ck, "type-mismatch", n, says)
             for a in args:
-                e := if ck.src.kind(*a) == SPREAD_EXPR: ck.parts(*a)[0] else: *a
+                e := if ck.src.kind(*a) == SPREAD_EXPR: ck.part(*a, 0) else: *a
                 _ := ck.expr(e, if ck.src.kind(e) == BLOCK: .Some(POISON) else: .None)?
             return .Ok(error_value(ck, n))
         refs = spread_inputs(ck, args[0], formals[0])?
@@ -1136,8 +1146,7 @@ pub fn call_with(
         .Fn(_, _, now, _, _, _) => check_row(ck, now, n)?
         _ => check_row(ck, row, n)?
     let callee = f
-    # A value that does not copy is read where it is called
-    # (`Ck::late_callee`).
+    # A value that does not copy is read where it is called.
     if held && !is_const(f) && ck.b.body.tags[usize(f)] == READ && usize(f) + 1 != ck.b.body.len():
         whole := ck.infer.resolve(&mut ck.names.pool, t)
         if !ck.carry(whole)?:
@@ -1161,7 +1170,7 @@ pub fn call_with(
 
 ## The type `fn(A) -> Suspend[T] $ R` of the suspending function type `got`,
 ## `fn!(A) -> T $ R`, where `want` is an ordinary function type
-## (`fn.type.suspend.weaken`, `Ck::suspend_ctor`).
+## (`fn.type.suspend.weaken`).
 pub fn lowered(ck: &mut Ck, got: u32, want: u32) -> u32?:
     match (ck.shape(got), ck.shape(want)):
         (.Fn(params, result, row, true, inputs, deps), .Fn(_, _, _, false, _, _)) =>
@@ -1170,8 +1179,7 @@ pub fn lowered(ck: &mut Ck, got: u32, want: u32) -> u32?:
         _ => .None
 
 ## The function value `v`, whose type `got` has met `want`, as a value of
-## `want` (`Ck::coerce`): a row it does not need widens its own
-## (`req.row.subsume`).
+## `want`: a row it does not need widens its own (`req.row.subsume`).
 pub fn fitted(ck: &mut Ck, v: u32, got: u32, want: u32, n: usize) -> Result[u32, Declined]:
     let g = ck.infer.resolve(&mut ck.names.pool, got)
     let w = ck.infer.resolve(&mut ck.names.pool, want)
@@ -1192,7 +1200,7 @@ pub fn fitted(ck: &mut Ck, v: u32, got: u32, want: u32, n: usize) -> Result[u32,
 
 ## Whether the map `got` of a function value is at least as general as `want`:
 ## each result may borrow from a subset of the inputs that the expected result
-## may (`Ck::fn_deps_fit`).
+## may.
 pub fn deps_fit(pool: &Pool, got: u32, want: u32) -> bool:
     if got == want:
         return true
@@ -1222,11 +1230,10 @@ pub fn deps_fit(pool: &Pool, got: u32, want: u32) -> bool:
             return false
     true
 
-## The adapter of each widened function row, once the body's types are
-## solved: where a key of the value's row comes from another key, as a
-## supertrait's from its subtrait's, the conversion names each key and what
-## supplies it (`Ck::finalize_row_adaptations`). Cost: one pass over the
-## instructions, and each pair of rows once.
+## The adapter of each widened function row, once the body's types are solved:
+## where a key of the value's row comes from another key, as a supertrait's
+## from its subtrait's, the conversion names each key and what supplies it.
+## Cost: one pass over the instructions, and each pair of rows once.
 pub fn adapt_rows(ck: &mut Ck) -> Result[void, Declined]:
     adapt_body(&mut *ck.m.u, &mut *ck.m.keys, &mut ck.b.body)
 
@@ -1274,24 +1281,36 @@ fn recipe(u: &mut Unit, keys: &mut RowKeys, source: u32, target: u32) -> Result[
     for key in from_.keys:
         from := index.direct_supplier(&u.names.pool, key).or(index.supplier(&u.names.pool, key))
         let .Some(k) = from else:
-            return .Err("row with a key nothing supplies")
+            return .Err("ruled out: row with a key nothing supplies (checked before)")
         projects = projects || k != key
         pairs.push(key)
         pairs.push(k)
     .Ok(if projects: .Some(u.names.pool.list(&pairs)) else: .None)
 
+## Whether the function type `types._0` is the one that the optional type
+## `types._1` holds but for a narrower row, to which it converts
+## (`types.lct.optional`, `types.lct.row-union-every-site`).
+pub fn fits_option(ck: &mut Ck, types: (u32, u32)) -> bool:
+    let .Some(inner) = ck.option_arg(types._1) else:
+        return false
+    pool := &ck.names.pool
+    match (pool.get(types._0), pool.get(inner)):
+        (.Fn(p, r, x, s, i, d), .Fn(q, t, y, u, j, e)) if (p, r, s, i, d) == (q, t, u, j, e) =>
+            ck.m.keys.entails(&mut *ck.m.u, y, x)
+        _ => types._0 == inner
+
 ## Two function values that meet at a site without a written type, where the
 ## earlier ones have the type `types._1` and the new one `types._0`: the site
-## takes the union of their rows (`req.row.union.literal.type`,
-## `Ck::lct_meet`). Types that differ in more than their own rows have no
-## common type.
-pub fn union_rows(ck: &mut Ck, var: u32, types: (u32, u32)) -> Result[void, Declined]:
+## takes the union of their rows (`req.row.union.literal.type`). Types that
+## differ in more than their own rows have no common type.
+pub fn union_rows(ck: &mut Ck, var: u32, types: (u32, u32)) -> bool:
     let (got, cur) = types
     pool := &mut ck.names.pool
     match (pool.get(got), pool.get(cur)):
         (.Fn(p, r, x, s, i, d), .Fn(q, t, y, u, j, e)) if (p, r, s, i, d) == (q, t, u, j, e) =>
+            # An open row takes the other.
             if pool.has_infer(got) || pool.has_infer(cur):
-                return .Err("open rows that join")
+                return ck.infer.unify(pool, cur, got).is_none()
             let mut both = pool.row_data(y)
             more := pool.row_data(x)
             both.keys.extend(more.keys)
@@ -1300,13 +1319,13 @@ pub fn union_rows(ck: &mut Ck, var: u32, types: (u32, u32)) -> Result[void, Decl
             joined := pool.intern_ty(&.Fn(q, t, row, u, j, e))
             if joined != cur:
                 ck.infer.rebind(pool, var, joined)
-            .Ok(())
-        _ => .Err("functions without a common type")
+            true
+        _ => false
 
 # A call of the value `f`, whose bound is `FnMut` alone, changes it: `f` is
-# read from a place that may change, or is a new value (`fn.trait.mut.call`,
-# `Ck::fn_mut_callee`). The local it changes counts as changed, and each open
-# closure that captures the local changes a capture. Reports any other callee.
+# read from a place that may change, or is a new value (`fn.trait.mut.call`).
+# The local it changes counts as changed, and each open closure that captures
+# the local changes a capture. Reports any other callee.
 fn changed_callee(ck: &mut Ck, f: u32, n: usize) -> void:
     let v = f
     let whole = true
@@ -1348,7 +1367,7 @@ fn changed_callee(ck: &mut Ck, f: u32, n: usize) -> void:
 ## How each closure takes each of its captures, once the body's types are
 ## solved and its reads are marked: by copy when it copies or holds a local
 ## reference and nothing changes it, else shared. A read that moves a captured
-## value out is left to Rust hd. `crossing` holds the modes of the crossing
+## value out is an error (`moves`). `crossing` holds the modes of the crossing
 ## closures' own captures, which their bodies may move out.
 pub fn capture_modes(ck: &mut Ck, crossing: &List[u8?]) -> Result[List[u8], Declined]:
     let mut modes: List[u8] = []
@@ -1400,7 +1419,7 @@ tests:
         ]:
             assert_equal(captures("$head$body"), says, reason=body)
 
-    it("leaves what breaks a closure's rules to Rust hd"):
+    it("judges what breaks a closure's rules"):
         for (source, says) in [
             ("fn f(g: fn(i32) -> i32) -> i32:\n    g(1)\n", "taken"),
             ("fn f(g: fn(i32) -> i32) -> i32:\n    g(1, 2)\n", "argument-count"),

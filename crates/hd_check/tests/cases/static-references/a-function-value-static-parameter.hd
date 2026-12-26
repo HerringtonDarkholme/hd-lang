@@ -3,8 +3,7 @@
 # there (`ref.static.source.error`), whichever way the value comes: a
 # parameter, a struct field, a call's result, and a field of one. A
 # top-level binding and a literal pass; a local is static-reference-source.
-# A closure literal's `'static` annotation is a lifetime inside a body,
-# which is not checked yet (`ref.lifetime.not-yet.body`).
+# A closure literal's `'static` annotation asks the same of its calls.
 struct Point:
     x: i32
 

@@ -48,7 +48,7 @@ use std.mem.replace
 
 ## The type children of an implementation: its trait, if any, and target.
 pub fn header_types(l: &Lower, n: usize) -> List[usize]:
-    [for c in l.src.children(n) if is_type(l.src.kind(c)) => c]
+    [for c in l.src.each(n) if is_type(l.src.kind(c)) => c]
 
 ## The distinct types inside `t`, itself first: every part, an opaque
 ## type's arguments and bound included, on an explicit stack (`ty_any`). A
@@ -417,7 +417,7 @@ pub fn broken_impl(l: &mut Lower, n: usize, at: usize, out: &mut List[Item]) -> 
 # The identifier after `by` in an implementation header, and its token.
 fn by_name(l: &Lower, n: usize) -> (string, u32)?:
     let after = false
-    for t in l.src.direct_tokens(n):
+    for t in l.src.each_token(n):
         if after:
             return .Some((l.src.text(t), t))
         if l.src.tkind(t) == .Some(IDENT) && l.src.text(t) == "by":
@@ -530,10 +530,15 @@ struct TraitHead:
 # poisoned one.
 fn trait_head(l: &mut Lower, tn: usize, self_ty: u32, poisoned: &mut bool) -> TraitHead?:
     segs := segments(l, tn)
-    if !segs.is_empty() && l.is_poisoned(l.sym(segs[0]._1)):
+    span := l.src.span(tn)
+    if segs.is_empty():
+        # A type with no name, such as `&T`, is no trait (`trait.impl.explicit`).
+        l.error("unknown-trait", span, "no trait named `${l.src.node_text(tn)}`: not a trait")
         *poisoned = true
         return .None
-    span := l.src.span(tn)
+    if l.is_poisoned(l.sym(segs[0]._1)):
+        *poisoned = true
+        return .None
     found := find_path(l, &segs, span)
     # `Suspend[T]` is the compiler's suspension type, not a trait
     # (`req.protocol.builtin`).
@@ -1071,7 +1076,7 @@ fn error_impl(
                 def: mdef,
                 name: mname,
                 public: true,
-                data: .Method(def, s, true, CallAttrs {}),
+                data: .Method(def, box(s), true, CallAttrs {}),
             },
         )
         methods.push((mname, mdef))

@@ -5,7 +5,7 @@
 /// (`hd_check`), and hd splits the concatenation (`selfhost/src/own/full_copy`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
-pub enum Piece {
+pub(crate) enum Piece {
     Other = 0,
     Empty,
     Finish,

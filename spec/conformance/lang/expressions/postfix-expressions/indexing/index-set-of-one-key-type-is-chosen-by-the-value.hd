@@ -1,0 +1,43 @@
+# test: implementations of IndexSet of one key type are told apart by the stored value
+# Spec lang/05-expressions.md: expr.index.trait.write-ref.
+# expect-stdout: 7,;7,72;1,72;1,3k;1,x9
+use std.ops.IndexSet
+
+struct Board:
+    on: i32
+    text: string
+
+impl IndexSet[i32, bool] for Board:
+    fn index_set(&mut self, key: i32, value: bool) -> void:
+        self.on = if value: key else: 0
+
+impl IndexSet[i32, i64] for Board:
+    fn index_set(&mut self, key: i32, value: i64) -> void:
+        self.text = "$key$value"
+
+impl IndexSet[i32, string] for Board:
+    fn index_set(&mut self, key: i32, value: string) -> void:
+        self.text = "$key$value"
+
+impl IndexSet[string, i64] for Board:
+    fn index_set(&mut self, key: string, value: i64) -> void:
+        self.text = "$key$value"
+
+fn show(b: &Board) -> string:
+    "${b.on},${b.text}"
+
+pub fn main() -> void $ Console:
+    let mut b = Board { on: 0, text: "" }
+    key := +7
+    let mut out: List[string] = []
+    b[key] = true
+    out.push(show(&b))
+    b[key] = 2
+    out.push(show(&b))
+    b[1] = true
+    out.push(show(&b))
+    b[3] = "k"
+    out.push(show(&b))
+    b["x"] = 9
+    out.push(show(&b))
+    println(out.join(";"))

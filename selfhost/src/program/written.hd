@@ -1,0 +1,158 @@
+## The bodies the compiler writes at a type, over a build's declarations
+## (`pkg.structure`): the `Structure` family of a tuple, a union or a private
+## traversal, the printers and codecs that std selects, and the parts of
+## remote traits. Collection, the optimizer and the driver's own passes ask
+## for them.
+##
+## Cost: one question a declaration the bodies read, once in the stage's
+## life, and the bodies' own (`pkg.structure`).
+use std.mem.swap
+use std.ops.Fn
+use pkg.program.build.Build
+use pkg.resolve.item.Item
+use pkg.resolve.names.{Known, Names}
+use pkg.structure.dbg.{codec_body, declared_target, printer_body, texts_body}
+use pkg.structure.gen.{Counted, Cx, context, generator}
+use pkg.structure.methods.{counted_build as counted_body, supplied}
+use pkg.structure.remote.{
+    Served,
+    crossing_run_body,
+    crossing_sent_body,
+    serve_body,
+    step_pick_body,
+    stub_as_body,
+    stub_method_body,
+}
+use pkg.structure.unique.unique_body
+use pkg.tir.body.{Body, KIND_DERIVE_INSTANCE}
+use pkg.types.intern.{NONE, Paths}
+use pkg.types.pool.{BOOL, U64, VOID, new_pool}
+use pkg.types.wire.{Reader, Tables}
+
+## The names a generator reads. It takes a build's paths and pool as its own,
+## and they are the build's again when it is done.
+pub fn generator_names(build: &Build) -> *mut Names:
+    let mut paths = build.paths
+    known := Known::new(&mut *paths)
+    box(Names { paths: Paths::new(), pool: new_pool(), known })
+
+# Exchanges the build's paths and pool for those of `names`.
+fn exchange(build: &Build, names: *mut Names) -> void:
+    let mut names = names
+    let mut paths = build.paths
+    let mut pool = build.pool
+    swap(&mut names.paths, &mut *paths)
+    swap(&mut names.pool, &mut *pool)
+
+# What `write` gives over the build's declarations, for a target `ty`. The
+# paths and the pool are the generator's meanwhile; they go back for each
+# declaration it asks for.
+fn over[T, F < Fn(&Cx) -> T](build: &Build, ty: u32, write: F) -> T:
+    names := build.generator()
+    lent := build.clone()
+    items := fn(def: u32) -> (*Item)?:
+        exchange(&lent, names)
+        found := lent.record(def)
+        exchange(&lent, names)
+        found
+    exchange(build, names)
+    made := write(&context(names, items, ty))
+    exchange(build, names)
+    made
+
+## A supplied method's body, then those of the factories it calls, and the
+## type that each of these returns over its own parameters.
+pub struct Bodies:
+    pub bodies: List[Body]
+    pub returns: List[(u32, u32)]
+
+## The family of the method `method` of `Structure` at the closed `ty`, which
+## no source body gives; `.None` where the compiler writes none.
+pub fn family(build: &Build, method: u32, ty: u32) -> Bodies?:
+    over(build, ty, fn(cx: &Cx) -> Bodies?:
+        target := declared_target(cx, ty)?
+        let (body, helpers) = supplied(cx, &target, method)?
+        let mut bodies = [body]
+        bodies.extend(helpers.bodies)
+        let mut returns: List[(u32, u32)] = []
+        for item in &helpers.items:
+            match item.sig():
+                .Some(sig) => returns.push((item.def, sig.ret))
+                .None => pass
+        .Some(Bodies { bodies, returns })
+    )
+
+## The `build` of `method` at the target `ty` for a source that counts
+## through the members (`pkg.opt.structures`).
+pub fn counted_build(build: &Build, method: u32, ty: u32, counted: Counted) -> Body?:
+    over(build, ty, fn(cx: &Cx) -> Body?:
+        target := declared_target(cx, ty)?
+        counted_body(cx, &target, method, counted)
+    )
+
+## The method `method` of the remote trait `trait_` at std's `Stub` type `ty`.
+pub fn stub_method(build: &Build, trait_: u32, method: u32, ty: u32) -> Body:
+    over(build, VOID, fn(cx: &Cx) -> Body: stub_method_body(cx, trait_, method, ty))
+
+## A dispatcher over the lifted crossing literals: `step_pick` with `steps`,
+## else `crossing_run`.
+pub fn dispatcher(build: &Build, item: u32, arms: &List[u32?], steps: bool) -> Body:
+    arms := arms.clone()
+    over(build, VOID, fn(cx: &Cx) -> Body:
+        if steps: step_pick_body(cx, item, &arms) else: crossing_run_body(cx, item, &arms)
+    )
+
+## What the program says of a type for the body that an intrinsic writes at it:
+## a number, the traits it serves, or its code's type.
+pub trait Says:
+    ## The interface number of a trait value, a type's number, or the build's.
+    fn number(&self, item: u32, ty: u32) -> u64
+    ## The remote traits that a root implements.
+    fn served(&self, ty: u32) -> List[Served]
+    ## The type of the code that a crossing parameter of type `ty` holds.
+    fn code(&self, item: u32, ty: u32) -> u32
+
+## The body of the function `item` of std, whose intrinsic is `key`, at the
+## exact argument `ty`: a printer or the texts of `dbg`
+## (`module.dbg.value`), a codec (`module.remote.codec`), the walk that makes
+## buffers unique (`fn.crossing.mode.unique`), a remote stub or dispatcher
+## (`module.remote.stub`), or a constant. `holds`: `ty` has the trait the key
+## asks about, `Debug` for `dbg_printer` and `Copy` for `is_copy`. `.Err`
+## says why there is none.
+pub fn written(
+    build: &Build,
+    asks: &dyn Says,
+    item: u32,
+    key: string,
+    ty: u32,
+    holds: bool,
+) -> Result[Body, string]:
+    if key == "interface_of" || key == "type_number" || key == "build_id":
+        return .Ok(constant(build, item, u32(U64), asks.number(item, ty)))
+    if key == "is_copy":
+        return .Ok(constant(build, item, u32(BOOL), if holds: 1 else: 0))
+    # What the driver says comes first: it names types in the build's pool.
+    code := if key == "crossing_sent" || key == "step_sent": asks.code(item, ty) else: NONE
+    served := if key == "serve": asks.served(ty) else: []
+    over(build, VOID, fn(cx: &Cx) -> Result[Body, string]:
+        match key:
+            "dbg_printer" => .Ok(printer_body(cx, item, ty, holds))
+            "wire_put" => codec_body(cx, item, ty, false)
+            "wire_take" => codec_body(cx, item, ty, true)
+            "crossing_unique" => .Ok(unique_body(cx, item, ty))
+            "stub_as" => .Ok(stub_as_body(cx, item, ty))
+            "serve" => .Ok(serve_body(cx, item, ty, &served))
+            "debug_texts" => .Ok(texts_body(cx, item, ty))
+            _ if code != NONE =>
+                crossing_sent_body(cx, item, code).ok_or("crossing code is no function")
+            _ => .Err("no body for the function `$key`")
+    )
+
+# The body that returns the constant `bits` of type `ty`.
+fn constant(build: &Build, item: u32, ty: u32, bits: u64) -> Body:
+    over(build, VOID, fn(cx: &Cx) -> Body:
+        let mut g = generator(cx, ty, item, KIND_DERIVE_INSTANCE, .Supplied)
+        block := g.b.open_block()
+        value := g.b.const_value(ty, bits)
+        g.close(block, value, ty)
+    )

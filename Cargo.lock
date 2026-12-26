@@ -785,13 +785,11 @@ name = "hd_check"
 version = "0.0.14"
 dependencies = [
  "hd_base",
- "hd_check",
  "hd_diag",
  "hd_host_abi",
  "hd_iface",
  "hd_intern",
  "hd_project",
- "hd_structure",
  "hd_syntax",
  "hd_testkit",
  "hd_tir",
@@ -878,7 +876,6 @@ dependencies = [
  "hd_sched",
  "hd_stages",
  "hd_stages_wasmtime",
- "hd_structure",
  "hd_syntax",
  "hd_testkit",
  "hd_tir",
@@ -1091,17 +1088,6 @@ dependencies = [
  "hd_run_wasmtime",
  "hd_stages",
  "hd_syntax",
-]
-
-[[package]]
-name = "hd_structure"
-version = "0.0.14"
-dependencies = [
- "hd_base",
- "hd_iface",
- "hd_intern",
- "hd_tir",
- "hd_types",
 ]
 
 [[package]]

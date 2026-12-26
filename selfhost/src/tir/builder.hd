@@ -120,9 +120,14 @@ impl TirBuilder:
 
     ## The common argument and footer record of a call.
     pub fn call_args_record(&mut self, args: &List[u32], prov: &Providers) -> u32:
-        let mut words = args.clone()
-        words.append(&mut prov.footer())
-        self.record(&words)
+        at := self.record(args)
+        extra := &mut self.body.extra
+        extra[usize(at)] += 3
+        let (kind, a, b) = prov.footer()
+        extra.push(kind)
+        extra.push(a)
+        extra.push(b)
+        at
 
     ## The argument record of a local function's default call: bit `k` of
     ## `lends` is set when the call lends argument `k`, which the default's
@@ -137,12 +142,15 @@ impl TirBuilder:
     ## The place word of `p`: a bare local as itself, else a new record.
     ## Instructions over one place may share the word.
     pub fn place(&mut self, p: &Place) -> u32:
-        match p.words():
-            .Some(words) => self.record(&words)
-            .None =>
-                match &p.root:
-                    .Local(l) => local_word(l)
-                    _ => panic("a place without a record is a bare local")
+        match &p.root:
+            .Local(l) if p.proj.is_empty() => return local_word(l)
+            _ => pass
+        extra := &mut self.body.extra
+        at := extra.len()
+        extra.push(0)
+        p.put(&mut *extra)
+        extra[at] = word(extra.len() - at - 1)
+        word(at)
 
     ## `Read mode [@def]`: top-level binding `def`, of type `ty`, whole.
     pub fn read_global(&mut self, def: u32, mode: u32, ty: u32, syn: u32) -> u32:
@@ -205,7 +213,10 @@ impl TirBuilder:
         ty: u32,
         syn: u32,
     ) -> u32:
-        c := self.record(&callee.words())
+        c := self.record(&[])
+        extra := &mut self.body.extra
+        callee.put(extra)
+        extra[usize(c)] = word(extra.len()) - c - 1
         a := self.call_args_record(args, prov)
         self.emit(CALL, c, a, ty, syn)
 
@@ -281,8 +292,17 @@ impl TirBuilder:
     pub fn close_block(&mut self, mark: usize, tail: u32, ty: u32, syn: u32) -> u32:
         assert_equal(mark, self.open.len())
         start := self.open.pop().unwrap_or(0)
-        list := self.scratch.split_off(start)
-        r := self.record(&self.in_places(list))
+        r := if self.kept.is_empty():
+            n := self.scratch.len()
+            at := word(self.body.extra.len())
+            self.body.extra.push(word(n - start))
+            for k in start..n:
+                self.body.extra.push(self.scratch[k])
+            self.scratch.truncate(start)
+            at
+        else:
+            list := self.scratch.split_off(start)
+            self.record(&self.in_places(list))
         self.emit(BLOCK, r, tail, ty, syn)
 
     ## Where a scope begins, for [`TirBuilder.close_scope`].
@@ -583,20 +603,26 @@ impl TirBuilder:
                 .Some(key) => _ := self.captured.remove(&key)
                 .None => pass
 
-    ## Ends the body: its root block, the capture modes (a missing one is
-    ## `Shared`), then the verifier, whose findings of the `tolerated`
-    ## invariants are left out: a body in a module with errors may break
-    ## invariant 4 after a reported mismatch.
+    ## Ends the body: its root block and the capture modes (a missing one is
+    ## `Shared`). Nothing verifies it: the driver verifies what the checker
+    ## made when it is asked to (`verify_checked`).
+    pub fn close(self, root: u32, capture_modes: &List[u8]) -> Body:
+        let mut body = self.body
+        body.sub_root[0] = root
+        body.cap_mode = capture_modes.clone()
+        body.cap_mode.resize(body.cap_local.len(), CAP_SHARED)
+        body
+
+    ## [`TirBuilder.close`], then the verifier, whose findings of the
+    ## `tolerated` invariants are left out: a body in a module with errors may
+    ## break invariant 4 after a reported mismatch.
     pub fn finish(
         self,
         root: u32,
         capture_modes: &List[u8],
         tolerated: &List[u8],
     ) -> Result[Body, List[VerifyError]]:
-        let mut body = self.body
-        body.sub_root[0] = root
-        body.cap_mode = capture_modes.clone()
-        body.cap_mode.resize(body.cap_local.len(), CAP_SHARED)
+        body := self.close(root, capture_modes)
         let mut errs = verify_checked(&body)
         errs.retain(fn(e: &VerifyError) -> bool: !tolerated.contains(&e.invariant))
         if errs.is_empty(): .Ok(body) else: .Err(errs)

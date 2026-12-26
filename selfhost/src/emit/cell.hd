@@ -27,7 +27,7 @@ use pkg.emit.place.{Src, memory, store_src}
 use pkg.emit.request.{CHECKED, THREADS}
 use pkg.emit.rt.frame.F_SAVED
 use pkg.emit.susp
-use pkg.emit.sym.{Counted, DataAddr, Helper, Sym}
+use pkg.emit.sym.{Counted, DataAddr, Helper, Sym, with_parts}
 use pkg.emit.unit.Address
 use pkg.emit.value.HEADER
 use pkg.hash.xxh3.xxh3_128
@@ -291,7 +291,10 @@ pub fn typed_parts(em: &mut Em, t: u32) -> Result[List[(u32, Counted)], string]:
 
 ## The release glue of a payload laid out as `m` that holds `parts`.
 pub fn drop_parts(m: &Mem, parts: &List[(u32, Counted)]) -> Sym?:
-    if parts.is_empty(): .None else: .Some(.Helper(.DropParts(m.leaves.clone(), parts.clone())))
+    if parts.is_empty():
+        .None
+    else:
+        .Some(.Helper(with_parts(.DropParts(m.leaves.clone(), parts.clone()))))
 
 ## Whether an object that holds a value of `t`, which only an open value
 ## can hold, takes part in cycle collection (`cycle::holding`).

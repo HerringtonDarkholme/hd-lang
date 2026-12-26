@@ -1,0 +1,14 @@
+# test: a variant pattern names the enum of the value it matches
+# Spec 06 Data Patterns: flow.match.data.nominal.
+enum Light:
+    Red
+    Green
+
+enum Fruit:
+    Red
+    Pear
+
+fn code(light: Light) -> i32:
+    match light:
+        Fruit.Red => 1 # diagnostic: type-mismatch
+        _ => 2

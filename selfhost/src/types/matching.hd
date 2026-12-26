@@ -1,6 +1,4 @@
-## Impl head matching (§3.4 of `crates/hd_check/DESIGN.md`): a port of
-## `hd_types::solver`'s `match_nodes`, `match_head` and
-## `match_row_parts`.
+## Impl head matching.
 ##
 ## A head pattern, its parameters owned by the impl, is matched against a
 ## goal type and binds the parameters. The answer is [`YES`], [`MAYBE`]
@@ -15,6 +13,7 @@
 ## Cost: one visit per distinct (pattern, type) pair, each a constant
 ## amount of work but for a list's or a row's items; a row pair costs
 ## one probe per key.
+use pkg.types.few.Few
 use pkg.types.pool.{Pool, RowData, TUPLE}
 
 ## A match answer: every part matches.
@@ -74,9 +73,10 @@ impl Matcher:
         self.run(pool, .List(a, b))
 
     fn run(&mut self, pool: &mut Pool, first: Node) -> u8:
-        let mut memo: Map[Node, u8] = {}
-        let mut out = YES
-        let mut stack: List[Work] = [.Enter(first)]
+        let mut memo: Few[Node, u8] = Few::new()
+        # A node is no part of itself, so the answer of the first is not kept.
+        let mut stack: List[Work] = []
+        let mut out = self.enter(pool, first, &mut stack)
         while true:
             let .Some(work) = stack.pop() else:
                 break
@@ -84,24 +84,12 @@ impl Matcher:
                 .Enter(node) =>
                     match memo.get(&node):
                         .Some(answer) =>
-                            out = *answer
+                            out = answer
                             continue
                         .None => pass
-                    self.work += 1
                     stack.push(.Save(node))
-                    out = match node:
-                        .Ty(p, t) => self.head(pool, p, t, &mut stack)
-                        .List(a, b) =>
-                            x := pool.list_items(a)
-                            y := pool.list_items(b)
-                            if x.len() == y.len():
-                                parts := [for k in 0..x.len() => Node.Ty(x[k], y[k])]
-                                parts_of(parts, true, &mut stack)
-                            else:
-                                NO
-                        .Row(a, b) => self.rows(pool, a, b, &mut stack)
-                        .Answer(m) => m
-                .Save(node) => memo[node] = out
+                    out = self.enter(pool, node, &mut stack)
+                .Save(node) => memo.set(node, out)
                 .Fold(parts, next, acc, stop) =>
                     out = both(acc, out)
                     if (!stop || out != NO) && next < parts.len():
@@ -110,6 +98,24 @@ impl Matcher:
                         stack.push(.Enter(part))
                         out = YES
         out
+
+    # The answer of one node, or `YES` with its parts on `stack`.
+    fn enter(&mut self, pool: &mut Pool, node: Node, stack: &mut List[Work]) -> u8:
+        self.work += 1
+        match node:
+            .Ty(p, t) => self.head(pool, p, t, stack)
+            .List(a, b) =>
+                n := pool.list_len(a)
+                if n != pool.list_len(b):
+                    return NO
+                if n == 0:
+                    return YES
+                if n == 1:
+                    return part_of(.Ty(pool.list_at(a, 0), pool.list_at(b, 0)), stack)
+                parts := [for k in 0..n => Node.Ty(pool.list_at(a, k), pool.list_at(b, k))]
+                parts_of(parts, true, stack)
+            .Row(a, b) => self.rows(pool, a, b, stack)
+            .Answer(m) => m
 
     # Matches one pattern node against one goal node.
     fn head(&mut self, pool: &mut Pool, pat: u32, t: u32, stack: &mut List[Work]) -> u8:
@@ -125,11 +131,10 @@ impl Matcher:
         match (pool.get(pat), pool.get(t)):
             (_, .Poison) => YES
             (_, .Infer(_)) => MAYBE
-            (.Adt(d1, a1), .Adt(d2, a2)) if d1 == d2 => parts_of([.List(a1, a2)], true, stack)
+            (.Adt(d1, a1), .Adt(d2, a2)) if d1 == d2 => part_of(.List(a1, a2), stack)
             # An impl for a reference covers only its own kind
             # (`ref.type.kind-impl`).
-            (.Ref(p, m1, c1), .Ref(x, m2, c2)) if m1 == m2 && c1 == c2 =>
-                parts_of([.Ty(p, x)], true, stack)
+            (.Ref(p, m1, c1), .Ref(x, m2, c2)) if m1 == m2 && c1 == c2 => part_of(.Ty(p, x), stack)
             (.Fn(p1, r1, w1, s1, i1, d1), .Fn(p2, r2, w2, s2, i2, d2)) if (
                 s1 == s2
                 && d1 == d2
@@ -147,9 +152,9 @@ impl Matcher:
             # A data type's row argument keeps its row parameter: the bare
             # parameter takes the goal's whole row
             # (`req.row.param.data-substitute`).
-            (.Row(w1), .Row(w2)) => parts_of([.Row(w1, w2)], true, stack)
+            (.Row(w1), .Row(w2)) => part_of(.Row(w1, w2), stack)
             (.TraitValue(d1, a1, _), .TraitValue(d2, a2, _)) if d1 == d2 =>
-                parts_of([.List(a1, a2)], true, stack)
+                part_of(.List(a1, a2), stack)
             _ =>
                 if pat == t:
                     return YES
@@ -239,6 +244,11 @@ fn all_owned(d: &RowData, owner: u32) -> bool:
         if p.owner != owner:
             return false
     true
+
+# Queues a node's only part, whose answer is the node's.
+fn part_of(part: Node, stack: &mut List[Work]) -> u8:
+    stack.push(.Enter(part))
+    YES
 
 # Queues a node's parts, whose joined answer becomes the node's.
 fn parts_of(parts: List[Node], stop: bool, stack: &mut List[Work]) -> u8:

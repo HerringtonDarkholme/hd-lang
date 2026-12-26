@@ -30,7 +30,7 @@ pub fn parameter(b: &Body) -> Option<u8> {
     let mut accept = |mut value: u32| -> Option<()> {
         allowed[Ref(value).as_inst()?.0 as usize] += 1;
         for _ in 0..16 {
-            crate::ir::flow::charge(1);
+            super::work::charge(1);
             let i = Ref(value).as_inst()?.0 as usize;
             match *b.tags.get(i)? {
                 Tag::Read => {
@@ -75,7 +75,7 @@ pub fn parameter(b: &Body) -> Option<u8> {
     let mut ops = Vec::new();
     let mut starts = None;
     for (i, &forward) in forwards.iter().enumerate() {
-        crate::ir::flow::charge(1);
+        super::work::charge(1);
         if b.tags[i].operands().0 == crate::ir::Op::Place {
             let p = b.view(b.data[i][0]);
             // The forwarded read uses it. A drop flag statement names the
@@ -262,7 +262,7 @@ mod tests {
                 b.data.push([record, NONE]);
                 b.ty.push(Ty::NEVER);
                 b.syn.resize(b.len(), NodeIdx::from_raw(1));
-                let (answer, work) = crate::ir::flow::work::measure(|| parameter(&b));
+                let (answer, work) = super::super::work::measure(|| parameter(&b));
                 if depth < 16 {
                     assert_eq!(answer, Some(0));
                     assert_eq!(work, b.len() + width * (depth + 1));

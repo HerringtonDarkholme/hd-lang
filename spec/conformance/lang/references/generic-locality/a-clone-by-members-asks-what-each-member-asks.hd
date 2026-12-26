@@ -1,0 +1,20 @@
+# test: the clone of a struct asks what its members' own clones ask to be static
+# Spec lang/13-values-and-references.md: ref.generic.static.impl, ref.clone.auto.members.
+struct Held['a]:
+    at: &'a i32
+    log: List[i32]
+
+impl Clone for Held['static]:
+    fn clone(&self) -> Held['static]:
+        Held { at: self.at, log: [] }
+
+struct Outer['a]:
+    held: Held['a]
+
+fn copied(outer: &Outer['static]) -> Outer['static]:
+    outer.clone()
+
+fn escaped(x: &i32) -> i32:
+    outer := Outer { held: Held { at: x, log: [] } }
+    copy := outer.clone() # diagnostic: local-reference-escapes
+    *copy.held.at

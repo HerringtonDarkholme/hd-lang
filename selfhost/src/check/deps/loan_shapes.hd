@@ -1,6 +1,6 @@
-## Where the local references of a value lie in it (`dep_results/loan_shapes.rs`):
-## the path of fields to each, and the origin slots it holds. The layout
-## supplies the slots; a later stage supplies the physical positions.
+## Where the local references of a value lie in it: the path of fields to each,
+## and the origin slots it holds. The layout supplies the slots; a later stage
+## supplies the physical positions.
 ##
 ## Cost: one visit a distinct type, plus the shapes it holds.
 use std.collections.Set

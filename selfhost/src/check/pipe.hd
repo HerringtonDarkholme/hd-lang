@@ -1,6 +1,6 @@
-## Pipes, `value |> step` (`Ck::pipe`, `crates/hd_check/src/expr.rs`): the
-## value first, then its step, a call that takes the value where the step
-## writes `_`, or one of a bare path, which takes it alone.
+## Pipes, `value |> step`: the value first, then its step, a call that takes
+## the value where the step writes `_`, or one of a bare path, which takes it
+## alone.
 ##
 ## Cost: one visit a node of the step to find its `_`, over a list and not
 ## the native stack. A nested pipe searches its own step, which the one
@@ -25,7 +25,7 @@ use std.mem.replace
 fn is_bare(ck: &Ck, step: usize) -> bool:
     let at = step
     while ck.src.kind(at) == FIELD_EXPR:
-        at = ck.parts(at)[0]
+        at = ck.part(at, 0)
     ck.src.kind(at) == NAME_EXPR || ck.src.kind(at) == PATH_EXPR
 
 # What a step holds, in source order: its own `_`, those inside a closure in
@@ -139,7 +139,7 @@ tests:
             assert_equal(given, fixed, reason=said)
 
     it("takes the value of a pipe where its step writes `_`, or alone"):
-        head := "fn add(x: i32, y: i32) -> i32: x\n\nfn twice(x: i32) -> i32: x\n\nfn run(f: fn(i32) -> i32) -> i32: 1\n\nfn later!(x: i32) -> i32: x\n\n"
+        head := "fn add(x: i32, y: i32) -> i32: x\n\nfn twice(x: i32) -> i32: x\n\nfn run(f: fn(i32) -> i32) -> i32: 1\n\nfn later!(x: i32) -> i32: x\n\ntype Metres(i32)\n\n"
         for (body, says) in [
             # expr.pipe.slot
             ("n |> add(_, 2)", ""),
@@ -147,24 +147,27 @@ tests:
             ("n |> add(1, _ |> twice)", ""),
             # expr.pipe.bare
             ("n |> twice", ""),
-            ("n |> add", "10 argument-count: `add` takes 2 arguments"),
+            ("n |> add", "12 argument-count: `add` takes 2 arguments"),
             (
                 "n |> later",
-                "10 suspending-pipe-step: a bare pipe step cannot suspend; write `_` and `!`",
+                "12 suspending-pipe-step: a bare pipe step cannot suspend; write `_` and `!`",
             ),
             (
                 "n |> add(1, 2)",
-                "10 pipe-step-needs-placeholder: write `_` where the piped value goes",
+                "12 pipe-step-needs-placeholder: write `_` where the piped value goes",
             ),
+            # A cast, and a newtype's constructor.
+            ("n |> i64 |> i32", ""),
+            ("n |> Metres |> i32", ""),
             # expr.pipe.once
-            ("n |> add(_, _)", "10 duplicate-pipe-placeholder: a pipe step takes exactly one `_`"),
+            ("n |> add(_, _)", "12 duplicate-pipe-placeholder: a pipe step takes exactly one `_`"),
             (
                 "n |> run(fn(x: i32) -> i32: _)",
-                "10 pipe-placeholder-in-closure: a closure cannot use the pipe's `_`; bind the value first",
+                "12 pipe-placeholder-in-closure: a closure cannot use the pipe's `_`; bind the value first",
             ),
             (
                 "add(_, 1)",
-                "10 placeholder-outside-pipe: `_` stands for a pipe's value only in its step",
+                "12 placeholder-outside-pipe: `_` stands for a pipe's value only in its step",
             ),
         ]:
             source := "${head}fn f(n: i32) -> i32:\n    $body\n"

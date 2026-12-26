@@ -30,9 +30,8 @@ use pkg.syntax.token.{COLON_EQ, IDENT}
 use pkg.types.pool.TyData
 
 ## Reports the name `sym`, bound at the node `n`, when it is that of a type
-## parameter in scope (`names.type-param.no-redeclare`,
-## `Ck::check_local_name`) or of the prelude (`module.prelude.no-shadow`,
-## `Ck::check_prelude_shadow`).
+## parameter in scope (`names.type-param.no-redeclare`) or of the prelude
+## (`module.prelude.no-shadow`).
 pub fn check_bindable(ck: &mut Ck, sym: u32, n: usize) -> void:
     name := ck.names.text(sym)
     if ck.generics.contains(&sym):
@@ -61,7 +60,7 @@ fn in_prelude(names: &List[(string, List[string])], name: string) -> bool:
 ## Whether the innermost scope has the name `sym`, which the node `n` binds
 ## again: reports it in the words `why` (`names.bind.no-redeclare`).
 pub fn check_unbound(ck: &mut Ck, sym: u32, n: usize, why: string) -> void:
-    if ck.scopes[ck.scopes.len() - 1].contains_key(&sym):
+    if ck.scopes[ck.scopes.len() - 1].contains(&sym):
         report(ck, "duplicate-binding", n, "`${ck.names.text(sym)}` $why")
 
 ## Whether the local type or trait that the statement `s` declares has a name
@@ -79,7 +78,7 @@ pub fn report_declared(ck: &mut Ck, s: usize) -> bool:
     earlier := match ck.m.locals.index_at(sym, lo):
         .Some(i) => ck.m.locals.items[i].lo == lo && ck.m.locals.declared_earlier(i)
         .None => false
-    if !earlier && !ck.scopes[ck.scopes.len() - 1].contains_key(&sym):
+    if !earlier && !ck.scopes[ck.scopes.len() - 1].contains(&sym):
         return false
     report(ck, "duplicate-binding", s, "`$name` is already declared in this scope")
     true
@@ -180,7 +179,7 @@ pub fn parameter(ck: &mut Ck, name: string, decl: usize) -> usize?:
     if !ck.parameters.contains_key(&decl):
         list := ck.src.child(decl, PARAMETER_LIST)?
         let mut named: Map[string, usize] = {}
-        for p in ck.src.children(list):
+        for p in ck.src.each(list):
             ck.m.u.work += 1
             match ck.src.name(p):
                 .Some(t) => _ := named.get_or_insert(ck.src.text(t), p)

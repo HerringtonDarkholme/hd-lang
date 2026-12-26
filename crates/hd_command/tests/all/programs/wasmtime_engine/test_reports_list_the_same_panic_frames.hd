@@ -6,7 +6,7 @@ fn boom() -> void:
 
 tests:
     it("picks past the end"):
-        pick([1, 2], 5)
+        _ := pick([1, 2], 5)
 
     it("runs out"):
         boom()

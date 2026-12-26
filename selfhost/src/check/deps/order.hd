@@ -1,9 +1,7 @@
-## Which instructions of a body may run after which: a port of `Order` in
-## `dep_results/constraints/exclusive.rs`.
+## Which instructions of a body may run after which.
 ##
-## Rust hd compares two lists of ancestors a question. Here each instruction
-## has its depth, and what follows it in its block is known from one pass, so
-## a question costs the depth of its two instructions.
+## Each instruction has its depth, and what follows it in its block is known
+## from one pass, so a question costs the depth of its two instructions.
 use pkg.resolve.src.Src
 use pkg.tir.body.{Body, L_PARAM, word}
 use pkg.tir.tag.{BLOCK, BREAK, CALL, CONTINUE, IF, LOOP, MATCH, RETURN, SWITCH_INT, SWITCH_TAG}
@@ -34,20 +32,24 @@ struct Meet:
     y: u32
 
 impl['a] Order['a]:
+    ## An order that no question may be asked of yet.
+    pub fn unread(b: &'a Body, src: *Src, topo: *Topology) -> Order['a]:
+        Order { b, src, topo }
+
     pub fn new(b: &'a Body, src: *Src, topo: *Topology) -> Order['a]:
         n := b.len()
-        let mut out = Order { b, src, topo }
+        let mut out = Order::unread(b, src, topo)
         out.rest = List::filled(n, 0)
         for i in 0..n:
             t := &out.topo
             out.up.push(if t.is_root[i]: NONE else if t.owner[i] == NONE: t.blk[i] else: t.owner[i])
             if b.tags[i] == BLOCK:
                 let after: u8 = 0
-                list := b.record(b.a[i])
-                let k = list.len()
+                first := usize(b.a[i]) + 1
+                let k = b.record_len(b.a[i])
                 while k > 0:
                     k -= 1
-                    s := usize(list[k])
+                    s := usize(b.extra[first + k])
                     if out.topo.blk[s] == word(i):
                         out.rest[s] = after
                     if b.ty[s] == NEVER:

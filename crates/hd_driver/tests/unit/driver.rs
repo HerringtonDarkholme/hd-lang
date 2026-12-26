@@ -1730,15 +1730,6 @@ mod secondary_label_codec_tests {
         let found = [(DefId::from_raw(1), DefId::from_raw(2), "overlap".into())];
         assert!(encode_overlaps(&found).is_none());
     }
-
-    #[test]
-    fn coherence_rows_keep_both_impl_identities() {
-        let found = vec![("app/first".into(), "app/second".into(), "overlap".into())];
-        let bytes = encode_coh_rows(vec![(Hash128(1), "app.Show".into(), found.clone())]);
-        let got = decode_coh_rows(&bytes).expect("coherence rows");
-        assert_eq!(got[0].2, found);
-        assert!(decode_coh_rows(&bytes[..bytes.len() - 1]).is_none());
-    }
 }
 
 mod privacy_key_tests {

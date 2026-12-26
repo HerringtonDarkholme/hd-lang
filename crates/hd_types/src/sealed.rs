@@ -101,25 +101,10 @@ impl SealedTraits {
         trait_ != DefId::NONE && self.supplied().contains(&trait_)
     }
 
-    /// Whether a goal on `trait_` may hold with no impl row: a row of this
-    /// module answers it ([`Self::supplies`]), or it is `Clone`, which
-    /// also has copy and structural fallbacks (`ref.clone.auto`).
-    #[must_use]
-    pub fn answers_without_rows(&self, trait_: DefId) -> bool {
-        self.supplies(trait_) || (trait_ != DefId::NONE && trait_ == self.clone)
-    }
-
-    /// The traits a goal may hold on with no impl row
-    /// ([`Self::answers_without_rows`]); `DefId::NONE` for one std does
-    /// not declare.
-    pub fn rowless(&self) -> impl Iterator<Item = DefId> {
-        self.supplied().into_iter().chain([self.clone])
-    }
-
     /// The traits a row of this module answers goals on
     /// ([`Self::supplies`]); `DefId::NONE` for one std does not declare.
     #[must_use]
-    pub fn supplied(&self) -> [DefId; 16] {
+    pub(crate) fn supplied(&self) -> [DefId; 16] {
         [
             self.any,
             self.any_val,
@@ -158,7 +143,12 @@ impl SealedTraits {
     /// Whether `trait_` is a marker: it names `Marker` among its direct
     /// supertraits (`module.marker.definition`).
     #[must_use]
-    pub fn is_marker(&self, decls: &dyn Declarations, pool: Types<'_>, trait_: DefId) -> bool {
+    pub(crate) fn is_marker(
+        &self,
+        decls: &dyn Declarations,
+        pool: Types<'_>,
+        trait_: DefId,
+    ) -> bool {
         self.marker != DefId::NONE
             && decls.supertraits(trait_).iter().any(
                 |&t| matches!(pool.get(t), TyData::TraitValue { def, .. } if def == self.marker),
@@ -204,7 +194,7 @@ pub trait Declarations {
     }
     /// What the `Copy` row reads of a nominal type (`ref.copy.structure`).
     /// The checker's answers [`CopyDecl::Copies`] for a declaration the
-    /// value rule rejects (`hd_check::value::SolverDecls`): an instance's
+    /// value rule rejects: an instance's
     /// members may grow without end (#2013), and the declaration is
     /// reported. Codegen never meets one.
     fn copy_decl(&self, def: DefId) -> CopyDecl;
@@ -1080,27 +1070,6 @@ fn sync_parts(
         memo,
         explicit,
     )
-}
-
-/// Whether some instance of a declaration may be `Copy`
-/// (`module.rt.drop.not-copy.declaration`): the `Copy` row's own walk
-/// ([`copy_parts`]) over the declaration's identity type `D[P..]`. The
-/// walk leaves each parameter for an environment and judges none, so no
-/// parameter counts, with or without a `Copy` bound: only a part held by value that is a
-/// `&mut`, a declaration declared `!Copy`, or one holding either, fails.
-/// Cost: the identity type's distinct nodes, once per asked declaration.
-#[must_use]
-pub fn may_copy(pool: Types<'_>, decls: &dyn Declarations, identity: Ty) -> bool {
-    let walked = copy_parts(
-        pool,
-        decls,
-        Walk::Copy,
-        identity,
-        (&mut Vec::new(), &mut Vec::new()),
-        &mut CopyMemo::default(),
-        &|_, _| None,
-    );
-    walked.is_ok()
 }
 
 /// What the explicit impls answer for part `t` of marker walk `w`

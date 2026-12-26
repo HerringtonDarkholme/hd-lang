@@ -1,7 +1,6 @@
 ## Whether a body writes, moves or uses a place while a reference to it is
-## still used (`ref.excl.shared`, `ref.excl.mut`), or a call takes `&mut` of
-## a place that another argument uses (`ref.excl.call`): a port of
-## `dep_results/constraints/exclusive.rs`.
+## still used (`ref.excl.shared`, `ref.excl.mut`), or a call takes `&mut` of a
+## place that another argument uses (`ref.excl.call`).
 ##
 ## Each loan is a reference's own `Ref`; the solved regions give the locals
 ## and the values that hold it. An access is compared only with the loans
@@ -17,19 +16,23 @@ use pkg.check.deps.gen.Gen
 use pkg.check.deps.order.Order
 use pkg.check.deps.opaque.opaque_param
 use pkg.check.deps.place.{NOWHERE, Path, is_mut}
-use pkg.check.deps.regions.Solution
+use pkg.check.deps.regions.{Kept, Solution}
 use pkg.check.deps.scope.within
 use pkg.check.deps.stab.{Stab, stab}
 use pkg.check.deps.words.{InCall, Row, Words, source_name}
 use pkg.resolve.src.Src
 use pkg.tir.body.{BARE_LOCAL, Body, PROJ_DEREF, PROJ_KIND, is_const, calls_signature, word}
-use pkg.tir.slots.{Operand, slots, taken}
-use pkg.tir.tag.{COERCE, LOOP, MATCH, READ, REF, STORE}
+use pkg.tir.slots.{Operand, OperandTable, slots}
+use pkg.tir.tag.{CLOSURE, COERCE, LOOP, MATCH, READ, REF, STORE}
 use pkg.tir.topo.view
+use pkg.types.few.Seen
 use pkg.types.intern.NONE
 use pkg.types.pool.Pool
 
 let LAST: u32 = 0xFFFFFFFF
+
+# No one instruction: more than one.
+let MANY: u32 = 0xFFFFFFFE
 
 # A loan: its `Ref`, the place, whether it is exclusive, each local that
 # holds it with the stores that replace it there, and each value that does
@@ -85,14 +88,12 @@ struct Users:
     first: List[u32]
     last: List[u32]
 
-fn users(b: &Body) -> Users:
+fn users(b: &Body, ops: &OperandTable) -> Users:
     let mut out = Users { first: List::filled(b.len(), NONE), last: List::filled(b.len(), NONE) }
-    let mut ops: List[Operand] = []
     for j in 0..b.len():
-        slots(b, j, &mut ops)
-        for op in &ops:
-            v := usize(op.value)
-            if !is_const(op.value) && op.slot.uses_value() && v < j:
+        for k in ops.at(j):
+            v := usize(ops.uses[k].value)
+            if v < j:
                 if out.first[v] == NONE:
                     out.first[v] = word(j)
                 out.last[v] = word(j)
@@ -140,11 +141,28 @@ impl Index:
         out.dedup()
         out
 
+# Puts the instruction of each of `touches` at the local it is of, or
+# [`MANY`] where there is more than one.
+fn note(by: &mut List[u32], touches: &List[Touch]) -> void:
+    for touch in touches:
+        l := usize(touch._1._0)
+        if touch._1._0 & BARE_LOCAL == 0:
+            by[l] = if by[l] == NONE || by[l] == touch._0: touch._0 else: MANY
+
+# What [`Exclusive.uses`] found.
+struct Used:
+    list: (*List[Touch])? = .None
+
 pub struct Exclusive['a]:
     g: &'a Gen['a]
     sol: &'a Solution
-    order: Order['a]
     users: Users
+    # The body's moves and writes, and its uses once they are asked for.
+    moved: List[Touch] = []
+    written: List[Touch] = []
+    used: *mut Used = box(Used {})
+    # The order of the instructions, read once a loan needs it.
+    order: Order['a]
     # By local: the instructions that read it, and its whole stores.
     reads: List[List[u32]] = []
     sets: List[List[u32]] = []
@@ -201,39 +219,45 @@ fn lowest(n: usize) -> usize:
     n ^ (n & (n - 1))
 
 ## The accesses of the solved body that conflict with a reference.
-pub fn conflicts(g: &Gen, sol: &Solution, words: &Words) -> List[Row]:
+pub fn conflicts(g: &Gen, sol: &Solution, ops: &OperandTable, words: &Words) -> List[Row]:
     let mut found: List[(u32, string)] = []
     if g.f.places.loan.all(fn(p): p._0 == NONE):
         return []
-    order := Order::new(g.f.b, g.f.src, g.f.topo)
-    let mut x = Exclusive { g, sol, order, users: users(g.f.b) }
-    x.note_locals()
-    for (at, nodes) in &g.bound:
-        x.bound[at._0] = *nodes
-    sites := x.sites()
+    order := Order::unread(g.f.b, g.f.src, g.f.topo)
+    let mut x = Exclusive { g, sol, order, users: users(g.f.b, ops) }
     let mut marked = Marked { src: g.f.src }
-    if !sites.is_empty():
-        x.live_conflicts(&sites, &mut marked, words, &mut found)
+    x.moved = x.moves()
+    x.written = x.writes()
+    risky := x.at_risk()
+    if risky.any(fn(l): *l != NONE):
+        for (at, nodes) in &g.bound:
+            x.bound[at._0] = *nodes
+        sites := x.sites(&risky)
+        if !sites.is_empty():
+            x.order = Order::new(g.f.b, g.f.src, g.f.topo)
+            x.live_conflicts(&sites, &mut marked, words, &mut found)
     x.call_conflicts(&marked, words, &mut found)
     g.ls.u.work += *x.work
     [for (node, message) in found => (node, "conflicting-access", message)]
 
 impl['a] Exclusive['a]:
-    fn pool(&self) -> &Pool:
-        &self.g.ls.u.names.pool
-
-    fn note_locals(&mut self) -> void:
+    # Lists the reads and whole stores of each local that `holds` is set for.
+    fn note_locals(&mut self, holds: &List[bool]) -> void:
         b := self.g.f.b
         self.reads = [for _ in &b.local_ty => []]
         self.sets = [for _ in &b.local_ty => []]
         for i in 0..b.len():
             tag := b.tags[i]
-            for l in b.captures(i):
-                self.reads[usize(l)].push(word(i))
+            if tag == CLOSURE:
+                for l in b.captures(i):
+                    if holds[usize(l)]:
+                        self.reads[usize(l)].push(word(i))
             if tag != READ && tag != REF && tag != STORE:
                 continue
             p := view(b, b.a[i])
             let .Some(l) = p.local() else:
+                continue
+            if !holds[usize(l)]:
                 continue
             if tag == STORE && p.whole():
                 self.sets[usize(l)].push(word(i))
@@ -252,26 +276,79 @@ impl['a] Exclusive['a]:
             return false
         at <= decl && usize(decl) < self.g.f.src.end(usize(at))
 
-    # Each loan that a local or a later value may hold.
-    fn sites(&self) -> List[Site]:
+    # [`Exclusive.accesses`], found once.
+    fn uses(&self) -> *List[Touch]:
+        match self.used.list:
+            .Some(known) => return known
+            .None => pass
+        found := box(self.accesses())
+        self.used.list = .Some(found)
+        found
+
+    # The loans that an access may conflict with, each at its own place, and
+    # `NONE` for the others: a loan is safe, whoever holds it, where no other
+    # instruction moves or writes its place's local, or uses that
+    # local while the loan is exclusive. Cost: the loans and the accesses.
+    fn at_risk(&self) -> List[u32]:
+        g := self.g
+        pool := &g.ls.u.names.pool
+        let mut changed: List[u32] = List::filled(usize(g.locals), NONE)
+        note(&mut changed, &self.moved)
+        note(&mut changed, &self.written)
+        let mut used: List[u32] = []
+        let mut out: List[u32] = List::filled(g.loans.len(), NONE)
+        for loan in 0..g.loans.len():
+            let .Site(i) = &g.loans[loan] else:
+                continue
+            # A top-level binding is no borrow of the body's.
+            if g.f.places.loan[usize(i)]._0 & BARE_LOCAL != 0:
+                continue
+            excl := is_mut(pool, g.f.b.ty[usize(i)])
+            if excl && used.is_empty():
+                used = changed.clone()
+                note(&mut used, &*self.uses())
+            root := usize(self.lent(i)._0)
+            other := if excl: used[root] else: changed[root]
+            if other != i && other != NONE:
+                out[loan] = word(loan)
+        out
+
+    # The place that loan site `i` holds: of the result of a call, the part
+    # that the result does.
+    fn lent(&self, i: u32) -> Path:
+        match self.g.f.parts.get(&i):
+            .Some((_, part)) => part
+            .None => self.g.f.places.loan[usize(i)]
+
+    # Each loan at risk that a local or a later value may hold.
+    fn sites(&mut self, risky: &List[u32]) -> List[Site]:
         g := self.g
         b := g.f.b
         let mut held_by: List[List[u32]] = [for _ in &g.loans => []]
+        let mut holds: List[bool] = List::filled(b.local_ty.len(), false)
+        let any = false
         for h in 0..g.locals:
             for r in g.local(h).r:
+                if self.sol.empty(r):
+                    continue
                 for loan in self.sol.loans(r):
+                    if risky[usize(loan)] == NONE:
+                        continue
                     list := &mut held_by[usize(loan)]
                     if list.is_empty() || list[list.len() - 1] != h:
                         list.push(h)
-        let mut temps_by = self.temporaries()
+                        holds[usize(h)] = true
+                        any = true
+        if any:
+            self.note_locals(&holds)
+        let mut temps_by = self.temporaries(risky)
         let mut out: List[Site] = []
         for loan in 0..g.loans.len():
             let .Site(i) = &g.loans[loan] else:
                 continue
-            place := g.f.places.loan[usize(i)]
-            # A top-level binding is no borrow of the body's.
-            if place._0 == NONE || place._0 & BARE_LOCAL != 0:
+            if risky[loan] == NONE:
                 continue
+            place := g.f.places.loan[usize(i)]
             let mut holders: List[(u32, List[u32])] = []
             for h in &held_by[loan]:
                 if *h == place._0:
@@ -284,26 +361,25 @@ impl['a] Exclusive['a]:
             temps := [for t in &temps_by[loan] if t._0 != i => *t]
             if holders.is_empty() && temps.is_empty():
                 continue
-            excl := is_mut(self.pool(), b.ty[usize(i)])
-            # What the result of a call holds of it.
-            held := match g.f.parts.get(&i):
-                .Some((_, part)) => part
-                .None => place
-            out.push(Site { at: i, place: held, excl, holders, temps })
+            excl := is_mut(&self.g.ls.u.names.pool, b.ty[usize(i)])
+            out.push(Site { at: i, place: self.lent(i), excl, holders, temps })
         out
 
     fn value_holds(&self, v: u32, loan: u32) -> bool:
         match self.g.val(v):
             .Some(view) =>
-                view.r.any(fn(r): self.sol.holds(*r, loan))
+                for r in view.r:
+                    if self.sol.holds(r, loan):
+                        return true
+                false
             .None => false
 
-    # By loan, each value that holds it until a later instruction, with that
-    # one: a store passes it to its local.
-    fn temporaries(&self) -> List[List[(u32, u32)]]:
+    # By loan at risk, each value that holds it until a later instruction, with
+    # that one: a store passes it to its local.
+    fn temporaries(&self, risky: &List[u32]) -> List[List[(u32, u32)]]:
         g := self.g
         b := g.f.b
-        let mut by_comp: Map[u32, *List[u32]] = {}
+        let mut kept = Kept::new(self.sol)
         let mut out: List[List[(u32, u32)]] = [for _ in &g.loans => []]
         for v in 0..b.len():
             user := self.users.last[v]
@@ -311,27 +387,14 @@ impl['a] Exclusive['a]:
                 continue
             let .Some(view) = g.val(word(v)) else:
                 continue
-            for r in &view.r:
-                for l in &*self.site_loans(*r, &mut by_comp):
-                    list := &mut out[usize(*l)]
+            for r in view.r:
+                if self.sol.empty(r):
+                    continue
+                for k in kept.of(self.sol, r, risky):
+                    list := &mut out[usize(kept.items[k])]
                     if list.is_empty() || list[list.len() - 1]._0 != word(v):
                         list.push((word(v), user))
         out
-
-    # The loans of region `r` that conflict checks follow.
-    fn site_loans(&self, r: u32, by_comp: &mut Map[u32, *List[u32]]) -> *List[u32]:
-        c := self.sol.component(r)
-        match by_comp.get(&c):
-            .Some(list) => return *list
-            .None => pass
-        let mut list: List[u32] = []
-        for l in self.sol.loans(r):
-            match &self.g.loans[usize(l)]:
-                .Site(_) => list.push(l)
-                _ => pass
-        kept := box(list)
-        by_comp[c] = kept
-        kept
 
     # What the body writes: a store, a `&mut` it takes, and a `&mut` it
     # passes to a call, which writes when the call runs.
@@ -347,11 +410,11 @@ impl['a] Exclusive['a]:
             if tag == STORE:
                 if !self.declares(i):
                     place = self.g.f.places.at[i]
-            else if tag == REF && is_mut(self.pool(), b.ty[i]):
+            else if tag == REF && is_mut(&self.g.ls.u.names.pool, b.ty[i]):
                 place = self.g.f.places.at[i]
                 if to_call:
                     at = user
-            else if tag == READ && to_call && is_mut(self.pool(), b.ty[i]):
+            else if tag == READ && to_call && is_mut(&self.g.ls.u.names.pool, b.ty[i]):
                 place = self.g.f.places.loan[i]
                 at = user
             if place._0 != NONE:
@@ -376,8 +439,9 @@ impl['a] Exclusive['a]:
             tag := b.tags[i]
             if base[i]:
                 continue
-            for l in b.captures(i):
-                out.push((word(i), (l, 0), word(i), .Use))
+            if tag == CLOSURE:
+                for l in b.captures(i):
+                    out.push((word(i), (l, 0), word(i), .Use))
             if tag != READ && tag != REF && (tag != STORE || self.declares(i)):
                 continue
             place := self.g.f.places.at[i]
@@ -406,11 +470,22 @@ impl['a] Exclusive['a]:
         out: &mut List[(u32, string)],
     ) -> void:
         index := self.index(sites)
-        let mut all = self.moves()
-        all.extend(self.writes())
+        self.live_among(&self.moved, sites, &index, marked, words, out)
+        self.live_among(&self.written, sites, &index, marked, words, out)
         if sites.any(fn(s): s.excl):
-            all.extend(self.accesses())
-        for touch in &all:
+            self.live_among(&*self.uses(), sites, &index, marked, words, out)
+
+    # [`Exclusive.live_conflicts`] of the accesses `touches`.
+    fn live_among(
+        &self,
+        touches: &List[Touch],
+        sites: &List[Site],
+        index: &Index,
+        marked: &mut Marked,
+        words: &Words,
+        out: &mut List[(u32, string)],
+    ) -> void:
+        for touch in touches:
             node := self.g.f.b.syn[usize(touch._0)]
             if node == NONE || marked.meets(node):
                 continue
@@ -510,7 +585,7 @@ impl['a] Exclusive['a]:
     # The loops and `match`es around the instructions `at`, each once.
     fn containers(&self, at: &List[u32]) -> List[u32]:
         b := self.g.f.b
-        let mut met: Set[u32] = Set::new()
+        let mut met: Seen[u32] = Seen::new()
         let mut out: List[u32] = []
         for i in at:
             let c = *i
@@ -531,31 +606,51 @@ impl['a] Exclusive['a]:
         for (arg, mutable, call) in &g.f.lent:
             if mutable && call != NONE:
                 receivers[call] = arg
-        let mut by_comp: Map[u32, *List[u32]] = {}
-        let mut tables: Tables? = .None
-        let mut told: Set[u32] = Set::new()
+        let mut kept = Kept::new(self.sol)
+        # The `Ref` of each loan that conflict checks follow.
+        at := [for l in &g.loans => match l:
+            .Site(i) => i
+            _ => NONE]
+        let mut by_effect: List[Touch]? = .None
+        let mut told: Seen[u32] = Seen::new()
+        let mut ops: List[Operand] = []
         for c in 0..b.len():
             if !calls_signature(b.tags[c]) || b.syn[c] == NONE || marked.holds(b.syn[c]):
                 continue
-            args := taken(b, c)
+            slots(b, c, &mut ops)
+            let (lends, writes) = (false, false)
+            for op in &ops:
+                v := usize(op.value)
+                if v < c && g.f.places.loan[v]._0 != NONE:
+                    lends = true
+                    writes = writes || is_mut(&g.ls.u.names.pool, b.ty[v])
+            if !lends:
+                continue
+            # Those of `taken`.
+            args := [for op in &ops if usize(op.value) < c => op.value]
             # The loans that the arguments hold, by the binding they are of.
             let mut held: Map[u32, List[(u32, u32)]] = {}
-            if args.any(
-                fn(v): g.f.places.loan[usize(*v)]._0 != NONE && is_mut(self.pool(), b.ty[usize(*v)])
-            ):
-                held = self.held_by(&args, &mut by_comp)
+            if writes:
+                held = self.held_by(&args, &at, &mut kept)
             for v in &args:
                 place := g.f.places.loan[usize(*v)]
                 if place._0 == NONE:
                     continue
-                if tables.is_none():
-                    let mut writes = self.writes()
+                if by_effect.is_none():
+                    let mut writes = self.written.clone()
                     writes.sort_by_key(fn(x: &Touch): x._2)
-                    tables = .Some(Tables { writes, moves: self.moves(), touches: self.accesses() })
-                let .Some(t) = &tables else:
+                    by_effect = .Some(writes)
+                let .Some(writes) = &by_effect else:
                     break
                 receiver := receivers.get(&word(c)) == .Some(v)
-                let (node, how) = self.argument_conflict(t, &args, *v, word(c), receiver, &held)
+                let (node, how) = self.argument_conflict(
+                    writes,
+                    &args,
+                    *v,
+                    word(c),
+                    receiver,
+                    &held,
+                )
                 if node != NONE && told.insert(node):
                     out.push((node, words.in_call(self.name(place._0), how)))
                     break
@@ -563,17 +658,19 @@ impl['a] Exclusive['a]:
     fn held_by(
         &self,
         args: &List[u32],
-        by_comp: &mut Map[u32, *List[u32]],
+        at: &List[u32],
+        kept: &mut Kept,
     ) -> Map[u32, List[(u32, u32)]]:
         g := self.g
         let mut out: Map[u32, List[(u32, u32)]] = {}
         for u in args:
             let .Some(view) = g.val(*u) else:
                 continue
-            for r in &view.r:
-                for l in &*self.site_loans(*r, by_comp):
-                    let .Site(i) = &g.loans[usize(*l)] else:
-                        continue
+            for r in view.r:
+                if self.sol.empty(r):
+                    continue
+                for k in kept.of(self.sol, r, at):
+                    i := kept.items[k]
                     root := g.f.places.loan[usize(i)]._0
                     match out.get_mut(&root):
                         .Some(list) => list.push((*u, i))
@@ -584,7 +681,7 @@ impl['a] Exclusive['a]:
     # how it uses the place that the call takes.
     fn argument_conflict(
         &self,
-        t: &Tables,
+        writes: &List[Touch],
         args: &List[u32],
         v: u32,
         call: u32,
@@ -598,11 +695,11 @@ impl['a] Exclusive['a]:
         # A pointer that the callee can only keep lends nothing.
         if self.passed_pointer(v)._1 == place._0 && opaque_param(g.ls.u, b, usize(call), v):
             return (NONE, .Use)
-        if !is_mut(self.pool(), b.ty[usize(v)]):
-            moved := self.hit(&t.moves, place, v, call, &[])
+        if !is_mut(&self.g.ls.u.names.pool, b.ty[usize(v)]):
+            moved := self.hit(&self.moved, place, v, call, &[])
             if moved != NONE:
                 return (moved, .Move)
-            return (self.hit(&t.writes, place, v, call, &[]), .Write)
+            return (self.hit(writes, place, v, call, &[]), .Write)
         match held.get(&place._0):
             .Some(list) =>
                 for (u, i) in list:
@@ -630,8 +727,8 @@ impl['a] Exclusive['a]:
                         kept.push(read)
                     else if b.syn[usize(*u)] != NONE:
                         return (b.syn[usize(*u)], .Use)
-        if places.is_site(b, self.pool(), &*g.f.src, usize(v)):
-            return (self.hit(&t.touches, place, v, call, &kept), .Use)
+        if places.is_site(b, &self.g.ls.u.names.pool, &*g.f.src, usize(v)):
+            return (self.hit(&*self.uses(), place, v, call, &kept), .Use)
         (NONE, .Use)
 
     # The node of the first access of `list`, which is in the order of the
@@ -668,7 +765,7 @@ impl['a] Exclusive['a]:
         b := self.g.f.b
         if is_const(u):
             return (NONE, NONE)
-        match self.pool().get(b.ty[usize(u)]):
+        match self.g.ls.u.names.pool.get(b.ty[usize(u)]):
             .Ref(_, _, true) => pass
             _ => return (NONE, NONE)
         let v = u
@@ -678,9 +775,3 @@ impl['a] Exclusive['a]:
             return (NONE, NONE)
         let (root, path) = self.g.f.places.at[usize(v)]
         (v, if path == 0: root else: NONE)
-
-# The body's accesses by where their effects happen.
-struct Tables:
-    writes: List[Touch]
-    moves: List[Touch]
-    touches: List[Touch]

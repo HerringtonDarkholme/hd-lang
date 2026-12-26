@@ -11,7 +11,7 @@ use std.collections.Set
 use pkg.emit.code.{I32, I64}
 use pkg.emit.codec.{Coded, In, Out, read}
 use pkg.emit.rt.program.{Checked, Program, Runtime}
-use pkg.emit.sym.{DataAddr, Helper, RootProvider, Sym, TestGraph}
+use pkg.emit.sym.{DataAddr, Helper, RootProvider, Sym, TestGraph, with_parts}
 use pkg.emit.tables.ProgramTables
 use pkg.emit.unit.{LOCAL, ShimRequest, Static}
 use pkg.hash.xxh3.Hash128
@@ -362,7 +362,7 @@ impl['a] Making['a]:
         results := &self.made.roots[r].results
         let bang: List[u8]? = if self.suspends(&main): .Some(results.clone()) else: .None
         let context: List[RootProvider]? = if context.is_some(): .Some(entries) else: .None
-        .EntryPoll(main, providers, u32(results.len()), report, then, bang, context)
+        with_parts(.EntryPoll(main, providers, u32(results.len()), report, then, bang, context))
 
     fn suspends(&self, key: &Hash128) -> bool:
         self.p.frames.contains_key(key)
@@ -396,11 +396,11 @@ impl['a] Making['a]:
         audits: bool,
     ) -> void:
         let (key, report) = root
-        self.run("hd.init", .EntryInit(before))
+        self.run("hd.init", with_parts(.EntryInit(before)))
         poll := self.poll(0, key, report, after, .None)
         audit := if audits: self.p.runtime.checked.as_ref() else: .None
         let ended: Helper = match audit:
-            .Some(c) => .CheckedPoll(box(poll), c.audit)
+            .Some(c) => with_parts(.CheckedPoll(box(poll), c.audit))
             .None => collecting(poll)
         self.run("hd.poll", ended)
         asked := self.asked
@@ -440,7 +440,7 @@ impl['a] Making['a]:
         # forbidden context.
         inits := [for keys in &t.units => [for k in keys => (*k, true)]]
         graph := self.graph(t)
-        self.run("hd.test.init", .TestInitWalk(inits, graph))
+        self.run("hd.test.init", with_parts(.TestInitWalk(inits, graph)))
         let mut seen: Set[Hash128] = Set::new()
         for k in &t.runtime_inits:
             seen.insert(*k)
@@ -460,9 +460,9 @@ impl['a] Making['a]:
             .Some(step) =>
                 steps := [for k in 0..n => self.poll(n, step, .None, [], .Some(k))]
                 waits = waits || self.suspends(&step)
-                self.run("hd.test.step", .TestPoll(steps, again.clone()))
+                self.run("hd.test.step", with_parts(.TestPoll(steps, again.clone())))
             .None => pass
-        self.run("hd.test", .TestPoll(polls, again))
+        self.run("hd.test", with_parts(.TestPoll(polls, again)))
         if waits:
             self.wakes(false)
         self.reports()
@@ -471,7 +471,7 @@ impl['a] Making['a]:
         let mut waits = false
         for k in 0..inputs.len():
             i := &inputs[k]
-            self.run("hd.init.${i.number}", .EntryInit(i.before.clone()))
+            self.run("hd.init.${i.number}", with_parts(.EntryInit(i.before.clone())))
             poll := self.poll(k, i.key, .None, i.after.clone(), .None)
             self.start.inputs.push(.Inst(i.key))
             self.start.inputs.push(.Helper(poll.clone()))
@@ -524,7 +524,7 @@ pub fn start(p: &Program, asked: &Asked, made: &ProgramTables) -> Start:
 tests:
     use pkg.emit.codec.{new_in, new_out}
     use pkg.emit.rt.probe.{key, runtime}
-    use pkg.emit.sym.{Counted, Elem, HostArg, HostCounts, HostRes}
+    use pkg.emit.sym.{Counted, Elem, HostArg, HostCounts, HostRes, Shaped}
     use pkg.emit.tables.{Key, Root}
     use std.testing.{assert, assert_equal}
 
@@ -598,6 +598,11 @@ tests:
         a.put(&mut o)
         o.w.bytes.clone()
 
+    fn parts(s: &Sym) -> Shaped:
+        let .Helper(.Shaped(of)) = s else:
+            panic("no helper of parts")
+        (*of).clone()
+
     it("reads each entry's section as it was written, and no part of one"):
         let entries: List[(Entry, usize)] = [
             (.Fixture([key(1)]), 0),
@@ -627,10 +632,10 @@ tests:
         )
         waits := start(&program(true), &a, &made(3))
         assert_equal(names(&waits), "${names(&still)}, hd.wake, hd.cancel, hd.abandon")
-        match &waits.exports[3]._1:
-            .Helper(.CheckedPoll(poll, audit)) =>
+        match &parts(&waits.exports[3]._1):
+            .CheckedPoll(poll, audit) =>
                 assert_equal(audit, key(18))
-                match &*poll:
+                match &parts(&.Helper(*poll)):
                     .EntryPoll(main, _, results, _, _, bang, context) =>
                         assert_equal(main, key(50))
                         assert_equal(results, 2)
@@ -644,7 +649,7 @@ tests:
         s := start(&program(false), &a, &made(3))
         match &s.exports[1]._1:
             .Helper(.CollectPoll(poll)) =>
-                match &*poll:
+                match &parts(&.Helper(*poll)):
                     .EntryPoll(_, providers, _, _, _, _, .Some(context)) =>
                         let mut supers: List[(u64, List[u32])] = []
                         for p in providers:
@@ -662,15 +667,15 @@ tests:
             "hd.test.init, hd.test.step, hd.test, hd.wake, hd.cycles.pointer, "
             + "hd.cycles.length, hd.count.pairs.pointer, hd.count.pairs.length",
         )
-        match &s.exports[0]._1:
-            .Helper(.TestInitWalk(inits, graph)) =>
+        match &parts(&s.exports[0]._1):
+            .TestInitWalk(inits, graph) =>
                 assert_equal(inits.len(), 2)
                 assert_equal(graph.units, 2)
                 assert_equal(graph.at.data, LOCAL)
                 assert_equal(graph.scratch.data, LOCAL + 1)
             _ => assert(false)
-        match &s.exports[2]._1:
-            .Helper(.TestPoll(polls, again)) =>
+        match &parts(&s.exports[2]._1):
+            .TestPoll(polls, again) =>
                 assert_equal(polls.len(), 2)
                 assert_equal(again.clone(), [key(61), key(62)])
             _ => assert(false)

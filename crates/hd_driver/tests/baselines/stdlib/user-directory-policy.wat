@@ -149,8 +149,6 @@
                 i32.const 11
                 local.set $t6
                 local.set $t7
-                local.get $t7
-                call $retain
               else
                 i32.const 124 ;; &"HOME"
                 i32.const 4
@@ -354,8 +352,6 @@
                     i32.const 27
                     local.set $t9
                     local.set $t12
-                    local.get $t12
-                    call $retain
                   else
                     i32.const 182 ;; &".config"
                     i32.const 7
@@ -580,8 +576,6 @@
                   i32.const 14
                   local.set $t4
                   local.set $t14
-                  local.get $t14
-                  call $retain
                 else
                   i32.const 229 ;; &".cache"
                   i32.const 6

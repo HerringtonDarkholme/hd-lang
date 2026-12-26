@@ -128,7 +128,7 @@ pub type Segs = List[(string, u32)]
 
 pub fn segments(l: &Lower, n: usize) -> Segs:
     let mut out: Segs = []
-    for t in l.src.direct_tokens(n):
+    for t in l.src.each_token(n):
         match l.src.tkind(t):
             .Some(k) =>
                 if k == IDENT || k == RAW_IDENT || k == KW_SELF_TYPE:
@@ -168,7 +168,7 @@ pub fn trait_of(l: &Lower, t: u32) -> u32?:
         .None => .None
 
 # `never`, `void` or the primitive a written name is (`types.prim.set`).
-fn builtin_ty(name: string) -> u32?:
+pub fn builtin_ty(name: string) -> u32?:
     if name == "never":
         return .Some(NEVER)
     if name == "void":
@@ -486,7 +486,7 @@ pub fn args_of(l: &mut Lower, n: usize, def: u32) -> Args:
         return out
     let .Some(al) = l.src.child(n, TYPE_ARGUMENT_LIST) else:
         return out
-    for a in l.src.children(al):
+    for a in l.src.each(al):
         position := out.tys.len()
         k := l.src.kind(a)
         if k == ASSOCIATED_TYPE_BINDING:
@@ -598,7 +598,7 @@ pub fn const_arg(l: &mut Lower, argument: usize, want: u8?) -> u32:
                 return POISON
     l.const_declared = .None
     read := l.u.const_read(l.module)
-    bits := l.u.ptr_bits
+    bits := l.u.r.world.usize_bits
     names := l.names
     src := l.src
     match const_argument(l, names, src, argument, want, bits, read):
@@ -693,10 +693,9 @@ pub fn fill_type_args(
     for k in args.len()..gs.len():
         let .Some(d) = gs[k].default else:
             break
-        if names.pool.has_poison(d):
-            break
-        t := names.pool.subst_owner(d, owner, &v)
-        v.push(t)
+        # One in error is the error's in each use, so every use has all of
+        # its arguments.
+        v.push(names.pool.subst_owner(d, owner, &v))
     v
 
 ## The alias body `body` with its positional parameters replaced by
@@ -738,7 +737,14 @@ fn apply(l: &mut Lower, def: u32, kind: u8, args: &Args, n: usize, referent: boo
         (name == "Fn" || name == "SuspendFn")
         && l.names.module_node(def) == l.names.known.ops_module
     ):
-        inputs := if args.tys.is_empty(): POISON else: args.tys[0]
+        if args.tys.is_empty():
+            l.error(
+                "partial-generic-arguments",
+                span,
+                "`$name` is written without its inputs, which are a tuple type, as in `$name[(A, B), O]`",
+            )
+            return POISON
+        inputs := args.tys[0]
         if !is_inputs_tuple(l, inputs):
             l.error(
                 "generic-kind-mismatch",
@@ -794,6 +800,9 @@ fn apply(l: &mut Lower, def: u32, kind: u8, args: &Args, n: usize, referent: boo
                         "`$name` is written without its parameter `$param`, which has no default",
                     )
                     return POISON
+                else:
+                    # Its default has an error.
+                    filled.push(POISON)
         .None => pass
     if kind == ALIAS:
         record_alias_use(l, def, &filled, args, n)
@@ -930,7 +939,7 @@ pub fn key_value(l: &mut Lower, n: usize) -> u32?:
     span := l.src.span(n)
     found := find_path(l, &segs, span)
     match found:
-        .Item(def, ALIAS) =>
+        .Item(def, kind) if kind == ALIAS =>
             body := l.u.alias_body(def).map(fn(a): a.body).unwrap_or(POISON)
             match l.names.pool.get(body):
                 .Row(_) =>
@@ -984,6 +993,20 @@ fn apply_trait(l: &mut Lower, def: u32, args: &Args, self_ty: u32?, span: Span) 
     full := with_outer_args(l, def, &args.tys, span)
     written := l.names.pool.list(&full)
     list := l.u.fill_trait_args(def, written, self_ty)
+    # That of a trait value or a key is told of the type or row it is in.
+    for gs in l.u.generics_of(def):
+        if self_ty.is_none():
+            break
+        # `types.generic.default.written-missing`
+        given := l.names.pool.list_len(list)
+        spoilt := gs.iter()
+            .any(fn(g):
+                g.default.is_some_and(fn(t): l.names.pool.has_poison(t))
+            )
+        if given < gs.len() && !spoilt:
+            message := "`${l.names.display_name(def)}` is written without all of its generic arguments"
+            l.error("partial-generic-arguments", span, message)
+            return .None
     let (bindings, bad) = resolve_bindings(
         l.names,
         l.u,
@@ -1016,7 +1039,7 @@ pub fn row_of(l: &mut Lower, node: usize?) -> u32:
         return EMPTY_ROW
     let mut data = RowData { keys: [], params: [] }
     let poisoned = false
-    for c in l.src.children(n):
+    for c in l.src.each(n):
         if l.src.kind(c) != NAMED_TYPE:
             continue
         segs := segments(l, c)
@@ -1082,20 +1105,21 @@ fn type_param_in_row(l: &mut Lower, c: usize, name: string, sym: u32) -> bool:
                 )
             return true
         .None => pass
-    message := "`$name` is a type parameter used in a row: declare it as `\$$name`"
-    let .Some(i) = l.gn.decls.last_index(sym) else:
-        # A parameter of the body around a local function, whose declaration is
-        # another's to change.
-        if l.gn.tys.last_index(sym).is_none():
-            return false
+    message := "`$name` is a type parameter, not a row parameter: declare it as `\$$name`"
+    let at: Span? = match l.gn.decls.last_index(sym):
+        .Some(i) => .Some(l.gn.decls.items[i].span)
+        .None if l.gn.tys.last_index(sym).is_none() => return false
+        # One of a declaration around a local function.
+        .None =>
+            l.within_at(name).or_else(fn(): l.outer_at(sym).flatten())
+    let .Some(decl) = at else:
         l.error("generic-kind-mismatch", l.src.span(c), message)
         return true
-    decl := l.gn.decls.items[i].span
     if l.kind_reported.contains_key(&decl.lo):
         return true
     l.kind_reported[decl.lo] = true
     l.error("generic-kind-mismatch", l.src.span(c), message)
-    l.diags.add_fix("declare `$name` as a row parameter", true, before(decl), "\$")
+    l.diags.add_fix("mark the parameter as a row parameter", true, before(decl), "\$")
     true
 
 # An alias written in a row (`req.row.alias.expand`): a row alias stands
@@ -1788,7 +1812,7 @@ pub fn lifetime(l: &mut Lower, n: usize) -> u16:
 # `p` and its fields, which the checker resolves; its slot elides.
 fn result_path(l: &mut Lower, n: usize, t: u32) -> void:
     let mut fields: List[u32] = []
-    for k in l.src.direct_tokens(n):
+    for k in l.src.each_token(n):
         kind := l.src.tkind(k)
         if kind == .Some(IDENT) || kind == .Some(RAW_IDENT):
             fields.push(l.sym(k))
@@ -1840,7 +1864,7 @@ pub fn lifetime_args(l: &mut Lower, n: usize, def: u32, kind: u8) -> List[u16]:
     let mut ids: List[u16] = []
     match l.src.child(n, TYPE_ARGUMENT_LIST):
         .Some(al) =>
-            for t in l.src.direct_tokens(al):
+            for t in l.src.each_token(al):
                 if l.src.tkind(t) == .Some(LIFETIME):
                     ids.push(lifetime_of(l, t))
         .None => pass
@@ -2164,6 +2188,8 @@ fn projection(l: &mut Lower, n: usize) -> u32:
     base := if kids.is_empty(): VOID else: ty(l, kids[0])
     let .Some(t) = l.src.name(n) else:
         return POISON
+    if base == POISON:
+        return POISON
     name := l.sym(t)
     span := l.src.span(n)
     let mut cands: List[(u32, u32)] = []
@@ -2324,7 +2350,7 @@ pub fn prelude_shadow(l: &mut Lower, node: usize, name: string) -> void:
 ## The generic parameters among `gl`'s children.
 pub fn parameter_nodes(l: &Lower, gl: usize) -> List[usize]:
     let mut out: List[usize] = []
-    for c in l.src.children(gl):
+    for c in l.src.each(gl):
         k := l.src.kind(c)
         if k == GENERIC_PARAMETER || k == CONST_PARAMETER:
             out.push(c)
@@ -2470,7 +2496,7 @@ fn finish(l: &mut Lower, d: Declared, takes_default: bool) -> Generic:
                 written.push(slots)
             # `T < 'static` (`ref.generic.static`), or one declared lifetime
             # (`F < Fn() -> void & 'a`, `ref.generic.outlives`).
-            for t in l.src.direct_tokens(bl):
+            for t in l.src.each_token(bl):
                 if l.src.tkind(t) != .Some(LIFETIME):
                     continue
                 if l.src.text(t) == "'static":

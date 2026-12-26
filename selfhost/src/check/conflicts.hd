@@ -1,8 +1,8 @@
-## Promotion conflicts (`names.conflict.*`): `ambiguous-promoted-member`, as
-## `crates/hd_check/src/conflicts.rs`. The members of a struct are its own
-## fields and inherent methods at depth 0, and the `pub` ones of every
-## embedded part at the part's depth. A part's embedded fields count as its
-## members, so a type embedded through two paths at one depth conflicts.
+## Promotion conflicts (`names.conflict.*`): `ambiguous-promoted-member`. The
+## members of a struct are its own fields and inherent methods at depth 0, and
+## the `pub` ones of every embedded part at the part's depth. A part's embedded
+## fields count as its members, so a type embedded through two paths at one
+## depth conflicts.
 ##
 ## Two members with one name at the smallest depth are a conflict at the later
 ## embedded field of the declaration. A private own member with the name of a
@@ -123,7 +123,7 @@ fn members_of(
 fn field_span(src: &Src, node: usize?, k: usize) -> Span?:
     block := src.child(node?, BLOCK)?
     let field = k
-    for n in src.children(block):
+    for n in src.each(block):
         kind := src.kind(n)
         if kind != DATA_FIELD && kind != EMBEDDED_FIELD:
             continue

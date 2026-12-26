@@ -1,16 +1,25 @@
-## The facts of a function (`crates/hd_check/src/facts.rs`, annotations,
-## "Function Facts"): one hidden body, `Facts { items: [...] }`, that makes
-## the value of each decorator line in source order, as ordinary code of the
-## function's module. `facts_of(f)` calls it.
+## The facts of a function (annotations, "Function Facts"): one hidden body,
+## `Facts { items: [...] }`, that makes the value of each decorator line in
+## source order, as ordinary code of the function's module. `facts_of(f)` calls
+## it.
 ##
-## The other fact expressions of a module, those of a type, its members and
-## its derivation blocks, make no body: Rust hd checks them for their
-## diagnostics only.
+## The other fact expressions of a module, those of a type, its members and its
+## derivation blocks, make no body: they are checked for their diagnostics
+## only.
 ##
 ## Cost: each decorator's expression once, and a call for each.
 use pkg.check.noted.name_used
 use pkg.check.fnref.{member_of_trait, member_of_type, trait_named}
-use pkg.check.report.{REPORTED, error_value, outcome, report, settled_type, shown, spoiled}
+use pkg.check.report.{
+    REPORTED,
+    error_value,
+    not_known,
+    outcome,
+    report,
+    settled_type,
+    shown,
+    spoiled,
+}
 use pkg.check.body.{
     Checked,
     Ck,
@@ -60,8 +69,8 @@ use pkg.types.intern.{HIDDEN, NONE}
 use pkg.types.unify.GENERAL
 use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, NEVER, POISON, USIZE, VOID}
 
-## The kind of a facts body (`BodyKind::Fact`). Rust hd checks it as a
-## default's, whose kind its bytes have, and gives it this one after.
+## The kind of a facts body (`BodyKind::Fact`). It is checked as a default's,
+## whose kind its bytes have, and the driver gives it this one after.
 pub let FACT: u8 = 3
 
 ## Checks the facts body of each function whose decorators attach values.
@@ -169,7 +178,7 @@ pub fn facts_body(
         match source:
             .Value(e) => values.push(.One(e, true))
             .Facts(e) if m.src.kind(e) == LIST_EXPR =>
-                for item in m.src.children(e):
+                for item in m.src.each(e):
                     if m.src.kind(item) != SPREAD_EXPR:
                         values.push(.One(item, false))
                         continue
@@ -181,7 +190,7 @@ pub fn facts_body(
     facts := names.known.facts
     # `Facts` shares its list, its first field.
     let .Some(items) = shared_items(m, facts) else:
-        return .Err("`Facts` without its items")
+        return .Err("ruled out: `Facts` without its items (std declares it)")
     ty := names.pool.intern_ty(&.Adt(.Declared(facts), EMPTY_LIST))
     let mut ck = checker(m, to, def, generics, ty)?
     at := word(to.node)
@@ -238,7 +247,7 @@ fn fact_list(ck: &mut Ck, e: usize, items: u32, code: string) -> Result[u32?, De
     found := ck.shallow(t)
     if found != NEVER && !spoiled(ck, found):
         if ck.is_open(found) && ck.class(found) == GENERAL:
-            return .Err("list of facts of an open type")
+            return .Err(not_known(ck, found, "list of facts", e))
         if ck.names.pool.adt(found).is_none_or(fn(a): a._0 != ck.names.known.list):
             # `annot.line.right.not-list`
             _ := settled_type(ck, found)?
@@ -249,8 +258,7 @@ fn fact_list(ck: &mut Ck, e: usize, items: u32, code: string) -> Result[u32?, De
     .Ok(if ck.m.reports.len() == before && !spoiled(ck, found): .Some(v) else: .None)
 
 # The list of the facts that the body `body` makes, as a value of its own: a
-# clone of the one that its `Facts`, of the first of `types`, shares
-# (`Ck::shared_facts_list`).
+# clone of the one that its `Facts`, of the first of `types`, shares.
 fn made_facts(
     ck: &mut Ck,
     body: u32,
@@ -290,11 +298,13 @@ fn one_fact(
         .Untyped => fact_value(ck, e, single, .None)?
         _ => return .Ok(.None)
     found := ck.shallow(t)
-    if found == NEVER || found == VOID:
-        return .Err("fact without a value")
+    if found == NEVER:
+        # Its panic ends the evaluation (`annot.fact.eval.panic-runtime`).
+        return .Ok(.Some(ck.coerce(r, t, erased, e)?))
     spot := ck.hold(r, t, word(e))
     object := ck.make_ref(&spot, false, true, word(e))
     shared := ck.b.body.ty[usize(object)]
+    ck.at = e
     inner := ck.zonk(t)?
     if ck.names.pool.trait_value(inner).is_some() || ck.names.pool.ref_slots(inner) != 0:
         return .Ok(.Some(as_dyn(ck, (object, shared), tv, erased, .Used, e)?))
@@ -325,8 +335,7 @@ fn rest(
 
 ## The type of the fact `e`, written in the scope of a declaration with the
 ## parameters `generics`; none when `e` has an error, which the check of the
-## declaration's facts reports (`Ck::fact_type`). `single` marks a
-## decorator's value.
+## declaration's facts reports. `single` marks a decorator's value.
 pub fn fact_type(
     m: *Module,
     to: &Attached,
@@ -363,17 +372,16 @@ fn typed(
             ck.zonk(t)
         _ => .Ok(POISON)
 
-# The `Facts` of type `ty` that shares the list `list` of type `items`
-# (`Ck::facts_of_list`).
+# The `Facts` of type `ty` that shares the list `list` of type `items`.
 fn facts_value(ck: &mut Ck, list: u32, items: u32, ty: u32, at: u32) -> u32:
     spot := ck.hold(list, items, at)
     shared := ck.make_ref(&spot, false, true, at)
     parts := ck.b.record(&[shared])
     ck.b.emit(NEW_STRUCT, NONE, parts, ty, at)
 
-## `facts_of(f)` for the function `f` of a module (`Ck::facts_of_call`,
-## `annot.facts-of.target`): a call of the body of its facts, or no facts when
-## no decorator attaches one. The argument is a name and no value.
+## `facts_of(f)` for the function `f` of a module (`annot.facts-of.target`): a
+## call of the body of its facts, or no facts when no decorator attaches one.
+## The argument is a name and no value.
 pub fn facts_of_call(ck: &mut Ck, args: &List[usize], n: usize) -> Result[(u32, u32), Declined]:
     if args.len() != 1 || !is_plain(ck.src.kind(args[0])):
         report(ck, "argument-count", n, "`facts_of` takes one argument")
@@ -388,7 +396,7 @@ pub fn facts_of_call(ck: &mut Ck, args: &List[usize], n: usize) -> Result[(u32, 
         body := ck.names.child(def, HIDDEN, "facts")
         return .Ok((facts_call(ck, body, EMPTY_LIST, ty, at), ty))
     let .Some(items) = shared_items(ck.m, facts) else:
-        return .Err("`Facts` without its items")
+        return .Err("ruled out: `Facts` without its items (std declares it)")
     list := listed(ck, &[], items, at)?
     .Ok((facts_value(ck, list, items, ty, at), ty))
 
@@ -404,7 +412,7 @@ pub fn no_target(ck: &mut Ck, at: usize, why: string) -> void:
 fn target(ck: &mut Ck, e: usize) -> Result[u32?, Declined]:
     let head = e
     while [FIELD_EXPR, PATH_EXPR, TYPE_ARGS_EXPR].contains(&ck.src.kind(head)):
-        head = ck.parts(head)[0]
+        head = ck.part(head, 0)
     kind := ck.src.kind(e)
     if ck.src.kind(head) != NAME_EXPR || kind == TYPE_ARGS_EXPR:
         no_target(ck, e, "this argument is not a name")
@@ -418,7 +426,7 @@ fn target(ck: &mut Ck, e: usize) -> Result[u32?, Declined]:
         return match ck.named_item(token):
             .Some(def) => .Ok(function(ck, def, e))
             .None => absent(ck, name, token, e)
-    base := ck.parts(e)[0]
+    base := ck.part(e, 0)
     member := ck.src.span_tokens(e)._1
     match ck.module_named(base):
         .Some(module) =>
@@ -524,10 +532,10 @@ fn is_function(ck: &Ck, def: u32) -> bool:
         .Fn(_, _) => true
         _ => false
 
-# A list of type `ty` that holds `values` (`Ck::list_of_parts`).
+# A list of type `ty` that holds `values`.
 fn listed(ck: &mut Ck, parts: &List[Made], ty: u32, at: u32) -> Result[u32, Declined]:
     let .Some((_, args)) = ck.nominal(ty) else:
-        return .Err("`Facts` without its items")
+        return .Err("ruled out: `Facts` without its items (std declares it)")
     targs := ck.names.pool.list_items(args)
     choice := ck.builder_choice(false)?
     local := ck.b.local(ty, ck.names.sym("\$ref"), L_ASSIGNED, at)
@@ -575,8 +583,13 @@ tests:
     it("has no body without a line that attaches a value"):
         assert_equal(made("@track_caller\nfn f() -> void: pass\n"), ["no body"])
 
-    it("leaves a line that gives no value"):
-        assert_equal(made("@none()\nfn f() -> void: pass\n"), ["fact without a value"])
+    it("takes any value, and one that never comes"):
+        for (line, first) in [
+            ("@none()", "app/none[] () : ()"),
+            ("@end()\nfn end() -> never: end()\n\n@end()", "app/end[] () : never"),
+        ]:
+            source := "$line\nfn f() -> void: pass\n"
+            assert_equal(made(source).first(), .Some(first), reason=line)
 
     # The body of `g` in a module where `f` has the facts of `lines`.
     fn read(lines: string, body: string) -> string:

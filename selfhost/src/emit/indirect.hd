@@ -30,12 +30,12 @@ use pkg.emit.place
 use pkg.emit.provider
 use pkg.emit.place.{Src, memory, store_src}
 use pkg.emit.request.{SUSPENDS, Target}
-use pkg.emit.sym.{DataAddr, Part as SymPart, Sym}
+use pkg.emit.sym.{DataAddr, Part as SymPart, Sym, with_parts}
 use pkg.emit.taken.lies_at
 use pkg.emit.unit.Func
 use pkg.own.shape.borrowed_alias
 use pkg.hash.xxh3.Hash128
-use pkg.tir.body.{Body, Place, PlaceRoot, Proj, READ_BORROW, READ_COPY, READ_MOVE, is_const}
+use pkg.tir.body.{Body, Place, PlaceRoot, READ_BORROW, READ_COPY, READ_MOVE, is_const}
 use pkg.tir.tag
 use pkg.types.intern.NONE
 use pkg.types.pool.STRING
@@ -111,9 +111,6 @@ fn uses(em: &Em, v: u32) -> u32:
 
 fn is_inst(v: u32) -> bool:
     v != NONE && !is_const(v)
-
-fn all_fields(proj: &List[Proj]) -> bool:
-    place.fields(proj).is_some()
 
 ## Whether a value of `t` kept by address is released from it at its drop.
 fn released(em: &mut Em, t: u32) -> bool:
@@ -221,7 +218,7 @@ pub fn release(em: &mut Em, l: u32) -> Result[bool, string]:
         _ => pass
     address(em, at, off)
     m := memory(em, t)?
-    em.code.helper(.DropParts(m.leaves.clone(), [(0, way)]))
+    em.code.helper(with_parts(.DropParts(m.leaves.clone(), [(0, way)])))
     .Ok(true)
 
 ## `Retain` of copy read `v` whose bits lie in memory, counted where they lie

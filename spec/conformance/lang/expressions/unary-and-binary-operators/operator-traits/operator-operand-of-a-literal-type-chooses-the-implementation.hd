@@ -1,0 +1,37 @@
+# test: an operand of a literal's type chooses among the implementations of its operator
+# Spec 05 Operators: expr.op.left-dispatch.right-type.
+# expect-stdout: 1.5
+# expect-stdout: 3.0
+# expect-stdout: 6
+# expect-stdout: 8
+# expect-stdout: 2.25
+use std.ops.Mul
+
+struct Pair[T]:
+    x: T
+
+impl[T < Mul[Out = T] & Copy] Mul for Pair[T]:
+    type Out = Pair[T]
+
+    fn mul(self, other: Pair[T]) -> Pair[T]:
+        Pair { x: self.x * other.x }
+
+impl[T < Mul[Out = T] & Copy] Mul[T] for Pair[T]:
+    type Out = Pair[T]
+
+    fn mul(self, other: T) -> Pair[T]:
+        Pair { x: self.x * other }
+
+pub fn main() -> void $ Console:
+    # Nothing says the type of the literals but the operator's result.
+    one := Pair { x: 1.0 }
+    println((one * Pair { x: 1.5 }).x)
+    half := Pair { x: 1.5 }
+    doubled := half * 2.0
+    println(doubled.x)
+    two := Pair { x: 2 }
+    three := Pair { x: 3 }
+    println((two * three).x)
+    println((two * 4).x)
+    square := half * half
+    println(square.x)

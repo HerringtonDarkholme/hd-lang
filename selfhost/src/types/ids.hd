@@ -1,0 +1,115 @@
+## A map from an id to an id, for the tables that a pass makes one of for each
+## body and asks at each of its nodes. An id is a small number that its table
+## gave, so a multiply spreads it as well as a hash of its bytes does, and an
+## entry is two words of one list.
+##
+## Cost: one multiply and, at a load of at most a half, about 1.5 slots read a
+## question. An empty one makes no table.
+use pkg.types.intern.NONE
+
+# The slots of the first table, a power of two.
+let FIRST: usize = 16
+
+# The words of a table that still grows fourfold.
+let FEW: usize = 1024
+
+## A map whose keys are never [`NONE`], which marks a free slot.
+pub struct Ids:
+    # By slot, its key and its value.
+    slots: List[u32] = []
+    # The bits that a product is shifted by to give a slot.
+    shift: u32 = 0
+    count: usize = 0
+
+fn slot_of(key: u32, shift: u32) -> usize:
+    usize(key.wrapping_mul(0x9E3779B1) >> shift)
+
+impl Ids:
+    pub fn new() -> Ids:
+        Ids { slots: [], shift: 0, count: 0 }
+
+    pub fn len(&self) -> usize:
+        self.count
+
+    pub fn is_empty(&self) -> bool:
+        self.count == 0
+
+    # Where `key` lies, or the free slot that it would take. There is a table.
+    fn place(&self, key: u32) -> usize:
+        last := self.slots.len() / 2 - 1
+        let at = slot_of(key, self.shift)
+        while true:
+            found := self.slots[2 * at]
+            if found == key || found == NONE:
+                break
+            at = (at + 1) & last
+        at
+
+    pub fn get(&self, key: u32) -> u32?:
+        if self.count == 0:
+            return .None
+        at := self.place(key)
+        if self.slots[2 * at] == key: .Some(self.slots[2 * at + 1]) else: .None
+
+    pub fn contains(&self, key: u32) -> bool:
+        self.count != 0 && self.slots[2 * self.place(key)] == key
+
+    ## Gives `key` the value `value`, in place of the one it has.
+    pub fn set(&mut self, key: u32, value: u32) -> void:
+        if key == NONE:
+            panic("the absent id has no entry")
+        if 4 * (self.count + 1) > self.slots.len():
+            self.grow()
+        at := self.place(key)
+        if self.slots[2 * at] == NONE:
+            self.slots[2 * at] = key
+            self.count += 1
+        self.slots[2 * at + 1] = value
+
+    # Makes room: four times the slots while they are few, so that a body's
+    # table places an entry again seldom, then twice. Cost: O(1) amortized an
+    # entry.
+    fn grow(&mut self) -> void:
+        size := if self.slots.is_empty():
+            FIRST
+        else if self.slots.len() < FEW:
+            2 * self.slots.len()
+        else:
+            self.slots.len()
+        let mut wider = Ids { slots: List::filled(2 * size, NONE), shift: 0, count: self.count }
+        wider.shift = 32 - size.trailing_zeros()
+        for k in 0..self.slots.len() / 2:
+            key := self.slots[2 * k]
+            if key != NONE:
+                at := wider.place(key)
+                wider.slots[2 * at] = key
+                wider.slots[2 * at + 1] = self.slots[2 * k + 1]
+        *self = wider
+
+tests:
+    use std.testing.assert_equal
+
+    it("keeps the last value of each id, however many there are"):
+        let mut ids = Ids::new()
+        assert_equal(ids.get(3), .None)
+        for k in 0..1000u32:
+            ids.set(k * 0x10001, k)
+            ids.set(k * 0x10001, k + 1)
+        assert_equal(ids.len(), 1000)
+        for k in 0..1000u32:
+            assert_equal(ids.get(k * 0x10001), .Some(k + 1))
+            assert(!ids.contains(k * 0x10001 + 1))
+
+    # A probe reads few slots, for ids in a row, spaced by a power of two, and
+    # of the body's tier, whose top bits are set.
+    it("reads about two slots a question"):
+        for (first, step) in [(0u32, 1u32), (7, 64), (0x80000000, 1), (0x80100000, 4096)]:
+            let mut ids = Ids::new()
+            for k in 0..1000u32:
+                ids.set(first + k * step, k)
+            let read: usize = 0
+            for k in 0..1000u32:
+                last := ids.slots.len() / 2 - 1
+                key := first + k * step
+                read += ((ids.place(key) + last + 1 - slot_of(key, ids.shift)) & last) + 1
+            assert(read <= 2500, "$read slots for 1000 ids from $first by $step")

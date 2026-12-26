@@ -1,0 +1,4 @@
+# test: a number is no value of never
+# Spec 04 Never: types.never.assignable.
+fn f() -> never:
+    1 # diagnostic: type-mismatch

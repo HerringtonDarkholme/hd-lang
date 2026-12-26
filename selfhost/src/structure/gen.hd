@@ -1,10 +1,10 @@
 ## One generated body of a `Structure` under construction, and the values it
-## is made of (`hd_structure::Gen`): the records of `std.meta`, the handles,
+## is made of: the records of `std.meta`, the handles,
 ## and the calls of a walker, describer or source.
 use std.collections.Set
 use pkg.resolve.item.{Field, FnSig, Item, TraitData}
 use pkg.resolve.names.{HIDDEN, MEMBER, Names}
-use pkg.structure.target.{Mem, Shape, Target, Var}
+use pkg.structure.target.{Mem, Shape, Var}
 use pkg.tir.body.{
     Body,
     CHOICE_BOUND,
@@ -31,6 +31,7 @@ use pkg.tir.tag.{
     C_WEAKEN,
     DEFAULT_CALL,
     IF,
+    ITEM_REF,
     MATCH,
     NEW_STRUCT,
     NEW_TUPLE,
@@ -59,11 +60,11 @@ pub struct Cx:
     # The documentation of the target's type, by the dotted member path.
     docs: *mut Map[string, string]
 
-## A generator's context for the declarations `items`, which hold `target`.
-## Cost: linear in the target's documentation.
-pub fn context(names: *mut Names, items: fn(u32) -> (*Item)?, target: &Target) -> Cx:
+## A generator's context for the target type `ty`, over the declarations
+## `items`. Cost: linear in the target's documentation.
+pub fn context(names: *mut Names, items: fn(u32) -> (*Item)?, ty: u32) -> Cx:
     let mut docs: Map[string, string] = {}
-    match names.pool.adt(target.ty):
+    match names.pool.adt(ty):
         .Some((def, _)) =>
             match items(def):
                 .Some(it) =>
@@ -84,11 +85,12 @@ impl Cx:
             panic("${self.names.path(def)} is no trait")
         data.clone()
 
+    ## The signature of the function or the method `def`.
     pub fn method_sig(&self, def: u32) -> FnSig:
         let .Some(item) = (self.items)(def) else:
             panic("no declaration of ${self.names.path(def)}")
-        let .Method(_, sig, _, _) = &item.data else:
-            panic("${self.names.path(def)} is no method")
+        let .Some(sig) = item.sig() else:
+            panic("${self.names.path(def)} has no signature")
         sig.clone()
 
     # The arguments of the protocol `def` at target `s`: `s`, then one for
@@ -201,6 +203,37 @@ impl Gen:
             .Err(errs) =>
                 # Only a bug of the generator gives an invalid body.
                 panic("generated structure: ${errs[0].what}")
+
+    ## Ends a body that calls no factory: the open `block`, whose value is
+    ## `value`, of type `ty`.
+    pub fn close(self, block: usize, value: u32, ty: u32) -> Body:
+        let mut g = self
+        root := g.b.close_block(block, value, ty, SYN)
+        g.finish(root)._0
+
+    ## The type of a function that does not suspend and needs nothing.
+    pub fn fn_ty(&self, types: &List[u32], ret: u32) -> u32:
+        pool := &mut self.names.pool
+        deps := pool.fn_deps_written(types, ret, &[])
+        params := pool.list(types)
+        pool.intern_ty(&.Fn(params, ret, EMPTY_ROW, false, FIXED, deps))
+
+    ## A call of `def[targs]`.
+    pub fn call_of(&mut self, def: u32, targs: &List[u32], args: &List[u32], ret: u32) -> u32:
+        list := self.names.pool.list(targs)
+        self.b.call(&.Item(def, list), args, &.None, ret, SYN)
+
+    ## `def[targs]` as a function value of type `ty`.
+    pub fn item_ref(&mut self, def: u32, targs: &List[u32], ty: u32) -> u32:
+        item := self.b.record(&[def])
+        args := self.b.record(&[self.names.pool.list(targs)])
+        self.b.emit(ITEM_REF, item, args, ty, SYN)
+
+    ## `at`, of type `ty`, lent as a `&ty`.
+    pub fn lend(&mut self, at: &Place, ty: u32) -> u32:
+        to := self.lent(ty)
+        place := self.b.place(at)
+        self.b.emit(REF, place, REF_LOCAL, to, SYN)
 
     # The parameters of `owner`, as types.
     fn params_of(&self, owner: u32) -> List[u32]:
@@ -388,9 +421,9 @@ impl Gen:
         rec := self.b.record(held)
         self.b.emit(NEW_VARIANT, word(index), rec, ty, SYN)
 
-    # A list of type `lt` with `items`, built as a list literal is
-    # (`expr.list.builder`).
-    fn new_list(&mut self, lt: u32, items: &List[u32]) -> u32:
+    ## A list of type `lt` with `items`, built as a list literal is
+    ## (`expr.list.builder`).
+    pub fn new_list(&mut self, lt: u32, items: &List[u32]) -> u32:
         names := self.names
         trait_ := names.known.from_list_literal
         item := self.list_item(lt)
@@ -412,9 +445,9 @@ impl Gen:
             _ := self.b.call(&push, &[r, *x], &.None, VOID, SYN)
         self.b.get(l, READ_MOVE, lt, SYN)
 
-    # The item type of a `List[T]`: a tuple's rest (types.tuple.rest.list)
-    # and the directories are lists.
-    fn list_item(&self, t: u32) -> u32:
+    ## The item type of a `List[T]`: a tuple's rest (types.tuple.rest.list)
+    ## and the directories are lists.
+    pub fn list_item(&self, t: u32) -> u32:
         let .Some(item) = self.names.pool.sole_arg(t, self.names.known.list) else:
             panic("a generated list must be a List")
         item
@@ -480,10 +513,7 @@ impl Gen:
     # Closes `o`, whose value is `v`, of type `ret`.
     fn close_closure(&mut self, o: Opened, v: u32, ret: u32) -> u32:
         root := self.b.close_block(o.block, v, ret, SYN)
-        pool := &mut self.names.pool
-        deps := pool.fn_deps_written(&o.types, ret, &[])
-        params := pool.list(&o.types)
-        ty := pool.intern_ty(&.Fn(params, ret, EMPTY_ROW, false, FIXED, deps))
+        ty := self.fn_ty(&o.types, ret)
         self.b.close_sub(&o.mark, root, ty, SYN)
 
     # The copied `value` of type `ty` in a new object, as a shared reference
@@ -522,8 +552,8 @@ impl Gen:
         at := self.b.place(&Place { root: .Value(s), proj })
         self.b.emit(REF, at, REF_LOCAL, to, SYN)
 
-    # `SwitchTag` or `SwitchInt` of `v`, by `tag`.
-    fn switch(&mut self, tag: u8, v: u32, index: usize, then: u32, other: u32, ty: u32) -> u32:
+    ## `SwitchTag` or `SwitchInt` of `v`, by `tag`.
+    pub fn switch(&mut self, tag: u8, v: u32, index: usize, then: u32, other: u32, ty: u32) -> u32:
         rec := self.b.record(&[word(index), then, other])
         self.b.emit(tag, v, rec, ty, SYN)
 
@@ -813,6 +843,14 @@ impl Gen:
             r := self.protocol_call(trait_, method, w, &[own], &args)
             _ := self.try_(r, ret)
 
+    ## A match on the enum that `x` refers to: `arms` has a block without a
+    ## value for each of `vars`.
+    pub fn match_on(&mut self, x: u32, vars: &List[Var], arms: &List[u32]) -> void:
+        let mut blocks = [self.decision(x, &[for v in vars => v.index], .None)]
+        blocks.extend(arms.clone())
+        rec := self.b.record(&blocks)
+        _ := self.b.emit(MATCH, x, rec, VOID, SYN)
+
     ## `walk(&self, w)`: matches the borrowed value, then lends its members.
     pub fn walk(&mut self, sig: &FnSig, vars: &List[Var]) -> u32:
         ps := self.params(sig)
@@ -830,10 +868,7 @@ impl Gen:
                 arm := self.b.open_block()
                 self.visit(walker, ps[1], v, .Some(x), sig.ret)
                 arms.push(self.b.close_block(arm, NONE, VOID, SYN))
-            let mut blocks = [self.decision(x, &[for v in vars => v.index], .None)]
-            blocks.append(&mut arms)
-            rec := self.b.record(&blocks)
-            _ := self.b.emit(MATCH, x, rec, VOID, SYN)
+            self.match_on(x, vars, &arms)
         ok := self.variant(0, &[NONE], sig.ret)
         self.b.close_block(block, ok, sig.ret, SYN)
 

@@ -1,0 +1,26 @@
+# test: a prefixed string of unit and of never
+# Spec 04 Never: types.never.fits, expr.prefix.fn-call.
+# expect-stdout: 1 2
+use std.console.{Console, println}
+use std.ops.{Template, str_prefix}
+
+@str_prefix
+fn sql(t: Template[&dyn Any]) -> i32:
+    1
+
+@str_prefix
+fn un(t: Template[()]) -> i32:
+    2
+
+@str_prefix
+fn num(t: Template[i32]) -> i32:
+    3
+
+fn nop() -> void:
+    pass
+
+fn stops() -> i32:
+    num"a ${panic("no")}"
+
+pub fn main() -> void $ Console:
+    println("${sql"a ${()}"} ${un"a ${nop()}"}")

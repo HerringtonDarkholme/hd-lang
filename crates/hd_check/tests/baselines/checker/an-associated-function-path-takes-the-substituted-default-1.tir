@@ -12,4 +12,4 @@ impl[T, U] Cell[T, U]:
 fn f() -> i32:
     Cell::[i32]::first_of("s")
     0
-> error: main.hd:311..314: type-mismatch: in inferred argument: expected List[i32], found string
+> error: main.hd:311..314: type-mismatch: in argument: expected List[i32], found string

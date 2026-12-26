@@ -57,7 +57,7 @@ pub fn gives_union(ck: &mut Ck, args: &List[usize]) -> bool:
     for given in args:
         kind := ck.src.kind(*given)
         value := if kind == NAMED_ARGUMENT: ck.src.children(*given)[0] else: *given
-        if ck.src.kind(value) == FIELD_EXPR && union_named(ck, ck.parts(value)[0]):
+        if ck.src.kind(value) == FIELD_EXPR && union_named(ck, ck.part(value, 0)):
             return true
     false
 

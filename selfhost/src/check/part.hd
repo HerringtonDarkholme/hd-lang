@@ -1,7 +1,6 @@
-## What a checked body is of its declaration, in the check stage's frame
-## (`hd_check::ported::Part`): with the definition and the node, the key by
-## which the Rust checker asks for the body. The values are the frame's, so a
-## new one is added at the end.
+## What a checked body is of its declaration, in the check stage's frame: with
+## the definition and the node, the key of the body. The values are the
+## frame's, so a new one is added at the end.
 
 ## The body that a function or a method writes, or that a forwarding method
 ## has. The latter has no node of its own.

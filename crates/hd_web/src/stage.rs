@@ -1,5 +1,5 @@
 //! The stages of the page's compiler, for a build and for the editor's
-//! documentation: modules that `hd_stages` holds packed, which the page runs
+//! documentation: one module that `hd_stages` holds packed, which the page runs
 //! beside this one (`compiler-host.ts`), since a Wasm module cannot run
 //! another.
 
@@ -11,6 +11,13 @@ use hd_stages::{Given, Program, packed};
 
 /// What answers a stage's requests while its job runs.
 pub type Serve<'a> = dyn FnMut(&[u8]) -> Vec<u8> + 'a;
+
+/// The first byte of an instance's first job, which names the stage that the
+/// one module is for that instance (`selfhost/src/bin/page_stage.hd`).
+const FRONT: u8 = 1;
+const CODE: u8 = 2;
+/// The optimizer's settings follow.
+const OPT: u8 = 3;
 
 /// What the page does for the compiler's stages.
 #[derive(Clone, Copy)]
@@ -66,31 +73,32 @@ pub fn documentation(job: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 impl Page {
-    fn resident(self, module: Range<usize>) -> Resident {
-        Resident {
+    /// An instance whose first job is `first`.
+    fn resident(self, first: Vec<u8>) -> Result<Box<dyn Front>, String> {
+        let mut stage = Resident {
             page: self,
-            instance: (self.start)(module),
+            instance: (self.start)(packed::PAGE),
             failed: None,
-        }
+        };
+        stage.run(first, Given::Unit(Box::default()), &mut |_| Vec::new())?;
+        Ok(Box::new(stage))
     }
 }
 
 impl StageRunner for Page {
     fn front(&self) -> Result<Box<dyn Front>, String> {
-        Ok(Box::new(self.resident(packed::PAGE_FRONT)))
+        self.resident(vec![FRONT])
     }
 
     fn code(&self) -> Result<Box<dyn Front>, String> {
-        Ok(Box::new(self.resident(packed::PAGE_CODE)))
+        self.resident(vec![CODE])
     }
 
     /// The optimizer of the development pipeline alone, which is the only
     /// one the page builds.
-    fn opt(&self, settings: Vec<u8>) -> Result<Box<dyn Front>, String> {
-        let mut stage = self.resident(packed::PAGE_OPT);
-        let none = Given::Unit(Box::default());
-        stage.run(settings, none, &mut |_| Vec::new())?;
-        Ok(Box::new(stage))
+    fn opt(&self, mut settings: Vec<u8>) -> Result<Box<dyn Front>, String> {
+        settings.insert(0, OPT);
+        self.resident(settings)
     }
 
     fn tool(&self, program: Program) -> Result<Box<dyn Front>, String> {

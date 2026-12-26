@@ -1,0 +1,584 @@
+## What the scan of one instance asked of the program, in the order it
+## asked, so that a later build asks the same without the body
+## (`crates/hd_mono/DESIGN.md` §13.2).
+##
+## A scan is a function of the instance's owned form and of what the
+## declarations it reaches say, and the driver knows whether both are as
+## they were (`crates/hd_driver/src/own/scans.rs`). It keeps a trace beside
+## the owned form and gives it in place of the body. Playing one makes each
+## request again, in the same order, so the program is the one a scan of
+## every body gives: what the instances share (a type's drop glue, a table,
+## a body the compiler writes) is worked out as it is in a scan.
+##
+## A scan that read more than that keeps no trace ([`Tracer.stop`]), so its
+## instance is scanned in every build:
+## - its body has code under a thread guard;
+## - it numbers a crossing literal, or calls a dispatcher;
+## - it calls an instance made for what this caller passes: a known closure
+##   or a folded default;
+## - it calls a generic function of the program at a type with a `&mut`,
+##   which that function's body may or may not observe;
+## - it is a dispatcher, whose arms are the program's literals.
+##
+## A release build has none: its copies are chosen by both bodies of a call.
+##
+## Cost: a trace is linear in what its scan asked, and so is playing it.
+use pkg.hash.xxh3.Hash128
+use pkg.mono.cx.Cx
+use pkg.mono.env.{Outcome, bug}
+use pkg.mono.instances.SourceAt
+use pkg.mono.layout_hash.note_data
+use pkg.mono.links.read
+use pkg.mono.program.{CallTarget, Target}
+use pkg.mono.stable.ZERO
+use pkg.mono.vtables.{note_dyn, note_slot_user, vtable}
+use pkg.types.intern.NONE
+use pkg.types.pool.EMPTY_LIST
+
+# What a step does, by its first word, and what it takes of each column in
+# order. One with a row gives that instruction's target.
+#
+# node: the node the next steps are at, or `NONE`.
+let AT: u32 = 0
+# type: a value's type.
+let TYPE: u32 = 1
+# type: a parameter's or the result's, whose drop glue is needed.
+let DROP: u32 = 2
+# type: a key of the provider context.
+let KEY: u32 = 3
+# row.
+let DEAD: u32 = 4
+# row, declaration, call arguments, instance arguments, result.
+let INSTANCE: u32 = 5
+# row or `NONE`, declaration, arguments: a call to resolve again.
+let AGAIN: u32 = 6
+# row, method, `Self`, the arguments past it: one the compiler writes.
+let SUPPLIED: u32 = 7
+# row, declaration, arguments, result.
+let INTRINSIC: u32 = 8
+# row, declaration, result, `Self`, operation or `NONE`.
+let BUILTIN: u32 = 9
+# row, method.
+let DYN: u32 = 10
+# row, trait, its arguments, the value's type.
+let TABLE: u32 = 11
+# row, owner, sub-body or `NONE` for an adapter, arguments.
+let CLOSURE: u32 = 12
+# row, owner, sub-body, arguments: a call of a known closure.
+let KNOWN: u32 = 13
+# row, two words of the constant.
+let CONSTANT: u32 = 14
+# row, declaration, arguments, two flags.
+let DEFAULT: u32 = 15
+# What the link asks of the instance, last (`pkg.mono.links`).
+pub let LINK: u32 = 16
+# type: a binding's that starts with a constant.
+let BINDING: u32 = 17
+
+## The requests of one instance's scan. A step takes the next entries of
+## each column.
+@derive(Eq, Debug)
+pub struct Trace:
+    ## The hash of what its code reads besides its own TIR.
+    pub reps: Hash128 = ZERO
+    ## The depth of the deepest type its item's body writes closed.
+    pub closed: u32 = 0
+    ## Whether the compiler derived its body.
+    pub derived: bool = false
+    pub defs: List[u32] = []
+    pub types: List[u32] = []
+    pub lists: List[u32] = []
+    pub words: List[u32] = []
+    ## The syntax nodes of its requests, which name a place in a report. They
+    ## are the kept body's own, so a body that only moved in its file has
+    ## others.
+    pub nodes: List[u32] = []
+    ## The items whose own bodies the scan read.
+    pub reads: List[u32] = []
+
+## A trace being written: nothing of a scan that keeps none.
+pub struct Tracer:
+    pub on: bool
+    trace: Trace = Trace {}
+    node: u32 = NONE
+
+pub fn tracer(on: bool) -> Tracer:
+    Tracer { on }
+
+fn halves(n: u64) -> (u32, u32):
+    (u32(n & 0xFFFFFFFF), u32(n >> 32))
+
+fn whole(lo: u32, hi: u32) -> u64:
+    u64(lo) | u64(hi) << 32
+
+impl Tracer:
+    ## The scan read what no trace says.
+    pub fn stop(&mut self) -> void:
+        self.on = false
+
+    ## The next requests are at node `node`, or at none.
+    pub fn at(&mut self, node: u32) -> void:
+        if self.on && self.node != node:
+            self.node = node
+            self.trace.words.push(AT)
+            self.trace.nodes.push(node)
+
+    fn ty(&mut self, step: u32, t: u32) -> void:
+        if self.on:
+            self.trace.words.push(step)
+            self.trace.types.push(t)
+
+    pub fn value(&mut self, t: u32) -> void:
+        self.ty(TYPE, t)
+
+    pub fn drop(&mut self, t: u32) -> void:
+        self.ty(DROP, t)
+
+    pub fn binding(&mut self, t: u32) -> void:
+        self.ty(BINDING, t)
+
+    pub fn key(&mut self, t: u32) -> void:
+        self.ty(KEY, t)
+
+    fn step(&mut self, step: u32, row: u32) -> void:
+        self.trace.words.push(step)
+        self.trace.words.push(row)
+
+    pub fn dead(&mut self, row: u32) -> void:
+        if self.on:
+            self.step(DEAD, row)
+
+    pub fn read(&mut self, def: u32) -> void:
+        if self.on:
+            self.trace.reads.push(def)
+
+    pub fn dyn_call(&mut self, row: u32, method: u32) -> void:
+        if self.on:
+            self.step(DYN, row)
+            self.trace.defs.push(method)
+
+    pub fn table(&mut self, row: u32, trait_: u32, args: u32, from: u32) -> void:
+        if self.on:
+            self.step(TABLE, row)
+            self.trace.defs.push(trait_)
+            self.trace.lists.push(args)
+            self.trace.types.push(from)
+
+    fn code(&mut self, step: u32, row: u32, owner: u32, sub: u32, args: u32) -> void:
+        if self.on:
+            self.step(step, row)
+            self.trace.words.push(sub)
+            self.trace.defs.push(owner)
+            self.trace.lists.push(args)
+
+    pub fn closure(&mut self, row: u32, owner: u32, sub: u32, args: u32) -> void:
+        self.code(CLOSURE, row, owner, sub, args)
+
+    pub fn adapter(&mut self, row: u32, item: u32, args: u32) -> void:
+        self.code(CLOSURE, row, item, NONE, args)
+
+    pub fn known(&mut self, row: u32, owner: u32, sub: u32, args: u32) -> void:
+        self.code(KNOWN, row, owner, sub, args)
+
+    pub fn constant(&mut self, row: u32, bits: u64) -> void:
+        if self.on:
+            let (lo, hi) = halves(bits)
+            self.step(CONSTANT, row)
+            self.trace.words.push(lo)
+            self.trace.words.push(hi)
+
+    ## An omitted argument at `row` runs default `def` at `args`.
+    pub fn default(&mut self, row: u32, def: u32, args: u32, bracket: bool, owned: bool) -> void:
+        if self.on:
+            self.step(DEFAULT, row)
+            self.trace.defs.push(def)
+            self.trace.lists.push(args)
+            self.trace.words.push(if bracket: 1 else: 0)
+            self.trace.words.push(if owned: 1 else: 0)
+
+    ## The call at `row`, or one no target is kept for, resolved to `t`.
+    pub fn call(&mut self, cx: &mut Cx, row: u32, t: &CallTarget) -> void:
+        if !self.on:
+            return
+        match &t.kind:
+            .Builtin(self_ty, op) =>
+                self.step(BUILTIN, row)
+                self.trace.defs.push(t.item)
+                self.trace.types.push(t.ret)
+                self.trace.types.push(self_ty)
+                self.trace.words.push(op.unwrap_or(NONE))
+            .Intrinsic(key) =>
+                # One that starts a thread or crosses to the host does more
+                # than give a target.
+                if key == "thread_spawn" || cx.env.host_intrinsic(t.item):
+                    self.again(AGAIN, row, t.item, t.args)
+                    return
+                self.again(INTRINSIC, row, t.item, t.args)
+                self.trace.types.push(t.ret)
+            .Instance =>
+                k := usize(cx.ids.get(&t.key).copied().unwrap_or(NONE))
+                if (
+                    k >= cx.out.table.len()
+                    || cx.dispatches(t.item)
+                    || !cx.out.table.known[k].is_empty()
+                    || !cx.out.table.defaults[k].is_empty()
+                    || cx.observing.contains(&t.key)
+                ):
+                    self.stop()
+                    return
+                inst := cx.out.table.args[k]
+                if !cx.out.writes(cx.pool, t.item, inst):
+                    self.again(INSTANCE, row, t.item, t.args)
+                    self.trace.lists.push(inst)
+                    self.trace.types.push(t.ret)
+                else if cx.env.intrinsic(t.item).is_some():
+                    self.again(AGAIN, row, t.item, t.args)
+                else:
+                    all := cx.pool.list_items(t.args)
+                    rest := cx.pool.list(&all.slice(1, all.len()))
+                    self.again(SUPPLIED, row, t.item, rest)
+                    self.trace.types.push(all[0])
+
+    fn again(&mut self, step: u32, row: u32, def: u32, args: u32) -> void:
+        self.step(step, row)
+        self.trace.defs.push(def)
+        self.trace.lists.push(args)
+
+    ## The trace, where every step of the scan has a place in one.
+    pub fn finish(self, reps: Hash128, closed: u32, derived: bool) -> Trace?:
+        if !self.on:
+            return .None
+        let mut out = self.trace
+        out.reps = reps
+        out.closed = closed
+        out.derived = derived
+        .Some(out)
+
+## Reads a trace's columns in order. One that runs out is no trace.
+pub struct Player:
+    trace: *Trace
+    def: usize = 0
+    ty: usize = 0
+    list: usize = 0
+    word: usize = 0
+    node: usize = 0
+
+pub fn player(trace: *Trace) -> Player:
+    Player { trace }
+
+impl Player:
+    pub fn next_def(&mut self) -> u32:
+        self.def += 1
+        self.trace.defs[self.def - 1]
+
+    pub fn next_ty(&mut self) -> u32:
+        self.ty += 1
+        self.trace.types[self.ty - 1]
+
+    pub fn next_list(&mut self) -> u32:
+        self.list += 1
+        self.trace.lists[self.list - 1]
+
+    pub fn next(&mut self) -> u32:
+        self.word += 1
+        self.trace.words[self.word - 1]
+
+    pub fn next_node(&mut self) -> u32:
+        self.node += 1
+        self.trace.nodes[self.node - 1]
+
+## Records what a value of type `t` in instance `id` asks for: what its
+## glue and its layout read, the keys code looks up in it, and the trait
+## tables it carries. Only the last is each instance's own, so a type that
+## carries none is read once in the program.
+pub fn note_value(cx: &mut Cx, id: u32, t: u32) -> Outcome[void]:
+    if cx.plain.contains(&t):
+        return .Ok(())
+    users := cx.slot_users.len()
+    note_slot_user(cx, id, t)
+    cx.note_context(t)
+    note_data(cx.pool, cx.env, t, &mut cx.out.data)
+    cx.note_drop(t, id)?
+    if cx.slot_users.len() == users:
+        _ := cx.plain.insert(t)
+    .Ok(())
+
+## Makes the requests of `trace`, instance `id`'s, and gives its calls'
+## targets. Its link is `cx.out.played`'s.
+pub fn play(cx: &mut Cx, id: u32, trace: *Trace) -> Outcome[Map[u32, Target]]:
+    k := usize(id)
+    item := cx.out.table.item[k]
+    cx.out.table.closed_depth[k] = trace.closed
+    cx.at = .None
+    let mut calls: Map[u32, Target] = {}
+    let mut p = player(trace)
+    while p.word < trace.words.len():
+        step := p.next()
+        if step == LINK:
+            cx.out.played[id] = box(read(&mut p))
+            continue
+        if step == AT:
+            node := p.next_node()
+            cx.at = if node == NONE:
+                .None
+            else:
+                .Some(SourceAt { item, derived: trace.derived, node })
+            continue
+        if step == TYPE || step == DROP || step == KEY || step == BINDING:
+            t := p.next_ty()
+            if step == TYPE:
+                note_value(cx, id, t)?
+            else if step == KEY:
+                note_slot_user(cx, id, t)
+            else if step == BINDING:
+                cx.note_binding(t, id)?
+            else:
+                cx.note_drop(t, id)?
+            continue
+        row := p.next()
+        let target: Target = if step == DEAD:
+            .Dead
+        else if step == CONSTANT:
+            lo := p.next()
+            .ConstDefault(whole(lo, p.next()))
+        else if step == DYN:
+            note_dyn(cx, p.next_def())?
+            .Dyn
+        else if step == TABLE:
+            let (trait_, args) = (p.next_def(), p.next_list())
+            .VTable(vtable(cx, trait_, args, p.next_ty(), id)?)
+        else if step == CLOSURE || step == KNOWN:
+            let (owner, sub, args) = (p.next_def(), p.next(), p.next_list())
+            if step == KNOWN:
+                .KnownClosure(cx.push(owner, .Body(u16(sub)), args, id)?)
+            else if sub == NONE:
+                .Closure(cx.push(owner, .Adapter, args, id)?)
+            else:
+                .Closure(cx.push(owner, .Body(u16(sub)), args, id)?)
+        else:
+            call(cx, &mut p, step, id)?
+        if row != NONE:
+            calls[row] = target
+    cx.at = .None
+    .Ok(calls)
+
+# The target of a step that calls a declaration.
+fn call(cx: &mut Cx, p: &mut Player, step: u32, id: u32) -> Outcome[Target]:
+    def := p.next_def()
+    if step == BUILTIN:
+        let (ret, self_ty, op) = (p.next_ty(), p.next_ty(), p.next())
+        return .Ok(
+            .Call(
+                CallTarget {
+                    key: ZERO,
+                    item: def,
+                    args: EMPTY_LIST,
+                    ret,
+                    kind: .Builtin(self_ty, if op == NONE: .None else: .Some(op))
+                }
+            )
+        )
+    args := p.next_list()
+    if step == AGAIN:
+        return .Ok(.Call(cx.target(def, args, id)?))
+    if step == DEFAULT:
+        target := cx.target(def, args, id)?
+        bracket := p.next() != 0
+        return .Ok(.Default(target, bracket, p.next() != 0))
+    if step == SUPPLIED:
+        rest := cx.pool.list_items(args)
+        return match cx.supplied_target(def, p.next_ty(), &rest, id)?:
+            .Some(target) => .Ok(.Call(target))
+            .None => bug("a kept request of a body the compiler no longer writes")
+    if step == INTRINSIC:
+        ret := p.next_ty()
+        let .Some(key) = cx.env.intrinsic(def) else:
+            return bug("a kept request of an intrinsic that is none")
+        return .Ok(.Call(CallTarget { key: ZERO, item: def, args, ret, kind: .Intrinsic(key) }))
+    inst := p.next_list()
+    ret := p.next_ty()
+    key := cx.push(def, .Body(0), inst, id)?
+    .Ok(.Call(CallTarget { key, item: def, args, ret, kind: .Instance }))
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.mono.collect_cases.{
+        Program,
+        calls_of,
+        closure_call,
+        code_values,
+        crossings,
+        default_value,
+        empty,
+        graph_program,
+        identity,
+        program,
+        random_graph,
+        sorted_rows,
+        trait_calls,
+    }
+    use pkg.mono.env.CrossingItems
+    use pkg.mono.program.Collected
+    use pkg.mono.table_env.Sig
+    use std.ops.Fn
+    use pkg.types.pool.{EMPTY_ROW, FIXED, I32, NO_DEPS, VOID}
+
+    # `next` with the traces of `made` in place of the bodies, but of the
+    # items `scanned`, which an edit changed.
+    fn replayed(next: Program, made: &Collected, scanned: &List[u32]) -> Program:
+        let mut p = next
+        for (id, trace) in &made.traces:
+            k := usize(id)
+            let .Body(sub) = made.table.sub[k] else:
+                panic("an adapter's trace")
+            item := made.table.item[k]
+            if !scanned.contains(&item):
+                p.tables.traces[(item, made.table.args[k], u32(sub))] = box(trace.clone())
+        for k in 0..made.table.len():
+            item := made.table.item[k]
+            if made.table.sub[k] != .Adapter && !scanned.contains(&item):
+                p.tables.bodies[item] = box(empty(item))
+        p
+
+    # `build` gives one program each time. Its collection, and the same with
+    # what the first one's scans asked for in place of the bodies, but of the
+    # items `scanned` picks.
+    fn replays[F < Fn() -> (Program, u32)](scanned: &List[u32], build: F) -> void:
+        let (p, main) = build()
+        let (first, links) = p.linked(main)
+        let (next, _) = build()
+        let (again, kept) = replayed(next, &*first, scanned).linked(main)
+        assert_equal(again.played.len(), first.traces.len() - again.traces.len())
+        for k in 0..links.of.len():
+            assert_equal(kept.of[k], links.of[k])
+            assert_equal(kept.wide_of(k), links.wide_of(k))
+        assert(again.table.key == first.table.key)
+        assert(again.table.item == first.table.item)
+        assert(again.table.args == first.table.args)
+        assert(again.table.parent == first.table.parent)
+        assert(again.table.origin == first.table.origin)
+        assert(again.table.closed_depth == first.table.closed_depth)
+        assert(again.callee_reps == first.callee_reps)
+        assert(again.slot_facts == first.slot_facts)
+        assert_equal([for v in &again.vtables => v.digest], [for v in &first.vtables => v.digest])
+        for k in 0..first.calls.len():
+            rows := sorted_rows(&first.calls[k])
+            assert_equal(sorted_rows(&again.calls[k]), rows.clone())
+            for r in rows:
+                assert_equal(again.calls[k][&r], first.calls[k][&r])
+        for (t, key) in &first.drop_glue:
+            assert_equal(again.drop_glue.get(t).copied(), .Some(*key))
+
+    it("what a program's scans asked for gives the program again"):
+        for seed in 1..60:
+            let (_, _, defs) = graph_program(&random_graph(u64(seed), 12))
+            scanned := [for k in 0..defs.len() if k % 5 == usize(seed) % 5 => defs[k]]
+            replays(&scanned, fn():
+                let (p, main, _) = graph_program(&random_graph(u64(seed), 12))
+                (p, main)
+            )
+
+    it("a closure, a function reference, defaults and a table are asked for again"):
+        replays(&[], fn():
+            let mut p = program()
+            main := p.def("main")
+            named := p.def("named")
+            constant := p.def("constant")
+            computed := p.def("computed")
+            make := p.def("make")
+            i := u32(I32)
+            one := p.pool.list(&[i])
+            code := p.pool.intern_ty(&.Fn(one, i, EMPTY_ROW, false, FIXED, NO_DEPS))
+            p.function(named, [i], i, identity(named, i))
+            p.function(constant, [], i, default_value(constant, 7, .None))
+            p.function(make, [], i, default_value(make, 9, .None))
+            p.function(computed, [], i, default_value(computed, 0, .Some(make)))
+            p.function(main, [], VOID, code_values(main, code, named, &[constant, computed]))
+            (p, main)
+        )
+        replays(&[], fn():
+            let mut p = program()
+            main := p.def("main")
+            run := p.def("Shape.run")
+            let (trait_, value) = p.trait_("Shape", [run])
+            i := u32(I32)
+            p.implement(trait_, i, [], &[run])
+            selves := p.pool.list(&[value])
+            p.function(main, [], VOID, trait_calls(main, trait_, run, value, selves))
+            (p, main)
+        )
+        replays(&[], fn():
+            let mut p = program()
+            main := p.def("main")
+            i := u32(I32)
+            code := p.pool.intern_ty(&.Fn(EMPTY_LIST, i, EMPTY_ROW, false, FIXED, NO_DEPS))
+            own := p.pool.intern_ty(&.Closure(main, 1, EMPTY_LIST, code, EMPTY_LIST, false))
+            p.function(main, [], VOID, closure_call(main, own))
+            (p, main)
+        )
+
+    it("release glue is asked for again"):
+        replays(&[], fn():
+            let mut p = program()
+            main := p.def("main")
+            inner := p.def("Inner")
+            let (trait_, _) = p.trait_("Drop", [])
+            drop_ := p.def("Drop.drop")
+            held := p.pool.intern_ty(&.Adt(.Declared(inner), EMPTY_LIST))
+            p.tables.fields[inner] = []
+            p.tables.drop_items = .Some((trait_, drop_))
+            p.tables.drops[inner] = true
+            p.implement(trait_, held, [], &[drop_])
+            p.function(main, [held], held, identity(main, held))
+            (p, main)
+        )
+
+    it("a checked build has the glue of a binding that starts with a constant"):
+        fn build(checked: bool) -> (Program, u32):
+            let mut p = program()
+            main := p.def("main")
+            list := p.def("List")
+            let (trait_, _) = p.trait_("Drop", [])
+            drop_ := p.def("Drop.drop")
+            held := p.pool.intern_ty(&.Adt(.Declared(list), EMPTY_LIST))
+            p.tables.fields[list] = []
+            p.tables.drop_items = .Some((trait_, drop_))
+            p.tables.drops[list] = true
+            p.tables.checked = checked
+            p.implement(trait_, held, [], &[drop_])
+            let mut body = empty(main)
+            body.const_values = [(p.def("log"), held, 0, 0)]
+            p.function(main, [], VOID, body)
+            (p, main)
+        replays(&[], fn(): build(true))
+        for checked in [false, true]:
+            let (p, main) = build(checked)
+            let (made, _) = p.linked(main)
+            assert_equal(made.drop_glue.len(), if checked: 1 else: 0)
+
+    it("a scan that numbers a crossing or observes a permission keeps no trace"):
+        let mut p = program()
+        main := p.def("main")
+        run := p.def("crossing_run")
+        serve := p.def("worker_serve")
+        wire := p.def("Wire")
+        number := p.generic("crossing_number")
+        i := u32(I32)
+        p.tables.sigs[number] = Sig { params: [i, p.pool.intern_ty(&.Param(number, 0))], ret: i }
+        p.tables.crossing = .Some(CrossingItems { number, run, serve, wire })
+        p.implement(wire, i, [], &[])
+        code := p.pool.intern_ty(&.Fn(EMPTY_LIST, i, EMPTY_ROW, false, FIXED, NO_DEPS))
+        codes := [(code, p.pool.list(&[code]))]
+        p.function(run, [], VOID, empty(run))
+        p.function(main, [], VOID, crossings(main, number, &codes, run))
+        out := p.linked(main)._0
+        assert([for (id, _) in &out.traces => id] == [1, 2])
+        for (unique, kept) in [(false, true), (true, false)]:
+            let mut q = program()
+            entry := q.def("main")
+            id := q.generic("id")
+            r := q.pool.reference(i, unique, false)
+            row := q.pool.list(&[r])
+            q.function(entry, [], VOID, calls_of(entry, id, &[(r, row)]))
+            found := q.linked(entry)._0
+            assert_equal(found.traces.any(fn(t): t._0 == 0), kept)

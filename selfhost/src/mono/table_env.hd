@@ -22,6 +22,7 @@ use pkg.mono.instance.instantiate
 use pkg.mono.instances.SourceAt
 use pkg.mono.origins.{Builder, Item, Origin, Origins}
 use pkg.mono.plan.BodyPlan
+use pkg.mono.trace.Trace
 use pkg.mono.type_depth.closed_types
 use pkg.mono.value.Defaults
 use pkg.tir.body.Body
@@ -71,6 +72,10 @@ pub struct Tables:
     pub assocs: Map[u32, List[u32]] = {}
     pub option: u32 = NONE
     pub crossing: CrossingItems? = .None
+    pub checked: bool = false
+    ## What an earlier collection's scans asked for, by item, arguments and
+    ## sub-body.
+    pub traces: Map[(u32, u32, u32), *Trace] = {}
 
 pub struct TableEnv:
     pub tables: Tables
@@ -288,6 +293,10 @@ impl ProgramEnv for TableEnv:
     fn shape_body(&self, def: u32) -> *Body?:
         self.body(def)
 
+    fn trace(&self, def: u32, args: u32, sub: u32) -> (Held, *Trace)?:
+        trace := self.tables.traces.get(&(def, args, sub))?
+        .Some((Held { body: box(Body { item: def, kind: 0 }) }, *trace))
+
     fn instance_body(&self, pool: *mut Pool, def: u32, args: u32) -> Outcome[Held?]:
         .Ok(.None)
 
@@ -298,6 +307,9 @@ impl ProgramEnv for TableEnv:
 
     fn copies(&self) -> bool:
         false
+
+    fn tears_down(&self) -> bool:
+        self.tables.checked
 
     fn exclusive_relies(&self, pool: *mut Pool, def: u32, args: u32) -> u64?:
         .None
@@ -316,7 +328,7 @@ impl ProgramEnv for TableEnv:
     ) -> (u64, Held)?:
         .None
 
-    fn supplied_body(&self, pool: *mut Pool, method: u32, self_ty: u32) -> Outcome[List[Held]?]:
+    fn supplied_family(&self, method: u32, self_ty: u32) -> Outcome[List[u32]?]:
         .Ok(.None)
 
     fn dbg_body(
@@ -331,6 +343,9 @@ impl ProgramEnv for TableEnv:
 
     fn own_generated(&self, pool: *mut Pool, b: Body) -> Outcome[Held]:
         .Ok(Held { body: box(b) })
+
+    fn sent(&self, held: u32) -> Outcome[Held]:
+        bug("a table holds no body by number")
 
     fn crossing_run_body(&self, pool: *mut Pool, item: u32, arms: &List[u32?]) -> Outcome[Held]:
         .Ok(Held { body: box(arm_calls(item, arms)?) })

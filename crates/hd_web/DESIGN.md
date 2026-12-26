@@ -266,10 +266,11 @@ it the closure that answers a stage, and no safe type spans that call.
 
 ## Web Stages
 
-The parser and the resolver are one hd program (`selfhost/`), whose module is
-`page_front_stage.hd`, the optimizer another (`page_opt_stage.hd`), and the
-emitter and the linker a third (`page_code_stage.hd`). This module's data
-holds them all, so the page downloads and versions one file. A Wasm module
+The parser, the resolver and the checker, the optimizer, and the emitter with
+the linker are the stages of one hd program (`selfhost/`,
+`bin/page_stage.hd`). An instance is one of them: its first job names which.
+This module's data holds the program, so the page downloads and versions one
+file. A Wasm module
 cannot run another, so the page does, through four imports:
 
 - `hd_web.start_stage(frame, frame_len, at, len) -> instance` starts an
@@ -295,12 +296,12 @@ interface while it runs. The page writes the question into the buffer that
 **Hover.** A job that begins `doc ` gives the documentation's entries of a
 file, as the `doc` stage gives `hd lsp`.
 
-The modules are held packed: `scripts/pack-stage.ts` drops the sections that
-say where their code came from, which no page reads, and stores them one after
-another in a Zstandard frame whose window is the whole of it. gzip, which
-servers send the page with, looks back only 32 KB, while a module repeats
-itself over its whole length, and the stages share code, such as the parser's
-and std's. The two are 7.3 MB: 1.44 MB in a frame each, 1.38 MB in one.
+The module is held packed: `scripts/pack-stage.ts` drops the sections that
+say where its code came from, which no page reads, and stores the rest in a
+Zstandard frame whose window is the whole of it. gzip, which servers send the
+page with, looks back only 32 KB, while a module repeats itself over its whole
+length. The stages share code, such as the types', the TIR's and std's, so one
+module of the three is 58 KB smaller in its frame than a module each.
 A browser has no synchronous decoder of any wide-window format, and the
 compiler asks for a stage in the middle of a call, so the page brings one of
 4 KB, `fzstd`. It unpacks the frame in about 0.15 s, once, and keeps it, since

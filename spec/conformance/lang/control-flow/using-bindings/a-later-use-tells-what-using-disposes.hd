@@ -1,0 +1,33 @@
+# test: a later use tells what using disposes
+# Spec 04 Literals: types.literal.local.class.open, flow.using.binding.v2.
+# expect-stdout: i32 1
+use std.console.{Console, println}
+use std.ops.Disposable
+
+struct R[T]:
+    x: T
+
+impl Disposable[$ Console] for R[i32]:
+    fn dispose(&mut self) -> void $ Console:
+        println("i32 ${self.x}")
+
+impl Disposable for R[u8]:
+    fn dispose(&mut self) -> void:
+        pass
+
+fn same[T](a: T, b: T) -> void:
+    pass
+
+fn small(k: u8) -> void $():
+    let x = 1
+    using a = R { x: x }
+    same(x, k)
+
+fn wide(k: i32) -> void $ Console:
+    let x = 1
+    using a = R { x: x }
+    same(x, k)
+
+pub fn main() -> void $ Console:
+    small(1)
+    wide(2)

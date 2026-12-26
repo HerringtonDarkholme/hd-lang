@@ -3,6 +3,7 @@
 ## earns what is said of it from its code.
 use pkg.inline.allocations.CallMemory
 use pkg.own.full_copy.sink.Action
+use pkg.program.facts.Lowering
 
 # These write nothing: a trait value's downcasts and type identity, which
 # compare its type; the reads and conversions of a string, a character or a
@@ -120,3 +121,43 @@ tests:
             assert(reads_only(key) && lends_all(key), reason=key)
         # Each gives back what it is given in a form no table follows.
         assert(reads_only("ptr_mut") && !lends_all("ptr_mut") && !lends_all("thread_spawn"))
+
+# These have code the compiler writes as an ordinary body at each instance.
+let WRITTEN_BODIES: List[string] = [
+    "build_id",
+    "crossing_run",
+    "crossing_sent",
+    "crossing_unique",
+    "dbg_printer",
+    "debug_texts",
+    "interface_of",
+    "is_copy",
+    "serve",
+    "step_pick",
+    "step_sent",
+    "stub_as",
+    "type_number",
+    "wire_put",
+    "wire_take",
+]
+
+# These read or write memory through their first argument, a raw address.
+let AT_ADDRESS: List[string] = ["mem_atomic_", "mem_load_", "mem_store_"]
+
+## How the backend lowers intrinsic `key`. Cost: a lookup in two short lists,
+## once an item.
+pub fn lowering(key: string) -> Lowering:
+    match key:
+        "task_step_frame" => .Host
+        "bytes_slice" => .View(0)
+        "ptr_mut" => .Reference(0b1)
+        "ptr_ref" => .Reference(0b1)
+        "mem_copy" => .Raw(0b11)
+        "mem_fill" => .Raw(0b1)
+        "ptr_read" => .Raw(0b1)
+        "ptr_write" => .Raw(0b1)
+        # A fence names no address.
+        "mem_atomic_fence" => .Plain
+        _ if AT_ADDRESS.any(fn(p): key.starts_with(*p)) => .Raw(0b1)
+        _ if WRITTEN_BODIES.contains(&key) => .Body
+        _ => .Plain

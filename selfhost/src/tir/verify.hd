@@ -57,7 +57,6 @@ use pkg.tir.tag.{
     OP_PLACE,
     OP_VALUE,
     OP_VALUES,
-    POISON,
     READ,
     REF,
     RELEASE,
@@ -589,17 +588,6 @@ impl Suites:
                 out.push(*x)
         out.sort()
         out
-
-## The `Hole` and `Poison` instructions of `b`, a reserved slot never
-## filled aside. Invariant 3 allows them only in a module with errors,
-## which only the driver knows in full.
-pub fn poison_sites(b: &Body) -> List[u32]:
-    let mut out: List[u32] = []
-    for i in 0..b.len():
-        hole := b.tags[i] == HOLE && (b.a[i] != NONE || b.b[i] != NONE)
-        if hole || b.tags[i] == POISON:
-            out.push(word(i))
-    out
 
 fn add(b: &mut Body, tag: u8, a: u32, w: u32) -> u32:
     b.tags.push(tag)

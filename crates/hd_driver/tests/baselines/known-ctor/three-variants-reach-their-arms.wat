@@ -171,9 +171,7 @@
                   br 3
                 end
               end
-    ;; 32 |             .Dot => 0
               i64.const 0
-    ;; 31 |         v := match pick(k):
               local.set $k
               br 2
             end

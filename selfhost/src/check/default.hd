@@ -1,10 +1,9 @@
-## The bodies of default values: a struct field's, which sees no other
-## field, and a parameter's, which sees the parameters before it
-## (`check_default` in `crates/hd_check/src/body.rs`,
-## `data.default.requirement-free`, `fn.default.requirement-free`).
+## The bodies of default values: a struct field's, which sees no other field,
+## and a parameter's, which sees the parameters before it
+## (`data.default.requirement-free`, `fn.default.requirement-free`).
 ##
 ## Cost: each default expression once, and a local for each parameter of its
-## function, as in Rust hd.
+## function.
 use pkg.check.report.{REFUSED, outcome}
 use pkg.check.body.{
     Checked,
@@ -53,7 +52,7 @@ pub fn check_defaults(m: *Module, heads: &List[Head], out: &mut List[Checked]) -
         let .Some(block) = src.child(h.node, BLOCK) else:
             continue
         slots := Slots { owner: h.def, all: [for f in fields => (f.name, f.ty)], sees: false }
-        nodes := [for f in src.children(block) if src.kind(f) == DATA_FIELD => f]
+        nodes := [for f in src.each(block) if src.kind(f) == DATA_FIELD => f]
         each(m, &slots, &nodes, out)
     for h in heads:
         for (def, node) in body_nodes(m.u.names, src, h):
@@ -118,7 +117,10 @@ fn default_body(
                 .Trait(_) =>
                     self_ty := m.u.names.pool.intern_ty(&.Param(owner, 0))
                     outer = Owner { def: owner, self_ty: .Some(self_ty), first: 1 }
-                _ => return .Err("method of no implementation")
+                _ =>
+                    return .Err(
+                        "ruled out: method of no implementation (name resolution gives each one it names)",
+                    )
             outer_generics = block.generics.clone()
         _ => pass
     own := item.own_generics()
@@ -140,10 +142,10 @@ fn default_body(
         at: e,
         stmt_at: e,
         self_ty: outer.self_ty,
-        gn: generic_scope(m, &outer, &outer_generics, slots.owner, own),
+        gn: generic_scope(m, &outer, &outer_generics, slots.owner, &own),
         fuel: fuel(m.u.r.world.fuel),
     }
-    scope_generics(&mut ck, &outer, &outer_generics, slots.owner, own)
+    scope_generics(&mut ck, &outer, &outer_generics, slots.owner, &own)
     ck.rows.push(Frame { kind: DECLARED, row: EMPTY_ROW, default: true, of: word(e) })
     _ := ck.carry(ty)?
     root := ck.b.open_block()
@@ -154,7 +156,7 @@ fn default_body(
             # The parameter itself and the later ones are named, but not
             # visible (`fn.default.later-parameter`).
             l := ck.b.local(t, name, if i < k: L_PARAM else: L_NOT_YET, word(e))
-            ck.scopes[0][name] = l
+            ck.scopes[0].set(name, l)
     let (v, found) = ck.expr(e, .Some(ty))?
     r := ck.coerce(v, found, ty, e)?
     end := ck.b.close_block(root, r, ty, word(e))

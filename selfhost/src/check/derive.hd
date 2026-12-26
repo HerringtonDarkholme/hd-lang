@@ -1,6 +1,5 @@
 ## The derivations of a module, `@derive(X)` on a type and `impl X for D by
-## Structure:` blocks (`crates/hd_check/src/{derive,opt_ins,structure}.rs`,
-## annotations, "Derivation Blocks").
+## Structure:` blocks (annotations, "Derivation Blocks").
 ##
 ## A derivation sees one `Structure` of its type: the type's members and the
 ## facts on each place, which the block with no trait edits for every
@@ -56,7 +55,7 @@ pub fn member_lines(src: &Src, block: usize) -> List[MemberLine]:
     let mut out: List[MemberLine] = []
     let .Some(body) = src.child(block, BLOCK) else:
         return out
-    for line in src.children(body):
+    for line in src.each(body):
         if src.kind(line) != DERIVATION:
             continue
         words := src.tokens(line)
@@ -121,7 +120,7 @@ pub struct FactBodies:
 ## The bodies of the facts of `places`, hidden methods of `owner`, whose
 ## parameters are its item's, each with a `prefix` before its place's name.
 ## They join `out`. With `base`, a place that no line edits keeps the body it
-## has there. A fact that the port leaves declines them all: only its place's
+## has there. A fact that the checker leaves declines them all: only its place's
 ## body joins `out` then, with the reason.
 pub fn place_bodies(
     m: *Module,
@@ -151,7 +150,9 @@ fn every_place(
 ) -> Result[FactBodies, Declined]:
     let (def, node) = owner
     let .Some(item) = m.u.item(def) else:
-        return .Err("derivation without its item")
+        return .Err(
+            "ruled out: derivation without its item (name resolution gives each one it names)",
+        )
     let mut body = fn(place: &Place, known: u32?) -> Result[u32?, Declined]:
         if base.is_some() && !place.edited:
             return .Ok(known)
@@ -332,7 +333,7 @@ fn strongest(members: &List[Mem]) -> u32:
 ## and once for each derivation with lines.
 pub fn check_derivations(m: *Module, heads: &List[Head], out: &mut List[Checked]) -> void:
     names := m.u.names
-    found := m.u.derivations_in(names.module(m.path))
+    found := m.u.derivations_in(m.node)
     if found.is_empty():
         return
     let mut nodes: Map[u32, usize] = {}
@@ -407,7 +408,7 @@ fn declared_facts(
     places := declared_places(m, item, node, block)
     let bodies: Result[FactBodies, Declined] = match &places:
         .Some(at) => place_bodies(m, (item.def, node), "", at, .None, out)
-        .None => .Err("derivation of no struct or enum")
+        .None => .Err("ruled out: derivation of no struct or enum (checked before)")
     (places, bodies)
 
 # [`declared_facts`] for a type that an earlier module of the session declares.
@@ -418,7 +419,7 @@ fn session_facts(
     out: &mut List[Checked],
 ) -> (Places?, Result[FactBodies, Declined]):
     let .Some(layer) = earlier_type(m, item.def) else:
-        return (.None, .Err("derivation for a type of another module"))
+        return (.None, .Err("ruled out: derivation for a type of another module (checked before)"))
     let mut places = above(m.u.names, layer)
     below := layer_bodies(layer, out)
     let .Some(node) = block else:
@@ -437,7 +438,7 @@ fn session_facts(
 fn member_nodes(src: &Src, decl: usize) -> List[usize]:
     let .Some(body) = src.child(decl, BLOCK) else:
         return []
-    [for c in src.children(body) if [DATA_FIELD, PARAMETER, EMBEDDED_FIELD, ENUM_VARIANT].contains(
+    [for c in src.each(body) if [DATA_FIELD, PARAMETER, EMBEDDED_FIELD, ENUM_VARIANT].contains(
         &src.kind(c),
     ) => c]
 
@@ -610,6 +611,14 @@ pub struct Covered:
     pub place: (usize, usize)
     pub positional: bool
     pub has_default: bool
+
+## The declaration of the member of `item` that [`Covered.place`] names.
+pub fn member_at(item: &Item, place: (usize, usize)) -> (&Field)?:
+    let (variant, at) = place
+    match &item.data:
+        .Struct(fields, _) => .Some(&fields[at])
+        .Enum(_, variants, _) => .Some(&variants[variant].fields[at])
+        _ => .None
 
 ## The members of the struct or enum `item` at the arguments `args`.
 pub fn members_covered(names: *mut Names, item: &Item, args: &List[u32]) -> List[Covered]:

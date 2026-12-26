@@ -2,17 +2,19 @@
 use std.ops.FnMut
 use pkg.emit.layout.{Cx, ENUM, NEWTYPE, new_cx, new_env}
 use pkg.hash.xxh3.Hash128
+use pkg.mono.env.BodyRef
 use pkg.mono.instances.FRESH
+use pkg.mono.links.links
 use pkg.mono.program.{CallTarget, Collected, Target, TargetKind}
 use pkg.mono.loans.{Linked, Linking, Shapes, facts_of, link_loans}
-use pkg.mono.whole.Bodies
+use pkg.mono.table_env.{Tables, table_env}
 use pkg.own.pointer.context.Reference
 use pkg.own.pointer.packed.packed
 use pkg.own.draft.{Draft, draft}
 use pkg.own.pointer.cases.{begin, close}
 use pkg.tir.body.{Body, Callee, Place, READ_COPY, word}
 use pkg.tir.tag.REF
-use pkg.types.intern.NONE
+use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{I32, Pool, VOID, new_pool}
 
 ## `struct Cell(n: i32)`, `struct Node(n: i32, next: *Cell)`,
@@ -114,7 +116,6 @@ impl Shapes for Declared:
 pub struct Case:
     pub types: Types
     pub collected: Collected
-    pub bodies: Bodies = Bodies {}
     pub declared: Declared
     pub linking: Linking = Linking {}
 
@@ -133,22 +134,19 @@ impl Case:
         self.add_sub(b, 0, calls)
 
     pub fn add_sub(&mut self, b: Body, sub: u16, calls: Map[u32, Target]) -> void:
-        k := word(self.bodies.of.len())
+        k := word(self.collected.table.len())
         let mut b = b
         b.pointers = packed(&facts_of(box(self.declared.clone()), &b))
         _ := self.collected.table.push(k, .Body(sub), 0, &[], &[], FRESH, NONE, key(k))
         self.collected.calls.push(calls)
-        self.bodies.of.push(.Some((k, box(b))))
+        self.collected.bodies[k] = BodyRef { id: k, body: box(b) }
 
     ## Binding `RUNTIME` is the runtime's own.
     pub fn linked(self) -> Linked:
-        link_loans(
-            box(self.collected),
-            &self.bodies,
-            box(self.declared),
-            self.linking,
-            fn(def: u32) -> bool: def == RUNTIME
-        )
+        c := box(self.collected)
+        env := table_env(&Paths::new(), &[], Tables {})
+        found := box(links(self.types.cx.pool, env, c, false).unwrap())
+        link_loans(c, found, box(self.declared), self.linking, fn(def: u32) -> bool: def == RUNTIME)
 
     pub fn kept(self) -> List[(u32, u32)]:
         linked := self.linked()

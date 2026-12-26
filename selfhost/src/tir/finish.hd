@@ -9,18 +9,28 @@ use std.collections.Set
 use pkg.tir.body.{Body, READ_COPY, READ_MOVE}
 use pkg.tir.loans.{Holder, Loans, Site, place}
 use pkg.tir.marks.verify_marks
-use pkg.tir.root.root_places
+use pkg.tir.root.root_edits
+use pkg.tir.slots.{OperandTable, operand_table}
 use pkg.tir.tag.READ
+use pkg.tir.topo.{Topology, topology}
 use pkg.tir.wire.{read_body, write_body}
 use pkg.types.intern.Paths
 use pkg.types.pool.new_pool
 use pkg.types.wire.{Reader, reader}
 
-## Places `loans` in checked body `b` and roots its places. An error is a
-## compiler bug.
-pub fn finish_places(b: &mut Body, loans: &Loans) -> Result[void, string]:
-    place(b, loans)?
-    root_places(b)
+## Places `loans` in checked body `b`, whose block structure is `topo` and
+## whose operands are `ops`, and roots its places, in one batch of edits, so
+## the body is renumbered once. An error is a compiler bug.
+pub fn finish_places(
+    b: &mut Body,
+    topo: &Topology,
+    ops: &OperandTable,
+    loans: &Loans,
+) -> Result[void, string]:
+    let mut batch = place(b, topo, ops, loans)
+    root_edits(b, topo, ops, &mut batch)
+    _ := batch.apply(b, topo)?
+    .Ok(())
 
 fn read_loans(r: &mut Reader) -> Loans:
     let mut sites: List[Site] = []
@@ -62,7 +72,9 @@ pub fn view(input: List[u8], finished: List[u8]) -> string:
     let mut b = body
     b.cap_mode = [for _ in 0..r.count() => r.u8()]
     loans := read_loans(&mut r)
-    match finish_places(&mut b, &loans):
+    topo := topology(&b)
+    ops := operand_table(&b)
+    match finish_places(&mut b, &topo, &ops, &loans):
         .Ok(_) => pass
         .Err(what) => return "$what\n"
     same := match write_body(&b, &pool, &paths):
@@ -76,3 +88,35 @@ pub fn view(input: List[u8], finished: List[u8]) -> string:
             b.b[i] = READ_MOVE
     findings(&b, &mut out)
     out.join("")
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.tir.loans.mixed
+    use pkg.tir.root.root_places
+
+    it("gives the body that placing the loans and then rooting gives"):
+        let (folded, kept) = (0usize, 0usize)
+        for seed in 0..400u32:
+            let (mut once, given) = mixed(seed)
+            let (mut twice, _) = mixed(seed)
+            topo := topology(&once)
+            ops := operand_table(&once)
+            finish_places(&mut once, &topo, &ops, &given).unwrap()
+            batch := place(&twice, &topo, &ops, &given)
+            _ := batch.apply(&mut twice, &topo).unwrap()
+            before := twice.len()
+            root_places(&mut twice).unwrap()
+            if twice.len() < before:
+                folded += 1
+            else:
+                kept += 1
+            pool := new_pool()
+            let mut paths = Paths::new()
+            _ := paths.item("app", "main", "f")
+            assert(write_body(&once, &pool, &paths).is_some())
+            assert_equal(
+                write_body(&once, &pool, &paths),
+                write_body(&twice, &pool, &paths),
+                reason="seed $seed",
+            )
+        assert(folded > 50 && kept > 50, reason="$folded folded, $kept kept")

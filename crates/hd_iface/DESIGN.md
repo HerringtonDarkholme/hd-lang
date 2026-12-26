@@ -5,10 +5,8 @@ Part of the [compiler design](../../docs/compiler/ARCHITECTURE.md).
 Name resolution, header lowering and the interface's encoding run in hd:
 `selfhost/src/resolve/`, in the front stage (§4.13). This crate is what the
 Rust stages after it read of the result: the interface and its items
-(`src/iface.rs`), a module's scope (`src/module_wire.rs`), the names and
-literals a body writes (`src/written.rs`, `src/literal.rs`,
-`src/const_eval.rs`), and the queries the checker and the tools share. It
-goes when the checker runs in hd (#3384).
+(`src/iface.rs`), a module's scope (`src/module_wire.rs`), and the queries
+the driver and the tools share. It goes when those stages run in hd (#3384).
 
 ### 4.7 Discovery, Module Identity And Units
 
@@ -305,8 +303,8 @@ private function's omitted row. A check key takes a derivation
 template's hash only when the module's text names `derive` or
 `Structure` and a name of the template's trait; it takes every tuple
 template's. The hidden-helper result rule is
-checked in the template module's body task (`Results::template_names`,
-`crates/hd_check/src/results.rs`), not in stage A. The row rule is
+checked in the template module's body task (`template_results`,
+`selfhost/src/check/results.hd`), not in stage A. The row rule is
 not: a hidden helper's omitted row is inferred from its body, so the
 hash keeps such bodies. A header edit anywhere in a
 template's module, or a body edit of a private helper that omits its
@@ -365,7 +363,7 @@ Every header rule runs in exactly one of three stages:
   `HeaderCheck(F)` checks only the items whose header names nothing but
   interface items. A private item, and an impl or public item that names
   one, gets its stage-B checks in its module's body task
-  (`hd_check::header::private_items`). Each item is checked in exactly
+  (`selfhost/src/check/header.hd`). Each item is checked in exactly
   one of the two places.
 - **Caching.** Stage A's diagnostics are their own section of the
   interface entry, outside every hash. Stage B's are the `HeaderCheck(F)`
@@ -462,7 +460,6 @@ pub struct ImplTable {                    // per unit, SoA
     pub by_trait: BTreeMap<u32, (u32, u32)>,  // trait -> range of rows
     pub by_key: Vec<u32>,                 // head index: rows per trait sorted by head key
     pub traits_by_key: HashMap<u64, Vec<DefId>>,  // inverse head index: each key's traits
-    pub names: OnceLock<NameIndex>,       // traits_by_key by method name, on first ask
 }
 pub enum HeadKey { Ctor(DefId), Prim(Prim), Tuple(u32), TupleAny, UnionAny, Fn, SuspendFn, Ref(u8), Param, Any }   // fast reject
 ```
@@ -517,27 +514,26 @@ reported as `trait-resolution-depth`.
 
 - Overlap is decided per trait from heads alone
   ([Overlap](../../spec/lang/09-traits.md#overlap)).
-- One `Coherence` task covers every trait with more than one impl in
-  the program's graph (root package, dependencies, std). A trait's input
-  is its heads from the `heads` sections of every unit interface,
-  derived, generated and delegated heads and tuple templates included.
-  Its key is the trait's stable path plus the sorted head hashes, and a
-  head hash covers the head and its content rank, since the rank picks
-  the reported impl. The task checks again only the traits whose key
-  changed, and reads the others' findings from the package's coherence
-  rows (`Universe::trait_overlaps`, `Universe::coh_key`;
-  [crates/hd_cache/DESIGN.md §5.3](../hd_cache/DESIGN.md#53-key-composition)).
-- **Candidate filtering.** `Universe::trait_overlaps` filters heads
-  by their outer constructors before unification (`src/header.rs`).
-  - **Keys.** It sorts each trait's heads in content order and keys each
-    head by the outer constructor of its target and of its first trait
-    argument (`head_key`). A parameter, or a tuple with a rest, is a
-    wildcard.
-  - **Candidates.** It unifies a head only with the earlier heads whose
-    keys can match its own, in the same order, so it reports the
-    pairwise result.
-  - **Cost.** Many impls for distinct types cost near-linear time.
-    Generic targets still compare with every earlier head.
+- **In a unit's own checks.** The placement rules put an impl in the
+  module of its trait or of a type its head names. So a check of a unit's
+  modules compares their impls with those of the units their heads name,
+  std's core and the unit's other modules (`overlaps` of
+  `selfhost/src/check/coherence.hd`). The impl of the unit under check is
+  the one at fault.
+- **In the program.** Two units may each implement a third one's trait
+  for its type, `impl[P] Pick[Left, P] for Target` and
+  `impl[P] Pick[P, Right] for Target`, and neither names the other. One
+  `Coherence` task compares those (`apart` of the same file). It reads
+  only the units with an impl that a trait argument alone places, of a
+  trait that another unit has such an impl of, so most programs start no
+  job. A local dependency that `hd check` does not check has no check of
+  its own in the run, so its impls are compared here with all that their
+  heads name.
+- **Candidate filtering.** Heads are indexed by the outer constructors of
+  the target and of the first trait argument. A parameter, or a tuple with
+  a rest, is a wildcard. A head is unified only with the earlier heads
+  whose constructors can match its own, so many impls for distinct types,
+  or of one type for distinct arguments, cost linear time.
 - An overlap is reported once, at the later impl in content order (std
   first, then generated `@error` impls, written impls, `@derive`,
   derivation blocks; then module path and position), naming the earlier
@@ -545,22 +541,21 @@ reported as `trait-resolution-depth`.
   to `Box[Plain]`". A head written for a tuple also overlaps a tuple
   template.
 - `hd check` runs coherence over the whole graph, not only at link time
-  ([`module.interface.coherence`](../../spec/lang/10-modules.md#r-module.interface.coherence)).
-  It is cached and cheap, and agents see the error one command earlier.
+  ([`module.interface.coherence`](../../spec/lang/10-modules.md#r-module.interface.coherence)),
+  so agents see the error one command earlier.
 
 ### 4.13 The Stage Frame
 
 The front stage (#3384, `hd_driver::selfhost`) is one hd program that
-holds the parser, the resolver and, when `HD_SELFHOST` names `check`, the
-ported checker: the `selfhost` package's executable `front-stage`, whose
+holds the parser, the resolver and the checker: the `selfhost` package's executable `front-stage`, whose
 jobs are in `selfhost/src/front.hd`. Every build has it: `hd` holds the one
 that the last release built from the same sources (`hd_stages`), and nothing
 stands in for it. It
 gives a unit's interface entry, and the driver reads that as it reads a
-stored one, so the Rust checker sees the bytes hd wrote.
+stored one.
 
-**In a page** it is `page-front-stage`: the same jobs without the checker,
-and the editor's documentation. A page's Wasm cannot wait inside a call for
+**In a page** it is `page-stage`: the same jobs, the optimizer's, the emitter's
+and the linker's, and the editor's documentation. A page's Wasm cannot wait inside a call for
 its next job, so `main!` suspends for it (`Page.next!`); see
 [crates/hd_web/DESIGN.md](../hd_web/DESIGN.md).
 

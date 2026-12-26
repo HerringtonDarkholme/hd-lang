@@ -30,7 +30,15 @@ use pkg.resolve.items.{Mods, cut_supertrait_cycles, lower_aliases, lower_item, s
 use pkg.resolve.locals.Locals
 use pkg.resolve.lower.parameter_nodes
 use pkg.resolve.names.Names
-use pkg.resolve.resolver.{Exports, ModScopes, bind_scopes, module_uses, reread_uses, unit_exports}
+use pkg.resolve.resolver.{
+    Exports,
+    LIBRARY,
+    ModScopes,
+    bind_scopes,
+    module_uses,
+    reread_uses,
+    unit_exports,
+}
 use pkg.resolve.seed.seed_items
 use pkg.resolve.src.Src
 use pkg.resolve.state.{AliasBody, Slot, Unit, item_kind}
@@ -80,7 +88,7 @@ fn note_head(u: *mut Unit, src: &Src, h: &Head) -> void:
         .Some(gl) =>
             let mut variances: List[i8] = []
             let mut slots: List[Slot] = []
-            for g in src.children(gl):
+            for g in src.each(gl):
                 k := src.kind(g)
                 if k != GENERIC_PARAMETER && k != CONST_PARAMETER:
                     continue
@@ -128,6 +136,7 @@ pub fn note_seed(u: *mut Unit, s: &Item) -> void:
     if !u.kinds.contains_key(&s.def):
         u.kinds[s.def] = k
     u.seeds[s.def] = box(s.clone())
+    u.forget(s.def)
     match &s.data:
         .Alias(body, lifetimes, fn_lifetimes) =>
             rows := [for g in &s.generics => g.row]
@@ -243,19 +252,24 @@ fn session_around(u: *mut Unit, nodes: List[u32], items: &List[Item], index: &It
     out.session = nodes
     out
 
-## Gives `u`, the unit of a REPL input, the private declarations of the
-## session's library, the module `path`, which its interface leaves out
-## (`cli.repl.package.lib`). Its implementations are the interface's. Cost: one
-## lowering of the library a run, and one visit of each such declaration.
-pub fn note_library(u: *mut Unit, path: string) -> void:
+# Gives `u`, the unit of a REPL input, the private declarations of the
+# session's library, the module `path`, and their members, which its interface
+# leaves out (`cli.repl.package.lib`). Its implementations are the interface's.
+# Cost: one lowering of the library a run, and one visit of each such
+# declaration.
+fn note_library(u: *mut Unit, path: string) -> void:
     match u.store.lib:
         .Some(lib) =>
             if lib.private.is_none():
                 lib.private = .Some(private_items(u, path))
             for it in lib.private.clone().unwrap_or([]):
                 note_seed(u, it)
+                # A member, which no scope names.
+                if item_kind(it).is_none():
+                    u.seeds[it.def] = it
         .None => pass
 
+# The items of the library `path` that its interface leaves out.
 fn private_items(u: *mut Unit, path: string) -> List[*Item]:
     let .Some(live) = u.r.world.live else:
         return []
@@ -265,10 +279,7 @@ fn private_items(u: *mut Unit, path: string) -> List[*Item]:
     let mut out: List[*Item] = []
     for items in &build_unit(&mut unit, u.store).modules:
         for it in items:
-            implements := match &it.data:
-                .Impl(_) => true
-                _ => false
-            if !it.public && !implements:
+            if u.item(it.def).is_none():
                 out.push(*it)
     out
 
@@ -296,7 +307,7 @@ fn lower_module(
                 u.enter_item(NONE)
         if !test:
             let at: usize = 0
-            for n in src.children(0):
+            for n in src.each(0):
                 if src.is_broken(n):
                     if src.kind(n) == IMPL_DECL:
                         broken_impl(&mut low, n, at, &mut items)
@@ -366,6 +377,12 @@ pub fn build_unit(unit: &mut UnitIn, store: *mut Store) -> UnitOut:
             note_head(u, src, h)
         for seed in &seed_items(store.names, unit.mods[k].path):
             note_seed(u, seed)
+        match unit.mods[k].session:
+            .Some(session) =>
+                for (by, module) in &session.nested:
+                    if by == LIBRARY:
+                        note_library(u, module)
+            .None => pass
         locals.push(box(Locals::new(store.names, &s.heads[k])))
     let mut m = Mods {
         paths: [for x in &unit.mods => x.path],
@@ -601,6 +618,11 @@ tests:
         assert_equal(found[3].len(), 1)
         assert(found[3][0].contains("repl#2"))
         assert(found[4][0].starts_with("unknown-type"))
+
+    it("says nothing of a projection from a type that has its own error"):
+        found := session_codes(&["fn f(r: Lost::Out) -> void: pass\n"])
+        assert_equal(found[0].len(), 1, reason=found[0].join("; "))
+        assert(found[0][0].starts_with("unknown-type"), reason=found[0][0])
 
     it("a session is one module: an input redeclares no name of another"):
         first := "struct Taken:\n    x: i32\nfn helper() -> void: pass\n"

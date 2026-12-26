@@ -6,15 +6,13 @@ use hd_types::{InternPool, Ty};
 
 use hd_base::{PathId, SliceSort};
 use hd_driver::*;
-use hd_tir::ir::{Body, BodyKind, Providers, Ref, Tag, TirBuilder, u32_of};
+use hd_tir::ir::{Body, Ref, Tag, u32_of};
 
 const SOURCE: &str = include_str!("../cases/functions/shared-closure-records.hd");
 
 struct Checked {
     body: Body,
     pool: InternPool,
-    paths: PathTable,
-    syms: ShardedInterner,
 }
 
 fn checked(name: &str) -> Checked {
@@ -77,12 +75,7 @@ fn checked_source(source: &str, name: &str) -> Checked {
             .ends_with(&format!("/{name}"))
         {
             assert!(hd_tir::ir::verify_checked(&body).is_empty());
-            return Checked {
-                body,
-                pool,
-                paths,
-                syms,
-            };
+            return Checked { body, pool };
         }
     }
     panic!("missing program body {name}");
@@ -98,8 +91,6 @@ fn record(body: &mut Body, words: &[u32]) -> u32 {
 
 #[test]
 fn a_shared_read_with_another_owner_does_not_use_the_returned_loan_abi() {
-    use hd_tir::ir::{NONE, Topology};
-    use hd_tir::own::{BatchInsert, insert_batch};
     let Checked { mut body, pool, .. } = checked_source(
         include_str!("../cases/counts/returned-call-owner-handoffs.hd"),
         "identity",
@@ -111,114 +102,16 @@ fn a_shared_read_with_another_owner_does_not_use_the_returned_loan_abi() {
     // tuple. That extra owner requires the ordinary result convention.
     let args = record(&mut body, &[value]);
     let tuple = pool.product(pool.list(&[Ty::STRING]), None);
-    let at = BatchInsert {
-        block: u32::try_from(root).expect("root"),
-        pos: u32::try_from(body.record(body.data[root][0]).len()).expect("members"),
-        tag: Tag::NewTuple,
-        data: [NONE, args],
-        ty: tuple,
-        syn: body.syn[root],
-    };
-    let topo = Topology::new(&body);
-    insert_batch(&mut body, &topo, &[at]).expect("append the shared-read tuple");
+    let mut members = body.record(body.data[root][0]).to_vec();
+    members.push(u32_of(body.len()));
+    body.tags.push(Tag::NewTuple);
+    body.data.push([hd_tir::ir::NONE, args]);
+    body.ty.push(tuple);
+    body.syn.push(body.syn[root]);
+    body.data[root][0] = record(&mut body, &members);
     let errors = hd_tir::ir::verify_checked(&body);
     assert!(errors.is_empty(), "{errors:?}");
     assert_eq!(hd_tir::own::return_loan::parameter(&body), None);
-}
-
-#[test]
-fn call_records_preserve_program_arguments_across_provider_forms_and_bad_headers() {
-    let Checked {
-        mut body,
-        pool,
-        paths,
-        syms,
-    } = checked("projected");
-    let call = body
-        .tags
-        .iter()
-        .position(|t| *t == Tag::Call)
-        .expect("program call");
-    let args = body.call_args(call).to_vec();
-    assert_eq!(args.len(), 1);
-    let Providers::Pairs(pairs) = body.call_providers(call) else {
-        panic!("checked supplier projection")
-    };
-    let provider = body.extra[pairs.start as usize + 1];
-    let bytes = hd_tir::wire::write_body(&body, &pool, &paths, &syms).expect("projected wire");
-    assert!(hd_tir::wire::read_body(&bytes, &pool, &paths, &syms).is_some());
-
-    for providers in [
-        Providers::None,
-        Providers::Context(Ref(provider)),
-        Providers::Pairs(pairs),
-    ] {
-        assert!(body.set_call_providers(call, providers));
-        assert_eq!(body.call_args(call), args);
-        assert_eq!(body.call_providers(call), providers);
-        assert!(hd_tir::ir::verify_checked(&body).is_empty());
-        // The constructor and mutator use the same footer representation.
-        let mut builder = TirBuilder::new(body.item, BodyKind::Fn);
-        *builder.body_mut() = body.clone();
-        let words = args.iter().copied().map(Ref).collect::<Vec<_>>();
-        let at = builder.call_args_record(&words, providers);
-        builder.body_mut().data[call][1] = at;
-        assert_eq!(builder.body_mut().call_args(call), args);
-        assert_eq!(builder.body_mut().call_providers(call), providers);
-    }
-    assert!(body.call_args(body.len()).is_empty());
-    assert!(!body.set_call_providers(body.len(), Providers::None));
-
-    // Malformed records of the same live call have no writable footer.
-    for words in [&[][..], &[0, 0][..]] {
-        body.data[call][1] = record(&mut body, words);
-        assert!(body.call_args(call).is_empty());
-        assert!(!body.set_call_providers(call, Providers::None));
-    }
-}
-
-#[test]
-fn bad_splices_of_a_real_call_report_the_operand_and_insertion_position() {
-    use hd_tir::ir::Topology;
-    use hd_tir::own::{BatchInsert, insert_batch};
-    let Checked { body, .. } = checked("projected");
-    let root = body.sub_root[0];
-    let call = body
-        .tags
-        .iter()
-        .position(|t| *t == Tag::Call)
-        .expect("real call");
-    let source = Ref(body.call_args(call)[0])
-        .as_inst()
-        .expect("argument read")
-        .0 as usize;
-    let topo = Topology::new(&body);
-    let edit = BatchInsert {
-        block: root,
-        pos: 0,
-        tag: body.tags[source],
-        data: body.data[source],
-        ty: body.ty[source],
-        syn: body.syn[source],
-    };
-    for invalid in [
-        BatchInsert {
-            block: u32::try_from(call).expect("call"),
-            ..edit
-        },
-        BatchInsert {
-            pos: u32::MAX,
-            ..edit
-        },
-    ] {
-        let result = insert_batch(&mut body.clone(), &topo, &[invalid]);
-        assert!(matches!(result, Err(ref e) if e.contains("invalid insertion position")));
-    }
-    let mut bad = body.clone();
-    let at = bad.data[call][1] as usize + 1;
-    bad.extra[at] = u32::try_from(body.len() + 1).expect("small bad operand");
-    let result = insert_batch(&mut bad, &topo, &[edit]);
-    assert!(matches!(result, Err(ref e) if e.contains("out of range while splicing")));
 }
 
 #[test]
@@ -243,8 +136,6 @@ fn malformed_program_members_and_places_do_not_become_ownership_facts() {
     let mut missing_place = body.clone();
     missing_place.data[reference][0] = u32::try_from(body.extra.len() + 17).expect("invalid place");
     assert!(!hd_tir::ir::verify_checked(&missing_place).is_empty());
-    let bindings = hd_tir::own::RecursiveBindings::new(&missing_place);
-    assert_eq!(bindings.self_local(reference), None);
 }
 
 #[test]

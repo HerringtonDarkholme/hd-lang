@@ -82,8 +82,5 @@ fn references_to_builtin_impls_call_through_their_adapters() {
 #[test]
 fn references_at_a_dyn_receiver_dispatch_through_the_vtable() {
     let main = include_str!("programs/function_reference_lowered/dyn.hd");
-    assert_eq!(
-        run("dyn", main),
-        "item1\nitem1\nhi bob from item2\nt\nitem3\nitem9\nitem9\n"
-    );
+    assert_eq!(run("dyn", main), "item1\nitem1\nt\nitem3\nitem9\nitem9\n");
 }

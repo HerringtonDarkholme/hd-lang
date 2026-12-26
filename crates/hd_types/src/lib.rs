@@ -1,28 +1,23 @@
 #![forbid(unsafe_code)]
-//! `hd_types`: the type interner (`InternPool`), rows, unification, poison,
-//! the trait solver core with its memo, and the entry-local tables that
+//! `hd_types`: the type interner (`InternPool`), rows, poison, the trait
+//! solver over concrete goals with its memo, and the entry-local tables that
 //! carry types and paths into cache entries (`docs/compiler/design-overview.md` §2.1,
 //! `docs/compiler/data-structures.md` §3.4, §3.6, §3.9.2, §3.20.2; `crates/hd_check/DESIGN.md` (type checking) §3;
 //! `crates/hd_check/DESIGN.md` (trait solver)).
 
 pub mod context_map;
+pub mod impl_wire;
 pub mod lookup;
 pub mod part_sets;
 pub mod pool;
-#[cfg(feature = "testing")]
-pub mod replay;
 pub mod sealed;
-#[cfg(feature = "testing")]
-pub mod solve_replay;
 pub mod solver;
-pub mod unify;
-mod walk_memo;
 pub mod wire;
 pub mod work;
 
 /// `n`, an index into or the length of one of this crate's tables (the
 /// pool's columns and records, the solver's memo and impl rows, the
-/// inference variables, the wire tables), as the `u32` word that indexes
+/// wire tables), as the `u32` word that indexes
 /// them.
 pub(crate) fn word(n: usize) -> u32 {
     // Every such table is indexed by `u32` ids (`Ty`, `TyList`, `RowId`,
@@ -47,11 +42,10 @@ pub(crate) fn low16(w: u32) -> u16 {
 }
 
 pub use pool::{
-    ANON_SUM, AdtId, CANON_MARKERS, ConstValue, FnDeps, FnTy, Inputs, InternPool, LocalPool,
-    ParamRef, Prim, RowData, RowId, RowParamRef, Ty, TyData, TyList, TyMap, Types, with_assoc_args,
+    ANON_SUM, AdtId, CANON_MARKERS, ConstValue, FnDeps, Inputs, InternPool, ParamRef, Prim,
+    RowData, RowId, RowParamRef, Ty, TyData, TyList, TyMap, Types, with_assoc_args,
 };
 pub use sealed::CopyDecl;
-pub use unify::{InferTable, UnifyError, VarKind, holds};
 
 /// The std items a sequence or a map crosses a host boundary through,
 /// keyed on their traits (`module.boundary.sequence`,

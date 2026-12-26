@@ -6,7 +6,7 @@
 ## Cost: a fixed number of walks of the program, each linear in it.
 use std.collections.Set
 
-use pkg.emit.sym.{DataAddr, Helper, Sym}
+use pkg.emit.sym.{DataAddr, Helper, Sym, with_parts}
 use pkg.emit.unit.Ins
 use pkg.hash.xxh3.Hash128
 use pkg.link.data.is_pending
@@ -126,9 +126,9 @@ fn skip_quiet(l: &mut Linker) -> void:
 
 # Whether `s` is an entry helper that calls an init of `keys` itself.
 fn calls_any(s: &Sym, keys: &Set[Hash128]) -> bool:
-    let .Helper(h) = s else:
+    let .Helper(.Shaped(h)) = s else:
         return false
-    match h:
+    match &*h:
         .EntryInit(inits) =>
             inits.any(fn(i): keys.contains(&i._0))
         .TestInit(units) =>
@@ -169,7 +169,7 @@ tests:
         l.m.inits = Inits { keys: inits.clone() }
         l.p.inits = inits
         l.m.roots = [0]
-        _ := l.name(&.Helper(.EntryInit([(key(1), true), (key(2), false)])))
+        _ := l.name(&.Helper(with_parts(.EntryInit([(key(1), true), (key(2), false)]))))
         l.reach()
         l
 

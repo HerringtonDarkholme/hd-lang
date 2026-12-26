@@ -1,8 +1,6 @@
 ## Written types that keep a local reference where none may stand
 ## (`ref.local.escape.field`, `.top-level`, `.trait-argument`), and function
-## types whose result has no one source (`fn.type.lifetime.elide`). A port of
-## `declarations` of `crates/hd_check/src/local_refs.rs`, over the source
-## alone: an error stands for each `&`, wherever the type is written.
+## types whose result has no one source (`fn.type.lifetime.elide`).
 ##
 ## A parameter, a local binding, an implementation's target, a result, and a
 ## function type's inputs and result may hold a local reference. So may an
@@ -61,6 +59,13 @@ struct Walk:
     todo: List[(usize, Role, bool)] = []
     out: List[Diag] = []
 
+## Why a local function's result with several sources is refused: the local
+## function has no place to declare a lifetime, and only a function outside this
+## body can write one (`ref.dep.elide`).
+pub let SEVERAL_IN_LOCAL_FN: string = "the result may borrow from more than one reference parameter, and a local function writes no lifetime to name one; declare it outside this body"
+
+let SEVERAL = "the result may borrow from more than one reference parameter; write a lifetime to name its source"
+
 ## The errors of the module `src`, in no order.
 pub fn stored_references(src: *Src) -> List[Diag]:
     let mut w = Walk { src }
@@ -69,14 +74,14 @@ pub fn stored_references(src: *Src) -> List[Diag]:
             w.todo.push((*item, .Any, false))
             continue
         # A top-level binding's annotation.
-        for c in src.children(*item):
+        for c in src.each(*item):
             role := if is_type(src.kind(c)): Role.Type(IN_TOP_LEVEL) else: .Any
             w.todo.push((c, role, false))
     while true:
         let .Some((n, role, inner)) = w.todo.pop() else:
             break
         match role:
-            .Any => w.node(n, inner)
+            .Any => w.nodes(n, inner)
             .Type(at) => w.written(n, at, inner)
     w.out
 
@@ -86,22 +91,49 @@ impl Walk:
 
     # The children of `n`, where a type is at `at`.
     fn children(&mut self, n: usize, at: u8, inner: bool) -> void:
-        for c in self.src.children(n):
-            role := if is_type(self.src.kind(c)): Role.Type(at) else: .Any
-            self.todo.push((c, role, inner))
-
-    # A node that is no type. A type in it, as a parameter's, a closure's or an
-    # expression's type argument (`ref.generic.local`), may hold a local
-    # reference where the node says nothing else.
-    fn node(&mut self, n: usize, inner: bool) -> void:
         src := self.src
-        kind := src.kind(n)
+        end := src.end(n)
+        let c = n + 1
+        while c < end:
+            self.todo.push((c, if is_type(src.kind(c)): .Type(at) else: .Any, inner))
+            c = src.end(c)
+
+    # The node `n`, which is no type, and those in it. A type in it, as a
+    # parameter's, a closure's or an expression's type argument
+    # (`ref.generic.local`), may hold a local reference where the node says
+    # nothing else. Nodes are in preorder, and most say nothing.
+    fn nodes(&mut self, n: usize, inner: bool) -> void:
+        src := self.src
+        end := src.end(n)
+        let c = n
+        while c < end:
+            kind := src.kind(c)
+            if is_type(kind):
+                self.todo.push((c, .Type(NOWHERE), inner))
+                c = src.end(c)
+            else if (
+                kind == DATA_FIELD
+                || kind == ENUM_VARIANT
+                || kind == BOUND_LIST
+                || kind == FN_DECL
+                || kind == TYPE_DECL
+                || kind == IMPL_DECL
+                || kind == TRAIT_DECL
+            ):
+                self.node(c, kind, inner)
+                c = src.end(c)
+            else:
+                c += 1
+
+    # The node `n` of one of the kinds that [`Walk.nodes`] names.
+    fn node(&mut self, n: usize, kind: u16, inner: bool) -> void:
+        src := self.src
         if kind == DATA_FIELD:
             self.children(n, IN_FIELD, inner)
         else if kind == ENUM_VARIANT:
-            for c in src.children(n):
+            for c in src.each(n):
                 if src.kind(c) == PARAMETER_LIST:
-                    for p in src.children(c):
+                    for p in src.each(c):
                         self.children(p, IN_FIELD, inner)
                 else:
                     self.todo.push((c, .Any, inner))
@@ -110,20 +142,18 @@ impl Walk:
         else if kind == FN_DECL:
             if inner:
                 self.local_fn(n)
-            for c in src.children(n):
+            for c in src.each(n):
                 role := if is_type(src.kind(c)): Role.Type(NOWHERE) else: .Any
                 self.todo.push((c, role, src.kind(c) == BLOCK))
-        else if kind == TYPE_DECL && src.direct_token(n, EQ).is_some():
-            # An alias holds what its type holds, so its uses report.
-            pass
         else if kind == TYPE_DECL:
-            # A newtype's value is its one field.
-            for c in src.type_children(n):
-                self.todo.push((c, .Type(IN_FIELD), inner))
+            # An alias holds what its type holds, so its uses report. A
+            # newtype's value is its one field.
+            if src.direct_token(n, EQ).is_none():
+                for c in src.type_children(n):
+                    self.todo.push((c, .Type(IN_FIELD), inner))
         else:
             # An implementation's and a trait's methods are no closures.
-            own := kind != IMPL_DECL && kind != TRAIT_DECL && inner
-            self.children(n, NOWHERE, own)
+            self.children(n, NOWHERE, false)
 
     # The type `n` at `at`. What holds a local reference stands where its
     # parts do (`ref.local.holding`): a generic type's arguments, a list's and
@@ -142,7 +172,7 @@ impl Walk:
         else if kind == TUPLE_TYPE || kind == PAREN_TYPE || kind == OPTIONAL_TYPE:
             self.parts(n, at, inner)
         else if kind == NAMED_TYPE:
-            for c in src.children(n):
+            for c in src.each(n):
                 if src.kind(c) == TYPE_ARGUMENT_LIST:
                     self.parts(c, at, inner)
                 else:
@@ -154,21 +184,21 @@ impl Walk:
         else if kind == DYN_TYPE:
             # A trait value's one child is its trait, whose arguments are a
             # trait's wherever the type stands. `Fn(A) -> O` writes none.
-            for c in src.children(n):
+            for c in src.each(n):
                 self.parts(c, NOWHERE, inner)
         else if kind == TYPE_ARGUMENT_LIST:
             self.parts(n, IN_TYPE_ARGUMENT, inner)
         else:
             if kind == FUNCTION_TYPE:
                 self.function_type(n)
-            for c in src.children(n):
+            for c in src.each(n):
                 part := is_type(src.kind(c)) || src.kind(c) == TYPE_ARGUMENT_LIST
                 self.todo.push(
                     (c, if part || kind == FUNCTION_TYPE: .Type(NOWHERE) else: .Any, inner)
                 )
 
     fn parts(&mut self, n: usize, at: u8, inner: bool) -> void:
-        for c in self.src.children(n):
+        for c in self.src.each(n):
             self.todo.push((c, .Type(at), inner))
 
     # Whether the `&` type `n` writes a lifetime that may be kept at `at`: a
@@ -188,7 +218,7 @@ impl Walk:
         let mut ins: List[string] = []
         for p in self.src.children_of(f, PARAMETER_LIST):
             self.references(p, &mut ins)
-        self.source(ret, &ins)
+        self.source(ret, &ins, SEVERAL_IN_LOCAL_FN)
 
     fn function_type(&mut self, n: usize) -> void:
         src := self.src
@@ -205,7 +235,7 @@ impl Walk:
             else:
                 self.references(c, &mut ins)
         match ret:
-            .Some(r) => self.source(r, &ins)
+            .Some(r) => self.source(r, &ins, SEVERAL)
             .None => pass
 
     # The local references of the written type `n` outside a function type in
@@ -223,8 +253,9 @@ impl Walk:
             c += 1
 
     # A reference of the result `ret` with no lifetime takes the one that the
-    # inputs `ins` have (`fn.type.lifetime.elide`).
-    fn source(&mut self, ret: usize, ins: &List[string]) -> void:
+    # inputs `ins` have (`fn.type.lifetime.elide`). `several` is the message
+    # when they have several.
+    fn source(&mut self, ret: usize, ins: &List[string], several: string) -> void:
         let mut outs: List[string] = []
         self.references(ret, &mut outs)
         if !outs.contains(&""):
@@ -236,11 +267,7 @@ impl Walk:
                 "a reference result needs a reference parameter to borrow from",
             )
         else if ins.len() > 1 && (ins[0] == "" || ins.iter().any(fn(l): *(*l) != ins[0])):
-            self.error(
-                "ambiguous-reference-source",
-                ret,
-                "the result may borrow from more than one reference parameter; write a lifetime to name its source",
-            )
+            self.error("ambiguous-reference-source", ret, several)
 
 tests:
     use std.testing.assert_equal

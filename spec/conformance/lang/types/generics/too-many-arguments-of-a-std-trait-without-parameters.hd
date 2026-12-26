@@ -1,0 +1,4 @@
+# test: a trait of std without parameters takes no type arguments
+# Spec 04 Generic Types: types.generic.too-long.
+fn same[T < Eq[i32]](x: T) -> bool: # diagnostic: argument-count
+    x == x

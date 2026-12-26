@@ -3,14 +3,14 @@
 error: main.hd:17:23: unsatisfied-trait-bound: f64 does not implement Hash
 error: main.hd:18:24: unsatisfied-trait-bound: f64 does not implement Hash
 error: main.hd:19:16: unsatisfied-trait-bound: f64 does not implement Hash
-error: main.hd:20:16: unsatisfied-trait-bound: (i32, f64) does not implement Hash
+error: main.hd:20:16: unsatisfied-trait-bound: (i32, f64) does not implement Hash, since f64 does not implement Hash
 == @build: release
 error: main.hd:17:23: unsatisfied-trait-bound: f64 does not implement Hash
 error: main.hd:18:24: unsatisfied-trait-bound: f64 does not implement Hash
 error: main.hd:19:16: unsatisfied-trait-bound: f64 does not implement Hash
-error: main.hd:20:16: unsatisfied-trait-bound: (i32, f64) does not implement Hash
+error: main.hd:20:16: unsatisfied-trait-bound: (i32, f64) does not implement Hash, since f64 does not implement Hash
 == @build: release checked
 error: main.hd:17:23: unsatisfied-trait-bound: f64 does not implement Hash
 error: main.hd:18:24: unsatisfied-trait-bound: f64 does not implement Hash
 error: main.hd:19:16: unsatisfied-trait-bound: f64 does not implement Hash
-error: main.hd:20:16: unsatisfied-trait-bound: (i32, f64) does not implement Hash
+error: main.hd:20:16: unsatisfied-trait-bound: (i32, f64) does not implement Hash, since f64 does not implement Hash

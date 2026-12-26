@@ -110,10 +110,17 @@ async function completionOffersMembers(open: (source: string) => Promise<Page>):
   await page.keyboard.type(".");
   const list = page.locator(".cm-tooltip-autocomplete");
   await list.waitFor({ timeout: 30_000 });
-  assert.deepEqual(await list.locator(".cm-completionLabel").allTextContents(), ["twice", "x"]);
+  assert.deepEqual(await list.locator(".cm-completionLabel").allTextContents(), [
+    "clone",
+    "twice",
+    "x",
+  ]);
   assert.equal(await list.locator(".cm-completionDetail").first().textContent(), "i64");
-  // The selected item's documentation, resolved when it is shown.
-  const info = page.locator(".cm-completionInfo");
+  // The selected item's documentation, resolved when it is shown: that of
+  // `twice`, after `clone`. The list takes no key in its first 75 ms.
+  await page.waitForTimeout(150);
+  await page.keyboard.press("ArrowDown");
+  const info = page.locator(".cm-completionInfo", { hasText: "twice" });
   await info.waitFor({ timeout: 30_000 });
   assert.deepEqual(await info.locator("pre, p").allTextContents(), [
     "fn twice(self) -> i64",

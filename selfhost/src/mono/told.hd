@@ -22,6 +22,7 @@ use pkg.mono.program.{
     TargetKind,
     VTable,
 }
+use pkg.mono.trace.Trace
 use pkg.mono.value.Value
 use pkg.mono.whole.{Driven, Whole}
 use pkg.tir.wire.tell_body
@@ -296,6 +297,25 @@ impl Teller:
                     self.out.hash(key)
                 .None => pass
         self.flag(out.threads)
+        self.out.len(out.traces.len())
+        for (id, trace) in &out.traces:
+            self.out.u32(id)
+            self.trace(trace)
+
+    fn column(&mut self, rows: &List[u32]) -> void:
+        self.out.len(rows.len())
+        self.out.words(rows)
+
+    fn trace(&mut self, t: &Trace) -> void:
+        self.out.hash(t.reps)
+        self.out.u32(t.closed)
+        self.flag(t.derived)
+        reads := [for d in &t.reads => self.def(*d)]
+        defs := [for d in &t.defs => self.def(*d)]
+        types := [for x in &t.types => self.ty(*x)]
+        lists := [for l in &t.lists => self.list(*l)]
+        for column in [&reads, &defs, &types, &lists, &t.words, &t.nodes]:
+            self.column(column)
 
     # The lists of `Whole` in order, an instance by its row.
     fn whole(&mut self, f: &Whole) -> void:

@@ -21,7 +21,6 @@ pub use self.{
     path_bits,
     paths,
     rechoose,
-    recording,
     render,
     repeat,
     retype,

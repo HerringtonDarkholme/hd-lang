@@ -1,12 +1,10 @@
-## Whether a type meets a bound: the trait solver (`pkg.types.solver`) over
-## the implementations and declarations the checker reads, a port of
-## `impl_table` and `LookupDecls` (`crates/hd_iface/src/iface.rs`).
+## Whether a type meets a bound: the trait solver (`pkg.types.solver`) over the
+## implementations and declarations the checker reads.
 ##
-## Rust hd gives the solver every unit of the closure. Here a unit is read
-## once a goal needs it: those that declare the goal's trait and types, then
-## those that declare what a failed goal ended at. More units only add
-## implementations, so an answer that holds stands, and any other leaves the
-## body to Rust hd.
+## A unit of the closure is read once a goal needs it: those that declare the
+## goal's trait and types, then those that declare what a failed goal ended at.
+## More units only add implementations, so an answer that holds stands, and any
+## other waits for the units not read.
 ##
 ## The solver changes the type pool while the declarations it reads are
 ## reached through the names that hold the pool. [`Bounds.ask`] takes the
@@ -18,7 +16,7 @@
 ## solve for each time a goal needs a unit not read yet.
 use std.collections.Set
 use std.mem.replace
-use pkg.check.normal.rigid
+use pkg.check.normalize.rigid
 use pkg.check.deps.outlives.{Prover, Written, escapes, prover}
 use pkg.check.deps.layout.{Layouts, layouts}
 use pkg.check.contain.{Contained, Holding, contained}
@@ -36,7 +34,7 @@ use pkg.resolve.show.show_ty
 use pkg.resolve.state.{STATIC_LIFETIME, Unit}
 use pkg.types.answer.{Answer, Evidence, NO_PROOF, Proofs, proofs}
 use pkg.types.canon.{IMPLEMENTS, INSTANTIATIONS, TraitRef}
-use pkg.types.context_map.context_maps
+use pkg.types.few.Seen
 use pkg.types.fuel.{Fuel, fuel}
 use pkg.types.impls.{
     ImplOrigin,
@@ -182,7 +180,7 @@ impl Declarations for Decls:
 
     # `trait_implies_copy`: one visit a supertrait.
     fn trait_requires_copy(&self, pool: &Pool, trait_: u32) -> bool:
-        let mut seen: Set[u32] = Set::new()
+        let mut seen: Seen[u32] = Seen::new()
         let mut work = [trait_]
         while true:
             let .Some(at) = work.pop() else:
@@ -209,9 +207,9 @@ fn head_of(pool: &Pool, t: u32) -> u32:
             pool.adt(t).map(fn(a): a._0).unwrap_or(POISON)
         _ => POISON
 
-# The implementations `items` as a table (`impl_table`). Rows of one trait
-# come together; within one, Rust hd orders them by path, which decides
-# only between heads that overlap, and no two of a closure do.
+# The implementations `items` as a table (`impl_table`). Rows of one trait come
+# together; their order within one would decide only between heads that
+# overlap, and no two of a closure do.
 fn table_of(u: &Unit, items: &List[*Item]) -> ImplTable:
     pool := &u.names.pool
     known := &u.names.known
@@ -310,7 +308,7 @@ pub enum Found:
     Waits(learned: List[(u32, u32)])
     ## Its proof needs more than 64 nested bounds (`trait.bound.depth.limit`).
     Deep
-    ## Several heads fit an open type, or the port cannot tell.
+    ## Several heads fit an open type, or the checker cannot tell.
     Unsure
 
 ## What the error of a goal whose proof is [`Found.Deep`] says.
@@ -369,6 +367,17 @@ pub struct Bounds:
     # The heads (`head_of`) of the types that may have any trait, as an
     # implementation of theirs names none.
     poisoned: Set[u32] = Set::new()
+    # By trait and type, what [`Bounds.heads`] says of a goal whose arguments
+    # are all open, with the number of units read then.
+    open_heads: Map[(u32, u32), (usize, *List[Head])] = {}
+    # By parameter, how many of its bounds [`Bounds.is_numeric`] read, and what
+    # it found.
+    numeric: Map[u32, (usize, bool)] = {}
+    # The normal forms of types that no environment changes, for as long as
+    # what was proved holds ([`Bounds.normal_of`]).
+    normals: Map[u32, u32] = {}
+    # By head, [`Bounds.traits_of`] with the number of units read then.
+    by_head: Map[u64, (usize, *List[u32])] = {}
     ## Whether a proof of the body rests on an implementation that has an
     ## error, which its declaration reports.
     pub excused: bool = false
@@ -376,6 +385,10 @@ pub struct Bounds:
     ## that its region check looks at what each call takes
     ## (`ref.generic.static.impl`).
     pub regional: bool = false
+    ## The last proof that asks for such a lifetime.
+    pub asks: u32 = NO_PROOF
+    ## The expression that asked for the last goal of the body.
+    pub open_at: usize? = .None
     ## Whether a goal of the body took more steps than it may.
     pub spent: bool = false
     # The types whose opaque parts have their bounds as clauses.
@@ -391,6 +404,8 @@ pub struct Bounds:
     # Whether the units that own an implementation only through a trait's
     # argument, or not at all, are read.
     universe: bool = false
+    # Whether every unit of the closure is read.
+    entire: bool = false
     # The units read, and each definition a goal named, whose unit is read
     # if it can be.
     read: Set[string] = Set::new()
@@ -450,7 +465,6 @@ pub fn bounds(u: *mut Unit, holding: *mut Contained = box(contained())) -> Bound
         own: .None,
         units: {},
         universe: 0,
-        maps: box(context_maps()),
         extra: universe_impls(),
         # A projection's arguments are always written out.
         arity: fn(d: u32) -> usize: 0,
@@ -503,6 +517,7 @@ impl Bounds:
     ## Forgets what was proved.
     pub fn forget(&mut self) -> void:
         self.global.forget()
+        self.normals = {}
         self.new_body()
 
     # What the body's memo holds is of its own types, and names the answers
@@ -527,6 +542,7 @@ impl Bounds:
         self.unclear = Set::new()
         self.broken = Set::new()
         self.indexed = Set::new()
+        self.numeric = {}
         self.opaques = Set::new()
         let .Some(item) = self.u.item(def) else:
             return
@@ -552,6 +568,18 @@ impl Bounds:
         self.methods = {}
         self.unclear = Set::new()
         self.indexed = Set::new()
+        self.numeric = {}
+        self.assume_params(def)
+
+    ## Assumes also what the body of `def` may.
+    pub fn assume_all(&mut self, def: u32) -> void:
+        let owner: u32? = .None
+        for item in self.u.item(def):
+            match &item.data:
+                .Method(of, _, _, _) => owner = .Some(of)
+                _ => pass
+        for of in owner:
+            self.assume_params(of)
         self.assume_params(def)
 
     ## Assumes what the declaration `def` may of its own parameters, for the
@@ -577,10 +605,11 @@ impl Bounds:
         self.global.env_key(&mut *self.env)
 
     ## The solver's own answer to `goal`, once every unit it asks for is
-    ## read; `.None` when the port cannot tell.
+    ## read; `.None` when the checker cannot tell.
     pub fn answer(&mut self, goal: TraitRef) -> Answer?:
-        for a in self.u.names.pool.list_items(goal.args):
-            self.assume_projections(a)
+        if self.u.names.pool.has_assoc(goal.args):
+            for a in self.u.names.pool.list_items(goal.args):
+                self.assume_projections(a)
         self.assume_projections(goal.self_ty)
         self.settle(IMPLEMENTS, goal)
 
@@ -661,9 +690,9 @@ impl Bounds:
         [for i in all if self.env.clause_trait[*i] == trait_ => self.env.clause_args[*i]]
 
     ## The method `name` that the assumed bounds of `t` give it: the first
-    ## clause whose trait declares it, that trait with its arguments, and
-    ## the method (`Ck::bound_clause`). Cost: a type's first ask visits
-    ## each method of its clauses' traits, and each ask is one probe.
+    ## clause whose trait declares it, that trait with its arguments, and the
+    ## method. Cost: a type's first ask visits each method of its clauses'
+    ## traits, and each ask is one probe.
     pub fn bound_method(&mut self, t: u32, name: u32) -> (usize, u32, u32, u32)?:
         self.assume_opaque(t)
         self.assume_projections(t)
@@ -696,10 +725,9 @@ impl Bounds:
         _ := self.bound_method(t, NONE)
         [for (of, sym) in self.methods.keys() if of == t => sym]
 
-    ## Assumes the bounds of the opaque types in `t`
-    ## (`Ck::add_opaque_bounds`). An opaque type's arguments, not its bound,
-    ## may hold another. Cost: each distinct part of the body's types that
-    ## holds one, once.
+    ## Assumes the bounds of the opaque types in `t`. An opaque type's
+    ## arguments, not its bound, may hold another. Cost: each distinct part of
+    ## the body's types that holds one, once.
     pub fn assume_opaque(&mut self, t: u32) -> void:
         if !self.u.names.pool.has_opaque(t):
             return
@@ -730,16 +758,21 @@ impl Bounds:
         if found.len() != 1:
             return .None
         .Some(found[0])
+
     ## Whether a bound of the parameter `t` is a family of numbers, a trait
-    ## of `std.num`.
-    pub fn is_numeric(&self, t: u32) -> bool:
+    ## of `std.num`. Cost: the first ask reads the bounds that are new.
+    pub fn is_numeric(&mut self, t: u32) -> bool:
         clauses := match self.env.clauses_of(t):
-            .Some(list) => list.clone()
-            .None => []
-        for i in clauses:
-            if self.u.names.module_of(self.env.clause_trait[i]) == "std.num":
-                return true
-        false
+            .Some(list) => list
+            .None => return false
+        let (read, numeric) = self.numeric.get(&t).copied().unwrap_or((0, false))
+        let found = numeric
+        if read < clauses.len() && !found:
+            found = clauses.slice(read, clauses.len())
+                .any(fn(i): self.u.names.module_of(self.env.clause_trait[*i]) == "std.num")
+        if read != clauses.len():
+            self.numeric[t] = (clauses.len(), found)
+        found
 
     ## Whether a bound of `t` names no trait.
     pub fn is_broken(&self, t: u32) -> bool:
@@ -805,7 +838,7 @@ impl Bounds:
                 work.push(self.u.names.pool.subst_trait_params(*s, def, .Some(t), &known))
 
     ## Whether the solved type `t` implements `bound`, a trait value. False
-    ## also when the port cannot tell.
+    ## also when the checker cannot tell.
     pub fn holds(&mut self, t: u32, bound: u32) -> bool:
         self.evidence(t, bound).is_some_and(fn(e): e.regions == NO_PROOF)
 
@@ -817,6 +850,9 @@ impl Bounds:
     ## What a value of the declaration `def` holds inline, once every unit
     ## that decides it is read.
     pub fn holding(&mut self, def: u32) -> (*Holding)?:
+        known := self.decls.contained.known(def)
+        if known.is_some():
+            return known
         let (u, missing) = (self.u, self.decls.missing)
         while true:
             missing.clear()
@@ -863,7 +899,7 @@ impl Bounds:
         .Some((by, held.regions))
 
     ## The implementation that gives the solved type `t` the trait `trait_`,
-    ## which has no parameters, as a call names it (`Ck::choice_of`).
+    ## which has no parameters, as a call names it.
     pub fn choice(&mut self, t: u32, trait_: u32) -> (u32, u32)?:
         self.chosen(t, self.u.names.pool.bare_trait(trait_))
 
@@ -885,21 +921,22 @@ impl Bounds:
             _ => .None
 
     ## [`Bounds.judge`] for a declaration, whose own check asks of its proof
-    ## what a body's region check does.
+    ## what a body's region check does: `asks` is that proof where it needs a
+    ## lifetime that is `'static`, and else none.
     pub fn judge_declared(&mut self, goal: TraitRef) -> Found:
         before := replace(&mut self.regional, false)
+        self.asks = NO_PROOF
         found := self.judge(goal)
-        if replace(&mut self.regional, before): .Unsure else: found
+        self.regional = before
+        found
 
-    ## What the solver says of a goal that may hold open types, as Rust hd's
-    ## solver says it with every unit of the closure: a goal with one proof
-    ## in the units read may have a second in another. So the units that a
-    ## lookup asks for are read, and those that hold an implementation no
-    ## lookup's trait or type leads to, before an answer stands.
+    ## What the solver says of a goal that may hold open types, as the solver
+    ## would say it with every unit of the closure: a goal with one proof in
+    ## the units read may have a second in another. So the units that a lookup
+    ## asks for are read, and those that hold an implementation no lookup's
+    ## trait or type leads to, before an answer stands.
     pub fn judge(&mut self, goal: TraitRef) -> Found:
-        self.assume_projections(goal.self_ty)
-        for a in self.u.names.pool.list_items(goal.args):
-            self.assume_projections(a)
+        self.assume_projected(goal)
         let .Some(answer) = self.settle(IMPLEMENTS, goal) else:
             return .Unsure
         # An open type itself fits every head.
@@ -908,7 +945,9 @@ impl Bounds:
             _ => true
         match answer:
             .Holds(obligations, evidence, learned) =>
-                self.regional = self.regional || self.asks_static(obligations, goal)
+                if self.asks_static(obligations, goal):
+                    self.regional = true
+                    self.asks = obligations
                 self.proved(evidence, learned)
             .Fails(_) if self.breaks() => .Unsure
             .Fails(_) if self.may_have_any(goal) =>
@@ -938,13 +977,13 @@ impl Bounds:
         self.holds_any[d] = found
         found
 
-    # Whether a type that `goal` names has the head of one that may have any
-    # trait. Cost: a visit of each part, when a proof fails.
-    fn may_have_any(&mut self, goal: TraitRef) -> bool:
+    ## Whether a type that `goal` names has the head of one that may have any
+    ## trait. Cost: a visit of each part, when a proof fails.
+    pub fn may_have_any(&mut self, goal: TraitRef) -> bool:
         if self.poisoned.contains(&NONE):
             return true
         let mut work = [goal.self_ty, self.u.names.pool.list_items(goal.args)...]
-        let mut seen: Set[u32] = Set::new()
+        let mut seen: Seen[u32] = Seen::new()
         while true:
             let .Some(t) = work.pop() else:
                 break
@@ -959,26 +998,37 @@ impl Bounds:
             self.u.names.pool.children(t, &mut work)
         false
 
-    ## Each implementation of `trait_` that a declared type `self_ty` may
-    ## have: its definition, how many parameters it has, and the first
-    ## argument it gives the trait over them (`Ck::instantiations`). `.None`
-    ## when the port cannot tell.
-    pub fn keys(&mut self, self_ty: u32, trait_: u32) -> List[(u32, usize, u32)]?:
+    ## Each implementation of `trait_` that a declared type `self_ty` may have:
+    ## its definition, what the type makes of each of its parameters, and the
+    ## first argument it gives the trait over them. `.None` when the checker
+    ## cannot tell. A parameter that the type does not fix is `.None`: the type
+    ## may name the same parameter, in the implementation's own body.
+    pub fn keys(&mut self, self_ty: u32, trait_: u32) -> List[(u32, List[u32?], u32)]?:
         goal := TraitRef { trait_, self_ty, args: EMPTY_LIST }
         found := match self.settle(INSTANTIATIONS, goal)?:
             .Candidates(found) => found
             .Fails(_) => []
             _ => return .None
-        let mut out: List[(u32, usize, u32)] = []
+        pool := &self.u.names.pool
+        let mut out: List[(u32, List[u32?], u32)] = []
         for c in &found:
-            def := self.view.units.get(&c.row.module)?.table.def[usize(c.row.row)]
-            first := self.u.names.pool.list_items(c.args).first()?
-            out.push((def, self.u.names.pool.list_items(c.impl_args).len(), first))
+            table := self.view.units.get(&c.row.module)?.table
+            at := usize(c.row.row)
+            def := table.def[at]
+            let mut fixed: List[u32?] = [for a in pool.list_items(c.impl_args) => .Some(a)]
+            if c.n_fresh != 0:
+                named := params_in(pool, table.head_self[at], def)
+                for k in 0..fixed.len():
+                    if !named.contains(&u16(k)):
+                        fixed[k] = .None
+            # What a template gives has no parameters.
+            args := if fixed.is_empty(): c.args else: table.head_args[at]
+            out.push((def, fixed, pool.list_items(args).first()?))
         .Some(out)
 
     ## The arguments that the implementations of `trait_` for `self_ty` fix from
     ## the type alone (`module.boundary.sequence`), a list, and `.None` in it
-    ## when they fix none. `.None` when the port cannot tell.
+    ## when they fix none. `.None` when the checker cannot tell.
     pub fn fixed_args(&mut self, trait_: u32, self_ty: u32) -> (u32?)?:
         _ := self.settle(INSTANTIATIONS, TraitRef { trait_, self_ty, args: EMPTY_LIST })?
         let mut pool = self.u.names.pool.take()
@@ -990,8 +1040,8 @@ impl Bounds:
     ## have: those of the units its answer reads, by the solver's own index.
     ## `.None` when an implementation is no head to take types from: a
     ## compiler-supplied one, a marker's or a structural template's; or when
-    ## the port cannot tell.
-    pub fn heads(&mut self, goal: TraitRef) -> List[Head]?:
+    ## the checker cannot tell.
+    pub fn heads(&mut self, goal: TraitRef) -> (*List[Head])?:
         sealed := self.decls.traits
         if sealed.answers_without_rows(goal.trait_) || self.breaks():
             return .None
@@ -1002,6 +1052,16 @@ impl Bounds:
         if marker:
             return .None
         args := self.u.names.pool.list_items(goal.args)
+        # Calls of one method of one type ask the same, each with arguments not
+        # known yet. A block's own implementations depend on the place.
+        plain := (
+            args.iter().all(fn(a): self.u.names.pool.infer_var(*(*a)).is_some())
+            && self.view.hidden.extents.is_empty()
+        )
+        at := (goal.trait_, goal.self_ty)
+        match self.open_heads.get(&at):
+            .Some((units, known)) if plain && units == self.view.units.len() => return .Some(known)
+            _ => pass
         let mut seen = reads()
         rows := seen.candidates(
             self.view,
@@ -1024,7 +1084,10 @@ impl Bounds:
                     args: row.table.head_args[at],
                 },
             )
-        .Some(out)
+        made := box(out)
+        if plain && !is_local(goal.self_ty):
+            self.open_heads[at] = (self.view.units.len(), made)
+        .Some(made)
 
     # Reads the plans that the last solve asked for and did not have: whether
     # there are some, and the goal is to be asked again. `.None` when one
@@ -1047,9 +1110,7 @@ impl Bounds:
 
     # The solver's answer to `goal` once every unit it asks for is read.
     fn settle(&mut self, kind: u8, goal: TraitRef) -> Answer?:
-        self.assume_opaque(goal.self_ty)
-        for a in self.u.names.pool.list_items(goal.args):
-            self.assume_opaque(a)
+        self.assume_hidden(goal)
         let grew = self.read_goal(goal)
         grew = self.read_universe() || grew
         while true:
@@ -1125,9 +1186,23 @@ impl Bounds:
         at := usize(row.row)
         for (k, t) in &table.assoc[at]:
             if k == assoc:
-                items := self.u.names.pool.list_items(args)
-                return .Some(self.u.names.pool.subst_owner(t, table.def[at], &items))
+                return .Some(self.u.names.pool.subst_args(t, table.def[at], args))
         .None
+
+    # [`Bounds.assume_projections`] of each type of `goal`.
+    fn assume_projected(&mut self, goal: TraitRef) -> void:
+        self.assume_projections(goal.self_ty)
+        # A list has the marks of its items.
+        if self.u.names.pool.has_assoc(goal.args):
+            for a in self.u.names.pool.list_items(goal.args):
+                self.assume_projections(a)
+
+    # [`Bounds.assume_opaque`] of each type of `goal`.
+    fn assume_hidden(&mut self, goal: TraitRef) -> void:
+        self.assume_opaque(goal.self_ty)
+        if self.u.names.pool.has_opaque(goal.args):
+            for a in self.u.names.pool.list_items(goal.args):
+                self.assume_opaque(a)
 
     ## Adds the bounds that the declarations of the projections in `t` give
     ## them to the environment (`trait.assoc.bound-use`), each once. Cost:
@@ -1194,7 +1269,7 @@ impl Bounds:
     ## which is `trait_` or above it. Cost: each trait it reaches once.
     pub fn above(&mut self, self_ty: u32, trait_: u32, args: u32, wanted: u32) -> u32?:
         let mut work = [(trait_, args)]
-        let mut seen: Set[u32] = Set::new()
+        let mut seen: Seen[u32] = Seen::new()
         while true:
             let .Some((def, of)) = work.pop() else:
                 break
@@ -1237,9 +1312,35 @@ impl Bounds:
                 _ => return bound
         .None
 
+    # Whether the normal form of `t` is the same in every body.
+    fn is_fixed(&self, t: u32) -> bool:
+        pool := &self.u.names.pool
+        (
+            self.view.hidden.extents.is_empty()
+            && !is_local(t)
+            && !pool.has_param(t)
+            && !pool.has_opaque(t)
+        )
+
+    ## Whether what this body proved of types that mean the same in every body
+    ## holds in each: no implementation has a place, no `where` condition of
+    ## the body may be what proved it, and no proof marks the body it is for.
+    pub fn proves_for_all(&self) -> bool:
+        self.view.hidden.extents.is_empty() && !self.wheres && !self.regional && !self.excused
+
+    ## The normal form of `t`, when [`Bounds.keep_normal`] was told it.
+    pub fn normal_of(&self, t: u32) -> u32?:
+        self.normals.get(&t).copied()
+
+    ## Keeps `of`, the whole normal form of `t`, where no body changes it: the
+    ## types of a chain of aliases then cost their number, each read once.
+    pub fn keep_normal(&mut self, t: u32, of: u32) -> void:
+        if self.is_fixed(t) && !is_local(of):
+            self.normals[t] = of
+
     ## What the projection `t`, whose parts are normalized, stands for, and
-    ## whether that is another type to normalize (`Ck::normalize`); `learned`
-    ## gets what a proof fixes of its open types.
+    ## whether that is another type to normalize; `learned` gets what a proof
+    ## fixes of its open types.
     pub fn project(&mut self, t: u32, learned: &mut List[(u32, u32)]) -> (u32, bool):
         let .Assoc(assoc, named, self_ty, args0) = self.u.names.pool.get(t) else:
             return (t, false)
@@ -1318,7 +1419,7 @@ impl Bounds:
             of := pool.subst_owner(bound, def, &items)
             # An open parameter stands for itself.
             let mut work = [of]
-            let mut seen: Set[u32] = Set::new()
+            let mut seen: Seen[u32] = Seen::new()
             while true:
                 let .Some(x) = work.pop() else:
                     break
@@ -1338,15 +1439,14 @@ impl Bounds:
             return .None
         if !bindings.is_empty() || pool.has_infer(t) || pool.has_infer(args):
             return .None
-        if [t, pool.list_items(args)...].iter().any(fn(a): !rigid(pool, *(*a))):
+        if !rigid(pool, t):
             return .None
-        self.assume_projections(t)
-        for a in self.u.names.pool.list_items(args):
-            self.assume_projections(a)
+        for k in 0..pool.list_len(args):
+            if !rigid(pool, pool.list_at(args, k)):
+                return .None
         goal := TraitRef { trait_, self_ty: t, args }
-        self.assume_opaque(t)
-        for a in self.u.names.pool.list_items(args):
-            self.assume_opaque(a)
+        self.assume_projected(goal)
+        self.assume_hidden(goal)
         _ := self.read_goal(goal)
         while true:
             answer := self.ask(IMPLEMENTS, goal)
@@ -1406,13 +1506,25 @@ impl Bounds:
         self.spent = self.spent || answer == .OutOfFuel
         answer
 
+    # Whether every part of the types of `goal` was read.
+    fn has_walked(&self, goal: TraitRef) -> bool:
+        pool := &self.u.names.pool
+        if !self.walked.contains(&goal.self_ty):
+            return false
+        for k in 0..pool.list_len(goal.args):
+            if !self.walked.contains(&pool.list_at(goal.args, k)):
+                return false
+        true
+
     # Reads the units that declare what `goal` names; whether one is new. Cost:
     # each part of the run's types once, and of the body's once a goal.
     fn read_goal(&mut self, goal: TraitRef) -> bool:
         let grew = self.read_unit(goal.trait_)
+        if self.has_walked(goal):
+            return grew
         let mut work = self.u.names.pool.list_items(goal.args)
         work.push(goal.self_ty)
-        let mut seen: Set[u32] = Set::new()
+        let mut seen: Seen[u32] = Seen::new()
         while true:
             let .Some(t) = work.pop() else:
                 break
@@ -1441,11 +1553,46 @@ impl Bounds:
             grew = self.read_impls(unit) || grew
         grew
 
+    ## [`traits_of`] the head of `t`, which may be asked for each call: kept
+    ## until another unit is read.
+    pub fn head_traits(&mut self, t: u32) -> *List[u32]:
+        code := head_key(&self.u.names.pool, t).code()
+        match self.by_head.get(&code):
+            .Some((units, found)) if units == self.view.units.len() => return found
+            _ => pass
+        found := box(self.traits_of(t, false))
+        self.by_head[code] = (self.view.units.len(), found)
+        found
+
+    ## Whether an error may let the type `t` hold any trait, as
+    ## [`Bounds.judge`] excuses one.
+    pub fn may_be_broken(&mut self, t: u32) -> bool:
+        _ := self.head_traits(t)
+        self.breaks() || self.may_have_any(TraitRef { trait_: NONE, self_ty: t, args: EMPTY_LIST })
+
+    ## The traits that the bounds assumed of `t` itself name.
+    pub fn clause_traits(&self, t: u32) -> List[u32]:
+        let .Some(all) = self.env.clauses_of(t) else:
+            return []
+        [for i in all => self.env.clause_trait[*i]]
+
+    ## Reads the unit that declares `trait_`, where an implementation for every
+    ## type may stand; whether a goal on it may hold with no implementation.
+    pub fn reads_trait(&mut self, trait_: u32) -> bool:
+        if self.read_unit(trait_):
+            self.forget()
+        if self.decls.traits.answers_without_rows(trait_):
+            return true
+        let mut pool = self.u.names.pool.take()
+        marker := self.decls.traits.is_marker(self.decls, &pool, trait_)
+        self.u.names.pool = pool
+        marker
+
     ## The traits that some implementation in the units read gives a type with
     ## the head of `t`. With `all`, every unit of the closure is read first.
     pub fn traits_of(&mut self, t: u32, all: bool) -> List[u32]:
         let grew = self.read_universe()
-        if all:
+        if all && !replace(&mut self.entire, true):
             for unit in self.u.closure():
                 grew = self.read_impls(unit) || grew
         k := head_key(&self.u.names.pool, t)
@@ -1493,9 +1640,27 @@ impl Bounds:
             .None => box(table_of(&*self.u, &found.impls))
         found.table = .Some(table)
         rows := unit_impls(id, table, &names.pool, &names.paths, &view.owners)
-        view.extra.add(&mut *view.maps, id, &rows)
+        view.extra.add(id, &rows)
         view.units[id] = rows
         true
+
+# The parameters of the declaration `owner` that the type `t` names. Cost: one
+# step for each distinct part of the type.
+fn params_in(pool: &Pool, t: u32, owner: u32) -> Set[u16]:
+    let mut out: Set[u16] = Set::new()
+    let mut work = [t]
+    let mut seen: Seen[u32] = Seen::new()
+    while true:
+        let .Some(x) = work.pop() else:
+            break
+        if !pool.has_param(x) || !seen.insert(x):
+            continue
+        match pool.get(x):
+            .Param(of, index) =>
+                if of == owner:
+                    _ := out.insert(index)
+            _ => pool.children(x, &mut work)
+    out
 
 tests:
     use std.testing.{assert, assert_equal}

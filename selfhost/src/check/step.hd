@@ -1,10 +1,9 @@
-## Step functions (`annot.step.*`): the body of a function with an `@step`
-## line is checked as the call `step_do!(NAME): BODY` of `std.durable`
-## (`Ck::step_body`, `crates/hd_check/src/step.rs`), so the body is a
-## trailing block for that function's `Wire` parameter. The function's
-## parameters are the block's captures and its result the block's, so the
-## rules of a crossing closure are those of a step, and a call of a step
-## function is a call like any other: the definition changed, not its calls.
+## Step functions (`annot.step.*`): the body of a function with an `@step` line
+## is checked as the call `step_do!(NAME): BODY` of `std.durable`, so the body
+## is a trailing block for that function's `Wire` parameter. The function's
+## parameters are the block's captures and its result the block's, so the rules
+## of a crossing closure are those of a step, and a call of a step function is
+## a call like any other: the definition changed, not its calls.
 ##
 ## Cost: the check of one call, and a bound a parameter.
 use pkg.check.body.{Ck, Declined, Member}
@@ -28,7 +27,7 @@ pub fn step_body(
     m := ck.m
     let mut l = Lower::new(m.u, m.src, m.path, m.scope, m.locals)
     let .Some(line) = line_of(&mut l, ck.node, ck.names.known.step) else:
-        return .Err("form of a step function")
+        return .Err("ruled out: form of a step function (the parser builds no other)")
     # `annot.step.wire`: each parameter is `Wire`, used or not, and so is the
     # result. The declaration's own check reports what is not (`marked`).
     wire := ck.names.pool.bare_trait(ck.names.known.wire)
@@ -36,7 +35,7 @@ pub fn step_body(
     for list in ck.src.child(ck.node, PARAMETER_LIST):
         at = ck.src.children_of(list, PARAMETER)
     if at.len() != sig.params.len():
-        return .Err("form of a step function")
+        return .Err("ruled out: form of a step function (the parser builds no other)")
     for k in 0..at.len():
         t := ck.normal(sig.params[k]._1)
         ck.owe_one(t, wire, .Declared, at[k])
