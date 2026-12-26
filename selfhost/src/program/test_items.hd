@@ -84,7 +84,7 @@ impl Declaring:
 pub struct Left:
     pub settled: bool = true
     ## The parameter that every result of its checked body is.
-    pub loan: u8? = .None
+    pub loan: u32? = .None
     pub lends: u64 = 0
     pub relies: u64 = 0
 
@@ -297,7 +297,7 @@ impl Asker for Items:
             return w.bytes
         if kind == "loan":
             def := t.def(r.u32()).unwrap()
-            w.u8(self.left.get(&def).and_then(fn(l): l.loan).unwrap_or(0xFF))
+            w.u32(self.left.get(&def).and_then(fn(l): l.loan).unwrap_or(NONE))
             return w.bytes
         if kind == "impls":
             self.units(&mut r, &t, &mut w)

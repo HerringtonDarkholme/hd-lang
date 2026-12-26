@@ -24,6 +24,7 @@ pub use self.{
     moved,
     moves,
     part,
+    passed,
     misuse,
     pipe,
     report,

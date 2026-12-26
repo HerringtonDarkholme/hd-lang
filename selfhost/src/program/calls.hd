@@ -491,6 +491,24 @@ fn shape_of(pool: &Pool, def: u32, item: &ItemFacts) -> Shape:
     Shape { let_go, slots }
 
 tests:
+    use pkg.tir.body.CONST_BIT
+    use pkg.tir.slots.{Operand, Use, operands}
+    use pkg.tir.tag.CONTEXT_NEW
+
+    it("a context's provider keeps its place after a constant one"):
+        let mut b = builder(1, 0)
+        root := b.open_block()
+        given := b.emit(CALL, NONE, NONE, u32(STRING), 0)
+        pairs := b.record(&[u32(I32), CONST_BIT, u32(I32), given])
+        context := b.emit(CONTEXT_NEW, pairs, NONE, u32(I32), 0)
+        whole := b.close_block(root, NONE, u32(VOID), 0)
+        body := b.close(whole, &[])
+        let mut scratch: List[Operand] = []
+        let mut found: List[Use] = []
+        operands(&body, usize(context), &mut scratch, &mut found)
+        assert_equal([for u in &found => u.value], [given])
+        assert(found[0].role == .Arg(1))
+
     it("the declared type and the instance decide how an argument passes"):
         let mut program = items()
         build := build_over(program)

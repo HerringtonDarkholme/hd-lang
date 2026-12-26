@@ -85,7 +85,7 @@ pub enum Kind {
     Body,
     /// Which top-level bindings of a non-std module only their statement
     /// stores, by its init body's path hash, answered by the set's digest
-    /// ([`Run::module_constants`]): a fold through a binding reads it, and
+    /// ([`Run::body_facts`]): a fold through a binding reads it, and
     /// an edit to any body of the module may change it.
     Constants,
     /// Sole direct caller of a private function, keyed by callee path.
@@ -283,7 +283,7 @@ impl Env<'_> {
     }
 
     /// The top-level bindings of module `m`, whose init body is `init`,
-    /// that only their statement stores ([`Run::module_constants`]).
+    /// that only their statement stores ([`Run::body_facts`]).
     /// Whether a binding is constant depends on every body of its module,
     /// which may reassign it, so each asker records the set's digest,
     /// whatever its answer, and a release build reuses a fold through one
@@ -295,7 +295,7 @@ impl Env<'_> {
         init: hd_base::DefId,
     ) -> Option<&HashSet<hd_base::DefId>> {
         let run = self.run;
-        let (constants, digest) = run.module_constants(m)?;
+        let (constants, digest) = &run.body_facts(m)?.constants;
         if usize::from(run.table.modules[m].package) + 1 != run.table.packages.len() {
             note_program(Kind::Constants, run.names().path_hash(init), *digest);
         }
@@ -305,11 +305,12 @@ impl Env<'_> {
     /// The parameter that every result of `item`'s checked body is
     /// ([`Env::return_loan_shape`]), noted by its answer, as a caller asks of
     /// each callee.
-    pub(crate) fn returned_param(&self, item: hd_base::DefId) -> Option<u8> {
-        let (answer, _) = super::reading(|| self.return_loan_shape(item));
+    pub(crate) fn returned_param(&self, item: hd_base::DefId) -> Option<u32> {
+        let (body, _) = super::reading(|| self.run.lazy_body(self.p, item));
+        let id = self.run.names().path_hash(item);
+        let answer = self.return_loan_shape(body?, id);
         // Std changes only with the toolchain, which keys the store.
-        if !self.run.is_std_def(item) && hd_mono::ProgramEnv::has_body(self, item) {
-            let id = self.run.names().path_hash(item);
+        if !self.run.is_std_def(item) {
             note_program(Kind::ReturnLoan, id, loan_answer(answer));
         }
         answer
@@ -327,11 +328,12 @@ impl Env<'_> {
             super::note_reads(&[def]);
             return true;
         };
+        let id = self.run.names().path_hash(def);
+        let passes = self.run.passes_loan(body, id);
         if !self.run.is_std_def(def) {
-            let id = self.run.names().path_hash(def);
-            note_program(Kind::LoanGuard, id, guard_answer(self.run, body));
+            note_program(Kind::LoanGuard, id, guard_answer(passes));
         }
-        passes_loan(self.run, body)
+        passes
     }
 
     fn caller_answer(&self, id: Hash128) -> (Option<hd_base::DefId>, Hash128) {
@@ -343,89 +345,22 @@ impl Env<'_> {
     }
 
     fn unique_caller(&self, id: Hash128) -> Option<hd_base::DefId> {
-        use hd_base::DefId;
-        use hd_iface::ItemData;
-        use hd_tir::ir::{Callee, Tag};
-        let bodies = &self.p.bodies.all;
-        let m = bodies.get(&id)?.wire.as_ref()?.0;
+        let m = self.p.bodies.all.get(&id)?.wire.as_ref()?.0;
         // Std's private entry points may also be used by runtime glue.
         if usize::from(self.run.table.modules[m].package) + 1 == self.run.table.packages.len() {
             return None;
         }
-        // cost: index body keys once per release run. Module privacy
-        // (module.vis.private-default) bounds the use scan to one pass
-        // over each queried module, with no caller-by-callee search.
-        let modules = self.run.summaries.as_ref()?.module_uses.get_or_init(|| {
-            let mut index = HashMap::<usize, hd_opt::inline::ModuleUses>::default();
-            for (&key, b) in bodies {
-                if let Some((m, ..)) = &b.wire {
-                    index.entry(*m).or_default().bodies.push(key);
-                }
-            }
-            index
-        });
-        let module = modules.get(&m)?;
-        let callers = module.callers.get_or_init(|| {
-            let mut uses = HashMap::<DefId, Option<DefId>>::default();
-            for key in &module.bodies {
-                let Some((b, _)) = self.run.decode(&bodies[key]) else {
-                    return HashMap::default();
-                };
-                let topo = std::cell::OnceCell::new();
-                for (i, &tag) in b.tags.iter().enumerate() {
-                    let (def, caller) = match tag {
-                        Tag::ItemRef | Tag::DefaultCall => {
-                            let Some(&d) = b.record(b.data[i][0]).first() else {
-                                continue;
-                            };
-                            (DefId::from_raw(d), None)
-                        }
-                        t if t.is_call() => {
-                            let Some(Callee::Item { def, targs }) = b.callee(i) else {
-                                continue;
-                            };
-                            let direct = tag == Tag::Call
-                                && targs == TyList::EMPTY
-                                && def != b.item
-                                && topo.get_or_init(|| hd_tir::ir::Topology::new(b)).loop_of[i]
-                                    != hd_tir::ir::NONE;
-                            (def, direct.then_some(b.item))
-                        }
-                        _ => continue,
-                    };
-                    uses.entry(def).and_modify(|v| *v = None).or_insert(caller);
-                }
-            }
-            uses.into_iter()
-                .filter_map(|(def, caller)| {
-                    let item = self.p.items.get(def)?;
-                    let sig = match &item.data {
-                        ItemData::Fn(sig, _) => sig,
-                        ItemData::Method { owner, sig, .. } => {
-                            let parent = self.p.items.get(*owner)?;
-                            if !parent.generics.is_empty()
-                                || !matches!(
-                                    parent.data,
-                                    ItemData::Impl {
-                                        trait_: DefId::NONE,
-                                        ..
-                                    }
-                                )
-                            {
-                                return None;
-                            }
-                            sig
-                        }
-                        _ => return None,
-                    };
-                    if item.public || !sig.generics.is_empty() {
-                        return None;
-                    }
-                    Some((self.run.names().path_hash(def), caller?))
-                })
-                .collect()
-        });
-        callers.get(&id).copied()
+        self.run.body_facts(m)?.callers.get(&id).copied()
+    }
+}
+
+impl Run<'_> {
+    /// Whether checked body `b`, that of item `id`, passes a loan it holds
+    /// to its caller; true for one built in this run.
+    fn passes_loan(&self, b: &LazyBody, id: Hash128) -> bool {
+        (b.wire.as_ref())
+            .and_then(|(m, ..)| self.body_facts(*m))
+            .is_none_or(|facts| facts.guards.contains(&id))
     }
 }
 
@@ -443,37 +378,28 @@ fn unchanged(
         Kind::Body => p.bodies.all.get(&ask.id).and_then(LazyBody::tir_hash),
         Kind::Caller => Some(env.caller_answer(ask.id).1),
         Kind::Decl => env.run.decls(p).deep_at(ask.id),
-        Kind::LoanGuard => (p.bodies.all.get(&ask.id)).map(|b| guard_answer(env.run, b)),
+        Kind::LoanGuard => {
+            (p.bodies.all.get(&ask.id)).map(|b| guard_answer(env.run.passes_loan(b, ask.id)))
+        }
         Kind::BodyDecls => (p.bodies.all.get(&ask.id)).and_then(|b| env.run.body_decls(p, b)),
         Kind::Constants => (p.bodies.all.get(&ask.id))
             .and_then(|b| b.wire.as_ref())
-            .and_then(|(m, ..)| env.run.module_constants(*m))
-            .map(|(_, digest)| *digest),
-        Kind::ReturnLoan => (p.bodies.all.get(&ask.id))
-            .and_then(|b| env.run.decode(b))
-            .map(|(b, _)| loan_answer(env.return_loan_shape(b.item))),
+            .and_then(|(m, ..)| env.run.body_facts(*m))
+            .map(|facts| facts.constants.1),
+        Kind::ReturnLoan => {
+            (p.bodies.all.get(&ask.id)).map(|b| loan_answer(env.return_loan_shape(b, ask.id)))
+        }
         kind => all.map(|all| all.answer(kind, ask.id)),
     };
     now == Some(then)
 }
 
-/// Whether checked body `b` passes a loan it holds to its caller.
-fn passes_loan(run: &Run<'_>, b: &LazyBody) -> bool {
-    use hd_tir::ir::{Tag, loan_word};
-    *b.returns_guard.get_or_init(|| {
-        run.decode(b).is_none_or(|(b, _)| {
-            (b.tags.iter().zip(&b.data))
-                .any(|(&t, d)| t == Tag::LoanClose && d[1] == loan_word::TRANSFER)
-        })
-    })
-}
-
-fn guard_answer(run: &Run<'_>, b: &LazyBody) -> Hash128 {
-    optional(Some(u64::from(passes_loan(run, b))))
+fn guard_answer(passes: bool) -> Hash128 {
+    optional(Some(u64::from(passes)))
 }
 
 /// A [`Env::returned_param`] answer.
-fn loan_answer(p: Option<u8>) -> Hash128 {
+fn loan_answer(p: Option<u32>) -> Hash128 {
     optional(p.map(u64::from))
 }
 

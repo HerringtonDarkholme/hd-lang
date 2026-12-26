@@ -248,7 +248,7 @@ impl Env<'_> {
             "docs" => self.item_docs(t.def(r.u32())?, w),
             "guards" => w.u8(u8::from(self.returns_guard(t.def(r.u32())?))),
             // The parameter that every result of the item's checked body is.
-            "loan" => w.u8(self.returned_param(t.def(r.u32())?).unwrap_or(u8::MAX)),
+            "loan" => w.u32(self.returned_param(t.def(r.u32())?).unwrap_or(NONE)),
             "summaries" | "summarized" => self.effect_answer(kind, r, t, w)?,
             "impls" => self.impls_of(r, t, w)?,
             "plans" => self.plans_of(r, t, w)?,

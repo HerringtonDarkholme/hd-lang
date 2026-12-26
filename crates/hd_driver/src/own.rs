@@ -78,8 +78,6 @@ pub(super) struct Summaries {
     /// The entries the passes read of other components, each read
     /// recorded as it is answered ([`reuse::Recorded`]).
     recorded: reuse::Recorded,
-    /// Per module, its lazy bodies and what each calls once.
-    module_uses: std::sync::OnceLock<HashMap<usize, hd_opt::inline::ModuleUses>>,
     /// Each instance's [`Env::stable_id`], once made.
     ids: std::sync::Mutex<HashMap<Node, Hash128>>,
     /// The instances `recorded` has an entry of, by [`Env::stable_id`]: a
@@ -717,26 +715,18 @@ impl Env<'_> {
         self.run.glue_items().contains(&item)
     }
 
-    /// Read the original checked body once, without entering an ownership
-    /// once-cell. Recursive callers therefore observe the same contract.
-    pub(super) fn return_loan_shape(&self, item: DefId) -> Option<u8> {
-        if !self.run.summarizes()
-            || self.called_by_glue(item)
-            || ProgramEnv::suspends(self, item)
-            || self.intrinsic(item).is_some()
-        {
-            return None;
-        }
-        let cell = lock(&self.run.own_return_shapes)
-            .entry(item)
-            .or_default()
-            .clone();
-        *cell.get_or_init(|| {
-            self.run
-                .lazy_body(self.p, item)
-                .and_then(|lazy| self.run.decode(lazy))
-                .and_then(|(body, _)| hd_tir::own::return_loan::parameter(body))
-        })
+    /// The parameter that every return of `body`, the checked body of the
+    /// item with path hash `id`, forwards, when a call may lend its result
+    /// for it. It reads the checked body, never what a pass made of it, so
+    /// recursive callers see the same contract.
+    pub(super) fn return_loan_shape(&self, body: &LazyBody, id: Hash128) -> Option<u32> {
+        let (m, ..) = body.wire.as_ref()?;
+        let &(item, param) = self.run.body_facts(*m)?.returned.get(&id)?;
+        (self.run.summarizes()
+            && !self.called_by_glue(item)
+            && !ProgramEnv::suspends(self, item)
+            && self.intrinsic(item).is_none())
+        .then_some(param)
     }
 
     /// What the whole-program pass (`Env::own_program`) decided that `node`

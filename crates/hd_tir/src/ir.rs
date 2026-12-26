@@ -12,19 +12,12 @@ use std::fmt::Write as _;
 use hd_base::{DefId, LocalId, NodeIdx, NotImplemented, Range32, Stage, SubId, Symbol};
 use hd_types::{Ty, TyList};
 
-mod nest;
 mod slots;
 mod tag_map;
-mod topo;
 mod view;
-pub(crate) use nest::Nest;
-pub use slots::Loc;
-pub use slots::Word;
-pub use slots::slot_words;
-pub use slots::{Operand, Role, operands, slots};
+pub use slots::slots;
+use slots::{Loc, Word, inside, slot_words};
 pub(crate) use tag_map::TagMap;
-pub use topo::Topology;
-pub(crate) use topo::inside;
 pub use view::Root;
 
 pub const NONE: u32 = u32::MAX;
@@ -1100,9 +1093,6 @@ pub(crate) mod sub_flags {
     /// function's first own type parameter and its type arguments; that
     /// value's code is the body's instance at those arguments.
     pub(crate) const GENERIC: u8 = 1;
-    /// The root result forwards an input loan. Callers that keep its bits
-    /// state their own retain; this body returns no owned count.
-    pub(crate) const BORROWED_RESULT: u8 = 4;
 }
 
 /// Ownership mode in a `Return`'s second word. `NONE` keeps the ordinary
@@ -1538,20 +1528,6 @@ impl Body {
         &self.extra[at as usize + 1..at as usize + 1 + n]
     }
 
-    /// The parameter local whose ownership value `v` is (an
-    /// `IntrinsicOp::ParamOwned`), if it is one.
-    #[must_use]
-    pub(crate) fn param_owned(&self, v: u32) -> Option<u32> {
-        let i = Ref(v).as_inst()?.0 as usize;
-        if self.tags.get(i) != Some(&Tag::Intrinsic)
-            || IntrinsicOp::from_u32(self.data[i][0]) != Some(IntrinsicOp::ParamOwned)
-        {
-            return None;
-        }
-        let k = *self.record(self.data[i][1]).first()? & !Ref::CONST_BIT;
-        u32::try_from(self.consts.get(k as usize)?.1).ok()
-    }
-
     /// The parameter locals explicitly recorded for sub-body `sub`.
     /// Empty ranges do not dereference their offset, including a copied
     /// body's default root range. The range length is authoritative.
@@ -1581,12 +1557,6 @@ impl Body {
     #[must_use]
     pub fn is_instantiation(&self, i: usize) -> bool {
         self.tags[i] == Tag::Closure && matches!(self.record(self.data[i][1]).len(), 4 | 5)
-    }
-
-    /// Each instruction's sub-body ([`Topology::sub`]).
-    #[must_use]
-    pub fn inst_subs(&self) -> Vec<u32> {
-        Topology::new(self).sub
     }
 
     /// A `CellFlag` instruction's constant row and the place word it
