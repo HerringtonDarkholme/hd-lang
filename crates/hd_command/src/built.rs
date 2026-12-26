@@ -146,14 +146,14 @@ fn positions_section(
     for (f, item, rows) in table.functions() {
         // The function's body, found once for all of its rows.
         let body = positions.body(&item);
-        let hidden = body.as_ref().is_some_and(hd_driver::BodyAt::hidden);
+        let hidden = body.is_some_and(|(_, body)| body.hidden());
         // An inlined copy's frames come first, and stay in a function whose
         // own is left out: glue or an export may hold a copy.
         for (k, row) in rows.iter().enumerate() {
             let key = (f, u32::try_from(k).unwrap_or(u32::MAX));
             // What panics is the innermost frame.
             let local = match row.as_slice() {
-                [own] if !hidden => body.as_ref().and_then(|b| b.fallback(own.inst)),
+                [own] if !hidden => body.and_then(|(_, body)| body.fallback(own.inst)),
                 [callee, _, ..] => positions.fallback(&callee.item, callee.inst),
                 _ => None,
             };
@@ -176,19 +176,17 @@ fn positions_section(
                 inlined.push((key, frames));
             }
         }
-        if hidden {
-            continue;
-        }
-        // A row's own frame is its last.
-        let at: Vec<Option<(&str, u32)>> = rows
-            .iter()
-            .map(|r| r.last().and_then(|a| body.as_ref()?.line(a.inst)))
-            .collect();
-        let Some(&(file, _)) = at.iter().flatten().next() else {
+        let Some((file, body)) = body.filter(|_| !hidden) else {
             continue;
         };
-        let lines = at.iter().map(|x| x.map_or(0, |(_, l)| l)).collect();
-        funcs.push((f, src.display(file), positions.name(&item), lines));
+        // A row's own frame is its last.
+        let own = rows
+            .iter()
+            .map(|r| r.last().and_then(|a| body.line(a.inst)));
+        let lines: Vec<u32> = own.map(|line| line.unwrap_or(0)).collect();
+        if lines.iter().any(|line| *line != 0) {
+            funcs.push((f, src.display(file), positions.name(&item), lines));
+        }
     }
     hd_run::frames::positions_section(&funcs, &inlined, &fallback)
 }

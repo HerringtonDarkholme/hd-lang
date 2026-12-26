@@ -237,18 +237,12 @@ function summarizeCases(
   let passed = 0;
   let failed = 0;
   let ignored = 0;
-  let unsupported = 0;
   let first: { status: RunResult["status"]; summary: string } | undefined;
   for (const [at, test] of cases.entries()) {
     const where = `${test.file}:${test.line}`;
     if (test.ignore !== null) {
       ignored += 1;
       emit(`IGNORED ${where}: ${test.name} (${test.ignore})`);
-      continue;
-    }
-    if (test.run === null) {
-      unsupported += 1;
-      emit(`UNSUPPORTED ${where}: ${test.name} (a case without a checked body cannot run yet)`);
       continue;
     }
     for (const record of records[at]!) {
@@ -282,7 +276,7 @@ function summarizeCases(
       first ??= failureSummary(name, verdict);
     }
   }
-  return { passed, failed, ignored, unsupported, first };
+  return { passed, failed, ignored, first };
 }
 
 /**
@@ -317,11 +311,8 @@ async function runTests(
   if (unavailable) {
     return finish("failure", diagnostics, unavailable);
   }
-  const { passed, failed, ignored, unsupported, first } = summarizeCases(cases, records, emit);
-  const others = [
-    ignored > 0 ? `, ${ignored} ignored` : "",
-    unsupported > 0 ? `, ${unsupported} unsupported` : "",
-  ].join("");
+  const { passed, failed, ignored, first } = summarizeCases(cases, records, emit);
+  const others = ignored > 0 ? `, ${ignored} ignored` : "";
   if (first === undefined) {
     return finish("ok", diagnostics, `${tests(passed)} passed${others}`);
   }

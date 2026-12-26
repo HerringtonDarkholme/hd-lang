@@ -266,6 +266,7 @@ pub fn install_parser() {
     hd_syntax::install_lexer(hd_syntax::Lexer {
         lex: |text| TEXTS.lex(text),
         modules: |job, ask| TEXTS.modules(job, ask),
+        names: |text| TEXTS.names(text),
     });
     hd_syntax::install_parser(|text| {
         let syntax = texts().syntax(text)?;

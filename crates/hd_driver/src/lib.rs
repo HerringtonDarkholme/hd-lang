@@ -30,14 +30,13 @@ use hd_base::{
 };
 use hd_cache::{CacheStore, EntryKind, MemoryStore, parse_key, prog_key, toolchain_key};
 use hd_diag::{Code, DiagBuf};
-use hd_iface::{Item, ItemData, Names, Src, UnitIface};
+use hd_iface::{Item, ItemData, Names, UnitIface};
 use hd_intern::{PathTable, ShardedInterner};
 use hd_mono::Collected;
 use hd_project::{
     MemorySources, ModuleGraph, ModuleTable, PackageIn, Role, Scope, SourceEntry, SourceSet,
 };
 use hd_sched::{ExtTask, SerialOrder, SerialScheduler, Spawn, TaskGraph, TaskId, TaskKind};
-use hd_syntax::Parse;
 use hd_tir::{Body, Capture, SourceAt, u32_of};
 use hd_types::impls::{ImplTable, MemberStep, OwnerMap, UnitImpls};
 use hd_types::{InternPool, Ty, TyData, TyList};
@@ -203,7 +202,7 @@ fn sources_hash(sources: &dyn SourceSet, leaf: Option<&str>) -> Hash128 {
 }
 
 pub use hd_base::Stage;
-pub use positions::{BodyAt, PositionPool, Positions};
+pub use positions::{PositionPool, Positions};
 pub use report::{Counters, InlineWork, PipelineReport, Tally};
 
 /// The compiler build id: `build.rs` hashes the compiler crates' sources,
@@ -631,14 +630,11 @@ pub struct OwnText {
     pub syn: Vec<hd_base::NodeIdx>,
 }
 
-/// A concrete fixture type and the source declaration the view filters.
+/// A concrete type that a fixture's module declares, by its stable path.
 #[cfg(feature = "fixtures")]
 #[derive(Clone, Debug)]
 pub struct FixtureLayout {
     pub item: String,
-    pub file: String,
-    pub lo: u32,
-    pub hi: u32,
     pub layout: TypeLayout,
 }
 
@@ -708,9 +704,11 @@ pub struct Output {
     /// Per file, its module's `check` entry, which [`Output::positions`]
     /// reads.
     checks: Vec<Option<Arc<[u8]>>>,
-    /// Parses and source columns already read by this build. Missing data
-    /// stays lazy in `Positions`, including modules skipped by a warm link.
-    position_inputs: Vec<Arc<positions::ModuleInput>>,
+    /// Per file, the line of each of its code lines, from its skim, which the
+    /// places in a `check` entry count from.
+    code_lines: Vec<Arc<[u32]>>,
+    /// The profile that the run built.
+    profile: BuildProfile,
     /// Per file, its module's path as a panic frame names it
     /// (`cli.test.report.frame`), which [`Output::positions`] reads.
     printed: Vec<String>,
@@ -826,6 +824,20 @@ impl Output {
     #[must_use]
     pub fn positions(&self, pool: &mut PositionPool) -> Positions {
         Positions::new(pool, self)
+    }
+
+    /// The bodies of the module at place `m` as its `check` entry stores them,
+    /// each with its path; none when the run read no entry of it.
+    #[must_use]
+    pub fn bodies(&self, m: usize) -> Vec<(String, &[u8])> {
+        let check = self.checks.get(m).and_then(Option::as_ref);
+        let sections = check.and_then(|check| split_sections(check));
+        match sections.as_deref() {
+            Some([_, _, _, bodies, _, _, _, frames, ..]) => {
+                positions::bodies((bodies, frames), self.profile)
+            }
+            _ => Vec::new(),
+        }
     }
 
     fn file_name(&self, s: Span) -> String {
@@ -1302,8 +1314,8 @@ struct ReplInputs {
 impl ReplInputs {
     /// The REPL inputs among `table`'s modules, for a run of `goal`. An
     /// input's session holds `src/lib.hd` when an earlier input's does, or
-    /// when one of the input's identifiers is a name the library declares
-    /// ([`lib_names`]), or, for a completion (`completing`), when it is
+    /// when one of the names it reads is one the library declares
+    /// ([`declared`]), or, for a completion (`completing`), when it is
     /// the goal's input: the word being written may name any of the
     /// library's names. `text` reads a module's text; only the library's
     /// and the inputs' are read, and only while no input holds the library.
@@ -1358,8 +1370,10 @@ impl ReplInputs {
             for &(number, k) in sorted.iter().take_while(|(number, _)| *number <= built) {
                 let own = kept(number).unwrap_or_else(|| {
                     joined || before(number) || (completing && number == built) || {
-                        let names = names.get_or_insert_with(|| lib_names(&text(lib)));
-                        names_any(&text(k), names)
+                        let names =
+                            names.get_or_insert_with(|| declared(text_names(&text(lib))).collect());
+                        let mut read = text_names(&text(k)).read.into_iter();
+                        read.any(|name| names.contains(&name))
                     }
                 });
                 with_lib[k] = own;
@@ -1389,29 +1403,19 @@ impl ReplInputs {
     }
 }
 
+/// The names of a text that a session reads. A stage that fails here fails
+/// the same build's job about modules, which says so.
+fn text_names(text: &str) -> hd_syntax::Names {
+    hd_syntax::names(text).unwrap_or_default()
+}
+
 /// The names that make an input need `src/lib.hd`: the library's
 /// top-level names, and the name of each of its functions and methods, as
 /// a method of a library trait implemented for a std type is called by
 /// its name alone (`names.member.trait-available`). From its tokens, so
 /// a library that does not parse or check still has them.
-fn lib_names(text: &str) -> HashSet<String> {
-    let tokens = hd_syntax::lex(text.as_bytes()).tokens;
-    hd_syntax::top_level_names_from_tokens(text, &tokens)
-        .into_iter()
-        .chain(hd_syntax::function_names(text, &tokens))
-        .collect()
-}
-
-/// Whether an identifier of `text` is one of `names`.
-fn names_any(text: &str, names: &HashSet<String>) -> bool {
-    let lexed = hd_syntax::lex(text.as_bytes());
-    let tokens = &lexed.tokens;
-    (0..tokens.len()).any(|i| {
-        tokens.kind[i] == hd_syntax::TokenKind::Ident
-            && text
-                .get(tokens.start[i] as usize..tokens.end[i] as usize)
-                .is_some_and(|w| names.contains(w))
-    })
+fn declared(names: hd_syntax::Names) -> impl Iterator<Item = String> {
+    names.top_level.into_iter().chain(names.functions)
 }
 
 /// The modules REPL input `m` uses for its session scope: `src/lib.hd`,
@@ -1519,7 +1523,8 @@ struct Run<'a> {
     rows: rows::Rows<'a>,
     /// One completed skim per module, supplied by `module_graph`.
     skim: Vec<SkimOut>,
-    parse: Vec<OnceLock<Parse>>,
+    /// Whether each file parses, once the run has parsed it.
+    parse: Vec<OnceLock<bool>>,
     /// Whether each file parses, once known.
     clean: Vec<OnceLock<bool>>,
     /// The module graph and its units, built before the run
@@ -2149,7 +2154,7 @@ struct InputEntries {
     /// Whether its session holds `src/lib.hd` (`cli.repl.package.lib`).
     lib: bool,
     /// The names it binds in the session's scope: what it declares and
-    /// brings in with `use` (`hd_syntax::top_level_names`), which a
+    /// brings in with `use` (`hd_syntax::Names::top_level`), which a
     /// completion offers ([`ide`]).
     scope: Vec<String>,
     iface: Option<HeldIface>,
@@ -2200,9 +2205,10 @@ impl Session {
     pub fn reach(&self, number: u32, text: &str, failed: &[u32]) -> BTreeSet<u32> {
         let failed: HashSet<u32> = failed.iter().copied().collect();
         let visible = |n: &u32| *n < number && !failed.contains(n);
-        let mut stack: Vec<u32> = identifiers(text)
+        let mut stack: Vec<u32> = text_names(text)
+            .read
             .iter()
-            .filter_map(|word| self.names.get(*word)?.iter().rev().copied().find(visible))
+            .filter_map(|name| self.names.get(name)?.iter().rev().copied().find(visible))
             .collect();
         stack.extend(self.impls.range(..number).copied().filter(visible));
         let mut reach = BTreeSet::new();
@@ -2367,43 +2373,6 @@ fn package_ins<'a>(
     }))
     .chain(std::iter::once(std_in))
     .collect()
-}
-
-/// The distinct identifiers of `text`: its identifier tokens, and each
-/// `$name` its string pieces and format specs read (`lex.interp`), escaped
-/// or not, so a few more than it names.
-fn identifiers(text: &str) -> BTreeSet<&str> {
-    use hd_syntax::TokenKind as T;
-    let lexed = hd_syntax::lex(text.as_bytes());
-    let tokens = &lexed.tokens;
-    let mut out = BTreeSet::new();
-    for i in 0..tokens.len() {
-        let Some(piece) = text.get(tokens.start[i] as usize..tokens.end[i] as usize) else {
-            continue;
-        };
-        let kind = tokens.kind[i];
-        if matches!(kind, T::Ident) {
-            out.insert(piece);
-            continue;
-        }
-        // Only a string piece or a format spec reads names: its `$name`s.
-        if !matches!(
-            kind,
-            T::String | T::StrHead | T::StrMid | T::StrTail | T::FormatSpec
-        ) {
-            continue;
-        }
-        for (at, _) in piece.match_indices('$') {
-            let rest = &piece[at + 1..];
-            let end = rest
-                .find(|c: char| !(c.is_alphanumeric() || c == '_'))
-                .unwrap_or(rest.len());
-            if end > 0 {
-                out.insert(&rest[..end]);
-            }
-        }
-    }
-    out
 }
 
 /// A REPL session's source set as one input's build lists it: every file
@@ -3163,12 +3132,6 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
                 .collect()
         })
         .collect();
-    let mut position_inputs: Vec<_> = (0..run.table.modules.len())
-        .map(|_| positions::ModuleInput {
-            profile: run.build_profile,
-            ..positions::ModuleInput::default()
-        })
-        .collect();
     let mut output = Output {
         analysis_diags: if diags.has_errors() {
             DiagBuf::default()
@@ -3198,7 +3161,10 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
                     .and_then(|c| c.entry.clone())
             })
             .collect(),
-        position_inputs: Vec::new(),
+        code_lines: (run.skim.iter())
+            .map(|s| Arc::from(s.file.code_line_numbers.as_slice()))
+            .collect(),
+        profile: run.build_profile,
         printed: run
             .table
             .modules
@@ -3250,12 +3216,6 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
                 std::mem::size_of_val(output.instruction_origins.as_slice());
         }
     }
-    // The run is finished. Move its parses instead of cloning their trees.
-    for (m, (input, parse)) in position_inputs.iter_mut().zip(run.parse).enumerate() {
-        input.parse = parse.into_inner().map(Arc::new);
-        input.code_lines = Some(Arc::from(run.skim[m].file.code_line_numbers.as_slice()));
-    }
-    output.position_inputs = position_inputs.into_iter().map(Arc::new).collect();
     #[cfg(feature = "checked-report")]
     if packages.checked && packages.report && (output.wasm.is_some() || !output.chunks.is_empty()) {
         // The CLI enables this Cargo feature, but ordinary run/test builds
@@ -3326,11 +3286,8 @@ fn failed_output(
         source_hashes: vec![None; n],
         modules: table.modules.iter().map(|m| m.path.clone()).collect(),
         checks: vec![None; n],
-        // No parse is kept. The files share one empty input.
-        position_inputs: {
-            let empty = Arc::new(positions::ModuleInput::default());
-            vec![empty; n]
-        },
+        code_lines: Vec::new(),
+        profile: packages.build_profile,
         printed: Vec::new(),
         test_bodies: Vec::new(),
         shown_roots: table.shown_roots.clone(),
@@ -3909,8 +3866,10 @@ impl Run<'_> {
     /// stage has no position: a construct this build does not support, or
     /// a compiler bug ([`NotImplemented::bug`]). A front stage's instance
     /// that failed stops every later job alike: that is one report, whose
-    /// text names what failed, whichever caller it stopped first.
+    /// text names what failed, whichever caller it stopped first. The others
+    /// return once it is reported, since one of them may end the run.
     fn stop(&self, s: Stage, e: &NotImplemented) {
+        let mut diags = lock(&self.diags);
         let ended;
         let (s, e) = match self.files.stages.ended_by(e) {
             None => (s, e),
@@ -3920,7 +3879,7 @@ impl Run<'_> {
             }
             Some(false) => return,
         };
-        diagnostics::report_stop(&mut lock(&self.diags), s, e);
+        diagnostics::report_stop(&mut diags, s, e);
     }
 
     /// Reports collection's stop at an instantiation limit
@@ -4636,54 +4595,38 @@ impl Run<'_> {
         let paths = self.fixture_modules();
         let module_nodes: HashSet<PathId> = paths.iter().map(|m| names.module(m)).collect();
         self.with_env(p, |env| {
-            let mut heads = Vec::new();
-            let mut types = Vec::new();
-            for (m, data) in self
-                .table
-                .modules
-                .iter()
-                .enumerate()
-                .filter(|(_, m)| paths.contains(&m.path))
-            {
-                let src = self.src(m);
-                for (name, node) in src.declarations() {
-                    let def = names.item(&data.path, name);
-                    let Some(item) = p.items.get(def) else {
-                        continue;
-                    };
-                    if !matches!(item.data, ItemData::Struct(_, _)) || !item.generics.is_empty() {
-                        continue;
-                    }
-                    types.push(
-                        (self.pool)
-                            .intern_ty(&TyData::Adt(hd_types::AdtId::Declared(def), TyList::EMPTY)),
-                    );
-                    let file = self.table.files[data.file.idx()].clone();
-                    heads.push((names.path(def), file, src.span(node)));
-                }
-            }
+            // Every declaration of the case, by its slot.
+            let declared: Vec<DefId> = (p.items.slots.iter().enumerate())
+                .filter(|(_, slot)| slot.is_some())
+                .map(|(def, _)| DefId::from_raw(u32_of(def)))
+                .filter(|def| module_nodes.contains(&names.module_node(*def)))
+                .collect();
+            let structs = declared.iter().copied().filter(|def| {
+                p.items.get(*def).is_some_and(|item| {
+                    matches!(item.data, ItemData::Struct(..)) && item.generics.is_empty()
+                })
+            });
+            let structs: Vec<DefId> = structs.collect();
+            let types: Vec<Ty> = (structs.iter())
+                .map(|def| {
+                    let adt = hd_types::AdtId::Declared(*def);
+                    self.pool.intern_ty(&TyData::Adt(adt, TyList::EMPTY))
+                })
+                .collect();
             let Some(layouts) = self.stage(Stage::Collect, env.type_layouts(&types)) else {
                 return;
             };
-            let mut layouts: Vec<FixtureLayout> = (heads.into_iter().zip(layouts))
-                .map(|((item, file, span), layout)| FixtureLayout {
-                    item,
-                    file,
-                    lo: span.lo,
-                    hi: span.hi,
+            let mut layouts: Vec<FixtureLayout> = (structs.iter().zip(layouts))
+                .map(|(def, layout)| FixtureLayout {
+                    item: names.path(*def),
                     layout,
                 })
                 .collect();
             layouts.sort_stable_by(|a, b| a.item.cmp(&b.item));
             let _ = self.fixture_layouts.set(layouts);
-            // Every declaration the program holds, by its slot, without
-            // reading a record first.
-            let mut definitions: Vec<DefId> = (p.items.slots.iter().enumerate())
-                .filter(|(_, slot)| slot.is_some())
-                .map(|(def, _)| DefId::from_raw(u32_of(def)))
+            let mut definitions: Vec<DefId> = (declared.into_iter())
                 .filter(|def| {
-                    module_nodes.contains(&names.module_node(*def))
-                        && p.items.get(*def).is_some_and(|item| item.sig().is_some())
+                    p.items.get(*def).is_some_and(|item| item.sig().is_some())
                         && self
                             .body_of(p, *def)
                             .is_some_and(|b| b.0.kind == hd_tir::BodyKind::Fn)
@@ -5042,8 +4985,7 @@ impl Env<'_> {
         } else {
             module
         };
-        let source = self.run.src(module.idx());
-        Some(source.span(source.parse.tree.node(at.node)))
+        self.run.node(module.idx(), at.node)
     }
     pub(crate) fn generic_rows(&self, def: DefId) -> Vec<bool> {
         let own = self

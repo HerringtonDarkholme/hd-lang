@@ -108,7 +108,7 @@ impl Run<'_> {
         }
         let vouched = (self.looping.about.get()).is_some_and(|about| about.parsed[m]);
         // A rejected parse has no entry.
-        let rejected = self.parse[m].get().is_some_and(|parsed| !parsed.is_ok());
+        let rejected = self.parse[m].get() == Some(&false);
         let clean = vouched || !rejected && self.stored_parse(m);
         let _ = self.clean[m].set(clean);
         clean
@@ -121,7 +121,7 @@ impl Run<'_> {
         if self.lookup(EntryKind::Parse, key).is_some() {
             return true;
         }
-        let ok = self.parse_of(m).is_ok();
+        let ok = self.parsed(m);
         if ok {
             self.put(EntryKind::Parse, key, &[]);
         } else {

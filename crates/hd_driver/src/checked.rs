@@ -3,7 +3,6 @@
 //! of it beside that entry: what an editor asks, and the text of the bodies
 //! that it prints.
 
-use hd_base::wire::Reader;
 use hd_base::work::{Counter, add};
 use hd_base::{DefId, FileId, HashMap, NotImplemented, Span, Stage};
 use hd_iface::{Item, ItemData};
@@ -86,18 +85,9 @@ impl Run<'_> {
             Some([bodies, frames]) => (bodies, frames),
             None => (&given.sections[3], &given.sections[7]),
         };
-        let Some((rows, _)) = positions::read_frames(frames) else {
-            return;
-        };
-        let mut r = Reader::new(bodies);
-        for row in rows.into_iter().take(r.count()) {
-            r.hash();
-            let bytes = r.blob();
+        for (path, bytes) in positions::bodies((bodies, frames), self.build_profile) {
             // A body with an error has none.
-            if let Some((path, ..)) = row
-                && !bytes.is_empty()
-                && self.renders_tir(&path)
-            {
+            if !bytes.is_empty() && self.renders_tir(&path) {
                 let text = tir_view::text(&names, bytes, &[], &field_names);
                 lock(&self.tir_text).insert(path, text);
             }

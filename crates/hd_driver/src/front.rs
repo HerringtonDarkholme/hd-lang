@@ -23,91 +23,46 @@ impl Run<'_> {
         &self.skim[m]
     }
 
-    /// The full parse, on demand (the "full parse if needed" of M1). Its
-    /// diagnostics are the user's.
-    fn parse_of(&self, m: usize) -> &Parse {
-        self.parse[m].get_or_init(|| {
-            // The parse the skim or a unit's job made of this text (#2625):
-            // held from there to here, then owned by the module.
+    /// Whether module `m`'s file parses. The first ask parses it, unless its
+    /// skim or a unit's job did (#2625), and reports what is wrong.
+    fn parsed(&self, m: usize) -> bool {
+        *self.parse[m].get_or_init(|| {
             let path = &self.table.sources[m].1;
-            let syntax = match self.files.parse(m, &self.texts[m], path) {
-                Ok(syntax) => syntax,
+            let found = self.files.file(m, &self.texts[m], path);
+            let file = FileId::from_raw(u32_of(m));
+            lock(&self.counters)
+                .parsed
+                .push(self.table.modules[m].path.clone());
+            let found = match found {
+                Ok(found) => found,
                 Err(stop) => {
-                    // A ported stage's bug: reported once, here, at the
-                    // file; the file reads as holding nothing.
-                    let stop = stop.at(Span {
-                        file: FileId::from_raw(u32_of(m)),
-                        lo: 0,
-                        hi: 0,
-                    });
+                    // The stage's bug: reported once, here, at the file; the
+                    // file reads as holding nothing.
+                    let stop = stop.at(Span { file, lo: 0, hi: 0 });
                     self.report_lock().not_implemented(Stage::Parse, &stop.what);
                     self.stop(Stage::Parse, &stop);
-                    lock(&self.counters)
-                        .parsed
-                        .push(self.table.modules[m].path.clone());
-                    return Parse::stopped();
+                    return false;
                 }
             };
-            let mut p = syntax.into_parse();
-            p.tokens.intern_symbols(&self.texts[m], &self.syms);
-            // A query reads the queried module as written, a line half
-            // typed included: an item whose parse errors left its tree
-            // whole (a delimiter left open, a member name missing after a
-            // `.`) is checked for it (`cli.lsp.documents`). The run
-            // reports nothing, and a module that does not parse is never
-            // cached, so a check never sees the item.
-            if self.queried(m) && !p.whole.is_empty() {
-                let whole = std::mem::take(&mut p.whole);
-                p.broken.retain(|n| !whole.contains(n));
-            }
-            {
-                let mut c = lock(&self.counters);
-                c.parsed.push(self.table.modules[m].path.clone());
-                *c.tasks.entry("Parse").or_default() += 1;
-            }
-            if p.is_ok() {
+            *(lock(&self.counters).tasks.entry("Parse")).or_default() += 1;
+            let Some(first) = found.diagnostics.first() else {
                 self.report_lock().ok(Stage::Parse);
-            } else {
-                let code = p.diagnostics[0].code.as_str();
-                self.report_lock()
-                    .not_implemented(Stage::Parse, &format!("full parser reports {code}"));
-                let mut d = lock(&self.diags);
-                for x in &p.diagnostics {
-                    let span = Span {
-                        file: FileId::from_raw(u32_of(m)),
-                        ..x.primary
-                    };
-                    d.push(x.code, x.severity, span, &x.message);
-                    for fix in &x.fixes {
-                        // Parse spans are local to this module; the buffer
-                        // already has fix columns for their remapped edits.
-                        let edits: Vec<_> = fix
-                            .edits
-                            .iter()
-                            .map(|(edit, text)| {
-                                (
-                                    Span {
-                                        file: span.file,
-                                        ..*edit
-                                    },
-                                    text.as_str(),
-                                )
-                            })
-                            .collect();
-                        d.add_fix(&fix.message, fix.safety, &edits);
-                    }
+                return true;
+            };
+            let what = format!("full parser reports {}", first.code.as_str());
+            self.report_lock().not_implemented(Stage::Parse, &what);
+            let here = |at: Span| Span { file, ..at };
+            let mut d = lock(&self.diags);
+            for x in &found.diagnostics {
+                d.push(x.code, x.severity, here(x.primary), &x.message);
+                for fix in &x.fixes {
+                    let edits = fix.edits.iter();
+                    let edits: Vec<_> = edits.map(|(at, text)| (here(*at), &**text)).collect();
+                    d.add_fix(&fix.message, fix.safety, &edits);
                 }
             }
-            p
+            false
         })
-    }
-
-    pub(crate) fn src(&self, m: usize) -> Src<'_> {
-        Src {
-            parse: self.parse_of(m),
-            text: &self.texts[m],
-            file: FileId::from_raw(u32_of(m)),
-        }
     }
 
     /// Whether module `m` of the root package is an entry module that the

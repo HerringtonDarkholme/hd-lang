@@ -124,13 +124,6 @@ impl FileSkim {
         (r.ok() && r.at_end() && inside).then_some(skim)
     }
 
-    /// The bytes [`Self::of_column`] reads.
-    pub(crate) fn column(&self) -> Vec<u8> {
-        let mut w = Writer::default();
-        self.write(&mut w);
-        w.bytes
-    }
-
     pub fn write(&self, w: &mut Writer) {
         w.hash(self.source_hash);
         w.hash(self.api_text_hash);

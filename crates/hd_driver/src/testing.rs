@@ -19,50 +19,7 @@ pub use crate::skims::FileSkim;
 
 /// The line, frame-name and module tables behind `Positions`.
 pub mod positions {
-    pub use crate::positions::{
-        Body, Module, ModuleInput, ModuleSource, Positions, quoted, text_line_starts,
-    };
-
-    /// The LF line starts of a parse's lines: the lexer records bare CR
-    /// lines too, and positions count LF.
-    #[must_use]
-    pub fn lf_line_starts(parse: &hd_syntax::Parse, text: &str) -> Vec<u32> {
-        parse
-            .tokens
-            .line_start
-            .iter()
-            .copied()
-            .filter(|&start| start == 0 || text.as_bytes().get(start as usize - 1) == Some(&b'\n'))
-            .collect()
-    }
-
-    /// The position inputs an output keeps, one per file.
-    #[must_use]
-    pub fn position_inputs(out: &crate::Output) -> &[std::sync::Arc<ModuleInput>] {
-        &out.position_inputs
-    }
-
-    /// [`position_inputs`], to replace.
-    pub fn position_inputs_mut(out: &mut crate::Output) -> &mut Vec<std::sync::Arc<ModuleInput>> {
-        &mut out.position_inputs
-    }
-
-    /// Positions over `modules` (module name, path, source) and `tests`.
-    #[must_use]
-    pub fn positions_of(
-        modules: Vec<(String, String, std::sync::Arc<ModuleSource>)>,
-        tests: hd_base::HashMap<String, String>,
-    ) -> Positions {
-        Positions::of(modules, tests)
-    }
-
-    /// The modules `positions` holds: module name, path and source.
-    #[must_use]
-    pub fn position_modules(
-        positions: &Positions,
-    ) -> &[(String, String, std::sync::Arc<ModuleSource>)] {
-        &positions.modules
-    }
+    pub use crate::positions::{ModuleSource, Positions, quoted};
 }
 
 /// Reports the stage stop `e` into `diags`.

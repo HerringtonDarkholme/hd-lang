@@ -1,6 +1,6 @@
 //! The lexer of texts outside a file's parse, on the `lex` stage
 //! (`selfhost/src/bin/lex_stage.hd`): what `hd_syntax::lex` calls, what
-//! finds a build's modules, and what reads documentation
+//! finds a build's modules and a text's names, and what reads documentation
 //! ([`crate::examples`]).
 
 use std::sync::{Mutex, PoisonError};
@@ -67,6 +67,22 @@ impl Texts {
             return Err("the `lex` stage gave no modules".to_owned());
         };
         Ok(answer)
+    }
+
+    /// The names of `text`, which a REPL session asks.
+    ///
+    /// # Errors
+    /// The stage failed.
+    pub fn names(&self, text: &str) -> Result<hd_syntax::Names, String> {
+        let [Some(answer), ..] = self.columns(text.as_bytes(), b'n', &mut |_| Vec::new())? else {
+            return Err("the `lex` stage gave no names".to_owned());
+        };
+        let mut answer = crate::fields::Answer::new(&answer);
+        Ok(hd_syntax::Names {
+            read: answer.texts()?,
+            top_level: answer.texts()?,
+            functions: answer.texts()?,
+        })
     }
 
     fn columns(

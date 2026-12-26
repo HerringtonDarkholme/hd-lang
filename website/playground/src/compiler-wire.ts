@@ -90,7 +90,7 @@ export interface WireTest {
   readonly expectPanic: string | null;
   /** A property case's base seed, as `hd test` gives it. */
   readonly seed: number | null;
-  /** Its numbers for `hd.test(i, ctx)` and `hd.test.init(j)`; null when it cannot run. */
+  /** Its numbers for `hd.test(i, ctx)` and `hd.test.init(j)`; null when it is ignored. */
   readonly run: readonly [number, number] | null;
 }
 
