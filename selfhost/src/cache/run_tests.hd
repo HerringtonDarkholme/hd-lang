@@ -157,6 +157,7 @@ tests:
         line := string::from_utf8(w.files.read_bytes!(Path("obj/pack-v3/stalls")).unwrap()).unwrap()
         assert(line.contains("waited 1000 ms for claim "))
         assert(line.contains(numbered(1).hash.hex()))
+        assert(line.ends_with("without it\n"))
         assert_equal(line.lines().count(), 1)
 
     # The holder claims the entry, or computes it alone.

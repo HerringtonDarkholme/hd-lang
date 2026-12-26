@@ -318,7 +318,7 @@ impl Run:
         options := OpenOptions::new().create(true).append(!full).write(full).truncate(full)
         match options.open!(Path(path)):
             .Ok(file) =>
-                line := "${unix_seconds()} pid ${self.process} waited $waited ms for $what with no progress and went on without it\\n"
+                line := "${unix_seconds()} pid ${self.process} waited $waited ms for $what with no progress and went on without it\n"
                 _ := file.write!(line.to_utf8())
                 file.dispose!()
             .Err(_) => pass
