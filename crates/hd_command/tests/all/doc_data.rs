@@ -307,6 +307,22 @@ fn shown_example(key: &str) -> String {
     text
 }
 
+// A module checked in this run also tells what its names stand for, which hid
+// that its stored bodies said nothing of `x` in `&x`: the page of a second run
+// named fewer locals.
+#[test]
+fn a_page_made_from_a_full_cache_names_the_same_locals() {
+    let (root, cache) = shapes("hd-doc-data-warm");
+    let page = || {
+        let out = hd_cached(&root, &cache, &["doc"]);
+        assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+        json(&root.join("build/doc/data/borrow/fn.pick.json"))
+    };
+    let fresh = page();
+    let stored = page();
+    assert!(fresh == stored, "{}", first_difference(&fresh, &stored));
+}
+
 #[test]
 fn a_borrow_source_appears_only_where_the_checker_establishes_it() {
     let (root, cache) = shapes("hd-doc-data-borrow");

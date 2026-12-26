@@ -5528,7 +5528,6 @@ impl Run<'_> {
         starts: Starts,
         prog_key: Hash128,
     ) -> Option<CollectOut> {
-
         let reach = phase("collect: reach");
         let collected = env.collect(&starts);
         drop(reach);
@@ -6818,29 +6817,6 @@ impl Env<'_> {
         self.run.pool.erase_fn_deps(t)
     }
 
-    /// A default body (`crates/hd_mono/DESIGN.md` §13.13): a body of its own, whose
-    /// parameters are the earlier parameters and whose result is the
-    /// parameter's or field's declared type. A facts body is one that takes
-    /// no parameter.
-    fn default_body(&self, def: DefId) -> Option<&Body> {
-        // A declared item is never a default or facts body: the item table
-        // answers for every function (`Env::ret` asks of each callee) with
-        // no decode and no recorded read, as in `generics_owner`.
-        if self.p.items.get(def).is_some() {
-            return None;
-        }
-        // The kind is the checked body's: only a default's or a fact's
-        // body is owned here.
-        let (checked, _) = self.run.decode(self.run.lazy_body(self.p, def)?)?;
-        if !matches!(
-            checked.kind,
-            hd_tir::BodyKind::Default | hd_tir::BodyKind::Fact
-        ) {
-            return None;
-        }
-        self.run.body_of(self.p, def).map(|b| &b.0)
-    }
-
     /// Whether a module's `Init` body suspends: a REPL input's top level
     /// is a driver context, so it suspends where it awaits outside its
     /// closures. No other top level awaits.
@@ -7200,26 +7176,6 @@ impl Env<'_> {
     }
     fn body(&self, def: DefId) -> Option<&Body> {
         self.run.body_of(self.p, def).map(|b| &b.0)
-    }
-    /// The declared result type.
-    fn ret(&self, def: DefId) -> Option<Ty> {
-        if let Some(&ty) = lock(&self.p.supplied_rets).get(&def) {
-            return Some(ty);
-        }
-        if let Some(b) = self.default_body(def) {
-            return b.ret();
-        }
-        if let Some(sig) = self.sig(def) {
-            return Some(self.low(sig.ret));
-        }
-        // A script's init returns `Result[void, dyn Error]` when its top
-        // level uses `?` (`module.init.script-try.reference-values`).
-        if let Some((b, _)) = self.run.body_of(self.p, def)
-            && b.kind == hd_tir::BodyKind::Init
-        {
-            return b.ret();
-        }
-        None
     }
     /// Source parameter names (`self` first), when declaration metadata exists.
     fn parameter_names(&self, def: DefId) -> Option<Vec<String>> {

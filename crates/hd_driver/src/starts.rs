@@ -6,7 +6,7 @@
 //! Cost: linear in the modules, their uses and the cases.
 
 use hd_base::{DefId, HashSet, SliceSort as _};
-use hd_tir::ir::NONE;
+use hd_tir::NONE;
 
 use super::collect_stage::Rows;
 use super::{ChunkPrice, ENTRY_MODULE, ENTRY_STATUS_FNS, Goal, ProgramTables, Run};
