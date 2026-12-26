@@ -1,55 +1,30 @@
 //! The full TIR (`crates/hd_tir/DESIGN.md` §4.13.11; `docs/compiler/data-structures.md` §3.18):
 //! the instruction catalog with its operand schema, the body columns, the
-//! `TirBuilder` API, a text printer, a text parser that round-trips,
-//! and the verifier.
+//! `TirBuilder` that tests make bodies with.
 //!
 //! Constants: `Ref::konst(i)` names row `i` of the body's own constant
 //! column (`consts`), so a body and its TIR hash need no run-wide table.
 
 use hd_base::SliceSort as _;
-use std::fmt::Write as _;
 
-use hd_base::{DefId, LocalId, NodeIdx, NotImplemented, Range32, Stage, SubId, Symbol};
+use hd_base::{DefId, LocalId, NodeIdx, Range32, SubId, Symbol};
 use hd_types::{Ty, TyList};
 
-/// The words of a constant-initialized binding's value
-/// (`module.init.constant`, [`Body::const_values`]), one tree in prefix
-/// order, read against the binding's type:
-///
-/// - [`SCALAR`](const_value::SCALAR), then the value's bits, low word
-///   first: an integer, a `bool` or a `char`;
-/// - [`LIST`](const_value::LIST), then the count `n`, then `n` scalars'
-///   bits, two words each: a `List` literal of constants, its values in
-///   static data;
-/// - [`BOX`](const_value::BOX), then the referent's tree: a `box` of a
-///   constant, an object in static data that no count changes;
-/// - [`FIELDS`](const_value::FIELDS), then the count of fields, then each
-///   field's tree in declaration order: a struct literal.
-pub mod const_value {
-    pub const SCALAR: u32 = 0;
-    pub const LIST: u32 = 1;
-    pub const BOX: u32 = 2;
-    pub const FIELDS: u32 = 3;
-}
+#[cfg(any(test, feature = "testing"))]
+mod builder;
 mod nest;
 mod slots;
-mod tag_map;
 mod topo;
 mod view;
+#[cfg(any(test, feature = "testing"))]
+pub use builder::TirBuilder;
 pub(crate) use nest::Nest;
-pub use slots::Loc;
-pub use slots::Word;
-pub(crate) use slots::slot_words;
-pub use slots::{Operand, Role, operands, slots};
-pub(crate) use tag_map::TagMap;
+pub use slots::{Role, operands};
+pub(crate) use slots::{Word, slots};
 pub use topo::Topology;
-pub(crate) use topo::inside;
 pub use view::Root;
 
 pub const NONE: u32 = u32::MAX;
-/// The bit of an anchor that names an inlined copy's instruction
-/// ([`Body::inlined`]), in the TIR and in a function's `hd.lines` rows.
-pub const INLINED: u32 = 1 << 31;
 
 /// An instruction index in its body.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -86,7 +61,7 @@ macro_rules! tags {
         pub enum Tag { $($tag = $code,)* }
 
         impl Tag {
-            pub const ALL: &'static [Tag] = &[$(Tag::$tag,)*];
+            pub(crate) const ALL: &'static [Tag] = &[$(Tag::$tag,)*];
             // Explicit codes follow LLVM's Instruction.def: removing an
             // operation does not renumber a live operation's wire encoding.
             const TABLE_LEN: usize = {
@@ -94,7 +69,7 @@ macro_rules! tags {
                 $(if $code >= end { end = $code + 1; })*
                 end
             };
-            pub const fn from_u32(code: u32) -> Option<Self> {
+            pub(crate) const fn from_u32(code: u32) -> Option<Self> {
                 match code {
                     $($code => Some(Self::$tag),)*
                     _ => None,
@@ -119,23 +94,6 @@ impl Tag {
     #[must_use]
     pub fn is_call(self) -> bool {
         matches!(self, Tag::Call | Tag::Await)
-    }
-
-    /// Whether this is a call that may carry call-loan rows
-    /// ([`Body::loan_slots`], invariant 16): `Call`, `CallValue`, or an
-    /// awaited one.
-    #[must_use]
-    pub fn takes_call_loans(self) -> bool {
-        matches!(
-            self,
-            Tag::Call | Tag::CallValue | Tag::Await | Tag::AwaitValue
-        )
-    }
-
-    /// Whether this is a suspension point: an `Await` of any form.
-    #[must_use]
-    pub(crate) fn is_await(self) -> bool {
-        matches!(self, Tag::Await | Tag::AwaitValue | Tag::AwaitAll)
     }
 }
 
@@ -246,158 +204,10 @@ tags! {
     // keep the counter, and a suspending body's frame, until then.
     OwnLoans = 62: Place, None, inert;
     // A `std.simd` vector operation (docs/compiler/lowering-catalog.md, SIMD
-    // "TIR"): a is its [`VecOp`], b its operands. A
+    // "TIR"): a is its operation (`VEC_KEYS`
+    // in `selfhost/src/tir/tag.hd`), b its operands. A
     // lane-wise operation is a `Prim` on vector operands instead.
     Vector = 63: Meta, Values, inert;
-}
-
-/// The operations of the `Vector` tag (the `Meta` word of a `Vector`
-/// instruction): each `std.simd` intrinsic that is no lane-wise `Prim`,
-/// one per `@intrinsic("simd_...")` key. Its operands are the intrinsic's
-/// arguments in order, the receiver first; its type is the call's
-/// result. Each has an hd reference body in `std.simd`; a backend maps it
-/// to an instruction or a fixed sequence, and decides nothing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[repr(u32)]
-pub enum VecOp {
-    /// `(T) -> Simd`: every lane the value. With `Lane` and `WithLane`,
-    /// the memory form itself: no reference body.
-    Splat,
-    /// `(Simd, usize) -> T`.
-    Lane,
-    /// `(Simd, usize, T) -> Simd`.
-    WithLane,
-    /// `(&List[T], usize) -> Simd`: one bounds check, one load.
-    Load,
-    /// `(string, usize) -> Simd[u8, N]`.
-    LoadStr,
-    /// `(Simd, &mut List[T], usize)`: one bounds check, one store.
-    Store,
-    /// `(T, ...) -> Simd`: a vector of `N` constant lanes.
-    Const,
-    /// `(Simd[u8, 16], Simd[u8, N]) -> Simd[u8, N]`.
-    Lookup16,
-    /// `(Simd, Simd[u8, N]) -> Simd`.
-    SwizzleDyn,
-    /// `(Simd) -> Simd`, indices made from `N`.
-    Reverse,
-    /// `(Simd, Simd) -> (Simd, Simd)`.
-    Interleave,
-    /// `(Simd[T, N]) -> Simd[U, M]` of the same size.
-    Bitcast,
-    /// `(Simd) -> T`, each as the halves tree.
-    ReduceSum,
-    ReduceMin,
-    ReduceMax,
-    /// `(Mask) -> bool`.
-    Any,
-    All,
-    /// `(Mask) -> usize?`.
-    FirstSet,
-    /// `(Mask) -> u64`.
-    ToBitmask,
-    /// `(Mask) -> usize`.
-    Count,
-    /// `(Mask) -> MaskLanes`.
-    SetLanes,
-    /// `(usize) -> Mask`.
-    FirstN,
-    /// `(bool) -> Mask`.
-    MaskSplat,
-    /// `(Mask, usize) -> bool`.
-    Test,
-    /// `(Mask[T, N]) -> Mask[U, N]`.
-    CastMask,
-    /// `(Simd[u8, 16]) -> Simd[u16, 8]`, `(Simd[u16, 8]) -> Simd[u32, 4]`.
-    SumPairs,
-    /// `(Simd[u8, 16]) -> (Simd[i16, 8], Simd[i16, 8])`.
-    Widen,
-    /// `(Simd[i16, 8], Simd[i16, 8]) -> Simd[i32, 4]`.
-    DotPairs,
-    /// `(V, usize) -> P`, `simd_legalize`'s alone: register piece `k`
-    /// (a constant) of vector `V`, 16 bytes; a narrower `V`'s lanes past
-    /// its own are dead.
-    Piece,
-    /// `(P, ...) -> V`, `simd_legalize`'s alone: the vector of the pieces,
-    /// in order; a narrower `V` keeps the first piece's first lanes.
-    Join,
-}
-
-impl VecOp {
-    /// Each operation with its `@intrinsic` key and its operand count
-    /// (`None` for `Const`, which has one operand per lane).
-    const TABLE: [(VecOp, &'static str, Option<u8>); 30] = [
-        (VecOp::Splat, "simd_splat", Some(1)),
-        (VecOp::Lane, "simd_lane", Some(2)),
-        (VecOp::WithLane, "simd_with_lane", Some(3)),
-        (VecOp::Load, "simd_load", Some(2)),
-        (VecOp::LoadStr, "simd_load_str", Some(2)),
-        (VecOp::Store, "simd_store", Some(3)),
-        (VecOp::Const, "simd_const", None),
-        (VecOp::Lookup16, "simd_lookup16", Some(2)),
-        (VecOp::SwizzleDyn, "simd_swizzle_dyn", Some(2)),
-        (VecOp::Reverse, "simd_reverse", Some(1)),
-        (VecOp::Interleave, "simd_interleave", Some(2)),
-        (VecOp::Bitcast, "simd_bitcast", Some(1)),
-        (VecOp::ReduceSum, "simd_reduce_sum", Some(1)),
-        (VecOp::ReduceMin, "simd_reduce_min", Some(1)),
-        (VecOp::ReduceMax, "simd_reduce_max", Some(1)),
-        (VecOp::Any, "simd_any", Some(1)),
-        (VecOp::All, "simd_all", Some(1)),
-        (VecOp::FirstSet, "simd_first_set", Some(1)),
-        (VecOp::ToBitmask, "simd_to_bitmask", Some(1)),
-        (VecOp::Count, "simd_count", Some(1)),
-        (VecOp::SetLanes, "simd_set_lanes", Some(1)),
-        (VecOp::FirstN, "simd_first_n", Some(1)),
-        (VecOp::MaskSplat, "simd_mask_splat", Some(1)),
-        (VecOp::Test, "simd_test", Some(2)),
-        (VecOp::CastMask, "simd_cast_mask", Some(1)),
-        (VecOp::SumPairs, "simd_sum_pairs", Some(1)),
-        (VecOp::Widen, "simd_widen", Some(1)),
-        (VecOp::DotPairs, "simd_dot_pairs", Some(2)),
-        (VecOp::Piece, "legal_piece", Some(2)),
-        (VecOp::Join, "legal_join", None),
-    ];
-
-    /// The bit of a `Vector` operation word that says a proof cleared
-    /// its bounds check (`pkg.opt.prove`): a load's, a store's or a
-    /// lane index's. [`VecOp::from_u32`] reads the operation past it.
-    pub(crate) const UNCHECKED: u32 = 1 << 31;
-
-    #[must_use]
-    pub fn from_u32(v: u32) -> Option<Self> {
-        Self::TABLE
-            .get((v & !Self::UNCHECKED) as usize)
-            .map(|row| row.0)
-    }
-
-    /// Whether operation word `v` has its bounds check cleared.
-    #[must_use]
-    pub fn unchecked(v: u32) -> bool {
-        v & Self::UNCHECKED != 0
-    }
-
-    /// The operation an `@intrinsic(key)` declaration names: one prefix
-    /// test for any other intrinsic. `Piece` and `Join` have no key.
-    #[must_use]
-    pub(crate) fn from_key(key: &str) -> Option<Self> {
-        key.starts_with("simd_")
-            .then(|| Self::TABLE.iter().find(|row| row.1 == key))
-            .flatten()
-            .map(|row| row.0)
-    }
-
-    /// The `@intrinsic` key, which the printers show without its `simd_`.
-    #[must_use]
-    pub fn key(self) -> &'static str {
-        Self::TABLE[self as usize].1
-    }
-
-    /// The operand count, `None` for `Const`.
-    #[must_use]
-    pub fn arity(self) -> Option<usize> {
-        Self::TABLE[self as usize].2.map(usize::from)
-    }
 }
 
 /// The kind word of a `LoanBegin`.
@@ -408,203 +218,20 @@ pub mod loan_word {
     pub const TRANSFER: u32 = 8;
 }
 
-pub mod count;
+/// The operation of an `Intrinsic` whose first operand is a constant that
+/// holds a place word (`I_CELL_FLAG` in `selfhost/src/tir/tag.hd`, which has
+/// the others and says what each does).
+pub(crate) const CELL_FLAG: u32 = 5;
 
-/// `Prim` operators (the `Meta` word of a `Prim` instruction).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[repr(u32)]
-pub enum PrimOp {
-    Add,
-    Sub,
-    Mul,
-    Div,
-    Rem,
-    Eq,
-    Ne,
-    Lt,
-    Le,
-    Gt,
-    Ge,
-    Neg,
-    And,
-    Or,
-    BitAnd,
-    BitOr,
-    BitXor,
-    Shl,
-    Shr,
-    /// Logical or bitwise not: `!b` on `bool`, `~n` on an integer.
-    Not,
-    /// A numeric conversion to the instruction's type (`i64(x)`).
-    Conv,
-    /// `a ** b`: checked integer power with an unsigned exponent, or the
-    /// IEEE 754 `pow` of two floats (`expr.power.*`).
-    Pow,
-    /// Lane-wise, on `std.simd` vectors: the lesser and the greater by
-    /// the lane type, `+` and `-` held at the lane type's bounds, and
-    /// `(mask, if_true, if_false)` lane by lane. `Select` is also scalar,
-    /// `(bool, if_true, if_false)`, which `pkg.opt.select` writes.
-    Min,
-    Max,
-    SatAdd,
-    SatSub,
-    Select,
-}
+/// The operation of an `Intrinsic` that says whether this instance owns the
+/// parameter local that its constant operand names (`I_PARAM_OWNED`).
+pub(crate) const PARAM_OWNED: u32 = 4;
 
-impl PrimOp {
-    pub const ALL: [PrimOp; 27] = [
-        PrimOp::Add,
-        PrimOp::Sub,
-        PrimOp::Mul,
-        PrimOp::Div,
-        PrimOp::Rem,
-        PrimOp::Eq,
-        PrimOp::Ne,
-        PrimOp::Lt,
-        PrimOp::Le,
-        PrimOp::Gt,
-        PrimOp::Ge,
-        PrimOp::Neg,
-        PrimOp::And,
-        PrimOp::Or,
-        PrimOp::BitAnd,
-        PrimOp::BitOr,
-        PrimOp::BitXor,
-        PrimOp::Shl,
-        PrimOp::Shr,
-        PrimOp::Not,
-        PrimOp::Conv,
-        PrimOp::Pow,
-        PrimOp::Min,
-        PrimOp::Max,
-        PrimOp::SatAdd,
-        PrimOp::SatSub,
-        PrimOp::Select,
-    ];
-    /// The bit of a `Prim` operator word that says a proof showed both
-    /// operands of a signed `/` or `%` nonnegative (`pkg.opt.prove`'s
-    /// `signs`, #2922): the quotient and remainder are then the unsigned
-    /// ones, so a backend divides unsigned, with no sign correction and
-    /// no `MIN / -1` test. [`PrimOp::from_u32`] reads the operator past
-    /// it and past [`PrimOp::EXACT`].
-    pub(crate) const NONNEG: u32 = 1 << 31;
-    /// The bit of a `Prim` operator word that says a range proof showed
-    /// the exact result of an integer `+`, `-`, `*` or unary `-` within
-    /// its type (`pkg.opt.prove`'s `signs`, #3370), as LLVM's `nsw` and
-    /// `nuw` flags do: a checked build then needs no overflow test
-    /// (`types.arith.checked`), and the native operation is exact.
-    pub(crate) const EXACT: u32 = 1 << 30;
+/// The bit of an `Intrinsic`'s operation word that is no part of the
+/// operation: a proof showed a `StrIndex`'s index in range.
+pub(crate) const IN_RANGE: u32 = 1 << 31;
 
-    #[must_use]
-    pub fn from_u32(v: u32) -> Option<Self> {
-        Self::ALL
-            .get((v & !(Self::NONNEG | Self::EXACT)) as usize)
-            .copied()
-    }
-
-    /// Whether operator word `v` is an integer `+`, `-`, `*` or unary `-`
-    /// a proof showed exact ([`PrimOp::EXACT`]).
-    #[must_use]
-    pub fn exact(v: u32) -> bool {
-        v & Self::EXACT != 0
-            && matches!(
-                Self::from_u32(v),
-                Some(Self::Add | Self::Sub | Self::Mul | Self::Neg)
-            )
-    }
-
-    /// Whether operator word `v` is a division a proof gave nonnegative
-    /// operands.
-    #[must_use]
-    pub fn nonneg(v: u32) -> bool {
-        v & Self::NONNEG != 0 && matches!(Self::from_u32(v), Some(Self::Div | Self::Rem))
-    }
-
-    /// The lane-wise operator a `std.simd` method's `@intrinsic` key
-    /// names: a call of it is this `Prim` on vector operands.
-    #[must_use]
-    pub(crate) fn from_simd_key(key: &str) -> Option<Self> {
-        Some(match key.strip_prefix("simd_")? {
-            "eq" => PrimOp::Eq,
-            "ne" => PrimOp::Ne,
-            "lt" => PrimOp::Lt,
-            "le" => PrimOp::Le,
-            "gt" => PrimOp::Gt,
-            "ge" => PrimOp::Ge,
-            "min" => PrimOp::Min,
-            "max" => PrimOp::Max,
-            "saturating_add" => PrimOp::SatAdd,
-            "saturating_sub" => PrimOp::SatSub,
-            "cast" => PrimOp::Conv,
-            "select" => PrimOp::Select,
-            _ => return None,
-        })
-    }
-}
-
-/// Whether `@intrinsic(key)` is a `std.simd` operation: a `Vector` or a
-/// lane-wise `Prim`, never a call, whose hd body is its reference body.
-#[must_use]
-pub fn simd_key(key: &str) -> bool {
-    VecOp::from_key(key).is_some() || PrimOp::from_simd_key(key).is_some()
-}
-
-/// Built-in operations (the `Meta` word of an `Intrinsic` instruction):
-/// the indexing, concatenation and equality of `string`, calls of
-/// `@intrinsic` std functions, and the ownership passes' own operations.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[repr(u32)]
-pub enum IntrinsicOp {
-    StrIndex,
-    /// `a + b` on two strings.
-    StrConcat,
-    /// `a == b` on two strings.
-    StrEq,
-    /// A call of an `@intrinsic` std function whose body is the compiler's.
-    Item,
-    /// `(l) -> bool`, `l` a constant: whether this instance owns its
-    /// parameter local `l`, a link-time fact (the whole-program lends);
-    /// a lent parameter's drop flag starts false (`own::drop_flags`).
-    ParamOwned,
-    /// `(place) -> bool`, the place word a constant: whether the drop
-    /// slot of the place's node holds, the node and all under it whole,
-    /// in the cell its root local lives in or the memory a `Deref` at its
-    /// start reaches (the backend's slot layout, `pkg.own.elaborate`).
-    CellFlag,
-    /// `()`: the place the `Read move` right before it (past its counts)
-    /// took, left empty: zeros where its values were, its enums still
-    /// reading their variants (`pkg.own.elaborate`).
-    Empty,
-    /// Internal pure mapping from an enum's logical variant to an integer.
-    /// Its value record is encoded by [`TagMap`], not a language intrinsic.
-    TagMap,
-}
-
-impl IntrinsicOp {
-    pub const ALL: [IntrinsicOp; 8] = [
-        IntrinsicOp::StrIndex,
-        IntrinsicOp::StrConcat,
-        IntrinsicOp::StrEq,
-        IntrinsicOp::Item,
-        IntrinsicOp::ParamOwned,
-        IntrinsicOp::CellFlag,
-        IntrinsicOp::Empty,
-        IntrinsicOp::TagMap,
-    ];
-
-    /// The bit of a `StrIndex` operation word that says a proof showed
-    /// the index below the string's length (`selfhost/src/opt/known_variant`): a
-    /// backend writes no bounds check. [`IntrinsicOp::from_u32`] reads the
-    /// operation past it.
-    pub(crate) const IN_RANGE: u32 = 1 << 31;
-
-    #[must_use]
-    pub fn from_u32(v: u32) -> Option<Self> {
-        Self::ALL.get((v & !Self::IN_RANGE) as usize).copied()
-    }
-}
-
-/// Coercion kinds (§4.13.11 "Coercion kinds"; `crates/hd_check/DESIGN.md` (type checking) §4.2).
+/// Coercion kinds (§4.13.11 "Coercion kinds"; `docs/compiler/type-checking.md` (type checking) §4.2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum Coercion {
@@ -617,7 +244,7 @@ pub enum Coercion {
     Supertrait = 7,
     SuspendFnToCtor,
     /// A least-common-type site's reserved slot whose value already has
-    /// the site's type (`crates/hd_check/DESIGN.md` §4.3 step 6).
+    /// the site's type (`docs/compiler/type-checking.md` §4.3 step 6).
     Identity,
     /// `&S` or `&mut S` to a trait value `Tr` where `S: Tr`: the payload is
     /// the reference itself, and the dispatch table reads or passes it per
@@ -659,7 +286,7 @@ pub enum ChoiceKind {
 
 impl ChoiceKind {
     #[must_use]
-    pub fn from_u32(v: u32) -> Option<Self> {
+    pub(crate) fn from_u32(v: u32) -> Option<Self> {
         [
             ChoiceKind::Impl,
             ChoiceKind::Bound,
@@ -789,18 +416,6 @@ pub enum Storage {
     Static,
 }
 
-impl Storage {
-    /// Its name in the text form.
-    #[must_use]
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Slot => "slot",
-            Self::Cell => "cell",
-            Self::Static => "static",
-        }
-    }
-}
-
 /// The place encoding (`docs/compiler/tir-v2.md`, "Encoding, wire format
 /// and caching"). A place operand is one data word ([`Op::Place`]): with
 /// [`BARE_LOCAL`](place::BARE_LOCAL) set, a bare local `$n` in bits 0 to
@@ -821,9 +436,9 @@ pub mod place {
     /// the value of `T` at its address.
     pub(crate) const ROOT_PTR: u32 = 4;
     /// A projection word's kind, its top two bits.
-    pub const PROJ_KIND: u32 = 3 << 30;
+    pub(crate) const PROJ_KIND: u32 = 3 << 30;
     /// A projection word's payload, bits 0 to 29.
-    pub const PROJ_INDEX: u32 = (1 << 30) - 1;
+    pub(crate) const PROJ_INDEX: u32 = (1 << 30) - 1;
     /// A struct field or tuple element, by declaration index.
     pub const PROJ_FIELD: u32 = 0;
     /// A dereference; no payload.
@@ -873,7 +488,7 @@ pub struct Place {
 impl Place {
     /// A bare local, `[$n]`.
     #[must_use]
-    pub fn local(l: LocalId) -> Place {
+    pub(crate) fn local(l: LocalId) -> Place {
         Place {
             root: PlaceRoot::Local(l),
             proj: vec![],
@@ -903,28 +518,6 @@ impl Place {
             }
         }
         Some(w)
-    }
-
-    /// The values the place reads: its value or pointer root. Constants
-    /// included.
-    #[must_use]
-    pub fn values(&self) -> Vec<u32> {
-        match self.root {
-            PlaceRoot::Value(r) | PlaceRoot::Ptr(r) => vec![r.0],
-            _ => Vec::new(),
-        }
-    }
-
-    /// Whether a `Store` or a mutable `Ref` may reach the place: a local
-    /// or global root, or a dereference among the projections. A
-    /// pointer's target is in the heap. A value root is never written in
-    /// place.
-    #[must_use]
-    pub fn writable(&self) -> bool {
-        matches!(
-            self.root,
-            PlaceRoot::Local(_) | PlaceRoot::Global(..) | PlaceRoot::Ptr(_)
-        ) || self.proj.iter().any(|p| matches!(p, Proj::Deref))
     }
 }
 
@@ -958,102 +551,6 @@ impl std::fmt::Display for Place {
     }
 }
 
-#[cfg(test)]
-impl std::str::FromStr for Place {
-    type Err = String;
-
-    /// Parses the text form [`Place`]'s `Display` writes.
-    fn from_str(s: &str) -> Result<Place, String> {
-        let bad = || format!("bad place `{s}`");
-        let inner = s
-            .strip_prefix('[')
-            .and_then(|x| x.strip_suffix(']'))
-            .ok_or_else(bad)?;
-        let num = |t: &str| t.parse::<u32>().map_err(|_| bad());
-        let value = |t: &str| match t.strip_prefix("%c") {
-            Some(k) => num(k).map(Ref::konst),
-            None => t.strip_prefix('%').ok_or_else(bad).and_then(num).map(Ref),
-        };
-        let mut toks = inner.split_whitespace();
-        let mut first = toks.next().ok_or_else(bad)?;
-        let ptr = first == "ptr";
-        if ptr {
-            first = toks.next().ok_or_else(bad)?;
-        }
-        let root_text = first.trim_start_matches('*');
-        let lead = first.len() - root_text.len();
-        let root = match root_text.as_bytes().first() {
-            Some(b'$') => PlaceRoot::Local(LocalId::from_raw(num(&root_text[1..])?)),
-            Some(b'@') => {
-                let (d, t) = root_text[1..].split_once(':').ok_or_else(bad)?;
-                PlaceRoot::Global(DefId::from_raw(num(d)?), Ty(num(t)?))
-            }
-            Some(b'%') if ptr => PlaceRoot::Ptr(value(root_text)?),
-            Some(b'%') => PlaceRoot::Value(value(root_text)?),
-            _ => return Err(bad()),
-        };
-        if ptr && !matches!(root, PlaceRoot::Ptr(_)) {
-            return Err(bad());
-        }
-        let mut proj = vec![Proj::Deref; lead];
-        while let Some(t) = toks.next() {
-            proj.push(if t == "*" {
-                Proj::Deref
-            } else if t == "as" {
-                let k = toks.next().and_then(|k| k.strip_prefix('.'));
-                Proj::Variant(num(k.ok_or_else(bad)?)?)
-            } else if let Some(k) = t.strip_prefix('.') {
-                Proj::Field(num(k)?)
-            } else {
-                return Err(bad());
-            });
-        }
-        Ok(Place { root, proj })
-    }
-}
-
-/// The one step of a value projection read ([`Body::read_step`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Step {
-    /// `[%v .k]`: field or element `k` of the value.
-    Field(u32),
-    /// `[*%v .k]`: field `k` of a reference's referent.
-    DerefField(u32),
-    /// `[%v as .V .k]`: field `k` of variant `V`'s payload.
-    Variant(u32, u32),
-}
-
-/// The data word b of a `Ref` (`docs/compiler/tir-v2.md`, "Reads, stores
-/// and references").
-pub mod ref_word {
-    /// `&mut`; clear for `&`.
-    pub const MUT: u32 = 1;
-    /// Set by the move pass ("Move" rule 4): a `Ref` of a whole local at
-    /// its last access takes the local's count of its cell, and leaves the
-    /// local empty. The checker never sets it (invariant 22).
-    pub const TAKES: u32 = 2;
-    /// Set by the checker: the `Ref` makes a local reference, `&T` or
-    /// `&mut T`, or the address a `&self` or `&mut self` receiver takes,
-    /// which never outlives its use
-    /// (spec/lang/13-values-and-references.md#local-references).
-    pub const LOCAL: u32 = 8;
-    /// Set by insertion: a `Ref` of the storage of a frame local, one that
-    /// the passes keep alive over every use of a value that may point into
-    /// it, so the backend may keep it in a slot of the function's frame
-    /// (`crates/hd_wasm/DESIGN.md` §23.38). Its count is never
-    /// taken (`TAKES`). The checker never sets it (invariant 22).
-    pub const FRAME: u32 = 16;
-    // Bit 32 was the builtin list's pinned element reference; unused.
-    /// Set by insertion: a `LOCAL` argument of a suspending call made cold
-    /// whose frame only awaits in the caller's root
-    /// (`pkg.own.lent`, #1355). The passes keep its local alive over those
-    /// awaits, so the backend builds that frame with no count of the
-    /// local's object (`Part::Lent`). The checker never sets it
-    /// (invariant 22).
-    pub const LENT: u32 = 64;
-    // Bit 128 was an argument the backend passes by value; unused.
-}
-
 /// How a `Read` reads its place (its `Meta` word b;
 /// `docs/compiler/tir-v2.md`, "Read modes"). The checker marks each read
 /// `copy`, `move` or `borrow` ([`marks`]), as a pass that makes one does;
@@ -1073,59 +570,14 @@ pub enum ReadMode {
     Borrow,
 }
 
-impl ReadMode {
-    pub const ALL: [ReadMode; 4] = [
-        ReadMode::Use,
-        ReadMode::Copy,
-        ReadMode::Move,
-        ReadMode::Borrow,
-    ];
-    #[must_use]
-    pub fn from_u32(v: u32) -> Option<Self> {
-        Self::ALL.get(v as usize).copied()
-    }
-}
-
-// Keep direct-call provenance distinct from legacy unmarked footers.
-const GENERATED_PIECE: u32 = 1 << 31;
-
-fn generated_piece(word: u32) -> crate::own::full_copy::Piece {
-    use crate::own::full_copy::Piece;
-    match word ^ GENERATED_PIECE {
-        1 => Piece::Empty,
-        2 => Piece::Finish,
-        3 => Piece::TextWidth,
-        4 => Piece::Allocate,
-        5 => Piece::Address,
-        6 => Piece::Text,
-        7 => Piece::Scalar,
-        8 => Piece::Width,
-        _ => Piece::Other,
-    }
-}
-
-/// Local flags (u16): READ | ASSIGNED | MUTATED | CAPTURED | `CAPTURED_ASSIGNED` | PARAM.
+/// The flags of a local that Rust reads (`L_PARAM` and the rest in
+/// `selfhost/src/tir/body.hd`).
 pub mod local_flags {
-    pub const READ: u16 = 1;
-    pub const ASSIGNED: u16 = 2;
-    pub const MUTATED: u16 = 4;
-    pub const CAPTURED: u16 = 8;
-    pub const CAPTURED_ASSIGNED: u16 = 16;
     pub const PARAM: u16 = 32;
-    /// A `:=` binding, which `=` cannot reassign.
-    pub const SHORT: u16 = 64;
-    /// A parameter of the function whose default is being checked, at or
-    /// after the default's own: named, but not yet visible
-    /// (`fn.default.later-parameter`). A read is an error.
-    pub const NOT_YET: u16 = 128;
-    /// A view: a binding that holds a part of a value in place, with no
-    /// count of its own, and that nothing takes out of. A match guard's
-    /// twin of its arm's binding is one (`flow.match.guard.borrow`).
-    pub const VIEW: u16 = 256;
 }
 
 /// Sub-body flags (u8).
-pub mod sub_flags {
+pub(crate) mod sub_flags {
     /// A generic local function's body (`fn.local.declare` with its own
     /// type parameters), checked once over them. Its defining `Closure`
     /// (record: capture start, capture count) makes no value. Each use is
@@ -1140,11 +592,8 @@ pub mod sub_flags {
 
 /// Ownership mode in a `Return`'s second word. `NONE` keeps the ordinary
 /// owned result convention; only ownership planning writes this mode.
-pub mod return_word {
-    pub const BORROWED: u32 = 1;
-    /// Out of a suspending body by its cancellation: no value (a point's
-    /// cancel block ends with it, `pkg.own.scopes`).
-    pub const CANCELLED: u32 = 2;
+pub(crate) mod return_word {
+    pub(crate) const BORROWED: u32 = 1;
 }
 
 /// How far a body is lowered: as the checker built it, built lowered, or
@@ -1171,7 +620,7 @@ pub enum Phase {
 impl Phase {
     /// The phase of wire byte `v`.
     #[must_use]
-    pub fn from_u8(v: u8) -> Option<Self> {
+    pub(crate) fn from_u8(v: u8) -> Option<Self> {
         [Phase::Checked, Phase::Lowered, Phase::Elaborated]
             .get(usize::from(v))
             .copied()
@@ -1191,16 +640,11 @@ impl Phase {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LoanSlot {
     pub call: u32,
-    /// The argument's position, or [`LoanSlot::RESULT`].
+    /// The argument's position, or `NONE` for the call's result.
     pub arg: u32,
     pub path: Vec<LoanField>,
     pub origin: u32,
     pub expand: bool,
-}
-
-impl LoanSlot {
-    /// The `arg` of a fragment of the call's result.
-    pub const RESULT: u32 = NONE;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -1313,12 +757,21 @@ pub struct Body {
     pub const_inits: Vec<(DefId, Ty, [u32; 2])>,
     /// An init body's constant-initialized bindings of a type made of
     /// several values (`module.init.constant`): per row, the binding, its
-    /// type and its value's words in [`Body::const_words`], as
-    /// [`const_value`] encodes them. The backend gives the binding that
+    /// type and its value's words in [`Body::const_words`]. The backend gives the binding that
     /// value when its module cycle's initialization starts, so the body
     /// stores none of them. The checker's output, hashed.
     pub const_values: Vec<(DefId, Ty, Range32)>,
-    /// The words of [`Body::const_values`].
+    /// The words of [`Body::const_values`]: one tree a value, in prefix order,
+    /// read against the binding's type:
+    ///
+    /// - 0, then the value's bits, low word first: an integer, a `bool` or
+    ///   a `char`;
+    /// - 1, then the count `n`, then `n` scalars' bits, two words each: a
+    ///   `List` literal of constants, its values in static data;
+    /// - 2, then the referent's tree: a `box` of a constant, an object in
+    ///   static data that no count changes;
+    /// - 3, then the count of fields, then each field's tree in declaration
+    ///   order: a struct literal.
     pub const_words: Vec<u32>,
     /// The ownership passes' exit set (`docs/compiler/tir-v2.md`,
     /// "Ownership statements"): per row, a sub-body and an owned local of
@@ -1439,17 +892,6 @@ pub struct Inlined {
 /// `Body::new` comes with the wire form from one column table
 /// (`wire::columns!`).
 impl Body {
-    /// The instruction of the checker's body that instruction `i` came
-    /// from, which the line table names ([`Body::anchors`]), or `NONE`.
-    #[must_use]
-    pub fn anchor(&self, i: u32) -> u32 {
-        if self.anchors.is_empty() {
-            i
-        } else {
-            self.anchors.get(i as usize).copied().unwrap_or(NONE)
-        }
-    }
-
     /// Whether instruction `i` is a `Coerce` that keeps its operand's
     /// values as they are (`Weaken`, `Variance`, `RowSubsume`,
     /// `SuspendFnToCtor`, `Identity`, `ProviderAsRef`): its value is its
@@ -1549,7 +991,7 @@ impl Body {
     /// The checked `(required key K, whole supplier H)` recipe of a row
     /// adapter. The list's type words are metadata, never value operands.
     #[must_use]
-    pub fn row_adaptation(&self, i: usize) -> Option<TyList> {
+    pub(crate) fn row_adaptation(&self, i: usize) -> Option<TyList> {
         if self.tags.get(i) != Some(&Tag::Coerce) {
             return None;
         }
@@ -1576,14 +1018,12 @@ impl Body {
         &self.extra[at as usize + 1..at as usize + 1 + n]
     }
 
-    /// The parameter local whose ownership value `v` is (an
-    /// `IntrinsicOp::ParamOwned`), if it is one.
+    /// The parameter local whose ownership value `v` is ([`PARAM_OWNED`]), if
+    /// it is one.
     #[must_use]
     pub(crate) fn param_owned(&self, v: u32) -> Option<u32> {
         let i = Ref(v).as_inst()?.0 as usize;
-        if self.tags.get(i) != Some(&Tag::Intrinsic)
-            || IntrinsicOp::from_u32(self.data[i][0]) != Some(IntrinsicOp::ParamOwned)
-        {
+        if self.tags.get(i) != Some(&Tag::Intrinsic) || self.data[i][0] & !IN_RANGE != PARAM_OWNED {
             return None;
         }
         let k = *self.record(self.data[i][1]).first()? & !Ref::CONST_BIT;
@@ -1628,12 +1068,10 @@ impl Body {
     }
 
     /// A `CellFlag` instruction's constant row and the place word it
-    /// holds ([`IntrinsicOp::CellFlag`]); `None` for any other instruction.
+    /// holds ([`CELL_FLAG`]); `None` for any other instruction.
     #[must_use]
-    pub fn cell_flag_place(&self, i: usize) -> Option<(usize, u32)> {
-        if self.tags[i] != Tag::Intrinsic
-            || IntrinsicOp::from_u32(self.data[i][0]) != Some(IntrinsicOp::CellFlag)
-        {
+    pub(crate) fn cell_flag_place(&self, i: usize) -> Option<(usize, u32)> {
+        if self.tags[i] != Tag::Intrinsic || self.data[i][0] & !IN_RANGE != CELL_FLAG {
             return None;
         }
         let arg = Ref(*self.extra.get(self.data[i][1] as usize + 1)?);
@@ -1694,16 +1132,21 @@ impl Body {
         }
     }
 
-    /// The top-level binding a plain global read `i` reads: a `Read` of
-    /// a global root with no projection, `[@g]`. `None` for any other
-    /// instruction.
+    /// What stands for a body of `item` that has an error, reported at `node`:
+    /// one poison value.
     #[must_use]
-    pub fn global_read(&self, i: usize) -> Option<DefId> {
-        let p = (self.tags[i] == Tag::Read).then(|| self.view(self.data[i][0]))?;
-        match p.root {
-            Root::Global(d, _) if p.whole() => Some(d),
-            _ => None,
-        }
+    pub fn poison(item: DefId, kind: BodyKind, node: NodeIdx) -> Self {
+        let mut body = Body::new(item, kind);
+        body.tags = vec![Tag::Poison, Tag::Block];
+        body.data = vec![[NONE, NONE], [0, 0]];
+        body.ty = vec![Ty::POISON; 2];
+        body.syn = vec![node; 2];
+        // The block's one member.
+        body.extra = vec![1, 0];
+        body.sub_root.push(1);
+        body.sub_params.push(Range32::default());
+        body.sub_flags.push(0);
+        body
     }
 
     #[must_use]
@@ -1715,487 +1158,6 @@ impl Body {
         self.tags.is_empty()
     }
 }
-
-/// A builder checkpoint (§3.9.5), for speculation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TirCheckpoint {
-    pub insts: u32,
-    pub extra: u32,
-    pub scratch: u32,
-    pub locals: u32,
-    pub captures: u32,
-    pub subs: u32,
-    pub labels: u32,
-    /// The constant, string and closed-capture columns: a trial's
-    /// literals and closures leave no row behind.
-    pub consts: u32,
-    pub strings: u32,
-    pub cap_local: u32,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct BlockMark(u32);
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Slot(u32);
-
-impl Slot {
-    /// The reserved instruction, which the value it is filled with takes.
-    #[must_use]
-    pub fn as_ref(self) -> Ref {
-        Ref(self.0)
-    }
-}
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct SubMark(SubId, u32);
-
-/// The builder: the only writer of TIR. Instructions are appended to the
-/// columns; the open block's list lives on a scratch stack until it closes.
-pub struct TirBuilder {
-    body: Body,
-    verify: bool,
-    scratch: Vec<u32>,
-    open: Vec<u32>,
-    open_caps: Vec<(SubId, LocalId)>,
-    /// The entries of `open_caps`, so a read of a captured local asks once
-    /// and never scans what the closure captured before it.
-    captured: hd_base::HashSet<(SubId, LocalId)>,
-}
-
-impl TirBuilder {
-    #[must_use]
-    pub fn new(item: DefId, kind: BodyKind) -> Self {
-        let mut body = Body::new(item, kind);
-        body.sub_root.push(NONE);
-        body.sub_params.push(Range32::default());
-        body.sub_flags.push(0);
-        Self {
-            body,
-            verify: true,
-            scratch: vec![],
-            open: vec![],
-            open_caps: vec![],
-            captured: hd_base::HashSet::default(),
-        }
-    }
-
-    /// Select checked-body verification for this compiler run. Direct builder
-    /// clients verify by default; debug compilers always verify, even when
-    /// their caller disables the optional release-compiler check.
-    #[must_use]
-    pub fn with_verification(mut self, enabled: bool) -> Self {
-        self.verify = cfg!(debug_assertions) || enabled;
-        self
-    }
-
-    fn record(&mut self, words: &[u32]) -> u32 {
-        let at = u32::try_from(self.body.extra.len()).expect("extra");
-        self.body
-            .extra
-            .push(u32::try_from(words.len()).expect("record"));
-        self.body.extra.extend_from_slice(words);
-        at
-    }
-
-    fn push(&mut self, tag: Tag, a: u32, b: u32, ty: Ty, syn: NodeIdx) -> Ref {
-        let i = u32::try_from(self.body.tags.len()).expect("insts");
-        self.body.tags.push(tag);
-        self.body.data.push([a, b]);
-        self.body.ty.push(ty);
-        self.body.syn.push(syn);
-        if !self.open.is_empty() {
-            self.scratch.push(i);
-        }
-        Ref(i)
-    }
-
-    /// The common argument/footer record of a call.
-    pub(crate) fn call_args_record(&mut self, args: &[Ref], prov: Providers) -> u32 {
-        let mut words = Self::refs(args);
-        words.extend(match prov {
-            Providers::None => [0, 0, 0],
-            Providers::Pairs(r) => [1, r.start, r.len],
-            Providers::Context(c) => [2, c.0, 0],
-        });
-        self.record(&words)
-    }
-
-    /// The place word of `p` ([`place`]): a bare local as itself, any
-    /// other place as a new record. Instructions over one place may share
-    /// the word.
-    pub fn place(&mut self, p: &Place) -> u32 {
-        if let (PlaceRoot::Local(l), []) = (p.root, p.proj.as_slice()) {
-            assert!(l.raw() & place::BARE_LOCAL == 0, "local out of range");
-            return l.raw() | place::BARE_LOCAL;
-        }
-        let words = p.words().unwrap_or_default();
-        self.record(&words)
-    }
-
-    /// `Read mode [%base .k]`: field `k` of a struct, newtype or tuple
-    /// value.
-    pub fn field(&mut self, base: Ref, k: u32, mode: ReadMode, ty: Ty, syn: NodeIdx) -> Ref {
-        let word = self.record(&[place::ROOT_VALUE, base.0, place::PROJ_FIELD | k]);
-        self.push(Tag::Read, word, mode as u32, ty, syn)
-    }
-
-    /// `Read mode [%base as .variant .k]`: field `k` of the payload of
-    /// enum value `base`, known to hold `variant`.
-    pub fn payload(
-        &mut self,
-        base: Ref,
-        (variant, k): (u32, u32),
-        mode: ReadMode,
-        ty: Ty,
-        syn: NodeIdx,
-    ) -> Ref {
-        let word = self.record(&[
-            place::ROOT_VALUE,
-            base.0,
-            place::PROJ_VARIANT | variant,
-            place::PROJ_FIELD | k,
-        ]);
-        self.push(Tag::Read, word, mode as u32, ty, syn)
-    }
-
-    /// The body so far (for the checker's final type pass).
-    #[must_use]
-    pub fn body(&self) -> &Body {
-        &self.body
-    }
-
-    /// The body so far, to change in place.
-    pub fn body_mut(&mut self) -> &mut Body {
-        &mut self.body
-    }
-
-    /// A constant of the body's own column.
-    pub fn const_value(&mut self, ty: Ty, bits: u64) -> Ref {
-        let i = u32::try_from(self.body.consts.len()).expect("consts");
-        self.body.consts.push((ty, bits));
-        Ref::konst(i)
-    }
-
-    /// The local's declared type.
-    #[must_use]
-    pub fn local_ty(&self, l: LocalId) -> Ty {
-        self.body.local_ty[l.idx()]
-    }
-
-    fn refs(rs: &[Ref]) -> Vec<u32> {
-        rs.iter().map(|r| r.0).collect()
-    }
-
-    /// End of the body: the root block's instruction, capture modes, then
-    /// the verifier. Unfilled slots are rejected by the verifier.
-    pub fn finish(
-        self,
-        root: Ref,
-        capture_modes: &[CaptureMode],
-    ) -> Result<Body, Vec<VerifyError>> {
-        self.finish_tolerating(root, capture_modes, &[])
-    }
-
-    /// `finish`, ignoring findings of the `tolerated` invariants: a body
-    /// in a module with errors may break invariant 4 after a reported
-    /// mismatch, and D2 does not lower it.
-    pub(crate) fn finish_tolerating(
-        mut self,
-        root: Ref,
-        capture_modes: &[CaptureMode],
-        tolerated: &[u8],
-    ) -> Result<Body, Vec<VerifyError>> {
-        self.body.sub_root[0] = root.0;
-        self.body.cap_mode = capture_modes.to_vec();
-        self.body
-            .cap_mode
-            .resize(self.body.cap_local.len(), CaptureMode::Shared);
-        if !self.verify {
-            return Ok(self.body);
-        }
-        let mut errs = verify_checked(&self.body);
-        errs.retain(|e| !tolerated.contains(&e.invariant));
-        if errs.is_empty() {
-            Ok(self.body)
-        } else {
-            Err(errs)
-        }
-    }
-}
-
-/// What the checker calls (§4.13.11 "The Builder API").
-impl TirBuilder {
-    pub fn local(&mut self, ty: Ty, name: Symbol, flags: u16, syn: NodeIdx) -> LocalId {
-        let l = LocalId::from_raw(u32::try_from(self.body.local_ty.len()).expect("locals"));
-        self.body.local_ty.push(ty);
-        self.body.local_name.push(name);
-        self.body.local_syn.push(syn);
-        self.body.local_flags.push(flags);
-        l
-    }
-    /// `Read mode [$l]`. Every read names its mark (invariant 26): the
-    /// checker's own reads are `use` until it marks them, and any other
-    /// body's say what the read does.
-    pub fn get(&mut self, l: LocalId, mode: ReadMode, ty: Ty, syn: NodeIdx) -> Ref {
-        let word = self.place(&Place::local(l));
-        self.push(Tag::Read, word, mode as u32, ty, syn)
-    }
-    pub fn set(&mut self, l: LocalId, v: Ref, syn: NodeIdx) {
-        let word = self.place(&Place::local(l));
-        self.push(Tag::Store, word, v.0, Ty::VOID, syn);
-    }
-    pub fn prim(&mut self, op: u32, args: &[Ref], ty: Ty, syn: NodeIdx) -> Ref {
-        let r = self.record(&Self::refs(args));
-        self.push(Tag::Prim, op, r, ty, syn)
-    }
-
-    pub fn call(
-        &mut self,
-        callee: &Callee,
-        args: &[Ref],
-        prov: Providers,
-        ty: Ty,
-        syn: NodeIdx,
-    ) -> Ref {
-        let c = self.record(&callee.words());
-        let a = self.call_args_record(args, prov);
-        self.push(Tag::Call, c, a, ty, syn)
-    }
-    pub fn emit(&mut self, tag: Tag, a: u32, b: u32, ty: Ty, syn: NodeIdx) -> Ref {
-        self.push(tag, a, b, ty, syn)
-    }
-    pub fn open_block(&mut self) -> BlockMark {
-        self.open
-            .push(u32::try_from(self.scratch.len()).expect("scratch"));
-        BlockMark(u32::try_from(self.open.len()).expect("open"))
-    }
-    pub fn close_block(&mut self, m: BlockMark, tail: Option<Ref>, ty: Ty, syn: NodeIdx) -> Ref {
-        assert_eq!(m.0 as usize, self.open.len(), "blocks close in order");
-        let start = self.open.pop().expect("open block") as usize;
-        let list: Vec<u32> = self.scratch.drain(start..).collect();
-        let r = self.record(&list);
-        self.push(Tag::Block, r, tail.map_or(NONE, |t| t.0), ty, syn)
-    }
-    pub fn reserve(&mut self) -> Slot {
-        let r = self.push(Tag::Unreachable, NONE, NONE, Ty::NEVER, NodeIdx::NONE);
-        self.body.tags[r.0 as usize] = Tag::Hole;
-        self.body.data[r.0 as usize] = [NONE, NONE];
-        Slot(r.0)
-    }
-    pub fn fill(&mut self, slot: Slot, tag: Tag, a: u32, b: u32, ty: Ty, syn: NodeIdx) -> Ref {
-        let i = slot.0 as usize;
-        assert!(
-            self.body.tags[i] == Tag::Hole && self.body.data[i] == [NONE, NONE],
-            "slot filled once"
-        );
-        self.body.tags[i] = tag;
-        self.body.data[i] = [a, b];
-        self.body.ty[i] = ty;
-        self.body.syn[i] = syn;
-        Ref(slot.0)
-    }
-    /// The open sub-body `sub` captures the outer local `outer`. Cost: one
-    /// table probe, whatever the sub-body captured before.
-    pub fn capture(&mut self, sub: SubMark, outer: LocalId) {
-        let key = (sub.0, outer);
-        if self.captured.insert(key) {
-            self.open_caps.push(key);
-        }
-    }
-    #[must_use]
-    pub fn checkpoint(&self) -> TirCheckpoint {
-        let n = |v: usize| u32::try_from(v).expect("checkpoint");
-        TirCheckpoint {
-            insts: n(self.body.tags.len()),
-            extra: n(self.body.extra.len()),
-            scratch: n(self.scratch.len()),
-            locals: n(self.body.local_ty.len()),
-            captures: n(self.open_caps.len()),
-            subs: n(self.body.sub_root.len()),
-            labels: n(self.body.label_inst.len()),
-            consts: n(self.body.consts.len()),
-            strings: n(self.body.strings.len()),
-            cap_local: n(self.body.cap_local.len()),
-        }
-    }
-}
-
-/// What the tests of the verifier and the wire form build bodies with.
-#[cfg(test)]
-impl TirBuilder {
-    pub(crate) fn open_sub(&mut self, params: &[LocalId]) -> SubMark {
-        let s = SubId::from_raw(u32::try_from(self.body.sub_root.len()).expect("subs"));
-        let words: Vec<u32> = params.iter().map(|l| l.raw()).collect();
-        let at = self.record(&words);
-        self.body.sub_root.push(NONE);
-        self.body.sub_params.push(Range32::new(
-            at,
-            u32::try_from(params.len()).expect("params"),
-        ));
-        self.body.sub_flags.push(0);
-        SubMark(s, u32::try_from(self.open_caps.len()).expect("caps"))
-    }
-
-    pub(crate) fn close_sub(&mut self, m: SubMark, root: Ref, fn_ty: Ty, syn: NodeIdx) -> Ref {
-        self.body.sub_root[m.0.idx()] = root.0;
-        // A read inside this sub also captured the local into each
-        // enclosing open sub; those captures stay open.
-        let (mine, outer): (Vec<_>, Vec<_>) = self
-            .open_caps
-            .drain(m.1 as usize..)
-            .partition(|c| c.0 == m.0);
-        self.open_caps.extend(outer);
-        for c in &mine {
-            self.captured.remove(c);
-        }
-        let mine: Vec<LocalId> = mine.into_iter().map(|c| c.1).collect();
-        let start = u32::try_from(self.body.cap_local.len()).expect("caps");
-        self.body.cap_local.extend(&mine);
-        let r = self.record(&[start, u32::try_from(mine.len()).expect("caps")]);
-        self.push(Tag::Closure, m.0.raw(), r, fn_ty, syn)
-    }
-
-    pub(crate) fn open_loop(&mut self) -> hd_base::LabelId {
-        let l =
-            hd_base::LabelId::from_raw(u32::try_from(self.body.label_inst.len()).expect("labels"));
-        self.body.label_inst.push(NONE);
-        l
-    }
-
-    pub(crate) fn close_loop(
-        &mut self,
-        l: hd_base::LabelId,
-        body: Ref,
-        ty: Ty,
-        syn: NodeIdx,
-    ) -> Ref {
-        let r = self.push(Tag::Loop, body.0, NONE, ty, syn);
-        self.body.label_inst[l.idx()] = r.0;
-        r
-    }
-
-    /// A record of values or blocks in `extra` (the `Values`/`Blocks`
-    /// operand of `If` and others).
-    pub(crate) fn refs_record(&mut self, refs: &[Ref]) -> u32 {
-        let words: Vec<u32> = refs.iter().map(|r| r.0).collect();
-        self.record(&words)
-    }
-
-    /// A record of plain numbers in `extra`, such as the spread positions
-    /// of a `NewList`.
-    pub(crate) fn words_record(&mut self, words: &[u32]) -> u32 {
-        self.record(words)
-    }
-
-    pub(crate) fn coerce(
-        &mut self,
-        kind: Coercion,
-        evidence: u32,
-        v: Ref,
-        to: Ty,
-        syn: NodeIdx,
-    ) -> Ref {
-        let r = self.record(&[kind as u32, evidence]);
-        self.push(Tag::Coerce, v.0, r, to, syn)
-    }
-
-    pub(crate) fn open_scope(&self) -> usize {
-        self.body.tags.len()
-    }
-
-    /// The scope's suites are the `Defer`s emitted since `open_scope`,
-    /// in instruction order.
-    pub(crate) fn close_scope(&mut self, from: usize, body: Ref, ty: Ty, syn: NodeIdx) -> Ref {
-        let suites: Vec<u32> = (from..self.body.tags.len())
-            .filter(|&i| self.body.tags[i] == Tag::Defer)
-            .map(|i| self.body.data[i][0])
-            .collect();
-        let r = self.record(&suites);
-        self.push(Tag::Scope, body.0, r, ty, syn)
-    }
-
-    /// `Read mode [@def]`: top-level binding `def`, of type `ty`, read
-    /// whole.
-    pub(crate) fn read_global(&mut self, def: DefId, mode: ReadMode, ty: Ty, syn: NodeIdx) -> Ref {
-        let word = self.place(&Place {
-            root: PlaceRoot::Global(def, ty),
-            proj: vec![],
-        });
-        self.push(Tag::Read, word, mode as u32, ty, syn)
-    }
-
-    pub(crate) fn defer(&mut self, suite: Ref, syn: NodeIdx) {
-        self.push(Tag::Defer, suite.0, NONE, Ty::VOID, syn);
-    }
-}
-
-/// A verifier finding: the invariant number of §4.13.11 and the instruction.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct VerifyError {
-    pub invariant: u8,
-    pub inst: u32,
-    pub what: String,
-}
-
-impl VerifyError {
-    /// The stop of a body that failed the verifier: a compiler bug, since
-    /// the checker builds only bodies that hold every invariant.
-    /// `check` names the verifier's caller, such as `TIR verifier`.
-    #[must_use]
-    pub fn bug(stage: Stage, check: &str, errs: &[VerifyError]) -> NotImplemented {
-        let mut what = format!("{check}:");
-        for (n, e) in errs.iter().enumerate() {
-            let sep = if n == 0 { " " } else { "; " };
-            let _ = write!(
-                what,
-                "{sep}invariant {} at %{}: {}",
-                e.invariant, e.inst, e.what
-            );
-        }
-        NotImplemented::bug(stage, what)
-    }
-}
-
-/// Verifies a checked body, including record rules that need no external facts.
-/// The checker constructs switch defaults, provider contexts and selected trait
-/// evidence; raw contextual corruption checks live in the unit tests.
-#[must_use]
-pub fn verify_checked(b: &Body) -> Vec<VerifyError> {
-    let mut errs = verify(b);
-    for (i, (&tag, &[a, w])) in b.tags.iter().zip(&b.data).enumerate() {
-        let inst = u32::try_from(i).expect("i");
-        let mut err = |invariant: u8, what: String| {
-            errs.push(VerifyError {
-                invariant,
-                inst,
-                what,
-            });
-        };
-        match tag {
-            Tag::Intrinsic if IntrinsicOp::from_u32(a).is_none() => {
-                err(9, format!("unknown intrinsic {a}"));
-            }
-            Tag::Intrinsic
-                if IntrinsicOp::from_u32(a) == Some(IntrinsicOp::TagMap)
-                    && TagMap::decode(b, w).is_none() =>
-            {
-                err(9, "malformed internal tag map".to_owned());
-            }
-            Tag::SwitchInt if b.record(w).last().is_none_or(|d| *d == NONE) => {
-                err(11, format!("{} without a default", tag.name()));
-            }
-            _ => {}
-        }
-    }
-    errs
-}
-
-#[cfg(test)]
-mod context {
-    use crate::ir;
-    include!("../tests/support/context.rs");
-}
-#[cfg(test)]
-pub use context::{VerifyCx, verify_in};
 
 /// What a type word in a record holds ([`record_type_words`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2292,541 +1254,6 @@ pub(crate) fn global_place_types(b: &Body) -> Vec<usize> {
     out
 }
 
-/// The walks of a body's cleanup suites (invariant 6). The marks are one
-/// column for the whole body, each cell the last suite that reached it,
-/// so a suite costs its own instructions and not the body's length:
-/// clearing a column per suite made a body of `n` `defer`s cost `n`
-/// times its length.
-#[derive(Default)]
-pub(crate) struct CleanupSuites {
-    /// Per instruction, the suite whose walk last reached it.
-    seen: Vec<u32>,
-    is_root: Vec<bool>,
-    stack: Vec<u32>,
-    /// How many instructions the walks have reached.
-    steps: usize,
-}
-
-impl CleanupSuites {
-    /// The instructions of the suite `suite` that invariant 6 forbids, in
-    /// order: a suspension point, a `Return`, or a `Break` or `Continue`
-    /// whose loop is outside the suite. A closure inside the suite is its
-    /// own body and is not searched: its root block, though listed in the
-    /// suite, is a sub-body root. Every call is of the same `b`.
-    pub(crate) fn violations(&mut self, b: &Body, suite: u32) -> Vec<u32> {
-        if self.seen.is_empty() {
-            self.seen = vec![NONE; b.len()];
-            self.is_root = vec![false; b.len()];
-            for &r in &b.sub_root {
-                if let Some(s) = self.is_root.get_mut(r as usize) {
-                    *s = true;
-                }
-            }
-        }
-        let (seen, is_root, steps) = (&mut self.seen, &self.is_root, &mut self.steps);
-        let mut jumps = Vec::new();
-        inside(b, &[suite], &mut self.stack, |i| {
-            let fresh = !is_root[i] && std::mem::replace(&mut seen[i], suite) != suite;
-            if fresh {
-                *steps += 1;
-                let tag = b.tags[i];
-                if matches!(tag, Tag::Return | Tag::Break | Tag::Continue) || tag.is_await() {
-                    jumps.push(u32_of(i));
-                }
-            }
-            fresh
-        });
-        jumps.retain(|&i| {
-            let [label, _] = b.data[i as usize];
-            !matches!(b.tags[i as usize], Tag::Break | Tag::Continue)
-                || b.label_inst
-                    .get(label as usize)
-                    .is_none_or(|&t| self.seen.get(t as usize) != Some(&suite))
-        });
-        jumps.sort_stable();
-        jumps
-    }
-}
-
-/// Verifies the checker's TIR of a body (§4.13.11 "Invariants"): the
-/// structural invariants, and 22, that it has no ownership yet. A body
-/// after the ownership passes is verified with `pkg.tir.owned.verify`. A
-/// [`Phase::Lowered`] body is built with its counts stated, so 22 is not
-/// its invariant.
-#[must_use]
-pub fn verify(b: &Body) -> Vec<VerifyError> {
-    let mut errs = verify_structure(b);
-    if b.phase != Phase::Lowered {
-        no_ownership(b, &mut errs);
-    }
-    errs
-}
-
-/// Invariant 9 for a `Vector` instruction of operation word `op` and
-/// operand record `ops`: the operation decodes, it has its operand count,
-/// and a `Const`'s operands, one per lane, are constants. Its types are
-/// the layout's to check (`types.simd.lane-count.instance`).
-fn vector_error(b: &Body, op: u32, ops: u32) -> Option<String> {
-    let Some(v) = VecOp::from_u32(op) else {
-        return Some(format!("unknown vector operation {op}"));
-    };
-    let args = if ops == NONE { &[][..] } else { b.record(ops) };
-    match v.arity() {
-        Some(n) if args.len() != n => Some(format!(
-            "vector `{}` with {} operands, not {n}",
-            v.key(),
-            args.len()
-        )),
-        None if v == VecOp::Join && args.is_empty() => Some("a join of no pieces".into()),
-        None if v == VecOp::Const
-            && (args.is_empty() || args.iter().any(|&r| r & Ref::CONST_BIT == 0)) =>
-        {
-            Some("a constant vector whose lanes are not all constants".into())
-        }
-        _ => None,
-    }
-}
-
-/// Invariant 22: the checker's TIR has no ownership
-/// (`docs/compiler/tir-v2.md`, "Invariants" 3): every `Read` has a mode,
-/// the checker's mark ([`marks`]), no `Ref` takes a count, and
-/// there is no ownership statement, exit set row or lifetime region row.
-fn no_ownership(b: &Body, errs: &mut Vec<VerifyError>) {
-    for (i, (&tag, &[_, w])) in b.tags.iter().zip(&b.data).enumerate() {
-        let what = match tag {
-            Tag::Read if ReadMode::from_u32(w).is_none() => {
-                format!("a `Read` of unknown mode {w}")
-            }
-            Tag::Drop
-            | Tag::LoanEnd
-            | Tag::Retain
-            | Tag::Release
-            | Tag::FlagSet
-            | Tag::FlagClear
-            | Tag::Box => {
-                format!("an ownership statement `{}` before the passes", tag.name())
-            }
-            Tag::Ref if w & ref_word::TAKES != 0 => {
-                "a `Ref` that takes its local's count before the passes".to_owned()
-            }
-            Tag::Ref if w & ref_word::FRAME != 0 => "a frame `Ref` before the passes".to_owned(),
-            Tag::Ref if w & ref_word::LENT != 0 => "a lent `Ref` before the passes".to_owned(),
-            Tag::Scope if w == NONE => "a cleanup suite's copy before the passes".to_owned(),
-            _ => continue,
-        };
-        errs.push(VerifyError {
-            invariant: 22,
-            inst: u32::try_from(i).expect("i"),
-            what,
-        });
-    }
-    if !b.forwarded_reads.is_empty()
-        || !b.tail_calls.is_empty()
-        || !b.exit_tree.is_empty()
-        || !b.exits.is_empty()
-        || !b.exit_empty.is_empty()
-        || !b.pointers.words.is_empty()
-        || !b.taken.is_empty()
-    {
-        errs.push(VerifyError {
-            invariant: 22,
-            inst: NONE,
-            what:
-                "forwarded reads, tail calls, exit chains, end notes or pointer facts before the ownership passes"
-                    .into(),
-        });
-    }
-    if !b.exit_drops.is_empty()
-        || !b.storage.is_empty()
-        || !b.cancel.is_empty()
-        || !b.anchors.is_empty()
-    {
-        errs.push(VerifyError {
-            invariant: 22,
-            inst: NONE,
-            what: format!(
-                "{} exit drop, {} storage, {} cancel block and {} anchor rows before the ownership passes",
-                b.exit_drops.len(),
-                b.storage.len(),
-                b.cancel.len(),
-                b.anchors.len()
-            ),
-        });
-    }
-}
-
-/// The invariants of every body, before or after the ownership passes:
-/// all of [`CHECKED_INVARIANTS`] but 22 and 23.
-pub(crate) fn verify_structure(b: &Body) -> Vec<VerifyError> {
-    let mut errs = Vec::new();
-    let n = u32::try_from(b.len()).expect("insts");
-    let mut owner = vec![NONE; b.len()];
-    for (i, (&tag, &[a, w])) in b.tags.iter().zip(&b.data).enumerate() {
-        let i = u32::try_from(i).expect("i");
-        let err = |inv: u8, what: String| VerifyError {
-            invariant: inv,
-            inst: i,
-            what,
-        };
-        if tag == Tag::Hole && a == NONE && w == NONE {
-            errs.push(err(14, "reserved slot never filled".into()));
-            continue;
-        }
-        if tag == Tag::Vector
-            && let Some(what) = vector_error(b, a, w)
-        {
-            errs.push(err(9, what));
-        }
-        let call = matches!(
-            tag,
-            Tag::Call | Tag::Await | Tag::CallValue | Tag::AwaitValue | Tag::DefaultCall
-        );
-        for (word, op) in [(a, tag.operands().0), (w, tag.operands().1)] {
-            match op {
-                Op::Inst if word >= n => {
-                    errs.push(err(1, "count target instruction out of range".into()));
-                }
-                Op::Inst if tag == Tag::LoanClose && b.tags[word as usize] != Tag::LoanBegin => {
-                    errs.push(err(1, format!("`LoanClose` of %{word}, no `LoanBegin`")));
-                }
-                Op::Inst if tag == Tag::LoanBegin && word >= i => {
-                    errs.push(err(1, format!("`LoanBegin` of %{word}, after it")));
-                }
-                Op::Value if word != NONE && word & Ref::CONST_BIT == 0 && word >= i => {
-                    errs.push(err(1, format!("value %{word} used before it is defined")));
-                }
-                Op::Values if call => {} // Arguments and providers are checked via slots below.
-                Op::Values => {
-                    if (word as usize) >= b.extra.len() {
-                        errs.push(err(1, "operand record out of range".into()));
-                        continue;
-                    }
-                    for &v in b.record(word) {
-                        if v & Ref::CONST_BIT == 0 && v >= i && !tag.is_call() {
-                            errs.push(err(1, format!("value %{v} used before it is defined")));
-                        }
-                    }
-                }
-                Op::Label if (word as usize) >= b.label_inst.len() => {
-                    errs.push(err(5, "unknown label".into()));
-                }
-                Op::Place => errs.extend(place_errors(b, i, word)),
-                _ => {}
-            }
-        }
-        if call {
-            slots(b, i as usize, |loc, v, slot| {
-                if matches!(loc, Loc::Extra(_))
-                    && slot.uses_value()
-                    && v != NONE
-                    && v & Ref::CONST_BIT == 0
-                    && v >= i
-                {
-                    errs.push(err(1, format!("value %{v} used before it is defined")));
-                }
-            });
-            // Empty synthetic records have no footer. Every nonempty call
-            // record carries the same three-word provider footer.
-            if w != NONE && b.extra.get(w as usize).is_some_and(|&n| n > 0) {
-                match b.call_footer(i as usize) {
-                    Some(at) => {
-                        let (kind, payload, len) = (b.extra[at], b.extra[at + 1], b.extra[at + 2]);
-                        let valid = match kind {
-                            // A cleared argument check sets the last
-                            // word ([`Body::call_check_cleared`]); a
-                            // default call's lent arguments the middle one
-                            // ([`Body::call_lends`]).
-                            0 => {
-                                payload == 0 && len <= 1
-                                    || tag == Tag::CallValue && len == 0 && payload != 0
-                                    || tag == Tag::Call
-                                        && len == 0
-                                        && generated_piece(payload)
-                                            != crate::own::full_copy::Piece::Other
-                            }
-                            1 => {
-                                len % 2 == 0
-                                    && payload
-                                        .checked_add(len)
-                                        .is_some_and(|end| end as usize <= b.extra.len())
-                            }
-                            2 => len == 0,
-                            _ => false,
-                        };
-                        if !valid {
-                            errs.push(err(8, "malformed call provider footer".into()));
-                        }
-                    }
-                    None => errs.push(err(8, "missing call provider footer".into())),
-                }
-            }
-        }
-        if tag == Tag::Coerce
-            && b.extra.get(w as usize + 1) == Some(&(Coercion::RowAdapt as u32))
-            && b.row_adaptation(i as usize).is_none()
-        {
-            errs.push(err(
-                4,
-                "RowAdapt requires a two-word coercion record with type-list evidence".into(),
-            ));
-        }
-        if tag == Tag::Block {
-            for &child in b.record(a) {
-                if child >= n {
-                    errs.push(err(2, format!("block lists missing instruction {child}")));
-                } else if owner[child as usize] != NONE {
-                    errs.push(err(2, format!("instruction {child} is in two blocks")));
-                } else {
-                    owner[child as usize] = i;
-                }
-            }
-        }
-    }
-    let mut suites = CleanupSuites::default();
-    for (i, &tag) in b.tags.iter().enumerate() {
-        let [a, w] = b.data[i];
-        // Of invariant 4, the operands a body's own columns type: a
-        // stored value against its local, a `break` value against its
-        // target. `never` goes anywhere, and poison follows an error.
-        let want = match tag {
-            Tag::Store if a & place::BARE_LOCAL != 0 => {
-                b.local_ty.get((a & !place::BARE_LOCAL) as usize).copied()
-            }
-            Tag::Break if w != NONE => b
-                .label_inst
-                .get(a as usize)
-                .and_then(|&t| b.ty.get(t as usize).copied()),
-            _ => None,
-        };
-        if let Some(want) = want
-            && let Some(got) = b.value_ty(w)
-            && got != want
-            && ![got, want]
-                .iter()
-                .any(|t| *t == Ty::NEVER || *t == Ty::POISON)
-        {
-            errs.push(VerifyError {
-                invariant: 4,
-                inst: u32::try_from(i).expect("i"),
-                what: format!(
-                    "{} value of type {} where {} is expected",
-                    tag.name(),
-                    got.0,
-                    want.0
-                ),
-            });
-        }
-        // Invariant 21: a `Store` or a mutable `Ref` reaches a writable
-        // place. A malformed place is invariant 20's.
-        if (tag == Tag::Store || (tag == Tag::Ref && w & ref_word::MUT != 0))
-            && let Some(p) = b.decode_place(a)
-            && !p.writable()
-        {
-            errs.push(VerifyError {
-                invariant: 21,
-                inst: u32::try_from(i).expect("i"),
-                what: format!("{} into place {p}, which is not writable", tag.name()),
-            });
-        }
-        if tag.is_call() {
-            let args = b.call_args(i);
-            for (k, &v) in args.iter().enumerate() {
-                let d = v as usize;
-                if v & Ref::CONST_BIT != 0 || b.tags.get(d) != Some(&Tag::DefaultCall) {
-                    continue;
-                }
-                // After ownership, the call may take an earlier argument
-                // that its default borrows by a whole read of that value.
-                let same = |(&x, &y): (&u32, &u32)| {
-                    x == y
-                        || b.tags.get(y as usize) == Some(&Tag::Read)
-                            && b.decode_place(b.data[y as usize][0]).is_some_and(|p| {
-                                p.proj.is_empty() && p.root == PlaceRoot::Value(Ref(x))
-                            })
-                };
-                let earlier = b.call_args(d);
-                if earlier.len() != k || !earlier.iter().zip(&args[..k]).all(same) {
-                    errs.push(VerifyError {
-                        invariant: 15,
-                        inst: v,
-                        what: format!("argument {k} of call %{i} is a default over other values"),
-                    });
-                }
-            }
-        }
-        if tag == Tag::Defer {
-            // A suspension point may stand in a suite: a `using!` binding's
-            // `dispose!` (flow.using.async.suite-suspends).
-            let found = suites.violations(b, b.data[i][0]);
-            for v in found
-                .into_iter()
-                .filter(|v| !b.tags[*v as usize].is_await())
-            {
-                errs.push(VerifyError {
-                    invariant: 6,
-                    inst: v,
-                    what: format!("{} inside a cleanup suite", b.tags[v as usize].name()),
-                });
-            }
-        }
-    }
-    for (l, &at) in b.label_inst.iter().enumerate() {
-        if at == NONE {
-            errs.push(VerifyError {
-                invariant: 5,
-                inst: NONE,
-                what: format!("label {l} never written"),
-            });
-        }
-    }
-    for (c, l) in b.cap_local.iter().enumerate() {
-        if l.idx() >= b.local_ty.len() || c >= b.cap_mode.len() {
-            errs.push(VerifyError {
-                invariant: 10,
-                inst: NONE,
-                what: format!("capture {c} names no local or has no mode"),
-            });
-        }
-    }
-    for &(sub, capture) in &b.inlined.shared {
-        if sub.idx() >= b.sub_root.len()
-            || capture as usize >= b.cap_local.len()
-            || b.cap_mode.get(capture as usize).is_none_or(|m| !m.shares())
-        {
-            errs.push(VerifyError {
-                invariant: 10,
-                inst: NONE,
-                what: format!("invalid inlined shared capture {capture} in sub {sub:?}"),
-            });
-        }
-    }
-    let mut snapshots = hd_base::HashSet::default();
-    let mut borrowed_parameters = hd_base::HashSet::default();
-    // cost: one sparse-row pass; the set checks each copied binding once.
-    for &(parameter, argument) in &b.inlined.borrowed {
-        let parameter_ok = parameter.raw() == NONE || parameter.idx() < b.local_ty.len();
-        let argument_ok = if argument == NONE {
-            b.phase == Phase::Checked && parameter.raw() != NONE
-        } else {
-            b.value_ty(argument).is_some()
-        };
-        let unique = parameter.raw() == NONE || borrowed_parameters.insert(parameter);
-        if !parameter_ok || !argument_ok || !unique {
-            errs.push(VerifyError {
-                invariant: 10,
-                inst: NONE,
-                what: format!("invalid inlined borrowed parameter {parameter:?} <- {argument}"),
-            });
-        }
-    }
-    for &(sub, snapshot, creator) in &b.inlined.captures {
-        if sub.idx() >= b.sub_root.len()
-            || snapshot.idx() >= b.local_ty.len()
-            || creator.idx() >= snapshot.idx()
-            || !snapshots.insert(snapshot)
-        {
-            errs.push(VerifyError {
-                invariant: 10,
-                inst: NONE,
-                what: format!(
-                    "invalid inlined capture origin {snapshot:?} <- {creator:?} in {sub:?}"
-                ),
-            });
-        }
-    }
-    call_loan_rows(b, &mut errs);
-    for row in &b.loan_slots {
-        let mut need_field = false;
-        let mut path_ok = true;
-        for step in &row.path {
-            match step {
-                LoanField::Variant(_) => {
-                    path_ok &= !need_field;
-                    need_field = true;
-                }
-                LoanField::Field(_) => need_field = false,
-            }
-        }
-        if !path_ok || need_field {
-            errs.push(VerifyError {
-                invariant: 16,
-                inst: row.call,
-                what: "a call-loan fragment names an invalid path".into(),
-            });
-        }
-    }
-    types_are_global(b, &mut errs);
-    constant_rows(b, &mut errs);
-    errs
-}
-
-/// Invariant 16: each call-loan row names a call (`Call`, `CallValue`,
-/// or an awaited one) and one of its argument positions or its result. A row names its
-/// argument by position, so a pass that substitutes an argument's value
-/// keeps it; one that changes the call or its argument list keeps or
-/// removes the rows. The rows list only each value's own fragments: a
-/// result origin may come from behind an argument's reference, as
-/// `Iterator.next(&mut self)`'s item does from the iterator, and has no
-/// argument row then. One pass over the rows.
-fn call_loan_rows(b: &Body, errs: &mut Vec<VerifyError>) {
-    for row in &b.loan_slots {
-        let i = row.call as usize;
-        let what = if !b.tags.get(i).is_some_and(|t| t.takes_call_loans()) {
-            "a call-loan row names no call".to_owned()
-        } else if row.arg != LoanSlot::RESULT && row.arg as usize >= b.call_args(i).len() {
-            format!(
-                "a call-loan row names argument {} of {}",
-                row.arg,
-                b.call_args(i).len()
-            )
-        } else {
-            continue;
-        };
-        errs.push(VerifyError {
-            invariant: 16,
-            inst: row.call,
-            what,
-        });
-    }
-}
-
-/// Invariant 20: place word `word` of instruction `user` is well formed.
-/// It decodes; a local root names a local of the body; a value root and
-/// each element index precede their user (of invariant 1, def-before-use
-/// only); a frame root occurs only in tier 2, so never yet; a pointer
-/// root is the whole place of a `Read` or a `Store`.
-fn place_errors(b: &Body, user: u32, word: u32) -> Vec<VerifyError> {
-    let err = |what: String| VerifyError {
-        invariant: 20,
-        inst: user,
-        what,
-    };
-    let Some(p) = b.decode_place(word) else {
-        return vec![err(format!("malformed place word {word}"))];
-    };
-    let mut out = Vec::new();
-    match p.root {
-        PlaceRoot::Local(l) if l.idx() >= b.local_ty.len() => {
-            out.push(err(format!("place {p} names no local")));
-        }
-        PlaceRoot::Ptr(_)
-            if !p.proj.is_empty()
-                || !matches!(b.tags.get(user as usize), Some(Tag::Read | Tag::Store)) =>
-        {
-            out.push(err(format!("place {p} is no whole read or store")));
-        }
-        _ => {}
-    }
-    for v in p.values() {
-        if v & Ref::CONST_BIT == 0 && v >= user {
-            out.push(err(format!(
-                "value %{v} of place {p} used before it is defined"
-            )));
-        }
-    }
-    out
-}
-
 /// An instruction number or column length as the `u32` the columns hold.
 /// Converts a checked TIR column or record position to its encoded index.
 #[must_use]
@@ -2834,485 +1261,75 @@ pub fn u32_of(i: usize) -> u32 {
     u32::try_from(i).expect("insts")
 }
 
-/// Invariant 3: after `finish` no type is in the body-local pool: no
-/// instruction, local or constant type, and no type or type list in a
-/// record the wire form remaps.
-fn types_are_global(b: &Body, errs: &mut Vec<VerifyError>) {
-    // A type list is a pool index too: bit 31 marks a local one.
-    let local = |w: u32| w != NONE && Ty(w).is_local();
-    let mut err = |inst: u32, what: String| {
-        errs.push(VerifyError {
-            invariant: 3,
-            inst,
-            what,
-        });
-    };
-    for (i, t) in b.ty.iter().enumerate() {
-        if local(t.0) {
-            err(
-                u32::try_from(i).expect("i"),
-                "result type is body-local".into(),
-            );
-        }
-    }
-    for (l, t) in b.local_ty.iter().enumerate() {
-        if local(t.0) {
-            err(NONE, format!("local {l} has a body-local type"));
-        }
-    }
-    for (c, (t, _)) in b.consts.iter().enumerate() {
-        if local(t.0) {
-            err(NONE, format!("constant {c} has a body-local type"));
-        }
-    }
-    for i in 0..b.len() {
-        // A tag the wire form does not map is refused there.
-        let Ok(words) = crate::wire::id_words(b, i) else {
-            continue;
-        };
-        for w in words {
-            if let crate::wire::IdWord::Ty(at) | crate::wire::IdWord::List(at) = w
-                && b.extra.get(at).is_some_and(|&x| local(x))
-            {
-                err(
-                    u32::try_from(i).expect("i"),
-                    format!("record word {at} is a body-local type"),
-                );
-            }
-        }
-    }
-}
-
-/// Invariant 12, its first half: a constant `Ref` names a row of `consts`.
-/// The row's type against its position is invariant 4's.
-fn constant_rows(b: &Body, errs: &mut Vec<VerifyError>) {
-    for i in 0..b.len() {
-        let mut rows = slot_words(b, i, Word::uses_value);
-        rows.retain(|&v| v != NONE && v & Ref::CONST_BIT != 0);
-        // A constant can fill two slots.
-        rows.sort_stable();
-        rows.dedup();
-        for k in rows.into_iter().map(|v| v & !Ref::CONST_BIT) {
-            if k as usize >= b.consts.len() {
-                errs.push(VerifyError {
-                    invariant: 12,
-                    inst: u32_of(i),
-                    what: format!("constant {k} has no row"),
-                });
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{
-        BodyKind, Callee, CaptureMode, ChoiceKind, Coercion, NONE, Providers, Tag, TirBuilder,
-        VerifyCx, verify, verify_in,
-    };
-    use hd_base::{DefId, LocalId, NodeIdx, SubId, Symbol};
-    use hd_types::{Ty, TyList};
-
-    fn sample() -> super::Body {
-        let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
-        let n = NodeIdx::from_raw(1);
-        let blk = b.open_block();
-        let x = b.local(Ty::I32, Symbol::from_raw(0), super::local_flags::PARAM, n);
-        let one = b.const_value(Ty::I32, 3);
-        let g = b.get(x, crate::ir::ReadMode::Copy, Ty::I32, n);
-        let sum = b.prim(0, &[g, one], Ty::I32, n);
-        let callee = Callee::Item {
-            def: DefId::from_raw(9),
-            targs: TyList::EMPTY,
-        };
-        let c = b.call(&callee, &[sum], Providers::None, Ty::I32, n);
-        let w = b.coerce(Coercion::WrapSome, super::NONE, c, Ty::I32, n);
-        let cl = b.open_sub(&[]);
-        let inner = b.open_block();
-        b.capture(cl, x);
-        let ig = b.get(x, crate::ir::ReadMode::Copy, Ty::I32, n);
-        let ib = b.close_block(inner, Some(ig), Ty::I32, n);
-        b.close_sub(cl, ib, Ty::I32, n);
-        let lp = b.open_loop();
-        let lb = b.open_block();
-        b.emit(Tag::Break, lp.raw(), super::NONE, Ty::NEVER, n);
-        let lbody = b.close_block(lb, None, Ty::VOID, n);
-        b.close_loop(lp, lbody, Ty::VOID, n);
-        b.emit(Tag::Return, w.0, super::NONE, Ty::NEVER, n);
-        let root = b.close_block(blk, None, Ty::NEVER, n);
-        b.finish(root, &[CaptureMode::Copy]).expect("verifies")
-    }
-
-    #[test]
-    fn verifier_rejects_use_before_def_and_double_ownership() {
-        let mut b = sample();
-        assert!(verify(&b).is_empty());
-        let ret = b.tags.iter().position(|t| *t == Tag::Return).expect("ret");
-        b.data[0] = [super::place::BARE_LOCAL, u32::try_from(ret).expect("i")];
-        b.tags[0] = Tag::Store;
-        assert!(verify(&b).iter().any(|e| e.invariant == 1));
-        let mut b = sample();
-        let root = b.sub_root[0] as usize;
-        let rec = b.data[root][0] as usize;
-        let first = b.extra[rec + 1];
-        b.extra[rec + 2] = first;
-        assert!(verify(&b).iter().any(|e| e.invariant == 2));
-    }
-
-    fn invariants(b: &super::Body) -> Vec<u8> {
-        verify(b).iter().map(|e| e.invariant).collect()
-    }
-
-    #[test]
-    fn verifier_rejects_body_local_types() {
-        let local = 1 << 31;
-        let mut b = sample();
-        b.ty[0] = Ty(local);
-        assert_eq!(invariants(&b), [3]);
-        let mut b = sample();
-        b.local_ty[0] = Ty(local);
-        assert_eq!(invariants(&b), [3]);
-        let mut b = sample();
-        b.consts[0].0 = Ty(local);
-        assert_eq!(invariants(&b), [3]);
-        // The type arguments of a callee record.
-        let mut b = sample();
-        let call = b.tags.iter().position(|t| *t == Tag::Call).expect("call");
-        let at = b.data[call][0] as usize;
-        b.extra[at + 3] = local;
-        assert_eq!(invariants(&b), [3]);
-    }
-
-    /// The checker's facts for the context checks: enum type 77 has three
-    /// variants, builtin impl 3 answers trait 50, item 70's row has one key, and item 71's row has two.
-    struct Facts;
-
-    impl VerifyCx for Facts {
-        fn variant_count(&self, ty: Ty) -> Option<u32> {
-            (ty == Ty(77)).then_some(3)
-        }
-        fn builtin_trait(&self, index: u32) -> Option<DefId> {
-            (index == 3).then_some(DefId::from_raw(50))
-        }
-
-        fn row_keys(&self, callee: &Callee) -> Option<u32> {
-            match callee {
-                Callee::Item { def, .. } if *def == DefId::from_raw(70) => Some(1),
-                Callee::Item { def, .. } if *def == DefId::from_raw(71) => Some(2),
-                _ => None,
-            }
-        }
-    }
-
-    /// `sample()` with one more instruction, `tag` over `a` and the record
-    /// of `w`, and what [`verify_in`] finds beyond [`verify`].
-    fn context_findings(tag: Tag, a: u32, w: Option<&[u32]>) -> Vec<u8> {
-        let mut b = sample();
-        let at = |b: &mut super::Body, words: &[u32]| {
-            let r = u32::try_from(b.extra.len()).expect("extra");
-            b.extra.push(u32::try_from(words.len()).expect("len"));
-            b.extra.extend_from_slice(words);
-            r
-        };
-        let a = if tag == Tag::Call {
-            at(&mut b, &[a])
-        } else {
-            a
-        };
-        let w = w.map_or(NONE, |w| at(&mut b, w));
-        b.tags.push(tag);
-        b.data.push([a, w]);
-        b.ty.push(Ty::VOID);
-        b.syn.push(NodeIdx::from_raw(1));
-        let base = invariants(&b);
-        let mut out: Vec<u8> = verify_in(&b, &Facts).iter().map(|e| e.invariant).collect();
-        for x in base {
-            if let Some(k) = out.iter().position(|y| *y == x) {
-                out.remove(k);
-            }
-        }
-        out
-    }
-
-    #[test]
-    fn verifier_checks_the_invariants_that_need_the_checker() {
-        let k = |t: u32| t | super::Ref::CONST_BIT;
-        // 9: no host call in TIR, and only known intrinsics.
-        assert_eq!(context_findings(Tag::Intrinsic, 9999, Some(&[])), [9]);
-        assert!(context_findings(Tag::Intrinsic, 0, Some(&[])).is_empty());
-        // 11: a tag switch without a default covers every variant; the
-        // sample's constant 0 stands in for a value of enum type 77.
-        let tag_switch = |cases: &[u32], default: u32| {
-            let mut b = sample();
-            b.consts[0].0 = Ty(77);
-            let mut w: Vec<u32> = cases.iter().flat_map(|c| [*c, NONE]).collect();
-            w.push(default);
-            let r = u32::try_from(b.extra.len()).expect("extra");
-            b.extra.push(u32::try_from(w.len()).expect("len"));
-            b.extra.extend_from_slice(&w);
-            b.tags.push(Tag::SwitchTag);
-            b.data.push([k(0), r]);
-            b.ty.push(Ty::NEVER);
-            b.syn.push(NodeIdx::from_raw(1));
-            verify_in(&b, &Facts)
-                .iter()
-                .filter(|e| e.invariant == 11)
-                .count()
-        };
-        assert_eq!(tag_switch(&[0, 1], NONE), 1);
-        assert_eq!(tag_switch(&[0, 1, 2], NONE), 0);
-        assert_eq!(tag_switch(&[0], 5), 0);
-        assert_eq!(
-            context_findings(Tag::SwitchInt, k(0), Some(&[k(0), 5, NONE])),
-            [11]
-        );
-        // 13: a builtin choice names an impl of the callee's trait.
-        let builtin = |trait_: u32, v: u32| {
-            let c = Callee::TraitMethod {
-                trait_: DefId::from_raw(trait_),
-                method: DefId::from_raw(61),
-                self_ty: Ty::I32,
-                targs: TyList::EMPTY,
-                choice: (ChoiceKind::Builtin, v),
-            };
-            let mut b = sample();
-            let words = c.words();
-            let ra = u32::try_from(b.extra.len()).expect("extra");
-            b.extra.push(u32::try_from(words.len()).expect("len"));
-            b.extra.extend_from_slice(&words);
-            let rw = u32::try_from(b.extra.len()).expect("extra");
-            b.extra.extend_from_slice(&[3, 0, 0, 0]);
-            b.tags.push(Tag::Call);
-            b.data.push([ra, rw]);
-            b.ty.push(Ty::VOID);
-            b.syn.push(NodeIdx::from_raw(1));
-            verify_in(&b, &Facts)
-                .iter()
-                .filter(|e| e.invariant == 13)
-                .count()
-        };
-        assert_eq!(builtin(50, 4), 0);
-        assert_eq!(builtin(51, 4), 1);
-        assert_eq!(builtin(51, 0), 0, "no impl named");
-    }
-
-    #[test]
-    fn verifier_checks_provider_pairs_against_the_row() {
-        // 8: projected pairs cover at most the row; lengths count words.
-        let call = |mut prov: [u32; 3], item| {
-            let c = Callee::Item {
-                def: DefId::from_raw(item),
-                targs: TyList::EMPTY,
-            };
-            let mut b = sample();
-            let words = c.words();
-            let ra = u32::try_from(b.extra.len()).expect("extra");
-            b.extra.push(u32::try_from(words.len()).expect("len"));
-            b.extra.extend_from_slice(&words);
-            if prov[0] == 1 {
-                prov[1] = u32::try_from(b.extra.len()).expect("extra");
-                b.extra.extend([
-                    Ty::I32.0,
-                    super::Ref::CONST_BIT,
-                    Ty::STRING.0,
-                    super::Ref::CONST_BIT,
-                ]);
-            }
-            let rw = u32::try_from(b.extra.len()).expect("extra");
-            b.extra.push(3);
-            b.extra.extend_from_slice(&prov);
-            b.tags.push(Tag::Call);
-            b.data.push([ra, rw]);
-            b.ty.push(Ty::VOID);
-            b.syn.push(NodeIdx::from_raw(1));
-            verify_in(&b, &Facts)
-                .iter()
-                .filter(|e| e.invariant == 8)
-                .count()
-        };
-        assert_eq!(call([1, 0, 4], 70), 1);
-        assert_eq!(call([1, 0, 2], 70), 0);
-        assert_eq!(call([1, 0, 2], 71), 0); // The other key uses exact lookup.
-        assert_eq!(call([1, 0, 0], 70), 0); // Identity-only keys need no explicit pair.
-        assert!(call([1, 0, 1], 70) > 0);
-        assert_eq!(call([3, 0, 0], 70), 1);
-        assert_eq!(call([0, 0, 0], 70), 0);
-    }
-
-    /// A body of `Vector` instructions: a valid `splat`, `lane` and
-    /// constant vector, then each operand list in `bad`.
-    fn vectors(bad: &[(u32, &[u32])]) -> super::Body {
-        use super::VecOp;
-        let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
-        let n = NodeIdx::from_raw(1);
-        let blk = b.open_block();
-        let x = b.local(Ty::I32, Symbol::from_raw(0), super::local_flags::PARAM, n);
-        let one = b.const_value(Ty::I32, 1);
-        let g = b.get(x, crate::ir::ReadMode::Copy, Ty::I32, n);
-        let rec = b.refs_record(&[g]);
-        let v = b.emit(Tag::Vector, VecOp::Splat as u32, rec, Ty::I32, n);
-        let rec = b.refs_record(&[v, one]);
-        b.emit(Tag::Vector, VecOp::Lane as u32, rec, Ty::I32, n);
-        let rec = b.refs_record(&[one, one]);
-        b.emit(Tag::Vector, VecOp::Const as u32, rec, Ty::I32, n);
-        for &(op, ops) in bad {
-            let ops: Vec<super::Ref> = ops.iter().map(|&k| if k == 0 { one } else { g }).collect();
-            let rec = b.refs_record(&ops);
-            b.emit(Tag::Vector, op, rec, Ty::I32, n);
-        }
-        let root = b.close_block(blk, None, Ty::VOID, n);
-        b.finish_tolerating(root, &[], &[9])
-            .expect("only invariant 9 broken")
-    }
-
-    #[test]
-    fn vector_operations_verify_their_operation_and_operands() {
-        use super::VecOp;
-        let good = vectors(&[]);
-        assert_eq!(invariants(&good), [] as [u8; 0]);
-        // A `lane` of one operand, an operation word past the table, and a
-        // constant vector with a lane that is no constant: `[1]` is the
-        // parameter's read, `[0]` the constant.
-        let bad = vectors(&[
-            (VecOp::Lane as u32, &[1]),
-            (99, &[1]),
-            (VecOp::Const as u32, &[0, 1]),
-        ]);
-        assert_eq!(invariants(&bad), [9, 9, 9]);
-        for op in 0..30 {
-            let v = VecOp::from_u32(op).expect("in the table");
-            assert_eq!(v as u32, op);
-            let keyed = !matches!(v, VecOp::Piece | VecOp::Join);
-            assert_eq!(VecOp::from_key(v.key()), keyed.then_some(v));
-        }
-        assert_eq!(VecOp::from_u32(30), None);
-    }
-
-    #[test]
-    fn verifier_rejects_a_constant_without_a_row() {
-        let mut b = sample();
-        b.consts.clear();
-        assert_eq!(invariants(&b), [12]);
-    }
-
-    #[test]
-    fn cleanup_suites_cost_their_own_instructions() {
-        for n in [100, 1000] {
-            let mut t = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
-            let root = t.open_block();
-            for _ in 0..n {
-                let suite = t.open_block();
-                t.emit(Tag::Return, NONE, NONE, Ty::NEVER, NodeIdx::NONE);
-                let suite = t.close_block(suite, None, Ty::NEVER, NodeIdx::NONE);
-                t.defer(suite, NodeIdx::NONE);
-            }
-            t.close_block(root, None, Ty::VOID, NodeIdx::NONE);
-            let b = t.body();
-            let mut suites = super::CleanupSuites::default();
-            for i in (0..b.len()).filter(|&i| b.tags[i] == Tag::Defer) {
-                let suite = b.data[i][0];
-                assert_eq!(suites.violations(b, suite), [suite - 1]);
-            }
-            // The block and its `Return`, whatever the body's length.
-            assert_eq!(suites.steps, 2 * n);
-        }
-    }
-
-    #[test]
-    fn verifier_rejects_leaving_a_cleanup_suite() {
-        let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
-        let n = NodeIdx::from_raw(1);
-        let zero = b.const_value(Ty::I32, 0);
-        let blk = b.open_block();
-        let outer = b.open_loop();
-        let ob = b.open_block();
-        let sm = b.open_scope();
-        let sb = b.open_block();
-        let su = b.open_block();
-        let inner = b.open_loop();
-        let ib = b.open_block();
-        b.emit(Tag::Break, inner.raw(), super::NONE, Ty::NEVER, n);
-        let ibody = b.close_block(ib, None, Ty::VOID, n);
-        b.close_loop(inner, ibody, Ty::VOID, n);
-        let out = b.emit(Tag::Break, outer.raw(), super::NONE, Ty::NEVER, n);
-        let cl = b.open_sub(&[]);
-        let cb = b.open_block();
-        b.emit(Tag::Return, zero.0, super::NONE, Ty::NEVER, n);
-        let croot = b.close_block(cb, None, Ty::NEVER, n);
-        b.close_sub(cl, croot, Ty::I32, n);
-        let ret = b.emit(Tag::Return, zero.0, super::NONE, Ty::NEVER, n);
-        let suite = b.close_block(su, None, Ty::VOID, n);
-        b.defer(suite, n);
-        let sbody = b.close_block(sb, None, Ty::VOID, n);
-        b.close_scope(sm, sbody, Ty::VOID, n);
-        let obody = b.close_block(ob, None, Ty::VOID, n);
-        b.close_loop(outer, obody, Ty::VOID, n);
-        let root = b.close_block(blk, None, Ty::VOID, n);
-        let errs = b.finish(root, &[]).expect_err("leaves the suite");
-        let six: Vec<u32> = errs
-            .iter()
-            .filter(|e| e.invariant == 6)
-            .map(|e| e.inst)
-            .collect();
-        assert_eq!(six, [out.0, ret.0], "{errs:?}");
-        assert_eq!(errs.len(), 2, "{errs:?}");
-    }
+    use super::{BodyKind, TirBuilder};
+    use hd_base::{DefId, LocalId};
+    use hd_types::Ty;
 
     /// Places of every root and projection kind, from the design's
-    /// examples (`docs/compiler/tir-v2.md`, "Places").
-    fn places() -> Vec<super::Place> {
-        [
-            "[$3]",
-            "[*$0 .0]",
-            "[$1 .2 .0]",
-            "[*$0 .2 .3]",
-            "[*%3 .0]",
-            "[*$4 .1]",
-            "[$0 as .1 .0]",
-            "[@7:9 .1]",
-            "[%c2 * .1]",
-            "[**$2 .0 * .1]",
-        ]
-        .iter()
-        .map(|t| t.parse().expect(t))
-        .collect()
+    /// examples (`docs/compiler/tir-v2.md`, "Places"), each with its record's
+    /// words, or none for a bare local.
+    #[test]
+    fn a_place_reads_back_from_its_record() {
+        use super::{Place, PlaceRoot, Proj, Ref, place};
+        use Proj::{Deref, Field, Variant};
+        let local = |l| PlaceRoot::Local(LocalId::from_raw(l));
+        let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
+        for (root, proj, words) in [
+            (local(3), vec![], None),
+            (
+                local(0),
+                vec![Deref, Field(0)],
+                Some(vec![4, 0, 0, 1 << 30, 0]),
+            ),
+            (
+                local(1),
+                vec![Field(2), Field(0)],
+                Some(vec![4, 0, 1, 2, 0]),
+            ),
+            (
+                local(0),
+                vec![Variant(1), Field(0)],
+                Some(vec![4, 0, 0, 3 << 30 | 1, 0]),
+            ),
+            (
+                PlaceRoot::Global(DefId::from_raw(7), Ty(9)),
+                vec![Field(1)],
+                Some(vec![4, 1, 7, 9, 1]),
+            ),
+            (
+                PlaceRoot::Value(Ref(3)),
+                vec![Deref],
+                Some(vec![3, 2, 3, 1 << 30]),
+            ),
+            (
+                PlaceRoot::Value(Ref::konst(2)),
+                vec![Deref, Field(1)],
+                Some(vec![4, 2, 1 << 31 | 2, 1 << 30, 1]),
+            ),
+            (PlaceRoot::Ptr(Ref(3)), vec![], Some(vec![2, 4, 3])),
+        ] {
+            let p = Place { root, proj };
+            let word = b.place(&p);
+            let body = b.body_mut();
+            assert_eq!(body.decode_place(word).as_ref(), Some(&p));
+            match words {
+                Some(words) => assert_eq!(body.extra[word as usize..], words, "{p:?}"),
+                None => assert_eq!(word, place::BARE_LOCAL | 3),
+            }
+        }
     }
 
+    /// Leading dereferences print before the root, later ones after.
     #[test]
-    fn places_round_trip_through_words_and_text() {
-        use super::{Place, PlaceRoot, Proj, place};
-        let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
-        for p in places() {
-            let word = b.place(&p);
-            assert_eq!(b.body_mut().decode_place(word).as_ref(), Some(&p), "{p}");
-            assert_eq!(p.to_string().parse::<Place>().as_ref(), Ok(&p));
-            let bare = matches!(p.root, PlaceRoot::Local(_)) && p.proj.is_empty();
-            assert_eq!(word & place::BARE_LOCAL != 0, bare, "{p}");
-        }
-        // `self.x` through `self: &mut Point`: `[4, 0, 0, 1<<30, 0]`.
-        let p: Place = "[*$0 .0]".parse().expect("place");
-        let word = b.place(&p);
-        let body = b.body_mut();
-        assert_eq!(body.extra[word as usize..], [4, 0, 0, 1 << 30, 0]);
-        assert_eq!(p.proj, [Proj::Deref, Proj::Field(0)]);
-        // Leading dereferences print before the root, later ones after.
-        let p: Place = "[**$2 .0 * .1]".parse().expect("place");
-        assert_eq!(p.proj[..3], [Proj::Deref, Proj::Deref, Proj::Field(0)]);
-        assert_eq!(p.to_string(), "[**$2 .0 * .1]");
-        assert!(p.values().is_empty());
-        // A pointer's target: `[2, 4, %3]`.
-        let p: Place = "[ptr %3]".parse().expect("place");
-        let word = b.place(&p);
-        assert_eq!(b.body_mut().extra[word as usize..], [2, 4, 3]);
-        assert_eq!(
-            (p.to_string(), p.values(), p.writable()),
-            ("[ptr %3]".into(), vec![3], true)
-        );
-        for bad in [
-            "$0", "[]", "[$x]", "[$0 .]", "[$0 as]", "[$0 [5]]", "[#1]", "[ptr $0]",
-        ] {
-            assert!(bad.parse::<Place>().is_err(), "{bad}");
-        }
+    fn a_place_prints_its_steps() {
+        use super::{Place, PlaceRoot, Proj};
+        let shown = |root, proj| Place { root, proj }.to_string();
+        let steps = vec![Proj::Deref, Proj::Field(0), Proj::Deref, Proj::Variant(1)];
+        let local = PlaceRoot::Local(LocalId::from_raw(2));
+        assert_eq!(shown(local, steps), "[*$2 .0 * as .1]");
+        assert_eq!(shown(PlaceRoot::Ptr(super::Ref(3)), vec![]), "[ptr %3]");
     }
 
     #[test]
@@ -3333,284 +1350,5 @@ mod tests {
             body.extra.extend(&rec);
             assert_eq!(body.decode_place(at), None, "record {k}");
         }
-    }
-
-    #[test]
-    fn places_are_writable_through_locals_globals_and_dereferences() {
-        let writable: Vec<bool> = places().iter().map(super::Place::writable).collect();
-        assert_eq!(
-            writable,
-            [true, true, true, true, true, true, true, true, true, true]
-        );
-        let value: super::Place = "[%3 .0]".parse().expect("place");
-        assert!(!value.writable());
-    }
-
-    #[test]
-    fn verifier_rejects_ill_formed_places() {
-        let place_errors = |b: &super::Body, user: u32, text: &str| -> Vec<u8> {
-            let p: super::Place = text.parse().expect("place");
-            let mut b = b.clone();
-            let word = match p.words() {
-                None => {
-                    let super::PlaceRoot::Local(l) = p.root else {
-                        return vec![];
-                    };
-                    l.raw() | super::place::BARE_LOCAL
-                }
-                Some(words) => {
-                    let at = u32::try_from(b.extra.len()).expect("extra");
-                    b.extra.push(u32::try_from(words.len()).expect("len"));
-                    b.extra.extend(words);
-                    at
-                }
-            };
-            super::place_errors(&b, user, word)
-                .iter()
-                .map(|e| e.invariant)
-                .collect()
-        };
-        let b = sample();
-        // The sample has one local and four instructions before its call.
-        assert!(place_errors(&b, 4, "[*$0 .1]").is_empty());
-        assert!(place_errors(&b, 4, "[*%3 .1]").is_empty());
-        assert_eq!(place_errors(&b, 4, "[$1]"), [20], "no such local");
-        assert_eq!(place_errors(&b, 4, "[*$7 .0]"), [20], "no such local");
-        assert_eq!(
-            place_errors(&b, 3, "[*%3 .0]"),
-            [20],
-            "root not yet defined"
-        );
-        assert_eq!(b.tags[0], Tag::Read);
-        assert!(place_errors(&b, 0, "[ptr %c0]").is_empty());
-        assert_eq!(
-            place_errors(&b, 0, "[ptr %c0 .0]"),
-            [20],
-            "a pointer's whole target"
-        );
-        assert_eq!(
-            place_errors(&b, 2, "[ptr %c0]"),
-            [20],
-            "only a read or a store"
-        );
-        assert_eq!(
-            super::place_errors(&b, 4, 9999)
-                .iter()
-                .map(|e| e.invariant)
-                .collect::<Vec<_>>(),
-            [20],
-            "malformed"
-        );
-    }
-
-    /// Stage 1's forms (`docs/compiler/tir-v2.md`): `Point.shift`'s
-    /// `self.x += dx`, whose read and store share one place record, then
-    /// `p = 1; r := &mut p; *r = 5`. Types 40 to 42 stand in for `Point`,
-    /// `&mut Point` and `&mut i32`.
-    fn place_sample() -> super::Body {
-        use super::{Place, PlaceRoot, PrimOp, Proj, ReadMode, local_flags::PARAM};
-        let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
-        let n = NodeIdx::from_raw(1);
-        let blk = b.open_block();
-        let _this = b.local(Ty(41), Symbol::from_raw(0), PARAM, n);
-        let dx = b.local(Ty::I32, Symbol::from_raw(1), PARAM, n);
-        let p = b.local(Ty::I32, Symbol::from_raw(2), 0, n);
-        let r = b.local(Ty(42), Symbol::from_raw(3), 0, n);
-        let x = b.place(&"[*$0 .0]".parse().expect("place"));
-        let read = b.emit(Tag::Read, x, ReadMode::Use as u32, Ty::I32, n);
-        let d = b.get(dx, crate::ir::ReadMode::Copy, Ty::I32, n);
-        let sum = b.prim(PrimOp::Add as u32, &[read, d], Ty::I32, n);
-        b.emit(Tag::Store, x, sum.0, Ty::VOID, n);
-        let one = b.const_value(Ty::I32, 1);
-        let at_p = b.place(&Place::local(p));
-        b.emit(Tag::Store, at_p, one.0, Ty::VOID, n);
-        let rf = b.emit(Tag::Ref, at_p, 1, Ty(42), n);
-        let at_r = b.place(&Place::local(r));
-        b.emit(Tag::Store, at_r, rf.0, Ty::VOID, n);
-        let rv = b.get(r, crate::ir::ReadMode::Copy, Ty(42), n);
-        let five = b.const_value(Ty::I32, 5);
-        let through = b.place(&Place {
-            root: PlaceRoot::Value(rv),
-            proj: vec![Proj::Deref],
-        });
-        b.emit(Tag::Store, through, five.0, Ty::VOID, n);
-        let root = b.close_block(blk, None, Ty::VOID, n);
-        b.finish(root, &[]).expect("verifies")
-    }
-
-    /// A top-level binding is read with `Read [@g]`: a place record with a
-    /// global root and its type.
-    #[test]
-    fn global_reads_are_reads_of_a_global_root() {
-        let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
-        let n = NodeIdx::from_raw(1);
-        let blk = b.open_block();
-        let g = b.read_global(DefId::from_raw(9), crate::ir::ReadMode::Copy, Ty::I32, n);
-        let root = b.close_block(blk, Some(g), Ty::I32, n);
-        let body = b.finish(root, &[]).expect("verifies");
-        assert_eq!(body.global_read(0), Some(DefId::from_raw(9)));
-        assert_eq!(
-            body.decode_place(body.data[0][0])
-                .expect("place")
-                .to_string(),
-            format!("[@9:{}]", Ty::I32.0)
-        );
-    }
-
-    #[test]
-    fn place_tags_verify_and_name_their_values() {
-        let b = place_sample();
-        let shown: Vec<String> = (0..b.len())
-            .filter(|&i| matches!(b.tags[i], Tag::Read | Tag::Store | Tag::Ref))
-            .map(|i| {
-                let [a, w] = b.data[i];
-                let p = b.decode_place(a).expect("place");
-                format!(
-                    "{} {p} {:?}",
-                    b.tags[i].name(),
-                    super::slot_words(&b, i, |s| matches!(s, super::Word::Value(_)))
-                ) + &if b.tags[i] == Tag::Store {
-                    String::new()
-                } else {
-                    format!(" {w}")
-                }
-            })
-            .collect();
-        let c = |k: u32| super::Ref::konst(k).0;
-        assert_eq!(
-            shown,
-            [
-                "Read [*$0 .0] [] 0".to_owned(),
-                "Read [$1] [] 1".to_owned(),
-                "Store [*$0 .0] [2]".to_owned(),
-                format!("Store [$2] [{}]", c(0)),
-                "Ref [$2] [] 1".to_owned(),
-                "Store [$3] [5]".to_owned(),
-                "Read [$3] [] 1".to_owned(),
-                format!("Store [*%7] [7, {}]", c(1)),
-            ]
-        );
-        assert_eq!(b.global_read(1), None);
-        // The read and the store of `self.x` share one record.
-        let x = |t: Tag| b.tags.iter().position(|x| *x == t).map(|i| b.data[i][0]);
-        assert_eq!(x(Tag::Read), x(Tag::Store));
-    }
-
-    #[test]
-    fn verifier_checks_stores_and_mutable_references_reach_writable_places() {
-        use super::{Place, PlaceRoot, Proj};
-        // `sample()` plus one instruction over `place`.
-        let with = |tag: Tag, place: &Place, w: u32| {
-            let mut b = sample();
-            let words = place.words().expect("a record");
-            let at = u32::try_from(b.extra.len()).expect("extra");
-            b.extra.push(u32::try_from(words.len()).expect("len"));
-            b.extra.extend(words);
-            b.tags.push(tag);
-            b.data.push([at, w]);
-            b.ty.push(Ty::VOID);
-            b.syn.push(NodeIdx::from_raw(1));
-            invariants(&b)
-        };
-        let k = super::Ref::konst(0);
-        let value = |proj: Vec<Proj>| Place {
-            root: PlaceRoot::Value(super::Ref(3)),
-            proj,
-        };
-        assert_eq!(with(Tag::Store, &value(vec![Proj::Field(0)]), k.0), [21]);
-        assert_eq!(with(Tag::Ref, &value(vec![Proj::Field(0)]), 1), [21]);
-        assert!(with(Tag::Ref, &value(vec![Proj::Field(0)]), 0).is_empty());
-        assert!(with(Tag::Store, &value(vec![Proj::Deref, Proj::Field(0)]), k.0).is_empty());
-        let local = "[$0 .1]".parse().expect("place");
-        assert!(with(Tag::Store, &local, k.0).is_empty());
-        // A stored value against a bare local's type.
-        let mut b = sample();
-        b.tags.push(Tag::Store);
-        b.data.push([super::place::BARE_LOCAL, k.0]);
-        b.ty.push(Ty::VOID);
-        b.syn.push(NodeIdx::from_raw(1));
-        b.consts[0].0 = Ty::BOOL;
-        assert!(invariants(&b).contains(&4));
-    }
-
-    /// A body as the ownership passes leave it, built by `f` inside one
-    /// root block of a body with a parameter `$0` and a local `$1`, both
-    /// `i32`; invariant 22 is tolerated, since it holds only before the
-    /// passes.
-    fn owned_body(f: impl FnOnce(&mut TirBuilder, NodeIdx)) -> super::Body {
-        use super::local_flags::PARAM;
-        let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
-        let n = NodeIdx::from_raw(1);
-        let blk = b.open_block();
-        let _x = b.local(Ty::I32, Symbol::from_raw(0), PARAM, n);
-        let _y = b.local(Ty::I32, Symbol::from_raw(1), 0, n);
-        f(&mut b, n);
-        let root = b.close_block(blk, None, Ty::VOID, n);
-        b.finish_tolerating(root, &[], &[22])
-            .expect("structurally valid")
-    }
-
-    fn read(b: &mut TirBuilder, place: &str, mode: super::ReadMode, n: NodeIdx) -> super::Ref {
-        let word = b.place(&place.parse().expect("place"));
-        b.emit(Tag::Read, word, mode as u32, Ty::I32, n)
-    }
-
-    fn statement(b: &mut TirBuilder, tag: Tag, place: &str, n: NodeIdx) {
-        let word = b.place(&place.parse().expect("place"));
-        b.emit(tag, word, NONE, Ty::VOID, n);
-    }
-
-    fn findings(errs: &[super::VerifyError]) -> Vec<(u8, u32)> {
-        errs.iter().map(|e| (e.invariant, e.inst)).collect()
-    }
-
-    /// Invariant 22: the checker's TIR has no ownership: a read has the
-    /// checker's mark, and there is no ownership statement, exit
-    /// set, cancel block or region row.
-    #[test]
-    fn checker_output_has_no_ownership() {
-        use super::{ReadMode, verify};
-        let body = owned_body(|b, n| {
-            read(b, "[$0]", ReadMode::Copy, n);
-            statement(b, Tag::Drop, "[$0]", n);
-            read(b, "[$1]", ReadMode::Use, n);
-        });
-        assert_eq!(findings(&verify(&body)), [(22, 1)]);
-        let mut rows = owned_body(|_, _| {});
-        assert!(verify(&rows).is_empty());
-        rows.exit_drops
-            .push((SubId::from_raw(0), LocalId::from_raw(1)));
-        assert_eq!(findings(&verify(&rows)), [(22, NONE)]);
-        rows.exit_drops.clear();
-        rows.cancel.push((0, 0));
-        assert_eq!(findings(&verify(&rows)), [(22, NONE)]);
-    }
-
-    /// The new statements and columns print and parse back.
-    #[test]
-    fn ownership_statements_and_columns_round_trip() {
-        use super::ReadMode;
-        let mut body = owned_body(|b, n| {
-            read(b, "[$0]", ReadMode::Borrow, n);
-            statement(b, Tag::Drop, "[$0]", n);
-        });
-        body.exit_drops
-            .push((SubId::from_raw(0), LocalId::from_raw(1)));
-        body.storage.push((
-            SubId::from_raw(0),
-            LocalId::from_raw(0),
-            super::Storage::Slot,
-        ));
-        body.storage.push((
-            SubId::from_raw(0),
-            LocalId::from_raw(1),
-            super::Storage::Cell,
-        ));
-        body.storage.push((
-            SubId::from_raw(1),
-            LocalId::from_raw(0),
-            super::Storage::Static,
-        ));
-        body.cancel.push((2, 0));
     }
 }

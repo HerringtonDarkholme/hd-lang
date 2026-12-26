@@ -65,8 +65,8 @@ A stage case is a plain hd file at `tests/cases/<topic>/<name>.hd` in
 its stage crate. Generated output lives separately at
 `tests/baselines/<topic>/<name>.<view>`. `hd_testkit::stages` discovers
 cases recursively; adding a file needs no registration. Syntax cases live
-in `hd_syntax`, checker cases in `hd_check`, WAT cases in
-`hd_wasm`, and layout/count cases in `hd_driver`.
+in `hd_syntax`, WAT cases in `hd_wasm`, and checker, layout and count
+cases in `hd_driver`.
 
 Header comments select the dumps and build:
 
@@ -155,8 +155,8 @@ it **never rewrites source cases**. There is no local/reference split or
 accept-copy step. For example:
 
 ```sh
-HD_BLESS=1 cargo test -p hd_check --test stages
-cargo test -p hd_check --test stages
+HD_BLESS=1 cargo test -p hd_driver --test stages
+cargo test -p hd_driver --test stages
 cargo test -p hd_syntax --test all stages::
 ```
 

@@ -66,14 +66,18 @@ impl HostAbi {
     /// cost: one copy of the job in and of the text out, and the
     /// generator's work.
     fn text(&mut self, job: Vec<u8>) -> Result<String, String> {
-        let text = answer(&mut *self.0, job)?;
+        let text = answer(&mut *self.0, job, &mut |_| Vec::new())?;
         String::from_utf8(text).map_err(|e| format!("the `host_abi` stage: {e}"))
     }
 }
 
 /// What `running` gives in column 1 for `job`, or its reason in column 2.
-pub(crate) fn answer(running: &mut dyn Front, job: Vec<u8>) -> Result<Vec<u8>, String> {
-    let given = running.run(job, Given::Unit(Box::default()), &mut |_| Vec::new())?;
+pub(crate) fn answer(
+    running: &mut dyn Front,
+    job: Vec<u8>,
+    serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
+) -> Result<Vec<u8>, String> {
+    let given = running.run(job, Given::Unit(Box::default()), serve)?;
     let Given::Unit(columns) = given else {
         unreachable!("ruled out: a job's columns stay the kind it was given");
     };

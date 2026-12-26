@@ -2,7 +2,7 @@
 //! Unit sets use the same integer trie as methods and impl directories.
 use hd_base::UnitId;
 use hd_project::ModuleGraph;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 #[derive(Clone, Default)]
 pub struct UnitSet(pub(super) hd_types::context_map::Map<()>);
@@ -121,9 +121,7 @@ pub(crate) struct Metadata {
     pub(crate) missing: bool,
     pub(crate) providers: bool,
     pub(crate) reach: UnitSet,
-    pub(crate) owner_heads: hd_types::context_map::Map<hd_types::context_map::Map<()>>,
     pub(crate) universe: UnitSet,
-    pub(crate) universe_data: Arc<hd_types::lookup::UniverseImpls>,
 }
 
 impl Metadata {
@@ -132,9 +130,7 @@ impl Metadata {
             missing: self.missing || other.missing,
             providers: self.providers || other.providers,
             reach: self.reach.union(&other.reach),
-            owner_heads: self.owner_heads.nested_union(&other.owner_heads),
             universe: self.universe.union(&other.universe),
-            universe_data: Arc::new(self.universe_data.union(&other.universe_data)),
         }
     }
 }
@@ -199,31 +195,6 @@ impl hd_iface::iface::InterfaceContext for View<'_, '_> {
         let unit = self.run.table.unit_of_module(module)?.raw();
         (self.units.contains(unit) || self.metadata.reach.contains(unit)).then_some(())?;
         self.run.iface.get(unit as usize)?.get()?.as_deref()
-    }
-}
-
-impl hd_types::lookup::UnitContext for View<'_, '_> {
-    fn get(&self, unit: usize) -> Option<&hd_types::lookup::UnitImpls> {
-        let id = u32::try_from(unit).ok()?;
-        self.metadata.reach.contains(id).then_some(())?;
-        self.run.unit_impls(UnitId::from_raw(id))
-    }
-
-    fn units_at(
-        &self,
-        codes: [Option<u64>; 3],
-    ) -> Box<dyn Iterator<Item = (usize, &hd_types::lookup::UnitImpls)> + '_> {
-        let mut units = hd_types::context_map::Map::default();
-        for code in codes.into_iter().flatten() {
-            if let Some(found) = self.metadata.owner_heads.get(u128::from(code)) {
-                units = units.left_union(found);
-            }
-        }
-        Box::new(units.into_entries().filter_map(|(unit, ())| {
-            super::work::context_item_step();
-            let unit = u32::try_from(unit).ok()?;
-            Some((unit as usize, self.run.unit_impls(UnitId::from_raw(unit))?))
-        }))
     }
 }
 

@@ -33,7 +33,7 @@ raw buffers are [docs/compiler/ownership.md](../compiler/ownership.md),
 lowered TIR is [docs/compiler/tir-v2.md](../compiler/tir-v2.md#lowered-tir-what-a-backend-reads),
 `std.simd`'s lowering is [docs/compiler/lowering-catalog.md](../compiler/lowering-catalog.md#simdt-n-and-maskt-n),
 the lifetime solver is
-[crates/hd_check/DESIGN.md §15](../../crates/hd_check/DESIGN.md#15-lifetimes-one-region-solver),
+[docs/compiler/type-checking.md §15](../compiler/type-checking.md#15-lifetimes-one-region-solver),
 the enum layout decisions are [crates/hd_wasm/DESIGN.md §23.14](../../crates/hd_wasm/DESIGN.md#2314-inline-aggregate-layouts),
 release summaries are [crates/hd_opt/DESIGN.md §9](../../crates/hd_opt/DESIGN.md#9-release-summaries),
 the REPL and its journal are [docs/compiler/live-execution.md](../compiler/live-execution.md),

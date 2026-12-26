@@ -2,12 +2,12 @@
 //! cache sections, host declarations and ABIs, capabilities, verification,
 //! instantiation chains and label codecs.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use hd_base::{DefId, Hash128};
 use hd_cache::{EntryKind, MemoryStore};
 use hd_diag::{Code, DiagBuf};
-use hd_project::{MemorySources, ModuleTable, PackageIn, Scope, SourceSet};
+use hd_project::{MemorySources, SourceSet};
 use hd_sched::SerialOrder;
 
 #[cfg(feature = "host-artifacts")]
@@ -225,50 +225,28 @@ mod host_declaration_tests {
         files
     }
 
-    fn declarations(files: &[&MemorySources], packages: &[HostPackage]) -> DiagBuf {
-        let inputs: Vec<_> = files
-            .iter()
-            .map(|sources| PackageIn {
-                name: "sdk",
-                identity: "sdk",
-                sources: *sources,
-                scope: Scope::All,
-                requires: Vec::new(),
-                entries: Vec::new(),
-                dev_requires: Vec::new(),
-            })
-            .collect();
-        let table = ModuleTable::discover_all(&inputs);
-        let texts = texts_ready(
-            table
-                .sources
-                .iter()
-                .map(|(p, file)| {
-                    Arc::from(
-                        String::from_utf8_lossy(&files[usize::from(*p)].read(file).unwrap())
-                            .into_owned(),
-                    )
-                })
+    /// The errors of a program whose root package is `files[0]`, and whose
+    /// others are its dependencies.
+    fn declarations(files: &[&MemorySources], host_packages: &[HostPackage]) -> DiagBuf {
+        let store = hd_testkit::warm_std_store();
+        let host = hd_testkit::serial_host(files[0], &store);
+        let deps = files[1..].iter().zip(1..).map(|(sources, n)| Dependency {
+            name: format!("dep{n}"),
+            identity: format!("/sdk-{n}"),
+            sources: *sources,
+            requires: Vec::new(),
+            fetched: false,
+        });
+        let packages = Packages {
+            host_packages: host_packages.to_vec(),
+            host_declaration_sources: files.iter().map(|f| *f as &dyn SourceSet).collect(),
+            requires: (1..files.len())
+                .map(|n| (format!("dep{n}"), u16::try_from(n).expect("few packages")))
                 .collect(),
-        );
-        let parsed = (0..texts.len())
-            .map(|_| OnceLock::new())
-            .collect::<Vec<_>>();
-        let declaration_sources: Vec<&dyn SourceSet> = files
-            .iter()
-            .map(|sources| *sources as &dyn SourceSet)
-            .collect();
-        let mut diags = DiagBuf::default();
-        hd_check::host::check_host_declarations(
-            &table,
-            &texts,
-            &|m| texts[m].contains('@') && texts[m].contains("host"),
-            &parsed,
-            packages,
-            &declaration_sources,
-            &mut diags,
-        );
-        diags
+            deps: deps.collect(),
+            ..Packages::default()
+        };
+        build_packages(&host, "sdk", &packages, &Goal::Analyze).diags
     }
 
     #[test]
@@ -398,32 +376,26 @@ mod host_declaration_tests {
 
     #[test]
     fn a_package_named_std_is_not_the_compiler_owned_standard_library() {
-        hd_testkit::install_parser();
-        let files = sources(include_str!("programs/lib/marked_server.hd"));
-        let table = ModuleTable::discover_all(&[PackageIn {
-            name: "std",
-            identity: "/local/std",
-            sources: &files,
-            scope: Scope::All,
-            requires: Vec::new(),
-            entries: Vec::new(),
-            dev_requires: Vec::new(),
-        }]);
-        let texts = texts_ready(vec![Arc::from(include_str!(
-            "programs/lib/marked_server.hd"
-        ))]);
-        let mut diags = DiagBuf::default();
-        let declaration_sources: [&dyn SourceSet; 1] = [&files];
-        hd_check::host::check_host_declarations(
-            &table,
-            &texts,
-            &|_| true,
-            &[OnceLock::new()],
-            &[metadata(0, &[])],
-            &declaration_sources,
-            &mut diags,
-        );
-        assert_eq!(diags.code, [Code::InvalidManifest]);
+        let mut root = MemorySources::default();
+        root.insert("main.hd", "use dep.other.Server\n");
+        let mut files = MemorySources::default();
+        files.insert("src/lib.hd", include_str!("programs/lib/marked_server.hd"));
+        let store = hd_testkit::warm_std_store();
+        let host = hd_testkit::serial_host(&root, &store);
+        let packages = Packages {
+            host_packages: vec![metadata(1, &[])],
+            requires: vec![("other".to_owned(), 1)],
+            deps: vec![Dependency {
+                name: "std".to_owned(),
+                identity: "/local/std".to_owned(),
+                sources: &files,
+                requires: Vec::new(),
+                fetched: false,
+            }],
+            ..Packages::default()
+        };
+        let out = build_packages(&host, "app", &packages, &Goal::Analyze);
+        assert_eq!(out.diags.code, [Code::InvalidManifest], "{}", out.render());
     }
 
     #[test]
@@ -1060,28 +1032,16 @@ mod main_capability_tests {
 
 mod verification_tests {
     use super::verifies_tir;
-    use hd_base::DefId;
-    use hd_tir::ir::{BodyKind, TirBuilder};
 
     #[test]
-    fn checked_body_verification_rejects_corruption_in_debug_checked_and_ci() {
+    fn debug_checked_and_requested_builds_verify_checked_bodies() {
         assert!(!verifies_tir(false, false, false));
-        let mut ordinary = TirBuilder::new(DefId::NONE, BodyKind::Fn).with_verification(false);
-        let root = ordinary.reserve().as_ref();
-        assert_eq!(ordinary.finish(root, &[]).is_ok(), !cfg!(debug_assertions));
         for (debug, checked, requested) in [
             (true, false, false),
             (false, true, false),
             (false, false, true),
         ] {
-            // An unfilled reserved slot is malformed compiler IR. Exercise
-            // CI's request independently of the compiler's debug assertions.
-            let enabled = verifies_tir(debug, checked, requested);
-            let mut builder = TirBuilder::new(DefId::NONE, BodyKind::Fn).with_verification(enabled);
-            let root = builder.reserve().as_ref();
-            assert!(
-                matches!(builder.finish(root, &[]), Err(errors) if errors.iter().any(|error| error.invariant == 14))
-            );
+            assert!(verifies_tir(debug, checked, requested));
         }
     }
 }

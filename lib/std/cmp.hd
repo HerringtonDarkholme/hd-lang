@@ -524,7 +524,7 @@ impl Hash for RefIdentity:
         self.key.hash(state)
 
 # The identity of `target`'s place; the checker reads it from the
-# reference (crates/hd_check/src/refs.rs).
+# reference (selfhost/src/check).
 @intrinsic("ref_identity")
 fn identity_of[T](target: &T) -> RefIdentity:
     panic("intrinsic")

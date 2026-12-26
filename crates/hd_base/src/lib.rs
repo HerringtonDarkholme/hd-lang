@@ -252,7 +252,7 @@ pub fn hash128(bytes: &[u8]) -> Hash128 {
 }
 
 /// Per-body (or per-goal) work budget (`crates/hd_tir/DESIGN.md` §4.15,
-/// `crates/hd_check/DESIGN.md` (trait solver) §7.4). Fuel counts steps, never time.
+/// `docs/compiler/type-checking.md` (trait solver) §7.4). Fuel counts steps, never time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Fuel {
     left: u64,
@@ -260,9 +260,6 @@ pub struct Fuel {
 }
 
 impl Fuel {
-    /// Default per-body budget (§4.15).
-    pub const BODY_DEFAULT: u64 = 1 << 24;
-
     #[must_use]
     pub const fn new(steps: u64) -> Self {
         Self {

@@ -6,7 +6,9 @@
 ## each `impl Trait` in the trait's result.
 use std.collections.Set
 use pkg.check.deps.fit.borrows_fit
+use pkg.check.bounds.Bounds
 use pkg.check.header.Heads
+use pkg.check.normalize.normal_row
 use pkg.check.remote.{is_remote, remote_result}
 use pkg.check.written.{ask, binding_misses, settled}
 use pkg.resolve.item.{DELEGATED, FnSig, ImplData, Item, WRITTEN}
@@ -48,14 +50,16 @@ fn bound(pool: &Pool, data: &ImplData, t: u32) -> u32?:
 # (`same_but_projections`). A projection the implementation binds is that
 # binding, and any other matches any type; without `data` each matches only
 # itself. An `impl Trait` of `want` is whatever stands at it, one type for all
-# its places, which `hidden` gets. Cost: one visit of each pair of types, a
-# pair once.
+# its places, which `hidden` gets, and `rows` gets the rows that two function
+# types differ in: their keys may still name a projection ([`one_row`]). Cost:
+# one visit of each pair of types, a pair once.
 fn same(
     pool: &Pool,
     data: (&ImplData)?,
     want: u32,
     got: u32,
     hidden: &mut List[(u32, u32)],
+    rows: &mut List[(u32, u32)],
 ) -> bool:
     let mut stack = [(want, got)]
     let mut seen: Set[(u32, u32)] = Set::new()
@@ -66,7 +70,7 @@ fn same(
         opaque := pool.has_opaque(w)
         if w == g && !opaque:
             continue
-        if !opaque && (data.is_none() || !pool.has_assoc(w)):
+        if !opaque && !pool.has_assoc(w) && !pool.has_assoc(g):
             return false
         if !seen.insert((w, g)):
             continue
@@ -92,15 +96,28 @@ fn same(
             (.Adt(a, xs), .Adt(b, ys)) =>
                 if a != b || !pair_up(pool, xs, ys, &mut stack):
                     return false
-            (.TraitValue(a, xs, _), .TraitValue(b, ys, _)) =>
-                if a != b || !pair_up(pool, xs, ys, &mut stack):
+            (.TraitValue(a, xs, binds), .TraitValue(b, ys, given)) =>
+                if a != b || binds.len() != given.len() || !pair_up(pool, xs, ys, &mut stack):
                     return false
-            (.Fn(xs, a, _, _, _, _), .Fn(ys, b, _, _, _, _)) =>
+                for k in 0..binds.len():
+                    if binds[k]._0 != given[k]._0:
+                        return false
+                    stack.push((binds[k]._1, given[k]._1))
+            (.Fn(xs, a, r, waits, form, _), .Fn(ys, b, s, suspends, inputs, _)) =>
+                if waits != suspends || form != inputs:
+                    return false
+                if r != s:
+                    rows.push((r, s))
                 stack.push((a, b))
                 if !pair_up(pool, xs, ys, &mut stack):
                     return false
             _ => return false
     true
+
+# Whether the rows `a` and `b` list the same keys, once each projection in them
+# is what it stands for (`req.key.binding.identity`).
+fn one_row(b: &mut Bounds, want: u32, got: u32) -> bool:
+    want == got || normal_row(b, want) == normal_row(b, got)
 
 # Pairs the types of two lists, which are of one length or do not match.
 fn pair_up(pool: &Pool, xs: u32, ys: u32, stack: &mut List[(u32, u32)]) -> bool:
@@ -145,7 +162,7 @@ fn takes_member(u: &Unit, trait_def: u32, method: u32, sig: &FnSig) -> bool:
             uses += 1
     if describes: uses == 1 else: uses >= 2
 
-# The trait's types at the implementation: a type each, and one for its row.
+# The trait's types at the implementation, and its row there.
 struct Wanted:
     ret: u32
     params: List[u32]
@@ -211,17 +228,26 @@ fn at_impl(
             .Param(_, _) => wheres.push((all[at], all[at + 1]))
             _ => pass
         at += 2
-    Wanted { ret: all[0], params, row: all[1], bounds, defaults, wheres }
+    row := match pool.get(all[1]):
+        .Row(row) => row
+        _ => want.row
+    Wanted { ret: all[0], params, row, bounds, defaults, wheres }
 
-fn fits(pool: &Pool, data: &ImplData, want: u32, got: u32) -> bool:
-    pool.has_poison(want) || pool.has_poison(got) || same(pool, .Some(data), want, got, &mut [])
+fn fits(b: &mut Bounds, data: &ImplData, want: u32, got: u32) -> bool:
+    pool := &b.u.names.pool
+    if pool.has_poison(want) || pool.has_poison(got):
+        return true
+    let mut rows: List[(u32, u32)] = []
+    if !same(pool, .Some(data), want, got, &mut [], &mut rows):
+        return false
+    rows.iter().all(fn(r): one_row(b, r._0, r._1))
 
 # What of `sig` differs from the trait's `want`, whose types are `w` at the
 # implementation (`sig_differs`). `got` has the types of `sig`: the result,
 # then the parameters. A type that failed to resolve is an error where it is
 # written, and matches any here.
 fn differs(
-    pool: &mut Pool,
+    b: &mut Bounds,
     data: &ImplData,
     w: &Wanted,
     want: &FnSig,
@@ -232,14 +258,15 @@ fn differs(
     if want.params.len() != sig.params.len():
         return .Some("the parameter count")
     for k in 0..w.params.len():
-        if !fits(pool, data, w.params[k], got[k + 1]):
+        if !fits(b, data, w.params[k], got[k + 1]):
             return .Some(if k == 0: "a parameter or the receiver" else: "a parameter type")
-    if !pool.has_opaque(w.ret) && !fits(pool, data, w.ret, got[0]):
+    if !b.u.names.pool.has_opaque(w.ret) && !fits(b, data, w.ret, got[0]):
         return .Some("the result type")
     if want.suspends != sig.suspends:
         return .Some("suspension (`!`)")
-    if w.row != pool.intern_ty(&.Row(sig.row)):
+    if !one_row(b, w.row, sig.row):
         return .Some("the requirement row")
+    pool := &b.u.names.pool
     if want.generics.len() != sig.generics.len():
         return .Some("the number of type parameters")
     for k in 0..sig.generics.len():
@@ -268,7 +295,8 @@ fn differs(
 # How the method `def`, `sig`, of the implementation `block` stands to its
 # trait's method of the name `name`. `got` has its types as `differs` reads
 # them.
-fn fit(u: *mut Unit, block: &Item, def: u32, name: u32, sig: &FnSig, got: &List[u32]) -> Fit:
+fn fit(b: &mut Bounds, block: &Item, def: u32, name: u32, sig: &FnSig, got: &List[u32]) -> Fit:
+    u := b.u
     unread := Fit.Unsure(
         "ruled out: method of an unread trait (name resolution gives each one it names)",
     )
@@ -301,7 +329,7 @@ fn fit(u: *mut Unit, block: &Item, def: u32, name: u32, sig: &FnSig, got: &List[
         .None => return unread
     strengthens := takes_member(u, data.trait_def, method, want)
     wanted := at_impl(&mut u.names.pool, data, def, method, want, ret)
-    match differs(&mut u.names.pool, data, &wanted, want, sig, got, strengthens):
+    match differs(b, data, &wanted, want, sig, got, strengthens):
         .Some(why) => return .Differs(why)
         .None => pass
     lifetimes := block.generics.iter().filter(fn(g): g.lifetime).count()
@@ -325,7 +353,7 @@ pub fn check_method(h: &mut Heads, src: &Src, node: usize, it: &Item) -> void:
     # A result left out is an error of its own (`fn.decl.result.pub-omit`).
     omitted := src.type_child(node).is_none()
     name := h.names.text(it.name)
-    match fit(h.u, block, it.def, it.name, sig, &got):
+    match fit(&mut *h.bounds, block, it.def, it.name, sig, &got):
         .Same => pass
         .Opaque(declared) =>
             if !omitted:
@@ -385,7 +413,11 @@ fn hidden_types(h: &mut Heads, declared: u32, ret: u32) -> void:
     let mut hidden: List[(u32, u32)] = []
     if h.names.pool.has_poison(ret):
         return
-    if !same(&h.names.pool, .None, want, ret, &mut hidden):
+    let mut rows: List[(u32, u32)] = []
+    if (
+        !same(&h.names.pool, .None, want, ret, &mut hidden, &mut rows)
+        || rows.iter().any(fn(r): !one_row(&mut *h.bounds, r._0, r._1))
+    ):
         message := "the result type differs from the trait's opaque result shape"
         h.report(0, "trait-method-signature", message)
         return
@@ -478,6 +510,56 @@ tests:
                 (
                     "fn f(&self, x: Box[Self::Out]) -> void",
                     "fn f(&self, x: i32) -> void",
+                    "a parameter type",
+                ),
+            ],
+        )
+
+    it("a function type beside an associated type is the trait's as a whole"):
+        # The associated type makes the comparison visit the types part by part.
+        takes := "fn f(&self, g: fn(Self::Out) -> i32 \$ B) -> i32"
+        plain := "fn f(&self, g: fn(Self::Out) -> i32) -> i32"
+        param := "a parameter type"
+        compare(
+            HEAD,
+            "Tr",
+            [
+                (takes, "fn f(&self, g: fn(i32) -> i32 \$ B) -> i32", ""),
+                (takes, "fn f(&self, g: fn(i32) -> i32) -> i32", param),
+                (takes, "fn f(&self, g: fn(i32) -> i32 \$ A) -> i32", param),
+                (plain, "fn f(&self, g: fn(i32) -> i32) -> i32", ""),
+                (plain, "fn f(&self, g: fn(i32) -> i32 \$ B) -> i32", param),
+                (plain, "fn f(&self, g: fn!(i32) -> i32) -> i32", param),
+                # A key is the one that its projection stands for
+                # (`req.key.binding.identity`).
+                ("fn f(&self) -> i32 \$ G[Self::Out]", "fn f(&self) -> i32 \$ G[i32]", ""),
+                ("fn f(&self) -> i32 \$ G[i32]", "fn f(&self) -> i32 \$ G[Self::Out]", ""),
+                (
+                    "fn f(&self) -> i32 \$ G[Self::Out]",
+                    "fn f(&self) -> i32 \$ G[i64]",
+                    "the requirement row",
+                ),
+                (
+                    "fn f(&self, g: fn() -> void \$ G[i32]) -> void",
+                    "fn f(&self, g: fn() -> void \$ G[Self::Out]) -> void",
+                    "",
+                ),
+            ],
+        )
+
+    it("a trait value beside an associated type has the trait's bindings"):
+        compare(
+            HEAD + "\ntrait Has:\n    type Item\n    fn item(&self) -> Self::Item\n",
+            "Tr",
+            [
+                (
+                    "fn f(&self, x: (Self::Out, &dyn Has[Item=i32])) -> void",
+                    "fn f(&self, x: (i32, &dyn Has[Item=i32])) -> void",
+                    "",
+                ),
+                (
+                    "fn f(&self, x: (Self::Out, &dyn Has[Item=i32])) -> void",
+                    "fn f(&self, x: (i32, &dyn Has[Item=bool])) -> void",
                     "a parameter type",
                 ),
             ],

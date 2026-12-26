@@ -42,18 +42,9 @@ pub const REFERENCES: u32 = 1_024;
 /// a chosen cap. Orchestrator decision 2026-11-17 (#2111).
 pub const VALUE_SIZE: u32 = 0x7fff_ffff;
 
-/// Associated-type bindings one normalization follows, one after another
-/// (`trait.assoc.projection.depth`): normalizing `T::Out` through `impl
-/// Walk for A: type Out = U::Out` takes one, and a chain that needs more
-/// than this many is `trait-resolution-depth`, as a bound proof past its
-/// depth is (`trait.bound.depth.limit`). The checker's normalizers and
-/// `hd_types::solver::normalize_concrete` stop at it; rustc's
-/// `recursion_limit` (E0275) plays the same part.
-pub const PROJECTION_DEPTH: u32 = 64;
-
 /// The work of one match's coverage and reachability checks
 /// (`flow.match.limit`): each state of the usefulness work stack
-/// (`hd_check` `Ck::useful`) costs one plus the matrix rows it holds, as
+/// (`selfhost/src/check`) costs one plus the matrix rows it holds, as
 /// rustc's pattern complexity counts. Usefulness is exponential in the
 /// worst case (a match over a tuple of `bool`s can encode a SAT
 /// formula), and a match past this is `match-too-complex`, reported on
@@ -98,7 +89,7 @@ pub const GENERIC_PARAMS: u32 = 1_024;
 /// Value parameters a function, method, local function or closure
 /// declares, and inputs a function type has (`fn.limit.parameters`), a
 /// receiver and a vararg among them. `hd_iface` reports an item's 33rd
-/// parameter and a function type's 33rd input, and `hd_check` a local
+/// parameter and a function type's 33rd input, and the checker a local
 /// function's or a closure's 33rd parameter, as `too-many-parameters`
 /// (`fn.limit.parameters.error`). A local function's default lends the
 /// earlier parameters it views in one word of bits

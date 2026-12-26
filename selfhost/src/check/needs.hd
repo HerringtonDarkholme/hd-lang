@@ -516,6 +516,9 @@ pub fn fit_row(
     want := known_row(ck, want0)
     if got == want:
         return .Ok(true)
+    # A key is the one that its projections stand for
+    # (`req.key.binding.identity`).
+    let (got, want) = (normal_row_of(ck, got), normal_row_of(ck, want))
     let (g, w) = (ck.names.pool.row_data(got), ck.names.pool.row_data(want))
     let mut open: List[u32] = []
     let mut known: List[u32] = []
@@ -1098,12 +1101,14 @@ fn hold(
         let excused = false
         for (got, want, n, place) in &c.uses.fits:
             pool := &mut u.names.pool
-            let (.Some(need), .Some(row)) = (
+            let (.Some(needs), .Some(given)) = (
                 put_row(pool, got, held),
                 put_row(pool, want, held),
             ) else:
                 why = .Some("ruled out: callee whose body has an error of its own")
                 break
+            need := normal_row(&mut *m.bounds, needs)
+            row := normal_row(&mut *m.bounds, given)
             for what in unsupplied(u, keys, row, need).get(0):
                 said.error("type-mismatch", src.span(usize(n)), unfit(place, what))
         match unproved.get(&i):

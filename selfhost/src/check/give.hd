@@ -24,7 +24,9 @@
 ## - `REFUSED`: its errors, why the rest of it was not checked or an empty
 ##   string, and the row of the definition whose error it is refused for, or
 ##   `NONE` when it has its own (`pkg.check.report`);
-## - `DECLINED`: why the body is left.
+## - `DECLINED`: why the body is left;
+## - `BROKEN`: which invariant it breaks, when the job asks for its module's
+##   bodies to be verified ([`ModIn.verify`]).
 ##
 ## [`write_derived`] gives what the driver makes the module's `Derived { items,
 ## bodies }` of with no check of its own: why it is not made, or an empty
@@ -66,6 +68,7 @@ use pkg.check.noted.header_facts
 use pkg.check.plans.{plans_of, templates_of}
 use pkg.check.told.{Told, nothing_told}
 use pkg.check.report.{encode_rows, in_order}
+use pkg.host_abi.c.encode
 use pkg.resolve.diag.Diags
 use pkg.check.summary.write_summary
 use pkg.resolve.item.encode_items
@@ -75,6 +78,7 @@ use pkg.resolve.src.Span
 use pkg.resolve.unit.UnitOut
 use pkg.resolve.world.{Store, UnitIn}
 use pkg.tir.body.word
+use pkg.tir.verify.verify_checked
 use pkg.tir.wire.write_body
 use pkg.resolve.src.Span
 use pkg.types.intern.NONE
@@ -84,6 +88,7 @@ use pkg.types.wire.{TableWriter, Writer, table_writer, write_beside, writer}
 let CHECKED: u8 = 0
 let REFUSED: u8 = 1
 let DECLINED: u8 = 2
+let BROKEN: u8 = 3
 
 # Why a module that two files give is not checked.
 let TWICE: string = "ruled out: two files of one module (the package reader reports them)"
@@ -96,7 +101,8 @@ let TWICE: string = "ruled out: two files of one module (the package reader repo
 ## `asks` keeps what the templates of the run's units ask, across its units,
 ## and `told` what the run's declarations say.
 ##
-## Cost: one check of each body and one write of what it gave.
+## Cost: one check of each body and one write of what it gave; and one run of
+## the verifier over each body of a module whose bodies are verified.
 pub fn checked_bodies(
     unit: &UnitIn,
     built: &UnitOut,
@@ -145,6 +151,13 @@ pub fn checked_bodies(
                 rows.u32(cause)
                 facts[k].extend(&c.taken.facts)
                 continue
+            if unit.mods[k].verify:
+                match broken(c):
+                    .Some(why) =>
+                        rows.u8(BROKEN)
+                        rows.str(why)
+                        continue
+                    .None => pass
             match wire_forms(names, c):
                 .Ok((tir, beside)) =>
                     rows.u8(CHECKED)
@@ -251,9 +264,8 @@ fn write_derived(names: *mut Names, derived: &Derived, out: &mut Writer) -> void
 # Writes the errors that the check of the module's declarations has at another
 # module's, or beside another implementation, each its definition, its slot,
 # its span, its code, its message, that implementation or `NONE`, and its
-# span; and what
-# the methods of its host capability traits lend a provider (`FnSig.spans`),
-# each the method, the parameter's place and the type of an item.
+# span; and a blob of its C tables, empty without one: a count, each table's C
+# library, and the tables (`pkg.host_abi.c.encode`).
 fn write_hosts(found: &Declared, tables: &mut TableWriter, names: *mut Names) -> List[u8]:
     let mut out = writer()
     out.len(found.elsewhere.len())
@@ -269,17 +281,14 @@ fn write_hosts(found: &Declared, tables: &mut TableWriter, names: *mut Names) ->
         else:
             out.u32(tables.def(&names.paths, f.beside))
             write_span(e.beside, &mut out)
-    let mut lent = writer()
-    let count = 0usize
-    for l in &found.lent:
-        # An item with no form is no number, and its method has an error.
-        for item in tables.ty(&names.pool, &names.paths, l.item):
-            count += 1
-            lent.u32(tables.def(&names.paths, l.method))
-            lent.u32(u32(l.param))
-            lent.u32(item)
-    out.len(count)
-    out.bytes.append(&mut lent.bytes)
+    # For the program and the header of `hd build`, which the driver gives them.
+    let mut tables = writer()
+    if !found.c_tables.is_empty():
+        tables.len(found.c_tables.len())
+        for (library, _) in &found.c_tables:
+            tables.str(library)
+        tables.blob(&encode(&[for (_, t) in &found.c_tables => t.clone()]))
+    out.take_blob(tables.bytes)
     out.bytes
 
 # Writes a span of the module's source, with 1 before it, or 0 for none.
@@ -320,6 +329,15 @@ fn read_templates(m: *Module, unit: &UnitIn, store: *mut Store, asks: *mut Asks)
         let (module, bodies) = templates_of(path, live, store, plans)
         asks.read(module, &bodies)
 
+# Which invariant the body of `c` breaks, a bug of the checker.
+fn broken(c: &Checked) -> string?:
+    let .Ok(body) = &c.body else:
+        return .None
+    errs := verify_checked(body)
+    e := errs.get(0)?
+    at := if e.inst == NONE: "" else: " at %${e.inst}"
+    .Some("it breaks invariant ${e.invariant}$at: ${e.what} (${errs.len()} findings)")
+
 # The wire forms of the body of `c` and of what it has beside it, or why it is
 # left.
 fn wire_forms(names: *mut Names, c: &Checked) -> Result[(List[u8], List[u8]), Declined]:
@@ -336,7 +354,7 @@ fn wire_forms(names: *mut Names, c: &Checked) -> Result[(List[u8], List[u8]), De
 
 tests:
     use std.testing.{assert, assert_equal}
-    use pkg.check.alone.deriving
+    use pkg.check.alone.{checked_alone, deriving}
     use pkg.check.members.no_asks
     use pkg.resolve.module.parts_of
     use pkg.resolve.unit.build_unit
@@ -386,6 +404,22 @@ tests:
         let mut unit = units[0].clone()
         built := build_unit(&mut unit, store)
         checked_bodies(&unit, &built, &parts_of(&built), store, box(no_asks()))
+
+    it("verifies the bodies of a module that asks for it, and gives the same bytes"):
+        source := "fn count(n: i32) -> i32:\n    if n > 1: count(n - 1) else: 1\n"
+        assert(frame(source, "verify\n") == frame(source, ""))
+
+    it("says which invariant a body breaks"):
+        let (bodies, _) = checked_alone("fn one() -> i32: 1\n")
+        let mut body = bodies[0].clone()
+        assert_equal(broken(&body), .None)
+        let .Ok(b) = &mut body.body else:
+            panic("it does not check")
+        b.label_inst.push(NONE)
+        assert_equal(
+            broken(&body),
+            .Some("it breaks invariant 5: label 0 never written (1 findings)"),
+        )
 
     it("gives a result that a function omits with the rows it holds"):
         plain := "fn count() -> i32: 1\n\nfn made() -> fn() -> i32: count\n"

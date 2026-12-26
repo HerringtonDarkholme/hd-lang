@@ -279,7 +279,7 @@ impl Solver:
         out.answer
 
     ## What gives a closed goal that the checker proved, which may stand one
-    ## level deeper than a use (`TableSolver::select`).
+    ## level deeper than a use.
     pub fn select(&mut self, pool: &mut Pool, tref: TraitRef) -> Evidence?:
         let mut none = param_env()
         self.begin(&mut none, &fuel_of(BODY_FUEL))

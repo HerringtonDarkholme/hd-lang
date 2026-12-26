@@ -28,7 +28,7 @@ fn errors(out: &Output) -> Vec<(Code, usize, usize)> {
 }
 
 // Caches: the stage cases under `tests/cases/entry-point/` and
-// `hd_check/tests/cases/entry-point/` check each rule once.
+// `hd_driver/tests/cases/entry-point/` check each rule once.
 
 #[test]
 fn a_warm_cache_reports_the_same_errors() {

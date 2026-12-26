@@ -309,7 +309,7 @@ use pkg.check.init.{
 use pkg.check.interp.{IntegerWrite, Waiting, settle_writes, string_expr, unshown_values}
 use pkg.check.lending.{lends_kind, lent_parts}
 use pkg.check.lends.{Guards, Lent, guard_changes, is_local_ref}
-use pkg.check.normal.{default_projected, stood, normal}
+use pkg.check.normal.{default_projected, normal, normal_row_of, stood}
 use pkg.check.normalize.rigid
 use pkg.check.offered.note_receiver
 use pkg.check.meet.weaker
@@ -2296,7 +2296,8 @@ pub fn fn_body(
     make_room(&mut ck.b.body, src.end(node) - node)
     scope_generics(&mut ck, outer, outer_generics, def, &sig.generics)
     base := if m.open_rows.contains(&def): INFERRED else: DECLARED
-    ck.rows.push(Frame { kind: base, row: sig.row })
+    row := normal_row_of(&mut ck, sig.row)
+    ck.rows.push(Frame { kind: base, row })
     ret := ck.normal(sig.ret)
     ck.ret = open_result(&mut ck, ret)?
     match m.u.item(outer.def):

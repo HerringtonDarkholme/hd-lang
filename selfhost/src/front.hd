@@ -13,6 +13,8 @@
 ## - `apart` and the paths of units, each on a line after `+`, or after `-` when
 ##   no job checks its modules: the implementations of the program that overlap
 ##   and that no check finds (`pkg.check.coherence.apart`).
+## - `names MODULE KEY` and bodies: what the identifiers of the file KEY stand
+##   for in them (`pkg.check.identified`).
 ##
 ## What a job makes stays for the jobs after it, on this heap and in these
 ## types: a file's parse, which its unit's resolution reads, a unit's
@@ -41,6 +43,7 @@
 use std.collections.Set
 use pkg.check.coherence.{Apart, apart, write_met}
 use pkg.check.give.checked_bodies
+use pkg.check.identified.{asked, identified}
 use pkg.check.joint.{answer, question}
 use pkg.check.members.{Asks, no_asks}
 use pkg.check.told.{Told, nothing_told}
@@ -158,6 +161,9 @@ impl Front:
             world := box(Answers { live: .Some(self.driver) })
             found := apart(self.store, world, &units)
             self.compiler.bytes(1, &write_met(self.store.names, &found))
+            return
+        for (module, key) in asked(&job):
+            self.compiler.bytes(1, &identified(job, self.driver.file(key, module)))
             return
         match file_key(&job):
             .Some(key) =>

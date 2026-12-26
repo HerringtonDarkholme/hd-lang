@@ -1,7 +1,7 @@
 //! The whole-program ownership pass: one run after collection, over every
 //! instance's TIR, for the decisions that need a fact of every body, which
 //! the per-body passes cannot see. Today: what each instance receives lent
-//! ([`Env::decided_lent_mask`]), which collection then puts on
+//! ([`Env::program_lent`]), which collection then puts on
 //! each call once (`hd_mono::Collected::decide_lending`). It writes a table
 //! of its own: the summaries stay as each component left them, which is
 //! all the passes and the inliner read.
@@ -14,7 +14,7 @@ use super::super::Env;
 
 impl Env<'_> {
     /// Release: what each instance its summary lends receives lent
-    /// ([`Env::lent_mask`]). A derive's generated body serves every
+    /// (`lends` of `pkg.program.build` for the others). A derive's generated body serves every
     /// instance of a trait method's own parameters, so its passes cannot
     /// name the instance it calls: no instance of a method lends a
     /// parameter such a call passes with a count, and a caller that read it

@@ -1,5 +1,5 @@
 ## The implementations without a trait, by the head of the types they are
-## of: the inherent half of `MethodIndex` (`crates/hd_check/src/call.rs`).
+## of.
 use pkg.resolve.item.Item
 use pkg.resolve.names.Names
 use pkg.types.impls.{HeadKey, head_key}

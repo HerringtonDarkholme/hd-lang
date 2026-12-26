@@ -229,7 +229,7 @@ are frozen (`build_unit`, `resolve/unit.hd`):
 
 Each run builds a unit's impl table and its `arg_impls` rows from the
 interface's impl items (`impl_table`, `src/iface.rs`; `UnitImpls` in
-`crates/hd_types/src/lookup.rs`), including each impl's bound plan. A
+`crates/hd_types/src/impls.rs`), including each impl's bound plan. A
 trait's `dyn` availability is computed on demand from its items. Both
 are cheap to derive, so the interface does not store them.
 
@@ -284,7 +284,7 @@ the module file's zero offset.
 
 - **Defaults are not in the interface as expressions.** A caller emits a
   call of the default's own body with the earlier arguments
-  ([crates/hd_check/DESIGN.md (type checking) §1.7](../hd_check/DESIGN.md#17-body-tasks-and-the-exactly-once-rule)),
+  ([docs/compiler/type-checking.md (type checking) §1.7](../../docs/compiler/type-checking.md#17-body-tasks-and-the-exactly-once-rule)),
   so it needs only the parameter's type and the fact that a default
   exists.
 - **Facts carry their type only.** A check needs only a fact's type.
@@ -346,7 +346,7 @@ Every header rule runs in exactly one of three stages:
 | --- | --- | --- | --- |
 | A | `UnitIface(F)`, step 5 | F's headers, its dependencies' interfaces | duplicate declarations; `private-type-leak`; `orphan-impl`; `nonlocal-impl`; `bare-parameter-impl-target`, `trait-value-impl-target`, `invalid-impl-target`; `unconstrained-impl-parameter` (projections included); `sealed-trait-implementation`; `ambiguous-row-pattern`; `misplaced-derivation`; a second template or a derive beside a written impl (`overlapping-impl`); `mixed-derived-law`; `duplicate-inherent-member`; `missing-result-type`; `default-order`; `generic-kind-mismatch`; cycles of aliases and supertraits (`supertrait-cycle`); `ambiguous-associated-type`; declared variance against every use in fields, payloads and methods, private inherent methods included; impl members against the trait: completeness (`missing-trait-method`), signature equality, associated-type bindings complete |
 | B | `HeaderCheck(F)`, after F's interface and its dependencies' interfaces | the solver over frozen impl tables | written types against their declared bounds, for every type written in a header (a `Set[K]` needs `K: Hash` from the item's own bounds: [`trait.bound.no-implied`](../../spec/lang/09-traits.md#r-trait.bound.no-implied)); supertraits of each impl and supertrait bindings (`missing-supertrait-implementation`); a derived newtype's base impl; a delegation target's impl |
-| C | body tasks | bodies | derive-instance member obligations; local impls; everything in [crates/hd_check/DESIGN.md (type checking)](../hd_check/DESIGN.md) |
+| C | body tasks | bodies | derive-instance member obligations; local impls; everything in [docs/compiler/type-checking.md (type checking)](../../docs/compiler/type-checking.md) |
 
 - **Why stage B is a task of its own.** Its goals need the impl tables of
   F and of every dependency. Its answers never change what a dependent's
@@ -441,13 +441,13 @@ hd's ownership rules say exactly where an impl may live: the module that
 declares the trait, the target's outer constructor, or a trait argument's
 outer constructor ([Implementation Modules](../../spec/lang/09-traits.md#implementation-modules)).
 So no global impl index is needed. Each unit gets an `ImplTable`
-(`crates/hd_types/src/solver.rs`), built once per run from its interface:
+(`crates/hd_types/src/impls.rs`), built once per run from its interface, which
+the stages read as rows (`selfhost/src/types/impl_rows.hd`):
 
 ```rust
 pub struct ImplTable {                    // per unit, SoA
     pub trait_: Vec<DefId>,
     pub def: Vec<DefId>,
-    pub head_key: Vec<HeadKey>,
     pub n_params: Vec<u8>,
     pub head_self: Vec<Ty>,
     pub head_args: Vec<TyList>,
@@ -456,17 +456,13 @@ pub struct ImplTable {                    // per unit, SoA
     pub plan: Vec<Vec<PlanStep>>,         // the bound plan
     pub assoc: Vec<Vec<(DefId, Ty)>>,     // associated-type bindings
     pub origin: Vec<ImplOrigin>,          // Written | Derived | Delegated | Error | NumericFamily | TupleTemplate | UnionTemplate
-    pub rank: Vec<u64>,                   // content rank
-    pub by_trait: BTreeMap<u32, (u32, u32)>,  // trait -> range of rows
-    pub by_key: Vec<u32>,                 // head index: rows per trait sorted by head key
-    pub traits_by_key: HashMap<u64, Vec<DefId>>,  // inverse head index: each key's traits
 }
-pub enum HeadKey { Ctor(DefId), Prim(Prim), Tuple(u32), TupleAny, UnionAny, Fn, SuspendFn, Ref(u8), Param, Any }   // fast reject
 ```
 
 Rows are sorted by the trait's path hash, then the impl's, so candidate
-order is content order. `candidates(trait, key)` returns the exact
-head-key bucket plus the `Param` rows and, for a tuple, the `TupleAny`
+order is content order. A stage indexes the rows it reads by trait and head
+key (`Table` of `selfhost/src/types/impls.hd`): a goal's candidates are the
+exact head-key bucket plus the `Param` rows and, for a tuple, the `TupleAny`
 rows. The column layout is in
 [docs/compiler/data-structures.md §3.17](../../docs/compiler/data-structures.md#317-impl-tables).
 
@@ -475,7 +471,7 @@ of at most `2 + len(Args)` units: the trait's, the target
 constructor's, and each argument constructor's. Blanket impls
 (`impl[T] Tr for T`) can only be in the trait's module. Block-local
 impls are rows of their module's own table, hidden from contexts that do
-not see them. `UnitImpls` (`crates/hd_types/src/lookup.rs`) sorts each
+not see them. `UnitImpls` (`crates/hd_types/src/impls.rs`) sorts each
 unit's other rows into two lists that cover what owner lookup misses:
 
 - **Unowned rows.** std's impls for built-in targets kept in another std
@@ -502,8 +498,8 @@ run while unrelated units are still being resolved.
 #### 4.12.2 Solving
 
 The solver is designed in
-[crates/hd_check/DESIGN.md (trait solver)](../hd_check/DESIGN.md#the-trait-solver)
-and built in `crates/hd_types/src/solver.rs`. Candidates come, in order,
+[docs/compiler/type-checking.md (trait solver)](../../docs/compiler/type-checking.md#the-trait-solver)
+and built in `selfhost/src/types/solver.hd`. Candidates come, in order,
 from the parameter environment, a trait value as self, compiler-supplied
 impls of sealed traits, owner tables and the candidate directory, and
 local impls. The solver commits on the one head that matches and never
@@ -619,6 +615,7 @@ The driver's jobs, each the answer to `next`:
 | `goal hints`, then a unit of all std's modules | nothing; it tells std's import index (`index`), for the Rust checker's hints |
 | `goal bodies`, then modules of a unit | the check stage only: the function bodies of those modules ([crates/hd_tir/DESIGN.md §4.13.1](../hd_tir/DESIGN.md#4131-stages-per-module)) |
 | `goal module`, then a unit of one module | that module, private items and all, for the Rust checks (`ModOut`) |
+| `names M KEY`, a line, then a name and `M`'s bodies | what the identifiers with that name, or all of them, stand for in the bodies, for an editor's query and `hd doc` (`selfhost/src/check/identified.hd`) |
 
 A unit is a bundle's lines (`hd_driver`'s `unit_stage.rs`): each module's
 path, file key and use roots, and what a REPL input's session is made of

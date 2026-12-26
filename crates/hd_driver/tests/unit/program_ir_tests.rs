@@ -74,7 +74,6 @@ fn checked_source(source: &str, name: &str) -> Checked {
             .to_string()
             .ends_with(&format!("/{name}"))
         {
-            assert!(hd_tir::ir::verify_checked(&body).is_empty());
             return Checked { body, pool };
         }
     }
@@ -109,33 +108,7 @@ fn a_shared_read_with_another_owner_does_not_use_the_returned_loan_abi() {
     body.ty.push(tuple);
     body.syn.push(body.syn[root]);
     body.data[root][0] = record(&mut body, &members);
-    let errors = hd_tir::ir::verify_checked(&body);
-    assert!(errors.is_empty(), "{errors:?}");
     assert_eq!(hd_tir::own::return_loan::parameter(&body), None);
-}
-
-#[test]
-fn malformed_program_members_and_places_do_not_become_ownership_facts() {
-    let Checked { body, .. } = checked_source(
-        include_str!("../cases/counts/local-reference-alias-adaptations.hd"),
-        "scalar_element",
-    );
-    assert!(body.tags.contains(&Tag::Call) && body.tags.contains(&Tag::Ref));
-    let root = body.sub_root[0] as usize;
-    let mut missing_member = body.clone();
-    let mut members = body.record(body.data[root][0]).to_vec();
-    members.push(u32::try_from(body.len() + 7).expect("invalid member"));
-    missing_member.data[root][0] = record(&mut missing_member, &members);
-    assert!(!hd_tir::ir::verify_checked(&missing_member).is_empty());
-
-    let reference = body
-        .tags
-        .iter()
-        .position(|&tag| tag == Tag::Ref)
-        .expect("element loan");
-    let mut missing_place = body.clone();
-    missing_place.data[reference][0] = u32::try_from(body.extra.len() + 17).expect("invalid place");
-    assert!(!hd_tir::ir::verify_checked(&missing_place).is_empty());
 }
 
 #[test]

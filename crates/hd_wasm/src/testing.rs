@@ -12,22 +12,6 @@
 //! Cost: nothing in a normal build; with the feature, the work counters
 //! the cost tests read (`module`), one add per unit of work they count.
 
-/// Symbolic runtime identities for tests that build a unit by hand. Program
-/// behaviour is exercised through driver builds with the actual std runtime.
-#[must_use]
-pub fn runtime() -> crate::Runtime {
-    let keys: Vec<_> = crate::runtime_items(false, false)
-        .iter()
-        .enumerate()
-        .map(|(i, _)| Some(hd_base::Hash128((1u128 << 127) + i as u128)))
-        .collect();
-    // ruled out: the test supplies one key for every runtime_items entry.
-    crate::emit::required(
-        crate::Runtime::from_keys(&keys),
-        "the tests define every runtime key",
-    )
-}
-
 pub mod emit {
     use hd_tir::ir::Body;
 

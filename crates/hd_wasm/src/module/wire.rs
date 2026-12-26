@@ -395,6 +395,14 @@ wire_enum!(Portion {
     2 => Rest,
 });
 
+wire_struct!(ShimRequest {
+    ty,
+    kind,
+    portion,
+    by_value,
+    hooked,
+    key
+});
 wire_struct!(super::TraitTable {
     at,
     from,
@@ -404,7 +412,7 @@ wire_struct!(super::TraitTable {
 
 /// The version of the stored form of a unit (`VERSION` of
 /// `selfhost/src/emit/unit.hd`). A stored unit of another version is a miss.
-const VERSION: u32 = 34;
+const VERSION: u32 = 35;
 
 /// Bytes, and the types they name by index.
 pub(crate) type Stored = (Vec<u8>, Vec<Ty>);

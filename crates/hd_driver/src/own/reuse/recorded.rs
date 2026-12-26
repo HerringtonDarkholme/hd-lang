@@ -37,8 +37,8 @@ pub(in crate::own) struct Recorded {
     /// (`sub_flags::EXCLUSIVE`). Collection gives it to the calls whose
     /// arguments stage 7 keeps exclusive (`pkg.mono.exclusive.exclusive_call`).
     exclusive: Mutex<HashMap<Node, Exclusive>>,
-    /// Per summarized instance, the value parameters its summary lends
-    /// (`Env::lent_mask`), once recorded; a recursive component's
+    /// Per summarized instance, the value parameters its summary lends,
+    /// once recorded; a recursive component's
     /// member's are its fixed point. Fixed once its component finishes.
     lent: Mutex<HashMap<Node, u64>>,
     /// After collection, what each instance of `lent` receives lent as

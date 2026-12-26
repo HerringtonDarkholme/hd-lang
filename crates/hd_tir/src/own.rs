@@ -8,13 +8,8 @@ use hd_types::Ty;
 
 use crate::ir::{Body, u32_of};
 
-pub(crate) mod full_copy;
-
 mod reason;
-mod storage;
 mod work;
-pub use storage::RecursiveBindings;
-pub use storage::captures as closure_captures;
 
 pub use reason::Reason;
 
@@ -26,23 +21,6 @@ pub enum Tri {
     /// It holds a type parameter without a `Copy` bound, which an instance
     /// decides: only a generic item's own body holds one.
     Maybe,
-}
-
-/// How a call passes one argument, by the callee's signature.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Pass {
-    /// A value parameter: the callee owns the argument's count, so the
-    /// call consumes it. A type parameter's (or an associated type's)
-    /// value parameter is one too: an instance that makes it a value owns
-    /// the argument, and one that makes it a reference borrows it, after
-    /// which the backend releases what the call consumed.
-    Owned,
-    /// A reference parameter, a suspending callee's argument (its cold
-    /// constructor counts what it keeps), or an `@intrinsic` callee's
-    /// argument (the backend lowers the call in place and counts what it
-    /// keeps), unless the intrinsic takes over its value argument, as
-    /// `string_from_bytes` does: the caller keeps its value.
-    Lent,
 }
 
 pub mod return_loan;
@@ -71,7 +49,7 @@ impl Writes {
     }
 }
 
-pub use crate::ir::{Operand, Role, operands};
+pub use crate::ir::{Role, operands};
 
 /// Clears `v` and refills it with `n` copies of `x`, as a pass resets one
 /// of its tables.

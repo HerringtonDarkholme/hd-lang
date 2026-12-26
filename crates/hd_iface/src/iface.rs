@@ -1,6 +1,6 @@
 //! Interface records, unit interfaces and their blobs, and impl tables
 //! (`crates/hd_iface/DESIGN.md` §4.10 to §4.12; `docs/compiler/data-structures.md` §3.16;
-//! `crates/hd_check/DESIGN.md` (trait solver) §3.3). Types are `hd_types` types in the run's pool; a
+//! `docs/compiler/type-checking.md` (trait solver) §3.3). Types are `hd_types` types in the run's pool; a
 //! blob carries them through entry-local tables.
 
 use hd_base::HashMap;
@@ -13,25 +13,9 @@ use crate::known::KnownItems;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{AppendVec, DefId, Hash128, PathId, StableHasher, StageResult, Symbol, UnitId};
 use hd_intern::{PathKind, PathTable, ShardedInterner};
-use hd_types::solver::{HeadKey, ImplOrigin, ImplTable, PlanStep, TypeDecl};
+use hd_types::impls::{ImplOrigin, ImplTable, PlanStep};
 use hd_types::wire::{TableWriter, Tables};
-use hd_types::{ConstValue, CopyDecl, FnDeps, InternPool, Prim, RowId, Ty, TyData, TyList};
-
-/// The segment prefix of a local declaration's hidden scope; `#` is in no
-/// identifier, so no field or parameter default (also `Hidden`) has it.
-const LOCAL_SCOPE: &str = "local#";
-
-/// [`Names::is_local`] over a path table.
-fn is_local_path(paths: &PathTable, d: DefId) -> bool {
-    let mut p = PathId::from_raw(d.raw());
-    while p.get().is_some() {
-        if paths.kind(p) == PathKind::Hidden && paths.segment(p).starts_with(LOCAL_SCOPE) {
-            return true;
-        }
-        p = paths.parent(p);
-    }
-    false
-}
+use hd_types::{ConstValue, FnDeps, InternPool, Prim, RowId, Ty, TyData, TyList};
 
 /// The run-wide tables a resolver writes into.
 #[derive(Clone, Copy)]
@@ -83,12 +67,6 @@ impl Names<'_> {
                 .raw(),
         )
     }
-    /// Whether `d` is a block-local declaration or one of its members
-    /// (`names.local-type.static`): some ancestor is a [`Self::local_scope`].
-    #[must_use]
-    pub fn is_local(&self, d: DefId) -> bool {
-        is_local_path(self.paths, d)
-    }
     /// The dotted path of the module that declares `d` (`std.format`).
     #[must_use]
     pub fn module_of(&self, d: DefId) -> String {
@@ -134,7 +112,7 @@ impl Names<'_> {
     /// A declared parameter as its user writes it (`T`), or by position
     /// where no declaration was recorded.
     #[must_use]
-    pub(crate) fn param_name(&self, owner: DefId, index: u16) -> String {
+    pub fn param_name(&self, owner: DefId, index: u16) -> String {
         let shown = SHOWN_ALIAS.with(std::cell::Cell::get);
         let owner = if owner == self.known.alias_params && shown != DefId::NONE {
             shown
@@ -305,11 +283,6 @@ pub struct FnSig {
     pub wheres: Vec<(Ty, Ty)>,
     /// The crossing parameters (`fn.crossing.parameter`), by index.
     pub crossing: Vec<Crossing>,
-    /// For a method of a trait bound to a C provider: each parameter, by
-    /// index, that lends the provider a sequence through `std.rt.AsSpan`
-    /// (`module.host.package.c-references`), with the element type the
-    /// checker resolved. The C table reads it and solves no trait.
-    pub spans: Vec<(u16, Ty)>,
 }
 
 /// A crossing parameter's marker bound (`fn.crossing.parameter`): the
@@ -359,7 +332,6 @@ impl FnSig {
             paths: Vec::new(),
             wheres: Vec::new(),
             crossing: Vec::new(),
-            spans: Vec::new(),
         }
     }
 }
@@ -502,7 +474,7 @@ pub struct TypeAttrs {
     pub must_use: Option<MustUse>,
 }
 
-/// What an impl declaration is (`crates/hd_check/DESIGN.md` (trait solver) §3.10, annotations §Templates).
+/// What an impl declaration is (`docs/compiler/type-checking.md` (trait solver) §3.10, annotations §Templates).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum ImplKind {
@@ -542,7 +514,7 @@ impl ImplKind {
     ];
     /// Whether the head takes a coherence slot and an impl-table row.
     #[must_use]
-    pub fn is_impl(self) -> bool {
+    pub(crate) fn is_impl(self) -> bool {
         !matches!(self, ImplKind::Template | ImplKind::Poison)
     }
 }
@@ -841,64 +813,7 @@ impl Item {
             _ => None,
         }
     }
-    /// A struct's or enum's attributes.
-    #[must_use]
-    pub(crate) fn type_attrs(&self) -> Option<&TypeAttrs> {
-        match &self.data {
-            ItemData::Struct(_, a) | ItemData::Enum { attrs: a, .. } => Some(a),
-            _ => None,
-        }
-    }
-    /// Attributes on all nominal values, including newtype bases.
-    #[must_use]
-    pub fn value_attrs(&self) -> Option<&TypeAttrs> {
-        match &self.data {
-            ItemData::Newtype(_, attrs, _) => Some(attrs),
-            _ => self.type_attrs(),
-        }
-    }
 
-    #[must_use]
-    pub fn excludes_auto_clone(&self) -> bool {
-        self.value_attrs()
-            .is_some_and(|a| a.not_clone || a.has_drop)
-    }
-
-    /// What the `Copy` row reads of a type declaration
-    /// (`ref.copy.structure`): its fields, payloads or base, marked when
-    /// it is declared `!Copy`.
-    #[must_use]
-    pub fn copy_decl(&self) -> CopyDecl {
-        let members = match &self.data {
-            ItemData::Struct(fs, _) => fs.iter().map(|f| f.ty).collect(),
-            // A value holds its payload; its variant's shared data is one
-            // global every value reads (`ref.move.holds`,
-            // `data.shared.no-move`).
-            ItemData::Enum { variants, .. } => variants
-                .iter()
-                .flat_map(|v| &v.fields)
-                .map(|f| f.ty)
-                .collect(),
-            // A newtype holds its base by value (`types.newtype.holds`).
-            ItemData::Newtype(base, ..) => vec![*base],
-            _ => return CopyDecl::Copies,
-        };
-        match self.value_attrs() {
-            Some(a) if a.not_copy => CopyDecl::NotCopy(members),
-            _ => CopyDecl::Members(members),
-        }
-    }
-    /// What the solver's compiler-supplied rows read of a type
-    /// declaration (`crates/hd_check/DESIGN.md` (trait solver) §3.9).
-    #[must_use]
-    pub fn type_decl(&self) -> TypeDecl {
-        match &self.data {
-            ItemData::Enum { .. } => TypeDecl::Enum,
-            ItemData::Newtype(base, ..) => TypeDecl::Newtype(*base),
-            ItemData::Struct(_, _) => TypeDecl::Struct,
-            _ => TypeDecl::Builtin,
-        }
-    }
     /// A trait's direct supertraits; none for any other item.
     #[must_use]
     pub fn supertraits(&self) -> &[Ty] {
@@ -1472,8 +1387,7 @@ fn put_sig(w: &mut Writer, t: &mut TableWriter<'_>, s: &FnSig) -> StageResult<()
     w.u8(u8::from(s.suspends)
         | (u8::from(s.variadic) << 1)
         | (u8::from(s.mut_self) << 2)
-        | (u8::from(!s.spans.is_empty()) << 3)
-        | (u8::from(s.receiver) << 4));
+        | (u8::from(s.receiver) << 3));
     w.len_of(&s.lifetimes);
     for l in &s.lifetimes {
         w.u32(u32::from(*l));
@@ -1498,13 +1412,6 @@ fn put_sig(w: &mut Writer, t: &mut TableWriter<'_>, s: &FnSig) -> StageResult<()
         w.u32(u32::from(c.param));
         w.u32(t.def(c.marker));
         w.u32(u32::from(c.lifetime));
-    }
-    if !s.spans.is_empty() {
-        w.len_of(&s.spans);
-        for &(param, elem) in &s.spans {
-            w.u32(u32::from(param));
-            w.u32(t.ty(elem)?);
-        }
     }
     Ok(())
 }
@@ -1554,12 +1461,6 @@ fn get_sig(r: &mut Reader<'_>, t: &Tables) -> Option<FnSig> {
             lifetime,
         });
     }
-    let mut spans = Vec::new();
-    if flags & 8 != 0 {
-        for _ in 0..r.count() {
-            spans.push((u16::try_from(r.u32()).ok()?, t.ty(r.u32())?));
-        }
-    }
     Some(FnSig {
         generics,
         params,
@@ -1568,14 +1469,13 @@ fn get_sig(r: &mut Reader<'_>, t: &Tables) -> Option<FnSig> {
         row,
         suspends: flags & 1 != 0,
         variadic: flags & 2 != 0,
-        receiver: flags & 16 != 0,
+        receiver: flags & 8 != 0,
         mut_self: flags & 4 != 0,
         lifetimes,
         fn_lifetimes,
         paths,
         wheres,
         crossing,
-        spans,
     })
 }
 
@@ -2547,7 +2447,11 @@ impl Items {
     /// The `@derive` implementations of the type `target`, in order. Cost:
     /// one lookup; the first ask of a unit's items indexes them, one
     /// decoded record per derived implementation.
-    pub fn derived_of(&self, target: DefId, pool: &InternPool) -> impl Iterator<Item = &Item> {
+    pub(crate) fn derived_of(
+        &self,
+        target: DefId,
+        pool: &InternPool,
+    ) -> impl Iterator<Item = &Item> {
         let index = self.derived.get_or_init(|| {
             let mut index: HashMap<DefId, Vec<u32>> = HashMap::default();
             for i in 0..self.len() {
@@ -2570,13 +2474,6 @@ impl Items {
     /// The `configured` items, in order, decoding only their records.
     pub fn configured(&self) -> impl Iterator<Item = &Item> {
         self.configured.iter().filter_map(|i| self.get(*i as usize))
-    }
-
-    /// The traits, in order, decoding only their records.
-    pub fn traits(&self) -> impl Iterator<Item = &Item> {
-        (0..self.len())
-            .filter(|&i| self.tags.get(i) == Some(&TRAIT))
-            .filter_map(|i| self.get(i))
     }
 
     /// How many records of items other than impls and traits were
@@ -2798,7 +2695,7 @@ pub fn unit_iface(
     }
 }
 
-/// The solver's impl table (`crates/hd_check/DESIGN.md` (trait solver) §3.3) over the impls of a
+/// The solver's impl table (`docs/compiler/type-checking.md` (trait solver) §3.3) over the impls of a
 /// scope: rows grouped by trait, in stable path order within a trait.
 /// Templates take no row; inherent blocks are not trait impls.
 #[must_use]
@@ -2848,7 +2745,7 @@ pub fn impl_table(names: &Names<'_>, impls: &[&Item]) -> ImplTable {
         .collect();
     rows.sort_stable_by_key(|r| (names.path_hash(r.trait_), r.rank));
     let mut t = ImplTable::default();
-    for (n, r) in rows.into_iter().enumerate() {
+    for r in rows {
         let Row {
             trait_,
             item,
@@ -2858,22 +2755,12 @@ pub fn impl_table(names: &Names<'_>, impls: &[&Item]) -> ImplTable {
             assoc,
             outlives,
             self_head_params,
-            rank,
+            rank: _,
         } = r;
         let def = item.def;
         let generics = &item.generics;
-        let n = u32::try_from(n).expect("impls");
-        t.by_trait
-            .entry(trait_.raw())
-            .and_modify(|e| e.1 = n + 1)
-            .or_insert((n, n + 1));
         t.trait_.push(trait_);
         t.def.push(def);
-        t.head_key.push(match kind {
-            ImplKind::TupleTemplate => HeadKey::TupleAny,
-            ImplKind::UnionTemplate => HeadKey::UnionAny,
-            _ => HeadKey::of(names.pool.types(), self_ty),
-        });
         t.n_params
             .push(u8::try_from(generics.len()).unwrap_or(u8::MAX));
         t.head_self.push(self_ty);
@@ -2931,10 +2818,7 @@ pub fn impl_table(names: &Names<'_>, impls: &[&Item]) -> ImplTable {
                 ImplOrigin::Written
             }
         });
-        t.rank
-            .push(u64::try_from(rank.0 & u128::from(u64::MAX)).expect("rank"));
     }
-    t.index();
     t
 }
 
@@ -2975,14 +2859,6 @@ pub fn show_ty_full(names: &Names<'_>, t: Ty) -> String {
         u32::MAX,
     )
     .show(t)
-}
-
-/// [`show_ty`] cut at `bytes` only: a dump, which prints one type for each
-/// row and must stay linear in the rows, though a type's whole text can be
-/// exponential in its depth.
-#[must_use]
-pub fn show_ty_within(names: &Names<'_>, t: Ty, bytes: usize) -> String {
-    Shower::new(names, names.pool.types(), (false, false), bytes, u32::MAX).show(t)
 }
 
 /// [`show_ty`] for a type that may live in a body's local pool.
@@ -3428,38 +3304,6 @@ impl<'s, 'n> Shower<'s, 'n> {
     }
 }
 
-/// Whether a bound on trait `def` implies `Copy` (`ref.copy.trait.explicit`):
-/// it is `copy`, or one of its supertraits, transitively, is. A type
-/// parameter or a trait's `Self` is `Copy` only through such a bound, as
-/// Rust's `T: Copy` holds only when written or implied by a supertrait.
-/// Cost: one visit per trait the supertrait graph reaches from `def`.
-pub fn trait_implies_copy<'a>(
-    pool: hd_types::Types<'_>,
-    find: &dyn Fn(DefId) -> Option<&'a Item>,
-    copy: DefId,
-    def: DefId,
-) -> bool {
-    let mut seen = hd_base::HashSet::default();
-    seen.insert(def);
-    let mut work = vec![def];
-    while let Some(d) = work.pop() {
-        if d == copy {
-            return true;
-        }
-        let Some(ItemData::Trait(t)) = find(d).map(|item| &item.data) else {
-            continue;
-        };
-        for &s in &t.supers {
-            if let Some((sd, _)) = pool.trait_value(s)
-                && seen.insert(sd)
-            {
-                work.push(sd);
-            }
-        }
-    }
-    false
-}
-
 #[cfg(test)]
 mod tests {
     use super::{
@@ -3672,12 +3516,7 @@ mod tests {
     }
 
     #[test]
-    fn receiver_head_fact_survives_eager_lazy_and_solver_table_headers() {
-        println!(
-            "receiver-head metadata: ItemData={}B ImplTable={}B, one bool per row, zero additional encoded bytes",
-            std::mem::size_of::<ItemData>(),
-            std::mem::size_of::<hd_types::solver::ImplTable>(),
-        );
+    fn receiver_head_fact_survives_eager_and_lazy_records_and_impl_tables() {
         let (pool, paths, syms) = (
             InternPool::new(),
             PathTable::new(),

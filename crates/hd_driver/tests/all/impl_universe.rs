@@ -1,11 +1,11 @@
-//! Impl universes (`crates/hd_check/DESIGN.md` (trait solver) §3.2, §14.2 memo invariance): two
+//! Impl universes (`docs/compiler/type-checking.md` (trait solver) §3.2, §14.2 memo invariance): two
 //! modules ask the same open goal, `Receiver: Pick[?]`, with the same
 //! traits in scope but different closures. Only `a`'s closure holds
 //! `impl Pick[Product] for Receiver`, which its unit owns only through
 //! the trait argument, so `a` finds it through the candidate directory and
 //! `b` does not, whichever body runs first and on any thread count.
 //! A misplaced impl is left out of the program, so no closure holds an
-//! unowned row; the solver's own tests cover that mechanism.
+//! unowned row; the solver's own tests (`selfhost/src/types/solver.hd`) cover that mechanism.
 
 use hd_driver::{Executor, Goal, Host, build};
 use hd_project::MemorySources;

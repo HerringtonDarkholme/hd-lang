@@ -876,7 +876,7 @@ shims of the parts that have their own. A heap object's release glue
     releases the one counted field they left, or nothing; with more left,
     it is one call of the whole value's glue, the taken parts being zero.
     An open value's parts were read as copies, so its whole release runs.
-  - *A lent reference* (`ref_word::LENT`, `[*$p .f]` into what a lent
+  - *A lent reference* (`REF_LENT`, `[*$p .f]` into what a lent
     parameter refers to) joins `Em::loans`: it takes no count where the
     referent is physical.
 - **Places rooted at the local** (docs/compiler/tir-v2.md, "Places";
@@ -1107,7 +1107,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   local reference (`&T`), which counts nothing; a count of a slot's
   address does nothing, as its count word
   is zero. A reference through a parameter's referent keeps the lent
-  rule (`ref_word::LENT`): the caller keeps that referent alive for the
+  rule (`REF_LENT`): the caller keeps that referent alive for the
   call, and a result that holds one is counted where it is returned.
   **New objects.** A copy of a local no cell holds
   (`ref.expr.allocate`) is a new object whose one count the reference
@@ -1136,7 +1136,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
 - **A reference at its local's last access**. `&x`, the
   address of cell local `x`'s cell with no field path, takes the local's
   count of the cell where move's rule 4 marks it (`Ref take`,
-  `ref_word::TAKES`, docs/compiler/tir-v2.md, "Move"): the reference is
+  `REF_TAKES`, docs/compiler/tir-v2.md, "Move"): the reference is
   stored as owned and the local is zeroed, and the pass deleted the
   local's `Drop`. Where the reference is no cell's address at this
   instance (a trait value's), it takes a count of
@@ -1395,7 +1395,7 @@ counted frames in memory 0 (`selfhost/src/emit/susp.hd`, `emit/rt/task.hd`).
   the same code without those counts. A cold call whose frame only an
   `AwaitValue` or `AwaitAll` of the caller's root takes, and whose every
   reference-holding argument is a `Ref` of a root local, calls it
-  (`pkg.own.lent`, `ref_word::LENT`). Insertion counts each such await as an
+  (`pkg.own.lent`, `REF_LENT`). Insertion counts each such await as an
   access of the local, so the local drops after it. A cancellation at the
   await cancels and drops the child in the point's unwind, before the
   exit drops the local. A frame dropped unawaited never ran, and its glue
@@ -2185,7 +2185,7 @@ references, and open values.
   counts through the known path. A local reference may point
   inside an object (a field, an element), so a local `&T` value keeps
   the page-table path. The checker keeps a counted reference whole
-  (`hd_check`'s `lower_body_refs`):
+  (`selfhost/src/check`):
   - it makes a counted `Ref` only for a whole object: a local's or a
     value's own storage (a cell, or a frame slot with its zero count
     word, §23.38) or what a counted reference refers to; a place inside
@@ -2530,7 +2530,7 @@ that only local references lend lives in a slot of its function's
 frame on the **local stack** instead.
 
 - **The bit.** The checker erases the reference kind before TIR, so it
-  records it in the `Ref`'s data word as `ref_word::LOCAL`: a `&T` or
+  records it in the `Ref`'s data word as `REF_LOCAL`: a `&T` or
   `&mut T` expression, and the address a call's `&self` or `&mut self`
   receiver takes. Nothing reads a callee's body: the bit comes from the
   declarations alone.
@@ -2550,7 +2550,7 @@ frame on the **local stack** instead.
   (`spec/lang/13-values-and-references.md#local-scope`), so the `Drop`
   stays in the local's block, and a loop's next iteration sees no
   reference into the last one's value. A frame local's count is never
-  taken (`ref_word::TAKES`). Its `Ref`s carry `ref_word::FRAME`, and a
+  taken (`REF_TAKES`). Its `Ref`s carry `REF_FRAME`, and a
   local all of whose `Ref`s do lives in a slot (`closure::slot_locals`).
   Every other local keeps its cell: a closure's capture, a
   local of a closure's body or a suspending one (but see suspending
@@ -2681,8 +2681,8 @@ dev builds keep the address at a call; the inliner's by-value binding
   passes gave the reads through the reference, so a value it keeps,
   returns or passes on as owned is a copy with a count of its own.
   Such a loan needs its local alive over the call (`held_args`): a frame
-  local (`ref_word::FRAME`), whose `Drop` follows the call, or a `Ref`
-  that takes its local's count (`ref_word::TAKES`), as `make().size()`
+  local (`REF_FRAME`), whose `Drop` follows the call, or a `Ref`
+  that takes its local's count (`REF_TAKES`), as `make().size()`
   lends its temporary. The caller then moves the value out of the local
   into the argument, with no cell, and the `Ref`'s own `Drop`, after the
   call, releases it. Any other `Ref` keeps the address, as its local's

@@ -59,14 +59,6 @@ struct Unlowered {
     ty: Option<Ty>,
 }
 
-pub(super) fn tri(t: Tri) -> u8 {
-    match t {
-        Tri::No => 0,
-        Tri::Yes => 1,
-        Tri::Maybe => 2,
-    }
-}
-
 /// Whether there are `rows`, then their count and each.
 fn rows(rows: Option<&[u32]>, w: &mut Writer) {
     if let Some(rows) = opt(rows, w) {
@@ -131,7 +123,7 @@ impl Env<'_> {
             lowered,
         } = owned;
         let check = |made| {
-            self.checked_made(body, made)
+            self.closed_made(body, made)
                 .map_err(|why| self.failed(body, &why))
         };
         decided.body = check(decided.body)?;
@@ -153,7 +145,7 @@ impl Env<'_> {
     pub(super) fn verify_elaborated(&self, body: &Body) -> StageResult<Option<String>> {
         let settled = Settling {
             marking: Marking::Template,
-            lent: false,
+            declared: false,
             silent: false,
         };
         let job = self.own_job(opt_stage::VERIFY, body, settled);
@@ -169,7 +161,7 @@ impl Env<'_> {
     pub(super) fn price(&self, body: &Body) -> StageResult<Option<u64>> {
         let settled = Settling {
             marking: Marking::Template,
-            lent: false,
+            declared: false,
             silent: false,
         };
         let job = self.own_job(opt_stage::PRICE, body, settled);
@@ -190,7 +182,7 @@ impl Env<'_> {
     ) -> StageResult<Vec<(hd_base::DefId, [bool; 4])>> {
         let settled = Settling {
             marking: Marking::Template,
-            lent: false,
+            declared: false,
             silent: false,
         };
         let calls = (body.tags.iter()).filter(|&&tag| tag == hd_tir::Tag::Call);
@@ -230,7 +222,7 @@ impl Env<'_> {
     /// The error of a vector the target has no form for, which only an
     /// instance's types show: the program's, or the compiler's own.
     fn unlowered(&self, body: &Body, why: Unlowered) -> NotImplemented {
-        let lanes = |ty| hd_mono::held::lane_count_error(&self.run.pool, self, ty);
+        let lanes = |ty| hd_mono::lane_count_error(&self.run.pool, self, ty);
         if let Some(e) = why.ty.and_then(lanes) {
             return e;
         }
@@ -270,7 +262,7 @@ impl Env<'_> {
             w.u8(u8::from(on));
         }
         w.u8(settling.marking as u8);
-        w.u8(u8::from(settling.lent));
+        w.u8(u8::from(settling.declared));
         w.u8(u8::from(settling.silent));
     }
 
@@ -334,10 +326,6 @@ impl Env<'_> {
     fn summary_words(&self, node: Node, w: &mut Writer) {
         let settled = self.settled(node);
         w.u8(u8::from(settled));
-        if let Some(at) = opt(self.return_loan_layout(node.0, node.1), w) {
-            w.u8(at);
-        }
-        w.u64(self.lent_mask(node));
         if let Some(writes) = opt(self.recorded_writes(node), w) {
             super::own::walk::put_writes(w, writes);
         }
@@ -373,7 +361,7 @@ impl Env<'_> {
             let node = self.node(t.def(r.u32())?, t.list(r.u32())?);
             let answer = self.noted(notes, || {
                 let mut w = Writer::default();
-                self.owning(|| self.summary_words(node, &mut w));
+                self.summary_words(node, &mut w);
                 let settled = w.bytes.first() == Some(&1);
                 (w.bytes, settled || which == Notes::All)
             });

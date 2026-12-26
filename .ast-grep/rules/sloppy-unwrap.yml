@@ -10,7 +10,6 @@ files:
   - crates/hd_syntax/src/**/*.rs
   - crates/hd_iface/src/**/*.rs
   - crates/hd_types/src/**/*.rs
-  - crates/hd_check/src/**/*.rs
   - crates/hd_tir/src/**/*.rs
   - crates/hd_mono/src/**/*.rs
   - crates/hd_opt/src/**/*.rs

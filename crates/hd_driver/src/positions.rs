@@ -21,9 +21,9 @@
 use hd_base::HashMap;
 use std::sync::{Arc, OnceLock};
 
+use crate::check::ported::Written;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{BuildProfile, DefId, FileId, Hash128, NodeIdx, PathId, SliceSort as _};
-use hd_check::ported::Written;
 use hd_iface::{Generic, Names, Src, show_ty_full};
 use hd_intern::{PathKind, PathTable, ShardedInterner};
 use hd_syntax::{Parse, parse};

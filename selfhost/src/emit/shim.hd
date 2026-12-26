@@ -125,7 +125,15 @@ tests:
     ## The release of a `t` where it lies.
     fn release(t: u32) -> ShimRequest:
         key := xxh3_128(&"t$t".to_utf8())
-        ShimRequest { at: key, ty: t, kind: RELEASE, portion: ALL, by_value: false, key }
+        ShimRequest {
+            at: key,
+            ty: t,
+            kind: RELEASE,
+            portion: ALL,
+            by_value: false,
+            hooked: false,
+            key,
+        }
 
     it("makes the shims a shim asks for, each once, level by level"):
         for wasm64 in [false, true]:

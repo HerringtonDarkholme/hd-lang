@@ -11,6 +11,7 @@
 ## driver's note of that, and a job names the notes it used, as rustc's
 ## queries replay a cached answer's edges.
 use std.cmp.{max, min}
+use std.collections.Set
 use std.ops.FnMut
 use pkg.hash.xxh3.Hash128
 use pkg.inline.allocations.CallMemory
@@ -61,7 +62,7 @@ use pkg.tir.rechoose.{Chosen}
 use pkg.tir.topo.view
 use pkg.tir.wire.{read_told_body}
 use pkg.types.intern.{NONE, Paths}
-use pkg.types.pool.{EMPTY_LIST, POISON, Pool, is_local, new_pool}
+use pkg.types.pool.{EMPTY_LIST, POISON, Pool, STRING, is_local, new_pool}
 use pkg.types.wire.{Reader, TableWriter, Tables, Told, read_told, reader, table_telling, writer}
 
 ## An answer, and the driver's note of what it read, or `NONE`; or what the
@@ -123,13 +124,13 @@ pub struct Build:
     # so it is there once the rest is.
     shapes: *mut ((*mut Types)?)
     parts: *mut Map[(u32, u32, u32), u32]
-    bounds: *mut Map[u32, Kept[Tri]]
     items: *mut Map[u32, Kept[*ItemFacts]]
     # What the driver said of them, and of what they are members of.
     raws: *mut Map[u32, Kept[*Raw]]
     calls: *mut Map[((u32, u32, u32), (u32, u32, u32, u32)), Worked[CallFacts]]
     bodies: *mut Map[u32, Kept[(*Hashed)?]]
-    lent: *mut Map[(u32, u32), Kept[u64]]
+    loans: *mut Map[u32, Kept[u32]]
+    lent: *mut Map[(u32, u32), Worked[u64]]
     callers: *mut Map[u32, Kept[u32]]
     guards: *mut Map[u32, Kept[bool]]
     choices: *mut Map[(u32, u32, u32), Worked[Chosen?]]
@@ -166,11 +167,11 @@ pub fn new_build(asker: *mut dyn Asker, whole: bool, wasm64: bool, proves: bool)
         chooses: box(.None),
         shapes: box(.None),
         parts: box({}),
-        bounds: box({}),
         items: box({}),
         raws: box({}),
         calls: box({}),
         bodies: box({}),
+        loans: box({}),
         lent: box({}),
         callers: box({}),
         guards: box({}),
@@ -197,6 +198,10 @@ pub fn callee_key(c: &Callee) -> ((u32, u32, u32), (u32, u32, u32, u32)):
         .Item(def, targs) => ((0, def, targs), (0, 0, 0, 0))
         .TraitMethod(trait_, method, self_ty, targs, choice, value) =>
             ((1, trait_, method), (self_ty, targs, choice, value))
+
+## Parameter `k` in a mask of an item's first 64.
+pub fn bit(k: usize) -> u64:
+    1 << u64(k)
 
 impl Build:
     ## Reads what the settings say the stage knows by name; whether it reads.
@@ -765,17 +770,68 @@ impl Build:
             .None => .None
         self.keep(self.bodies, def, found, &r, note, "a body the driver does not know")
 
-    ## The parameters `def` at `args` takes with no count, by its declaration.
+    ## The parameters `def` at `args` takes with no count, by its declaration:
+    ## the one whose loan its result carries, and a default's earlier
+    ## arguments that do not copy, which it borrows from its call.
     pub fn lends(&self, def: u32, args: u32) -> u64:
-        key := (def, args)
-        match self.kept(self.lent, &key):
+        self.worked(self.lent, (def, args), fn() -> u64:
+            item := self.item(def)
+            if !item.default_body():
+                return self.loan(def, args).map_or(0, fn(k): bit(usize(k)))
+            let mut types = self.types()
+            let out: u64 = 0
+            for (k, t) in item.params.iter().enumerate().take(64):
+                if types.copies(self.instance_type(item, args, *t)) != .Yes:
+                    out = out | bit(k)
+            out
+        )
+
+    ## The parameter that every result of `def` at `args` is, where the result
+    ## carries its loan: one that holds a count, copies, and drops nothing of
+    ## its own. An open type may do otherwise in an instance.
+    pub fn loan(&self, def: u32, args: u32) -> u32?:
+        if !self.whole:
+            return .None
+        item := self.item(def)
+        if item.suspends() || item.intrinsic.is_some():
+            return .None
+        # Most items give back nothing of the kind, whatever their bodies say.
+        if item.params.is_empty() || !self.loanable(item, args, item.result):
+            return .None
+        k := self.returned(def)
+        if k == NONE:
+            return .None
+        # The call's own place, a text, comes after the declared ones.
+        t := item.params.get(usize(k)).unwrap_or(u32(STRING))
+        if self.loanable(item, args, t): .Some(k) else: .None
+
+    # Whether `t`, of `item`'s declaration, holds a count at `args`, copies,
+    # and drops nothing of its own.
+    fn loanable(&self, item: *ItemFacts, args: u32, t: u32) -> bool:
+        if t == NONE:
+            return false
+        facts := self.ty(self.instance_type(item, args, t))
+        !facts.open() && facts.counted() && facts.copies() && !facts.drops()
+
+    ## `t`, a type of `item`'s declaration, in its instance at `args`.
+    pub fn instance_type(&self, item: *ItemFacts, args: u32, t: u32) -> u32:
+        let mut pool = self.pool
+        lowered := pool.erase_fn_deps(t)
+        at := substitute_in(&mut *pool, &item.scope, args, lowered)
+        if pool.has_param(at): at else: Declarations.close(self, pool, at)
+
+    # The parameter that every result of the checked body of `def` is, or
+    # `NONE`.
+    fn returned(&self, def: u32) -> u32:
+        match self.kept(self.loans, &def):
             .Some(known) => return known
             .None => pass
-        let .Some((tables, words)) = self.item_words(def, args) else:
-            return 0
-        let (mut r, note) = self.ask("lends", &tables, &words)
-        found := r.u64()
-        self.keep(self.lent, key, found, &r, note, "an instance the driver does not know")
+        let mut tables = self.tables()
+        row := tables.def(&*self.paths, def)
+        let (mut r, note) = self.ask("loan", &tables, &[row])
+        k := r.u8()
+        found := if k == 0xFF: NONE else: u32(k)
+        self.keep(self.loans, def, found, &r, note, "an item the driver does not know")
 
     ## What a copy that keeps the call of `c` pays for its boundary: a call
     ## that is never copied, or that leaves the module, dominates a small
@@ -957,6 +1013,47 @@ impl Build:
         found := choosing.normal(shown)
         # An implementation's binding may name a function type's dependencies.
         if found == POISON: NONE else: pool.erase_fn_deps(found)
+
+    # Whether the bounds that `owner` declares for its parameter `index` make
+    # it copy. A trait's first is `Self`, which its supertraits bound.
+    fn parameter_copies(&self, owner: u32, index: usize) -> bool:
+        let .Some(item) = self.raw(owner).item else:
+            return true
+        let mut at = index
+        if item.is_trait():
+            if index == 0:
+                return self.extends(owner, self.known.copy_trait)
+            at -= 1
+        match item.sig():
+            .Some(sig) =>
+                sig.generics.get_ref(at).is_none_or(fn(g): self.some_copies(&g.bounds))
+            .None =>
+                item.generics.get_ref(at).is_none_or(fn(g): self.some_copies(&g.bounds))
+
+    fn some_copies(&self, bounds: &List[u32]) -> bool:
+        for bound in bounds:
+            match self.pool.trait_value(*bound):
+                .Some((trait_, _)) if self.extends(trait_, self.known.copy_trait) => return true
+                _ => pass
+        false
+
+    ## Whether trait `trait_`, or one above it, is `wanted`: a bound on it is
+    ## one on `wanted` too. Cost: each once.
+    pub fn extends(&self, trait_: u32, wanted: u32) -> bool:
+        let mut seen: Set[u32] = Set::new()
+        let mut work = [trait_]
+        while true:
+            let .Some(d) = work.pop() else:
+                break
+            if d == wanted:
+                return true
+            if !seen.insert(d):
+                continue
+            for s in self.item(d).supertraits.clone():
+                match self.pool.trait_value(s):
+                    .Some((above, _)) => work.push(above)
+                    .None => pass
+        false
 
     # Whether `site` is in the result that the trait method `owner` declares,
     # so that the receiver's implementation decides what it hides. A function
@@ -1168,19 +1265,19 @@ impl Nominal for Build:
         self.item(def).copy_decl()
 
     fn open_copies(&self, t: u32) -> Tri:
-        match self.kept(self.bounds, &t):
-            .Some(known) => return known
-            .None => pass
-        let mut tables = self.tables()
-        let .Some(row) = tables.ty(&*self.pool, &*self.paths, t) else:
-            self.decline("a type with no wire form")
-            return .Maybe
-        let (mut r, note) = self.ask("copies", &tables, &[row])
-        let found: Tri = match r.u8():
-            0 => .No
-            1 => .Yes
+        match self.pool.get(t):
+            .Param(owner, index) =>
+                if self.parameter_copies(owner, usize(index)): .Yes else: .Maybe
+            .Assoc(assoc, _, _, _) =>
+                let .Some(item) = self.raw(assoc).item else:
+                    return .Maybe
+                match &item.data:
+                    .AssocType(_, bounds, _) if self.some_copies(bounds) => .Yes
+                    _ => .Maybe
+            # The hidden type's copies do not leak (`ref.copy.opaque`).
+            .Opaque(_, _, _, bound, _) =>
+                if self.some_copies(&[bound]): .Yes else: .No
             _ => .Maybe
-        self.keep(self.bounds, t, found, &r, note, "a type the driver does not know")
 
     fn is_struct(&self, def: u32) -> bool:
         match &self.item(def).data:

@@ -235,6 +235,9 @@ pub struct Collected:
     pub threads: bool = false
     ## In a program that runs steps, each key a context can hold.
     pub context_keys: Set[u32] = Set::new()
+    ## The function references' adapters whose one call gives a parameter's
+    ## loan, which the adapter counts ([`Collected.find_loans`]).
+    pub borrowing: List[u32] = []
 
 impl Collected:
     # What an instance's compiler-written body is keyed by: `build_id`'s,
@@ -268,28 +271,30 @@ impl Collected:
 
     ## Decides once how each call passes its arguments and what each
     ## instance receives lent: `lent` gives what an item's instance at its
-    ## arguments receives lent. Swift SIL fixes `@owned` and `@guaranteed`
+    ## arguments receives lent, beside what an earlier call gave. Swift SIL fixes `@owned` and `@guaranteed`
     ## on each apply operand before `IRGen` the same way. Cost: one query
     ## per instance and per recorded target.
     pub fn decide_lending[F < FnMut(u32, u32) -> u64](&mut self, mut lent: F) -> void:
         for k in 0..self.table.len():
             mask := lent(self.table.item[k], self.table.args[k])
             if k < self.table.lent.len():
-                self.table.lent[k] = mask
+                self.table.lent[k] = self.table.lent[k] | mask
             else:
                 self.table.lent.push(mask)
         for k in 0..self.calls.len():
             for (_, target) in &mut self.calls[k]:
                 match target.call():
-                    .Some(call) => *target = target.with_lends(lent(call.item, call.args))
+                    .Some(call) =>
+                        *target = target.with_lends(call.lends | lent(call.item, call.args))
                     .None => pass
         for table in &mut self.vtables:
             for slot in &mut table.slots:
                 match *slot:
-                    .Some(call) => *slot = .Some(call.with_lends(lent(call.item, call.args)))
+                    .Some(call) =>
+                        *slot = .Some(call.with_lends(call.lends | lent(call.item, call.args)))
                     .None => pass
         for (_, call) in &mut self.host_defaults:
-            *call = call.with_lends(lent(call.item, call.args))
+            *call = call.with_lends(call.lends | lent(call.item, call.args))
         for (_, codecs) in &mut self.boundary:
             match &mut codecs.seq:
                 .Some(seq) =>
@@ -302,9 +307,22 @@ impl Collected:
                     lend_all(&mut table.build, &mut lent)
                 .None => pass
 
+impl Collected:
+    ## Finds the adapters that forward their call, with no body of their own,
+    ## and whose callee's result is the loan of a parameter, as `loan` says of
+    ## an item at its arguments. Cost: a query per adapter.
+    pub fn find_loans[F < FnMut(u32, u32) -> bool](&mut self, mut loan: F) -> void:
+        for k in 0..self.table.len():
+            if self.table.sub[k] != .Adapter || self.bodies.contains_key(&u32(k)):
+                continue
+            let .Some(.Call(call)) = self.calls[k].get(&0) else:
+                continue
+            if call.is_instance() && loan(call.item, call.args):
+                self.borrowing.push(u32(k))
+
 fn lend_all[F < FnMut(u32, u32) -> u64](calls: &mut List[CallTarget], lent: &mut F) -> void:
     for call in calls:
-        *call = call.with_lends((*lent)(call.item, call.args))
+        *call = call.with_lends(call.lends | (*lent)(call.item, call.args))
 
 fn is_ref(pool: &Pool, t: u32) -> bool:
     match pool.get(t):
@@ -645,7 +663,7 @@ tests:
 
     # Every place collection keeps a target gets the mask of its item
     # (#3309).
-    it("every recorded call carries its decided lending"):
+    it("every recorded call carries what each decision lends"):
         let mut c = Collected {}
         for k in 1u32..3:
             _ := c.table.push(k, .Body(0), EMPTY_LIST, &[], &[], FRESH, NONE, at(k).key)
@@ -678,7 +696,8 @@ tests:
             ),
         }
         c.decide_lending(fn(item: u32, _args: u32) -> u64: 1u64 << u64(item))
-        assert_equal(c.table.lent, [2, 4])
+        c.decide_lending(fn(_item: u32, _args: u32) -> u64: 1)
+        assert_equal(c.table.lent, [3, 5])
         let mut seen: List[(u32, u64)] = []
         for (_, target) in &c.calls[0]:
             match target.call():
@@ -695,4 +714,4 @@ tests:
         for calls in [&seq.span, &seq.build, &table.walk, &table.build]:
             note(&mut seen, calls)
         seen.sort()
-        assert_equal(seen, [for k in 3u32..19 => (k, 1u64 << u64(k))])
+        assert_equal(seen, [for k in 3u32..19 => (k, (1u64 << u64(k)) | 1)])

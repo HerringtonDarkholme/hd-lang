@@ -1,6 +1,6 @@
 //! The lexer and parser messages a source file cannot hold: bytes that are
 //! not UTF-8, and a nesting depth built by repetition. Every other message
-//! is a stage case under `crates/hd_check/tests/cases/syntax-messages/`,
+//! is a stage case under `crates/hd_driver/tests/cases/syntax-messages/`,
 //! whose `diagnostics` view prints each one with its code and position.
 
 use hd_testkit::parse;
@@ -13,7 +13,7 @@ use super::corpus::{blocks, stage_case, stage_cases};
 fn no_message_repeats_its_code() {
     for topic in ["syntax-messages", "syntax-fix-its"] {
         // cost: one walk of each topic's folder, each case read and parsed once.
-        for path in stage_cases("hd_check", topic) {
+        for path in stage_cases("hd_driver", topic) {
             let source = std::fs::read(&path)
                 .unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
             let parsed = parse(&source);
@@ -40,7 +40,7 @@ fn no_message_repeats_its_code() {
 /// together have no more.
 #[test]
 fn each_foreign_form_has_one_diagnostic() {
-    let source = stage_case("hd_check", "syntax-messages/foreign-syntax.hd");
+    let source = stage_case("hd_driver", "syntax-messages/foreign-syntax.hd");
     let snippets = blocks(&source);
     for snippet in &snippets {
         let parsed = parse(snippet.as_bytes());
