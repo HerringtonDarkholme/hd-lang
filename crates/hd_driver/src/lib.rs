@@ -58,6 +58,7 @@ mod chunks;
 pub use chunks::ChunkPrice;
 mod collect_stage;
 mod contexts;
+mod copies;
 mod diag_rows;
 pub mod diagnostics;
 mod front;
@@ -970,6 +971,8 @@ struct ProgramTables {
     /// In shards by address, so the link's threads read it without
     /// waiting on each other.
     wires: hd_base::sharded::Sharded<HashMap<usize, own::Wire>>,
+    /// The copies that the optimizer's instances share.
+    copies: copies::Copies,
     /// The program's non-std declarations' deep hashes ([`Run::decls`]),
     /// made on first use: a stored owned form's recorded declarations
     /// and a stored unit's key read them.
@@ -4424,6 +4427,7 @@ impl Run<'_> {
             probed: Mutex::default(),
             scans: Mutex::default(),
             wires: hd_base::sharded::Sharded::new(hd_sched::map_width()),
+            copies: copies::Copies::new(hd_sched::map_width()),
             decls: OnceLock::new(),
         }));
         self.program.get().map(AsRef::as_ref)

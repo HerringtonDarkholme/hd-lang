@@ -34,6 +34,7 @@ use hd_base::wire::{Reader, Writer};
 use hd_base::work::Counter;
 use hd_base::{DefId, Hash128, NotImplemented, Stage, StageResult, WasmTarget};
 use hd_tir::Body;
+use hd_tir::body::Names;
 use hd_types::Ty;
 use hd_types::wire::{TableWriter, Tables, Told};
 
@@ -101,6 +102,11 @@ impl<'t> Message<'t> {
     pub(super) fn tell(&mut self, (tables, made): (Vec<u8>, Vec<Ty>)) {
         self.words.bytes.extend(tables);
         self.told.learn(&made);
+    }
+
+    /// Reads a body that the instance tells.
+    pub(super) fn read_body(&mut self, r: &mut Reader<'_>, names: Names<'_>) -> Option<Body> {
+        Body::read_told(r, names, self.told)
     }
 
     /// Its bytes, for a job, which reads nothing.
@@ -211,6 +217,7 @@ impl Env<'_> {
             let mut n = || usize::try_from(r.u64()).ok();
             let work = super::InlineWork {
                 preparations: n()?,
+                taken: n()?,
                 simplified: n()?,
                 rows: n()?,
                 depth: n()?,
@@ -231,6 +238,7 @@ impl Env<'_> {
         let mut counters = (self.run.counters.lock()).unwrap_or_else(PoisonError::into_inner);
         let total = &mut counters.inline_work;
         total.preparations += work.preparations;
+        total.taken += work.taken;
         total.simplified += work.simplified;
         total.rows += work.rows;
         total.depth = total.depth.max(work.depth);
@@ -385,8 +393,9 @@ impl Env<'_> {
         )
     }
 
-    /// The settings an instance starts with (`selfhost/src/program/settings.hd`).
-    pub(super) fn opt_settings(&self) -> Vec<u8> {
+    /// The settings an instance starts with (`selfhost/src/program/settings.hd`):
+    /// with `shares`, it takes copies from others and gives them its own.
+    pub(super) fn opt_settings(&self, shares: bool) -> Vec<u8> {
         let gates = &self.run.gates;
         let knobs = self.run.planner.knobs;
         let mut w = Writer::default();
@@ -402,6 +411,7 @@ impl Env<'_> {
         w.u32(knobs.max_insts);
         w.u32(knobs.max_depth);
         w.u32(knobs.cold_spill as u32);
+        w.u8(u8::from(shares));
         w.bytes
     }
 
@@ -466,7 +476,7 @@ impl Env<'_> {
             instance
         } else {
             Instance {
-                stage: runner.opt(self.opt_settings())?,
+                stage: runner.opt(self.opt_settings(self.p.copies.shared))?,
                 told: Told::default(),
             }
         };
@@ -486,7 +496,7 @@ impl Env<'_> {
         let [result, ..] = *columns;
         let result = result.ok_or("the stage gave no column 1")?;
         let mut r = Reader::new(&result);
-        let reads = Reads::read(&mut r);
+        let reads = self.p.copies.reads(r.blob());
         match r.u8() {
             // What an answer did not say, which no pass can go on without.
             0 => return Err(format!("it has no answer for {}", r.str())),
