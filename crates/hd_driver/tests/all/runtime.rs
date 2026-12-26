@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use hd_cache::MemoryStore;
+use hd_cache::CacheStore;
 use hd_driver::{Executor, Goal, Host, Output, build};
 use hd_project::MemorySources;
 use hd_sched::SerialOrder;
@@ -21,7 +21,7 @@ fn sources(dir: &str, files: &[&str]) -> MemorySources {
     s
 }
 
-fn run(store: &MemoryStore, src: &MemorySources, executor: Executor) -> Output {
+fn run(store: &dyn CacheStore, src: &MemorySources, executor: Executor) -> Output {
     let host = Host {
         executor,
         ..hd_testkit::serial_host(src, store)
@@ -40,22 +40,22 @@ fn run(store: &MemoryStore, src: &MemorySources, executor: Executor) -> Output {
 fn check(dir: &str, files: &[&str]) {
     let src = sources(dir, files);
     let serial = run(
-        &MemoryStore::default(),
+        &hd_testkit::warm_std_store(),
         &src,
         Executor::Serial(SerialOrder::Fifo),
     );
     let w = serial.wasm.expect("serial wasm");
     assert_eq!(&w[..4], b"\0asm", "{dir}");
-    let pool = run(&MemoryStore::default(), &src, Executor::Pool(4));
+    let pool = run(&hd_testkit::warm_std_store(), &src, Executor::Pool(4));
     let lifo = run(
-        &MemoryStore::default(),
+        &hd_testkit::warm_std_store(),
         &src,
         Executor::Serial(SerialOrder::Priority),
     );
     assert_eq!(pool.wasm.as_deref(), Some(w.as_slice()), "{dir}: pool");
     assert_eq!(lifo.wasm.as_deref(), Some(w.as_slice()), "{dir}: priority");
     // Warm: every code entry, suspending parts included, comes back.
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     run(&store, &src, Executor::Serial(SerialOrder::Priority));
     let again = run(&store, &src, Executor::Serial(SerialOrder::Priority));
     assert_eq!(again.counters.emitted, 0, "{dir}: re-emitted");

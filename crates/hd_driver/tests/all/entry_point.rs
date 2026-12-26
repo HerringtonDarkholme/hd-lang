@@ -9,7 +9,7 @@
 //! These tests check that a warm store and a changed entry list keep those
 //! checks right.
 
-use hd_cache::MemoryStore;
+use hd_cache::CacheStore;
 use hd_diag::Code;
 use hd_driver::{Goal, Output, Packages, build_packages};
 use hd_project::MemorySources;
@@ -32,10 +32,10 @@ fn errors(out: &Output) -> Vec<(Code, usize, usize)> {
 
 #[test]
 fn a_warm_cache_reports_the_same_errors() {
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let mut src = MemorySources::default();
     src.insert("main.hd", include_str!("programs/entry_point/main_i32.hd"));
-    let run = |store: &MemoryStore| {
+    let run = |store: &dyn CacheStore| {
         let host = hd_testkit::serial_host(&src, store);
         build_packages(&host, "app", &Packages::default(), &Goal::Analyze)
     };
@@ -47,7 +47,7 @@ fn a_warm_cache_reports_the_same_errors() {
 
 #[test]
 fn naming_an_executable_changes_the_cached_check() {
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let mut src = MemorySources::default();
     src.insert("src/lib.hd", include_str!("programs/entry_point/lib.hd"));
     src.insert("src/tool.hd", include_str!("programs/entry_point/tool.hd"));

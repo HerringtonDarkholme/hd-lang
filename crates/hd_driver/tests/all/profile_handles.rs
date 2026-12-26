@@ -10,7 +10,7 @@ use std::io::Write as _;
 use std::process::Stdio;
 
 use hd_base::SliceSort as _;
-use hd_cache::{CacheStore, MemoryStore};
+use hd_cache::CacheStore;
 use hd_driver::{BuildProfile, Goal, OptLevel, Output, Packages, build_packages};
 use hd_project::MemorySources;
 
@@ -225,7 +225,7 @@ fn an_uncalled_self_returning_handle_method_links_after_the_handle_free_build() 
 /// calls it, so it imports nothing.
 #[test]
 fn a_handle_trait_edit_relinks() {
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let traits = ["Files", "FileHandle"];
     let cold = build_in(&store, &format!("{FILES}{MAIN}"), &traits);
     assert!(cold.wasm.is_some(), "{}", cold.render());
@@ -346,7 +346,7 @@ fn the_builtin_file_handle_needs_no_private_codecs() {
     // FsRead.open returns File. Its set_times accepts FileTimes, but
     // built-in methods use the ABI table even for private fields.
     let out = build_in(
-        &MemoryStore::default(),
+        &hd_testkit::warm_std_store(),
         include_str!("programs/profile_handles/builtin_file.hd"),
         &[],
     );
@@ -363,7 +363,7 @@ fn the_builtin_file_handle_needs_no_private_codecs() {
 #[test]
 fn a_profile_still_encodes_the_same_private_file_times() {
     let out = build_in(
-        &MemoryStore::default(),
+        &hd_testkit::warm_std_store(),
         include_str!("programs/profile_handles/profile_file_times.hd"),
         &["Times"],
     );

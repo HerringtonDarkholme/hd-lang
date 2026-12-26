@@ -4,12 +4,12 @@
 //! passes is one `member-not-derivable` at the opt-in, naming the member,
 //! however the template obtains its walker.
 
-use hd_cache::MemoryStore;
+use hd_cache::CacheStore;
 use hd_diag::Code;
 use hd_driver::{Goal, Output, build};
 use hd_project::MemorySources;
 
-fn build_with(src: &MemorySources, store: &MemoryStore) -> Output {
+fn build_with(src: &MemorySources, store: &dyn CacheStore) -> Output {
     let host = hd_testkit::serial_host(src, store);
     build(&host, "app", &Goal::Analyze)
 }

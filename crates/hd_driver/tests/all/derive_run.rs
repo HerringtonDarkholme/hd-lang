@@ -6,15 +6,15 @@ use std::path::Path;
 
 use hd_testkit::Scratch;
 
-use hd_cache::MemoryStore;
+use hd_cache::CacheStore;
 use hd_driver::{Goal, OptLevel, Output, Packages, build_packages};
 use hd_project::MemorySources;
 
-fn build_with(store: &MemoryStore, files: &[(&str, &str)]) -> Output {
+fn build_with(store: &dyn CacheStore, files: &[(&str, &str)]) -> Output {
     build_at(store, files, OptLevel::Dev)
 }
 
-fn build_at(store: &MemoryStore, files: &[(&str, &str)], level: OptLevel) -> Output {
+fn build_at(store: &dyn CacheStore, files: &[(&str, &str)], level: OptLevel) -> Output {
     let mut src = MemorySources::default();
     for (name, text) in files {
         src.insert(name, text);
@@ -97,7 +97,7 @@ impl[T] Show for T by Structure:
         )
     };
     let main = include_str!("programs/derive_run/main.hd");
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let first = build_with(&store, &[("main.hd", main), ("show.hd", &show("=", ""))]);
     assert_eq!(run(&first, "edit-0"), "x=1 y=2 \n");
     let helper = build_with(&store, &[("main.hd", main), ("show.hd", &show(":", ""))]);
@@ -195,7 +195,7 @@ fn once_handles_keep_a_single_facts_owner() -> Result<(), Box<dyn std::error::Er
         ),
     ] {
         let out = build_at(
-            &MemoryStore::default(),
+            &hd_testkit::warm_std_store(),
             &[("main.hd", source)],
             OptLevel::Optimized,
         );

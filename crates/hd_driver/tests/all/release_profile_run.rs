@@ -14,13 +14,13 @@
 use std::path::Path;
 use std::process::Output as Run;
 
-use hd_cache::MemoryStore;
+use hd_cache::CacheStore;
 use hd_driver::{BuildProfile, Goal, Output, Packages, build_packages};
 use hd_project::MemorySources;
 use hd_testkit::Scratch;
 
 fn build_in(
-    store: &MemoryStore,
+    store: &dyn CacheStore,
     src: &MemorySources,
     goal: &Goal,
     profile: BuildProfile,
@@ -35,7 +35,7 @@ fn build_in(
     out
 }
 
-fn program(store: &MemoryStore, src: &MemorySources, profile: BuildProfile) -> Output {
+fn program(store: &dyn CacheStore, src: &MemorySources, profile: BuildProfile) -> Output {
     let goal = Goal::Program {
         entry: "main".into(),
     };
@@ -85,7 +85,7 @@ fn one_file(text: &str) -> MemorySources {
 /// The inactive body must not take the active body's path or anchors.
 #[test]
 fn configured_range_panic_has_the_active_profiles_source_line() {
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let src = one_file(include_str!("programs/release_profile_run/step.hd"));
     let mut pool = hd_driver::PositionPool::default();
     let ops = include_str!("../../../../lib/std/ops.hd");
@@ -136,7 +136,7 @@ const NEXT: &str = include_str!("programs/release_profile_run/next.hd");
 /// its own profile's code, and the second debug build reads the first's.
 #[test]
 fn debug_and_release_builds_never_share_code() {
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let src = one_file(NEXT);
     let debug = program(&store, &src, BuildProfile::Checked);
     let debug_wasm = debug.wasm.expect("wasm");
@@ -176,7 +176,7 @@ fn debug_and_release_builds_never_share_code() {
 fn a_test_run_keeps_the_test_profile() {
     let text = include_str!("programs/release_profile_run/next_with_a_test.hd");
     let src = one_file(text);
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let goal = Goal::Tests {
         module: None,
         filter: None,

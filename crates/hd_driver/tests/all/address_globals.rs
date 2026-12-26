@@ -5,7 +5,6 @@
 
 use std::fmt::Write as _;
 
-use hd_cache::MemoryStore;
 use hd_driver::{Executor, Goal, Host, Output, build};
 use hd_project::MemorySources;
 use hd_sched::SerialOrder;
@@ -34,7 +33,7 @@ fn program(n: usize) -> String {
 fn built(n: usize, executor: Executor) -> Output {
     let mut src = MemorySources::default();
     src.insert("main.hd", &program(n));
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let host = Host {
         executor,
         ..hd_testkit::serial_host(&src, &store)
