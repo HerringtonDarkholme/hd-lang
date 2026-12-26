@@ -1787,13 +1787,14 @@ fn profile_entry(text: &str) -> bool {
 
 /// A fixture whose only harness is a single-file `tests:` block, or a
 /// single test module or integration test file whose top-level
-/// registrations are its test cases.
+/// registrations are its test cases. Only an integration test's cases get a
+/// runtime profile's providers (`module.testing.kind-decides`).
 fn plain_tests(text: &str) -> bool {
-    (text.lines().any(|line| line.starts_with("tests:"))
-        || directive(text, "fixture-test-layout").is_some())
+    let layout = directive(text, "fixture-test-layout");
+    (text.lines().any(|line| line.starts_with("tests:")) || layout.is_some())
+        && (layout == Some("integration") || directive(text, "fixture-runtime-profile").is_none())
         && !text.lines().any(|line| line.starts_with("## "))
         && [
-            "fixture-runtime-profile",
             "fixture-runtime-scenario",
             "fixture-runtime-pending-function",
             "fixture-package-tree",
@@ -1866,6 +1867,7 @@ fn build_error(built: &Output) -> Option<Verdict> {
 fn run_tests(
     case: &Case,
     runnable: &Runnable,
+    profile: Option<&str>,
     program: &str,
     serial: usize,
     run: &mut TestRun,
@@ -1905,7 +1907,7 @@ fn run_tests(
             .map(|(case, (test, init))| format!("{test}:{init}:{}", case.kind))
             .collect();
         let started = Instant::now();
-        let result = in_worker(node_wasm, serial, None, Some(&list.join(",")));
+        let result = in_worker(node_wasm, serial, profile, Some(&list.join(",")));
         {
             let mut stats = RUNTIME_STATS.lock().expect("runtime stats lock");
             let stats = stats.entry(tier(case)).or_default();
@@ -1921,7 +1923,7 @@ fn run_tests(
     let stdout = if mode == EngineMode::Node {
         node.expect("Node mode ran Node")
     } else {
-        wasmtime::test_stdout(case, wasm, &runs, node.as_deref())?
+        wasmtime::test_stdout(case, wasm, profile, &runs, node.as_deref())?
     };
     // One line per case, or per row of an `it_each` case, whose `test`
     // field names its case's export; a table with no rows has one line
@@ -2002,7 +2004,8 @@ fn tests_case(case: &Case, fixture: &Fixture, store: &Store, serial: usize) -> V
         &fixture_test_goal(fixture),
     );
     let mut run = TestRun::default();
-    match run_tests(case, &built, "tests", serial, &mut run) {
+    let profile = directive(&fixture.text, "fixture-runtime-profile");
+    match run_tests(case, &built, profile, "tests", serial, &mut run) {
         Ok(()) => judge_tests(case, fixture, &run),
         Err(verdict) => verdict,
     }
@@ -2026,7 +2029,7 @@ fn tree_tests_case(case: &Case, fixture: &Fixture, store: &Store, serial: usize)
             store,
             &fixture_test_goal(fixture),
         );
-        if let Err(verdict) = run_tests(case, &built, "tests", serial, &mut run) {
+        if let Err(verdict) = run_tests(case, &built, None, "tests", serial, &mut run) {
             return verdict;
         }
     }
@@ -2065,7 +2068,7 @@ fn run_doc_tests(
             continue;
         }
         let built = build_runnable(fixture, &sources, store, &goal);
-        run_tests(case, &built, &format!("doc{index}"), serial, run)?;
+        run_tests(case, &built, None, &format!("doc{index}"), serial, run)?;
     }
     Ok(())
 }
@@ -2536,7 +2539,7 @@ fn std_runtime_modules_pass_their_hd_tests_on_the_linear_backend() {
         };
         let built = build_runnable(&fixture, &fixture.sources, &store, &goal);
         let mut run = TestRun::default();
-        let verdict = run_tests(&case, &built, "tests", (1 << 41) + serial, &mut run)
+        let verdict = run_tests(&case, &built, None, "tests", (1 << 41) + serial, &mut run)
             .map_or_else(|verdict| verdict, |()| judge_tests(&case, &fixture, &run));
         assert_eq!(
             verdict,
