@@ -1,0 +1,99 @@
+## `hd release VERSION` (`cli.release.*`): tags the commit of the package's
+## Git repository as that version of it. It builds and publishes nothing.
+##
+## Cost: one read of `hd.toml`, one look at each requirement, and two runs of
+## git.
+use pkg.command.places.here
+use pkg.command.report.{HD_FAILURE, Reporter, fail}
+use pkg.command.words.with_format
+use pkg.deps.git.Git
+use pkg.deps.machine.Machine
+use pkg.deps.workspace.Manifests
+use pkg.diag.record.error
+use pkg.project.manifest.Requirement
+use pkg.project.version.Version
+use std.fs.FsRead
+use std.host.Sys
+
+pub fn run!(args: List[string]) -> u8 $ Console + FsRead + Machine + Sys:
+    let (json, words) = match with_format(args):
+        .Ok(read) => read
+        .Err(why) => return fail(why)
+    let mut reporter = Reporter::new(json)
+    if words.len() != 1:
+        return reporter.command_fail(
+            "release",
+            "`hd release` takes one version, as `hd release 1.2.3`",
+        )
+    let .Some(version) = Version::parse(words[0]) else:
+        return reporter.command_fail(
+            "release",
+            "the version must be SemVer without a leading v or package prefix",
+        )
+    start := match here():
+        .Ok(start) => "$start"
+        .Err(why) => return reporter.fail(why)
+    let mut manifests = Manifests::new()
+    let .Some(package) = manifests.package!(start) else:
+        return reporter.command_fail("release", "`hd release` needs a package in a Git repository")
+    manifest := match manifests.manifest!(package):
+        .Ok(.Some(manifest)) => manifest
+        .Ok(.None) => return reporter.fail("$package has no hd.toml")
+        .Err(why) => return reporter.fail(why)
+    unversioned := fn(list: &List[Requirement]) -> bool:
+        list.iter().any(fn(r): r.path.is_some() && r.version.is_none())
+    if unversioned(&manifest.dependencies) || unversioned(&manifest.dev_dependencies):
+        let mut report = error("a tagged version cannot require an unversioned path dependency")
+        report.code = .Some("invalid-requirement")
+        return reporter.stop(&[report])
+    match Git::new().tag_package!(package, &version):
+        .Ok(_) => reporter.finish(0)
+        .Err(why) => reporter.fail(why)
+
+tests:
+    use pkg.deps.testing.{FakeMachine, answered, failed}
+    use std.console.MemoryConsole
+    use std.fs.FsWrite
+    use std.host.ScriptedSys
+    use std.path.Path
+    use std.testing.it_each
+
+    ## What `hd release` does with the words of `line` in a package of
+    ## `manifest`: its status, what it printed, and the tag it asked git for.
+    fn released!(line: string, manifest: string) -> string:
+        machine := FakeMachine::new()
+        machine.files.create_dir_all!(Path("/w/lint")).unwrap()
+        machine.files.write_bytes!(Path("/w/lint/hd.toml"), manifest.to_utf8()).unwrap()
+        machine.reply("--show-prefix", answered("lint/\n"))
+        machine.reply("tag --no-sign", answered(""))
+        machine.reply("lint/v9.0.0", failed(128, "fatal: tag 'lint/v9.0.0' already exists\n"))
+        console := MemoryConsole::new()
+        sys := ScriptedSys::new({ "current_dir": "/w/lint" })
+        status := $.with(Console=console, FsRead=machine.files, Machine=machine, Sys=sys):
+            run!(line.split(" ").filter(fn(w): *w != "").collect())
+        tags := machine.ran().iter().filter(fn(c): c.contains("--no-sign")).count()
+        "$status $tags ${console.output().join("")}${console.error_output().join("")}"
+
+    it_each("a version is one tag", [
+        ("1.2.3", 0, "0 1 "),
+        ("--format json 1.2.3-rc.1", 0, "0 1 {\"kind\":\"summary\""),
+        ("9.0.0", 0, "101 1 error: "),
+        ("", 0, "101 0 hd release: `hd release` takes one version"),
+        ("1.2.3 4", 0, "101 0 hd release: `hd release` takes one version"),
+        ("v1.2.3", 0, "101 0 hd release: the version must be SemVer"),
+        ("--format xml", 0, "101 0 error: `--format` takes `text` or `json`"),
+        ("1.2.3", 1, "0 1 "),
+        ("1.2.3", 2, "101 0 error: invalid-requirement: a tagged version cannot require"),
+        ("1.2.3", 3, "101 0 error: invalid-requirement: a tagged version cannot require"),
+        ("1.2.3", 4, "101 0 hd release: `hd release` needs a package"),
+    ], body=fn!(row: (string, usize, string)):
+        manifests := [
+            "[package]\nname = \"lint\"\n",
+            "[package]\n[dependencies]\na = { path = \"../a\", version = \"1.0.0\" }\n",
+            "[package]\n[dependencies]\na = { path = \"../a\" }\n",
+            "[package]\n[dev-dependencies]\na = { path = \"../a\" }\n",
+            "[workspace]\nmembers = []\n",
+        ]
+        said := released!(row._0, manifests[row._1])
+        assert(said.starts_with(row._2), said)
+    )

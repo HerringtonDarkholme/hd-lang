@@ -26,10 +26,10 @@ says.
 | `iface` | nothing: a unit's interface is its row of its source set's `depfiles` record. The kind keeps old disk indexes valid | none | none |
 | `check` | one module and role, in sections: diagnostics with severities and fix-its, metadata with the module's content hash, the module's items, TIR (only when the module has no error), test registrations, the init summary, `dbg` references, frame names with each body's frame sites (each syntax node's code line and newlines past its start, so a warm run's positions read no parse or text), its part of its unit's checks, and the C tables of its host traits; a REPL input adds its bindings | `ModuleFinish` | output, `InitOrder`, D2, `hd check --tests`, `hd test` |
 | `lint` | a root module's lint findings, under its `check_key` and the linter's identity; a hit skips the analysis walk | `ModulePrep` when the lint hook runs on the module | `ModulePrep` |
-| `uses` | a module's uses index, under its `check_key`: what each name it spells refers to, which references read | `ModulePrep` when the run records uses | references (`hd_lsp`) |
+| `uses` | a module's uses index, under its `check_key`: what each name it spells refers to, which references read | `ModulePrep` when the run records uses | hover, definition, references (`hd_driver::ide`) |
 | `parse` | empty: its presence says a file's bytes parse with no diagnostic | `ModulePrep` | `ModulePrep`, before trusting a `check` hit |
 | `graph` | one entry per package run for the overlap findings and every unit's init order, keyed by their part keys; empty, per source set and unit-row content (`rows_claim_key`): its presence says a run published those unit rows | the last of `Coherence` and the `InitOrder`s to finish; a set's last `UnitIface` or `HeaderCheck` | output, `PackageResult`, D2; `UnitGraph` |
-| `depfiles` | per source set, its last-run record (stamp and skim per file) and, per check run kind, its module rows and unit rows: the unit's interface (§4.11), its anchored diagnostics, private and loop names, module uses, its transitive hash and value units (§5.3) and read list, then its header findings and use diagnostics (`hdr_key`); per run key, the stored package result and a caller's stored report (§5.5); per job of the package stage that only read, its answer and the hash of each read (`hd_deps::stage`) | a run that changed the set's files; a check run that changed a row or missed its result | every later run (§5.5) |
+| `depfiles` | per source set, its last-run record (stamp and skim per file) and, per check run kind, its module rows and unit rows: the unit's interface (§4.11), its anchored diagnostics, private and loop names, module uses, its transitive hash and value units (§5.3) and read list, then its header findings and use diagnostics (`hdr_key`); per run key, the stored package result and a caller's stored report (§5.5); per job of the package stage that only read, its answer and the hash of each read (`hd_deps::stage`); per job about a build's modules, the same (`hd_driver::modules`) | a run that changed the set's files; a check run that changed a row or missed its result | every later run (§5.5) |
 | `link` | the program's Wasm, keyed by `prog_key`; the REPL prelude with its session exports | `Link` | D2, the REPL |
 | `owned` | one body after the ownership passes, in the wire form's owned section, and its hash. A std body is keyed by the toolchain (std's hash), pipeline, build profile, the checked and verify settings and the checked body's TIR hash. A std generic instance whose arguments name only std declarations (every nested type, closure capture, trait binding and row) is keyed as a std body plus its canonical arguments, so programs share it, as rustc shares upstream monomorphizations. A dev build's package body and any other generic instance add the root package's key and settings; an instance adds its instance key. Their entry lists the bodies the passes read, each by path and TIR hash, and the non-std declarations the body, those bodies and the owned form name, with the instance's type arguments, each by its deep hash (`hd_driver/src/unit_decls.rs`), checked on load, so an added function no body names keeps every entry. A body the compiler writes in a dev build (`own/made.rs`) is keyed by the body as written, its canonical type arguments and the same settings, and lists the same reads. A release component's and inlined body's entry records the same declarations as `Decl` reads | `Collect`, after the passes on a miss | `Collect`, before running them |
 | `scans` | what collection's scans of one instance, one per sub-body, asked for (`crates/hd_mono/DESIGN.md` §13.2), under its `owned` entry's key: the digest of what that entry was made from and the owned hash of each other body they read, checked on load, then each scan's columns | `Collect`, after a scan in a dev build | `Collect`, in place of the instance's body |
@@ -312,7 +312,8 @@ obj/
 
 The images of the stages `hd` runs, by content, and the Node host that starts
 them are native code, so they are in `native/stages/`, beside `obj`: outside
-the cap, and removed by `hd clean --cache`.
+the cap, and removed by `hd clean --cache`. An image that nothing has used for
+five days goes when a command makes one (`crates/hd_command/DESIGN.md` §7.6).
 
 - **Logical framing is unchanged.** Each range in a data pack is one complete
   HDCE frame: the same 64-byte header, 16-byte section rows, length-prefixed
@@ -887,8 +888,9 @@ something); plus whatever those k changes make the checker redo. Still
 O(n) beyond the record reads: the unit interfaces each key's deep
 hashes come from. A no-change run reads no source
 file and writes nothing; an `hd check` run also makes one cache lookup
-per disk set (its stamp table) and one more (the package result), hashes
-each listed path and content stamp once, and
+per disk set (its stamp table) and two more (the table of its modules, some
+50 bytes per file, and the package result), hashes each listed path and
+content stamp once, and
 reads the files its replayed diagnostics are located in.
 
 ### 5.7 Eviction And The Size Cap

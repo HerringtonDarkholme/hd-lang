@@ -63,11 +63,16 @@ pub struct BodyRange:
 pub struct HeaderSkeleton:
     pub source_hash: Hash128
     pub api_text_hash: Hash128
+    ## The source's hash in a file where no implementation has a `by`, so
+    ## none is a template.
     pub template_text_hash: Hash128
     pub token_hash: Hash128
     ## The start of each code line, in order.
     pub code_lines: List[u32]
     pub bodies: List[BodyRange]
+    ## The bodies that no interface reads, as byte ranges in source order;
+    ## one may hold others.
+    pub unread: List[(u32, u32)]
     ## Each `use` line outside the `tests:` blocks, as a byte range.
     pub uses: List[(u32, u32)]
     ## Each `use` line inside a `tests:` block.
@@ -78,6 +83,12 @@ struct Logical:
     line: usize
     first: usize
     last: usize
+    # Its last colon outside brackets, which opens its suite if it has one.
+    colon: usize?
+    # Whether a token that starts a suite's header comes before that colon.
+    opener: bool
+    # Whether it is an implementation's header with a `by`.
+    by: bool
 
 ## The skeleton of `lexed`, a file's tokens.
 pub fn skim_lexed(lexed: &Lexed) -> HeaderSkeleton:
@@ -96,17 +107,27 @@ pub fn skim_lexed(lexed: &Lexed) -> HeaderSkeleton:
             token_hash: zero,
             code_lines: [],
             bodies: [],
+            unread: [],
             uses: [],
             test_uses: [],
         }
-    logical := logical_lines(tokens)
+    logical := logical_lines(source, tokens)
     bodies := body_ranges(source, tokens, &logical)
     # What the two placing passes looked at: the counted test's work.
     let mut steps: usize = 0
-    let (uses, test_uses) = split_test_uses(use_ranges(source, tokens), &bodies, &mut steps)
-    api := api_hash(source, tokens, &bodies, &logical)
-    template := template_text_hash(source, tokens, &bodies, &logical, &mut steps)
-    lines := code_lines(tokens)
+    ends := line_token_ends(tokens)
+    uses_of := use_ranges(source, tokens, &ends)
+    let (uses, test_uses) = split_test_uses(uses_of, &bodies, &mut steps)
+    decls := decl_line_starts(tokens)
+    unread := unread_bodies(&bodies, &decls)
+    api := api_hash(source, tokens, &unread, &logical, &decls)
+    source_hash := xxh3_128(source)
+    # Only a file with a template needs the narrower hash.
+    template := if logical.any(fn(l): l.by):
+        template_text_hash(source, tokens, &bodies, &logical, &decls, &mut steps)
+    else:
+        source_hash
+    lines := code_lines(tokens, &ends)
     endings := crlf_lines(source, tokens)
     let mut content = joined(source.len() + lines.len())
     let mut starts: List[u32] = List::with_capacity(lines.len())
@@ -121,12 +142,13 @@ pub fn skim_lexed(lexed: &Lexed) -> HeaderSkeleton:
         for b in &endings:
             content.push(*b)
     HeaderSkeleton {
-        source_hash: xxh3_128(source),
+        source_hash,
         api_text_hash: with_endings(api, &endings),
         template_text_hash: with_endings(template, &endings),
         token_hash: xxh3_128(&content.done()),
         code_lines: starts,
         bodies,
+        unread,
         uses,
         test_uses,
     }
@@ -162,41 +184,63 @@ fn word_is(source: &List[u8], start: u32, end: u32, bytes: &List[u8]) -> bool:
 
 # The logical lines (`lex.line.logical`): each line whose first token is
 # outside brackets, with the lines inside brackets that it continues.
-fn logical_lines(tokens: &TokenBuf) -> List[Logical]:
+fn logical_lines(source: &List[u8], tokens: &TokenBuf) -> List[Logical]:
     let mut out: List[Logical] = []
     let depth: u32 = 0
     let line: usize = 0
+    # Of the line so far: whether it has a suite's opener, or an `impl`.
+    let opener = false
+    let implements = false
+    let mut open = Logical { line, first: 0, last: 0, colon: .None, opener, by: false }
     for index in 0..tokens.len():
         if depth == 0 && (index == 0 || tokens.is_line_first(index)):
             start := tokens.start[index]
             while line + 1 < tokens.line_start.len() && tokens.line_start[line + 1] <= start:
                 line += 1
             if index > 0:
-                last := out.len() - 1
-                out[last].last = index - 1
-            # The last one goes on to the last token.
-            out.push(Logical { line, first: index, last: tokens.len() - 1 })
+                open.last = index - 1
+                out.push(open)
+            opener = false
+            implements = false
+            open = Logical { line, first: index, last: index, colon: .None, opener, by: false }
         kind := tokens.kind[index]
-        if opens(kind):
+        if kind == IDENT:
+            if implements && word_is(source, tokens.start[index], tokens.end[index], &BY_WORD):
+                open.by = true
+        else if kind == COLON:
+            if depth == 0:
+                open.colon = .Some(index)
+                open.opener = opener
+        else if opens(kind):
             depth += 1
-        else if closes(kind) && depth > 0:
-            depth -= 1
+        else if closes(kind):
+            if depth > 0:
+                depth -= 1
+        else if can_open_suite(kind):
+            opener = true
+            implements = implements || kind == KW_IMPL
+    # The last one goes on to the last token.
+    if tokens.len() > 0:
+        open.last = tokens.len() - 1
+        out.push(open)
     out
 
 fn can_open_suite(kind: u8) -> bool:
     (
-        kind == KW_FN
-        || kind == KW_STRUCT
-        || kind == KW_ENUM
-        || kind == KW_TRAIT
-        || kind == KW_IMPL
-        || kind == KW_TESTS
-        || kind == KW_IF
-        || kind == KW_FOR
-        || kind == KW_WHILE
-        || kind == KW_MATCH
-        || kind == KW_ELSE
-        || kind == FAT_ARROW
+        kind == FAT_ARROW
+        || kind >= KW_ELSE && (
+            kind == KW_FN
+            || kind == KW_STRUCT
+            || kind == KW_ENUM
+            || kind == KW_TRAIT
+            || kind == KW_IMPL
+            || kind == KW_TESTS
+            || kind == KW_IF
+            || kind == KW_FOR
+            || kind == KW_WHILE
+            || kind == KW_MATCH
+            || kind == KW_ELSE
+        )
     )
 
 fn header_kind(kind: u8) -> u8:
@@ -243,36 +287,16 @@ fn body_ranges(source: &List[u8], tokens: &TokenBuf, logical: &List[Logical]) ->
         line := logical[n].line
         first := logical[n].first
         last := logical[n].last
-        # The suite's colon: the last one outside the line's brackets.
-        let depth: u32 = 0
-        let colon = NONE
-        for index in first..last + 1:
-            kind := tokens.kind[index]
-            if opens(kind):
-                depth += 1
-            else if closes(kind):
-                if depth > 0:
-                    depth -= 1
-            else if kind == COLON && depth == 0:
-                colon = u32(index)
-        if colon == NONE:
+        let .Some(colon_at) = logical[n].colon else:
             continue
-        colon_at := usize(colon)
-        let opener = false
-        let head = ERROR
-        let head_found = false
-        for index in first..colon_at + 1:
-            kind := tokens.kind[index]
-            if can_open_suite(kind):
-                opener = true
-            if !head_found && kind != KW_PUB:
-                head = kind
-                head_found = true
-        if !opener:
+        if !logical[n].opener:
             continue
+        let head = first
+        while head < colon_at && tokens.kind[head] == KW_PUB:
+            head += 1
         indent := tokens.line_indent[line]
         header_start := tokens.line_start[line]
-        kind := header_kind(head)
+        kind := header_kind(tokens.kind[head])
         if colon_at < last:
             ranges.push(
                 BodyRange {
@@ -331,9 +355,8 @@ fn line_token_ends(tokens: &TokenBuf) -> List[usize]:
 # The byte range of each `use` line, from its `use` to its last token. A
 # group the line opens and does not close runs to the next `}`; the
 # search for it only moves forward, so all of them cost O(tokens).
-fn use_ranges(source: &List[u8], tokens: &TokenBuf) -> List[(u32, u32)]:
+fn use_ranges(source: &List[u8], tokens: &TokenBuf, line_end: &List[usize]) -> List[(u32, u32)]:
     let mut result: List[(u32, u32)] = []
-    line_end := line_token_ends(tokens)
     let brace: usize = 0
     for line in 0..line_end.len():
         next := line_end[line]
@@ -395,10 +418,14 @@ fn split_test_uses(
             outside.push(span)
     (outside, inside)
 
+## Where each code line of a file starts (`HeaderSkeleton.code_lines`), from its
+## tokens alone.
+pub fn code_line_starts(tokens: &TokenBuf) -> List[u32]:
+    [for (start, _) in code_lines(tokens, &line_token_ends(tokens)) => start]
+
 # The code lines: each line on which a token or a documentation comment
 # starts, as (line start, content end).
-fn code_lines(tokens: &TokenBuf) -> List[(u32, u32)]:
-    ends := line_token_ends(tokens)
+fn code_lines(tokens: &TokenBuf, ends: &List[usize]) -> List[(u32, u32)]:
     let mut out: List[(u32, u32)] = []
     let doc: usize = 0
     comments := tokens.com_kind.len()
@@ -460,26 +487,33 @@ fn declares_item(decls: &List[u32], start: u32, end: u32) -> bool:
     i := decls.partition_point(fn(s): *s < start)
     i < decls.len() && decls[i] < end
 
-# The api text hash: every token, with line and indent markers, except
-# function bodies, `tests:` blocks and top-level statements; a body or
-# statement that declares a local item stays.
+# The bodies that no interface reads, in source order: each function body
+# that declares no local item, and each `tests:` block. One may hold others.
+fn unread_bodies(bodies: &List[BodyRange], decls: &List[u32]) -> List[(u32, u32)]:
+    let mut out: List[(u32, u32)] = []
+    for body in bodies:
+        unread := if body.kind == FUNCTION:
+            !declares_item(decls, body.body_start, body.body_end)
+        else:
+            body.kind == TESTS
+        if unread:
+            out.push((body.body_start, body.body_end))
+    out.sort()
+    out
+
+# The api text hash: every token, with line and indent markers, except the
+# `unread` bodies and top-level statements; a statement that declares a
+# local item stays.
 fn api_hash(
     source: &List[u8],
     tokens: &TokenBuf,
-    bodies: &List[BodyRange],
+    unread: &List[(u32, u32)],
     logical: &List[Logical],
+    decls: &List[u32],
 ) -> Hash128:
-    decls := decl_line_starts(tokens)
-    let mut hidden: List[(u32, u32)] = []
-    for body in bodies:
-        hide := if body.kind == FUNCTION:
-            !declares_item(&decls, body.body_start, body.body_end)
-        else:
-            body.kind == TESTS
-        if hide:
-            hidden.push((body.body_start, body.body_end))
+    let mut hidden = unread.clone()
     for span in top_level_statements(source, tokens, logical):
-        if !declares_item(&decls, span._0, span._1):
+        if !declares_item(decls, span._0, span._1):
             hidden.push(span)
     text_hash(source, tokens, logical, hidden)
 
@@ -491,9 +525,9 @@ fn template_text_hash(
     tokens: &TokenBuf,
     bodies: &List[BodyRange],
     logical: &List[Logical],
+    decls: &List[u32],
     steps: &mut usize,
 ) -> Hash128:
-    decls := decl_line_starts(tokens)
     let mut by_impls: List[usize] = []
     for k in 0..bodies.len():
         if bodies[k].kind == IMPL && header_has_by(source, tokens, &bodies[k]):
@@ -504,7 +538,7 @@ fn template_text_hash(
     for body in bodies:
         let hide = false
         if body.kind == FUNCTION:
-            if !declares_item(&decls, body.body_start, body.body_end):
+            if !declares_item(decls, body.body_start, body.body_end):
                 while (
                     next < by_impls.len()
                     && bodies[by_impls[next]].header_start <= body.header_start
@@ -577,9 +611,21 @@ impl Joined:
         self.bytes[self.len] = byte
         self.len += 1
 
-    # Adds `source[start..end]`. A vector may write past it, into the room.
+    # Adds `source[start..end]`.
     fn copy(&mut self, source: &List[u8], start: usize, end: usize) -> void:
         self.reserve(end - start)
+        self.place(source, start, end)
+
+    # Adds a token's kind and text.
+    fn token(&mut self, kind: u8, source: &List[u8], start: usize, end: usize) -> void:
+        self.reserve(end - start + 1)
+        self.bytes[self.len] = kind
+        self.len += 1
+        self.place(source, start, end)
+
+    # Adds `source[start..end]`, which there is room for. A vector may write
+    # past it, into the rest of the room.
+    fn place(&mut self, source: &List[u8], start: usize, end: usize) -> void:
         let at = start
         while at < end && at + 16 <= source.len():
             Simd::[u8, 16].load(source, at).store(&mut self.bytes, self.len + at - start)
@@ -651,8 +697,7 @@ fn text_hash(
                 while indents[indents.len() - 1] > indent:
                     _ := indents.pop()
                     bytes.push(0xf2)
-        bytes.push(tokens.kind[index])
-        bytes.copy(source, usize(start), usize(tokens.end[index]))
+        bytes.token(tokens.kind[index], source, usize(start), usize(tokens.end[index]))
     xxh3_128(&bytes.done())
 
 # The top-level statements: each logical line at column 0 that starts no
@@ -743,17 +788,18 @@ tests:
                 text += "tests:\n    use pkg.t$i\n"
             lexed := lex(text.to_utf8())
             tokens := &lexed.tokens
-            logical := logical_lines(tokens)
+            logical := logical_lines(&lexed.source, tokens)
             bodies := body_ranges(&lexed.source, tokens, &logical)
             let mut steps: usize = 0
             let (outside, inside) = split_test_uses(
-                use_ranges(&lexed.source, tokens),
+                use_ranges(&lexed.source, tokens, &line_token_ends(tokens)),
                 &bodies,
                 &mut steps,
             )
             assert_equal(outside.len(), n)
             assert_equal(inside.len(), n)
-            _ := template_text_hash(&lexed.source, tokens, &bodies, &logical, &mut steps)
+            decls := decl_line_starts(tokens)
+            _ := template_text_hash(&lexed.source, tokens, &bodies, &logical, &decls, &mut steps)
             steps
         small := work(200)
         assert(small > 0 && work(2000) <= 10 * small, "200 of each take $small")

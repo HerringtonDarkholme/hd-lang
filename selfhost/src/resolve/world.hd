@@ -48,7 +48,10 @@ pub struct ModIn:
     ## Whether it then records each name that the module's bodies write, not
     ## only those of a declaration with a lifecycle line.
     pub names: bool = false
-    ## The expression whose members it then records, for a completion.
+    ## The byte where a completion asks for what may be written
+    ## (`pkg.ide.complete`).
+    pub complete: usize? = .None
+    ## The expression whose members the check then records.
     pub receiver: usize? = .None
     ## The capabilities that the test runner binds for its test cases, each a
     ## module and a name (`module.testing.runner-provider`): none when the
@@ -57,6 +60,13 @@ pub struct ModIn:
     ## Whether each of its checked bodies is held to the verifier
     ## (`pkg.tir.verify`).
     pub verify: bool = false
+    ## Whether the job gives its bodies where it has an error too, which its
+    ## entry leaves out: a query reads them.
+    pub whole: bool = false
+    ## Whether later inputs of a REPL session see its top-level bindings and may
+    ## assign them: it is one, or `src/lib.hd` (`cli.repl.declarations.bindings`,
+    ## `cli.repl.package.lib`).
+    pub lasting: bool = false
 
 ## What a REPL input sees besides its own names (`SessionScope`):
 ## `src/lib.hd`'s scope, its private declarations included, with each
@@ -115,6 +125,11 @@ pub trait Questions:
     ## The interface of the unit `key`, which `iface` answered `1` for:
     ## what [`decode_iface`] reads.
     fn interface(&mut self, key: string) -> List[u8]
+    ## The driver's answer to a question that only an editor asks
+    ## (`pkg.ide`), as bytes; empty when it has none.
+    fn give(&mut self, question: string, key: string) -> List[u8]:
+        let (_, _) = (question, key)
+        []
     ## The top-level bindings that the check of the module `module` of a REPL
     ## session gave: what [`earlier_bindings`](pkg.check.earlier) reads.
     fn bindings(&mut self, module: string) -> List[u8]:
@@ -781,17 +796,23 @@ fn read_units(
             else if v[0] == "names" && v.len() == 1 && !mods.is_empty():
                 k := mods.len() - 1
                 mods[k].names = true
-            else if v[0] == "receiver" && v.len() == 2 && !mods.is_empty():
-                let .Ok(node) = v[1].parse::[usize]() else:
-                    return .Err("bad receiver line '$next'")
+            else if v[0] == "complete" && v.len() == 2 && !mods.is_empty():
+                let .Ok(offset) = v[1].parse::[usize]() else:
+                    return .Err("bad complete line '$next'")
                 k := mods.len() - 1
-                mods[k].receiver = .Some(node)
+                mods[k].complete = .Some(offset)
             else if v[0] == "binds" && v.len() == 3 && !mods.is_empty():
                 k := mods.len() - 1
                 mods[k].binds.push((v[1], v[2]))
             else if v[0] == "verify" && v.len() == 1 && !mods.is_empty():
                 k := mods.len() - 1
                 mods[k].verify = true
+            else if v[0] == "whole" && v.len() == 1 && !mods.is_empty():
+                k := mods.len() - 1
+                mods[k].whole = true
+            else if v[0] == "lasting" && v.len() == 1 && !mods.is_empty():
+                k := mods.len() - 1
+                mods[k].lasting = true
             else if v[0] == "host" && v.len() == 3:
                 host.push((v[1], v[2]))
             else if v[0] == "fuel" && v.len() == 2:

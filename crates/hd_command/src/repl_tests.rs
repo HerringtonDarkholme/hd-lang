@@ -20,7 +20,7 @@ use hd_run::RunEnd;
 use hd_run_wasmtime::{EngineConfig, HostIo};
 use hd_testkit::Scratch;
 
-use super::{Bounds, Line, Lines, Streams, is_complete};
+use super::{Bounds, Line, Lines, Rules, Shell, Streams};
 use crate::disk;
 
 const SCRATCH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp");
@@ -56,8 +56,8 @@ struct Script {
     history: Vec<String>,
     /// Called with each line before it is handed out.
     on_line: Option<OnLine>,
-    /// What Tab completes from, which the session updates.
-    analysis: super::lsp::ReplAnalysis,
+    /// The way to the rules, for what a key press asks of them.
+    rules: Arc<Mutex<Option<Rules>>>,
 }
 
 impl Script {
@@ -81,8 +81,8 @@ impl Lines for Script {
     fn remember(&mut self, line: &str) {
         self.history.push(line.to_owned());
     }
-    fn analysis(&self) -> super::lsp::ReplAnalysis {
-        self.analysis.clone()
+    fn follow(&mut self, rules: Option<Rules>) {
+        *self.rules.lock().expect("lock") = rules;
     }
 }
 
@@ -154,6 +154,22 @@ fn session_on(
     }
 }
 
+/// A session in `dir` without its rules, which writes to no stream.
+fn shell(dir: &Path) -> Shell {
+    let sink = Buffer::default();
+    let streams = Streams {
+        io: HostIo {
+            out: Box::new(sink.clone()),
+            err: Box::new(sink.clone()),
+            input: None,
+        },
+        diags: Box::new(sink),
+    };
+    let program = disk::load_session(dir).expect("the session's scope");
+    let kind = crate::engine::EngineKind::Wasmtime;
+    Shell::new(kind, dir.to_path_buf(), program, Bounds::default(), streams).expect("a session")
+}
+
 /// Runs a session outside any package.
 fn session(lines: &[&str]) -> Transcript {
     let dir = Scratch::new(SCRATCH, &format!("repl-outside-{}", unique()));
@@ -194,22 +210,11 @@ fn a_session_builds_for_wasmtime_in_the_dev_pipeline() {
     };
     assert_eq!(super::PIPELINE, pipeline);
     let dir = Scratch::new(SCRATCH, &format!("repl-pipeline-{}", unique()));
-    let mut program = disk::load_session(&dir).expect("the session's scope");
-    let compiler = super::Compiler::new();
+    let mut shell = shell(&dir);
+    shell.keep(1, "x := +1\n");
     crate::take_built();
-    program
-        .sources
-        .add_synthetic(&hd_project::repl_file(1), "x := +1\n");
-    let (wasm, _, diags) = super::build_session(
-        &program,
-        &compiler,
-        &[],
-        1,
-        1,
-        super::PIPELINE.target,
-        &hd_driver::Session::linked(),
-    );
-    assert!(wasm.is_some(), "{diags:?}");
+    let diags = shell.build(1, &[], false);
+    assert!(shell.built.is_some(), "{diags:?}");
     assert_eq!(crate::take_built(), [pipeline]);
 }
 
@@ -1118,35 +1123,6 @@ fn reload_skips_and_reports_a_stopped_input() {
     );
 }
 
-/// The parser decides when an input is whole.
-#[test]
-fn completeness_follows_the_parser() {
-    for whole in [
-        "1 + 2\n",
-        "x := [1, 2]\n",
-        "if true: println(1)\n",
-        "fn f() -> i32: +1\n",
-        "s := \"\"\"a\nb\"\"\"\n",
-        "s := \"\"\"a\n    b\"\"\"\n",
-        "f(\n    +1)\n",
-    ] {
-        assert!(is_complete(whole), "{whole:?}");
-    }
-    for part in [
-        "fn f() -> i32:\n",
-        "fn f() -> i32:\n    +1\n",
-        "xs := [1,\n",
-        "f(\n",
-        "s := \"\"\"a\n",
-        "1 +\n",
-        "match x:\n",
-        "f(\n    +1,\n",
-        "if x:\n    f(\n        +1)\n",
-    ] {
-        assert!(!is_complete(part), "{part:?}");
-    }
-}
-
 /// What Tab offers for each of `asks` (a line, with the cursor at its
 /// end unless a cursor byte is given) after a session in `dir` reads
 /// `inputs`: the word's start and the candidates.
@@ -1158,7 +1134,7 @@ fn completions(
     let mut lines = inputs.to_vec();
     lines.push(":help");
     let mut script = Script::of(&lines);
-    let analysis = script.analysis.clone();
+    let rules = Arc::clone(&script.rules);
     let asks: Vec<(String, usize)> = asks
         .iter()
         .map(|(line, at)| ((*line).to_owned(), at.unwrap_or(line.len())))
@@ -1168,8 +1144,9 @@ fn completions(
     script.on_line = Some(Box::new(move |line| {
         if line == ":help" {
             let mut seen = seen_in.lock().expect("lock");
+            let rules = rules.lock().expect("lock").clone().expect("the rules");
             for (ask, at) in &asks {
-                seen.push(analysis.complete(ask, *at));
+                seen.push(rules.complete(ask, *at).expect("the rules answer"));
             }
         }
     }));
@@ -1319,44 +1296,20 @@ fn members_complete_after_a_dot() {
     }
 }
 
-/// Tab completes the word before the cursor and reports where it starts;
-/// it offers nothing for an empty word, a number, or text in a string or
-/// a comment, and the commands at the start of a `:` line.
+/// A key press colours the line, and the rules answer it beside a session.
 #[test]
-fn the_word_before_the_cursor_completes_outside_strings_and_comments() {
-    let dir = package("complete-words", &[]);
-    let seen = completions(
-        &dir,
-        &["fn price(n: i32) -> i32: n"],
-        &[
-            ("f(pri) + 1", Some(5)),
-            ("", None),
-            ("f(", None),
-            ("12pri", None),
-            ("\"pri", None),
-            ("\"a pri", None),
-            ("x := 1 # pri", None),
-            ("#pri", None),
-            ("'p", None),
-            ("\"a ${pri", None),
-            ("\"a\" + pri", None),
-            (":re", None),
-            (":", None),
-            ("  :he", Some(5)),
-            (":reload pri", None),
-        ],
-    );
-    let both = vec!["price".to_owned(), "println".to_owned()];
-    assert_eq!(seen[0], (2, both.clone()));
-    for (i, (_, c)) in seen.iter().enumerate().take(9).skip(1) {
-        assert!(c.is_empty(), "{i}: {c:?}");
-    }
-    assert_eq!(seen[9].1, both);
-    assert_eq!(seen[10].1, both);
-    assert_eq!(seen[11].1, [":reload"]);
-    assert_eq!(seen[12].1, [":doc", ":help", ":quit", ":reload"]);
-    assert_eq!(seen[13], (2, vec![":help".to_owned()]));
-    assert!(seen[14].1.is_empty());
+fn a_line_is_coloured_at_the_prompt() {
+    let dir = package("colours", &[]);
+    let mut script = Script::of(&["1"]);
+    let rules = Arc::clone(&script.rules);
+    let painted = Arc::new(Mutex::new(String::new()));
+    let shown = Arc::clone(&painted);
+    script.on_line = Some(Box::new(move |line| {
+        let rules = rules.lock().expect("lock").clone().expect("the rules");
+        *shown.lock().expect("lock") = rules.painted(line).expect("the rules answer");
+    }));
+    session_in(&dir, script, |_| {});
+    assert_eq!(*painted.lock().expect("lock"), "\x1b[33m1\x1b[0m");
 }
 
 /// A later input's declaration of a name already declared is offered
@@ -1407,8 +1360,8 @@ fn resident_kib() -> u64 {
         .expect("ps prints the RSS in KiB")
 }
 
-/// Runs 1,000 inputs through the session API the REPL uses
-/// (`build_session` over the kept inputs, then `run`, which replays them),
+/// Runs 1,000 inputs as the REPL does (`Shell::build` over the kept inputs,
+/// then `Shell::run`, which replays them),
 /// and prints one line every 50 inputs: the process RSS, the build and run
 /// time of the input just done, the mean of the 50 before it, and the
 /// journal size. `bench/metrics`'s `long-session` runs this test and reads
@@ -1417,64 +1370,30 @@ fn long_session(mix: bool) {
     const INPUTS: u32 = 1000;
     const STEP: u32 = 50;
     let dir = Scratch::new(SCRATCH, &format!("repl-long-{}", unique()));
-    let program = disk::load_session(&dir).expect("the session's scope");
     let config = EngineConfig::pipeline(super::PIPELINE.level);
     let stack = hd_run_wasmtime::thread_stack(&config);
     let thread = std::thread::Builder::new()
         .stack_size(stack)
         .spawn(move || {
-            let sink = Buffer::default();
-            let io = HostIo {
-                out: Box::new(sink.clone()),
-                err: Box::new(sink.clone()),
-                input: None,
-            };
-            let setup = hd_run::HostSetup {
-                grants: hd_run::Grants::default(),
-                limits: hd_run::Limits::default(),
-                args: Vec::new(),
-                program: String::new(),
-            };
-            let session = hd_run_wasmtime::WasmtimeEngine::new(config)
-                .expect("engine")
-                .session(&setup, io)
-                .expect("session");
-            let mut repl = super::Repl::new(
-                session,
-                dir.to_path_buf(),
-                program,
-                super::lsp::ReplAnalysis::default(),
-            );
+            let mut shell = shell(&dir);
             println!("LONG-SESSION-START rss_kib={}", resident_kib());
             let (mut build_sum, mut run_sum) = (0.0f64, 0.0f64);
             for index in 0..INPUTS {
                 let text = long_input(index, mix);
-                repl.next += 1;
-                let file = hd_project::repl_file(repl.next);
-                repl.program.sources.add_synthetic(&file, &text);
+                let number = index + 1;
+                shell.keep(number, &text);
                 let start = Instant::now();
-                let (wasm, added, diags) = super::build_session(
-                    &repl.program,
-                    &repl.compiler,
-                    &[],
-                    repl.next,
-                    repl.next,
-                    super::PIPELINE.target,
-                    &repl.metadata,
-                );
+                let diags = shell.build(number, &[], false);
                 let build = start.elapsed().as_secs_f64();
-                let wasm = wasm.unwrap_or_else(|| panic!("input {index} {text:?}: {diags:?}"));
-                let mut sources = super::sources(&repl.inputs);
-                sources.push((repl.next, &text));
+                assert!(shell.built.is_some(), "input {index} {text:?}: {diags:?}");
                 let start = Instant::now();
-                let ran = repl.session.run(&wasm, &sources, Some(repl.next));
+                let ran = shell.run(Some(number), None);
                 let run = start.elapsed().as_secs_f64();
                 assert!(
                     matches!(ran, Ok(super::Ran { live: Some((RunEnd::Exit(0), _)), .. })),
                     "input {index}"
                 );
-                repl.metadata.add(added.expect("completed input metadata"));
-                repl.inputs.insert(repl.next, text.clone());
+                shell.commit(false);
                 build_sum += build;
                 run_sum += run;
                 if (index + 1) % STEP == 0 {
@@ -1486,7 +1405,7 @@ fn long_session(mix: bool) {
                         run * 1e6,
                         build_sum / f64::from(STEP) * 1e6,
                         run_sum / f64::from(STEP) * 1e6,
-                        repl.session.journal_len(),
+                        shell.session.journal_len(),
                     );
                     (build_sum, run_sum) = (0.0, 0.0);
                 }

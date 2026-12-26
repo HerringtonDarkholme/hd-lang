@@ -114,6 +114,11 @@ fn rows_of(r: &mut Reader) -> List[u32]?:
     rows := r.words(n)
     if r.ok(): .Some(rows) else: .None
 
+## Whether the instruction `i` of `b` stands for an error.
+pub fn poisoned(b: &Body, i: usize) -> bool:
+    tag := b.tags[i]
+    tag == POISON || (tag == HOLE && (b.a[i] != NONE || b.b[i] != NONE))
+
 # The outline's head: counts, the result's type, whether an instruction stands
 # for an error, then where each part starts. A part starts with its count.
 SEEN_LEN := 0
@@ -191,7 +196,7 @@ pub fn outline(b: &Body, values: usize, ids: &mut BodyIds) -> List[u32]:
     out.extend(List::filled(b.sub_root.len(), 0u32))
     for i in 0..b.len():
         tag := b.tags[i]
-        if tag == POISON || (tag == HOLE && (b.a[i] != NONE || b.b[i] != NONE)):
+        if poisoned(b, i):
             out[SEEN_POISONED] = 1
         else if tag == CLOSURE && !b.is_instantiation(i):
             row := b.b[i]

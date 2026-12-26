@@ -2,6 +2,7 @@
 //! package's result over all of them.
 
 use super::*;
+use hd_types::wire::Tables;
 
 impl Run<'_> {
     fn check_key(&self, m: usize) -> Option<Hash128> {
@@ -72,7 +73,7 @@ impl Run<'_> {
         // CI must not reuse an unchecked result from an ordinary compiler run.
         key.u8(u8::from(self.verify_tir));
         // A body path may name a module another module's text publishes.
-        self.hash_publication(m, &mut key);
+        key.hash(self.skim_of(m).names.publication);
         if let Some(read) = self
             .host_reads
             .boundaries
@@ -287,8 +288,7 @@ impl Run<'_> {
         let row = self
             .analyze()
             .then(|| self.rows.get(&self.table, mi, key, source))
-            .flatten()
-            .filter(|_| !self.queried(mi));
+            .flatten();
         // A module that does not parse is checked every run, its broken
         // declarations left out (`grammar.recovery.item`), and never
         // stored: the key ignores comments and blank lines, which can
@@ -307,36 +307,27 @@ impl Run<'_> {
             None
         };
         let analysis_missing = cached_analysis.is_none() && self.lint_runs(mi);
-        // Uses is independent of the check entry. Parse errors can
-        // depend on trivia that the check key omits, so never cache them.
-        if parses
-            && self.records_uses(mi)
+        // The map of a module's names is independent of the check entry.
+        // Parse errors can depend on trivia that the check key omits, so
+        // never cache them.
+        let maps = parses && self.asked_of(mi) == Some(unit_stage::Notes::Names);
+        if maps
             && let Some(parts) = self.lookup(EntryKind::Uses, key)
-            && let [bytes] = &parts[..]
-            && let Some(index) = self.read_uses(mi, bytes)
+            && let [map] = &parts[..]
         {
-            let _ = self.written[mi].set(index);
+            let _ = self.told[mi].set(map.to_vec());
         }
-        let index_uses = self.records_uses(mi);
-        let fresh_facts = self.probing(mi) || self.annotates(mi) || index_uses;
-        let (cached, _owed) =
-            if !parses || analysis_missing || self.renders_module(mi) || fresh_facts {
-                (None, None)
-            } else if let Some(sections) = row {
-                (Some((sections, CheckInput::Row)), None)
-            } else {
-                match self.lookup_owed(EntryKind::Check, key) {
-                    // An entry with errors holds no bodies, which a hover or
-                    // references query reads: checked again.
-                    Ok(sections)
-                        if self.rechecks_queried(mi) && self.entry_has_errors(mi, &sections) =>
-                    {
-                        (None, None)
-                    }
-                    Ok(sections) => (Some((sections, CheckInput::Fetched(key))), None),
-                    Err(owed) => (None, Some(owed)),
-                }
-            };
+        let asked = self.asked_of(mi).is_some();
+        let (cached, _owed) = if !parses || analysis_missing || self.renders_module(mi) || asked {
+            (None, None)
+        } else if let Some(sections) = row {
+            (Some((sections, CheckInput::Row)), None)
+        } else {
+            match self.lookup_owed(EntryKind::Check, key) {
+                Ok(sections) => (Some((sections, CheckInput::Fetched(key))), None),
+                Err(owed) => (None, Some(owed)),
+            }
+        };
         if let Some((sections, entry)) = cached {
             if let Some(findings) = cached_analysis {
                 self.lint_keep(mi, findings);
@@ -345,42 +336,36 @@ impl Run<'_> {
             self.read_check(mi, &sections, entry);
             return 0;
         }
-        let mut scratch = DiagBuf::default();
-        let lowered = self.lower_module(mi, &mut scratch);
         if self.stop_source_error() {
             return 0;
         }
-        let Some(Some(lowered)) = self.stage(Stage::ModulePrep, Ok(lowered)) else {
+        let unit = self.table.modules[mi].unit;
+        if self.iface_of(unit).is_none() || self.check_view(self.module_units(mi)).is_none() {
             self.blocked(Stage::Body);
             self.blocked(Stage::ModuleFinish);
             let _ = self.check[mi].set(None);
             return 0;
-        };
-        // The scratch holds what the module's uses report, which the
-        // unit's `HeaderCheck` reports to the user.
-        let use_errors = (0..scratch.len()).any(|i| {
-            scratch.severity[i] == Severity::Error && hd_iface::USE_CODES.contains(&scratch.code[i])
-        });
-        // Both stages use the same frozen interface and role. Borrow the
-        // scopes and anchors for checking, then transfer the declarations
-        // to ModuleFinish for inferred signature updates.
-        // REPL inputs already depend on the previous input's ModulePrep
-        // and their library's ModulePrep. Those tasks now finish their
-        // checks before returning, so all session bindings are ready here.
+        }
+        self.report_lock().ok(Stage::ModulePrep);
         // Preserve stage attribution although these stages no longer
         // need scheduler nodes. The caller excludes their time from Prep.
         let t0 = self.host.clock.now_ns();
-        self.body(mi, &lowered);
-        if index_uses
-            && parses
-            && let Some(index) = self.written[mi].get()
+        let given = self.check_module(mi);
+        if maps
+            && asked
+            && let Some(map) = self.told[mi].get()
         {
-            self.put(EntryKind::Uses, key, &[&self.write_uses(mi, index)]);
+            self.put(EntryKind::Uses, key, &[map]);
         }
         let t1 = self.host.clock.now_ns();
         // Publish under the key we looked up. Its inputs are frozen
         // before ModulePrep, so avoid walking the module's uses twice.
-        self.module_finish(mi, key, lowered.items, use_errors);
+        if let Some(given) = given {
+            self.module_finish(mi, key, given);
+        } else {
+            self.blocked(Stage::ModuleFinish);
+            let _ = self.check[mi].set(None);
+        }
         let t2 = self.host.clock.now_ns();
         let body_ns = t1.saturating_sub(t0);
         let finish_ns = t2.saturating_sub(t1);
@@ -522,7 +507,7 @@ impl Run<'_> {
     /// that must be checked together ([`Self::checked_together`]) have one,
     /// on the first that asks: a module that waits here for another's call
     /// runs nothing meanwhile, and the call waits on no other task.
-    fn ported_bodies(&self, m: usize) -> Result<&Ported, NotImplemented> {
+    pub(crate) fn given(&self, m: usize) -> Result<CheckedModule, NotImplemented> {
         let fi = self.table.modules[m].unit.idx();
         let unit = &self.table.units[fi];
         let alone = [ModuleId::from_raw(u32_of(m))];
@@ -533,7 +518,7 @@ impl Run<'_> {
         if with_tests || !modules.contains(&alone[0]) {
             modules = &alone;
         }
-        let given = self.ported[modules[0].idx()].get_or_init(|| {
+        let given = self.given[modules[0].idx()].get_or_init(|| {
             let asks: Vec<_> = modules
                 .iter()
                 .map(|m| self.stage_asks(m.idx(), with_tests))
@@ -543,12 +528,13 @@ impl Run<'_> {
             self.checking((fi, m), |instance, serve| {
                 instance.check(&self.names(), (unit.path.as_str(), &asks), job, serve)
             })
+            .map(|given| given.into_iter().map(|m| Mutex::new(Some(m))).collect())
         });
         match given {
             Ok(given) => {
-                // ruled out: the job was for `m`, or for its whole unit.
+                // ruled out: the job was for `m`, whose one check asks here.
                 let at = modules.iter().position(|x| x.idx() == m);
-                at.and_then(|k| given.get(k)).ok_or_else(|| {
+                at.and_then(|k| lock(given.get(k)?).take()).ok_or_else(|| {
                     let what = format!("the front stage left out module {m}");
                     NotImplemented::bug(Stage::Body, what)
                 })
@@ -646,6 +632,10 @@ impl Run<'_> {
             notes: self.stage_notes(m),
             binds,
             verify: self.verify_tir,
+            whole: self.renders_module(m),
+            // `src/lib.hd`'s are seen by every input whose session holds it
+            // (`cli.repl.package.lib`).
+            lasting: self.repl_number(m).is_some() || self.lib_module() == Some(m),
         }
     }
 
@@ -672,11 +662,8 @@ impl Run<'_> {
     /// The facts of module `m` that its check stage notes.
     fn stage_notes(&self, m: usize) -> unit_stage::Notes {
         use unit_stage::Notes;
-        if self.probing(m) {
-            let receiver = self.probe_node(m);
-            Notes::Completion { receiver }
-        } else if self.records_uses(m) || self.rechecks_queried(m) {
-            Notes::Names
+        if let Some(asked) = self.asked_of(m) {
+            asked
         } else if self.collect_checked_facts(m) {
             Notes::Lints
         } else {
@@ -684,238 +671,26 @@ impl Run<'_> {
         }
     }
 
-    /// `Body(m)`: every body of the module, in source order.
-    fn body(&self, m: usize, lowered: &ModOut) {
-        if self.stop_source_error() {
-            return;
-        }
-        if self.check_view(self.module_units(m)).is_none() {
-            self.blocked(Stage::Body);
-            let _ = self.body[m].set(None);
-            return;
-        }
-        let out = (self.ported_bodies(m)).and_then(|given| self.body_given(m, given, lowered));
-        let out = match out {
-            Err(e) if !e.bug && !e.out_of_fuel && e.limit.is_none() => {
-                lock(&self.unsupported).insert(m, e);
-                self.blocked(Stage::Body);
-                None
-            }
-            out => self.stage(Stage::Body, out),
-        };
-        let _ = self.body[m].set(out);
-    }
-
-    /// `ModuleFinish(m)`: writes the `check` entry and, for an analysis
-    /// run, the module's separate policy-free `lint` entry. Check sections: diagnostics;
-    /// meta (the module's content hash, which `prog_key` reads); the
-    /// module's items; TIR, one record per body; a test run's
-    /// registrations; the init summary, which `InitOrder` reads; the `dbg`
-    /// references; each body's frame name (`positions`); its part of its unit's checks
-    /// (`joint`); and the C tables of its host traits (`c_tables`).
-    fn module_finish(&self, m: usize, key: Hash128, mut all_items: Vec<Item>, use_errors: bool) {
-        let Some(Some(BodyOut {
-            bodies,
-            configured: cfg_bodies,
-            diags,
-            derived,
-            inferred,
-            dbg,
-            bindings,
-            joint,
-            constants,
-            passed,
-            flow,
-            c_tables,
-        })) = self.body[m].get()
-        else {
-            self.blocked(Stage::ModuleFinish);
-            let _ = self.check[m].set(None);
-            return;
-        };
-        let names = self.names();
-        let lines = self.lines(m);
-        let mut dw = Writer::default();
-        diag_rows::write_rows(&mut dw, diags, &lines, |w, i| {
-            write_labels(w, &self.anchor_labels(diags, i));
-        });
+    /// `ModuleFinish(m)`: stores the `check` entry that hd's checker made
+    /// (`selfhost/src/check/kept.hd` has its sections) and, for an analysis
+    /// run, the module's separate policy-free `lint` entry; and reads the
+    /// entry as a warm run does.
+    fn module_finish(&self, m: usize, key: Hash128, given: CheckedModule) {
         // Invariant 3 (`crates/hd_tir/DESIGN.md` §4.13.11): `Hole` and
         // `Poison` only where something reported an error. The error may
         // be another unit's, whose `HeaderCheck` can finish after this
         // module, so with none yet `PackageResult` decides
         // ([`Run::settle_poison`]). The entry is not stored: a stored one
         // would hide a compiler bug from the next run.
-        let unexplained = (!diags.has_errors() && !use_errors && !lock(&self.diags).has_errors())
-            .then(|| bodies.iter().find(|b| b.poisoned))
-            .flatten();
-        if let Some(b) = unexplained {
-            lock(&self.unexplained_poison).get_or_insert_with(|| names.path(b.item));
-        }
-        let mut content = hd_base::StableHasher::new("tir-content");
-        let keep: &[Written] = if diags.has_errors() { &[] } else { bodies };
-        let cfg_bodies: HashMap<usize, BuildProfile> = cfg_bodies.iter().copied().collect();
-        let tw = self.write_bodies(keep, &cfg_bodies, Some(&mut content));
-        let summary = joint::encode_flow((constants, passed), flow, &names, &lines);
-        // The init order of a module cycle reads the summary, and the
-        // program runs that order: the summary is part of the content
-        // `prog_key` reads.
-        let mut sh = hd_base::StableHasher::new("init-summary");
-        sh.bytes(&summary);
-        content.hash(sh.finish());
-        // A test run's case items join the module's items, and its
-        // registrations are a fifth section.
-        let (case_items, regs) = match self.tests[m].get() {
-            Some((i, r)) => (i.as_slice(), r.as_slice()),
-            None => (&[][..], &[][..]),
-        };
-        all_items.extend_from_slice(case_items);
-        add_derived_methods(&names, &mut all_items, derived);
-        // An omitted result type or row is the inferred one in the module's
-        // items, which `Collect` and the program's emission read: a body's
-        // code key and its callers' hold its row's keys (`crates/hd_mono/DESIGN.md` §12.4).
-        let mut by_def: HashMap<DefId, Vec<&crate::check::ported::Inferred>> = HashMap::default();
-        for i in inferred {
-            by_def.entry(i.def).or_default().push(i);
-        }
-        for it in &mut all_items {
-            if let Some(infs) = by_def.get(&it.def)
-                && let ItemData::Fn(sig, _) | ItemData::Method { sig, .. } = &mut it.data
-            {
-                for inf in infs {
-                    if let Some(ret) = inf.ret {
-                        sig.ret = ret;
-                    }
-                    if let Some(row) = inf.row {
-                        sig.row = row;
-                    }
-                }
-            }
-        }
-        let mut rw = Writer::default();
-        encode_regs(regs, &mut rw, &lines);
-        let items = match hd_iface::encode_items(&names, &all_items, &[], &[]) {
-            Ok(x) => x,
-            Err(e) => {
-                self.stage::<()>(Stage::ModuleFinish, Err(e));
-                let _ = self.check[m].set(None);
-                return;
-            }
-        };
-        // The link reads the declarations as well as the bodies: a trait's
-        // methods are a handle's imports and a struct's fields its
-        // boundary codec, and a test run's registrations pick its cases.
-        // An edit to them can leave every body's TIR as it was (#316).
-        let mut ih = hd_base::StableHasher::new("items");
-        ih.bytes(&items);
-        let items_hash = ih.finish();
-        content.hash(items_hash);
-        content.hash(regs_hash(regs));
-        // The program holds the tables, which the handle traits of other
-        // modules are part of.
-        content.bytes(c_tables);
-        let mut meta = Writer::default();
-        meta.hash(content.finish());
-        let init = crate::check::init::default_body_def(
-            &names,
-            names.item(&self.table.modules[m].path, "init"),
-            "init",
-        );
-        meta.u8(u8::from(keep.iter().any(|b| b.item == init)));
-        meta.hash(items_hash);
-        // The references to `dbg`, whichever the profile: a release build
-        // reads them (`module.dbg.release`), so they stay out of the TIR
-        // content hash and the entry holds one answer for every profile.
-        let mut gw = Writer::default();
-        gw.len_of(dbg);
-        for r in dbg {
-            lines.write(&mut gw, r.span.lo);
-            lines.write(&mut gw, r.span.hi);
-            gw.u8(u8::from(r.call));
-        }
-        let mut fw = Writer::default();
-        let body_items: Vec<DefId> = keep.iter().map(|b| b.item).collect();
-        // `fn.caller.frames`: a `@track_caller` function's frames name its
-        // caller instead. One pass over the items; most modules have none.
-        let tracked: hd_base::HashSet<DefId> = all_items
-            .iter()
-            .filter(|i| i.fn_attrs().is_some_and(|a| a.track_caller))
-            .map(|i| i.def)
-            .collect();
-        // Each method's frame names its impl's type: the impls by item,
-        // indexed in the same pass, so a method finds its impl by one
-        // probe, not a scan of the module's items (#1888).
-        let mut impls: HashMap<DefId, (&[hd_iface::Generic], hd_types::Ty)> = HashMap::default();
-        for i in &all_items {
-            if let ItemData::Impl { self_ty, .. } = &i.data {
-                impls.entry(i.def).or_insert((&i.generics, *self_ty));
-            }
-        }
-        positions::write_frame_names(
-            &mut fw,
-            &self.paths,
-            &body_items,
-            &cfg_bodies,
-            &|d| {
-                let &(generics, self_ty) = impls.get(&d)?;
-                Some(positions::self_type_name(&names, generics, self_ty))
-            },
-            &|d| tracked.contains(&d),
-        );
-        // Where each body's frames stand, so a later run's positions read
-        // no parse (`positions::write_frame_sites`).
-        if let Some(parse) = self.parse[m].get() {
-            let text = &self.texts[m];
-            positions::write_frame_sites(&mut fw, keep, &|node| {
-                let at = positions::site(parse, text, node)?;
-                Some(positions::code_line_of(lines.starts, text, at))
-            });
-        }
-        let joint = joint::encode_joint(joint, &lines);
-        let mut sections: Vec<&[u8]> = vec![
-            &dw.bytes,
-            &meta.bytes,
-            &items,
-            &tw.bytes,
-            &rw.bytes,
-            &summary,
-            &gw.bytes,
-            &fw.bytes,
-            &joint,
-            c_tables,
-        ];
-        // A REPL input's interface: its top-level bindings, which later
-        // inputs read and assign (`cli.repl.declarations.bindings`), and
-        // `src/lib.hd`'s, which every input whose session holds it reads
-        // (`cli.repl.package.lib`). A module with errors joins no session,
-        // so it binds nothing.
-        let input_iface;
-        if self.repl_number(m).is_some() || self.lib_module() == Some(m) {
-            let keep: &[InputBinding] = if diags.has_errors() { &[] } else { bindings };
-            input_iface = match encode_bindings(keep, &names) {
-                Ok(x) => x,
-                Err(e) => {
-                    self.stage::<()>(Stage::ModuleFinish, Err(e));
-                    let _ = self.check[m].set(None);
-                    return;
-                }
-            };
-            sections.push(&input_iface);
-        }
-        if let Some(strayed) = self.std_entry_stray(m, &all_items, bodies) {
-            self.stage::<()>(
-                Stage::ModuleFinish,
-                Err(NotImplemented::bug(
-                    Stage::ModuleFinish,
-                    format!("a std module's entry holds {strayed}, which a lookup would not find"),
-                )),
-            );
-            let _ = self.check[m].set(None);
-            return;
-        }
+        let unexplained = given.poisoned.filter(|_| !lock(&self.diags).has_errors());
         let parses = self.parses(m) && unexplained.is_none();
+        if let Some(path) = unexplained {
+            lock(&self.unexplained_poison).get_or_insert(path);
+        }
         if parses {
-            self.put(EntryKind::Check, key, &sections);
-            self.lint_store(m, key, &lines);
+            let parts: Vec<&[u8]> = given.sections.iter().map(Vec::as_slice).collect();
+            self.put(EntryKind::Check, key, &parts);
+            self.lint_store(m, key, &self.lines(m));
         }
         lock(&self.counters)
             .modules_checked
@@ -926,63 +701,36 @@ impl Run<'_> {
         } else {
             CheckInput::Full
         };
-        // A hover or references run reads the queried module's bodies,
-        // which an entry with errors leaves out: this run's copy holds
-        // them, poison and all, while the stored entry stays as it is.
-        if diags.has_errors() && self.rechecks_queried(m) {
-            let all = self.write_bodies(bodies, &cfg_bodies, None);
-            sections[3] = &all.bytes;
-            self.read_check(m, &sections, CheckInput::Full);
-            return;
-        }
-        self.read_check(m, &sections, input);
+        self.read_check(m, &given.sections, input);
     }
 
-    /// Whether the diagnostics of module `m`'s `check` entry `sections`
-    /// hold an error. Cost: one decode of that section.
-    fn entry_has_errors(&self, m: usize, sections: &[impl AsRef<[u8]>]) -> bool {
-        let Some(d) = sections.first() else {
-            return false;
-        };
+    /// The diagnostics of module `m`'s `check` entry (`Rows` of
+    /// `selfhost/src/check/kept.hd`): after each, whether it is at another
+    /// module's declaration, and its labels, each in the module's own file or at
+    /// a declaration. `None` when they do not read.
+    pub(crate) fn check_rows(&self, m: usize, bytes: &[u8]) -> Option<DiagBuf> {
         let lines = self.lines(m);
-        diag_rows::read_rows(
-            &mut Reader::new(d.as_ref()),
-            &lines,
-            FileId::from_raw(u32_of(m)),
-            Code::from_name,
-            |r, _| {
-                let _ = read_labels(r);
-            },
-        )
-        .is_none_or(|buf| buf.has_errors())
-    }
-
-    /// The TIR section of a `check` entry: each of `bodies` under its
-    /// item's path hash, which `Collect` indexes and decodes only the
-    /// ones it reaches (#49), a configured body's under its profile's.
-    /// `content` hashes each key and body. Cost: one copy per body.
-    fn write_bodies(
-        &self,
-        bodies: &[Written],
-        cfg_bodies: &HashMap<usize, BuildProfile>,
-        mut content: Option<&mut hd_base::StableHasher>,
-    ) -> Writer {
-        let names = self.names();
-        let mut tw = Writer::default();
-        tw.len_of(bodies);
-        for (body_index, b) in bodies.iter().enumerate() {
-            let canonical = names.path_hash(b.item);
-            let item = cfg_bodies
-                .get(&body_index)
-                .map_or(canonical, |profile| cfg_body_key(canonical, *profile));
-            if let Some(content) = content.as_deref_mut() {
-                content.hash(item);
-                content.hash(hd_tir::body::tir_hash(&b.bytes));
+        let file = FileId::from_raw(u32_of(m));
+        let declaration = |r: &mut Reader<'_>| {
+            let slot = r.u32();
+            let mut tables = Reader::new(r.blob());
+            let tables = Tables::read(&mut tables, &self.pool, &self.paths, &self.syms)?;
+            Some(self.item_span(tables.def(r.u32())?, slot))
+        };
+        let mut r = Reader::new(bytes);
+        diag_rows::read_rows(&mut r, &lines, file, Code::from_name, |r, buf| {
+            if r.u8() == 1 {
+                *buf.primary.last_mut()? = declaration(r)?;
             }
-            tw.hash(item);
-            tw.blob(&b.bytes);
-        }
-        tw
+            for _ in 0..r.count() {
+                let at = match r.u8() {
+                    0 => diag_rows::read_span(r, &lines, file),
+                    _ => declaration(r)?,
+                };
+                buf.add_label(at, r.str());
+            }
+            Some(())
+        })
     }
 
     /// `module.dbg.release`: a release build rejects each reference to
@@ -1076,19 +824,7 @@ impl Run<'_> {
         };
         let lines = self.lines(m);
         let file = FileId::from_raw(u32_of(m));
-        let Some(buf) = diag_rows::read_rows(
-            &mut Reader::new(d.as_ref()),
-            &lines,
-            file,
-            Code::from_name,
-            |r, buf| {
-                for label in read_labels(r) {
-                    if let Some(span) = self.place_label(&label) {
-                        buf.add_label(span, &label.message);
-                    }
-                }
-            },
-        ) else {
+        let Some(buf) = self.check_rows(m, d.as_ref()) else {
             let _ = self.check[m].set(None);
             return;
         };
@@ -1113,8 +849,7 @@ impl Run<'_> {
         }
         let _ = self.dbg_refs[m].set(dbg);
         if let Some(b) = sections.get(10) {
-            let bindings = decode_bindings(b.as_ref(), &self.names()).unwrap_or_default();
-            let _ = self.input_bindings[m].set(bindings);
+            let _ = self.input_bindings[m].set(b.as_ref().to_vec());
         }
         let Some(joint) = sections
             .get(8)
@@ -1137,7 +872,6 @@ impl Run<'_> {
                 let row = self.record_row(m, key, sections);
                 !row || matches!(input, CheckInput::Fetched(_))
                     || self.check_output == CheckOutput::DiagnosticsAndPositions
-                    || self.queried(m)
             }
         };
         let _ = self.check[m].set(Some(CheckOut {

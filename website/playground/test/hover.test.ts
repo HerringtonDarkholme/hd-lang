@@ -83,7 +83,7 @@ test("a completion answers the names in scope, a declared function among them", 
     { ...area, key: undefined },
     { label: "area", kind: "item", detail: null, key: undefined },
   );
-  assert.equal(area?.key?.length, 7);
+  assert.equal(area?.key?.length, 2);
 });
 
 test("resolving an offered item answers what its hover shows", async () => {
@@ -92,7 +92,6 @@ test("resolving an offered item answers what its hover shows", async () => {
   const doc = await resolved(compiler, {
     kind: "resolve",
     id: 2,
-    label: "area",
     key: area?.key ?? [],
   });
   assert.deepEqual(doc, {

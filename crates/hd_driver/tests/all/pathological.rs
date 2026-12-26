@@ -1848,7 +1848,7 @@ fn a_repl_input_built_for_a_query_emits_nothing() {
             ask: hd_driver::ide::Ask::Complete,
         };
         let asked = run(&session, 2, Some(query));
-        assert!(asked.completion.is_some(), "the query is answered");
+        assert!(asked.editor.is_some(), "the query is answered");
         assert!(asked.wasm.is_none(), "a query run links no program");
         assert!(
             asked.counters.units_emitted.is_empty(),

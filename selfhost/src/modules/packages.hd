@@ -1,0 +1,80 @@
+## What the packages of a build make of each other: how user text names
+## them, and the cycles of their requirements.
+use pkg.modules.paths.package_ident
+use pkg.modules.table.Table
+
+## How user text shows one module root.
+pub struct ShownRoot:
+    ## The module root, as `money$2`.
+    pub root: string
+    ## Its package's identifier, which user text shows for it.
+    pub ident: string
+    ## The dependency key that a manifest names the package by, shown after
+    ## each type the package declares when another package shares its name
+    ## (`module.dep.key-name`): `money.Coin (wallet)`.
+    pub key: string?
+
+## How user text shows each module root that differs from its package's
+## identifier, or whose package shares its name with another, by root. A
+## shared name's key is the one the root package's manifest names it by, else
+## the first requiring package's, in package order; the root package itself
+## has none. Cost: the packages and their requirements.
+pub fn shown_roots(t: &Table) -> List[ShownRoot]:
+    let mut sharing: Map[string, usize] = {}
+    for p in &t.packages:
+        *sharing.get_or_insert(package_ident(p.name), 0) += 1
+    let mut keys: List[string?] = [for _ in &t.packages => .None]
+    for p in 0..t.packages.len():
+        package := &t.packages[p]
+        for requires in [&package.requires, &package.dev_requires]:
+            for (key, d) in requires:
+                if keys[d].is_none():
+                    keys[d] = .Some(key)
+    let mut shown: List[ShownRoot] = []
+    for p in 0..t.packages.len():
+        root := t.roots[p]
+        ident := package_ident(t.packages[p].name)
+        key := if p != 0 && sharing[&ident] > 1: keys[p] else: .None
+        if root != ident || key.is_some():
+            shown.push(ShownRoot { root, ident, key })
+    shown.sort_by(fn(a, b): a.root.cmp(&b.root))
+    shown
+
+## Each cycle of the package graph (`module.cycle.package`): its packages from
+## the first, found depth-first in package order. Cost: the packages, their
+## requirements and the cycles shown.
+pub fn package_cycles(t: &Table) -> List[List[usize]]:
+    n := t.packages.len()
+    let mut out: List[List[usize]] = []
+    let mut seen: Map[string, bool] = {}
+    let mut done = List.filled(n, false)
+    # Per package on the path, its place there.
+    let mut place: List[usize?] = [for _ in 0..n => .None]
+    for start in 0..n:
+        # Each entry is a package and the next of its requirements to follow.
+        let mut path: List[(usize, usize)] = [(start, 0)]
+        while !path.is_empty():
+            top := path.len() - 1
+            let (p, k) = path[top]
+            if done[p] || k == t.packages[p].requires.len():
+                done[p] = true
+                place[p] = .None
+                _ := path.pop()
+                continue
+            place[p] = .Some(top)
+            path[top] = (p, k + 1)
+            next := t.packages[p].requires[k]._1
+            match place[next]:
+                .None => path.push((next, 0))
+                .Some(from) =>
+                    cycle := from_least([for i in from..path.len() => path[i]._0])
+                    if seen.insert([for q in &cycle => "$q"].join(" "), true).is_none():
+                        out.push(cycle)
+    out
+
+fn from_least(cycle: List[usize]) -> List[usize]:
+    let least: usize = 0
+    for i in 0..cycle.len():
+        if cycle[i] < cycle[least]:
+            least = i
+    [cycle.slice(least, cycle.len())..., cycle.slice(0, least)...]

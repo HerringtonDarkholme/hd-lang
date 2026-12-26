@@ -64,6 +64,14 @@ impl<'a> Texts<'a> {
         }
     }
 
+    /// The text of each module of `places`, if it was read.
+    pub(crate) fn read_at(&self, places: &[usize]) -> Vec<Option<Arc<str>>> {
+        places
+            .iter()
+            .map(|&m| self.cells[m].get().cloned())
+            .collect()
+    }
+
     /// Per module, its text if it was read.
     pub(crate) fn read(&self) -> Vec<Option<Arc<str>>> {
         self.cells.iter().map(|c| c.get().cloned()).collect()

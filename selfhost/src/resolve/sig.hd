@@ -172,8 +172,9 @@ pub fn sig(l: &mut Lower, f: usize, owner: u32) -> FnSig:
 ## bound is no part of the parameter's type: its references record no slot
 ## of the signature, but the bound's own.
 pub fn anonymous_parameter(l: &mut Lower, n: usize, owner: u32, index: u16) -> (u32, Generic):
-    name := l.names.sym("<impl:$index>")
-    l.names.paths.set_param_name(owner, index, "impl Trait")
+    label := "<impl:$index>"
+    name := l.names.sym(label)
+    l.names.paths.set_param_name(owner, index, label)
     t := l.names.pool.intern_ty(&.Param(owner, index))
     slot := l.gn.tys.push(TyParam { name, ty: t })
     span := l.src.span(n)

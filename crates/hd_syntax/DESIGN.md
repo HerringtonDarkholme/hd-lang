@@ -128,10 +128,11 @@ holds the skim of each file, and the browser's bundle.
 
 **Parser.** The parser is an hd program (`selfhost/src/syntax/parser.hd`):
 hand-written recursive descent. `parse` runs it (§4.7).
-It emits events (`Start { kind, forward_parent }`, `Token`, `Finish`,
-`Tombstone`) into one vector and builds the flat tree from it in one
-pass. `precede` wraps a finished node through `forward_parent`;
-`abandon` turns a start into a tombstone.
+It emits an event for each node's start and end into one vector and
+builds the flat tree from it in one pass. Tokens are taken in order, so
+an event holds only how many came before it, and no token has an event
+of its own. `precede` wraps a finished node through its start's distance
+to the new one; a start that is never completed (`abandon`) makes no node.
 
 - **Recovery sets.** A `Newline` or `Dedent` ends a statement. A token at
   column 0 always starts a new top-level item, so one broken item never
@@ -332,9 +333,8 @@ Columns that fail are a stage bug, reported as an internal error. Cost:
 O(column bytes), one copy per column (`work::count_column_copies`).
 `TokenBuf::symbols` does not cross: the driver interns them.
 
-A text that no file's parse covers, as a signature or a line of the REPL,
-is lexed or highlighted by the `lex` stage
-(`selfhost/src/bin/lex_stage.hd`), one instance per process that takes
+A text that no file's parse covers, as a signature, is lexed by the `lex`
+stage (`selfhost/src/bin/lex_stage.hd`), one instance per process that takes
 each text as a job (`hd_stages::Texts`). It gives the token columns alone
 (`Columns::finish_tokens`). The same stage reads the include lines and
 the doc tests of source files (`hd_stages::examples`), one job for all of

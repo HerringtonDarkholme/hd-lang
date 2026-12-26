@@ -59,11 +59,20 @@ pub struct Answer:
     pub bytes: List[u8] = []
 
 impl Answer:
+    pub fn field(&mut self, bytes: List[u8]) -> void:
+        self.bytes.extend("${bytes.len()}\n".to_utf8())
+        self.bytes.extend(bytes)
+
     pub fn text(&mut self, text: string) -> void:
-        self.bytes.extend("${text.len()}\n".to_utf8())
-        self.bytes.extend(text.to_utf8())
+        self.field(text.to_utf8())
 
     pub fn texts(&mut self, texts: &List[string]) -> void:
         self.text("${texts.len()}")
         for t in texts:
             self.text(t.clone())
+
+    pub fn pairs(&mut self, pairs: &List[(string, string)]) -> void:
+        self.text("${pairs.len()}")
+        for (key, value) in pairs:
+            self.text(key)
+            self.text(value)

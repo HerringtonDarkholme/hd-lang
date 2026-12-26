@@ -1,0 +1,33 @@
+## `file` URIs and the paths they name.
+use std.url.{decode_component, encode_component}
+
+## The path of a `file` URI, `/C:/a.hd` for one of a Windows drive, or `.None`
+## for another URI.
+pub fn path_of(uri: string) -> string?:
+    rest := uri.strip_prefix("file:")?
+    path := match rest.strip_prefix("//"):
+        # Past the authority.
+        .Some(after) => after.slice(after.find("/").unwrap_or(after.len()), after.len())
+        .None => rest
+    if path.is_empty(): .None else: decode_component(path).ok()
+
+## The `file` URI of an absolute path, with `/` for each separator of Windows,
+## and with a drive's `:` encoded, as VS Code writes it.
+pub fn of_path(path: string) -> string:
+    rooted := if path.starts_with("/"): path else: "/${path.replace("\\", "/")}"
+    "file://${encode_component(rooted, .Path).replace(":", "%3A")}"
+
+tests:
+    use std.testing.assert_equal
+
+    it("goes from a path to its URI and back"):
+        for (path, uri) in [
+            ("/home/a b/é.hd", "file:///home/a%20b/%C3%A9.hd"),
+            ("/src/main.hd", "file:///src/main.hd"),
+        ]:
+            assert_equal(of_path(path), uri)
+            assert_equal(path_of(uri), .Some(path))
+        assert_equal(of_path("C:\\a\\b.hd"), "file:///C%3A/a/b.hd")
+        assert_equal(path_of("file:///c%3A/a.hd"), .Some("/c:/a.hd"))
+        assert_equal(path_of("file://host/a.hd"), .Some("/a.hd"))
+        assert_equal(path_of("untitled:Untitled-1"), .None)

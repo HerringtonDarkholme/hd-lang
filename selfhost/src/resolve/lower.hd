@@ -25,10 +25,11 @@ use pkg.resolve.hints.numeric_type_hint
 use pkg.resolve.item.{AliasUse, Generic, ResultPath}
 use pkg.resolve.known.PRELUDE
 use pkg.resolve.names.Names
-use pkg.resolve.resolver.{Written, export_failure, hidden_prefix}
+use pkg.resolve.resolver.{Written, export_failure}
 use pkg.resolve.scope.{ITEM, MODULE as MODULE_BINDING}
 use pkg.resolve.show.show_ty
 use pkg.resolve.src.{Span, is_type}
+use pkg.resolve.visible.hidden_prefix
 use pkg.resolve.state.{
     HOLES,
     AliasBody,
@@ -254,7 +255,7 @@ fn path_target(l: &mut Lower, segs: &Segs, span: Span) -> Found:
     # A root's name leads to its nested modules only where a use could
     # name them (`module.vis.parent`).
     if segs.len() > 2:
-        match hidden_prefix(l.u.r, l.module, &path):
+        match hidden_prefix(l.module, &path, fn(p): l.u.r.world.published(p)):
             .Some(k) =>
                 let mut written: List[string] = []
                 for i in 0..segs.len():

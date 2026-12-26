@@ -44,11 +44,11 @@ pub fn logged<R>(run: impl FnOnce() -> R) -> (R, StageLog) {
     (result, log)
 }
 
-/// Notes a body, or a file's tree or a unit's names, that a stage made.
-pub fn made() {
+/// Notes the bodies that a stage made.
+pub fn made(bodies: u64) {
     LOG.with_borrow_mut(|log| {
         if let Some(log) = log {
-            log.made += 1;
+            log.made += bodies;
         }
     });
 }
@@ -72,12 +72,12 @@ mod tests {
 
     #[test]
     fn a_log_holds_the_work_of_its_own_scope() {
-        made();
+        made(1);
         let ((), outer) = logged(|| {
-            made();
+            made(1);
             let ((), inner) = logged(|| left("check", || "app.f".to_owned(), "loop"));
             assert_eq!((inner.made, inner.left.len()), (0, 1));
-            made();
+            made(1);
         });
         assert_eq!((outer.made, outer.left.len()), (2, 0));
     }

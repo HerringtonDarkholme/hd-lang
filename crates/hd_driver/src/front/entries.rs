@@ -2,8 +2,7 @@
 
 use super::{
     Arc, BuildProfile, Code, DefId, EntryKind, Hash128, HashMap, IfaceDiags, IfaceFix, IfaceLabel,
-    InitRun, InputBinding, Item, Names, OnceLock, Reader, Run, Severity, Span, Src, StageResult,
-    UnitIface, Writer, u32_of,
+    InitRun, Item, Names, OnceLock, Reader, Run, Severity, Span, Src, UnitIface, Writer, u32_of,
 };
 
 /// A file's code lines (`FileSkim::code_lines`) and length. A `check`
@@ -52,93 +51,7 @@ pub(crate) fn summary_statements(b: &[u8]) -> usize {
     Reader::new(b).count()
 }
 
-/// A REPL input's top-level bindings in its `check` entry (its input
-/// interface): the type tables, then each binding's item, type and flags
-/// (bit 0 `:=`, bit 1 `let mut`), in statement order.
-pub(crate) fn encode_bindings(
-    bindings: &[InputBinding],
-    names: &Names<'_>,
-) -> StageResult<Vec<u8>> {
-    let mut t = hd_types::wire::TableWriter::new(names.pool, names.paths, names.syms);
-    let mut body = Writer::default();
-    body.len_of(bindings);
-    for b in bindings {
-        body.u32(t.def(b.def));
-        body.u32(t.ty(b.ty)?);
-        body.u8(u8::from(b.short) | (u8::from(b.mutable) << 1));
-    }
-    let mut w = Writer::default();
-    t.write(&mut w);
-    w.bytes.extend_from_slice(&body.bytes);
-    Ok(w.bytes)
-}
-
-pub(crate) fn decode_bindings(b: &[u8], names: &Names<'_>) -> Option<Vec<InputBinding>> {
-    let mut r = Reader::new(b);
-    let t = hd_types::wire::Tables::read(&mut r, names.pool, names.paths, names.syms)?;
-    let mut out = Vec::new();
-    for _ in 0..r.count() {
-        let def = t.def(r.u32())?;
-        let ty = t.ty(r.u32())?;
-        let flags = r.u8();
-        out.push(InputBinding {
-            def,
-            ty,
-            short: flags & 1 != 0,
-            mutable: flags & 2 != 0,
-        });
-    }
-    r.ok().then_some(out)
-}
-
-/// A module's test registrations, as its test-role `check` entry holds them.
-pub(crate) fn encode_regs(
-    regs: &[crate::check::tests::TestReg],
-    w: &mut Writer,
-    lines: &Lines<'_>,
-) {
-    let opt = |w: &mut Writer, s: &Option<String>| match s {
-        Some(s) => {
-            w.u8(1);
-            w.str(s);
-        }
-        None => w.u8(0),
-    };
-    w.len_of(regs);
-    for r in regs {
-        w.str(&r.name);
-        w.str(&r.kind);
-        opt(w, &r.body);
-        opt(w, &r.ignore);
-        opt(w, &r.expect_panic);
-        opt(w, &r.unsupported);
-        lines.write(w, r.at);
-    }
-}
-
-/// The registrations as a test run's link reads them: everything but
-/// their positions, which the runner reads from the `check` entry.
-pub(crate) fn regs_hash(regs: &[crate::check::tests::TestReg]) -> Hash128 {
-    let mut h = hd_base::StableHasher::new("test-regs");
-    let opt = |h: &mut hd_base::StableHasher, s: &Option<String>| match s {
-        Some(s) => {
-            h.u8(1);
-            h.str(s);
-        }
-        None => h.u8(0),
-    };
-    h.u32(u32_of(regs.len()));
-    for r in regs {
-        h.str(&r.name);
-        h.str(&r.kind);
-        opt(&mut h, &r.body);
-        opt(&mut h, &r.ignore);
-        opt(&mut h, &r.expect_panic);
-        opt(&mut h, &r.unsupported);
-    }
-    h.finish()
-}
-
+/// Reads a module's test registrations, the section 4 of its `check` entry.
 pub(crate) fn decode_regs(
     r: &mut Reader<'_>,
     lines: &Lines<'_>,
