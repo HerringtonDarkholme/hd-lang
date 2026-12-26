@@ -5,14 +5,15 @@
 ## a file's imports beside its hash, so a warm run opens no source.
 ##
 ## Cost: one walk over the tokens, the lines and the comments, one search of
-## the text per word it looks for, a binary search per `use` line and per
-## `##` line, and each documentation block hashed once.
+## the text per word it looks for, a binary search per `use` line, per
+## `##` line and per body, and each documentation block hashed once.
+use std.cmp.max
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.syntax.columns.{text as put_text, word}
 use pkg.syntax.docs.{attached_to, include_path, line_text}
 use pkg.syntax.lexer.{DOC, Lexed, NONE, PLAIN, TokenBuf}
 use pkg.syntax.skim.{FUNCTION, HeaderSkeleton, TESTS, skim_lexed}
-use pkg.syntax.token.{BANG, COMMA, IDENT, KW_FN, KW_PUB, L_BRACKET, L_PAREN, R_BRACE, RAW_IDENT}
+use pkg.syntax.token.{AT, BANG, COMMA, IDENT, KW_FN, KW_PUB, L_BRACKET, L_PAREN, R_BRACE, RAW_IDENT}
 
 ## The skim of the file `text`, whose tokens are `lexed`, in the form that
 ## `FileSkim::read` takes. The spans of an entry module's `main`, which a
@@ -21,7 +22,7 @@ pub fn file_skim(lexed: &Lexed, text: string) -> List[u8]:
     skeleton := skim_lexed(lexed)
     tokens := &lexed.tokens
     let mut out: List[u8] = List::with_capacity(256 + 8 * skeleton.code_lines.len())
-    docs := documentation(lexed, text)
+    docs := documentation(lexed, text, &skeleton.unread)
     for value in [
         skeleton.source_hash,
         skeleton.api_text_hash,
@@ -42,7 +43,7 @@ pub fn file_skim(lexed: &Lexed, text: string) -> List[u8]:
         put_text(&mut out, written_path(text, *line))
     flag(&mut out, skeleton.bodies.any(fn(b): b.kind == TESTS))
     # The file may declare a host trait, which the driver then parses it for.
-    flag(&mut out, text.contains("@") && text.contains("host"))
+    flag(&mut out, names_host(tokens, text))
     # It may opt in to a derivation template.
     flag(&mut out, text.contains("derive") || text.contains("Structure"))
     fences := bit(text.contains("```"))
@@ -58,6 +59,15 @@ pub fn file_skim(lexed: &Lexed, text: string) -> List[u8]:
     # The spans of an entry module.
     out.push(0)
     out
+
+# Whether a decorator is named `host`. Cost: one look at each token.
+fn names_host(tokens: &TokenBuf, text: string) -> bool:
+    for k in 1..tokens.kind.len():
+        if tokens.kind[k - 1] != AT || tokens.kind[k] != IDENT:
+            continue
+        if text.slice(usize(tokens.start[k]), usize(tokens.end[k])) == "host":
+            return true
+    false
 
 fn hash(out: &mut List[u8], value: Hash128) -> void:
     for half in [value.lo, value.hi]:
@@ -224,7 +234,8 @@ fn is_main(lexed: &Lexed, token: usize) -> bool:
 # What the documentation of a file says.
 struct Docs:
     # Over each documented token and its text: the only comments that change
-    # what is generated.
+    # what is generated. The token is counted without those of the bodies
+    # that no interface reads, so an edit inside one keeps the hash.
     hash: Hash128
     # Whether a line includes a file.
     includes: bool
@@ -233,13 +244,18 @@ struct Docs:
 
 # Reads the documentation of the file `text`. Comments are in source order,
 # so the lines above one token are a run, read at its first line and not once
-# a line (#2510).
-fn documentation(lexed: &Lexed, text: string) -> Docs:
+# a line (#2510). `unread` is in source order, so the bodies before a token
+# are passed once.
+fn documentation(lexed: &Lexed, text: string, unread: &List[(u32, u32)]) -> Docs:
     tokens := &lexed.tokens
     let mut bytes: List[u8] = []
-    put_text(&mut bytes, "own-docs-v2")
+    put_text(&mut bytes, "own-docs-v3")
     let includes = false
     let last = NONE
+    # The bodies passed, how many tokens they hold and where the last ends.
+    let passed: usize = 0
+    let held: usize = 0
+    let end_of_body: usize = 0
     for comment in 0..tokens.com_kind.len():
         kind := tokens.com_kind[comment]
         if kind == PLAIN:
@@ -251,9 +267,18 @@ fn documentation(lexed: &Lexed, text: string) -> Docs:
         if token == last || usize(token) == tokens.len():
             continue
         last = token
+        while passed < unread.len() && unread[passed]._0 <= tokens.start[usize(token)]:
+            first := max(token_from(tokens, usize(unread[passed]._0)), end_of_body)
+            end := token_from(tokens, usize(unread[passed]._1))
+            if end > first:
+                held += end - first
+                end_of_body = end
+            passed += 1
+        if usize(token) < end_of_body:
+            continue
         let (first, end) = attached_to(&lexed.source, tokens, token)
         at := bytes.len()
-        word(&mut bytes, token)
+        word(&mut bytes, token - u32(held))
         word(&mut bytes, 0)
         for line in first..end:
             if line > first:
@@ -281,9 +306,13 @@ pub fn included(lexed: &Lexed, text: string, comment: usize) -> string?:
 tests:
     use pkg.syntax.lexer.lex
 
+    fn docs(text: string) -> Docs:
+        lexed := lex(text.to_utf8())
+        documentation(&lexed, text, &skim_lexed(&lexed).unread)
+
     # The bytes of documentation hashed for `text`, past the hash's tag.
     fn hashed(text: string) -> usize:
-        documentation(&lex(text.to_utf8()), text).hashed - 15
+        docs(text).hashed - 15
 
     it("hashes each documentation block once"):
         # The issue's inputs (#2510): `n` lines of `## x` above a function.
@@ -303,6 +332,22 @@ tests:
             "##\nfn f() -> i32: 1\n",
         ]:
             assert_equal(hashed(text), plain, reason=text)
+
+    it("keeps the documentation's hash over an edit inside a body"):
+        of := fn(body: string, test: string, rest: string) -> string:
+            f := "## x\nfn f() -> void:\n    $body\n\n"
+            t := "tests:\n    it(\"a\"):\n        $test\n\n"
+            docs("$f$t$rest").hash.hex()
+        g := "## y\nfn g() -> void: pass\n"
+        before := of("pass", "pass", g)
+        assert_equal(of("a := +1\n    _ := a", "pass", g), before)
+        assert_equal(of("pass", "## z\n        fn h() -> void: pass", g), before)
+        # Other documentation, and the same at another declaration.
+        assert(of("pass", "pass", g.replace("y", "z")) != before)
+        assert(of("pass", "pass", "fn h() -> void: pass\n$g") != before)
+        # An interface reads a local item, so what stands before one counts.
+        local := fn(n: string) -> string: "struct S:\n        a: i32\n    x := $n"
+        assert(of(local("+1"), "pass", g) != of(local("+1 + 1"), "pass", g))
 
     fn paths(text: string) -> List[string?]:
         lexed := lex(text.to_utf8())
@@ -337,6 +382,12 @@ tests:
             "tests:\n    use pkg.a\n",
         ]:
             assert(!declares_nothing(text), reason=text)
+
+    it("marks a file whose decorator is named `host`"):
+        host := fn(text: string) -> bool: names_host(&lex(text.to_utf8()).tokens, text)
+        assert(host("@host\npub trait Db:\n    fn get(&self) -> i64\n"))
+        for none in ["", "# @host\nhost := \"@host\"\n", "@derive(Eq)\nstruct S:\n    host: i64\n"]:
+            assert(!host(none), reason=none)
 
     # The names that the grouped `use` line `line` binds, as `name=local`.
     fn names(line: string) -> List[string]:

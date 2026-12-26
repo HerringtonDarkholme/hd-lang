@@ -320,8 +320,9 @@ fn a_dependency_tests_are_not_listed() {
 /// on an edit (for the left-out test files' layout errors, for the stored
 /// report's key, for the build) and twice with no change. The layout
 /// errors now discover only the roots that hold a left-out file, and the
-/// build takes the table the key discovered, so a run discovers each
-/// module once: 12 more files at 16 modules than at 4, edited or not.
+/// report's key needs only the listing, so an edit discovers each module
+/// once, 12 more files at 16 modules than at 4, and a run with no change
+/// discovers no more at 16.
 #[test]
 fn a_check_discovers_each_module_once() {
     let discovered = |n: usize| -> [u64; 2] {
@@ -357,8 +358,7 @@ fn a_check_discovers_each_module_once() {
         "edited: 4 modules {small:?}, 16 {large:?}"
     );
     assert_eq!(
-        large[1] - small[1],
-        12,
+        large[1], small[1],
         "unchanged: 4 modules {small:?}, 16 {large:?}"
     );
 }

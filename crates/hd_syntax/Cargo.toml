@@ -14,11 +14,9 @@ hd_diag = { workspace = true }
 hd_intern = { workspace = true }
 unicode-ident = "1.0"
 
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-unicode-normalization = "0.1"
-
 [dev-dependencies]
 hd_testkit = { path = "../hd_testkit" }
+unicode-normalization = "0.1"
 
 [lints]
 workspace = true

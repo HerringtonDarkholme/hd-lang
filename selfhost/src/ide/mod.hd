@@ -1,0 +1,10 @@
+## An editor's questions about a program: what a name refers to, where else it
+## is named, and what may be written at a place.
+##
+## - `names`: the map of the names that one module writes, which its check
+##   makes and the driver keeps;
+## - `answer`: hover, definition, references and the facts of examples, from
+##   those maps;
+## - `complete`: a completion, which the check of the module answers;
+## - `wire`: the answers as the server reads them.
+pub use self.{answer, complete, context, declared, lent, names, placed, wire}

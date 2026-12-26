@@ -55,6 +55,10 @@ impl Parts:
     pub fn written_in(&self, file: usize) -> List[Written]:
         rows_of(&self.written, file)
 
+    ## The items that the `use` lines of the unit's file `file` write.
+    pub fn imported_in(&self, file: usize) -> List[Written]:
+        rows_of(&self.imports, file)
+
     ## The functions of the file `file` that are always copied, each with
     ## its decorator (`Unit.inline_sites`).
     pub fn always_in(&self, file: usize) -> List[(u32, Span)]:

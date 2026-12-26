@@ -1,0 +1,467 @@
+## Tests of discovery, the module graph, its loops and the walks over it, on
+## packages given as paths and `use` lines.
+use std.testing.it_each
+use pkg.modules.graph.{Graph, build}
+use pkg.modules.loops.{Loop, Source, loops}
+use pkg.modules.packages.{package_cycles, shown_roots}
+use pkg.modules.reach.{Follow, reach}
+use pkg.modules.refs.{Facts, Refs, Resolving, UseLine}
+use pkg.modules.table.{Package, Table, discover}
+use pkg.resolve.use_roots.{
+    ABOVE_ROOT,
+    CYCLIC_TEST,
+    TEST_ONLY,
+    UNKNOWN_DEPENDENCY,
+    UNKNOWN_ROOT,
+    UseRoots,
+}
+
+# A file and its text: `use` lines, indented ones in a `tests:` block.
+type File = (string, string)
+
+fn package(name: string, files: &List[File]) -> Package:
+    Package { name, identity: name, files: [for (path, _) in files => path] }
+
+# Stands for the host's conversion: enough of Unicode for these tests.
+fn cased(parts: &List[string]) -> List[string]:
+    [for part in parts => part.to_ascii_lowercase()
+        .replace("ß", "ss")
+        .replace("É", "é")
+        .replace("ſ", "s")
+        .replace("ı", "i")]
+
+fn table(packages: List[Package]) -> Table:
+    discover(packages, cased)
+
+fn alone(files: &List[File]) -> Table:
+    table([package("app", files)])
+
+fn facts(text: string) -> Facts:
+    let mut out = Facts { only_uses: !text.contains("fn ") }
+    for line in text.split("\n"):
+        out.tests_block = out.tests_block || line == "tests:"
+        public := line.starts_with("pub use ")
+        let .Some(used) = line.trim().strip_prefix(if public: "pub use " else: "use ") else:
+            continue
+        let (path, names) = match used.split_once(".{"):
+            .Some((path, names)) => (path, names.strip_suffix("}").unwrap_or(names))
+            .None => (used, "")
+        if line.starts_with(" "):
+            out.test_uses.push(path)
+        else:
+            grouped := !names.is_empty()
+            out.uses.push(
+                UseLine {
+                    path,
+                    grouped,
+                    public,
+                    names: if grouped: [for n in names.split(", ") => n] else: []
+                }
+            )
+    out
+
+fn source(text: string) -> Source:
+    let mut lines: List[(usize, usize)] = []
+    let at: usize = 0
+    for line in text.split("\n"):
+        end := at + line.to_utf8().len()
+        if line.starts_with("use "):
+            lines.push((at, end))
+        if line.starts_with("pub use "):
+            lines.push((at + 4, end))
+        at = end + 1
+    Source { text, lines }
+
+struct Built:
+    t: Table
+    g: Graph
+    found: List[Loop]
+
+# The graph of a package with these files, without the uses that the language
+# makes.
+fn graph_of(files: &List[File]) -> Built:
+    t := alone(files)
+    texts := [for m in &t.modules => files[m.listed]._1]
+    read := [for text in &texts => facts(*text)]
+    let mut resolving = Resolving::new(&t)
+    refs := [for m in 0..read.len() => resolving.refs(&t, m, &read[m], false)]
+    g := build(&t, &refs, &[for f in &read => !f.only_uses])
+    found := loops(&t, &g, fn(m): source(texts[m]))
+    Built { t, g, found }
+
+impl Built:
+    fn paths(&self, modules: &List[usize]) -> List[string]:
+        [for m in modules => self.t.modules[*m].path]
+
+    fn deps(&self, path: string) -> List[string]:
+        self.paths(&self.g.deps[self.t.module(path).unwrap()])
+
+    fn policy(&self, path: string) -> List[string]:
+        self.paths(&[for e in &self.g.policy[self.t.module(path).unwrap()] => e.to])
+
+    fn units(&self) -> List[string]:
+        [for u in &self.g.units => u.path]
+
+    fn order(&self) -> List[string]:
+        [for u in &self.g.order => self.g.units[*u].path]
+
+# The modules reached from the one at `path`.
+fn reached_from(files: &List[File], path: string, follow: Follow) -> List[string]:
+    t := alone(files)
+    starts := [t.module(path).unwrap()]
+    texts := [for m in &t.modules => files[m.listed]._1]
+    found := reach(&t, &starts, follow, fn(wanted): [for m in wanted => facts(texts[*m])])
+    [for m in found.closure(&starts) => t.modules[m].path]
+
+fn problems(t: &Table) -> List[string]:
+    [for p in &t.problems => "${t.modules[p.module].shown}: ${p.code}"]
+
+it_each("files that name one module, or none, are reported", [
+    # `module.path.case-collision`
+    (["src/Foo.hd", "src/foo.hd"], ["src/foo.hd: duplicate-module-name"]),
+    (["src/a/B/c.hd", "src/a/b/c.hd"], ["src/a/b/c.hd: duplicate-module-name"]),
+    (["tests/Foo.hd", "tests/foo.hd"], ["tests/foo.hd: duplicate-module-name"]),
+    (["src/Dir/mod.hd", "src/dir.hd", "src/dir/x.hd"], ["src/dir.hd: duplicate-module-name"]),
+    (["src/Straße.hd", "src/strasse.hd"], ["src/strasse.hd: duplicate-module-name"]),
+    (["src/a/foo.hd", "src/bar.hd", "src/foo.hd"], []),
+    # Composed and decomposed spellings are one name, and the decomposed
+    # one is no identifier (`module.path.identifier`).
+    (
+        ["src/cafe\u{301}.hd", "src/caf\u{e9}.hd"],
+        ["src/cafe\u{301}.hd: invalid-module-path", "src/caf\u{e9}.hd: duplicate-module-name"],
+    ),
+    # `module.path.unique`: one error, not two.
+    (["src/x.hd", "src/x/mod.hd"], ["src/x/mod.hd: duplicate-module-name"]),
+    # `cli.task.beside-directory`; `src/x.hd` is the parent of the modules
+    # in `src/x/` (`module.path.directory`).
+    (
+        ["src/x.hd", "src/x/y.hd", "tasks/shared.hd", "tasks/shared/mod.hd"],
+        ["tasks/shared.hd: duplicate-module-name"],
+    ),
+    (
+        ["src/mod.hd", "src/pkg.hd"],
+        ["src/mod.hd: reserved-module-name", "src/pkg.hd: reserved-module-name"],
+    ),
+    (["src/9z.hd", "tests/9z.hd"], ["src/9z.hd: invalid-module-path"]),
+], body=fn!(row: (List[string], List[string])):
+    t := alone(&[for path in &row._0 => (*path, "")])
+    assert_equal(problems(&t), row._1)
+)
+
+it("each root of a use names what it does from its module"):
+    shop := package(
+        "acme-shop",
+        &[
+            ("src/lib.hd", ""),
+            ("src/main.hd", ""),
+            ("src/user/mod.hd", ""),
+            ("src/user/service.hd", ""),
+            ("src/a.hd", ""),
+            ("tests/checkout.hd", ""),
+            ("tests/common/mod.hd", ""),
+        ],
+    )
+    money := package("money", &[("src/lib.hd", ""), ("lib.hd", "")])
+    t := table([Package { ...shop, requires: [("cash", 1)] }, Package { ...money, library: true }])
+    assert_equal(
+        [for m in &t.modules => m.path],
+        [
+            "acme_shop.a",
+            "acme_shop",
+            "acme_shop.main",
+            "acme_shop.user",
+            "acme_shop.user.service",
+            "acme_shop.\$tests.checkout",
+            "acme_shop.\$tests.common",
+            "money",
+        ],
+    )
+    absolute := fn(module: string, path: string) -> Result[string, u8]:
+        m := &t.modules[t.module("acme_shop$module").unwrap()]
+        let mut roots = t.package_uses(0)
+        roots.base = m.base
+        roots.floor = m.floor
+        roots.absolute(&[for s in path.split(".") => s]).map(fn(p): p.join("."))
+    assert_equal(absolute(".main", "self.user"), .Ok("acme_shop.user"))
+    assert_equal(absolute("", "pkg.a"), .Ok("acme_shop.a"))
+    assert_equal(absolute(".main", "super.a"), .Err(ABOVE_ROOT))
+    assert_equal(absolute(".a", "self.x"), .Ok("acme_shop.a.x"))
+    assert_equal(absolute(".a", "super.user"), .Ok("acme_shop.user"))
+    assert_equal(absolute(".a", "super.super.b"), .Err(ABOVE_ROOT))
+    assert_equal(absolute(".user.service", "super.super.a"), .Ok("acme_shop.a"))
+    assert_equal(absolute(".user", "super.a"), .Ok("acme_shop.a"))
+    assert_equal(absolute(".\$tests.checkout", "self.common"), .Ok("acme_shop.\$tests.common"))
+    assert_equal(absolute(".\$tests.checkout", "super.common"), .Err(ABOVE_ROOT))
+    assert_equal(absolute(".\$tests.common", "super.checkout"), .Ok("acme_shop.\$tests.checkout"))
+    assert_equal(absolute(".a", "dep.cash"), .Ok("money"))
+    assert_equal(absolute(".a", "dep.nope.x"), .Err(UNKNOWN_DEPENDENCY))
+    assert_equal(absolute(".a", "std.text"), .Ok("std.text"))
+    assert_equal(absolute(".a", "acme_shop.a"), .Err(UNKNOWN_ROOT))
+    assert_equal(absolute(".a", "tests.common"), .Err(UNKNOWN_ROOT))
+
+it("a module's kind decides which dev dependencies it may use"):
+    shop := package(
+        "shop",
+        &[
+            ("src/lib.hd", ""),
+            ("src/lib_test.hd", ""),
+            ("tests/flow.hd", ""),
+            ("tasks/seed.hd", ""),
+        ],
+    )
+    back := package("back", &[("src/lib.hd", "")])
+    plain := package("plain", &[("src/lib.hd", "")])
+    t := table(
+        [
+            Package { ...shop, dev_requires: [("back", 1), ("plain", 2)] },
+            Package { ...back, library: true, requires: [("shop", 0)] },
+            Package { ...plain, library: true },
+        ],
+    )
+    roots := fn(path: string) -> UseRoots:
+        let mut roots = t.package_uses(0)
+        roots.access = t.modules[t.module(path).unwrap()].access
+        roots
+    lib := roots("shop")
+    assert_equal(lib.absolute(&["dep", "plain"]), .Err(TEST_ONLY))
+    assert_equal(lib.absolute_in_tests(&["dep", "plain"]), .Ok(["plain"]))
+    assert_equal(lib.absolute_in_tests(&["dep", "back"]), .Err(CYCLIC_TEST))
+    assert_equal(roots("shop.lib_test").absolute(&["dep", "back"]), .Err(CYCLIC_TEST))
+    assert_equal(roots("shop.\$tests.flow").absolute(&["dep", "back"]), .Ok(["back"]))
+    assert_equal(roots("shop.\$tasks.seed").absolute(&["dep", "back"]), .Ok(["back"]))
+
+it("a flat file is found for the module it would be"):
+    app := package("app", &[("main.hd", ""), ("lib.hd", ""), ("tools.hd", "")])
+    dep := package("dep", &[("shapes/mod.hd", ""), ("lib.hd", ""), ("src/kept.hd", "")])
+    t := table([app, Package { ...dep, library: true }])
+    assert_equal([for m in &t.modules => m.path], ["app.lib", "app.main", "app.tools", "dep.kept"])
+    outside := [for (p, k) in &t.outside => "${t.roots[p]} ${t.packages[p].files[k]}"]
+    assert_equal(outside, ["app lib.hd", "dep lib.hd", "dep shapes/mod.hd"])
+
+it("packages of one name have roots of their own"):
+    lib := fn(name: string, identity: string, requires: List[(string, usize)]) -> Package:
+        files := ["src/lib.hd", "src/rates.hd"]
+        Package { name, identity, library: true, requires, files }
+    t := table(
+        [
+            lib("money", "money", [("money", 1), ("cash", 2)]),
+            lib("money", "/w/a", []),
+            lib("money", "/w/b", [("fx", 3)]),
+            lib("std", "std", []),
+        ],
+    )
+    assert(t.problems.is_empty())
+    assert_equal(&t.roots, &["money", "money\$2", "money\$3", "std"])
+    assert_equal(t.modules[2].shown, "</w/a>/src/lib.hd")
+    assert_equal(t.package_uses(0).absolute(&["dep", "cash", "rates"]), .Ok(["money\$3", "rates"]))
+    assert_equal(
+        [for s in &shown_roots(&t) => "${s.root} ${s.ident} ${s.key.map_or("-", fn(k): k)}"],
+        ["money\$2 money money", "money\$3 money cash"],
+    )
+    # A name that the root package does not require shows the key of the
+    # first package that requires it.
+    other := table(
+        [
+            lib("app", "app", [("shop", 1)]),
+            lib("shop", "/w/s", [("wallet", 2), ("bank", 3)]),
+            lib("money", "/w/a", []),
+            lib("money", "/w/b", [("wallet", 2)]),
+        ],
+    )
+    assert_equal(&other.roots, &["app", "shop", "money\$2", "money"])
+    assert_equal(
+        [for s in &shown_roots(&other) => "${s.root} ${s.ident} ${s.key.map_or("-", fn(k): k)}"],
+        ["money money bank", "money\$2 money wallet"],
+    )
+
+it("a cycle of packages is found once"):
+    t := table(
+        [
+            Package { name: "shop", identity: "shop", requires: [("money", 1)] },
+            Package { name: "money", identity: "money", requires: [("shop", 0), ("fx", 2)] },
+            Package { name: "fx", identity: "fx" },
+        ],
+    )
+    assert_equal(package_cycles(&t), [[0, 1]])
+
+# `module.use.ambiguous`: a single use of a module reads its parent's
+# exports, which may declare the same name; no loop is judged by it.
+it("a single use of a module depends on its parent"):
+    b := graph_of(
+        &[
+            ("src/lib.hd", "fn f"),
+            ("src/words.hd", "fn f"),
+            ("src/main.hd", "use pkg.words"),
+            ("src/shop/mod.hd", "fn f"),
+            ("src/shop/cart.hd", "use pkg.shop.ledger"),
+            ("src/shop/ledger.hd", "fn f"),
+        ],
+    )
+    assert_equal(b.deps("app.main"), ["app", "app.words"])
+    assert_equal(b.deps("app.shop.cart"), ["app.shop.ledger", "app.shop"])
+    assert_equal(b.policy("app.main"), ["app.words"])
+    order := b.order()
+    assert(order.index_of(&"app") < order.index_of(&"app.main"))
+
+# A facade that only publishes its children exports no item that a use
+# could also mean; one that re-exports an item does.
+it("a parent that exports no item takes no edge"):
+    b := graph_of(
+        &[
+            ("src/lib.hd", "pub use pkg.{words, shop}"),
+            ("src/words.hd", "use pkg.shop"),
+            ("src/shop/mod.hd", "pub use pkg.shop.ledger.{count}"),
+            ("src/shop/cart.hd", "use pkg.shop.ledger"),
+            ("src/shop/ledger.hd", "fn count"),
+        ],
+    )
+    assert_equal(b.deps("app.words"), ["app.shop"])
+    assert_equal(b.deps("app.shop.cart"), ["app.shop.ledger", "app.shop"])
+    assert(b.units().contains(&"app.words"))
+
+it("a unit comes after those it uses, above them"):
+    b := graph_of(
+        &[
+            ("src/app.hd", "use pkg.a.x.{thing}"),
+            ("src/a/x.hd", "use pkg.b.y.{y}"),
+            ("src/b/y.hd", "fn y"),
+        ],
+    )
+    assert(b.found.is_empty())
+    assert_equal(b.order(), ["app.b.y", "app.a.x", "app.app"])
+    assert_equal(b.g.units[b.g.unit_of[b.t.module("app.app").unwrap()]].height, 2)
+
+# `module.use.facade.module`
+it("a module publishes its own children alone"):
+    b := graph_of(
+        &[
+            ("src/shop/mod.hd", "pub use pkg.shop.{cart}"),
+            ("src/shop/cart.hd", "fn f"),
+            ("src/shop/ledger.hd", "fn f"),
+            ("src/report.hd", "pub use pkg.shop.{ledger}"),
+            ("src/audit.hd", "use pkg.shop.{cart}"),
+        ],
+    )
+    published := fn(path: string): b.g.published[b.t.module(path).unwrap()]
+    assert(published("app.shop.cart"))
+    assert(!published("app.shop.ledger"))
+    assert(b.deps("app.shop").is_empty())
+    assert_equal(b.deps("app.report"), ["app.shop"])
+    assert(b.policy("app.report").is_empty())
+    assert_equal(b.deps("app.audit"), ["app.shop"])
+    assert_equal(b.policy("app.audit"), ["app.shop"])
+
+# `module.cycle.edge`
+it("a facade's own uses make no policy edge"):
+    b := graph_of(
+        &[
+            ("src/lib.hd", "pub use pkg.shop.{Cart}"),
+            ("src/error.hd", "fn f"),
+            ("src/shop/mod.hd", "use pkg.{Error}"),
+        ],
+    )
+    assert_equal(b.policy("app.shop"), ["app"])
+    assert(b.policy("app").is_empty())
+    assert(b.found.is_empty())
+    assert_equal(b.units(), ["app", "app.error"])
+
+# Its interface needs its library modules, shared at the root.
+it("a package root used as a namespace takes in its modules"):
+    app := package("app", &[("src/a.hd", ""), ("src/b.hd", "")])
+    dep := package("dep", &[("src/lib.hd", ""), ("src/x.hd", ""), ("src/y/mod.hd", "")])
+    t := table([Package { ...app, requires: [("dep", 1)] }, Package { ...dep, library: true }])
+    used := facts("use dep.dep")
+    exported := facts("pub use pkg.x.{f}")
+    let mut resolving = Resolving::new(&t)
+    read := [&used, &used, &exported, &Facts {}, &Facts {}]
+    refs := [for m in 0..read.len() => resolving.refs(&t, m, read[m], false)]
+    g := build(&t, &refs, &List.filled(read.len(), false))
+    root := t.module("dep").unwrap()
+    unit := &g.units[g.unit_of[root]]
+    assert(unit.namespace)
+    assert_equal(unit.uses.len(), 2)
+    assert_equal(&g.deps[root], &[t.module("dep.x").unwrap()])
+    assert_equal(&g.deps[0], &[root])
+    # A module that uses it with no line of its own does not.
+    session := Facts { session: ["dep"] }
+    let mut implied = [resolving.refs(&t, 0, &session, true)]
+    implied.extend([for _ in 1..read.len() => Refs {}])
+    without := build(&t, &implied, &List.filled(read.len(), false))
+    assert(without.deps[root].is_empty())
+
+# `module.cycle.siblings`
+it("only siblings, and a parent and its children, may loop"):
+    siblings := graph_of(
+        &[("src/text.hd", "use pkg.format.{f}"), ("src/format.hd", "use pkg.text.{t}")],
+    )
+    assert(siblings.found.is_empty())
+    family := graph_of(
+        &[("src/shop/mod.hd", "use pkg.shop.cart.{c}"), ("src/shop/cart.hd", "use pkg.shop.{s}")],
+    )
+    assert(family.found.is_empty())
+    assert_equal(family.units(), ["app.shop"])
+    cousins := graph_of(
+        &[
+            ("src/billing.hd", "fn f\npub use pkg.x.{y}\nuse pkg.shop.cart.{total}"),
+            ("src/shop/cart.hd", "use pkg.billing.{bill, tax}"),
+        ],
+    )
+    assert_equal(cousins.found.len(), 1)
+    # From the first module in path order and back; the last edge is
+    # reported, and the help names the line with the fewest names.
+    assert_equal(
+        [for line in cousins.found[0].message.split("\n") => line],
+        [
+            "modules that are not siblings use each other",
+            "  src/billing.hd:3:1: use pkg.shop.cart.{total}",
+            "  src/shop/cart.hd:1:1: use pkg.billing.{bill, tax}",
+            "loop of 2 modules; only sibling modules may use each other in a loop",
+            "help: move `total` out of `shop.cart`, into a module both use",
+        ],
+    )
+    assert_equal((cousins.found[0].lo, cousins.found[0].hi), (0, 27))
+
+# The parent `p` loops with its sibling `r` and with its child `p.c`, both
+# legal, and no sibling group holds the three.
+it("a group that no sibling group holds is an error"):
+    b := graph_of(
+        &[
+            ("src/p.hd", "use pkg.r.{r}\nuse pkg.p.c.{c}"),
+            ("src/p/c.hd", "use pkg.p.{p}"),
+            ("src/r.hd", "use pkg.p.{p}"),
+        ],
+    )
+    assert_equal(b.found.len(), 1)
+    assert(b.found[0].message.contains("loop of 3 modules"))
+    assert(b.found[0].message.contains("src/r.hd:1:1: use pkg.p.{p}"))
+
+# Cost (`.agents/skills/shared-rules.md`): the edges made and followed
+# double with the modules, in a loop of siblings, a forbidden ring of
+# cousins, and the users of a chain of facades.
+it("the graph's work is linear"):
+    work := fn(n: usize) -> List[usize]:
+        ring := [for i in 0..n => ("src/m$i.hd", "use pkg.m${(i + 1) % n}.{x}")]
+        cousins := [for i in 0..n => ("src/a$i/x.hd", "use pkg.a${(i + 1) % n}.x.{x}")]
+        let mut chain = [for i in 0..20 => ("src/c$i.hd", "pub use pkg.c${i + 1}.{x}")]
+        chain.extend([for i in 0..n => ("src/u$i.hd", "use pkg.c0.{x}")])
+        forbidden := graph_of(&cousins)
+        assert_equal(forbidden.found.len(), 1)
+        [graph_of(&ring).g.work, forbidden.g.work, graph_of(&chain).g.work]
+    small := work(100)
+    large := work(200)
+    for i in 0..3:
+        assert(large[i] <= 2 * small[i])
+
+it("a walk reaches what a program links"):
+    let files: List[File] = [
+        ("src/lib.hd", "pub use pkg.{tax}"),
+        ("src/tax.hd", "fn f"),
+        ("src/a.hd", "use pkg.b.{x}\ntests:\n    use pkg.helper"),
+        ("src/b.hd", "fn f"),
+        ("src/helper.hd", "fn f"),
+        ("src/unused.hd", "use pkg.a"),
+        ("src/deep/x.hd", "use pkg.{tax}"),
+    ]
+    linked := reached_from(&files, "app.a", .File)
+    assert_equal(linked, ["app.a", "app.b", "app.helper", "app", "app.tax"])
+    assert(!reached_from(&files, "app.a", .Build).contains(&"app.helper"))

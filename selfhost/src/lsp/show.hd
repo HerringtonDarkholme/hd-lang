@@ -1,0 +1,86 @@
+## What an editor shows of the front stage's answers (`cli.lsp.hover`,
+## `cli.lsp.completion`): the Markdown of a hover, and of a completion's item
+## when the editor asks for it.
+##
+## An item's documentation is read when it is asked for, as rust-analyzer does:
+## the answer says where each is declared, and only that file is read.
+##
+## Cost: one or two parses of the file that declares the name.
+use pkg.doc.entry.{ItemEntry, entry_at, module_notices}
+use pkg.ide.declared.declarations
+use pkg.ide.wire.{LOCAL, MODULE, Candidate, Reference, Source}
+use pkg.resolve.anchor.{Anchor, AnchorRow}
+use pkg.resolve.src.Src
+
+## The Markdown of a hover at what `of` says, whose declaration is in a file of
+## the text `source`.
+pub fn hover(of: &Reference, source: string?) -> string:
+    if of.kind == LOCAL:
+        return code("let ${of.name}: ${of.ty}")
+    if of.kind == MODULE:
+        notices := module_notices(source.unwrap_or("")).trim_end()
+        line := code("use ${of.name}")
+        return if notices.is_empty(): line else: "$line\n\n$notices"
+    for text in source:
+        for at in of.declared.as_ref():
+            for entry in entry_at(text, usize(at.lo)):
+                return entry_text(&entry)
+    name := "${of.module}.${of.path}"
+    code(if of.ty.is_empty(): name else: "$name: ${of.ty}")
+
+## The Markdown of the item named `name` that a completion offered, declared at
+## `at` in a file of the text `source`: what a hover on it shows. `.None` when
+## the file holds no such declaration.
+pub fn offered(name: string, at: &Source, source: string) -> string?:
+    src := box(Src::new(0, source.to_utf8()))
+    let (decl, member, tok, count) = at.anchor
+    # The one row of the file's table, whatever its definition is.
+    row := AnchorRow { def: 0, slot: 0, at: Anchor { decl, member, tok, count } }
+    let mut places = declarations(src, &[row])
+    offset := if at.field: src.token_span(places.member(0, name)?).lo else: places.start(0)?
+    entry := entry_at(source, usize(offset))?
+    .Some(entry_text(&entry))
+
+# An entry's signature in a code block, then its documentation.
+fn entry_text(entry: &ItemEntry) -> string:
+    doc := entry.doc.trim_end()
+    if doc.trim().is_empty(): code(entry.signature) else: "${code(entry.signature)}\n\n$doc"
+
+fn code(text: string) -> string:
+    "```hd\n$text\n```"
+
+tests:
+    use pkg.ide.wire.{FIELD, ITEM, At}
+    use std.testing.assert_equal
+
+    fn text() -> string:
+        "## A point.\nstruct Point:\n    ## Across.\n    x: i32\n\n## Adds one.\npub fn bump(n: i32) -> i32: n + 1\n"
+
+    fn at(name: string) -> At?:
+        lo := u32(text().find(name).unwrap())
+        .Some(At { module: "app", lo, hi: lo + u32(name.len()) })
+
+    fn found(name: string, kind: u8, ty: string, declared: At?) -> Reference:
+        Reference { name, lo: 0, hi: 1, kind, ty, module: "app", path: name, declared }
+
+    it("shows a local's type, an item's page entry and a module's use"):
+        assert_equal(hover(&found("n", LOCAL, "i32", .None), .None), "```hd\nlet n: i32\n```")
+        bump := found("bump", ITEM, "", at("bump"))
+        assert_equal(
+            hover(&bump, .Some(text())),
+            "```hd\npub fn bump(n: i32) -> i32\n```\n\nAdds one.",
+        )
+        x := found("x", FIELD, "", at("x: i32"))
+        assert_equal(hover(&x, .Some(text())), "```hd\nx: i32\n```\n\nAcross.")
+        assert_equal(hover(&found("app", MODULE, "", .None), .None), "```hd\nuse app\n```")
+
+    it("names what has no source"):
+        assert_equal(hover(&found("len", ITEM, "u8", .None), .None), "```hd\napp.len: u8\n```")
+        assert_equal(hover(&found("len", ITEM, "", .None), .None), "```hd\napp.len\n```")
+
+    it("finds an offered item by its anchor, and a field in its type"):
+        point := Source { module: "app", anchor: (0, 0, 0, 3), field: false }
+        assert(offered("Point", &point, text()).unwrap().starts_with("```hd\nstruct Point"))
+        x := Source { module: "app", anchor: (0, 0, 0, 3), field: true }
+        assert_equal(offered("x", &x, text()), .Some("```hd\nx: i32\n```\n\nAcross."))
+        assert_equal(offered("y", &x, text()), .None)

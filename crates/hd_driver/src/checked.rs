@@ -31,14 +31,8 @@ impl Run<'_> {
         diags.append(&lowered.test_diags);
         let found = given.module(&names, (&module.path, &src), self.verify_tir, &mut diags);
         self.host_findings(src.file, given.hosts(), &mut diags);
-        if self.probing(m)
-            && let Some(facts) = given.noted()
-        {
-            let _ = self.probed.set(facts.members.clone());
-            let _ = self.bindings.set(facts.bindings.clone());
-        }
-        if let Some(facts) = given.noted() {
-            self.keep_written(m, facts, lowered);
+        if let Some(told) = given.told() {
+            let _ = self.told[m].set(told.to_vec());
         }
         let whole = match found {
             Ok(whole) => whole,

@@ -122,7 +122,7 @@ export interface WireResponse {
 
 /**
  * One name a completion offers; `detail` is a field's type, and `key`
- * names its declaration for `encodeResolve`, null when it has no doc.
+ * names it for `encodeResolve`, null when it has no doc.
  */
 export interface WireCompletion {
   readonly label: string;
@@ -204,12 +204,10 @@ export function encodePosition(
 }
 
 /**
- * The documentation of an item the last completion offered, by its label
- * and key: what its hover shows (`completionItem/resolve`).
+ * The documentation of an item the last completion offered, by its key: what its hover shows (`completionItem/resolve`).
  */
-export function encodeResolve(label: string, key: readonly number[]): Uint8Array {
+export function encodeResolve(key: readonly number[]): Uint8Array {
   const out = header({}, "", GOAL.resolve);
-  string(out, label);
   for (const word of key) {
     leb(out, word);
   }

@@ -1,0 +1,67 @@
+## What each local of a body borrows from, where the check establishes exactly
+## one source: the lines that `hd doc` draws in its examples. An initializer
+## `&place` borrows from the place; the result of a call from the argument
+## whose loan origin is the result's, when exactly one argument has it. Nothing
+## is guessed from names.
+##
+## Cost: one pass over the body's instructions and its loan rows.
+use pkg.resolve.src.Src
+use pkg.syntax.token.{AMP, AND_AND, KW_MUT}
+use pkg.tir.body.{Body, LoanSlot, is_const, takes_call_loans}
+use pkg.tir.tag.{REF, STORE}
+use pkg.types.intern.NONE
+
+## The node that declares each such local of `b`, and the first and the last
+## token of what it borrows from.
+pub fn borrows(src: &Src, b: &Body) -> List[(usize, u32, u32)]:
+    let mut rows: Map[u32, List[&LoanSlot]] = {}
+    for row in &b.loan_slots:
+        rows.get_or_insert(row.call, []).push(row)
+    let mut out: List[(usize, u32, u32)] = []
+    for i in 0..b.len():
+        value := b.b[i]
+        if b.tags[i] != STORE || is_const(value) || usize(value) >= b.len():
+            continue
+        let .Some(place) = b.decode_place(b.a[i]) else:
+            continue
+        let .Local(l) = place.root else:
+            continue
+        if !place.proj.is_empty():
+            continue
+        tag := b.tags[usize(value)]
+        let n = NONE
+        if tag == REF:
+            n = b.syn[usize(value)]
+        else if takes_call_loans(tag):
+            for of in rows.get(&value):
+                n = lender(b, value, of).unwrap_or(NONE)
+        if n != NONE:
+            let (from, last) = src.span_tokens(usize(n))
+            # `&xs` borrows from `xs`.
+            let first = from
+            if tag == REF:
+                while [AMP, AND_AND, KW_MUT].contains(&src.tkind(first).unwrap_or(0)):
+                    first += 1
+            if first <= last:
+                out.push((usize(b.local_syn[usize(l)]), first, last))
+    out
+
+# The node of the one argument of the call `call` whose loan origin every
+# reference in its result has, when exactly one argument has it.
+fn lender(b: &Body, call: u32, rows: &List[&LoanSlot]) -> u32?:
+    let origin: u32? = .None
+    for row in rows:
+        if row.arg == NONE:
+            if origin.is_some_and(fn(o): o != row.origin):
+                return .None
+            origin = .Some(row.origin)
+    from := origin?
+    let found: u32? = .None
+    for row in rows:
+        if row.arg != NONE && row.origin == from:
+            if found.is_some_and(fn(a): a != row.arg):
+                return .None
+            found = .Some(row.arg)
+    value := b.call_args(usize(call)).get(usize(found?))?
+    # An argument's own borrow names what it borrows.
+    if is_const(value): .None else: b.syn.get(usize(value))

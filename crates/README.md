@@ -18,7 +18,7 @@ in each crate's `Cargo.toml`.
 | `hd_intern` | Interned strings and stable paths | [Interners](../docs/compiler/data-structures.md#33-interners) |
 | `hd_diag` | Diagnostic codes and records | [Diagnostic records](../docs/compiler/data-structures.md#38-diagnostic-records), [diagnostics](hd_tir/DESIGN.md#414-diagnostics) |
 | `hd_syntax` | Lexer, layout, parser, green tree, and skims | [Front-half stages](hd_syntax/DESIGN.md#4-front-half-stages) |
-| `hd_project` | A manifest's data, source discovery, modules, units, package graph | [Discovery and units](hd_iface/DESIGN.md#47-discovery-module-identity-and-units) |
+| `hd_project` | A manifest's data, and the modules, units and package graph as data | [Discovery and units](hd_iface/DESIGN.md#47-discovery-module-identity-and-units) |
 | `hd_types` | Type storage, rows, impl tables | [Types](../docs/compiler/data-structures.md#34-types), [type checking](../docs/compiler/type-checking.md) |
 | `hd_host_abi` | Host import and ABI descriptions | [Host interface](hd_run_wasmtime/DESIGN.md#17-host-interface-and-embedding) |
 | `hd_iface` | The interfaces and scopes that hd's resolver gives, as the Rust stages read them | [Resolution and interfaces](hd_iface/DESIGN.md) |
@@ -32,7 +32,6 @@ in each crate's `Cargo.toml`.
 | `hd_run_wasmtime` | The wasmtime engine and its host providers | [Runtime and host interface](hd_run_wasmtime/DESIGN.md) |
 | `hd_sched` | Serial, stepping, and threaded task executors; leaf crate | [Scheduler](hd_sched/DESIGN.md) |
 | `hd_driver` | The task graph of a run; assembles compiler outputs | [Pipeline and task graph](../docs/compiler/design-overview.md#1-overview) |
-| `hd_lsp` | The language server's core: LSP requests to responses over a source overlay and the driver's analysis; no I/O | [hd_lsp design](hd_lsp/DESIGN.md) |
 | `hd_web` | Playground compile session over an in-memory store | [Playground on Wasm](hd_web/DESIGN.md) |
 | `hd_wat` | The playground's lazily loaded WAT printer; independent of the compiler | [Playground on Wasm](hd_web/DESIGN.md) |
 | `hd_features` | No code: the one set of features every test build asks for | [One Feature Set](#one-feature-set) |

@@ -219,11 +219,8 @@ pub(crate) fn bundle<'a>(path: &str, mods: impl IntoIterator<Item = ModLines<'a>
                 Notes::None => {}
                 Notes::Lints => head.push_str("facts 0\n"),
                 Notes::Names => head.push_str("facts 1\nnames\n"),
-                Notes::Completion { receiver } => {
-                    head.push_str("facts 1\n");
-                    if let Some(node) = receiver {
-                        let _ = writeln!(head, "receiver {}", node.raw());
-                    }
+                Notes::Completion { offset } => {
+                    let _ = writeln!(head, "facts 1\ncomplete {offset}");
                 }
             }
             for (module, name) in &check.binds {
@@ -388,13 +385,13 @@ pub(crate) enum Notes {
     None,
     /// Those that a lint reads, of its bodies without errors.
     Lints,
-    /// Those of every body, and each name that one writes, for a search of
-    /// references.
+    /// Those of every body, and the map of the names the module writes
+    /// (`selfhost/src/ide/names.hd`).
     Names,
-    /// Those of every body, and the members of the value `receiver`, which
-    /// stands before the `.` of a completion.
+    /// Those of every body, and what may be written at the byte `offset`
+    /// (`selfhost/src/ide/complete.hd`).
     Completion {
-        receiver: Option<NodeIdx>,
+        offset: u32,
     },
 }
 
@@ -443,6 +440,10 @@ pub(crate) fn bodies(names: &Names<'_>, bytes: &[u8], modules: &[Checking]) -> O
         } else {
             Some(SourceFacts::read(r.blob(), &tables, names.syms, m.file)?)
         };
+        let told = match m.notes {
+            Notes::None | Notes::Lints => None,
+            Notes::Names | Notes::Completion { .. } => Some(r.blob().to_vec()),
+        };
         let hosts = Hosts::read(&mut r, &tables)?;
         let joint = Joint::read(&mut r);
         let summary = Summary::read(r.blob(), &tables)?;
@@ -452,6 +453,7 @@ pub(crate) fn bodies(names: &Names<'_>, bytes: &[u8], modules: &[Checking]) -> O
             derived,
             cases,
             noted,
+            told,
             hosts,
             joint,
             summary,
