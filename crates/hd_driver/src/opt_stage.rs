@@ -50,7 +50,6 @@ pub(super) const VERIFY: u8 = 3;
 #[cfg(feature = "testing")]
 pub(super) const PRICE: u8 = 4;
 pub(super) const COLLECT: u8 = 5;
-const EFFECTS: u8 = 6;
 pub(super) const WALK: u8 = 7;
 const SITES: u8 = 9;
 #[cfg(feature = "testing")]
@@ -238,22 +237,6 @@ impl Env<'_> {
         Ok(Some(made))
     }
 
-    /// The digest of what every call below `node` does, which the inliner
-    /// reads of its callees (`pkg.program.effects`): a function of the
-    /// program, as a query of rustc's is, never of the walk's timing.
-    /// Cost: a lookup, but for the first instance to reach a callee, whose
-    /// job reads each body below it that none has read yet.
-    pub(super) fn effects_digest(&self, node: Node) -> StageResult<Hash128> {
-        if let Some(found) = (self.run.summaries.as_ref()).and_then(|all| all.effects_of(node)) {
-            return Ok(super::own::effects_digest(&found));
-        }
-        let ask = |w: &mut Message<'_>| {
-            w.u8(EFFECTS);
-            (self.write_node(node, w)).ok_or_else(|| "an instance has no wire form".to_owned())
-        };
-        self.plain_job("the effects", ask, |r| Some(r.hash()))
-    }
-
     /// Each argument a call of finished `body` may keep past it, as (call,
     /// argument value): stored, captured or returned by the callee
     /// (`pkg.program.sites`). Any of a function value's call, whose callee is
@@ -356,7 +339,7 @@ impl Env<'_> {
     }
 
     /// Runs a job that is about no one body, whose result names no type.
-    fn plain_job<T>(
+    pub(super) fn plain_job<T>(
         &self,
         what: &str,
         write: impl FnOnce(&mut Message<'_>) -> Result<(), String>,

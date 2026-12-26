@@ -959,9 +959,9 @@ struct ProgramTables {
     drop_impls: OnceLock<HashSet<DefId>>,
     /// The template of each trait that has one, the first in item order.
     templates: OnceLock<HashMap<DefId, DefId>>,
-    /// The dev ownership walks' store probes (`own::Run::owned_bottom_up`):
-    /// each node probed or walked, and the probes no walk has taken yet.
-    probes: Mutex<own::Probes>,
+    /// The nodes that the dev ownership walks reached, or probed the store
+    /// for (`own::Run::owned_bottom_up`).
+    probed: Mutex<HashSet<own::Node>>,
     /// What the scans of each body owned in dev ask for
     /// (`pkg.mono.scans`), which only the stage reads.
     scans: Mutex<HashMap<own::Node, Arc<[u8]>>>,
@@ -1230,7 +1230,7 @@ struct LazyBody {
 #[derive(Default)]
 struct BodyForms {
     body: OnceLock<Option<(Body, Hash128)>>,
-    owned: OnceLock<Option<(Body, Hash128)>>,
+    owned: OnceLock<StageResult<(Body, Hash128)>>,
     /// Set once a rendering build has offered the body to its view.
     rendered: OnceLock<()>,
     /// The body's TIR hash, read from its bytes once per run
@@ -1705,8 +1705,9 @@ struct RunCaches {
     owners: OnceLock<OwnerMap>,
     /// Each generic instance's body after the passes
     /// (`Env::instance_body`), owned once by the bottom-up walk
-    /// (`own::Run::owned_bottom_up`); `None` where the passes refused it.
-    instances: Mutex<HashMap<own::Node, Option<Arc<Body>>>>,
+    /// (`own::Run::owned_bottom_up`); or that it has none, or why the passes
+    /// refused it.
+    instances: Mutex<HashMap<own::Node, StageResult<Option<Arc<Body>>>>>,
     /// For the `own` view, the sub-bodies of the generic local functions an
     /// instance is the code of.
     lifted: Mutex<HashMap<own::Node, Vec<u32>>>,
@@ -4420,7 +4421,7 @@ impl Run<'_> {
             test_impls,
             drop_impls: OnceLock::new(),
             templates: OnceLock::new(),
-            probes: Mutex::default(),
+            probed: Mutex::default(),
             scans: Mutex::default(),
             wires: hd_base::sharded::Sharded::new(hd_sched::map_width()),
             decls: OnceLock::new(),
@@ -4467,9 +4468,25 @@ impl Run<'_> {
         // Every body the program reaches is the ownership passes' output
         // (`docs/compiler/tir-v2.md`, "Where and when the passes run"):
         // once per body, after decoding, or a std body's from the store.
-        let out = match b.owned.get() {
-            Some(owned) => owned.as_ref(),
-            None => self.own_lazy(p, def, b),
+        // An intrinsic's placeholder has none.
+        let owned = b.owned.get().or_else(|| {
+            self.owned_bottom_up(p, &[(def, TyList::EMPTY)]);
+            b.owned.get()
+        });
+        let out = match owned {
+            Some(Ok(owned)) => Some(owned),
+            Some(Err(e)) => {
+                lock(&p.bodies.own_error).get_or_insert_with(|| e.to_string());
+                None
+            }
+            None => {
+                if self.decode(b).is_none() {
+                    p.bodies
+                        .bad
+                        .store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+                None
+            }
         };
         if !self.host.render_tir.is_empty()
             && let Some((body, _)) = out
@@ -4478,42 +4495,6 @@ impl Run<'_> {
             self.render_own(p, def, 0, body);
         }
         out
-    }
-
-    /// Body `b` of item `def` after the ownership passes, the first time a
-    /// build asks: the bottom-up walk's (`own::Run::owned_bottom_up`), which
-    /// owns it with its callees, or takes it from the store in dev. One the
-    /// walk leaves unowned, an intrinsic's placeholder or a body the passes
-    /// refuse, is decoded and owned here, and stored when owned.
-    fn own_lazy<'p>(
-        &self,
-        p: &'p ProgramTables,
-        def: DefId,
-        b: &'p LazyBody,
-    ) -> Option<&'p (Body, Hash128)> {
-        self.owned_bottom_up(p, &[(def, TyList::EMPTY)]);
-        if let Some(owned) = b.owned.get() {
-            return owned.as_ref();
-        }
-        if self.decode(b).is_none() {
-            p.bodies
-                .bad
-                .store(true, std::sync::atomic::Ordering::Relaxed);
-            return None;
-        }
-        let mut named = None;
-        let owned = b
-            .owned
-            .get_or_init(|| {
-                let (owned, of_bytes) = self.own_body(p, def)?;
-                named = of_bytes;
-                Some(owned)
-            })
-            .as_ref();
-        if let (Some((body, _)), Some(named)) = (owned, named) {
-            own::keep_wire(p, body, None, named);
-        }
-        owned
     }
 
     /// The `own` fixture view's text of body `def` when `Host::render_tir`
@@ -5778,7 +5759,7 @@ impl Env<'_> {
             return None;
         }
         let owned = self.run.lazy_body(self.p, item)?.owned.get()?;
-        let (b, _) = owned.as_ref()?;
+        let (b, _) = owned.as_ref().ok()?;
         let mut fields = vec![Ty::I32];
         for (ty, how) in b.captures(sub)? {
             fields.push(match how {

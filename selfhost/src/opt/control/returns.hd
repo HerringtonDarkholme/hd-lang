@@ -9,7 +9,19 @@ use pkg.tir.body.{Body, CHECKED, is_const, word}
 use pkg.tir.labels.compact_labels
 use pkg.tir.nest.{Nest, nest}
 use pkg.tir.splice.{Insert, edits, push_record}
-use pkg.tir.tag.{BLOCK, BREAK, COERCE, CONTINUE, C_IDENTITY, IF, MATCH, RETURN, SCOPE, UNREACHABLE}
+use pkg.tir.tag.{
+    BLOCK,
+    BREAK,
+    COERCE,
+    CONTINUE,
+    C_IDENTITY,
+    IF,
+    LOOP,
+    MATCH,
+    RETURN,
+    SCOPE,
+    UNREACHABLE,
+}
 use pkg.tir.topo.{Topology, topology}
 use pkg.types.intern.NONE
 use pkg.types.pool.{NEVER, POISON, VOID}
@@ -47,6 +59,115 @@ fn joins(b: &Body, topo: &Topology) -> List[bool]:
             && b.record_len(b.b[s]) == 0
         )
     eligible
+
+# Whether `Break` `i` may end a tree that fills the block `target`: a look
+# at the branch around it alone, which rules out most. A branch in a loop,
+# or before something other than a constant, a `Break` or a branch, joins no
+# tree ([`trees`]).
+fn may_join(b: &Body, topo: &Topology, i: usize, target: u32) -> bool:
+    let blk = topo.blk[i]
+    if blk == target || blk == NONE:
+        return true
+    branch := topo.owner[usize(blk)]
+    if branch == NONE:
+        return true
+    o := usize(branch)
+    if b.tags[o] == SCOPE:
+        return true
+    if b.tags[o] != IF && b.tags[o] != MATCH:
+        return false
+    blk = topo.blk[o]
+    if blk == NONE:
+        return true
+    list := usize(b.a[usize(blk)])
+    next := usize(topo.pos[o]) + 1
+    if next < b.record_len(b.a[usize(blk)]):
+        tag := b.tags[usize(b.extra[list + 1 + next])]
+        return tag == BLOCK || tag == SCOPE || tag == COERCE || tag == BREAK || tag == IF
+    around := topo.owner[usize(blk)]
+    blk == target || around == NONE || b.tags[usize(around)] != LOOP
+
+# Whether falling through to `w` may carry its constant: the forms
+# [`compute`] sees through.
+fn may_share(b: &Body, w: u32) -> bool:
+    if w == NONE:
+        return false
+    if is_const(w):
+        return true
+    tag := b.tags[usize(w)]
+    tag == COERCE || tag == SCOPE || tag == BLOCK
+
+# Where the end of an instruction may flow on to.
+@derive(Eq, Clone)
+enum Flow:
+    Unasked
+    # No join takes a constant from it.
+    Nowhere
+    # Only this label's join may.
+    To(label: u32)
+    # Any join may.
+    Anywhere
+
+# What follows an instruction at a first look.
+enum Follows:
+    Is(flow: Flow)
+    # Whatever follows this instruction.
+    As(row: u32)
+
+# The scope of the block that a `Break` leaves, whose end it reaches.
+fn left(b: &Body, topo: &Topology, label: u32) -> Follows:
+    target := b.label_inst[usize(label)]
+    if target == NONE || topo.owner[usize(target)] == NONE:
+        return .Is(.Nowhere)
+    .As(topo.owner[usize(target)])
+
+# One step of [`flow_on`] from the end of `r`.
+fn follow(b: &Body, topo: &Topology, r: u32) -> Follows:
+    s := usize(r)
+    if b.tags[s] == LOOP || topo.blk[s] == NONE:
+        return .Is(.Nowhere)
+    blk := usize(topo.blk[s])
+    let next = usize(topo.pos[s]) + 1
+    while next < b.record_len(b.a[blk]):
+        m := b.extra[usize(b.a[blk]) + 1 + next]
+        if declaration(b, topo, m):
+            next += 1
+            continue
+        i := usize(m)
+        if b.tags[i] == BREAK:
+            if b.b[i] == NONE:
+                return left(b, topo, b.a[i])
+            return .Is(if may_share(b, b.b[i]): .To(b.a[i]) else: .Nowhere)
+        return .Is(if b.tags[i] == IF || may_share(b, m): .Anywhere else: .Nowhere)
+    if b.b[blk] != NONE:
+        label := topo.label_of[blk]
+        return .Is(if label != NONE && may_share(b, b.b[blk]): .To(label) else: .Nowhere)
+    around := topo.owner[blk]
+    if around == NONE: .Is(.Nowhere) else: .As(around)
+
+# Where a `Break` of no value to `label` may flow on to, by the forms that
+# [`compute`] passes a constant through and with no value asked for. `flows`
+# keeps what each instruction passed on the way answers, so that all of a
+# body's asks look at each once.
+fn flow_on(b: &Body, topo: &Topology, label: u32, flows: &mut List[Flow], work: &mut usize) -> Flow:
+    let mut passed: List[u32] = []
+    let at = left(b, topo, label)
+    let mut found: Flow = .Nowhere
+    while true:
+        match at:
+            .Is(flow) =>
+                found = flow
+                break
+            .As(row) =>
+                if flows[usize(row)] != .Unasked:
+                    found = flows[usize(row)].clone()
+                    break
+                *work += 1
+                passed.push(row)
+                at = follow(b, topo, row)
+    for row in &passed:
+        flows[usize(*row)] = found.clone()
+    found
 
 fn has_value(known: &List[Value?], w: u32) -> bool:
     w != NONE && (is_const(w) || known[usize(w)].is_some())
@@ -206,40 +327,70 @@ fn compatible(b: &Body, i: usize, root: u32) -> bool:
 
 ## Merges the constant returns of `b` whose exits are all known; `values`
 ## gives each instruction's known value (`known_values`), asked only when
-## some join could take one. Whether it changed anything; `work` counts the
-## rows and edges looked at.
+## some join could take one. Whether it changed anything; of a body it leaves
+## as it is, `shape` gets the topology. `work` counts the rows and edges looked
+## at.
 pub fn merge(
     b: &mut Body,
     values: fn(&Body) -> List[Value?],
+    shape: &mut (Topology?),
     work: &mut usize,
 ) -> Result[bool, string]:
     if !untouched(b) || !b.tags.contains(&BREAK):
         return .Ok(false)
-    n := b.len()
     topo := topology(b)
-    let mut eligible = joins(b, &topo)
+    changed := merge_in(b, &topo, values, work)?
+    if !changed:
+        *shape = .Some(topo)
+    .Ok(changed)
+
+fn merge_in(
+    b: &mut Body,
+    topo: &Topology,
+    values: fn(&Body) -> List[Value?],
+    work: &mut usize,
+) -> Result[bool, string]:
+    n := b.len()
+    let mut eligible = joins(b, topo)
     if !eligible.contains(&true):
         return .Ok(false)
     # The exits rule out most joins before any value is asked for.
     let mut exits: List[u32] = List::filled(b.label_inst.len(), 0)
     let mut breaks: List[u32] = []
+    let open = false
+    let mut flows: List[Flow] = []
+    let mut reached: List[bool] = List::filled(b.label_inst.len(), false)
+    let mut shared: List[bool] = List::filled(b.label_inst.len(), false)
     for i in 0..n:
         *work += 1
         tag := b.tags[i]
         if tag != BREAK && tag != CONTINUE:
             continue
         l := usize(b.a[i])
-        exits[l] += 1
         target := b.label_inst[l]
+        exits[l] += 1
+        if tag == BREAK && b.b[i] == NONE:
+            if flows.is_empty():
+                flows = List::filled(n, Flow.Unasked)
+            match flow_on(b, topo, b.a[i], &mut flows, work):
+                .Unasked => pass
+                .Nowhere => pass
+                .To(label) => reached[usize(label)] = true
+                .Anywhere => open = true
+        shared[l] = shared[l] || may_share(b, b.b[i])
         if tag == CONTINUE || target == NONE || b.value_ty(b.b[i]) != .Some(b.ty[usize(target)]):
             eligible[l] = false
-        else if !may_know(b, b.b[i]):
+        else if !may_know(b, b.b[i]) || !may_join(b, topo, i, target):
             eligible[l] = false
         breaks.push(word(i))
     for l in 0..b.label_inst.len():
         if eligible[l]:
             tail := b.b[usize(b.label_inst[l])]
-            eligible[l] = tail == NONE || may_know(b, tail)
+            # A join reached one way has nothing to merge, unless a `Break` of
+            # no value flows on to that way's constant.
+            ways := if tail == NONE: exits[l] else: exits[l] + 1
+            some := ways > 1 || reached[l] || (open && (shared[l] || may_share(b, tail)))
+            eligible[l] = some && (tail == NONE || may_know(b, tail))
     if !eligible.contains(&true):
         return .Ok(false)
     # One constant lattice: no per-edge value query.
@@ -256,13 +407,13 @@ pub fn merge(
             eligible[usize(b.a[usize(*i)])] = false
     if !eligible.contains(&true):
         return .Ok(false)
-    nst := nest(b, &topo)
-    cx := compute(b, &topo, &nst, &known, &eligible)
+    nst := nest(b, topo)
+    cx := compute(b, topo, &nst, &known, &eligible)
     let mut paired: List[bool] = List::filled(b.label_inst.len(), false)
-    escape := escapes(b, &topo, &nst, &mut paired)
+    escape := escapes(b, topo, &nst, &mut paired)
     *work += cx.work + n
-    let t = trees(b, &topo, &nst, &eligible, &cx, &escape, work)
-    commit(b, &topo, t, &exits, work)
+    let t = trees(b, topo, &nst, &eligible, &cx, &escape, work)
+    commit(b, topo, t, &exits, work)
 
 # Adopts only each sealed value tree, not unrelated computations in its
 # prefix, then rewrites the trees whose every exit was adopted.

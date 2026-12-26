@@ -62,7 +62,7 @@ use pkg.program.env.Env
 use pkg.program.fact_folds.{Passes, folding}
 use pkg.program.made.{chosen, list_starts}
 use pkg.program.start.start
-use pkg.program.stored.{Naming, Settings, naming, read_source}
+use pkg.program.stored.{Naming, Settings, inlined_key, naming, read_source}
 use pkg.program.passes.{Copies, Factories, Layouts, choose, declared_facts}
 use pkg.program.settings.read_settings
 use pkg.program.cost.Lowered
@@ -134,7 +134,6 @@ let VALUE_SIZE: u8 = 6
 let NO_ENTRY: u8 = 7
 let LANE_COUNT: u8 = 8
 
-let EFFECTS: u8 = 6
 let WALK: u8 = 7
 let CALLS: u8 = 8
 let SITES: u8 = 9
@@ -295,8 +294,6 @@ impl Stage:
             self.collected(&mut r)
         else if kind == NAMES:
             self.names(&mut r)
-        else if kind == EFFECTS:
-            self.digest(&mut r)
         else if kind == WALK:
             self.walk(&mut r)
         else if kind == SITES:
@@ -359,20 +356,24 @@ impl Stage:
 
     # What each instance is stored under (`pkg.program.stored`): the settings
     # of a body that the program says, whether every program shares std's, and
-    # what then keys those, then tables, a count, and each one's item and
-    # arguments with where its body is from (`pkg.program.stored.read_source`).
-    # The result has for each its name across builds, whether a build may
-    # store it, and then its key.
+    # what then keys those, whether the inlined bodies' keys are asked too, then
+    # tables, a count, and each one's item and arguments with where its body is
+    # from (`pkg.program.stored.read_source`). The result has for each its name
+    # across builds, whether a build may store it, and then its key; and the
+    # same of its inlined body.
     fn names(&self, r: &mut Reader) -> List[u8]:
         program := r.hash()
         let shared: Hash128? = if r.u8() != 0: .Some(r.hash()) else: .None
         settings := Settings { program, shared }
+        inlined := r.u8() != 0
         build := &self.build
         let .Some(t) = build.read(r) else:
             return flagged(FAILED, "the job does not read")
         nodes := [for _ in 0..r.count() => (t.def(r.u32()), t.list(r.u32()), read_source(r))]
         if !r.ok():
             return flagged(FAILED, "the job does not read")
+        if inlined:
+            self.prepare()
         let mut naming = self.naming
         let mut out = writer()
         out.u8(MADE)
@@ -381,11 +382,16 @@ impl Stage:
                 return flagged(FAILED, "the job does not read")
             name := naming.name(build, &settings, def, args, &source)
             out.hash(name.id)
-            match name.key:
-                .Some(key) =>
-                    out.u8(1)
-                    out.hash(key)
-                .None => out.u8(0)
+            let form: Hash128? = match name.key:
+                .Some(key) if inlined =>
+                    .Some(inlined_key(key, self.types.effects.digest(def, args)))
+                _ => .None
+            for key in [name.key, form]:
+                match key:
+                    .Some(key) =>
+                        out.u8(1)
+                        out.hash(key)
+                    .None => out.u8(0)
         unknown := build.take_declined()
         if unknown.is_empty(): out.bytes else: flagged(DECLINED, unknown)
 
@@ -460,23 +466,6 @@ impl Stage:
                 out.append(&mut told.bytes)
             _ => pass
         out
-
-    # What all that an instance calls does, as one digest: tables, then the
-    # rows of its item and arguments.
-    fn digest(&self, r: &mut Reader) -> List[u8]:
-        let .Some(t) = self.build.read(r) else:
-            return flagged(FAILED, "the job does not read")
-        let (.Some(def), .Some(args)) = (t.def(r.u32()), t.list(r.u32())) else:
-            return flagged(FAILED, "the job does not read")
-        self.prepare()
-        found := self.types.effects.digest(def, args)
-        unknown := self.build.take_declined()
-        if !unknown.is_empty():
-            return flagged(DECLINED, unknown)
-        let mut out = writer()
-        out.u8(MADE)
-        out.hash(found)
-        out.bytes
 
     # The folds and the inlining of `b`, the instance at `args`, in the order
     # `pkg.opt.stage` gives.
