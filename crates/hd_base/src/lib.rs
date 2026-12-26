@@ -22,7 +22,6 @@ pub mod sharded;
 pub mod sort;
 pub mod stable;
 pub mod stack;
-pub mod stage_log;
 pub mod trace;
 pub mod unsupported;
 pub mod wire;

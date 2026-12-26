@@ -1,0 +1,378 @@
+## A run of one part of the suite: what it takes, what each item of it does, and
+## what the run comes to. Each of the three is a job of its own, so the items run
+## beside each other (`src/bin/conformance_stage.hd`).
+use pkg.conformance.case.{Case, Phase, index}
+use pkg.conformance.examples.{Example, Expect, examples, run_example}
+use pkg.conformance.headers.runs_on
+use pkg.conformance.judge.{Counts, Judge, Ran, run_case}
+use pkg.known_failures.{
+    KnownFailure,
+    Outcome,
+    judge as judge_all,
+    judge_selection,
+    parse as parse_known,
+}
+use pkg.conformance.probes.{Probe, run_probe}
+use pkg.conformance.settings.{Given, Settings, measured, shard}
+use pkg.conformance.std_tests.{Module, documented, modules, run_documentation, run_module}
+use pkg.conformance.suite.{SPEC, Suite, text}
+use std.collections.Set
+use std.encoding.{Deserialize, Serialize}
+use std.text.StringBuilder
+
+## A part of the suite, a test of `crates/hd_driver/tests/conformance.rs` each.
+@derive(Eq, Debug, Serialize, Deserialize)
+pub enum Part:
+    ## The indexed cases.
+    Cases
+    ## std's own tests.
+    StdTests
+    ## The examples in std's documentation.
+    StdDocs
+    ## The examples of the specification and of the docs.
+    Examples
+    Probe(probe: Probe)
+
+## What runs in one job.
+@derive(Eq, Debug, Serialize, Deserialize)
+pub enum Item:
+    Case(case: Case)
+    Module(module: Module)
+    Docs(path: string)
+    Example(example: Example)
+    Probe(probe: Probe)
+
+## What a run takes.
+@derive(Debug, Serialize, Deserialize)
+pub struct Plan:
+    pub items: List[Item]
+    ## The places of `items`, in the order to start them.
+    pub order: List[usize]
+    ## What is wrong before one ran.
+    pub failures: List[string] = []
+    pub notes: List[string] = []
+    ## Whether the run needs Wasmtime.
+    pub wasmtime: bool = false
+
+## What a run comes to.
+@derive(Debug, Serialize)
+pub struct Report:
+    ## Lines that only a failure or `--nocapture` shows.
+    pub notes: List[string] = []
+    ## What each run shows.
+    pub text: string = ""
+    ## What is wrong, none when the run passes.
+    pub failures: List[string] = []
+
+## What to run of `part`, or why there is no run.
+pub fn plan!(part: Part, given: &Given) -> Result[Plan, string] $ Suite:
+    settings := Settings::read(given)?
+    let mut plan = match part:
+        .Cases => plan_cases!(&settings)?
+        .StdTests => in_turn([for m in modules!(&settings)? => Item.Module(m)])
+        .StdDocs => in_turn([for path in documented!(&settings)? => Item.Docs(path)])
+        .Examples =>
+            found := examples!(settings.only.as_ref())?
+            sizes := found.examples.map(fn(e): (e.runs, e.text.len()))
+            Plan {
+                items: [for e in found.examples => Item.Example(e)],
+                order: costliest(sizes),
+                failures: found.failures,
+            }
+        .Probe(probe) => in_turn([Item.Probe(probe)])
+    plan.wasmtime = settings.engines.wasmtime()
+    .Ok(plan)
+
+fn in_turn(items: List[Item]) -> Plan:
+    order := [for i in 0..items.len() => i]
+    Plan { items, order }
+
+# The costliest items first, so no slow one starts last and holds the run open:
+# those that run a program, which cost about 30 times one that only checks, and
+# then those with the longest text. `sizes` has both facts of each.
+fn costliest(sizes: List[(bool, usize)]) -> List[usize]:
+    let mut order = [for i in 0..sizes.len() => i]
+    order.sort_by(fn(i, j): cost(&sizes[*j]).cmp(&cost(&sizes[*i])))
+    order
+
+fn cost(size: &(bool, usize)) -> usize:
+    size._1 + (if size._0: 1 << 31 else: 0)
+
+# Cost: one read of each case that the variables name, for its target and size,
+# before any of them builds.
+fn plan_cases!(settings: &Settings) -> Result[Plan, string] $ Suite:
+    all := index!()?
+    named := match &settings.only:
+        .Some(parts) => [for c in &all if c.named(parts) => c].len()
+        .None => all.len()
+    settings.guard(named, all.len())?
+    let mut cases: List[Case] = []
+    let mut sizes: Map[string, usize] = {}
+    for case in all:
+        if !settings.takes(&case):
+            continue
+        source := text!("$SPEC/${case.path}")?
+        if runs_on(source, settings.target).map_err(fn(why): "${case.path}: $why")?:
+            sizes[case.path] = source.len()
+            cases.push(case)
+    let mut notes: List[string] = []
+    match settings.shard:
+        .Some(share) =>
+            total := cases.len()
+            table := if share.count == 2:
+                measured(text!("crates/hd_driver/tests/data/conformance-shards.tsv")?)?
+            else:
+                {}
+            cases = shard(cases, share, &table)
+            notes.push(
+                "conformance case shard ${share.index}/${share.count}: ${cases.len()} of $total selected cases",
+            )
+        .None => pass
+    order := costliest(cases.map(fn(c): (c.phase == .Runtime, sizes[&c.path])))
+    .Ok(Plan { items: [for c in cases => Item.Case(c)], order, notes })
+
+## Runs an item. Its settings were read once to plan the run, so they are sound.
+pub fn run!(given: &Given, item: Item) -> Ran $ Suite:
+    settings := Settings::read(given).expect("ruled out: the run was planned with these")
+    match item:
+        .Case(case) => run_case!(settings, case)
+        .Module(module) => run_module!(settings, module)
+        .Docs(path) => run_documentation!(settings, path)
+        .Example(example) => run_example!(Judge::new(settings, example.place), example)
+        .Probe(probe) => run_probe!(&settings, probe)
+
+## What a run came to: `ran` has what each item of `plan` did, in their order,
+## in `seconds`.
+pub fn finish!(
+    part: Part,
+    given: &Given,
+    plan: Plan,
+    ran: List[Ran],
+    seconds: f64,
+) -> Result[Report, string] $ Suite:
+    settings := Settings::read(given)?
+    let mut report = Report { notes: plan.notes.clone(), failures: plan.failures.clone() }
+    match part:
+        .Cases =>
+            let mut cases: List[Case] = []
+            for item in plan.items:
+                match item:
+                    .Case(case) => cases.push(case)
+                    _ => pass
+            finish_cases!(&settings, &cases, &ran, seconds, &mut report)?
+        .Examples => finish_examples(&settings, &plan.items, &ran, seconds, &mut report)
+        _ =>
+            for i in 0..plan.items.len():
+                did := &ran[i]
+                if !did.note.is_empty():
+                    report.notes.push(did.note)
+                match did.bucket:
+                    .Some(bucket) =>
+                        report.failures.push("${name(&plan.items[i])}: $bucket\n${did.detail}")
+                    .None => pass
+    .Ok(report)
+
+fn name(item: &Item) -> string:
+    match item:
+        .Case(case) => case.path
+        .Module(module) => "std/${module.path}"
+        .Docs(path) => "std-doc/$path"
+        .Example(example) => example.place
+        .Probe(probe) => debug(&probe)
+
+fn finish_examples(
+    settings: &Settings,
+    items: &List[Item],
+    ran: &List[Ran],
+    seconds: f64,
+    report: &mut Report,
+) -> void:
+    let complete: usize = 0
+    for i in 0..items.len():
+        let .Example(example) = &items[i] else:
+            continue
+        if example.expect == .Passes:
+            complete += 1
+        match ran[i].bucket:
+            .Some(wrong) => report.failures.push("- ${example.place} $wrong")
+            .None if settings.only.is_some() => report.notes.push("pass  ${example.place}")
+            .None => pass
+    report.notes.push("examples: ${items.len()} checked, $complete complete, in ${seconds:.1} s")
+
+fn finish_cases!(
+    settings: &Settings,
+    cases: &List[Case],
+    ran: &List[Ran],
+    seconds: f64,
+    report: &mut Report,
+) -> Result[void, string] $ Suite:
+    report.text = slowest(cases, ran)
+    digests!(settings, cases, ran, report)?
+    if settings.engines != .Node || settings.tier.is_some():
+        runtime!(settings, cases, ran, seconds, report)
+    known := parse_known(text!("KNOWN_FAILURES.tsv")?)?
+    engine := settings.engines.judge()
+    traits := settings.traits()
+    # A case whose engines disagree fails the comparison (#2610), unless a known
+    # failure lists it: a run that Wasmtime judges alone must not pass a failure
+    # on Node.
+    let mut listed: Set[string] = Set::new()
+    # Only a row for one build may list a crash.
+    let mut pinned: Set[string] = Set::new()
+    for row in &known:
+        _ := listed.insert(row.path)
+        if row.engine.contains("@") && row.applies_in(engine, &traits):
+            _ := pinned.insert(row.path)
+    let mut differing: List[string] = []
+    let mut crashes: List[string] = []
+    for i in 0..cases.len():
+        path := cases[i].path
+        if !listed.contains(&path):
+            differing.extend(ran[i].differences.clone())
+        match ran[i].bucket:
+            .Some(bucket) if bucket.starts_with("crash:") && !pinned.contains(&path) =>
+                crashes.push("$path: $bucket")
+            _ => pass
+    if !differing.is_empty():
+        report.failures.push(
+            "the engines differ on cases no known failure lists:\n${differing.join("\n")}",
+        )
+    if !crashes.is_empty():
+        report.failures.push("compiler crashes:\n${crashes.join("\n")}")
+    if settings.only.is_some() || settings.tier.is_some():
+        selection(cases, ran, report)
+    let mut outcomes: List[Outcome] = []
+    for i in 0..cases.len():
+        outcomes.push(Outcome { path: cases[i].path, bucket: ran[i].bucket })
+    judged := if settings.partial():
+        judge_selection("driver", engine, &traits, &known, &outcomes)
+    else:
+        judge_all("driver", engine, &traits, &known, fn(path): !path.starts_with("cli/"), &outcomes)
+    report.text += judged.summary
+    if !judged.errors.is_empty():
+        report.failures.push(
+            "conformance cases break the KNOWN_FAILURES.tsv rule:\n${judged.errors.join("\n")}",
+        )
+    .Ok(())
+
+# The ten slowest cases of each phase. Cases with the same time keep their
+# order.
+fn slowest(cases: &List[Case], ran: &List[Ran]) -> string:
+    out := StringBuilder::new()
+    for phase in [Phase.Parse, Phase.Type, Phase.Runtime]:
+        let mut places = [for i in 0..cases.len() if cases[i].phase == phase => i]
+        places.sort_by(fn(a, b): ran[*b].seconds.total_cmp(ran[*a].seconds))
+        out.push("conformance slowest ${phase.name()} cases (wall seconds):\n")
+        for i in places.iter().take(10):
+            out.push("  ${ran[*i].seconds:.6}\t${cases[*i].path}\n")
+    out.build()
+
+# Keeps the hashes of the modules that the run built for each engine, or
+# compares them with those that a run kept (`HD_CONFORMANCE_WASM_DIGEST`): one
+# line for each run of a case, sorted.
+fn digests!(
+    settings: &Settings,
+    cases: &List[Case],
+    ran: &List[Ran],
+    report: &mut Report,
+) -> Result[void, string] $ Suite:
+    let .Some(record) = settings.digests else:
+        return .Ok(())
+    let mut lines: Map[string, List[string]] = {}
+    for i in 0..cases.len():
+        for d in &ran[i].digests:
+            lines.get_or_insert(d.engine, []).push("${cases[i].path}\t${d.run}\t${d.hash}")
+    for (engine, found) in lines:
+        file := "target/conformance-wasm-digests-$engine-${settings.pipeline()}.tsv"
+        now := found.sorted()
+        if record:
+            $.use(Suite).write!(file, now.join("\n") + "\n")?
+            continue
+        let .Some(kept) = $.use(Suite).read!(file)? else:
+            return .Err("record $file first")
+        let mut changed = differences(kept.lines().collect(), now)
+        if !changed.is_empty():
+            report.failures.push("Wasm digests differ from $file:\n${changed.join("\n")}")
+    .Ok(())
+
+# The lines that only one of the two lists has, sorted.
+fn differences(a: List[string], b: List[string]) -> List[string]:
+    let mut times: Map[string, usize] = {}
+    for line in a:
+        times[line] = 1
+    for line in b:
+        times[line] = times.get(&line).copied().unwrap_or(0) + 2
+    let mut found = [for (line, from) in times if from != 3 => line]
+    found.sort()
+    found
+
+# How many cases passed, failed and are unsupported.
+struct Tally:
+    pass_: usize = 0
+    failed: usize = 0
+    unsupported: usize = 0
+
+impl Tally:
+    fn add(&mut self, bucket: string?) -> void:
+        match bucket:
+            .None => self.pass_ += 1
+            .Some(b) if b.starts_with("unsupported:") => self.unsupported += 1
+            .Some(_) => self.failed += 1
+
+    fn text(&self) -> string:
+        "pass ${self.pass_} fail ${self.failed} unsupported ${self.unsupported}"
+
+# What the engines did, by tier. The times of a tier are sums over the jobs; the
+# suite's is the wall time, and has the builds and each phase.
+fn runtime!(
+    settings: &Settings,
+    cases: &List[Case],
+    ran: &List[Ran],
+    seconds: f64,
+    report: &mut Report,
+) -> void $ Suite:
+    let differing: usize = 0
+    for did in ran:
+        for difference in &did.differences:
+            report.notes.push("wasmtime differs: $difference")
+            differing += 1
+    report.notes.push(
+        "conformance ${settings.engines.name()}, ${settings.pipeline()} pipeline: selected suite wall ${seconds:.3}s (including compilation; ${settings.jobs} workers), $differing output/status differences",
+    )
+    if settings.engines != .Node:
+        report.notes.push($.use(Suite).code_cache!())
+    for tier in ["lang", "std"]:
+        let mut tally = Tally {}
+        let mut all = Counts {}
+        let chosen: usize = 0
+        for i in 0..cases.len():
+            if cases[i].phase == .Runtime && cases[i].tier() == tier:
+                chosen += 1
+                tally.add(ran[i].bucket)
+                all.add(&ran[i].counts)
+        if chosen == 0:
+            continue
+        report.notes.push(
+            "$tier: $chosen runtime cases; ${tally.text()}; ${all.wasmtime_entries} wasmtime entries, ${all.node_entries} Node entries, ${all.matches} exact entry matches; ${all.wasmtime_fixtures} wasmtime test fixtures (${all.wasmtime_programs} invocations), ${all.node_fixtures} Node test fixtures (${all.node_programs} invocations); ${all.same_outcomes} / ${all.outcomes} test outcome matches (timing excluded); aggregate execution wall Node ${all.node_seconds:.3}s, wasmtime ${all.wasmtime_seconds:.3}s",
+        )
+
+# What a run of named cases prints: each that does not pass with its reason, how
+# many each bucket has, and the counts of each chapter.
+fn selection(cases: &List[Case], ran: &List[Ran], report: &mut Report) -> void:
+    let mut chapters: Map[string, Tally] = {}
+    let mut buckets: Map[string, usize] = {}
+    for i in 0..cases.len():
+        case := &cases[i]
+        bucket := ran[i].bucket
+        chapters.get_or_insert(case.chapter(), Tally {}).add(bucket)
+        match bucket:
+            .Some(b) =>
+                buckets[b] = buckets.get(&b).copied().unwrap_or(0) + 1
+                report.notes.push("$b\t${case.path}\t${case.expectation}\t${ran[i].detail}")
+            .None => pass
+    let mut counted = [for (bucket, count) in buckets => (bucket, count)]
+    counted.sort_by(fn(a, b): b._1.cmp(&a._1).then(a._0.cmp(&b._0)))
+    for (bucket, count) in counted:
+        report.notes.push("${count:>5} $bucket")
+    for chapter in chapters.keys().map(fn(c): *c).collect::[List[string]]().sorted():
+        report.notes.push("$chapter: ${chapters[&chapter].text()}")

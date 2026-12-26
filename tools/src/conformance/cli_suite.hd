@@ -24,7 +24,7 @@ use pkg.conformance.cli_judge.Judge
 use pkg.conformance.cli_release.Libraries
 use pkg.conformance.cli_report.{Comparison, counts, seconds, verdict}
 use pkg.conformance.cli_run.{Report, Runner, probe, run_case}
-use pkg.conformance.known_failures.{Build, KnownFailure, Outcome, judge, judge_selection, load}
+use dep.selfhost.known_failures.{Build, KnownFailure, Outcome, judge, judge_selection, load}
 use pkg.conformance.pinned_node.{path_with, pinned_node}
 use pkg.doc_files.ToolError
 use pkg.metrics_temp.Directories
@@ -74,7 +74,7 @@ pub fn run!(
     index := read_text!(suite.join("cli-cases.tsv")).map_err(fn(error): ToolError.Host("$error"))?
     only := env("HD_CONFORMANCE_ONLY")
     selected := chosen(names(index), only)?
-    known := load!(root)?
+    known := load!(root).map_err(fn(why): ToolError.Host(why))?
     start := monotonic()
     using! directories = Directories::new(false)
     work := directories.create!("cli-conformance")?

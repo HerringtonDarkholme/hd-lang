@@ -1,243 +1,123 @@
-//! The wasmtime half of the conformance engine modes, built with the
-//! `wasmtime` feature. `no_wasmtime.rs` stands in for it without. The
-//! engine's options follow the selected level (`EngineConfig::pipeline`).
+//! Runs a module on Wasmtime, in this process. The engine's options follow the
+//! build's level (`EngineConfig::pipeline`).
 
+use std::cell::RefCell;
+use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::OnceLock;
-use std::time::Instant;
 
-use super::{Case, RUNTIME_STATS, Ran, Verdict, WASMTIME_DIFFS, level, tier, workers};
+use hd_run::{Grants, HostSetup, Limits};
+use hd_run_wasmtime::scenario::{Scenario, drive_scenario};
+use hd_run_wasmtime::testing::{CaseRun, PropertyEngine, execute_case};
+use hd_run_wasmtime::{
+    EngineConfig, NativeBodyRunner, PreparedTest, RuntimeProfile, TestEngine, TestEnvironment,
+    TestHostKind, TestPoolConfig,
+};
 
-/// Runs `wasm` on wasmtime and, when Node ran it too (`node`), compares
-/// the two. A wasmtime failure is an error, never a Node fallback.
-pub fn run_program(
-    case: &Case,
-    wasm: &[u8],
-    profile: Option<&str>,
-    node: Option<Ran>,
-) -> std::io::Result<Ran> {
-    let setup = hd_run::HostSetup {
-        grants: hd_run::Grants::default(),
-        limits: hd_run::Limits::default(),
+use super::{OptLevel, Ran, Run, TestCase, Work, level};
+
+fn setup() -> HostSetup {
+    HostSetup {
+        grants: Grants::default(),
+        limits: Limits::default(),
         args: Vec::new(),
         program: String::new(),
-    };
-    let config = hd_run_wasmtime::EngineConfig::pipeline(level());
-    let profile = hd_run_wasmtime::RuntimeProfile::from_name(profile.unwrap_or("default"))
-        .map_err(std::io::Error::other)?;
-    let started = Instant::now();
-    let result = hd_run_wasmtime::run_captured_with_profile(config, profile, wasm, &setup);
-    {
-        let mut stats = RUNTIME_STATS.lock().expect("runtime stats lock");
-        let stats = stats.entry(tier(case)).or_default();
-        stats.wasmtime_elapsed += started.elapsed();
-        stats.wasmtime_programs.insert(case.path.clone());
     }
-    let w = result.map_err(|error| std::io::Error::other(format!("wasmtime: {error}")))?;
-    let w = Ran {
-        stdout: w.stdout,
-        stderr: w.stderr,
-        status: Some(i32::from(w.status)),
-    };
-    let Some(node) = node else { return Ok(w) };
-    if (&w.stdout, &w.stderr, w.status) == (&node.stdout, &node.stderr, node.status) {
-        RUNTIME_STATS
-            .lock()
-            .expect("runtime stats lock")
-            .entry(tier(case))
-            .or_default()
-            .matches += 1;
-    } else {
-        let line = |r: &Ran| {
-            format!(
-                "{:?} out {:?} err {:?}",
-                r.status,
-                String::from_utf8_lossy(&r.stdout),
-                String::from_utf8_lossy(&r.stderr)
-            )
-        };
-        WASMTIME_DIFFS.lock().expect("diffs lock").push(format!(
-            "{}\n  node     {}\n  wasmtime {}",
-            case.path,
-            line(&node),
-            line(&w)
-        ));
-    }
-    Ok(w)
 }
 
-/// Drives a runtime scenario on wasmtime and, when Node drove it too
-/// (`node`), compares the two. A wasmtime failure is an error, never a
-/// Node fallback.
-pub fn drive_scenario(
-    case: &Case,
-    wasm: &[u8],
-    profile: Option<&str>,
-    scenario: &str,
-    node: Option<Ran>,
-) -> std::io::Result<Ran> {
-    use hd_run_wasmtime::scenario::{Scenario, drive_scenario};
-
-    let setup = hd_run::HostSetup {
-        grants: hd_run::Grants::default(),
-        limits: hd_run::Limits::default(),
-        args: Vec::new(),
-        program: String::new(),
-    };
-    let config = hd_run_wasmtime::EngineConfig::pipeline(level());
-    let profile = hd_run_wasmtime::RuntimeProfile::from_name(profile.unwrap_or("default"))
-        .map_err(std::io::Error::other)?;
-    let scenario = match scenario {
-        "cancellation-cleanup" => Scenario::CancellationCleanup,
-        "competing-drivers" => Scenario::CompetingDrivers,
-        "reentrant-poll" => Scenario::ReentrantPoll,
-        name => {
-            return Err(std::io::Error::other(format!(
-                "wasmtime drives no runtime scenario '{name}'"
-            )));
+/// Does what `run` says on `wasm`. A failure of the engine is an error, never a
+/// run on Node.
+pub fn run(wasm: &[u8], run: &Run) -> Result<Ran, String> {
+    let config = EngineConfig::pipeline(level(run.optimized));
+    let named = run.profile.as_deref();
+    let profile = || RuntimeProfile::from_name(named.unwrap_or("default"));
+    let failed = |why| format!("wasmtime: {why}");
+    match &run.work {
+        Work::Entry { scenario: None } => {
+            let ran =
+                hd_run_wasmtime::run_captured_with_profile(config, profile()?, wasm, &setup());
+            let ran = ran.map_err(failed)?;
+            Ok(Ran {
+                status: i32::from(ran.status),
+                stdout: ran.stdout,
+                stderr: ran.stderr,
+            })
         }
-    };
-    let started = Instant::now();
-    let result = drive_scenario(config, profile, wasm, &setup, scenario);
-    {
-        let mut stats = RUNTIME_STATS.lock().expect("runtime stats lock");
-        let stats = stats.entry(tier(case)).or_default();
-        stats.wasmtime_elapsed += started.elapsed();
-        stats.wasmtime_programs.insert(case.path.clone());
+        Work::Entry {
+            scenario: Some(name),
+        } => {
+            let scenario = match name.as_str() {
+                "cancellation-cleanup" => Scenario::CancellationCleanup,
+                "competing-drivers" => Scenario::CompetingDrivers,
+                "reentrant-poll" => Scenario::ReentrantPoll,
+                _ => return Err(format!("wasmtime drives no runtime scenario '{name}'")),
+            };
+            let ran = drive_scenario(config, profile()?, wasm, &setup(), scenario);
+            let ran = ran.map_err(failed)?;
+            Ok(Ran {
+                status: ran.status,
+                stdout: ran.stdout,
+                stderr: ran.stderr,
+            })
+        }
+        Work::Tests { cases } => {
+            let profile = named.map(RuntimeProfile::from_name).transpose()?;
+            let results = test_results(wasm, config, profile, cases)
+                .map_err(|why| format!("wasmtime tests: {why}"))?;
+            // The lines that the Node host prints.
+            let lines: Vec<String> = results.iter().map(CaseRun::to_json_line).collect();
+            Ok(Ran {
+                status: 0,
+                stdout: lines.join("\n").into_bytes(),
+                stderr: Vec::new(),
+            })
+        }
     }
-    let w = result.map_err(|error| std::io::Error::other(format!("wasmtime: {error}")))?;
-    let w = Ran {
-        stdout: w.stdout,
-        stderr: w.stderr,
-        status: Some(w.status),
-    };
-    let Some(node) = node else { return Ok(w) };
-    if (&w.stdout, &w.stderr, w.status) == (&node.stdout, &node.stderr, node.status) {
-        RUNTIME_STATS
-            .lock()
-            .expect("runtime stats lock")
-            .entry(tier(case))
-            .or_default()
-            .matches += 1;
-    } else {
-        let line = |r: &Ran| {
-            format!(
-                "{:?} out {:?} err {:?}",
-                r.status,
-                String::from_utf8_lossy(&r.stdout),
-                String::from_utf8_lossy(&r.stderr)
-            )
-        };
-        WASMTIME_DIFFS.lock().expect("diffs lock").push(format!(
-            "{}\n  node     {}\n  wasmtime {}",
-            case.path,
-            line(&node),
-            line(&w)
-        ));
-    }
-    Ok(w)
 }
 
-/// Runs the test cases `runs` on wasmtime and returns their result lines
-/// as the Node host prints them. When Node ran them too (`node`, its
-/// output), the outcomes are compared, timing excluded.
-pub fn test_stdout(
-    case: &Case,
-    wasm: &[u8],
-    profile: Option<&str>,
-    runs: &[(&hd_driver::TestCase, (u32, u32))],
-    node: Option<&str>,
-) -> Result<String, Verdict> {
-    let started = Instant::now();
-    let result = native_test_results(wasm, profile, runs);
-    {
-        let mut stats = RUNTIME_STATS.lock().expect("runtime stats lock");
-        let stats = stats.entry(tier(case)).or_default();
-        stats.wasmtime_elapsed += started.elapsed();
-        *stats.wasmtime_harness.entry(case.path.clone()).or_default() += 1;
-    }
-    let results = result.map_err(|e| Verdict::Crash(format!("wasmtime tests: {e}")))?;
-    if let Some(node) = node {
-        let parsed = node
-            .lines()
-            .map(hd_run_wasmtime::testing::CaseRun::from_json_line)
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| Verdict::Crash(format!("Node test protocol: {e}")))?;
-        compare_test_results(case, &parsed, &results);
-    }
-    Ok(results
-        .iter()
-        .map(hd_run_wasmtime::testing::CaseRun::to_json_line)
-        .collect::<Vec<_>>()
-        .join("\n"))
-}
-
-/// The code cache over `$HD_CACHE/obj` when `HD_CACHE` is set
-/// (`docs/compiler/engines-and-test-runner.md` §18.2): a later run with
-/// the same cache reuses this run's machine code.
-pub fn code_cache() -> Option<hd_run_wasmtime::CodeCache> {
-    let dir = std::env::var_os("HD_CACHE")?;
-    hd_run_wasmtime::install_code_cache(hd_cache::DiskStore::new(
-        std::path::PathBuf::from(dir).join("obj"),
-    ))
-}
-
-/// What the code cache did, for the runtime summary.
-pub fn code_cache_line() -> String {
-    let stats = hd_run_wasmtime::code_cache_stats();
-    format!(
-        "code cache: {} functions reused, {} compiled",
-        stats.hits, stats.compiled
+fn pool(config: EngineConfig, spares: bool) -> Result<TestEngine, String> {
+    let threads = hd_testkit::runner::threads(8);
+    let workers = u32::try_from(threads).map_err(|_| "too many test workers")?;
+    let shrink_spares = if spares { workers } else { 0 };
+    TestEngine::new(
+        config,
+        TestPoolConfig {
+            workers,
+            shrink_spares,
+        },
     )
 }
 
-/// The stack a conformance worker thread needs to host a guest.
-pub fn worker_stack() -> usize {
-    hd_run_wasmtime::thread_stack(&hd_run_wasmtime::EngineConfig::pipeline(level()))
+/// The host that a case's kind has. A fixture's profile binds its integration
+/// tests' rows as it binds a doc test's, the one kind that the engine takes a
+/// profile for.
+fn host_kind(profile: Option<RuntimeProfile>, test: &TestCase) -> TestHostKind {
+    if let Some(profile) = profile {
+        TestHostKind::Doc(profile)
+    } else if test.file.starts_with("tests/$doc") {
+        TestHostKind::Doc(RuntimeProfile::Default)
+    } else if test.file.starts_with("tests/") {
+        TestHostKind::Integration
+    } else {
+        TestHostKind::Unit
+    }
 }
 
-fn native_test_results(
+fn test_results(
     wasm: &[u8],
-    profile: Option<&str>,
-    runs: &[(&hd_driver::TestCase, (u32, u32))],
-) -> Result<Vec<hd_run_wasmtime::testing::CaseRun>, String> {
-    use hd_run_wasmtime::{
-        NativeBodyRunner, RuntimeProfile, TestEngine, TestEnvironment, TestHostKind,
-        TestPoolConfig,
-        testing::{TestCase, execute_case},
-    };
+    config: EngineConfig,
+    profile: Option<RuntimeProfile>,
+    cases: &[TestCase],
+) -> Result<Vec<CaseRun>, String> {
+    // A test process has one level.
     static ENGINE: OnceLock<Result<TestEngine, String>> = OnceLock::new();
-    static PROPERTY: OnceLock<Result<hd_run_wasmtime::PreparedTest, String>> = OnceLock::new();
-    let engine = ENGINE
-        .get_or_init(|| {
-            let workers =
-                u32::try_from(workers()).map_err(|_| "too many test workers".to_owned())?;
-            TestEngine::new(
-                hd_run_wasmtime::EngineConfig::pipeline(level()),
-                TestPoolConfig {
-                    workers,
-                    shrink_spares: workers,
-                },
-            )
-        })
+    static PROPERTY: OnceLock<Result<PreparedTest, String>> = OnceLock::new();
+    let engine = (ENGINE.get_or_init(|| pool(config, true)))
         .as_ref()
         .map_err(Clone::clone)?;
     let module = engine.compile(wasm)?;
-    let profile = profile.map(RuntimeProfile::from_name).transpose()?;
-    let host_kind = |test: &hd_driver::TestCase| {
-        // A fixture's profile binds its integration tests' rows as it binds
-        // a doc test's, the one kind the engine takes a profile for.
-        if let Some(profile) = profile {
-            TestHostKind::Doc(profile)
-        } else if test.file.starts_with("tests/$doc") {
-            TestHostKind::Doc(RuntimeProfile::Default)
-        } else if test.file.starts_with("tests/") {
-            TestHostKind::Integration
-        } else {
-            TestHostKind::Unit
-        }
-    };
-    let kind = host_kind(runs[0].0);
-    if runs.iter().any(|(test, _)| host_kind(test) != kind) {
+    let kind = host_kind(profile, &cases[0]);
+    if cases.iter().any(|test| host_kind(profile, test) != kind) {
         return Err("a conformance test program mixes host kinds".into());
     }
     let prepared = engine.prepare(&module, kind)?;
@@ -246,47 +126,32 @@ fn native_test_results(
         program: String::new(),
         children: Vec::new(),
     };
-    // One property engine for the program's property cases, on a pool of
-    // its own (`std.testing.engine`).
-    let property = PROPERTY
-        .get_or_init(|| {
-            let pool = TestEngine::new(
-                hd_run_wasmtime::EngineConfig::pipeline(level()),
-                TestPoolConfig {
-                    workers: u32::try_from(workers()).map_err(|_| "too many test workers")?,
-                    shrink_spares: 0,
-                },
-            )?;
-            let module = pool.compile_image(hd_testkit::engine_wasm())?;
-            pool.prepare(&module, TestHostKind::Unit)
-        })
-        .as_ref()
-        .map_err(Clone::clone)?;
+    // One property engine for the program's property cases, on a pool of its
+    // own (`std.testing.engine`).
+    let property = (PROPERTY.get_or_init(|| {
+        let pool = pool(config, false)?;
+        let module = pool.compile_image(hd_testkit::engine_wasm())?;
+        pool.prepare(&module, TestHostKind::Unit)
+    }))
+    .as_ref()
+    .map_err(Clone::clone)?;
     let mut engine = None;
     let mut results = Vec::new();
-    for (test, (export, init)) in runs {
-        let case = TestCase {
-            test: *export,
-            init: *init,
-            kind: test.kind.clone(),
-            ..TestCase::default()
+    for test in cases {
+        let Some((export, init)) = test.run else {
+            continue;
         };
-        let mut runner = NativeBodyRunner::new(
-            prepared.clone(),
-            case.clone(),
-            environment.clone(),
-            hd_run::HostSetup {
-                grants: hd_run::Grants::default(),
-                limits: hd_run::Limits::default(),
-                args: Vec::new(),
-                program: String::new(),
-            },
-        );
+        let case = hd_run_wasmtime::testing::TestCase {
+            test: export,
+            init,
+            kind: test.kind.clone(),
+            ..Default::default()
+        };
+        let mut runner =
+            NativeBodyRunner::new(prepared.clone(), case.clone(), environment.clone(), setup());
         let prop = matches!(test.kind.as_str(), "it_prop" | "it_prop_with");
         if prop && engine.is_none() {
-            engine = Some(std::rc::Rc::new(std::cell::RefCell::new(
-                hd_run_wasmtime::testing::PropertyEngine::new(property)?,
-            )));
+            engine = Some(Rc::new(RefCell::new(PropertyEngine::new(property)?)));
         }
         let engine = engine.clone().filter(|_| prop);
         execute_case(&case, &mut runner, engine, &mut |result| {
@@ -296,27 +161,28 @@ fn native_test_results(
     Ok(results)
 }
 
-fn compare_test_results(
-    case: &Case,
-    node: &[hd_run_wasmtime::testing::CaseRun],
-    native: &[hd_run_wasmtime::testing::CaseRun],
-) {
-    let matches = node
-        .iter()
-        .zip(native)
-        .filter(|(n, w)| n.equivalent(w))
-        .count();
-    let comparisons = node.len().max(native.len());
-    {
-        let mut stats = RUNTIME_STATS.lock().expect("runtime stats lock");
-        let stats = stats.entry(tier(case)).or_default();
-        stats.test_matches += matches;
-        stats.test_comparisons += comparisons;
-    }
-    if matches != comparisons {
-        WASMTIME_DIFFS.lock().expect("diffs lock").push(format!(
-            "{} test outcomes (timing excluded)\n  node     {node:?}\n  wasmtime {native:?}",
-            case.path,
-        ));
-    }
+/// The code cache over `$HD_CACHE/obj` when `HD_CACHE` is set
+/// (`docs/compiler/engines-and-test-runner.md` §18.2): a later run with the
+/// same cache takes this run's machine code.
+pub fn code_cache() -> Option<hd_run_wasmtime::CodeCache> {
+    let dir = PathBuf::from(std::env::var_os("HD_CACHE")?);
+    hd_run_wasmtime::install_code_cache(hd_cache::DiskStore::new(dir.join("obj")))
+}
+
+/// What the code cache did, for the runtime report.
+pub fn code_cache_line() -> String {
+    let stats = hd_run_wasmtime::code_cache_stats();
+    format!(
+        "code cache: {} functions reused, {} compiled",
+        stats.hits, stats.compiled
+    )
+}
+
+/// The stack that a thread needs to host a guest of either level.
+pub fn worker_stack() -> usize {
+    OptLevel::ALL
+        .map(|level| hd_run_wasmtime::thread_stack(&EngineConfig::pipeline(level)))
+        .into_iter()
+        .max()
+        .expect("a level")
 }

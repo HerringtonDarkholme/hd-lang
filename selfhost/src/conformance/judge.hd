@@ -1,0 +1,726 @@
+## Builds a case, runs it on the engines, compares them, and judges what it did
+## (`spec/conformance/README.md` "Running The Suite").
+##
+## A verdict is a `Result` whose error is the bucket of a case that does not
+## pass, as `KNOWN_FAILURES.tsv` names it: `fail:CODE`, `unsupported:STAGE` for
+## what the compiler does not carry yet, or `crash:WHY` for a compiler or an
+## engine that failed.
+use pkg.conformance.case.{Case, Fixture, Phase, crash, fixture}
+use pkg.conformance.headers.{line_of, marker, profile_traits}
+use pkg.conformance.settings.Settings
+use pkg.conformance.suite.{
+    Build,
+    Built,
+    Diagnostic,
+    Done,
+    Files,
+    Goal,
+    Held,
+    Module,
+    Run,
+    SPEC,
+    Suite,
+    TestCase,
+    Work,
+    text,
+}
+use pkg.doc.examples.{DocTest, documentation}
+use pkg.modules.paths.{module_below, module_path}
+use pkg.syntax.parser.parse
+use std.cmp.{max, min}
+use std.collections.Set
+use std.encoding.json.decode
+use std.encoding.{Deserialize, Serialize}
+use std.text.StringBuilder
+
+## The executions of one case or of several, for the report by tier.
+@derive(Debug, Serialize, Deserialize)
+pub struct Counts:
+    ## The cases whose entry each engine ran.
+    pub node_entries: usize = 0
+    pub wasmtime_entries: usize = 0
+    ## The cases whose test programs each engine ran, and how many it ran.
+    pub node_fixtures: usize = 0
+    pub wasmtime_fixtures: usize = 0
+    pub node_programs: usize = 0
+    pub wasmtime_programs: usize = 0
+    ## The entries that did the same on both.
+    pub matches: usize = 0
+    ## The test outcomes that both engines have, and those that are the same.
+    pub outcomes: usize = 0
+    pub same_outcomes: usize = 0
+    pub node_seconds: f64 = 0.0
+    pub wasmtime_seconds: f64 = 0.0
+
+impl Counts:
+    pub fn add(&mut self, more: &Counts) -> void:
+        self.node_entries += more.node_entries
+        self.wasmtime_entries += more.wasmtime_entries
+        self.node_fixtures += more.node_fixtures
+        self.wasmtime_fixtures += more.wasmtime_fixtures
+        self.node_programs += more.node_programs
+        self.wasmtime_programs += more.wasmtime_programs
+        self.matches += more.matches
+        self.outcomes += more.outcomes
+        self.same_outcomes += more.same_outcomes
+        self.node_seconds += more.node_seconds
+        self.wasmtime_seconds += more.wasmtime_seconds
+
+## A module that a case ran: `v8` or `wasmtime`, what it was run as, which is a
+## runtime profile (`-` for none), `tests`, `docN` or `scenario`, and its hash.
+@derive(Eq, Debug, Serialize, Deserialize)
+pub struct Digest:
+    pub engine: string
+    pub run: string
+    pub hash: string
+
+## What one case did.
+@derive(Debug, Serialize, Deserialize)
+pub struct Ran:
+    ## None for a case that passes.
+    pub bucket: string? = .None
+    ## Why it does not pass: what its program wrote, or else its last build's
+    ## first diagnostic and reason.
+    pub detail: string = ""
+    ## What the engines did not do alike.
+    pub differences: List[string] = []
+    pub digests: List[Digest] = []
+    pub counts: Counts = Counts {}
+    ## What a run of a selection prints for it.
+    pub note: string = ""
+    pub seconds: f64 = 0.0
+
+## What the test programs of a case did: the panics that no case expected, by
+## their category and line, and whether another case failed.
+pub struct Seen:
+    panics: List[(string, string)] = []
+    failed: bool = false
+    ## The cases that ran or were ignored.
+    pub cases: usize = 0
+
+## A build that has a module to run, by the engines.
+pub struct Runnable:
+    built: Built
+    # The module that Node runs: the judged one, or in a comparison its own,
+    # none when that build made none.
+    node: Module?
+
+# A result line of a test case (`hd_run::case::CaseRun`). Its other fields are
+# the time it took, the frames of a trap, whose depth differs by engine on an
+# exhausted stack, and notices to the user.
+@derive(Eq, Debug, Deserialize)
+struct Outcome:
+    `test`: u32
+    status: i32 = 0
+    trapped: bool = false
+    stdout: string = ""
+    stderr: string = ""
+    skipped: string? = .None
+    row: u32? = .None
+    rows: u32? = .None
+    category: string? = .None
+    message: string? = .None
+    failure: string? = .None
+    input: string? = .None
+    overruns: string? = .None
+    shrink: string? = .None
+    updates: string? = .None
+
+fn fail[T](code: string) -> Result[T, string]:
+    .Err("fail:$code")
+
+fn unsupported[T](stage: string) -> Result[T, string]:
+    .Err("unsupported:$stage")
+
+## The builds and runs of one case.
+pub struct Judge:
+    settings: Settings
+    ## The case's path, or another name of its own.
+    pub label: string
+    # The threads of its first build and of its build again.
+    threads: (usize, usize)?
+    pub ran: Ran = Ran {}
+    # Why its program ended: the first message that a run gave.
+    exit: string = ""
+    ## What the last program that failed wrote to its standard error.
+    pub wrote: string = ""
+    ## The last build's diagnostics, as `hd` prints them.
+    pub rendered: string = ""
+    # What the last build says about a case that does not pass.
+    said: string = ""
+    # Its builds, and the time in Node, as the timing line has them.
+    split: *mut StringBuilder = StringBuilder::new()
+
+impl Judge:
+    pub fn new(settings: Settings, label: string) -> Judge:
+        threads := settings.determinism.and_then(fn(d): d.threads(label))
+        Judge { settings, label, threads }
+
+    ## Whether the run's builds have the checked runtime.
+    pub fn checked_builds(&self) -> bool:
+        self.settings.checked
+
+    # One build of `files` as the fixture's package.
+    fn build!(
+        &mut self,
+        f: &Fixture,
+        files: Files,
+        goal: Goal,
+        engine: string,
+        again: bool = false,
+    ) -> Result[Built, string] $ Suite:
+        module := module_path(f.package, f.primary)
+        name := match &goal:
+            .Check => "check"
+            .Program(_) => "program"
+            .Tests(_) => "tests"
+            .Scenario(_, _) => "scenario"
+        asked := Build {
+            label: self.label,
+            package: f.package,
+            files,
+            primary: f.primary,
+            deps: f.deps.clone(),
+            profile: f.headers.profile().and_then(fn(p): profile_traits(p, module)),
+            goal,
+            engine,
+            target: self.settings.target,
+            optimized: self.settings.optimized,
+            checked: f.checked,
+            threads: self.threads.map(fn(t): t._0).unwrap_or(1),
+            again: self.threads.filter(fn(_t): again).map(fn(t): t._1),
+            audit: self.threads.is_some(),
+            verify_tir: self.settings.verify_tir,
+            timings: self.settings.timings,
+        }
+        built := $.use(Suite).build!(asked).map_err(crash)?
+        if self.settings.timings:
+            self.split.push("\t$name ${built.seconds * 1000.0:.1}")
+            # The kinds that take half a millisecond, the longest first.
+            let mut kinds = [for (kind, ns) in &built.stages if *ns >= 5e5 => (*kind, *ns / 1e6)]
+            kinds.sort_by(fn(a, b): b._1.total_cmp(a._1))
+            for (kind, ms) in kinds:
+                self.split.push(" [$kind ${ms:.1}]")
+        self.rendered = built.rendered
+        self.said = described(&built)
+        .Ok(built)
+
+    # The target of the engine that judges.
+    fn judged(&self) -> string:
+        if self.settings.engines.wasmtime(): "wasmtime" else: "v8"
+
+    # A build whose module the engines run: for the one that judges, and in a
+    # comparison one more for Node.
+    fn runnable!(
+        &mut self,
+        f: &Fixture,
+        files: Files,
+        goal: Goal,
+    ) -> Result[Runnable, string] $ Suite:
+        judged := self.judged()
+        built := self.build!(f, files.clone(), goal.clone(), judged, again=true)?
+        if self.settings.engines != .Compare || built.module.is_none():
+            node := built.module.clone()
+            return .Ok(Runnable { built, node })
+        # The verdict is of the judged build.
+        let (rendered, said) = (self.rendered, self.said)
+        node := self.build!(f, files, goal, "v8")?.module
+        (self.rendered, self.said) = (rendered, said)
+        .Ok(Runnable { built, node })
+
+    ## `hd check` of the fixture, with its test code, as the runner always asks
+    ## (README "Command Contract"). For a file of a package tree it checks the
+    ## file's doc tests too, but for the compile-fail ones, each a module at
+    ## `tests/$docN.hd` (README "Package Trees").
+    pub fn check!(&mut self, f: &Fixture) -> Result[Built, string] $ Suite:
+        let mut files = f.sources()
+        if f.tree:
+            let n: usize = 0
+            for doc in &documented(f)?:
+                if doc.compile_fail.is_none():
+                    files.push((doc_path(n), program(doc)))
+                n += 1
+        judged := self.judged()
+        self.build!(f, files, .Check, judged)
+
+    # The same, for a case. No check may reach an internal error, also not beside
+    # the diagnostic that a case expects: the recovery from an error must leave
+    # a body that the compiler's verifiers accept.
+    fn checked!(&mut self, f: &Fixture) -> Result[Built, string] $ Suite:
+        built := self.check!(f)?
+        if built.diagnostics.any(fn(d): d.internal): fail("internal-error") else: .Ok(built)
+
+    # The outcome of `case`, whose text is `source`.
+    fn verdict!(&mut self, case: &Case, source: string) -> Result[void, string] $ Suite:
+        if case.phase == .Parse:
+            return parsed(source, case.expectation)
+        f := fixture!(case, source, self.settings.checked)?
+        match case.phase:
+            .Runtime => self.runtime!(&f, case.expectation)
+            _ => self.typed!(&f, case.expectation)
+
+    ## Judges a type case.
+    pub fn typed!(&mut self, f: &Fixture, expectation: string) -> Result[void, string] $ Suite:
+        built := self.checked!(f)?
+        errors := built.errors()
+        if expectation == "accept":
+            match errors.first():
+                .Some(e) => return fail(e.code)
+                .None => return complete(&built, checking=true)
+        let .Some((line, code)) = marker(f.text, "diagnostic") else:
+            return fail("missing-diagnostic-marker")
+        let .Some(first) = errors.first() else:
+            complete(&built, checking=true)?
+            return fail("no-diagnostic")
+        # A tree's marker may be in another of its files.
+        placed := f.tree || located(f, &first) == .Some(line)
+        if errors.len() == 1 && first.code == code && placed: .Ok(()) else: fail(first.code)
+
+    ## Judges a runtime case (README "Runtime Execution").
+    pub fn runtime!(&mut self, f: &Fixture, expectation: string) -> Result[void, string] $ Suite:
+        if self.settings.engines.node():
+            $.use(Suite).warm!()
+        built := self.checked!(f)?
+        match built.errors().first():
+            .Some(e) => return fail(e.code)
+            .None => complete(&built, checking=true)?
+        said := &f.headers
+        # `pending-first-poll` without test cases runs the ordinary entry below,
+        # twice.
+        twice := said.pending_first_poll() && !said.tested()
+        tree := f.tree_tests()
+        if (said.harness() || tree) && !said.profile_entry() && !twice:
+            if tree:
+                self.tree_tests!(f, expectation)?
+            else if said.plain_tests():
+                let mut seen = Seen {}
+                self.module_tests!(f, said.profile(), &mut seen)?
+                judged_tests(f, expectation, &seen)?
+            else:
+                return self.scenario!(f, expectation)
+            if said.stdout().is_none():
+                return .Ok(())
+        runnable := self.program!(f, "main", expectation)?
+        if twice:
+            # README "Runtime Scenarios": the entry again with every `tick!`
+            # pending on its first poll.
+            self.entry!(f, expectation, &runnable, .Some("pending-tick"))?
+        .Ok(())
+
+    ## Builds the program whose entry is module `entry`, runs it and judges it.
+    pub fn program!(
+        &mut self,
+        f: &Fixture,
+        entry: string,
+        expectation: string,
+    ) -> Result[Runnable, string] $ Suite:
+        runnable := self.runnable!(f, f.sources(), .Program(entry))?
+        sound(&runnable.built)?
+        self.entry!(f, expectation, &runnable, f.headers.profile())?
+        .Ok(runnable)
+
+    # Runs `work` on each engine of the run, and gives what Node and what
+    # Wasmtime did.
+    fn both!(
+        &mut self,
+        runnable: &Runnable,
+        name: string,
+        profile: string?,
+        work: Work,
+    ) -> Result[(Done?, Done?), string] $ Suite:
+        let .Some(judged) = &runnable.built.module else:
+            return unsupported("Link")
+        engines := self.settings.engines
+        let node: Done? = .None
+        if engines.node():
+            let .Some(module) = &runnable.node else:
+                return .Err(crash("the V8 build made no module where the Wasmtime build did"))
+            self.note("v8", name, &module)
+            node = .Some(self.on!("node", module.number, profile, work.clone())?)
+        let wasmtime: Done? = .None
+        if engines.wasmtime():
+            self.note("wasmtime", name, &judged)
+            wasmtime = .Some(self.on!("wasmtime", judged.number, profile, work)?)
+        .Ok((node, wasmtime))
+
+    fn on!(
+        &mut self,
+        engine: string,
+        module: usize,
+        profile: string?,
+        work: Work,
+    ) -> Result[Done, string] $ Suite:
+        programs := match &work:
+            .Tests(_) => 1
+            .Entry(_) => 0
+        run := Run { module, engine, optimized: self.settings.optimized, profile, work }
+        done := $.use(Suite).run!(run).map_err(crash)?
+        counts := &mut self.ran.counts
+        if engine == "node":
+            counts.node_entries = max(counts.node_entries, 1 - programs)
+            counts.node_programs += programs
+            counts.node_seconds += done.seconds
+        else:
+            counts.wasmtime_entries = max(counts.wasmtime_entries, 1 - programs)
+            counts.wasmtime_programs += programs
+            counts.wasmtime_seconds += done.seconds
+        .Ok(done)
+
+    # Keeps the hash of a module that is run as `run`, when the run compares
+    # those.
+    fn note(&mut self, engine: string, run: string, module: &Module) -> void:
+        if self.settings.digests.is_some():
+            self.ran.digests.push(Digest { engine, run, hash: module.digest })
+
+    # Runs the entry under `profile` and judges it.
+    fn entry!(
+        &mut self,
+        f: &Fixture,
+        expectation: string,
+        runnable: &Runnable,
+        profile: string?,
+    ) -> Result[void, string] $ Suite:
+        ran := self.both!(runnable, profile.unwrap_or("-"), profile, .Entry(.None))?
+        self.judge_entry(f, expectation, ran)
+
+    fn judge_entry(
+        &mut self,
+        f: &Fixture,
+        expectation: string,
+        ran: (Done?, Done?),
+    ) -> Result[void, string]:
+        let done = match &ran:
+            (.Some(node), .Some(wasmtime)) =>
+                if node.status == wasmtime.status && node.digest == wasmtime.digest:
+                    self.ran.counts.matches += 1
+                else:
+                    self.ran.differences.push(
+                        "${self.label}\n  node     ${shown(&node)}\n  wasmtime ${shown(&wasmtime)}",
+                    )
+                wasmtime
+            (.Some(node), .None) => node
+            (.None, .Some(wasmtime)) => wasmtime
+            _ => return unsupported("Engine")
+        self.judge_run(f, expectation, &done)
+
+    ## Judges one run of an entry, or of a scenario's steps.
+    fn judge_run(&mut self, f: &Fixture, expectation: string, done: &Done) -> Result[void, string]:
+        ended := done.status == 0
+        if !ended:
+            self.wrote = done.stderr
+            self.exited(done.stderr)
+        if expectation == "panic":
+            let .Some((_, code)) = marker(f.text, "panic") else:
+                return fail("missing-panic-marker")
+            if !ended && done.stderr.contains("panic: $code:"):
+                return .Ok(())
+            return fail("runtime-exit")
+        if !ended:
+            return fail("runtime-exit")
+        match f.headers.stdout():
+            .None => .Ok(())
+            .Some(.Ok(expected)) =>
+                if done.stdout == expected: .Ok(()) else: fail("stdout")
+            .Some(.Err(_)) => fail("invalid-expect-stdout")
+
+    # Keeps why a run ended: the first two lines of `text` that are not blank,
+    # up to 400 characters. The first one of a case counts.
+    fn exited(&mut self, text: string) -> void:
+        if !self.exit.is_empty():
+            return
+        lines := text.lines().map(fn(l): l.trim()).filter(fn(l): !l.is_empty()).take(2)
+        self.exit = lines.collect::[List[string]]().join(" | ").chars().take(400).collect()
+
+    # Runs the test cases of the fixture's own module. A fixture can share its
+    # package with other modules, all of std among them, whose tests are not
+    # its own.
+    fn module_tests!(
+        &mut self,
+        f: &Fixture,
+        profile: string?,
+        seen: &mut Seen,
+    ) -> Result[void, string] $ Suite:
+        goal := Goal.Tests(module_path(f.package, f.primary))
+        runnable := self.runnable!(f, f.sources(), goal)?
+        self.run_tests!(&runnable, profile, "tests", seen)
+
+    ## The verdict of the hd tests of a module of std.
+    pub fn std_tests!(&mut self, f: &Fixture) -> Result[usize, string] $ Suite:
+        let mut seen = Seen {}
+        self.module_tests!(f, .None, &mut seen)?
+        judged_tests(f, "accept", &seen)?
+        .Ok(seen.cases)
+
+    # `hd test FILE` in a package tree: the cases of the file's module, then
+    # its doc tests (README "Package Trees").
+    fn tree_tests!(&mut self, f: &Fixture, expectation: string) -> Result[void, string] $ Suite:
+        let mut seen = Seen {}
+        if f.headers.block || f.test_code():
+            self.module_tests!(f, .None, &mut seen)?
+        self.doc_tests!(f, f.sources(), &documented(f)?, &mut seen)?
+        judged_tests(f, expectation, &seen)
+
+    ## Builds and runs each of `docs` beside `files`, as a program of its own
+    ## (`module.test.doc.program`), and judges them. A compile-fail one never
+    ## runs: it passes when its build reports its code
+    ## (`module.test.doc.compile-fail`).
+    pub fn std_docs!(&mut self, f: &Fixture, docs: &List[DocTest]) -> Result[void, string] $ Suite:
+        let mut seen = Seen {}
+        self.doc_tests!(f, [], docs, &mut seen)?
+        judged_tests(f, "accept", &seen)
+
+    fn doc_tests!(
+        &mut self,
+        f: &Fixture,
+        files: Files,
+        docs: &List[DocTest],
+        seen: &mut Seen,
+    ) -> Result[void, string] $ Suite:
+        for n in 0..docs.len():
+            doc := &docs[n]
+            let mut beside = files.clone()
+            beside.push((doc_path(n), program(doc)))
+            goal := Goal.Tests(module_path("fixture", doc_path(n)))
+            let .Some(code) = doc.compile_fail else:
+                runnable := self.runnable!(f, beside, goal)?
+                self.run_tests!(&runnable, .None, "doc$n", seen)?
+                continue
+            judged := self.judged()
+            built := self.build!(f, beside, goal, judged)?
+            if !built.diagnostics.any(fn(d): d.code == code):
+                sound(&built)?
+                return fail("no-diagnostic")
+        .Ok(())
+
+    # Runs each case of a build of tests, and adds what they did to `seen`.
+    # `program` names the build among the case's own.
+    fn run_tests!(
+        &mut self,
+        runnable: &Runnable,
+        profile: string?,
+        program: string,
+        seen: &mut Seen,
+    ) -> Result[void, string] $ Suite:
+        built := &runnable.built
+        sound(built)?
+        if built.cases.is_empty():
+            return unsupported("TestPlan")
+        if built.cases.any(fn(t): t.unsupported.is_some()):
+            return unsupported("TestCase")
+        seen.cases += built.cases.len()
+        let mut cases: Map[u32, string?] = {}
+        let mut runs: List[TestCase] = []
+        for test in &built.cases:
+            if test.ignored:
+                continue
+            match test.run:
+                .Some((export, _)) =>
+                    cases[export] = test.expect_panic
+                    runs.push(test.clone())
+                .None => pass
+        # Every case is ignored, so there is no program.
+        if runs.is_empty():
+            return .Ok(())
+        let (node, wasmtime) = self.both!(runnable, program, profile, .Tests(runs))?
+        match &node:
+            .Some(done) if done.status != 0 => self.exited(done.stderr)
+            _ => pass
+        let lines = ""
+        match (&node, &wasmtime):
+            (.Some(node), .Some(wasmtime)) =>
+                self.compare(node.stdout, wasmtime.stdout)?
+                lines = wasmtime.stdout
+            (_, .Some(wasmtime)) => lines = wasmtime.stdout
+            (.Some(node), _) => lines = node.stdout
+            _ => pass
+        # A line for each case, or for each row of an `it_each`. A table with
+        # no rows has one with `"rows":0`, which is no outcome.
+        let mut reported: Set[u32] = Set::new()
+        let mut outcomes: List[(Outcome, string)] = []
+        for line in lines.lines():
+            match decode::[Outcome](line):
+                .Ok(outcome) if cases.contains_key(&outcome.test) =>
+                    _ := reported.insert(outcome.test)
+                    if outcome.rows != .Some(0):
+                        outcomes.push((outcome, line))
+                _ => return fail("runtime-exit")
+        if reported.len() != cases.len():
+            return fail("runtime-exit")
+        for (outcome, line) in outcomes:
+            expected := cases[&outcome.test]
+            if outcome.trapped:
+                if expected.is_none() || outcome.category != expected:
+                    self.exited(line)
+                    seen.panics.push((outcome.category.unwrap_or(""), line))
+            else if outcome.status != 0 || (expected.is_some() && outcome.skipped.is_none()):
+                # A case that skips itself is ignored even when it expects a
+                # panic.
+                self.exited(line)
+                seen.failed = true
+        .Ok(())
+
+    # Compares the outcomes of the same cases on both engines.
+    fn compare(&mut self, node: string, wasmtime: string) -> Result[void, string]:
+        ours := match outcomes(wasmtime):
+            .Ok(ours) => ours
+            .Err(why) => return .Err(crash("Wasmtime test protocol: $why"))
+        theirs := match outcomes(node):
+            .Ok(theirs) => theirs
+            .Err(why) => return .Err(crash("Node test protocol: $why"))
+        same := [for i in 0..min(ours.len(), theirs.len()) if ours[i] == theirs[i] => i].len()
+        all := max(ours.len(), theirs.len())
+        self.ran.counts.outcomes += all
+        self.ran.counts.same_outcomes += same
+        if same != all:
+            self.ran.differences.push(
+                "${self.label} test outcomes (timing excluded)\n  node     ${node.trim_end()}\n  wasmtime ${wasmtime.trim_end()}",
+            )
+        .Ok(())
+
+    # A runtime scenario that replaces the steps of the execution: its own steps
+    # on a program that holds a call pending.
+    fn scenario!(&mut self, f: &Fixture, expectation: string) -> Result[void, string] $ Suite:
+        let .Some(scenario) = f.headers.scenario() else:
+            return fail("missing-runtime-scenario")
+        # With test cases it would run under the test hosts, which take no
+        # runtime profile.
+        if f.headers.pending_first_poll():
+            return unsupported("RunCase")
+        let held: Held? = match scenario:
+            # Holding the root itself keeps it pending with no call running
+            # beneath it.
+            "competing-drivers" => .Some(Held { name: "main", active: false })
+            "reentrant-poll" => .Some(Held { name: "main", active: true })
+            _ =>
+                f.headers.pending().map(fn(name): Held { name, active: false })
+        runnable := self.runnable!(f, f.sources(), .Scenario("main", held))?
+        sound(&runnable.built)?
+        profile := f.headers.profile()
+        ran := self.both!(&runnable, "scenario", profile, .Entry(.Some(scenario)))?
+        self.judge_entry(f, expectation, ran)
+
+    ## Ends the case with its verdict.
+    pub fn done!(&self, verdict: Result[void, string]) -> Ran $ Suite:
+        let mut ran = self.ran.clone()
+        ran.counts.node_fixtures = if ran.counts.node_programs > 0: 1 else: 0
+        ran.counts.wasmtime_fixtures = if ran.counts.wasmtime_programs > 0: 1 else: 0
+        ran.seconds = $.use(Suite).clock!()
+        match verdict:
+            .Ok(_) => pass
+            .Err(bucket) =>
+                ran.detail = match bucket.strip_prefix("crash:"):
+                    .Some(why) => why
+                    .None if bucket == "fail:runtime-exit" && !self.exit.is_empty() => self.exit
+                    .None => self.said
+                ran.bucket = .Some(bucket)
+        ran
+
+    # The line of `HD_TEST_TIMINGS=1`, which `scripts/conformance-shards.py`
+    # reads.
+    fn timing(&self, ran: &Ran) -> string:
+        node := ran.counts.node_seconds * 1000.0
+        "conformance-case\t${self.label}\t${ran.seconds:.6}${self.split.build()}\tnode ${node:.1}"
+
+## Runs a case of the suite.
+pub fn run_case!(settings: Settings, case: Case) -> Ran $ Suite:
+    timings := settings.timings
+    if timings:
+        $.use(Suite).log!("conformance-case-start\t${case.path}")
+    let mut judge = Judge::new(settings, case.path)
+    let verdict: Result[void, string] = match text!("$SPEC/${case.path}"):
+        .Ok(source) => judge.verdict!(&case, source)
+        .Err(why) => .Err(crash(why))
+    ran := judge.done!(verdict)
+    if timings:
+        $.use(Suite).log!(judge.timing(&ran))
+    ran
+
+fn doc_path(n: usize) -> string:
+    "tests/\$doc$n.hd"
+
+fn program(doc: &DocTest) -> string:
+    doc.head + doc.registration + doc.body
+
+# The doc tests of a fixture's own file. One outside the source root has none
+# (`module.test.doc.block`).
+fn documented(f: &Fixture) -> Result[List[DocTest], string]:
+    if !f.primary.starts_with("src/"):
+        return .Ok([])
+    none := fn(_path: string) -> Result[string, string]: .Err("no file to include")
+    match documentation(f.text, module_below(f.primary), "package", true, none):
+        .Ok(found) => .Ok(found.examples)
+        .Err(e) => .Err(crash("${e.path}: ${e.message}"))
+
+# Judges a case that only parses.
+fn parsed(source: string, expectation: string) -> Result[void, string]:
+    diagnostics := parse(source.to_utf8()).diagnostics
+    if expectation == "accept":
+        return match diagnostics.first():
+            .Some(d) => fail(d.code)
+            .None => .Ok(())
+    if expectation != "reject":
+        return fail("unsupported-expectation")
+    let .Some((line, code)) = marker(source, "diagnostic") else:
+        return fail("missing-diagnostic-marker")
+    let .Some(first) = diagnostics.first() else:
+        return fail("no-diagnostic")
+    placed := line_of(source, usize(first.lo)) == line
+    if diagnostics.len() == 1 && first.code == code && placed: .Ok(()) else: fail(first.code)
+
+## The line of an error in the fixture's own file, none for one elsewhere.
+pub fn located(f: &Fixture, d: &Diagnostic) -> usize?:
+    if d.file == .Some(f.primary): .Some(line_of(f.text, d.lo)) else: .None
+
+# Whether the compiler carries everything in a build. `hd check` never collects,
+# so `checking` leaves the back half to the build of the program.
+fn complete(built: &Built, checking: bool) -> Result[void, string]:
+    match built.gaps.find(fn(g): !checking || g.stage != "Collect"):
+        .None => .Ok(())
+        # The linear backend's reason names what it does not lower yet.
+        .Some(gap) =>
+            match gap.why.strip_suffix(" in the linear backend"):
+                .Some(what) => unsupported("${gap.stage}: $what")
+                .None => unsupported(gap.stage)
+
+# Whether a build has no error. An internal error is a compiler bug and never
+# unsupported, so a crash cannot pass as that.
+fn sound(built: &Built) -> Result[void, string]:
+    let .Some(first) = built.diagnostics.find(fn(d): d.error) else:
+        return .Ok(())
+    if first.internal:
+        return fail("internal-error")
+    if first.code != "unsupported":
+        return fail(first.code)
+    complete(built, checking=false)?
+    unsupported("Build")
+
+# What a build says about a case that does not pass.
+fn described(built: &Built) -> string:
+    match built.cases.find(fn(t): t.unsupported.is_some()):
+        .Some(test) => return "test case: ${test.unsupported.unwrap_or("")}"
+        .None => pass
+    match built.diagnostics.find(fn(d): d.internal):
+        .Some(d) => return d.message
+        .None => pass
+    first := built.rendered.lines().next().unwrap_or("")
+    if built.why.is_empty(): first else: "$first | ${built.why}"
+
+fn outcomes(lines: string) -> Result[List[Outcome], string]:
+    let mut found: List[Outcome] = []
+    for line in lines.lines():
+        match decode::[Outcome](line):
+            .Ok(outcome) => found.push(outcome)
+            .Err(why) => return .Err("$why in $line")
+    .Ok(found)
+
+# The verdict of test programs: a `panic` case needs one that panicked with its
+# code, and any other needs each to pass.
+fn judged_tests(f: &Fixture, expectation: string, seen: &Seen) -> Result[void, string]:
+    if expectation != "panic":
+        return if seen.failed || !seen.panics.is_empty(): fail("runtime-exit") else: .Ok(())
+    let .Some((_, code)) = marker(f.text, "panic") else:
+        return fail("missing-panic-marker")
+    if seen.panics.any(fn(p): p._0 == code): .Ok(()) else: fail("runtime-exit")
+
+fn shown(done: &Done) -> string:
+    "status ${done.status} out ${debug(&done.stdout)} err ${debug(&done.stderr)}"

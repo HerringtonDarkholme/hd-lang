@@ -203,9 +203,13 @@ check keys, so it cannot reuse an unchecked result.
   `tests/baselines/<topic>/`. `hd_syntax` (tokens, tree),
   `hd_wasm` (wat) and `hd_driver` (tir, diagnostics, counts, layout) each run theirs
   with `cargo test -p <crate> --test stages` (`hd_syntax`:
-  `cargo test -p hd_syntax --test all stages::`). The harness is
-  [`hd_testkit/src/stages.rs`](hd_testkit/src/stages.rs); the format, views
-  and how to write a case are in the
+  `cargo test -p hd_syntax --test all stages::`). The runner is hd,
+  [`selfhost/src/cases`](../selfhost/src/cases/mod.hd), which every test
+  build holds: run `scripts/build-stages.sh` after an edit there. It asks
+  [`hd_testkit/src/stages.rs`](hd_testkit/src/stages.rs) for the views that
+  need a stage still in Rust. The header's directives are in
+  [`case.hd`](../selfhost/src/cases/case.hd); the views and how to write a
+  case are in the
   [compiler-tests skill](../.agents/skills/compiler-tests/SKILL.md).
 - Parser corpus, fuzz, and tree snapshots are under
   `crates/hd_syntax/tests/`. `.tree` files pair with `.hd` inputs.
@@ -232,7 +236,10 @@ check keys, so it cannot reuse an unchecked result.
   [`KNOWN_FAILURES.tsv`](../KNOWN_FAILURES.tsv) (`path`, `issue`,
   `engine`, `reason`), and a listed case that passes fails too. Both
   tiers (`hd_driver/tests/conformance.rs`,
-  `../tools/src/conformance/cli_suite.hd`) print their counts.
+  `../tools/src/conformance/cli_suite.hd`) print their counts. The driver tier's runner is hd
+  (`../selfhost/src/conformance`): the Rust test runs an instance of it per
+  case and does what it asks, a build or a run. The test's module
+  documentation lists the variables that both read.
   Both build with the linear backend, the default.
   `HD_CONFORMANCE_CHECKED=1 cargo test -p hd_driver --test
   conformance` builds every case in checked mode instead, so a leak or a

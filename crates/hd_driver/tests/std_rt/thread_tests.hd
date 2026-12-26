@@ -1,8 +1,8 @@
 # The hd tests of std.thread, std.rt.thread and the wait intrinsics
 # (spec/lang/10-modules.md#thread-intrinsics, spec/std/thread.md). Only
 # std may use a runtime module, so the conformance runner adds this file
-# to std as `std.rt_tests.thread_tests` (crates/hd_driver/tests/conformance.rs,
-# `STD_RT_TESTS`). A program that starts threads shares its heap with them.
+# to std as `std.rt_tests.thread_tests` (selfhost/src/conformance/std_tests.hd).
+# A program that starts threads shares its heap with them.
 use std.core.{Eq, Hash}
 use std.meta.Send
 use std.rt.alloc.{alloc, block_of, free_block, metadata, block_bytes}

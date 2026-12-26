@@ -1,6 +1,10 @@
 [package]
 name = "repo-tools"
 
+[dependencies]
+# The rule of KNOWN_FAILURES.tsv, which both conformance runners apply.
+selfhost = { path = "../selfhost" }
+
 [capabilities]
 Args = true
 Env = true

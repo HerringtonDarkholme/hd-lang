@@ -3,11 +3,11 @@
 //! (`docs/compiler/testing-the-compiler.md` §8.1). It runs one build under
 //! several executors (serial orders and the pool) and compares bytes.
 //! `node` finds the Node the repository pins (`.node-version`).
-//! `known_failures` reads the root `KNOWN_FAILURES.tsv` for the conformance
-//! tiers. `stages` runs the stage fixtures under each crate's
-//! `tests/cases/` (#675). [`CountingStore`] counts a warm run's cache
-//! lookups for the cost tests. `cdylib` builds a test's C-ABI library with
-//! an installed toolchain's `rustc`, never a rustup proxy.
+//! `stages` runs the stage fixtures under each crate's `tests/cases/` (#675).
+//! `runner` runs the jobs of a test runner written in hd beside each other and
+//! answers what they ask. [`CountingStore`] counts a warm run's cache lookups
+//! for the cost tests. `cdylib` builds a test's C-ABI library with an installed
+//! toolchain's `rustc`, never a rustup proxy.
 
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
@@ -21,13 +21,13 @@ use hd_features as _;
 use hd_sched::SerialOrder;
 
 pub mod cdylib;
-pub mod known_failures;
 #[cfg(target_os = "macos")]
 pub mod pipe_race;
 pub mod programs;
 pub use hd_node as node;
+pub mod runner;
 pub mod stages;
-pub use hd_stages::testing::{doc_tests, documentation_of, install_parser, lex, parse, syntax};
+pub use hd_stages::testing::{install_parser, lex, parse, syntax};
 
 /// The skim of `text`, as the driver makes it.
 #[must_use]
