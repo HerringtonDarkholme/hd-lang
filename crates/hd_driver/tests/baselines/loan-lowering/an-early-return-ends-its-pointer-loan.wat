@@ -866,9 +866,7 @@
     i32.store $heap offset=32
     local.get $t3
     ;; 31 |     println(read(p, p, true))
-    local.set $block
     local.get $t3
-    local.get $block
     i32.const 1
     call $read
     local.set $block

@@ -5,19 +5,22 @@
   (import "fixture" "rt:frame" (func $rt:frame (result i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (func $suspended'1 (param $label.0 i32) (param $label.1 i32) (result i64)
+  (func $suspended'1 (param $label.0 i32) (param $label.1 i32) (result i64) (local $t0 i64)
     ;; 11 |     later!(fn() -> i64: i64(label.len()))
+    local.get $label.0
     local.get $label.1
     i64.extend_i32_u
-    local.get $label.0
+    local.set $t0
+    local.tee $label.0
     global.get $heap_floor
     i32.ge_u
     if
       local.get $label.0
       call $rt:release_ref
     end
+    local.get $t0
   )
-  (func $suspended.poll (param $t0 i32) (result i32 i64) (local $t3 i64) (local $t2 i32) (local $t1 i32)
+  (func $suspended.poll (param $t0 i32) (result i32 i64) (local $t2 i32) (local $t1 i32)
     ;; 11 |     later!(fn() -> i64: i64(label.len()))
     local.get $t0
     if
@@ -57,12 +60,12 @@
     i32.const 1
     i32.or
     i32.store $heap offset=12
+    i32.const 1
     local.get $t0
     i32.load $heap offset=24
     local.get $t0
     i32.load $heap offset=28
     call $suspended'1
-    local.set $t3
     local.get $t0
     local.get $t0
     i32.load $heap offset=12
@@ -75,8 +78,6 @@
     i32.const 68
     i32.or
     i32.store $heap offset=12
-    i32.const 1
-    local.get $t3
     local.get $t0
     if
       local.get $t0

@@ -243,10 +243,10 @@ spec asks (`ß` gives `SS`, a final sigma by context), and
 ### 17.4 Encoding Structured Values
 
 A compact binary format, with both sides generated from the same type
-description, so it needs no field names. `hd_wasm::boundary` describes
-each boundary type as a `BTy` (its parts and Wasm layout, no pool) and
-generates one encoder `(off, values...) -> off'` and one decoder
-`(off) -> (values..., off')` per `BTy`, as `rt` helpers, so methods that
+description, so it needs no field names. `selfhost/src/tables/boundary.hd`
+describes each boundary type as an `LTy` (its parts and Wasm layout, no
+pool), and `selfhost/src/emit/rt/boundary.hd` generates one encoder `(off, values...) -> off'` and one decoder
+`(off) -> (values..., off')` per `LTy`, as `rt` helpers, so methods that
 cross the same type share them. The JS host writes the same bytes with
 the codecs generated from the ABI model (`host/gen/abi.ts`), built on
 `host/wire.ts`'s `Enc` and `Dec`, and the wasmtime host with those of

@@ -2248,39 +2248,39 @@
     call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]"
     local.get $t0
     i32.load $heap offset=8
+    local.set $t2
     local.get $t0
     i32.load $heap offset=12
+    local.set $t3
     local.get $t0
     i32.load $heap offset=24
+    local.set $value.1
     local.get $t0
     i32.load $heap offset=28
+    local.set $value.0
     local.get $t0
     i32.load $heap offset=32
+    local.set $t4
     local.get $t0
     i64.load $heap offset=16
     local.set $t1
-    local.set $t2
-    local.set $t3
-    local.set $value.1
-    local.set $value.0
-    local.set $t4
     i32.const 72
     i32.const 1
     call $rt:new
     local.tee $t5
-    local.get $t4
+    local.get $t2
     i32.store $heap
     local.get $t5
-    local.get $value.0
+    local.get $t3
     i32.store $heap offset=4
     local.get $t5
     local.get $value.1
     i32.store $heap offset=16
     local.get $t5
-    local.get $t3
+    local.get $value.0
     i32.store $heap offset=20
     local.get $t5
-    local.get $t2
+    local.get $t4
     i32.store $heap offset=24
     local.get $t5
     local.get $t1
@@ -2347,39 +2347,39 @@
     call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]"
     local.get $t0
     i32.load $heap offset=48
+    local.set $t2
     local.get $t0
     i32.load $heap offset=52
+    local.set $t3
     local.get $t0
     i32.load $heap offset=64
+    local.set $value.1
     local.get $t0
     i32.load $heap offset=68
+    local.set $value.0
     local.get $t0
     i32.load $heap offset=72
+    local.set $t4
     local.get $t0
     i64.load $heap offset=56
     local.set $t1
-    local.set $t2
-    local.set $t3
-    local.set $value.1
-    local.set $value.0
-    local.set $t4
     i32.const 72
     i32.const 2
     call $rt:new
     local.tee $t6
-    local.get $t4
+    local.get $t2
     i32.store $heap
     local.get $t6
-    local.get $value.0
+    local.get $t3
     i32.store $heap offset=4
     local.get $t6
     local.get $value.1
     i32.store $heap offset=16
     local.get $t6
-    local.get $t3
+    local.get $value.0
     i32.store $heap offset=20
     local.get $t6
-    local.get $t2
+    local.get $t4
     i32.store $heap offset=24
     local.get $t6
     local.get $t1
@@ -2467,7 +2467,6 @@
             i32.store $heap offset=168
             br 2
           end
-          unreachable
         end
         br 1
       end
@@ -2575,7 +2574,6 @@
             i32.store $heap offset=136
             br 2
           end
-          unreachable
         end
         br 1
       end
@@ -2683,7 +2681,6 @@
             i32.store $heap offset=104
             br 2
           end
-          unreachable
         end
         br 1
       end

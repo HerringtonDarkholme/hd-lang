@@ -211,6 +211,8 @@
   )
   (func $width (param $tape i32) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32)
     ;; 42 |     for i in 0..n:
+    i32.const 0
+    local.set $t0
     block
       loop
         local.get $t0
@@ -242,6 +244,7 @@
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
+        local.get $total
         local.get $tape
         i32.load $heap offset=20
         local.get $value
@@ -249,9 +252,6 @@
         i32.mul
         i32.add
         i32.load $heap offset=4
-        local.set $value
-        local.get $total
-        local.get $value
         i32.add
         local.set $total
     ;; 42 |     for i in 0..n:

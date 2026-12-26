@@ -208,12 +208,10 @@
               br 1
             end
           end
+          i32.const 64
           local.get $text.1
           i32.const 8
           i32.mul
-          local.set $hasher.bits
-          i32.const 64
-          local.get $hasher.bits
           i32.add
           local.tee $text.1
           local.set $hasher.bits
@@ -221,7 +219,7 @@
           i32.const 128
           i32.lt_u
           if
-            local.get $hasher.high
+            i64.const 0
             local.get $low
             i64.or
             local.set $hasher.high
@@ -235,30 +233,30 @@
             local.set $hasher.accumulator
             i64.const -4563226453097033507
             i64.xor
-            local.set $hasher.low
+            local.tee $hasher.low
             local.get $hasher.accumulator
             i64.const 4294967295
             i64.and
-            local.tee $hasher.high
-            local.get $hasher.low
+            local.set $hasher.high
             i64.const 4294967295
             i64.and
-            local.tee $ly
+            local.set $ly
             local.get $hasher.accumulator
             i64.const 32
             i64.shr_u
-            local.set $hasher.accumulator
+            local.tee $hasher.accumulator
             local.get $hasher.low
             i64.const 32
             i64.shr_u
             local.set $hasher.low
+            local.get $hasher.high
+            local.get $ly
             i64.mul
             local.set $ll
             local.get $hasher.high
             local.get $hasher.low
             i64.mul
             local.set $hasher.high
-            local.get $hasher.accumulator
             local.get $ly
             i64.mul
             local.get $hasher.accumulator
@@ -352,37 +350,37 @@
         local.get $hasher.low
         local.get $hasher.accumulator
         i64.xor
-        local.tee $low
         local.get $hasher.high
         i64.const -4563226453097033507
         i64.xor
-        local.set $hasher.high
+        local.set $low
+        local.tee $hasher.high
         i64.const 4294967295
         i64.and
         local.tee $hasher.low
-        local.get $hasher.high
+        local.get $low
         i64.const 4294967295
         i64.and
         local.tee $hasher.accumulator
+        local.get $hasher.high
+        i64.const 32
+        i64.shr_u
+        local.set $hasher.high
         local.get $low
         i64.const 32
         i64.shr_u
         local.set $low
-        local.get $hasher.high
-        i64.const 32
-        i64.shr_u
-        local.set $hasher.high
         i64.mul
         local.set $ly
         local.get $hasher.low
-        local.get $hasher.high
+        local.get $low
         i64.mul
         local.set $hasher.low
-        local.get $low
+        local.get $hasher.high
         local.get $hasher.accumulator
         i64.mul
-        local.get $low
         local.get $hasher.high
+        local.get $low
         i64.mul
         local.set $low
         local.get $hasher.low
@@ -649,9 +647,7 @@
       i32.const 8
       i32.mul
       i32.add
-      local.set $xs
     ;; 28 |         .Some(s) => s.len()
-      local.get $xs
       i32.load $heap offset=4
     ;; 27 |     match xs.get_ref(i):
       return
@@ -799,12 +795,10 @@
               br 1
             end
           end
+          i32.const 64
           local.get $text.1
           i32.const 8
           i32.mul
-          local.set $hasher.bits
-          i32.const 64
-          local.get $hasher.bits
           i32.add
           local.tee $text.1
           local.set $hasher.bits
@@ -812,7 +806,7 @@
           i32.const 128
           i32.lt_u
           if
-            local.get $hasher.high
+            i64.const 0
             local.get $low
             i64.or
             local.set $hasher.high
@@ -826,30 +820,30 @@
             local.set $hasher.accumulator
             i64.const -4563226453097033507
             i64.xor
-            local.set $hasher.low
+            local.tee $hasher.low
             local.get $hasher.accumulator
             i64.const 4294967295
             i64.and
-            local.tee $hasher.high
-            local.get $hasher.low
+            local.set $hasher.high
             i64.const 4294967295
             i64.and
-            local.tee $ly
+            local.set $ly
             local.get $hasher.accumulator
             i64.const 32
             i64.shr_u
-            local.set $hasher.accumulator
+            local.tee $hasher.accumulator
             local.get $hasher.low
             i64.const 32
             i64.shr_u
             local.set $hasher.low
+            local.get $hasher.high
+            local.get $ly
             i64.mul
             local.set $ll
             local.get $hasher.high
             local.get $hasher.low
             i64.mul
             local.set $hasher.high
-            local.get $hasher.accumulator
             local.get $ly
             i64.mul
             local.get $hasher.accumulator
@@ -943,38 +937,37 @@
         local.get $hasher.low
         local.get $hasher.accumulator
         i64.xor
-        local.set $low
         local.get $hasher.high
         i64.const -4563226453097033507
         i64.xor
-        local.set $hasher.high
-        local.get $low
+        local.set $low
+        local.tee $hasher.high
         i64.const 4294967295
         i64.and
         local.tee $hasher.low
-        local.get $hasher.high
+        local.get $low
         i64.const 4294967295
         i64.and
         local.tee $hasher.accumulator
+        local.get $hasher.high
+        i64.const 32
+        i64.shr_u
+        local.set $hasher.high
         local.get $low
         i64.const 32
         i64.shr_u
         local.set $low
-        local.get $hasher.high
-        i64.const 32
-        i64.shr_u
-        local.set $hasher.high
         i64.mul
         local.set $ly
         local.get $hasher.low
-        local.get $hasher.high
+        local.get $low
         i64.mul
         local.set $hasher.low
-        local.get $low
+        local.get $hasher.high
         local.get $hasher.accumulator
         i64.mul
-        local.get $low
         local.get $hasher.high
+        local.get $low
         i64.mul
         local.set $low
         local.get $hasher.low
@@ -1120,7 +1113,6 @@
         local.set $text.1
         br 0
       end
-      unreachable
     end
     block
       block
@@ -1205,9 +1197,8 @@
       i32.const 8
       i32.mul
       i32.add
-      local.set $xs
     ;; 33 |         .Some(r) => *r = s
-      local.get $xs
+      local.tee $xs
       i32.load $heap
       local.get $xs
       local.get $s.0

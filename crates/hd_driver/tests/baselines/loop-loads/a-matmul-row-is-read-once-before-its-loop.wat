@@ -3,7 +3,7 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $dot (param $a i32) (param $t.buffer.ptr i32) (param $t.buffer.capacity i32) (param $t.len i32) (param $i i32) (param $j i32) (param $n i32) (result f64) (local $total f64) (local $t0 i32) (local $t1 i32) (local $value i32) (local $self i32) (local $t2 f64) (local $t3 f64)
+  (func $dot (param $a i32) (param $t.buffer.ptr i32) (param $t.buffer.capacity i32) (param $t.len i32) (param $i i32) (param $j i32) (param $n i32) (result f64) (local $total f64) (local $t0 i32) (local $t1 i32) (local $value i32) (local $self i32) (local $t2 f64)
     ;; 9 |     for k in 0..n:
     i32.const 0
     local.set $t0
@@ -103,11 +103,11 @@
         i32.const 8
         i32.mul
         i32.add
-        f64.load $heap
-        local.set $t3
+        local.set $value
         local.get $total
         local.get $t2
-        local.get $t3
+        local.get $value
+        f64.load $heap
         f64.mul
         f64.add
         local.set $total

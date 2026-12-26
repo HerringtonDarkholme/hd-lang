@@ -10,7 +10,8 @@ use std.mem.replace
 use pkg.emit.codec.{Coded, In, Out, new_in, new_out, read}
 use pkg.emit.rt.program.ConstInit
 use pkg.emit.rt.start.Asked
-use pkg.emit.sym.{DataAddr, LTy, Sym}
+use pkg.emit.sym.{DataAddr, Sym}
+use pkg.emit.tables.ProgramTables
 use pkg.emit.unit.{Unit, next_unit}
 use pkg.hash.xxh3.Hash128
 use pkg.link.audit.Hooks
@@ -18,7 +19,7 @@ use pkg.link.session.Epoch
 use pkg.wasm_opt.parts.Crew
 
 ## The version of the stored form.
-pub let VERSION: u32 = 4
+pub let VERSION: u32 = 5
 
 ## The flags of an instance: a `@cold` function; one whose calls stay
 ## (`@inline(.Never)` or `@cold`); one of the runtime's modules; and one of
@@ -30,7 +31,7 @@ pub let COLLECTOR: u32 = 8
 
 ## An instance: its key, the rank of its package's data (`pkg.link.data`), its
 ## flags, what its emission made, and the tables that its unit asks for, by
-## number, one for each `Object.Table` in order.
+## place in `ProgramTables.asked`, one for each `Object.Table` in order.
 pub struct Inst:
     pub key: Hash128
     pub rank: u8 = 0
@@ -42,14 +43,6 @@ pub struct Inst:
 pub struct Shim:
     pub sym: Sym
     pub unit: Unit
-
-## A trait value's vtable: its slots, the tables of its supertraits, by
-## number, and its drive slots.
-@derive(Eq)
-pub struct Table:
-    pub slots: List[Sym] = []
-    pub parents: List[u64] = []
-    pub drives: List[Sym] = []
 
 pub struct Input:
     pub memory64: bool = false
@@ -67,8 +60,6 @@ pub struct Input:
     pub counts_polls: bool = false
     ## Code outside the module may call any function and write any binding.
     pub open: bool = false
-    ## Whether the host reads arguments in the heap.
-    pub lends: bool = false
     ## Whether a tool asks what each function holds (`pkg.link.origins`).
     pub tools: bool = false
     ## Whether each step of the link checks the bodies it leaves
@@ -92,11 +83,7 @@ pub struct Input:
     pub ready: List[Hash128] = []
     ## The bindings whose globals start with their value.
     pub const_inits: List[ConstInit] = []
-    ## The program's vtables, of its trait values and of its host's
-    ## providers.
-    pub tables: List[Table] = []
-    ## The recursive types that cross a boundary (`Program.named`).
-    pub named: List[LTy] = []
+    pub made: ProgramTables = ProgramTables {}
     pub asked: Asked
     ## For a tool, what names the program's static data and its bindings: what
     ## the units do not say.
@@ -108,17 +95,6 @@ pub struct Input:
     pub audit: Hooks? = .None
     ## A checked build's function that a skipped count calls.
     pub skipped_test: Hash128? = .None
-    ## Custom sections to copy, by name, such as a package's contract.
-    pub sections: List[(string, List[u8])] = []
-
-impl Coded for Table:
-    fn put(&self, o: &mut Out) -> void:
-        self.slots.put(o)
-        self.parents.put(o)
-        self.drives.put(o)
-
-    fn get(i: &mut In) -> Table?:
-        .Some(Table { slots: read(i)?, parents: read(i)?, drives: read(i)? })
 
 # A unit numbers its own types.
 fn put_unit(unit: &Unit, o: &mut Out) -> void:
@@ -177,6 +153,16 @@ fn read_inst(i: &mut In, thin: bool) -> Inst?:
     .Some(Inst { key, rank, flags, unit, tables: read(i)? })
 
 impl Input:
+    # Whether the roots are the entry's, and each unit's tables are made.
+    fn holds(&self) -> bool:
+        n := self.made.asked.len()
+        (
+            self.made.roots.len() == self.asked.roots()
+            && self.insts.all(fn(i):
+                i.tables.all(fn(t): usize(*t) < n)
+            )
+        )
+
     pub fn encode(&self) -> (List[u8], List[u32]):
         let mut o = new_out()
         o.w.u32(VERSION)
@@ -189,7 +175,6 @@ impl Input:
             self.threads,
             self.counts_polls,
             self.open,
-            self.lends,
             self.tools,
             self.verify,
         ]
@@ -201,15 +186,13 @@ impl Input:
         self.slots.put(&mut o)
         self.ready.put(&mut o)
         self.const_inits.put(&mut o)
-        self.tables.put(&mut o)
-        self.named.put(&mut o)
+        self.made.put(&mut o)
         self.asked.put(&mut o)
         self.labels.put(&mut o)
         self.storage_names.put(&mut o)
         self.session.put(&mut o)
         self.audit.put(&mut o)
         self.skipped_test.put(&mut o)
-        self.sections.put(&mut o)
         (o.w.bytes, o.tys)
 
 ## The input stored as `bytes`, whose types are `tys`; `.None` when they are
@@ -230,7 +213,6 @@ pub fn rest_of(i: &mut In) -> Input?:
     let threads: bool = read(i)?
     let counts_polls: bool = read(i)?
     let open: bool = read(i)?
-    let lends: bool = read(i)?
     let tools: bool = read(i)?
     let verify: bool = read(i)?
     # A tool and a build without the optimizer read whole functions before the
@@ -248,7 +230,6 @@ pub fn rest_of(i: &mut In) -> Input?:
         threads,
         counts_polls,
         open,
-        lends,
         tools,
         verify,
         insts,
@@ -257,20 +238,19 @@ pub fn rest_of(i: &mut In) -> Input?:
         slots: read(i)?,
         ready: read(i)?,
         const_inits: read(i)?,
-        tables: read(i)?,
-        named: read(i)?,
+        made: read(i)?,
         asked: read(i)?,
         labels: read(i)?,
         storage_names: read(i)?,
         session: read(i)?,
         audit: read(i)?,
         skipped_test: read(i)?,
-        sections: read(i)?,
     }
-    if i.r.ok() && i.r.at_end(): .Some(input) else: .None
+    if i.r.ok() && i.r.at_end() && input.holds(): .Some(input) else: .None
 
 tests:
     use pkg.emit.rt.probe.key
+    use pkg.emit.tables.Table
     use pkg.link.probe.{host, request, unit}
     use std.testing.{assert, assert_equal}
 
@@ -286,30 +266,32 @@ tests:
         input.memory64 = true
         input.double = true
         input.release = true
-        input.lends = true
         input.verify = true
         # So its functions are read whole.
         input.tools = true
         input.insts[0].rank = 2
         input.insts[1].flags = COLD | RUNTIME
-        input.insts[1].tables = [1]
+        input.insts[1].tables = [0]
         input.inits = [key(1)]
         input.shims = [Shim { sym: .Inst(key(9)), unit: unit("shim", [], [], "") }]
         input.slots = [(4, 4), (8, 8)]
         input.ready = [key(1)]
-        input.tables = [
-            Table { slots: [.Inst(key(1))] },
-            Table { parents: [0], drives: [host("d")] },
-        ]
+        input.made = ProgramTables {
+            tables: [Table { slots: [.Inst(key(1))] }, Table { parents: [0], drives: [host("d")] }],
+            asked: [1],
+            lends: true,
+            sections: [("hd.contract", [1, 2, 3])],
+        }
         input.skipped_test = .Some(key(1))
-        input.sections = [("hd.contract", [1, 2, 3])]
         input
 
     it("a stored input reads back as it was"):
         let (bytes, tys) = full().encode()
         again := decode_input(bytes.clone(), tys.clone()).unwrap()
         assert_equal(again.encode(), (bytes, tys))
-        assert(again.memory64 && again.optimized && again.release && again.lends && again.verify)
+        assert(
+            again.memory64 && again.optimized && again.release && again.made.lends && again.verify,
+        )
         assert(
             again.double
             && !again.inline_counts
@@ -321,8 +303,8 @@ tests:
             [for i in &again.insts => (i.key, i.rank, i.flags)],
             [(key(0), 2, 0), (key(1), 0, COLD | RUNTIME)],
         )
-        assert(again.tables == full().tables)
-        assert_equal(again.sections.clone(), [("hd.contract", [1, 2, 3])])
+        assert(again.made.tables == full().made.tables)
+        assert_equal(again.made.sections.clone(), [("hd.contract", [1, 2, 3])])
 
     it("an input that is cut short, or runs on, or is of another version, is refused"):
         let (bytes, tys) = full().encode()

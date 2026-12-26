@@ -51,23 +51,21 @@
     ;; 26 |     total
     local.get $total
   )
-  (func $count_below (param $xs i32) (param $pivot i32) (result i32) (local $n i32) (local $t1 i32) (local $t0 i32) (local $t2 i64) (local $t3 i64)
+  (func $count_below (param $xs i32) (param $pivot i32) (result i32) (local $n i32) (local $self.end i32) (local $t1 i32) (local $t0 i64) (local $t2 i64)
     ;; 15 |     for i in 0..xs.len():
-    i32.const 0
     local.get $xs
     i32.load $heap offset=8
-    local.set $t0
-    local.set $t1
+    local.set $self.end
     local.get $xs
     i32.load $heap
     local.set $xs
     local.get $pivot
     i64.load $heap
-    local.set $t2
+    local.set $t0
     block
       loop
         local.get $t1
-        local.get $t0
+        local.get $self.end
         i32.ge_u
         br_if 1
         local.get $t1
@@ -82,15 +80,15 @@
         i32.mul
         i32.add
         i64.load $heap
-        local.set $t3
+        local.set $t2
         local.get $n
         i32.const 1
-        local.get $t3
         local.get $t2
+        local.get $t0
         i64.gt_s
         i32.add
-        local.get $t3
         local.get $t2
+        local.get $t0
         i64.lt_s
         i32.sub
         i32.eqz

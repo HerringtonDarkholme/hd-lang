@@ -56,7 +56,7 @@
     ;; 36 |     total
     local.get $total
   )
-  (func $field_strict (param $items i32) (result i32) (local $state i32) (local $total i32) (local $t0 i32)
+  (func $field_strict (param $items i32) (result i32) (local $state i32) (local $total i32) (local $t0 i32) (local $key i32)
     ;; 14 |     while state.index < items.len():
     local.get $items
     i32.load $heap offset=8
@@ -71,9 +71,6 @@
         i32.lt_u
         i32.eqz
         br_if 1
-    ;; 17 |         total += items[index]
-        local.get $total
-        local.get $items
     ;; 15 |         index := state.index
         local.get $state
     ;; 16 |         state.index = state.index + 1
@@ -82,6 +79,10 @@
         i32.add
         local.set $state
     ;; 17 |         total += items[index]
+        local.set $key
+        local.get $total
+        local.get $items
+        local.get $key
         i32.const 4
         i32.mul
         i32.add
@@ -146,7 +147,7 @@
     ;; 45 |     total
     local.get $total
   )
-  (func $local_strict (param $items i32) (result i32) (local $index i32) (local $total i32) (local $t0 i32)
+  (func $local_strict (param $items i32) (result i32) (local $index i32) (local $total i32) (local $t0 i32) (local $key i32)
     ;; 23 |     while index < items.len():
     local.get $items
     i32.load $heap offset=8
@@ -161,9 +162,6 @@
         i32.lt_u
         i32.eqz
         br_if 1
-    ;; 26 |         total -= items[current]
-        local.get $total
-        local.get $items
     ;; 24 |         current := index
         local.get $index
     ;; 25 |         index = index + 1
@@ -172,6 +170,10 @@
         i32.add
         local.set $index
     ;; 26 |         total -= items[current]
+        local.set $key
+        local.get $total
+        local.get $items
+        local.get $key
         i32.const 4
         i32.mul
         i32.add

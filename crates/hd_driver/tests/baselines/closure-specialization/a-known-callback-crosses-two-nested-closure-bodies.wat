@@ -385,9 +385,7 @@
     i32.const -2147450878
     call $rt:new/class-1
     local.tee $ctx
-    ;; 13 |         nested := fn() -> i32: callback() + callback()
     i32.const 5
-    ;; 14 |         invoke(nested)
     i32.store $heap
     local.get $ctx
     ;; 13 |         nested := fn() -> i32: callback() + callback()
@@ -435,8 +433,8 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $callback
     ;; 15 |     invoke(work)
+    local.get $callback
     if
       local.get $callback
       i32.const 8
@@ -451,9 +449,7 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    ;; 12 |     work := fn() -> i32:
     i32.const 6
-    ;; 15 |     invoke(work)
     i32.store $heap offset=8
     local.get $t0
     local.get $callback
@@ -499,8 +495,9 @@
     local.get $env
     i32.load $heap offset=4
     local.tee $env
+    local.tee $ctx
     i32.const 0
-    local.get $env
+    local.get $ctx
     i32.load $heap
     call_indirect $table0 (param i32 i32) (result i32)
     local.get $env
@@ -554,8 +551,8 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $callback
     ;; 15 |     invoke(work)
+    local.get $callback
     if
       local.get $callback
       i32.const 8
@@ -570,9 +567,7 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    ;; 12 |     work := fn() -> i32:
     i32.const 9
-    ;; 15 |     invoke(work)
     i32.store $heap offset=8
     local.get $t0
     local.get $callback
@@ -633,9 +628,7 @@
     i32.const -2147450878
     call $rt:new/class-1
     local.tee $ctx
-    ;; 13 |         nested := fn() -> i32: callback() + callback()
     i32.const 10
-    ;; 14 |         invoke(nested)
     i32.store $heap
     local.get $ctx
     ;; 13 |         nested := fn() -> i32: callback() + callback()
@@ -697,9 +690,7 @@
     i32.const -2147450878
     call $rt:new
     local.tee $ctx
-    ;; 13 |         nested := fn() -> i32: callback() + callback()
     i32.const 5
-    ;; 14 |         invoke(nested)
     i32.store $heap
     local.get $ctx
     ;; 13 |         nested := fn() -> i32: callback() + callback()
@@ -751,8 +742,8 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $callback
     ;; 15 |     invoke(work)
+    local.get $callback
     if
       local.get $callback
       i32.const 8
@@ -771,9 +762,7 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    ;; 12 |     work := fn() -> i32:
     i32.const 6
-    ;; 15 |     invoke(work)
     i32.store $heap offset=8
     local.get $t0
     local.get $callback
@@ -827,8 +816,9 @@
     local.get $env
     i32.load $heap offset=4
     local.tee $env
+    local.tee $ctx
     i32.const 0
-    local.get $env
+    local.get $ctx
     i32.load $heap
     call_indirect $table0 (param i32 i32) (result i32)
     local.get $env
@@ -882,8 +872,8 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $callback
     ;; 15 |     invoke(work)
+    local.get $callback
     if
       local.get $callback
       i32.const 8
@@ -902,9 +892,7 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    ;; 12 |     work := fn() -> i32:
     i32.const 8
-    ;; 15 |     invoke(work)
     i32.store $heap offset=8
     local.get $t0
     local.get $callback
@@ -977,9 +965,7 @@
     i32.const -2147450878
     call $rt:new
     local.tee $ctx
-    ;; 13 |         nested := fn() -> i32: callback() + callback()
     i32.const 9
-    ;; 14 |         invoke(nested)
     i32.store $heap
     local.get $ctx
     ;; 13 |         nested := fn() -> i32: callback() + callback()

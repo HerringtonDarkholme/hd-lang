@@ -69,9 +69,8 @@
       local.get $t4
       i32.const 224
       i32.lt_u
-      if
+      if (result i32)
         i32.const 31
-        local.set $t5
       else
         local.get $t4
         i32.const 240
@@ -81,8 +80,8 @@
         i32.const 7
         local.get $t5
         select
-        local.set $t5
       end
+      local.set $t5
       local.get $t4
       local.get $t5
       i32.and

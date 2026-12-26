@@ -4,7 +4,7 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32 i32 i64)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $count (param $text.0 i32) (param $text.1 i32) (param $table.slots.ptr i32) (param $table.slots.capacity i32) (param $table.entry_capacity i32) (param $table.size i32) (param $table.used i32) (param $table.seed i64) (result i32) (local $total i32) (local $t1 i32) (local $t0 i32) (local $byte i32) (local $entry i32) (local $gmask i32) (local $base i32) (local $low i64) (local $y i64) (local $lx i64) (local $ly i64) (local $ll i64) (local $hash i32) (local $g i32) (local $at i32) (local $found_hash i32) (local $found i32) (local $fallback i32) (local $t2 i32)
+  (func $count (param $text.0 i32) (param $text.1 i32) (param $table.slots.ptr i32) (param $table.slots.capacity i32) (param $table.entry_capacity i32) (param $table.size i32) (param $table.used i32) (param $table.seed i64) (result i32) (local $total i32) (local $t1 i32) (local $t0 i32) (local $byte i32) (local $entry i32) (local $gmask i32) (local $base i32) (local $x i64) (local $lx i64) (local $ll i64) (local $hash i32) (local $g i32) (local $at i32) (local $found_hash i32) (local $found i32) (local $fallback i32) (local $t2 i32)
     ;; 10 |     for byte in text.bytes():
     local.get $text.0
     local.get $text.1
@@ -63,55 +63,43 @@
           local.get $byte
           i64.extend_i32_u
           i64.or
-          local.set $low
-          i64.const -4563226453097033507
-          local.get $low
           local.get $table.seed
           i64.xor
-          local.set $low
-          local.set $y
-          local.get $low
+          local.tee $x
           i64.const 4294967295
           i64.and
           local.tee $lx
-          local.get $y
-          i64.const 4294967295
-          i64.and
-          local.tee $ly
-          local.get $low
+          i64.const 3380367581
+          local.get $x
           i64.const 32
           i64.shr_u
-          local.set $low
-          local.get $y
-          i64.const 32
-          i64.shr_u
-          local.set $y
+          local.set $x
           i64.mul
           local.set $ll
           local.get $lx
-          local.get $y
+          i64.const 3232508343
           i64.mul
           local.set $lx
-          local.get $low
-          local.get $ly
+          local.get $x
+          i64.const 3380367581
           i64.mul
-          local.get $low
-          local.get $y
+          local.get $x
+          i64.const 3232508343
           i64.mul
-          local.set $low
+          local.set $x
           local.get $lx
           i64.xor
-          local.tee $y
-          local.get $low
+          local.tee $lx
+          local.get $x
           local.get $ll
           i64.xor
-          local.set $low
+          local.set $x
           i64.const 32
           i64.shr_u
-          local.set $lx
-          local.get $low
+          local.set $ll
+          local.get $x
+          local.get $ll
           local.get $lx
-          local.get $y
           i64.const 32
           i64.shl
           i64.or
@@ -123,7 +111,7 @@
           i64.extend_i32_u
           i64.const 72340172838076673
           i64.mul
-          local.set $low
+          local.set $x
           local.get $hash
           i32.const 7
           i32.shr_u
@@ -138,33 +126,33 @@
             i32.add
             local.tee $at
             i64.load $heap
-            local.tee $y
-            local.get $low
-            i64.xor
             local.tee $lx
+            local.get $x
+            i64.xor
+            local.tee $ll
             i64.const 72340172838076673
             i64.sub
-            local.get $lx
+            local.get $ll
             i64.const -1
             i64.xor
             i64.and
             i64.const -9187201950435737472
             i64.and
-            local.set $lx
+            local.set $ll
             block
               local.get $at
               i32.const 8
               i32.add
               local.set $t2
               loop
-                local.get $lx
+                local.get $ll
                 i64.const 0
                 i64.ne
                 i32.eqz
                 br_if 1
                 local.get $table.slots.ptr
                 local.get $t2
-                local.get $lx
+                local.get $ll
                 i64.ctz
                 i32.wrap_i64
                 i32.const 3
@@ -205,16 +193,16 @@
                     end
                   end
                 end
-                local.get $lx
-                local.get $lx
+                local.get $ll
+                local.get $ll
                 i64.const 1
                 i64.sub
                 i64.and
-                local.set $lx
+                local.set $ll
                 br 0
               end
             end
-            local.get $y
+            local.get $lx
             i64.const -9187201950435737472
             i64.and
             i64.const 0
@@ -234,7 +222,6 @@
             local.set $g
             br 0
           end
-          unreachable
         end
         block
           block

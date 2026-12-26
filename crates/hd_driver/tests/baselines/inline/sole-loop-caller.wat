@@ -12,7 +12,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block'1 i32) (local $rows.buffer.ptr i32) (local $rows.buffer.capacity i32) (local $block'2 i32) (local $paths.buffer.ptr i32) (local $paths.buffer.capacity i32) (local $block'3 i32) (local $total i32) (local $value'1 i32) (local $block'4 i32) (local $value'2 i32) (local $t1 i32) (local $key i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block'1 i32) (local $item.buffer.ptr'1 i32) (local $item.buffer.capacity'1 i32) (local $block'2 i32) (local $item.buffer.ptr'2 i32) (local $item.buffer.capacity'2 i32) (local $block'3 i32) (local $total i32) (local $value'1 i32) (local $block'4 i32) (local $t1 i32) (local $value'2 i32) (local $key i32)
     ;; 15 |     rows := [[2, 3], [4, -1]]
     global.get $stack
     global.get $stack_limit
@@ -104,8 +104,8 @@
     local.get $t0
     i32.load $heap offset=40
     local.set $block'1
-    local.set $rows.buffer.capacity
-    local.set $rows.buffer.ptr
+    local.set $item.buffer.capacity'1
+    local.set $item.buffer.ptr'1
     i32.const 16 ;; &"heap-exhausted"
     call $alloc
     local.tee $block'2
@@ -141,22 +141,22 @@
     i32.load $heap offset=60
     local.get $t0
     i32.load $heap offset=64
-    local.set $block'2
-    local.set $paths.buffer.capacity
-    local.set $paths.buffer.ptr
     local.get $t0
     i32.const 8
     i32.add
-    local.get $rows.buffer.ptr
-    local.get $rows.buffer.capacity
+    local.get $item.buffer.ptr'1
+    local.get $item.buffer.capacity'1
     local.get $block'1
     call $"impl[T] List[T].push[List[(usize, usize)]]"
+    local.set $block'1
+    local.set $item.buffer.capacity'1
+    local.set $item.buffer.ptr'1
     local.get $t0
     i32.const 8
     i32.add
-    local.get $paths.buffer.ptr
-    local.get $paths.buffer.capacity
-    local.get $block'2
+    local.get $item.buffer.ptr'1
+    local.get $item.buffer.capacity'1
+    local.get $block'1
     call $"impl[T] List[T].push[List[(usize, usize)]]"
     local.get $t0
     i32.load $heap offset=8
@@ -165,8 +165,8 @@
     local.get $t0
     i32.load $heap offset=16
     local.set $block'1
-    local.set $rows.buffer.capacity
-    local.set $rows.buffer.ptr
+    local.set $item.buffer.capacity'1
+    local.set $item.buffer.ptr'1
     ;; 16 |     paths := [[(0usize, 1usize), (1usize, 0usize)], [(0usize, 0usize), (1usize, 1usize)], [(1usize, 0usize)]]
     i32.const 44
     call $alloc
@@ -233,8 +233,8 @@
     local.get $t0
     i32.load $heap offset=112
     local.set $block'2
-    local.set $paths.buffer.capacity
-    local.set $paths.buffer.ptr
+    local.set $item.buffer.capacity'2
+    local.set $item.buffer.ptr'2
     i32.const 24
     call $alloc
     local.tee $block'3
@@ -314,14 +314,11 @@
     i32.load $heap offset=156
     local.get $t0
     i32.load $heap offset=160
-    local.set $block'4
-    local.set $t1
-    local.set $value'2
     local.get $t0
     i32.const 80
     i32.add
-    local.get $paths.buffer.ptr
-    local.get $paths.buffer.capacity
+    local.get $item.buffer.ptr'2
+    local.get $item.buffer.capacity'2
     local.get $block'2
     call $"impl[T] List[T].push[List[(usize, usize)]]"
     local.get $t0
@@ -331,12 +328,15 @@
     local.get $value'1
     local.get $block'3
     call $"impl[T] List[T].push[List[(usize, usize)]]"
+    local.set $block'2
+    local.set $item.buffer.capacity'2
+    local.set $item.buffer.ptr'2
     local.get $t0
     i32.const 80
     i32.add
-    local.get $value'2
-    local.get $t1
-    local.get $block'4
+    local.get $item.buffer.ptr'2
+    local.get $item.buffer.capacity'2
+    local.get $block'2
     call $"impl[T] List[T].push[List[(usize, usize)]]"
     local.get $t0
     i32.load $heap offset=80
@@ -345,8 +345,8 @@
     local.get $t0
     i32.load $heap offset=88
     local.set $block'2
-    local.set $paths.buffer.capacity
-    local.set $paths.buffer.ptr
+    local.set $item.buffer.capacity'2
+    local.set $item.buffer.ptr'2
     ;; 17 |     for i in 0..paths.len():
     i32.const 0
     local.set $block'3
@@ -374,7 +374,7 @@
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
-        local.get $paths.buffer.ptr
+        local.get $item.buffer.ptr'2
         local.get $value'1
         i32.const 12
         i32.mul
@@ -386,6 +386,8 @@
           local.get $value'1
           i32.load $heap offset=8
           local.set $block'4
+          drop
+          i32.const 0
           local.set $t1
           local.get $value'1
           i32.load $heap
@@ -423,7 +425,7 @@
                 call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
               end
-              local.get $rows.buffer.ptr
+              local.get $item.buffer.ptr'1
               local.get $key
               i32.const 12
               i32.mul
@@ -472,12 +474,12 @@
       end
     end
     ;; 15 |     rows := [[2, 3], [4, -1]]
-    local.get $paths.buffer.ptr
-    local.get $paths.buffer.capacity
+    local.get $item.buffer.ptr'2
+    local.get $item.buffer.capacity'2
     local.get $block'2
     call $rt:release_spilled'1
-    local.get $rows.buffer.ptr
-    local.get $rows.buffer.capacity
+    local.get $item.buffer.ptr'1
+    local.get $item.buffer.capacity'1
     local.get $block'1
     call $rt:release_spilled'2
     local.get $t0
@@ -485,26 +487,24 @@
     i32.add
     global.set $stack
   )
-  (func $score (param $data i32) (param $path i32) (result i32) (local $total i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $value i32) (local $key i32)
+  (func $score (param $data i32) (param $path i32) (result i32) (local $total i32) (local $self.end i32) (local $t1 i32) (local $t0 i32) (local $value i32) (local $key i32)
     ;; 6 |     for i in 0..path.len():
-    i32.const 0
     local.get $path
     i32.load $heap offset=8
-    local.set $t0
-    local.set $t1
+    local.set $self.end
     local.get $path
     i32.load $heap
     local.set $path
     local.get $data
     i32.load $heap offset=8
-    local.set $t2
+    local.set $t0
     local.get $data
     i32.load $heap
     local.set $data
     block
       loop
         local.get $t1
-        local.get $t0
+        local.get $self.end
         i32.ge_u
         br_if 1
         local.get $t1
@@ -525,7 +525,7 @@
         local.set $value
     ;; 8 |         value := data[point._0][point._1]
         local.tee $key
-        local.get $t2
+        local.get $t0
         i32.ge_u
         if
           i32.const 501 ;; &"index-out-of-bounds"

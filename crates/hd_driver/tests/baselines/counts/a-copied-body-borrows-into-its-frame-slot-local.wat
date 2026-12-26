@@ -449,7 +449,7 @@
     i32.add
     global.set $stack
   )
-  (func $copied (param $text.0 i32) (param $text.1 i32) (result i64) (local $t0 i32) (local $t1 i64)
+  (func $copied (param $text.0 i32) (param $text.1 i32) (result i64) (local $t0 i32)
     ;; 19 |     let mut value = Record { text, n: 1 }
     global.get $stack
     global.get $stack_limit
@@ -479,13 +479,12 @@
     i64.store $heap offset=16
     ;; 20 |     view := identity(&mut value)
     local.get $t0
-    i64.load $heap offset=16
     ;; 21 |     view.n += 3
+    local.get $t0
+    i64.load $heap offset=16
     i64.const 3
     i64.add
-    local.set $t1
-    local.get $t0
-    local.get $t1
+    ;; 20 |     view := identity(&mut value)
     i64.store $heap offset=16
     ;; 22 |     view.n
     local.get $t0

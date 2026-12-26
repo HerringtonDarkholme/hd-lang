@@ -16,7 +16,7 @@
 use std.mem.replace
 use pkg.emit.codec.{Coded, In, Out, new_out, read}
 use pkg.emit.layout.Leaf
-use pkg.emit.op
+use pkg.emit.op.{I32_ADD, I32_CONST}
 use pkg.emit.op.{Op, next_op}
 use pkg.emit.sym.{Counted, DataAddr, Global, Reason, Sym}
 use pkg.hash.xxh3.Hash128
@@ -658,9 +658,9 @@ impl Func:
         for i in &self.body:
             match i:
                 .Op(x) =>
-                    flags = if flags == 2 && x.code == op.I32_CONST:
+                    flags = if flags == 2 && x.code == I32_CONST:
                         1
-                    else if flags == 1 && x.code == op.I32_ADD:
+                    else if flags == 1 && x.code == I32_ADD:
                         3
                     else:
                         0
@@ -1019,6 +1019,17 @@ impl Coded for Ins:
             _ => .None
 
 tests:
+    use pkg.emit.op.{
+        BLOCK,
+        F64_CONST,
+        I32_LOAD,
+        I64_CONST,
+        I64_STORE,
+        IF,
+        LOCAL_GET,
+        LOOP,
+        V128_CONST,
+    }
     use std.num.Integer
     use pkg.emit.codec.new_in
     use pkg.emit.op.{BLOCK_FUNCTION, BLOCK_RESULT, mem, plain, with}
@@ -1028,17 +1039,17 @@ tests:
         inlined := Site { at: .Some(0x8000_0007), tail: true }
         plain_site := Site { at: .Some(0), tail: false }
         let body: List[Ins] = [
-            .Op(plain(op.I32_ADD)),
-            .Op(with(op.LOCAL_GET, 300)),
-            .Op(with(op.I32_CONST, 0xFFFF_FFFF)),
-            .Op(with(op.I64_CONST, u64::max_value())),
-            .Op(with(op.F64_CONST, 0x7FF8_0000_0000_0000)),
-            .Op(mem(op.I32_LOAD, 1 << 40, 2, 5)),
-            .Op(mem(op.I64_STORE, 0, 3, 0)),
-            .Op(Op { code: op.BLOCK, a: BLOCK_RESULT, b: 3, simd: 0 }),
-            .Op(Op { code: op.IF, a: BLOCK_FUNCTION, b: 1000, simd: 0 }),
-            .Op(Op { code: op.LOOP, a: 0, b: 0, simd: 0 }),
-            .Op(Op { code: op.V128_CONST, a: 1, b: u64::max_value(), simd: 0 }),
+            .Op(plain(I32_ADD)),
+            .Op(with(LOCAL_GET, 300)),
+            .Op(with(I32_CONST, 0xFFFF_FFFF)),
+            .Op(with(I64_CONST, u64::max_value())),
+            .Op(with(F64_CONST, 0x7FF8_0000_0000_0000)),
+            .Op(mem(I32_LOAD, 1 << 40, 2, 5)),
+            .Op(mem(I64_STORE, 0, 3, 0)),
+            .Op(Op { code: BLOCK, a: BLOCK_RESULT, b: 3, simd: 0 }),
+            .Op(Op { code: IF, a: BLOCK_FUNCTION, b: 1000, simd: 0 }),
+            .Op(Op { code: LOOP, a: 0, b: 0, simd: 0 }),
+            .Op(Op { code: V128_CONST, a: 1, b: u64::max_value(), simd: 0 }),
             .Static(DataAddr { data: own, offset: 9 }),
             .Static64((DataAddr { data: 1, offset: 0 }, DataAddr { data: LOCAL, offset: 4 })),
             .Call(own, inlined),
@@ -1063,9 +1074,9 @@ tests:
     # A link writes and reads each instruction a few times.
     it("a common instruction takes two or three bytes"):
         for (i, size) in [
-            (Ins.Op(with(op.LOCAL_GET, 100)), 2usize),
-            (Ins.Op(plain(op.I32_ADD)), 1),
-            (Ins.Op(mem(op.I32_LOAD, 16, 2, 0)), 3),
+            (Ins.Op(with(LOCAL_GET, 100)), 2usize),
+            (Ins.Op(plain(I32_ADD)), 1),
+            (Ins.Op(mem(I32_LOAD, 16, 2, 0)), 3),
             (Ins.GlobalGet(LOCAL | 3), 2),
             (Ins.Call(LOCAL | 40, Site { at: .Some(20), tail: false }), 3),
         ]:

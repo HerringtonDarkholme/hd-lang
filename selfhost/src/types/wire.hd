@@ -154,6 +154,18 @@ impl Reader:
             k += 1
         out
 
+    ## The bytes that all reads are from and where the next `n` start, moved
+    ## past, for a caller that only looks at them; `.None` past the end, as
+    ## for any read. cost: nothing is copied.
+    pub fn lend(&mut self, n: usize) -> (&List[u8], usize)?:
+        at := self.take(n)?
+        .Some((&self.bytes, at))
+
+    ## Moves past a blob unread.
+    pub fn skip_blob(&mut self) -> void:
+        n := usize(self.u32())
+        self.skip(n)
+
     ## A blob that must be UTF-8; else the reader is bad and the text empty.
     pub fn str(&mut self) -> string:
         match string::from_utf8(self.blob()):

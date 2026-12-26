@@ -9,7 +9,8 @@ use pkg.wasm_opt.parts.Crew
 ## The answer to `request`, which is how many types it names, then its
 ## `Input`: a 1 and the module, or a 0 and why there is none. For a tool or a
 ## session, the module's length is before it, and after it what each function
-## holds and what the module adds to the session. The link gives
+## holds, and the session: what its modules define, as the next request takes
+## it, and what `Session.bindings` says. The link gives
 ## a type only its number, so its form names each by it. At most
 ## `workers` instances of `crew` take part of the work.
 pub fn answer(request: List[u8], crew: (*mut dyn Crew)? = .None, workers: usize = 1) -> List[u8]:
@@ -35,7 +36,14 @@ pub fn answer(request: List[u8], crew: (*mut dyn Crew)? = .None, workers: usize 
             out.w.append(linked.wasm)
             if more:
                 linked.functions.put(&mut out)
-                linked.session.put(&mut out)
+                match linked.session:
+                    .Some(session) =>
+                        let mut form = new_out()
+                        session.put(&mut form)
+                        out.w.u8(1)
+                        out.w.take_blob(form.w.bytes)
+                        session.bindings().put(&mut out)
+                    .None => out.w.u8(0)
             out.w.bytes
         .Err(why) => refused(why)
 

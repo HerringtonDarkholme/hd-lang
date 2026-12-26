@@ -644,7 +644,7 @@ growing type) has no finite instance set.
   trait itself that keeps one (below), in declaration order, then the
   address of each direct supertrait's own vtable at the same type, in
   declared order
-  (`hd_wasm/src/emit/dyn_value.rs`; crates/hd_wasm/DESIGN.md §23.8).
+  (`selfhost/src/tables/slots.hd`; crates/hd_wasm/DESIGN.md §23.8).
   Supertrait slots are never copied, so a diamond such as
   `Error < Display & Inspectable` shares one `Display` vtable. A
   coercion to a trait value never allocates a vtable.

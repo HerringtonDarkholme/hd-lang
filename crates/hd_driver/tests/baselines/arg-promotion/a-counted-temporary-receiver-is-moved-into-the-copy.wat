@@ -30,7 +30,7 @@
       call $rt:release_ref
     end
   )
-  (func $nums (param $n i64) (result i32) (local $t0 i32) (local $block i32) (local $t1 i32) (local $t2 i32)
+  (func $nums (param $n i64) (result i32) (local $t0 i32) (local $block i32) (local $t1 i32)
     ;; 42 |     Nums { xs: [n, n] }.count()
     global.get $stack
     global.get $stack_limit
@@ -79,25 +79,23 @@
     local.get $n
     call $"impl[T] List[T].push[i64]"
     local.get $t0
+    local.get $t0
     i32.load $heap offset=8
-    local.set $block
     local.get $t0
     i32.load $heap offset=12
-    local.set $t1
+    local.set $block
     local.get $t0
     i32.load $heap offset=16
-    local.set $t2
+    local.set $t1
     local.get $t0
     i64.const 0
     i64.store $heap offset=24
-    local.get $t0
-    local.get $block
     i32.store $heap offset=32
     local.get $t0
-    local.get $t1
+    local.get $block
     i32.store $heap offset=36
     local.get $t0
-    local.get $t2
+    local.get $t1
     i32.store $heap offset=40
     local.get $t0
     i32.const 1

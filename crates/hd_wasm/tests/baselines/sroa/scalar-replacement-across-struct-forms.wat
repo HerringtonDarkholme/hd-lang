@@ -46,15 +46,11 @@
           br 1
     ;; 16 |         self.seen = match self.seen:
         end
-    ;; 17 |             .None => .Some(x)
         i32.const 1
-    ;; 16 |         self.seen = match self.seen:
         local.set $t1
         br 1
       end
-    ;; 18 |             .Some(y) => .Some(y)
       i32.const 1
-    ;; 16 |         self.seen = match self.seen:
       local.set $t1
     end
     local.get $self
@@ -221,7 +217,6 @@
     ;; 83 |     match shape:
       return
     end
-    ;; 82 |     let shape = Shape.Tallied(Tally { sum: 0 })
-    i64.const 0
+    unreachable
   )
 )

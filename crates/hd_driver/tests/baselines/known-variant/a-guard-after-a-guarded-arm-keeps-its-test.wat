@@ -5,53 +5,48 @@
     block
       block
         block
-          block
     ;; 9 |         10 if !lines => 1
+          local.get $b
+          i32.const 10
+          i32.eq
+          if
+            local.get $lines
+            i32.eqz
+            br_if 1
+    ;; 10 |         _ if b < 32 && b != 10 => 2
+            local.get $b
+            i32.const 32
+            i32.lt_u
             local.get $b
             i32.const 10
-            i32.eq
-            if
-              local.get $lines
-              i32.eqz
-              br_if 1
-    ;; 10 |         _ if b < 32 && b != 10 => 2
-              local.get $b
-              i32.const 32
-              i32.lt_u
-              local.get $b
-              i32.const 10
-              i32.ne
-              i32.and
+            i32.ne
+            i32.and
     ;; 9 |         10 if !lines => 1
-              i32.eqz
-              br_if 3
-              br 2
-            else
+            i32.eqz
+            br_if 3
+            br 2
+          else
     ;; 10 |         _ if b < 32 && b != 10 => 2
-              local.get $b
-              i32.const 32
-              i32.lt_u
-              local.get $b
-              i32.const 10
-              i32.ne
-              i32.and
+            local.get $b
+            i32.const 32
+            i32.lt_u
+            local.get $b
+            i32.const 10
+            i32.ne
+            i32.and
     ;; 9 |         10 if !lines => 1
-              i32.eqz
-              br_if 3
-              br 2
-            end
-    ;; 8 |     match b:
-            unreachable
+            i32.eqz
+            br_if 3
+            br 2
           end
-          i32.const 1
-          return
+    ;; 8 |     match b:
         end
-        i32.const 2
+        i32.const 1
         return
       end
-      i32.const 3
+      i32.const 2
       return
     end
-    i32.const 0
+    i32.const 3
   )
 )

@@ -11,12 +11,22 @@
 ## on an explicit stack, from its own parts' facts, so a chain of types
 ## held by value costs its length and no native depth.
 use pkg.emit.code.{Code, I32}
-use pkg.emit.digest.{Digests, new_digests}
 use pkg.emit.layout.{Cx, Disc, Flat, Leaf}
-use pkg.emit.op
+use pkg.emit.op.{
+    END,
+    I32_AND,
+    I32_EQ,
+    I32_LT_U,
+    I32_SUB,
+    I32_WRAP_I64,
+    I64_EXTEND_I32_U,
+    I64_SHR_U,
+    IF,
+}
 use pkg.emit.sym.{Counted, Helper, ShimSyms, Skip, Sym}
 use pkg.emit.unit.{Of, ShimRequest}
 use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.mono.keys.{Canons, canons}
 use pkg.types.intern.Paths
 use pkg.types.wire.{Writer, writer}
 
@@ -79,12 +89,13 @@ pub struct Counts:
     facts: List[Map[u32, *Facts]]
     ways: Map[(u32, u8), Counted]
     ## The digests of the types with a hook.
-    digests: Digests
+    digests: Canons
+    paths: *mut Paths
     ## The shims the unit being made asked for.
     asked: Map[Hash128, bool]
 
-pub fn new_counts(paths: Paths) -> Counts:
-    Counts { facts: [{}, {}, {}], ways: {}, digests: new_digests(paths), asked: {} }
+pub fn new_counts(paths: *mut Paths) -> Counts:
+    Counts { facts: [{}, {}, {}], ways: {}, digests: canons(), paths, asked: {} }
 
 ## A shape being hashed: what `StableHasher` reads.
 fn hasher(tag: string) -> Writer:
@@ -192,7 +203,7 @@ impl Counts:
         h.u32(u32(portion))
         # A hook is its type's own, so no other type shares the shape.
         if cx.holds_drop(t):
-            h.hash(self.digests.of(cx.pool, t))
+            h.hash(self.digests.of(cx.pool, self.paths, t))
         vals := cx.vals(t)
         h.len(vals.len())
         for v in &vals:
@@ -633,17 +644,17 @@ pub fn emit_at(code: &mut Code, runtime: Hash128, way: &Counted, lies: &Lies, re
         .Optional(index, known) =>
             lies.push(code, index)
             code.addr_nonzero()
-            code.block(op.IF)
+            code.block(IF)
             lies.push(code, index)
             address_count(code, runtime, known, retain)
-            code.op(op.END)
+            code.op(END)
         .Shims(s) =>
             home := at_home(s, lies, retain)
             let (key, _) = called(s, home.is_some(), retain)
             match s.skip.as_ref():
                 .Some(skip) =>
                     guard(code, skip, lies, &home)
-                    code.block(op.IF)
+                    code.block(IF)
                 .None => pass
             match (&home, &s.in_place):
                 (.Some((at, off)), _) =>
@@ -658,7 +669,7 @@ pub fn emit_at(code: &mut Code, runtime: Hash128, way: &Counted, lies: &Lies, re
                         lies.push(code, k)
                     call_shim(code, key, retain, s.width, !retain && s.hooked)
             if s.skip.is_some():
-                code.op(op.END)
+                code.op(END)
 
 ## The shim a count calls on a value kept in memory (`home`) or in locals,
 ## and whether it takes the value's locals although the type is kept by
@@ -729,31 +740,31 @@ fn guard(code: &mut Code, skip: &Skip, lies: &Lies, home: &((u32, u32)?)) -> voi
         code.get(c)
         if at.lo != 0:
             code.i32(at.lo)
-            code.op(op.I32_SUB)
+            code.op(I32_SUB)
         if run:
             code.i32(at.mask.count_ones())
-            code.op(op.I32_LT_U)
+            code.op(I32_LT_U)
         else:
-            code.op(op.I64_EXTEND_I32_U)
-            code.op(op.I64_SHR_U)
-            code.op(op.I32_WRAP_I64)
+            code.op(I64_EXTEND_I32_U)
+            code.op(I64_SHR_U)
+            code.op(I32_WRAP_I64)
             code.i32(1)
-            code.op(op.I32_AND)
+            code.op(I32_AND)
         let .Some(then) = at.then.as_ref() else:
             break
         go := code.local(I32)
         code.set(go)
         code.get(c)
         code.i32(then._0)
-        code.op(op.I32_EQ)
-        code.block(op.IF)
+        code.op(I32_EQ)
+        code.block(IF)
         results.push(go)
         at = &then._1
     while true:
         let .Some(go) = results.pop() else:
             break
         code.set(go)
-        code.op(op.END)
+        code.op(END)
         code.get(go)
 
 tests:
@@ -769,7 +780,7 @@ tests:
         for _ in 0..20000:
             elems := cx.pool.list(&[t])
             t = cx.pool.product(elems, NONE)
-        let mut counts = new_counts(Paths::new())
+        let mut counts = new_counts(box(Paths::new()))
         for _ in 0..3:
             assert_equal(counts.way(&mut cx, t, ALL).is_ok(), true)
         # One level a tuple, and the string: asked again, none is made.

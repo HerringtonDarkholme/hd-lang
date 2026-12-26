@@ -6,7 +6,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $widened (param $dog.0 i32) (param $dog.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
+  (func $widened (param $dog.0 i32) (param $dog.1 i32) (result i32 i32) (local $t0 i32)
     ;; 11 |     nested := box(dog)
     i32.const 8
     i32.const -2147483647
@@ -23,17 +23,14 @@
     local.tee $dog.0
     local.get $t0
     i32.load $heap offset=4
-    local.set $dog.1
-    local.tee $t1
+    local.get $dog.0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t1
+      local.get $dog.0
       call $retain
     end
-    local.get $dog.1
     i32.load $heap
-    local.set $dog.1
     local.get $t0
     if
       local.get $t0
@@ -47,7 +44,5 @@
         call $rt:release_known
       end
     end
-    local.get $dog.0
-    local.get $dog.1
   )
 )

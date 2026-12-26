@@ -303,7 +303,7 @@ tests:
         assert_equal(memo.work, 0)
 
     it("a type that doubles per level costs its distinct parts"):
-        for depth in [20u32, 900]:
+        for depth in [20u32, 20_000]:
             let mut pool = new_pool()
             paths := Paths::new()
             let t = u32(I32)

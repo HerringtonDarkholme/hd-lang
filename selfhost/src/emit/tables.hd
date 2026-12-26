@@ -1,0 +1,186 @@
+## The program's tables as its link takes them: the vtables of its trait
+## values and of its host's providers, the host codecs of its recursive types,
+## the rows of what its host runs, and the sections that say what its packages
+## need of a host. `pkg.tables.run` makes them.
+##
+## Their stored form is the units' own (`pkg.emit.codec`), and holds no type.
+##
+## Cost: linear in what it holds.
+use pkg.emit.codec.{Coded, In, Out, new_out, read}
+use pkg.emit.sym.{Helper, LTy, Sym, put_helper}
+use pkg.hash.xxh3.Hash128
+
+## A trait value's vtable: its slots, the tables of its supertraits, by
+## number, and its drive slots.
+@derive(Eq, Hash)
+pub struct Table:
+    pub slots: List[Sym] = []
+    pub parents: List[u64] = []
+    pub drives: List[Sym] = []
+
+## A function that an entry polls: its row's keys, by number, and its
+## result's values.
+@derive(Eq, Debug)
+pub struct Root:
+    pub row: List[u32]
+    pub results: List[u8]
+
+## A key of a row and the host's provider of it, whose vtable is `table`.
+@derive(Eq, Debug)
+pub struct Key:
+    pub id: u64
+    pub supers: List[(u64, List[u32])]
+    pub table: u32
+    pub wrap: Hash128?
+    pub owned: bool
+
+pub struct ProgramTables:
+    pub tables: List[Table] = []
+    ## The table of each coercion that some unit names, by its number there.
+    pub asked: List[u64] = []
+    ## The recursive types that cross a boundary (`Program.named`).
+    pub named: List[LTy] = []
+    ## The roots, as the entry lists them: `main`, the worker's and the
+    ## step's; or each case and the step's; or each input.
+    pub roots: List[Root] = []
+    pub keys: List[Key] = []
+    ## In a program that runs steps, each key a context can hold.
+    pub names: List[(u64, string)]? = .None
+    ## Whether the host reads arguments in the heap.
+    pub lends: bool = false
+    ## Custom sections, by name: the contract of the packages' hosts, and the
+    ## tables of its C providers.
+    pub sections: List[(string, List[u8])] = []
+
+impl ProgramTables:
+    # Whether each number in it names a table or a key.
+    fn holds(&self) -> bool:
+        n := self.tables.len()
+        (
+            self.asked.all(fn(t): *t < u64(n))
+            && self.keys.all(fn(k): usize(k.table) < n)
+            && self.tables.all(fn(t):
+                t.parents.all(fn(p): *p < u64(n))
+            )
+            && self.roots.all(fn(r):
+                r.row.all(fn(k): usize(*k) < self.keys.len())
+            )
+        )
+
+## The form of a table over the parts of a table that is still being made. A
+## drive slot shares the cold one that it calls.
+pub fn table_form(slots: &List[*Helper], parents: &List[u64], drives: &List[*Helper]) -> List[u8]:
+    let mut o = new_out()
+    put_helpers(slots, &mut o)
+    parents.put(&mut o)
+    put_helpers(drives, &mut o)
+    o.w.bytes
+
+fn put_helpers(helpers: &List[*Helper], o: &mut Out) -> void:
+    o.w.len(helpers.len())
+    for i in 0..helpers.len():
+        put_helper(&*helpers[i], o)
+
+impl Coded for Table:
+    fn put(&self, o: &mut Out) -> void:
+        self.slots.put(o)
+        self.parents.put(o)
+        self.drives.put(o)
+
+    fn get(i: &mut In) -> Table?:
+        .Some(Table { slots: read(i)?, parents: read(i)?, drives: read(i)? })
+
+impl Coded for Root:
+    fn put(&self, o: &mut Out) -> void:
+        self.row.put(o)
+        self.results.put(o)
+
+    fn get(i: &mut In) -> Root?:
+        .Some(Root { row: read(i)?, results: read(i)? })
+
+impl Coded for Key:
+    fn put(&self, o: &mut Out) -> void:
+        self.id.put(o)
+        self.supers.put(o)
+        self.table.put(o)
+        self.wrap.put(o)
+        self.owned.put(o)
+
+    fn get(i: &mut In) -> Key?:
+        .Some(
+            Key {
+                id: read(i)?,
+                supers: read(i)?,
+                table: read(i)?,
+                wrap: read(i)?,
+                owned: read(i)?,
+            },
+        )
+
+impl ProgramTables:
+    ## Stores it after `tables`, the forms that its own tables have, which name
+    ## no type.
+    pub fn put_after(&self, tables: &List[List[u8]], o: &mut Out) -> void:
+        o.w.len(tables.len())
+        for t in tables:
+            o.w.raw(t)
+        self.asked.put(o)
+        self.named.put(o)
+        self.roots.put(o)
+        self.keys.put(o)
+        self.names.put(o)
+        self.lends.put(o)
+        self.sections.put(o)
+
+impl Coded for ProgramTables:
+    fn put(&self, o: &mut Out) -> void:
+        let mut tables: List[List[u8]] = []
+        for t in &self.tables:
+            let mut form = new_out()
+            t.put(&mut form)
+            tables.push(form.w.bytes)
+        self.put_after(&tables, o)
+
+    fn get(i: &mut In) -> ProgramTables?:
+        made := ProgramTables {
+            tables: read(i)?,
+            asked: read(i)?,
+            named: read(i)?,
+            roots: read(i)?,
+            keys: read(i)?,
+            names: read(i)?,
+            lends: read(i)?,
+            sections: read(i)?,
+        }
+        if made.holds(): .Some(made) else: .None
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.emit.codec.new_in
+
+    it("a table stored from its parts is the table stored whole"):
+        cold := box(Helper.DynTrap([1], [1, 2]))
+        drive := box(Helper.Drive(true, cold, [1], [2]))
+        whole := Table {
+            slots: [.Helper((*cold).clone())],
+            parents: [0],
+            drives: [.Helper((*drive).clone())],
+        }
+        let mut o = new_out()
+        whole.put(&mut o)
+        form := table_form(&[cold], &[0], &[drive])
+        assert_equal(o.w.bytes, form.clone())
+        let mut program = ProgramTables { tables: [Table {}, whole], asked: [1], lends: true }
+        let mut one = new_out()
+        program.put(&mut one)
+        let mut other = new_out()
+        program.put_after(&[table_form(&[], &[], &[]), form], &mut other)
+        assert_equal(one.w.bytes.clone(), other.w.bytes)
+        let read_back: ProgramTables? = ProgramTables::get(&mut new_in(one.w.bytes.clone(), []))
+        assert(read_back.unwrap().tables == program.tables)
+        # A number that names no table.
+        program.asked = [2]
+        let mut bad = new_out()
+        program.put(&mut bad)
+        let refused: ProgramTables? = ProgramTables::get(&mut new_in(bad.w.bytes, []))
+        assert(refused.is_none())

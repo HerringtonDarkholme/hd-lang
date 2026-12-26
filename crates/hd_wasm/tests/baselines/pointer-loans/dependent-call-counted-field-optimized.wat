@@ -37,7 +37,6 @@
       i32.add
       i32.store $heap
     end
-    local.get $h
     ;; 15 |     alias.p = next
     local.get $alias
     i32.const 4
@@ -65,6 +64,8 @@
         call $rt:release_known
       end
     end
+    ;; 14 |     d := name_of(h.p)
+    local.get $h
     ;; 16 |     *d
     i32.load $heap
     ;; 14 |     d := name_of(h.p)
@@ -128,7 +129,6 @@
       i32.add
       i32.store $heap
     end
-    local.get $h
     ;; 26 |     alias.p = next
     local.get $alias
     i32.const 4
@@ -156,6 +156,8 @@
         call $rt:release_known
       end
     end
+    ;; 25 |     d := name_mut(h.p)
+    local.get $h
     ;; 27 |     *d
     i32.load $heap
     ;; 25 |     d := name_mut(h.p)

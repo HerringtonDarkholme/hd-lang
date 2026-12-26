@@ -77,6 +77,7 @@
       i32.add
       i32.store $heap
     end
+    local.get $t0
     local.get $t4
     local.get $a
     local.get $b
@@ -84,7 +85,6 @@
     local.get $t4
     i32.load $heap
     call_indirect $table0 (param i32 i64 i64 i32) (result i64)
-    local.set $a
     local.get $t4
     local.set $t1
     block
@@ -113,8 +113,6 @@
         end
       end
     end
-    local.get $t0
-    local.get $a
     i32.const 0
     local.get $t0
     i32.load $heap

@@ -9,7 +9,7 @@
 //! and encodes them. An optional `UnitStore` reuses emitted instance units;
 //! [`build`] still links one whole program at a time.
 
-mod boundary;
+mod asked;
 #[cfg(feature = "checked-report")]
 mod count_audit;
 mod cycle;
@@ -17,14 +17,12 @@ mod cycle_graph;
 mod drive;
 mod emission;
 mod emit;
-mod layout;
 mod module;
 mod origins;
 pub mod ported;
-mod rt;
-mod task;
 #[cfg(feature = "testing")]
 pub mod testing;
+use hd_layout as layout;
 use module::units;
 pub mod views;
 pub mod work;
@@ -35,12 +33,10 @@ use hd_opt::steps::Gates;
 use hd_tir::ir::Body;
 use hd_types::{InternPool, Ty};
 
-pub use boundary::package_module;
 #[cfg(feature = "checked-report")]
 pub use count_audit::resolve as resolve_count_audit;
-pub use module::{Session, Sym, shared_heap_pages};
+pub use module::{Session, shared_heap_pages};
 pub use origins::{FunctionOrigins, InstructionOrigin, MappedModule, StaticData};
-pub use rt::{DISPATCH_ARMS, Helper};
 
 /// Where a data symbol's code comes from, which orders the layout
 /// (`selfhost/src/link/data.hd`): data the toolchain's code names (std and the runtime)
@@ -152,8 +148,17 @@ pub struct ReplInput {
 }
 
 impl Entry {
-    /// The poll entries whose rows supply root provider vtables (`rt::poll`).
-    /// A step also uses its caller's context, already among these roots.
+    /// Whether the program runs steps in instances of their own.
+    fn steps(&self) -> bool {
+        matches!(
+            self,
+            Self::Main { step: Some(_), .. } | Self::Tests { step: Some(_), .. }
+        )
+    }
+
+    /// The functions the entry polls, in its order, whose rows supply the
+    /// host's providers (`pkg.tables.program`). A step also uses its
+    /// caller's context, already among these roots.
     #[must_use]
     pub fn provider_roots(&self) -> Vec<DefId> {
         match self {
@@ -311,13 +316,6 @@ pub struct Input<'a> {
     /// The rank of an item's package, which orders the static data its
     /// instances name ([`DataRank`]).
     pub data_rank: &'a (dyn Fn(DefId) -> DataRank + Sync),
-    /// Declared package host roots, and identities for their returned handles.
-    pub package_host: &'a (dyn Fn(DefId) -> Option<hd_host_abi::schema::Identity> + Sync),
-    pub package_trait: &'a (dyn Fn(DefId) -> Option<hd_host_abi::schema::Identity> + Sync),
-    pub package_selectors: &'a (dyn Fn(DefId) -> Vec<String> + Sync),
-    /// The C table of a package host root bound to a C provider
-    /// (`module.host.package.c-types`), whose methods lower as C calls.
-    pub package_c: &'a (dyn Fn(DefId) -> Option<hd_host_abi::c::Table> + Sync),
     pub collected: &'a Collected,
     /// The instances in content order (`InstanceTable::content_order`).
     pub order: &'a [InstId],
@@ -958,10 +956,6 @@ fn link_hooked(
         shim_items: input.shim_items,
         path: input.path,
         data_rank: input.data_rank,
-        package_host: input.package_host,
-        package_trait: input.package_trait,
-        package_selectors: input.package_selectors,
-        package_c: input.package_c,
         collected: input.collected,
         order: input.order,
         body: &body,
@@ -1434,7 +1428,7 @@ fn const_globals(
     }
     let mut slots = std::collections::BTreeMap::<Hash128, Vec<(Hash128, Ty, u64)>>::new();
     let mut values = std::collections::BTreeMap::<Hash128, Vec<module::InitValue>>::new();
-    let stored = previous.map_or_default(Session::stored_bindings);
+    let stored = previous.map(Session::stored_bindings);
     // The cycle start that stores binding `h` of init `key`, which `reset`
     // says is no runtime module's: the session build's or program's first
     // init, a test
@@ -1485,7 +1479,7 @@ fn const_globals(
             let held = if m.addressed.contains_key(&h) {
                 previous.is_some_and(|p| p.has_binding(h))
             } else {
-                stored.contains(&h)
+                stored.is_some_and(|s| s.contains(&h))
             };
             if held {
                 continue;
