@@ -30,7 +30,7 @@ use pkg.emit.place
 use pkg.emit.provider
 use pkg.emit.place.{Src, memory, store_src}
 use pkg.emit.request.{SUSPENDS, Target}
-use pkg.emit.sym.{DataAddr, Part as SymPart, Sym}
+use pkg.emit.sym.{DataAddr, Part as SymPart, Sym, with_parts}
 use pkg.emit.unit.Func
 use pkg.own.shape.borrowed_alias
 use pkg.hash.xxh3.Hash128
@@ -236,7 +236,7 @@ pub fn release(em: &mut Em, l: u32) -> Result[bool, string]:
         _ => pass
     address(em, at, off)
     m := memory(em, t)?
-    em.code.helper(.DropParts(m.leaves.clone(), [(0, way)]))
+    em.code.helper(with_parts(.DropParts(m.leaves.clone(), [(0, way)])))
     .Ok(true)
 
 ## `Retain` of copy read `v` whose bits lie in memory, counted where they lie

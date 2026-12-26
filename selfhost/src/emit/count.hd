@@ -23,7 +23,7 @@ use pkg.emit.op.{
     I64_SHR_U,
     IF,
 }
-use pkg.emit.sym.{Counted, Helper, ShimSyms, Skip, Sym}
+use pkg.emit.sym.{Counted, Helper, ShimSyms, Skip, Sym, with_parts}
 use pkg.emit.unit.{Of, ShimRequest}
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.mono.keys.{Canons, canons}
@@ -663,7 +663,7 @@ pub fn emit_at(code: &mut Code, runtime: Hash128, way: &Counted, lies: &Lies, re
                 (.None, .Some(kept)) if s.hooked && !retain =>
                     for k in 0..s.width:
                         lies.push(code, k)
-                    code.helper(.ReleaseSpilled(kept._0, kept._1.clone(), key))
+                    code.helper(with_parts(.ReleaseSpilled(kept._0, kept._1.clone(), key)))
                 _ =>
                     for k in 0..s.width:
                         lies.push(code, k)

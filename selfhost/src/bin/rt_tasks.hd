@@ -26,6 +26,7 @@ use pkg.emit.sym.{
     LTy,
     LWalk,
     Sym,
+    with_parts,
 }
 use pkg.emit.unit.FrameSpill
 
@@ -289,21 +290,27 @@ fn roots(p: &Program) -> List[(string, Helper)]:
         ("entry_cancel", .EntryCancel(false)),
         ("entry_abandon", .EntryCancel(true)),
         ("cleanup_cold", .CleanupCold),
-        ("pending_cold", .PendingCold([ptr, ptr])),
+        ("pending_cold", with_parts(.PendingCold([ptr, ptr]))),
         ("wait_cell", .WaitCell),
         ("wait_cold", .WaitCold),
         ("wait_signal", .WaitSignal),
         ("idle_hook", .IdleHook),
         ("idle_block", .IdleBlock),
-        ("poll", .EntryPoll(key(40), [], 0, .Some(key(41)), [], .Some([ptr, ptr]), .None)),
-        ("poll_room", .EntryPoll(key(40), [], 0, .Some(key(42)), [], .Some([ptr]), .None)),
+        (
+            "poll",
+            with_parts(.EntryPoll(key(40), [], 0, .Some(key(41)), [], .Some([ptr, ptr]), .None)),
+        ),
+        (
+            "poll_room",
+            with_parts(.EntryPoll(key(40), [], 0, .Some(key(42)), [], .Some([ptr]), .None)),
+        ),
         ("fit", .Fit),
         ("leb_put", .LebPut),
         ("leb_get", .LebGet),
     ]
     if p.wakers:
-        out.push(("join", .All(0, text.clone())))
-        out.push(("race", .Race(0, [ptr, ptr], counted.clone())))
+        out.push(("join", with_parts(.All(0, text.clone()))))
+        out.push(("race", with_parts(.Race(0, [ptr, ptr], counted.clone()))))
     # A `usize` crosses as 32 bits, which only a Wasm64 one is wrapped to.
     let size: HostArg = if p.memory64: .Usize else: .Scalar(I32)
     let size_result: CallRes = if p.memory64: .Usize else: .Scalar(I32)
@@ -323,13 +330,8 @@ fn roots(p: &Program) -> List[(string, Helper)]:
         ("lent", HostCounts { borrowed: part.clone(), owned: [] }),
         ("given", HostCounts { borrowed: [], owned: part }),
     ]:
-        cold := Helper.HostCold(
-            "test",
-            "read",
-            args.clone(),
-            area.clone(),
-            box(counts.clone()),
-            res.clone(),
+        cold := with_parts(
+            .HostCold("test", "read", args.clone(), area.clone(), box(counts.clone()), res.clone()),
         )
         out.push(("${name}_cold", cold.clone()))
         for blocking in [false, true]:
@@ -337,78 +339,98 @@ fn roots(p: &Program) -> List[(string, Helper)]:
             out.push(
                 (
                     "${name}_$what",
-                    .HostDrive(
-                        blocking,
-                        "test",
-                        "read",
-                        args.clone(),
-                        area.clone(),
-                        box(counts.clone()),
-                        res.clone(),
+                    with_parts(
+                        .HostDrive(
+                            blocking,
+                            "test",
+                            "read",
+                            args.clone(),
+                            area.clone(),
+                            box(counts.clone()),
+                            res.clone(),
+                        ),
                     ),
                 ),
             )
-        out.push(("${name}_slot", .Drive(false, box(cold), [ptr, ptr, ptr, I32], [ptr, ptr])))
+        out.push(
+            (
+                "${name}_slot",
+                with_parts(.Drive(false, box(cold), [ptr, ptr, ptr, I32], [ptr, ptr])),
+            ),
+        )
     # `ping(usize, (i32, text)) -> tags`.
     out.push(
         (
             "ping_drive",
-            .HostDrive(
-                false,
-                "test",
-                "ping",
-                [size.clone(), .Buf(.Record([.Int(32, true), .Str(ptr)]))],
-                Elem {
-                    size: 8 + 3 * word,
-                    leaves: [s.at(0), leaf(8, I32, 4), s.at(8 + word), s.at(8 + 2 * word)],
-                    counted: .None,
-                    parts: [(2, counted.clone())],
-                    cyclic: false,
-                    leaf: false,
-                },
-                box(HostCounts { borrowed: [(2, counted.clone())], owned: [] }),
-                .Tags,
+            with_parts(
+                .HostDrive(
+                    false,
+                    "test",
+                    "ping",
+                    [size.clone(), .Buf(.Record([.Int(32, true), .Str(ptr)]))],
+                    Elem {
+                        size: 8 + 3 * word,
+                        leaves: [s.at(0), leaf(8, I32, 4), s.at(8 + word), s.at(8 + 2 * word)],
+                        counted: .None,
+                        parts: [(2, counted.clone())],
+                        cyclic: false,
+                        leaf: false,
+                    },
+                    box(HostCounts { borrowed: [(2, counted.clone())], owned: [] }),
+                    .Tags,
+                ),
             ),
         ),
     )
     out.push(
         (
             "call",
-            .HostCall(
-                "test",
-                "call",
-                [.Str, size, .Scalar(F64), .Buf(.Record([.Int(32, true), .Str(ptr)]))],
-                .Buf(.Str(ptr)),
-                .Some(Elem { ...text, parts: [(0, counted)] }),
+            with_parts(
+                .HostCall(
+                    "test",
+                    "call",
+                    [.Str, size, .Scalar(F64), .Buf(.Record([.Int(32, true), .Str(ptr)]))],
+                    .Buf(.Str(ptr)),
+                    .Some(Elem { ...text, parts: [(0, counted)] }),
+                ),
             ),
         ),
     )
-    out.push(("size", .HostCall("test", "size", [.Span((key(60), key(61)))], size_result, .None)))
+    out.push(
+        (
+            "size",
+            with_parts(.HostCall("test", "size", [.Span((key(60), key(61)))], size_result, .None)),
+        ),
+    )
     out.push(
         (
             "handle",
-            .HandleSlot(
-                box(
-                    Helper.HostCall(
-                        "test",
-                        "handle",
-                        [.Scalar(I32), .Scalar(I64)],
-                        .Scalar(I32),
-                        .None,
+            with_parts(
+                .HandleSlot(
+                    box(
+                        with_parts(
+                            .HostCall(
+                                "test",
+                                "handle",
+                                [.Scalar(I32), .Scalar(I64)],
+                                .Scalar(I32),
+                                .None,
+                            ),
+                        ),
                     ),
+                    [I64],
+                    true,
+                    [I32],
                 ),
-                [I64],
-                true,
-                [I32],
             ),
         ),
     )
-    out.push(("dec_never", .Dec(.Never("read"))))
+    out.push(("dec_never", with_parts(.Dec(.Never("read")))))
     for (name, t) in s.types():
         if name != "in_codec":
-            out.push(("enc_$name", .Enc(t.clone())))
+            out.push(("enc_$name", with_parts(.Enc(t.clone()))))
         if name != "out_codec":
-            out.push(("dec_$name", .Dec(t)))
+            out.push(("dec_$name", with_parts(.Dec(t))))
     out
 
 fn build(p: &Program) -> Result[List[u8], string]:

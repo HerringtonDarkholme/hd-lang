@@ -45,7 +45,7 @@ use pkg.emit.rt.object.{new_helper, push_desc, push_kind}
 use pkg.emit.rt.program.{HEADER, Program}
 use pkg.emit.rt.wake.waker_ready
 use pkg.emit.rt.write.Asm
-use pkg.emit.sym.{Counted, Elem, Helper, Sym}
+use pkg.emit.sym.{Counted, Elem, Helper, Sym, with_parts}
 use pkg.emit.unit.Unit
 
 ## The parts of a join's helper.
@@ -221,7 +221,7 @@ pub fn race(p: &Program, part: u8, results: &List[u8], counted: &Counted) -> Uni
         race_cancel(p)
 
 fn part_of(part: u8, elem: &Elem) -> Sym:
-    .Helper(.All(part, elem.clone()))
+    .Helper(with_parts(.All(part, elem.clone())))
 
 ## `rt:all_cold(tasks, length) -> frame`. Cost: O(the tasks), as the levels
 ## above the first have a thirtieth as many nodes.
@@ -578,7 +578,7 @@ fn all_node(p: &Program, elem: &Elem) -> Unit:
     f.otherwise()
     f.get(0)
     f.get(index)
-    f.run(.All(NODE, elem.clone()))
+    f.run(with_parts(.All(NODE, elem.clone())))
     field(&mut f, F_STATE)
     f.with_i32(op.I32_EQ, BROKEN)
     f.then()
@@ -607,7 +607,7 @@ fn visit_root(f: &mut Asm, j: &Join, elem: &Elem, walks: bool) -> void:
     if walks:
         f.get(0)
         f.get(root)
-        f.run(.All(NODE, elem.clone()))
+        f.run(with_parts(.All(NODE, elem.clone())))
     f.end()
 
 ## `rt:all_poll(frame) -> (ready, room)`: the room is handed over once every
@@ -620,7 +620,7 @@ fn all_poll(p: &Program, elem: &Elem) -> Unit:
     outer := under(&mut f)
     mark(&mut f.Code, 0, ACTIVE, true)
     f.get(0)
-    f.run(.All(INIT, elem.clone()))
+    f.run(with_parts(.All(INIT, elem.clone())))
     visit_root(&mut f, &j, elem, true)
     outer.leave(&mut f)
     mark(&mut f.Code, 0, ACTIVE, false)
@@ -628,7 +628,7 @@ fn all_poll(p: &Program, elem: &Elem) -> Unit:
     f.with_i32(op.I32_EQ, BROKEN)
     f.then()
     f.get(0)
-    f.run(.All(CANCEL, elem.clone()))
+    f.run(with_parts(.All(CANCEL, elem.clone())))
     pending(&mut f, &[ptr])
     f.end()
     field(&mut f, j.left)
@@ -667,7 +667,7 @@ fn all_cancel(p: &Program, elem: &Elem) -> Unit:
     outer := under(&mut f)
     mark(&mut f.Code, 0, ACTIVE, true)
     f.get(0)
-    f.run(.All(INIT, elem.clone()))
+    f.run(with_parts(.All(INIT, elem.clone())))
     field(&mut f, F_STATE)
     f.with_i32(op.I32_NE, CANCELLING)
     f.global_get(.Aband)
@@ -776,10 +776,10 @@ fn race_cold(p: &Program, results: &List[u8], counted: &Counted) -> Unit:
     ptr := if p.memory64: I64 else: I32
     let (_, size) = race_area(p, results)
     let mut f = p.func("rt:race_cold", [ptr, ptr], [ptr])
-    glue := Sym.Helper(.RaceDrop(results.clone(), counted.clone()))
+    glue := Sym.Helper(with_parts(.RaceDrop(results.clone(), counted.clone())))
     at := new_zeroed(&mut f, p, Zeroed { size, glue: .Some(glue), cyclic: true, kind: CELL_KIND })
-    set_slot(&mut f, at, F_POLL, .Helper(.Race(POLL, results.clone(), counted.clone())))
-    set_cancel(&mut f, p, at, .Helper(.Race(CANCEL, results.clone(), counted.clone())))
+    set_slot(&mut f, at, F_POLL, .Helper(with_parts(.Race(POLL, results.clone(), counted.clone()))))
+    set_cancel(&mut f, p, at, .Helper(with_parts(.Race(CANCEL, results.clone(), counted.clone()))))
     f.get(at)
     f.get(0)
     f.store_word(F_SAVED)
