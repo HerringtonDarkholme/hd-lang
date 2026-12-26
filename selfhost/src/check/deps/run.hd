@@ -1,0 +1,102 @@
+## The regions of a value, in the order of its slots. Those of an instruction
+## or a local follow one another in the region table, so a run of them is its
+## two ends and makes no list.
+##
+## Cost: a step or a read of a run is constant and allocates nothing.
+use std.cmp.min
+use std.iter.{Iterable, Iterator}
+
+@derive(Clone)
+pub enum Regions:
+    ## The regions `from..to`.
+    Run(from: u32, to: u32)
+    ## Any others.
+    Of(list: List[u32])
+
+pub fn no_regions() -> Regions:
+    .Run(0, 0)
+
+impl Regions:
+    pub fn len(&self) -> usize:
+        match self:
+            .Run(from, to) => usize(to - from)
+            .Of(list) => list.len()
+
+    pub fn is_empty(&self) -> bool:
+        self.len() == 0
+
+    ## The region of slot `k`, which there is.
+    pub fn at(&self, k: usize) -> u32:
+        match self:
+            .Run(from, _) => from + u32(k)
+            .Of(list) => list[k]
+
+    pub fn get(&self, k: usize) -> u32?:
+        if k < self.len(): .Some(self.at(k)) else: .None
+
+    ## The regions of the slots `start..end`, as far as there are any.
+    pub fn slice(&self, start: usize, end: usize) -> Regions:
+        match self:
+            .Run(from, to) => .Run(min(from + u32(start), to), min(from + u32(end), to))
+            .Of(list) => .Of(list.slice(min(start, list.len()), min(end, list.len())))
+
+    ## Adds the region `r` at the end. A run that `r` follows stays one.
+    pub fn push(&mut self, r: u32) -> void:
+        let mut next: Regions? = .None
+        match self:
+            .Of(list) =>
+                list.push(r)
+                return
+            .Run(from, to) =>
+                if from == to:
+                    next = .Some(.Run(r, r + 1))
+                else if to == r:
+                    next = .Some(.Run(from, r + 1))
+        if next.is_some():
+            *self = next.unwrap()
+            return
+        let mut list = self.list()
+        list.push(r)
+        *self = .Of(list)
+
+    pub fn list(&self) -> List[u32]:
+        [for r in self.clone() => r]
+
+## [`Regions`] that a `for` walks.
+pub struct Walk:
+    of: Regions
+    next: usize
+
+impl Iterator[u32] for Walk:
+    fn next(&mut self) -> u32?:
+        r := self.of.get(self.next)?
+        self.next += 1
+        .Some(r)
+
+impl Iterable[u32] for Regions:
+    type IntoIter = Walk
+    fn into_iter(self) -> Walk:
+        Walk { of: self, next: 0 }
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    it("reads a run as the list of its regions"):
+        for (a, b) in [
+            (Regions.Run(4, 7), Regions.Of([4u32, 5, 6])),
+            (no_regions(), Regions.Of([])),
+        ]:
+            assert_equal(a.list(), b.list())
+            assert_equal(a.len(), b.len())
+            assert_equal(a.is_empty(), b.is_empty())
+            for k in 0..4:
+                assert_equal(a.get(k), b.get(k))
+                for n in k..5:
+                    assert_equal(a.slice(k, n).list(), b.slice(k, n).list())
+
+    it("adds a region to a run or to a list"):
+        for all in [[4u32], [4, 5, 6], [4, 6], [6, 5, 4], [4, 5, 5, 6]]:
+            let mut regions = no_regions()
+            for r in &all:
+                regions.push(*r)
+            assert_equal(&regions.list(), &all)

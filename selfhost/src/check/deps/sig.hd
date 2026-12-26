@@ -1,6 +1,6 @@
 ## A signature's dependency map (`ref.dep.position`): the lifetime of each
 ## origin slot of its parameters and its result, in layout order over the
-## declared types. A port of `dep_results.rs`'s `DepSig`.
+## declared types.
 ##
 ## Cost: one step a slot of the signature's types.
 use pkg.check.deps.layout.{Key, Layouts, Slot, is_param, local_ref, proj_holds}
@@ -180,7 +180,11 @@ fn unnamed(pool: &Pool, s: &Slot, elided: &Elided) -> u32:
 ## The map of an item's signature, its result paths and crossing parameters
 ## taken in.
 pub fn dep_of(ls: &mut Layouts, sig: &FnSig) -> DepSig:
-    let mut out = dep_sig(ls, &sig.params, sig.receiver, sig.ret, &sig.lifetimes)
+    dep_to(ls, sig, sig.ret)
+
+## [`dep_of`], where the item gives `ret`.
+pub fn dep_to(ls: &mut Layouts, sig: &FnSig, ret: u32) -> DepSig:
+    let mut out = dep_sig(ls, &sig.params, sig.receiver, ret, &sig.lifetimes)
     out.take_paths(ls, &sig.paths)
     out.take_crossing(ls, &sig.crossing)
     out

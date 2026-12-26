@@ -30,23 +30,28 @@ use pkg.mono.env.{
     StepItems,
     Template,
     bug,
+    unsent,
 }
 use pkg.mono.instances.SourceAt
 use pkg.mono.keys.canons
 use pkg.mono.origins.{Builder, Item, Origin, Origins}
 use pkg.mono.plan.BodyPlan
 use pkg.mono.subst.subst
+use pkg.mono.trace.Trace
 use pkg.mono.value.Defaults
 use pkg.opt.pipeline.{F_ARG_PROMOTE, F_PLAN, Pipeline, plan as plan_of}
 use pkg.program.promoted.promoted_copy
 use pkg.program.made.{factory, local_scopes}
 use pkg.program.build.Build
+use pkg.program.written.{Says, dispatcher, written}
+use pkg.structure.remote.Served
 use pkg.tir.body.{Body, CHOICE_IMPL, Callee, is_call}
+use pkg.tir.root.root_places
 use pkg.tir.tag.{DEFAULT_CALL, P_POW, P_REM}
 use pkg.tir.wire.tell_body
+use pkg.types.answer.Builtin
 use pkg.types.intern.NONE
-use pkg.types.matching.{YES, matcher}
-use pkg.types.pool.{ConstValue, EMPTY_LIST, F32, F64, Pool}
+use pkg.types.pool.{ConstValue, EMPTY_LIST, F32, F64, POISON, Pool}
 use pkg.types.sealed.SealedTraits
 use pkg.types.show.const_literal
 use pkg.types.wire.{Reader, TableWriter, Tables, writer}
@@ -90,9 +95,6 @@ struct Declared:
     newtype_base: u32? = .None
     intrinsic: string? = .None
     builtin: u32? = .None
-    # The one `std.rt.Drop` implementation for a type of it, when its head
-    # alone says so.
-    drop_impl: u32 = NONE
 
 impl Declared:
     fn has(&self, flag: u32) -> bool:
@@ -106,16 +108,13 @@ struct Start:
     drop_method: u32 = NONE
     copy_clone: u32 = NONE
     debug: u32 = NONE
-    sealed: SealedTraits = SealedTraits {}
     host: HostItems = HostItems {}
     crossing: CrossingItems? = .None
     steps: StepItems? = .None
-    structure: u32 = NONE
     # The remote stub's type, which answers every remote trait.
     stub: u32 = NONE
     # The float power at `f32` and `f64`, and the remainder.
     floats: (u32, u32, u32) = (NONE, NONE, NONE)
-    templates: List[Template] = []
     facts: bool = false
     copies: bool = false
 
@@ -125,6 +124,8 @@ enum Found:
     # The item's own body serves it.
     Checked
     Body(held: Held)
+    # What its scans ask for, in place of the body of this number.
+    Traced(held: u32)
     # The driver's error of this number.
     Failed(error: u32)
 
@@ -137,6 +138,10 @@ pub struct Asked:
     folds: *dyn FactFolds
     declared: *mut Map[u32, *Declared]
     nodes: *mut Map[Item, Found]
+    # What the scans of an instance's sub-bodies ask for.
+    traces: *mut Map[(u32, u32, u32), *Trace]
+    # The body of an instance whose scans are here in place of it.
+    absent: *Body
     checked: *mut Map[u32, (*Body)?]
     shapes: *mut Map[u32, (*Body)?]
     closed: *mut Map[u32, List[u32]]
@@ -199,6 +204,11 @@ fn types(r: &mut Reader, t: &Tables) -> List[u32]:
 fn flags(r: &mut Reader) -> List[bool]:
     [for _ in 0..r.count() => r.u8() != 0]
 
+# A column of rows or words.
+fn column(r: &mut Reader) -> List[u32]:
+    n := r.count()
+    r.words(n)
+
 fn def_at(r: &mut Reader, t: &Tables) -> u32:
     t.def_or_none(r.u32()).unwrap_or(NONE)
 
@@ -243,7 +253,6 @@ fn read_declared(r: &mut Reader, t: &Tables) -> Declared:
     op := r.u32()
     if op != NONE:
         d.builtin = .Some(op)
-    d.drop_impl = def_at(r, t)
     d
 
 fn read_start(r: &mut Reader, t: &Tables) -> Start:
@@ -254,29 +263,6 @@ fn read_start(r: &mut Reader, t: &Tables) -> Start:
         drop_method: def_at(r, t),
         copy_clone: def_at(r, t),
         debug: def_at(r, t),
-    }
-    out.sealed = SealedTraits {
-        any: def_at(r, t),
-        any_val: def_at(r, t),
-        any_ref: def_at(r, t),
-        inspectable: def_at(r, t),
-        tuple: def_at(r, t),
-        fn_trait: def_at(r, t),
-        fn_mut_trait: def_at(r, t),
-        structure: def_at(r, t),
-        union_type: def_at(r, t),
-        static_bound: def_at(r, t),
-        copy: def_at(r, t),
-        clone: def_at(r, t),
-        list: def_at(r, t),
-        map: def_at(r, t),
-        suspend: def_at(r, t),
-        marker: def_at(r, t),
-        send: def_at(r, t),
-        sync: def_at(r, t),
-        wire: def_at(r, t),
-        remote: def_at(r, t),
-        ptr: def_at(r, t),
     }
     out.host = HostItems {
         encode: def_at(r, t),
@@ -315,14 +301,8 @@ fn read_start(r: &mut Reader, t: &Tables) -> Start:
         )
     if r.u8() != 0:
         out.steps = .Some(StepItems { pick: def_at(r, t), serve: def_at(r, t) })
-    out.structure = def_at(r, t)
     out.stub = def_at(r, t)
     out.floats = (def_at(r, t), def_at(r, t), def_at(r, t))
-    out.templates = [for _ in 0..r.count() => Template {
-        own: def_at(r, t),
-        method: def_at(r, t),
-        trait_: def_at(r, t),
-    }]
     out.facts = r.u8() != 0
     out.copies = r.u8() != 0
     out
@@ -346,6 +326,8 @@ pub fn asked(build: &Build, pipeline: *Pipeline, folds: *dyn FactFolds) -> Asked
             folds,
             declared: box({}),
             nodes: box({}),
+            traces: box({}),
+            absent: box(unsent()),
             checked: box({}),
             shapes: box({}),
             closed: box({}),
@@ -458,20 +440,41 @@ impl Asked:
                 self.failed("a body")
                 .None
 
+    # Reads what a scan asked for (`Given::give_trace` in the driver).
+    fn read_trace(&self, r: &mut Reader, t: &Tables, called: &mut Called) -> Trace:
+        let mut out = Trace { reps: r.hash(), closed: r.u32(), derived: r.u8() != 0 }
+        # The driver compared the bodies it read.
+        _ := column(r)
+        for row in column(r):
+            def := t.def(row).unwrap_or(NONE)
+            out.defs.push(def)
+            if !self.declared.contains_key(&def):
+                called.defs.push(def)
+        out.types = [for row in column(r) => t.ty(row).unwrap_or(NONE)]
+        out.lists = [for row in column(r) => t.list(row).unwrap_or(EMPTY_LIST)]
+        out.words = column(r)
+        out.nodes = column(r)
+        out
+
+    # Whether an answer took `at`'s body, or in place of one that is only
+    # `scanned`, what its scans ask for.
+    fn took(&self, at: &Item, scanned: bool) -> bool:
+        match self.nodes.get(at):
+            .Some(.Traced(_)) if !scanned => pass
+            .Some(_) => return true
+            .None => pass
+        at._1 == EMPTY_LIST && self.checked.contains_key(&at._0)
+
     # Asks for `next`'s bodies together, those no earlier question took, and
     # when they are `scanned` next, what a scan starts with: the loan each
     # one's result carries and the types its item's source body writes. An
-    # instance of `made`, whose body is not the driver's, needs only those.
+    # instance of `made`, whose body is not the driver's, needs only those;
+    # one whose scans the driver kept gives what they ask for and no body.
     fn fetch(&self, next: &List[Item], made: &List[Item], scanned: bool) -> void:
         let mut seen: Set[Item] = Set::new()
         let mut wanted: List[Item] = []
         for at in next:
-            let (def, args) = *at
-            known := if args == EMPTY_LIST:
-                self.checked.contains_key(&def)
-            else:
-                self.nodes.contains_key(at)
-            if !known && seen.insert(*at):
+            if !self.took(at, scanned) && seen.insert(*at):
                 wanted.push(*at)
         bodies := wanted.len()
         if scanned:
@@ -497,6 +500,8 @@ impl Asked:
             q.def(*def)
         before := self.build.told.len()
         let mut r = q.ask("c_nodes")
+        let mut nodes = self.nodes
+        let mut called = Called {}
         if scanned:
             let .Some(tables) = self.build.read(&mut r) else:
                 self.failed("what a scan starts with")
@@ -506,12 +511,22 @@ impl Asked:
                 loan := r.u8()
                 lent[*at] = if loan == 0xFF: .None else: .Some(loan)
             let mut closed = self.closed
+            # None for an item whose instances came with their scans.
             for def in &items:
-                closed[*def] = types(&mut r, &tables)
-        let mut nodes = self.nodes
+                if r.u8() != 0:
+                    closed[*def] = types(&mut r, &tables)
+            let mut traces = self.traces
+            for _ in 0..r.count():
+                let (def, args) = wanted[usize(r.u32())]
+                nodes[(def, args)] = .Traced(r.u32())
+                called.defs.push(def)
+                for _ in 0..r.count():
+                    sub := r.u32()
+                    traces[(def, args, sub)] = box(self.read_trace(&mut r, &tables, &mut called))
         let mut checked = self.checked
-        let mut called = Called {}
         wanted.truncate(bodies)
+        # Those that came with their scans have no body in the answer.
+        wanted.retain(fn(at): !self.took(at, scanned))
         for (def, args) in &wanted:
             called.defs.push(def)
             # Nothing, a body, or an error's number.
@@ -528,7 +543,7 @@ impl Asked:
             match found:
                 .Checked => checked[def] = .None
                 .Body(held) => checked[def] = .Some(held.body)
-                .Failed(_) => self.failed("a body")
+                _ => self.failed("a body")
         if !r.ok():
             self.failed("the bodies of instances")
         # What a layout or a selection reads of the types they brought.
@@ -559,7 +574,9 @@ impl Asked:
     # The body answers of kind `kind` to `q`: an error's number, or the
     # bodies.
     fn bodies(&self, kind: string, q: &Question) -> Outcome[List[Held]?]:
-        let mut r = q.ask(kind)
+        self.read_bodies(q.ask(kind))
+
+    fn read_bodies(&self, mut r: Reader) -> Outcome[List[Held]?]:
         let mut called = Called {}
         let out: Outcome[List[Held]?] = match r.u8():
             0 => .Ok(.None)
@@ -570,6 +587,8 @@ impl Asked:
                         .Some(held) => all.push(held)
                         .None => pass
                 .Ok(.Some(all))
+            # One whose scans the driver kept.
+            3 => .Ok(.Some([Held { body: self.absent, held: r.u32() }]))
             _ => .Err(.Driver(r.u32()))
         if !r.ok():
             self.failed("a generated body")
@@ -595,28 +614,6 @@ impl Asked:
         let mut names = self.names
         names[def] = found.clone()
         found
-
-    # The arguments of implementation `impl_` that its head takes from a
-    # goal, and whether it matches; `.None` where the head leaves one open,
-    # which a bound of the implementation fixes.
-    fn bound(&self, pool: *mut Pool, impl_: u32, self_ty: u32, args: u32) -> (u8, List[u32])?:
-        let (head, rest, n) = self.of(impl_).impl_head?
-        let mut open = pool
-        let mut heads: List[u32] = [open.erase_fn_deps(head)]
-        given := open.erase_fn_deps_list(rest)
-        heads.extend(open.list_items(given))
-        let mut goals: List[u32] = [self_ty]
-        goals.extend(open.list_items(args))
-        let mut m = matcher(impl_)
-        pattern := open.list(&heads)
-        goal := open.list(&goals)
-        answer := m.list(&mut *open, pattern, goal)
-        while m.binds.len() < n:
-            m.binds.push(.None)
-        let mut own: List[u32] = []
-        for b in &m.binds:
-            own.push((*b)?)
-        .Some((answer, own))
 
 impl Declarations for Asked:
     fn data_fields(&self, def: u32) -> List[u32]?:
@@ -718,7 +715,7 @@ impl ProgramEnv for Asked:
         self.of(trait_).supertraits.clone()
 
     fn supplies(&self, trait_: u32) -> bool:
-        self.start.sealed.supplies(trait_)
+        self.build.known.sealed.supplies(trait_)
 
     fn params(&self, def: u32) -> List[u32]?:
         self.of(def).params.clone()
@@ -751,40 +748,18 @@ impl ProgramEnv for Asked:
         found
 
     fn select(&self, pool: *mut Pool, trait_: u32, self_ty: u32, args: u32, choice: u32) -> Picked?:
+        # The checker proved that `choice` answers this goal.
         if choice != NONE:
-            # The checker proved that it answers this goal.
-            match self.bound(pool, choice, self_ty, args):
-                .Some((_, own)) => return .Some(.Impl(choice, own))
-                .None => pass
-        else if trait_ == self.start.drop_trait:
-            match pool.get(self_ty):
-                .Adt(.Declared(def), _) =>
-                    only := self.of(def).drop_impl
-                    if only != NONE:
-                        match self.bound(pool, only, self_ty, args):
-                            .Some((YES, own)) => return .Some(.Impl(only, own))
-                            _ => pass
-                _ => pass
-        let mut q = self.question()
-        q.def(trait_)
-        q.ty(self_ty)
-        q.list(args)
-        q.def(choice)
-        let mut r = q.ask("c_select")
-        let found: Picked? = match r.u8():
-            0 => .None
-            1 =>
-                tables := self.build.read(&mut r)
-                match tables:
-                    .Some(t) =>
-                        impl_ := def_at(&mut r, &t)
-                        .Some(.Impl(impl_, pool.list_items(t.list(r.u32()).unwrap_or(EMPTY_LIST))))
-                    .None => .None
-            2 => .Some(.StructuralClone)
-            _ => .Some(.Builtin)
-        if !r.ok():
-            self.failed("a choice")
-        found
+            return .Some(.Impl(choice, self.build.impl_arguments(choice, self_ty, args)?))
+        match self.build.selected(trait_, self_ty, args)?:
+            .Impl(def, own) =>
+                items := pool.list_items(own)
+                # A parameter that neither the head nor a binding fixes.
+                if items.contains(&POISON): .None else: .Some(.Impl(def, items))
+            .Builtin(number) =>
+                .Some(
+                    if number == Builtin.StructuralClone.number(): .StructuralClone else: .Builtin
+                )
 
     fn type_name(&self, def: u32) -> string:
         self.named(def)._0
@@ -799,7 +774,7 @@ impl ProgramEnv for Asked:
         self.named(def)._2
 
     fn sealed(&self) -> SealedTraits:
-        self.start.sealed.clone()
+        self.build.known.sealed
 
     fn drop_items(&self) -> (u32, u32)?:
         .Some((self.start.drop_trait, self.start.drop_method))
@@ -820,7 +795,7 @@ impl ProgramEnv for Asked:
         self.start.steps.clone()
 
     fn private_templates(&self) -> (List[Template], u32):
-        (self.start.templates.clone(), self.start.structure)
+        (self.build.known.templates.clone(), self.build.known.structure)
 
     fn has_body(&self, def: u32) -> bool:
         self.of(def).has(HAS_BODY)
@@ -893,11 +868,7 @@ impl ProgramEnv for Asked:
             _ => .Package
 
     fn self_fixed_args(&self, _pool: *mut Pool, trait_: u32, self_ty: u32) -> u32?:
-        let mut q = self.question()
-        q.def(trait_)
-        q.ty(self_ty)
-        let mut r = q.ask("c_fixed")
-        if r.u8() != 0: self.build.named_list(&mut r) else: .None
+        self.build.fixed_arguments(trait_, self_ty)
 
     fn transfer_adapter(&self, def: u32, _args: u32) -> bool:
         self.of(def).has(COLD_TRANSFER)
@@ -975,12 +946,22 @@ impl ProgramEnv for Asked:
     fn instance_body(&self, _pool: *mut Pool, def: u32, args: u32) -> Outcome[Held?]:
         if args == EMPTY_LIST:
             return .Ok(.None)
-        if !self.nodes.contains_key(&(def, args)):
-            self.fetch(&[(def, args)], &[], true)
+        # One that came with its scans lacks one that no build has made.
+        if !self.took(&(def, args), false):
+            whole := self.nodes.contains_key(&(def, args))
+            self.fetch(&[(def, args)], &[], !whole)
         match self.nodes.get(&(def, args)):
             .Some(.Body(held)) => .Ok(.Some(held.clone()))
             .Some(.Failed(error)) => .Err(.Driver(error))
             _ => .Ok(.None)
+
+    fn trace(&self, def: u32, args: u32, sub: u32) -> (Held, *Trace)?:
+        trace := *self.traces.get(&(def, args, sub))?
+        held := match self.nodes.get(&(def, args)):
+            .Some(.Traced(held)) => held
+            .Some(.Body(held)) => held.held
+            _ => NONE
+        .Some((Held { body: self.absent, held }, trace))
 
     fn copies(&self) -> bool:
         self.start.copies
@@ -1052,19 +1033,27 @@ impl ProgramEnv for Asked:
         promoted[key] = found.clone()
         found
 
-    fn supplied_body(&self, _pool: *mut Pool, method: u32, self_ty: u32) -> Outcome[List[Held]?]:
+    fn supplied_family(&self, method: u32, self_ty: u32) -> Outcome[List[u32]?]:
         let mut q = self.question()
         q.def(method)
         q.ty(self_ty)
-        made := self.bodies("c_supplied", &q)?
-        # What the family's functions return is known once it is made.
+        let mut r = q.ask("c_supplied")
+        match r.u8():
+            0 => return .Ok(.None)
+            1 => pass
+            _ => return .Err(.Driver(r.u32()))
+        let .Some(tables) = self.build.read(&mut r) else:
+            return bug("a family's names do not read")
+        # What its functions return is known once it is made.
         let mut declared = self.declared
-        match &made:
-            .Some(all) =>
-                for held in all:
-                    _ := declared.remove(&held.body.item)
-            .None => pass
-        .Ok(made)
+        let mut family: List[u32] = []
+        for row in column(&mut r):
+            let .Some(def) = tables.def(row) else:
+                return bug("a family's member has no name")
+            _ := declared.remove(&def)
+            family.push(def)
+        self.declare(&family)
+        .Ok(.Some(family))
 
     fn dbg_body(
         &self,
@@ -1074,30 +1063,25 @@ impl ProgramEnv for Asked:
         ty: u32,
         holds: bool,
     ) -> Outcome[Held]:
-        let mut q = self.question()
-        q.def(item)
-        q.ty(ty)
-        q.flag(holds)
-        self.one_body("c_written", &q)
+        match written(&self.build, self, item, key, ty, holds):
+            # `build_id` alone has no argument to be an instance at.
+            .Ok(body) =>
+                self.owned(body, if key == "build_id": .Dispatcher else: .At(ty))
+            .Err(why) => .Err(.Unwritten(why))
 
     fn own_generated(&self, _pool: *mut Pool, b: Body) -> Outcome[Held]:
-        let mut told = writer()
-        if !tell_body(&b, self.build.pool, self.build.paths, self.build.told, &mut told):
-            return bug("a generated body with no wire form")
-        let mut r = self.build.ask_body("c_owned", &told.bytes)
-        let mut called = Called {}
-        if r.u8() != 1:
-            return .Err(.Driver(r.u32()))
-        let .Some(held) = self.held(&mut r, &mut called) else:
-            return bug("a generated body does not read")
-        self.meet(called)
-        .Ok(held)
+        self.owned(b, .Call)
+
+    fn sent(&self, held: u32) -> Outcome[Held]:
+        let mut q = self.question()
+        q.word(held)
+        self.one_body("c_sent", &q)
 
     fn crossing_run_body(&self, _pool: *mut Pool, item: u32, arms: &List[u32?]) -> Outcome[Held]:
-        self.one_body("c_crossing", &self.arms(item, arms))
+        self.owned(dispatcher(&self.build, item, arms, false), .Dispatcher)
 
     fn step_pick_body(&self, _pool: *mut Pool, item: u32, arms: &List[u32?]) -> Outcome[Held]:
-        self.one_body("c_step", &self.arms(item, arms))
+        self.owned(dispatcher(&self.build, item, arms, true), .Dispatcher)
 
     fn local_scopes(&self, def: u32) -> List[List[(u32, u32)]]:
         local_scopes(&self.build, def)
@@ -1158,13 +1142,82 @@ impl ProgramEnv for Asked:
                 _ => pass
         .Ok(.None)
 
+# Who reads a body that the stage wrote.
+enum Written:
+    # A function reference's call, for all its instances: the link alone.
+    Call
+    # An instance's, at its one type: its scan, unless an earlier build's
+    # stands.
+    At(u32)
+    # Its scan, in every build.
+    Dispatcher
+
 impl Asked:
-    # A dispatcher and its arms' types, `NONE` for a number with no code.
-    fn arms(&self, item: u32, arms: &List[u32?]) -> Question:
+    fn of_type(&self, kind: string, item: u32, ty: u32) -> Reader:
         let mut q = self.question()
         q.def(item)
-        for arm in arms:
-            match arm:
-                .Some(t) => q.ty(t)
-                .None => q.word(NONE)
-        q
+        q.ty(ty)
+        q.ask(kind)
+
+    # `b`, which the compiler wrote, after the ownership passes. The question
+    # is tables, who reads the answer, the type's row or `NONE`, and the body.
+    fn owned(&self, mut b: Body, written: Written) -> Outcome[Held]:
+        if root_places(&mut b).is_err():
+            return bug("a generated body's places")
+        let build = &self.build
+        let (reader, ty) = match written:
+            .Call => (0, NONE)
+            .At(ty) => (1, ty)
+            .Dispatcher => (2, NONE)
+        let mut tables = build.tables()
+        let row: u32? = if ty == NONE: .Some(NONE) else: tables.ty(&*build.pool, &*build.paths, ty)
+        let mut told = writer()
+        let mut known = build.told
+        tables.tell(&*build.paths, &mut *known, &mut told)
+        told.u32(reader)
+        told.u32(row.unwrap_or(NONE))
+        if row.is_none() || !tell_body(&b, build.pool, build.paths, build.told, &mut told):
+            return bug("a generated body with no wire form")
+        match self.read_bodies(build.ask_body("c_owned", &told.bytes))?:
+            .Some(all) if all.len() == 1 => .Ok(all[0].clone())
+            _ => bug("a generated body does not read")
+
+# What a body says that the driver knows alone: each question is the
+# function's row, then the type's.
+impl Says for Asked:
+    # Two words.
+    fn number(&self, item: u32, ty: u32) -> u64:
+        let mut r = self.of_type("c_number", item, ty)
+        found := r.u64()
+        if !r.ok():
+            self.failed("a number")
+        found
+
+    # A type, after its tables.
+    fn code(&self, item: u32, ty: u32) -> u32:
+        let mut r = self.of_type("c_code", item, ty)
+        found := self.build.named(&mut r)
+        if !r.ok():
+            self.failed("crossing code")
+        found
+
+    # Tables, a count, and of each the trait's row, its arguments', the
+    # implementation's or `NONE`, and the interface number.
+    fn served(&self, item: u32, ty: u32) -> List[Served]:
+        let mut r = self.of_type("c_served", item, ty)
+        let mut out: List[Served] = []
+        match self.build.read(&mut r):
+            .Some(t) =>
+                for _ in 0..r.count():
+                    out.push(
+                        Served {
+                            trait_: def_at(&mut r, &t),
+                            args: t.list(r.u32()).unwrap_or(EMPTY_LIST),
+                            impl_: def_at(&mut r, &t),
+                            interface: r.u64(),
+                        },
+                    )
+            .None => pass
+        if !r.ok():
+            self.failed("the traits of a root")
+        out

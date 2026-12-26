@@ -58,7 +58,7 @@ statements the checker places from its lifetime regions: a loan begins right aft
 site (a `Ref`, a `*T` a call lends as `&T` or `&mut T`, or a call whose
 result points into an object the callee reached through a pointer) and
 closes where the last value or local whose region holds it dies, on every
-path (`hd_tir/src/own/loans.rs`, a backward liveness walk over holders).
+path (`selfhost/src/tir/loans.hd`, a backward liveness walk over holders).
 A return transfers the guards the result holds. The caller consumes
 them at the call's result begin and releases them at last use, or passes
 them on at its own return. Inlining and mono preserve these statements.
@@ -270,7 +270,7 @@ an element changes in place through it and needs no move.
 
 - **Model A loans** ([Conflicts Through Aliases](../../spec/lang/13-values-and-references.md#conflicts-through-aliases)).
   A loan is live until the last use of every holder. The checker
-  gives each loan site and its holders; `hd_tir/src/own/loans.rs` places a
+  gives each loan site and its holders; `selfhost/src/tir/loans.hd` places a
   `LoanBegin` after the site and a `LoanClose` wherever its last holder
   dies, on every path; a `Drop` does not end it. A whole-program link
   pass (`selfhost/src/own/pointer`) keeps only the loans that an access

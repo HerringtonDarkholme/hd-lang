@@ -227,13 +227,13 @@ struct Making<'i, 'a> {
 }
 
 impl Making<'_, '_> {
-    /// The host leaves that `inst`'s calls, instructions of `b`, make.
-    fn leaves(&self, b: &Body, inst: &mut Inst) {
+    /// Which of `inst`'s calls make a host leaf ([`Link::leaves`]).
+    fn leaves(inst: &mut Inst) {
         for (i, target) in &inst.calls {
             if let Target::Call(ct) = target
                 && matches!(&ct.kind, TargetKind::Intrinsic(key) if key == "task_step_frame")
             {
-                inst.leaves.push((*i, self.step_leaf(b, *i)));
+                inst.leaves.push((*i, None));
             }
         }
     }
@@ -378,11 +378,30 @@ impl<'a> Link<'a> {
                 insts.clear();
                 link.inst(&mut making, id, &mut insts)
             });
-            link.insts.push(inst?);
-            link.reads_of.push(Reads { insts, summaries });
+            let mut inst = inst?;
+            let leaves = link.leaves(&making, &mut inst);
+            link.insts.push(inst);
+            link.reads_of.push(Reads {
+                insts,
+                summaries: summaries.filter(|_| !leaves),
+            });
         }
         link.lent = lent(input, ids, &link.bodies);
         Ok(link)
+    }
+
+    /// Makes the host leaves of `inst`; whether it has one. Its codecs read
+    /// what the whole program decided to lend, which no record of a unit
+    /// holds, so that unit is emitted in every build.
+    fn leaves(&self, making: &Making<'_, 'a>, inst: &mut Inst) -> bool {
+        let call = inst.adapts.as_mut().and_then(|a| a.call.as_mut());
+        let made = call.is_some_and(|call| self.leaves(making, call));
+        if let Some(b) = inst.body {
+            for (at, leaf) in &mut inst.leaves {
+                *leaf = making.step_leaf(self.bodies[b as usize], *at);
+            }
+        }
+        made || !inst.leaves.is_empty()
     }
 
     /// What the link of `input`, merged in `m`, asks of count shims `shims`.
@@ -583,7 +602,7 @@ impl<'a> Link<'a> {
         inst.calls = calls.iter().map(|(&i, c)| (i, c.clone())).collect();
         inst.calls.sort_stable_by_key(|c| c.0);
         self.callees(input, m, &inst.calls, reads);
-        making.leaves(groups.distinct[at], &mut inst);
+        Making::leaves(&mut inst);
         Ok(inst)
     }
 
@@ -619,7 +638,7 @@ impl<'a> Link<'a> {
             leaves: Vec::new(),
             adapts: None,
         };
-        making.leaves(b, &mut inst);
+        Making::leaves(&mut inst);
         Ok(inst)
     }
 
@@ -1156,7 +1175,7 @@ mod tests {
     use hd_base::NodeIdx;
     use hd_base::wire::{Reader, Writer};
     use hd_intern::{PathTable, ShardedInterner};
-    use hd_tir::ir::{Body, BodyKind, Coercion, NONE, TirBuilder};
+    use hd_tir::ir::{Body, BodyKind, Coercion, NONE, Tag, TirBuilder};
     use hd_types::wire::TableWriter;
     use hd_types::{InternPool, Ty};
 
@@ -1174,7 +1193,10 @@ mod tests {
             let node = NodeIdx::from_raw(0);
             let block = b.open_block();
             let value = b.const_value(Ty::I32, 3);
-            let made = b.coerce(Coercion::WrapSome, evidence, value, Ty::I32, node);
+            let record = u32::try_from(b.body_mut().extra.len()).expect("a small body");
+            let coercion = [2, Coercion::WrapSome as u32, evidence];
+            b.body_mut().extra.extend(coercion);
+            let made = b.emit(Tag::Coerce, value.0, record, Ty::I32, node);
             let root = b.close_block(block, Some(made), Ty::I32, node);
             b.finish(root, &[]).expect("a coercion's body")
         };

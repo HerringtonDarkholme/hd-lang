@@ -43,7 +43,7 @@ use Lowering::{Body, Host, Plain, Raw, Reference, View};
 
 /// Every intrinsic key, sorted for a binary search. A static table: nothing
 /// builds it at run time.
-pub static INTRINSICS: &[(&str, Lowering)] = &[
+pub(crate) static INTRINSICS: &[(&str, Lowering)] = &[
     ("block_on", Plain),
     ("build_id", Body),
     ("bytes_at", Plain),

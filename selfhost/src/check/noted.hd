@@ -1,6 +1,6 @@
-## What the linter reads of a body, recorded while it is checked
-## (`crates/hd_check/src/comparison.rs`): the value [`SourceFacts`], which
-## `pkg.lint.run` takes as it is and `check.give` writes for the driver.
+## What the linter reads of a body, recorded while it is checked: the value
+## [`SourceFacts`], which `pkg.lint.run` takes as it is and `check.give` writes
+## for the driver.
 ##
 ## A build asks for none ([`ModIn.facts`]), and each recorder then returns at
 ## its first line. The facts of a body are its own until it ends: one with an
@@ -11,7 +11,8 @@
 ##
 ## A name counts as used where it is written, so it is recorded where the
 ## check reads that name, whatever the name is then used for. Only a name of a
-## declaration with a lifecycle line is kept.
+## declaration with a lifecycle line is kept, but for a search of references,
+## which asks for each name ([`ModIn.names`]).
 ##
 ## No code is checked twice: what the checker tries and undoes is types, and
 ## the instructions of a constant's initializer. So no fact is taken back.
@@ -21,11 +22,12 @@
 use pkg.check.body.{Ck, Declined, Module, see_from}
 use pkg.check.goals.judge
 use pkg.check.registered.registered
-use pkg.check.report.above
+use pkg.check.report.{above, defaulted, shown}
 use pkg.lint.facts.{
     Binding,
     Comparison,
     Discarded,
+    Mention,
     Mutability,
     ParameterWrite,
     SourceFacts,
@@ -37,7 +39,7 @@ use pkg.resolve.module.Parts
 use pkg.resolve.scope.ITEM
 use pkg.resolve.state.Unit
 use pkg.resolve.unit.UnitOut
-use pkg.resolve.world.UnitIn
+use pkg.resolve.world.{ModIn, UnitIn}
 use pkg.syntax.kind.{
     BINDING_PATTERN,
     BLOCK,
@@ -82,6 +84,7 @@ use pkg.tir.tag.{
 }
 use pkg.tir.topo.{view, writes_nothing}
 use pkg.types.canon.TraitRef
+use pkg.types.intern.NONE
 use pkg.types.pool.{PRIMS, VOID}
 use pkg.types.unify.GENERAL
 use std.mem.replace
@@ -109,7 +112,11 @@ pub struct Notes:
     pub on: bool = false
     # Whether a body with an error keeps them.
     always: bool = false
-    draft: SourceFacts = SourceFacts {}
+    # Whether each written name is kept.
+    names: bool = false
+    ## The expression whose members a completion asks for, or `NONE`.
+    pub receiver: usize = usize(NONE)
+    pub draft: SourceFacts = SourceFacts {}
     # The operands' types of each comparison, and what each discarded
     # expression drops.
     operands: List[(u32, u32)] = []
@@ -125,9 +132,21 @@ pub struct Notes:
 pub fn no_notes() -> Notes:
     Notes {}
 
-## Asks for the facts of the module's bodies, as [`ModIn.facts`] says.
-pub fn ask_notes(m: *Module, facts: bool?) -> void:
-    *m.notes = Notes { on: facts.is_some(), always: facts == .Some(true) }
+## Asks for the facts of the module's bodies that `at` names.
+pub fn ask_notes(m: *Module, at: &ModIn) -> void:
+    let receiver = usize(NONE)
+    let asked = at.receiver
+    while true:
+        let .Some(n) = asked else:
+            break
+        receiver = n
+        asked = if m.src.kind(n) == PAREN_EXPR: m.src.first_child(n) else: .None
+    *m.notes = Notes {
+        on: at.facts.is_some(),
+        always: at.facts == .Some(true),
+        names: at.names,
+        receiver,
+    }
 
 ## The end of a body that is `ok`: what is recorded of it, and none of it is
 ## the next one's.
@@ -140,15 +159,17 @@ pub fn end_notes(m: *Module, ok: bool) -> SourceFacts:
 ## The facts recorded so far, and none after.
 pub fn begin_again(m: *Module) -> Notes:
     let (on, always) = (m.notes.on, m.notes.always)
-    replace(&mut *m.notes, Notes { on, always })
+    let (names, receiver) = (m.notes.names, m.notes.receiver)
+    replace(&mut *m.notes, Notes { on, always, names, receiver })
 
-## The names that the headers of each module of `unit` write, which the
-## resolver recorded in `parts`. Cost: one step a name.
+## The names of declarations with a lifecycle line that the headers of each
+## module of `unit` write, which the resolver recorded in `parts`; the driver
+## has every one itself ([`ModIn.names`]). Cost: one step a name.
 pub fn header_facts(unit: &UnitIn, built: &UnitOut, parts: &Parts) -> List[SourceFacts]:
     let mut out: List[SourceFacts] = []
     for m in &unit.mods:
         let mut facts = SourceFacts {}
-        if m.facts.is_some():
+        if m.facts.is_some() && !m.names:
             for w in parts.written_in(m.src.file):
                 for use_ in marked(built.unit, w.owner, w.def, [], (w.span.lo, w.span.hi)):
                     facts.uses.push(use_)
@@ -178,7 +199,11 @@ fn token_used(ck: &Ck, def: u32, member: List[u32], token: u32) -> void:
     used(ck, def, member, (s.lo, s.hi))
 
 fn used(ck: &Ck, def: u32, member: List[u32], at: (u32, u32)) -> void:
-    for use_ in marked(ck.m.u, ck.b.body.item, def, member, at):
+    owner := ck.b.body.item
+    if ck.m.notes.names:
+        ck.m.notes.draft.uses.push(use_of(ck.m.u, owner, def, &member, at))
+        return
+    for use_ in marked(ck.m.u, owner, def, member, at):
         ck.m.notes.draft.uses.push(use_)
 
 # The use at `at` of `def`, or of its member `member`, in the declaration
@@ -186,8 +211,11 @@ fn used(ck: &Ck, def: u32, member: List[u32], at: (u32, u32)) -> void:
 fn marked(u: *mut Unit, owner: u32, def: u32, member: List[u32], at: (u32, u32)) -> WrittenUse?:
     if !u.is_marked(def, &member):
         return .None
-    member := [for name in &member => u.names.text(*name)]
-    .Some(WrittenUse { owner, def, member, lo: at._0, hi: at._1 })
+    .Some(use_of(u, owner, def, &member, at))
+
+fn use_of(u: *mut Unit, owner: u32, def: u32, member: &List[u32], at: (u32, u32)) -> WrittenUse:
+    names := [for name in member => u.names.text(*name)]
+    WrittenUse { owner, def, member: names, lo: at._0, hi: at._1 }
 
 ## Notes that the token `token` names the module `path`
 ## (`cli.lint.deprecated.module`).
@@ -244,7 +272,7 @@ fn leaves(ck: &Ck, s: usize) -> bool:
     kids := ck.parts(w)
     let cond = kids[0]
     while ck.src.kind(cond) == PAREN_EXPR:
-        cond = ck.parts(cond)[0]
+        cond = ck.part(cond, 0)
     (
         ck.src.kind(cond) == LITERAL_EXPR
         && ck.src.tkind(ck.first(cond)) == .Some(KW_TRUE)
@@ -261,7 +289,7 @@ pub fn note_discarded(ck: &Ck, e: usize, last: bool, v: (u32, u32), from: usize)
     selected := selected_item(ck, e, r)
     known := ck.names.item("std.format", "debug")
     prelude_debug := selected == .Some(known)
-    bare := prelude_debug && ck.src.kind(e) == CALL_EXPR && ck.src.kind(ck.parts(e)[0]) == NAME_EXPR
+    bare := prelude_debug && ck.src.kind(e) == CALL_EXPR && ck.src.kind(ck.part(e, 0)) == NAME_EXPR
     standard_debug := bare && standard_name(ck, "debug", known, e)
     standard_dbg := bare && standard_name(ck, "dbg", ck.names.item("std.format", "dbg"), e)
     x := &mut *ck.m.notes
@@ -321,9 +349,10 @@ fn standard_name(ck: &Ck, name: string, def: u32, n: usize) -> bool:
 
 ## Notes the local `l`, which the pattern `at` names. `changes` says whether a
 ## `let mut` declares it.
-pub fn note_binding(ck: &Ck, l: u32, at: usize, changes: bool) -> void:
+pub fn note_binding(ck: &mut Ck, l: u32, at: usize, changes: bool) -> void:
     if !ck.m.notes.on:
         return
+    local_named(ck, l, at)
     let mutability: Mutability? = .None
     if changes:
         mutability = .Some(Mutability { primitive: false, address_taken: true, pattern: at })
@@ -338,6 +367,20 @@ pub fn note_binding(ck: &Ck, l: u32, at: usize, changes: bool) -> void:
             mutability,
         },
     )
+
+## Notes that the first identifier of the node `n` names the local `l`, when an
+## editor asks. Its type is the one known here until the body's end, which a
+## body with an error does not reach.
+pub fn local_named(ck: &mut Ck, l: u32, n: usize) -> void:
+    if !ck.m.notes.names:
+        return
+    ty := type_text(ck, l)
+    declared := usize(ck.b.body.local_syn[usize(l)])
+    ck.m.notes.draft.mentions.push(Mention { node: n, local: l, declared, ty })
+
+fn type_text(ck: &mut Ck, l: u32) -> string:
+    t := defaulted(ck, ck.b.body.local_ty[usize(l)])
+    shown(ck, t)
 
 ## How many bindings are noted so far.
 pub fn bindings_noted(ck: &Ck) -> usize:
@@ -417,23 +460,22 @@ fn names_scope(ck: &Ck, p: usize) -> usize?:
     .None
 
 ## Notes the `mut` parameters of the function `node`, each its own copy.
-pub fn note_params(ck: &Ck, node: usize) -> void:
+pub fn note_params(ck: &mut Ck, node: usize) -> void:
     if !ck.m.notes.on:
         return
     for list in ck.src.child(node, PARAMETER_LIST):
         for p in ck.src.children_of(list, PARAMETER):
-            if ck.src.direct_token(p, KW_MUT).is_none():
-                continue
             name := ck.src.name(p).unwrap_or(ck.src.span_tokens(p)._1)
             named := ck.src.direct_token(p, KW_SELF_VALUE).unwrap_or(name)
             for l in ck.scopes[0].get(&ck.sym(named)):
-                if ck.writable.contains(l):
-                    note_param(ck, *l, p)
+                note_param(ck, l, p)
 
-## Notes that the `mut` parameter `p` of a function or a closure is the local
-## `l`.
-pub fn note_param(ck: &Ck, l: u32, p: usize) -> void:
+## Notes that the parameter `p` of a function or a closure is the local `l`.
+pub fn note_param(ck: &mut Ck, l: u32, p: usize) -> void:
     if !ck.m.notes.on:
+        return
+    local_named(ck, l, p)
+    if ck.src.direct_token(p, KW_MUT).is_none() || !ck.writable.contains(&l):
         return
     parents := above(ck)
     for body in ck.src.child(parents[parents[p]], BLOCK):
@@ -497,6 +539,11 @@ pub fn settle_notes(ck: &mut Ck) -> void:
         let (l, r) = x.operands[k]
         x.draft.comparisons[k].left = primitive(ck, l)
         x.draft.comparisons[k].right = primitive(ck, r)
+    let mut types: Map[u32, string] = {}
+    for m in &mut x.draft.mentions:
+        if !types.contains_key(&m.local):
+            types[m.local] = type_text(ck, m.local)
+        m.ty = types[&m.local]
     settle_bindings(ck, &mut x)
     settle_discarded(ck, &mut x)
     *ck.m.notes = x
@@ -604,14 +651,14 @@ fn disposable(ck: &mut Ck, t: u32, n: usize, known: &mut Map[(u32, usize), bool]
             # A body without an error has no open type by now, so the rest are
             # proofs, that of a reference to a trait value included.
             .Ok(_) => true
-            # A type that the port does not normalize.
+            # A type that the checker does not normalize.
             .Err(_) => false
     see_from(ck.m, before)
     known[(t, seen)] = found
     found
 
 tests:
-    use pkg.check.alone.{checked_after, list_modules, noted_after}
+    use pkg.check.alone.{asked_after, checked_after, list_modules, noted_after}
     use pkg.lint.facts.Module as Linted
     use pkg.lint.kit.{FakeDecls, checked}
     use pkg.lint.run.analyze
@@ -669,6 +716,8 @@ tests:
             "step" => [for n in &f.nested_steps => at(*n)]
             "use" =>
                 [for u in &f.uses => "${line(src, u.lo)} ${src.text.slice(usize(u.lo), usize(u.hi))} ${u.member.join(".")}"]
+            "local" =>
+                [for m in &f.mentions => "${at(m.node)}: ${m.ty} from ${line(src, src.span(m.declared).lo)}"]
             _ => panic(family)
 
     # Each case is a source and the facts of `family` recorded of it, in a unit
@@ -1011,4 +1060,33 @@ tests:
         assert_equal(
             [for f in &analyze(&module) => "${f.code} ${f.message}"],
             ["deprecated `old` is deprecated: gone", "deprecated `label` is deprecated: gone"],
+        )
+
+    it("records each name that a body writes when a search asks"):
+        source := "struct S:\n    n: i32\n\nimpl S:\n    fn get(&self) -> i32: self.n\n\nfn make(n: i32) -> S: S { n }\n\nfn f() -> i32: make(1).get() + make(2).n + zzz\n"
+        let (facts, src) = asked_after(source)
+        assert_equal(
+            told("use", &facts, src),
+            ["5 n n", "7 S ", "7 n n", "9 make ", "9 get ", "9 make ", "9 n n"],
+        )
+
+    it("records each name of a local, and its type, when an editor asks"):
+        source := "fn f(a: i32) -> string:\n    b := [a]\n    c := fn(d: i32): b[0] + d\n    let e: string = c(1)\n    zzz(e)\n    b := 1\n    e\n"
+        let (facts, src) = asked_after(source)
+        assert_equal(
+            told("local", &facts, src),
+            [
+                "1 `a: i32`: i32 from 1",
+                "2 `a`: i32 from 1",
+                "2 `b`: List[i32] from 2",
+                "3 `d: i32`: i32 from 3",
+                "3 `b`: List[i32] from 2",
+                "3 `d`: i32 from 3",
+                # Its result is open until the body's end.
+                "3 `c`: closure fn(i32) -> _ from 3",
+                "4 `c`: closure fn(i32) -> _ from 3",
+                "4 `e`: string from 4",
+                "6 `b`: usize from 6",
+                "7 `e`: string from 4",
+            ],
         )

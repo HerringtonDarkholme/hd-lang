@@ -1,6 +1,6 @@
 ## Which declared types hold a value of themselves (`data.struct.contains`,
 ## `data.struct.no-recursion`, `data.enum.no-recursion`,
-## `types.newtype.no-recursion`): the decisions of `hd_check::value`.
+## `types.newtype.no-recursion`).
 ##
 ## A value holds the values of its struct fields, enum payloads, tuple
 ## elements, union members, optionals and newtypes, but not through a
@@ -23,6 +23,7 @@ use std.collections.Set
 use pkg.resolve.item.{Item, ItemData}
 use pkg.resolve.scc.components
 use pkg.resolve.state.Unit
+use pkg.types.few.Seen
 use pkg.types.pool.Pool
 
 ## What is decided of one declaration: which of its parameters a value of it
@@ -107,7 +108,7 @@ impl Contained:
     ## Whether a value of `t` holds one of the group whose first member is
     ## `head`. Every declaration that `t` holds is decided.
     pub fn holds_group(&mut self, pool: &Pool, t: u32, head: u32) -> bool:
-        let mut seen: Set[u32] = Set::new()
+        let mut seen: Seen[u32] = Seen::new()
         let mut work = [t]
         while true:
             let .Some(at) = work.pop() else:
@@ -181,8 +182,8 @@ impl Contained:
             own := item.map(fn(it): inline_types(it)).unwrap_or([])
             arities.push(item.map(fn(it): it.generics.len()).unwrap_or(0))
             let mut out: List[usize] = []
-            let mut mentioned: Set[usize] = Set::new()
-            let mut seen: Set[u32] = Set::new()
+            let mut mentioned: Seen[usize] = Seen::new()
+            let mut seen: Seen[u32] = Seen::new()
             let mut work = own.clone()
             let projected = own.any(fn(t): pool.has_assoc(*t))
             while true:
@@ -249,7 +250,7 @@ impl Contained:
                 work.push((i, *t))
         let mut holds: List[List[usize]] = [for _ in members => []]
         let mut waiting: Map[(usize, usize), List[(usize, u32)]] = {}
-        let mut seen: Set[(usize, u32)] = Set::new()
+        let mut seen: Seen[(usize, u32)] = Seen::new()
         let mut next: List[u32] = []
         while true:
             let .Some((i, t)) = work.pop() else:

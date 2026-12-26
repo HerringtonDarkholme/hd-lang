@@ -1,6 +1,5 @@
 ## The least type that two types of one shape convert to by weakening
-## permissions, for the values of one join (`types.lct.conversions`): a port
-## of `lct_meet` in `crates/hd_check/src/join.rs`.
+## permissions, for the values of one join (`types.lct.conversions`).
 ##
 ## A writable reference reads as the read-only one of its kind
 ## (`ref.convert.weaken`), at the top and in a tuple's elements

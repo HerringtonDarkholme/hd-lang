@@ -1,6 +1,5 @@
-## Copy-update literals, `S { ...base, x: 1 }`
-## (`crates/hd_check/src/update.rs`): a new value with the fields of `base`
-## that the literal does not name.
+## Copy-update literals, `S { ...base, x: 1 }`: a new value with the fields of
+## `base` that the literal does not name.
 ##
 ## The kept fields are read when the spread is evaluated: here, where a later
 ## field's expression may change the source, else by the `COPY_STRUCT` that
@@ -29,9 +28,9 @@ pub fn update_source(
 ) -> Result[u32, Declined]:
     let (def, target, types) = of
     at := inits[0]
-    let (source, found) = ck.expr(ck.parts(at)[0], .Some(target))?
+    let (source, found) = ck.expr(ck.part(at, 0), .Some(target))?
     # `expr.update.exact-type`
-    ck.expect_at(found, target, ck.parts(at)[0])?
+    ck.expect_at(found, target, ck.part(at, 0))?
     let runs = false
     let mut named: Set[u32] = Set::new()
     for a in inits.slice(1, inits.len()):
@@ -113,5 +112,5 @@ tests:
             assert_equal(verdict(head + text), want, reason=name)
         check("E.B", "taken")
         check(".B", "taken")
-        check("G.B", "pattern of another type")
+        check("G.B", "type-mismatch")
         check("B", "bare-variant-pattern")

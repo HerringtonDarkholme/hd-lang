@@ -1,0 +1,78 @@
+## The wire form of implementations: the rows of an impl table and the
+## member steps of a tuple template, as `hd_types::impl_wire` writes them for
+## the solver of another stage. An id is a row of the message's tables.
+use pkg.types.impls.{ImplOrigin, ImplRow, MemberOn, MemberStep, PlanStep}
+use pkg.types.intern.NONE
+use pkg.types.wire.{Reader, Tables}
+
+fn def_at(r: &mut Reader, t: &Tables) -> u32:
+    t.def(r.u32()).unwrap_or(NONE)
+
+fn read_step(r: &mut Reader, t: &Tables) -> PlanStep?:
+    tag := r.u8()
+    param := r.u8()
+    d := def_at(r, t)
+    args := t.list(r.u32())?
+    if tag == 0:
+        return .Some(.Bound(param, d, args))
+    if tag == 1:
+        assoc := def_at(r, t)
+        return .Some(.Bind(param, d, args, assoc, r.u8()))
+    if tag == 2: .Some(.Call(param, args, d)) else: .None
+
+## Where a row comes from.
+pub fn read_origin(r: &mut Reader, t: &Tables) -> ImplOrigin?:
+    match r.u8():
+        0 => .Some(.Written)
+        1 => .Some(.Derived(def_at(r, t)))
+        2 => .Some(.Delegated(u16(r.u32())))
+        3 => .Some(.Error)
+        4 => .Some(.NumericFamily)
+        5 => .Some(.TupleTemplate)
+        6 => .Some(.UnionTemplate)
+        _ => .None
+
+## One row. Its rank is 0: the writer has the rows in their order.
+pub fn read_row(r: &mut Reader, t: &Tables) -> ImplRow?:
+    trait_ := def_at(r, t)
+    def := def_at(r, t)
+    n_params := r.u8()
+    head_self := t.ty(r.u32())?
+    head_args := t.list(r.u32())?
+    head_outlives := r.u8() != 0
+    self_head_params := r.u8() != 0
+    let mut plan: List[PlanStep] = []
+    for _ in 0..r.count():
+        plan.push(read_step(r, t)?)
+    let mut assoc: List[(u32, u32)] = []
+    for _ in 0..r.count():
+        d := def_at(r, t)
+        assoc.push((d, t.ty(r.u32())?))
+    .Some(
+        ImplRow {
+            trait_,
+            def,
+            n_params,
+            head_self,
+            head_args,
+            head_outlives,
+            self_head_params,
+            plan,
+            assoc,
+            origin: read_origin(r, t)?,
+            rank: 0,
+        },
+    )
+
+## A template's member steps, or `.None` in it for one with no plan.
+pub fn read_plan(r: &mut Reader, t: &Tables) -> (List[MemberStep]?)?:
+    known := r.u8() != 0
+    let mut steps: List[MemberStep] = []
+    for _ in 0..r.count():
+        on := match r.u8():
+            0 => MemberOn.Elements
+            1 => MemberOn.RestItem
+            _ => MemberOn.RestList
+        trait_ := def_at(r, t)
+        steps.push(MemberStep { on, trait_, args: t.list(r.u32())? })
+    .Some(if known: .Some(steps) else: .None)

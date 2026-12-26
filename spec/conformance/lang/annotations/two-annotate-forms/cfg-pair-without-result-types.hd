@@ -1,0 +1,12 @@
+# test: a configured pair may leave out the result type that both bodies give
+# Spec 14 Build-Profile Bodies: annot.cfg.signature.
+@cfg(.Debug)
+fn selected(value: i32):
+    value + 1
+
+@cfg(.Release)
+fn selected(value: i32):
+    value + 2
+
+fn use_selected() -> i32:
+    selected(1)

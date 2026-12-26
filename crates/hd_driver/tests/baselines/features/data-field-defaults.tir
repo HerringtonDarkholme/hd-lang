@@ -7,8 +7,18 @@
 # no count; `shorthand` moves both parameters.
 struct Config:
     retries: i32 = 3
+> app/main/Config.retries
+>   %0 = Block 3:i32 : i32
     label: string = "default"
+> app/main/Config.label
+>   %0 = Block "default" : string
     tags: List[string] = []
+> app/main/Config.tags
+>   local $0 $ref: List[string] [assigned]
+>   %0 = Call std/iter/FromListLiteral.literal_with_capacity for List[string] [string] via Impl (0:usize) : List[string]
+>   %1 = Store [$0] %0 : ()
+>   %2 = Read move [$0] : List[string]
+>   %3 = Block %2 : List[string]
     name: string
 
 fn make(name: string) -> Config:

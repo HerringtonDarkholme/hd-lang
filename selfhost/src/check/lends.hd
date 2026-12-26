@@ -1,12 +1,5 @@
 ## What the calls of a body lend: the run-time loans of the references they
-## take, and whether two uses of one place may conflict. A port of the part
-## of `dep_results/constraints.rs` that a body needs whose references are
-## parameters or live only until the call that takes them; the regions of
-## such a body are its values, so there is nothing to solve.
-##
-## [`conflicts`] is coarser than Rust's `call_conflicts`: it compares the
-## local or top-level binding two places start from, never their fields, so
-## a body it refuses may be a correct one, which the Rust checker takes.
+## take, and whether two uses of one place may conflict.
 ##
 ## Cost: a constant number of passes over the instructions, the calls'
 ## arguments and the places' steps.
@@ -35,10 +28,9 @@ use pkg.tir.topo.{PlaceView, Root, view}
 use pkg.types.intern.NONE
 use pkg.types.pool.{Pool, STRING}
 
-## A reference that a call takes for a parameter of type `&T` or `&mut T`
-## (`Ck::lent_args`): the argument, the call, whether the parameter is
-## `&mut`, and whether it is the receiver, whose loan is shared until the
-## call starts.
+## A reference that a call takes for a parameter of type `&T` or `&mut T`: the
+## argument, the call, whether the parameter is `&mut`, and whether it is the
+## receiver, whose loan is shared until the call starts.
 pub struct Lent:
     pub arg: u32
     pub call: u32
@@ -128,7 +120,7 @@ impl Watched:
         along.is_some()
 
 # The values of the instructions `start..=end` whose every use makes a shared
-# reference of them (`Ck::only_weakened`).
+# reference of them.
 fn weakened(b: &Body, pool: &Pool, start: u32, end: u32) -> Set[u32]:
     let mut only: Map[u32, bool] = {}
     let mut scratch: List[Operand] = []

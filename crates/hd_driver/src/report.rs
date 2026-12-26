@@ -123,6 +123,10 @@ pub struct Counters {
     pub units_emitted: Vec<String>,
     /// How many units a dev link took from the store (#2423).
     pub units_reused: usize,
+    /// How many bodies went to the stage for collection to read (#3384): in
+    /// a dev rebuild, those of the instances an edit changed and those the
+    /// compiler writes.
+    pub collected_bodies: usize,
     /// How many nodes the ownership walks probed the store for an owned
     /// form (#2106): none in release, which keys each component's owned
     /// form instead (#2826).
@@ -137,8 +141,9 @@ pub struct Counters {
     /// (`pkg.tir.owned.verify`): one per body the ownership
     /// passes ran on, in a build that verifies them; none in any other.
     pub elaborated_verified: usize,
-    /// Ownership-pass runs with no separate Owned cache entry: supplied
-    /// glue and exclusive copies. A verifying build verifies these too.
+    /// Ownership-pass runs with no Owned cache entry: in a release build,
+    /// the bodies the compiler writes and exclusive copies; in any, those
+    /// collection owns in its own job. A verifying build verifies these too.
     pub uncached_owned: usize,
     /// How many owned bodies taken from the store were verified: each, in
     /// a build that verifies the ownership passes or one a test armed to
@@ -164,8 +169,6 @@ pub struct Counters {
     /// the solver's tables and the method index read whole: the ones the
     /// run named.
     pub iface_other_records: usize,
-    /// Impl head pairs the coherence check unified (§4.12.3).
-    pub overlap_pairs: usize,
     pub emitted: usize,
     pub stage_ns: BTreeMap<&'static str, u64>,
     pub deep_hashes: BTreeMap<String, Hash128>,

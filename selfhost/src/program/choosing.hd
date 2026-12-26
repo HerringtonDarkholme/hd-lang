@@ -1,0 +1,375 @@
+## Which implementation a trait call of the program runs, and what a type
+## with hidden results and projections stands for: the solver
+## (`pkg.types.solver`) over the whole program, as `hd_driver`'s `Env` ran
+## it for each question of a body.
+##
+## The stage reads the implementations of a unit when a goal first names one
+## of the unit's modules, and those that no goal's trait or type leads to at
+## the start. A solve holds the pool, so it asks nothing: what it lacks is
+## noted, given to it, and the goal solved again. Precedent: the check of
+## one module reads its closure so (`pkg.check.bounds`), and rustc decodes a
+## crate's impls by the trait asked about.
+##
+## Cost: each unit's rows and each declaration are read once in the
+## instance's life. A goal is solved again at most once for each unit,
+## declaration and template it is the first to name.
+use std.collections.Set
+use std.mem.replace
+use std.ops.FnMut
+use pkg.program.build.Build
+use pkg.program.facts.ItemFacts
+use pkg.types.answer.{Evidence, proofs}
+use pkg.types.canon.TraitRef
+use pkg.types.impl_rows.{read_plan, read_row}
+use pkg.types.impls.{
+    ImplRef,
+    ImplView,
+    MemberStep,
+    OWN_TABLE,
+    UnitImpls,
+    impl_table,
+    owner_map,
+    universe_impls,
+    unseen,
+}
+use pkg.types.intern.{HIDDEN, NONE}
+use pkg.types.pool.{POISON, Pool}
+use pkg.types.projection.{Norm, impl_args, normalize, reads, self_fixed_args}
+use pkg.types.sealed.{CopyDecl, Declarations, SealedTraits, TypeDecl}
+use pkg.types.solver.{Solver, global_memo, solver}
+
+# How a unit's row is found beside its trait and type: through an argument
+# of its trait, or by no name of a goal.
+let BY_ARGUMENT: u8 = 1
+let UNOWNED: u8 = 2
+
+# What the goal being solved named that the stage had not read.
+struct Lacked:
+    # A definition of each such module, the declarations, and the templates.
+    modules: List[u32] = []
+    items: List[u32] = []
+    plans: List[u32] = []
+
+# The declarations of the program, as the build has them.
+struct Declared:
+    build: Build
+    lacked: *mut Lacked
+
+impl Declared:
+    fn item(&self, def: u32) -> *ItemFacts?:
+        if def == NONE:
+            return .None
+        found := self.build.held(def)
+        if found.is_none():
+            self.lacked.items.push(def)
+        found
+
+    # Whether `trait_` or a trait above it is `wanted`. Cost: each once.
+    fn extends(&self, pool: &Pool, trait_: u32, wanted: u32) -> bool:
+        let mut seen: Set[u32] = Set::new()
+        let mut work = [trait_]
+        while true:
+            let .Some(d) = work.pop() else:
+                break
+            if d == wanted:
+                return true
+            if !seen.insert(d):
+                continue
+            for s in self.supertraits(d):
+                match pool.trait_value(s):
+                    .Some((above, _)) => work.push(above)
+                    .None => pass
+        false
+
+impl Declarations for Declared:
+    fn sealed(&self) -> SealedTraits:
+        self.build.known.sealed
+
+    fn type_decl(&self, def: u32) -> TypeDecl:
+        let .Some(item) = self.item(def) else:
+            return .Builtin
+        match &item.data:
+            .Struct(_) => .Struct
+            .Enum(_, _) => .Enum
+            .Newtype(base) => .Newtype(base)
+            _ => .Builtin
+
+    fn supertraits(&self, trait_: u32) -> List[u32]:
+        match self.item(trait_):
+            .Some(item) => item.supertraits.clone()
+            .None => []
+
+    fn has_unavailable_member(&self, trait_: u32) -> bool:
+        self.item(trait_).is_some_and(fn(i): i.no_value())
+
+    # The check proved each reference to a trait value that a goal names.
+    fn has_unavailable_reference_member(&self, _pool: &Pool, _trait: u32, _mutable: bool) -> bool:
+        false
+
+    fn is_local(&self, def: u32) -> bool:
+        paths := self.build.paths
+        let at = def
+        while at != NONE:
+            if paths.kind(at) == HIDDEN && paths.segment(at).starts_with("local#"):
+                return true
+            at = paths.parent(at)
+        false
+
+    fn is_const_slot(&self, def: u32, index: usize) -> bool:
+        self.item(def).is_some_and(fn(i): i.consts.get(index).unwrap_or(false))
+
+    fn copy_decl(&self, _pool: &Pool, def: u32) -> CopyDecl:
+        match self.item(def):
+            .Some(item) => item.copy_decl()
+            .None => .Copies
+
+    fn excludes_auto_clone(&self, def: u32) -> bool:
+        self.item(def).is_some_and(fn(i): i.not_clone())
+
+    fn trait_requires_copy(&self, pool: &Pool, trait_: u32) -> bool:
+        self.extends(pool, trait_, self.build.known.copy_trait)
+
+## What selection found for a closed goal.
+@derive(Clone)
+pub enum Selected:
+    ## An implementation, and the list of its arguments.
+    Impl(def: u32, args: u32)
+    ## One the compiler supplies, by its place in `BUILTINS`.
+    Builtin(number: u32)
+
+pub struct Choosing:
+    build: Build
+    view: *mut ImplView
+    solver: *mut Solver
+    lacked: *mut Lacked
+    # The modules whose unit is read, by path node, and where each read
+    # implementation's row is.
+    modules: *mut Set[u32]
+    rows: *mut Map[u32, ImplRef]
+    plans: *mut Map[u32, List[MemberStep]?]
+    # Whether the rows that no goal names are read.
+    started: bool = false
+
+pub fn choosing(build: &Build) -> Choosing:
+    lacked := box(Lacked {})
+    let modules: *mut Set[u32] = box(Set::new())
+    let plans: *mut Map[u32, List[MemberStep]?] = box({})
+    paths := build.paths
+    held := build.clone()
+    view := box(
+        ImplView {
+            module_of: fn(d: u32) -> u32:
+                module := paths.def_module(d)
+                if !modules.contains(&module):
+                    lacked.modules.push(d)
+                module
+            , owners: owner_map(),
+            own: .None,
+            units: {},
+            # The one universe is the whole program's.
+            universe: 0,
+            extra: universe_impls(),
+            arity: fn(d: u32) -> usize:
+                match held.held(d):
+                    .Some(item) => item.generics
+                    .None =>
+                        lacked.items.push(d)
+                        0
+            , hidden: box(unseen()),
+            plans: fn(d: u32) -> List[MemberStep]?:
+                match plans.get(&d):
+                    .Some(steps) => steps.clone()
+                    .None =>
+                        lacked.plans.push(d)
+                        .None
+        }
+    )
+    declared := box(Declared { build: build.clone(), lacked })
+    Choosing {
+        build: build.clone(),
+        view,
+        solver: box(solver(view, declared, box(global_memo()), box(proofs()))),
+        lacked,
+        modules,
+        rows: box({}),
+        plans,
+    }
+
+impl Choosing:
+    # What `find` finds once all that it names is read.
+    fn settled[T, F < FnMut(&mut Pool) -> T](&mut self, mut find: F) -> T:
+        if !self.started:
+            self.started = true
+            self.read_impls(&[])
+        let mut pool = self.build.pool
+        let mut found = find(&mut *pool)
+        while self.supply():
+            # An answer that lacked something is no answer.
+            self.solver.global.forget()
+            self.solver.end_body()
+            found = find(&mut *pool)
+        found
+
+    # Reads what the last goal lacked; whether it lacked something.
+    fn supply(&mut self) -> bool:
+        lacked := replace(&mut *self.lacked, Lacked {})
+        if lacked.modules.is_empty() && lacked.items.is_empty() && lacked.plans.is_empty():
+            return false
+        self.build.declare(&lacked.items)
+        self.read_impls(&lacked.modules)
+        self.read_plans(lacked.plans)
+        !self.build.declines()
+
+    # Takes the implementations of the units that declare `defs`; or, for
+    # none, the program's test implementations and each unit with a row that
+    # no goal leads to. The answer has a count of units: each its number,
+    # the path of each of its modules, and its rows, a byte before each.
+    fn read_impls(&mut self, defs: &List[u32]) -> void:
+        build := &self.build
+        let mut tables = build.tables()
+        let mut words: List[u32] = []
+        for d in defs:
+            if self.modules.insert(build.paths.def_module(*d)):
+                words.push(tables.def(&*build.paths, *d))
+        if words.is_empty() && !defs.is_empty():
+            return
+        let (mut r, _) = build.ask("impls", &tables, &words)
+        let .Some(t) = build.read(&mut r) else:
+            build.decline("implementations the driver does not know")
+            return
+        for _ in 0..r.count():
+            unit := r.u32()
+            for _ in 0..r.count():
+                module := t.def(r.u32()).unwrap_or(NONE)
+                _ := self.modules.insert(module)
+                self.view.owners.insert(module, unit)
+            let mut table = impl_table()
+            let mut arg_impls: List[u32] = []
+            let mut unowned: List[u32] = []
+            for row in 0..r.u32():
+                how := r.u8()
+                let .Some(read) = read_row(&mut r, &t) else:
+                    build.decline("implementations the driver does not know")
+                    return
+                if how == BY_ARGUMENT:
+                    arg_impls.push(row)
+                else if how == UNOWNED:
+                    unowned.push(row)
+                self.rows[read.def] = ImplRef { module: unit, row }
+                table.push(&*build.pool, read)
+            table.index()
+            if unit == OWN_TABLE:
+                self.view.own = .Some(box(table))
+                continue
+            impls := UnitImpls { table: box(table), arg_impls, unowned }
+            self.view.extra.add(unit, &impls)
+            self.view.units[unit] = impls
+        if !r.ok():
+            build.decline("implementations the driver does not know")
+
+    fn read_plans(&mut self, templates: List[u32]) -> void:
+        let mut wanted = templates
+        wanted.sort()
+        wanted.dedup()
+        if wanted.is_empty():
+            return
+        build := &self.build
+        let mut tables = build.tables()
+        words := [for d in &wanted => tables.def(&*build.paths, *d)]
+        let (mut r, _) = build.ask("plans", &tables, &words)
+        let .Some(t) = build.read(&mut r) else:
+            build.decline("a template the driver does not know")
+            return
+        for d in &wanted:
+            match read_plan(&mut r, &t):
+                .Some(steps) => self.plans[*d] = steps
+                .None => pass
+        if !r.ok():
+            build.decline("a template the driver does not know")
+
+    ## What gives the closed `self_ty` the trait `trait_` at the list `args`.
+    pub fn select(&mut self, trait_: u32, self_ty: u32, args: u32) -> Selected?:
+        let mut solver = self.solver
+        by := self.settled(fn(pool): solver.select(pool, TraitRef { trait_, self_ty, args }))
+        match by?:
+            .Impl(row, own) =>
+                table := self.view.table(row.module)?
+                .Some(.Impl(table.def[usize(row.row)], own))
+            .Builtin(b) => .Some(.Builtin(b.number()))
+            _ => .None
+
+    ## The arguments of implementation `impl_`, which the checker chose, at
+    ## `self_ty` and the arguments of its trait.
+    pub fn arguments(&mut self, impl_: u32, self_ty: u32, args: &List[u32]) -> List[u32]?:
+        if !self.rows.contains_key(&impl_):
+            self.read_impls(&[impl_])
+        at := self.rows.get(&impl_).copied()?
+        view := self.view
+        table := view.table(at.module)?
+        self.settled(fn(pool): impl_args(pool, &*view, table, usize(at.row), self_ty, args))
+
+    ## The trait arguments that the implementations of `trait_` for `self_ty`
+    ## fix from the type alone.
+    pub fn fixed(&mut self, trait_: u32, self_ty: u32) -> u32?:
+        view := self.view
+        self.settled(fn(pool): self_fixed_args(pool, &*view, trait_, self_ty))
+
+    ## `t` with each projection replaced by what it stands for, or `POISON`
+    ## for a chain past the limit, which the checker refuses.
+    pub fn normal(&mut self, t: u32) -> u32:
+        view := self.view
+        match self.settled(fn(pool): normalize(pool, &*view, t, &mut reads())):
+            .Done(n) => n
+            .TooDeep(_) => POISON
+
+tests:
+    use pkg.program.test_items.{Decl, Impl, Items, build_over, items}
+    use pkg.types.pool.{EMPTY_LIST, I32, STRING}
+
+    # A trait, and `n` types of modules of their own that implement it.
+    fn implementors(program: &mut Items, n: usize) -> (u32, List[u32]):
+        trait_ := program.declare("T", Decl {})
+        let mut types: List[u32] = []
+        for k in 0..n:
+            t := program.declare_in("m$k", "S", Decl {})
+            made := program.declare_in("m$k", "impl", Decl {})
+            self_ty := program.adt(t)
+            program.implement(Impl { def: made, trait_, self_ty })
+            types.push(self_ty)
+        (trait_, types)
+
+    it("reads the implementations of a unit once, when a goal first names it"):
+        let mut asked: List[usize] = []
+        for n in [4usize, 16]:
+            let mut program = items()
+            build := build_over(program)
+            let (trait_, types) = implementors(program, n)
+            for _ in 0..2:
+                for t in &types:
+                    let .Some(.Impl(def, args)) = build.selected(trait_, *t, EMPTY_LIST) else:
+                        panic("no implementation")
+                    assert_equal(
+                        build.paths.def_module(def),
+                        build.paths.def_module(of(&build, *t)),
+                    )
+                    assert_equal(args, EMPTY_LIST)
+            # One at the start, and one for each type's module.
+            assert_equal(program.kinds.get(&"impls").copied(), .Some(n + 1))
+            assert_equal(build.take_declined(), "")
+            asked.push(program.asked)
+        # The declarations are asked for with each new goal, so a goal costs
+        # the same whatever the program's size.
+        assert(asked[1] <= 4 * asked[0], reason=debug(asked))
+
+    it("finds none for a type that nothing implements"):
+        let mut program = items()
+        build := build_over(program)
+        let (trait_, _) = implementors(program, 2)
+        assert(build.selected(trait_, u32(STRING), EMPTY_LIST).is_none())
+        assert(build.selected(trait_, u32(I32), EMPTY_LIST).is_none())
+        assert_equal(build.take_declined(), "")
+
+    fn of(build: &Build, t: u32) -> u32:
+        match build.pool.get(t):
+            .Adt(.Declared(def), _) => def
+            _ => NONE

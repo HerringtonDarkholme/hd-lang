@@ -20,7 +20,7 @@ use pkg.emit.signed.DynCall
 use pkg.emit.rt.frame.{ABANDONED, CANCELLED, F_CANCEL, UNWINDING, abandon_by, flags}
 use pkg.emit.susp
 use pkg.emit.susp.Driven
-use pkg.emit.sym.{Elem, Helper, HostCounts}
+use pkg.emit.sym.{Elem, Helper, HostCounts, with_parts}
 use pkg.emit.value.{From, HEADER, variant_from}
 use pkg.tir.body.{BARE_LOCAL, Body, READ_MOVE}
 use pkg.tir.driven
@@ -322,7 +322,7 @@ pub fn task(em: &mut Em, i: u32, key: &string, args: &List[u32]) -> Result[bool,
         em.comp(args[0], 0)?
         em.code.helper(if key == "task_wait_frame": .WaitCold else: .CleanupCold)
     else if key == "task_pending_frame":
-        em.code.helper(.PendingCold((*em.classes_of(inner(em, em.ty_of(i))?)?).clone()))
+        em.code.helper(with_parts(.PendingCold((*em.classes_of(inner(em, em.ty_of(i))?)?).clone())))
     else if key == "task_wait_cell":
         em.code.helper(.WaitCell)
     else if key == "task_idle_hook" || key == "task_wait_signal":
@@ -347,11 +347,11 @@ pub fn task(em: &mut Em, i: u32, key: &string, args: &List[u32]) -> Result[bool,
         results := em.classes_of(t)?
         way := counted(em, t)?
         tasks(em, args)?
-        em.code.helper(.Race(0, (*results).clone(), way))
+        em.code.helper(with_parts(.Race(0, (*results).clone(), way)))
     else if key == "task_all_frame":
         elem := element(em, inner(em, inner(em, em.ty_of(args[1]))?)?)?
         tasks(em, args)?
-        em.code.helper(.All(0, elem))
+        em.code.helper(with_parts(.All(0, elem)))
     else if key == "task_abandon":
         abandon(em, args[0])?
         return .Ok(true)
@@ -365,23 +365,25 @@ fn thread_watch(em: &Em) -> Helper:
     ptr := em.code.ptr()
     let wide: u8 = if em.link.cx.wasm64: 8 else: 4
     let seen = u32(wide)
-    .HostCold(
-        "hd:rt",
-        "thread_watch",
-        [.Scalar(ptr), .Scalar(I32)],
-        Elem {
-            size: seen + 4,
-            leaves: [
-                Leaf { offset: 0, val: ptr, bytes: wide, signed: false },
-                Leaf { offset: seen, val: I32, bytes: 4, signed: false },
-            ],
-            counted: .None,
-            parts: [],
-            cyclic: false,
-            leaf: false,
-        },
-        box(HostCounts { borrowed: [], owned: [] }),
-        .Void,
+    with_parts(
+        .HostCold(
+            "hd:rt",
+            "thread_watch",
+            [.Scalar(ptr), .Scalar(I32)],
+            Elem {
+                size: seen + 4,
+                leaves: [
+                    Leaf { offset: 0, val: ptr, bytes: wide, signed: false },
+                    Leaf { offset: seen, val: I32, bytes: 4, signed: false },
+                ],
+                counted: .None,
+                parts: [],
+                cyclic: false,
+                leaf: false,
+            },
+            box(HostCounts { borrowed: [], owned: [] }),
+            .Void,
+        ),
     )
 
 ## `Suspend[T].abandon`: the task's own cancel with the depth of

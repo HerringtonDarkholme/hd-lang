@@ -1,0 +1,58 @@
+# test: requirements / provider access / a provider that a branch, a match arm or a loop chooses is used after it
+# Spec lang/11-requirements-and-suspension.md: req.use.value.local.
+# expect-stdout: a a b 6 a
+
+trait Name:
+    fn name(&self) -> string
+
+trait Count:
+    fn next(&mut self) -> i32
+
+struct Named:
+    text: string
+
+struct Counter:
+    n: i32
+
+impl Name for Named:
+    fn name(&self) -> string:
+        self.text
+
+impl Count for Counter:
+    fn next(&mut self) -> i32:
+        self.n += 1
+        self.n
+
+fn branch(b: bool, other: &dyn Name) -> string $ Name:
+    (if b: $.use(Name) else: other).name()
+
+fn arm(b: bool) -> string $ Name:
+    let found = match b:
+        true => $.use(Name)
+        false => $.use(Name)
+    found.name()
+
+fn last(other: &dyn Name) -> string $ Name:
+    let mut found = $.use(Name)
+    for i in 0..3:
+        found = if i == 1: $.use(Name) else: other
+    found.name()
+
+fn count(b: bool) -> i32 $ Count:
+    _ := (if b: $.use(Count) else: $.use(Count)).next()
+    (if b: $.use(Count) else: $.use(Count)).next()
+
+pub fn main() -> void $ Console:
+    other := Named { text: "b" }
+    a := $.with(Name=box(Named { text: "a" })):
+        branch(true, &other)
+    b := $.with(Name=box(Named { text: "a" })):
+        arm(false)
+    c := $.with(Name=box(Named { text: "a" })):
+        last(&other)
+    n := $.with(Count=box(Counter { n: 4 })):
+        count(true)
+    d := $.with(Name=box(Named { text: "a" })):
+        let chosen: &dyn Name = if n > 1: $.use(Name) else: &other
+        chosen.name()
+    println("$a $b $c $n $d")

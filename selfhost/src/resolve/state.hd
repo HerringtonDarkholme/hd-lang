@@ -34,6 +34,7 @@ use pkg.resolve.variance.Variances
 use pkg.resolve.world.{Iface, Implemented, Store, templates_by_trait}
 use pkg.structure.selfref.{Mutual, mutual}
 use pkg.syntax.kind.{BINDING_EXPR, BINDING_PATTERN, EXPR_STMT}
+use pkg.types.few.Few
 use pkg.types.impls.{HeadKey, MemberStep}
 use pkg.types.intern.NONE
 use pkg.types.pool.{POISON as POISONED, PRIM_NAMES, is_local}
@@ -91,6 +92,9 @@ pub trait MemberPlans:
     ## The steps of `template`, or `.None` when they cannot be told.
     fn steps(&mut self, template: u32) -> List[MemberStep]?
 
+# The slots of `Unit.near_def`, a power of two.
+let NEAR: usize = 1024
+
 ## One unit's lookups and the facts its headers record.
 pub struct Unit:
     pub names: *mut Names
@@ -99,8 +103,6 @@ pub struct Unit:
     ## The member steps of the templates that a goal's proof goes through, for
     ## the check of the unit.
     pub plans: (*mut dyn MemberPlans)? = .None
-    ## The width of `usize` in bits (`types.usize.behavior`).
-    pub ptr_bits: u32 = 32
     ## The head kind of each of the unit's own declarations.
     pub kinds: Map[u32, u8] = {}
     pub seeds: Map[u32, *Item] = {}
@@ -173,6 +175,10 @@ pub struct Unit:
     pub built: bool = false
     # From then on, what [`Unit.item`] said of each item.
     items: Map[u32, (*Item)?] = {}
+    # The last item that each slot answered, by the low bits of its id: a body
+    # asks for the same few items again and again.
+    near_def: List[u32] = []
+    near_item: List[(*Item)?] = []
     # The unit that holds each module, by the module's node.
     units: Map[u32, string?] = {}
     # What [`Unit.iface_unit`] said of each module.
@@ -353,9 +359,24 @@ impl Unit:
 
     ## The item `d` of a seed or of another unit's interface.
     pub fn item(&mut self, d: u32) -> (*Item)?:
+        near := usize(d) % NEAR
+        if self.near_def.len() > near && self.near_def[near] == d:
+            return self.near_item[near]
+        self.item_far(d)
+
+    # [`Unit.item`] of one that is not among the last asked for. It stands
+    # apart because its closures would give each call of the other two boxes.
+    fn item_far(&mut self, d: u32) -> (*Item)?:
+        near := usize(d) % NEAR
         if self.built:
+            if self.near_def.is_empty():
+                self.near_def = List::filled(NEAR, NONE)
+                self.near_item = List::filled(NEAR, .None)
             match self.items.get(&d).copied():
-                .Some(known) => return known
+                .Some(known) =>
+                    self.near_def[near] = d
+                    self.near_item[near] = known
+                    return known
                 .None => pass
         let found = self.own.get(&d).copied().or_else(fn(): self.seeds.get(&d).copied())
         if found.is_none():
@@ -365,7 +386,14 @@ impl Unit:
                 .None => .None
         if self.built:
             self.items[d] = found
+            self.near_def[near] = d
+            self.near_item[near] = found
         found
+
+    ## Forgets what [`Unit.item`] said of `d`, which has an item only now.
+    pub fn forget(&mut self, d: u32) -> void:
+        _ := self.items.remove(&d)
+        self.near_def = []
 
     ## Whether a lifecycle line marks `d`, an item or a module's path, or its
     ## member `member`, by its names below `d` (`Lookup::marks_of`). Cost: the
@@ -424,7 +452,9 @@ impl Unit:
 
     ## The implementations without a trait of the types `head`: this unit's,
     ## those of the unit that declares a nominal type, and for a type of the
-    ## language those of the std module that holds them (`inherent_home`).
+    ## language those of the std module that holds them (`inherent_home`). A
+    ## REPL input's session is one module, so any part of it may hold one of a
+    ## nominal type.
     ## Cost: the first ask of a unit reads its implementations once.
     pub fn inherent_of(&mut self, head: HeadKey) -> List[*Item]:
         if self.own_inherent.is_none():
@@ -444,6 +474,10 @@ impl Unit:
         match home:
             .Some(unit) if !units.contains(&unit) => units.push(unit)
             _ => pass
+        if declared.is_some():
+            for unit in self.session_units():
+                if !units.contains(&unit):
+                    units.push(unit)
         for unit in &units:
             match self.store.units.get_mut(unit):
                 .Some(i) =>
@@ -454,6 +488,23 @@ impl Unit:
                         ) => it],
                     )
                 .None => pass
+        out
+
+    # The other units of the session of a REPL input that can be read; empty
+    # for any other unit.
+    fn session_units(&mut self) -> List[string]:
+        let mut out: List[string] = []
+        if self.r.sessions.is_empty():
+            return out
+        let mut nodes: List[u32] = []
+        for (_, list) in &self.r.sessions:
+            nodes.extend(list.clone())
+        for node in nodes:
+            match self.unit_of(node):
+                .Some(unit) if unit != self.r.unit && !out.contains(&unit) =>
+                    if self.store.open(&mut self.r.world, unit):
+                        out.push(unit)
+                _ => pass
         out
 
     ## The derivations of the unit's own module `module`, its node, in the
@@ -1033,7 +1084,7 @@ pub struct Lower:
     pub infers: bool = false
     ## In a body, the values in scope by name, the innermost block last. None
     ## is a const argument (`types.generic.const.nonconstant`).
-    pub values: List[Map[u32, u32]] = []
+    pub values: List[Few[u32, u32]] = []
     ## The declared type of the const parameter a const argument named.
     pub const_declared: u8? = .None
     ## While a field's type is lowered.
@@ -1185,7 +1236,7 @@ impl ConstScope for Lower:
                     self.const_declared = prim
                     return .Param(owner, index)
                 _ => pass
-            if self.values.iter().any(fn(names): names.contains_key(&sym)):
+            if self.values.iter().any(fn(names): names.contains(&sym)):
                 return .Runtime
         for p in &PRIM_NAMES:
             if *p == name:

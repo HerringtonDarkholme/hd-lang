@@ -488,8 +488,8 @@ fn both_engines_collapse_an_endless_recursion() {
         "fn forever(n: i32) -> i32:\n    forever(n + 1) + 1\n\n\
          fn ping(n: i32) -> i32:\n    pong(n + 1) + 1\n\n\
          fn pong(n: i32) -> i32:\n    ping(n + 1) + 1\n\n\
-         tests:\n    it(\"never stops\"):\n        forever(+0)\n\n    \
-         it(\"plays ping pong\"):\n        ping(+0)\n",
+         tests:\n    it(\"never stops\"):\n        _ := forever(+0)\n\n    \
+         it(\"plays ping pong\"):\n        _ := ping(+0)\n",
     );
     let report = |engine: &str| {
         let mut c = hd(&dir);

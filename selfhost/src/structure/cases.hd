@@ -224,14 +224,23 @@ type Meters(i32)
 
 # The unit of the module `app`, over `std.meta`, and its declarations.
 fn built() -> UnitOut:
+    out := unit_of(
+        &[
+            ("std.collections.list", "pub struct List[T]:\n    len: usize\n"),
+            ("std.core", ""),
+            ("std.meta", META),
+            ("app", APP),
+        ],
+    )
+    # A declaration that does not parse is no item.
+    assert_equal(out.modules[out.modules.len() - 1].len(), 5)
+    out
+
+## The unit of `modules`, a path and a text each, the last of them `app`.
+pub fn unit_of(modules: &List[(string, string)]) -> UnitOut:
     let mut mods: List[ModIn] = []
     let mut answers = Answers {}
-    for (path, text) in [
-        ("std.collections.list", "pub struct List[T]:\n    len: usize\n"),
-        ("std.core", ""),
-        ("std.meta", META),
-        ("app", APP),
-    ]:
+    for (path, text) in modules:
         src := box(Src::new(mods.len(), text.bytes().collect()))
         mods.push(
             ModIn {
@@ -245,8 +254,6 @@ fn built() -> UnitOut:
         answers.usable[path] = true
     let mut unit = UnitIn { path: "app", mods, answers }
     out := build_unit(&mut unit, new_store())
-    # A declaration that does not parse is no item.
-    assert_equal(out.modules[out.modules.len() - 1].len(), 5)
     assert_equal([for d in &out.diags.rows => d.message], [])
     assert_equal([for d in &out.use_diags.rows => d.message], [])
     out
@@ -295,7 +302,7 @@ fn texts(
     u := built()
     names := u.unit.names
     t := edit(make(names))
-    cx := context(names, fn(d: u32): u.unit.item(d), &t)
+    cx := context(names, fn(d: u32): u.unit.item(d), t.ty)
     method := names.child(names.known.structure, MEMBER, kind)
     let mut made: Generated = Generated {}
     match names.pool.adt(t.ty):
@@ -536,7 +543,7 @@ tests:
         elems := names.pool.list(&[u32(I32), u32(STRING)])
         ty := names.pool.product(elems, NONE)
         let mut t = tuple_target(&names.pool, ty).expect("a tuple")
-        cx := context(names, fn(d: u32): u.unit.item(d), &t)
+        cx := context(names, fn(d: u32): u.unit.item(d), t.ty)
         build := names.child(names.known.structure, MEMBER, "build")
         shown := fn(sequential: bool) -> string:
             body := counted_build(
@@ -579,7 +586,7 @@ tests:
         written := names.child(owner, MEMBER, "walk")
         assert_equal(generated_body(names, written), .None)
         t := user(names)
-        cx := context(names, fn(d: u32): u.unit.item(d), &t)
+        cx := context(names, fn(d: u32): u.unit.item(d), t.ty)
         st := names.known.structure
         shared := hidden_method(names, st, "tuple")
         walk := names.child(st, MEMBER, "walk")
@@ -595,7 +602,7 @@ tests:
         unit := built()
         names := unit.unit.names
         t := user(names)
-        cx := context(names, fn(d: u32): unit.unit.item(d), &t)
+        cx := context(names, fn(d: u32): unit.unit.item(d), t.ty)
         let mut asked: Set[u32] = Set::new()
         for (_, method) in &cx.trait_data(names.known.structure).methods:
             _ := asked.insert(method)
@@ -636,7 +643,7 @@ tests:
                     shape: .Enum,
                     members: [mem("a", 0, u32(I32))],
                 }]
-            cx := context(names, fn(d: u32): u.unit.item(d), &t)
+            cx := context(names, fn(d: u32): u.unit.item(d), t.ty)
             let mut asked: Set[u32] = Set::new()
             for name in ["walk", "describe", "build"]:
                 _ := asked.insert(names.child(names.known.structure, MEMBER, name))

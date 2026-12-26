@@ -1,0 +1,18 @@
+# test: a derivation covers a member only where its implementation applies
+# Spec 13 Generic Locality: ref.generic.static.impl.
+use std.ops.Default
+
+struct Kept[T]:
+    value: T
+
+impl[T < 'static] Default for Kept[T?]:
+    fn default() -> Kept[T?]:
+        Kept { value: .None }
+
+@derive(Default)
+struct Fixed:
+    kept: Kept[(&'static i32)?]
+
+@derive(Default) # diagnostic: member-not-derivable
+struct Lent['a]:
+    kept: Kept[(&'a i32)?]

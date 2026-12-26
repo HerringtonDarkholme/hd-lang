@@ -2,11 +2,9 @@
 //! Facts"): every decorator line but the ones the compiler reads itself.
 
 use hd_base::{DefId, NodeIdx, PathId, Span, Symbol, UnitId};
-use hd_syntax::{NodeRef, SyntaxKind};
 use hd_types::AdtId;
 
 use crate::iface::derived_target;
-use crate::view::Src;
 use crate::{Binding, BindingKind, Item, ItemData, Lookup, Mark, MarkKind, ModuleScope, Names};
 use hd_intern::PathKind;
 use hd_types::TyData;
@@ -23,150 +21,6 @@ pub struct WrittenUse {
     pub member: Vec<Symbol>,
     /// The written name.
     pub span: Span,
-}
-
-/// The decorators that are not facts: each is read by the compiler.
-const COMPILER_DECORATORS: &[&str] = &[
-    "derive",
-    "error",
-    "from",
-    "source",
-    "intrinsic",
-    "host",
-    "cfg",
-    "auto_closing",
-    "track_caller",
-    "must_use",
-    "literal_default",
-    "deprecated",
-    "experimental",
-];
-
-/// A decorator line's callee, without its call and type-argument wrappers.
-fn callee(d: NodeRef<'_>) -> Option<NodeRef<'_>> {
-    callee_of(d.children().next()?)
-}
-
-/// Expression `e` without its call and type-argument wrappers.
-#[must_use]
-pub fn callee_of(e: NodeRef<'_>) -> Option<NodeRef<'_>> {
-    let callee = match e.kind() {
-        SyntaxKind::CallExpr => e.children().next()?,
-        _ => e,
-    };
-    if callee.kind() == SyntaxKind::TypeArgsExpr {
-        callee.children().next()
-    } else {
-        Some(callee)
-    }
-}
-
-/// The name a decorator line writes, with its expression node.
-fn line<'t>(src: &Src<'t>, d: NodeRef<'t>) -> Option<(Option<String>, NodeRef<'t>)> {
-    let e = d.children().next()?;
-    let callee = callee(d)?;
-    let name = (callee.kind() == SyntaxKind::NameExpr)
-        .then(|| src.first_ident(callee))
-        .flatten()
-        .map(|t| src.text(t).to_owned());
-    Some((name, e))
-}
-
-/// The names a path expression writes, outermost first: `a`, `a.b` or
-/// `m.T.V`. A chain
-/// whose base is not a name (`make().helper`) names no path, so it has
-/// none: its last link alone would name an unrelated top-level `helper`.
-/// A loop down the chain, so a long `a.b.c...` takes no stack per link.
-#[must_use]
-pub fn name_path<'t>(src: &Src<'t>, n: NodeRef<'_>) -> Vec<&'t str> {
-    let mut at = n;
-    let mut out = Vec::new();
-    loop {
-        match at.kind() {
-            SyntaxKind::NameExpr => break,
-            SyntaxKind::FieldExpr | SyntaxKind::PathExpr => {
-                out.push(src.text(src.last(at)));
-                let Some(base) = at.children().next() else {
-                    return Vec::new();
-                };
-                at = base;
-            }
-            _ => return Vec::new(),
-        }
-    }
-    out.push(src.text(src.first(at)));
-    out.reverse();
-    out
-}
-
-/// The declaration the names `path` reach from `scope`: an item it binds,
-/// or an export of a module it binds, which `export` looks up. `None` when
-/// the path does not resolve; this emits no error.
-#[must_use]
-pub fn path_def(
-    names: &Names<'_>,
-    scope: &ModuleScope,
-    export: &dyn Fn(&str, Symbol) -> Option<DefId>,
-    path: &[&str],
-) -> Option<DefId> {
-    let (&first, rest) = path.split_first()?;
-    let binding = scope.lookup(names.syms.intern(first))?;
-    match (binding.kind, rest) {
-        (BindingKind::Item, []) => Some(DefId::from_raw(binding.value)),
-        (BindingKind::Module, [.., last]) => {
-            let base = scope.modules.get(binding.value as usize)?;
-            // A `use` of a module brings in that module alone, not its
-            // children. A root module's name is the exception.
-            let module = match &rest[..rest.len() - 1] {
-                [] => base.clone(),
-                _ if base.contains('.') => return None,
-                inner => format!("{base}.{}", inner.join(".")),
-            };
-            export(&module, names.syms.intern(last))
-        }
-        _ => None,
-    }
-}
-
-/// The expressions of the decorators before `node` that attach a value, in
-/// source order. `compiler` marks decorator nodes the compiler consumes.
-#[must_use]
-pub fn fact_lines<'t>(
-    src: &Src<'t>,
-    node: NodeRef<'t>,
-    mut compiler: impl FnMut(NodeRef<'t>) -> bool,
-) -> Vec<NodeRef<'t>> {
-    node.children()
-        .filter(|c| c.kind() == SyntaxKind::Decorator)
-        .filter(|d| !compiler(*d))
-        .filter_map(|d| line(src, d))
-        .filter(|(name, _)| {
-            name.as_ref()
-                .is_none_or(|n| !COMPILER_DECORATORS.contains(&n.as_str()))
-        })
-        .map(|(_, e)| e)
-        .collect()
-}
-
-/// Whether an expression of this form can never have a list type: a
-/// literal, string, tuple, map, data literal, closure, comparison or
-/// logical expression. A member line's right side of such a form is an
-/// `invalid-member-line` error (`annot.line.right.not-list`) found from
-/// syntax alone; any other form is typed.
-#[must_use]
-pub fn never_a_list(kind: SyntaxKind) -> bool {
-    matches!(
-        kind,
-        SyntaxKind::LiteralExpr
-            | SyntaxKind::StringExpr
-            | SyntaxKind::TupleExpr
-            | SyntaxKind::MapExpr
-            | SyntaxKind::DataExpr
-            | SyntaxKind::ClosureExpr
-            | SyntaxKind::ComparisonExpr
-            | SyntaxKind::LogicalAndExpr
-            | SyntaxKind::LogicalOrExpr
-    )
 }
 
 /// The narrow resolution read-only tooling asks of a checked module: what

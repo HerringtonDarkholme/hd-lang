@@ -1,6 +1,6 @@
 ## The ranked repairs of an error whose cause can be mended in more than one
-## way (`crates/hd_check/src/repair.rs`): each is a suggestion, in the order
-## of how likely it is what the program means, and none is applied by itself.
+## way: each is a suggestion, in the order of how likely it is what the program
+## means, and none is applied by itself.
 ##
 ## A repair asks the solver what a type implements and learns nothing from the
 ## answer, so the check goes on as without it.
@@ -139,7 +139,7 @@ pub fn missing_else(ck: &mut Ck, want: u32, n: usize) -> void:
     span := ck.src.span(node)
     toks := &ck.src.parse.tokens
     row := toks.line_of(span.lo)
-    same := row == toks.line_of(ck.src.span(ck.parts(node)[1]).lo)
+    same := row == toks.line_of(ck.src.span(ck.part(node, 1)).lo)
     at := if same: span.hi else: line_end(&ck.src.parse.source, span.hi)
     leader := if same:
         " else: "
@@ -267,7 +267,7 @@ pub fn void_try(ck: &mut Ck, t: u32, n: usize) -> void:
     let .Some(token) = ck.src.direct_token(n, QUESTION) else:
         return
     question := ck.src.token_span(token)
-    tried := ck.src.span(ck.parts(n)[0])
+    tried := ck.src.span(ck.part(n, 0))
     let (over, _) = holder(ck, n)
     statement := if ck.src.kind(over) == EXPR_STMT: Option.Some(ck.src.span(over)) else: .None
     let mut kept: List[Edit] = match &statement:
@@ -320,7 +320,7 @@ pub fn one_element(ck: &mut Ck, got: u32, inner: u32, n: usize) -> void:
         return
     if ck.src.kind(callee) != FIELD_EXPR:
         return
-    let .Ok(.Some(base)) = ck.peek(ck.parts(callee)[0]) else:
+    let .Ok(.Some(base)) = ck.peek(ck.part(callee, 0)) else:
         return
     let of = ck.infer.resolve(&mut ck.names.pool, base)
     while true:
@@ -399,7 +399,7 @@ pub fn result_patterns(ck: &mut Ck, subject: u32, p: usize) -> void:
         .Some(_) if implements(ck, payload, ck.names.known.copy) => ").as_ref().ok().copied()"
         .Some(true) => ").as_mut().ok()"
         .Some(false) => ").as_ref().ok()"
-    span := ck.src.span(ck.parts(matched)[0])
+    span := ck.src.span(ck.part(matched, 0))
     guess(ck, "turn the Result into an optional before matching", around(span, "(", suffix))
 
 ## The read-only reference at `n` to a value of the type `inner` stands where a

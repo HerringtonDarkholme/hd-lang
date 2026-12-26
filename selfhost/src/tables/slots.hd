@@ -6,7 +6,7 @@
 ## Cost: each table of the program's graph once per payload, on an explicit
 ## stack, and a slot once for each of its parameters.
 use pkg.emit.layout.Leaf
-use pkg.emit.sym.{Counted, Helper, RefLayout, RefRead, SlotCtx, Sym, TypeIdParts}
+use pkg.emit.sym.{Counted, Helper, RefLayout, RefRead, SlotCtx, Sym, TypeIdParts, with_parts}
 use pkg.emit.tables.table_form
 use pkg.mono.naming.{printed_type_name, type_name}
 use pkg.mono.program.{CallTarget, RUNTIME_TYPE}
@@ -63,7 +63,7 @@ fn one(cx: &mut Cx, id: u32, leaves: &(List[Leaf]?), from: u32, parents: List[u6
         # (`trait.inspect.dynamic`).
         match &target.kind:
             .Builtin(self_ty, .Some(op)) if op == RUNTIME_TYPE =>
-                slots.push(box(Helper.RuntimeType(type_id(cx, self_ty))))
+                slots.push(box(with_parts(.RuntimeType(type_id(cx, self_ty)))))
                 continue
             _ => pass
         through := recv[k] == .ReadThrough
@@ -174,7 +174,7 @@ pub fn slot(cx: &mut Cx, method: u32, target: &CallTarget, payload: &Payload) ->
         # The compiler's own method has no code to call.
         let mut params = [cx.ptr]
         params.extend(to.params)
-        return .Ok(.DynTrap(params, results))
+        return .Ok(with_parts(.DynTrap(params, results)))
     retained_result := if cx.env.return_loan_parameter(item, target.args).is_some():
         cx.counted(target.ret)?
     else:
@@ -185,30 +185,34 @@ pub fn slot(cx: &mut Cx, method: u32, target: &CallTarget, payload: &Payload) ->
     .Ok(
         match &payload.read:
             .Some(read) =>
-                .DynRead(
-                    target.key,
-                    retained_result,
-                    read.clone(),
-                    params,
-                    results,
-                    receiver,
-                    own,
-                    given,
-                    ctx,
+                with_parts(
+                    .DynRead(
+                        target.key,
+                        retained_result,
+                        read.clone(),
+                        params,
+                        results,
+                        receiver,
+                        own,
+                        given,
+                        ctx,
+                    ),
                 )
             .None =>
-                .DynSlot(
-                    target.key,
-                    false,
-                    retained_result,
-                    payload.leaves.clone(),
-                    payload.table,
-                    params,
-                    results,
-                    receiver,
-                    own,
-                    given,
-                    ctx,
+                with_parts(
+                    .DynSlot(
+                        target.key,
+                        false,
+                        retained_result,
+                        payload.leaves.clone(),
+                        payload.table,
+                        params,
+                        results,
+                        receiver,
+                        own,
+                        given,
+                        ctx,
+                    ),
                 )
     )
 
@@ -254,17 +258,21 @@ fn drive(cx: &mut Cx, method: u32, cold: *Helper, blocking: bool) -> Made[Helper
     if cx.slot_context(method):
         params.push(cx.ptr)
     results := cx.vals(ret)?
-    match &*cold:
+    let .Shaped(of) = *cold else:
+        return .Ok(with_parts(.Drive(blocking, cold, params, results)))
+    match &*of:
         .HostCold(module, name, args, area, counts, res) =>
             return .Ok(
-                .HostDrive(
-                    blocking,
-                    module.clone(),
-                    name.clone(),
-                    args.clone(),
-                    area.clone(),
-                    box((*counts).clone()),
-                    res.clone(),
+                with_parts(
+                    .HostDrive(
+                        blocking,
+                        module.clone(),
+                        name.clone(),
+                        args.clone(),
+                        area.clone(),
+                        box((*counts).clone()),
+                        res.clone(),
+                    ),
                 ),
             )
         .DynTrap(_, _) =>
@@ -272,12 +280,12 @@ fn drive(cx: &mut Cx, method: u32, cold: *Helper, blocking: bool) -> Made[Helper
                 params.push(cx.ptr)
             let mut all = [cx.ptr]
             all.extend(results)
-            return .Ok(.DynTrap(params, all))
+            return .Ok(with_parts(.DynTrap(params, all)))
         _ => pass
     # An implementation that completes at once makes no frame: its body is
     # called.
     let mut called = cold
-    match &*cold:
+    match &*of:
         .DynSlot(
             key,
             _,
@@ -292,22 +300,24 @@ fn drive(cx: &mut Cx, method: u32, cold: *Helper, blocking: bool) -> Made[Helper
             ctx,
         ) if (cx.driven.ready.contains(&key)) =>
             called = box(
-                Helper.DynSlot(
-                    key,
-                    true,
-                    kept.clone(),
-                    leaves.clone(),
-                    table,
-                    to.clone(),
-                    results.clone(),
-                    receiver.clone(),
-                    own.clone(),
-                    given.clone(),
-                    ctx.clone(),
+                with_parts(
+                    .DynSlot(
+                        key,
+                        true,
+                        kept.clone(),
+                        leaves.clone(),
+                        table,
+                        to.clone(),
+                        results.clone(),
+                        receiver.clone(),
+                        own.clone(),
+                        given.clone(),
+                        ctx.clone(),
+                    ),
                 ),
             )
         _ => pass
-    .Ok(.Drive(blocking, called, params, results))
+    .Ok(with_parts(.Drive(blocking, called, params, results)))
 
 tests:
     use std.testing.{assert, assert_equal}
@@ -375,9 +385,9 @@ tests:
         made := read_table(&cx, k)
         assert_equal((made.slots.len(), made.drives.len()), (3, 1))
         assert(made.slots[0] == .Helper((*slots[0]).clone()))
-        trap := Helper.DynTrap([VAL_I32, VAL_I32], [VAL_I32])
+        trap := with_parts(.DynTrap([VAL_I32, VAL_I32], [VAL_I32]))
         assert(made.slots[2] == .Helper(trap))
-        want := Helper.Drive(false, slots[2], [VAL_I32, VAL_I32], [VAL_I32])
+        want := with_parts(.Drive(false, slots[2], [VAL_I32, VAL_I32], [VAL_I32]))
         assert(made.drives[0] == .Helper(want))
 
     it("a trait's table has a slot for each method that keeps one"):

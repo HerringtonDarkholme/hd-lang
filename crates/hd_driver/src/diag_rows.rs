@@ -69,7 +69,7 @@ pub(crate) fn read_rows(
             _ => return None,
         };
         let primary = read_span(r, lines, file);
-        buf.push(code, severity, primary, r.str(), None);
+        buf.push(code, severity, primary, r.str());
         for _ in 0..r.count() {
             let title = r.str();
             let safety = match r.u8() {

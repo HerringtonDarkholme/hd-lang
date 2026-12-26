@@ -17,7 +17,7 @@ error: main.hd:20:21: unknown-name: `cuont` is not defined; did you mean `count`
 error: main.hd:21:5: unknown-name: `totl` is not defined; did you mean `total`?
   fix (exact): write `total`
     edit main.hd:21:5 604..608: "total"
-error: main.hd:22:5: unknown-name: `totla` is not defined; did you mean `total`?
+error: main.hd:22:7: unknown-name: `totla` is not defined; did you mean `total`?
   fix (exact): write `total`
     edit main.hd:22:7 620..625: "total"
 error: main.hd:26:25: unknown-name: `twcie` is not defined; did you mean `twice`?

@@ -36,6 +36,7 @@ use pkg.mono.rows.{has_row_params, rowless}
 use pkg.mono.scalar.integer_width
 use pkg.mono.stable.{Stable, ZERO, stable}
 use pkg.mono.subst.{enum_variants, product_fields, strip_newtype, subst}
+use pkg.mono.trace.Trace
 use pkg.mono.type_depth.{Depths, depths}
 use pkg.mono.value.{Defaults, Known, Value, exclusive, promoted, specialized_key}
 use pkg.own.promote.{Census, census, held_args}
@@ -118,9 +119,6 @@ pub struct Cx:
     censuses: usize = 0
     scanners: Map[(u32, bool), *Scanner] = {}
     plans: Map[(u32, u32), *BodyPlan?] = {}
-    ## The bodies, each by its number, item and arguments, whose context keys
-    ## are recorded.
-    pub noted_contexts: Set[(u32, u32, u32)] = Set::new()
     spec: Map[u32, List[bool]?] = {}
     scopes: Map[u32, *List[List[(u32, u32)]]] = {}
     ## Each item's deepest closed type in its source body (§13.4).
@@ -136,6 +134,9 @@ pub struct Cx:
     observed: Map[u32, bool] = {}
     shared: Map[u32, u32] = {}
     drop_checked: Set[u32] = Set::new()
+    contexts: Set[u32] = Set::new()
+    # The types whose values ask for nothing more (`pkg.mono.trace`).
+    pub plain: Set[u32] = Set::new()
     host_intrinsics: Set[Item] = Set::new()
     ## One table per concrete instantiated trait: the concrete type, the
     ## trait and its arguments.
@@ -188,6 +189,9 @@ pub struct Cx:
     pub proves_facts: bool
     ## Whether calls may run exclusive and promoted copies.
     copies: bool
+    ## The instances some call reached at types whose permissions the body of
+    ## a function outside std was asked about ([`Cx.classify`]).
+    pub observing: Set[Hash128] = Set::new()
     pub shape: Shape
     pub factory_shape: Shape
     pub no_facts: *List[Origin]
@@ -748,6 +752,46 @@ impl Cx:
         out := self.pool.list(&shared)
         if out != args && self.observes_permission(def): args else: out
 
+    ## Whether a scan keeps what it asked for ([`pkg.mono.trace`]): in a
+    ## build where it reads its instance's body alone.
+    pub fn traces(&self) -> bool:
+        !self.copies && !self.proves_facts
+
+    ## Whether instance `id` runs its item's code for every caller: it knows
+    ## no closure, folds no default and reads no fact.
+    pub fn own_code(&self, id: u32) -> bool:
+        k := usize(id)
+        (
+            self.out.table.known[k].is_empty()
+            && self.out.table.defaults[k].is_empty()
+            && !self.fact_contexts.contains_key(&id)
+        )
+
+    ## What an earlier build's scan of instance `id` asked for, where that
+    ## still holds.
+    pub fn trace(&mut self, id: u32) -> *Trace?:
+        let .Body(sub) = self.out.table.sub[usize(id)] else:
+            return .None
+        item := self.out.table.item[usize(id)]
+        args := self.out.table.args[usize(id)]
+        runs := !self.lowered(item) || self.out.writes(self.pool, item, args)
+        if !self.traces() || !self.own_code(id) || !runs:
+            return .None
+        let (held, trace) = self.env.trace(item, args, u32(sub))?
+        if held.held != NONE && !self.out.bodies.contains_key(&id):
+            self.out.bodies[id] = self.adopt(held)
+        .Some(trace)
+
+    ## Whether `def` is a dispatcher, whose arms are the program's literals.
+    pub fn dispatches(&self, def: u32) -> bool:
+        let mut found = false
+        match self.crossing:
+            .Some(items) => found = items.run == def
+            .None => pass
+        match self.steps:
+            .Some(items) => found || items.pick == def
+            .None => found
+
     ## The target of a call of `def` at full arguments `args`.
     pub fn target(&mut self, def: u32, args: u32, parent: u32) -> Outcome[CallTarget]:
         match self.direct.get(&(def, args)):
@@ -810,7 +854,7 @@ impl Cx:
         # A supplied tuple traversal calls its cached factory directly. Its
         # exact first argument selects the generated body; never erase it.
         items := self.pool.list_items(args)
-        if !items.is_empty() && self.out.supplied.contains_key(&(def, items[0])):
+        if !items.is_empty() && self.out.families.contains(&(def, items[0])):
             key := self.push(def, .Body(0), args, parent)?
             return .Ok(self.instance_target(key, def, args))
         if !self.env.has_body(def):
@@ -849,7 +893,16 @@ impl Cx:
         # context.
         inst := rowless(self.pool, self.env, def, shared)
         key := self.push(def, .Body(0), inst, parent)?
+        if self.traces() && self.observed_at(args) && !self.env.source_is_std(&source_decl(def)):
+            self.observing.insert(key)
         .Ok(self.instance_target(key, def, shared))
+
+    # Whether `args` hold a permission that [`Cx.classify`] asks a body about.
+    fn observed_at(&mut self, args: u32) -> bool:
+        for t in self.pool.list_items(args):
+            if self.shared_permission(t) != t:
+                return true
+        false
 
     # The head of the impl `def` is a member of.
     fn impl_owner(&self, def: u32) -> u32?:
@@ -898,21 +951,19 @@ impl Cx:
         parent: u32,
     ) -> Outcome[CallTarget?]:
         at := (method, self_ty)
-        if !self.out.supplied.contains_key(&at):
+        if !self.out.families.contains(&at):
             # A later family may register this method, so the live table
             # above is checked before a negative factory answer.
             if self.unsupplied.contains(&at):
                 return .Ok(.None)
-            let .Some(bodies) = self.env.supplied_body(self.pool, method, self_ty)? else:
+            let .Some(family) = self.env.supplied_family(method, self_ty)? else:
                 self.unsupplied.insert(at)
                 return .Ok(.None)
             # The whole family is registered before any body is scanned:
             # directories call field and variant factories, which also have
             # no source body.
-            for body in bodies:
-                own := (body.body.item, self_ty)
-                if !self.out.supplied.contains_key(&own):
-                    self.out.supplied[own] = self.adopt(body)
+            for own in family:
+                _ := self.out.families.insert((own, self_ty))
         args := self.with_self(self_ty, targs)
         key := self.push(method, .Body(0), args, parent)?
         .Ok(.Some(self.instance_target(key, method, args)))
@@ -979,6 +1030,23 @@ impl Cx:
                     if !self.implements(debug_trait, t, EMPTY_LIST):
                         return false
         true
+
+    ## Records the keys that code of a function or context type `ty` looks
+    ## up in its context, in a program that may run steps. Cost: each
+    ## distinct type once.
+    pub fn note_context(&mut self, ty: u32) -> void:
+        if self.steps.is_none() || !self.contexts.insert(ty):
+            return
+        view := self.pool.fn_view(ty)
+        plain := strip_newtype(self.pool, self.env, view)
+        row := match self.pool.get(plain):
+            .Fn(_, _, row, _, _, _) => row
+            .Context(row) => row
+            _ => return
+        for key in self.pool.row_data(row).keys:
+            match self.pool.get(key):
+                .Canon(_) => pass
+                _ => _ := self.out.context_keys.insert(key)
 
     ## Records the method instance release glue calls for a concrete type
     ## that implements `std.rt.Drop`, and for each type its fields and

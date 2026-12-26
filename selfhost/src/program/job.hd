@@ -15,9 +15,10 @@ use pkg.layout.shown.write_layout
 use pkg.opt.builds.{optimizes, verifies}
 use pkg.mono.asked.{Asked, asked}
 use pkg.mono.collect.{Roots, Stopped, collect}
+use pkg.mono.links.links
 use pkg.mono.stable.ZERO
 use pkg.mono.told.tell
-use pkg.mono.whole.{bodies, whole}
+use pkg.mono.whole.whole
 use pkg.mono.loans.{Linking, find_missing, link_loans}
 use pkg.program.loans.Shaping
 use pkg.opt.cleanup.Cleaner
@@ -48,9 +49,10 @@ use pkg.program.effects.{Effects, Told as Written, effects}
 use pkg.program.env.Env
 use pkg.program.fact_folds.{Passes, folding}
 use pkg.program.made.{chosen, list_starts, source}
+use pkg.program.passes.{Copies, Factories, Layouts, choose, declared_facts}
 use pkg.program.settings.read_settings
-use pkg.program.passes.{Copies, Factories, Layouts, declared_facts}
 use pkg.program.cost.Lowered
+use pkg.program.written.{Bodies, family, stub_method}
 use pkg.hash.xxh3.{Hash128}
 use pkg.inline.driver.{Work, inliner as inliner_of}
 use pkg.inline.policy.{Policy, Priced}
@@ -108,12 +110,14 @@ let BUG: u8 = 1
 let TOO_DEEP: u8 = 2
 let BITCAST_SIZE: u8 = 3
 let DRIVER: u8 = 4
+let UNWRITTEN: u8 = 5
 let EFFECTS: u8 = 6
 let WALK: u8 = 7
 let CALLS: u8 = 8
 let SITES: u8 = 9
 let TABLES: u8 = 10
-let LAYOUTS: u8 = 11
+let WRITE: u8 = 11
+let LAYOUTS: u8 = 12
 
 # Which shared traversal an instance is; 0 for none.
 let SHARED_WALK: u8 = 1
@@ -208,6 +212,8 @@ impl Stage:
             self.collected(&mut r)
         else if kind == TABLES:
             self.tables(&mut r)
+        else if kind == WRITE:
+            self.write(&mut r)
         else if kind == EFFECTS:
             self.digest(&mut r)
         else if kind == WALK:
@@ -401,7 +407,7 @@ impl Stage:
                         .None => pass
         out.bytes
 
-    # The instances whose bodies some bodies' calls run, once each: the
+    # The instances whose bodies some generated bodies' calls run, once each: the
     # bodies' count and wire forms, and what `Effects.tell_walk` writes.
     fn callees(&self, r: &mut Reader) -> List[u8]:
         let mut runs: List[(u32, u32)] = []
@@ -413,7 +419,8 @@ impl Stage:
             let .Some(body) = self.build.read_body(r) else:
                 return flagged(FAILED, "a body of the job does not read")
             bodies.push(body)
-        for body in &bodies:
+        for body in &mut bodies:
+            choose(&self.build, body)
             for node in self.types.calls.runs(body):
                 if seen.insert(node):
                     runs.push(node)
@@ -497,8 +504,12 @@ impl Stage:
                 let mut settled = all
                 find_missing(&mut settled, shapes)
                 program := box(settled)
-                held_by := bodies(build.pool, env, program)
-                found := match whole(build.pool, env, program, &held_by, closed, held):
+                linked := match links(build.pool, env, program, closed):
+                    .Ok(found) => box(found)
+                    .Err(stop) =>
+                        self.stopped(&Stopped { stop }, &mut out)
+                        return out.bytes
+                found := match whole(build.pool, env, program, linked, closed, held):
                     .Ok(found) => found
                     .Err(stop) =>
                         self.stopped(&Stopped { stop }, &mut out)
@@ -507,7 +518,7 @@ impl Stage:
                 linking := Linking { open: roots.open_world, threads: program.threads }
                 loans := link_loans(
                     program,
-                    &held_by,
+                    linked,
                     shapes,
                     linking,
                     fn(def: u32) -> bool: asked_of.item(def).runtime()
@@ -529,6 +540,55 @@ impl Stage:
                 ):
                     return flagged(DECLINED, "a program with no wire form")
             .Err(why) => self.stopped(&why, &mut out)
+        out.bytes
+
+    # The bodies the compiler writes for a method at a type
+    # (`pkg.program.written`): tables, the rows of the method and the type,
+    # and of the remote trait whose stub the type is, or `NONE` for a method
+    # of `Structure`. The result is a byte, 0 where the compiler writes none;
+    # else the bodies, the method's first, and tables with, for each of the
+    # others, the rows of its item and of what it returns.
+    fn write(&self, r: &mut Reader) -> List[u8]:
+        let .Some(t) = self.build.read(r) else:
+            return flagged(FAILED, "the job does not read")
+        let (.Some(method), .Some(ty), .Some(of), true) = (
+            t.def(r.u32()),
+            t.ty(r.u32()),
+            t.def_or_none(r.u32()),
+            r.ok(),
+        ) else:
+            return flagged(FAILED, "the job does not read")
+        made := if of == NONE:
+            family(&self.build, method, ty)
+        else:
+            .Some(Bodies { bodies: [stub_method(&self.build, of, method, ty)], returns: [] })
+        unknown := self.build.take_declined()
+        if !unknown.is_empty():
+            return flagged(DECLINED, unknown)
+        let mut out = writer()
+        out.u8(MADE)
+        let .Some(made) = made else:
+            out.u8(0)
+            return out.bytes
+        out.u8(1)
+        pool := &*self.build.pool
+        paths := &*self.build.paths
+        out.len(made.bodies.len())
+        for body in &made.bodies:
+            if !tell_body(body, pool, paths, self.build.told, &mut out):
+                return flagged(
+                    DECLINED,
+                    "a body with no wire form: ${unwritable(body, pool, paths)}",
+                )
+        let mut tables = self.build.tables()
+        let mut rows: List[u32] = []
+        for (item, ty) in &made.returns:
+            rows.push(tables.def(paths, item))
+            rows.push(tables.ty(pool, paths, ty).unwrap_or(NONE))
+        let mut told = self.build.told
+        tables.tell(paths, &mut *told, &mut out)
+        for row in &rows:
+            out.u32(*row)
         out.bytes
 
     # The program as collection reads it.
@@ -582,6 +642,9 @@ impl Stage:
             .Driver(error) =>
                 out.u8(DRIVER)
                 out.u32(error)
+            .Unwritten(what) =>
+                out.u8(UNWRITTEN)
+                out.str(what)
         let mut tables = self.build.tables()
         row := match &at:
             .Some(site) => tables.def(&*self.build.paths, site.item)

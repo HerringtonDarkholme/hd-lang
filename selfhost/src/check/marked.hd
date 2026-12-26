@@ -1,5 +1,4 @@
-## What a decorator that the compiler reads asks of its declaration
-## (`crates/hd_check/src/step.rs`, `literals.rs`, `error.rs`): an `@step`
+## What a decorator that the compiler reads asks of its declaration: an `@step`
 ## function's parameters and result are `Wire` (`annot.step.wire`), an
 ## `@num_suffix` or `@str_prefix` function has its marker's signature
 ## (`annot.typed-fact.check`), and of an `@error` type the causes and the
@@ -7,9 +6,8 @@
 ## `annot.error.transparent.source`) and the members that a message shows
 ## implement `Display` (`annot.error.message.checked`).
 ##
-## Rust hd finds these while it writes the function's body, or the bodies that
-## `@error` generates. They depend on the declaration alone, so they are its
-## errors here. A message's other expressions are checked as a body's are.
+## They depend on the declaration alone, so they are its errors here. A
+## message's other expressions are checked as a body's are.
 ##
 ## Cost: a goal a parameter, a member and a name that a message shows.
 use pkg.check.header.Heads
@@ -241,17 +239,19 @@ fn undisplayed(h: &mut Heads, src: &Src, whole: u32, node: usize, value: string)
     let .Some(.Fails(info)) = ask(h, t, display, 0) else:
         return
     leaf := info.leaf
-    if leaf.n_vars != 0:
-        h.leave("unsatisfied-trait-bound: what a message shows")
-        return
-    let mut message = "${h.show(leaf.self_ty)} does not implement ${h.names.display_name(leaf.trait_)}"
+    # A bound on a type that nothing gives says less than the whole does.
+    let (of, trait_) = if leaf.n_vars != 0:
+        (t, h.names.known.display)
+    else:
+        (leaf.self_ty, leaf.trait_)
+    let mut message = "${h.show(of)} does not implement ${h.names.display_name(trait_)}"
     known := &h.names.known
-    optional := h.names.pool.sole_arg(leaf.self_ty, known.option).is_some()
-    collection := match h.names.pool.get(leaf.self_ty):
+    optional := h.names.pool.sole_arg(of, known.option).is_some()
+    collection := match h.names.pool.get(of):
         .Adt(.Declared(d), _) => d == known.list || d == known.map
         .Adt(.Product(_), _) => true
         _ => false
-    if leaf.trait_ == known.display && (optional || collection):
+    if trait_ == known.display && (optional || collection):
         message += "; use `debug($value)`"
         if optional:
             message += " or `unwrap_or(...)`"

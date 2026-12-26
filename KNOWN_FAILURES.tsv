@@ -1,2 +1,1 @@
 path	issue	engine	reason
-lang/functions/function-types-and-values/lifetimes-in-function-types/static-reference-source-function-value-in-a-newtype.hd	#3384		the Rust checker drops the lifetimes a newtype over a function type writes; the hd checker reports it

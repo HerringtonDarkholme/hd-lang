@@ -1,0 +1,16 @@
+# test: a derived comparison covers a member only where its implementation applies
+# Spec 13 Generic Locality: ref.generic.static.impl.
+struct Kept[T]:
+    value: T
+
+impl[T < Eq & 'static] Eq for Kept[T]:
+    fn eq(&self, other: &Kept[T]) -> bool:
+        self.value == other.value
+
+@derive(Eq)
+struct Fixed:
+    kept: Kept[&'static i32]
+
+@derive(Eq)
+struct Lent['a]:
+    kept: Kept[&'a i32] # diagnostic: derive-field-missing-trait

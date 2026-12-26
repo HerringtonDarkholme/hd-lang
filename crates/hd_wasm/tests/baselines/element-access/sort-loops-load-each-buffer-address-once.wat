@@ -98,18 +98,13 @@
           local.get $t7
           i32.load $heap
           i32.store $heap
-          i32.const 1
-          i32.const 0
-          local.get $t9
-          select
-          local.set $t7
           local.get $t4
-          local.get $t7
+          local.get $t9
           i32.add
           local.set $t4
           local.get $t1
           i32.const 1
-          local.get $t7
+          local.get $t9
           i32.sub
           i32.add
           local.set $t1
@@ -219,18 +214,13 @@
         local.get $t7
         i32.load $heap
         i32.store $heap
-        i32.const 1
-        i32.const 0
-        local.get $t9
-        select
-        local.set $t7
         local.get $t1
-        local.get $t7
+        local.get $t9
         i32.sub
         local.set $t1
         local.get $t5
         i32.const 1
-        local.get $t7
+        local.get $t9
         i32.sub
         i32.sub
         local.set $t5

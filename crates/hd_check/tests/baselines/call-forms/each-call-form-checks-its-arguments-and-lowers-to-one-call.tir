@@ -9,6 +9,8 @@
 use std.ops.{Add, Fn}
 
 fn area(width: i32, height: i32 = 2) -> i32:
+> app/main/area.height
+>   %0 = Block 2:i32 : i32
     width * height
 > app/main/area
 >   local $0 width: i32 [param read]
@@ -62,6 +64,8 @@ impl Point:
 >   %1 = Block %0 : Point
 
     fn moved(self, by: i32 = 1) -> Point:
+> app/main/impl Point.moved.by
+>   %0 = Block 1:i32 : i32
         Point { x: self.x + by, y: self.y }
 > app/main/impl Point.moved
 >   local $0 self: Point [param read]
@@ -188,27 +192,26 @@ fn values(f: fn(i32) -> i32) -> i32:
 >   local $4 twice: fn(i32) -> i32 [:= read assigned]
 >   %0 = Read copy [$1] : i32
 >   %1 = Prim Add [%0 1:i32] : i32
->   %2 = Coerce %1 [Identity -] : i32
->   %3 = Block %2 : i32
->   %4 = Closure #1 : closure fn(i32) -> i32
->   %5 = Store [$2] %4 : ()
->   %19 = Block %18 : i32
+>   %2 = Block %1 : i32
+>   %3 = Closure #1 : closure fn(i32) -> i32
+>   %4 = Store [$2] %3 : ()
+>   %18 = Block %17 : i32
     fn twice(v: i32) -> i32:
->   %8 = Block %7 : i32
->   %9 = Closure #2 : fn(i32) -> i32
->   %10 = Store [$4] %9 : ()
+>   %7 = Block %6 : i32
+>   %8 = Closure #2 : fn(i32) -> i32
+>   %9 = Store [$4] %8 : ()
         v * 2
->   %6 = Read copy [$3] : i32
->   %7 = Prim Mul [%6 2:i32] : i32
+>   %5 = Read copy [$3] : i32
+>   %6 = Prim Mul [%5 2:i32] : i32
     f(1) + g(2) + twice(3)
->   %11 = Read copy [$0] : fn(i32) -> i32
->   %12 = CallValue %11 [1:i32] : i32
->   %13 = Read copy [$2] : closure fn(i32) -> i32
->   %14 = CallValue %13 [2:i32] : i32
->   %15 = Prim Add [%12 %14] : i32
->   %16 = Read copy [$4] : fn(i32) -> i32
->   %17 = CallValue %16 [3:i32] : i32
->   %18 = Prim Add [%15 %17] : i32
+>   %10 = Read copy [$0] : fn(i32) -> i32
+>   %11 = CallValue %10 [1:i32] : i32
+>   %12 = Read copy [$2] : closure fn(i32) -> i32
+>   %13 = CallValue %12 [2:i32] : i32
+>   %14 = Prim Add [%11 %13] : i32
+>   %15 = Read copy [$4] : fn(i32) -> i32
+>   %16 = CallValue %15 [3:i32] : i32
+>   %17 = Prim Add [%14 %16] : i32
 
 fn closure_bound[F < Fn(i32) -> i32](f: F) -> i32:
     f(4)

@@ -1,0 +1,20 @@
+# test: a bound reference to a `self` method copies the value a reference names
+# Spec 07 Method References: fn.ref.bound.
+# expect-stdout: 3 4
+use std.console.{Console, println}
+
+struct Point:
+    x: i32
+
+impl Point:
+    fn width(self) -> i32:
+        self.x
+
+fn measured(p: &Point) -> i32:
+    width := p::width
+    width()
+
+pub fn main() -> void $ Console:
+    shared := box(Point { x: 4 })
+    width := shared::width
+    println("${measured(&Point { x: 3 })} ${width()}")

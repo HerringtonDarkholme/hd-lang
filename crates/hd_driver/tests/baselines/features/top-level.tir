@@ -5,24 +5,49 @@
 # expected: the initializer stores each value with no count beyond the
 # temporaries it frees; a read takes none; `copy_top` retains once.
 greeting := "hello ${1}"
+> app/main/init.init
+>   local $0 $ref: List[string] [read assigned captured captured-assigned]
+>   %0 = Prim Conv [1:usize] : u64
+>   %1 = Call std/text/impl StringBuilder.unsigned_width[] (%0) : usize
+>   %2 = Prim Add [0:usize 6:usize] : usize
+>   %3 = Prim Add [%2 %1] : usize
+>   %4 = Call std/text/impl StringBuilder.value_new[] (%3) : string
+>   %5 = Call std/text/impl StringBuilder.value_at[] (%4) : usize
+>   %6 = Call std/text/impl StringBuilder.room_text[] (%5, 0:usize, "hello ") : ()
+>   %7 = Call std/text/impl StringBuilder.room_unsigned[] (%5, %2, %0, %1) : ()
+>   %8 = Store [@app/main/greeting] %4 : ()
 
 names := ["a${1}", "b"]
+>   %9 = Call std/iter/FromListLiteral.literal_with_capacity for List[string] [string] via Impl (2:usize) : List[string]
+>   %10 = Store [$0] %9 : ()
+>   %11 = Prim Conv [1:usize] : u64
+>   %12 = Call std/text/impl StringBuilder.unsigned_width[] (%11) : usize
+>   %13 = Prim Add [0:usize 1:usize] : usize
+>   %14 = Prim Add [%13 %12] : usize
+>   %15 = Call std/text/impl StringBuilder.value_new[] (%14) : string
+>   %16 = Call std/text/impl StringBuilder.value_at[] (%15) : usize
+>   %17 = Call std/text/impl StringBuilder.room_text[] (%16, 0:usize, "a") : ()
+>   %18 = Call std/text/impl StringBuilder.room_unsigned[] (%16, %13, %11, %12) : ()
+>   %19 = Ref mut local [$0] : &mut List[string]
+>   %20 = Call std/iter/FromListLiteral.literal_push for List[string] [string] via Impl (%19, %15) : ()
+>   %21 = Ref mut local [$0] : &mut List[string]
+>   %22 = Call std/iter/FromListLiteral.literal_push for List[string] [string] via Impl (%21, "b") : ()
+>   %23 = Read move [$0] : List[string]
+>   %24 = Store [@app/main/names] %23 : ()
 
 fn read_top() -> usize:
     greeting.len() + names.len()
 > app/main/read_top
->   %0 = Read copy [@app/main/greeting] : string
->   %1 = Ref local [@app/main/greeting] : &string
->   %2 = LoanBegin %1 #0 : ()
->   %3 = Call std/text/impl string.len[] (%1) : usize
->   %4 = LoanClose %2 : ()
->   %5 = Read borrow [@app/main/names] : List[string]
->   %6 = Ref local [@app/main/names] : &List[string]
->   %7 = LoanBegin %6 #0 : ()
->   %8 = Call std/collections.list/impl[T] List[T].len[string] (%6) : usize
->   %9 = LoanClose %7 : ()
->   %10 = Prim Add [%3 %8] : usize
->   %11 = Block %10 : usize
+>   %0 = Ref local [@app/main/greeting] : &string
+>   %1 = LoanBegin %0 #0 : ()
+>   %2 = Call std/text/impl string.len[] (%0) : usize
+>   %3 = LoanClose %1 : ()
+>   %4 = Ref local [@app/main/names] : &List[string]
+>   %5 = LoanBegin %4 #0 : ()
+>   %6 = Call std/collections.list/impl[T] List[T].len[string] (%4) : usize
+>   %7 = LoanClose %5 : ()
+>   %8 = Prim Add [%2 %6] : usize
+>   %9 = Block %8 : usize
 
 fn copy_top() -> string:
     greeting

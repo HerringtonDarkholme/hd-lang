@@ -9,7 +9,7 @@
 ## with each field of the struct (`suggest.near`).
 use pkg.check.advice.unknown_method
 use pkg.check.body.{Ck, Declined}
-use pkg.check.normal.rigid
+use pkg.check.normalize.rigid
 use pkg.check.report.{REPORTED, above, meet_declared, report, shown}
 use pkg.resolve.item.{Field, TEMPLATE, TUPLE_TEMPLATE, UNION_TEMPLATE}
 use pkg.resolve.src.Span
@@ -91,7 +91,7 @@ pub fn no_field(ck: &mut Ck, t: u32, name: u32, n: usize) -> void:
             # A store asks for its base's field.
             access := if ck.src.span_tokens(n)._1 == name: n else: above(ck)[n]
             over := above(ck)[access]
-            written := ck.src.kind(over) == ASSIGNMENT_STMT && ck.parts(over)[0] == access
+            written := ck.src.kind(over) == ASSIGNMENT_STMT && ck.part(over, 0) == access
             if needs_none(ck, def) && !written:
                 # A call goes after the type arguments.
                 last := if ck.src.kind(over) == TYPE_ARGS_EXPR: over else: access
@@ -251,7 +251,8 @@ pub fn lookable(ck: &Ck, t: u32) -> bool:
 pub fn refutable(ck: &Ck, t: u32) -> bool:
     pool := &ck.names.pool
     match pool.get(t):
-        .Param(_, _) => plainly(ck, t)
+        # A name that only some target has is no method of a template's type.
+        .Param(_, _) => !ck.m.bounds.is_broken(t)
         _ =>
             !(
                 pool.has_poison(t)
@@ -288,28 +289,6 @@ fn mentions(pool: &Pool, t: u32, def: u32) -> bool:
             .Param(owner, 0) if owner == def => return true
             _ => pool.children(at, &mut work)
     false
-
-## Whether `t` is the type that a template of `by Structure` stands for,
-## whose structure gives it methods that no bound names
-## (`annot.template.structure`).
-pub fn is_templated(ck: &Ck, t: u32) -> bool:
-    let .Param(owner, 0) = ck.names.pool.get(t) else:
-        return false
-    match ck.m.u.item(owner):
-        .Some(item) =>
-            match &item.data:
-                .Impl(data) => [TEMPLATE, TUPLE_TEMPLATE, UNION_TEMPLATE].contains(&data.kind)
-                _ => false
-        .None => false
-
-## Whether a failed proof about `t` is of the type itself: neither a part of
-## it nor an error's bound can be the cause.
-pub fn plainly(ck: &Ck, t: u32) -> bool:
-    match ck.names.pool.get(t):
-        .Param(_, _) => !ck.m.bounds.is_broken(t) && !is_templated(ck, t)
-        .Prim(_) => t != NEVER && t != VOID && t != POISON
-        .Adt(_, args) => ck.names.pool.list_len(args) == 0
-        _ => false
 
 ## The value of the type `t` is dropped, though it must be used
 ## (`flow.must-use.discard`); a `call`'s result when its function says so.
@@ -356,6 +335,17 @@ tests:
         first(
             "${head()}fn f(u: User, k: Kind, n: i32, g: fn(i32) -> i32, t: (i32, i32)) -> void:\n    $body\n",
         )
+
+    it("lets a type parameter hide the module's name (names.type-param.shadow)"):
+        head := "pub trait Named:\n    fn named() -> i32\n\nstruct A:\n    n: i32\n\nfn B(x: i32) -> i32: x\n\nlet C: i32 = 1\n\n"
+        for name in ["A", "B", "C", "D"]:
+            for (body, says) in [
+                ("$name::named()", ""),
+                ("$name", "12 type-used-as-value: `$name` is a type, not a value"),
+                ("$name(1)", "12 unknown-name: `$name` is not defined"),
+            ]:
+                found := first("${head}fn f[$name < Named]() -> i32:\n    $body\n")
+                assert_equal(found, says, reason=body)
 
     it("reports arguments that do not fit the parameters"):
         for (body, says) in [

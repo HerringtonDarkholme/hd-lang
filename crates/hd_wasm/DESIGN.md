@@ -919,7 +919,7 @@ runtime code knows them; their operations are hd in
 
 - **Building.** The checker writes every literal, comprehension, tuple
   rest and variadic tail as `FromListLiteral` or `FromMapLiteral`
-  calls (`crates/hd_check/src/literal_builder.rs`), and a host decoder
+  calls (`selfhost/src/check/literals.hd`), and a host decoder
   builds a sequence through `FromListLiteral.literal_extend_run`, whose
   `List` impl takes a whole decoded room into an empty list with no
   copy (`std.rt.room_of_run`).

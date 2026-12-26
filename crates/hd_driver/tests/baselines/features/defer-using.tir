@@ -69,14 +69,17 @@ fn with_using(log: *mut List[string], s: string) -> usize:
 >   %4 = Ref mut [$2] : *mut Res
 >   %5 = Store [$3] %4 : ()
 >   %6 = Read copy [$3] : *mut Res
->   %7 = Call std/ops/Disposable.dispose for Res [$()] via Impl (%6) : ()
->   %8 = Block - : ()
->   %9 = Defer #8 : ()
->   %14 = Block %12 : usize
->   %15 = Scope %14 [%8] : usize
->   %16 = Block %15 : usize
+>   %7 = LoanBegin %6 #0 : ()
+>   %8 = LoanBegin %6 #2 : ()
+>   %9 = Call std/ops/Disposable.dispose for Res [$()] via Impl (%6) : ()
+>   %10 = LoanClose %7 : ()
+>   %11 = Block - : ()
+>   %12 = Defer #11 : ()
+>   %17 = Block %15 : usize
+>   %18 = Scope %17 [%11] : usize
+>   %19 = Block %18 : usize
     r.name.len()
->   %10 = Ref local [*$3 .name] : &string
->   %11 = LoanBegin %10 #0 : ()
->   %12 = Call std/text/impl string.len[] (%10) : usize
->   %13 = LoanClose %11 : ()
+>   %13 = Ref local [*$3 .name] : &string
+>   %14 = LoanBegin %13 #0 : ()
+>   %15 = Call std/text/impl string.len[] (%13) : usize
+>   %16 = LoanClose %14 : ()

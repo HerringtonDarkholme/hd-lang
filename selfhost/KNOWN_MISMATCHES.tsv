@@ -1,5 +1,1 @@
 path	view	issue	reason
-crates/hd_check/tests/cases/closure-parameter-annotation/a-written-lifetime-the-annotation-cannot-place-is-not-checked-yet-3.hd	bodies	#3384	the hd checker does not refuse a lifetime written inside a body
-spec/conformance/lang/annotations/two-annotate-forms/cfg-inactive-body-checked.hd	bodies	#3384	the hd checker takes the inactive body of a @cfg pair
-spec/conformance/lang/expressions/postfix-expressions/indexing/a-bound-scalar-tie-without-a-default-clause-is-an-error.hd	solve	#3384	the hd solver leaves a tie of two bounds open, which the case says is an error; the Rust solver took the first bound
-std unit std	unify	#3384	std.encoding.serde.skipped: the hd unifier resolves one variable to another type than the recording

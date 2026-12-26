@@ -1,7 +1,5 @@
-## Generic calls that lead a type parameter back to itself inside a larger
-## type (`types.generic.polymorphic-recursion`), a port of
-## `crates/hd_check/src/inst_cycles.rs`: the instantiations along such a cycle
-## never end, whatever the parameter's layout is.
+## Generic calls that lead a type parameter back to itself inside a larger type
+## (`types.generic.polymorphic-recursion`).
 ##
 ## The graph's nodes are type parameters, each as one function's body sees it:
 ## a parameter of an implementation is a node per method. A call in the body
@@ -84,10 +82,8 @@ struct Reading:
 pub fn part_of(u: *mut Unit, src: *Src, bodies: &List[Checked]) -> Part:
     let mut reading = Reading { u, src, out: Part {}, functions: {}, nodes: {}, held: {} }
     for c in bodies:
-        match &c.body:
-            .Ok(body) => reading.body(body)
-            # It reports its errors first.
-            .Err(_) => pass
+        for body in c.whole():
+            reading.body(body)
     reading.out
 
 impl Reading:

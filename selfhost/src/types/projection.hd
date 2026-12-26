@@ -1,7 +1,6 @@
-## Projections on concrete types, and the impl parameters a bound plan
-## fixes: a port of `hd_types::solver`'s `apply_binds_in`,
-## `family_excludes`, `norm_concrete` and `project_concrete` (§3.4, §3.6
-## and §4.3 of `crates/hd_check/DESIGN.md`), with the goals of an impl's
+## Projections on concrete types, and the impl parameters a bound plan fixes: a
+## port of `hd_types::solver`'s `apply_binds_in`, `family_excludes`,
+## `norm_concrete` and `project_concrete` (§3.4), with the goals of an impl's
 ## plan (`plan_goals`, `row_goals`).
 ##
 ## A projection whose base is concrete becomes the binding of the impl
@@ -587,7 +586,6 @@ pub fn is_template(origin: ImplOrigin) -> bool:
         _ => false
 
 tests:
-    use pkg.types.context_map.context_maps
     use pkg.types.impls.{ImplRow, UnitImpls, impl_table, owner_map, universe_impls, unseen}
     use pkg.types.intern.Paths
     use pkg.types.pool.{EMPTY_LIST, I32, new_pool}
@@ -607,7 +605,6 @@ tests:
             own: .Some(box(t)),
             units,
             universe: 0,
-            maps: box(context_maps()),
             extra: universe_impls(),
             arity: fn(t: u32) -> usize: 0,
             hidden: box(unseen()),

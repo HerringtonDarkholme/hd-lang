@@ -46,7 +46,9 @@ test("NFC uses a sized owned output, including expansion and memory growth", () 
 });
 
 const stages = join(import.meta.dirname, "../../../target/stages");
-const front = join(stages, "page_front.wasm");
+const page = join(stages, "page.wasm");
+/** The first byte of an instance's first job (`crates/hd_web/src/stage.rs`). */
+const [FRONT, OPT] = [1, 3];
 
 interface Stages {
   start_stage(packed: number, packedLength: number, at: number, length: number): number;
@@ -62,7 +64,7 @@ const bare = Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0);
 const frameOf = (module: Uint8Array) => zstdCompressSync(Buffer.concat([module, bare]));
 
 test("a stage does its jobs one after another, each asking the compiler inside its call", (context) => {
-  if (!existsSync(front)) {
+  if (!existsSync(page)) {
     context.skip("run scripts/build-stages.sh");
     return;
   }
@@ -88,7 +90,7 @@ test("a stage does its jobs one after another, each asking the compiler inside i
     },
     hd_ask_output: () => given,
   })).hd_web as unknown as Stages;
-  const module = readFileSync(front);
+  const module = readFileSync(page);
   const packed = put(0, frameOf(module));
   const running = host.start_stage(0, packed, 0, module.length);
   const run = (text: string) => {
@@ -96,6 +98,7 @@ test("a stage does its jobs one after another, each asking the compiler inside i
     host.take_answer(out);
     return new DataView(memory.buffer, out, length);
   };
+  assert.equal(run(String.fromCharCode(FRONT)).byteLength, 1);
   for (const key of ["a", "b"]) {
     const answer = run(`syntax ${key}`);
     assert.equal(answer.getUint8(0), 0);
@@ -115,13 +118,13 @@ test("a stage does its jobs one after another, each asking the compiler inside i
 });
 
 test("the optimizer's stage keeps its settings between jobs, and says what does not read", (context) => {
-  if (!existsSync(join(stages, "page_opt.wasm"))) {
+  if (!existsSync(page)) {
     context.skip("run scripts/build-stages.sh");
     return;
   }
   const memory = new WebAssembly.Memory({ initial: 128 });
   const host = compilerImports(() => compiler(memory)).hd_web as unknown as Stages;
-  const module = readFileSync(join(stages, "page_opt.wasm"));
+  const module = readFileSync(page);
   const packed = frameOf(module);
   new Uint8Array(memory.buffer).set(packed, 0);
   const [job, out] = [5 << 20, 6 << 20] as const;
@@ -133,7 +136,7 @@ test("the optimizer's stage keeps its settings between jobs, and says what does 
     return new TextDecoder().decode(new Uint8Array(memory.buffer, out, length));
   };
   // The settings do not read: the stage takes them, and says so of each job.
-  assert.equal(run(0), "\0");
+  assert.equal(run(OPT), "\0");
   const first = run(9);
   assert.match(first, /the settings do not read/);
   assert.equal(run(9), first);

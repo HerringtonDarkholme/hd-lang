@@ -144,6 +144,7 @@
     ;; 44 |         true => b.cmp(&a)
         local.get $b
         local.get $a
+    ;; 45 |         false => a.cmp(&b)
         i32.lt_s
     ;; 48 |         _ => false
         local.set $reverse
@@ -317,6 +318,7 @@
     ;; 44 |         true => b.cmp(&a)
         local.get $b
         local.get $a
+    ;; 45 |         false => a.cmp(&b)
         i32.lt_s
     ;; 48 |         _ => false
         local.set $reverse
