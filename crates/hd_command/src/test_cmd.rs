@@ -1385,6 +1385,8 @@ pub(crate) fn run(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
         ))
     })?;
     let (update, shrink_fresh) = (flag(r), flag(r));
+    // A durable run is Wasmtime's.
+    #[cfg_attr(not(feature = "wasmtime"), expect(unused_variables))]
     let durable = flag(r);
     let limits = ProgramLimits {
         wall_ms: flag(r).then(|| r.u64()),
