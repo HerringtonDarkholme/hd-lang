@@ -4,7 +4,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl StringBuilder.push" (func $"impl StringBuilder.push" (param i32 i32 i32)))
   (import "fixture" "impl ByteBuffer for TextBuffer.take_text" (func $"impl ByteBuffer for TextBuffer.take_text" (param i32) (result i32 i32)))
-  (import "fixture" "release_value[std.text.StringBuilder]" (func $"release_value[std.text.StringBuilder]" (param i32)))
+  (import "fixture" "release_value[std.rt.memory.Buffer[u8]]" (func $"release_value[std.rt.memory.Buffer[u8]]" (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -32,14 +32,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 48
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 48
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
@@ -63,24 +63,6 @@
     i32.const 0
     i32.store $heap offset=16
     local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=40
-    local.get $t0
     i32.const 8
     i32.add
     local.get $t2
@@ -95,7 +77,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.text.StringBuilder]"
+    call $"release_value[std.rt.memory.Buffer[u8]]"
     local.get $provider0
     local.get $t3
     local.get $t2
@@ -124,7 +106,7 @@
       unreachable
     end
     local.get $t0
-    i32.const 48
+    i32.const 24
     i32.add
     global.set $stack
   )
@@ -134,7 +116,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl StringBuilder.push" (func $"impl StringBuilder.push" (param i32 i32 i32)))
   (import "fixture" "impl ByteBuffer for TextBuffer.take_text" (func $"impl ByteBuffer for TextBuffer.take_text" (param i32) (result i32 i32)))
-  (import "fixture" "release_value[std.text.StringBuilder]" (func $"release_value[std.text.StringBuilder]" (param i32)))
+  (import "fixture" "release_value[std.rt.memory.Buffer[u8]]" (func $"release_value[std.rt.memory.Buffer[u8]]" (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -162,14 +144,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 48
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 48
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
@@ -193,24 +175,6 @@
     i32.const 0
     i32.store $heap offset=16
     local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=40
-    local.get $t0
     i32.const 8
     i32.add
     local.get $t2
@@ -225,7 +189,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.text.StringBuilder]"
+    call $"release_value[std.rt.memory.Buffer[u8]]"
     local.get $provider0
     local.get $t3
     local.get $t2
@@ -254,7 +218,7 @@
       unreachable
     end
     local.get $t0
-    i32.const 48
+    i32.const 24
     i32.add
     global.set $stack
   )

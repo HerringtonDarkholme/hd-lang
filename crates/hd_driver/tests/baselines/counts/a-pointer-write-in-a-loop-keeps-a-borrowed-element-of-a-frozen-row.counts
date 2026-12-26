@@ -49,6 +49,7 @@ pub fn main() -> void $ Console:
 >   retain *mut app.main.Cell (stored)
     g.touch()
     g.touch_mut()
+>   release app.main.Grid (last use)
     println(a.n)
 == @build: release
 # @dump: counts stdout
@@ -94,6 +95,7 @@ pub fn main() -> void $ Console:
 >   retain *mut app.main.Cell (stored)
     g.touch()
     g.touch_mut()
+>   release app.main.Grid (last use)
     println(a.n)
 == @build: release checked
 # @dump: counts stdout
@@ -139,4 +141,5 @@ pub fn main() -> void $ Console:
 >   retain *mut app.main.Cell (stored)
     g.touch()
     g.touch_mut()
+>   release app.main.Grid (last use)
     println(a.n)

@@ -18,10 +18,11 @@ fn replace(value: &mut (Bucket?)) -> void:
 
 pub fn main() -> void $ Console:
     let mut value: Bucket? = .Some(Bucket { items: ["original"] })
+> app/main/main
+>   release app.main.Bucket? (last use)
     replace(&mut value)
     match &value:
         .Some(bucket) => println(bucket.items[0])
-> app/main/main
 >   retain string (stored)
         .None => println("missing")
 == @build: checked
@@ -43,10 +44,11 @@ fn replace(value: &mut (Bucket?)) -> void:
 
 pub fn main() -> void $ Console:
     let mut value: Bucket? = .Some(Bucket { items: ["original"] })
+> app/main/main
+>   release app.main.Bucket? (last use)
     replace(&mut value)
     match &value:
         .Some(bucket) => println(bucket.items[0])
-> app/main/main
 >   retain string (stored)
         .None => println("missing")
 == @build: release
@@ -68,8 +70,9 @@ fn replace(value: &mut (Bucket?)) -> void:
 
 pub fn main() -> void $ Console:
     let mut value: Bucket? = .Some(Bucket { items: ["original"] })
-    replace(&mut value)
 > app/main/main
+>   release app.main.Bucket? (last use)
+    replace(&mut value)
 >   release string (last use)
     match &value:
 >   release string (last use)
@@ -95,8 +98,9 @@ fn replace(value: &mut (Bucket?)) -> void:
 
 pub fn main() -> void $ Console:
     let mut value: Bucket? = .Some(Bucket { items: ["original"] })
-    replace(&mut value)
 > app/main/main
+>   release app.main.Bucket? (last use)
+    replace(&mut value)
 >   release string (last use)
     match &value:
 >   release string (last use)

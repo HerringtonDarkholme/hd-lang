@@ -458,7 +458,7 @@
     i32.add
     global.set $stack
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $s.0 i32) (local $block i32) (local $t1 i32) (local $t3 i32) (local $t2 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $s.0 i32) (local $block i32) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $t2 i32)
     ;; 51 |     s := "hd" + "!"
     global.get $stack
     global.get $stack_limit
@@ -474,18 +474,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=48
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=72
     i32.const 3
     call $rt:str
     local.tee $s.0
@@ -513,6 +501,9 @@
     i32.const 8
     i32.add
     ;; 51 |     s := "hd" + "!"
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     ;; 52 |     words := ["a", "b", "c"]
     local.get $t0
@@ -551,6 +542,9 @@
     i32.load $heap offset=16
     local.set $t1
     ;; 51 |     s := "hd" + "!"
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=24
     i32.store $heap offset=32
     ;; 52 |     words := ["a", "b", "c"]
     local.get $t0
@@ -643,6 +637,9 @@
     i32.const 8
     i32.add
     ;; 51 |     s := "hd" + "!"
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=48
     i32.store $heap offset=56
     ;; 54 |     m := wide(2).len() + zeros(3).len() + halves([1, 2]).len() + names(3, s).len()
     local.get $t0
@@ -707,6 +704,9 @@
     i32.const 8
     i32.add
     ;; 51 |     s := "hd" + "!"
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=72
     i32.store $heap offset=80
     ;; 55 |     println(n + m + points([1], s).len() + shades(2, s).len() + plains(2).len())
     local.get $t0
@@ -1991,14 +1991,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 64
+    i32.const 40
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 64
+    i32.const 40
     i32.sub
     local.tee $t0
     global.set $stack
@@ -2017,24 +2017,6 @@
     local.get $t0
     local.get $xs.len
     i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=40
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=44
     local.get $t0
     i32.load $heap offset=20
     local.get $t0
@@ -2121,22 +2103,22 @@
               local.set $t2
               local.get $t0
               local.get $xs.len
-              i32.store $heap offset=48
+              i32.store $heap offset=24
               local.get $t0
               local.get $xs.buffer.ptr
-              i32.store $heap offset=52
+              i32.store $heap offset=28
               local.get $t0
               local.get $t1
-              i32.store $heap offset=56
+              i32.store $heap offset=32
               local.get $t0
-              i32.const 48
+              i32.const 24
               i32.add
               local.get $t2
               call $"impl[T] List[T].reserve_for[i32]"
               local.get $t0
-              i32.load $heap offset=48
+              i32.load $heap offset=24
               local.get $t0
-              i32.load $heap offset=52
+              i32.load $heap offset=28
               local.set $xs.buffer.ptr
               local.set $xs.len
             end
@@ -2173,7 +2155,7 @@
     local.get $xs.buffer.ptr
     local.get $t1
     local.get $t0
-    i32.const 64
+    i32.const 40
     i32.add
     global.set $stack
   )

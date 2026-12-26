@@ -30,12 +30,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
     local.get $provider1
     local.get $provider1.vtable
     i32.load $heap
@@ -58,6 +52,9 @@
     i32.const 8
     i32.add
     ;; 22 |     x := args().len()
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     ;; 24 |     total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(T0 {})]) }, x)
     local.get $t0
@@ -148,6 +145,9 @@
     i32.const 8
     i32.add
     ;; 22 |     x := args().len()
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=24
     i32.store $heap offset=32
     ;; 25 |     total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(T1 {})]) }, x)
     local.get $t0

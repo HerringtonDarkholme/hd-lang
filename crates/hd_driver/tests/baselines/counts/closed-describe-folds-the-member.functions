@@ -35,7 +35,6 @@ std/rt.alloc/release_value#0 [std.rt.memory.Buffer[usize]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[string]]
 std/rt.alloc/release_value#0 [List[string]]
 std/rt.alloc/release_value#0 [std.format.DebugWriter]
-std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 rt:panic#0
 rt:panic_with

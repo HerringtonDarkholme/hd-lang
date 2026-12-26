@@ -28,14 +28,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 128
+    i32.const 96
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 128
+    i32.const 96
     i32.sub
     local.tee $t0
     global.set $stack
@@ -123,21 +123,6 @@
       local.get $escaped
       local.get $t2
       i32.store $heap offset=8
-      local.get $escaped
-      i32.const 1
-      i32.store $heap offset=12
-      local.get $escaped
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $escaped
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $escaped
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $escaped
-      i32.const 1
-      i32.store $heap offset=28
     ;; 37 |     println("${decoded.len()} ${decoded[2]}")
       local.get $escaped
       local.set $t1
@@ -271,9 +256,9 @@
     ;; 33 |     escaped := "ab%01"
       local.get $t0
       i64.const 0
-      i64.store $heap offset=88
+      i64.store $heap offset=72
       local.get $t0
-      i32.const 96
+      i32.const 80
       i32.add
       local.set $escaped
     ;; 38 |     println("${decode(&short)[1]}")
@@ -286,21 +271,6 @@
       local.get $escaped
       local.get $t1
       i32.store $heap offset=8
-      local.get $escaped
-      i32.const 1
-      i32.store $heap offset=12
-      local.get $escaped
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $escaped
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $escaped
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $escaped
-      i32.const 1
-      i32.store $heap offset=28
       local.get $escaped
       local.set $short
       local.get $short
@@ -405,7 +375,7 @@
     ;; 33 |     escaped := "ab%01"
     end
     local.get $t0
-    i32.const 128
+    i32.const 96
     i32.add
     global.set $stack
   )
@@ -414,14 +384,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
@@ -461,21 +431,6 @@
       local.get $bytes
       local.get $text
       i32.store $heap offset=8
-      local.get $bytes
-      i32.const 1
-      i32.store $heap offset=12
-      local.get $bytes
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $bytes
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $bytes
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $bytes
-      i32.const 1
-      i32.store $heap offset=28
     ;; 27 |     let at = 0
       i32.const 0
       local.set $text
@@ -539,29 +494,26 @@
     end
     local.get $self.0
     local.get $t0
-    i32.const 40
+    i32.const 24
     i32.add
     global.set $stack
   )
-  (func $decode (param $text i32) (result i32 i32 i32) (local $t0 i32) (local $self.0 i32) (local $self i32) (local $bytes i32) (local $out i32) (local $size i32) (local $t1 i32) (local $t2 i32)
+  (func $decode (param $text i32) (result i32 i32 i32) (local $self.0 i32) (local $self i32) (local $bytes i32) (local $t0 i32) (local $out i32) (local $size i32) (local $t1 i32) (local $t2 i32)
     ;; 12 |     bytes := text.to_utf8()
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 64
+    i32.const 48
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 64
+    i32.const 48
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=40
     block
       local.get $text
       i32.load $heap
@@ -598,21 +550,6 @@
       local.get $bytes
       local.get $text
       i32.store $heap offset=8
-      local.get $bytes
-      i32.const 1
-      i32.store $heap offset=12
-      local.get $bytes
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $bytes
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $bytes
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $bytes
-      i32.const 1
-      i32.store $heap offset=28
     ;; 13 |     let mut out: List[u8] = []
       i32.const 0
       call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u8]"
@@ -621,7 +558,10 @@
       local.set $self
     ;; 12 |     bytes := text.to_utf8()
       local.get $t0
-      i32.const 48
+      i64.const 0
+      i64.store $heap offset=24
+      local.get $t0
+      i32.const 32
       i32.add
       local.set $out
     ;; 13 |     let mut out: List[u8] = []
@@ -943,7 +883,7 @@
     local.get $self.0
     local.get $self
     local.get $t0
-    i32.const 64
+    i32.const 48
     i32.add
     global.set $stack
   )
@@ -977,14 +917,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 128
+    i32.const 96
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 128
+    i32.const 96
     i32.sub
     local.tee $t0
     global.set $stack
@@ -1072,21 +1012,6 @@
       local.get $escaped
       local.get $t2
       i32.store $heap offset=8
-      local.get $escaped
-      i32.const 1
-      i32.store $heap offset=12
-      local.get $escaped
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $escaped
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $escaped
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $escaped
-      i32.const 1
-      i32.store $heap offset=28
     ;; 37 |     println("${decoded.len()} ${decoded[2]}")
       local.get $escaped
       local.set $t1
@@ -1220,9 +1145,9 @@
     ;; 33 |     escaped := "ab%01"
       local.get $t0
       i64.const 0
-      i64.store $heap offset=88
+      i64.store $heap offset=72
       local.get $t0
-      i32.const 96
+      i32.const 80
       i32.add
       local.set $escaped
     ;; 38 |     println("${decode(&short)[1]}")
@@ -1235,21 +1160,6 @@
       local.get $escaped
       local.get $t1
       i32.store $heap offset=8
-      local.get $escaped
-      i32.const 1
-      i32.store $heap offset=12
-      local.get $escaped
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $escaped
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $escaped
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $escaped
-      i32.const 1
-      i32.store $heap offset=28
       local.get $escaped
       local.set $short
       local.get $short
@@ -1354,7 +1264,7 @@
     ;; 33 |     escaped := "ab%01"
     end
     local.get $t0
-    i32.const 128
+    i32.const 96
     i32.add
     global.set $stack
   )
@@ -1363,14 +1273,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
@@ -1410,21 +1320,6 @@
       local.get $bytes
       local.get $text
       i32.store $heap offset=8
-      local.get $bytes
-      i32.const 1
-      i32.store $heap offset=12
-      local.get $bytes
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $bytes
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $bytes
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $bytes
-      i32.const 1
-      i32.store $heap offset=28
     ;; 27 |     let at = 0
       i32.const 0
       local.set $text
@@ -1488,29 +1383,26 @@
     end
     local.get $self.0
     local.get $t0
-    i32.const 40
+    i32.const 24
     i32.add
     global.set $stack
   )
-  (func $decode (param $text i32) (result i32 i32 i32) (local $t0 i32) (local $self.0 i32) (local $self i32) (local $bytes i32) (local $out i32) (local $size i32) (local $t1 i32) (local $t2 i32)
+  (func $decode (param $text i32) (result i32 i32 i32) (local $self.0 i32) (local $self i32) (local $bytes i32) (local $t0 i32) (local $out i32) (local $size i32) (local $t1 i32) (local $t2 i32)
     ;; 12 |     bytes := text.to_utf8()
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 64
+    i32.const 48
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 64
+    i32.const 48
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=40
     block
       local.get $text
       i32.load $heap
@@ -1547,21 +1439,6 @@
       local.get $bytes
       local.get $text
       i32.store $heap offset=8
-      local.get $bytes
-      i32.const 1
-      i32.store $heap offset=12
-      local.get $bytes
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $bytes
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $bytes
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $bytes
-      i32.const 1
-      i32.store $heap offset=28
     ;; 13 |     let mut out: List[u8] = []
       i32.const 0
       call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u8]"
@@ -1570,7 +1447,10 @@
       local.set $self
     ;; 12 |     bytes := text.to_utf8()
       local.get $t0
-      i32.const 48
+      i64.const 0
+      i64.store $heap offset=24
+      local.get $t0
+      i32.const 32
       i32.add
       local.set $out
     ;; 13 |     let mut out: List[u8] = []
@@ -1892,7 +1772,7 @@
     local.get $self.0
     local.get $self
     local.get $t0
-    i32.const 64
+    i32.const 48
     i32.add
     global.set $stack
   )

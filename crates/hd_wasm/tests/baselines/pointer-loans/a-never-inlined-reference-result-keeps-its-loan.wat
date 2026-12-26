@@ -376,7 +376,7 @@
     end
     local.get $value
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $p i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t2 i32) (local $t1 i32) (local $p i32) (local $t3 i32) (local $t0 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32)
     ;; 36 |     p := box(Slots { items: ["original-" + "z".repeat(40)] })
     global.get $stack
     global.get $stack_limit
@@ -392,15 +392,15 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     block
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]"
       local.set $p
       local.set $t1
       local.set $t2
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       local.get $t0
       i32.const 8
       i32.add

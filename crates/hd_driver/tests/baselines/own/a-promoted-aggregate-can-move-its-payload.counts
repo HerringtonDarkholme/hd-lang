@@ -37,6 +37,7 @@ fn first[T < Copy](items: List[T]) -> T?:
     if items.len() > 0: .Some(items[0]) else: .None
 > app/main/first
 >   retain string (stored)
+>   release List[string] (last use)
 
 fn option_len(items: List[string]) -> usize:
     first(items).unwrap_or("").len()
@@ -61,6 +62,8 @@ fn mixed_lookup(values: Map[usize, i32]) -> i32:
     let total: i32 = 0
     let i = 0
     while i < 4:
+> app/main/mixed_lookup
+>   release Map[usize, i32] (last use)
         total += values.get(&(i % 2)).copied().unwrap_or(0)
         i += 1
     total
@@ -156,6 +159,7 @@ fn first[T < Copy](items: List[T]) -> T?:
     if items.len() > 0: .Some(items[0]) else: .None
 > app/main/first
 >   retain string (stored)
+>   release List[string] (last use)
 
 fn option_len(items: List[string]) -> usize:
     first(items).unwrap_or("").len()
@@ -180,6 +184,8 @@ fn mixed_lookup(values: Map[usize, i32]) -> i32:
     let total: i32 = 0
     let i = 0
     while i < 4:
+> app/main/mixed_lookup
+>   release Map[usize, i32] (last use)
         total += values.get(&(i % 2)).copied().unwrap_or(0)
         i += 1
     total

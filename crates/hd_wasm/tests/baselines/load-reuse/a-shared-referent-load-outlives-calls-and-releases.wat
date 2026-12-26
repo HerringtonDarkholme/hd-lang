@@ -50,14 +50,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 24
+    i32.const 16
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 24
+    i32.const 16
     i32.sub
     local.tee $t0
     global.set $stack
@@ -70,12 +70,6 @@
     i64.const 0
     i64.store $heap
     i32.store $heap offset=8
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=16
     ;; 26 |         i64(Arc::strong_count(&c))
     local.get $t0
     i32.const 8
@@ -88,7 +82,7 @@
     i64.extend_i32_u
     ;; 25 |         c := self.count.clone()
     local.get $t0
-    i32.const 24
+    i32.const 16
     i32.add
     global.set $stack
   )
@@ -471,7 +465,7 @@
     local.get $t0
     i64.add
   )
-  (func $grow (param $n i64) (result i64) (local $t0 i32) (local $alignment i32) (local $xs.buffer.ptr i32)
+  (func $grow (param $n i64) (result i64) (local $alignment i32) (local $xs.buffer.ptr i32) (local $t0 i32)
     ;; 30 |     let mut xs: List[i64] = []
     global.get $stack
     global.get $stack_limit
@@ -487,9 +481,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     i32.const 8
     local.set $alignment
     block
@@ -498,6 +489,9 @@
       end
     end
     ;; 31 |     xs.push(n)
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     local.get $t0
     ;; 30 |     let mut xs: List[i64] = []
     local.get $alignment

@@ -119,7 +119,7 @@
       call $"impl[K < Eq & Hash, V] Map[K, V] #2.reserve[string, usize]"
     end
   )
-  (func $"impl[K < Eq & Hash, V] Map[K, V] #2.rehash[string, usize]" (param $t13 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i64) (local $t0 i32) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i64)
+  (func $"impl[K < Eq & Hash, V] Map[K, V] #2.rehash[string, usize]" (param $t13 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i64) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i64) (local $t0 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -135,9 +135,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     block
       local.get $t1
       local.get $t2
@@ -163,6 +160,9 @@
       local.set $t5
       i64.const 0
       local.set $t6
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       local.get $t0
       i32.const 8
       i32.add

@@ -31,6 +31,7 @@ fn sum[T < Add[Out = T] & Copy](items: List[T], zero: T) -> T:
     for item in items:
 > app/main/sum
 >   release string? (last use)
+>   release std.collections.list.ListIntoIter[string] (last use)
         total = total + item
 >   release string (overwritten)
     total

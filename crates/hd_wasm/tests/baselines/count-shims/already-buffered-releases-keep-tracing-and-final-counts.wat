@@ -16,20 +16,17 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 64
+    i32.const 48
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 64
+    i32.const 48
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=40
     local.get $t0
     i64.const 0
     i64.store $heap
@@ -42,21 +39,6 @@
     local.get $t0
     local.get $held.buffer.ptr
     i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
     local.get $t0
     i32.load $heap offset=16
     local.set $held.len
@@ -85,14 +67,17 @@
     i32.const 8
     i32.add
     ;; 12 |     let mut held = xs.clone()
-    i32.store $heap offset=48
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=24
+    i32.store $heap offset=32
     ;; 13 |     held = [xs[0]]
     local.get $t0
     i32.const 1
-    i32.store $heap offset=52
+    i32.store $heap offset=36
     local.get $t0
     i32.const 0
-    i32.store $heap offset=56
+    i32.store $heap offset=40
     i32.const 0
     local.get $t0
     i32.load $heap offset=16
@@ -130,7 +115,7 @@
       i32.store $heap
     end
     local.get $t0
-    i32.const 48
+    i32.const 32
     i32.add
     local.get $block
     call $"impl[T] FromListLiteral[T] for List[T].literal_push[*Ring]"
@@ -139,18 +124,18 @@
     i32.add
     call $"release_value[List[*mut Ring]]"
     local.get $t0
-    i32.load $heap offset=48
+    i32.load $heap offset=32
     local.get $t0
-    i32.load $heap offset=52
+    i32.load $heap offset=36
     local.get $t0
-    i32.load $heap offset=56
+    i32.load $heap offset=40
     ;; 12 |     let mut held = xs.clone()
     local.get $held.buffer.ptr
     local.get $held.buffer.capacity
     local.get $held.len
     call $rt:release_spilled
     local.get $t0
-    i32.const 64
+    i32.const 48
     i32.add
     global.set $stack
   )

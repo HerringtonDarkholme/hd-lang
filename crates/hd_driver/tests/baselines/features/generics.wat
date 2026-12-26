@@ -10,7 +10,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $"keep[string]" (param $x.0 i32) (param $x.1 i32) (result i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $out.buffer.ptr i32) (local $t2 i32)
+  (func $"keep[string]" (param $x.0 i32) (param $x.1 i32) (result i32 i32 i32) (local $t1 i32) (local $out.buffer.ptr i32) (local $t0 i32) (local $t2 i32)
     ;; 17 |     let mut out: List[T] = []
     global.get $stack
     global.get $stack_limit
@@ -26,9 +26,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     i32.const 4
     local.set $t1
     block
@@ -37,6 +34,9 @@
       end
     end
     ;; 18 |     out.push(x)
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     local.get $t0
     ;; 17 |     let mut out: List[T] = []
     local.get $t1

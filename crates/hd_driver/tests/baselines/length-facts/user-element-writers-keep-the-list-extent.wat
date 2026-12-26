@@ -825,10 +825,10 @@
 )
 == @build: release
 (module
-  (import "fixture" "release_value[List[usize]]" (func $"release_value[List[usize]]" (param i32)))
+  (import "fixture" "release_value[std.rt.memory.Buffer[usize]]" (func $"release_value[std.rt.memory.Buffer[usize]]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $probe_proofs (param $n i32) (result i32 i32 i32 i32 i32) (local $t4 i32) (local $alignment'1 i32) (local $t0 i32) (local $alignment'2 i32) (local $t1 i32) (local $alignment'3 i32) (local $t2 i32) (local $capacity'1 i32) (local $alignment'4 i32) (local $t3 i32) (local $capacity'2 i32) (local $capacity'3 i32) (local $t5 i32) (local $a i32) (local $b i32) (local $c i32)
+  (func $probe_proofs (param $n i32) (result i32 i32 i32 i32 i32) (local $alignment'1 i32) (local $t0 i32) (local $t4 i32) (local $alignment'2 i32) (local $t1 i32) (local $alignment'3 i32) (local $t2 i32) (local $capacity'1 i32) (local $alignment'4 i32) (local $t3 i32) (local $capacity'2 i32) (local $capacity'3 i32) (local $t5 i32) (local $a i32) (local $b i32) (local $c i32)
     ;; ...
     ;; 56 |     for i in 0..n:
     local.set $capacity'1
@@ -1062,7 +1062,7 @@
     local.get $t4
     i32.const 8
     i32.add
-    call $"release_value[List[usize]]"
+    call $"release_value[std.rt.memory.Buffer[usize]]"
     ;; ...
   )
 )

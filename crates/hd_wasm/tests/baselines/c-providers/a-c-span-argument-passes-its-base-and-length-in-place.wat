@@ -28,28 +28,22 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 6 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $n i32) (local $t3 i32) (local $t4 i32) (local $t5 i64) (local $t6 i64) (local $t7 i64) (local $t8 i64) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (local $t2 i32) (local $t1 i32) (local $n i32) (local $t3 i32) (local $t0 i32) (local $t4 i32) (local $t5 i64) (local $t6 i64) (local $t7 i64) (local $t8 i64) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32)
     ;; 16 |     disk := $.use(Disk)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 160
+    i32.const 128
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 160
+    i32.const 128
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=64
     block
     ;; 17 |     let data: List[u8] = [1, 2]
       i32.const 2
@@ -58,6 +52,9 @@
       local.set $t1
       local.set $t2
     ;; 16 |     disk := $.use(Disk)
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       local.get $t0
       i32.const 8
       i32.add
@@ -113,21 +110,6 @@
       local.get $t3
       local.get $t2
       i32.store $heap offset=8
-      local.get $t3
-      i32.const 1
-      i32.store $heap offset=12
-      local.get $t3
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $t3
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $t3
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $t3
-      i32.const 1
-      i32.store $heap offset=28
     ;; 18 |     let mut into: List[i32] = [3]
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]"
@@ -136,7 +118,10 @@
       local.set $t2
     ;; 16 |     disk := $.use(Disk)
       local.get $t0
-      i32.const 72
+      i64.const 0
+      i64.store $heap offset=48
+      local.get $t0
+      i32.const 56
       i32.add
       local.set $t4
     ;; 18 |     let mut into: List[i32] = [3]
@@ -168,9 +153,9 @@
     ;; 16 |     disk := $.use(Disk)
       local.get $t0
       i64.const 0
-      i64.store $heap offset=88
+      i64.store $heap offset=72
       local.get $t0
-      i32.const 96
+      i32.const 80
       i32.add
       local.set $t4
     ;; 18 |     let mut into: List[i32] = [3]
@@ -183,21 +168,6 @@
       local.get $t4
       local.get $t2
       i32.store $heap offset=8
-      local.get $t4
-      i32.const 1
-      i32.store $heap offset=12
-      local.get $t4
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $t4
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $t4
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $t4
-      i32.const 1
-      i32.store $heap offset=28
     ;; 19 |     n := disk.write(&data)
       local.get $t3
       local.set $n
@@ -219,9 +189,9 @@
     ;; 16 |     disk := $.use(Disk)
       local.get $t0
       i64.const 0
-      i64.store $heap offset=128
+      i64.store $heap offset=96
       local.get $t0
-      i32.const 136
+      i32.const 104
       i32.add
       local.set $n
     ;; 19 |     n := disk.write(&data)
@@ -246,9 +216,9 @@
     ;; 16 |     disk := $.use(Disk)
       local.get $t0
       i64.const 0
-      i64.store $heap offset=144
+      i64.store $heap offset=112
       local.get $t0
-      i32.const 152
+      i32.const 120
       i32.add
       local.set $provider1
     ;; 20 |     ok := disk.fill(&mut into)
@@ -412,7 +382,7 @@
     ;; 16 |     disk := $.use(Disk)
     end
     local.get $t0
-    i32.const 160
+    i32.const 128
     i32.add
     global.set $stack
   )

@@ -13,7 +13,7 @@
   (import "fixture" "impl[T] List[T].reserve[usize]" (func $"impl[T] List[T].reserve[usize]" (param i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[usize]" (func $"impl[T] List[T].reserve_for[usize]" (param i32 i32)))
   (import "fixture" "impl[T] List[T].extend[usize, List[usize]]" (func $"impl[T] List[T].extend[usize, List[usize]]" (param i32 i32 i32 i32)))
-  (import "fixture" "release_value[List[usize]]" (func $"release_value[List[usize]]" (param i32)))
+  (import "fixture" "release_value[std.rt.memory.Buffer[usize]]" (func $"release_value[std.rt.memory.Buffer[usize]]" (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -210,7 +210,7 @@
       call $rt:release_known
     end
   )
-  (func $copied (param $count i32) (result i32 i32 i32) (local $t0 i32) (local $block i32) (local $copy.buffer.capacity i32) (local $copy.buffer.ptr i32) (local $size i32)
+  (func $copied (param $count i32) (result i32 i32 i32) (local $block i32) (local $t0 i32) (local $copy.buffer.capacity i32) (local $copy.buffer.ptr i32) (local $size i32)
     ;; 21 |     let mut xs: List[usize] = [count]
     global.get $stack
     global.get $stack_limit
@@ -226,12 +226,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
     i32.const 12
     call $alloc
     local.tee $block
@@ -244,6 +238,9 @@
     local.get $block
     i32.const 8
     i32.add
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     local.get $t0
     i32.const 1
@@ -265,6 +262,9 @@
     local.get $t0
     i32.load $heap offset=16
     local.set $copy.buffer.capacity
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=24
     i32.store $heap offset=32
     local.get $t0
     local.get $block
@@ -407,28 +407,22 @@
     i32.add
     global.set $stack
   )
-  (func $captured (param $count i32) (result i32) (local $t0 i32) (local $block i32) (local $size i32)
+  (func $captured (param $count i32) (result i32) (local $block i32) (local $t0 i32) (local $size i32)
     ;; 11 |     let mut xs: List[usize] = [count]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 88
+    i32.const 72
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 88
+    i32.const 72
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=40
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=64
     i32.const 12
     call $alloc
     local.tee $block
@@ -455,21 +449,6 @@
     local.get $t0
     i32.const 1
     i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
     ;; 13 |     xs.reserve(count)
     local.get $t0
     i32.const 8
@@ -622,9 +601,9 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[usize]]"
+    call $"release_value[std.rt.memory.Buffer[usize]]"
     local.get $t0
-    i32.const 88
+    i32.const 72
     i32.add
     global.set $stack
   )

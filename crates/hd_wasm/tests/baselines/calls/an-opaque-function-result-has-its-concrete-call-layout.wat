@@ -5,7 +5,7 @@
   (import "fixture" "impl Display for i64.write" (func $"impl Display for i64.write" (param i32 i32)))
   (import "fixture" "impl StringBuilder.build" (func $"impl StringBuilder.build" (param i32) (result i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "release_value[std.text.StringBuilder]" (func $"release_value[std.text.StringBuilder]" (param i32)))
+  (import "fixture" "release_value[std.rt.memory.Buffer[u8]]" (func $"release_value[std.rt.memory.Buffer[u8]]" (param i32)))
   (import "fixture" "impl StringBuilder.text_width" (func $"impl StringBuilder.text_width" (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
@@ -47,24 +47,6 @@
       local.get $t0
       i32.store $heap offset=8
       local.get $t4
-      i32.const 1
-      i32.store $heap offset=12
-      local.get $t4
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $t4
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $t4
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $t4
-      i32.const 1
-      i32.store $heap offset=28
-      local.get $t4
-      i32.const 1
-      i32.store $heap offset=32
-      local.get $t4
       local.set $t0
       local.get $call
       local.get $t0
@@ -88,7 +70,7 @@
       local.get $t4
       if
         local.get $t4
-        call $"release_value[std.text.StringBuilder]"
+        call $"release_value[std.rt.memory.Buffer[u8]]"
       end
       i32.const 0
       local.set $t4

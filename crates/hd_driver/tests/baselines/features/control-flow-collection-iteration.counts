@@ -9,6 +9,7 @@ fn by_value(m: Map[string, string]) -> usize:
     for (k, v) in m:
 > app/main/by_value
 >   release (string, string)? (last use)
+>   release std.collections.map.MapIntoIter[string, string] (last use)
         n += k.len() + v.len()
     n
 
@@ -23,6 +24,7 @@ fn keys(m: Map[string, string]) -> List[string]:
     for (k, _) in m:
 > app/main/keys
 >   release (string, string)? (last use)
+>   release std.collections.map.MapIntoIter[string, string] (last use)
         out.push(k)
 >   retain string (stored)
     out

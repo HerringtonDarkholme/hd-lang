@@ -77,7 +77,7 @@
     local.get $provider0.vtable
     return_call $"println[i64]"
   )
-  (func $make (param $i i32) (result i32 i32 i32) (local $t0 i32) (local $x f64) (local $t1 f64)
+  (func $make (param $i i32) (result i32 i32 i32) (local $x f64) (local $t0 i32) (local $t1 f64)
     ;; 11 |     x := f64(i)
     global.get $stack
     global.get $stack_limit
@@ -93,9 +93,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     local.get $i
     f64.convert_i32_u
     local.tee $x
@@ -115,6 +112,9 @@
     i32.const 8
     i32.add
     ;; 11 |     x := f64(i)
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     ;; 12 |     [x, x + 1.0]
     local.get $t0
@@ -264,7 +264,7 @@
     local.get $provider0.vtable
     return_call $"println[i64]"
   )
-  (func $make (param $i i32) (result i32 i32 i32) (local $t0 i32) (local $x f64) (local $t1 f64)
+  (func $make (param $i i32) (result i32 i32 i32) (local $x f64) (local $t0 i32) (local $t1 f64)
     ;; 11 |     x := f64(i)
     global.get $stack
     global.get $stack_limit
@@ -280,9 +280,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     local.get $i
     f64.convert_i32_u
     local.tee $x
@@ -302,6 +299,9 @@
     i32.const 8
     i32.add
     ;; 11 |     x := f64(i)
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     ;; 12 |     [x, x + 1.0]
     local.get $t0
@@ -459,7 +459,7 @@
     global.set $stack
     return_call $"println[i64]"
   )
-  (func $make (param $i i32) (result i32 i32 i32) (local $t0 i32) (local $x f64) (local $t1 f64)
+  (func $make (param $i i32) (result i32 i32 i32) (local $x f64) (local $t0 i32) (local $t1 f64)
     ;; 11 |     x := f64(i)
     global.get $stack
     global.get $stack_limit
@@ -475,9 +475,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     local.get $i
     f64.convert_i32_u
     local.tee $x
@@ -488,6 +485,9 @@
     i32.const 8
     call $room
     ;; 11 |     x := f64(i)
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     ;; 12 |     [x, x + 1.0]
     local.get $t0

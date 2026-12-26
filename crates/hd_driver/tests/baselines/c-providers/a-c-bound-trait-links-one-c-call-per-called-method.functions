@@ -125,7 +125,6 @@ std/rt.alloc/release_value#0 [List[i32]]
 std/rt.alloc/release_value#0 [List[u8]]
 std/rt.alloc/release_value#0 [List[u8]]
 std/rt.alloc/release_value#0 [std.rt.memory.Run[u8]]
-std/rt.alloc/release_value#0 [std.rt.memory.Run[u8]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 rt:hd:Console/write_sync
 rt:hd:pkg:4a5136287679f55232773dc2d414152a/write

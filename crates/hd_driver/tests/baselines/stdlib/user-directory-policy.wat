@@ -678,7 +678,7 @@
     i32.add
     global.set $stack
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $message.0'1 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t6 i32) (local $error'1 i32) (local $t7 i32) (local $t8 i32) (local $message.0'2 i32) (local $message.1'1 i32) (local $error'2 i32) (local $value.1'1 i32) (local $value.0'1 i32) (local $t9 i32) (local $message.1'2 i32) (local $message.0'3 i32) (local $value.1'2 i32) (local $value.0'2 i32) (local $value.0'3 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t14 i32) (local $t15 i32) (local $t16 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $message.0'1 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t6 i32) (local $t0 i32) (local $error'1 i32) (local $t7 i32) (local $t8 i32) (local $message.0'2 i32) (local $message.1'1 i32) (local $error'2 i32) (local $value.1'1 i32) (local $value.0'1 i32) (local $t9 i32) (local $message.1'2 i32) (local $message.0'3 i32) (local $value.1'2 i32) (local $value.0'2 i32) (local $value.0'3 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t14 i32) (local $t15 i32) (local $t16 i32)
     ;; 8 |     $.with(Env=box(ScriptedEnv::new({"HOME": "/home/alice"})), Sys=box(ScriptedSys::new({"os": "linux"}))):
     global.get $stack
     global.get $stack_limit
@@ -694,12 +694,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=40
     block
       i32.const 1
       call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_with_capacity[string, string]"
@@ -709,6 +703,9 @@
       local.set $t4
       local.set $t5
       local.set $message.0'1
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       local.get $t0
       i32.const 8
       i32.add
@@ -851,6 +848,9 @@
       local.set $message.0'1
       local.set $t6
       local.set $error'1
+      local.get $t0
+      i64.const 0
+      i64.store $heap offset=40
       local.get $t0
       i32.const 48
       i32.add
@@ -1571,7 +1571,7 @@
     local.get $t0
     local.get $env
   )
-  (func $user_directory_root (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32 i32 i32 i32) (local $t0 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t2 i32) (local $t1 i32)
+  (func $user_directory_root (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32 i32 i32 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -1587,9 +1587,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     block
       local.get $provider0
       local.get $provider0.vtable
@@ -1607,6 +1604,9 @@
       call_indirect $table0 (param i32 i32 i32) (result i32 i32)
       local.set $provider0
       local.set $provider0.vtable
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       local.get $t0
       i32.const 8
       i32.add
@@ -2191,7 +2191,7 @@
     local.get $t9
     local.get $t8
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $value.0 i32) (local $value.1 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t4 i32) (local $t5 i32) (local $t6 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $value.0 i32) (local $value.1 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t0 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32)
     ;; 8 |     $.with(Env=box(ScriptedEnv::new({"HOME": "/home/alice"})), Sys=box(ScriptedSys::new({"os": "linux"}))):
     global.get $stack
     global.get $stack_limit
@@ -2208,12 +2208,6 @@
     local.tee $t0
     global.set $stack
     local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=40
-    local.get $t0
     i32.const 1
     call $rt:map_seed
     call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, string]"
@@ -2222,6 +2216,9 @@
     local.set $t3
     local.set $value.1
     local.set $value.0
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     local.get $t0
     local.get $value.0
@@ -2321,6 +2318,9 @@
     local.set $t3
     local.set $value.1
     local.set $value.0
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=40
     i32.store $heap offset=48
     local.get $t0
     local.get $value.0

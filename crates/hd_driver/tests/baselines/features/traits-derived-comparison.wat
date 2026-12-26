@@ -137,9 +137,6 @@
     global.set $stack
     local.get $t0
     i64.const 0
-    i64.store $heap offset=24
-    local.get $t0
-    i64.const 0
     i64.store $heap
     local.get $t0
     local.get $gmask
@@ -166,6 +163,9 @@
       i32.mul
       i32.add
       local.set $base
+      local.get $t0
+      i64.const 0
+      i64.store $heap offset=24
       local.get $t0
       local.get $m.seed
       i64.store $heap offset=32
@@ -457,9 +457,6 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
-    local.get $t0
     local.get $s.0
     i32.store $heap offset=8
     local.get $t0
@@ -484,6 +481,9 @@
       i32.mul
       i32.add
       local.set $s.1
+      local.get $t0
+      i64.const 0
+      i64.store $heap offset=24
       local.get $t0
       local.get $m.seed
       i64.store $heap offset=32

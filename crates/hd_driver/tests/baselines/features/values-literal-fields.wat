@@ -14,7 +14,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $histogram (result i32 i32 i32) (local $t0 i32) (local $block i32)
+  (func $histogram (result i32 i32 i32) (local $block i32) (local $t0 i32)
     ;; 17 |     Histogram { buckets: [0, 0, 0, 0] }
     global.get $stack
     global.get $stack_limit
@@ -30,9 +30,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     i32.const 40
     call $alloc
     local.tee $block
@@ -45,6 +42,9 @@
     local.get $block
     i32.const 8
     i32.add
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     local.get $t0
     i32.const 4

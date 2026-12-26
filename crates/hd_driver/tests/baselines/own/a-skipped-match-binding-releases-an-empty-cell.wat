@@ -48,69 +48,6 @@
       local.get $t0
       f64.store $heap offset=16
       local.get $value
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $value
-      i32.const 1
-      i32.store $heap offset=28
-      local.get $value
-      i32.const 1
-      i32.store $heap offset=32
-      local.get $value
-      i32.const 1
-      i32.store $heap offset=36
-      local.get $value
-      i32.const 1
-      i32.store $heap offset=40
-      local.get $value
-      i32.const 1
-      i32.store $heap offset=44
-      local.get $value
-      i32.const 1
-      i32.store $heap offset=48
-      local.get $value
-      i32.const 1
-      i32.store $heap offset=52
-      local.get $value
-      i32.const 1
-      i32.store $heap offset=56
-      local.get $value
-      i32.const 1
-      i32.store $heap offset=60
-      local.get $value
-      i32.const 1
-      i32.store $heap offset=64
-      local.get $value
-      i32.const 1
-      i32.store $heap offset=68
-      local.get $value
-      i32.const 1
-      i32.store $heap offset=72
-      local.get $value
-      i32.const 1
-      i32.store $heap offset=76
-      local.get $value
-      i32.const 1
-      i32.store $heap offset=80
-      local.get $value
-      i32.const 1
-      i32.store $heap offset=84
-      local.get $value
-      i32.const 1
-      i32.store $heap offset=88
-      local.get $value
-      i32.const 1
-      i32.store $heap offset=92
-      local.get $value
-      i32.const 1
-      i32.store $heap offset=96
-      local.get $value
-      i32.const 1
-      i32.store $heap offset=100
-      local.get $value
-      i32.const 1
-      i32.store $heap offset=104
-      local.get $value
       local.set $t2
       local.get $t2
       i32.const 8573 ;; &"a"
@@ -154,78 +91,6 @@
       local.get $t2
       local.get $t0
       f64.store $heap offset=16
-      local.get $t2
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $t2
-      i32.const 1
-      i32.store $heap offset=28
-      local.get $t2
-      i32.const 1
-      i32.store $heap offset=32
-      local.get $t2
-      i32.const 1
-      i32.store $heap offset=36
-      local.get $t2
-      i32.const 1
-      i32.store $heap offset=40
-      local.get $t2
-      i32.const 1
-      i32.store $heap offset=44
-      local.get $t2
-      i32.const 1
-      i32.store $heap offset=48
-      local.get $t2
-      i32.const 1
-      i32.store $heap offset=52
-      local.get $t2
-      i32.const 1
-      i32.store $heap offset=56
-      local.get $t2
-      i32.const 1
-      i32.store $heap offset=60
-      local.get $t2
-      i32.const 1
-      i32.store $heap offset=64
-      local.get $t2
-      i32.const 1
-      i32.store $heap offset=68
-      local.get $t2
-      i32.const 1
-      i32.store $heap offset=72
-      local.get $t2
-      i32.const 1
-      i32.store $heap offset=76
-      local.get $t2
-      i32.const 1
-      i32.store $heap offset=80
-      local.get $t2
-      i32.const 1
-      i32.store $heap offset=84
-      local.get $t2
-      i32.const 1
-      i32.store $heap offset=88
-      local.get $t2
-      i32.const 1
-      i32.store $heap offset=92
-      local.get $t2
-      i32.const 1
-      i32.store $heap offset=96
-      local.get $t2
-      i32.const 1
-      i32.store $heap offset=100
-      local.get $t2
-      i32.const 1
-      i32.store $heap offset=104
-      local.get $t2
-      i32.const 1
-      i32.store $heap offset=108
-      local.get $t2
-      i32.const 1
-      i32.store $heap offset=112
-      local.get $t2
-      i32.const 1
-      i32.store $heap offset=116
       local.get $t2
       local.set $t3
       local.get $t3
@@ -372,88 +237,25 @@
     ;; ...
     local.get $t7
     local.get $t5
-    i32.store8 $heap offset=385
+    i32.store8 $heap offset=105
     local.get $t7
     local.get $t4
-    i32.store $heap offset=388
+    i32.store $heap offset=108
     local.get $t7
     local.get $t3
-    i32.store $heap offset=392
+    i32.store $heap offset=112
     local.get $t7
     local.get $t2
-    i32.store $heap offset=396
+    i32.store $heap offset=116
     local.get $t7
     local.get $t1
-    i64.store $heap offset=400
+    i64.store $heap offset=120
     local.get $t7
     local.get $t0
-    f64.store $heap offset=400
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=408
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=412
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=416
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=420
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=424
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=428
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=432
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=436
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=440
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=444
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=448
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=452
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=456
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=460
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=464
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=468
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=472
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=476
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=480
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=484
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=488
+    f64.store $heap offset=120
     ;; ...
     local.get $t7
-    i32.const 384
+    i32.const 104
     i32.add
     i32.const 6593 ;; &"a"
     i32.const 1
@@ -465,106 +267,34 @@
     local.set $t4
     local.set $t5
     local.get $t7
-    i32.const 384
+    i32.const 104
     i32.add
     call $"release_value[std.encoding.json.Json]"
     ;; ...
     local.get $t7
     local.get $t5
-    i32.store8 $heap offset=505
+    i32.store8 $heap offset=137
     local.get $t7
     local.get $t4
-    i32.store $heap offset=508
+    i32.store $heap offset=140
     local.get $t7
     local.get $t3
-    i32.store $heap offset=512
+    i32.store $heap offset=144
     local.get $t7
     local.get $t2
-    i32.store $heap offset=516
+    i32.store $heap offset=148
     local.get $t7
     local.get $t1
-    i64.store $heap offset=520
+    i64.store $heap offset=152
     local.get $t7
     local.get $t0
-    f64.store $heap offset=520
+    f64.store $heap offset=152
     local.get $t7
-    i32.const 1
-    i32.store $heap offset=528
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=532
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=536
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=540
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=544
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=548
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=552
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=556
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=560
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=564
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=568
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=572
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=576
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=580
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=584
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=588
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=592
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=596
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=600
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=604
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=608
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=612
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=616
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=620
-    local.get $t7
-    i32.load8_u $heap offset=504
+    i32.load8_u $heap offset=136
     i32.const 6
     i32.eq
     local.get $t7
-    i32.const 504
+    i32.const 136
     i32.add
     call $"release_value[std.encoding.json.Json?]"
     i32.eqz

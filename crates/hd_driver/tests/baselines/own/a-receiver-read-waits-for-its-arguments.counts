@@ -16,6 +16,8 @@ struct Members:
 impl Members:
     fn at(self, position: usize) -> usize:
         self.infos.len() + position
+> app/main/impl Members.at
+>   release app.main.Members (last use)
 
     fn peek(&self, position: usize) -> usize:
         self.infos.len() + position
@@ -33,6 +35,8 @@ fn by_value(m: Members, i: usize) -> usize:
 
 fn by_reference(m: Members, i: usize) -> usize:
     m.peek(m.infos[i].position)
+> app/main/by_reference
+>   release app.main.Members (last use)
 
 fn changed_by_argument(items: List[Info]) -> usize:
     let mut m = Members { infos: items }

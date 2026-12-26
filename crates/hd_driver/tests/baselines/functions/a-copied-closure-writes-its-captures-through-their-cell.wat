@@ -10,7 +10,7 @@
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[i64]" (func $"impl[T] List[T].push[i64]" (param i32 i64)))
-  (import "fixture" "release_value[List[i64]]" (func $"release_value[List[i64]]" (param i32)))
+  (import "fixture" "release_value[std.rt.memory.Buffer[i64]]" (func $"release_value[std.rt.memory.Buffer[i64]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -89,7 +89,7 @@
       call $skipped_test
     end
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $value'1 i64) (local $value'2 i64) (local $width'1 i32) (local $value'3 i64) (local $width'2 i32) (local $value'4 i64) (local $width'3 i32) (local $value'5 i64) (local $width'4 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $destination'1 i32) (local $at'1 i32) (local $t6 i32) (local $destination'2 i32) (local $at'2 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $value'1 i64) (local $value'2 i64) (local $width'1 i32) (local $value'3 i64) (local $width'2 i32) (local $value'4 i64) (local $width'3 i32) (local $value'5 i64) (local $width'4 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $destination'1 i32) (local $at'1 i32) (local $t0 i32) (local $t6 i32) (local $destination'2 i32) (local $at'2 i32)
     ;; 81 |     println("${written_then_read()} ${shared_by_two()} ${escaping()}")
     global.get $stack
     global.get $stack_limit
@@ -105,12 +105,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
     call $written_then_read
     local.tee $value'1
     local.tee $value'2
@@ -395,6 +389,9 @@
     i32.const 8
     call $room
     ;; 81 |     println("${written_then_read()} ${shared_by_two()} ${escaping()}")
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     ;; 82 |     let (total, seen) = sum_counted([3, 4, 5])
     local.get $t0
@@ -434,6 +431,9 @@
     i32.const 8
     call $room
     ;; 81 |     println("${written_then_read()} ${shared_by_two()} ${escaping()}")
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=24
     i32.store $heap offset=32
     ;; 83 |     let (bumped, calls) = sum_bumped([3, 4, 5])
     local.get $t0
@@ -797,14 +797,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 56
+    i32.const 40
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 56
+    i32.const 40
     i32.sub
     local.tee $t0
     global.set $stack
@@ -821,45 +821,30 @@
     local.get $t3
     i32.store $heap offset=16
     local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t0
     i64.const 0
-    i64.store $heap offset=40
+    i64.store $heap offset=24
     local.get $t0
     i32.const 0
-    i32.store $heap offset=48
+    i32.store $heap offset=32
     ;; 66 |     total := total_of(&xs, fn(v: &i64) -> i64:
     local.get $t0
     i32.const 8
     i32.add
     i32.const 3
     local.get $t0
-    i32.const 48
+    i32.const 32
     i32.add
     call $"total_of[sum_counted#closure1]"
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[i64]]"
+    call $"release_value[std.rt.memory.Buffer[i64]]"
     ;; 70 |     (total, seen)
     local.get $t0
-    i32.load $heap offset=48
+    i32.load $heap offset=32
     ;; 65 |     let seen: usize = 0
     local.get $t0
-    i32.const 56
+    i32.const 40
     i32.add
     global.set $stack
   )
@@ -1231,14 +1216,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
@@ -1254,21 +1239,6 @@
     local.get $t0
     local.get $t2
     i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
     i32.const 4
     i32.const 0
     call $rt:new
@@ -1315,7 +1285,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[i64]]"
+    call $"release_value[std.rt.memory.Buffer[i64]]"
     ;; 78 |     (total, seen)
     local.get $seen
     i32.load $heap
@@ -1336,7 +1306,7 @@
     end
     ;; 73 |     let mut seen: usize = 0
     local.get $t0
-    i32.const 40
+    i32.const 24
     i32.add
     global.set $stack
   )

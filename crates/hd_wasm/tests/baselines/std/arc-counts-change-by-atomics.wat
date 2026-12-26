@@ -52,14 +52,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 24
+    i32.const 16
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 24
+    i32.const 16
     i32.sub
     local.tee $t0
     global.set $stack
@@ -70,12 +70,6 @@
     i64.const 0
     i64.store $heap
     i32.store $heap offset=8
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=16
     ;; 14 |     count := Arc::strong_count(&copy)
     local.get $t0
     i32.const 8
@@ -87,7 +81,7 @@
     i32.add
     call $"release_value[std.sync.Arc[i64]]"
     local.get $t0
-    i32.const 24
+    i32.const 16
     i32.add
     global.set $stack
   )

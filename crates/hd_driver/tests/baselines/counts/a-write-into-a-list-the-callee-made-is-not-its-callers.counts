@@ -24,6 +24,8 @@ fn index_write(text: string) -> usize:
 
 fn vector_write(text: string) -> usize:
     let mut out = List::[u8]::filled(16, 0)
+> std/rt_tests.stage_case/vector_write
+>   release List[u8] (last use)
     Simd::[u8, 16]::load_str(text, 0).store(&mut out, 0)
     out.len()
 
@@ -55,6 +57,8 @@ fn by_index(text: &string) -> usize:
 
 fn by_vector(text: &string) -> usize:
     vector_write(*text) + 1
+> std/rt_tests.stage_case/by_vector
+>   release List[u8] (last use)
 
 fn by_push(text: &string) -> usize:
     push_write(*text) + 1

@@ -14,6 +14,9 @@ fn non_storing(xs: List[string]) -> usize:
     let mut out: List[&string] = []
     size := push_len(&mut out, &xs)
     size + out.len()
+> app/main/non_storing
+>   release List[string] (last use)
+>   release List[&string] (last use)
 
 @inline(.Never)
 fn remember['a](out: &mut List[&'a string], value: &'a string) -> void:
@@ -22,6 +25,7 @@ fn remember['a](out: &mut List[&'a string], value: &'a string) -> void:
 fn storing(xs: List[string]) -> usize:
     let mut out: List[&string] = []
 > app/main/storing
+>   release List[&string] (last use)
 >   release List[string] (last use)
     remember(&mut out, &xs[0])
     out[0].len()

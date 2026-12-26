@@ -17,7 +17,7 @@
   (import "fixture" "std/compress.inflate/NEED_INPUT" (global $std/compress.inflate/NEED_INPUT (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (local $t0 i32) (local $block i32) (local $t1 i32)
+  (func $main (local $block i32) (local $t0 i32) (local $t1 i32)
     ;; 14 |     packed := compress.compress([1u8, 2u8, 3u8], .Deflate)
     global.get $stack
     global.get $stack_limit
@@ -33,15 +33,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=48
     i32.const 11
     call $alloc
     local.tee $block
@@ -89,7 +80,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl Inflater.dynamic_tables" (param $t1 i32) (result i32 i32 i64) (local $t0 i32) (local $t8 i32) (local $t7 i32) (local $t6 i64) (local $t2 i64) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i64)
+  (func $"impl Inflater.dynamic_tables" (param $t1 i32) (result i32 i32 i64) (local $t8 i32) (local $t7 i32) (local $t6 i64) (local $t2 i64) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t0 i32) (local $t13 i64)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -105,12 +96,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
     block
       block
         block
@@ -280,6 +265,9 @@
       local.get $t10
       i32.const 0
       i32.store $heap offset=8
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       i32.store $heap offset=8
       local.get $t0
       local.get $t12
@@ -544,6 +532,9 @@
       local.get $t10
       i32.const 0
       i32.store $heap offset=8
+      local.get $t0
+      i64.const 0
+      i64.store $heap offset=24
       i32.store $heap offset=32
       local.get $t0
       local.get $t12

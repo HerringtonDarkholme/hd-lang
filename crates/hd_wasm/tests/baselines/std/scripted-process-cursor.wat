@@ -629,7 +629,7 @@
     i32.store $heap offset=176
     local.get $t0
   )
-  (func $"impl Process for ScriptedProcess.status" (param $t4 i32) (param $t1 i32) (param $t3 i32) (param $t8 i32) (param $t9 i32) (param $t10 i32) (param $t11 i32) (param $t12 i32) (param $t13 i32) (param $t14 i32) (param $t15 i32) (param $t16 i32) (param $t17 i32) (param $t18 i32) (param $t19 i32) (param $t20 i32) (param $t21 i64) (param $t22 i32) (param $t23 i32) (param $t24 i32) (param $t25 i32) (param $t26 i64) (param $t27 i32) (param $t28 i32) (param $t29 i32) (param $t30 i32) (param $t31 i64) (param $t32 i32) (param $t33 i32) (param $t34 i32) (param $t35 i32) (param $t36 i32) (param $t37 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t0 i32) (local $t2 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t44 i32) (local $t43 i32) (local $t42 i32) (local $t38 i64) (local $t39 i64) (local $t40 i64) (local $t52 i32) (local $t49 i32) (local $t48 i32) (local $t47 i32) (local $t46 i32) (local $t45 i32) (local $t54 i32) (local $t53 i32) (local $t50 i64) (local $t55 i32) (local $t57 i32) (local $t56 i32) (local $t58 i32) (local $t59 i64) (local $t41 i32) (local $t51 i32) (local $t60 i32)
+  (func $"impl Process for ScriptedProcess.status" (param $t4 i32) (param $t1 i32) (param $t3 i32) (param $t8 i32) (param $t9 i32) (param $t10 i32) (param $t11 i32) (param $t12 i32) (param $t13 i32) (param $t14 i32) (param $t15 i32) (param $t16 i32) (param $t17 i32) (param $t18 i32) (param $t19 i32) (param $t20 i32) (param $t21 i64) (param $t22 i32) (param $t23 i32) (param $t24 i32) (param $t25 i32) (param $t26 i64) (param $t27 i32) (param $t28 i32) (param $t29 i32) (param $t30 i32) (param $t31 i64) (param $t32 i32) (param $t33 i32) (param $t34 i32) (param $t35 i32) (param $t36 i32) (param $t37 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t2 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t44 i32) (local $t43 i32) (local $t42 i32) (local $t38 i64) (local $t39 i64) (local $t40 i64) (local $t0 i32) (local $t52 i32) (local $t49 i32) (local $t48 i32) (local $t47 i32) (local $t46 i32) (local $t45 i32) (local $t54 i32) (local $t53 i32) (local $t50 i64) (local $t55 i32) (local $t57 i32) (local $t56 i32) (local $t58 i32) (local $t59 i64) (local $t41 i32) (local $t51 i32) (local $t60 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -645,15 +645,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=40
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=80
     local.get $t1
     global.get $heap_floor
     i32.ge_u
@@ -1028,6 +1019,9 @@
           local.get $t10
           call $retain
         end
+        local.get $t0
+        i64.const 0
+        i64.store $heap
         local.get $t0
         local.get $t31
         i64.store $heap offset=8
@@ -1529,6 +1523,9 @@
               local.get $t49
               call $retain
             end
+            local.get $t0
+            i64.const 0
+            i64.store $heap offset=40
             local.get $t0
             local.get $t31
             i64.store $heap offset=48
@@ -2087,6 +2084,9 @@
                 local.get $t1
                 call $retain
               end
+              local.get $t0
+              i64.const 0
+              i64.store $heap offset=80
               local.get $t0
               local.get $t31
               i64.store $heap offset=88
@@ -2954,7 +2954,7 @@
     i32.store $heap offset=176
     local.get $t0
   )
-  (func $"impl Process for ScriptedProcess.run" (param $t34 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t10 i32) (param $t11 i32) (param $t12 i32) (param $t13 i32) (param $t14 i32) (param $t15 i32) (param $t16 i32) (param $t17 i64) (param $t18 i32) (param $t19 i32) (param $t20 i32) (param $t21 i32) (param $t22 i64) (param $t23 i32) (param $t24 i32) (param $t25 i32) (param $t26 i32) (param $t27 i64) (param $t28 i32) (param $t29 i32) (param $t30 i32) (param $t31 i32) (param $t32 i32) (param $t33 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $t36 i32) (local $t35 i32) (local $t37 i32) (local $t38 i32) (local $t45 i32) (local $t44 i32) (local $t43 i32) (local $t39 i64) (local $t40 i64) (local $t41 i64) (local $t53 i32) (local $t50 i32) (local $t49 i32) (local $t48 i32) (local $t47 i32) (local $t46 i32) (local $t55 i32) (local $t54 i32) (local $t51 i64) (local $t56 i32) (local $t58 i32) (local $t57 i32) (local $t59 i32) (local $t60 i64) (local $t42 i32) (local $t52 i32) (local $t61 i32)
+  (func $"impl Process for ScriptedProcess.run" (param $t34 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t10 i32) (param $t11 i32) (param $t12 i32) (param $t13 i32) (param $t14 i32) (param $t15 i32) (param $t16 i32) (param $t17 i64) (param $t18 i32) (param $t19 i32) (param $t20 i32) (param $t21 i32) (param $t22 i64) (param $t23 i32) (param $t24 i32) (param $t25 i32) (param $t26 i32) (param $t27 i64) (param $t28 i32) (param $t29 i32) (param $t30 i32) (param $t31 i32) (param $t32 i32) (param $t33 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t1 i32) (local $t0 i32) (local $t36 i32) (local $t35 i32) (local $t37 i32) (local $t38 i32) (local $t45 i32) (local $t44 i32) (local $t43 i32) (local $t39 i64) (local $t40 i64) (local $t41 i64) (local $t53 i32) (local $t50 i32) (local $t49 i32) (local $t48 i32) (local $t47 i32) (local $t46 i32) (local $t55 i32) (local $t54 i32) (local $t51 i64) (local $t56 i32) (local $t58 i32) (local $t57 i32) (local $t59 i32) (local $t60 i64) (local $t42 i32) (local $t52 i32) (local $t61 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -2970,15 +2970,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=32
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=72
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=112
     i32.const 408
     i32.const 2
     call $rt:new/class-14
@@ -4112,6 +4103,9 @@
           call $retain
         end
         local.get $t0
+        i64.const 0
+        i64.store $heap offset=32
+        local.get $t0
         local.get $t27
         i64.store $heap offset=40
         local.get $t0
@@ -4612,6 +4606,9 @@
               local.get $t50
               call $retain
             end
+            local.get $t0
+            i64.const 0
+            i64.store $heap offset=72
             local.get $t0
             local.get $t27
             i64.store $heap offset=80
@@ -5170,6 +5167,9 @@
                 local.get $t3
                 call $retain
               end
+              local.get $t0
+              i64.const 0
+              i64.store $heap offset=112
               local.get $t0
               local.get $t27
               i64.store $heap offset=120

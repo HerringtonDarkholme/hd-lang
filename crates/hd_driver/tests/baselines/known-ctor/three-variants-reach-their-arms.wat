@@ -51,7 +51,7 @@
     local.get $h
     i64.mul
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $s i64) (local $block i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $k i64) (local $h i64) (local $value'1 i64) (local $value'2 i64) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $remaining i64) (local $at i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $s i64) (local $block i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $k i64) (local $h i64) (local $value'1 i64) (local $value'2 i64) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $remaining i64) (local $at i32)
     ;; 29 |     let mut s: i64 = 0
     global.get $stack
     global.get $stack_limit
@@ -67,9 +67,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     ;; 30 |     for k in [5, 0, 20, 0, 3]:
     i32.const 48
     call $alloc
@@ -86,6 +83,9 @@
     i32.const 8
     i32.add
     ;; 29 |     let mut s: i64 = 0
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     ;; 30 |     for k in [5, 0, 20, 0, 3]:
     local.get $t0

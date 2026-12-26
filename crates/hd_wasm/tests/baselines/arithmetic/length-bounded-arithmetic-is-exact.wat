@@ -3,8 +3,8 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "release_value[List[(i64, i64, i64, i64)]]" (func $"release_value[List[(i64, i64, i64, i64)]]" (param i32)))
-  (import "fixture" "release_value[List[i64]]" (func $"release_value[List[i64]]" (param i32)))
+  (import "fixture" "release_value[std.rt.memory.Buffer[(i64, i64, i64, i64)]]" (func $"release_value[std.rt.memory.Buffer[(i64, i64, i64, i64)]]" (param i32)))
+  (import "fixture" "release_value[std.rt.memory.Buffer[i64]]" (func $"release_value[std.rt.memory.Buffer[i64]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -70,49 +70,22 @@
     ;; 12 |     h
     local.get $h
   )
-  (func $$test0 (local $t0 i32) (local $block i32) (local $t1 i32) (local $actual i64)
+  (func $$test0 (local $block i32) (local $t0 i32) (local $t1 i32) (local $actual i64)
     ;; 35 |         assert_equal(scaled(&[(1, 2, 3, 4), (5, 6, 7, 8)]), 31)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 376
+    i32.const 312
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 376
+    i32.const 312
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=160
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=184
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=208
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=232
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=256
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=280
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=304
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=328
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=352
     i32.const 72
     call $alloc
     local.tee $block
@@ -179,28 +152,13 @@
     i32.const 2
     i32.store $heap offset=16
     local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t0
     i32.const 8
     i32.add
     call $scaled
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[(i64, i64, i64, i64)]]"
+    call $"release_value[std.rt.memory.Buffer[(i64, i64, i64, i64)]]"
     local.tee $block
     i32.const 31
     i32.eq
@@ -249,42 +207,27 @@
     ;; 35 |         assert_equal(scaled(&[(1, 2, 3, 4), (5, 6, 7, 8)]), 31)
     local.get $t0
     i64.const 0
-    i64.store $heap offset=40
+    i64.store $heap offset=24
     local.get $t0
     ;; 36 |         assert_equal(pairs(&[1, 2]), 0 ^ 1 ^ 1 ^ 2)
     local.get $block
     ;; 35 |         assert_equal(scaled(&[(1, 2, 3, 4), (5, 6, 7, 8)]), 31)
-    i32.store $heap offset=48
+    i32.store $heap offset=32
     ;; 36 |         assert_equal(pairs(&[1, 2]), 0 ^ 1 ^ 1 ^ 2)
     local.get $t0
     i32.const 2
-    i32.store $heap offset=52
+    i32.store $heap offset=36
     local.get $t0
     i32.const 2
-    i32.store $heap offset=56
+    i32.store $heap offset=40
     local.get $t0
-    i32.const 1
-    i32.store $heap offset=60
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=64
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=68
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=72
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=76
-    local.get $t0
-    i32.const 48
+    i32.const 32
     i32.add
     call $pairs
     local.get $t0
-    i32.const 48
+    i32.const 32
     i32.add
-    call $"release_value[List[i64]]"
+    call $"release_value[std.rt.memory.Buffer[i64]]"
     local.tee $block
     i32.const 2
     i32.eq
@@ -333,42 +276,27 @@
     ;; 35 |         assert_equal(scaled(&[(1, 2, 3, 4), (5, 6, 7, 8)]), 31)
     local.get $t0
     i64.const 0
-    i64.store $heap offset=80
+    i64.store $heap offset=48
     local.get $t0
     ;; 37 |         assert_equal(widened(&[1, 2]), 31)
     local.get $block
     ;; 35 |         assert_equal(scaled(&[(1, 2, 3, 4), (5, 6, 7, 8)]), 31)
-    i32.store $heap offset=88
+    i32.store $heap offset=56
     ;; 37 |         assert_equal(widened(&[1, 2]), 31)
     local.get $t0
     i32.const 2
-    i32.store $heap offset=92
+    i32.store $heap offset=60
     local.get $t0
     i32.const 2
-    i32.store $heap offset=96
+    i32.store $heap offset=64
     local.get $t0
-    i32.const 1
-    i32.store $heap offset=100
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=104
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=108
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=112
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=116
-    local.get $t0
-    i32.const 88
+    i32.const 56
     i32.add
     call $widened
     local.get $t0
-    i32.const 88
+    i32.const 56
     i32.add
-    call $"release_value[List[i64]]"
+    call $"release_value[std.rt.memory.Buffer[i64]]"
     local.tee $actual
     i64.const 31
     i64.eq
@@ -420,42 +348,27 @@
     ;; 35 |         assert_equal(scaled(&[(1, 2, 3, 4), (5, 6, 7, 8)]), 31)
     local.get $t0
     i64.const 0
-    i64.store $heap offset=120
+    i64.store $heap offset=72
     local.get $t0
     ;; 38 |         assert_equal(total(&[1, 2, 3]), 6)
     local.get $block
     ;; 35 |         assert_equal(scaled(&[(1, 2, 3, 4), (5, 6, 7, 8)]), 31)
-    i32.store $heap offset=128
+    i32.store $heap offset=80
     ;; 38 |         assert_equal(total(&[1, 2, 3]), 6)
     local.get $t0
     i32.const 3
-    i32.store $heap offset=132
+    i32.store $heap offset=84
     local.get $t0
     i32.const 3
-    i32.store $heap offset=136
+    i32.store $heap offset=88
     local.get $t0
-    i32.const 1
-    i32.store $heap offset=140
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=144
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=148
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=152
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=156
-    local.get $t0
-    i32.const 128
+    i32.const 80
     i32.add
     call $total
     local.get $t0
-    i32.const 128
+    i32.const 80
     i32.add
-    call $"release_value[List[i64]]"
+    call $"release_value[std.rt.memory.Buffer[i64]]"
     local.tee $actual
     i64.const 6
     i64.eq
@@ -471,7 +384,7 @@
     end
     ;; 35 |         assert_equal(scaled(&[(1, 2, 3, 4), (5, 6, 7, 8)]), 31)
     local.get $t0
-    i32.const 376
+    i32.const 312
     i32.add
     global.set $stack
   )

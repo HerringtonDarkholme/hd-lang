@@ -38,5 +38,6 @@ fn adapter(us: List[User]) -> usize:
     for u in us:
 > app/main/adapter
 >   release app.main.User? (last use)
+>   release std.collections.list.ListIntoIter[app.main.User] (last use)
         n += g(u)
     n

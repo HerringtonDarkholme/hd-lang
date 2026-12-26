@@ -6,7 +6,7 @@
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.grow[u32, *List[u32]]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[u32, *List[u32]]" (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "release_value[Map[u32, *mut List[u32]]]" (func $"release_value[Map[u32, *mut List[u32]]]" (param i32)))
+  (import "fixture" "release_value[Map[u32, *List[u32]]]" (func $"release_value[Map[u32, *List[u32]]]" (param i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[u32, *mut List[u32]]" (func $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[u32, *mut List[u32]]" (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "impl[T] List[T].reserve_for[u32]" (func $"impl[T] List[T].reserve_for[u32]" (param i32 i32)))
@@ -19,14 +19,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 72
+    i32.const 40
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 72
+    i32.const 40
     i32.sub
     local.tee $t0
     global.set $stack
@@ -58,30 +58,6 @@
     local.get $t0
     local.get $x
     i64.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=40
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=44
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=48
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=52
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=56
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=60
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=64
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=68
     ;; 12 |     children[7] = box::[List[u32]]([])
     i32.const 4
     local.set $alignment
@@ -383,9 +359,9 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[Map[u32, *mut List[u32]]]"
+    call $"release_value[Map[u32, *List[u32]]]"
     local.get $t0
-    i32.const 72
+    i32.const 40
     i32.add
     global.set $stack
   )

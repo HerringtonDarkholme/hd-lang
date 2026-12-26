@@ -4,7 +4,7 @@
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve_for[u8]" (func $"impl[T] List[T].reserve_for[u8]" (param i32 i32)))
   (import "fixture" "impl[T < Clone] List[T] #2.fill[u8]" (func $"impl[T < Clone] List[T] #2.fill[u8]" (param i32 i32)))
-  (import "fixture" "release_value[List[u8]]" (func $"release_value[List[u8]]" (param i32)))
+  (import "fixture" "release_value[std.rt.memory.Buffer[u8]]" (func $"release_value[std.rt.memory.Buffer[u8]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -14,14 +14,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 56
+    i32.const 40
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 56
+    i32.const 40
     i32.sub
     local.tee $t0
     global.set $stack
@@ -181,22 +181,22 @@
           local.set $capacity'2
           local.get $t0
           local.get $alignment
-          i32.store $heap offset=40
+          i32.store $heap offset=24
           local.get $t0
           local.get $capacity'1
-          i32.store $heap offset=44
+          i32.store $heap offset=28
           local.get $t0
           local.get $t2
-          i32.store $heap offset=48
+          i32.store $heap offset=32
           local.get $t0
-          i32.const 40
+          i32.const 24
           i32.add
           local.get $capacity'2
           call $"impl[T] List[T].reserve_for[u8]"
           local.get $t0
-          i32.load $heap offset=40
+          i32.load $heap offset=24
           local.get $t0
-          i32.load $heap offset=44
+          i32.load $heap offset=28
           local.set $capacity'1
           local.set $alignment
         end
@@ -224,21 +224,6 @@
     local.get $t0
     local.get $t2
     i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
     ;; 13 |     counts.fill(0)
     local.get $t0
     i32.const 8
@@ -366,12 +351,12 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[u8]]"
+    call $"release_value[std.rt.memory.Buffer[u8]]"
     ;; 20 |     best
     local.get $best
     ;; 12 |     let mut counts: List[u8] = [for _ in 0..n => 0]
     local.get $t0
-    i32.const 56
+    i32.const 40
     i32.add
     global.set $stack
   )

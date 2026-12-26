@@ -5,7 +5,7 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[i32]" (func $"impl[T] List[T].reserve_for[i32]" (param i32 i32)))
   (import "fixture" "impl[T < Clone] List[T] #2.cloned[i32]" (func $"impl[T < Clone] List[T] #2.cloned[i32]" (param i32 i32 i32) (result i32 i32 i32)))
-  (import "fixture" "release_value[List[i32]]" (func $"release_value[List[i32]]" (param i32)))
+  (import "fixture" "release_value[std.rt.memory.Buffer[i32]]" (func $"release_value[std.rt.memory.Buffer[i32]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -16,7 +16,7 @@
     i32.const 1
     i32.add
   )
-  (func $moved (param $size i32) (result i32) (local $t0 i32) (local $block i32)
+  (func $moved (param $size i32) (result i32) (local $block i32) (local $t0 i32)
     ;; 23 |     items := [size, size]
     global.get $stack
     global.get $stack_limit
@@ -32,15 +32,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=48
     i32.const 16 ;; &"heap-exhausted"
     call $alloc
     local.tee $block
@@ -58,6 +49,9 @@
     local.get $block
     local.get $size
     i32.store $heap offset=4
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     local.get $t0
     local.get $block
     i32.store $heap offset=8
@@ -94,20 +88,17 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 64
+    i32.const 48
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 64
+    i32.const 48
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=40
     local.get $t0
     i64.const 0
     i64.store $heap
@@ -120,21 +111,6 @@
     local.get $t0
     local.get $items.len
     i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
     ;; 17 |     kept.push(1)
     local.get $t0
     i32.load $heap offset=16
@@ -195,28 +171,31 @@
     local.set $items.buffer.ptr
     local.set $items.buffer.capacity
     ;; 16 |     let mut kept = items
-    i32.store $heap offset=48
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=24
+    i32.store $heap offset=32
     ;; 19 |     n := run(fn() -> usize: copy.len())
     local.get $t0
     ;; 18 |     copy := kept.clone()
     local.get $items.buffer.capacity
     ;; 19 |     n := run(fn() -> usize: copy.len())
-    i32.store $heap offset=52
+    i32.store $heap offset=36
     local.get $t0
     ;; 18 |     copy := kept.clone()
     local.get $items.buffer.ptr
     ;; 19 |     n := run(fn() -> usize: copy.len())
-    i32.store $heap offset=56
+    i32.store $heap offset=40
     local.get $t0
-    i32.const 48
+    i32.const 32
     i32.add
     drop
     local.get $t0
-    i32.load $heap offset=48
+    i32.load $heap offset=32
     local.get $t0
-    i32.load $heap offset=52
+    i32.load $heap offset=36
     local.get $t0
-    i32.load $heap offset=56
+    i32.load $heap offset=40
     local.tee $items.buffer.ptr
     ;; 20 |     n + kept.len()
     call $rt:release_spilled
@@ -228,11 +207,11 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[i32]]"
+    call $"release_value[std.rt.memory.Buffer[i32]]"
     i32.add
     ;; 16 |     let mut kept = items
     local.get $t0
-    i32.const 64
+    i32.const 48
     i32.add
     global.set $stack
   )

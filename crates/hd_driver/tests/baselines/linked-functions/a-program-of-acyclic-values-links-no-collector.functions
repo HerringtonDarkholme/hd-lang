@@ -65,7 +65,6 @@ std/rt.alloc/take#0
 std/rt.alloc/set_head#0
 std/rt.alloc/release_value#0 [List[string]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[string]]
-std/rt.alloc/release_value#0 [List[string]]
 rt:hd:Console/write_sync
 rt:release_ref
 rt:panic#0

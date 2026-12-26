@@ -4,7 +4,7 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[i32, usize]" (param i32 i32) (result i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
-  (import "fixture" "release_value[Machine]" (func $"release_value[Machine]" (param i32)))
+  (import "fixture" "release_value[Tape]" (func $"release_value[Tape]" (param i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[i32]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]" (param i32 i32)))
   (import "fixture" "impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[i32, usize]" (func $"impl[T, I < Unsigned] IndexMut[I] for List[T].index_mut[i32, usize]" (param i32 i32) (result i32)))
@@ -41,14 +41,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 64
+    i32.const 32
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 64
+    i32.const 32
     i32.sub
     local.tee $t0
     global.set $stack
@@ -90,33 +90,6 @@
       local.get $machine
       local.get $t2
       i32.store $heap offset=12
-      local.get $machine
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $machine
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $machine
-      i32.const 1
-      i32.store $heap offset=28
-      local.get $machine
-      i32.const 1
-      i32.store $heap offset=32
-      local.get $machine
-      i32.const 1
-      i32.store $heap offset=36
-      local.get $machine
-      i32.const 1
-      i32.store $heap offset=40
-      local.get $machine
-      i32.const 1
-      i32.store $heap offset=44
-      local.get $machine
-      i32.const 1
-      i32.store $heap offset=48
-      local.get $machine
-      i32.const 1
-      i32.store $heap offset=52
     ;; 20 |     add(&mut machine, 3)
       local.get $machine
       local.set $t1
@@ -149,17 +122,17 @@
       local.get $machine
       if
         local.get $machine
-        call $"release_value[Machine]"
+        call $"release_value[Tape]"
       end
       i32.const 0
       local.set $machine
     end
     local.get $t0
-    i32.const 64
+    i32.const 32
     i32.add
     global.set $stack
   )
-  (func $Tape.cells (result i32 i32 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32)
+  (func $Tape.cells (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32)
     ;; 9 |     cells: List[i32] = [0]
     global.get $stack
     global.get $stack_limit
@@ -175,15 +148,15 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     block
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]"
       local.set $t1
       local.set $t2
       local.set $t3
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       local.get $t0
       i32.const 8
       i32.add
@@ -365,7 +338,7 @@
     local.get $machine.tape.cells.len
     call $rt:release_spilled
   )
-  (func $Tape.cells (result i32 i32 i32) (local $t0 i32) (local $block i32)
+  (func $Tape.cells (result i32 i32 i32) (local $block i32) (local $t0 i32)
     ;; 9 |     cells: List[i32] = [0]
     global.get $stack
     global.get $stack_limit
@@ -381,9 +354,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     i32.const 12
     call $alloc
     local.tee $block
@@ -396,6 +366,9 @@
     local.get $block
     i32.const 8
     i32.add
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     local.get $t0
     i32.const 1

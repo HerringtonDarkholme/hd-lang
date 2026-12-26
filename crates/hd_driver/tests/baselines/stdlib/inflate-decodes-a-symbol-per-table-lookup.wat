@@ -17,7 +17,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 10 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $text.0 i32) (local $block i32) (local $t1 i32) (local $value.buffer.ptr i32) (local $value.buffer.capacity i32) (local $t0 i64)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $text.0 i32) (local $t1 i32) (local $value.buffer.ptr i32) (local $value.buffer.capacity i32) (local $t0 i64)
     ;; 16 |     let stream: List[u8] = [
     global.get $stack
     global.get $stack_limit
@@ -33,12 +33,6 @@
     i32.sub
     local.tee $text.0
     global.set $stack
-    local.get $text.0
-    i64.const 0
-    i64.store $heap
-    local.get $text.0
-    i64.const 0
-    i64.store $heap offset=24
     i32.const 29
     call $alloc
     local.tee $block
@@ -51,6 +45,9 @@
     local.get $block
     i32.const 8
     i32.add
+    local.get $text.0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     local.get $text.0
     i32.const 21
@@ -200,6 +197,9 @@
     local.set $value.buffer.capacity
     local.set $value.buffer.ptr
     local.set $t1
+    local.get $text.0
+    i64.const 0
+    i64.store $heap offset=24
     block
       block
         block

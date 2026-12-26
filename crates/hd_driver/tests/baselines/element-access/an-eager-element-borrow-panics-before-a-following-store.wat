@@ -16,14 +16,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
@@ -56,21 +56,6 @@
       local.get $values.buffer.ptr
       local.get $t1
       i32.store $heap offset=8
-      local.get $values.buffer.ptr
-      i32.const 1
-      i32.store $heap offset=12
-      local.get $values.buffer.ptr
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $values.buffer.ptr
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $values.buffer.ptr
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $values.buffer.ptr
-      i32.const 1
-      i32.store $heap offset=28
     ;; 19 |     before := inspect(&items[at])
       local.get $values.buffer.ptr
       local.set $values.buffer.capacity
@@ -160,7 +145,7 @@
     end
     local.get $before
     local.get $t0
-    i32.const 40
+    i32.const 24
     i32.add
     global.set $stack
   )
@@ -182,14 +167,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
@@ -222,21 +207,6 @@
       local.get $values.buffer.ptr
       local.get $t1
       i32.store $heap offset=8
-      local.get $values.buffer.ptr
-      i32.const 1
-      i32.store $heap offset=12
-      local.get $values.buffer.ptr
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $values.buffer.ptr
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $values.buffer.ptr
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $values.buffer.ptr
-      i32.const 1
-      i32.store $heap offset=28
     ;; 19 |     before := inspect(&items[at])
       local.get $values.buffer.ptr
       local.set $values.buffer.capacity
@@ -326,7 +296,7 @@
     end
     local.get $before
     local.get $t0
-    i32.const 40
+    i32.const 24
     i32.add
     global.set $stack
   )

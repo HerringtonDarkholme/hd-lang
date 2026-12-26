@@ -17,14 +17,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 80
+    i32.const 56
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 80
+    i32.const 56
     i32.sub
     local.tee $t0
     global.set $stack
@@ -50,27 +50,6 @@
     local.get $bag
     local.get $t2
     i32.store $heap offset=16
-    local.get $bag
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $bag
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $bag
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $bag
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $bag
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $bag
-    i32.const 1
-    i32.store $heap offset=40
-    local.get $bag
-    i32.const 1
-    i32.store $heap offset=44
     block
       block
         block
@@ -195,9 +174,9 @@
           end
           local.get $t0
           i64.const 0
-          i64.store $heap offset=56
+          i64.store $heap offset=32
           local.get $t0
-          i32.const 64
+          i32.const 40
           i32.add
           local.set $t2
           local.get $t2
@@ -465,7 +444,7 @@
     end
     local.get $self.end
     local.get $t0
-    i32.const 80
+    i32.const 56
     i32.add
     global.set $stack
   )

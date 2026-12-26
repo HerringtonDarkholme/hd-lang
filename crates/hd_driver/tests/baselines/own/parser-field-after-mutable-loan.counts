@@ -29,9 +29,11 @@ fn length_after_loan(text: string) -> Result[*i32, string]:
     let mut parser = Parser { chars: text.chars().collect(), at: 0 }
 > app/main/length_after_loan
 >   release *i32 (last use)
+>   release app.main.Parser (last use)
     root := parser.expression()?
     parser.whitespace()
     if parser.at != parser.chars.len():
+>   release app.main.Parser (last use)
         return .Err("trailing input")
     .Ok(root)
 
@@ -42,3 +44,4 @@ fn length_across_write(text: string) -> usize:
     chars := parser.chars.clone()
     parser.chars.push('x')
     chars.len()
+>   release app.main.Parser (last use)

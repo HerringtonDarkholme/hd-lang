@@ -23,6 +23,8 @@ impl Drop for Resource:
 
 fn size(value: Resource) -> usize:
     value.owned.len()
+> std/rt_tests.stage_case/size
+>   release std.rt_tests.stage_case.Resource [seen] (last use)
 
 fn ignore(value: Resource) -> usize:
     0
@@ -97,6 +99,7 @@ fn plain_controls() -> void:
 >   retain *mut i32 (stored)
     assert_equal(*seen, +2, reason="returning callback transfers the native Drop hook")
     assert_equal(returned.owned.len(), 0)
+>   release std.rt_tests.stage_case.Resource [seen] (last use)
     assert_equal(*seen, +3, reason="the returned native owner drops at its last use")
     assert_equal(read(ignore, Resource { seen: seen, owned: List::new() }), 0)
 >   retain *mut i32 (stored)
@@ -160,6 +163,7 @@ fn mixed_size(
 ) -> usize:
     value.owned.len() + label.len()
 > std/rt_tests.stage_case/mixed_size
+>   release std.rt_tests.stage_case.Resource [seen] (last use)
 >   release string (last use)
 >   release std.rt_tests.stage_case.EmptyResource (last use)
 >   release std.rt_tests.stage_case.EmptyResource (last use)
@@ -176,6 +180,7 @@ fn empty_controls() -> void:
     label := ["ke", "pt"].join("")
 > std/rt_tests.stage_case/empty_controls
 >   retain string (stored)
+>   release List[string] (last use)
     let mut owned: List[usize] = List::new()
     owned.push(23)
     assert_equal(

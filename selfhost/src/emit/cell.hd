@@ -12,11 +12,19 @@
 ## a path is a walk down it, what lies under a path is a range, and the
 ## nodes met on the way are the slots above it.
 ##
+## Only a path that some body empties needs a flag, as only a moved path of
+## rustc's gets one. A frame slot that no closure shares is this function's
+## alone, so where no statement of it names a part, the value there is whole
+## or gone. Such a slot has no flags, or one where it may be left unfilled,
+## which each question of a part reads, and its release is the type's own,
+## where the value lies.
+##
 ## Cost: a type's nodes are listed once a link, on an explicit stack. A
 ## flag statement costs the slots it writes and the children it reads.
 use pkg.emit.code.{Code, HEAP}
-use pkg.emit.count.{ALL, Lies}
+use pkg.emit.count.Lies
 use pkg.emit.emitter.Em
+use pkg.emit.facts.BOX_EMPTY
 use pkg.emit.layout.{CYCLE_VALUE, Mem, RECURSIVE}
 use pkg.emit.op
 use pkg.emit.op.mem
@@ -36,12 +44,10 @@ use pkg.tir.tag
 use pkg.types.intern.NONE
 use pkg.types.wire.writer
 
-## The kinds of a storage row (`hd_tir::ir::Storage`), and the bit of a
-## `Box`'s word for a payload that starts empty.
+## The kinds of a storage row (`hd_tir::ir::Storage`).
 pub let SLOT: u32 = 0
 pub let CELL: u32 = 1
 pub let STATIC: u32 = 2
-let ZERO: u32 = 0x100
 
 ## The descriptor bit of an object that takes part in cycle collection
 ## (`module::CYCLIC`).
@@ -162,6 +168,39 @@ pub fn slots_of(em: &mut Em, t: u32) -> Result[(*Slots)?, string]:
     em.cell_slots[t] = made
     .Ok(made)
 
+# Which flags follow a local's value in its cell: none, whether there is one
+# at all, or one for each path that owns something.
+@derive(Eq)
+enum Kept:
+    Nothing
+    Root
+    Paths
+
+fn kept(em: &Em, l: u32) -> Kept:
+    if em.unread_slot(l):
+        .Nothing
+    else if (
+        !em.slots.contains_key(&l)
+        || em.facts.split.contains_key(&l)
+        || em.facts.captured.contains_key(&l)
+    ):
+        .Paths
+    else if em.facts.unfilled.contains_key(&l):
+        .Root
+    else:
+        .Nothing
+
+## The flag slots after local `l`'s value.
+fn slots_after(em: &mut Em, l: u32) -> Result[(*Slots)?, string]:
+    how := kept(em, l)
+    if how == .Nothing:
+        return .Ok(.None)
+    match slots_of(em, em.b.local_ty[usize(l)])?:
+        .Some(all) if how == .Root =>
+            root := Node { step: .Deref, depth: 0, end: 1 }
+            .Ok(.Some(box(Slots { base: all.base, nodes: [root] })))
+        of => .Ok(of)
+
 ## The local that holds local `l`'s cell.
 pub fn cell_of(em: &mut Em, l: u32) -> Result[u32, string]:
     .Ok(em.local(l)?[0])
@@ -170,9 +209,7 @@ pub fn cell_of(em: &mut Em, l: u32) -> Result[u32, string]:
 pub fn cell_mem(em: &mut Em, l: u32) -> Result[Mem, string]:
     t := em.b.local_ty[usize(l)]
     let mut m = (*memory(em, t)?).clone()
-    if em.unread_slot(l):
-        return .Ok(m)
-    match slots_of(em, t)?:
+    match slots_after(em, l)?:
         .Some(s) =>
             if m.align < 4:
                 m.align = 4
@@ -231,17 +268,6 @@ pub fn frame_base(em: &mut Em) -> Result[u32, string]:
     made := em.code.local(em.code.ptr())
     em.frame = .Some((made, size))
     .Ok(made)
-
-## Clears the header of each unread slot outside a loop, once, at entry.
-pub fn slot_headers(em: &mut Em) -> Result[void, string]:
-    if em.susp.slots != 0:
-        return .Ok(())
-    for (l, off) in &em.slots.clone():
-        if !em.unread_slot(*l) || em.loop_slot(*l):
-            continue
-        base := frame_base(em)?
-        slot_header(&mut em.code, base, *off)
-    .Ok(())
 
 ## A zero count and a zero descriptor before the slot at `off`: a counted
 ## reference that reaches the slot reads its borrow state there.
@@ -314,7 +340,7 @@ fn make(em: &mut Em, l: u32, kind: u32) -> Result[u32, string]:
         match em.slots.get(&l).copied():
             .Some(off) =>
                 base := frame_base(em)?
-                if em.susp.slots != 0 || !em.unread_slot(l):
+                if em.susp.slots != 0 || !em.unread_slot(l) || !em.loop_slot(l):
                     slot_header(&mut em.code, base, off)
                 em.code.get(base)
                 em.code.addr_add(off)
@@ -356,9 +382,7 @@ fn fill(em: &mut Em, l: u32, at: u32, src: &Src, init: bool?) -> Result[void, st
 pub fn init_slots(em: &mut Em, l: u32, at: u32, init: bool?) -> Result[void, string]:
     let .Some(live) = init else:
         return .Ok(())
-    if em.unread_slot(l):
-        return .Ok(())
-    match slots_of(em, em.b.local_ty[usize(l)])?:
+    match slots_after(em, l)?:
         .Some(s) => mark(&mut em.code, at, &*s, &[], live)
         .None => pass
     .Ok(())
@@ -387,7 +411,7 @@ pub fn make_box(em: &mut Em, l: u32, word: u32) -> Result[void, string]:
         own.again(em, was)
     at := make(em, l, kind)?
     # A path may leave before the declaration fills the cell.
-    if word & ZERO != 0 && !em.unread_slot(l) && em.needs_drop(em.b.local_ty[usize(l)]):
+    if word & BOX_EMPTY != 0 && !em.unread_slot(l) && em.needs_drop(em.b.local_ty[usize(l)]):
         empty := zeros(em, l)?
         fill(em, l, at, &empty, .Some(false))?
     em.code.get(at)
@@ -436,15 +460,24 @@ fn release_slot(em: &mut Em, l: u32, c: u32) -> Result[void, string]:
     em.code.get(c)
     em.code.addr_nonzero()
     em.code.block(op.IF)
-    if slots_of(em, t)?.is_none():
-        ls := em.code.load_locals(c, &m.leaves)
-        count_locals(em, &ls, t, false)?
-    else:
-        match cell_glue(em, t, &m)?:
-            .Some(glue) =>
-                em.code.get(c)
-                em.code.call(glue)
-            .None => pass
+    owns := slots_of(em, t)?.is_some()
+    match slots_after(em, l)?:
+        .Some(_) if kept(em, l) == .Paths =>
+            match cell_glue(em, t, &m)?:
+                .Some(glue) =>
+                    em.code.get(c)
+                    em.code.call(glue)
+                .None => pass
+        .Some(s) =>
+            em.code.get(c)
+            em.code.put(mem(op.I32_LOAD, u64(s.offset(0)), 2, HEAP))
+            em.code.block(op.IF)
+            count_value(em, &Lies.Mem(c, 0, m.leaves.clone()), t, false)?
+            em.code.op(op.END)
+        .None if owns => count_value(em, &Lies.Mem(c, 0, m.leaves.clone()), t, false)?
+        .None =>
+            ls := em.code.load_locals(c, &m.leaves)
+            count_locals(em, &ls, t, false)?
     em.code.op(op.END)
     .Ok(())
 
@@ -569,7 +602,7 @@ pub fn flag(em: &mut Em, word: u32, local: u32, live: bool) -> Result[void, stri
         .Local(l) =>
             slot = p.proj.is_empty() && em.slots.contains_key(&l)
             if em.is_cell(l) && em.locals.contains_key(&l):
-                match slots_of(em, em.b.local_ty[usize(l)])?:
+                match slots_after(em, l)?:
                     .Some(s) =>
                         cell = true
                         if live || !slot:
@@ -582,6 +615,15 @@ pub fn flag(em: &mut Em, word: u32, local: u32, live: bool) -> Result[void, stri
         em.code.i32(if live: 1 else: 0)
         em.code.set(x)
     .Ok(())
+
+## Whether `CellFlag` of place word `word` always holds: no flag follows the
+## value of its slot.
+pub fn always_there(em: &Em, word: u32) -> bool:
+    let .Some(p) = em.b.decode_place(word) else:
+        return false
+    match p.root:
+        .Local(l) => p.proj.first() != .Some(Proj.Deref) && kept(em, l) == .Nothing
+        _ => false
 
 ## Pushes `CellFlag` of place word `word`: its node's slot, in the cell or the
 ## memory its root reaches.
@@ -600,8 +642,10 @@ pub fn push_flag(em: &mut Em, word: u32) -> Result[void, string]:
             _ => pass
     let .Some(s) = slots_of(em, t)? else:
         return .Err("a cell flag of a type with no slot")
-    let (.Some(at), _) = s.find(&path) else:
+    let (.Some(node), _) = s.find(&path) else:
         return .Err("a cell flag of a node with no slot")
+    # With one flag, a part is there when the value is.
+    at := if p.proj.first() != .Some(Proj.Deref) && kept(em, l) == .Root: 0 else: node
     em.code.get(c)
     em.code.put(mem(op.I32_LOAD, u64(s.offset(at)), 2, HEAP))
     .Ok(())

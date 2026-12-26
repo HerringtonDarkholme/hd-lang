@@ -21,7 +21,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "buf" (memory $buf 1))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $xs.len i32) (local $xs.buffer.capacity i32) (local $xs.buffer.ptr i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $xs.len i32) (local $xs.buffer.capacity i32) (local $xs.buffer.ptr i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
     ;; 13 |     let xs: List[u8] = [1, 2]
     global.get $stack
     global.get $stack_limit
@@ -37,15 +37,15 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     block
       i32.const 2
       call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u8]"
       local.set $xs.buffer.ptr
       local.set $xs.buffer.capacity
       local.set $xs.len
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       local.get $t0
       i32.const 8
       i32.add

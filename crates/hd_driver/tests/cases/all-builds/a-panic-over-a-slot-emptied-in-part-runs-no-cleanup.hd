@@ -1,0 +1,28 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# A panic runs no cleanup, so one between the move of a part and the slot's
+# release reads no drop flag, and what the slot still holds stays.
+use std.meta.inline
+
+struct Pair:
+    left: string
+    right: string
+
+@inline(.Never)
+fn look(p: &mut Pair) -> void:
+    p.left = "${p.left}!"
+
+@inline(.Never)
+fn keep(text: string) -> usize:
+    text.len()
+
+fn short(n: usize) -> usize:
+    if n > 3:
+        panic("too long")
+    n
+
+pub fn main() -> void $ Console:
+    let mut p = Pair { left: "a", right: "b".repeat(5) }
+    look(&mut p)
+    println(short(keep(p.left)))
+    println(short(keep(p.right)))

@@ -6,7 +6,7 @@
   (import "fixture" "impl[T] List[T].push[u8]" (func $"impl[T] List[T].push[u8]" (param i32 i32)))
   (import "fixture" "impl Sha256.update" (func $"impl Sha256.update" (param i32 i32) (result i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "release_value[List[u8]]" (func $"release_value[List[u8]]" (param i32)))
+  (import "fixture" "release_value[std.rt.memory.Buffer[u8]]" (func $"release_value[std.rt.memory.Buffer[u8]]" (param i32)))
   (import "fixture" "impl[T] List[T].reserve_for[u8]" (func $"impl[T] List[T].reserve_for[u8]" (param i32 i32)))
   (import "fixture" "impl BlockState for Sha256State.compress" (func $"impl BlockState for Sha256State.compress" (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (result i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
@@ -14,25 +14,22 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (local $t0 i32) (local $alignment'1 i32) (local $alignment'2 i32) (local $t1 i32)
+  (func $main (local $alignment'1 i32) (local $alignment'2 i32) (local $t1 i32) (local $t0 i32)
     ;; 11 |     h := sha256.Sha256.new()
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 64
+    i32.const 48
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 64
+    i32.const 48
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     i32.const 1
     local.set $alignment'1
     block
@@ -160,6 +157,9 @@
     i32.const 8
     i32.add
     ;; 11 |     h := sha256.Sha256.new()
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     ;; 12 |     _ := h.update(&[1u8, 2u8])
     local.get $t0
@@ -202,21 +202,6 @@
     local.get $alignment'2
     i32.store $heap offset=40
     local.get $t0
-    i32.const 1
-    i32.store $heap offset=44
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=48
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=52
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=56
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=60
-    local.get $t0
     i32.const 32
     i32.add
     call $"impl Sha256.update"
@@ -235,13 +220,13 @@
     local.get $t0
     i32.const 32
     i32.add
-    call $"release_value[List[u8]]"
+    call $"release_value[std.rt.memory.Buffer[u8]]"
     local.get $t0
-    i32.const 64
+    i32.const 48
     i32.add
     global.set $stack
   )
-  (func $"impl[S < Copy & BlockState] BlockHash[S].absorb[std.crypto.sha256.Sha256State]" (param $t1 i32) (param $t14 i32) (local $t0 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t15 i32) (local $t16 i64) (local $t17 i64)
+  (func $"impl[S < Copy & BlockState] BlockHash[S].absorb[std.crypto.sha256.Sha256State]" (param $t1 i32) (param $t14 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t0 i32) (local $t15 i32) (local $t16 i64) (local $t17 i64)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -257,9 +242,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     local.get $t1
     i32.load $heap
     local.get $t1
@@ -313,6 +295,9 @@
     local.get $t11
     i32.const 0
     i32.store $heap offset=8
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     local.get $t0
     local.get $t13

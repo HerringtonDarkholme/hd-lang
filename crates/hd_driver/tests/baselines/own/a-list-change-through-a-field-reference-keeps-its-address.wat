@@ -4,7 +4,7 @@
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[usize]" (func $"impl[T] List[T].push[usize]" (param i32 i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
-  (import "fixture" "release_value[Buffers]" (func $"release_value[Buffers]" (param i32)))
+  (import "fixture" "release_value[std.rt.memory.Buffer[usize]]" (func $"release_value[std.rt.memory.Buffer[usize]]" (param i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
@@ -16,25 +16,22 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block i32) (local $local.items.len i32) (local $remaining'1 i64) (local $remaining'2 i64) (local $remaining'3 i64) (local $local.items.buffer.capacity i32) (local $local.items.buffer.ptr i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $at i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $local.items.len i32) (local $remaining'1 i64) (local $remaining'2 i64) (local $remaining'3 i64) (local $local.items.buffer.capacity i32) (local $local.items.buffer.ptr i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $at i32)
     ;; 30 |     let mut buffers = Buffers { items: [7], count: 0 }
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 80
+    i32.const 48
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 80
+    i32.const 48
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     i32.const 12
     call $alloc
     local.tee $block
@@ -47,6 +44,9 @@
     local.get $block
     i32.const 8
     i32.add
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     local.get $t0
     i32.const 1
@@ -81,27 +81,6 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=44
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=48
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=52
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=56
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=60
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=64
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=68
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=72
     ;; 31 |     through_reference(&mut buffers, 3)
     local.get $t0
     i32.const 32
@@ -146,7 +125,7 @@
     local.get $t0
     i32.const 32
     i32.add
-    call $"release_value[Buffers]"
+    call $"release_value[std.rt.memory.Buffer[usize]]"
     i64.extend_i32_u
     local.tee $remaining'3
     call $unsigned_width
@@ -468,7 +447,7 @@
       call $rt:release_known
     end
     local.get $t0
-    i32.const 80
+    i32.const 48
     i32.add
     global.set $stack
   )
@@ -537,7 +516,7 @@
     i32.add
     i32.store $heap offset=12
   )
-  (func $local_field (param $count i32) (result i32 i32 i32 i32) (local $t0 i32) (local $block i32) (local $t1 i32)
+  (func $local_field (param $count i32) (result i32 i32 i32 i32) (local $block i32) (local $t0 i32) (local $t1 i32)
     ;; 24 |     let mut buffers = Buffers { items: [count], count: 0 }
     global.get $stack
     global.get $stack_limit
@@ -553,12 +532,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
     i32.const 12
     call $alloc
     local.tee $block
@@ -571,6 +544,9 @@
     local.get $block
     i32.const 8
     i32.add
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     local.get $t0
     i32.const 1
@@ -592,6 +568,9 @@
     local.get $t0
     i32.load $heap offset=16
     local.set $t1
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=24
     i32.store $heap offset=32
     local.get $t0
     local.get $block

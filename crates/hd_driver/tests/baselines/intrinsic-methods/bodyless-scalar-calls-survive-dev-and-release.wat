@@ -115,25 +115,22 @@
     i32.add
     global.set $stack
   )
-  (func $main (local $t0 i32) (local $t1 i64) (local $t3 i32) (local $t2 i32) (local $nan f64) (local $t4 f64) (local $t6 i32) (local $t5 i32) (local $t7 f64)
+  (func $main (local $t1 i64) (local $t3 i32) (local $t2 i32) (local $nan f64) (local $t4 f64) (local $t6 i32) (local $t5 i32) (local $t7 f64) (local $t0 i32)
     ;; 33 |     assert_equal(integer_min(-4i64, 3i64), -4i64)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 64
+    i32.const 48
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 64
+    i32.const 48
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     block
       i64.const -4
       i64.const 3
@@ -281,6 +278,9 @@
       local.set $t5
     ;; 33 |     assert_equal(integer_min(-4i64, 3i64), -4i64)
       local.get $t0
+      i64.const 0
+      i64.store $heap
+      local.get $t0
       i32.const 8
       i32.add
       local.set $t6
@@ -342,21 +342,6 @@
       local.get $t6
       local.get $t5
       i32.store $heap offset=8
-      local.get $t6
-      i32.const 1
-      i32.store $heap offset=12
-      local.get $t6
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $t6
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $t6
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $t6
-      i32.const 1
-      i32.store $heap offset=28
     ;; 41 |     scalar_sort(&mut values)
       local.get $t6
       local.set $t2
@@ -446,7 +431,7 @@
       local.set $t6
     end
     local.get $t0
-    i32.const 64
+    i32.const 48
     i32.add
     global.set $stack
   )
@@ -627,7 +612,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "check_equal[f64?]" (func $"check_equal[f64?]" (param i32 f64 i32 f64 i32 i32)))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
-  (import "fixture" "release_value[List[i64]]" (func $"release_value[List[i64]]" (param i32)))
+  (import "fixture" "release_value[std.rt.memory.Buffer[i64]]" (func $"release_value[std.rt.memory.Buffer[i64]]" (param i32)))
   (import "fixture" "impl[T] List[T].sort_by[i64, scalar_sort#closure1]" (func $"impl[T] List[T].sort_by[i64, scalar_sort#closure1]" (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -660,31 +645,22 @@
     end
     local.get $left
   )
-  (func $main (local $t0 i32) (local $actual i64) (local $nan f64) (local $block i32)
+  (func $main (local $actual i64) (local $nan f64) (local $block i32) (local $t0 i32)
     ;; 33 |     assert_equal(integer_min(-4i64, 3i64), -4i64)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 112
+    i32.const 96
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 112
+    i32.const 96
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=40
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=64
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=88
     i64.const -4
     i64.const 3
     call $"min[i64]"
@@ -786,21 +762,6 @@
     local.get $t0
     i32.const 3
     i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
     ;; 41 |     scalar_sort(&mut values)
     local.get $t0
     i32.const 8
@@ -900,9 +861,9 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[i64]]"
+    call $"release_value[std.rt.memory.Buffer[i64]]"
     local.get $t0
-    i32.const 112
+    i32.const 96
     i32.add
     global.set $stack
   )

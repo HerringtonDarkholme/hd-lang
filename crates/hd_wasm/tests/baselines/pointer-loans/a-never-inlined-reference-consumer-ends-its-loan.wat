@@ -29,7 +29,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $slots (param $first.0 i32) (param $first.1 i32) (param $last.0 i32) (param $last.1 i32) (result i32 i32 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32)
+  (func $slots (param $first.0 i32) (param $first.1 i32) (param $last.0 i32) (param $last.1 i32) (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32)
     ;; 65 |     Slots { items: [first, last] }
     global.get $stack
     global.get $stack_limit
@@ -45,15 +45,15 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     block
       i32.const 2
       call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]"
       local.set $t1
       local.set $t2
       local.set $t3
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       local.get $t0
       i32.const 8
       i32.add
@@ -349,7 +349,7 @@
     ;; 82 |     p := make()
     end
   )
-  (func $churn (result i32 i32 i32) (local $t0 i32) (local $self.start i32) (local $self.end i32) (local $self.inclusive i32) (local $junk i32) (local $size i32) (local $t1 i32) (local $t2 i64) (local $t3 i64) (local $t4 i32) (local $t5 i32) (local $t6 i32)
+  (func $churn (result i32 i32 i32) (local $self.start i32) (local $self.end i32) (local $self.inclusive i32) (local $junk i32) (local $t0 i32) (local $size i32) (local $t1 i32) (local $t2 i64) (local $t3 i64) (local $t4 i32) (local $t5 i32) (local $t6 i32)
     ;; 59 |     let mut junk: List[string] = []
     global.get $stack
     global.get $stack_limit
@@ -365,15 +365,15 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     block
       i32.const 0
       call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]"
       local.set $self.inclusive
       local.set $self.end
       local.set $self.start
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       local.get $t0
       i32.const 8
       i32.add
@@ -862,14 +862,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 64
+    i32.const 48
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 64
+    i32.const 48
     i32.sub
     local.tee $t0
     global.set $stack
@@ -1138,21 +1138,6 @@
       local.get $junk
       local.get $self.inclusive
       i32.store $heap offset=8
-      local.get $junk
-      i32.const 1
-      i32.store $heap offset=12
-      local.get $junk
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $junk
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $junk
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $junk
-      i32.const 1
-      i32.store $heap offset=28
     ;; 78 |     _ := junk.len()
       local.get $junk
       local.set $self.inclusive
@@ -1186,7 +1171,7 @@
     local.get $self.end
     local.get $self.inclusive
     local.get $t0
-    i32.const 64
+    i32.const 48
     i32.add
     global.set $stack
   )

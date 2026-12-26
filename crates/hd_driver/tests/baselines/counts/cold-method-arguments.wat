@@ -622,12 +622,6 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    i64.const 0
-    i64.store $heap offset=16
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=40
-    local.get $t0
     i32.const 0
     i32.store $heap offset=8
     ;; 26 |     _ := block_on(known(&reader, ["known"]))
@@ -646,6 +640,9 @@
     i32.const 8
     i32.add
     ;; 25 |     reader := Reader { padding: 0 }
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=16
     i32.store $heap offset=24
     ;; 26 |     _ := block_on(known(&reader, ["known"]))
     local.get $t0
@@ -753,6 +750,9 @@
     i32.const 8
     i32.add
     ;; 25 |     reader := Reader { padding: 0 }
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=40
     i32.store $heap offset=48
     ;; 27 |     _ := block_on(dynamic(box(reader), ["dynamic"]))
     local.get $t0

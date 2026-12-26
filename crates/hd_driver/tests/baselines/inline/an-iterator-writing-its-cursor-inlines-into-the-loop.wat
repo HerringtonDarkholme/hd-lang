@@ -17,25 +17,22 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $capacity i32) (local $block i32) (local $t2 i32) (local $value i32) (local $t3 i32) (local $n'1 i32) (local $t4 i32) (local $t5 i32) (local $s i32) (local $n'2 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $capacity i32) (local $block i32) (local $t2 i32) (local $value i32) (local $t3 i32) (local $t0 i32) (local $n'1 i32) (local $t4 i32) (local $t5 i32) (local $s i32) (local $n'2 i32)
     ;; 28 |     println(count([for i in 0..10 => i % 3 == 0]))
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 104
+    i32.const 80
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 104
+    i32.const 80
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     i32.const 10
     local.set $capacity
     i32.const 18
@@ -90,22 +87,22 @@
           local.set $t3
           local.get $t0
           local.get $block
-          i32.store $heap offset=72
+          i32.store $heap offset=48
           local.get $t0
           local.get $capacity
-          i32.store $heap offset=76
+          i32.store $heap offset=52
           local.get $t0
           local.get $t2
-          i32.store $heap offset=80
+          i32.store $heap offset=56
           local.get $t0
-          i32.const 72
+          i32.const 48
           i32.add
           local.get $t3
           call $"impl[T] List[T].reserve_for[bool]"
           local.get $t0
-          i32.load $heap offset=72
+          i32.load $heap offset=48
           local.get $t0
-          i32.load $heap offset=76
+          i32.load $heap offset=52
           local.set $capacity
           local.set $block
         end
@@ -208,22 +205,22 @@
           local.set $capacity
           local.get $t0
           local.get $t2
-          i32.store $heap offset=88
+          i32.store $heap offset=64
           local.get $t0
           local.get $t1
-          i32.store $heap offset=92
+          i32.store $heap offset=68
           local.get $t0
           local.get $t5
-          i32.store $heap offset=96
+          i32.store $heap offset=72
           local.get $t0
-          i32.const 88
+          i32.const 64
           i32.add
           local.get $capacity
           call $"impl[T] List[T].reserve_for[i32]"
           local.get $t0
-          i32.load $heap offset=88
+          i32.load $heap offset=64
           local.get $t0
-          i32.load $heap offset=92
+          i32.load $heap offset=68
           local.set $t1
           local.set $t2
         end
@@ -296,6 +293,9 @@
     i32.const 8
     i32.add
     ;; 28 |     println(count([for i in 0..10 => i % 3 == 0]))
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     ;; 30 |     println(names(["a", "bc"]))
     local.get $t0
@@ -338,24 +338,6 @@
     local.get $t0
     local.get $t1
     i32.store $heap offset=44
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=48
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=52
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=56
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=60
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=64
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=68
     block
       loop
         local.get $t0
@@ -389,7 +371,7 @@
     local.get $provider0
     local.get $provider0.vtable
     local.get $t0
-    i32.const 104
+    i32.const 80
     i32.add
     global.set $stack
     return_call $"println[usize]"
@@ -399,14 +381,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 48
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 48
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
@@ -428,24 +410,6 @@
     local.get $t0
     local.get $xs.len
     i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=40
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=44
     block
       loop
         local.get $t0
@@ -483,7 +447,7 @@
     local.get $n
     ;; 22 |     let n: usize = 0
     local.get $t0
-    i32.const 48
+    i32.const 24
     i32.add
     global.set $stack
   )

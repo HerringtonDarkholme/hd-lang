@@ -70,7 +70,7 @@
         local.get $t0
         i32.const 8
         i32.add
-        call $"std/rt.alloc/release_value[Shape]'1"
+        call $"release_value[Shape]"
     ;; 72 |         return 0
         br 1
     ;; 71 |     if x > 3:
@@ -79,173 +79,7 @@
     end
     ;; ...
   )
-  (func $"std/rt.alloc/release_value[Shape]'1" (param $t0 i32)
-    ;; (no span)
-    local.get $t0
-    i32.load $heap offset=40
-    if
-      local.get $t0
-      call $"std/rt.alloc/release_value[Shape]'2"
-    else
-      local.get $t0
-      i32.load $heap offset=52
-      if
-        local.get $t0
-        i32.load $heap
-        i32.const 1
-        i32.eq
-        if
-          local.get $t0
-          i32.load $heap offset=16
-          call $rt:release_ref
-        end
-      end
-      local.get $t0
-      i32.load $heap offset=56
-      if
-        local.get $t0
-        i32.load $heap
-        i32.const 1
-        i32.eq
-        if
-          local.get $t0
-          i32.load $heap offset=24
-          call $rt:release_ref
-        end
-      end
-      local.get $t0
-      i32.load $heap offset=60
-      if
-        local.get $t0
-        i32.load $heap
-        i32.const 1
-        i32.eq
-        if
-          local.get $t0
-          i32.load $heap offset=32
-          call $rt:release_ref
-        end
-      end
-      local.get $t0
-      i32.load $heap offset=64
-      if
-        local.get $t0
-        i32.load $heap
-        i32.const 1
-        i32.eq
-        if
-          local.get $t0
-          i32.const 4
-          i32.add
-          call $"release_value[std.rt.memory.Buffer[i32]]"
-        end
-      else
-        local.get $t0
-        i32.load $heap offset=68
-        if
-          local.get $t0
-          i32.load $heap
-          i32.const 1
-          i32.eq
-          if
-            local.get $t0
-            i32.const 4
-            i32.add
-            call $"release_value[std.rt.memory.Buffer[i32]]"
-          end
-        end
-      end
-      local.get $t0
-      i32.load $heap offset=88
-      if
-        local.get $t0
-        i32.load $heap
-        i32.const 2
-        i32.eq
-        if
-          local.get $t0
-          i32.const 4
-          i32.add
-          call $"release_value[Inner]"
-        end
-      else
-        local.get $t0
-        i32.load $heap offset=92
-        if
-          local.get $t0
-          i32.load $heap
-          i32.const 2
-          i32.eq
-          if
-            local.get $t0
-            i32.load $heap offset=4
-            call $rt:release_ref
-          end
-        end
-        local.get $t0
-        i32.load $heap offset=96
-        if
-          local.get $t0
-          i32.load $heap
-          i32.const 2
-          i32.eq
-          if
-            local.get $t0
-            i32.load $heap offset=12
-            call $rt:release_ref
-          end
-        end
-        local.get $t0
-        i32.load $heap offset=100
-        if
-          local.get $t0
-          i32.load $heap
-          i32.const 2
-          i32.eq
-          if
-            local.get $t0
-            i32.const 20
-            i32.add
-            call $"release_value[std.rt.memory.Buffer[i32]]"
-          end
-        else
-          local.get $t0
-          i32.load $heap offset=104
-          if
-            local.get $t0
-            i32.load $heap
-            i32.const 2
-            i32.eq
-            if
-              local.get $t0
-              i32.const 20
-              i32.add
-              call $"release_value[std.rt.memory.Buffer[i32]]"
-            end
-          end
-        end
-      end
-      local.get $t0
-      i32.load $heap offset=120
-      if
-        local.get $t0
-        i32.load $heap
-        i32.const 2
-        i32.eq
-        if
-          local.get $t0
-          i32.load $heap offset=32
-          call $rt:release_ref
-        end
-      end
-    end
-  )
-  (func $"release_value[std.rt.memory.Buffer[i32]]" (param $t0 i32)
-    ;; (no span)
-    local.get $t0
-    call $"impl[T] Drop for Buffer[T].drop[i32]"
-  )
-  (func $"std/rt.alloc/release_value[Shape]'2" (param $t0 i32) (local $t1 i32)
+  (func $"release_value[Shape]" (param $t0 i32) (local $t1 i32)
     ;; (no span)
     local.get $t0
     i32.load $heap
@@ -289,6 +123,11 @@
       call $rt:release_ref
       return
     end
+  )
+  (func $"release_value[std.rt.memory.Buffer[i32]]" (param $t0 i32)
+    ;; (no span)
+    local.get $t0
+    call $"impl[T] Drop for Buffer[T].drop[i32]"
   )
   (func $"release_value[(string, string, string, List[i32], i32)]" (param $t0 i32)
     ;; (no span)

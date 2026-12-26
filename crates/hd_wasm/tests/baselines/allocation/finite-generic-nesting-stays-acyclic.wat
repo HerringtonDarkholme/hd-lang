@@ -13,7 +13,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $make (result i32) (local $t0 i32) (local $block i32) (local $item.buffer.ptr i32) (local $item.buffer.capacity i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t6 i32) (local $t7 i32)
+  (func $make (result i32) (local $block i32) (local $t0 i32) (local $item.buffer.ptr i32) (local $item.buffer.capacity i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t6 i32) (local $t7 i32)
     ;; 11 |     box(Nested { lists: [[+1]], maps: { "outer": { "inner": +1 } } })
     global.get $stack
     global.get $stack_limit
@@ -29,18 +29,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=48
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=88
     i32.const 20
     call $alloc
     local.tee $block
@@ -53,6 +41,9 @@
     local.get $block
     i32.const 8
     i32.add
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     local.get $t0
     i32.const 1
@@ -72,6 +63,9 @@
     local.get $block
     i32.const 8
     i32.add
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=24
     i32.store $heap offset=32
     local.get $t0
     i32.const 1
@@ -118,6 +112,9 @@
     local.set $t3
     local.set $t4
     local.set $t5
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=48
     i32.store $heap offset=56
     local.get $t0
     local.get $t5
@@ -143,6 +140,9 @@
     local.set $t3
     local.set $t4
     local.set $t5
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=88
     i32.store $heap offset=96
     local.get $t0
     local.get $t5

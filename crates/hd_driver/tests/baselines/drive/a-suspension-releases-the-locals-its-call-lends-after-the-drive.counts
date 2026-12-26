@@ -45,6 +45,8 @@ fn direct() -> usize $ Clock:
     match block_on(two(&mut holder, &mut pair)):
 > app/main/direct
 >   release Suspend[usize] (last use)
+>   release (List[usize], usize) (last use)
+>   release app.main.Holder (last use)
         .Completed(total) => total
         _ => 0
 
@@ -55,6 +57,8 @@ fn stored() -> usize $ Clock:
     match block_on(waiting):
 > app/main/stored
 >   release Suspend[usize] (last use)
+>   release (List[usize], usize) (last use)
+>   release app.main.Holder (last use)
         .Completed(total) => total
         _ => 0
 == @build: release checked
@@ -103,6 +107,8 @@ fn direct() -> usize $ Clock:
     match block_on(two(&mut holder, &mut pair)):
 > app/main/direct
 >   release Suspend[usize] (last use)
+>   release (List[usize], usize) (last use)
+>   release app.main.Holder (last use)
         .Completed(total) => total
         _ => 0
 
@@ -113,5 +119,7 @@ fn stored() -> usize $ Clock:
     match block_on(waiting):
 > app/main/stored
 >   release Suspend[usize] (last use)
+>   release (List[usize], usize) (last use)
+>   release app.main.Holder (last use)
         .Completed(total) => total
         _ => 0

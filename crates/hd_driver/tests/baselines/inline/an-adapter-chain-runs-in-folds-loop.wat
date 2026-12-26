@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[i32]" (func $"impl[T] List[T].push[i32]" (param i32 i32)))
-  (import "fixture" "release_value[List[i32]]" (func $"release_value[List[i32]]" (param i32)))
+  (import "fixture" "release_value[std.rt.memory.Buffer[i32]]" (func $"release_value[std.rt.memory.Buffer[i32]]" (param i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -85,25 +85,22 @@
     end
     local.get $t5
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block i32) (local $t1 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $t1 i32)
     ;; 28 |     items := [1, 2, 3, 4, 5, 6]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 64
+    i32.const 48
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 64
+    i32.const 48
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     i32.const 32
     call $alloc
     local.tee $block
@@ -116,6 +113,9 @@
     local.get $block
     i32.const 8
     i32.add
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     local.get $t0
     i32.const 6
@@ -172,21 +172,6 @@
     local.get $t0
     local.get $t1
     i32.store $heap offset=40
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=44
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=48
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=52
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=56
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=60
     ;; 29 |     println(kept(&items, 1))
     local.get $t0
     i32.const 32
@@ -196,7 +181,7 @@
     local.get $t0
     i32.const 32
     i32.add
-    call $"release_value[List[i32]]"
+    call $"release_value[std.rt.memory.Buffer[i32]]"
     local.get $provider0
     local.get $provider0.vtable
     call $"println[i32]"
@@ -207,7 +192,7 @@
     local.get $provider0
     local.get $provider0.vtable
     local.get $t0
-    i32.const 64
+    i32.const 48
     i32.add
     global.set $stack
     return_call $"println[i32]"

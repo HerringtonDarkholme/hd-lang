@@ -1,0 +1,165 @@
+# @dump: stdout
+# @build: std dev | std checked | std release | std release checked
+# A local whose address is taken lives in a slot of the frame, and only a
+# slot of which some path moves a part out keeps a drop flag for each part.
+# `Part` says when it drops, so each function shows what its slot still
+# held: whole, less a part on one path or in a loop, stored again after a
+# part left, shared with a closure, never filled, and as another variant.
+# The checked runs' exit audit fails on a leak or a double free.
+use std.meta.inline
+use std.rt.Drop
+use std.testing.assert
+
+let mut said: List[string] = []
+
+fn say(line: string) -> void:
+    said.push(line)
+
+struct Part:
+    name: string
+
+impl !Copy for Part
+
+impl Drop for Part:
+    fn drop(&mut self) -> void:
+        say("  drop ${self.name}")
+
+struct Pair:
+    left: Part
+    right: Part
+
+enum Held:
+    One(part: Part)
+    Two(first: Part, second: Part)
+    Empty
+
+@inline(.Never)
+fn part(name: string) -> Part:
+    Part { name }
+
+@inline(.Never)
+fn pair(name: string) -> Pair:
+    Pair { left: part("$name.left"), right: part("$name.right") }
+
+@inline(.Never)
+fn look(p: &mut Pair) -> void:
+    p.left.name = "${p.left.name}!"
+
+@inline(.Never)
+fn keep(p: Part) -> void:
+    say("  keep ${p.name}")
+    # Its last use, so it drops after what is said of it.
+    assert(!p.name.is_empty())
+
+@inline(.Never)
+fn turn(h: &mut Held, to: i32) -> void:
+    *h = if to == 0:
+        .One(part("one"))
+    else if to == 1:
+        .Two(part("two.first"), part("two.second"))
+    else:
+        .Empty
+
+fn whole() -> void:
+    let mut p = pair("whole")
+    look(&mut p)
+
+fn on_one_branch(move_it: bool) -> void:
+    let mut p = pair("branch")
+    look(&mut p)
+    if move_it:
+        keep(p.left)
+    say("  after")
+
+fn in_a_loop() -> void:
+    for i in 0..3:
+        let mut p = pair("loop$i")
+        look(&mut p)
+        if i == 1:
+            keep(p.right)
+            continue
+        say("  round $i")
+
+fn stored_again(part_only: bool) -> void:
+    let mut p = pair("old")
+    look(&mut p)
+    keep(p.left)
+    if part_only:
+        p.left = part("new.left")
+    else:
+        keep(p.right)
+        p = pair("new")
+    look(&mut p)
+
+fn all_moved(move_it: bool) -> void:
+    let mut p = pair("moved")
+    look(&mut p)
+    if move_it:
+        let q = p
+        say("  moved ${q.right.name}")
+    say("  after")
+
+fn shared() -> void:
+    let mut p = pair("shared")
+    let mut again = fn(): look(&mut p)
+    again()
+    again()
+    say("  ${p.left.name}")
+
+fn left_early(at: i32) -> i32:
+    let mut p = pair("early$at")
+    look(&mut p)
+    if at == 0:
+        return 0
+    keep(p.right)
+    if at == 1:
+        return 1
+    p.right = part("early.back")
+    look(&mut p)
+    2
+
+fn filled_late(fill: bool) -> void:
+    let mut p: Pair? = .None
+    if fill:
+        p = .Some(pair("late"))
+    match &p:
+        .Some(p) => say("  ${p.left.name}")
+        .None =>
+            say("  not filled")
+            return
+    say("  after")
+
+fn variant() -> void:
+    let mut h = Held.Empty
+    for to in [0, 1, 0, 2, 1]:
+        say("  to $to")
+        turn(&mut h, to)
+    match h:
+        .Two(first, _) => keep(first)
+        _ => pass
+
+pub fn main() -> void $ Console:
+    say("whole")
+    whole()
+    say("one branch")
+    on_one_branch(true)
+    on_one_branch(false)
+    say("loop")
+    in_a_loop()
+    say("stored again")
+    stored_again(true)
+    stored_again(false)
+    say("all moved")
+    all_moved(true)
+    all_moved(false)
+    say("shared")
+    shared()
+    say("left early")
+    for at in 0..3:
+        say("  ${left_early(at)}")
+    say("filled late")
+    filled_late(true)
+    filled_late(false)
+    say("variant")
+    variant()
+    println(said.join("\n"))

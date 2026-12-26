@@ -10,7 +10,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $init.init (local $t0 i32) (local $remaining i64) (local $at i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
+  (func $init.init (local $remaining i64) (local $at i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t0 i32) (local $t4 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -26,9 +26,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     ;; 6 | greeting := "hello ${1}"
     i64.const 1
     local.tee $remaining
@@ -105,6 +102,9 @@
     i32.const 8
     i32.add
     ;; (no span)
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     ;; 8 | names := ["a${1}", "b"]
     local.get $t0

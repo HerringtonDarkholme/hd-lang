@@ -6,7 +6,7 @@
   (import "fixture" "impl[T < Eq & Hash] Set[T].insert[&Token]" (func $"impl[T < Eq & Hash] Set[T].insert[&Token]" (param i32 i32) (result i32)))
   (import "fixture" "impl Clone for Token.clone" (func $"impl Clone for Token.clone" (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].reserve_for[Token]" (func $"impl[T] List[T].reserve_for[Token]" (param i32 i32)))
-  (import "fixture" "release_value[std.collections.set.Set[&Token]]" (func $"release_value[std.collections.set.Set[&Token]]" (param i32)))
+  (import "fixture" "release_value[std.rt.memory.Buffer[std.collections.map.MapSlot[&Token, ()]]]" (func $"release_value[std.rt.memory.Buffer[std.collections.map.MapSlot[&Token, ()]]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -16,14 +16,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 96
+    i32.const 56
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 96
+    i32.const 56
     i32.sub
     local.tee $t0
     global.set $stack
@@ -55,33 +55,6 @@
     local.get $t0
     local.get $t1
     i64.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=40
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=44
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=48
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=52
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=56
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=60
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=64
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=68
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=72
     i32.const 4
     local.set $t2
     block
@@ -144,22 +117,22 @@
                 local.set $t5
                 local.get $t0
                 local.get $t2
-                i32.store $heap offset=80
+                i32.store $heap offset=40
                 local.get $t0
                 local.get $t7
-                i32.store $heap offset=84
+                i32.store $heap offset=44
                 local.get $t0
                 local.get $t8
-                i32.store $heap offset=88
+                i32.store $heap offset=48
                 local.get $t0
-                i32.const 80
+                i32.const 40
                 i32.add
                 local.get $t5
                 call $"impl[T] List[T].reserve_for[Token]"
                 local.get $t0
-                i32.load $heap offset=80
+                i32.load $heap offset=40
                 local.get $t0
-                i32.load $heap offset=84
+                i32.load $heap offset=44
                 local.set $t7
                 local.set $t2
               end
@@ -184,12 +157,12 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.collections.set.Set[&Token]]"
+    call $"release_value[std.rt.memory.Buffer[std.collections.map.MapSlot[&Token, ()]]]"
     local.get $t2
     local.get $t7
     local.get $t8
     local.get $t0
-    i32.const 96
+    i32.const 56
     i32.add
     global.set $stack
   )

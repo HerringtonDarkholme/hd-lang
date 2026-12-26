@@ -3331,7 +3331,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 10 funcref))
-  (func $main (local $t0 i32) (local $t1 f64) (local $actual i64) (local $actual.nanos i32) (local $self.seconds i64) (local $t4 i32) (local $t3 i32) (local $t2 i32)
+  (func $main (local $t1 f64) (local $actual i64) (local $actual.nanos i32) (local $self.seconds i64) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t0 i32)
     ;; 19 |     value := Duration::from_nanos(3123456789)
     global.get $stack
     global.get $stack_limit
@@ -3347,9 +3347,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     ;; 30 |     assert_equal(Duration::seconds(3).mul_f64(0.5).as_nanos(), 1500000000)
     f64.const 0x0p+0
     f64.const 0x1.dcd65p+29
@@ -3437,6 +3434,9 @@
     local.set $t2
     local.set $t3
     local.set $t4
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     block
       block
         block
@@ -3518,7 +3518,7 @@
     i32.add
     global.set $stack
   )
-  (func $parsed (param $text.0 i32) (param $text.1 i32) (result i64) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $value i64)
+  (func $parsed (param $text.0 i32) (param $text.1 i32) (result i64) (local $t2 i32) (local $t1 i32) (local $value i64) (local $t0 i32)
     ;; 16 |     Duration::parse(text).unwrap().as_nanos()
     global.get $stack
     global.get $stack_limit
@@ -3534,9 +3534,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     local.get $text.0
     local.get $text.1
     call $parse_duration_text
@@ -3545,6 +3542,9 @@
     local.set $text.1
     local.set $t1
     local.set $t2
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     block
       block
         block

@@ -15,19 +15,24 @@ fn pairs(xs: List[string], ys: List[string]) -> List[(string, string)]:
 > app/main/pairs
 >   retain string (stored)
 >   retain string (stored)
+>   release List[string] (last use)
+>   release List[string] (last use)
 
 fn names(users: List[User]) -> List[string]:
     [for u in users if u.active => u.name]
 > app/main/names
 >   retain string (stored)
 >   release app.main.User? (last use)
+>   release std.collections.list.ListIntoIter[app.main.User] (last use)
 
 fn by_name(users: List[User]) -> Map[string, i64]:
     {for u in users if u.active => u.name: u.id}
 > app/main/by_name
 >   release app.main.User [name.0] (last use)
+>   release std.collections.list.ListIntoIter[app.main.User] (last use)
 
 fn sizes(users: List[User]) -> List[usize]:
     [for u in users if (n := u.name.len()) > 0 => n]
 > app/main/sizes
 >   release app.main.User? (last use)
+>   release std.collections.list.ListIntoIter[app.main.User] (last use)

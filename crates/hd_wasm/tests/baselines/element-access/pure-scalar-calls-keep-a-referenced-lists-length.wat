@@ -3,10 +3,10 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[f64]" (func $"impl[T] List[T].push[f64]" (param i32 f64)))
-  (import "fixture" "release_value[List[f64]]" (func $"release_value[List[f64]]" (param i32)))
+  (import "fixture" "release_value[std.rt.memory.Buffer[f64]]" (func $"release_value[std.rt.memory.Buffer[f64]]" (param i32)))
   (import "fixture" "println[f64]" (func $"println[f64]" (param f64 i32 i32)))
   (import "fixture" "impl[T] List[T].push[usize]" (func $"impl[T] List[T].push[usize]" (param i32 i32)))
-  (import "fixture" "release_value[List[usize]]" (func $"release_value[List[usize]]" (param i32)))
+  (import "fixture" "release_value[std.rt.memory.Buffer[usize]]" (func $"release_value[std.rt.memory.Buffer[usize]]" (param i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -47,28 +47,22 @@
     ;; 17 |     s
     local.get $s
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block i32) (local $t1 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $t1 i32)
     ;; 20 |     let xs = [1.5, -2.5]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 128
+    i32.const 96
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 128
+    i32.const 96
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=64
     i32.const 24
     call $alloc
     local.tee $block
@@ -81,6 +75,9 @@
     local.get $block
     i32.const 8
     i32.add
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     local.get $t0
     i32.const 2
@@ -117,21 +114,6 @@
     local.get $t0
     local.get $t1
     i32.store $heap offset=40
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=44
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=48
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=52
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=56
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=60
     ;; 21 |     println(total(&xs))
     local.get $t0
     i32.const 32
@@ -140,7 +122,7 @@
     local.get $t0
     i32.const 32
     i32.add
-    call $"release_value[List[f64]]"
+    call $"release_value[std.rt.memory.Buffer[f64]]"
     local.get $provider0
     local.get $provider0.vtable
     call $"println[f64]"
@@ -160,21 +142,24 @@
     i32.const 8
     i32.add
     ;; 20 |     let xs = [1.5, -2.5]
-    i32.store $heap offset=72
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=48
+    i32.store $heap offset=56
     ;; 22 |     let ys: List[usize] = [1, 2]
     local.get $t0
     i32.const 2
-    i32.store $heap offset=76
+    i32.store $heap offset=60
     local.get $t0
     i32.const 0
-    i32.store $heap offset=80
+    i32.store $heap offset=64
     local.get $t0
-    i32.const 72
+    i32.const 56
     i32.add
     i32.const 1
     call $"impl[T] List[T].push[usize]"
     local.get $t0
-    i32.const 72
+    i32.const 56
     i32.add
     i32.const 2
     call $"impl[T] List[T].push[usize]"
@@ -182,53 +167,38 @@
     local.get $t0
     ;; 22 |     let ys: List[usize] = [1, 2]
     local.get $t0
-    i32.load $heap offset=72
+    i32.load $heap offset=56
     local.get $t0
-    i32.load $heap offset=76
+    i32.load $heap offset=60
     local.set $block
     local.get $t0
-    i32.load $heap offset=80
+    i32.load $heap offset=64
     local.set $t1
     ;; 20 |     let xs = [1.5, -2.5]
     local.get $t0
     i64.const 0
-    i64.store $heap offset=88
-    i32.store $heap offset=96
+    i64.store $heap offset=72
+    i32.store $heap offset=80
     ;; 22 |     let ys: List[usize] = [1, 2]
     local.get $t0
     local.get $block
-    i32.store $heap offset=100
+    i32.store $heap offset=84
     local.get $t0
     local.get $t1
-    i32.store $heap offset=104
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=108
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=112
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=116
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=120
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=124
+    i32.store $heap offset=88
     ;; 23 |     println(wrap(&ys))
     local.get $t0
-    i32.const 96
+    i32.const 80
     i32.add
     call $wrap
     local.get $t0
-    i32.const 96
+    i32.const 80
     i32.add
-    call $"release_value[List[usize]]"
+    call $"release_value[std.rt.memory.Buffer[usize]]"
     local.get $provider0
     local.get $provider0.vtable
     local.get $t0
-    i32.const 128
+    i32.const 96
     i32.add
     global.set $stack
     return_call $"println[usize]"

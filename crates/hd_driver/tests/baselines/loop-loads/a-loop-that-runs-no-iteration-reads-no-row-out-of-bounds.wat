@@ -14,31 +14,22 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block'1 i32) (local $item.buffer.ptr i32) (local $item.buffer.capacity i32) (local $block'2 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $value'4 i64) (local $t1 i32) (local $t2 i32) (local $destination i32) (local $at i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block'1 i32) (local $t0 i32) (local $item.buffer.ptr i32) (local $item.buffer.capacity i32) (local $block'2 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $value'4 i64) (local $t1 i32) (local $t2 i32) (local $destination i32) (local $at i32)
     ;; 17 |     a := [[1, 2], [3]]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 112
+    i32.const 96
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 112
+    i32.const 96
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=48
     i32.const 32
     call $alloc
     local.tee $block'1
@@ -51,6 +42,9 @@
     local.get $block'1
     i32.const 8
     i32.add
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     local.get $t0
     i32.const 2
@@ -70,6 +64,9 @@
     local.get $block'1
     i32.const 8
     i32.add
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=24
     i32.store $heap offset=32
     local.get $t0
     i32.const 2
@@ -108,6 +105,9 @@
     local.get $block'2
     i32.const 8
     i32.add
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=48
     i32.store $heap offset=56
     local.get $t0
     i32.const 1
@@ -162,21 +162,6 @@
     local.get $t0
     local.get $item.buffer.capacity
     i32.store $heap offset=88
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=92
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=96
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=100
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=104
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=108
     ;; 18 |     println("${total(&a, 0, 2)} ${total(&a, 7, 0)}")
     local.get $t0
     i32.const 80
@@ -482,7 +467,7 @@
       call $rt:release_known
     end
     local.get $t0
-    i32.const 112
+    i32.const 96
     i32.add
     global.set $stack
   )

@@ -6,7 +6,7 @@
   (import "fixture" "Iterator.take[std.regex.Matches, std.regex.Match]" (func $"Iterator.take[std.regex.Matches, std.regex.Match]" (param i32 i32 i32)))
   (import "fixture" "impl Iterator[Match] for Matches.next" (func $"impl Iterator[Match] for Matches.next" (param i32) (result i32 i32 i32 i32)))
   (import "fixture" "release_value[std.regex.Match?]" (func $"release_value[std.regex.Match?]" (param i32 i32 i32 i32)))
-  (import "fixture" "release_value[std.iter.Take[std.regex.Matches, std.regex.Match]]" (func $"release_value[std.iter.Take[std.regex.Matches, std.regex.Match]]" (param i32)))
+  (import "fixture" "release_value[std.regex.SearchCursor]" (func $"release_value[std.regex.SearchCursor]" (param i32)))
   (import "fixture" "impl Regex.find_at" (func $"impl Regex.find_at" (param i32 i32 i32 i32) (result i32 i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -16,14 +16,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 224
+    i32.const 112
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 224
+    i32.const 112
     i32.sub
     local.tee $t0
     global.set $stack
@@ -199,90 +199,6 @@
     local.get $t0
     local.get $regex
     i32.store $heap offset=104
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=112
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=116
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=120
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=124
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=128
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=132
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=136
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=140
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=144
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=148
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=152
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=156
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=160
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=164
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=168
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=172
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=176
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=180
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=184
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=188
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=192
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=196
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=200
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=204
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=208
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=212
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=216
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=220
     block
       loop
         block
@@ -341,10 +257,10 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.iter.Take[std.regex.Matches, std.regex.Match]]"
+    call $"release_value[std.regex.SearchCursor]"
     local.get $found
     local.get $t0
-    i32.const 224
+    i32.const 112
     i32.add
     global.set $stack
   )

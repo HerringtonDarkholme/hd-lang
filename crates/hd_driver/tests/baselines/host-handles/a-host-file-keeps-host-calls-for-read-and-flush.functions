@@ -115,14 +115,11 @@ std/rt.cycle/due#0
 std/rt.alloc/take#0
 std/rt.cycle/color#0
 std/rt.alloc/set_head#0
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
-std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [List[u8]]
 std/rt.alloc/release_value#0 [List[u8]]
 std/rt.alloc/release_value#0 [std.io.IoError]
 std/rt.alloc/release_value#0 [std.fs.FsError]
 std/rt.alloc/release_value#0 [Result[*mut std.fs.File, std.fs.FsError]]
-std/rt.alloc/release_value#0 [std.rt.memory.Run[u8]]
 std/rt.alloc/release_value#0 [std.rt.memory.Run[u8]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 rt:dyn_slot#0
@@ -284,11 +281,9 @@ std/result/expect_failed#0
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/rt.alloc/take#0
-std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.io.IoError]
 std/rt.alloc/release_value#0 [std.fs.FsError]
 std/rt.alloc/release_value#0 [Result[*mut std.fs.File, std.fs.FsError]]
-std/rt.alloc/release_value#0 [std.rt.memory.Run[u8]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 rt:dyn_slot#0
 rt:dyn_slot#1

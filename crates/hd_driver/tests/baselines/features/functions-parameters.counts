@@ -30,3 +30,4 @@ fn kept_after(t: Tagged, s: string) -> usize:
     u.tags.len() + t.tags.len()
 > app/main/kept_after
 >   release app.main.Tagged [name.0] (last use)
+>   release app.main.Tagged [name.0] (last use)

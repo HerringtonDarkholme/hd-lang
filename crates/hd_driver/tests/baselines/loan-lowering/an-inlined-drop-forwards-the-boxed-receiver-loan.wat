@@ -29,7 +29,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $initial.used i32) (local $initial.size i32) (local $initial.entry_capacity i32) (local $initial.slots.capacity i32) (local $initial.slots.ptr i32) (local $initial.seed i64) (local $t1 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i64) (local $t7 i32) (local $t13 i32) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i64) (local $t14 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $initial.used i32) (local $initial.size i32) (local $initial.entry_capacity i32) (local $initial.slots.capacity i32) (local $initial.slots.ptr i32) (local $initial.seed i64) (local $t1 i32) (local $t0 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i64) (local $t7 i32) (local $t13 i32) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i64) (local $t14 i32)
     ;; 38 |     let initial: Map[string, i64] = { "present": 3 }
     global.get $stack
     global.get $stack_limit
@@ -45,9 +45,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     block
       i32.const 1
       call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_with_capacity[string, i64]"
@@ -57,6 +54,9 @@
       local.set $initial.entry_capacity
       local.set $initial.size
       local.set $initial.used
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       local.get $t0
       i32.const 8
       i32.add
@@ -392,7 +392,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl Update for Map[string, i64].assign" (param $self i32) (param $key.0 i32) (param $key.1 i32) (param $value'2 i64) (param $other i32) (local $t0 i32) (local $gmask i32) (local $base i32) (local $overwrite i32) (local $seed i64) (local $value'1 i32) (local $self.high i64) (local $self.low i64) (local $self.bits i32) (local $hasher i32) (local $entry i32) (local $lx i64) (local $ll i64) (local $lh i64) (local $found i32) (local $found_hash i32) (local $current i32) (local $t1 i32) (local $t2 i32)
+  (func $"impl Update for Map[string, i64].assign" (param $self i32) (param $key.0 i32) (param $key.1 i32) (param $value'2 i64) (param $other i32) (local $gmask i32) (local $base i32) (local $overwrite i32) (local $t0 i32) (local $seed i64) (local $value'1 i32) (local $self.high i64) (local $self.low i64) (local $self.bits i32) (local $hasher i32) (local $entry i32) (local $lx i64) (local $ll i64) (local $lh i64) (local $found i32) (local $found_hash i32) (local $current i32) (local $t1 i32) (local $t2 i32)
     ;; 20 |         self.record(key, value, other)
     global.get $stack
     global.get $stack_limit
@@ -408,9 +408,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=32
     block
       block
         block
@@ -518,6 +515,9 @@
                             br 0
                           end
                         end
+                        local.get $t0
+                        i64.const 0
+                        i64.store $heap offset=32
                         local.get $t0
                         i32.const 40
                         i32.add
@@ -1356,7 +1356,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl Update for Map[string, i64].put" (param $self i32) (param $key.0 i32) (param $key.1 i32) (param $value'2 i64) (param $other i32) (local $t0 i32) (local $gmask i32) (local $base i32) (local $overwrite i32) (local $seed i64) (local $value'1 i32) (local $self.high i64) (local $self.low i64) (local $self.bits i32) (local $hasher i32) (local $entry i32) (local $lx i64) (local $ll i64) (local $lh i64) (local $found i32) (local $found_hash i32) (local $current i32) (local $t1 i32) (local $t2 i32)
+  (func $"impl Update for Map[string, i64].put" (param $self i32) (param $key.0 i32) (param $key.1 i32) (param $value'2 i64) (param $other i32) (local $gmask i32) (local $base i32) (local $overwrite i32) (local $t0 i32) (local $seed i64) (local $value'1 i32) (local $self.high i64) (local $self.low i64) (local $self.bits i32) (local $hasher i32) (local $entry i32) (local $lx i64) (local $ll i64) (local $lh i64) (local $found i32) (local $found_hash i32) (local $current i32) (local $t1 i32) (local $t2 i32)
     ;; 16 |         self.assign(key, value, other)
     global.get $stack
     global.get $stack_limit
@@ -1372,9 +1372,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=32
     block
       block
         block
@@ -1484,6 +1481,9 @@
                                 br 0
                               end
                             end
+                            local.get $t0
+                            i64.const 0
+                            i64.store $heap offset=32
                             local.get $t0
                             i32.const 40
                             i32.add
@@ -2325,7 +2325,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl Drop for WriteOnDrop.drop" (param $self'1 i32) (local $t2 i32) (local $t3 i32) (local $t0 i32) (local $key.1 i32) (local $t1 i32) (local $self'2 i32) (local $key.0 i32) (local $value'1 i64) (local $self'3 i32) (local $gmask i32) (local $self'4 i32) (local $base i32) (local $value'2 i32) (local $seed i64) (local $self.high i64) (local $self.low i64) (local $self.bits i32) (local $hasher i32) (local $entry i32) (local $lx i64) (local $ll i64) (local $lh i64) (local $found i32) (local $found_hash i32) (local $current i32) (local $t4 i32) (local $t5 i32)
+  (func $"impl Drop for WriteOnDrop.drop" (param $self'1 i32) (local $t2 i32) (local $t3 i32) (local $key.1 i32) (local $t1 i32) (local $self'2 i32) (local $key.0 i32) (local $value'1 i64) (local $self'3 i32) (local $gmask i32) (local $self'4 i32) (local $t0 i32) (local $base i32) (local $value'2 i32) (local $seed i64) (local $self.high i64) (local $self.low i64) (local $self.bits i32) (local $hasher i32) (local $entry i32) (local $lx i64) (local $ll i64) (local $lh i64) (local $found i32) (local $found_hash i32) (local $current i32) (local $t4 i32) (local $t5 i32)
     ;; 35 |         self.values.put("other", 9, self.other)
     global.get $stack
     global.get $stack_limit
@@ -2341,9 +2341,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=32
     block
       local.get $self'1
       i32.load $heap
@@ -2658,6 +2655,9 @@
                                     br 0
                                   end
                                 end
+                                local.get $t0
+                                i64.const 0
+                                i64.store $heap offset=32
                                 local.get $t0
                                 i32.const 40
                                 i32.add
@@ -3647,7 +3647,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl Update for Map[string, i64].record" (param $self i32) (param $key.0 i32) (param $key.1 i32) (param $value'2 i64) (param $other i32) (local $t0 i32) (local $gmask i32) (local $base i32) (local $overwrite i32) (local $seed i64) (local $value'1 i32) (local $self.high i64) (local $self.low i64) (local $self.bits i32) (local $hasher i32) (local $entry i32) (local $lx i64) (local $ll i64) (local $lh i64) (local $found i32) (local $found_hash i32) (local $current i32) (local $t1 i32) (local $t2 i32)
+  (func $"impl Update for Map[string, i64].record" (param $self i32) (param $key.0 i32) (param $key.1 i32) (param $value'2 i64) (param $other i32) (local $gmask i32) (local $base i32) (local $overwrite i32) (local $t0 i32) (local $seed i64) (local $value'1 i32) (local $self.high i64) (local $self.low i64) (local $self.bits i32) (local $hasher i32) (local $entry i32) (local $lx i64) (local $ll i64) (local $lh i64) (local $found i32) (local $found_hash i32) (local $current i32) (local $t1 i32) (local $t2 i32)
     ;; 24 |         if self.len() != other.len():
     global.get $stack
     global.get $stack_limit
@@ -3663,9 +3663,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=32
     block
       local.get $self
       call $"impl[K < Eq & Hash, V] Map[K, V].len[string, i64]"
@@ -3772,6 +3769,9 @@
                         br 0
                       end
                     end
+                    local.get $t0
+                    i64.const 0
+                    i64.store $heap offset=32
                     local.get $t0
                     i32.const 40
                     i32.add
@@ -4636,7 +4636,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $initial.slots.capacity i32) (local $initial.entry_capacity i32) (local $initial.size i32) (local $initial.used i32) (local $initial.seed i64) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t7 i32) (local $t8 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $initial.slots.capacity i32) (local $initial.entry_capacity i32) (local $initial.size i32) (local $initial.used i32) (local $initial.seed i64) (local $t0 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t7 i32) (local $t8 i32)
     ;; 38 |     let initial: Map[string, i64] = { "present": 3 }
     global.get $stack
     global.get $stack_limit
@@ -4653,9 +4653,6 @@
     local.tee $t0
     global.set $stack
     local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
     i32.const 1
     call $rt:map_seed
     call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i64]"
@@ -4664,6 +4661,9 @@
     local.set $initial.size
     local.set $initial.entry_capacity
     local.set $initial.slots.capacity
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     local.get $t0
     local.get $initial.slots.capacity
@@ -4904,9 +4904,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=16
     local.get $self
     i32.load $heap offset=20
     local.get $other
@@ -5167,6 +5164,9 @@
           else
             call $skipped_test
           end
+          local.get $t0
+          i64.const 0
+          i64.store $heap offset=16
           local.get $t0
           local.get $hasher.accumulator
           i64.store $heap offset=24
@@ -5517,9 +5517,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=16
     local.get $self
     i32.load $heap offset=20
     local.get $other
@@ -5780,6 +5777,9 @@
           else
             call $skipped_test
           end
+          local.get $t0
+          i64.const 0
+          i64.store $heap offset=16
           local.get $t0
           local.get $hasher.accumulator
           i64.store $heap offset=24
@@ -6114,7 +6114,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl Drop for WriteOnDrop.drop" (param $self'1 i32) (local $t1 i32) (local $t3 i32) (local $t0 i32) (local $self'2 i32) (local $t2 i32) (local $index'1 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $ly i64) (local $ll i64) (local $index'2 i32) (local $current i32) (local $found i32) (local $other.0 i32) (local $t4 i32)
+  (func $"impl Drop for WriteOnDrop.drop" (param $self'1 i32) (local $t1 i32) (local $t3 i32) (local $self'2 i32) (local $t2 i32) (local $t0 i32) (local $index'1 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $ly i64) (local $ll i64) (local $index'2 i32) (local $current i32) (local $found i32) (local $other.0 i32) (local $t4 i32)
     ;; 35 |         self.values.put("other", 9, self.other)
     global.get $stack
     global.get $stack_limit
@@ -6130,9 +6130,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=16
     local.get $self'1
     i32.load $heap
     i32.const 4
@@ -6581,6 +6578,9 @@
           else
             call $skipped_test
           end
+          local.get $t0
+          i64.const 0
+          i64.store $heap offset=16
           local.get $t0
           local.get $hasher.accumulator
           i64.store $heap offset=24
@@ -7051,9 +7051,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=16
     local.get $self
     i32.load $heap offset=20
     local.get $other
@@ -7315,6 +7312,9 @@
           else
             call $skipped_test
           end
+          local.get $t0
+          i64.const 0
+          i64.store $heap offset=16
           local.get $t0
           local.get $hasher.accumulator
           i64.store $heap offset=24

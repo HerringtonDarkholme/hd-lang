@@ -23,14 +23,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 64
+    i32.const 40
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 64
+    i32.const 40
     i32.sub
     local.tee $t0
     global.set $stack
@@ -56,24 +56,6 @@
     local.get $t0
     local.get $users.len
     i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=40
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=44
     block
       loop
         local.get $t0
@@ -117,22 +99,22 @@
                 local.set $t4
                 local.get $t0
                 local.get $alignment
-                i32.store $heap offset=48
+                i32.store $heap offset=24
                 local.get $t0
                 local.get $t2
-                i32.store $heap offset=52
+                i32.store $heap offset=28
                 local.get $t0
                 local.get $t3
-                i32.store $heap offset=56
+                i32.store $heap offset=32
                 local.get $t0
-                i32.const 48
+                i32.const 24
                 i32.add
                 local.get $t4
                 call $"impl[T] List[T].reserve_for[string]"
                 local.get $t0
-                i32.load $heap offset=48
+                i32.load $heap offset=24
                 local.get $t0
-                i32.load $heap offset=52
+                i32.load $heap offset=28
                 local.set $t2
                 local.set $alignment
               end
@@ -183,7 +165,7 @@
     local.get $t2
     local.get $t3
     local.get $t0
-    i32.const 64
+    i32.const 40
     i32.add
     global.set $stack
   )
@@ -192,14 +174,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 80
+    i32.const 56
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 80
+    i32.const 56
     i32.sub
     local.tee $t0
     global.set $stack
@@ -227,24 +209,6 @@
     local.get $t0
     local.get $users.len
     i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=40
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=44
     block
       loop
         local.get $t0
@@ -270,41 +234,41 @@
               local.set $users.len
               local.get $t0
               local.get $t6
-              i32.store $heap offset=48
+              i32.store $heap offset=24
               local.get $t0
               local.get $t5
-              i32.store $heap offset=52
+              i32.store $heap offset=28
               local.get $t0
               local.get $t4
-              i32.store $heap offset=64
+              i32.store $heap offset=40
               local.get $t0
               local.get $t3
-              i32.store $heap offset=68
+              i32.store $heap offset=44
               local.get $t0
               local.get $t2
-              i32.store $heap offset=72
+              i32.store $heap offset=48
               local.get $t0
               local.get $t1
-              i64.store $heap offset=56
+              i64.store $heap offset=32
               local.get $t0
-              i32.const 48
+              i32.const 24
               i32.add
               local.get $users.buffer.ptr
               local.get $users.buffer.capacity
               local.get $u.id
               call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i64]"
               local.get $t0
+              i32.load $heap offset=24
+              local.get $t0
+              i32.load $heap offset=28
+              local.get $t0
+              i32.load $heap offset=40
+              local.get $t0
+              i32.load $heap offset=44
+              local.get $t0
               i32.load $heap offset=48
               local.get $t0
-              i32.load $heap offset=52
-              local.get $t0
-              i32.load $heap offset=64
-              local.get $t0
-              i32.load $heap offset=68
-              local.get $t0
-              i32.load $heap offset=72
-              local.get $t0
-              i64.load $heap offset=56
+              i64.load $heap offset=32
               local.set $t1
               local.set $t2
               local.set $t3
@@ -336,7 +300,7 @@
     local.get $t2
     local.get $t1
     local.get $t0
-    i32.const 80
+    i32.const 56
     i32.add
     global.set $stack
   )
@@ -345,14 +309,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 64
+    i32.const 40
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 64
+    i32.const 40
     i32.sub
     local.tee $t0
     global.set $stack
@@ -378,24 +342,6 @@
     local.get $t0
     local.get $users.len
     i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=40
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=44
     block
       loop
         local.get $t0
@@ -439,22 +385,22 @@
                 local.set $t4
                 local.get $t0
                 local.get $alignment
-                i32.store $heap offset=48
+                i32.store $heap offset=24
                 local.get $t0
                 local.get $t2
-                i32.store $heap offset=52
+                i32.store $heap offset=28
                 local.get $t0
                 local.get $t3
-                i32.store $heap offset=56
+                i32.store $heap offset=32
                 local.get $t0
-                i32.const 48
+                i32.const 24
                 i32.add
                 local.get $t4
                 call $"impl[T] List[T].reserve_for[usize]"
                 local.get $t0
-                i32.load $heap offset=48
+                i32.load $heap offset=24
                 local.get $t0
-                i32.load $heap offset=52
+                i32.load $heap offset=28
                 local.set $t2
                 local.set $alignment
               end
@@ -494,7 +440,7 @@
     local.get $t2
     local.get $t3
     local.get $t0
-    i32.const 64
+    i32.const 40
     i32.add
     global.set $stack
   )
@@ -503,14 +449,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 96
+    i32.const 64
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 96
+    i32.const 64
     i32.sub
     local.tee $t0
     global.set $stack
@@ -527,47 +473,17 @@
     local.get $t2
     i32.store $heap offset=16
     local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t0
     i64.const 0
-    i64.store $heap offset=40
+    i64.store $heap offset=24
     local.get $t0
     local.get $front'1
-    i32.store $heap offset=48
+    i32.store $heap offset=32
     local.get $t0
     local.get $t3
-    i32.store $heap offset=52
+    i32.store $heap offset=36
     local.get $t0
     local.get $t4
-    i32.store $heap offset=56
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=60
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=64
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=68
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=72
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=76
+    i32.store $heap offset=40
     i32.const 4
     local.set $alignment
     block
@@ -598,9 +514,9 @@
             i32.sub
             local.set $t1
             local.get $t0
-            i32.load $heap offset=48
+            i32.load $heap offset=32
             local.get $t0
-            i32.load $heap offset=56
+            i32.load $heap offset=40
             local.set $t3
             local.set $t4
             block
@@ -673,22 +589,22 @@
                         local.set $t6
                         local.get $t0
                         local.get $alignment
-                        i32.store $heap offset=80
+                        i32.store $heap offset=48
                         local.get $t0
                         local.get $capacity
-                        i32.store $heap offset=84
+                        i32.store $heap offset=52
                         local.get $t0
                         local.get $t5
-                        i32.store $heap offset=88
+                        i32.store $heap offset=56
                         local.get $t0
-                        i32.const 80
+                        i32.const 48
                         i32.add
                         local.get $t6
                         call $"impl[T] List[T].reserve_for[(string, string)]"
                         local.get $t0
-                        i32.load $heap offset=80
+                        i32.load $heap offset=48
                         local.get $t0
-                        i32.load $heap offset=84
+                        i32.load $heap offset=52
                         local.set $capacity
                         local.set $alignment
                       end
@@ -731,14 +647,14 @@
     i32.add
     call $"release_value[List[string]]"
     local.get $t0
-    i32.const 48
+    i32.const 32
     i32.add
     call $"release_value[List[string]]"
     local.get $alignment
     local.get $capacity
     local.get $t5
     local.get $t0
-    i32.const 96
+    i32.const 64
     i32.add
     global.set $stack
   )

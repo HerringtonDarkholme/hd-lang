@@ -17,14 +17,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
@@ -57,21 +57,6 @@
       local.get $values.buffer.ptr
       local.get $t1
       i32.store $heap offset=8
-      local.get $values.buffer.ptr
-      i32.const 1
-      i32.store $heap offset=12
-      local.get $values.buffer.ptr
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $values.buffer.ptr
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $values.buffer.ptr
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $values.buffer.ptr
-      i32.const 1
-      i32.store $heap offset=28
     ;; 23 |     before := inspect(&items[at])
       local.get $values.buffer.ptr
       local.set $values.buffer.capacity
@@ -168,7 +153,7 @@
     end
     local.get $before
     local.get $t0
-    i32.const 40
+    i32.const 24
     i32.add
     global.set $stack
   )
@@ -191,14 +176,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
@@ -231,21 +216,6 @@
       local.get $values.buffer.ptr
       local.get $t1
       i32.store $heap offset=8
-      local.get $values.buffer.ptr
-      i32.const 1
-      i32.store $heap offset=12
-      local.get $values.buffer.ptr
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $values.buffer.ptr
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $values.buffer.ptr
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $values.buffer.ptr
-      i32.const 1
-      i32.store $heap offset=28
     ;; 23 |     before := inspect(&items[at])
       local.get $values.buffer.ptr
       local.set $values.buffer.capacity
@@ -342,7 +312,7 @@
     end
     local.get $before
     local.get $t0
-    i32.const 40
+    i32.const 24
     i32.add
     global.set $stack
   )
@@ -352,7 +322,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "inspect" (func $inspect (param i32) (result i64)))
   (import "fixture" "shorten" (func $shorten (param i32)))
-  (import "fixture" "release_value[List[Pair]]" (func $"release_value[List[Pair]]" (param i32)))
+  (import "fixture" "release_value[std.rt.memory.Buffer[Pair]]" (func $"release_value[std.rt.memory.Buffer[Pair]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -362,14 +332,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
@@ -385,21 +355,6 @@
     local.get $t0
     local.get $values.len
     i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
     ;; 23 |     before := inspect(&items[at])
     local.get $at
     local.get $t0
@@ -455,10 +410,10 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[Pair]]"
+    call $"release_value[std.rt.memory.Buffer[Pair]]"
     ;; 22 |     let mut items = values
     local.get $t0
-    i32.const 40
+    i32.const 24
     i32.add
     global.set $stack
   )
@@ -468,7 +423,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "inspect" (func $inspect (param i32) (result i64)))
   (import "fixture" "shorten" (func $shorten (param i32)))
-  (import "fixture" "release_value[List[Pair]]" (func $"release_value[List[Pair]]" (param i32)))
+  (import "fixture" "release_value[std.rt.memory.Buffer[Pair]]" (func $"release_value[std.rt.memory.Buffer[Pair]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -478,14 +433,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
@@ -501,21 +456,6 @@
     local.get $t0
     local.get $values.len
     i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
     ;; 23 |     before := inspect(&items[at])
     local.get $at
     local.get $t0
@@ -571,10 +511,10 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[Pair]]"
+    call $"release_value[std.rt.memory.Buffer[Pair]]"
     ;; 22 |     let mut items = values
     local.get $t0
-    i32.const 40
+    i32.const 24
     i32.add
     global.set $stack
   )

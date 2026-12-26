@@ -18,14 +18,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 56
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 56
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
@@ -63,27 +63,6 @@
       local.get $tape
       local.get $t2
       i32.store $heap offset=12
-      local.get $tape
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $tape
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $tape
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $tape
-      i32.const 1
-      i32.store $heap offset=28
-      local.get $tape
-      i32.const 1
-      i32.store $heap offset=32
-      local.get $tape
-      i32.const 1
-      i32.store $heap offset=36
-      local.get $tape
-      i32.const 1
-      i32.store $heap offset=40
     ;; 16 |     add(&mut tape, 3)
       local.get $tape
       local.set $t1
@@ -122,11 +101,11 @@
       local.set $tape
     end
     local.get $t0
-    i32.const 56
+    i32.const 24
     i32.add
     global.set $stack
   )
-  (func $Tape.cells (result i32 i32 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32)
+  (func $Tape.cells (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32)
     ;; 9 |     cells: List[i32] = [0]
     global.get $stack
     global.get $stack_limit
@@ -142,15 +121,15 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     block
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]"
       local.set $t1
       local.set $t2
       local.set $t3
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       local.get $t0
       i32.const 8
       i32.add
@@ -313,7 +292,7 @@
     local.get $tape.cells.len
     call $rt:release_spilled
   )
-  (func $Tape.cells (result i32 i32 i32) (local $t0 i32) (local $block i32)
+  (func $Tape.cells (result i32 i32 i32) (local $block i32) (local $t0 i32)
     ;; 9 |     cells: List[i32] = [0]
     global.get $stack
     global.get $stack_limit
@@ -329,9 +308,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     i32.const 12
     call $alloc
     local.tee $block
@@ -344,6 +320,9 @@
     local.get $block
     i32.const 8
     i32.add
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     local.get $t0
     i32.const 1

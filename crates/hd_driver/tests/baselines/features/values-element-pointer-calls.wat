@@ -3,7 +3,7 @@
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "impl[T] List[T].reserve_for[*Node]" (func $"impl[T] List[T].reserve_for[*Node]" (param i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "release_value[Keeper]" (func $"release_value[Keeper]" (param i32)))
+  (import "fixture" "release_value[List[*Node]]" (func $"release_value[List[*Node]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -113,14 +113,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 64
+    i32.const 40
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 64
+    i32.const 40
     i32.sub
     local.tee $t0
     global.set $stack
@@ -161,24 +161,6 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=40
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=44
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=48
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=52
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=56
     ;; 41 |     save(root, &mut keeper)
     local.get $root
     local.get $t0
@@ -193,12 +175,12 @@
     local.get $t0
     i32.const 24
     i32.add
-    call $"release_value[Keeper]"
+    call $"release_value[List[*Node]]"
     i64.extend_i32_u
     i64.add
     ;; 38 |     let mut total = Total { sum: 0 }
     local.get $t0
-    i32.const 64
+    i32.const 40
     i32.add
     global.set $stack
   )

@@ -8,7 +8,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $arm (param $x.0.0 i32) (param $x.0.1 i32) (param $x.1.0.0 i32) (param $x.1.0.1 i32) (param $x.1.1.0.0 i32) (param $x.1.1.0.1 i32) (param $x.1.1.1.0 i32) (param $x.1.1.1.1 i32) (result i32 i32 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32)
+  (func $arm (param $x.0.0 i32) (param $x.0.1 i32) (param $x.1.0.0 i32) (param $x.1.0.1 i32) (param $x.1.1.0.0 i32) (param $x.1.1.0.1 i32) (param $x.1.1.1.0 i32) (param $x.1.1.1.1 i32) (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32)
     ;; 6 |     match x:
     global.get $stack
     global.get $stack_limit
@@ -24,9 +24,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     block
       block
         block
@@ -39,6 +36,9 @@
         local.set $t1
         local.set $t2
         local.set $t3
+        local.get $t0
+        i64.const 0
+        i64.store $heap
         local.get $t0
         i32.const 8
         i32.add

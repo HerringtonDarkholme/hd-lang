@@ -20,6 +20,9 @@ fn list_ne(a: List[string], b: List[string]) -> bool:
 
 fn rec_eq(a: Rec, b: Rec) -> bool:
     a == b
+> app/main/rec_eq
+>   release app.main.Rec [name.0] (last use)
+>   release app.main.Rec [name.0] (last use)
 
 fn opt_none(o: string?) -> bool:
     o == .None
@@ -29,3 +32,6 @@ fn opt_some(o: string?, s: string) -> bool:
 
 fn map_eq(a: Map[string, string], b: Map[string, string]) -> bool:
     a == b
+> app/main/map_eq
+>   release Map[string, string] (last use)
+>   release Map[string, string] (last use)

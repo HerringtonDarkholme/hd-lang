@@ -99,7 +99,7 @@
       return
     end
   )
-  (func $lines (param $level.0 i32) (param $level.1 i32) (result i32 i32) (local $t0 i32) (local $alignment'1 i32) (local $names.buffer.ptr i32) (local $t1 i32) (local $alignment'2 i32) (local $t2 i32) (local $t3 i32) (local $remaining i64) (local $at i32) (local $text.0'1 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $text.1 i32) (local $text.0'2 i32) (local $t9 i32)
+  (func $lines (param $level.0 i32) (param $level.1 i32) (result i32 i32) (local $alignment'1 i32) (local $names.buffer.ptr i32) (local $t1 i32) (local $t0 i32) (local $alignment'2 i32) (local $t2 i32) (local $t3 i32) (local $remaining i64) (local $at i32) (local $text.0'1 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $text.1 i32) (local $text.0'2 i32) (local $t9 i32)
     ;; 12 |     let mut names: List[string] = []
     global.get $stack
     global.get $stack_limit
@@ -115,12 +115,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
     i32.const 4
     local.set $alignment'1
     block
@@ -129,6 +123,9 @@
       end
     end
     ;; 13 |     names.push("north")
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     local.get $t0
     ;; 12 |     let mut names: List[string] = []
     local.get $alignment'1
@@ -164,6 +161,9 @@
     i32.const 1
     i32.le_u
     if
+      local.get $t0
+      i64.const 0
+      i64.store $heap offset=24
       local.get $t0
       local.get $names.buffer.ptr
       i32.store $heap offset=32

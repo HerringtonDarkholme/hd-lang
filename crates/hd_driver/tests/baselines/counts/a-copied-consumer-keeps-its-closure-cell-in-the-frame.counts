@@ -29,6 +29,7 @@ fn summed(rounds: i64) -> void $ Console:
     let total: i64 = 0
     let seen: usize = 0
     for round in 0..rounds:
+>   release List[i64] (last use)
         mapped := readings.span()
             .iter()
             .map(fn(value: &i64) -> i64:
@@ -80,6 +81,7 @@ fn kept(rounds: i64) -> void $ Console:
         )
     let total: i64 = 0
     for step in steps.span().iter():
+>   release List[fn(i64) -> i64] (last use)
         total += step(2)
     println("$total $seen")
 

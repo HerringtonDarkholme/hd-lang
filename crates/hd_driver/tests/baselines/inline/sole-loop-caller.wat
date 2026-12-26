@@ -12,7 +12,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block'1 i32) (local $item.buffer.ptr'1 i32) (local $item.buffer.capacity'1 i32) (local $block'2 i32) (local $item.buffer.ptr'2 i32) (local $item.buffer.capacity'2 i32) (local $block'3 i32) (local $total i32) (local $value'1 i32) (local $block'4 i32) (local $t1 i32) (local $value'2 i32) (local $key i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block'1 i32) (local $t0 i32) (local $item.buffer.ptr'1 i32) (local $item.buffer.capacity'1 i32) (local $block'2 i32) (local $item.buffer.ptr'2 i32) (local $item.buffer.capacity'2 i32) (local $block'3 i32) (local $total i32) (local $value'1 i32) (local $block'4 i32) (local $t1 i32) (local $value'2 i32) (local $key i32)
     ;; 15 |     rows := [[2, 3], [4, -1]]
     global.get $stack
     global.get $stack_limit
@@ -28,27 +28,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=48
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=72
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=96
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=120
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=144
     i32.const 32
     call $alloc
     local.tee $block'1
@@ -61,6 +40,9 @@
     local.get $block'1
     i32.const 8
     i32.add
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     local.get $t0
     i32.const 2
@@ -80,6 +62,9 @@
     local.get $block'1
     i32.const 8
     i32.add
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=24
     i32.store $heap offset=32
     local.get $t0
     i32.const 2
@@ -118,6 +103,9 @@
     local.get $block'2
     i32.const 8
     i32.add
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=48
     i32.store $heap offset=56
     local.get $t0
     i32.const 2
@@ -183,6 +171,9 @@
     i32.const 8
     i32.add
     ;; 15 |     rows := [[2, 3], [4, -1]]
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=72
     i32.store $heap offset=80
     ;; 16 |     paths := [[(0usize, 1usize), (1usize, 0usize)], [(0usize, 0usize), (1usize, 1usize)], [(1usize, 0usize)]]
     local.get $t0
@@ -206,6 +197,9 @@
     i32.const 8
     i32.add
     ;; 15 |     rows := [[2, 3], [4, -1]]
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=96
     i32.store $heap offset=104
     ;; 16 |     paths := [[(0usize, 1usize), (1usize, 0usize)], [(0usize, 0usize), (1usize, 1usize)], [(1usize, 0usize)]]
     local.get $t0
@@ -250,6 +244,9 @@
     i32.const 8
     i32.add
     ;; 15 |     rows := [[2, 3], [4, -1]]
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=120
     i32.store $heap offset=128
     ;; 16 |     paths := [[(0usize, 1usize), (1usize, 0usize)], [(0usize, 0usize), (1usize, 1usize)], [(1usize, 0usize)]]
     local.get $t0
@@ -294,6 +291,9 @@
     i32.const 8
     i32.add
     ;; 15 |     rows := [[2, 3], [4, -1]]
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=144
     i32.store $heap offset=152
     ;; 16 |     paths := [[(0usize, 1usize), (1usize, 0usize)], [(0usize, 0usize), (1usize, 1usize)], [(1usize, 0usize)]]
     local.get $t0

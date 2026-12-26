@@ -91,37 +91,22 @@
     ;; 38 |     previous := items[i]
     local.get $t0
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block i32) (local $shared.buffer.capacity i32) (local $shared.buffer.ptr i32) (local $t1 i32) (local $t3 i32) (local $t2 i64) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $shared.buffer.capacity i32) (local $shared.buffer.ptr i32) (local $t1 i32) (local $t3 i32) (local $t2 i64) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
     ;; 50 |     let mut items = [Item { batches: box([0]), depots: box({ "a": 1 }), r: 0 }]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 192
+    i32.const 176
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 192
+    i32.const 176
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=48
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=128
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=152
     i32.const 20
     call $alloc
     local.tee $block
@@ -134,6 +119,9 @@
     local.get $block
     i32.const 8
     i32.add
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     local.get $t0
     i32.const 1
@@ -153,6 +141,9 @@
     local.get $block
     i32.const 8
     i32.add
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=24
     i32.store $heap offset=32
     local.get $t0
     i32.const 1
@@ -210,6 +201,9 @@
     local.set $shared.buffer.capacity
     local.set $shared.buffer.ptr
     local.set $t3
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=48
     i32.store $heap offset=56
     local.get $t0
     local.get $t3
@@ -322,21 +316,6 @@
     local.get $t0
     local.get $shared.buffer.capacity
     i32.store $heap offset=104
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=108
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=112
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=116
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=120
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=124
     ;; 51 |     shared := items.clone()
     local.get $t0
     i32.load $heap offset=104
@@ -394,27 +373,30 @@
     i32.const 8
     i32.add
     ;; 50 |     let mut items = [Item { batches: box([0]), depots: box({ "a": 1 }), r: 0 }]
-    i32.store $heap offset=136
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=112
+    i32.store $heap offset=120
     ;; 54 |     let mut o = Outer { item: Item { batches: box([0]), depots: box({ "a": 1 }), r: 0 }, tag: "t" }
     local.get $t0
     i32.const 1
-    i32.store $heap offset=140
+    i32.store $heap offset=124
     local.get $t0
     i32.const 0
-    i32.store $heap offset=144
+    i32.store $heap offset=128
     local.get $t0
-    i32.const 136
+    i32.const 120
     i32.add
     i64.const 0
     call $"impl[T] List[T].push[i64]"
     local.get $t0
-    i32.load $heap offset=136
+    i32.load $heap offset=120
     local.set $t1
     local.get $t0
-    i32.load $heap offset=140
+    i32.load $heap offset=124
     local.set $t3
     local.get $t0
-    i32.load $heap offset=144
+    i32.load $heap offset=128
     local.set $t4
     ;; 50 |     let mut items = [Item { batches: box([0]), depots: box({ "a": 1 }), r: 0 }]
     i32.const 32
@@ -457,47 +439,50 @@
     local.set $t4
     local.set $t6
     ;; 50 |     let mut items = [Item { batches: box([0]), depots: box({ "a": 1 }), r: 0 }]
-    i32.store $heap offset=160
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=136
+    i32.store $heap offset=144
     ;; 54 |     let mut o = Outer { item: Item { batches: box([0]), depots: box({ "a": 1 }), r: 0 }, tag: "t" }
     local.get $t0
     local.get $t6
-    i32.store $heap offset=164
+    i32.store $heap offset=148
     local.get $t0
     local.get $t4
-    i32.store $heap offset=176
+    i32.store $heap offset=160
     local.get $t0
     local.get $t3
-    i32.store $heap offset=180
+    i32.store $heap offset=164
     local.get $t0
     local.get $t1
-    i32.store $heap offset=184
+    i32.store $heap offset=168
     local.get $t0
     local.get $t2
-    i64.store $heap offset=168
+    i64.store $heap offset=152
     local.get $t0
-    i32.const 160
+    i32.const 144
     i32.add
     i32.const 668 ;; &"a"
     i32.const 1
     i64.const 1
     call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i64]"
     local.get $t0
-    i32.load $heap offset=160
+    i32.load $heap offset=144
     local.set $t1
     local.get $t0
-    i32.load $heap offset=164
+    i32.load $heap offset=148
     local.set $t3
     local.get $t0
-    i32.load $heap offset=176
+    i32.load $heap offset=160
     local.set $t4
     local.get $t0
-    i32.load $heap offset=180
+    i32.load $heap offset=164
     local.set $t6
     local.get $t0
-    i32.load $heap offset=184
+    i32.load $heap offset=168
     local.set $t7
     local.get $t0
-    i64.load $heap offset=168
+    i64.load $heap offset=152
     local.set $t2
     ;; 50 |     let mut items = [Item { batches: box([0]), depots: box({ "a": 1 }), r: 0 }]
     i32.const 64
@@ -613,7 +598,7 @@
     local.get $provider0
     local.get $provider0.vtable
     local.get $t0
-    i32.const 192
+    i32.const 176
     i32.add
     global.set $stack
     return_call $"println[usize]"
@@ -720,7 +705,7 @@
     local.get $t2
     i32.store $heap offset=8
   )
-  (func $replaced (param $p i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $block i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
+  (func $replaced (param $p i32) (local $t1 i32) (local $t2 i32) (local $block i32) (local $t0 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; 35 |     *p = Item { ...*p, batches: box([1]) }
     global.get $stack
     global.get $stack_limit
@@ -736,9 +721,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     local.get $p
     i32.load $heap offset=4
     local.tee $t1
@@ -767,6 +749,9 @@
     local.get $block
     i32.const 8
     i32.add
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     local.get $t0
     i32.const 1
@@ -836,7 +821,7 @@
     i32.add
     global.set $stack
   )
-  (func $local_part (result i32) (local $t0 i32) (local $block i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $t5 i32) (local $t6 i32)
+  (func $local_part (result i32) (local $block i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $t5 i32) (local $t6 i32)
     ;; 30 |     let mut o = Outer { item: Item { batches: box([0]), depots: box({ "a": 1 }), r: 0 }, tag: "t" }
     global.get $stack
     global.get $stack_limit
@@ -852,12 +837,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
     i32.const 16 ;; &"heap-exhausted"
     call $alloc
     local.tee $block
@@ -870,6 +849,9 @@
     local.get $block
     i32.const 8
     i32.add
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     local.get $t0
     i32.const 1
@@ -928,6 +910,9 @@
     local.set $t1
     local.set $t2
     local.set $t3
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=24
     i32.store $heap offset=32
     local.get $t0
     local.get $t3
@@ -1035,7 +1020,7 @@
     i32.add
     global.set $stack
   )
-  (func $grow (param $items i32) (param $i i32) (result i32) (local $t0 i32) (local $block i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $grow (param $items i32) (param $i i32) (result i32) (local $block i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 43 |     items[i].batches = box([9])
     global.get $stack
     global.get $stack_limit
@@ -1051,9 +1036,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     i32.const 16 ;; &"heap-exhausted"
     call $alloc
     local.tee $block
@@ -1066,6 +1048,9 @@
     local.get $block
     i32.const 8
     i32.add
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     local.get $t0
     i32.const 1

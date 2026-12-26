@@ -31,28 +31,22 @@
     end
     local.get $self
   )
-  (func $change_then_read (param $name.0 i32) (param $name.1 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $kept i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $t5 i64)
+  (func $change_then_read (param $name.0 i32) (param $name.1 i32) (result i32) (local $t1 i32) (local $kept i32) (local $t2 i32) (local $t3 i32) (local $t0 i32) (local $t4 i64) (local $t5 i64)
     ;; 20 |     let mut b = Bag { label: name, items: [Item { qty: +1 }] }
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 96
+    i32.const 72
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 96
+    i32.const 72
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=80
     block
       local.get $name.0
       local.get $name.1
@@ -67,6 +61,9 @@
       local.set $name.0
       local.set $name.1
       local.set $t2
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       local.get $t0
       i32.const 8
       i32.add
@@ -120,27 +117,6 @@
       local.get $t3
       local.get $t2
       i32.store $heap offset=16
-      local.get $t3
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $t3
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $t3
-      i32.const 1
-      i32.store $heap offset=28
-      local.get $t3
-      i32.const 1
-      i32.store $heap offset=32
-      local.get $t3
-      i32.const 1
-      i32.store $heap offset=36
-      local.get $t3
-      i32.const 1
-      i32.store $heap offset=40
-      local.get $t3
-      i32.const 1
-      i32.store $heap offset=44
     ;; 21 |     b.item_mut(0).qty = +7
       local.get $t3
       local.set $name.0
@@ -178,7 +154,10 @@
       local.set $kept
     ;; 20 |     let mut b = Bag { label: name, items: [Item { qty: +1 }] }
       local.get $t0
-      i32.const 88
+      i64.const 0
+      i64.store $heap offset=56
+      local.get $t0
+      i32.const 64
       i32.add
       local.set $kept
     ;; 22 |     kept := b.label
@@ -234,7 +213,7 @@
     end
     local.get $name.0
     local.get $t0
-    i32.const 96
+    i32.const 72
     i32.add
     global.set $stack
   )

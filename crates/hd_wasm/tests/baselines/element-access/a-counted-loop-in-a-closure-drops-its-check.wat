@@ -14,14 +14,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 64
+    i32.const 40
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 64
+    i32.const 40
     i32.sub
     local.tee $t0
     global.set $stack
@@ -52,24 +52,6 @@
     local.get $t0
     local.get $rows.len
     i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=40
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=44
     block
       loop
         local.get $t0
@@ -134,22 +116,22 @@
           local.set $t1
           local.get $t0
           local.get $alignment
-          i32.store $heap offset=48
+          i32.store $heap offset=24
           local.get $t0
           local.get $out.buffer.capacity
-          i32.store $heap offset=52
+          i32.store $heap offset=28
           local.get $t0
           local.get $out.len
-          i32.store $heap offset=56
+          i32.store $heap offset=32
           local.get $t0
-          i32.const 48
+          i32.const 24
           i32.add
           local.get $t1
           call $"impl[T] List[T].reserve_for[i32]"
           local.get $t0
-          i32.load $heap offset=48
+          i32.load $heap offset=24
           local.get $t0
-          i32.load $heap offset=52
+          i32.load $heap offset=28
           local.set $out.buffer.capacity
           local.set $alignment
         end
@@ -182,7 +164,7 @@
     local.get $out.len
     ;; 10 |     total := fn(xs: List[i32]) -> i32:
     local.get $t0
-    i32.const 64
+    i32.const 40
     i32.add
     global.set $stack
   )

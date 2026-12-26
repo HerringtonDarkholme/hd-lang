@@ -6,11 +6,14 @@
 # count; `map_index_take` retains the returned value once.
 fn map_index(m: Map[string, string], k: string) -> usize:
     m[&k].len()
+> app/main/map_index
+>   release Map[string, string] (last use)
 
 fn map_index_take(m: Map[string, string], k: string) -> string:
     m[&k]
 > app/main/map_index_take
 >   retain string (stored)
+>   release Map[string, string] (last use)
 
 fn string_byte(s: string, i: usize) -> u8:
     s[i]

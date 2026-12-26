@@ -5,7 +5,7 @@
   (import "fixture" "derive Serialize for Node.serialize[std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]" (func $"derive Serialize for Node.serialize[std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]" (param i32 i32) (result i32)))
   (import "fixture" "impl TextRoom.take_text" (func $"impl TextRoom.take_text" (param i32) (result i32 i32)))
   (import "fixture" "release_value[std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]" (func $"release_value[std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]" (param i32)))
-  (import "fixture" "release_value[Node]" (func $"release_value[Node]" (param i32)))
+  (import "fixture" "release_value[List[Node]]" (func $"release_value[List[Node]]" (param i32)))
   (import "fixture" "release_value[std.encoding.json.JsonWriteError]" (func $"release_value[std.encoding.json.JsonWriteError]" (param i32 i32 i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -16,14 +16,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 424
+    i32.const 192
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 424
+    i32.const 192
     i32.sub
     local.tee $t0
     global.set $stack
@@ -40,200 +40,29 @@
     local.get $t0
     local.get $n.kids.len
     i32.store $heap offset=48
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=52
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=56
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=60
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=64
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=68
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=72
     i32.const 2
     local.get $t0
-    i32.const 88
+    i32.const 64
     i32.add
     call $"impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].new[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]"
     local.get $t0
     i64.const 0
-    i64.store $heap offset=80
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=216
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=220
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=224
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=228
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=232
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=236
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=240
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=244
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=248
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=252
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=256
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=260
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=264
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=268
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=272
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=276
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=280
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=284
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=288
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=292
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=296
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=300
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=304
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=308
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=312
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=316
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=320
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=324
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=328
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=332
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=336
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=340
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=344
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=348
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=352
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=356
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=360
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=364
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=368
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=372
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=376
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=380
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=384
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=388
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=392
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=396
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=400
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=404
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=408
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=412
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=416
+    i64.store $heap offset=56
     local.get $t0
     i32.const 40
     i32.add
     local.get $t0
-    i32.const 88
+    i32.const 64
     i32.add
     call $"derive Serialize for Node.serialize[std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]"
     drop
     i32.const 4
     local.get $t0
-    i32.const 196
+    i32.const 172
     i32.add
     call $"impl TextRoom.take_text"
     local.get $t0
-    i32.const 88
+    i32.const 64
     i32.add
     call $"release_value[std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]"
     local.set $n.kids.buffer.ptr
@@ -242,7 +71,7 @@
     local.get $t0
     i32.const 40
     i32.add
-    call $"release_value[Node]"
+    call $"release_value[List[Node]]"
     local.get $t0
     i64.const 0
     i64.store $heap
@@ -315,7 +144,7 @@
     local.get $n.kids.buffer.ptr
     ;; 16 |     if Node::regular():
     local.get $t0
-    i32.const 424
+    i32.const 192
     i32.add
     global.set $stack
   )

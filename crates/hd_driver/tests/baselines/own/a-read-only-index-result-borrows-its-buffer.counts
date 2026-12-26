@@ -27,8 +27,10 @@ fn first[T < Copy, C < Index[usize, Out = T]](items: C) -> T:
     items[0]
 > app/main/first
 >   retain (string, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) [0.0] (stored)
+>   release List[(string, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64)] (last use)
 > app/main/first
 >   retain string (stored)
+>   release List[string] (last use)
 
 fn first_len(items: List[string]) -> usize:
     first(items).len()
@@ -95,8 +97,10 @@ fn first[T < Copy, C < Index[usize, Out = T]](items: C) -> T:
     items[0]
 > app/main/first
 >   retain (string, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) [0.0] (stored)
+>   release List[(string, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, i64)] (last use)
 > app/main/first
 >   retain string (stored)
+>   release List[string] (last use)
 
 fn first_len(items: List[string]) -> usize:
     first(items).len()

@@ -31,31 +31,22 @@
     end
     local.get $t0
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $forest.buffer.ptr i32) (local $maybe i32) (local $forest.len i32) (local $forest.buffer.capacity i32) (local $t1 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t5 i32) (local $t6 i32) (local $t7 i64) (local $t8 i64) (local $t9 i64) (local $t10 i64) (local $t11 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $forest.buffer.ptr i32) (local $maybe i32) (local $t0 i32) (local $forest.len i32) (local $forest.buffer.capacity i32) (local $t1 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t5 i32) (local $t6 i32) (local $t7 i64) (local $t8 i64) (local $t9 i64) (local $t10 i64) (local $t11 i32)
     ;; 18 |     let maybe: Link? = .None
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 144
+    i32.const 128
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 144
+    i32.const 128
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=16
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=40
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=64
     block
       i32.const 0
       local.set $forest.buffer.ptr
@@ -76,6 +67,9 @@
       local.set $forest.buffer.capacity
       local.set $forest.len
     ;; 18 |     let maybe: Link? = .None
+      local.get $t0
+      i64.const 0
+      i64.store $heap offset=16
       local.get $t0
       i32.const 24
       i32.add
@@ -101,6 +95,9 @@
       local.set $t3
       local.set $t4
     ;; 18 |     let maybe: Link? = .None
+      local.get $t0
+      i64.const 0
+      i64.store $heap offset=40
       local.get $t0
       i32.const 48
       i32.add
@@ -180,6 +177,9 @@
       local.set $t3
     ;; 18 |     let maybe: Link? = .None
       local.get $t0
+      i64.const 0
+      i64.store $heap offset=64
+      local.get $t0
       i32.const 72
       i32.add
       local.set $t4
@@ -229,21 +229,6 @@
       local.get $t4
       local.get $t3
       i32.store $heap offset=8
-      local.get $t4
-      i32.const 1
-      i32.store $heap offset=12
-      local.get $t4
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $t4
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $t4
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $t4
-      i32.const 1
-      i32.store $heap offset=28
     ;; 22 |     println("${maybe.is_none()} ${count(forest)} ${wrapped.len()}")
       local.get $maybe
       local.set $t1
@@ -265,9 +250,9 @@
     ;; 18 |     let maybe: Link? = .None
       local.get $t0
       i64.const 0
-      i64.store $heap offset=128
+      i64.store $heap offset=112
       local.get $t0
-      i32.const 136
+      i32.const 120
       i32.add
       local.set $maybe
     ;; 22 |     println("${maybe.is_none()} ${count(forest)} ${wrapped.len()}")
@@ -440,7 +425,7 @@
     ;; 18 |     let maybe: Link? = .None
     end
     local.get $t0
-    i32.const 144
+    i32.const 128
     i32.add
     global.set $stack
   )
@@ -449,14 +434,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
@@ -490,21 +475,6 @@
       local.get $t1
       i32.store $heap offset=8
       local.get $forest.buffer.ptr
-      i32.const 1
-      i32.store $heap offset=12
-      local.get $forest.buffer.ptr
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $forest.buffer.ptr
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $forest.buffer.ptr
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $forest.buffer.ptr
-      i32.const 1
-      i32.store $heap offset=28
-      local.get $forest.buffer.ptr
       local.set $forest.buffer.capacity
       local.get $forest.buffer.capacity
       call $"impl[T] List[T].len[Wrap[Wrap[i32]]]"
@@ -521,7 +491,7 @@
     end
     local.get $forest.len
     local.get $t0
-    i32.const 40
+    i32.const 24
     i32.add
     global.set $stack
   )

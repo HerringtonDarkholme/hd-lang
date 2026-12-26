@@ -42,14 +42,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 48
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 48
+    i32.const 24
     i32.sub
     local.tee $prefix.0
     global.set $stack
@@ -71,24 +71,6 @@
     local.get $prefix.0
     local.get $xs.len
     i32.store $heap offset=20
-    local.get $prefix.0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $prefix.0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $prefix.0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $prefix.0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $prefix.0
-    i32.const 1
-    i32.store $heap offset=40
-    local.get $prefix.0
-    i32.const 1
-    i32.store $heap offset=44
     ;; 8 |     fn width(s: string) -> usize:
     block
       loop
@@ -132,7 +114,7 @@
     ;; (no span)
     local.get $total
     local.get $prefix.0
-    i32.const 48
+    i32.const 24
     i32.add
     global.set $stack
   )

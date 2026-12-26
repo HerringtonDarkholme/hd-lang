@@ -157,9 +157,6 @@ std/rt.alloc/take#0
 std/rt.cycle/color#0
 std/rt.alloc/set_head#0
 std/text/continuation_byte#0
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
-std/rt.alloc/release_value#0 [std.text.StringBuilder]
-std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[u8]]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[u8]]
 std/rt.alloc/release_value#0 [std.fs.FsError]
 std/rt.alloc/release_value#0 [Result[string, std.text.Utf8Error]]
@@ -168,7 +165,6 @@ std/rt.alloc/release_value#0 [std.io.IoError]
 std/rt.alloc/release_value#0 [Result[List[u8], std.io.IoError]]
 std/rt.alloc/release_value#0 [List[u8]]
 std/rt.alloc/release_value#0 [List[u8]]
-std/rt.alloc/release_value#0 [std.rt.memory.Run[u8]]
 std/rt.alloc/release_value#0 [std.rt.memory.Run[u8]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 std/rt.alloc/release_value#0 [Result[string, std.io.IoError]]
@@ -241,6 +237,8 @@ rt:new/class-10
 rt:alloc_class/10
 rt:dyn_slot#3
 rt:dyn_slot#4
+rt:new/class-9
+rt:alloc_class/9
 rt:alloc_class/3
 rt:handle_slot
 rt:hd:FsRead/File.read
@@ -273,9 +271,7 @@ rt:dec#10
 rt:panic#8
 rt:entry_poll
 rt:panic#9
-rt:new/class-9
 rt:alloc_class/2
-rt:alloc_class/9
 rt:host_cancel
 rt:free_class_loaded
 rt:free_class
@@ -471,9 +467,6 @@ std/rt.alloc/take#0
 std/rt.cycle/color#0
 std/rt.alloc/set_head#0
 std/text/continuation_byte#0
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
-std/rt.alloc/release_value#0 [std.text.StringBuilder]
-std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[u8]]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[u8]]
 std/rt.alloc/release_value#0 [std.fs.FsError]
 std/rt.alloc/release_value#0 [Result[string, std.text.Utf8Error]]
@@ -482,7 +475,6 @@ std/rt.alloc/release_value#0 [std.io.IoError]
 std/rt.alloc/release_value#0 [Result[List[u8], std.io.IoError]]
 std/rt.alloc/release_value#0 [List[u8]]
 std/rt.alloc/release_value#0 [List[u8]]
-std/rt.alloc/release_value#0 [std.rt.memory.Run[u8]]
 std/rt.alloc/release_value#0 [std.rt.memory.Run[u8]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 std/rt.alloc/release_value#0 [Result[string, std.io.IoError]]
@@ -672,13 +664,10 @@ std/result/expect_failed#0
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/rt.alloc/take#0
-std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.fs.FsError]
-std/rt.alloc/release_value#0 [List[u8]]
 std/rt.alloc/retain_value#0 [std.io.IoError]
 std/rt.alloc/release_value#0 [std.io.IoError]
 std/rt.alloc/release_value#0 [Result[List[u8], std.io.IoError]]
-std/rt.alloc/release_value#0 [std.rt.memory.Run[u8]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 std/rt.alloc/release_value#0 [Result[string, std.text.Utf8Error]]
 std/rt.alloc/release_value#0 [Result[string, std.io.IoError]]
@@ -746,8 +735,8 @@ rt:collect
 rt:cycle_trace
 rt:cycle_release
 rt:cycle_free
-rt:new/class-8
-rt:alloc_class/8
+rt:new/class-7
+rt:alloc_class/7
 rt:dyn_slot#3
 rt:dyn_slot#4
 rt:handle_slot

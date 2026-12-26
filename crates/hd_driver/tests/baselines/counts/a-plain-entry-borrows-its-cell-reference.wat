@@ -42,7 +42,7 @@
       call $rt:release_ref
     end
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $sink i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t2 i32) (local $t1 i32) (local $sink i32) (local $t0 i32)
     ;; 27 |     let mut sink = Sink { text: "" }
     global.get $stack
     global.get $stack_limit
@@ -58,14 +58,14 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     block
       i32.const 16 ;; &""
       i32.const 0
       local.set $t1
       local.set $t2
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       local.get $t0
       i32.const 8
       i32.add

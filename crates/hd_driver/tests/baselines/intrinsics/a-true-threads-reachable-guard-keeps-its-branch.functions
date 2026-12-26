@@ -109,7 +109,6 @@ std/rt_tests.stage_case/main#2
 std/rt.alloc/release_value#0 [std.thread.Handle[u32]]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[usize]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[usize]]
-std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[usize]]
 rt:hd:Console/write_sync
 rt:release_ref
 rt:panic#0

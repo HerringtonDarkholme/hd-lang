@@ -69,7 +69,7 @@
     i32.store $heap offset=4
     local.get $t0
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $original.0 i32) (local $original.1 i32) (local $t1 i32) (local $t2 i32) (local $block i32) (local $t3 i32) (local $t4 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $original.0 i32) (local $original.1 i32) (local $t1 i32) (local $t2 i32) (local $block i32) (local $t3 i32) (local $t0 i32) (local $t4 i32)
     ;; 22 |     original := word(7)
     global.get $stack
     global.get $stack_limit
@@ -85,9 +85,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     i32.const 7
     i32.const 10
     call_indirect $table0 (param i32) (result i32 i32)
@@ -301,6 +298,9 @@
     i32.const 8
     i32.add
     ;; 22 |     original := word(7)
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     ;; 28 |     items := box([original])
     local.get $t0

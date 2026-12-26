@@ -759,7 +759,6 @@ impl Em:
         if !suspending:
             indirect.frame_locals(self)?
         loan.open(self, inst.kept)?
-        cell.slot_headers(self)?
         self.captured = {}
         self.spill = .None
         self.pinned = false
@@ -1144,7 +1143,7 @@ impl Em:
         self.no_thread_value(r).is_some()
 
     ## The value of `r` known at link time: whether this function owns a
-    ## parameter, or a build constant's guard.
+    ## parameter, a drop flag that no slot keeps, or a build constant's guard.
     fn known(&self, r: u32) -> bool?:
         if r == NONE || is_const(r):
             return .None
@@ -1152,6 +1151,9 @@ impl Em:
             at := self.b.record_first(self.b.b[usize(r)])?
             let (_, l) = self.b.const_of(at)?
             return .Some(!self.borrowed.contains_key(&u32(l)))
+        match self.b.cell_flag_place(usize(r)):
+            .Some((_, word)) if cell.always_there(self, word) => return .Some(true)
+            _ => pass
         self.no_thread_value(r)
 
     ## The anchor a call at body anchor `at` writes, and the body's own

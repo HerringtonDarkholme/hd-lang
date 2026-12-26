@@ -9,25 +9,22 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $probe_range_sort (param $n i32) (result i32) (local $t0 i32) (local $self.start i32) (local $self.end i32) (local $self.inclusive i32) (local $count i32) (local $t1 i32) (local $distance i64) (local $t3 i64) (local $t2 i32)
+  (func $probe_range_sort (param $n i32) (result i32) (local $self.start i32) (local $self.end i32) (local $self.inclusive i32) (local $count i32) (local $t1 i32) (local $t0 i32) (local $distance i64) (local $t3 i64) (local $t2 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 112
+    i32.const 96
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 112
+    i32.const 96
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     block
       ;; ...
       local.get $t0
@@ -38,6 +35,9 @@
       i32.add
       local.set $t1
       ;; ...
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       local.get $t0
       i32.const 8
       i32.add
@@ -85,9 +85,9 @@
     ;; (no span)
       local.get $t0
       i64.const 0
-      i64.store $heap offset=88
+      i64.store $heap offset=72
       local.get $t0
-      i32.const 96
+      i32.const 80
       i32.add
       local.set $t2
     ;; 29 |     for i in 0..n:
@@ -308,7 +308,7 @@
     ;; (no span)
     local.get $self.inclusive
     local.get $t0
-    i32.const 112
+    i32.const 96
     i32.add
     global.set $stack
   )
@@ -323,25 +323,22 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $probe_range_sort (param $n i32) (result i32) (local $t0 i32) (local $self.start i32) (local $self.end i32) (local $self.inclusive i32) (local $count i32) (local $t1 i32) (local $distance i64) (local $t3 i64) (local $t2 i32)
+  (func $probe_range_sort (param $n i32) (result i32) (local $self.start i32) (local $self.end i32) (local $self.inclusive i32) (local $count i32) (local $t1 i32) (local $t0 i32) (local $distance i64) (local $t3 i64) (local $t2 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 112
+    i32.const 96
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 112
+    i32.const 96
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     block
       ;; ...
       local.get $t0
@@ -352,6 +349,9 @@
       i32.add
       local.set $t1
       ;; ...
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       local.get $t0
       i32.const 8
       i32.add
@@ -399,9 +399,9 @@
     ;; (no span)
       local.get $t0
       i64.const 0
-      i64.store $heap offset=88
+      i64.store $heap offset=72
       local.get $t0
-      i32.const 96
+      i32.const 80
       i32.add
       local.set $t2
     ;; 29 |     for i in 0..n:
@@ -622,7 +622,7 @@
     ;; (no span)
     local.get $self.inclusive
     local.get $t0
-    i32.const 112
+    i32.const 96
     i32.add
     global.set $stack
   )
@@ -631,7 +631,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "arrange[probe_range_sort#closure1]" (func $"arrange[probe_range_sort#closure1]" (param i32 i32 i32 i32)))
-  (import "fixture" "release_value[List[usize]]" (func $"release_value[List[usize]]" (param i32)))
+  (import "fixture" "release_value[std.rt.memory.Buffer[usize]]" (func $"release_value[std.rt.memory.Buffer[usize]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -641,14 +641,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 56
+    i32.const 40
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 56
+    i32.const 40
     i32.sub
     local.tee $t0
     global.set $stack
@@ -746,11 +746,11 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[usize]]"
+    call $"release_value[std.rt.memory.Buffer[usize]]"
     ;; (no span)
     local.get $sum
     local.get $t0
-    i32.const 56
+    i32.const 40
     i32.add
     global.set $stack
   )

@@ -24,11 +24,14 @@ fn user_cursor(words: Words) -> usize:
     for w in words:
 > app/main/user_cursor
 >   release string? (last use)
+>   release app.main.Words (last use)
         n += w.len()
     n
 
 fn twice(xs: List[string]) -> usize:
     let n: usize = 0
+> app/main/twice
+>   release List[string] (last use)
     for x in &xs:
         n += x.len()
     for x in &xs:

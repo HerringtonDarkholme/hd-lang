@@ -1130,8 +1130,14 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   with no remaining drop, exit, overwrite or capture as `UNREAD_SLOT`.
   If it stays a slot through storage settlement, only the value follows
   its header. No cleanup can observe the empty payload after a move.
-  A stack slot initializes its count and borrow words once on entry.
-  A suspension frame initializes them when the slot is made.
+  A slot initializes its count and borrow words where its `Box` makes it.
+  A cell's value is followed by a drop flag for each path of it that owns
+  something (`Slots` in `emit/cell.hd`). A slot that no closure shares has
+  one only where a flag statement of its function names a part of it, as
+  rustc's elaboration gives a flag only to a moved path: elsewhere the value
+  is whole or gone. Then the slot has no flag, or the root's alone where its
+  `Box` or its declaration may leave it unfilled, and its release is that of
+  the value in place.
 - **A reference at its local's last access**. `&x`, the
   address of cell local `x`'s cell with no field path, takes the local's
   count of the cell where move's rule 4 marks it (`Ref take`,
