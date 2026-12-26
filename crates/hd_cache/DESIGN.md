@@ -24,11 +24,11 @@ says.
 | Kind | Content | Written by | Read by |
 | --- | --- | --- | --- |
 | `iface` | nothing: a unit's interface is its row of its source set's `depfiles` record. The kind keeps old disk indexes valid | none | none |
-| `check` | one module and role, in sections: diagnostics with severities and fix-its, metadata with the module's content hash, the module's items, TIR (only when the module has no error), test registrations, the init summary, `dbg` references, frame names with each body's frame sites (each syntax node's code line and newlines past its start, so a warm run's positions read no parse or text), its part of its unit's checks, and the C tables of its host traits; a REPL input adds its bindings | `ModuleFinish` | output, `InitOrder`, D2, `hd check --tests`, `hd test` |
+| `check` | one module and role, in sections: diagnostics with severities and fix-its, metadata with the module's content hash, the module's items, TIR (only when the module has no error), test registrations, the module's flow (what its statements and functions read and call), `dbg` references, frame names with each body's frame sites (each syntax node's code line and newlines past its start, so a warm run's positions read no parse or text), its part of its unit's checks, and the C tables of its host traits; a REPL input adds its bindings | `ModuleFinish` | output, the jobs of several modules, D2, `hd check --tests`, `hd test` |
 | `lint` | a root module's lint findings, under its `check_key` and the linter's identity; a hit skips the analysis walk | `ModulePrep` when the lint hook runs on the module | `ModulePrep` |
 | `uses` | a module's uses index, under its `check_key`: what each name it spells refers to, which references read | `ModulePrep` when the run records uses | hover, definition, references (`hd_driver::ide`) |
 | `parse` | empty: its presence says a file's bytes parse with no diagnostic | `ModulePrep` | `ModulePrep`, before trusting a `check` hit |
-| `graph` | one entry per package run for the overlap findings and every unit's init order, keyed by their part keys; empty, per source set and unit-row content (`rows_claim_key`): its presence says a run published those unit rows | the last of `Coherence` and the `InitOrder`s to finish; a set's last `UnitIface` or `HeaderCheck` | output, `PackageResult`, D2; `UnitGraph` |
+| `graph` | empty, per source set and unit-row content (`rows_claim_key`): its presence says a run published those unit rows | a set's last `UnitIface` or `HeaderCheck` | `UnitGraph` |
 | `depfiles` | per source set, its last-run record (stamp and skim per file) and, per check run kind, its module rows and unit rows: the unit's interface (§4.11), its anchored diagnostics, private and loop names, module uses, its transitive hash and value units (§5.3) and read list, then its header findings and use diagnostics (`hdr_key`); per run key, the stored package result and a caller's stored report (§5.5); per job of the package stage that only read, its answer and the hash of each read (`hd_deps::stage`); per job about a build's modules, the same (`hd_driver::modules`) | a run that changed the set's files; a check run that changed a row or missed its result | every later run (§5.5) |
 | `link` | the program's Wasm, keyed by `prog_key`; the REPL prelude with its session exports | `Link` | D2, the REPL |
 | `owned` | one body after the ownership passes, in the wire form's owned section, and its hash. A std body is keyed by the toolchain (std's hash), pipeline, build profile, the checked and verify settings and the checked body's TIR hash. A std generic instance whose arguments name only std declarations (every nested type, closure capture, trait binding and row) is keyed as a std body plus its canonical arguments, so programs share it, as rustc shares upstream monomorphizations. A dev build's package body and any other generic instance add the root package's key and settings; an instance adds its instance key. Their entry lists the bodies the passes read, each by path and TIR hash, and the non-std declarations the body, those bodies and the owned form name, with the instance's type arguments, each by its deep hash (`selfhost/src/program/declared.hd`), checked on load, so an added function no body names keeps every entry. A body the compiler writes in a dev build (`own/entries.rs`) is keyed by the body as written, its canonical type arguments and the same settings, and lists the same reads. A release component's and inlined body's entry records the same declarations as `Decl` reads. A dev build's entry of a whole body also holds what the walk of the program reads of it and what collection's scans of it, one per sub-body, asked for (`crates/hd_mono/DESIGN.md` §13.2) | `Collect`, after the passes on a miss | `Collect`, before running them |
@@ -45,21 +45,16 @@ smaller one: a module's diagnostics, items and TIR are sections of one
 `check` entry, all functions of `check_key(m)`. A reader takes only the
 sections it needs.
 
-- **Graph parts.** Coherence and init order are parts of one `graph`
-  entry per package run, keyed by the sorted keys of their parts. A part
-  whose result is empty stores nothing; its key in the list is enough.
-  Header findings are not a part: they live in the unit's row (§5.5),
-  under `hdr_key`. The parts are coherence's (the coarse key over
-  every built interface) and each built unit's init order
-  (`init_key`). `PackageResult` computes their keys and looks up the
-  one entry. A hit runs neither task. On a miss it adds both tasks, and
-  the last part to finish writes the entry, unless a part is blocked or
-  reports an initialization cycle. So a change to one part reruns every
-  part: an interface change reruns `Coherence` (§5.3) and each unit's
-  init order. `Coherence` runs after `PackageResult`, so the key can hold
-  both kinds of part.
-- **Init order stays a part.** Computing a unit's part key and reading
-  its run costs less than running `InitOrder` again.
+- **What was judged of several modules.** The order of a unit's module
+  cycles and that no units overlap are rows of the package's module record
+  (`ORDER` and `APART` of `selfhost/src/graph/rows.hd`), without bytes of
+  their own: the row of an order holds its runs in the index. The first is
+  keyed by the flow of each module of a cycle, so an edit of a body that
+  reads the same keeps it; the second by the hashes of every interface. One
+  with an error has no row, so every run reports it again. The errors of a
+  unit's modules together and those of the crossing closures have none
+  either: a look at what each check found says that most programs need no
+  such job.
 
 ### 5.3 Key Composition
 
@@ -91,7 +86,6 @@ parse_key(f)  = H("parse", toolchain_key, source_hash(f))
 hdr_key(F)    = H("hdr", toolchain_key, package key, unit path,
                   H(own deep_hash, own heads_hash, reads_key(F), closure(F)'s names hashes),
                   check_reads(F), tuple-template text hashes)
-init_key(F)   = H("init", toolchain_key, unit path, [(module path, init summary hash)])
 depfiles_key  = H("depfiles", toolchain_key, identity of a source set whose files cannot change)
 prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, content hash)])
 ```
@@ -207,9 +201,9 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
 - **Coherence.** A unit's own checks report its overlaps with every
   implementation that its heads can name
   ([crates/hd_iface/DESIGN.md §4.12.3](../hd_iface/DESIGN.md#4123-coherence)),
-  so they are in its `check` entries. `Coherence` compares what is left,
+  so they are in its `check` entries. One job compares what is left,
   the implementations in units that do not name each other. Few programs
-  have one, so its part has one key, over every built interface, and keeps
+  have one, so its row has one key, over every built interface, and keeps
   no row per trait: the units of such implementations are read again when
   any interface changes.
 - **The solver memo is never persisted** and is never part of a key. It
@@ -639,9 +633,6 @@ five days goes when a command makes one (`crates/hd_command/DESIGN.md` §7.6).
     check. Bodies within a module fork and join on the pool, and a join
     lets its worker run another task, such as another module's
     `module_prep`, while this one is suspended under it.
-  - `graph_hit` (`graph`, the package's entry): after every interface and
-    check. The Coherence part it starts reads interfaces, and the InitOrder
-    parts read summaries, all in memory.
 
   Each of these misses returns a guard (`Run::lookup_owed`) that
   abandons the claim when it drops, so a computation that stops before

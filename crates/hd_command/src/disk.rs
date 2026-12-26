@@ -499,7 +499,6 @@ impl Program {
             pipeline: None,
             doc_scopes: false,
             lints: false,
-            resolve_trace: false,
             check_roots: None,
             query: None,
             check_output: hd_driver::CheckOutput::default(),

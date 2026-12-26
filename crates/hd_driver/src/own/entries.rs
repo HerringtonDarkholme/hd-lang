@@ -53,8 +53,6 @@ use super::{Env, Expanded, Inlined, Named, Node, Owned, Reads, after_passes, nam
 struct Entry {
     /// What their job tells of them, in its own form for each kind of entry.
     told: CacheSection,
-    /// What it read ([`Run::reads_with_decls`]).
-    reads: CacheSection,
     bodies: Vec<CacheSection>,
 }
 
@@ -190,7 +188,6 @@ impl Env<'_> {
         let (told, reads) = (sections.next()?, sections.next()?);
         self.unchanged_reads(&reads).then(|| Entry {
             told,
-            reads,
             bodies: sections.collect(),
         })
     }

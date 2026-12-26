@@ -445,7 +445,8 @@ use pkg.resolve.state.{
 }
 use pkg.resolve.uses.{tests_block, tests_items}
 use pkg.resolve.unit.build_unit
-use pkg.resolve.world.{ModIn, Questions, Store, read_job}
+use pkg.resolve.job.lone_module
+use pkg.resolve.world.{ModIn, Questions, Store}
 use pkg.syntax.kind.{
     ERROR_NODE,
     ADDITIVE_EXPR,
@@ -1156,9 +1157,7 @@ pub fn read_module(
     store: *mut Store,
     plans: (*mut dyn MemberPlans)?,
 ) -> (*Module, List[Head], List[List[(u32, usize)]]):
-    let (_, taken) = read_job(store.names, live, live.ask("module", path).to_utf8())
-    let mut of = taken
-    of.over = true
+    let mut of = lone_module(live, path).expect("a template's module is one of the run")
     built := build_unit(&mut of, store)
     built.unit.plans = plans
     scopes := ModScopes { scope: built.scopes[0].scope, test_scope: .None }
@@ -8580,7 +8579,6 @@ tests:
                     usable: has && module == unit,
                     test: false,
                     published: .Some(has),
-                    outside: .None,
                 }
             )
 

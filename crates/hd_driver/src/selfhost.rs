@@ -41,7 +41,7 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 use std::thread::ThreadId;
 
 use hd_base::work::Counter;
-use hd_base::{Hash128, HashMap, UnitId};
+use hd_base::{Hash128, HashMap, UnitId, hash128};
 use hd_iface::iface::Names;
 use hd_syntax::columns::{Columns, Syntax};
 
@@ -317,7 +317,7 @@ impl Held<'_> {
     /// make a syntax, is a compiler bug: the caller records the stop at
     /// [`Stage::Parse`] (`report_stop`).
     pub(crate) fn syntax(&mut self, text: &str, path: &str) -> Result<Syntax, NotImplemented> {
-        let job = format!("syntax {}", file_key(text)).into_bytes();
+        let job = format!("syntax {}", file_key(hash128(text.as_bytes()))).into_bytes();
         let given = Given::Syntax(Box::new(Columns::new(text.as_bytes())));
         let bug = |why: &str| {
             NotImplemented::bug(
@@ -355,34 +355,19 @@ impl Held<'_> {
         }
     }
 
-    /// Runs `job`, which makes std's import index and tells it as an
-    /// answer's request does (`index`), so it gives nothing.
-    ///
-    /// # Errors
-    /// As [`Self::syntax`]'s.
-    pub(crate) fn index(
-        &mut self,
-        job: Vec<u8>,
-        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
-    ) -> Result<(), NotImplemented> {
-        let bug = |why: &str| resolve_bug("std", why);
-        self.run(job, Given::Unit(Box::default()), serve, bug)
-            .map(drop)
-    }
-
     /// What the checker gives for `job`, of the unit at `path`: each of its
-    /// `modules`, made from the build this instance holds of the unit.
+    /// `count` modules, made from the build this instance holds of the unit.
     ///
     /// # Errors
     /// As [`Self::syntax`]'s.
     pub(crate) fn check(
         &mut self,
-        (path, modules): (&str, &[crate::unit_stage::Checking]),
+        (path, count): (&str, usize),
         job: Vec<u8>,
         serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
     ) -> Result<Vec<crate::unit_stage::CheckedModule>, NotImplemented> {
         self.checked(path, job, serve, |bytes| {
-            crate::unit_stage::bodies(bytes, modules)
+            crate::unit_stage::bodies(bytes, count)
         })
     }
 
@@ -431,81 +416,23 @@ impl Held<'_> {
     }
 }
 
-/// An error of several modules (`selfhost/src/check/joined.hd`, `Told`): the
-/// module's index among the job's parts, that of the place there, and what is
-/// wrong.
-pub(crate) struct Told {
-    pub part: usize,
-    pub place: usize,
-    pub code: hd_diag::Code,
-    pub message: String,
-}
-
-/// A run of the statements of one module of a cycle: the module's index among
-/// the job's parts, its statements, and their instructions.
-pub(crate) struct OrderRun {
-    pub part: usize,
-    pub stmts: std::ops::Range<u32>,
-    pub insts: std::ops::Range<u32>,
-}
-
-/// Two implementations that overlap, each its unit's path and its own: the one
-/// at fault, and an earlier one.
-pub(crate) struct Overlap {
-    pub item: (String, String),
-    pub beside: (String, String),
-    pub message: String,
-}
-
-/// Reads what `write_told` of `selfhost/src/check/joint.hd` wrote.
-fn read_told(r: &mut hd_base::wire::Reader<'_>) -> Option<Vec<Told>> {
-    (0..r.count())
-        .map(|_| {
-            Some(Told {
-                part: r.u32() as usize,
-                place: r.u32() as usize,
-                code: hd_diag::Code::from_name(r.str())?,
-                message: r.str().to_owned(),
-            })
-        })
-        .collect()
-}
-
 impl Held<'_> {
-    /// The errors of several modules, where `parts` holds what the check stage
-    /// gave of each: for `unit`, [`crate::joint::Joint::part`] of the
-    /// modules of a unit; for `reach`, [`crate::joint::Flow::part`] of
-    /// those of a package.
+    /// What the job `line` finds of several modules
+    /// (`selfhost/src/check/together.hd`).
     ///
     /// # Errors
     /// As [`Self::check`]'s.
-    pub(crate) fn judge(
+    pub(crate) fn together(
         &mut self,
-        ask: &str,
-        parts: &[&[u8]],
-    ) -> Result<Vec<Told>, NotImplemented> {
-        self.ask(ask, parts, read_told)
-    }
-
-    /// How the statements of the modules of a cycle run, whose
-    /// [`crate::joint::Flow::part`]s are `parts`, or why none can run next.
-    ///
-    /// # Errors
-    /// As [`Self::check`]'s.
-    pub(crate) fn order(
-        &mut self,
-        parts: &[&[u8]],
-    ) -> Result<Result<Vec<OrderRun>, Vec<Told>>, NotImplemented> {
-        self.ask("order", parts, |r| {
-            if r.u8() != 0 {
-                return read_told(r).map(Err);
-            }
-            let run = |r: &mut hd_base::wire::Reader<'_>| OrderRun {
-                part: r.u32() as usize,
-                stmts: r.u32()..r.u32(),
-                insts: r.u32()..r.u32(),
-            };
-            Some(Ok((0..r.count()).map(|_| run(r)).collect()))
+        stage: Stage,
+        line: Vec<u8>,
+        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
+    ) -> Result<crate::front::Judged, NotImplemented> {
+        self.answer("together", stage, line, serve, |r| {
+            let errors = (0..r.count())
+                .map(|_| (r.u32() as usize, r.blob().to_vec()))
+                .collect();
+            Some((errors, r.blob().to_vec()))
         })
     }
 
@@ -519,55 +446,25 @@ impl Held<'_> {
         &mut self,
         asked: &[u8],
     ) -> Result<Vec<host_declarations::Told>, NotImplemented> {
-        self.ask("hosts", &[asked], |r| Some(host_declarations::read_told(r)))
-    }
-
-    /// The implementations that overlap in `units`, each a path and whether
-    /// the check stage judges its modules, and that no unit's check finds:
-    /// `apart` of `selfhost/src/check/coherence.hd`.
-    ///
-    /// # Errors
-    /// As [`Self::check`]'s.
-    pub(crate) fn apart<'u>(
-        &mut self,
-        units: impl Iterator<Item = (&'u str, bool)>,
-        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
-    ) -> Result<Vec<Overlap>, NotImplemented> {
-        let mut job = String::from("apart\n");
-        for (path, judged) in units {
-            job.push(if judged { '+' } else { '-' });
-            job.push_str(path);
-            job.push('\n');
-        }
-        self.answer("apart", Stage::Coherence, job.into_bytes(), serve, |r| {
-            let at = |r: &mut hd_base::wire::Reader<'_>| (r.str().to_owned(), r.str().to_owned());
-            let count = r.count();
-            let one = |_| Overlap {
-                item: at(r),
-                beside: at(r),
-                message: r.str().to_owned(),
-            };
-            Some((0..count).map(one).collect())
+        let job = [b"hosts\n", asked].concat();
+        let none = &mut |_: &[u8]| Vec::new();
+        self.answer("hosts", Stage::PackageResult, job, none, |r| {
+            Some(host_declarations::read_told(r))
         })
     }
 
-    /// The finding that a `dbg` of the fetched package `package` makes.
+    /// The rows of the job `report` (`selfhost/src/check/reported.hd`), placed.
     ///
     /// # Errors
     /// As [`Self::check`]'s.
-    pub(crate) fn fetched(
+    pub(crate) fn reported(
         &mut self,
-        package: &str,
-    ) -> Result<(hd_diag::Code, String), NotImplemented> {
-        let job = format!("fetched {package}").into_bytes();
-        let none = &mut |_: &[u8]| Vec::new();
-        self.answer(
-            "fetched",
-            Stage::Body,
-            job,
-            none,
-            crate::lints::read_fetched,
-        )
+        job: Vec<u8>,
+        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
+    ) -> Result<Vec<u8>, NotImplemented> {
+        self.answer("report", Stage::PackageResult, job, serve, |r| {
+            Some(r.rest().to_vec())
+        })
     }
 
     /// What the loop of a run does next (`selfhost/src/graph/job.hd`), whose
@@ -597,29 +494,6 @@ impl Held<'_> {
         self.answer("editor", Stage::Body, job, serve, |r| {
             Some(r.rest().to_vec())
         })
-    }
-
-    /// The answer to the job `ask` about `parts`, which `read` reads.
-    fn ask<T>(
-        &mut self,
-        ask: &str,
-        parts: &[&[u8]],
-        read: impl FnOnce(&mut hd_base::wire::Reader<'_>) -> Option<T>,
-    ) -> Result<T, NotImplemented> {
-        let mut job = hd_base::wire::Writer::default();
-        job.bytes.extend_from_slice(ask.as_bytes());
-        job.bytes.push(b'\n');
-        job.len_of(parts);
-        for part in parts {
-            job.blob(part);
-        }
-        self.answer(
-            ask,
-            Stage::PackageResult,
-            job.bytes,
-            &mut |_| Vec::new(),
-            read,
-        )
     }
 
     /// The answer to `job`, which `read` reads: the job `ask`, of the stage
