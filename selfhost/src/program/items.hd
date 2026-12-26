@@ -80,11 +80,10 @@ pub struct Raw:
     pub flags: u8 = 0
     ## Whose parameters its types use: itself, or the item around a default.
     pub owner: u32 = NONE
-    ## What a body with no signature takes and gives, and the keys it reads. A
-    ## function that the compiler supplied has a result alone.
+    ## What a body with no signature takes and gives. A function that the
+    ## compiler supplied has a result alone.
     pub params: List[u32] = []
     pub result: u32 = NONE
-    pub keys: List[u32] = []
 
 impl Raw:
     pub fn typed(&self) -> bool:
@@ -109,19 +108,21 @@ impl Raw:
 ## Tables, then a record for each of `defs`: its byte, and for `HAS_ITEM`
 ## the declaration's record, else the row of the item whose parameters its
 ## types use, and that of its result for a function that the compiler
-## supplied. For `TYPED` follow the rows of its result, of its parameters and of
-## its keys.
+## supplied. For `TYPED` follow the rows of its result and of its parameters.
+## Before each is the number of the note of what its answer read: whoever uses
+## one item depends on no other that was asked for with it.
 pub fn read_raws(
     r: &mut Reader,
     pool: &mut Pool,
     paths: &mut Paths,
     told: &mut Told,
     defs: &List[u32],
-) -> List[Raw]?:
+) -> List[(u32, Raw)]?:
     t := read_told(r, pool, paths, told)?
-    let mut out: List[Raw] = []
+    let mut out: List[(u32, Raw)] = []
     for def in defs:
-        out.push(read_raw(r, &t, *def)?)
+        note := r.u32()
+        out.push((note, read_raw(r, &t, *def)?))
     if r.ok(): .Some(out) else: .None
 
 fn types(r: &mut Reader, t: &Tables) -> List[u32]:
@@ -137,7 +138,6 @@ fn read_raw(r: &mut Reader, t: &Tables, def: u32) -> Raw?:
     if out.typed():
         out.result = t.ty(r.u32()).unwrap_or(NONE)
         out.params = types(r, t)
-        out.keys = types(r, t)
     .Some(out)
 
 # Which of the parameters that an item's own path owns are rows, after
@@ -251,7 +251,6 @@ pub fn item_facts(
             (raw.flags & DROPPED != 0, HAS_DROP),
             (defaulted, SIGNED),
             (raw.flags & INIT_SUSPENDS != 0, SUSPENDS),
-            (!raw.keys.is_empty(), NEEDS_ROW),
             (def == known.fact_find, READS_FACT),
             (def == known.fact_find || def == known.fact_find_ref, FACT_LOOKUP),
         ],

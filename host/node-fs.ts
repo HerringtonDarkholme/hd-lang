@@ -36,6 +36,28 @@ type OpenFile = ({ fd: number } | { special: number }) &
 const { closeSync, fstatSync, statSync } = process.getBuiltinModule("node:fs");
 const { resolve, sep } = process.getBuiltinModule("node:path");
 
+// The open files of every host that this thread made. A thread that runs a
+// program gives descriptors away (stdio-sources.ts), so it starts without
+// Node's own close at its end (`trackUnmanagedFds`): that closes a number that
+// it gave away, which may be another thread's file or event queue by then.
+// These are what it still has. A thread that is stopped for its time limit
+// runs no `exit`, so its files stay open until the process ends.
+// cost: one close per open file, once a thread.
+const tables: Map<number, { fd: number } | { special: number }>[] = [];
+
+function closeAtExit(table: Map<number, { fd: number } | { special: number }>): void {
+  if (tables.length === 0) {
+    process.once("exit", () => {
+      for (const open of tables.flatMap((files) => [...files.values()])) {
+        if ("fd" in open) {
+          closeSync(open.fd);
+        }
+      }
+    });
+  }
+  tables.push(table);
+}
+
 // The same refusal spelling as hd_run::refused_path. Resolving cwd first
 // avoids mistaking a link in the working directory itself for a change in
 // the requested relative path. Path hints use std.path's / separators.
@@ -173,6 +195,7 @@ export function fsProviders({
   // descriptor is this thread's; a special file is the file worker's
   // number for it.
   const files = new Map<number, OpenFile>();
+  closeAtExit(files);
   stdioSources?.register(0, {
     has: (id: number) => files.has(id),
     take: (id: number) => {
@@ -221,6 +244,7 @@ export function fsProviders({
   // `FileWriter.dispose` closes. Its numbers come from the same counter as
   // a read file's, so neither trait's call ever reaches the other's file.
   const writers = new Map<number, { fd: number } | { special: number }>();
+  closeAtExit(writers);
   const issueWriter = (file: { fd: number } | { special: number }): Dynamic => {
     writers.set(nextFile, file);
     return Ok(nextFile++);

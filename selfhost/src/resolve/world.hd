@@ -54,6 +54,9 @@ pub struct ModIn:
     ## module and a name (`module.testing.runner-provider`): none when the
     ## check leaves the cases out.
     pub binds: List[(string, string)] = []
+    ## Whether each of its checked bodies is held to the verifier
+    ## (`pkg.tir.verify`).
+    pub verify: bool = false
 
 ## What a REPL input sees besides its own names (`SessionScope`):
 ## `src/lib.hd`'s scope, its private declarations included, with each
@@ -786,6 +789,9 @@ fn read_units(
             else if v[0] == "binds" && v.len() == 3 && !mods.is_empty():
                 k := mods.len() - 1
                 mods[k].binds.push((v[1], v[2]))
+            else if v[0] == "verify" && v.len() == 1 && !mods.is_empty():
+                k := mods.len() - 1
+                mods[k].verify = true
             else if v[0] == "host" && v.len() == 3:
                 host.push((v[1], v[2]))
             else if v[0] == "fuel" && v.len() == 2:

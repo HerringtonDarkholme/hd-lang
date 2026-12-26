@@ -55,7 +55,7 @@ Section 1.6 states the interface between the two.
 | Resolution (`selfhost/src/resolve`, before) | uses, module scope, paths in headers, unit interfaces, impl tables, derived heads, the header checks that need no goal, the overlap check | anything in a body except path lookup through the frozen scope |
 | **Type checker (`hd_check`, this document)** | name lookup of locals, every expression, statement and pattern in a body; inference variables; coercions; rows used by bodies; suspension checks; exhaustiveness and match decisions; mutability; definite initialization; omitted results and rows; parameter-environment elaboration (`body::add_bound`); normalization of projections; body diagnostics; the header checks that need goals (`hd_check::header`) | trait impl search, impl matching, TIR encoding, instantiation |
 | Trait solver (`hd_types::solver`, beside) | `Implements`, `Instantiations` and the trait part of `Methods`; its memo | inference variables (it reads them, never writes them), diagnostic text |
-| TIR builder (`hd_tir::ir::TirBuilder`, called by the checker) | the instruction encoding, checkpoints, the TIR verifier | types, names, any decision the checker makes |
+| TIR builder (`pkg.tir.builder`, called by the checker) | the instruction encoding, checkpoints | types, names, any decision the checker makes |
 | Collection and emission (`hd_mono`, after) | instances, layout, Wasm | re-deriving anything TIR states |
 
 **Rule TC-1. The checker decides; the builder records.** Every semantic
@@ -195,7 +195,7 @@ The checker is the builder's only caller. It writes through
 | `call` with a `Callee` and `Providers` | every resolved call |
 | `coerce` | each implicit conversion (section 4.2) |
 | `open_block`/`close_block`, `open_scope`/`defer`/`close_scope`, `open_loop`/`close_loop`, `open_sub`/`capture`/`close_sub` | every block, cleanup scope, loop and closure, in source nesting |
-| `TirBuilder::finish(root, capture_modes)` | once per body: the capture modes, then the verifier |
+| `TirBuilder.close(root, capture_modes)` | once per body: the root block and the capture modes |
 
 **A call decided later.** A trait method call whose impl waits on
 inference is emitted with a pending choice; the checker patches the
@@ -1239,7 +1239,7 @@ they give:
   `Shared` when both may
   ([`fn.capture.cell`](../../spec/lang/07-functions.md#r-fn.capture.cell)).
   The mode depends on statements after the closure, so the checker
-  passes the final modes to `TirBuilder::finish`.
+  passes the final modes to `TirBuilder.close`.
 
 ### 8.4 Definite Initialization
 
@@ -1563,7 +1563,7 @@ Each spec section maps to one checker module:
 | driver tests (`crates/hd_driver/tests/all`) | one file per feature: diagnostics, and run results for programs that build |
 | unit tests | `hd_types` unifier, pool and solver tests |
 | determinism (`hd_testkit`, `generics_determinism`) | equal output across thread counts and orders |
-| TIR verifier | `TirBuilder::finish` verifies every body when verification is on: debug compilers, count-audit builds and `HD_VERIFY=1` (crates/hd_tir/DESIGN.md, invariants) |
+| TIR verifier | `pkg.check.give` verifies every body that the stage gives when verification is on: debug compilers, count-audit builds and `HD_VERIFY=1` (crates/hd_tir/DESIGN.md, invariants) |
 
 `HD_WORK=1` prints the fuel that each stage spent, and
 `crates/hd_command/tests/checker_work.rs` holds each program shape to a
@@ -1723,14 +1723,15 @@ schedule, and messages that name the root cause.
 
 ### 1.1 Who Owns What
 
-The solver lives in `hd_types::solver`; other crates call it rather than
-owning a second solver.
+The solver lives in `selfhost/src/types/solver.hd`; the checker, the header
+checks and collection call it rather than owning a second solver. The Rust
+signatures below show its shape.
 
 | Component | Owns | Does not own |
 | --- | --- | --- |
 | Resolution (`selfhost/src/resolve`) | impl heads, bound plans and derived heads in the interface; every header check that needs no solver: orphan, module ownership, targets, unconstrained parameters, sealed traits, per-member `dyn` availability, template placement, associated-type bindings | goals |
-| **Trait solver (`hd_types::solver`, this document)** | `Implements`, `Instantiations` and the trait part of `Methods`; canonical goals and the memo; selection for codegen (`select`, `normalize_concrete`); `FailInfo` | inference variables (it reads them, never writes them), diagnostic text, spans |
-| Candidate lookup (`hd_types::lookup`) | owner units, unowned rows, the candidate directory, impl universes | answers |
+| **Trait solver (`pkg.types.solver`, this document)** | `Implements`, `Instantiations` and the trait part of `Methods`; canonical goals and the memo; selection for codegen (`select`, `normalize_concrete`); `FailInfo` | inference variables (it reads them, never writes them), diagnostic text, spans |
+| Candidate lookup (`pkg.types.impls`) | owner units, unowned rows, the candidate directory, impl universes | answers |
 | Header checks (`header.hd`, for each module) | each impl's supertrait checks, newtype bases, delegation targets: goals under the item's environment ([crates/hd_iface/DESIGN.md §4.10.1](../hd_iface/DESIGN.md#4101-header-validation-stages)) | the answers |
 | Type checker (`hd_check`) | when to ask, environment elaboration, normalization of projections, applying learned bindings, pending goals, the instantiation choice by trial, every diagnostic | impl search |
 | Coherence (the `Coherence` task) | overlap across the program graph | goals |
@@ -1783,7 +1784,7 @@ declared bound and walks its supertraits (section 4.2), and
 `body::add_projection_bounds` adds a projection's associated-type bounds
 the first time a body names it.
 
-`TableSolver` implements it. Not in scope: implied bounds
+Not in scope: implied bounds
 ([Declared Bounds Are Not Implied](../../spec/lang/09-traits.md#declared-bounds-are-not-implied)),
 structural conformance, and any goal at run time.
 
@@ -2117,7 +2118,7 @@ under the impl's own bounds
 That check runs in the unit's `HeaderCheck(F)` stage, from headers and
 impl tables only, so a dependency's impls are checked even when its
 bodies are not. `hd_check::header` asks each supertrait `Implements` goal
-through `TableSolver` under the item's environment, with the unit's
+through the solver under the item's environment, with the unit's
 closure universe and no own table. The findings are cached in one `graph`
 entry per unit keyed by `hdr_key`. Supertrait bindings are not asked
 as `Project` goals; an `Overflow` in a header goal is
@@ -2787,7 +2788,7 @@ A tuple template instance is an `Impl` choice and needs none of its own.
 ### 8.3 What Codegen Does With It
 
 **Rule TS-6. Codegen selects at concrete types.**
-`TableSolver::select` solves a concrete `Implements` goal using the
+`select` solves a concrete `Implements` goal using the
 program's build context and shared memo, with its own
 `Fuel::BODY_DEFAULT` and the trait-depth limit. `apply_binds_in` resolves
 impl arguments during head matching. An unsuccessful selection is an

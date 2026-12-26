@@ -33,6 +33,7 @@ pub use self.{
     tag_map,
     topo,
     verify,
+    verify_cases,
     view,
     wire,
 }

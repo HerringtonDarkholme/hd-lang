@@ -1,21 +1,12 @@
 //! What the driver answers the hd inliner (`selfhost/src/inline`) with, in
 //! the terms both sides share: the bound on what one copy may add.
 
-use hd_base::{DefId, Hash128, HashMap};
 use hd_tir::ir::Body;
 
 /// What one copy may add to its caller's metadata (records, locals,
 /// constants and strings), whatever its price, so that many literal
 /// rows cannot multiply by sites.
 pub const COPY_METADATA_BUDGET: usize = 1024;
-
-/// Group the lazy body keys once. Decode a module for this query only
-/// if one of its functions is a candidate.
-#[derive(Default)]
-pub struct ModuleUses {
-    pub bodies: Vec<Hash128>,
-    pub callers: std::sync::OnceLock<HashMap<Hash128, DefId>>,
-}
 
 /// What preparing one copy read.
 pub type CopyReads = Option<std::sync::Arc<[u8]>>;

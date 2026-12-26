@@ -19,13 +19,13 @@ in each crate's `Cargo.toml`.
 | `hd_diag` | Diagnostic codes and records | [Diagnostic records](../docs/compiler/data-structures.md#38-diagnostic-records), [diagnostics](hd_tir/DESIGN.md#414-diagnostics) |
 | `hd_syntax` | Lexer, layout, parser, green tree, and skims | [Front-half stages](hd_syntax/DESIGN.md#4-front-half-stages) |
 | `hd_project` | A manifest's data, source discovery, modules, units, package graph | [Discovery and units](hd_iface/DESIGN.md#47-discovery-module-identity-and-units) |
-| `hd_types` | Type storage, inference primitives, rows, solver data | [Types](../docs/compiler/data-structures.md#34-types), [type checking](hd_check/DESIGN.md) |
+| `hd_types` | Type storage, rows, impl tables | [Types](../docs/compiler/data-structures.md#34-types), [type checking](hd_check/DESIGN.md) |
 | `hd_host_abi` | Host import and ABI descriptions | [Host interface](hd_run_wasmtime/DESIGN.md#17-host-interface-and-embedding) |
 | `hd_iface` | The interfaces and scopes that hd's resolver gives, as the Rust stages read them | [Resolution and interfaces](hd_iface/DESIGN.md) |
 | `hd_tir` | Typed IR, builder, verifier, printer, wire form | [TIR](hd_tir/DESIGN.md#41311-the-typed-ir-tir), [TIR storage](../docs/compiler/data-structures.md#318-tir) |
 | `hd_check` | What the hd checker (`selfhost/src/check`) gives: its errors, typed bodies and facts, as the Rust stages read them | [Body checking](hd_tir/DESIGN.md#413-body-checking), [trait solving](hd_check/DESIGN.md#the-trait-solver) |
 | `hd_mono` | Reachable-instance collection and monomorphization | [Monomorphization and merging](hd_mono/DESIGN.md#13-monomorphization-and-merging) |
-| `hd_opt` | Pass manager and pipelines keyed by (engine target, level) | [Optimization pipelines](hd_opt/DESIGN.md) |
+| `hd_opt` | Pipelines and their gates, keyed by (engine target, level) | [Optimization pipelines](hd_opt/DESIGN.md) |
 | `hd_wasm` | The linear-memory backend, the only one: reference-counted values in linear memory, one module per program | [Linear-memory layout](hd_wasm/DESIGN.md#23-linear-memory-layout) |
 | `hd_cache` | Cache keys, entry framing, memory and disk stores | [Cache](hd_cache/DESIGN.md#5-cache) |
 | `hd_deps` | Runs the package stage (`selfhost/src/project`, `selfhost/src/deps`): manifests, version selection, `git` fetching, tree hashes, `hd.sum` | [Dependencies](../spec/cli/command-line.md#dependencies) |

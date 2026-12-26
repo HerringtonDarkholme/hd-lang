@@ -32,6 +32,7 @@ wasm-encoder = { version = "0.261.0", default-features = false, features = ["std
 
 [dev-dependencies]
 hd_wasm = { path = ".", features = ["testing"] }
+hd_tir = { path = "../hd_tir", features = ["testing"] }
 hd_testkit = { path = "../hd_testkit" }
 wasmparser = { version = "0.261.0", default-features = false, features = ["std", "validate", "features"] }
 

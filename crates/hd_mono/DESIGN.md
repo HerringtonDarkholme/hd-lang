@@ -612,7 +612,8 @@ loads in place of the MIR. Cost: linear in what the scans asked for.
 selection calls the solver on the concrete reference, including the
 impl's bounds and tuple-template member steps
 ([crates/hd_check/DESIGN.md §3.9](../hd_check/DESIGN.md#39-compiler-supplied-impls)).
-The result names the impl and its concrete type arguments.
+The result names the impl and its concrete type arguments. Collection asks
+the solver inside its own stage (`pkg.program.build`).
 
 `select` and `normalize_concrete` keep their answers in one **selection
 table** per run, keyed by the concrete trait reference, and shared
@@ -1144,7 +1145,7 @@ and a 64-bit `MIN / -1` is tested before `i64.div_s`. The `std.num`
 methods stay ordinary hd over those operators, as
 `spec/std/num.md` says, so they get no dedicated sequences above.
 
-`PrimOp::Pow` is one `Prim`. An integer base runs
+`Pow` is one `Prim`. An integer base runs
 square-and-multiply over the exponent widened to 64 bits, with each
 product the checked multiply above; a square is made only while exponent
 bits remain, so no product exceeds the final magnitude and a result in

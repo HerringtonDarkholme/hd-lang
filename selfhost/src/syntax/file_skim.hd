@@ -12,7 +12,7 @@ use pkg.syntax.columns.{text as put_text, word}
 use pkg.syntax.docs.{attached_to, include_path, line_text}
 use pkg.syntax.lexer.{DOC, Lexed, NONE, PLAIN, TokenBuf}
 use pkg.syntax.skim.{FUNCTION, HeaderSkeleton, TESTS, skim_lexed}
-use pkg.syntax.token.{BANG, COMMA, IDENT, KW_FN, KW_PUB, L_BRACKET, L_PAREN, R_BRACE, RAW_IDENT}
+use pkg.syntax.token.{AT, BANG, COMMA, IDENT, KW_FN, KW_PUB, L_BRACKET, L_PAREN, R_BRACE, RAW_IDENT}
 
 ## The skim of the file `text`, whose tokens are `lexed`, in the form that
 ## `FileSkim::read` takes. The spans of an entry module's `main`, which a
@@ -42,7 +42,7 @@ pub fn file_skim(lexed: &Lexed, text: string) -> List[u8]:
         put_text(&mut out, written_path(text, *line))
     flag(&mut out, skeleton.bodies.any(fn(b): b.kind == TESTS))
     # The file may declare a host trait, which the driver then parses it for.
-    flag(&mut out, text.contains("@") && text.contains("host"))
+    flag(&mut out, names_host(tokens, text))
     # It may opt in to a derivation template.
     flag(&mut out, text.contains("derive") || text.contains("Structure"))
     fences := bit(text.contains("```"))
@@ -58,6 +58,15 @@ pub fn file_skim(lexed: &Lexed, text: string) -> List[u8]:
     # The spans of an entry module.
     out.push(0)
     out
+
+# Whether a decorator is named `host`. Cost: one look at each token.
+fn names_host(tokens: &TokenBuf, text: string) -> bool:
+    for k in 1..tokens.kind.len():
+        if tokens.kind[k - 1] != AT || tokens.kind[k] != IDENT:
+            continue
+        if text.slice(usize(tokens.start[k]), usize(tokens.end[k])) == "host":
+            return true
+    false
 
 fn hash(out: &mut List[u8], value: Hash128) -> void:
     for half in [value.lo, value.hi]:
@@ -337,6 +346,12 @@ tests:
             "tests:\n    use pkg.a\n",
         ]:
             assert(!declares_nothing(text), reason=text)
+
+    it("marks a file whose decorator is named `host`"):
+        host := fn(text: string) -> bool: names_host(&lex(text.to_utf8()).tokens, text)
+        assert(host("@host\npub trait Db:\n    fn get(&self) -> i64\n"))
+        for none in ["", "# @host\nhost := \"@host\"\n", "@derive(Eq)\nstruct S:\n    host: i64\n"]:
+            assert(!host(none), reason=none)
 
     # The names that the grouped `use` line `line` binds, as `name=local`.
     fn names(line: string) -> List[string]:

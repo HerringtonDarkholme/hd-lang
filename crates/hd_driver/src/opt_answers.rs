@@ -9,19 +9,20 @@
 //! what used it again.
 
 use super::own::{note_reads, room_bytes};
-use super::own_answers::tri;
+use std::sync::Arc;
+
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, Hash128, PathId, SliceSort as _};
 use hd_iface::ItemData;
 use hd_intern::PathKind;
 use hd_mono::ProgramEnv;
-use hd_tir::ir::{Body, Callee, ChoiceKind, NONE};
-use hd_types::solver::{Declarations as _, OWN_TABLE, TuplePlans as _};
+use hd_tir::ir::{Body, NONE};
+use hd_types::impls::OWN_TABLE;
 use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyList};
 
 use super::Env;
-use super::opt_stage::Message;
+use super::opt_stage::{Message, Note};
 
 /// One word, a bit for each of `bits` in order.
 pub(super) fn flags(bits: &[bool]) -> u32 {
@@ -47,37 +48,6 @@ pub(super) fn unhex(text: &str) -> Option<Vec<u8>> {
     (pairs.iter())
         .map(|&[high, low]| Some(digit(high)? * 16 + digit(low)?))
         .collect()
-}
-
-/// A callee's words, as `pkg.program.sites.read_callee` reads them, in
-/// `tables`; `None` when a type of it has no wire form.
-pub(super) fn callee_words(tables: &mut TableWriter<'_>, callee: &Callee) -> Option<Vec<u32>> {
-    Some(match *callee {
-        Callee::Item { def, targs } => vec![0, row_of(tables, def), tables.list(targs).ok()?],
-        Callee::TraitMethod {
-            trait_,
-            method,
-            self_ty,
-            targs,
-            choice: (kind, value),
-        } => {
-            let (kind, value) = match kind {
-                ChoiceKind::Impl => (0, row_of(tables, DefId::from_raw(value))),
-                ChoiceKind::Bound => (1, value),
-                ChoiceKind::TraitValue => (2, row_of(tables, DefId::from_raw(value))),
-                ChoiceKind::Builtin => (3, value),
-            };
-            vec![
-                1,
-                row_of(tables, trait_),
-                row_of(tables, method),
-                tables.ty(self_ty).ok()?,
-                tables.list(targs).ok()?,
-                kind,
-                value,
-            ]
-        }
-    })
 }
 
 impl Env<'_> {
@@ -182,7 +152,7 @@ impl Env<'_> {
         let (start, push) = self.fact_builder();
         words.push(row_of(&mut tables, start));
         words.push(row_of(&mut tables, push));
-        let sealed = self.sealed();
+        let sealed = &self.run.known;
         for def in [
             sealed.any,
             sealed.any_val,
@@ -276,17 +246,10 @@ impl Env<'_> {
         w: &mut Message<'_>,
     ) -> Option<()> {
         match kind {
-            "item" => self.raw_items(r, t, w)?,
             "docs" => self.item_docs(t.def(r.u32())?, w),
-            // Whether a type parameter, a projection or an opaque result
-            // copies, by the bounds written for it.
-            "copies" => w.u8(tri(self.copies(t.ty(r.u32())?))),
             "guards" => w.u8(u8::from(self.returns_guard(t.def(r.u32())?))),
-            "lends" => {
-                let node = (t.def(r.u32())?, t.list(r.u32())?);
-                let open = (self.run.pool.list_items(node.1).iter()).any(|&t| self.is_open(t));
-                w.u64(if open { 0 } else { self.declared_lends(node) });
-            }
+            // The parameter that every result of the item's checked body is.
+            "loan" => w.u32(self.returned_param(t.def(r.u32())?).unwrap_or(NONE)),
             "summaries" | "summarized" => self.effect_answer(kind, r, t, w)?,
             "impls" => self.impls_of(r, t, w)?,
             "plans" => self.plans_of(r, t, w)?,
@@ -299,23 +262,50 @@ impl Env<'_> {
         Some(())
     }
 
-    /// The items a question names, over one set of tables
-    /// (`pkg.program.items.read_raws`).
-    fn raw_items(&self, r: &mut Reader<'_>, t: &Tables, w: &mut Message<'_>) -> Option<()> {
-        let mut tables = self.blank(w);
+    /// The items that a question names, over one set of tables
+    /// (`pkg.program.items.read_raws`), each after the number of a note of its
+    /// own, as [`Self::summaries_answer`] gives them: a stage asks for the
+    /// items of many bodies at once, and each body reads its own alone.
+    /// `None`, before the answer names a type, for a question that does not
+    /// read.
+    pub(super) fn items_answer(
+        &self,
+        words: &str,
+        notes: &mut Vec<Arc<Note>>,
+        told: &mut Told,
+    ) -> Option<Vec<u8>> {
+        let bytes = unhex(words)?;
+        let r = &mut Reader::new(&bytes);
+        let t = self.read_told(r, told)?;
+        let defs = (0..r.count()).map(|_| t.def(r.u32()));
+        let defs = defs.collect::<Option<Vec<_>>>()?;
+        if !r.ok() {
+            return None;
+        }
+        let mut w = Message::new(told);
+        let mut tables = self.blank(&w);
         let mut out = Writer::default();
-        for _ in 0..r.count() {
-            self.raw_item(t.def(r.u32())?, &mut tables, &mut out)?;
+        for def in defs {
+            let mut has_form = true;
+            let answer = self.noted(notes, || {
+                let mut item = Writer::default();
+                has_form = self.raw_item(def, &mut tables, &mut item).is_some();
+                (item.bytes, true)
+            });
+            if !has_form {
+                return None;
+            }
+            out.bytes.extend(answer);
         }
         w.tell(tables.finish());
         w.bytes.extend(out.bytes);
-        Some(())
+        Some(w.finish())
     }
 
     /// One item: a byte of what no declaration says, then its declaration's
     /// record, or for a body with none the item whose parameters its types
     /// use and what it gives where the compiler supplied it; and for want of a
-    /// signature, its body's result, parameters and keys.
+    /// signature, its body's result and parameters.
     fn raw_item(&self, def: DefId, tables: &mut TableWriter<'_>, w: &mut Writer) -> Option<()> {
         use hd_tir::BodyKind;
         let item = self.p.items.get(def);
@@ -336,7 +326,7 @@ impl Env<'_> {
         w.u8(u8::try_from(flags(&[
             item.is_some(),
             ProgramEnv::has_body(self, def),
-            hd_mono::layout::LayoutEnv::has_drop(self, def),
+            self.has_drop(def),
             unsigned && self.init_suspends(def),
             typed.is_some(),
             held.is_some_and(|(held, _)| held == def),
@@ -359,12 +349,9 @@ impl Env<'_> {
             None => NONE,
         });
         let params = hd_tir::own::params(body);
-        let params = params.iter().map(|&local| body.local_ty[local as usize]);
-        for types in [params.collect(), self.init_keys(def)] {
-            w.len_of(&types);
-            for ty in types {
-                w.u32(tables.ty(ty).ok()?);
-            }
+        w.len_of(&params);
+        for &local in &params {
+            w.u32(tables.ty(body.local_ty[local as usize]).ok()?);
         }
         Some(())
     }
@@ -437,7 +424,7 @@ impl Env<'_> {
         }
         if start {
             units.extend((self.run.table.units.iter()).map(|u| u.id).filter(|&id| {
-                (self.run.unit_impls(id)).is_some_and(hd_types::lookup::UnitImpls::in_universe)
+                (self.run.unit_impls(id)).is_some_and(hd_types::impls::UnitImpls::in_universe)
             }));
         }
         units.sort_stable_by_key(|u| u.idx());
@@ -447,7 +434,7 @@ impl Env<'_> {
         self.rows(w, |rows| {
             rows.count(units.len() + usize::from(own.is_some()));
             if let Some(table) = own {
-                rows.count(OWN_TABLE.raw() as usize);
+                rows.count(OWN_TABLE as usize);
                 rows.count(0);
                 rows.impls(table, |_| 0)?;
             }

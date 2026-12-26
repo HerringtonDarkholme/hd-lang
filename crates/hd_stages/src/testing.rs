@@ -2,7 +2,8 @@
 //! PATH, which its first job starts: the syntax stage, for
 //! `hd_syntax::parse`, the front, optimizer and code stages, for the driver
 //! (`hd_driver::selfhost::embedded`, which runs them on Wasmtime when it is
-//! built with it), the host bindings' generators, and the ABI model's program.
+//! built with it), the host bindings' generators, the ABI model's program and
+//! the one that prints a body.
 //!
 //! cost: one start of Node in a test process that parses or links, one per
 //! thread that optimizes at once, and one
@@ -142,7 +143,9 @@ pub fn abi_model(sources: &[(String, String)]) -> Result<Vec<(String, String)>, 
         block(&mut job, text.as_bytes());
     }
     let stages = start_on(Program::AbiModel, crate::ABI_MODEL);
-    let answered = answer(&mut *stages.tool(Program::AbiModel)?, job)?;
+    let answered = answer(&mut *stages.tool(Program::AbiModel)?, job, &mut |_| {
+        Vec::new()
+    })?;
     let mut rest = &answered[..];
     let count = length(&mut rest);
     let mut text = || {
@@ -152,6 +155,22 @@ pub fn abi_model(sources: &[(String, String)]) -> Result<Vec<(String, String)>, 
         String::from_utf8(text.to_vec()).expect("the program writes UTF-8")
     };
     Ok((0..count).map(|_| (text(), text())).collect())
+}
+
+/// The text of the body whose wire form is `body`
+/// (`selfhost/src/bin/tir_view_stage.hd`). `fields` answers what the program
+/// asks: the names and types of the fields that the text wants.
+///
+/// # Errors
+/// The body or an answer does not read.
+pub fn tir_view(body: Vec<u8>, fields: &mut dyn FnMut(&[u8]) -> Vec<u8>) -> Result<String, String> {
+    static STAGE: OnceLock<Result<NodeStages, String>> = OnceLock::new();
+    let stages = STAGE
+        .get_or_init(|| runner(Program::TirView, crate::TIR_VIEW))
+        .as_ref()
+        .map_err(Clone::clone)?;
+    let text = answer(&mut *stages.tool(Program::TirView)?, body, fields)?;
+    String::from_utf8(text).map_err(|e| e.to_string())
 }
 
 /// The next length of the program's answer: seven bits a byte, low first.

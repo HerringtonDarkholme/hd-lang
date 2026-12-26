@@ -17,7 +17,6 @@
 
 use hd_base::wire::{Reader, Writer};
 use hd_tir::ir::Body;
-use hd_tir::own::Writes;
 use hd_types::wire::{TableWriter, Tables};
 
 use super::super::{CacheSection, Run, lock};
@@ -30,131 +29,51 @@ pub(crate) enum Form {
     Stored(CacheSection),
 }
 
-/// What the walk reads of an inlined body, as the stage says it: the nodes
-/// whose bodies its calls run, once each in call order, which are all whose
-/// summaries its passes read (`Calls.runs` in `pkg.program.calls`), and in
-/// release what it writes.
+/// What the walk reads of an inlined body, as the stage says it.
+#[derive(Default)]
 pub(crate) struct Facts {
+    /// The nodes whose bodies its calls run, once each in call order, which
+    /// are all whose summaries its passes read (`Calls.runs` in
+    /// `pkg.program.calls`).
     pub(crate) callees: Vec<Node>,
-    pub(crate) equation: Option<Equation>,
+    /// In release, the nodes it calls that `equation` names, by place, and
+    /// what it writes itself and through them, which only the stage reads
+    /// (`pkg.program.memory`).
+    pub(crate) calls: Vec<Node>,
+    pub(crate) equation: Vec<u8>,
 }
 
 impl Facts {
     /// The ones after their tables `t`, as a job (`Effects.tell_walk` in
     /// `pkg.program.effects`) and [`Run::write_facts`] write them.
     pub(crate) fn read(r: &mut Reader<'_>, t: &Tables) -> Option<Self> {
-        let callees = (0..r.count())
-            .map(|_| Some((t.def(r.u32())?, t.list(r.u32())?)))
-            .collect::<Option<_>>()?;
-        let equation = if r.u8() != 0 {
-            Some(Equation::read(r, t)?)
-        } else {
-            None
+        let nodes = |r: &mut Reader<'_>| -> Option<Vec<Node>> {
+            (0..r.count())
+                .map(|_| Some((t.def(r.u32())?, t.list(r.u32())?)))
+                .collect()
         };
-        Some(Self { callees, equation })
-    }
-}
-
-/// What an inlined body writes itself, and its calls of others the walk
-/// owns, each with the words of its transfer, which only the stage reads
-/// (`pkg.program.memory`).
-pub(crate) struct Equation {
-    pub(crate) direct: Writes,
-    pub(crate) calls: Vec<(Node, Vec<u32>)>,
-}
-
-pub(crate) fn put_writes(w: &mut Writer, v: Writes) {
-    w.u8(u8::from(v.external));
-    w.u64(v.parameters);
-    w.u64(v.handles);
-}
-
-pub(crate) fn get_writes(r: &mut Reader<'_>) -> Writes {
-    Writes {
-        external: r.u8() != 0,
-        parameters: r.u64(),
-        handles: r.u64(),
-    }
-}
-
-impl Equation {
-    fn read(r: &mut Reader<'_>, t: &Tables) -> Option<Self> {
-        let direct = get_writes(r);
-        let calls = (0..r.count())
-            .map(|_| {
-                let callee = (t.def(r.u32())?, t.list(r.u32())?);
-                Some((callee, (0..r.count()).map(|_| r.u32()).collect()))
-            })
-            .collect::<Option<_>>()?;
-        Some(Self { direct, calls })
-    }
-
-    fn write(&self, t: &mut TableWriter<'_>, w: &mut Writer) -> Option<()> {
-        put_writes(w, self.direct);
-        w.len_of(&self.calls);
-        for ((def, args), transfer) in &self.calls {
-            w.u32(t.def(*def));
-            w.u32(t.list(*args).ok()?);
-            w.len_of(transfer);
-            for &word in transfer {
-                w.u32(word);
-            }
-        }
-        Some(())
-    }
-}
-
-/// How a release walk owns its bodies, each named by its place in the walk.
-pub(crate) struct Order {
-    /// What each writes.
-    pub(crate) writes: Vec<Writes>,
-    /// The components of each level, callees first: their members, and
-    /// whether these call each other or one calls itself.
-    pub(crate) levels: Vec<Vec<(Vec<usize>, bool)>>,
-}
-
-impl Order {
-    /// The one of `n` bodies, as `walked` in `pkg.program.walk` writes it;
-    /// `None` unless it names each body once.
-    pub(crate) fn read(r: &mut Reader<'_>, n: usize) -> Option<Self> {
-        let writes = (0..n).map(|_| get_writes(r)).collect();
-        let mut left = vec![true; n];
-        let mut levels = Vec::new();
-        for _ in 0..r.count() {
-            let mut level = Vec::new();
-            for _ in 0..r.count() {
-                let recursive = r.u8() != 0;
-                let mut members = Vec::new();
-                for _ in 0..r.count() {
-                    let k = r.u32() as usize;
-                    if !std::mem::replace(left.get_mut(k)?, false) {
-                        return None;
-                    }
-                    members.push(k);
-                }
-                level.push((members, recursive));
-            }
-            levels.push(level);
-        }
-        (!left.contains(&true)).then_some(Self { writes, levels })
+        Some(Self {
+            callees: nodes(r)?,
+            calls: nodes(r)?,
+            equation: r.blob().to_vec(),
+        })
     }
 }
 
 impl Run<'_> {
-    /// `facts`' stored form: the tables of the IDs it names, then the
-    /// callees and the equation by row. `None` when a type has no wire form.
+    /// `facts`' stored form: the tables of the IDs it names, then the rows
+    /// of its nodes and the equation. `None` when a type has no wire form.
     pub(super) fn write_facts(&self, facts: &Facts) -> Option<Vec<u8>> {
         let mut t = TableWriter::new(&self.pool, &self.paths, &self.syms);
         let mut w = Writer::default();
-        w.len_of(&facts.callees);
-        for &(def, args) in &facts.callees {
-            w.u32(t.def(def));
-            w.u32(t.list(args).ok()?);
+        for nodes in [&facts.callees, &facts.calls] {
+            w.len_of(nodes);
+            for &(def, args) in nodes {
+                w.u32(t.def(def));
+                w.u32(t.list(args).ok()?);
+            }
         }
-        w.u8(u8::from(facts.equation.is_some()));
-        if let Some(e) = &facts.equation {
-            e.write(&mut t, &mut w)?;
-        }
+        w.blob(&facts.equation);
         let mut out = Writer::default();
         t.write(&mut out);
         out.bytes.extend_from_slice(&w.bytes);

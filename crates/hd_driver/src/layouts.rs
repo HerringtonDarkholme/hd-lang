@@ -81,7 +81,7 @@ impl Env<'_> {
         })?;
         let shown = |ty| hd_mono::shown_type(&self.run.pool, self, ty);
         (types.iter().zip(layouts))
-            .map(|(&ty, layout)| layout.ok_or_else(|| hd_mono::held::too_large(&shown(ty))))
+            .map(|(&ty, layout)| layout.ok_or_else(|| hd_mono::too_large(&shown(ty))))
             .collect()
     }
 

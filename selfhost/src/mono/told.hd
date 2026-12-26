@@ -85,6 +85,7 @@ impl Teller:
         self.calls.hash(c.key)
         for w in words:
             self.calls.u32(w)
+        self.calls.u64(c.lends)
         match &c.kind:
             .Instance => self.calls.u8(0)
             .Intrinsic(key) =>
@@ -198,6 +199,7 @@ impl Teller:
         args := self.list(t.args[k])
         for w in [args, t.parent[k]]:
             self.out.u32(w)
+        self.out.u64(t.lent[k])
         self.source(&t.origin[k])
         self.out.len(t.known[k].len())
         for (p, key) in &t.known[k]:
@@ -285,6 +287,7 @@ impl Teller:
         for (id, b) in &out.bodies:
             self.out.u32(*id)
             self.body(*b)
+        self.column(&out.borrowing)
         self.out.len(out.drop_glue.len())
         for (t, key) in &out.drop_glue:
             self.ty_of(*t)
@@ -437,6 +440,7 @@ impl Hearer:
         item := self.def()?
         args := self.t.list(self.r.u32())?
         ret := self.ty()?
+        lends := self.r.u64()
         kind := match self.r.u8():
             0 => TargetKind.Instance
             1 => .Intrinsic(self.r.str())
@@ -445,7 +449,7 @@ impl Hearer:
                 op := self.r.u32()
                 .Builtin(at, if op == NONE: .None else: .Some(op))
             _ => return .None
-        .Some(CallTarget { key, item, args, ret, kind, lends: 0 })
+        .Some(CallTarget { key, item, args, ret, kind, lends })
 
     fn call(&mut self) -> CallTarget?:
         .Some(self.targets.get(usize(self.r.u32()))?.clone())
@@ -528,8 +532,8 @@ impl Hearer:
 
 ## What a collected program's tables are made from: its own tables, the
 ## targets its host may call, and the methods it calls through a trait value,
-## with no instance of it; and what is driven there. `.None` when `bytes` do not read. What each target
-## receives lent is not decided there.
+## with no instance of it; and what is driven there. `.None` when `bytes` do
+## not read. What a target receives lent there is by its declaration.
 pub fn read_for_tables(bytes: List[u8], pool: *mut Pool, paths: *mut Paths) -> (Collected, Driven)?:
     let mut r = reader(bytes)
     let mut into = pool

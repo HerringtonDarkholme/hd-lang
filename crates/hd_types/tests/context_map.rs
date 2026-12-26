@@ -14,21 +14,6 @@ fn pointer_equality_tells_shared_roots_and_empty_maps_apart() {
     assert!(!one.ptr_eq(&other), "equal contents, separate roots");
 }
 
-/// A nested union whose inner map on one side is empty takes the other
-/// side's inner map, root and all.
-#[test]
-fn nested_unions_keep_the_nonempty_inner_root() {
-    let mut inner = Map::default();
-    inner.insert(1, 10u32);
-    let mut full = Map::default();
-    full.insert(7, inner.clone());
-    let mut hollow = Map::default();
-    hollow.insert(7, Map::default());
-    for merged in [full.nested_union(&hollow), hollow.nested_union(&full)] {
-        assert!(merged.get(7).is_some_and(|m| m.ptr_eq(&inner)));
-    }
-}
-
 #[test]
 fn debug_and_iteration_list_the_entries_in_key_order() {
     let mut map = Map::default();

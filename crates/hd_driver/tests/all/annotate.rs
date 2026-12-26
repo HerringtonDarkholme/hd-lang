@@ -85,6 +85,21 @@ fn items_and_methods_name_their_declaration() {
 }
 
 #[test]
+fn a_field_and_a_label_name_the_field() {
+    let a = annotate();
+    // In `self.points.first_ref()` and in `Path { points: [1, 2] }`.
+    for n in [1, 3] {
+        let points = fact(&a, "points", n);
+        assert_eq!(points.kind, Kind::Field, "{n}");
+        assert_eq!(
+            points.item.as_ref().map(|(_, n)| n.as_str()),
+            Some("Path.points"),
+            "{n}"
+        );
+    }
+}
+
+#[test]
 fn an_established_borrow_names_its_source() {
     let a = annotate();
     let first = fact(&a, "first", 0);

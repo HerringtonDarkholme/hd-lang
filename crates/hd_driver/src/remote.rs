@@ -3,7 +3,6 @@
 //! `Stub` answers a trait.
 
 use hd_base::{DefId, HashSet, SliceSort as _};
-use hd_types::sealed::Declarations;
 use hd_types::{Ty, TyData};
 
 use super::Env;
@@ -12,14 +11,14 @@ impl Env<'_> {
     /// Whether `trait_` extends `Remote`, directly or through another
     /// trait (`module.remote.trait`). Cost: its supertraits once.
     pub(super) fn is_remote_trait(&self, trait_: DefId) -> bool {
-        let remote = self.sealed.remote;
+        let remote = self.run.known.remote;
         let mut seen = HashSet::default();
         let mut stack = vec![trait_];
         while let Some(t) = stack.pop() {
             if t == remote || !seen.insert(t) {
                 continue;
             }
-            for &s in Declarations::supertraits(self, t) {
+            for &s in self.supertraits(t) {
                 if let TyData::TraitValue { def, .. } = self.run.pool.get(s) {
                     if def == remote {
                         return true;
