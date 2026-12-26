@@ -1,4 +1,5 @@
 version 9.8.7
+releases https://github.com/
 there false
 holds [7, 200]
 free false
@@ -8,3 +9,7 @@ held false
 alone true
 closed the lock file is closed
 bad true
+threads true
+workers [1] [10] [3] [30]
+ended true again [5]
+no worker true

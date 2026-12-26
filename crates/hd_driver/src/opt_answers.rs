@@ -9,16 +9,13 @@
 //! what used it again.
 
 use super::own::reads::Reads;
-use super::own::room_bytes;
 
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, Hash128, PathId, SliceSort as _};
-use hd_iface::ItemData;
-use hd_intern::PathKind;
+use hd_base::{DefId, Hash128, SliceSort as _};
 use hd_tir::{Body, NONE};
 use hd_types::impls::OWN_TABLE;
 use hd_types::wire::{TableWriter, Tables, Told};
-use hd_types::{AdtId, Ty, TyData, TyList};
+use hd_types::{Ty, TyList};
 
 use super::Env;
 use super::opt_stage::Message;
@@ -53,7 +50,7 @@ impl Env<'_> {
     /// Tables, then item `def`'s row.
     pub(super) fn write_def(&self, def: DefId, w: &mut Message<'_>) {
         let mut tables = self.blank(w);
-        let row = row_of(&mut tables, def);
+        let row = tables.def(def);
         w.tell(tables.finish());
         w.u32(row);
     }
@@ -98,129 +95,6 @@ impl Env<'_> {
             self.tell_body(body, w).ok()?;
         }
         Some(())
-    }
-
-    /// What the stage knows by name (`pkg.program.facts.read_known`).
-    /// `None` when a type of it has no wire form.
-    pub(super) fn known_names(&self, w: &mut Message<'_>) -> Option<()> {
-        let known = &self.run.known;
-        let mut tables = self.blank(w);
-        let [from_fn, from_list, push, with_capacity] = self.vector_constructors();
-        let defs = [
-            known.copy,
-            known.clone,
-            known.structure,
-            known.index_method,
-            known.into_iter,
-            known.next,
-            known.source,
-            known.describer,
-            known.walker,
-            known.walker_data_variant,
-            known.walker_data_member,
-            known.buffer,
-            known.field,
-            known.variant_record,
-            known.ptr,
-            known.suspend,
-            known.simd,
-            known.mask,
-            known.any,
-            known.inspectable,
-            known.list,
-            from_fn,
-            from_list,
-            push,
-            with_capacity,
-        ];
-        let mut words: Vec<u32> = defs.iter().map(|&d| row_of(&mut tables, d)).collect();
-        // A generated handle's quiet closures (`pkg.structure.gen`).
-        words.insert(14, self.field_place(known.field, "hd_get"));
-        words.insert(15, self.field_place(known.variant_record, "hd_holds"));
-        words.push(self.field_place(known.list, "len"));
-        let room = room_bytes(self.run.pool.target());
-        // Two words, the low one first, as the wire form writes a `u64`.
-        words.extend([(room & 0xffff_ffff) as u32, (room >> 32) as u32]);
-        // The fact list type, the list `Facts.items` shares, and `Facts`.
-        let pool = &self.run.pool;
-        let shared = (self.data_fields(known.facts)).and_then(|fields| fields.first().copied());
-        let items = shared.map(|shared| match pool.get(shared) {
-            TyData::Ref { inner, .. } => inner,
-            _ => shared,
-        });
-        let facts = TyData::Adt(AdtId::Declared(known.facts), TyList::EMPTY);
-        for ty in [items, Some(pool.intern_ty(&facts))] {
-            words.push(match ty {
-                Some(ty) => tables.ty(ty).ok()?,
-                None => NONE,
-            });
-        }
-        // The list protocol a fact list is built by
-        // (`std-iter.literal.traits`): what starts a list, and what adds one
-        // item to it.
-        words.push(row_of(&mut tables, known.list_with_capacity));
-        words.push(row_of(&mut tables, known.list_push));
-        let sealed = &self.run.known;
-        for def in [
-            sealed.any,
-            sealed.any_val,
-            sealed.any_ref,
-            sealed.inspectable,
-            sealed.tuple,
-            sealed.fn_trait,
-            sealed.fn_mut_trait,
-            sealed.structure,
-            sealed.union_type,
-            sealed.static_bound,
-            sealed.copy,
-            sealed.clone,
-            sealed.list,
-            sealed.map,
-            sealed.suspend,
-            sealed.marker,
-            sealed.send,
-            sealed.sync,
-            sealed.wire,
-            sealed.remote,
-            sealed.ptr,
-            known.fact_find,
-            known.fact_find_ref,
-            known.result,
-        ] {
-            words.push(row_of(&mut tables, def));
-        }
-        let (templates, _) = self.private_templates();
-        words.push(u32::try_from(templates.len()).ok()?);
-        for &(own, method, trait_) in templates {
-            words.extend([own, method, trait_].map(|def| row_of(&mut tables, def)));
-        }
-        w.tell(tables.finish());
-        for word in words {
-            w.u32(word);
-        }
-        Some(())
-    }
-
-    /// `Simd::from_fn` and `Simd::from_list`, then the list literal
-    /// protocol's `literal_push` and `literal_with_capacity`: no items in a
-    /// program without `std.simd`.
-    fn vector_constructors(&self) -> [DefId; 4] {
-        let names = self.run.names();
-        if self.p.items.get(names.known.simd).is_none() {
-            return [DefId::NONE; 4];
-        }
-        let owner = names.member(
-            DefId::from_raw(names.module(hd_iface::known::SIMD_MODULE).raw()),
-            PathKind::Impl,
-            "impl[T < Lane, N < const usize] Simd[T, N]",
-        );
-        let made = |name| names.member(owner, PathKind::Member, name);
-        [
-            made("from_fn"),
-            made("from_list"),
-            names.known.list_push,
-            names.known.list_with_capacity,
-        ]
     }
 
     /// The answer to a request of the stage, a kind and the hexadecimal of
@@ -370,18 +244,6 @@ impl Env<'_> {
         }
     }
 
-    /// The place of the field `name` of `record`, or `NONE`.
-    fn field_place(&self, record: DefId, name: &str) -> u32 {
-        let names = self.run.names();
-        let fields = match self.p.items.get(record).map(|i| &i.data) {
-            Some(ItemData::Struct(fields, _)) => &fields[..],
-            _ => &[],
-        };
-        (fields.iter())
-            .position(|f| names.text(f.name) == name)
-            .map_or(NONE, hd_tir::u32_of)
-    }
-
     /// What the stages found of the instances' effects, which one stage
     /// tells the others (`pkg.program.effects`): the driver reads none of a
     /// summary but its digest ([`Env::effects_digest`]).
@@ -524,14 +386,5 @@ impl Env<'_> {
             shown.bytes(bytes);
             w.hash(shown.finish());
         }
-    }
-}
-
-/// `def`'s row, or [`NONE`] for no item.
-fn row_of(tables: &mut TableWriter<'_>, def: DefId) -> u32 {
-    if def == DefId::NONE {
-        NONE
-    } else {
-        tables.path(PathId::from_raw(def.raw()))
     }
 }

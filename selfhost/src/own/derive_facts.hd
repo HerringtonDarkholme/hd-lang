@@ -30,7 +30,7 @@ use pkg.tir.body.{
     word,
 }
 use pkg.tir.facts.{in_place, local_in_place, params, recursive_bindings, shares}
-use pkg.tir.slots.{Operand, Use, operands}
+use pkg.tir.slots.{OperandTable, Use}
 use pkg.tir.tag.{
     AWAIT,
     BREAK,
@@ -133,6 +133,8 @@ pub struct Facts:
     ## For each value and then local, the outermost room pointer read at a
     ## frozen parameter, else `NONE`; empty where there is none.
     pub rooms: List[u32] = []
+    ## [`element_room_reads`] through no local.
+    pub room_reads: List[u32] = []
     pub origins: Origins
     pub room_reach: Rooms
     pub capture_drops: CaptureDrops
@@ -186,18 +188,21 @@ pub fn facts_of(
     cx: *dyn OwnCx,
     pool: *mut Pool,
     constructors: &List[u32],
+    ops: *OperandTable,
 ) -> Facts:
+    room_reads := element_room_reads(b, cx, &[])
     let mut f = Facts {
         v: List::filled(b.len(), Value {}),
         l: List::filled(b.local_ty.len(), Local {}),
-        origins: reference_origins(b, &element_room_reads(b, cx, &[])),
-        room_reach: reach(b, cx),
+        origins: reference_origins(b, &room_reads),
+        room_reach: reach(b, cx, &*ops),
         capture_drops: capture_drops(b, cx, topo),
     }
     for (value, read) in &b.forwarded_reads:
         f.forwarded[value] = read
     let mut scan = Scan {
         cx,
+        ops,
         constructors: constructors.clone(),
         joins: single_arm_joins(b),
         wrapper: wrappers(b, constructors),
@@ -216,17 +221,19 @@ pub fn facts_of(
         && !b.tags.any(fn(t: &u8): is_await(*t))
     )
     if f.excl:
-        receivers(b, cx, &mut f)
+        receivers(b, cx, &*ops, &mut f)
     for l in &params(b):
         f.l[usize(*l)].shared = match pool.get(b.local_ty[usize(*l)]):
             .Ref(_, mutable, counted) => !mutable && !counted
             _ => false
-    element_rooms(b, cx, &mut f)
+    f.room_reads = room_reads
+    element_rooms(b, &mut f)
     candidates(b, cx, &mut f)
     f
 
 struct Scan:
     cx: *dyn OwnCx
+    ops: *OperandTable
     constructors: List[u32]
     joins: List[u32]
     # Per label, the forwarding `Scope` it leaves, or `NONE`.
@@ -283,11 +290,9 @@ impl Scan:
 
     fn uses(&self, b: &Body, f: &mut Facts) -> void:
         let mut through = reads_through()
-        let mut scratch: List[Operand] = []
-        let mut ops: List[Use] = []
         for i in 0..b.len():
-            operands(b, i, &mut scratch, &mut ops)
-            for op in &ops:
+            for k in self.ops.at(i):
+                op := &self.ops.uses[k]
                 if op.role == .Dropped || is_const(op.value):
                     continue
                 v := usize(op.value)
@@ -352,7 +357,7 @@ impl Scan:
         calls := local_lending_calls(b, self.cx, &counts, &last)
         origins := frame_reference_origins(b, &self.constructors)
         reads := forwarding_reads(b, &self.constructors)
-        frame := frame_lending_roots(b, self.cx, &origins.roots, &reads, &self.neutral)
+        frame := frame_lending_roots(b, self.cx, &origins.roots, &reads, &self.neutral, &*self.ops)
         f.reference_roots = origins.roots.clone()
         for i in 0..b.len():
             root := f.reference_roots[i]
@@ -465,10 +470,8 @@ fn whole_local(b: &Body, value: usize) -> u32?:
 
 # Exclusive mode: the calls that receive a parameter's reference, and the
 # parameters whose reference nothing but a call takes.
-fn receivers(b: &Body, cx: *dyn OwnCx, f: &mut Facts) -> void:
+fn receivers(b: &Body, cx: *dyn OwnCx, ops: &OperandTable, f: &mut Facts) -> void:
     let mut other: List[bool] = List::filled(b.local_ty.len(), false)
-    let mut scratch: List[Operand] = []
-    let mut ops: List[Use] = []
     for i in 0..b.len():
         if b.same_value_coercion(i):
             continue
@@ -481,8 +484,8 @@ fn receivers(b: &Body, cx: *dyn OwnCx, f: &mut Facts) -> void:
             || tag == INTRINSIC && b.a[i] == I_ITEM
         )
         harmless := tag == READ || tag == REF || tag == STORE || tag == DROP || tag == PRIM
-        operands(b, i, &mut scratch, &mut ops)
-        for op in &ops:
+        for k in ops.at(i):
+            op := &ops.uses[k]
             if is_const(op.value):
                 continue
             v := usize(op.value)
@@ -512,11 +515,11 @@ fn receivers(b: &Body, cx: *dyn OwnCx, f: &mut Facts) -> void:
 # `Facts.rooms`: the room pointer read each value or once-stored local
 # refers through, where each link is a projection of another such element or
 # of a shared parameter.
-fn element_rooms(b: &Body, cx: *dyn OwnCx, f: &mut Facts) -> void:
+fn element_rooms(b: &Body, f: &mut Facts) -> void:
     n := b.len()
     if !f.l.any(fn(l: &Local): l.shared):
         return
-    let mut rooms = element_room_reads(b, cx, &[])
+    let mut rooms = f.room_reads.clone()
     rooms.resize(n + b.local_ty.len(), NONE)
     for i in 0..n:
         if b.tags[i] != STORE || is_const(b.b[i]) || !view(b, b.a[i]).whole():

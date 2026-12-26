@@ -5,12 +5,12 @@
 ##
 ## Cost: one pass to number the candidates, then the worklist of
 ## `pkg.own.reach`: O(candidates a fact holds * (instructions + reads)).
-use pkg.own.addresses.Shared
 use pkg.own.cx.OwnCx
 use pkg.own.frame.{FrameUse, Mark}
 use pkg.own.origins.{NOWHERE, Origins, origins_below}
-use pkg.own.reach.{Reach, new_ops, new_reach}
+use pkg.own.reach.{Reach, new_reach}
 use pkg.own.shape.{closure_to_frame_fn, is_loan_value}
+use pkg.own.shared.Shared
 use pkg.tir.body.{
     Body,
     CAP_COPY,
@@ -315,9 +315,8 @@ pub fn cell_uses(
     frame := kept.without(&lent_bits).with(staying)
     if frame.is_empty():
         return
-    let mut ops = new_ops()
     for i in 0..b.len():
-        let (used, raw) = t.used_at(b, cx, i, &mut ops)
+        let (used, raw) = t.used_at(b, cx, i)
         for k in used.within(&frame).bits():
             uses.push(
                 FrameUse {

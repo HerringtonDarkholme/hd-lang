@@ -74,7 +74,8 @@ pub struct Names:
     ## The trait values whose table every trait value already has.
     pub any: u32 = NONE
     pub inspectable: u32 = NONE
-    ## `List`, its `len` field, and the most bytes of a room.
+    ## `List`, its `len` field once that is learned ([`Types.count_at`]), and
+    ## the most bytes of a room.
     pub list: u32 = NONE
     pub len: u32 = NONE
     pub room: u64 = 0
@@ -615,6 +616,10 @@ impl Types:
     ## The type of field `k` of variant `v` of an enum or a sum.
     pub fn payload(&mut self, t: u32, v: u32, k: u32) -> u32?:
         self.lay(t).variants(t)?.get(usize(v))?.get(usize(k))
+
+    ## Learns the place of a list's length.
+    pub fn count_at(&mut self, len: u32) -> void:
+        self.names.len = len
 
     ## The largest value field `k` of `t` can hold, where its type says less
     ## than what makes one: a list's length is a room's bytes over an

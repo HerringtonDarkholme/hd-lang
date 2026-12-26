@@ -11,7 +11,7 @@ fn a_program_on_node_locks_files() {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
     let hd = env!("CARGO_BIN_EXE_hd");
     let provider = format!(
-        "import {{ launcher }} from {:?};\nexport default launcher({hd:?}, \"9.8.7\");\n",
+        "import {{ launcher }} from {:?};\nexport default launcher({hd:?}, \"9.8.7\", 3);\n",
         format!("{root}/host/launcher.ts")
     );
     for (file, text) in [

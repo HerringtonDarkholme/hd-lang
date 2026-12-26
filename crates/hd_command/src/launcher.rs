@@ -3,14 +3,16 @@
 //! this process, or on Node where this build has no Wasmtime. It answers the
 //! program's one host trait, `host.Launcher`, and decides nothing else.
 //!
-//! The trait is this toolchain's version and lock files, which std has not.
+//! The trait is this toolchain's version and thread count, lock files, and
+//! workers, more instances of the program, which std has one of.
 //! Both engines ask [`Asked`]: Wasmtime through native bindings
 //! (`native.rs`), Node through `hd --launcher`, a process that answers JSON
 //! lines ([`serve`]) and holds the program's locks.
 //!
 //! cost: a command, the start of the program: on Wasmtime one mapped image,
 //! made once per `hd` and cache; on Node one process, and one more for a
-//! command that locks a file.
+//! command that locks a file; for each worker that a command asks for, one
+//! thread and one instance.
 
 use std::ffi::OsString;
 use std::fs::File;
@@ -28,7 +30,9 @@ use crate::{HD_FAILURE, disk, fail};
 mod native;
 
 /// The commands that the program has. The others are still in Rust.
-pub(crate) const PORTED: [&str; 4] = ["help", "--help", "fmt", "release"];
+pub(crate) const PORTED: [&str; 11] = [
+    "help", "--help", "add", "cache", "clean", "fetch", "fmt", "new", "release", "remove", "update",
+];
 
 /// Runs the command line `args` as the program does.
 pub(crate) fn command(args: &[OsString]) -> ExitCode {
@@ -51,6 +55,9 @@ pub(crate) fn command(args: &[OsString]) -> ExitCode {
 }
 
 fn run(args: Vec<String>) -> Result<RunEnd, String> {
+    if args.first().is_some_and(|a| a == "clean") && args.iter().any(|a| a == "--cache") {
+        crate::selfhost::keep_apart();
+    }
     let contract = hd_host_abi::schema::from_wasm(hd_stages::HD)?.unwrap_or_default();
     run_on_engine(&contract, &setup(&contract, args))
 }
@@ -75,7 +82,7 @@ fn setup(contract: &Contract, args: Vec<String>) -> HostSetup {
 #[cfg(feature = "wasmtime")]
 fn run_on_engine(contract: &Contract, host: &HostSetup) -> Result<RunEnd, String> {
     let image = crate::selfhost::program_image()?;
-    native::run(&image, contract, host, hd_run_wasmtime::HostIo::process())
+    native::command(&image, contract, host, hd_run_wasmtime::HostIo::process())
 }
 
 #[cfg(not(feature = "wasmtime"))]
@@ -95,6 +102,13 @@ fn run_on_engine(contract: &Contract, host: &HostSetup) -> Result<RunEnd, String
 #[serde(rename_all = "snake_case")]
 enum Asked {
     Version,
+    DefaultJobs,
+    Releases,
+    Target,
+    Granted {
+        members: Vec<String>,
+        edited: Option<(String, String)>,
+    },
     LockFile(String),
     ExistingLockFile(String),
     Lock(bool),
@@ -111,7 +125,9 @@ enum Asked {
 enum Value<F = Held> {
     Nothing(()),
     Bool(bool),
+    Count(usize),
     Text(String),
+    Known(Option<String>),
     Bytes(Vec<u8>),
     File(F),
     Maybe(Option<F>),
@@ -129,10 +145,55 @@ enum Answer {
 /// An open lock file; none once the program has disposed of it.
 struct Held(Option<Arc<LockFile>>);
 
+impl Answer {
+    /// Waits on a thread of its own, and gives `reply` the answer. The
+    /// compiler may run there, so it has a pool worker's stack.
+    ///
+    /// cost: one thread for each wait on another process or on the compiler.
+    fn later(
+        wait: Box<dyn FnOnce() -> Answered + Send>,
+        reply: impl FnOnce(Answered) + Send + 'static,
+    ) {
+        let thread = std::thread::Builder::new().stack_size(hd_sched::pool::WORKER_STACK);
+        // Where no thread starts, `reply` is dropped, and the call fails.
+        // cost: one thread for each wait that the program asks for.
+        let _ = thread.spawn(move || reply(wait()));
+    }
+}
+
 /// The launcher's own answer.
-fn launcher(asked: &Asked) -> Answered {
+fn launcher(asked: Asked) -> Answer {
+    match asked {
+        Asked::Granted { members, edited } => {
+            Answer::Later(Box::new(move || granted(&members, edited.as_ref())))
+        }
+        asked => Answer::Now(told(&asked)),
+    }
+}
+
+/// The C libraries that the packages in `members` grant, as `host.hd` says.
+#[cfg(feature = "wasmtime")]
+fn granted(members: &[String], edited: Option<&(String, String)>) -> Answered {
+    crate::selfhost::install()?;
+    let edited = edited.map(|(directory, text)| hd_deps::Edits { directory, text });
+    crate::native_fetch::granted_by(members, edited).map(Value::Bytes)
+}
+
+/// A build that runs programs on Node loads no C library.
+#[cfg(not(feature = "wasmtime"))]
+fn granted(_: &[String], _: Option<&(String, String)>) -> Answered {
+    Err("this build of hd loads no C library".to_owned())
+}
+
+fn told(asked: &Asked) -> Answered {
     let (path, create) = match asked {
         Asked::Version => return Ok(Value::Text(disk::TOOLCHAIN.to_owned())),
+        Asked::DefaultJobs => return Ok(Value::Count(crate::default_jobs())),
+        Asked::Releases => return Ok(Value::Text(releases())),
+        Asked::Target => {
+            let target = cfg!(feature = "wasmtime").then(|| crate::node::TARGET_TRIPLE.to_owned());
+            return Ok(Value::Known(target));
+        }
         Asked::LockFile(path) => (path, true),
         Asked::ExistingLockFile(path) => (path, false),
         other => return Err(format!("the launcher has no {other:?}")),
@@ -155,6 +216,18 @@ fn launcher(asked: &Asked) -> Answered {
         Err(e) if !create && e.kind() == std::io::ErrorKind::NotFound => Ok(Value::Maybe(None)),
         Err(e) => Err(format!("{path}: {e}")),
     }
+}
+
+/// Where the releases of GitHub's repositories are.
+pub(crate) const RELEASES: &str = "https://github.com/";
+
+/// The same, or a test's own server in a test build.
+pub(crate) fn releases() -> String {
+    #[cfg(feature = "testing")]
+    if let Ok(base) = std::env::var("HD_TEST_NATIVE_RELEASE_BASE") {
+        return format!("{}/", base.trim_end_matches('/'));
+    }
+    RELEASES.to_owned()
 }
 
 impl Held {
@@ -269,7 +342,7 @@ pub(crate) fn serve() -> ExitCode {
         };
         let id = request.id;
         let answer = match request.file {
-            None => Answer::Now(launcher(&request.ask)),
+            None => launcher(request.ask),
             Some(file) => match files.get_mut(file) {
                 Some(held) => held.answer(request.ask),
                 None => Answer::Now(Err(format!("there is no lock file {file}"))),
@@ -285,9 +358,8 @@ pub(crate) fn serve() -> ExitCode {
             }
             Answer::Later(wait) => {
                 let out = Arc::clone(&out);
-                // cost: one thread for each wait on another process.
-                std::thread::spawn(move || {
-                    reply(&out, id, said(wait(), &mut |_| usize::MAX));
+                Answer::later(wait, move |answered| {
+                    reply(&out, id, said(answered, &mut |_| usize::MAX));
                 });
             }
         }
@@ -302,7 +374,9 @@ fn said(answered: Answered, number: &mut dyn FnMut(Held) -> usize) -> Said {
         Ok(Value::Maybe(file)) => Said::Value(Value::Maybe(file.map(number))),
         Ok(Value::Nothing(())) => Said::Value(Value::Nothing(())),
         Ok(Value::Bool(value)) => Said::Value(Value::Bool(value)),
+        Ok(Value::Count(count)) => Said::Value(Value::Count(count)),
         Ok(Value::Text(text)) => Said::Value(Value::Text(text)),
+        Ok(Value::Known(text)) => Said::Value(Value::Known(text)),
         Ok(Value::Bytes(bytes)) => Said::Value(Value::Bytes(bytes)),
         Err(error) => Said::Error(error),
     }

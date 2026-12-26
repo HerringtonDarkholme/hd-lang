@@ -193,8 +193,8 @@ fn root_words(root: &Root) -> List[u32]:
         .Other => []
 
 ## Re-roots borrowed match payload reads at the place that the borrowed
-## scrutinee reads.
-pub fn flatten(b: &mut Body, topo: &Topology) -> void:
+## scrutinee reads; whether there was one.
+pub fn flatten(b: &mut Body, topo: &Topology) -> bool:
     let mut changed: List[(usize, List[u32])] = []
     if b.tags.contains(&MATCH):
         reads := match_reads(b, topo, &[for v in 0..b.len() => is_borrow(b, word(v))])
@@ -222,3 +222,4 @@ pub fn flatten(b: &mut Body, topo: &Topology) -> void:
                 changed.push((r, place))
     for (r, words) in &changed:
         b.a[r] = push_record(b, words)
+    !changed.is_empty()
