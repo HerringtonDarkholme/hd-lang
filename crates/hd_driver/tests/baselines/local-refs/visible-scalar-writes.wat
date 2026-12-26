@@ -6,9 +6,8 @@
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $visible (param $value i32) (result i32)
-    ;; 17 |     let mut state = State { word: +5, salt: +7 }
-    i32.const 15
     ;; 20 |     mix(alias, value)
+    i32.const 15
     local.get $value
     i32.add
     i32.const 7

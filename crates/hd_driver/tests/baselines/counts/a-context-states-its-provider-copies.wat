@@ -17,6 +17,7 @@
     local.get $t0
     local.get $first.1
     i32.store $heap offset=4
+    local.get $t0
     i32.const 8
     i32.const 1
     call $rt:new/class-1
@@ -38,11 +39,11 @@
     local.get $first.1
     i32.const 328 ;; &vtable[]
     i32.store $heap offset=28
-    local.get $t0
+    local.tee $first.0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t0
+      local.get $first.0
       call $rt:release_ref
     end
     local.get $first.1

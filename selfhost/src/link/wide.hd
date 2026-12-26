@@ -141,6 +141,8 @@ pub fn run(l: &mut Linker) -> Result[void, string]:
         return .Ok(())
     known := names(l)
     for k in 0..l.m.funcs.len():
+        if l.m.is_final(k):
+            continue
         let .Some(f) = l.m.funcs[k].take() else:
             continue
         let mut f = f

@@ -65,47 +65,19 @@
 )
 == @build: program release
 (module
-  (import "fixture" "table0" (table $table0 3 funcref))
   (func $main
     ;; 13 |     match missing:
     block
-      block
-    ;; 14 |         .None => pass
-        i32.const 0
-        br_if 0
-    ;; 13 |     match missing:
-        return
-      end
-    ;; 15 |         .Some(_) => panic("unexpected reference")
-      i32.const 251 ;; &"unexpected reference"
-      i32.const 20
-      i32.const 0
-      call_indirect $table0 (param i32 i32)
-      unreachable
-    ;; 13 |     match missing:
+      return
     end
   )
 )
 == @build: program release checked
 (module
-  (import "fixture" "table0" (table $table0 3 funcref))
   (func $main
     ;; 13 |     match missing:
     block
-      block
-    ;; 14 |         .None => pass
-        i32.const 0
-        br_if 0
-    ;; 13 |     match missing:
-        return
-      end
-    ;; 15 |         .Some(_) => panic("unexpected reference")
-      i32.const 732 ;; &"unexpected reference"
-      i32.const 20
-      i32.const 1
-      call_indirect $table0 (param i32 i32)
-      unreachable
-    ;; 13 |     match missing:
+      return
     end
   )
 )
@@ -175,47 +147,19 @@
 )
 == @build: std program release
 (module
-  (import "fixture" "table0" (table $table0 3 funcref))
   (func $main
     ;; 13 |     match missing:
     block
-      block
-    ;; 14 |         .None => pass
-        i32.const 0
-        br_if 0
-    ;; 13 |     match missing:
-        return
-      end
-    ;; 15 |         .Some(_) => panic("unexpected reference")
-      i32.const 158 ;; &"unexpected reference"
-      i32.const 20
-      i32.const 0
-      call_indirect $table0 (param i32 i32)
-      unreachable
-    ;; 13 |     match missing:
+      return
     end
   )
 )
 == @build: std program release checked
 (module
-  (import "fixture" "table0" (table $table0 3 funcref))
   (func $main
     ;; 13 |     match missing:
     block
-      block
-    ;; 14 |         .None => pass
-        i32.const 0
-        br_if 0
-    ;; 13 |     match missing:
-        return
-      end
-    ;; 15 |         .Some(_) => panic("unexpected reference")
-      i32.const 205 ;; &"unexpected reference"
-      i32.const 20
-      i32.const 0
-      call_indirect $table0 (param i32 i32)
-      unreachable
-    ;; 13 |     match missing:
+      return
     end
   )
 )

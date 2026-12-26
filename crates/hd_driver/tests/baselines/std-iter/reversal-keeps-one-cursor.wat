@@ -8,21 +8,19 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $back (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $back (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32 i32) (local $t1 i32) (local $t0 i32)
     ;; 11 |     values.into_iter().rev().next()
     local.get $values.buffer.ptr
     local.get $values.buffer.capacity
-    i32.const 0
     local.set $values.buffer.ptr
     local.set $values.buffer.capacity
-    local.set $t0
     block
-      local.get $values.buffer.ptr
+      i32.const 0
       local.get $values.len
       i32.ge_u
       br_if 0
       i32.const 1
-      local.get $t0
+      local.get $values.buffer.capacity
       local.get $values.len
       i32.const 1
       i32.sub
@@ -31,16 +29,16 @@
       i32.mul
       i32.add
       i32.load $heap
+      local.set $t0
       local.set $t1
-      local.set $t2
     end
-    local.get $t0
     local.get $values.buffer.capacity
     local.get $values.buffer.ptr
+    i32.const 0
     local.get $values.len
     call $rt:release_spilled
-    local.get $t2
     local.get $t1
+    local.get $t0
   )
   (func $reversed (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32 i32 i32 i32)
     ;; 8 |     values.into_iter().rev()

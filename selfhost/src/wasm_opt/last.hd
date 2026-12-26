@@ -1,0 +1,97 @@
+## The passes on a function's final code: its loops' addresses, its last
+## blocks, its fills and its minima and maxima.
+##
+## They read one function, so a worker of `pkg.wasm_opt.parts` runs them when it
+## is done with one that the link does not lower later ([`final`]). The link
+## runs them on the others, on one thread, once it has.
+##
+## Cost: a fixed number of walks of the function.
+use std.cmp.max
+
+use pkg.emit.op
+use pkg.emit.unit.Func
+use pkg.wasm_opt.bases
+use pkg.wasm_opt.blocks
+use pkg.wasm_opt.facts.Env
+use pkg.wasm_opt.fill
+use pkg.wasm_opt.ins.{code, symbol}
+use pkg.wasm_opt.minmax
+use pkg.wasm_opt.rotate
+use pkg.wasm_opt.strides
+use pkg.wasm_opt.verify.Check
+
+## What an engine takes: a function past one of these is lowered
+## (`pkg.link.wide`).
+pub struct Limits:
+    ## The most parameters, and the most results, of a signature.
+    pub width: usize = 1 << 16
+    ## The most locals of a function.
+    pub locals: usize = 1 << 16
+
+impl Limits:
+    # Whether a call of `arity`, if it is known, keeps its signature.
+    fn fits(&self, arity: (u32, u32)?) -> bool:
+        match arity:
+            .Some((params, results)) => usize(max(params, results)) <= self.width
+            .None => true
+
+pub fn run(f: &mut Func, env: &Env, check: &mut Check) -> void:
+    # All of them but the last blocks are about loops, which few functions have.
+    loops := f.body.any(fn(i): code(i) == op.LOOP)
+    if loops:
+        _ := bases.run(f, env)
+        check.after(&"bases", f, env)
+        _ := strides.run(f)
+        check.after(&"strides", f, env)
+    _ := blocks.last(f, env)
+    check.after(&"the last blocks", f, env)
+    if !loops:
+        return
+    _ := fill.run(f)
+    check.after(&"fills", f, env)
+    _ := rotate.run(f)
+    check.after(&"loop rotation", f, env)
+    _ := minmax.run(f)
+    check.after(&"minima and maxima", f, env)
+
+## Whether the link lowers nothing of `f`: no bulk operation, no signature
+## wider than `limits` that it has or calls, and no frame for its locals. What
+## it still changes names one thing in place of another, or drops a call.
+pub fn final(f: &Func, env: &Env, limits: &Limits) -> bool:
+    if (
+        f.params.len() > limits.width
+        || f.results.len() > limits.width
+        || f.locals.len() > limits.locals
+    ):
+        return false
+    for i in &f.body:
+        match i:
+            .Op(x) =>
+                if x.code == op.MEMORY_COPY || x.code == op.MEMORY_FILL:
+                    return false
+            .CallIndirect(sig, _) =>
+                if !limits.fits(env.signatures.get(usize(sig))):
+                    return false
+            _ =>
+                match symbol(i):
+                    .Some(to) =>
+                        if !limits.fits(env.arity.get(usize(to)).flatten()):
+                            return false
+                    .None => pass
+    true
+
+tests:
+    use pkg.wasm_opt.case.case
+    use std.testing.assert
+
+    it("a function that the link lowers later is not final"):
+        env := Env { arity: [.Some((1, 0)), .Some((3, 0)), .None], signatures: [(1, 0), (0, 3)] }
+        limits := Limits { width: 2, locals: 4 }
+        said := fn(params: usize, locals_: usize, body: string) -> bool:
+            final(&case(params, locals_, body), &env, &limits)
+        assert(said(1, 4, "get 0; call 0; call 2"))
+        assert(!said(1, 5, "get 0; call 0"))
+        assert(!said(3, 0, "get 0; call 0"))
+        assert(!said(1, 0, "get 0; get 0; get 0; call 1"))
+        assert(!said(1, 0, "get 0; get 0; get 0; MemoryCopy 0 0"))
+        assert(!said(1, 0, "get 0; get 0; get 0; MemoryFill 0"))

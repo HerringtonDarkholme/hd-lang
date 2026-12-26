@@ -529,7 +529,7 @@
             local.set $alias
     ;; 29 |         _ := observe(if pick: p.items.at(0) else: other.items.at(0), later(alias))
             local.get $value
-            if
+            if (result i32)
               local.get $p
               i32.const 4
               i32.sub
@@ -595,7 +595,6 @@
               end
               local.get $p
               i32.load $heap
-              local.set $value
             else
               local.get $other
               i32.const 4
@@ -662,16 +661,13 @@
               end
               local.get $other
               i32.load $heap
-              local.set $value
             end
             local.get $alias
             call $later
-            local.set $alias
-            local.get $value
-            local.get $alias
+            local.tee $value
             call $observe
             drop
-            local.set $value
+            local.set $alias
             local.get $t1
             if
               local.get $t1
@@ -725,21 +721,21 @@
               local.set $t4
             end
     ;; 26 |     for round in 0..4:
-            local.get $value
+            local.get $alias
             global.get $heap_floor
             i32.ge_u
             if
-              local.get $value
+              local.get $alias
               call $rt:release_ref
             end
-            local.get $alias
+            local.get $value
             if
-              local.get $alias
+              local.get $value
               i32.const 8
               i32.sub
               i32.load $heap
               if
-                local.get $alias
+                local.get $value
                 call $rt:release_known
               end
             end

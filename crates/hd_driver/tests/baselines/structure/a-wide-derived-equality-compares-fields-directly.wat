@@ -92,125 +92,119 @@
       block
         block
           block
-            block
-              block
     ;; (no span)
-                br 2
-              end
-              br 1
-            end
+            br 1
           end
+        end
+        block
           block
             block
-              block
-                local.get $self
-                i64.load $heap
-                local.get $other
-                i64.load $heap
-                i64.eq
-                br_if 2
-                br 1
-              end
-            end
-            block
-              br 4
-            end
-          end
-          local.get $self
-          i32.const 8
-          i32.add
-          local.set $value
-          block
-            block
-              block
-                local.get $other
-                i32.const 8
-                i32.add
-                local.set $t0
-                local.get $value
-                i64.load $heap
-                local.get $t0
-                i64.load $heap
-                i64.eq
-                br_if 2
-                br 1
-              end
-            end
-            block
-              br 4
-            end
-          end
-          local.get $self
-          i32.const 16
-          i32.add
-          local.set $value
-          block
-            block
-              block
-                local.get $other
-                i32.const 16
-                i32.add
-                local.set $t0
-                local.get $value
-                i64.load $heap
-                local.get $t0
-                i64.load $heap
-                i64.eq
-                br_if 2
-                br 1
-              end
-            end
-            block
-              br 4
-            end
-          end
-          local.get $self
-          i32.const 24
-          i32.add
-          local.set $value
-          block
-            block
-              block
-                local.get $other
-                i32.const 24
-                i32.add
-                local.set $t0
-                local.get $value
-                i64.load $heap
-                local.get $t0
-                i64.load $heap
-                i64.eq
-                br_if 2
-                br 1
-              end
-            end
-            block
-              br 4
-            end
-          end
-          local.get $self
-          i32.const 32
-          i32.add
-          local.set $self
-          block
-            block
-              local.get $other
-              i32.const 32
-              i32.add
-              local.set $other
               local.get $self
               i64.load $heap
               local.get $other
               i64.load $heap
               i64.eq
-              br_if 3
+              br_if 2
               br 1
             end
           end
           block
             br 3
           end
-          br 1
+        end
+        local.get $self
+        i32.const 8
+        i32.add
+        local.set $value
+        block
+          block
+            block
+              local.get $other
+              i32.const 8
+              i32.add
+              local.set $t0
+              local.get $value
+              i64.load $heap
+              local.get $t0
+              i64.load $heap
+              i64.eq
+              br_if 2
+              br 1
+            end
+          end
+          block
+            br 3
+          end
+        end
+        local.get $self
+        i32.const 16
+        i32.add
+        local.set $value
+        block
+          block
+            block
+              local.get $other
+              i32.const 16
+              i32.add
+              local.set $t0
+              local.get $value
+              i64.load $heap
+              local.get $t0
+              i64.load $heap
+              i64.eq
+              br_if 2
+              br 1
+            end
+          end
+          block
+            br 3
+          end
+        end
+        local.get $self
+        i32.const 24
+        i32.add
+        local.set $value
+        block
+          block
+            block
+              local.get $other
+              i32.const 24
+              i32.add
+              local.set $t0
+              local.get $value
+              i64.load $heap
+              local.get $t0
+              i64.load $heap
+              i64.eq
+              br_if 2
+              br 1
+            end
+          end
+          block
+            br 3
+          end
+        end
+        local.get $self
+        i32.const 32
+        i32.add
+        local.set $self
+        block
+          block
+            local.get $other
+            i32.const 32
+            i32.add
+            local.set $other
+            local.get $self
+            i64.load $heap
+            local.get $other
+            i64.load $heap
+            i64.eq
+            br_if 2
+            br 1
+          end
+        end
+        block
+          br 2
         end
       end
       i32.const 1

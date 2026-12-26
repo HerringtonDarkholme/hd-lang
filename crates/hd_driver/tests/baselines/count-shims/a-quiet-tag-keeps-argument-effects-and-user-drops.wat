@@ -26,11 +26,9 @@
     i32.const 1
     i32.add
     global.set $effects
-    ;; 29 |     guard := Guard.Empty
     i32.const 0
     i32.const 0
     i32.const 0
-    ;; 28 |     value := Value.Number(tick())
     i32.const 0
     call $rt:release_spilled
   )

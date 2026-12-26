@@ -5,7 +5,7 @@
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $total (param $head i32) (result i32) (local $n i32) (local $self.1 i32)
+  (func $total (param $head i32) (result i32) (local $n i32) (local $t0 i32)
     ;; 17 |     while true:
     block
       loop
@@ -16,22 +16,22 @@
     ;; 20 |                 n += c.name.len()
         local.get $head
         i32.load $heap offset=4
-        local.set $self.1
+        local.set $t0
         local.get $n
-        local.get $self.1
+        local.get $t0
         i32.add
         local.set $n
     ;; 21 |                 cur = c.next
         local.get $head
         i32.load $heap offset=8
-        local.tee $self.1
+        local.tee $t0
         if
-          local.get $self.1
+          local.get $t0
           i32.const 8
           i32.sub
           i32.load $heap
           if
-            local.get $self.1
+            local.get $t0
             call $retain_known
           end
         end
@@ -48,7 +48,7 @@
             call $rt:release_known
           end
         end
-        local.get $self.1
+        local.get $t0
         local.set $head
     ;; 17 |     while true:
         br 0
