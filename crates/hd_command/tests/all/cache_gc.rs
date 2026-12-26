@@ -54,8 +54,8 @@ fn hd(cwd: &Path, cache: &Path, cap: Option<&str>, args: &[&str]) -> Ran {
 }
 
 /// One logical compiled entry. Its identity survives pack compaction.
-pub(super) struct Entry {
-    pub(super) kind: EntryKind,
+struct Entry {
+    kind: EntryKind,
     key: Hash128,
     pack: PathBuf,
     bytes: u64,
@@ -72,7 +72,7 @@ impl Entry {
 /// physical pack. Merely enumerating loose files would silently test none.
 /// The pack lengths are read with the index, under its lock: another
 /// test's hd may merge packs of a shared store right after.
-pub(super) fn entries(obj: &Path) -> Vec<Entry> {
+fn entries(obj: &Path) -> Vec<Entry> {
     DiskStore::new(obj.to_path_buf())
         .index_entries()
         .into_iter()

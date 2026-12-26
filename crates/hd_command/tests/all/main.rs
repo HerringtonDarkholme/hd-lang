@@ -4,11 +4,10 @@
 //! `cli_conformance.rs` stays a separate target: it judges the whole CLI tier
 //! against `KNOWN_FAILURES.tsv` and runs its own worker pool.
 
+#[cfg(feature = "wasmtime")]
 #[path = "../support/std_lines.rs"]
 mod std_lines;
-#[cfg(unix)]
-#[path = "../support/tree_sum.rs"]
-mod tree_sum;
+#[cfg(feature = "wasmtime")]
 use std_lines::normalize_std_lines;
 
 /// What these tests share: compiled files alone, each named by its contents.
@@ -138,6 +137,7 @@ fn link(cache: &std::path::Path, name: &str, shared: &std::path::Path) {
 
 /// Gives a test's cache an object store of its own, for a test that counts what
 /// a build checks or publishes.
+#[cfg(feature = "wasmtime")]
 fn own_objects(cache: &std::path::Path) {
     std::fs::create_dir_all(cache.join("obj")).expect("test cache");
 }
@@ -156,15 +156,6 @@ fn hd_cmd(root: &std::path::Path, cache: &std::path::Path) -> std::process::Comm
     command
 }
 
-/// `hd ARGS` in `root` over the cache `cache`.
-fn hd_cached(
-    root: &std::path::Path,
-    cache: &std::path::Path,
-    args: &[&str],
-) -> std::process::Output {
-    hd_cmd(root, cache).args(args).output().expect("run hd")
-}
-
 /// `hd ARGS` in `root`, over the cache beside it (`root.cache`).
 #[cfg(feature = "wasmtime")]
 fn hd(root: &std::path::Path, args: &[&str]) -> std::process::Output {
@@ -177,12 +168,9 @@ fn hd(root: &std::path::Path, args: &[&str]) -> std::process::Output {
 #[cfg(feature = "wasmtime")]
 mod c_providers;
 mod cache_gc;
-mod deps;
-mod doc_data;
 #[cfg(all(unix, feature = "wasmtime"))]
 mod durable_runs;
 mod in_hd;
-mod install;
 #[cfg(feature = "wasmtime")]
 mod native_companion;
 #[cfg(feature = "wasmtime")]

@@ -1447,10 +1447,10 @@ jobs:
             repl:: lsp_job:: wat:: pipeline_tests:: work_report::
           # The files of crates/hd_command/tests/command/tests that a push runs.
           SYSTEM: >-
-            cache_gc check_cmd claims_concurrent durable_faults durable_runs edit_script
-            fifo host_traits http_server instance_cache_edit launcher native_profile
-            node_host_exit reproducible_build resource_limits run_record same_size_edit
-            signals stat_manifest test_env
+            cache_gc check_cmd claims_concurrent deps durable_faults durable_runs
+            edit_script fifo host_traits http_server install instance_cache_edit launcher
+            native_profile node_host_exit reproducible_build resource_limits run run_record
+            same_size_edit signals stat_manifest std_override test_env
         run: |
           # Cargo prepends target/release to PATH for Windows DLL lookup.
           # Resolve the commit's compiler before Cargo starts so nested
