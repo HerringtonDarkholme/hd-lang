@@ -84,7 +84,7 @@
     ;; 8 |     for x in xs:
             br 1
           end
-          i32.const 392 ;; &"none"
+          i32.const 376 ;; &"none"
           i32.const 4
           local.set $xs.buffer.ptr
           local.set $xs.buffer.capacity
@@ -177,7 +177,7 @@
     ;; 28 |         out += "!"
       local.get $s.0
       local.get $s.1
-      i32.const 396 ;; &"!"
+      i32.const 380 ;; &"!"
       i32.const 1
       call $rt:str_append
       local.set $s.1

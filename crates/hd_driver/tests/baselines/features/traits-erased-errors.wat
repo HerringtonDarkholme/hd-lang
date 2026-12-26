@@ -2,6 +2,7 @@
 (module
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
+  (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -40,7 +41,7 @@
     local.get $t2
     local.get $t1
   )
-  (func $load (param $path.0 i32) (param $path.1 i32) (result i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $load (param $path.0 i32) (param $path.1 i32) (result i32 i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 24 |     text := read_config(path)?
     block
       block
@@ -50,14 +51,13 @@
             local.get $path.1
             i32.const 1
             i32.add
-            local.tee $t0
-            call $rt:str
-            local.tee $t1
-            local.tee $t2
+            local.set $t0
             local.get $path.0
             local.get $path.1
-            call $rt:memory_copy/0/0
-            local.get $t2
+            local.get $t0
+            i32.const 0
+            call $text_after
+            local.tee $t1
             local.get $path.1
             i32.add
             i32.const 33
@@ -81,7 +81,7 @@
         i32.store $heap offset=4
         i32.const 1
         local.get $t0
-        i32.const 336 ;; &vtable[]
+        i32.const 364 ;; &vtable[]
         return
       end
     end
@@ -96,7 +96,7 @@
     local.get $t1
     local.get $t0
   )
-  (func $read_config (param $path.0 i32) (param $path.1 i32) (result i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $read_config (param $path.0 i32) (param $path.1 i32) (result i32 i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 21 |     if path.len() > 0: .Ok(path + "!") else: .Err(FsError.NotFound(path))
     local.get $path.1
     if (result i32)
@@ -104,14 +104,13 @@
       local.tee $t0
       i32.const 1
       i32.add
-      local.tee $path.1
-      call $rt:str
-      local.tee $t1
-      local.tee $t2
+      local.set $path.1
       local.get $path.0
       local.get $t0
-      call $rt:memory_copy/0/0
-      local.get $t2
+      local.get $path.1
+      i32.const 0
+      call $text_after
+      local.tee $t1
       local.get $t0
       i32.add
       i32.const 33

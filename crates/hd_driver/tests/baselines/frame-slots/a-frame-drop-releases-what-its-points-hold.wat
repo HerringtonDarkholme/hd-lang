@@ -593,7 +593,7 @@
             local.set $t5
             br 1
           end
-          i32.const 532 ;; &"x"
+          i32.const 560 ;; &"x"
           local.set $provider0.vtable
           i32.const 1
           local.set $t4

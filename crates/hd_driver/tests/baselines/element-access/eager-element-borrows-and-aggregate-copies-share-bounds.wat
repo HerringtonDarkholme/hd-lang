@@ -113,9 +113,9 @@
           local.set $t1
           local.get $t1
           if
-            i32.const 65 ;; &"index-out-of-bounds"
+            i32.const 66 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 84 ;; &"list index out of bounds"
+            i32.const 85 ;; &"list index out of bounds"
             i32.const 24
             i32.const 0
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -315,9 +315,9 @@
           local.set $t1
           local.get $t1
           if
-            i32.const 255 ;; &"index-out-of-bounds"
+            i32.const 256 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 274 ;; &"list index out of bounds"
+            i32.const 275 ;; &"list index out of bounds"
             i32.const 24
             i32.const 0
             call_indirect $table0 (param i32 i32 i32 i32)

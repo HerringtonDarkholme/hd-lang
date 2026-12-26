@@ -17,6 +17,7 @@ fn check_equal[T < Eq & Debug](actual: T, expected: T, reason: string) -> void:
         message := if reason == "": details else: "${reason}: ${details}"
 >   retain string (conservative: copy read)
 >   retain string (stored)
+>   retain string (conservative: copy read)
 >   retain string (stored)
         panic_with("assertion-failed", message)
 

@@ -148,7 +148,7 @@
         i32.load $heap
         local.get $prices.len
         i32.load $heap offset=4
-        i32.const 358 ;; &"!"
+        i32.const 341 ;; &"!"
         i32.const 1
         call $rt:str_append
         local.set $t1

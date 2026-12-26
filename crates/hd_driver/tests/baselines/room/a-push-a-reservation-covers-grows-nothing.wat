@@ -12,9 +12,9 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "release_value[List[i32]]" (func $"release_value[List[i32]]" (param i32)))
   (import "fixture" "impl[T < Debug] Debug for List[T].debug[i32]" (func $"impl[T < Debug] Debug for List[T].debug[i32]" (param i32 i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
-  (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
+  (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "debug[&List[i64]]" (func $"debug[&List[i64]]" (param i32) (result i32 i32)))
   (import "fixture" "impl[T < Debug] Debug for List[T].debug[i64]" (func $"impl[T < Debug] Debug for List[T].debug[i64]" (param i32 i32)))
@@ -321,7 +321,7 @@
     i32.add
     global.set $stack
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block i32) (local $alignment i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $text.0'1 i32) (local $t4 i32) (local $t5 i32) (local $text.0'2 i32) (local $t6 i32) (local $text.0'3 i32) (local $t7 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $value i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t14 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block i32) (local $alignment i32) (local $t3 i32) (local $t1 i32) (local $t2 i32) (local $text.0'1 i32) (local $t4 i32) (local $t5 i32) (local $text.0'2 i32) (local $t6 i32) (local $text.0'3 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $value i32) (local $t11 i32) (local $t12 i32) (local $t13 i32)
     ;; 35 |     xs := listed([1, 2, 3])
     global.get $stack
     global.get $stack_limit
@@ -555,6 +555,7 @@
     i32.const 16 ;; &""
     i32.const 0
     call $"impl[T < Display] List[T].join[string]"
+    local.set $t2
     block
       local.get $t1
       i32.eqz
@@ -581,7 +582,6 @@
         end
       end
     end
-    local.set $t2
     local.set $t3
     local.get $t0
     i32.const 312
@@ -941,7 +941,6 @@
       end
     end
     local.set $t1
-    local.set $block
     local.get $t0
     i32.const 232
     i32.add
@@ -949,28 +948,23 @@
     local.get $t2
     i32.const 1
     i32.add
-    local.tee $alignment
+    local.tee $block
     local.get $t4
     i32.add
-    local.tee $t5
+    local.tee $alignment
     i32.const 1
     i32.add
-    local.tee $text.0'2
+    local.tee $t5
     local.get $t1
     i32.add
-    local.tee $t6
-    i32.const 16 ;; &""
-    local.set $text.0'3
-    if
-      local.get $t6
-      call $rt:str
-      local.set $text.0'3
-    end
-    local.get $text.0'3
-    local.tee $t7
+    local.set $text.0'2
     local.get $t3
     local.get $t2
-    call $rt:memory_copy/0/0
+    local.get $text.0'2
+    i32.const 0
+    call $text_after
+    local.tee $t6
+    local.tee $text.0'3
     local.get $t3
     global.get $heap_floor
     i32.ge_u
@@ -978,13 +972,12 @@
       local.get $t3
       call $rt:release_ref
     end
-    local.get $t7
     local.get $t2
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t7
-    local.get $alignment
+    local.get $text.0'3
+    local.get $block
     i32.add
     local.get $text.0'1
     local.get $t4
@@ -996,13 +989,14 @@
       local.get $text.0'1
       call $rt:release_ref
     end
-    local.get $t7
-    local.get $t5
+    local.get $text.0'3
+    local.get $alignment
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t7
-    local.get $text.0'2
+    local.set $block
+    local.get $text.0'3
+    local.get $t5
     i32.add
     local.get $block
     local.get $t1
@@ -1014,17 +1008,17 @@
       local.get $block
       call $rt:release_ref
     end
-    local.get $text.0'3
     local.get $t6
+    local.get $text.0'2
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
-    local.get $text.0'3
+    local.get $t6
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $text.0'3
-      call $rt:release_known
+      local.get $t6
+      call $rt:release_ref
     end
     ;; 35 |     xs := listed([1, 2, 3])
     local.get $t0
@@ -1174,6 +1168,7 @@
     i32.const 16 ;; &""
     i32.const 0
     call $"impl[T < Display] List[T].join[string]"
+    local.set $t2
     block
       local.get $t1
       i32.eqz
@@ -1200,7 +1195,6 @@
         end
       end
     end
-    local.set $t2
     local.set $t3
     local.get $t0
     i32.const 192
@@ -1852,7 +1846,6 @@
       end
     end
     local.set $block
-    local.set $alignment
     local.get $t0
     i32.const 72
     i32.add
@@ -1860,40 +1853,35 @@
     local.get $t2
     i32.const 1
     i32.add
-    local.tee $t1
+    local.tee $alignment
     local.get $t4
     i32.add
-    local.tee $t7
+    local.tee $t1
     i32.const 1
     i32.add
-    local.tee $t8
+    local.tee $t7
     local.get $t5
     i32.add
-    local.tee $t9
+    local.tee $t8
     i32.const 1
     i32.add
-    local.tee $t10
+    local.tee $t9
     local.get $t6
     i32.add
-    local.tee $value
+    local.tee $t10
     i32.const 1
     i32.add
-    local.tee $t11
+    local.tee $value
     local.get $block
     i32.add
-    local.tee $t12
-    i32.const 16 ;; &""
-    local.set $t13
-    if
-      local.get $t12
-      call $rt:str
-      local.set $t13
-    end
-    local.get $t13
-    local.tee $t14
+    local.set $t11
     local.get $t3
     local.get $t2
-    call $rt:memory_copy/0/0
+    local.get $t11
+    i32.const 0
+    call $text_after
+    local.tee $t12
+    local.tee $t13
     local.get $t3
     global.get $heap_floor
     i32.ge_u
@@ -1901,13 +1889,12 @@
       local.get $t3
       call $rt:release_ref
     end
-    local.get $t14
     local.get $t2
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t14
-    local.get $t1
+    local.get $t13
+    local.get $alignment
     i32.add
     local.get $text.0'1
     local.get $t4
@@ -1919,13 +1906,13 @@
       local.get $text.0'1
       call $rt:release_ref
     end
-    local.get $t14
-    local.get $t7
+    local.get $t13
+    local.get $t1
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t14
-    local.get $t8
+    local.get $t13
+    local.get $t7
     i32.add
     local.get $text.0'2
     local.get $t5
@@ -1937,13 +1924,13 @@
       local.get $text.0'2
       call $rt:release_ref
     end
-    local.get $t14
-    local.get $t9
+    local.get $t13
+    local.get $t8
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t14
-    local.get $t10
+    local.get $t13
+    local.get $t9
     i32.add
     local.get $text.0'3
     local.get $t6
@@ -1955,13 +1942,14 @@
       local.get $text.0'3
       call $rt:release_ref
     end
-    local.get $t14
-    local.get $value
+    local.get $t13
+    local.get $t10
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t14
-    local.get $t11
+    local.set $alignment
+    local.get $t13
+    local.get $value
     i32.add
     local.get $alignment
     local.get $block
@@ -1977,18 +1965,18 @@
     i32.const 32
     i32.add
     call $"release_value[List[i64]]"
-    local.get $t13
     local.get $t12
+    local.get $t11
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
     ;; 35 |     xs := listed([1, 2, 3])
-    local.get $t13
+    local.get $t12
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t13
-      call $rt:release_known
+      local.get $t12
+      call $rt:release_ref
     end
     local.get $t0
     i32.const 360

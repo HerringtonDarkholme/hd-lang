@@ -9,14 +9,14 @@
   (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "replace_text" (func $replace_text (param i32 i32 i32 i32 i32 i32 i32 i32) (result i32 i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
-  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl string.find" (func $"impl string.find" (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "impl string.len" (func $"impl string.len" (param i32 i32) (result i32)))
   (import "fixture" "impl[T] T?.unwrap_or[usize]" (func $"impl[T] T?.unwrap_or[usize]" (param i32 i32 i32) (result i32)))
   (import "fixture" "impl string.slice" (func $"impl string.slice" (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "impl string.contains" (func $"impl string.contains" (param i32 i32 i32 i32) (result i32)))
+  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:bytes_mismatch" (func $rt:bytes_mismatch (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
@@ -37,7 +37,7 @@
     local.get $path.1
     return_call $std/path_posix_internal/normalize
   )
-  (func $std/path_windows_internal/normalize (param $t1 i32) (param $t2 i32) (result i32 i32) (local $t0 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32)
+  (func $std/path_windows_internal/normalize (param $t1 i32) (param $t2 i32) (result i32 i32) (local $t0 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -232,20 +232,13 @@
       local.get $t2
       local.get $t9
       i32.add
-      local.tee $t4
-      i32.eqz
-      if (result i32)
-        i32.const 16 ;; &""
-      else
-        local.get $t4
-        call $rt:str
-      end
-      local.tee $t10
-      local.tee $t11
+      local.set $t4
       local.get $t8
       local.get $t2
-      call $rt:memory_copy/0/0
-      local.get $t11
+      local.get $t4
+      i32.const 0
+      call $text_after
+      local.tee $t10
       local.get $t2
       i32.add
       local.get $t1
@@ -283,20 +276,13 @@
       local.get $t4
       local.get $t3
       i32.add
-      local.tee $t1
-      i32.eqz
-      if (result i32)
-        i32.const 16 ;; &""
-      else
-        local.get $t1
-        call $rt:str
-      end
-      local.tee $t2
-      local.tee $t9
+      local.set $t1
       local.get $t10
       local.get $t4
-      call $rt:memory_copy/0/0
-      local.get $t9
+      local.get $t1
+      i32.const 0
+      call $text_after
+      local.tee $t2
       local.get $t4
       i32.add
       local.get $t7
@@ -314,7 +300,7 @@
       i32.ge_u
       if
         local.get $t10
-        call $rt:release_known
+        call $rt:release_ref
       end
       local.get $t6
       i32.eqz
@@ -379,7 +365,7 @@
           i32.ge_u
           if
             local.get $t2
-            call $rt:release_known
+            call $rt:release_ref
           end
           local.set $t2
           br 2
@@ -430,7 +416,7 @@
             i32.ge_u
             if
               local.get $t2
-              call $rt:release_known
+              call $rt:release_ref
             end
             local.get $t3
             local.set $t2
@@ -1081,14 +1067,14 @@
   (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "replace_text" (func $replace_text (param i32 i32 i32 i32 i32 i32 i32 i32) (result i32 i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
-  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl string.find" (func $"impl string.find" (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "impl string.len" (func $"impl string.len" (param i32 i32) (result i32)))
   (import "fixture" "impl[T] T?.unwrap_or[usize]" (func $"impl[T] T?.unwrap_or[usize]" (param i32 i32 i32) (result i32)))
   (import "fixture" "impl string.slice" (func $"impl string.slice" (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "impl string.contains" (func $"impl string.contains" (param i32 i32 i32 i32) (result i32)))
+  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:bytes_mismatch" (func $rt:bytes_mismatch (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
@@ -1109,7 +1095,7 @@
     local.get $path.1
     return_call $std/path_posix_internal/normalize
   )
-  (func $std/path_windows_internal/normalize (param $t1 i32) (param $t2 i32) (result i32 i32) (local $t0 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32)
+  (func $std/path_windows_internal/normalize (param $t1 i32) (param $t2 i32) (result i32 i32) (local $t0 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -1304,20 +1290,13 @@
       local.get $t2
       local.get $t9
       i32.add
-      local.tee $t4
-      i32.eqz
-      if (result i32)
-        i32.const 16 ;; &""
-      else
-        local.get $t4
-        call $rt:str
-      end
-      local.tee $t10
-      local.tee $t11
+      local.set $t4
       local.get $t8
       local.get $t2
-      call $rt:memory_copy/0/0
-      local.get $t11
+      local.get $t4
+      i32.const 0
+      call $text_after
+      local.tee $t10
       local.get $t2
       i32.add
       local.get $t1
@@ -1355,20 +1334,13 @@
       local.get $t4
       local.get $t3
       i32.add
-      local.tee $t1
-      i32.eqz
-      if (result i32)
-        i32.const 16 ;; &""
-      else
-        local.get $t1
-        call $rt:str
-      end
-      local.tee $t2
-      local.tee $t9
+      local.set $t1
       local.get $t10
       local.get $t4
-      call $rt:memory_copy/0/0
-      local.get $t9
+      local.get $t1
+      i32.const 0
+      call $text_after
+      local.tee $t2
       local.get $t4
       i32.add
       local.get $t7
@@ -1386,7 +1358,7 @@
       i32.ge_u
       if
         local.get $t10
-        call $rt:release_known
+        call $rt:release_ref
       end
       local.get $t6
       i32.eqz
@@ -1451,7 +1423,7 @@
           i32.ge_u
           if
             local.get $t2
-            call $rt:release_known
+            call $rt:release_ref
           end
           local.set $t2
           br 2
@@ -1502,7 +1474,7 @@
             i32.ge_u
             if
               local.get $t2
-              call $rt:release_known
+              call $rt:release_ref
             end
             local.get $t3
             local.set $t2

@@ -36,6 +36,8 @@ std/rt.alloc/full#0
 std/result/impl[T, E] Result[T, E].is_err#0 [(), ConsoleError]
 std/rt.alloc/move_table#0
 std/rt.alloc/returned#0
+std/console/line_of#0
+std/text/impl string.len#0
 std/rt.bytes/signed_width#0
 std/rt.entry/host_provider#0 [std.time.Clock]
 std/rt.alloc/unlink#0
@@ -54,7 +56,6 @@ std/rt.alloc/free#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/rt.cycle/length#0
-std/text/impl StringBuilder.text_width#0
 std/text/impl StringBuilder.value_new#0
 std/text/impl StringBuilder.room_text#0
 std/rt.cycle/set_item#0
@@ -92,9 +93,8 @@ rt:drive
 rt:hd:Console/write_sync
 rt:hd:Clock/sleep.drive
 rt:release_ref
-rt:panic#0
 rt:panic_str
-rt:panic#1
+rt:panic#0
 rt:frame_ensure#0
 rt:cancel_child
 rt:frame#0
@@ -102,15 +102,16 @@ rt:poll_check
 rt:cancel_enter
 rt:cancel_check
 rt:cancel_leave
+rt:panic#1
 rt:panic#2
 rt:panic_with
 rt:release_known
 rt:frame_ensure#1
 rt:new/class-1
 rt:frame#1
+rt:str
 rt:frame_ensure#2
 rt:frame#2
-rt:str
 rt:entry_init
 rt:collect_poll
 rt:wake_mark

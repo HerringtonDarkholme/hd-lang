@@ -3,6 +3,7 @@
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
@@ -51,37 +52,31 @@
     end
     local.get $name.1
   )
-  (func $joined (param $left.0 i32) (param $left.1 i32) (param $right.0 i32) (param $right.1 i32) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $joined (param $left.0 i32) (param $left.1 i32) (param $right.0 i32) (param $right.1 i32) (result i32) (local $t0 i32)
     ;; 10 |     text := "$left$right"
+    local.get $left.0
     local.get $left.1
     local.get $right.1
     i32.add
-    local.tee $t0
-    i32.const 16
-    local.set $t1
-    if
-      local.get $t0
-      call $rt:str
-      local.set $t1
-    end
-    local.get $t1
-    local.get $left.0
+    local.set $left.0
     local.get $left.1
-    call $rt:memory_copy/0/0
-    local.get $t1
+    local.get $left.0
+    i32.const 0
+    call $text_after
+    local.tee $t0
     local.get $left.1
     i32.add
     local.get $right.0
     local.get $right.1
     call $rt:memory_copy/0/0
-    local.get $t1
+    local.get $t0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t1
-      call $rt:release_known
+      local.get $t0
+      call $rt:release_ref
     end
-    local.get $t0
+    local.get $left.0
   )
   (func $fresh (param $name.0 i32) (param $name.1 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 6 |     text := "hello " + name

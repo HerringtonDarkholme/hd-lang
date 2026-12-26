@@ -129,7 +129,7 @@
         local.get $value
         return
       end
-      i32.const 327 ;; &"value"
+      i32.const 357 ;; &"value"
       i32.const 5
       i32.const 0
       call_indirect $table0 (param i32 i32)
@@ -198,7 +198,7 @@
     ;; 43 |     match value:
       end
     ;; 45 |         .None => panic("value")
-      i32.const 327 ;; &"value"
+      i32.const 357 ;; &"value"
       i32.const 5
       i32.const 0
       call_indirect $table0 (param i32 i32)
@@ -482,7 +482,7 @@
             local.set $t5
             br 1
           end
-          i32.const 332 ;; &"map found a deleted entry"
+          i32.const 362 ;; &"map found a deleted entry"
           i32.const 25
           i32.const 0
           call_indirect $table0 (param i32 i32)
@@ -523,7 +523,7 @@
         local.get $value
         return
       end
-      i32.const 327 ;; &"value"
+      i32.const 357 ;; &"value"
       i32.const 5
       i32.const 0
       call_indirect $table0 (param i32 i32)

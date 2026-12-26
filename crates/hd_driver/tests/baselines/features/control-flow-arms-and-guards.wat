@@ -69,7 +69,7 @@
     ;; 12 |     match t:
       return
     end
-    i32.const 235 ;; &"short"
+    i32.const 265 ;; &"short"
     i32.const 5
   )
   (func $whole (param $o.0 i32) (param $o.1 i32) (result i32)

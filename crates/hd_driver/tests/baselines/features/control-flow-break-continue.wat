@@ -2,16 +2,14 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
-  (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
-  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
+  (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "release_value[std.collections.list.ListIntoIter[string]]" (func $"release_value[std.collections.list.ListIntoIter[string]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $until_long (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $n i32) (local $t0 i32) (local $t.0 i32) (local $t1 i32)
+  (func $until_long (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $n i32) (local $t0 i32) (local $t.0 i32)
     ;; 8 |     let n: usize = 0
     global.get $stack
     global.get $stack_limit
@@ -78,16 +76,15 @@
     ;; 10 |         t := x + "!"
         i32.const 1
         i32.add
-        local.tee $xs.len
-        call $rt:str
-        local.tee $t.0
-        local.tee $t1
+        local.set $xs.len
     ;; 9 |     for x in xs:
         local.get $xs.buffer.capacity
     ;; 10 |         t := x + "!"
         local.get $xs.buffer.ptr
-        call $rt:memory_copy/0/0
-        local.get $t1
+        local.get $xs.len
+        i32.const 0
+        call $text_after
+        local.tee $t.0
         local.get $xs.buffer.ptr
         i32.add
         i32.const 33
@@ -103,7 +100,7 @@
           i32.ge_u
           if
             local.get $t.0
-            call $rt:release_known
+            call $rt:release_ref
           end
           local.get $xs.buffer.capacity
           global.get $heap_floor
@@ -126,7 +123,7 @@
           i32.ge_u
           if
             local.get $t.0
-            call $rt:release_known
+            call $rt:release_ref
           end
           local.get $xs.buffer.capacity
           global.get $heap_floor
@@ -146,7 +143,7 @@
         i32.ge_u
         if
           local.get $t.0
-          call $rt:release_known
+          call $rt:release_ref
         end
         i32.add
         local.set $n

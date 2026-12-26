@@ -131,7 +131,7 @@
           if
             i32.const 16 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 424 ;; &"collection capacity does not fit the address space"
+            i32.const 376 ;; &"collection capacity does not fit the address space"
             i32.const 50
             i32.const 0
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -224,7 +224,7 @@
           i32.load $heap
           local.get $front
           i32.load $heap offset=4
-          i32.const 474 ;; &"!"
+          i32.const 426 ;; &"!"
           i32.const 1
           call $rt:str_append
           local.set $t1
@@ -454,7 +454,7 @@
           if
             i32.const 16 ;; &"heap-exhausted"
             i32.const 14
-            i32.const 424 ;; &"collection capacity does not fit the address space"
+            i32.const 376 ;; &"collection capacity does not fit the address space"
             i32.const 50
             i32.const 0
             call_indirect $table0 (param i32 i32 i32 i32)

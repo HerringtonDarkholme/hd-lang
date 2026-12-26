@@ -14,7 +14,7 @@
   )
   (func $"impl Joiner.join.sep" (param $self i32) (result i32 i32)
     ;; 11 |     fn join(&self, sep: string = ", ") -> usize:
-    i32.const 311 ;; &", "
+    i32.const 341 ;; &", "
     i32.const 2
   )
   (func $joined (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32) (local $t0 i32)
@@ -67,7 +67,7 @@
     i32.const 8
     i32.add
     drop
-    i32.const 311 ;; &", "
+    i32.const 341 ;; &", "
     i32.const 2
     local.set $t1
     local.set $t2

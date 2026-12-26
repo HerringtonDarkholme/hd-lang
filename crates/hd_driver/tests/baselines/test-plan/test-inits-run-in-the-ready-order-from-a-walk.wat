@@ -11,8 +11,9 @@
   (import "fixture" "impl StringBuilder.text_width" (func $"impl StringBuilder.text_width" (param i32 i32) (result i32)))
   (import "fixture" "app/c/c" (func $app/c/c (result i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "impl StringBuilder.value_new" (func $"impl StringBuilder.value_new" (param i32) (result i32 i32)))
+  (import "fixture" "impl StringBuilder.value_after" (func $"impl StringBuilder.value_after" (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "impl StringBuilder.value_at" (func $"impl StringBuilder.value_at" (param i32 i32) (result i32)))
+  (import "fixture" "impl StringBuilder.room_first" (func $"impl StringBuilder.room_first" (param i32 i32 i32 i32)))
   (import "fixture" "impl StringBuilder.room_text" (func $"impl StringBuilder.room_text" (param i32 i32 i32 i32)))
   (import "fixture" "assert_equal[string]" (func $"assert_equal[string]" (param i32 i32 i32 i32 i32 i32)))
   (import "fixture" "rt:test_init" (func $rt:test_init (param i32)))
@@ -21,7 +22,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (func $init.init
     ;; 14 | record("main")
-    i32.const 1002 ;; &"main"
+    i32.const 1015 ;; &"main"
     i32.const 4
     call $app/log/record
   )
@@ -70,7 +71,7 @@
       local.get $t7
       local.set $t4
       local.get $t4
-      i32.const 1006 ;; &"a"
+      i32.const 1019 ;; &"a"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
@@ -78,7 +79,7 @@
       local.get $t7
       local.set $t4
       local.get $t4
-      i32.const 1008 ;; &"b"
+      i32.const 1021 ;; &"b"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
@@ -86,7 +87,7 @@
       local.get $t7
       local.set $t4
       local.get $t4
-      i32.const 1007 ;; &"c"
+      i32.const 1020 ;; &"c"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
@@ -94,7 +95,7 @@
       local.get $t7
       local.set $t4
       local.get $t4
-      i32.const 1002 ;; &"main"
+      i32.const 1015 ;; &"main"
       i32.const 4
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
@@ -114,7 +115,7 @@
       local.get $t4
       local.get $t5
       local.get $t6
-      i32.const 1009 ;; &"identity order among ready cycles"
+      i32.const 1022 ;; &"identity order among ready cycles"
       i32.const 33
       call $"assert_equal[List[string]]"
     ;; 19 |         assert_equal("${b()}${c()}", "bca", reason="every module is in use")
@@ -139,8 +140,8 @@
       i32.const 0
       local.get $t3
       i32.add
-      local.set $t3
-      local.get $t3
+      local.set $t7
+      local.get $t7
       i64.extend_i32_u
       local.set $t8
       local.get $t6
@@ -160,31 +161,36 @@
       local.get $t8
       i32.wrap_i64
       local.set $t6
-      local.get $t6
-      call $"impl StringBuilder.value_new"
-      local.set $t6
-      local.set $t7
-      local.get $t7
+      local.get $t2
       call $retain
-      local.get $t7
       local.get $t6
+      local.get $t2
+      local.get $t1
+      local.get $t3
+      call $"impl StringBuilder.value_after"
+      local.set $t3
+      local.set $t6
+      local.get $t6
+      call $retain
+      local.get $t6
+      local.get $t3
       call $"impl StringBuilder.value_at"
       local.set $t10
       local.get $t10
       i32.const 0
       local.get $t2
       local.get $t1
-      call $"impl StringBuilder.room_text"
+      call $"impl StringBuilder.room_first"
       local.get $t10
-      local.get $t3
+      local.get $t7
       local.get $t5
       local.get $t4
       call $"impl StringBuilder.room_text"
-      local.get $t7
       local.get $t6
-      i32.const 1042 ;; &"bca"
+      local.get $t3
+      i32.const 1055 ;; &"bca"
       i32.const 3
-      i32.const 1045 ;; &"every module is in use"
+      i32.const 1058 ;; &"every module is in use"
       i32.const 22
       call $"assert_equal[string]"
     ;; 18 |         assert_equal(recorded(), ["a", "b", "c", "main"], reason="identity order among ready cycles")
@@ -227,13 +233,13 @@
         i32.add
         i32.load $heap
         local.set $t3
-        i32.const 280
+        i32.const 292
         local.get $t3
         i32.add
         i32.load8_u $heap
         i32.eqz
         if
-          i32.const 280
+          i32.const 292
           local.get $t3
           i32.add
           i32.const 1
@@ -246,7 +252,7 @@
         br 0
       end
     end
-    i32.const 17
+    i32.const 18
     local.set $t3
     block
       loop
@@ -257,7 +263,7 @@
         i32.const 1
         i32.sub
         local.set $t3
-        i32.const 280
+        i32.const 292
         local.get $t3
         i32.add
         i32.load8_u $heap
@@ -265,7 +271,7 @@
         i32.eq
         if
           local.get $t3
-          i32.const 6
+          i32.const 7
           i32.add
           local.set $t0
           i32.const 36
@@ -299,13 +305,13 @@
               i32.add
               i32.load $heap
               local.set $t0
-              i32.const 280
+              i32.const 292
               local.get $t0
               i32.add
               i32.load8_u $heap
               i32.eqz
               if
-                i32.const 280
+                i32.const 292
                 local.get $t0
                 i32.add
                 i32.const 1
@@ -322,7 +328,7 @@
         br 0
       end
     end
-    i32.const 17
+    i32.const 18
     local.set $t2
     block
       loop
@@ -330,14 +336,14 @@
         local.get $t2
         i32.ge_u
         br_if 1
-        i32.const 280
+        i32.const 292
         local.get $t3
         i32.add
         i32.load8_u $heap
         i32.const 1
         i32.eq
         if
-          i32.const 280
+          i32.const 292
           local.get $t3
           i32.add
           i32.const 2

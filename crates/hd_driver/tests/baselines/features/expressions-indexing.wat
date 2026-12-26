@@ -220,7 +220,7 @@
     if
       i32.const 122 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 467 ;; &"list index out of bounds"
+      i32.const 497 ;; &"list index out of bounds"
       i32.const 24
       i32.const 1
       call_indirect $table0 (param i32 i32 i32 i32)

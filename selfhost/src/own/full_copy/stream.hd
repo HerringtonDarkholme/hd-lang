@@ -425,7 +425,12 @@ impl Stream:
         if writes.is_empty() || self.uses[base].len() != writes.len():
             return .None
         sizes := b.call_args(allocation)
-        if sizes.len() != 1 || number(b, b.call_args(writes[0])[1]) != .Some(0):
+        # The size, and for a result that starts with a string, that one and its
+        # width (`StringBuilder.value_after`).
+        if (
+            (sizes.len() != 1 && sizes.len() != 3)
+            || number(b, b.call_args(writes[0])[1]) != .Some(0)
+        ):
             return .None
         let mut widths: List[u32] = List::with_capacity(writes.len())
         for at in 0..writes.len():
@@ -632,6 +637,14 @@ pub fn stream(
     _ := out.apply(b, topo)?
     .Ok(true)
 
+# The empty string as a value of `b`.
+fn empty_text(b: &mut Body) -> u32:
+    at := b.strings.position(fn(s): s.is_empty()).unwrap_or(b.strings.len())
+    if at == b.strings.len():
+        b.strings.push("")
+    b.consts.push((u32(STRING), u64(at)))
+    word(b.consts.len() - 1) | CONST_BIT
+
 fn rewrite(
     b: &mut Body,
     s: &Stream,
@@ -692,7 +705,11 @@ fn rewrite(
                     },
                 )
             )
-        value := insert_call(b, out, topo, anchor, plan.allocation, &[total], s.n)
+        let mut sizes = [total]
+        if b.call_args(plan.allocation).len() == 3:
+            # A dynamic text appends alone, so this group starts with none.
+            sizes.extend([empty_text(b), zero])
+        value := insert_call(b, out, topo, anchor, plan.allocation, &sizes, s.n)
         address := insert_call(b, out, topo, anchor, plan.address, &[value], s.n)
         for k in start..at:
             w := plan.writes[k]
@@ -731,8 +748,9 @@ impl Sample:
             .unwrap()
 
 # `123:123<text>.` appended to a destination, where a custom writer makes the
-# text in its own builder.
-fn sample(observe: bool, wrong_receiver: bool, conditional: bool) -> Sample:
+# text in its own builder. `<text>.` alone is a string that starts with the
+# text's, so its allocation takes that one.
+fn sample(observe: bool, wrong_receiver: bool, conditional: bool, starts: bool = false) -> Sample:
     us := u32(USIZE)
     let mut b = builder(99, 0)
     root := b.open_block()
@@ -762,16 +780,21 @@ fn sample(observe: bool, wrong_receiver: bool, conditional: bool) -> Sample:
     if conditional:
         branch = .Some(b.open_block())
     length := helper(&mut b, TEXT_WIDTH, &[text], USIZE)
+    widths := if starts: [length, one] else: [width, one, width, length, one]
     let mut offsets = [zero]
-    for w in [width, one, width, length, one]:
-        offsets.push(b.prim(P_ADD, &[offsets[offsets.len() - 1], w], us, 0))
-    allocation := helper(&mut b, ALLOCATE, &[offsets[5]], STRING)
+    for w in &widths:
+        offsets.push(b.prim(P_ADD, &[offsets[offsets.len() - 1], *w], us, 0))
+    end_at := offsets.len() - 1
+    total := offsets[end_at]
+    sizes := if starts: [total, text, length] else: [total]
+    allocation := helper(&mut b, ALLOCATE, &sizes, STRING)
     address := helper(&mut b, ADDRESS, &[allocation], USIZE)
-    _ := helper(&mut b, SCALAR, &[address, zero, value, width], u8(VOID))
-    _ := helper(&mut b, TEXT, &[address, offsets[1], separator], u8(VOID))
-    _ := helper(&mut b, SCALAR, &[address, offsets[2], value, width], u8(VOID))
-    _ := helper(&mut b, TEXT, &[address, offsets[3], text], u8(VOID))
-    _ := helper(&mut b, TEXT, &[address, offsets[4], suffix], u8(VOID))
+    if !starts:
+        _ := helper(&mut b, SCALAR, &[address, zero, value, width], u8(VOID))
+        _ := helper(&mut b, TEXT, &[address, offsets[1], separator], u8(VOID))
+        _ := helper(&mut b, SCALAR, &[address, offsets[2], value, width], u8(VOID))
+    _ := helper(&mut b, TEXT, &[address, offsets[end_at - 2], text], u8(VOID))
+    _ := helper(&mut b, TEXT, &[address, offsets[end_at - 1], suffix], u8(VOID))
     consumer := helper(&mut b, OTHER, &[receiver, allocation], u8(VOID))
     match branch:
         .Some(mark) =>
@@ -824,6 +847,15 @@ tests:
         assert_equal((allocated, scalars, appends.len()), (1, 2, 2))
         assert(topo.pos[appends[0]] < topo.pos[writer])
         assert(topo.pos[writer] < topo.pos[appends[1]])
+
+    it("a string that starts with the writer's text needs no buffer of its own"):
+        let mut s = sample(false, false, false, true)
+        assert(s.run())
+        b := &s.body
+        defs := [for i in 0..b.len() if called(b, i) != NONE => called(b, i)]
+        # The writer fills the destination, and the literal is appended to it.
+        assert(!defs.contains(&u32(ALLOCATE)) && !defs.contains(&u32(FINISH)))
+        assert_equal([for d in &defs if *d == u32(OTHER) => 1].len(), 1)
 
     it("keeps an observed builder, another receiver or a conditional consumer"):
         for (observe, wrong, conditional) in [

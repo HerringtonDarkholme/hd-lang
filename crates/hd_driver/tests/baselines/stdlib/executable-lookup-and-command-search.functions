@@ -168,6 +168,7 @@ std/rt.alloc/move_table#0
 std/collections.list/impl[T] List[T].reserve_for#0 [(string, string?)]
 std/num/impl[N < Integer] N.checked_mul#0 [usize]
 std/rt.alloc/returned#0
+std/console/line_of#0
 std/text/impl StringBuilder.room_unsigned#0
 std/cli/args#0
 std/process/ProcessError.structure handle 2#1
@@ -228,6 +229,7 @@ std/process/impl Child.wait#0
 std/process/impl Child.wait#0.poll
 std/process/impl Child.wait#0.cancel
 std/process/impl Child.wait#0.drop
+std/rt.alloc/retain#0
 std/meta/Walker.data_member#0 [std.format.DebugFields[std.process.ProcessOutput], std.process.ProcessOutput, &(), string]
 std/process/ProcessOutput.signal#0
 std/core/impl[T < Clone] Clone for T?.clone#0 [std.path.Path]
@@ -242,6 +244,7 @@ std/format/impl[T < Debug] Debug for &T.debug#0 [i32]
 std/rt.cycle/sweep#0
 std/format/dbg_nested#0 [&i32?]
 std/rt.loan/grow#0
+std/text/impl StringBuilder.room_first#0
 std/meta/Structure.structure tuple.structure members 0#0 [std.process.Command]
 std/process/ProcessError.structure handle 3 0#1
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_with_capacity#0 [(string, string?)]
@@ -416,6 +419,7 @@ std/text/impl StringBuilder.signed_width#0
 std/meta/Structure.structure tuple.structure handle 0 7#1 [std.process.Command, std.process.Stdio?]
 std/meta/Walker.data_member#0 [std.format.DebugShape[std.process.ProcessOutput], std.process.ProcessOutput, &(), i32]
 std/rt.cycle/mark#0
+std/rt.tail/text_after#0
 std/rt.bytes/signed_magnitude#0
 std/rt.bytes/string_from_buffer#0
 std/option/impl[T] T?.unwrap_or#0 [string]
@@ -454,6 +458,7 @@ std/meta/Structure.structure tuple.structure handle 0 8#1 [std.process.Command, 
 std/process/ProcessError.structure handle 5 0#0
 std/result/expect_failed#0
 std/rt.alloc/set#0
+std/text/impl StringBuilder.value_after#0
 std/format/impl DebugTuple.finish#0
 std/rt.checked/evict#0
 std/core/impl[T < Clone] Clone for T?.clone#0 [List[u8]]
@@ -560,7 +565,6 @@ rt:poll_check
 rt:cancel_enter
 rt:cancel_check
 rt:cancel_leave
-rt:panic#1
 rt:panic_str
 rt:retain_known
 rt:frame_ensure#1
@@ -568,6 +572,7 @@ rt:frame#1
 rt:str
 rt:panic_with
 rt:new
+rt:panic#1
 rt:panic#2
 rt:panic#3
 rt:panic#4
@@ -823,7 +828,6 @@ std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [*std.meta.Inspectable]
 std/format/impl DebugStruct.field#0 [&string]
 std/rt.alloc/alloc#0
 std/process/derive Debug for ProcessError.debug#0
-std/rt.checked/notify#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [*std.meta.KeyRecord[std.process.Command]]
 std/format/impl Debug for i32.debug#0
 std/collections.list/impl[T] List[T].reserve_for#0 [*std.meta.KeyRecord[std.process.Command]]
@@ -867,6 +871,7 @@ std/text/impl Iterator[string] for Split.next#0
 std/meta/impl[HdS] MembersRecord[HdS].find_position#0 [std.process.Command]
 std/rt.loan/loan_shared#0
 std/rt.cycle/mark#0
+std/rt.tail/text_after#0
 std/format/impl DebugWriter.named_item#0
 std/core/impl[T < Eq, E < Eq] Eq for Result[T, E].eq#0 [std.process.ProcessOutput, std.process.ProcessError]
 std/collections.list/impl[T < Clone] List[T] #2.cloned#0 [(string, string?)]

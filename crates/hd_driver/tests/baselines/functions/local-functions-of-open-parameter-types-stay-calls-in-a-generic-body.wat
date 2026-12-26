@@ -4,8 +4,9 @@
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
+  (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
   (import "fixture" "rt:frame" (func $rt:frame (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
@@ -386,19 +387,13 @@
       call $rt:release_known
     end
     ;; 56 |     println("${held("a")} ${literal("b")}")
+    i32.const 637 ;; &"a"
+    i32.const 1
     i32.const 3
-    i32.const 16
-    local.set $at'1
-    if
-      i32.const 3
-      call $rt:str
-      local.set $at'1
-    end
-    local.get $at'1
+    i32.const 0
+    call $text_after
+    local.tee $at'1
     local.tee $at'2
-    i32.const 97
-    i32.store8 $heap
-    local.get $at'2
     i32.const 1
     i32.add
     i32.const 32
@@ -419,7 +414,7 @@
     i32.ge_u
     if
       local.get $at'1
-      call $rt:release_known
+      call $rt:release_ref
     end
   )
   (func $main.poll (param $t0 i32) (result i32) (local $t2 i32) (local $t1 i32)
@@ -552,7 +547,7 @@
     local.get $t1
     i32.store $heap offset=8
     ;; 23 |     read(&x)
-    i32.const 564 ;; &vtable[borrowed#1]
+    i32.const 596 ;; &vtable[borrowed#1]
     local.get $t0
     i32.const 8
     i32.add

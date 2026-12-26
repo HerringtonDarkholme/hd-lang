@@ -2,7 +2,7 @@
 (module
   (import "fixture" "impl[T] Iterable[T] for List[T].into_iter[(string, (string, (string, string)))]" (func $"impl[T] Iterable[T] for List[T].into_iter[(string, (string, (string, string)))]" (param i32 i32 i32) (result i32 i32 i32 i32)))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[(string, (string, (string, string)))]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[(string, (string, (string, string)))]" (param i32) (result i32 i32 i32 i32 i32 i32 i32 i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "impl[T] List[T].len[string]" (func $"impl[T] List[T].len[string]" (param i32) (result i32)))
   (import "fixture" "impl[T] Buffer[T].capacity[string]" (func $"impl[T] Buffer[T].capacity[string]" (param i32) (result i32)))
@@ -105,22 +105,13 @@
               local.get $xs.buffer.capacity
               i32.add
               local.set $value.1
-              local.get $value.1
-              i32.eqz
-              if (result i32)
-                i32.const 16
-              else
-                local.get $value.1
-                call $rt:str
-              end
-              local.set $value.0
-              local.get $value.0
-              local.set $self
-              local.get $self
               local.get $a0.0
               local.get $a0.1
-              call $rt:memory_copy/0/0
-              local.get $self
+              local.get $value.1
+              i32.const 0
+              call $text_after
+              local.set $value.0
+              local.get $value.0
               local.get $a0.1
               i32.add
               local.set $self

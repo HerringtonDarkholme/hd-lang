@@ -18,7 +18,7 @@
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:free_frame" (func $rt:free_frame (param i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
-  (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
+  (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:frame'3" (func $rt:frame'3 (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -933,7 +933,7 @@
     end
     local.get $t0
   )
-  (func $slow'2 (param $frame i32) (param $s.0 i32) (param $s.1 i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32) (local $t3 i32) (local $t5 i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $slow'2 (param $frame i32) (param $s.0 i32) (param $s.1 i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 10 |     a := s + "-a"
     global.get $stack
     global.get $stack_limit
@@ -1005,7 +1005,7 @@
             local.get $t1
             i32.load $heap offset=4
             local.set $s.0
-            local.set $s.1
+            local.tee $s.1
             local.get $t1
             i32.const 0
             i32.store $heap
@@ -1015,14 +1015,12 @@
             local.get $s.0
             i32.const 2
             i32.add
-            local.tee $provider0
-            call $rt:str
-            local.tee $provider0.vtable
-            local.tee $t4
-            local.get $s.1
+            local.set $provider0
             local.get $s.0
-            call $rt:memory_copy/0/0
-            local.get $t4
+            local.get $provider0
+            i32.const 0
+            call $text_after
+            local.tee $provider0.vtable
             local.get $s.0
             i32.add
             i32.const 24877
@@ -1162,7 +1160,7 @@
             i32.const 0
             local.set $s.0
             i32.const 1
-            local.set $t5
+            local.set $t4
             br 1
           end
     ;; 13 |     b.len()
@@ -1196,7 +1194,7 @@
           i32.or
           i32.store $heap offset=12
         end
-        local.get $t5
+        local.get $t4
         if (result i32)
           local.get $frame
           local.get $frame
