@@ -72,7 +72,7 @@ use pkg.tir.tag.{
     REF_DYN,
     STORE,
 }
-use pkg.tir.topo.{topology, view}
+use pkg.tir.topo.{subs, view}
 use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_LIST, U8}
 use pkg.types.wire.{Reader, TableWriter, Writer, read_tables, table_writer, writer}
@@ -233,11 +233,11 @@ impl Effects:
             .None => self.build.body(def)?
         b := &code.body
         at := self.reading(def, args)
-        subs := topology(b).sub
+        within := subs(b)
         let runs = false
         for i in 0..b.len():
             tag := b.tags[i]
-            if subs[i] != 0 || !runs_code(tag):
+            if within[i] != 0 || !runs_code(tag):
                 continue
             gone := if tag == CALL:
                 self.discards(&at, b, i)

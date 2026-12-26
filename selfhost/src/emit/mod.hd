@@ -2,6 +2,7 @@ pub use self.{
     adapter,
     arith,
     asking,
+    clean,
     closure,
     code,
     codec,

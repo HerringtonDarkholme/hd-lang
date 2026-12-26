@@ -24,6 +24,7 @@ use std.mem.replace
 use pkg.emit.codec.{Coded, In, Out, new_in, new_out, read}
 use pkg.emit.sym.DataAddr
 use pkg.emit.unit.{Func, Ins, LOCAL, Static, next_code}
+use pkg.wasm_opt.alone
 use pkg.wasm_opt.bases
 use pkg.wasm_opt.blocks
 use pkg.wasm_opt.bounds
@@ -123,12 +124,9 @@ impl Part:
         let mut values: List[Values] = []
         for item in &mut self.items:
             f := &mut item.f
-            _ := literals(f, env, self.shared.double)
-            self.check.after(&"constants", f, env)
-            # The first sweep brings more literals to their reads.
-            double := self.shared.double
-            locals.sweeps(f, env, fn(f): literals(f, env, double))
-            self.check.after(&"locals", f, env)
+            if !f.cleaned:
+                alone.run(f, env, self.shared.double)
+                self.check.after(&"constants and locals", f, env)
             values.push(static_values.values(f, env, false))
         values
 
@@ -235,11 +233,6 @@ impl Part:
             let mut f = item.f
             out.push(ends.run(item.at, &mut f, &mut self.check))
         (out, self.check.failed)
-
-# Folds the constants of `f`, and drops the blocks that no branch names.
-fn literals(f: &mut Func, env: &Env, double: bool) -> bool:
-    folds := constant.run(f, &[], double)
-    blocks.run(f, env) || folds
 
 # What `f` names, each once.
 fn named(f: &Func) -> Edges:
@@ -727,6 +720,7 @@ fn clean(f: &mut Func, env: &Env) -> void:
     _ := blocks.run(f, env)
 
 tests:
+    use pkg.wasm_opt.alone.literals
     use pkg.wasm_opt.case.{case, text}
     use pkg.wasm_opt.ends.Calls
     use pkg.wasm_opt.tail.Results
@@ -754,6 +748,28 @@ tests:
             made := text(&item.f)
             assert(!literals(&mut item.f, &env, true) && !blocks.run(&mut item.f, &env))
             assert_equal(text(&item.f), made)
+
+    # The passes that read one function alone are half of what a link runs, and
+    # a unit's function had them where it was emitted.
+    it("the first step runs its passes on no function that had them"):
+        body := "Block; i32 2; i32 3; I32Add; call 0; End"
+        items := [for cleaned in [true, false] => Item {
+            at: 0,
+            plain: false,
+            init: false,
+            f: Func { ...case(1, 1, body), cleaned },
+        }]
+        let mut part = Part {
+            shared: Shared { env: Env { arity: [.Some((1, 0))] } },
+            items,
+            source: new_in([], []),
+            check: Check {},
+        }
+        assert_equal(part.constants().len(), 2)
+        assert_equal(
+            [for item in &part.items => text(&item.f)],
+            [text(&case(1, 1, body)), "i32 5; call 0"],
+        )
 
     # A build that reads no body after its passes would else pay for each one
     # twice more: from the worker, and through the link's own steps.

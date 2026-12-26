@@ -19,6 +19,7 @@ use pkg.emit.boundary.{Census, census}
 use pkg.emit.cell
 use pkg.emit.cell.Slots
 use pkg.emit.chain.{Chains, chain, find_runs}
+use pkg.emit.clean
 use pkg.emit.code.{Code, I32, I64, new_code}
 use pkg.emit.guard.Guards
 use pkg.emit.kernel
@@ -66,6 +67,7 @@ use pkg.emit.request.{
     Adapts,
     CHECKED,
     COINDUCTIVE,
+    DOUBLE_ADD,
     CallKind,
     GIVES,
     HELD,
@@ -92,6 +94,7 @@ use pkg.emit.taken.Signature
 use pkg.emit.unit.{Site, Unit}
 use pkg.hash.xxh3.Hash128
 use pkg.mono.naming.{refused_lanes, shown_type}
+use pkg.opt.builds.optimizes
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
@@ -614,15 +617,18 @@ impl Em:
     ## The unit of `inst`, which gives `adapts` when it is an adapter.
     pub fn instance(&mut self, inst: Inst, adapts: Adapts?) -> Result[Unit, string]:
         # The link writes an init's constants out of its code first.
-        shares := self.link.options & OPTIMIZED == 0 && inst.flags & INIT == 0
+        init := inst.flags & INIT != 0
+        optimized := self.link.on(OPTIMIZED)
         match adapts:
             .Some(gives) => adapter.write(self, inst, gives)?
             .None => self.function(inst, false)?
         done := replace(&mut self.code, new_code("", [], [], false))
         self.steps += u64(done.f.body.len())
         let mut unit = done.finish()
-        if shares:
+        if !init && !optimized:
             self.steps += share.locals(&mut unit)
+        else if !init && optimizes():
+            self.steps += clean.unit(self, &mut unit, self.link.on(DOUBLE_ADD))?
         .Ok(unit)
 
     ## Starts a unit whose code is no body's.
