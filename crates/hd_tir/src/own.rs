@@ -9,7 +9,7 @@
 
 use hd_types::Ty;
 
-use crate::ir::{Body, Callee, NONE, Root, Tag, u32_of};
+use crate::ir::{Body, NONE, Root, Tag, u32_of};
 
 pub mod full_copy;
 
@@ -83,6 +83,15 @@ pub struct FunctionInput {
 }
 
 impl ParameterMode {
+    #[must_use]
+    pub fn pass(self) -> Pass {
+        if self == Self::Owned {
+            Pass::Owned
+        } else {
+            Pass::Lent
+        }
+    }
+
     /// Read the release summary's existing 64-slot lending mask.
     #[must_use]
     pub fn with_lends(self, lends: u64, parameter: usize) -> Self {
@@ -90,14 +99,6 @@ impl ParameterMode {
             Self::Lent
         } else {
             self
-        }
-    }
-    #[must_use]
-    pub fn pass(self) -> Pass {
-        if self == Self::Owned {
-            Pass::Owned
-        } else {
-            Pass::Lent
         }
     }
 }
@@ -115,53 +116,10 @@ pub trait OwnCx {
     fn holds_drop(&self, _ty: Ty) -> Tri {
         Tri::Maybe
     }
-    /// Whether a value of `ty` lives by address in an instance (#2031,
-    /// `hd_layout::by_address`). Its slot is not zeroed, so a local of it
-    /// that counts or holds a hook keeps a drop flag on its whole path
-    /// (`drop_flags.rs`). It answers for the backend's layout: `Maybe`
-    /// where that may differ, an open type or one holding a closure the
-    /// link widens to its captures (#2535). The default answers no.
-    fn by_address(&self, _ty: Ty) -> Tri {
-        Tri::No
-    }
-    /// Whether dispatch may load a temporary trait value through a thin
-    /// receiver reference. An open receiver may need the count in an instance.
-    fn dynamic_receiver_may_load(&self, _callee: &Callee, _receiver: Ty) -> bool {
-        false
-    }
 
-    /// Whether a call's ABI may construct a temporary row context: a
-    /// direct target's row parameters, or a dynamic slot's requirement
-    /// row. This reads the selected signature, not a body or its loans.
-    fn call_has_requirement_context(&self, _callee: &Callee) -> bool {
-        false
-    }
     /// Whether the body's ABI has requirement keys or its own row parameters.
     /// An input without a signature infers these keys from its checked declaration.
     fn has_requirement_row(&self, _item: hd_base::DefId) -> bool {
-        false
-    }
-    /// A direct call forwards this argument as its borrowed result.
-    fn returned_loan(&self, _callee: &Callee) -> Option<u8> {
-        None
-    }
-    /// Whether this call returns borrowed bits for a counted result.
-    /// Its own retain is stated separately after the call.
-    fn retains_result(&self, _callee: &Callee) -> bool {
-        false
-    }
-    /// The argument whose storage this call's counted result shares: a
-    /// returned loan, or a view of the argument's block that the callee
-    /// takes no count for (the intrinsic table's `view`). Its retain is
-    /// stated after the call ([`Self::retains_result`]). A view may be the
-    /// empty value, which holds no block, so unlike a returned loan it
-    /// never takes over the argument's own count.
-    fn shared_argument(&self, callee: &Callee) -> Option<u8> {
-        self.returned_loan(callee)
-    }
-    /// Whether this compiler-known call only reads storage: no allocation,
-    /// callbacks or writes. Unknown source calls are conservative.
-    fn call_reads_storage_only(&self, _callee: &Callee) -> bool {
         false
     }
 
@@ -173,111 +131,7 @@ pub trait OwnCx {
     fn reference_target(&self, _ty: Ty) -> Option<Ty> {
         None
     }
-    /// Whether converting the full source `from` to `to` reads an already
-    /// erased referent's data owner, rather than keeping the source address
-    /// or making a fresh box. Collection and ownership use the same decision.
-    fn trait_value_widens(&self, _from: Ty, _to: Ty) -> bool {
-        false
-    }
-    /// Whether every count `ty` holds is a local reference's, thin or a
-    /// `&dyn`, which counts nothing (`selfhost/src/own/loan_ends.hd`). The default answers no.
-    fn plain_reference(&self, _ty: Ty) -> bool {
-        false
-    }
-    /// Whether the backend tracks a value of `ty` (`hd_layout::walk`): one
-    /// with a counted reference, a thin local reference among them.
-    fn tracked(&self, ty: Ty) -> bool {
-        self.counted(ty)
-    }
-    /// A reference's target type, and whether it is a trait value (a fat
-    /// reference).
-    fn reference(&self, ty: Ty) -> Option<(Ty, bool)> {
-        self.reference_target(ty).map(|t| (t, self.trait_value(t)))
-    }
-    /// Whether a call of `callee` adds its two integer arguments and
-    /// wraps in every build (`int_wrapping_add`, `types.arith.always`).
-    fn wrapping_add(&self, _callee: &Callee) -> bool {
-        false
-    }
-    /// Whether `callee` is a pointer's `as_ref` (`ptr_ref`).
-    fn pointer_ref(&self, _callee: &Callee) -> bool {
-        false
-    }
-    /// Whether `callee`'s reference result is a plain address, made from
-    /// the one raw address argument [`OwnCx::raw_addresses`] marks: an
-    /// intrinsic whose declared shapes say so (`Ptr.as_ref`, `Ptr.as_mut`,
-    /// `hd_iface::intrinsics::address_reference`), never a name. The
-    /// default answers no.
-    fn plain_result(&self, _callee: &Callee) -> bool {
-        false
-    }
-    /// The arguments of a call of `callee`, by bit, that hold a raw address
-    /// the call reads or writes memory through, or makes a reference from
-    /// (`load_u32`, both of `copy`'s, `Ptr.as_ref`): the intrinsic table's
-    /// `addresses`. Such an access is an access of what owns that memory
-    /// (`frame::addresses`). The default answers none.
-    fn raw_addresses(&self, _callee: &Callee) -> u32 {
-        0
-    }
-    /// How argument `k` of `n` of a `Call` or `Await` of `callee` is
-    /// passed. `Lent` whenever it is not `Owned`: a lent argument the
-    /// callee's instance owns takes a count at the call, and an owned one
-    /// an instance borrows is released after it (`layout::Pass` in the
-    /// backend).
-    fn pass(&self, callee: &Callee, k: usize, n: usize) -> Pass;
-    /// Whether a direct suspending argument uses the owned cold ABI.
-    fn cold_argument_transfers(&self, _: &Callee, _: usize, _: usize) -> bool {
-        false
-    }
 
-    /// Whether an aligned ordinary source call's parameter may receive an
-    /// owned count. This reads its selected signature, independently of
-    /// `pass`'s logical summary. The concrete ABI's lends mask may still
-    /// lend it; cold, intrinsic and unresolved dynamic calls are separate.
-    fn call_argument_may_own(&self, _callee: &Callee, _k: usize, _n: usize) -> bool {
-        false
-    }
-    /// [`OwnCx::pass`] for a `CallValue` of a value of function type
-    /// `fn_ty`.
-    fn pass_value(&self, fn_ty: Ty, k: usize, n: usize) -> Pass;
-    /// Count ownership lent by a function-value argument independently of
-    /// moving its noncopy components. Generic inputs may choose this
-    /// conservatively; concrete lowering applies the actual count mask.
-    fn function_lends_counts(&self, _fn_ty: Ty, _k: usize, _n: usize) -> bool {
-        false
-    }
-
-    /// Whether a `Call` of `callee` may keep its argument `k` of `n` past
-    /// the call: stored, captured or returned by the callee. Not
-    /// [`OwnCx::pass`]: a suspending or intrinsic callee is passed its
-    /// arguments `Lent` and may keep them. The default answers yes.
-    fn keeps(&self, _callee: &Callee, _k: usize, _n: usize) -> bool {
-        true
-    }
-    /// Whether `callee` may store origins from argument `from` through
-    /// mutable argument `into`. Unlike `keeps`, this includes references
-    /// derived from an argument the call itself lends. Unknown relations
-    /// conservatively answer yes.
-    fn stores_arg(&self, _callee: &Callee, _into: usize, _from: usize) -> bool {
-        true
-    }
-    /// Whether a call of `callee` may reach memory outside its arguments:
-    /// false only for the few std functions known pure. The borrow pass
-    /// reads it.
-    fn may_write(&self, callee: &Callee) -> bool;
-    /// A complete effect summary. The default preserves the existing unknown
-    /// call policy; a parameter-only answer must account for every write.
-    fn call_writes(&self, callee: &Callee) -> Writes {
-        Writes::whether(self.may_write(callee))
-    }
-
-    /// The first fields of the referent of `callee`'s reference parameter
-    /// `k` that it or its callees may touch, sorted, into `out`: true when
-    /// a release summary names them, false
-    /// for any part.
-    fn param_fields(&self, _callee: &Callee, _k: usize, _out: &mut Vec<u32>) -> bool {
-        false
-    }
     /// Whether parameter `k` of `n` of `item` is declared `&T` or `&mut T`,
     /// no counted reference: the reads behind it that exclusive mode may
     /// borrow across a call ([`crate::ir::sub_flags::EXCLUSIVE`]).
@@ -290,18 +144,9 @@ pub trait OwnCx {
     fn trait_value(&self, _ty: Ty) -> bool {
         false
     }
-    /// The parts of a value of `ty` that is laid out in place in every
-    /// instance, into `out`: the field types of a struct, a tuple or a
-    /// newtype (`variant` `None`), or of variant `variant` of an enum that
-    /// does not contain itself. False for any other type: a scalar, a
-    /// string, a collection, a reference, a data type, a recursive enum,
-    /// and a type that names a type parameter or an associated type, whose
-    /// concrete layout is unavailable to this query. The move pass
-    /// splits a base's `Drop` into its other parts' only when this holds.
-    fn parts(&self, ty: Ty, variant: Option<u32>, out: &mut Vec<Ty>) -> bool;
     /// How the body of `item` receives its own parameter `k` of `n`:
     /// `Lent` when its caller keeps the argument alive for the call, so the
-    /// body need not own it ([`OwnCx::pass`]'s `Lent`, for a function that
+    /// body need not own it (as a call lends it, for a function that
     /// does not suspend); `Owned` for a value parameter (a type
     /// parameter's too), for every parameter of a suspending function,
     /// whose frame holds a count of each, and for a body that is no
@@ -309,59 +154,10 @@ pub trait OwnCx {
     /// stores unowned, and an owned one too when no read of it keeps its
     /// value and the body does not suspend ([`OwnCx::suspending`]).
     fn received(&self, item: hd_base::DefId, k: usize, n: usize) -> Pass;
-    /// Whether the body of `item` suspends, so that its frame holds a
-    /// count of every parameter. The default answers yes, which leaves
-    /// every owned parameter owned.
-    fn suspending(&self, _item: hd_base::DefId) -> bool {
-        true
-    }
     /// Whether `item` is a root of the entry that only the entry calls:
     /// `main`, or a test case. Such a root with no suspension point runs
     /// as a plain function, on its first poll.
     fn entry_root(&self, _item: hd_base::DefId) -> bool {
-        false
-    }
-    /// Whether a value of `ty` may hold a list or a map in place, which a
-    /// count of it copies: a list, a map, a struct holding one in a field
-    /// at any depth, or a type the instance decides. Hoisting reads it.
-    fn holds_coll(&self, ty: Ty) -> bool;
-    /// Whether a value of `ty` may hold a local reference: a reference of
-    /// either kind, a trait value, or a type built of one. A type parameter
-    /// never points into a local of its body (`ref.generic.body`). Frame locals' origins follow such
-    /// values (`frame`). The default answers yes.
-    fn holds_ref(&self, _ty: Ty) -> bool {
-        true
-    }
-    /// Whether a value of `ty` may hold a suspension, `Suspend[R]`, or is
-    /// one: it holds every reference its call's arguments held
-    /// (`ref.dep.suspension`), though its type shows none. Frame locals'
-    /// origins follow such values as they follow [`OwnCx::holds_ref`]'s
-    /// (`frame`). The default answers no: a context with no `Suspend` type.
-    fn holds_suspension(&self, _ty: Ty) -> bool {
-        false
-    }
-    /// Whether a value of `ty` may hold a local reference, which can carry
-    /// a loan: [`OwnCx::holds_ref`] but for a counted reference and a
-    /// function value, which never captures a local reference
-    /// (`ref.local.escape.fn-capture`). The default answers as `holds_ref`
-    /// with counted references taken out.
-    fn holds_local_ref(&self, ty: Ty) -> bool {
-        self.holds_ref(ty) && !self.counted_refs_only(ty)
-    }
-    /// Whether a same-value coercion from `from` to `to` lends a counted
-    /// reference as a local one (`ref.convert.lend`): the result points
-    /// where the counted one does and holds none of its count, so the
-    /// coercion consumes nothing, and what it lends from lives until the
-    /// result's last use (`frame`, rule 5). The default answers no.
-    fn lends(&self, _from: Ty, _to: Ty) -> bool {
-        false
-    }
-    /// Whether every reference a value of `ty` may hold is counted (a
-    /// `*T`), and it holds one: a copy of it keeps its own count of what
-    /// it points into, and the borrow pass lends one only from a place
-    /// that outlives the loan. Roots (`frame`, rule 5) follow no such
-    /// value. The default answers no.
-    fn counted_refs_only(&self, _ty: Ty) -> bool {
         false
     }
     /// Whether a value of `ty` may be copied (`ref.copy.structure`): `No`
@@ -379,20 +175,6 @@ pub trait OwnCx {
     /// so that callers may lend it.
     fn summarizes(&self) -> bool {
         false
-    }
-    /// The run's tables, by which a recording names its ids
-    /// ([`crate::replay`]); `None` records nothing.
-    fn names(&self) -> Option<crate::replay::Names<'_>> {
-        None
-    }
-    /// The type pool, for the verifier's instance check (invariant 24);
-    /// `None` skips it.
-    fn pool(&self) -> Option<&hd_types::InternPool> {
-        None
-    }
-    /// How a diagnostic spells `ty`.
-    fn shown(&self, ty: Ty) -> String {
-        format!("{ty:?}")
     }
 }
 
@@ -415,15 +197,6 @@ impl Writes {
         parameters: 0,
         handles: 0,
     };
-
-    /// A call of which it is only known whether it writes.
-    #[must_use]
-    pub fn whether(writes: bool) -> Self {
-        Self {
-            external: writes,
-            ..Self::default()
-        }
-    }
 
     #[must_use]
     pub fn any(self) -> bool {
@@ -477,37 +250,6 @@ pub(crate) fn use_rows<T: Copy>(
 pub(crate) fn fill<T: Clone>(v: &mut Vec<T>, n: usize, x: T) {
     v.clear();
     v.resize(n, x);
-}
-
-/// Each argument a call may keep past it, as (call, argument value): a
-/// `Call` argument [`OwnCx::keeps`] says so of, and every argument of a
-/// `CallValue`, whose callee is unknown.
-pub fn kept_args(b: &Body, cx: &dyn OwnCx, out: &mut Vec<(u32, u32)>) {
-    out.clear();
-    let mut ops = Vec::new();
-    for i in 0..b.len() {
-        if !matches!(b.tags[i], Tag::Call | Tag::CallValue) {
-            continue;
-        }
-        operands(b, i, &mut ops);
-        for op in &ops {
-            if let Role::Arg(k) = op.role
-                && keeps_arg(b, cx, i, k)
-            {
-                out.push((u32_of(i), op.value));
-            }
-        }
-    }
-}
-
-/// Whether call `i` (a `Call` or `CallValue`) may keep its
-/// argument `k` past it, as [`kept_args`] lists it.
-pub(crate) fn keeps_arg(b: &Body, cx: &dyn OwnCx, i: usize, k: u32) -> bool {
-    if b.tags[i] != Tag::Call {
-        return true;
-    }
-    b.callee(i)
-        .is_none_or(|c| cx.keeps(&c, k as usize, b.call_args(i).len()))
 }
 
 /// Per reference parameter, by position, the first fields of its referent

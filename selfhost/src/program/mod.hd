@@ -1,6 +1,7 @@
 pub use self.{
     asker,
     build,
+    calls,
     cleaning,
     cost,
     effects,
@@ -17,7 +18,9 @@ pub use self.{
     passes,
     reads,
     removal,
+    sites,
     sources,
     summaries,
+    test_items,
     types,
 }
