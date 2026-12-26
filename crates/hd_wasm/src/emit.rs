@@ -119,9 +119,7 @@ pub(crate) fn params_of(
         && t.sub[id.idx()] == Sub::Body(0)
         && let Some(b) = (input.body)(id)
     {
-        return param_locals(b)
-            .map(|l| b.local_ty[l.idx()])
-            .collect();
+        return param_locals(b).map(|l| b.local_ty[l.idx()]).collect();
     }
     env.params(item)
         .unwrap_or_default()
