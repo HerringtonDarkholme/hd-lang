@@ -310,9 +310,6 @@ impl Env<'_> {
                 let open = (self.run.pool.list_items(node.1).iter()).any(|&t| self.is_open(t));
                 w.u64(if open { 0 } else { self.declared_lends(node) });
             }
-            "retained" => {
-                w.u32(u32::try_from(self.retained_call_cost(&read_callee(r, t)?)).ok()?);
-            }
             "summaries" | "summarized" => self.effect_answer(kind, r, t, w)?,
             "close" | "reveal" | "choice" | "directory" => {
                 self.type_answer(kind, r, t, w)?;
@@ -321,7 +318,7 @@ impl Env<'_> {
             "member" | "supplied" | "counted_build" | "template" => {
                 self.structure_answer(kind, r, t, w)?;
             }
-            _ => self.own_summary_answer(kind, r, t, w)?,
+            _ => return None,
         }
         Some(())
     }

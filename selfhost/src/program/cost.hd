@@ -301,7 +301,7 @@ pub fn lowering(key: &string) -> u32?:
     if from < LOWERINGS.len() && LOWERINGS[from]._0 == *key: .Some(LOWERINGS[from]._1) else: .None
 
 ## Whether intrinsic `key` crosses to the host or the VM instead of being
-## ordinary local work (`hd_wasm::intrinsic_boundary`).
+## ordinary local work.
 pub fn crosses(key: &string) -> bool:
     ["string_lower", "string_upper", "snapshot_update", "mem_grow"].contains(key)
 

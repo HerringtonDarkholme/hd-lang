@@ -70,7 +70,7 @@ constructor), so a `for` over a user iterator keeps no tag; and
 `pkg.opt.prove.loop_loads` (in the optimizer stage, after the ownership passes) hoists a load through
 a reference out of a loop that writes no memory (the loan rules
 `ref.excl.*` stand in for alias analysis). Under the `SUMMARIES` flag the driver owns
-bodies callees first, in `inline::bottom_up`'s order, and records their
+bodies callees first, in `pkg.program.walk`'s order, and records their
 release summaries ([§9](#9-release-summaries)); the inliner (`inline.rs`)
 runs before the ownership passes. Suspension lowering does liveness in
 every pipeline, so no flag names it.
@@ -273,7 +273,7 @@ for frame slots measured no gain.
   past 63 are always kept; a suspending body has no summary.
 - **Where they are computed** (`hd_driver/src/own.rs`, `Summaries`).
   The driver owns bodies callees first. A recursive component's members
-  borrow by a fixed point (`Env::component_borrows`, Lean 4's borrow
+  borrow by a fixed point (`pkg.program.component`, Lean 4's borrow
   inference): each starts borrowing every value parameter that may hold
   a count, and one a member keeps leaves the assumption until none does.
   Complete write effects per instance are known before the passes run
@@ -281,9 +281,8 @@ for frame slots measured no gain.
 - **Who reads them.** A direct call and an impl call chosen statically
   read the callee's summary; a call through a bound, a trait value, a
   function value or a bang call keeps the declared convention. Every
-  caller and the callee agree through one answer per instance and
-  parameter, and the first answer read stays (`Summaries::of`, each read
-  recorded as it is answered).
+  caller and the callee agree, for a summary is final before any caller's
+  passes read it, each read recorded as it is answered.
 - **Returned parameters**. When `returns` names a lent
   parameter, the callee takes no count of its result, and the caller
   holds the result as a borrow of that argument; a stored or returned

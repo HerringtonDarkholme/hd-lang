@@ -54,23 +54,6 @@ pub enum DataRank {
     Root,
 }
 
-/// An intrinsic's lowering crosses a runtime boundary instead of being
-/// ordinary local Wasm work. Shared by emission and inline costing.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum IntrinsicBoundary {
-    Host,
-    Vm,
-}
-
-#[must_use]
-pub fn intrinsic_boundary(key: &str) -> Option<IntrinsicBoundary> {
-    match key {
-        "string_lower" | "string_upper" | "snapshot_update" => Some(IntrinsicBoundary::Host),
-        "mem_grow" => Some(IntrinsicBoundary::Vm),
-        _ => None,
-    }
-}
-
 /// The entry behavior of the program a module runs
 /// (`crates/hd_wasm/DESIGN.md` §15.4, "Init order").
 #[derive(Clone, Debug, PartialEq, Eq)]

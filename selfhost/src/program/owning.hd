@@ -6,12 +6,11 @@
 ## (`crates/hd_driver/src/own_answers.rs`) is asked once in the stage's life,
 ## one record for it and its arguments. What a callee's summary decides may change
 ## until its component is built: the driver says when it is settled. Before,
-## its record is kept for the job only and names no argument, and a pass asks
-## for each one it reads, as a caller's first reading of one settles it for
-## every later caller.
+## its record is kept for the job only, and says nothing of what it lends: the
+## members of the job's own component decide that as they go.
 ##
-## Cost: a question per settled callee of the stage's life, and per unsettled
-## callee and argument of a job.
+## Cost: a question per settled callee of the stage's life, and per member of
+## a job.
 use std.testing.{assert, assert_equal}
 
 use pkg.opt.prove.cx.Cx as Proof
@@ -36,7 +35,7 @@ use pkg.tir.topo.view
 use pkg.types.intern.NONE
 use pkg.program.effects.{Effects, effects}
 use pkg.program.types.{Types, pass_of}
-use pkg.types.pool.{BOOL, POISON, STRING, TyData, U32}
+use pkg.types.pool.{BOOL, EMPTY_LIST, POISON, STRING, TyData, U32}
 use pkg.types.wire.Reader
 
 let SUSPENDS: u32 = 1
@@ -165,22 +164,20 @@ struct Summed:
     loan: u32? = .None
     # The parameters, by bit, that it never stores, captures or gives back.
     lent: u64 = 0
-    # Those that every caller passes with no count; `.None` while the passes
-    # over its component run, where the first reading of each settles it.
-    lends: u64? = .Some(0)
-    # What it writes, where the passes have made its body.
+    # Those that every caller passes with no count.
+    lends: u64 = 0
+    # What it writes, where a walk has found that.
     writes: Writes? = .None
+    # The reference parameters its exclusive copy relies on, by bit.
+    relies: u64 = 0
+    # The fields of the referent that it may touch, for each reference
+    # parameter where a pass found them; `.None` for any part.
+    reached: List[(u32, List[u32]?)] = []
 
 type Node = (u32, u32)
 
 ## What summaries say, by instance.
-struct Callees:
-    calls: *mut Map[Node, Kept[*Summed]]
-    lends: *mut Map[(Node, u32), Kept[bool]]
-    reached: *mut Map[(Node, u32), Kept[List[u32]?]]
-
-fn callees() -> Callees:
-    Callees { calls: box({}), lends: box({}), reached: box({}) }
+type Callees = *mut Map[Node, Kept[*Summed]]
 
 ## What the stage keeps of types and callees from one job to the next.
 pub struct OwnTypes:
@@ -192,19 +189,57 @@ pub struct OwnTypes:
 
 pub fn own_types(effects: Effects) -> OwnTypes:
     calls := calls(&effects.build, &effects)
-    OwnTypes { types: box(by_type()), settled: callees(), effects, calls }
+    OwnTypes { types: box(by_type()), settled: box({}), effects, calls }
 
-## The answers one job of the ownership passes has.
+## What a member of a component decides that the others read, as far as its
+## passes have come (`pkg.program.component`).
+@derive(Clone)
+struct Member:
+    # The parameters it is taken to lend, by bit.
+    lends: u64
+    # Those its exclusive copy relies on.
+    relies: u64 = 0
+
+## The bodies that are owned together, where they call each other.
+@derive(Clone)
+pub struct Component:
+    known: *mut Map[Node, Member]
+    # What the driver says of them, and of any other callee that is not
+    # settled.
+    callees: Callees
+
+pub fn component() -> Component:
+    Component { known: box({}), callees: box({}) }
+
+impl Component:
+    ## What member `node` is taken to lend; `.None` for no member.
+    pub fn lends(&self, node: Node) -> u64?:
+        self.known.get(&node).map(fn(m: &Member): m.lends)
+
+    ## Takes `node`, a member from now on, to lend `lends`.
+    pub fn lend(&self, node: Node, lends: u64) -> void:
+        let mut known = self.known
+        known[node] = Member { lends, relies: 0 }
+
+    ## Says what the exclusive copy of member `node` relies on.
+    pub fn rely(&self, node: Node, relies: u64) -> void:
+        let .Some(lends) = self.lends(node) else:
+            return
+        let mut known = self.known
+        known[node] = Member { lends, relies }
+
+## The answers the ownership passes of one body have.
 pub struct Owning:
     build: Build
     kept: OwnTypes
     # The build's places, whose walks ask the same parts.
     places: Cleaning
-    # The callees that are not settled, or all of them in a recheck.
-    callees: Callees
+    ## What it is owned with.
+    pub component: Component
     pub job: Job
 
 ## What a job says of its body.
+@derive(Clone)
 pub struct Job:
     ## Whether the release summaries read the body's result.
     pub summarizes: bool = false
@@ -212,22 +247,23 @@ pub struct Job:
     pub checked: bool = false
     ## Whether its item is an entry of the program.
     pub entry: bool = false
-    ## Whether it compares a stored result with what the passes make, which
-    ## reads what the first run read: no callee is settled for it.
-    pub rechecks: bool = false
 
+## The answers for a body owned alone.
 pub fn owning(build: &Build, kept: &OwnTypes, job: Job) -> Owning:
+    owning_member(build, kept, &component(), job)
+
+pub fn owning_member(build: &Build, kept: &OwnTypes, component: &Component, job: Job) -> Owning:
     let nothing: Folder = box(.None)
     Owning {
         build: build.clone(),
         kept: kept.clone(),
         places: Cleaning { build: build.clone(), effects: kept.effects.clone(), inliner: nothing },
-        callees: callees(),
+        component: component.clone(),
         job,
     }
 
 # A byte, then a count and words when it is 1.
-fn words(r: &mut Reader) -> List[u32]?:
+fn words_of(r: &mut Reader) -> List[u32]?:
     if r.u8() == 0:
         return .None
     .Some([for _ in 0..r.count() => r.u32()])
@@ -269,65 +305,88 @@ impl Owning:
             .TraitMethod(_, _, _, _, choice, _) => choice == CHOICE_BOUND
             _ => false
 
-    # Asks `kind` about `words` and `node`.
-    fn ask(&self, kind: string, mut words: List[u32], node: Node) -> (Reader, u32):
-        let mut tables = self.build.tables()
-        words.push(tables.def(&*self.build.paths, node._0))
-        match tables.list(&*self.build.pool, &*self.build.paths, node._1):
-            .Some(row) => words.push(row)
-            .None => self.build.decline("type arguments with no wire form")
-        self.build.ask(kind, &tables, &words)
-
     fn summed(&self, c: &Callee) -> *Summed:
-        let .Some(node) = self.node(c) else:
-            return box(Summed {})
-        build := &self.build
-        if !self.job.rechecks:
-            match build.kept(self.kept.settled.calls, &node):
+        match self.node(c):
+            .Some(node) => self.summary(node)
+            .None => box(Summed {})
+
+    fn summary(&self, node: Node) -> *Summed:
+        for asked in [false, true]:
+            match self.told(&node):
                 .Some(known) => return known
                 .None => pass
-        match build.kept(self.callees.calls, &node):
-            .Some(known) => return known
-            .None => pass
-        let (mut r, note) = self.ask("own_summary", [], node)
-        settled := r.u8() != 0
-        let mut out = Summed { lends: .None }
-        if r.u8() != 0:
-            out.loan = .Some(u32(r.u8()))
-        out.lent = r.u64()
-        if r.u8() != 0:
-            out.writes = .Some(
-                Writes { external: r.u8() != 0, parameters: r.u64(), handles: r.u64() },
-            )
-        if settled:
-            out.lends = .Some(r.u64())
-        memo := if settled: self.kept.settled.calls else: self.callees.calls
-        build.keep(memo, node, box(out), &r, note, "a callee the driver does not know")
+            if !asked:
+                self.ask([node])
+        # The job is declined, for the first answer that does not read.
+        box(Summed {})
 
-    # Whether the summary of the instance that `c` runs lends parameter `k`.
-    fn lends_parameter(&self, c: &Callee, k: usize) -> bool:
-        # A mask has no more bits.
-        if k >= 64:
-            return false
-        match self.summed(c).lends:
-            .Some(mask) => return mask >> u64(k) & 1 != 0
-            .None => pass
+    fn told(&self, node: &Node) -> (*Summed)?:
+        self.build.kept(self.kept.settled, node)
+            .or_else(fn(): self.build.kept(self.component.callees, node))
+
+    ## Learns the summaries that the passes over a body may read, whose calls
+    ## run the bodies of `nodes`, in one question. The job depends on those
+    ## it reads later, not on all of these.
+    pub fn read_callees(&self, nodes: List[Node]) -> void:
+        if self.job.summarizes:
+            self.ask(nodes)
+
+    # Asks for what is not told of each of `nodes`. Each answer has a note of
+    # its own: a later job that reads one of them depends on no other.
+    fn ask(&self, nodes: List[Node]) -> void:
+        build := &self.build
+        settled := self.kept.settled
+        callees := self.component.callees
+        wanted := [for n in nodes if !settled.contains_key(&n) && !callees.contains_key(&n) => n]
+        if wanted.is_empty():
+            return
+        let mut tables = build.tables()
+        let mut words = [u32(wanted.len())]
+        for (def, args) in &wanted:
+            words.push(tables.def(&*build.paths, def))
+            let .Some(row) = tables.list(&*build.pool, &*build.paths, args) else:
+                build.decline("type arguments with no wire form")
+                return
+            words.push(row)
+        let (mut r, _) = build.ask("own_summaries", &tables, &words)
+        for node in wanted:
+            note := r.u32()
+            settled := r.u8() != 0
+            let mut out = Summed {}
+            if r.u8() != 0:
+                out.loan = .Some(u32(r.u8()))
+            out.lent = r.u64()
+            if r.u8() != 0:
+                out.writes = .Some(
+                    Writes { external: r.u8() != 0, parameters: r.u64(), handles: r.u64() },
+                )
+            for _ in 0..r.count():
+                k := r.u32()
+                out.reached.push((k, words_of(&mut r)))
+            if settled:
+                out.lends = r.u64()
+                out.relies = r.u64()
+            memo := if settled: self.kept.settled else: self.component.callees
+            _ := build.keep(memo, node, box(out), &r, note, "a callee the driver does not know")
+
+    # The parameters that the callers of the instance `c` runs pass with no
+    # count, and those it never keeps.
+    fn lends_of(&self, c: &Callee) -> (u64, u64):
         let .Some(node) = self.node(c) else:
-            return false
-        key := (node, u32(k))
-        match self.build.kept(self.callees.lends, &key):
-            .Some(known) => return known
-            .None => pass
-        let (mut r, note) = self.ask("own_lends", [u32(k)], node)
-        found := r.u8() != 0
-        self.build.keep(
-            self.callees.lends,
-            key,
-            found,
-            &r,
-            note,
-            "a callee the driver does not know",
-        )
+            return (0, 0)
+        known := self.summary(node)
+        match self.component.known.get(&node):
+            .Some(member) => (member.lends, known.lent | member.lends)
+            .None => (known.lends, known.lent)
+
+    ## The reference parameters that the exclusive copy of the instance `c`
+    ## runs relies on, by bit: 0 for one with no copy.
+    pub fn relies(&self, c: &Callee) -> u64:
+        let .Some(node) = self.node(c) else:
+            return 0
+        match self.component.known.get(&node):
+            .Some(member) => member.relies
+            .None => self.summary(node).relies
 
     # The declared type of parameter `k` of a body of `def`, one of `n`, as
     # the backend reads it; `.None` for another count or no signature.
@@ -478,9 +537,10 @@ impl OwnCx for Owning:
         match calls.cold_passes(callee, k, n):
             .Some(known) => return known
             .None => pass
-        # Only here does the summary decide: the first answer about a
-        # parameter holds for every later caller, so it is not asked before.
-        if self.lends_parameter(callee, k): .Lent else: calls.passes(callee, k, n)
+        # A mask has no more bits.
+        if k < 64 && self.lends_of(callee)._0 >> u64(k) & 1 != 0:
+            return .Lent
+        calls.passes(callee, k, n)
 
     fn cold_argument_transfers(&self, callee: &Callee, k: usize, n: usize) -> bool:
         self.kept.calls.cold_transfers(callee, k, n)
@@ -516,7 +576,7 @@ impl OwnCx for Owning:
         # A suspending callee's frame keeps every parameter.
         match self.node(callee):
             .Some((def, _)) if k < 64 && !self.build.item(def).suspends() =>
-                self.summed(callee).lent >> u64(k) & 1 == 0
+                self.lends_of(callee)._1 >> u64(k) & 1 == 0
             _ => true
 
     fn stores_arg(&self, callee: &Callee, into: usize, from: usize) -> bool:
@@ -606,20 +666,13 @@ impl OwnCx for Owning:
 
     fn param_fields(&self, callee: &Callee, k: usize) -> List[u32]?:
         node := self.node(callee)?
-        build := &self.build
-        key := (node, u32(k))
-        if !self.job.rechecks:
-            match build.kept(self.kept.settled.reached, &key):
-                .Some(known) => return known
-                .None => pass
-        match build.kept(self.callees.reached, &key):
-            .Some(known) => return known
-            .None => pass
-        let (mut r, note) = self.ask("own_fields", [u32(k)], node)
-        settled := r.u8() != 0
-        fields := words(&mut r)
-        memo := if settled: self.kept.settled.reached else: self.callees.reached
-        build.keep(memo, key, fields, &r, note, "a callee the driver does not know")
+        # The members of a component reach what each other do.
+        if self.component.known.contains_key(&node):
+            return .None
+        for (at, fields) in &self.summary(node).reached:
+            if at == u32(k):
+                return fields.clone()
+        .None
 
     fn struct_fields(&self, ty: u32) -> List[u32]?:
         self.ty(ty).fields.clone()
@@ -754,24 +807,45 @@ tests:
         assert_equal(driver.asked, 0)
         assert_equal(build.take_declined(), "")
 
-    it("asks for each argument again in the next job until its callee is settled"):
+    it("asks again about a callee that is not settled, which lends nothing"):
+        let mut driver = items()
+        build := build_over(driver)
+        kept := own_types(effects(build.clone()))
+        f := driver.declare("f", Decl { params: [u32(STRING)] })
+        driver.left[f] = Left { settled: false, lends: 1, relies: 1 }
+        callee := driver.call(f, [])
+        first := owning(&build, &kept, Job { summarizes: true })
+        for _ in 0..3:
+            assert(first.passes(&callee, 0, 1) == .Owned && first.relies(&callee) == 0)
+        # Its declaration and its summary.
+        assert_equal(driver.asked, 2)
+        driver.left[f] = Left { lends: 1, relies: 1 }
+        second := owning(&build, &kept, Job { summarizes: true })
+        assert(second.passes(&callee, 0, 1) == .Lent && second.relies(&callee) == 1)
+        assert_equal(driver.asked, 3)
+
+    it("a member of the component lends what its passes left so far"):
         let mut driver = items()
         build := build_over(driver)
         kept := own_types(effects(build.clone()))
         text := u32(STRING)
-        f := driver.declare("f", Decl { params: [text, text] })
-        driver.left[f] = Left { settled: false, lends: 1 }
+        f := driver.declare("f", Decl { params: [text, text, text] })
+        driver.left[f] = Left { settled: false, lent: 4 }
         callee := driver.call(f, [])
-        first := owning(&build, &kept, Job { summarizes: true })
-        for _ in 0..3:
-            assert(first.passes(&callee, 0, 2) == .Lent)
-        # Its declaration, its summary, and one argument.
-        assert_equal(driver.asked, 3)
-        assert(first.passes(&callee, 1, 2) == .Owned)
-        assert_equal(driver.asked, 4)
-        second := owning(&build, &kept, Job { summarizes: true })
-        assert(second.passes(&callee, 0, 2) == .Lent)
-        assert_equal(driver.asked, 6)
+        node := (f, EMPTY_LIST)
+        members := component()
+        members.lend(node, 3)
+        job := owning_member(&build, &kept, &members, Job { summarizes: true })
+        how := fn() -> List[(Pass, bool)]:
+            [for k in 0..3 => (job.passes(&callee, k, 3), job.keeps(&callee, k, 3))]
+        assert(how() == [(.Lent, false), (.Lent, false), (.Owned, false)])
+        members.lend(node, 2)
+        members.rely(node, 1)
+        assert(how() == [(.Owned, true), (.Lent, false), (.Owned, false)])
+        assert_equal((job.relies(&callee), members.lends(node)), (1, .Some(2)))
+        # No walk found the fields it reaches yet, and none is asked.
+        assert_equal(job.param_fields(&callee, 0), .None)
+        assert_equal(driver.asked, 2)
 
     it("asks once in the stage's life about a settled callee and all its arguments"):
         let mut driver = items()
@@ -806,21 +880,6 @@ tests:
         job := owning(&build, &kept, Job { summarizes: true })
         assert(job.passes(&callee, 0, 1) == .Owned && job.keeps(&callee, 0, 1))
         assert_equal(job.keeps(&callee, 0, 1), true)
-        assert_equal(driver.kinds.get(&"own_lends").copied(), .None)
-
-    it("reads no settled callee in a recheck"):
-        let mut driver = items()
-        build := build_over(driver)
-        kept := own_types(effects(build.clone()))
-        f := driver.declare("f", Decl { params: [u32(STRING)] })
-        driver.left[f] = Left { lends: 1 }
-        callee := driver.call(f, [])
-        first := owning(&build, &kept, Job { summarizes: true })
-        assert(first.passes(&callee, 0, 1) == .Lent)
-        driver.left[f] = Left { settled: false, lends: 0 }
-        again := owning(&build, &kept, Job { summarizes: true, rechecks: true })
-        assert(again.passes(&callee, 0, 1) == .Owned)
-        assert_equal(driver.asked, 4)
 
     it("a build without summaries asks for declarations alone"):
         let mut driver = items()
