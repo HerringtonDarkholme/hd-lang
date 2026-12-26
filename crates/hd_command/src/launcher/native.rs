@@ -1,0 +1,285 @@
+//! The launcher's trait as native bindings of the program `hd`, for
+//! Wasmtime in this process.
+
+use std::any::Any;
+use std::path::Path;
+use std::sync::Arc;
+
+use hd_host_abi::schema::{Contract, Interface};
+use hd_run::{HostSetup, RunEnd};
+use hd_run_wasmtime::HostIo;
+use hd_run_wasmtime::native::wire::{self, Decoder, Encoder};
+use hd_run_wasmtime::native::{
+    self, Bindings, Borrowed, Dispatched, Failure, Handles, HostError, HostResult, NativeCall,
+    PendingCall, pending,
+};
+
+use super::{Answer, Answered, Asked, Held, Value, launcher};
+
+/// The program's two traits as its module has them: which of their methods
+/// it calls, by index.
+struct Traits {
+    launcher: Vec<String>,
+    lock_file: Vec<String>,
+    /// The index of the lock file's trait among the module's.
+    handle: u32,
+}
+
+struct Launcher(Arc<Traits>);
+
+struct File {
+    held: Held,
+    traits: Arc<Traits>,
+}
+
+/// Runs the program's image `file`, whose module has `contract`, to its end,
+/// with its standard streams on `io`.
+#[allow(unsafe_code)]
+pub(super) fn run(
+    file: &Path,
+    contract: &Contract,
+    host: &HostSetup,
+    io: HostIo,
+) -> Result<RunEnd, String> {
+    let (at, root) = contract
+        .interfaces
+        .iter()
+        .enumerate()
+        .find(|(_, i)| !i.handle)
+        .ok_or("the program `hd` has no host trait")?;
+    let other = contract.interfaces.iter().position(|i| i.handle);
+    if contract.interfaces.len() > 1 + usize::from(other.is_some()) {
+        return Err("the program `hd` has a host trait that its launcher does not know".into());
+    }
+    let methods = |at: Option<usize>| -> Vec<String> {
+        let interface: Option<&Interface> = at.and_then(|at| contract.interfaces.get(at));
+        interface.map_or_else(Vec::new, |i| {
+            i.methods.iter().map(|m| m.member.clone()).collect()
+        })
+    };
+    let traits = Arc::new(Traits {
+        launcher: methods(Some(at)),
+        lock_file: methods(other),
+        handle: other.and_then(|at| u32::try_from(at).ok()).unwrap_or(0),
+    });
+    // Kept for the process, which runs the program once.
+    let encoded: &'static [u8] = Box::leak(contract.encode().into_boxed_slice());
+    let identity: &'static str = Box::leak(root.identity.to_string().into_boxed_str());
+    let module: &'static str = Box::leak(root.module.clone().into_boxed_str());
+    let bindings = || {
+        let mut bindings = Bindings::new(encoded);
+        let provider = Box::new(Launcher(Arc::clone(&traits)));
+        bindings.register_dispatch(identity, module, provider, ask_launcher);
+        bindings
+    };
+    let options = hd_run_wasmtime::RunOptions {
+        bindings: Some(&bindings),
+        ..Default::default()
+    };
+    let native = hd_run::artifact::Native::open(file)?;
+    // SAFETY: the image is this `hd`'s own, which it made in its cache and
+    // no writer changes in place (`selfhost::program_image`).
+    unsafe { hd_run_wasmtime::run_native(&native, host, io, &options) }
+}
+
+/// The method `at` of `methods`, asked with the encoded `args`.
+fn asked(methods: &[String], at: usize, args: &[u8]) -> Result<Asked, Failure> {
+    let name = methods.get(at).ok_or_else(|| wire::unknown_method(at))?;
+    let decoded = |read: fn(&mut Decoder<'_>) -> HostResult<Asked>| -> HostResult<Asked> {
+        let mut decoder = Decoder::new(args);
+        let asked = read(&mut decoder)?;
+        decoder.finish()?;
+        Ok(asked)
+    };
+    Ok(match name.as_str() {
+        "version" => Asked::Version,
+        "releases" => Asked::Releases,
+        "target" => Asked::Target,
+        "granted" => decoded(|d| {
+            let count = d.list_len()?;
+            let mut members = Vec::with_capacity(d.capacity(count));
+            for _ in 0..count {
+                members.push(d.string()?);
+            }
+            let edited = match d.tag(2)? {
+                0 => None,
+                _ => Some((d.string()?, d.string()?)),
+            };
+            Ok(Asked::Granted { members, edited })
+        })?,
+        "lock_file" => Asked::LockFile(wire::text(args)),
+        "existing_lock_file" => Asked::ExistingLockFile(wire::text(args)),
+        "lock" => decoded(|d| Ok(Asked::Lock(d.bool()?)))?,
+        "try_lock" => decoded(|d| Ok(Asked::TryLock(d.bool()?)))?,
+        "unlock" => Asked::Unlock,
+        "read" => Asked::Read,
+        "write" => decoded(|d| Ok(Asked::Write(d.bytes()?)))?,
+        "dispose" => Asked::Dispose,
+        _ => return Err(wire::unknown_method(at).into()),
+    })
+}
+
+fn ask_launcher(
+    provider: &mut dyn Any,
+    method: usize,
+    args: &[u8],
+    _: &mut Borrowed<'_>,
+    handles: &mut Handles,
+) -> Dispatched {
+    let Launcher(traits) = wire::provider(provider)?;
+    let asked = asked(&traits.launcher, method, args)?;
+    let answered = match launcher(asked) {
+        Answer::Now(answered) => answered,
+        Answer::Later(wait) => return answer(NativeCall::Pending(later(wait)), handles),
+    };
+    let mut out = Encoder::new(handles);
+    let handle = |out: &mut Encoder<'_>, held| {
+        let traits = Arc::clone(traits);
+        let number = traits.handle;
+        out.handle(Box::new(File { held, traits }), number, ask_file)
+    };
+    match answered {
+        // `version` and `releases`, whose type is no `Result`.
+        Ok(Value::Text(text)) => out.string(&text),
+        Ok(Value::Known(text)) => {
+            out.tag(usize::from(text.is_some()));
+            if let Some(text) = text {
+                out.string(&text);
+            }
+        }
+        Ok(Value::File(held)) => {
+            out.tag(0);
+            handle(&mut out, held)?;
+        }
+        Ok(Value::Maybe(held)) => {
+            out.tag(0);
+            out.tag(usize::from(held.is_some()));
+            if let Some(held) = held {
+                handle(&mut out, held)?;
+            }
+        }
+        answered => encode(&answered, &mut out)?,
+    }
+    Ok(native::Answer::Ready(out.into_bytes()))
+}
+
+fn ask_file(
+    provider: &mut dyn Any,
+    method: usize,
+    args: &[u8],
+    _: &mut Borrowed<'_>,
+    handles: &mut Handles,
+) -> Dispatched {
+    let File { held, traits } = wire::provider(provider)?;
+    let asked = asked(&traits.lock_file, method, args)?;
+    let disposes = asked == Asked::Dispose;
+    let call = match held.answer(asked) {
+        // `dispose!`, whose type is no `Result`.
+        Answer::Now(_) if disposes => return Ok(native::Answer::Ready(Vec::new())),
+        Answer::Now(answered) => NativeCall::Ready(Ok(answered)),
+        // An abandoned wait ends with the lock's holder, and its file with
+        // it.
+        Answer::Later(wait) => NativeCall::Pending(later(wait)),
+    };
+    answer(call, handles)
+}
+
+/// The call that ends with `wait`.
+fn later(wait: Box<dyn FnOnce() -> Answered + Send>) -> PendingCall<Answered> {
+    let (call, completion) = pending(|| ());
+    Answer::later(wait, move |answered| completion.complete(Ok(answered)));
+    call
+}
+
+/// Answers a method whose type is a `Result` that holds no file.
+fn answer(call: NativeCall<Answered>, handles: &mut Handles) -> Dispatched {
+    let encoded = |answered: Answered, handles: &mut Handles| {
+        let mut out = Encoder::new(handles);
+        encode(&answered, &mut out)?;
+        Ok(out.into_bytes())
+    };
+    wire::answer(call, encoded, handles)
+}
+
+/// Writes a `Result` that holds no file.
+fn encode(answered: &Answered, out: &mut Encoder<'_>) -> HostResult<()> {
+    let value = match answered {
+        Ok(value) => value,
+        Err(error) => {
+            out.tag(1);
+            out.string(error);
+            return Ok(());
+        }
+    };
+    out.tag(0);
+    match value {
+        Value::Nothing(()) => (),
+        Value::Bool(value) => out.bool(*value),
+        Value::Bytes(bytes) => out.bytes(bytes),
+        Value::Text(_) | Value::Known(_) | Value::File(_) | Value::Maybe(_) => {
+            return Err(HostError(
+                "the launcher gave an answer of another type".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The lock files that Wasmtime gives a program: what
+    /// `tests/all/launcher.rs` has a program on Node do.
+    #[test]
+    fn a_program_locks_files() -> Result<(), String> {
+        let root = std::env::temp_dir();
+        let dir = hd_testkit::Scratch::new(&root.to_string_lossy(), "hd-launcher-native");
+        for (file, text) in [
+            (
+                "hd.toml",
+                include_str!("../../tests/all/programs/launcher/hd.toml"),
+            ),
+            (
+                "src/main.hd",
+                include_str!("../../tests/all/programs/launcher/locks.hd"),
+            ),
+            (
+                "src/host.hd",
+                include_str!("../../../../selfhost/src/host.hd"),
+            ),
+            ("provider.mjs", "export default {};\n"),
+        ] {
+            let path = dir.join(file);
+            std::fs::create_dir_all(path.parent().expect("a folder")).expect("folder");
+            std::fs::write(path, text).expect("write");
+        }
+        let program = crate::disk::load_package(&dir)?;
+        let wasm = crate::build_stage(&program, &mut crate::report::Reporter::stderr(false))
+            .map_err(|_| "it does not build")?;
+        let contract = hd_host_abi::schema::from_wasm(&wasm)?.ok_or("no contract")?;
+        let image = dir.join("locks.cwasm");
+        let bytes = crate::engine::program_image(&wasm, hd_base::hash128(&wasm))?;
+        std::fs::write(&image, bytes).map_err(|e| e.to_string())?;
+        let said = dir.join("out.txt");
+        let io = HostIo {
+            out: Box::new(std::fs::File::create(&said).map_err(|e| e.to_string())?),
+            err: Box::new(std::io::stderr()),
+            input: None,
+        };
+        let path = dir.join("own.lock").to_string_lossy().into_owned();
+        let end = run(
+            &image,
+            &contract,
+            &super::super::setup(&contract, vec![path]),
+            io,
+        )?;
+        assert_eq!(end, RunEnd::Exit(0));
+        let expected = include_str!("../../tests/all/programs/launcher/locks.txt");
+        assert_eq!(
+            std::fs::read_to_string(&said).map_err(|e| e.to_string())?,
+            expected.replace("9.8.7", crate::disk::TOOLCHAIN)
+        );
+        Ok(())
+    }
+}

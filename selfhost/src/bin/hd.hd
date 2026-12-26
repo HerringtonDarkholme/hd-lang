@@ -1,0 +1,104 @@
+## The program `hd` (#3384): reads the command line and runs the command it
+## names. `crates/hd_command/src/launcher.rs` starts it, for the commands
+## that are here; `PORTED` there lists them.
+##
+## Cost: its command's.
+use pkg.command.add
+use pkg.command.clean
+use pkg.command.fetch
+use pkg.command.fmt
+use pkg.command.help
+use pkg.command.machine.host_machine
+use pkg.command.new
+use pkg.command.release
+use pkg.command.remove
+use pkg.command.update
+use pkg.command.words.format_after_command
+use pkg.deps.machine.Machine
+use pkg.host.Launcher
+use std.cli.{Args, args}
+use std.console.{ConsoleInput, print}
+use std.fs.{FsRead, FsWrite}
+use std.host.{Env, Sys}
+use std.http.Http
+use std.process.{ExitCode, Process}
+use std.time.Clock
+
+pub fn main!(
+) -> ExitCode $ Args + Clock + Console + ConsoleInput + Env + FsRead + FsWrite + Http + Launcher + Process + Sys:
+    ExitCode(command!(format_after_command(args())))
+
+fn command!(
+    list: List[string],
+) -> u8 $ Clock + Console + ConsoleInput + Env + FsRead + FsWrite + Http + Launcher + Process + Sys:
+    match help.asked(&list):
+        .Some(text) =>
+            print(text)
+            return 0
+        .None => ()
+    machine := host_machine()
+    status := $.with(Machine=machine):
+        named!(&list)
+    machine.finish!()
+    status
+
+fn named!(
+    list: &List[string],
+) -> u8 $ Console + ConsoleInput + Env + FsRead + FsWrite + Launcher + Machine + Process + Sys:
+    let rest: List[string] = list.iter().skip(1).copied().collect()
+    match list.first():
+        .Some("add") => add.run!(rest)
+        .Some("clean") => clean.run!(rest)
+        .Some("fetch") => fetch.run!(rest)
+        .Some("fmt") => fmt.run!(rest)
+        .Some("help") => help.run!(rest)
+        .Some("--help") => help.run!(rest)
+        .Some("new") => new.run!(rest)
+        .Some("release") => release.run!(rest)
+        .Some("remove") => remove.run!(rest)
+        .Some("update") => update.run!(rest)
+        _ => help.usage()
+
+tests:
+    use pkg.command.machine.FakeLauncher
+    use std.console.{MemoryConsole, ScriptedInput}
+    use std.fs.MemoryFs
+    use std.host.{ScriptedEnv, ScriptedSys}
+    use std.http.ScriptedHttp
+    use std.process.ScriptedProcess
+    use std.testing.it_each
+    use std.time.{ManualClock, Timestamp}
+
+    it_each("the first word names the command", [
+        ([], "101 usage: hd COMMAND"),
+        (["bogus"], "101 usage: hd COMMAND"),
+        (["--help"], "0 usage: hd COMMAND"),
+        (["help", "fmt"], "0 usage: hd fmt "),
+        (["release", "--help"], "0 usage: hd release "),
+        (["release"], "101 hd release: "),
+        (["add"], "101 hd add: "),
+        (["clean", "x"], "101 error: `hd clean` "),
+        (["fetch", "x"], "101 error: `hd fetch` "),
+        (["new"], "101 error: `hd new` "),
+        (["remove"], "101 hd remove: "),
+        (["update", "x"], "101 hd update: "),
+        (["fmt", "--bad"], "101 error: `hd fmt` has no option `--bad`"),
+    ], body=fn!(row: (List[string], string)):
+        console := MemoryConsole::new()
+        files := MemoryFs::new()
+        status := $.with(
+            Clock=ManualClock::new(Timestamp::from_unix_milliseconds(0)),
+            Console=console,
+            ConsoleInput=ScriptedInput::new([]),
+            Env=ScriptedEnv::new({}),
+            FsRead=files,
+            FsWrite=files,
+            Http=ScriptedHttp::new(),
+            Launcher=box(FakeLauncher {}),
+            Process=ScriptedProcess::new(),
+            Sys=ScriptedSys::new({ "current_dir": "/w" }),
+        ):
+            command!(row._0)
+        said := "$status ${console.output().join("")}${console.error_output().join("")}"
+        assert(said.starts_with(row._1), said)
+    )

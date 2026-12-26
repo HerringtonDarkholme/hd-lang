@@ -9,7 +9,7 @@ use std::path::Path;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use hd_deps::{Edits, Mode, Remote, Sum};
+use hd_deps::{Edits, Mode, Program, Remote, Sum};
 use hd_diag::Code;
 use hd_project::{CAPABILITY_KEYS, Grant};
 use hd_stages::{Front, Given};
@@ -110,10 +110,10 @@ fn a_sum_is_read_and_written() {
     assert_eq!(error.line, 1);
 }
 
-/// A selection that only read is not made again while what it read is as it
-/// was, and is when a manifest changes.
+/// A program that a job only read is not loaded again while what it read is
+/// as it was, and is when a manifest changes.
 #[test]
-fn a_kept_selection_holds_while_its_files_do() {
+fn a_kept_program_holds_while_its_files_do() {
     install();
     let root = temp("kept");
     write(
@@ -124,35 +124,33 @@ fn a_kept_selection_holds_while_its_files_do() {
     write(&root, "lib/hd.toml", "[package]\nname = \"lib\"\n");
     let app = root.join("app");
     // Each command has a `Remote` of its own.
-    let select = |edited: Option<&str>| {
+    let load = |edited: Option<&str>| {
         let directory = hd_base::path::canonicalize(&app).expect("it is there");
         let edited = edited.map(|text| Edits {
             directory: directory.to_str().expect("UTF-8"),
             text,
         });
-        Remote::new(root.join("cache"))
-            .select(
-                std::slice::from_ref(&app),
-                edited,
-                &Sum::default(),
-                Mode::Verify,
-            )
-            .expect("the stage answers")
+        let loaded = Remote::new(root.join("cache"))
+            .load(&[&app], edited, Mode::Verify)
+            .expect("the stage answers");
+        let names: Vec<_> = loaded.files.iter().map(|f| f.name.clone()).collect();
+        let [program]: [Result<Program, String>; 1] =
+            loaded.programs.try_into().expect("one package");
+        (names, program.expect("a program"))
     };
     let started = || STARTED.load(Ordering::SeqCst);
     let before = started();
-    let first = select(None);
-    assert_eq!(first.problems, []);
-    assert_eq!(first.packages[0].requires, [("lib".to_owned(), 1)]);
+    let first = load(None);
+    assert_eq!(first.1.requires, [("lib".to_owned(), 1)]);
+    assert_eq!(first.0, ["app", "lib"]);
     assert_eq!(started(), before + 1);
-    assert_eq!(select(None), first);
+    assert_eq!(load(None), first);
     assert_eq!(started(), before + 1, "nothing changed");
     write(&root, "lib/hd.toml", "[package]\nname = \"other\"\n");
-    assert_eq!(select(None).packages[1].manifest.name, "other");
+    assert_eq!(load(None).0, ["app", "other"]);
     assert_eq!(started(), before + 2, "a manifest changed");
     // `app` alone, as a command is about to write it.
-    let alone = select(Some("[package]\nname = \"app\"\n"));
-    assert_eq!(alone.packages.len(), 1);
+    assert_eq!(load(Some("[package]\nname = \"app\"\n")).0, ["app"]);
     assert_eq!(started(), before + 3);
 }
 

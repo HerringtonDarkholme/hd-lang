@@ -42,6 +42,8 @@ record() {
 build() {
   set -euo pipefail
   local name="$1" package="$out/build/$2" record="$out/$3" entry="src/bin/$1_stage.hd" made="$1.wasm"
+  # The program `hd` is no stage.
+  if [[ "$name" == hd ]]; then entry=src/bin/hd.hd; fi
   if [[ -f "$package.texts" ]]; then entry=src/bin/std_files.hd made="$name.files"; fi
   echo "build-stages.sh: building $made" >&2
   # V8's build: a module for Wasmtime may use wide arithmetic, which V8 lacks.

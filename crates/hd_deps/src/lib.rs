@@ -15,11 +15,10 @@ mod wire;
 
 pub use cache::{Cache, Scratch};
 pub use stage::{
-    Remote, Setup, add_to_workspace_list, capability_insertion, file_in, grant_problem, install,
-    is_version, member_to_run, package_version, parse_manifest, sources, tag_package, targets,
+    Remote, Setup, capability_insertion, file_in, grant_problem, install, member_to_run,
+    package_version, parse_manifest, targets,
 };
 pub use wire::{
-    Change, Edits, Fetched, FileIn, Files, Installed, Loaded, ManifestError, ManifestProblem,
-    Member, Mode, Package, Place, Problem, Program, Read, Refusal, Refused, Report, Runnable,
-    Selection, Single, Sources, Start, Sum, SumError, Targets, Template, Wanted,
+    Edits, Fetched, FileIn, Files, Installed, Loaded, ManifestError, ManifestProblem, Member, Mode,
+    Program, Read, Refusal, Report, Runnable, Single, Start, Sum, SumError, Targets, Wanted,
 };

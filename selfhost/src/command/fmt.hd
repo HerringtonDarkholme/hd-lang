@@ -1,0 +1,291 @@
+## `hd fmt [--check] [FILE...]` (Formatting, `cli.fmt.*`): each `.hd` file of
+## the selected packages, or the named FILEs. No other module is read and no
+## type is checked (`cli.fmt.no-check`).
+##
+## Cost: per package its sources' listing, and per file one read, one parse
+## and one layout.
+use pkg.command.places.here
+use pkg.command.report.{HD_FAILURE, fail}
+use pkg.command.words.{Flag, Flags, Words}
+use pkg.deps.sources.list
+use pkg.deps.workspace.Manifests
+use pkg.diag.lines.line_index
+use pkg.diag.record.{Place, Report, error}
+use pkg.diag.render.lines
+use pkg.fmt.format.format
+use pkg.syntax.lexer.Diagnostic
+use std.console.{eprint, println}
+use std.fs.{FsError, FsRead, FsWrite, OpenOptions, canonicalize, lstat, read_text, remove, rename}
+use std.fs.{set_permissions, stat}
+use std.host.Sys
+use std.path.Path
+
+@derive(Eq, Debug)
+struct Options:
+    check: bool = false
+    files: List[string] = []
+    packages: List[string] = []
+
+## A file to format: where it is, and how it is named.
+@derive(Eq, Debug)
+struct Job:
+    path: Path
+    shown: string
+
+fn options(args: List[string]) -> Result[Options, string]:
+    let mut words = Words::new(args)
+    let mut flags = Flags {}
+    let mut out = Options {}
+    while true:
+        let .Some(word) = words.next() else:
+            break
+        # `cli.jobs` is accepted; the files are formatted one by one.
+        if flags.take(&mut words, word, &[Flag.Jobs, Flag.Package])?:
+            continue
+        if word == "--check":
+            out.check = true
+        else if word.starts_with("-"):
+            return .Err("`hd fmt` has no option `$word`")
+        else:
+            out.files.push(word)
+    if !out.files.is_empty() && !flags.packages.is_empty():
+        return .Err("`hd fmt` takes FILEs or `-p NAME`, not both")
+    out.packages = flags.packages
+    .Ok(out)
+
+pub fn run!(args: List[string]) -> u8 $ Console + FsRead + FsWrite + Sys:
+    options := match options(args):
+        .Ok(options) => options
+        .Err(why) => return fail(why)
+    jobs := match jobs!(&options):
+        .Ok(jobs) => jobs
+        .Err(why) => return fail(why)
+    let failed = false
+    let unformatted = false
+    for job in &jobs:
+        match format_one!(job, options.check):
+            .Ok(changed) => unformatted = unformatted || changed
+            .Err(reports) =>
+                failed = true
+                eprint(lines(&reports, false))
+    # `cli.exit.fmt-check`.
+    if failed: HD_FAILURE else if options.check && unformatted: 1 else: 0
+
+## The files that a command line names, else those of each selected package
+## (`cli.fmt.package`).
+fn jobs!(options: &Options) -> Result[List[Job], string] $ FsRead + Sys:
+    let mut jobs: List[Job] = []
+    if !options.files.is_empty():
+        for file in &options.files:
+            jobs.push(Job { path: Path(*file), shown: *file })
+        return .Ok(jobs)
+    start := "${here()?}"
+    let mut manifests = Manifests::new()
+    let mut roots: List[(string, string)] = []
+    match manifests.scope!(start, &options.packages)?:
+        .Some(members) =>
+            for member in members:
+                roots.push((member.directory, "${member.shown}/"))
+        .None =>
+            let .Some(root) = manifests.package!(start) else:
+                return .Err(
+                    "outside any package, `hd fmt` needs a FILE; pass one, or create a package with `hd new`",
+                )
+            roots.push((root, ""))
+    for (root, prefix) in roots:
+        directory := manifests.source_directory!(root)
+        sources := list!(root, directory, .Format)?
+        for file in &sources.files:
+            below := sources.display(*file)
+            jobs.push(Job { path: Path(root).join(below), shown: "$prefix$below" })
+    .Ok(jobs)
+
+## Formats one file: whether formatting changes it, or the reports that
+## leave it untouched (`cli.fmt.syntax-error`). With `check` it prints the
+## path of a file that would change and writes nothing (`cli.fmt.check`).
+fn format_one!(job: &Job, check: bool) -> Result[bool, List[Report]] $ Console + FsRead + FsWrite:
+    # The whole path is resolved once, linked directories above it included,
+    # so that the file is replaced where it is and every link stays.
+    target := canonicalize!(job.path).map_err(wrong)?
+    text := read_text!(target).map_err(wrong)?
+    laid_out := match format(text.to_utf8()):
+        .Ok(laid_out) => laid_out
+        .Err(found) => return .Err(syntax_errors(text, job.shown, &found))
+    if laid_out == text:
+        return .Ok(false)
+    if check:
+        println(if linked!(job.path): "$target" else: job.shown)
+    else:
+        replace!(target, laid_out).map_err(wrong)?
+    .Ok(true)
+
+fn wrong(e: FsError) -> List[Report]:
+    [error("$e")]
+
+## Whether `path` or a directory above it, as it is written, is a link.
+fn linked!(path: Path) -> bool $ FsRead:
+    for part in path.ancestors():
+        if (
+            lstat!(part)
+                .is_ok_and(fn(e):
+                    e.is_some_and(fn(e): e.kind == .Symlink)
+                )
+        ):
+            return true
+    false
+
+## Replaces the file at `target` whole, through a file beside it. That may
+## have any name, so one that is there is never written over.
+fn replace!(target: Path, text: string) -> Result[void, FsError] $ FsRead + FsWrite:
+    mode := stat!(target)?.and_then(fn(entry): entry.mode)
+    staged := Path("$target.fmt-tmp")
+    placed := match stage!(staged, text)?:
+        .Ok(()) => place!(staged, target, mode)
+        failed => failed
+    if placed.is_err():
+        _ := remove!(staged)
+    placed
+
+## Makes the file at `path`, which is not there yet, or gives the error of
+## that; and then writes `text` to it, or gives the error of that.
+fn stage!(path: Path, text: string) -> Result[Result[void, FsError], FsError] $ FsWrite:
+    using! file = OpenOptions::new().write(true).create_new(true).open!(path)?
+    .Ok(file.write!(text.to_utf8()).map_err(fn(e): FsError.Other("$path: $e")))
+
+fn place!(staged: Path, target: Path, mode: u32?) -> Result[void, FsError] $ FsWrite:
+    match mode:
+        .Some(mode) => set_permissions!(staged, mode)?
+        .None => ()
+    rename!(staged, target)
+
+## The reports of a file that does not parse, each at its line and column
+## through one line index of the file.
+fn syntax_errors(text: string, shown: string, found: &List[Diagnostic]) -> List[Report]:
+    index := line_index(text)
+    found.map(fn(d):
+        let (line, column) = index.line_column(usize(d.lo))
+        Report {
+            code: .Some(d.code),
+            message: "the file does not parse, so `hd fmt` leaves it as it is",
+            place: Place { file: .Some(shown), line: .Some(u64(line)), column: .Some(u64(column)) },
+        }
+    )
+
+tests:
+    use std.console.MemoryConsole
+    use std.fs.{MemoryFs, create_dir_all, list_dir, symlink, write_text}
+    use std.host.ScriptedSys
+    use std.testing.it_each
+
+    fn loose() -> string:
+        "let  x:i64=1\n"
+
+    fn tidy() -> string:
+        "let x: i64 = 1\n"
+
+    ## A disk with `files`, whose working directory is `/work`.
+    fn disk!(files: List[(string, string)]) -> *mut MemoryFs:
+        disk := MemoryFs::new()
+        $.with(FsWrite=disk):
+            for (path, text) in files:
+                create_dir_all!(Path(path).parent().unwrap()).unwrap()
+                write_text!(Path(path), text).unwrap()
+        disk
+
+    ## A command's status, output and error output.
+    fn formatted!(disk: *mut MemoryFs, line: string) -> (u8, string, string):
+        console := MemoryConsole::new()
+        let args: List[string] = line.split(" ").filter(fn(word): word != "").collect()
+        $.with(
+            Console=console,
+            FsRead=disk,
+            FsWrite=disk,
+            Sys=ScriptedSys::new({ "current_dir": "/work", "os": "linux" }),
+        ):
+            status := run!(args)
+            (status, console.output().join(""), console.error_output().join(""))
+
+    fn text!(disk: *mut MemoryFs, path: string) -> string:
+        $.with(FsRead=disk):
+            read_text!(Path(path)).unwrap()
+
+    it_each(
+        "a command line it cannot read is an error",
+        [
+            ("--fix", "`hd fmt` has no option `--fix`"),
+            ("-p a b.hd", "`hd fmt` takes FILEs or `-p NAME`, not both"),
+            ("--jobs 0", "`--jobs 0`: N is a whole number of at least 1"),
+            (
+                "",
+                "outside any package, `hd fmt` needs a FILE; pass one, or create a package with `hd new`",
+            ),
+        ],
+        body=fn!(row: (string, string)):
+            assert_equal(formatted!(disk!([]), row._0), (101, "", "error: ${row._1}\n"))
+    )
+
+    it("a package's sources, tests and tasks are formatted"):
+        disk := disk!(
+            [
+                ("/work/hd.toml", "[package]\nname = \"a\"\n"),
+                ("/work/src/lib.hd", loose()),
+                ("/work/src/tidy.hd", tidy()),
+                ("/work/tests/t.hd", loose()),
+                ("/work/tasks/t.hd", loose()),
+                ("/work/other/x.hd", loose()),
+            ],
+        )
+        assert_equal(formatted!(disk, "--check"), (1, "src/lib.hd\ntasks/t.hd\ntests/t.hd\n", ""))
+        assert_equal(text!(disk, "/work/src/lib.hd"), loose())
+        assert_equal(formatted!(disk, "--jobs 2"), (0, "", ""))
+        for path in ["src/lib.hd", "tests/t.hd", "tasks/t.hd"]:
+            assert_equal(text!(disk, "/work/$path"), tidy(), reason=path)
+        assert_equal(text!(disk, "/work/other/x.hd"), loose())
+        assert_equal(formatted!(disk, "--check"), (0, "", ""))
+
+    it("members are named from the workspace's root"):
+        disk := disk!(
+            [
+                ("/work/hd.toml", "[workspace]\nmembers = [\"a\", \"libs/b\"]\n"),
+                ("/work/a/hd.toml", "[package]\nname = \"a\"\n"),
+                ("/work/a/src/lib.hd", loose()),
+                ("/work/libs/b/hd.toml", "[package]\nname = \"b\"\n[source]\nroot = \"code\"\n"),
+                ("/work/libs/b/code/lib.hd", loose()),
+            ],
+        )
+        assert_equal(formatted!(disk, "--check"), (1, "a/src/lib.hd\nlibs/b/code/lib.hd\n", ""))
+        assert_equal(formatted!(disk, "--check -p b"), (1, "libs/b/code/lib.hd\n", ""))
+
+    it("a file that does not parse is left as it is, and the others are formatted"):
+        disk := disk!([("/work/bad.hd", "pass\nlet = \n"), ("/work/good.hd", loose())])
+        let (status, out, err) = formatted!(disk, "/work/bad.hd /work/none.hd /work/good.hd")
+        assert_equal((status, out), (101, ""))
+        assert(
+            err.starts_with(
+                "error: /work/bad.hd:2:5: syntax-error: the file does not parse, so `hd fmt` leaves it as it is\n",
+            ),
+            reason=err,
+        )
+        assert(err.ends_with("error: not found: /work/none.hd\n"), reason=err)
+        assert_equal(text!(disk, "/work/bad.hd"), "pass\nlet = \n")
+        assert_equal(text!(disk, "/work/good.hd"), tidy())
+
+    it("a file behind a link is replaced where it is, with its mode"):
+        disk := disk!([("/shared/lib.hd", loose())])
+        $.with(FsWrite=disk):
+            create_dir_all!(Path("/work")).unwrap()
+            symlink!(Path("../shared/lib.hd"), Path("/work/lib.hd")).unwrap()
+            set_permissions!(Path("/shared/lib.hd"), 0o755).unwrap()
+        assert_equal(formatted!(disk, "--check /work/lib.hd"), (1, "/shared/lib.hd\n", ""))
+        assert_equal(formatted!(disk, "/work/lib.hd"), (0, "", ""))
+        $.with(FsRead=disk):
+            assert_equal(lstat!(Path("/work/lib.hd")).unwrap().unwrap().kind, .Symlink)
+            assert_equal(stat!(Path("/shared/lib.hd")).unwrap().unwrap().mode, .Some(0o755))
+            assert_equal(list_dir!(Path("/shared")).unwrap().len(), 1)
+        assert_equal(text!(disk, "/shared/lib.hd"), tidy())
+
+    it("a file with the staging file's name is kept"):
+        disk := disk!([("/work/a.hd", loose()), ("/work/a.hd.fmt-tmp", "keep")])
+        assert_equal(formatted!(disk, "/work/a.hd")._0, 101)
+        assert_equal(text!(disk, "/work/a.hd.fmt-tmp"), "keep")
+        assert_equal(text!(disk, "/work/a.hd"), loose())

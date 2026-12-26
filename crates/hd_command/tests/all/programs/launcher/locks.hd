@@ -1,0 +1,45 @@
+# Two opens of one lock file, through the trait of the program `hd`
+# (`selfhost/src/host.hd`).
+use pkg.host.{Launcher, LockFile}
+use std.cli.{Args, args}
+use std.console.println
+use std.task.join
+use std.time.{Clock, Duration, sleep}
+
+pub fn main!() -> void $ Args + Clock + Console + Launcher:
+    launcher := $.use(Launcher)
+    path := args()[0]
+    println("version ${launcher.version()}")
+    println("releases ${launcher.releases()}")
+    println("there ${launcher.existing_lock_file!(path).unwrap().is_some()}")
+    first := launcher.lock_file!(path).unwrap()
+    second := launcher.existing_lock_file!(path).unwrap().unwrap()
+    first.write!([1, 2, 3]).unwrap()
+    first.write!([7, 200]).unwrap()
+    println("holds ${debug(second.read!().unwrap())}")
+    first.lock!(false).unwrap()
+    println("free ${second.try_lock!(false).unwrap()}")
+    # The wait stops one task alone.
+    let order: *mut List[string] = box([])
+    _ := join!(taken(second, order), given(first, order))
+    println("order ${order.join(" ")}")
+    second.unlock!().unwrap()
+    first.lock!(true).unwrap()
+    println("shared ${second.try_lock!(true).unwrap()}")
+    second.unlock!().unwrap()
+    println("held ${second.try_lock!(false).unwrap()}")
+    # It gives the lock back too.
+    first.dispose!()
+    println("alone ${second.try_lock!(false).unwrap()}")
+    println("closed ${first.read!().unwrap_err()}")
+    first.dispose!()
+    println("bad ${launcher.lock_file!("$path/below").is_err()}")
+
+fn taken!(file: *mut dyn LockFile, order: *mut List[string]) -> void:
+    file.lock!(false).unwrap()
+    order.push("taken")
+
+fn given!(file: *mut dyn LockFile, order: *mut List[string]) -> void $ Clock:
+    sleep!(Duration::milliseconds(50))
+    order.push("given")
+    file.unlock!().unwrap()

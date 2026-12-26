@@ -18,8 +18,8 @@ pub(crate) struct Settings<'a> {
     pub(crate) fetches_assets: bool,
 }
 
-/// The package whose requirements a job changes: its canonical directory
-/// and the text of its `hd.toml`.
+/// The canonical directory of a package, and the text to read in place of
+/// its `hd.toml`.
 #[derive(Clone, Copy, Serialize)]
 pub struct Edits<'a> {
     pub directory: &'a str,
@@ -45,11 +45,6 @@ pub(crate) enum Job<'a> {
         key: &'a str,
         grant: &'a Grant,
     },
-    AddToWorkspace {
-        text: &'a str,
-        key: &'a str,
-        entry: &'a str,
-    },
     AddCapabilities {
         text: &'a str,
         names: &'a [String],
@@ -60,15 +55,6 @@ pub(crate) enum Job<'a> {
     },
     WriteSum {
         entries: &'a BTreeMap<String, String>,
-    },
-    IsVersion {
-        text: &'a str,
-    },
-    Select {
-        members: &'a [String],
-        edited: Option<Edits<'a>>,
-        entries: &'a BTreeMap<String, String>,
-        mode: Mode,
     },
     Targets {
         start: &'a str,
@@ -83,9 +69,6 @@ pub(crate) enum Job<'a> {
         path: &'a str,
         written: &'a str,
     },
-    Sources {
-        directory: &'a str,
-    },
     Load {
         directories: &'a [&'a str],
         edited: Option<Edits<'a>>,
@@ -99,35 +82,11 @@ pub(crate) enum Job<'a> {
         wanted: &'a [Wanted<'a>],
         entries: &'a BTreeMap<String, String>,
     },
-    Add {
-        package: Edits<'a>,
-        words: &'a [String],
-        name: Option<&'a str>,
-        dev: bool,
-        from: &'a str,
-    },
-    Update {
-        package: Edits<'a>,
-        name: Option<&'a str>,
-        query: Option<&'a str>,
-    },
-    Remove {
-        package: Edits<'a>,
-        name: &'a str,
-    },
     Install {
         word: &'a str,
     },
-    Template {
-        word: &'a str,
-        name: &'a str,
-    },
     PackageVersion {
         directory: &'a str,
-    },
-    TagPackage {
-        directory: &'a str,
-        version: &'a str,
     },
 }
 
@@ -184,79 +143,6 @@ pub struct Sum {
     pub entries: BTreeMap<String, String>,
 }
 
-/// A line of the `hd.toml` in a directory.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct Place {
-    pub directory: PathBuf,
-    pub line: u32,
-}
-
-/// A dependency problem: its code (`None` for one no rule names, as an
-/// input/output error), where it is, and the message.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct Problem {
-    #[serde(deserialize_with = "maybe_code")]
-    pub code: Option<Code>,
-    pub place: Place,
-    pub message: String,
-}
-
-/// A package of the selected graph.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct Package {
-    /// Its canonical directory: a local package's, or a version's in the
-    /// cache.
-    pub directory: PathBuf,
-    pub manifest: Manifest,
-    /// A fetched version's `HOST_PATH@VERSION`; `None` for a local
-    /// package.
-    pub fetched: Option<String>,
-    /// Its identity (`module.dep.identity`): a fetched version's host path
-    /// and compatibility line, as `github.com/acme/json@2`, or a local
-    /// package's canonical directory.
-    pub identity: String,
-    /// Each requirement's key and the index of its package.
-    pub requires: Vec<(String, usize)>,
-    /// The dev requirements of a member (`module.select.dev-dependencies`).
-    pub dev_requires: Vec<(String, usize)>,
-}
-
-/// The selected graph and its `hd.sum` lines.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
-pub struct Selection {
-    /// The members first, in the order given, then the other local
-    /// packages, then the selected versions.
-    pub packages: Vec<Package>,
-    /// The `hd.sum` lines of the whole selection: the existing entries, or
-    /// the hashes of versions they lack.
-    pub sums: BTreeMap<String, String>,
-    pub problems: Vec<Problem>,
-}
-
-/// Why a command changes nothing.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct Refused {
-    /// The diagnostic's code, when a rule names it.
-    #[serde(deserialize_with = "maybe_code")]
-    pub code: Option<Code>,
-    pub message: String,
-    /// Whether the command itself was wrong, not what it named.
-    pub usage: bool,
-}
-
-/// The manifest a dependency command is about to write.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct Change {
-    /// The text of `hd.toml`.
-    pub edited: String,
-    /// The lines of the requirements that only this text has.
-    pub new_lines: Vec<u32>,
-    /// What the command prints of what it did, once it is written.
-    pub lines: Vec<String>,
-    /// What it notes beside that.
-    pub notes: Vec<String>,
-}
-
 /// The package that a target of `hd install` names, and its program.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Installed {
@@ -272,25 +158,6 @@ pub struct Fetched {
     pub version: String,
     /// Its `HOST_PATH@VERSION`.
     pub key: String,
-}
-
-/// A template of `hd new`, in the cache.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct Template {
-    /// Its `HOST_PATH@VERSION`.
-    pub shown: String,
-    /// The directory of its tree in the cache.
-    pub directory: PathBuf,
-    /// Each of its files, by its path with `/`, sorted.
-    pub files: Vec<String>,
-    /// The text of its `hd.toml`, with the new package's name
-    /// (`cli.new.template.name`).
-    pub manifest: String,
-    /// Each symbolic link: its path, and the bytes of its target, which git
-    /// stores as a blob's.
-    pub links: Vec<(String, Vec<u8>)>,
-    /// The directories in it that are other packages, which it leaves out.
-    pub nested_packages: Vec<String>,
 }
 
 /// A member of a workspace.
@@ -345,14 +212,6 @@ pub struct Single {
     pub problems: Vec<Report>,
     /// The grants of the package around it.
     pub capabilities: Vec<(String, Grant)>,
-}
-
-/// The files of a package.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct Sources {
-    /// The source root on disk, whose files are listed under `src/`.
-    pub directory: String,
-    pub files: Vec<String>,
 }
 
 /// A diagnostic, always an error.

@@ -286,28 +286,27 @@ tests:
         program
 
     it("jobs run one after another until an empty one"):
-        job := "{\"IsVersion\": {\"text\": \"1.0.0\"}}"
+        job := "{\"GrantProblem\": {\"key\": \"Clock\", \"grant\": \"All\"}}"
         program := ran!([job, job], fn(asked): [])
-        assert_equal(program.given.clone(), ["true", "true"])
+        assert_equal(program.given.clone(), ["null", "null"])
         assert_equal(program.asked.clone(), [])
 
     it("a program's output is the bytes after how it ended"):
-        head := """{"Exited":{"status":128,"signal":null,"stdout":0}}"""
-        program := ran!(
-            ["{\"TagPackage\": {\"directory\": \"/w\", \"version\": \"1.0.0\"}}"],
-            fn(asked): reply(1, "$head\nfatal: no worktree\n")
+        exited := fn(stdout: string) -> List[u8]:
+            head := """{"Exited":{"status":0,"signal":null,"stdout":"""
+            reply(1, "$head${stdout.to_utf8().len()}}}\n${stdout}a warning\n")
+        program := ran!(["{\"PackageVersion\": {\"directory\": \"/w\"}}"], fn(asked):
+            exited(if asked.contains("--points-at"): "refs/tags/v1.2.0\n" else: "/w/.git\n\nabc\n")
         )
-        given := program.given.get(0).expect("one answer")
-        if !given.contains("no worktree"):
-            panic(given)
+        assert_equal(program.given.clone(), ["{\"Ok\":\"1.2.0\"}"])
         first := program.asked.get(0).expect("git is asked")
         starts := first.starts_with("{\"Run\":{\"program\":\"git\",")
         if !starts || !first.ends_with("\"seconds\":120}}"):
             panic(first)
 
-    ## A `Select` of the package in `/w0`.
-    fn select_job() -> string:
-        """{"Select": {"members": ["/w0"], "edited": null, "entries": {}, "mode": "Verify"}}"""
+    ## A `Load` of the package in `/w0`.
+    fn load_job() -> string:
+        """{"Load": {"directories": ["/w0"], "edited": null, "mode": "Verify"}}"""
 
     it("a file that is not there and one that cannot be read are told apart"):
         path := Path("/w/hd.toml")
@@ -319,7 +318,8 @@ tests:
         assert_equal(asked(2, "denied").stat!(path).err(), .Some(.Other("denied")))
 
     ## A disk of `n` packages `/wI`, each of which needs the next one by
-    ## its path, as the program answers for it.
+    ## its path and none has a file beside its manifest, as the program
+    ## answers for it.
     fn disk(asked: string, n: usize) -> List[u8]:
         path := match asked.split_once("\"path\":\""):
             .Some((_, rest)) =>
@@ -335,15 +335,17 @@ tests:
             return reply(1, "[package]\nname = \"$name\"\n$needs")
         if asked.starts_with("{\"Canonicalize\""):
             return reply(1, "\"/$name\"")
-        if asked.starts_with("{\"Kind\""):
+        if asked.starts_with("{\"Kind\"") && name.starts_with("w"):
             return reply(1, (if path.ends_with(".toml"): "\"File\"" else: "\"Directory\""))
+        if asked.starts_with("{\"List\""):
+            return reply(1, "[[\"hd.toml\",\"File\"]]")
         reply(0, "")
 
     fn requests!(n: usize) -> usize:
-        program := ran!([select_job()], fn(asked): disk(asked, n))
+        program := ran!([load_job()], fn(asked): disk(asked, n))
         given := program.given.get(0).expect("one answer")
         assert_equal(given.split("\"directory\":\"/w").count(), n + 1)
         program.asked.len()
 
     it("a job asks for each package a fixed number of times"):
-        assert_equal((requests!(10), requests!(100)), (20, 200))
+        assert_equal((requests!(10), requests!(100)), (85, 805))

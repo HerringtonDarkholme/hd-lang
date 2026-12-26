@@ -2,19 +2,17 @@
 ## and their answers, both JSON. `crates/hd_deps` asks for them.
 use pkg.deps.assets.{Assets, Refusal, Wanted}
 use pkg.deps.cache.Cache
-use pkg.deps.commands.{Add, Change, Package, Refused, Source, Template}
-use pkg.deps.commands.{add, install_source, remove, template, update, update_to}
+use pkg.deps.commands.install_source
 use pkg.deps.git.Git
 use pkg.deps.machine.Machine
 use pkg.deps.place.{file_in, targets}
 use pkg.deps.program.{Choice, Loaded, Loader}
 use pkg.deps.remote.Remote
 use pkg.deps.runnable.member_to_run
-use pkg.deps.select.{Edited, Mode, Request, select}
-use pkg.deps.sources.list
+use pkg.deps.select.{Edited, Mode}
 use pkg.deps.sum.Sum
 use pkg.deps.workspace.Manifests
-use pkg.project.edit.{add_to_workspace_list, capability_insertion}
+use pkg.project.edit.capability_insertion
 use pkg.project.manifest.{Grant, Manifest, ManifestError, parse_manifest}
 use pkg.project.problems.{Problem, grant_problem, package_name_problem, problems, valid_grants}
 use pkg.project.version.{HostPath, Version, host_path}
@@ -38,22 +36,12 @@ pub struct Settings:
     ## release has.
     pub fetches_assets: bool
 
-## The package whose requirements a job changes: its canonical directory
-## and the text of its `hd.toml`, which parses.
-@derive(Deserialize)
-pub struct Edits:
-    pub directory: string
-    pub text: string
-
 @derive(Deserialize)
 pub enum Job:
     ## Reads an `hd.toml`: a `Read`, or why it does not parse.
     Manifest(text: string)
     ## Why `grant` is no grant for `key`, if it is none.
     GrantProblem(key: string, grant: Grant)
-    ## The text of an `hd.toml` with `entry` in its workspace's list `key`,
-    ## if it can have it.
-    AddToWorkspace(text: string, key: string, entry: string)
     ## Where an `hd.toml` lists the capabilities `names`, and the text to
     ## put there.
     AddCapabilities(text: string, names: List[string], development: bool)
@@ -61,10 +49,6 @@ pub enum Job:
     ReadSum(text: string)
     ## The text of an `hd.sum`.
     WriteSum(entries: Map[string, string])
-    ## Whether a text is a version.
-    IsVersion(text: string)
-    ## A `Selection`.
-    Select(members: List[string], edited: Edited?, entries: Map[string, string], mode: Mode)
     ## A `Targets`, of a command that starts in a directory with the `-p`
     ## flags `names`.
     Targets(start: string, names: List[string])
@@ -72,8 +56,6 @@ pub enum Job:
     MemberToRun(start: string, names: List[string], name: string?)
     ## A `FileIn`.
     File(path: string, written: string)
-    ## The `Sources` of a package, as `hd fmt` takes them.
-    Sources(directory: string)
     ## A `Loaded` of the packages in `directories`, with `edited` read in
     ## place of a manifest.
     Load(directories: List[string], edited: Edited?, mode: Mode)
@@ -82,18 +64,10 @@ pub enum Job:
     ## Fetches the libraries that are not here: the lines that `hd.sum`
     ## lacks.
     FetchLibraries(wanted: List[Wanted], entries: Map[string, string])
-    ## The dependency commands: a `Change`, or why there is none.
-    Add(package: Edits, words: List[string], name: string?, dev: bool, from: string)
-    Update(package: Edits, name: string?, query: string?)
-    Remove(package: Edits, name: string)
     ## The `Installed` that `hd install` builds.
     Install(word: string)
-    ## The `Template` of `hd new`.
-    Template(word: string, name: string)
     ## The version of the package in a directory of a worktree.
     PackageVersion(directory: string)
-    ## Tags the package in a directory of a worktree with a version.
-    TagPackage(directory: string, version: string)
 
 ## What an `hd.toml` says, and which of its rules it breaks.
 @derive(Serialize)
@@ -149,22 +123,14 @@ impl Server:
             .Manifest(text) =>
                 said(parse_manifest(text).map(fn(m): read(m, toolchain)))
             .GrantProblem(key, grant) => said(grant_problem(key, &grant))
-            .AddToWorkspace(text, key, entry) => said(add_to_workspace_list(text, key, entry))
             .AddCapabilities(text, names, development) =>
                 said(capability_insertion(text, &names, development))
             .ReadSum(text) =>
                 said(Sum::parse(text).map(fn(sum): sum.entries))
             .WriteSum(entries) => said(Sum { entries }.text())
-            .IsVersion(text) => said(Version::parse(text).is_some())
-            .Select(members, edited, entries, mode) =>
-                sum := Sum { entries }
-                said(select!(Request { members, edited, sum, mode, toolchain }, remote))
             .Targets(start, names) => said(targets!(start, &names))
             .MemberToRun(start, names, name) => said(member!(start, &names, name))
             .File(path, written) => said(file_in!(path, written))
-            .Sources(directory) =>
-                source := Manifests::new().source_directory!(directory)
-                said(list!(directory, source, .Format))
             .Load(directories, edited, mode) =>
                 let mut loader = Loader::new(toolchain, fetching, choice=Choice { mode, edited })
                 for directory in directories:
@@ -176,23 +142,7 @@ impl Server:
                     found.push(assets.find!(w, &entries))
                 said(found)
             .FetchLibraries(wanted, entries) => said(assets.fetch!(&wanted, &entries))
-            .Add(package, words, name, dev, from) =>
-                asked := Add { words, name, dev, from, windows }
-                let change: Result[Change, Refused] = match opened(package):
-                    .Ok(package) => add!(&package, &asked, remote)
-                    .Err(refused) => .Err(refused)
-                said(change)
-            .Update(package, name, query) =>
-                let change: Result[Change, Refused] = match (opened(package), name, query):
-                    (.Ok(package), .Some(name), .Some(query)) =>
-                        update_to!(&package, name, query, remote)
-                    (.Ok(package), name, _) => update!(&package, name, remote)
-                    (.Err(refused), _, _) => .Err(refused)
-                said(change)
-            .Remove(package, name) =>
-                said(opened(package).and_then(fn(p): remove(&p, name)))
             .Install(word) => said(installed!(word, windows, toolchain, fetching, remote))
-            .Template(word, name) => said(template!(word, name, windows, remote))
             .PackageVersion(directory) =>
                 said(
                     Git::new()
@@ -201,11 +151,6 @@ impl Server:
                             v.map(fn(v): "$v")
                         )
                 )
-            .TagPackage(directory, version) =>
-                let tag: Result[string, string] = match Version::parse(version):
-                    .Some(version) => Git::new().tag_package!(directory, &version)
-                    .None => .Err("`$version` is no version")
-                said(tag)
 
 ## The package that `hd install` builds: the program of `loaded`.
 @derive(Serialize)
@@ -253,11 +198,6 @@ fn member!(start: string, names: &List[string], name: string?) -> Result[string?
                 .map(fn(m): Option.Some(m))
         .None => .Ok(.None)
 
-fn opened(package: Edits) -> Result[Package, Refused]:
-    match parse_manifest(package.text):
-        .Ok(manifest) => .Ok(Package { directory: package.directory, text: package.text, manifest })
-        .Err(e) => .Err(Refused { code: .None, message: "hd.toml: ${e.message}", usage: true })
-
 tests:
     use pkg.deps.testing.{answered, json_repository}
     use std.testing.it_each
@@ -281,24 +221,11 @@ tests:
             ),
             ("""{"GrantProblem": {"key": "Clock", "grant": "Deny"}}""", "null"),
             (
-                """{"AddToWorkspace": {"text": "[workspace]\\nmembers = []\\n", "key": "members", "entry": "a"}}""",
-                """"[workspace]\\nmembers = [\\"a\\"]\\n\"""",
-            ),
-            (
                 """{"AddCapabilities": {"text": "", "names": ["Clock"], "development": false}}""",
                 """[0,"\\n[capabilities]\\nClock = true\\n"]""",
             ),
             ("""{"ReadSum": {"text": ""}}""", """{"Ok":{}}"""),
             ("""{"WriteSum": {"entries": {}}}""", "\"\""),
-            ("""{"IsVersion": {"text": "v1"}}""", "false"),
-            (
-                """{"Remove": {"package": {"directory": "/w", "text": "[a"}, "name": "x"}}""",
-                """{"Err":{"code":null,"message":"hd.toml: unclosed table, expected `]`","usage":true}}""",
-            ),
-            (
-                """{"TagPackage": {"directory": "/w/lint", "version": "1.2.0"}}""",
-                """{"Ok":"lint/v1.2.0"}""",
-            ),
         ],
         body=fn!(row: (string, string)): assert_equal(answer!(row._0), row._1)
     )

@@ -1,0 +1,11 @@
+version 9.8.7
+releases https://github.com/
+there false
+holds [7, 200]
+free false
+order given taken
+shared true
+held false
+alone true
+closed the lock file is closed
+bad true

@@ -208,7 +208,8 @@ impl WasmtimeEngine {
         if let Some((interrupt, _)) = options.cancel {
             host.interrupt = Some(Arc::clone(&interrupt.flag));
         }
-        let mut inst = self.instantiate_host(m, host)?;
+        let bindings = options.bindings.map(|make| make());
+        let mut inst = self.instantiate_native(m, host, bindings, Entry::Main)?;
         if let Some((interrupt, bound)) = options.cancel {
             *interrupt
                 .waker

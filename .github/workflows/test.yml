@@ -1441,7 +1441,7 @@ jobs:
           HD_STD: ${{ github.workspace }}/target/release/lib/std
           FULL: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
           SHARED: >-
-            repl:: fix:: fmt_cmd:: doc_cmd:: wat:: pipeline_tests:: snapshot_update:: test_cmd::
+            repl:: fix:: doc_cmd:: wat:: pipeline_tests:: snapshot_update:: test_cmd::
             affected:: build_wat:: dbg:: doc_links:: doc_name:: doc_tests:: fixing::
             panic_frames:: property_tests:: spread_position:: test_bodies:: tests_block_items::
             work_report::

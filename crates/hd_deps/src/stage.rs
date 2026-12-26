@@ -25,8 +25,8 @@ use serde::de::DeserializeOwned;
 
 use crate::machine::Machine;
 use crate::wire::{
-    Change, Edits, FileIn, Installed, Job, Loaded, ManifestError, Mode, Read, Refusal, Refused,
-    Selection, Settings, Sources, Sum, SumError, Targets, Template, Wanted,
+    Edits, FileIn, Installed, Job, Loaded, ManifestError, Mode, Read, Refusal, Settings, Sum,
+    SumError, Targets, Wanted,
 };
 
 /// How this process runs the stage.
@@ -252,32 +252,10 @@ impl Remote {
         }
     }
 
-    /// Selects versions for `members`, the packages a command works on
-    /// first, as `hd.sum` holds `sum` (Version Selection,
-    /// `module.select.*`). `edited` is read in place of a member's
-    /// `hd.toml`, so that a command writes nothing before selection
-    /// succeeds (`cli.dep.unchanged-on-error`).
-    pub fn select(
-        &mut self,
-        members: &[PathBuf],
-        edited: Option<Edits<'_>>,
-        sum: &Sum,
-        mode: Mode,
-    ) -> Result<Selection, String> {
-        let members = members
-            .iter()
-            .map(|m| utf8(m).map(str::to_owned))
-            .collect::<Result<Vec<_>, _>>()?;
-        self.kept(&Job::Select {
-            members: &members,
-            edited,
-            entries: &sum.entries,
-            mode,
-        })
-    }
-
     /// Loads the packages in `directories`, each with every package it
-    /// reaches. `edited` is as [`Remote::select`]'s.
+    /// reaches (Version Selection, `module.select.*`). `edited` is read in
+    /// place of a member's `hd.toml`, so that a command writes nothing before
+    /// selection succeeds (`cli.dep.unchanged-on-error`).
     pub fn load(
         &mut self,
         directories: &[&Path],
@@ -321,68 +299,10 @@ impl Remote {
         })
     }
 
-    /// Plans `hd add` of the targets `words` (`cli.dep.add.*`); paths are
-    /// relative to the directory `from`.
-    pub fn add(
-        &mut self,
-        package: Edits<'_>,
-        words: &[String],
-        name: Option<&str>,
-        dev: bool,
-        from: &Path,
-    ) -> Result<Change, Refused> {
-        let from = utf8(from).map_err(stage)?;
-        self.change(&Job::Add {
-            package,
-            words,
-            name,
-            dev,
-            from,
-        })
-    }
-
-    /// Plans `hd update [NAME[@QUERY]]` (`cli.dep.update.*`).
-    pub fn update(
-        &mut self,
-        package: Edits<'_>,
-        name: Option<&str>,
-        query: Option<&str>,
-    ) -> Result<Change, Refused> {
-        self.change(&Job::Update {
-            package,
-            name,
-            query,
-        })
-    }
-
-    /// Plans `hd remove NAME` (`cli.dep.remove`).
-    pub fn remove(&mut self, package: Edits<'_>, name: &str) -> Result<Change, Refused> {
-        self.change(&Job::Remove { package, name })
-    }
-
-    fn change(&mut self, job: &Job<'_>) -> Result<Change, Refused> {
-        self.run::<Result<Change, Refused>>(job).map_err(stage)?
-    }
-
     /// The package that the target `word` of `hd install` names, fetched
     /// with its dependencies when it is not a directory (`cli.install.*`).
     pub fn install_source(&mut self, word: &str) -> Result<Installed, String> {
         self.run::<Result<Installed, String>>(&Job::Install { word })?
-    }
-
-    /// The template that `word` names, for a package named `name`
-    /// (`cli.new.template.*`).
-    pub fn template(&mut self, word: &str, name: &str) -> Result<Template, String> {
-        self.run::<Result<Template, String>>(&Job::Template { word, name })?
-    }
-}
-
-/// A failure of the stage, as a command's.
-fn stage(message: String) -> Refused {
-    Refused {
-        code: None,
-        message,
-        usage: true,
     }
 }
 
@@ -423,13 +343,6 @@ pub fn file_in(path: &Path, written: &Path) -> Result<FileIn, String> {
     shared(|stage| stage.kept(&Job::File { path, written }))
 }
 
-/// The files of the package in `directory`, for the formatter: a source
-/// file that is a link to nothing is an error.
-pub fn sources(directory: &Path) -> Result<Sources, String> {
-    let directory = utf8(directory)?;
-    shared(|stage| stage.kept::<Result<_, String>>(&Job::Sources { directory }))?
-}
-
 /// Reads an `hd.toml`. When the stage itself fails, the error says so.
 ///
 /// cost: the first call with a text reads it, or its kept answer; a command
@@ -462,12 +375,6 @@ pub fn grant_problem(key: &str, grant: &hd_project::Grant) -> Option<String> {
     shared(|stage| stage.kept(&Job::GrantProblem { key, grant })).unwrap_or_else(Some)
 }
 
-/// The text of a workspace's `hd.toml` with `entry` in its list `key`, or
-/// `None` when it has no such list to add to.
-pub fn add_to_workspace_list(text: &str, key: &str, entry: &str) -> Result<Option<String>, String> {
-    shared(|stage| stage.run(&Job::AddToWorkspace { text, key, entry }))
-}
-
 /// Where an `hd.toml` lists the capabilities `names`, a byte offset, and
 /// the text to put there; those of tests and tasks when `development`.
 pub fn capability_insertion(
@@ -484,23 +391,11 @@ pub fn capability_insertion(
     })
 }
 
-/// Whether `text` is a version (`module.version.tag`).
-pub fn is_version(text: &str) -> Result<bool, String> {
-    shared(|stage| stage.run(&Job::IsVersion { text }))
-}
-
 /// The version of the package in a directory of a worktree, if a tag of
 /// its commit gives one.
 pub fn package_version(directory: &Path) -> Result<Option<String>, String> {
     let directory = utf8(directory)?;
     shared(|stage| stage.run::<Result<Option<String>, String>>(&Job::PackageVersion { directory }))?
-}
-
-/// Tags the package in a directory of a worktree with `version`, and gives
-/// the tag (`cli.release.*`).
-pub fn tag_package(directory: &Path, version: &str) -> Result<String, String> {
-    let directory = utf8(directory)?;
-    shared(|stage| stage.run::<Result<String, String>>(&Job::TagPackage { directory, version }))?
 }
 
 impl Sum {

@@ -1,0 +1,85 @@
+## `hd fetch` (`cli.dep.fetch-assets`, `cli.dep.workspace-fetch`).
+use pkg.command.packages.fetch
+use pkg.command.report.{Reporter, fail}
+use pkg.command.words.with_format
+use pkg.deps.machine.Machine
+use pkg.host.Launcher
+use std.fs.{FsRead, FsWrite}
+use std.host.{Env, Sys}
+use std.process.Process
+
+pub fn run!(
+    args: List[string],
+) -> u8 $ Console + Env + FsRead + FsWrite + Launcher + Machine + Process + Sys:
+    let (json, words) = match with_format(args):
+        .Ok(read) => read
+        .Err(why) => return fail(why)
+    let mut reporter = Reporter::new(json)
+    match words.first():
+        .Some(word) => reporter.fail("`hd fetch` takes no operand or option `$word`")
+        .None =>
+            match fetch!():
+                .Ok(()) => reporter.finish(0)
+                .Err(reports) => reporter.stop(&reports)
+
+tests:
+    use pkg.command.testing.World
+
+    fn with_json(name: string) -> string:
+        "[package]\nname = \"$name\"\n[dependencies]\njson = \"github.com/acme/json@1.0.0\"\n"
+
+    it("each member's versions are fetched, and the missing lines added"):
+        world := World::new!(
+            [
+                ("/work/hd.toml", "[workspace]\nmembers = [\"a\", \"b\"]\n"),
+                ("/work/a/hd.toml", with_json("a")),
+                ("/work/b/hd.toml", with_json("b")),
+            ],
+        )
+        assert_equal(world.run!(run, ""), (0, "", ""))
+        assert(world.text!("/work/hd.sum").starts_with("github.com/acme/json@1.0.0 h1:"))
+        assert_equal(world.run!(run, ""), (0, "", ""))
+        assert_equal(world.fetched(), ["github.com/acme/json@1.0.0"])
+
+    it("a line of hd.sum that does not agree is an error at the requirement"):
+        hash := "h1:${"A".repeat(43)}="
+        sum := "github.com/acme/json@1.0.0 $hash\n"
+        world := World::new!([("/work/hd.toml", with_json("a")), ("/work/hd.sum", sum)])
+        let (status, _, err) = world.run!(run, "")
+        assert_equal(status, 101)
+        assert(err.contains("error: hd.toml:4:1: "), reason=err)
+        assert_equal(world.text!("/work/hd.sum"), sum)
+
+    it("what it cannot do is an error"):
+        for (files, line, why) in [
+            (
+                [],
+                "",
+                "`hd fetch` works on a package, and no `hd.toml` is at or above here; create a package with `hd new`",
+            ),
+            ([], "x", "`hd fetch` takes no operand or option `x`"),
+            (
+                [("/work/hd.toml", "[package]\nname = \"a\"\n"), ("/work/hd.sum", "x\n")],
+                "",
+                "hd.sum:1:1: hd.sum line 1 is not a source entry (`HOST_PATH@VERSION[/hd.toml] h1:HASH`) or asset entry (`HOST_PATH@VERSION/native/ASSET sha256:HASH`); restore hd.sum from version control, or delete the line and run `hd fetch`",
+            ),
+        ]:
+            assert_equal(World::new!(files).run!(run, line), (101, "", "error: $why\n"))
+
+    ## How often the disk is asked for `n` members, each with a path
+    ## requirement on the one before it.
+    fn questions!(n: usize) -> usize:
+        names := [for i in 0..n => "\"p$i\""]
+        let mut files = [("/work/hd.toml", "[workspace]\nmembers = [${names.join(", ")}]\n")]
+        for i in 0..n:
+            needs := if i == 0: "" else: "[dependencies]\np${i - 1} = { path = \"../p${i - 1}\" }\n"
+            files.push(("/work/p$i/hd.toml", "[package]\nname = \"p$i\"\n$needs"))
+            files.push(("/work/p$i/src/lib.hd", ""))
+        world := World::new!(files)
+        assert_equal(world.run!(run, ""), (0, "", ""))
+        world.questions()
+
+    it("the disk is asked the same of each member, however many there are"):
+        few := questions!(10)
+        many := questions!(40)
+        assert_equal((few, many), (72, 282))

@@ -328,41 +328,12 @@ pub struct Input<'a> {
     /// The `std.rt.host_provider` instance per entry row key whose host
     /// provider is installed behind a reference (`req.ref.host.reference-values`).
     pub host_refs: &'a [(Ty, Hash128)],
-    /// What the calls of each body of a list do, asked once per body whose
-    /// units a link makes.
-    pub body_calls: &'a AskCalls<'a>,
     /// The store of emitted units a dev link reads and fills (#2423),
     /// `None` where a link may not share one.
     pub units: Option<&'a dyn UnitStore>,
     /// The stages written in hd ([`ported`], #3384): the emitter, which makes
     /// this link's units, and the linker.
     pub ported: &'a dyn ported::Emitter,
-}
-
-/// Asks what the calls of some bodies do ([`BodyCalls`]); the second word: the
-/// build names its counts. The last is given what makes each body's, in the
-/// bodies' order: running it reads what the body's answers did
-/// ([`UnitStore::record`]).
-pub type AskCalls<'a> = dyn Fn(&[&Body], bool, &mut dyn FnMut(&mut dyn FnMut() -> BodyCalls)) -> StageResult<()>
-    + Sync
-    + 'a;
-
-/// What a body's calls do with counts and memory, which their callees'
-/// declarations and summaries say. The emitter decides what each value and
-/// parameter does with its count from these (`selfhost/src/emit/boundary.hd`).
-/// Each list is in instruction order.
-#[derive(Default)]
-pub struct BodyCalls {
-    /// Each argument a call takes with its count, by the call and the
-    /// argument's position.
-    pub owned: Vec<(u32, u32)>,
-    /// In a build that names its counts: those of them whose thin counts
-    /// stay with the caller, as a function value's may.
-    pub kept: Vec<(u32, u32)>,
-    /// The calls that write no memory their caller can reach, of a body that
-    /// refers to a pointer's target or of a build that names its counts: only
-    /// a short loan and the reason of a copy depend on them.
-    pub quiet: Vec<u32>,
 }
 
 /// The store of emitted units (#2423): what one instance's emission made,
@@ -924,7 +895,6 @@ fn link_hooked(
         runtime: input.runtime,
         features: input.features,
         host_refs: input.host_refs,
-        body_calls: input.body_calls,
         // The store's body hashes are of the bodies before the hook.
         units: None,
         ported: input.ported,

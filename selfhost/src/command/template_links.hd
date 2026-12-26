@@ -1,0 +1,451 @@
+## The symbolic links of a template (`cli.new.template.links.*`): resolved
+## against the template's own tree before `hd new` writes anything, and then
+## made in the new package.
+##
+## Prior art: Go's `filepath.walkSymlinks`, which resolves each component
+## before it handles a `..`. The whole tree is known here, so a link is
+## resolved once and a cycle is found, without a limit on the links followed.
+##
+## Cost: one step per component of a path or a target, and per link.
+use std.collections.Set
+use std.fs.{FsError, FsRead, FsWrite, create_dir_all, lstat, remove, stat, symlink, write_bytes}
+use std.path.Path
+
+## A file, by its path below the package's directory with `/`.
+pub type File = (string, List[u8])
+
+@derive(Eq)
+enum Kind:
+    Directory
+    File(index: usize)
+    Link(index: usize)
+    ## The directory of a package of its own, which the template leaves out.
+    Package
+
+struct Node:
+    parent: usize?
+    name: string
+    kind: Kind = Kind.Directory
+    children: Map[string, usize] = {}
+    ## Whether it holds, or is, something that the new package gets.
+    included: bool = false
+
+struct Link:
+    path: string
+    target: string
+    ## Its own node, and the one it leads to.
+    node: usize
+    leads: usize = 0
+
+@derive(Eq)
+enum State:
+    New
+    Visiting
+    Done
+
+struct Frame:
+    link: usize
+    ## The directory that the next part of the target is looked up in.
+    node: usize
+    part: usize = 0
+
+## The links of a template, each with the place in the tree it leads to.
+pub struct Plan:
+    nodes: List[Node] = [Node { parent: .None, name: "", included: true }]
+    links: List[Link] = []
+    # The links, each after those it leads through.
+    order: List[usize] = []
+    steps: usize = 0
+
+impl Plan:
+    ## The plan of a package without links.
+    pub fn none() -> Plan:
+        Plan {}
+
+    ## The plan of `links`, the path and the target of each, in the tree that
+    ## holds `files` and leaves out the packages in the directories
+    ## `packages`; or the error of a link that leads nowhere in it.
+    pub fn new(
+        files: &List[string],
+        links: &List[(string, List[u8])],
+        packages: &List[string],
+        windows: bool,
+    ) -> Result[Plan, string]:
+        let mut plan = Plan {}
+        for (i, path) in files.iter().enumerate():
+            node := plan.insert(*path, .File(i))
+            plan.include(node)
+        for path in packages:
+            _ := plan.insert(*path, .Package)
+        for (i, (path, bytes)) in links.iter().enumerate():
+            target := target(path, bytes, windows)?
+            node := plan.insert(path, .Link(i))
+            plan.include(node)
+            plan.links.push(Link { path, target, node })
+        plan.resolve()?
+        .Ok(plan)
+
+    fn insert(&mut self, path: string, kind: Kind) -> usize:
+        let node: usize = 0
+        for part in path.split("/"):
+            self.steps += 1
+            next := match self.nodes[node].children.get(&part):
+                .Some(next) => *next
+                .None =>
+                    next := self.nodes.len()
+                    self.nodes.push(Node { parent: .Some(node), name: part })
+                    self.nodes[node].children[part] = next
+                    next
+            node = next
+        self.nodes[node].kind = kind
+        node
+
+    ## Marks a node and the directories above it, each once.
+    fn include(&mut self, node: usize) -> void:
+        let at = node
+        while !self.nodes[at].included:
+            self.steps += 1
+            self.nodes[at].included = true
+            at = self.nodes[at].parent.unwrap_or(0)
+
+    ## Finds where each link leads. A link met on the way is resolved first,
+    ## on a stack of its own.
+    fn resolve(&mut self) -> Result[void, string]:
+        let parts: List[List[string]] = self.links.map(fn(link):
+            link.target.split("/").filter(fn(part): !part.is_empty()).collect()
+        )
+        let mut states = [for _ in &self.links => State.New]
+        for start in 0..self.links.len():
+            if states[start] == .Done:
+                continue
+            states[start] = .Visiting
+            let mut stack = [self.frame(start)]
+            while true:
+                let .Some(frame) = stack.pop() else:
+                    break
+                self.steps += 1
+                here := self.nodes[frame.node].kind == .Directory
+                let .Some(part) = parts[frame.link].get(frame.part) else:
+                    if self.links[frame.link].target.ends_with("/") && !here:
+                        return .Err(
+                            self.wrong(frame.link, "is dangling: target is not a directory"),
+                        )
+                    states[frame.link] = .Done
+                    self.links[frame.link].leads = frame.node
+                    self.order.push(frame.link)
+                    continue
+                if !here:
+                    why := "is dangling: a target component is not a directory"
+                    return .Err(self.wrong(frame.link, why))
+                next := self.step(&frame, part)?
+                reached := match self.nodes[next].kind:
+                    .Directory => next
+                    .File(_) => next
+                    .Package =>
+                        why := "points into nested package `${self.path(next)}`"
+                        return .Err(self.wrong(frame.link, why))
+                    .Link(link) =>
+                        match states[link]:
+                            .Done => self.links[link].leads
+                            .Visiting =>
+                                why := "is dangling: target contains a link cycle"
+                                return .Err(self.wrong(frame.link, why))
+                            .New =>
+                                states[link] = .Visiting
+                                stack.push(frame)
+                                stack.push(self.frame(link))
+                                continue
+                stack.push(Frame { link: frame.link, node: reached, part: frame.part + 1 })
+        .Ok(())
+
+    ## The start of a link's target: the directory the link is in.
+    fn frame(&self, link: usize) -> Frame:
+        Frame { link, node: self.nodes[self.links[link].node].parent.unwrap_or(0) }
+
+    ## The node that `part` names in the frame's directory.
+    fn step(&self, frame: &Frame, part: string) -> Result[usize, string]:
+        directory := &self.nodes[frame.node]
+        match part:
+            "." => .Ok(frame.node)
+            ".." =>
+                directory.parent.ok_or_else(
+                    fn(): self.wrong(frame.link, "escapes the template tree")
+                )
+            _ =>
+                directory.children.get(&part)
+                    .copied()
+                    .ok_or_else(fn(): self.wrong(frame.link, "is dangling: target does not exist"))
+
+    fn wrong(&self, link: usize, why: string) -> string:
+        found := &self.links[link]
+        "template link `${found.path}` $why (target `${found.target}`)"
+
+    fn path(&self, node: usize) -> string:
+        let mut parts: List[string] = []
+        let at = node
+        while true:
+            let .Some(parent) = self.nodes[at].parent else:
+                break
+            parts.push(self.nodes[at].name)
+            at = parent
+        parts.reversed().join("/")
+
+    ## The path of each link.
+    pub fn paths(&self) -> List[string]:
+        self.links.map(fn(link): link.path)
+
+    ## Makes the links in the directory `root`, which holds `files` already.
+    ## On Windows, which may let a user make no link, a link that cannot be
+    ## made becomes a copy of what it leads to
+    ## (`cli.new.template.links.windows-copy`).
+    pub fn write!(
+        &self,
+        root: Path,
+        files: &List[File],
+        windows: bool,
+    ) -> Result[void, string] $ FsRead + FsWrite:
+        for at in &self.order:
+            index := *at
+            link := &self.links[index]
+            path := root.join(link.path)
+            # A directory that holds only links, or only what the template
+            # leaves out, has no file that made it.
+            make!(path.parent().unwrap_or(root))?
+            if self.nodes[link.leads].kind == .Directory && !self.nodes[link.leads].included:
+                make!(root.join(self.path(link.leads)))?
+            why := match symlink!(Path(link.target), path):
+                .Ok(()) if !windows || there!(path, true) => continue
+                .Ok(()) =>
+                    match remove!(path):
+                        .Ok(()) => "it does not resolve"
+                        .Err(e) =>
+                            why := "cannot remove the non-resolving link: $e"
+                            return .Err(self.wrong(index, why))
+                .Err(e) if !windows => return .Err(self.wrong(index, "$e"))
+                .Err(e) if there!(path, false) =>
+                    why := "cannot create the link without replacing an existing entry: $e"
+                    return .Err(self.wrong(index, why))
+                .Err(e) => "$e"
+            failed := "cannot copy its target after link creation or resolution failed ($why)"
+            match self.copy!(link.leads, path, files):
+                .Ok(()) => ()
+                .Err(e) => return .Err(self.wrong(index, "$failed: $e"))
+        .Ok(())
+
+    ## Copies what is at `node` to `path`. A link inside becomes a copy too.
+    fn copy!(&self, node: usize, path: Path, files: &List[File]) -> Result[void, string] $ FsWrite:
+        # The directories around the one being copied.
+        let mut around: Set[usize] = Set::new()
+        let mut left = [Task.Enter(node, path)]
+        while true:
+            match left.pop():
+                .None => break
+                .Some(.Leave(node)) => _ := around.remove(&node)
+                .Some(.Enter(node, path)) =>
+                    match self.nodes[node].kind:
+                        .File(index) =>
+                            write_bytes!(path, files[index]._1.clone()).map_err(fn(e): "$e")?
+                        .Link(index) => left.push(.Enter(self.links[index].leads, path))
+                        .Package => return .Err("cannot copy a nested package")
+                        .Directory =>
+                            if !around.insert(node):
+                                return .Err("directory link cycle has no finite file copy")
+                            make!(path)?
+                            left.push(.Leave(node))
+                            for (name, child) in &self.nodes[node].children:
+                                if self.nodes[*child].included:
+                                    left.push(.Enter(*child, path.join(*name)))
+        .Ok(())
+
+enum Task:
+    Enter(node: usize, path: Path)
+    Leave(node: usize)
+
+## Whether something is at `path`, or at the end of the link there.
+fn there!(path: Path, follow: bool) -> bool $ FsRead:
+    found := if follow: stat!(path) else: lstat!(path)
+    found.is_ok_and(fn(entry): entry.is_some())
+
+fn make!(path: Path) -> Result[void, string] $ FsWrite:
+    create_dir_all!(path).map_err(fn(e): "$e")
+
+## The target of the link at `path` that git stores as `bytes`, with `/`.
+fn target(path: string, bytes: &List[u8], windows: bool) -> Result[string, string]:
+    let .Ok(target) = string::from_utf8(bytes.clone()) else:
+        return .Err("template link `$path` is dangling: its target is not a tree path")
+    drive := bytes.get(1) == .Some(58)
+    if target.starts_with("/") || target.starts_with("\\") || drive:
+        return .Err("template link `$path` has an absolute target `$target`")
+    if target.is_empty() || bytes.contains(&0):
+        return .Err("template link `$path` is dangling: its target is empty or invalid")
+    .Ok(if windows: target.replace("\\", "/") else: target)
+
+tests:
+    use std.fs
+    use std.fs.{MemoryFs, OpenOptions, read_link, read_text}
+    use std.testing.it_each
+
+    fn plan(
+        files: List[string],
+        links: List[(string, string)],
+        packages: List[string] = [],
+    ) -> Result[Plan, string]:
+        Plan::new(&files, &links.map(fn(l): (l._0, l._1.to_utf8())), &packages, false)
+
+    it("a component is resolved before the `..` after it"):
+        plan := plan(
+            ["real/sub/file", "real/other"],
+            [("file", "alias/../other"), ("alias", "real/sub")],
+        )
+            .unwrap()
+        assert_equal(plan.path(plan.links[0].leads), "real/other")
+        assert_equal(plan.order, [1, 0])
+
+    it_each(
+        "a link that leads to nothing in the tree is an error",
+        [
+            ("/outside", "has an absolute target `/outside`"),
+            ("C:\\x", "has an absolute target `C:\\x`"),
+            ("../outside", "escapes the template tree (target `../outside`)"),
+            ("missing", "is dangling: target does not exist (target `missing`)"),
+            ("real/other/", "is dangling: target is not a directory (target `real/other/`)"),
+            (
+                "real/other/../sub",
+                "is dangling: a target component is not a directory (target `real/other/../sub`)",
+            ),
+            (
+                "real/nested/file",
+                "points into nested package `real/nested` (target `real/nested/file`)",
+            ),
+            ("bad", "is dangling: target contains a link cycle (target `bad`)"),
+            ("", "is dangling: its target is empty or invalid"),
+        ],
+        body=fn!(row: (string, string)):
+            assert_equal(
+                plan(["real/sub/file", "real/other"], [("bad", row._0)], ["real/nested"]).err(),
+                .Some("template link `bad` ${row._1}"),
+            )
+    )
+
+    ## The steps for `n` chains of 20 links to one file.
+    fn steps(n: usize) -> usize:
+        let mut links: List[(string, string)] = []
+        for chain in 0..n:
+            for depth in 0..19:
+                links.push(("link$chain-$depth", "link$chain-${depth + 1}"))
+            links.push(("link$chain-19", "target"))
+        plan(["target"], links).unwrap().steps
+
+    it("a link is resolved once, however long the chains are"):
+        assert_equal((steps(100), steps(400)), (9902, 39602))
+        links := [for i in 0..5000 => ("l$i", if i == 4999: "target" else: "l${i + 1}")]
+        assert(plan(["target"], links).unwrap().steps <= 25_010)
+
+    ## A disk that makes no link, or makes one that leads nowhere.
+    struct Linkless:
+        files: *mut MemoryFs
+        lost: bool
+
+    impl FsWrite for Linkless:
+        fn open_options!(
+            *mut self,
+            path: Path,
+            options: OpenOptions,
+        ) -> Result[*mut dyn fs.File, FsError]:
+            self.files.open_options!(path, options)
+
+        fn write_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]:
+            self.files.write_bytes!(path, bytes)
+
+        fn write_text!(&mut self, path: Path, text: string) -> Result[void, FsError]:
+            self.files.write_text!(path, text)
+
+        fn append_text!(&mut self, path: Path, text: string) -> Result[void, FsError]:
+            self.files.append_text!(path, text)
+
+        fn create_dir_all!(&mut self, path: Path) -> Result[void, FsError]:
+            self.files.create_dir_all!(path)
+
+        fn create_dir!(&mut self, path: Path) -> Result[void, FsError]:
+            self.files.create_dir!(path)
+
+        fn remove_file!(&mut self, path: Path) -> Result[void, FsError]:
+            self.files.remove_file!(path)
+
+        fn remove_dir!(&mut self, path: Path) -> Result[void, FsError]:
+            self.files.remove_dir!(path)
+
+        fn remove!(&mut self, path: Path) -> Result[void, FsError]:
+            self.files.remove!(path)
+
+        fn rename!(&mut self, from: Path, to: Path) -> Result[void, FsError]:
+            self.files.rename!(from, to)
+
+        fn copy!(&mut self, from: Path, to: Path) -> Result[void, FsError]:
+            self.files.copy!(from, to)
+
+        fn create_temp_dir!(&mut self, prefix: string) -> Result[Path, FsError]:
+            self.files.create_temp_dir!(prefix)
+
+        fn remove_dir_all!(&mut self, path: Path) -> Result[void, FsError]:
+            self.files.remove_dir_all!(path)
+
+        fn append_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]:
+            self.files.append_bytes!(path, bytes)
+
+        fn symlink!(&mut self, target: Path, link: Path) -> Result[void, FsError]:
+            if self.lost:
+                return self.files.symlink!(Path("lost"), link)
+            .Err(.PermissionDenied(link))
+
+        fn hard_link!(&mut self, original: Path, link: Path) -> Result[void, FsError]:
+            self.files.hard_link!(original, link)
+
+        fn set_permissions!(&mut self, path: Path, mode: u32) -> Result[void, FsError]:
+            self.files.set_permissions!(path, mode)
+
+        fn set_readonly!(&mut self, path: Path, readonly: bool) -> Result[void, FsError]:
+            self.files.set_readonly!(path, readonly)
+
+    ## Writes `links` beside one file in `/new`.
+    fn written!(
+        links: List[(string, string)],
+        packages: List[string],
+        disk: *mut dyn FsWrite,
+        files: *mut MemoryFs,
+        windows: bool,
+    ) -> Result[void, string]:
+        $.with(FsRead=files, FsWrite=disk):
+            create_dir_all!(Path("/new/real/sub")).unwrap()
+            write_bytes!(Path("/new/real/sub/file"), [104, 105]).unwrap()
+            plan(["real/sub/file"], links, packages)
+                .unwrap()
+                .write!(Path("/new"), &[("real/sub/file", [104, 105])], windows)
+
+    it("each link is made as the template has it"):
+        files := MemoryFs::new()
+        links := [("in/a", "../z"), ("z", "real"), ("left", "real/out")]
+        assert_equal(written!(links, ["real/out/package"], files, files, false), .Ok(()))
+        $.with(FsRead=files):
+            assert_equal(read_link!(Path("/new/in/a")), .Ok(.Some(Path("../z"))))
+            assert_equal(read_text!(Path("/new/in/a/sub/file")), .Ok("hi"))
+            assert_equal(files.list_dir!(Path("/new/left")).map(fn(e): e.len()), .Ok(0))
+
+    it("a link that cannot be made on Windows is a copy of what it leads to"):
+        for lost in [false, true]:
+            files := MemoryFs::new()
+            disk := box(Linkless { files, lost })
+            links := [("real/alias", "sub"), ("directory", "real"), ("file", "real/sub/file")]
+            assert_equal(written!(links, ["real/out/package"], disk, files, true), .Ok(()))
+            $.with(FsRead=files):
+                for path in ["file", "directory/sub/file", "directory/alias/file"]:
+                    assert_equal(read_text!(Path("/new").join(path)), .Ok("hi"), reason=path)
+                assert_equal(read_link!(Path("/new/file")), .Ok(.None))
+                assert_equal(stat!(Path("/new/directory/out")), .Ok(.None))
+        files := MemoryFs::new()
+        disk := box(Linkless { files, lost: false })
+        links := [("real/self", "."), ("directory", "real")]
+        wrong := written!(links, [], disk, files, true).unwrap_err()
+        assert(wrong.contains("directory link cycle has no finite file copy"), reason=wrong)
+        denied := written!([("a", "real")], [], disk, files, false).unwrap_err()
+        assert(denied.contains("permission denied"), reason=denied)

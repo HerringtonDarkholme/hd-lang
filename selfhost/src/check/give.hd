@@ -14,15 +14,15 @@
 ## part of the checks of its unit's modules together (`check.joint`): a count,
 ## where each place that an error may be at starts and ends, and a blob that a
 ## `unit` job reads, which is empty when the module is its whole unit: its
-## errors are then among its own. Last a blob, its summary (`check.summary`).
+## errors are then among its own. Last a blob, its summary (`check.summary`) and
+## what the ownership passes ask of its bodies (`check.passed`).
 ##
 ## Then for each body the index of its module in the job, the row of its
 ## definition, what it is of that (`pkg.check.part`) in a byte, its node or
 ## `NONE`, and how it ended, in a byte:
 ##
-## - `CHECKED`: the wire forms of its TIR (`pkg.tir.wire`) and of what it has
-##   beside it (`write_beside`), each a length and its bytes. It has no
-##   diagnostic: the checker gives no warnings;
+## - `CHECKED`: the wire form of its TIR (`pkg.tir.wire`), a length and its
+##   bytes. It has no diagnostic: the checker gives no warnings;
 ## - `REFUSED`: its errors, why the rest of it was not checked or an empty
 ##   string, and the row of the definition whose error it is refused for, or
 ##   `NONE` when it has its own (`pkg.check.report`);
@@ -75,6 +75,7 @@ use pkg.lint.facts.SourceFacts
 use pkg.check.report.{encode_rows, in_order}
 use pkg.host_abi.c.encode
 use pkg.resolve.diag.Diags
+use pkg.check.passed.passed_of
 use pkg.check.summary.write_summary
 use pkg.resolve.item.encode_items
 use pkg.resolve.module.Parts
@@ -87,7 +88,7 @@ use pkg.tir.verify.verify_checked
 use pkg.tir.wire.write_body
 use pkg.resolve.src.Span
 use pkg.types.intern.NONE
-use pkg.types.wire.{TableWriter, Writer, table_writer, write_beside, writer}
+use pkg.types.wire.{TableWriter, Writer, table_writer, writer}
 
 # How a body ended: what follows its key.
 let CHECKED: u8 = 0
@@ -163,11 +164,10 @@ pub fn checked_bodies(
                         rows.str(why)
                         continue
                     .None => pass
-            match wire_forms(names, c):
-                .Ok((tir, beside)) =>
+            match wire_form(names, c):
+                .Ok(tir) =>
                     rows.u8(CHECKED)
                     rows.take_blob(tir)
-                    rows.take_blob(beside)
                     facts[k].extend(&c.taken.facts)
                 .Err(why) =>
                     rows.u8(DECLINED)
@@ -175,9 +175,10 @@ pub fn checked_bodies(
     let mut noted = [for f in &facts => write_facts(f, &mut tables, &names.paths)]
     hosts := [for e in &errors => write_hosts(e, &mut tables, names)]
     let mut summaries: List[List[u8]] = []
-    for (m, bodies) in &modules:
+    for (k, (m, bodies)) in modules.iter().enumerate():
         let mut w = writer()
         write_summary(m, bodies, &mut tables, &mut w)
+        w.take_blob(passed_of(m, bodies, &derived[k].bodies))
         summaries.push(w.bytes)
     let mut out = writer()
     tables.write(&names.paths, &mut out)
@@ -366,19 +367,13 @@ fn broken(c: &Checked) -> string?:
     at := if e.inst == NONE: "" else: " at %${e.inst}"
     .Some("it breaks invariant ${e.invariant}$at: ${e.what} (${errs.len()} findings)")
 
-# The wire forms of the body of `c` and of what it has beside it, or why it is
-# left.
-fn wire_forms(names: *mut Names, c: &Checked) -> Result[(List[u8], List[u8]), Declined]:
+# The wire form of the body of `c`, or why it is left.
+fn wire_form(names: *mut Names, c: &Checked) -> Result[List[u8], Declined]:
     match &c.body:
         .Err(why) => .Err(why)
         .Ok(body) =>
-            taken := [for x in &c.taken.impls => (x.stmt, x.trait_, x.impl_)]
-            match (
-                write_body(body, &names.pool, &names.paths),
-                write_beside(c.row, &taken, &c.taken.crossing, &names.pool, &names.paths),
-            ):
-                (.Some(tir), .Some(beside)) => .Ok((tir, beside))
-                _ => .Err("ruled out: type with no wire form (checked before)")
+            write_body(body, &names.pool, &names.paths)
+                .ok_or("ruled out: type with no wire form (checked before)")
 
 tests:
     use std.testing.{assert, assert_equal}
