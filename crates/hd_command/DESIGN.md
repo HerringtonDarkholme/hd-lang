@@ -234,8 +234,9 @@ ended, so after the report (`publish_last`). A check with nothing to do takes
 in place of 21 for a package of one file, in a development build.
 
 **What `hd test` asks** (`test_cmd.rs`,
-`selfhost/src/command/test_jobs.hd`). One job names the packages, and one for
-each package compiles its test programs, links them and gives what a report
+`selfhost/src/command/test_jobs.hd`). The program loads the packages
+(`command/loaded.hd`), and one job names them by number. One for each package
+compiles its test programs, links them and gives what a report
 and a choice need: the programs with the host traits that each needs, the
 cases, the hashes of the sources that each record depends on. The Wasm stays
 in Rust. The next job starts the chosen cases on an engine, with `cli.jobs`

@@ -437,7 +437,7 @@ tests:
     use pkg.command.testing.taken
     use pkg.deps.testing.FakeMachine
     use pkg.diag.record.write_reports
-    use pkg.types.wire.{Writer, reader, writer}
+    use pkg.types.wire.{Reader, Writer, reader, writer}
     use std.console.MemoryConsole
     use std.fs.{MemoryFs, create_dir_all, write_text}
     use std.host.{ScriptedEnv, ScriptedSys}
@@ -532,6 +532,8 @@ tests:
         out: string
         err: string
         jobs: string
+        ## The packages it tests: the program, the file and the member of each.
+        units: List[string]
 
     ## Runs `hd test line` in a package whose cases end in another order than
     ## that of the report. `adds` passes if `ok`.
@@ -540,6 +542,7 @@ tests:
         let jobs: *mut List[string] = box([])
         # How many cases the run was given.
         let chosen: *mut List[usize] = box([])
+        let units: *mut List[string] = box([])
         only := line.contains("--filter")
         compiler := fn(bytes: List[u8]) -> Result[List[u8], string]:
             let mut r = reader(bytes)
@@ -549,6 +552,15 @@ tests:
             for bytes in taken(kind, &mut r):
                 return .Ok(bytes)
             match kind:
+                "tests" =>
+                    # The filter.
+                    _ := text(&mut r)
+                    _ := (r.str(), r.u8())
+                    for _ in 0..r.count():
+                        let (number, _root) = (r.u64(), r.str())
+                        let (file, member) = (text(&mut r), text(&mut r))
+                        alone := if r.u8() == 1: " alone" else: ""
+                        units.push("$number ${file.unwrap_or("-")} ${member.unwrap_or("-")}$alone")
                 "test build" =>
                     w.u8(0)
                     write_reports(&mut w, &[])
@@ -592,7 +604,11 @@ tests:
                 out: console.output().join(""),
                 err: console.error_output().join(""),
                 jobs: jobs.join(" "),
+                units: units.clone(),
             }
+
+    fn text(r: &mut Reader) -> string?:
+        if r.u8() == 1: .Some(r.str()) else: .None
 
     fn package!() -> *mut MemoryFs:
         disk := MemoryFs::new()
@@ -618,6 +634,38 @@ tests:
         assert_equal((did.status, did.jobs), (101, ""))
         assert_equal(did.err, "error: ${row._1}\n")
     )
+
+    it_each("a FILE is tested in its package, or alone", [
+        ("", "0 - -"),
+        ("src/a.hd", "0 src/a.hd -"),
+        ("/x/b.hd", "0 b.hd - alone"),
+        ("own/c.hd", "0 c.hd - alone"),
+    ], body=fn!(row: (string, string)):
+        disk := package!()
+        $.with(FsWrite=disk):
+            for directory in ["/x", "/w/own"]:
+                create_dir_all!(Path(directory)).unwrap()
+            for file in ["/x/b.hd", "/w/own/c.hd"]:
+                write_text!(Path(file), "\n").unwrap()
+        assert_equal(ran!(row._0, disk, ok=true).units, [row._1])
+    )
+
+    it("every member of a workspace is tested, or those named"):
+        disk := MemoryFs::new()
+        $.with(FsWrite=disk):
+            create_dir_all!(Path("/w")).unwrap()
+            write_text!(Path("/w/hd.toml"), "[workspace]\nmembers = [\"a\", \"b\"]\n").unwrap()
+            for name in ["a", "b"]:
+                create_dir_all!(Path("/w/$name/src")).unwrap()
+                write_text!(Path("/w/$name/hd.toml"), "[package]\nname = \"$name\"\n").unwrap()
+                write_text!(Path("/w/$name/src/lib.hd"), "\n").unwrap()
+        assert_equal(ran!("", disk).units, ["0 - a", "1 - b"])
+        assert_equal(ran!("-p b", disk).units, ["0 - b"])
+
+    it("a command outside any package needs a FILE"):
+        did := ran!("", MemoryFs::new())
+        assert_equal((did.status, did.jobs), (101, ""))
+        assert(did.err.contains("outside any package, `hd test` needs a FILE"))
 
     it("results are printed by file, line and row"):
         did := ran!("", package!())
@@ -654,19 +702,19 @@ test result: FAILED. 2 passed; 1 failed; 1 ignored
 
     it("an affected run skips the programs that passed"):
         disk := package!()
-        ended := fn(did: Did): did.out.split("test result: ").last().unwrap_or("").trim_end()
-        assert_equal(ended(ran!("--affected", disk)), "FAILED. 2 passed; 1 failed; 1 ignored")
+        ended := fn(did: &Did): did.out.split("test result: ").last().unwrap_or("").trim_end()
+        assert_equal(ended(&ran!("--affected", disk)), "FAILED. 2 passed; 1 failed; 1 ignored")
         # The unit tests failed, and the integration test passed.
         assert_equal(
-            ended(ran!("--affected", disk, ok=true)),
+            ended(&ran!("--affected", disk, ok=true)),
             "ok. 2 passed; 0 failed; 1 ignored; 1 program skipped",
         )
         did := ran!("--affected", disk, ok=true)
-        assert_equal(ended(did), "ok. 0 passed; 0 failed; 0 ignored; 2 programs skipped")
+        assert_equal(ended(&did), "ok. 0 passed; 0 failed; 0 ignored; 2 programs skipped")
         assert_equal(did.jobs, "programs tests test build")
         # A full run that fails forgets them.
         _ := ran!("", disk)
         assert_equal(
-            ended(ran!("--affected", disk)),
+            ended(&ran!("--affected", disk)),
             "FAILED. 1 passed; 1 failed; 1 ignored; 1 program skipped",
         )
