@@ -23,8 +23,8 @@ use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{InternPool, Ty, TyList};
 
 use crate::ir::{
-    Body, BodyKind, CaptureMode, ChoiceKind, Inlined, LoanField, LoanSlot, Op, Phase, Pointers, Storage, Tag,
-    place,
+    Body, BodyKind, CaptureMode, ChoiceKind, Inlined, LoanField, LoanSlot, Op, Phase, Pointers,
+    Storage, Tag, place,
 };
 
 const KINDS: [BodyKind; 7] = [

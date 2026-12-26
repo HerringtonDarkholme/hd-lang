@@ -5887,9 +5887,7 @@ mod packed {
                 }
             }
             old.into_iter()
-                .filter_map(|(id, key, loc)| {
-                    (!live.contains(&id)).then_some((key, loc))
-                })
+                .filter_map(|(id, key, loc)| (!live.contains(&id)).then_some((key, loc)))
                 .collect()
         }
 

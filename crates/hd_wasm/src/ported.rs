@@ -772,7 +772,13 @@ impl<'a> Link<'a> {
             calls: Vec::new(),
             dyns: Vec::new(),
             paths: Vec::new(),
-            kept: input.collected.loans.kept.get(&id).cloned().unwrap_or_default(),
+            kept: input
+                .collected
+                .loans
+                .kept
+                .get(&id)
+                .cloned()
+                .unwrap_or_default(),
             consts: m.slot_consts.get(&key).cloned().unwrap_or_default(),
             aggregates: m.init_values.get(&key).cloned().unwrap_or_default(),
             leaves: Vec::new(),
@@ -1406,7 +1412,11 @@ fn lent(input: &Input<'_>, ids: &[InstId], bodies: &[&Body]) -> Vec<Lent> {
             }
         }
     }
-    for t in ids.iter().filter_map(|id| loans.reached.get(id.idx())).flatten() {
+    for t in ids
+        .iter()
+        .filter_map(|id| loans.reached.get(id.idx()))
+        .flatten()
+    {
         add(t.ty, t.dynamic, t.exclusive);
     }
     out
@@ -1711,7 +1721,10 @@ fn item_flags(input: &Input<'_>, m: &Module, id: InstId, key: Hash128, item: Def
         (input.collected.whole.ready.contains(&key), flags::READY),
         (hd_mono::has_row_params(input.env, item), flags::ROW_PARAMS),
         (worker, flags::WORKER),
-        (worker && kind == Some(BodyKind::Fn) && !cyclic, flags::GIVES),
+        (
+            worker && kind == Some(BodyKind::Fn) && !cyclic,
+            flags::GIVES,
+        ),
         (m.init_insts.contains(&key), flags::INIT),
         (m.cold_insts.contains(&key), flags::COLD),
     ]

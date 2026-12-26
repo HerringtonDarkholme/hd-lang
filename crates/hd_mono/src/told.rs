@@ -310,8 +310,7 @@ impl Words<'_, '_> {
         }
         out.written = self.all(Self::def)?.into_iter().collect();
         for _ in &table.item {
-            out.addressed
-                .push(self.all(|w| Some((w.def()?, w.ty()?)))?);
+            out.addressed.push(self.all(|w| Some((w.def()?, w.ty()?)))?);
         }
         Some(out)
     }
