@@ -44,6 +44,7 @@
 ## candidate a hash lookup, an amortized constant pop of its key's stack of
 ## dominating leaders, a walk of the loops around it, and binary searches
 ## over its root's stores.
+use pkg.opt.prove.decided
 use pkg.opt.prove.facts.{Facts, new_local}
 use pkg.opt.prove.memory.writes_memory
 use pkg.opt.prove.places.{Defs, defs}
@@ -187,6 +188,8 @@ pub fn may_apply(b: &Body) -> bool:
     false
 
 ## Reads each redundant load from the local its group's first load fills.
+## The same census of the writes decides repeated comparisons
+## (`pkg.opt.prove.decided`).
 ## An error is a malformed body, whose splice fails.
 pub fn run(p: &mut Facts) -> Result[void, string]:
     n := p.b.len()
@@ -208,6 +211,7 @@ pub fn run(p: &mut Facts) -> Result[void, string]:
                             loads.push(Load { row: x, part, key, ty })
                     .None => pass
             .None => pass
+    decided.run(p, &mut d, &writes)
     # Each load joins the group of the nearest earlier load of its key that
     # dominates it, when nothing between kills the key: per key a stack of
     # group leaders, each dominating the one above it.

@@ -1860,7 +1860,7 @@
     local.get $t1
     i32.eqz
     if
-      i32.const 664 ;; &"chunks: size must be positive"
+      i32.const 602 ;; &"chunks: size must be positive"
       i32.const 29
       i32.const 7
       call_indirect $table0 (param i32 i32)
@@ -2140,7 +2140,7 @@
         if
           i32.const 114 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 866 ;; &"list index out of bounds"
+          i32.const 804 ;; &"list index out of bounds"
           i32.const 24
           i32.const 8
           call_indirect $table0 (param i32 i32 i32 i32)
@@ -2362,7 +2362,7 @@
           if
             i32.const 114 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 866 ;; &"list index out of bounds"
+            i32.const 804 ;; &"list index out of bounds"
             i32.const 24
             i32.const 8
             call_indirect $table0 (param i32 i32 i32 i32)
@@ -2380,7 +2380,7 @@
           if
             i32.const 114 ;; &"index-out-of-bounds"
             i32.const 19
-            i32.const 866 ;; &"list index out of bounds"
+            i32.const 804 ;; &"list index out of bounds"
             i32.const 24
             i32.const 8
             call_indirect $table0 (param i32 i32 i32 i32)

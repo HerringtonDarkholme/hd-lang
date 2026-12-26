@@ -891,7 +891,7 @@ pub fn main() -> void $ Console:
 >   %448 = Prim Ge [%442 %447] : bool
 >   %449 = Call std/rt.bytes/panic_with[] ("index-out-of-bounds", "list index out of bounds") : never
 >   %450 = Block - : never
->   %451 = If %448 [%450 -] : ()
+>   %451 = If 0:bool [%450 -] : ()
 >   %452 = Block - : ()
 >   %453 = Read copy [$42] : usize
 >   %454 = Store [$44] %453 : ()

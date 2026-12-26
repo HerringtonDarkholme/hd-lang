@@ -72,7 +72,8 @@ constructor), so a `for` over a user iterator keeps no tag; and
 a reference out of a loop whose writes cannot reach it: any write leaves
 what a `&T` parameter refers to alone, and `pkg.opt.prove.writes` tells
 which leave a `&mut` one's fields (the loan rules `ref.excl.*` stand in
-for alias analysis). Under the `SUMMARIES` flag the driver owns
+for alias analysis). By the same facts, `pkg.opt.prove.decided` drops a
+comparison that an earlier one of the same two values or places decides. Under the `SUMMARIES` flag the driver owns
 bodies callees first, in `pkg.program.walk`'s order, and records their
 release summaries ([§9](#9-release-summaries)); the inliner (`inline.rs`)
 runs before the ownership passes. Suspension lowering does liveness in

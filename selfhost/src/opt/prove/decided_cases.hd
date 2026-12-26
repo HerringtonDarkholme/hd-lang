@@ -1,0 +1,247 @@
+## Which comparisons an earlier one decides. Each case tests `i < *xs .0` or
+## its negation twice, `xs` and `i` being the first two locals.
+use std.testing.{assert, assert_equal}
+use pkg.opt.prove.alias_cases.{MUTABLE, SHARED, US, call, close_loop, close_root, load, reuse}
+use pkg.tir.body.{Body, L_PARAM, Place, READ_COPY, is_const}
+use pkg.tir.builder.{TirBuilder, builder}
+use pkg.tir.tag.{AND, BREAK, IF, OR, P_ADD, P_CONV, P_GE, P_GT, P_LE, P_LT, SCOPE, STORE}
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, NEVER, U32, VOID}
+
+let XS: u32 = 0
+let I: u32 = 1
+
+# `i op *xs .0`, or `*xs .0 op i`.
+fn compare(b: &mut TirBuilder, op: u32, index_first: bool) -> u32:
+    i := b.get(I, READ_COPY, US, 0)
+    n := load(b, XS, 0, US)
+    b.prim(op, &(if index_first: [i, n] else: [n, i]), u32(BOOL), 0)
+
+fn inside(b: &mut TirBuilder) -> u32:
+    compare(b, P_LT, true)
+
+fn block(b: &mut TirBuilder, act: fn(&mut TirBuilder) -> void, ty: u32) -> u32:
+    at := b.open_block()
+    act(b)
+    b.close_block(at, NONE, ty, 0)
+
+fn nothing(b: &mut TirBuilder) -> void:
+    pass
+
+fn branch(b: &mut TirBuilder, c: u32, yes: u32, no: u32) -> void:
+    arms := b.record(&[yes, no])
+    _ := b.emit(IF, c, arms, VOID, 0)
+
+# `if c: panic()`.
+fn fail_if(b: &mut TirBuilder, c: u32) -> void:
+    fails := block(b, fn(b): _ := call(b, 2, &[], VOID), VOID)
+    branch(b, c, fails, NONE)
+
+# `if i >= *xs .0: panic()`.
+fn check(b: &mut TirBuilder) -> void:
+    c := compare(b, P_GE, true)
+    fail_if(b, c)
+
+# `left && right`, or `left || right`.
+fn both(b: &mut TirBuilder, tag: u8, left: u32, right: fn(&mut TirBuilder) -> u32) -> u32:
+    at := b.open_block()
+    value := right(b)
+    side := b.close_block(at, value, u32(BOOL), 0)
+    b.emit(tag, left, side, u32(BOOL), 0)
+
+fn flag(b: &mut TirBuilder) -> u32:
+    l := b.local(u32(BOOL), 0, L_PARAM, 0)
+    b.get(l, READ_COPY, u32(BOOL), 0)
+
+# `{ act() }`, which a `break` of the label leaves.
+fn scope(b: &mut TirBuilder, act: fn(&mut TirBuilder, u32) -> void) -> void:
+    label := b.open_loop()
+    mark := b.open_scope()
+    inner := block(b, fn(b): act(b, label), VOID)
+    b.body.label_inst[usize(label)] = inner
+    _ := b.close_scope(mark, inner, VOID, 0)
+
+# `loop: if i >= 9: break; act()`.
+fn repeat(b: &mut TirBuilder, act: fn(&mut TirBuilder) -> void) -> void:
+    label := b.open_loop()
+    at := b.open_block()
+    i := b.get(I, READ_COPY, US, 0)
+    end := b.const_value(US, 9)
+    c := b.prim(P_GE, &[i, end], u32(BOOL), 0)
+    leave := block(b, fn(b): _ := b.emit(BREAK, label, NONE, NEVER, 0), NEVER)
+    branch(b, c, leave, NONE)
+    act(b)
+    close_loop(b, label, at)
+
+fn step(b: &mut TirBuilder, l: u32) -> void:
+    before := b.get(l, READ_COPY, US, 0)
+    one := b.const_value(US, 1)
+    next := b.prim(P_ADD, &[before, one], US, 0)
+    b.set(l, next, 0)
+
+fn body(ty: u32, act: fn(&mut TirBuilder) -> void) -> Body:
+    let mut b = builder(1, 0)
+    root := b.open_block()
+    _ := b.local(ty, 0, L_PARAM, 0)
+    _ := b.local(US, 0, 0, 0)
+    zero := b.const_value(US, 0)
+    b.set(I, zero, 0)
+    step(&mut b, I)
+    act(&mut b)
+    close_root(b, root)
+
+fn count(b: &Body) -> usize:
+    let n: usize = 0
+    for i in 0..b.len():
+        if b.tags[i] == IF && is_const(b.a[i]):
+            n += 1
+    n
+
+# How many of the `if`s that `act` makes are decided.
+fn decided(ty: u32, act: fn(&mut TirBuilder) -> void) -> usize:
+    let mut b = body(ty, act)
+    _ := reuse(&mut b)
+    count(&b)
+
+# Stores 1 to field `k` of `*xs`.
+fn put(b: &mut TirBuilder, k: u32) -> void:
+    one := b.const_value(US, 1)
+    at := b.place(&Place { root: .Local(XS), proj: [.Deref, .Field(k)] })
+    _ := b.emit(STORE, at, one, VOID, 0)
+
+# How many of two checks around `act` are decided.
+fn around(ty: u32, act: fn(&mut TirBuilder) -> void) -> usize:
+    decided(ty, fn(b):
+        check(b)
+        act(b)
+        check(b)
+    )
+
+# The work of `n` checks, each in an `&&` of `n` terms or in the block of the
+# one before.
+fn many(n: usize, chained: bool) -> usize:
+    let mut b = body(SHARED, fn(b):
+        if !chained:
+            for _ in 0..n:
+                check(b)
+            return
+        let c = inside(b)
+        for _ in 0..n:
+            c = both(b, AND, c, flag)
+        yes := block(b, check, VOID)
+        branch(b, c, yes, NONE)
+    )
+    work := reuse(&mut b)
+    assert_equal(count(&b), if chained: 1 else: n - 1)
+    work
+
+tests:
+    it("decides a second check while nothing writes its operands"):
+        opaque := fn(b: &mut TirBuilder) -> void: _ := call(b, 90, &[], VOID)
+        for ty in [SHARED, MUTABLE]:
+            assert_equal(around(ty, nothing), 1)
+            assert_equal(around(ty, fn(b): step(b, I)), 0)
+        assert_equal(around(SHARED, opaque), 1)
+        assert_equal(around(MUTABLE, opaque), 0)
+        assert_equal(around(MUTABLE, fn(b): put(b, 1)), 1)
+        assert_equal(around(MUTABLE, fn(b): put(b, 0)), 0)
+
+    it("knows an outcome in the arms, and past them when one never ends"):
+        test := fn(b: &mut TirBuilder, op: u32, index_first: bool, yes: bool) -> void:
+            c := compare(b, op, index_first)
+            arm := block(b, check, VOID)
+            branch(b, c, if yes: arm else: NONE, if yes: NONE else: arm)
+        # `i < n`, `!(i >= n)`, `n > i` and `!(n <= i)`.
+        for (op, index_first, yes) in [
+            (P_LT, true, true),
+            (P_GE, true, false),
+            (P_GT, false, true),
+            (P_LE, false, false),
+        ]:
+            assert_equal(decided(SHARED, fn(b): test(b, op, index_first, yes)), 1)
+        # `i <= n` says nothing of `i < n`.
+        assert_equal(decided(SHARED, fn(b): test(b, P_LE, true, true)), 0)
+        # Where `i < n` fails, the check always does.
+        assert_equal(decided(SHARED, fn(b): test(b, P_LT, true, false)), 1)
+        joined := fn(b: &mut TirBuilder) -> void:
+            c := inside(b)
+            yes := block(b, nothing, VOID)
+            branch(b, c, yes, NONE)
+            check(b)
+        assert_equal(decided(SHARED, joined), 0)
+
+    it("names a value by its operators and constants"):
+        # `xs[usize(k)]` twice, `k` a `u32` parameter; then `xs[i + 1]` past
+        # `xs[i + 1]`, and past `xs[i + 2]`.
+        converted := fn(b: &mut TirBuilder) -> void:
+            k := b.local(u32(U32), 0, L_PARAM, 0)
+            for _ in 0..2:
+                narrow := b.get(k, READ_COPY, u32(U32), 0)
+                i := b.prim(P_CONV, &[narrow], US, 0)
+                n := load(b, XS, 0, US)
+                c := b.prim(P_GE, &[i, n], u32(BOOL), 0)
+                fail_if(b, c)
+        assert_equal(decided(SHARED, converted), 1)
+        for (by, expected) in [(1u64, 1usize), (2, 0)]:
+            moved := fn(b: &mut TirBuilder) -> void:
+                for offset in [by, 1]:
+                    i := b.get(I, READ_COPY, US, 0)
+                    k := b.const_value(US, offset)
+                    at := b.prim(P_ADD, &[i, k], US, 0)
+                    n := load(b, XS, 0, US)
+                    c := b.prim(P_GE, &[at, n], u32(BOOL), 0)
+                    fail_if(b, c)
+            assert_equal(decided(SHARED, moved), expected)
+
+    it("knows the terms of an `&&` that holds and of an `||` that fails"):
+        term := fn(b: &mut TirBuilder) -> u32:
+            check(b)
+            flag(b)
+        for (tag, op, holds) in [(AND, P_LT, true), (OR, P_GE, false)]:
+            # In the right side.
+            assert_equal(decided(SHARED, fn(b): _ := both(b, tag, compare(b, op, true), term)), 1)
+            for right in [false, true]:
+                for known in [false, true]:
+                    arms := fn(b: &mut TirBuilder) -> void:
+                        own := fn(b: &mut TirBuilder) -> u32: compare(b, op, true)
+                        c := both(b, tag, if right: flag(b) else: own(b), if right: own else: flag)
+                        more := both(b, tag, c, flag)
+                        arm := block(b, check, VOID)
+                        yes := holds == known
+                        branch(b, more, if yes: arm else: NONE, if yes: NONE else: arm)
+                    assert_equal(decided(SHARED, arms), if known: 1 else: 0)
+
+    it("knows past an inlined body what its end needs"):
+        for (early, expected) in [(false, 1usize), (true, 0)]:
+            assert_equal(
+                decided(SHARED, fn(b):
+                    scope(b, fn(b, label):
+                        if early:
+                            c := flag(b)
+                            out := block(b, fn(b): _ := b.emit(BREAK, label, NONE, NEVER, 0), NEVER)
+                            branch(b, c, out, NONE)
+                        check(b)
+                    )
+                    check(b)
+                ),
+                expected,
+            )
+
+    it("forgets a comparison where a loop comes back past a write"):
+        for (steps, expected) in [(false, 1usize), (true, 0)]:
+            assert_equal(
+                decided(SHARED, fn(b):
+                    check(b)
+                    repeat(b, fn(b):
+                        check(b)
+                        if steps:
+                            step(b, I)
+                    )
+                ),
+                expected,
+            )
+
+    it("looks at each branch a bounded number of times"):
+        for chained in [false, true]:
+            small := many(100, chained)
+            assert(small > 0 && many(1000, chained) <= 11 * small)

@@ -44,13 +44,13 @@ use pkg.types.pool.{BOOL, NEVER, VOID}
 use std.mem.swap
 
 let LIST: u32 = 29_000
-let SHARED: u32 = 29_001
-let MUTABLE: u32 = 29_002
+pub let SHARED: u32 = 29_001
+pub let MUTABLE: u32 = 29_002
 let RAW: u32 = 29_003
 let RECORD: u32 = 29_004
 let ROOM: u32 = 29_005
 let BOXED: u32 = 29_006
-let US: u32 = 8
+pub let US: u32 = 8
 
 # A list type with every kind of pointer to it, and a record of a shared
 # reference and a `usize`.
@@ -121,7 +121,7 @@ enum Writer:
 fn writers() -> List[Writer]:
     [.Formal, .Raw, .Global, .Opaque, .Captured]
 
-fn call(b: &mut TirBuilder, def: u32, args: &List[u32], ty: u32) -> u32:
+pub fn call(b: &mut TirBuilder, def: u32, args: &List[u32], ty: u32) -> u32:
     b.call(&.Item(def, 16), args, &.None, ty, 0)
 
 fn write(b: &mut TirBuilder, kind: &Writer) -> void:
@@ -144,7 +144,7 @@ fn write(b: &mut TirBuilder, kind: &Writer) -> void:
     at := b.place(&place)
     _ := b.emit(STORE, at, value, VOID, 0)
 
-fn load(b: &mut TirBuilder, l: u32, k: u32, ty: u32) -> u32:
+pub fn load(b: &mut TirBuilder, l: u32, k: u32, ty: u32) -> u32:
     at := b.place(&Place { root: .Local(l), proj: [.Deref, .Field(k)] })
     b.emit(READ, at, READ_COPY, ty, 0)
 
@@ -173,16 +173,16 @@ fn looped(b: &Body) -> usize:
             n += 1
     n
 
-fn close_root(mut b: TirBuilder, root: usize) -> Body:
+pub fn close_root(mut b: TirBuilder, root: usize) -> Body:
     block := b.close_block(root, NONE, VOID, 0)
     b.finish(block, &[], &[22]).unwrap()
 
-fn close_loop(b: &mut TirBuilder, label: u32, block: usize) -> void:
+pub fn close_loop(b: &mut TirBuilder, label: u32, block: usize) -> void:
     body := b.close_block(block, NONE, VOID, 0)
     _ := b.close_loop(label, body, VOID, 0)
 
 # Reuses `b`'s loads; the work it took.
-fn reuse(b: &mut Body) -> usize:
+pub fn reuse(b: &mut Body) -> usize:
     work := box(0usize)
     let mut p = facts(b, box(AliasCx { bits: 32 }), work)
     done := load_reuse.run(&mut p)
