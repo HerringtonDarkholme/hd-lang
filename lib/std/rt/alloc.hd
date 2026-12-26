@@ -366,20 +366,22 @@ pub fn block_of(address: usize) -> usize:
     if entry / small() == 3:
         page_number = low(entry)
         entry = entry_of(table, page_number)
-    kind := entry / small()
     page := page_number * PAGE
-    if kind == 2:
-        page
-    else if kind == 1 && entry != small() && address >= page + slots():
-        class := low(entry)
-        index := 4 * (class - 1)
-        bytes := usize(load_u32(table + sizes() + index))
-        reciprocal := load_u64(table + reciprocals() + 2 * index)
+    # Tag 1 with a class, 1 to 32, in one test. An address in the page's
+    # header wraps to an offset past any span.
+    index := entry.wrapping_sub(small() + 1)
+    offset := address.wrapping_sub(page + slots())
+    if index < 32 && offset < 4 * PAGE:
+        at := table + 4 * index
+        bytes := usize(load_u32(at + sizes()))
+        reciprocal := load_u64(at + 4 * index + reciprocals())
         # ceil(2^48 / bytes) is exact for offsets below 2^18: its error
         # is below 2^-30, less than the smallest remainder gap (2^-15).
         # The product stays below 2^62, including the smallest class.
-        slot := usize((u64(address - page - slots()) * reciprocal) >> 48)
+        slot := usize((u64(offset) * reciprocal) >> 48)
         page + slots() + slot * bytes
+    else if entry / small() == 2:
+        page
     else:
         if threaded(): foreign_block(address) else: 0
 
