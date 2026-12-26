@@ -38,7 +38,6 @@ use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyList};
 
 use super::Env;
-use super::Runtime;
 use super::own::walk;
 use super::own::{Expanded, Node, note_reads, reuse};
 use super::selfhost::{self, Front, Given};
@@ -345,8 +344,9 @@ impl Env<'_> {
             .collect())
     }
 
-    /// The runtime's functions that a program of this build holds.
-    pub(super) fn told_runtime(&self) -> StageResult<Runtime> {
+    /// The runtime's functions that a program of this build holds, each with
+    /// its module.
+    pub(super) fn told_runtime(&self) -> StageResult<Vec<(String, String)>> {
         let ask = |w: &mut Message<'_>| {
             w.u8(RUNTIME);
             w.u8(u8::from(self.run.checked()));
@@ -354,11 +354,12 @@ impl Env<'_> {
             Ok(())
         };
         self.plain_job("the functions of the runtime", ask, |r| {
-            let init = r.str().to_owned();
-            let functions = (0..r.count())
-                .map(|_| (r.str().to_owned(), r.str().to_owned()))
-                .collect();
-            Some(Runtime { init, functions })
+            let functions = 0..r.count();
+            Some(
+                functions
+                    .map(|_| (r.str().to_owned(), r.str().to_owned()))
+                    .collect(),
+            )
         })
     }
 

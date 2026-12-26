@@ -1,8 +1,7 @@
 ## What development tools show of types: what a count of a value counts, a
 ## path to each of its values, and a struct's whole layout.
 ##
-## Cost: linear in a type's values and their paths' text, and one question
-## for the names of each struct's fields.
+## Cost: linear in a type's values and their paths' text.
 use pkg.emit.layout.{Cx, Discr, Mem, SUSPEND, TRACKED}
 use pkg.layout.answers.STRUCT
 use pkg.layout.facts.value_paths
@@ -26,17 +25,12 @@ type Guards = List[(Discr, usize, usize)]
 
 ## The names of the fields of struct `def`.
 pub fn field_names(build: &Build, def: u32) -> List[string]:
-    let mut tables = build.tables()
-    row := tables.def(&*build.paths, def)
-    let (mut r, _) = build.ask("t_names", &tables, &[row])
-    # Its own name and its parameters' come first.
-    _ := r.str()
-    for _ in 0..r.count():
-        _ := r.str()
-    names := [for _ in 0..r.count() => r.str()]
-    if !r.ok():
-        build.decline("names the driver does not know")
-    names
+    let .Some(item) = build.raw(def).item else:
+        return []
+    symbols := &build.paths.symbols
+    match &item.data:
+        .Struct(fields, _) => [for f in fields => symbols.resolve(f.name)]
+        _ => []
 
 ## What development tools call a value of type `t`, and its counts.
 pub fn shown(cx: &mut Cx, build: &Build, env: *dyn ProgramEnv, t: u32) -> Shown:

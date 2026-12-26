@@ -1,0 +1,213 @@
+## What a program's collection and its tables read of declarations by their
+## paths alone: std's items that they name, which public capability a wire
+## trait of std stands behind, how a host's values cross, and how a
+## declaration prints.
+##
+## Cost: one path for each item, made once, and one display of a path for each
+## question.
+use std.collections.Set
+use pkg.host_abi.table.{BRIDGES, HostTrait, TABLE}
+use pkg.mono.env.{BoundaryItems, CrossingItems, HostBoundary, HostBridge, HostItems, StepItems}
+use pkg.types.intern.{MEMBER, NONE, Paths}
+use pkg.types.pool.{EMPTY_LIST, Pool}
+
+pub struct StdItems:
+    pub option: u32 = NONE
+    pub suspend: u32 = NONE
+    pub drop_trait: u32 = NONE
+    pub drop_method: u32 = NONE
+    pub copy_clone: u32 = NONE
+    pub debug: u32 = NONE
+    pub host: HostItems = HostItems {}
+    pub crossing: CrossingItems
+    pub steps: StepItems
+    ## The remote stub's type, which answers every remote trait.
+    pub stub: u32 = NONE
+    ## The float power at `f32` and `f64`, and the remainder.
+    pub floats: (u32, u32, u32) = (NONE, NONE, NONE)
+
+## Their ids exist whether or not the program declares them; an absent one
+## equals none that it does.
+pub fn std_items(paths: &mut Paths) -> StdItems:
+    drop_trait := paths.item("std", "rt", "Drop")
+    StdItems {
+        option: paths.item("std", "core", "Option"),
+        suspend: paths.item("std", "task", "Suspend"),
+        drop_trait,
+        drop_method: paths.intern(drop_trait, MEMBER, "drop"),
+        copy_clone: paths.item("std", "core", "copy_clone"),
+        debug: paths.item("std", "format", "Debug"),
+        host: HostItems {
+            encode: paths.item("std", "host", "host_encode"),
+            decode: paths.item("std", "host", "host_decode"),
+            package_encode: paths.item("std", "host", "package_encode"),
+            package_decode: paths.item("std", "host", "package_decode"),
+            host_provider: paths.item("std", "rt.entry", "host_provider"),
+            boundary: boundary_items(paths),
+        },
+        crossing: CrossingItems {
+            number: paths.item("std", "remote", "crossing_number"),
+            run: paths.item("std", "remote", "crossing_run"),
+            serve: paths.item("std", "remote", "worker_serve"),
+            wire: paths.item("std", "meta", "Wire"),
+        },
+        steps: StepItems {
+            pick: paths.item("std", "remote", "step_pick"),
+            serve: paths.item("std", "remote", "step_serve"),
+        },
+        stub: paths.item("std", "remote", "Stub"),
+        floats: (
+            paths.item("std", "num", "libm_powf"),
+            paths.item("std", "num", "float_pow_f64"),
+            paths.item("std", "num", "float_rem_f64"),
+        ),
+    }
+
+fn boundary_items(paths: &mut Paths) -> BoundaryItems:
+    as_span := paths.item("std", "rt.memory", "AsSpan")
+    from_list := paths.item("std", "iter", "FromListLiteral")
+    from_map := paths.item("std", "iter", "FromMapLiteral")
+    iterable := paths.item("std", "iter", "Iterable")
+    iterator := paths.item("std", "iter", "Iterator")
+    exact := paths.item("std", "iter", "ExactSizeIterator")
+    BoundaryItems {
+        as_span,
+        span_base: paths.intern(as_span, MEMBER, "span_base"),
+        span_len: paths.intern(as_span, MEMBER, "span_len"),
+        room: paths.item("std", "rt.memory", "room"),
+        run_of_room: paths.item("std", "rt.memory", "run_of_room"),
+        from_list,
+        list_with_capacity: paths.intern(from_list, MEMBER, "literal_with_capacity"),
+        extend_run: paths.intern(from_list, MEMBER, "literal_extend_run"),
+        from_map,
+        map_with_capacity: paths.intern(from_map, MEMBER, "literal_with_capacity"),
+        insert: paths.intern(from_map, MEMBER, "literal_insert"),
+        iterable,
+        into_iter: paths.intern(iterable, MEMBER, "into_iter"),
+        iterator,
+        next: paths.intern(iterator, MEMBER, "next"),
+        exact,
+        len: paths.intern(exact, MEMBER, "len"),
+    }
+
+## The path of `def` as the host's table writes it.
+pub fn dotted(paths: &Paths, def: u32) -> string:
+    paths.display(def).replace("/", ".")
+
+# The item of the dotted path `path`.
+fn at_path(paths: &mut Paths, path: string) -> u32?:
+    first := path.find(".")?
+    last := path.rfind(".")?
+    if first == last:
+        return .None
+    .Some(
+        paths.item(
+            path.slice(0, first),
+            path.slice(first + 1, last),
+            path.slice(last + 1, path.len()),
+        ),
+    )
+
+## The wire trait and the library's adapter of a public capability `key`,
+## whose rich state never crosses a host boundary itself.
+pub fn bridge(pool: &mut Pool, paths: &mut Paths, key: u32) -> HostBridge?:
+    let .TraitValue(def, args, _) = pool.get(key) else:
+        return .None
+    if args != EMPTY_LIST:
+        return .None
+    path := dotted(paths, def)
+    for b in &BRIDGES:
+        if b.public_path == path:
+            wire := at_path(paths, b.wire_path)?
+            adapter := at_path(paths, b.adapter)?
+            return .Some(HostBridge { wire: pool.bare_trait(wire), adapter })
+    .None
+
+fn lists(among: &List[HostTrait], path: string) -> bool:
+    among.any(fn(t): t.std_path == path)
+
+## Which codecs the methods of the trait at `path`, a returned `handle` or a
+## provider, use; `packages` holds the paths of the traits that the packages'
+## `[host]` tables list. Std's own come from the rows that the tables of a
+## program are made of (`pkg.tables.host`).
+pub fn crosses_by(path: string, handle: bool, packages: &Set[string]) -> HostBoundary:
+    std := if handle:
+        lists(&TABLE.handles, path)
+    else:
+        lists(&TABLE.traits, path) || lists(&TABLE.runners, path)
+    if std:
+        return .Abi
+    if packages.contains(&path): .Package else: .Profile
+
+## How the packages of a build print.
+pub struct Printed:
+    ## The name in its manifest of each package, by the root of its modules'
+    ## paths, which may be another (`module.package.identity-part`).
+    pub packages: Map[string, string] = {}
+    ## The root of a program of one file, whose module prints as the file
+    ## alone (`trait.typeid.name.single-file`), or "".
+    pub single: string = ""
+
+impl Printed:
+    # The path of a module as its declarations print
+    # (`trait.typeid.name.package`).
+    fn module(&self, module: string) -> string:
+        let (root, below) = match module.find("."):
+            .Some(at) => (module.slice(0, at), module.slice(at + 1, module.len()))
+            .None => (module, "")
+        let .Some(ident) = self.packages.get(&root) else:
+            return module
+        if self.single == root:
+            return below
+        if below.is_empty(): ident.clone() else: "$ident.$below"
+
+    ## `def` as it prints, one that no prelude name is of.
+    pub fn name(&self, paths: &Paths, def: u32) -> string:
+        "${self.module(dotted(paths, paths.def_module(def)))}.${paths.segment(def)}"
+
+## `def` by its absolute path, in which a package's name has `_` for `-`
+## (`trait.typeid.name.package`). It is also what a `TypeId` compares, so a
+## package that shares its name with an earlier one keeps the root of its own
+## modules here (`module.package.identity-part`).
+pub fn absolute(paths: &Paths, def: u32) -> string:
+    "${dotted(paths, paths.def_module(def)).replace("-", "_")}.${paths.segment(def)}"
+
+tests:
+    use pkg.types.pool.new_pool
+    use std.testing.{assert, assert_equal}
+
+    it("finds the wire behind a public capability of std, at no arguments"):
+        let mut paths = Paths::new()
+        let mut pool = new_pool()
+        http := paths.item("std", "http", "Http")
+        key := pool.bare_trait(http)
+        found := bridge(&mut pool, &mut paths, key).unwrap()
+        assert_equal(found.wire, pool.bare_trait(paths.item("std", "http", "WireHttp")))
+        assert_equal(found.adapter, paths.item("std", "http", "host_provider"))
+        args := pool.list(&[key])
+        applied := pool.intern_ty(&.TraitValue(http, args, []))
+        own := pool.bare_trait(paths.item("app", "http", "Http"))
+        for other in [applied, own]:
+            assert(bridge(&mut pool, &mut paths, other).is_none())
+
+    it("takes std's own rows first, then the packages' hosts"):
+        let mut packages: Set[string] = Set::new()
+        _ := packages.insert("app.host.Logger")
+        assert_equal(crosses_by("std.time.Clock", false, &packages), .Abi)
+        assert_equal(crosses_by("app.host.Logger", false, &packages), .Package)
+        assert_equal(crosses_by("app.host.Logger", true, &packages), .Package)
+        assert_equal(crosses_by("app.host.Other", false, &packages), .Profile)
+        for handle in &TABLE.handles:
+            assert_equal(crosses_by(handle.std_path, true, &packages), .Abi)
+
+    it("prints a package by its manifest's name and one file by its stem"):
+        let mut paths = Paths::new()
+        moved := paths.item("my-app_2", "cart.items", "Row")
+        file := paths.item("solo", "game", "Row")
+        std := paths.item("std", "text", "Row")
+        let mut printed = Printed { packages: { "my-app_2": "my_app", "solo": "solo" } }
+        printed.single = "solo"
+        assert_equal(printed.name(&paths, moved), "my_app.cart.items.Row")
+        assert_equal(printed.name(&paths, file), "game.Row")
+        assert_equal(printed.name(&paths, std), "std.text.Row")
+        assert_equal(absolute(&paths, moved), "my_app_2.cart.items.Row")

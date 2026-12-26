@@ -298,7 +298,10 @@ impl Env<'_> {
         w: &mut Message<'_>,
     ) -> Option<()> {
         match kind {
-            "c_start" => self.start(w),
+            "c_start" => self.rows(w, |rows| {
+                self.start(rows);
+                Some(())
+            }),
             "c_nodes" => {
                 let scanned = r.u32() != 0;
                 let mut left = Vec::new();
@@ -396,58 +399,14 @@ impl Env<'_> {
                 self.own_words(item, settling, w);
                 Some(())
             }
-            "c_fact_names" => self.rows(w, |rows| {
-                let known = &self.run.known;
-                for def in [known.list, known.index, known.option] {
-                    rows.def(def);
-                }
-                rows.defs(&[known.fact_find, known.fact_find_ref]);
-                Some(())
-            }),
-            _ => self.answer_declared(kind, r, t, w),
-        }
-    }
-
-    /// Answers of one declaration or type.
-    fn answer_declared(
-        &self,
-        kind: &str,
-        r: &mut Reader<'_>,
-        t: &Tables,
-        w: &mut Message<'_>,
-    ) -> Option<()> {
-        match kind {
             "c_closure" => {
                 if let Some(repr) = opt(self.closure_tuple(t.ty(r.u32())?), w) {
                     self.write_ty(repr, w)?;
                 }
+                Some(())
             }
-            "c_names" => {
-                let def = t.def(r.u32())?;
-                w.str(&self.type_name(def));
-                w.str(&self.printed_name(def));
-                w.str(&self.describe(def));
-            }
-            "c_bridge" => {
-                if let Some(bridge) = opt(self.host_bridge(t.ty(r.u32())?), w) {
-                    self.rows(w, |rows| {
-                        rows.ty(bridge.wire)?;
-                        rows.def(bridge.adapter);
-                        Some(())
-                    })?;
-                }
-            }
-            "c_boundary" => {
-                let def = t.def(r.u32())?;
-                w.u8(match self.host_boundary(def, r.u32() != 0) {
-                    hd_mono::HostBoundary::Abi => 0,
-                    hd_mono::HostBoundary::Profile => 1,
-                    hd_mono::HostBoundary::Package => 2,
-                });
-            }
-            _ => return None,
+            _ => None,
         }
-        Some(())
     }
 
     /// Answers of an instance's exclusive copy.
@@ -659,66 +618,34 @@ impl Env<'_> {
         Some(())
     }
 
-    /// What the build says once (`pkg.mono.asked.Start`).
-    fn start(&self, w: &mut Message<'_>) -> Option<()> {
-        let known = &self.run.known;
-        let (drop_trait, drop_method) = (known.drop_trait, known.drop_method);
-        let host = self.host_items();
-        let b = &host.boundary;
-        self.rows(w, |rows| {
-            for def in [
-                known.option,
-                known.suspend,
-                drop_trait,
-                drop_method,
-                known.copy_clone,
-                known.debug,
-                host.encode,
-                host.decode,
-                host.package_encode,
-                host.package_decode,
-                host.host_provider,
-                b.as_span,
-                b.span_base,
-                b.span_len,
-                b.room,
-                b.run_of_room,
-                b.from_list,
-                b.list_with_capacity,
-                b.extend_run,
-                b.from_map,
-                b.map_with_capacity,
-                b.insert,
-                b.iterable,
-                b.into_iter,
-                b.iterator,
-                b.next,
-                b.exact,
-                b.len,
-            ] {
-                rows.def(def);
-            }
-            if let Some((number, run, serve, wire)) = opt(self.crossing_items(), &mut rows.words) {
-                for def in [number, run, serve, wire] {
-                    rows.def(def);
-                }
-            }
-            if let Some((pick, serve)) = opt(self.step_items(), &mut rows.words) {
-                rows.def(pick);
-                rows.def(serve);
-            }
-            rows.def(self.run.known.stub);
-            let names = self.run.names();
-            for name in ["libm_powf", "float_pow_f64", "float_rem_f64"] {
-                rows.def(names.item(hd_iface::known::NUM_MODULE, name));
-            }
-            rows.words
-                .u8(u8::from(self.run.gates.runs(Step::FactProofs)));
-            rows.words.u8(u8::from(self.run.summaries.is_some()));
-            rows.words.u8(u8::from(self.run.checked()));
-            rows.words.u8(u8::from(self.run.report()));
-            rows.words.str(&self.run.table.roots[0]);
-            Some(())
-        })
+    /// What the build says once (`pkg.mono.asked.read_start`).
+    fn start(&self, rows: &mut Rows<'_>) {
+        let run = self.run;
+        let names = run.prelude_names();
+        rows.count(names.len());
+        for (def, name) in names {
+            rows.def(def);
+            rows.words.str(name);
+        }
+        let w = &mut rows.words;
+        w.u8(u8::from(run.checked()));
+        w.u8(u8::from(run.report()));
+        w.len_of(&run.table.roots);
+        for (root, package) in run.table.roots.iter().zip(&run.table.packages) {
+            w.str(root);
+            w.str(&hd_project::package_ident(package));
+        }
+        w.u8(u8::from(run.single_file));
+        let mut hosts: Vec<String> = (run.host_index.iter())
+            .filter(|((_, path), at)| run.host_packages[**at].trait_identity(path).is_some())
+            .map(|((package, path), _)| {
+                format!("{}.{path}", run.table.roots[usize::from(*package)])
+            })
+            .collect();
+        hosts.sort_stable();
+        w.len_of(&hosts);
+        for host in &hosts {
+            w.str(host);
+        }
     }
 }

@@ -8,7 +8,6 @@
 
 use hd_base::{DefId, PathId};
 use hd_intern::{PathKind, PathTable};
-use hd_types::BoundaryItems;
 
 /// Shared module spellings for source seeding, runtime roots and textual import hints.
 pub const CORE_MODULE: &str = "std.core";
@@ -259,11 +258,14 @@ pub struct KnownItems {
     /// map literal build through (`expr.list.builder`, `expr.map.builder`).
     pub from_list_literal: DefId,
     pub from_map_literal: DefId,
-    /// The trait items a sequence or a map crosses a host boundary
-    /// through (`module.boundary.sequence`, `module.boundary.map-traits`):
-    /// `std.rt.AsSpan` and `run_of_room`, and the literal builders' and
-    /// the cursors' methods.
-    pub boundary: BoundaryItems,
+    /// The list protocol that a list built in generated code uses
+    /// (`std-iter.literal.traits`): `FromListLiteral.literal_with_capacity`
+    /// and `literal_push`.
+    pub list_with_capacity: DefId,
+    pub list_push: DefId,
+    /// `Iterable.into_iter` and `Iterator.next`.
+    pub into_iter: DefId,
+    pub next: DefId,
     pub from: DefId,
     pub error: DefId,
     // std.ops: cleanup protocols and the auto-registration marker
@@ -337,7 +339,7 @@ pub struct KnownItems {
     pub hold_room: DefId,
     pub checked_free_acyclic: DefId,
     /// The `std.host` functions a host boundary calls
-    /// (`hd_mono::HostItems`).
+    /// (`pkg.mono.env.HostItems`).
     pub host_encode: DefId,
     pub host_decode: DefId,
     pub package_encode: DefId,
@@ -562,34 +564,13 @@ impl KnownItems {
             iterable: item("std.iter", "Iterable"),
             from_list_literal: item("std.iter", "FromListLiteral"),
             from_map_literal: item("std.iter", "FromMapLiteral"),
-            boundary: {
-                let as_span = item("std.rt.memory", "AsSpan");
-                let list = item("std.iter", "FromListLiteral");
-                let map = item("std.iter", "FromMapLiteral");
-                let iterable = item("std.iter", "Iterable");
-                let iterator = item("std.iter", "Iterator");
-                let exact = item("std.iter", "ExactSizeIterator");
-                BoundaryItems {
-                    as_span,
-                    from_list: list,
-                    from_map: map,
-                    span_base: trait_method(as_span, "span_base"),
-                    span_len: trait_method(as_span, "span_len"),
-                    room: item("std.rt.memory", "room"),
-                    run_of_room: item("std.rt.memory", "run_of_room"),
-                    list_with_capacity: trait_method(list, "literal_with_capacity"),
-                    push: trait_method(list, "literal_push"),
-                    extend_run: trait_method(list, "literal_extend_run"),
-                    map_with_capacity: trait_method(map, "literal_with_capacity"),
-                    insert: trait_method(map, "literal_insert"),
-                    iterable,
-                    into_iter: trait_method(iterable, "into_iter"),
-                    iterator,
-                    next: trait_method(iterator, "next"),
-                    exact,
-                    len: trait_method(exact, "len"),
-                }
-            },
+            list_with_capacity: trait_method(
+                item("std.iter", "FromListLiteral"),
+                "literal_with_capacity",
+            ),
+            list_push: trait_method(item("std.iter", "FromListLiteral"), "literal_push"),
+            into_iter: trait_method(item("std.iter", "Iterable"), "into_iter"),
+            next: trait_method(item("std.iter", "Iterator"), "next"),
             from: item("std.convert", "From"),
             error: item("std.error", "Error"),
             suspend,

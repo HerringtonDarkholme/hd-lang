@@ -1,5 +1,5 @@
 //! What a program starts from (#3384): its modules with what each uses and
-//! which initialize something, the functions its host runs and the runtime's.
+//! which initialize something, and the functions its host runs.
 //! The collection job reads it (`selfhost/src/mono/starts.hd`), orders the
 //! initializers, finds the other roots and works out what the host runs.
 //!
@@ -9,7 +9,7 @@ use hd_base::{DefId, HashSet, SliceSort as _};
 use hd_tir::NONE;
 
 use super::collect_stage::Rows;
-use super::{ChunkPrice, ENTRY_MODULE, ENTRY_STATUS_FNS, Goal, ProgramTables, Run};
+use super::{ChunkPrice, Goal, ProgramTables, Run};
 
 /// What a build runs (`pkg.mono.starts.Goal`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,7 +84,6 @@ impl Run<'_> {
 
     /// Writes `starts` (`pkg.mono.starts.read_plan`).
     pub(super) fn write_starts(&self, p: &ProgramTables, starts: &Starts, rows: &mut Rows<'_>) {
-        let names = self.names();
         let modules = &self.table.modules;
         // A module's number is its path's place, the order of its identity.
         let mut order: Vec<usize> = (0..modules.len()).collect();
@@ -94,7 +93,6 @@ impl Run<'_> {
             at[m] = k;
         }
         let numbered = |of: &[usize]| of.iter().map(|&m| at[m]).collect::<Vec<u32>>();
-        let has_body = |def| self.lazy_body(p, def).is_some();
 
         rows.words.u8(starts.what as u8);
         rows.count(order.len());
@@ -116,25 +114,6 @@ impl Run<'_> {
                 rows.def(def);
             }
         }
-        // The runtime's inits include those of every module whose functions
-        // emitted code calls ([`Runtime`]), as std.rt.loan, which no hd code
-        // uses.
-        let runtime = self.runtime();
-        let mut first: Vec<usize> = Vec::new();
-        let paths = std::iter::once(&runtime.init).chain(runtime.functions.iter().map(|f| &f.0));
-        for m in paths.filter_map(|path| self.table.module(path)) {
-            if !first.contains(&m.idx()) {
-                first.push(m.idx());
-            }
-        }
-        rows.column(&numbered(&first));
-        let functions: Vec<DefId> = (runtime.functions.iter())
-            .map(|(module, name)| names.item(module, name))
-            .filter(|&def| has_body(def))
-            .collect();
-        rows.defs(&functions);
-        let rt = names.module(hd_iface::known::RUNTIME_MODULE);
-        rows.def(DefId::from_raw(rt.raw()));
         rows.count(starts.cases.len());
         for &(def, module) in &starts.cases {
             rows.words.u32(at[module]);
@@ -152,20 +131,9 @@ impl Run<'_> {
         for key in done {
             rows.words.hash(key);
         }
-        let cleanup = (starts.what == What::Scenario)
-            .then(|| names.item(&modules[starts.cases[0].1].path, "cleanup_ran"))
-            .filter(|&def| has_body(def));
-        rows.def(cleanup.unwrap_or(DefId::NONE));
         // A REPL input reports no result.
         let status = !matches!(self.goal, Goal::ReplInput { .. } | Goal::Fixture { .. });
         rows.words.u8(u8::from(status));
-        if status {
-            rows.def(self.known.result);
-            rows.def(self.known.error);
-            for name in ENTRY_STATUS_FNS {
-                rows.def(names.item(ENTRY_MODULE, name));
-            }
-        }
         rows.words.u8(u8::from(self.open_world()));
         rows.words.u8(u8::from(self.session.is_some()));
         rows.words.u8(u8::from(starts.price.is_some()));

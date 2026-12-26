@@ -106,18 +106,6 @@ pub fn public_provider_path(host: &HostTrait) -> &'static str {
         .map_or(host.std_path, |bridge| bridge.public_path)
 }
 
-/// The host trait, capability or runner, whose std path is `std_path`.
-#[must_use]
-pub fn host_trait(std_path: &str) -> Option<&'static HostTrait> {
-    TABLE.iter().chain(RUNNERS).find(|t| t.std_path == std_path)
-}
-
-/// The host handle trait whose std path is `std_path` (`HANDLES`).
-#[must_use]
-pub fn handle_trait(std_path: &str) -> Option<&'static HostTrait> {
-    HANDLES.iter().find(|t| t.std_path == std_path)
-}
-
 /// A Wasm import: module and name fields.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Import {
@@ -229,7 +217,8 @@ mod tests {
                     .iter()
                     .any(|m| m.name == name && m.result == Codec::Buffer(root))
             );
-            let handle = super::handle_trait(public)
+            let handle = (super::HANDLES.iter())
+                .find(|t| t.std_path == public)
                 .ok_or_else(|| format!("returned {public} has a handle ABI"))?;
             assert_eq!(handle.key, "HttpServer");
             let provider = TABLE
