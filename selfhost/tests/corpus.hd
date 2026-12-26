@@ -121,14 +121,16 @@ it("every valid source parses clean, and every source gives back its text"):
     for row in rows!("${CONFORMANCE}cases.tsv"):
         if row[1] == "parse" && row[2] == "reject":
             rejected.insert(row[0])
-    paths := files!([
-        "../spec/conformance",
-        "../lib/std",
-        "../examples",
-        "../crates/hd_syntax/tests/corpus",
-        "../crates/hd_command/tests/cases/samples",
-        "../crates/hd_syntax/tests/cases",
-    ])
+    paths := files!(
+        [
+            "../spec/conformance",
+            "../lib/std",
+            "../examples",
+            "../crates/hd_syntax/tests/corpus",
+            "../crates/hd_command/tests/cases/samples",
+            "../crates/hd_syntax/tests/cases",
+        ],
+    )
     let clean: usize = 0
     let mut failures: List[string] = []
     for path in paths:
@@ -175,7 +177,10 @@ it("the parse phase of the conformance suite"):
             !got.contains(&marked._1.trim())
         if failed != known.contains(&row[0]):
             failures.push(
-                if failed: "${row[0]}: ${got.join(", ")}" else: "${row[0]} passes now: remove its row"
+                if failed:
+                    "${row[0]}: ${got.join(", ")}"
+                else:
+                    "${row[0]} passes now: remove its row"
             )
     assert_equal(failures, [])
     assert(checked > 100, reason="only $checked cases")
@@ -206,7 +211,9 @@ fn titled(text: string) -> List[string]:
 
 # `grammar.recovery.statement`.
 it("each snippet of a case reports once, and together no more"):
-    recovery := text!("../crates/hd_syntax/tests/cases/recovery/an-error-reports-once-without-its-fallout.hd")
+    recovery := text!(
+        "../crates/hd_syntax/tests/cases/recovery/an-error-reports-once-without-its-fallout.hd",
+    )
     foreign := text!("../crates/hd_driver/tests/cases/syntax-messages/foreign-syntax.hd")
     for (text, snippets) in [(recovery, titled(recovery)), (foreign, blocks(foreign))]:
         assert(snippets.len() > 3)
@@ -225,10 +232,12 @@ it("each rejected form is rejected alone"):
         assert(!p.tree.kind.contains(&ASSIGNMENT_STMT), reason=form)
 
 it("no message is empty or only repeats its code"):
-    for path in files!([
-        "../crates/hd_driver/tests/cases/syntax-messages",
-        "../crates/hd_driver/tests/cases/syntax-fix-its",
-    ]):
+    for path in files!(
+        [
+            "../crates/hd_driver/tests/cases/syntax-messages",
+            "../crates/hd_driver/tests/cases/syntax-fix-its",
+        ],
+    ):
         p := parsed(text!(path))
         assert(!p.diagnostics.is_empty(), reason=path)
         for d in &p.diagnostics:
@@ -272,10 +281,50 @@ it("parses any bytes"):
 
 # Pieces that steer an edit into the grammar's layout and its suites.
 let PIECES: List[string] = [
-    ":", "(", ")", "[", "]", "{", "}", ",", ".", "..", "...", "=>", "|>", ":=", "=", "\n",
-    "\n    ", "\n        ", "if ", "else", "for ", " in ", "match ", "fn ", "fn(x): ", "\$.with(",
-    "\"a \${", "}\"", "'", "\"", "@", "pub ", "let ", "return ", "-", "<", "::[", "!", "?", "_",
-    "tests:", "#", "##", "`",
+    ":",
+    "(",
+    ")",
+    "[",
+    "]",
+    "{",
+    "}",
+    ",",
+    ".",
+    "..",
+    "...",
+    "=>",
+    "|>",
+    ":=",
+    "=",
+    "\n",
+    "\n    ",
+    "\n        ",
+    "if ",
+    "else",
+    "for ",
+    " in ",
+    "match ",
+    "fn ",
+    "fn(x): ",
+    "\$.with(",
+    "\"a \${",
+    "}\"",
+    "'",
+    "\"",
+    "@",
+    "pub ",
+    "let ",
+    "return ",
+    "-",
+    "<",
+    "::[",
+    "!",
+    "?",
+    "_",
+    "tests:",
+    "#",
+    "##",
+    "`",
 ]
 
 # The nearest start of a character of `text` at or before `at`.
@@ -294,7 +343,12 @@ it("a source with random edits parses and gives back its text"):
         for _ in 0..rng.int(1..7):
             at := boundary(text, rng.int(0..text.len() + 1))
             match rng.int(0..3):
-                0 => text = text.slice(0, at) + PIECES[rng.int(0..PIECES.len())] + text.slice(at, text.len())
+                0 =>
+                    text = (
+                        text.slice(0, at)
+                        + PIECES[rng.int(0..PIECES.len())]
+                        + text.slice(at, text.len())
+                    )
                 1 =>
                     end := boundary(text, at + rng.int(0..40))
                     text = text.slice(0, at) + text.slice(end, text.len())
