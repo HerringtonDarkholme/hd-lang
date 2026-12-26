@@ -65,9 +65,7 @@
       return
     ;; 10 |     if k % 2 == 0:
     end
-    ;; 12 |     .None
     i32.const 0
-    ;; 10 |     if k % 2 == 0:
     i64.const 0
   )
 )

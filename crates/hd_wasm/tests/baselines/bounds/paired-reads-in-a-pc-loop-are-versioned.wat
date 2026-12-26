@@ -2,7 +2,7 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $run (param $ops i32) (param $args i32) (result i64) (local $pc i32) (local $acc i64) (local $t0 i32) (local $t1 i32) (local $op i64) (local $t2 i64)
+  (func $run (param $ops i32) (param $args i32) (result i64) (local $pc i32) (local $acc i64) (local $t0 i32) (local $t1 i32) (local $op i64)
     ;; 8 |     while pc < ops.len():
     local.get $ops
     i32.load $heap offset=8
@@ -33,6 +33,9 @@
           i32.add
           i64.load $heap
           local.set $op
+    ;; 11 |         acc += op * arg
+          local.get $acc
+          local.get $op
     ;; 10 |         arg := args[pc]
           local.get $args
           local.get $pc
@@ -40,12 +43,6 @@
           i32.mul
           i32.add
           i64.load $heap
-          local.set $t2
-    ;; 11 |         acc += op * arg
-          local.get $acc
-          local.get $op
-    ;; 10 |         arg := args[pc]
-          local.get $t2
     ;; 11 |         acc += op * arg
           i64.mul
           i64.add
@@ -88,18 +85,16 @@
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
+    ;; 11 |         acc += op * arg
+          local.get $acc
+          local.get $op
+    ;; 10 |         arg := args[pc]
           local.get $args
           local.get $pc
           i32.const 8
           i32.mul
           i32.add
           i64.load $heap
-          local.set $t2
-    ;; 11 |         acc += op * arg
-          local.get $acc
-          local.get $op
-    ;; 10 |         arg := args[pc]
-          local.get $t2
     ;; 11 |         acc += op * arg
           i64.mul
           i64.add

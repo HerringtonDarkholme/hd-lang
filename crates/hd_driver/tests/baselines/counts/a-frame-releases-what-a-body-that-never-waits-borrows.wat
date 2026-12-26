@@ -795,28 +795,28 @@
     call $retain
     local.get $t0
   )
-  (func $change'2 (param $n i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $change'2 (param $n i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 13 |     n.text = "m"
     block
       i32.const 549 ;; &"m"
       i32.const 1
       local.set $t0
       local.set $t0
-      local.get $t0
+      i32.const 549 ;; &"m"
       call $retain
       local.get $n
       i32.load $heap
-      local.set $t1
+      local.set $t0
       local.get $n
       i32.load $heap offset=4
-      local.set $t2
+      local.set $t1
       local.get $n
-      local.get $t0
+      i32.const 549 ;; &"m"
       i32.store $heap
       local.get $n
       i32.const 1
       i32.store $heap offset=4
-      local.get $t1
+      local.get $t0
       call $rt:release_ref
     ;; 14 |     n.text.len()
       local.get $n

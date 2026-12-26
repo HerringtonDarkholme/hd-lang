@@ -40,7 +40,6 @@
             br 2
           end
     ;; 24 |     match s:
-          unreachable
         end
     ;; 25 |         .Named(n) => n.len()
         local.get $n.1
@@ -79,7 +78,6 @@
             br 2
           end
     ;; 12 |     match s:
-          unreachable
         end
     ;; 13 |         .Named(n) => n.len()
         local.get $s.2
@@ -118,7 +116,6 @@
             br 2
           end
     ;; 18 |     match s:
-          unreachable
         end
     ;; 19 |         .Named(n) => n
         local.get $s.1

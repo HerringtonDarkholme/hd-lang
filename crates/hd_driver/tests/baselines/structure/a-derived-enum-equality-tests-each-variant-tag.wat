@@ -392,43 +392,37 @@
       block
         block
           block
-            block
-              block
     ;; (no span)
-                br 2
-              end
-              br 1
-            end
+            br 1
           end
-          call $"Marked.structure handle 0 0"
-          local.tee $t0
+        end
+        call $"Marked.structure handle 0 0"
+        local.tee $t0
+        if
+          local.get $t0
+          i32.const 8
+          i32.sub
+          i32.load $heap
+          global.get $tracing
+          i32.or
           if
             local.get $t0
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            global.get $tracing
-            i32.or
-            if
-              local.get $t0
-              call $rt:release_known
-            end
+            call $rt:release_known
           end
+        end
+        block
           block
-            block
-              local.get $self
-              i64.load $heap
-              local.get $other
-              i64.load $heap
-              i64.eq
-              br_if 3
-              br 1
-            end
+            local.get $self
+            i64.load $heap
+            local.get $other
+            i64.load $heap
+            i64.eq
+            br_if 2
+            br 1
           end
-          block
-            br 3
-          end
-          br 1
+        end
+        block
+          br 2
         end
       end
       i32.const 1

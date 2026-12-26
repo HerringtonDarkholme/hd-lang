@@ -24,12 +24,12 @@
     local.set $t13
     local.set $t14
     local.set $t15
+    local.get $t16
     i32.const 2
     local.get $t0
     i32.load $heap offset=64
     i32.load $heap offset=8
     i32.mul
-    local.set $t0
     local.get $t16
     local.get $t15
     i32.store $heap
@@ -81,8 +81,6 @@
     local.get $t16
     local.get $t18
     i32.store $heap offset=76
-    local.get $t16
-    local.get $t0
     i32.store $heap offset=80
     local.get $t16
     i32.const 0
@@ -113,6 +111,7 @@
     local.get $text.1
     local.get $t0
     call $"impl Regex.captures_all"
+    ;; ...
     local.get $t0
     i32.load $heap
     local.get $t0

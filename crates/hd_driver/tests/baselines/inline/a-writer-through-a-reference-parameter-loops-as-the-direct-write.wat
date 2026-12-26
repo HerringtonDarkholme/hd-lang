@@ -2,7 +2,7 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $direct (param $buf i32) (local $i i32) (local $t0 i32) (local $value f64)
+  (func $direct (param $buf i32) (local $i i32) (local $t0 i32) (local $t1 f64)
     ;; 17 |     while i < buf.len():
     local.get $buf
     i32.load $heap offset=8
@@ -28,13 +28,13 @@
         f64.mul
         f64.const 0x1p+0
         f64.add
-        local.set $value
+        local.set $t1
         local.get $buf
         local.get $i
         i32.const 8
         i32.mul
         i32.add
-        local.get $value
+        local.get $t1
         f64.store $heap
     ;; 19 |         i += 1
         local.get $i

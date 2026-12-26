@@ -122,14 +122,16 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (func $"spread[main#closure1]" (param $callback.0 i32) (param $callback.1 i32) (param $arguments.0.buffer.ptr i32) (param $arguments.0.buffer.capacity i32) (param $arguments.0.len i32) (param $arguments.1 i32) (result i32)
     ;; 13 |     callback(arguments...)
+    local.get $arguments.0.buffer.ptr
     local.get $arguments.0.len
     local.get $arguments.1
     i32.add
     local.get $callback.1
     i32.add
-    local.get $arguments.0.buffer.ptr
+    local.set $callback.0
     local.get $arguments.0.buffer.capacity
     local.get $arguments.0.len
     call $rt:release_spilled
+    local.get $callback.0
   )
 )

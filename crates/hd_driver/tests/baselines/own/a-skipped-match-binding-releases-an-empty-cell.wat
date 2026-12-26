@@ -451,6 +451,7 @@
     local.get $t7
     i32.const 1
     i32.store $heap offset=488
+    ;; ...
     local.get $t7
     i32.const 384
     i32.add
@@ -463,13 +464,10 @@
     local.set $t3
     local.set $t4
     local.set $t5
-    local.set $t6
     local.get $t7
     i32.const 384
     i32.add
     call $"release_value[std.encoding.json.Json]"
-    ;; ...
-    local.get $t6
     ;; ...
     local.get $t7
     local.get $t5

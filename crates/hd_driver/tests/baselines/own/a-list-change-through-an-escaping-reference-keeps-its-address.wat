@@ -15,7 +15,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $escaping (param $count i32) (result i32 i32 i32) (local $t0 i32) (local $block i32) (local $t1 i32) (local $t2 i32)
+  (func $escaping (param $count i32) (result i32 i32 i32) (local $t0 i32) (local $block i32) (local $t1 i32)
     ;; 17 |     let mut xs: List[usize] = [count]
     global.get $stack
     global.get $stack_limit
@@ -62,22 +62,20 @@
     local.get $count
     call $"impl[T] List[T].push[usize]"
     local.get $t0
+    local.get $t0
     i32.load $heap offset=8
-    local.set $block
     local.get $t0
     i32.load $heap offset=12
-    local.set $t1
+    local.set $block
     local.get $t0
     i32.load $heap offset=16
-    local.set $t2
-    local.get $t0
-    local.get $block
+    local.set $t1
     i32.store $heap offset=32
     local.get $t0
-    local.get $t1
+    local.get $block
     i32.store $heap offset=36
     local.get $t0
-    local.get $t2
+    local.get $t1
     i32.store $heap offset=40
     ;; 18 |     let r = &mut xs
     local.get $t0

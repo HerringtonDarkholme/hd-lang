@@ -1,13 +1,15 @@
-## Rule 15 for a `drop` whose value was pushed earlier in its straight-line
-## run, under values that sets took off the stack since (#2928). A struct is
+## Rule 15 for a `drop` whose value was pushed earlier in its block, under
+## values that sets took off the stack since (#2928). A struct is
 ## its leaves in locals: a read of one from memory pushes every leaf's load,
 ## then sets each leaf's local, the last first. A leaf nothing reads has its
 ## set turned into a `drop` (rule 12), which leaves `load a; load b; load c;
 ## local.set x; drop; drop`, and the drop next to each load is not the one that
 ## takes its value.
 ##
-## This reads each run's stack once: per value, the instruction that pushed
-## it when that has no effect but its value ([`Facts.pure`]). A `drop` of such
+## This reads the body's stack once: per value, the instruction that pushed
+## it when that has no effect but its value ([`Facts.pure`]). Code in a block
+## takes no value from below the block, so those stay known past its `end`; a
+## value that a branch may take to its label stays where it is. A `drop` of such
 ## a value deletes the drop, the instruction and each operand's pusher of the
 ## same kind; an operand anything else pushed gets a `drop` where the deleted
 ## instruction was. Every value between the pusher and its `drop` was pushed
@@ -24,11 +26,12 @@
 ## Cost: O(instructions + locals): one walk, whose stack takes each operand
 ## once; each deleted instruction and each local whose last read goes once on
 ## the worklist; one compaction.
+use std.cmp.min
+
 use pkg.emit.op
 use pkg.emit.unit.{Func, Ins}
 use pkg.wasm_opt.facts.{Env, facts, stack}
-use pkg.wasm_opt.ins.{NONE, arg, code, ins, remap, take_body, word}
-use pkg.wasm_opt.operands.guard_end
+use pkg.wasm_opt.ins.{NONE, arg, block_results, code, NOWHERE, ins, leaves, opens, remap, take_body}
 
 # What the worklist deletes: a pusher whose value nothing takes, or the sets
 # of a local no `local.get` reads any more.
@@ -50,11 +53,92 @@ impl Dead:
         else:
             self.work.push(.Pusher(pusher))
 
+# An open block: where its values start, how many it and a branch to it give,
+# and how often the walk had lost the stack when it opened.
+struct Frame:
+    base: usize
+    results: usize
+    label: usize
+    lost: usize
+
+# The stack at one instruction: per value its pusher, [`NONE`] for one that
+# stays. What it no longer knows is not here, and reads as one that stays.
+struct Values:
+    of: List[u32] = []
+    frames: List[Frame]
+    lost: usize = 0
+
+impl Values:
+    fn base(&self) -> usize:
+        frame := &self.frames[self.frames.len() - 1]
+        if frame.lost == self.lost: frame.base else: 0
+
+    fn pop(&mut self) -> u32:
+        if self.of.len() > self.base(): self.of.pop().unwrap_or(NONE) else: NONE
+
+    fn push(&mut self, n: usize) -> void:
+        for _ in 0..n:
+            self.of.push(NONE)
+
+    # After an instruction whose effect is not known.
+    fn lose(&mut self) -> void:
+        self.lost += 1
+        self.of.clear()
+
+    fn open(&mut self, results: usize, label: usize) -> void:
+        self.frames.push(Frame { base: self.of.len(), results, label, lost: self.lost })
+
+    # Back to the values from before the last open block.
+    fn restart(&mut self) -> void:
+        self.of.truncate(self.base())
+
+    fn close(&mut self) -> void:
+        self.restart()
+        let .Some(frame) = self.frames.pop() else:
+            return
+        if frame.lost != self.lost:
+            self.of.clear()
+        self.push(frame.results)
+
+    # Control instruction `i`.
+    fn control(&mut self, i: &Ins) -> void:
+        c := code(i)
+        if c == op.IF || c == op.BR_IF:
+            _ := self.pop()
+        if opens(c):
+            match block_results(i):
+                .Some(n) =>
+                    self.open(n, if c == op.LOOP: 0 else: n)
+                # It takes values from the stack, by a type not known here.
+                .None =>
+                    self.lose()
+                    self.open(0, NOWHERE)
+                    self.lose()
+        else if c == op.END:
+            self.close()
+        else if c == op.ELSE || leaves(c):
+            self.restart()
+        else if c == op.BR_IF:
+            depth := usize(arg(i))
+            n := if depth < self.frames.len():
+                self.frames[self.frames.len() - 1 - depth].label
+            else:
+                NOWHERE
+            if n == NOWHERE:
+                self.lose()
+                return
+            # The branch takes these, so they stay.
+            kept := min(n, self.of.len() - self.base())
+            self.of.truncate(self.of.len() - kept)
+            self.push(kept)
+        else:
+            self.lose()
+
 pub fn run(f: &mut Func, env: &Env) -> bool:
     n := f.body.len()
     locals := f.params.len() + f.locals.len()
-    # Per value on the run's stack its pusher, [`NONE`] for one that stays.
-    let mut values: List[u32] = []
+    results := f.results.len()
+    let mut values = Values { frames: [Frame { base: 0, results, label: results, lost: 0 }] }
     # Where a pusher's or a set's operands' pushers start in `operands`.
     let mut first: List[u32] = List::filled(n, 0)
     let mut operands: List[u32] = []
@@ -63,15 +147,11 @@ pub fn run(f: &mut Func, env: &Env) -> bool:
     let mut last_set: List[u32] = List::filled(locals, NONE)
     let mut set_before: List[u32] = List::filled(n, NONE)
     let mut dead = Dead { gone: List::filled(n, false), drops: List::filled(n, 0) }
-    # Past the panic guard being skipped.
-    let resume: usize = 0
     for k in 0..n:
-        if k < resume:
-            continue
         i := &f.body[k]
         c := code(i)
         if c == op.DROP:
-            pusher := values.pop().unwrap_or(NONE)
+            pusher := values.pop()
             if pusher != NONE:
                 dead.gone[k] = true
                 dead.work.push(.Pusher(pusher))
@@ -80,34 +160,24 @@ pub fn run(f: &mut Func, env: &Env) -> bool:
             set_before[k] = last_set[arg(i)]
             last_set[arg(i)] = u32(k)
             first[k] = u32(operands.len())
-            operands.push(values.pop().unwrap_or(NONE))
+            operands.push(values.pop())
             continue
         if c == op.LOCAL_GET:
             reads[arg(i)] += 1
-        # A panic guard's arm touches no local and leaves the run's stack as
-        # it found it: the run goes on past it, its test taken.
-        if c == op.IF && word(i) == 0:
-            match guard_end(&f.body, k):
-                .Some(end) =>
-                    _ := values.pop()
-                    resume = end + 1
-                    continue
-                .None => pass
         match stack(i, env):
             .Some((pops, pushes)) =>
-                at := values.len().saturating_sub(pops)
-                if pushes == 1 && values.len() >= pops && facts(i).pure() == .Some(pops):
+                held := values.of.len() - values.base()
+                at := values.of.len() - min(pops, held)
+                if pushes == 1 && held >= pops && facts(i).pure() == .Some(pops):
                     first[k] = u32(operands.len())
-                    for v in at..values.len():
-                        operands.push(values[v])
-                    values.truncate(at)
-                    values.push(u32(k))
+                    for v in at..values.of.len():
+                        operands.push(values.of[v])
+                    values.of.truncate(at)
+                    values.of.push(u32(k))
                 else:
-                    values.truncate(at)
-                    for _ in 0..pushes:
-                        values.push(NONE)
-            # Control: a new run, whose stack this pass does not know.
-            .None => values.clear()
+                    values.of.truncate(at)
+                    values.push(pushes)
+            .None => values.control(i)
     if dead.work.is_empty():
         return false
     while true:
@@ -173,12 +243,30 @@ tests:
         one := "call 0; get 1; set 2; Drop; get 2; call 1"
         assert_equal(ran(one), one)
 
-    it("a run goes on past a panic guard and ends at other control"):
+    it("a value stays known past a block above it"):
+        for block in [
+            "get 1; If; Unreachable; End",
+            "Block; End",
+            "get 1; If; get 0; call 1; Else; Br 0; End",
+            "Loop; get 1; BrIf 0; call 0; Drop; End",
+            # What dead code takes is not the value below the block.
+            "Block; Br 0; Drop; Drop; End",
+        ]:
+            rest := "get 1; set 2"
+            assert_equal(
+                ran("get 0; I32Load 0 2 0; $block; $rest; Drop; get 2; call 1"),
+                "$block; $rest; get 2; call 1",
+            )
+
+    it("a value that a branch or a block's end takes stays"):
+        for body in [
+            "Block result 0; get 0; get 1; BrIf 0; Drop; get 1; End; call 1",
+            "get 1; If result 0; get 0; Else; get 1; End; Drop",
+            "Block result 0; get 0; Br 0; End; Drop",
+        ]:
+            assert_equal(ran(body), body)
+        # One below it goes.
         assert_equal(
-            ran(
-                "get 0; I32Load 0 2 0; get 1; If; Unreachable; End; get 1; set 2; Drop; get 2; call 1",
-            ),
-            "get 1; If; Unreachable; End; get 1; set 2; get 2; call 1",
+            ran("Block result 0; get 0; get 1; get 1; BrIf 0; set 2; Drop; get 2; End; call 1"),
+            "Block result 0; get 1; get 1; BrIf 0; set 2; get 2; End; call 1",
         )
-        block := "get 0; I32Load 0 2 0; Block; End; get 1; set 2; Drop; get 2; call 1"
-        assert_equal(ran(block), block)

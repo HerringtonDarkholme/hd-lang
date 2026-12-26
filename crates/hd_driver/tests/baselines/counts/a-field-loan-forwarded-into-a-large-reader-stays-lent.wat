@@ -29,7 +29,9 @@
     local.get $owner
     i32.load $heap offset=8
     i32.add
+    ;; 25 |     below := if depth == 0: 0 else: total(owner, depth - 1)
     local.get $depth
+    ;; 26 |     measure(field) + below
     i32.add
   )
 )

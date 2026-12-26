@@ -139,15 +139,13 @@
       call $rt:release_spilled
     end
     ;; 24 |     t.len() + a.len()
+    local.get $t2
     local.get $t0
     i32.load $heap offset=16
-    local.set $t.len
     local.get $t0
     i32.const 8
     i32.add
     call $"release_value[List[usize]]"
-    local.get $t2
-    local.get $t.len
     i32.add
     ;; 22 |     let mut t = a.clone()
     local.get $t0

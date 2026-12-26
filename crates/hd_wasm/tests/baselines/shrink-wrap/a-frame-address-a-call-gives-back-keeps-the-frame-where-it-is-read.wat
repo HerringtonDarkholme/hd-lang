@@ -21,16 +21,14 @@
     ;; 15 |     f
     local.get $f
   )
-  (func $after#1 (param $env i32) (param $x i64) (param $ctx i32) (result i64) (local $k i64)
+  (func $after#1 (param $env i32) (param $x i64) (param $ctx i32) (result i64)
     ;; 24 |     g := if k > 0: same(fn(x: i64) -> i64: x + k + i64(label.len())) else: same(fn(x: i64) -> i64: x)
+    local.get $x
     local.get $env
     i64.load $heap offset=8
-    local.set $k
     local.get $env
     i32.load $heap offset=20
     local.set $env
-    local.get $x
-    local.get $k
     i64.add
     local.get $env
     i64.extend_i32_u
