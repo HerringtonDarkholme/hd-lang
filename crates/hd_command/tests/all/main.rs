@@ -3,12 +3,6 @@
 //! `tests/command`; `in_hd` runs them. The CLI conformance cases have a
 //! runner of their own, `hd-tools.sh cli-conformance`.
 
-#[cfg(feature = "wasmtime")]
-#[path = "../support/std_lines.rs"]
-mod std_lines;
-#[cfg(feature = "wasmtime")]
-use std_lines::normalize_std_lines;
-
 /// What these tests share: compiled files alone, each named by its contents.
 struct Shared {
     /// The object store, with std's entries.
@@ -97,22 +91,6 @@ fn counted_images<P: AsRef<std::path::Path>>(cache: P) -> P {
     shared_images(cache)
 }
 
-/// Copies the tree at `from` to `to`, but for its links: a cache links the
-/// images that the tests share, as each run does itself.
-fn copy_tree(from: &std::path::Path, to: &std::path::Path) {
-    std::fs::create_dir_all(to).expect("dir");
-    for entry in std::fs::read_dir(from).expect("read dir") {
-        let entry = entry.expect("entry");
-        let target = to.join(entry.file_name());
-        let kind = entry.file_type().expect("type");
-        if kind.is_dir() {
-            copy_tree(&entry.path(), &target);
-        } else if !kind.is_symlink() {
-            std::fs::copy(entry.path(), target).expect("copy");
-        }
-    }
-}
-
 /// An empty folder `name` for this run of the tests.
 fn shared_folder(name: &str) -> std::path::PathBuf {
     let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
@@ -164,24 +142,10 @@ fn hd(root: &std::path::Path, args: &[&str]) -> std::process::Output {
         .expect("run hd")
 }
 
-#[cfg(feature = "wasmtime")]
-mod c_providers;
 mod cache_gc;
-#[cfg(all(unix, feature = "wasmtime"))]
-mod durable_runs;
 mod in_hd;
 #[cfg(feature = "wasmtime")]
 mod native_companion;
 #[cfg(feature = "wasmtime")]
 mod native_parity;
 mod run;
-#[cfg(feature = "wasmtime")]
-mod selfhost;
-#[cfg(unix)]
-#[cfg(feature = "wasmtime")]
-mod stage_work;
-#[cfg(feature = "wasmtime")]
-mod stage_work_collection;
-#[cfg(feature = "wasmtime")]
-mod wasmtime_engine;
-mod work_report;

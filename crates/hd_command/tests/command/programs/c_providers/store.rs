@@ -1,5 +1,5 @@
 //! A C provider of `Store`, whose `open` returns `Cursor` handles, in Rust
-//! with the C ABI; `c_providers.rs` fills the two contract hashes from the
+//! with the C ABI; `tests/c_providers.hd` fills the two contract hashes from the
 //! header `hd build` writes.
 use std::ffi::c_void;
 

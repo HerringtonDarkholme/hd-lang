@@ -1,0 +1,19 @@
+use std.meta.facts_of
+
+struct Route:
+    path: string
+
+fn spin() -> string:
+    while true:
+        pass
+    "x"
+
+fn route(path: string) -> Route:
+    Route { path: spin() }
+
+@route("/users")
+fn list_users() -> void:
+    pass
+
+pub fn main() -> void:
+    _ := facts_of(list_users).find::[Route]()

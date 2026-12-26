@@ -1,4 +1,4 @@
-# The body `stage_work.rs` grows: it repeats the `swizzle_dyn` and
+# The body `tests/stage_work.hd` grows: it repeats the `swizzle_dyn` and
 # `reduce_min` lines in place of `# ops`, each over a vector of 4 register
 # pieces.
 use std.simd.Simd

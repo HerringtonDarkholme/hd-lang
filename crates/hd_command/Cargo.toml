@@ -83,9 +83,6 @@ workspace = true
 
 [dev-dependencies]
 hd_command = { path = ".", features = ["testing"] }
-# Inspect only the engine-version section in the native compatibility test.
-object = { version = "=0.40.0", default-features = false, features = ["read_core", "elf", "std"] }
-
 hd_testkit = { path = "../hd_testkit" }
 
 [target.'cfg(windows)'.dependencies]

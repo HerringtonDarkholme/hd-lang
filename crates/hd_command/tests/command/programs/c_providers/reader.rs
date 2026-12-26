@@ -1,5 +1,5 @@
 //! A C provider of `Reader` whose `!` methods complete from a thread of
-//! their own, in Rust with the C ABI; `c_providers.rs` fills the contract
+//! their own, in Rust with the C ABI; `tests/c_providers.hd` fills the contract
 //! hash from the header `hd build` writes, and `__READ__` and
 //! `__READ_ABORT__` with `Some(read)` and `Some(abort)`, or `None` for a
 //! library that leaves the slot empty. Each call's thread and its abort

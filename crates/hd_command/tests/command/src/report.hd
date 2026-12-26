@@ -1,0 +1,49 @@
+## What a command under test says of its own work: the counters that it writes
+## to the file `HD_WORK` names, and the events of the file `HD_TRACE` names.
+use pkg.Place
+use std.encoding.json.{Json, parse}
+use std.fs.{FsRead, FsWrite, read_text}
+use std.host.{Env, env}
+use std.path.Path
+use std.process.{Process, ProcessOutput}
+
+## The counter `name` of the report `work`.
+pub fn counter(work: string, name: string) -> u64:
+    parse(work).expect(work).get(name).and_then(fn(n): n.as_u64()).expect("no $name: $work")
+
+## Runs `hd ARGS` in `at` on `jobs` threads with its work counted, and with
+## the variables `env`: how it ended, and its report.
+pub fn counted!(
+    at: &Place,
+    args: List[string],
+    jobs: string = "1",
+    env: List[(string, string)] = [],
+) -> (ProcessOutput, string) $ Env + FsRead + FsWrite + Process:
+    file := at.root.join("work.json")
+    ran := at.command!(args)
+        .env("HD_WORK", file.to_string())
+        .env("HD_JOBS", jobs)
+        .envs(env)
+        .run!()
+        .expect("hd")
+    (ran, read_text!(file).expect("a report"))
+
+## The events of the trace `file`.
+pub fn events!(file: Path) -> List[Json] $ FsRead:
+    match parse(read_text!(file).expect("a trace")).expect("JSON").get("traceEvents"):
+        .Some(.Array(events)) => events
+        _ => panic("$file holds no list of events")
+
+## The name of an event of a trace.
+pub fn name(event: &Json) -> string:
+    event.get("name").and_then(fn(name): name.as_text()).unwrap_or("")
+
+## The names of the events of the trace `file`.
+pub fn names!(file: Path) -> List[string] $ FsRead:
+    [for event in events!(file) => name(&event)]
+
+## Whether the command under test makes each stored body again to compare the
+## two (`hd_wasm::UnitStore::verify`), as a build with debug assertions does.
+## Its counts of what it asked a stage for then hold those too.
+pub fn verifies() -> bool $ Env:
+    env("HD_TESTED_VERIFIES") != .Some("no")

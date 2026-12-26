@@ -1,0 +1,21 @@
+struct Item:
+    name: string
+    cents: i32
+
+fn total(items: List[Item]) -> i32:
+    let sum = +0
+    for item in items:
+        sum = sum + item.cents
+    sum
+
+pub fn main() -> void $ Console:
+    items := [Item { name: "tea", cents: 250 }, Item { name: "cake", cents: 425 }]
+    for item in &items:
+        println("${item.name}: ${item.cents}")
+    println("total ${total(items)}")
+
+tests:
+    use std.testing.assert_equal
+
+    it("totals two items"):
+        assert_equal(total([Item { name: "a", cents: 1 }, Item { name: "b", cents: 2 }]), +3, reason="one and two")
