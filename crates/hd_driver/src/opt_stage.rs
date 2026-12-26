@@ -40,7 +40,8 @@ use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyList};
 
 use super::Env;
-use super::own::{Expanded, Node, note_reads, reuse, walk};
+use super::own::walk::{self, Order};
+use super::own::{Expanded, Node, note_reads, reuse};
 use super::selfhost::{self, Front, Given};
 
 /// What a job asks for (`pkg.program.job`).
@@ -52,7 +53,7 @@ pub(super) const VERIFY: u8 = 3;
 pub(super) const PRICE: u8 = 4;
 pub(super) const COLLECT: u8 = 5;
 const EFFECTS: u8 = 6;
-const MEMORY: u8 = 7;
+const WALK: u8 = 7;
 const SITES: u8 = 9;
 #[cfg(feature = "testing")]
 pub(super) const CALLS: u8 = 8;
@@ -263,19 +264,28 @@ impl Env<'_> {
         self.plain_job("the effects", ask, |r| Some(r.hash()))
     }
 
-    /// What each of the bodies `equations` writes, a callee among them named
-    /// by its place, and any other by what is recorded of it. Cost: linear
-    /// in the calls (`pkg.program.memory`).
-    pub(super) fn solved_writes(
-        &self,
-        equations: &[(Node, &walk::Equation)],
-    ) -> StageResult<Vec<Writes>> {
+    /// What each body of a release walk writes, and the order to own them
+    /// in. A body is named by its place in `walked`; one there with no body
+    /// may write anything, and calls nothing. A callee that is not there was
+    /// owned before. Cost: linear in the calls (`pkg.program.walk`).
+    pub(super) fn ordered(&self, walked: &[(Node, super::own::Walked)]) -> StageResult<Order> {
         let place: hd_base::HashMap<Node, u32> =
-            (0..).zip(equations).map(|(k, (n, _))| (*n, k)).collect();
+            (0..).zip(walked).map(|(k, (n, _))| (*n, k)).collect();
+        let facts = || {
+            (walked.iter()).map(|(_, made)| match made {
+                Ok(Some((.., facts))) => Some(facts),
+                _ => None,
+            })
+        };
         let ask = |w: &mut Message<'_>| {
-            w.u8(MEMORY);
-            w.len_of(equations);
-            for (_, equation) in equations {
+            w.u8(WALK);
+            w.len_of(walked);
+            for facts in facts() {
+                let Some(equation) = facts.and_then(|facts| facts.equation.as_ref()) else {
+                    walk::put_writes(w, Writes::EXTERNAL);
+                    w.u32(0);
+                    continue;
+                };
                 walk::put_writes(w, equation.direct);
                 w.len_of(&equation.calls);
                 for (callee, transfer) in &equation.calls {
@@ -290,11 +300,20 @@ impl Env<'_> {
                     }
                 }
             }
+            for facts in facts() {
+                let callees = facts.map_or(&[][..], |facts| &facts.callees);
+                let among: Vec<u32> = callees
+                    .iter()
+                    .filter_map(|n| place.get(n).copied())
+                    .collect();
+                w.len_of(&among);
+                for k in among {
+                    w.u32(k);
+                }
+            }
             Ok(())
         };
-        let read =
-            |r: &mut Reader<'_>| Some(equations.iter().map(|_| walk::get_writes(r)).collect());
-        self.plain_job("the writes of a walk", ask, read)
+        self.plain_job("the order of a walk", ask, |r| Order::read(r, walked.len()))
     }
 
     /// The instances whose bodies the calls of `bodies` run.

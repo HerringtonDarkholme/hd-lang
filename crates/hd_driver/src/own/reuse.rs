@@ -18,7 +18,7 @@
 //!
 //! Where rustc differs: its queries record reads of other queries' results
 //! and mark them green bottom-up before reading. Here the walk still runs
-//! bottom-up in every build, inlining each body to find its callees, and
+//! callees first in every build, inlining each body to find its callees, and
 //! every callee's summary is final before its callers' components run, so
 //! each recorded answer is compared with the live one: no forcing, and the
 //! early cutoff is per answer, as rustc's on a query's result hash.

@@ -29,7 +29,7 @@ use pkg.own.elaborate.elaborate
 use pkg.own.promote.returned_param
 use pkg.own.return_loan.prepare
 use pkg.own.run.{Owned, run as own_body}
-use pkg.program.memory.{read_writes, solved}
+use pkg.program.memory.read_writes
 use pkg.program.calls.item_of
 use pkg.program.component.{Input, Output, Passing, owned_job}
 use pkg.program.sites.answer_sites
@@ -50,6 +50,7 @@ use pkg.inline.policy.{Policy, Priced}
 use pkg.inline.price.RowCost
 use pkg.inline.program.Hashed
 use pkg.program.cleaning.Folder
+use pkg.program.walk.walked
 use pkg.tir.body.{Body, Callee, ELABORATED, LOAN_RESULT, Place, READ_COPY, word}
 use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.root.{root_across, root_places}
@@ -100,7 +101,7 @@ let TOO_DEEP: u8 = 2
 let BITCAST_SIZE: u8 = 3
 let DRIVER: u8 = 4
 let EFFECTS: u8 = 6
-let MEMORY: u8 = 7
+let WALK: u8 = 7
 let CALLS: u8 = 8
 let SITES: u8 = 9
 
@@ -215,10 +216,10 @@ impl Stage:
             self.collected(&mut r)
         else if kind == EFFECTS:
             self.digest(&mut r)
-        else if kind == MEMORY:
+        else if kind == WALK:
             let mut out = writer()
             out.u8(MADE)
-            solved(&mut r, &mut out)
+            walked(&mut r, &mut out)
             if r.ok(): out.bytes else: flagged(FAILED, "the job does not read")
         else if kind == SITES:
             self.sites(&mut r)

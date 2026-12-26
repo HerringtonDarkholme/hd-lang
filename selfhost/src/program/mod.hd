@@ -24,4 +24,5 @@ pub use self.{
     summaries,
     test_items,
     types,
+    walk,
 }
