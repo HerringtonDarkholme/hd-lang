@@ -27,7 +27,7 @@ use hd_base::{DefId, Hash128, InstId, StageResult};
 use hd_mono::{Collected, ProgramEnv};
 use hd_opt::steps::Gates;
 use hd_tir::ir::Body;
-use hd_types::{InternPool, Prim, Ty, TyData};
+use hd_types::{InternPool, Ty};
 
 #[cfg(feature = "checked-report")]
 pub use count_audit::resolve as resolve_count_audit;
@@ -1003,6 +1003,8 @@ fn link_prepared(
     );
     facts.init_insts.clone_from(&input.collected.inits);
     facts.threads = input.collected.threads;
+    facts.held =
+        (session.is_some()).then(|| previous.map_or_else(Default::default, |p| p.bindings()));
     facts.gates = input.gates;
     for id in input.order {
         let key = input.collected.table.key[id.idx()];
@@ -1022,8 +1024,7 @@ fn link_prepared(
         }
     }
     let span = hd_base::trace::span("phase", || "link: emit prepare".to_owned());
-    address_globals(input, &mut m, session.is_some(), previous)?;
-    const_globals(input, &mut m, session.is_some(), previous);
+    starts(input, m.facts_mut(), session.is_some());
     let groups = emit::BodyGroups::new(input.collected.table.item.len(), input.order, input.body);
     // A dev or release link takes each unit whose key and reads are
     // unchanged from the store, and stores each unit it emits (#2423,
@@ -1065,21 +1066,6 @@ fn link_prepared(
     Ok(mapped)
 }
 
-/// Attach the requesting item's position when layout has no finer source
-/// context. Successful emission performs no source-position lookup.
-fn locate_layout_error(
-    error: hd_base::NotImplemented,
-    source: impl FnOnce() -> Option<hd_base::Span>,
-) -> hd_base::NotImplemented {
-    if error.limit.is_some()
-        && error.span.is_none()
-        && let Some(span) = source()
-    {
-        return error.at(span);
-    }
-    error
-}
-
 /// `error`, which instance `id`'s unit met, at the code that asked for the
 /// instance.
 pub(crate) fn locate_unit_error(
@@ -1119,114 +1105,11 @@ fn locate_instance_layout_error(
     error
 }
 
-fn global_source_span(input: &Input<'_>, global: DefId) -> Option<hd_base::Span> {
-    // cost: only a failed global layout asks this. Scan existing initializer
-    // roots and each unique body's rows once to find the binding's store,
-    // without adding successful-build
-    // metadata or decoding places. Sibling init roots may share one body;
-    // initializer stores retain their declaration syns.
-    let mut seen = hd_base::HashSet::default();
-    for id in input.order {
-        let Some(body) = (input.body)(*id).filter(|body| body.kind == hd_tir::ir::BodyKind::Init)
-        else {
-            continue;
-        };
-        if !seen.insert(std::ptr::from_ref(body)) {
-            continue;
-        }
-        for i in 0..body.len() {
-            if body.tags[i] == hd_tir::ir::Tag::Store
-                && matches!(body.view(body.data[i][0]).root, hd_tir::ir::Root::Global(def, _) if def == global)
-                && body.syn[i] != hd_base::NodeIdx::NONE
-                && let Some(span) = input
-                    .env
-                    .source_span(hd_tir::ir::SourceAt::of(body.item, body, i))
-            {
-                return Some(span);
-            }
-        }
-    }
-    input.env.source_span(hd_tir::ir::SourceAt::decl(global))
-}
-
-/// Gives each top-level binding that some reference refers to a static
-/// slot of its layout, which its reads and writes use from then on
-/// (`crates/hd_wasm/DESIGN.md` §23.20): a reference is its address.
-fn address_globals(
-    input: &Input<'_>,
-    m: &mut module::Module,
-    session: bool,
-    previous: Option<&Session>,
-) -> StageResult<()> {
-    let c = input.collected;
-    let mut seen = hd_base::HashSet::default();
-    let globals: Vec<(DefId, Hash128, Ty)> = (input.order.iter())
-        .filter_map(|id| c.addressed.get(id.idx()))
-        .flatten()
-        .map(|&(def, ty)| (def, input.env.path_hash(def), ty))
-        .filter(|&(_, h, _)| seen.insert(h))
-        .collect();
-    // An earlier input's binding has its slot.
-    let held = |h: Hash128| previous.is_some_and(|p| p.has_binding(h));
-    let new: Vec<Ty> = (globals.iter())
-        .filter(|&&(_, h, _)| !held(h))
-        .map(|&(_, _, ty)| ty)
-        .collect();
-    let mut sizes = input.ported.sizes(&new)?.into_iter();
-    for (def, h, ty) in globals {
-        if session && m.track_origins {
-            m.storage_names.insert(h, (input.path)(def));
-        }
-        // An object's slot follows a zero header (`ref.excl.alias.global`).
-        // A session's bindings all have one, as a later input may write
-        // one that this one only reads.
-        let object = session || c.written.contains(&def);
-        let header = if object { module::HEADER } else { 0 };
-        let mut address = module::Address::Binding(h);
-        if !held(h) {
-            let Some((size, align)) = sizes.next().flatten() else {
-                let error = hd_mono::too_large(&hd_mono::shown_type(input.pool, input.env, ty));
-                return Err(locate_layout_error(error, || {
-                    global_source_span(input, def)
-                }));
-            };
-            let at = m.static_slot(header + size, align.max(4)) + header;
-            m.label_static(at, &(input.path)(def));
-            if session {
-                m.facts_mut().binding_slots.insert(h, at);
-            } else {
-                address = module::Address::Static(at);
-            }
-        }
-        if object {
-            m.facts_mut().objects.insert(h);
-        }
-        m.facts_mut().addressed.insert(h, address);
-    }
-    Ok(())
-}
-
-/// The Wasm value that a `ty` of one scalar is; `None` for any other type.
-fn scalar_val(input: &Input<'_>, ty: Ty) -> Option<module::Val> {
-    let stripped = hd_mono::layout::strip_newtype(input.pool, input.env, ty);
-    let TyData::Prim(p) = input.pool.get(stripped) else {
-        return None;
-    };
-    Some(match p {
-        Prim::I64 | Prim::U64 => module::Val::I64,
-        Prim::Usize if input.pool.target().memory64() => module::Val::I64,
-        Prim::F32 => module::Val::F32,
-        Prim::F64 => module::Val::F64,
-        Prim::String => return None,
-        _ => module::Val::I32,
-    })
-}
-
-/// The constant-initialized bindings (`module.init.constant`): one in a
-/// Wasm global starts with its value ([`module::Module::const_inits`]); one
-/// in a static slot takes it at the start of the first init of its module
-/// cycle ([`module::Facts::slot_consts`]), as no statement of the cycle
-/// waits for it, so a cycle-mate that runs first reads its value.
+/// The inits whose bindings that start with a constant take their value when
+/// each init runs (`module.init.constant`), by its key: a binding in memory
+/// has its value before any statement of its module cycle runs, so a
+/// cycle-mate that runs first reads it. The stage reads the constants in the
+/// program's file (`selfhost/src/mono/bindings.hd`).
 ///
 /// A test program's units are its cycles, and each runs its first init
 /// whenever it runs. A program runs every init once, in order, so its
@@ -1248,18 +1131,8 @@ fn scalar_val(input: &Input<'_>, ty: Ty) -> Option<module::Val> {
 /// input's init, whose unit joins the earlier ones', carries its row but
 /// stores nothing.
 ///
-/// A binding of several values, a list's, a box's or a struct's, takes
-/// its value where a slot's would, whether it has a slot or Wasm
-/// globals ([`module::Facts::init_values`]), with whether some code
-/// writes it ([`hd_mono::Loans::written`]) and whether its init runs
-/// again, as a test program's does.
-/// Cost: one look at each init's rows.
-fn const_globals(
-    input: &Input<'_>,
-    m: &mut module::Module,
-    session: bool,
-    previous: Option<&Session>,
-) {
+/// Cost: one look at each init.
+fn starts(input: &Input<'_>, facts: &mut module::Facts, session: bool) {
     let inits: hd_base::HashSet<Hash128> = input.collected.inits.iter().copied().collect();
     let first = match (&input.entry, session) {
         (Entry::Inputs(inputs), true) => {
@@ -1267,7 +1140,7 @@ fn const_globals(
         }
         (_, true) => None,
         (_, false) => (input.collected.inits.iter())
-            .find(|k| !m.rt_insts.contains(*k))
+            .find(|k| !facts.rt_insts.contains(*k))
             .copied(),
     };
     let mut unit_of: hd_base::HashMap<Hash128, Hash128> = hd_base::HashMap::default();
@@ -1278,83 +1151,21 @@ fn const_globals(
             }
         }
     }
-    let mut slots = std::collections::BTreeMap::<Hash128, Vec<(Hash128, Ty, u64)>>::new();
-    let mut values = std::collections::BTreeMap::<Hash128, Vec<module::InitValue>>::new();
-    let stored = previous.map(Session::stored_bindings);
-    // The cycle start that stores binding `h` of init `key`, which `reset`
-    // says is no runtime module's: the session build's or program's first
-    // init, a test
-    // unit's, or the init's own.
-    let start = |key: Hash128, reset: bool| match (reset, unit_of.get(&key), first) {
-        (_, _, Some(first)) if session => first,
-        (false, ..) => key,
-        (true, Some(&unit), _) => unit,
-        (true, None, Some(first)) if unit_of.is_empty() => first,
-        _ => key,
-    };
-    for id in input.order {
+    facts.reruns = !unit_of.is_empty();
+    for &id in input.order {
         let key = input.collected.table.key[id.idx()];
         if !inits.contains(&key) {
             continue;
         }
-        let Some(b) = (input.body)(*id) else {
-            continue;
+        let start = match (facts.rt_insts.contains(&key), unit_of.get(&key), first) {
+            (_, _, Some(first)) if session => first,
+            (true, ..) => key,
+            (false, Some(&unit), _) => unit,
+            (false, None, Some(first)) if unit_of.is_empty() => first,
+            _ => key,
         };
-        for &(def, ty, [lo, hi]) in &b.const_inits {
-            let h = input.env.path_hash(def);
-            if previous.is_some_and(|p| p.has_binding(h)) {
-                continue;
-            }
-            let bits = u64::from(lo) | u64::from(hi) << 32;
-            let reset = !runtime_item(&(input.path)(def));
-            if m.addressed.contains_key(&h) {
-                slots
-                    .entry(start(key, reset))
-                    .or_default()
-                    .push((h, ty, bits));
-                continue;
-            }
-            // ruled out: the checker gives a constant initializer only to
-            // an integer, a `bool` or a `char`, one Wasm value each.
-            let Some(v) = scalar_val(input, ty) else {
-                continue;
-            };
-            m.const_inits.insert(h, (v, bits, reset));
-        }
-        for &(def, ty, words) in &b.const_values {
-            let h = input.env.path_hash(def);
-            // A binding an earlier input holds as this input does, in a
-            // slot or in Wasm globals, keeps the values it stored then: a
-            // session extension places none of their data again. One an
-            // earlier input never read, or held the other way, takes its
-            // values here, where a read first needs them.
-            let held = if m.addressed.contains_key(&h) {
-                previous.is_some_and(|p| p.has_binding(h))
-            } else {
-                stored.is_some_and(|s| s.contains(&h))
-            };
-            if held {
-                continue;
-            }
-            let reset = !runtime_item(&(input.path)(def));
-            let words = (b.const_words)
-                .get(words.start as usize..(words.start + words.len) as usize)
-                .unwrap_or_default()
-                .to_vec();
-            values
-                .entry(start(key, reset))
-                .or_default()
-                .push(module::InitValue {
-                    binding: h,
-                    ty,
-                    words,
-                    written: input.collected.written.contains(&def),
-                    reruns: !unit_of.is_empty(),
-                });
-        }
+        facts.starts.entry(start).or_default().push(id);
     }
-    m.facts_mut().slot_consts = slots;
-    m.facts_mut().init_values = values;
 }
 
 /// Whether the item at `path` is in a runtime module, `std.rt` or one

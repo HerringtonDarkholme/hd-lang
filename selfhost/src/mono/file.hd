@@ -1,7 +1,7 @@
 ## The collected program's file (`pkg.mono.told`): its tables, its distinct
 ## call targets and its instances, each kind behind where every row starts,
-## then what the link reads of the whole program, its tables of methods and what
-## its host may call.
+## then what the link reads of the whole program, its tables of methods, what
+## its host may call and its bindings.
 ##
 ## A job reads the instances it was asked for, the targets those name and the
 ## types these name, and no other row, as rustc reads a crate's metadata.
@@ -9,6 +9,7 @@
 ## Cost: one step for each row of the tables, then what is read.
 use std.collections.Set
 use pkg.hash.xxh3.Hash128
+use pkg.mono.bindings.{Bindings, Placed, Several, Slot, Started}
 use pkg.mono.keys.Sub
 use pkg.mono.program.{
     BoundaryCodecs,
@@ -106,7 +107,7 @@ pub fn program_file(bytes: List[u8], pool: *mut Pool, paths: *mut Paths) -> Prog
     targets := rows(&mut s.r)
     instances := rows(&mut s.r)
     let mut parts: List[usize] = []
-    for _ in 0..3:
+    for _ in 0..4:
         parts.push(s.r.pos() + 4)
         s.r.skip_blob()
     if s.r.ok() && s.r.at_end(): .Some(ProgramFile { s, targets, instances, parts }) else: .None
@@ -341,6 +342,49 @@ impl ProgramFile:
             out.table = .Some(m)
         .Some(out)
 
+    ## The program's bindings.
+    pub fn bindings(&mut self) -> Bindings?:
+        self.s.r.seek(self.parts[3])
+        let mut out = Bindings {}
+        for _ in 0..self.s.r.count():
+            key := self.s.r.hash()
+            slot := Slot {
+                binding: self.def()?,
+                ty: self.ty()?,
+                size: self.s.r.u32(),
+                align: self.s.r.u32(),
+                written: self.flag(),
+            }
+            out.slots.push(Placed { key, slot })
+        for _ in 0..self.s.r.count():
+            let mut init = Started {
+                row: self.s.r.u32(),
+                runtime: self.flag(),
+                at: usize(self.s.r.u32()),
+                values: [],
+            }
+            for _ in 0..self.s.r.count():
+                key := self.s.r.hash()
+                ty := self.ty()?
+                init.values.push((key, ty, self.s.r.u64()))
+            out.inits.push(init)
+        base := self.s.r.pos() + 4
+        for init in &mut out.inits:
+            init.at += base
+        if self.ok(): .Some(out) else: .None
+
+    ## The bindings of several values that `init` gives constants.
+    pub fn several(&mut self, init: &Started) -> List[Several]?:
+        self.s.r.seek(init.at)
+        let mut out: List[Several] = []
+        for _ in 0..self.s.r.count():
+            key := self.s.r.hash()
+            ty := self.ty()?
+            written := self.flag()
+            words := [for _ in 0..self.s.r.count() => self.s.r.u32()]
+            out.push(Several { key, ty, written, words })
+        if self.ok(): .Some(out) else: .None
+
     ## What the program's tables are made from: a collected program with no
     ## instance, the targets its host may call, and the methods it calls
     ## through a trait value; what is driven there; and the types whose
@@ -379,6 +423,7 @@ impl ProgramFile:
 
 tests:
     use std.testing.{assert, assert_equal}
+    use pkg.mono.bindings.Constant
     use pkg.mono.instances.FRESH
     use pkg.mono.loans.{Lent, Linked}
     use pkg.mono.told.tell
@@ -428,6 +473,14 @@ tests:
             { 0: .Call(first) },
         ]
         all.inits = [key(0)]
+        flag := paths.item("app", "main", "b0")
+        table := paths.item("app", "main", "b1")
+        plain := paths.item("app", "main", "b2")
+        all.constants[0] = [
+            Constant { binding: flag, ty: u32(I32), several: false, words: [7, 1] },
+            Constant { binding: table, ty: number, several: true, words: [3, 4, 5] },
+        ]
+        slot := Slot { binding: plain, ty: number, size: 12, align: 8, written: true }
         all.drop_glue[text] = key(1)
         all.dyn_methods = only(items[3])
         all.borrowing = [2]
@@ -437,11 +490,24 @@ tests:
             rows: [1, 0, 2],
             lent: [[Lent { ty: number, exclusive: true, dynamic: true }], [], []],
             addressed: [[], [], []],
+            written: only(table),
         }
         let mut told = box(Told::new())
         let mut w = writer()
         assert(
-            tell(&mut all, &found, &loans, pool, paths, told, fn(_t): .None, table_writer(), &mut w)
+            tell(
+                &mut all,
+                &found,
+                &loans,
+                &[slot],
+                fn(d): d == flag,
+                pool,
+                paths,
+                told,
+                fn(_t): .None,
+                table_writer(),
+                &mut w,
+            )
         )
 
         # The rows are read into a program of their own.
@@ -472,6 +538,23 @@ tests:
         let (tables, driven, _) = file.for_tables().unwrap()
         assert_equal((tables.dyn_methods.len(), driven.awaited.len()), (1, 1))
         assert(driven.ready.contains(&key(0)))
+
+        bindings := file.bindings().unwrap()
+        assert_equal(bindings.slots.len(), 1)
+        placed := &bindings.slots[0]
+        there := into.reference(u32(I32), true, true)
+        assert_equal(placed.key, paths.hash(plain))
+        assert_equal(names.display(placed.slot.binding), "app/main/b2")
+        assert_equal((placed.slot.ty, placed.slot.size, placed.slot.align), (there, 12, 8))
+        assert(placed.slot.written)
+        init := &bindings.inits[0]
+        assert_equal((bindings.inits.len(), init.row, init.runtime), (1, 0, true))
+        assert_equal(&init.values, &[(paths.hash(flag), u32(I32), (1 << 32) + 7)])
+        several := file.several(init).unwrap()
+        assert_equal(several.len(), 1)
+        assert_equal((several[0].key, several[0].ty), (paths.hash(table), there))
+        assert(several[0].written)
+        assert_equal(&several[0].words, &[3, 4, 5])
 
     it("refuses bytes that are no program"):
         assert(program_file([1, 2, 3], box(new_pool()), box(Paths::new())).is_none())

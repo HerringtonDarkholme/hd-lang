@@ -59,6 +59,7 @@ const SITES: u8 = 9;
 pub(super) const CALLS: u8 = 8;
 pub(super) const TABLES: u8 = 10;
 pub(super) const WRITE: u8 = 11;
+#[cfg(feature = "fixtures")]
 pub(super) const LAYOUTS: u8 = 12;
 const KEYS: u8 = 13;
 

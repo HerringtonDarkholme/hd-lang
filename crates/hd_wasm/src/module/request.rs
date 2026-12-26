@@ -7,10 +7,10 @@
 //!
 //! cost: O(the units' bytes and the tables').
 
-use hd_base::{Hash128, HashMap, InstId, NotImplemented, SliceSort as _, Stage, StageResult};
+use hd_base::{Hash128, HashMap, InstId, NotImplemented, Stage, StageResult};
 
 use super::wire::{self, Emitted, Out, Wire};
-use super::{DataAddr, Module, Session};
+use super::{Module, Session};
 use crate::emission::Made;
 use crate::ported::TableAsks;
 use crate::views::CountOperation;
@@ -18,10 +18,9 @@ use crate::{
     FunctionOrigins, Input, InstructionOrigin, MappedModule, Reads as _, StaticData, emission, emit,
 };
 use hd_types::Ty;
-use std::collections::BTreeMap;
 
 /// The version of the form, which the linker checks.
-const VERSION: u32 = 5;
+const VERSION: u32 = 6;
 
 /// The bits of an instance's flags word.
 mod flags {
@@ -71,9 +70,6 @@ pub(crate) fn encode(
     tools.put(&mut o);
     m.gates.verifies().put(&mut o);
 
-    // `address_globals` made them.
-    let slots = m.slots.len();
-
     let mut asked = Asked::default();
     o.w.len_of(&units);
     // The units are most of the request's bytes.
@@ -122,28 +118,14 @@ pub(crate) fn encode(
     let shims = o.w.bytes.split_off(at);
     made.put(&mut o);
     o.w.bytes.extend(shims);
-    m.slots.put(&mut o);
-    let ready = input.collected.ready.iter();
-    let mut ready: Vec<Hash128> = ready
-        .map(|id| input.collected.table.key[id.idx()])
-        .collect();
-    ready.sort_stable();
-    ready.put(&mut o);
-    let const_inits: Vec<_> = (m.const_inits.iter())
-        .map(|(&key, &(val, bits, reset))| (key, val, bits, reset))
-        .collect();
-    const_inits.put(&mut o);
     o.w.bytes.extend(program.bytes);
     crate::asked::put(input, reports_kinds(m), &mut o);
-    labels(m, tools).put(&mut o);
     epoch.is_some().put(&mut o);
     if let Some(Epoch { previous, kept }) = epoch {
         previous.is_some().put(&mut o);
         if let Some(previous) = previous {
             o.w.bytes.extend(&previous.form);
         }
-        let bindings: BTreeMap<_, _> = m.binding_slots.iter().map(|(k, at)| (*k, *at)).collect();
-        bindings.put(&mut o);
         kept.put(&mut o);
     }
     (input.runtime.report().filter(|_| audits(m)))
@@ -160,9 +142,6 @@ pub(crate) fn encode(
         })
         .put(&mut o);
     (input.runtime.checked.map(|c| c.skipped_test)).put(&mut o);
-    if m.slots.len() != slots {
-        return Err(bug("a slot of no binding"));
-    }
     if o.unstorable {
         return Err(bug("a part with no stored form"));
     }
@@ -197,25 +176,6 @@ fn reports_kinds(m: &Module) -> bool {
 const fn reports_kinds(_: &Module) -> bool {
     false
 }
-
-/// For a tool, what the link's preparation named: the static slots of
-/// bindings, and the bindings.
-fn labels(m: &Module, tools: bool) -> (Labels, BTreeMap<Hash128, String>) {
-    if !tools {
-        return Default::default();
-    }
-    let named = |(at, data): (&DataAddr, &StaticData)| match data {
-        StaticData::Named(name) => Some((*at, name.clone())),
-        _ => None,
-    };
-    let labels: BTreeMap<_, _> = m.static_labels.iter().filter_map(named).collect();
-    let storage = (m.storage_names.iter())
-        .map(|(k, name)| (*k, name.clone()))
-        .collect();
-    (labels.into_iter().collect(), storage)
-}
-
-type Labels = Vec<(DataAddr, String)>;
 
 /// The module of the linker's `answer` (`selfhost/src/link/answer.hd`): with
 /// what each function holds, when the request asked (`tools`), and what a

@@ -9,7 +9,7 @@
 ## Cost: each function is O(1) code, but the drain's, linear in the at most
 ## 8 recursive glues and masks it names.
 use pkg.emit.code.{HEAP, I32, I64}
-use pkg.emit.layout.Leaf
+use pkg.emit.layout.{HEADER, Leaf}
 use pkg.emit.op
 use pkg.emit.rt.program.{
     BUFFERED,
@@ -17,7 +17,6 @@ use pkg.emit.rt.program.{
     CLASS_SHIFT,
     CYCLIC,
     GLUE,
-    HEADER,
     MASKED,
     MASK_WORDS,
     Program,

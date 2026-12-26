@@ -8,15 +8,18 @@ use std.collections.Set
 use std.mem.replace
 use std.testing.{assert, assert_equal}
 
-use pkg.emit.layout.{cx_over, new_env}
-use pkg.layout.answers.answered
+use pkg.emit.layout.{Cx as Sizes, Mem, cx_over, new_env}
+use pkg.layout.answers.{Answered, answered}
 use pkg.layout.cycles.{OBJECT, cycles}
 use pkg.layout.shown.write_layout
 use pkg.opt.builds.{optimizes, verifies}
 use pkg.mono.asked.{Asked, asked}
+use pkg.mono.bindings.{slots, stored_at}
 use pkg.mono.declarations.Declarations
 use pkg.mono.collect.{Roots, Stopped, collect}
+use pkg.mono.env.{ProgramEnv, Stop}
 use pkg.mono.links.links
+use pkg.mono.naming.shown_type
 use pkg.mono.stable.ZERO
 use pkg.mono.told.tell
 use pkg.mono.whole.whole
@@ -117,6 +120,7 @@ let TOO_DEEP: u8 = 2
 let BITCAST_SIZE: u8 = 3
 let DRIVER: u8 = 4
 let UNWRITTEN: u8 = 5
+let VALUE_SIZE: u8 = 6
 let EFFECTS: u8 = 6
 let WALK: u8 = 7
 let CALLS: u8 = 8
@@ -129,6 +133,18 @@ let KEYS: u8 = 13
 # Which shared traversal an instance is; 0 for none.
 let SHARED_WALK: u8 = 1
 let SHARED_BUILD: u8 = 2
+
+# The layouts of types, each asked about once.
+struct Sizing:
+    env: *Build
+    laid: Answered
+    cx: Sizes
+
+impl Sizing:
+    # What a value of `t` takes in memory; `.None` for one that is too large.
+    fn mem(&mut self, t: u32) -> *Mem?:
+        self.laid.note(&mut self.cx, self.env, t, fn(_t: u32) -> u32: 0)
+        self.cx.mem(t)
 
 ## The stage: its passes, over one build. The inliner keeps its copies from
 ## one body to the next.
@@ -538,6 +554,16 @@ impl Stage:
                     linking,
                     fn(def: u32) -> bool: asked_of.runtime(def)
                 )
+                let mut sizing = self.sizing()
+                slots := match slots(program, &loans, fn(t: u32):
+                    sizing.mem(t).map(fn(m): (m.size, m.align))
+                ):
+                    .Ok(slots) => slots
+                    .Err((binding, ty)) =>
+                        at := stored_at(program, binding, fn(item: u32): env.body(item))
+                        stop := Stop.TooLarge(shown_type(build.pool, env, ty))
+                        self.stopped(&Stopped { stop, at: .Some(at) }, &mut out)
+                        return out.bytes
                 out.u8(COLLECTED)
                 tables := build.tables()
                 pool := build.pool
@@ -545,6 +571,8 @@ impl Stage:
                     program,
                     &found,
                     &loans,
+                    &slots,
+                    fn(def): asked_of.runtime(def),
                     build.pool,
                     build.paths,
                     build.told,
@@ -662,6 +690,9 @@ impl Stage:
             .Unwritten(what) =>
                 out.u8(UNWRITTEN)
                 out.str(what)
+            .TooLarge(what) =>
+                out.u8(VALUE_SIZE)
+                out.str(what)
         let mut tables = self.build.tables()
         row := match &at:
             .Some(site) => tables.def(&*self.build.paths, site.item)
@@ -675,12 +706,19 @@ impl Stage:
                 out.u32(site.node)
             .None => pass
 
-    # What each type a job names takes in memory, after a 0 for one that is too
-    # large for a value and has no layout, else a 1: its size and alignment;
-    # or, for a tool, its whole layout (`pkg.layout.shown`), after whether an
-    # object of it can be on a cycle where the program may write any type.
+    fn sizing(&self) -> Sizing:
+        vectors := &self.build.known.types.vectors
+        Sizing {
+            env: box(self.build.clone()),
+            laid: answered(Vectors { simd: vectors.simd, mask: vectors.mask }),
+            cx: cx_over(self.build.pool, new_env(), self.build.wasm64),
+        }
+
+    # What each type a job names takes in memory, for a tool: a 0 for one that is
+    # too large for a value and has no layout, else a 1, whether an object of it
+    # can be on a cycle where the program may write any type, and its whole
+    # layout (`pkg.layout.shown`).
     fn layouts(&self, r: &mut Reader) -> List[u8]:
-        whole := r.u8() != 0
         let .Some(t) = self.build.read(r) else:
             return flagged(FAILED, "the job does not read")
         tys := [for _ in 0..r.count() => t.ty(r.u32()).unwrap_or(NONE)]
@@ -688,26 +726,19 @@ impl Stage:
             return flagged(FAILED, "the job does not read")
         self.prepare()
         env := box(self.build.clone())
-        vectors := &self.build.known.types.vectors
-        let mut laid = answered(Vectors { simd: vectors.simd, mask: vectors.mask })
-        let mut cx = cx_over(self.build.pool, new_env(), self.build.wasm64)
+        let mut sizing = self.sizing()
         let mut out = writer()
         out.u8(MADE)
         for t in &tys:
-            laid.note(&mut cx, env, *t, fn(_t: u32) -> u32: 0)
-            match cx.mem(*t):
+            match sizing.mem(*t):
                 .None => out.u8(0)
-                .Some(m) if !whole =>
-                    out.u8(1)
-                    out.u32(m.size)
-                    out.u32(m.align)
                 .Some(_) =>
                     out.u8(1)
                     on := cycles(.None).of(self.build.pool, env, *t) & OBJECT != 0
                     out.u8(if on: 1 else: 0)
                     let .Some(program) = self.program() else:
                         return self.refused("the build says nothing of itself")
-                    write_layout(&mut cx, &self.build, box(program), *t, &mut out)
+                    write_layout(&mut sizing.cx, &self.build, box(program), *t, &mut out)
         unknown := self.build.take_declined()
         if unknown.is_empty(): out.bytes else: flagged(DECLINED, unknown)
 

@@ -1023,10 +1023,6 @@ impl hd_wasm::ported::Emitter for Emit<'_> {
         self.env.program_tables(asks, self.c_tables)
     }
 
-    fn sizes(&self, tys: &[hd_types::Ty]) -> hd_base::StageResult<Vec<Option<(u32, u32)>>> {
-        self.env.sizes(tys)
-    }
-
     fn link(&self, request: Vec<u8>) -> hd_base::StageResult<Vec<u8>> {
         let bug = |why: &str| {
             NotImplemented::bug(

@@ -3,15 +3,11 @@
 ## `Module` of `crates/hd_wasm`).
 use std.collections.Set
 
-use pkg.emit.codec.{Coded, In, Out, read}
 use pkg.emit.rt.write.{Asm, new_asm}
 use pkg.emit.sym.{LTy, Sym}
+use pkg.emit.tables.ConstInit
 use pkg.emit.unit.{FrameSpill, StoredBinding}
 use pkg.hash.xxh3.Hash128
-
-## An object's header: its count and its descriptor, 4 bytes each
-## (`module::HEADER`).
-pub let HEADER: u32 = 8
 
 ## The descriptor's fields: the release glue's table slot plus one, the
 ## allocation class, and the two collector flags. The glue field's top bit
@@ -70,24 +66,6 @@ pub struct Masks:
     pub unrolled: List[u32] = []
     pub walked: bool = false
     pub traced: bool = false
-
-## A constant-initialized binding in a Wasm global: its class, its first
-## bits, and whether a checked teardown gives it them back.
-pub struct ConstInit:
-    pub key: Hash128
-    pub val: u8
-    pub bits: u64
-    pub reset: bool
-
-impl Coded for ConstInit:
-    fn put(&self, o: &mut Out) -> void:
-        self.key.put(o)
-        self.val.put(o)
-        self.bits.put(o)
-        self.reset.put(o)
-
-    fn get(i: &mut In) -> ConstInit?:
-        .Some(ConstInit { key: read(i)?, val: read(i)?, bits: read(i)?, reset: read(i)? })
 
 pub struct Program:
     pub runtime: Runtime

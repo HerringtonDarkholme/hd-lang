@@ -9,10 +9,10 @@
 ## number of steps per element or part.
 use pkg.emit.code.{I32, I64}
 use pkg.emit.count.{Lies, count_address, emit, emit_at}
-use pkg.emit.layout.Leaf
+use pkg.emit.layout.{HEADER, Leaf}
 use pkg.emit.op
 use pkg.emit.rt.object.{count_known, exhausted, free_loaded, new_helper, push_kind}
-use pkg.emit.rt.program.{HEADER, LIST_ELEMS, LIST_LEN, Program}
+use pkg.emit.rt.program.{LIST_ELEMS, LIST_LEN, Program}
 use pkg.emit.rt.write.Asm
 use pkg.emit.sym.{Counted, Elem, Global, Helper, RefLayout, Sym, with_parts}
 use pkg.emit.unit.Unit

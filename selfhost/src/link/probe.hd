@@ -83,7 +83,7 @@ fn std() -> List[Unit]:
 pub fn later(unit: Unit, n: usize, optimized: bool) -> Input:
     let mut first = request(std(), 0, false)
     first.open = true
-    first.session = .Some(Epoch { previous: .None, bindings: [], kept: [] })
+    first.session = .Some(Epoch { previous: .None, kept: [] })
     earlier := link(first).expect("an empty input links").session
 
     let mut own = unit
@@ -93,14 +93,9 @@ pub fn later(unit: Unit, n: usize, optimized: bool) -> Input:
     input.insts[0].key = key(100)
     input.asked.entry = .Fixture([key(100)])
     input.open = true
-    input.slots = List::filled(n, (4, 4))
-    input.session = .Some(
-        Epoch {
-            previous: earlier,
-            bindings: [for k in 0..n => (keys[k], DataAddr { data: u32(k), offset: 0 })],
-            kept: [],
-        },
-    )
+    input.settled.slots = List::filled(n, (4, 4))
+    input.settled.bindings = [for k in 0..n => (keys[k], DataAddr { data: u32(k), offset: 0 })]
+    input.session = .Some(Epoch { previous: earlier, kept: [] })
     input
 
 ## The sections of module `bytes`, in order: each one's number, or a custom

@@ -7,6 +7,7 @@
 use std.collections.Set
 use std.ops.FnMut
 use pkg.hash.xxh3.Hash128
+use pkg.mono.bindings.Constant
 use pkg.mono.cx.{Crossing, Cx, Site}
 use pkg.mono.effects.Effect
 use pkg.mono.env.{BodyRef, Outcome, bug}
@@ -68,6 +69,8 @@ struct Scan:
 pub fn scan_instance(cx: &mut Cx, id: u32) -> Outcome[void]:
     # A signature's or a generated request has no instruction.
     cx.at = .None
+    # One scanned again, as a thread starts.
+    _ := cx.out.constants.remove(&id)
     if cx.out.table.sub[usize(id)] == .Adapter:
         return scan_adapter(cx, id)
     match cx.trace(id):
@@ -119,10 +122,13 @@ pub fn scan_instance(cx: &mut Cx, id: u32) -> Outcome[void]:
         .None => pass
     dispatcher_arms(cx, &mut scan)
     if scan.sub == 0:
-        for (_, t, _, _) in &b.const_values:
-            at := cx.subst(scan.item, scan.args, t)
-            scan.trace.binding(at)
-            cx.note_binding(at, id)?
+        for (binding, t, lo, hi) in &b.const_inits:
+            ty := cx.subst(scan.item, scan.args, t)
+            constant(cx, &mut scan, Constant { binding, ty, several: false, words: [lo, hi] })?
+        for (binding, t, from, count) in &b.const_values:
+            ty := cx.subst(scan.item, scan.args, t)
+            words := b.const_words.slice(usize(from), usize(from + count))
+            constant(cx, &mut scan, Constant { binding, ty, several: true, words })?
     derived := b.kind == KIND_DERIVE_INSTANCE
     match scan.trace.finish(cx.out.table.closed_depth[usize(id)], derived):
         .Some(trace) => cx.out.traces.push((id, trace))
@@ -137,6 +143,10 @@ pub fn scan_instance(cx: &mut Cx, id: u32) -> Outcome[void]:
         else:
             cx.unthreaded.push(id)
     .Ok(())
+
+fn constant(cx: &mut Cx, scan: &mut Scan, c: Constant) -> Outcome[void]:
+    scan.trace.binding(&c)
+    cx.note_constant(scan.id, c)
 
 fn record(cx: &mut Cx, id: u32, calls: Map[u32, Target]) -> void:
     k := usize(id)

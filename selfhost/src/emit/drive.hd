@@ -8,7 +8,7 @@ use pkg.emit.code.{HEAP, I32}
 use pkg.emit.count.ALL
 use pkg.emit.dyn_value
 use pkg.emit.emitter.Em
-use pkg.emit.layout.{CYCLE_VALUE, Leaf}
+use pkg.emit.layout.{CYCLE_VALUE, HEADER, Leaf}
 use pkg.emit.loan
 use pkg.emit.op
 use pkg.emit.op.mem
@@ -21,7 +21,7 @@ use pkg.emit.rt.frame.{ABANDONED, CANCELLED, F_CANCEL, UNWINDING, abandon_by, fl
 use pkg.emit.susp
 use pkg.emit.susp.Driven
 use pkg.emit.sym.{Elem, Helper, HostCounts, with_parts}
-use pkg.emit.value.{From, HEADER, variant_from}
+use pkg.emit.value.{From, variant_from}
 use pkg.tir.body.{BARE_LOCAL, Body, READ_MOVE}
 use pkg.tir.driven
 use pkg.tir.tag

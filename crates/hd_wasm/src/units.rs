@@ -113,15 +113,14 @@ impl<'i, 'a> Keys<'i, 'a> {
             allocation_kind_reporting,
             // ruled out: initializer order is used only by finish-time folding and helpers.
             init_insts: _,
-            slot_consts,
-            init_values,
+            starts,
+            reruns,
+            // ruled out: a session's build stores no unit.
+            held: _,
             open_world,
             runtime,
             // ruled out: Module::inst records keyed reads; numeric indices belong to this link.
             inst_of: _,
-            addressed,
-            objects,
-            binding_slots,
             gates,
             // ruled out: only finish-time reachability/helpers select collector initializers.
             cycle_insts: _,
@@ -147,45 +146,16 @@ impl<'i, 'a> Keys<'i, 'a> {
         h.hash(gates.key());
         h.u8(input.features.bits());
         h.str(&format!("{:?} {:?}", runtime, input.float_ops));
-        let mut addressed: Vec<_> = addressed.iter().collect();
-        addressed.sort_stable_by_key(|(k, _)| **k);
-        h.len(addressed.len());
-        for (k, a) in addressed {
-            h.hash(*k);
-            h.str(&format!("{a:?}"));
-        }
-        sorted(&mut h, objects.iter().copied());
-        h.len(slot_consts.len());
-        for (at, slots) in slot_consts {
+        h.u8(u8::from(*reruns));
+        let key = |id: &InstId| input.collected.table.key[id.idx()];
+        h.len(starts.len());
+        for (at, inits) in starts {
             h.hash(*at);
-            h.len(slots.len());
-            for &(k, t, bits) in slots {
-                h.hash(k);
-                h.hash(self.canon(t));
-                h.u64(bits);
+            h.len(inits.len());
+            for init in inits {
+                h.hash(key(init));
             }
         }
-        h.len(init_values.len());
-        for (at, values) in init_values {
-            h.hash(*at);
-            h.len(values.len());
-            for v in values {
-                h.hash(v.binding);
-                h.hash(self.canon(v.ty));
-                h.len(v.words.len());
-                for &w in &v.words {
-                    h.u64(u64::from(w));
-                }
-                h.u8(u8::from(v.written) | u8::from(v.reruns) << 1);
-            }
-        }
-        sorted(
-            &mut h,
-            binding_slots.iter().map(|(k, at)| {
-                let at = u128::from(at.data.0) << 32 | u128::from(at.offset);
-                pair(*k, Hash128(at))
-            }),
-        );
         h.finish()
     }
 
@@ -328,22 +298,5 @@ impl<'i, 'a> Keys<'i, 'a> {
         reads
             .iter()
             .all(|&(k, c)| self.content_of(facts, k) == Some(c))
-    }
-}
-
-fn pair(a: Hash128, b: Hash128) -> Hash128 {
-    let mut h = StableHasher::new("pair");
-    h.hash(a);
-    h.hash(b);
-    h.finish()
-}
-
-/// `items`, sorted, into `h`.
-fn sorted(h: &mut StableHasher, items: impl Iterator<Item = Hash128>) {
-    let mut items: Vec<_> = items.collect();
-    items.sort_stable();
-    h.len(items.len());
-    for k in items {
-        h.hash(k);
     }
 }

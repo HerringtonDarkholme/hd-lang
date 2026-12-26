@@ -7,7 +7,7 @@
 ##
 ## Cost: linear in what it holds.
 use pkg.emit.codec.{Coded, In, Out, new_out, read}
-use pkg.emit.sym.{Helper, LTy, Sym, put_helper, with_parts}
+use pkg.emit.sym.{DataAddr, Helper, LTy, Sym, put_helper, with_parts}
 use pkg.hash.xxh3.Hash128
 
 ## A trait value's vtable: its slots, the tables of its supertraits, by
@@ -51,6 +51,62 @@ pub struct ProgramTables:
     ## Custom sections, by name: the contract of the packages' hosts, and the
     ## tables of its C providers.
     pub sections: List[(string, List[u8])] = []
+
+## A constant-initialized binding in a Wasm global: its class, its first
+## bits, and whether a checked teardown gives it them back.
+pub struct ConstInit:
+    pub key: Hash128
+    pub val: u8
+    pub bits: u64
+    pub reset: bool
+
+impl Coded for ConstInit:
+    fn put(&self, o: &mut Out) -> void:
+        self.key.put(o)
+        self.val.put(o)
+        self.bits.put(o)
+        self.reset.put(o)
+
+    fn get(i: &mut In) -> ConstInit?:
+        .Some(ConstInit { key: read(i)?, val: read(i)?, bits: read(i)?, reset: read(i)? })
+
+## What a link settles of the program's instances and bindings before it
+## merges their units. `pkg.tables.run` makes it with the tables.
+pub struct Settled:
+    ## The slots of the bindings that live in memory, by size and alignment:
+    ## static data 0 and on, which the units name.
+    pub slots: List[(u32, u32)] = []
+    ## The suspending instances that complete at once.
+    pub ready: List[Hash128] = []
+    ## The bindings whose globals start with their value.
+    pub const_inits: List[ConstInit] = []
+    ## For a tool, what names the program's static data and its bindings: what
+    ## the units do not say.
+    pub labels: List[(DataAddr, string)] = []
+    pub storage_names: List[(Hash128, string)] = []
+    ## The place of each binding that a REPL input adds.
+    pub bindings: List[(Hash128, DataAddr)] = []
+
+impl Coded for Settled:
+    fn put(&self, o: &mut Out) -> void:
+        self.slots.put(o)
+        self.ready.put(o)
+        self.const_inits.put(o)
+        self.labels.put(o)
+        self.storage_names.put(o)
+        self.bindings.put(o)
+
+    fn get(i: &mut In) -> Settled?:
+        .Some(
+            Settled {
+                slots: read(i)?,
+                ready: read(i)?,
+                const_inits: read(i)?,
+                labels: read(i)?,
+                storage_names: read(i)?,
+                bindings: read(i)?,
+            },
+        )
 
 impl ProgramTables:
     # Whether each number in it names a table or a key.

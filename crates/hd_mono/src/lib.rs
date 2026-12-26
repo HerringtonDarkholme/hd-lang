@@ -13,7 +13,7 @@ pub mod rows;
 pub mod told;
 pub mod work;
 
-use hd_base::{HashMap, HashSet};
+use hd_base::HashMap;
 use hd_types::ANON_SUM;
 use std::fmt::Write as _;
 use std::sync::Arc;
@@ -26,11 +26,15 @@ mod type_depth;
 
 pub use type_depth::type_argument_depth;
 
-use crate::layout::LayoutEnv;
 pub use crate::layout::Sub;
 
 /// What the driver's program answers here and in the backend.
-pub trait ProgramEnv: LayoutEnv {
+pub trait ProgramEnv {
+    /// Whether `def` is a `std.simd` vector type, `Simd` or `Mask`
+    /// (`types.simd.known`).
+    fn vector(&self, def: DefId) -> bool;
+    /// The prelude enum `Option`, which `T?` names (`types.option.sugar`).
+    fn option(&self) -> DefId;
     /// Per instance argument: is a row parameter (`$R`), including owner
     /// arguments. A trait owner's implicit `Self` is not a row parameter.
     fn generic_rows(&self, def: DefId) -> Vec<bool>;
@@ -74,7 +78,9 @@ pub fn lane_count_error(
     t: Ty,
 ) -> Option<hd_base::NotImplemented> {
     let (def, args) = pool.adt(t)?;
-    env.vector(def)?;
+    if !env.vector(def) {
+        return None;
+    }
     let count = *pool.list_items(args).get(1)?;
     let TyData::Const(hd_types::ConstValue::Int { bits, .. }) = pool.get(count) else {
         return None;
@@ -218,18 +224,9 @@ pub struct Collected {
     /// [`Collected::decide_lending`] decides later.
     pub file: Vec<u8>,
     /// What every unit's emission reads of the whole program
-    /// (`selfhost/src/mono/whole.hd`, `selfhost/src/mono/loans.hd`), by
-    /// content.
+    /// (`selfhost/src/mono/whole.hd`, `selfhost/src/mono/loans.hd`,
+    /// `selfhost/src/mono/bindings.hd`), by content.
     pub link: Hash128,
-    /// The bang instances that complete at once (#2419): a bang call of one
-    /// is a plain call of its body, not a suspension point.
-    pub ready: Vec<InstId>,
-    /// The top-level bindings that a place writes, which an init's store of
-    /// a whole one does not (`ref.excl.alias.global`).
-    pub written: HashSet<DefId>,
-    /// The bindings that each instance gives an address to, in its
-    /// instruction order.
-    pub addressed: Vec<Vec<(DefId, Ty)>>,
 }
 
 impl Collected {

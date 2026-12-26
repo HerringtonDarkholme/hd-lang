@@ -66,9 +66,9 @@ pub fn link(input: Input) -> Result[Linked, string]:
                 l.retained.push(l.name(&.Inst(key)))
         .None => pass
     if l.p.tools:
-        for (at, name) in replace(&mut input.labels, []):
+        for (at, name) in replace(&mut input.settled.labels, []):
             l.labels[at] = name
-        for (key, name) in replace(&mut input.storage_names, []):
+        for (key, name) in replace(&mut input.settled.storage_names, []):
             l.storage_names[key] = name
         origins.before(&mut l)
     choices.choose(&mut l, acyclic, input.asked.kinds, input.open)
@@ -141,13 +141,15 @@ fn linker(input: &mut Input) -> Linker:
         allocation_kinds: asked.kinds,
         counts_polls: input.counts_polls,
         inits: input.inits.clone(),
-        const_inits: input.const_inits.clone(),
+        const_inits: input.settled.const_inits.clone(),
         named: input.made.named.clone(),
         step_keys: input.made.names.clone(),
     }
-    for key in &input.ready:
+    for key in &input.settled.ready:
         _ := p.ready.insert(*key)
     let mut l = new_linker(p)
+    for (key, at) in replace(&mut input.settled.bindings, []):
+        l.places[key] = at
     l.p.tools = input.tools
     l.m.check.on = input.verify
     l.m.crew = input.crew
@@ -168,7 +170,7 @@ fn linker(input: &mut Input) -> Linker:
     for key in [r.free, r.raw_free]:
         l.counting[key] = CountAction.Free
     let mut known = Inits { keys: input.inits.clone() }
-    for c in &input.const_inits:
+    for c in &input.settled.const_inits:
         known.starts[c.key] = (c.val, c.bits)
     l.m.inits = known
     # The optimizer names these itself, by the module's numbers.
@@ -180,7 +182,7 @@ fn linker(input: &mut Input) -> Linker:
 fn merge(l: &mut Linker, input: &mut Input) -> Result[Set[Hash128], string]:
     let mut cold: Set[Hash128] = Set::new()
     # The bindings' slots are the first data, which every unit names.
-    _ := l.place([for (size, align) in &input.slots => .Slot(size, align)], TOOLCHAIN)
+    _ := l.place([for (size, align) in &input.settled.slots => .Slot(size, align)], TOOLCHAIN)
     for t in &input.made.tables:
         table := l.table(t)
         l.m.vtables.push(table)

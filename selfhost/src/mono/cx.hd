@@ -8,6 +8,7 @@
 ## generic callees are explicit stacks.
 use std.collections.Set
 use pkg.hash.xxh3.Hash128
+use pkg.mono.bindings.Constant
 use pkg.mono.boundary.note_host_intrinsic
 use pkg.mono.effects.{Scanner, scanner}
 use pkg.mono.env.{
@@ -1090,11 +1091,14 @@ impl Cx:
                 _ => pass
         .Ok(())
 
-    ## [`Cx.note_drop`] for the type of a binding that starts with a constant.
-    ## No body has its value, so only what releases the program's bindings at
-    ## its end needs the glue.
-    pub fn note_binding(&mut self, ty: u32, parent: u32) -> Outcome[void]:
-        if self.tears_down: self.note_drop(ty, parent) else: .Ok(())
+    ## Records that a binding of init instance `id` starts with `c`. No body
+    ## has a value of several, so only what releases the program's bindings at
+    ## its end needs the glue of its type.
+    pub fn note_constant(&mut self, id: u32, c: Constant) -> Outcome[void]:
+        if c.several && self.tears_down:
+            self.note_drop(c.ty, id)?
+        self.out.constants.get_or_insert(id, []).push(c)
+        .Ok(())
 
     # A call of a method the compiler lowers per self type.
     fn builtin_target(&mut self, method: u32, self_ty: u32, targs: &List[u32]) -> CallTarget:

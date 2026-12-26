@@ -21,7 +21,7 @@ use pkg.emit.op.mem
 use pkg.emit.place
 use pkg.emit.request.{LENDS, RETURNED_LOANS}
 use pkg.emit.sym.{Helper, Reason, Sym}
-use pkg.emit.value.HEADER
+use pkg.emit.layout.HEADER
 use pkg.own.pointer.facts.{Crossed, Origin, READ_STEP, ROOT_STEP}
 use pkg.own.pointer.packed.unpacked
 use pkg.tir.body.{

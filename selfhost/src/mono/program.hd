@@ -5,6 +5,7 @@
 use std.collections.Set
 use std.ops.FnMut
 use pkg.hash.xxh3.Hash128
+use pkg.mono.bindings.Constant
 use pkg.mono.env.{BodyRef, Outcome, ProgramEnv, bug}
 use pkg.mono.instance.argument_bindings
 use pkg.mono.instances.{Instances, instances}
@@ -205,6 +206,8 @@ pub struct Collected:
     pub canons: Canons = canons()
     ## The init bodies' instances, in initialization order.
     pub inits: List[Hash128] = []
+    ## The constants that an init's bindings start with, by its instance.
+    pub constants: Map[u32, List[Constant]] = {}
     ## The extra roots' instances, in the caller's order.
     pub extra: List[Hash128] = []
     ## The bodies the compiler writes for one type that instances share, by

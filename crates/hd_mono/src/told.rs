@@ -151,7 +151,6 @@ impl Words<'_, '_> {
             reached: self.all(Self::ty)?,
             ..Unit::default()
         });
-        out.addressed.push(self.all(|w| Some((w.def()?, w.ty()?)))?);
         Some(())
     }
 
@@ -178,7 +177,6 @@ impl Words<'_, '_> {
         out.all_slots = self.flag();
         out.threads = self.flag();
         out.link = self.r.hash();
-        out.ready = self.all(|w| Some(w.row()))?;
         out.inits = self.all(|w| Some(w.r.hash()))?;
         out.extra = self.all(|w| Some(w.r.hash()))?;
         out.vtables = self.all(|w| {
@@ -187,7 +185,6 @@ impl Words<'_, '_> {
                 slots: w.all(|w| Some(w.row()))?,
             })
         })?;
-        out.written = self.all(Self::def)?.into_iter().collect();
         let supplied = self.all(|w| Some(((w.def()?, w.ty()?), w.body()?)))?;
         let bodies = self.all(|w| Some((w.row(), w.body()?)))?;
         self.maybe(&mut out.worker, Self::root)?;

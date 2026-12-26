@@ -1,0 +1,232 @@
+## The program's top-level bindings, as its link reads them: those that live
+## in memory, for some reference is of them or a thread reads them, and those
+## that start with a constant (`crates/hd_wasm/DESIGN.md` §23.20,
+## `module.init.constant`).
+##
+## Cost: one look at each binding that an instance gives an address to, and
+## at each constant's words.
+use std.collections.Set
+use pkg.emit.sym.DataAddr
+use pkg.emit.layout.HEADER
+use pkg.hash.xxh3.Hash128
+use pkg.mono.instances.{SourceAt, source_decl, source_of}
+use pkg.mono.loans.Linked
+use pkg.mono.program.Collected
+use pkg.tir.body.Body
+use pkg.tir.tag.STORE
+use pkg.tir.topo.view
+use pkg.types.intern.NONE
+use std.ops.FnMut
+
+## A binding of an init that starts with a constant. An init's own statements
+## do not store it.
+@derive(Eq, Debug)
+pub struct Constant:
+    pub binding: u32
+    pub ty: u32
+    ## Whether its type is made of several values, as a list's: its words are
+    ## then `Body.const_words`'s, else its value's low and high half.
+    pub several: bool
+    pub words: List[u32]
+
+## A binding that lives in static data (`crates/hd_wasm/DESIGN.md` §23.20): a
+## reference to it is its address.
+@derive(Eq, Debug)
+pub struct Slot:
+    pub binding: u32
+    pub ty: u32
+    pub size: u32
+    pub align: u32
+    ## Whether some code writes it or a place in it, which an init's store of
+    ## the whole binding does not (`ref.excl.alias.global`).
+    pub written: bool
+
+## The slots of the bindings of `out` that need an address, in the order that
+## its instances' keys give; or the binding whose type `room` gives no layout
+## to, as it is too large for a value.
+pub fn slots[F < FnMut(u32) -> (u32, u32)?](
+    out: &Collected,
+    f: &Linked,
+    mut room: F,
+) -> Result[List[Slot], (u32, u32)]:
+    let mut seen: Set[u32] = Set::new()
+    let mut all: List[Slot] = []
+    for row in out.table.content_order():
+        for (binding, ty) in &f.addressed[usize(row)]:
+            if !seen.insert(binding):
+                continue
+            let .Some((size, align)) = room(ty) else:
+                return .Err((binding, ty))
+            written := f.written.contains(&binding)
+            all.push(Slot { binding, ty, size, align, written })
+    .Ok(all)
+
+## Where an init of `out` stores `binding`, or its declaration where none
+## does; `body` gives an item's own body. Cost: the rows of the inits' bodies,
+## for a report alone.
+pub fn stored_at(out: &Collected, binding: u32, body: fn(u32) -> *Body?) -> SourceAt:
+    for row in 0..out.table.len():
+        if !out.inits.contains(&out.table.key[row]):
+            continue
+        item := out.table.item[row]
+        let .Some(b) = (
+            out.bodies.get(&u32(row))
+                .map(fn(own): own.body)
+                .or_else(fn(): body(item))
+        ) else:
+            continue
+        for i in 0..b.len():
+            if b.tags[i] != STORE || b.syn[i] == NONE:
+                continue
+            match view(b, b.a[i]).root:
+                .Global(def, _) if def == binding => return source_of(item, b, i)
+                _ => pass
+    source_decl(binding)
+
+## A slot as a link reads it, whose binding has its path's hash and a name.
+pub struct Placed:
+    pub key: Hash128
+    pub slot: Slot
+
+## What an init gives its bindings, by its instance's row.
+pub struct Started:
+    pub row: u32
+    ## Whether its module is the runtime's, whose init each thread runs again
+    ## and no test's teardown undoes.
+    pub runtime: bool
+    ## Each binding of one value: its key, its type and its bits.
+    pub values: List[(Hash128, u32, u64)]
+    ## Where those of several values are in the program's file.
+    pub at: usize
+
+## A binding of several values that starts with a constant: its value's words
+## (`Body.const_words`), and whether some code writes it or a place in it.
+pub struct Several:
+    pub key: Hash128
+    pub ty: u32
+    pub written: bool
+    pub words: List[u32]
+
+## The program's bindings of one link.
+pub struct Bindings:
+    pub slots: List[Placed] = []
+    pub inits: List[Started] = []
+
+## What the earlier modules of a REPL session hold: the bindings that have an
+## address, and those whose values lie in Wasm globals.
+pub struct Held:
+    pub places: Set[Hash128]
+    pub stored: Set[Hash128]
+
+## Reads a session's lists of `n` hashes.
+pub fn held(places: &List[Hash128], stored: &List[Hash128]) -> Held:
+    let mut out = Held { places: Set::new(), stored: Set::new() }
+    for key in places:
+        _ := out.places.insert(*key)
+    for key in stored:
+        _ := out.stored.insert(*key)
+    out
+
+impl Placed:
+    ## Whether it is an object (`ref.excl.alias.global`), whose slot follows a
+    ## header that holds the loans of the references into it. Each of a
+    ## session's is, as a later input may write one that this one only reads.
+    pub fn object(&self, session: bool) -> bool:
+        session || self.slot.written
+
+    ## Its bytes and their alignment in static data, its header included.
+    pub fn room(&self, session: bool) -> (u32, u32):
+        header := if self.object(session): HEADER else: 0
+        size := header + self.slot.size
+        align := if self.slot.align < 4: 4 else: self.slot.align
+        (if size == 0: 1 else: size, align)
+
+impl Bindings:
+    ## The address of each slot that this link makes, `.None` for one that an
+    ## earlier module of the session holds. Static data is numbered from 0 in
+    ## the order of the slots.
+    pub fn addresses(&self, session: &(Held?)) -> List[DataAddr?]:
+        let data: u32 = 0
+        let mut out: List[DataAddr?] = List::with_capacity(self.slots.len())
+        for s in &self.slots:
+            match session:
+                .Some(held) if held.places.contains(&s.key) =>
+                    out.push(.None)
+                    continue
+                _ => pass
+            offset := if s.object(session.is_some()): HEADER else: 0
+            out.push(.Some(DataAddr { data, offset }))
+            data += 1
+        out
+
+tests:
+    use std.testing.assert_equal
+    use pkg.mono.instances.FRESH
+    use pkg.own.pointer.decide.Decisions
+    use pkg.types.pool.EMPTY_LIST
+
+    fn key(n: u64) -> Hash128:
+        Hash128 { lo: n, hi: 0 }
+
+    # A program of an instance for each of `addressed`, whose keys go down.
+    fn program(addressed: List[List[(u32, u32)]], written: List[u32]) -> (Collected, Linked):
+        let mut out = Collected {}
+        for i in 0..addressed.len():
+            _ := out.table.push(
+                u32(i),
+                .Body(0),
+                EMPTY_LIST,
+                &[],
+                &[],
+                FRESH,
+                NONE,
+                key(u64(100 - i)),
+            )
+        let mut set: Set[u32] = Set::new()
+        for b in written:
+            _ := set.insert(b)
+        (out, Linked { decisions: Decisions {}, addressed, written: set })
+
+    fn placed(n: u32, size: u32, align: u32, written: bool) -> Placed:
+        Placed { key: key(u64(n)), slot: Slot { binding: n, ty: 1, size, align, written } }
+
+    it("a binding has one slot, in the order of the instances' keys"):
+        let (out, f) = program([[(4, 40), (5, 50)], [(6, 60), (4, 40)]], [5])
+        all := slots(&out, &f, fn(t): .Some((t, 4))).unwrap()
+        assert_equal(
+            [for s in &all => (s.binding, s.size, s.written)],
+            [(6, 60, false), (4, 40, false), (5, 50, true)],
+        )
+
+    it("a binding whose type has no layout is named"):
+        let (out, f) = program([[(4, 40), (5, 50)]], [])
+        room := { 40: (40, 4) }
+        found := slots(&out, &f, fn(t): room.get(&t).copied())
+        assert_equal(found.unwrap_err(), (5, 50))
+
+    it("a written binding follows a header, and each of a session's does"):
+        plain := placed(1, 0, 1, false)
+        object := placed(2, 24, 8, true)
+        assert_equal([plain.room(false), plain.room(true)], [(1, 4), (HEADER, 4)])
+        assert_equal([object.room(false), object.room(true)], [(HEADER + 24, 8), (HEADER + 24, 8)])
+
+    it("a link gives no address to a slot that an earlier module holds"):
+        made := Bindings {
+            slots: [placed(1, 4, 4, false), placed(2, 4, 4, true), placed(3, 4, 4, false)],
+        }
+        assert_equal(
+            made.addresses(&.None),
+            [
+                .Some(DataAddr { data: 0, offset: 0 }),
+                .Some(DataAddr { data: 1, offset: HEADER }),
+                .Some(DataAddr { data: 2, offset: 0 }),
+            ],
+        )
+        assert_equal(
+            made.addresses(&.Some(held(&[key(2)], &[]))),
+            [
+                .Some(DataAddr { data: 0, offset: HEADER }),
+                .None,
+                .Some(DataAddr { data: 1, offset: HEADER }),
+            ],
+        )

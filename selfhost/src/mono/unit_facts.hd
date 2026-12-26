@@ -8,6 +8,7 @@
 ## call and per loan.
 use std.collections.Set
 use pkg.hash.xxh3.Hash128
+use pkg.mono.bindings.{Constant, Slot}
 use pkg.mono.keys.Canons
 use pkg.mono.loans.{Lent, Linked}
 use pkg.mono.program.CallTarget
@@ -169,6 +170,35 @@ impl UnitFacts:
             .None => pass
         for rows in [&found.cyclic, &found.ready]:
             hash_set(&mut h, &[for k in rows => keys[usize(*k)]])
+        h.finish()
+
+    ## What every unit's key holds of the program's bindings: the place of each
+    ## of `slots`, and what each init's `constants` give. `written` says which
+    ## bindings some code writes.
+    pub fn bindings(
+        &mut self,
+        slots: &List[Slot],
+        constants: &Map[u32, List[Constant]],
+        written: &Set[u32],
+    ) -> Hash128:
+        let mut h = stable("emit-bindings-v1")
+        h.len(slots.len())
+        for s in slots:
+            h.hash(self.paths.hash(s.binding))
+            h.hash(self.canon(s.ty))
+            h.u8(if s.written: 1 else: 0)
+        let mut all: List[Hash128] = []
+        for (_, of) in constants:
+            for c in of:
+                let mut one = stable("constant")
+                one.hash(self.paths.hash(c.binding))
+                one.hash(self.canon(c.ty))
+                one.u8(if written.contains(&c.binding): 1 else: 0)
+                one.len(c.words.len())
+                for word in &c.words:
+                    one.u32(*word)
+                all.push(one.finish())
+        hash_set(&mut h, &all)
         h.finish()
 
 tests:

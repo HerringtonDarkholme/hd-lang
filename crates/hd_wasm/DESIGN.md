@@ -1046,7 +1046,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
     offset, so `&mut x` in a loop over a local declared outside it
     allocates nothing;
   - a top-level binding some reference refers to lives in a static slot
-    of its layout instead of Wasm globals (`Module::addressed`), whose
+    of its layout instead of Wasm globals (`pkg.mono.bindings.slots`), whose
     address no count changes;
   - a local in a structure handle's body (kind `Handle`), which runs once
     per instance, lives in a static cell: a zero count word, then the
@@ -1244,7 +1244,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   static cell) holds the loans of references into it, and a place
   rooted at it, or at a read of it, crosses the cell first
   (`ROOT_STEP`). So is a top-level binding that a reference reaches
-  and a place writes (`Module::objects`): `address_globals` puts its
+  and a place writes: `pkg.mono.bindings` puts its
   static slot after a zero header (every binding of a REPL session, as a
   later input may write it), so an access from any function checks the
   loans in its descriptor. A binding no reference reaches stays a Wasm
@@ -1700,8 +1700,8 @@ is unchanged.
   freed. The entry's poll (`Helper::CheckedPoll`) audits once it answers
   anything but Pending. It frees the wake table, which is the runtime's
   own, and releases and zeroes every top-level binding's counted
-  references (`Helper::Teardown`, from `Module::stored`, which emission
-  fills). Then no block may be live. A test case's instance serves the
+  references (`Helper.Teardown`, from the link's `Linker.stored`, which the
+  units fill). Then no block may be live. A test case's instance serves the
   next case, so the poll then runs every module's init again, but
   `std.rt`'s: the next case starts from the bindings a fresh instance
   has, as `flow.panic.isolation` describes. A scenario's host reads its

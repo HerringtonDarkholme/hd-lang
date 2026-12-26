@@ -23,6 +23,7 @@
 ## A release build has none: its copies are chosen by both bodies of a call.
 ##
 ## Cost: a trace is linear in what its scan asked, and so is playing it.
+use pkg.mono.bindings.Constant
 use pkg.mono.cx.Cx
 use pkg.mono.env.{Outcome, bug}
 use pkg.mono.instances.SourceAt
@@ -30,6 +31,7 @@ use pkg.mono.links.read
 use pkg.mono.program.{CallTarget, Target}
 use pkg.mono.stable.ZERO
 use pkg.mono.vtables.{note_dyn, note_slot_user, vtable}
+use pkg.tir.body.word
 use pkg.types.intern.NONE
 use pkg.types.pool.EMPTY_LIST
 
@@ -70,7 +72,8 @@ let CONSTANT: u32 = 14
 let DEFAULT: u32 = 15
 # What the link asks of the instance, last (`pkg.mono.links`).
 pub let LINK: u32 = 16
-# type: a binding's that starts with a constant.
+# declaration, type, whether it is of several values, how many words and the
+# words: a binding that starts with a constant.
 let BINDING: u32 = 17
 
 ## The requests of one instance's scan. A step takes the next entries of
@@ -130,8 +133,13 @@ impl Tracer:
     pub fn drop(&mut self, t: u32) -> void:
         self.ty(DROP, t)
 
-    pub fn binding(&mut self, t: u32) -> void:
-        self.ty(BINDING, t)
+    pub fn binding(&mut self, c: &Constant) -> void:
+        if self.on:
+            self.step(BINDING, if c.several: 1 else: 0)
+            self.trace.defs.push(c.binding)
+            self.trace.types.push(c.ty)
+            self.trace.words.push(word(c.words.len()))
+            self.trace.words.extend(c.words.clone())
 
     pub fn key(&mut self, t: u32) -> void:
         self.ty(KEY, t)
@@ -318,14 +326,23 @@ pub fn play(cx: &mut Cx, id: u32, trace: *Trace) -> Outcome[Map[u32, Target]]:
             else:
                 .Some(SourceAt { item, derived: trace.derived, node })
             continue
-        if step == TYPE || step == DROP || step == KEY || step == BINDING:
+        if step == BINDING:
+            let mut c = Constant {
+                several: p.next() != 0,
+                binding: p.next_def(),
+                ty: p.next_ty(),
+                words: [],
+            }
+            for _ in 0..p.next():
+                c.words.push(p.next())
+            cx.note_constant(id, c)?
+            continue
+        if step == TYPE || step == DROP || step == KEY:
             t := p.next_ty()
             if step == TYPE:
                 note_value(cx, id, t)?
             else if step == KEY:
                 note_slot_user(cx, id, t)
-            else if step == BINDING:
-                cx.note_binding(t, id)?
             else:
                 cx.note_drop(t, id)?
             continue

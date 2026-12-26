@@ -32,10 +32,9 @@
 
 use std::sync::{Mutex, PoisonError};
 
-use hd_base::SliceSort as _;
 use hd_base::hash::hash_map::Entry;
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, Hash128, HashMap, HashSet, InstId, NotImplemented, Stage, StageResult};
+use hd_base::{DefId, Hash128, HashMap, InstId, NotImplemented, Stage, StageResult};
 use hd_intern::{PathTable, ShardedInterner};
 use hd_mono::Sub;
 use hd_tir::ir::{Body, BodyKind};
@@ -43,11 +42,11 @@ use hd_types::wire::{TableWriter, Tables};
 use hd_types::{InternPool, Ty};
 
 use crate::module::wire::{Out, Wire};
-use crate::module::{Facts, InitValue, Module, ShimRequest};
+use crate::module::{Facts, Module, ShimRequest};
 use crate::{Input, Reads as _, SummaryReads};
 
 /// The version of [`Link::encode`]'s form, which the port checks.
-pub(crate) const VERSION: u32 = 15;
+pub(crate) const VERSION: u32 = 16;
 
 /// The bits of a link's options word.
 pub(crate) mod options {
@@ -98,11 +97,9 @@ struct Inst {
     flags: u32,
     /// The one call of an adapter's body.
     call: Option<u32>,
-    /// The constant bindings in memory that an initializer starts
-    /// ([`crate::module::Facts::slot_consts`]), and those of several values
-    /// ([`crate::module::Facts::init_values`]).
-    consts: Vec<(Hash128, Ty, u64)>,
-    aggregates: Vec<InitValue>,
+    /// The inits whose bindings' constants it stores first, by row
+    /// ([`crate::module::Facts::starts`]).
+    starts: Vec<u32>,
 }
 
 /// What an instance's part of a request was made from, beside the
@@ -160,6 +157,10 @@ pub struct TableAsks<'a> {
     pub open: bool,
     /// Whether the program runs steps.
     pub steps: bool,
+    /// Whether a tool asks for the names of the program's bindings.
+    pub tools: bool,
+    /// [`Facts::held`].
+    pub held: Option<&'a [Vec<Hash128>; 2]>,
     /// The program ([`hd_mono::Collected::file`]).
     pub program: &'a [u8],
 }
@@ -174,6 +175,8 @@ impl<'a> TableAsks<'a> {
             result: input.result,
             open: m.open_world,
             steps: input.entry.steps(),
+            tools: m.track_origins,
+            held: m.held.as_ref(),
             program: &input.collected.file,
         }
     }
@@ -223,9 +226,6 @@ pub trait Emitter: Sync {
     fn emit(&self, link: &Link<'_, '_>) -> StageResult<Vec<Result<Emitted, Refused>>>;
     /// The program's tables that `asks` asks for.
     fn tables(&self, asks: &TableAsks<'_>) -> StageResult<Program>;
-    /// What a value of each of `tys` takes, its size and alignment; `None` for
-    /// one that is too large for a value.
-    fn sizes(&self, tys: &[Ty]) -> StageResult<Vec<Option<(u32, u32)>>>;
     /// The module of the link that `request` asks for
     /// (`crate::module::request`).
     fn link(&self, request: Vec<u8>) -> StageResult<Vec<u8>>;
@@ -317,8 +317,9 @@ impl<'i, 'a> Link<'i, 'a> {
                 | bit(held == Some(true), flags::HELD_ACTIVE)
                 | bit(b.is_some_and(|b| b.kind == BodyKind::Fn), flags::FUNCTION),
             call: (b.filter(|_| t.sub[id.idx()] == Sub::Adapter)).map(crate::emit::one_call),
-            consts: m.slot_consts.get(&key).cloned().unwrap_or_default(),
-            aggregates: m.init_values.get(&key).cloned().unwrap_or_default(),
+            starts: (m.starts.get(&key).into_iter().flatten())
+                .map(|init| init.raw())
+                .collect(),
         }
     }
 
@@ -402,30 +403,17 @@ impl<'i, 'a> Link<'i, 'a> {
         }
         input.runtime.retain.put(&mut o);
         o.w.len_of(&self.bodies);
-        // The top-level bindings a body can refer to: every path its form
-        // names.
         let refused = put_bodies(&self.bodies, &mut o.w, &mut tw);
-        let named: HashSet<Hash128> = tw.paths().map(|p| paths.hash(p)).collect();
         for (calls, _) in &self.body_calls {
             calls.owned.put(&mut o);
             calls.kept.put(&mut o);
             calls.quiet.put(&mut o);
         }
-        let started: HashSet<Hash128> = (self.insts.iter())
-            .flat_map(|i| {
-                (i.consts.iter().map(|c| c.0)).chain(i.aggregates.iter().map(|v| v.binding))
-            })
-            .collect();
-        let mut addressed: Vec<_> = (m.addressed.iter())
-            .filter(|&(h, _)| named.contains(h) || started.contains(h))
-            .collect();
-        addressed.sort_stable_by_key(|a| *a.0);
-        o.w.len_of(&addressed);
-        for (h, at) in addressed {
-            h.put(&mut o);
-            at.put(&mut o);
-            m.objects.contains(h).put(&mut o);
+        m.held.is_some().put(&mut o);
+        for of in m.held.iter().flatten() {
+            of.put(&mut o);
         }
+        m.reruns.put(&mut o);
         let loan = input.runtime.loan;
         for key in [
             loan.share,
@@ -474,20 +462,7 @@ impl Inst {
         self.body.put(o);
         self.flags.put(o);
         self.call.put(o);
-        o.w.len_of(&self.consts);
-        for (binding, t, bits) in &self.consts {
-            binding.put(o);
-            t.put(o);
-            o.w.u64(*bits);
-        }
-        o.w.len_of(&self.aggregates);
-        for v in &self.aggregates {
-            v.binding.put(o);
-            v.ty.put(o);
-            v.words.put(o);
-            v.written.put(o);
-            v.reruns.put(o);
-        }
+        self.starts.put(o);
     }
 }
 

@@ -22,6 +22,7 @@ use pkg.emit.sym.Helper
 use pkg.emit.unit.{Address, ShimRequest}
 use pkg.hash.xxh3.Hash128
 use pkg.layout.shown.{Shown, shown}
+use pkg.mono.bindings.{Bindings, Held, held}
 use pkg.mono.env.ProgramEnv
 use pkg.mono.file.{Instance, Linking, ProgramFile, program_file}
 use pkg.mono.keys.{Canons, canons}
@@ -41,7 +42,7 @@ use pkg.types.pool.{Pool, VOID}
 use pkg.types.wire.{Reader, Tables, read_tables, reader}
 
 ## The version of the request this reads (`hd_wasm::ported::VERSION`).
-pub let VERSION: u32 = 15
+pub let VERSION: u32 = 16
 
 ## The bits of a link's options word.
 pub let WASM64: u32 = 1
@@ -113,8 +114,7 @@ pub struct Callee:
     ## parameter with its count.
     pub transfers: List[bool]
 
-## A constant-initialized binding of several values
-## (`crate::module::InitValue`).
+## A constant-initialized binding of several values.
 pub struct Aggregate:
     pub binding: Hash128
     pub ty: u32
@@ -409,30 +409,19 @@ struct Part:
     flags: u32
     # Of an adapter with a body of its own, the body's one call.
     call: u32?
-    consts: List[(Hash128, u32, u64)]
-    aggregates: List[Aggregate]
+    # The inits, by row, whose bindings that start with a constant take their
+    # value when it runs.
+    starts: List[u32]
 
 fn part(i: &mut In) -> Part?:
     row := i.r.u32()
     let body: u32? = read(i)?
     flags := i.r.u32()
     let call: u32? = read(i)?
-    let mut consts: List[(Hash128, u32, u64)] = []
-    for _ in 0..i.r.count():
-        h := i.r.hash()
-        t := i.ty()?
-        consts.push((h, t, i.r.u64()))
-    let mut aggregates: List[Aggregate] = []
-    for _ in 0..i.r.count():
-        binding := i.r.hash()
-        ty := i.ty()?
-        let words: List[u32] = read(i)?
-        written := i.r.u8() != 0
-        aggregates.push(Aggregate { binding, ty, words, written, reruns: i.r.u8() != 0 })
-    .Some(Part { row, body, flags, call, consts, aggregates })
+    .Some(Part { row, body, flags, call, starts: read(i)? })
 
 fn nothing() -> Part:
-    Part { row: NONE, body: .None, flags: 0, call: .None, consts: [], aggregates: [] }
+    Part { row: NONE, body: .None, flags: 0, call: .None, starts: [] }
 
 # What the driver says of a callee's body: it has none, one of some other
 # kind, or one of a function.
@@ -623,8 +612,8 @@ impl Reached:
             transfers: [],
             calls,
             kept: of.kept,
-            consts: part.consts,
-            aggregates: part.aggregates,
+            consts: [],
+            aggregates: [],
         }
         (inst, gives)
 
@@ -640,6 +629,70 @@ impl Reached:
                         out.push(at)
                 _ => pass
         out
+
+# The constants that a link's inits give their bindings.
+struct Starting:
+    bound: Bindings
+    # Each init that gives one, by its instance's row.
+    at: Map[u32, usize]
+    session: Held?
+    # Whether an init runs again, as a test program's does before each test.
+    reruns: bool
+    # The bindings that live in memory.
+    addressed: Map[Hash128, Address] = {}
+
+fn starting(bound: Bindings, session: Held?, reruns: bool) -> Starting:
+    let mut at: Map[u32, usize] = {}
+    for k in 0..bound.inits.len():
+        at[bound.inits[k].row] = k
+    let mut out = Starting { bound, at, session, reruns }
+    places := out.bound.addresses(&out.session)
+    for k in 0..places.len():
+        key := out.bound.slots[k].key
+        out.addressed[key] = match places[k]:
+            .Some(place) if out.session.is_none() => .Static(place)
+            _ => .Binding(key)
+    out
+
+impl Starting:
+    # Gives `inst` what it stores for the inits `rows` before its own code: a
+    # module cycle's constants are its first run's, so each binding has its
+    # value before any statement of the cycle runs. A binding of one value in a
+    # Wasm global starts with it (`pkg.tables.program`), and one that an
+    # earlier module of a session holds as this one does keeps the values it
+    # stored then: a later module places none of their data again.
+    fn begin(&self, inst: &mut Inst, rows: &List[u32], program: &mut ProgramFile) -> void?:
+        for row in rows:
+            let .Some(k) = self.at.get(row).copied() else:
+                continue
+            init := &self.bound.inits[k]
+            for (key, ty, bits) in &init.values:
+                if self.addressed.contains_key(&key) && !self.placed(&key):
+                    inst.consts.push((key, ty, bits))
+            for v in program.several(init)?:
+                before := if self.addressed.contains_key(&v.key):
+                    self.placed(&v.key)
+                else:
+                    match &self.session:
+                        .Some(held) => held.stored.contains(&v.key)
+                        .None => false
+                if !before:
+                    let (ty, words, written) = (v.ty, v.words, v.written)
+                    aggregate := Aggregate {
+                        binding: v.key,
+                        ty,
+                        words,
+                        written,
+                        reruns: self.reruns,
+                    }
+                    inst.aggregates.push(aggregate)
+        .Some(())
+
+    # Whether an earlier module of the session gives `key` its address.
+    fn placed(&self, key: &Hash128) -> bool:
+        match &self.session:
+            .Some(held) => held.places.contains(key)
+            .None => false
 
 # The parameter types of `def` at `args`.
 fn params_at(pool: *mut Pool, env: *dyn ProgramEnv, def: u32, args: u32) -> List[u32]:
@@ -735,13 +788,13 @@ pub fn read_link(asker: *mut dyn Asker, bytes: List[u8]) -> Link?:
         let owned: List[(u32, u32)] = read(&mut i)?
         let kept: List[(u32, u32)] = read(&mut i)?
         body_calls.push(BodyCalls { owned, kept, quiet: read(&mut i)? })
-    let mut addressed: Map[Hash128, Address] = {}
-    let mut objects: Set[Hash128] = Set::new()
-    for _ in 0..i.r.count():
-        h := i.r.hash()
-        addressed[h] = read(&mut i)?
-        if i.r.u8() != 0:
-            _ := objects.insert(h)
+    let session: Held? = if i.r.u8() == 0:
+        .None
+    else:
+        let places: List[Hash128] = read(&mut i)?
+        let stored: List[Hash128] = read(&mut i)?
+        .Some(held(&places, &stored))
+    reruns := i.r.u8() != 0
     loan_share := i.r.hash()
     loan_unshare := i.r.hash()
     loan_shared := i.r.hash()
@@ -758,6 +811,11 @@ pub fn read_link(asker: *mut dyn Asker, bytes: List[u8]) -> Link?:
         return .None
 
     let mut facts = program.linking()?
+    let mut starting = starting(program.bindings()?, session, reruns)
+    let mut objects: Set[Hash128] = Set::new()
+    for s in &starting.bound.slots:
+        if s.object(starting.session.is_some()):
+            _ := objects.insert(s.key)
     if facts.threads:
         options = options | THREADS
     if !facts.lent.is_empty():
@@ -813,7 +871,9 @@ pub fn read_link(asker: *mut dyn Asker, bytes: List[u8]) -> Link?:
         reads.push(reached.named(&of))
         p := replace(&mut parts[k], nothing())
         borrows := linking.borrowing.contains(&p.row)
-        let (inst, gives) = reached.inst(of, p, borrows)
+        starts := p.starts.clone()
+        let (mut inst, gives) = reached.inst(of, p, borrows)
+        starting.begin(&mut inst, &starts, &mut program)?
         insts.push(inst)
         match gives:
             .Some(gives) => adapts[k] = gives
@@ -858,7 +918,7 @@ pub fn read_link(asker: *mut dyn Asker, bytes: List[u8]) -> Link?:
             tables: t,
             body_calls,
             callees,
-            addressed,
+            addressed: replace(&mut starting.addressed, {}),
             objects,
             loan_share,
             loan_unshare,

@@ -7,11 +7,12 @@
 ## Cost: the output's size, each distinct target once.
 use std.mem.replace
 use pkg.hash.xxh3.Hash128
+use pkg.mono.bindings.Slot
 use pkg.mono.env.BodyRef
 use pkg.mono.keys.{Sub, canons}
 use pkg.mono.loans.Linked
 use pkg.mono.program.{BoundaryCodecs, CallTarget, Collected, Target}
-use pkg.mono.stable.{Stable, ZERO, stable}
+use pkg.mono.stable.{Stable, ZERO, hash_order, stable}
 use pkg.mono.trace.Trace
 use pkg.mono.unit_facts.{UnitFacts, unit_facts}
 use pkg.mono.value.promoted_mask
@@ -334,9 +335,57 @@ impl Teller:
         for k in &out.context_keys:
             self.ty_of(*k)
 
+    # The program's bindings (`pkg.mono.bindings`), each by its path's hash:
+    # `slots`, then by init instance those that start with a constant, of one
+    # value here and of several in the blob after them. `runtime` says which are
+    # the runtime's.
+    fn bindings(
+        &mut self,
+        out: &Collected,
+        f: &Linked,
+        slots: &List[Slot],
+        runtime: fn(u32) -> bool,
+    ) -> void:
+        self.out.len(slots.len())
+        for s in slots:
+            self.out.hash(self.paths.hash(s.binding))
+            self.def_of(s.binding)
+            self.ty_of(s.ty)
+            self.out.u32(s.size)
+            self.out.u32(s.align)
+            self.flag(s.written)
+        let mut inits = out.inits.clone()
+        inits.sort_by(fn(a, b): hash_order(a, b))
+        rows := [for key in &inits if out.constants.contains_key(&self.at[key]) => self.at[key]]
+        let mut rest = writer()
+        self.out.len(rows.len())
+        for row in &rows:
+            all := &out.constants[row]
+            # One module's.
+            of_runtime := runtime(all[0].binding)
+            self.out.u32(*row)
+            self.flag(of_runtime)
+            self.out.u32(word(rest.bytes.len()))
+            self.out.len([for c in all if !c.several => ()].len())
+            rest.len([for c in all if c.several => ()].len())
+            for c in all:
+                ty := self.ty(c.ty)
+                key := self.paths.hash(c.binding)
+                if c.several:
+                    rest.hash(key)
+                    rest.u32(ty)
+                    rest.u8(if f.written.contains(&c.binding): 1 else: 0)
+                    rest.len(c.words.len())
+                    rest.words(&c.words)
+                else:
+                    self.out.hash(key)
+                    self.out.u32(ty)
+                    self.out.words(&c.words)
+        self.out.take_blob(rest.bytes)
+
     # What the driver reads: the targets in the order of their rows, the
     # instances, then the whole program's.
-    fn driver(&mut self, out: &Collected, found: &Whole, f: &Linked) -> void:
+    fn driver(&mut self, out: &Collected, found: &Whole, f: &Linked, slots: &List[Slot]) -> void:
         # In the order of their rows, as a map keeps its keys.
         targets := replace(&mut self.targets, {})
         self.out.len(targets.len())
@@ -370,12 +419,13 @@ impl Teller:
             self.out.len(f.lent[k].len())
             for l in &f.lent[k]:
                 self.ty_of(l.ty)
-            self.bindings(&f.addressed[k])
         self.out.take_blob(replace(&mut self.units, writer()).bytes)
         self.flag(out.all_slots)
         self.flag(out.threads)
-        self.out.hash(self.facts.link(found, f, &t.key))
-        self.column(&found.ready)
+        let mut h = stable("emit-program-v1")
+        h.hash(self.facts.link(found, f, &t.key))
+        h.hash(self.facts.bindings(slots, &out.constants, &f.written))
+        self.out.hash(h.finish())
         self.keys(&out.inits)
         self.keys(&out.extra)
         self.out.len(out.vtables.len())
@@ -390,9 +440,6 @@ impl Teller:
                             .None => pass
                     .None => pass
             self.column(&slots)
-        self.out.len(f.written.len())
-        for d in f.written.iter():
-            self.def_of(*d)
         self.out.len(out.supplied.len())
         for ((d, t), b) in &out.supplied:
             self.def_of(d)
@@ -409,12 +456,6 @@ impl Teller:
                     self.def_of(d)
                     self.out.hash(key)
                 .None => pass
-
-    fn bindings(&mut self, all: &List[(u32, u32)]) -> void:
-        self.out.len(all.len())
-        for (d, t) in all:
-            self.def_of(d)
-            self.ty_of(t)
 
     fn column(&mut self, rows: &List[u32]) -> void:
         self.out.len(rows.len())
@@ -437,7 +478,14 @@ impl Teller:
     # The program's file (`pkg.mono.file`), whose rows are of its own tables:
     # those, its distinct targets and its instances, each kind with where every
     # row starts, then the other parts.
-    fn file(&mut self, out: &Collected, found: &Whole, f: &Linked) -> List[u8]:
+    fn file(
+        &mut self,
+        out: &Collected,
+        found: &Whole,
+        f: &Linked,
+        slots: &List[Slot],
+        runtime: fn(u32) -> bool,
+    ) -> List[u8]:
         n := out.table.len()
         let mut kept: List[(u32, u32, u32)] = [for k in f.decisions.kept.iter() => *k]
         kept.sort()
@@ -456,6 +504,8 @@ impl Teller:
         self.vtables(out)
         parts.push(self.part())
         self.host(out)
+        parts.push(self.part())
+        self.bindings(out, f, slots, runtime)
         parts.push(self.part())
         let mut w = writer()
         self.tables.write(self.paths, &mut w)
@@ -477,12 +527,15 @@ fn sub_word(sub: Sub) -> u32:
 
 ## Writes `out`, what its scans `found` and its `loans` after `w`: the
 ## program's file, then with the rows of `tables` what the driver reads of it
-## and what its scans asked for, then the bodies made here. `repr` is
-## `UnitFacts`'s. Whether every type and body it names has a wire form.
+## and what its scans asked for, then the bodies made here. `slots` are its
+## bindings' that need an address, `runtime` says which bindings are the
+## runtime's, and `repr` is `UnitFacts`'s. Whether every type and body it names has a wire form.
 pub fn tell(
     out: &mut Collected,
     found: &Whole,
     loans: &Linked,
+    slots: &List[Slot],
+    runtime: fn(u32) -> bool,
     pool: *mut Pool,
     paths: *mut Paths,
     told: *mut Told,
@@ -492,9 +545,9 @@ pub fn tell(
 ) -> bool:
     facts := unit_facts(pool, paths, replace(&mut out.canons, canons()), repr)
     let mut t = Teller { pool, paths, facts, tables: table_writer() }
-    w.take_blob(t.file(out, found, loans))
+    w.take_blob(t.file(out, found, loans, slots, runtime))
     t.tables = tables
-    t.driver(out, found, loans)
+    t.driver(out, found, loans, slots)
     t.out.len(out.traces.len())
     for (id, trace) in &out.traces:
         t.out.u32(id)

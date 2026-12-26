@@ -68,6 +68,7 @@ const BUG: u8 = 1;
 const TOO_DEEP: u8 = 2;
 const BITCAST_SIZE: u8 = 3;
 const UNWRITTEN: u8 = 5;
+const VALUE_SIZE: u8 = 6;
 
 /// Words that follow their tables, whose rows they hold.
 pub(super) struct Rows<'a> {
@@ -223,12 +224,13 @@ impl Env<'_> {
             return Some(Ok(Ok(program)));
         }
         let message = match status {
-            BUG | TOO_DEEP | UNWRITTEN => r.str().to_owned(),
+            BUG | TOO_DEEP | UNWRITTEN | VALUE_SIZE => r.str().to_owned(),
             _ => String::new(),
         };
         let error = match status {
             BUG => NotImplemented::bug(Stage::Collect, message.clone()),
             TOO_DEEP | UNWRITTEN => NotImplemented::new(Stage::Collect, message.clone()),
+            VALUE_SIZE => hd_mono::too_large(&message),
             BITCAST_SIZE => NotImplemented::limit(
                 Stage::Collect,
                 hd_base::Limit::BitcastSize,

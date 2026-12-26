@@ -68,6 +68,8 @@ pub struct Linker:
     ## path.
     pub labels: Map[DataAddr, string] = {}
     pub storage_names: Map[Hash128, string] = {}
+    ## The place of each binding that this input of a REPL session adds.
+    pub places: Map[Hash128, DataAddr] = {}
     ## Whether each count is a plain call now.
     pub lowered: bool = false
     ## The instructions and table entries that merges renumbered, and the

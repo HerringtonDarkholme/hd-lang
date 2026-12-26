@@ -38,7 +38,6 @@ use hd_diag::{Code, DiagBuf, Severity};
 use hd_iface::iface::IfaceIndex;
 use hd_iface::{Item, ItemData, Items, ModOut, Names, Src, UnitIface};
 use hd_intern::{PathTable, ShardedInterner};
-use hd_mono::layout::LayoutEnv;
 use hd_mono::{Collected, HostItems, ProgramEnv};
 use hd_project::{
     MemorySources, ModuleGraph, ModuleTable, PackageIn, Role, Scope, SourceEntry, SourceSet,
@@ -50,6 +49,7 @@ use hd_types::impls::{ImplTable, MemberStep, OwnerMap, UnitImpls};
 use hd_types::{InternPool, Ty, TyData, TyList};
 pub use hd_wasm::views::{CountAction, CountOperation};
 pub use hd_wasm::{FunctionOrigins, InstructionOrigin, StaticData};
+#[cfg(feature = "fixtures")]
 pub use layouts::{FieldLayout, Niche, Place, TypeLayout};
 
 // The web compiler builds without the analysis hook; `analysis_off.rs`
@@ -68,6 +68,7 @@ mod diag_rows;
 pub mod diagnostics;
 pub mod ide;
 mod joint;
+#[cfg(feature = "fixtures")]
 mod layouts;
 mod opt_answers;
 pub mod opt_stage;
@@ -12896,30 +12897,6 @@ impl Env<'_> {
     }
 }
 
-impl LayoutEnv for Env<'_> {
-    fn vector(&self, def: DefId) -> Option<hd_mono::layout::Vector> {
-        let k = &self.run.known;
-        if def.get().is_none() {
-            None
-        } else if def == k.simd {
-            Some(hd_mono::layout::Vector::Simd)
-        } else if def == k.mask {
-            Some(hd_mono::layout::Vector::Mask)
-        } else {
-            None
-        }
-    }
-    fn option(&self) -> DefId {
-        self.run.known.option
-    }
-    fn newtype_base(&self, def: DefId) -> Option<Ty> {
-        match &self.p.items.get(def.get()?)?.data {
-            ItemData::Newtype(inner, ..) => Some(self.low(*inner)),
-            _ => None,
-        }
-    }
-}
-
 impl Env<'_> {
     fn sig(&self, def: DefId) -> Option<&hd_iface::FnSig> {
         self.p.items.get(def)?.sig()
@@ -13271,6 +13248,13 @@ impl Env<'_> {
 }
 
 impl ProgramEnv for Env<'_> {
+    fn vector(&self, def: DefId) -> bool {
+        let k = &self.run.known;
+        def.get().is_some() && (def == k.simd || def == k.mask)
+    }
+    fn option(&self) -> DefId {
+        self.run.known.option
+    }
     fn source_span(&self, at: hd_tir::ir::SourceAt) -> Option<Span> {
         let module = self.run.item_module(at.item)?;
         if at.node == hd_base::NodeIdx::NONE {
@@ -13561,7 +13545,7 @@ impl Env<'_> {
             _ => None,
         }
     }
-    /// Variant and payload field names in `LayoutEnv::enum_variants` order,
+    /// Variant and payload field names in declaration order,
     /// for generated host interfaces. `None` when names are unavailable.
     fn enum_variant_names(&self, def: DefId) -> Option<Vec<(String, Vec<String>)>> {
         let ItemData::Enum { variants, .. } = &self.p.items.get(def.get()?)?.data else {

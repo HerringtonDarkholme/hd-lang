@@ -120,6 +120,14 @@ impl Env<'_> {
             rows.def(asks.result);
             rows.words.u8(u8::from(asks.open));
             rows.words.u8(u8::from(asks.steps));
+            rows.words.u8(u8::from(asks.tools));
+            rows.words.u8(u8::from(asks.held.is_some()));
+            for of in asks.held.into_iter().flatten() {
+                rows.words.len_of(of);
+                for &key in of {
+                    rows.words.hash(key);
+                }
+            }
             rows.words.blob(asks.program);
             Some(())
         })

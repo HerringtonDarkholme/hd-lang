@@ -1,6 +1,7 @@
 pub use self.{
     admit,
     asked,
+    bindings,
     boundary,
     boundary_cases,
     collect,

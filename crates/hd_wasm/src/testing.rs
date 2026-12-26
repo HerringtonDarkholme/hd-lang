@@ -52,14 +52,6 @@ pub mod emit {
     }
 }
 
-/// [`crate::locate_layout_error`].
-pub fn locate_layout_error(
-    error: hd_base::NotImplemented,
-    span: impl FnOnce() -> Option<hd_base::Span>,
-) -> hd_base::NotImplemented {
-    crate::locate_layout_error(error, span)
-}
-
 /// Locate a positionless instance layout failure with its request and note sites.
 pub fn locate_instance_layout_error(
     error: hd_base::NotImplemented,

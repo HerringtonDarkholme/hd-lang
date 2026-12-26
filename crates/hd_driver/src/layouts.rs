@@ -1,6 +1,5 @@
 //! The layouts of types, which the optimizer's stage says (`Stage.layouts` of
-//! `selfhost/src/program/job.hd`): what a link needs of a static slot, and
-//! what a development view shows of a struct.
+//! `selfhost/src/program/job.hd`), for a development view of a struct.
 //!
 //! Cost: one job for all the types of one ask.
 
@@ -57,16 +56,9 @@ pub struct FieldLayout {
 }
 
 impl Env<'_> {
-    /// The size and alignment of a value of each of `types`; `None` for one
-    /// that is too large for a value.
-    pub(super) fn sizes(&self, types: &[Ty]) -> StageResult<Vec<Option<(u32, u32)>>> {
-        self.layouts(types, false, |r| (r.u32(), r.u32()))
-    }
-
     /// The whole layout of each of `types`.
-    #[cfg(feature = "fixtures")]
     pub(super) fn type_layouts(&self, types: &[Ty]) -> StageResult<Vec<TypeLayout>> {
-        let layouts = self.layouts(types, true, |r| TypeLayout {
+        let layouts = self.layouts(types, |r| TypeLayout {
             cycle_capable: r.u8() != 0,
             name: r.str().to_owned(),
             at: place(r),
@@ -89,7 +81,6 @@ impl Env<'_> {
     fn layouts<T>(
         &self,
         types: &[Ty],
-        whole: bool,
         read: impl Fn(&mut Reader<'_>) -> T,
     ) -> StageResult<Vec<Option<T>>> {
         if types.is_empty() {
@@ -103,7 +94,6 @@ impl Env<'_> {
         let made = self.talk(
             |w| {
                 w.u8(LAYOUTS);
-                w.u8(u8::from(whole));
                 let named = self.rows(w, |rows| {
                     rows.count(types.len());
                     types.iter().try_for_each(|&t| rows.ty(t))
@@ -130,7 +120,6 @@ impl Env<'_> {
     }
 }
 
-#[cfg(feature = "fixtures")]
 fn place(r: &mut Reader<'_>) -> Place {
     Place {
         size: r.u32(),

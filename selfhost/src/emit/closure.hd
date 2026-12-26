@@ -12,7 +12,7 @@ use pkg.emit.code.HEAP
 use pkg.emit.count.count_address
 use pkg.emit.emitter.Em
 use pkg.emit.frame.{give, take}
-use pkg.emit.layout.{INPUT_OWNED, Leaf, Mem, Part}
+use pkg.emit.layout.{HEADER, INPUT_OWNED, Leaf, Mem, Part}
 use pkg.emit.op
 use pkg.emit.op.mem
 use pkg.emit.own
@@ -20,7 +20,6 @@ use pkg.emit.own.{PART_CAPTURES, again, because, count_locals, operation_reason,
 use pkg.emit.place.{Src, store_src}
 use pkg.emit.provider
 use pkg.emit.sym.{Counted, Helper, Reason, RowAdapter, RowEntry, Sym, with_parts}
-use pkg.emit.value.HEADER
 use pkg.tir.body.{S_FRAME_ENV, S_ONCE}
 use pkg.tir.tag
 use pkg.hash.xxh3.Hash128

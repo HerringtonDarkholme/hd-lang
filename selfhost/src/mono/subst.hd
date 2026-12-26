@@ -1,6 +1,5 @@
 ## Substitution of an instance's arguments: a port of `hd_mono::{subst,
-## substitute}` and of `strip_newtype`, `enum_variants` and
-## `product_fields` of `hd_mono::layout`.
+## substitute}`, and the bases, variants and fields of declared types.
 ##
 ## Cost: [`Pool.subst`]'s, one step per distinct parameter-holding part.
 use pkg.mono.declarations.Declarations

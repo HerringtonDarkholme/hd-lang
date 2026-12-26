@@ -41,6 +41,10 @@ use pkg.types.pool.{
     is_integer,
 }
 
+## An object's header, before its payload: its count and its descriptor, 4
+## bytes each.
+pub let HEADER: u32 = 8
+
 ## The scalar value classes.
 pub let VAL_I32: u8 = 0
 pub let VAL_I64: u8 = 1
