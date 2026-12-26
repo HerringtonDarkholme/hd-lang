@@ -4,7 +4,8 @@
 ##
 ## Cost: per package its sources' listing, and per file one read, one parse
 ## and one layout. The files are read, laid out and written `cli.jobs` at a
-## time, and what is printed is in the listing's order.
+## time, and what is printed is in the listing's order. With `--check`, each
+## folder of a file that would change is looked at once, for a link.
 use pkg.command.crew.{Crew, crew}
 use pkg.command.places.here
 use pkg.command.report.{HD_FAILURE, fail}
@@ -73,7 +74,8 @@ pub fn run!(args: List[string]) -> u8 $ Console + FsRead + FsWrite + Launcher + 
     let unformatted = false
     crew := crew!(options.jobs, jobs.len().div_ceil(SHARE))
     check := options.check
-    for formatted in map_join!(jobs, crew.size, fn(job): format_one(job, crew, check)):
+    links := box(Links {})
+    for formatted in map_join!(jobs, crew.size, fn(job): format_one(job, crew, links, check)):
         match formatted:
             .Ok(.Some(path)) =>
                 unformatted = true
@@ -120,6 +122,7 @@ fn jobs!(options: &Options) -> Result[List[Job], string] $ FsRead + Sys:
 fn format_one!(
     job: Job,
     crew: *mut Crew,
+    links: *mut Links,
     check: bool,
 ) -> Result[string?, string] $ FsRead + FsWrite:
     # The whole path is resolved once, linked directories above it included,
@@ -132,7 +135,7 @@ fn format_one!(
         .Changed(laid_out) => laid_out
         .Refused(why) => return .Err(why)
     if check:
-        return .Ok(.Some(if linked!(job.path): "$target" else: shown))
+        return .Ok(.Some(if linked!(links, job.path): "$target" else: shown))
     replace!(target, laid_out).map_err(wrong)?
     .Ok(.None)
 
@@ -175,17 +178,33 @@ fn wrong(e: FsError) -> string:
 fn reported(why: string) -> string:
     lines(&[error(why)], false)
 
+## Which paths are links, or are below one, as far as was asked.
+struct Links:
+    known: Map[string, bool] = {}
+
 ## Whether `path` or a directory above it, as it is written, is a link.
-fn linked!(path: Path) -> bool $ FsRead:
+##
+## Cost: one look at each part that no call before looked at.
+fn linked!(links: *mut Links, path: Path) -> bool $ FsRead:
+    let mut below: List[string] = []
+    let found = false
     for part in path.ancestors():
-        if (
-            lstat!(part)
-                .is_ok_and(fn(e):
-                    e.is_some_and(fn(e): e.kind == .Symlink)
-                )
+        name := "$part"
+        match links.known.get(&name).copied():
+            .Some(known) =>
+                found = known
+                break
+            .None => ()
+        below.push(name)
+        entry := lstat!(part)
+        if entry.is_ok_and(fn(e):
+            e.is_some_and(fn(e): e.kind == .Symlink)
         ):
-            return true
-    false
+            found = true
+            break
+    for name in below:
+        links.known[name] = found
+    found
 
 ## Replaces the file at `target` whole, through a file beside it. That may
 ## have any name, so one that is there is never written over.
@@ -226,6 +245,7 @@ fn syntax_errors(text: string, shown: string, found: &List[Diagnostic]) -> List[
 
 tests:
     use pkg.command.machine.FakeLauncher
+    use pkg.deps.testing.Counted
     use std.console.MemoryConsole
     use std.fs.{MemoryFs, create_dir_all, list_dir, symlink, write_text}
     use std.host.ScriptedSys
@@ -338,6 +358,33 @@ tests:
             assert_equal(stat!(Path("/shared/lib.hd")).unwrap().unwrap().mode, .Some(0o755))
             assert_equal(list_dir!(Path("/shared")).unwrap().len(), 1)
         assert_equal(text!(disk, "/shared/lib.hd"), tidy())
+
+    it("a folder is looked at once, however many files are below it"):
+        for depth in [8usize, 32]:
+            let mut files = [("/work/hd.toml", "[package]\nname = \"a\"\n")]
+            let folder = "/work/src"
+            for _ in 0..depth:
+                files.push(("$folder/mod.hd", loose()))
+                folder = "$folder/d"
+            asked := Counted { files: disk!(files.clone()) }
+            links := box(Links {})
+            $.with(FsRead=asked):
+                for (path, _) in &files:
+                    assert(!linked!(links, Path(path)))
+            looks := asked.asked.iter().filter(fn(a): a.starts_with("lstat ")).count()
+            # The files, their folders, `/work` and `/`.
+            assert_equal(looks, files.len() + depth + 2)
+
+    it("what is below a linked folder is behind a link, and what is beside it is not"):
+        disk := disk!([("/shared/a/x.hd", loose()), ("/work/b/x.hd", loose())])
+        $.with(FsWrite=disk):
+            symlink!(Path("../shared"), Path("/work/s")).unwrap()
+        links := box(Links {})
+        $.with(FsRead=disk):
+            for _ in 0..2:
+                assert(linked!(links, Path("/work/s/a/x.hd")))
+                assert(!linked!(links, Path("/work/b/x.hd")))
+                assert(linked!(links, Path("/work/s/a")))
 
     it("a file with the staging file's name is kept"):
         disk := disk!([("/work/a.hd", loose()), ("/work/a.hd.fmt-tmp", "keep")])

@@ -1,0 +1,6 @@
+fn ready!() -> i32: 42
+
+pub fn main!() -> void:
+    _ := ready!()
+
+pub fn cleanup_ran() -> bool: true

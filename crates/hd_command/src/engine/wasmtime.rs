@@ -268,9 +268,6 @@ pub(crate) fn run(
 pub(crate) fn native_key(epochs: bool) -> Result<hd_base::Hash128, String> {
     hd_run_wasmtime::precompile_key(epochs)
 }
-pub(crate) fn precompile(wasm: &[u8]) -> Result<Vec<u8>, String> {
-    hd_run_wasmtime::precompile(wasm, crate::default_jobs(), false)
-}
 /// The image of a stage, which [`stage_runner`] loads; its code counts what it
 /// runs when `metered`.
 pub(crate) fn precompile_stage(wasm: &[u8], metered: bool) -> Result<Vec<u8>, String> {

@@ -1,0 +1,281 @@
+## What a fixture's comment directives say (`spec/conformance/README.md`
+## "Comment Directives").
+use std.convert.TryFrom
+use std.text.StringBuilder
+
+## The targets that a `# fixture-target:` header may name.
+pub let TARGETS: List[string] = ["wasm32", "wasm64"]
+
+## The scenario that runs the entry with its hook instead of replacing the
+## steps of the execution (README "Runtime Scenarios").
+pub let PENDING_FIRST_POLL: string = "pending-first-poll"
+
+## A fixture's directives, and the two kinds of tests that its text may have.
+pub struct Headers:
+    # The first value of each `# NAME: VALUE` line.
+    values: Map[string, string] = {}
+    ## Whether it has a `tests:` block.
+    pub block: bool = false
+    ## Whether it has a documentation comment, which may hold a doc test.
+    pub docs: bool = false
+    # The texts of its `# expect-stdout:` lines.
+    output: List[string] = []
+
+impl Headers:
+    ## Cost: O(the text), one look at each line.
+    pub fn read(text: string) -> Headers:
+        let mut found = Headers {}
+        for line in text.lines():
+            if line.starts_with("tests:"):
+                found.block = true
+            else if line.starts_with("## "):
+                found.docs = true
+            else if line == "# expect-stdout:":
+                found.output.push("")
+            else if (comment := line.strip_prefix("# ")).is_some():
+                match comment.unwrap_or("").split_once(": "):
+                    .Some((name, value)) =>
+                        if name == "expect-stdout":
+                            found.output.push(value)
+                        else if !found.values.contains_key(&name):
+                            found.values[name] = value
+                    .None => pass
+        found
+
+    fn get(&self, name: string) -> string?:
+        self.values.get(&name).copied()
+
+    pub fn profile(&self) -> string?:
+        self.get("fixture-runtime-profile")
+
+    pub fn scenario(&self) -> string?:
+        self.get("fixture-runtime-scenario")
+
+    ## The function that a scenario holds pending.
+    pub fn pending(&self) -> string?:
+        self.get("fixture-runtime-pending-function")
+
+    pub fn role(&self) -> string?:
+        self.get("fixture-package-role")
+
+    pub fn layout(&self) -> string?:
+        self.get("fixture-test-layout")
+
+    pub fn tree(&self) -> string?:
+        self.get("fixture-package-tree")
+
+    pub fn pending_first_poll(&self) -> bool:
+        self.scenario() == .Some(PENDING_FIRST_POLL)
+
+    ## Whether the text has test cases of its own: a `tests:` block or
+    ## documentation.
+    pub fn tested(&self) -> bool:
+        self.block || self.docs
+
+    # Whether it names neither a scenario nor a function to hold pending.
+    fn unscripted(&self) -> bool:
+        self.scenario().is_none() && self.pending().is_none()
+
+    ## Whether something other than an ordinary run of the entry runs it. A
+    ## package tree's file may also be test code, which its path says.
+    pub fn harness(&self) -> bool:
+        (
+            self.tested()
+            || self.profile().is_some()
+            || (self.scenario().is_some() && !self.pending_first_poll())
+            || self.pending().is_some()
+            || self.layout().is_some()
+        )
+
+    ## Whether its runtime profile is its only harness, so its entry runs
+    ## under that.
+    pub fn profile_entry(&self) -> bool:
+        self.profile().is_some() && !self.tested() && self.unscripted() && self.layout().is_none()
+
+    ## Whether its only harness is the `tests:` block of a single file, or the
+    ## top-level registrations of one test module or integration test. Only an
+    ## integration test's cases get a runtime profile's providers
+    ## (`module.testing.kind-decides`).
+    pub fn plain_tests(&self) -> bool:
+        (
+            (self.block || self.layout().is_some())
+            && (self.layout() == .Some("integration") || self.profile().is_none())
+            && !self.docs
+            && self.unscripted()
+            && self.tree().is_none()
+        )
+
+    ## Whether only the tests of its own file run it, for a file of a package
+    ## tree. `test_code` says that the file is a test module or an integration
+    ## test.
+    pub fn tree_tests(&self, test_code: bool) -> bool:
+        (self.tested() || test_code) && self.profile().is_none() && self.unscripted()
+
+    ## The standard output that it expects (README "Standard Output"), none
+    ## when it does not say, or why a line of that is not one.
+    pub fn stdout(&self) -> Result[string, string]?:
+        if self.get("expect-empty-stdout") == .Some("true"):
+            return .Some(.Ok(""))
+        if self.output.is_empty():
+            return .None
+        out := StringBuilder::new()
+        for line in &self.output:
+            match unescaped(*line):
+                .Ok(text) => out.push(text)
+                .Err(why) => return .Some(.Err(why))
+            out.push("\n")
+        .Some(.Ok(out.build()))
+
+## Whether the case of the fixture `text` runs on `target`: one without a
+## `# fixture-target:` header runs on each. A target that the specification
+## does not define is an error, never a skip.
+pub fn runs_on(text: string, target: string) -> Result[bool, string]:
+    # Few fixtures name one, and each run of the suite asks all of them.
+    if !text.contains("# fixture-target: "):
+        return .Ok(true)
+    match Headers::read(text).get("fixture-target"):
+        .None => .Ok(true)
+        .Some(named) if TARGETS.contains(&named) => .Ok(named == target)
+        .Some(named) => .Err("unknown fixture target `$named`")
+
+# `TEXT` as it stands, except `\\` (a backslash), `\t` (U+0009) and `\u{H}`
+# (the scalar value of 1 to 6 hexadecimal digits).
+fn unescaped(text: string) -> Result[string, string]:
+    out := StringBuilder::new()
+    let rest = text
+    while (at := rest.find("\\")).is_some():
+        start := at.unwrap_or(0)
+        out.push(rest.slice(0, start))
+        rest = rest.slice(start + 1, rest.len())
+        if rest.starts_with("\\"):
+            out.push("\\")
+            rest = rest.slice(1, rest.len())
+        else if rest.starts_with("t"):
+            out.push("\t")
+            rest = rest.slice(1, rest.len())
+        else if rest.starts_with("u"):
+            digits := rest.strip_prefix("u{").and_then(fn(r): r.split_once("}")).map(fn(r): r._0)
+            hex := digits.unwrap_or("")
+            if hex.is_empty() || hex.len() > 6 || !hex.chars().all(fn(c): c.to_digit(16).is_some()):
+                return .Err("bad \\u escape in `$text`")
+            value := hex.chars().fold(0u32, fn(n, c): n * 16 + c.to_digit(16).unwrap_or(0))
+            match char::try_from(value):
+                .Ok(c) => out.push_char(c)
+                .Err(_) => return .Err("bad \\u scalar in `$text`")
+            rest = rest.slice(hex.len() + 3, rest.len())
+        else:
+            return .Err("bad escape in `$text`")
+    out.push(rest)
+    .Ok(out.build())
+
+## The 1-based line of the first line marker `# KIND: CODE` and its code.
+pub fn marker(text: string, kind: string) -> (usize, string)?:
+    prefix := "# $kind: "
+    if !text.contains(prefix):
+        return .None
+    let number: usize = 0
+    for line in text.lines():
+        number += 1
+        match line.rsplit_once(prefix):
+            .Some((_, code)) if is_code(code.trim_end()) => return .Some((number, code.trim_end()))
+            _ => pass
+    .None
+
+fn is_code(text: string) -> bool:
+    (
+        !text.is_empty()
+        && text.bytes().all(fn(b): (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 45)
+    )
+
+## The 1-based line of byte `at`.
+pub fn line_of(text: string, at: usize) -> usize:
+    1 + text.bytes().take(at).filter(fn(b): b == 10).count()
+
+## The host traits of the runtime profile `name`, as a build receives them:
+## the fixture's own ones that it names, in module `module`, and the prelude's
+## `Console`. None for `console`, the profile of a fixture that names none, and
+## for a name that no profile has.
+pub fn profile_traits(name: string, module: string) -> List[string]?:
+    let own: List[string] = match name:
+        "serde-vault" => ["Vault"]
+        "disposed-file" => ["Files", "FileHandle"]
+        "pending-gate" => ["Gate"]
+        "misbehaving-host" => ["Gauge"]
+        "raw-character-host" => ["CharSource"]
+        "special-float-host" => ["Sensor"]
+        "tick" => return .Some(["std.console.Console", "$module.Tick"])
+        "pending-tick" => return .Some(["std.console.Console", "$module.Tick"])
+        _ => return .None
+    .Some([for name in own => "$module.$name"])
+
+tests:
+    use std.testing.it_each
+
+    it("the first value of a directive counts, and only at a line's start"):
+        found := Headers::read(
+            "# fixture-runtime-profile: tick\n  # fixture-test-layout: x\n# fixture-runtime-profile: b\n",
+        )
+        assert_equal(found.profile(), .Some("tick"))
+        assert_equal(found.layout(), .None)
+        assert(found.profile_entry() && found.harness() && !found.plain_tests())
+
+    it_each("which harness runs a fixture", [
+        ("pub fn main() -> void: pass\n", ""),
+        ("tests:\n    pass\n", "harness plain tree"),
+        ("## A doc.\npub fn f() -> void: pass\n", "harness tree"),
+        ("# fixture-test-layout: test-module\n", "harness plain"),
+        ("# fixture-test-layout: integration\n# fixture-runtime-profile: tick\n", "harness plain"),
+        ("# fixture-runtime-profile: tick\ntests:\n", "harness"),
+        ("# fixture-runtime-profile: tick\n", "harness profile"),
+        ("# fixture-package-tree: a/src/b.hd\ntests:\n", "harness tree"),
+        ("# fixture-runtime-scenario: pending-first-poll\n", ""),
+        ("# fixture-runtime-scenario: reentrant-poll\n", "harness"),
+        ("# fixture-runtime-pending-function: f\ntests:\n", "harness"),
+    ], body=fn!(row: (string, string)):
+        found := Headers::read(row._0)
+        said := [
+            (found.harness(), "harness"),
+            (found.plain_tests(), "plain"),
+            (found.tree_tests(false), "tree"),
+            (found.profile_entry(), "profile"),
+        ]
+        assert_equal([for (holds, name) in said if holds => name].join(" "), row._1)
+    )
+
+    it("a tree's file that is test code needs no `tests:` block"):
+        assert(Headers::read("it(\"a\"): pass\n").tree_tests(true))
+
+    it("a fixture runs on the target that it names, or on each"):
+        plain := "pub fn main() -> void: pass\n"
+        marked := "# fixture-target: wasm32\n$plain"
+        assert_equal(runs_on(plain, "wasm64"), .Ok(true))
+        assert_equal(runs_on(marked, "wasm32"), .Ok(true))
+        assert_equal(runs_on(marked, "wasm64"), .Ok(false))
+        for target in &TARGETS:
+            assert_equal(
+                runs_on("# fixture-target: wasm16\n", *target),
+                .Err("unknown fixture target `wasm16`"),
+            )
+
+    it("expected output joins its lines, unescaped"):
+        assert(Headers::read("").stdout().is_none())
+        assert_equal(Headers::read("# expect-empty-stdout: true\n").stdout(), .Some(.Ok("")))
+        assert_equal(
+            Headers::read("# expect-stdout: a\\\\b\\tc\\u{e9}\n# expect-stdout:\n").stdout(),
+            .Some(.Ok("a\\b\tcé\n\n")),
+        )
+        for bad in ["\\n", "\\", "\\u", "\\u{}", "\\u{1234567}", "\\u{g}", "\\u{d800}"]:
+            read := Headers::read("# expect-stdout: $bad\n").stdout()
+            assert(read.is_some_and(fn(r): r.is_err()), reason=bad)
+
+    it("a marker is the last of its line, and has a code"):
+        text := "a # panic: x\nb # diagnostic: X\nc # diagnostic: a # diagnostic: b-1 \t\n"
+        assert_equal(marker(text, "diagnostic"), .Some((3, "b-1")))
+        assert_equal(marker(text, "error"), .None)
+        assert_equal(line_of(text, 13), 2)
+        assert_equal(line_of(text, 1000), 4)
+
+    it("a profile's traits are the fixture's own"):
+        assert_equal(profile_traits("disposed-file", "a.b"), .Some(["a.b.Files", "a.b.FileHandle"]))
+        assert_equal(profile_traits("tick", "m"), .Some(["std.console.Console", "m.Tick"]))
+        assert_equal(profile_traits("console", "m"), .None)

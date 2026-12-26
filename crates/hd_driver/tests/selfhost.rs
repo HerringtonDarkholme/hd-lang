@@ -923,10 +923,9 @@ fn stage0_build(root: &Path, stage0: &Stage0, stage: &Stage, args: &[String]) ->
     Stage0Build { wasm_size, times }
 }
 
-/// The rendering of `view` for a whole file in this process, from what the
-/// embedded syntax stage gave: the stage views of
-/// `hd_testkit::stages::whole_view`, and `skim`, the bytes of the file's skim,
-/// as `selfhost/src/syntax/view.hd` renders it.
+/// The rendering of `view` for a whole file, by `selfhost/src/syntax/view.hd`
+/// as the last release built it (`hd_testkit::stages::whole_view`), but for
+/// `skim`: the bytes of the skim that the embedded syntax stage gave.
 fn rust_view(view: &str, text: &str) -> Option<String> {
     if view != "skim" {
         return hd_testkit::stages::whole_view(view, text);

@@ -11,12 +11,13 @@ use hd_base::{Hash128, HashMap, HashSet, NotImplemented, Stage, StageResult};
 use super::super::opt_stage::{Made, WALK};
 use super::super::{Env, ProgramTables, Run, lock};
 use super::walk::{Facts, Form};
-use super::{Component, Inlined, Node, Owned, OwnedProbe, Reads, Store, Stored, deep};
+use super::{Component, Inlined, Node, Owned, OwnedProbe, Reads, Stored, deep};
 
 /// What a round finds of a body, as `pkg.program.walk` reads it.
 const ELSEWHERE: u8 = 0;
 const STORED: u8 = 1;
 const MADE: u8 = 2;
+const OWNED: u8 = 3;
 
 /// The fewest bodies a walk probes on the task's threads. A probe is a
 /// store read and a body decode, about 10 µs; a map's round trip through
@@ -61,7 +62,9 @@ enum Reached {
     Stored(Box<Stored>),
     /// Its form is `None` where it could not be made: the passes' refusal is
     /// reported where its body is asked for.
-    Made(Option<(Form, Hash128, Option<Store>)>, Facts),
+    Made(Option<(Form, Hash128)>, Facts),
+    /// Made and owned, in a dev build, and what its inlined body calls.
+    Owned(Owned, Vec<Node>),
 }
 
 impl Env<'_> {
@@ -113,7 +116,6 @@ impl Env<'_> {
             }
             "w_own" => {
                 for n in walking.named(r)? {
-                    self.run.register(n);
                     let all = self.run.summaries.as_ref()?;
                     all.recorded.set_memory(n, r.blob().into());
                 }
@@ -137,12 +139,13 @@ impl Env<'_> {
     fn reach_round(&self, nodes: &[Node], walking: &mut Walking, w: &mut Writer) {
         let (run, p) = (self.run, self.p);
         let whole = run.summaries.is_some();
+        run.name_all(p, nodes);
         let found = if let &[n] = nodes {
             vec![run.reach(self, n, true)]
         } else {
             hd_sched::par_map(nodes, |&n| run.with_env(p, |env| run.reach(env, n, false)))
         };
-        let made = found.iter().filter(|f| matches!(f, Reached::Made(..)));
+        let made = found.iter().filter(|f| matches!(f, Reached::Owned(..)));
         if !whole && nodes.len() > 1 {
             lock(&run.counters).batched_inlines += made.count();
         }
@@ -165,14 +168,17 @@ impl Env<'_> {
                     w.u8(MADE);
                     walking.put(&facts.callees, w);
                     walking.made.extend(form.map(|form| (n, form)));
-                    if !whole {
-                        seen.extend(facts.callees);
-                        continue;
-                    }
                     // Its order among them.
-                    w.hash(run.stable_id(n));
+                    w.hash(self.name(n).id);
                     walking.put(&facts.calls, w);
                     w.blob(&facts.equation);
+                }
+                Reached::Owned(Owned { node, made, named }, callees) => {
+                    w.u8(OWNED);
+                    walking.put(&callees, w);
+                    seen.extend(callees);
+                    // What the passes refused is owned again by its readers.
+                    run.keep_owned(p, node, made.ok(), named);
                 }
             }
         }
@@ -197,7 +203,7 @@ impl Env<'_> {
             let Some((members, recursive, bodies)) = lock(c).take() else {
                 return;
             };
-            for Owned { node, made, named } in env.own_component(&members, recursive, bodies) {
+            for Owned { node, made, named } in env.own_whole(&members, recursive, bodies) {
                 // What the passes refused is owned again by its readers.
                 run.keep_owned(p, node, made.ok(), named);
             }
@@ -226,7 +232,7 @@ impl Run<'_> {
             // The inliner reads no summary the walk records
             // (`Env::effects_digest`), so a body is made when it is found.
             return match env.inline_recorded(n) {
-                Ok(Some((form, hash, facts))) => Reached::Made(Some((form, hash, None)), facts),
+                Ok(Some((form, hash, facts))) => Reached::Made(Some((form, hash)), facts),
                 // Nothing is known of a body that could not be made.
                 Ok(None) | Err(_) => Reached::Made(None, Facts::default()),
             };
@@ -247,15 +253,14 @@ impl Run<'_> {
         if let Some(stored) = stored {
             return Reached::Stored(Box::new(stored));
         }
-        // Its error is reported by the task that emits it.
-        let Ok(Some(made)) = env.inlined_instance(n) else {
+        if env.collection_writes(n.0) {
             return Reached::Elsewhere;
-        };
-        let facts = Facts {
-            callees: made.facts.callees.clone(),
-            ..Facts::default()
-        };
-        Reached::Made(Some(made.kept_at(key)), facts)
+        }
+        // Its error is reported by the task that emits it.
+        match env.own_alone(n, key) {
+            Ok(Some((owned, callees))) => Reached::Owned(owned, callees),
+            Ok(None) | Err(_) => Reached::Elsewhere,
+        }
     }
 
     /// Probes the store for each of `nodes` that no walk has probed or
@@ -277,6 +282,7 @@ impl Run<'_> {
         if fresh.len() < PROBE_BATCH {
             return Vec::new();
         }
+        self.name_all(p, &fresh);
         let found = hd_sched::par_map(&fresh, |&n| {
             self.with_env(p, |env| self.probe_owned(env, n))
         });

@@ -5,16 +5,7 @@ use std.path.Path
 use std.process.{Command, Process}
 use std.text.r
 
-CORE := [
-    "hd_syntax",
-    "hd_iface",
-    "hd_types",
-    "hd_tir",
-    "hd_mono",
-    "hd_opt",
-    "hd_wasm",
-    "hd_driver",
-]
+CORE := ["hd_syntax", "hd_iface", "hd_types", "hd_tir", "hd_mono", "hd_opt", "hd_wasm", "hd_driver"]
 
 @derive(Debug, Eq)
 pub struct Report:

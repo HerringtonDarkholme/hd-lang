@@ -144,6 +144,8 @@ const CASES: [(&str, &str); 13] = [
 fn run_samples_on_v8_cold_then_warm() {
     let dir = cache("hd-cache-samples");
     let _ = std::fs::remove_dir_all(&dir);
+    // Other tests' commands replace the packs of the store they share.
+    crate::own_objects(&dir);
     for round in ["cold", "warm"] {
         for (target, expected) in CASES {
             assert_eq!(

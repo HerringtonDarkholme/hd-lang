@@ -367,9 +367,10 @@ impl Run:
     # Cost: one claim file for each.
     fn claim_lone!(*mut self) -> void $ Disk:
         self.open_waits!()
-        while true:
-            let .Some(key) = self.lone.keys().next().copied() else:
-                break
+        # A list of them: the first key left in a map is found past every key
+        # that went.
+        lone := self.lone.keys().copied().collect::[List[Key]]()
+        for key in lone:
             claim := self.free_claim!(key)
             done := self.lone.remove(&key)
             match (claim, done):

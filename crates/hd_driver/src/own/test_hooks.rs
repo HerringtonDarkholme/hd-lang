@@ -130,6 +130,16 @@ pub fn take_call_effects() -> Vec<CallEffect> {
     })
 }
 
+/// [`observe_call_effects`] of node `n`, whose inlined body no job of a dev
+/// build gives.
+pub(crate) fn observe_instance(env: &super::Env<'_>, n: super::Node) -> hd_base::StageResult<()> {
+    if !env.run.armed.call_effects.load(Ordering::Relaxed) {
+        return Ok(());
+    }
+    let inlined = env.fold_and_inline(n)?;
+    inlined.map_or(Ok(()), |made| observe_call_effects(env, &made.body))
+}
+
 pub(crate) fn observe_call_effects(env: &super::Env<'_>, body: &Body) -> hd_base::StageResult<()> {
     let armed = &env.run.armed;
     if !armed.call_effects.load(Ordering::Relaxed) {

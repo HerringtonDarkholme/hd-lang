@@ -397,8 +397,9 @@ fn a_program_checks_through_the_front_stage_which_parses_each_file_once() {
 }
 
 /// The work of an import cycle grows with its modules, not with their
-/// square. The unit is built once, for the checks of all its modules. An edit
-/// that leaves its interface builds no unit: the module edited is lowered alone.
+/// square. The unit is built once, for the checks of all its modules, and each
+/// module, which has one function, is checked once. An edit that leaves its
+/// interface builds no unit: only the module edited is checked.
 #[test]
 fn a_cycle_of_modules_is_built_once_and_costs_its_modules() {
     // The bytes that the check after an edit of one module's interface copies.
@@ -423,19 +424,21 @@ fn a_cycle_of_modules_is_built_once_and_costs_its_modules() {
             assert!(out.status.success(), "{out:?}");
             let report = std::fs::read_to_string(&work).unwrap();
             let of = |name| counter(&report, name);
-            (of("stage_ifaces"), of("stage_copied_bytes"))
+            let built = ["stage_ifaces", "stage_bodies"].map(of);
+            (built, of("stage_copied_bytes"))
         };
         check();
         let interface = ("(n: i32)", "(n: i32, more: i32 = 0)");
         module(0, interface);
         let (built, bytes) = check();
-        assert_eq!(built, 1);
+        // The parameter's default is a body of its own.
+        assert_eq!(built, [1, modules as u64 + 1]);
         module(0, ("== 0: 0", "== 0: 1"));
         // Back to the first interface, so the unit is built again, and
         // then only its body differs.
         check();
         module(0, ("== 0: 0", "== 0: 2"));
-        assert_eq!(check().0, 0);
+        assert_eq!(check().0, [0, 1]);
         bytes
     };
     let (few, many) = (edited(8), edited(40));

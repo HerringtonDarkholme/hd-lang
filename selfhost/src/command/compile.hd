@@ -7,12 +7,31 @@
 ## | kind | holds | answer |
 ## | --- | --- | --- |
 ## | `check` | a [`Check`] | the modules checked, and the reports |
-## | `files` | the command's name | the files that its `--fix` may change |
-## | `fixed` | the levels of a [`Check`], and texts by listed path | the reports with those texts |
+## | `levels` | the levels of a [`Check`] | nothing |
+## | `programs`, `single` | what is loaded | the number that each program gets |
+## | `module` | a program, an entry file and a [`How`] | the reports, and a [`Module`] |
+## | `package` | a program | the reports of its check |
+## | `write`, `native` | a module and a path | nothing |
+## | `prebuilt` | a path | a [`Module`], or what is wrong with the file |
+## | `libraries` | a program and a module | its C [`Library`] files, and its grants |
+## | `digest` | a path | the hash of the file |
+## | `exec` | a [`Start`] | why the program does not start, if so |
+## | `runs` | where durable runs are kept | each [`Kept`] run |
+## | `cancel`, `providers`, `resume` | that and a run's id | why not, if so |
+##
+## The compiler keeps each program and each module until the command ends, and
+## a module is written or run from there.
+##
+## [`pkg.command.test_jobs`] has those of `hd test`.
 ##
 ## Cost: a job's bytes and its answer's, once each way.
+use pkg.command.engine.Engine
+use pkg.deps.select.Edited
 use pkg.diag.record.{Report, read_reports}
 use pkg.host.Launcher
+use pkg.host_abi.c.{Table, decode as decode_tables}
+use pkg.host_abi.schema.{Contract, decode as decode_contract}
+use pkg.project.manifest.Grant
 use pkg.types.wire.{Reader, Writer, reader, writer}
 
 ## The level that a flag of `hd lint` gives a lint, or a group of them.
@@ -23,30 +42,37 @@ pub enum Level:
 
 ## What `hd check` checks, or with `levels` `hd lint`.
 pub struct Check:
-    pub file: string? = .None
-    pub packages: List[string] = []
+    pub targets: List[Target]
     pub test_code: bool = false
     pub all: bool = false
-    pub target: string? = .None
-    pub jobs: usize? = .None
     pub levels: List[(string, Level)]? = .None
+    ## What files hold in place of what is on disk, by the path that the
+    ## compiler lists them by.
+    pub texts: List[(string, string)] = []
 
-## A file that a fix may change: the name its reports have, the path that the
-## compiler lists it by, and where it is.
-pub struct Fixable:
-    pub shown: string
-    pub listed: string
-    pub path: string
+pub struct Target:
+    ## The number of its program.
+    pub number: u64
+    ## The one file of the package that is checked, as the compiler lists it.
+    pub only: string? = .None
+    ## The member that it is of a workspace, as reports show its directory.
+    pub member: string? = .None
 
-fn job(kind: string) -> Writer:
+## A job of `kind`, for its fields.
+pub fn job(kind: string) -> Writer:
     let mut w = writer()
     w.str(kind)
     w
 
-fn put_text(w: &mut Writer, text: string?) -> void:
+pub fn put_text(w: &mut Writer, text: string?) -> void:
     w.u8(if text.is_some(): 1 else: 0)
     for text in text:
         w.str(text)
+
+## The `--target` and `--jobs` of a command line.
+pub fn put_settings(w: &mut Writer, target: string?, jobs: usize?) -> void:
+    put_text(w, target)
+    w.u64(u64(jobs.unwrap_or(0)))
 
 fn put_levels(w: &mut Writer, levels: List[(string, Level)]?) -> void:
     w.u8(if levels.is_some(): 1 else: 0)
@@ -62,52 +88,520 @@ fn put_levels(w: &mut Writer, levels: List[(string, Level)]?) -> void:
             )
 
 ## The answer to `w`, as `read` reads it.
-fn asked![T](w: Writer, read: fn(&mut Reader) -> T) -> Result[T, string] $ Launcher:
+pub fn asked![T](w: Writer, read: fn(&mut Reader) -> T) -> Result[T, string] $ Launcher:
     let mut r = reader($.use(Launcher).compile!(w.bytes)?)
     answer := read(&mut r)
     if r.ok() && r.at_end():
         return .Ok(answer)
     .Err("the compiler gave a malformed answer")
 
+## Whether `levels` name lints. Those that a package gives are read with it.
+pub fn named!(levels: List[(string, Level)]) -> Result[void, string] $ Launcher:
+    let mut w = job("levels")
+    put_levels(&mut w, .Some(levels))
+    asked!(w, fn(r): ())
+
 ## The reports of a check, and how many modules had their bodies checked.
 pub fn check!(check: &Check) -> Result[(u64, List[Report]), string] $ Launcher:
     let mut w = job("check")
-    put_text(&mut w, check.file)
-    w.len(check.packages.len())
-    for name in &check.packages:
-        w.str(*name)
+    w.len(check.targets.len())
+    for target in &check.targets:
+        w.u64(target.number)
+        put_text(&mut w, target.only)
+        put_text(&mut w, target.member)
     w.u8(if check.test_code: 1 else: 0)
     w.u8(if check.all: 1 else: 0)
-    put_text(&mut w, check.target)
-    w.u64(u64(check.jobs.unwrap_or(0)))
     put_levels(&mut w, check.levels.clone())
+    w.len(check.texts.len())
+    for (listed, text) in &check.texts:
+        w.str(listed)
+        w.str(text)
     asked!(w, fn(r):
         checked := r.u64()
         (checked, read_reports(r))
     )
 
-## The files of the package here that `hd COMMAND --fix` may change, by the
-## name that reports give them, and its `hd.toml`.
-pub fn files!(command: string) -> Result[List[Fixable], string] $ Launcher:
-    let mut w = job("files")
-    w.str(command)
-    asked!(w, fn(r): [for _ in 0..r.count() => fixable(r)])
+## What the command line says of every build of a command.
+@derive(Eq, Debug)
+pub struct Builds:
+    pub target: string? = .None
+    pub jobs: usize? = .None
 
-fn fixable(r: &mut Reader) -> Fixable:
-    shown := r.str()
-    listed := r.str()
-    Fixable { shown, listed, path: r.str() }
+fn put_builds(w: &mut Writer, builds: &Builds) -> void:
+    put_settings(w, builds.target, builds.jobs)
 
-## The reports of the package here when the files listed in `texts` hold what
-## it says, with its tests and tasks.
-pub fn fixed!(
-    levels: List[(string, Level)]?,
-    texts: &List[(string, string)],
-) -> Result[List[Report], string] $ Launcher:
-    let mut w = job("fixed")
-    put_levels(&mut w, levels)
-    w.len(texts.len())
-    for (listed, text) in texts:
-        w.str(listed)
-        w.str(text)
-    asked!(w, read_reports)
+## Has the compiler take the packages in `directories`, which the
+## `pkg.deps.program.Loaded` with the JSON text `loaded` holds, listed from
+## `now` on, in Unix milliseconds: a file that changed later is read again.
+## `edited` was read in place of the manifest it is of. The compiler
+## first fetches the C libraries that they need and lack. Gives each program's
+## number, or why it has none.
+pub fn programs!(
+    builds: &Builds,
+    now: i64,
+    directories: &List[string],
+    edited: Edited?,
+    loaded: string,
+) -> Result[List[Result[u64, string]], string] $ Launcher:
+    let mut w = job("programs")
+    put_builds(&mut w, builds)
+    w.u64(if now > 0: u64(now) else: 0)
+    w.len(directories.len())
+    for directory in directories:
+        w.str(*directory)
+    w.u8(if edited.is_some(): 1 else: 0)
+    for edited in edited:
+        w.str(edited.directory)
+        w.str(edited.text)
+    w.str(loaded)
+    asked!(w, fn(r): [for _ in 0..r.count() => numbered(r)])
+
+fn numbered(r: &mut Reader) -> Result[u64, string]:
+    if r.u8() == 0: .Ok(r.u64()) else: .Err(r.str())
+
+## Has the compiler take the file at `path` as a program of its own, or with
+## `text` what standard input holds. `found` is the JSON text of its
+## `pkg.deps.place.FileIn`. Gives its number.
+pub fn single!(
+    builds: &Builds,
+    path: string,
+    text: string?,
+    found: string,
+) -> Result[u64, string] $ Launcher:
+    let mut w = job("single")
+    put_builds(&mut w, builds)
+    w.str(path)
+    put_text(&mut w, text)
+    w.str(found)
+    asked!(w, fn(r): r.u64())
+
+## The Wasm features that a module may use.
+@derive(Eq, Debug)
+pub enum Features:
+    ## Those of the engine it is for.
+    Own
+    ## Those that every engine has.
+    Portable
+    ## Those of the engine that its host traits choose
+    ## (`cli.host.package.native-cli-choice`).
+    Chosen
+
+## How a program is compiled.
+pub struct How:
+    pub release: bool = false
+    pub engine: Engine
+    pub features: Features
+    ## Whether the C tables of its package's host traits are wanted.
+    pub c_tables: bool = false
+    pub image: Image? = .None
+
+## A native image that is wanted of a module.
+pub struct Image:
+    ## Whether its code looks at the time, for `--time-limit` and `--profile`.
+    pub epochs: bool = false
+    ## Where the last one may be. It is taken when it is of the same inputs.
+    pub there: string? = .None
+
+## A module that the compiler keeps, and what it says of itself.
+pub struct Module:
+    pub number: u64
+    ## Whether it is a native image.
+    pub image: bool
+    ## The std host traits that it needs.
+    pub needs: List[string]
+    ## Its package host traits, and the C table of each that has one.
+    pub contract: Contract
+    pub tables: List[Table]
+    ## Its text, when `HD_WAT` asks for it.
+    pub text: string? = .None
+    ## The C tables of [`How.c_tables`]; none of a module that was there.
+    pub c_tables: CTables? = .None
+
+## The C-bound host traits of a package: each its path and its library, and
+## their tables in that order.
+pub struct CTables:
+    pub names: List[(string, string)]
+    pub tables: List[Table]
+
+fn put_engine(w: &mut Writer, engine: Engine) -> void:
+    w.u8(
+        match engine:
+            .Node => 0
+            .Wasmtime => 1
+    )
+
+## The module of the program `program`, whose `entry` is a file of it; with
+## no `entry`, of a single file. None when a report is an error.
+pub fn module!(
+    program: u64,
+    entry: string?,
+    how: &How,
+) -> Result[(List[Report], Module?), string] $ Launcher:
+    let mut w = job("module")
+    w.u64(program)
+    put_text(&mut w, entry)
+    w.u8(if how.release: 1 else: 0)
+    put_engine(&mut w, how.engine)
+    w.u8(
+        match how.features:
+            .Own => 0
+            .Portable => 1
+            .Chosen => 2
+    )
+    w.u8(if how.c_tables: 1 else: 0)
+    match &how.image:
+        .Some(image) =>
+            w.u8(1)
+            w.u8(if image.epochs: 1 else: 0)
+            put_text(&mut w, image.there)
+        .None =>
+            w.u8(0)
+            w.u8(0)
+    let (reports, module) = asked!(w, fn(r):
+        reports := read_reports(r)
+        (reports, if r.u8() == 0: Option.None else: .Some(read_module(r)))
+    )?
+    .Ok((reports, module.transpose()?))
+
+fn read_text(r: &mut Reader) -> string?:
+    if r.u8() == 0: .None else: .Some(r.str())
+
+fn read_module(r: &mut Reader) -> Result[Module, string]:
+    image := r.u8() == 1
+    needs := [for _ in 0..r.count() => r.str()]
+    contract := r.blob()
+    tables := r.blob()
+    text := read_text(r)
+    c_tables := read_c_tables(r)
+    number := r.u64()
+    .Ok(
+        Module {
+            number,
+            image,
+            needs,
+            contract: if contract.is_empty(): Contract {} else: decode_contract(contract)?,
+            tables: decode_tables(tables)?,
+            text,
+            c_tables: c_tables.transpose()?,
+        }
+    )
+
+fn read_c_tables(r: &mut Reader) -> Result[CTables, string]?:
+    if r.u8() == 0:
+        return .None
+    names := [for _ in 0..r.count() => (r.str(), r.str())]
+    .Some(
+        match decode_tables(r.blob()):
+            .Ok(tables) => .Ok(CTables { names, tables })
+            .Err(why) => .Err(why)
+    )
+
+## Checks the package of `program` without its tests and tasks. Gives its C
+## tables too when they are asked for and there is no error.
+pub fn package!(
+    program: u64,
+    c_tables: bool,
+) -> Result[(List[Report], CTables?), string] $ Launcher:
+    let mut w = job("package")
+    w.u64(program)
+    w.u8(if c_tables: 1 else: 0)
+    let (reports, found) = asked!(w, fn(r):
+        reports := read_reports(r)
+        (reports, read_c_tables(r))
+    )?
+    .Ok((reports, found.transpose()?))
+
+## Writes `module` to the file `path`.
+pub fn write!(module: u64, path: string) -> Result[void, string] $ Launcher:
+    let mut w = job("write")
+    w.u64(module)
+    w.str(path)
+    asked!(w, fn(_r): ())
+
+## Makes the native image of `module` in the file `path`; the module's number
+## then means the image.
+pub fn native!(module: u64, epochs: bool, path: string) -> Result[void, string] $ Launcher:
+    let mut w = job("native")
+    w.u64(module)
+    w.u8(if epochs: 1 else: 0)
+    w.str(path)
+    asked!(w, fn(_r): ())
+
+## What a file that should hold a module of `hd build` holds.
+pub enum Prebuilt:
+    ## The module, and whether it is optimized.
+    Built(optimized: bool, module: Module)
+    Unreadable(why: string)
+    Invalid(why: string)
+    ## It lacks this export.
+    NoEntry(name: string)
+    BadMetadata(why: string)
+    ## It imports what `hd` does not have.
+    Unknown(import: string)
+
+## The module in the file `path`, or with `image` the native image.
+pub fn prebuilt!(path: string, image: bool) -> Result[Prebuilt, string] $ Launcher:
+    let mut w = job("prebuilt")
+    w.str(path)
+    w.u8(if image: 1 else: 0)
+    asked!(w, fn(r):
+        match r.u8():
+            0 =>
+                optimized := r.u8() == 1
+                read_module(r).map(fn(module): Prebuilt.Built(optimized, module))
+            1 => .Ok(.Unreadable(r.str()))
+            2 => .Ok(.Invalid(r.str()))
+            3 => .Ok(.NoEntry(r.str()))
+            4 => .Ok(.BadMetadata(r.str()))
+            _ => .Ok(.Unknown(r.str()))
+    )?
+
+## Where a durable run is kept, and what it starts from again
+## (`cli.resume.*`).
+pub struct Durable:
+    ## The directory that holds `.hd/runs`.
+    pub root: string
+    ## A package's directory; none for a file of its own.
+    pub package: string? = .None
+    ## A file of the package, or an absolute path.
+    pub file: string
+
+## Where the providers of a program's package host traits are.
+pub enum Hosts:
+    None
+    ## In the packages of a loaded program.
+    Program(number: u64)
+    ## The C libraries of an installed program, which has no other.
+    Copied(libraries: List[Library])
+
+## A C library that provides a host trait.
+pub struct Library:
+    ## The trait's import module.
+    pub module: string
+    pub name: string
+    ## The package that declares the trait.
+    pub package: string
+    pub triple: string
+    pub path: string
+
+## The C libraries that `module` of the program `program` needs, which its
+## packages have, or the reports of why one is missing; and the package's
+## grants, whose paths are the real ones.
+pub fn providers_of!(
+    program: u64,
+    module: u64,
+) -> Result[(List[Report], List[Library], List[(string, Grant)]), string] $ Launcher:
+    let mut w = job("libraries")
+    w.u64(program)
+    w.u64(module)
+    asked!(w, fn(r):
+        reports := read_reports(r)
+        libraries := [for _ in 0..r.count() => read_library(r)]
+        (reports, libraries, [for _ in 0..r.count() => read_grant(r)])
+    )
+
+fn read_library(r: &mut Reader) -> Library:
+    Library { module: r.str(), name: r.str(), package: r.str(), triple: r.str(), path: r.str() }
+
+fn read_grant(r: &mut Reader) -> (string, Grant):
+    key := r.str()
+    grant := match r.u8():
+        0 => Grant.All
+        1 => Grant.Deny
+        _ => Grant.Scopes([for _ in 0..r.count() => r.str()])
+    (key, grant)
+
+## The SHA256 of a file, in hex.
+pub fn digest!(path: string) -> Result[string, string] $ Launcher:
+    let mut w = job("digest")
+    w.str(path)
+    asked!(w, fn(r): r.str())
+
+## The user's program, which runs once this one has ended.
+pub struct Start:
+    pub module: u64
+    ## What its `Args.program` returns.
+    pub name: string
+    pub args: List[string]
+    pub engine: Engine
+    pub optimized: bool
+    ## Where its host providers are.
+    pub hosts: Hosts = Hosts.None
+    ## Its package's grants, whose paths are relative to `directory`, and
+    ## those of `--cap`, whose paths are to where it starts.
+    pub table: List[(string, Grant)] = []
+    pub directory: string? = .None
+    pub flags: List[(string, Grant)] = []
+    ## In milliseconds.
+    pub time_limit: u64? = .None
+    pub profile: string? = .None
+    ## The directory it starts in; none for the command's own.
+    pub here: string? = .None
+    pub durable: Durable? = .None
+    ## What its end writes: with `json` the summary of these reports.
+    pub json: bool = false
+    pub errors: u64 = 0
+    pub warnings: u64 = 0
+
+fn put_grants(w: &mut Writer, grants: &List[(string, Grant)]) -> void:
+    w.len(grants.len())
+    for (key, grant) in grants:
+        w.str(key)
+        match grant:
+            .All => w.u8(0)
+            .Deny => w.u8(1)
+            .Scopes(entries) =>
+                w.u8(2)
+                w.len(entries.len())
+                for entry in entries:
+                    w.str(*entry)
+
+## Has `start` run as the last thing of this command, which must end now.
+## Gives the reports of why it does not start, if so, and a durable run's id.
+pub fn exec!(start: &Start) -> Result[(List[Report], string?), string] $ Launcher:
+    let mut setup = writer()
+    setup.str(start.name)
+    setup.len(start.args.len())
+    for arg in &start.args:
+        setup.str(*arg)
+    put_engine(&mut setup, start.engine)
+    setup.u8(if start.optimized: 1 else: 0)
+    put_grants(&mut setup, &start.table)
+    put_text(&mut setup, start.directory)
+    put_grants(&mut setup, &start.flags)
+    setup.u8(if start.time_limit.is_some(): 1 else: 0)
+    for limit in start.time_limit:
+        setup.u64(limit)
+    put_text(&mut setup, start.profile)
+    setup.u8(if start.json: 1 else: 0)
+    setup.u64(start.errors)
+    setup.u64(start.warnings)
+    let mut w = job("exec")
+    w.blob(&setup.bytes)
+    w.u64(start.module)
+    match &start.hosts:
+        .None => w.u8(0)
+        .Program(program) =>
+            w.u8(1)
+            w.u64(program)
+        .Copied(libraries) =>
+            w.u8(2)
+            w.len(libraries.len())
+            for library in libraries:
+                w.str(library.module)
+                w.str(library.name)
+                w.str(library.package)
+                w.str(library.triple)
+                w.str(library.path)
+    put_text(&mut w, start.here)
+    match &start.durable:
+        .None => w.u8(0)
+        .Some(run) =>
+            w.u8(1)
+            w.str(run.root)
+            put_text(&mut w, run.package)
+            w.str(run.file)
+    asked!(w, fn(r): (read_reports(r), read_text(r)))
+
+## A durable run that is kept.
+pub struct Kept:
+    ## 32 lowercase hex digits.
+    pub id: string
+    ## Its program's name, empty when its configuration does not read.
+    pub program: string
+    ## In nanoseconds since the Unix epoch.
+    pub started: u64
+    ## Those of its journal.
+    pub rows: u64
+    pub status: Status
+
+pub enum Status:
+    ## A resume goes on with it.
+    Stopped
+    ## In this process, when it said which.
+    Running(process: u64?)
+    Cancelled
+    Exited(status: u64)
+    Panicked(category: string)
+    ## It needs another `hd`.
+    Incompatible(why: string)
+    Corrupt(why: string)
+
+## The durable runs below the directory `root`, oldest first.
+pub fn runs!(root: string) -> Result[List[Kept], string] $ Launcher:
+    let mut w = job("runs")
+    w.str(root)
+    asked!(w, fn(r): [for _ in 0..r.count() => read_kept(r)])
+
+fn read_kept(r: &mut Reader) -> Kept:
+    id := r.str()
+    program := r.str()
+    started := r.u64()
+    rows := r.u64()
+    status := match r.u8():
+        0 => Status.Stopped
+        1 =>
+            process := r.u64()
+            Status.Running(if process == 0: .None else: .Some(process))
+        2 => .Cancelled
+        3 => .Exited(r.u64())
+        4 => .Panicked(r.str())
+        5 => .Incompatible(r.str())
+        _ => .Corrupt(r.str())
+    Kept { id, program, started, rows, status }
+
+## Why a durable run is refused.
+pub enum Refusal:
+    Missing
+    For(why: string)
+
+fn read_refusal(r: &mut Reader) -> Refusal?:
+    match r.u8():
+        0 => .None
+        1 => .Some(.Missing)
+        _ => .Some(.For(r.str()))
+
+## A job of the run `id` below `root`.
+fn of_run(kind: string, root: string, id: string) -> Writer:
+    let mut w = job(kind)
+    w.str(root)
+    w.str(id)
+    w
+
+## Marks a run cancelled, unless it is refused.
+pub fn cancel!(root: string, id: string) -> Result[Refusal?, string] $ Launcher:
+    asked!(of_run("cancel", root, id), read_refusal)
+
+## The program whose packages have a run's host providers: a package's
+## directory and a file of it, or no package and a file's absolute path. None
+## for a run without them, and for one that `resume!` refuses.
+pub fn providers!(root: string, id: string) -> Result[(string?, string)?, string] $ Launcher:
+    asked!(of_run("providers", root, id), read_program)
+
+fn read_program(r: &mut Reader) -> (string?, string)?:
+    if r.u8() == 0: .None else: .Some((read_text(r), r.str()))
+
+## Has a stopped run go on as the last thing of this command, which must end
+## now, unless it is refused. `program` has its host providers, or is why
+## that does not load.
+pub fn resume!(
+    root: string,
+    id: string,
+    time_limit: u64?,
+    json: bool,
+    program: Result[u64, string]?,
+) -> Result[Refusal?, string] $ Launcher:
+    let mut w = of_run("resume", root, id)
+    w.u8(if time_limit.is_some(): 1 else: 0)
+    for limit in time_limit:
+        w.u64(limit)
+    w.u8(if json: 1 else: 0)
+    match program:
+        .None => w.u8(0)
+        .Some(.Ok(number)) =>
+            w.u8(1)
+            w.u64(number)
+        .Some(.Err(why)) =>
+            w.u8(2)
+            w.str(why)
+    asked!(w, read_refusal)

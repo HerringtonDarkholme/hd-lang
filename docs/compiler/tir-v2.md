@@ -80,7 +80,7 @@ from types and use sites. The ownership passes keep those marks
   callees, promoted arguments and exclusive copies, so the passes read
   facts of other bodies.
 - **Cross-function and whole-program work.** The inliner copies callees
-  into callers before the passes in every build (`hd_opt/src/inline.rs`).
+  into callers before the passes in every build (`selfhost/src/inline`).
   Release adds per-instance summaries with a fixed point over recursive
   groups, exclusive copies of bodies with reference parameters and
   argument promotion ([crates/hd_opt/DESIGN.md §9](../../crates/hd_opt/DESIGN.md#9-release-summaries)).
@@ -429,7 +429,7 @@ calls `into_iter` and `next` and matches the optional item.
 
 A cleanup `Scope` lists its suites, and a `Defer` registers one.
 `using x = e` is a `Scope` whose suite calls `dispose` (or `dispose!`)
-on the binding; the checker's `using.rs` takes a reference to the
+on the binding; the checker takes a reference to the
 binding, so it gets `Ref` and `Read` like every other site. The first
 ownership pass lowers each cleanup scope to blocks
 (`selfhost/src/own/scopes.hd`): the scope's end runs a copy of each suite
@@ -486,16 +486,14 @@ inlined body (`hd_driver/src/own.rs`), on every body the program
 reaches: a decoded body, and one collection generates (a supplied or a
 `dbg` body, a function reference's call body). A std body's owned form
 in a dev build is the same in every program, so the driver stores it
-and later builds decode it instead of running the passes again
-(`Run::owned_std_key`). A package body's owned form is stored
+and later builds decode it instead of running the passes again. A package body's owned form is stored
 too, keyed by the body, the program's declarations and the build's
 settings, with the bodies the folds and the inliner read, each by TIR
-hash; a later dev build takes it while each still hashes the same
-(`Run::package_owned_key`). A generic instance's owned form is
+hash; a later dev build takes it while each still hashes the same. A generic instance's owned form is
 stored the same way, keyed by its instance key and its generic body's
 TIR hash (a compiler-supplied member's by its family's hash), with the
 bodies its instance's folded and inlined form read
-(`Run::instance_owned_key`). A release build stores each
+(`selfhost/src/program/stored.hd` has the keys). A release build stores each
 component of the walk instead, keyed by its members' identities, keys
 and inlined hashes, with the callee-summary queries its passes made and
 their answers, as rustc's dep graph records a query's reads; a later

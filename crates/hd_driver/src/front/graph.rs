@@ -309,6 +309,7 @@ impl Run<'_> {
             let at = r.u32() as usize;
             match what {
                 1 => {
+                    // cost: one task for each request of hd's loop.
                     let task = spawn(sp, TaskKind::Parse(u32_of(at)), r.u32(), None);
                     lock(&self.looping.steps).parses[at] = Some(task);
                 }
@@ -316,6 +317,7 @@ impl Run<'_> {
                     let mut steps = lock(&self.looping.steps);
                     let modules = &self.table.units[at].modules;
                     let near = modules.iter().find_map(|m| steps.parses[m.idx()]);
+                    // cost: one task for each request of hd's loop.
                     let task = spawn(sp, TaskKind::UnitIface(u32_of(at)), r.u32(), near);
                     steps.builds[at] = Some(task);
                 }
@@ -355,6 +357,7 @@ impl Run<'_> {
                 }
                 7 => self.blocked(Stage::HeaderCheck),
                 8 => {
+                    // cost: one task for each request of hd's loop.
                     spawn(sp, TaskKind::HeaderCheck(u32_of(at)), r.u32(), None);
                 }
                 9 => {
@@ -396,6 +399,7 @@ impl Run<'_> {
     /// worker has what the job reads.
     fn spawn_near(&self, sp: &dyn Spawn, kind: TaskKind, rank: u32, unit: usize) {
         let near = lock(&self.looping.steps).builds[unit];
+        // cost: one task for each request of hd's loop.
         spawn(sp, kind, rank, near);
     }
 
@@ -571,6 +575,7 @@ impl HeldIface {
     }
 }
 
+/// cost: one task; hd's loop asks for a file, a unit or a module once a run.
 fn spawn(sp: &dyn Spawn, kind: TaskKind, rank: u32, near: Option<TaskId>) -> TaskId {
     let task = sp.add_held(kind, &[], rank);
     if let Some(near) = near {

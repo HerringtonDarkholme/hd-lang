@@ -70,7 +70,7 @@ run-input key hits (`hd_driver/src/package_result.rs`).
 | Init order | the flows of the modules of a unit's cycles | statement order, `top-level-read-before-initialization` | unit | a row of the module record | those flows |
 | Unit errors, reach | a part of each module of a unit; the flows of the root package | errors that several modules make together | unit; package | no | |
 | Package result | all of the above | sorted diagnostics, summary | package | no | |
-| Collect, Link | TIR, interfaces | Wasm | program | `link` per program; `owned` per std or package body and per generic instance in a dev build, per walk component with its recorded summary reads in a release build | `prog_key`; `owned_std_key`, `package_owned_key`, `instance_owned_key` |
+| Collect, Link | TIR, interfaces | Wasm | program | `link` per program; `owned` per std or package body and per generic instance in a dev build, per walk component with its recorded summary reads in a release build | `prog_key`; `pkg.program.stored` |
 
 A unit's own check finds its overlaps with the impls its heads can name.
 One job compares the rest (`apart` of `selfhost/src/check/coherence.hd`),
@@ -96,7 +96,7 @@ Skim(f) ──► UnitGraph ──► UnitIface(F) ──► ModulePrep(m) ─�
   check waits for it; `PackageResult` does.
 - A `ModulePrep(m)` task waits for the interfaces of its unit's
   closure, then checks and publishes the module on a cache miss.
-- The driver interns one `ImplUniverseId` per solving context: the
+- The driver interns one impl universe per solving context: the
   module's bodies, its test overlay, each `HeaderCheck(F)` and each
   derive instance ([crates/hd_sched/DESIGN.md §6.1](../../crates/hd_sched/DESIGN.md)).
   It adds no edge to the graph.

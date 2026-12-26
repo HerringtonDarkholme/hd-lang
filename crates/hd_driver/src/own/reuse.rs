@@ -4,7 +4,7 @@
 //! The unit is a strongly connected component of [`Run::owned_bottom_up`]
 //! (almost always one body). Its passes read its members' inlined bodies,
 //! the program's declarations and some checked bodies, as a dev body's do
-//! (`Run::package_owned_key`), and besides those, the summaries of the
+//! (`pkg.program.stored`), and besides those, the summaries of the
 //! bodies it calls (`Summaries`). A stored component is keyed by the first
 //! group, each member's inlined hash among them, which covers every body
 //! the folds and the inliner copied in. Its entry holds what the passes
@@ -62,61 +62,11 @@ struct Wrote {
 }
 
 impl Run<'_> {
-    /// Node `n`'s identity across builds ([`Run::node_content`]). Once per node
-    /// and run.
-    pub(super) fn stable_id(&self, n: Node) -> Hash128 {
-        let Some(all) = &self.summaries else {
-            return Hash128::default();
-        };
-        if let Some(&id) = lock(&all.ids).get(&n) {
-            return id;
-        }
-        // Ruled out: none. An instance's arguments hold no inference variable.
-        let id = self.node_content(n);
-        debug_assert!(id.is_some(), "an instance of a type not finished");
-        let id = id.unwrap_or_default();
-        lock(&all.ids).insert(n, id);
-        id
-    }
-
-    /// Names node `n` by its [`Run::stable_id`] before a summary map
-    /// holds an entry of it.
-    pub(super) fn register(&self, n: Node) {
-        if let Some(all) = &self.summaries {
-            let id = self.stable_id(n);
-            lock(&all.nodes).insert(id, n);
-        }
-    }
-
-    /// The store key of release component `members`, recursive or not,
-    /// whose inlined bodies are `bodies`: each member's identity, its
-    /// key apart from the build's sharing ([`Run::unit_key`]) and its
-    /// inlined hash. `None` when a member has no inlined body or no key.
-    pub(super) fn component_key(
-        &self,
-        env: &Env<'_>,
-        members: &[Node],
-        recursive: bool,
-        bodies: &Inlined,
-    ) -> Option<Hash128> {
-        let mut k = StableHasher::new("owned-release-component-v3");
-        k.u8(u8::from(recursive));
-        k.len(members.len());
-        for &m in members {
-            let (_, inlined, _) = bodies.get(&m)?;
-            k.hash(self.stable_id(m));
-            k.hash(self.unit_key(env, m)?);
-            k.hash(*inlined);
-        }
-        Some(k.finish())
-    }
-
     /// Takes a component's stored entry `hit`: each member's summary is
     /// replayed, and its owned form given back for the caller to keep.
     fn reuse_component(&self, members: &[Node], hit: Hit) -> Vec<Owned> {
         let mut out = Vec::with_capacity(members.len());
         for ((&node, wrote), (body, exclusive)) in members.iter().zip(hit.wrote).zip(hit.bodies) {
-            self.register(node);
             if let Some(all) = self.summaries.as_ref() {
                 all.recorded.keep(node, wrote.summary, exclusive);
             }
@@ -160,20 +110,18 @@ impl Run<'_> {
         lock(&p.bodies.own_error).get_or_insert(text);
     }
 
-    /// The store key of release node `n`'s inlined body: its identity,
-    /// its key apart from the build's sharing ([`Run::unit_key`]: the
-    /// settings, the declarations and its own body), and the digest of
-    /// the effects of what it calls, which the inliner reads
+    /// The store key of release node `n`'s inlined body: its key
+    /// (`pkg.program.stored`: the settings, what it is called and its own
+    /// body), and the digest of the effects of what it calls, which the inliner reads
     /// ([`Env::effects_digest`]). `None` in dev, or when `n` has no key.
     pub(super) fn inline_key(&self, env: &Env<'_>, n: Node) -> StageResult<Option<Hash128>> {
         if self.summaries.is_none() {
             return Ok(None);
         }
-        let Some(unit) = self.unit_key(env, n) else {
+        let Some(unit) = env.name(n).key else {
             return Ok(None);
         };
-        let mut k = StableHasher::new("inlined-release-v6");
-        k.hash(self.stable_id(n));
+        let mut k = StableHasher::new("inlined-release-v7");
         k.hash(unit);
         // What the inliner reads of every call below `n`.
         k.hash(env.effects_digest(n)?);
@@ -223,6 +171,27 @@ impl Run<'_> {
 }
 
 impl Env<'_> {
+    /// The store key of release component `members`, recursive or not,
+    /// whose inlined bodies are `bodies`: each member's key
+    /// (`pkg.program.stored`) and inlined hash. `None` when a member has no
+    /// inlined body or no key.
+    fn component_key(
+        &self,
+        members: &[Node],
+        recursive: bool,
+        bodies: &Inlined,
+    ) -> Option<Hash128> {
+        let mut k = StableHasher::new("owned-release-component-v4");
+        k.u8(u8::from(recursive));
+        k.len(members.len());
+        for &m in members {
+            let (_, inlined) = bodies.get(&m)?;
+            k.hash(self.name(m).key?);
+            k.hash(*inlined);
+        }
+        Some(k.finish())
+    }
+
     /// Component `members`' entry `sections`, while every query it
     /// recorded has its answer.
     fn fresh_component(&self, sections: &[CacheSection], members: &[Node]) -> Option<Hit> {
@@ -270,7 +239,7 @@ impl Env<'_> {
         mut bodies: Inlined,
     ) -> Vec<Owned> {
         let (run, p) = (self.run, self.p);
-        let key = run.component_key(self, members, recursive, &bodies);
+        let key = self.component_key(members, recursive, &bodies);
         let stored = key.and_then(|key| run.lookup(hd_cache::EntryKind::Owned, key));
         let hit = stored.and_then(|sections| self.fresh_component(&sections, members));
         // A build that rechecks its cache hits runs the passes on a hit
@@ -289,7 +258,7 @@ impl Env<'_> {
         let mut inputs = Vec::new();
         for &m in members {
             // The passes run: each stored inlined body is decoded now.
-            if let Some((form, hash, _)) = bodies.remove(&m)
+            if let Some((form, hash)) = bodies.remove(&m)
                 && let Some(body) = self.inlined_body(m, form, hit.is_none())
             {
                 taken.push(m);

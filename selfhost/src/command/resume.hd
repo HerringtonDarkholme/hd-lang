@@ -1,0 +1,300 @@
+## `hd resume [ID]` (`cli.resume.*`): goes on with a stopped durable run, the
+## given one or the one that started last; with `--list` it lists the runs of
+## this directory, and with `--cancel` it cancels one. A run that is refused is
+## status 1.
+##
+## Cost: the compiler reads the run; a list reads each run's two small files.
+use pkg.command.compile.{Builds, Kept, Refusal, Status, cancel, providers, resume, runs}
+use pkg.command.loaded.{alone, load}
+use pkg.command.places.here
+use pkg.command.report.{Reporter, fail}
+use pkg.command.words.{Flag, Flags, Words}
+use pkg.deps.machine.Machine
+use pkg.deps.workspace.Manifests
+use pkg.diag.record.error
+use pkg.host.Launcher
+use std.console.{eprintln, println}
+use std.encoding.json.{Json, JsonObject, Number}
+use std.fs.FsRead
+use std.host.{Env, Sys}
+use std.path.Path
+use std.time.{Clock, Timestamp}
+
+let FLAGS: List[Flag] = [.Format, .TimeLimit]
+
+## The end of a command whose run is refused (Appendix E).
+let REFUSED: u8 = 1
+
+struct Options:
+    id: string? = .None
+    list: bool = false
+    cancel: bool = false
+    ## Whether the command line has a `--cap`.
+    cap: bool = false
+    json: bool = false
+    time_limit: u64? = .None
+
+fn options(args: List[string]) -> Result[Options, string] $ Launcher:
+    let mut words = Words::new(args)
+    let mut flags = Flags {}
+    let mut o = Options {}
+    while true:
+        let .Some(word) = words.next() else:
+            break
+        if flags.take(&mut words, word, &FLAGS)?:
+            continue
+        match word:
+            "--list" => o.list = true
+            "--cancel" => o.cancel = true
+            _ if word == "--cap" || word.starts_with("--cap=") =>
+                o.cap = true
+                return .Ok(o)
+            _ if word.starts_with("-") => return .Err("`hd resume` has no option `$word`")
+            _ if o.id.is_none() => o.id = .Some(word)
+            _ => return .Err("`hd resume` takes at most one run ID")
+    o.json = flags.json
+    o.time_limit = flags.time_limit
+    if o.list && (o.cancel || o.id.is_some() || o.time_limit.is_some()):
+        return .Err("`hd resume --list` takes no run ID and no other option")
+    if o.cancel && (o.id.is_none() || o.time_limit.is_some()):
+        return .Err("`hd resume --cancel` takes one run ID and no other option")
+    .Ok(o)
+
+## The directory whose `.hd/runs` a command in `from` uses: its package's, or
+## outside one its own.
+pub fn kept_in!(from: Path) -> string $ FsRead:
+    match Manifests::new().mode!("$from"):
+        .Package(directory) => directory
+        _ => "$from"
+
+## `hd resume`.
+pub fn run!(args: List[string]) -> u8 $ Clock + Console + Env + FsRead + Launcher + Machine + Sys:
+    options := match options(args):
+        .Ok(options) => options
+        .Err(why) => return fail(why)
+    let mut reporter = if options.list:
+        Reporter::new(options.json)
+    else:
+        Reporter::beside_program(options.json)
+    if options.cap:
+        return refuse(
+            "`hd resume` takes no `--cap`: a durable run keeps the grant it started with",
+            &mut reporter,
+        )
+    from := match here():
+        .Ok(from) => from
+        .Err(why) => return reporter.fail(why)
+    match resumed!(&options, from):
+        .Ok(()) => 0
+        .Err(why) => refuse(why, &mut reporter)
+
+fn refuse(why: string, reporter: &mut Reporter) -> u8 $ Console:
+    _ := reporter.reports(&[error(why)])
+    reporter.finish(REFUSED)
+
+fn resumed!(
+    options: &Options,
+    from: Path,
+) -> Result[void, string] $ Clock + Console + Env + FsRead + Launcher + Machine + Sys:
+    root := kept_in!(from)
+    if options.list:
+        for run in runs!(root)?:
+            println(if options.json: json_line(&run) else: line(&run))
+        return .Ok(())
+    id := chosen!(root, options.id)?
+    if options.cancel:
+        allowed(id, cancel!(root, id)?)?
+        if !options.json:
+            eprintln("cancelled durable run $id")
+        return .Ok(())
+    let program: Result[u64, string]? = .None
+    for (package, file) in providers!(root, id)?:
+        program = .Some(loaded!(package, file))
+    allowed(id, resume!(root, id, options.time_limit, options.json, program)?)
+
+fn allowed(id: string, refusal: Refusal?) -> Result[void, string]:
+    match refusal:
+        .None => .Ok(())
+        .Some(.Missing) => .Err("no durable run has the id $id")
+        .Some(.For(why)) => .Err("durable run $id: $why")
+
+## The number of the program that has a run's host providers.
+fn loaded!(
+    package: string?,
+    file: string,
+) -> Result[u64, string] $ Clock + Env + FsRead + Launcher + Machine + Sys:
+    match package:
+        .None =>
+            alone!(file, .None, &Builds {}).map(fn(found): found.number)
+        .Some(directory) =>
+            for found in load!([directory], &Builds {})?:
+                return .Ok(found.number)
+            .Err("no package is in `$directory`")
+
+## The run `id`, or without it the stopped run that started last.
+fn chosen!(root: string, id: string?) -> Result[string, string] $ Launcher:
+    match id:
+        .Some(id) if is_id(id) => .Ok(id)
+        .Some(id) => .Err("`$id` is no run id; `hd resume --list` lists the runs")
+        .None =>
+            let last: string? = .None
+            for run in runs!(root)?:
+                match run.status:
+                    .Stopped => last = .Some(run.id)
+                    _ => ()
+            last.ok_or("no stopped durable run is in `${Path(root).join(".hd/runs")}`")
+
+fn is_id(id: string) -> bool:
+    id.len() == 32 && id.chars().all(fn(c): "0123456789abcdef".contains("$c"))
+
+## When a run started, to the second.
+fn started(run: &Kept) -> string:
+    Timestamp::from_unix_milliseconds(i64(run.started / 1000000000) * 1000).to_rfc3339()
+
+## A run in a list.
+fn line(run: &Kept) -> string:
+    status := match &run.status:
+        .Stopped => "stopped"
+        .Running(.Some(process)) => "running (process $process)"
+        .Running(.None) => "running"
+        .Cancelled => "cancelled"
+        .Exited(status) => "finished (status $status)"
+        .Panicked(category) => "finished (panic: $category)"
+        .Incompatible(why) => "incompatible: $why"
+        .Corrupt(why) => "corrupt: $why"
+    "${run.id}  ${run.program}  ${started(run)}  $status  ${run.rows} rows"
+
+## A run in a list, as a JSON line (`cli.resume.list.json`).
+fn json_line(run: &Kept) -> string:
+    let mut o = JsonObject::new()
+    o.set("kind", .Text("run"))
+    o.set("id", .Text(run.id))
+    o.set("program", .Text(run.program))
+    o.set("started", .Text(started(run)))
+    o.set("rows", number(run.rows))
+    let (status, detail): (string, (string, Json)?) = match &run.status:
+        .Stopped => ("stopped", .None)
+        .Running(process) =>
+            ("running", process.map(fn(p): ("process", number(p))))
+        .Cancelled => ("cancelled", .None)
+        .Exited(status) => ("finished", .Some(("exit", number(status))))
+        .Panicked(category) => ("finished", .Some(("panic", .Text(category))))
+        .Incompatible(why) => ("incompatible", .Some(("reason", .Text(why))))
+        .Corrupt(why) => ("corrupt", .Some(("reason", .Text(why))))
+    o.set("status", .Text(status))
+    for (key, value) in detail:
+        o.set(key, value)
+    "${Json.Object(o)}"
+
+fn number(value: u64) -> Json:
+    .Number(Number::from_u64(value))
+
+tests:
+    use pkg.command.testing.{KeptAs, SHOP, World}
+    use std.testing.it_each
+
+    fn world!() -> World:
+        world := World::new!([("/work/hd.toml", SHOP), ("/work/a.hd", "pass\n")])
+        world.compiler.runs = [
+            (0, .Nothing),
+            (0, .Nothing),
+            (1, .Count(7)),
+            (1, .Count(0)),
+            (2, .Nothing),
+            (3, .Count(4)),
+            (4, .Why("overflow")),
+            (5, .Why("new")),
+            (6, .Why("torn")),
+        ]
+        world
+
+    fn statuses() -> List[(string, string)]:
+        [
+            ("stopped", "\"stopped\""),
+            ("stopped", "\"stopped\""),
+            ("running (process 7)", "\"running\",\"process\":7"),
+            ("running", "\"running\""),
+            ("cancelled", "\"cancelled\""),
+            ("finished (status 4)", "\"finished\",\"exit\":4"),
+            ("finished (panic: overflow)", "\"finished\",\"panic\":\"overflow\""),
+            ("incompatible: new", "\"incompatible\",\"reason\":\"new\""),
+            ("corrupt: torn", "\"corrupt\",\"reason\":\"torn\""),
+        ]
+
+    it("a list has a line for each run"):
+        world := world!()
+        let mut text = ""
+        let mut json = ""
+        for (k, (status, fields)) in statuses().into_iter().enumerate():
+            id := "$k".repeat(32)
+            text += "$id  p$k  2000-02-29T01:02:03Z  $status  3 rows\n"
+            json += "{\"kind\":\"run\",\"id\":\"$id\",\"program\":\"p$k\",\"started\":\"2000-02-29T01:02:03Z\",\"rows\":3,\"status\":$fields}\n"
+        assert_equal(world.run!(run, "--list"), (0, text, ""))
+        assert_equal(world.run!(run, "--list --format json"), (0, json, ""))
+
+    it("the run that stopped last goes on, or the one that is named"):
+        world := world!()
+        one := "1".repeat(32)
+        two := "2".repeat(32)
+        for (line, jobs) in [
+            ("", ["runs /work", "providers /work $one", "resume /work $one"]),
+            (
+                "$two --time-limit 2s --format json",
+                ["providers /work $two", "resume /work $two limit=2000 json"],
+            ),
+        ]:
+            assert_equal(world.run!(run, line), (0, "", ""))
+            assert_equal(world.compiler.lines(), jobs)
+
+    it("the program of a run's host providers is loaded again"):
+        world := world!()
+        id := "0".repeat(32)
+        for (package, file, program) in [
+            (Option.Some("/work"), "src/main.hd", "program=0"),
+            (Option.None, "/work/a.hd", "program=0"),
+            (Option.Some("/none"), "src/main.hd", "unloaded="),
+        ]:
+            world.compiler.providers = .Some((package, file))
+            assert_equal(world.run!(run, id), (0, "", ""))
+            jobs := world.compiler.lines()
+            assert_equal(jobs.len(), 3, jobs.join("; "))
+            assert(jobs[2].starts_with("resume /work $id $program"), jobs[2])
+
+    it("a run is cancelled"):
+        world := world!()
+        id := "0".repeat(32)
+        assert_equal(world.run!(run, "--cancel $id"), (0, "", "cancelled durable run $id\n"))
+        assert_equal(world.run!(run, "--cancel $id --format json"), (0, "", ""))
+        assert_equal(world.compiler.lines(), ["cancel /work $id", "cancel /work $id"])
+
+    it("a run that is refused is status 1"):
+        world := world!()
+        id := "0".repeat(32)
+        for (refusal, line, why) in [
+            ((1, ""), id, "no durable run has the id $id"),
+            ((2, "it ended"), id, "durable run $id: it ended"),
+            ((2, "it ended"), "--cancel $id", "durable run $id: it ended"),
+            ((0, ""), "12", "`12` is no run id; `hd resume --list` lists the runs"),
+            (
+                (0, ""),
+                "x --cap=Net=true",
+                "`hd resume` takes no `--cap`: a durable run keeps the grant it started with",
+            ),
+        ]:
+            world.compiler.refusal = refusal
+            assert_equal(world.run!(run, line), (1, "", "error: $why\n"))
+        world.compiler.runs = []
+        why := "no stopped durable run is in `/work/.hd/runs`"
+        assert_equal(world.run!(run, ""), (1, "", "error: $why\n"))
+
+    it_each(
+        "a wrong command line is status 101",
+        [
+            ("--list a", "`hd resume --list` takes no run ID and no other option"),
+            ("--cancel", "`hd resume --cancel` takes one run ID and no other option"),
+            ("a b", "`hd resume` takes at most one run ID"),
+            ("-x", "`hd resume` has no option `-x`"),
+        ],
+        body=fn!(row: (string, string)):
+            assert_equal(world!().run!(run, row._0), (101, "", "error: ${row._1}\n"))
+    )

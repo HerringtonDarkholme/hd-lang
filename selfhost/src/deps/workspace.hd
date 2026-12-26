@@ -64,8 +64,7 @@ impl Manifests:
     pub fn new() -> Manifests:
         Manifests {}
 
-    ## Reads `text` as the `hd.toml` in the canonical `directory`, which a
-    ## command is about to write.
+    ## Reads `text` in place of the `hd.toml` in `directory`.
     pub fn edit(&mut self, directory: string, text: string) -> void:
         self.read[directory] = parsed(text)
 

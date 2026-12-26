@@ -5,7 +5,7 @@
 
 use hd_base::wire::Reader;
 use hd_base::work::{Counter, add};
-use hd_base::{DefId, FileId, HashMap, NotImplemented, Span, Stage, stage_log};
+use hd_base::{DefId, FileId, HashMap, NotImplemented, Span, Stage};
 use hd_iface::{Item, ItemData};
 use hd_types::Ty;
 
@@ -27,7 +27,6 @@ impl Run<'_> {
         };
         self.report_lock().body_ok += given.bodies as usize;
         add(Counter::StageBodies, u64::from(given.bodies));
-        stage_log::made(u64::from(given.bodies));
         if let Some(told) = &given.told {
             let _ = self.told[m].set(told.clone());
         }
@@ -40,9 +39,6 @@ impl Run<'_> {
     /// `given`, unless the check of module `m` left a question open or found a
     /// bug of itself.
     fn settled(&self, m: usize, given: CheckedModule) -> Result<CheckedModule, NotImplemented> {
-        for open in &given.open {
-            stage_log::left("check", || open.of.clone(), &open.why);
-        }
         // A question of a module with an error may owe itself to that.
         let e = if let Some(open) = given.open.first().filter(|_| !given.has_errors) {
             let (lo, hi) = open.at;

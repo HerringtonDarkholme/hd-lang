@@ -57,12 +57,16 @@ one module, std only, no manifest.
 
 ### 7.3 `hd test`
 
+`selfhost/src/command/test.hd` reads the command line, chooses the cases,
+judges and reports them. It asks the driver for the plan and the runs
+(`test_cmd.rs`, "What `hd test` asks" below).
+
 1. Check with test code: `tests:` blocks, test modules, integration test
    programs (each its own root over the package's public interfaces,
    [`module.test.integration.view`](../../spec/lang/10-modules.md#r-module.test.integration.view)),
    and doc tests.
 2. On errors, print them and stop with status 101.
-3. Build the **test plan** (`hd_run::tests_model::TestPlan`): the list of
+3. Build the **test plan** (`Plan` of `command/test_jobs.hd`): the list of
    test programs and their cases. One unit-test program per package,
    holding every module's `tests:` cases and every integration test
    file's, with an init export per module (§19.1), built as chunks when
@@ -85,8 +89,8 @@ one unit-test program per package (§19.1), a program-wide fingerprint
 would rerun every unit test after any edit, so the fingerprint is per
 group.
 
-`affected.rs` stores records in `build/test-records`, one file per
-program id. A fingerprint hashes the source text of reached files,
+`selfhost/src/command/test_records.hd` stores records in
+`build/test-records`, one file per program id. A fingerprint hashes the source text of reached files,
 plus the `hd` binary and engine, environment variables, manifests and
 dependency set, executables a test may start, and data files it may read
 (`cli.test.fingerprint`). A comment edit therefore reruns the affected
@@ -216,7 +220,7 @@ public constant is ([`fn.crossing.global`](../../spec/lang/07-functions.md#r-fn.
 `hd fmt` was the first to have workers. On the 14 MB of `selfhost/` it takes
 1.6 s with one job, 0.88 s with two and 0.54 s with four, on 4 cores.
 
-**What it asks of the compiler** (`asked.rs`,
+**What it asks of the compiler** (`asked.rs`, `asked/`,
 `selfhost/src/command/compile.hd`). The driver is in Rust until pieces 15 to
 17 of #3384 are done, so a command that compiles sends it a job through
 `Launcher.compile!` and gets bytes back. A job is a whole compile, such as all
@@ -229,6 +233,31 @@ ended, so after the report (`publish_last`). A check with nothing to do takes
 5 ms longer than when the command was in Rust, the start of the program: 26 ms
 in place of 21 for a package of one file, in a development build.
 
+**What `hd test` asks** (`test_cmd.rs`,
+`selfhost/src/command/test_jobs.hd`). The program loads the packages
+(`command/loaded.hd`), and one job names them by number. One for each package
+compiles its test programs, links them and gives what a report
+and a choice need: the programs with the host traits that each needs, the
+cases, the hashes of the sources that each record depends on. The Wasm stays
+in Rust. The next job starts the chosen cases on an engine, with `cli.jobs`
+workers, and returns at once. After it, each `tested` job waits for a result
+and gives every result that is there, so a slow case holds back no line of
+those before it, and a thousand short ones take a few jobs and not a thousand.
+The program judges the results, prints them in order, keeps the records of
+`--affected` and rewrites snapshots. Node's own runner and Vitest stream the
+events of their workers to a reporter so too; they push each event, where a
+job that takes all that wait needs no second channel between the program and
+its launcher.
+
+**Running and installing** (`selfhost/src/command/{build,run,resume,install}.hd`).
+These read the command line, choose the package, the program, the engine, the
+grants and the time limit, and refuse what cannot run. They word every message
+and pick the status. What Rust keeps is a job each: a module's compile, its
+image, its write, a run on an engine, the C libraries that a module needs, the
+hash of a file, and a durable run's record. A module stays in Rust under a
+number from its compile to its run, so no program byte crosses twice. `hd install`
+reads and writes its registry, launchers and payloads through std's traits.
+
 **Fixing** (`selfhost/src/command/check.hd`, `cli.check.fix.*`,
 `cli.lint.fix.*`). `selfhost/src/diag/fix.hd` picks the fix-its and runs the
 rounds. Each check is one job for the compiler, with only the texts that
@@ -237,7 +266,7 @@ no FILE, no `-p` and no `--format`, as the Commands table and
 `cli.json.commands` leave them out.
 
 1. Read every source file and the package manifest once. Checks run in memory: a
-   tried state's texts reach the driver through `disk::load_package_with`,
+   tried state's texts go to the driver with the check's job (`asked.rs`),
    and nothing is written until the end.
 2. Check every entry as `hd check --all` does. Lint fixing reruns the same
    explicit lint policy and admits only rules whose edit is proven
@@ -435,7 +464,7 @@ Continuing §7.3 at step 4:
 5. Exit with the program's status: the entry's `ExitCode`, 1 for an
    `.Err`, or the profile's panic status.
 
-Under `--durable` (`durable_cmd.rs`), step 3 first publishes the run
+Under `--durable` (`selfhost/src/command/run.hd`, `asked/durable.rs`), step 3 first publishes the run
 under the package's `.hd/runs`, or the working directory's outside a
 package (`hd_run::runs`): the module's bytes, the resolved grant, the
 arguments, the working directory, the time limit, and the identities of

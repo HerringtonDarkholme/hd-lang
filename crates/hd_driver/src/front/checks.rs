@@ -140,7 +140,9 @@ impl Run<'_> {
             let Lines { starts, len } = self.lines(m);
             w.u32(len);
             w.len_of(starts);
-            starts.iter().for_each(|at| w.u32(*at));
+            for at in starts {
+                w.u32(*at);
+            }
         }
         w.bytes
     }

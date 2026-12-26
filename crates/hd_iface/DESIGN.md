@@ -56,8 +56,7 @@ the module graph (`modules/graph.hd`) marks each module whose parent writes
 `pub use PARENT.{child}`, and the resolver asks the world `published(path)`
 for each segment of a use path past the second (`resolve/visible.hd`),
 O(segments) per use. That fact lives in the parent's text, which the user's
-unit may not depend on, so a unit's reads key hashes the facts its uses read
-(`Run::hash_publication`), and a lowering's read answers hash them too. A
+unit may not depend on, so a unit's reads key hashes the facts its uses read, and a lowering's read answers hash them too. A
 refused use still binds its names; the diagnostic is reported with the
 interface, as `std-only-use` is.
 
@@ -498,7 +497,7 @@ the directory of its own closure. The `check` key's closure part, each
 unit's `visible_hash` (every item but a free function or a public
 binding, `crates/hd_cache/DESIGN.md` §5.3), already covers those heads
 (§4.10, "Two hashes, two readers"), so it needs no extra hash. The solver memo keys the view by its
-`ImplUniverseId`.
+impl universe.
 
 Every unit consulted declares something the goal mentions, or is in
 the asking module's dependency closure. Trait lookup therefore reads

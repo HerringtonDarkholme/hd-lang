@@ -210,7 +210,7 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
 - **The solver memo is never persisted** and is never part of a key. It
   lives for one run (docs/compiler/type-checking.md (trait solver) §7.1). A
   goal that reads the candidate directory holds its context's
-  `ImplUniverseId`, a run ID computed from the closure that the key
+  impl universe, a run ID computed from the closure that the key
   lists.
 - **Header checks (stage B)** read interfaces only, no bodies, so
   `hdr_key` names interface hashes. A tuple template's member steps come

@@ -130,7 +130,7 @@ of things reuses these rules; a new kind becomes a new generic rule in
   `callee_reps`. A body plan reads the body's TIR (covered by the TIR
   hash) and the pass knobs (covered by the pipeline hash). The one
   cross-body read is the callee's `spec_params` at the caller; its effect
-  is the copy's instance key (`known_key`), which `hash_target` hashes
+  is the copy's instance key (`known_key`), which is hashed
   into the caller's `callee_reps`. A `KnownClosure` follows from the
   instance's own TIR, arguments and known list.
 - **No cache entry.** Plans are memoized per run, not stored: the passes
@@ -261,7 +261,7 @@ caller which arguments it may lend. Trait-method meets and escape facts
 for frame slots measured no gain.
 
 - **What a summary says** (`pkg.program.owning`, `Summed`; the
-  driver keeps it as bytes, `own/reuse/recorded.rs`): facts of a body's
+  driver keeps it as bytes, `own/recorded.rs`): facts of a body's
   code, never of its signature, which type checking never reads. `kept`
   marks the parameters the body may keep past the call, and every
   parameter that holds a `Drop` value, whose hooks then run at the
@@ -330,7 +330,7 @@ Wasm's `select`, which Cranelift lowers to a conditional move.
 Cost: one pass over the tags; per `If`, its arms' members, each
 instruction in at most one arm; a binary search of the storage rows per
 update; one rebuild of each touched block record and one renumbering.
-Linear in the body (`every_update_becomes_a_select_and_the_work_is_linear`).
+Linear in the body.
 
 # Calling Known Closures Directly
 
