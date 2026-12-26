@@ -334,7 +334,7 @@ fn apart() -> bool {
 /// no file that runs, or the compile when there is none.
 #[cfg(feature = "wasmtime")]
 pub(crate) fn program_image() -> Result<PathBuf, String> {
-    let engine = crate::engine::native_key(false)?;
+    let engine = crate::engine::program_key()?;
     let make = crate::engine::program_image;
     let path = image_by(Program::Hd, hd_stages::HD, engine, make).file()?;
     let own = apart().then(uncached_images).flatten();
