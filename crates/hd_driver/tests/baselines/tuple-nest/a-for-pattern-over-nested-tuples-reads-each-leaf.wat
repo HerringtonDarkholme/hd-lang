@@ -4,7 +4,6 @@
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[(string, (string, (string, string)))]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[(string, (string, (string, string)))]" (param i32) (result i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
-  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl[T] List[T].len[string]" (func $"impl[T] List[T].len[string]" (param i32) (result i32)))
   (import "fixture" "impl[T] Buffer[T].capacity[string]" (func $"impl[T] Buffer[T].capacity[string]" (param i32) (result i32)))
   (import "fixture" "collection_capacity_sum" (func $collection_capacity_sum (param i32 i32) (result i32)))
@@ -101,6 +100,10 @@
               i32.add
               local.get $a1.1
               i32.add
+              local.get $a2.1
+              i32.add
+              local.get $xs.buffer.capacity
+              i32.add
               local.set $value.1
               local.get $value.1
               i32.eqz
@@ -129,83 +132,21 @@
               local.get $a1.1
               i32.add
               local.set $self
-              i32.const 0
-              local.get $value.1
-              i32.add
+              local.get $self
+              local.get $a2.0
+              local.get $a2.1
+              call $rt:memory_copy/0/0
+              local.get $self
               local.get $a2.1
               i32.add
               local.set $self
               local.get $self
-              i32.eqz
-              if (result i32)
-                i32.const 16
-              else
-                local.get $self
-                call $rt:str
-              end
-              local.set $size
-              local.get $size
-              local.set $t1
-              local.get $t1
-              local.get $value.0
-              local.get $value.1
-              call $rt:memory_copy/0/0
-              local.get $t1
-              local.get $value.1
-              i32.add
-              local.set $t1
-              local.get $t1
-              local.get $a2.0
-              local.get $a2.1
-              call $rt:memory_copy/0/0
-              local.get $t1
-              local.get $a2.1
-              i32.add
-              local.set $t1
-              local.get $value.0
-              call $rt:release_known
-              i32.const 0
-              local.set $value.0
-              i32.const 0
-              local.set $value.1
-              i32.const 0
-              local.get $self
-              i32.add
-              local.get $xs.buffer.capacity
-              i32.add
-              local.set $value.1
-              local.get $value.1
-              i32.eqz
-              if (result i32)
-                i32.const 16
-              else
-                local.get $value.1
-                call $rt:str
-              end
-              local.set $value.0
-              local.get $value.0
-              local.set $t1
-              local.get $t1
-              local.get $size
-              local.get $self
-              call $rt:memory_copy/0/0
-              local.get $t1
-              local.get $self
-              i32.add
-              local.set $t1
-              local.get $t1
               local.get $xs.len
               local.get $xs.buffer.capacity
               call $rt:memory_copy/0/0
-              local.get $t1
+              local.get $self
               local.get $xs.buffer.capacity
               i32.add
-              local.set $t1
-              local.get $size
-              call $rt:release_known
-              i32.const 0
-              local.set $size
-              i32.const 0
               local.set $self
               local.get $out
               local.set $self

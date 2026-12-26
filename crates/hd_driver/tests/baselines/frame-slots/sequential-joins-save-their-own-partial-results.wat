@@ -1979,18 +1979,24 @@
           i32.store $heap offset=56
           local.set $right.0
           local.set $t4
+          local.get $d.0
+          local.get $right.1
+          local.set $left.1
+          local.set $c.0
           local.get $left.0
           local.get $right.0
           i32.add
-          local.tee $left.1
+          local.get $left.1
+          i32.add
+          local.tee $right.1
           i32.eqz
           if (result i32)
             i32.const 16
           else
-            local.get $left.1
+            local.get $right.1
             call $rt:str
           end
-          local.tee $c.0
+          local.tee $d.0
           local.tee $t6
           local.get $t3
           local.get $left.0
@@ -1998,9 +2004,24 @@
           local.get $t6
           local.get $left.0
           i32.add
+          local.tee $t6
           local.get $t4
           local.get $right.0
           call $rt:memory_copy/0/0
+          local.get $t6
+          local.get $right.0
+          i32.add
+          local.get $c.0
+          local.get $left.1
+          call $rt:memory_copy/0/0
+    ;; 12 |     let (a, b) = join!(ready(left), ready(right))
+          local.get $c.0
+          global.get $heap_floor
+          i32.ge_u
+          if
+            local.get $c.0
+            call $rt:release_ref
+          end
           local.get $t4
           global.get $heap_floor
           i32.ge_u
@@ -2013,47 +2034,6 @@
           i32.ge_u
           if
             local.get $t3
-            call $rt:release_ref
-          end
-          local.get $d.0
-          local.get $right.1
-          local.set $left.0
-          local.set $right.0
-          local.get $left.1
-          local.get $left.0
-          i32.add
-          local.tee $right.1
-          i32.eqz
-          if (result i32)
-            i32.const 16
-          else
-            local.get $right.1
-            call $rt:str
-          end
-          local.tee $d.0
-          local.tee $t3
-          local.get $c.0
-          local.get $left.1
-          call $rt:memory_copy/0/0
-          local.get $t3
-          local.get $left.1
-          i32.add
-          local.get $right.0
-          local.get $left.0
-          call $rt:memory_copy/0/0
-    ;; 12 |     let (a, b) = join!(ready(left), ready(right))
-          local.get $right.0
-          global.get $heap_floor
-          i32.ge_u
-          if
-            local.get $right.0
-            call $rt:release_ref
-          end
-          local.get $c.0
-          global.get $heap_floor
-          i32.ge_u
-          if
-            local.get $c.0
             call $rt:release_ref
           end
           local.get $d.0

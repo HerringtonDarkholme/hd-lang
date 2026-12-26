@@ -22,8 +22,6 @@ fn over_ref(xs: &List[string]) -> usize:
 fn over_mut(xs: &mut List[string]) -> void:
     for x in &mut *xs:
         *x += "!"
-> app/main/over_mut
->   release counted reference (overwritten)
 
 fn keep_each(xs: List[string]) -> List[string]:
     let mut out: List[string] = []
