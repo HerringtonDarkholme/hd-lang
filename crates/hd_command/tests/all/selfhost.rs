@@ -521,6 +521,28 @@ fn a_hint_reads_the_import_index_the_front_stage_built_once() {
     }
 }
 
+/// A REPL input reads only the modules it reaches, and std's import index
+/// reads all of std: the index that an input stores is the one that a check
+/// makes, so a later check names every home.
+#[test]
+fn a_repl_input_builds_the_import_index_of_all_of_std() {
+    let dir = empty_package("hint-repl");
+    let work = dir.join("work.json");
+    std::fs::write(dir.join("session.in"), "missing()\n").unwrap();
+    let out = run_stage(&dir, &work, "", None, &["--repl", "session.in"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("`missing` is not defined"), "{out:?}");
+    let program = include_str!("programs/selfhost/hint_homes.hd");
+    std::fs::write(dir.join("src/main.hd"), program).unwrap();
+    let out = check(&dir, &work);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let homes = "`max` has several public std homes: `std.cmp`, `std.validate`";
+    assert!(stderr.contains(homes), "{stderr}");
+    // It read the input's index and made none.
+    let report = std::fs::read_to_string(&work).unwrap();
+    assert!(counter(&report, "stage_parses") <= 50, "{report}");
+}
+
 /// The real check stage: the bodies hd checked are taken in place of the
 /// Rust checker's. The program builds to the bytes it builds to without
 /// the stage, a binding that a ported function assigns is read again and not
