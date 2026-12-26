@@ -193,6 +193,8 @@ pub struct Cx:
     ## Per instance, the facts its parameters carry.
     pub fact_contexts: Map[u32, Origin] = {}
     pub fact_proofs: Map[(u32, Origin), *List[Origin]] = {}
+    ## The bodies, each at its arguments, whose context keys are recorded.
+    pub context_bodies: Set[(u32, u32)] = Set::new()
 
 ## The state collection starts in.
 pub fn new_cx(
