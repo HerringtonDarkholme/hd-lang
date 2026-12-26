@@ -1,14 +1,14 @@
-//! The disk `SourceSet` and program discovery: the package root, its
-//! name from `hd.toml`, and the entry module.
+//! The disk `SourceSet`, and a command's packages as the driver takes them.
+//! The package stage finds and lists them (`selfhost/src/deps/program.hd`).
 
-use hd_base::SliceSort as _;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use hd_base::{Hash128, HashMap};
-use hd_diag::Code;
+use hd_base::{Hash128, HashMap, SliceSort as _};
+use hd_deps::Runnable;
 use hd_driver::{BuildProfile, CacheVerification, Dependency, Packages};
-use hd_project::{Grant, Manifest, SourceEntry, SourceSet, content_stamp, module_below};
+use hd_project::{Grant, SourceEntry, SourceSet, content_stamp, module_below};
 
 use crate::report::{Diag, Edit, Fix};
 
@@ -137,15 +137,24 @@ impl DiskSources {
         }
     }
 
-    /// A path relative to the package directory as discovery lists it.
-    pub fn listed(&self, path: &str) -> String {
-        match &self.src {
-            Some(dir) => path
-                .strip_prefix(dir.as_str())
-                .and_then(|rest| rest.strip_prefix('/'))
-                .map_or_else(|| path.to_owned(), |rest| format!("src/{rest}")),
-            None => path.to_owned(),
-        }
+    /// The files `of` a package.
+    ///
+    /// cost: one `stat` per file.
+    fn of(of: &hd_deps::Files, now: std::time::SystemTime) -> DiskSources {
+        let src = &of.source_directory;
+        let mut identity = hd_base::StableHasher::new("disk-sources");
+        identity.str(&of.directory.to_string_lossy());
+        identity.str(src);
+        let mut sources = DiskSources {
+            root: of.directory.clone(),
+            src: (src != "src").then(|| src.clone()),
+            identity: Some(identity.finish()),
+            ..DiskSources::default()
+        };
+        sources.files = (of.files.iter())
+            .map(|path| entry_of(&sources.disk_path(path), path.clone(), now))
+            .collect();
+        sources
     }
 
     /// Where a listed path is on disk.
@@ -266,6 +275,17 @@ pub(crate) fn stamp(meta: &std::fs::Metadata, now: std::time::SystemTime) -> Opt
     }
 }
 
+/// The row of the file at `path`, listed as `listed`, when the listing began
+/// at `now`.
+fn entry_of(path: &Path, listed: String, now: std::time::SystemTime) -> SourceEntry {
+    let meta = std::fs::metadata(path).ok();
+    SourceEntry {
+        path: listed,
+        size: meta.as_ref().map_or(0, std::fs::Metadata::len),
+        stamp: meta.and_then(|m| stamp(&m, now)),
+    }
+}
+
 /// What a directory entry is for a walk: a directory, a regular file, or
 /// neither. A symbolic link is judged by its target, through `stat`, which
 /// never opens it. FIFOs, sockets and devices are neither, so a walk never
@@ -306,111 +326,17 @@ pub(crate) fn read_regular(path: &Path) -> Option<Vec<u8>> {
     std::fs::read(path).ok()
 }
 
-/// A path relative to the package directory at `root`, as discovery lists
-/// it: under `src/` when it lies in the package's source root.
-pub fn listed_path(root: &Path, rel: &str) -> String {
-    let src = source_dir(root);
-    match rel
-        .strip_prefix(src.as_str())
-        .and_then(|r| r.strip_prefix('/'))
-    {
-        Some(rest) if src != "src" => format!("src/{rest}"),
-        _ => rel.to_owned(),
-    }
-}
-
-/// A package's source root on disk: its `[source] root`, or `src`
-/// (`module.manifest.source-root`).
-pub fn source_dir(root: &Path) -> String {
-    manifest_of(root)
-        .ok()
-        .flatten()
-        .and_then(|m| m.source_root?.value)
-        .map_or_else(
-            || "src".to_owned(),
-            |dir| dir.trim_end_matches('/').to_owned(),
-        )
-}
-
-fn walk(
-    root: &Path,
-    dir: &Path,
-    now: std::time::SystemTime,
-    out: &mut Vec<SourceEntry>,
-) -> Result<(), String> {
-    let real = hd_run::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
-    walk_below(root, dir, now, out, &mut vec![real])
-}
-
-/// Lists the sources below `dir`. `open` holds the real paths of the
-/// directories being walked, outermost first. A linked directory at or
-/// above one of them (`src/loop -> ..`) would be walked again forever, so
-/// it is skipped; any other linked directory is walked like a real one.
-fn walk_below(
-    root: &Path,
-    dir: &Path,
-    now: std::time::SystemTime,
-    out: &mut Vec<SourceEntry>,
-    open: &mut Vec<PathBuf>,
-) -> Result<(), String> {
-    // The stats are how an edit is seen at all without a file-system
-    // watcher (git's status does the same); their stamps spare the reads
-    // and hashes of every unchanged file (`crates/hd_cache/DESIGN.md` §5.5).
-    // cost: per run, one listing per source directory and one `stat` per
-    // file: metadata only, no file is opened or read.
-    let entries = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let mut paths: Vec<_> = entries
-        .flatten()
-        .map(|e| (e.path(), entry_kind(&e)))
-        .collect();
-    paths.sort_stable_by(|a, b| a.0.cmp(&b.0));
-    for (p, kind) in paths {
-        let name = p
-            .file_name()
-            .map_or_default(|n| n.to_string_lossy().into_owned());
-        if name.starts_with('.') || name == "build" {
-            continue;
-        }
-        let source = p.extension().is_some_and(|x| x == "hd");
-        let Ok(kind) = kind else {
-            continue;
-        };
-        if kind == Kind::Dir {
-            let Ok(real) = hd_run::canonicalize(&p) else {
-                continue;
-            };
-            if open.iter().any(|d| d.starts_with(&real)) {
-                continue;
-            }
-            open.push(real);
-            walk_below(root, &p, now, out, open)?;
-            open.pop();
-        } else if kind == Kind::File && source {
-            let rel = p
-                .strip_prefix(root)
-                .map_err(|e| e.to_string())?
-                .to_string_lossy()
-                .replace('\\', "/");
-            let meta = std::fs::metadata(&p).ok();
-            out.push(SourceEntry {
-                path: rel,
-                size: meta.as_ref().map_or(0, std::fs::Metadata::len),
-                stamp: meta.and_then(|m| stamp(&m, now)),
-            });
-        }
-    }
-    Ok(())
-}
-
 /// A package's requirements: each dependency key, as `hd.toml` spells it,
 /// and its package index,
 /// 0 for the root and `i + 1` for `Program::deps[i]`.
 pub type Requires = Vec<(String, u16)>;
 
+#[derive(Clone)]
 pub struct Program {
     pub std: &'static hd_driver::StandardLibrary,
     pub host_packages: Vec<hd_driver::HostPackage>,
-    pub dependency_sums: hd_deps::Sum,
+    /// The `hd.sum` lines of the release assets of the versions it reaches.
+    pub pins: BTreeMap<String, String>,
     /// Whether its build gives the C tables of the root's C-bound host
     /// traits (`Output::c_tables`), for the header `hd build` writes
     /// (`cli.host.c.header`).
@@ -431,6 +357,8 @@ pub struct Program {
     /// A single-file program's FILE as the command line wrote it
     /// (`cli.diagnostic.file`).
     pub as_written: Option<String>,
+    /// Whether its manifest is no TOML, so nothing else of it is known.
+    pub unread: bool,
     /// Whether it is a single-file program, alone without an `hd.toml`
     /// (`trait.typeid.name.single-file`).
     pub single_file: bool,
@@ -442,8 +370,9 @@ pub struct Program {
     /// Its package's directory, which the table's path entries are
     /// relative to; `None` outside a package.
     pub package_dir: Option<PathBuf>,
-    /// Its executables' entry modules, by path below the source root.
-    pub entries: Vec<String>,
+    /// What `hd run NAME` can run (`cli.exe.*`, `cli.task.*`).
+    pub executables: Vec<Runnable>,
+    pub tasks: Vec<Runnable>,
     /// This selected package's `[lint]` table. Dependency policy is never
     /// carried into the root command.
     pub lint: Option<hd_project::LintTable>,
@@ -459,7 +388,7 @@ impl Program {
         Program {
             std,
             host_packages: Vec::new(),
-            dependency_sums: hd_deps::Sum::default(),
+            pins: BTreeMap::new(),
             c_tables: false,
             sources: DiskSources::default(),
             package: String::new(),
@@ -469,11 +398,13 @@ impl Program {
             deps: Vec::new(),
             problems: Vec::new(),
             as_written: None,
+            unread: false,
             single_file: false,
             capabilities: Vec::new(),
             dev_capabilities: Vec::new(),
             package_dir: None,
-            entries: Vec::new(),
+            executables: Vec::new(),
+            tasks: Vec::new(),
             lint: None,
             manifest_target: None,
         }
@@ -481,6 +412,7 @@ impl Program {
 }
 
 /// A package that a path requirement reaches.
+#[derive(Clone)]
 pub struct DiskPackage {
     pub name: String,
     /// Its identity, as `hd_deps::Package::identity`.
@@ -492,6 +424,23 @@ pub struct DiskPackage {
 }
 
 impl Program {
+    /// The program whose entry module is the package's file `file`.
+    #[must_use]
+    pub fn with_entry(self, file: &str) -> Program {
+        Program {
+            entry: module_below(file),
+            ..self
+        }
+    }
+
+    /// The modules of its executables below `src`.
+    pub(crate) fn entries(&self) -> Vec<String> {
+        (self.executables.iter())
+            .filter(|e| e.file.starts_with("src/"))
+            .map(|e| module_below(&e.file))
+            .collect()
+    }
+
     /// Narrows the sources to one program's (`hd_project::in_program`).
     pub fn only_program(&mut self, entry_file: &str) {
         self.sources
@@ -505,6 +454,32 @@ impl Program {
         } else {
             Some(&self.deps.get(usize::from(package) - 1)?.sources.root)
         }
+    }
+
+    /// The name of a package of the program, with the root at index zero.
+    fn package_name(&self, package: u16) -> Option<&str> {
+        if package == 0 {
+            return Some(&self.package);
+        }
+        Some(&self.deps.get(usize::from(package) - 1)?.name)
+    }
+
+    /// The C library `library` that the `[host]` entry of `trait_path` in a
+    /// package of the program names.
+    pub(crate) fn library<'a>(
+        &'a self,
+        package: u16,
+        library: &'a str,
+        trait_path: &'a str,
+    ) -> Option<hd_deps::Wanted<'a>> {
+        let host = self.host_packages.iter().find(|p| p.package == package)?;
+        Some(hd_deps::Wanted {
+            directory: self.package_directory(package)?,
+            source: host.versioned_source.as_deref(),
+            package: self.package_name(package)?,
+            library,
+            trait_path,
+        })
     }
 
     /// The packages around the root, as the driver takes them.
@@ -542,7 +517,7 @@ impl Program {
                     fetched: d.fetched,
                 })
                 .collect(),
-            entries: self.entries.clone(),
+            entries: self.entries(),
             dev_requires: self.dev_requires.clone(),
             profile: None,
             single_file: self.single_file,
@@ -571,444 +546,327 @@ impl Program {
     }
 }
 
-/// A package directory's manifest, if it has one.
-fn manifest_of(dir: &Path) -> Result<Option<Manifest>, String> {
-    Ok(manifest_read(dir)?.map(|read| read.manifest))
+/// Loads the packages in `directories`, each with every package it reaches
+/// (`selfhost/src/deps/program.hd`): one job, whatever their number. An
+/// entry is why its package has no program; a manifest's own problems are
+/// the program's.
+pub fn load_packages(directories: &[&Path]) -> Result<Vec<Result<Program, String>>, String> {
+    let _span = hd_base::trace::span("phase", || "load package".to_owned());
+    // Taken before any file is listed, so a write after it is never trusted
+    // as settled (`stamp`).
+    let now = std::time::SystemTime::now();
+    install();
+    let mut remote = hd_deps::Remote::new(crate::cache_root());
+    let loaded = remote.load(directories, None, hd_deps::Mode::Verify)?;
+    with_libraries(&mut remote, directories, loaded, now)
 }
 
-/// The same, with the rules it breaks and its valid grants.
-fn manifest_read(dir: &Path) -> Result<Option<hd_deps::Read>, String> {
-    match std::fs::read_to_string(dir.join("hd.toml")) {
-        Ok(text) => parse_manifest(&text)
-            .map(Some)
-            .map_err(|e| format!("{}: {e}", dir.join("hd.toml").display())),
-        Err(_) => Ok(None),
-    }
+/// The package that the target `word` of `hd install` names
+/// (`cli.install.*`), and its program.
+pub(crate) fn load_installed(word: &str) -> Result<(hd_deps::Installed, Program), String> {
+    install();
+    let now = std::time::SystemTime::now();
+    let mut remote = hd_deps::Remote::new(crate::cache_root());
+    let mut found = remote.install_source(word)?;
+    let loaded = std::mem::take(&mut found.loaded);
+    let mut programs = with_libraries(&mut remote, &[&found.directory], loaded, now)?;
+    let program = programs.pop().ok_or("one package has one program")??;
+    Ok((found, program))
 }
 
-/// Where selection starts for the package at `root`, and the directory of
-/// its `hd.sum`: the package and the other members of its workspace, with
-/// the workspace root (`module.workspace.selection`,
-/// `module.workspace.sum`), or the package alone (`module.sum.records`).
-pub fn selection_start(root: &Path) -> (PathBuf, Vec<PathBuf>) {
-    let Some((ws, members)) = enclosing_workspace(root) else {
-        return (root.to_path_buf(), vec![root.to_path_buf()]);
-    };
-    let same = |a: &Path, b: &Path| {
-        hd_run::canonicalize(a).is_ok_and(|a| hd_run::canonicalize(b).ok() == Some(a))
-    };
-    let mut all = vec![root.to_path_buf()];
-    all.extend(members.into_iter().filter(|m| !same(m, root)));
-    (ws, all)
-}
-
-/// The `hd.sum` in `dir`, empty when it has none, or the line and message
-/// of why it cannot be read.
-pub fn read_sum(dir: &Path) -> Result<hd_deps::Sum, (u32, String)> {
-    match std::fs::read_to_string(dir.join("hd.sum")) {
-        Ok(text) => hd_deps::Sum::parse(&text).map_err(|e| (e.line, e.message)),
-        Err(_) => Ok(hd_deps::Sum::default()),
-    }
-}
-
-/// A local package's host identity (`module.host.package.local-identity`):
-/// its directory relative to the root package's, `/`-separated, `.` for
-/// the root itself. The module a build writes names the package by its
-/// hash, so the same source gives the same bytes in any directory, as
-/// rustc's `--remap-path-prefix` and Go's `-trimpath` keep the build
-/// directory out of what they write. Unlike them it needs no flag: the
-/// path from the root is all a provider lookup needs, since a build and
-/// its run select from the same root. Only a package on another volume
-/// than the root keeps its absolute directory. O(path components).
-fn local_host_identity(root: &Path, dir: &Path) -> String {
-    match shown_from(root, dir) {
-        shown if shown.is_empty() => ".".to_owned(),
-        shown => shown,
-    }
-}
-
-/// `path` as shown from the directory `from`: relative to it when both
-/// are below one directory, else as it is.
-pub fn shown_from(from: &Path, path: &Path) -> String {
-    let from: Vec<_> = from.components().collect();
-    let to: Vec<_> = path.components().collect();
-    let common = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
-    if common == 0 {
-        return path.display().to_string();
-    }
-    let mut parts: Vec<String> = vec!["..".to_owned(); from.len() - common];
-    parts.extend(
-        to[common..]
-            .iter()
-            .map(|c| c.as_os_str().to_string_lossy().into_owned()),
-    );
-    parts.join("/")
-}
-
-/// A dependency problem as a diagnostic at its line of `hd.toml`, shown
-/// from the directory `from`.
-pub fn problem_diag(from: &Path, p: &hd_deps::Problem) -> Diag {
-    let file = shown_from(from, &p.place.directory.join("hd.toml"));
-    Diag::error(p.code, &p.message).at(&file, Some(p.place.line as usize))
-}
-
-/// The successful dependency selection shared by the members of one
-/// command (`module.workspace.selection`). Sources, diagnostics and the
-/// root-relative dependency order still belong to each member.
-#[derive(Default)]
-pub(crate) struct WorkspaceSelection {
-    graphs: Vec<hd_deps::Selection>,
-    members: HashMap<PathBuf, (usize, usize)>,
-    #[cfg(test)]
-    selections: std::cell::Cell<usize>,
-}
-
-impl WorkspaceSelection {
-    pub(crate) fn load(&mut self, root: &Path) -> Result<Program, String> {
-        load_with_selection(root, "main", Some(self))
-    }
-
-    fn remember(&mut self, workspace: &Path, members: &[PathBuf], graph: hd_deps::Selection) {
-        // cost: one index over the selected graph and one pass over
-        // member paths. A path dependency is not itself a member. An
-        // intervening manifest can also give a listed member a different
-        // enclosing workspace, in which case it selects for itself.
-        let indices: HashMap<_, _> = graph
-            .packages
-            .iter()
-            .enumerate()
-            .map(|(i, p)| (p.directory.as_path(), i))
-            .collect();
-        for member in members {
-            let Ok(dir) = hd_run::canonicalize(member) else {
-                continue;
-            };
-            if let Some(&i) = indices.get(dir.as_path())
-                && dir.parent().and_then(nearest_manifest).as_deref() == Some(workspace)
-            {
-                self.members.insert(dir, (self.graphs.len(), i));
-            }
-        }
-        self.graphs.push(graph);
-    }
-}
-
-/// The packages the root's requirements reach, selected and fetched
-/// (`cli.dep.implicit-fetch`), in the order they are first reached, and
-/// the root's own requirements and dev requirements, with the problems of
-/// the selection at their lines. Only the root's `[dev-dependencies]` are
-/// linked (`module.select.dev-dependencies`). One directory or version is
-/// one package, so a cycle stays finite, and the build reports it
-/// (`module.cycle.package`). Native fetching may append asset pins, but
-/// never source pins (`cli.dep.build-records`).
-fn dependencies(
-    root: &Path,
-    workspace: Option<&mut WorkspaceSelection>,
-) -> Result<Dependencies, String> {
-    if manifest_of(root)?.is_none() {
-        return Ok(Dependencies::default());
-    }
-    let canonical = hd_run::canonicalize(root).map_err(|e| e.to_string())?;
-    if let Some(shared) = &workspace
-        && let Some(&(graph, i)) = shared.members.get(&canonical)
-    {
-        return selected_dependencies(&canonical, &shared.graphs[graph], i, Vec::new());
-    }
-    let (sum_dir, members) = selection_start(root);
-    let mut problems = Vec::new();
-    let sum = read_sum(&sum_dir).unwrap_or_else(|(line, message)| {
-        let file = shown_from(&canonical, &sum_dir.join("hd.sum"));
-        problems.push((
-            None,
-            Diag::error(None, &message).at(&file, Some(line as usize)),
-        ));
-        hd_deps::Sum::default()
-    });
-    #[cfg(test)]
-    if let Some(shared) = &workspace {
-        shared.selections.set(shared.selections.get() + 1);
-    }
-    let sel = hd_deps::Remote::new(crate::cache_root()).select(
-        &members,
-        None,
-        &sum,
-        hd_deps::Mode::Verify,
-    )?;
+/// The programs of `loaded`, once the C libraries they need are fetched.
+#[cfg_attr(not(feature = "wasmtime"), allow(unused_variables))]
+fn with_libraries(
+    remote: &mut hd_deps::Remote,
+    directories: &[&Path],
+    loaded: hd_deps::Loaded,
+    now: std::time::SystemTime,
+) -> Result<Vec<Result<Program, String>>, String> {
     #[cfg(feature = "wasmtime")]
-    let mut sel = sel;
-    #[cfg(feature = "wasmtime")]
-    if problems.is_empty() && sel.problems.is_empty() {
-        match crate::native_assets::prepare_selected(&mut sel, &members) {
-            Ok(pins) if pins.is_empty() => {}
-            Ok(pins) => {
-                // Source pins are already verified. Only first-download asset
-                // pins may be appended by an implicit fetch (`cli.dep.build-records`).
-                let mut updated = sum;
-                updated.entries.extend(pins);
-                crate::dep_cmd::write_files(&[(sum_dir.join("hd.sum"), updated.text()?)])?;
+    {
+        let mut loaded = loaded;
+        let problems = crate::native_fetch::fetch_missing(remote, directories, &mut loaded)?;
+        let mut programs = programs(loaded, now)?;
+        for (program, problems) in programs.iter_mut().zip(problems) {
+            if let Ok(program) = program {
+                program.problems.splice(0..0, problems);
             }
-            Err(diags) => problems.extend(diags.into_iter().map(|diag| (None, diag))),
         }
+        Ok(programs)
     }
-    for p in &sel.problems {
-        let line = (p.place.directory == canonical).then_some(p.place.line);
-        problems.push((line, problem_diag(&canonical, p)));
-    }
-    if sel
-        .packages
-        .first()
-        .is_none_or(|p| p.directory != canonical)
-    {
-        return Ok(Dependencies {
-            problems,
-            ..Dependencies::default()
-        });
-    }
-    // An error is ordered and located relative to the root that selected
-    // it. Preserve that order by sharing only successful selections.
-    let deps = selected_dependencies(&canonical, &sel, 0, problems)?;
-    if let Some(shared) = workspace
-        && members.len() > 1
-        && deps.problems.is_empty()
-    {
-        shared.remember(&sum_dir, &members, sel);
-    }
-    Ok(deps)
+    #[cfg(not(feature = "wasmtime"))]
+    programs(loaded, now)
 }
 
-fn selected_dependencies(
-    canonical: &Path,
-    sel: &hd_deps::Selection,
-    first_index: usize,
-    problems: Vec<(Option<u32>, Diag)>,
-) -> Result<Dependencies, String> {
-    let first = &sel.packages[first_index];
-    // The root's part of the graph, the root first.
-    let mut index: hd_base::HashMap<usize, u16> = [(first_index, 0)].into_iter().collect();
-    let mut order = vec![first_index];
-    let mut next = 0;
-    while next < order.len() {
-        let p = &sel.packages[order[next]];
-        let dev: &[(String, usize)] = if next == 0 { &p.dev_requires } else { &[] };
-        for (_, t) in p.requires.iter().chain(dev) {
-            if !index.contains_key(t) {
-                index.insert(*t, u16::try_from(order.len()).map_err(|e| e.to_string())?);
-                order.push(*t);
-            }
-        }
-        next += 1;
+/// The package that `hd run` runs in the directory `cwd`: in workspace mode,
+/// or with the `-p` flags `names`, the member with an executable or task
+/// `name` (`cli.workspace.run-*`, `cli.workspace.select.*`), else the
+/// package around it.
+pub(crate) fn package_to_run(
+    cwd: &Path,
+    name: Option<&str>,
+    names: &[String],
+) -> Result<Option<PathBuf>, String> {
+    let found = targets_in(cwd, names)?;
+    if found.members.is_none() {
+        return Ok(found.package);
     }
-    let edges = |list: &[(String, usize)]| -> Requires {
-        list.iter().map(|(n, t)| (n.clone(), index[t])).collect()
-    };
-    let mut deps = Vec::new();
-    for &i in &order[1..] {
-        let p = &sel.packages[i];
-        let (sources, name) = sources_listed(&p.directory, Listing::Library)?;
-        deps.push(DiskPackage {
-            name,
-            identity: p.identity.clone(),
-            sources,
-            requires: edges(&p.requires),
-            fetched: p.fetched.is_some(),
-        });
-    }
-    let host_packages = order
-        .iter()
-        .map(|&i| {
-            let p = &sel.packages[i];
-            hd_driver::HostPackage {
-                package: index[&i],
-                identity: match p.fetched {
-                    Some(_) => p.identity.clone(),
-                    None => local_host_identity(&first.directory, &p.directory),
-                },
-                versioned_source: p.fetched.clone(),
-                declarations: p.manifest.host.clone(),
-                manifest: shown_from(canonical, &p.directory.join("hd.toml")),
-            }
-        })
+    hd_deps::member_to_run(cwd, names, name)
+}
+
+/// The members of a workspace that a command works on.
+pub(crate) fn load_members(
+    members: &[hd_deps::Member],
+) -> Result<Vec<Result<Program, String>>, String> {
+    load_packages(&members.iter().map(|m| &*m.directory).collect::<Vec<_>>())
+}
+
+/// The package in `root` ([`load_packages`]).
+pub fn load_package(root: &Path) -> Result<Program, String> {
+    let [program] = <[_; 1]>::try_from(load_packages(&[root])?)
+        .map_err(|_| "one package has one program".to_owned())?;
+    program
+}
+
+/// The programs of what the package stage loaded.
+///
+/// cost: one `stat` per listed file, metadata only. The stats are how an
+/// edit is seen at all without a file-system watcher (git's status does the
+/// same); their stamps spare the reads and hashes of every unchanged file
+/// (`crates/hd_cache/DESIGN.md` §5.5).
+pub(crate) fn programs(
+    loaded: hd_deps::Loaded,
+    now: std::time::SystemTime,
+) -> Result<Vec<Result<Program, String>>, String> {
+    let std = crate::stdlib::library()?;
+    let mut files: Vec<(String, DiskSources)> = (loaded.files.iter())
+        .map(|f| (f.name.clone(), DiskSources::of(f, now)))
         .collect();
-    Ok(Dependencies {
-        // cost: one ordered range per selected package, copying only its
-        // existing asset pins; no second hd.sum read or source-pin clone.
-        dependency_sums: hd_deps::Sum {
-            entries: order
-                .iter()
-                .filter_map(|&i| sel.packages[i].fetched.as_deref())
-                .flat_map(|source| {
-                    let prefix = format!("{source}/native/");
-                    sel.sums
-                        .range(prefix.clone()..)
-                        .take_while(move |(key, _)| key.starts_with(&prefix))
-                        .map(|(key, hash)| (key.clone(), hash.clone()))
+    for d in loaded
+        .programs
+        .iter()
+        .flatten()
+        .flat_map(|p| &p.dependencies)
+    {
+        // A dependency is used through its library alone, so its listing
+        // leaves out its tests and tasks (`cli.task.no-path`).
+        files[d.files].1.partial = true;
+    }
+    let program = |p: hd_deps::Program| {
+        let (package, sources) = files[p.files].clone();
+        let deps = (p.dependencies.into_iter()).map(|d| {
+            let (name, sources) = files[d.files].clone();
+            DiskPackage {
+                name,
+                identity: d.identity,
+                sources,
+                requires: d.requires,
+                fetched: d.fetched,
+            }
+        });
+        let host_packages = (0..).zip(p.host_packages);
+        let host_packages = host_packages.map(|(package, p)| hd_driver::HostPackage {
+            package,
+            identity: p.identity,
+            versioned_source: p.versioned_source,
+            declarations: p.declarations,
+            manifest: p.manifest,
+        });
+        Program {
+            package,
+            package_dir: Some(sources.root.clone()),
+            sources,
+            host_packages: host_packages.collect(),
+            pins: p.pins,
+            entry: "main".to_owned(),
+            requires: p.requires,
+            dev_requires: p.dev_requires,
+            deps: deps.collect(),
+            unread: p.unread,
+            problems: p.problems.into_iter().map(diag).collect(),
+            capabilities: p.capabilities,
+            dev_capabilities: p.dev_capabilities,
+            executables: p.executables,
+            tasks: p.tasks,
+            lint: p.lint,
+            manifest_target: (p.target).and_then(|t| hd_driver::WasmTarget::parse(&t)),
+            ..Program::base(std)
+        }
+    };
+    let programs = loaded.programs.into_iter();
+    Ok(programs.map(|p| p.map(program)).collect())
+}
+
+/// A diagnostic of the package stage, as a command reports it.
+pub(crate) fn diag(report: hd_deps::Report) -> Diag {
+    let mut out = Diag::error(report.code, &report.message);
+    (out.file, out.line, out.column) = (report.place.file, report.place.line, report.place.column);
+    out.fixes = report
+        .fixes
+        .into_iter()
+        .map(|f| Fix {
+            message: f.message,
+            exact: f.exact,
+            edits: (f.edits.into_iter())
+                .map(|e| Edit {
+                    file: e.file,
+                    start: e.start,
+                    end: e.end,
+                    text: e.text,
                 })
                 .collect(),
+        })
+        .collect();
+    out
+}
+
+/// Whose `target` is ([`hd_deps::file_in`]).
+pub(crate) fn file_in(target: &Path) -> Result<hd_deps::FileIn, String> {
+    install();
+    let path = std::path::absolute(target).map_err(|e| format!("{}: {e}", target.display()))?;
+    hd_deps::file_in(&path, target.parent().unwrap_or(Path::new("")))
+}
+
+/// FILE as a single-file program, whether or not a package holds it
+/// (`cli.file.run`): only FILE is a source, and it may use only std
+/// (`module.single-file.definition`).
+pub fn load_file(target: &Path) -> Result<Program, String> {
+    if target.extension().is_none_or(|x| x != "hd") {
+        return Err(format!("{}: not an .hd file", target.display()));
+    }
+    load_alone(target, file_in(target)?)
+}
+
+/// The same, of a file that [`file_in`] looked up.
+pub(crate) fn load_alone(target: &Path, found: hd_deps::FileIn) -> Result<Program, String> {
+    let single = found.single?;
+    let root = target
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let name = target
+        .file_name()
+        .ok_or("not a file")?
+        .to_string_lossy()
+        .into_owned();
+    // Taken before the file's metadata: a write after it is never trusted
+    // as settled (`stamp`).
+    let now = std::time::SystemTime::now();
+    // The set's name across runs is the file's real path, in a domain of
+    // its own: a package whose directory holds the file is another set.
+    let identity = hd_run::canonicalize(target).ok().map(|real| {
+        let mut h = hd_base::StableHasher::new("disk-file");
+        h.str(&real.to_string_lossy());
+        h.finish()
+    });
+    Ok(Program {
+        sources: DiskSources {
+            root: root.to_path_buf(),
+            files: vec![entry_of(target, name.clone(), now)],
+            identity,
+            ..DiskSources::default()
         },
-        host_packages,
-        requires: edges(&first.requires),
-        dev_requires: edges(&first.dev_requires),
-        deps,
-        problems,
+        package: single.name,
+        entry: module_below(&name),
+        problems: single.problems.into_iter().map(diag).collect(),
+        single_file: true,
+        as_written: Some(target.to_string_lossy().into_owned()),
+        capabilities: single.capabilities,
+        package_dir: found.package,
+        ..Program::base(crate::stdlib::library()?)
     })
 }
 
-/// What `dependencies` finds for a package.
-#[derive(Default)]
-struct Dependencies {
-    dependency_sums: hd_deps::Sum,
-    host_packages: Vec<hd_driver::HostPackage>,
-    requires: Requires,
-    dev_requires: Requires,
-    deps: Vec<DiskPackage>,
-    /// The selection's problems, with the line of the root's `hd.toml`
-    /// each is at, if any.
-    problems: Vec<(Option<u32>, Diag)>,
-}
-
-/// A package name for a root without `hd.toml`: its directory's name.
-/// The name `std` is the standard library's identity, which the driver
-/// and the module table read as std itself, so a directory named `std`,
-/// as `lib/std` of this repository, takes the prefixed name as a
-/// directory whose name starts with a digit does (#1714).
-fn default_name(root: &Path) -> String {
-    let raw = hd_run::canonicalize(root)
-        .ok()
-        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
-        .unwrap_or_default();
-    let name: String = raw
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    if name.is_empty() || name.starts_with(|c: char| c.is_ascii_digit()) || name == "std" {
-        format!("p{name}")
-    } else {
-        name
-    }
-}
-
-/// The nearest directory at or above `start` that holds `hd.toml`.
-fn nearest_manifest(start: &Path) -> Option<PathBuf> {
-    let start = hd_run::canonicalize(start).ok()?;
-    start
-        .ancestors()
-        .find(|d| d.join("hd.toml").is_file())
-        .map(Path::to_path_buf)
-}
-
-/// The package directory of package mode (`cli.mode.package.nearest`): the
-/// nearest `hd.toml` at or above `start`, when it declares a package. A
-/// manifest that does not parse counts as one, so its error is reported.
-pub fn package_root(start: &Path) -> Option<PathBuf> {
-    let dir = nearest_manifest(start)?;
-    match manifest_of(&dir) {
-        Ok(Some(m)) if !m.declares_package => None,
-        _ => Some(dir),
-    }
-}
-
-/// The members of workspace mode (`cli.mode.workspace`): when the nearest
-/// `hd.toml` at or above `start` is a workspace manifest, its directory and
-/// each member's directory, in `members` order.
-pub fn workspace_root(start: &Path) -> Option<(PathBuf, Vec<PathBuf>)> {
-    let dir = nearest_manifest(start)?;
-    let m = manifest_of(&dir).ok()??;
-    if m.declares_package {
-        return None;
-    }
-    let members = m.workspace?.members.iter().map(|p| dir.join(p)).collect();
-    Some((dir, members))
-}
-
-/// The workspace a command finds from `start`: at its root
-/// (`cli.mode.workspace`), or around the package of package mode when the
-/// nearest workspace manifest above it lists the package as a member
-/// (`cli.mode.member`). Its directory and its members' directories.
-fn enclosing_workspace(start: &Path) -> Option<(PathBuf, Vec<PathBuf>)> {
-    if let Some(ws) = workspace_root(start) {
-        return Some(ws);
-    }
-    let package = package_root(start)?;
-    let (root, members) = workspace_root(package.parent()?)?;
-    members
-        .iter()
-        .any(|m| hd_run::canonicalize(m).ok().as_ref() == Some(&package))
-        .then_some((root, members))
-}
-
-/// `dir` below the workspace root `ws`, with `/` separators: how a command
-/// names a member.
-pub fn member_path(ws: &Path, dir: &Path) -> String {
-    dir.strip_prefix(ws)
-        .unwrap_or(dir)
-        .to_string_lossy()
-        .replace('\\', "/")
-}
-
-/// The members a command works on, each with [`member_path`]: the ones
-/// `-p` selects, else every member when `start` is in workspace mode;
-/// `None` when neither applies and the command falls back to one package.
-pub fn scope(start: &Path, packages: &[String]) -> Result<Option<Vec<(PathBuf, String)>>, String> {
-    if !packages.is_empty() {
-        return select_members(start, packages).map(Some);
-    }
-    Ok(workspace_root(start).map(|(ws, members)| {
-        members
-            .into_iter()
-            .map(|dir| {
-                let rel = member_path(&ws, &dir);
-                (dir, rel)
-            })
-            .collect()
-    }))
-}
-
-/// The members that `-p NAME` flags select (`cli.workspace.select.*`): by
-/// package name, wherever the command finds the workspace, each with its
-/// directory below the workspace root; a NAME that names no member is an
-/// error.
-pub fn select_members(start: &Path, names: &[String]) -> Result<Vec<(PathBuf, String)>, String> {
-    let Some((root, members)) = enclosing_workspace(start) else {
-        return Err(
-            "`-p NAME` selects a workspace member, and no workspace is at or above here".to_owned(),
-        );
+/// A single-file program read from standard input (`cli.stdin.program`):
+/// the text as a synthetic `main.hd`, alone as a file with no `hd.toml`
+/// above it is: no package sources, requirements, or capabilities.
+pub fn load_stdin(text: &str) -> Result<Program, String> {
+    let root = std::env::current_dir().unwrap_or(PathBuf::from("."));
+    install();
+    let found = hd_deps::file_in(&root.join("main.hd"), Path::new(""))?.single?;
+    // One name for every standard input: its one file's stamp is its
+    // text's hash (`add_synthetic`), so its last-run record and stored
+    // results are keyed by the text, and a new text replaces the record
+    // instead of adding one.
+    let mut sources = DiskSources {
+        root,
+        identity: Some(hd_base::StableHasher::new("disk-stdin").finish()),
+        ..DiskSources::default()
     };
-    let by_name: Vec<(PathBuf, String, String)> = members
-        .into_iter()
-        .map(|dir| {
-            let name = package_name(&dir).unwrap_or_default();
-            let rel = member_path(&root, &dir);
-            (dir, rel, name)
-        })
-        .collect();
-    let mut out = Vec::new();
-    for n in names {
-        match by_name.iter().find(|(_, _, name)| name == n) {
-            Some((dir, rel, _)) => {
-                if !out.iter().any(|(d, _): &(PathBuf, String)| d == dir) {
-                    out.push((dir.clone(), rel.clone()));
-                }
-            }
-            None => {
-                return Err(format!(
-                    "`-p {n}` names no member of the workspace at {}; its members are {}",
-                    root.display(),
-                    by_name
-                        .iter()
-                        .map(|(_, _, name)| format!("`{name}`"))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                ));
-            }
+    sources.add_synthetic("main.hd", text);
+    Ok(Program {
+        sources,
+        package: found.name,
+        entry: module_below("main.hd"),
+        problems: found.problems.into_iter().map(diag).collect(),
+        single_file: true,
+        ..Program::base(crate::stdlib::library()?)
+    })
+}
+
+/// The scope of a REPL session started in `cwd`: the package of package
+/// mode, whose `src/lib.hd`, modules and dependencies the session uses
+/// (`cli.repl.package.*`), or outside any package, and at a workspace
+/// root, no sources: the session uses only `std` (`cli.repl.outside`,
+/// `cli.workspace.repl`). The session's inputs are added as synthetic
+/// `repl#N` files.
+pub fn load_session(cwd: &Path) -> Result<Program, String> {
+    if let Some(root) = targets_in(cwd, &[])?.package {
+        return Ok(load_package(&root)?.with_entry("src/lib.hd"));
+    }
+    Ok(Program {
+        sources: DiskSources {
+            root: cwd.to_path_buf(),
+            ..DiskSources::default()
+        },
+        package: SESSION_PACKAGE.to_owned(),
+        ..Program::base(crate::stdlib::library()?)
+    })
+}
+
+/// The package name of a REPL session outside any package. Its inputs are
+/// files of no folder, so the name never meets a directory's.
+const SESSION_PACKAGE: &str = "repl";
+
+impl Program {
+    pub fn execution_capabilities(&self) -> Vec<(String, Grant)> {
+        if self.entry == "$tasks" || self.entry.starts_with("$tasks.") {
+            self.test_capabilities()
+        } else {
+            self.capabilities.clone()
         }
     }
-    Ok(out)
+
+    /// Tests share production and development grants, with deny winning.
+    pub fn test_capabilities(&self) -> Vec<(String, Grant)> {
+        crate::caps::development_grants(&self.capabilities, &self.dev_capabilities)
+    }
+}
+
+/// `dispatch_command` says how to run the stage, and a unit test gets here
+/// without it.
+fn install() {
+    #[cfg(test)]
+    crate::selfhost::install_packages();
+}
+
+/// What the `hd.toml` `text` says ([`hd_deps::parse_manifest`]).
+pub(crate) fn parse_manifest(text: &str) -> Result<hd_deps::Read, hd_deps::ManifestError> {
+    install();
+    hd_deps::parse_manifest(text)
+}
+
+/// What a command that starts in the working directory works on, with the
+/// `-p` flags `names`.
+pub(crate) fn targets(names: &[String]) -> Result<hd_deps::Targets, String> {
+    let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
+    targets_in(&cwd, names)
+}
+
+/// The same, of a command that starts in `start`.
+pub(crate) fn targets_in(start: &Path, names: &[String]) -> Result<hd_deps::Targets, String> {
+    install();
+    hd_deps::targets(start, names)
 }
 
 /// Reads `-p NAME` or `--package NAME` (or `--package=NAME`) at `args[i]`:
@@ -1027,836 +885,6 @@ pub fn package_flag(
     }
     text.strip_prefix("--package=")
         .map(|v| Ok((v.to_owned(), 1)))
-}
-
-/// A directory of a workspace's `members` or `exclude` list, normalized for
-/// comparison: no `./` and no trailing `/`.
-fn listed(list: &[String], rel: &str) -> bool {
-    list.iter().any(|p| {
-        let p = p.trim_end_matches('/');
-        p.strip_prefix("./").unwrap_or(p) == rel
-    })
-}
-
-/// `cli.mode.member.unlisted`: the package at `root` lies under a
-/// workspace manifest that neither lists it in `members` nor in `exclude`.
-/// The error names that manifest.
-fn unlisted_member(root: &Path) -> Result<Option<Diag>, String> {
-    let root = hd_run::canonicalize(root).map_err(|e| e.to_string())?;
-    for dir in root.ancestors().skip(1) {
-        let Some(m) = manifest_of(dir)? else { continue };
-        let Some(w) = m.workspace.filter(|_| !m.declares_package) else {
-            continue;
-        };
-        let rel = root
-            .strip_prefix(dir)
-            .map_err(|e| e.to_string())?
-            .to_string_lossy()
-            .replace('\\', "/");
-        if listed(&w.members, &rel) || listed(&w.exclude, &rel) {
-            return Ok(None);
-        }
-        let file = format!("{}hd.toml", "../".repeat(rel.split('/').count()));
-        let text = std::fs::read_to_string(dir.join("hd.toml")).map_err(|e| e.to_string())?;
-        let mut d = Diag::error(
-            Some(Code::InvalidManifest),
-            &format!(
-                "this package lies under the workspace manifest `{}`, which neither lists `{rel}` in `members` nor in `exclude`; add it to one",
-                dir.join("hd.toml").display()
-            ),
-        )
-        .at(&file, Some(w.line as usize));
-        for (key, message) in [
-            ("members", format!("add `{rel}` to `members`")),
-            ("exclude", format!("add `{rel}` to `exclude`")),
-        ] {
-            if let Some(new) = hd_deps::add_to_workspace_list(&text, key, &rel)?
-                && let Some(edit) = text_edit(&file, &text, &new)
-            {
-                d.fixes.push(Fix {
-                    message,
-                    edits: vec![edit],
-                    exact: false,
-                });
-            }
-        }
-        return Ok(Some(d));
-    }
-    Ok(None)
-}
-
-/// The one edit that turns `old` into `new`: it replaces what lies between
-/// their shared start and shared end.
-fn text_edit(file: &str, old: &str, new: &str) -> Option<Edit> {
-    let mut start = old
-        .bytes()
-        .zip(new.bytes())
-        .take_while(|(a, b)| a == b)
-        .count();
-    while !(old.is_char_boundary(start) && new.is_char_boundary(start)) {
-        start -= 1;
-    }
-    let room = old.len().min(new.len()) - start;
-    let mut tail = old
-        .bytes()
-        .rev()
-        .zip(new.bytes().rev())
-        .take(room)
-        .take_while(|(a, b)| a == b)
-        .count();
-    while !(old.is_char_boundary(old.len() - tail) && new.is_char_boundary(new.len() - tail)) {
-        tail -= 1;
-    }
-    Some(Edit {
-        file: file.to_owned(),
-        start: u32::try_from(start).ok()?,
-        end: u32::try_from(old.len() - tail).ok()?,
-        text: new[start..new.len() - tail].to_owned(),
-    })
-}
-
-/// What the `hd.toml` `text` says ([`hd_deps::parse_manifest`]). Every
-/// command reads a manifest through this.
-pub(crate) fn parse_manifest(text: &str) -> Result<hd_deps::Read, hd_deps::ManifestError> {
-    // `dispatch_command` says how to run the stage, and a unit test gets
-    // here without it.
-    #[cfg(test)]
-    crate::selfhost::install_packages();
-    hd_deps::parse_manifest(text)
-}
-
-/// The package name of a root directory: from its `hd.toml`.
-pub fn package_name(root: &Path) -> Result<String, String> {
-    match std::fs::read_to_string(root.join("hd.toml")) {
-        Ok(text) => Ok(parse_manifest(&text)
-            .map_err(|e| format!("hd.toml: {e}"))?
-            .manifest
-            .name),
-        Err(_) => Ok(default_name(root)),
-    }
-}
-
-/// A single file uses its directory's manifest name when valid. A reserved
-/// or dotted name stops the command at the manifest's name line, before
-/// checking; use a safe directory-derived identity while reporting it.
-fn single_file_package(dir: &Path, written: &Path) -> Result<(String, Vec<Diag>), String> {
-    let Some(read) = manifest_read(dir)? else {
-        return Ok((default_name(dir), Vec::new()));
-    };
-    if let Some(problem) = &read.name_problem {
-        let file = written.join("hd.toml").to_string_lossy().replace('\\', "/");
-        return Ok((default_name(dir), vec![manifest_diag(problem, &file)]));
-    }
-    Ok((read.manifest.name, Vec::new()))
-}
-
-/// The sources and the package name of a root directory. A package with a
-/// source root has the files under it, its test root and `tasks`
-/// (`module.manifest.source-root`, `cli.task.file`), so a path dependency
-/// in a directory of its own is no part of it. A directory without that
-/// layout has every file under it.
-pub fn sources_of(root: &Path) -> Result<(DiskSources, String), String> {
-    sources_listed(root, Listing::Package)
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Listing {
-    Library,
-    Package,
-}
-
-/// [`sources_of`], with tests and tasks only for a whole package. A
-/// dependency is used through its library alone: its tests and tasks are
-/// no modules a dependent reaches (`cli.task.no-path`), so its listing
-/// skips them and is partial, keeping their rows in the set's records.
-/// Cost: one `stat` per library file, none per test or task file.
-fn sources_listed(root: &Path, listing: Listing) -> Result<(DiskSources, String), String> {
-    let whole = listing != Listing::Library;
-    let package = package_name(root)?;
-    let src = source_dir(root);
-    let mut files = Vec::new();
-    // Taken before any file is listed, so a write after it is never
-    // trusted as settled (`stamp`).
-    let now = std::time::SystemTime::now();
-    if root.join("hd.toml").is_file() && root.join(&src).is_dir() {
-        let dirs = if whole { &["tasks", "tests"][..] } else { &[] };
-        for dir in std::iter::once(src.as_str()).chain(dirs.iter().copied()) {
-            if root.join(dir).is_dir() {
-                walk(root, &root.join(dir), now, &mut files)?;
-            }
-        }
-    } else {
-        walk(root, root, now, &mut files)?;
-    }
-    let identity = hd_run::canonicalize(root).ok().map(|real| {
-        let mut h = hd_base::StableHasher::new("disk-sources");
-        h.str(&real.to_string_lossy());
-        h.str(&src);
-        h.finish()
-    });
-    let mut sources = DiskSources {
-        root: root.to_path_buf(),
-        src: (src != "src").then_some(src),
-        identity,
-        partial: !whole,
-        ..DiskSources::default()
-    };
-    sources.files = files
-        .into_iter()
-        .map(|e| SourceEntry {
-            path: sources.listed(&e.path),
-            ..e
-        })
-        .collect();
-    Ok((sources, package))
-}
-
-/// Whether FILE, canonical, lies under one of the roots of the package at
-/// `root`: the source root, the test root, or `tasks`
-/// (`cli.package.no-root`). A package with no source directory takes every
-/// file under it, as `sources_of` does.
-pub fn under_root(root: &Path, full: &Path) -> bool {
-    let src = source_dir(root);
-    if !root.join(&src).is_dir() {
-        return true;
-    }
-    [src.as_str(), "tasks", "tests"]
-        .iter()
-        .any(|dir| full.starts_with(root.join(dir)))
-}
-
-/// Whether FILE is a single-file program for `hd check` and `hd test`
-/// (`cli.file.check-test`, `cli.package.no-root`): no package holds it, or
-/// the package holds it under no root. `full` is canonical.
-pub fn is_alone(full: &Path) -> bool {
-    let dir = full.parent().unwrap_or(Path::new("."));
-    package_root(dir).is_none_or(|root| !under_root(&root, full))
-}
-
-/// FILE as a single-file program, whether or not a package holds it
-/// (`cli.file.run`): only FILE is a source, and it may use only std
-/// (`module.single-file.definition`).
-pub fn load_file(target: &Path) -> Result<Program, String> {
-    if target.extension().is_none_or(|x| x != "hd") {
-        return Err(format!("{}: not an .hd file", target.display()));
-    }
-    let root = target
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    let name = target
-        .file_name()
-        .ok_or("not a file")?
-        .to_string_lossy()
-        .into_owned();
-    // The manifest's path as written, as the file's is
-    // (`cli.diagnostic.file`).
-    let written = target.parent().unwrap_or(Path::new(""));
-    let (package, problems) = single_file_package(root, written)?;
-    let as_written = Some(target.to_string_lossy().into_owned());
-    // Taken before the file's metadata, as `sources_of` takes it before
-    // the listing: a write after it is never trusted as settled (`stamp`).
-    let now = std::time::SystemTime::now();
-    let meta = std::fs::metadata(target).ok();
-    let files = vec![SourceEntry {
-        path: name.clone(),
-        size: meta.as_ref().map_or(0, std::fs::Metadata::len),
-        stamp: meta.as_ref().and_then(|m| stamp(m, now)),
-    }];
-    // The set's name across runs is the file's real path, in a domain of
-    // its own: a package whose directory holds the file is another set.
-    let identity = hd_run::canonicalize(target).ok().map(|real| {
-        let mut h = hd_base::StableHasher::new("disk-file");
-        h.str(&real.to_string_lossy());
-        h.finish()
-    });
-    Ok(Program {
-        sources: DiskSources {
-            root: root.to_path_buf(),
-            files,
-            identity,
-            ..DiskSources::default()
-        },
-        package,
-        entry: module_below(&name),
-        problems,
-        single_file: true,
-        as_written,
-        capabilities: match package_root(root) {
-            Some(r) => capabilities(&r)?,
-            None => Vec::new(),
-        },
-        package_dir: package_root(root),
-        ..Program::base(crate::stdlib::library()?)
-    })
-}
-
-/// A single-file program read from standard input (`cli.stdin.program`):
-/// the text as a synthetic `main.hd`, alone as a file with no `hd.toml`
-/// above it is: no package sources, requirements, or capabilities.
-pub fn load_stdin(text: &str) -> Result<Program, String> {
-    let root = std::env::current_dir().unwrap_or(PathBuf::from("."));
-    let (package, problems) = single_file_package(&root, Path::new(""))?;
-    // One name for every standard input: its one file's stamp is its
-    // text's hash (`add_synthetic`), so its last-run record and stored
-    // results are keyed by the text, and a new text replaces the record
-    // instead of adding one.
-    let mut sources = DiskSources {
-        root,
-        identity: Some(hd_base::StableHasher::new("disk-stdin").finish()),
-        ..DiskSources::default()
-    };
-    sources.add_synthetic("main.hd", text);
-    Ok(Program {
-        sources,
-        package,
-        entry: module_below("main.hd"),
-        problems,
-        single_file: true,
-        ..Program::base(crate::stdlib::library()?)
-    })
-}
-
-/// The scope of a REPL session started in `cwd`: the package of package
-/// mode, whose `src/lib.hd`, modules and dependencies the session uses
-/// (`cli.repl.package.*`), or outside any package, and at a workspace
-/// root, no sources: the session uses only `std` (`cli.repl.outside`,
-/// `cli.workspace.repl`). The session's inputs are added as synthetic
-/// `repl#N` files.
-pub fn load_session(cwd: &Path) -> Result<Program, String> {
-    if let Some(root) = package_root(cwd) {
-        return load_package(&root, "src/lib.hd");
-    }
-    Ok(Program {
-        sources: DiskSources {
-            root: cwd.to_path_buf(),
-            ..DiskSources::default()
-        },
-        package: SESSION_PACKAGE.to_owned(),
-        entry: String::new(),
-        ..Program::base(crate::stdlib::library()?)
-    })
-}
-
-/// The package name of a REPL session outside any package. Its inputs are
-/// files of no folder, so the name never meets a directory's.
-const SESSION_PACKAGE: &str = "repl";
-
-/// The whole package at `root`, with the packages it requires, and the
-/// package-relative file `entry` as its entry module.
-pub fn load_package(root: &Path, entry: &str) -> Result<Program, String> {
-    load_with_selection(root, entry, None)
-}
-
-fn load_with_selection(
-    root: &Path,
-    entry: &str,
-    workspace: Option<&mut WorkspaceSelection>,
-) -> Result<Program, String> {
-    let _span = hd_base::trace::span("phase", || "load package".to_owned());
-    if let Some(d) = manifest_syntax_problem(root) {
-        // Nothing else of the package can be read: the program has no
-        // sources, and its one problem stops the command.
-        return Ok(Program {
-            sources: DiskSources {
-                root: root.to_path_buf(),
-                ..DiskSources::default()
-            },
-            package: default_name(root),
-            entry: module_below(entry),
-            problems: vec![d],
-            package_dir: Some(root.to_path_buf()),
-            ..Program::base(crate::stdlib::library()?)
-        });
-    }
-    let sources = sources_of(root)?;
-    loaded_package(root, entry, sources, dependencies(root, workspace)?, true)
-}
-
-/// The selected dependency graph already treats this root as a fetched
-/// package, including same-repository versioned path dependencies.
-pub(crate) fn load_selected_package(
-    root: &Path,
-    entry: &str,
-    selection: &hd_deps::Selection,
-    first: usize,
-) -> Result<Program, String> {
-    let canonical = hd_run::canonicalize(root).map_err(|e| e.to_string())?;
-    let problems = selection
-        .problems
-        .iter()
-        .map(|p| {
-            let line = (p.place.directory == canonical).then_some(p.place.line);
-            (line, problem_diag(&canonical, p))
-        })
-        .collect();
-    let sources = sources_of(root)?;
-    loaded_package(
-        root,
-        entry,
-        sources,
-        selected_dependencies(&canonical, selection, first, problems)?,
-        false,
-    )
-}
-
-fn loaded_package(
-    root: &Path,
-    entry: &str,
-    (sources, package): (DiskSources, String),
-    selected: Dependencies,
-    local_paths: bool,
-) -> Result<Program, String> {
-    let Dependencies {
-        dependency_sums,
-        host_packages,
-        requires,
-        dev_requires,
-        deps,
-        problems,
-    } = selected;
-    let problems = manifest_problems(root, &package, problems, local_paths)?;
-    let manifest = manifest_of(root)?;
-    let manifest_target = (manifest.as_ref())
-        .and_then(|m| m.build_target.as_ref())
-        .and_then(|t| hd_driver::WasmTarget::parse(t.value.as_deref()?));
-    let lint = manifest.and_then(|manifest| manifest.lint);
-    let entries = executables(root, &package)
-        .iter()
-        .filter(|e| e.file.starts_with("src/"))
-        .map(|e| module_below(&e.file))
-        .collect();
-    Ok(Program {
-        sources,
-        package,
-        host_packages,
-        dependency_sums,
-        entry: module_below(entry),
-        requires,
-        dev_requires,
-        deps,
-        problems,
-        capabilities: capabilities(root)?,
-        dev_capabilities: dev_capabilities(root)?,
-        package_dir: Some(root.to_path_buf()),
-        entries,
-        lint,
-        manifest_target,
-        ..Program::base(crate::stdlib::library()?)
-    })
-}
-
-/// A TOML syntax error in the package's `hd.toml`, as the diagnostic
-/// `invalid-manifest` at the position it starts at
-/// (`cli.manifest.invalid.syntax`).
-pub fn manifest_syntax_problem(root: &Path) -> Option<Diag> {
-    let text = std::fs::read_to_string(root.join("hd.toml")).ok()?;
-    let e = parse_manifest(&text).err()?;
-    let mut d = Diag::error(
-        Some(Code::InvalidManifest),
-        &format!("`hd.toml` is not valid TOML: {}", e.message),
-    )
-    .at("hd.toml", Some(e.line as usize));
-    d.column = Some(e.column as usize);
-    Some(d)
-}
-
-/// The valid keys of a package's `[capabilities]` table (`cli.cap.table`);
-/// `manifest_problems` reports the others.
-fn capabilities(root: &Path) -> Result<Vec<(String, Grant)>, String> {
-    Ok(manifest_read(root)?.map_or_default(|m| m.capabilities))
-}
-
-/// Root-only additional grants; dependency manifests never supply these.
-fn dev_capabilities(root: &Path) -> Result<Vec<(String, Grant)>, String> {
-    Ok(manifest_read(root)?.map_or_default(|m| m.dev_capabilities))
-}
-
-/// Tests share production and development grants, with deny winning.
-pub fn test_capabilities(root: &Path) -> Result<Vec<(String, Grant)>, String> {
-    Ok(crate::caps::development_grants(
-        &capabilities(root)?,
-        &dev_capabilities(root)?,
-    ))
-}
-
-impl Program {
-    pub fn execution_capabilities(&self) -> Vec<(String, Grant)> {
-        if self.entry == "$tasks" || self.entry.starts_with("$tasks.") {
-            crate::caps::development_grants(&self.capabilities, &self.dev_capabilities)
-        } else {
-            self.capabilities.clone()
-        }
-    }
-}
-
-/// Whether `dir` holds a manifest that declares a package
-/// (`module.path-dep.no-package`).
-pub(crate) fn declares_package(dir: &Path) -> Result<bool, String> {
-    Ok(manifest_of(dir)?.is_some_and(|m| !m.name.is_empty()))
-}
-
-/// A rule that the manifest shown as `file` breaks.
-pub(crate) fn manifest_diag(problem: &hd_deps::ManifestProblem, file: &str) -> Diag {
-    Diag::error(Some(problem.code), &problem.message).at(file, Some(problem.line as usize))
-}
-
-/// What the root manifest breaks, in line order: the rules of the manifest
-/// alone (`hd_deps::Read::problems`), then those that need the disk: a path
-/// requirement's package and library (`module.path-dep.no-package`,
-/// `cli.dep.no-library`), the selection's `dependency` problems, such as a
-/// missing or differing `hd.sum` entry (`cli.dep.missing-sum`,
-/// `cli.dep.verify`), and a task named as an executable
-/// (`cli.task.name-clash`).
-fn manifest_problems(
-    root: &Path,
-    package: &str,
-    dependency: Vec<(Option<u32>, Diag)>,
-    local_paths: bool,
-) -> Result<Vec<Diag>, String> {
-    const FILE: &str = "hd.toml";
-    let Some(read) = manifest_read(root)? else {
-        return Ok(Vec::new());
-    };
-    let (m, own) = (read.manifest, read.problems);
-    let mut out: Vec<(Option<u32>, Diag)> = dependency;
-    // Fetched path requirements have already been translated and checked
-    // by the selector; their siblings are separate cached package trees.
-    for r in m
-        .dependencies
-        .iter()
-        .chain(&m.dev_dependencies)
-        .filter(|_| local_paths)
-    {
-        if own.iter().any(|p| p.line == r.line) {
-            continue;
-        }
-        let Some(dir) = &r.path else { continue };
-        let dir_path = root.join(dir);
-        let message = if !declares_package(&dir_path)? {
-            format!(
-                "`{}` requires the directory `{dir}`, which holds no package: it has no `hd.toml` with a `[package]` section",
-                r.key
-            )
-        } else if !dir_path
-            .join(source_dir(&dir_path))
-            .join("lib.hd")
-            .is_file()
-        {
-            format!(
-                "`{}` requires the package in `{dir}`, which has no library (`src/lib.hd`), so no package can depend on it",
-                r.key
-            )
-        } else {
-            continue;
-        };
-        out.push((
-            Some(r.line),
-            Diag::error(Some(Code::InvalidRequirement), &message).at(FILE, Some(r.line as usize)),
-        ));
-    }
-    for p in own {
-        out.push((Some(p.line), manifest_diag(&p, FILE)));
-    }
-    out.extend(executable_problems(root, &m));
-    out.sort_stable_by_key(|(line, _)| *line);
-    if let Some(d) = unlisted_member(root)? {
-        out.insert(0, (None, d));
-    }
-    let executables = executables(root, package);
-    for t in tasks(root) {
-        if executables.iter().any(|e| e.name == t.name) {
-            out.push((
-                None,
-                Diag::error(
-                    Some(Code::DuplicateExecutableName),
-                    &format!(
-                        "the task `{}` and an executable have the same name; rename `{}`",
-                        t.name, t.file
-                    ),
-                )
-                .at(FILE, None),
-            ));
-        }
-    }
-    Ok(out.into_iter().map(|(_, d)| d).collect())
-}
-
-/// The `[[executable]]` rules that need the disk or the whole table:
-/// a `module` that names no module (`cli.exe.missing-module`), two
-/// executables with one name (`cli.exe.several`), and a `src/main.hd` that
-/// no table names (`cli.exe.main-unlisted`), whose fix-it adds a table for
-/// it.
-fn executable_problems(root: &Path, m: &Manifest) -> Vec<(Option<u32>, Diag)> {
-    const FILE: &str = "hd.toml";
-    let mut out = Vec::new();
-    let mut names: Vec<&str> = Vec::new();
-    for e in &m.executables {
-        let (Some(name), Some(module)) = (&e.name, &e.module) else {
-            continue;
-        };
-        if module_file(root, module).is_none() {
-            out.push((
-                Some(e.line),
-                Diag::error(
-                    Some(Code::MissingEntryPoint),
-                    &format!(
-                        "the executable `{name}` names the module `{module}`, and the package has no `{}/{}.hd`",
-                        source_dir(root),
-                        module.replace('.', "/")
-                    ),
-                )
-                .at(FILE, Some(e.line as usize)),
-            ));
-        }
-        if names.contains(&name.as_str()) {
-            out.push((
-                Some(e.line),
-                Diag::error(
-                    Some(Code::DuplicateExecutableName),
-                    &format!("two executables are named `{name}`; rename one"),
-                )
-                .at(FILE, Some(e.line as usize)),
-            ));
-        }
-        names.push(name);
-    }
-    let listed = m
-        .executables
-        .iter()
-        .any(|e| e.module.as_deref() == Some("main"));
-    if !m.executables.is_empty() && !listed && root.join(source_dir(root)).join("main.hd").is_file()
-    {
-        let end = std::fs::metadata(root.join(FILE))
-            .map_or(0, |f| u32::try_from(f.len()).unwrap_or(u32::MAX));
-        let mut d = Diag::error(
-            Some(Code::UnlistedEntry),
-                "`src/main.hd` is no executable, since `hd.toml` has `[[executable]]` tables and none names module `main`; add one for it, or rename the file",
-        )
-        .at(FILE, None);
-        d.fixes.push(Fix {
-            message: format!(
-                "add an `[[executable]]` table for `src/main.hd` named `{}`",
-                m.name
-            ),
-            edits: vec![Edit {
-                file: FILE.to_owned(),
-                start: end,
-                end,
-                text: format!(
-                    "\n[[executable]]\nname = \"{}\"\nmodule = \"main\"\n",
-                    m.name
-                ),
-            }],
-            exact: true,
-        });
-        out.push((None, d));
-    }
-    out
-}
-
-/// The file of the module at `module` below the source root: `src/a/b.hd`,
-/// or `src/a/b/mod.hd`, whichever exists.
-fn module_file(root: &Path, module: &str) -> Option<String> {
-    let below = module.replace('.', "/");
-    let src = source_dir(root);
-    [format!("{below}.hd"), format!("{below}/mod.hd")]
-        .into_iter()
-        .find(|f| root.join(&src).join(f).is_file())
-        .map(|f| format!("src/{f}"))
-}
-
-/// What `hd run NAME` can run: its name, the package-relative file of its
-/// entry module, and that module's path below the source root.
-pub struct Runnable {
-    pub name: String,
-    pub file: String,
-    pub is_task: bool,
-}
-
-/// The package's executables (`cli.exe.*`): one per `[[executable]]`
-/// table whose module exists; with no table, the default one,
-/// `src/main.hd` (or `main.hd` at the package directory), named after the
-/// package (`cli.exe.default-main`, `cli.exe.default-name`).
-pub fn executables(root: &Path, package: &str) -> Vec<Runnable> {
-    let tables = manifest_of(root)
-        .ok()
-        .flatten()
-        .map_or_default(|m| m.executables);
-    if !tables.is_empty() {
-        return tables
-            .into_iter()
-            .filter_map(|e| {
-                Some(Runnable {
-                    file: module_file(root, e.module.as_deref()?)?,
-                    name: e.name?,
-                    is_task: false,
-                })
-            })
-            .collect();
-    }
-    let src = source_dir(root);
-    [
-        ("src/main.hd", root.join(&src).join("main.hd")),
-        ("main.hd", root.join("main.hd")),
-    ]
-    .into_iter()
-    .find(|(_, disk)| disk.is_file())
-    .map(|(f, _)| Runnable {
-        name: package.to_owned(),
-        file: f.to_owned(),
-        is_task: false,
-    })
-    .into_iter()
-    .collect()
-}
-
-/// The package's tasks: each file `tasks/NAME.hd` (`cli.task.file`).
-pub fn tasks(root: &Path) -> Vec<Runnable> {
-    // cost: one listing of `tasks/`, a few files, per command that lists the runnables.
-    let Ok(entries) = std::fs::read_dir(root.join("tasks")) else {
-        return Vec::new();
-    };
-    let mut out: Vec<Runnable> = entries
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.is_file() && p.extension().is_some_and(|x| x == "hd"))
-        .filter_map(|p| {
-            let stem = p.file_stem()?.to_string_lossy().into_owned();
-            Some(Runnable {
-                file: format!("tasks/{stem}.hd"),
-                name: stem,
-                is_task: true,
-            })
-        })
-        .collect();
-    out.sort_stable_by(|a, b| a.name.cmp(&b.name));
-    out
-}
-
-#[cfg(test)]
-mod workspace_selection_tests {
-    use super::*;
-    use std::fs;
-
-    fn member(root: &Path, name: &str, requirements: &str) {
-        let dir = root.join(name);
-        fs::create_dir_all(dir.join("src")).unwrap();
-        fs::write(
-            dir.join("hd.toml"),
-            format!("[package]\nname = \"{name}\"\n{requirements}"),
-        )
-        .unwrap();
-    }
-
-    #[test]
-    fn selects_once_per_command_at_each_workspace_width() {
-        for width in [1, 8, 64] {
-            let root = hd_testkit::Scratch::new(
-                &std::env::temp_dir().to_string_lossy(),
-                "selection-width",
-            );
-            let names: Vec<_> = (0..width).map(|i| format!("member{i}")).collect();
-            fs::write(
-                root.join("hd.toml"),
-                format!("[workspace]\nmembers = {names:?}\n"),
-            )
-            .unwrap();
-            for name in &names {
-                member(&root, name, "");
-            }
-            // cost: two independent commands, each loading every member once.
-            for _ in 0..2 {
-                let mut selection = WorkspaceSelection::default();
-                for name in &names {
-                    let p = selection.load(&root.join(name)).unwrap();
-                    assert_eq!(&p.package, name);
-                    assert!(p.problems.is_empty(), "{:?}", p.problems);
-                }
-                assert_eq!(selection.selections.get(), 1, "width {width}");
-            }
-        }
-    }
-
-    #[test]
-    fn nested_members_use_their_own_workspace_and_sum() {
-        let root =
-            hd_testkit::Scratch::new(&std::env::temp_dir().to_string_lossy(), "selection-nested");
-        let inner = root.join("inner");
-        fs::create_dir_all(&inner).unwrap();
-        fs::write(
-            root.join("hd.toml"),
-            "[workspace]\nmembers = ['inner/child', 'app', 'inner/other', 'last']\n",
-        )
-        .unwrap();
-        fs::write(
-            inner.join("hd.toml"),
-            "[workspace]\nmembers = ['child', 'other']\n",
-        )
-        .unwrap();
-        member(&root, "app", "");
-        member(&root, "last", "");
-        member(&inner, "child", "");
-        member(&inner, "other", "");
-        let mut selection = WorkspaceSelection::default();
-        for name in ["inner/child", "app", "inner/other", "last"] {
-            let p = selection.load(&root.join(name)).unwrap();
-            assert!(p.problems.is_empty(), "{:?}", p.problems);
-        }
-        assert_eq!(selection.selections.get(), 2);
-
-        fs::write(inner.join("hd.sum"), "not-a-sum\n").unwrap();
-        let mut selection = WorkspaceSelection::default();
-        for name in ["app", "inner/child", "inner/other", "last"] {
-            let dir = root.join(name);
-            let p = selection.load(&dir).unwrap();
-            let fresh = load_package(&dir, "main").unwrap();
-            assert_eq!(p.problems.is_empty(), !name.starts_with("inner/"));
-            assert_eq!(format!("{:?}", p.problems), format!("{:?}", fresh.problems));
-        }
-        assert_eq!(selection.selections.get(), 3);
-    }
-
-    #[test]
-    fn selected_members_keep_their_own_dev_edges_and_local_paths() {
-        let root =
-            hd_testkit::Scratch::new(&std::env::temp_dir().to_string_lossy(), "selection-edges");
-        fs::write(
-            root.join("hd.toml"),
-            "[workspace]\nmembers = [\"app\", \"corelib\", \"helper\"]\n",
-        )
-        .unwrap();
-        member(
-            &root,
-            "app",
-            "[dependencies]\ncorelib = {path = \"../corelib\"}\n",
-        );
-        member(
-            &root,
-            "corelib",
-            "[dev-dependencies]\nhelper = {path = \"../helper\"}\n",
-        );
-        member(&root, "helper", "");
-        let selected = select_members(&root, &["corelib".to_owned(), "app".to_owned()]).unwrap();
-        let mut selection = WorkspaceSelection::default();
-        for (dir, name) in selected {
-            let p = selection.load(&dir).unwrap();
-            let fresh = load_package(&dir, "main").unwrap();
-            assert_eq!(p.package, name);
-            assert_eq!(p.requires, fresh.requires);
-            assert_eq!(p.dev_requires, fresh.dev_requires);
-            assert_eq!(p.deps.len(), 1);
-            assert_eq!(
-                p.deps[0].name,
-                if name == "app" { "corelib" } else { "helper" }
-            );
-            assert_eq!(
-                p.packages().host_packages[1].identity,
-                fresh.packages().host_packages[1].identity
-            );
-        }
-        assert_eq!(selection.selections.get(), 1);
-    }
 }
 
 #[cfg(test)]
@@ -1889,7 +917,7 @@ mod host_declaration_tests {
             )
             .unwrap();
         }
-        let program = load_package(&app, "src/main.hd").unwrap();
+        let program = load_package(&app).unwrap();
         assert!(program.problems.is_empty(), "{:?}", program.problems);
         assert_eq!(
             program.capabilities,
@@ -1955,7 +983,7 @@ mod stamp_tests {
     /// with its entry capability rows as the CLI asks for them, and the
     /// files `hd test`'s planning reads (`source_flags`, `test_programs`).
     fn reads(root: &Path, store: &hd_cache::MemoryStore) -> (usize, usize) {
-        let program = load_package(root, "main").expect("package");
+        let program = load_package(root).expect("package");
         let packages = program.packages();
         let package = program.package.clone();
         let sources = Counted {

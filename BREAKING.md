@@ -29,6 +29,8 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+## v0.0.15 — 2026-12-26
+
 - `cargo install --locked --git
   https://github.com/HerringtonDarkholme/hd-lang hd-lang` no longer works.
   The parser is now written in hd, so building it takes the last released

@@ -10,7 +10,11 @@
 //! thread waits for it. A run of several threads gives it an instance of its
 //! own, so that a long job never holds it up.
 
-use super::*;
+use super::{
+    Arc, CacheSection, ENGINE_MODULE, EntryKind, Goal, Hash128, ModuleId, Mutex, NotImplemented,
+    OnceLock, Reader, ReusedIface, Role, Run, SkimOut, Spawn, Stage, TaskId, TaskKind, UnitIface,
+    Writer, decode_iface_diags, language_modules, lock, rows, rt_roots, selfhost, u32_of,
+};
 
 /// A job that ended (`Ended` of `selfhost/src/graph/run.hd`).
 pub(crate) enum Ended {
@@ -204,6 +208,7 @@ impl Run<'_> {
                 let has = (package.parse().ok())
                     .zip(u128::from_str_radix(key, 16).ok())
                     .is_some_and(|(p, key)| self.rows.claim(p, Hash128(key)));
+                self.count_lookup(EntryKind::Graph, !has);
                 vec![b'0' + u8::from(has)]
             }
             ["record", set] => set.parse().map_or_default(|set| self.rows.index(set)),
@@ -538,12 +543,11 @@ impl Run<'_> {
         }
         let m = unit.modules[0].idx();
         self.keep_input(m, |e| &mut e.iface, || held.clone());
-        match decode_iface_diags(&held.sections[1]) {
-            Some(diags) => self.emit_iface_diags(u, &diags),
-            None => {
-                let e = bug("its diagnostics do not read");
-                self.stage::<()>(Stage::UnitIface, Err(e));
-            }
+        if let Some(diags) = decode_iface_diags(&held.sections[1]) {
+            self.emit_iface_diags(u, &diags);
+        } else {
+            let e = bug("its diagnostics do not read");
+            self.stage::<()>(Stage::UnitIface, Err(e));
         }
         {
             let mut c = lock(&self.counters);

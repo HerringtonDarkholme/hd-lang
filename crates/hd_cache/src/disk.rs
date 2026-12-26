@@ -20,7 +20,7 @@
 //! bytes may pass the cap by one [`GC_INTERVAL`]'s writes (#2672).
 
 use std::fs::{File, OpenOptions};
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -28,7 +28,7 @@ use std::time::{Duration, SystemTime};
 
 use hd_base::Hash128;
 
-use crate::store::{CacheStore, EntryKind, EntryStat, plan_eviction, shard_of};
+use crate::store::{CacheStore, EntryKind, shard_of};
 
 /// What this thread's stores did to the file system, for the cost tests
 /// (Cost Model: a warm run's work does not grow with the cache). Counted
@@ -177,8 +177,6 @@ const GC_LEN: usize = 24;
 /// An entry used again within this age keeps its mtime.
 const USE_MARK_AGE: Duration = Duration::from_hours(1);
 
-const SHARDS: usize = 256;
-
 /// The disk store over one `obj` directory.
 pub struct DiskStore {
     root: PathBuf,
@@ -191,16 +189,8 @@ pub struct DiskStore {
     write_failed: AtomicBool,
     /// Told of the first failed publish, with the store's root (§5.4).
     on_write_failure: Option<fn(&Path, &std::io::Error)>,
-    /// Asked to collect `root` elsewhere when a collection is due; without
-    /// one the dropping store collects itself.
+    /// Asked to collect `root` elsewhere when a collection is due.
     on_collection_due: Option<fn(&Path)>,
-}
-
-/// What [`DiskStore::collect`] found and left, in bytes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Collected {
-    pub before: u64,
-    pub after: u64,
 }
 
 /// One indexed data entry, as [`DiskStore::index_entries`] reads it.
@@ -241,10 +231,10 @@ impl DiskStore {
         }
     }
 
-    /// The same store, calling `spawn` with its root, instead of
-    /// collecting itself, when its drop finds a collection due. The CLI
-    /// starts a detached `hd cache gc` this way, so no command waits for
-    /// a walk (#1932).
+    /// The same store, calling `spawn` with its root when its drop finds a
+    /// collection due. The CLI starts a detached `hd cache gc` this way,
+    /// the only collection (`selfhost/src/cache/collect.hd`), so no command
+    /// waits for a walk (#1932). Without a spawner nothing collects.
     #[must_use]
     pub fn on_collection_due(mut self, spawn: fn(&Path)) -> Self {
         self.on_collection_due = Some(spawn);
@@ -305,10 +295,6 @@ impl DiskStore {
             .join(format!("{:032x}", key.0))
     }
 
-    fn budget(&self) -> u64 {
-        self.cap / SHARDS as u64
-    }
-
     /// Every indexed data entry with its pack's length, both read under
     /// the publication lock. It reads the whole index: for tests and tools,
     /// never a command.
@@ -323,70 +309,6 @@ impl DiskStore {
     #[doc(hidden)]
     pub fn set_last_use(&self, kind: EntryKind, key: &Hash128, unix_secs: u64) -> bool {
         self.packed.set_used(kind, key, unix_secs).unwrap_or(false)
-    }
-
-    /// `hd cache gc` (`cli.cache.gc`): collects now, with no time bound,
-    /// after any collection another process is running.
-    pub fn collect(&self) -> std::io::Result<Collected> {
-        let claim = self.gc_file().and_then(|file| {
-            file.lock().ok()?;
-            Some(file)
-        });
-        if let Some(mut file) = claim {
-            self.claim(&mut file);
-            self.collect_now(false)
-        } else {
-            self.collect_now(false)
-        }
-    }
-
-    /// The collection: every loose shard, then the packed store under
-    /// the cap the loose bytes leave. Automatic collection tolerates an
-    /// unreadable loose store, counting none of it; `hd cache gc` reports
-    /// it before reclaiming packed data.
-    fn collect_now(&self, automatic: bool) -> std::io::Result<Collected> {
-        let loose = match self.clean() {
-            Ok(loose) => loose,
-            Err(_) if automatic => Collected {
-                before: 0,
-                after: 0,
-            },
-            Err(error) => return Err(error),
-        };
-        Ok(
-            match self.packed.collect(self.cap.saturating_sub(loose.after)) {
-                Ok(packed) => Collected {
-                    before: loose.before.saturating_add(packed.before),
-                    after: loose.after.saturating_add(packed.after),
-                },
-                // A collection that fails reports the bytes it left; one
-                // that cannot take the writer lock removed none.
-                Err(error) => {
-                    self.warn(&error);
-                    let left = loose.after.saturating_add(self.packed.bytes());
-                    Collected {
-                        before: left.max(loose.before),
-                        after: left,
-                    }
-                }
-            },
-        )
-    }
-
-    /// `<root>/gc`, opened for its lock; `None` when the root is no
-    /// directory, so a collection of a missing cache creates nothing.
-    fn gc_file(&self) -> Option<LockFile> {
-        if !self.root.is_dir() {
-            return None;
-        }
-        OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(self.root.join(GC))
-            .ok()
-            .map(LockFile)
     }
 
     /// The last collection's start, in Unix seconds, and its cap, as
@@ -439,23 +361,11 @@ impl DiskStore {
         LockFile(File::open(self.root.join(GC))?).lock()
     }
 
-    /// Records that a collection with this store's cap starts now.
-    fn claim(&self, file: &mut File) {
-        let mut bytes = Vec::with_capacity(GC_LEN);
-        bytes.extend_from_slice(GC_MAGIC);
-        bytes.extend_from_slice(&unix_now().to_le_bytes());
-        bytes.extend_from_slice(&self.cap.to_le_bytes());
-        let _ = file
-            .seek(SeekFrom::Start(0))
-            .and_then(|_| file.write_all(&bytes))
-            .and_then(|()| file.set_len(GC_LEN as u64));
-    }
-
     /// Automatic collection (#1932): at most once per [`GC_INTERVAL`], or
     /// sooner under a smaller cap, and never waiting for another process
-    /// that is collecting. With a spawner installed it only asks for one,
-    /// so the command itself never walks.
-    fn collect_if_due(&self) {
+    /// that is collecting. It only asks the spawner for one, so the command
+    /// itself never walks.
+    fn ask_for_collection(&self) {
         // cost: one 24-byte read when collection is requested.
         if std::fs::File::open(self.root.join(GC)).is_ok_and(|file| self.covered(file)) {
             return;
@@ -464,9 +374,7 @@ impl DiskStore {
             // cost: one detached process per interval at most; the
             // command does not wait for it.
             spawn(&self.root);
-            return;
         }
-        self.collect_due();
     }
 
     /// Even a cache below the cap can contain obsolete toolchains.
@@ -485,91 +393,6 @@ impl DiskStore {
         };
         meta.modified()
             .is_ok_and(|time| time.elapsed().is_ok_and(|age| age > interval))
-    }
-
-    /// Collects when no other process is collecting and no collection
-    /// covers this store; what a detached `hd cache gc` runs for a command
-    /// that asked for one.
-    pub fn collect_due(&self) {
-        let Some(mut file) = self.gc_file() else {
-            return;
-        };
-        if file.try_lock().is_err() || self.covered(&mut *file) {
-            return;
-        }
-        self.claim(&mut file);
-        let _ = self.collect_now(true);
-    }
-
-    /// Cleans every loose shard, each down to 90% of its budget when it is
-    /// over it: the loose bytes before and after.
-    fn clean(&self) -> std::io::Result<Collected> {
-        let budget = self.budget();
-        let mut total = Collected {
-            before: 0,
-            after: 0,
-        };
-        if !self.root.try_exists()? {
-            return Ok(total);
-        }
-        for shard in 0..=u8::MAX {
-            let (before, after) = self.clean_shard(shard, budget)?;
-            total.before = total.before.saturating_add(before);
-            total.after = total.after.saturating_add(after);
-        }
-        Ok(total)
-    }
-
-    /// The entries of one loose shard, with their total size.
-    fn scan(&self, shard: u8) -> std::io::Result<(u64, Vec<EntryStat>)> {
-        let mut out = Vec::new();
-        for kind in [EntryKind::Clpack] {
-            let kind_dir = self.root.join(kind.as_str());
-            if !managed_dir(&kind_dir)? {
-                continue;
-            }
-            let dir = kind_dir.join(format!("{shard:02x}"));
-            if !managed_dir(&dir)? {
-                continue;
-            }
-            // cost: only a collection lists a shard's entries.
-            let list = std::fs::read_dir(&dir)?;
-            count!(dirs_listed, 1);
-            for e in list {
-                let e = e?;
-                count!(entries_listed, 1);
-                let Some(key) = e.file_name().to_str().and_then(parse_key) else {
-                    continue;
-                };
-                // `DirEntry::metadata` does not follow a symbolic link.
-                let meta = e.metadata()?;
-                if shard_of(key) != shard || !meta.file_type().is_file() {
-                    continue;
-                }
-                out.push(EntryStat {
-                    kind,
-                    key,
-                    bytes: meta.len(),
-                    mtime_s: mtime_s(&meta),
-                });
-            }
-        }
-        Ok((out.iter().map(|e| e.bytes).sum(), out))
-    }
-
-    /// Scans one shard and evicts its oldest entries when it is over
-    /// `budget`: its size before and after.
-    fn clean_shard(&self, shard: u8, budget: u64) -> std::io::Result<(u64, u64)> {
-        let (before, entries) = self.scan(shard)?;
-        let mut after = before;
-        for e in plan_eviction(&entries, budget) {
-            // A file another process removed first, or one in use on
-            // Windows, is skipped.
-            if std::fs::remove_file(self.path(e.kind, &e.key)).is_ok() {
-                after -= e.bytes;
-            }
-        }
-        Ok((before, after))
     }
 }
 
@@ -590,7 +413,7 @@ impl Drop for DiskStore {
             }
         }
         if wanted {
-            self.collect_if_due();
+            self.ask_for_collection();
         }
     }
 }
@@ -856,33 +679,8 @@ fn unix_now() -> u64 {
         .as_secs()
 }
 
-fn mtime_s(meta: &std::fs::Metadata) -> i64 {
-    meta.modified()
-        .ok()
-        .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
-        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
-}
-
 fn is_real_dir(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_dir())
-}
-
-/// Missing and foreign entries are outside the managed namespace; an
-/// unreadable directory is an incomplete inventory, not an empty one.
-fn managed_dir(path: &Path) -> std::io::Result<bool> {
-    match std::fs::symlink_metadata(path) {
-        Ok(meta) => Ok(meta.file_type().is_dir()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(error) => Err(error),
-    }
-}
-
-/// A file name of exactly 32 lowercase hex digits, as [`DiskStore::path`]
-/// writes it.
-fn parse_key(name: &str) -> Option<Hash128> {
-    (name.len() == 32 && name.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
-        .then(|| u128::from_str_radix(name, 16).ok().map(Hash128))
-        .flatten()
 }
 
 /// A locked file, and the workspace's only caller of std's file locks,
@@ -962,10 +760,7 @@ mod packed {
 
     #[cfg(test)]
     use super::cost;
-    use super::{
-        Collected, EntryKind, IndexedEntry, LockFile, USE_MARK_AGE, is_real_dir, parse_key,
-        unix_now,
-    };
+    use super::{EntryKind, IndexedEntry, LockFile, USE_MARK_AGE, is_real_dir, unix_now};
 
     /// The namespace of this format. The index is sharded by key (#1932),
     /// Version 3 moves writer exclusion off readable logs: old version 2
@@ -1077,10 +872,6 @@ mod packed {
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
         }
     }
-
-    /// How long a run record no run used stays: a collection removes it
-    /// after, so records of commands no longer run do not pile up.
-    const RECORD_AGE: std::time::Duration = std::time::Duration::from_hours(7 * 24);
 
     /// A month without a hit expires a toolchain.
     pub(super) const RETENTION: std::time::Duration = std::time::Duration::from_hours(30 * 24);
@@ -1411,39 +1202,6 @@ mod packed {
         EntryKind::Check,
         EntryKind::Graph,
     ];
-
-    /// What a collection's walk found.
-    #[derive(Default)]
-    struct Inventory {
-        /// Final packs and their lengths.
-        packs: BTreeMap<u128, u64>,
-        /// Lease markers and unpublished payloads, live or crashed.
-        pending: Vec<PathBuf>,
-        /// Claim files, held or left by a finished or crashed run.
-        claims: Vec<PathBuf>,
-        /// `.new` lease files an interval old: a crash between creating
-        /// and locking one left them.
-        abandoned: Vec<PathBuf>,
-        /// Crashed writers' temporary index files, by shard.
-        temps: Vec<(u8, PathBuf)>,
-        /// Segment files, by shard: those no log names any more are a crashed
-        /// spill's or fold's.
-        segments: Vec<(u8, u128, PathBuf)>,
-        /// The index's page files, by shard and bucket, and their bytes.
-        pages: Vec<(u8, u64)>,
-        page_bytes: [u64; SHARDS as usize],
-        /// Each shard's index bytes.
-        index: [u64; SHARDS as usize],
-        /// The run records' bytes ([`Record`]), by the shard that counts
-        /// each.
-        records: [u64; SHARDS as usize],
-        /// The run records no run used for [`RECORD_AGE`], by shard, with
-        /// their bytes: a collection removes them.
-        stale_records: Vec<(u8, u64, PathBuf)>,
-        /// Managed bytes: final packs, the index's files and the run
-        /// records.
-        total: u64,
-    }
 
     /// A pack a rewrite copies out of: the frames to copy, and every key
     /// whose row may name it.
@@ -3320,12 +3078,6 @@ mod packed {
             (&self.file).write_all(&self.header.encode())
         }
 
-        /// Sets the shard's running total, as a collection's walk found it.
-        fn set_total(&mut self, total: u64) -> io::Result<()> {
-            self.header.total = Some(total);
-            self.write_header()
-        }
-
         /// Lowers the running total by `bytes` a removal took.
         fn removed(&mut self, bytes: u64) -> io::Result<()> {
             if let Some(total) = &mut self.header.total {
@@ -3757,19 +3509,6 @@ mod packed {
                 committed: false,
                 total: None,
             }
-        }
-
-        /// A file name the paged index writes.
-        fn index_file(name: &str) -> bool {
-            let base = name
-                .strip_suffix(".tmp")
-                .and_then(|n| n.rsplit_once('.'))
-                .filter(|(_, id)| parse_key(id).is_some())
-                .map_or(name, |(base, _)| base);
-            base == "head"
-                || base == "packs"
-                || (base.len() == 16
-                    && base.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
         }
 
         /// A new payload is written as `.data`, with liveness protected by
@@ -5026,215 +4765,6 @@ mod packed {
             self.claims().clear();
         }
 
-        fn pack_id(name: &str) -> Option<u128> {
-            name.strip_suffix(".pack").and_then(parse_key).map(|k| k.0)
-        }
-
-        /// Walks the pack namespace and its index shards, taking no lock:
-        /// the collection's inventory. A file another process removes
-        /// meanwhile is skipped. It never follows a link or counts a
-        /// foreign filename.
-        fn walk(&self) -> io::Result<Inventory> {
-            #[cfg(test)]
-            self.pause("walk");
-            count!(walks, 1);
-            let mut inv = Inventory::default();
-            let len = |e: &std::fs::DirEntry| match e.metadata() {
-                Ok(meta) => Ok(Some(meta)),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-                Err(error) => Err(error),
-            };
-            count!(dirs_listed, 1);
-            // cost: O(files), in a collection only: once per interval or
-            // `hd cache gc`.
-            for e in std::fs::read_dir(&self.root)? {
-                count!(entries_listed, 1);
-                let e = e?;
-                if !e.file_type()?.is_file() {
-                    continue;
-                }
-                let name = e.file_name();
-                let Some(name) = name.to_str() else { continue };
-                if let Some(id) = Self::pack_id(name) {
-                    if let Some(meta) = len(&e)? {
-                        inv.total = inv.total.saturating_add(meta.len());
-                        inv.packs.insert(id, meta.len());
-                    }
-                } else if name
-                    .strip_suffix(".pending")
-                    .or_else(|| name.strip_suffix(".data"))
-                    .and_then(parse_key)
-                    .is_some()
-                {
-                    inv.pending.push(e.path());
-                } else if name.strip_suffix(".new").and_then(parse_key).is_some()
-                    && len(&e)?.is_some_and(|meta| super::stale_by(&meta, super::GC_INTERVAL))
-                {
-                    // Only a crash between creating and locking a lease
-                    // leaves one; a live writer renames it at once.
-                    inv.abandoned.push(e.path());
-                }
-            }
-            let runs = self.root.join("runs");
-            if is_real_dir(&runs) {
-                count!(dirs_listed, 1);
-                // cost: O(run records), in a collection only.
-                for e in std::fs::read_dir(runs)? {
-                    count!(entries_listed, 1);
-                    let e = e?;
-                    let name = e.file_name();
-                    let Some(id) = name.to_str().and_then(|n| u128::from_str_radix(n, 16).ok())
-                    else {
-                        continue;
-                    };
-                    if e.file_type()?.is_file()
-                        && let Some(meta) = len(&e)?
-                    {
-                        let shard = shard_of(id);
-                        inv.total = inv.total.saturating_add(meta.len());
-                        inv.records[usize::from(shard)] += meta.len();
-                        let stale = (meta.modified())
-                            .is_ok_and(|t| t.elapsed().is_ok_and(|d| d > RECORD_AGE));
-                        if stale {
-                            inv.stale_records.push((shard, meta.len(), e.path()));
-                        }
-                    }
-                }
-            }
-            let claims = self.root.join("claims");
-            if is_real_dir(&claims) {
-                count!(dirs_listed, 1);
-                // cost: O(claim files), in a collection only.
-                for e in std::fs::read_dir(claims)? {
-                    count!(entries_listed, 1);
-                    let e = e?;
-                    if e.file_type()?.is_file() {
-                        inv.claims.push(e.path());
-                    }
-                }
-            }
-            for shard in 0..SHARDS {
-                let index = self.index_dir(shard);
-                if !is_real_dir(&index) {
-                    continue;
-                }
-                count!(dirs_listed, 1);
-                // cost: O(pages), in a collection only.
-                for e in std::fs::read_dir(index)? {
-                    count!(entries_listed, 1);
-                    let e = e?;
-                    let name = e.file_name();
-                    let Some(name) = name.to_str() else { continue };
-                    if let Some(id) = name.strip_suffix(".seg").and_then(parse_key)
-                        && e.file_type()?.is_file()
-                    {
-                        let n = len(&e)?.map_or(0, |meta| meta.len());
-                        inv.total = inv.total.saturating_add(n);
-                        inv.index[usize::from(shard)] += n;
-                        inv.segments.push((shard, id.0, e.path()));
-                        continue;
-                    }
-                    if !Self::index_file(name) || !e.file_type()?.is_file() {
-                        continue;
-                    }
-                    if name.rsplit_once('.').is_some_and(|(_, ext)| ext == "tmp") {
-                        inv.temps.push((shard, e.path()));
-                        continue;
-                    }
-                    let n = len(&e)?.map_or(0, |meta| meta.len());
-                    inv.total = inv.total.saturating_add(n);
-                    inv.index[usize::from(shard)] += n;
-                    if let Ok(bucket) = u64::from_str_radix(name, 16)
-                        && name.len() == 16
-                    {
-                        inv.pages.push((shard, bucket));
-                        inv.page_bytes[usize::from(shard)] += n;
-                    }
-                }
-            }
-            Ok(inv)
-        }
-
-        /// Every row, read with no lock: each shard's pages under the head
-        /// its log names, with the log's changes applied where no later
-        /// fold wrote the page. True when no shard's log was folded during
-        /// its read, so no split or merge moved a row past it. Up to three
-        /// tries per shard.
-        fn read_all(&self) -> io::Result<(Entries, bool)> {
-            let mut all = Entries::new();
-            let mut consistent = true;
-            for shard in 0..SHARDS {
-                if !self.log_path(shard).exists() {
-                    continue;
-                }
-                let dir = self.index_dir(shard);
-                let mut last = (Entries::new(), true);
-                for _ in 0..3 {
-                    let view = self.read_view(shard);
-                    let mut rows = Entries::new();
-                    let mut folded = BTreeSet::new();
-                    if let Some(head) = view.head {
-                        for bucket in 0..head.buckets() {
-                            match read_page(&dir, bucket) {
-                                Ok(Some((page, _, epoch))) => {
-                                    if epoch > view.epoch {
-                                        folded.extend(page.keys().copied());
-                                    }
-                                    rows.extend(
-                                        page.into_iter()
-                                            .filter(|(k, _)| head.bucket(k.1) == bucket),
-                                    );
-                                }
-                                // A missing or corrupt page is empty to
-                                // writers too; one a merge removed since is
-                                // newer than the view, which the epoch check
-                                // below finds.
-                                Ok(None) => {}
-                                Err(e)
-                                    if e.kind() == io::ErrorKind::InvalidData
-                                        || files::gone(&e) => {}
-                                Err(e) => return Err(e),
-                            }
-                        }
-                    }
-                    // The segments' changes, oldest first, then the log's. A
-                    // segment a spill merged or a fold applied since is gone:
-                    // the read is tried again.
-                    let mut changes = Changes::new();
-                    let mut whole = true;
-                    for segment in &view.overlay.segments {
-                        match segment_all(&dir, segment) {
-                            Ok(segment) => changes.extend(segment),
-                            Err(e) if files::gone(&e) => whole = false,
-                            // A corrupt segment is misses to readers too.
-                            Err(e) if e.kind() == io::ErrorKind::InvalidData => {}
-                            Err(e) => return Err(e),
-                        }
-                    }
-                    changes.extend(view.overlay.rows.iter().map(|(&k, &c)| (k, c)));
-                    for (&key, change) in &changes {
-                        if folded.contains(&key) {
-                            continue;
-                        }
-                        match change {
-                            Some(loc) => rows.insert(key, *loc),
-                            None => rows.remove(&key),
-                        };
-                    }
-                    #[cfg(test)]
-                    self.pause("read");
-                    let same = whole && self.read_view(shard).epoch == view.epoch;
-                    last = (rows, same);
-                    if same {
-                        break;
-                    }
-                }
-                consistent &= last.1;
-                all.extend(last.0);
-            }
-            Ok((all, consistent))
-        }
-
         /// The keys whose rows may name pack `id`: its footer's. `None` when
         /// it has no readable footer.
         fn footer_keys(&self, id: u128) -> Option<Vec<Key>> {
@@ -5698,441 +5228,6 @@ mod packed {
             Some(total)
         }
 
-        /// The collection (#1932): the only work that grows with the
-        /// cache, run by `hd cache gc` and at most once per interval. It
-        /// walks and reads the whole index with no lock, evicts the least
-        /// recently used rows down to 90% of `cap`, removes packs no row
-        /// names, compacts packs with dead bytes, sweeps crashed writers'
-        /// files, and records each shard's total. Each shard lock covers
-        /// that shard's commits only, never the walk or a copy.
-        pub(super) fn collect(&self, cap: u64) -> io::Result<Collected> {
-            if !is_real_dir(&self.root) {
-                return Ok(Collected {
-                    before: 0,
-                    after: 0,
-                });
-            }
-            // Eviction sees this run's marks.
-            for shard in self.touched_shards() {
-                self.commit_shard(shard, 0, || Ok(()), |_| Ok(()))?;
-            }
-            let mut inv = self.walk()?;
-            let before = inv.total;
-            // The run records no run used for [`RECORD_AGE`] go, so the
-            // records of commands no longer run do not pile up; the walk's
-            // one listing of `runs/` found them.
-            for (shard, len, path) in std::mem::take(&mut inv.stale_records) {
-                if files::remove(&path).is_ok() {
-                    inv.total = inv.total.saturating_sub(len);
-                    inv.records[usize::from(shard)] -= len;
-                }
-            }
-            let (mut entries, consistent) = self.read_all()?;
-            // A row past its walked pack is dead for good: packs are
-            // immutable. One naming a pack the walk missed may be newer
-            // than the walk; the commit looks again.
-            let mut suspects = Vec::new();
-            entries.retain(|&key, loc| {
-                let fits = inv.packs.get(&loc.pack).is_some_and(|len| {
-                    loc.offset
-                        .checked_add(loc.len)
-                        .is_some_and(|end| end <= *len)
-                });
-                if !fits {
-                    suspects.push((key, *loc));
-                }
-                fits
-            });
-            // The run records stay until they age out: the rows fit what
-            // they leave of the cap.
-            let records = inv.records.iter().sum::<u64>();
-            let mut victims = if consistent {
-                self.expired(&entries)
-            } else {
-                Vec::new()
-            };
-            let retired = !victims.is_empty();
-            for (key, _) in &victims {
-                entries.remove(key);
-            }
-            let size = Self::victims(&entries, cap.saturating_sub(records), &inv.page_bytes);
-            for (key, _) in &size {
-                entries.remove(key);
-            }
-            victims.extend(size);
-            let mut rows_of = BTreeMap::<u128, Frames>::new();
-            for (&key, loc) in &entries {
-                rows_of
-                    .entry(loc.pack)
-                    .or_default()
-                    .push((key, loc.offset, loc.len));
-            }
-            // Footers are immutable: read them before taking a lock.
-            let dead: Vec<(u128, Option<Vec<Key>>)> = inv
-                .packs
-                .keys()
-                .filter(|id| !rows_of.contains_key(id))
-                .map(|&id| {
-                    (
-                        id,
-                        self.footer_keys(id).or_else(|| consistent.then(Vec::new)),
-                    )
-                })
-                .collect();
-            let doomed = self.evict(&inv, &suspects, &victims, &dead)?;
-            // Packs no row names: no lock, as no row can name them again.
-            for id in doomed {
-                let _ = files::remove(&self.path(id));
-            }
-            let over = before > cap;
-            for (id, copy) in rows_of {
-                let physical = inv.packs.get(&id).copied().unwrap_or(0);
-                let live = copy
-                    .iter()
-                    .map(|&(_, _, len)| len + FOOT_ROW as u64)
-                    .sum::<u64>()
-                    + HEADER as u64;
-                if live < physical && (over || live.saturating_mul(4) < physical.saturating_mul(3))
-                {
-                    let keys = self.footer_keys(id).or_else(|| {
-                        consistent.then(|| copy.iter().map(|&(key, _, _)| key).collect())
-                    });
-                    if let Some(keys) = keys {
-                        self.rewrite(&[Source { id, copy, keys }])?;
-                    }
-                }
-            }
-            self.merge_small(u32::MAX)?;
-            // A collection folds every log last: readers' logs start short,
-            // and buckets its evictions emptied merge.
-            for shard in 0..SHARDS {
-                if self.log_path(shard).exists() {
-                    let mut txn = self.open_shard(shard)?;
-                    // A large retirement may already have folded the
-                    // tombstones in commit, leaving an empty log.
-                    if txn.end > LOG_HEADER as u64 || retired {
-                        txn.fold_pages(retired)?;
-                    }
-                    // Segments are written and named under this lock: one the
-                    // walk found that the log does not name is a crash's.
-                    for (_, id, path) in inv.segments.iter().filter(|r| r.0 == shard) {
-                        if !txn.overlay.segments.iter().any(|r| r.id == *id) {
-                            let _ = remove_missing_ok(path);
-                        }
-                    }
-                    self.adopt(&txn);
-                }
-            }
-            let after = self.walk()?;
-            let mut total = 0_u64;
-            for shard in 0..SHARDS {
-                let homes = after.packs.keys().any(|&id| shard_of(id) == shard)
-                    || after.records[usize::from(shard)] > 0;
-                if !homes && !self.log_path(shard).exists() {
-                    continue;
-                }
-                let mut txn = self.open_shard(shard)?;
-                // The shard's log and index, the packs it tracks or would,
-                // the packs published into its table since the walk, and
-                // the run records it counts.
-                let mut bytes = after.index[usize::from(shard)] + after.records[usize::from(shard)];
-                bytes += after
-                    .packs
-                    .iter()
-                    .filter(|(id, _)| shard_of(**id) == shard)
-                    .map(|(_, len)| len)
-                    .sum::<u64>();
-                bytes += txn
-                    .table()?
-                    .iter()
-                    .filter(|(id, _)| !after.packs.contains_key(id))
-                    .map(|(_, len)| len)
-                    .sum::<u64>();
-                txn.set_total(bytes)?;
-                self.adopt(&txn);
-                total = total.saturating_add(bytes);
-            }
-            Ok(Collected {
-                before,
-                after: total,
-            })
-        }
-
-        /// Cargo's shared-storage GC marks recently used manifests before
-        /// sweeping objects. Here a recent row keeps its whole toolchain.
-        /// Only full collection with old rows reads headers, once per row,
-        /// in pack order with one file open. O(n log n) time for n rows
-        /// (as for LRU eviction), O(n) space. Never on the lookup path.
-        fn expired(&self, entries: &Entries) -> Vec<(Key, Location)> {
-            let cutoff = unix_now().saturating_sub(RETENTION.as_secs());
-            if entries.values().all(|loc| loc.used >= cutoff) {
-                return Vec::new();
-            }
-            let mut rows: Vec<_> = entries.iter().collect();
-            rows.sort_stable_by_key(|(_, loc)| (loc.pack, loc.offset));
-            let mut live = BTreeSet::new();
-            let mut old = Vec::new();
-            for pack in rows.chunk_by(|a, b| a.1.pack == b.1.pack) {
-                let Ok(file) = self.open(pack[0].1.pack) else {
-                    // An incomplete inventory cannot establish inactivity.
-                    return Vec::new();
-                };
-                for &(&key, &loc) in pack {
-                    let mut header = [0; crate::store::HEADER_LEN];
-                    if loc.len < header.len() as u64 {
-                        continue;
-                    }
-                    if files::read_exact_at(&file.file, &mut header, loc.offset).is_err() {
-                        return Vec::new();
-                    }
-                    let Ok(h) = crate::store::decode_header(&header) else {
-                        continue;
-                    };
-                    if (h.kind as u16, h.key.0) != key {
-                        continue;
-                    }
-                    let id = h.toolchain.0;
-                    if loc.used >= cutoff {
-                        live.insert(id);
-                    } else {
-                        old.push((id, key, loc));
-                    }
-                }
-            }
-            old.into_iter()
-                .filter_map(|(id, key, loc)| (!live.contains(&id)).then_some((key, loc)))
-                .collect()
-        }
-
-        /// The least recently used rows to evict, oldest first, ties by
-        /// key, when the live set and the index it needs exceed `cap`: down
-        /// to 90% of it. Dead bytes never evict a live set that fits.
-        /// `pages` holds each shard's page bytes now.
-        fn victims(
-            entries: &Entries,
-            cap: u64,
-            pages: &[u64; SHARDS as usize],
-        ) -> Vec<(Key, Location)> {
-            let mut rows_per_pack = BTreeMap::<u128, usize>::new();
-            let mut rows_per_shard = [0_usize; SHARDS as usize];
-            for (key, loc) in entries {
-                *rows_per_pack.entry(loc.pack).or_default() += 1;
-                rows_per_shard[usize::from(shard_of(key.1))] += 1;
-            }
-            // What the live set keeps: each frame with its footer row, each
-            // pack with its trailer and table row, and in each shard that
-            // keeps a row, its head and the pages its fold leaves: one per
-            // bucket, a bucket per half load at most, and never more pages
-            // than its rows fill. A shard with no row has no files.
-            let overhead = |shards: &[usize; SHARDS as usize], packs: usize| -> u64 {
-                let index: u64 = shards
-                    .iter()
-                    .zip(pages)
-                    .filter(|(n, _)| **n > 0)
-                    .map(|(&n, &bytes)| {
-                        let buckets = n.div_ceil(usize::try_from(LOAD / 2).expect("small"));
-                        let fold = (n.div_ceil(SLOTS) * page_len(0)) as u64;
-                        HEAD_LEN as u64 + bytes.max(fold).min((buckets * page_len(0)) as u64)
-                    })
-                    .sum();
-                index + (packs * (TABLE_ROW + HEADER)) as u64
-            };
-            let mut live = entries
-                .values()
-                .map(|loc| loc.len + FOOT_ROW as u64)
-                .sum::<u64>();
-            let kept = |live: u64, shards: &[usize; SHARDS as usize], packs: usize| {
-                live.saturating_add(overhead(shards, packs))
-            };
-            let mut victims = Vec::new();
-            if kept(live, &rows_per_shard, rows_per_pack.len()) <= cap {
-                return victims;
-            }
-            let mut order = entries
-                .iter()
-                .map(|(&key, loc)| (loc.used, key))
-                .collect::<Vec<_>>();
-            order.sort_stable();
-            for (_, key) in order {
-                if kept(live, &rows_per_shard, rows_per_pack.len()) <= cap.saturating_mul(9) / 10 {
-                    break;
-                }
-                let loc = entries[&key];
-                live -= loc.len + FOOT_ROW as u64;
-                rows_per_shard[usize::from(shard_of(key.1))] -= 1;
-                if let Some(rows) = rows_per_pack.get_mut(&loc.pack) {
-                    *rows -= 1;
-                    if *rows == 0 {
-                        rows_per_pack.remove(&loc.pack);
-                    }
-                }
-                victims.push((key, loc));
-            }
-            victims
-        }
-
-        /// The collection's eviction commits, one shard at a time: rows
-        /// whose pack is gone or too short, unchanged victims, crashed
-        /// temporary files and pages past the last bucket, whose writers
-        /// would hold that shard's lock. Then the dead packs that no run
-        /// holds and no key's row names leave their tables; the caller
-        /// removes their files. Last, leases whose lock is free. Cost: the
-        /// pages of those rows and keys, and the crashed files.
-        fn evict(
-            &self,
-            inv: &Inventory,
-            suspects: &[(Key, Location)],
-            victims: &[(Key, Location)],
-            dead: &[(u128, Option<Vec<Key>>)],
-        ) -> io::Result<Vec<u128>> {
-            let mut work = BTreeMap::<u8, Vec<(Key, Location, bool)>>::new();
-            for &(key, loc) in suspects {
-                work.entry(shard_of(key.1))
-                    .or_default()
-                    .push((key, loc, true));
-            }
-            for &(key, loc) in victims {
-                work.entry(shard_of(key.1))
-                    .or_default()
-                    .push((key, loc, false));
-            }
-            // A pack a run still holds is committing rows: it stays. Every
-            // other pack's rows are all committed, so a check after this
-            // point sees them.
-            let mut keys = BTreeMap::<u8, Vec<(u128, Key)>>::new();
-            let mut named = BTreeSet::new();
-            for (id, list) in dead {
-                if self.leased(*id) {
-                    named.insert(*id);
-                    continue;
-                }
-                match list {
-                    Some(list) => {
-                        for &key in list {
-                            keys.entry(shard_of(key.1)).or_default().push((*id, key));
-                        }
-                    }
-                    None => {
-                        named.insert(*id);
-                    }
-                }
-            }
-            for shard in 0..SHARDS {
-                if !self.log_path(shard).exists() && !is_real_dir(&self.index_dir(shard)) {
-                    continue;
-                }
-                let mut txn = self.open_shard(shard)?;
-                for (key, loc, suspect) in work.remove(&shard).unwrap_or_default() {
-                    // A row hit or replaced since the read stays.
-                    if txn.get(key)? != Some(loc) {
-                        continue;
-                    }
-                    // A pack that cannot be read is a miss: its row goes.
-                    let gone = !suspect
-                        || std::fs::symlink_metadata(self.path(loc.pack)).map_or(true, |meta| {
-                            !meta.file_type().is_file()
-                                || loc
-                                    .offset
-                                    .checked_add(loc.len)
-                                    .is_none_or(|end| end > meta.len())
-                        });
-                    if gone {
-                        txn.remove(key)?;
-                    }
-                }
-                for (id, key) in keys.remove(&shard).unwrap_or_default() {
-                    if txn.get(key)?.is_some_and(|loc| loc.pack == id) {
-                        named.insert(id);
-                    }
-                }
-                // Tracked packs that no longer exist leave the table.
-                let tracked: Vec<u128> = txn.table()?.keys().copied().collect();
-                for id in tracked {
-                    if !inv.packs.contains_key(&id) && !self.path(id).try_exists()? {
-                        txn.untrack(id)?;
-                    }
-                }
-                if txn.dirty() {
-                    txn.commit(0, || Ok(()))?;
-                }
-                for (_, path) in inv.temps.iter().filter(|(s, _)| *s == shard) {
-                    let _ = std::fs::remove_file(path);
-                }
-                let buckets = txn.txn()?.head.buckets();
-                for &(_, bucket) in inv.pages.iter().filter(|(s, _)| *s == shard) {
-                    if bucket >= buckets {
-                        let _ = files::remove(&self.index_dir(shard).join(page_name(bucket)));
-                    }
-                }
-                self.adopt(&txn);
-            }
-            let doomed: Vec<u128> = dead
-                .iter()
-                .map(|(id, _)| *id)
-                .filter(|id| !named.contains(id))
-                .collect();
-            let mut by_home = BTreeMap::<u8, Vec<u128>>::new();
-            for &id in &doomed {
-                by_home.entry(shard_of(id)).or_default().push(id);
-            }
-            for (home, ids) in by_home {
-                self.commit_shard(
-                    home,
-                    0,
-                    || Ok(()),
-                    |shard| {
-                        for id in ids {
-                            shard.untrack(id)?;
-                        }
-                        Ok(())
-                    },
-                )?;
-            }
-            // Markers are locked before naming; payload creation follows
-            // the marker. A free or absent marker proves its writer ended.
-            for path in &inv.pending {
-                let id = path
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .and_then(|name| {
-                        name.strip_suffix(".pending")
-                            .or_else(|| name.strip_suffix(".data"))
-                    })
-                    .and_then(parse_key);
-                if id.is_some_and(|id| !self.leased(id.0)) {
-                    let _ = std::fs::remove_file(path);
-                }
-            }
-            for path in &inv.abandoned {
-                let _ = std::fs::remove_file(path);
-            }
-            // A claim whose lock is free has no run computing its entry: a
-            // crashed holder's. It goes as a holder lets one go ([`Held`]),
-            // so a run that opened it before reads the byte and opens the
-            // path again.
-            for path in &inv.claims {
-                if let Ok(file) = OpenOptions::new().read(true).write(true).open(path) {
-                    let lock = LockFile::from(file);
-                    if lock.try_lock().is_ok() {
-                        drop(Held {
-                            lock,
-                            path: path.clone(),
-                        });
-                    }
-                }
-            }
-            Ok(doomed)
-        }
-
-        /// Best-effort physical accounting also works when no lock can be
-        /// opened; a failed GC must not report zero data.
-        pub(super) fn bytes(&self) -> u64 {
-            if !is_real_dir(&self.root) {
-                return 0;
-            }
-            self.walk().map_or(0, |inv| inv.total)
-        }
-
         /// Names this run for its record ([`Record`]): `name` is the
         /// caller's, the same for each run of one command in one place.
         pub(super) fn with_record(&mut self, name: Hash128) {
@@ -6295,10 +5390,6 @@ mod packed {
         fn pack_len(frames: usize, bytes: usize) -> u64 {
             (frames * (bytes + FOOT_ROW) + HEADER) as u64
         }
-        /// A folded index of one page and a table of `packs` packs.
-        fn index_len(packs: usize) -> u64 {
-            (HEAD_LEN + page_len(1) + HEADER + packs * TABLE_ROW) as u64
-        }
         /// Makes shard 0's running total unknown, as a torn header leaves
         /// it.
         fn unrecorded(store: &Store) {
@@ -6377,7 +5468,7 @@ mod packed {
         /// Splits keep every key findable, by readers and writers, and a
         /// split that stopped after its first page write loses nothing.
         #[test]
-        fn buckets_split_and_merge_without_losing_a_key() {
+        fn buckets_split_without_losing_a_key() {
             let root = scratch("split");
             let store = Store::new(&root);
             for chunk in 0..20_u128 {
@@ -6436,86 +5527,6 @@ mod packed {
                 let key = Hash128(k.wrapping_mul(0x9e37_79b9_7f4a_7c15));
                 assert!(reader.get(EntryKind::Check, &key).is_some(), "{k}");
             }
-            // Eviction merges buckets back and leaves no page, head or table.
-            store.collect(0).unwrap();
-            // cost: a test listing one small directory.
-            assert!(
-                std::fs::read_dir(store.index_dir(0))
-                    .unwrap()
-                    .next()
-                    .is_none()
-            );
-        }
-
-        #[test]
-        fn a_partly_indexed_pack_stays_whole_until_every_shard_commits() {
-            let root = scratch("partly-indexed-lease");
-            let store = Store::new(&root);
-            let a = (EntryKind::Check as u16, 1);
-            let b = (EntryKind::Check as u16, (1_u128 << 124) | 2);
-            let mut lease = store.lease(0).unwrap();
-            let id = lease.id;
-            lease.file.write_all(&[7; 4000]).unwrap();
-            lease.file.write_all(&[9; 4000]).unwrap();
-            let tail = footer(&vec![(a, 0, 4000), (b, 4000, 4000)]);
-            lease.file.write_all(&tail).unwrap();
-            store
-                .commit_shard(
-                    0,
-                    8000 + tail.len() as u64,
-                    || store.finish(&mut lease),
-                    |shard| {
-                        shard.set(
-                            a,
-                            Location {
-                                pack: id,
-                                offset: 0,
-                                len: 4000,
-                                used: unix_now(),
-                            },
-                        );
-                        shard.track(id, 8000 + tail.len() as u64);
-                        Ok(())
-                    },
-                )
-                .unwrap();
-            Store::new(&root).collect(u64::MAX).unwrap();
-            assert!(
-                store.path(id).exists(),
-                "GC cannot compact a still-publishing pack"
-            );
-            assert_eq!(
-                Store::new(&root)
-                    .get(EntryKind::Check, &Hash128(a.1))
-                    .as_deref(),
-                Some([7; 4000].as_slice())
-            );
-            store
-                .commit_shard(
-                    1,
-                    0,
-                    || Ok(()),
-                    |shard| {
-                        shard.set(
-                            b,
-                            Location {
-                                pack: id,
-                                offset: 4000,
-                                len: 4000,
-                                used: unix_now(),
-                            },
-                        );
-                        Ok(())
-                    },
-                )
-                .unwrap();
-            drop(lease);
-            assert_eq!(
-                Store::new(&root)
-                    .get(EntryKind::Check, &Hash128(b.1))
-                    .as_deref(),
-                Some([9; 4000].as_slice())
-            );
         }
 
         #[test]
@@ -6533,50 +5544,6 @@ mod packed {
                 std::fs::read(store.path(lease.id)).unwrap(),
                 b"published bytes"
             );
-        }
-
-        #[test]
-        fn gc_respects_a_live_unpublished_lease_and_reclaims_a_crashed_one() {
-            let root = scratch("lease");
-            let store = Store::new(&root);
-            let mut lease = { store.lease(0).unwrap() };
-            lease.file.write_all(b"unpublished").unwrap();
-            let collector = Store::new(&root);
-            assert_eq!(collector.collect(0).unwrap().after, 0);
-            assert!(
-                lease.path.exists(),
-                "GC must not delete an active writer's pack"
-            );
-            let path = lease.path.clone();
-            // Model OS release at process death, without running Lease's
-            // normal error cleanup; the file has never entered the index.
-            lease.committed = true;
-            drop(lease);
-            // A pack renamed into place whose run still commits its rows
-            // stays, though no row names it yet.
-            let mut running = store.lease(0).unwrap();
-            running.file.write_all(&footer(&Vec::new())).unwrap();
-            store.finish(&mut running).unwrap();
-            // Crashed writers' files: a lease never locked, an hour old; a
-            // temporary index file; a page past the last bucket.
-            let dir = store.index_dir(0);
-            std::fs::create_dir_all(&dir).unwrap();
-            let new = store.root.join(format!("{:032x}.new", unique()));
-            let old = SystemTime::now() - Duration::from_hours(2);
-            File::create(&new).unwrap().set_modified(old).unwrap();
-            let fresh = store.root.join(format!("{:032x}.new", unique()));
-            File::create(&fresh).unwrap();
-            let temp = dir.join(format!("head.{:032x}.tmp", unique()));
-            std::fs::write(&temp, b"partial").unwrap();
-            let stale = dir.join(page_name(7));
-            std::fs::write(&stale, b"split page").unwrap();
-            assert_eq!(collector.collect(0).unwrap().after, HEADER as u64);
-            assert!(!path.exists());
-            assert!(running.path.exists(), "a running publication's pack stays");
-            assert!(!new.exists() && fresh.exists());
-            assert!(!temp.exists() && !stale.exists());
-            drop(running);
-            assert_eq!(collector.collect(0).unwrap().after, 0);
         }
 
         /// Runs that share a shard wait only for each other's commit there,
@@ -6612,63 +5579,6 @@ mod packed {
         }
 
         #[test]
-        fn crashed_subprocess_lease_is_recoverable() {
-            let root = scratch("killed-writer");
-            let marker = root.join("ready");
-            // cost: one test subprocess.
-            let mut child = std::process::Command::new(std::env::current_exe().unwrap())
-                .args([
-                    "--exact",
-                    "disk::packed::tests::crash_writer_fixture",
-                    "--ignored",
-                    "--skip",
-                ])
-                .arg(format!("cache-fixture:{}", root.display()))
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                // cost: one child, this test's only one.
-                .spawn()
-                .expect("spawn a test child");
-            let deadline = Instant::now() + Duration::from_secs(10);
-            while !marker.exists() && Instant::now() < deadline {
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            let started = marker.exists();
-            let kept = if started {
-                Store::new(&root).collect(0).unwrap();
-                // cost: a test listing one small directory.
-                std::fs::read_dir(root.join(NAMESPACE))
-                    .unwrap()
-                    .filter_map(Result::ok)
-                    .any(|e| {
-                        e.file_name()
-                            .to_str()
-                            .is_some_and(|name| name.ends_with(".pending"))
-                    })
-            } else {
-                false
-            };
-            let _ = child.kill();
-            child.wait().unwrap();
-            assert!(started, "writer fixture started");
-            assert!(kept, "a live subprocess lease survives GC");
-            assert_eq!(Store::new(&root).collect(0).unwrap().after, 0);
-        }
-
-        #[test]
-        #[ignore = "subprocess fixture invoked by crashed_subprocess_lease_is_recoverable"]
-        fn crash_writer_fixture() {
-            let root = std::env::args()
-                .find_map(|a| a.strip_prefix("cache-fixture:").map(PathBuf::from))
-                .unwrap();
-            let store = Store::new(&root);
-            let mut lease = { store.lease(0).unwrap() };
-            lease.file.write_all(b"partial frame").unwrap();
-            std::fs::write(root.join("ready"), []).unwrap();
-            std::thread::sleep(Duration::from_mins(1));
-        }
-
-        #[test]
         fn missing_and_truncated_pack_ranges_are_misses_without_recreation() {
             let root = scratch("missing");
             let store = Store::new(&root);
@@ -6689,7 +5599,6 @@ mod packed {
             let reader = Store::new(&root);
             assert!(reader.get(EntryKind::Check, &Hash128(2)).is_none());
             reader.touch(EntryKind::Check, &Hash128(2));
-            assert_eq!(reader.collect(0).unwrap().after, 0);
             assert!(!path.exists());
         }
 
@@ -6766,55 +5675,11 @@ mod packed {
             );
         }
 
-        #[test]
-        fn entry_recency_and_compaction_preserve_the_survivors_ages() {
-            let root = scratch("lru");
-            let store = Store::new(&root);
-            let data = [7; 4000];
-            store
-                .publish(&[item(1, &data), item(2, &data), item(3, &data)])
-                .unwrap();
-            ages(&store, &[(1, 1), (2, 2), (3, 3)]);
-            assert!(store.get(EntryKind::Check, &Hash128(1)).is_some());
-            let before = store.bytes();
-            let result = store.collect(14_000).unwrap();
-            assert_eq!(result.before, before);
-            assert_eq!(result.after, pack_len(2, 4000) + index_len(1));
-            let entries = load(&store);
-            assert!(!entries.contains_key(&(EntryKind::Check as u16, 2)));
-            assert_eq!(entries[&(EntryKind::Check as u16, 3)].used, 3);
-            assert!(entries[&(EntryKind::Check as u16, 1)].used > 3);
-            assert_eq!(
-                Store::new(&root)
-                    .get(EntryKind::Check, &Hash128(3))
-                    .as_deref(),
-                Some(data.as_slice())
-            );
-        }
-
-        /// Three dead packs put the cache over a cap its one live record
-        /// fits. One collection reclaims them all, down to the cap,
-        /// without evicting that record (#1932).
-        #[test]
-        fn one_collection_reclaims_garbage_without_evicting_a_fitting_live_set() {
-            let root = scratch("bounded-progress");
-            let store = Store::new(&root);
-            for _ in 0..4 {
-                store.publish(&[item(1, &[7; 4000])]).unwrap();
-            }
-            let cap = pack_len(1, 4000) + index_len(1);
-            let run = store.collect(cap).unwrap();
-            assert!(run.before > cap);
-            assert!(store.get(EntryKind::Check, &Hash128(1)).is_some());
-            assert_eq!(run.after, cap);
-        }
-
         /// A command's settlement never walks (#1932). It reads the
         /// recorded total and wants a collection when it is over the cap or
-        /// unknown. Only a collection walks, and it records the total that
-        /// the commands after it read.
+        /// unknown. Only a collection walks.
         #[test]
-        fn a_recorded_total_under_the_cap_skips_the_walk_and_a_stale_one_rescans() {
+        fn a_recorded_total_under_the_cap_skips_the_walk_and_an_unknown_one_asks() {
             let root = scratch("total");
             let store = Store::new(&root);
             let settle = |cap| {
@@ -6839,25 +5704,6 @@ mod packed {
                 "a publication adds its pack"
             );
             assert!(stray.exists(), "a fitting total walks nothing");
-            // The collection reclaims dead bytes without evicting the
-            // fitting live set, folds the log, and records the exact total.
-            let folded = pack_len(1, 64) + index_len(1);
-            let run = store.collect(folded + 63).unwrap();
-            assert_eq!((run.before, run.after), (2 * one + 100, folded));
-            assert!(!stray.exists());
-            assert_eq!(store.get(EntryKind::Check, &Hash128(1)).unwrap()[0], 8);
-            assert!(!settle(folded + logs(&store)));
-            // An unknown total wants a collection.
-            ages(&store, &[(1, 5)]);
-            unrecorded(&store);
-            assert!(settle(u64::MAX), "an unknown total wants a collection");
-            assert_eq!(store.collect(u64::MAX).unwrap().after, folded);
-            assert!(!settle(u64::MAX));
-            // A hit's recency mark appends one change and keeps the total.
-            store.get(EntryKind::Check, &Hash128(1)).unwrap();
-            assert!(!settle(u64::MAX));
-            assert_eq!(store.total(), Some(folded + logs(&store)));
-            assert!(load(&store).values().all(|loc| loc.used > 5));
             // A torn header is unknown, not a wrong total.
             let mut log = OpenOptions::new()
                 .write(true)
@@ -6872,6 +5718,8 @@ mod packed {
                 other.settle(u64::MAX).unwrap(),
                 "a torn header wants a collection"
             );
+            unrecorded(&store);
+            assert!(settle(u64::MAX), "an unknown total wants a collection");
         }
 
         /// The bytes of the shards' logs, which a store's total counts
@@ -6911,54 +5759,8 @@ mod packed {
             let before = index_files(&store);
             assert!(store.get(EntryKind::Check, &Hash128(1)).is_some());
             store.touch(EntryKind::Check, &Hash128(1));
-            store.collect(u64::MAX).unwrap();
+            store.settle(u64::MAX).unwrap();
             assert_eq!(index_files(&store), before);
-        }
-
-        #[test]
-        fn open_readers_survive_compaction_and_pending_deletes_are_retried() {
-            let root = scratch("open-reader");
-            let store = Store::new(&root);
-            let data = [5; 4000];
-            store
-                .publish(&[item(1, &data), item(2, &data), item(3, &data)])
-                .unwrap();
-            ages(&store, &[(1, 1), (2, 2), (3, 3)]);
-            let path = store.entries()[0].pack.clone();
-            let mut options = OpenOptions::new();
-            options.read(true);
-            #[cfg(windows)]
-            {
-                use std::os::windows::fs::OpenOptionsExt;
-                // READ|WRITE, deliberately withholding FILE_SHARE_DELETE.
-                options.share_mode(3);
-            }
-            let mut pinned = options.open(&path).unwrap();
-            let cap = 14_000;
-            let result = store.collect(cap).unwrap();
-
-            #[cfg(windows)]
-            {
-                assert!(path.exists(), "a reader denied deletion");
-                assert!(result.after > cap);
-            }
-            #[cfg(not(windows))]
-            assert!(result.after <= cap);
-            let mut old = Vec::new();
-            pinned.read_to_end(&mut old).unwrap();
-            assert_eq!(
-                old[..12_000],
-                [data.as_slice(), data.as_slice(), data.as_slice()].concat()
-            );
-            assert_eq!(
-                Store::new(&root)
-                    .get(EntryKind::Check, &Hash128(3))
-                    .as_deref(),
-                Some(data.as_slice())
-            );
-            drop(pinned);
-            assert!(store.collect(cap).unwrap().after <= cap);
-            assert!(!path.exists());
         }
 
         #[test]
@@ -7198,7 +6000,9 @@ mod packed {
                 reader.get(EntryKind::Check, &Hash128(1)).as_deref(),
                 Some(data.as_slice())
             );
-            Store::new(&root).collect(u64::MAX).unwrap();
+            let merger = Store::new(&root);
+            merger.merge_small(u32::MAX).unwrap();
+            merger.open_shard(0).unwrap().fold().unwrap();
             assert_eq!(indexed_packs(&root).len(), 1, "the four packs merged");
             let _ = cost::take();
             for key in 2..=FANOUT as u128 {
@@ -7273,9 +6077,7 @@ mod packed {
                     }
                     shard.commit(0, || Ok(())).unwrap();
                 }
-                // Record the total for the rewritten index, as the
-                // command that wrote it would have.
-                store.collect(super::super::DEFAULT_CAP).unwrap();
+                store.open_shard(0).unwrap().fold().unwrap();
             }
             root
         }
@@ -7877,42 +6679,6 @@ mod packed {
             );
         }
 
-        /// A collection folds the segments a log names, and removes a segment file
-        /// no log names, as a crash between writing and naming it leaves;
-        /// both count toward the running total until then.
-        #[test]
-        fn a_collection_folds_named_segments_and_removes_a_crashed_spills_segment() {
-            let (root, writer) = paged("segment-collect");
-            writer.publish(&batch(10_000..10_080, b"one")).unwrap();
-            let dir = root.join(NAMESPACE).join("index/0");
-            let stray = dir.join(segment_name(unique()));
-            std::fs::write(&stray, b"crashed spill").unwrap();
-            let segments = || {
-                // cost: a test listing one shard directory, linear in its
-                // entries: about 60 pages and two segment files.
-                std::fs::read_dir(&dir)
-                    .unwrap()
-                    .filter_map(Result::ok)
-                    .filter(|e| {
-                        Path::new(&e.file_name())
-                            .extension()
-                            .is_some_and(|x| x == "seg")
-                    })
-                    .count()
-            };
-            assert_eq!(segments(), 2);
-            let collected = writer.collect(DEFAULT).unwrap();
-            assert_eq!(segments(), 0);
-            assert_eq!(writer.total(), Some(collected.after + logs(&writer)));
-            assert_eq!(load(&writer).len(), 2080);
-            assert_eq!(
-                Store::new(&root)
-                    .get(EntryKind::Check, &Hash128(10_050))
-                    .as_deref(),
-                Some(b"one".as_slice())
-            );
-        }
-
         #[test]
         fn a_small_merge_copies_each_source_frame_once_at_ten_times_the_entries() {
             for n in [1000, 10_000] {
@@ -7947,7 +6713,7 @@ mod packed {
                 std::fs::read_dir(root.join(NAMESPACE))
                     .unwrap()
                     .filter_map(Result::ok)
-                    .filter(|e| e.file_name().to_str().and_then(Store::pack_id).is_some())
+                    .filter(|e| e.file_name().to_string_lossy().ends_with(".pack"))
                     .count()
             };
             let mut most = 0;
@@ -8016,7 +6782,7 @@ mod packed {
                 std::fs::read_dir(&store.root)
                     .unwrap()
                     .filter_map(Result::ok)
-                    .filter(|e| e.file_name().to_str().and_then(Store::pack_id).is_some())
+                    .filter(|e| e.file_name().to_string_lossy().ends_with(".pack"))
                     .count(),
                 1000
             );
@@ -8040,91 +6806,7 @@ mod packed {
                 );
             }
             assert!(reader.window.len() <= crate::disk::DEFAULT_OPEN_FILES);
-            let collected = store.collect(16 * 1024).unwrap();
-            assert!(collected.after <= 16 * 1024, "{collected:?}");
-            eprintln!(
-                "1000 packs: load {load_time:?}, publication including merge {merge:?}, bytes {} -> {}",
-                collected.before, collected.after
-            );
-        }
-
-        /// A collection in another process never delays a publication
-        /// (#1932). One store collects and stops at its walk, then at its
-        /// compaction copy. At each stop the writer lock is free, and a
-        /// second store over the same cache publishes and reads back. The
-        /// stops end when the collection does: the collecting thread owns
-        /// the collector, whose drop closes the channel, so no stop is
-        /// awaited against the clock.
-        #[test]
-        fn publication_never_waits_for_a_collection() {
-            let root = scratch("gc-beside-publish");
-            let data = [3; 4000];
-            let writer = Store::new(&root);
-            writer
-                .publish(&[item(1, &data), item(2, &data), item(3, &data)])
-                .unwrap();
-            ages(&writer, &[(1, 1), (2, 2), (3, 3)]);
-            let (at, stopped) = std::sync::mpsc::channel::<&'static str>();
-            let (resume, go) = std::sync::mpsc::channel::<()>();
-            let go = Mutex::new(go);
-            let mut collector = Store::new(&root);
-            collector.on_pause = Some(Arc::new(move |stop| {
-                // Its folds stop inside the writer lock.
-                if matches!(stop, "paged" | "headed" | "view-read") {
-                    return;
-                }
-                at.send(stop).unwrap();
-                go.lock().unwrap().recv().unwrap();
-            }));
-            std::thread::scope(|scope| {
-                // Evicting key 1 leaves its pack a third dead: compacted.
-                // cost: one test thread, one collection of three entries.
-                let collecting = scope.spawn(move || collector.collect(14_000).unwrap());
-                let mut stops = Vec::new();
-                for key in 10.. {
-                    let Ok(stop) = stopped.recv() else {
-                        break;
-                    };
-                    stops.push(stop);
-                    let lock = OpenOptions::new()
-                        .read(true)
-                        .write(true)
-                        .open(Store::new(&root).lock_path(0))
-                        .map(LockFile::from)
-                        .unwrap();
-                    assert!(lock.try_lock().is_ok(), "the writer lock is held at {stop}");
-                    lock.unlock().unwrap();
-                    let publisher = Store::new(&root);
-                    publisher.publish(&[item(key, b"beside")]).unwrap();
-                    if stop == "read" {
-                        // A fold during the read moves rows between pages.
-                        publisher.open_shard(0).unwrap().fold().unwrap();
-                    }
-                    assert_eq!(
-                        Store::new(&root)
-                            .get(EntryKind::Check, &Hash128(key))
-                            .as_deref(),
-                        Some(b"beside".as_slice())
-                    );
-                    resume.send(()).unwrap();
-                }
-                drop(resume);
-                // A fold during each read of the shard changes its epoch:
-                // the read is tried three times, then taken as inconsistent.
-                // Then the compaction's copy, the merge of the published
-                // packs, and the last walk.
-                assert_eq!(
-                    stops,
-                    ["walk", "read", "read", "read", "copy", "copy", "walk"]
-                );
-                collecting.join().unwrap();
-            });
-            let rows = load(&writer);
-            for key in [2, 3, 10, 11, 12, 13, 14, 15] {
-                assert!(rows.contains_key(&(EntryKind::Check as u16, key)), "{key}");
-            }
-            assert!(!rows.contains_key(&(EntryKind::Check as u16, 1)));
-            indexed_packs(&root);
+            eprintln!("1000 packs: load {load_time:?}, publication {merge:?}");
         }
 
         /// One command: a fresh store reads [`READ`] keys, writes one new
@@ -8245,77 +6927,6 @@ mod packed {
             assert_eq!(run.writer_locks, 0, "{run:?}");
             drop(held);
             reader.join().unwrap();
-        }
-
-        /// Convergence (#1932): 10,000 packs, most of them dead, and a live
-        /// set over the cap, whose index alone passes the low-water mark.
-        /// No pack eviction can reach it, so commands evict nothing (#2842),
-        /// keep listing nothing and ask for a collection; one collection
-        /// brings the bytes on disk to the low-water mark, and the commands
-        /// after it ask for none.
-        #[test]
-        fn an_over_cap_cache_of_ten_thousand_packs_reaches_the_low_water_mark_in_one_collection() {
-            const PACKS: u128 = 10_000;
-            const LIVE: u128 = 2_000;
-            let root = scratch("converge");
-            let store = Store::new(&root);
-            {
-                let mut txn = store.open_shard(0).unwrap();
-                let mut published = 0;
-                for key in 0..PACKS {
-                    // Home shard 0, whose table tracks it.
-                    let id = unique() & !(0xf << 124);
-                    let frame = vec![u8::try_from(key % 251).unwrap(); 100];
-                    let mut bytes = frame.clone();
-                    bytes.extend(footer(&vec![((EntryKind::Check as u16, key), 0, 100)]));
-                    std::fs::write(store.path(id), &bytes).unwrap();
-                    txn.track(id, bytes.len() as u64);
-                    published += bytes.len() as u64;
-                    if key < LIVE {
-                        let used = 1_000 + u64::try_from(key).unwrap();
-                        let loc = Location {
-                            pack: id,
-                            offset: 0,
-                            len: 100,
-                            used,
-                        };
-                        txn.set((EntryKind::Check as u16, key), loc);
-                    }
-                }
-                // The running total, as the publishers would have left it.
-                txn.commit(published, || Ok(())).unwrap();
-            }
-            let physical = || DiskStore::new(root.clone()).packed.bytes();
-            let cap = 200_000;
-            assert!(physical() > 5 * cap);
-            for new in 0..3 {
-                let (run, asked) = command(&root, cap, PACKS + new);
-                assert!(asked);
-                assert_eq!(
-                    (run.dirs_listed, run.walks, run.packs_evicted),
-                    (0, 0, 0),
-                    "{run:?}"
-                );
-            }
-            cost::take();
-            DiskStore::new(root.clone()).with_cap(cap).collect_due();
-            assert_eq!(cost::take().walks, 2, "one collection walks twice");
-            let after = physical();
-            eprintln!("after one collection: {after} bytes, cap {cap}");
-            assert!(after <= cap * 9 / 10 + page_len(1) as u64, "{after}");
-            let (run, asked) = command(&root, cap, PACKS + 10);
-            assert!(!asked);
-            assert_eq!(
-                (run.dirs_listed, run.walks, run.packs_evicted),
-                (0, 0, 0),
-                "{run:?}"
-            );
-            // The newest live entries survived.
-            assert!(
-                Store::new(&root)
-                    .get(EntryKind::Check, &Hash128(LIVE - 1))
-                    .is_some()
-            );
         }
 
         /// A command over the cap evicts whole packs, least recently used
@@ -8448,38 +7059,6 @@ mod packed {
             assert!(without.pages_read > 100, "{without:?}");
         }
 
-        /// A collection removes the run records no run used for a week and
-        /// keeps the rest; a run that reads an old record marks it used.
-        #[test]
-        fn a_collection_removes_run_records_no_run_used_for_a_week() {
-            let root = scratch("record-age");
-            Store::new(&root).publish(&[item(1, b"one")]).unwrap();
-            let used = |name: u128| {
-                let disk = DiskStore::new(root.clone()).with_record(Hash128(name));
-                assert!(disk.get(EntryKind::Check, &Hash128(1)).is_some());
-            };
-            for name in [1, 2, 3] {
-                used(name);
-            }
-            let runs = root.join(NAMESPACE).join("runs");
-            let path = |name: u128| runs.join(format!("{name:032x}"));
-            let old = SystemTime::now() - RECORD_AGE - Duration::from_hours(1);
-            for name in [2, 3] {
-                File::options()
-                    .write(true)
-                    .open(path(name))
-                    .unwrap()
-                    .set_modified(old)
-                    .unwrap();
-            }
-            // Run 3 is used again before the collection.
-            used(3);
-            Store::new(&root).collect(u64::MAX).unwrap();
-            assert!(path(1).exists());
-            assert!(!path(2).exists());
-            assert!(path(3).exists());
-        }
-
         /// A run record counts in the total the cap holds: a run's write
         /// adds its bytes to its shard's running total, a rewrite that
         /// shrinks it takes them off, and a collection's walk counts the
@@ -8504,21 +7083,18 @@ mod packed {
                 .join(NAMESPACE)
                 .join("runs")
                 .join(format!("{name:032x}"));
-            let walked = || Store::new(&root).walk().unwrap().total;
-            let logs = || Store::new(&root).total().unwrap() - walked();
-            let (bare, before) = (walked(), logs());
+            let counted = || {
+                let store = Store::new(&root);
+                store.total().unwrap() - logs(&store)
+            };
+            let bare = counted();
             run(&[1, 2]);
             let two = std::fs::metadata(&path).unwrap().len();
-            assert_eq!(walked(), bare + two);
-            assert_eq!(logs(), before);
+            assert_eq!(counted(), bare + two);
             run(&[1]);
             let one = std::fs::metadata(&path).unwrap().len();
             assert!(one < two);
-            assert_eq!(walked(), bare + one);
-            assert_eq!(logs(), before);
-            let collected = Store::new(&root).collect(u64::MAX).unwrap();
-            assert_eq!(collected.before, bare + one);
-            assert_eq!(logs(), Store::new(&root).total().unwrap() - collected.after);
+            assert_eq!(counted(), bare + one);
         }
 
         /// Sixteen stores publish at once (#1932), each its own keys in
@@ -9929,22 +8505,6 @@ mod packed {
         }
 
         #[test]
-        fn failed_collection_reports_the_data_it_could_not_remove() -> std::io::Result<()> {
-            let root = scratch("gc-write-failure");
-            let store = DiskStore::new(root.clone()).with_cap(0);
-            store.put(EntryKind::Check, &Hash128(1), b"data");
-            let lock = Store::new(&root).log_path(0);
-            std::fs::remove_file(&lock).unwrap();
-            std::fs::create_dir(&lock).unwrap();
-            let before = store.packed.bytes();
-            assert!(before > 0);
-            let collected = store.collect()?;
-            assert_eq!(collected.before, before);
-            assert_eq!(collected.after, before);
-            Ok(())
-        }
-
-        #[test]
         fn a_fitting_cache_schedules_aging_only_after_the_grace_period() -> io::Result<()> {
             let root = scratch("age-schedule");
             let store = DiskStore::new(root.clone());
@@ -9953,103 +8513,8 @@ mod packed {
             let record = File::create(root.join(super::super::GC))?;
             record.set_modified(SystemTime::now() - Duration::from_hours(8 * 24))?;
             assert!(store.aging_due());
-            store.collect()?;
+            record.set_modified(SystemTime::now())?;
             assert!(!store.aging_due());
-            Ok(())
-        }
-
-        #[test]
-        fn collection_expires_a_toolchain_only_after_its_last_hit() -> std::io::Result<()> {
-            use crate::store::encode_entry;
-            let store = DiskStore::new(scratch("toolchain-age"));
-            let kind = EntryKind::Check;
-            let payload = vec![0; 128 * 1024];
-            let (gone, old, recent) = (Hash128(1), Hash128(2), Hash128(3));
-            for (k, build) in [(gone, 1), (old, 2), (recent, 2)] {
-                store.put(
-                    kind,
-                    &k,
-                    &encode_entry(
-                        kind,
-                        crate::LAYOUT_VERSION,
-                        k,
-                        Hash128(build),
-                        0,
-                        &[(0, 0, &payload)],
-                    ),
-                );
-            }
-            let stale = unix_now() - RETENTION.as_secs() - 1;
-            for k in [gone, old] {
-                assert!(store.set_last_use(kind, &k, stale));
-            }
-            let pack = store
-                .index_entries()
-                .into_iter()
-                .find(|e| e.key == gone)
-                .unwrap()
-                .pack;
-            let sizes = store.collect()?;
-            assert!(sizes.after < sizes.before);
-            assert!(!pack.exists());
-            assert!(store.index_entries().iter().all(|e| e.key != gone));
-            assert!(store.get(kind, &gone).is_none());
-            for k in [old, recent] {
-                assert!(store.get(kind, &k).is_some());
-            }
-            Ok(())
-        }
-
-        #[test]
-        fn retiring_toolchains_restores_the_fresh_bucket_count() -> io::Result<()> {
-            for n in [35_u32, 140] {
-                let store = Store::new(&scratch(&format!("age-buckets-{n}")));
-                let kind = EntryKind::Check;
-                let rows: Vec<_> = (0..n * 4)
-                    .map(|i| {
-                        let k = Hash128(u128::from(i).wrapping_mul(0x9e37_79b9_7f4a_7c15));
-                        (
-                            kind,
-                            k,
-                            Arc::from(crate::encode_entry(
-                                kind,
-                                crate::LAYOUT_VERSION,
-                                k,
-                                Hash128(u128::from(i / n)),
-                                0,
-                                &[],
-                            )),
-                        )
-                    })
-                    .collect();
-                store.publish(&rows)?;
-                let mut shard = store.open_shard(0)?;
-                shard.fold()?;
-                for &(_, k, _) in &rows[n as usize..] {
-                    let key = (kind as u16, k.0);
-                    let loc = shard.get(key)?.unwrap();
-                    shard.set(key, Location { used: 1, ..loc });
-                }
-                shard.commit(0, || Ok(()))?;
-                drop(shard);
-                store.collect(u64::MAX)?;
-                let mut shard = store.open_shard(0)?;
-                assert_eq!(shard.txn()?.head.buckets(), u64::from(n) / LOAD);
-                assert_eq!(shard.all()?.len(), n as usize);
-            }
-            Ok(())
-        }
-
-        #[test]
-        fn collection_shares_the_cap_with_private_entries() -> std::io::Result<()> {
-            let root = scratch("legacy-cap");
-            let store = DiskStore::new(root).with_cap(256 * 1000);
-            store.put(EntryKind::Clpack, &Hash128(1), &[2; 800]);
-            store.put_many(&[item(3, &vec![3; 128 * 1024]), item(4, &vec![4; 128 * 1024])]);
-            let result = store.collect()?;
-            assert!(result.after <= 256 * 1000);
-            assert!(store.get(EntryKind::Clpack, &Hash128(1)).is_some());
-            assert!(store.get(EntryKind::Check, &Hash128(4)).is_some());
             Ok(())
         }
     }
@@ -10057,10 +8522,11 @@ mod packed {
 
 #[cfg(test)]
 mod tests {
-    use super::{DiskStore, LockFile, parse_key};
+    use super::{DiskStore, GC, GC_MAGIC, LockFile, unix_now};
     use crate::store::EntryKind;
     use hd_base::Hash128;
     use std::path::PathBuf;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::{Duration, SystemTime};
 
     fn scratch(name: &str) -> PathBuf {
@@ -10105,21 +8571,6 @@ mod tests {
         Hash128((u128::from(shard) << 120) | n)
     }
 
-    fn age(store: &DiskStore, kind: EntryKind, k: Hash128, days: u64) {
-        let f = std::fs::OpenOptions::new()
-            .write(true)
-            .open(store.path(kind, &k))
-            .expect("entry");
-        let t = SystemTime::now() - Duration::from_secs(days * 86_400);
-        f.set_modified(t).expect("mtime");
-    }
-
-    fn total(store: &DiskStore) -> u64 {
-        (0..=u8::MAX).fold(0_u64, |sum, shard| {
-            sum.saturating_add(store.scan(shard).map_or(u64::MAX, |scan| scan.0))
-        })
-    }
-
     /// Warm work depends on the keys read, not the private store's size,
     /// whether those entries occupy one shard or every shard.
     #[cfg(unix)]
@@ -10140,7 +8591,6 @@ mod tests {
                     }
                     owner = std::fs::metadata(store.path(EntryKind::Clpack, &read_key))?.uid();
                     store.put(EntryKind::Check, &key(0, 99), b"packed data");
-                    assert!(store.collect().is_ok());
                 }
                 for packed in [false, true] {
                     super::cost::take();
@@ -10173,7 +8623,6 @@ mod tests {
     fn replacement_and_lost_publication_keep_the_committed_entry() -> std::io::Result<()> {
         let root = scratch("replacement");
         let store = DiskStore::new(root.clone());
-        assert!(store.collect().is_ok());
         let k = key(5, 1);
         for size in [100, 300, 40, 40] {
             store.put_loose(EntryKind::Clpack, &k, &vec![0; size]);
@@ -10208,7 +8657,6 @@ mod tests {
         std::fs::create_dir(&root)?;
         std::os::unix::fs::symlink(&root, &alias)?;
         let store = DiskStore::new(alias);
-        store.collect()?;
         let k = key(5, 1);
         store.put_private(EntryKind::Clpack, &k, b"native code");
         assert!(
@@ -10230,51 +8678,6 @@ mod tests {
         let counts = super::cost::take();
         assert_eq!((counts.dirs_listed, counts.entries_listed), (0, 0));
         std::fs::remove_dir_all(base)?;
-        Ok(())
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn incomplete_loose_inventory_cannot_grant_packed_storage_a_fresh_cap() -> std::io::Result<()> {
-        use crate::store::CacheStore as _;
-        use std::os::unix::fs::PermissionsExt as _;
-        let root = scratch("incomplete-inventory");
-        let store = DiskStore::new(root.clone()).with_cap(0);
-        store.put(EntryKind::Check, &key(0, 1), b"retained packed entry");
-        store.put_loose(EntryKind::Clpack, &key(0, 2), b"retained private entry");
-        let shard = root.join("clpack/00");
-        std::fs::set_permissions(&shard, std::fs::Permissions::from_mode(0o000))?;
-        // A superuser lists the shard anyway: then there is nothing to test.
-        // cost: one listing of one test shard.
-        if std::fs::read_dir(&shard).is_err() {
-            assert!(store.collect().is_err());
-            assert!(store.get(EntryKind::Check, &key(0, 1)).is_some());
-        }
-        std::fs::set_permissions(&shard, std::fs::Permissions::from_mode(0o700))?;
-        assert!(store.path(EntryKind::Clpack, &key(0, 2)).is_file());
-        drop(store);
-        std::fs::remove_dir_all(root)?;
-        Ok(())
-    }
-
-    #[test]
-    fn a_hit_marks_use_so_the_entry_survives_eviction() -> std::io::Result<()> {
-        let root = scratch("lru");
-        let store = DiskStore::new(root.clone()).with_cap(256 * 1000);
-        let (a, b, c) = (key(7, 1), key(7, 2), key(7, 3));
-        for (k, days) in [(a, 3), (b, 2), (c, 1)] {
-            store.put_loose(EntryKind::Clpack, &k, &[0; 400]);
-            age(&store, EntryKind::Clpack, k, days);
-        }
-        // `a` is the oldest, but a hit makes it the newest.
-        assert!(store.get_loose(EntryKind::Clpack, &a).is_some());
-        let got = store.collect()?;
-        assert_eq!((got.before, got.after), (1200, 800));
-        assert!(store.path(EntryKind::Clpack, &a).exists());
-        assert!(!store.path(EntryKind::Clpack, &b).exists());
-        assert!(store.path(EntryKind::Clpack, &c).exists());
-        drop(store);
-        let _ = std::fs::remove_dir_all(root);
         Ok(())
     }
 
@@ -10314,76 +8717,29 @@ mod tests {
         let _ = std::fs::remove_dir_all(root);
     }
 
-    #[test]
-    fn eviction_deletes_only_entry_files_of_the_obj_tree() -> std::io::Result<()> {
-        let base = scratch("scope");
-        let root = base.join("obj");
-        let pkg = base.join("pkg/github.com/acme/json@1.0.0");
-        std::fs::create_dir_all(&pkg).expect("pkg");
-        std::fs::write(pkg.join("hd.toml"), "[package]\nname = \"json\"\n").expect("manifest");
-        let store = DiskStore::new(root.clone()).with_cap(0);
-        let k = key(3, 1);
-        store.put_loose(EntryKind::Clpack, &k, &[1; 64]);
-        let shard = root.join("clpack/03");
-        // A temporary file, a foreign name, and a key of another shard stay.
-        for name in [
-            "00000000000000000000000000000001.tmp42",
-            "notes.txt",
-            "04000000000000000000000000000001",
-        ] {
-            std::fs::write(shard.join(name), b"keep").expect("file");
-        }
-        std::fs::write(root.join("README"), b"keep").expect("file");
-        #[cfg(unix)]
-        {
-            // A symbolic link named like a key is no entry, nor is its target.
-            let target = base.join("target-file");
-            std::fs::write(&target, b"keep").expect("target");
-            let link = shard.join(format!("{:032x}", key(3, 2).0));
-            std::os::unix::fs::symlink(&target, link).expect("link");
-            std::os::unix::fs::symlink(&pkg, root.join("check")).expect("dir link");
-        }
-        let got = store.collect()?;
-        assert_eq!((got.before, got.after), (64, 0));
-        assert!(!store.path(EntryKind::Clpack, &k).exists());
-        assert_eq!(
-            std::fs::read_dir(&shard).expect("shard").count(),
-            if cfg!(unix) { 4 } else { 3 }
-        );
-        assert!(pkg.join("hd.toml").exists());
-        assert!(root.join("README").exists());
-        assert!(base.join("target-file").exists() || cfg!(not(unix)));
-        drop(store);
-        let _ = std::fs::remove_dir_all(base);
-        Ok(())
-    }
-
+    /// A store that wrote an entry only a collection can weigh asks for
+    /// one, unless one that started within the interval covers its cap.
     #[test]
     fn a_store_that_wrote_loose_entries_asks_for_a_collection() {
+        static ASKED: AtomicUsize = AtomicUsize::new(0);
         let root = scratch("auto");
-        // A cap of 256 bytes is a budget of one byte per shard.
-        let store = DiskStore::new(root.clone()).with_cap(256);
-        for n in 0..8 {
-            store.put_loose(EntryKind::Clpack, &key(n * 30, 1), &[0; 100]);
-        }
-        assert_eq!(total(&store), 800);
-        drop(store);
-        // No collection covered the cache, so the drop collected.
-        assert_eq!(total(&DiskStore::new(root.clone())), 0);
-        // Within the interval, writes may pass a shard's budget of 1000
-        // bytes; the next collection cleans it to 90%, oldest first, ties
-        // by key.
-        let cap = 256 * 1000;
-        for n in 1..=2 {
-            let store = DiskStore::new(root.clone()).with_cap(cap);
+        let wrote = |n, cap| {
+            let store = DiskStore::new(root.clone())
+                .with_cap(cap)
+                .on_collection_due(|_| {
+                    ASKED.fetch_add(1, Ordering::Relaxed);
+                });
             store.put_loose(EntryKind::Clpack, &key(9, n), &[0; 600]);
-        }
-        let store = DiskStore::new(root.clone()).with_cap(cap);
-        assert_eq!(total(&store), 1200);
-        assert_eq!(store.collect().map(|c| c.after).ok(), Some(600));
-        assert!(!store.path(EntryKind::Clpack, &key(9, 1)).exists());
-        assert!(store.path(EntryKind::Clpack, &key(9, 2)).exists());
-        drop(store);
+            drop(store);
+            ASKED.swap(0, Ordering::Relaxed)
+        };
+        assert_eq!(wrote(1, 1000), 1);
+        let mut record = GC_MAGIC.to_vec();
+        record.extend_from_slice(&unix_now().to_le_bytes());
+        record.extend_from_slice(&1000_u64.to_le_bytes());
+        std::fs::write(root.join(GC), record).expect("record");
+        assert_eq!(wrote(2, 1000), 0);
+        assert_eq!(wrote(3, 999), 1);
         let _ = std::fs::remove_dir_all(root);
     }
 
@@ -10399,7 +8755,9 @@ mod tests {
                     for k in &keys {
                         store.put_loose(EntryKind::Clpack, k, &body);
                     }
-                    assert!(store.collect().is_ok());
+                    for k in &keys {
+                        std::fs::remove_file(store.path(EntryKind::Clpack, k)).expect("evict");
+                    }
                 }
             });
             s.spawn(|| {
@@ -10417,19 +8775,9 @@ mod tests {
     }
 
     #[test]
-    fn only_thirty_two_lowercase_hex_digits_name_a_key() {
-        assert_eq!(parse_key(&format!("{:032x}", 255)), Some(Hash128(255)));
-        assert!(parse_key("0000000000000000000000000000000G").is_none());
-        assert!(parse_key("000000000000000000000000000000AB").is_none());
-        assert!(parse_key("00ab").is_none());
-        assert!(parse_key("00000000000000000000000000000001.tmp7").is_none());
-    }
-
-    #[test]
     fn threads_writing_one_key_publish_whole_entries() {
         let root = scratch("same-key");
         let store = DiskStore::new(root.clone());
-        assert!(store.collect().is_ok());
         let k = key(4, 1);
         let body: Vec<u8> = (0..64 * 1024_u32)
             .map(|i| u8::try_from(i % 251).expect("byte"))

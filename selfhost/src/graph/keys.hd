@@ -402,7 +402,7 @@ impl Keys:
     # Whether `text` holds a name that the trait `derived` goes by in what
     # `units` reach.
     fn names_trait(&self, units: &List[usize], text: string, derived: string) -> bool:
-        name := derived.split(".").last().unwrap_or(derived)
+        name := derived.split("/").last().unwrap_or(derived)
         if text.contains(name):
             return true
         let mut read = units.clone()

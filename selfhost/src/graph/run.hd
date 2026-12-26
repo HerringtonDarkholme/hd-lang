@@ -123,7 +123,10 @@ pub struct Run:
     scope: Scope
     keys: Keys
     store: *mut dyn Store
-    kept: List[bool]
+    # Per unit, the place in `given.kept` of its interface, and whether it is
+    # a REPL input's.
+    kept: List[usize?]
+    is_input: List[bool]
     # By the own key of its unit, the interfaces an earlier build left.
     left: Map[Hash128, usize]
     # A set per package for its modules, and one for its units.
@@ -174,6 +177,9 @@ pub fn new_run(given: *Given, store: *mut dyn Store) -> Run:
     for k in &given.kept:
         kept[k.unit] = true
     about := scope(given, &kept)
+    let mut is_input = [for _ in 0..units => false]
+    for i in &given.inputs:
+        is_input[given.modules[i.module].unit] = true
     let mut left: Map[Hash128, usize] = {}
     for (k, r) in given.reused.iter().enumerate():
         left[r.own] = k
@@ -191,7 +197,8 @@ pub fn new_run(given: *Given, store: *mut dyn Store) -> Run:
         given,
         keys: new_keys(given, about.language.clone()),
         store,
-        kept,
+        kept: [for _ in 0..units => .None],
+        is_input,
         left,
         records: [for _ in 0..2 * packages => .None],
         made: [for _ in 0..2 * packages => []],
@@ -231,14 +238,12 @@ impl Run:
     ## What the compiler does first.
     pub fn start(&mut self) -> List[Do]:
         g := self.given
-        for k in &g.kept:
-            digest := read_digest(&mut reader(k.digest.clone()))
-            self.keys.close(k.unit, digest, k.deep)
-            self.came(k.unit)
-        building := [for u in 0..g.units.len() => self.scope.units[u] && !self.kept[u]]
+        for (at, k) in g.kept.iter().enumerate():
+            self.kept[k.unit] = .Some(at)
+        building := [for u in 0..g.units.len() => self.builds(u)]
         self.claim(&building)
-        self.link(&building)
-        self.rank(&building)
+        self.link()
+        self.rank()
         parses := self.parses(&building)
         self.out.insert(
             0,
@@ -254,7 +259,7 @@ impl Run:
             self.left_jobs += 1
             self.out.push(.Paths(*u, 1))
         for u in &g.order:
-            if building[*u] && self.unit_waits[*u] == 0:
+            if self.scope.units[*u] && self.unit_waits[*u] == 0:
                 self.ready.push(.Interface(*u))
         for m in 0..g.modules.len():
             if self.scope.checked[m] && self.check_waits[m] == 0:
@@ -267,7 +272,8 @@ impl Run:
             match e:
                 .Parsed(m, clean) =>
                     self.clean[m] = .Some(clean)
-                    self.came_one(self.given.modules[m].unit)
+                    u := self.given.modules[m].unit
+                    if self.builds(u): self.came_one(u) else: self.left_jobs -= 1
                 .Built(u, found, len, uses) => self.took_built(u, found, len, uses)
                 .Stopped(u) => self.miss(u)
                 .Used(u, len) =>
@@ -300,18 +306,19 @@ impl Run:
         self.left_jobs == 0 && self.units_left.all(fn(n): *n == 0)
 
     # Counts what each unit and module waits for.
-    fn link(&mut self, building: &List[bool]) -> void:
+    fn link(&mut self) -> void:
         g := self.given
         headers := !g.has(INTERFACES)
         for u in 0..g.units.len():
-            if !building[u]:
+            if !self.scope.units[u]:
                 continue
             for v in &g.units[u].uses:
-                if *v != u && building[*v]:
+                if *v != u && self.scope.units[*v]:
                     self.unit_waits[u] += 1
                     self.users[*v].push(u)
             # The unit's interface and its header.
-            self.units_left[g.units[u].package] += if headers: 2 else: 1
+            if self.builds(u):
+                self.units_left[g.units[u].package] += if headers: 2 else: 1
         for m in 0..g.modules.len():
             if !headers:
                 self.scope.checked[m] = false
@@ -319,7 +326,7 @@ impl Run:
                 continue
             self.left_jobs += 1
             for u in units_read(g, m):
-                if building[u]:
+                if self.scope.units[u]:
                     self.check_waits[m] += 1
                     self.readers[u].push(m)
             if self.language_left > 0:
@@ -345,7 +352,7 @@ impl Run:
 
     # The rank of each unit's interface: its own work, and the longest chain
     # of what waits for it.
-    fn rank(&mut self, building: &List[bool]) -> void:
+    fn rank(&mut self) -> void:
         g := self.given
         let last: usize = 0
         for m in 0..g.modules.len():
@@ -353,7 +360,7 @@ impl Run:
                 last = max(last, work(10 * g.modules[m].len))
         for k in 0..g.order.len():
             u := g.order[g.order.len() - 1 - k]
-            if !building[u]:
+            if !self.scope.units[u]:
                 continue
             bytes := self.unit_len(u)
             let rest = work(bytes)
@@ -430,12 +437,12 @@ impl Run:
         k := record.place(kind, path)?
         .Some((record.rows[k].key, record.rows[k].source, k))
 
+    # Whether the run gives unit `u` its interface: the compiler has none.
+    fn builds(&self, u: usize) -> bool:
+        self.scope.units[u] && self.kept[u].is_none()
+
     # One of what unit `u` waits for came.
     fn came_one(&mut self, u: usize) -> void:
-        if self.unit_waits[u] == 0:
-            # A file of a unit that the run does not build.
-            self.left_jobs -= 1
-            return
         self.unit_waits[u] -= 1
         if self.unit_waits[u] == 0:
             self.ready.push(.Interface(u))
@@ -446,7 +453,7 @@ impl Run:
             self.came_one(v)
         for m in replace(&mut self.readers[u], []):
             self.check_came(m)
-        if !self.kept[u] && !self.given.has(INTERFACES):
+        if self.builds(u) && !self.given.has(INTERFACES):
             if self.language_left > 0:
                 self.early.push(u)
             else:
@@ -475,23 +482,29 @@ impl Run:
             self.out.push(.Release(p))
 
     fn miss(&mut self, u: usize) -> void:
-        self.unit_done(u)
+        if self.builds(u):
+            self.unit_done(u)
         self.came(u)
 
     # Whether every file of unit `u` parses.
     fn parsed(&self, u: usize) -> bool:
         self.given.units[u].modules.all(fn(m): self.clean[*m] == .Some(true))
 
-    fn is_input(&self, u: usize) -> bool:
-        self.given.inputs.any(fn(i): self.given.modules[i.module].unit == u)
-
-    # The interface of unit `u`, whose uses' are there: from a row, or a job.
+    # The interface of unit `u`, whose uses' are there: one that the compiler
+    # has, from a row, or a job.
     fn interface(&mut self, u: usize) -> void:
         g := self.given
         if g.units[u].uses.any(fn(v): *v != u && self.keys.closed[*v].is_none()):
             self.out.push(.NoInterface(u))
             self.miss(u)
             return
+        match self.kept[u]:
+            .Some(at) =>
+                kept := &g.kept[at]
+                self.keys.close(u, read_digest(&mut reader(kept.digest.clone())), kept.deep)
+                self.came(u)
+                return
+            .None => pass
         # The key ignores comments, which can break a parse. So a unit with a
         # file that does not parse is built by every run and never stored,
         # and a warm run reports what a clean one does.
@@ -501,13 +514,13 @@ impl Run:
 
     fn read_key(&mut self, u: usize, own: Hash128, reads: &List[u8]) -> Hash128?:
         # An input's scope reads the inputs before it outside of any list.
-        if self.is_input(u): .Some(self.keys.session(u, own)) else: self.keys.read(u, own, reads)
+        if self.is_input[u]: .Some(self.keys.session(u, own)) else: self.keys.read(u, own, reads)
 
     # Takes the interface of unit `u` from what an earlier build left or from
     # its row, if one still holds.
     fn take(&mut self, u: usize) -> bool:
         own := self.keys.own(u)
-        if !self.is_input(u):
+        if !self.is_input[u]:
             match self.left.get(&own).copied():
                 .Some(k) =>
                     g := self.given
@@ -575,7 +588,7 @@ impl Run:
     ) -> void:
         # An interface with a broken file is of this run alone, and one of a REPL
         # input of its session.
-        leaves := self.given.has(LEAVES) && self.parsed(u) && !self.is_input(u)
+        leaves := self.given.has(LEAVES) && self.parsed(u) && !self.is_input[u]
         given := if leaves: note.clone() else: []
         self.out.push(.Take(u, from, own, read, deep, !digest.loose.is_empty(), given))
         self.keys.close(u, digest, deep)

@@ -232,7 +232,7 @@ are frozen (`build_unit`, `resolve/unit.hd`):
    heads.
 5. Run the header checks of stage A in §4.10.1: everything that reads
    only headers, F's own and its dependencies'.
-6. Write the blob, then compute `api_hash` and `deep_hash`.
+6. Write the blob and its digest, `api_hash` among its hashes.
 
 Each run builds a unit's impl table and its `arg_impls` rows from the
 interface's impl items (`impl_table`, `src/iface.rs`; `UnitImpls` in
@@ -406,12 +406,13 @@ Every header rule runs in exactly one of three stages:
 
 #### 4.11.1 Layout
 
-The driver stores ten interface sections (`Run::unit_iface`): the
+The driver stores eight interface sections (`HeldIface`): the
 items blob, stage-A diagnostics, anchors, private names, loop names,
-REPL module uses, the API hash, mentioned-unit hashes, documentation,
-and the transitive section: the hash of what a unit reads without
-naming this one (`visible_hash`), then the units whose functions or
-bindings the interface names (`value_units`).
+REPL module uses, documentation and the digest, which is all that the
+keys of a run read of an interface (`selfhost/src/resolve/digest.hd`):
+the API hash, the hash of what a unit reads without naming this one,
+the units that the interface names, and those whose functions or
+bindings it names.
 The items blob holds entry-local string, path and type tables, an item
 index and variable-length item records, followed by exports.
 
@@ -433,7 +434,9 @@ deep_hash(F) = H("deep", api_hash(F), sorted [(path(G), deep_hash(G)) for G in m
 
 - `mentions(F)` is every other unit, in any package or in std, whose
   items `F`'s interface names: in signatures, field types, bounds, impl
-  heads and re-export targets (`mentioned_defs`, `resolve/iface.hd`).
+  heads and re-export targets (`Digest.mentions`,
+  `selfhost/src/resolve/digest.hd`). The run's loop folds the hash
+  (`selfhost/src/graph/keys.hd`), so no entry stores it.
 - The unit and package graphs are acyclic, so this is a Merkle hash
   computed bottom-up in the order the tasks already run. A merged cycle
   is one unit.

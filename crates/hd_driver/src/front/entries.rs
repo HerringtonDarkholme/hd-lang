@@ -15,20 +15,6 @@ pub(crate) struct Lines<'a> {
 }
 
 impl Lines<'_> {
-    #[cfg(feature = "analysis")]
-    pub(crate) fn write(&self, w: &mut Writer, at: u32) {
-        match self.starts.partition_point(|&s| s <= at) {
-            0 => {
-                w.u32(u32::MAX);
-                w.u32(at);
-            }
-            k => {
-                w.u32(u32_of(k - 1));
-                w.u32(at - self.starts[k - 1]);
-            }
-        }
-    }
-
     /// The offset in this file; one past its code line's content stays
     /// before the next code line.
     pub(crate) fn read(&self, r: &mut Reader<'_>) -> u32 {

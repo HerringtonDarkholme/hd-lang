@@ -1,0 +1,223 @@
+## The std that an installation holds: one read of its manifest, then only
+## the files that are asked for. The distributor gives the hashes, so to open
+## it walks and hashes nothing, and each file is checked against its own once,
+## before what it says can back a stored fact (`cli.command.std-version`).
+use pkg.deps.sources.has
+use pkg.hash.xxh3.Hash128
+use pkg.syntax.std_manifest.{Listed, Manifest, content_stamp, identity, read_manifest}
+use std.fs.{FsRead, read_bytes, read_text}
+use std.path.Path
+
+pub let FILE: string = "hd-std.manifest"
+
+## Where std is, and what a user does when nothing good is there.
+@derive(Eq, Debug)
+pub struct Place:
+    pub root: string
+    pub manifest: string
+    pub remedy: string
+
+## Which of an installation's trees is its std, the first that is given:
+## `chosen` is `HD_STD`, `beside` is `lib/std` next to the program when it is
+## a release's, and `cargo` is what `cargo install` wrote. `.None` is a
+## build in a checkout, whose build knows its own. A tree that is bad is an
+## error, never a reason to take the next. `cargo` puts its programs in a
+## directory that they share, so beside one of them there may be no tree.
+pub fn place!(chosen: string?, beside: string?, cargo: string?) -> Place? $ FsRead:
+    release := "install a complete hd release or set HD_STD"
+    if chosen.is_some():
+        return chosen.map(fn(root): in_tree(root, release))
+    match beside:
+        .Some(root) if cargo.is_none() || has!(Path(root), .Directory) =>
+            return .Some(in_tree(root, release))
+        _ => ()
+    cargo.map(
+        fn(root): in_tree(root, "reinstall with `cargo install --force hd-lang`, or set HD_STD")
+    )
+
+fn in_tree(root: string, remedy: string) -> Place:
+    Place { root, manifest: "${Path(root).join(FILE)}", remedy }
+
+pub struct StdTree:
+    pub root: string
+    manifest: Manifest
+    # Where each file is in the manifest, by path.
+    places: Map[string, usize]
+    # The files read so far, or what is wrong with one.
+    texts: Map[string, Result[string, string]] = {}
+    ## What was wrong with the files that were read, once each: an error of
+    ## the installation, not of a program.
+    pub errors: List[string] = []
+
+impl StdTree:
+    ## Opens the tree at `place`, whose identity is to be `expected`, that of
+    ## the std which the compiler of version `version` was built with. Cost:
+    ## linear in the manifest.
+    pub fn open!(
+        place: &Place,
+        expected: Hash128,
+        version: string,
+    ) -> Result[StdTree, string] $ FsRead:
+        root := place.root
+        if !has!(Path(root), .Directory):
+            return .Err("std source directory $root is missing; ${place.remedy}")
+        path := place.manifest
+        remedy := place.remedy
+        bytes := read_bytes!(Path(path))
+            .map_err(fn(e): "cannot read std manifest $path: $e; $remedy")?
+        # The head alone names a mismatch, even in a form that this compiler
+        # cannot read further; one of the same identity has this form.
+        match identity(&bytes):
+            .Some((found, by)) if found != expected =>
+                built := by.map(fn(by): "hd $by").unwrap_or("an older hd")
+                return .Err(
+                    "the std tree $root is from $built, and this compiler is hd $version (std identity ${found.hex()}, expected ${expected.hex()}); reinstall the release, or rebuild `hd_command` and repackage std",
+                )
+            _ => ()
+        manifest := read_manifest(bytes).map_err(fn(e): "invalid std manifest $path: $e")?
+        let mut places: Map[string, usize] = {}
+        for (i, file) in manifest.files.iter().enumerate():
+            places[file.path] = i
+        .Ok(StdTree { root, manifest, places })
+
+    ## std's sources, in the order of their paths. The documents that its
+    ## documentation includes are none (`cli.doc.include.std`).
+    pub fn sources(&self) -> List[Listed]:
+        self.manifest.files.iter().filter(fn(f): !f.is_document()).cloned().collect()
+
+    ## The skim of a source, as `pkg.syntax.file_skim` writes it, so that a
+    ## check reads no text of a module that it only imports. Cost: a copy.
+    pub fn skim(&self, path: string) -> List[u8]?:
+        file := &self.manifest.files[*self.places.get(&path)?]
+        if file.is_document(): .None else: .Some(self.manifest.skim(file))
+
+    ## The text of a source or a document, or `.None` when the manifest
+    ## lists none, and when the file is not what the manifest says, which
+    ## `errors` then has. Cost: one read and one hash of each file, once.
+    pub fn text!(&mut self, path: string) -> string? $ FsRead:
+        match self.texts.get(&path):
+            .Some(known) => return known.clone().ok()
+            .None => ()
+        file := self.manifest.files[*self.places.get(&path)?]
+        read := verified!(Path(self.root).join(path), &file)
+        match &read:
+            .Err(error) => self.errors.push(error.clone())
+            .Ok(_) => ()
+        self.texts[path] = read
+        read.ok()
+
+fn verified!(at: Path, file: &Listed) -> Result[string, string] $ FsRead:
+    text := read_text!(at).map_err(fn(e): "cannot read std source $at: $e")?
+    found := content_stamp(text)
+    if u64(text.len()) != file.size || found != file.stamp:
+        return .Err(
+            "std module ${file.path} ($at) does not match its manifest: expected digest ${file.stamp.hex()}, found digest ${found.hex()}; reinstall the release, or rebuild `hd_command` and repackage std",
+        )
+    .Ok(text)
+
+tests:
+    use pkg.deps.testing.Counted
+    use pkg.syntax.std_manifest.{File, MANIFEST, archive}
+    use std.fs.{FsWrite, MemoryFs, create_dir_all, write_bytes, write_text}
+    use std.testing.it_each
+
+    fn manifest() -> List[u8]:
+        archive(
+            MANIFEST,
+            "native-std-manifest",
+            &[
+                File { path: "a.hd", text: "contents", skim: [1, 2] },
+                File { path: "b.hd", text: "missing", skim: [3] },
+                File { path: "guide.md", text: "A guide.", skim: [] },
+            ],
+        )
+
+    fn expected() -> Hash128:
+        identity(&manifest()).unwrap()._0
+
+    # An installation that lacks the file `b.hd`.
+    fn installed!() -> *mut MemoryFs:
+        files := MemoryFs::new()
+        $.with(FsWrite=files):
+            create_dir_all!(Path("/std")).unwrap()
+            write_bytes!(Path("/std/hd-std.manifest"), manifest()).unwrap()
+            write_text!(Path("/std/a.hd"), "contents").unwrap()
+            write_text!(Path("/std/guide.md"), "A guide.").unwrap()
+        files
+
+    fn at() -> Place:
+        in_tree("/std", "reinstall")
+
+    it("reads its manifest, then each file that is asked for once"):
+        files := box(Counted { files: installed!() })
+        $.with(FsRead=files):
+            let mut std = StdTree::open!(&at(), expected(), "0.0.2").expect("a tree")
+            opened := files.asked.len()
+            assert_equal([for f in std.sources() => f.path], ["a.hd", "b.hd"])
+            assert_equal(std.skim("a.hd"), .Some([1, 2]))
+            assert(std.skim("guide.md").is_none() && std.skim("x").is_none())
+            assert_equal(files.asked.len(), opened)
+            for _ in 0..3:
+                assert_equal(std.text!("a.hd"), .Some("contents"))
+                assert_equal(std.text!("guide.md"), .Some("A guide."))
+                assert_equal(std.text!("outside.md"), .None)
+            assert_equal((files.asked.len() - opened, std.errors.len()), (2, 0))
+            assert_equal(std.text!("b.hd"), .None)
+            assert_equal(std.text!("b.hd"), .None)
+            assert_equal((files.asked.len() - opened, std.errors.len()), (3, 1))
+            assert(std.errors[0].starts_with("cannot read std source /std/b.hd: "))
+
+    it_each("a file is what the manifest says", ["CONTENTS", "longer than that"], body=fn!(
+        text: string,
+    ):
+        files := installed!()
+        $.with(FsWrite=files):
+            write_text!(Path("/std/a.hd"), text).unwrap()
+        $.with(FsRead=files):
+            let mut std = StdTree::open!(&at(), expected(), "0.0.2").expect("a tree")
+            assert_equal(std.text!("a.hd"), .None)
+            assert_equal(
+                std.errors[0],
+                "std module a.hd (/std/a.hd) does not match its manifest: expected digest ${content_stamp("contents").hex()}, found digest ${content_stamp(text).hex()}; reinstall the release, or rebuild `hd_command` and repackage std",
+            )
+    )
+
+    it("a tree of another hd is named with both versions"):
+        $.with(FsRead=installed!()):
+            other := Hash128 { lo: 1, hi: 0 }
+            assert_equal(
+                StdTree::open!(&at(), other, "0.0.2").err(),
+                .Some(
+                    "the std tree /std is from hd , and this compiler is hd 0.0.2 (std identity ${expected().hex()}, expected ${other.hex()}); reinstall the release, or rebuild `hd_command` and repackage std",
+                ),
+            )
+
+    it("a tree that is not there, or has no manifest, says how to repair it"):
+        $.with(FsRead=installed!()):
+            gone := StdTree::open!(&in_tree("/none", "reinstall"), expected(), "0.0.2").err()
+            assert_equal(gone, .Some("std source directory /none is missing; reinstall"))
+            let mut place = at()
+            place.manifest = "/std/none"
+            bare := StdTree::open!(&place, expected(), "0.0.2").err().unwrap()
+            assert(bare.starts_with("cannot read std manifest /std/none: "), reason=bare)
+            place.manifest = "/std/a.hd"
+            assert_equal(
+                StdTree::open!(&place, expected(), "0.0.2").err(),
+                .Some("invalid std manifest /std/a.hd: unknown std bundle format"),
+            )
+
+    it_each("the first tree that an installation has is its std", [
+        ("/x /std /cargo", "/x"),
+        ("- /std /cargo", "/std"),
+        ("- /none /cargo", "/cargo"),
+        ("- /none -", "/none"),
+        ("- - -", "-"),
+    ], body=fn!(row: (string, string)):
+        let trees: List[string?] = [for t in row._0.split(" ") => (if t == "-":
+            Option.None
+        else:
+            Option.Some(t))]
+        $.with(FsRead=installed!()):
+            found := place!(trees[0], trees[1], trees[2])
+            assert_equal(found.map(fn(p): p.root).unwrap_or("-"), row._1)
+    )

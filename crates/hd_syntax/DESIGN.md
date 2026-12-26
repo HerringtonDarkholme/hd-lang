@@ -271,7 +271,7 @@ because they are header text; the interface keeps only whether a default
 exists and a fact's type, so the deep hash cuts off an edit inside them.
 
 The unit interface key uses these hashes instead of source hashes
-(`iface_key` in `crates/hd_cache/src/lib.rs`). So a body edit never
+(`Keys.read` in `selfhost/src/graph/keys.hd`). So a body edit never
 rebuilds its unit's interface. A private header edit rebuilds it, but
 the rebuilt blob's deep hash changes only if the public part changed.
 This two-level cutoff avoids Swift's over-invalidation, where adding a

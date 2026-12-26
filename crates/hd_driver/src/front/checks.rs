@@ -1,7 +1,13 @@
 //! The checks of a module: its key, its bodies, its `check` entry, and the
 //! package's result over all of them.
 
-use super::*;
+use super::{
+    Arc, BuildProfile, CheckInput, CheckOut, CheckOutput, CheckedModule, Code, DiagBuf, EntryKind,
+    ExtTask, FileId, Goal, Hash128, HashMap, Item, Lines, ModuleId, Mutex, NotImplemented,
+    OwnerMap, Plans, Reader, Reads, Role, Run, Span, Spawn, Stage, TaskId, TaskKind, UnitId,
+    UnitImpls, decode_regs, diag_rows, join_sections, joint, lock, parse_key, selfhost, u32_of,
+    unit_stage,
+};
 use hd_types::wire::Tables;
 
 impl Run<'_> {
@@ -106,16 +112,21 @@ impl Run<'_> {
     /// `parse` entry says so, else the parse runs and a clean one is
     /// recorded.
     pub(crate) fn parses(&self, m: usize) -> bool {
-        // A rejected parse has no disk marker. Reuse its existing AST
-        // result rather than reclaiming and cancelling the same key.
-        if self.parse[m].get().is_some_and(|parsed| !parsed.is_ok()) {
-            return false;
+        if let Some(clean) = self.clean[m].get() {
+            return *clean;
         }
-        let source = self.skim_of(m).file.source_hash;
-        if (self.looping.about.get()).is_some_and(|about| about.parsed[m]) {
-            return true;
-        }
-        let key = parse_key(self.toolchain, source);
+        let vouched = (self.looping.about.get()).is_some_and(|about| about.parsed[m]);
+        // A rejected parse has no entry.
+        let rejected = self.parse[m].get().is_some_and(|parsed| !parsed.is_ok());
+        let clean = vouched || !rejected && self.stored_parse(m);
+        let _ = self.clean[m].set(clean);
+        clean
+    }
+
+    /// Whether a `parse` entry, or else the parse, says that module `m`'s file
+    /// parses. The entry of a clean one is there afterwards.
+    fn stored_parse(&self, m: usize) -> bool {
+        let key = parse_key(self.toolchain, self.skim_of(m).file.source_hash);
         if self.lookup(EntryKind::Parse, key).is_some() {
             return true;
         }

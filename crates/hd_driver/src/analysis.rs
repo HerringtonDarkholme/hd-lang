@@ -8,7 +8,7 @@ use crate::check::comparison::SourceFacts;
 use hd_base::unsupported::{NotImplemented, Stage};
 use hd_base::{FileId, Hash128, NodeIdx, Span, StableHasher};
 use hd_cache::EntryKind;
-use hd_diag::{Code, DiagBuf};
+use hd_diag::{Code, DiagBuf, FixSafety, Severity};
 use hd_iface::Src;
 use hd_iface::facts::{DeclView, WrittenUse};
 use hd_iface::{Lookup, ModuleScope, Names};
@@ -333,6 +333,45 @@ impl Run<'_> {
     }
 }
 
+/// The offset `at` of the file as its code line and the bytes into it.
+fn write_at(w: &mut Writer, lines: &Lines<'_>, at: u32) {
+    let line = lines.starts.partition_point(|&s| s <= at).checked_sub(1);
+    w.u32(line.map_or(u32::MAX, u32_of));
+    w.u32(line.map_or(at, |k| at - lines.starts[k]));
+}
+
+/// Writes every row of `diags`; `labels` writes row `i`'s labels.
+fn write_rows(
+    w: &mut Writer,
+    diags: &DiagBuf,
+    lines: &Lines<'_>,
+    mut labels: impl FnMut(&mut Writer, usize),
+) {
+    w.len_of(&diags.code);
+    for i in 0..diags.len() {
+        w.str(diags.code[i].as_str());
+        w.u8(u8::from(diags.severity[i] == Severity::Warning));
+        write_at(w, lines, diags.primary[i].lo);
+        write_at(w, lines, diags.primary[i].hi);
+        w.str(diags.get_text(diags.message[i]));
+        let fixes = diags.fixes[i];
+        w.u32(fixes.len);
+        for f in fixes.start..fixes.start + fixes.len {
+            let f = f as usize;
+            w.str(diags.get_text(diags.fix_title[f]));
+            w.u8(u8::from(diags.fix_safety[f] == FixSafety::Suggestion));
+            let edits = diags.fix_edits[f];
+            w.u32(edits.len);
+            for e in &diags.edits[edits.range()] {
+                write_at(w, lines, e.span.lo);
+                write_at(w, lines, e.span.hi);
+                w.str(diags.get_text(e.text));
+            }
+        }
+        labels(w, i);
+    }
+}
+
 /// Encodes one module's policy-free findings with line-relative spans.
 fn encode_cache(findings: &DiagBuf, lines: &Lines<'_>, file: FileId) -> Option<Vec<u8>> {
     let foreign = |span: &Span| span.file != file;
@@ -343,11 +382,11 @@ fn encode_cache(findings: &DiagBuf, lines: &Lines<'_>, file: FileId) -> Option<V
         return None;
     }
     let mut w = Writer::default();
-    diag_rows::write_rows(&mut w, findings, lines, |w, i| {
+    write_rows(&mut w, findings, lines, |w, i| {
         w.len_of(findings.labels(i));
         for (span, message) in findings.labels(i) {
-            lines.write(w, span.lo);
-            lines.write(w, span.hi);
+            write_at(w, lines, span.lo);
+            write_at(w, lines, span.hi);
             w.str(message);
         }
     });

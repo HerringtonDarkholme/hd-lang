@@ -1668,6 +1668,8 @@ struct Run<'a> {
     /// One completed skim per module, supplied by `module_graph`.
     skim: Vec<SkimOut>,
     parse: Vec<OnceLock<Parse>>,
+    /// Whether each file parses, once known.
+    clean: Vec<OnceLock<bool>>,
     /// The module graph and its units, built before the run
     /// ([`module_graph`]).
     graph: ModuleGraph,
@@ -3273,6 +3275,7 @@ fn run_setup<'r>(
         rows,
         skim: skims,
         parse: (0..n).map(|_| OnceLock::new()).collect(),
+        clean: (0..n).map(|_| OnceLock::new()).collect(),
         contexts: contexts::Contexts::new(nf),
         views: contexts::Contexts::new(nf),
         looping: front::graph::Loop::new(host.executor.threads(), n, nf),
@@ -3403,17 +3406,17 @@ fn run_output(
         Vec::new()
     };
     let records = phase("records");
-    if !host.std.has_read_errors() {
-        if let Some(hit) = run.files.finish(&run.table) {
-            let mut c = lock(&run.counters);
-            let kind = EntryKind::Depfiles.as_str();
-            *if hit {
-                c.hits.entry(kind)
-            } else {
-                c.misses.entry(kind)
-            }
-            .or_default() += 1;
+    if !host.std.has_read_errors()
+        && let Some(hit) = run.files.finish(&run.table)
+    {
+        let mut c = lock(&run.counters);
+        let kind = EntryKind::Depfiles.as_str();
+        *if hit {
+            c.hits.entry(kind)
+        } else {
+            c.misses.entry(kind)
         }
+        .or_default() += 1;
     }
     drop(records);
     let _span = phase("output");

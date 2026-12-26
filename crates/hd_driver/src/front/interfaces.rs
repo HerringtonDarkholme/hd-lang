@@ -112,13 +112,13 @@ impl Run<'_> {
         let failed = match entry {
             // A named unit has no interface. Its own build stopped, or it
             // is out of order.
-            Ok(_) if let Some(named) = &unbuilt => match self.out_of_order(unit.id, named) {
-                Some(bug) => Some(bug),
-                None => {
+            Ok(_) if let Some(named) = &unbuilt => {
+                let bug = self.out_of_order(unit.id, named);
+                if bug.is_none() {
                     self.blocked(Stage::UnitIface);
-                    None
                 }
-            },
+                bug
+            }
             Ok(entry) => {
                 let row = rows::row(&entry.sections);
                 let uses = rows::row(&[&entry.use_diags]);
@@ -630,9 +630,11 @@ impl Run<'_> {
         let read = || {
             let path = &self.table.units[f.idx()].path;
             let read = read_iface(&self.names(), path, held);
-            let bug = || selfhost::resolve_bug(path, "its interface entry does not read");
-            self.stage(Stage::UnitIface, read.ok_or_else(bug))
-                .map(Arc::new)
+            if read.is_none() {
+                let bug = selfhost::resolve_bug(path, "its interface entry does not read");
+                self.stage::<()>(Stage::UnitIface, Err(bug));
+            }
+            read.map(Arc::new)
         };
         held.made.get_or_init(read).as_ref()
     }

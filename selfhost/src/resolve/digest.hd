@@ -26,8 +26,9 @@ pub struct Digest:
     ## The units whose functions or bindings it names, and every unit it names.
     pub values: List[string]
     pub mentions: List[string]
-    ## The modules outside std that declare a template, each with the trait of
-    ## a derive template, or `""` for one of tuples or unions.
+    ## The modules outside std that declare a template, each with the path of
+    ## the trait of a derive template (`Names.path`), or `""` for one of tuples
+    ## or unions.
     pub templates: List[(string, string)]
     ## The traits that it exports under another name, each with that name.
     pub renames: List[(string, string)]

@@ -7,6 +7,7 @@ use pkg.graph.given.{
     DERIVES,
     Given,
     HAS_TESTS,
+    Kept,
     Module,
     NONE,
     Package,
@@ -19,7 +20,7 @@ use pkg.graph.rows.Bytes
 use pkg.graph.run.{Do, Ended, Store, new_run}
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.resolve.digest.Digest
-use pkg.types.wire.writer
+use pkg.types.wire.{reader, writer}
 
 # A module of a project, in a unit of its own: the modules it uses, the
 # versions of what it exports by name, of what it exports by no name, and
@@ -158,7 +159,7 @@ fn play_given(
                     asked.push(.Parsed(m, !sources[m].broken))
                     did.jobs.push("parse $m")
                 .Build(u, _) =>
-                    declared := if templates && u == 1: [("m1", "m1.Shown1")] else: []
+                    declared := if templates && u == 1: [("m1", "app/m1/Shown1")] else: []
                     asked.push(.Built(u, note(&sources[u], declared), 10, 4))
                     did.jobs.push("build $u")
                 .Uses(u, _, _, _) =>
@@ -283,6 +284,17 @@ it("a tests block widens what a check reads, and not the graph"):
         &play_given(with(&sources), &sources, kept, true, false).jobs,
         &["build 4", "check 1", "check 4", "parse 4", "write 0", "write 1"],
     )
+
+it("an interface that the compiler has is no job, and waits for those it uses"):
+    # A REPL input's: unit 2 uses unit 1, which this run builds.
+    sources := chain()
+    let mut g = given(&sources)
+    let mut kept = reader(note(&sources[2], []))
+    _ := kept.blob()
+    g.kept = [Kept { unit: 2, deep: hash("kept"), digest: kept.raw(kept.left()) }]
+    jobs := play_given(g, &sources, disk(), false, false).jobs
+    assert(jobs.contains(&"build 1") && jobs.contains(&"build 3"))
+    assert(!jobs.contains(&"build 2") && !jobs.contains(&"check 2"))
 
 it("the loop is linear in a project's units and uses"):
     wide := fn(n: usize) -> List[Source]:
