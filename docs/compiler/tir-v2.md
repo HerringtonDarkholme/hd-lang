@@ -80,7 +80,7 @@ from types and use sites. The ownership passes keep those marks
   callees, promoted arguments and exclusive copies, so the passes read
   facts of other bodies.
 - **Cross-function and whole-program work.** The inliner copies callees
-  into callers before the passes in every build (`hd_opt/src/inline.rs`).
+  into callers before the passes in every build (`selfhost/src/inline`).
   Release adds per-instance summaries with a fixed point over recursive
   groups, exclusive copies of bodies with reference parameters and
   argument promotion ([crates/hd_opt/DESIGN.md §9](../../crates/hd_opt/DESIGN.md#9-release-summaries)).
@@ -429,7 +429,7 @@ calls `into_iter` and `next` and matches the optional item.
 
 A cleanup `Scope` lists its suites, and a `Defer` registers one.
 `using x = e` is a `Scope` whose suite calls `dispose` (or `dispose!`)
-on the binding; the checker's `using.rs` takes a reference to the
+on the binding; the checker takes a reference to the
 binding, so it gets `Ref` and `Read` like every other site. The first
 ownership pass lowers each cleanup scope to blocks
 (`selfhost/src/own/scopes.hd`): the scope's end runs a copy of each suite
