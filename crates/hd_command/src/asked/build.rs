@@ -51,12 +51,12 @@ impl Module {
 }
 
 /// What this command has loaded and compiled.
-pub(super) struct Kept {
+pub(crate) struct Kept {
     programs: Vec<Arc<Program>>,
     modules: Vec<Option<Module>>,
 }
 
-pub(super) fn kept() -> MutexGuard<'static, Kept> {
+pub(crate) fn kept() -> MutexGuard<'static, Kept> {
     static KEPT: Mutex<Kept> = Mutex::new(Kept {
         programs: Vec::new(),
         modules: Vec::new(),
@@ -64,17 +64,17 @@ pub(super) fn kept() -> MutexGuard<'static, Kept> {
     KEPT.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-pub(super) fn number(r: &mut Reader<'_>) -> usize {
+pub(crate) fn number(r: &mut Reader<'_>) -> usize {
     usize::try_from(r.u64()).unwrap_or(usize::MAX)
 }
 
 impl Kept {
-    pub(super) fn program(&self, at: usize) -> Result<Arc<Program>, String> {
+    pub(crate) fn program(&self, at: usize) -> Result<Arc<Program>, String> {
         let program = self.programs.get(at).map(Arc::clone);
         program.ok_or_else(|| format!("there is no program {at}"))
     }
 
-    fn keep(&mut self, program: Program) -> u64 {
+    pub(crate) fn keep(&mut self, program: Program) -> u64 {
         self.programs.push(Arc::new(program));
         self.programs.len() as u64 - 1
     }

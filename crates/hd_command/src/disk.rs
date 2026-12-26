@@ -22,7 +22,7 @@ pub(crate) const TOOLCHAIN: &str = env!("CARGO_PKG_VERSION");
 /// `src/`, and `display` and `disk_path` name them as they are on disk.
 #[derive(Clone, Default)]
 pub struct DiskSources {
-    root: PathBuf,
+    pub(crate) root: PathBuf,
     files: Vec<SourceEntry>,
     /// The source root on disk, when it is not `src`.
     src: Option<String>,
@@ -564,13 +564,6 @@ fn with_libraries(
     }
     #[cfg(not(feature = "wasmtime"))]
     programs(loaded, now)
-}
-
-/// The members of a workspace that a command works on.
-pub(crate) fn load_members(
-    members: &[hd_deps::Member],
-) -> Result<Vec<Result<Program, String>>, String> {
-    load_packages(&members.iter().map(|m| &*m.directory).collect::<Vec<_>>())
 }
 
 /// The package in `root` ([`load_packages`]).

@@ -68,11 +68,10 @@ fn a_test_run_and_its_executables_build_for_its_engine() {
             ),
         ],
     );
-    let file = dir.join("tests/seed.hd").to_string_lossy().into_owned();
     for (engine, target) in engines() {
         for (release, level) in [(false, OptLevel::Dev), (true, OptLevel::Optimized)] {
             take_built();
-            crate::test_cmd::build_and_run(&file, engine, release);
+            crate::test_cmd::build_and_run(&dir, "tests/seed.hd", engine, release);
             // A child's host providers are resolved apart from the engine.
             let child = Pipeline {
                 features: Some(hd_driver::HostTargets {

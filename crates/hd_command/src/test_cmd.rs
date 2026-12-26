@@ -20,6 +20,7 @@ use hd_project::{Grant, SourceSet as _};
 use hd_stages::examples::{DocTest, Line, Wants};
 
 use crate::affected;
+use crate::asked::build as loaded;
 use crate::engine::{
     CaseRun, EngineKind, HostCase, ProgramLimits, Snapshot, TestEnv, TestPrograms, TestSession,
 };
@@ -34,8 +35,6 @@ struct Options {
     jobs: usize,
     engine: EngineKind,
     release: bool,
-    /// FILE as the command line wrote it.
-    file: Option<PathBuf>,
 }
 
 /// One package that `hd test` tests.
@@ -57,13 +56,11 @@ struct Shared {
     reuse: Option<hd_driver::Reuse>,
 }
 
-type Loaded = Result<disk::Program, String>;
-
 /// The command that the jobs of this process are for.
 struct Command {
     shared: Arc<Shared>,
     /// The packages, each until it is built.
-    units: Vec<Option<(Unit, Loaded)>>,
+    units: Vec<Option<(Unit, Arc<disk::Program>)>>,
     /// The last one built, by its number.
     package: Option<(u32, Arc<Package>)>,
     /// The results of the cases that run.
@@ -104,117 +101,55 @@ fn small(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
 
-/// `tests`: loads what the command line names, and answers with the
-/// packages, or with none when there is no package here.
+/// `tests`: takes the packages to test, which the program `hd` has loaded,
+/// and how their test programs are built.
 pub(crate) fn load(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
-    let file = text(r).map(PathBuf::from);
-    let packages: Vec<String> = (0..r.count()).map(|_| r.str().to_owned()).collect();
     let filter = text(r);
     let (engine, release) = (r.str().to_owned(), flag(r));
-    let settings = crate::asked::settings(r);
+    let units: Vec<_> = (0..r.count())
+        .map(|_| (loaded::number(r), text(r), text(r)))
+        .collect();
     crate::asked::whole(r)?;
-    settings.set()?;
+    let units = units.into_iter().map(|(at, file, member)| {
+        let program = loaded::kept().program(at)?;
+        let mut root = program.sources.root.clone();
+        if program.single_file {
+            // As the command line wrote it, where a case runs from anywhere.
+            root = hd_run::canonicalize(&root).map_err(|e| format!("{}: {e}", root.display()))?;
+        }
+        let unit = Unit {
+            root,
+            file,
+            member,
+            alone: program.single_file,
+        };
+        Ok(Some((unit, program)))
+    });
+    let units = units.collect::<Result<Vec<_>, String>>()?;
     let options = Options {
         filter,
         jobs: crate::default_jobs(),
         engine: crate::engine::parse(&engine)?,
         release,
-        file,
     };
-    let mut out = Writer::default();
-    let Some(units) = units(options.file.as_deref(), &packages)? else {
-        out.u8(0);
-        return Ok(out.bytes);
-    };
-    out.u8(1);
-    out.len_of(&units);
-    for (unit, _) in &units {
-        put_text(&mut out, unit.file.as_deref());
-        put_text(&mut out, unit.member.as_deref());
-    }
     // cost: keep the first build's interfaces across the workspace.
     // Each program still checks its own keys and runs its own cases.
     let reuse = (units.len() > 1).then(hd_driver::Reuse::default);
     *COMMAND.lock().unwrap_or_else(PoisonError::into_inner) = Some(Command {
         shared: Arc::new(Shared { options, reuse }),
-        units: units.into_iter().map(Some).collect(),
+        units,
         package: None,
         events: None,
     });
-    Ok(out.bytes)
-}
-
-/// What `hd test` tests: FILE's module, the package of the working
-/// directory, or in workspace mode every member (`cli.workspace.members`).
-fn units(file: Option<&Path>, packages: &[String]) -> Result<Option<Vec<(Unit, Loaded)>>, String> {
-    if let Some(file) = file {
-        return Ok(Some(vec![unit_of(file)?]));
-    }
-    let found = disk::targets(packages)?;
-    if let Some(members) = found.members {
-        let programs = disk::load_members(&members)?;
-        let units = members.into_iter().zip(programs);
-        return Ok(Some(
-            units
-                .map(|(member, program)| {
-                    let unit = Unit {
-                        root: member.directory,
-                        file: None,
-                        member: Some(member.shown),
-                        alone: false,
-                    };
-                    (unit, program)
-                })
-                .collect(),
-        ));
-    }
-    Ok(found.package.map(|root| {
-        let program = disk::load_package(&root);
-        let unit = Unit {
-            root,
-            file: None,
-            member: None,
-            alone: false,
-        };
-        vec![(unit, program)]
-    }))
-}
-
-fn unit_of(file: &Path) -> Result<(Unit, Loaded), String> {
-    let full = hd_run::canonicalize(file).map_err(|e| format!("{}: {e}", file.display()))?;
-    let found = disk::file_in(&full)?;
-    if let Some(root) = found.package.filter(|_| !found.alone) {
-        let program = disk::load_package(&root);
-        let unit = Unit {
-            root,
-            file: Some(found.listed),
-            member: None,
-            alone: false,
-        };
-        return Ok((unit, program));
-    }
-    let unit = Unit {
-        root: full.parent().unwrap_or(Path::new(".")).to_path_buf(),
-        file: full.file_name().map(|n| n.to_string_lossy().into_owned()),
-        member: None,
-        alone: true,
-    };
-    Ok((unit, load_alone(&full, file)))
-}
-
-/// The single-file program at `full`, whose diagnostics name it as the
-/// command line does (`cli.diagnostic.file`), not by the canonical path its
-/// root comes from.
-fn load_alone(full: &Path, written: &Path) -> Loaded {
-    let mut program = disk::load_file(full)?;
-    program.as_written = Some(written.to_string_lossy().into_owned());
-    Ok(program)
+    Ok(Vec::new())
 }
 
 /// A package with its test programs built.
 struct Package {
     shared: Arc<Shared>,
     unit: Unit,
+    /// As it was loaded: a build changes the entry and the sources of its own.
+    loaded: Arc<disk::Program>,
     program: disk::Program,
     built: Vec<Built>,
     /// The frames of a stored build's programs, built again on the first
@@ -231,21 +166,9 @@ impl Package {
     }
 
     fn rebuilt(&self) -> Vec<Option<Frames>> {
-        let unit = &self.unit;
-        let written = &self.shared.options.file;
-        // `cli.file.check-test`, `cli.package.no-root`: a FILE outside any
-        // package or under no root is tested as a single-file program, which
-        // may use only std and whose declarations print under the file's stem
-        // (`trait.typeid.name.single-file`), in its frames too.
-        let loaded = match (unit.alone, &unit.file, written) {
-            (true, Some(file), Some(written)) => load_alone(&unit.root.join(file), written),
-            _ => disk::load_package(&unit.root),
-        };
-        let Ok(mut program) = loaded else {
-            return Vec::new();
-        };
+        let mut program = disk::Program::clone(&self.loaded);
         let store = hd_cache::DeferredStore::new(crate::disk_store());
-        prepare(&mut program, unit, &self.shared, &store)
+        prepare(&mut program, &self.unit, &self.shared, &store)
             .built
             .into_iter()
             .zip(&self.built)
@@ -267,7 +190,7 @@ pub(crate) fn build(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
         Ok((Arc::clone(&command.shared), unit))
     })?;
     let (unit, loaded) = unit.ok_or("internal: no such package to test")?;
-    let mut program = loaded?;
+    let mut program = disk::Program::clone(&loaded);
     let mut diags = program.problems.clone();
     let mut out = Writer::default();
     let failed = |out: &mut Writer, diags: &[Diag]| {
@@ -308,6 +231,7 @@ pub(crate) fn build(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
         let package = Arc::new(Package {
             shared,
             unit,
+            loaded,
             program,
             built: prep.built,
             again: OnceLock::new(),
@@ -1248,6 +1172,7 @@ fn imports(wasm: &[u8], module: &str) -> bool {
 /// would (`cli.cap.source.hd-run.entry`). Each child's contract chooses its
 /// engine independently of the test module (`cli.host.package.native-cli-choice`).
 fn build_programs(
+    program: &disk::Program,
     root: &Path,
     (engine, release): (crate::engine::EngineKind, bool),
     rep: &mut report::Reporter,
@@ -1258,8 +1183,6 @@ fn build_programs(
     };
     let pipeline = crate::Pipeline::for_run(choice, release);
     let mut list = Vec::new();
-    // `program` of the tests has its own entry and sources.
-    let program = disk::load_package(root).map_err(|e| rep.fail(&e))?;
     for r in program.executables.iter().chain(&program.tasks) {
         let mut p = program.clone().with_entry(&r.file);
         p.only_program(&r.file);
@@ -1559,7 +1482,12 @@ fn try_run(run: &Run, cases: Vec<Chosen>, tell: &dyn Fn(Writer)) -> Result<(), S
     });
     let programs = if starts {
         let mut rep = Reporter::keeping();
-        let programs = build_programs(root, (options.engine, options.release), &mut rep);
+        let programs = build_programs(
+            &package.loaded,
+            root,
+            (options.engine, options.release),
+            &mut rep,
+        );
         let reports = rep.kept();
         if !reports.is_empty() {
             let mut event = Writer::default();
@@ -1855,18 +1783,19 @@ fn put_origin(w: &mut Writer, frames: Option<&Frames>) {
 }
 
 /// The jobs of `hd test FILE` for `engine`, on this thread, which counts the
-/// builds (`crate::take_built`): its first program is built, and one case of
-/// it runs, or stops at a program that it could start.
+/// builds (`crate::take_built`): the first program of the package in `root` is
+/// built, and one case of it runs, or stops at a program that it could start.
 #[cfg(test)]
-pub(crate) fn build_and_run(file: &str, engine: &str, release: bool) {
+pub(crate) fn build_and_run(root: &Path, file: &str, engine: &str, release: bool) {
+    let program = disk::load_package(root).expect("a package");
     let mut job = Writer::default();
-    put_text(&mut job, Some(file));
-    job.u32(0);
     put_text(&mut job, None);
     job.str(engine);
     job.u8(u8::from(release));
+    job.u32(1);
+    job.u64(loaded::kept().keep(program));
+    put_text(&mut job, Some(file));
     put_text(&mut job, None);
-    job.u64(0);
     load(&mut Reader::new(&job.bytes)).expect("loads");
     build(&mut Reader::new(&0u32.to_le_bytes())).expect("builds");
     let package = command(|command| Ok(command.package.take())).expect("a command");
@@ -1925,7 +1854,6 @@ mod stored_build_tests {
                 jobs: crate::default_jobs(),
                 engine: EngineKind::Node,
                 release: false,
-                file: None,
             },
             reuse: None,
         }

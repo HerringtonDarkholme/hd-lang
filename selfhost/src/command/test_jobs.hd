@@ -4,15 +4,15 @@
 ##
 ## | kind | holds | answer |
 ## | --- | --- | --- |
-## | `tests` | a [`Selection`] | the packages that it names |
-## | `test build` | a package's number | its reports, and its [`Plan`] when none is an error |
+## | `tests` | a [`How`] and each [`Unit`] | nothing |
+## | `test build` | the place of a unit | its reports, and its [`Plan`] when none is an error |
 ## | `test run` | a [`Run`] | nothing: the cases run while `hd` goes on |
 ## | `tested` | | the [`Event`]s since the last one, at least one |
 ## | `test source` | a listed path | the file as the run compiled it, and where it is |
 ##
 ## Cost: a job's bytes and its answer's, once each way. An answer to `tested`
 ## has every event that waits, so many short cases take few jobs.
-use pkg.command.compile.{asked, job, put_settings, put_text}
+use pkg.command.compile.{asked, job, put_text}
 use pkg.command.denied.Needs
 use pkg.command.engine.Engine
 use pkg.command.words.Cap
@@ -22,22 +22,21 @@ use pkg.host.Launcher
 use pkg.project.manifest.Grant
 use pkg.types.wire.{Reader, Writer}
 
-## What a command line names, and how its test programs are built.
-pub struct Selection:
-    pub file: string? = .None
-    pub packages: List[string] = []
+## How the test programs of a command are built.
+pub struct How:
+    ## A program without a case whose name holds it is not built.
     pub filter: string? = .None
     pub engine: Engine = Engine.Node
     pub release: bool = false
-    pub target: string? = .None
-    pub jobs: usize? = .None
 
-## A package that the command tests.
+## A package that the command tests, or a file outside any.
 pub struct Unit:
-    ## FILE, as the package lists it.
-    pub file: string?
+    ## The number of its program ([`pkg.command.loaded`]).
+    pub number: u64
+    ## The file whose cases run, as the package lists it.
+    pub file: string? = .None
     ## In workspace mode, the member's directory below the root.
-    pub member: string?
+    pub member: string? = .None
 
 ## What a build of a package's tests gives.
 pub struct Plan:
@@ -214,30 +213,20 @@ fn numbers(r: &mut Reader) -> (u32, u32)?:
 fn put_flag(w: &mut Writer, flag: bool) -> void:
     w.u8(if flag: 1 else: 0)
 
-## The packages that `selection` names; `.None` when it names none and there
-## is none here.
-pub fn load!(selection: &Selection) -> Result[List[Unit]?, string] $ Launcher:
+## Names the packages whose tests [`build!`] builds.
+pub fn units!(how: &How, units: &List[Unit]) -> Result[void, string] $ Launcher:
     let mut w = job("tests")
-    put_text(&mut w, selection.file)
-    w.len(selection.packages.len())
-    for name in &selection.packages:
-        w.str(*name)
-    put_text(&mut w, selection.filter)
-    w.str(if selection.engine == .Node: "node" else: "wasmtime")
-    put_flag(&mut w, selection.release)
-    put_settings(&mut w, selection.target, selection.jobs)
-    asked!(w, units)
+    put_text(&mut w, how.filter)
+    w.str(if how.engine == .Node: "node" else: "wasmtime")
+    put_flag(&mut w, how.release)
+    w.len(units.len())
+    for unit in units:
+        w.u64(unit.number)
+        put_text(&mut w, unit.file)
+        put_text(&mut w, unit.member)
+    asked!(w, fn(_r): ())
 
-fn units(r: &mut Reader) -> List[Unit]?:
-    if !flag(r):
-        return .None
-    .Some([for _ in 0..r.count() => unit(r)])
-
-fn unit(r: &mut Reader) -> Unit:
-    file := text(r)
-    Unit { file, member: text(r) }
-
-## The reports of the tests of the package `unit`, and what they are.
+## The reports of the tests of the unit at `unit`, and what they are.
 pub fn build!(unit: u32) -> Result[(List[Report], Plan?), string] $ Launcher:
     let mut w = job("test build")
     w.u32(unit)
