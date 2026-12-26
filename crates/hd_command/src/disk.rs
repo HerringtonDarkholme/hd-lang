@@ -1,7 +1,6 @@
 //! The disk `SourceSet`, and a command's packages as the driver takes them.
-//! The package stage finds and lists them (`selfhost/src/deps/program.hd`).
+//! The program `hd` finds and lists them (`selfhost/src/deps/program.hd`).
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -22,7 +21,7 @@ pub(crate) const TOOLCHAIN: &str = env!("CARGO_PKG_VERSION");
 /// `src/`, and `display` and `disk_path` name them as they are on disk.
 #[derive(Clone, Default)]
 pub struct DiskSources {
-    pub(crate) root: PathBuf,
+    root: PathBuf,
     files: Vec<SourceEntry>,
     /// The source root on disk, when it is not `src`.
     src: Option<String>,
@@ -157,6 +156,22 @@ impl DiskSources {
         sources
     }
 
+    /// The same files, each with the stamp it has now, and none read.
+    ///
+    /// cost: one `stat` per file.
+    fn listed_again(&self) -> DiskSources {
+        let now = std::time::SystemTime::now();
+        let mut sources = self.clone();
+        sources.read = Arc::default();
+        sources.docs = Arc::default();
+        for file in &mut sources.files {
+            if !self.synthetic.iter().any(|(path, _)| *path == file.path) {
+                *file = entry_of(&self.disk_path(&file.path), file.path.clone(), now);
+            }
+        }
+        sources
+    }
+
     /// Where a listed path is on disk.
     pub fn disk_path(&self, path: &str) -> PathBuf {
         self.root.join(self.display(path))
@@ -172,10 +187,9 @@ impl DiskSources {
         docs.documentation(&self.root, wants, files)
     }
 
-    /// A file that a documentation text of this package includes, by its
-    /// path below the package's root, after [`Self::documentation`] read it.
-    pub(crate) fn included(&self, path: &str) -> Option<Arc<str>> {
-        self.docs.lock().ok()?.included(path)
+    /// The package's directory.
+    pub(crate) fn directory(&self) -> &Path {
+        &self.root
     }
 
     pub(crate) fn with_doc_cache<R>(
@@ -314,12 +328,17 @@ pub(crate) fn read_regular(path: &Path) -> Option<Vec<u8>> {
 /// 0 for the root and `i + 1` for `Program::deps[i]`.
 pub type Requires = Vec<(String, u16)>;
 
+/// The file of each C library that a package's `[host]` entries name, by the
+/// package's place, 0 for the root, and the library's name, or why there is
+/// none (`selfhost/src/deps/assets.hd`).
+pub type Libraries = HashMap<(u16, String), Result<PathBuf, hd_deps::Refusal>>;
+
 #[derive(Clone)]
 pub struct Program {
     pub std: &'static hd_driver::StandardLibrary,
     pub host_packages: Vec<hd_driver::HostPackage>,
-    /// The `hd.sum` lines of the release assets of the versions it reaches.
-    pub pins: BTreeMap<String, String>,
+    /// Its packages' C libraries.
+    pub libraries: Libraries,
     /// Whether its build gives the C tables of the root's C-bound host
     /// traits (`Output::c_tables`), for the header `hd build` writes
     /// (`cli.host.c.header`).
@@ -369,7 +388,7 @@ impl Program {
         Program {
             std,
             host_packages: Vec::new(),
-            pins: BTreeMap::new(),
+            libraries: Libraries::default(),
             c_tables: false,
             sources: DiskSources::default(),
             package: String::new(),
@@ -413,6 +432,17 @@ impl Program {
         }
     }
 
+    /// The program with its files as they are now, for a build that comes
+    /// long after they were listed.
+    pub(crate) fn listed_again(&self) -> Program {
+        let mut program = self.clone();
+        program.sources = self.sources.listed_again();
+        for package in &mut program.deps {
+            package.sources = package.sources.listed_again();
+        }
+        program
+    }
+
     /// The modules of its executables below `src`.
     pub(crate) fn entries(&self) -> Vec<String> {
         (self.executables.iter())
@@ -437,29 +467,11 @@ impl Program {
     }
 
     /// The name of a package of the program, with the root at index zero.
-    fn package_name(&self, package: u16) -> Option<&str> {
+    pub(crate) fn package_name(&self, package: u16) -> Option<&str> {
         if package == 0 {
             return Some(&self.package);
         }
         Some(&self.deps.get(usize::from(package) - 1)?.name)
-    }
-
-    /// The C library `library` that the `[host]` entry of `trait_path` in a
-    /// package of the program names.
-    pub(crate) fn library<'a>(
-        &'a self,
-        package: u16,
-        library: &'a str,
-        trait_path: &'a str,
-    ) -> Option<hd_deps::Wanted<'a>> {
-        let host = self.host_packages.iter().find(|p| p.package == package)?;
-        Some(hd_deps::Wanted {
-            directory: self.package_directory(package)?,
-            source: host.versioned_source.as_deref(),
-            package: self.package_name(package)?,
-            library,
-            trait_path,
-        })
     }
 
     /// The packages around the root, as the driver takes them.
@@ -526,68 +538,7 @@ impl Program {
     }
 }
 
-/// Loads the packages in `directories`, each with every package it reaches
-/// (`selfhost/src/deps/program.hd`): one job, whatever their number. An
-/// entry is why its package has no program; a manifest's own problems are
-/// the program's.
-pub fn load_packages(directories: &[&Path]) -> Result<Vec<Result<Program, String>>, String> {
-    let _span = hd_base::trace::span("phase", || "load package".to_owned());
-    // Taken before any file is listed, so a write after it is never trusted
-    // as settled (`stamp`).
-    let now = std::time::SystemTime::now();
-    install();
-    let mut remote = hd_deps::Remote::new(crate::cache_root());
-    let loaded = remote.load(directories, None, hd_deps::Mode::Verify)?;
-    with_libraries(&mut remote, directories, None, loaded, now)
-}
-
-/// The programs of `loaded`, the packages in `directories` that the program
-/// `hd` listed from the time `now` on, with `edited` in place of a manifest.
-pub(crate) fn with_missing_libraries(
-    directories: &[&Path],
-    edited: Option<hd_deps::Edits<'_>>,
-    loaded: hd_deps::Loaded,
-    now: std::time::SystemTime,
-) -> Result<Vec<Result<Program, String>>, String> {
-    let _span = hd_base::trace::span("phase", || "load package".to_owned());
-    let mut remote = hd_deps::Remote::new(crate::cache_root());
-    with_libraries(&mut remote, directories, edited, loaded, now)
-}
-
-/// The programs of `loaded`, once the C libraries they need are fetched.
-#[cfg_attr(not(feature = "wasmtime"), allow(unused_variables))]
-fn with_libraries(
-    remote: &mut hd_deps::Remote,
-    directories: &[&Path],
-    edited: Option<hd_deps::Edits<'_>>,
-    loaded: hd_deps::Loaded,
-    now: std::time::SystemTime,
-) -> Result<Vec<Result<Program, String>>, String> {
-    #[cfg(feature = "wasmtime")]
-    {
-        let mut loaded = loaded;
-        let problems =
-            crate::native_fetch::fetch_missing(remote, directories, edited, &mut loaded)?;
-        let mut programs = programs(loaded, now)?;
-        for (program, problems) in programs.iter_mut().zip(problems) {
-            if let Ok(program) = program {
-                program.problems.splice(0..0, problems);
-            }
-        }
-        Ok(programs)
-    }
-    #[cfg(not(feature = "wasmtime"))]
-    programs(loaded, now)
-}
-
-/// The package in `root` ([`load_packages`]).
-pub fn load_package(root: &Path) -> Result<Program, String> {
-    let [program] = <[_; 1]>::try_from(load_packages(&[root])?)
-        .map_err(|_| "one package has one program".to_owned())?;
-    program
-}
-
-/// The programs of what the package stage loaded.
+/// The programs of what `hd` listed from the time `now` on.
 ///
 /// cost: one `stat` per listed file, metadata only. The stats are how an
 /// edit is seen at all without a file-system watcher (git's status does the
@@ -597,6 +548,7 @@ pub(crate) fn programs(
     loaded: hd_deps::Loaded,
     now: std::time::SystemTime,
 ) -> Result<Vec<Result<Program, String>>, String> {
+    let _span = hd_base::trace::span("phase", || "load package".to_owned());
     let std = crate::stdlib::library()?;
     let mut files: Vec<(String, DiskSources)> = (loaded.files.iter())
         .map(|f| (f.name.clone(), DiskSources::of(f, now)))
@@ -623,6 +575,11 @@ pub(crate) fn programs(
                 fetched: d.fetched,
             }
         });
+        let mut libraries = Libraries::default();
+        for (package, p) in (0..).zip(&p.host_packages) {
+            let found = p.libraries.iter().cloned();
+            libraries.extend(found.map(|(name, library)| ((package, name), library)));
+        }
         let host_packages = (0..).zip(p.host_packages);
         let host_packages = host_packages.map(|(package, p)| hd_driver::HostPackage {
             package,
@@ -632,11 +589,11 @@ pub(crate) fn programs(
             manifest: p.manifest,
         });
         Program {
+            libraries,
             package,
             package_dir: Some(sources.root.clone()),
             sources,
             host_packages: host_packages.collect(),
-            pins: p.pins,
             entry: "main".to_owned(),
             requires: p.requires,
             dev_requires: p.dev_requires,
@@ -655,8 +612,8 @@ pub(crate) fn programs(
     Ok(programs.map(|p| p.map(program)).collect())
 }
 
-/// A diagnostic of the package stage, as a command reports it.
-pub(crate) fn diag(report: hd_deps::Report) -> Diag {
+/// A diagnostic of a package, as a command reports it.
+fn diag(report: hd_deps::Report) -> Diag {
     let mut out = Diag::error(report.code, &report.message);
     (out.file, out.line, out.column) = (report.place.file, report.place.line, report.place.column);
     out.fixes = report
@@ -678,24 +635,9 @@ pub(crate) fn diag(report: hd_deps::Report) -> Diag {
     out
 }
 
-/// Whose `target` is ([`hd_deps::file_in`]).
-pub(crate) fn file_in(target: &Path) -> Result<hd_deps::FileIn, String> {
-    install();
-    let path = std::path::absolute(target).map_err(|e| format!("{}: {e}", target.display()))?;
-    hd_deps::file_in(&path, target.parent().unwrap_or(Path::new("")))
-}
-
 /// FILE as a single-file program, whether or not a package holds it
 /// (`cli.file.run`): only FILE is a source, and it may use only std
 /// (`module.single-file.definition`).
-pub fn load_file(target: &Path) -> Result<Program, String> {
-    if target.extension().is_none_or(|x| x != "hd") {
-        return Err(format!("{}: not an .hd file", target.display()));
-    }
-    load_alone(target, file_in(target)?)
-}
-
-/// The same, of a file that [`file_in`] looked up.
 pub(crate) fn load_alone(target: &Path, found: hd_deps::FileIn) -> Result<Program, String> {
     let single = found.single?;
     let root = target
@@ -761,16 +703,11 @@ pub(crate) fn load_text(text: &str, found: hd_deps::FileIn) -> Result<Program, S
     })
 }
 
-/// The scope of a REPL session started in `cwd`: the package of package
-/// mode, whose `src/lib.hd`, modules and dependencies the session uses
-/// (`cli.repl.package.*`), or outside any package, and at a workspace
-/// root, no sources: the session uses only `std` (`cli.repl.outside`,
+/// The scope of a REPL session outside any package, and at a workspace's root:
+/// no sources, so the session uses only `std` (`cli.repl.outside`,
 /// `cli.workspace.repl`). The session's inputs are added as synthetic
 /// `repl#N` files.
-pub fn load_session(cwd: &Path) -> Result<Program, String> {
-    if let Some(root) = targets_in(cwd, &[])?.package {
-        return Ok(load_package(&root)?.with_entry("src/lib.hd"));
-    }
+pub(crate) fn no_package(cwd: &Path) -> Result<Program, String> {
     Ok(Program {
         sources: DiskSources {
             root: cwd.to_path_buf(),
@@ -800,49 +737,44 @@ impl Program {
     }
 }
 
-/// `dispatch_command` says how to run the stage, and a unit test gets here
-/// without it.
-fn install() {
-    #[cfg(test)]
-    crate::selfhost::install_packages();
-}
+/// The loads of a unit test, which has no program `hd` to load for it: the
+/// package stage's.
+#[cfg(test)]
+mod loads {
+    use super::{Path, Program, load_alone, programs};
 
-/// What the `hd.toml` `text` says ([`hd_deps::parse_manifest`]).
-pub(crate) fn parse_manifest(text: &str) -> Result<hd_deps::Read, hd_deps::ManifestError> {
-    install();
-    hd_deps::parse_manifest(text)
-}
-
-/// What a command that starts in the working directory works on, with the
-/// `-p` flags `names`.
-pub(crate) fn targets(names: &[String]) -> Result<hd_deps::Targets, String> {
-    let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
-    targets_in(&cwd, names)
-}
-
-/// The same, of a command that starts in `start`.
-pub(crate) fn targets_in(start: &Path, names: &[String]) -> Result<hd_deps::Targets, String> {
-    install();
-    hd_deps::targets(start, names)
-}
-
-/// Reads `-p NAME` or `--package NAME` (or `--package=NAME`) at `args[i]`:
-/// the name and how many words it took, or `None` for another word.
-pub fn package_flag(
-    args: &[std::ffi::OsString],
-    i: usize,
-) -> Option<Result<(String, usize), String>> {
-    let text = args.get(i)?.to_string_lossy();
-    if text == "-p" || text == "--package" {
-        return Some(
-            args.get(i + 1)
-                .map(|v| (v.to_string_lossy().into_owned(), 2))
-                .ok_or_else(|| format!("`{text}` needs a NAME")),
-        );
+    /// The package in `root`.
+    pub(crate) fn load_package(root: &Path) -> Result<Program, String> {
+        // Taken before any file is listed, so a write after it is never
+        // trusted as settled (`stamp`).
+        let now = std::time::SystemTime::now();
+        hd_testkit::install_packages();
+        let mut programs = programs(hd_deps::load(&[root])?, now)?;
+        programs.remove(0)
     }
-    text.strip_prefix("--package=")
-        .map(|v| Ok((v.to_owned(), 1)))
+
+    /// The file `target` alone.
+    pub(crate) fn load_file(target: &Path) -> Result<Program, String> {
+        hd_testkit::install_packages();
+        let path = std::path::absolute(target).map_err(|e| e.to_string())?;
+        let found = hd_deps::file_in(&path, target.parent().unwrap_or(Path::new("")))?;
+        load_alone(target, found)
+    }
+
+    /// The scope of a REPL session that starts in `cwd`.
+    #[cfg(feature = "wasmtime")]
+    pub(crate) fn load_session(cwd: &Path) -> Result<Program, String> {
+        hd_testkit::install_packages();
+        match hd_deps::targets(cwd, &[])?.package {
+            Some(root) => load_package(&root),
+            None => super::no_package(cwd),
+        }
+    }
 }
+#[cfg(all(test, feature = "wasmtime"))]
+pub(crate) use loads::load_session;
+#[cfg(test)]
+pub(crate) use loads::{load_file, load_package};
 
 #[cfg(test)]
 mod host_declaration_tests {

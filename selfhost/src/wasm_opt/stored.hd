@@ -16,7 +16,8 @@ use pkg.emit.codec.{Coded, In, Out, new_in, read}
 use pkg.emit.op
 use pkg.emit.sym.DataAddr
 use pkg.emit.unit.{Func, Ins, LOCAL, code_len, next_code}
-use pkg.wasm_opt.ins.{arg, code_at, edit, i32c}
+use pkg.hash.xxh3.Hash128
+use pkg.wasm_opt.ins.{ABSOLUTE, arg, code_at, edit, i32c}
 
 ## The module's numbers of one unit's entries.
 pub struct Numbers:
@@ -26,54 +27,74 @@ pub struct Numbers:
     pub data: List[u32] = []
     pub objects: List[u64] = []
 
-fn local(id: u32) -> bool:
+pub fn local(id: u32) -> bool:
     id & LOCAL != 0
 
-impl Numbers:
-    pub fn at(&self, at: DataAddr) -> DataAddr:
-        if local(at.data):
-            DataAddr { data: self.data[at.data & ~LOCAL], offset: at.offset }
-        else:
-            at
+## What gives another number to each that a function names.
+pub trait Numbering:
+    fn name(&mut self, id: u32) -> u32
+    fn global(&mut self, id: u32) -> u32
+    fn signature(&mut self, id: u32) -> u32
+    fn data(&mut self, id: u32) -> u32
+    fn object(&mut self, id: u64) -> u64
 
-    pub fn name(&self, id: u32) -> u32:
+## `at` with the number that `by` gives it.
+pub fn moved[N < Numbering](at: DataAddr, by: &mut N) -> DataAddr:
+    if at.data == ABSOLUTE: at else: DataAddr { data: by.data(at.data), offset: at.offset }
+
+## `i` with the numbers that `by` gives it.
+pub fn renumbered[N < Numbering](i: &Ins, by: &mut N) -> Ins:
+    match *i:
+        .Op(x) => .Op(x)
+        .Static(x) => .Static(moved(x, by))
+        .Static64(x) => .Static64((moved(x._0, by), moved(x._1, by)))
+        .Call(to, site) => .Call(by.name(to), site)
+        .CallCount(count, site) =>
+            let mut count = count
+            count.to = by.name(count.to)
+            .CallCount(count, site)
+        .GlobalGet(g) => .GlobalGet(by.global(g))
+        .GlobalSet(g) => .GlobalSet(by.global(g))
+        .TableSlot(to) => .TableSlot(by.name(to))
+        .Glue(to) => .Glue(by.name(to))
+        .DrainGlue(to) => .DrainGlue(by.name(to))
+        .Descriptor(to, kind) => .Descriptor(by.name(to), kind)
+        .CallIndirect(sig, site) => .CallIndirect(by.signature(sig), site)
+        .VTable(k) => .VTable(by.object(k))
+
+impl Numbering for Numbers:
+    fn name(&mut self, id: u32) -> u32:
         if local(id): self.names[id & ~LOCAL] else: id
 
-    fn global(&self, id: u32) -> u32:
+    fn global(&mut self, id: u32) -> u32:
         if local(id): self.globals[id & ~LOCAL] else: id
 
+    fn signature(&mut self, id: u32) -> u32:
+        if local(id): self.signatures[id & ~LOCAL] else: id
+
+    fn data(&mut self, id: u32) -> u32:
+        if local(id): self.data[id & ~LOCAL] else: id
+
+    fn object(&mut self, id: u64) -> u64:
+        if id & u64(LOCAL) != 0: self.objects[id & ~u64(LOCAL)] else: id
+
+impl Numbers:
     ## Gives `f`'s body the module's numbers.
-    pub fn body(&self, f: &mut Func) -> void:
+    pub fn body(&mut self, f: &mut Func) -> void:
         for k in 0..f.body.len():
-            f.body[k] = match f.body[k]:
-                .Op(_) => continue
-                .Static(x) => .Static(self.at(x))
-                .Static64(x) => .Static64((self.at(x._0), self.at(x._1)))
-                .Call(to, site) => .Call(self.name(to), site)
-                .CallCount(count, site) =>
-                    let mut count = count
-                    count.to = self.name(count.to)
-                    .CallCount(count, site)
-                .GlobalGet(g) => .GlobalGet(self.global(g))
-                .GlobalSet(g) => .GlobalSet(self.global(g))
-                .TableSlot(to) => .TableSlot(self.name(to))
-                .Glue(to) => .Glue(self.name(to))
-                .DrainGlue(to) => .DrainGlue(self.name(to))
-                .Descriptor(to, kind) => .Descriptor(self.name(to), kind)
-                .CallIndirect(sig, site) =>
-                    .CallIndirect(if local(sig): self.signatures[sig & ~LOCAL] else: sig, site)
-                .VTable(k) =>
-                    .VTable(if k & u64(LOCAL) != 0: self.objects[k & ~u64(LOCAL)] else: k)
+            match f.body[k]:
+                .Op(_) => pass
+                _ => f.body[k] = renumbered(&f.body[k], self)
 
     ## Gives `f` the module's numbers, in its body and in the data it lists.
-    pub fn func(&self, f: &mut Func) -> void:
+    pub fn func(&mut self, f: &mut Func) -> void:
         self.body(f)
         for k in 0..f.data_refs.len():
-            f.data_refs[k] = self.at(f.data_refs[k])
+            f.data_refs[k] = moved(f.data_refs[k], self)
         match &mut f.statics:
             .Some(statics) =>
                 for k in 0..statics.len():
-                    statics[k] = self.at(statics[k])
+                    statics[k] = moved(statics[k], self)
             .None => pass
 
 ## What the steps on the whole program change in every body.
@@ -166,11 +187,15 @@ pub struct Stored:
     pub funcs: List[(u32, (usize, usize))] = []
     ## The functions' names, when a check of the bodies may say one.
     pub names: List[string] = []
+    ## Where the store keeps what an earlier link made of the functions
+    ## (`pkg.wasm_opt.kept`), and where that is in the bytes, when it is.
+    pub key: Hash128? = .None
+    pub had: (usize, usize) = (0, 0)
 
 impl Stored:
     ## Function `k` with its code read from `source`, and changed as `edits`
     ## says.
-    pub fn read(&self, k: usize, edits: &Edits, source: &mut In) -> Func?:
+    pub fn read(&mut self, k: usize, edits: &Edits, source: &mut In) -> Func?:
         let (at, len) = self.funcs[k]._1
         source.r.seek(at)
         let mut f = next_code(source)?
@@ -195,9 +220,16 @@ impl Stored:
         o.w.len(self.funcs.len())
         for (id, code) in &self.funcs:
             id.put(o)
-            o.w.len(code._1)
-            holes.push(Hole { at: o.w.bytes.len(), from: code._0, len: code._1 })
+            hole(code, o, holes)
         self.names.put(o)
+        self.key.put(o)
+        hole(self.had, o, holes)
+
+# Writes a blob that whoever gives the job fills, `len` bytes from `from` on.
+fn hole(of: (usize, usize), o: &mut Out, holes: &mut List[Hole]) -> void:
+    let (from, len) = of
+    o.w.len(len)
+    holes.push(Hole { at: o.w.bytes.len(), from, len })
 
 ## Bytes that a job leaves out: at `at` of the job, `len` bytes from `from` of
 ## the link's request on. The stored code is most of a request, and the link
@@ -224,10 +256,17 @@ pub fn bodies(source: List[u8]) -> Bodies:
 
 impl Bodies:
     ## Keeps the code of functions `funcs` of a unit whose numbers are `numbers`.
-    pub fn keep(&mut self, numbers: Numbers, funcs: List[(u32, (usize, usize))]) -> void:
+    ## The store has under `key` what an earlier link made of them, at `had`.
+    pub fn keep(
+        &mut self,
+        numbers: Numbers,
+        funcs: List[(u32, (usize, usize))],
+        key: Hash128? = .None,
+        had: (usize, usize) = (0, 0),
+    ) -> void:
         for k in 0..funcs.len():
             self.at[funcs[k]._0] = (u32(self.units.len()), u32(k))
-        self.units.push(Stored { numbers, funcs })
+        self.units.push(Stored { numbers, funcs, key, had })
 
     ## Whether the code of symbol `id` is stored.
     pub fn holds(&self, id: u32) -> bool:
@@ -315,11 +354,15 @@ pub fn received(i: &mut In) -> Stored?:
     let numbers: Numbers = read(i)?
     let mut funcs: List[(u32, (usize, usize))] = []
     for _ in 0..i.r.count():
-        let id: u32 = read(i)?
-        n := i.r.count()
-        funcs.push((id, (i.r.pos(), n)))
-        i.r.skip(n)
-    .Some(Stored { numbers, funcs, names: read(i)? })
+        funcs.push((read(i)?, next_hole(i)))
+    .Some(Stored { numbers, funcs, names: read(i)?, key: read(i)?, had: next_hole(i) })
+
+# Moves past a blob: where its bytes start, and how many there are.
+fn next_hole(i: &mut In) -> (usize, usize):
+    n := i.r.count()
+    at := i.r.pos()
+    i.r.skip(n)
+    (at, n)
 
 tests:
     use pkg.emit.code.{I32, I64}
@@ -376,6 +419,7 @@ tests:
     it("a stored function reads back in the module's numbers, with the changes made"):
         f := sample()
         let (one, bytes) = stored(&f)
+        let mut one = one
         let mut source = new_in(bytes, [])
         assert_equal(one.len(&mut source), f.body.len())
         let mut whole = f.clone()

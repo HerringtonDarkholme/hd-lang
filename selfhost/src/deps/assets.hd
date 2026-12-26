@@ -14,7 +14,7 @@
 use pkg.deps.cache.Cache
 use pkg.deps.commands.release_of
 use pkg.deps.machine.Machine
-use pkg.deps.select.Selection
+use pkg.deps.select.{Package, Selection}
 use pkg.deps.sources.has
 use pkg.deps.sum.asset_key
 use std.crypto.sha256.sha256
@@ -36,7 +36,7 @@ pub struct Wanted:
     pub trait_path: string
 
 ## Why a library cannot be used.
-@derive(Serialize, Eq, Debug)
+@derive(Serialize, Eq, Debug, Clone)
 pub struct Refusal:
     pub code: string? = .None
     pub message: string
@@ -105,14 +105,6 @@ impl Assets:
 
     ## The file of a library, which is there already, or why it cannot be
     ## used.
-    pub fn find!(
-        &self,
-        wanted: &Wanted,
-        sums: &Map[string, string],
-    ) -> Result[string, Refusal] $ FsRead:
-        path := wanted.trait_path
-        self.found!(wanted, sums).map_err(fn(why): why.for_trait(path))
-
     fn found!(
         &self,
         wanted: &Wanted,
@@ -130,6 +122,30 @@ impl Assets:
                     .None => "no pinned cached library for ${release.base}/${release.asset}"
             .None => "needs native/${self.target}/${self.file(library)} inside the package"
         .Err(self.absent(wanted, detail))
+
+    ## The library of each `[host]` entry that names one in `declared`, the
+    ## package `name` of a selection, by the library's name.
+    pub fn declared!(
+        &self,
+        declared: &Package,
+        name: string,
+        sums: &Map[string, string],
+    ) -> List[(string, Result[string, Refusal])] $ FsRead:
+        let mut out: List[(string, Result[string, Refusal])] = []
+        let .Some(host) = &declared.manifest.host else:
+            return out
+        for entry in host.providers.clone().unwrap_or([]):
+            let .Some(library) = entry.c else:
+                continue
+            wanted := Wanted {
+                directory: declared.directory,
+                source: declared.fetched,
+                package: name,
+                library,
+                trait_path: entry.trait_path,
+            }
+            out.push((library, self.found!(&wanted, sums)))
+        out
 
     ## Whether a library that a package of `selection` declares has to be
     ## fetched, should the application grant its trait.
@@ -318,7 +334,7 @@ tests:
             let mut all = sums.clone()
             for (key, pin) in pins.clone().unwrap_or({}):
                 all[key] = pin
-            (pins, assets().find!(&wanted(), &all))
+            (pins, assets().found!(&wanted(), &all))
 
     it("the first fetch of an asset checks it against its release, and pins it"):
         right := hash(BYTES)
@@ -389,6 +405,6 @@ tests:
         machine := FakeMachine::new()
         $.with(FsRead=machine.files):
             assert_equal(
-                assets().find!(&wanted(source=.None), &{}).err().unwrap().message,
-                "package `zip` has no C provider `zip` for target `x86_64-unknown-linux-gnu`: needs native/x86_64-unknown-linux-gnu/libzip.so inside the package; trait `Zip`",
+                assets().found!(&wanted(source=.None), &{}).err().unwrap().message,
+                "package `zip` has no C provider `zip` for target `x86_64-unknown-linux-gnu`: needs native/x86_64-unknown-linux-gnu/libzip.so inside the package",
             )

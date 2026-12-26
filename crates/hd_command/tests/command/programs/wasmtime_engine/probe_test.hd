@@ -1,0 +1,14 @@
+use std.process.{Command, ProcessError}
+use std.path.Path
+use std.testing.assert_equal
+
+it("a child sees its env and directory"):
+    command := Command::new("probe").env("HD_CMD_A", "first").env("HD_CMD_A", "second").current_dir(Path("kid"))
+    match command.run!():
+        .Ok(out) => assert_equal(out.stdout, "second\ninherited\nfrom kid\n", reason="the child's report")
+        .Err(error) => assert_equal("${error}", "", reason="the child starts")
+
+it("a missing directory is an error"):
+    match Command::new("probe").current_dir(Path("nowhere")).run!():
+        .Ok(_) => assert_equal("ran", "", reason="no directory")
+        .Err(error) => assert_equal("${error}", "working directory not found: nowhere", reason="the error")

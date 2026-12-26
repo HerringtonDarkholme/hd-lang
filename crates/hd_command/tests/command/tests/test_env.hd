@@ -1,0 +1,125 @@
+## The integration test environment of `hd test` (spec/cli/command-line.md,
+## "Test Environments"): the test grant from `[dev-capabilities]` and the
+## `--cap` flags of `hd test` (`cli.test.env.grant.combined`), the refusal of a
+## totally denied need with status 101 (`cli.cap.total.test`), each case's
+## temporary directory removed once the run ends
+## (`cli.test.env.temp-dir.removed`), `--seed` (`cli.test.seed.flag`), and the
+## JS host's side of them: the lazily made temporary directory and the grant's
+## scope checks.
+use pkg.{Place, checkout, exits, manifest, place, program, start}
+use std.fs.{FsRead, FsWrite, canonicalize, list_dir}
+use std.testing.TestRunner
+
+let PASSED: string = "test result: ok. 1 passed; 0 failed; 0 ignored\n"
+let GRANTS: string = "[dev-capabilities]\nConsole = true\n"
+let DENIES: string = "[dev-capabilities]\nConsole = false\n"
+
+# A package with `tables` in its manifest and one integration test file that
+# prints.
+fn shop!(tables: string) -> Place $ FsRead + FsWrite + TestRunner:
+    place!(
+        "shop",
+        [
+            ("hd.toml", manifest("shop") + tables),
+            ("src/lib.hd", program!("test_env/package.hd")),
+            ("tests/sum.hd", program!("test_env/package_2.hd")),
+        ],
+    )
+
+# Production denial remains effective even when development grants allow it.
+it("applies a denial of the run table to tests"):
+    ran := shop!("[capabilities]\nConsole = false\n" + GRANTS).hd!(["test"])
+    exits(&ran, 101)
+    assert(ran.stderr.contains("denied-capability"), ran.stderr)
+    assert_equal(ran.stdout, "")
+
+# `cli.cap.total.test`, `cli.cap.total.message`, `cli.cap.order.deny`:
+# `[dev-capabilities]` denies Console totally, so the integration test program
+# never starts, a flag that grants it does not lift the deny, and the command
+# ends with status 101.
+it("refuses a need that the test table denies"):
+    shop := shop!(DENIES)
+    # cost: two refused runs.
+    for args in [["test"], ["test", "--cap", "Console=true"]]:
+        ran := shop.hd!(args)
+        assert_equal(
+            (ran.status, ran.stdout, ran.stderr),
+            (
+                101,
+                "",
+                "error: denied-capability: the test program tests/sum.hd needs Console, which `Console = false` in `[capabilities]` or `[dev-capabilities]` of hd.toml denies, so it does not start\n",
+            ),
+        )
+    json := shop.hd!(["test", "--format", "json"])
+    exits(&json, 101)
+    assert(
+        json.stdout.starts_with("{\"kind\":\"diagnostic\",\"code\":\"denied-capability\""),
+        json.stdout,
+    )
+    assert(json.stdout.ends_with("\"status\":101}\n"), json.stdout)
+
+# `cli.cap.flag.commands`, `cli.test.env.grant.combined`: a `--cap` flag of
+# `hd test` joins the test grant, and its deny refuses the program.
+it("refuses a need that a flag denies"):
+    shop := shop!(GRANTS)
+    denied := shop.hd!(["test", "--cap", "Console=false"])
+    exits(&denied, 101)
+    assert_equal(
+        denied.stderr,
+        "error: denied-capability: the test program tests/sum.hd needs Console, which `--cap Console=false` denies, so it does not start\n",
+    )
+    granted := shop.hd!(["test", "--cap", "Console=true"])
+    assert_equal(granted.stdout, PASSED, granted.stderr)
+    # cli.cap.flag.unknown.with-package-host
+    exits(&shop.hd!(["test", "--cap", "Time=true"]), 101)
+
+# `cli.test.env.temp-dir.removed`: nothing stays in the system's temporary
+# directory, neither a case's directory nor the run's.
+it("removes the temporary directories"):
+    shop := shop!(GRANTS)
+    temp := place!("temp", [])
+    ran := shop.command!(["test"]).env("TMPDIR", temp.root.to_string()).run!().expect("hd")
+    assert_equal(ran.stdout, PASSED, ran.stderr)
+    assert_equal(list_dir!(temp.root).unwrap(), [])
+
+# `cli.test.seed.flag`.
+it("takes a whole number for a seed"):
+    shop := shop!(GRANTS)
+    ran := shop.hd!(["test", "--seed", "7"])
+    assert_equal(ran.stdout, PASSED, ran.stderr)
+    exits(&shop.hd!(["test", "--seed=7"]), 0)
+    # cost: three refused runs.
+    for bad in ["-1", "x", "1.5"]:
+        refused := shop.hd!(["test", "--seed", bad])
+        assert_equal(
+            (refused.status, refused.stderr),
+            (101, "error: `--seed $bad`: N is a whole number\n"),
+        )
+
+# The JS host's side (`host/node.ts`): `tempDir()` makes the case's directory
+# on its first call and returns the same path after
+# (`std-testing.runner.temp-dir`, `std-testing.temp-dir.same`), the host holds
+# the case's program path and no arguments (`cli.test.env.args`,
+# `.args.program`), and the grant's scope checks agree with `hd_run::Grants`
+# (`cli.cap.scope.*`).
+it("gives the JS host the case's environment"):
+    work := place!("work", [("pkg/fixtures/orders.csv", "")])
+    root := canonicalize!(work.root).unwrap()
+    host := checkout!().join("host/node.ts")
+    script := canonicalize!(
+        checkout!().join("crates/hd_command/tests/command/scripts/case_host.ts"),
+    )
+        .unwrap()
+    ran := start("node", ["$script", "$host", "${root.join("pkg")}", "${root.join("case-0")}"])
+        .run!()
+        .unwrap()
+    assert_equal(ran.stdout, "ok\n", ran.stderr)
+
+# `cli.cap.scope.path`: a path entry covers the file it names and what is under
+# the directory it names, whichever separator the host's paths use. Windows'
+# `\` is tried on every platform with paths already resolved.
+it("covers a path by the host's separator"):
+    core := checkout!().join("host/core.ts")
+    script := checkout!().join("crates/hd_command/tests/command/scripts/path_grants.ts")
+    ran := start("node", ["$script", "$core"]).run!().unwrap()
+    assert_equal(ran.stdout, "ok\n", ran.stderr)

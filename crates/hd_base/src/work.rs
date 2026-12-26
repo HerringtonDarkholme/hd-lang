@@ -64,6 +64,7 @@ counters! {
     LexedBytes = "lexed_bytes",
     UnitsEmitted = "units_emitted",
     UnitsReused = "units_reused",
+    LinkedFunctions = "linked_functions",
     StageJobs = "stage_jobs",
     StageIfaces = "stage_ifaces",
     StageCalls = "stage_calls",

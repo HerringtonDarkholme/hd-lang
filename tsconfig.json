@@ -17,6 +17,7 @@
     "bench/**/*.ts",
     "scripts/**/*.ts",
     "selfhost/tests/**/*.ts",
+    "crates/hd_command/tests/command/scripts/*.ts",
     "spec/**/*.ts",
     "website/**/*.ts"
   ],

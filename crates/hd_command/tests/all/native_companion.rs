@@ -1,16 +1,14 @@
-//! `hd build --engine wasmtime` writes the Rust companion `NAME.host.rs`
-//! beside `NAME.wasm` (`cli.host.package.native-artifact-companion`): the same text
-//! on every build (`native-deterministic`), and a `.wasm` byte-identical to
-//! the Node build's (`native-wasm-identity`). A build that needs no
-//! companion leaves none behind.
+//! The Rust companion `NAME.host.rs` that `hd build --engine wasmtime` writes
+//! (`cli.host.package.native-artifact-companion`), compiled here and run with a
+//! Rust provider in this process. What a build writes and when is tested in
+//! `tests/command/tests/native_companion.hd`.
 
 use std::path::Path;
 
 use hd_testkit::Scratch;
 
 const MANIFEST: &str = "[package]\nname = \"probe\"\n\n[host]\n\"main.Server\" = \"provider.ts\"\n\n[capabilities]\nConsole = true\n\"pkg.main.Server\" = true\n";
-const MAIN: &str = include_str!("programs/native_companion/main.hd");
-const PLAIN: &str = include_str!("programs/native_companion/plain.hd");
+const MAIN: &str = include_str!("../command/programs/native_companion/main.hd");
 
 /// `hd build ARGS` in `root`, with its own cache.
 fn build(root: &Path, args: &[&str]) {
@@ -46,120 +44,6 @@ fn package(name: &str, manifest: &str, main: &str) -> Scratch {
     .expect("provider");
     std::fs::write(root.join("src/main.hd"), main).expect("main");
     root
-}
-
-/// Every output form: the package's executable and `hd build FILE`, in the
-/// dev and release profiles.
-const FORMS: [(&[&str], &str, &str); 4] = [
-    (&[], "debug", "probe"),
-    (&["--release", "--format", "wasm"], "release", "probe"),
-    (&["src/main.hd"], "debug/files", "main"),
-    (
-        &["--release", "--format", "wasm", "src/main.hd"],
-        "release/files",
-        "main",
-    ),
-];
-
-#[test]
-fn a_wasmtime_build_writes_the_same_companion_and_the_node_module() {
-    let root = package("native-companion", MANIFEST, MAIN);
-    for (args, dir, stem) in FORMS {
-        let out = root.join("build").join(dir);
-        let rs = out.join(format!("{stem}.host.rs"));
-        let wasm = out.join(format!("{stem}.wasm"));
-        let wasmtime = [&["--engine", "wasmtime"][..], args].concat();
-        build(&root, &wasmtime);
-        let first = std::fs::read(&rs).expect("the Rust companion");
-        let module = std::fs::read(&wasm).expect("wasm");
-        assert!(out.join(format!("{stem}.host.mjs")).exists(), "{dir}");
-        let text = String::from_utf8(first.clone()).expect("utf-8");
-        assert!(text.contains("pub trait Server {"), "{dir}:\n{text}");
-        assert!(text.contains("pub fn server(mut self"), "{dir}:\n{text}");
-
-        build(&root, &wasmtime);
-        assert_eq!(
-            std::fs::read(&rs).expect("rs"),
-            first,
-            "{dir}: deterministic"
-        );
-
-        build(&root, &[&["--engine", "node"][..], args].concat());
-        assert_eq!(
-            std::fs::read(&wasm).expect("wasm"),
-            module,
-            "{dir}: same module"
-        );
-        assert!(!rs.exists(), "{dir}: a Node build leaves no Rust companion");
-    }
-}
-
-#[test]
-fn a_module_without_package_host_traits_gets_no_companion() {
-    let root = package(
-        "native-companion-plain",
-        "[package]\nname = \"probe\"\n\n[capabilities]\nConsole = true\n",
-        PLAIN,
-    );
-    for (args, dir, stem) in FORMS {
-        build(&root, &[&["--engine", "wasmtime"][..], args].concat());
-        let out = root.join("build").join(dir);
-        assert!(out.join(format!("{stem}.wasm")).exists(), "{dir}");
-        assert!(!out.join(format!("{stem}.host.rs")).exists(), "{dir}");
-        assert!(!out.join(format!("{stem}.host.mjs")).exists(), "{dir}");
-    }
-}
-
-/// `cli.host.package.native-cli-no-node`: with `HD_ENGINE=wasmtime` and no
-/// `node` on PATH, `hd run` and `hd FILE.wasm` of a module needing a package
-/// host trait choose Node and fail before the guest starts, naming Node. A
-/// plain module still runs on Wasmtime, which needs no Node.
-#[test]
-fn a_package_host_trait_without_node_names_the_node_engine() {
-    let root = package("native-cli-no-node", MANIFEST, MAIN);
-    build(&root, &[]);
-    let empty = root.join("empty-path");
-    std::fs::create_dir_all(&empty).expect("empty PATH directory");
-    let hd = |root: &Path, args: &[&str]| {
-        std::process::Command::new(env!("CARGO_BIN_EXE_hd"))
-            .env(
-                "HD_CACHE",
-                crate::shared_objects(root.with_extension("cache")),
-            )
-            .env("PATH", &empty)
-            .env("HD_ENGINE", "wasmtime")
-            .env("HD_JOBS", "2")
-            .current_dir(root)
-            .args(args)
-            .output()
-            .expect("run hd")
-    };
-    for args in [
-        &["run"][..],
-        &["run", "--release"],
-        &["build/debug/probe.wasm"],
-    ] {
-        let out = hd(&root, args);
-        let err = String::from_utf8_lossy(&out.stderr);
-        assert_eq!(out.status.code(), Some(101), "{args:?}: {err}");
-        assert_eq!(String::from_utf8_lossy(&out.stdout), "", "{args:?}");
-        assert!(
-            err.contains("the Node engine cannot start"),
-            "{args:?}: {err}"
-        );
-    }
-    let plain = package(
-        "native-cli-no-node-plain",
-        "[package]\nname = \"probe\"\n\n[capabilities]\nConsole = true\n",
-        PLAIN,
-    );
-    let out = hd(&plain, &["run"]);
-    assert_eq!(
-        String::from_utf8_lossy(&out.stdout),
-        "plain\n",
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
 }
 
 /// The companion of `MAIN` for a fixed identity: a local trait's identity
@@ -299,19 +183,4 @@ fn the_companion_of_a_wasmtime_build_answers_its_guest() {
         String::from_utf8(stdout.0.lock().expect("output").clone()).expect("utf-8"),
         "7\n8\n"
     );
-}
-
-#[test]
-fn a_native_release_keeps_and_repairs_its_package_companions() {
-    let root = package("native-release-companion", MANIFEST, MAIN);
-    build(&root, &["--engine", "wasmtime", "--release"]);
-    let dir = root.join("build/release");
-    assert!(dir.join("probe.cwasm").is_file());
-    assert!(!dir.join("probe.wasm").exists());
-    assert!(dir.join("probe.host.mjs").is_file());
-    let rs = dir.join("probe.host.rs");
-    let expected = std::fs::read(&rs).expect("Rust companion");
-    std::fs::remove_file(&rs).expect("remove companion");
-    build(&root, &["--engine", "wasmtime", "--release"]);
-    assert_eq!(std::fs::read(&rs).expect("repaired companion"), expected);
 }

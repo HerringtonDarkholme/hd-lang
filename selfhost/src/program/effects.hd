@@ -474,6 +474,7 @@ impl Effects:
         let mut keys: List[u32] = []
         for k in &wanted:
             if r.u8() != 0:
+                _ := r.count()
                 known[*k] = box(read_summary(&mut r))
                 continue
             source := read_source(&mut r)
@@ -575,7 +576,10 @@ impl Effects:
             let (def, args) = self.found.nodes[*k]
             if !self.name(&mut tables, &mut words, def, args):
                 return
+            at := words.len()
+            words.push(0)
             write_summary(&*self.found.known[k], &mut words)
+            words[at] = u32(4 * (words.len() - at - 1))
         _ := self.build.ask("summarized", &tables, &words)
 
     # The rows of `def` and of its arguments.

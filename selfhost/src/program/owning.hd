@@ -35,7 +35,7 @@ use pkg.tir.body.{
 use pkg.tir.topo.view
 use pkg.types.intern.NONE
 use pkg.program.effects.{Effects, effects}
-use pkg.program.memory.{read_fields, read_known}
+use pkg.program.memory.{read_fields, read_known, read_mask}
 use pkg.program.types.{Types, pass_of}
 use pkg.types.pool.{BOOL, EMPTY_LIST, POISON, STRING, TyData, U32}
 use pkg.types.wire.Reader
@@ -342,10 +342,10 @@ impl Owning:
             settled := r.u8() != 0
             let mut out = Summed {}
             out.writes = read_known(&mut r)
-            out.reached = read_fields(&mut r)
             if settled:
-                out.lends = r.u64()
-                out.relies = r.u64()
+                out.relies = read_mask(&mut r)
+                out.reached = read_fields(&mut r)
+                out.lends = read_mask(&mut r)
             memo := if settled: self.kept.settled else: self.component.callees
             _ := build.keep(memo, node, box(out), &r, note, "a callee the driver does not know")
 

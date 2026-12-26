@@ -1,0 +1,53 @@
+## A command under test that runs while the test writes its input and reads
+## its output, through `src/relay.hd`.
+use pkg.{Place, tested}
+use std.fs.{FsRead, FsWrite}
+use std.host.Env
+use std.io.{BufReader, read_to_string}
+use std.process.{Child, ChildOutput, ChildStdin, Process, Stdio}
+use std.testing.assert_equal
+
+pub struct Talk:
+    # Dropping it ends the command.
+    child: Child
+    input: *mut dyn ChildStdin
+    output: BufReader[*mut dyn ChildOutput]
+
+## Starts `hd main.hd` in `at` on `engine`.
+pub fn talk!(at: &Place, engine: string) -> Talk $ Env + FsRead + FsWrite + Process:
+    command := at.command!([]).env("HD_ENGINE", engine)
+    command.program = "relay"
+    command.args = [tested!(), "main.hd"]
+    let mut child = command.input(.Piped).stdout(.Piped).stderr(.Piped).spawn!().expect("relay")
+    Talk {
+        input: child.take_stdin().expect("standard input"),
+        output: BufReader::new(child.take_stdout().expect("standard output")),
+        child,
+    }
+
+impl Talk:
+    ## Writes `bytes` to the program's input.
+    pub fn say!(&mut self, bytes: List[u8]) -> void:
+        self.input.write!(bytes).expect("standard input")
+        self.input.flush!().expect("standard input")
+
+    ## The program's next line, without its end.
+    pub fn line!(&mut self) -> string:
+        line := self.output.read_line!().expect("standard output").expect("no line")
+        line.strip_suffix("\n").unwrap_or(line)
+
+    ## Reads the program's lines up to `line`.
+    pub fn until!(&mut self, line: string) -> void:
+        # cost: one step per line that the program prints before it.
+        while self.line!() != line:
+            pass
+
+    ## What the program printed after the lines read, once its input ended and
+    ## it ended with status 0.
+    pub fn finish!(self) -> string:
+        let mut talk = self
+        talk.input.close()
+        rest := read_to_string!(&mut talk.output).expect("standard output")
+        ran := talk.child.wait!().expect("its end")
+        assert_equal(ran.status, 0, rest + ran.stderr)
+        rest

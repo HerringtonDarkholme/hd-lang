@@ -3,6 +3,8 @@
 //
 //     HD=PATH_TO_HD node tests/link/run.ts [--jobs N] FILE...
 //
+// The builds are by the linker that HD holds.
+//
 // It asks of each link that a second one of the same input gives the same
 // bytes, that the engine accepts the module, and that the four builds of a
 // program print the same and exit alike.
@@ -41,10 +43,8 @@ function hd(args: string[], cwd: string): Promise<Run> {
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     HD_ENGINE: "node",
-    HD_SELFHOST: "code",
     HD_JOBS: "1",
   };
-  env["HD_SELFHOST_PATH"] ??= PACKAGE;
   return new Promise((done) => {
     execFile(HD, args, { cwd, env, maxBuffer: 1 << 28 }, (error, out, err) => {
       const failed = typeof error?.code === "number" ? error.code : -1;

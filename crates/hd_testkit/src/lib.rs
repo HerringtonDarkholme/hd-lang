@@ -35,17 +35,10 @@ pub fn file_skim(text: &str) -> hd_syntax::FileSkim {
     Arc::unwrap_or_clone(syntax(text).skim)
 }
 
-/// Gives `hd_deps` the embedded package stage, on Node, in a test that calls
-/// it. No answer is kept.
+/// Gives `hd_deps` the embedded packages stage, on Node, in a test that calls
+/// it.
 pub fn install_packages() {
-    hd_deps::install(|| hd_deps::Setup {
-        start: hd_stages::testing::packages,
-        key: Hash128(0),
-        toolchain: env!("CARGO_PKG_VERSION"),
-        target: "x86_64-unknown-linux-gnu",
-        download: None,
-        kept: None,
-    });
+    hd_deps::install(hd_stages::testing::packages);
 }
 
 /// What the `hd.toml` `text` says, for a test's package.
