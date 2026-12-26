@@ -26,8 +26,6 @@ pub(crate) struct Armed {
     calls: Mutex<Vec<CallEffect>>,
     prices: AtomicBool,
     priced: Mutex<Vec<Price>>,
-    link_layouts: AtomicBool,
-    relaid: Mutex<Vec<String>>,
     /// The read kinds left out of every record, one bit each by wire
     /// order ([`forget_reads`]).
     forget: std::sync::atomic::AtomicU16,
@@ -220,48 +218,4 @@ pub(crate) fn observe_prices<'b>(
         })
         .collect();
     lock(&env.run.armed.priced).extend(prices);
-}
-
-/// Check, for each instance body the next builds on this thread link,
-/// that pricing it leaves a link's layout cache alone: the inliner prices
-/// on threads that also emit a link's units, whose emission would read what
-/// it left there.
-pub fn arm_link_layouts() {
-    ARMED.with(|a| {
-        lock(&a.relaid).clear();
-        a.link_layouts.store(true, Ordering::Relaxed);
-    });
-}
-
-/// Disarm the check and take the names of the bodies whose queries
-/// changed the link's cache.
-#[must_use]
-pub fn take_link_layouts() -> Vec<String> {
-    ARMED.with(|a| {
-        a.link_layouts.store(false, Ordering::Relaxed);
-        std::mem::take(&mut *lock(&a.relaid))
-    })
-}
-
-/// Asks each of `bodies`' price inside a link's layout cache, and records
-/// each whose questions changed that cache, when [`arm_link_layouts`] armed the run.
-pub(crate) fn observe_link_layouts<'b>(
-    env: &super::Env<'_>,
-    bodies: impl FnOnce() -> Vec<(String, &'b Body)>,
-) {
-    if !env.run.armed.link_layouts.load(Ordering::Relaxed) {
-        return;
-    }
-    let changed: Vec<String> = hd_mono::held::cached(|| {
-        bodies()
-            .into_iter()
-            .filter(|(_, body)| {
-                let before = hd_mono::held::cached_answers();
-                let _ = price(env, body);
-                hd_mono::held::cached_answers() != before
-            })
-            .map(|(name, _)| name)
-            .collect()
-    });
-    lock(&env.run.armed.relaid).extend(changed);
 }

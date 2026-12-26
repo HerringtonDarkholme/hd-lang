@@ -19,7 +19,6 @@ mod origins;
 pub mod ported;
 #[cfg(feature = "testing")]
 pub mod testing;
-use hd_mono::held;
 use module::units;
 pub mod views;
 pub mod work;
@@ -852,13 +851,12 @@ impl Runtime {
 /// Builds the program's module, or says which construct the linear
 /// backend does not lower yet.
 pub fn build(input: &Input<'_>) -> StageResult<Vec<u8>> {
-    // Every layout and walk the link asks for is computed once.
-    held::cached(|| link(input, false, None, None)).map(|mapped| mapped.wasm)
+    link(input, false, None, None).map(|mapped| mapped.wasm)
 }
 
 /// Builds the same module bytes as [`build`], with instruction origins separately.
 pub fn build_with_origins(input: &Input<'_>) -> StageResult<MappedModule> {
-    held::cached(|| link(input, true, None, None))
+    link(input, true, None, None)
 }
 
 /// Builds a REPL base and records the symbols its later modules can import.
@@ -868,7 +866,7 @@ pub fn build_session_base(
     track_origins: bool,
 ) -> StageResult<(MappedModule, Session)> {
     let mut session = Session::default();
-    let mapped = held::cached(|| link(input, track_origins, Some(&mut session), None))?;
+    let mapped = link(input, track_origins, Some(&mut session), None)?;
     Ok((mapped, session))
 }
 
@@ -879,11 +877,11 @@ pub fn build_session_extension(
     track_origins: bool,
 ) -> StageResult<(MappedModule, Session)> {
     let mut session = Session::default();
-    let mapped = held::cached(|| link(input, track_origins, Some(&mut session), Some(previous)))?;
+    let mapped = link(input, track_origins, Some(&mut session), Some(previous))?;
     Ok((mapped, session))
 }
 
-/// Every entry point runs this link with the same layout cache.
+/// Every entry point runs this link.
 fn link(
     input: &Input<'_>,
     track_origins: bool,
@@ -1023,12 +1021,6 @@ fn link_prepared(
             facts.never_insts.insert(key);
         }
     }
-    // A pool thread keeps one layout cache for this link's maps, as the
-    // link's own thread has its own (`hd_mono::held::cached_for_run`).
-    let layouts = {
-        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        1 << 63 | NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    };
     let span = hd_base::trace::span("phase", || "link: emit prepare".to_owned());
     address_globals(input, &mut m, session.is_some(), previous)?;
     const_globals(input, &mut m, session.is_some(), previous);
@@ -1044,7 +1036,7 @@ fn link_prepared(
     let span = hd_base::trace::span("phase", || "link: emit instances".to_owned());
     let written = input.collected.whole.written.as_deref();
     let keys = bases.map(|bases| units::Keys::new(bases, &m.shared_facts(), written));
-    let units = emission::instances(input, &m, &groups, keys.as_ref(), layouts)?;
+    let units = emission::instances(input, &m, &groups, keys.as_ref())?;
     report_units(input, keys.as_ref(), &units);
     drop(span);
     let span = hd_base::trace::span("phase", || "link: request".to_owned());
@@ -1057,7 +1049,6 @@ fn link_prepared(
         input,
         &mut m,
         keys.as_ref(),
-        layouts,
         units,
         track_origins,
         epoch,
@@ -1196,8 +1187,7 @@ fn address_globals(
         let mut address = module::Address::Binding(h);
         if !held(h) {
             let Some((size, align)) = sizes.next().flatten() else {
-                let error =
-                    hd_mono::held::too_large(&hd_mono::shown_type(input.pool, input.env, ty));
+                let error = hd_mono::too_large(&hd_mono::shown_type(input.pool, input.env, ty));
                 return Err(locate_layout_error(error, || {
                     global_source_span(input, def)
                 }));

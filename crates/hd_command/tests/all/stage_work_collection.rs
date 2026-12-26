@@ -65,6 +65,13 @@ fn value_parts_take_linear_work() {
     );
 }
 
+/// Each box counts its own object, so a later use of the list that holds
+/// them is no use of the local each value was stored in.
+#[test]
+fn boxes_in_a_list_take_linear_work() {
+    linear("boxes", &[shape("boxes-in-a-list", boxes_in_a_list, 200)]);
+}
+
 /// A fact context is one more body to scan, and only for a call whose
 /// callee looks a fact up.
 #[test]
@@ -318,6 +325,17 @@ fn enum_payload_arms(n: usize) -> String {
         let _ = writeln!(s, "        .V{i}(x) => x + 1");
     }
     s.push_str("\npub fn main() -> void $ Console:\n    println(weigh(Big.Zero))\n");
+    s
+}
+
+/// One list that `n` lines each push a box to.
+fn boxes_in_a_list(n: usize) -> String {
+    let mut s =
+        String::from("pub fn main() -> void $ Console:\n    let mut all: List[*u32] = []\n");
+    for i in 0..n {
+        let _ = writeln!(s, "    all.push(box(u32({i})))");
+    }
+    s.push_str("    println(all.len())\n");
     s
 }
 

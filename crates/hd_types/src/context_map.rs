@@ -130,29 +130,6 @@ fn merge<V>(
     }
 }
 impl<V> Map<V> {
-    /// Identity while a clone of this immutable root is retained.
-    #[must_use]
-    pub fn identity(&self) -> Option<usize> {
-        self.0.as_ref().map(|node| Arc::as_ptr(node).addr())
-    }
-    pub fn into_entries(self) -> impl Iterator<Item = (u128, V)>
-    where
-        V: Clone,
-    {
-        let mut stack: Vec<_> = self.0.into_iter().collect();
-        std::iter::from_fn(move || {
-            while let Some(node) = stack.pop() {
-                match node.as_ref() {
-                    Node::Leaf(k, value) => return Some((*k, value.clone())),
-                    Node::Branch(n) => {
-                        stack.push(Arc::clone(&n.right));
-                        stack.push(Arc::clone(&n.left));
-                    }
-                }
-            }
-            None
-        })
-    }
     #[must_use]
     pub fn get(&self, key: u128) -> Option<&V> {
         let mut node = self.0.as_deref()?;
@@ -191,24 +168,6 @@ impl<V> Map<V> {
         *self = self.union_by(&Self(Some(Arc::new(Node::Leaf(key, value)))), |_, _| {
             Merged::Right
         });
-    }
-    /// The subtree sharing `key` above its `low_bits` suffix.
-    #[must_use]
-    pub(crate) fn prefix(&self, key: u128, low_bits: u32) -> Iter<'_, V> {
-        let high = u128::MAX.checked_shl(low_bits).unwrap_or(0);
-        let mut node = self.0.as_deref();
-        while let Some(Node::Branch(n)) = node {
-            if n.mask & high == 0 {
-                break;
-            }
-            node = Some(if key & n.mask == 0 { &n.left } else { &n.right });
-        }
-        Iter {
-            stack: node
-                .filter(|n| n.key() & high == key & high)
-                .into_iter()
-                .collect(),
-        }
     }
     #[must_use]
     pub fn iter(&self) -> Iter<'_, V> {

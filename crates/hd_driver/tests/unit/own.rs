@@ -1,6 +1,3 @@
-use hd_driver::testing::TypeTable;
-use hd_types::Ty;
-
 mod owned_cache_tests {
     use hd_base::{BuildProfile, Hash128};
     use hd_cache::{CacheStore, EntryKind, MemoryStore};
@@ -315,21 +312,4 @@ mod owned_cache_tests {
             assert_eq!(serial(4), serial(8), "at {jobs:?} jobs");
         }
     }
-}
-
-#[test]
-fn the_type_table_indexes_pool_types_and_maps_body_local_ones() {
-    let mut table = TypeTable::default();
-    let (far, near, local) = (Ty(1_000), Ty(3), Ty(Ty::I32.0 | 0x8000_0000));
-    assert!(local.is_local() && !far.is_local());
-    table.entry(far).layout = Some((true, None));
-    table.entry(near).layout = Some((false, None));
-    table.entry(local).layout = Some((false, Some(true)));
-    assert!(table.get(Ty(999)).is_none() && table.get(Ty(5_000)).is_none());
-    assert_eq!(table.global.len(), 1_001);
-    assert_eq!(table.local.len(), 1);
-    let layout = |t| table.get(t).and_then(|f| f.layout);
-    assert_eq!(layout(far), Some((true, None)));
-    assert_eq!(layout(near), Some((false, None)));
-    assert_eq!(layout(local), Some((false, Some(true))));
 }

@@ -47,11 +47,6 @@ pub struct Info {
 
 impl Info {
     #[must_use]
-    pub const fn new(at: At, part: Part, reason: u32) -> Self {
-        Self { at, part, reason }
-    }
-
-    #[must_use]
     pub fn read(b: &Body, i: usize) -> Option<Self> {
         if !matches!(b.tags.get(i), Some(Tag::Retain | Tag::Release)) {
             return None;
@@ -87,30 +82,4 @@ impl Info {
         };
         (reason < 9).then_some(Self { at, part, reason })
     }
-
-    pub fn write(self, b: &mut Body) -> u32 {
-        let (part, index) = match self.part {
-            Part::Result => (0, 0),
-            Part::Local(l) => (1, l),
-            Part::Row => (2, 0),
-            Part::Operand(n) => (3, n),
-            Part::Child => (4, 0),
-            Part::Waker => (5, 0),
-            Part::Referent(l) => (6, l),
-            Part::Captures => (7, 0),
-            Part::Arguments => (8, 0),
-            Part::Results => (9, 0),
-            Part::DynamicReceiver => (10, 0),
-        };
-        let record = u32::try_from(b.extra.len()).expect("count record");
-        b.extra
-            .extend([4, self.at as u32, part, index, self.reason]);
-        record
-    }
-}
-
-/// A nonexecuting statement, lowered at its target's operation/boundary.
-#[must_use]
-pub fn boundary(b: &Body, i: usize) -> bool {
-    Info::read(b, i).is_some_and(|c| c.at != At::Value)
 }

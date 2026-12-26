@@ -31,37 +31,37 @@ pub const fn shared_heap_pages(target: WasmTarget) -> u64 {
 }
 
 /// The size of a counted object's header, before its payload (§23.4).
-pub const HEADER: u32 = 8;
+pub(crate) const HEADER: u32 = 8;
 /// The descriptor word's bit that marks an object of a cycle-capable type,
 /// set at its allocation: only such objects take part in cycle collection
 /// (§23.28).
-pub const CYCLIC: u32 = 1 << 31;
+pub(crate) const CYCLIC: u32 = 1 << 31;
 /// The descriptor word's bit that marks an object in the collector's
 /// candidate buffer, which `std.rt.cycle` sets and clears.
-pub const BUFFERED: u32 = 1 << 30;
+pub(crate) const BUFFERED: u32 = 1 << 30;
 /// First bit of the constant allocator class in the descriptor word.
-pub const CLASS_SHIFT: u32 = 25;
+pub(crate) const CLASS_SHIFT: u32 = 25;
 /// Five descriptor bits carry a constant allocator class (zero is unknown).
-pub const CLASS_MASK: u32 = 31 << CLASS_SHIFT;
+pub(crate) const CLASS_MASK: u32 = 31 << CLASS_SHIFT;
 /// First of the three descriptor bits that `std.rt.cycle` owns: an
 /// object's color (two bits) and its frame mark (§23.28). The backend
 /// writes them 0, black and no frame, with the rest of the word.
-pub const COLLECTOR_SHIFT: u32 = 22;
+pub(crate) const COLLECTOR_SHIFT: u32 = 22;
 /// First of the six descriptor bits that hold an object's borrow state
 /// (`docs/compiler/ownership.md#pointer-loans-model-a`, model A): bits 16 to 20 count its
 /// shared loans and bit 21 marks an exclusive one. Every object starts
 /// with no loan, a state of 0.
-pub const LOAN_SHIFT: u32 = 16;
+pub(crate) const LOAN_SHIFT: u32 = 16;
 /// One shared loan, the unit of the shared count.
-pub const LOAN_SHARED: u32 = 1 << LOAN_SHIFT;
+pub(crate) const LOAN_SHARED: u32 = 1 << LOAN_SHIFT;
 /// The descriptor bit of an exclusive loan.
-pub const LOAN_EXCL: u32 = 1 << 21;
+pub(crate) const LOAN_EXCL: u32 = 1 << 21;
 /// The whole borrow state: the shared count and the exclusive bit. A write
 /// through a `*T` needs all of it clear; a read only [`LOAN_EXCL`].
-pub const LOAN_STATE: u32 = (1 << COLLECTOR_SHIFT) - LOAN_SHARED;
+pub(crate) const LOAN_STATE: u32 = (1 << COLLECTOR_SHIFT) - LOAN_SHARED;
 /// The descriptor's release glue: its table slot plus one, zero for none,
 /// below the borrow state.
-pub const GLUE: u32 = LOAN_SHARED - 1;
+pub(crate) const GLUE: u32 = LOAN_SHARED - 1;
 
 // The descriptor word's fields (§23.4) are disjoint and fill it: the glue
 // slot, the borrow state, the collector's three bits, the class and the
@@ -88,12 +88,12 @@ pub(crate) const PENDING: u32 = 1 << 30;
 /// stays one until wasm-ld resolves its `R_WASM_MEMORY_ADDR_*`
 /// relocations.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct DataId(pub u32);
+pub(crate) struct DataId(pub u32);
 
 impl DataId {
     /// The symbol of absolute addresses, at address 0, which no layout
     /// moves, as ELF's `SHN_ABS`: [`EMPTY`], whose bytes are never read.
-    pub const ABS: Self = Self(PENDING - 1);
+    pub(crate) const ABS: Self = Self(PENDING - 1);
 }
 
 /// A static address: data symbol `data` plus `offset` bytes, which wraps
@@ -101,7 +101,7 @@ impl DataId {
 /// its addend. Address arithmetic folds the offset and keeps the symbol
 /// (`crate::opt::constant::evaluate`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct DataAddr {
+pub(crate) struct DataAddr {
     pub data: DataId,
     pub offset: u32,
 }
@@ -109,7 +109,7 @@ pub struct DataAddr {
 impl DataAddr {
     /// The address at the start of `data`.
     #[must_use]
-    pub const fn of(data: DataId) -> Self {
+    pub(crate) const fn of(data: DataId) -> Self {
         Self { data, offset: 0 }
     }
 }
@@ -127,7 +127,7 @@ impl std::ops::Add<u32> for DataAddr {
 /// A scalar value class (rustc's `Primitive`). An address is an `i32` on
 /// Wasm32 and an `i64` on Wasm64.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Val {
+pub(crate) enum Val {
     I32,
     I64,
     F32,
@@ -139,7 +139,7 @@ pub enum Val {
 /// Which count a shim, the retain or the release of a value of one type,
 /// states (`selfhost/src/layout/shims.hd`, `selfhost/src/emit/count.hd`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Shim {
+pub(crate) enum Shim {
     Retain,
     Release,
     /// The release of a value in a cell, under the drop slots after it
@@ -152,7 +152,7 @@ pub enum Shim {
 /// counted references, lent (`Thin`), and every other part, hooks included,
 /// transferred (`Rest`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum Portion {
+pub(crate) enum Portion {
     #[default]
     All,
     Thin,
@@ -162,7 +162,7 @@ pub enum Portion {
 /// An explicit storage address. A binding keeps its original cell when a
 /// later input first takes a reference to it.
 #[derive(Clone, Copy, Debug)]
-pub enum Address {
+pub(crate) enum Address {
     Static(DataAddr),
     Binding(Hash128),
 }
@@ -222,9 +222,22 @@ impl Session {
     }
 }
 
-/// A count shim emission request: its type, kind, portion, whether it
-/// takes its value by value, and its function key ([`Module::shim_key`]).
-pub type ShimRequest = (hd_types::Ty, Shim, Portion, bool, Hash128);
+/// A count shim that emission asks for (`ShimRequest` of
+/// `selfhost/src/emit/unit.hd`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ShimRequest {
+    /// The type whose values it counts.
+    pub ty: hd_types::Ty,
+    pub kind: Shim,
+    pub portion: Portion,
+    /// Whether it takes its value by value.
+    pub by_value: bool,
+    /// Whether it runs a `Drop` hook, so that releasing nothing counted is
+    /// not doing nothing.
+    pub hooked: bool,
+    /// Its function's key.
+    pub key: Hash128,
+}
 
 /// The vtable instruction `at` of the unit's instance gives a value of type
 /// `from`. Collection's number for it is this link's, so the unit names the
@@ -244,12 +257,12 @@ pub(crate) struct TraitTable {
 /// (`module.init.constant`), which its module cycle's first init stores
 /// ([`Facts::init_values`]).
 #[derive(Clone, Debug)]
-pub struct InitValue {
+pub(crate) struct InitValue {
     /// The binding's path hash.
     pub binding: Hash128,
     /// Its type.
     pub ty: hd_types::Ty,
-    /// Its value ([`hd_tir::ir::const_value`]).
+    /// Its value ([`Body::const_words`]).
     pub words: Vec<u32>,
     /// Whether some code writes the binding or a place in it: a list's
     /// values then get static data of their own, which no other constant
@@ -265,7 +278,7 @@ pub struct InitValue {
 /// emission reads and never writes: one copy, shared by the units that
 /// emit at once (#2383). [`Module`] reads it through `Deref`.
 #[derive(Clone)]
-pub struct Facts {
+pub(crate) struct Facts {
     /// The build's Wasm target (`types.usize.targets`): the class of an
     /// address ([`Val::pointer`]) and whether the heap is a memory64.
     pub target: hd_base::WasmTarget,
@@ -288,7 +301,7 @@ pub struct Facts {
     /// The constant-initialized bindings of a type made of several
     /// values (`module.init.constant`), by the init instance whose start
     /// stores them, as [`Facts::slot_consts`] are: each binding's value
-    /// words ([`hd_tir::ir::const_value`]).
+    /// words ([`Body::const_words`]).
     pub init_values: BTreeMap<Hash128, Vec<InitValue>>,
     /// Initialized session interfaces can receive callers from later modules.
     pub open_world: bool,
@@ -330,7 +343,7 @@ pub struct Facts {
 }
 
 /// The module under construction.
-pub struct Module {
+pub(crate) struct Module {
     /// What the link prepares before emission and emission only reads,
     /// shared by every unit's emission ([`Facts`]).
     facts: Arc<Facts>,
@@ -359,7 +372,7 @@ pub struct Module {
 
 impl Module {
     #[must_use]
-    pub fn new(runtime: &crate::Runtime) -> Self {
+    pub(crate) fn new(runtime: &crate::Runtime) -> Self {
         Self {
             facts: Arc::new(Facts {
                 target: hd_base::WasmTarget::default(),
@@ -401,7 +414,7 @@ impl Facts {
         self.inst_of.get(&key).copied()
     }
     /// Indexes instance `id` by its key `key` ([`Module::inst`]).
-    pub fn index_instance(&mut self, key: Hash128, id: hd_base::InstId) {
+    pub(crate) fn index_instance(&mut self, key: Hash128, id: hd_base::InstId) {
         self.inst_of.insert(key, id);
     }
 }
@@ -421,14 +434,19 @@ impl std::ops::Deref for Module {
 impl Module {
     /// The prepared facts to write: before emission, or after it, when
     /// no unit shares them, so no copy is made.
-    pub fn facts_mut(&mut self) -> &mut Facts {
+    pub(crate) fn facts_mut(&mut self) -> &mut Facts {
         Arc::make_mut(&mut self.facts)
     }
 
     /// Queues the count shim a merged unit asked for, unless another unit
     /// asked for it first.
     fn queue_shim(&mut self, (shape, request): (Hash128, ShimRequest)) {
-        let (_, kind, _, by_value, key) = request;
+        let ShimRequest {
+            kind,
+            by_value,
+            key,
+            ..
+        } = request;
         if self.shims.insert((shape, kind, by_value), key).is_none() {
             self.shim_queue.push(request);
         }
@@ -444,7 +462,7 @@ impl Module {
         Arc::clone(&self.facts)
     }
     /// Names static data address `at` for development tools.
-    pub fn label_static(&mut self, at: DataAddr, label: &str) {
+    pub(crate) fn label_static(&mut self, at: DataAddr, label: &str) {
         if self.track_origins {
             self.static_labels
                 .insert(at, crate::StaticData::Named(label.to_owned()));
@@ -453,7 +471,7 @@ impl Module {
 
     /// The address of `size` new zero bytes of static data, aligned to
     /// `align`, which no other use shares: a slot the program writes.
-    pub fn static_slot(&mut self, size: u32, align: u32) -> DataAddr {
+    pub(crate) fn static_slot(&mut self, size: u32, align: u32) -> DataAddr {
         // ruled out: a slot is a top-level binding, fewer than 2^30.
         let id = crate::emit::required(
             u32::try_from(self.slots.len())
@@ -468,4 +486,4 @@ impl Module {
 
 /// [`Module::const_inits`]: per binding's path hash, its global's type,
 /// the bits it starts with, and whether the teardown gives them back.
-pub type ConstInits = BTreeMap<Hash128, (Val, u64, bool)>;
+pub(crate) type ConstInits = BTreeMap<Hash128, (Val, u64, bool)>;

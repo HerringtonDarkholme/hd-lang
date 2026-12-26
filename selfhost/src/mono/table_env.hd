@@ -72,6 +72,7 @@ pub struct Tables:
     pub assocs: Map[u32, List[u32]] = {}
     pub option: u32 = NONE
     pub crossing: CrossingItems? = .None
+    pub checked: bool = false
     ## What an earlier collection's scans asked for, by item, arguments and
     ## sub-body.
     pub traces: Map[(u32, u32, u32), *Trace] = {}
@@ -306,6 +307,9 @@ impl ProgramEnv for TableEnv:
 
     fn copies(&self) -> bool:
         false
+
+    fn tears_down(&self) -> bool:
+        self.tables.checked
 
     fn exclusive_relies(&self, pool: *mut Pool, def: u32, args: u32) -> u64?:
         .None

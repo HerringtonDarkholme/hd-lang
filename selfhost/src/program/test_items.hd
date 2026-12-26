@@ -83,8 +83,8 @@ impl Declaring:
 ## What the passes left of an item's one instance.
 pub struct Left:
     pub settled: bool = true
+    ## The parameter that every result of its checked body is.
     pub loan: u8? = .None
-    pub lent: u64 = 0
     pub lends: u64 = 0
     pub relies: u64 = 0
 
@@ -313,9 +313,9 @@ impl Asker for Items:
         if kind == "item":
             self.records(&mut r, &t, &mut w)
             return w.bytes
-        # No parameter has a bound.
-        if kind == "copies":
-            w.u8(2)
+        if kind == "loan":
+            def := t.def(r.u32()).unwrap()
+            w.u8(self.left.get(&def).and_then(fn(l): l.loan).unwrap_or(0xFF))
             return w.bytes
         if kind == "impls":
             self.units(&mut r, &t, &mut w)
@@ -328,12 +328,6 @@ impl Asker for Items:
             left := self.left.get(&t.def(def).unwrap()).unwrap_or(&plain)
             w.u32(note)
             w.u8(if left.settled: 1 else: 0)
-            match left.loan:
-                .Some(at) =>
-                    w.u8(1)
-                    w.u8(at)
-                .None => w.u8(0)
-            w.u64(left.lent)
             # No walk recorded what it writes.
             w.u8(0)
             # Nor the fields it reaches.

@@ -5,7 +5,7 @@
 use hd_base::DefId;
 use hd_types::Ty;
 
-use super::{Body, Proj, Ref, place};
+use super::{Body, Ref, place};
 
 /// What a place starts at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,23 +31,6 @@ pub struct PlaceView {
     pub root: Root,
     pub from: u32,
     pub to: u32,
-}
-
-/// The projections of a [`PlaceView`], left to right.
-pub struct Steps<'a>(&'a [u32]);
-
-impl Iterator for Steps<'_> {
-    type Item = Proj;
-
-    fn next(&mut self) -> Option<Proj> {
-        let (&w, rest) = self.0.split_first()?;
-        self.0 = rest;
-        Some(match w & place::PROJ_KIND {
-            place::PROJ_FIELD => Proj::Field(w & place::PROJ_INDEX),
-            place::PROJ_DEREF => Proj::Deref,
-            _ => Proj::Variant(w & place::PROJ_INDEX),
-        })
-    }
 }
 
 impl Body {
@@ -94,29 +77,16 @@ impl Body {
 impl PlaceView {
     /// Whether the place is all of its root: no projection.
     #[must_use]
-    pub fn whole(self) -> bool {
+    pub(crate) fn whole(self) -> bool {
         self.from == self.to
     }
 
     /// The local the place is rooted at.
     #[must_use]
-    pub fn local(self) -> Option<u32> {
+    pub(crate) fn local(self) -> Option<u32> {
         match self.root {
             Root::Local(l) => Some(l),
             _ => None,
         }
-    }
-
-    #[must_use]
-    pub fn steps(self, b: &Body) -> Steps<'_> {
-        Steps(&b.extra[self.from as usize..self.to as usize])
-    }
-
-    /// Whether every step is a field or a variant, which name a part of
-    /// the value at the root itself.
-    #[must_use]
-    pub fn in_place(self, b: &Body) -> bool {
-        self.steps(b)
-            .all(|p| matches!(p, Proj::Field(_) | Proj::Variant(_)))
     }
 }

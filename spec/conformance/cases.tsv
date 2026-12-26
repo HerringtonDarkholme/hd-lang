@@ -6116,6 +6116,7 @@ lang/references/boxes/box-local-reference-alias-write.hd	type	reject	lang/13-val
 lang/references/local-references/counted-field-holding-local-reference.hd	type	reject	lang/13-values-and-references.md#r-ref.local.holding.counted
 lang/references/boxes/a-box-holding-a-local-reference-is-local.hd	type	accept	lang/13-values-and-references.md#r-ref.box.local
 lang/references/boxes/a-box-of-a-local-reference-is-written-and-read-through-every-copy.hd	runtime	accept	lang/13-values-and-references.md#r-ref.box.local
+lang/references/boxes/a-store-through-a-copy-of-a-box-of-a-local-reference-is-read-through-the-original.hd	runtime	accept	lang/13-values-and-references.md#r-ref.box.local
 lang/modules/prelude/box-prelude-shadow.hd	type	reject	lang/10-modules.md#r-module.prelude.box
 lang/references/boxes/box-inference-and-weakening.hd	type	accept	lang/13-values-and-references.md#r-ref.box.check
 lang/references/boxes/box-new-object.hd	runtime	accept	lang/13-values-and-references.md#r-ref.box.new

@@ -24,11 +24,9 @@ pub use self.{
     price,
     program,
     readers,
-    replay,
     sites,
     stack,
     substitute,
-    tape,
     unused,
     whole,
 }

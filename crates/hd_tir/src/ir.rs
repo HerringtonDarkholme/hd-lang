@@ -12,25 +12,6 @@ use std::fmt::Write as _;
 use hd_base::{DefId, LocalId, NodeIdx, NotImplemented, Range32, Stage, SubId, Symbol};
 use hd_types::{Ty, TyList};
 
-/// The words of a constant-initialized binding's value
-/// (`module.init.constant`, [`Body::const_values`]), one tree in prefix
-/// order, read against the binding's type:
-///
-/// - [`SCALAR`](const_value::SCALAR), then the value's bits, low word
-///   first: an integer, a `bool` or a `char`;
-/// - [`LIST`](const_value::LIST), then the count `n`, then `n` scalars'
-///   bits, two words each: a `List` literal of constants, its values in
-///   static data;
-/// - [`BOX`](const_value::BOX), then the referent's tree: a `box` of a
-///   constant, an object in static data that no count changes;
-/// - [`FIELDS`](const_value::FIELDS), then the count of fields, then each
-///   field's tree in declaration order: a struct literal.
-pub mod const_value {
-    pub const SCALAR: u32 = 0;
-    pub const LIST: u32 = 1;
-    pub const BOX: u32 = 2;
-    pub const FIELDS: u32 = 3;
-}
 mod nest;
 mod slots;
 mod tag_map;
@@ -39,7 +20,7 @@ mod view;
 pub(crate) use nest::Nest;
 pub use slots::Loc;
 pub use slots::Word;
-pub(crate) use slots::slot_words;
+pub use slots::slot_words;
 pub use slots::{Operand, Role, operands, slots};
 pub(crate) use tag_map::TagMap;
 pub use topo::Topology;
@@ -47,9 +28,6 @@ pub(crate) use topo::inside;
 pub use view::Root;
 
 pub const NONE: u32 = u32::MAX;
-/// The bit of an anchor that names an inlined copy's instruction
-/// ([`Body::inlined`]), in the TIR and in a function's `hd.lines` rows.
-pub const INLINED: u32 = 1 << 31;
 
 /// An instruction index in its body.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -86,7 +64,7 @@ macro_rules! tags {
         pub enum Tag { $($tag = $code,)* }
 
         impl Tag {
-            pub const ALL: &'static [Tag] = &[$(Tag::$tag,)*];
+            pub(crate) const ALL: &'static [Tag] = &[$(Tag::$tag,)*];
             // Explicit codes follow LLVM's Instruction.def: removing an
             // operation does not renumber a live operation's wire encoding.
             const TABLE_LEN: usize = {
@@ -94,7 +72,7 @@ macro_rules! tags {
                 $(if $code >= end { end = $code + 1; })*
                 end
             };
-            pub const fn from_u32(code: u32) -> Option<Self> {
+            pub(crate) const fn from_u32(code: u32) -> Option<Self> {
                 match code {
                     $($code => Some(Self::$tag),)*
                     _ => None,
@@ -395,7 +373,7 @@ impl VecOp {
 
     /// The operand count, `None` for `Const`.
     #[must_use]
-    pub fn arity(self) -> Option<usize> {
+    pub(crate) fn arity(self) -> Option<usize> {
         Self::TABLE[self as usize].2.map(usize::from)
     }
 }
@@ -452,7 +430,7 @@ pub enum PrimOp {
 }
 
 impl PrimOp {
-    pub const ALL: [PrimOp; 27] = [
+    pub(crate) const ALL: [PrimOp; 27] = [
         PrimOp::Add,
         PrimOp::Sub,
         PrimOp::Mul,
@@ -581,7 +559,7 @@ pub enum IntrinsicOp {
 }
 
 impl IntrinsicOp {
-    pub const ALL: [IntrinsicOp; 8] = [
+    pub(crate) const ALL: [IntrinsicOp; 8] = [
         IntrinsicOp::StrIndex,
         IntrinsicOp::StrConcat,
         IntrinsicOp::StrEq,
@@ -659,7 +637,7 @@ pub enum ChoiceKind {
 
 impl ChoiceKind {
     #[must_use]
-    pub fn from_u32(v: u32) -> Option<Self> {
+    pub(crate) fn from_u32(v: u32) -> Option<Self> {
         [
             ChoiceKind::Impl,
             ChoiceKind::Bound,
@@ -821,9 +799,9 @@ pub mod place {
     /// the value of `T` at its address.
     pub(crate) const ROOT_PTR: u32 = 4;
     /// A projection word's kind, its top two bits.
-    pub const PROJ_KIND: u32 = 3 << 30;
+    pub(crate) const PROJ_KIND: u32 = 3 << 30;
     /// A projection word's payload, bits 0 to 29.
-    pub const PROJ_INDEX: u32 = (1 << 30) - 1;
+    pub(crate) const PROJ_INDEX: u32 = (1 << 30) - 1;
     /// A struct field or tuple element, by declaration index.
     pub const PROJ_FIELD: u32 = 0;
     /// A dereference; no payload.
@@ -873,7 +851,7 @@ pub struct Place {
 impl Place {
     /// A bare local, `[$n]`.
     #[must_use]
-    pub fn local(l: LocalId) -> Place {
+    pub(crate) fn local(l: LocalId) -> Place {
         Place {
             root: PlaceRoot::Local(l),
             proj: vec![],
@@ -908,7 +886,7 @@ impl Place {
     /// The values the place reads: its value or pointer root. Constants
     /// included.
     #[must_use]
-    pub fn values(&self) -> Vec<u32> {
+    pub(crate) fn values(&self) -> Vec<u32> {
         match self.root {
             PlaceRoot::Value(r) | PlaceRoot::Ptr(r) => vec![r.0],
             _ => Vec::new(),
@@ -920,7 +898,7 @@ impl Place {
     /// pointer's target is in the heap. A value root is never written in
     /// place.
     #[must_use]
-    pub fn writable(&self) -> bool {
+    pub(crate) fn writable(&self) -> bool {
         matches!(
             self.root,
             PlaceRoot::Local(_) | PlaceRoot::Global(..) | PlaceRoot::Ptr(_)
@@ -1012,17 +990,6 @@ impl std::str::FromStr for Place {
     }
 }
 
-/// The one step of a value projection read ([`Body::read_step`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Step {
-    /// `[%v .k]`: field or element `k` of the value.
-    Field(u32),
-    /// `[*%v .k]`: field `k` of a reference's referent.
-    DerefField(u32),
-    /// `[%v as .V .k]`: field `k` of variant `V`'s payload.
-    Variant(u32, u32),
-}
-
 /// The data word b of a `Ref` (`docs/compiler/tir-v2.md`, "Reads, stores
 /// and references").
 pub mod ref_word {
@@ -1074,7 +1041,7 @@ pub enum ReadMode {
 }
 
 impl ReadMode {
-    pub const ALL: [ReadMode; 4] = [
+    pub(crate) const ALL: [ReadMode; 4] = [
         ReadMode::Use,
         ReadMode::Copy,
         ReadMode::Move,
@@ -1125,7 +1092,7 @@ pub mod local_flags {
 }
 
 /// Sub-body flags (u8).
-pub mod sub_flags {
+pub(crate) mod sub_flags {
     /// A generic local function's body (`fn.local.declare` with its own
     /// type parameters), checked once over them. Its defining `Closure`
     /// (record: capture start, capture count) makes no value. Each use is
@@ -1142,9 +1109,6 @@ pub mod sub_flags {
 /// owned result convention; only ownership planning writes this mode.
 pub mod return_word {
     pub const BORROWED: u32 = 1;
-    /// Out of a suspending body by its cancellation: no value (a point's
-    /// cancel block ends with it, `pkg.own.scopes`).
-    pub const CANCELLED: u32 = 2;
 }
 
 /// How far a body is lowered: as the checker built it, built lowered, or
@@ -1171,7 +1135,7 @@ pub enum Phase {
 impl Phase {
     /// The phase of wire byte `v`.
     #[must_use]
-    pub fn from_u8(v: u8) -> Option<Self> {
+    pub(crate) fn from_u8(v: u8) -> Option<Self> {
         [Phase::Checked, Phase::Lowered, Phase::Elaborated]
             .get(usize::from(v))
             .copied()
@@ -1313,12 +1277,21 @@ pub struct Body {
     pub const_inits: Vec<(DefId, Ty, [u32; 2])>,
     /// An init body's constant-initialized bindings of a type made of
     /// several values (`module.init.constant`): per row, the binding, its
-    /// type and its value's words in [`Body::const_words`], as
-    /// [`const_value`] encodes them. The backend gives the binding that
+    /// type and its value's words in [`Body::const_words`]. The backend gives the binding that
     /// value when its module cycle's initialization starts, so the body
     /// stores none of them. The checker's output, hashed.
     pub const_values: Vec<(DefId, Ty, Range32)>,
-    /// The words of [`Body::const_values`].
+    /// The words of [`Body::const_values`]: one tree a value, in prefix order,
+    /// read against the binding's type:
+    ///
+    /// - 0, then the value's bits, low word first: an integer, a `bool` or
+    ///   a `char`;
+    /// - 1, then the count `n`, then `n` scalars' bits, two words each: a
+    ///   `List` literal of constants, its values in static data;
+    /// - 2, then the referent's tree: a `box` of a constant, an object in
+    ///   static data that no count changes;
+    /// - 3, then the count of fields, then each field's tree in declaration
+    ///   order: a struct literal.
     pub const_words: Vec<u32>,
     /// The ownership passes' exit set (`docs/compiler/tir-v2.md`,
     /// "Ownership statements"): per row, a sub-body and an owned local of
@@ -1439,17 +1412,6 @@ pub struct Inlined {
 /// `Body::new` comes with the wire form from one column table
 /// (`wire::columns!`).
 impl Body {
-    /// The instruction of the checker's body that instruction `i` came
-    /// from, which the line table names ([`Body::anchors`]), or `NONE`.
-    #[must_use]
-    pub fn anchor(&self, i: u32) -> u32 {
-        if self.anchors.is_empty() {
-            i
-        } else {
-            self.anchors.get(i as usize).copied().unwrap_or(NONE)
-        }
-    }
-
     /// Whether instruction `i` is a `Coerce` that keeps its operand's
     /// values as they are (`Weaken`, `Variance`, `RowSubsume`,
     /// `SuspendFnToCtor`, `Identity`, `ProviderAsRef`): its value is its
@@ -1549,7 +1511,7 @@ impl Body {
     /// The checked `(required key K, whole supplier H)` recipe of a row
     /// adapter. The list's type words are metadata, never value operands.
     #[must_use]
-    pub fn row_adaptation(&self, i: usize) -> Option<TyList> {
+    pub(crate) fn row_adaptation(&self, i: usize) -> Option<TyList> {
         if self.tags.get(i) != Some(&Tag::Coerce) {
             return None;
         }
@@ -1716,23 +1678,6 @@ impl Body {
     }
 }
 
-/// A builder checkpoint (§3.9.5), for speculation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TirCheckpoint {
-    pub insts: u32,
-    pub extra: u32,
-    pub scratch: u32,
-    pub locals: u32,
-    pub captures: u32,
-    pub subs: u32,
-    pub labels: u32,
-    /// The constant, string and closed-capture columns: a trial's
-    /// literals and closures leave no row behind.
-    pub consts: u32,
-    pub strings: u32,
-    pub cap_local: u32,
-}
-
 #[derive(Clone, Copy, Debug)]
 pub struct BlockMark(u32);
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1809,7 +1754,7 @@ impl TirBuilder {
     }
 
     /// The common argument/footer record of a call.
-    pub(crate) fn call_args_record(&mut self, args: &[Ref], prov: Providers) -> u32 {
+    pub fn call_args_record(&mut self, args: &[Ref], prov: Providers) -> u32 {
         let mut words = Self::refs(args);
         words.extend(match prov {
             Providers::None => [0, 0, 0],
@@ -1831,32 +1776,6 @@ impl TirBuilder {
         self.record(&words)
     }
 
-    /// `Read mode [%base .k]`: field `k` of a struct, newtype or tuple
-    /// value.
-    pub fn field(&mut self, base: Ref, k: u32, mode: ReadMode, ty: Ty, syn: NodeIdx) -> Ref {
-        let word = self.record(&[place::ROOT_VALUE, base.0, place::PROJ_FIELD | k]);
-        self.push(Tag::Read, word, mode as u32, ty, syn)
-    }
-
-    /// `Read mode [%base as .variant .k]`: field `k` of the payload of
-    /// enum value `base`, known to hold `variant`.
-    pub fn payload(
-        &mut self,
-        base: Ref,
-        (variant, k): (u32, u32),
-        mode: ReadMode,
-        ty: Ty,
-        syn: NodeIdx,
-    ) -> Ref {
-        let word = self.record(&[
-            place::ROOT_VALUE,
-            base.0,
-            place::PROJ_VARIANT | variant,
-            place::PROJ_FIELD | k,
-        ]);
-        self.push(Tag::Read, word, mode as u32, ty, syn)
-    }
-
     /// The body so far (for the checker's final type pass).
     #[must_use]
     pub fn body(&self) -> &Body {
@@ -1873,12 +1792,6 @@ impl TirBuilder {
         let i = u32::try_from(self.body.consts.len()).expect("consts");
         self.body.consts.push((ty, bits));
         Ref::konst(i)
-    }
-
-    /// The local's declared type.
-    #[must_use]
-    pub fn local_ty(&self, l: LocalId) -> Ty {
-        self.body.local_ty[l.idx()]
     }
 
     fn refs(rs: &[Ref]) -> Vec<u32> {
@@ -1981,40 +1894,12 @@ impl TirBuilder {
         self.body.data[r.0 as usize] = [NONE, NONE];
         Slot(r.0)
     }
-    pub fn fill(&mut self, slot: Slot, tag: Tag, a: u32, b: u32, ty: Ty, syn: NodeIdx) -> Ref {
-        let i = slot.0 as usize;
-        assert!(
-            self.body.tags[i] == Tag::Hole && self.body.data[i] == [NONE, NONE],
-            "slot filled once"
-        );
-        self.body.tags[i] = tag;
-        self.body.data[i] = [a, b];
-        self.body.ty[i] = ty;
-        self.body.syn[i] = syn;
-        Ref(slot.0)
-    }
     /// The open sub-body `sub` captures the outer local `outer`. Cost: one
     /// table probe, whatever the sub-body captured before.
     pub fn capture(&mut self, sub: SubMark, outer: LocalId) {
         let key = (sub.0, outer);
         if self.captured.insert(key) {
             self.open_caps.push(key);
-        }
-    }
-    #[must_use]
-    pub fn checkpoint(&self) -> TirCheckpoint {
-        let n = |v: usize| u32::try_from(v).expect("checkpoint");
-        TirCheckpoint {
-            insts: n(self.body.tags.len()),
-            extra: n(self.body.extra.len()),
-            scratch: n(self.scratch.len()),
-            locals: n(self.body.local_ty.len()),
-            captures: n(self.open_caps.len()),
-            subs: n(self.body.sub_root.len()),
-            labels: n(self.body.label_inst.len()),
-            consts: n(self.body.consts.len()),
-            strings: n(self.body.strings.len()),
-            cap_local: n(self.body.cap_local.len()),
         }
     }
 }
@@ -2195,7 +2080,7 @@ mod context {
     include!("../tests/support/context.rs");
 }
 #[cfg(test)]
-pub use context::{VerifyCx, verify_in};
+pub(crate) use context::{VerifyCx, verify_in};
 
 /// What a type word in a record holds ([`record_type_words`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

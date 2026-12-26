@@ -429,17 +429,6 @@ impl Gates:
     pub fn verifies(&self) -> bool:
         self.verify
 
-    ## Whether link phase `phase` runs in this build.
-    pub fn runs_phase(&self, phase: u8) -> bool:
-        self.all(&PHASES[usize(phase)].gate)
-
-    ## Input `i`, which link phase `phase` declares among its gate or reads.
-    pub fn phase_reads(&self, phase: u8, i: Input) -> bool:
-        row := &PHASES[usize(phase)]
-        if !row.gate.contains(&i) && !row.reads.contains(&i):
-            panic("phase ${row.name} reads an input its row does not declare")
-        self.input(&i)
-
     ## The properties of a function along the phases of this build.
     pub fn phase_order(&self) -> Result[Order, string]:
         order(&[for p in &PHASES => self.all(&p.gate)])
