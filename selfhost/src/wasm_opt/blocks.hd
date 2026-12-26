@@ -371,6 +371,11 @@ tests:
     it("a branch to the next end goes"):
         assert_equal(ran(1, 0, "Block; get 0; call 0; Br 0; End"), "get 0; call 0")
 
+    it("an instruction of no known effect keeps the branches after it only"):
+        assert_equal(ran(1, 0, "Block; get 0; call 0; Br 0; End; call 9"), "get 0; call 0; call 9")
+        kept := "call 9; Block; get 0; call 0; Br 0; End"
+        assert_equal(ran(1, 0, kept), kept)
+
     it("a loop's header is not its end"):
         assert_equal(
             ran(1, 0, "Loop; get 0; call 0; get 0; BrIf 0; End"),

@@ -23,47 +23,25 @@
 (module
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 15 funcref))
-  (func $second (param $items i32) (result v128) (local $self i32) (local $t0 i32) (local $t1 i32)
+  (func $second (param $items i32) (result v128)
     ;; 42 |     items[1]
-    block
-      i32.const 1
-      local.set $self
-      block
-        br 0
-      end
-      local.get $self
-      local.set $t0
-      block
-        local.get $items
-        i32.load $heap offset=8
-        local.set $t1
-        br 0
-      end
-      local.get $t0
-      local.get $t1
-      i32.ge_u
-      if
-        i32.const 499 ;; &"index-out-of-bounds"
-        i32.const 19
-        i32.const 518 ;; &"list index out of bounds"
-        i32.const 24
-        i32.const 7
-        call_indirect $table0 (param i32 i32 i32 i32)
-        unreachable
-      end
-      block
-        local.get $items
-        i32.load $heap
-        local.get $self
-        i32.const 16
-        i32.mul
-        i32.add
-        local.set $items
-        br 0
-      end
-      br 0
+    i32.const 1
+    local.get $items
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      i32.const 499 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 518 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 7
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
     end
     local.get $items
+    i32.load $heap
+    i32.const 16
+    i32.add
     v128.load $heap
   )
 )

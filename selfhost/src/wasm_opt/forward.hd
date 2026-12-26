@@ -477,7 +477,9 @@ tests:
         tidied := fn(body: string) -> string:
             let mut f = case(3, 3, body)
             uses := counts(&f)
-            if moves(&mut f, &uses._0): text(&f) else: "stays"
+            let (_, first) = first_look(&f.body, &uses._0)
+            moved := first.is_some_and(fn(at): moves(&mut f, &uses._0, at))
+            if moved: text(&f) else: "stays"
         # Local 4 is never read.
         assert_equal(
             tidied("get 0; get 1; get 2; set 5; set 4; set 3; get 3; get 5"),
