@@ -322,9 +322,7 @@ impl Summary {
 pub struct Whole {
     /// Its initialization, its functions, the methods that `@error` and
     /// delegation write, its test cases, its defaults and its facts.
-    pub bodies: Vec<Body>,
-    /// The wire form of each, as [`Methods::wire`].
-    pub wire: Vec<Wire>,
+    pub bodies: Vec<Written>,
     /// Those of `@cfg` functions, by index.
     pub configured: Vec<(usize, BuildProfile)>,
     pub derived: Methods,
@@ -333,18 +331,80 @@ pub struct Whole {
     pub regs: Vec<TestReg>,
 }
 
-/// The bytes that the stage wrote a body as, which are
-/// [`hd_tir::wire::write_body`]'s; `None` for a body that is not as it wrote
-/// it.
-pub type Wire = Option<Arc<Vec<u8>>>;
+/// A body as the stage wrote it, which nothing decodes to store it.
+pub struct Written {
+    pub item: DefId,
+    pub kind: BodyKind,
+    /// Whether it has a hole or poison, which only an error explains.
+    pub poisoned: bool,
+    /// What [`hd_tir::wire::write_body`] writes of it.
+    pub bytes: Arc<Vec<u8>>,
+}
+
+impl Written {
+    /// The body of `item` that `bytes` hold, one of kind `kind` where the
+    /// bytes say another. With `verify`, one decode of them, which has to
+    /// write the same ones again.
+    fn new(
+        names: &Names<'_>,
+        item: DefId,
+        bytes: &Arc<Vec<u8>>,
+        kind: Option<BodyKind>,
+        verify: bool,
+    ) -> StageResult<Written> {
+        let torn = || bug(names, item, "its body does not read");
+        let mut bytes = Arc::clone(bytes);
+        let mut outline = hd_tir::wire::outline(&bytes).ok_or_else(torn)?;
+        if let Some(kind) = kind.filter(|k| *k != outline.kind) {
+            outline.set_kind(Arc::<Vec<u8>>::make_mut(&mut bytes), kind);
+        }
+        let written = Written {
+            item,
+            kind: outline.kind,
+            poisoned: outline.poisoned,
+            bytes,
+        };
+        if verify {
+            let body = written.read(names).ok_or_else(torn)?;
+            let errs = hd_tir::ir::verify_checked(&body);
+            if !errs.is_empty() {
+                return Err(VerifyError::bug(Stage::Body, "ported TIR verifier", &errs));
+            }
+            let again = hd_tir::wire::write_body(&body, names.pool, names.paths, names.syms)?;
+            if again != *written.bytes || body.kind != written.kind {
+                return Err(bug(names, item, "its bytes are not its body's"));
+            }
+        }
+        hd_base::work::add(Counter::StageBodies, 1);
+        hd_base::stage_log::made();
+        Ok(written)
+    }
+
+    /// The body itself; `None` when the stage wrote it wrong. Cost: one
+    /// decode.
+    #[must_use]
+    pub fn read(&self, names: &Names<'_>) -> Option<Body> {
+        hd_tir::wire::read_body(&self.bytes, names.pool, names.paths, names.syms)
+            .filter(|b| b.item == self.item)
+    }
+
+    /// The syntax node of each of its instructions.
+    #[must_use]
+    pub fn nodes(&self) -> Vec<NodeIdx> {
+        self.locations().map_or_else(Vec::new, |at| at.syn)
+    }
+
+    #[must_use]
+    pub fn locations(&self) -> Option<hd_tir::wire::Locations> {
+        hd_tir::wire::read_locations(&self.bytes, false)
+    }
+}
 
 /// The methods that a module's derivations add, and the body of each.
 #[derive(Default)]
 pub struct Methods {
     pub items: Vec<Item>,
-    pub bodies: Vec<Body>,
-    /// The wire form of each body.
-    pub wire: Vec<Wire>,
+    pub bodies: Vec<Written>,
 }
 
 /// What a module's derivations add to it (`selfhost/src/check/give.hd`,
@@ -588,8 +648,8 @@ impl Ported {
     /// `src`. `verify` checks the invariants of each body. The errors are
     /// added to `diags`, whatever this returns.
     ///
-    /// A refused body is one poison value. Cost: one decode of each body, and
-    /// a look at the function around each default where the module has a
+    /// A refused body is one poison value. Cost: one look at each body's tables and tags, and
+    /// at the function around each default where the module has a
     /// `@cfg` function.
     ///
     /// # Errors
@@ -653,9 +713,14 @@ impl Ported {
             .collect();
         let mut out = Whole::default();
         for (_, key) in &keys {
-            let (body, wire) = match &self.bodies[key] {
-                Given::Checked { tir, .. } => decode(names, *key, tir, verify)?,
-                Given::Refused(_) | Given::Declined(_) => (refused(*key, verify)?, None),
+            let body = match &self.bodies[key] {
+                Given::Checked { tir, .. } => {
+                    // Its bytes say a default's kind.
+                    let fact = matches!(key.part, Part::Facts | Part::Derived);
+                    let kind = fact.then_some(BodyKind::Fact);
+                    Written::new(names, key.def, tir, kind, verify)?
+                }
+                Given::Refused(_) | Given::Declined(_) => refused(names, *key, verify)?,
             };
             let of = match key.part {
                 Part::Function | Part::Facts if !configured.is_empty() => {
@@ -673,7 +738,6 @@ impl Ported {
                 out.configured.push((out.bodies.len(), *profile));
             }
             out.bodies.push(body);
-            out.wire.push(wire);
         }
         if let Derivations::Made { items, bodies } = &self.head.derived {
             out.derived = made(names, path, items, bodies)?;
@@ -713,7 +777,7 @@ fn bug(names: &Names<'_>, def: DefId, why: &str) -> NotImplemented {
 }
 
 /// The methods `items` that a module's derivations add, with their bodies.
-/// Cost: one decode of each.
+/// Cost: as [`Written::new`].
 fn made(
     names: &Names<'_>,
     of: &str,
@@ -725,20 +789,10 @@ fn made(
     if items.len() != bodies.len() {
         return Err(torn(of, "a method of its derivations has no body"));
     }
-    let mut out = Vec::with_capacity(bodies.len());
-    for (item, tir) in items.iter().zip(bodies) {
-        let body = hd_tir::wire::read_body(tir, names.pool, names.paths, names.syms)
-            .filter(|b| b.item == item.def)
-            .ok_or_else(|| bug(names, item.def, "its body does not read"))?;
-        out.push(body);
-    }
-    hd_base::work::add(Counter::StageBodies, bodies.len() as u64);
-    let wire = bodies.iter().cloned().map(Some).collect();
-    Ok(Methods {
-        items,
-        bodies: out,
-        wire,
-    })
+    let bodies = (items.iter().zip(bodies))
+        .map(|(item, tir)| Written::new(names, item.def, tir, None, false))
+        .collect::<StageResult<_>>()?;
+    Ok(Methods { items, bodies })
 }
 
 /// What is wrong with what the stage gave of the module `of`.
@@ -747,35 +801,9 @@ fn torn(of: &str, what: &str) -> NotImplemented {
     NotImplemented::bug(Stage::Body, what)
 }
 
-/// The body of `key` that the stage wrote as `tir`.
-fn decode(
-    names: &Names<'_>,
-    key: Key,
-    tir: &Arc<Vec<u8>>,
-    verify: bool,
-) -> StageResult<(Body, Wire)> {
-    let mut body = hd_tir::wire::read_body(tir, names.pool, names.paths, names.syms)
-        .filter(|b| b.item == key.def)
-        .ok_or_else(|| bug(names, key.def, "its body does not read"))?;
-    if verify {
-        let errs = hd_tir::ir::verify_checked(&body);
-        if !errs.is_empty() {
-            return Err(VerifyError::bug(Stage::Body, "ported TIR verifier", &errs));
-        }
-    }
-    // Its bytes say a default's kind.
-    let fact = matches!(key.part, Part::Facts | Part::Derived);
-    if fact {
-        body.kind = BodyKind::Fact;
-    }
-    hd_base::work::add(Counter::StageBodies, 1);
-    hd_base::stage_log::made();
-    Ok((body, (!fact).then(|| Arc::clone(tir))))
-}
-
 /// What stands for the body of `key`, whose errors are reported: one poison
 /// value.
-fn refused(key: Key, verify: bool) -> StageResult<Body> {
+fn refused(names: &Names<'_>, key: Key, verify: bool) -> StageResult<Written> {
     let kind = match key.part {
         Part::Default
         | Part::Facts
@@ -792,7 +820,6 @@ fn refused(key: Key, verify: bool) -> StageResult<Body> {
     let root = b.close_block(blk, Some(p), Ty::POISON, key.node);
     let body =
         (b.finish(root, &[])).map_err(|e| VerifyError::bug(Stage::Body, "TIR verifier", &e))?;
-    hd_base::work::add(Counter::StageBodies, 1);
-    hd_base::stage_log::made();
-    Ok(body)
+    let bytes = hd_tir::wire::write_body(&body, names.pool, names.paths, names.syms)?;
+    Written::new(names, key.def, &Arc::new(bytes), None, false)
 }
