@@ -1,0 +1,118 @@
+## How a panic's frames name the bodies of a module, and on which lines they
+## stand (`cli.test.report.frame`): a section of the module's `check` entry, so
+## that a report reads no body and parses no file.
+##
+## Cost: the path of each body, and for each body a sort of the nodes that its
+## instructions name and a binary search for each.
+use pkg.check.code_lines.CodeLines
+use pkg.resolve.item.{Generic, Item}
+use pkg.resolve.names.Names
+use pkg.resolve.show.show_ty_full
+use pkg.resolve.src.Src
+use pkg.syntax.kind.{CALL_EXPR, TRAILING_CALL_EXPR}
+use pkg.types.intern.{HIDDEN, IMPL, MODULE, NONE, PACKAGE, TEXT}
+use pkg.types.pool.TyData
+use pkg.types.wire.Writer
+
+## A body as its frames name it: its definition, its profile's flag where it is
+## one of a configured pair, and the nodes of its instructions, or `.None` for a
+## derived instance, whose nodes are of its template's file.
+pub struct Framed:
+    pub def: u32
+    pub profile: u8
+    pub nodes: List[u32]?
+
+# The flag of a body whose frames a report leaves out (`fn.caller.frames`).
+let HIDDEN_FRAME: u8 = 1
+
+## Writes for each of `bodies` its path, the segments of its name in the module
+## (`List`, `remove`), and its flags; then for each whether it is a derived
+## instance, and its nodes in order, each with the code line and the newlines
+## after that line's start where its frame stands ([`CodeLines.site`]).
+##
+## An item's segment is its name and an implementation's that of the type it is
+## for, which `items`, the module's, tell. A hidden segment, as that of a
+## default's body, is left out, so its frames name their declaration.
+pub fn write_frames(
+    names: *mut Names,
+    items: &List[*Item],
+    src: &Src,
+    lines: &CodeLines,
+    bodies: &List[Framed],
+    w: &mut Writer,
+) -> void:
+    let mut tracked: Map[u32, bool] = {}
+    let mut blocks: Map[u32, *Item] = {}
+    for it in items:
+        match &it.data:
+            .Fn(_, attrs) if attrs.track_caller => tracked[it.def] = true
+            .Impl(_) => _ := blocks.get_or_insert(it.def, *it)
+            _ => pass
+    w.len(bodies.len())
+    for b in bodies:
+        let mut segments: List[string] = []
+        let at = b.def
+        while at != NONE:
+            kind := names.paths.kind(at)
+            if kind == PACKAGE || kind == MODULE:
+                break
+            if kind == IMPL:
+                segments.push(blocks.get(&at).map(fn(it): block_name(names, *it)).unwrap_or(""))
+            else if kind != HIDDEN && kind != TEXT:
+                segments.push(names.paths.segment(at))
+            at = names.paths.parent(at)
+        segments.reverse()
+        w.str(names.path(b.def))
+        w.len(segments.len())
+        for s in segments:
+            w.str(s)
+        w.u8(b.profile | (if tracked.contains_key(&b.def): HIDDEN_FRAME else: 0))
+    w.len(bodies.len())
+    for b in bodies:
+        w.u8(if b.nodes.is_none(): 1 else: 0)
+        let mut nodes: List[u32] = b.nodes.clone().unwrap_or([])
+        # An expression's instructions follow one another.
+        nodes.dedup()
+        nodes.sort()
+        nodes.dedup()
+        # An instruction that no source writes has no node.
+        nodes.truncate(nodes.partition_point(fn(n): usize(*n) < src.parse.tree.kind.len()))
+        w.len(nodes.len())
+        for n in nodes:
+            let (line, newlines) = lines.site(standing(src, usize(n)))
+            w.u32(n)
+            w.u32(line)
+            w.u32(newlines)
+
+# The byte where a frame in the node `n` stands: a call at the end of its
+# arguments, after which it panics, one with a trailing callback at the end of
+# its header, and any other node at its start.
+fn standing(src: &Src, n: usize) -> u32:
+    kind := src.kind(n)
+    if kind == TRAILING_CALL_EXPR:
+        return ending(src, src.first_child(n).unwrap_or(n))
+    if kind == CALL_EXPR: ending(src, n) else: src.span(n).lo
+
+fn ending(src: &Src, n: usize) -> u32:
+    span := src.span(n)
+    if span.hi > span.lo: span.hi - 1 else: span.lo
+
+fn block_name(names: *mut Names, block: *Item) -> string:
+    match &block.data:
+        .Impl(data) => type_name(names, &block.generics, data.self_ty)
+        _ => ""
+
+# The name in a frame of the type `ty` that a block is for: a declared type's
+# without its arguments, a parameter's as the block gives it, and a tuple's by
+# those of its elements. Any other type prints as a type does.
+fn type_name(names: *mut Names, generics: &List[Generic], ty: u32) -> string:
+    match names.pool.get(ty):
+        .Adt(.Declared(def), _) => names.display_name(def)
+        .Param(_, index) =>
+            match generics.get(usize(index)):
+                .Some(g) => names.text(g.name)
+                .None => show_ty_full(names, ty)
+        .Adt(.Product(false), elements) =>
+            each := [for t in names.pool.list_items(elements) => type_name(names, generics, t)]
+            if each.is_empty(): "void" else: "(${each.join(", ")})"
+        _ => show_ty_full(names, ty)

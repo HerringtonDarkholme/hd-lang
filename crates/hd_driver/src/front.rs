@@ -317,12 +317,12 @@ impl Run<'_> {
             // Declarations are skimmed even outside body reach. Retain
             // structural root and missing-module errors without parsing interfaces.
             // A built unit's HeaderCheck reports these itself.
-            if program && module.package == 0 && !self.builds(module.unit) {
-                let skim = self.skim_of(m);
-                let missing = |r: &hd_project::UseRef| self.missing_module(r).is_some();
-                if !skim.root_errors.is_empty() || skim.refs.iter().any(missing) {
-                    broken_paths.insert(module.unit.idx());
-                }
+            if program
+                && module.package == 0
+                && !self.builds(module.unit)
+                && self.skim_of(m).names.broken
+            {
+                broken_paths.insert(module.unit.idx());
             }
             if module.package == 0 && self.builds_module(m) {
                 starts.extend(self.module_units(m));
@@ -569,11 +569,8 @@ impl Run<'_> {
     pub(crate) fn module_units(&self, m: usize) -> Vec<UnitId> {
         let mut units = vec![self.table.modules[m].unit];
         if self.role(m) == "test" {
-            for u in &self.skim_of(m).test_uses {
-                if let Some(t) = self.table.module_of_use(u) {
-                    units.push(self.table.modules[t.idx()].unit);
-                }
-            }
+            let uses = self.skim_of(m).names.tests.iter();
+            units.extend(uses.map(|t| self.table.modules[t.idx()].unit));
         }
         units
     }

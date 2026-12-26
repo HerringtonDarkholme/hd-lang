@@ -31,13 +31,29 @@ use pkg.tir.tag.{CLOSURE, ITEM_REF}
 use pkg.tir.topo.topology
 use pkg.types.few.Seen
 use pkg.types.intern.NONE
-use pkg.types.wire.{TableWriter, Writer, writer}
+use pkg.types.wire.writer
 
-struct Binding:
-    def: u32
-    ty: u32
-    stmt: usize
-    flags: u8
+## A top-level binding: its type, its statement and its flags
+## ([`Flow.bindings`]).
+pub struct Binding:
+    pub def: u32
+    pub ty: u32
+    pub stmt: usize
+    pub flags: u8
+
+pub struct Summary:
+    ## Its bindings, in the order of their statements.
+    pub bindings: List[Binding]
+    ## Where each statement is, and where each crossing closure is, by which
+    ## the jobs number them.
+    pub stmts: List[Span]
+    pub roots: List[Span]
+    ## Its [`Flow`] (`write_flow`).
+    pub flow: List[u8]
+    ## Where it names `dbg`, and whether it calls it there.
+    pub dbg: List[(Span, bool)]
+    ## The callables whose items take a result or a row, each once, with these.
+    pub inferred: List[(u32, u32?, u32?)]
 
 # What some code reads, runs and dispatches on, each once.
 struct Part:
@@ -94,23 +110,8 @@ impl Paths:
         calls := self.all(&part.calls)
         Does { reads, calls, dispatch: self.all(&part.dispatch) }
 
-## Writes the summary of the module `m`, whose bodies are `bodies`. Each part is
-## a count and its rows, in which a definition or a type is a row of `tables`:
-##
-## - the bindings, each a definition, a type or `NONE`, its statement and its
-##   flags ([`Flow.bindings`]);
-## - where each statement is, and where each crossing closure is, by which the
-##   jobs number them;
-## - a blob, its [`Flow`];
-## - the names of `dbg`, each where it is and whether it is called;
-## - the callables whose items take a result or a row, each its definition, the
-##   result or `NONE`, and the row or `NONE`.
-pub fn write_summary(
-    m: *Module,
-    bodies: &List[Checked],
-    tables: &mut TableWriter,
-    w: &mut Writer,
-) -> void:
+## The summary of the module `m`, whose bodies are `bodies`.
+pub fn summary_of(m: *Module, bodies: &List[Checked]) -> Summary:
     names := m.u.names
     gathered := &*m.gathered
     let (found, own) = bindings(m, bodies)
@@ -144,19 +145,6 @@ pub fn write_summary(
             if at == answers.len():
                 answers.push((key, []))
             answers[at]._1.push(method)
-    w.len(found.len())
-    for x in &found:
-        w.u32(tables.def(&names.paths, x.def))
-        ty := tables.ty(&names.pool, &names.paths, x.ty).unwrap_or(NONE)
-        w.u32(ty)
-        w.len(x.stmt)
-        w.u8(x.flags)
-    w.len(stmts.len())
-    for (_, node, _) in &gathered.stmts:
-        put_span(m.src.span(node), w)
-    w.len(roots.len())
-    for root in &roots:
-        put_span(root.at, w)
     let mut paths = Paths { names }
     let mut flow = Flow {}
     for x in &found:
@@ -174,28 +162,14 @@ pub fn write_summary(
     flow.names = paths.list
     let mut bytes = writer()
     write_flow(&flow, &mut bytes)
-    w.take_blob(bytes.bytes)
-    uses := dbg_uses(m, bodies)
-    w.len(uses.len())
-    for (at, called) in &uses:
-        put_span(at, w)
-        w.u8(if called: 1 else: 0)
-    taken := inferred(m, bodies)
-    w.len(taken.len())
-    for (def, ret, row) in &taken:
-        w.u32(tables.def(&names.paths, def))
-        result := match ret:
-            .Some(t) => tables.ty(&names.pool, &names.paths, t)
-            .None => .None
-        w.u32(result.unwrap_or(NONE))
-        keys := match row:
-            .Some(r) => tables.row_id(&names.pool, &names.paths, r)
-            .None => .None
-        w.u32(keys.unwrap_or(NONE))
-
-fn put_span(at: Span, w: &mut Writer) -> void:
-    w.u32(at.lo)
-    w.u32(at.hi)
+    Summary {
+        bindings: found,
+        stmts: [for (_, node, _) in &gathered.stmts => m.src.span(node)],
+        roots: [for root in &roots => root.at],
+        flow: bytes.bytes,
+        dbg: dbg_uses(m, bodies),
+        inferred: inferred(m, bodies),
+    }
 
 # The top-level bindings of `m`, in the order of their statements, and those
 # of each statement.
@@ -374,7 +348,7 @@ tests:
     use pkg.check.alone.module_after
     use pkg.resolve.show.show_ty
     use pkg.check.joined.read_flow
-    use pkg.types.wire.{Reader, Tables, read_tables, reader, table_writer}
+    use pkg.types.wire.reader
 
     # The names of what some code does.
     fn part(flow: &Flow, of: &Does) -> string:
@@ -383,41 +357,20 @@ tests:
             out.push([for k in list => flow.names[usize(*k)]].join(" "))
         out.join(" | ")
 
-    fn name(m: *Module, t: &Tables, r: &mut Reader) -> string:
-        m.u.names.path(t.def(r.u32()).unwrap())
-
     # The summary of `source`, a line for each row, whose places are lines.
     fn summary(source: string) -> List[string]:
         let (m, bodies) = module_after([], source)
         for c in &bodies:
             for d in &c.refusal.rows:
                 panic("${d.code} ${d.message}")
-        let mut tables = table_writer()
-        let mut w = writer()
-        write_summary(m, &bodies, &mut tables, &mut w)
-        let mut head = writer()
-        tables.write(&m.u.names.paths, &mut head)
-        let mut t = reader(head.bytes)
         names := m.u.names
-        let .Some(read) = read_tables(&mut t, &mut names.pool, &mut names.paths, &[]) else:
-            panic("the tables do not read")
-        let mut r = reader(w.bytes)
-        line := fn(r: &mut Reader) -> usize:
-            lo := usize(r.u32())
-            _ := r.u32()
-            source.slice(0, lo).split("\n").count()
-        let mut out: List[string] = []
-        for _ in 0..r.count():
-            def := name(m, &read, &mut r)
-            _ := r.u32()
-            stmt := r.u32()
-            # `Send` is not declared here.
-            out.push("bind $def $stmt ${r.u8() - UNSHARED}")
-        stmts := [for _ in 0..r.count() => line(&mut r)]
-        roots := [for _ in 0..r.count() => line(&mut r)]
-        flow := read_flow(&mut reader(r.blob()))
+        read := summary_of(m, &bodies)
+        line := fn(at: &Span) -> usize: source.slice(0, usize(at.lo)).split("\n").count()
+        # `Send` is not declared here.
+        let mut out = [for b in &read.bindings => "bind ${names.path(b.def)} ${b.stmt} ${b.flags - UNSHARED}"]
+        flow := read_flow(&mut reader(read.flow.clone()))
         for (k, (_, does)) in flow.stmts.iter().enumerate():
-            out.push("stmt ${stmts[k]} ${part(&flow, does)}")
+            out.push("stmt ${line(&read.stmts[k])} ${part(&flow, does)}")
         for (def, does) in &flow.fns:
             out.push("body ${flow.names[usize(def)]} ${part(&flow, does)}")
         for (key, methods) in &flow.answers:
@@ -426,15 +379,13 @@ tests:
                 row.push(flow.names[usize(*d)])
             out.push(row.join(" "))
         for (k, (send, does)) in flow.roots.iter().enumerate():
-            out.push("root ${roots[k]} $send ${part(&flow, does)}")
-        assert_equal(r.count(), 0)
-        for _ in 0..r.count():
-            def := name(m, &read, &mut r)
-            ret := r.u32()
-            row := r.u32()
-            shown := if ret == NONE: "" else: show_ty(names, read.ty(ret).unwrap())
-            out.push("gives $def $shown ${(if row == NONE: "written" else: "row")}")
-        assert_equal(r.at_end(), true)
+            out.push("root ${line(&read.roots[k])} $send ${part(&flow, does)}")
+        assert_equal(read.dbg.len(), 0)
+        for (def, ret, row) in &read.inferred:
+            shown := match ret:
+                .Some(t) => show_ty(names, t)
+                .None => ""
+            out.push("gives ${names.path(def)} $shown ${(if row.is_none(): "written" else: "row")}")
         out
 
     it("lists what each statement and body reads and runs"):

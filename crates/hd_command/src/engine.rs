@@ -1050,6 +1050,13 @@ pub(crate) fn stage_image(wasm: &[u8], key: hd_base::Hash128) -> Result<Vec<u8>,
         .and_then(|native| hd_run::artifact::encode(native, wasm, key))
 }
 
+/// The image of the program `hd`, of key `key`, which the ordinary runner
+/// maps ([`stage_image`] is a stage's).
+#[cfg(feature = "wasmtime")]
+pub(crate) fn program_image(wasm: &[u8], key: hd_base::Hash128) -> Result<Vec<u8>, String> {
+    precompile(wasm).and_then(|native| hd_run::artifact::encode(native, wasm, key))
+}
+
 /// Whether `path`, which its key names, is the whole image of `key`. A
 /// module has no key inside: it is written elsewhere and renamed, so one
 /// that is there is whole.

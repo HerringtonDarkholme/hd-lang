@@ -1,0 +1,84 @@
+## Where a file's code lines are, by which a module's `check` entry places a
+## byte: the number of its code line and its distance from that line's start.
+## The entry's key holds what the code lines say, so one that is moved by an
+## edit of comments and blank lines stays right.
+##
+## Precedent: DWARF's line table and rustc's `SourceMap` also keep an offset
+## relative to something that a reader places later.
+##
+## Cost: one pass over the file's tokens and lines, and a binary search for each
+## byte that is placed.
+use pkg.resolve.src.{Span, Src}
+use pkg.syntax.skim.code_line_starts
+use pkg.types.intern.NONE
+use pkg.types.wire.Writer
+
+pub struct CodeLines:
+    # Where each code line starts, and each line that a `\n` ends or that is
+    # the first: a file's `\r` alone ends a line for the lexer and none for a
+    # frame's line number.
+    starts: List[u32]
+    lines: List[u32]
+
+impl CodeLines:
+    pub fn of(src: &Src) -> CodeLines:
+        tokens := &src.parse.tokens
+        source := &src.parse.source
+        CodeLines {
+            starts: code_line_starts(tokens),
+            lines: [for at in &tokens.line_start if *at == 0
+            || source[usize(*at) - 1] == 0x0A => *at],
+        }
+
+    # The code line of the byte `at` and that line's start; `NONE` and the
+    # file's start before the first one.
+    fn line_of(&self, at: u32) -> (u32, u32):
+        k := self.starts.partition_point(fn(s): *s <= at)
+        if k == 0: (NONE, 0) else: (u32(k - 1), self.starts[k - 1])
+
+    ## Writes the byte `at`: the number of its code line and its distance from
+    ## that line's start, or `NONE` and the byte itself before the first one.
+    pub fn write(&self, at: u32, w: &mut Writer) -> void:
+        let (line, start) = self.line_of(at)
+        w.u32(line)
+        w.u32(at - start)
+
+    pub fn write_span(&self, at: Span, w: &mut Writer) -> void:
+        self.write(at.lo, w)
+        self.write(at.hi, w)
+
+    ## The code line of the byte `at` and the newlines from that line's start
+    ## to it: none, unless a string of several lines is between.
+    pub fn site(&self, at: u32) -> (u32, u32):
+        let (line, start) = self.line_of(at)
+        (line, u32(self.lines_to(at) - self.lines_to(start)))
+
+    # How many lines start up to the byte `at`.
+    fn lines_to(&self, at: u32) -> usize:
+        self.lines.partition_point(fn(s): *s <= at)
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.types.wire.writer
+
+    fn lines(source: string) -> CodeLines:
+        CodeLines::of(&Src::new(0, source.to_utf8()))
+
+    it("places a byte by its code line, which a comment above does not move"):
+        let mut first = writer()
+        lines("a := 1\nb := 2\n").write(12, &mut first)
+        let mut second = writer()
+        lines("# c\n\na := 1\n# d\nb := 2\n").write(21, &mut second)
+        assert(first.bytes == second.bytes)
+        assert_equal(first.bytes, [1, 0, 0, 0, 5, 0, 0, 0])
+
+    it("keeps a byte before the first code line as it is"):
+        let mut w = writer()
+        lines("# c\na := 1\n").write(2, &mut w)
+        assert_equal(w.bytes, [255, 255, 255, 255, 2, 0, 0, 0])
+
+    it("counts the lines of a string that a place is after"):
+        source := "a := \"\"\"x\ny\n\"\"\".len()\n"
+        at := u32(source.find("len").unwrap())
+        assert_equal(lines(source).site(at), (0, 2))
+        assert_equal(lines(source).site(3), (0, 0))

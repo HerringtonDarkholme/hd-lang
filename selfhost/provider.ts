@@ -16,6 +16,25 @@ export default {
     return new Uint8Array(0);
   },
   words(_tag: number, _column: Uint32Array): void {},
+  // `host.Launcher`'s, which `crates/hd_command/src/launcher.rs` provides.
+  version(): string {
+    return "";
+  },
+  default_jobs(): number {
+    return 1;
+  },
+  async send(): Promise<null> {
+    return null;
+  },
+  async next(): Promise<null> {
+    return null;
+  },
+  async lock_file(): Promise<{ ok: false; error: string }> {
+    return { ok: false, error: "no launcher" };
+  },
+  async existing_lock_file(): Promise<{ ok: false; error: string }> {
+    return { ok: false, error: "no launcher" };
+  },
   // `host.Page`'s.
   async ready(): Promise<void> {},
 };

@@ -28,9 +28,7 @@ pub mod pipe_race;
 pub mod programs;
 pub use hd_node as node;
 pub mod stages;
-pub use hd_stages::testing::{
-    doc_tests, documentation, documentation_of, install_parser, lex, parse, syntax,
-};
+pub use hd_stages::testing::{doc_tests, documentation_of, install_parser, lex, parse, syntax};
 
 /// The skim of `text`, as the driver makes it.
 #[must_use]
@@ -45,6 +43,8 @@ pub fn install_packages() {
         start: hd_stages::testing::packages,
         key: Hash128(0),
         toolchain: env!("CARGO_PKG_VERSION"),
+        target: "x86_64-unknown-linux-gnu",
+        download: None,
         kept: None,
     });
 }

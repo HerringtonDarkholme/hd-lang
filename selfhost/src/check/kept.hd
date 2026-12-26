@@ -1,0 +1,691 @@
+## What a job for bodies gives of one checked module ([`write_module`]): its
+## `check` entry, as the driver's store keeps it, and what the driver does with
+## it. The driver puts the entry in the store and reads it back as it reads a
+## stored one, so a module checked now and one found there are the same.
+##
+## Precedent: rustc's incremental compilation writes a query's result once, in
+## the form that a later session loads, and hashes it for the queries that read
+## it.
+##
+## The sections of the entry (`crates/hd_tir/DESIGN.md` §4.13.1), where a byte
+## of the file is as [`CodeLines.write`] writes it and a string has its length
+## before it:
+##
+## 0. the diagnostics ([`Rows`]);
+## 1. the hash of all that a program reads of the module, whether it has an
+##    initialization, and the hash of its items;
+## 2. its items, in the bytes of `encode_items`: those of its test cases and the
+##    methods that its derivations add are among them, and a callable that
+##    writes no result or row has the one that its body gives;
+## 3. its bodies: a count, and for each its key ([`Whole.key`]) and its bytes
+##    (`pkg.tir.wire`). None for a module with an error;
+## 4. its test cases, when the job asks for them: a count, and for each its
+##    name, the name of its registration function, the name of its own, its
+##    `ignore`, its `expect_panic` and why it can't run, each text or none, and
+##    where its call starts;
+## 5. its flow: how many statements and how many crossing closures it has; the
+##    tables (`pkg.types.wire`), and a count and the bindings that only their
+##    statement stores; a blob of what the ownership passes ask of its bodies
+##    (`check.passed`); where each statement and each closure is; and a blob for
+##    the jobs that judge several modules (`check.joined`);
+## 6. a count and where it names `dbg`, each with whether it calls it there;
+## 7. how its bodies' frames are named and where they stand (`check.frames`);
+## 8. a count and the places of its part of its unit's checks (`check.joint`),
+##    and a blob, that part;
+## 9. the C tables of its host traits: none, or a count, each one's library, and
+##    a blob of the tables (`pkg.host_abi.c.encode`);
+## 10. only for one with [`ModIn.lasting`], the tables, a count, and its
+##     top-level bindings, each its definition, its type, and whether it is
+##     bound with `:=` and with `let mut` in the two low bits. None for a module
+##     with an error, which joins no session.
+##
+## Cost: one write of each body and of each item, and one copy of each into the
+## entry.
+use pkg.check.body.{Checked, Module}
+use pkg.check.cases.Cases
+use pkg.check.code_lines.CodeLines
+use pkg.check.frames.{Framed, write_frames}
+use pkg.check.header.{Apart, Declared}
+use pkg.check.instance.Derived
+use pkg.check.joined.{MUTABLE, SHORT, WRITTEN}
+use pkg.check.joint.{Joint, joint_bytes}
+use pkg.check.part.{
+    DEFAULT_PART,
+    DERIVED,
+    ERROR_CAUSE,
+    ERROR_FROM,
+    ERROR_MESSAGE,
+    FACTS,
+    FUNCTION,
+    INITIALIZATION,
+    TEST_CASE,
+}
+use pkg.check.passed.passed_of
+use pkg.check.report.in_order
+use pkg.check.summary.{Summary, summary_of}
+use pkg.hash.xxh3.Hash128
+use pkg.host_abi.c.encode
+use pkg.resolve.decorators.cfg_profile
+use pkg.resolve.diag.{Diag, Severity}
+use pkg.resolve.iface.{finish, tagged}
+use pkg.resolve.item.{FnSig, Item, ItemData, encode_items}
+use pkg.resolve.module.{Parts, test_errors}
+use pkg.resolve.names.{MEMBER, Names}
+use pkg.resolve.src.{Span, Src}
+use pkg.resolve.unit.UnitOut
+use pkg.resolve.world.ModIn
+use pkg.syntax.kind.FN_DECL
+use pkg.tir.body.{Body, KIND_DERIVE_INSTANCE, KIND_FACT, word}
+use pkg.tir.body_ids.poisoned
+use pkg.tir.verify.verify_checked
+use pkg.tir.wire.{tir_hash, write_body}
+use pkg.types.intern.{HIDDEN, NONE}
+use pkg.types.pool.POISON
+use pkg.types.wire.{Writer, table_writer, writer}
+use std.mem.replace
+
+## What the check of a module gave besides its bodies.
+pub struct Found:
+    pub declared: Declared
+    pub derived: Derived
+    pub joint: Joint
+
+# The diagnostics of a module as they are written: a count, then for each its
+# code, whether it is a warning, where it is, its message, and its fix-its, each
+# a title, whether it is a suggestion, and its edits. After them, whether it is
+# at a declaration of another module, which then follows ([`Rows.item`]), and
+# the other places that it is about, each of the module itself or of a
+# declaration, with what it is there.
+struct Rows:
+    names: *mut Names
+    lines: *CodeLines
+    w: Writer
+    count: usize = 0
+    errors: bool = false
+
+impl Rows:
+    fn head(&mut self, code: string, severity: &Severity, at: Span, message: string) -> void:
+        self.count += 1
+        warning := severity == &Severity.Warning
+        self.errors = self.errors || !warning
+        self.w.str(code)
+        self.w.u8(if warning: 1 else: 0)
+        self.lines.write_span(at, &mut self.w)
+        self.w.str(message)
+
+    fn row(&mut self, d: &Diag) -> void:
+        self.head(d.code, &d.severity, d.span, d.message)
+        self.w.len(d.fixes.len())
+        for f in &d.fixes:
+            self.w.str(f.message)
+            self.w.u8(if f.exact: 0 else: 1)
+            self.w.len(f.edits.len())
+            for e in &f.edits:
+                self.lines.write(e.lo, &mut self.w)
+                self.lines.write(e.hi, &mut self.w)
+                self.w.str(e.text)
+        self.w.u8(0)
+        self.w.len(d.labels.len())
+        for l in &d.labels:
+            self.place(.Some(l.span), NONE, 0)
+            self.w.str(l.message)
+
+    fn rows(&mut self, found: &List[Diag]) -> void:
+        for d in found:
+            self.row(d)
+
+    # An error that is at a declaration of another module, or beside another
+    # implementation.
+    fn apart(&mut self, e: &Apart) -> void:
+        f := &e.fault
+        at := e.at.unwrap_or(Span { file: 0, lo: 0, hi: 0 })
+        self.head(f.code, &Severity.Error, at, f.message)
+        self.w.len(0)
+        self.w.u8(if e.at.is_some(): 0 else: 1)
+        if e.at.is_none():
+            self.item(f.item, f.slot)
+        if f.beside == NONE:
+            self.w.len(0)
+        else:
+            self.w.len(1)
+            self.place(e.beside, f.beside, 0)
+            self.w.str("conflicting implementation")
+
+    # The place `at` of the module, or the slot of the declaration `def`.
+    fn place(&mut self, at: Span?, def: u32, slot: u32) -> void:
+        self.w.u8(if at.is_some(): 0 else: 1)
+        match at:
+            .Some(span) => self.lines.write_span(span, &mut self.w)
+            .None => self.item(def, slot)
+
+    # The slot of a declaration (`pkg.resolve.anchor`), whose place its own
+    # module decides: the slot, a blob of tables, and its row there.
+    fn item(&mut self, def: u32, slot: u32) -> void:
+        paths := &self.names.paths
+        let mut tables = table_writer()
+        row := tables.def(paths, def)
+        let mut head = writer()
+        tables.write(paths, &mut head)
+        self.w.u32(slot)
+        self.w.take_blob(head.bytes)
+        self.w.u32(row)
+
+# A question that the checker leaves open, which is a bug of it: where, what it
+# is of, and which one.
+struct Open:
+    at: Span
+    of: string
+    why: string
+
+# A body of the entry.
+struct Whole:
+    # The hash of its definition's path, which a program's bodies are found by.
+    # One of a configured pair has that and its profile's name hashed.
+    key: Hash128
+    # Empty for a body with an error.
+    bytes: List[u8]
+    framed: Framed
+
+# The profiles as the store's keys name them, and their flags in the names of
+# frames: bit 0 is another's.
+fn profile_name(line: string) -> string:
+    if line == ".Debug": "checked" else: "release"
+
+fn profile_flag(line: string) -> u8:
+    if line == ".Debug": 2 else: 4
+
+# The module as it is written.
+struct Entry:
+    names: *mut Names
+    src: *Src
+    lines: *CodeLines
+    # Whether the job gives the bodies, which it doesn't of a module with an
+    # error unless it is asked to.
+    writes: bool
+    verify: bool
+    bodies: List[Whole] = []
+    open: List[Open] = []
+    # Which invariant of the checker a body breaks.
+    broken: string? = .None
+    # The first body that stands for an error.
+    poison: string? = .None
+
+impl Entry:
+    # Adds the finished body `b` of `def`, which `profile` configures.
+    fn add(&mut self, def: u32, b: &Body, profile: string?, derived: bool) -> void:
+        if self.verify && self.broken.is_none() && !derived:
+            self.broken = broken(b).map(fn(why): "`${self.names.path(def)}`: $why")
+        if self.poison.is_none() && stands_for_error(b):
+            self.poison = .Some(self.names.path(def))
+        if !self.writes:
+            return
+        match write_body(b, &self.names.pool, &self.names.paths):
+            .Some(bytes) =>
+                self.push(
+                    def,
+                    bytes,
+                    profile,
+                    if b.kind == KIND_DERIVE_INSTANCE: .None else: .Some(b.syn.clone())
+                )
+            .None =>
+                at := self.src.span(0)
+                self.open.push(Open { at, of: self.names.path(def), why: "type with no wire form" })
+
+    # Adds what stands for a body with an error.
+    fn refused(&mut self, def: u32, profile: string?) -> void:
+        if self.poison.is_none():
+            self.poison = .Some(self.names.path(def))
+        if self.writes:
+            self.push(def, [], profile, .Some([]))
+
+    fn push(&mut self, def: u32, bytes: List[u8], profile: string?, nodes: List[u32]?) -> void:
+        let key = self.names.paths.hash(def)
+        let flag: u8 = 0
+        for line in profile:
+            let mut h = tagged("cfg-body-v1")
+            h.hash(key)
+            h.str(profile_name(line))
+            key = finish(&h)
+            flag = profile_flag(line)
+        self.bodies.push(Whole { key, bytes, framed: Framed { def, profile: flag, nodes } })
+
+## Writes what the check gave of the module `m`, the `k`th of the build
+## `built`, whose bodies are `checked`:
+##
+## - a count and the sections of its entry, each a blob;
+## - whether it has an error;
+## - a count and the questions that the checker leaves open, each where it is,
+##   what it is of and which it is. One in a module without an error is a bug;
+## - which invariant a body breaks, a bug too, or an empty string;
+## - the path of a body that stands for an error, in a module that has none, or
+##   an empty string: another module has it, or it is a bug;
+## - how many bodies the check finished;
+## - with [`ModIn.whole`] for a module with an error, a 1 and the sections 3 and
+##   7 as they are with its bodies, one that has an error empty; else a 0.
+pub fn write_module(
+    asked: &ModIn,
+    built: &UnitOut,
+    k: usize,
+    parts: &Parts,
+    m: *Module,
+    checked: &mut List[Checked],
+    found: &Found,
+    out: &mut Writer,
+) -> void:
+    let mut names = m.u.names
+    src := asked.src
+    lines := box(CodeLines::of(src))
+    let mut rows = Rows { names, lines, w: writer() }
+    rows.rows(&test_errors(asked, built, k))
+    rows.rows(&found.declared.rows)
+    for c in &*checked:
+        rows.rows(&c.refusal.rows)
+    cases := &*m.cases
+    if !asked.binds.is_empty():
+        let mut apart = [for d in &cases.errors.rows => d.clone()]
+        in_order(&mut apart)
+        rows.rows(&apart)
+    for e in &found.declared.elsewhere:
+        rows.apart(e)
+    errors := rows.errors
+    writes := !errors || asked.whole
+    # They read the bodies before their kinds change.
+    summary := summary_of(m, &*checked)
+    passed := passed_of(m, &*checked, &found.derived.bodies)
+    let mut e = Entry { names, src, lines, writes, verify: asked.verify }
+    let done: usize = found.derived.bodies.len()
+    for c in &*checked:
+        if c.body.is_ok():
+            done += if rank(c).is_some(): 1 else: 0
+        else if c.refusal.is_none():
+            let .Err(why) = &c.body else:
+                continue
+            # A derivation's node may be one of an earlier input of a session.
+            node := if c.part == DERIVED || word(c.node) == NONE: 0usize else: c.node
+            e.open.push(Open { at: src.span(node), of: names.path(c.def), why })
+    for why in &found.declared.left:
+        e.open.push(Open { at: src.span(0), of: asked.path, why: *why })
+        break
+    for why in found.derived.left:
+        e.open.push(Open { at: src.span(0), of: asked.path, why })
+    if !refusals_shown(&*checked):
+        e.broken = .Some("`${asked.path}`: a body is refused and no error says why")
+    add_bodies(&mut e, checked)
+    for b in &found.derived.bodies:
+        e.add(b.item, b, .None, true)
+    items := items_of(
+        names,
+        &built.modules[k],
+        if asked.binds.is_empty(): [] else: cases.items.clone(),
+        &found.derived.items,
+        &summary,
+    )
+    if asked.path == "std" || asked.path.starts_with("std."):
+        # A program finds a declaration of std by its module's path.
+        defs := [[for it in &items => it.def]..., [for b in &e.bodies => b.framed.def]...]
+        for def in defs:
+            if names.module_node(def) != m.node:
+                e.broken = .Some(
+                    "`${asked.path}` holds `${names.path(def)}`, which no lookup finds",
+                )
+    let mut sections = entry_sections(asked, cases, &summary, passed, &items, &mut e, errors, found)
+    sections[0] = rows_bytes(rows)
+    out.len(sections.len())
+    for bytes in sections:
+        out.take_blob(bytes)
+    out.u8(if errors: 1 else: 0)
+    out.len(e.open.len())
+    for o in &e.open:
+        out.u32(o.at.lo)
+        out.u32(o.at.hi)
+        out.str(o.of)
+        out.str(o.why)
+    out.str(e.broken.unwrap_or(""))
+    unexplained := !errors && !parts.use_errors(src.file)
+    out.str(if unexplained: e.poison.unwrap_or("") else: "")
+    out.u32(u32(done))
+    out.u8(if errors && writes: 1 else: 0)
+    if errors && writes:
+        out.take_blob(body_section(&mut e.bodies))
+        out.take_blob(frame_section(&e, &items))
+
+fn rows_bytes(rows: Rows) -> List[u8]:
+    let mut w = writer()
+    w.len(rows.count)
+    w.append(rows.w.bytes)
+    w.bytes
+
+# The sections of the entry of a module after its diagnostics, whose place is
+# empty.
+fn entry_sections(
+    asked: &ModIn,
+    cases: &Cases,
+    summary: &Summary,
+    passed: List[u8],
+    items: &List[*Item],
+    e: &mut Entry,
+    errors: bool,
+    found: &Found,
+) -> List[List[u8]]:
+    let mut names = e.names
+    kept := !errors
+    let mut content = tagged("tir-content")
+    let mut starts = false
+    if kept:
+        init := names.child(names.item(asked.path, "init"), HIDDEN, "init")
+        for b in &e.bodies:
+            content.hash(b.key)
+            content.hash(tir_hash(&b.bytes))
+            starts = starts || b.framed.def == init
+    frames := if kept: frame_section(e, items) else: no_rows(2)
+    bodies := if kept: body_section(&mut e.bodies) else: no_rows(1)
+    flow := flow_section(names, e.lines, summary, passed, asked.lasting)
+    # The order of a module cycle's statements reads the flow, and the program
+    # runs that order.
+    content.hash(hashed("init-summary", &flow))
+    # A link reads the declarations too: a trait's methods are a handle's
+    # imports, a struct's fields its codec, and the test cases what it runs.
+    kinds := encode_items(names, items, &[], &[])
+    items_hash := hashed("items", &kinds)
+    content.hash(items_hash)
+    tested := if asked.binds.is_empty(): no_rows(1) else: case_section(cases, .Some(e.lines))
+    content.hash(
+        hashed(
+            "test-regs",
+            &(if asked.binds.is_empty(): no_rows(1) else: case_section(cases, .None))
+        )
+    )
+    tables := c_tables(found)
+    content.raw(&tables)
+    let mut meta = writer()
+    meta.hash(finish(&content))
+    meta.u8(if starts: 1 else: 0)
+    meta.hash(items_hash)
+    let mut dbg_rows = writer()
+    dbg_rows.len(summary.dbg.len())
+    for (at, called) in &summary.dbg:
+        e.lines.write_span(at, &mut dbg_rows)
+        dbg_rows.u8(if called: 1 else: 0)
+    let mut joint = writer()
+    places := found.joint.places()
+    joint.len(places.len())
+    for at in places:
+        e.lines.write_span(at, &mut joint)
+    joint.take_blob(joint_bytes(names, &found.joint))
+    let mut out = [
+        [],
+        meta.bytes,
+        kinds,
+        bodies,
+        tested,
+        flow,
+        dbg_rows.bytes,
+        frames,
+        joint.bytes,
+        tables,
+    ]
+    if asked.lasting:
+        out.push(binding_section(names, summary, kept))
+    out
+
+fn hashed(tag: string, bytes: &List[u8]) -> Hash128:
+    let mut h = tagged(tag)
+    h.raw(bytes)
+    finish(&h)
+
+# `n` counts of nothing.
+fn no_rows(n: usize) -> List[u8]:
+    List::filled(4 * n, u8(0))
+
+fn body_section(bodies: &mut List[Whole]) -> List[u8]:
+    let mut w = writer()
+    w.len(bodies.len())
+    for b in bodies:
+        w.hash(b.key)
+        w.take_blob(replace(&mut b.bytes, []))
+    w.bytes
+
+fn frame_section(e: &Entry, items: &List[*Item]) -> List[u8]:
+    let mut w = writer()
+    framed := [for b in &e.bodies => Framed {
+        def: b.framed.def,
+        profile: b.framed.profile,
+        nodes: b.framed.nodes.clone(),
+    }]
+    write_frames(e.names, items, e.src, e.lines, &framed, &mut w)
+    w.bytes
+
+fn flow_section(
+    names: *mut Names,
+    lines: *CodeLines,
+    summary: &Summary,
+    passed: List[u8],
+    lasting: bool,
+) -> List[u8]:
+    let mut tables = table_writer()
+    let mut rows = writer()
+    # A later input may assign one that lasts.
+    constant := [for b in &summary.bindings if b.flags & MUTABLE == 0 && (
+        b.flags & SHORT != 0
+        || (!lasting && b.flags & WRITTEN == 0)
+    ) => b.def]
+    rows.len(constant.len())
+    for def in constant:
+        rows.u32(tables.def(&names.paths, def))
+    rows.take_blob(passed)
+    let mut w = writer()
+    w.len(summary.stmts.len())
+    w.len(summary.roots.len())
+    tables.write(&names.paths, &mut w)
+    w.append(rows.bytes)
+    for places in [&summary.stmts, &summary.roots]:
+        for at in places:
+            lines.write_span(*at, &mut w)
+    w.blob(&summary.flow)
+    w.bytes
+
+# The test cases, without the places of their calls when `lines` is `.None`.
+fn case_section(cases: &Cases, lines: (*CodeLines)?) -> List[u8]:
+    let mut w = writer()
+    w.len(cases.found.len())
+    for case in &cases.found:
+        w.str(case.name)
+        w.str(case.kind.name())
+        for option in [Option.Some(case.item), case.ignore, case.expect_panic, .None]:
+            w.u8(if option.is_some(): 1 else: 0)
+            for text in option:
+                w.str(text)
+        for at in lines:
+            at.write(case.at, &mut w)
+    w.bytes
+
+fn c_tables(found: &Found) -> List[u8]:
+    tables := &found.declared.c_tables
+    let mut w = writer()
+    if !tables.is_empty():
+        w.len(tables.len())
+        for (library, _) in tables:
+            w.str(library)
+        w.blob(&encode(&[for (_, t) in tables => t.clone()]))
+    w.bytes
+
+fn binding_section(names: *mut Names, summary: &Summary, kept: bool) -> List[u8]:
+    let mut tables = table_writer()
+    let mut rows = writer()
+    rows.len(if kept: summary.bindings.len() else: 0)
+    for b in &summary.bindings:
+        if !kept:
+            break
+        rows.u32(tables.def(&names.paths, b.def))
+        let ty = tables.ty(&names.pool, &names.paths, b.ty)
+        if ty.is_none():
+            ty = tables.ty(&names.pool, &names.paths, POISON)
+        rows.u32(ty.unwrap_or(NONE))
+        rows.u8(b.flags & (SHORT | MUTABLE))
+    let mut w = writer()
+    tables.write(&names.paths, &mut w)
+    w.append(rows.bytes)
+    w.bytes
+
+fn stands_for_error(b: &Body) -> bool:
+    for i in 0..b.len():
+        if poisoned(b, i):
+            return true
+    false
+
+# In which order the entry has a body: the initialization, the declared
+# functions, the methods that `@error` writes, those of forwarding, the test
+# cases, the defaults, the facts of functions and those that derivations see.
+# `.None` for a check that only its errors are asked of.
+fn rank(c: &Checked) -> usize?:
+    if c.part == INITIALIZATION:
+        return .Some(0)
+    if c.part == FUNCTION:
+        return .Some(if word(c.node) == NONE: 3 else: 1)
+    for (part, at) in [
+        (ERROR_MESSAGE, 2usize),
+        (ERROR_CAUSE, 2),
+        (ERROR_FROM, 2),
+        (TEST_CASE, 4),
+        (DEFAULT_PART, 5),
+        (FACTS, 6),
+        (DERIVED, 7),
+    ]:
+        if part == c.part:
+            return .Some(at)
+    .None
+
+# Adds the module's bodies to its entry. Cost: besides their writes, for each
+# default of a module with a configured function a walk to the function around
+# it.
+fn add_bodies(e: &mut Entry, checked: &mut List[Checked]) -> void:
+    let mut order: List[(usize, usize)] = []
+    let mut profiles: Map[usize, string] = {}
+    for (i, c) in checked.iter().enumerate():
+        let .Some(at) = rank(c) else:
+            continue
+        # The declaration that these facts are of has their error.
+        if c.part == DERIVED && !c.refusal.is_none():
+            continue
+        order.push((at, i))
+        if at == 1:
+            for line in cfg_profile(e.src, c.node):
+                profiles[c.node] = line
+    order.sort()
+    for (_, i) in order:
+        c := &mut checked[i]
+        let of = c.node
+        if c.part == DEFAULT_PART && !profiles.is_empty():
+            # One of a parameter is its function's.
+            for n in e.src.above(c.node):
+                if e.src.kind(n) == FN_DECL:
+                    of = n
+        configures := c.part == FUNCTION || c.part == FACTS || c.part == DEFAULT_PART
+        profile := if configures: profiles.get(&of).copied() else: .None
+        def := c.def
+        fact := c.part == FACTS || c.part == DERIVED
+        match &mut c.body:
+            .Ok(b) =>
+                if fact:
+                    # Checked as a default's.
+                    b.kind = KIND_FACT
+                e.add(def, b, profile, false)
+            .Err(_) => e.refused(def, profile)
+
+# Whether each body refused without an error of its own names one that has it,
+# or itself for a declaration's. A program whose bodies are refused and that has
+# no error is a bug of the checker.
+fn refusals_shown(checked: &List[Checked]) -> bool:
+    let mut erring: Map[u32, bool] = {}
+    for c in &*checked:
+        if !c.refusal.rows.is_empty() || c.refusal.cause == .Some(c.def):
+            erring[c.def] = true
+    checked.all(
+        fn(c):
+            (
+                c.refusal.is_none()
+                || !c.refusal.rows.is_empty()
+                || erring.contains_key(&c.refusal.cause.unwrap_or(NONE))
+            )
+    )
+
+# Which invariant the body `b` breaks, a bug of the checker.
+fn broken(b: &Body) -> string?:
+    errs := verify_checked(b)
+    e := errs.get(0)?
+    at := if e.inst == NONE: "" else: " at %${e.inst}"
+    .Some("it breaks invariant ${e.invariant}$at: ${e.what} (${errs.len()} findings)")
+
+# The items of a module: the written ones, the functions of its test cases, and
+# the methods that its derivations add. A derived implementation has its derive
+# instances among its methods; those of its `Structure` stay apart, where a call
+# of `Structure` finds them. A callable that writes no result or no row has the
+# one that its body gives, which its callers' keys hold.
+#
+# Cost: one step for each item, and a copy of each that changes.
+fn items_of(
+    names: *mut Names,
+    written: &List[*Item],
+    cases: List[Item],
+    derived: &List[Item],
+    summary: &Summary,
+) -> List[*Item]:
+    let mut out = written.clone()
+    for it in cases:
+        out.push(box(it))
+    let mut names = names
+    let mut made: Map[u32, List[(u32, u32)]] = {}
+    for d in derived:
+        let .Method(owner, _, _, _) = &d.data else:
+            continue
+        if d.def == names.child(owner, MEMBER, names.text(d.name)):
+            made.get_or_insert(owner, []).push((d.name, d.def))
+    if !made.is_empty():
+        for it in &mut out:
+            let .Some(more) = made.remove(&it.def) else:
+                continue
+            let mut whole = copied(*it)
+            match &mut whole.data:
+                .Impl(data) =>
+                    for (name, def) in more:
+                        if !data.methods.any(fn(x): x._0 == name):
+                            data.methods.push((name, def))
+                _ => pass
+            *it = box(whole)
+    for d in derived:
+        out.push(box(d.clone()))
+    if summary.inferred.is_empty():
+        return out
+    let mut given: Map[u32, (u32?, u32?)] = {}
+    for (def, ret, row) in &summary.inferred:
+        given[def] = (ret, row)
+    for it in &mut out:
+        let .Some((ret, row)) = given.get(&it.def).copied() else:
+            continue
+        let .Some(had) = it.sig() else:
+            continue
+        sig := box(
+            FnSig { ...(*had).clone(), ret: ret.unwrap_or(had.ret), row: row.unwrap_or(had.row) },
+        )
+        let mut whole = copied(*it)
+        whole.data = match whole.data.clone():
+            .Fn(_, attrs) => .Fn(sig, attrs)
+            .Method(owner, _, has_body, call) => .Method(owner, sig, has_body, call)
+            other => other
+        *it = box(whole)
+    out
+
+fn copied(it: &Item) -> Item:
+    it.clone()
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.checked_alone
+
+    it("says which invariant a body breaks"):
+        let (bodies, _) = checked_alone("fn one() -> i32: 1\n")
+        let .Ok(mut b) = bodies[0].body.clone() else:
+            panic("it does not check")
+        assert_equal(broken(&b), .None)
+        b.label_inst.push(NONE)
+        assert_equal(broken(&b), .Some("it breaks invariant 5: label 0 never written (1 findings)"))

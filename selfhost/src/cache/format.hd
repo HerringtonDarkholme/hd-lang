@@ -1,0 +1,911 @@
+## The bytes of the compile cache's files, `pack-v3`: every number is
+## little-endian, and a checksum covers each part that is read on its own.
+## Another `hd`, older or newer, reads and writes the same directory, so
+## this format changes only with the directory's name.
+##
+## The index has 16 shards, by the top four bits of a key. A shard is a log
+## of changes, segments that a full log spilled into, and pages: a linear
+## hash table (Litwin 1980) with a file for each bucket. A pack holds
+## entries one after the other and a footer that lists them.
+##
+## A reader looks one row up in the bytes, by binary search, and builds no
+## map; only a writer, which changes the rows, does.
+use pkg.cache.key.{Key, key_order, kind_of}
+use pkg.hash.xxh3.Hash128
+use pkg.mono.stable.{hash_order, stable}
+use pkg.types.bytes_out.byte_slice
+use pkg.types.wire.{Writer, writer}
+use std.cmp.{max, min}
+use std.num.Integer
+
+pub let HEADER: usize = 32
+# The bytes of a row: a kind, a key, a pack, an offset, a length, a time.
+let ROW: usize = 58
+# The rows that a page file has room for, and grows by.
+pub let SLOTS: usize = 70
+## The mean rows of a bucket: past it, a bucket splits.
+pub let LOAD: u64 = 35
+pub let MAX_LEVEL: u32 = 24
+pub let HEAD_LEN: usize = 64
+pub let TABLE_ROW: usize = 24
+pub let FOOT_ROW: usize = 34
+## The longest index file that is read.
+pub let MAX_INDEX: usize = 67_108_864
+## The longest entry that a pack keeps.
+pub let MAX_ENTRY: u64 = 67_108_864
+pub let LOG_HEADER: usize = 112
+let LOG_FRAME: usize = 20
+let OP: usize = 59
+let SEG_ENTRY: usize = 16
+
+# The first eight bytes of each file, as a number.
+let PAGE_MAGIC: u64 = 0x3230454741504448 # HDPAGE02
+let RECORD_MAGIC: u64 = 0x3143524e55524448 # HDRUNRC1
+let HEAD_MAGIC: u64 = 0x3130444145484448 # HDHEAD01
+let TABLE_MAGIC: u64 = 0x313042544b504448 # HDPKTB01
+let FOOT_MAGIC: u64 = 0x3130544f4f464448 # HDFOOT01
+let LOG_MAGIC: u64 = 0x313030474f4c4448 # HDLOG001
+let SEG_MAGIC: u64 = 0x3130304745534448 # HDSEG001
+let GC_MAGIC: u64 = 0x314e555243474448 # HDGCRUN1
+
+# 44 bits of milliseconds: about 550 years.
+let BORN: u64 = 0xFFFFFFFFFFF
+
+let ZERO: Hash128 = Hash128 { lo: 0, hi: 0 }
+
+## Where an entry lies, and when it was last used, in Unix seconds.
+@derive(Eq, Debug)
+pub struct Location:
+    pub pack: Hash128
+    pub offset: u64
+    pub len: u64
+    pub used: u64
+
+pub type Entries = Map[Key, Location]
+
+## The last change of a key that a log or a segment holds.
+@derive(Eq, Debug)
+pub enum Change:
+    Set(at: Location)
+    Removed
+
+pub type Changes = Map[Key, Change]
+
+pub fn u16_at(b: &List[u8], at: usize) -> u16:
+    u16(b[at]) | u16(b[at + 1]) << 8
+
+pub fn u32_at(b: &List[u8], at: usize) -> u32:
+    u32(b[at]) | u32(b[at + 1]) << 8 | u32(b[at + 2]) << 16 | u32(b[at + 3]) << 24
+
+pub fn u64_at(b: &List[u8], at: usize) -> u64:
+    u64(u32_at(b, at)) | u64(u32_at(b, at + 4)) << 32
+
+pub fn hash_at(b: &List[u8], at: usize) -> Hash128:
+    Hash128 { lo: u64_at(b, at), hi: u64_at(b, at + 8) }
+
+fn checksum(bytes: &List[u8], start: usize, end: usize) -> Hash128:
+    let mut h = stable("cache-storage-index-v1")
+    h.bytes(bytes, start, end)
+    h.finish()
+
+fn put_row(out: &mut Writer, key: &Key, at: &Location) -> void:
+    out.u16(key.kind.number())
+    out.hash(key.hash)
+    put_location(out, at)
+
+fn put_location(out: &mut Writer, at: &Location) -> void:
+    out.hash(at.pack)
+    out.u64(at.offset)
+    out.u64(at.len)
+    out.u64(at.used)
+
+# The key at `at`; `.None` for a kind that no pack holds.
+fn key_at(bytes: &List[u8], at: usize) -> Key?:
+    kind := kind_of(u16_at(bytes, at))?
+    if !kind.packed():
+        return .None
+    .Some(Key { kind, hash: hash_at(bytes, at + 2) })
+
+# The location after the key at `at`; `.None` when no entry can lie there.
+fn location_at(bytes: &List[u8], at: usize) -> Location?:
+    place := fields_at(bytes, at)
+    if place.len > MAX_ENTRY || place.offset.checked_add(place.len).is_none():
+        return .None
+    .Some(place)
+
+fn fields_at(bytes: &List[u8], at: usize) -> Location:
+    Location {
+        pack: hash_at(bytes, at + 18),
+        offset: u64_at(bytes, at + 34),
+        len: u64_at(bytes, at + 42),
+        used: u64_at(bytes, at + 50),
+    }
+
+# How the key at `at` of `bytes` compares with `key`.
+fn order_at(bytes: &List[u8], at: usize, key: &Key) -> Ordering:
+    u16_at(bytes, at).cmp(&key.kind.number()).then(hash_order(&hash_at(bytes, at + 2), &key.hash))
+
+# Where `key` is among `count` sorted keys, the first at `start` and each
+# `stride` bytes after the last.
+fn search(bytes: &List[u8], start: usize, stride: usize, count: usize, key: &Key) -> usize?:
+    let low: usize = 0
+    let high = count
+    while low < high:
+        middle := (low + high) / 2
+        at := start + middle * stride
+        match order_at(bytes, at, key):
+            .Less => low = middle + 1
+            .Greater => high = middle
+            .Equal => return .Some(at)
+    .None
+
+fn by_key[V](entries: &Map[Key, V]) -> List[Key]:
+    let mut keys: List[Key] = entries.keys().copied().collect()
+    keys.sort_by(key_order)
+    keys
+
+## Rows as a page or a run's record holds them, checked against their
+## checksum and still as bytes.
+pub struct Rows:
+    bytes: List[u8]
+    count: usize
+    ## The fold that wrote a page.
+    pub epoch: u32
+
+impl Rows:
+    pub fn len(&self) -> usize:
+        self.count
+
+    ## The length of the file that holds them.
+    pub fn size(&self) -> u64:
+        u64(self.bytes.len())
+
+    ## Where the entry of `key` lies. Cost: O(log(rows)).
+    pub fn find(&self, key: &Key) -> Location?:
+        location_at(&self.bytes, search(&self.bytes, HEADER, ROW, self.count, key)?)
+
+    ## Every row, for a writer; `.None` when a key is unknown or not in
+    ## order, or a range is too long.
+    pub fn entries(&self) -> Entries?:
+        let mut entries: Entries = Map::with_capacity(self.count)
+        let last: Key? = .None
+        for i in 0..self.count:
+            at := HEADER + i * ROW
+            key := key_at(&self.bytes, at)?
+            if last.is_some_and(fn(l): key_order(&l, &key) != .Less):
+                return .None
+            entries[key] = location_at(&self.bytes, at)?
+            last = .Some(key)
+        .Some(entries)
+
+# A header (the magic, the row count, the epoch, the rows' checksum) and the
+# rows in the order of their keys, then zeros up to `len`.
+fn framed(magic: u64, entries: &Entries, len: usize, epoch: u32) -> List[u8]:
+    let mut rows = writer()
+    for key in by_key(entries):
+        put_row(&mut rows, &key, &entries[&key])
+    let mut out = header(magic, entries.len(), epoch, &rows.bytes)
+    out.append(rows.bytes)
+    out.append(List::filled(len - out.bytes.len(), 0))
+    out.bytes
+
+# The 32 bytes before `rows`.
+fn header(magic: u64, count: usize, word: u32, rows: &List[u8]) -> Writer:
+    let mut out = writer()
+    out.u64(magic)
+    out.len(count)
+    out.u32(word)
+    out.hash(checksum(rows, 0, rows.len()))
+    out
+
+fn unframed(magic: u64, bytes: List[u8], len_of: fn(usize) -> usize) -> Rows?:
+    size := bytes.len()
+    if size < HEADER || size > MAX_INDEX || u64_at(&bytes, 0) != magic:
+        return .None
+    count := usize(u32_at(&bytes, 8))
+    # The count is at most the bytes, so the products below fit.
+    if count > size || len_of(count) != size:
+        return .None
+    if checksum(&bytes, HEADER, HEADER + count * ROW) != hash_at(&bytes, 16):
+        return .None
+    epoch := u32_at(&bytes, 12)
+    .Some(Rows { bytes, count, epoch })
+
+## The length of a page file of `count` rows: room for whole [`SLOTS`].
+pub fn page_len(count: usize) -> usize:
+    HEADER + max(1, count.div_ceil(SLOTS)) * SLOTS * ROW
+
+pub fn page_encode(entries: &Entries, epoch: u32) -> List[u8]:
+    framed(PAGE_MAGIC, entries, page_len(entries.len()), epoch)
+
+pub fn page_decode(bytes: List[u8]) -> Rows?:
+    unframed(PAGE_MAGIC, bytes, page_len)
+
+pub fn page_name(bucket: u64) -> string:
+    "${bucket:016x}"
+
+fn record_len(count: usize) -> usize:
+    HEADER + count * ROW
+
+## The record of a run: where each entry it read or wrote lies. `.None` when
+## it would be too long to read.
+pub fn record_encode(entries: &Entries) -> List[u8]?:
+    len := record_len(entries.len())
+    if len > MAX_INDEX: .None else: .Some(framed(RECORD_MAGIC, entries, len, 0))
+
+pub fn record_decode(bytes: List[u8]) -> Rows?:
+    unframed(RECORD_MAGIC, bytes, record_len)
+
+## The head of a shard's pages: the level and the split pointer of the
+## linear hash table, which has `2^level + split` buckets, how many rows it
+## has, and the fold that wrote it.
+@derive(Eq, Debug)
+pub struct Head:
+    pub level: u32 = 0
+    pub split: u64 = 0
+    pub rows: u64 = 0
+    pub epoch: u32 = 0
+
+impl Head:
+    pub fn buckets(self) -> u64:
+        (1u64 << u64(self.level)) + self.split
+
+    ## The bucket of `hash`: its low `level` bits, or one bit more once that
+    ## bucket has split.
+    pub fn bucket(self, hash: Hash128) -> u64:
+        size := 1u64 << u64(self.level)
+        low := hash.lo & (size - 1)
+        if low < self.split: hash.lo & (2 * size - 1) else: low
+
+    ## The table with one more bucket, split from bucket `split`.
+    pub fn next(self) -> Head:
+        if self.split + 1 == 1u64 << u64(self.level):
+            Head { ...self, level: self.level + 1, split: 0 }
+        else:
+            Head { ...self, split: self.split + 1 }
+
+    ## The table with one bucket less.
+    pub fn previous(self) -> Head:
+        if self.split == 0:
+            Head { ...self, level: self.level - 1, split: (1u64 << u64(self.level - 1)) - 1 }
+        else:
+            Head { ...self, split: self.split - 1 }
+
+    pub fn encode(self) -> List[u8]:
+        let mut out = writer()
+        out.u64(HEAD_MAGIC)
+        out.u32(self.level)
+        out.u32(0)
+        out.u64(self.split)
+        out.u64(self.rows)
+        out.u64(u64(self.epoch))
+        out.u64(0)
+        out.hash(checksum(&out.bytes, 0, 48))
+        out.bytes
+
+pub fn head_decode(bytes: &List[u8]) -> Head?:
+    if bytes.len() == HEAD_LEN: head_at(bytes, 0) else: .None
+
+fn head_at(bytes: &List[u8], at: usize) -> Head?:
+    if u64_at(bytes, at) != HEAD_MAGIC || u32_at(bytes, at + 12) != 0:
+        return .None
+    if checksum(bytes, at, at + 48) != hash_at(bytes, at + 48):
+        return .None
+    # The epoch has room for 128 bits, of which a fold counts 32.
+    epoch := hash_at(bytes, at + 32)
+    head := Head {
+        level: u32_at(bytes, at + 8),
+        split: u64_at(bytes, at + 16),
+        rows: u64_at(bytes, at + 24),
+        epoch: if epoch.hi != 0 || epoch.lo > 0xFFFFFFFF: 0 else: u32(epoch.lo)
+    }
+    if head.level > MAX_LEVEL || head.split >= 1u64 << u64(head.level): .None else: .Some(head)
+
+## The packs of a home shard, with their lengths.
+pub type Packs = Map[Hash128, u64]
+
+pub fn table_encode(packs: &Packs) -> List[u8]:
+    let mut ids: List[Hash128] = packs.keys().copied().collect()
+    ids.sort_by(hash_order)
+    let mut rows = writer()
+    for id in ids:
+        rows.hash(id)
+        rows.u64(packs[&id])
+    let mut out = header(TABLE_MAGIC, packs.len(), 0, &rows.bytes)
+    out.append(rows.bytes)
+    out.bytes
+
+pub fn table_decode(bytes: &List[u8]) -> Packs?:
+    size := bytes.len()
+    if size < HEADER || u64_at(bytes, 0) != TABLE_MAGIC || u32_at(bytes, 12) != 0:
+        return .None
+    count := usize(u32_at(bytes, 8))
+    if count > size || HEADER + count * TABLE_ROW != size:
+        return .None
+    if checksum(bytes, HEADER, size) != hash_at(bytes, 16):
+        return .None
+    .Some(
+        {for i in 0..count => hash_at(bytes, HEADER + i * TABLE_ROW): u64_at(
+            bytes,
+            HEADER + i * TABLE_ROW + 16,
+        )},
+    )
+
+## An entry's range in its pack.
+@derive(Eq, Debug)
+pub struct Frame:
+    pub key: Key
+    pub offset: u64
+    pub len: u64
+
+## The end of a pack: a row for each entry, then the count, the checksum and
+## a magic. A reader is given an entry's range and never reads it; a merge
+## reads it instead of the whole index.
+pub fn footer_encode(frames: &List[Frame]) -> List[u8]:
+    let mut out = writer()
+    for frame in frames:
+        out.u16(frame.key.kind.number())
+        out.hash(frame.key.hash)
+        out.u64(frame.offset)
+        out.u64(frame.len)
+    sum := checksum(&out.bytes, 0, out.bytes.len())
+    out.u64(u64(frames.len()))
+    out.hash(sum)
+    out.u64(FOOT_MAGIC)
+    out.bytes
+
+## The length of the footer's rows, from the last [`HEADER`] bytes of a pack
+## of `len` bytes.
+pub fn footer_rows(tail: &List[u8], len: u64) -> usize?:
+    if tail.len() != HEADER || u64_at(tail, 24) != FOOT_MAGIC:
+        return .None
+    rows := u64_at(tail, 0).checked_mul(u64(FOOT_ROW))?
+    if rows > len - u64(HEADER) || rows > MAX_ENTRY: .None else: .Some(usize(rows))
+
+## The entries of a pack whose footer's rows start at `start`.
+pub fn footer_decode(tail: &List[u8], rows: &List[u8], start: u64) -> List[Frame]?:
+    if checksum(rows, 0, rows.len()) != hash_at(tail, 8):
+        return .None
+    let mut frames: List[Frame] = []
+    for i in 0..rows.len() / FOOT_ROW:
+        at := i * FOOT_ROW
+        frame := Frame {
+            key: key_at(rows, at)?,
+            offset: u64_at(rows, at + 18),
+            len: u64_at(rows, at + 26),
+        }
+        if frame.offset.checked_add(frame.len)? > start:
+            return .None
+        frames.push(frame)
+    .Some(frames)
+
+## A file of changes that a shard's log spilled, in `2^level` buckets by the
+## low bits of a key. It never changes.
+@derive(Eq, Debug)
+pub struct Segment:
+    pub id: Hash128
+    pub level: u32
+    pub rows: u64
+    ## The file's length.
+    pub len: u64
+
+impl Segment:
+    pub fn bucket(self, hash: Hash128) -> u64:
+        hash.lo & ((1u64 << u64(self.level)) - 1)
+
+    ## Where the directory's entry of `bucket` is.
+    pub fn entry_at(self, bucket: u64) -> u64:
+        u64(HEADER) + bucket * u64(SEG_ENTRY)
+
+    fn ops_at(self) -> u64:
+        self.entry_at(1u64 << u64(self.level))
+
+    ## The range of the changes of a bucket, from its entry in the
+    ## directory: where they start and how many bytes they are.
+    pub fn range(self, entry: &List[u8]) -> (u64, usize)?:
+        if entry.len() != SEG_ENTRY:
+            return .None
+        start := u32_at(entry, 0)
+        end := u32_at(entry, 4)
+        if start > end || u64(end) > self.rows || self.rows > MAX_ENTRY:
+            return .None
+        .Some((self.ops_at() + u64(start) * u64(OP), usize(end - start) * OP))
+
+pub let SEGMENT_ENTRY: usize = SEG_ENTRY
+
+pub fn segment_name(id: Hash128) -> string:
+    "${id.hex()}.seg"
+
+## The changes of one bucket of a segment, checked and still as bytes.
+pub struct Bucket:
+    ops: List[u8]
+
+# Ties the changes of a bucket to the bucket and to the segment, so that a
+# stray or a torn read is no change at all.
+fn segment_sum(
+    id: Hash128,
+    bucket: u64,
+    start: u32,
+    end: u32,
+    ops: &List[u8],
+    from: usize,
+    to: usize,
+) -> u64:
+    let mut h = stable("cache-storage-segment-v1")
+    h.hash(id)
+    h.u64(bucket)
+    h.u64(u64(start))
+    h.u64(u64(end))
+    h.bytes(ops, from, to)
+    h.finish().lo
+
+## The bucket whose directory entry is `entry` and whose changes are `ops`.
+pub fn bucket_decode(segment: Segment, bucket: u64, entry: &List[u8], ops: List[u8]) -> Bucket?:
+    let (_, size) = segment.range(entry)?
+    if ops.len() != size:
+        return .None
+    sum := segment_sum(segment.id, bucket, u32_at(entry, 0), u32_at(entry, 4), &ops, 0, size)
+    if sum != u64_at(entry, 8): .None else: .Some(Bucket { ops })
+
+impl Bucket:
+    ## The change of `key`. Cost: O(log(changes)).
+    pub fn find(&self, key: &Key) -> Change?:
+        at := search(&self.ops, 1, OP, self.ops.len() / OP, key)?
+        change_at(&self.ops, at - 1).map(fn(found): found._1)
+
+# A change of a key at `at`; `.None` for any other operation.
+fn change_at(ops: &List[u8], at: usize) -> (Key, Change)?:
+    match op_at(ops, at)?:
+        .Set(key, place) => .Some((key, .Set(place)))
+        .Remove(key) => .Some((key, .Removed))
+        _ => .None
+
+## A new segment of `changes`: a header, a directory with an entry for each
+## bucket, then the changes, bucket by bucket, each in the order of its
+## keys. About [`LOAD`] of them are in a bucket, so a reader reads one entry
+## and one page. Cost: O(n log n) for n changes.
+pub fn segment_encode(id: Hash128, changes: &Changes) -> (Segment, List[u8]):
+    keys := by_key(changes)
+    rows := u64(keys.len())
+    level := min(max(1, rows.div_ceil(LOAD)).next_power_of_two().ilog2(), MAX_LEVEL)
+    buckets := 1usize << usize(level)
+    # A counting sort by bucket keeps the keys of each in order.
+    let mut starts: List[u32] = List::filled(buckets + 1, 0)
+    bucket_of := fn(key: &Key): usize(key.hash.lo) & (buckets - 1)
+    for key in &keys:
+        starts[bucket_of(key) + 1] += 1
+    for b in 0..buckets:
+        starts[b + 1] += starts[b]
+    let mut next = starts.clone()
+    let mut order: List[usize] = List::filled(keys.len(), 0)
+    for (i, key) in keys.iter().enumerate():
+        b := bucket_of(key)
+        order[usize(next[b])] = i
+        next[b] += 1
+    let mut ops = writer()
+    for i in &order:
+        key := keys[*i]
+        match changes[&key]:
+            .Set(place) => put_op(&mut ops, &Op.Set(key, place))
+            .Removed => put_op(&mut ops, &Op.Remove(key))
+    let mut out = writer()
+    out.u64(SEG_MAGIC)
+    out.u32(u32(rows))
+    out.u32(level)
+    out.append(List::filled(HEADER - 16, 0))
+    for b in 0..buckets:
+        start := starts[b]
+        end := starts[b + 1]
+        out.u32(start)
+        out.u32(end)
+        out.u64(segment_sum(id, u64(b), start, end, &ops.bytes, usize(start) * OP, usize(end) * OP))
+    out.append(ops.bytes)
+    len := u64(out.bytes.len())
+    (Segment { id, level, rows, len }, out.bytes)
+
+## Every change of `segment`, from its whole file.
+pub fn segment_decode(segment: Segment, bytes: &List[u8]) -> Changes?:
+    if u64(bytes.len()) != segment.len || bytes.len() < HEADER || u64_at(bytes, 0) != SEG_MAGIC:
+        return .None
+    let mut all: Changes = Map::with_capacity(usize(segment.rows))
+    for b in 0..1usize << usize(segment.level):
+        at := usize(segment.entry_at(u64(b)))
+        if at + SEG_ENTRY > bytes.len():
+            return .None
+        entry := byte_slice(bytes, at, at + SEG_ENTRY)
+        let (from, size) = segment.range(&entry)?
+        if from + u64(size) > segment.len:
+            return .None
+        bucket := bucket_decode(
+            segment,
+            u64(b),
+            &entry,
+            byte_slice(bytes, usize(from), usize(from) + size),
+        )?
+        for i in 0..size / OP:
+            let (key, change) = change_at(&bucket.ops, i * OP)?
+            if segment.bucket(key.hash) != u64(b):
+                return .None
+            all[key] = change
+    .Some(all)
+
+## One change that a shard's log records.
+@derive(Eq, Debug)
+pub enum Op:
+    Set(key: Key, at: Location)
+    Remove(key: Key)
+    Track(pack: Hash128, len: u64)
+    Untrack(pack: Hash128)
+    ## A segment that the changes before it were spilled into.
+    Spilled(segment: Segment)
+
+fn put_op(out: &mut Writer, op: &Op) -> void:
+    none := Location { pack: ZERO, offset: 0, len: 0, used: 0 }
+    match op:
+        .Set(key, at) =>
+            out.u8(0)
+            put_row(out, &key, &at)
+        .Remove(key) =>
+            out.u8(1)
+            put_row(out, &key, &none)
+        .Track(pack, len) => put_plain(out, 2, Location { ...none, pack, len })
+        .Untrack(pack) => put_plain(out, 3, Location { ...none, pack })
+        .Spilled(s) =>
+            put_plain(
+                out,
+                4,
+                Location { pack: s.id, offset: u64(s.level), len: s.rows, used: s.len },
+            )
+
+# An operation of no key.
+fn put_plain(out: &mut Writer, tag: u8, at: Location) -> void:
+    out.u8(tag)
+    out.u16(0)
+    out.hash(ZERO)
+    put_location(out, &at)
+
+fn op_at(b: &List[u8], at: usize) -> Op?:
+    at := at + 1
+    match b[at - 1]:
+        0 => .Some(.Set(key_at(b, at)?, location_at(b, at)?))
+        1 => .Some(.Remove(key_at(b, at)?))
+        2 =>
+            place := fields_at(b, at)
+            .Some(.Track(place.pack, place.len))
+        3 => .Some(.Untrack(fields_at(b, at).pack))
+        4 =>
+            place := fields_at(b, at)
+            if place.offset > u64(MAX_LEVEL) || place.len == 0 || place.used > MAX_ENTRY:
+                return .None
+            .Some(
+                .Spilled(
+                    Segment {
+                        id: place.pack,
+                        level: u32(place.offset),
+                        rows: place.len,
+                        len: place.used,
+                    },
+                ),
+            )
+        _ => .None
+
+## The fixed start of a shard's log: the fold that its changes come after,
+## the head that fold wrote, and how many bytes the shard counts for.
+@derive(Eq, Debug)
+pub struct LogHeader:
+    pub epoch: u32
+    pub head: Head?
+    ## `.None` when a crash lost it: a collection counts again.
+    pub total: u64?
+
+impl LogHeader:
+    pub fn encode(self) -> List[u8]:
+        let mut out = writer()
+        out.u64(LOG_MAGIC)
+        out.u32(self.epoch)
+        out.u32(0)
+        match self.head:
+            .Some(head) => out.append(head.encode())
+            .None => out.append(List::filled(HEAD_LEN, 0))
+        out.u64(self.total.unwrap_or(0))
+        out.u64(if self.total.is_some(): 1 else: 0)
+        out.hash(checksum(&out.bytes, 0, 96))
+        out.bytes
+
+fn log_header_decode(b: &List[u8]) -> LogHeader?:
+    if b.len() < LOG_HEADER || u64_at(b, 0) != LOG_MAGIC || checksum(b, 0, 96) != hash_at(b, 96):
+        return .None
+    # A log of no fold has zeros for a head.
+    let head: Head? = if !(0..HEAD_LEN).into_iter().any(fn(i): b[16 + i] != 0):
+        .None
+    else:
+        .Some(head_at(b, 16)?)
+    .Some(
+        LogHeader {
+            epoch: u32_at(b, 8),
+            head,
+            total: if b[88] == 1: .Some(u64_at(b, 80)) else: .None
+        }
+    )
+
+## One batch, as a log appends it: the count, the checksum, the changes.
+pub fn log_frame(ops: &List[Op]) -> List[u8]:
+    let mut body = writer()
+    for op in ops:
+        put_op(&mut body, op)
+    let mut out = writer()
+    out.len(ops.len())
+    out.hash(checksum(&body.bytes, 0, body.bytes.len()))
+    out.append(body.bytes)
+    out.bytes
+
+## A log as it was read.
+pub struct Log:
+    ## `.None` when it is missing or torn.
+    pub header: LogHeader?
+    ## The changes of its whole batches. A torn batch, or one that is not
+    ## known, ends the log.
+    pub ops: List[Op]
+    ## Where they end.
+    pub end: usize
+
+pub fn log_decode(bytes: &List[u8]) -> Log:
+    let mut ops: List[Op] = []
+    let at = min(LOG_HEADER, bytes.len())
+    while at + LOG_FRAME <= bytes.len():
+        count := usize(u32_at(bytes, at))
+        start := at + LOG_FRAME
+        # The count is at most the bytes left, so the product fits.
+        if count == 0 || count > bytes.len() - start || count * OP > bytes.len() - start:
+            break
+        end := start + count * OP
+        if checksum(bytes, start, end) != hash_at(bytes, at + 4):
+            break
+        batch := [for i in 0..count => op_at(bytes, start + i * OP)]
+        if batch.any(fn(op): op.is_none()):
+            break
+        for op in batch:
+            match op:
+                .Some(op) => ops.push(op)
+                .None => pass
+        at = end
+    Log { header: log_header_decode(bytes), ops, end: at }
+
+## The Unix milliseconds that pack `id` was made at.
+pub fn born(id: Hash128) -> u64:
+    (id.hi >> 16) & BORN
+
+## A new pack's ID: its home shard in the top four bits, the time it is made
+## at in the next 44, as a UUIDv7 leads with its time, then 80 bits of
+## `unique`. So a table lists a shard's packs oldest first, and the packs
+## that runs made together are known by their IDs alone.
+pub fn pack_id(home: usize, unix_ms: u64, unique: Hash128) -> Hash128:
+    Hash128 {
+        lo: unique.lo,
+        hi: u64(home) << 60 | max(1, unix_ms & BORN) << 16 | unique.hi & 0xFFFF,
+    }
+
+## The record of a cache's last collection, in the file `gc`: when it
+## started, in Unix seconds, and the cap it held the cache under.
+pub fn gc_encode(started: u64, cap: u64) -> List[u8]:
+    let mut out = writer()
+    out.u64(GC_MAGIC)
+    out.u64(started)
+    out.u64(cap)
+    out.bytes
+
+pub fn gc_decode(bytes: &List[u8]) -> (u64, u64)?:
+    if bytes.len() < 24 || u64_at(bytes, 0) != GC_MAGIC:
+        .None
+    else:
+        .Some((u64_at(bytes, 8), u64_at(bytes, 16)))
+
+tests:
+    use pkg.cache.key.Kind
+    use pkg.hash.xxh3.xxh3_128
+    use std.testing.{Choices, it_each, it_prop_with}
+
+    fn key(k: u64) -> Key:
+        let kinds: List[Kind] = [.Check, .Parse, .Unit, .Iface]
+        hash := Hash128 {
+            lo: k.wrapping_mul(0x9e3779b97f4a7c15),
+            hi: k.wrapping_mul(0x0123456789abcdef),
+        }
+        Key { kind: kinds[usize(k % 4)], hash }
+
+    fn place(k: u64) -> Location:
+        Location { pack: Hash128 { lo: 9, hi: k }, offset: k * 100, len: k, used: 1000 + k }
+
+    fn rows(n: u64) -> Entries:
+        {for k in 0..n => key(k): place(k)}
+
+    fn changes(n: u64) -> Changes:
+        let mut all: Changes = {}
+        for k in 0..n:
+            all[key(k)] = if k % 5 == 0: .Removed else: .Set(place(k))
+        all
+
+    fn sum(bytes: &List[u8]) -> string:
+        "${bytes.len()} ${xxh3_128(bytes).hex()}"
+
+    fn ops(n: u64) -> List[Op]:
+        changed := changes(n)
+        let (segment, _) = segment_encode(Hash128 { lo: 7, hi: n }, &changed)
+        let mut ops: List[Op] = []
+        for key in by_key(&changed):
+            match changed[&key]:
+                .Set(at) => ops.push(.Set(key, at))
+                .Removed => ops.push(.Remove(key))
+        ops.push(.Track(Hash128 { lo: 77, hi: 0 }, 5))
+        ops.push(.Untrack(Hash128 { lo: 78, hi: 0 }))
+        ops.push(.Spilled(segment))
+        ops
+
+    # The length and the hash of what `hd` 0.0.14 writes for the same rows.
+    struct Written:
+        rows: u64
+        page: string
+        record: string
+        table: string
+        footer: string
+        segment: string
+        log: string
+
+    it_each("writes the bytes that hd 0.0.14 writes", [
+        Written {
+            rows: 0,
+            page: "4092 b52aaf4c568c0ef3c8f51f728bb38043",
+            record: "32 fc668dbd983f1575df24f010c67b1ded",
+            table: "32 a69ab50428b9d967ec21a7367428ec76",
+            footer: "32 1730ef0ddc353fdd0560cb65235a3efa",
+            segment: "48 2bdc49e54e84d8ca92ade0c482f714b2",
+            log: "197 43052d7c046ccdf002e5121a33477f3a",
+        },
+        Written {
+            rows: 3,
+            page: "4092 16cc7306c2d7c1ffabb69d34e355dc15",
+            record: "206 e13fe093fa67f8388e3f4f64c8a97c79",
+            table: "104 7059b525f45c821b3465ccdfba58531a",
+            footer: "134 e7b2adc6ff80effbb7c3a844c01de5bf",
+            segment: "225 c215542cbe0cae62fb94b1e6e427f702",
+            log: "374 b134f8f61eb03adbb109212b027de3e0",
+        },
+        Written {
+            rows: 100,
+            page: "8152 2b8262f535cd49adb2d764ac5ba1d0c7",
+            record: "5832 c5c4c49d3095f71d9c54adea3023871d",
+            table: "2432 702dcebc87606f72dd428ef596905f3c",
+            footer: "3432 4a8af2ad990c97761f363a06cf1c1d44",
+            segment: "5996 1e816c9785a70b37673ec2339f75b393",
+            log: "6097 fcc2530406580ea25411d6c33cf1c4ae",
+        },
+    ], body=fn!(want: Written):
+        n := want.rows
+        entries := rows(n)
+        assert_equal(sum(&page_encode(&entries, 5)), want.page)
+        assert_equal(sum(&record_encode(&entries).unwrap()), want.record)
+        let packs: Packs = {for k in 0..n => key(k).hash: k}
+        assert_equal(sum(&table_encode(&packs)), want.table)
+        frames := [for k in 0..n => Frame { key: key(k), offset: k * 100, len: k }]
+        assert_equal(sum(&footer_encode(&frames)), want.footer)
+        let (_, bytes) = segment_encode(Hash128 { lo: 7, hi: n }, &changes(n))
+        assert_equal(sum(&bytes), want.segment)
+        assert_equal(sum(&log_frame(&ops(n))), want.log)
+    )
+
+    fn a_head() -> Head:
+        Head { level: 3, split: 5, rows: 400, epoch: 9 }
+
+    it("writes the head and the log's header that hd 0.0.14 writes"):
+        assert_equal(sum(&a_head().encode()), "64 c2eeb3648baa23c274668a1f8eb81a65")
+        full := LogHeader { epoch: 9, head: .Some(a_head()), total: .Some(1 << 40) }
+        assert_equal(sum(&full.encode()), "112 4d10a7364e6d79ce0a5b382eb169dd9f")
+        none := LogHeader { epoch: 0, head: .None, total: .None }
+        assert_equal(sum(&none.encode()), "112 61f8db8a503e8667676fa0655049e718")
+        assert_equal(log_header_decode(&full.encode()), .Some(full))
+        assert_equal(log_header_decode(&none.encode()), .Some(none))
+        assert_equal(head_decode(&a_head().encode()), .Some(a_head()))
+
+    it("reads back what it writes, by one key and whole"):
+        for n in [0u64, 1, 3, 70, 71, 300]:
+            entries := rows(n)
+            page := page_decode(page_encode(&entries, 5)).unwrap()
+            assert_equal(page.epoch, 5)
+            assert_equal(&page.entries().unwrap(), &entries)
+            record := record_decode(record_encode(&entries).unwrap()).unwrap()
+            changed := changes(n)
+            let (segment, bytes) = segment_encode(Hash128 { lo: 7, hi: n }, &changed)
+            assert_equal(&segment_decode(segment, &bytes).unwrap(), &changed)
+            for k in 0..n + 3:
+                want := entries.get(&key(k)).copied()
+                assert_equal(page.find(&key(k)), want)
+                assert_equal(record.find(&key(k)), want)
+                b := segment.bucket(key(k).hash)
+                at := usize(segment.entry_at(b))
+                entry := byte_slice(&bytes, at, at + SEGMENT_ENTRY)
+                let (from, size) = segment.range(&entry).unwrap()
+                found := bucket_decode(
+                    segment,
+                    b,
+                    &entry,
+                    byte_slice(&bytes, usize(from), usize(from) + size),
+                )
+                assert_equal(found.unwrap().find(&key(k)), changed.get(&key(k)).copied())
+            frames := [for k in 0..n => Frame { key: key(k), offset: k * 100, len: k }]
+            foot := footer_encode(&frames)
+            tail := byte_slice(&foot, foot.len() - HEADER, foot.len())
+            assert_equal(footer_rows(&tail, u64(foot.len()) + 40_000), .Some(foot.len() - HEADER))
+            listed := footer_decode(&tail, &byte_slice(&foot, 0, foot.len() - HEADER), 40_000)
+            assert_equal(&listed.unwrap(), &frames)
+            let packs: Packs = {for k in 0..n => key(k).hash: k}
+            assert_equal(&table_decode(&table_encode(&packs)).unwrap(), &packs)
+
+    it("a file with any damaged part that its checksum covers is no file"):
+        page := page_encode(&rows(3), 5)
+        # Byte 12 is the page's epoch, which any value may take.
+        for at in [0, 8, 16, HEADER, HEADER + ROW - 1]:
+            let mut bad = page.clone()
+            bad[at] ^= 0xFF
+            assert(page_decode(bad).is_none())
+        head := a_head().encode()
+        for at in [0, 8, 12, 16, 24, 32, 48]:
+            let mut bad = head.clone()
+            bad[at] ^= 0xFF
+            assert(head_decode(&bad).is_none())
+        let mut long = rows(3)
+        long[key(1)] = Location { ...place(1), len: MAX_ENTRY + 1 }
+        found := page_decode(page_encode(&long, 0)).unwrap()
+        assert(found.entries().is_none())
+        assert(found.find(&key(1)).is_none())
+        long[key(1)] = Location { ...place(1), offset: 0xFFFFFFFFFFFFFFFF }
+        assert(page_decode(page_encode(&long, 0)).unwrap().entries().is_none())
+        let (segment, bytes) = segment_encode(Hash128 { lo: 7, hi: 0 }, &changes(100))
+        for at in [HEADER, HEADER + 8, bytes.len() - 1]:
+            let mut bad = bytes.clone()
+            bad[at] ^= 0xFF
+            assert(segment_decode(segment, &bad).is_none())
+
+    it("a log ends at a torn batch, and at a bad one"):
+        let mut log = LogHeader { epoch: 1, head: .None, total: .Some(4) }.encode()
+        log.extend(log_frame(&[.Remove(key(1))]))
+        whole := log.len()
+        for tail in [[1u8, 2, 3], log_frame(&[.Remove(key(2))]).take(40)]:
+            let mut torn = log.clone()
+            torn.extend(tail)
+            read := log_decode(&torn)
+            assert_equal(&read.ops, &[Op.Remove(key(1))])
+            assert_equal(read.end, whole)
+        let mut bad = log_frame(&[.Remove(key(2))])
+        bad[30] ^= 0xFF
+        log.extend(bad)
+        log.extend(log_frame(&[.Remove(key(3))]))
+        assert_equal(log_decode(&log).end, whole)
+        assert(log_decode(&[]).header.is_none())
+
+    # A table that grew bucket by bucket holds each key where a table made at
+    # once does.
+    it_prop_with(
+        "a bucket's keys stay or go to its new half",
+        gen=fn(c: &mut Choices): (c.int(1..=300), c.int(0..=1_000_000)),
+        prop=fn!(input: (i64, i64)):
+            let head = Head {}
+            hash := key(u64(input._1)).hash
+            for _ in 0..input._0:
+                next := head.next()
+                assert_equal(next.previous(), head)
+                assert_equal(next.buckets(), head.buckets() + 1)
+                old := head.bucket(hash)
+                new := next.bucket(hash)
+                assert(new == old || old == head.split && new == next.buckets() - 1)
+                head = next
+    )
+
+    it("a pack's ID holds its shard and the time it was made at"):
+        id := pack_id(11, 1_766_000_000_123, Hash128 { lo: 5, hi: 0xFFFFFFFFFFFFFFFF })
+        assert_equal(id.hi >> 60, 11)
+        assert_equal(born(id), 1_766_000_000_123)
+        assert_equal(born(pack_id(0, 0, ZERO)), 1)
+
+    it("the record of a collection reads back"):
+        assert_equal(gc_decode(&gc_encode(7, 9)), .Some((7, 9)))
+        assert_equal(gc_decode(&"HDGCRUN1".to_utf8()), .None)

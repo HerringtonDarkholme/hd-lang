@@ -13,7 +13,6 @@ hd_base = { workspace = true }
 hd_diag = { workspace = true }
 hd_syntax = { workspace = true }
 serde = { version = "1", features = ["derive"] }
-unicode-ident = "1.0"
 
 [lints]
 workspace = true

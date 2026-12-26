@@ -1,0 +1,153 @@
+## Where a command works, and whose a FILE is, for the commands that `hd`
+## still runs in Rust. A command in hd asks [`Manifests`] itself.
+use pkg.deps.disk_problems.{FILE, at}
+use pkg.deps.sources.{has, listed as listed_as}
+use pkg.deps.workspace.{Manifests, Member, Start, default_name}
+use pkg.diag.record.Report
+use pkg.project.manifest.Grant
+use pkg.project.problems.{package_name_problem, valid_grants}
+use std.encoding.Serialize
+use std.fs.{FsRead, canonicalize}
+use std.path.Path
+
+## What a command that starts in a directory works on.
+@derive(Serialize)
+pub struct Targets:
+    ## The package of package mode, and where its selection starts.
+    pub package: string? = .None
+    pub start: Start? = .None
+    ## The workspace at whose root the command starts.
+    pub workspace: string? = .None
+    ## The members it works on ([`Manifests.scope!`]).
+    pub members: List[Member]?
+
+pub fn targets!(start: string, names: &List[string]) -> Result[Targets, string] $ FsRead:
+    let mut manifests = Manifests::new()
+    members := manifests.scope!(start, names)?
+    .Ok(
+        match manifests.mode!(start):
+            .Package(directory) =>
+                Targets {
+                    package: .Some(directory),
+                    start: .Some(manifests.start!(directory)),
+                    members,
+                }
+            .Workspace(found) => Targets { workspace: .Some(found.directory), members }
+            .Outside => Targets { members }
+    )
+
+## A FILE that a command names.
+@derive(Serialize)
+pub struct FileIn:
+    ## The package around it, and its path there as discovery lists it.
+    pub package: string? = .None
+    pub listed: string
+    ## Whether it is a single-file program for `hd check` and `hd test`
+    ## (`cli.file.check-test`, `cli.package.no-root`): no package holds it,
+    ## or its package holds it under none of its roots.
+    pub alone: bool
+    ## What it is as a single-file program, or why a manifest that says so
+    ## cannot be read.
+    pub single: Result[Single, string]
+
+@derive(Serialize)
+pub struct Single:
+    ## The name of its package: that of the manifest beside it, if that is a
+    ## good one.
+    pub name: string
+    pub problems: List[Report] = []
+    ## The grants of the package around it.
+    pub capabilities: List[(string, Grant)] = []
+
+## The file at `path`, whose directory the command line wrote as `written`.
+## Standard input is a file that is not there.
+pub fn file_in!(path: string, written: string) -> FileIn $ FsRead:
+    let mut manifests = Manifests::new()
+    full := canonicalize!(Path(path)).unwrap_or(Path(path))
+    package := manifests.package!("${full.parent().unwrap_or(Path("."))}")
+    let listed = full.file_name().unwrap_or("")
+    let alone = true
+    match package:
+        .Some(directory) =>
+            source := manifests.source_directory!(directory)
+            root := Path(directory)
+            below := "${full.strip_prefix(root).unwrap_or(full)}".replace("\\", "/")
+            listed = listed_as(source, below)
+            # A package with no source directory takes every file under it.
+            alone = has!(root.join(source), .Directory)
+            for name in [source, "tasks", "tests"]:
+                if full.starts_with(root.join(name)):
+                    alone = false
+        .None => ()
+    # The manifest beside the file as it is named, not as its links lead.
+    parent := Path(path).parent().unwrap_or(Path("."))
+    beside := "${canonicalize!(parent).unwrap_or(parent)}"
+    FileIn { package, listed, alone, single: single!(&mut manifests, package, beside, written) }
+
+fn single!(
+    manifests: &mut Manifests,
+    package: string?,
+    beside: string,
+    written: string,
+) -> Result[Single, string] $ FsRead:
+    around := match package:
+        .Some(directory) => manifests.manifest!(directory)?
+        .None => .None
+    capabilities := around.map(fn(m): valid_grants(&m.capabilities)).unwrap_or([])
+    match manifests.manifest!(beside)?.and_then(fn(m): package_name_problem(&*m)):
+        .Some(p) =>
+            file := "${Path(written).join(FILE)}".replace("\\", "/")
+            problem := at(.Some(p.code), p.message, file, .Some(p.line))
+            .Ok(Single { name: default_name(beside), problems: [problem], capabilities })
+        .None => .Ok(Single { name: manifests.package_name!(beside)?, capabilities })
+
+tests:
+    use pkg.deps.testing.FakeMachine
+    use std.testing.it_each
+
+    fn disk!() -> *mut FakeMachine:
+        machine := FakeMachine::new()
+        for (path, text) in [
+            ("/w/hd.toml", "[workspace]\nmembers = [\"app\"]\n"),
+            (
+                "/w/app/hd.toml",
+                "[package]\nname = \"app\"\n[source]\nroot = \"code\"\n[capabilities]\nClock = true\n",
+            ),
+            ("/w/app/code/a.hd", ""),
+            ("/w/app/scripts/b.hd", ""),
+            ("/w/bare/hd.toml", "[package]\nname = \"std\"\n"),
+            ("/w/bare/c.hd", ""),
+            ("/x/d.hd", ""),
+        ]:
+            machine.put!(path, text)
+        machine
+
+    it_each("a file is its package's when it is under one of its roots", [
+        ("/w/app/code/a.hd", "app src/a.hd false code 1 0"),
+        ("/w/app/scripts/b.hd", "app scripts/b.hd true scripts 1 0"),
+        ("/w/bare/c.hd", "bare c.hd false bare 0 1"),
+        ("/x/d.hd", "- d.hd true x 0 0"),
+        ("/x/main.hd", "- main.hd true x 0 0"),
+    ], body=fn!(row: (string, string)):
+        $.with(FsRead=disk!().files):
+            found := file_in!(row._0, ".")
+            let .Ok(single) = found.single else:
+                panic("no answer")
+            package := found.package.and_then(fn(p): p.strip_prefix("/w/")).unwrap_or("-")
+            assert_equal(
+                "$package ${found.listed} ${found.alone} ${single.name} ${single.capabilities.len()} ${single.problems.len()}",
+                row._1,
+            )
+    )
+
+    it("a command works on a package, or on every member at a workspace's root"):
+        $.with(FsRead=disk!().files):
+            at_root := targets!("/w", &[]).ok().unwrap()
+            assert_equal(at_root.workspace, .Some("/w"))
+            assert_equal(at_root.members.unwrap().map(fn(m: &Member): m.directory), ["/w/app"])
+            inside := targets!("/w/app/code", &[]).ok().unwrap()
+            assert_equal(inside.package, .Some("/w/app"))
+            assert_equal(inside.start.unwrap().sum_directory, "/w")
+            assert_equal(inside.members.is_none(), true)
+            assert_equal(targets!("/x", &[]).ok().unwrap().package, .None)
+            assert_equal(targets!("/x", &["app"]).is_err(), true)

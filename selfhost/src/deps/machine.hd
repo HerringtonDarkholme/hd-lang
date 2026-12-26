@@ -1,6 +1,6 @@
 ## What the package commands need of the machine beside reading files:
-## git, the files of the version cache, and a lock that other `hd`
-## processes see. `std.fs.FsRead` reads.
+## git, release assets, the files of the version cache, and a lock that
+## other `hd` processes see. `std.fs.FsRead` reads.
 ##
 ## It is a trait of its own, not `std.fs.FsWrite` with
 ## `std.process.Process`, since a fetch needs two things std has no name
@@ -24,6 +24,8 @@ pub trait Machine:
     fn variable(&mut self, name: string) -> string?
     ## Tells the user that a fetch of `key` starts.
     fn fetching(&mut self, key: string) -> void
+    ## Writes what the HTTPS address `url` serves to a new file at `path`.
+    fn download!(&mut self, url: string, path: string) -> Result[void, string]
     ## Makes a new empty directory in the directory `parent`, which it
     ## makes too. It is removed when the command ends, if not before.
     fn scratch!(&mut self, parent: string) -> Result[string, string]

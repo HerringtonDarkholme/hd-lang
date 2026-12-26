@@ -1,0 +1,283 @@
+## The jobs of the `lex` stage (`src/bin/lex_stage.hd`) about the modules of a
+## build. `crates/hd_driver/src/modules.rs` is the other side. A job is one
+## byte that says what it asks, then the packages, all in words and texts
+## (`pkg.syntax.columns`); each job reads the packages again, so that nothing
+## stays between jobs.
+##
+## The stage asks for what it does not know, by one of these requests:
+## `cased` and texts, for each with its case converted
+## (`pkg.modules.table.discover`); `facts` and modules, for the facts of each;
+## `text` and a module, for its text and where its `use` lines are.
+use pkg.hash.xxh3.xxh3_128
+use pkg.modules.graph.{Graph, build}
+use pkg.modules.loops.{Source, loops}
+use pkg.modules.packages.{package_cycles, shown_roots}
+use pkg.modules.reach.reach
+use pkg.modules.refs.{Facts, Refs, Resolving, UseLine}
+use pkg.modules.table.{Package, Table, discover}
+use pkg.resolve.visible.hidden_prefix
+use pkg.syntax.columns.{Cursor, text, word}
+
+## The module table.
+pub let TABLE: u8 = 0x74
+## The module graph. Every module's facts follow the packages.
+pub let GRAPH: u8 = 0x67
+## The module graph of the modules that some modules reach, which follow the
+## packages: the stage asks for the facts of those it reaches.
+pub let REACH: u8 = 0x72
+## The files that sets of modules link, which follow the packages.
+pub let FILES: u8 = 0x66
+
+## The answer to `job`. `ask` gives the answer to a request.
+pub fn answer_modules(job: List[u8], ask: fn(&List[u8]) -> List[u8]) -> List[u8]:
+    let mut c = Cursor::new(job)
+    what := c.byte()
+    t := discover(c.list(package), fn(parts): cased(parts, ask))
+    let mut out: List[u8] = []
+    if what == TABLE:
+        table_answer(&t, &mut out)
+    else if what == FILES:
+        sets := c.list(modules)
+        let mut all: List[usize] = []
+        for set in &sets:
+            all.extend(set.clone())
+        found := reach(&t, &all, .File, fn(wanted): asked_facts(wanted, ask))
+        word(&mut out, u32(sets.len()))
+        for set in &sets:
+            words(&mut out, &found.closure(set))
+    else if what == REACH:
+        found := reach(&t, &modules(&mut c), .Build, fn(wanted): asked_facts(wanted, ask))
+        graph_answer(&t, &found.facts, &found.refs, &found.reached, ask, &mut out)
+    else:
+        given := [for _ in &t.modules => facts(&mut c)]
+        let mut resolving = Resolving::new(&t)
+        refs := [for m in 0..given.len() => resolving.refs(&t, m, &given[m], true)]
+        graph_answer(&t, &given, &refs, &List.filled(given.len(), true), ask, &mut out)
+    out
+
+fn package(c: &mut Cursor) -> Package:
+    Package {
+        name: c.text(),
+        identity: c.text(),
+        library: c.byte() != 0,
+        requires: c.list(requirement),
+        entries: c.list(fn(c: &mut Cursor): c.text()),
+        dev_requires: c.list(requirement),
+        files: c.list(fn(c: &mut Cursor): c.text())
+    }
+
+fn requirement(c: &mut Cursor) -> (string, usize):
+    key := c.text()
+    (key, c.word())
+
+fn modules(c: &mut Cursor) -> List[usize]:
+    c.list(fn(c: &mut Cursor): c.word())
+
+fn facts(c: &mut Cursor) -> Facts:
+    Facts {
+        uses: c.list(fn(c: &mut Cursor):
+            path := c.text()
+            flags := c.byte()
+            UseLine {
+                path,
+                public: flags & 1 != 0,
+                grouped: flags & 2 != 0,
+                names: c.list(fn(c: &mut Cursor): c.text())
+            }
+        ),
+        test_uses: c.list(fn(c: &mut Cursor): c.text()),
+        tests_block: c.byte() != 0,
+        only_uses: c.byte() != 0,
+        session: c.list(fn(c: &mut Cursor): c.text())
+    }
+
+fn request(what: string) -> List[u8]:
+    what.to_utf8()
+
+fn cased(parts: &List[string], ask: fn(&List[u8]) -> List[u8]) -> List[string]:
+    let mut asked = request("cased")
+    word(&mut asked, u32(parts.len()))
+    for part in parts:
+        text(&mut asked, *part)
+    Cursor::new(ask(&asked)).list(fn(c: &mut Cursor): c.text())
+
+fn asked_facts(wanted: &List[usize], ask: fn(&List[u8]) -> List[u8]) -> List[Facts]:
+    let mut asked = request("facts")
+    words(&mut asked, wanted)
+    let mut c = Cursor::new(ask(&asked))
+    [for _ in wanted => facts(&mut c)]
+
+fn asked_text(m: usize, ask: fn(&List[u8]) -> List[u8]) -> Source:
+    let mut asked = request("text")
+    word(&mut asked, u32(m))
+    let mut c = Cursor::new(ask(&asked))
+    Source {
+        text: c.text(),
+        lines: c.list(fn(c: &mut Cursor):
+            start := c.word()
+            (start, c.word())
+        )
+    }
+
+fn words(out: &mut List[u8], values: &List[usize]) -> void:
+    word(out, u32(values.len()))
+    for value in values:
+        word(out, u32(*value))
+
+fn flag(out: &mut List[u8], on: bool) -> void:
+    out.push(if on: 1 else: 0)
+
+# A module or a unit that may be missing.
+fn maybe(out: &mut List[u8], at: usize?) -> void:
+    word(out, at.map_or(0xFFFF_FFFF, fn(m): u32(m)))
+
+fn table_answer(t: &Table, out: &mut List[u8]) -> void:
+    word(out, u32(t.packages.len()))
+    for p in 0..t.packages.len():
+        uses := t.package_uses(p)
+        text(out, uses.pkg)
+        word(out, u32(uses.deps.len()))
+        for (name, root) in &uses.deps:
+            text(out, name)
+            text(out, root)
+        word(out, u32(uses.dev.len()))
+        for d in &uses.dev:
+            text(out, d.name)
+            text(out, d.root)
+            flag(out, d.cyclic)
+    word(out, u32(t.modules.len()))
+    for m in &t.modules:
+        word(out, u32(m.package))
+        word(out, u32(m.listed))
+        for value in [m.shown, m.path, m.base, m.floor]:
+            text(out, value)
+        out.push(m.role.number())
+        flag(out, m.entry)
+        out.push(m.access)
+    word(out, u32(t.problems.len()))
+    for p in &t.problems:
+        word(out, u32(p.module))
+        text(out, p.code)
+        text(out, p.message)
+    word(out, u32(t.outside.len()))
+    for (package, listed) in &t.outside:
+        word(out, u32(package))
+        word(out, u32(listed))
+    shown := shown_roots(t)
+    word(out, u32(shown.len()))
+    for s in &shown:
+        text(out, s.root)
+        text(out, s.ident)
+        flag(out, s.key.is_some())
+        text(out, s.key.unwrap_or(""))
+    cycles := package_cycles(t)
+    word(out, u32(cycles.len()))
+    for cycle in &cycles:
+        let mut names: List[string] = [for p in cycle => t.packages[*p].name]
+        names.push(names[0])
+        text(out, "packages depend on each other: ${names.join(" -> ")}")
+
+fn graph_answer(
+    t: &Table,
+    facts: &List[Facts],
+    refs: &List[Refs],
+    reached: &List[bool],
+    ask: fn(&List[u8]) -> List[u8],
+    out: &mut List[u8],
+) -> void:
+    declares := [for m in 0..facts.len() => reached[m] && !facts[m].only_uses]
+    g := build(t, refs, &declares)
+    tops := t.top_level()
+    let mut listed: List[usize] = List.filled(t.modules.len(), 0)
+    for m in 0..t.modules.len():
+        flag(out, reached[m])
+        flag(out, g.published[m])
+        flag(out, open(t, &g, t.modules[m].path))
+        flag(out, refs[m].root_error || refs[m].refs.any(fn(r): t.names_nothing(r)))
+        word(out, u32(g.unit_of[m]))
+        maybe(out, t.above(m))
+        paths := [for r in &refs[m].refs => r.path]
+        words(out, &named(t, &paths, 2 * m + 1, &mut listed))
+        words(out, &named(t, &refs[m].test_paths, 2 * m + 2, &mut listed))
+        words(out, &g.deps[m])
+        hash := xxh3_128(&publication(t, &g, &tops, m, &refs[m]))
+        for half in [hash.lo, hash.hi]:
+            word(out, u32(half & 0xFFFFFFFF))
+            word(out, u32(half >> 32))
+    word(out, u32(g.units.len()))
+    for u in &g.units:
+        text(out, u.path)
+        word(out, u32(u.package))
+        words(out, &u.uses)
+        word(out, u32(u.height))
+        flag(out, u.namespace)
+    words(out, &g.order)
+    found := loops(t, &g, fn(m): asked_text(m, ask))
+    word(out, u32(found.len()))
+    for l in &found:
+        word(out, u32(l.module))
+        word(out, u32(l.lo))
+        word(out, u32(l.hi))
+        text(out, l.message)
+
+# The modules that `paths` name, each once, in order. `listed` holds, per
+# module, the last list that it was put in, and `list` is this one.
+fn named(t: &Table, paths: &List[string], list: usize, listed: &mut List[usize]) -> List[usize]:
+    let mut out: List[usize] = []
+    for path in paths:
+        for m in t.module_of_use(*path):
+            if listed[m] != list:
+                listed[m] = list
+                out.push(m)
+    out
+
+# Whether code outside every package may name the module at `path`, so its
+# documentation has a page.
+fn open(t: &Table, g: &Graph, path: string) -> bool:
+    segments := [for s in path.split(".") => s]
+    hidden_prefix("", &segments, fn(p):
+        t.module(p).map(fn(m): g.published[m])
+    )
+        .is_none()
+
+# The publication facts that the written uses of module `m` read
+# (`module.vis.parent`): for each module that a use path passes through, or a
+# grouped use names, whether its parent re-exports it. They decide
+# `private-module`, and no interface's hash holds them: the parent's own text
+# does. Cost: a lookup per segment and grouped name.
+fn publication(t: &Table, g: &Graph, tops: &List[List[usize]], m: usize, refs: &Refs) -> List[u8]:
+    let mut out: List[u8] = []
+    let mut paths = refs.test_paths.clone()
+    for r in &refs.refs:
+        if r.line.is_none():
+            continue
+        paths.push(r.path)
+        for name in &r.names:
+            published(t, g, "${r.path}.$name", &mut out)
+        # A use of another package's root binds a name through which a body
+        # path reaches that package's top-level modules.
+        match t.module(r.path):
+            .Some(root) =>
+                if (
+                    !r.grouped
+                    && !r.path.contains(".")
+                    && t.modules[root].package != t.modules[m].package
+                ):
+                    for child in &tops[t.modules[root].package]:
+                        published(t, g, t.modules[*child].path, &mut out)
+            .None => pass
+    for path in &paths:
+        let path = *path
+        while true:
+            let .Some(end) = path.rfind(".") else:
+                break
+            published(t, g, path, &mut out)
+            path = path.slice(0, end)
+    out
+
+fn published(t: &Table, g: &Graph, path: string, out: &mut List[u8]) -> void:
+    match t.module(path):
+        .Some(m) =>
+            text(out, path)
+            flag(out, g.published[m])
+        .None => pass

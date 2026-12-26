@@ -72,6 +72,9 @@ impl Questions for Driver:
             self.ranks[key] = answer
         answer
 
+    fn give(&mut self, question: string, key: string) -> List[u8]:
+        self.read("$question $key")
+
     fn place(&mut self, module: string) -> *Place:
         match self.places.get(&module):
             .Some(p) => return *p

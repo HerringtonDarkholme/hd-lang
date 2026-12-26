@@ -88,39 +88,9 @@ pub struct DiscardedExpression {
     pub standard_dbg: bool,
 }
 
-/// A member a completion offers after `.` (`hd lsp`): a field the
-/// receiver's type declares and the checking module sees, or a method a
-/// receiver of that type may call.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Member {
-    pub name: String,
-    pub method: bool,
-    pub deprecated: bool,
-    /// A field's type, as diagnostics print it; empty for a method.
-    pub detail: String,
-    /// The field, or the method a call on the receiver resolves to: an
-    /// inherent method, else its trait's declaration of it.
-    pub def: hd_base::DefId,
-}
-
-/// A written name of a local, where a body declares or uses it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Mention {
-    /// The syntax whose first identifier is the name.
-    pub node: NodeIdx,
-    /// Its index among the body's locals.
-    pub local: LocalId,
-    /// The syntax that declared it.
-    pub declared: NodeIdx,
-    /// Its type, as diagnostics print it.
-    pub ty: String,
-}
-
 /// Ephemeral observations requested by tooling, never cached with checked bodies.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SourceFacts {
-    /// The members of the value that a completion asks about.
-    pub members: Vec<Member>,
     pub comparisons: Vec<Comparison>,
     pub bindings: Vec<Binding>,
     pub patterns: Vec<VariantPattern>,
@@ -134,8 +104,6 @@ pub struct SourceFacts {
     pub nested_steps: Vec<NodeIdx>,
     /// Written targets carrying a lifecycle mark, or all targets for references.
     pub uses: Vec<hd_iface::facts::WrittenUse>,
-    /// The names of locals, which only a query asks for.
-    pub mentions: Vec<Mention>,
 }
 
 impl SourceFacts {
@@ -144,18 +112,17 @@ impl SourceFacts {
     /// `tables`, or `None` when they do not read. Cost: the facts.
     #[must_use]
     pub fn read(
-        bytes: &[u8],
+        r: &mut Reader<'_>,
         tables: &hd_types::wire::Tables,
         syms: &hd_intern::ShardedInterner,
         file: hd_base::FileId,
     ) -> Option<Self> {
-        let mut r = Reader::new(bytes);
         let mut out = Self::default();
         let node = |r: &mut Reader<'_>| NodeIdx::from_raw(r.u32());
         let bit = |of: u8, k: u8| of >> k & 1 != 0;
         for _ in 0..r.count() {
             out.comparisons.push(Comparison {
-                node: node(&mut r),
+                node: node(r),
                 left: primitive(r.u8())?,
                 right: primitive(r.u8())?,
             });
@@ -163,7 +130,7 @@ impl SourceFacts {
         for _ in 0..r.count() {
             let body = tables.def(r.u32())?;
             let local = LocalId::from_raw(r.u32());
-            let (at, name, of) = (node(&mut r), node(&mut r), r.u8());
+            let (at, name, of) = (node(r), node(r), r.u8());
             out.bindings.push(Binding {
                 body,
                 local,
@@ -174,13 +141,13 @@ impl SourceFacts {
                 mutability: bit(of, 2).then(|| Mutability {
                     primitive: bit(of, 3),
                     address_taken: bit(of, 4),
-                    pattern: node(&mut r),
+                    pattern: node(r),
                 }),
             });
         }
         for _ in 0..r.count() {
             let mut pattern = VariantPattern {
-                node: node(&mut r),
+                node: node(r),
                 variant: r.str().to_owned(),
                 fields: Vec::new(),
                 subs: Vec::new(),
@@ -189,22 +156,22 @@ impl SourceFacts {
                 pattern.fields.push(r.str().to_owned());
                 pattern
                     .subs
-                    .push(Some(node(&mut r)).filter(|n| *n != NodeIdx::NONE));
+                    .push(Some(node(r)).filter(|n| *n != NodeIdx::NONE));
             }
             out.patterns.push(pattern);
         }
         for _ in 0..r.count() {
-            out.unreachable.push(node(&mut r));
+            out.unreachable.push(node(r));
         }
         for _ in 0..r.count() {
             out.parameter_writes.push(ParameterWrite {
-                body: node(&mut r),
-                parameter: node(&mut r),
-                write: node(&mut r),
+                body: node(r),
+                parameter: node(r),
+                write: node(r),
             });
         }
         for _ in 0..r.count() {
-            let (at, selected, of) = (node(&mut r), r.u32(), r.u8());
+            let (at, selected, of) = (node(r), r.u32(), r.u8());
             out.discarded.push(DiscardedExpression {
                 node: at,
                 effect_free: bit(of, 0),
@@ -219,7 +186,7 @@ impl SourceFacts {
             });
         }
         for _ in 0..r.count() {
-            out.nested_steps.push(node(&mut r));
+            out.nested_steps.push(node(r));
         }
         for _ in 0..r.count() {
             // An alias's target is lowered for no item.
@@ -231,24 +198,6 @@ impl SourceFacts {
                 def,
                 member,
                 span: hd_base::Span { file, lo, hi },
-            });
-        }
-        for _ in 0..r.count() {
-            let (name, of) = (r.str().to_owned(), r.u8());
-            out.members.push(Member {
-                name,
-                method: bit(of, 0),
-                deprecated: bit(of, 1),
-                detail: r.str().to_owned(),
-                def: tables.def(r.u32())?,
-            });
-        }
-        for _ in 0..r.count() {
-            out.mentions.push(Mention {
-                node: node(&mut r),
-                local: LocalId::from_raw(r.u32()),
-                declared: node(&mut r),
-                ty: r.str().to_owned(),
             });
         }
         (r.ok() && r.at_end()).then_some(out)

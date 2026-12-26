@@ -19,8 +19,6 @@ hd_diag = { path = "../hd_diag" }
 hd_project = { path = "../hd_project" }
 hd_driver = { path = "../hd_driver", default-features = false }
 hd_stages = { path = "../hd_stages", features = ["page"] }
-# The language server core, for the editor's hover (`src/lsp.rs`, #3265).
-hd_lsp = { path = "../hd_lsp" }
 
 [dev-dependencies]
 # Its native tests have no page to run the stages: `testing` runs the syntax

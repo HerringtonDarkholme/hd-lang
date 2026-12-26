@@ -1,0 +1,3 @@
+## What a command reads from the disk beside its packages, which are
+## `pkg.deps`: the installed std, and the files that documentation includes.
+pub use self.{includes, std_tree}

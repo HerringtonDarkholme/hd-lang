@@ -1,0 +1,68 @@
+## Numbers of bytes as a user writes them, a SIZE (`cli.limit.forms`), and as
+## `hd` shows them.
+use std.convert.TryFrom
+
+let FACTORS: List[(string, u64)] = [("K", 1024), ("M", 1_048_576), ("G", 1_073_741_824)]
+let UNITS: List[string] = ["KiB", "MiB", "GiB", "TiB"]
+
+## The bytes that `text` names: a whole number, or one followed by K, M or G.
+pub fn parse(text: string) -> Result[u64, string]:
+    wrong := "`$text` is not a SIZE; use whole bytes or a whole number followed by K, M or G"
+    let (digits, factor) = FACTORS.iter()
+        .find_map(fn(f):
+            text.strip_suffix(f._0).map(fn(digits): (digits, f._1))
+        )
+        .unwrap_or((text, 1))
+    if digits == "" || digits.bytes().any(fn(b): *b < 48 || *b > 57):
+        return .Err(wrong)
+    number := digits.parse::[u64]().map_err(fn(_e): wrong)?
+    number.checked_mul(factor).ok_or(wrong)
+
+## `bytes` in binary units with one decimal, such as `21.0 MiB`.
+pub fn show(bytes: u64) -> string:
+    if bytes < 1024:
+        return "$bytes B"
+    let unit = 0
+    let scale: u64 = 1024
+    while unit + 1 < UNITS.len() && bytes / scale >= 1024:
+        unit += 1
+        scale *= 1024
+    # Rounded half up, and without a product that does not fit.
+    let whole = bytes / scale
+    let tenths = (bytes % scale * 10 + scale / 2) / scale
+    if tenths == 10:
+        whole += 1
+        tenths = 0
+    "$whole.$tenths ${UNITS[unit]}"
+
+tests:
+    it("a SIZE is whole bytes, or a whole number with K, M or G"):
+        for (text, bytes) in [
+            ("0", 0u64),
+            ("12", 12),
+            ("16K", 16_384),
+            ("3M", 3_145_728),
+            ("2G", 2_147_483_648),
+        ]:
+            assert_equal(parse(text), .Ok(bytes))
+        for text in [
+            "",
+            "G",
+            "1.5G",
+            "10X",
+            "+1",
+            "-1",
+            "1 K",
+            "18446744073709551616",
+            "99999999999999G",
+        ]:
+            assert(parse(text).is_err())
+
+    it("sizes are shown in binary units"):
+        assert_equal(show(0), "0 B")
+        assert_equal(show(1023), "1023 B")
+        assert_equal(show(1024), "1.0 KiB")
+        assert_equal(show(1536), "1.5 KiB")
+        assert_equal(show(22_020_096), "21.0 MiB")
+        assert_equal(show(10_737_418_240), "10.0 GiB")
+        assert_equal(show(0xFFFFFFFFFFFFFFFF), "16777216.0 TiB")

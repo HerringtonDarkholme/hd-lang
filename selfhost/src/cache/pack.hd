@@ -1,0 +1,162 @@
+## The packs of the compile cache: files of entries, one after the other,
+## that never change once every row of theirs is committed.
+use pkg.cache.files.{CacheError, Disk, Done, read_range, remove, unique}
+use pkg.cache.format.{Frame, HEADER, footer_decode, footer_rows, pack_id}
+use pkg.cache.key.Key
+use pkg.cache.locks.{Lock, Locks, open_lock}
+use pkg.cache.view.Places
+use pkg.hash.xxh3.Hash128
+use pkg.types.bytes_out.byte_slice
+use std.cmp.max
+use std.fs.{EntryKind, File, FsRead, FsWrite, OpenOptions, open, rename}
+use std.mem
+use std.ops.AsyncDisposable
+use std.path.Path
+use std.time.now
+
+# How many bytes a copy or a new pack gathers before it writes them.
+let CHUNK: usize = 1_048_576
+
+## Writes to the end of a file, a [`CHUNK`] at a time.
+pub struct Sink:
+    file: *mut dyn File
+    waiting: List[u8] = []
+    ## How many bytes the file has, those that wait counted.
+    pub len: u64 = 0
+
+impl Sink:
+    pub fn to(file: *mut dyn File) -> Sink:
+        Sink { file }
+
+    pub fn put!(&mut self, bytes: &List[u8]) -> Done:
+        self.len += u64(bytes.len())
+        let mut copy = byte_slice(bytes, 0, bytes.len())
+        self.waiting.append(&mut copy)
+        if self.waiting.len() >= CHUNK: self.flush!() else: .Ok(())
+
+    pub fn flush!(&mut self) -> Done:
+        if self.waiting.is_empty():
+            .Ok(())
+        else:
+            .Ok(self.file.write!(mem.take(&mut self.waiting))?)
+
+## A pack that this program is writing. Its payload is `ID.data` until its
+## home shard commits, then `ID.pack`. Beside it lies a marker, `ID.pending`,
+## which stays locked until the last shard that names it commits: while it is,
+## no merge and no collection takes the pack for garbage. A crash lets the
+## lock go, so the next collection removes what the writer left.
+pub struct Lease:
+    pub id: Hash128
+    pub file: *mut dyn File
+    places: Places
+    marker: *mut dyn Lock
+    fs: *mut dyn FsWrite
+    ## Whether the payload has its name: only a collection removes it now.
+    pub named: bool = false
+
+impl AsyncDisposable for Lease:
+    fn dispose!(&mut self) -> void:
+        self.file.dispose!()
+        self.marker.dispose!()
+        _ := self.fs.remove_file!(Path(self.places.file(self.id, "pending")))
+        if !self.named:
+            _ := self.fs.remove_file!(Path(self.places.file(self.id, "data")))
+
+## Starts a pack whose home is the shard `home`. The marker is locked as
+## `ID.new`, before it gets its name, so that a collection never sees a
+## marker of a live writer without its lock.
+pub fn lease!(places: Places, home: usize) -> Result[*mut Lease, CacheError] $ Disk:
+    millis := now().unix_milliseconds()
+    id := pack_id(home, u64(max(millis, 0)), unique())
+    marker := open_lock!(places.root, "${id.hex()}.new")?
+    match payload!(places, id, marker):
+        .Ok(file) => .Ok(box(Lease { id, file, places, marker, fs: $.use(FsWrite) }))
+        .Err(e) =>
+            marker.dispose!()
+            _ := remove!(places.file(id, "new"))
+            _ := remove!(places.file(id, "pending"))
+            .Err(e)
+
+fn payload!(
+    places: Places,
+    id: Hash128,
+    marker: *mut dyn Lock,
+) -> Result[*mut dyn File, CacheError] $ Disk:
+    marker.lock!(false).map_err(fn(e): CacheError.Lock(e))?
+    rename!(Path(places.file(id, "new")), Path(places.file(id, "pending")))?
+    options := OpenOptions::new().read(true).write(true).create_new(true)
+    .Ok(options.open!(Path(places.file(id, "data")))?)
+
+impl Lease:
+    ## Gives the payload its name, after the home shard counted its bytes.
+    pub fn name!(*mut self) -> Done $ FsWrite:
+        rename!(Path(self.places.file(self.id, "data")), Path(self.places.pack(self.id)))?
+        self.named = true
+        .Ok(())
+
+## Whether a program still writes `pack`, or commits its rows. When nobody
+## does, every row of the pack is committed.
+pub fn leased!(places: Places, pack: Hash128) -> bool $ Locks:
+    match $.use(Locks).existing!(places.file(pack, "pending")):
+        .Ok(.Some(marker)) =>
+            free := marker.try_lock!(true).unwrap_or(false)
+            marker.dispose!()
+            !free
+        .Ok(.None) => false
+        .Err(_) => true
+
+## Opens `pack` for a merge or a collection, which read it once: outside of
+## the window of the files that reads share.
+pub fn open_pack!(
+    places: Places,
+    pack: Hash128,
+) -> Result[(*mut dyn File, u64), CacheError] $ FsRead:
+    path := places.pack(pack)
+    file := open!(Path(path))?
+    match file.metadata!():
+        .Ok(entry) if entry.kind == .File => .Ok((file, entry.size))
+        .Ok(_) =>
+            file.dispose!()
+            .Err(.Invalid("not a regular file: $path"))
+        .Err(e) =>
+            file.dispose!()
+            .Err(.Io(e))
+
+## The entries that `pack` was written with.
+pub fn read_footer!(places: Places, pack: Hash128) -> Result[List[Frame], CacheError] $ FsRead:
+    let (file, len) = open_pack!(places, pack)?
+    using! file = file
+    damaged := CacheError.Invalid("no footer: ${places.pack(pack)}")
+    if len < u64(HEADER):
+        return .Err(damaged)
+    end := len - u64(HEADER)
+    tail := read_range!(&*file, end, HEADER)?
+    let .Some(size) = footer_rows(&tail, len) else:
+        return .Err(damaged)
+    start := end - u64(size)
+    rows := read_range!(&*file, start, size)?
+    footer_decode(&tail, &rows, start).ok_or(damaged)
+
+## A pack that a merge or a compaction copies: the entries to copy, in the
+## order of their offsets, and every key whose row may name the pack.
+pub struct Source:
+    pub pack: Hash128
+    pub copy: List[Frame]
+    pub keys: List[Key]
+
+## Copies the entries of `source` to the end of `sink`. Neighbours are read
+## together. Cost: the bytes of the entries, each read and written once.
+pub fn copy_entries!(places: Places, source: &Source, sink: &mut Sink) -> Done $ FsRead:
+    let (file, _) = open_pack!(places, source.pack)?
+    using! file = file
+    let at = 0
+    while at < source.copy.len():
+        start := source.copy[at].offset
+        let end = start
+        while at < source.copy.len() && source.copy[at].offset == end:
+            if end > start && end - start + source.copy[at].len > u64(CHUNK):
+                break
+            end += source.copy[at].len
+            at += 1
+        sink.put!(&read_range!(&*file, start, usize(end - start))?)?
+    .Ok(())

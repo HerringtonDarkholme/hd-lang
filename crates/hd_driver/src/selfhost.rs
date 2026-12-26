@@ -372,9 +372,8 @@ impl Held<'_> {
             .map(drop)
     }
 
-    /// What the checker gives for `job`, of the unit at `path`: one table for
-    /// each of its `modules`, made from the build this instance holds of the
-    /// unit. `HD_WORK`'s `stage_bodies` counts the bodies.
+    /// What the checker gives for `job`, of the unit at `path`: each of its
+    /// `modules`, made from the build this instance holds of the unit.
     ///
     /// # Errors
     /// As [`Self::syntax`]'s.
@@ -384,7 +383,7 @@ impl Held<'_> {
         (path, modules): (&str, &[crate::unit_stage::Checking]),
         job: Vec<u8>,
         serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
-    ) -> Result<Vec<crate::check::ported::Ported>, NotImplemented> {
+    ) -> Result<Vec<crate::unit_stage::CheckedModule>, NotImplemented> {
         self.checked(path, job, serve, |bytes| {
             crate::unit_stage::bodies(names, bytes, modules)
         })
@@ -477,8 +476,8 @@ fn read_told(r: &mut hd_base::wire::Reader<'_>) -> Option<Vec<Told>> {
 
 impl Held<'_> {
     /// The errors of several modules, where `parts` holds what the check stage
-    /// gave of each: for `unit`, [`crate::check::ported::Joint::part`] of the
-    /// modules of a unit; for `reach`, [`crate::check::ported::Flow::part`] of
+    /// gave of each: for `unit`, [`crate::joint::Joint::part`] of the
+    /// modules of a unit; for `reach`, [`crate::joint::Flow::part`] of
     /// those of a package.
     ///
     /// # Errors
@@ -492,7 +491,7 @@ impl Held<'_> {
     }
 
     /// How the statements of the modules of a cycle run, whose
-    /// [`crate::check::ported::Flow::part`]s are `parts`, or why none can run next.
+    /// [`crate::joint::Flow::part`]s are `parts`, or why none can run next.
     ///
     /// # Errors
     /// As [`Self::check`]'s.
@@ -552,6 +551,20 @@ impl Held<'_> {
                 message: r.str().to_owned(),
             };
             Some((0..count).map(one).collect())
+        })
+    }
+
+    /// The answer to an editor's question `job` (`selfhost/src/ide/answer.hd`).
+    ///
+    /// # Errors
+    /// As [`Self::check`]'s.
+    pub(crate) fn editor(
+        &mut self,
+        job: Vec<u8>,
+        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
+    ) -> Result<Vec<u8>, NotImplemented> {
+        self.answer("editor", Stage::Body, job, serve, |r| {
+            Some(r.rest().to_vec())
         })
     }
 
@@ -714,7 +727,13 @@ fn install_syntax() {
             let syntax = alone(text);
             syntax.map(|syntax| syntax.lexed).map_err(|stop| stop.what)
         },
-        highlight: |_| Err("this compiler has no highlighter".to_owned()),
+        modules: |job, ask| {
+            static TEXTS: hd_stages::Texts = hd_stages::Texts::new(|| {
+                let installed = installed().ok_or(NOT_INSTALLED)?;
+                installed.runner.tool(hd_stages::Program::Lex)
+            });
+            TEXTS.modules(job, ask)
+        },
     });
 }
 

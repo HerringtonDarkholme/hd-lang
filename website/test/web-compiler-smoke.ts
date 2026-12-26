@@ -10,11 +10,7 @@ import { readCompilerStd } from "../src/std-assets.ts";
 // gate: an LTO build that shrinks (a panicking call such as
 // `Instant::now()` deletes everything after it) fails the floor.
 
-import {
-  compilerImports,
-  instantiateCompiler,
-  initializeStd,
-} from "../playground/src/compiler-host.ts";
+import { instantiateCompiler } from "../playground/src/compiler-host.ts";
 
 import assert from "node:assert/strict";
 import { decompress } from "fzstd";
@@ -125,35 +121,15 @@ assert.equal(printerLoads, 1, "repeated WAT requests share the printer");
 await assert.rejects(printWat(Uint8Array.of(1)));
 assert.equal(await printWat(cold.wasm), printed, "printing errors do not poison later requests");
 
-// The syntax stage normalizes identifiers itself. The shared host serves the
-// paths of modules, and is unused by ASCII ones.
-let nfcCalls = 0;
-let nfcExports: CompilerExports | undefined;
-const imports = compilerImports(() => {
-  assert.ok(nfcExports, "a host operation runs after instantiation");
-  return nfcExports;
-});
-const operations = imports.hd_web as Record<string, (...args: number[]) => number>;
-const normalize = operations.nfc_utf8!;
-operations.nfc_utf8 = (...args) => {
-  nfcCalls += 1;
-  return normalize(...args);
-};
-const nfcInstance = (await WebAssembly.instantiate(readFileSync(COMPILER_WASM), imports)).instance;
-const checked = nfcInstance.exports as unknown as CompilerExports;
-nfcExports = checked;
-initializeStd(nfcInstance, readCompilerStd());
+// The stages normalize identifiers and the paths of modules themselves.
 const checkFiles = (files: Record<string, string>) =>
-  compile(checked, encodeRequest(files, "src/lib.hd", GOAL.check));
-assert.equal(checkFiles({ "src/lib.hd": "pub fn value() -> i32: +1\n" }).status, STATUS.ok);
-assert.equal(nfcCalls, 0, "ASCII checking never calls normalization");
+  compile(exports, encodeRequest(files, "src/lib.hd", GOAL.check));
 assert.equal(checkFiles({ "src/lib.hd": "pub fn café() -> i32: +1\n" }).status, STATUS.ok);
 for (const name of ["cafe\u0301", "`cafe\u0301`"]) {
   const result = checkFiles({ "src/lib.hd": `pub fn ${name}() -> i32: +1\n` });
   assert.equal(result.status, STATUS.errors);
   assert.ok((result.json.diagnostics ?? []).some(({ code }) => code === "invalid-token"));
 }
-assert.equal(nfcCalls, 0, "the syntax stage asks the host for no normalization");
 // In-memory sources keep the host filesystem from merging distinct names.
 for (const names of [
   ["Cart", "cart"],
@@ -171,8 +147,7 @@ for (const names of [
     assert.ok((result.json.diagnostics ?? []).some(({ code }) => code === "invalid-module-path"));
   }
 }
-assert.ok(nfcCalls > 0, "module paths are normalized by the host");
-console.log("NFC: ASCII host calls 0; identifiers and case-fold collisions passed");
+console.log("NFC: identifiers and case-fold collisions passed");
 
 const broken = compile(
   exports,

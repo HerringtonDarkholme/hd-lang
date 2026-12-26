@@ -706,15 +706,6 @@ impl AllocKind {
 }
 
 impl Item {
-    /// Whether this name itself is deprecated. A mark on a field or
-    /// variant does not mark the enclosing type.
-    #[must_use]
-    pub fn is_deprecated(&self) -> bool {
-        self.marks
-            .iter()
-            .any(|mark| mark.kind == MarkKind::Deprecated && mark.member.is_empty())
-    }
-
     #[must_use]
     pub fn new(def: DefId, name: Symbol, public: bool, data: ItemData) -> Self {
         Self {
