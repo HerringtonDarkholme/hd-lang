@@ -264,6 +264,9 @@ fn note_library(u: *mut Unit, path: string) -> void:
                 lib.private = .Some(private_items(u, path))
             for it in lib.private.clone().unwrap_or([]):
                 note_seed(u, it)
+                # A member, which no scope names.
+                if item_kind(it).is_none():
+                    u.seeds[it.def] = it
         .None => pass
 
 # The items of the library `path` that its interface leaves out.
