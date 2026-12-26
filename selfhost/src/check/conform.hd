@@ -515,6 +515,56 @@ tests:
             ],
         )
 
+    it("a function type beside an associated type is the trait's as a whole"):
+        # The associated type makes the comparison visit the types part by part.
+        takes := "fn f(&self, g: fn(Self::Out) -> i32 \$ B) -> i32"
+        plain := "fn f(&self, g: fn(Self::Out) -> i32) -> i32"
+        param := "a parameter type"
+        compare(
+            HEAD,
+            "Tr",
+            [
+                (takes, "fn f(&self, g: fn(i32) -> i32 \$ B) -> i32", ""),
+                (takes, "fn f(&self, g: fn(i32) -> i32) -> i32", param),
+                (takes, "fn f(&self, g: fn(i32) -> i32 \$ A) -> i32", param),
+                (plain, "fn f(&self, g: fn(i32) -> i32) -> i32", ""),
+                (plain, "fn f(&self, g: fn(i32) -> i32 \$ B) -> i32", param),
+                (plain, "fn f(&self, g: fn!(i32) -> i32) -> i32", param),
+                # A key is the one that its projection stands for
+                # (`req.key.binding.identity`).
+                ("fn f(&self) -> i32 \$ G[Self::Out]", "fn f(&self) -> i32 \$ G[i32]", ""),
+                ("fn f(&self) -> i32 \$ G[i32]", "fn f(&self) -> i32 \$ G[Self::Out]", ""),
+                (
+                    "fn f(&self) -> i32 \$ G[Self::Out]",
+                    "fn f(&self) -> i32 \$ G[i64]",
+                    "the requirement row",
+                ),
+                (
+                    "fn f(&self, g: fn() -> void \$ G[i32]) -> void",
+                    "fn f(&self, g: fn() -> void \$ G[Self::Out]) -> void",
+                    "",
+                ),
+            ],
+        )
+
+    it("a trait value beside an associated type has the trait's bindings"):
+        compare(
+            HEAD + "\ntrait Has:\n    type Item\n    fn item(&self) -> Self::Item\n",
+            "Tr",
+            [
+                (
+                    "fn f(&self, x: (Self::Out, &dyn Has[Item=i32])) -> void",
+                    "fn f(&self, x: (i32, &dyn Has[Item=i32])) -> void",
+                    "",
+                ),
+                (
+                    "fn f(&self, x: (Self::Out, &dyn Has[Item=i32])) -> void",
+                    "fn f(&self, x: (i32, &dyn Has[Item=bool])) -> void",
+                    "a parameter type",
+                ),
+            ],
+        )
+
     it("a method has the trait's type parameters (trait.impl.generics)"):
         parameters := "the number of type parameters"
         bounds := "a type parameter's bounds"
