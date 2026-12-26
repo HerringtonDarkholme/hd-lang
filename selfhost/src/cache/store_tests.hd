@@ -203,7 +203,8 @@ tests:
 
     it("a command over the cap removes the packs used least recently"):
         w := world()
-        large := fn(n: usize) -> Put: Put { key: numbered(n), bytes: List::filled(4000, u8(n)) }
+        large := fn(n: usize) -> Put:
+            Put { key: numbered(n), bytes: box(List::filled(4000, u8(n))) }
         for i in 0..8usize:
             w.run!(fn!(): fresh().put!([for n in i * 30..i * 30 + 30 => large(n)])).unwrap()
             w.wait!(10)

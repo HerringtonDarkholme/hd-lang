@@ -145,7 +145,7 @@ impl Claim:
 
 # An entry that was put.
 struct Kept:
-    bytes: List[u8]
+    bytes: *List[u8]
     # Whether it waits for its publication.
     waits: bool
 
@@ -211,15 +211,15 @@ impl Run:
     ##
     ## Cost: a read of the store; beside other commands also one claim file for
     ## each miss.
-    pub fn get!(*mut self, key: Key, claimed: bool = key.kind.claimed()) -> List[u8]? $ Disk:
+    pub fn get!(*mut self, key: Key, claimed: bool = key.kind.claimed()) -> (*List[u8])? $ Disk:
         match self.kept.get(&key).copied():
-            .Some(kept) => return .Some(kept.bytes.clone())
+            .Some(kept) => return .Some(kept.bytes)
             .None => pass
         # At the first read, long before the first miss, so that commands that
         # start together see each other at once.
         if self.claiming:
             self.join!()
-        found := self.store.get!(key)
+        found := self.read!(key)
         if found.is_some() || !self.claiming || !claimed:
             return found
         met := !self.crowded
@@ -233,15 +233,18 @@ impl Run:
             return .None
         self.claim!(key)
 
+    fn read!(*mut self, key: Key) -> (*List[u8])? $ Disk:
+        self.store.get!(key).map(fn(bytes): box(bytes))
+
     # Reads `key` under a claim on it, and keeps the claim after a miss.
-    fn claim!(*mut self, key: Key) -> List[u8]? $ Disk:
+    fn claim!(*mut self, key: Key) -> (*List[u8])? $ Disk:
         for _ in 0..TRIES:
             path := self.claim_path(key)
             let .Ok(file) = open_lock!("${self.store.places.root}/claims", claim_name(key)) else:
                 # Windows refuses a file that its holder just removed: then the
                 # entry may be there. In a cache that nobody can write it is not.
                 self.store.reader.forget!(key.shard())
-                match self.store.get!(key):
+                match self.read!(key):
                     .Some(bytes) => return .Some(bytes)
                     .None => continue
             # Before the first claim: one may announce its wait right after.
@@ -259,7 +262,7 @@ impl Run:
             # A byte in the file: its holder removed it, and the path names
             # another file or none.
             live := file.read!().is_ok_and(fn(b): b.is_empty())
-            found := self.store.get!(key)
+            found := self.read!(key)
             if found.is_some():
                 if live:
                     claim.end!()
@@ -406,7 +409,7 @@ impl Run:
     ## unless another command waits for this one. Then it is published now, with
     ## all that was put before it. Cost: the bytes; beside other commands one
     ## look at a file's length.
-    pub fn put!(*mut self, key: Key, bytes: List[u8]) -> void $ Disk:
+    pub fn put!(*mut self, key: Key, bytes: *List[u8]) -> void $ Disk:
         if !self.kept.get(&key).copied().is_some_and(fn(k): k.waits):
             self.order.push(key)
         self.kept[key] = box(Kept { bytes, waits: true })
@@ -440,7 +443,7 @@ impl Run:
         for key in &keys:
             kept := self.kept[key]
             kept.waits = false
-            entries.push(Put { key: *key, bytes: kept.bytes.clone() })
+            entries.push(Put { key: *key, bytes: kept.bytes })
         if self.failed.is_none():
             done := if self.crowded: self.store.append!(entries) else: self.store.put!(entries)
             self.failed = done.err()

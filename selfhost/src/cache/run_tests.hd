@@ -35,11 +35,11 @@ fn work() -> *mut Work:
 # Gets the entry `n`, or computes it for `time` milliseconds and puts it.
 fn need!(run: *mut Run, work: *mut Work, n: usize, time: i64 = 5) -> void $ Disk:
     match run.get!(numbered(n)):
-        .Some(bytes) => assert_equal(bytes, content(n))
+        .Some(bytes) => assert_equal(bytes.clone(), content(n))
         .None =>
             work.computed.push(n)
             sleep!(ms(time))
-            run.put!(numbered(n), content(n))
+            run.put!(numbered(n), box(content(n)))
 
 # A command that needs the entries `numbers`.
 fn command!(work: *mut Work, numbers: Range[usize]) -> void $ Disk:
@@ -253,12 +253,12 @@ tests:
         w := world()
         w.run!(fn!():
             run := begin()
-            run.put!(numbered(1), content(2))
-            run.put!(numbered(1), content(1))
-            assert_equal(run.get!(numbered(1)), .Some(content(1)))
+            run.put!(numbered(1), box(content(2)))
+            run.put!(numbered(1), box(content(1)))
+            assert_equal(run.get!(numbered(1)), .Some(box(content(1))))
             assert(!exists!(w, "index"))
             run.publish!()
-            assert_equal(run.get!(numbered(1)), .Some(content(1)))
+            assert_equal(run.get!(numbered(1)), .Some(box(content(1))))
             assert_equal(found!(fresh(), 1..2), 1)
             _ := run.finish!(CAP)
         )
@@ -285,7 +285,7 @@ tests:
                 store := open_store("obj", Window::new(), record=name)
                 run := start(store, false)
                 for n in 0..60usize:
-                    assert_equal(run.get!(numbered(n)), .Some(content(n)))
+                    assert_equal(run.get!(numbered(n)), .Some(box(content(n))))
                 _ := run.finish!(CAP)
             )
             process.counts
@@ -319,7 +319,7 @@ tests:
             # Its own claim is no reason to wait.
             assert_equal(run.get!(numbered(1)), .None)
             assert(!exists!(w, "stalls"))
-            run.put!(numbered(1), content(1))
+            run.put!(numbered(1), box(content(1)))
             _ := run.finish!(CAP)
         )
 

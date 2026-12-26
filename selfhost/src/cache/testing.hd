@@ -539,7 +539,7 @@ pub fn content(n: usize, compiler: u64 = 1) -> List[u8]:
 
 ## The entries of the numbers `numbers`, as a store keeps them.
 pub fn puts(numbers: Range[usize], compiler: u64 = 1) -> List[Put]:
-    [for n in numbers => Put { key: numbered(n), bytes: content(n, compiler) }]
+    [for n in numbers => Put { key: numbered(n), bytes: box(content(n, compiler)) }]
 
 ## A store of a command that starts now.
 pub fn fresh() -> *mut Store $ Clock:

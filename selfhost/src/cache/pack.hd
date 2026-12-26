@@ -6,6 +6,7 @@ use pkg.cache.key.Key
 use pkg.cache.locks.{Lock, Locks, open_lock}
 use pkg.cache.view.Places
 use pkg.hash.xxh3.Hash128
+use pkg.types.bytes_out.byte_slice
 use std.cmp.max
 use std.fs.{EntryKind, File, FsRead, FsWrite, OpenOptions, open, rename}
 use std.mem
@@ -27,10 +28,10 @@ impl Sink:
     pub fn to(file: *mut dyn File) -> Sink:
         Sink { file }
 
-    pub fn put!(&mut self, bytes: List[u8]) -> Done:
+    pub fn put!(&mut self, bytes: &List[u8]) -> Done:
         self.len += u64(bytes.len())
-        let mut more = bytes
-        self.waiting.append(&mut more)
+        let mut copy = byte_slice(bytes, 0, bytes.len())
+        self.waiting.append(&mut copy)
         if self.waiting.len() >= CHUNK: self.flush!() else: .Ok(())
 
     pub fn flush!(&mut self) -> Done:
@@ -157,5 +158,5 @@ pub fn copy_entries!(places: Places, source: &Source, sink: &mut Sink) -> Done $
                 break
             end += source.copy[at].len
             at += 1
-        sink.put!(read_range!(&*file, start, usize(end - start))?)?
+        sink.put!(&read_range!(&*file, start, usize(end - start))?)?
     .Ok(())

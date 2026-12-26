@@ -63,7 +63,7 @@ pub let USE_MARK_AGE: u64 = 3600
 ## An entry to keep.
 pub struct Put:
     pub key: Key
-    pub bytes: List[u8]
+    pub bytes: *List[u8]
 
 ## Where each entry lies that the last run of the same command in the same
 ## place used, as rustc's query cache and ninja's deps log keep it in one
@@ -114,12 +114,12 @@ impl Growing:
             len := u64(bytes.len())
             self.frames.push(Frame { key, offset, len })
             rows.push((key, Location { pack: self.pack.id, offset, len, used }))
-            self.sink.put!(bytes)?
+            self.sink.put!(&*bytes)?
         .Ok(rows)
 
     # Writes the footer.
     fn end!(&mut self) -> Done:
-        self.sink.put!(footer_encode(&self.frames))?
+        self.sink.put!(&footer_encode(&self.frames))?
         self.sink.flush!()
 
 ## The store below the directory `root`. The caller gives the window of open
@@ -514,7 +514,7 @@ impl Store:
                 # Another merge, or a collection, took it first.
                 .Err(e) if e.gone() => return .Ok([])
                 done => done?
-        sink.put!(footer_encode(frames))?
+        sink.put!(&footer_encode(frames))?
         sink.flush!()?
         # The copy was last used when the newest of its sources was.
         let used: Timestamp? = .None
