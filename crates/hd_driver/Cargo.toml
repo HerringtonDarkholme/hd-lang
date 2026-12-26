@@ -48,7 +48,6 @@ wasmtime = ["dep:hd_run_wasmtime", "dep:hd_stages_wasmtime"]
 [dependencies]
 hd_base = { workspace = true }
 hd_cache = { workspace = true }
-hd_check = { workspace = true }
 hd_diag = { workspace = true }
 hd_host_abi = { workspace = true }
 hd_intern = { workspace = true }

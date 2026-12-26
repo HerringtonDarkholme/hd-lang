@@ -97,7 +97,7 @@ impl Env<'_> {
         crate::work::stage_ask();
         let mut w = Writer::default();
         // No kept answer is the link's.
-        w.u32(hd_tir::ir::NONE);
+        w.u32(hd_tir::NONE);
         let answer = if of_link {
             self.table_answer(request, told, link)
         } else {

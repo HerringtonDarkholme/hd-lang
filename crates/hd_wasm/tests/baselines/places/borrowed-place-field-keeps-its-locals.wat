@@ -2,21 +2,21 @@
 == @build: dev
 (module
   (func $borrow_field (param $pair.0 i32) (param $pair.1 i32) (result i32)
-    ;; (no span)
+    ;; 10 |     pair._0
     local.get $pair.0
   )
 )
 == @build: checked
 (module
   (func $borrow_field (param $pair.0 i32) (param $pair.1 i32) (result i32)
-    ;; (no span)
+    ;; 10 |     pair._0
     local.get $pair.0
   )
 )
 == @build: release
 (module
   (func $borrow_field (param $pair.0 i32) (param $pair.1 i32) (result i32)
-    ;; (no span)
+    ;; 10 |     pair._0
     local.get $pair.0
   )
 )

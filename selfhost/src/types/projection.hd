@@ -66,8 +66,8 @@ pub fn reads() -> Reads:
     Reads { seen: universe_reads(), keys: [], norm: {}, work: 0 }
 
 ## [`reads`] for a program's types, where a row's `Kv[T::Out]` is the key that
-## the binding of `T::Out` gives (`req.key.identity`). The checker compares
-## the keys of a row itself, so for it a row keeps its projections.
+## the binding of `T::Out` gives (`req.key.identity`). The solver's own
+## reads leave a row as it is written.
 pub fn reads_of_rows() -> Reads:
     let mut out = reads()
     out.rows = true

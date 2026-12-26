@@ -15,7 +15,7 @@ use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, Hash128, PathId, SliceSort as _};
 use hd_iface::ItemData;
 use hd_intern::PathKind;
-use hd_tir::ir::{Body, NONE};
+use hd_tir::{Body, NONE};
 use hd_types::impls::OWN_TABLE;
 use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyList};
@@ -343,14 +343,11 @@ impl Env<'_> {
         let Some(body) = typed else {
             return Some(());
         };
-        w.u32(match body.sub_root.first() {
-            Some(&root) => tables.ty(body.ty[root as usize]).ok()?,
-            None => NONE,
-        });
-        let params = hd_tir::own::params(body);
+        w.u32(body.ret().map_or(Some(NONE), |t| tables.ty(t).ok())?);
+        let params: Vec<_> = body.params().collect();
         w.len_of(&params);
-        for &local in &params {
-            w.u32(tables.ty(body.local_ty[local as usize]).ok()?);
+        for (_, ty) in params {
+            w.u32(tables.ty(ty).ok()?);
         }
         Some(())
     }
@@ -379,7 +376,7 @@ impl Env<'_> {
         };
         (fields.iter())
             .position(|f| names.text(f.name) == name)
-            .map_or(NONE, hd_tir::ir::u32_of)
+            .map_or(NONE, hd_tir::u32_of)
     }
 
     /// What the stages found of the instances' effects, which one stage

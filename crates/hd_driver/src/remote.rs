@@ -64,16 +64,6 @@ impl Env<'_> {
             low_bits(h.finish())
         })
     }
-
-    /// Parameter `k` of `sig`, of type `ty`, as its body holds it: a `Wire`
-    /// crossing parameter is its literal's code (`fn.crossing.lift`).
-    pub(super) fn crossing_param(&self, sig: &hd_iface::FnSig, k: usize, ty: Ty) -> Ty {
-        let wire = self.run.known.wire;
-        if !(sig.crossing.iter()).any(|c| usize::from(c.param) == k && c.marker == wire) {
-            return ty;
-        }
-        self.run.known.crossing_code(self.run.pool.types(), ty)
-    }
 }
 
 /// The low 64 bits of a digest, a wire number's width.

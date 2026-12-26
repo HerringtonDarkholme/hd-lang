@@ -182,7 +182,7 @@ tests:
     fn raw(map: string) -> string:
         map.replace("hd_web::inner", "_RNvCs7YG8Vh4EwDy_6hd_web5inner")
             .replace("hd_web::alias", "_RNvCs7YG8Vh4EwDy_6hd_web5alias")
-            .replace("hd_check::alias", "_RNvCs7YG8Vh4EwDy_8hd_check5alias")
+            .replace("hd_types::alias", "_RNvCs7YG8Vh4EwDy_8hd_types5alias")
 
     it("web attribution: body bytes reconcile without counting aliases twice"):
         let (map, module) = probe()
@@ -200,7 +200,7 @@ tests:
         with_alias := attribute(same, &module, raw(same)).expect("alias")
         assert_equal(with_alias.functionBytes, 17)
         assert_equal(&with_alias.functions[0].names, &["hd_web::inner", "hd_web::alias"])
-        mixed := same.replace("hd_web::alias", "hd_check::alias")
+        mixed := same.replace("hd_web::alias", "hd_types::alias")
         assert_equal(
             attribute(mixed, &module, raw(mixed)).expect("mixed").crates[0].crate,
             "[shared aliases]",

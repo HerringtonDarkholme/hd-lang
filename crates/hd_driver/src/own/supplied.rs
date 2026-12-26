@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use hd_base::{DefId, HashMap, NotImplemented, PathId, Stage, StageResult};
 use hd_intern::PathKind;
-use hd_tir::ir::Body;
+use hd_tir::Body;
 use hd_types::Ty;
 
 use super::super::opt_stage::{Made, Notes, WRITE};
@@ -125,7 +125,7 @@ impl Env<'_> {
                 let mut tables = self.blank(w);
                 let row = tables.def(method);
                 let ty = tables.ty(self_ty).map_err(|e| e.to_string());
-                let of = stub.map_or(hd_tir::ir::NONE, |t| tables.def(t));
+                let of = stub.map_or(hd_tir::NONE, |t| tables.def(t));
                 w.tell(tables.finish());
                 w.u32(row);
                 w.u32(ty?);
@@ -143,17 +143,17 @@ impl Env<'_> {
                 if r.u8() == 0 {
                     return Some(None);
                 }
-                let (pool, paths, syms) = self.tables();
+                let copied = r.count();
                 let mut bodies = Vec::new();
                 for _ in 0..r.count() {
-                    bodies.push(hd_tir::wire::read_told_body(r, pool, paths, syms, told)?);
+                    bodies.push(Body::read_told(r, self.tables(), told)?);
                 }
                 let t = self.read_told(r, told)?;
                 let mut returns = Vec::new();
                 for _ in 1..bodies.len() {
                     returns.push((t.def(r.u32())?, t.ty(r.u32())?));
                 }
-                Some(Some((bodies, returns)))
+                Some(Some((bodies, copied, returns)))
             },
         );
         asked?;
@@ -161,7 +161,7 @@ impl Env<'_> {
             Ok(Made::Done(made)) => made,
             Ok(Made::Refused(why)) | Err(why) => return Err(failed(&why)),
         };
-        let Some((bodies, returns)) = made else {
+        let Some((bodies, copied, returns)) = made else {
             return Ok(None);
         };
         lock(&self.p.supplied_rets)
@@ -169,14 +169,13 @@ impl Env<'_> {
         let first = bodies.first().ok_or_else(|| failed("it gave no body"))?;
         // Hash the traversal once. Serializing the full target type in every
         // individual factory would multiply work for wide tuples.
-        let (pool, paths, syms) = self.tables();
-        let bytes = hd_tir::wire::write_body(first, pool, paths, syms)?;
+        let bytes = first.write(self.tables())?;
         let index: HashMap<_, _> = (bodies.iter().enumerate())
             .map(|(at, body): (usize, &Body)| (body.item, at))
             .collect();
         Ok(Some(Arc::new(SuppliedFamily {
-            hash: hd_tir::wire::tir_hash(&bytes),
-            inlineable: hd_opt::inline::bounded_inline_metadata(first).is_some(),
+            hash: hd_tir::body::tir_hash(&bytes),
+            copied,
             index,
             bodies,
         })))

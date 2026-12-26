@@ -23,6 +23,7 @@ use pkg.check.body.{
     Taken,
 }
 use pkg.check.lends.Lent
+use pkg.check.normal.normal_row_of
 use pkg.check.needs.{DECLARED, Frame, call_needs, taken_uses}
 use pkg.check.rows.solve.Uses
 use pkg.resolve.heads.{Head, IMPL, body_nodes}
@@ -152,7 +153,8 @@ fn forwarder(
         fuel: fuel(m.u.r.world.fuel),
     }
     scope_generics(&mut ck, outer, generics, def, &sig.generics)
-    ck.rows.push(Frame { kind: DECLARED, row: sig.row })
+    row := normal_row_of(&mut ck, sig.row)
+    ck.rows.push(Frame { kind: DECLARED, row })
 
     at := word(part.node)
     gives := ck.normal(sig.ret)

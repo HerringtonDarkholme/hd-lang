@@ -9,10 +9,10 @@ use std::sync::{Mutex, PoisonError};
 
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, Hash128, NodeIdx, SliceSort as _, Span};
-use hd_check::comparison::SourceFacts;
 use hd_diag::{Code, DiagBuf, Severity};
 use hd_driver::Output;
 use hd_driver::analysis::{AnalysisSink, Module, Requests};
+use hd_driver::check::comparison::SourceFacts;
 use hd_iface::facts::{DeclView, WrittenUse};
 use hd_iface::{ItemData, Src};
 use hd_project::{LintNames, LintTable, MainSite, Role};

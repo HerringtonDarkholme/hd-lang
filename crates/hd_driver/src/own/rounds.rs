@@ -7,7 +7,7 @@
 
 use hd_base::wire::{Reader, Writer};
 use hd_base::{Hash128, HashMap, HashSet, NotImplemented, Stage, StageResult};
-use hd_tir::ir::NONE;
+use hd_tir::NONE;
 
 use super::super::opt_stage::{Made, WALK};
 use super::super::{Env, ProgramTables, Run, lock};
@@ -37,7 +37,7 @@ impl Walking {
     fn number(&mut self, n: Node) -> u32 {
         *self.numbers.entry(n).or_insert_with(|| {
             self.nodes.push(n);
-            hd_tir::ir::u32_of(self.nodes.len() - 1)
+            hd_tir::u32_of(self.nodes.len() - 1)
         })
     }
 

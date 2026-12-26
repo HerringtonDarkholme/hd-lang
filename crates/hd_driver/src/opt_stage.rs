@@ -33,8 +33,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use hd_base::wire::{Reader, Writer};
 use hd_base::work::Counter;
 use hd_base::{DefId, Hash128, NotImplemented, SliceSort as _, Stage, StageResult, WasmTarget};
-use hd_opt::inline::CopyReads;
-use hd_tir::ir::Body;
+use hd_tir::Body;
 use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyList};
 
@@ -163,7 +162,7 @@ type Answer<'a> = dyn FnMut(&str, &mut Vec<Arc<Note>>, &mut Told) -> Vec<u8> + '
 /// it all again, as the one that asked did.
 pub(super) struct Note {
     /// The queries, each with its answer (`own::reuse`).
-    asks: CopyReads,
+    asks: Option<Arc<[u8]>>,
     /// The items outside std whose bodies it looked up, which a dev build
     /// records by themselves (`super::own::reading`).
     bodies: Vec<hd_base::DefId>,
@@ -244,7 +243,7 @@ impl Env<'_> {
         let read = |r: &mut Reader<'_>, told: &mut Told| {
             let (pool, paths, syms) = self.tables();
             let hash = r.hash();
-            let made = hd_tir::wire::read_told_body(r, pool, paths, syms, told)?;
+            let made = Body::read_told(r, (pool, paths, syms), told)?;
             let lifted: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
             let mut n = || usize::try_from(r.u64()).ok();
             let work = super::InlineWork {
@@ -410,8 +409,7 @@ impl Env<'_> {
 
     /// Writes `body` into a message.
     pub(super) fn tell_body(&self, body: &Body, w: &mut Message<'_>) -> Result<(), String> {
-        let (pool, paths, syms) = self.tables();
-        hd_tir::wire::tell_body(body, pool, paths, syms, w.told, &mut w.words)
+        body.tell(self.tables(), w.told, &mut w.words)
             .map_err(|why| format!("its body has no wire form: {why}"))
     }
 
@@ -576,14 +574,14 @@ impl Env<'_> {
         crate::work::stage_ask();
         if let Some(words) = request.strip_prefix("own_summaries ") {
             let mut w = Writer::default();
-            w.u32(hd_tir::ir::NONE);
+            w.u32(hd_tir::NONE);
             let answer = self.summaries_answer(words, which, notes, told);
             w.bytes.extend(answer.unwrap_or_default());
             return w.bytes;
         }
         if let Some(words) = request.strip_prefix("item ") {
             let mut w = Writer::default();
-            w.u32(hd_tir::ir::NONE);
+            w.u32(hd_tir::NONE);
             let answer = self.items_answer(words, notes, told);
             w.bytes.extend(answer.unwrap_or_default());
             return w.bytes;
@@ -595,7 +593,7 @@ impl Env<'_> {
     }
 
     /// The answer `make` gives after the number of its note, or
-    /// [`hd_tir::ir::NONE`] when it read nothing a later build must check, or
+    /// [`hd_tir::NONE`] when it read nothing a later build must check, or
     /// when `make` says that the stage does not keep it.
     pub(super) fn noted(
         &self,
@@ -615,10 +613,10 @@ impl Env<'_> {
         };
         let mut w = Writer::default();
         if kept && read() {
-            w.u32(hd_tir::ir::u32_of(notes.len()));
+            w.u32(hd_tir::u32_of(notes.len()));
             notes.push(Arc::new(Note { asks, bodies }));
         } else {
-            w.u32(hd_tir::ir::NONE);
+            w.u32(hd_tir::NONE);
         }
         w.bytes.extend(answer);
         w.bytes

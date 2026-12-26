@@ -14,7 +14,7 @@ use hd_base::HashMap;
 use std::sync::Arc;
 
 use hd_base::{DefId, Hash128, InstId};
-use hd_tir::ir::{Body, SourceAt};
+use hd_tir::{Body, SourceAt};
 use hd_types::{InternPool, Ty, TyList};
 
 mod type_depth;

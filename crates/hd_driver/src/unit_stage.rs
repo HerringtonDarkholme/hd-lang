@@ -14,13 +14,13 @@
 use std::fmt::Write as _;
 use std::sync::Arc;
 
-use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, FileId, HashMap, ModuleId, NodeIdx};
-use hd_check::comparison::SourceFacts;
-use hd_check::ported::{
+use crate::check::comparison::SourceFacts;
+use crate::check::ported::{
     Cases, Derivations, Given, Heading, Hosts, Joint, Key, Part, Ported, Refusal, Summary,
     read_rows,
 };
+use hd_base::wire::{Reader, Writer};
+use hd_base::{DefId, FileId, HashMap, ModuleId, NodeIdx};
 use hd_iface::UnitIface;
 use hd_iface::iface::{ImportIndex, Names};
 use hd_project::UseRoots;

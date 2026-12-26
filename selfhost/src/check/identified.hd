@@ -249,10 +249,11 @@ impl['a] Reading['a]:
             .Local(l) =>
                 name := self.paths.symbols.resolve(b.local_name[usize(l)])
                 declared := self.span(b.local_syn[usize(l)])
+                start := self.past_borrow(first, last)
                 for (lo, hi) in declared:
-                    if self.src.tkind(first) == .Some(IDENT) && self.src.text(first) == name:
-                        self.wide(first, width, .Local(b.local_ty[usize(l)], lo, hi))
-                        if first == last:
+                    if self.src.tkind(start) == .Some(IDENT) && self.src.text(start) == name:
+                        self.wide(start, width, .Local(b.local_ty[usize(l)], lo, hi))
+                        if start == last:
                             return
             _ => pass
         if self.src.tkind(last) != .Some(IDENT):
@@ -427,10 +428,16 @@ impl['a] Reading['a]:
     fn referred(&self, n: u32) -> (u32, u32)?:
         let (lo, hi) = self.span(n)?
         let (first, last) = self.src.span_tokens(usize(n))
+        t := self.past_borrow(first, last)
+        .Some((if t == first: lo else: self.src.token_span(t).lo, hi))
+
+    # The first token of the place that the tokens `first..=last` borrow, or
+    # `first` where they write no `&`.
+    fn past_borrow(&self, first: u32, last: u32) -> u32:
         let t = first
         while t < last && (self.src.tkind(t) == .Some(AMP) || self.src.tkind(t) == .Some(KW_MUT)):
             t += 1
-        .Some((if t == first: lo else: self.src.token_span(t).lo, hi))
+        t
 
     # What each identifier stands for: its token and the meaning, in no order.
     # An identifier that one offer took is passed over by the wider ones, so
@@ -527,7 +534,7 @@ fn row_of(tables: &mut TableWriter, reading: &Reading, t: u32) -> u32:
 
 tests:
     use std.testing.assert_equal
-    use pkg.syntax.kind.{LET_STMT, PARAMETER}
+    use pkg.syntax.kind.{LET_STMT, PARAMETER, REF_EXPR}
     use pkg.tir.body.{Callee, KIND_FN, L_PARAM, LoanSlot, READ_COPY, local_place}
     use pkg.tir.builder.{TirBuilder, builder}
     use pkg.tir.wire.write_body
@@ -624,6 +631,22 @@ tests:
             _ := t.emit(READ, at, READ_COPY, u32(I32), node(src, FIELD_EXPR, 0))
         )
         assert_equal(lines, ["p@5 local 5..9", "p@23 local 5..9", "p@25 field of app/main/P"])
+
+    it("a borrow names the local after its `&`, and the field it ends with"):
+        text := "fn f(p: P) -> void:\n    g(&p, &mut p.x)\n"
+        lines := told(text, "", fn(src, t, pool, paths, module):
+            of := pool.intern_ty(&.Adt(.Declared(paths.intern(module, ITEM, "P")), pool.list(&[])))
+            p := t.local(of, paths.symbols.intern("p"), L_PARAM, node(src, PARAMETER, 0))
+            r := pool.reference(of, false, false)
+            _ := t.emit(REF, whole(t, p), 0, r, node(src, REF_EXPR, 0))
+            at := t.place(&Place { root: .Local(p), proj: [.Field(0)] })
+            m := pool.reference(u32(I32), true, false)
+            _ := t.emit(REF, at, 1, m, node(src, REF_EXPR, 1))
+        )
+        assert_equal(
+            lines,
+            ["p@5 local 5..9", "p@27 local 5..9", "p@35 local 5..9", "x@37 field of app/main/P"],
+        )
 
     # The borrows of `let a = g(x, y)`, where the call's result has the loan
     # origin 1 and its arguments `origins`.

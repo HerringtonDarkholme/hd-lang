@@ -15,6 +15,7 @@ use pkg.check.noted.header_facts
 use pkg.check.plans.plans_of
 use pkg.check.report.REFUSED
 use pkg.check.told.{Told, nothing_told}
+use pkg.host_abi.c.Table
 use pkg.lint.facts.SourceFacts
 use pkg.resolve.iface.{IfaceOut, encode_dependency, write_iface}
 use pkg.resolve.module.parts_of
@@ -343,16 +344,12 @@ pub fn judge_hosts(
         let (got, _) = declared(&unit, &built, entries)
         assert_equal(got, want, reason=source)
 
-## What the methods of `source`'s traits lend, as [`judge_hosts`] binds them:
-## each method, the place of its parameter and the type of an item.
-pub fn lent_by(source: string, bound: List[(string, string)]) -> List[string]:
+## The C tables of `source`'s traits, as [`judge_hosts`] binds them, each with
+## its library.
+pub fn c_tables_of(source: string, bound: List[(string, string)]) -> List[(string, Table)]:
     let (unit, built) = over_std(source, "app")
-    names := built.unit.names
-    found := unit_errors(&built, &unit.mods, bound_in(names, &bound, "app"))
-    let mut out: List[string] = []
-    for l in &found[0].lent:
-        out.push("${names.display_name(l.method)} ${l.param} ${show_ty(names, l.item)}")
-    out
+    entries := bound_in(built.unit.names, &bound, "app")
+    unit_errors(&built, &unit.mods, entries)[0].c_tables.clone()
 
 ## The types that the check of what crosses at `Vault` of `source` reads.
 pub fn walked_by(source: string) -> usize:

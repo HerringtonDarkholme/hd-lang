@@ -108,7 +108,7 @@ pub struct Callee:
 pub struct Aggregate:
     pub binding: Hash128
     pub ty: u32
-    ## Its value's words (`hd_tir::ir::const_value`).
+    ## Its value's words (`hd_tir::const_value`).
     pub words: List[u32]
     ## Whether some code writes the binding or a place in it, and whether
     ## its init runs again.
@@ -169,6 +169,8 @@ pub struct Inst:
     pub row: List[u32]
     ## As [`Callee.transfers`].
     pub transfers: List[bool]
+    ## Its calls by instruction; the one call of an adapter's body is at
+    ## `NONE`.
     pub calls: Map[u32, Target]
     ## The pointer loans elision keeps: the instruction that takes one, and
     ## the step it lies at.
@@ -386,18 +388,15 @@ struct Part:
     body: u32?
     # The driver's bits of its flags.
     flags: u32
-    # Of an adapter with a body of its own, the body's one call.
-    call: u32?
 
 fn part(i: &mut In) -> Part?:
     row := i.r.u32()
     let body: u32? = read(i)?
     flags := i.r.u32()
-    let call: u32? = read(i)?
-    .Some(Part { row, body, flags, call })
+    .Some(Part { row, body, flags })
 
 fn nothing() -> Part:
-    Part { row: NONE, body: .None, flags: 0, call: .None }
+    Part { row: NONE, body: .None, flags: 0 }
 
 # What the driver says of a callee's body: it has none, one of some other
 # kind, or one of a function.
@@ -557,22 +556,21 @@ impl Reached:
         let mut gives: Adapts? = .None
         if adapter:
             let mut makes: Inst? = .None
-            match part.call:
-                # A plain function whatever its item, so it takes nothing of
-                # the adapter's own.
-                .Some(at) =>
-                    let mut key = stable("linear-adapter-call")
-                    key.hash(of.key)
-                    let mut call = Inst.of_body("$name#0", NONE, u32(VOID))
-                    call.key = key.finish()
-                    call.item = of.item
-                    call.body = part.body
-                    call.flags = flags & (SUSPENDS | ROW_PARAMS)
-                    call.args = args.clone()
-                    # Collection records an adapter's one call at 0.
-                    call.calls = { at: self.target(&of.calls[0]._1) }
-                    makes = .Some(call)
-                .None => pass
+            # A body of its own makes its one call: a plain function whatever
+            # its item, so it takes nothing of the adapter's own.
+            if part.body.is_some():
+                let mut key = stable("linear-adapter-call")
+                key.hash(of.key)
+                let mut call = Inst.of_body("$name#0", NONE, u32(VOID))
+                call.key = key.finish()
+                call.item = of.item
+                call.body = part.body
+                call.flags = flags & (SUSPENDS | ROW_PARAMS)
+                call.args = args.clone()
+                # Collection records the one call at 0, and the emitter
+                # finds where in the body it is.
+                call.calls = { NONE: self.target(&of.calls[0]._1) }
+                makes = .Some(call)
             gives = .Some(Adapts { params: [], borrowed_result: borrows, call: makes })
         inst := Inst {
             key: of.key,

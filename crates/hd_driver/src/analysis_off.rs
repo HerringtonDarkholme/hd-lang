@@ -5,8 +5,8 @@
 use std::convert::Infallible;
 use std::marker::PhantomData;
 
+use crate::check::comparison::SourceFacts;
 use hd_base::{Hash128, NodeIdx, StableHasher};
-use hd_check::comparison::SourceFacts;
 use hd_diag::DiagBuf;
 
 use hd_iface::facts::WrittenUse;

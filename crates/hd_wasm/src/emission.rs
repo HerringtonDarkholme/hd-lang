@@ -8,7 +8,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use hd_base::{Hash128, HashMap, HashSet, InstId, NotImplemented, SliceSort, Stage, StageResult};
-use hd_tir::ir::Body;
+use hd_tir::Body;
 use hd_types::Ty;
 
 use crate::module::wire::Emitted;

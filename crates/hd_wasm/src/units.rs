@@ -189,7 +189,7 @@ impl<'i, 'a> Keys<'i, 'a> {
                 // An instantiated body belongs to one argument list,
                 // shared by its closure sub-bodies. A template can serve
                 // unrelated lists, so its encoding stays standalone.
-                let args = if self.groups.distinct[at].instance {
+                let args = if self.groups.distinct[at].instance() {
                     self.input.collected.table.args[id.idx()]
                 } else {
                     hd_types::TyList::EMPTY

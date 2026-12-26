@@ -1,4 +1,4 @@
-## What emission reads of a body whole: a port of `hd_tir::ir::Topology`,
+## What emission reads of a body whole: a port of `hd_tir::Topology`,
 ## with what emission adds to it. As LLVM keeps a function's loop and
 ## dominance analyses beside it, the facts are made once per body and shared
 ## by its instances.

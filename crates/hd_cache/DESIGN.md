@@ -24,7 +24,7 @@ says.
 | Kind | Content | Written by | Read by |
 | --- | --- | --- | --- |
 | `iface` | nothing: a unit's interface is its row of its source set's `depfiles` record. The kind keeps old disk indexes valid | none | none |
-| `check` | one module and role, in sections: diagnostics with severities and fix-its, metadata with the module's content hash, the module's items, TIR (only when the module has no error), test registrations, the init summary, `dbg` references, frame names with each body's frame sites (each syntax node's code line and newlines past its start, so a warm run's positions read no parse or text); a REPL input adds its bindings | `ModuleFinish` | output, `InitOrder`, D2, `hd check --tests`, `hd test` |
+| `check` | one module and role, in sections: diagnostics with severities and fix-its, metadata with the module's content hash, the module's items, TIR (only when the module has no error), test registrations, the init summary, `dbg` references, frame names with each body's frame sites (each syntax node's code line and newlines past its start, so a warm run's positions read no parse or text), its part of its unit's checks, and the C tables of its host traits; a REPL input adds its bindings | `ModuleFinish` | output, `InitOrder`, D2, `hd check --tests`, `hd test` |
 | `lint` | a root module's lint findings, under its `check_key` and the linter's identity; a hit skips the analysis walk | `ModulePrep` when the lint hook runs on the module | `ModulePrep` |
 | `uses` | a module's uses index, under its `check_key`: what each name it spells refers to, which references read | `ModulePrep` when the run records uses | references (`hd_lsp`) |
 | `parse` | empty: its presence says a file's bytes parse with no diagnostic | `ModulePrep` | `ModulePrep`, before trusting a `check` hit |
@@ -193,7 +193,7 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
 - **Argument-owned impls need no extra hash.** A goal with an open trait
   argument reads impls owned only through a trait argument, from any
   unit in the asking context's closure
-  ([crates/hd_check/DESIGN.md (trait solver) §3.2](../hd_check/DESIGN.md#32-owner-units)).
+  ([docs/compiler/type-checking.md (trait solver) §3.2](../../docs/compiler/type-checking.md#32-owner-units)).
   Such an impl's head is in its unit's `api_hash` and deep hash
   ([crates/hd_iface/DESIGN.md §4.10](../hd_iface/DESIGN.md#410-unit-interface-construction)),
   which the closure lists hold. So adding one rechecks exactly the
@@ -210,7 +210,7 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
   no row per trait: the units of such implementations are read again when
   any interface changes.
 - **The solver memo is never persisted** and is never part of a key. It
-  lives for one run (crates/hd_check/DESIGN.md (trait solver) §7.1). A
+  lives for one run (docs/compiler/type-checking.md (trait solver) §7.1). A
   goal that reads the candidate directory holds its context's
   `ImplUniverseId`, a run ID computed from the closure that the key
   lists.
@@ -618,7 +618,7 @@ the cap, and removed by `hd clean --cache`.
   the copy of the group's packs, whose size the burst bounds.
 - **Why claims cannot deadlock.** A claim is held from a miss to the put of
   the same entry. Every place `hd_driver` misses a claimed kind, and what
-  it reads while it holds the claim (`crates/hd_driver/src/lib.rs`):
+  it reads while it holds the claim (`crates/hd_driver/src/front/`):
   - `parses` (`parse`): it parses one module's text and reads no entry.
   - `unit_graph` (`graph`, each built set's unit rows): it claims its
     sets in key order before it adds any task, so it holds only sets
