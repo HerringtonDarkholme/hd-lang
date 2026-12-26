@@ -23,7 +23,7 @@ use pkg.hash.xxh3.Hash128
 
 ## The version of the stored form this reads and writes
 ## (`module::wire::VERSION`).
-pub let VERSION: u32 = 35
+pub let VERSION: u32 = 36
 
 ## The mark of an id that names the unit's own table.
 pub let LOCAL: u32 = 0x8000_0000
@@ -135,6 +135,9 @@ pub struct Func:
     pub frame_paths: List[string] = []
     ## Whether the function's locals are shared already.
     pub coalesced: bool = false
+    ## Whether the function is as the passes that read it alone leave it
+    ## (`pkg.wasm_opt.alone`).
+    pub cleaned: bool = false
 
 ## A block of the unit's static data.
 @derive(Eq, Hash)
@@ -702,6 +705,7 @@ impl Func:
         self.results.put(o)
         self.locals.put(o)
         self.coalesced.put(o)
+        self.cleaned.put(o)
         # What a rewrite of the body keeps true of it.
         self.origins.put(o)
         self.origin_root.put(o)
@@ -725,6 +729,7 @@ impl Func:
             locals: replace(&mut self.locals, []),
             body: replace(&mut self.body, []),
             coalesced: self.coalesced,
+            cleaned: self.cleaned,
             origins: replace(&mut self.origins, .None),
             origin_root: self.origin_root,
             local_names: replace(&mut self.local_names, .None),
@@ -742,6 +747,7 @@ impl Func:
         self.locals = replace(&mut code.locals, [])
         self.body = replace(&mut code.body, [])
         self.coalesced = code.coalesced
+        self.cleaned = code.cleaned
         self.origins = replace(&mut code.origins, .None)
         self.origin_root = code.origin_root
         self.local_names = replace(&mut code.local_names, .None)
@@ -784,6 +790,7 @@ pub fn next_code(i: &mut In) -> Func?:
             results: read(i)?,
             locals: read(i)?,
             coalesced: read(i)?,
+            cleaned: read(i)?,
             origins: read(i)?,
             origin_root: read(i)?,
             local_names: read(i)?,

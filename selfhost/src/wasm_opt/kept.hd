@@ -1,0 +1,485 @@
+## What the passes of an earlier link made of a unit's functions, for the next
+## link of the program to take.
+##
+## A pass here reads its function and what a worker is told of the program. An
+## entry holds a hash of all that the passes of one unit's functions read: the
+## stored code with what the link's choices change in it, then which parameters
+## hold only constants and which callees do nothing, then which functions are
+## reached and the words of the vtables that they load. While a step's hash is
+## the same, what the step gave is too, and the unit's code is not read. When it
+## is not, the worker reads the code and runs the steps so far, whose results
+## are the ones that it gave. This is ThinLTO's cache, whose key is a module and
+## what the thin link decided of what it names; a step's decisions rest on the
+## results of the one before it, so there is one hash a step, not one key.
+##
+## An edit moves the numbers of the program's symbols. So an entry names what
+## its unit does ([`Numbers`]) by place, and after those what the facts bring:
+## the binding that a global is, a slot of a vtable. Equal facts bring them in
+## one order.
+##
+## The store has one entry for a unit of a program, which the next link that
+## finds other facts replaces.
+##
+## Cost: for each unit, its entries, its stored code's bytes and the words that
+## it loads, once a step.
+use std.mem.replace
+
+use pkg.emit.codec.{Coded, In, Out, new_out, read}
+use pkg.emit.sym.DataAddr
+use pkg.emit.unit.{Func, Ins, LOCAL, Static, next_code}
+use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.types.wire.writer
+use pkg.wasm_opt.constant.VTable
+use pkg.wasm_opt.facts.Env
+use pkg.wasm_opt.ins.NONE
+use pkg.wasm_opt.static_values.Values
+use pkg.wasm_opt.stored.{Edits, Numbering, Numbers, Stored, local, moved, renumbered}
+
+## The version of an entry's form.
+let VERSION: u32 = 1
+
+## What a function names: the functions and the vtables.
+pub struct Edges:
+    pub symbols: List[u32] = []
+    pub vtables: List[u64] = []
+
+impl Edges:
+    fn renumbered[N < Numbering](&self, by: &mut N) -> Edges:
+        Edges {
+            symbols: [for id in &self.symbols => by.name(*id)],
+            vtables: [for id in &self.vtables => by.object(*id)],
+        }
+
+impl Coded for Edges:
+    fn put(&self, o: &mut Out) -> void:
+        self.symbols.put(o)
+        self.vtables.put(o)
+
+    fn get(i: &mut In) -> Edges?:
+        .Some(Edges { symbols: read(i)?, vtables: read(i)? })
+
+## What the last step made of a function: its code, whether it is final, and
+## the static data that the rules made, which it names from [`LOCAL`].
+pub struct Made:
+    pub f: Func
+    pub final: bool
+    pub statics: List[Static] = []
+
+# The place of each number of one unit, by number: a row is another unit's
+# when its stamp is another.
+struct Table:
+    at: List[u32] = []
+    stamp: List[u32] = []
+
+impl Table:
+    fn find(&self, x: u32, stamp: u32) -> u32?:
+        if usize(x) < self.stamp.len() && self.stamp[x] == stamp: .Some(self.at[x]) else: .None
+
+    # Gives `x` the place `at`, unless it has one.
+    fn set(&mut self, x: u32, at: usize, stamp: u32) -> void:
+        if usize(x) >= self.stamp.len():
+            self.stamp.resize(usize(x) + 1, 0)
+            self.at.resize(usize(x) + 1, 0)
+        if self.stamp[x] != stamp:
+            self.stamp[x] = stamp
+            self.at[x] = u32(at)
+
+## The places of one unit's numbers, the unit's own first.
+pub struct Places:
+    stamp: u32 = 0
+    names: Table = Table {}
+    globals: Table = Table {}
+    signatures: Table = Table {}
+    data: Table = Table {}
+    objects: Table = Table {}
+    # The unit's.
+    of: Numbers = Numbers {}
+    # Whether a number with no place gets the next one, or is not to be there.
+    grows: bool = false
+    missing: bool = false
+
+## Room for the places of a unit's numbers, one unit after another.
+pub fn places() -> Places:
+    Places {}
+
+fn placed(table: &mut Table, of: &mut List[u32], x: u32, stamp: u32, grows: bool) -> u32?:
+    match table.find(x, stamp):
+        .Some(at) => .Some(at)
+        .None if grows =>
+            table.set(x, of.len(), stamp)
+            of.push(x)
+            .Some(u32(of.len()) - 1)
+        .None => .None
+
+impl Places:
+    # Takes the numbers of a unit, whose facts may bring more.
+    fn enter(&mut self, of: &mut Numbers) -> void:
+        self.stamp += 1
+        self.of = replace(of, Numbers {})
+        self.grows = true
+        self.missing = false
+        stamp := self.stamp
+        for (table, list) in [
+            (&mut self.names, &self.of.names),
+            (&mut self.globals, &self.of.globals),
+            (&mut self.signatures, &self.of.signatures),
+            (&mut self.data, &self.of.data),
+        ]:
+            for k in 0..list.len():
+                table.set(list[k], k, stamp)
+        for k in 0..self.of.objects.len():
+            self.objects.set(u32(self.of.objects[k]), k, stamp)
+
+    fn leave(&mut self, of: &mut Numbers) -> void:
+        *of = replace(&mut self.of, Numbers {})
+
+    fn numbered(&mut self, at: u32?) -> u32:
+        match at:
+            .Some(at) => LOCAL | at
+            .None =>
+                self.missing = true
+                LOCAL
+
+impl Numbering for Places:
+    fn name(&mut self, id: u32) -> u32:
+        if id == NONE:
+            return id
+        at := placed(&mut self.names, &mut self.of.names, id, self.stamp, self.grows)
+        self.numbered(at)
+
+    fn global(&mut self, id: u32) -> u32:
+        if id == NONE:
+            return id
+        at := placed(&mut self.globals, &mut self.of.globals, id, self.stamp, self.grows)
+        self.numbered(at)
+
+    fn signature(&mut self, id: u32) -> u32:
+        at := placed(&mut self.signatures, &mut self.of.signatures, id, self.stamp, self.grows)
+        self.numbered(at)
+
+    fn data(&mut self, id: u32) -> u32:
+        # What the function's own rules made comes after all others.
+        if local(id):
+            return id + u32(self.of.data.len())
+        at := placed(&mut self.data, &mut self.of.data, id, self.stamp, self.grows)
+        self.numbered(at)
+
+    fn object(&mut self, id: u64) -> u64:
+        let at: u32? = match self.objects.find(u32(id), self.stamp):
+            .Some(at) => .Some(at)
+            .None if self.grows =>
+                at := self.of.objects.len()
+                self.objects.set(u32(id), at, self.stamp)
+                self.of.objects.push(id)
+                .Some(u32(at))
+            .None => .None
+        u64(self.numbered(at))
+
+fn static_moved[N < Numbering](of: Static, by: &mut N) -> Static:
+    match of:
+        .Record(bytes, align, relocs) =>
+            .Record(bytes, align, [for (at, to) in &relocs => (at, moved(to, by))])
+        _ => of
+
+# What a hash is made of: a worker writes the facts in the places of one unit.
+struct Facts['a]:
+    by: &'a mut Places
+    o: Out
+
+impl['a] Facts['a]:
+    # What the program says of the unit's names from `from` on: their arity.
+    fn arities(&mut self, from: usize, env: &Env) -> void:
+        for k in from..self.by.of.names.len():
+            env.arity[self.by.of.names[k]].put(&mut self.o)
+
+    fn code(&mut self, code: &List[Ins]) -> void:
+        self.o.w.len(code.len())
+        for i in code:
+            renumbered(i, self.by).put(&mut self.o)
+
+    # Which of the unit's numbers are one: a pass may compare them.
+    fn twins(&mut self) -> void:
+        by := &*self.by
+        let mut out: List[u32] = []
+        for (table, list) in [
+            (&by.names, &by.of.names),
+            (&by.globals, &by.of.globals),
+            (&by.signatures, &by.of.signatures),
+            (&by.data, &by.of.data),
+        ]:
+            out.push(NONE)
+            for k in 0..list.len():
+                at := table.find(list[k], by.stamp).unwrap_or(NONE)
+                if usize(at) != k:
+                    out.extend([u32(k), at])
+        out.push(NONE)
+        for k in 0..by.of.objects.len():
+            at := by.objects.find(u32(by.of.objects[k]), by.stamp).unwrap_or(NONE)
+            if usize(at) != k:
+                out.extend([u32(k), at])
+        self.o.w.len(out.len())
+        self.o.w.words(&out)
+
+impl Places:
+    ## A hash of what the first step reads of `unit`: the code of its functions,
+    ## in `source`, what `edits` changes in it, what `settings` says, and what
+    ## the program says of the names.
+    pub fn code(
+        &mut self,
+        unit: &mut Stored,
+        source: &mut In,
+        edits: &Edits,
+        settings: &List[u8],
+        skipped: u32,
+        env: &Env,
+    ) -> Hash128:
+        self.enter(&mut unit.numbers)
+        let mut facts = Facts { by: self, o: new_out() }
+        facts.o.w.u32(VERSION)
+        facts.o.w.raw(settings)
+        facts.by.name(skipped).put(&mut facts.o)
+        for g in [env.stack, env.limit, env.tracing, env.floor]:
+            facts.by.global(g).put(&mut facts.o)
+        facts.o.w.len(unit.funcs.len())
+        for (id, (at, len)) in &unit.funcs:
+            facts.by.name(id).put(&mut facts.o)
+            source.r.seek(at)
+            facts.o.w.take_blob(source.r.raw(len))
+        facts.twins()
+        edits.drained.put(&mut facts.o)
+        # What a fact brings is no name of the code, so no edit is of it.
+        for k in 0..facts.by.of.globals.len():
+            match edits.values.get(&facts.by.of.globals[k]):
+                .Some(constant) => facts.code(&[*constant])
+                .None => facts.o.w.len(0)
+        for k in 0..facts.by.of.names.len():
+            name := facts.by.of.names[k]
+            edits.masks.get(&name).copied().put(&mut facts.o)
+            match edits.ways.get(&name):
+                .Some(way) => facts.code(way)
+                .None => facts.o.w.len(0)
+        facts.arities(0, env)
+        for id in &facts.by.of.signatures:
+            env.signatures[*id].put(&mut facts.o)
+        out := xxh3_128(&facts.o.w.bytes)
+        self.leave(&mut unit.numbers)
+        out
+
+    ## A hash of what the rules read: which of the unit's functions are
+    ## `reached`, and the words of the vtables that they name, `edges`, and of
+    ## those that these hold.
+    pub fn words(
+        &mut self,
+        numbers: &mut Numbers,
+        reached: &List[bool],
+        edges: &List[Edges],
+        vtables: &List[VTable],
+        env: &Env,
+    ) -> Hash128:
+        self.enter(numbers)
+        let mut facts = Facts { by: self, o: new_out() }
+        known := facts.by.of.names.len()
+        reached.put(&mut facts.o)
+        let mut wanted: List[bool] = List::filled(facts.by.of.objects.len(), false)
+        for one in edges:
+            for id in &one.vtables:
+                wanted[facts.by.object(*id) & ~u64(LOCAL)] = true
+        let mut work = [for k in 0..wanted.len() if wanted[k] => k]
+        let next: usize = 0
+        while next < work.len():
+            at := work[next]
+            next += 1
+            facts.o.w.len(at)
+            table := &vtables[facts.by.of.objects[at]]
+            for list in [&table.slots, &table.drives]:
+                facts.o.w.len(list.len())
+                for id in list:
+                    facts.by.name(*id).put(&mut facts.o)
+            facts.o.w.len(table.parents.len())
+            for id in &table.parents:
+                parent := usize(facts.by.object(u64(*id)) & ~u64(LOCAL))
+                facts.o.w.len(parent)
+                if parent >= wanted.len():
+                    wanted.push(false)
+                if !wanted[parent]:
+                    wanted[parent] = true
+                    work.push(parent)
+        facts.arities(known, env)
+        out := xxh3_128(&facts.o.w.bytes)
+        self.leave(numbers)
+        out
+
+    # Starts writing what names only what `numbers` has.
+    fn starts(&mut self, numbers: &mut Numbers) -> Out:
+        self.enter(numbers)
+        self.grows = false
+        new_out()
+
+    # What was written since then, or nothing when it names what has no place.
+    fn ends(&mut self, numbers: &mut Numbers, o: Out) -> List[u8]?:
+        self.leave(numbers)
+        if self.missing: .None else: .Some(o.w.bytes)
+
+    pub fn values(&mut self, numbers: &mut Numbers, values: &List[Values]) -> List[u8]?:
+        let mut o = self.starts(numbers)
+        o.w.len(values.len())
+        for one in values:
+            one.renumbered(self).put(&mut o)
+        self.ends(numbers, o)
+
+    pub fn edges(&mut self, numbers: &mut Numbers, edges: &List[Edges]) -> List[u8]?:
+        let mut o = self.starts(numbers)
+        o.w.len(edges.len())
+        for one in edges:
+            let mut one = one.renumbered(self)
+            # In an order that the numbers do not change.
+            one.symbols.sort()
+            one.vtables.sort()
+            one.put(&mut o)
+        self.ends(numbers, o)
+
+    ## Writes what the last step made of the functions, whose code is as it was
+    ## then.
+    pub fn made(&mut self, numbers: &mut Numbers, made: &mut List[Made?]) -> List[u8]?:
+        let mut o = self.starts(numbers)
+        o.w.len(made.len())
+        for one in made:
+            let .Some(one) = one else:
+                o.w.u8(0)
+                continue
+            o.w.u8(1)
+            one.final.put(&mut o)
+            o.w.len(one.statics.len())
+            for of in &one.statics:
+                static_moved(of.clone(), self).put(&mut o)
+            code := [for i in &one.f.body => renumbered(i, self)]
+            body := replace(&mut one.f.body, code)
+            one.f.put_code(&mut o)
+            one.f.body = body
+        self.ends(numbers, o)
+
+## A hash of what the steps read that drop counts and calls: which
+## parameters of the unit's functions hold only constants, `fixed`, and what
+## `quiet` says of the names.
+pub fn quiet_hash(numbers: &Numbers, fixed: &List[List[bool]], quiet: &List[u32?]) -> Hash128:
+    let mut o = new_out()
+    fixed.put(&mut o)
+    for id in &numbers.names:
+        quiet[*id].put(&mut o)
+    xxh3_128(&o.w.bytes)
+
+fn next_values(i: &mut In, numbers: &mut Numbers) -> List[Values]?:
+    let list: List[Values] = read(i)?
+    .Some([for one in &list => one.renumbered(numbers)])
+
+fn next_edges(i: &mut In, numbers: &mut Numbers) -> List[Edges]?:
+    let list: List[Edges] = read(i)?
+    .Some([for one in &list => one.renumbered(numbers)])
+
+# The static data that a function's rules made come after the others that it
+# names ([`Places.data`]).
+fn next_made(i: &mut In, numbers: &mut Numbers) -> List[Made?]?:
+    others := numbers.data.len()
+    let mut out: List[Made?] = []
+    for _ in 0..i.r.count():
+        if i.r.u8() == 0:
+            out.push(.None)
+            continue
+        let final: bool = read(i)?
+        let mut statics: List[Static] = read(i)?
+        for k in numbers.data.len() - others..statics.len():
+            numbers.data.push(LOCAL | u32(k))
+        statics = [for of in statics => static_moved(of, numbers)]
+        let mut f = next_code(i)?
+        numbers.body(&mut f)
+        out.push(.Some(Made { f, final, statics }))
+    .Some(out)
+
+## What the link finds of one unit, step by step, beside what an earlier one
+## found.
+pub struct Kept:
+    # Of each step of the earlier link: its hash, and where what it gave is in
+    # the bytes of the link's request.
+    had: List[(Hash128, (usize, usize))] = []
+    # How many of the first steps are as they were, and the others.
+    same: usize = 0
+    new: List[(Hash128, List[u8])] = []
+    # Whether a step gave something that has no place.
+    lost: bool = false
+
+let STEPS: usize = 3
+
+## What the store has at `had` of `source`: nothing when it is of another form.
+pub fn kept(had: (usize, usize), source: &mut In) -> Kept:
+    let (at, len) = had
+    source.r.seek(at)
+    let mut out = Kept {}
+    if len == 0:
+        return out
+    for _ in 0..STEPS:
+        hash := source.r.hash()
+        n := source.r.count()
+        out.had.push((hash, (source.r.pos(), n)))
+        source.r.skip(n)
+    if source.r.ok() && source.r.pos() == at + len: out else: Kept {}
+
+impl Kept:
+    ## Whether the next step rests on what it did, `hash`, and so did those
+    ## before it. The caller takes what the step gave then, or runs it and adds
+    ## that ([`Kept.add`]).
+    pub fn holds(&self, hash: Hash128) -> bool:
+        next := self.new.is_empty() && !self.lost && self.same < self.had.len()
+        next && self.had[self.same]._0 == hash
+
+    # What the next step gave the earlier link, as `next` reads it; `.None`
+    # when it does not read, and then the step is run.
+    fn take[T](
+        &mut self,
+        source: &mut In,
+        numbers: &mut Numbers,
+        next: fn(&mut In, &mut Numbers) -> T?,
+    ) -> T?:
+        let (at, len) = self.had[self.same]._1
+        source.r.seek(at)
+        given := next(source, numbers)
+        if given.is_none() || !source.r.ok() || source.r.pos() != at + len:
+            self.had.truncate(self.same)
+            return .None
+        self.same += 1
+        given
+
+    pub fn values(&mut self, source: &mut In, numbers: &mut Numbers) -> List[Values]?:
+        self.take(source, numbers, next_values)
+
+    pub fn edges(&mut self, source: &mut In, numbers: &mut Numbers) -> List[Edges]?:
+        self.take(source, numbers, next_edges)
+
+    pub fn made(&mut self, source: &mut In, numbers: &mut Numbers) -> List[Made?]?:
+        self.take(source, numbers, next_made)
+
+    ## Adds a step that rests on `hash` and gave `bytes`; gives whether it gave
+    ## the same as before, when it rests on the same.
+    pub fn add(&mut self, hash: Hash128, bytes: List[u8]?, source: &mut In) -> bool:
+        if self.holds(hash):
+            let (at, len) = self.had[self.same]._1
+            source.r.seek(at)
+            self.same += 1
+            return bytes == .Some(source.r.raw(len))
+        match bytes:
+            .Some(bytes) => self.new.push((hash, bytes))
+            .None => self.lost = true
+        true
+
+    ## The entry of the unit for the store, when it is another one now.
+    pub fn entry(&self, source: &mut In) -> List[u8]?:
+        if self.lost || self.new.is_empty() || self.same + self.new.len() != STEPS:
+            return .None
+        let mut out = writer()
+        for (hash, (at, len)) in self.had.iter().take(self.same):
+            out.hash(hash)
+            source.r.seek(at)
+            out.take_blob(source.r.raw(len))
+        for (hash, bytes) in &self.new:
+            out.hash(hash)
+            out.blob(bytes)
+        .Some(out.bytes)
