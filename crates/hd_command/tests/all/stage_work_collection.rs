@@ -15,6 +15,7 @@ fn dispatch_tables_take_linear_work() {
         &[
             nested(shape("diamond-depth", |n| diamond(0, n), 6)),
             shape("diamond-width", |n| diamond(n, 20), 40),
+            shape("diamond-coercions", |n| repeated(&diamond(10, 20), n), 40),
             shape("late-slots", |n| late_slots(n, 20), 60),
         ],
     );
@@ -46,6 +47,20 @@ fn nested_values_take_linear_work() {
             nested(shape("option-nest", option_nest, 29)),
             nested(shape("generic-nest", generic_nest, 7)),
             nested(shape("newtype-nest", newtype_nest, 7)),
+        ],
+    );
+}
+
+/// A field read, a match arm and a call each take a place in a value from the
+/// value's one layout (#1909, #1926, #2030).
+#[test]
+fn value_parts_take_linear_work() {
+    linear(
+        "parts",
+        &[
+            shape("wide-struct", wide_struct, 60),
+            shape("enum-arms", enum_payload_arms, 60),
+            nested(shape("struct-chain", by_value_struct_chain, 30)),
         ],
     );
 }
@@ -109,6 +124,12 @@ fn diamond(width: usize, depth: usize) -> String {
          pub fn main() -> void $ Console:\n    println(go(&S {}))\n",
     );
     s
+}
+
+/// `program` with its one line of `main` stated `n` times.
+fn repeated(program: &str, n: usize) -> String {
+    let line = "    println(go(&S {}))\n";
+    program.replace(line, &line.repeat(n))
 }
 
 /// #2415: `width` types coerced to `dyn Wide` before any call names
@@ -265,4 +286,58 @@ fn newtype_nest(n: usize) -> String {
         "wrap(".repeat(n),
         ")".repeat(n),
     )
+}
+
+/// A struct of `n` fields, each read once (#1926).
+fn wide_struct(n: usize) -> String {
+    let mut s = String::from("struct Wide:\n");
+    for i in 0..n {
+        let _ = writeln!(s, "    f{i}: i32");
+    }
+    s.push_str("\nfn total(w: Wide) -> i32:\n    w.f0\n");
+    s.push_str("\npub fn main() -> void $ Console:\n    let t = +0\n    w := Wide {\n");
+    for i in 0..n {
+        let _ = writeln!(s, "        f{i}: +1,");
+    }
+    s.push_str("    }\n");
+    for i in 0..n {
+        let _ = writeln!(s, "    t = t + w.f{i}");
+    }
+    s.push_str("    println(\"${t + total(w)}\")\n");
+    s
+}
+
+/// One enum with `n` payload variants, each read by a match arm (#1909).
+fn enum_payload_arms(n: usize) -> String {
+    let mut s = String::from("enum Big:\n    Zero\n");
+    for i in 0..n {
+        let _ = writeln!(s, "    V{i}(x: i32)");
+    }
+    s.push_str("\nfn weigh(b: Big) -> i32:\n    match b:\n        .Zero => +0\n");
+    for i in 0..n {
+        let _ = writeln!(s, "        .V{i}(x) => x + 1");
+    }
+    s.push_str("\npub fn main() -> void $ Console:\n    println(weigh(Big.Zero))\n");
+    s
+}
+
+/// `n` structs, each holding the one before by value, each with a
+/// constructor and a getter that reads the part before: #2030's shape.
+fn by_value_struct_chain(n: usize) -> String {
+    let mut s = String::from(
+        "struct T0:\n    v: i32\n\nfn mk0() -> T0: T0 { v: +1 }\nfn get0(t: T0) -> i32: t.v\n",
+    );
+    for i in 1..n {
+        let p = i - 1;
+        let _ = write!(
+            s,
+            "\nstruct T{i}:\n    inner: T{p}\n    v: i32\n\nfn mk{i}() -> T{i}: T{i} {{ inner: mk{p}(), v: +{i} }}\nfn get{i}(t: T{i}) -> i32: get{p}(t.inner) + 1\n"
+        );
+    }
+    let last = n - 1;
+    let _ = write!(
+        s,
+        "\npub fn main() -> void $ Console:\n    println(\"${{get{last}(mk{last}())}}\")\n"
+    );
+    s
 }

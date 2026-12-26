@@ -25,22 +25,24 @@ pub(super) fn view(p: &super::Program, at: super::Build) -> String {
             out,
             "{} size={} align={} cycle-capable={}{}",
             layout.name,
-            layout.size,
-            layout.align,
-            ty.cycle_capable,
-            niche(layout.niche)
+            layout.at.size,
+            layout.at.align,
+            layout.cycle_capable,
+            niche(layout.at.niche)
         );
-        let counted = |leaves: &[hd_driver::CountedLeaf]| {
+        let counted = |leaves: &[(u32, bool)]| {
             if leaves.is_empty() {
                 return "none".to_owned();
             }
             leaves
                 .iter()
-                .map(|l| format!("{}{}", l.offset, if l.conditional { "?" } else { "" }))
+                .map(|(offset, conditional)| {
+                    format!("{offset}{}", if *conditional { "?" } else { "" })
+                })
                 .collect::<Vec<_>>()
                 .join(", ")
         };
-        let _ = writeln!(out, "  counted: {}", counted(&layout.counted));
+        let _ = writeln!(out, "  counted: {}", counted(&layout.at.counted));
         for f in &layout.fields {
             let _ = writeln!(
                 out,
@@ -48,10 +50,10 @@ pub(super) fn view(p: &super::Program, at: super::Build) -> String {
                 f.path,
                 f.ty,
                 f.offset,
-                f.size,
-                f.align,
-                counted(&f.counted),
-                niche(f.niche)
+                f.at.size,
+                f.at.align,
+                counted(&f.at.counted),
+                niche(f.at.niche)
             );
         }
     }

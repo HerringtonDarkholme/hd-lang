@@ -3375,10 +3375,10 @@ fn wide_struct(n: usize) -> String {
     s
 }
 
-// Checker and emitter: #1926, a struct's fields are found by name in one
-// index per struct, a type's copy answer is walked once per pass and per
-// run, and a field read takes its place from one layout per struct: each
-// read walked or laid out every field of the struct.
+// Checker: #1926, a struct's fields are found by name in one index per
+// struct, and a type's copy answer is walked once per pass and per run:
+// each read walked every field of the struct. The emitter's half is
+// `value_parts_take_linear_work` of hd_command's `stage_work_collection.rs`.
 #[test]
 fn wide_struct_reads_cost_one_probe_per_field() {
     on_test_stack(|| {
@@ -3394,56 +3394,6 @@ fn wide_struct_reads_cost_one_probe_per_field() {
         assert!(
             small > 0 && large <= 10 * small + 100,
             "scan work for 200 and 2,000 fields: {small} and {large}"
-        );
-        let goal = Goal::Program {
-            entry: "main".into(),
-        };
-        let build = |n: usize| {
-            let (out, work) =
-                hd_layout::work::count_member_layouts(|| compile(&wide_struct(n), &goal));
-            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
-            work
-        };
-        let (small, large) = (build(200), build(2_000));
-        // The struct laid out once, then one probe per field read.
-        assert!(
-            small > 0 && large <= 10 * small + 100,
-            "member layouts for 200 and 2,000 fields: {small} and {large}"
-        );
-    });
-}
-
-/// One enum with `n` payload variants, each read by a match arm (#1909).
-fn enum_payload_arms(n: usize) -> String {
-    let mut s = String::from("enum Big:\n    Zero\n");
-    for i in 0..n {
-        let _ = writeln!(s, "    V{i}(x: i32)");
-    }
-    s.push_str("\nfn weigh(b: Big) -> i32:\n    match b:\n        .Zero => +0\n");
-    for i in 0..n {
-        let _ = writeln!(s, "        .V{i}(x) => x + 1");
-    }
-    s.push_str("\npub fn main() -> void $ Console:\n    println(weigh(Big.Zero))\n");
-    s
-}
-
-#[test]
-fn enum_arm_payload_layout_work_is_linear() {
-    on_test_stack(|| {
-        let goal = Goal::Program {
-            entry: "main".into(),
-        };
-        let build = |n| {
-            let (out, work) =
-                hd_layout::work::count_member_layouts(|| compile(&enum_payload_arms(n), &goal));
-            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
-            work
-        };
-        let (small, large) = (build(100), build(1_000));
-        eprintln!("enum payload layout work for 100 and 1,000 arms: {small} and {large}");
-        assert!(
-            small > 0 && large <= 10 * small + 100,
-            "enum payload layout work for 100 and 1,000 arms: {small} and {large}"
         );
     });
 }
@@ -3690,53 +3640,6 @@ fn same_name_trait_methods_ask_the_traits_with_rows_for_the_receiver() {
     });
 }
 
-/// `n` structs, each holding the one before by value, each with a
-/// constructor and a getter that reads the part before: #2030's shape.
-fn by_value_struct_chain(n: usize) -> String {
-    let mut s = String::from(
-        "struct T0:\n    v: i32\n\nfn mk0() -> T0: T0 { v: +1 }\nfn get0(t: T0) -> i32: t.v\n",
-    );
-    for i in 1..n {
-        let p = i - 1;
-        let _ = write!(
-            s,
-            "\nstruct T{i}:\n    inner: T{p}\n    v: i32\n\nfn mk{i}() -> T{i}: T{i} {{ inner: mk{p}(), v: +{i} }}\nfn get{i}(t: T{i}) -> i32: get{p}(t.inner) * 3 + 1\n"
-        );
-    }
-    let last = n - 1;
-    let _ = write!(
-        s,
-        "\npub fn main() -> void $ Console:\n    println(\"${{get{last}(mk{last}())}}\")\n"
-    );
-    s
-}
-
-// Driver and wasm: #2030, outside a link the ownership passes share one
-// layout cache per run on each thread, so each type of the chain is laid
-// out from its parts once per run: each body made a cache of its own and
-// laid out every part of the chain it touched again.
-#[test]
-fn a_by_value_struct_chain_is_laid_out_once_per_run() {
-    on_test_stack(|| {
-        let goal = Goal::Program {
-            entry: "main".into(),
-        };
-        let build = |n: usize| {
-            let (out, work) =
-                hd_layout::work::count_layout_parts(|| compile(&by_value_struct_chain(n), &goal));
-            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
-            work
-        };
-        let (small, large) = (build(100), build(1_000));
-        // Per struct: its layout and walks from its parts, once per
-        // query kind, in Collect and in the link.
-        assert!(
-            small > 0 && large <= 10 * small + 100,
-            "layout parts for 100 and 1,000 structs: {small} and {large}"
-        );
-    });
-}
-
 /// A tuple doubled through `n` aliases (`type D1 = (D0, D0)`) over the
 /// empty tuple, so its `2^n` parts take no storage, built level by level
 /// and passed through a function: a generic one at `D{n}` when `generic`,
@@ -3814,11 +3717,12 @@ fn list_of_doubled_i32(n: usize) -> String {
 }
 
 // #2191: an ownership walk of scalar-only shared types is empty. Finding
-// that fact must not flatten 2^depth scalar leaves to assign walk offsets.
+// that fact must not flatten 2^depth scalar leaves to assign walk offsets:
+// at depth 130 such a walk does not end.
 #[test]
-fn scalar_doubling_ownership_keeps_layout_work_linear() {
+fn scalar_doubling_ownership_does_not_walk_the_leaves() {
     on_test_stack(|| {
-        let measure = |depth: usize| {
+        for depth in [29, 130] {
             let mut text = String::from("type D0 = i32\n");
             for i in 1..=depth {
                 let _ = writeln!(text, "type D{i} = (D{p}, D{p})", p = i - 1);
@@ -3830,69 +3734,31 @@ fn scalar_doubling_ownership_keeps_layout_work_linear() {
                  fn touch(value: &mut D{depth}) -> void: ()\n\n\
                  pub fn main() -> void: touch(&mut large)\n"
             );
-            let ((out, leaves), parts) = hd_layout::work::count_layout_parts(|| {
-                hd_layout::work::count_layout_leaves(|| {
-                    compile(
-                        &text,
-                        &Goal::Program {
-                            entry: "main".into(),
-                        },
-                    )
-                })
-            });
+            let goal = Goal::Program {
+                entry: "main".into(),
+            };
+            let out = compile(&text, &goal);
             let codes: Vec<_> = out.diags.code.iter().map(|c| c.as_str()).collect();
             assert_eq!(codes, ["type-too-large"], "{}", out.render());
-            eprintln!("scalar ownership, depth {depth}: {leaves} leaves, {parts} parts");
-            // The size-only layouts copy at most INDIRECT scalar leaves
-            // per child, two children per level. A full physical layout
-            // of even D28 would copy hundreds of millions instead.
-            assert!(leaves <= 2 * hd_layout::INDIRECT as u64 * parts);
-            parts
-        };
-        // Every root is oversized, so codegen must reject it without
-        // materializing a valid global's genuinely required scalar ABI.
-        // Grow the source by 13 and 26 further shared levels past D29.
-        measure(29);
-        let base = measure(29);
-        let small = measure(42).saturating_sub(base);
-        let large = measure(55).saturating_sub(base);
-        assert!(
-            small > 0 && large <= 2 * small,
-            "13/26 added levels: {small}/{large} layout parts"
-        );
+        }
     });
 }
 
 // Wasm: #2111, a type is checked against the value-size limit through its
-// shape, its size, alignment and niche without its leaves, made once per
-// distinct type from its parts' shapes: the layout copied each part's
-// leaves first, so depth 130 laid out 2^28 leaves of its 28th level (6.9
-// GB) before its 29th overflowed a `u32` sum. Depth 13 builds; depth 130
-// is `type-too-large` after at most as many layouts per level.
+// size, alignment and niche without its leaves, made once per distinct type
+// from its parts': a layout that copies each part's leaves first does not
+// end at depth 130. Depth 13 builds.
 #[test]
 fn a_type_past_the_value_size_limit_stops_without_its_leaves() {
     on_test_stack(|| {
         let goal = Goal::Program {
             entry: "main".into(),
         };
-        let build = |n: usize| {
-            hd_layout::work::count_layout_parts(|| compile(&list_of_doubled_i32(n), &goal))
-        };
-        // The first build lays out std's types too; depth 1 is then the
-        // program's other layouts, which the depth adds to.
-        build(1);
-        let (_, base) = build(1);
-        let (small, a) = build(13);
+        let small = compile(&list_of_doubled_i32(13), &goal);
         assert!(!small.diags.has_errors(), "{}", small.render());
-        let (large, b) = build(130);
+        let large = compile(&list_of_doubled_i32(130), &goal);
         let codes: Vec<&str> = large.diags.code.iter().map(|c| c.as_str()).collect();
         assert_eq!(codes, ["type-too-large"], "{}", large.render());
-        let (a, b) = (a.saturating_sub(base), b.saturating_sub(base));
-        eprintln!("layout parts past depth 1: depth 13 {a}, depth 130 {b}");
-        assert!(
-            a > 0 && b <= 10 * a,
-            "layout parts past depth 1 at depth 13 and 130: {a} and {b}"
-        );
     });
 }
 

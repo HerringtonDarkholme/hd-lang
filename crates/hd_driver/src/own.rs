@@ -98,9 +98,6 @@ pub(super) struct Summaries {
     recorded: reuse::Recorded,
     /// Per module, its lazy bodies and what each calls once.
     module_uses: std::sync::OnceLock<HashMap<usize, hd_opt::inline::ModuleUses>>,
-    /// Per item, type arguments and whether of the exclusive copy, its
-    /// promoted copy (#1151, [`Env::promoted_copy`]), once asked.
-    promoted: std::sync::Mutex<HashMap<PromotedKey, Option<Exclusive>>>,
     /// Each instance's [`Env::stable_id`], once made.
     ids: std::sync::Mutex<HashMap<Node, Hash128>>,
     /// The instances `recorded` and `by_item` hold an entry of, by [`Env::stable_id`]: a stored component's
@@ -137,11 +134,6 @@ impl Summaries {
 /// collection keys them (`hd_mono::rowless`). A non-generic item's, and
 /// a generic item's own body's, has none.
 pub(super) type Node = (DefId, TyList);
-
-/// A promoted copy's item, type arguments, whether of the exclusive copy,
-/// and the parameters its call may pass by value and lend with no count
-/// ([`Env::promoted_copy`]).
-type PromotedKey = (DefId, TyList, bool, u64, u64);
 
 /// Whether the ownership passes make their input an instance body first
 /// (`selfhost/src/program/job.hd` reads the number).
@@ -279,9 +271,8 @@ impl Env<'_> {
             && !hd_wasm::runtime_item(&self.run.names().path(item))
     }
 
-    /// The run's tables, by which a recording of a pass names its ids
-    /// (`hd_tir::replay`).
-    pub(super) fn tables(&self) -> hd_tir::replay::Names<'_> {
+    /// The run's tables, which name the ids of a stage's request.
+    pub(super) fn tables(&self) -> hd_tir::wire::Names<'_> {
         (&self.run.pool, &self.run.paths, &self.run.syms)
     }
 }
@@ -314,7 +305,7 @@ impl OwnCx for Env<'_> {
 
     fn reference_target(&self, ty: Ty) -> Option<Ty> {
         (!self.is_open(ty))
-            .then(|| hd_layout::facts::reference_target_type(&self.run.pool, self, ty))
+            .then(|| hd_mono::held::reference_target_type(&self.run.pool, self, ty))
             .flatten()
     }
 
@@ -368,7 +359,7 @@ impl OwnCx for Env<'_> {
 impl Env<'_> {
     /// Runs `f` in the ownership view: as ownership work ([`OwnWork`]),
     /// over the run's layout cache, never a link's
-    /// ([`hd_layout::cached_apart_for_run`]). The run memoizes the policy
+    /// ([`hd_mono::held::cached_apart_for_run`]). The run memoizes the policy
     /// the passes and emission share (a parameter's mode, a function
     /// input, a type's counted and drop facts, a return loan) once per
     /// type, for every caller; each answer is made here, so it is the
@@ -380,11 +371,11 @@ impl Env<'_> {
     /// caches per memo miss.
     pub(super) fn owning<R>(&self, f: impl FnOnce() -> R) -> R {
         let _work = OwnWork::enter();
-        hd_layout::cached_apart_for_run(self.run.layout_key, f)
+        hd_mono::held::cached_apart_for_run(self.run.layout_key, f)
     }
 
     /// Whether a value of `t` holds a `std.rt.Drop` value
-    /// ([`hd_layout::holds_drop_in`]), over the run's memo: the growing
+    /// ([`hd_mono::held::holds_drop_in`]), over the run's memo: the growing
     /// types of many bodies (`W^i` in the instance for level `i` of a
     /// generic nest) cost each new type once, not its depth (#1912).
     pub(crate) fn holds_drop_value(&self, t: Ty) -> bool {
@@ -394,7 +385,7 @@ impl Env<'_> {
         }
         let answer = self.owning(|| {
             let mut memo = lock(&self.run.drop_types);
-            hd_layout::holds_drop_in(&self.run.pool, self, t, &mut memo)
+            hd_mono::held::holds_drop_in(&self.run.pool, self, t, &mut memo)
         });
         thread_facts(run, |f| f.drops.insert(t, answer));
         answer
@@ -586,8 +577,8 @@ impl Env<'_> {
         let pool = &self.run.pool;
         let facts = self.owning(|| {
             (
-                hd_layout::facts::counted_type(pool, self, t),
-                hd_layout::facts::reference_ownership(pool, self, t),
+                hd_mono::held::counted_type(pool, self, t),
+                hd_mono::held::reference_ownership(pool, self, t),
             )
         });
         let mut memo = lock(&self.run.own_types);
@@ -1078,7 +1069,7 @@ impl Env<'_> {
             .iter()
             .find(|&&(_, m, t)| m == method && t == trait_)?;
         if self.is_open(self_ty)
-            || hd_layout::strip_newtype(&self.run.pool, self, self_ty) != self_ty
+            || hd_mono::layout::strip_newtype(&self.run.pool, self, self_ty) != self_ty
         {
             return None;
         }
@@ -1406,7 +1397,7 @@ impl Env<'_> {
     pub(super) fn inlined_instance(&self, node: Node) -> StageResult<Option<Expanded>> {
         let _span = super::phase("collect: inline");
         // The inliner asks a referent's layout per call site: once per run instead.
-        hd_layout::cached_for_run(self.run.layout_key, || self.instance_uncached(node))
+        hd_mono::held::cached_for_run(self.run.layout_key, || self.instance_uncached(node))
     }
 
     /// Whether `def` is an intrinsic other than a `std.simd` one, whose
@@ -1797,90 +1788,6 @@ impl Env<'_> {
             })
             .fold(0, |mask, (k, _)| mask | 1 << k)
     }
-
-    /// Release (#1151): `def`'s promoted copy at `args` and the parameters
-    /// it takes by value: each `&T` parameter whose referent at `args`
-    /// is small (`hd_layout::facts::lent_referent`; a counted one is lent
-    /// with no count)
-    /// and that the owned body only reads through
-    /// (`hd_tir::own::promote::read_only_params`). With `exclusive`, the
-    /// copy of `def`'s exclusive copy (`sub_flags::EXCLUSIVE`), for a call
-    /// that may run both. Only the parameters in `want` (those whose
-    /// arguments the call may pass by value) are candidates, and of those
-    /// a counted referent's only in `held` (those whose locals the passes
-    /// keep alive over the call). None for a suspending item, or when the
-    /// pipeline does not promote.
-    pub(super) fn promoted_copy(
-        &self,
-        def: DefId,
-        args: TyList,
-        exclusive: bool,
-        (want, held): (u64, u64),
-    ) -> Option<Exclusive> {
-        let all = self
-            .run
-            .summaries
-            .as_ref()
-            .filter(|_| self.run.gates.runs(Step::ArgPromote))?;
-        let at = (def, args, exclusive, want, held);
-        if let Some(hit) = lock(&all.promoted).get(&at) {
-            return hit.clone();
-        }
-        let out = self.promote(def, args, exclusive, (want, held));
-        lock(&all.promoted).insert(at, out.clone());
-        out
-    }
-
-    fn promote(
-        &self,
-        def: DefId,
-        args: TyList,
-        exclusive: bool,
-        (want, held): (u64, u64),
-    ) -> Option<Exclusive> {
-        if ProgramEnv::suspends(self, def) {
-            return None;
-        }
-        // A copy of the body the instance runs, its instance body or its
-        // exclusive copy, whose summary decides how a call passes the rest.
-        let node = self.node(def, args);
-        let excl = exclusive.then(|| self.run.summaries.as_ref()?.exclusive(self.run, node));
-        let instance;
-        let b = match &excl {
-            Some(e) => &*e.as_ref()?.1,
-            None if node.1 == TyList::EMPTY => ProgramEnv::body(self, def)?,
-            None => {
-                instance = self.owned_instance(node).ok().flatten()?;
-                &*instance
-            }
-        };
-        let pool = &self.run.pool;
-        let params = hd_tir::own::params(b);
-        let mut candidates = 0;
-        for (k, &l) in params.iter().enumerate().take(64) {
-            // An instance body's local types are its own, closed.
-            let t = b.local_ty[l as usize];
-            // A counted referent is lent with no count, which needs its
-            // local alive over the call.
-            let counted = hd_layout::facts::promotable_referent(pool, self, t).is_none();
-            if hd_layout::facts::lent_referent(pool, self, t).is_some()
-                && (!counted || held & (1 << k) != 0)
-            {
-                candidates |= 1 << k;
-            }
-        }
-        let mask =
-            hd_tir::own::promote::read_only_params(b, candidates & want, &|c| self.call_reads(c));
-        if mask == 0 {
-            return None;
-        }
-        let referent = |t: Ty| match pool.get(t) {
-            TyData::Ref { inner, .. } => inner,
-            _ => t,
-        };
-        let copy = hd_tir::own::promote::promote(b, mask, referent);
-        Some((mask, std::sync::Arc::new(copy)))
-    }
 }
 
 thread_local! {
@@ -2105,7 +2012,7 @@ impl Run<'_> {
             };
             // As in `Env::inlined_instance`: each layout once per run.
             let Expanded { body, hash, facts } =
-                hd_layout::cached_for_run(self.layout_key, || {
+                hd_mono::held::cached_for_run(self.layout_key, || {
                     let _span = super::phase("collect: inline");
                     env.fold_and_inline((body.item, TyList::EMPTY), &start)
                 })?;

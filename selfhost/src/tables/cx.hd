@@ -7,6 +7,7 @@ use std.collections.Set
 use pkg.emit.asking.cycles_of
 use pkg.emit.code.{Code, new_code}
 use pkg.emit.count.{Counts, new_counts}
+use pkg.emit.signed.cold_transfers
 use pkg.emit.layout.{
     COUNTED,
     Cx as Layouts,
@@ -28,17 +29,17 @@ use pkg.host_abi.schema.{Contract, Identity}
 use pkg.layout.answers.{Answered, answered}
 use pkg.layout.cycles.{Cycles as Graph, RECURSIVE, VALUE}
 use pkg.mono.env.ProgramEnv
-use pkg.mono.keys.{Canons, canons, class_ref}
+use pkg.mono.keys.{Canons, canons}
 use pkg.mono.naming.shown_type
 use pkg.mono.program.{BoundaryCodecs, CallTarget, Collected}
-use pkg.mono.rows.has_row_params
+use pkg.mono.rows.{at_trait_value, slot_context}
 use pkg.mono.subst.{strip_newtype, subst}
 use pkg.mono.whole.Driven
 use pkg.opt.simd_legalize.Vectors
 use pkg.own.cx.ParameterMode
 use pkg.program.build.Build
 use pkg.types.intern.NONE
-use pkg.types.pool.{BOOL, EMPTY_LIST, Pool, RowData, TyData, U64, U8, USIZE, VOID}
+use pkg.types.pool.{BOOL, EMPTY_LIST, Pool, TyData, U64, U8, USIZE, VOID}
 use pkg.types.wire.Reader
 
 ## Why a program has no tables.
@@ -248,10 +249,8 @@ impl Cx:
     ## Whether the frame of a cold call of `def` takes over the argument of a
     ## parameter of type `t`.
     pub fn cold_transfers(&mut self, def: u32, t: u32) -> bool:
-        if !self.env.suspends(def) || self.env.intrinsic(def).is_some():
-            return false
-        let mut types = self.build.types()
-        types.mode(t) == .Owned && !self.holds_drop(t)
+        _ := self.layouts(t)
+        cold_transfers(&self.build, self.env, &mut self.lay, def, t)
 
     ## `method`'s parameters after its receiver, and its result, at `args`,
     ## whose first is `Self`; by default a trait value alone.
@@ -274,10 +273,7 @@ impl Cx:
 
     ## `args` after `Self`, a trait value's.
     pub fn receiver(&self, args: u32) -> u32:
-        let mut pool = self.pool
-        let mut all = [class_ref(&mut *pool)]
-        all.extend(pool.list_items(args))
-        pool.list(&all)
+        at_trait_value(self.pool, args)
 
     ## What the host boundary's values of `t` cross through.
     pub fn codecs(&self, t: u32) -> (&BoundaryCodecs)?:
@@ -300,32 +296,15 @@ impl Cx:
             .Some(at) => name.slice(at + 1, name.len())
             .None => name
 
-    ## Whether the slot of trait method `m` takes a context: its row lists a
-    ## key or names a row parameter of its trait's, or it has row parameters
-    ## of its own. Every trait value of the trait has slots of that shape, so
-    ## `dyn Runnable[$()]`'s takes one too, empty, and a row-polymorphic body
-    ## calls `dyn Runnable[$ R]` the same way (`trait.dyn.generic-trait`).
+    ## Whether the slot of trait method `m` takes a context
+    ## (`pkg.mono.rows.slot_context`).
     pub fn slot_context(&mut self, m: u32) -> bool:
         match self.slot_rows.get(&m).copied():
             .Some(known) => return known
             .None => pass
-        found := self.takes_context(m)
+        found := slot_context(self.pool, self.env, m)
         self.slot_rows[m] = found
         found
-
-    fn takes_context(&self, m: u32) -> bool:
-        if has_row_params(self.env, m):
-            return true
-        # Each argument of the trait a row of one key, the trait's own value: a
-        # row parameter's keys then show it, a type parameter's name it.
-        let (trait_, n) = self.env.parent(m).unwrap_or((m, 1))
-        let mut pool = self.pool
-        key := pool.bare_trait(trait_)
-        row := pool.row(&RowData { keys: [key], params: [] })
-        probe := pool.intern_ty(&.Row(row))
-        args := pool.list(&[for _ in 1..n => probe])
-        full := self.receiver(args)
-        !self.env.row_keys(self.pool, m, full).is_empty()
 
     ## The number of the table stored as `form`: that of an equal one made
     ## before.

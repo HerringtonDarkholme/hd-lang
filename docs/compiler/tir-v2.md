@@ -96,7 +96,7 @@ from types and use sites. The ownership passes keep those marks
   loans.
 - **Counts lower through per-type shims.** A count of a value that is
   not one address calls its type's retain or release shim, a lowered TIR
-  body per type (`hd_layout::shims`); a `Drop` hook runs in place, where
+  body per type (`pkg.layout.shims`); a `Drop` hook runs in place, where
   the value lives.
 
 ## Decisions
@@ -792,7 +792,7 @@ statement is that an LLVM backend could lower it as written.
   parameters, and an instance body (`pkg.mono.instance.instantiate`) keeps it.
   `Elaborated` is a body after its last lowering (`pkg.own.elaborate`):
   what a backend emits. `Lowered` is a body built already lowered, a
-  per-type count shim (`hd_layout::shims`), on which no ownership pass
+  per-type count shim (`pkg.layout.shims`), on which no ownership pass
   runs.
 - **The contract** (invariant 25, `owned::lowered`, one walk,
   O(instructions)). No cleanup scope or `Defer` is left: `pkg.own.scopes`
@@ -801,9 +801,9 @@ statement is that an LLVM backend could lower it as written.
   flag is a `bool` local or cell slot that TIR reads (`own::drop_flags`);
   the backend reads none. Every move of a place is followed, past its
   counts, by its `Empty`, so the backend moves nothing.
-- **Layout** is `hd_layout`, shared by the passes and every backend:
+- **Layout** is `pkg.emit.layout`, shared by the passes and every backend:
   scalar leaves with offsets, rustc's field order and enum tag or niche
-  choice ([lib.rs](../../crates/hd_layout/src/lib.rs)).
+  choice ([layout.hd](../../selfhost/src/emit/layout.hd)).
 - **Tail calls** (`pkg.own.tail`, release only): `Body::tail_calls`
   lists the calls whose value the sub-body returns with nothing run
   after it and no argument into the frame; a backend lowers each as a

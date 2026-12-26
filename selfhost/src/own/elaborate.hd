@@ -949,7 +949,7 @@ fn relist(b: &mut Body, rows: &mut Rows) -> void:
 
 ## The root block of a cell's release, in `b`, whose parameter local `x` is
 ## the address of a `ty` with its drop slots after it: the open drop of `*x`
-## over them (`hd_layout::shims`).
+## over them (`pkg.layout.shims`).
 pub fn cell_drop(b: &mut Body, x: u32, ty: u32, types: *dyn Parts) -> Result[u32, string]:
     e := Elab { types, key: BARE_LOCAL | x, reason: R_LAST_USE, sub: NONE }
     list := e.open(b, [PROJ_DEREF], ty, true)?

@@ -259,6 +259,13 @@ impl Types:
     pub fn mutable_ref(&mut self, t: u32) -> bool:
         self.lay(t).ref_mutable(t)
 
+    ## [`target`], [`ownership`] and [`mutable_ref`] of a reference.
+    pub fn pointer(&mut self, t: u32) -> (u32, bool, bool, bool)?:
+        cx := self.lay(t)
+        let .Ref(target, fat, whole) = cx.kind(t) else:
+            return .None
+        .Some((target, fat, whole, cx.ref_mutable(t)))
+
     pub fn single_counted_address(&mut self, t: u32) -> bool:
         !self.open(t) && self.lay(t).direct(t)
 
@@ -307,6 +314,18 @@ impl Types:
             .Yes => (lent, counted, rooted)
             .No => (.None, counted, rooted.or(lent))
             .Maybe => (.None, counted, rooted)
+
+    ## Whether a promoted copy may take the referent of `t` by value, and
+    ## whether that referent has a counted part.
+    pub fn by_value(&mut self, t: u32) -> (bool, bool):
+        stripped := self.strip(t)
+        match self.pool.get(stripped):
+            .Ref(inner, _, _) => _ := self.lay(inner)
+            _ => return (false, false)
+        cx := &mut self.cx
+        match lent_referent(cx, t):
+            .Some(r) => (true, cx.holds(r, TRACKED))
+            .None => (false, false)
 
     ## Whether a value of `t` copies, with a `&mut` read as reborrowed: the
     ## checker holds its moves. A part that never copies decides before one
