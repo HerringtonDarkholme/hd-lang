@@ -7,6 +7,7 @@ use pkg.syntax.lexer.NONE
 use pkg.syntax.parser.{Parse, parse}
 use pkg.syntax.token.{IDENT, KW_PUB, RAW_IDENT}
 use pkg.syntax.kind.{BLOCK, NAMED_TYPE, REQUIREMENT_ROW}
+use pkg.types.intern.Symbols
 
 ## A byte span of one module's file: the module's index in its unit and
 ## the bytes `lo..hi`.
@@ -15,6 +16,20 @@ pub struct Span:
     pub file: usize
     pub lo: u32
     pub hi: u32
+
+## A walk of the children of a node ([`Src.each`]).
+pub struct Kids:
+    parse: *Parse
+    next: usize
+    end: usize
+
+impl Iterator[usize] for Kids:
+    fn next(&mut self) -> usize?:
+        c := self.next
+        if c >= self.end:
+            return .None
+        self.next = c + usize(self.parse.tree.subtree_len[c])
+        .Some(c)
 
 ## A parsed module: its index in its unit, its parse and its text. The
 ## parse is shared with whoever holds the file, so a module costs its
@@ -54,6 +69,10 @@ impl Src:
     ## The node's children, in order.
     pub fn children(&self, node: usize) -> List[usize]:
         self.parse.tree.children(node)
+
+    ## The node's children, in order, one at a time and without a list.
+    pub fn each(&self, node: usize) -> Kids:
+        Kids { parse: self.parse, next: node + 1, end: self.end(node) }
 
     ## One past the last node under `node`: its descendants are
     ## `node + 1` up to it.
@@ -117,6 +136,25 @@ impl Src:
         if kind == RAW_IDENT && hi - lo >= 2:
             return self.text.slice(lo + 1, hi - 1)
         self.text.slice(lo, hi)
+
+    ## The symbol of [`Src.text`], without a string of its own for one that
+    ## `symbols` met lately.
+    pub fn symbol(&self, symbols: &mut Symbols, t: u32) -> u32:
+        let (lo, hi) = self.text_range(t)
+        symbols.intern_in(self.text, lo, hi)
+
+    ## [`Src.symbol`], when `symbols` has it.
+    pub fn known_symbol(&self, symbols: &mut Symbols, t: u32) -> u32?:
+        let (lo, hi) = self.text_range(t)
+        symbols.find_in(self.text, lo, hi)
+
+    # Where [`Src.text`] lies in the file.
+    fn text_range(&self, t: u32) -> (usize, usize):
+        let .Some(kind) = self.tkind(t) else:
+            return (0, 0)
+        lo := usize(self.parse.tokens.start[usize(t)])
+        hi := usize(self.parse.tokens.end[usize(t)])
+        if kind == RAW_IDENT && hi - lo >= 2: (lo + 1, hi - 1) else: (lo, hi)
 
     ## The tokens the node holds itself, outside its children.
     pub fn direct_tokens(&self, node: usize) -> List[u32]:

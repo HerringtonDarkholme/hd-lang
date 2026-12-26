@@ -387,7 +387,7 @@ fn member_lines(
     text := docs_of(l, node)
     if !text.is_empty():
         docs.push((path.clone(), text))
-    for holder in l.src.children(node):
+    for holder in l.src.each(node):
         hk := l.src.kind(holder)
         if hk != BLOCK && hk != PARAMETER_LIST:
             continue
@@ -401,7 +401,7 @@ fn member_lines(
 
 # The type a `type` declaration writes, a row included.
 fn written_body(l: &Lower, n: usize) -> usize?:
-    for c in l.src.children(n):
+    for c in l.src.each(n):
         if is_type(l.src.kind(c)):
             return .Some(c)
     .None

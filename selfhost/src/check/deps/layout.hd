@@ -155,6 +155,8 @@ pub struct Layouts:
     # Each layout found, and which of them a type has.
     all: List[*Layout] = []
     at: ByType[u32] = by_type(NONE)
+    # How many regions a value of each type has (`Layouts.regions`).
+    widths: ByType[u32] = by_type(NONE)
     # The types whose walk pushed no slot.
     slotless: Set[u32] = Set::new()
     # Whether each part met holds a projection of a trait with lifetimes.
@@ -355,9 +357,23 @@ impl Layouts:
         self.sound.set(t, true)
         true
 
-    ## Whether a value of type `t` may have origins.
+    ## How many regions a value of type `t` has: one for each slot, or one for
+    ## a type that may hold origins and has no slot. Cost: one read, once `t`
+    ## is laid out.
+    pub fn regions(&mut self, t: u32) -> usize:
+        known := self.widths.get(t)
+        if known != NONE:
+            return usize(known)
+        l := self.of(t)
+        n := l.slots.len()
+        width := if n == 0 && l.width > 0: 1 else: n
+        self.widths.set(t, u32(width))
+        width
+
+    ## Whether a value of type `t` may have origins. Its first slot is a top
+    ## one, so it may where it has a region.
     pub fn holds(&mut self, t: u32) -> bool:
-        self.of(t).width > 0
+        self.regions(t) > 0
 
     ## How many slots `t` has.
     pub fn count(&mut self, t: u32) -> usize:

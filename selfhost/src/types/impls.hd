@@ -19,6 +19,7 @@
 use std.collections.Set
 
 use pkg.types.few.Seen
+use pkg.types.ids.Ids
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.Pool
 
@@ -330,14 +331,14 @@ pub let OWN_TABLE: u32 = 0xFFFF_FFFE
 
 ## Which unit declares what: module path node to unit.
 pub struct OwnerMap:
-    by_module: Map[u32, u32]
+    by_module: Ids
 
 pub fn owner_map() -> OwnerMap:
-    OwnerMap { by_module: {} }
+    OwnerMap { by_module: Ids::new() }
 
 impl OwnerMap:
     pub fn insert(&mut self, module: u32, unit: u32) -> void:
-        self.by_module[module] = unit
+        self.by_module.set(module, unit)
 
     ## The unit of the module that declares `d`: two array reads and a
     ## probe, as the path table keeps each node's module.
@@ -346,7 +347,7 @@ impl OwnerMap:
 
     ## The unit of the module whose node is `module`.
     pub fn owner_in(&self, module: u32) -> u32?:
-        self.by_module.get(&module).copied()
+        if module == NONE: .None else: self.by_module.get(module)
 
     ## The unit that owns a type's outer constructor: a declared type's or
     ## a trait value's trait's. Other types own nothing.

@@ -90,6 +90,10 @@ fn parts(pool: &Pool, t: u32, params: (&List[bool])?, out: &mut List[u32]) -> vo
         _ => pass
 
 impl Contained:
+    ## The decision on `d`, if there is one.
+    pub fn known(&self, d: u32) -> (*Holding)?:
+        self.decided.get(&d).copied()
+
     ## The decision on `d`, made first when it is not yet. A declaration
     ## whose unit is not read goes to `missing`, and what is decided without
     ## it is not kept: the ask that follows the read decides it again.

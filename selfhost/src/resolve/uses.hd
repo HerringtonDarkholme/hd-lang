@@ -144,7 +144,7 @@ impl UseDecl:
 ## The top-level use declarations of a file, in order.
 pub fn use_decls(src: &Src, roots: &UseRoots) -> List[UseDecl]:
     let mut out: List[UseDecl] = []
-    for c in src.children(0):
+    for c in src.each(0):
         if src.kind(c) == USE_DECL:
             out.push(use_decl(src, c, roots, false))
     out
@@ -162,9 +162,9 @@ pub fn tests_items(src: &Src) -> List[usize]:
     for c in &src.items:
         if src.kind(*c) != TESTS_BLOCK:
             continue
-        for b in src.children(*c):
+        for b in src.each(*c):
             if src.kind(b) == BLOCK:
-                for item in src.children(b):
+                for item in src.each(b):
                     out.push(item)
     out
 
@@ -208,7 +208,7 @@ fn use_decl(src: &Src, item: usize, roots: &UseRoots, in_tests: bool) -> UseDecl
     match src.child(item, USE_GROUP):
         .Some(g) =>
             let mut names: List[UseName] = []
-            for ui in src.children(g):
+            for ui in src.each(g):
                 if src.kind(ui) != USE_ITEM:
                     continue
                 let mut toks: List[u32] = []

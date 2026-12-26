@@ -182,7 +182,7 @@ pub fn decorator_line(src: &Src, d: usize) -> (string, List[string])?:
     let mut out: List[string] = []
     match arguments(src, d):
         .Some(al) =>
-            for a in src.children(al):
+            for a in src.each(al):
                 out.push(src.node_text(a).trim_matches("\""))
         .None => pass
     .Some((src.text(t), out))
@@ -333,7 +333,7 @@ fn annotate_line(l: &mut Lower, n: usize) -> (u16, bool)?:
         let m: u16 = 0
         match arguments(l.src, d):
             .Some(al) =>
-                for a in l.src.children(al):
+                for a in l.src.each(al):
                     m |= kind_bit(last_ident(l.src, a))
             .None => pass
         match written_callee(l.src, d):
@@ -1075,7 +1075,7 @@ fn check_member_line(l: &mut Lower, line: usize, def: u32, it: &Item, traitless:
         FIELD
     let .Some(list) = l.src.child(line, LIST_EXPR) else:
         return
-    for e in l.src.children(list):
+    for e in l.src.each(list):
         let c: usize? = .Some(e)
         if l.src.kind(e) == CALL_EXPR:
             c = l.src.first_child(e)
@@ -1180,7 +1180,7 @@ fn check_enum(l: &mut Lower, n: usize) -> void:
 fn check_impl(l: &mut Lower, n: usize) -> void:
     _ := check_target(l, n, &Place { kind: IMPL })
     let mut tys: List[usize] = []
-    for c in l.src.children(n):
+    for c in l.src.each(n):
         if is_type(l.src.kind(c)):
             tys.push(c)
     let target: (u32, *Item)? = .None
@@ -1199,7 +1199,7 @@ fn check_impl(l: &mut Lower, n: usize) -> void:
     traitless := tys.len() == 1
     let .Some(b) = l.src.child(n, BLOCK) else:
         return
-    for m in l.src.children(b):
+    for m in l.src.each(b):
         k := l.src.kind(m)
         if k == FN_DECL:
             check_fn(l, m, METHOD, !traitless)

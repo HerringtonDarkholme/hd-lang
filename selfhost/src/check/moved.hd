@@ -38,6 +38,7 @@ use pkg.tir.body.{
 }
 use pkg.tir.body.{Body, CAP_MOVE, is_const, word}
 use pkg.tir.marks.{Part, Reuse, reuses}
+use pkg.tir.slots.OperandTable
 use pkg.tir.tag.{CLOSURE, READ, REF, STORE}
 use pkg.tir.topo.{PlaceView, Topology, view}
 use pkg.types.intern.NONE
@@ -270,10 +271,15 @@ fn takes(b: &Body) -> bool:
     b.cap_mode.contains(&CAP_MOVE)
 
 ## Reports the first use of each binding after a move of it.
-pub fn moved_uses(ck: &mut Ck, topo: &Topology, life: CaptureLife) -> Result[void, Declined]:
+pub fn moved_uses(
+    ck: &mut Ck,
+    topo: &Topology,
+    ops: &OperandTable,
+    life: CaptureLife,
+) -> Result[void, Declined]:
     if !takes(&ck.b.body):
         return .Ok(())
-    let .Some(found) = reuses(&ck.b.body, topo, life.uses) else:
+    let .Some(found) = reuses(&ck.b.body, topo, ops, life.uses) else:
         return .Err(
             "ruled out: use-of-moved-value: a borrowed value whose place changed (checked before)",
         )

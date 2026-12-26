@@ -164,15 +164,17 @@ impl Edits:
         let next: usize = 0
         for i in 0..n:
             while next < anchor.len() && usize(anchor[next]._0) == i:
-                order.push(word(n) + anchor[next]._1)
+                made := word(n) + anchor[next]._1
+                if !dead[usize(made)]:
+                    order.push(made)
                 next += 1
-            order.push(word(i))
+            if !dead[i]:
+                order.push(word(i))
         while next < anchor.len():
-            order.push(word(n) + anchor[next]._1)
+            made := word(n) + anchor[next]._1
+            if !dead[usize(made)]:
+                order.push(made)
             next += 1
-        # A deleted edit's column goes too.
-        if !removed.is_empty():
-            order.retain(fn(x: &u32) -> bool: !dead[usize(*x)])
         reorder(b, &order)
 
 # The lowest column position of an edit before each instruction: past the
@@ -342,10 +344,15 @@ pub fn reorder(b: &mut Body, order: &List[u32]) -> Result[List[u32], string]:
     renumber(b, &new_of)?
     .Ok(new_of)
 
+## The values of `v` by `order`. Cost: those past the first that moves.
 pub fn permute[T < Copy](v: &mut List[T], order: &List[u32]) -> void:
-    old := replace(v, List::with_capacity(order.len()))
-    for o in order:
-        v.push(old[usize(*o)])
+    let same: usize = 0
+    while same < order.len() && usize(order[same]) == same:
+        same += 1
+    old := v.split_off(same)
+    v.reserve(order.len() - same)
+    for k in same..order.len():
+        v.push(old[usize(order[k]) - same])
 
 # Renumbers `b` in place: every operand word, a shared record's once, and
 # every column that names an instruction. A side row whose instruction is

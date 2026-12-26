@@ -120,9 +120,14 @@ impl TirBuilder:
 
     ## The common argument and footer record of a call.
     pub fn call_args_record(&mut self, args: &List[u32], prov: &Providers) -> u32:
-        let mut words = args.clone()
-        words.append(&mut prov.footer())
-        self.record(&words)
+        at := self.record(args)
+        extra := &mut self.body.extra
+        extra[usize(at)] += 3
+        let (kind, a, b) = prov.footer()
+        extra.push(kind)
+        extra.push(a)
+        extra.push(b)
+        at
 
     ## The argument record of a local function's default call: bit `k` of
     ## `lends` is set when the call lends argument `k`, which the default's
@@ -205,7 +210,10 @@ impl TirBuilder:
         ty: u32,
         syn: u32,
     ) -> u32:
-        c := self.record(&callee.words())
+        c := self.record(&[])
+        extra := &mut self.body.extra
+        callee.put(extra)
+        extra[usize(c)] = word(extra.len()) - c - 1
         a := self.call_args_record(args, prov)
         self.emit(CALL, c, a, ty, syn)
 

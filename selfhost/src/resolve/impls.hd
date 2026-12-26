@@ -48,7 +48,7 @@ use std.mem.replace
 
 ## The type children of an implementation: its trait, if any, and target.
 pub fn header_types(l: &Lower, n: usize) -> List[usize]:
-    [for c in l.src.children(n) if is_type(l.src.kind(c)) => c]
+    [for c in l.src.each(n) if is_type(l.src.kind(c)) => c]
 
 ## The distinct types inside `t`, itself first: every part, an opaque
 ## type's arguments and bound included, on an explicit stack (`ty_any`). A
