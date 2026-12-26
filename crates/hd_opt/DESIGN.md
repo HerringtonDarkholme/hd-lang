@@ -274,7 +274,7 @@ for frame slots measured no gain.
   past 63 are always kept; a suspending body has no summary.
 - **Where they are computed** (`hd_driver/src/own.rs`, `Summaries`).
   The driver owns bodies callees first. A recursive component's members
-  borrow by a fixed point (`Env::component_borrows`, Lean 4's borrow
+  borrow by a fixed point (`pkg.program.component`, Lean 4's borrow
   inference): each starts borrowing every value parameter that may hold
   a count, and one a member keeps leaves the assumption until none does.
   Complete write effects per instance are known before the passes run
@@ -282,9 +282,8 @@ for frame slots measured no gain.
 - **Who reads them.** A direct call and an impl call chosen statically
   read the callee's summary; a call through a bound, a trait value, a
   function value or a bang call keeps the declared convention. Every
-  caller and the callee agree through one answer per instance and
-  parameter, and the first answer read stays (`Summaries::of`, each read
-  recorded as it is answered).
+  caller and the callee agree, for a summary is final before any caller's
+  passes read it, each read recorded as it is answered.
 - **Returned parameters**. When `returns` names a lent
   parameter, the callee takes no count of its result, and the caller
   holds the result as a borrow of that argument; a stored or returned

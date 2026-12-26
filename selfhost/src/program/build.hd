@@ -63,6 +63,12 @@ pub struct Kept[T]:
     pub value: T
     pub note: u32
 
+## What the stage worked out from answers, and the frame of what that read.
+@derive(Clone)
+pub struct Worked[T]:
+    value: T
+    frame: u32
+
 ## Kept answers about types. The pool numbers its types from 0, so they are a
 ## row each; a body's own types, whose numbers have bit 31 set, are not.
 pub struct ByType[T]:
@@ -355,6 +361,27 @@ impl Build:
         note := reads.end()
         let mut memo = memo
         memo.put(t, Kept { value: value.clone(), note })
+        value
+
+    ## What `make` works out for `key`, once: kept with the frame of what that
+    ## read, which every use of it reads again.
+    pub fn worked[K < Eq & Hash, T < Clone, F < FnMut() -> T](
+        &self,
+        memo: *mut Map[K, Worked[T]],
+        key: K,
+        mut make: F,
+    ) -> T:
+        let mut reads = self.reads
+        match memo.get(&key):
+            .Some(known) =>
+                reads.take_in(known.frame)
+                return known.value.clone()
+            .None => pass
+        reads.begin()
+        value := make()
+        frame := reads.end()
+        let mut memo = memo
+        memo[key] = Worked { value: value.clone(), frame }
         value
 
     ## A type's record, shared by every question about it.

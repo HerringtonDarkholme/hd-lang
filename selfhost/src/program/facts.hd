@@ -144,19 +144,22 @@ let COLD: u32 = 512
 let FRESH: u32 = 1024
 let TRAIT_METHOD: u32 = 2048
 let SIGNED: u32 = 4096
-let SUSPENDS: u32 = 8192
+pub let SUSPENDS: u32 = 8192
 let HAS_ROW: u32 = 16384
 let ROW_PARAMS: u32 = 32768
 let IN_IMPL: u32 = 65536
-let DECLARED: u32 = 131072
+pub let DECLARED: u32 = 131072
 let HIDDEN_SITE: u32 = 262144
 let NEEDS_ROW: u32 = 524288
 let NOT_COPY: u32 = 1048576
 let HAS_DROP: u32 = 2097152
 let FACT_LOOKUP: u32 = 4194304
 let READS: u32 = 8388608
-let RECEIVER: u32 = 16777216
-let RUNTIME: u32 = 33554432
+pub let HAS_BODY: u32 = 16777216
+let NEWTYPE_IMPL: u32 = 33554432
+pub let IN_SLOT: u32 = 67108864
+let RECEIVER: u32 = 134217728
+let RUNTIME: u32 = 268435456
 
 let HINTS: List[Hint] = [.Default, .Auto, .Always, .Never]
 
@@ -172,9 +175,26 @@ pub enum Data:
     ## The self type, and the list of the trait's arguments.
     Impl(self_ty: u32, args: u32)
 
+## How the backend lowers an intrinsic.
+@derive(Eq)
+pub enum Lowering:
+    ## In place, over values it is given whole.
+    Plain
+    ## By a body that the compiler supplies, called as any other.
+    Body
+    ## As a host operation, which its arguments and its result cross to.
+    Host
+    ## In place, over memory at the raw addresses that these arguments hold.
+    Raw(mask: u32)
+    ## As a reference to the raw address that one of these arguments holds.
+    Reference(mask: u32)
+    ## As a view of the storage of argument `k`.
+    View(k: u32)
+
 pub struct ItemFacts:
     flags: u32
     pub intrinsic: string? = .None
+    pub lowering: Lowering = .Plain
     pub hint: Hint = .Never
     ## The declared parameter types and the result, `NONE` without one.
     pub params: List[u32] = []
@@ -191,6 +211,15 @@ pub struct ItemFacts:
     ## The arguments a call of it only reads through, for an operation with
     ## no body whose declaration says so.
     pub reads: u64? = .None
+    ## The row its signature declares, a row type, or `NONE`.
+    pub row: u32 = NONE
+    ## Whether a lifetime bounds each type parameter of its own.
+    pub bounded: List[bool] = []
+    ## The lifetime each local reference slot of its parameters and then of
+    ## its result names, by its place from 1 in the scope, or 0.
+    pub lifetimes: List[u32] = []
+    ## A trait's direct supertraits, as trait value types.
+    pub supertraits: List[u32] = []
     pub data: Data = .Other
 
 impl ItemFacts:
@@ -271,6 +300,20 @@ impl ItemFacts:
     pub fn fact_lookup(&self) -> bool:
         self.flags & FACT_LOOKUP != 0
 
+    pub fn has_body(&self) -> bool:
+        self.flags & HAS_BODY != 0
+
+    ## Whether it is a derived impl of a newtype, whose methods are its base
+    ## type's.
+    pub fn newtype_impl(&self) -> bool:
+        self.flags & NEWTYPE_IMPL != 0
+
+    ## Whether a trait value's table may hold it: a trait's method with a
+    ## receiver, which names `Self` nowhere else, no generics and no code of
+    ## the compiler's.
+    pub fn in_slot(&self) -> bool:
+        self.flags & IN_SLOT != 0
+
     ## Whether its first parameter is a method's `self`.
     pub fn method(&self) -> bool:
         self.flags & RECEIVER != 0
@@ -284,17 +327,24 @@ impl ItemFacts:
     pub fn row_params(&self) -> bool:
         self.flags & ROW_PARAMS != 0
 
+## A callee that is no intrinsic, as far as one asks only that.
+pub fn no_intrinsic() -> ItemFacts:
+    ItemFacts { flags: 0 }
+
 ## The facts that prove nothing: a function that stays a call.
 pub fn unknown_item() -> ItemFacts:
     ItemFacts { flags: HANDLE | SUSPENDS | ROW_PARAMS }
 
-## Tables, then `count` records. Each is its flags; the intrinsic's name;
+## Tables, then `count` records. Each is its flags; the intrinsic's name, and
+## then two bytes for its lowering's number and what that names;
 ## the hint's place in [`HINTS`]; how many parameters it, the owning impl or
 ## trait, and that trait's declaration have, 0 without one; the rows of the
 ## generics' owner and of that impl or trait; how many arguments an instance
-## has, and for `ROW_PARAMS` a byte for each; for `READS`, its mask; the result's
-## row; the rows of the parameter types; and its data: a byte and what [`Data`] holds, each a
-## row or a count and rows.
+## has, and for `ROW_PARAMS` a byte for each; for `READS`, its mask; the
+## result's row; the rows of the parameter types; the row of its signature's
+## row; a count and bytes for `bounded`; a count and words for `lifetimes`; the
+## supertraits; and its data: a byte and what [`Data`] holds, each a row or a
+## count and rows.
 pub fn read_items(
     r: &mut Reader,
     pool: &mut Pool,
@@ -313,6 +363,15 @@ fn read_item(r: &mut Reader, t: &Tables) -> ItemFacts:
     let mut out = ItemFacts { flags: r.u32() }
     if r.u8() != 0:
         out.intrinsic = .Some(r.str())
+        kind := r.u8()
+        of := u32(r.u8())
+        out.lowering = match kind:
+            1 => .Body
+            2 => .Host
+            3 => .Raw(of)
+            4 => .Reference(of)
+            5 => .View(of)
+            _ => .Plain
     out.hint = HINTS.get(usize(r.u8())).unwrap_or(.Never)
     out.generics = usize(r.u32())
     count := usize(r.u32())
@@ -331,6 +390,10 @@ fn read_item(r: &mut Reader, t: &Tables) -> ItemFacts:
         out.reads = .Some(r.u64())
     out.result = t.ty(r.u32()).unwrap_or(NONE)
     out.params = rows(r, t)
+    out.row = t.ty(r.u32()).unwrap_or(NONE)
+    out.bounded = [for _ in 0..r.count() => r.u8() != 0]
+    out.lifetimes = [for _ in 0..r.count() => r.u32()]
+    out.supertraits = rows(r, t)
     out.data = match r.u8():
         1 => .Struct(rows(r, t))
         2 =>

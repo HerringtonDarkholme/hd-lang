@@ -817,7 +817,7 @@ shims of the parts that have their own. A heap object's release glue
   saw: a list push and a map store move their value in, as a
   `Store` does (the passes count them as consumers); an `@intrinsic` call
   is lowered in place and lends every argument, so the passes pass them
-  lent (`OwnCx::pass`); a lent argument a callee instance owns takes a
+  lent (`passes` in selfhost/src/program/calls.hd); a lent argument a callee instance owns takes a
   count (`push_args`); a parameter its caller lends takes one on entry
   when the body owns it (its sub-body's exit set lists it), while one the
   borrow pass left unowned takes none, and an instance that receives it
@@ -845,9 +845,9 @@ shims of the parts that have their own. A heap object's release glue
 - **What the emitter still decides.** Three choices read the instance's
   layout in the emitter:
   - *A type parameter's value parameter* is owned by the passes
-    (`OwnCx::pass`): an instance that makes it a value moves the argument
+    (`passes` in selfhost/src/program/calls.hd): an instance that makes it a value moves the argument
     in at its last use; a direct call to one that makes it a reference
-    lends the argument in TIR (`OwnCx::pass` reads the instance's type), so
+    lends the argument in TIR (`passes` reads the instance's type), so
     its own `Drop` releases it. A trait call at a closed receiver is read
     the same way: its impl's instance, the base's for a derived newtype
     impl, or a trait value's slot. A derive's generated body serves every
@@ -1758,8 +1758,8 @@ is unchanged.
 
 The ownership passes decide which counts a body elides
 (docs/compiler/tir-v2.md, "The ownership passes"); the emitter lowers
-their decisions and decides none (§23.16). The backend keeps the parameter convention, which `OwnCx::pass`
-reads, and the counts of the code it generates.
+their decisions and decides none (§23.16). The backend keeps the parameter convention, which `passes`
+in selfhost/src/program/calls.hd reads, and the counts of the code it generates.
 
 - **Parameters by their type** (`layout::Pass`). A plain function, one
   that does not suspend, takes a value parameter `T` as its own copy:
@@ -2331,7 +2331,7 @@ is below.
   (`Cx::exclusive_slots`). Every other call, a function value's
   included, runs the plain body, and no borrow flag is needed.
   A caller that hands its own parameter on to a relied-on position gets
-  a copy too (`Env::forwarded_relies`).
+  a copy too (`pkg.program.component`).
 - **Checked by** fixtures covering invalidating alias calls, generic
   getter temporaries and early returns.
 

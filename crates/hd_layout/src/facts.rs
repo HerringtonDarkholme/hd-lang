@@ -4,19 +4,9 @@
 //! may take by value.
 
 use hd_mono::ProgramEnv;
-use hd_types::AdtId;
 use hd_types::{InternPool, Ty, TyData};
 
 use crate::{Kind, kind};
-
-/// The types a value of `ty` holds by value, `ty` stripped of newtypes
-/// first: a tuple's or a union's members, a value enum's payload fields,
-/// a struct's fields (`crate::value_parts`). A collection, a reference
-/// or a scalar holds none in place.
-#[must_use]
-pub fn value_part_types(pool: &InternPool, env: &dyn ProgramEnv, ty: Ty) -> Vec<Ty> {
-    crate::value_parts(pool, env, crate::strip_newtype(pool, env, ty))
-}
 
 /// Whether `ty` needs ownership tracking: a counted leaf or a Drop hook.
 /// This answers the ownership passes' `OwnCx::counted` query for a concrete type.
@@ -34,16 +24,6 @@ pub fn reference_target_type(pool: &InternPool, env: &dyn ProgramEnv, ty: Ty) ->
     }
 }
 
-/// Whether every counted value of `ty` the ownership passes track is a
-/// local reference's, thin or a `&dyn`, which counts nothing, with no
-/// `std.rt.Drop` to run.
-#[must_use]
-pub fn plain_reference_type(pool: &InternPool, env: &dyn ProgramEnv, ty: Ty) -> bool {
-    !crate::holds_drop(pool, env, ty)
-        && crate::tracked(pool, env, ty)
-        && !crate::counted(pool, env, ty)
-}
-
 /// A reference's ownership from one normalized layout query: None for a
 /// non-reference, false for a local loan, true for a counted owner.
 #[must_use]
@@ -51,91 +31,6 @@ pub fn reference_ownership(pool: &InternPool, env: &dyn ProgramEnv, ty: Ty) -> O
     match kind(pool, env, ty) {
         Kind::Ref { whole, .. } => Some(whole),
         Kind::Value => None,
-    }
-}
-
-/// Whether a same-value coercion or read from `from` to `to` lends a
-/// counted reference as a local one (`ref.convert.lend`), which the
-/// ownership passes' `OwnCx::lends` treats as no consumer: a thin `*T` as
-/// a thin `&T`, one address, or a fat `*dyn Tr` as a `&dyn Tr`
-/// (`trait.dyn.ref.counted.lend`), the same trait value, whose object word
-/// lends as a thin address does and whose table word goes along.
-#[must_use]
-pub fn lending_types(pool: &InternPool, env: &dyn ProgramEnv, from: Ty, to: Ty) -> bool {
-    matches!(
-        (kind(pool, env, from), kind(pool, env, to)),
-        (
-            Kind::Ref {
-                whole: true,
-                fat: a,
-                ..
-            },
-            Kind::Ref {
-                whole: false,
-                fat: b,
-                ..
-            },
-        ) if a == b
-    )
-}
-
-/// The parts of a value of `ty`, which names no parameter, laid out in
-/// this backend's locals (`Kind::Value`), into `out`: a newtype's
-/// one field, a struct's fields, a tuple's members, or the payload of
-/// variant `variant` of an enum that does not contain itself. False for
-/// any other type, whose parts no `move` or `Drop` can take one by one:
-/// a scalar, a string, a list, a map, a trait or function value, a
-/// reference, a recursive enum. The ownership passes'
-/// `OwnCx::parts`.
-pub fn in_place_parts(
-    pool: &InternPool,
-    env: &dyn ProgramEnv,
-    ty: Ty,
-    variant: Option<u32>,
-    out: &mut Vec<Ty>,
-) -> bool {
-    out.clear();
-    let t = ty;
-    if let TyData::Adt(AdtId::Declared(def), args) = pool.get(t)
-        && let Some(base) = env.newtype_base(def)
-    {
-        if variant.is_some() {
-            return false;
-        }
-        out.push(hd_mono::subst(pool, env, def, args, base));
-        return true;
-    }
-    if !matches!(kind(pool, env, t), Kind::Value) {
-        return false;
-    }
-    let s = crate::strip_newtype(pool, env, t);
-    if matches!(pool.get(s), TyData::Adt(AdtId::Product { .. }, _)) {
-        out.extend(crate::tuple_members(pool, s));
-        return variant.is_none();
-    }
-    if let Some(vs) = crate::variants(pool, env, s) {
-        let Some(fs) = variant.and_then(|v| vs.get(v as usize)) else {
-            return false;
-        };
-        out.extend(fs.iter().copied());
-        return true;
-    }
-    match pool.get(s) {
-        TyData::Adt(AdtId::Declared(def), args)
-            if variant.is_none()
-                && env.std_kind(def) == hd_mono::layout::StdKind::Other
-                && env.is_struct(def) =>
-        {
-            let Some(fs) = env.data_fields(def) else {
-                return false;
-            };
-            out.extend(
-                fs.into_iter()
-                    .map(|f| hd_mono::subst(pool, env, def, args, f)),
-            );
-            true
-        }
-        _ => false,
     }
 }
 

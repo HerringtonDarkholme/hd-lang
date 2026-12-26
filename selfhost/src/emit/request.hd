@@ -58,7 +58,7 @@ pub let COLD: u32 = 512
 pub let HELD_ACTIVE: u32 = 1024
 pub let GIVES: u32 = 2048
 
-## What a body's calls do with counts and memory (`hd_wasm::ported::BodyCalls`),
+## What a body's calls do with counts and memory (`hd_wasm::BodyCalls`),
 ## each list in instruction order.
 pub struct BodyCalls:
     ## Each argument a call takes with its count, by the call and the

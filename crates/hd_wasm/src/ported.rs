@@ -40,7 +40,6 @@ use hd_layout::rows::Row;
 use hd_mono::dyn_graph::DynPaths;
 use hd_mono::{Sub, Target, TargetKind};
 use hd_tir::ir::{Body, BodyKind, Callee as IrCallee, Coercion, PlaceRoot, Proj, Tag};
-use hd_tir::own::Pass;
 use hd_types::wire::{TableWriter, Tables};
 use hd_types::{AdtId, InternPool, Ty, TyData, TyList};
 
@@ -126,67 +125,6 @@ struct Callee {
 /// The keys of a row in key order, but its open row, and whether it lists
 /// the open row.
 type Keys = (Vec<Ty>, bool);
-
-/// What a body's calls do with counts and memory, which their callees'
-/// declarations and summaries say. The emitter decides what each value and
-/// parameter does with its count from these (`selfhost/src/emit/boundary.hd`).
-/// Each list is in instruction order.
-#[derive(Default)]
-struct BodyCalls {
-    /// Each argument a call takes with its count, by the call and the
-    /// argument's position.
-    owned: Vec<(u32, u32)>,
-    /// In a build that names its counts: those of them whose thin counts
-    /// stay with the caller, as a function value's may.
-    kept: Vec<(u32, u32)>,
-    /// The calls that write no memory their caller can reach, of a body that
-    /// refers to a pointer's target or of a build that names its counts: only
-    /// a short loan and the reason of a copy depend on them.
-    quiet: Vec<u32>,
-}
-
-impl BodyCalls {
-    /// The calls of `b`; `named`: the build names its counts. Cost: one pass
-    /// over the tags, and one question for each argument.
-    fn of(input: &Input<'_>, b: &Body, named: bool) -> Self {
-        let cx = input.own_cx;
-        let mut out = Self::default();
-        let mut refers = named;
-        let mut direct = Vec::new();
-        for (i, tag) in (0..=u32::MAX).zip(&b.tags) {
-            let at = i as usize;
-            if !matches!(tag, Tag::Call | Tag::Await | Tag::CallValue) {
-                continue;
-            }
-            let n = b.call_args(at).len();
-            if *tag == Tag::CallValue {
-                let value = b.value_ty(b.data[at][0]).unwrap_or(Ty::POISON);
-                for k in (0..n).filter(|&k| cx.pass_value(value, k, n) == Pass::Owned) {
-                    out.owned.push((i, hd_tir::ir::u32_of(k)));
-                    if named && cx.function_lends_counts(value, k, n) {
-                        out.kept.push((i, hd_tir::ir::u32_of(k)));
-                    }
-                }
-                continue;
-            }
-            let Some(callee) = b.callee(at) else { continue };
-            for k in (0..n).filter(|&k| cx.pass(&callee, k, n) == Pass::Owned) {
-                out.owned.push((i, hd_tir::ir::u32_of(k)));
-            }
-            if *tag == Tag::Call {
-                refers |= cx.pointer_ref(&callee);
-                direct.push((i, callee));
-            }
-        }
-        if refers {
-            out.quiet = (direct.iter())
-                .filter(|(_, callee)| !cx.may_write(callee))
-                .map(|(i, _)| *i)
-                .collect();
-        }
-        out
-    }
-}
 
 /// One instance to emit.
 struct Inst {
@@ -307,7 +245,7 @@ pub struct Link<'a> {
     body_paths: Vec<Paths>,
     /// What each body's calls do with counts and memory, with what answering
     /// it read, which every instance of the body reads.
-    body_calls: Vec<(BodyCalls, crate::SummaryReads)>,
+    body_calls: Vec<(crate::BodyCalls, crate::SummaryReads)>,
     /// Each with what making its row read, which every caller's part reads.
     callees: Vec<(Callee, crate::SummaryReads)>,
     callee_at: HashMap<(Hash128, TyList), u32>,
@@ -546,12 +484,15 @@ pub trait Emitter: Sync {
 impl<'a> Link<'a> {
     /// What the link of `input`, prepared in `m`, asks of instances `ids`.
     /// `groups` numbers its distinct bodies.
+    ///
+    /// # Errors
+    /// What the program answers of a body's calls ([`Input::body_calls`]).
     pub(crate) fn new(
         input: &Input<'a>,
         m: &Module,
         groups: &crate::emit::BodyGroups<'a>,
         ids: &[InstId],
-    ) -> Self {
+    ) -> StageResult<Self> {
         let mut link = Self::empty(input, m);
         let mut making = Making {
             input,
@@ -566,7 +507,7 @@ impl<'a> Link<'a> {
                 insts.clear();
                 link.inst(&mut making, id, &mut insts)
             });
-            link.insts.push(inst);
+            link.insts.push(inst?);
             link.reads_of.push(Reads { insts, summaries });
         }
         link.lent = lent(input, ids, &link.bodies);
@@ -575,7 +516,7 @@ impl<'a> Link<'a> {
         link.type_ids = link.type_ids(input);
         link.rows = link.layouts(input);
         link.shown = link.shown(input);
-        link
+        Ok(link)
     }
 
     /// What the link of `input`, merged in `m`, asks of count shims `shims`.
@@ -744,7 +685,12 @@ impl<'a> Link<'a> {
     /// Instance `id`'s part, which names its body, boundary and callees by
     /// their numbers in the link. Each instance it reads a fact of goes in
     /// `reads`.
-    fn inst(&mut self, making: &mut Making<'_, 'a>, id: InstId, reads: &mut Vec<Hash128>) -> Inst {
+    fn inst(
+        &mut self,
+        making: &mut Making<'_, 'a>,
+        id: InstId,
+        reads: &mut Vec<Hash128>,
+    ) -> StageResult<Inst> {
         let (input, m, groups) = (making.input, making.m, making.groups);
         let t = &input.collected.table;
         let (item, args) = (t.item[id.idx()], t.args[id.idx()]);
@@ -797,7 +743,7 @@ impl<'a> Link<'a> {
                     let borrows = input.env.return_loan_parameter(ct.item, ct.args).is_some();
                     (ct.item, ct.args, borrows, None)
                 } else {
-                    let call = self.call_body(making, id, &inst, target);
+                    let call = self.call_body(making, id, &inst, target)?;
                     (item, args, false, Some(call))
                 };
             let params = (input.env.params(of).unwrap_or_default().into_iter())
@@ -808,15 +754,20 @@ impl<'a> Link<'a> {
                 borrowed_result,
                 call,
             }));
-            return inst;
+            return Ok(inst);
         }
-        let Some(at) = at else { return inst };
-        inst.body = Some(self.body(making, at));
+        let Some(at) = at else {
+            return Ok(inst);
+        };
+        inst.body = Some(self.body(making, at)?);
+        if let Some(reads) = (input.settling)(id) {
+            crate::absorb(input, &reads);
+        }
         inst.calls = calls.iter().map(|(&i, c)| (i, c.clone())).collect();
         inst.calls.sort_stable_by_key(|c| c.0);
         self.callees(input, m, &inst.calls, reads);
         making.reaches(groups.distinct[at], &mut inst);
-        inst
+        Ok(inst)
     }
 
     /// The function that makes the one call of adapter `of`, instance `id`
@@ -828,7 +779,7 @@ impl<'a> Link<'a> {
         id: InstId,
         of: &Inst,
         target: &Target,
-    ) -> Inst {
+    ) -> StageResult<Inst> {
         let (input, groups) = (making.input, making.groups);
         // ruled out: collection built the adapter's call body.
         let at = crate::emit::required(groups.index(id), "an adapter's call body");
@@ -838,7 +789,7 @@ impl<'a> Link<'a> {
         let mut inst = Inst {
             key: call.key,
             name: format!("{}#0", (input.path)(item)),
-            body: Some(self.body(making, at)),
+            body: Some(self.body(making, at)?),
             sub: 0,
             flags: of.flags & (flags::SUSPENDS | flags::ROW_PARAMS),
             lends: 0,
@@ -857,12 +808,12 @@ impl<'a> Link<'a> {
             adapts: None,
         };
         making.reaches(b, &mut inst);
-        inst
+        Ok(inst)
     }
 
     /// The number of the link's distinct body `at`. The part being made
     /// reads what the program answered of the body's calls.
-    fn body(&mut self, making: &mut Making<'_, 'a>, at: usize) -> u32 {
+    fn body(&mut self, making: &mut Making<'_, 'a>, at: usize) -> StageResult<u32> {
         let number = if let Some(&known) = making.bodies.get(&at) {
             known
         } else {
@@ -870,16 +821,17 @@ impl<'a> Link<'a> {
             let named = self.options & (options::ORIGINS | options::CHECKED) != 0;
             self.bodies.push(b);
             self.body_paths.push(making.coercions(b));
-            self.body_calls.push(crate::recorded(making.input, || {
+            let (calls, reads) = crate::recorded(making.input, || {
                 crate::work::body_calls();
-                BodyCalls::of(making.input, b, named)
-            }));
+                (making.input.body_calls)(b, named)
+            });
+            self.body_calls.push((calls?, reads));
             let number = hd_tir::ir::u32_of(self.bodies.len() - 1);
             making.bodies.insert(at, number);
             number
         };
         crate::absorb(making.input, &self.body_calls[number as usize].1);
-        number
+        Ok(number)
     }
 
     /// Adds what `calls` reach to the link's tables.

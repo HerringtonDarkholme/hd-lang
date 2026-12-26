@@ -36,7 +36,7 @@ pub(crate) fn shim_emitted() {
 }
 
 /// Counts the bodies whose calls the link asks the program about on this
-/// thread: one per body it emits a unit of (`ported::BodyCalls`).
+/// thread: one per body it emits a unit of (`BodyCalls`).
 pub fn count_body_calls<R>(run: impl FnOnce() -> R) -> (R, u64) {
     count(&BODY_CALLS, run)
 }
