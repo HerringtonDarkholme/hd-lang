@@ -135,6 +135,31 @@ fn a_literal_edit_makes_its_body_and_its_inliners_at_any_size() {
     }
 }
 
+/// The declarations' hashes are kept under what the modules declare
+/// (`selfhost/src/program/declared.hd`): an edit in a body reads no
+/// declaration again, and one of a declaration reads each type once.
+#[test]
+fn a_body_edit_reads_no_declaration_again() {
+    let rows = |k: usize| {
+        let store = hd_testkit::warm_std_store();
+        let read = |extra: &str, word: &str| {
+            build(&store, &program(k, extra, word), false)
+                .counters
+                .decl_rows
+        };
+        let cold = read("", "some");
+        assert_eq!(read("", "many"), 0, "k = {k}: an edit in a body");
+        let edited = read("pub struct Added:\n    pub by: W\n\n", "many");
+        assert!(
+            cold > 0 && (cold..=cold + 5).contains(&edited),
+            "k = {k}: {cold} type rows, then {edited}"
+        );
+        cold
+    };
+    let (small, large) = (rows(4), rows(16));
+    assert!(large <= 5 * small, "type rows: {small}, then {large}");
+}
+
 /// Removing the direct calls moves the callbacks to a later walk, when
 /// StringBuilder.push has a lent summary. No counted pointer is forwarded
 /// by push, so that summary cannot change the callbacks' inlining (#3342).

@@ -1207,22 +1207,17 @@ impl ProgramItems {
             })
     }
 
-    /// The items this program holds, each in its current version, but
-    /// those `std` says are std's, reading every record.
-    fn program_items<'s>(
-        &'s self,
-        std: &'s dyn Fn(DefId) -> bool,
-    ) -> impl Iterator<Item = &'s Item> + 's {
-        self.sources
-            .iter()
-            .enumerate()
-            .flat_map(move |(s, source)| {
-                let items = source.items();
-                items.defs().iter().enumerate().filter_map(move |(i, def)| {
-                    let held = self.slots[def.raw() as usize] == Some((u32_of(s), u32_of(i)));
-                    (held && !std(*def)).then(|| items.get(i))?
-                })
+    /// The sources of a declaration that this program holds and `ours` takes.
+    /// Each is a unit's or a module's, so its declarations are taken or left
+    /// together.
+    fn declaring(&self, ours: impl Fn(DefId) -> bool) -> impl Iterator<Item = &ItemSource> {
+        (self.sources.iter().enumerate()).filter_map(move |(s, source)| {
+            let mut defs = source.items().defs().iter().enumerate();
+            defs.any(|(i, def)| {
+                self.slots[def.raw() as usize] == Some((u32_of(s), u32_of(i))) && ours(*def)
             })
+            .then_some(source)
+        })
     }
 
     /// A checked module's items replace earlier versions of those items.
@@ -6009,8 +6004,12 @@ impl<'a> Run<'a> {
     fn decls<'p>(&self, p: &'p ProgramTables) -> &'p unit_decls::Decls {
         p.decls.get_or_init(|| {
             let _span = phase("declarations: deep hashes");
-            let std = |d| self.package != "std" && self.is_std_def(d);
-            unit_decls::Decls::new(&self.names(), p.items.program_items(&std))
+            let ours = |d| self.package == "std" || !self.is_std_def(d);
+            let made = self.with_env(p, |env| env.declared(p.items.declaring(ours)));
+            made.unwrap_or_else(|e| {
+                lock(&p.bodies.own_error).get_or_insert_with(|| e.to_string());
+                unit_decls::Decls::default()
+            })
         })
     }
 
@@ -6116,7 +6115,7 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
     fn type_content(&self, t: Ty) -> Option<Hash128> {
         self.run.type_content(t)
     }
-    fn decls(&self, defs: &[DefId], tys: &[Ty]) -> Option<Hash128> {
+    fn decls(&self, defs: &[DefId], tys: &[Ty]) -> Hash128 {
         self.run.decls(self.p).of(&self.run.names(), defs, tys)
     }
     fn get(&self, key: Hash128, known: &[Ty]) -> Option<hd_wasm::StoredUnit> {

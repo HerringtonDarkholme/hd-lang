@@ -998,9 +998,10 @@ mod packed {
     /// | `owned` | its reader checks the bodies and declarations it recorded (`own::owned_from`, the release ask log) |
     /// | `unit` | its reader checks the reads and summaries it recorded |
     /// | `scans` | its reader checks what the owned form it stands beside was made from, and the bodies it recorded |
+    /// | `decls` | its key holds all that it was made from |
     ///
     /// `iface` has no reader or writer, and `clpack` is a loose file.
-    const RECORDED: [EntryKind; 10] = [
+    const RECORDED: [EntryKind; 11] = [
         EntryKind::Check,
         EntryKind::Uses,
         EntryKind::Lint,
@@ -1011,6 +1012,7 @@ mod packed {
         EntryKind::Owned,
         EntryKind::Unit,
         EntryKind::Scans,
+        EntryKind::Decls,
     ];
 
     fn recorded(kind: u16) -> bool {

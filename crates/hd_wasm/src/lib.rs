@@ -191,8 +191,8 @@ pub trait UnitStore: Sync {
     /// declarations `tys` name reach (each declaration's record, the
     /// declarations it names, and the impls that name it), by stable
     /// path: what a unit's emission can read of the program's
-    /// declarations. `None` when one has no record the store can hash.
-    fn decls(&self, defs: &[DefId], tys: &[Ty]) -> Option<Hash128>;
+    /// declarations.
+    fn decls(&self, defs: &[DefId], tys: &[Ty]) -> Hash128;
     /// The hash of what `t` is ([`hd_types::content`]); `None` for a type that
     /// no entry holds.
     fn type_content(&self, t: Ty) -> Option<Hash128>;

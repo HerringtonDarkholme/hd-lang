@@ -1447,9 +1447,7 @@ impl Run<'_> {
         for &(_, args) in nodes {
             tys.extend_from_slice(self.pool.list_items(args));
         }
-        let decls = self
-            .decls(p)
-            .rows(&self.names(), out.iter().copied(), &tys)?;
+        let decls = self.decls(p).rows(&self.names(), out.iter().copied(), &tys);
         let mut bodies = Vec::new();
         for &d in nodes.iter().map(|(d, _)| d).chain(reads) {
             // A std body names only std's declarations, which the
@@ -1480,7 +1478,7 @@ impl Run<'_> {
         *lazy.decls.get_or_init(|| {
             let (_, entry, at) = lazy.wire.as_ref()?;
             let paths = hd_tir::body::path_hashes(entry.get(at.clone())?)?;
-            let rows = self.decls(p).rows(&self.names(), paths, &[])?;
+            let rows = self.decls(p).rows(&self.names(), paths, &[]);
             let mut k = StableHasher::new("body-declarations-v1");
             k.len(rows.len());
             for (path, deep) in rows {
@@ -1562,6 +1560,9 @@ impl Run<'_> {
         // on other threads what the job's own reading wants
         // ([`reading`]).
         debug_assert!(READS.with_borrow(Vec::is_empty), "a walk inside a job");
+        // Every stored form is checked against them, on any thread, and here
+        // the jobs that make them can still divide among the threads.
+        self.decls(p);
         // A stage that fails here leaves the bodies unowned.
         if let Err(e) = self.with_env(p, |env| env.own_walk(&roots)) {
             lock(&p.bodies.own_error).get_or_insert_with(|| e.to_string());
