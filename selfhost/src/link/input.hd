@@ -79,6 +79,9 @@ pub struct Input:
     ## not depend on them.
     pub crew: (*mut dyn Crew)? = .None
     pub workers: usize = 1
+    ## What it was read from, where the code of its units is stored
+    ## (`Unit.codes`). No part of the stored form either.
+    pub source: List[u8] = []
     ## The instances, in content order.
     pub insts: List[Inst] = []
     ## The module inits, in the order they run.
@@ -267,7 +270,11 @@ pub fn rest_of(i: &mut In) -> Input?:
         skipped_test: read(i)?,
         sections: read(i)?,
     }
-    if i.r.ok() && i.r.at_end(): .Some(input) else: .None
+    if !i.r.ok() || !i.r.at_end():
+        return .None
+    let mut input = input
+    input.source = i.r.give()
+    .Some(input)
 
 tests:
     use pkg.emit.rt.probe.key
