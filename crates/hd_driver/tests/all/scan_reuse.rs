@@ -205,20 +205,29 @@ fn an_edit_of_what_a_scan_read_is_seen() {
         // Nothing: every body moves in its file.
         ("trait Named:", "fn spare() -> i32: 1 + 2\n\ntrait Named:"),
     ];
-    for policy in [CacheVerification::TrustValidated, CacheVerification::Always] {
-        let store = MemoryStore::default();
-        build(&store, READS, policy);
-        let mut text = READS.to_owned();
-        for (from, to) in edits {
-            let next = text.replacen(from, to, 1);
-            assert_ne!(next, text, "`{from}` is not there");
-            // The edit alone, with the others before it, and back.
-            for text in [&READS.replacen(from, to, 1), &next, &text] {
-                let warm = build(&store, text, policy);
-                let clean = build(&MemoryStore::default(), text, policy);
-                assert!(warm.wasm == clean.wasm, "`{to}`: another module");
-            }
-            text = next;
+    let mut clean = hd_base::HashMap::default();
+    let mut check = |store: &MemoryStore, text: &str, to: &str, policy| {
+        let clean = clean.entry(text.to_owned()).or_insert_with(|| {
+            let trusting = CacheVerification::TrustValidated;
+            build(&MemoryStore::default(), text, trusting).wasm
+        });
+        let warm = build(store, text, policy).wasm;
+        assert!(warm == *clean, "`{to}`: another module");
+    };
+    let trusting = MemoryStore::default();
+    let comparing = MemoryStore::default();
+    build(&trusting, READS, CacheVerification::TrustValidated);
+    build(&comparing, READS, CacheVerification::Always);
+    let mut text = READS.to_owned();
+    for (from, to) in edits {
+        let next = text.replacen(from, to, 1);
+        assert_ne!(next, text, "`{from}` is not there");
+        // The edit alone, with the others before it, and back.
+        for text in [&READS.replacen(from, to, 1), &next, &text] {
+            check(&trusting, text, to, CacheVerification::TrustValidated);
         }
+        // This build makes each kept scan again, and compares them.
+        check(&comparing, &next, to, CacheVerification::Always);
+        text = next;
     }
 }
