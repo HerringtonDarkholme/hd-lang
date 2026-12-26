@@ -255,8 +255,7 @@
             br 1
           end
           i32.const 0
-          i32.const 0
-          local.set $entry
+          local.tee $entry
           local.set $gmask
         end
         block
@@ -287,36 +286,34 @@
     ;; 24 |     total
     local.get $total
   )
-  (func $sum_hits (param $values i32) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $value i32) (local $entry i32) (local $gmask i32) (local $base i32) (local $x i64) (local $lx i64) (local $ll i64) (local $hash i32) (local $g i32) (local $at i32) (local $t5 i32) (local $found_hash i32) (local $found i32) (local $t6 i32)
+  (func $sum_hits (param $values i32) (param $n i32) (result i32) (local $total i32) (local $t4 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i64) (local $value i32) (local $entry i32) (local $gmask i32) (local $base i32) (local $x i64) (local $lx i64) (local $ll i64) (local $hash i32) (local $g i32) (local $at i32) (local $t5 i32) (local $found_hash i32) (local $found i32) (local $t6 i32)
     ;; 12 |     for i in 0..n:
-    i32.const 0
-    local.set $t0
     local.get $values
     i32.load $heap offset=20
-    local.set $t1
+    local.set $t0
     local.get $values
     i32.load $heap offset=16
-    local.set $t2
+    local.set $t1
     local.get $values
     i32.load $heap
-    local.set $t3
+    local.set $t2
     local.get $values
     i64.load $heap offset=8
-    local.set $t4
+    local.set $t3
     block
       loop
-        local.get $t0
+        local.get $t4
         local.get $n
         i32.ge_s
         br_if 1
-        local.get $t0
+        local.get $t4
         local.tee $value
         i32.const 1
         i32.add
-        local.set $t0
+        local.set $t4
     ;; 13 |         total += values.get(&i).copied().unwrap_or(+0)
         block
-          local.get $t1
+          local.get $t0
           i32.eqz
           if
             i32.const 0
@@ -325,14 +322,14 @@
             local.set $value
             br 1
           end
-          local.get $t2
+          local.get $t1
           i32.const 2
           i32.shr_u
           i32.const 1
           i32.sub
           local.set $gmask
-          local.get $t3
           local.get $t2
+          local.get $t1
           i32.const 16
           i32.mul
           i32.add
@@ -341,7 +338,7 @@
           local.get $value
           i64.extend_i32_u
           i64.or
-          local.get $t4
+          local.get $t3
           i64.xor
           local.tee $x
           i64.const 4294967295
@@ -509,7 +506,7 @@
             local.get $value
             i32.eqz
             br_if 0
-            local.get $t3
+            local.get $t2
             local.get $entry
             i32.const 16
             i32.mul
@@ -551,8 +548,7 @@
             br 1
           end
           i32.const 0
-          i32.const 0
-          local.set $value
+          local.tee $value
           local.set $entry
         end
         block

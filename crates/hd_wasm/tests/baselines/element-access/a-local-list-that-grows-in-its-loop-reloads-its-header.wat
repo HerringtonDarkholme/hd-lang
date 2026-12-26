@@ -6,8 +6,6 @@
   (func $grow (param $n i32) (result i64) (local $t2 i32) (local $alignment i32) (local $xs.buffer.ptr i32) (local $xs.len i32) (local $t1 i32) (local $sum i64) (local $t0 i32) (local $value'1 i32) (local $value'2 i64)
     ;; ...
     ;; 12 |     for i in 0..n:
-    i32.const 0
-    local.set $t0
     block
       loop
         local.get $t0

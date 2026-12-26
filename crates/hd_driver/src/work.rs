@@ -10,6 +10,7 @@ thread_local! {
     static INIT_ORDER_STEPS: Cell<Option<u64>> = const { Cell::new(None) };
     static EMISSIONS: Cell<Option<u64>> = const { Cell::new(None) };
     static STAGE_ASKS: Cell<Option<u64>> = const { Cell::new(None) };
+    static SITE_JOBS: Cell<Option<u64>> = const { Cell::new(None) };
     static POSITION_MODULE_PROBES: Cell<Option<u64>> = const { Cell::new(None) };
     static TYPE_DEF_VISITS: Cell<Option<u64>> = const { Cell::new(None) };
 }
@@ -82,6 +83,16 @@ pub fn count_stage_asks<R>(run: impl FnOnce() -> R) -> (R, u64) {
 
 pub(crate) fn stage_ask() {
     tally(&STAGE_ASKS, 1);
+}
+
+/// Counts the jobs on this thread that ask the optimizer's stage what the
+/// calls of finished bodies do (`own::sites`).
+pub fn count_site_jobs<R>(run: impl FnOnce() -> R) -> (R, u64) {
+    count(&SITE_JOBS, run)
+}
+
+pub(crate) fn site_job() {
+    tally(&SITE_JOBS, 1);
 }
 
 /// Counts the module paths [`crate::Positions`] compares on this thread

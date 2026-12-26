@@ -101,6 +101,7 @@
     i32.const 33
     i32.store8 $heap
     local.get $t0
+    local.get $t0
     local.get $t1
     ;; 49 |         borrowed.len() + copy.len()
     global.get $heap_floor
@@ -109,9 +110,6 @@
       local.get $t1
       call $rt:release_known
     end
-    ;; 47 |         borrowed := &(value + "!")
-    local.get $t0
-    ;; 49 |         borrowed.len() + copy.len()
     i32.add
   )
   (func $"impl Probes.pointer" (param $value i32) (result i32)

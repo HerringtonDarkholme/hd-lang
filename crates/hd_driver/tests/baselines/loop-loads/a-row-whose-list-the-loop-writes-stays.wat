@@ -4,8 +4,6 @@
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $smear (param $rows i32) (param $i i32) (param $n i32) (result f64) (local $total f64) (local $t0 i32) (local $value i32) (local $self i32)
     ;; 7 |     for k in 0..n:
-    i32.const 0
-    local.set $t0
     block
       loop
         local.get $t0

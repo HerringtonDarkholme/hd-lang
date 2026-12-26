@@ -669,9 +669,10 @@ lowers their instructions.
   pair. Variants share a value where they have the same leaf at the same
   offset. A value the taken variant does not use holds the bytes that
   variant puts there, as a load from memory gives it
-  (`layout::variant_steps`), so the values store in any order and a load,
-  a store or a copy is one per value, with no branch on the tag. Every
-  counted address is a whole value.
+  (`layout::variant_steps`), so the values store in any order with no branch
+  on the tag, and a store writes only those whose bytes no wider one holds
+  (`outermost`), as LLVM copies an enum by its widest scalars. Every counted
+  address is a whole value.
 - **Matches on enums.** A decision's chain of
   `SwitchTag`s on one value branches once on the tag: two targets that
   only go to arms are one `br_if`. A single window of fewer than four
@@ -2985,14 +2986,17 @@ two. A request's last byte says what it asks.
 the stage frame of `crates/hd_syntax/DESIGN.md` §4.7. A small link or one
 thread makes one request. A larger one makes two a thread, each to an
 instance of its own, for runs of neighbours of about equal length: a unit
-does not depend on what is asked with it. Once the units ask for count
-shims, it asks for those in one request. So a link makes no host call per
+does not depend on what is asked with it. The count shims that the units ask
+for go the same way. The threads make those alone, and what they ask for in
+turn that the link lacks is one last request, so a nest of types is not one
+request for each level. So a link makes no host call per
 function, a rebuild sends what the edit reaches, and one whose units are all
 stored makes no call.
 
 - **The request** (`ported::Link`) holds the asked instances alone, and
   what emission reads outside their
-  bodies: the build's settings, the bodies in their wire form, their
+  bodies: the build's settings, the bodies as columns of whole words
+  (`hd_tir::wire::write_body_in`), since each is read once and never stored, their
   ownership boundaries, the callees, and each instance's call targets, kept pointer loans, captures, provider
   rows and source anchors. Types and declarations are named by
   position in one table each. It is linear in the bodies and the calls.

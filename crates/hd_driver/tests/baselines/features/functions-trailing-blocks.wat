@@ -24,6 +24,8 @@
     i32.add
     i32.const 33
     i32.store8 $heap
+    i32.const 1
+    local.get $t0
     local.get $t1
     global.get $heap_floor
     i32.ge_u
@@ -31,8 +33,6 @@
       local.get $t1
       call $rt:release_known
     end
-    i32.const 1
-    local.get $t0
     i32.add
   )
   (func $measure (param $label.0 i32) (param $label.1 i32) (param $body i32) (result i32)
@@ -43,15 +43,16 @@
     i32.load $heap
     call_indirect $table0 (param i32 i32) (result i32 i32)
     local.set $label.0
-    local.tee $body
+    local.set $body
+    local.get $label.1
+    local.get $label.0
+    local.get $body
     global.get $heap_floor
     i32.ge_u
     if
       local.get $body
       call $rt:release_ref
     end
-    local.get $label.1
-    local.get $label.0
     i32.add
   )
   (func $twice (param $body i32) (result i32)

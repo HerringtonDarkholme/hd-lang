@@ -31,8 +31,6 @@
   )
   (func $sum (param $tape i32) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32)
     ;; 28 |     for i in 0..n:
-    i32.const 0
-    local.set $t0
     block
       loop
         local.get $t0
@@ -115,8 +113,6 @@
   )
   (func $counted (param $tape i32) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32)
     ;; 35 |     for i in 0..n:
-    i32.const 0
-    local.set $t0
     block
       loop
         local.get $t0
@@ -211,8 +207,6 @@
   )
   (func $width (param $tape i32) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32)
     ;; 42 |     for i in 0..n:
-    i32.const 0
-    local.set $t0
     block
       loop
         local.get $t0

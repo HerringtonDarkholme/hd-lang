@@ -139,6 +139,8 @@
     ;; 13 |         if t.len() > 9:
         end
     ;; 15 |         n += t.len()
+        local.get $n
+        local.get $xs.len
         local.get $t.0
         global.get $heap_floor
         i32.ge_u
@@ -146,8 +148,6 @@
           local.get $t.0
           call $rt:release_known
         end
-        local.get $n
-        local.get $xs.len
         i32.add
         local.set $n
     ;; 9 |     for x in xs:

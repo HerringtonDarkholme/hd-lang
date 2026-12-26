@@ -3,33 +3,31 @@
   (import "fixture" "impl[T] List[T].reserve_for[i64]" (func $"impl[T] List[T].reserve_for[i64]" (param i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $before (param $xs i32) (param $n i32) (result i64) (local $s i64) (local $t0 i32) (local $t1 i32) (local $value i32)
+  (func $before (param $xs i32) (param $n i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32) (local $value i32)
     ;; 30 |     for i in 0..n:
-    i32.const 0
-    local.set $t0
     local.get $xs
     i32.load $heap offset=8
-    local.set $t1
+    local.set $t0
     local.get $xs
     i32.load $heap
     local.set $xs
     block
       loop
-        local.get $t0
+        local.get $t1
         local.get $n
         i32.ge_u
         br_if 1
-        local.get $t0
+        local.get $t1
         local.tee $value
         i32.const 1
         i32.add
-        local.set $t0
+        local.set $t1
     ;; 31 |         s += xs[i - 1]
         local.get $value
         i32.const 1
         i32.sub
         local.tee $value
-        local.get $t1
+        local.get $t0
         i32.ge_u
         if
           i32.const 265 ;; &"index-out-of-bounds"
@@ -58,8 +56,6 @@
   )
   (func $shrink (param $xs i32) (param $n i32) (result i64) (local $s i64) (local $t0 i32) (local $value i32)
     ;; 36 |     for i in 0..n:
-    i32.const 0
-    local.set $t0
     block
       loop
         block
@@ -123,33 +119,31 @@
     ;; 39 |     s
     local.get $s
   )
-  (func $square (param $xs i32) (param $n i32) (result i64) (local $s i64) (local $t0 i32) (local $t1 i32) (local $value i32)
+  (func $square (param $xs i32) (param $n i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32) (local $value i32)
     ;; 11 |     for i in 0..n:
-    i32.const 0
-    local.set $t0
     local.get $xs
     i32.load $heap offset=8
-    local.set $t1
+    local.set $t0
     local.get $xs
     i32.load $heap
     local.set $xs
     block
       loop
-        local.get $t0
+        local.get $t1
         local.get $n
         i32.ge_u
         br_if 1
-        local.get $t0
+        local.get $t1
         local.tee $value
         i32.const 1
         i32.add
-        local.set $t0
+        local.set $t1
     ;; 12 |         s += xs[i * i]
         local.get $value
         local.get $value
         i32.mul
         local.tee $value
-        local.get $t1
+        local.get $t0
         i32.ge_u
         if
           i32.const 265 ;; &"index-out-of-bounds"
@@ -176,33 +170,31 @@
     ;; 13 |     s
     local.get $s
   )
-  (func $huge (param $xs i32) (param $n i32) (result i64) (local $s i64) (local $t0 i32) (local $t1 i32) (local $value i32)
+  (func $huge (param $xs i32) (param $n i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32) (local $value i32)
     ;; 24 |     for i in 0..n:
-    i32.const 0
-    local.set $t0
     local.get $xs
     i32.load $heap offset=8
-    local.set $t1
+    local.set $t0
     local.get $xs
     i32.load $heap
     local.set $xs
     block
       loop
-        local.get $t0
+        local.get $t1
         local.get $n
         i32.ge_u
         br_if 1
-        local.get $t0
+        local.get $t1
         local.tee $value
         i32.const 1
         i32.add
-        local.set $t0
+        local.set $t1
     ;; 25 |         s += xs[i * 2000000000]
         local.get $value
         i32.const 2000000000
         i32.mul
         local.tee $value
-        local.get $t1
+        local.get $t0
         i32.ge_u
         if
           i32.const 265 ;; &"index-out-of-bounds"
@@ -231,8 +223,6 @@
   )
   (func $grow (param $xs i32) (param $n i32) (result i64) (local $s i64) (local $t0 i32) (local $value i32)
     ;; 17 |     for i in 0..n:
-    i32.const 0
-    local.set $t0
     block
       loop
         local.get $t0

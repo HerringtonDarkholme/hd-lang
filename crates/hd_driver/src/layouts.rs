@@ -112,7 +112,7 @@ impl Env<'_> {
                 named.ok_or_else(|| "a type has no wire form".to_owned())
             },
             &mut |request, notes, told| self.link_answer(request, notes, told, &link),
-            |r, _| {
+            |r, _, _| {
                 Some(
                     types
                         .iter()

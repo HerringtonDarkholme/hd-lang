@@ -7,7 +7,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $fill (param $n i32) (result i32 i32 i32) (local $capacity i32) (local $alignment i32) (local $bytes i64) (local $xs.len i32) (local $t0 i32) (local $value i32) (local $xs i32)
+  (func $fill (param $n i32) (result i32 i32 i32) (local $capacity i32) (local $alignment i32) (local $bytes i64) (local $xs.len i32) (local $t0 i32) (local $xs i32) (local $t1 i32)
     ;; 9 |     let mut xs = List::[f64].with_capacity(n)
     global.get $stack
     global.get $stack_limit
@@ -150,10 +150,10 @@
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
+          local.get $xs
           local.get $xs.len
           i32.const 1
           i32.add
-          local.set $value
           local.get $xs
           local.get $alignment
           i32.store $heap
@@ -163,8 +163,6 @@
           local.get $xs
           local.get $xs.len
           i32.store $heap offset=8
-          local.get $xs
-          local.get $value
           call $"impl[T] List[T].reserve_for[f64]"
           local.get $xs
           i32.load $heap
@@ -189,26 +187,24 @@
       end
     end
     ;; 12 |     for i in 0..n:
-    i32.const 0
-    local.set $t0
     local.get $n
     local.get $xs.len
     i32.le_u
     if
       block
         loop
-          local.get $t0
+          local.get $t1
           local.get $n
           i32.ge_u
           br_if 1
-          local.get $t0
-          local.tee $value
+          local.get $t1
+          local.tee $t0
           i32.const 1
           i32.add
-          local.set $t0
+          local.set $t1
     ;; 13 |         xs[i] = 1.0
           local.get $alignment
-          local.get $value
+          local.get $t0
           i32.const 8
           i32.mul
           i32.add
@@ -221,17 +217,17 @@
     else
       block
         loop
-          local.get $t0
+          local.get $t1
           local.get $n
           i32.ge_u
           br_if 1
-          local.get $t0
-          local.tee $value
+          local.get $t1
+          local.tee $t0
           i32.const 1
           i32.add
-          local.set $t0
+          local.set $t1
     ;; 13 |         xs[i] = 1.0
-          local.get $value
+          local.get $t0
           local.get $xs.len
           i32.ge_u
           if
@@ -244,7 +240,7 @@
             unreachable
           end
           local.get $alignment
-          local.get $value
+          local.get $t0
           i32.const 8
           i32.mul
           i32.add

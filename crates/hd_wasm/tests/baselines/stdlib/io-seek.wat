@@ -133,11 +133,11 @@
           i64.lt_u
           br_if 1
         end
-        i32.const 1
         local.get $t1
         local.get $t0
         i64.add
         local.set $t2
+        i32.const 1
         local.set $t3
       end
       local.get $t3
@@ -171,11 +171,11 @@
           i64.gt_u
           br_if 1
         end
-        i32.const 1
         local.get $t1
         local.get $t2
         i64.sub
         local.set $t4
+        i32.const 1
         local.set $t5
       end
       local.get $t5
@@ -343,11 +343,11 @@
           i64.lt_u
           br_if 1
         end
-        i32.const 1
         local.get $t1
         local.get $t0
         i64.add
         local.set $t2
+        i32.const 1
         local.set $t3
       end
       local.get $t3
@@ -381,11 +381,11 @@
           i64.gt_u
           br_if 1
         end
-        i32.const 1
         local.get $t1
         local.get $t2
         i64.sub
         local.set $t4
+        i32.const 1
         local.set $t5
       end
       local.get $t5

@@ -188,17 +188,18 @@
     i32.const 1
     call_indirect $table0 (param i32) (result i32 i32)
     local.set $b.0
-    local.tee $b.1
+    local.set $b.1
+    ;; 30 |         outer := read_tag()
+    local.get $a.0
+    ;; 32 |             outer + read_tag()
+    local.get $b.0
+    local.get $b.1
     global.get $heap_floor
     i32.ge_u
     if
       local.get $b.1
       call $rt:release_ref
     end
-    ;; 30 |         outer := read_tag()
-    local.get $a.0
-    ;; 32 |             outer + read_tag()
-    local.get $b.0
     i32.add
     ;; 31 |         $.with(Tag=Named { label: b }):
     local.get $a.1

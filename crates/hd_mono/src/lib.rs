@@ -563,6 +563,10 @@ pub struct DefIdOrd(pub Hash128, pub u32);
 /// base becomes concrete resolves to the impl's binding (`crates/hd_mono/DESIGN.md` §13).
 #[must_use]
 pub fn subst(pool: &InternPool, env: &dyn ProgramEnv, item: DefId, args: TyList, t: Ty) -> Ty {
+    // Most types of an instance's own body name none of these.
+    if !pool.has_param(t) && !pool.has_opaque(t) && !pool.has_assoc(t) {
+        return t;
+    }
     close(pool, env, substitute(pool, env, item, args, t))
 }
 

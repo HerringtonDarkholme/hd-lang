@@ -4482,7 +4482,6 @@
     local.get $t8
     local.get $t10
     i64.div_s
-    local.set $t8
     local.get $t2
     local.get $t3
     i64.eqz
@@ -4500,11 +4499,12 @@
       call $rt:panic'3
       unreachable
     end
-    i32.const 1
-    local.get $t8
     local.get $t2
     local.get $t3
     i64.div_s
     i64.mul
+    local.set $t2
+    i32.const 1
+    local.get $t2
   )
 )

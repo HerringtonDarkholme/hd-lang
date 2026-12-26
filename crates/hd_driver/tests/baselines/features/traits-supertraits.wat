@@ -115,14 +115,15 @@
     i32.load $heap
     call_indirect $table0 (param i32) (result i32 i32)
     local.set $d.0
-    local.tee $d.1
+    local.set $d.1
+    local.get $d.0
+    local.get $d.1
     global.get $heap_floor
     i32.ge_u
     if
       local.get $d.1
       call $rt:release_ref
     end
-    local.get $d.0
     i32.add
   )
 )
