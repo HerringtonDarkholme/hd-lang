@@ -353,7 +353,7 @@ ranges, `Option` and tuples (`selfhost/src/check/useful.hd`).
   its scope, the opt-in module's items, and both units' closures. An
   opt-in module's check key takes the template text hash of each
   non-std template module in its closure whose trait the module's text
-  names (`template_hashes`, `crates/hd_driver/src/lib.rs`); a
+  names (`template_hashes`, `crates/hd_driver/src/front/checks.rs`); a
   module whose text names neither `derive` nor `Structure` takes none.
   The hash covers the module's API text, the template's method bodies,
   and every body whose signature a caller infers

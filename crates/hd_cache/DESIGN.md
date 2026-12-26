@@ -618,7 +618,7 @@ the cap, and removed by `hd clean --cache`.
   the copy of the group's packs, whose size the burst bounds.
 - **Why claims cannot deadlock.** A claim is held from a miss to the put of
   the same entry. Every place `hd_driver` misses a claimed kind, and what
-  it reads while it holds the claim (`crates/hd_driver/src/lib.rs`):
+  it reads while it holds the claim (`crates/hd_driver/src/front/`):
   - `parses` (`parse`): it parses one module's text and reads no entry.
   - `unit_graph` (`graph`, each built set's unit rows): it claims its
     sets in key order before it adds any task, so it holds only sets
