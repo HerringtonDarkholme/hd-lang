@@ -1,0 +1,354 @@
+## The root `KNOWN_FAILURES.tsv`: the conformance cases the compiler may fail.
+##
+## Every indexed case of the driver tier and of the command-line tier must
+## pass unless a row lists it. A listed case that passes is an error too, so
+## the list stays exact.
+##
+## The file is tab-separated, with the columns `path`, `issue`, `engine` and
+## `reason`. `path` is the case path from `spec/conformance/cases.tsv`, or
+## `cli/NAME` for a command-line case. `issue` is the GitHub issue `#N` that
+## tracks the fix. `engine` is empty for every engine, or `node` or
+## `wasmtime`. An optional `@` suffix selects builds by `+`-joined traits,
+## each of which the build must have: a pipeline, `dev` or `optimized`, and
+## `checked`, the checked runtime. So `@optimized` without an engine selects
+## both engines' optimized builds, checked or not, and
+## `node@optimized+checked` only Node's checked optimized ones. `reason`
+## explains the failure.
+use pkg.doc_files.ToolError
+use std.collections.Set
+use std.fs.{FsRead, read_text}
+use std.path.Path
+use std.text.StringBuilder
+
+HEADER := "path\tissue\tengine\treason"
+
+# The engines a row may name.
+ENGINES := ["node", "wasmtime"]
+
+# The build traits that a row's `@` suffix may name.
+TRAITS := ["dev", "optimized", "checked"]
+
+## The builds of one tier's run: the pipeline of every build, when the tier
+## fixes one, and whether they link the checked runtime.
+pub struct Build:
+    pub pipeline: string? = .None
+    pub checked: bool = false
+
+impl Build:
+    fn has(&self, name: string) -> bool:
+        if name == "checked": self.checked else: self.pipeline == .Some(name)
+
+## One row of `KNOWN_FAILURES.tsv`.
+@derive(Eq, Debug)
+pub struct KnownFailure:
+    pub path: string
+    pub issue: string
+    ## The engine column as written: empty for every engine and build.
+    pub engine: string
+    pub reason: string
+
+impl KnownFailure:
+    ## Whether the row applies to `build` on `engine`: the build has every
+    ## trait that the row names.
+    pub fn applies_in(&self, engine: string, build: &Build) -> bool:
+        let (own, traits) = self.engine.split_once("@").unwrap_or((self.engine, ""))
+        (
+            (own.is_empty() || own == engine)
+            && traits.split("+").all(fn(name): name.is_empty() || build.has(*name))
+        )
+
+fn refused[T](message: string) -> Result[T, ToolError]:
+    .Err(.Host("KNOWN_FAILURES.tsv $message"))
+
+fn engine_is_valid(column: string) -> bool:
+    let .Some((name, suffix)) = column.split_once("@") else:
+        return column.is_empty() || ENGINES.contains(&column)
+    traits := suffix.split("+").collect::[List[string]]()
+    both := traits.contains(&"dev") && traits.contains(&"optimized")
+    (
+        (name.is_empty() || ENGINES.contains(&name))
+        && traits.all(fn(one): TRAITS.contains(one))
+        && traits.unique().len() == traits.len()
+        && !both
+    )
+
+# cost: one pass over the text; repeats are found in a set.
+## Parses the text of `KNOWN_FAILURES.tsv`.
+##
+## Fails on a wrong header, a row without four columns, an issue that is not
+## `#N`, an unknown engine, an empty path or reason, or a repeated path and
+## engine.
+pub fn parse(text: string) -> Result[List[KnownFailure], ToolError]:
+    let mut rows: List[KnownFailure] = []
+    let mut seen: Set[(string, string)] = Set::new()
+    let first = true
+    for line in text.lines():
+        if first:
+            if line != HEADER:
+                break
+            first = false
+            continue
+        if line.is_empty():
+            continue
+        fields := line.split("\t").collect::[List[string]]()
+        if fields.len() != 4:
+            return refused("row needs four columns: $line")
+        let (path, issue, engine, reason) = (fields[0], fields[1], fields[2], fields[3])
+        number := issue.strip_prefix("#").unwrap_or("")
+        if number.is_empty() || !number.chars().all(fn(c): c.is_ascii_digit()):
+            return refused("issue must be #N: $line")
+        if !engine_is_valid(engine):
+            return refused(
+                "engine must be empty or one of ${debug(&ENGINES)}, optionally @ and `+`-joined build traits of ${debug(&TRAITS)}, one pipeline at most: $line",
+            )
+        if path.is_empty() || reason.is_empty():
+            return refused("row needs a path and a reason: $line")
+        if !seen.insert((path, engine)):
+            return refused("repeats a row: $line")
+        rows.push(KnownFailure { path, issue, engine, reason })
+    if first:
+        return refused("must start with the header `$HEADER`")
+    .Ok(rows)
+
+## Reads and parses `KNOWN_FAILURES.tsv` at the repository's root.
+pub fn load!(root: Path) -> Result[List[KnownFailure], ToolError] $ FsRead:
+    parse(read_text!(root.join("KNOWN_FAILURES.tsv")).map_err(fn(error): ToolError.Host("$error"))?)
+
+## One case's result: its path and, unless it passed, its bucket, which is
+## the reason of the failure. A bucket of a case that the implementation does
+## not support starts with `unsupported`.
+pub struct Outcome:
+    pub path: string
+    pub bucket: string? = .None
+
+## What a run comes to: the summary to print, and the cases that break the
+## rule of `KNOWN_FAILURES.tsv`, none when the run passes.
+pub struct Judged:
+    pub summary: string
+    pub errors: List[string]
+
+# cost: one pass over the rows and one over the outcomes, each looked up by
+# its path; the buckets and the rows without a case are sorted once.
+## Applies the rule to one tier's full run on `engine`. `build` is what the
+## tier fixes for every build, for the rows and the summary line. `in_tier`
+## picks the rows that belong to the tier.
+##
+## The errors are a case that does not pass and has no row, a listed case
+## that passes, and a row that names no case of the tier.
+pub fn judge(
+    tier: string,
+    engine: string,
+    build: &Build,
+    known: &List[KnownFailure],
+    in_tier: fn(string) -> bool,
+    outcomes: &List[Outcome],
+) -> Judged:
+    let mut listed: Map[string, string] = {}
+    for row in known:
+        if in_tier(row.path) && row.applies_in(engine, build):
+            listed[row.path] = row.issue
+    let mut errors: List[string] = []
+    let mut seen: Set[string] = Set::new()
+    let mut buckets: Map[string, List[string]] = {}
+    let passed: usize = 0
+    let expected: usize = 0
+    let failed: usize = 0
+    let unsupported: usize = 0
+    for outcome in outcomes:
+        path := outcome.path
+        issue := listed.get(&path).copied()
+        if issue.is_some():
+            _ := seen.insert(path)
+        let .Some(bucket) = outcome.bucket else:
+            passed += 1
+            if issue.is_some():
+                errors.push("$path passes now: remove its row from KNOWN_FAILURES.tsv")
+            continue
+        entry := match issue:
+            .Some(number) =>
+                expected += 1
+                "$path (known, $number)"
+            .None =>
+                if bucket.starts_with("unsupported"):
+                    unsupported += 1
+                else:
+                    failed += 1
+                errors.push(
+                    "$path: $bucket: fix it or list it in KNOWN_FAILURES.tsv with its issue",
+                )
+                path
+        buckets.get_or_insert(bucket, []).push(entry)
+    for path in listed.keys().map(fn(path): *path).collect::[List[string]]().sorted():
+        if !seen.contains(&path):
+            errors.push("$path: no such $tier case: remove its row from KNOWN_FAILURES.tsv")
+    let mut summary = StringBuilder::new()
+    summary.push("\n$tier conformance on $engine")
+    if (pipeline := build.pipeline).is_some():
+        summary.push(", ${pipeline.unwrap_or("")} pipeline")
+    if build.checked:
+        summary.push(", checked")
+    summary.push(
+        ": pass $passed, known $expected, fail $failed, unsupported $unsupported, total ${outcomes.len()}\n",
+    )
+    for bucket in buckets.keys().map(fn(bucket): *bucket).collect::[List[string]]().sorted():
+        paths := &buckets[&bucket]
+        summary.push("  $bucket (${paths.len()}):\n")
+        for path in paths:
+            summary.push("    $path\n")
+    Judged { summary: summary.build(), errors }
+
+## Judges only the cases that a filtered run selected. A known row outside
+## that selection is no missing case; a selected row keeps the full run's
+## rules.
+pub fn judge_selection(
+    tier: string,
+    engine: string,
+    build: &Build,
+    known: &List[KnownFailure],
+    outcomes: &List[Outcome],
+) -> Judged:
+    let mut selected: Set[string] = Set::new()
+    for outcome in outcomes:
+        _ := selected.insert(outcome.path)
+    judge(tier, engine, build, known, fn(path): selected.contains(&path), outcomes)
+
+tests:
+    use std.testing.it_each
+
+    fn known(rows: string) -> List[KnownFailure]:
+        parse("$HEADER\n$rows").expect("the rows parse")
+
+    fn two() -> List[KnownFailure]:
+        known("a.hd\t#9\t\tunsupported\nb.hd\t#2\twasmtime\ttrap\n")
+
+    fn dev() -> Build:
+        Build { pipeline: .Some("dev") }
+
+    fn optimized() -> Build:
+        Build { pipeline: .Some("optimized") }
+
+    fn checked(pipeline: string) -> Build:
+        Build { pipeline: .Some(pipeline), checked: true }
+
+    fn all(_path: string) -> bool:
+        true
+
+    fn one(path: string, bucket: string? = .None) -> List[Outcome]:
+        [Outcome { path, bucket }]
+
+    it("rows parse"):
+        rows := two()
+        assert_equal(rows.len(), 2)
+        assert_equal(rows[1].engine, "wasmtime")
+        plain := Build {}
+        assert(rows[0].applies_in("node", &plain) && !rows[1].applies_in("node", &plain))
+        assert_equal(parse("$HEADER\r\na.hd\t#9\t\twhy\r\n").expect("CRLF")[0].reason, "why")
+
+    it_each("bad rows are refused", [
+        ("a.hd\t9\t\twhy", "issue must be #N"),
+        ("a.hd\t#9x\t\twhy", "issue must be #N"),
+        ("a.hd\t#9\twhy", "four columns"),
+        ("a.hd\t#9\tv8\twhy", "engine must be"),
+        ("a.hd\t#9\t@unknown\twhy", "engine must be"),
+        ("a.hd\t#9\t@checked+checked\twhy", "engine must be"),
+        ("a.hd\t#9\t@dev+optimized\twhy", "engine must be"),
+        ("a.hd\t#9\tnode@\twhy", "engine must be"),
+        ("a.hd\t#9\t@checked+\twhy", "engine must be"),
+        ("a.hd\t#9\t\t", "a path and a reason"),
+        ("a.hd\t#9\t\twhy\na.hd\t#9\t\twhy", "repeats a row"),
+    ], body=fn!(row: (string, string)):
+        error := parse("$HEADER\n${row._0}\n").err().expect("refused").to_string()
+        assert(error.contains(row._1), reason=error)
+    )
+
+    it("a wrong or missing header is refused"):
+        for text in ["", "path\texpected\n"]:
+            assert(parse(text).err().expect("refused").to_string().contains("header"))
+
+    it("pipeline pins are exact and cannot hide a new pass"):
+        rows := known("a.hd\t#2199\t@optimized\tsplicer crash\n")
+        pass_ := one("a.hd")
+        crash := one("a.hd", .Some("crash:panic"))
+        assert(judge("driver", "node", &dev(), &rows, all, &pass_).errors.is_empty())
+        for engine in &ENGINES:
+            assert(rows[0].applies_in(*engine, &optimized()))
+            assert(judge("driver", *engine, &optimized(), &rows, all, &crash).errors.is_empty())
+            assert_equal(judge("driver", *engine, &optimized(), &rows, all, &pass_).errors.len(), 1)
+        assert_equal(judge("driver", "node", &dev(), &rows, all, &crash).errors.len(), 1)
+        scoped := known("a.hd\t#9\tnode@optimized\twhy\n")
+        assert(!scoped[0].applies_in("wasmtime", &optimized()))
+
+    it("checked pins need every named trait"):
+        rows := known("a.hd\t#2508\tnode@checked\tleak\nb.hd\t#9\t@optimized+checked\twhy\n")
+        assert(rows[0].applies_in("node", &checked("dev")))
+        assert(rows[0].applies_in("node", &checked("optimized")))
+        assert(!rows[0].applies_in("node", &dev()))
+        assert(!rows[0].applies_in("wasmtime", &checked("dev")))
+        assert(rows[1].applies_in("wasmtime", &checked("optimized")))
+        assert(!rows[1].applies_in("node", &checked("dev")))
+        assert(!rows[1].applies_in("node", &optimized()))
+        leak := one("a.hd", .Some("fail:runtime-exit"))
+        judged := judge_selection("driver", "node", &checked("dev"), &rows, &leak)
+        assert_equal(&judged.errors, &[])
+        assert(judged.summary.contains("on node, dev pipeline, checked: pass 0, known 1"))
+        assert_equal(judge_selection("driver", "node", &dev(), &rows, &leak).errors.len(), 1)
+
+    it("only unlisted failures, listed passes and missing cases are errors"):
+        rows := two()
+        outcomes := [
+            Outcome { path: "a.hd", bucket: .Some("unsupported:Link") },
+            Outcome { path: "b.hd" },
+        ]
+        plain := Build {}
+        judged := judge("driver", "node", &plain, &rows, all, &outcomes)
+        assert_equal(&judged.errors, &[])
+        assert_equal(
+            judged.summary,
+            "\ndriver conformance on node: pass 1, known 1, fail 0, unsupported 0, total 2\n  unsupported:Link (1):\n    a.hd (known, #9)\n",
+        )
+        assert(
+            judge("driver", "node", &optimized(), &rows, all, &outcomes)
+                .summary
+                .contains("driver conformance on node, optimized pipeline: pass 1"),
+        )
+        assert_equal(
+            judge("driver", "wasmtime", &plain, &rows, all, &outcomes).errors,
+            ["b.hd passes now: remove its row from KNOWN_FAILURES.tsv"],
+        )
+        assert_equal(
+            judge("driver", "node", &plain, &rows, all, &one("b.hd")).errors,
+            ["a.hd: no such driver case: remove its row from KNOWN_FAILURES.tsv"],
+        )
+        unlisted := judge("driver", "node", &plain, &[], all, &outcomes)
+        assert_equal(
+            unlisted.errors,
+            ["a.hd: unsupported:Link: fix it or list it in KNOWN_FAILURES.tsv with its issue"],
+        )
+        assert(unlisted.summary.contains("fail 0, unsupported 1"))
+
+    it("selected runs reject failures and unsupported cases but accept passes"):
+        let buckets: List[string?] = [.None, .Some("fail:mismatch"), .Some("unsupported:runtime")]
+        for bucket in buckets:
+            judged := judge_selection("driver", "node", &Build {}, &[], &one("selected.hd", bucket))
+            assert_equal(judged.errors.is_empty(), bucket.is_none())
+
+    it("selected runs apply only the selected rows"):
+        rows := two()
+        plain := Build {}
+        trap := one("b.hd", .Some("fail:trap"))
+        judged := judge_selection("driver", "wasmtime", &plain, &rows, &trap)
+        assert_equal(&judged.errors, &[])
+        assert(judged.summary.contains("pass 0, known 1, fail 0, unsupported 0, total 1"))
+        assert_equal(
+            judge_selection("driver", "node", &plain, &rows, &trap).errors.len(),
+            1,
+            reason="an engine's row does not hide another engine's failure",
+        )
+        assert_equal(
+            judge_selection("driver", "wasmtime", &plain, &rows, &one("b.hd")).errors,
+            ["b.hd passes now: remove its row from KNOWN_FAILURES.tsv"],
+        )
+        assert(
+            judge_selection("driver", "node", &plain, &rows, &one("b.hd")).errors.is_empty(),
+            reason="a row outside the selection is no missing case",
+        )
