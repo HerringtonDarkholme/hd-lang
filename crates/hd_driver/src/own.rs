@@ -31,7 +31,6 @@ use self::reads::Reads;
 use super::own_answers::{Decided, Member};
 use super::{Env, LazyBody, ProgramTables, Run, lock};
 
-mod facts;
 pub(super) mod made;
 pub(super) mod names;
 mod program;
@@ -113,23 +112,14 @@ const OPEN_ROW: u32 = hd_types::CANON_MARKERS + 1;
 /// a generic item's own body's, has none.
 pub(super) type Node = (DefId, TyList);
 
-/// Whether the ownership passes make their input an instance body first
-/// (`selfhost/src/program/job.hd` reads the number).
-#[derive(Clone, Copy)]
-pub(super) enum Marking {
-    /// No: a generic item's own body, or one no instance runs.
-    Template = 0,
-    Instance = 1,
-    /// If its types name no type parameter.
-    ClosedFact = 2,
-}
-
-/// What the ownership passes do to their input first: they mark it, and
-/// where its parameters and result are still its item's `declared` ones,
-/// they may make its result borrowed (`pkg.own.return_loan`).
+/// What the ownership passes do to their input first: they mark an instance's
+/// body as one, and where its parameters and result are still its item's
+/// `declared` ones, they may make its result borrowed
+/// (`pkg.own.return_loan`).
 #[derive(Clone, Copy)]
 pub(super) struct Settling {
-    pub(super) marking: Marking,
+    /// Not for a generic item's own body, or one that no instance runs.
+    pub(super) instance: bool,
     pub(super) declared: bool,
     /// Whether the walk found that the input writes nothing its caller
     /// reaches: a build that verifies holds the output to it.
@@ -149,17 +139,6 @@ pub(super) struct Expanded {
 impl Expanded {
     fn walked(self) -> (walk::Form, Hash128, walk::Facts) {
         (walk::Form::Body(Box::new(self.body)), self.hash, self.facts)
-    }
-
-    /// The body as its component takes it, whose owned form is stored under
-    /// `key`.
-    fn kept_at(self, key: Option<Hash128>) -> (walk::Form, Hash128, Option<Store>) {
-        let store = key.map(|key| Store {
-            key,
-            reads: self.reads,
-            callees: self.facts.callees,
-        });
-        (walk::Form::Body(Box::new(self.body)), self.hash, store)
     }
 }
 
@@ -253,8 +232,6 @@ impl Env<'_> {
     }
 }
 
-impl Env<'_> {}
-
 impl Env<'_> {
     /// Owns the bodies `members` of one component ([`Env::own_in_stage`]).
     pub(super) fn own_passes(
@@ -315,34 +292,6 @@ impl Env<'_> {
         if self.run.summarizes() {
             self.run.owned_bottom_up(self.p, nodes);
         }
-    }
-}
-
-impl Env<'_> {
-    pub(super) fn index_method(&self) -> DefId {
-        self.run.known.index_method
-    }
-    pub(super) fn list_iteration(&self) -> (DefId, DefId) {
-        (self.run.known.into_iter, self.run.known.next)
-    }
-    pub(super) fn describer_trait(&self) -> DefId {
-        self.run.known.describer
-    }
-
-    pub(super) fn walker_trait(&self) -> DefId {
-        self.run.known.walker
-    }
-
-    pub(super) fn source_trait(&self) -> DefId {
-        self.run.known.source
-    }
-
-    pub(super) fn walker_data_variant(&self) -> DefId {
-        self.run.known.walker_data_variant
-    }
-
-    pub(super) fn walker_data_member(&self) -> DefId {
-        self.run.known.walker_data_member
     }
 }
 
@@ -426,10 +375,20 @@ impl Env<'_> {
             self.render_lifted(node, &owned);
             return Ok(Some(owned));
         }
-        let Some(Expanded { body, hash, .. }) = self.inlined_instance(node)? else {
+        if self.collection_writes(node.0) {
             return Ok(None);
+        }
+        let made = if self.run.summarizes() {
+            let Some(Expanded { body, hash, .. }) = self.inlined_instance(node)? else {
+                return Ok(None);
+            };
+            self.own_inlined(body, hash, node.1, &mut Reads::default())?
+        } else {
+            let Some((owned, _)) = self.own_alone(node, None)? else {
+                return Ok(None);
+            };
+            owned.made?
         };
-        let made = self.own_inlined(body, hash, node.1, &mut Reads::default())?;
         let owned = std::sync::Arc::new(made.0);
         self.render_lifted(node, &owned);
         Ok(Some(owned))
@@ -465,27 +424,10 @@ impl Env<'_> {
         (self.run.summaries.as_ref()).map_or_default(|all| all.recorded.fields(self, node, reads))
     }
 
-    /// How `body`, about to be owned as instance `(body.item, args)`,
-    /// becomes an instance body (`hd_tir::Body::instance`), which holds
-    /// no generic form (invariant 24, checked with the passes' output by
-    /// `pkg.tir.owned.verify`): a generic item's at its type arguments, a
-    /// non-generic item's own body with no copy. A generic item's own body
-    /// keeps its template mark. A facts body that names none of its owner's
-    /// type parameters is not one: a generic function's facts body builds
-    /// its decorators' values, and collection reaches it with no type
-    /// arguments (`facts_of(first)`) as its one instance, so it is marked
-    /// and verified like a non-generic body. A generic data type's structure
-    /// member facts name its parameters and are reached at its arguments.
-    /// Cost: the item's generics.
-    pub(super) fn marking(&self, item: DefId, fact: bool, args: TyList) -> Marking {
-        let owner = self.generics_owner(item);
-        if args != TyList::EMPTY || self.generic_rows(owner).is_empty() {
-            Marking::Instance
-        } else if fact {
-            Marking::ClosedFact
-        } else {
-            Marking::Template
-        }
+    /// Whether `node`'s body is an instance's: not where it is a generic
+    /// item's own.
+    pub(super) fn is_instance(&self, (item, args): Node) -> bool {
+        args != TyList::EMPTY || self.generic_rows(self.generics_owner(item)).is_empty()
     }
 
     /// Inlined body `body` of instance `(body.item, args)`, with hash `hash`
@@ -521,14 +463,7 @@ impl Env<'_> {
         for (body, hash, args) in bodies {
             let node = (body.item, args);
             if counted {
-                let path = self.run.names().path(body.item);
-                let mut counters = lock(&self.run.counters);
-                let owned = if args == TyList::EMPTY {
-                    &mut counters.bodies_owned
-                } else {
-                    &mut counters.instances_owned
-                };
-                owned.push(path);
+                self.run.count_owned(node);
             }
             #[cfg(feature = "testing")]
             test_hooks::observe_call_effects(self, &body)?;
@@ -538,7 +473,7 @@ impl Env<'_> {
             hashes.push((node, hash));
             members.push(Member {
                 settling: Settling {
-                    marking: self.marking(body.item, body.kind == hd_tir::BodyKind::Fact, args),
+                    instance: self.is_instance((body.item, args)),
                     declared: true,
                     silent: self.run.summarizes() && !writes,
                 },
@@ -556,9 +491,7 @@ impl Env<'_> {
             if let Some(all) = &self.run.summaries {
                 all.recorded.keep(node, decided.summary, decided.exclusive);
             }
-            let mut k = StableHasher::new("own-passes");
-            k.hash(hash);
-            Ok((body, k.finish()))
+            Ok((body, after_passes(hash)))
         });
         Ok(owned.collect())
     }
@@ -649,6 +582,13 @@ fn one<T>(made: Vec<StageResult<T>>) -> StageResult<T> {
     made.into_iter().next().unwrap_or_else(|| Err(no_body()))
 }
 
+/// The hash of the owned form of an inlined body with hash `inlined`.
+fn after_passes(inlined: Hash128) -> Hash128 {
+    let mut k = StableHasher::new("own-passes");
+    k.hash(inlined);
+    k.finish()
+}
+
 fn no_body() -> NotImplemented {
     // ruled out: a job gives a result for each body.
     NotImplemented::bug(Stage::Collect, "the passes gave no body")
@@ -663,9 +603,9 @@ type Component = std::sync::Mutex<Option<(Vec<Node>, bool, Inlined)>>;
 /// ([`Run::inline_recorded`]); `None` for one without a body to inline.
 pub(super) type Walked = StageResult<Option<(walk::Form, Hash128, walk::Facts)>>;
 
-/// Each walked node's inlined body and its hash, and in dev where its owned
-/// form is stored ([`Run::owned_bottom_up`]).
-type Inlined = HashMap<Node, (walk::Form, Hash128, Option<Store>)>;
+/// Each inlined body of a release walk and its hash
+/// ([`Run::owned_bottom_up`]).
+type Inlined = HashMap<Node, (walk::Form, Hash128)>;
 
 /// What a component's owning gave of one member.
 struct Owned {
@@ -703,14 +643,17 @@ impl Run<'_> {
     ) -> Option<((Body, Hash128), Option<Named>)> {
         let n = (def, TyList::EMPTY);
         let owned: StageResult<_> = self.with_env(p, |env| {
-            let inlined = {
-                let _span = super::phase("collect: inline");
-                env.fold_and_inline(n)
-            }?;
-            let key = self.owned_key(env, n);
-            let inlined = inlined.ok_or_else(no_body)?.kept_at(key);
-            let bodies = std::iter::once((n, inlined)).collect();
-            let owned = env.own_component(&[n], false, bodies).pop();
+            let owned = if self.summarizes() {
+                let inlined = {
+                    let _span = super::phase("collect: inline");
+                    env.fold_and_inline(n)
+                }?;
+                let (form, hash, _) = inlined.ok_or_else(no_body)?.walked();
+                let bodies = std::iter::once((n, (form, hash))).collect();
+                env.own_whole(&[n], false, bodies).pop()
+            } else {
+                env.own_alone(n, env.name(n).key)?.map(|(owned, _)| owned)
+            };
             let owned = owned.ok_or_else(no_body)?;
             Ok((owned.made?, owned.named))
         });
@@ -854,6 +797,18 @@ impl Run<'_> {
         })
     }
 
+    /// Counts that the passes own node `n`.
+    fn count_owned(&self, n: Node) {
+        let path = self.names().path(n.0);
+        let mut counters = lock(&self.counters);
+        let owned = if n.1 == TyList::EMPTY {
+            &mut counters.bodies_owned
+        } else {
+            &mut counters.instances_owned
+        };
+        owned.push(path);
+    }
+
     /// Whether node `n` is owned, or has no body to own.
     fn is_owned(&self, p: &ProgramTables, n: Node) -> bool {
         if n.1 == TyList::EMPTY {
@@ -971,36 +926,50 @@ impl Run<'_> {
 }
 
 impl Env<'_> {
-    /// Owns component `members` of [`Run::owned_bottom_up`] on this thread,
-    /// whose inlined bodies are `bodies`. In release its members are one job
-    /// ([`Env::own_whole`]). In dev none reads another's summary, so each is
-    /// a job, stored with what its inlining and its passes read.
-    fn own_component(&self, members: &[Node], recursive: bool, mut bodies: Inlined) -> Vec<Owned> {
-        if self.run.summaries.is_some() {
-            return self.own_whole(members, recursive, bodies);
-        }
-        let own = |node: Node, (form, hash, store): (walk::Form, Hash128, Option<Store>)| {
-            // A dev walk inlines each body that it does not find owned.
-            let walk::Form::Body(body) = form else {
-                return Err(no_body());
-            };
-            let mut reads = Reads::default();
-            let made = self.own_inlined(*body, hash, node.1, &mut reads)?;
-            let named = store.and_then(|mut store| {
-                store.reads.extend(&reads);
-                self.run.store_owned(self.p, node, &made, store)
-            });
-            Ok((made, named))
+    /// Inlines and owns node `n` in one job, as a dev build does, whose passes
+    /// read no callee's summary; stored under `key` with what the job read.
+    /// With it, the nodes whose bodies the inlined body's calls run. `None`
+    /// for a node with no body.
+    fn own_alone(&self, n: Node, key: Option<Hash128>) -> StageResult<Option<(Owned, Vec<Node>)>> {
+        let _span = super::phase("collect: own passes");
+        let run = self.run;
+        #[cfg(feature = "testing")]
+        test_hooks::observe_instance(self, n)?;
+        let Some((made, hash, facts, reads)) =
+            self.instance_job(n, true, |r, told| self.read_owned(r, told))?
+        else {
+            return Ok(None);
         };
-        let owned = members.iter().map(|&node| {
-            let inlined = bodies.remove(&node).ok_or_else(no_body);
-            let (made, named) = match inlined.and_then(|inlined| own(node, inlined)) {
-                Ok((made, named)) => (Ok(made), named),
-                Err(e) => (Err(e), None),
-            };
-            Owned { node, made, named }
-        });
-        owned.collect()
+        run.count_owned(n);
+        let made = self.decided(made);
+        {
+            let mut counters = lock(&run.counters);
+            counters.instances_built += usize::from(n.1 != TyList::EMPTY);
+            if run.gates.runs(Step::VerifyElaborated) {
+                counters.elaborated_verified += usize::from(made.is_ok());
+            }
+        }
+        let made = made.map(|made| (made.body, after_passes(hash)));
+        let callees = facts.callees;
+        let named = match (&made, key) {
+            (Ok(made), Some(key)) => {
+                let store = Store {
+                    key,
+                    reads,
+                    callees: callees.clone(),
+                };
+                run.store_owned(self.p, n, made, store)
+            }
+            _ => None,
+        };
+        Ok(Some((
+            Owned {
+                node: n,
+                made,
+                named,
+            },
+            callees,
+        )))
     }
 
     /// The owned form an `owned` entry's sections hold, while what it was

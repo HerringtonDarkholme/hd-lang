@@ -623,7 +623,7 @@ impl's bounds and tuple-template member steps
 The result names the impl and its concrete type arguments. Collection asks
 the solver inside its own stage (`pkg.program.build`).
 
-`select` and `normalize_concrete` keep their answers in one **selection
+`select` and `normalize` keep their answers in one **selection
 table** per run, keyed by the concrete trait reference, and shared
 across programs. It is not the solver's proof memo: a selection assumes
 a proof and does not make one, so a selection entry and a proof entry
@@ -924,6 +924,9 @@ printed:
 - `hd build` keeps the written `hd.lines` rows anchored and adds an
   `hd.positions` section with each row's line and each function's file
   and printed name, without columns (`hd_run::frames::positions_section`).
+  A tail lists the rows whose value a debug build would have named
+  (`flow.panic.report.fallback`), each with its local, so a module that runs
+  far from its sources gives the same advice.
   The cached `link` entry stays anchored.
 
 So a comment edit above a panic changes the line it reports and nothing
@@ -957,7 +960,7 @@ thread (`hd_wasm::build`), and links them into one module.
   calls through it. A REPL session's table may grow; a program's has a
   fixed size.
 - **Cleanup.** The link-time Wasm cleanup runs over every function
-  (`Module::finish_link`; docs/compiler/tiering.md §2.2).
+  (docs/compiler/tiering.md §2.2).
 - **Exports**: `hd.init`, `hd.poll`, `hd.wake`, the exchange buffer, and
   test entries (crates/hd_wasm/DESIGN.md §15.4). A package's unit-test
   program exports one init function per module with tests instead of one
@@ -973,7 +976,7 @@ program and linear in output size.
 ### 13.11 Function References Become Adapters
 
 Check builds an `ItemRef` node for a function used as a value
-(`selfhost/src/check/fnref.hd`, `item_value`: the item plus its instantiated
+(`selfhost/src/check/fnref.hd`: the item plus its instantiated
 type arguments). Emission turns every `ItemRef` into a value by
 generating one adapter per instance, reusing the closure representation
 (crates/hd_wasm/DESIGN.md §23.19); no new runtime form.
@@ -1036,7 +1039,7 @@ constant, so emission pushes that value directly and creates no default
 instance (`scalar_constant`). Other defaults have shared body instances;
 the call feeds earlier arguments to them once, in declaration order
 (`fn.default.eval`). It lends each earlier argument that does not copy
-as a shared borrow (`fn.default.earlier-borrows`, `Env::default_borrows`):
+as a shared borrow (`fn.default.earlier-borrows`):
 the default body owns none of them, and the call consumes its arguments
 as any call does.
 
@@ -1266,7 +1269,7 @@ lookup.
 
 ### 13.19 Development Fixture Roots
 
-`collect_fixtures` shares ordinary collection's work queue, specialization,
+Collection of a fixture shares ordinary collection's work queue, specialization,
 layout planning and depth limits. It accepts zero or many explicit roots;
 their keys are returned in `Collected.extra`. Module initialization bodies
 are collected as usual. Ordinary calls supply any generic instantiations,

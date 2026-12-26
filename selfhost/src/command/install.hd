@@ -1,0 +1,891 @@
+## `hd install SOURCE`, `hd install --list` and `hd uninstall NAME`
+## (`cli.install.*`), and `hd --installed ROOT NAME -- ARGS`, which the
+## launcher of an installed program runs.
+##
+## `ROOT/installed/registry.json` has a [`Record`] of each installed program.
+## An installation puts its files in a directory of its own, the generation,
+## and then replaces the registry, so that until then the programs of the last
+## one stay (`cli.install.failed-validation`). Commands that use a root take
+## the lock of `ROOT/installed/.lock` in turn.
+##
+## Cost: an installation compiles each executable. The start of an installed
+## program reads the registry, and the program's files once for their hash.
+use pkg.command.build.{unless_failed, unless_reported}
+use pkg.command.compile.{
+    Builds,
+    Features,
+    How,
+    Library,
+    Module,
+    digest,
+    module,
+    native,
+    prebuilt,
+    providers_of,
+    write,
+}
+use pkg.command.engine.{Choice, chosen}
+use pkg.command.loaded.{Installed, installed}
+use pkg.command.options.Options
+use pkg.command.places.here
+use pkg.command.report.{Reporter, fail}
+use pkg.command.run.{Ready, start}
+use pkg.command.words.{Flag, Flags, Words}
+use pkg.deps.assets.library_file
+use pkg.deps.machine.Machine
+use pkg.host.{Launcher, LockFile}
+use pkg.host_abi.table.RUNTIME_ABI_REVISION
+use pkg.project.manifest.Grant
+use pkg.project.problems.grant_problem
+use std.collections.Set
+use std.console.{eprintln, println}
+use std.encoding.{Deserialize, Serialize}
+use std.encoding.json.{Json, JsonObject, encode_pretty, from_json, parse}
+use std.fs.{
+    FsError,
+    FsRead,
+    FsWrite,
+    canonicalize,
+    copy,
+    create_dir,
+    create_dir_all,
+    lstat,
+    read_text,
+    remove_dir,
+    remove_dir_all,
+    remove_file,
+    set_permissions,
+    write_atomic,
+    write_text,
+}
+use std.host.{Env, Sys, home_dir}
+use std.path.Path
+use std.process.Process
+use std.time.{Clock, now}
+
+## The version of the registry (`cli.install.record-version`).
+let FORMAT: i64 = 1
+
+@derive(Serialize, Deserialize)
+struct Registry:
+    format: i64 = 1
+    commands: Map[string, Record] = {}
+
+## What is known of an installed program.
+@derive(Serialize, Deserialize, Eq)
+struct Record:
+    name: string
+    ## Its owner: `path:` and a directory, or `host:` and a host path
+    ## (`cli.install.owner`).
+    source: string
+    ## The target that installs it again.
+    reinstall: string
+    revision: string
+    generation: string
+    abi: u32
+    ## Of its artifact.
+    sha256: string
+    ## The extension of its artifact.
+    format: string = "wasm"
+    ## Its package's grants, with real paths (`cli.install.path-scopes`).
+    capabilities: Json
+    c: List[Copied] = []
+
+## A copied C library (`cli.install.c-provider-copy`).
+@derive(Serialize, Deserialize, Eq)
+struct Copied:
+    ## The import module of the trait that it provides.
+    module: string
+    library: string
+    package: string
+    triple: string
+    sha256: string
+
+struct Line:
+    root: string? = .None
+    operand: string? = .None
+    list: bool = false
+    portable: bool = false
+    deny: List[string] = []
+    flags: Flags = Flags {}
+
+let FLAGS: List[Flag] = [.Engine, .Target]
+
+fn line(args: List[string], removes: bool) -> Result[Line, string] $ Launcher:
+    let mut words = Words::new(args)
+    let mut found = Line {}
+    while true:
+        let .Some(word) = words.next() else:
+            break
+        if word == "--":
+            if found.operand.is_some():
+                return .Err("the command takes one operand")
+            found.operand = .Some(words.next().ok_or("missing operand after --")?)
+            if words.next().is_some():
+                return .Err("the command takes one operand")
+            break
+        match words.value(word, "--root", "--root needs a directory")?:
+            .Some(_) if found.root.is_some() => return .Err("--root is repeated")
+            .Some(root) =>
+                found.root = .Some(root)
+                continue
+            .None => ()
+        if !removes:
+            if found.flags.take(&mut words, word, &FLAGS)?:
+                continue
+            match words.value(word, "--format", "`hd install --format` takes `wasm`")?:
+                .Some("wasm") =>
+                    found.portable = true
+                    continue
+                .Some(_) => return .Err("`hd install --format` takes `wasm`")
+                .None => ()
+            match words.value(word, "--deny", "--deny needs a capability")?:
+                .Some(key) =>
+                    for problem in grant_problem(key, &.Deny):
+                        return .Err(problem)
+                    found.deny.push(key)
+                    continue
+                .None => ()
+            if word == "--list":
+                found.list = true
+                continue
+        if word.starts_with("-") || found.operand.is_some():
+            return .Err("unexpected install argument `$word`")
+        found.operand = .Some(word)
+    if found.list:
+        if found.operand.is_some() || !found.deny.is_empty():
+            return .Err("--list takes no source or --deny")
+    else if found.operand.is_none():
+        return .Err(
+            if removes: "hd uninstall needs one executable name" else: "hd install needs one source"
+        )
+    .Ok(found)
+
+## The installation root (`cli.install.root`).
+fn root_of(flag: string?) -> Result[Path, string] $ Env + Sys:
+    named := flag.or_else(fn(): $.use(Env).get("HD_INSTALL_ROOT"))
+    let .Some(named) = named else:
+        home := home_dir().map_err(fn(e): "$e")?
+        let .Some(home) = home else:
+            return .Err("cannot find an installation root; use --root DIR")
+        return .Ok(home.join(".hd"))
+    .Ok(here()?.join(named))
+
+let DEVICES: List[string] = ["CON", "PRN", "AUX", "NUL"]
+
+## Whether a program can have this name on every system
+## (`cli.install.names`).
+fn is_name(name: string) -> bool:
+    stem := name.split(".").next().unwrap_or("").to_ascii_uppercase()
+    port := stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT"))
+    device := DEVICES.contains(&stem) || port && "123456789".contains(stem.slice(3, 4))
+    let odd = name.is_empty() || name.ends_with(".") || device
+    odd = odd || name.to_ascii_lowercase() == "hd"
+    !odd && !name.chars().any(fn(c): c.is_control() || "/\\<>:\"|?*".contains("$c"))
+
+fn is_generation(name: string) -> bool:
+    !name.is_empty() && name.chars().all(fn(c): "0123456789-".contains("$c"))
+
+fn told(error: FsError) -> string:
+    "$error"
+
+## Whether this is Windows, where a launcher is a batch file.
+fn on_windows() -> bool $ Sys:
+    $.use(Sys).os().is_ok_and(fn(os): os == "windows")
+
+## An installation root whose lock this process holds.
+struct Root:
+    path: Path
+    windows: bool
+    lock: *mut dyn LockFile
+
+fn locked!(
+    path: Path,
+    shared: bool = false,
+) -> Result[Root, string] $ FsRead + FsWrite + Launcher + Sys:
+    create_dir_all!(path.join("installed")).map_err(told)?
+    lock := $.use(Launcher).lock_file!("${path.join("installed").join(".lock")}")?
+    lock.lock!(shared)?
+    .Ok(Root { path: canonicalize!(path).map_err(told)?, windows: on_windows(), lock })
+
+fn quoted(text: string) -> string:
+    "'${text.replace("'", "'\\''")}'"
+
+impl Root:
+    fn registry_path(&self) -> Path:
+        self.path.join("installed").join("registry.json")
+
+    ## The registry, each record of which names files of this root alone.
+    fn registry!(&self) -> Result[Registry, string] $ FsRead:
+        text := match read_text!(self.registry_path()):
+            .Ok(text) => text
+            .Err(.NotFound(_)) => return .Ok(Registry {})
+            .Err(e) => return .Err(told(e))
+        invalid := fn(why: string) -> string: "invalid installation registry: $why"
+        json := parse(text).map_err(fn(e): invalid("$e"))?
+        if json.get("format").and_then(fn(format): format.as_i64()) != .Some(FORMAT):
+            return .Err("unsupported installation registry format; reinstall with a compatible hd")
+        registry := from_json::[Registry](json).map_err(fn(e): invalid("$e"))?
+        for (name, record) in &registry.commands:
+            if !is_name(record.name) || record.name != name:
+                return .Err("invalid installed command name in registry")
+            record.check()?
+        .Ok(registry)
+
+    fn save!(&self, registry: &Registry) -> Result[void, string] $ FsWrite:
+        text := encode_pretty(registry).map_err(fn(e): "$e")?
+        write_atomic!(self.registry_path(), text.to_utf8()).map_err(told)
+
+    fn generation(&self, name: string) -> Path:
+        self.path.join("installed").join(name)
+
+    fn bin(&self, name: string) -> Path:
+        self.path.join("bin").join(if self.windows: "$name.cmd" else: name)
+
+    ## The program that starts the installed program `name`
+    ## (`cli.install.launcher-*`).
+    fn launcher(&self, name: string) -> string:
+        if !self.windows:
+            return "#!/bin/sh\nexec hd --installed ${quoted("${self.path}")} ${quoted(name)} -- \"\$@\"\n"
+        root := "${self.path}".replace("%", "%%")
+        safe := name.replace("%", "%%")
+        [
+            "@echo off",
+            "setlocal DisableDelayedExpansion",
+            "for %%I in (hd.exe) do set \"HD_INSTALL_RUNTIME=%%~\$PATH:I\"",
+            "if not defined HD_INSTALL_RUNTIME exit /b 101",
+            "\"%HD_INSTALL_RUNTIME%\" --installed \"$root\" \"$safe\" -- %*",
+            "exit /b %errorlevel%",
+            "",
+        ].join("\r\n")
+
+    ## Whether the launcher of `name` is there. Another file in its place is
+    ## an error (`cli.install.collision`, `cli.install.modified-launcher`).
+    fn launcher_there!(&self, name: string, managed: bool) -> Result[bool, string] $ FsRead:
+        path := self.bin(name)
+        let .Some(entry) = lstat!(path).map_err(told)? else:
+            return .Ok(false)
+        text := read_text!(path)
+        if managed && entry.kind == .File && text == .Ok(self.launcher(name)):
+            return .Ok(true)
+        .Err("refusing to replace unrelated or modified command $path")
+
+    fn write_launcher!(&self, name: string) -> Result[void, string] $ FsWrite:
+        path := self.bin(name)
+        write_text!(path, self.launcher(name)).map_err(told)?
+        if self.windows: .Ok(()) else: set_permissions!(path, 0o755).map_err(told)
+
+    ## Removes the files that only `before` names. What cannot go is said.
+    fn collect!(&self, before: &Registry, after: &Registry) -> void $ Console + FsWrite:
+        let mut live: Set[string] = Set::new()
+        let mut generations: Set[string] = Set::new()
+        for record in after.commands.values():
+            live.extend(record.files())
+            _ := generations.insert(record.generation)
+        let mut gone: Set[string] = Set::new()
+        for record in before.commands.values():
+            if !generations.contains(&record.generation):
+                if gone.insert(record.generation):
+                    self.reclaim(
+                        record.generation,
+                        remove_dir_all!(self.generation(record.generation)),
+                    )
+                continue
+            for file in record.files():
+                if live.contains(&file) || !gone.insert(file):
+                    continue
+                path := self.path.join("installed").join(file)
+                self.reclaim(file, remove_file!(path))
+                # A library's directory, `native/SHA256`, holds it alone.
+                if file.contains("/native/"):
+                    for parent in path.parent():
+                        _ := remove_dir!(parent)
+
+    fn reclaim(&self, what: string, removed: Result[void, FsError]) -> void $ Console:
+        match removed:
+            .Ok(()) => ()
+            .Err(.NotFound(_)) => ()
+            .Err(e) => eprintln("hd: cannot reclaim old installation payload $what: $e")
+
+impl Copied:
+    ## Its file below a generation: under its hash, so that the programs of one
+    ## installation share it.
+    fn file(&self) -> string:
+        "native/${self.sha256}/${library_file(self.library, self.triple)}"
+
+impl Record:
+    ## Whether each file that it names is one of an installation.
+    fn check(&self) -> Result[void, string]:
+        if !is_generation(self.generation):
+            return .Err("invalid installation payload path")
+        if self.format != "wasm" && self.format != "cwasm":
+            return .Err("invalid installed artifact format")
+        for library in &self.c:
+            file := library.library
+            wrong := file.chars().any(fn(c): !c.is_ascii_alphanumeric() && c != '_')
+            hash := library.sha256
+            if (
+                file.is_empty()
+                || wrong
+                || hash.len() != 64
+                || !hash.chars().all(fn(c): c.is_ascii_hexdigit())
+            ):
+                return .Err("invalid installed C provider path")
+        .Ok(())
+
+    fn artifact(&self) -> string:
+        "${self.generation}/${self.name}.${self.format}"
+
+    ## Its files below `installed`.
+    fn files(&self) -> List[string]:
+        [self.artifact(), [for library in &self.c => "${self.generation}/${library.file()}"]...]
+
+## A program that is compiled and waits for its place.
+struct Built:
+    name: string
+    module: Module
+    grants: List[(string, Grant)]
+    libraries: List[Library]
+
+## `hd install`.
+pub fn run!(
+    args: List[string],
+) -> u8 $ Clock + Console + Env + FsRead + FsWrite + Launcher + Machine + Process + Sys:
+    line := match line(args, false):
+        .Ok(line) => line
+        .Err(why) => return fail(why)
+    let mut reporter = Reporter::new(false)
+    done := if line.list: listed!(&line, &mut reporter) else: install!(&line, &mut reporter)
+    match done:
+        .Ok(()) => reporter.finish(0)
+        .Err(status) => status
+
+## One line for each installed program (`cli.install.list`).
+fn listed!(
+    line: &Line,
+    reporter: &mut Reporter,
+) -> Result[void, u8] $ Console + Env + FsRead + FsWrite + Launcher + Sys:
+    path := unless_failed(root_of(line.root), reporter)?
+    registry := path.join("installed").join("registry.json")
+    if unless_failed(lstat!(registry).map_err(told), reporter)?.is_none():
+        return .Ok(())
+    root := unless_failed(locked!(path), reporter)?
+    commands := unless_failed(root.registry!(), reporter)?.commands
+    let mut names: List[string] = commands.keys().map(fn(name): *name).collect()
+    names.sort()
+    for name in names:
+        for record in commands.get(&name):
+            let (_, source) = record.source.split_once(":").unwrap_or(("", ""))
+            println("$name\t$source\t${record.revision}")
+    .Ok(())
+
+fn install!(
+    line: &Line,
+    reporter: &mut Reporter,
+) -> Result[
+    void,
+    u8,
+] $ Clock + Console + Env + FsRead + FsWrite + Launcher + Machine + Process + Sys:
+    path := unless_failed(root_of(line.root), reporter)?
+    choice := unless_failed(chosen(line.flags.engine), reporter)?
+    builds := Builds { target: line.flags.target, jobs: .None }
+    word := line.operand.unwrap_or("")
+    source := unless_failed(installed!(word, &builds), reporter)?
+    image := choice.engine == .Wasmtime && !line.portable
+    built := compiled!(&source, line, choice, reporter)?
+    root := unless_failed(locked!(path), reporter)?
+    put := root.put!(&source, &built, image)
+    root.lock.dispose!()
+    unless_failed(put, reporter)?
+    for program in &built:
+        println("installed ${program.name}; capabilities ${json_of(&program.grants)}")
+    eprintln("hd: add ${root.path.join("bin")} to PATH")
+    .Ok(())
+
+## Each executable of `source`, compiled for a release.
+fn compiled!(
+    source: &Installed,
+    line: &Line,
+    choice: Choice,
+    reporter: &mut Reporter,
+) -> Result[List[Built], u8] $ Console + Launcher:
+    package := &source.package
+    program := &package.program
+    if program.unread:
+        return .Err(reporter.stop(&program.problems))
+    if program.executables.is_empty():
+        return .Err(reporter.fail("the installation source has no executables"))
+    for (key, grant) in &program.capabilities:
+        if *grant != .Deny && line.deny.contains(&key):
+            return .Err(reporter.fail("installation denied: package grants capability `$key`"))
+    let mut names: Set[string] = Set::new()
+    let mut built: List[Built] = []
+    for executable in &program.executables:
+        name := executable.name
+        if !is_name(name) || !names.insert(name.to_ascii_lowercase()):
+            return .Err(reporter.fail("invalid or duplicate installed executable name `$name`"))
+        how := How { release: true, engine: choice.engine, features: .Own }
+        made := unless_failed(module!(package.number, .Some(executable.file), &how), reporter)?
+        module := unless_reported(&made._0, made._1, reporter)?
+        for refusal in without_c(&module):
+            return .Err(reporter.fail(refusal))
+        let (reports, libraries, grants) = unless_failed(
+            providers_of!(package.number, module.number),
+            reporter,
+        )?
+        if reporter.reports(&reports):
+            return .Err(reporter.finish(101))
+        built.push(Built { name, module, grants, libraries })
+    .Ok(built)
+
+## The refusal of a program with a host trait that has only a JavaScript
+## provider (`cli.install.provider-unavailable`).
+fn without_c(module: &Module) -> string?:
+    for interface in &module.contract.interfaces:
+        bound := module.tables.any(fn(table): table.module == interface.module)
+        if !interface.handle && !bound:
+            identity := &interface.identity
+            at := "${identity.package}.${identity.trait_path}"
+            return .Some(
+                "installation of package-owned JavaScript providers is not supported: $at has no C provider",
+            )
+    .None
+
+## Grants as `hd.toml` and the registry write them.
+fn json_of(grants: &List[(string, Grant)]) -> Json:
+    let mut fields = JsonObject::new()
+    for (key, grant) in grants:
+        fields.set(
+            key,
+            match grant:
+                .All => .Bool(true)
+                .Deny => .Bool(false)
+                .Scopes(entries) =>
+                    .Array(entries.map(fn(entry): Json.Text(*entry)))
+        )
+    .Object(fields)
+
+fn grants_of(json: &Json) -> Result[List[(string, Grant)], string]:
+    let .Object(fields) = json else:
+        return .Err("invalid installation capabilities")
+    let mut grants: List[(string, Grant)] = []
+    for (key, value) in fields.clone():
+        grant := match value:
+            .Bool(true) => Grant.All
+            .Bool(false) => Grant.Deny
+            .Array(entries) =>
+                texts := entries.iter().map(fn(entry): entry.as_text())
+                let .Some(scopes) = texts.collect::[List[string]?]() else:
+                    return .Err("invalid installation scope")
+                Grant.Scopes(scopes)
+            _ => return .Err("invalid installation grant")
+        for problem in grant_problem(key, &grant):
+            return .Err(problem)
+        grants.push((key, grant))
+    .Ok(grants)
+
+impl Root:
+    ## Puts the programs `built` of `source` in this root, in place of those
+    ## that it had there.
+    fn put!(
+        &self,
+        source: &Installed,
+        built: &List[Built],
+        image: bool,
+    ) -> Result[void, string] $ Clock + Console + FsRead + FsWrite + Launcher + Process:
+        owner := match &source.fetched:
+            .Some(fetched) => "host:${fetched.host}"
+            .None => "path:${source.package.directory}"
+        before := self.registry!()?
+        let mut removed: List[string] = []
+        for (name, record) in &before.commands:
+            if record.source == owner && !built.any(fn(b): b.name == name):
+                _ := self.launcher_there!(*name, true)?
+                removed.push(*name)
+        # The programs that need a launcher.
+        let mut bare: List[string] = []
+        for program in built:
+            name := program.name
+            for (other, record) in &before.commands:
+                same := other.to_ascii_lowercase() == name.to_ascii_lowercase()
+                if same && (other != name || record.source != owner):
+                    return .Err("installed executable `$name` belongs to another source")
+            if !self.launcher_there!(name, before.commands.contains_key(&name))?:
+                bare.push(name)
+        # No other process that runs has this one's number.
+        generation := "${$.use(Process).id()}-${now().unix_milliseconds()}"
+        create_dir!(self.generation(generation)).map_err(told)?
+        let mut after = before.clone()
+        for name in &removed:
+            _ := after.commands.remove(name)
+        prepared := self.prepare!(source, owner, built, image, generation, &bare, &mut after)
+        for why in prepared.err():
+            for name in &bare:
+                _ := remove_file!(self.bin(*name))
+            _ := remove_dir_all!(self.generation(generation))
+            return .Err(why)
+        for name in &removed:
+            self.remove_launcher!(*name)?
+        self.collect!(&before, &after)
+        .Ok(())
+
+    ## Writes the files of a generation, the launchers `bare` that are missing
+    ## and then the registry.
+    fn prepare!(
+        &self,
+        source: &Installed,
+        owner: string,
+        built: &List[Built],
+        image: bool,
+        generation: string,
+        bare: &List[string],
+        after: &mut Registry,
+    ) -> Result[void, string] $ FsRead + FsWrite + Launcher:
+        let (reinstall, revision) = match &source.fetched:
+            .Some(fetched) => (fetched.key, fetched.version)
+            .None => (source.package.directory, "local")
+        directory := self.generation(generation)
+        for program in built:
+            let mut c: List[Copied] = []
+            for library in &program.libraries:
+                sha256 := digest!(library.path)?
+                copied := Copied {
+                    module: library.module,
+                    library: library.name,
+                    package: library.package,
+                    triple: library.triple,
+                    sha256,
+                }
+                to := directory.join(copied.file())
+                if lstat!(to).map_err(told)?.is_none():
+                    create_dir_all!(to.parent().unwrap_or(directory)).map_err(told)?
+                    copy!(Path(library.path), to).map_err(told)?
+                c.push(copied)
+            let mut record = Record {
+                name: program.name,
+                source: owner,
+                reinstall,
+                revision,
+                generation,
+                abi: RUNTIME_ABI_REVISION,
+                sha256: "",
+                format: if image: "cwasm" else: "wasm",
+                capabilities: json_of(&program.grants),
+                c,
+            }
+            artifact := "${self.path.join("installed").join(record.artifact())}"
+            if image:
+                native!(program.module.number, false, artifact)?
+            else:
+                write!(program.module.number, artifact)?
+            record.sha256 = digest!(artifact)?
+            after.commands[program.name] = record
+        create_dir_all!(self.path.join("bin")).map_err(told)?
+        for name in bare:
+            self.write_launcher!(*name)?
+        self.save!(after)
+
+    fn remove_launcher!(&self, name: string) -> Result[void, string] $ FsWrite:
+        match remove_file!(self.bin(name)):
+            .Err(.NotFound(_)) => .Ok(())
+            removed => removed.map_err(told)
+
+## `hd uninstall`.
+pub fn uninstall!(args: List[string]) -> u8 $ Console + Env + FsRead + FsWrite + Launcher + Sys:
+    match uninstalled!(args):
+        .Ok(name) =>
+            println("uninstalled $name")
+            0
+        .Err(why) => fail(why)
+
+fn uninstalled!(
+    args: List[string],
+) -> Result[string, string] $ Console + Env + FsRead + FsWrite + Launcher + Sys:
+    line := line(args, true)?
+    name := line.operand.unwrap_or("")
+    if !is_name(name):
+        return .Err("invalid installed executable name `$name`")
+    root := locked!(root_of(line.root)?)?
+    before := root.registry!()?
+    let mut after = before.clone()
+    if after.commands.remove(&name).is_none():
+        return .Err("`$name` is not installed")
+    launched := root.launcher_there!(name, true)?
+    root.remove_launcher!(name)?
+    for why in root.save!(&after).err():
+        if launched:
+            _ := root.write_launcher!(name)
+        return .Err(why)
+    root.collect!(&before, &after)
+    root.lock.dispose!()
+    .Ok(name)
+
+## `hd --installed ROOT NAME -- ARGS`: the installed program NAME, which runs
+## as `hd run` runs one, on the engine of its artifact or of `HD_ENGINE`.
+pub fn launched!(args: List[string]) -> u8 $ Console + Env + FsRead + FsWrite + Launcher + Sys:
+    let mut reporter = Reporter::beside_program(false)
+    if args.len() < 3 || args[2] != "--":
+        return fail("invalid installed launcher arguments")
+    if !is_name(args[1]):
+        return fail("invalid installed command name")
+    ready := match installed_program!(args[0], args[1]):
+        .Ok(ready) => ready
+        .Err(why) => return fail(why)
+    engine := if ready.module.image:
+        Choice { engine: .Wasmtime, named: true }
+    else:
+        match chosen(.None):
+            .Ok(engine) => engine
+            .Err(why) => return fail(why)
+    start!(ready, Options { engine, args: args.slice(3, args.len()) }, &mut reporter)
+
+## The program `name` of the root at `path`, once each file of it has the hash
+## that its installation recorded (`cli.install.hash`).
+fn installed_program!(
+    path: string,
+    name: string,
+) -> Result[Ready, string] $ Env + FsRead + FsWrite + Launcher + Sys:
+    # Programs of one root start beside each other.
+    root := locked!(here()?.join(path), true)?
+    registry := root.registry!()?
+    let .Some(record) = registry.commands.get(&name) else:
+        return .Err("`$name` is not installed")
+    again := "reinstall with hd install ${quoted(record.reinstall)}"
+    if record.abi != RUNTIME_ABI_REVISION:
+        return .Err("incompatible installed Wasm/runtime ABI; $again")
+    installed := root.path.join("installed")
+    artifact := "${installed.join(record.artifact())}"
+    if digest!(artifact)? != record.sha256:
+        return .Err("installed artifact hash mismatch; $again")
+    let mut libraries: List[Library] = []
+    for copied in &record.c:
+        library := copied.library
+        for target in $.use(Launcher).target():
+            if copied.triple != target:
+                return .Err(
+                    "installed C provider `$library` targets ${copied.triple}, not $target; $again",
+                )
+        path := "${root.generation(record.generation).join(copied.file())}"
+        if digest!(path) != .Ok(copied.sha256):
+            return .Err("installed C provider `$library` hash mismatch; $again")
+        libraries.push(
+            Library {
+                module: copied.module,
+                name: library,
+                package: copied.package,
+                triple: copied.triple,
+                path,
+            },
+        )
+    module := match prebuilt!(artifact, record.format == "cwasm")?:
+        .Built(_, module) => module
+        _ => return .Err("installed artifact is not one of this hd; $again")
+    root.lock.dispose!()
+    .Ok(
+        Ready {
+            module,
+            name,
+            hosts: .Copied(libraries),
+            table: grants_of(&record.capabilities)?,
+            optimized: true,
+        },
+    )
+
+tests:
+    use pkg.command.machine.FakeLauncher
+    use pkg.command.testing.{SHOP, World}
+    use pkg.diag.record.Report
+    use pkg.host_abi.c.Table
+    use std.testing.it_each
+
+    fn shop!(more: string = "") -> World:
+        manifest := "$SHOP[capabilities]\nClock = true\nFsRead = [\"data\"]\n$more"
+        World::new!([("/work/hd.toml", manifest), ("/work/src/main.hd", "pass\n")])
+
+    fn two() -> string:
+        "[[executable]]\nname = \"a\"\nmodule = \"main\"\n[[executable]]\nname = \"b\"\nmodule = \"main\"\n"
+
+    fn registry!(world: &World, root: string = "/r") -> Registry:
+        from_json(parse(world.text!("$root/installed/registry.json")).unwrap()).unwrap()
+
+    it("an installed program starts from its launcher"):
+        world := shop!()
+        said := "installed shop; capabilities {\"Clock\":true,\"FsRead\":[\"/work/data\"]}\n"
+        assert_equal(world.run!(run, ". --root /r"), (0, said, "hd: add /r/bin to PATH\n"))
+        record := &registry!(&world).commands[&"shop"]
+        at := "/r/installed/${record.generation}/shop.wasm"
+        assert_equal(
+            world.compiler.lines(),
+            [
+                "programs jobs=0 now=5 /work",
+                "module 0 entry=src/main.hd release node own",
+                "libraries 0 7",
+                "write 7 $at",
+                "digest $at",
+            ],
+        )
+        assert_equal((record.source, record.revision), ("path:/work", "local"))
+        assert_equal(
+            world.text!("/r/bin/shop"),
+            "#!/bin/sh\nexec hd --installed '/r' 'shop' -- \"\$@\"\n",
+        )
+        assert_equal(world.run!(run, "--list --root /r"), (0, "shop\t/work\tlocal\n", ""))
+        assert_equal(world.run!(launched, "/r shop -- a --release"), (0, "", ""))
+        assert_equal(
+            world.compiler.lines(),
+            [
+                "digest $at",
+                "prebuilt $at",
+                "exec 7 shop(a,--release) node optimized copied= table: Clock:all FsRead:/work/data caps: 0/0",
+            ],
+        )
+
+    it("an engine with images keeps one, and its programs run on it"):
+        world := shop!()
+        assert_equal(world.run!(run, ". --root=/r --engine wasmtime")._0, 0)
+        record := &registry!(&world).commands[&"shop"]
+        assert_equal(record.format, "cwasm")
+        assert_equal(
+            world.compiler.lines()[3],
+            "native 7 /r/installed/${record.generation}/shop.cwasm",
+        )
+        assert_equal(world.run!(launched, "/r shop --"), (0, "", ""))
+        assert(world.compiler.lines()[2].starts_with("exec 7 shop() wasmtime optimized "))
+        assert_equal(world.run!(run, ". --root=/r --engine wasmtime --format wasm")._0, 0)
+        assert_equal(registry!(&world).commands[&"shop"].format, "wasm")
+
+    it("a new installation takes the place of the last one, and an uninstallation removes it"):
+        world := shop!(two())
+        assert_equal(world.run!(run, ". --root /r")._0, 0)
+        first := registry!(&world).commands[&"a"].generation
+        world.write!("/r/installed/$first/a.wasm", "")
+        world.write!("/work/hd.toml", SHOP)
+        assert_equal(world.run!(run, ". --root /r")._0, 0)
+        second := registry!(&world).commands[&"shop"].generation
+        assert_equal(world.files!("/r"), "/r/bin/shop /r/installed/registry.json")
+        assert(first != second)
+        assert_equal(world.run!(uninstall, "shop --root /r"), (0, "uninstalled shop\n", ""))
+        assert_equal(world.files!("/r"), "/r/installed/registry.json")
+        assert_equal(
+            world.run!(uninstall, "shop --root /r"),
+            (101, "", "error: `shop` is not installed\n"),
+        )
+
+    it("a program that goes leaves the files that another one needs"):
+        world := shop!(two())
+        world.compiler.libraries = [("disk", "/work/libdisk.so")]
+        world.write!("/work/libdisk.so", "elf")
+        assert_equal(world.run!(run, ". --root /r")._0, 0)
+        at := "/r/installed/${registry!(&world).commands[&"a"].generation}"
+        library := "$at/native/${"0".repeat(64)}/libdisk.so"
+        assert_equal(world.text!(library), "elf")
+        assert_equal(world.run!(uninstall, "a --root /r")._0, 0)
+        assert_equal(world.text!(library), "elf")
+        _ := world.compiler.lines()
+        assert_equal(world.run!(launched, "/r b --"), (0, "", ""))
+        jobs := world.compiler.lines()
+        assert_equal(jobs[1], "digest $library")
+        copied := "copied=hd:pkg:disk,disk,shop,x86_64-unknown-linux-gnu,$library"
+        assert(jobs[3].contains(copied), jobs[3])
+        # The hash of each file is checked before the program starts.
+        for (changed, why) in [
+            ("b.wasm", "installed artifact hash mismatch"),
+            ("disk.so", "installed C provider `disk` hash mismatch"),
+        ]:
+            world.compiler.changed = [changed]
+            assert_equal(
+                world.run!(launched, "/r b --"),
+                (101, "", "error: $why; reinstall with hd install '/work'\n"),
+            )
+
+    it("what an installation refuses changes nothing"):
+        world := shop!()
+        world.write!("/b/hd.toml", SHOP)
+        world.write!("/b/src/main.hd", "pass\n")
+        world.write!("/c/hd.toml", "[package]\nname = \"c\"\n")
+        assert_equal(world.run!(run, ". --root /r")._0, 0)
+        before := world.text!("/r/installed/registry.json")
+        for (line, why) in [
+            (". --deny Clock", "installation denied: package grants capability `Clock`"),
+            ("/b", "installed executable `shop` belongs to another source"),
+            ("/c", "the installation source has no executables"),
+        ]:
+            assert_equal(world.run!(run, "$line --root /r"), (101, "", "error: $why\n"))
+        world.write!("/r/bin/shop", "mine")
+        why := "error: refusing to replace unrelated or modified command /r/bin/shop\n"
+        assert_equal(world.run!(run, ". --root /r"), (101, "", why))
+        assert_equal(world.run!(uninstall, "shop --root /r"), (101, "", why))
+        assert_equal(world.text!("/r/bin/shop"), "mine")
+        assert_equal(world.text!("/r/installed/registry.json"), before)
+
+    it("a host trait needs a C provider that is there"):
+        world := shop!()
+        world.compiler.with_trait()
+        why := "installation of package-owned JavaScript providers is not supported: shop.disk.Disk has no C provider"
+        assert_equal(world.run!(run, ". --root /r"), (101, "", "error: $why\n"))
+        world.compiler.tables = [
+            Table { module: "hd:pkg:disk", trait_name: "Disk", handle: false, methods: [] },
+        ]
+        world.compiler.missing = [Report { code: .None, message: "none for this machine" }]
+        assert_equal(world.run!(run, ". --root /r"), (101, "", "error: none for this machine\n"))
+
+    it("a registry that is not of this hd starts nothing"):
+        world := shop!()
+        assert_equal(world.run!(run, ". --root /r")._0, 0)
+        text := world.text!("/r/installed/registry.json")
+        for (from, to, why) in [
+            (
+                "\"format\": 1",
+                "\"format\": 2",
+                "unsupported installation registry format; reinstall with a compatible hd",
+            ),
+            (
+                "\"abi\": $RUNTIME_ABI_REVISION",
+                "\"abi\": 0",
+                "incompatible installed Wasm/runtime ABI; reinstall with hd install '/work'",
+            ),
+            (
+                "\"name\": \"shop\"",
+                "\"name\": \"../x\"",
+                "invalid installed command name in registry",
+            ),
+            ("\"wasm\"", "\"so\"", "invalid installed artifact format"),
+            ("\"generation\": \"", "\"generation\": \"/", "invalid installation payload path"),
+        ]:
+            assert(text.contains(from), from)
+            world.write!("/r/installed/registry.json", text.replace(from, to))
+            assert_equal(world.run!(launched, "/r shop --"), (101, "", "error: $why\n"))
+
+    it("a name is one on every system"):
+        for name in ["shop", "a.b", "com", "COM10", "λ", "hdx"]:
+            assert(is_name(name), name)
+        for name in [
+            "", ".", "..", "a.", "hd", "HD", "nul", "Aux.x", "com1", "LPT9.x", "a/b", "a:b", "a\n",
+        ]:
+            assert(!is_name(name), name)
+
+    it("a launcher quotes its words"):
+        lock := $.with(Launcher=box(FakeLauncher {})):
+            $.use(Launcher).lock_file!("/l").unwrap()
+        unix := Root { path: Path("/it's"), windows: false, lock }
+        assert(unix.launcher("a'b").contains(" '/it'\\''s' 'a'\\''b' -- \"\$@\"\n"))
+        windows := Root { path: Path("C:/100%"), windows: true, lock }
+        assert_equal("${windows.bin("a")}", "C:/100%/bin/a.cmd")
+        assert(windows.launcher("a%b").contains(" --installed \"C:/100%%\" \"a%%b\" -- %*\r\n"))
+
+    it_each("a wrong command line is an error", [
+        ("", "hd install needs one source"),
+        ("a b", "unexpected install argument `b`"),
+        ("a -- b", "the command takes one operand"),
+        ("--", "missing operand after --"),
+        ("a --root", "--root needs a directory"),
+        ("a --root=/r --root /s", "--root is repeated"),
+        ("a --format json", "`hd install --format` takes `wasm`"),
+        ("--list a", "--list takes no source or --deny"),
+        ("a --deny clock", "`clock` is no host capability trait"),
+        ("-x", "unexpected install argument `-x`"),
+    ], body=fn!(row: (string, string)):
+        let (status, _, err) = shop!().run!(run, row._0)
+        assert_equal(status, 101)
+        assert(err.contains(row._1), err)
+    )

@@ -491,8 +491,8 @@ The allocator is hd in `std.rt.alloc`, the refcount study's §6
   code's static object (count 0) when nothing is captured; each closure
   literal's object layout has its own descriptor, whose
   release and trace know the captures. A closure whose value never
-  outlives its maker's frame (`sub_flags::FRAME_ENV`, or a
-  `ClosureToFn` with `CLOSURE_IN_FRAME` evidence; `pkg.own.frame` rule 8)
+  outlives its maker's frame (a
+  `ClosureToFn` whose evidence says so; `pkg.own.frame` rule 8)
   is the same object in a slot of that frame, with count and descriptor
   words zero, so every retain and release of it skips it as a static
   object's; its captures are stored with no count, and the ownership
@@ -558,10 +558,9 @@ issue-backed exceptions; there is no per-backend rollout pass list.
   a plain struct of one address, and a `T` at it is laid out as a list
   element of `T` is (`layout::mem`). `size_of` is that layout's size and
   `offset` one multiply and add (`Em::ptr`). `read` and `write` reach the
-  emitter as a `Read` and a `Store` of the place `[ptr %p]`
-  (`Em::ptr_place`): a read loads the leaves, and a `move` keeps the
+  emitter as a `Read` and a `Store` of the place `[ptr %p]`: a read loads the leaves, and a `move` keeps the
   count they held; a store writes its value as an element store does
-  (`store_src`, `retain_src`) and releases nothing. `as_ref` and
+  (`store_src`) and releases nothing. `as_ref` and
   `as_mut` are the pointer's address (`Em::ptr_ref`), a short loan's
   origin when its holders allow (§23.20). A `Buffer[T]` is an ordinary
   struct of an address and a capacity, hd over these (`std.rt.memory`):
@@ -678,10 +677,9 @@ lowers their instructions.
   only go to arms are one `br_if`. A single window of fewer than four
   entries uses direct comparisons for its non-default entries, following
   LLVM's default minimum jump-table size. The index is evaluated once.
-  Larger decisions keep the `br_table`
-  (`Em::switch_to_arms`). A match through `&` on a whole enum read only
+  Larger decisions keep the `br_table`. A match through `&` on a whole enum read only
   to decide and bind parts loads the tag once and each arm's fields where
-  the arm binds them (`Em::lazy_borrow`), not every value first. Which
+  the arm binds them, not every value first. Which
   values every use only decides on or reaches a part of is a per-body
   fact (`Em::part_only`), one pass over the operands, so each read asks
   in O(1).
@@ -704,8 +702,7 @@ lowers their instructions.
   The three entries for `i32??` on value 0, `[Some(None), Some(Some x),
   None]`, use direct tests by the same minimum-size rule. Like rustc, hd
   lowers `a < b` on `Ordering?` to one compare. Through `&`,
-  a payload enum is read in place too and reuses the loaded cell
-  (`Em::nested_lazy`).
+  a payload enum is read in place too and reuses the loaded cell.
 
 ### 23.15 String Emission And Host Primitives
 
@@ -804,8 +801,7 @@ shims of the parts that have their own. A heap object's release glue
   (the place's count, and zeros left in what it read) or borrows (no
   count) as its mode says. A `Drop` releases a value or a local and
   zeroes it, so a later drop of it releases nothing. A value moves into
-  the one use that consumes it (`pkg.own.shape.consumers`, `Em::take`,
-  `Em::take_from`), which zeroes it once read (`Em::settle`). A `Store`
+  the one use that consumes it (`pkg.own.shape.consumers`, `Em::take`), which zeroes it once read (`Em::settle`). A `Store`
   takes its new value (moved in, or counted) before it releases the old
   one.
 - **One exit.** A function that holds a counted value runs its body in a
@@ -831,8 +827,7 @@ shims of the parts that have their own. A heap object's release glue
 - **Moves of parts, taking references, borrows.** A `move` read of a
   part takes the part laid out in its root's locals (`Em::part_slots`:
   struct, tuple and newtype fields and enum payload fields), whose locals
-  a `Drop` of that part releases and zeroes too (`Em::own_drop`,
-  `Em::own_drop_rest`). A
+  a `Drop` of that part releases and zeroes too (`Em::own_drop`). A
   part at no such place at this instance, such as an open value's part,
   is read as a copy; the move pass then keeps the
   root's whole `Drop`, which releases it. A `Ref` that takes its local's
@@ -840,7 +835,7 @@ shims of the parts that have their own. A heap object's release glue
   the local; where the reference is no cell's address (a trait value's)
   it counts as any reference and the local is
   released after it. A `borrow` read of any place takes no count
-  (`Em::prepare_own_loans`: it joins `Em::loans`) and lowers as a copy's
+  (it joins `Em::loans`) and lowers as a copy's
   read would. A local
   a borrow is stored into (a binding local) holds no count
   (`Em::loan_locals`): its stores count and release nothing.
@@ -868,7 +863,7 @@ shims of the parts that have their own. A heap object's release glue
     no count on entry and none at those reads (`hash_of(a)` for `a: &T`,
     or `notify(c)` forwarding `c: C` at `C = &Channel`); the reads join
     `Em::loans` and the exit set skips the parameter.
-  - *A whole `Drop` after part moves* (`Em::own_drop_rest`): the move pass
+  - *A whole `Drop` after part moves*: the move pass
     keeps a base's drop whole when its type names a type parameter, or
     when more than one counted field stays beside the moved part. Where
     the instance lays the value out in its locals and the moves or part
@@ -903,10 +898,9 @@ shims of the parts that have their own. A heap object's release glue
   `Store` stores them, counting the new value before releasing the old;
   a `Ref` is the address of the last element's slot or the last
   dereference's referent, then the fields after it, as a `Ref` of that
-  head lowers (`Em::ref_from`). A place that ends with a
+  head lowers. A place that ends with a
   dereference of a reference followed by fields only reads, writes or
-  addresses the referent as `[*%r .x]` does (`Em::read_part`,
-  `deref_field_write_at`). So `bodies[i].x` loads one
+  addresses the referent as `[*%r .x]` does (`Em::read_part`). So `bodies[i].x` loads one
   field (§23.31's "Read the selected field" is the meaning of the place).
 - **Bounded memory.** `crates/hd_driver/tests/std_rt/count_tests.hd`
   repeatedly builds strings, chains of nodes and enum payloads, checking
@@ -1093,8 +1087,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   `&dyn` widens (`Supertrait`, whose read through the source borrows) or
   `$.use` lends the caller-held provider (`pkg.own.shape.dyn_view`,
   `provider_view`). One that takes a count anyway, a `*dyn` call result or
-  a copy, owns that trait value and releases it at its end
-  (`Em::own_dyn_value`).
+  a copy, owns that trait value and releases it at its end.
 - **Reference dependencies.** A local reference's place determines which
   backing storage must stay live, without taking a count. A list or map
   element reference is the result of `Index.index` or
@@ -1128,7 +1121,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   arms, `box_word::ZERO`), a payload a release reads starts clear, so
   that exit releases nothing.
   After known-null removes empty drops, `own::drop_flags` marks a slot
-  with no remaining drop, exit, overwrite or capture as `UNREAD_SLOT`.
+  with no remaining drop, exit, overwrite or capture as `L_UNREAD_SLOT`.
   If it stays a slot through storage settlement, only the value follows
   its header. No cleanup can observe the empty payload after a move.
   A stack slot initializes its count and borrow words once on entry.
@@ -1268,7 +1261,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   An own count that may reach 31 or hold two exclusive loans is a wide
   `i64`; through it the exclusive bit is a flag the first own exclusive
   loan sets and the last clears, and a write's check reads
-  `loan_shared` at a full count (`Em::own_conflict`).
+  `loan_shared` at a full count.
   The creator and its closures change the cell together (each change
   adds to it, each check reads it); a suspending closure's frame holds
   a count of it across suspensions.
@@ -1773,7 +1766,7 @@ in selfhost/src/program/calls.hd reads, and the counts of the code it generates.
   retained on entry and owned from then on. Only the parameter's type
   decides, so every caller and the callee agree without reading each
   other's bodies (§4.3's header rule). A caller reads the types from the
-  callee instance's own parameter locals (`emit::callee_params`), which
+  callee instance's own parameter locals, which
   the callee itself counts by. Cold constructors follow the selected
   convention above: they acquire borrowed inputs' counts or receive transferred
   owners. Fresh entries use that same convention.
@@ -1789,7 +1782,7 @@ in selfhost/src/program/calls.hd reads, and the counts of the code it generates.
   the caller keeps the input alive, and an owned use requires its own copy.
 - **Callers.** A direct call, a default argument's call and a call of a
   function value give each owned argument its count: by a move when the
-  call consumes the argument (`Em::take_from`), else by one retain.
+  call consumes the argument, else by one retain.
   Function-value tuple spreads follow the common input ABI: Copy inputs
   borrow, and noncopy inputs transfer native ownership. An adjacent release
   packet names the borrowed reference-count carrier the caller still owns;
@@ -1810,8 +1803,7 @@ in selfhost/src/program/calls.hd reads, and the counts of the code it generates.
   and a local's into its last read (docs/compiler/tir-v2.md, "Move",
   rules 1 to 4). The emitter zeroes a moved place once its consumer has
   read it (`Em::settle`), so the one exit, which releases the exit set,
-  releases it as nothing. Construction consumes its parts
-  (`Em::count_parts`): a part that moves gives its count, any other
+  releases it as nothing. Construction consumes its parts: a part that moves gives its count, any other
   takes one.
 - **Borrows.** The borrow pass lends a read where the place's own count
   keeps the value alive over the read's span: an immutable read, a loop
@@ -2081,7 +2073,7 @@ build (`Helper::Collect`, `CycleTrace`, `CycleRelease`,
   `Tracing` check, and neither the entry's poll nor checked mode's
   shutdown collects. The init of `std.rt.cycle` is skipped too, unless
   code still calls the collector directly, as std's own tests do.
-  `CYCLE_FNS` are still rooted, since
+  The collector's functions are still rooted, since
   collection runs before any allocation is emitted; only the link drops
   them. The stage cases `crates/hd_driver/tests/cases/linked-functions/a-program-*-collector.hd` check that a program of lists and
   closures links no `std.rt.cycle` and calls `release_acyclic`, while a
@@ -2258,8 +2250,7 @@ references, and open values.
   count; the helper checks any address in the last partial page itself.
   An extension imports that floor or, when absent, skips only null.
   The runtime's own helpers keep plain calls:
-  their fields mostly hold real counts, so the test costs more than it saves. It runs after `static_counts` and
-  `quiet_functions`, which see the untested counts, and before `coalesce`. A
+  their fields mostly hold real counts, so the test costs more than it saves. It runs after `static_counts`, which sees the untested counts, and before `coalesce`. A
   checked build reports what it skips (`hd.skipped`).
 - **Inline fast paths** (`inline_counts` of `opt::counts`), in an
   optimized build. Every `RetainKnown` and `ReleaseKnown` call becomes
@@ -2351,12 +2342,12 @@ store.
 - **One field store.** A write into a field path of a list element
   (`xs[i].p.x = v`) is one `IndexMut.index_mut` call and one
   `Store [*%r .p .x] v` through the reference it returns, which stores
-  only the field's values at their offsets (`place_store`). A field with counted references releases its
+  only the field's values at their offsets. A field with counted references releases its
   old value after the new one is counted. Reads already load only the
   projected field (§23.31). A field of a local, a top-level binding
   or a referenced value is stored in place the same way
   (`selfhost/src/emit/place.hd`).
-- **Constant branches** (`opt::fold_local_constants`, after `opt::constants`).
+- **Constant branches** (after `opt::constants`).
   An `if` whose condition is an `i32` constant becomes a `block` of the
   arm that runs, which keeps every branch depth inside it, in the same
   linear walk that carries a literal a dominating write stored to a read
@@ -2442,8 +2433,7 @@ there is no CLI flag or language rule.
 
 ### 23.35 Layout And Count Development Views
 
-The fixture driver exposes concrete struct declarations through
-`views::inspect_layout`. It uses emission's `mem`, field parts, counted
+The fixture driver exposes concrete struct declarations. It uses emission's `mem`, field parts, counted
 walk and cycle analysis. Field names come from the declaration (`pkg.layout.shown.field_names`);
 counted-leaf paths and count labels reuse `layout::value_paths`. Field paths are source names; nested offsets and
 counted-leaf offsets are bytes from the value's base. Conditional leaves
@@ -2551,7 +2541,7 @@ frame on the **local stack** instead.
   stays in the local's block, and a loop's next iteration sees no
   reference into the last one's value. A frame local's count is never
   taken (`REF_TAKES`). Its `Ref`s carry `REF_FRAME`, and a
-  local all of whose `Ref`s do lives in a slot (`closure::slot_locals`).
+  local all of whose `Ref`s do lives in a slot.
   Every other local keeps its cell: a closure's capture, a
   local of a closure's body or a suspending one (but see suspending
   roots below), one a
@@ -2567,7 +2557,7 @@ frame on the **local stack** instead.
   address would do nothing.
 - **Getters.** The inliner copies a reference getter, a callee whose
   result holds a local reference and whose one reference parameter is
-  its source (`hd_opt/src/inline.rs`, `takes_reference`). Its `self`
+  its source (`selfhost/src/inline`, `takes_reference`). Its `self`
   binds a reference into the caller's slot, so `*user.age()` in a loop
   is a load through the slot's address.
 - **The local stack** shares the checked frame region and pointer of
@@ -2709,8 +2699,7 @@ dev builds keep the address at a call; the inliner's by-value binding
   that one, which borrows across calls what the plain body counts. The
   copy's parameter local has the referent's type, and its reads drop the
   dereference (`promote::promote`), so the copy's
-  Wasm parameters are the referent's values (`callee_params` reads them
-  from the copy). A trait value's call, a function value's adapter and
+  Wasm parameters are the referent's values (read from the copy). A trait value's call, a function value's adapter and
   every piece of glue (vtable slots, map key operations,
   host codecs) call the plain instance, which keeps the address; the link
   drops it when nothing calls it.
@@ -2726,7 +2715,7 @@ dev builds keep the address at a call; the inliner's by-value binding
 - **The inliner.** Every build copies an ordinary callee that takes
   references when each referent is one a promoted copy takes
   (`lent_referent`, counted parts allowed) and the copy only reads
-  through it (`hd_opt/src/inline.rs`, `by_value`), at a call whose
+  through it (`selfhost/src/inline`, `by_value`), at a call whose
   argument for each is a `Ref` as above (`promotable_args`). The copy is
   promoted, and the caller's `Ref` becomes a `Read` of its place
   (`pkg.inline.policy`), so the copy's parameter binds the
@@ -2830,7 +2819,7 @@ object files.
   instance's content and is reused only while each is unchanged, as
   `try_mark_green` checks a work product's dependencies.
 - Summary reads: a release unit's emission reads its callees'
-  release summaries through the environment (`lent_mask`, the
+  release summaries through the environment (the
   return-loan layouts, `call_writes`, `param_fields`) and some checked
   bodies. The store records each such query with its answer, as
   `hd_driver/src/own/reuse.rs` records an owned component's
