@@ -162,6 +162,7 @@ ConsoleInput = true
 Env = true
 FsRead = true
 FsWrite = true
+Http = true
 Process = true
 Sys = true
 "pkg.host.Compiler" = true

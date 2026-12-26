@@ -16,6 +16,8 @@ pub struct FakeMachine:
     pub commands: List[Command] = []
     ## Each key that a fetch started for.
     pub fetched: List[string] = []
+    ## What each URL answers.
+    pub served: Map[string, List[u8]] = {}
     ## Each lock taken and given back, in order.
     pub locks: List[string] = []
     # The answers, each to a command whose line holds the text.
@@ -72,6 +74,11 @@ impl Machine for FakeMachine:
 
     fn write!(&mut self, path: string, bytes: List[u8]) -> Result[void, string]:
         self.files.write_bytes!(Path(path), bytes).map_err(fn(e): "$e")
+
+    fn download!(&mut self, url: string, path: string) -> Result[void, string]:
+        match self.served.get(&url):
+            .Some(bytes) => self.write!(path, bytes.clone())
+            .None => .Err("nothing at $url")
 
     fn rename!(&mut self, from: string, to: string) -> Result[void, string]:
         # A `MemoryFs` replaces a directory that is not empty.

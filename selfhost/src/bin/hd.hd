@@ -20,11 +20,12 @@ use std.cli.{Args, args}
 use std.console.{ConsoleInput, print}
 use std.fs.{FsRead, FsWrite}
 use std.host.{Env, Sys}
+use std.http.Http
 use std.process.{ExitCode, Process}
 use std.time.Clock
 
 pub fn main!(
-) -> ExitCode $ Args + Clock + Console + ConsoleInput + Env + FsRead + FsWrite + Launcher + Process + Sys:
+) -> ExitCode $ Args + Clock + Console + ConsoleInput + Env + FsRead + FsWrite + Http + Launcher + Process + Sys:
     words := format_after_command(args())
     match help.asked(&words):
         .Some(text) =>

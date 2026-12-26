@@ -40,6 +40,9 @@ pub trait Page:
 pub trait Launcher:
     ## This toolchain's version.
     fn version(&self) -> string
+    ## Where the releases of GitHub's repositories are: `https://github.com/`,
+    ## and a server of the test's in a test build.
+    fn releases(&self) -> string
     ## Opens the lock file at `path`, made empty when there is none. Its
     ## directory must be there.
     fn lock_file!(&mut self, path: string) -> Result[*mut dyn LockFile, string]

@@ -31,6 +31,8 @@ pub trait Machine:
     fn write!(&mut self, path: string, bytes: List[u8]) -> Result[void, string]
     ## Moves a file or a directory in one step. A directory never replaces
     ## one that is not empty.
+    ## Writes what `url` answers to the new file `path`.
+    fn download!(&mut self, url: string, path: string) -> Result[void, string]
     fn rename!(&mut self, from: string, to: string) -> Result[void, string]
     ## Lets nobody write the file or the directory at `path`.
     fn make_read_only!(&mut self, path: string) -> Result[void, string]
