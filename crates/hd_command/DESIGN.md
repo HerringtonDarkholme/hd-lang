@@ -188,6 +188,19 @@ each version of `hd` makes images of its own. `hd clean --cache` runs from that
 temporary folder too: its image would else be the one entry of the cache that
 it empties, and Windows removes no file that runs.
 
+A release holds the images too, in `stages/` of the `lib/` beside `hd`, and there `hd`
+makes none: making them was 8.5 of the 9.2 seconds of a first `hd FILE` (4 cores,
+2026-12-26). The release's own `hd` writes them with `hd --stage-images DIR`,
+and the smoke test of the archive fails when a command made one. An image is for
+a level of processors, not for the machine that made it
+(`hd_run_wasmtime/src/precompiled.rs`, `FEATURES`), so its key is the same on a
+user's machine. One without that level, an `hd` that `cargo install` built, and
+a run under `HD_WORK` find no image of their key and make their own, as above.
+rustc and Go ship a compiler that is ready to run too; hd keeps the images
+beside the program, not in it, since a mapped file costs a run only the pages
+that it touches. The five stages that `hd_native` holds as code of `hd` itself
+have no image. The images of the others are 16 MB.
+
 **The program `hd`** (`launcher.rs`, #3384). The commands that are written in
 hd are one program, `selfhost/src/bin/hd.hd`, a module per command in
 `selfhost/src/command`. `hd` starts it as `hd run` starts a program, on
