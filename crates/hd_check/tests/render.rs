@@ -33,7 +33,7 @@ fn a_body_prints_the_same_fresh_and_decoded() {
     let block = b.open_block();
     let x = b.local(Ty::I32, syms.intern("x"), local_flags::PARAM, n);
     // A record nothing reaches: the wire form drops it.
-    b.words_record(&[7, 7, 7]);
+    b.body_mut().push_record(&[7, 7, 7]);
     let at = b.place(&Place {
         root: PlaceRoot::Local(x),
         proj: vec![Proj::Deref, Proj::Field(1)],
@@ -47,13 +47,13 @@ fn a_body_prints_the_same_fresh_and_decoded() {
         Ty::BOOL,
         n,
     );
-    let key = b.words_record(&[Ty::STRING.0]);
+    let key = b.body_mut().push_record(&[Ty::STRING.0]);
     b.emit(Tag::ProviderGet, key, hd_tir::ir::NONE, Ty::STRING, n);
-    let item = b.words_record(&[g.raw()]);
-    let targs = b.words_record(&[pool.list(&[Ty::I32]).0]);
+    let item = b.body_mut().push_record(&[g.raw()]);
+    let targs = b.body_mut().push_record(&[pool.list(&[Ty::I32]).0]);
     b.emit(Tag::ItemRef, item, targs, Ty::I32, n);
     let root = b.close_block(block, None, Ty::VOID, n);
-    let fresh = b.finish(root, &[]).expect("verifies");
+    let fresh = b.finish(root).expect("verifies");
     let bytes = write_body(&fresh, &pool, &paths, &syms).expect("wire");
     let decoded = read_body(&bytes, &pool, &paths, &syms).expect("read");
     assert_ne!(

@@ -17,29 +17,29 @@ pub enum ColdSpill {
 /// pipeline runs ([`Pipeline::flags`]).
 pub mod flags {
     /// The body passes, `pkg.opt.pipeline.plan`.
-    pub const PLAN: u32 = 1;
+    pub(crate) const PLAN: u32 = 1;
     /// Constant decisions after inlining (#1518, `pkg.mono.folds`): the driver folds each instance body's `if` and
     /// `match` whose operand its own values decide, an inlined trait
     /// method's constant result among them, and drops what they no longer
     /// run before collection reaches it.
-    pub const CONST_FOLD: u32 = 2;
+    pub(crate) const CONST_FOLD: u32 = 2;
     /// Scalar replacement after inlining (#2365, `pkg.opt.sroa`): the
     /// driver forwards each instance body's references to its own local
     /// storage, so an inlined `&mut self` method leaves the local in Wasm
     /// locals ([`super::Knobs::cold_spill`]).
-    pub const SROA: u32 = 4;
+    pub(crate) const SROA: u32 = 4;
     /// Case of a known constructor after inlining (#2367,
     /// `pkg.opt.known_ctor`): the driver sends each way out of an inlined
     /// body that builds an enum straight to the arm of the match on it.
-    pub const KNOWN_CTOR: u32 = 8;
+    pub(crate) const KNOWN_CTOR: u32 = 8;
     /// The release summaries (`crates/hd_opt/DESIGN.md` §9): the driver
     /// owns bodies callees first and records what each body's code says
     /// of its parameters.
-    pub const SUMMARIES: u32 = 16;
+    pub(crate) const SUMMARIES: u32 = 16;
     /// Argument promotion (#1151, `hd_tir::own::promote`): collection
     /// gives a direct call a copy of its callee that takes a small
     /// read-only `&T` parameter by value, and emission passes the value.
-    pub const ARG_PROMOTE: u32 = 32;
+    pub(crate) const ARG_PROMOTE: u32 = 32;
     /// The link inlines the count fast paths (`crates/hd_wasm/DESIGN.md`
     /// §23.30), which Cranelift does not inline on its own; V8 does, and
     /// runs the inline form slower (#644).
@@ -48,7 +48,7 @@ pub mod flags {
     /// `crate::select`): the driver rewrites each owned body's `if c:
     /// n += k` as `n += select(c, k, 0)` and `if c: a else: b` of reads
     /// as `select(c, a, b)`.
-    pub const SELECT: u32 = 128;
+    pub(crate) const SELECT: u32 = 128;
     /// Emission divides a nonnegative 32-bit dividend by a constant as a
     /// 64-bit multiply and shift (#2922, Granlund and Montgomery's
     /// method with a 31-bit dividend, as LLVM's `BuildUDIV` narrows the
@@ -65,7 +65,7 @@ pub mod flags {
     /// list-nested 12.7% faster; V8, which inlines small Wasm calls
     /// itself, ran the larger loops 2 to 5% slower, so only the wasmtime
     /// pipeline asks.
-    pub const LOCAL_READERS: u32 = 512;
+    pub(crate) const LOCAL_READERS: u32 = 512;
     /// The link writes a float times 2.0 of a local's value as that value
     /// plus itself (#2934, `hd_wasm` `opt/constant.rs`). Cranelift keeps
     /// `fmul x, 2.0`; V8's `TurboFan` already rewrites it, and Liftoff ran a
@@ -74,12 +74,12 @@ pub mod flags {
     pub const DOUBLE_ADD: u32 = 2048;
     /// The bounds-check proofs that hold only where overflow wraps
     /// (`crate::prove`'s release proofs).
-    pub const RELEASE_PROOFS: u32 = 4096;
+    pub(crate) const RELEASE_PROOFS: u32 = 4096;
     /// Calls lowered as tail calls (`pkg.own.tail`, #2422).
-    pub const TAIL_CALLS: u32 = 8192;
+    pub(crate) const TAIL_CALLS: u32 = 8192;
     /// Collection proves fact lookups and folds them to their source
     /// (`pkg.mono.origins`).
-    pub const FACT_PROOFS: u32 = 16384;
+    pub(crate) const FACT_PROOFS: u32 = 16384;
     /// Emission's optimized forms (`hd_wasm`'s `optimized` input).
     pub const EMIT_OPTIMIZED: u32 = 32768;
 }
@@ -111,12 +111,6 @@ pub struct Pipeline {
 const VERSION: u32 = 1;
 
 impl Pipeline {
-    /// Whether the pipeline runs `flag`.
-    #[must_use]
-    pub const fn has(&self, flag: u32) -> bool {
-        self.flags & flag != 0
-    }
-
     /// The pipeline's key (§6.4): its flags and knobs, never its name or
     /// target, so rows of equal content share every cache entry.
     #[must_use]
@@ -140,12 +134,12 @@ const NO_KNOBS: Knobs = Knobs {
     cold_spill: ColdSpill::Off,
 };
 
-pub static DEV: Pipeline = Pipeline {
+pub(crate) static DEV: Pipeline = Pipeline {
     name: "dev",
     flags: 0,
     knobs: NO_KNOBS,
 };
-pub static OPTIMIZED: Pipeline = Pipeline {
+pub(crate) static OPTIMIZED: Pipeline = Pipeline {
     name: "optimized",
     flags: flags::PLAN
         | flags::CONST_FOLD
@@ -175,7 +169,7 @@ pub static OPTIMIZED: Pipeline = Pipeline {
 
 /// [`DEV`] for wasmtime: the link also inlines the count fast paths
 /// ([`flags::INLINE_COUNTS`]).
-pub static DEV_WASMTIME: Pipeline = Pipeline {
+pub(crate) static DEV_WASMTIME: Pipeline = Pipeline {
     name: "dev",
     flags: DEV.flags | flags::INLINE_COUNTS,
     knobs: DEV.knobs,
@@ -219,6 +213,10 @@ pub const fn pipeline(target: EngineTarget, level: OptLevel) -> &'static Pipelin
 mod tests {
     use super::{DEV, Knobs, OPTIMIZED, Pipeline, flags, pipeline};
     use hd_base::{EngineTarget, OptLevel};
+
+    fn has(pipeline: &Pipeline, flag: u32) -> bool {
+        pipeline.flags & flag != 0
+    }
 
     /// The key is content: a knob or a flag changes it, the name does not.
     #[test]
@@ -266,19 +264,37 @@ mod tests {
                 key(EngineTarget::Wasmtime),
                 "{level:?}"
             );
-            assert!(!pipeline(EngineTarget::V8, level).has(flags::INLINE_COUNTS));
-            assert!(pipeline(EngineTarget::Wasmtime, level).has(flags::INLINE_COUNTS));
-            assert!(!pipeline(EngineTarget::V8, level).has(flags::LOCAL_READERS));
-            assert!(!pipeline(EngineTarget::Browser, level).has(flags::LOCAL_READERS));
+            assert!(!has(
+                pipeline(EngineTarget::V8, level),
+                flags::INLINE_COUNTS
+            ));
+            assert!(has(
+                pipeline(EngineTarget::Wasmtime, level),
+                flags::INLINE_COUNTS
+            ));
+            assert!(!has(
+                pipeline(EngineTarget::V8, level),
+                flags::LOCAL_READERS
+            ));
+            assert!(!has(
+                pipeline(EngineTarget::Browser, level),
+                flags::LOCAL_READERS
+            ));
             assert_eq!(
-                pipeline(EngineTarget::Wasmtime, level).has(flags::LOCAL_READERS),
+                has(
+                    pipeline(EngineTarget::Wasmtime, level),
+                    flags::LOCAL_READERS
+                ),
                 level == OptLevel::Optimized,
                 "{level:?}"
             );
-            assert!(!pipeline(EngineTarget::V8, level).has(flags::DOUBLE_ADD));
-            assert!(!pipeline(EngineTarget::Browser, level).has(flags::DOUBLE_ADD));
+            assert!(!has(pipeline(EngineTarget::V8, level), flags::DOUBLE_ADD));
+            assert!(!has(
+                pipeline(EngineTarget::Browser, level),
+                flags::DOUBLE_ADD
+            ));
             assert_eq!(
-                pipeline(EngineTarget::Wasmtime, level).has(flags::DOUBLE_ADD),
+                has(pipeline(EngineTarget::Wasmtime, level), flags::DOUBLE_ADD),
                 level == OptLevel::Optimized,
                 "{level:?}"
             );
@@ -294,8 +310,8 @@ mod tests {
                 pipeline(target, OptLevel::Optimized),
             );
             assert_eq!((dev.name, optimized.name), (DEV.name, OPTIMIZED.name));
-            assert!(!dev.has(flags::PLAN));
-            assert!(optimized.has(flags::PLAN));
+            assert!(!has(dev, flags::PLAN));
+            assert!(has(optimized, flags::PLAN));
         }
     }
 }

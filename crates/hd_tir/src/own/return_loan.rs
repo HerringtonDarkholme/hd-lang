@@ -30,7 +30,7 @@ pub fn parameter(b: &Body) -> Option<u8> {
     let mut accept = |mut value: u32| -> Option<()> {
         allowed[Ref(value).as_inst()?.0 as usize] += 1;
         for _ in 0..16 {
-            crate::ir::flow::charge(1);
+            crate::ir::work::charge(1);
             let i = Ref(value).as_inst()?.0 as usize;
             match *b.tags.get(i)? {
                 Tag::Read => {
@@ -75,7 +75,7 @@ pub fn parameter(b: &Body) -> Option<u8> {
     let mut ops = Vec::new();
     let mut starts = None;
     for (i, &forward) in forwards.iter().enumerate() {
-        crate::ir::flow::charge(1);
+        crate::ir::work::charge(1);
         if b.tags[i].operands().0 == crate::ir::Op::Place {
             let p = b.view(b.data[i][0]);
             // The forwarded read uses it. A drop flag statement names the
@@ -181,17 +181,23 @@ mod tests {
     use hd_base::{DefId, NodeIdx, Symbol};
     use hd_types::{Ty, TyList};
 
-    fn body(extra_use: bool) -> Result<Body, String> {
-        body_mode(extra_use, false)
+    /// Who else uses the parameter: nobody, a call that reads it again, or
+    /// one that takes the very value returned.
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Other {
+        None,
+        Read,
+        Value,
     }
 
-    fn body_mode(extra_use: bool, explicit: bool) -> Result<Body, String> {
+    fn body(other: Other) -> Result<Body, String> {
         let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
         let node = NodeIdx::from_raw(1);
         let block = b.open_block();
         let p = b.local(Ty::STRING, Symbol::from_raw(1), local_flags::PARAM, node);
-        if extra_use {
-            let value = b.get(p, crate::ir::ReadMode::Copy, Ty::STRING, node);
+        let get = |b: &mut TirBuilder| b.get(p, crate::ir::ReadMode::Copy, Ty::STRING, node);
+        let mut value = get(&mut b);
+        if other != Other::None {
             b.call(
                 &Callee::Item {
                     def: DefId::from_raw(8),
@@ -203,20 +209,18 @@ mod tests {
                 node,
             );
         }
-        let value = b.get(p, crate::ir::ReadMode::Copy, Ty::STRING, node);
-        let root = if explicit {
-            b.emit(Tag::Return, value.0, NONE, Ty::NEVER, node);
-            b.close_block(block, None, Ty::NEVER, node)
-        } else {
-            b.close_block(block, Some(value), Ty::STRING, node)
-        };
-        b.finish(root, &[]).map_err(|e| format!("{e:?}"))
+        if other == Other::Read {
+            value = get(&mut b);
+        }
+        let root = b.close_block(block, Some(value), Ty::STRING, node);
+        b.finish(root).map_err(|e| format!("{e:?}"))
     }
 
     #[test]
     fn a_pass_through_does_not_also_give_its_count_to_another_use() -> Result<(), String> {
-        assert_eq!(parameter(&body(false)?), Some(0));
-        assert_eq!(parameter(&body(true)?), None);
+        assert_eq!(parameter(&body(Other::None)?), Some(0));
+        assert_eq!(parameter(&body(Other::Read)?), None);
+        assert_eq!(parameter(&body(Other::Value)?), None);
         Ok(())
     }
 
@@ -262,7 +266,7 @@ mod tests {
                 b.data.push([record, NONE]);
                 b.ty.push(Ty::NEVER);
                 b.syn.resize(b.len(), NodeIdx::from_raw(1));
-                let (answer, work) = crate::ir::flow::work::measure(|| parameter(&b));
+                let (answer, work) = crate::ir::work::measure(|| parameter(&b));
                 if depth < 16 {
                     assert_eq!(answer, Some(0));
                     assert_eq!(work, b.len() + width * (depth + 1));

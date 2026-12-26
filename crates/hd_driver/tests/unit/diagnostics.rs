@@ -40,20 +40,20 @@ mod tests {
 
     use hd_base::{DefId, NodeIdx, NotImplemented, Stage};
     use hd_diag::DiagBuf;
-    use hd_tir::ir::{BodyKind, TirBuilder, VerifyError};
+    use hd_tir::ir::{BodyKind, Tag, TirBuilder, VerifyError};
     use hd_types::Ty;
 
     use super::{Diag, report_stop};
 
-    /// A body whose reserved slot stays empty fails the TIR verifier; the
+    /// A body with a hole fails the TIR verifier; the
     /// stop reads as a compiler bug with no code, never as `unsupported`.
     #[test]
     fn a_verifier_failure_reports_an_internal_error() {
         let mut b = TirBuilder::new(DefId::from_raw(0), BodyKind::Fn);
         let blk = b.open_block();
-        let slot = b.reserve();
-        let root = b.close_block(blk, Some(slot.as_ref()), Ty::VOID, NodeIdx::NONE);
-        let errs = b.finish(root, &[]).expect_err("an unfilled slot");
+        let hole = b.emit(Tag::Hole, u32::MAX, u32::MAX, Ty::NEVER, NodeIdx::NONE);
+        let root = b.close_block(blk, Some(hole), Ty::VOID, NodeIdx::NONE);
+        let errs = b.finish(root).expect_err("a hole");
         assert!(errs.iter().any(|e| e.invariant == 14), "{errs:?}");
         let mut diags = DiagBuf::default();
         let stop = VerifyError::bug(Stage::Body, "TIR verifier", &errs);

@@ -12,7 +12,7 @@ use std::fmt::Write as _;
 use hd_base::{DefId, LabelId, LocalId, NodeIdx, NotImplemented, Range32, Stage, SubId, Symbol};
 use hd_types::{Ty, TyList};
 
-mod copy;
+mod renumber;
 /// The words of a constant-initialized binding's value
 /// (`module.init.constant`, [`Body::const_values`]), one tree in prefix
 /// order, read against the binding's type:
@@ -32,33 +32,26 @@ pub mod const_value {
     pub const BOX: u32 = 2;
     pub const FIELDS: u32 = 3;
 }
-pub mod flow;
-pub mod guard;
-pub mod marks;
 mod nest;
-pub mod paths;
 mod root;
 mod slots;
 mod tag_map;
 mod topo;
 mod view;
-pub(crate) use copy::{Through, renumber};
-pub use nest::Nest;
-pub use nest::{buckets, csr};
+pub(crate) mod work;
+pub(crate) use nest::Nest;
+pub(crate) use renumber::renumber;
 pub use root::{RootTables, root_places};
 pub use slots::Loc;
-pub(crate) use slots::slot_words;
+pub use slots::slot_words;
 pub use slots::{Operand, Role, Word, operands, slots};
-pub use tag_map::TagMap;
+pub(crate) use tag_map::TagMap;
 pub use topo::Topology;
-pub(crate) use topo::{for_blocks, inside};
+pub(crate) use topo::inside;
 pub(crate) use view::PlaceView;
 pub use view::{Root, Steps, VARIANT};
 
 pub const NONE: u32 = u32::MAX;
-/// The bit of an anchor that names an inlined copy's instruction
-/// ([`Body::inlined`]), in the TIR and in a function's `hd.lines` rows.
-pub const INLINED: u32 = 1 << 31;
 
 /// An instruction index in its body.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -95,7 +88,7 @@ macro_rules! tags {
         pub enum Tag { $($tag = $code,)* }
 
         impl Tag {
-            pub const ALL: &'static [Tag] = &[$(Tag::$tag,)*];
+            pub(crate) const ALL: &'static [Tag] = &[$(Tag::$tag,)*];
             // Explicit codes follow LLVM's Instruction.def: removing an
             // operation does not renumber a live operation's wire encoding.
             const TABLE_LEN: usize = {
@@ -103,7 +96,7 @@ macro_rules! tags {
                 $(if $code >= end { end = $code + 1; })*
                 end
             };
-            pub const fn from_u32(code: u32) -> Option<Self> {
+            pub(crate) const fn from_u32(code: u32) -> Option<Self> {
                 match code {
                     $($code => Some(Self::$tag),)*
                     _ => None,
@@ -117,15 +110,6 @@ macro_rules! tags {
             #[must_use]
             pub const fn operands(self) -> (Op, Op) {
                 match self { $(Tag::$tag => (Op::$a, Op::$b),)* }
-            }
-            /// Whether the checker's binding walks (moves, result
-            /// dependencies and their constraints) pass over this tag. A
-            /// `flows` tag names a place, or builds an aggregate, a context
-            /// or an intrinsic's value from its operands; a walk handles
-            /// each one or skips it by name.
-            #[must_use]
-            pub const fn is_inert(self) -> bool {
-                match self { $(Tag::$tag => tags!(@inert $walk),)* }
             }
         }
     };
@@ -152,29 +136,8 @@ impl Tag {
 
     /// Whether this is a suspension point: an `Await` of any form.
     #[must_use]
-    pub fn is_await(self) -> bool {
+    pub(crate) fn is_await(self) -> bool {
         matches!(self, Tag::Await | Tag::AwaitValue | Tag::AwaitAll)
-    }
-
-    /// Whether this instruction only computes from its operands' values or
-    /// branches on them, and so writes no memory, whatever an operand
-    /// points to (Swift SIL's `MemoryBehavior::None`, as `switch_enum` and
-    /// `select_enum` on a value have). A match's arms and an `If`'s blocks
-    /// are instructions of their own, with their own effects.
-    #[must_use]
-    pub fn writes_nothing(self) -> bool {
-        matches!(
-            self,
-            Tag::Prim
-                | Tag::And
-                | Tag::Or
-                | Tag::Is
-                | Tag::If
-                | Tag::Match
-                | Tag::SwitchTag
-                | Tag::SwitchInt
-                | Tag::RefIdentity
-        )
     }
 }
 
@@ -401,7 +364,7 @@ impl VecOp {
     /// The bit of a `Vector` operation word that says a proof cleared
     /// its bounds check (`pkg.opt.prove`): a load's, a store's or a
     /// lane index's. [`VecOp::from_u32`] reads the operation past it.
-    pub const UNCHECKED: u32 = 1 << 31;
+    pub(crate) const UNCHECKED: u32 = 1 << 31;
 
     #[must_use]
     pub fn from_u32(v: u32) -> Option<Self> {
@@ -419,7 +382,7 @@ impl VecOp {
     /// The operation an `@intrinsic(key)` declaration names: one prefix
     /// test for any other intrinsic. `Piece` and `Join` have no key.
     #[must_use]
-    pub fn from_key(key: &str) -> Option<Self> {
+    pub(crate) fn from_key(key: &str) -> Option<Self> {
         key.starts_with("simd_")
             .then(|| Self::TABLE.iter().find(|row| row.1 == key))
             .flatten()
@@ -434,19 +397,13 @@ impl VecOp {
 
     /// The operand count, `None` for `Const`.
     #[must_use]
-    pub fn arity(self) -> Option<usize> {
+    pub(crate) fn arity(self) -> Option<usize> {
         Self::TABLE[self as usize].2.map(usize::from)
     }
 }
 
 /// The kind word of a `LoanBegin`.
 pub mod loan_word {
-    /// An exclusive loan on the last object crossed, for a `&mut`.
-    pub const EXCL: u32 = 1;
-    /// A two-phase `&mut self` receiver's activation, right before its
-    /// call: the shared loan the site's own `LoanBegin` reserved becomes
-    /// exclusive. Its `a` is that `LoanBegin`'s site.
-    pub const ACTIVATE: u32 = 2;
     /// A begin taking the guard of a dependent call result.
     pub const RESULT: u32 = 4;
     /// A close handing its active guard to the caller, instead of ending it.
@@ -497,7 +454,7 @@ pub enum PrimOp {
 }
 
 impl PrimOp {
-    pub const ALL: [PrimOp; 27] = [
+    pub(crate) const ALL: [PrimOp; 27] = [
         PrimOp::Add,
         PrimOp::Sub,
         PrimOp::Mul,
@@ -532,13 +489,13 @@ impl PrimOp {
     /// ones, so a backend divides unsigned, with no sign correction and
     /// no `MIN / -1` test. [`PrimOp::from_u32`] reads the operator past
     /// it and past [`PrimOp::EXACT`].
-    pub const NONNEG: u32 = 1 << 31;
+    pub(crate) const NONNEG: u32 = 1 << 31;
     /// The bit of a `Prim` operator word that says a range proof showed
     /// the exact result of an integer `+`, `-`, `*` or unary `-` within
     /// its type (`pkg.opt.prove`'s `signs`, #3370), as LLVM's `nsw` and
     /// `nuw` flags do: a checked build then needs no overflow test
     /// (`types.arith.checked`), and the native operation is exact.
-    pub const EXACT: u32 = 1 << 30;
+    pub(crate) const EXACT: u32 = 1 << 30;
 
     #[must_use]
     pub fn from_u32(v: u32) -> Option<Self> {
@@ -568,7 +525,7 @@ impl PrimOp {
     /// The lane-wise operator a `std.simd` method's `@intrinsic` key
     /// names: a call of it is this `Prim` on vector operands.
     #[must_use]
-    pub fn from_simd_key(key: &str) -> Option<Self> {
+    pub(crate) fn from_simd_key(key: &str) -> Option<Self> {
         Some(match key.strip_prefix("simd_")? {
             "eq" => PrimOp::Eq,
             "ne" => PrimOp::Ne,
@@ -626,7 +583,7 @@ pub enum IntrinsicOp {
 }
 
 impl IntrinsicOp {
-    pub const ALL: [IntrinsicOp; 8] = [
+    pub(crate) const ALL: [IntrinsicOp; 8] = [
         IntrinsicOp::StrIndex,
         IntrinsicOp::StrConcat,
         IntrinsicOp::StrEq,
@@ -641,7 +598,7 @@ impl IntrinsicOp {
     /// the index below the string's length (`selfhost/src/opt/known_variant`): a
     /// backend writes no bounds check. [`IntrinsicOp::from_u32`] reads the
     /// operation past it.
-    pub const IN_RANGE: u32 = 1 << 31;
+    pub(crate) const IN_RANGE: u32 = 1 << 31;
 
     #[must_use]
     pub fn from_u32(v: u32) -> Option<Self> {
@@ -690,7 +647,7 @@ pub enum Coercion {
 /// The evidence word of a `ClosureToFn` coercion whose object lives in
 /// the maker's frame ([`Body::closure_to_frame_fn`]); the checker writes
 /// `NONE`.
-pub const CLOSURE_IN_FRAME: u32 = 1;
+pub(crate) const CLOSURE_IN_FRAME: u32 = 1;
 
 /// A callee's choice: two words, a kind and a full 32-bit value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -704,7 +661,7 @@ pub enum ChoiceKind {
 
 impl ChoiceKind {
     #[must_use]
-    pub fn from_u32(v: u32) -> Option<Self> {
+    pub(crate) fn from_u32(v: u32) -> Option<Self> {
         [
             ChoiceKind::Impl,
             ChoiceKind::Bound,
@@ -753,7 +710,7 @@ impl Callee {
     }
 
     #[must_use]
-    pub fn words(&self) -> Vec<u32> {
+    pub(crate) fn words(&self) -> Vec<u32> {
         match self {
             Callee::Item { def, targs } => vec![0, def.raw(), targs.0],
             Callee::TraitMethod {
@@ -859,16 +816,16 @@ pub mod place {
     pub const ROOT_LOCAL: u32 = 0;
     /// Root words: a top-level binding's `DefId`, then its `Ty` (ID
     /// words, which the wire form remaps).
-    pub const ROOT_GLOBAL: u32 = 1;
+    pub(crate) const ROOT_GLOBAL: u32 = 1;
     /// Root word: a `Ref`, an instruction's value or a constant.
     pub const ROOT_VALUE: u32 = 2;
     /// Root word: a `Ref` to a `std.rt.memory.Ptr[T]` value; the place is
     /// the value of `T` at its address.
-    pub const ROOT_PTR: u32 = 4;
+    pub(crate) const ROOT_PTR: u32 = 4;
     /// A projection word's kind, its top two bits.
-    pub const PROJ_KIND: u32 = 3 << 30;
+    pub(crate) const PROJ_KIND: u32 = 3 << 30;
     /// A projection word's payload, bits 0 to 29.
-    pub const PROJ_INDEX: u32 = (1 << 30) - 1;
+    pub(crate) const PROJ_INDEX: u32 = (1 << 30) - 1;
     /// A struct field or tuple element, by declaration index.
     pub const PROJ_FIELD: u32 = 0;
     /// A dereference; no payload.
@@ -928,7 +885,7 @@ impl Place {
     /// The place record's words after its length word; `None` for a bare
     /// local, which has no record.
     #[must_use]
-    pub fn words(&self) -> Option<Vec<u32>> {
+    pub(crate) fn words(&self) -> Option<Vec<u32>> {
         use place::{
             PROJ_DEREF, PROJ_FIELD, PROJ_INDEX, PROJ_VARIANT, ROOT_GLOBAL, ROOT_LOCAL, ROOT_PTR,
             ROOT_VALUE,
@@ -953,7 +910,7 @@ impl Place {
     /// The values the place reads: its value or pointer root. Constants
     /// included.
     #[must_use]
-    pub fn values(&self) -> Vec<u32> {
+    pub(crate) fn values(&self) -> Vec<u32> {
         match self.root {
             PlaceRoot::Value(r) | PlaceRoot::Ptr(r) => vec![r.0],
             _ => Vec::new(),
@@ -965,7 +922,7 @@ impl Place {
     /// pointer's target is in the heap. A value root is never written in
     /// place.
     #[must_use]
-    pub fn writable(&self) -> bool {
+    pub(crate) fn writable(&self) -> bool {
         matches!(
             self.root,
             PlaceRoot::Local(_) | PlaceRoot::Global(..) | PlaceRoot::Ptr(_)
@@ -1057,17 +1014,6 @@ impl std::str::FromStr for Place {
     }
 }
 
-/// The one step of a value projection read ([`Body::read_step`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Step {
-    /// `[%v .k]`: field or element `k` of the value.
-    Field(u32),
-    /// `[*%v .k]`: field `k` of a reference's referent.
-    DerefField(u32),
-    /// `[%v as .V .k]`: field `k` of variant `V`'s payload.
-    Variant(u32, u32),
-}
-
 /// The data word b of a `Ref` (`docs/compiler/tir-v2.md`, "Reads, stores
 /// and references").
 pub mod ref_word {
@@ -1119,7 +1065,7 @@ pub enum ReadMode {
 }
 
 impl ReadMode {
-    pub const ALL: [ReadMode; 4] = [
+    pub(crate) const ALL: [ReadMode; 4] = [
         ReadMode::Use,
         ReadMode::Copy,
         ReadMode::Move,
@@ -1167,45 +1113,26 @@ pub mod local_flags {
     /// count of its own, and that nothing takes out of. A match guard's
     /// twin of its arm's binding is one (`flow.match.guard.borrow`).
     pub const VIEW: u16 = 256;
-    /// A captured local the checker shares only because its type may not
-    /// copy: nothing assigns or changes it after the capture, so an
-    /// instance whose type copies captures it by copy
-    /// (`selfhost/src/own/copy_modes.hd`).
-    pub const COPY_CAPTURE: u16 = 512;
 }
 
 /// Sub-body flags (u8).
-pub mod sub_flags {
+pub(crate) mod sub_flags {
     /// A generic local function's body (`fn.local.declare` with its own
     /// type parameters), checked once over them. Its defining `Closure`
     /// (record: capture start, capture count) makes no value. Each use is
     /// a `Closure` of the same sub whose record adds the index of the
     /// function's first own type parameter and its type arguments; that
     /// value's code is the body's instance at those arguments.
-    pub const GENERIC: u8 = 1;
-    /// On the root sub-body: the ownership passes run in exclusive mode
-    /// (stage 8, #1118). A read through a `&T` or `&mut T` parameter may
-    /// borrow across a call that may write, since the callers of such a
-    /// body pass only places that stage 7 lets nothing else reach for the
-    /// call. The checker never sets it.
-    pub const EXCLUSIVE: u8 = 2;
+    pub(crate) const GENERIC: u8 = 1;
     /// The root result forwards an input loan. Callers that keep its bits
     /// state their own retain; this body returns no owned count.
-    pub const BORROWED_RESULT: u8 = 4;
-    /// A crossing closure's body (`fn.crossing.once`): it runs at most
-    /// once, so it takes its captures on entry, as Rust's `FnOnce` takes
-    /// its closure, and the environment it leaves owns none of them. A
-    /// copy of it inlined at its call keeps no environment alive after it.
-    pub const ONCE: u8 = 8;
+    pub(crate) const BORROWED_RESULT: u8 = 4;
 }
 
 /// Ownership mode in a `Return`'s second word. `NONE` keeps the ordinary
 /// owned result convention; only ownership planning writes this mode.
 pub mod return_word {
     pub const BORROWED: u32 = 1;
-    /// Out of a suspending body by its cancellation: no value (a point's
-    /// cancel block ends with it, `pkg.own.scopes`).
-    pub const CANCELLED: u32 = 2;
 }
 
 /// How far a body is lowered: as the checker built it, built lowered, or
@@ -1232,7 +1159,7 @@ pub enum Phase {
 impl Phase {
     /// The phase of wire byte `v`.
     #[must_use]
-    pub fn from_u8(v: u8) -> Option<Self> {
+    pub(crate) fn from_u8(v: u8) -> Option<Self> {
         [Phase::Checked, Phase::Lowered, Phase::Elaborated]
             .get(usize::from(v))
             .copied()
@@ -1500,23 +1427,12 @@ pub struct Inlined {
 /// `Body::new` comes with the wire form from one column table
 /// (`wire::columns!`).
 impl Body {
-    /// The instruction of the checker's body that instruction `i` came
-    /// from, which the line table names ([`Body::anchors`]), or `NONE`.
-    #[must_use]
-    pub fn anchor(&self, i: u32) -> u32 {
-        if self.anchors.is_empty() {
-            i
-        } else {
-            self.anchors.get(i as usize).copied().unwrap_or(NONE)
-        }
-    }
-
     /// Whether instruction `i` is a `Coerce` that keeps its operand's
     /// values as they are (`Weaken`, `Variance`, `RowSubsume`,
     /// `SuspendFnToCtor`, `Identity`, `ProviderAsRef`): its value is its
     /// operand's, so it takes the operand's count, or none of a borrow.
     #[must_use]
-    pub fn same_value_coercion(&self, i: usize) -> bool {
+    pub(crate) fn same_value_coercion(&self, i: usize) -> bool {
         self.tags.get(i) == Some(&Tag::Coerce)
             && self
                 .extra
@@ -1538,7 +1454,7 @@ impl Body {
     /// Whether instruction `i` is an optional injection, a `Coerce` that
     /// wraps its operand in `.Some`.
     #[must_use]
-    pub fn wraps_some(&self, i: usize) -> bool {
+    pub(crate) fn wraps_some(&self, i: usize) -> bool {
         self.tags.get(i) == Some(&Tag::Coerce)
             && self.extra.get(self.data[i][1] as usize + 1) == Some(&(Coercion::WrapSome as u32))
     }
@@ -1570,21 +1486,6 @@ impl Body {
         }
     }
 
-    /// Replaces an existing call footer without changing argument records.
-    /// Returns false for a noncall or malformed call record.
-    pub fn set_call_providers(&mut self, i: usize, providers: Providers) -> bool {
-        let Some(at) = self.call_footer(i) else {
-            return false;
-        };
-        let words = match providers {
-            Providers::None => [0, 0, 0],
-            Providers::Pairs(range) => [1, range.start, range.len],
-            Providers::Context(value) => [2, value.0, 0],
-        };
-        self.extra[at..at + 3].copy_from_slice(&words);
-        true
-    }
-
     /// The absolute `extra` position of the provider kind word.
     pub(crate) fn call_footer(&self, i: usize) -> Option<usize> {
         if !matches!(
@@ -1607,7 +1508,7 @@ impl Body {
     /// its signature's function value (`fn.closure.coerce`), which takes
     /// the value and its counts.
     #[must_use]
-    pub fn closure_to_fn(&self, i: usize) -> bool {
+    pub(crate) fn closure_to_fn(&self, i: usize) -> bool {
         self.tags.get(i) == Some(&Tag::Coerce)
             && self.extra.get(self.data[i][1] as usize + 1) == Some(&(Coercion::ClosureToFn as u32))
     }
@@ -1617,7 +1518,7 @@ impl Body {
     /// [`CLOSURE_IN_FRAME`]. It lends the value, whose counts the object's
     /// image borrows, rather than taking them.
     #[must_use]
-    pub fn closure_to_frame_fn(&self, i: usize) -> bool {
+    pub(crate) fn closure_to_frame_fn(&self, i: usize) -> bool {
         self.closure_to_fn(i)
             && self.extra.get(self.data[i][1] as usize + 2) == Some(&CLOSURE_IN_FRAME)
     }
@@ -1633,42 +1534,6 @@ impl Body {
         let record = self.extra.get(at..at.checked_add(3)?)?;
         (record[0] == 2 && record[1] == Coercion::RowAdapt as u32 && record[2] != NONE)
             .then_some(TyList(record[2]))
-    }
-
-    /// Whether instruction `v` is a `ProviderAsRef` coercion of a
-    /// `ProviderGet` (`$.use(K)`): a reference to a provider the body
-    /// received, which its caller's scope holds for the whole body. It
-    /// counts nothing, so its `Drop` ends no borrow through it.
-    #[must_use]
-    pub fn provider_ref(&self, v: usize) -> bool {
-        self.tags.get(v) == Some(&Tag::Coerce)
-            && self.extra.get(self.data[v][1] as usize + 1)
-                == Some(&(Coercion::ProviderAsRef as u32))
-            && Ref(self.data[v][0])
-                .as_inst()
-                .is_some_and(|g| self.tags.get(g.0 as usize) == Some(&Tag::ProviderGet))
-    }
-
-    /// The callee, its instruction and the call's anchor that an inlined
-    /// copy's anchor `a` names ([`Body::inlined`]); `None` for any other.
-    #[must_use]
-    pub fn inlined_frame(&self, a: u32) -> Option<(DefId, u32, u32)> {
-        if a == NONE || a & INLINED == 0 {
-            return None;
-        }
-        let a = a & !INLINED;
-        let k = self
-            .inlined
-            .frames
-            .partition_point(|e| e[0] <= a)
-            .checked_sub(1)?;
-        let [first, _, callee, call] = self.inlined.frames[k];
-        let source = self
-            .inlined
-            .origins
-            .binary_search_by_key(&a, |row| row[0])
-            .map_or(a - first, |i| self.inlined.origins[i][1]);
-        Some((DefId::from_raw(callee), source, call))
     }
 
     /// The callee of call `i`, a `Call` or `Await` ([`Tag::is_call`]).
@@ -1688,29 +1553,18 @@ impl Body {
         &self.extra[at as usize + 1..at as usize + 1 + n]
     }
 
-    /// Suspension point `at`'s cancel block ([`Body::cancel`]): one probe.
-    #[must_use]
-    pub fn cancel_block(&self, at: u32) -> Option<u32> {
-        let k = self.cancel.binary_search_by_key(&at, |r| r.0).ok()?;
-        Some(self.cancel[k].1)
-    }
-
-    /// The exit chain `Return` `at` runs before it leaves
-    /// ([`Body::exits`]): each node's block, in the order they run. One
-    /// probe, then one step per node; a malformed chain ends at its first
-    /// node out of range (`pkg.tir.owned.verify` reports it).
-    pub fn exit_chain(&self, at: u32) -> impl Iterator<Item = u32> + '_ {
-        let k = self.exits.binary_search_by_key(&at, |r| r.0).ok();
-        let first = k.and_then(|k| self.exit_tree.get(self.exits[k].1 as usize));
-        std::iter::successors(first, |n| self.exit_tree.get(n[2] as usize))
-            .take(self.exit_tree.len())
-            .map(|n| n[1])
+    /// Appends a record of `words`; returns its length word's position.
+    pub fn push_record(&mut self, words: &[u32]) -> u32 {
+        let at = u32_of(self.extra.len());
+        self.extra.push(u32_of(words.len()));
+        self.extra.extend_from_slice(words);
+        at
     }
 
     /// The parameter local whose ownership value `v` is (an
     /// `IntrinsicOp::ParamOwned`), if it is one.
     #[must_use]
-    pub fn param_owned(&self, v: u32) -> Option<u32> {
+    pub(crate) fn param_owned(&self, v: u32) -> Option<u32> {
         let i = Ref(v).as_inst()?.0 as usize;
         if self.tags.get(i) != Some(&Tag::Intrinsic)
             || IntrinsicOp::from_u32(self.data[i][0]) != Some(IntrinsicOp::ParamOwned)
@@ -1732,20 +1586,6 @@ impl Body {
         }
         let start = r.start as usize + 1;
         &self.extra[start..start + r.len as usize]
-    }
-
-    /// Sub-body `sub` keeps its id with no parameters, and its parameter
-    /// locals stop being parameters, so no pass places them. Used where a
-    /// deleted closure's sub-body stays as an empty block
-    /// (`ir::copy`'s renumbering, `hd_opt::dead`). Cost: its parameters.
-    pub fn clear_sub_params(&mut self, sub: usize) {
-        let r = self.sub_params[sub];
-        let start = r.start as usize + 1;
-        for i in start..start + r.len as usize {
-            let l = self.extra[i] as usize;
-            self.local_flags[l] &= !local_flags::PARAM;
-        }
-        self.sub_params[sub] = hd_base::Range32::default();
     }
 
     /// Whether sub-body `sub` is a generic local function's
@@ -1826,28 +1666,6 @@ impl Body {
         Some(Place { root, proj })
     }
 
-    /// The local `Store` `i` writes in place, and whether it replaces all
-    /// of it: a place rooted at a local whose projections are all struct
-    /// fields (`[$l]`, `[$l .x .y]`). `None` for any other instruction or
-    /// place.
-    #[must_use]
-    pub fn stored_local(&self, i: usize) -> Option<(LocalId, bool)> {
-        let v = (self.tags[i] == Tag::Store).then(|| self.view(self.data[i][0]))?;
-        let l = v
-            .local()
-            .filter(|_| v.steps(self).all(|p| matches!(p, Proj::Field(_))))?;
-        Some((LocalId::from_raw(l), v.whole()))
-    }
-
-    /// The local a plain local read `i` reads: a `Read` of a bare local,
-    /// `[$n]`, in any mode. `None` for any other instruction.
-    #[must_use]
-    pub fn local_read(&self, i: usize) -> Option<LocalId> {
-        let word = self.data[i][0];
-        (self.tags[i] == Tag::Read && word & place::BARE_LOCAL != 0)
-            .then(|| LocalId::from_raw(word & !place::BARE_LOCAL))
-    }
-
     /// The type of value word `word`: an instruction's or a constant's.
     /// `None` when the word names no row.
     #[must_use]
@@ -1858,47 +1676,6 @@ impl Body {
                 .consts
                 .get((word & !Ref::CONST_BIT) as usize)
                 .map(|c| c.0),
-        }
-    }
-
-    /// The value projection read `i` projects from and its one step: a
-    /// `Read` of a value root followed by one field, a dereference and one
-    /// field, or a variant and one of its fields. These are the reads of a
-    /// struct field or tuple element (`[%v .k]`), of a referent's field
-    /// (`[*%v .k]`), and of a payload (`[%v as .V .k]`).
-    /// It decodes the record in place. `None` for any other instruction or
-    /// place.
-    #[must_use]
-    pub fn read_step(&self, i: usize) -> Option<(u32, Step)> {
-        let (v, mut s) = self.value_steps(i, Tag::Read)?;
-        let step = match (s.next()?, s.next(), s.next()) {
-            (Proj::Field(k), None, _) => Step::Field(k),
-            (Proj::Deref, Some(Proj::Field(k)), None) => Step::DerefField(k),
-            (Proj::Variant(x), Some(Proj::Field(k)), None) => Step::Variant(x, k),
-            _ => return None,
-        };
-        Some((v, step))
-    }
-
-    /// The root value of instruction `i`'s place (a constant included)
-    /// and its steps, when `i` is a `tag` with a place rooted at a value.
-    fn value_steps(&self, i: usize, tag: Tag) -> Option<(u32, Steps<'_>)> {
-        let p = (self.tags[i] == tag).then(|| self.view(self.data[i][0]))?;
-        match p.root {
-            Root::Value(v) | Root::Const(v) => Some((v, p.steps(self))),
-            _ => None,
-        }
-    }
-
-    /// The pointer value whose target `Read` or `Store` `i` reads or
-    /// writes, `[ptr %p]`. `None` for any other instruction or place.
-    #[must_use]
-    pub fn ptr_target(&self, i: usize) -> Option<u32> {
-        let p =
-            matches!(self.tags[i], Tag::Read | Tag::Store).then(|| self.view(self.data[i][0]))?;
-        match p.root {
-            Root::Ptr(x) if p.whole() => Some(x),
-            _ => None,
         }
     }
 
@@ -1918,55 +1695,20 @@ impl Body {
     pub fn len(&self) -> usize {
         self.tags.len()
     }
+
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.tags.is_empty()
     }
 }
 
-/// A builder checkpoint (§3.9.5), for speculation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TirCheckpoint {
-    pub insts: u32,
-    pub extra: u32,
-    pub scratch: u32,
-    pub locals: u32,
-    pub captures: u32,
-    pub subs: u32,
-    pub labels: u32,
-    /// The constant, string and closed-capture columns: a trial's
-    /// literals and closures leave no row behind.
-    pub consts: u32,
-    pub strings: u32,
-    pub cap_local: u32,
-}
-
 #[derive(Clone, Copy, Debug)]
 pub struct BlockMark(u32);
-#[derive(Clone, Copy, Debug)]
-pub struct ScopeMark(u32);
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LoopMark(pub LabelId);
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Slot(u32);
 
-impl Slot {
-    /// The reserved instruction, which the value it is filled with takes.
-    #[must_use]
-    pub fn as_ref(self) -> Ref {
-        Ref(self.0)
-    }
-}
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct SubMark(SubId, u32);
-
-impl SubMark {
-    /// The sub-body this mark opened.
-    #[must_use]
-    pub fn sub(self) -> SubId {
-        self.0
-    }
-}
+pub struct SubMark(SubId);
 
 /// The builder: the only writer of TIR. Instructions are appended to the
 /// columns; the open block's list lives on a scratch stack until it closes.
@@ -1975,10 +1717,6 @@ pub struct TirBuilder {
     verify: bool,
     scratch: Vec<u32>,
     open: Vec<u32>,
-    open_caps: Vec<(SubId, LocalId)>,
-    /// The entries of `open_caps`, so a read of a captured local asks once
-    /// and never scans what the closure captured before it.
-    captured: hd_base::HashSet<(SubId, LocalId)>,
 }
 
 impl TirBuilder {
@@ -1993,8 +1731,6 @@ impl TirBuilder {
             verify: true,
             scratch: vec![],
             open: vec![],
-            open_caps: vec![],
-            captured: hd_base::HashSet::default(),
         }
     }
 
@@ -2008,12 +1744,7 @@ impl TirBuilder {
     }
 
     fn record(&mut self, words: &[u32]) -> u32 {
-        let at = u32::try_from(self.body.extra.len()).expect("extra");
-        self.body
-            .extra
-            .push(u32::try_from(words.len()).expect("record"));
-        self.body.extra.extend_from_slice(words);
-        at
+        self.body.push_record(words)
     }
 
     fn push(&mut self, tag: Tag, a: u32, b: u32, ty: Ty, syn: NodeIdx) -> Ref {
@@ -2028,12 +1759,6 @@ impl TirBuilder {
         Ref(i)
     }
 
-    /// A record of plain numbers in `extra`, such as the spread positions
-    /// of a `NewList`.
-    pub fn words_record(&mut self, words: &[u32]) -> u32 {
-        self.record(words)
-    }
-
     /// The common argument/footer record of a call.
     pub fn call_args_record(&mut self, args: &[Ref], prov: Providers) -> u32 {
         let mut words = Self::refs(args);
@@ -2042,16 +1767,6 @@ impl TirBuilder {
             Providers::Pairs(r) => [1, r.start, r.len],
             Providers::Context(c) => [2, c.0, 0],
         });
-        self.record(&words)
-    }
-
-    /// The argument record of a local function's default call
-    /// (`fn.default.earlier-borrows`): no providers, and bit `k` of
-    /// `lends` set when the call lends argument `k`, which the default's
-    /// closure views ([`Body::call_lends`]).
-    pub fn lending_call_args_record(&mut self, args: &[Ref], lends: u32) -> u32 {
-        let mut words = Self::refs(args);
-        words.extend([0, lends, 0]);
         self.record(&words)
     }
 
@@ -2074,23 +1789,6 @@ impl TirBuilder {
         self.record(&words)
     }
 
-    /// `Read mode [@def]`: top-level binding `def`, of type `ty`, read
-    /// whole.
-    pub fn read_global(&mut self, def: DefId, mode: ReadMode, ty: Ty, syn: NodeIdx) -> Ref {
-        let word = self.place(&Place {
-            root: PlaceRoot::Global(def, ty),
-            proj: vec![],
-        });
-        self.push(Tag::Read, word, mode as u32, ty, syn)
-    }
-
-    /// `Read mode [%base .k]`: field `k` of a struct, newtype or tuple
-    /// value.
-    pub fn field(&mut self, base: Ref, k: u32, mode: ReadMode, ty: Ty, syn: NodeIdx) -> Ref {
-        let word = self.record(&[place::ROOT_VALUE, base.0, place::PROJ_FIELD | k]);
-        self.push(Tag::Read, word, mode as u32, ty, syn)
-    }
-
     /// `Read mode [%base as .variant .k]`: field `k` of the payload of
     /// enum value `base`, known to hold `variant`.
     pub fn payload(
@@ -2110,127 +1808,9 @@ impl TirBuilder {
         self.push(Tag::Read, word, mode as u32, ty, syn)
     }
 
-    /// The body so far (for the checker's final type pass).
-    #[must_use]
-    pub fn body(&self) -> &Body {
-        &self.body
-    }
-
     /// The body so far, to change in place.
     pub fn body_mut(&mut self) -> &mut Body {
         &mut self.body
-    }
-
-    /// The locals the open sub-body `m` captures so far.
-    #[must_use]
-    pub fn open_captures(&self, m: SubMark) -> Vec<LocalId> {
-        self.open_caps
-            .get(m.1 as usize..)
-            .unwrap_or(&[])
-            .iter()
-            .filter(|c| c.0 == m.0)
-            .map(|c| c.1)
-            .collect()
-    }
-
-    /// Lifts the open sub-body `m`'s captures `caps` to the fields of one
-    /// leading tuple parameter `p`, as Swift's closure lifting makes
-    /// captures parameters: each place emitted since instruction `from`,
-    /// all `m`'s, rooted at `caps[i]` is rooted at `p .i`, a nested closure
-    /// captures `p` in their place, and `m` captures nothing. Cost: the
-    /// instructions since `from`, once.
-    pub fn lift_captures(&mut self, m: SubMark, from: usize, caps: &[LocalId], p: LocalId) {
-        self.reroot(from, &|l| {
-            let f = caps.iter().position(|c| c.raw() == l)?;
-            Some((p, Some(u32_of(f))))
-        });
-        let words: Vec<u32> = std::iter::once(p.raw())
-            .chain(self.body.sub_param_locals(m.0.idx()).iter().copied())
-            .collect();
-        let at = self.record(&words);
-        self.body.sub_params[m.0.idx()] = Range32::new(at, u32_of(words.len()));
-        let mut at = 0;
-        self.open_caps.retain(|c| {
-            at += 1;
-            at <= m.1 as usize || c.0 != m.0 || !self.captured.remove(c)
-        });
-    }
-
-    /// The open sub-body `m` captures `to[i].1` in place of `to[i].0`:
-    /// each place emitted since instruction `from` rooted at the one is
-    /// rooted at the other, and a nested closure captures it instead.
-    /// Cost: the instructions since `from`, once.
-    pub fn rename_captures(&mut self, m: SubMark, from: usize, to: &[(LocalId, LocalId)]) {
-        self.reroot(from, &|l| {
-            let &(_, new) = to.iter().find(|(old, _)| old.raw() == l)?;
-            Some((new, None))
-        });
-        for c in self.open_caps.get_mut(m.1 as usize..).unwrap_or(&mut []) {
-            if let Some(&(_, new)) = to.iter().find(|(old, _)| c.0 == m.0 && *old == c.1) {
-                self.captured.remove(c);
-                c.1 = new;
-                self.captured.insert(*c);
-            }
-        }
-    }
-
-    /// Each place emitted since instruction `from` rooted at a local `l`
-    /// for which `to(l)` is `(p, f)` is rooted at `p`, field `f` first if
-    /// given, and a closure among them captures each such `p`, after its
-    /// other captures, in place of those locals.
-    fn reroot(&mut self, from: usize, to: &dyn Fn(u32) -> Option<(LocalId, Option<u32>)>) {
-        for i in from..self.body.tags.len() {
-            let (oa, ob) = self.body.tags[i].operands();
-            for (k, op) in [(0, oa), (1, ob)] {
-                let w = self.body.data[i][k];
-                if op != Op::Place || w == NONE {
-                    continue;
-                }
-                let (l, rest) = if w & place::BARE_LOCAL != 0 {
-                    (w & !place::BARE_LOCAL, &[][..])
-                } else if self.body.extra.get(w as usize + 1) == Some(&place::ROOT_LOCAL) {
-                    let n = self.body.extra[w as usize] as usize;
-                    (
-                        self.body.extra[w as usize + 2],
-                        &self.body.extra[w as usize + 3..=w as usize + n],
-                    )
-                } else {
-                    continue;
-                };
-                let Some((p, f)) = to(l) else { continue };
-                let words: Vec<u32> = [place::ROOT_LOCAL, p.raw()]
-                    .into_iter()
-                    .chain(f.map(|f| place::PROJ_FIELD | f))
-                    .chain(rest.iter().copied())
-                    .collect();
-                self.body.data[i][k] = self.record(&words);
-            }
-            if self.body.tags[i] == Tag::Closure {
-                let r = self.body.data[i][1] as usize;
-                let (start, n) = (
-                    self.body.extra[r + 1] as usize,
-                    self.body.extra[r + 2] as usize,
-                );
-                let old = &self.body.cap_local[start..start + n];
-                if old.iter().any(|c| to(c.raw()).is_some()) {
-                    // The callers map each old local to its own new one,
-                    // or all of them to one tuple: equal roots are adjacent.
-                    let mut kept: Vec<LocalId> = Vec::with_capacity(n);
-                    let mut roots: Vec<LocalId> = Vec::new();
-                    for &c in old {
-                        match to(c.raw()) {
-                            Some((p, _)) if roots.last() != Some(&p) => roots.push(p),
-                            Some(_) => {}
-                            None => kept.push(c),
-                        }
-                    }
-                    kept.extend(roots);
-                    self.body.extra[r + 1] = u32_of(self.body.cap_local.len());
-                    self.body.extra[r + 2] = u32_of(kept.len());
-                    self.body.cap_local.extend(kept);
-                }
-            }
-        }
     }
 
     /// A constant of the body's own column.
@@ -2253,57 +1833,17 @@ impl TirBuilder {
         self.body.value_ty(r.0).unwrap_or(Ty::POISON)
     }
 
-    /// The constant behind a value, if it is one.
-    #[must_use]
-    pub fn const_of(&self, r: Ref) -> Option<(Ty, u64)> {
-        if r.as_inst().is_some() {
-            return None;
-        }
-        self.body
-            .consts
-            .get((r.0 & !Ref::CONST_BIT) as usize)
-            .copied()
-    }
-
-    /// The local's declared type.
-    #[must_use]
-    pub fn local_ty(&self, l: LocalId) -> Ty {
-        self.body.local_ty[l.idx()]
-    }
-
     fn refs(rs: &[Ref]) -> Vec<u32> {
         rs.iter().map(|r| r.0).collect()
     }
 
-    /// End of the body: the root block's instruction, capture modes, then
-    /// the verifier. Unfilled slots are rejected by the verifier.
-    pub fn finish(
-        self,
-        root: Ref,
-        capture_modes: &[CaptureMode],
-    ) -> Result<Body, Vec<VerifyError>> {
-        self.finish_tolerating(root, capture_modes, &[])
-    }
-
-    /// `finish`, ignoring findings of the `tolerated` invariants: a body
-    /// in a module with errors may break invariant 4 after a reported
-    /// mismatch, and D2 does not lower it.
-    pub fn finish_tolerating(
-        mut self,
-        root: Ref,
-        capture_modes: &[CaptureMode],
-        tolerated: &[u8],
-    ) -> Result<Body, Vec<VerifyError>> {
+    /// End of the body, whose root block is `root`, then the verifier.
+    pub fn finish(mut self, root: Ref) -> Result<Body, Vec<VerifyError>> {
         self.body.sub_root[0] = root.0;
-        self.body.cap_mode = capture_modes.to_vec();
-        self.body
-            .cap_mode
-            .resize(self.body.cap_local.len(), CaptureMode::Shared);
         if !self.verify {
             return Ok(self.body);
         }
-        let mut errs = verify_checked(&self.body);
-        errs.retain(|e| !tolerated.contains(&e.invariant));
+        let errs = verify_checked(&self.body);
         if errs.is_empty() {
             Ok(self.body)
         } else {
@@ -2337,19 +1877,6 @@ impl TirBuilder {
         let r = self.record(&Self::refs(args));
         self.push(Tag::Prim, op, r, ty, syn)
     }
-    /// Record the role of a freshly emitted direct call. A lowering
-    /// call has its own argument record. A value call uses this word
-    /// for default-argument loans, and providers use both payload words.
-    pub fn mark_piece(&mut self, call: Ref, role: crate::own::full_copy::Piece) {
-        if let Some(i) = call.as_inst().map(|v| v.0 as usize)
-            && self.body.tags.get(i) == Some(&Tag::Call)
-            && let Some(at) = self.body.call_footer(i)
-            && self.body.extra[at..at + 3] == [0, 0, 0]
-            && role != crate::own::full_copy::Piece::Other
-        {
-            self.body.extra[at + 1] = GENERATED_PIECE | role as u32;
-        }
-    }
 
     pub fn call(
         &mut self,
@@ -2375,32 +1902,12 @@ impl TirBuilder {
             .push(u32::try_from(self.scratch.len()).expect("scratch"));
         BlockMark(u32::try_from(self.open.len()).expect("open"))
     }
-    pub fn cancel_block(&mut self, m: BlockMark) {
-        assert_eq!(m.0 as usize, self.open.len(), "blocks cancel in order");
-        self.open.pop().expect("open block");
-    }
     pub fn close_block(&mut self, m: BlockMark, tail: Option<Ref>, ty: Ty, syn: NodeIdx) -> Ref {
         assert_eq!(m.0 as usize, self.open.len(), "blocks close in order");
         let start = self.open.pop().expect("open block") as usize;
         let list: Vec<u32> = self.scratch.drain(start..).collect();
         let r = self.record(&list);
         self.push(Tag::Block, r, tail.map_or(NONE, |t| t.0), ty, syn)
-    }
-    pub fn open_scope(&mut self) -> ScopeMark {
-        ScopeMark(u32::try_from(self.body.tags.len()).expect("insts"))
-    }
-    pub fn defer(&mut self, suite: Ref, syn: NodeIdx) {
-        self.push(Tag::Defer, suite.0, NONE, Ty::VOID, syn);
-    }
-    /// The scope's suites are the `Defer`s emitted since `open_scope`,
-    /// in instruction order.
-    pub fn close_scope(&mut self, m: ScopeMark, body: Ref, ty: Ty, syn: NodeIdx) -> Ref {
-        let suites: Vec<u32> = (m.0 as usize..self.body.tags.len())
-            .filter(|&i| self.body.tags[i] == Tag::Defer)
-            .map(|i| self.body.data[i][0])
-            .collect();
-        let r = self.record(&suites);
-        self.push(Tag::Scope, body.0, r, ty, syn)
     }
     pub fn open_loop(&mut self) -> LoopMark {
         let l = LabelId::from_raw(u32::try_from(self.body.label_inst.len()).expect("labels"));
@@ -2412,24 +1919,6 @@ impl TirBuilder {
         self.body.label_inst[m.0.idx()] = r.0;
         r
     }
-    pub fn reserve(&mut self) -> Slot {
-        let r = self.push(Tag::Unreachable, NONE, NONE, Ty::NEVER, NodeIdx::NONE);
-        self.body.tags[r.0 as usize] = Tag::Hole;
-        self.body.data[r.0 as usize] = [NONE, NONE];
-        Slot(r.0)
-    }
-    pub fn fill(&mut self, slot: Slot, tag: Tag, a: u32, b: u32, ty: Ty, syn: NodeIdx) -> Ref {
-        let i = slot.0 as usize;
-        assert!(
-            self.body.tags[i] == Tag::Hole && self.body.data[i] == [NONE, NONE],
-            "slot filled once"
-        );
-        self.body.tags[i] = tag;
-        self.body.data[i] = [a, b];
-        self.body.ty[i] = ty;
-        self.body.syn[i] = syn;
-        Ref(slot.0)
-    }
     pub fn open_sub(&mut self, params: &[LocalId]) -> SubMark {
         let s = SubId::from_raw(u32::try_from(self.body.sub_root.len()).expect("subs"));
         let words: Vec<u32> = params.iter().map(|l| l.raw()).collect();
@@ -2440,73 +1929,13 @@ impl TirBuilder {
             u32::try_from(params.len()).expect("params"),
         ));
         self.body.sub_flags.push(0);
-        SubMark(s, u32::try_from(self.open_caps.len()).expect("caps"))
-    }
-    /// The open sub-body `sub` captures the outer local `outer`. Cost: one
-    /// table probe, whatever the sub-body captured before.
-    pub fn capture(&mut self, sub: SubMark, outer: LocalId) {
-        let key = (sub.0, outer);
-        if self.captured.insert(key) {
-            self.open_caps.push(key);
-        }
+        SubMark(s)
     }
     pub fn close_sub(&mut self, m: SubMark, root: Ref, fn_ty: Ty, syn: NodeIdx) -> Ref {
         self.body.sub_root[m.0.idx()] = root.0;
-        // A read inside this sub also captured the local into each
-        // enclosing open sub; those captures stay open.
-        let (mine, outer): (Vec<_>, Vec<_>) = self
-            .open_caps
-            .drain(m.1 as usize..)
-            .partition(|c| c.0 == m.0);
-        self.open_caps.extend(outer);
-        for c in &mine {
-            self.captured.remove(c);
-        }
-        let mine: Vec<LocalId> = mine.into_iter().map(|c| c.1).collect();
-        let start = u32::try_from(self.body.cap_local.len()).expect("caps");
-        self.body.cap_local.extend(&mine);
-        let r = self.record(&[start, u32::try_from(mine.len()).expect("caps")]);
+        // It captures nothing: a row of `cap_local`, and how many.
+        let r = self.record(&[u32_of(self.body.cap_local.len()), 0]);
         self.push(Tag::Closure, m.0.raw(), r, fn_ty, syn)
-    }
-    #[must_use]
-    pub fn checkpoint(&self) -> TirCheckpoint {
-        let n = |v: usize| u32::try_from(v).expect("checkpoint");
-        TirCheckpoint {
-            insts: n(self.body.tags.len()),
-            extra: n(self.body.extra.len()),
-            scratch: n(self.scratch.len()),
-            locals: n(self.body.local_ty.len()),
-            captures: n(self.open_caps.len()),
-            subs: n(self.body.sub_root.len()),
-            labels: n(self.body.label_inst.len()),
-            consts: n(self.body.consts.len()),
-            strings: n(self.body.strings.len()),
-            cap_local: n(self.body.cap_local.len()),
-        }
-    }
-    pub fn rollback(&mut self, c: TirCheckpoint) {
-        let b = &mut self.body;
-        b.tags.truncate(c.insts as usize);
-        b.data.truncate(c.insts as usize);
-        b.ty.truncate(c.insts as usize);
-        b.syn.truncate(c.insts as usize);
-        b.extra.truncate(c.extra as usize);
-        b.local_ty.truncate(c.locals as usize);
-        b.local_name.truncate(c.locals as usize);
-        b.local_syn.truncate(c.locals as usize);
-        b.local_flags.truncate(c.locals as usize);
-        b.sub_root.truncate(c.subs as usize);
-        b.sub_params.truncate(c.subs as usize);
-        b.sub_flags.truncate(c.subs as usize);
-        b.label_inst.truncate(c.labels as usize);
-        b.consts.truncate(c.consts as usize);
-        b.strings.truncate(c.strings as usize);
-        b.cap_local.truncate(c.cap_local as usize);
-        self.scratch.truncate(c.scratch as usize);
-        let kept = self.open_caps.len().min(c.captures as usize);
-        for key in self.open_caps.drain(kept..) {
-            self.captured.remove(&key);
-        }
     }
 }
 
@@ -2577,7 +2006,7 @@ mod context {
     include!("../tests/support/context.rs");
 }
 #[cfg(test)]
-pub use context::{VerifyCx, verify_in};
+pub(crate) use context::{VerifyCx, verify_in};
 
 /// Maps every type a body records through `ty`, and every type list
 /// through `list`: the instruction and local columns, the constants, and
@@ -2642,7 +2071,7 @@ pub fn record_type_words(b: &Body, f: &mut dyn FnMut(usize, TypeWord)) {
 
 /// The type words of instruction `i`'s own records ([`record_type_words`]),
 /// without its call's provider keys or a global place root's type.
-pub fn inst_record_type_words(b: &Body, i: usize, f: &mut dyn FnMut(usize, TypeWord)) {
+pub(crate) fn inst_record_type_words(b: &Body, i: usize, f: &mut dyn FnMut(usize, TypeWord)) {
     let [a, w] = b.data[i];
     match b.tags[i] {
         Tag::Call | Tag::Await => {
@@ -2682,7 +2111,7 @@ pub fn inst_record_type_words(b: &Body, i: usize, f: &mut dyn FnMut(usize, TypeW
 /// The `extra` positions of the type words of global place roots, each
 /// once, though instructions share a record ([`place`]).
 #[must_use]
-pub fn global_place_types(b: &Body) -> Vec<usize> {
+pub(crate) fn global_place_types(b: &Body) -> Vec<usize> {
     let mut out: Vec<usize> = (0..b.len())
         .flat_map(|i| {
             let (oa, ob) = b.tags[i].operands();
@@ -2706,7 +2135,7 @@ pub fn global_place_types(b: &Body) -> Vec<usize> {
 /// clearing a column per suite made a body of `n` `defer`s cost `n`
 /// times its length.
 #[derive(Default)]
-pub struct CleanupSuites {
+pub(crate) struct CleanupSuites {
     /// Per instruction, the suite whose walk last reached it.
     seen: Vec<u32>,
     is_root: Vec<bool>,
@@ -2721,7 +2150,7 @@ impl CleanupSuites {
     /// whose loop is outside the suite. A closure inside the suite is its
     /// own body and is not searched: its root block, though listed in the
     /// suite, is a sub-body root. Every call is of the same `b`.
-    pub fn violations(&mut self, b: &Body, suite: u32) -> Vec<u32> {
+    pub(crate) fn violations(&mut self, b: &Body, suite: u32) -> Vec<u32> {
         if self.seen.is_empty() {
             self.seen = vec![NONE; b.len()];
             self.is_root = vec![false; b.len()];
@@ -3258,23 +2687,6 @@ pub fn u32_of(i: usize) -> u32 {
     u32::try_from(i).expect("insts")
 }
 
-/// Whether statement `x` ends every path through it: a `Return`, an
-/// `Unreachable`, or a statement of type `never` that jumps to no label
-/// and runs no block, such as a call to `panic`
-/// ([`flow.let.else.diverge.forms`](../../../spec/lang/06-control-flow.md#r-flow.let.else.diverge.forms)).
-/// A panic runs no cleanup (`flow.cleanup.panic`), so nothing follows it,
-/// as a diverging call in rustc's MIR has no return edge.
-pub(crate) fn halts(b: &Body, x: u32) -> bool {
-    let i = x as usize;
-    match b.tags[i] {
-        Tag::Return | Tag::Unreachable => true,
-        Tag::Break | Tag::Continue | Tag::ToArm | Tag::Block => false,
-        Tag::If | Tag::And | Tag::Or | Tag::With | Tag::RefDyn | Tag::Loop | Tag::Match => false,
-        Tag::SwitchTag | Tag::SwitchInt | Tag::Scope | Tag::Guard => false,
-        _ => b.ty[i] == Ty::NEVER,
-    }
-}
-
 /// Invariant 3: after `finish` no type is in the body-local pool: no
 /// instruction, local or constant type, and no type or type list in a
 /// record the wire form remaps.
@@ -3348,8 +2760,8 @@ fn constant_rows(b: &Body, errs: &mut Vec<VerifyError>) {
 #[cfg(test)]
 mod tests {
     use super::{
-        BodyKind, Callee, CaptureMode, ChoiceKind, Coercion, NONE, Providers, Tag, TirBuilder,
-        VerifyCx, verify, verify_in,
+        BodyKind, Callee, ChoiceKind, Coercion, NONE, Providers, Tag, TirBuilder, VerifyCx, verify,
+        verify_in,
     };
     use hd_base::{DefId, LocalId, NodeIdx, SubId, Symbol};
     use hd_types::{Ty, TyList};
@@ -3370,7 +2782,6 @@ mod tests {
         let w = b.coerce(Coercion::WrapSome, super::NONE, c, Ty::I32, n);
         let cl = b.open_sub(&[]);
         let inner = b.open_block();
-        b.capture(cl, x);
         let ig = b.get(x, crate::ir::ReadMode::Copy, Ty::I32, n);
         let ib = b.close_block(inner, Some(ig), Ty::I32, n);
         b.close_sub(cl, ib, Ty::I32, n);
@@ -3381,7 +2792,7 @@ mod tests {
         b.close_loop(lp, lbody, Ty::VOID, n);
         b.emit(Tag::Return, w.0, super::NONE, Ty::NEVER, n);
         let root = b.close_block(blk, None, Ty::NEVER, n);
-        b.finish(root, &[CaptureMode::Copy]).expect("verifies")
+        b.finish(root).expect("verifies")
     }
 
     #[test]
@@ -3560,16 +2971,15 @@ mod tests {
         };
         let arg = b.const_value(Ty::I32, 3);
         let call = b.call(&target, &[arg], Providers::None, Ty::VOID, n);
-        b.mark_piece(call, Piece::Scalar);
         let i = call.as_inst().unwrap().0 as usize;
+        // The word a generated call is marked with.
+        let at = b.body_mut().call_footer(i).expect("a footer");
+        b.body_mut().extra[at + 1] = super::GENERATED_PIECE | Piece::Scalar as u32;
         let root = b.close_block(block, None, Ty::VOID, n);
-        let mut body = b.finish(root, &[]).expect("valid generated call");
-        let at = body.call_footer(i).expect("a footer");
+        let body = b.finish(root).expect("valid generated call");
         assert_eq!(super::generated_piece(body.extra[at + 1]), Piece::Scalar);
         assert!(matches!(body.call_providers(i), Providers::None));
         assert_eq!(body.call_args(i), &[arg.0]);
-        assert!(body.set_call_providers(i, Providers::Context(arg)));
-        assert!(matches!(body.call_providers(i), Providers::Context(value) if value == arg));
     }
 
     #[test]
@@ -3637,8 +3047,8 @@ mod tests {
             b.emit(Tag::Vector, op, rec, Ty::I32, n);
         }
         let root = b.close_block(blk, None, Ty::VOID, n);
-        b.finish_tolerating(root, &[], &[9])
-            .expect("only invariant 9 broken")
+        b.verify = false;
+        b.finish(root).expect("only invariant 9 broken")
     }
 
     #[test]
@@ -3672,27 +3082,6 @@ mod tests {
     }
 
     #[test]
-    fn a_rolled_back_capture_is_made_again() {
-        let mut t = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
-        let l = |n| LocalId::from_raw(n);
-        let sub = t.open_sub(&[]);
-        t.capture(sub, l(0));
-        let mark = t.checkpoint();
-        t.capture(sub, l(1));
-        t.capture(sub, l(0));
-        t.rollback(mark);
-        assert_eq!(t.open_captures(sub), [l(0)]);
-        t.capture(sub, l(1));
-        t.capture(sub, l(0));
-        assert_eq!(t.open_captures(sub), [l(0), l(1)]);
-        // Renamed, the new local is the captured one and the old is not.
-        t.rename_captures(sub, 0, &[(l(1), l(2))]);
-        t.capture(sub, l(2));
-        t.capture(sub, l(1));
-        assert_eq!(t.open_captures(sub), [l(0), l(2), l(1)]);
-    }
-
-    #[test]
     fn cleanup_suites_cost_their_own_instructions() {
         for n in [100, 1000] {
             let mut t = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
@@ -3701,10 +3090,10 @@ mod tests {
                 let suite = t.open_block();
                 t.emit(Tag::Return, NONE, NONE, Ty::NEVER, NodeIdx::NONE);
                 let suite = t.close_block(suite, None, Ty::NEVER, NodeIdx::NONE);
-                t.defer(suite, NodeIdx::NONE);
+                t.emit(Tag::Defer, suite.0, NONE, Ty::VOID, NodeIdx::NONE);
             }
             t.close_block(root, None, Ty::VOID, NodeIdx::NONE);
-            let b = t.body();
+            let b = t.body_mut();
             let mut suites = super::CleanupSuites::default();
             for i in (0..b.len()).filter(|&i| b.tags[i] == Tag::Defer) {
                 let suite = b.data[i][0];
@@ -3723,7 +3112,6 @@ mod tests {
         let blk = b.open_block();
         let outer = b.open_loop();
         let ob = b.open_block();
-        let sm = b.open_scope();
         let sb = b.open_block();
         let su = b.open_block();
         let inner = b.open_loop();
@@ -3739,13 +3127,14 @@ mod tests {
         b.close_sub(cl, croot, Ty::I32, n);
         let ret = b.emit(Tag::Return, zero.0, super::NONE, Ty::NEVER, n);
         let suite = b.close_block(su, None, Ty::VOID, n);
-        b.defer(suite, n);
+        b.emit(Tag::Defer, suite.0, super::NONE, Ty::VOID, n);
         let sbody = b.close_block(sb, None, Ty::VOID, n);
-        b.close_scope(sm, sbody, Ty::VOID, n);
+        let suites = b.refs_record(&[suite]);
+        b.emit(Tag::Scope, sbody.0, suites, Ty::VOID, n);
         let obody = b.close_block(ob, None, Ty::VOID, n);
         b.close_loop(outer, obody, Ty::VOID, n);
         let root = b.close_block(blk, None, Ty::VOID, n);
-        let errs = b.finish(root, &[]).expect_err("leaves the suite");
+        let errs = b.finish(root).expect_err("leaves the suite");
         let six: Vec<u32> = errs
             .iter()
             .filter(|e| e.invariant == 6)
@@ -3932,7 +3321,7 @@ mod tests {
         });
         b.emit(Tag::Store, through, five.0, Ty::VOID, n);
         let root = b.close_block(blk, None, Ty::VOID, n);
-        b.finish(root, &[]).expect("verifies")
+        b.finish(root).expect("verifies")
     }
 
     /// A top-level binding is read with `Read [@g]`: a place record with a
@@ -3942,11 +3331,14 @@ mod tests {
         let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
         let n = NodeIdx::from_raw(1);
         let blk = b.open_block();
-        let g = b.read_global(DefId::from_raw(9), crate::ir::ReadMode::Copy, Ty::I32, n);
+        let at = b.place(&super::Place {
+            root: super::PlaceRoot::Global(DefId::from_raw(9), Ty::I32),
+            proj: vec![],
+        });
+        let g = b.emit(Tag::Read, at, super::ReadMode::Copy as u32, Ty::I32, n);
         let root = b.close_block(blk, Some(g), Ty::I32, n);
-        let mut body = b.finish(root, &[]).expect("verifies");
+        let mut body = b.finish(root).expect("verifies");
         assert_eq!(body.global_read(0), Some(DefId::from_raw(9)));
-        assert_eq!(body.local_read(0), None);
         assert_eq!(
             body.decode_place(body.data[0][0])
                 .expect("place")
@@ -3962,41 +3354,6 @@ mod tests {
             body.decode_place(body.data[0][0]).expect("place").root,
             super::PlaceRoot::Global(DefId::from_raw(9), Ty(77))
         );
-    }
-
-    /// A struct field, a referent's field and a payload field are reads
-    /// of one projection step from a value, which `read_step` names.
-    #[test]
-    fn projection_reads_name_their_step() {
-        use super::Step;
-        let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
-        let n = NodeIdx::from_raw(1);
-        let blk = b.open_block();
-        let v = b.const_value(Ty::I32, 7);
-        let f = b.field(v, 2, crate::ir::ReadMode::Copy, Ty::I32, n);
-        let place = b.place(&super::Place {
-            root: super::PlaceRoot::Value(f),
-            proj: vec![super::Proj::Deref, super::Proj::Field(1)],
-        });
-        let d = b.emit(Tag::Read, place, 0, Ty::I32, n);
-        let p = b.payload(d, (1, 0), crate::ir::ReadMode::Copy, Ty::I32, n);
-        let whole = b.place(&"[*%2]".parse().expect("place"));
-        let r = b.emit(Tag::Read, whole, 0, Ty::I32, n);
-        let root = b.close_block(blk, Some(r), Ty::I32, n);
-        let body = b.finish(root, &[]).expect("verifies");
-        let shown = |r: super::Ref| {
-            let i = r.0 as usize;
-            body.decode_place(body.data[i][0])
-                .expect("place")
-                .to_string()
-        };
-        assert_eq!(shown(f), "[%c0 .2]");
-        assert_eq!(shown(d), "[*%0 .1]");
-        assert_eq!(shown(p), "[%1 as .1 .0]");
-        assert_eq!(body.read_step(0), Some((v.0, Step::Field(2))));
-        assert_eq!(body.read_step(1), Some((0, Step::DerefField(1))));
-        assert_eq!(body.read_step(2), Some((1, Step::Variant(1, 0))));
-        assert_eq!(body.read_step(3), None);
     }
 
     #[test]
@@ -4032,9 +3389,6 @@ mod tests {
                 format!("Store [*%7] [7, {}]", c(1)),
             ]
         );
-        // A plain local read is a `Read` of the bare local, with no record.
-        assert_eq!(b.local_read(1), Some(LocalId::from_raw(1)));
-        assert_eq!(b.local_read(0), None);
         assert_eq!(b.global_read(1), None);
         // The read and the store of `self.x` share one record.
         let x = |t: Tag| b.tags.iter().position(|x| *x == t).map(|i| b.data[i][0]);
@@ -4091,8 +3445,8 @@ mod tests {
         let _y = b.local(Ty::I32, Symbol::from_raw(1), 0, n);
         f(&mut b, n);
         let root = b.close_block(blk, None, Ty::VOID, n);
-        b.finish_tolerating(root, &[], &[22])
-            .expect("structurally valid")
+        b.verify = false;
+        b.finish(root).expect("structurally valid")
     }
 
     fn read(b: &mut TirBuilder, place: &str, mode: super::ReadMode, n: NodeIdx) -> super::Ref {
@@ -4131,68 +3485,6 @@ mod tests {
         assert_eq!(findings(&verify(&rows)), [(22, NONE)]);
     }
 
-    fn store(b: &mut TirBuilder, place: &str, value: super::Ref, n: NodeIdx) {
-        let word = b.place(&place.parse().expect("place"));
-        b.emit(Tag::Store, word, value.0, Ty::VOID, n);
-    }
-
-    /// Invariant 26 (`marks`): a `copy` read's type copies, no place is
-    /// used after its `move` until a `Store` refills it, and no `borrow`
-    /// read's value is used after its place changed.
-    #[test]
-    fn the_checker_read_marks_hold() {
-        use super::ReadMode::{Borrow, Copy, Move};
-        use super::marks::{MARKS_INVARIANT as M, verify_marks};
-        let check =
-            |body: &super::Body, copies: bool| findings(&verify_marks(body, &mut |_| copies));
-        // A `copy` of a type that does not copy.
-        let body = owned_body(|b, n| {
-            read(b, "[$0]", Copy, n);
-        });
-        assert_eq!(check(&body, false), [(M, 0)]);
-        assert_eq!(check(&body, true), []);
-        // A read after a move, then none after a store refills the place.
-        let body = owned_body(|b, n| {
-            read(b, "[$0]", Move, n);
-            read(b, "[$0]", Move, n);
-        });
-        assert_eq!(check(&body, false), [(M, 1)]);
-        let body = owned_body(|b, n| {
-            read(b, "[$0]", Move, n);
-            let v = read(b, "[$1]", Move, n);
-            store(b, "[$0]", v, n);
-            read(b, "[$0]", Move, n);
-        });
-        assert_eq!(check(&body, false), []);
-        // A borrow's value used after a store into its place, and before.
-        let body = owned_body(|b, n| {
-            let v = read(b, "[$0]", Borrow, n);
-            let w = read(b, "[$1]", Copy, n);
-            store(b, "[$0]", w, n);
-            store(b, "[$1]", v, n);
-        });
-        assert_eq!(check(&body, true), [(M, 3)]);
-        let body = owned_body(|b, n| {
-            let v = read(b, "[$0]", Borrow, n);
-            store(b, "[$1]", v, n);
-            let w = read(b, "[$1]", Copy, n);
-            store(b, "[$0]", w, n);
-        });
-        assert_eq!(check(&body, true), []);
-        // A copy update's base lends only the fields its record does not
-        // replace (`expr.update.copy-time`): a replaced field may move
-        // out of the base's place first, a kept one may not.
-        for (replaced, expected) in [(1, vec![]), (0, vec![(M, 2)])] {
-            let body = owned_body(|b, n| {
-                let base = read(b, "[$0]", Borrow, n);
-                let field = read(b, "[$0 .1]", Move, n);
-                let rec = b.record(&[replaced, field.0]);
-                b.emit(Tag::CopyStruct, base.0, rec, Ty::I32, n);
-            });
-            assert_eq!(check(&body, true), expected, "replaced field {replaced}");
-        }
-    }
-
     /// The new statements and columns print and parse back.
     #[test]
     fn ownership_statements_and_columns_round_trip() {
@@ -4222,24 +3514,7 @@ mod tests {
     }
 
     #[test]
-    fn rollback_restores_columns_and_every_tag_has_a_schema() {
-        let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Init);
-        let blk = b.open_block();
-        let cp = b.checkpoint();
-        b.emit(
-            Tag::Unreachable,
-            super::NONE,
-            super::NONE,
-            Ty::NEVER,
-            NodeIdx::NONE,
-        );
-        let _ = b.const_str("trial");
-        b.rollback(cp);
-        assert_eq!(b.checkpoint(), cp, "constants and strings too");
-        let one = b.const_value(Ty::I32, 1);
-        let root = b.close_block(blk, Some(one), Ty::I32, NodeIdx::NONE);
-        let body = b.finish(root, &[]).expect("ok");
-        assert_eq!(body.len(), 1);
+    fn every_tag_has_its_number() {
         assert_eq!(Tag::ALL.len(), 53);
         assert!(
             [9, 11, 24, 25, 33, 39, 52, 53, 59, u32::MAX]

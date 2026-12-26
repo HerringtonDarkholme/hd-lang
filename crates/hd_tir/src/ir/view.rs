@@ -95,50 +95,35 @@ impl Body {
 impl PlaceView {
     /// Whether the place is all of its root: no projection.
     #[must_use]
-    pub fn whole(self) -> bool {
+    pub(crate) fn whole(self) -> bool {
         self.from == self.to
     }
 
     /// The local the place is rooted at.
     #[must_use]
-    pub fn local(self) -> Option<u32> {
+    pub(crate) fn local(self) -> Option<u32> {
         match self.root {
             Root::Local(l) => Some(l),
             _ => None,
         }
     }
 
-    /// The instruction value the place is rooted at.
     #[must_use]
-    pub fn value(self) -> Option<u32> {
-        match self.root {
-            Root::Value(v) => Some(v),
-            _ => None,
-        }
-    }
-
-    #[must_use]
-    pub fn steps(self, b: &Body) -> Steps<'_> {
+    pub(crate) fn steps(self, b: &Body) -> Steps<'_> {
         Steps(&b.extra[self.from as usize..self.to as usize])
-    }
-
-    /// The first projection.
-    #[must_use]
-    pub fn first(self, b: &Body) -> Option<Proj> {
-        self.steps(b).next()
     }
 
     /// Whether every step is a field or a variant, which name a part of
     /// the value at the root itself.
     #[must_use]
-    pub fn in_place(self, b: &Body) -> bool {
+    pub(crate) fn in_place(self, b: &Body) -> bool {
         self.steps(b)
             .all(|p| matches!(p, Proj::Field(_) | Proj::Variant(_)))
     }
 
     /// How many dereferences the steps hold.
     #[must_use]
-    pub fn derefs(self, b: &Body) -> u32 {
+    pub(crate) fn derefs(self, b: &Body) -> u32 {
         let mut d = 0;
         for p in self.steps(b) {
             d += u32::from(p == Proj::Deref);

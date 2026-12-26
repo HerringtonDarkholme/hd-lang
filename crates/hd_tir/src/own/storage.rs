@@ -25,18 +25,18 @@ impl RecursiveBindings {
     #[must_use]
     pub fn new(b: &Body) -> Self {
         let mut addressed = vec![false; b.local_ty.len()];
-        crate::ir::flow::charge(b.local_ty.len());
+        crate::ir::work::charge(b.local_ty.len());
         for &(_, capture) in &b.inlined.shared {
             addressed[b.cap_local[capture as usize].idx()] = true;
-            crate::ir::flow::charge(1);
+            crate::ir::work::charge(1);
         }
         for i in 0..b.len() {
-            crate::ir::flow::charge(1);
+            crate::ir::work::charge(1);
             if b.tags[i] != Tag::Ref {
                 continue;
             }
             let place = b.view(b.data[i][0]);
-            crate::ir::flow::charge((place.to - place.from) as usize);
+            crate::ir::work::charge((place.to - place.from) as usize);
             if let Root::Local(l) = place.root
                 && place.in_place(b)
             {
@@ -46,14 +46,14 @@ impl RecursiveBindings {
         let mut recursive = vec![false; b.local_ty.len()];
         let mut own = vec![None; b.len()];
         for (ci, slot) in own.iter_mut().enumerate() {
-            crate::ir::flow::charge(1);
+            crate::ir::work::charge(1);
             if b.tags[ci] != Tag::Closure || b.syn[ci] == hd_base::NodeIdx::NONE {
                 continue;
             }
             let rec = b.record(b.data[ci][1]);
             let (start, n) = (rec[0] as usize, rec[1] as usize);
             for &l in &b.cap_local[start..start + n] {
-                crate::ir::flow::charge(1);
+                crate::ir::work::charge(1);
                 if b.local_flags[l.idx()] & crate::ir::local_flags::SHORT != 0
                     && b.local_syn[l.idx()] == b.syn[ci]
                     && !addressed[l.idx()]
@@ -73,7 +73,7 @@ impl RecursiveBindings {
     }
 
     #[must_use]
-    pub fn capture_mode(&self, local: LocalId, mode: CaptureMode) -> CaptureMode {
+    pub(crate) fn capture_mode(&self, local: LocalId, mode: CaptureMode) -> CaptureMode {
         if mode.shares() && self.recursive[local.idx()] {
             CaptureMode::Copy
         } else {
@@ -184,7 +184,7 @@ mod tests {
     fn recursive_capture_census_counts_linear_work() {
         for width in [100, 1_000] {
             let b = recursive_body(width);
-            let (index, work) = crate::ir::flow::work::measure(|| RecursiveBindings::new(&b));
+            let (index, work) = crate::ir::work::measure(|| RecursiveBindings::new(&b));
             assert_eq!(work, 4 * width);
             for l in 0..width {
                 assert_eq!(

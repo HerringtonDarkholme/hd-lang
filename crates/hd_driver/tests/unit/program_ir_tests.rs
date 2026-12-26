@@ -98,36 +98,6 @@ fn record(body: &mut Body, words: &[u32]) -> u32 {
 }
 
 #[test]
-fn a_shared_read_with_another_owner_does_not_use_the_returned_loan_abi() {
-    use hd_tir::ir::{NONE, Topology};
-    use hd_tir::own::{BatchInsert, insert_batch};
-    let Checked { mut body, pool, .. } = checked_source(
-        include_str!("../cases/counts/returned-call-owner-handoffs.hd"),
-        "identity",
-    );
-    assert_eq!(hd_tir::own::return_loan::parameter(&body), Some(0));
-    let root = body.sub_root[0] as usize;
-    let value = body.data[root][1];
-    // CSE may share the return's immutable read with an otherwise discarded
-    // tuple. That extra owner requires the ordinary result convention.
-    let args = record(&mut body, &[value]);
-    let tuple = pool.product(pool.list(&[Ty::STRING]), None);
-    let at = BatchInsert {
-        block: u32::try_from(root).expect("root"),
-        pos: u32::try_from(body.record(body.data[root][0]).len()).expect("members"),
-        tag: Tag::NewTuple,
-        data: [NONE, args],
-        ty: tuple,
-        syn: body.syn[root],
-    };
-    let topo = Topology::new(&body);
-    insert_batch(&mut body, &topo, &[at]).expect("append the shared-read tuple");
-    let errors = hd_tir::ir::verify_checked(&body);
-    assert!(errors.is_empty(), "{errors:?}");
-    assert_eq!(hd_tir::own::return_loan::parameter(&body), None);
-}
-
-#[test]
 fn call_records_preserve_program_arguments_across_provider_forms_and_bad_headers() {
     let Checked {
         mut body,
@@ -154,11 +124,6 @@ fn call_records_preserve_program_arguments_across_provider_forms_and_bad_headers
         Providers::Context(Ref(provider)),
         Providers::Pairs(pairs),
     ] {
-        assert!(body.set_call_providers(call, providers));
-        assert_eq!(body.call_args(call), args);
-        assert_eq!(body.call_providers(call), providers);
-        assert!(hd_tir::ir::verify_checked(&body).is_empty());
-        // The constructor and mutator use the same footer representation.
         let mut builder = TirBuilder::new(body.item, BodyKind::Fn);
         *builder.body_mut() = body.clone();
         let words = args.iter().copied().map(Ref).collect::<Vec<_>>();
@@ -166,60 +131,15 @@ fn call_records_preserve_program_arguments_across_provider_forms_and_bad_headers
         builder.body_mut().data[call][1] = at;
         assert_eq!(builder.body_mut().call_args(call), args);
         assert_eq!(builder.body_mut().call_providers(call), providers);
+        assert!(hd_tir::ir::verify_checked(builder.body_mut()).is_empty());
     }
     assert!(body.call_args(body.len()).is_empty());
-    assert!(!body.set_call_providers(body.len(), Providers::None));
 
     // Malformed records of the same live call have no writable footer.
     for words in [&[][..], &[0, 0][..]] {
         body.data[call][1] = record(&mut body, words);
         assert!(body.call_args(call).is_empty());
-        assert!(!body.set_call_providers(call, Providers::None));
     }
-}
-
-#[test]
-fn bad_splices_of_a_real_call_report_the_operand_and_insertion_position() {
-    use hd_tir::ir::Topology;
-    use hd_tir::own::{BatchInsert, insert_batch};
-    let Checked { body, .. } = checked("projected");
-    let root = body.sub_root[0];
-    let call = body
-        .tags
-        .iter()
-        .position(|t| *t == Tag::Call)
-        .expect("real call");
-    let source = Ref(body.call_args(call)[0])
-        .as_inst()
-        .expect("argument read")
-        .0 as usize;
-    let topo = Topology::new(&body);
-    let edit = BatchInsert {
-        block: root,
-        pos: 0,
-        tag: body.tags[source],
-        data: body.data[source],
-        ty: body.ty[source],
-        syn: body.syn[source],
-    };
-    for invalid in [
-        BatchInsert {
-            block: u32::try_from(call).expect("call"),
-            ..edit
-        },
-        BatchInsert {
-            pos: u32::MAX,
-            ..edit
-        },
-    ] {
-        let result = insert_batch(&mut body.clone(), &topo, &[invalid]);
-        assert!(matches!(result, Err(ref e) if e.contains("invalid insertion position")));
-    }
-    let mut bad = body.clone();
-    let at = bad.data[call][1] as usize + 1;
-    bad.extra[at] = u32::try_from(body.len() + 1).expect("small bad operand");
-    let result = insert_batch(&mut bad, &topo, &[edit]);
-    assert!(matches!(result, Err(ref e) if e.contains("out of range while splicing")));
 }
 
 #[test]

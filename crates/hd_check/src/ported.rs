@@ -818,8 +818,7 @@ fn refused(names: &Names<'_>, key: Key, verify: bool) -> StageResult<Written> {
     let blk = b.open_block();
     let p = b.emit(Tag::Poison, NONE, NONE, Ty::POISON, key.node);
     let root = b.close_block(blk, Some(p), Ty::POISON, key.node);
-    let body =
-        (b.finish(root, &[])).map_err(|e| VerifyError::bug(Stage::Body, "TIR verifier", &e))?;
+    let body = (b.finish(root)).map_err(|e| VerifyError::bug(Stage::Body, "TIR verifier", &e))?;
     let bytes = hd_tir::wire::write_body(&body, names.pool, names.paths, names.syms)?;
     Written::new(names, key.def, &Arc::new(bytes), None, false)
 }

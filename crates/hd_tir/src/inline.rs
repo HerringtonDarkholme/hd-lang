@@ -43,7 +43,7 @@ pub enum Chosen {
 impl Chosen {
     /// The callee record's choice words.
     #[must_use]
-    pub fn choice(self) -> (ChoiceKind, u32) {
+    pub(crate) fn choice(self) -> (ChoiceKind, u32) {
         match self {
             Chosen::Impl(d) => (ChoiceKind::Impl, d.raw()),
             Chosen::Builtin(v) => (ChoiceKind::Builtin, v),
@@ -111,7 +111,7 @@ mod tests {
         b.call(&at(T), &[s], Providers::None, Ty::VOID, N);
         b.call(&at(Ty::I32), &[s], Providers::None, Ty::VOID, N);
         let root = b.close_block(blk, None, Ty::VOID, N);
-        let mut b = b.finish(root, &[]).expect("verifies");
+        let mut b = b.finish(root).expect("verifies");
         rechoose(&mut b, &|_, t, _| match t {
             Ty::STRING => Some(Chosen::Impl(DefId::from_raw(7))),
             Ty::I32 => Some(Chosen::Builtin(3)),

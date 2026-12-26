@@ -52,7 +52,7 @@ impl Topology {
     }
 
     /// Rebuilds every column for `b`, reusing their storage.
-    pub fn build(&mut self, b: &Body) {
+    pub(crate) fn build(&mut self, b: &Body) {
         let n = b.len();
         fill(&mut self.blk, n, NONE);
         fill(&mut self.pos, n, 0);
@@ -343,7 +343,7 @@ mod tests {
         b.emit(Tag::Match, one.0, blocks, Ty::VOID, n);
         let root = b.close_block(root, None, Ty::VOID, n);
         // ruled out: the match is well formed.
-        let b = b.finish(root, &[]).expect("the match builds");
+        let b = b.finish(root).expect("the match builds");
         (b, [cond.0, first[0], first[1], inside])
     }
 

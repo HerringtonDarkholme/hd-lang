@@ -57,7 +57,9 @@ pub struct RootTables {
     mark: Vec<u32>,
     ops: Vec<crate::own::Operand>,
     words: Vec<u32>,
-    edits: crate::own::splice::Tables,
+    /// The instructions that stay, and each old one's new number.
+    order: Vec<u32>,
+    new_of: Vec<u32>,
 }
 
 /// Whether place `p` goes into memory: a dereference.
@@ -233,19 +235,61 @@ pub fn root_places(b: &mut Body, t: &mut RootTables) {
             }
             t.words
                 .extend_from_slice(&b.extra[q.from as usize..q.to as usize]);
-            let at = u32_of(b.extra.len());
-            b.extra.push(u32::try_from(t.words.len()).expect("place"));
-            b.extra.extend_from_slice(&t.words);
-            b.data[u][0] = at;
+            b.data[u][0] = b.push_record(&t.words);
         }
         if !kept {
             t.gone[v] = true;
-            t.edits.remove(u32_of(v));
         }
     }
     if t.gone.iter().any(|g| *g) {
-        // A folded read has no use left, so the rebuild only drops it.
-        crate::own::splice::apply(b, &t.topo, &mut t.edits).expect("a rebuild that only deletes");
+        drop_gone(b, t);
     }
-    t.edits.clear();
+}
+
+/// Marks a block that loses a member; no instruction has this number.
+const GONE: u32 = NONE - 1;
+
+/// Drops the reads of `t.gone`, which nothing uses any more, from their
+/// blocks and from the body, and renumbers what is left. Cost: the columns
+/// and the operand words once, and the members of the blocks that lose one.
+fn drop_gone(b: &mut Body, t: &mut RootTables) {
+    let n = b.len();
+    t.order.clear();
+    t.new_of.clear();
+    for i in 0..n {
+        if t.gone[i] {
+            t.new_of.push(NONE);
+            // Its block, once: `mark` is free again.
+            t.mark[t.topo.blk[i] as usize] = GONE;
+        } else {
+            t.new_of.push(u32_of(t.order.len()));
+            t.order.push(u32_of(i));
+        }
+    }
+    for i in 0..n {
+        if t.mark[i] != GONE || b.tags[i] != Tag::Block {
+            continue;
+        }
+        t.words.clear();
+        let members = b.record(b.data[i][0]);
+        t.words
+            .extend(members.iter().filter(|&&m| !t.gone[m as usize]));
+        b.data[i][0] = b.push_record(&t.words);
+    }
+    keep(&mut b.tags, &t.order);
+    keep(&mut b.data, &t.order);
+    keep(&mut b.ty, &t.order);
+    keep(&mut b.syn, &t.order);
+    if !b.anchors.is_empty() {
+        keep(&mut b.anchors, &t.order);
+    }
+    super::renumber(b, &t.new_of).expect("nothing uses a folded read");
+}
+
+/// Keeps the rows `order` of a column, ascending.
+fn keep<T: Copy>(column: &mut Vec<T>, order: &[u32]) {
+    for (to, &from) in order.iter().enumerate() {
+        column[to] = column[from as usize];
+    }
+    column.truncate(order.len());
 }
