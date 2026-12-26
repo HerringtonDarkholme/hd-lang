@@ -232,6 +232,10 @@ fn std_page_data_matches_the_approved_pages_and_stays_small() {
     let out = hd_cached(&root, &cache, &["doc", "--std", "--out", "site"]);
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     expect(&root.join("site"), "std", STD_PAGES);
+    // The same from a cache that holds each example's check.
+    let out = hd_cached(&root, &cache, &["doc", "--std", "--out", "again"]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    expect(&root.join("again"), "std", STD_PAGES);
     let data = root.join("site/data");
     every_target_has_a_preview(&data);
     let (all, search) = (bytes_below(&data), bytes_below(&data.join("search")));

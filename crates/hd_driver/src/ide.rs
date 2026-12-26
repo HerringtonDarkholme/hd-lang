@@ -299,6 +299,14 @@ impl Run<'_> {
         }
     }
 
+    /// Whether an [`Ask::Annotate`] query reads module `m`, which is then
+    /// checked again also where the cache has it: a stored body does not name
+    /// every local that its source reads, and its answer would depend on what
+    /// ran before. Cost: one check of each annotated module a query.
+    pub(crate) fn annotates(&self, m: usize) -> bool {
+        self.query.as_ref().is_some_and(|q| q.ask == Ask::Annotate) && self.queried(m)
+    }
+
     /// The receiver node the checker probes in module `m`, for a
     /// completion after `.`.
     pub(crate) fn probe_node(&self, m: usize) -> Option<NodeIdx> {
