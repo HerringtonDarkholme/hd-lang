@@ -2590,3 +2590,7 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2026-12-26 | store keys (#3384) | name | A struct with a private field made by `Naming {}` in another module. | `private-member` | Yes | A function that makes it. | Opus 5.6 |
 | 2026-12-26 | store keys (#3384) | reference | `paths.def_module(paths.item(..))`: the argument writes what the call reads. | `conflicting-access` | Yes | The argument in a name first. | Opus 5.6 |
 | 2026-12-26 | store keys (#3384) | std | `paths.path(def)`, a method of the Rust type that this one ports. | `unknown-method` | Partly: it does not name `display`. | A comparison of the modules. | Opus 5.6 |
+| 2026-12-26 | cache collection (#3384) | modules | `pub use pkg.cache.probe.show`. | `syntax-error: only the grouped use form accepts 'pub'; write 'pub use module.{Name}'` | Yes | `pub use pkg.cache.probe.{show}`. | Opus 5.6 |
+| 2026-12-26 | cache collection (#3384) | name | A helper named `dbg`. | `prelude-name-shadow` | Yes | Another name. | Opus 5.6 |
+| 2026-12-26 | cache collection (#3384) | modules | `std.time.now()` in an expression, with no `use`. | `unknown-name: 'std' is not defined` | Partly: it does not say to add a `use`. | `use std.time.now`. | Opus 5.6 |
+| 2026-12-26 | cache collection (#3384) | modules | A program in `src/bin` that uses `pkg.cache.view`. | `private-module: 'pkg.cache.view' is a child module of 'pkg.cache', which does not re-export it` | Yes | The code in a module of `pkg.cache`. | Opus 5.6 |
