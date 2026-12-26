@@ -36,7 +36,7 @@ use pkg.wasm_opt.ends.{Ended, lower_counts}
 use pkg.wasm_opt.ins.{ABSOLUTE, index_of, symbol}
 use pkg.wasm_opt.module.Module
 use pkg.wasm_opt.object.Object
-use pkg.wasm_opt.stored.Numbers
+use pkg.wasm_opt.stored.{Numbering, Numbers, moved}
 
 pub struct Linker:
     pub m: Module = Module {}
@@ -189,8 +189,8 @@ impl Linker:
             id := match s:
                 .Bytes(bytes, align) => self.data.bytes(bytes, align)
                 .Record(bytes, align, relocs) =>
-                    moved := [for (at, to) in &relocs => (at, r.at(to))]
-                    self.data.record(bytes, align, moved)
+                    relocs := [for (at, to) in &relocs => (at, moved(to, &mut r))]
+                    self.data.record(bytes, align, relocs)
                 .Slot(size, align) => self.data.slot(size, align)
                 .Literal(bytes, offset) => self.data.literal(bytes, offset)
                 .Room(bytes, align) => self.data.room(bytes, align)
@@ -200,7 +200,15 @@ impl Linker:
 
     ## Merges `unit`, whose code is of rank `rank` and whose trait tables are
     ## `tables`, in order: defines its functions, the main one as symbol `id`.
-    pub fn merge(&mut self, id: u32, unit: Unit, tables: &List[u64], rank: u8) -> void:
+    ## The store has under the key in `kept` what an earlier link made of them.
+    pub fn merge(
+        &mut self,
+        id: u32,
+        unit: Unit,
+        tables: &List[u64],
+        rank: u8,
+        kept: (Hash128, (usize, usize))? = .None,
+    ) -> void:
         let mut unit = unit
         let mut r = Numbers {}
         for s in &unit.names:
@@ -220,11 +228,11 @@ impl Linker:
         self.merged += unit.statics.len() + r.names.len() + r.globals.len()
         r.data = self.place(replace(&mut unit.statics, []), rank)
         for (at, name) in replace(&mut unit.labels, []):
-            self.labels[r.at(at)] = name
+            self.labels[moved(at, &mut r)] = name
         for ask in &unit.shims:
             self.ask(ask)
         for edit in replace(&mut unit.edits, []):
-            self.edit(edit, &r)
+            self.edit(edit, &mut r)
         let mut funcs = [for (at, f) in replace(&mut unit.defines, []) => (r.name(at), f)]
         funcs.push((id, replace(&mut unit.main, Func {})))
         ids := [for (at, _) in &funcs => at]
@@ -235,19 +243,22 @@ impl Linker:
             self.define(at, f, rank)
         if !unit.codes.is_empty():
             codes := replace(&mut unit.codes, [])
-            self.m.bodies.keep(r, ids.into_iter().zip(codes).collect())
+            let (key, had): (Hash128?, (usize, usize)) = match kept:
+                .Some((key, had)) => (.Some(key), had)
+                .None => (.None, (0, 0))
+            self.m.bodies.keep(r, ids.into_iter().zip(codes).collect(), key, had)
 
     ## Queues count shim `ask` when it is new.
     pub fn ask(&mut self, ask: &ShimRequest) -> void:
         if self.shims_seen.insert(ask.key):
             self.shims.push(ask.clone())
 
-    fn edit(&mut self, edit: Edit, r: &Numbers) -> void:
+    fn edit(&mut self, edit: Edit, r: &mut Numbers) -> void:
         match edit:
             .Stored(key, binding) =>
                 let mut binding = binding
                 binding.slot = match binding.slot:
-                    .Some((.Static(at), leaves)) => .Some((Address.Static(r.at(at)), leaves))
+                    .Some((.Static(at), leaves)) => .Some((Address.Static(moved(at, r)), leaves))
                     other => other
                 self.stored[key] = binding
             .StorageName(key, name, once) =>

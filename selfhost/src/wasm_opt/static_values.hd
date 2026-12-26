@@ -15,6 +15,9 @@
 ## sources, a parameter for its unproved call sites. So proving a chain of
 ## `n` locals or `n` calls reads each once, not `n` rounds of all of them.
 ## Cost: linear in the bodies, then in the facts' uses.
+use std.collections.Set
+use std.mem.replace
+
 use pkg.emit.codec.{Coded, In, Out, read}
 use pkg.emit.op
 use pkg.emit.unit.{Func, Ins}
@@ -41,6 +44,7 @@ use pkg.wasm_opt.ins.{
     writes_local,
 }
 use pkg.wasm_opt.operands.{Producers, Source, producers}
+use pkg.wasm_opt.stored.Numbering
 
 ## What a value's producer is constant on: never, always, a local's being
 ## fixed, a callee's result's being proved, or both arms' values of the `if`
@@ -132,7 +136,8 @@ struct Rule:
 
 ## What the solver reads of one function, without its body, as `ThinLTO`'s
 ## thin link reads a module's summary: one rule per local write, call
-## argument, result and count.
+## argument, result and count, but those that say nothing to it
+## ([`Values.pruned`]).
 pub struct Values:
     params: usize
     results: usize
@@ -149,6 +154,11 @@ pub struct Values:
     open: List[u32]
     # The rules nothing holds back that the solver has not told of.
     ready: List[u32]
+    # The arguments that are not constant, whatever the solver finds.
+    held: List[(u32, u32)] = []
+    # The rules that a value of [`Atom.Never`] holds back, until
+    # [`Values.pruned`].
+    never: List[u32] = []
 
 impl Values:
     fn rule(&mut self, goal: Goal, atoms: &List[Atom]) -> void:
@@ -157,7 +167,9 @@ impl Values:
         for a in atoms:
             match a:
                 .Always => pass
-                .Never => waits += 1
+                .Never =>
+                    waits += 1
+                    self.never.push(id)
                 .Local(l) =>
                     self.on_local[l].push(id)
                     waits += 1
@@ -201,6 +213,160 @@ impl Values:
                     self.satisfy(&waiting)
                 _ => out.push(goal)
 
+    # What is left of it once its own facts are settled: the rules of its
+    # arguments and results that wait on another function, those that these wait
+    # on, and one goal for each that it proved. Most of a function's rules are
+    # of locals that no argument comes from, or can never hold.
+    #
+    # Cost: each rule and each of its atoms, a fixed number of times.
+    fn pruned(self) -> Values:
+        let mut v = self
+        let mut proved: List[Goal] = []
+        v.settle(&mut proved)
+        n := v.rules.len()
+        let mut dead: List[bool] = List::filled(n, false)
+        let mut stuck: List[bool] = List::filled(v.writes.len(), false)
+        let mut work = replace(&mut v.never, [])
+        let mut held: Set[(u32, u32)] = Set::new()
+        while true:
+            let .Some(id) = work.pop() else:
+                break
+            if dead[id]:
+                continue
+            dead[id] = true
+            match v.rules[id].goal:
+                .Local(l) if !stuck[l] =>
+                    stuck[l] = true
+                    work.extend(v.on_local[l].clone())
+                .Joined(end) => work.extend(v.on_join.remove(&end).unwrap_or([]))
+                .Argument(sym, at) => _ := held.insert((sym, at))
+                _ => pass
+        # What each rule that waits does so on, and what proves each of these.
+        let mut waits_on: List[List[Fact]] = []
+        waits_on.resize_with(n, fn(): [])
+        let mut proves: List[List[u32]] = []
+        proves.resize_with(v.writes.len(), fn(): [])
+        let mut joins: Map[u32, u32] = {}
+        for l in 0..v.on_local.len():
+            # A local that is fixed holds nothing back.
+            if stuck[l] || l >= v.params && !v.free[l]:
+                v.on_local[l].clear()
+            for id in &v.on_local[l]:
+                waits_on[*id].push(.Local(u32(l)))
+        for (end, list) in &v.on_join:
+            for id in list:
+                waits_on[*id].push(.Join(*end))
+        for id in 0..n:
+            rule := &v.rules[id]
+            if dead[id] || rule.waits == 0:
+                continue
+            match rule.goal:
+                .Local(l) => proves[l].push(u32(id))
+                .Joined(end) => joins[end] = u32(id)
+                .Argument(sym, at) =>
+                    if !held.contains(&(sym, at)):
+                        work.push(u32(id))
+                _ => work.push(u32(id))
+        let mut wanted: List[bool] = List::filled(n, false)
+        let mut read: List[bool] = List::filled(v.writes.len(), false)
+        while true:
+            let .Some(id) = work.pop() else:
+                break
+            if wanted[id]:
+                continue
+            wanted[id] = true
+            for on in replace(&mut waits_on[id], []):
+                match on:
+                    .Local(l) if !read[l] =>
+                        read[l] = true
+                        work.append(&mut proves[l])
+                    .Join(end) =>
+                        match joins.get(&end):
+                            .Some(id) => work.push(*id)
+                            .None => pass
+                    _ => pass
+        let mut out = Values {
+            params: v.params,
+            results: v.results,
+            writes: [],
+            free: [],
+            rules: [],
+            on_local: [],
+            on_result: {},
+            on_join: {},
+            open: v.open,
+            ready: [],
+        }
+        let mut local_at: List[u32] = []
+        let mut rule_at: List[u32] = List::filled(n, 0)
+        for id in 0..n:
+            if wanted[id]:
+                rule_at[id] = u32(out.rules.len())
+                out.rules.push(Rule { goal: v.rules[id].goal, waits: v.rules[id].waits })
+        kept := fn(list: &List[u32]): [for id in list if wanted[*id] => rule_at[*id]]
+        for l in 0..v.writes.len():
+            local_at.push(u32(out.writes.len()))
+            if l < v.params || read[l]:
+                out.writes.push(v.writes[l])
+                out.free.push(v.free[l])
+                out.on_local.push(kept(&v.on_local[l]))
+        for rule in &mut out.rules:
+            match rule.goal:
+                .Local(l) => rule.goal = .Local(local_at[l])
+                _ => pass
+        for (key, list) in &v.on_result:
+            list := kept(list)
+            if !list.is_empty():
+                out.on_result[*key] = list
+        for (end, list) in &v.on_join:
+            list := kept(list)
+            if !list.is_empty():
+                out.on_join[*end] = list
+        let mut opened: Set[u32] = Set::new()
+        out.open.retain(fn(id): opened.insert(*id))
+        # One call that proves an argument says what all of them do.
+        let mut told: Set[(u32, u32)] = Set::new()
+        for goal in proved:
+            let new = match goal:
+                .Argument(sym, at) => !held.contains(&(sym, at)) && told.insert((sym, at))
+                _ => true
+            if new:
+                out.ready.push(u32(out.rules.len()))
+                out.rules.push(Rule { goal, waits: 0 })
+        for one in held.iter():
+            out.held.push(*one)
+        out
+
+    ## The same of functions that `by` gives other numbers.
+    pub fn renumbered[N < Numbering](&self, by: &mut N) -> Values:
+        let mut rules: List[Rule] = List::with_capacity(self.rules.len())
+        for rule in &self.rules:
+            let goal: Goal = match rule.goal:
+                .Argument(sym, at) => .Argument(by.name(sym), at)
+                other => other
+            rules.push(Rule { goal, waits: rule.waits })
+        let mut on_result: Map[(u32, u32), List[u32]] = {}
+        for (key, list) in &self.on_result:
+            on_result[(by.name(key._0), key._1)] = list.clone()
+        Values {
+            params: self.params,
+            results: self.results,
+            writes: self.writes.clone(),
+            free: self.free.clone(),
+            rules,
+            on_local: self.on_local.clone(),
+            on_result,
+            on_join: self.on_join.clone(),
+            open: [for id in &self.open => by.name(*id)],
+            ready: self.ready.clone(),
+            held: [for (sym, at) in &self.held => (by.name(sym), at)],
+        }
+
+# What holds a rule back within its function.
+enum Fact:
+    Local(u32)
+    Join(u32)
+
 impl Coded for Values:
     fn put(&self, o: &mut Out) -> void:
         u32(self.params).put(o)
@@ -230,6 +396,7 @@ impl Coded for Values:
             rules.put(o)
         self.open.put(o)
         self.ready.put(o)
+        self.held.put(o)
 
     fn get(i: &mut In) -> Values?:
         params := usize(i.r.u32())
@@ -264,6 +431,7 @@ impl Coded for Values:
             v.on_join[end] = read(i)?
         v.open = read(i)?
         v.ready = read(i)?
+        v.held = read(i)?
         .Some(v)
 
 ## The summary of `f`, whose own parameters nothing proves yet. With
@@ -345,7 +513,7 @@ pub fn values(f: &Func, env: &Env, counts: bool) -> Values:
             value = from.below(value)
     for l in np..n:
         v.fix(u32(l))
-    v
+    if counts: v else: v.pruned()
 
 ## Which parameters of each function hold only constants, by function, from
 ## each one's [`Values`]. A function with an open-world entry, in `open` or
@@ -361,7 +529,6 @@ pub fn solve(facts: &mut List[Values?], open: &List[u32]) -> List[List[bool]]:
     # Each parameter's call sites that have not proved it.
     let mut waiting: List[List[u32]] = []
     let mut callers: List[List[u32]] = []
-    let mut called: List[bool] = List::filled(n, false)
     callers.resize(n, [])
     for g in 0..n:
         match &facts[g]:
@@ -379,10 +546,12 @@ pub fn solve(facts: &mut List[Values?], open: &List[u32]) -> List[List[bool]]:
                 for rule in &v.rules:
                     match rule.goal:
                         .Argument(sym, at) =>
-                            called[sym] = true
                             if usize(at) < waiting[sym].len():
                                 waiting[sym][at] += 1
                         _ => pass
+                for (sym, at) in &v.held:
+                    if usize(at) < waiting[sym].len():
+                        waiting[sym][at] += 1
                 for (key, _) in &v.on_result:
                     if callers[key._0].last() != .Some(u32(c)):
                         callers[key._0].push(u32(c))
@@ -524,3 +693,22 @@ tests:
         let mut g = takes(1, [i32c(0), set(0), get(0), set(1), get(1), release(0)])
         assert(static_counts(&mut g, &env, &[true]))
         assert_equal(code(&g.body[5]), op.DROP)
+
+    # Every link reads all of it, for each function of the program.
+    it("a summary keeps what another function decides, and no other rule"):
+        env := Env { arity: List::filled(4, .Some((1, 1))) }
+        # Local 1 holds what function 1 gives, and local 2 a sum of it.
+        body := "get 0; call 1; set 1; get 1; call 2; Drop; get 1; get 0; I32Add; set 2; get 2; call 3; Drop"
+        let mut f = case(1, 2, body)
+        v := values(&f, &env, false)
+        assert_equal(v.held, [(3, 0)])
+        assert_equal(
+            [for rule in &v.rules => rule.goal],
+            [.Argument(1, 0), .Local(1), .Argument(2, 0)],
+        )
+        assert_equal(v.writes.len(), 2)
+        # A constant argument is proved here, once.
+        twice := case(1, 0, "i32 0; call 1; Drop; i32 8; call 1; Drop")
+        told := values(&twice, &env, false)
+        assert_equal([for rule in &told.rules => rule.goal], [.Argument(1, 0)])
+        assert_equal(told.ready, [0])

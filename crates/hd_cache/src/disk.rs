@@ -795,9 +795,10 @@ mod packed {
     /// | `scans` | its reader checks what the owned form it stands beside was made from, and the bodies it recorded |
     /// | `decls` | its key holds all that it was made from |
     /// | `effects` | its reader checks each query of the program that it holds, and what each callee does |
+    /// | `linked` | each of its parts holds a hash of all that it was made from, which its reader checks |
     ///
     /// `iface` has no reader or writer, and `clpack` is a loose file.
-    const RECORDED: [EntryKind; 12] = [
+    const RECORDED: [EntryKind; 13] = [
         EntryKind::Check,
         EntryKind::Uses,
         EntryKind::Lint,
@@ -810,6 +811,7 @@ mod packed {
         EntryKind::Scans,
         EntryKind::Decls,
         EntryKind::Effects,
+        EntryKind::Linked,
     ];
 
     fn recorded(kind: u16) -> bool {

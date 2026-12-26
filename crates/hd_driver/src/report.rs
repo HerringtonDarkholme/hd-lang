@@ -123,6 +123,10 @@ pub struct Counters {
     pub units_emitted: Vec<String>,
     /// How many units a dev link took from the store (#2423).
     pub units_reused: usize,
+    /// How many functions of the units a release link's passes ran on, rather
+    /// than taking what an earlier link of the program made of them
+    /// (`pkg.wasm_opt.kept`).
+    pub linked_functions: usize,
     /// How many bodies went to the stage for collection to read (#3384): in
     /// a dev rebuild, those of the instances an edit changed and those the
     /// compiler writes.

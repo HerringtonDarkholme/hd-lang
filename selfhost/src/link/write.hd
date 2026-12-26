@@ -37,6 +37,10 @@ pub struct Linked:
     pub functions: List[FunctionOrigins] = []
     ## What this module adds to its session.
     pub session: Session? = .None
+    ## What the store is to keep of the units that the optimizer's passes ran
+    ## on, by key, and how many functions these have.
+    pub entries: List[(Hash128, List[u8])] = []
+    pub worked: usize = 0
 
 ## What the sections need that the linker does not hold.
 pub struct Options:

@@ -43,7 +43,8 @@ impl Run<'_> {
         if let Some(chunks) = self.chunk_collects.get() {
             // Each chunk links its own copy of the code its cases share, from
             // the owned bodies the run holds once; the chunks link at once.
-            let built = hd_sched::par_map(chunks, |c| self.link_program(p, c));
+            let numbered: Vec<_> = chunks.iter().enumerate().collect();
+            let built = hd_sched::par_map(&numbered, |&(k, c)| self.link_program(p, c, k));
             let Some(wasm) = built.into_iter().collect::<Option<Vec<Vec<u8>>>>() else {
                 return;
             };
@@ -60,7 +61,7 @@ impl Run<'_> {
         let Some(c) = self.collect.get() else {
             return;
         };
-        let Some(wasm) = self.link_program(p, c) else {
+        let Some(wasm) = self.link_program(p, c, 0) else {
             return;
         };
         if stored {
@@ -109,8 +110,9 @@ impl Run<'_> {
         true
     }
 
-    /// The program `c` links to, or `None` once a stop is reported.
-    fn link_program(&self, p: &ProgramTables, c: &CollectOut) -> Option<Vec<u8>> {
+    /// The program `c` links to, chunk `chunk` of a test program that is split,
+    /// or `None` once a stop is reported.
+    fn link_program(&self, p: &ProgramTables, c: &CollectOut, chunk: usize) -> Option<Vec<u8>> {
         self.with_env(p, |env| {
             let c_tables = self.c_link_tables();
             // The contract of the engine is that of the values which the host
@@ -147,7 +149,7 @@ impl Run<'_> {
                 own::test_hooks::observe_prices(env, bodies);
             }
             work::emission();
-            let link = Link::new(self, (p, env), c, &c_tables, features);
+            let link = Link::new(self, (p, env), (c, chunk), &c_tables, features);
             let made = self.stage(Stage::Link, link.make())?;
             // A session's build always links: a REPL input over earlier
             // modules imports them.
@@ -174,7 +176,7 @@ impl Run<'_> {
 }
 
 /// The version of the link's job (`pkg.link.program`).
-const JOB: u32 = 1;
+const JOB: u32 = 2;
 
 /// The bits of its flags word.
 mod flags {
@@ -206,6 +208,8 @@ const REQUEST: u8 = 5;
 const KEEP: u8 = 6;
 const INNER: u8 = 7;
 const ASKED: u8 = 8;
+const MADE: u8 = 9;
+const KEEP_MADE: u8 = 10;
 
 /// Why the job makes no module (`pkg.link.units`' `Why`).
 const EMITTER: u8 = 0;
@@ -230,6 +234,8 @@ struct Link<'r, 'a> {
     p: &'r ProgramTables,
     env: &'r Env<'r>,
     c: &'r CollectOut,
+    /// Which part it is of a test program that is split.
+    chunk: usize,
     /// The table of each host trait whose provider is a C library's.
     c_tables: &'r HashMap<DefId, Table>,
     flags: u32,
@@ -244,7 +250,7 @@ impl<'r, 'a> Link<'r, 'a> {
     fn new(
         run: &'r Run<'a>,
         (p, env): (&'r ProgramTables, &'r Env<'r>),
-        c: &'r CollectOut,
+        (c, chunk): (&'r CollectOut, usize),
         c_tables: &'r HashMap<DefId, Table>,
         features: hd_wasm::WasmFeatures,
     ) -> Self {
@@ -291,6 +297,7 @@ impl<'r, 'a> Link<'r, 'a> {
             p,
             env,
             c,
+            chunk,
             c_tables,
             flags: (flags.into_iter())
                 .filter(|&(on, _)| on)
@@ -361,6 +368,7 @@ impl<'r, 'a> Link<'r, 'a> {
         w.u32(self.flags);
         w.u32(u32_of(workers));
         w.hash(self.fingerprint());
+        w.hash(self.program());
         let session = run.session.and_then(|s| s.linked.as_ref());
         w.blob(session.map_or(&[], hd_wasm::Session::form));
         w.len_of(&self.c.order);
@@ -385,6 +393,16 @@ impl<'r, 'a> Link<'r, 'a> {
         h.u32(self.flags & !flags::COMPARES);
         h.u8(u8::from(self.run.checked()));
         h.u8(u8::from(self.run.report()));
+        h.finish()
+    }
+
+    /// What a later build of the same program has too, whatever it changed: the
+    /// store keeps what a link made of each unit once for each program.
+    fn program(&self) -> Hash128 {
+        let mut h = hd_base::StableHasher::new("link-program-v1");
+        h.str(&self.run.package);
+        h.str(&format!("{:?}", self.run.goal));
+        h.u32(u32_of(self.chunk));
         h.finish()
     }
 
@@ -530,6 +548,38 @@ impl<'r, 'a> Link<'r, 'a> {
         w.bytes
     }
 
+    /// What the store has under each of `keys` of what an earlier link made of
+    /// a unit ([`MADE`]). The stage checks what it was made from.
+    fn made(&self, keys: &[u8]) -> Vec<u8> {
+        let entries = hd_sched::par_map(keys.as_chunks::<16>().0, |key| {
+            let key = Hash128(u128::from_le_bytes(*key));
+            self.run.lookup(EntryKind::Linked, key)
+        });
+        let mut w = Writer::default();
+        for entry in &entries {
+            let held = entry.as_ref().and_then(|sections| sections.first());
+            w.blob(held.map_or(&[], |held| held));
+        }
+        w.bytes
+    }
+
+    /// Stores the entries that `question` lists ([`KEEP_MADE`]); `None` when it
+    /// does not read.
+    fn keep_made(&self, question: &[u8]) -> Option<()> {
+        let mut r = Reader::new(question);
+        let mut entries = Vec::new();
+        while r.ok() && !r.at_end() {
+            entries.push((r.hash(), r.blob()));
+        }
+        if !r.ok() {
+            return None;
+        }
+        hd_sched::par_map(&entries, |(key, entry)| {
+            self.run.put(EntryKind::Linked, *key, &[entry]);
+        });
+        Some(())
+    }
+
     /// Stores the units that `question` lists ([`PUT`]), whose bytes are among
     /// `kept`; `None` when it does not read.
     fn store(&self, question: &[u8], kept: &[u8]) -> Option<()> {
@@ -581,6 +631,7 @@ impl<'r, 'a> Link<'r, 'a> {
         let (steps, reused) = (r.u64(), r.count());
         let emitted: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
         let shims = r.count();
+        let worked = r.u32() as usize;
         let functions = hd_wasm::read_origins(&mut r).ok_or_else(another_form)?;
         let form = r.blob().to_vec();
         if !r.ok() {
@@ -588,6 +639,8 @@ impl<'r, 'a> Link<'r, 'a> {
         }
         let at = r.pos();
         self.count(steps, reused, &emitted, shims);
+        hd_base::work::add(hd_base::work::Counter::LinkedFunctions, worked as u64);
+        lock(&self.run.counters).linked_functions += worked;
         Ok(Linked {
             wasm: answer.split_off(at),
             functions,
@@ -691,7 +744,7 @@ struct Serves<'l, 'r, 'a> {
     /// Of the emitter that runs in the job's own instance.
     inner: Option<(Talk<'l>, Recording)>,
     callee: Callee<'l>,
-    /// All the units' bytes: the answers to [`GET`] and [`EMIT`] and what
+    /// All the units' bytes: the answers to [`GET`], [`EMIT`] and [`MADE`] and what
     /// [`KEEP`] gave, in order. None where nothing is cut from them.
     kept: Option<Vec<u8>>,
     crew: Crew<'l>,
@@ -718,6 +771,17 @@ impl Serves<'_, '_, '_> {
                 let _span = hd_base::trace::span("phase", || "link: store units".to_owned());
                 let kept = self.kept.as_deref().unwrap_or_default();
                 let stored = self.link.store(words, kept);
+                stored.map(|()| Vec::new()).ok_or_else(another_form)
+            }
+            MADE => {
+                let _span = hd_base::trace::span("phase", || "link: earlier passes".to_owned());
+                let entries = self.link.made(words);
+                self.keep(&entries);
+                Ok(entries)
+            }
+            KEEP_MADE => {
+                let _span = hd_base::trace::span("phase", || "link: store passes".to_owned());
+                let stored = self.link.keep_made(words);
                 stored.map(|()| Vec::new()).ok_or_else(another_form)
             }
             EMIT => self.emit(words),
