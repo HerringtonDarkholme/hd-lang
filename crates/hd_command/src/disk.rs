@@ -747,7 +747,7 @@ fn dependencies(
                 // pins may be appended by an implicit fetch (`cli.dep.build-records`).
                 let mut updated = sum;
                 updated.entries.extend(pins);
-                crate::dep_cmd::write_files(&[(sum_dir.join("hd.sum"), updated.text()?)])?;
+                crate::publish(&sum_dir.join("hd.sum"), updated.text()?.as_bytes())?;
             }
             Err(diags) => problems.extend(diags.into_iter().map(|diag| (None, diag))),
         }

@@ -28,7 +28,9 @@ use crate::{HD_FAILURE, disk, fail};
 mod native;
 
 /// The commands that the program has. The others are still in Rust.
-pub(crate) const PORTED: [&str; 4] = ["help", "--help", "fmt", "release"];
+pub(crate) const PORTED: [&str; 10] = [
+    "help", "--help", "add", "clean", "fetch", "fmt", "new", "release", "remove", "update",
+];
 
 /// Runs the command line `args` as the program does.
 pub(crate) fn command(args: &[OsString]) -> ExitCode {
@@ -72,9 +74,15 @@ fn setup(contract: &Contract, args: Vec<String>) -> HostSetup {
     }
 }
 
+/// Whether the command is `hd clean --cache`, which leaves no file of its own
+/// in the cache that it empties (`cli.clean.cache.output`).
+fn empties_cache(args: &[String]) -> bool {
+    args.first().is_some_and(|a| a == "clean") && args.iter().any(|a| a == "--cache")
+}
+
 #[cfg(feature = "wasmtime")]
 fn run_on_engine(contract: &Contract, host: &HostSetup) -> Result<RunEnd, String> {
-    let image = crate::selfhost::program_image()?;
+    let image = crate::selfhost::program_image(empties_cache(&host.args))?;
     native::run(&image, contract, host, hd_run_wasmtime::HostIo::process())
 }
 
@@ -85,7 +93,7 @@ fn run_on_engine(contract: &Contract, host: &HostSetup) -> Result<RunEnd, String
         .iter()
         .find(|i| !i.handle)
         .ok_or("the program `hd` has no host trait")?;
-    let glue = crate::selfhost::program_glue()?;
+    let glue = crate::selfhost::program_glue(empties_cache(&host.args))?;
     crate::node::run_program(hd_stages::HD, host, root, &glue)
 }
 

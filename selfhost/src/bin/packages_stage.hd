@@ -187,6 +187,9 @@ impl Machine for Host:
     fn write!(&mut self, path: string, bytes: List[u8]) -> Result[void, string]:
         self.done(.Write(path), bytes)
 
+    fn download!(&mut self, url: string, path: string) -> Result[void, string]:
+        .Err("no job of the compiler's fetches $url")
+
     fn rename!(&mut self, from: string, to: string) -> Result[void, string]:
         self.done(.Rename(from, to))
 

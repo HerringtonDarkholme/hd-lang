@@ -298,21 +298,36 @@ fn image_by(
     }
 }
 
-/// The file of the program `hd`'s image, which its first use makes.
+/// The file of the program `hd`'s image, which its first use makes. With
+/// `apart` it is one of this process alone, for a command that empties the
+/// cache: the image would be there again after it, and Windows keeps a file
+/// that runs.
 ///
 /// cost: one hash of the module; the native compile once per module and
-/// cache.
+/// cache. `apart`, a copy of the cache's image, or the compile when there is
+/// none.
 #[cfg(feature = "wasmtime")]
-pub(crate) fn program_image() -> Result<PathBuf, String> {
+pub(crate) fn program_image(apart: bool) -> Result<PathBuf, String> {
     let engine = crate::engine::native_key(false)?;
     let make = crate::engine::program_image;
-    image_by(Program::Hd, hd_stages::HD, engine, make).file()
+    let image = image_by(Program::Hd, hd_stages::HD, engine, make);
+    let Some(own) = apart.then(uncached_images).flatten() else {
+        return image.file();
+    };
+    let path = own.join(image.path.file_name().unwrap_or_default());
+    if crate::engine::has_stage_image(&image.path, image.key) {
+        std::fs::copy(&image.path, &path).map_err(|e| format!("{}: {e}", path.display()))?;
+    } else {
+        crate::publish(&path, &make(hd_stages::HD, image.key)?)?;
+    }
+    Ok(path)
 }
 
 /// The JavaScript glue of the program `hd`'s host traits, which the images'
-/// folder keeps: a program writes it.
+/// folder keeps, but not for a command that empties the cache (`apart`): a
+/// program writes it.
 #[cfg(not(feature = "wasmtime"))]
-pub(crate) fn program_glue() -> Result<String, String> {
+pub(crate) fn program_glue(apart: bool) -> Result<String, String> {
     let mut key = hd_base::StableHasher::new("selfhost-glue-v1");
     key.hash(hd_base::hash128(hd_stages::HD));
     key.hash(hd_base::hash128(hd_stages::HOST_ABI));
@@ -325,6 +340,9 @@ pub(crate) fn program_glue() -> Result<String, String> {
     let artifacts = hd_driver::host_artifacts(hd_stages::HD)?;
     let artifacts = artifacts.ok_or("the program `hd` has no host trait")?;
     let glue = crate::host_text::javascript(&artifacts)?;
+    if apart {
+        return Ok(glue);
+    }
     keep(|dir| {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         crate::publish(&dir.join(&name), glue.as_bytes())

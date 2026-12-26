@@ -11,8 +11,6 @@ mod affected;
 mod cache_cmd;
 mod caps;
 mod check_cmd;
-mod clean_cmd;
-mod dep_cmd;
 mod disk;
 mod doc_cmd;
 mod doc_facts;
@@ -30,7 +28,6 @@ mod linter;
 #[cfg(any(unix, windows))]
 mod lsp_cmd;
 mod native_assets;
-mod new_cmd;
 mod node;
 #[cfg(test)]
 mod pipeline_tests;
@@ -60,7 +57,6 @@ mod process_job;
 mod repl;
 mod report;
 mod snapshot_update;
-mod template_links;
 mod test_cmd;
 mod wat;
 mod work;
@@ -222,13 +218,7 @@ fn dispatch_command() -> ExitCode {
         }
         ("test", rest) => test_cmd::command(rest),
         ("--repl", rest) => repl_script_command(rest),
-        ("new", rest) => new_cmd::command(rest),
-        ("clean", rest) => clean_cmd::command(rest),
         ("cache", rest) => cache_cmd::command(rest),
-        ("add", rest) => dep_cmd::add(rest),
-        ("update", rest) => dep_cmd::update(rest),
-        ("remove", rest) => dep_cmd::remove(rest),
-        ("fetch", rest) => dep_cmd::fetch(rest),
         ("install", rest) => install_cmd::install(rest),
         ("uninstall", rest) => install_cmd::uninstall(rest),
         ("--installed", rest) => install_cmd::run(rest),
@@ -317,7 +307,7 @@ fn compiles(command: &str, arguments: &[OsString]) -> bool {
         "run" | "build" | "check" | "lint" | "test" | "doc" | "lsp" | "--repl" => true,
         "install" => !arguments.iter().any(|a| a == "--list"),
         "uninstall" | "--installed" => false,
-        "--version" | "new" | "clean" | "add" | "update" | "remove" | "fetch" | "cache" => false,
+        "--version" | "cache" => false,
         _ => arguments
             .iter()
             .take_while(|a| *a != "--")
@@ -383,6 +373,8 @@ pub(crate) fn cache_root() -> PathBuf {
     let home = std::env::var_os("HOME").map_or_else(std::env::temp_dir, PathBuf::from);
     let base = if cfg!(target_os = "macos") {
         home.join("Library/Caches")
+    } else if cfg!(windows) {
+        std::env::var_os("LOCALAPPDATA").map_or(home, PathBuf::from)
     } else {
         std::env::var_os("XDG_CACHE_HOME").map_or_else(|| home.join(".cache"), PathBuf::from)
     };
