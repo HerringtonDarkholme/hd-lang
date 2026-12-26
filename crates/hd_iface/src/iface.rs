@@ -225,20 +225,6 @@ impl Generic {
             outer: false,
         }
     }
-    /// The sealed bound a blanket implementation's parameter ranges over
-    /// (`trait.target.sealed-blanket`): its first bound whose trait is a
-    /// [`crate::known::BlanketSet`], with that bound's trait arguments.
-    /// Its other bounds narrow nothing the overlap check reads.
-    #[must_use]
-    pub(crate) fn sealed_bound(
-        &self,
-        names: &Names<'_>,
-    ) -> Option<(DefId, TyList, crate::known::BlanketSet)> {
-        self.bounds.iter().find_map(|&b| {
-            let (d, args) = names.pool.trait_value(b)?;
-            Some((d, args, names.known.blanket_set(names.paths, d)?))
-        })
-    }
 }
 
 /// A const argument's canonical literal spelling

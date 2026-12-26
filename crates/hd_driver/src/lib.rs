@@ -7672,44 +7672,42 @@ impl Run<'_> {
             .or_default() += 1;
     }
 
-    /// The interfaces `Coherence` reads, every unit the run builds (a
-    /// REPL input's program is its closure, [`Run::builds`]), and their
-    /// part key; `None` while one is not built. The key is coarser than
-    /// the per-trait `coh_key`s, which only `Coherence` computes: it
-    /// decides whether `Coherence` runs, and that run checks again only
-    /// the traits whose `coh_key` changed (`crates/hd_cache/DESIGN.md`,
-    /// "Coherence runs per changed trait").
-    fn coherence_inputs(&self) -> Option<(Vec<Arc<UnitIface>>, Hash128)> {
+    /// The units `Coherence` compares, every one the run builds (a REPL
+    /// input's program is its closure, [`Run::builds`]).
+    fn coherence_units(&self) -> Vec<UnitId> {
         // A failed REPL input adds no implementation to the session
         // (`cli.repl.panic.declarations`): a later one may repeat it.
         let repl = self.repl_inputs();
-        let failed = |f: &UnitId| {
+        let failed = |f: UnitId| {
             repl.sorted.iter().any(|&(n, m)| {
-                self.table.modules[m].unit == *f && !repl.visible.iter().any(|(v, _)| *v == n)
+                self.table.modules[m].unit == f && !repl.visible.iter().any(|(v, _)| *v == n)
             })
         };
-        let built: Vec<UnitId> = (0..self.table.units.len())
+        (0..self.table.units.len())
             .map(|f| UnitId::from_raw(u32_of(f)))
-            .filter(|f| self.builds(*f) && !failed(f))
-            .collect();
+            .filter(|f| self.builds(*f) && !failed(*f))
+            .collect()
+    }
+
+    /// The interfaces of [`Self::coherence_units`] and the key of
+    /// `Coherence`'s part of the `graph` entry; `None` while one is not built.
+    fn coherence_inputs(&self) -> Option<(Vec<Arc<UnitIface>>, Hash128)> {
         let mut all = Vec::new();
-        for &f in &built {
-            all.push(self.iface_of(f)?);
-        }
         let mut k = hd_base::StableHasher::new("coh");
         k.hash(self.toolchain);
-        for (f, i) in built.iter().zip(&all) {
+        for f in self.coherence_units() {
+            let i = self.iface_of(f)?;
             k.str(&self.table.units[f.idx()].path);
             k.hash(i.deep_hash);
             k.hash(i.heads_hash);
+            all.push(i);
         }
         Some((all, k.finish()))
     }
 
-    /// `Coherence`: the overlap check (§4.12.3) over the impl heads of
-    /// every interface of the program graph, std's included, per trait:
-    /// a trait whose `coh_key` the package's coherence rows hold reads its
-    /// findings there. The findings are a part of the package's `graph`
+    /// `Coherence`: the overlaps that no unit's own check finds
+    /// (`module.interface.coherence`, `apart` of
+    /// `selfhost/src/check/coherence.hd`), a part of the package's `graph`
     /// entry.
     #[inline(never)]
     fn coherence(&self) {
@@ -7720,250 +7718,114 @@ impl Run<'_> {
     /// [`Self::coherence`]'s findings as the part's bytes; `None` when it
     /// is blocked or its findings cannot be cached.
     fn coherence_part(&self) -> Option<Vec<u8>> {
-        let Some((all, _)) = self.coherence_inputs() else {
+        let inputs = self.coherence_inputs().zip(self.apart_units());
+        let Some(((all, _), units)) = inputs else {
             self.blocked(Stage::Coherence);
             return None;
         };
         self.computed(Stage::Coherence);
+        let found = self.stage(Stage::Coherence, self.apart(&units))?;
+        let by_unit: HashMap<&str, &UnitIface> =
+            all.iter().map(|i| (i.unit.as_str(), i.as_ref())).collect();
         let names = self.names();
-        let u = hd_iface::Universe::new(names, all.iter().flat_map(|i| i.items.impls()));
-        // A REPL session is one module whose content runs `src/lib.hd`
-        // first, then the inputs by number (`cli.repl.redefine.impl`), so
-        // input 10 sorts after input 9.
-        let inputs: HashMap<&str, u32> = self
-            .repl_inputs()
-            .sorted
-            .iter()
-            .map(|&(n, k)| (self.table.modules[k].path.as_str(), n))
+        // Cost: one scan of the implementations of a unit per finding, each
+        // an error.
+        let def = |(unit, path): &(String, String)| {
+            let mut impls = by_unit.get(unit.as_str())?.items.impls();
+            impls.find(|i| names.path(i.def) == *path).map(|i| i.def)
+        };
+        let found: Option<Vec<_>> = (found.into_iter())
+            .map(|o| Some((def(&o.item)?, def(&o.beside)?, o.message)))
             .collect();
-        // The interfaces that carry each impl, in unit order, so a key
-        // reads those instead of every interface of the program.
-        let mut holders: HashMap<DefId, Vec<&UnitIface>> = HashMap::default();
-        for i in &all {
-            for it in &i.items {
-                if matches!(it.data, ItemData::Impl { .. }) {
-                    holders.entry(it.def).or_default().push(i);
-                }
-            }
-        }
-        let carrying = |d: DefId| -> Vec<&UnitIface> {
-            holders
-                .get(&d)
-                .cloned()
-                .unwrap_or_else(|| all.iter().map(AsRef::as_ref).collect())
+        let Some(found) = found else {
+            let what = "the overlap check named an implementation that no interface holds";
+            let bug = NotImplemented::bug(Stage::Coherence, what);
+            self.stage::<()>(Stage::Coherence, Err(bug));
+            return None;
         };
-        // Content order (§4.12.3): the later impl is the one reported. What
-        // `@error` generates ranks first, so a hand-written impl beside it
-        // is the one reported (spec 14 `annot.error.hand-written`); a
-        // `@derive` ranks after written impls, a derivation block after both.
-        let order = |d: DefId| {
-            let carriers = carrying(d);
-            let rank = carriers
-                .iter()
-                .find_map(|i| i.item(d))
-                .map_or(1, |it| match &it.data {
-                    ItemData::Impl {
-                        kind: hd_iface::ImplKind::Error,
-                        ..
-                    } => 0,
-                    ItemData::Impl {
-                        kind: hd_iface::ImplKind::Derived,
-                        ..
-                    } => 2,
-                    ItemData::Impl {
-                        kind: hd_iface::ImplKind::Derivation,
-                        ..
-                    } => 3,
-                    _ => 1,
-                });
-            let at = carriers
-                .iter()
-                .find_map(|i| i.spans.get(&(d, 0)))
-                .map_or((0, 0, 0), |(_, a)| (a.decl, a.member, a.tok));
-            let mut module = self.item_module_text(d).into_owned();
-            if let Some(n) = inputs.get(module.as_str())
-                && let Some(stem) = module.strip_suffix(&n.to_string())
-            {
-                module = format!("{stem}{n:010}");
-            }
-            // std first: its impls are the earlier ones.
-            let package = u8::from(!module.starts_with("std."));
-            format!(
-                "{package}{rank}\0{module}\0{:010}{:010}{:010}\0{}",
-                at.0,
-                at.1,
-                at.2,
-                names.path(d)
-            )
-        };
-        // Per trait, `coh_key` over the head hashes of its impls; a trait
-        // whose key the package's coherence rows hold reads its findings
-        // there (`crates/hd_cache/DESIGN.md`, "Coherence runs per changed
-        // trait"). The head hashes come per unit, read from the rows
-        // while the unit's impl records and their ranks are unchanged.
-        let (old, _owed) = self.coherence_rows();
-        let old_units: HashMap<Hash128, &CohUnit> =
-            old.units.iter().rev().map(|r| (r.key, r)).collect();
-        let old_traits: HashMap<Hash128, &CohRow> =
-            old.traits.iter().rev().map(|r| (r.key, r)).collect();
-        let trait_of: HashMap<Hash128, DefId> =
-            u.impls.keys().map(|t| (names.path_hash(*t), *t)).collect();
-        let mut parts: HashMap<DefId, Vec<Hash128>> = HashMap::default();
-        let (mut units, mut hashed) = (Vec::new(), 0_usize);
-        let mut cacheable = true;
-        for iface in &all {
-            let impls: Vec<&Item> = iface
-                .items
-                .impls()
-                .filter(|it| {
-                    matches!(it.data, ItemData::Impl { trait_, kind, .. }
-                        if trait_ != DefId::NONE && kind.is_impl())
-                })
-                .collect();
-            if impls.is_empty() {
-                continue;
-            }
-            let key = coherence_unit_key(iface, &impls, &holders, &inputs, &order);
-            let row = if let Some(r) = old_units.get(&key) {
-                (*r).clone()
-            } else {
-                hashed += 1;
-                let Some(row) = coherence_unit(&u, iface, &impls, key, &order) else {
-                    cacheable = false;
-                    break;
-                };
-                row
-            };
-            for (t, h) in &row.parts {
-                if let Some(t) = trait_of.get(t) {
-                    parts.entry(*t).or_default().push(*h);
-                }
-            }
-            units.push(row);
-        }
-        let part_of = |t: DefId| Some(parts.get(&t).cloned().unwrap_or_default());
-        let (mut found, mut rows, mut ran) = (Vec::new(), Vec::new(), Vec::new());
-        let mut tried = 0;
-        for tr in u.traits() {
-            let key = if cacheable {
-                u.coh_key(tr, &part_of)
-            } else {
-                None
-            };
-            // The key holds each impl's stable path, so a stored path names
-            // the same impl of `tr`.
-            let reused = key.and_then(|k| old_traits.get(&k)).and_then(|row| {
-                if row.found.is_empty() {
-                    return Some(Vec::new());
-                }
-                let by_path: HashMap<_, _> = u.impls[&tr]
-                    .iter()
-                    .map(|i| (names.path(i.def), i.def))
-                    .collect();
-                row.found
-                    .iter()
-                    .map(|(path, other, msg)| {
-                        Some((*by_path.get(path)?, *by_path.get(other)?, msg.clone()))
-                    })
-                    .collect::<Option<Vec<_>>>()
-            });
-            let part: Vec<(DefId, DefId, String)> = if let Some(part) = reused {
-                part
-            } else {
-                let (overlaps, n) = u.trait_overlaps(tr, &order);
-                tried += n;
-                ran.push(names.path(tr));
-                overlaps
-                    .into_iter()
-                    .map(|(a, b, witness)| {
-                        let trait_name = names.display_name(tr);
-                        let msg = format!(
-                            "conflicting `{trait_name}` implementations for {witness}; remove one implementation"
-                        );
-                        (b, a, msg)
-                    })
-                    .collect()
-            };
-            if let Some(key) = key {
-                rows.push(CohRow {
-                    key,
-                    trait_: names.path(tr),
-                    found: part
-                        .iter()
-                        .map(|(b, a, msg)| (names.path(*b), names.path(*a), msg.clone()))
-                        .collect(),
-                });
-            }
-            found.extend(part);
-        }
-        if cacheable && (hashed > 0 || !ran.is_empty()) {
-            let rows = CohRows {
-                traits: keep_previous(rows, &old.traits, |r| (&r.trait_, r.key)),
-                units: keep_previous(units, &old.units, |r| (&r.unit, r.key)),
-            };
-            self.put(
-                EntryKind::Graph,
-                self.coherence_rows_key(),
-                &[&encode_coh_rows(&rows)],
-            );
-        }
-        {
-            let mut c = lock(&self.counters);
-            c.overlap_pairs += tried;
-        }
-        self.report_lock().ok(Stage::Coherence);
-        let bytes = if found.is_empty() {
+        self.say_overlaps(&found);
+        if found.is_empty() {
             Some(Vec::new())
         } else {
             encode_overlaps(&found, &all)
-        };
-        self.say_overlaps(&found);
-        bytes
+        }
     }
 
-    /// Reports the overlaps `found` in modules that no check stage judges, for
-    /// it finds those of its modules: the implementation at fault, the one it
+    /// The units whose implementations no check of a unit compares with
+    /// every other, each with whether the check stage judges its modules
+    /// ([`Self::apart`]); `None` while one has no interface. Those are the
+    /// units with a row that neither its trait nor its target leads to
+    /// (`UnitImpls::arg_impls`, `unowned`) of a trait that another unit has
+    /// one of too, and the units of a dependency that this run does not
+    /// check. std's own units are judged when std is checked. In order: std,
+    /// the packages' units by path, and a session's inputs by number, since a
+    /// later implementation is the one at fault.
+    fn apart_units(&self) -> Option<Vec<(UnitId, bool)>> {
+        let std = self.table.packages.len() - 1;
+        let prepared = self.prepared.get();
+        let module = |u: UnitId| self.table.units[u.idx()].modules.first();
+        let of_std = |u: UnitId| {
+            let package = module(u).map(|m| usize::from(self.table.modules[m.idx()].package));
+            std > 0 && package == Some(std)
+        };
+        let kept = self.kept.get();
+        let judged = |u: UnitId| {
+            let modules = &self.table.units[u.idx()].modules;
+            of_std(u)
+                || kept.is_some_and(|k| k[u.idx()])
+                || prepared.is_some_and(|p| modules.iter().any(|m| p[m.idx()]))
+        };
+        let mut wanted: HashSet<UnitId> = HashSet::default();
+        // By trait: the units with such a row, each once.
+        let mut loose: HashMap<DefId, Vec<UnitId>> = HashMap::default();
+        for u in self.coherence_units() {
+            let impls = self.unit_impls(u)?;
+            if !judged(u) && !impls.table.def.is_empty() {
+                wanted.insert(u);
+            }
+            for &row in impls.arg_impls.iter().chain(&impls.unowned) {
+                let units = loose.entry(impls.table.trait_[row as usize]).or_default();
+                if units.last() != Some(&u) {
+                    units.push(u);
+                }
+            }
+        }
+        for units in loose.into_values() {
+            if units.len() > 1 && !units.iter().all(|u| of_std(*u)) {
+                wanted.extend(units);
+            }
+        }
+        let inputs: HashMap<UnitId, u32> = (self.repl_inputs().sorted.iter())
+            .map(|&(n, m)| (self.table.modules[m].unit, n))
+            .collect();
+        let mut units: Vec<_> = wanted.into_iter().map(|u| (u, judged(u))).collect();
+        units.sort_stable_by_key(|&(u, _)| {
+            let path = self.table.units[u.idx()].path.clone();
+            (!of_std(u), inputs.get(&u).copied(), path)
+        });
+        Some(units)
+    }
+
+    /// What the front stage finds in `units`.
+    fn apart(&self, units: &[(UnitId, bool)]) -> Result<Vec<selfhost::Overlap>, NotImplemented> {
+        let Some(&(first, _)) = units.first() else {
+            return Ok(Vec::new());
+        };
+        let mut instance = self.files.stages.hold(None, None)?;
+        let reads = (first.idx(), Reads::Every);
+        self.answering(reads, &mut instance, &mut |_, _| {}, |instance, serve| {
+            let path = |u: UnitId| self.table.units[u.idx()].path.as_str();
+            instance.apart(units.iter().map(|&(u, judged)| (path(u), judged)), serve)
+        })
+    }
+
+    /// Reports the overlaps `found`: the implementation at fault, the one it
     /// conflicts with, and the message.
     fn say_overlaps(&self, found: &[(DefId, DefId, String)]) {
-        let found: Vec<_> = (found.iter())
-            .filter(|(item, ..)| !self.checks_item(*item))
-            .collect();
         let mut d = lock(&self.diags);
         for (item, other, msg) in found {
             d.error(Code::OverlappingImpl, self.item_span(*item, 0), msg);
             d.add_label(self.item_span(*other, 0), "conflicting implementation");
-        }
-    }
-
-    /// Whether the module of `item` has a [`TaskKind::ModulePrep`], so that the
-    /// check stage judges its declarations.
-    fn checks_item(&self, item: DefId) -> bool {
-        self.item_module(item)
-            .is_some_and(|m| self.prepared.get().is_some_and(|p| p[m.idx()]))
-    }
-
-    /// The key of the package's coherence rows: one `graph` entry per
-    /// package, rewritten when `Coherence` hashes a unit or checks a
-    /// trait.
-    fn coherence_rows_key(&self) -> Hash128 {
-        let mut k = hd_base::StableHasher::new("coh-rows");
-        k.hash(self.toolchain);
-        k.hash(self.package_key);
-        k.finish()
-    }
-
-    /// The package's coherence rows, newest first; empty when there are
-    /// none, with the miss's guard: `Coherence` rewrites the rows only
-    /// when it hashed a unit or checked a trait.
-    fn coherence_rows(&self) -> (CohRows, Option<Owed<'_>>) {
-        match self.lookup_owed(EntryKind::Graph, self.coherence_rows_key()) {
-            Ok(s) => (
-                s.first()
-                    .and_then(|b| decode_coh_rows(b))
-                    .unwrap_or_default(),
-                None,
-            ),
-            Err(owed) => (CohRows::default(), Some(owed)),
         }
     }
 
@@ -12971,181 +12833,6 @@ fn strongly_connected(edges: &[Vec<usize>], starts: &[usize]) -> (Vec<Vec<usize>
         })
         .collect();
     (groups, comp)
-}
-
-/// The package's coherence rows (`crates/hd_cache/DESIGN.md`, "Coherence
-/// runs per changed trait"): per trait, its findings under its `coh_key`;
-/// per unit, the head hashes of its impls under
-/// [`coherence_unit_key`]. Each name keeps its newest row and one older
-/// one.
-#[derive(Default)]
-struct CohRows {
-    traits: Vec<CohRow>,
-    units: Vec<CohUnit>,
-}
-
-/// One trait's row: its `coh_key`, its stable path, and its findings,
-/// each as the reported impl's stable path and the message.
-#[derive(Clone)]
-struct CohRow {
-    key: Hash128,
-    trait_: String,
-    found: Vec<(String, String, String)>,
-}
-
-/// One unit's row: its key, its path, and per trait it implements (by
-/// stable path hash) the hash of the head hashes of its impls of it.
-#[derive(Clone)]
-struct CohUnit {
-    key: Hash128,
-    unit: String,
-    parts: Vec<(Hash128, Hash128)>,
-}
-
-/// The key of a unit's [`CohUnit`] row: everything its head hashes
-/// read. The unit's `heads_hash` covers its impl records (§4.10),
-/// stable paths included. An impl's rank, which `order` builds, reads two
-/// things outside the blob: the impl's anchor and, in a REPL session, its
-/// input's number. An impl another interface also carries takes its rank
-/// from the first carrier, so its rank itself goes into the key.
-fn coherence_unit_key(
-    iface: &UnitIface,
-    impls: &[&Item],
-    holders: &HashMap<DefId, Vec<&UnitIface>>,
-    inputs: &HashMap<&str, u32>,
-    order: &dyn Fn(DefId) -> String,
-) -> Hash128 {
-    let mut k = hd_base::StableHasher::new("coh-unit");
-    k.str(&iface.unit);
-    k.hash(iface.heads_hash);
-    for it in impls {
-        if holders.get(&it.def).is_some_and(|h| h.len() == 1) {
-            let at = iface
-                .spans
-                .get(&(it.def, 0))
-                .map_or([u32::MAX; 3], |(_, a)| [a.decl, a.member, a.tok]);
-            for v in at {
-                k.u32(v);
-            }
-            if !inputs.is_empty() {
-                k.str(&order(it.def));
-            }
-        } else {
-            k.str(&order(it.def));
-        }
-    }
-    k.finish()
-}
-
-/// A unit's [`CohUnit`] row under `key`: per trait, the head hash of
-/// the unit's impls of it, from their records and their ranks `order`.
-/// `None` when an impl does not encode.
-fn coherence_unit(
-    u: &hd_iface::Universe<'_>,
-    iface: &UnitIface,
-    impls: &[&Item],
-    key: Hash128,
-    order: &dyn Fn(DefId) -> String,
-) -> Option<CohUnit> {
-    let mut by_trait: BTreeMap<Hash128, Vec<&Item>> = BTreeMap::new();
-    for it in impls {
-        if let ItemData::Impl { trait_, .. } = it.data {
-            by_trait
-                .entry(u.names.path_hash(trait_))
-                .or_default()
-                .push(it);
-        }
-    }
-    let parts = by_trait
-        .into_iter()
-        .map(|(t, group)| {
-            let ranks: Vec<String> = group.iter().map(|i| order(i.def)).collect();
-            let mut k = hd_base::StableHasher::new("coh-unit-trait");
-            k.str(&iface.unit);
-            k.hash(u.head_hash(&group, &ranks).ok()?);
-            Some((t, k.finish()))
-        })
-        .collect::<Option<Vec<_>>>()?;
-    Some(CohUnit {
-        key,
-        unit: iface.unit.clone(),
-        parts,
-    })
-}
-
-/// `now`, then each name's newest row of `old` with another key, so
-/// undoing an edit finds the rows of the state before it. A name `now`
-/// lacks keeps no row.
-fn keep_previous<T: Clone>(
-    mut now: Vec<T>,
-    old: &[T],
-    name: impl Fn(&T) -> (&String, Hash128),
-) -> Vec<T> {
-    let current: HashMap<String, Hash128> = now
-        .iter()
-        .map(|r| {
-            let (n, k) = name(r);
-            (n.clone(), k)
-        })
-        .collect();
-    let mut kept: HashSet<&str> = HashSet::default();
-    let older: Vec<T> = old
-        .iter()
-        .filter(|r| {
-            let (n, k) = name(r);
-            current.get(n).is_some_and(|c| *c != k) && kept.insert(n.as_str())
-        })
-        .cloned()
-        .collect();
-    now.extend(older);
-    now
-}
-
-fn encode_coh_rows(rows: &CohRows) -> Vec<u8> {
-    let mut w = Writer::default();
-    w.len_of(&rows.traits);
-    for r in &rows.traits {
-        w.hash(r.key);
-        w.str(&r.trait_);
-        w.len_of(&r.found);
-        for (path, other, msg) in &r.found {
-            w.str(path);
-            w.str(other);
-            w.str(msg);
-        }
-    }
-    w.len_of(&rows.units);
-    for r in &rows.units {
-        w.hash(r.key);
-        w.str(&r.unit);
-        w.len_of(&r.parts);
-        for (t, h) in &r.parts {
-            w.hash(*t);
-            w.hash(*h);
-        }
-    }
-    w.bytes
-}
-
-fn decode_coh_rows(b: &[u8]) -> Option<CohRows> {
-    let mut r = Reader::new(b);
-    let traits = (0..r.count())
-        .map(|_| CohRow {
-            key: r.hash(),
-            trait_: r.str().to_owned(),
-            found: (0..r.count())
-                .map(|_| (r.str().to_owned(), r.str().to_owned(), r.str().to_owned()))
-                .collect(),
-        })
-        .collect();
-    let units = (0..r.count())
-        .map(|_| CohUnit {
-            key: r.hash(),
-            unit: r.str().to_owned(),
-            parts: (0..r.count()).map(|_| (r.hash(), r.hash())).collect(),
-        })
-        .collect();
-    (r.ok() && r.at_end()).then_some(CohRows { traits, units })
 }
 
 /// The overlaps of a coherence run, each reported impl as its unit's

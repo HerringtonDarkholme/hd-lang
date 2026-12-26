@@ -4,6 +4,7 @@ pub use self.{
     caller,
     carried,
     chain,
+    coherence,
     decide,
     guards,
     declared,

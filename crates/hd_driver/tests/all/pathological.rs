@@ -459,18 +459,6 @@ fn wide_match_dispatch_emitted_operators() -> Result<(), wasmparser::BinaryReade
     check_operators(enum_dispatch, 500, 2000, 1999)
 }
 
-#[test]
-fn trait_impl_width_coherence_pairs() {
-    let (small, large) = (
-        crate::coherence_scale::pairs(500),
-        crate::coherence_scale::pairs(2000),
-    );
-    assert!(
-        large <= small + 1500,
-        "coherence pairs for 500 and 2000: {small} and {large}"
-    );
-}
-
 /// Syntax: count each emitted interpolation part. Both sizes also type-check.
 #[test]
 fn interpolation_width_checks() {

@@ -17,7 +17,6 @@ mod c_tables;
 mod checker;
 mod claim_order;
 mod closure_exit_rows;
-mod coherence_scale;
 mod competing_drivers;
 mod context_values;
 mod dbg_release;

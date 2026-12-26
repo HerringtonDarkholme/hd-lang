@@ -605,7 +605,7 @@ A unit's interface is everything a dependent's check can read: public
 items and their signatures, impl heads, templates, hidden template
 items, hashes. Resolution reads exports by name; the checker reads
 signatures, fields and variants by item; the solver reads impl heads
-through impl tables (§3.17); coherence reads all heads; `hd doc` reads
+through impl tables (§3.17); `hd doc` reads
 items in order.
 
 **In memory.** `UnitIface` holds `Items`, indexes by definition and
@@ -638,7 +638,7 @@ Reading an entry decodes its tables and item index; `Items::get` decodes
 each record once, on first use (`Items::decoded`).
 
 - **Index scans.** The passes read the index rather than every item: each item's tag marks an impl (and its kind) or a
-  trait, so coherence's `Universe`, the solver's impl tables, the
+  trait, so the solver's impl tables, the
   conflict checks, template lookup and the method index decode only
   those records.
 - **Mentions.** An interface entry stores the units its interface
@@ -655,7 +655,7 @@ manifest. Interfaces enter the ordinary cache on first use.
 ### 3.17 Impl Tables
 
 The solver asks for the impls of one trait, fast-rejected by the head's
-outer constructor. Coherence asks for all heads of one trait. Method
+outer constructor. Method
 lookup asks for the inherent impls of one type.
 
 `hd_types::solver::ImplTable`, built by `hd_iface::impl_table`, has row columns `trait_`, `def`,

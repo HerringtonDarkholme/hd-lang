@@ -29,7 +29,7 @@ says.
 | `uses` | a module's uses index, under its `check_key`: what each name it spells refers to, which references read | `ModulePrep` when the run records uses | references (`hd_lsp`) |
 | `loans` | the loan facts of one program's instances, as its last link derived them, each with the answers it read, checked on load | `Link` (`hd_wasm::emit::loan_facts::store`) | `Link` |
 | `parse` | empty: its presence says a file's bytes parse with no diagnostic | `ModulePrep` | `ModulePrep`, before trusting a `check` hit |
-| `graph` | one entry per package run for the overlap findings and every unit's init order, keyed by their part keys; one entry per package for the coherence rows (§5.3); empty, per source set and unit-row content (`rows_claim_key`): its presence says a run published those unit rows | the last of `Coherence` and the `InitOrder`s to finish; `Coherence` for the rows; a set's last `UnitIface` or `HeaderCheck` | output, `PackageResult`, D2; `Coherence`; `UnitGraph` |
+| `graph` | one entry per package run for the overlap findings and every unit's init order, keyed by their part keys; empty, per source set and unit-row content (`rows_claim_key`): its presence says a run published those unit rows | the last of `Coherence` and the `InitOrder`s to finish; a set's last `UnitIface` or `HeaderCheck` | output, `PackageResult`, D2; `UnitGraph` |
 | `depfiles` | per source set, its last-run record (stamp and skim per file) and, per check run kind, its module rows and unit rows: the unit's interface (§4.11), its anchored diagnostics, private and loop names, module uses, its transitive hash and value units (§5.3) and read list, then its header findings and use diagnostics (`hdr_key`); per run key, the stored package result and a caller's stored report (§5.5); per job of the package stage that only read, its answer and the hash of each read (`hd_deps::stage`) | a run that changed the set's files; a check run that changed a row or missed its result | every later run (§5.5) |
 | `link` | the program's Wasm, keyed by `prog_key`; the REPL prelude with its session exports | `Link` | D2, the REPL |
 | `owned` | one body after the ownership passes, in the wire form's owned section, and its hash. A std body is keyed by the toolchain (std's hash), pipeline, build profile, the checked and verify settings and the checked body's TIR hash. A std generic instance whose arguments name only std declarations (every nested type, closure capture, trait binding and row) is keyed as a std body plus its canonical arguments, so programs share it, as rustc shares upstream monomorphizations. A dev build's package body and any other generic instance add the root package's key and settings; an instance adds its instance key. Their entry lists the bodies the passes read, each by path and TIR hash, and the non-std declarations the body, those bodies and the owned form name, with the instance's type arguments, each by its deep hash (`hd_driver/src/unit_decls.rs`), checked on load, so an added function no body names keeps every entry. A release component's and inlined body's entry records the same declarations as `Decl` reads | `Collect`, after the passes on a miss | `Collect`, before running them |
@@ -55,9 +55,8 @@ sections it needs.
   one entry. A hit runs neither task. On a miss it adds both tasks, and
   the last part to finish writes the entry, unless a part is blocked or
   reports an initialization cycle. So a change to one part reruns every
-  part: an interface change reruns each unit's init order too, and
-  `Coherence` then checks again only the traits whose `coh_key` changed
-  (§5.3). `Coherence` runs after `PackageResult`, so the key can hold
+  part: an interface change reruns `Coherence` (§5.3) and each unit's
+  init order. `Coherence` runs after `PackageResult`, so the key can hold
   both kinds of part.
 - **Init order stays a part.** Computing a unit's part key and reading
   its run costs less than running `InitOrder` again.
@@ -89,7 +88,6 @@ parse_key(f)  = H("parse", toolchain_key, source_hash(f))
 hdr_key(F)    = H("hdr", toolchain_key, package key, unit path,
                   H(own deep_hash, own heads_hash, reads_key(F), closure(F)'s names hashes),
                   check_reads(F), tuple-template text hashes)
-coh_key(T)    = H("coh", toolchain_key, stable path of T, sorted head hashes of T's impls)
 init_key(F)   = H("init", toolchain_key, unit path, [(module path, init summary hash)])
 depfiles_key  = H("depfiles", toolchain_key, identity of a source set whose files cannot change)
 prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, content hash)])
@@ -203,38 +201,14 @@ prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, con
 - **What the closure list costs.** Any public API edit in a unit misses
   the key of every module whose closure holds it, even modules that never
   name the edited item.
-- **Coherence runs per changed trait.** `coh_key(T)` names one part of
-  the `graph` entry, and `Coherence` runs as one task over the sorted list
-  of traits whose `coh_key` changed. A head hash is `H(canonical head,
-  rank)`: the impl's parameters, target and trait arguments, and its
-  content rank `(package, module path, item index)`
-  ([crates/hd_check/DESIGN.md (trait solver) §5.3](../hd_check/DESIGN.md#53-why-no-global-index)).
-  The report names the later impl of a pair by rank, so swapping two
-  overlapping impls must miss; the item index, not a byte offset, keeps
-  the key across a body edit above an impl. In practice:
-  - **When it runs.** The `graph` entry's key holds the coarse key over
-    every built interface, not the `coh_key`s: computing every `coh_key`
-    would cost a warm run more than the one entry it opens. On a miss,
-    `Coherence` computes each trait's `coh_key` and checks only the
-    traits the package's coherence rows lack.
-  - **The coherence rows** are one `graph` entry per package, keyed by
-    `H("coh-rows", toolchain_key, package key)` and rewritten when
-    `Coherence` hashes a unit or checks a trait. Per trait they hold
-    the findings under its `coh_key`, each naming the reported impl by
-    stable path. Each trait and unit keeps its newest row and one
-    older one, so undoing an edit checks nothing.
-  - **Head hashes per unit.** A head hash is
-    `hd_iface::Universe::head_hash`: the interface encoding of the
-    impl records and the rank the check sorts them by, whose anchor
-    stands in for the item index. The rows keep each unit's head
-    hashes, one per trait it implements, under a key over its
-    `heads_hash`, its impls' anchors and its REPL input numbers. So
-    only an edited unit's impls are encoded again; a cold run encodes
-    every impl.
-  - **Numeric families.** A trait's key also holds the head hashes of
-    each family bound its heads expand over
-    (`Universe::family_traits`), since the expansion reads that trait's
-    impls.
+- **Coherence.** A unit's own checks report its overlaps with every
+  implementation that its heads can name
+  ([crates/hd_iface/DESIGN.md §4.12.3](../hd_iface/DESIGN.md#4123-coherence)),
+  so they are in its `check` entries. `Coherence` compares what is left,
+  the implementations in units that do not name each other. Few programs
+  have one, so its part has one key, over every built interface, and keeps
+  no row per trait: the units of such implementations are read again when
+  any interface changes.
 - **The solver memo is never persisted** and is never part of a key. It
   lives for one run (crates/hd_check/DESIGN.md (trait solver) §7.1). A
   goal that reads the candidate directory holds its context's
@@ -353,7 +327,7 @@ the cap, and removed by `hd clean --cache`.
   sends the pending batch to `CacheStore::put_many`. `DiskStore` writes one
   data pack; the default batch implementation preserves individual put order
   for memory/browser stores. Explicit publishes can create more than one
-  pack in a command, except beside other runs (next item). A same-key update, including Graph coherence rows,
+  pack in a command, except beside other runs (next item). A same-key update
   replaces that key's index location; keys are not assumed insert-only.
 - **One pack per crowded run.** Beside other runs a store publishes each
   claimed entry as it is put, so packs per batch would leave a pack per
@@ -662,10 +636,8 @@ the cap, and removed by `hd clean --cache`.
     lets its worker run another task, such as another module's
     `module_prep`, while this one is suspended under it.
   - `graph_hit` (`graph`, the package's entry): after every interface and
-    check. The Coherence part it starts reads the package's coherence rows
-    (`graph`), from which the entry is built: a dependency edge. Reading
-    those rows takes no other entry, and the InitOrder parts read summaries
-    in memory.
+    check. The Coherence part it starts reads interfaces, and the InitOrder
+    parts read summaries, all in memory.
 
   Each of these misses returns a guard (`Run::lookup_owed`) that
   abandons the claim when it drops, so a computation that stops before
@@ -678,9 +650,8 @@ the cap, and removed by `hd clean --cache`.
   `DeferredStore::abandon` keeps the claim of an entry that is put and
   waits for publication.
 
-  So a holder waits for no claim, except a package graph holder for its
-  coherence rows, whose holder waits for nothing, and a set's unit-row
-  holder, as above. Every wait follows a
+  So a holder waits for no claim, except a set's unit-row holder, as
+  above. Every wait follows a
   dependency edge, and no wait forms a cycle; no order of process IDs is
   needed. A cycle through something outside the cache, such as a parent
   that waits for the child process it started, is what the wait deadline
