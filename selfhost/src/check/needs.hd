@@ -960,7 +960,6 @@ fn still_lacking(
 ## body the checker did not take.
 pub fn settle(m: *Module, out: &mut List[Checked]) -> void:
     withdraw(out)
-    src := m.src
     let mut u = m.u
     keys := &mut *m.keys
     let mut group: List[u32] = []

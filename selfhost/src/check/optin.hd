@@ -26,7 +26,7 @@ pub fn opt_in(h: &mut Heads, src: &Src, node: usize?, it: &Item) -> void:
     # A block with no trait writes facts and derives nothing.
     if (data.kind != DERIVED && data.kind != DERIVATION) || data.trait_def == NONE:
         return
-    let .Some((def, args)) = h.names.pool.adt(data.self_ty) else:
+    let .Some((def, _)) = h.names.pool.adt(data.self_ty) else:
         return
     let .Some(target) = h.u.item(def) else:
         return

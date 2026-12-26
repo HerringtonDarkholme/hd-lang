@@ -783,7 +783,7 @@ pub fn void_final(ck: &mut Ck, v: u32, t: u32, n: usize) -> Result[void, Decline
 pub fn no_propagation(ck: &mut Ck, t: u32, ret: u32, n: usize) -> Result[(u32, u32), Declined]:
     if spoiled(ck, t) || spoiled(ck, ret):
         return .Ok(error_value(ck, n))
-    let (kind, args) = ck.names.pool.adt(t).unwrap_or((NONE, EMPTY_LIST))
+    let (kind, _) = ck.names.pool.adt(t).unwrap_or((NONE, EMPTY_LIST))
     result := ck.names.known.result
     fits := kind == ck.names.known.option || kind == result
     if !fits && ck.is_open(ret):

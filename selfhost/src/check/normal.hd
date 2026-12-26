@@ -169,7 +169,7 @@ pub fn unstood(ck: &mut Ck, t: u32) -> void:
     let .Some(head) = ck.stood.get(&t).copied() else:
         return
     now := ck.normal(ck.infer.resolve(&mut ck.names.pool, head))
-    let .Assoc(assoc, trait_, self_ty, args) = ck.names.pool.get(now) else:
+    let .Assoc(_, trait_, self_ty, args) = ck.names.pool.get(now) else:
         ck.meet(t, now)
         return
     if one_impl(ck, TraitRef { trait_, self_ty, args }):
