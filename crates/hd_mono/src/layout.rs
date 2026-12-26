@@ -325,9 +325,6 @@ pub struct InstanceTable {
     pub item: Vec<DefId>,
     pub sub: Vec<Sub>,
     pub args: Vec<TyList>,
-    /// The instance that first requested it, `NONE` for a root. Collection
-    /// is breadth-first, so the parents spell a shortest chain from a root.
-    pub parent: Vec<InstId>,
     /// The first requesting user instruction on the instantiation path.
     /// Std and generated edges inherit it. A declaration is the fallback
     /// for a root without an instruction; never part of an instance key.

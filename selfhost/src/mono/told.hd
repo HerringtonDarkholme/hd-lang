@@ -210,7 +210,7 @@ impl Teller:
             .None => pass
 
     # Instance `k`, whose kept loans are `kept`; and into `self.units` its
-    # digest, the calls and closures it names, each once in the order of its
+    # digest, the calls it names, each once in the order of its
     # instructions, and the instructions that make a table.
     fn instance(&mut self, out: &Collected, k: usize, kept: &List[(u32, u32)], f: &Linked) -> void:
         t := &out.table
@@ -233,7 +233,6 @@ impl Teller:
         self.out.len(rows.len())
         h.len(rows.len())
         let mut named: List[u32] = []
-        let mut closures: List[u32] = []
         let mut tables: List[u32] = []
         for at in &rows:
             target := &out.calls[k][at]
@@ -247,13 +246,7 @@ impl Teller:
                 continue
             match target:
                 .VTable(id) => tables.extend([*at, id])
-                _ =>
-                    match target.key():
-                        .Some(key) =>
-                            match self.at.get(&key):
-                                .Some(to) => closures.push(*to)
-                                .None => pass
-                        .None => pass
+                _ => pass
         self.out.len(kept.len())
         for (site, step) in kept:
             self.out.u32(site)
@@ -266,7 +259,7 @@ impl Teller:
             self.flag(l.dynamic)
         self.facts.loans(&mut h, kept, reached)
         self.units.hash(h.finish())
-        for list in [&named, &closures, &tables]:
+        for list in [&named, &tables]:
             self.units.len(list.len())
             self.units.words(list)
 
@@ -408,7 +401,6 @@ impl Teller:
         targets := replace(&mut self.targets, {})
         self.out.len(targets.len())
         for (c, _) in &targets:
-            self.out.u32(self.at.get(&c.key).copied().unwrap_or(NONE))
             self.out.u64(c.lends)
             self.def_of(c.item)
             args := self.list(c.args)
@@ -427,7 +419,6 @@ impl Teller:
             self.out.u32(sub_word(t.sub[k]))
             args := self.list(t.args[k])
             self.out.u32(args)
-            self.out.u32(t.parent[k])
             self.out.u64(t.lent[k])
             origin := t.origin[k]
             self.def_of(origin.item)
@@ -448,18 +439,6 @@ impl Teller:
         self.out.hash(h.finish())
         self.keys(&out.inits)
         self.keys(&out.extra)
-        self.out.len(out.vtables.len())
-        for v in &out.vtables:
-            self.column(&v.parents)
-            let mut slots: List[u32] = []
-            for s in &v.slots:
-                match s:
-                    .Some(c) =>
-                        match self.at.get(&c.key):
-                            .Some(row) => slots.push(*row)
-                            .None => pass
-                    .None => pass
-            self.column(&slots)
         self.out.len(out.supplied.len())
         for ((d, t), b) in &out.supplied:
             self.def_of(d)

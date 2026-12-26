@@ -243,7 +243,8 @@ as chunks (4 cores).
   F functions, of which its first case alone reaches S, costs each case
   b × F + (c + ℓ × S) / k. `hd_driver::ChunkPrice::MEASURED` holds c / b
   and ℓ / b in function-instances.
-- **The partition** (`hd_driver::chunks::partition`). The reach graph has
+- **The partition** (`selfhost/src/mono/chunks.hd`). The collection of every case
+  also chooses the cuts. The reach graph has
   a node per collected instance, vtable, init unit, and module group (its
   init units). Its edges are the collected call targets, vtable slots, unit
   bodies and dependencies, in compressed rows. A case's roots are its body,
