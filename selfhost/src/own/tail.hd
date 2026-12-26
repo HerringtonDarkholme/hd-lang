@@ -28,6 +28,7 @@ use pkg.own.cx.OwnCx
 use pkg.own.draft.table
 use pkg.own.frame
 use pkg.own.frame.FrameUse
+use pkg.own.shared.unfound
 use pkg.tir.body.{
     Body,
     CAP_FRAME,
@@ -457,7 +458,7 @@ fn outside_frame(b: &mut Body, topo: &Topology, cx: *dyn OwnCx, marked: List[u32
     if !some:
         return marked
     let mut found: List[FrameUse] = []
-    _ := frame.run(b, topo, cx, .All, &mut found)
+    _ := frame.run(b, topo, cx, .All, &mut unfound(), &mut found)
     let mut used: List[bool] = List::filled(b.len(), false)
     for u in &found:
         if u.framed || framed[usize(u.local)]:

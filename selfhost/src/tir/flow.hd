@@ -16,12 +16,13 @@ use std.cmp.{max, min}
 use std.mem.replace
 use pkg.tir.bits.{BitArena, EMPTY, bit_arena}
 use pkg.tir.body.{Body, is_const, word}
-use pkg.tir.slots.{Operand, Role, Use, operands}
+use pkg.tir.slots.{Operand, OperandTable, Role, Use, operands}
 use pkg.tir.tag.{
     AND,
     BLOCK,
     BREAK,
     CONTINUE,
+    DEFER,
     GUARD,
     IF,
     LOOP,
@@ -47,6 +48,31 @@ struct Jumps:
     back: u32 = NONE
     back_hit: bool = false
 
+## Whether statement `x` hands on to the next one of its block, and runs no
+## block before.
+pub fn plain(b: &Body, x: u32) -> bool:
+    tag := b.tags[usize(x)]
+    if tag == BLOCK || tag == BREAK || tag == CONTINUE || tag == TO_ARM || tag == DEFER:
+        return false
+    !runs_blocks(tag) && !is_await(tag) && !halts(b, x)
+
+## The statements a backward analysis passes ([`Backward.passes`]), where
+## `acts` says at which instructions it has something to do: all that such a
+## statement runs hands on to the next one, and it acts at none of them.
+## Cost: one pass over the body.
+pub fn passing(b: &Body, topo: &Topology, acts: &List[bool]) -> List[bool]:
+    # How many instructions before each one it meets.
+    let mut met: List[u32] = List::with_capacity(b.len() + 1)
+    let count: u32 = 0
+    for i in 0..b.len():
+        met.push(count)
+        tag := b.tags[i]
+        # Only a jump ends a loop.
+        if acts[i] || tag == LOOP || tag != BLOCK && !runs_blocks(tag) && !plain(b, word(i)):
+            count += 1
+    met.push(count)
+    [for i in 0..b.len() => met[usize(topo.first[i])] == met[i + 1]]
+
 ## A walk's states: the arena, and what a jump to each open target carries.
 pub struct Flow:
     pub arena: BitArena
@@ -65,6 +91,8 @@ pub struct Flow:
     marked: List[bool] = []
     ops: List[Use] = []
     scratch: List[Operand] = []
+    ## The body's operands, where the caller has found them.
+    pub operands: (*OperandTable)? = .None
 
 ## A flow whose states hold `bits` bits.
 pub fn flow(bits: usize) -> Flow:
@@ -500,10 +528,17 @@ impl Graph:
             .End(blk) => a.end(b, blk, &mut s.arena, at)
             .Finish(x) =>
                 a.ran(b, x, &mut s.arena, at)
-                operands(b, usize(x), &mut s.scratch, &mut s.ops)
-                for op in &s.ops:
-                    if op.role != .Dropped && op.role != .Tail:
-                        a.uses(b, op.value, &mut s.arena, at)
+                match s.operands:
+                    .Some(table) =>
+                        for k in table.at(usize(x)):
+                            op := &table.uses[k]
+                            if op.role != .Dropped && op.role != .Tail:
+                                a.uses(b, op.value, &mut s.arena, at)
+                    .None =>
+                        operands(b, usize(x), &mut s.scratch, &mut s.ops)
+                        for op in &s.ops:
+                            if op.role != .Dropped && op.role != .Tail:
+                                a.uses(b, op.value, &mut s.arena, at)
                 a.reads(b, x, &mut s.arena, at)
 
 # The children's tasks, so that the first is popped first.
@@ -1119,3 +1154,34 @@ fn jump[A < Forward](b: &Body, s: &mut Flow, a: &mut A, x: u32, st: usize) -> bo
             to.back_hit = true
         s.jumps[p] = to
     false
+
+tests:
+    use std.testing.assert_equal
+    use pkg.own.draft.{Draft, TEXT, draft}
+    use pkg.tir.tag.{AWAIT, READ}
+    use pkg.tir.topo.topology
+    use pkg.types.pool.BOOL
+
+    it("a walk passes what hands on and holds nothing it asks about"):
+        let mut d = draft()
+        c := d.local(u32(BOOL))
+        l := d.local(TEXT)
+        quiet := fn(d: &mut Draft) -> void: d.look(d.make(TEXT))
+        reads := fn(d: &mut Draft) -> void: d.look(d.copy(l, TEXT))
+        # A branch with nothing in it, one that reads `l` in an arm, a loop
+        # with a jump, and a suspension.
+        d.choose(c, quiet, quiet)
+        d.choose(c, quiet, reads)
+        d.repeat(c, quiet)
+        d.wait()
+        quiet(&mut d)
+        b := d.body()
+        acts := [for i in 0..b.len() => b.tags[i] == READ && b.ty[i] == TEXT]
+        passed := passing(&b, &topology(&b), &acts)
+        root := usize(b.sub_root[0])
+        tags := [IF, LOOP, AWAIT]
+        found := [for x in &b.record(b.a[root]) if tags.contains(&b.tags[usize(*x)]) => (
+            b.tags[usize(*x)],
+            passed[usize(*x)],
+        )]
+        assert_equal(found, [(IF, true), (IF, false), (LOOP, false), (AWAIT, false)])

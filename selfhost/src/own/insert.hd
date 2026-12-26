@@ -50,9 +50,10 @@ use std.testing.{assert, assert_equal}
 use pkg.own.cx.OwnCx
 use pkg.own.frame.{FrameUse, run as frame_run, runs_framed, viewed_values}
 use pkg.own.lent
-use pkg.own.shape.{is_loan_value, lent_values, takes_counts, tracked}
+use pkg.own.shape.{is_loan_value, takes_counts, tracked}
+use pkg.own.shared.{Named, Shared, unfound}
 use pkg.own.storage
-use pkg.own.uses.{UseRows, use_rows}
+use pkg.own.uses.{UseRows, use_rows_of}
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
@@ -68,7 +69,7 @@ use pkg.tir.body.{
 }
 use pkg.tir.facts.{Rows, buckets, local_in_place, shares}
 use pkg.tir.nest.{Nest, nest}
-use pkg.tir.slots.{Operand, Use, operands}
+use pkg.tir.slots.{OperandTable, Use}
 use pkg.tir.splice.{Edits, Insert, edits, push_record}
 use pkg.tir.tag.{
     AWAIT,
@@ -238,7 +239,8 @@ pub fn run(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
     # one through raw addresses alone too: the drop follows it.
     let mut acc: List[(u32, u32, u32)] = []
     let mut framed: List[FrameUse] = []
-    frame_run(b, &topo, cx, .Insertion, &mut framed)
+    let mut at = unfound()
+    frame_run(b, &topo, cx, .Insertion, &mut at, &mut framed)
     for u in &framed:
         acc.push((topo.sub[usize(u.inst)], u.local, u.inst))
     # A lent cold frame's awaits access the locals it refers to.
@@ -248,11 +250,16 @@ pub fn run(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
         acc.push((topo.sub[usize(i)], l, i))
     storage.run(b, &topo, cx, runs_framed(b, &topo, cx))
     let owned: List[bool] = [for i in 0..n => tracked(b, cx, i)]
-    uses := use_rows(b, fn(op: &Use) -> bool: op.role != .Dropped && owned[usize(op.value)])
-    rooted_accesses(b, &topo, &mut acc)
+    ops := at.operands(b)
+    uses := use_rows_of(
+        b,
+        &*ops,
+        fn(op: &Use) -> bool: op.role != .Dropped && owned[usize(op.value)]
+    )
+    rooted_accesses(b, &topo, &*ops, &mut acc)
     t := nest(b, &topo)
     let mut drops = Drops {}
-    values(b, &topo, &t, cx, &owned, &uses, &mut drops, &mut ed)?
+    values(b, &topo, &t, cx, &mut at, &owned, &uses, &mut drops, &mut ed)?
     locals(b, &topo, &t, cx, acc, &mut drops, &mut ed)
     # Youngest first where several follow one statement, so a binding that
     # borrows from an older value is dropped before that value.
@@ -315,8 +322,8 @@ fn deciders(b: &Body, cx: *dyn OwnCx) -> List[u32]:
 # What instruction `i`'s own value may point through: what it is lent, the
 # value its reference's place is rooted at, and each argument of a
 # suspending call that is awaited later, whose frame holds no count of it.
-fn sources(b: &Body, cx: *dyn OwnCx, uses: &UseRows, i: usize) -> List[u32]:
-    let mut out = lent_values(b, cx, i)
+fn sources(b: &Body, named: &Named, uses: &UseRows, i: usize) -> List[u32]:
+    let mut out = [for k in named.lent_by(i) => named.lent[k]]
     if b.tags[i] == REF:
         match view(b, b.a[i]).value():
             .Some(r) => out.push(r)
@@ -325,11 +332,8 @@ fn sources(b: &Body, cx: *dyn OwnCx, uses: &UseRows, i: usize) -> List[u32]:
         return out
     for x in uses.from(word(i))..uses.to(word(i)):
         if is_await(b.tags[usize(uses.user[x])]):
-            let mut scratch: List[Operand] = []
-            let mut ops: List[Use] = []
-            operands(b, i, &mut scratch, &mut ops)
-            for op in &ops:
-                out.push(op.value)
+            for k in named.operands.at(i):
+                out.push(named.operands.uses[k].value)
             break
     out
 
@@ -337,7 +341,14 @@ fn sources(b: &Body, cx: *dyn OwnCx, uses: &UseRows, i: usize) -> List[u32]:
 # each reference made through it (`sources`). A user follows its operands,
 # so one walk from the last instruction finds each user's span done, where
 # Rust walks the chain again from each value on it.
-fn lent_spans(b: &Body, t: &Nest, cx: *dyn OwnCx, owned: &List[bool], uses: &UseRows) -> List[Span]:
+fn lent_spans(
+    b: &Body,
+    t: &Nest,
+    cx: *dyn OwnCx,
+    named: &Named,
+    owned: &List[bool],
+    uses: &UseRows,
+) -> List[Span]:
     let mut out: List[Span] = [for _ in 0..b.len() => Span {}]
     decides := deciders(b, cx)
     let k = b.len()
@@ -353,7 +364,7 @@ fn lent_spans(b: &Body, t: &Nest, cx: *dyn OwnCx, owned: &List[bool], uses: &Use
                 m := t.entry[usize(decides[u])]
                 out[k].join(m, m)
         let (lo, hi) = (out[k].lo, out[k].hi)
-        for w in sources(b, cx, uses, k):
+        for w in sources(b, named, uses, k):
             if usize(w) < k && owned[usize(w)]:
                 out[usize(w)].join(lo, hi)
     out
@@ -365,15 +376,16 @@ fn values(
     topo: &Topology,
     t: &Nest,
     cx: *dyn OwnCx,
+    at: &mut Shared,
     owned: &List[bool],
     uses: &UseRows,
     drops: &mut Drops,
     ed: &mut Edits,
 ) -> Result[void, string]:
-    let mut spans = lent_spans(b, t, cx, owned, uses)
+    let mut spans = lent_spans(b, t, cx, &*at.of(b, cx), owned, uses)
     # Rule 7: a raw use of an address made from a value's own memory uses
     # that value.
-    for (v, i) in viewed_values(b, cx):
+    for (v, i) in viewed_values(b, cx, at):
         if topo.blk[usize(i)] != NONE && topo.sub[usize(i)] == topo.sub[usize(v)]:
             entry := t.entry[usize(i)]
             spans[usize(v)].join(entry, entry)
@@ -696,10 +708,13 @@ fn jumps(b: &mut Body, topo: &Topology, t: &Nest, items: &List[Item], ed: &mut E
 # value, which lends its place and owns nothing, so the local's `Drop`
 # follows the value's last use, as rustc drops a local after its last
 # borrow ends.
-fn rooted_accesses(b: &Body, topo: &Topology, acc: &mut List[(u32, u32, u32)]) -> void:
+fn rooted_accesses(
+    b: &Body,
+    topo: &Topology,
+    ops: &OperandTable,
+    acc: &mut List[(u32, u32, u32)],
+) -> void:
     roots := read_locals(b, topo)
-    let mut scratch: List[Operand] = []
-    let mut ops: List[Use] = []
     for i in 0..b.len():
         if topo.blk[i] == NONE:
             continue
@@ -709,9 +724,8 @@ fn rooted_accesses(b: &Body, topo: &Topology, acc: &mut List[(u32, u32, u32)]) -
                     if roots[usize(v)] < OPEN:
                         acc.push((topo.sub[i], roots[usize(v)], word(i)))
                 .None => pass
-        operands(b, i, &mut scratch, &mut ops)
-        for op in &ops:
-            v := usize(op.value)
+        for k in ops.at(i):
+            v := usize(ops.uses[k].value)
             if b.tags[v] == READ && b.b[v] == READ_BORROW && roots[v] < OPEN:
                 acc.push((topo.sub[i], roots[v], word(i)))
 

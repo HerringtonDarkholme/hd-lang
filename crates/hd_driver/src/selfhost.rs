@@ -1055,9 +1055,8 @@ impl hd_wasm::ported::Emitter for Emit<'_> {
                 format!("the ported `code` stage failed: {why}"),
             )
         };
-        let (settings, mut told) = (self.env.opt_settings())
-            .ok_or_else(|| bug("its settings have no wire form".to_owned()))?;
-        let bytes = link.encode(&settings, self.pool, self.paths, self.syms)?;
+        let mut told = hd_types::wire::Told::default();
+        let bytes = link.encode(&self.env.opt_settings(), self.pool, self.paths, self.syms)?;
         #[cfg(feature = "testing")]
         let mut recording = recording::start(&bytes);
         let of_link = super::table_stage::OfLink {

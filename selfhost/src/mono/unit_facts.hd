@@ -111,11 +111,11 @@ impl UnitFacts:
             .Closure(_, _, _, _, _, _) => (self.repr)(t)
             _ => .None
 
-    ## Call target `c` by stable names, but not what its callee receives lent,
-    ## which the driver adds: its arguments are in the callee's key.
+    ## Call target `c` by stable names: its arguments are in the callee's key.
     pub fn target(&mut self, c: &CallTarget) -> Hash128:
-        let mut h = stable("emit-target-v1")
+        let mut h = stable("emit-target-v2")
         h.hash(c.key)
+        h.u64(c.lends)
         h.hash(self.paths.hash(c.item))
         h.hash(self.canon(c.ret))
         h.hash(self.closures(c.ret))

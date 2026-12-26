@@ -1,48 +1,25 @@
 //! What a program starts from (#3384): its modules with what each uses and
 //! which initialize something, and the functions its host runs.
-//! The collection job reads it (`selfhost/src/mono/starts.hd`), orders the
+//! The collection job reads it (`selfhost/src/mono/starts.hd`), decides
+//! whether a program is its `main` or a script, orders the
 //! initializers, finds the other roots and works out what the host runs.
 //!
 //! Cost: linear in the modules, their uses and the cases.
 
-use hd_base::{DefId, HashSet, SliceSort as _};
+use hd_base::{DefId, SliceSort as _};
 use hd_tir::NONE;
 
 use super::collect_stage::Rows;
 use super::{ChunkPrice, Goal, ProgramTables, Run};
 
-/// What a build runs (`pkg.mono.starts.Goal`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum What {
-    #[cfg(feature = "fixtures")]
-    Fixture = 0,
-    Main = 1,
-    Script = 2,
-    Scenario = 3,
-    Tests = 4,
-    Inputs = 5,
-}
-
 pub(super) struct Starts {
-    pub(super) what: What,
-    /// Each function that the host runs, with its module, or a fixture's
-    /// definitions.
-    pub(super) cases: Vec<(DefId, usize)>,
+    /// The path of the entry's module, or the entries' key.
+    pub(super) entry: String,
+    /// Each function that the host runs, with its module, `None` for one that
+    /// the build does not have, or a fixture's definitions.
+    pub(super) cases: Vec<(DefId, Option<usize>)>,
     /// What splitting the tests costs, where they may be.
     pub(super) price: Option<ChunkPrice>,
-}
-
-impl Starts {
-    /// The items that only the host calls. An initializer is none: the program
-    /// runs it too.
-    pub(super) fn roots(&self) -> HashSet<DefId> {
-        match self.what {
-            What::Main | What::Scenario | What::Tests => {
-                self.cases.iter().map(|&(def, _)| def).collect()
-            }
-            _ => HashSet::default(),
-        }
-    }
 }
 
 impl Run<'_> {
@@ -82,6 +59,18 @@ impl Run<'_> {
             .collect()
     }
 
+    /// What this run builds (`pkg.mono.starts.Goal`).
+    fn runs(&self) -> u8 {
+        match self.goal {
+            Goal::Fixture { .. } => 0,
+            Goal::Program { .. } => 1,
+            Goal::ReplInput { .. } if !self.repl_inputs.joined => 2,
+            Goal::Scenario { .. } => 3,
+            Goal::ReplInput { .. } => 5,
+            _ => 4,
+        }
+    }
+
     /// Writes `starts` (`pkg.mono.starts.read_plan`).
     pub(super) fn write_starts(&self, p: &ProgramTables, starts: &Starts, rows: &mut Rows<'_>) {
         let modules = &self.table.modules;
@@ -94,7 +83,12 @@ impl Run<'_> {
         }
         let numbered = |of: &[usize]| of.iter().map(|&m| at[m]).collect::<Vec<u32>>();
 
-        rows.words.u8(starts.what as u8);
+        rows.words.u8(self.runs());
+        // `module.entry.private-main`: only a `pub` main is the entry point.
+        let main = !matches!(self.goal, Goal::Program { .. } | Goal::Scenario { .. });
+        let public = |m: usize| self.skim_of(m).file.public_main.is_some();
+        let entry = starts.cases.first().and_then(|&(_, m)| m);
+        rows.words.u8(u8::from(main || entry.is_some_and(public)));
         rows.count(order.len());
         for &m in &order {
             rows.def(DefId::from_raw(self.module_node(m).raw()));
@@ -116,7 +110,7 @@ impl Run<'_> {
         }
         rows.count(starts.cases.len());
         for &(def, module) in &starts.cases {
-            rows.words.u32(at[module]);
+            rows.words.u32(module.map_or(NONE, |m| at[m]));
             rows.def(def);
         }
         let inputs = self.input_modules();
@@ -140,6 +134,12 @@ impl Run<'_> {
         if let Some(price) = starts.price {
             rows.words.u64(price.page);
             rows.words.u64(price.relink);
+        }
+        let held = self.scenario_hold(p);
+        rows.words.u8(u8::from(held.is_some()));
+        if let Some((item, active)) = held {
+            rows.def(item);
+            rows.words.u8(u8::from(active));
         }
     }
 }

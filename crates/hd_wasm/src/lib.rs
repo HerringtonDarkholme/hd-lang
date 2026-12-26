@@ -22,7 +22,7 @@ use module::units;
 pub mod views;
 pub mod work;
 
-use hd_base::{DefId, Hash128, HashSet, InstId, Span, StageResult};
+use hd_base::{DefId, Hash128, InstId, Span, StageResult};
 use hd_mono::Collected;
 use hd_opt::steps::Gates;
 use hd_tir::{Body, SourceAt};
@@ -143,11 +143,6 @@ pub struct Input<'a> {
     /// The known `std.core.Result` declaration, whose package host values
     /// cross as a result (`hd_host_abi::schema::Value::Result`).
     pub result: DefId,
-    /// What only the host calls: `main`, or the test cases.
-    pub roots: HashSet<DefId>,
-    /// The function whose polls a scenario holds, and whether a held poll
-    /// flags the frame active.
-    pub held: Option<(DefId, bool)>,
     /// Whether a host runs it: not a fixture, whose definitions are only kept.
     pub runs: bool,
     /// Whether it is a REPL session's inputs, which later ones extend.
@@ -228,11 +223,6 @@ pub struct StoredUnit {
     /// What its emission read of other bodies ([`UnitStore::reads`]).
     pub summaries: Vec<u8>,
 }
-
-/// The most bytes `std.rt.memory`'s `room` gives one room, its
-/// `ROOM_BYTES`: the block's pages, with the 128 KiB the allocator keeps,
-/// fit a 4 GiB heap. A test in `hd_driver` compares the two.
-pub const ROOM_BYTES: u64 = 0xfffe_0000;
 
 /// Builds the program's module, or says which construct the linear
 /// backend does not lower yet.

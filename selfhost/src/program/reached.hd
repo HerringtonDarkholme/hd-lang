@@ -1,0 +1,360 @@
+## What a body makes the walk of the program (`pkg.program.walk`) reach
+## beside the instances that its calls run: the `std.rt.Drop` implementations
+## that the glue of its values runs, the calls it awaits, the functions it
+## refers to, and the methods in the tables of the trait values it makes.
+##
+## Collection asks for these where it scans the owned body, after every body
+## that calls reach is owned. One found only there starts a walk of its own,
+## and a drop in a drop, or a table in a table's method, starts one after the
+## other. Here they are found in the inlined body, whose values the ownership
+## passes may remove, so a few of them collection never asks for.
+##
+## Precedent: rustc's collector adds a body's drop glue and the methods of the
+## vtables it makes to the items its calls reach, in one discovery. A table's
+## method waits for a call that names it, as in collection
+## (`pkg.mono.vtables`).
+##
+## Cost: each call and each value's type once a body; each type's parts and
+## depth, and each table's methods, once a stage.
+use std.cmp.max
+use std.collections.Set
+use pkg.mono.subst.{enum_variants, product_fields, subst}
+use pkg.mono.type_depth.{Depths, depths}
+use pkg.program.build.{Build, Worked}
+use pkg.program.calls.Calls
+use pkg.program.effects.Effects
+use pkg.tir.body.{Body, CHOICE_BOUND, CHOICE_TRAIT_VALUE, Callee}
+use pkg.tir.tag.{AWAIT, CALL, C_REF_TO_TRAIT_VALUE, ITEM_REF}
+use pkg.types.intern.MEMBER
+use pkg.types.pool.{EMPTY_LIST, POISON}
+
+# What the glue of a type runs: the instance of its own `Drop`, and then the
+# glue of these of its parts.
+struct Glue:
+    own: Node?
+    parts: List[u32]
+
+type Node = (u32, u32)
+
+## What a body reaches beside the instances its calls run. The passes over
+## it read no summary of these.
+pub struct Reached:
+    ## The drops, the awaited calls and the functions referred to.
+    pub nodes: List[Node] = []
+    ## The trait methods that it calls through a trait value, each with no
+    ## arguments.
+    pub dynamic: List[Node] = []
+    ## Of the tables that it makes, each method, as `dynamic` names it, and
+    ## then the instance that the table holds for it.
+    pub slots: List[Node] = []
+
+impl Reached:
+    ## The lists that the walk reads of a body whose calls run `runs`.
+    pub fn after(self, runs: List[Node]) -> List[List[Node]]:
+        [runs, self.nodes, self.dynamic, self.slots]
+
+pub struct Reaching:
+    build: Build
+    effects: Effects
+    calls: Calls
+    # `std.rt.Drop` and its method.
+    trait_: u32
+    method: u32
+    glues: *mut Map[u32, Worked[*Glue]]
+    # By the value's type, the trait and its arguments.
+    tables: *mut Map[(u32, u32, u32), Worked[*List[Node]]]
+    depths: *mut Depths
+
+pub fn reaching(effects: &Effects, calls: &Calls) -> Reaching:
+    let mut paths = effects.build.paths
+    trait_ := paths.item("std", "rt", "Drop")
+    method := paths.intern(trait_, MEMBER, "drop")
+    Reaching {
+        build: effects.build.clone(),
+        effects: effects.clone(),
+        calls: calls.clone(),
+        trait_,
+        method,
+        glues: box({}),
+        tables: box({}),
+        depths: box(depths()),
+    }
+
+impl Reaching:
+    ## The instances whose bodies the calls of `b` run ([`Calls.runs`]), none
+    ## past the depth limit ([`Depths.near`]).
+    pub fn runs(&self, b: &Body) -> List[Node]:
+        self.calls.runs(b).filter(fn(n): self.near(n))
+
+    fn near(&self, node: &Node) -> bool:
+        let mut depths = self.depths
+        depths.near(&*self.build.pool, node._1)
+
+    ## What else `b` reaches, each once. Nothing at a type that names a
+    ## parameter.
+    pub fn of(&self, b: &Body) -> Reached:
+        let mut out = Reached { nodes: self.drops(b) }
+        let mut seen: Set[Node] = Set::new()
+        let mut made: Set[(u32, u32)] = Set::new()
+        for i in 0..b.len():
+            tag := b.tags[i]
+            if tag == CALL || tag == AWAIT:
+                match b.callee(i):
+                    .Some(c) => self.call(&c, tag == AWAIT, &mut seen, &mut out)
+                    .None => pass
+            else if tag == ITEM_REF:
+                match self.referred(b, i):
+                    .Some(c) => self.call(&c, true, &mut seen, &mut out)
+                    .None => pass
+            else if b.coercion(i) == C_REF_TO_TRAIT_VALUE:
+                from := b.value_ty(b.a[i]).unwrap_or(POISON)
+                if made.insert((from, b.ty[i])):
+                    out.slots.extend(self.table(from, b.ty[i]))
+        out
+
+    # Adds the trait method that a call of `c` finds in a table, or, where
+    # `named`, the instance that it runs.
+    fn call(&self, c: &Callee, named: bool, seen: &mut Set[Node], out: &mut Reached) -> void:
+        called := self.calls.of(c)
+        match &called.chosen:
+            .TraitMethod(_, method, _, _, choice, _) if choice == CHOICE_TRAIT_VALUE =>
+                if seen.insert((method, EMPTY_LIST)):
+                    out.dynamic.push((method, EMPTY_LIST))
+                return
+            _ => pass
+        if !named:
+            return
+        match self.body(c):
+            .Some(node) if seen.insert(node) => out.nodes.push(node)
+            _ => pass
+
+    # The instance with a body that a call of `c` runs.
+    fn body(&self, c: &Callee) -> Node?:
+        let .Some(node) = self.calls.of(c).node else:
+            return .None
+        let (def, args) = node
+        if self.effects.open(args) || self.build.item(def).intrinsic.is_some():
+            return .None
+        if self.effects.runs_body(def, args) && self.near(&node): .Some(node) else: .None
+
+    # The function that reference `i` of `b` calls, a trait's as a bound's
+    # call at its `Self`.
+    fn referred(&self, b: &Body, i: usize) -> Callee?:
+        def := b.record(b.a[i]).first()?
+        args := b.record(b.b[i]).first()?
+        if !self.build.item(def).trait_method():
+            return .Some(.Item(def, args))
+        let mut pool = self.build.pool
+        all := pool.list_items(args)
+        on := all.first()?
+        rest := pool.list(&all.slice(1, all.len()))
+        .Some(.TraitMethod(self.build.paths.parent(def), def, on, rest, CHOICE_BOUND, 0))
+
+    # The methods of the table that a value of type `from` gets as a `to`, as
+    # [`Reached`] has them.
+    fn table(&self, from: u32, to: u32) -> List[Node]:
+        build := &self.build
+        types := build.types()
+        let .TraitValue(trait_, args, _) = build.pool.get(to) else:
+            return []
+        if types.open(from) || types.open(to) || types.widens(from, to):
+            return []
+        key := (from, trait_, args)
+        build.worked(self.tables, key, fn(): box(self.filled(from, trait_, args))).clone()
+
+    # A value that is a reference holds what it refers to in the table. A
+    # trait that the compiler answers for has no written method.
+    fn filled(&self, from: u32, trait_: u32, args: u32) -> List[Node]:
+        build := &self.build
+        let mut pool = build.pool
+        on := match pool.get(from):
+            .Ref(inner, _, _) => inner
+            _ => from
+        env := box(build.clone())
+        let mut out: List[Node] = []
+        let mut seen: Set[Node] = Set::new()
+        let mut above: List[Node] = [(trait_, args)]
+        while true:
+            let .Some((def, given)) = above.pop() else:
+                break
+            if !seen.insert((def, given)) || build.known.sealed.supplies(def):
+                continue
+            item := build.item(def)
+            let .Trait(methods) = &item.data else:
+                continue
+            build.declare(methods)
+            for m in methods:
+                plain := build.raw(*m)
+                    .sig()
+                    .is_some_and(fn(s): s.generics.is_empty() && s.wheres.is_empty())
+                if !plain || !build.dispatches(*m):
+                    continue
+                match self.body(&.TraitMethod(def, *m, on, given, CHOICE_BOUND, 0)):
+                    .Some(node) =>
+                        out.push((*m, EMPTY_LIST))
+                        out.push(node)
+                    .None => pass
+            let mut all = [from]
+            all.extend(pool.list_items(given))
+            whole := pool.list(&all)
+            for sup in &item.supertraits:
+                at := subst(pool, env, def, whole, *sup)
+                match pool.get(at):
+                    .TraitValue(over, over_args, _) => above.push((over, over_args))
+                    _ => pass
+        out
+
+    # The instances that the glue of `b`'s values runs, once each.
+    fn drops(&self, b: &Body) -> List[Node]:
+        let mut out: List[Node] = []
+        let mut seen: Set[u32] = Set::new()
+        for col in [&b.ty, &b.local_ty]:
+            for t in col:
+                if !seen.insert(*t):
+                    continue
+                let mut stack = [*t]
+                while true:
+                    let .Some(at) = stack.pop() else:
+                        break
+                    glue := self.glue(at)
+                    match glue.own:
+                        .Some(node) => out.push(node)
+                        .None => pass
+                    for part in &glue.parts:
+                        if seen.insert(*part):
+                            stack.push(*part)
+        out
+
+    fn glue(&self, t: u32) -> *Glue:
+        self.build.worked(self.glues, t, fn(): box(self.make(t)))
+
+    fn make(&self, t: u32) -> Glue:
+        build := &self.build
+        let mut types = build.types()
+        if types.open(t) || !types.holds_drop(t):
+            return Glue { own: .None, parts: [] }
+        let .Adt(id, args) = build.pool.get(t) else:
+            return Glue { own: .None, parts: [] }
+        own := match id:
+            .Declared(def) if build.item(def).has_drop() => self.own(t)
+            _ => .None
+        env := box(build.clone())
+        let mut parts: List[u32] = []
+        match enum_variants(build.pool, env, id, args):
+            .Some(variants) =>
+                for v in variants:
+                    parts.extend(v)
+            .None => parts = product_fields(build.pool, env, id, args)
+        Glue { own, parts: parts.filter(fn(p): types.holds_drop(*p)) }
+
+    # What a `Drop` of `t`'s own runs. A generic type's may ask more of its
+    # arguments than `t` has.
+    fn own(&self, t: u32) -> Node?:
+        self.body(&.TraitMethod(self.trait_, self.method, t, EMPTY_LIST, CHOICE_BOUND, 0))
+
+tests:
+    use pkg.mono.instances.MAX_DEPTH
+    use std.testing.assert_equal
+    use pkg.program.calls.calls
+    use pkg.program.effects.effects
+    use pkg.program.test_items.{Decl, Impl, build_over, items}
+    use pkg.tir.builder.builder
+    use pkg.types.pool.{I32, STRING, VOID}
+
+    it("names the drops of a body's values and of all that they hold, once"):
+        let mut program = items()
+        build := build_over(program)
+        let mut pool = build.pool
+        let mut paths = build.paths
+        trait_ := paths.item("std", "rt", "Drop")
+        method := paths.intern(trait_, MEMBER, "drop")
+        program.declare_method(trait_, method)
+        let mut hooked: List[u32] = []
+        let mut runs: List[Node] = []
+        for (name, holds) in [("A", [u32(I32)]), ("B", [u32(STRING)])]:
+            def := program.declare(name, Decl { holds: .Some(holds), hooked: true })
+            run := program.declare("drop$name", Decl {})
+            made := program.declare("Impl$name", Decl { has_body: false })
+            on := program.adt(def)
+            program.implement(Impl { def: made, trait_, self_ty: on, methods: [(method, run)] })
+            hooked.push(on)
+            runs.push((run, EMPTY_LIST))
+        # It has no drop, and holds a pair of an `A` and an `i32`, then a `B`.
+        both := pool.list(&[hooked[0], u32(I32)])
+        pair := pool.intern_ty(&.Adt(.Product(false), both))
+        outer := program.adt(program.declare("Outer", Decl { holds: .Some([pair, hooked[1]]) }))
+        plain := program.adt(program.declare("Plain", Decl { holds: .Some([u32(I32)]) }))
+        effects := effects(build.clone())
+        cx := reaching(&effects, &calls(&build, &effects))
+        for (types, found) in [
+            ([outer, hooked[1], outer], [runs[1], runs[0]]),
+            ([plain, u32(I32)], []),
+            ([hooked[0], outer], [runs[0], runs[1]]),
+        ]:
+            let mut b = builder(1, 0)
+            root := b.open_block()
+            for t in &types:
+                _ := b.local(*t, 0, 0, 0)
+            last := b.const_value(u32(I32), 0)
+            end := b.close_block(root, last, VOID, 0)
+            body := b.finish(end, &[], &[]).unwrap()
+            assert_equal(cx.of(&body).nodes, found)
+        assert_equal(build.take_declined(), "")
+
+    it("names the methods of the tables a body makes, those above them too"):
+        let mut program = items()
+        build := build_over(program)
+        let mut pool = build.pool
+        let mut paths = build.paths
+        under := program.declare_trait("Under")
+        trait_ := program.extend_trait("Over", under)
+        let mut rows: List[Node] = []
+        on := program.adt(program.declare("S", Decl { holds: .Some([]) }))
+        for (t, name) in [(trait_, "m"), (under, "u")]:
+            m := paths.intern(t, MEMBER, name)
+            program.declare_method(t, m)
+            run := program.declare("run$name", Decl {})
+            made := program.declare("Impl$name", Decl { has_body: false })
+            program.implement(Impl { def: made, trait_: t, self_ty: on, methods: [(m, run)] })
+            rows.push((m, EMPTY_LIST))
+            rows.push((run, EMPTY_LIST))
+        value := program.trait_value(trait_)
+        held := pool.intern_ty(&.Ref(on, false, true))
+        let mut b = builder(1, 0)
+        root := b.open_block()
+        through := Callee.TraitMethod(trait_, rows[0]._0, value, EMPTY_LIST, CHOICE_BOUND, 0)
+        l := b.local(held, 0, 0, 0)
+        for _ in 0..2:
+            v := b.get(l, 0, held, 0)
+            _ := b.coerce(C_REF_TO_TRAIT_VALUE, 0, v, value, 0)
+        last := b.call(&through, &[], &.None, VOID, 0)
+        end := b.close_block(root, last, VOID, 0)
+        body := b.finish(end, &[], &[]).unwrap()
+        effects := effects(build.clone())
+        found := reaching(&effects, &calls(&build, &effects)).of(&body)
+        assert_equal(found.slots, rows.clone())
+        assert_equal(found.dynamic, [rows[0]])
+        assert_equal(found.nodes, [])
+        assert_equal(build.take_declined(), "")
+
+    it("names no instance past the depth limit"):
+        let mut program = items()
+        build := build_over(program)
+        let mut pool = build.pool
+        f := program.declare("f", Decl { bounded: [false] })
+        let mut b = builder(1, 0)
+        root := b.open_block()
+        let ty = u32(I32)
+        let last: u32 = 0
+        let mut found: List[Node] = []
+        for depth in 1..MAX_DEPTH + 3:
+            args := pool.list(&[ty])
+            if depth <= MAX_DEPTH:
+                found.push((f, args))
+            last = b.call(&.Item(f, args), &[], &.None, VOID, 0)
+            ty = pool.intern_ty(&.Adt(.Product(false), args))
+        end := b.close_block(root, last, VOID, 0)
+        body := b.finish(end, &[], &[]).unwrap()
+        effects := effects(build.clone())
+        cx := reaching(&effects, &calls(&build, &effects))
+        assert_equal(cx.runs(&body), found)

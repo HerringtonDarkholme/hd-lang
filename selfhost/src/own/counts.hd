@@ -63,7 +63,7 @@ use pkg.tir.count.{
     read_info,
 }
 use pkg.tir.facts.{params, recursive_bindings, shares}
-use pkg.tir.slots.{Operand, Use, operands}
+use pkg.tir.slots.{Operand, Use, operand_table, operands}
 use pkg.tir.splice.{Edits, Insert, edits}
 use pkg.tir.tag.{
     AWAIT,
@@ -93,7 +93,7 @@ pub fn key(tag: u8, target: u32, info: &Info) -> (u32, u32, u32, u32):
 
 ## Every operation and boundary count `b` must state, in the order they
 ## are written.
-pub fn expected(b: &Body, cx: *dyn OwnCx, topo: &Topology) -> List[Wanted]:
+pub fn expected(b: &Body, cx: *dyn OwnCx, topo: &Topology, taken_by: &List[u32]) -> List[Wanted]:
     root := b.sub_root[0]
     let mut out: List[Wanted] = []
     for l in &received(b, cx):
@@ -117,7 +117,7 @@ pub fn expected(b: &Body, cx: *dyn OwnCx, topo: &Topology) -> List[Wanted]:
     referents(b, cx, &suspended, &mut out)
     captures(b, cx, &mut out)
     call_row.counts(b, cx, topo, &mut out)
-    kept_arguments(b, cx, topo, &mut out)
+    kept_arguments(b, cx, topo, taken_by, &mut out)
     appends(b, cx, &mut out)
     lent_parameters(b, cx, &suspended, &mut out)
     copied_structs(b, cx, &mut out)
@@ -208,8 +208,13 @@ fn captures(b: &Body, cx: *dyn OwnCx, out: &mut List[Wanted]) -> void:
 
 # An argument the ABI owns while the caller keeps its value, such as one a
 # default argument reads again: the call copies it.
-fn kept_arguments(b: &Body, cx: *dyn OwnCx, topo: &Topology, out: &mut List[Wanted]) -> void:
-    let mut takers: List[u32]? = .None
+fn kept_arguments(
+    b: &Body,
+    cx: *dyn OwnCx,
+    topo: &Topology,
+    taken_by: &List[u32],
+    out: &mut List[Wanted],
+) -> void:
     for i in 0..b.len():
         # A split module initializer keeps the other steps' columns: only
         # what stands in this body's blocks runs here.
@@ -227,14 +232,7 @@ fn kept_arguments(b: &Body, cx: *dyn OwnCx, topo: &Topology, out: &mut List[Want
                 cx.cold_argument_transfers(&callee, k, args.len())
                 || (b.tags[i] == CALL && cx.call_argument_may_own(&callee, k, args.len()))
             )
-            if !owns:
-                continue
-            if takers.is_none():
-                takers = .Some(consumers(b, topo, cx))
-            taken := match &takers:
-                .Some(rows) => rows[usize(v)] == word(i)
-                .None => false
-            if !taken:
+            if owns && taken_by[usize(v)] != word(i):
                 out.push(wanted(RETAIN, word(i), AT_OPERATION, PART_OPERAND, word(k), 0))
 
 # An append may take its place's owner instead of the copy it read, whose
@@ -377,17 +375,25 @@ pub fn state_counts(b: &mut Body, cx: *dyn OwnCx, empty: &List[u32]) -> Result[v
     topo := topology(b)
     let mut ed = edits()
     overwrites.plan(b, cx, &topo, empty, &mut ed)
-    retains.plan(b, cx, &topo, &mut ed)?
-    run(b, cx, &topo, ed)?
+    taken_by := consumers(b, &topo, cx, &operand_table(b))
+    retains.plan(b, cx, &topo, &taken_by, &mut ed)?
+    run(b, cx, &topo, &taken_by, ed)?
     overwrites.anchor(b)
     .Ok(())
 
 ## Writes the counts `b` does not state yet, together with the edits
 ## already in `ed`: a borrowed result's retain, queued before, stays ahead
 ## of its operation's cleanup at the same place.
-pub fn run(b: &mut Body, cx: *dyn OwnCx, topo: &Topology, ed: Edits) -> Result[void, string]:
+## `taken_by` gives the body's [`pkg.own.shape.consumers`].
+pub fn run(
+    b: &mut Body,
+    cx: *dyn OwnCx,
+    topo: &Topology,
+    taken_by: &List[u32],
+    ed: Edits,
+) -> Result[void, string]:
     let mut ed = ed
-    all := expected(b, cx, topo)
+    all := expected(b, cx, topo, taken_by)
     let mut stated: Set[(u32, u32, u32, u32)] = Set::new()
     if !all.is_empty():
         for i in 0..b.len():
@@ -444,7 +450,8 @@ fn waiting() -> Body:
 
 fn counted(b: &mut Body) -> void:
     topo := topology(b)
-    run(b, facts(), &topo, edits()).unwrap()
+    taken_by := consumers(b, &topo, facts(), &operand_table(b))
+    run(b, facts(), &topo, &taken_by, edits()).unwrap()
 
 fn stated(b: &Body) -> List[(u8, u32, u32)]:
     let mut out: List[(u8, u32, u32)] = []

@@ -3,9 +3,9 @@
 ##
 ## Cost: the instructions, operands and distinct place words, with one
 ## question per distinct type.
-use pkg.own.addresses.Shared
 use pkg.own.cx.OwnCx
 use pkg.own.frame.{FrameUse, Query, analyze}
+use pkg.own.shared.Shared
 use pkg.tir.body.{
     Body,
     CONST_BIT,
@@ -19,7 +19,7 @@ use pkg.tir.body.{
     word,
 }
 use pkg.tir.facts.{local_in_place, shares}
-use pkg.tir.slots.{Operand, Use, operands}
+use pkg.tir.slots.{OperandTable, operand_table}
 use pkg.tir.tag.{BREAK, CALL, COERCE, DROP, LOAN_END, MATCH, READ, REF, SCOPE, STORE}
 use pkg.tir.topo.{Topology, view}
 use pkg.types.intern.NONE
@@ -92,14 +92,12 @@ pub fn local_lending_calls(
     calls
 
 # Each value's uses but its drops, and the last of them.
-fn use_ends(b: &Body) -> (List[u32], List[u32]):
+fn use_ends(b: &Body, ops: &OperandTable) -> (List[u32], List[u32]):
     let mut counts: List[u32] = List::filled(b.len(), 0)
     let mut last: List[u32] = List::filled(b.len(), NONE)
-    let mut scratch: List[Operand] = []
-    let mut ops: List[Use] = []
     for i in 0..b.len():
-        operands(b, i, &mut scratch, &mut ops)
-        for op in &ops:
+        for k in ops.at(i):
+            op := &ops.uses[k]
             if op.role != .Dropped:
                 counts[usize(op.value)] += 1
                 last[usize(op.value)] = word(i)
@@ -112,14 +110,13 @@ pub struct ReferenceUses:
     pub calls: List[u32]
 
 pub fn reference_uses(b: &Body, cx: *dyn OwnCx) -> ReferenceUses:
-    let (counts, last) = use_ends(b)
+    ops := operand_table(b)
+    let (counts, last) = use_ends(b, &ops)
     let mut read_through: List[bool] = List::filled(b.len(), true)
     let mut through = ReadThrough {}
-    let mut scratch: List[Operand] = []
-    let mut ops: List[Use] = []
     for i in 0..b.len():
-        operands(b, i, &mut scratch, &mut ops)
-        for op in &ops:
+        for k in ops.at(i):
+            op := &ops.uses[k]
             if !through.permits(b, i, op.value):
                 read_through[usize(op.value)] = false
     calls := local_lending_calls(b, cx, &counts, &last)
@@ -306,6 +303,7 @@ pub fn frame_lending_roots(
     roots: &List[u32],
     reads: &List[u32],
     neutral: &List[bool],
+    ops: &OperandTable,
 ) -> List[bool]:
     let mut lends: List[bool] = List::filled(b.local_ty.len(), true)
     let mut mutable: List[bool] = List::filled(b.local_ty.len(), false)
@@ -314,8 +312,6 @@ pub fn frame_lending_roots(
             mutable[usize(roots[i])] = true
     let mut q = Lending { cx }
     let mut through = ReadThrough {}
-    let mut scratch: List[Operand] = []
-    let mut ops: List[Use] = []
     for i in 0..b.len():
         tag := b.tags[i]
         w := b.a[i]
@@ -336,8 +332,8 @@ pub fn frame_lending_roots(
                     allowed = (tag == REF || neutral[i]) && q.frame_path(b, w)
                 if !allowed:
                     lends[usize(root)] = false
-        operands(b, i, &mut scratch, &mut ops)
-        for op in &ops:
+        for k in ops.at(i):
+            op := &ops.uses[k]
             v := usize(op.value)
             root := roots[v]
             if op.role == .Dropped || root == NONE:
@@ -378,7 +374,7 @@ pub fn frame_reference_uses(
             any = true
     if !any:
         return []
-    let (counts, last) = use_ends(b)
+    let (counts, last) = use_ends(b, &*at.operands(b))
     calls := local_lending_calls(b, cx, &counts, &last)
     let mut wanted: List[bool] = List::filled(b.local_ty.len(), false)
     let some = false
