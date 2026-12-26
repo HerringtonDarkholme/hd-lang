@@ -8,7 +8,7 @@
 
 use hd_base::{DefId, PathId};
 use hd_intern::{PathKind, PathTable};
-use hd_types::{BoundaryItems, Prim};
+use hd_types::BoundaryItems;
 
 /// Shared module spellings for source seeding, runtime roots and textual import hints.
 pub const CORE_MODULE: &str = "std.core";
@@ -42,8 +42,6 @@ pub(crate) const RESULT_MODULE: &str = "std.result";
 pub(crate) const TEXT_MODULE: &str = "std.text";
 pub(crate) const NUM_MODULE: &str = "std.num";
 
-/// Primitive membership predicate for one sealed numeric family.
-pub(crate) type NumericFamily = fn(Prim) -> bool;
 /// `std.simd`, whose `Simd` and `Mask` are compiler-known types
 /// (`types.simd.known`). No language rule needs it, so it is no
 /// prerequisite of every program ([`item_modules`] leaves it out): a
@@ -151,7 +149,6 @@ pub struct KnownItems {
     // std.num
     pub num: DefId,
     pub integer: DefId,
-    numeric: [(DefId, NumericFamily); 5],
     pub float: DefId,
     // std.ops
     pub default: DefId,
@@ -383,9 +380,6 @@ pub struct KnownItems {
     /// (`std-testing.runner.binding`).
     pub test_runner: DefId,
     pub test_execution: DefId,
-    /// The sealed traits, in the order of the table in spec/lang/09-traits.md
-    /// "Sealed Traits" (`trait.sealed.list`).
-    sealed: [DefId; 21],
 }
 
 impl KnownItems {
@@ -489,8 +483,6 @@ impl KnownItems {
         let inspectable = item(META_MODULE, "Inspectable");
         let num = item(NUM_MODULE, "Num");
         let integer = item(NUM_MODULE, "Integer");
-        let signed = item(NUM_MODULE, "Signed");
-        let unsigned = item(NUM_MODULE, "Unsigned");
         let float = item(NUM_MODULE, "Float");
         let copy = item(CORE_MODULE, "Copy");
         let marker = item(META_MODULE, "Marker");
@@ -680,36 +672,6 @@ impl KnownItems {
             prop_with_case: item(TESTING_MODULE, "prop_with_case"),
             test_runner: item(TESTING_MODULE, "TestRunner"),
             test_execution: item(TESTING_MODULE, "TestExecution"),
-            numeric: [
-                (num, |p| p.is_integer() || p.is_float()),
-                (integer, Prim::is_integer),
-                (float, Prim::is_float),
-                (signed, |p| p.is_integer() && !p.is_unsigned()),
-                (unsigned, Prim::is_unsigned),
-            ],
-            sealed: [
-                any,
-                any_val,
-                any_ref,
-                suspend,
-                inspectable,
-                structure,
-                union_type,
-                num,
-                integer,
-                signed,
-                float,
-                tuple,
-                fn_trait,
-                fn_mut_trait,
-                static_bound,
-                copy,
-                marker,
-                send,
-                sync,
-                wire,
-                remote,
-            ],
             marker,
             send,
             sync,
@@ -721,13 +683,6 @@ impl KnownItems {
             handle_call: item(REMOTE_MODULE, "handle_call"),
         }
     }
-
-    /// The sealed traits (`trait.sealed.list`), which only the compiler
-    /// and the standard library implement (`types.sealed.no-impl`).
-    #[must_use]
-    pub(crate) fn is_sealed(&self, d: DefId) -> bool {
-        self.sealed.contains(&d)
-    }
 }
 
 impl KnownItems {
@@ -736,82 +691,6 @@ impl KnownItems {
     #[must_use]
     pub fn is_fact_lookup(&self, def: DefId) -> bool {
         def != DefId::NONE && (def == self.fact_find || def == self.fact_find_ref)
-    }
-}
-
-/// The sealed traits of std modules that are no language prerequisite
-/// (`trait.sealed.atomic-value`, `trait.sealed.lane`), by module and name. A known item's
-/// module is checked for every program ([`item_modules`]), so these are
-/// matched by path where an implementation is lowered instead: one
-/// comparison per `impl` of a trait, and `std.sync` stays unbuilt in a
-/// program that does not use it.
-pub(crate) const SEALED_BY_PATH: &[(&str, &str)] = &[
-    ("std.sync", "AtomicValue"),
-    ("std.sync", "AtomicInt"),
-    (SIMD_MODULE, "Lane"),
-    (SIMD_MODULE, "IntLane"),
-    (SIMD_MODULE, "FloatLane"),
-    (SIMD_MODULE, "SignedLane"),
-];
-
-/// The implementers of a sealed trait a blanket implementation may range
-/// over (`trait.target.sealed-blanket`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum BlanketSet {
-    /// The types std lists by one impl each: the numeric, lane and atomic
-    /// traits.
-    Listed,
-    /// The function types of one signature: `Fn` and `FnMut`.
-    Function,
-}
-
-impl KnownItems {
-    /// The set a blanket implementation bounded by `d` ranges over, when
-    /// `d` is a sealed trait whose implementers are a list or one
-    /// signature's function types (`trait.target.sealed-blanket`).
-    #[must_use]
-    pub(crate) fn blanket_set(&self, paths: &PathTable, d: DefId) -> Option<BlanketSet> {
-        if d == DefId::NONE {
-            None
-        } else if d == self.fn_trait || d == self.fn_mut_trait {
-            Some(BlanketSet::Function)
-        } else if d == self.num
-            || d == self.integer
-            || d == self.float
-            || (!self.is_sealed(d) && self.is_sealed_trait(paths, d))
-        {
-            Some(BlanketSet::Listed)
-        } else {
-            None
-        }
-    }
-
-    /// The sealed families admitted for std numeric implementations
-    /// (trait.target.numeric-family). Membership is independent of which
-    /// modules have already been lowered.
-    #[must_use]
-    pub(crate) fn numeric_family(&self, d: DefId) -> Option<NumericFamily> {
-        self.numeric
-            .iter()
-            .find(|(id, _)| *id == d)
-            .map(|(_, test)| *test)
-    }
-
-    /// Whether `d` is sealed: a known sealed trait, or one of
-    /// [`SEALED_BY_PATH`].
-    #[must_use]
-    pub(crate) fn is_sealed_trait(&self, paths: &PathTable, d: DefId) -> bool {
-        self.is_sealed(d)
-            || self.numeric_family(d).is_some()
-            || SEALED_BY_PATH.iter().any(|&(m, n)| {
-                let mut segs = m.split('.');
-                let mut at = paths.find(PathId::NONE, PathKind::Package, segs.next().unwrap_or(""));
-                for s in segs {
-                    at = at.and_then(|p| paths.find(p, PathKind::Module, s));
-                }
-                at.and_then(|m| paths.find(m, PathKind::Item, n))
-                    .is_some_and(|p| p.raw() == d.raw())
-            })
     }
 }
 

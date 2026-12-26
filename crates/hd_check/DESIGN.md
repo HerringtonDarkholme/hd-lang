@@ -1728,7 +1728,7 @@ owning a second solver.
 
 | Component | Owns | Does not own |
 | --- | --- | --- |
-| Resolution (`selfhost/src/resolve`) | impl heads, bound plans and derived heads in the interface; every header check that needs no solver: orphan, module ownership, targets, unconstrained parameters, sealed traits, per-member `dyn` availability, template placement, associated-type bindings; the overlap check (`Universe::trait_overlaps`) | goals |
+| Resolution (`selfhost/src/resolve`) | impl heads, bound plans and derived heads in the interface; every header check that needs no solver: orphan, module ownership, targets, unconstrained parameters, sealed traits, per-member `dyn` availability, template placement, associated-type bindings | goals |
 | **Trait solver (`hd_types::solver`, this document)** | `Implements`, `Instantiations` and the trait part of `Methods`; canonical goals and the memo; selection for codegen (`select`, `normalize_concrete`); `FailInfo` | inference variables (it reads them, never writes them), diagnostic text, spans |
 | Candidate lookup (`hd_types::lookup`) | owner units, unowned rows, the candidate directory, impl universes | answers |
 | Header checks (`header.hd`, for each module) | each impl's supertrait checks, newtype bases, delegation targets: goals under the item's environment ([crates/hd_iface/DESIGN.md §4.10.1](../hd_iface/DESIGN.md#4101-header-validation-stages)) | the answers |
@@ -2401,7 +2401,7 @@ binding-constrained parameters the same way.
 | a second template; `@derive` beside a written impl or a block for the same trait | the module's heads | unit interface | `overlapping-impl` |
 | law partners all derived or all written | the module's heads | unit interface | `mixed-derived-law` |
 | supertraits of an impl | the solver, under the impl's environment | `HeaderCheck(F)` | `missing-supertrait-implementation` |
-| overlap between impls | heads of one trait across the program graph | `Coherence` task | `overlapping-impl` |
+| overlap between impls | heads of one trait in the units its impls name | body stage; `Coherence` for units that do not name each other | `overlapping-impl` |
 | duplicate inherent members | inherent heads of one type, in its module | unit interface | `duplicate-inherent-member` |
 | a written impl missing trait methods or binding an undeclared associated type | the impl and its trait | body stage | `missing-trait-method`, `extra-trait-member` |
 
@@ -2410,27 +2410,24 @@ heads, so it runs before any body and caches with the interface.
 
 ### 5.2 The Overlap Check
 
-One `Coherence` task (`hd_driver::Run::coherence`) checks traits whose
-`coh_key` changed, reading other findings from the package's coherence
-rows (crates/hd_cache/DESIGN.md §5.3).
-
-`Universe::trait_overlaps` expands numeric-family heads, sorts them in
-content order and indexes earlier heads by the outer constructors of
+`selfhost/src/check/coherence.hd` expands numeric-family heads, orders
+them by content and indexes earlier heads by the outer constructors of
 the target and first trait argument. It unifies compatible candidates,
 reports content-ordered witnesses, and detects written tuple impls beside
 a tuple template directly. Constructor-disjoint heads avoid pairwise
-unification; wildcard heads compare with compatible earlier heads.
+unification; wildcard heads compare with compatible earlier heads. What a
+unit's own check compares, and what one `Coherence` task
+(`hd_driver::Run::coherence`) compares for the program, is in
+[crates/hd_iface/DESIGN.md §4.12.3](../hd_iface/DESIGN.md#4123-coherence).
 
 ### 5.3 Why No Global Index
 
 - **Selection needs no global view.** Ownership confines the impls a goal
   can use to at most `2 + len(Args)` units, plus the universe's unowned
   rows and, for open arguments, the candidate directory (section 3.2).
-- **Coherence needs a per-trait view, not a global one.** Each trait is
-  one task keyed by its sorted head hashes, so an edit reruns only the
-  traits whose heads changed. A head hash is `H(head, rank)`: the rank
-  decides which impl of a pair is reported, so swapping two overlapping
-  impls reruns the task.
+- **Coherence needs the units a head names, not a global view.** Only the
+  impls that a trait argument alone places need the program, so an edit of
+  one unit checks the overlaps of the units that name it.
 - **A global index would be a shared mutable structure** built as units
   finish, and its state at a given moment would depend on the schedule.
   The owner tables are frozen with their unit, so a body can solve
@@ -2982,7 +2979,7 @@ What bounds each case:
 | [Supertraits](../../spec/lang/09-traits.md#supertraits), [Supertrait Bindings](../../spec/lang/09-traits.md#supertrait-bindings) | `body.hd`; `header.hd` |
 | [Associated Types](../../spec/lang/09-traits.md#associated-types), [Associated Type Bindings](../../spec/lang/09-traits.md#associated-type-bindings) | `hd_check` normalization; `hd_iface::assoc` |
 | [Implementation Targets](../../spec/lang/09-traits.md#implementation-targets), [Implementation Ownership](../../spec/lang/09-traits.md#implementation-ownership) | resolution header checks; `hd_types::lookup` |
-| [Overlap](../../spec/lang/09-traits.md#overlap) | `hd_iface::Universe::trait_overlaps`; bound plans |
+| [Overlap](../../spec/lang/09-traits.md#overlap) | `selfhost/src/check/coherence.hd`; bound plans |
 | [Derived Implementations](../../spec/lang/09-traits.md#derived-implementations), [Templates](../../spec/lang/14-annotations.md#templates), [Derived Bounds](../../spec/lang/14-annotations.md#derived-bounds) | derived heads; `derive.hd` |
 | [Method Resolution](../../spec/lang/09-traits.md#method-resolution), [Trait Availability](../../spec/lang/09-traits.md#trait-availability) | `Search::methods`; the module's method index |
 | [Instantiations Of One Generic Trait](../../spec/lang/09-traits.md#instantiations-of-one-generic-trait), [Inference Through A Bound](../../spec/lang/04-type-system.md#inference-through-a-bound) | `Search::instantiations`; `instantiate.hd` |

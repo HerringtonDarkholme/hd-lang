@@ -1,0 +1,14 @@
+# test: a bare return is refused where the function returns a value, and allowed where it returns void
+
+use std.console.print
+
+fn stop_early(ready: bool):
+    if ready:
+        return
+    print("not ready")
+
+fn total() -> i32:
+    return # diagnostic: type-mismatch
+
+stop_early(true)
+print("{total()}")

@@ -169,8 +169,6 @@ pub struct Counters {
     /// the solver's tables and the method index read whole: the ones the
     /// run named.
     pub iface_other_records: usize,
-    /// Impl head pairs the coherence check unified (§4.12.3).
-    pub overlap_pairs: usize,
     pub emitted: usize,
     pub stage_ns: BTreeMap<&'static str, u64>,
     pub deep_hashes: BTreeMap<String, Hash128>,

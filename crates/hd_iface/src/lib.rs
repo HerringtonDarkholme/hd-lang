@@ -11,7 +11,6 @@ pub mod anchor;
 pub mod assoc;
 pub mod const_eval;
 pub mod facts;
-pub mod header;
 pub mod iface;
 pub mod intrinsics;
 pub mod known;
@@ -20,7 +19,6 @@ pub mod module_wire;
 pub mod view;
 pub mod work;
 
-pub use header::Universe;
 pub(crate) use iface::Mark;
 pub use iface::{
     AllocKind, CallAttrs, Export, Field, FnAttrs, FnSig, Generic, HeadKind, ImplKind, Item,

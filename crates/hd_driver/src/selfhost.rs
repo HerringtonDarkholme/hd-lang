@@ -424,6 +424,14 @@ pub(crate) struct OrderRun {
     pub insts: std::ops::Range<u32>,
 }
 
+/// Two implementations that overlap, each its unit's path and its own: the one
+/// at fault, and an earlier one.
+pub(crate) struct Overlap {
+    pub item: (String, String),
+    pub beside: (String, String),
+    pub message: String,
+}
+
 /// Reads what `write_told` of `selfhost/src/check/joint.hd` wrote.
 fn read_told(r: &mut hd_base::wire::Reader<'_>) -> Option<Vec<Told>> {
     (0..r.count())
@@ -476,6 +484,35 @@ impl Held<'_> {
         })
     }
 
+    /// The implementations that overlap in `units`, each a path and whether
+    /// the check stage judges its modules, and that no unit's check finds:
+    /// `apart` of `selfhost/src/check/coherence.hd`.
+    ///
+    /// # Errors
+    /// As [`Self::check`]'s.
+    pub(crate) fn apart<'u>(
+        &mut self,
+        units: impl Iterator<Item = (&'u str, bool)>,
+        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
+    ) -> Result<Vec<Overlap>, NotImplemented> {
+        let mut job = String::from("apart\n");
+        for (path, judged) in units {
+            job.push(if judged { '+' } else { '-' });
+            job.push_str(path);
+            job.push('\n');
+        }
+        self.answer("apart", Stage::Coherence, job.into_bytes(), serve, |r| {
+            let at = |r: &mut hd_base::wire::Reader<'_>| (r.str().to_owned(), r.str().to_owned());
+            let count = r.count();
+            let one = |_| Overlap {
+                item: at(r),
+                beside: at(r),
+                message: r.str().to_owned(),
+            };
+            Some((0..count).map(one).collect())
+        })
+    }
+
     /// The answer to the job `ask` about `parts`, which `read` reads.
     fn ask<T>(
         &mut self,
@@ -490,12 +527,31 @@ impl Held<'_> {
         for part in parts {
             job.blob(part);
         }
+        self.answer(
+            ask,
+            Stage::PackageResult,
+            job.bytes,
+            &mut |_| Vec::new(),
+            read,
+        )
+    }
+
+    /// The answer to `job`, which `read` reads: the job `ask`, of the stage
+    /// `stage`.
+    fn answer<T>(
+        &mut self,
+        ask: &str,
+        stage: Stage,
+        job: Vec<u8>,
+        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
+        read: impl FnOnce(&mut hd_base::wire::Reader<'_>) -> Option<T>,
+    ) -> Result<T, NotImplemented> {
         let bug = |why: &str| {
             let what = format!("the front stage failed on the job `{ask}`: {why}");
-            NotImplemented::bug(Stage::PackageResult, what)
+            NotImplemented::bug(stage, what)
         };
         let given = Given::Unit(Box::default());
-        let Given::Unit(columns) = self.run(job.bytes, given, &mut |_| Vec::new(), bug)? else {
+        let Given::Unit(columns) = self.run(job, given, serve, bug)? else {
             // ruled out: a job's columns stay the kind it was given.
             return Err(bug("a job of modules gave a file"));
         };

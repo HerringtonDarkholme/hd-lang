@@ -1,0 +1,11 @@
+# test: a test block without ? is void, so a final value of another type is refused
+
+fn count(items: List[i32]) -> usize:
+    items.len()
+
+tests:
+    it("discards the count"):
+        _ := count([1, 2])
+
+    it("leaves the count"):
+        count([1, 2]) # diagnostic: type-mismatch

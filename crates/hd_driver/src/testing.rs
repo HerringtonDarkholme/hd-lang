@@ -207,34 +207,6 @@ pub fn encode_overlaps(found: &[(hd_base::DefId, hd_base::DefId, String)]) -> Op
     crate::encode_overlaps(found, &[])
 }
 
-/// One trait's coherence row: its key, stable path and findings.
-pub type CohRow = (hd_base::Hash128, String, Vec<(String, String, String)>);
-
-/// The coherence rows `traits`, with no unit rows, encoded.
-#[must_use]
-pub fn encode_coh_rows(traits: Vec<CohRow>) -> Vec<u8> {
-    let rows = crate::CohRows {
-        traits: traits
-            .into_iter()
-            .map(|(key, trait_, found)| crate::CohRow { key, trait_, found })
-            .collect(),
-        units: Vec::new(),
-    };
-    crate::encode_coh_rows(&rows)
-}
-
-/// The trait rows of encoded coherence rows.
-#[must_use]
-pub fn decode_coh_rows(bytes: &[u8]) -> Option<Vec<CohRow>> {
-    let rows = crate::decode_coh_rows(bytes)?;
-    Some(
-        rows.traits
-            .into_iter()
-            .map(|r| (r.key, r.trait_, r.found))
-            .collect(),
-    )
-}
-
 /// The checked entry of module `m` in `out`, if it was checked.
 #[must_use]
 pub fn checked_entry(out: &crate::Output, m: usize) -> Option<&std::sync::Arc<[u8]>> {
