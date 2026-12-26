@@ -24,6 +24,7 @@ pub use self.{
     settings,
     removal,
     sites,
+    sound,
     sources,
     summaries,
     test_items,

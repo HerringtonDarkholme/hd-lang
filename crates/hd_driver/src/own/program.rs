@@ -29,7 +29,8 @@ impl Env<'_> {
         let Some(all) = &self.run.summaries else {
             return Ok(());
         };
-        let unnamed = self.unnamed_calls(bodies.filter(|b| b.kind == BodyKind::DeriveInstance))?;
+        let derived: Vec<_> = (bodies.filter(|b| b.kind == BodyKind::DeriveInstance)).collect();
+        let unnamed = self.open_owned(&derived)?;
         all.recorded.lent_after_collection(|&(item, _), lent| {
             let owner = hd_base::DefId::from_raw(
                 (self.run.names().paths)

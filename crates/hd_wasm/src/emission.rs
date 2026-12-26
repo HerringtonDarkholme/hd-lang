@@ -14,9 +14,9 @@ use hd_types::Ty;
 use crate::module::wire::Emitted;
 use crate::module::wire::{Out, Wire as _};
 use crate::module::{Facts, Module, ShimRequest};
-use crate::ported::{AskShims, Broken, Link, Reads, Refused, Unit};
+use crate::ported::{Answer, AskShims, Broken, Link, Reads, Refused, Unit};
 use crate::units::Keys;
-use crate::{Input, StoredUnit, emit};
+use crate::{Input, StoredUnit, SummaryReads, emit};
 
 /// One instance's unit on its way to the merge.
 pub(crate) struct Made {
@@ -38,7 +38,7 @@ struct Part {
     checked: Option<Unit>,
     /// The emitter's answer, and its request's place among the link's and
     /// its own in it.
-    answer: Option<(usize, usize, Unit)>,
+    answer: Option<(usize, usize, (Unit, SummaryReads))>,
 }
 
 /// The units of `input`'s instances, in the link's order.
@@ -91,7 +91,7 @@ pub(crate) fn instances<'a>(
     let answered = hd_sched::par_map(&batches, |ids_of| {
         let _span =
             hd_base::trace::span("phase", || format!("link: emit batch of {}", ids_of.len()));
-        let link = Link::new(input, m, groups, &ids[ids_of.clone()])?;
+        let link = Link::new(input, m, groups, &ids[ids_of.clone()]);
         let answers = input.ported.emit(&link)?;
         Ok((link, answers))
     });
@@ -107,7 +107,7 @@ pub(crate) fn instances<'a>(
         links.push(link);
     }
     hd_sched::par_each_mut(&mut parts, |_, part| {
-        let Some((of, n, unit)) = part.answer.take() else {
+        let Some((of, n, (unit, emitted))) = part.answer.take() else {
             return;
         };
         let own = table.key[part.id.idx()];
@@ -119,10 +119,12 @@ pub(crate) fn instances<'a>(
             assert_same(&unit, &stored, path);
             return;
         }
-        // What the unit read of other bodies and of other instances.
-        let read = links[of].reads_of(n);
         part.unit = Some(match (keys, part.key) {
-            (Some(keys), Some(key)) => store(facts, keys, (own, key), unit, read, known(part.id)),
+            (Some(keys), Some(key)) => {
+                // What the unit read of other bodies and of other instances.
+                let read = links[of].reads_of(input, n, &emitted);
+                store(facts, keys, (own, key), unit, read, known(part.id))
+            }
             _ => unit,
         });
     });
@@ -320,13 +322,15 @@ impl Shims<'_, '_, '_, '_> {
         &mut self,
         link: &Link<'_>,
         ask: ShimRequest,
-        answer: Result<Unit, Refused>,
+        answer: Answer,
     ) -> StageResult<Vec<ShimRequest>> {
-        let unit = answer.map_err(|why| {
+        let (unit, _) = answer.map_err(|why| {
             why.limit
                 .and_then(|limit| broken(self.input, limit))
                 .unwrap_or_else(|| stage_bug("a count shim", &why.why))
         })?;
+        // A shim's body calls nothing that takes a count, so its emission
+        // reads no other body.
         let mut unit = Emitted::read(unit).ok_or_else(another_form)?;
         let asked = unit.shims().collect();
         if let Some(stored) = self.checked.remove(&ask.key) {
@@ -339,7 +343,7 @@ impl Shims<'_, '_, '_, '_> {
         {
             let read = link.shim_reads(self.input, &ask);
             let known = self.known(&ask);
-            unit = store(&self.facts, keys, (ask.key, key), unit, &read, &known);
+            unit = store(&self.facts, keys, (ask.key, key), unit, read, &known);
         }
         self.made.insert(ask.key, unit);
         Ok(asked)
@@ -377,13 +381,13 @@ fn store(
     keys: &Keys<'_, '_>,
     (own, key): (Hash128, Hash128),
     mut unit: Emitted,
-    read: &Reads,
+    read: Reads,
     known: &[Ty],
 ) -> Emitted {
     let entry = || {
         Some((
             read.summaries.as_ref()?,
-            keys.reads(facts, own, read.insts.clone())?,
+            keys.reads(facts, own, read.insts)?,
         ))
     };
     if let Some((summaries, reads)) = entry() {

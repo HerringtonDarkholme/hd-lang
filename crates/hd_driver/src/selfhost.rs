@@ -994,7 +994,7 @@ impl hd_wasm::ported::Emitter for Emit<'_> {
     fn emit(
         &self,
         link: &hd_wasm::ported::Link<'_>,
-    ) -> hd_base::StageResult<Vec<Result<hd_wasm::ported::Unit, hd_wasm::ported::Refused>>> {
+    ) -> hd_base::StageResult<Vec<hd_wasm::ported::Answer>> {
         let bug = |why: String| {
             NotImplemented::bug(
                 Stage::Emit,
@@ -1024,8 +1024,15 @@ impl hd_wasm::ported::Emitter for Emit<'_> {
         .map_err(bug)?;
         #[cfg(feature = "testing")]
         recording.done();
+        let (run, p) = (self.env.run, self.env.p);
+        let reads = |of: &[u32]| {
+            let of: Option<Vec<_>> = of.iter().map(|&n| notes.get(n as usize)).collect();
+            let of = of?;
+            let read = run.record_link(p, &mut || of.iter().for_each(|note| note.read()));
+            Some(read.map(Into::into))
+        };
         let mut units =
-            hd_wasm::ported::read_units(&answer, link, self.pool, self.paths, self.syms)?;
+            hd_wasm::ported::read_units(&answer, link, self.pool, self.paths, self.syms, &reads)?;
         request.settle(&mut units);
         hd_base::work::add(Counter::StageUnits, units.len() as u64);
         Ok(units)

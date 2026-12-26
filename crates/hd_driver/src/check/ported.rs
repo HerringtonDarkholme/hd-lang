@@ -218,6 +218,9 @@ pub struct Summary {
     /// The results and rows that its items take from its bodies, and those
     /// that a remote implementation's callers see.
     pub inferred: Vec<Inferred>,
+    /// What the ownership passes ask of its bodies, which the driver keeps as
+    /// it is (`selfhost/src/check/passed.hd`).
+    pub passed: Vec<u8>,
 }
 
 /// A top-level binding of a [`Summary`].
@@ -292,6 +295,7 @@ impl Summary {
             };
             out.inferred.push(Inferred { def, ret, row });
         }
+        out.passed = r.blob().to_vec();
         (r.ok() && r.at_end()).then_some(out)
     }
 }
@@ -448,9 +452,9 @@ impl Cases {
 /// How the stage's check of one body ended.
 #[derive(Debug)]
 pub enum Given {
-    /// Its TIR's wire form, and that of what it has beside it
-    /// ([`Beside`]). It has no diagnostic: hd's checker gives no warnings.
-    Checked { tir: Arc<Vec<u8>>, beside: Vec<u8> },
+    /// Its TIR's wire form. It has no diagnostic: hd's checker gives no
+    /// warnings.
+    Checked(Arc<Vec<u8>>),
     /// The body has an error.
     Refused(Refusal),
     /// The form of the body that the checker does not support.
@@ -572,7 +576,7 @@ impl Ported {
         let refused = || {
             self.bodies.iter().filter_map(|(key, given)| match given {
                 Given::Refused(refusal) => Some((key.def, refusal)),
-                Given::Checked { .. } | Given::Declined(_) | Given::Broken(_) => None,
+                Given::Checked(_) | Given::Declined(_) | Given::Broken(_) => None,
             })
         };
         let erring: HashSet<DefId> = refused()
@@ -599,7 +603,7 @@ impl Ported {
                 };
                 Some((node, format!("{why}, in `{item}`")))
             }
-            Given::Checked { .. } | Given::Refused(_) | Given::Broken(_) => None,
+            Given::Checked(_) | Given::Refused(_) | Given::Broken(_) => None,
         });
         let derived = match &self.head.derived {
             Derivations::Left(why) => Some(why),
@@ -692,7 +696,7 @@ impl Ported {
         let mut out = Whole::default();
         for (_, key) in &keys {
             let body = match &self.bodies[key] {
-                Given::Checked { tir, .. } => {
+                Given::Checked(tir) => {
                     // Its bytes say a default's kind.
                     let fact = matches!(key.part, Part::Facts | Part::Derived);
                     let kind = fact.then_some(BodyKind::Fact);

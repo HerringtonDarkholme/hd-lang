@@ -400,6 +400,12 @@ tests:
         ]:
             assert(!declares_nothing(text), reason=text)
 
+    it("marks a file whose decorator is named `host`"):
+        host := fn(text: string) -> bool: names_host(&lex(text.to_utf8()).tokens, text)
+        assert(host("@host\npub trait Db:\n    fn get(&self) -> i64\n"))
+        for none in ["", "# @host\nhost := \"@host\"\n", "@derive(Eq)\nstruct S:\n    host: i64\n"]:
+            assert(!host(none), reason=none)
+
     # The names that the grouped `use` line `line` binds, as `name=local`.
     fn names(line: string) -> List[string]:
         lexed := lex(line.to_utf8())

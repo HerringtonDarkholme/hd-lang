@@ -1206,6 +1206,35 @@ fn stage_questions_do_not_double_with_alias_depth() {
     });
 }
 
+// Driver: collection asks for each body past the depth limit by itself, and
+// no walk owns one, so a walk begun for it is a job that finds nothing: a
+// list nested 64 deep took 11 more for each level past 32 (`list-type-nest`
+// of the scale metric).
+#[test]
+fn a_body_past_the_depth_limit_starts_no_walk() {
+    on_test_stack(|| {
+        let goal = Goal::Program {
+            entry: "main".into(),
+        };
+        let questions = |n: usize| {
+            let (open, close) = ("List[".repeat(n), "]".repeat(n));
+            let (first, last) = ("[".repeat(n), "]".repeat(n));
+            let source = format!(
+                "pub fn main() -> void $ Console:\n    let xs: {open}i32{close} = {first}1{last}\n    println(\"${{xs.len()}}\")\n"
+            );
+            let (out, asked) = hd_driver::work::count_stage_asks(|| compile(&source, &goal));
+            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
+            asked
+        };
+        questions(2);
+        let (a, b) = (questions(40), questions(72));
+        assert!(
+            a > 0 && b <= a + 32,
+            "questions at depth 40 and 72: {a} and {b}"
+        );
+    });
+}
+
 /// A list of a tuple doubled through `n` aliases over `i32`, so its
 /// type takes 2^(n + 2) bytes, past `types.limit.value-size` from 29 on.
 /// The source grows linearly in `n`.

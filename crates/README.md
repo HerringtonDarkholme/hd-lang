@@ -312,7 +312,7 @@ Before the first cargo command in a checkout, and after an edit of a listed
 source or of `lib/std`, run:
 
 ```sh
-bash scripts/build-stages.sh   # 4 s the first time, else 0.3 s
+bash scripts/build-stages.sh --hd   # what `hd` holds; without --hd, the website's too
 ```
 
 - [`selfhost/STAGES`](../selfhost/STAGES) lists the stages and their sources.

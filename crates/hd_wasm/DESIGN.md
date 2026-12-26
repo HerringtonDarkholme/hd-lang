@@ -2830,9 +2830,11 @@ object files.
   bodies. The store records each such query with its answer, as
   `hd_driver/src/own/reuse.rs` records an owned component's
   (`UnitStore::record`), and reuses a unit only while each answer is the
-  same. Facts made before emission or shared by the units of one body
-  (a body's calls, a callee's row) record their own reads, which each
-  unit that uses them takes in (`UnitStore::absorb`). Each unit emits
+  same. What the emitter asks about a body's calls
+  (`selfhost/src/emit/sites.hd`) it names in the answer, with each unit
+  that is written from the body. A callee's row, which the units of many
+  bodies share, records its own reads, which each unit that uses it takes
+  in (`UnitStore::absorb`). Each unit emits
   under the link's closed-world mutation targets on whichever thread
   runs it, and the link's key holds them, so an edit that changes which
   types the program writes emits every unit again. Under the TIR
