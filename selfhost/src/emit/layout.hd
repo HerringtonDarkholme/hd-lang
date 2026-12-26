@@ -106,6 +106,34 @@ impl Leaf:
     pub fn after(&self, by: u32) -> Leaf:
         Leaf { offset: self.offset + by, val: self.val, bytes: self.bytes, signed: self.signed }
 
+## Which of `leaves` of one value hold every byte of all of them, by place, in
+## their order: a leaf inside another is left out. The variants of an enum lay
+## their payloads over each other, and each of the enum's values holds the bits
+## that its bytes have in memory (`pkg.emit.discr`), so writing these writes
+## the value, as LLVM copies an enum by its widest scalars.
+##
+## Cost: one pass where no two leaves meet, else one sort.
+pub fn outermost(leaves: &List[Leaf]) -> List[usize]:
+    n := leaves.len()
+    let end: u32 = 0
+    let apart = true
+    for l in leaves:
+        apart = apart && l.offset >= end
+        end = l.offset + u32(l.bytes)
+    if apart:
+        return [for k in 0..n => k]
+    let mut order = [for k in 0..n => k]
+    order.sort_by_key(fn(k): (leaves[*k].offset, 255 - leaves[*k].bytes, *k))
+    let mut out: List[usize] = []
+    end = 0
+    for k in order:
+        l := &leaves[k]
+        if l.offset + u32(l.bytes) > end:
+            end = l.offset + u32(l.bytes)
+            out.push(k)
+    out.sort()
+    out
+
 ## Bytes of a value with invalid values (rustc's `Niche`): the unsigned
 ## scalar at `offset`, `bytes` wide, whose valid values are
 ## `start..=end`, wrapping at its width. `size` is the scalar's whole
@@ -1658,3 +1686,20 @@ fn ref_text(r: &RefLeaf) -> string:
     guards := [for g in &r.guards => "${discr_text(&g._0)}=${g._1}/${g._2}"].join(",")
     counted := if r.counted: "c" else: "l"
     "${r.value}:$counted:[$guards]"
+
+tests:
+    use std.testing.assert_equal
+
+    it("writes a value by the leaves that hold all its bytes"):
+        leaf := fn(offset: u32, bytes: u8) -> Leaf:
+            Leaf { offset, val: if bytes == 8: I64 else: I32, bytes, signed: false }
+        held := fn(leaves: List[(u32, u8)]) -> List[usize]:
+            outermost(&[for (at, n) in leaves => leaf(at, n)])
+        # A pair, whatever the order of its fields.
+        assert_equal(held([(0, 8), (8, 4)]), [0, 1])
+        assert_equal(held([(8, 4), (0, 8)]), [0, 1])
+        # A tag, and payloads at one offset; two that meet and hold bytes of
+        # their own stay.
+        payloads := [(0, 1), (4, 4), (8, 2), (8, 4), (8, 8), (10, 1), (12, 4), (14, 4)]
+        assert_equal(held(payloads), [0, 1, 4, 7])
+        assert_equal(held([(0, 4), (0, 4)]), [0])

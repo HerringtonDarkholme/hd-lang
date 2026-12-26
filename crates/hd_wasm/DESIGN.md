@@ -669,9 +669,10 @@ lowers their instructions.
   pair. Variants share a value where they have the same leaf at the same
   offset. A value the taken variant does not use holds the bytes that
   variant puts there, as a load from memory gives it
-  (`layout::variant_steps`), so the values store in any order and a load,
-  a store or a copy is one per value, with no branch on the tag. Every
-  counted address is a whole value.
+  (`layout::variant_steps`), so the values store in any order with no branch
+  on the tag, and a store writes only those whose bytes no wider one holds
+  (`outermost`), as LLVM copies an enum by its widest scalars. Every counted
+  address is a whole value.
 - **Matches on enums.** A decision's chain of
   `SwitchTag`s on one value branches once on the tag: two targets that
   only go to arms are one `br_if`. A single window of fewer than four

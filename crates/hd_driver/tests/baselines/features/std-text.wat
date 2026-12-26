@@ -31,7 +31,6 @@
     local.tee $t0
     global.set $stack
     ;; 19 |     for f in line.split(","):
-    local.get $t0
     i32.const 485 ;; &","
     i32.load8_u $heap
     local.tee $t1
@@ -41,6 +40,7 @@
     i64.and
     i32.wrap_i64
     local.set $t1
+    drop
     ;; 18 |     let mut n = 0
     local.get $t0
     i64.const 0
@@ -54,7 +54,6 @@
     local.get $t0
     local.get $line.1
     i32.store $heap offset=44
-    i32.store8 $heap offset=8
     local.get $t0
     local.get $t1
     i32.store $heap offset=8

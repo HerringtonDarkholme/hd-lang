@@ -1671,7 +1671,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl Url.path_segments" (param $t1 i32) (result i32 i32 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i64) (local $t13 i32)
+  (func $"impl Url.path_segments" (param $t1 i32) (result i32 i32 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i64) (local $t12 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -1949,49 +1949,46 @@
       local.set $t8
       local.set $t9
       local.set $t10
+      local.set $t10
       local.set $t11
-      local.set $t12
       local.get $t0
       i64.const 0
       i64.store $heap offset=40
       local.get $t0
       i32.const 48
       i32.add
-      local.set $t13
-      local.get $t13
+      local.set $t12
       local.get $t12
-      i32.store $heap offset=32
-      local.get $t13
       local.get $t11
-      i32.store $heap offset=36
-      local.get $t13
+      i32.store $heap offset=32
+      local.get $t12
       local.get $t10
-      i32.store8 $heap
-      local.get $t13
+      i32.store $heap offset=36
+      local.get $t12
       local.get $t9
       i32.store $heap
-      local.get $t13
+      local.get $t12
       local.get $t8
       i32.store $heap offset=4
-      local.get $t13
+      local.get $t12
       local.get $t7
       i64.store $heap offset=8
-      local.get $t13
+      local.get $t12
       local.get $t3
       i32.store $heap offset=16
-      local.get $t13
+      local.get $t12
       local.get $t5
       i32.store $heap offset=20
-      local.get $t13
+      local.get $t12
       local.get $t1
       i32.store8 $heap offset=24
-      local.get $t13
+      local.get $t12
       local.get $t2
       i32.store $heap offset=40
-      local.get $t13
+      local.get $t12
       local.get $t4
       i32.store8 $heap offset=44
-      local.get $t13
+      local.get $t12
       local.set $t4
       block
         loop
@@ -2155,41 +2152,41 @@
       end
       i32.const 0
       local.set $t4
-      local.get $t13
+      local.get $t12
       if
-        local.get $t13
+        local.get $t12
         i32.load $heap offset=32
         local.set $t4
-        local.get $t13
+        local.get $t12
         i32.load $heap offset=36
         local.set $t2
-        local.get $t13
+        local.get $t12
         i32.load8_u $heap
         local.set $t1
-        local.get $t13
+        local.get $t12
         i32.load $heap
         local.set $t5
-        local.get $t13
+        local.get $t12
         i32.load $heap offset=4
         local.set $t3
-        local.get $t13
+        local.get $t12
         i64.load $heap offset=8
         local.set $t7
-        local.get $t13
+        local.get $t12
         i32.load $heap offset=16
         local.set $t8
-        local.get $t13
+        local.get $t12
         i32.load $heap offset=20
         local.set $t9
-        local.get $t13
+        local.get $t12
         i32.load8_u $heap offset=24
         local.set $t10
-        local.get $t13
+        local.get $t12
         i32.load $heap offset=40
         local.set $t11
-        local.get $t13
+        local.get $t12
         i32.load8_u $heap offset=44
-        local.set $t13
+        local.set $t12
         local.get $t4
         local.get $t2
         local.get $t1
@@ -2200,11 +2197,11 @@
         local.get $t9
         local.get $t10
         local.get $t11
-        local.get $t13
+        local.get $t12
         call $"release_value[std.text.Split]"
       end
       i32.const 0
-      local.set $t13
+      local.set $t12
       local.get $t6
       i32.load $heap
       local.set $t4
@@ -4740,29 +4737,28 @@
       i32.const 4
       call $room
       local.set $t2
-      local.set $t3
-      local.get $t0
       i32.const 301 ;; &"/"
       i32.load8_u $heap
-      local.tee $t4
-      local.get $t4
+      local.tee $t3
+      local.get $t3
       i64.extend_i32_u
       i64.const 4294967295
       i64.and
       i32.wrap_i64
+      local.set $t3
+      drop
       local.set $t4
       local.get $t0
       i64.const 0
       i64.store $heap
       local.get $t0
-      local.get $t3
+      local.get $t4
       i32.store $heap offset=40
       local.get $t0
       local.get $t1
       i32.store $heap offset=44
-      i32.store8 $heap offset=8
       local.get $t0
-      local.get $t4
+      local.get $t3
       i32.store $heap offset=8
       local.get $t0
       i32.const 0
