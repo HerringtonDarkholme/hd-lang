@@ -569,6 +569,13 @@ impl Env<'_> {
             w.bytes.extend(answer.unwrap_or_default());
             return w.bytes;
         }
+        if let Some(words) = request.strip_prefix("item ") {
+            let mut w = Writer::default();
+            w.u32(hd_tir::ir::NONE);
+            let answer = self.items_answer(words, notes, told);
+            w.bytes.extend(answer.unwrap_or_default());
+            return w.bytes;
+        }
         self.noted(notes, || {
             let answer = self.opt_answer(request, told);
             (answer.unwrap_or_default(), true)

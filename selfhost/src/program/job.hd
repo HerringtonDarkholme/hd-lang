@@ -1051,6 +1051,7 @@ impl Asker for Family:
                 defs := [for _ in 0..r.u32() => tables.def(r.u32()).unwrap()]
                 reading := CallAttrs { builtin: .Some(0) }
                 items := [for d in defs => (
+                    NONE,
                     HAS_ITEM,
                     function(d, VOID, if paths.segment(d) == "read": reading else: CallAttrs {})
                 )]
@@ -1105,7 +1106,7 @@ fn one_function(talk: &Talk, result: u32, call: CallAttrs) -> List[u8]:
     let mut w = writer()
     item := function(paths.item("app", "main", "g"), result, call)
     declaring(talk.pool, talk.paths)
-        .write(talk.pool, talk.paths, talk.told, &[(HAS_ITEM, item)], &mut w)
+        .write(talk.pool, talk.paths, talk.told, &[(NONE, HAS_ITEM, item)], &mut w)
     w.bytes
 
 # An item that is an ordinary function, which gives no guard back.
