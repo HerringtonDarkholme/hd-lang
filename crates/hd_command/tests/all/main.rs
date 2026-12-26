@@ -17,8 +17,6 @@ struct Shared {
     objects: std::path::PathBuf,
     /// The images of the compiler's own programs.
     images: std::path::PathBuf,
-    /// The images that [`shared`] made.
-    made: Vec<std::path::PathBuf>,
 }
 
 /// [`Shared`], made by the first test that asks: a build of a small program
@@ -30,18 +28,11 @@ struct Shared {
 fn shared() -> &'static Shared {
     static SHARED: std::sync::OnceLock<Shared> = std::sync::OnceLock::new();
     SHARED.get_or_init(|| {
-        let mut shared = Shared {
+        let shared = Shared {
             objects: shared_folder("hd-shared-objects"),
             images: shared_folder("hd-shared-images"),
-            made: Vec::new(),
         };
         prime(&shared, false);
-        // A later command adds the images of other programs here.
-        shared.made = std::fs::read_dir(&shared.images)
-            .expect("shared images")
-            .map(|entry| entry.expect("entry").path())
-            .filter(|path| path.extension().is_some_and(|e| e != "lock"))
-            .collect();
         shared
     })
 }
@@ -106,20 +97,6 @@ fn counted_images<P: AsRef<std::path::Path>>(cache: P) -> P {
         COUNTED.call_once(|| prime(shared, true));
     }
     shared_images(cache)
-}
-
-/// Puts the front stage's image in a cache that is to have a folder of images
-/// of its own, for a test of what commands leave there: they make every image
-/// but the largest.
-fn own_images(cache: &std::path::Path) {
-    let own = cache.join("native/stages");
-    std::fs::create_dir_all(&own).expect("images");
-    for image in &shared().made {
-        let name = image.file_name().expect("an image's name");
-        if name.to_string_lossy().starts_with("front-") {
-            std::fs::copy(image, own.join(name)).expect("copy the image");
-        }
-    }
 }
 
 /// Copies the tree at `from` to `to`, but for its links: a cache links the
@@ -200,14 +177,10 @@ fn hd(root: &std::path::Path, args: &[&str]) -> std::process::Output {
 #[cfg(feature = "wasmtime")]
 mod c_providers;
 mod cache_gc;
-mod check_cmd;
 mod deps;
 mod doc_data;
 #[cfg(all(unix, feature = "wasmtime"))]
-mod durable_faults;
-#[cfg(all(unix, feature = "wasmtime"))]
 mod durable_runs;
-mod host_traits;
 mod in_hd;
 mod install;
 #[cfg(feature = "wasmtime")]

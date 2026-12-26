@@ -2617,3 +2617,6 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2026-12-26 | command tests in hd (#3384) | syntax | `if .Some(name) := profiler:`, `while .Some(line) := read():`. | `syntax-error: expected ':', found ':='` | No: it does not say that `if` and `while` test no pattern. | `match`, with `break` for `.None`. | Opus 5.6 |
 | 2026-12-26 | command tests in hd (#3384) | syntax | `cycles := a` with `\|\| b` on the next line. | `syntax-error: a line cannot begin with '\|\|'` | Yes | Another name for the first half. | Opus 5.6 |
 | 2026-12-26 | command tests in hd (#3384) | name | A parameter named `tests`. | `syntax-error: 'tests' is reserved` | Yes, with a fix. | Another name. | Opus 5.6 |
+| 2026-12-26 | command tests in hd (#3384) | references | `*name` on the string of a pair, in `for (name, wants) in pairs`. | `type-mismatch`: `*` reads through a reference, found string | Yes | `name`. | Opus 5.6 |
+| 2026-12-26 | command tests in hd (#3384) | name | `ran := ..` twice in one test. | `duplicate-binding` | Yes | Another name. | Opus 5.6 |
+| 2026-12-26 | command tests in hd (#3384) | name | A parameter `program`, then a call of the function `program!`. | `not-callable`: `List[string]` is not a function | Partly: it does not say that the local name hides the function. | Another name. | Opus 5.6 |
