@@ -412,7 +412,8 @@ pub struct UnitImpls:
     ## another std unit, and impls the ownership check rejected.
     pub unowned: List[u32]
 
-## Sorts unit `unit`'s rows by how owner lookup reaches them.
+## Sorts unit `unit`'s rows by how owner lookup reaches them, which only the
+## unit's own modules in `owners` decide.
 pub fn unit_impls(
     unit: u32,
     table: *ImplTable,
@@ -551,7 +552,7 @@ pub struct ImplView:
     pub owners: OwnerMap
     pub own: (*ImplTable)?
     ## The units of the closure, by unit id.
-    pub units: Map[u32, UnitImpls]
+    pub units: Map[u32, *UnitImpls]
     pub universe: u32
     pub extra: UniverseImpls
     ## A trait's number of arguments: a projection that leaves them
@@ -750,13 +751,13 @@ tests:
         let mut c = impl_table()
         c.push(&pool, row(tr, i2, u32(STRING)))
         c.index()
-        ub := unit_impls(1, box(b), &pool, &paths, &owners)
-        uc := unit_impls(2, box(c), &pool, &paths, &owners)
+        ub := box(unit_impls(1, box(b), &pool, &paths, &owners))
+        uc := box(unit_impls(2, box(c), &pool, &paths, &owners))
         assert(!ub.in_universe())
         assert_equal(&uc.unowned, &[0u32])
         let mut extra = universe_impls()
-        extra.add(2, &uc)
-        let mut units: Map[u32, UnitImpls] = {}
+        extra.add(2, uc)
+        let mut units: Map[u32, *UnitImpls] = {}
         units[1] = ub
         units[2] = uc
         view := ImplView {

@@ -67,42 +67,6 @@ impl<'a> Src<'a> {
         }
         text
     }
-    /// The tokens of a node, in order.
-    pub(crate) fn tokens(&self, n: NodeRef<'_>) -> impl Iterator<Item = TokenIdx> + use<'a> {
-        let (lo, hi) = self.parse.tree.span_tokens(n.index());
-        let range = if lo.get().is_some() && hi.get().is_some() {
-            lo.raw()..hi.raw() + 1
-        } else {
-            0..0
-        };
-        range.map(TokenIdx::from_raw)
-    }
-    /// The first identifier after the node's first keyword of `kw`.
-    #[must_use]
-    pub fn name_after(&self, n: NodeRef<'_>, kw: TokenKind) -> Option<TokenIdx> {
-        let mut seen = false;
-        for t in self.tokens(n) {
-            match self.tkind(t) {
-                Some(k) if k == kw => {
-                    seen = true;
-                }
-                Some(TokenKind::Ident | TokenKind::RawIdent) if seen => return Some(t),
-                // ruled out: a match on a token kind; every other token comes before the keyword or is not a name.
-                _ => {}
-            }
-        }
-        None
-    }
-    #[must_use]
-    pub fn first_ident(&self, n: NodeRef<'_>) -> Option<TokenIdx> {
-        self.tokens(n)
-            .find(|t| matches!(self.tkind(*t), Some(TokenKind::Ident | TokenKind::RawIdent)))
-    }
-    #[must_use]
-    pub fn is_pub(&self, n: NodeRef<'_>) -> bool {
-        n.direct_token(&self.parse.tokens, TokenKind::KwPub)
-            .is_some()
-    }
     #[must_use]
     pub fn child(n: NodeRef<'a>, kind: SyntaxKind) -> Option<NodeRef<'a>> {
         n.children().find(|c| c.kind() == kind)
@@ -121,22 +85,6 @@ impl<'a> Src<'a> {
                 lo: 0,
                 hi: 0,
             },
-        }
-    }
-    #[must_use]
-    pub fn token_span(&self, t: TokenIdx) -> Span {
-        if self.tkind(t).is_none() {
-            return Span {
-                file: self.file,
-                lo: 0,
-                hi: 0,
-            };
-        }
-        let (lo, hi) = self.parse.tokens.span(t);
-        Span {
-            file: self.file,
-            lo,
-            hi,
         }
     }
 }

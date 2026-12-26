@@ -5,11 +5,20 @@ use std::sync::Arc;
 use hd_iface::KnownItems;
 use hd_iface::iface::{
     CallAttrs, FnAttrs, FnSig, Item, ItemData, Names, TypeAttrs, decode_items, decode_lazy,
-    decode_lazy_in, decode_module_uses, decode_private_names, encode_items, encode_module_uses,
-    encode_private_names,
+    decode_lazy_in, decode_module_uses, decode_private_names, encode_items,
 };
 use hd_intern::{PathTable, ShardedInterner};
 use hd_types::{InternPool, Prim, TyData};
+
+/// A section of rows of strings, as the front stage writes it.
+fn section<const N: usize>(rows: &[[&str; N]]) -> Vec<u8> {
+    let mut w = hd_base::wire::Writer::default();
+    w.len_of(rows);
+    for text in rows.iter().flatten() {
+        w.str(text);
+    }
+    w.bytes
+}
 
 struct Run {
     pool: InternPool,
@@ -74,15 +83,15 @@ fn module_alias_section_preserves_order_and_unicode_and_rejects_truncation() {
         ("app.one".into(), "renamed".into(), "dep.math".into()),
         ("app.two".into(), "測定".into(), "std.time".into()),
     ];
-    let bytes = encode_module_uses(&rows);
+    let bytes = section(&[
+        ["app.one", "renamed", "dep.math"],
+        ["app.two", "測定", "std.time"],
+    ]);
     assert_eq!(decode_module_uses(&bytes), Some(rows));
     for end in 0..bytes.len() {
         assert!(decode_module_uses(&bytes[..end]).is_none(), "prefix {end}");
     }
-    assert_eq!(
-        decode_module_uses(&encode_module_uses(&[])),
-        Some(Vec::new())
-    );
+    assert_eq!(decode_module_uses(&section::<3>(&[])), Some(Vec::new()));
 }
 
 #[test]
@@ -93,7 +102,7 @@ fn private_name_section_preserves_distinct_modules_and_rejects_truncation() {
         ("app.one".into(), run.syms.intern("hidden")),
         ("app.two".into(), run.syms.intern("hidden")),
     ];
-    let bytes = encode_private_names(&names, &rows);
+    let bytes = section(&[["app.one", "hidden"], ["app.two", "hidden"]]);
     assert_eq!(decode_private_names(&names, &bytes), Some(rows));
     for end in 0..bytes.len() {
         assert!(
@@ -102,7 +111,7 @@ fn private_name_section_preserves_distinct_modules_and_rejects_truncation() {
         );
     }
     assert_eq!(
-        decode_private_names(&names, &encode_private_names(&names, &[])),
+        decode_private_names(&names, &section::<2>(&[])),
         Some(Vec::new())
     );
 }
@@ -111,15 +120,14 @@ fn private_name_section_preserves_distinct_modules_and_rejects_truncation() {
 fn auxiliary_sections_reject_invalid_utf8() -> Result<(), &'static str> {
     let run = Run::new();
     let names = run.names();
-    let mut bytes = encode_module_uses(&[("app.unique".into(), "alias".into(), "std.time".into())]);
+    let mut bytes = section(&[["app.unique", "alias", "std.time"]]);
     let at = bytes
         .windows(10)
         .position(|s| s == b"app.unique")
         .ok_or("module text")?;
     bytes[at] = 0xff;
     assert!(decode_module_uses(&bytes).is_none());
-    let mut bytes =
-        encode_private_names(&names, &[("app.unique".into(), run.syms.intern("secret"))]);
+    let mut bytes = section(&[["app.unique", "secret"]]);
     let at = bytes
         .windows(6)
         .position(|s| s == b"secret")

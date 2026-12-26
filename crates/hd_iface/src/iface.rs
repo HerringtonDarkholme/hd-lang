@@ -6,12 +6,11 @@
 use hd_base::HashMap;
 use hd_base::SliceSort as _;
 use hd_types::{ANON_SUM, AdtId};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use crate::known::KnownItems;
 use hd_base::wire::{Reader, Writer};
-use hd_base::{AppendVec, DefId, Hash128, PathId, StableHasher, StageResult, Symbol, UnitId};
+use hd_base::{DefId, Hash128, PathId, StageResult, Symbol};
 use hd_intern::{PathKind, PathTable, ShardedInterner};
 use hd_types::impls::{ImplOrigin, ImplTable, PlanStep};
 use hd_types::wire::{TableWriter, Tables};
@@ -88,15 +87,6 @@ impl Names<'_> {
     #[must_use]
     pub fn module_node(&self, d: DefId) -> PathId {
         self.paths.def_module(PathId::from_raw(d.raw()))
-    }
-    /// The package node declaring an item, without rendering its module.
-    #[must_use]
-    pub fn package_node(&self, d: DefId) -> PathId {
-        let mut p = self.module_node(d);
-        while p.get().is_some() && self.paths.kind(p) != PathKind::Package {
-            p = self.paths.parent(p);
-        }
-        p
     }
     /// The stable path of an item, for messages and relocations.
     #[must_use]
@@ -388,7 +378,7 @@ pub struct CallAttrs {
     pub builtin: Option<BuiltinOp>,
     /// The `@inline` or `@cold` line, by the numbers of
     /// `selfhost/src/resolve/item.hd`: 1 for `.Auto`, 2 for `.Always`,
-    /// [`INLINE_NEVER`] and [`COLD`], or 0 (`annot.inline.recognized`).
+    /// [`INLINE_NEVER`], 4 for `@cold`, or 0 (`annot.inline.recognized`).
     pub inline: u8,
     /// The std-internal `@allocator` line, or `AllocKind::None` (#3119).
     pub alloc: AllocKind,
@@ -665,8 +655,6 @@ pub struct AliasUse {
 
 /// `CallAttrs::inline` of `@inline(.Never)`.
 pub const INLINE_NEVER: u8 = 3;
-/// `CallAttrs::inline` of `@cold`.
-pub const COLD: u8 = 4;
 
 /// A callable's std-internal `@allocator` line (#3119).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -896,186 +884,10 @@ impl ImportIndex {
     }
 }
 
-/// A run's dense interface-item directory. Each unit registers its index
-/// once, after attaching metadata and before publishing its frozen interface.
-/// Registration reads no item records. Rows may grow while other units are
-/// being checked; published rows are atomic and readers never take the writer
-/// lock. Each lookup still restricts access to its own interface closure.
-#[derive(Default)]
-pub struct IfaceIndex {
-    rows: AppendVec<AtomicU64>,
-    writer: Mutex<()>,
-}
-
-impl IfaceIndex {
-    const MISSING: u64 = u64::MAX;
-    const AMBIGUOUS: u64 = u64::MAX - 1;
-
-    /// Adds one frozen unit's `(DefId, item slot)` index. The driver calls
-    /// this before publishing the interface's `Arc`, on cache hits and misses.
-    /// `UnitId::NONE` is not a unit. Re-registering the same index is inert.
-    pub fn insert(&self, unit: UnitId, iface: &UnitIface) {
-        assert!(unit.get().is_some(), "an interface has a unit");
-        let Some(last) = iface
-            .by_def
-            .keys()
-            .filter_map(|d| d.get())
-            .map(DefId::raw)
-            .max()
-        else {
-            return;
-        };
-        // A writer that panicked left whole rows only, so the lock's data
-        // stays usable.
-        let _writer = self
-            .writer
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        while self.rows.len() <= last {
-            self.rows.push(AtomicU64::new(Self::MISSING));
-        }
-        for (&def, &slot) in &iface.by_def {
-            if def.get().is_none() {
-                continue;
-            }
-            let value = (u64::from(unit.raw()) << 32)
-                | u64::from(u32::try_from(slot).expect("interface item slot"));
-            let row = self.rows.get(def.raw()).expect("interface index row");
-            let old = row.load(Ordering::Relaxed);
-            row.store(
-                if old == Self::MISSING || old == value {
-                    value
-                } else {
-                    // A malformed/recovery interface may repeat an identity
-                    // in another unit. Keep the old ordered search for that
-                    // identity alone, including fallback after a bad record.
-                    Self::AMBIGUOUS
-                },
-                Ordering::Release,
-            );
-        }
-    }
-
-    fn location(&self, def: DefId) -> u64 {
-        self.rows
-            .get(def.raw())
-            .map_or(Self::MISSING, |row| row.load(Ordering::Acquire))
-    }
-}
-
-/// An immutable checking context. The driver shares its dependency set
-/// and reads interfaces from its once-published unit table; lookup does
-/// not copy a closure or allocate a slot for every visible unit.
-pub trait InterfaceContext: Sync {
-    fn unit(&self, unit: UnitId) -> Option<&UnitIface>;
-    fn iter(&self) -> Box<dyn Iterator<Item = &UnitIface> + '_>;
-    /// The interface of the unit that holds `module`, among [`Self::iter`]'s.
-    /// The default scans them; a context that knows each module's unit
-    /// answers with one probe.
-    fn module(&self, module: &str) -> Option<&UnitIface> {
-        self.iter().find(|i| i.export_index.contains_key(module))
-    }
-}
-
-pub(crate) type Interfaces<'a> = dyn InterfaceContext + 'a;
-
-#[cfg(any(test, feature = "testing"))]
-#[path = "../tests/support/interface_context.rs"]
-mod context_fixtures;
-
-/// Finds items by `DefId` across one module's own items and the
-/// interfaces of its closure.
-pub struct Lookup<'a> {
-    pub own: &'a [Item],
-    pub own_index: HashMap<DefId, usize>,
-    pub ifaces: &'a Interfaces<'a>,
-    index: &'a IfaceIndex,
-}
-
-impl<'a> Lookup<'a> {
-    /// Own items over a persistent dependency context. Only the own
-    /// declarations are indexed here; inherited metadata stays shared.
-    #[must_use]
-    pub fn new(own: &'a [Item], context: &'a dyn InterfaceContext, index: &'a IfaceIndex) -> Self {
-        Self {
-            own,
-            own_index: own.iter().enumerate().map(|(i, it)| (it.def, i)).collect(),
-            ifaces: context,
-            index,
-        }
-    }
-
-    /// The interface of `unit`, when the closure holds it.
-    #[must_use]
-    pub fn unit(&self, unit: UnitId) -> Option<&'a UnitIface> {
-        self.ifaces.unit(unit)
-    }
-    #[must_use]
-    pub fn item(&self, d: DefId) -> Option<&'a Item> {
-        if let Some(&i) = self.own_index.get(&d) {
-            return self.own.get(i);
-        }
-        self.interface_item(d)
-    }
-
-    /// The lifecycle marks of `d`: an item's own and its members', or a
-    /// module's line when `d` is a module's path. Cost: an item lookup;
-    /// a module scans each interface's few module marks.
-    pub(crate) fn marks_of(&self, d: DefId) -> impl Iterator<Item = &'a Mark> + '_ {
-        let item = self.item(d).map_or(&[][..], |i| i.marks.as_slice());
-        let modules = item.is_empty().then(|| {
-            self.ifaces.iter().flat_map(move |f| {
-                f.items
-                    .module_marks()
-                    .iter()
-                    .filter(move |(m, _)| *m == d)
-                    .map(|(_, mark)| mark)
-            })
-        });
-        item.iter().chain(modules.into_iter().flatten())
-    }
-
-    /// An interface item only, preserving first-interface recovery order.
-    #[must_use]
-    pub fn interface_item(&self, d: DefId) -> Option<&'a Item> {
-        match self.index.location(d) {
-            IfaceIndex::AMBIGUOUS => self.ifaces.iter().find_map(|f| f.item(d)),
-            IfaceIndex::MISSING if d == DefId::NONE => self.ifaces.iter().find_map(|f| f.item(d)),
-            IfaceIndex::MISSING => None,
-            location => {
-                let unit = u32::try_from(location >> 32).ok()?;
-                let slot = usize::try_from(location & u64::from(u32::MAX)).ok()?;
-                self.unit(UnitId::from_raw(unit))?.items.get(slot)
-            }
-        }
-    }
-}
-
-/// Whether the trait `trait_` declares an associated function, a member
-/// with no `self` receiver, which cannot work through a `dyn` value
-/// (`trait.dyn.member.assoc-function`). `item` reads a declaration.
-#[must_use]
-pub fn declares_assoc_function<'i>(
-    item: impl Fn(DefId) -> Option<&'i Item>,
-    trait_: DefId,
-) -> bool {
-    let Some(ItemData::Trait(t)) = item(trait_).map(|i| &i.data) else {
-        return false;
-    };
-    t.methods.iter().any(|(_, m)| {
-        matches!(
-            item(*m).map(|i| &i.data),
-            Some(ItemData::Method { sig, .. })
-                if !sig.receiver
-        )
-    })
-}
-
 // ------------------------------------------------------------- the blob
 
 /// A unit's interface (§4.10): its exported items, every impl and their
-/// members, the export index with chains followed, the blob they were read
-/// from or written to, and the deep hash.
+/// members, and the export index with chains followed.
 #[derive(Debug)]
 pub struct UnitIface {
     pub unit: String,
@@ -1086,24 +898,6 @@ pub struct UnitIface {
     /// lookup by `&str` allocates nothing, as one keyed by an owned
     /// `(String, Symbol)` pair would per call.
     pub export_index: HashMap<String, HashMap<Symbol, usize>>,
-    pub blob: Arc<[u8]>,
-    /// The hash of what a dependent's check can read: the blob without
-    /// the impls of private types (`private_impl_items`).
-    pub api_hash: Hash128,
-    /// The hash of the whole blob, every impl head included: what
-    /// coherence and the unit's own header check read.
-    pub heads_hash: Hash128,
-    pub deep_hash: Hash128,
-    /// The hash of the part of the API a unit reads without naming this
-    /// one ([`transitive_hash`]): what every unit whose closure holds this
-    /// one folds in, where only its direct users fold `api_hash` (#2986).
-    /// Zero until the driver sets it.
-    pub visible_hash: Hash128,
-    /// The other units whose functions or bindings the interface names
-    /// ([`named_values`]), by path: a check that reads this interface
-    /// reads those units whole, and the rest of what it names through
-    /// their `visible_hash` (#2986). Empty until the driver sets it.
-    pub value_units: Vec<String>,
     /// Where each item and written type sits: `(item, slot)` to (module
     /// index in the unit, anchor). Outside every hash; diagnostics only.
     pub spans: HashMap<(DefId, u32), (u32, crate::anchor::Anchor)>,
@@ -1120,14 +914,8 @@ pub struct UnitIface {
     pub loop_names: hd_base::HashSet<(String, Symbol)>,
     /// The names of declarations whose source holds a parse diagnostic
     /// (`grammar.recovery.item`), as (module path, name): a use of one
-    /// binds poison, quietly. Part of every hash when not empty
-    /// ([`UnitIface::set_broken`]); such an interface is never stored.
+    /// binds poison, quietly. Such an interface is never stored.
     pub broken_names: hd_base::HashSet<(String, Symbol)>,
-    /// The hash of `private_names` and `loop_names` as their entry
-    /// sections encode them: what a failed lookup reads besides the
-    /// exports, so a key over the reads of a unit's header lowering
-    /// takes it with the deep hash (#248). Zero until the driver sets it.
-    pub names_hash: Hash128,
     /// Each trait's derivation template among the items, the first in
     /// order (`annot.template.form`), made on the first derivation that
     /// asks (#1928). Outside every hash.
@@ -1135,8 +923,7 @@ pub struct UnitIface {
     /// The modules a REPL input's `use`s name, as (input module path,
     /// local name, module path): what the input leaves in the session
     /// besides its exports (`cli.repl.uses.other`). Empty for any other
-    /// unit. Part of the API hash when not empty, since later inputs
-    /// resolve names through it.
+    /// unit.
     pub module_uses: Vec<(String, String, String)>,
 }
 
@@ -1152,69 +939,10 @@ impl UnitIface {
             .and_then(|names| names.get(&name))
             .and_then(|&i| self.exports.get(i))
     }
-
-    /// Records the unit's broken names (`grammar.recovery.item`). A
-    /// dependent's check reads them, as poison, so they join the heads, API
-    /// and deep hashes; `mentions` are those [`unit_iface`] took. No
-    /// hash changes when `rows` is empty.
-    pub fn set_broken(
-        &mut self,
-        names: &Names<'_>,
-        rows: Vec<(String, Symbol)>,
-        mentions: &[(String, Hash128)],
-    ) {
-        if rows.is_empty() {
-            return;
-        }
-        let mut k = StableHasher::new("iface-broken");
-        k.u32(u32::try_from(rows.len()).unwrap_or(u32::MAX));
-        for (module, name) in &rows {
-            k.str(module);
-            k.str(names.text(*name));
-        }
-        let rows_hash = k.finish();
-        let fold = |h: Hash128| {
-            let mut k = StableHasher::new("iface-broken");
-            k.hash(h);
-            k.hash(rows_hash);
-            k.finish()
-        };
-        self.heads_hash = fold(self.heads_hash);
-        self.api_hash = fold(self.api_hash);
-        self.visible_hash = fold(self.visible_hash);
-        self.deep_hash = deep_hash(self.api_hash, mentions);
-        self.broken_names = rows.into_iter().collect();
-    }
-}
-
-/// The private-name index section of an interface entry: (module path,
-/// name) rows, sorted.
-#[must_use]
-pub fn encode_private_names(names: &Names<'_>, rows: &[(String, Symbol)]) -> Vec<u8> {
-    let mut w = Writer::default();
-    w.len_of(rows);
-    for (module, name) in rows {
-        w.str(module);
-        w.str(names.text(*name));
-    }
-    w.bytes
 }
 
 /// The module-use section of an interface entry: (input module path,
 /// local name, module path) rows.
-#[must_use]
-pub fn encode_module_uses(rows: &[(String, String, String)]) -> Vec<u8> {
-    let mut w = Writer::default();
-    w.len_of(rows);
-    for (module, local, target) in rows {
-        w.str(module);
-        w.str(local);
-        w.str(target);
-    }
-    w.bytes
-}
-
-/// Reads [`encode_module_uses`].
 #[must_use]
 pub fn decode_module_uses(b: &[u8]) -> Option<Vec<(String, String, String)>> {
     let mut r = Reader::new(b);
@@ -1228,7 +956,8 @@ pub fn decode_module_uses(b: &[u8]) -> Option<Vec<(String, String, String)>> {
     r.ok().then_some(out)
 }
 
-/// Reads [`encode_private_names`].
+/// The private-name index section of an interface entry: (module path,
+/// name) rows, sorted.
 #[must_use]
 pub fn decode_private_names(names: &Names<'_>, b: &[u8]) -> Option<Vec<(String, Symbol)>> {
     let mut r = Reader::new(b);
@@ -2213,24 +1942,6 @@ struct Source {
     docs: Vec<ItemDocs>,
 }
 
-/// The nominal type and the trait of a `@derive` implementation.
-#[must_use]
-pub(crate) fn derived_target(item: &Item, pool: &InternPool) -> Option<(DefId, DefId)> {
-    let ItemData::Impl {
-        trait_,
-        self_ty,
-        kind: ImplKind::Derived,
-        ..
-    } = &item.data
-    else {
-        return None;
-    };
-    match pool.get(*self_ty) {
-        TyData::Adt(AdtId::Declared(def), _) => Some((def, *trait_)),
-        _ => None,
-    }
-}
-
 /// A unit interface's items, by position: each decoded from the blob on
 /// first use (docs/compiler/data-structures.md §3.9.1), or given whole when the
 /// interface was built in this run. `decoded` counts the records read.
@@ -2249,9 +1960,6 @@ pub struct Items {
     slots: Vec<std::sync::OnceLock<Option<Item>>>,
     source: Option<Source>,
     decoded: std::sync::atomic::AtomicUsize,
-    /// The positions of the `@derive` implementations by their target, made
-    /// on the first ask.
-    derived: std::sync::OnceLock<HashMap<DefId, Vec<u32>>>,
 }
 
 impl Items {
@@ -2276,7 +1984,6 @@ impl Items {
             slots,
             source,
             decoded: std::sync::atomic::AtomicUsize::new(0),
-            derived: std::sync::OnceLock::new(),
         }
     }
 
@@ -2378,33 +2085,6 @@ impl Items {
             .filter_map(|i| self.get(i))
     }
 
-    /// The `@derive` implementations of the type `target`, in order. Cost:
-    /// one lookup; the first ask of a unit's items indexes them, one
-    /// decoded record per derived implementation.
-    pub(crate) fn derived_of(
-        &self,
-        target: DefId,
-        pool: &InternPool,
-    ) -> impl Iterator<Item = &Item> {
-        let index = self.derived.get_or_init(|| {
-            let mut index: HashMap<DefId, Vec<u32>> = HashMap::default();
-            for i in 0..self.len() {
-                if !matches!(self.impl_kind(i), Some((ImplKind::Derived, _))) {
-                    continue;
-                }
-                crate::work::derive_work(1);
-                let target = self.get(i).and_then(|item| derived_target(item, pool));
-                if let (Some((target, _)), Ok(i)) = (target, u32::try_from(i)) {
-                    index.entry(target).or_default().push(i);
-                }
-            }
-            index
-        });
-        crate::work::derive_work(1);
-        let rows = index.get(&target).map_or(&[][..], Vec::as_slice);
-        rows.iter().filter_map(|&i| self.get(i as usize))
-    }
-
     /// The `configured` items, in order, decoding only their records.
     pub fn configured(&self) -> impl Iterator<Item = &Item> {
         self.configured.iter().filter_map(|i| self.get(*i as usize))
@@ -2443,113 +2123,8 @@ impl<'a> IntoIterator for &'a Items {
     }
 }
 
-/// `deep_hash(F) = H("deep", api_hash(F), sorted [(path(G), deep_hash(G))
-/// for G in mentions(F)])` (§4.11.3).
-#[must_use]
-pub(crate) fn deep_hash(api_hash: Hash128, mentions: &[(String, Hash128)]) -> Hash128 {
-    let mut m: Vec<&(String, Hash128)> = mentions.iter().collect();
-    m.sort_stable();
-    let mut h = StableHasher::new("deep");
-    h.hash(api_hash);
-    h.u32(u32::try_from(m.len()).expect("mentions"));
-    for (p, d) in m {
-        h.str(p);
-        h.hash(*d);
-    }
-    h.finish()
-}
-
-/// Every item a set of interface items names, in first-mention order:
-/// the units of these are the interface's `mentions` (§4.11.3).
-#[must_use]
-pub fn mentioned_defs<'a>(
-    pool: &InternPool,
-    items: impl IntoIterator<Item = &'a Item>,
-    exports: &[Export],
-) -> Vec<DefId> {
-    let mut out = Vec::new();
-    let mut seen = hd_base::HashSet::default();
-    let mut push = |d: DefId, out: &mut Vec<DefId>| {
-        if d != DefId::NONE && seen.insert(d) {
-            out.push(d);
-        }
-    };
-    let mut tys = Vec::new();
-    let mut defs = Vec::new();
-    for it in items {
-        header_parts(pool, it, &mut defs, &mut tys);
-        for d in defs.drain(..) {
-            push(d, &mut out);
-        }
-    }
-    for e in exports {
-        push(e.def, &mut out);
-    }
-    let mut stack = tys;
-    let mut seen_ty = hd_base::HashSet::default();
-    while let Some(t) = stack.pop() {
-        if !seen_ty.insert(t) {
-            continue;
-        }
-        ty_parts(pool, t, &mut defs, &mut stack);
-        for d in defs.drain(..) {
-            push(d, &mut out);
-        }
-    }
-    out
-}
-
-/// The written types of `it`'s header, onto `tys`, and the items it
-/// names outside them (an impl's trait), onto `defs`: where
-/// [`mentioned_defs`] starts.
-pub(crate) fn header_parts(pool: &InternPool, it: &Item, defs: &mut Vec<DefId>, tys: &mut Vec<Ty>) {
-    let gens = |gs: &[Generic], tys: &mut Vec<Ty>| {
-        for g in gs {
-            tys.extend(g.bounds.iter().copied());
-            tys.extend(g.default);
-        }
-    };
-    gens(&it.generics, tys);
-    match &it.data {
-        ItemData::Fn(s, _) | ItemData::Method { sig: s, .. } => {
-            gens(&s.generics, tys);
-            tys.extend(s.params.iter().map(|p| p.1));
-            tys.push(s.ret);
-            tys.extend(pool.row_data(s.row).keys);
-        }
-        ItemData::Struct(fs, _) => tys.extend(fs.iter().map(|f| f.ty)),
-        ItemData::Enum {
-            shared, variants, ..
-        } => {
-            tys.extend(shared.iter().map(|f| f.ty));
-            for v in variants {
-                tys.extend(v.fields.iter().map(|f| f.ty));
-            }
-        }
-        ItemData::Trait(t) => tys.extend(t.supers.iter().copied()),
-        ItemData::Impl {
-            trait_,
-            trait_args,
-            self_ty,
-            assoc,
-            ..
-        } => {
-            defs.push(*trait_);
-            tys.extend(pool.list_items(*trait_args));
-            tys.push(*self_ty);
-            tys.extend(assoc.iter().map(|a| a.1));
-        }
-        ItemData::AssocType { bounds, .. } => tys.extend(bounds.iter().copied()),
-        ItemData::Alias { body, .. } | ItemData::Newtype(body, ..) | ItemData::Binding(body) => {
-            tys.push(*body);
-        }
-        ItemData::Builtin(_) => {}
-    }
-}
-
 /// The items the type `t` names itself, onto `defs` (`DefId::NONE` may
-/// be among them), and the types it is made of, onto `tys`: one step of
-/// [`mentioned_defs`]'s walk.
+/// be among them), and the types it is made of, onto `tys`.
 pub fn ty_parts(pool: &InternPool, t: Ty, defs: &mut Vec<DefId>, tys: &mut Vec<Ty>) {
     match pool.get(t) {
         TyData::Adt(def, _) => defs.extend(def.get()),
@@ -2562,16 +2137,12 @@ pub fn ty_parts(pool: &InternPool, t: Ty, defs: &mut Vec<DefId>, tys: &mut Vec<T
     pool.types().children(t, tys);
 }
 
-/// A unit interface over items (already filtered), exports and their
-/// blob; `mentions` are the deep hashes of the other units it names.
+/// A unit interface over items (already filtered) and exports.
 #[must_use]
 pub fn unit_iface(
     unit: &str,
     items: Items,
     exports: Vec<Export>,
-    blob: Arc<[u8]>,
-    api_blob: Option<Hash128>,
-    mentions: &[(String, Hash128)],
     module_uses: Vec<(String, String, String)>,
 ) -> UnitIface {
     let by_def = items
@@ -2591,39 +2162,16 @@ pub fn unit_iface(
             }
         }
     }
-    // `heads_hash` covers the whole blob; `api_hash` covers it without
-    // the impls of private types (`api_blob`, the hash of that encoding,
-    // when there are any).
-    let with_uses = |h: Hash128| {
-        if module_uses.is_empty() {
-            h
-        } else {
-            let mut k = StableHasher::new("iface-uses");
-            k.hash(h);
-            k.bytes(&encode_module_uses(&module_uses));
-            k.finish()
-        }
-    };
-    let heads_hash = with_uses(hd_base::hash128(&blob));
-    let api_hash = api_blob.map_or(heads_hash, with_uses);
-    let deep_hash = deep_hash(api_hash, mentions);
     UnitIface {
         unit: unit.to_owned(),
         items,
         by_def,
         exports,
         export_index,
-        blob,
-        api_hash,
-        heads_hash,
-        deep_hash,
-        visible_hash: Hash128::default(),
-        value_units: Vec::new(),
         spans: HashMap::default(),
         private_names: hd_base::HashSet::default(),
         loop_names: hd_base::HashSet::default(),
         broken_names: hd_base::HashSet::default(),
-        names_hash: Hash128::default(),
         templates: std::sync::OnceLock::new(),
         module_uses,
     }
@@ -3247,28 +2795,6 @@ mod tests {
     use hd_intern::{PathTable, ShardedInterner};
     use hd_types::{InternPool, ParamRef, Ty, TyData};
 
-    fn indexed_item(def: hd_base::DefId, name: u32) -> Item {
-        Item::new(
-            def,
-            hd_base::Symbol::from_raw(name),
-            true,
-            ItemData::Struct(Vec::new(), TypeAttrs::default()),
-        )
-    }
-
-    /// `items` as an interface holds them, each decoded already.
-    fn indexed_unit(unit: &str, items: super::Items) -> super::UnitIface {
-        super::unit_iface(
-            unit,
-            items,
-            Vec::new(),
-            std::sync::Arc::from(&b""[..]),
-            None,
-            &[],
-            Vec::new(),
-        )
-    }
-
     #[test]
     fn function_lifetime_names_take_linear_work_at_width_and_depth() -> Result<(), &'static str> {
         use hd_types::{Inputs, InternPool, RowId, Ty, TyData};
@@ -3316,95 +2842,7 @@ mod tests {
     }
 
     #[test]
-    fn lookup_keeps_own_precedence_and_restricts_sparse_ids_to_visible_units() {
-        use hd_base::{DefId, UnitId};
-        let shared = DefId::from_raw(3);
-        let distant = DefId::from_raw(257);
-        let first = indexed_unit("first", super::Items::new(vec![indexed_item(shared, 1)]));
-        let later = indexed_unit("later", super::Items::new(vec![indexed_item(distant, 2)]));
-        let index = super::IfaceIndex::default();
-        index.insert(UnitId::from_raw(2), &first);
-        let visible = [(UnitId::from_raw(2), &first)];
-        let interfaces = visible;
-        let lookup = super::Lookup::new(&[], &interfaces, &index);
-        assert!(std::ptr::eq(
-            lookup.item(shared).unwrap(),
-            first.item(shared).unwrap()
-        ));
-        assert!(lookup.item(distant).is_none(), "a pending unit has no row");
-        // A later unit may publish while an older lookup is being used.
-        // Its new rows must not become visible in that lookup's closure.
-        std::thread::scope(|scope| {
-            let reader = scope.spawn(|| {
-                for _ in 0..100 {
-                    assert!(lookup.item(shared).is_some());
-                    assert!(lookup.item(distant).is_none());
-                }
-            });
-            index.insert(UnitId::from_raw(7), &later);
-            reader.join().unwrap();
-        });
-        assert!(lookup.item(distant).is_none(), "outside the closure");
-        assert!(lookup.item(DefId::from_raw(256)).is_none(), "a sparse hole");
-        assert!(
-            lookup.item(DefId::from_raw(u32::MAX - 1)).is_none(),
-            "foreign id"
-        );
-        assert!(lookup.item(DefId::NONE).is_none());
-        let own = vec![indexed_item(shared, 3), indexed_item(shared, 4)];
-        let interfaces = [(UnitId::from_raw(2), &first), (UnitId::from_raw(7), &later)];
-        let lookup = super::Lookup::new(&own, &interfaces, &index);
-        assert!(
-            std::ptr::eq(lookup.item(shared).unwrap(), own.get(1).unwrap()),
-            "last own item wins"
-        );
-        assert!(std::ptr::eq(
-            lookup.item(distant).unwrap(),
-            later.item(distant).unwrap()
-        ));
-    }
-
-    #[test]
-    fn lookup_preserves_unit_order_and_bad_record_fallback_for_duplicate_ids() {
-        use hd_base::{DefId, UnitId};
-        let shared = DefId::from_raw(3);
-        let first = indexed_unit("first", super::Items::new(vec![indexed_item(shared, 1)]));
-        let second = indexed_unit(
-            "second",
-            super::Items::new(vec![indexed_item(shared, 2), indexed_item(shared, 3)]),
-        );
-        let missing = indexed_unit(
-            "missing",
-            super::Items::with_source(vec![shared], vec![super::NOT_IMPL], None),
-        );
-        let index = super::IfaceIndex::default();
-        // Registration order cannot decide a lookup's duplicate precedence.
-        index.insert(UnitId::from_raw(4), &second);
-        index.insert(UnitId::from_raw(1), &first);
-        index.insert(UnitId::from_raw(7), &missing);
-        let interfaces = [
-            (UnitId::from_raw(1), &first),
-            (UnitId::from_raw(4), &second),
-        ];
-        let lookup = super::Lookup::new(&[], &interfaces, &index);
-        assert!(std::ptr::eq(
-            lookup.item(shared).unwrap(),
-            first.item(shared).unwrap()
-        ));
-        let interfaces = [
-            (UnitId::from_raw(7), &missing),
-            (UnitId::from_raw(4), &second),
-        ];
-        let lookup = super::Lookup::new(&[], &interfaces, &index);
-        assert!(std::ptr::eq(
-            lookup.item(shared).unwrap(),
-            second.items.get(1).unwrap()
-        ));
-    }
-
-    #[test]
-    fn lookup_directory_keeps_interface_records_lazy() {
-        use hd_base::UnitId;
+    fn an_interface_decodes_the_records_it_is_asked_for() {
         let (pool, paths, syms) = (
             InternPool::new(),
             PathTable::new(),
@@ -3430,18 +2868,14 @@ mod tests {
             .collect();
         let blob = encode_items(&names, &items, &[], &[]).unwrap();
         let (lazy, _) = decode_lazy(&names, std::sync::Arc::from(blob)).unwrap();
-        let iface = indexed_unit("app", lazy);
-        let index = super::IfaceIndex::default();
-        index.insert(UnitId::from_raw(0), &iface);
-        let interfaces = [(UnitId::from_raw(0), &iface)];
-        let lookup = super::Lookup::new(&[], &interfaces, &index);
+        let iface = super::unit_iface("app", lazy, Vec::new(), Vec::new());
         assert_eq!(
             iface.items.decoded(),
             0,
-            "directory construction reads only indexes"
+            "an interface reads only the index"
         );
-        assert_eq!(lookup.item(items[1].def), Some(&items[1]));
-        assert_eq!(lookup.item(items[1].def), Some(&items[1]));
+        assert_eq!(iface.item(items[1].def), Some(&items[1]));
+        assert_eq!(iface.item(items[1].def), Some(&items[1]));
         assert_eq!(
             iface.items.decoded(),
             1,

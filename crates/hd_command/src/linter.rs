@@ -1,32 +1,24 @@
-//! The linter (`selfhost/src/lint`), an hd program that `hd lint` runs. This
-//! is the compiler's half of its jobs (`selfhost/src/lint/jobs.hd`): it
-//! sends each checked module with the facts and declarations that the
-//! module's own syntax asks about, and reads the findings. The rules, their
-//! messages and the policy are the program's.
+//! The linter's policy (`selfhost/src/lint/jobs.hd`), an hd program that
+//! `hd lint` runs, and the compiler's half of its jobs. The front stage finds
+//! what there is to report in each module it checks
+//! (`hd_driver::Packages::lints`); this program says which of it is reported,
+//! and how. The rules, their messages and the policy are hd's.
 
-use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
 
+use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, Hash128, NodeIdx, SliceSort as _, Span};
-use hd_diag::{Code, DiagBuf, Severity};
+use hd_diag::{DiagBuf, Severity};
 use hd_driver::Output;
-use hd_driver::analysis::{AnalysisSink, Module, Requests};
-use hd_driver::check::comparison::SourceFacts;
-use hd_iface::facts::{DeclView, WrittenUse};
-use hd_iface::{ItemData, Src};
-use hd_project::{LintNames, LintTable, MainSite, Role};
-use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
+use hd_project::{LintNames, LintTable};
 
 use crate::selfhost::start_linter;
 use crate::stage_jobs::Jobs;
 
 /// The jobs, by their number (`jobs.hd`).
 const POLICY: u8 = 0;
-const MODULE: u8 = 1;
-const FETCHED: u8 = 2;
-const SELECT: u8 = 3;
-const LINKS: u8 = 4;
+const SELECT: u8 = 1;
+const LINKS: u8 = 2;
 
 /// A level as the program numbers it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,12 +28,10 @@ pub(crate) enum Level {
     Deny = 3,
 }
 
-/// One linter for the modules of a command, and the command's levels.
-///
-/// cost: one instance, so the driver's threads take turns in it.
+/// One linter for the packages of a command, and the command's levels.
 pub(crate) struct Linter {
     jobs: Mutex<Jobs>,
-    /// The program's bytes, which its findings depend on.
+    /// The program's bytes, which its verdicts depend on.
     program: Hash128,
     /// The `--allow`, `--warn` and `--deny` names, as written.
     levels: Vec<(String, Level)>,
@@ -80,12 +70,6 @@ fn job(number: u8) -> Writer {
     let mut w = Writer::default();
     w.u8(number);
     w
-}
-
-fn flags(all: &[bool]) -> u8 {
-    all.iter()
-        .rev()
-        .fold(0, |flags, &set| flags << 1 | u8::from(set))
 }
 
 /// What a job gives: its answer, or the errors of one it refuses.
@@ -169,7 +153,7 @@ impl Linter {
         }
     }
 
-    /// The findings of `out`'s analysis that `policy` keeps, at its levels:
+    /// The findings of `out` that `policy` keeps, at its levels:
     /// those its `# lint-allow:` comments do not cover. Only the comments of
     /// the `selected` files are read.
     ///
@@ -254,28 +238,6 @@ impl Linter {
         whole(&r)?;
         Ok(found)
     }
-
-    /// Runs a job whose answer is findings of the file of `src`.
-    fn find(&self, job: Writer, src: Src<'_>, out: &mut DiagBuf) -> Result<(), String> {
-        let answer = self.answer(job)?;
-        let found = hd_syntax::columns::decode_diagnostics(&answer, len(src.text.len()))
-            .map_err(|e| format!("the linter failed: {}", e.0))?;
-        let here = |span: Span| Span {
-            file: src.file,
-            ..span
-        };
-        for d in &found {
-            // The policy sets the severity.
-            out.push(d.code, Severity::Warning, here(d.primary), &d.message);
-            for fix in &d.fixes {
-                let edits: Vec<_> = (fix.edits.iter())
-                    .map(|(span, text)| (here(*span), text.as_str()))
-                    .collect();
-                out.add_fix(&fix.message, fix.safety, &edits);
-            }
-        }
-        Ok(())
-    }
 }
 
 /// An answer read to its end, and no further.
@@ -305,254 +267,6 @@ fn write_names(w: &mut Writer, names: Option<&LintNames>) {
         for name in names {
             w.str(name);
         }
-    }
-}
-
-fn write_nodes(w: &mut Writer, nodes: &[NodeIdx]) {
-    w.len_of(nodes);
-    for node in nodes {
-        w.u32(node.raw());
-    }
-}
-
-/// The checked facts, in the order `read_facts` reads them. An absent
-/// index is all ones, and so is an absent primitive type.
-///
-/// cost: O(the facts).
-fn write_facts(w: &mut Writer, facts: &SourceFacts) {
-    w.len_of(&facts.comparisons);
-    for c in &facts.comparisons {
-        w.u32(c.node.raw());
-        w.u8(c.left.map_or(u8::MAX, |p| p as u8));
-        w.u8(c.right.map_or(u8::MAX, |p| p as u8));
-    }
-    w.len_of(&facts.bindings);
-    for b in &facts.bindings {
-        for id in [b.body.raw(), b.local.raw(), b.node.raw(), b.name.raw()] {
-            w.u32(id);
-        }
-        let mutability = b.mutability.as_ref();
-        w.u8(flags(&[
-            b.read,
-            b.unbound_disposable,
-            mutability.is_some(),
-            mutability.is_some_and(|m| m.primitive),
-            mutability.is_some_and(|m| m.address_taken),
-        ]));
-        if let Some(m) = mutability {
-            w.u32(m.pattern.raw());
-        }
-    }
-    w.len_of(&facts.patterns);
-    for p in &facts.patterns {
-        w.u32(p.node.raw());
-        w.str(&p.variant);
-        w.len_of(&p.fields);
-        for field in &p.fields {
-            w.str(field);
-        }
-        w.len_of(&p.subs);
-        for sub in &p.subs {
-            w.u32(sub.unwrap_or(NodeIdx::NONE).raw());
-        }
-    }
-    write_nodes(w, &facts.unreachable);
-    w.len_of(&facts.parameter_writes);
-    for p in &facts.parameter_writes {
-        for node in [p.body, p.parameter, p.write] {
-            w.u32(node.raw());
-        }
-    }
-    w.len_of(&facts.discarded);
-    for d in &facts.discarded {
-        w.u32(d.node.raw());
-        w.u32(d.selected.unwrap_or(DefId::NONE).raw());
-        w.u8(flags(&[
-            d.effect_free,
-            d.prelude_debug,
-            d.unbound_disposable,
-            d.standard_debug,
-            d.standard_dbg,
-        ]));
-    }
-    write_nodes(w, &facts.nested_steps);
-}
-
-/// The names whose items the derivation lints ask for (`derive.hd`): the
-/// arguments of the decorators of each top-level declaration, quoted or
-/// not, and the names of the types in the header of each `impl`.
-///
-/// cost: the nodes and tokens of those arguments and types.
-fn asked_names<'s>(src: &Src<'s>) -> Vec<&'s str> {
-    let mut names = Vec::new();
-    for item in src.root().children() {
-        for part in item.children() {
-            if part.kind() == SyntaxKind::Decorator {
-                let arguments = Src::child(part, SyntaxKind::CallExpr)
-                    .and_then(|call| Src::child(call, SyntaxKind::ArgumentList));
-                let arguments = arguments.into_iter().flat_map(NodeRef::children);
-                names.extend(arguments.map(|argument| {
-                    let span = src.span(argument);
-                    src.text[span.lo as usize..span.hi as usize].trim_matches('"')
-                }));
-            } else if item.kind() == SyntaxKind::ImplDecl && part.kind().is_type() {
-                let words = part.direct_tokens().filter(|token| {
-                    matches!(
-                        src.tkind(*token),
-                        Some(TokenKind::Ident | TokenKind::RawIdent | TokenKind::KwSelfType)
-                    )
-                });
-                names.extend(words.map(|token| src.text(token)));
-            }
-        }
-    }
-    names.sort_stable();
-    names.dedup();
-    names
-}
-
-/// The declarations, in the order `read_tables` reads them: the deprecated
-/// `uses` of this file and the names their messages write, the derivation
-/// blocks, the items of the [`asked_names`], and the derives of the types
-/// among those.
-///
-/// cost: one mark lookup per use; one lookup per asked name; and, when a
-/// name is a type, one pass over the module's own items. The unit's derives
-/// are found through an index made once per unit.
-fn write_decls<'u>(
-    w: &mut Writer,
-    src: &Src<'_>,
-    decls: DeclView<'_>,
-    uses: impl Iterator<Item = &'u WrittenUse>,
-) {
-    let marked: Vec<_> = uses
-        .filter(|used| used.span.file == src.file)
-        .filter_map(|used| Some((used, decls.deprecation(used)?)))
-        .collect();
-    w.len_of(&marked);
-    for (used, mark) in &marked {
-        for id in [used.owner.raw(), used.def.raw(), used.span.lo, used.span.hi] {
-            w.u32(id);
-        }
-        w.len_of(&used.member);
-        for &name in &used.member {
-            w.str(decls.text(name));
-        }
-        w.u8(u8::from(mark.message.is_some()));
-        if let Some(why) = mark.message {
-            w.str(decls.text(why));
-        }
-    }
-    let mut defs: Vec<_> = marked.iter().map(|(used, _)| used.def.raw()).collect();
-    defs.sort_stable();
-    defs.dedup();
-    w.len_of(&defs);
-    for raw in defs {
-        let def = DefId::from_raw(raw);
-        w.u32(raw);
-        w.str(&decls.used_name(def));
-        w.u8(u8::from(decls.is_module(def)));
-    }
-    write_nodes(w, decls.derivation_blocks());
-    let items: BTreeMap<_, _> = asked_names(src)
-        .into_iter()
-        .filter_map(|name| Some((name, decls.item_named(name)?)))
-        .collect();
-    w.u32(len(items.len()));
-    for (name, (def, item)) in &items {
-        w.str(name);
-        w.u32(def.raw());
-        w.u32(decls.package_of(*def).raw());
-        w.u8(match item.data {
-            ItemData::Struct { .. } => 0,
-            ItemData::Enum { .. } => 1,
-            ItemData::Trait { .. } => 2,
-            _ => 3,
-        });
-        w.u8(u8::from(decls.names_clone(name)));
-    }
-    let mut targets: Vec<_> = (items.values())
-        .filter(|(_, item)| matches!(item.data, ItemData::Struct { .. } | ItemData::Enum { .. }))
-        .map(|(def, _)| *def)
-        .collect();
-    targets.sort_stable_by_key(|def| def.raw());
-    targets.dedup();
-    let derived: Vec<_> = decls.derived_of(&targets).collect();
-    w.len_of(&derived);
-    for (target, trait_) in derived {
-        w.u32(target.raw());
-        w.u32(trait_.raw());
-        w.u32(decls.package_of(trait_).raw());
-        w.str(decls.display_name(trait_));
-    }
-}
-
-fn write_site(w: &mut Writer, site: Option<&MainSite>) {
-    w.u8(u8::from(site.is_some()));
-    let Some(site) = site else { return };
-    w.u32(site.span.lo);
-    w.u32(site.span.hi);
-    w.u8(flags(&[
-        site.public,
-        site.entry_module,
-        site.make_public_exact,
-        site.entry,
-        site.source_root,
-    ]));
-    w.u8(match site.role {
-        Role::Lib => 0,
-        Role::Exe => 1,
-        Role::Test => 2,
-        Role::Task => 3,
-    });
-}
-
-impl AnalysisSink for Linter {
-    fn requests(&self) -> Requests {
-        [
-            Requests::CHECKED,
-            Requests::DERIVATIONS,
-            Requests::MAIN_SITE,
-            Requests::FETCHED_DEBUG,
-        ]
-        .into_iter()
-        .fold(Requests::MODULE, Requests::union)
-    }
-
-    fn identity(&self) -> Hash128 {
-        self.program
-    }
-
-    fn diagnostic_code(&self, name: &str) -> Option<Code> {
-        Code::from_name(name)
-    }
-
-    fn module(&self, module: &Module<'_>, out: &mut DiagBuf) -> Result<(), String> {
-        // ruled out: both are asked for (`requests`).
-        let (Some(facts), Some(decls)) = (module.facts, module.decls) else {
-            return Err(format!("no facts of `{}` for the linter", module.path));
-        };
-        let mut w = job(MODULE);
-        w.str(module.src.text);
-        write_facts(&mut w, facts);
-        let uses = module.uses.iter().chain(&facts.uses);
-        write_decls(&mut w, &module.src, decls, uses);
-        write_site(&mut w, module.main_site.as_ref());
-        self.find(w, module.src, out)
-    }
-
-    fn fetched_debug(
-        &self,
-        package: &str,
-        span: Span,
-        src: Src<'_>,
-        out: &mut DiagBuf,
-    ) -> Result<(), String> {
-        let mut w = job(FETCHED);
-        w.str(package);
-        w.u32(span.lo);
-        w.u32(span.hi);
-        self.find(w, src, out)
     }
 }
 

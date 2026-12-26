@@ -133,8 +133,7 @@ impl['a] Completion['a]:
         # that the text names.
         session := string::from_utf8_lossy(self.live.give("session", self.m.path))
         for line in session.lines():
-            let (kind, name) = line.split_once(" ").unwrap_or(("item", line))
-            out.push(Candidate { name, kind: if kind == "module": MODULE else: ITEM })
+            out.push(Candidate { name: line, kind: ITEM })
         for b in &facts.bindings:
             for token in src.first_ident(b.name):
                 if usize(src.token_span(token).lo) < offset && seen(src, b.node, offset):

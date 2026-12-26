@@ -85,59 +85,30 @@ fn an_evicted_canonical_interface_record_is_rebuilt() {
     check(&store, edited);
 }
 
-/// Count one interface blob in actual stored frames, including the indexed
-/// record format. Other Depfiles clients are rejected by the complete decode.
-fn stored_blobs(kind: EntryKind, bytes: &[u8], wanted: Hash128) -> usize {
+/// How often a stored entry holds the interface `blob`.
+fn stored_blobs(bytes: &[u8], blob: &[u8]) -> usize {
     let Ok((_, sections)) = hd_cache::decode_entry(bytes) else {
         return 0;
     };
-    let Some((_, payload)) = sections.first() else {
-        return 0;
-    };
-    if kind != EntryKind::Depfiles {
-        return 0;
-    }
-    let mut r = hd_base::wire::Reader::new(payload);
-    let mut count = 0;
-    for _ in 0..r.count() {
-        let tag = r.u8();
-        if tag > 2 {
-            return 0;
-        }
-        let _path = r.blob();
-        let _key = r.hash();
-        let _source = r.hash();
-        let data = r.blob();
-        if !r.ok() {
-            return 0;
-        }
-        if tag == 1 {
-            let mut row = hd_base::wire::Reader::new(data);
-            let _reads = row.blob();
-            let blob = row.blob();
-            count += usize::from(row.ok() && hd_base::hash128(blob) == wanted);
-        }
-    }
-    if r.ok() && r.at_end() { count } else { 0 }
+    let copies = |s: &[u8]| s.windows(blob.len()).filter(|at| *at == blob).count();
+    sections.iter().map(|(_, s)| copies(s)).sum()
 }
 
 #[test]
 fn a_named_check_stores_each_interface_blob_once() {
     let store = MemoryStore::default();
     let out = check(&store, include_str!("programs/lazy_ifaces/main.hd"));
-    let root = out
-        .counters
-        .iface_blobs
+    let (_, root) = out
+        .ifaces
         .iter()
         .find(|(path, _)| !path.starts_with("std"))
-        .expect("root interface")
-        .1;
+        .expect("root interface");
     let entries: std::collections::BTreeSet<_> = store.drain_new().into_iter().collect();
     let copies: usize = entries
         .into_iter()
         .map(|(kind, key)| {
             let bytes = store.get(kind, &key).expect("written entry");
-            stored_blobs(kind, &bytes, *root)
+            stored_blobs(&bytes, root)
         })
         .sum();
     assert_eq!(
@@ -170,18 +141,16 @@ fn a_named_program_build_reuses_its_checks_canonical_interfaces() {
 fn a_body_edit_does_not_rewrite_canonical_interface_records() {
     let store = MemoryStore::default();
     let out = check(&store, include_str!("programs/lazy_ifaces/main.hd"));
-    let root = out
-        .counters
-        .iface_blobs
+    let (_, root) = out
+        .ifaces
         .iter()
         .find(|(path, _)| !path.starts_with("std"))
-        .expect("root interface")
-        .1;
+        .expect("root interface");
     let canonical: std::collections::BTreeSet<_> = store
         .drain_new()
         .into_iter()
         .filter(|&(kind, key)| {
-            stored_blobs(kind, &store.get(kind, &key).expect("written entry"), *root) > 0
+            stored_blobs(&store.get(kind, &key).expect("written entry"), root) > 0
         })
         .collect();
     assert_eq!(canonical.len(), 1);

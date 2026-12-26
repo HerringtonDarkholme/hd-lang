@@ -92,8 +92,8 @@ that built the module's unit checks it from what it holds.
   it, the invariant that a body breaks, a body that stands for an error which
   the module does not have, and how many bodies it finished. A module whose
   job line is `whole` gives its bodies with an error too, for a query that
-  reads them, and one whose line is `facts 0` or `facts 1` gives what the
-  linter or a query reads of it (`SourceFacts::read`).
+  reads them, one whose line is `lint` gives what the linter finds in it, and
+  one whose line is `facts 1` what a completion or a rename reads.
 - **Places.** An entry outlives the run that made it, and an edit of comments
   and blank lines keeps it. So a place in the module's file is a code line and
   a distance from its start (`selfhost/src/check/code_lines.hd`), and one at

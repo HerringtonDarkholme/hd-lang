@@ -29,8 +29,6 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use hd_iface::UnitIface;
-
 use crate::selfhost::{Session, UnitColumns, UnitEntry};
 use crate::unit_stage::{ModLines, Source, UnitGoal, bundle, hint_rows, host_rows};
 use crate::{NotImplemented, Reads, Run, lock};
@@ -68,18 +66,17 @@ pub(crate) fn note(asked: &mut Asked, request: &str, answer: &[u8]) {
         for (question, word) in PLACE.into_iter().zip(words) {
             asked.insert(format!("{question} {module}"), word.to_vec());
         }
-    } else if matches!(question, "iface" | "rank") {
+    } else if question == "iface" {
         asked.insert(request.to_owned(), answer.to_vec());
     }
 }
 
 impl Run<'_> {
-    /// Adds the trace of unit `fi`, whose interface is `iface`: the stage
+    /// Adds the trace of unit `fi`, whose interface the run has now: the stage
     /// gave `entry` for it and asked `asked`.
     pub(crate) fn trace_unit(
         &self,
         fi: usize,
-        iface: &UnitIface,
         entry: &UnitEntry,
         mut asked: Asked,
     ) -> Result<(), NotImplemented> {
@@ -119,7 +116,7 @@ impl Run<'_> {
         lock(traces).push(ResolveTrace {
             unit: unit.path.clone(),
             bundle: self.unit_bundle(fi, &asked),
-            iface: iface_view(&unit.path, iface, entry),
+            iface: iface_view(&unit.path, entry),
             held,
             module,
         });
@@ -203,45 +200,22 @@ fn module_view(path: &str, tests: bool, columns: UnitColumns) -> String {
     out
 }
 
-/// The sections of the interface entry `entry`, and the hashes of `iface`,
-/// which the driver read from it.
-fn iface_view(path: &str, iface: &UnitIface, entry: &UnitEntry) -> String {
+/// The sections of the interface entry `entry`.
+fn iface_view(path: &str, entry: &UnitEntry) -> String {
     let mut out = format!("unit {path}\n");
-    let [
-        items,
-        diags,
-        anchors,
-        private,
-        loops,
-        uses,
-        hidden,
-        mentions,
-        docs,
-        transitive,
-    ] = &entry.sections;
+    let [items, diags, anchors, private, loops, uses, docs, digest] = &entry.sections;
     for (name, bytes) in [
         ("reads", &entry.reads),
         ("diags", diags),
         ("private", private),
         ("loops", loops),
         ("uses", uses),
-        ("mentions", mentions),
         ("items", items),
-        ("hidden", hidden),
-        ("transitive", transitive),
         ("anchors", anchors),
         ("documentation", docs),
+        ("digest", digest),
     ] {
         section(name, bytes, &mut out);
-    }
-    for (name, hash) in [
-        ("api", iface.api_hash),
-        ("heads", iface.heads_hash),
-        ("deep", iface.deep_hash),
-        ("visible", iface.visible_hash),
-        ("names", iface.names_hash),
-    ] {
-        let _ = writeln!(out, "{name} {:032x}", hash.0);
     }
     out
 }

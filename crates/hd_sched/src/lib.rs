@@ -261,52 +261,6 @@ impl TaskGraph {
         id
     }
 
-    /// Gives each task of `held`, none of them released yet, its bottom
-    /// level as its priority: the most `cost` along any path from it to
-    /// the end of the graph as it stands, its own cost included. A
-    /// successor outside `held` counts with the priority it has. Popped
-    /// highest first, this runs the critical path first (HLFET list
-    /// scheduling; Bazel and Buck2 order ready actions by their critical
-    /// path the same way). Cost: one depth-first walk of the held tasks
-    /// and their edges, and a mark per task of the graph.
-    pub fn rank(&mut self, held: &[TaskId], cost: &dyn Fn(TaskKind) -> u32) {
-        const TO_RANK: u8 = 1;
-        const OPEN: u8 = 2;
-        let mut mark = vec![0_u8; self.nodes.len()];
-        for &t in held {
-            assert_eq!(
-                self.nodes[t.0].state,
-                State::Waiting,
-                "ranked after its release"
-            );
-            mark[t.0] = TO_RANK;
-        }
-        let mut stack = Vec::new();
-        for &root in held {
-            stack.push(root);
-            while let Some(&t) = stack.last() {
-                match mark[t.0] {
-                    TO_RANK => {
-                        mark[t.0] = OPEN;
-                        let below = self.nodes[t.0].successors.iter();
-                        stack.extend(below.filter(|s| mark[s.0] == TO_RANK));
-                    }
-                    OPEN => {
-                        stack.pop();
-                        mark[t.0] = 0;
-                        let n = &self.nodes[t.0];
-                        let below = n.successors.iter().map(|s| self.nodes[s.0].priority);
-                        let level = cost(n.kind).saturating_add(below.max().unwrap_or(0));
-                        self.nodes[t.0].priority = level;
-                    }
-                    _ => {
-                        stack.pop();
-                    }
-                }
-            }
-        }
-    }
-
     /// Puts `task`, not ready yet, at home on the worker that runs `first`,
     /// which it waits for: what `first` made is in that worker's hands
     /// ([`Self::pop_at`]).
@@ -563,10 +517,8 @@ pub trait Spawn {
     fn edge(&self, from: TaskId, to: TaskId);
     /// Adds a task behind its creation guard; it starts only after
     /// `release`, so the creator can add edges into it first.
-    fn add_held(&self, kind: TaskKind, deps: &[TaskId]) -> TaskId;
-    /// [`TaskGraph::rank`]: orders tasks not yet released by their
-    /// critical path.
-    fn rank(&self, held: &[TaskId], cost: &dyn Fn(TaskKind) -> u32);
+    /// The task with the highest `priority` of those ready starts first.
+    fn add_held(&self, kind: TaskKind, deps: &[TaskId], priority: u32) -> TaskId;
     /// [`TaskGraph::near`]: `task`, not released yet, best runs where
     /// `first` ran.
     fn near(&self, task: TaskId, first: TaskId);
@@ -586,11 +538,8 @@ impl Spawn for SerialSpawn<'_> {
     fn edge(&self, from: TaskId, to: TaskId) {
         self.0.borrow_mut().edge(from, to);
     }
-    fn add_held(&self, kind: TaskKind, deps: &[TaskId]) -> TaskId {
-        self.0.borrow_mut().add_held(kind, deps, 0)
-    }
-    fn rank(&self, held: &[TaskId], cost: &dyn Fn(TaskKind) -> u32) {
-        self.0.borrow_mut().rank(held, cost);
+    fn add_held(&self, kind: TaskKind, deps: &[TaskId], priority: u32) -> TaskId {
+        self.0.borrow_mut().add_held(kind, deps, priority)
     }
     fn near(&self, task: TaskId, first: TaskId) {
         self.0.borrow_mut().near(task, first);
@@ -636,7 +585,7 @@ mod tests {
         .run(&mut g, &|_, kind, sp: &dyn Spawn| {
             order.lock().expect("log").push(kind.name());
             if kind == TaskKind::PackageResult {
-                let link = sp.add_held(TaskKind::Ext(ExtTask::Link), &[]);
+                let link = sp.add_held(TaskKind::Ext(ExtTask::Link), &[], 0);
                 let module = sp.add(TaskKind::ModulePrep(0), &[]);
                 sp.edge(module, link);
                 sp.release(link);
