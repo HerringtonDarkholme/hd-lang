@@ -1043,6 +1043,7 @@ dependencies = [
  "hd_stages",
  "hd_syntax",
  "serde",
+ "serde_json",
  "shlex",
  "toml",
  "wasmparser 0.261.0",

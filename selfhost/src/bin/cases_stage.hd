@@ -1,0 +1,125 @@
+# The runner of the stage cases (#3384), which only `hd_testkit::stages`
+# runs, an instance per job. No build of `hd` holds it.
+#
+# It asks for its next job, a JSON [`Job`], and gives the answer in column 1,
+# JSON too. An empty job ends it. While one runs it asks for what it needs of
+# the suite: a JSON [`Ask`], and for a write a newline and the text. An answer
+# starts with a byte, 1 for what was asked, 0 for nothing of that name and 2
+# for a failure, whose message follows.
+#
+# Cost: a job is one case, so it takes what its views do, and one request per
+# baseline and per view that another stage makes. The first job reads the
+# folders of the cases and the last those of the baselines.
+use pkg.cases.case.{Build, Program, parse}
+use pkg.cases.run.{Ran, Shown, Suite, finish, plan, run_case}
+use pkg.host.Compiler
+use pkg.syntax.view.{names, render_all}
+use std.encoding.json.{decode, encode}
+use std.encoding.{Deserialize, Serialize}
+
+@derive(Deserialize)
+enum Job:
+    ## The cases to run: a `Result`, of their paths.
+    Plan(only: string?)
+    ## Runs a case: a [`Ran`].
+    Run(path: string, bless: bool)
+    ## What the cases did, and whether they are all: a `Result`, of a report.
+    Finish(ran: List[Ran], whole: bool, bless: bool)
+    ## A header alone: a `Result`, of a `Case`.
+    Parse(text: string)
+    ## A main module alone: a `Result`, of a `Program`.
+    Program(text: string)
+    ## A view of a whole file, as `syntax --view` prints it (`src/bin/syntax.hd`).
+    View(name: string, text: string)
+
+@derive(Serialize)
+enum Ask:
+    Read(path: string)
+    ## The JSON of each name in a folder and whether it is a folder.
+    List(path: string)
+    Write(path: string)
+    Remove(path: string)
+    View(name: string, build: Build, program: Program)
+
+# The suite, as the program that runs the stage serves it.
+struct Host:
+    compiler: *mut dyn Compiler
+
+enum Answer:
+    Given(bytes: List[u8])
+    Nothing
+    Failed(why: string)
+
+impl Host:
+    fn ask(&self, asked: Ask, text: string = "") -> Answer:
+        let mut request = json(asked)
+        request.push(10)
+        request.extend(text.to_utf8())
+        let mut answer = List::filled(self.compiler.ask(&request), u8(0))
+        self.compiler.answer(&mut answer)
+        rest := answer.slice(1, answer.len())
+        match answer[0]:
+            1 => .Given(rest)
+            0 => .Nothing
+            _ => .Failed(string::from_utf8_lossy(rest))
+
+    fn done(&self, asked: Ask, text: string = "") -> Result[void, string]:
+        match self.ask(asked, text):
+            .Given(_) => .Ok(())
+            .Nothing => .Err("no such file")
+            .Failed(why) => .Err(why)
+
+impl Suite for Host:
+    fn read!(&self, path: string) -> Result[string?, string]:
+        match self.ask(.Read(path)):
+            .Given(bytes) =>
+                match string::from_utf8(bytes):
+                    .Ok(text) => .Ok(.Some(text))
+                    .Err(_) => .Err("it is not UTF-8")
+            .Nothing => .Ok(.None)
+            .Failed(why) => .Err(why)
+
+    fn list!(&self, path: string) -> Result[List[(string, bool)]?, string]:
+        match self.ask(.List(path)):
+            .Given(bytes) => .Ok(.Some(read(bytes)))
+            .Nothing => .Ok(.None)
+            .Failed(why) => .Err(why)
+
+    fn write!(&mut self, path: string, text: string) -> Result[void, string]:
+        self.done(.Write(path), text)
+
+    fn remove!(&mut self, path: string) -> Result[void, string]:
+        self.done(.Remove(path))
+
+    fn view!(&mut self, name: string, build: Build, program: Program) -> Shown:
+        match self.ask(.View(name, build, program)):
+            .Given(bytes) => .Text(string::from_utf8_lossy(bytes))
+            .Nothing => .Unknown
+            .Failed(why) => .Failed(why)
+
+fn json[T < Serialize](value: T) -> List[u8]:
+    encode(value).expect("no job holds a number JSON cannot").to_utf8()
+
+fn read[T < Deserialize](bytes: List[u8]) -> T:
+    decode(string::from_utf8_lossy(bytes)).expect("the harness writes what the runner reads")
+
+fn answer!(job: Job) -> List[u8] $ Suite:
+    match job:
+        .Plan(only) => json(plan!(only))
+        .Run(path, bless) => json(run_case!(path, bless))
+        .Finish(ran, whole, bless) => json(finish!(ran, whole, bless))
+        .Parse(text) => json(parse(text))
+        .Program(text) => json(Program::new(text))
+        .View(name, text) =>
+            at := names().index_of(&name)
+            json(at.and_then(fn(at): render_all(text.to_utf8())[at]))
+
+pub fn main!() -> void $ Compiler:
+    let compiler: *mut dyn Compiler = $.use(Compiler)
+    while true:
+        let mut job = List::filled(compiler.ask(&"next".to_utf8()), u8(0))
+        if job.is_empty():
+            return
+        compiler.answer(&mut job)
+        $.with(Suite=box(Host { compiler })):
+            compiler.bytes(1, &answer!(read(job)))

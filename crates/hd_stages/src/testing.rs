@@ -2,8 +2,8 @@
 //! PATH, which its first job starts: the syntax stage, for
 //! `hd_syntax::parse`, the front, optimizer and code stages, for the driver
 //! (`hd_driver::selfhost::embedded`, which runs them on Wasmtime when it is
-//! built with it), the host bindings' generators, the ABI model's program and
-//! the one that prints a body.
+//! built with it), the host bindings' generators, the ABI model's program,
+//! the one that prints a body and the runner of the stage cases.
 //!
 //! cost: one start of Node in a test process that parses or links, one per
 //! thread that optimizes at once, and one
@@ -174,6 +174,21 @@ pub fn tir_view(body: Vec<u8>, fields: &mut dyn FnMut(&[u8]) -> Vec<u8>) -> Resu
         .map_err(Clone::clone)?;
     let text = answer(&mut *stages.tool(Program::TirView)?, body, fields)?;
     String::from_utf8(text).map_err(|e| e.to_string())
+}
+
+/// The answer of the stage cases' runner to `job`, both JSON, with `serve` for
+/// what it asks (`selfhost/src/bin/cases_stage.hd`). Each job has an instance
+/// of its own, so jobs run beside each other, a Node process for each.
+///
+/// # Errors
+/// The runner failed.
+pub fn cases(job: Vec<u8>, serve: &mut dyn FnMut(&[u8]) -> Vec<u8>) -> Result<Vec<u8>, String> {
+    static STAGE: OnceLock<Result<NodeStages, String>> = OnceLock::new();
+    let stages = STAGE
+        .get_or_init(|| runner(Program::Cases, crate::CASES))
+        .as_ref()
+        .map_err(Clone::clone)?;
+    answer(&mut *stages.tool(Program::Cases)?, job, serve)
 }
 
 /// The next length of the program's answer: seven bits a byte, low first.
