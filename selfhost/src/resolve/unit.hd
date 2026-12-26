@@ -253,9 +253,10 @@ fn session_around(u: *mut Unit, nodes: List[u32], items: &List[Item], index: &It
     out
 
 # Gives `u`, the unit of a REPL input, the private declarations of the
-# session's library, the module `path`, which its interface leaves out
-# (`cli.repl.package.lib`). Its implementations are the interface's. Cost: one
-# lowering of the library a run, and one visit of each such declaration.
+# session's library, the module `path`, and their members, which its interface
+# leaves out (`cli.repl.package.lib`). Its implementations are the interface's.
+# Cost: one lowering of the library a run, and one visit of each such
+# declaration.
 fn note_library(u: *mut Unit, path: string) -> void:
     match u.store.lib:
         .Some(lib) =>
@@ -265,6 +266,7 @@ fn note_library(u: *mut Unit, path: string) -> void:
                 note_seed(u, it)
         .None => pass
 
+# The items of the library `path` that its interface leaves out.
 fn private_items(u: *mut Unit, path: string) -> List[*Item]:
     let .Some(live) = u.r.world.live else:
         return []
@@ -274,10 +276,7 @@ fn private_items(u: *mut Unit, path: string) -> List[*Item]:
     let mut out: List[*Item] = []
     for items in &build_unit(&mut unit, u.store).modules:
         for it in items:
-            implements := match &it.data:
-                .Impl(_) => true
-                _ => false
-            if !it.public && !implements:
+            if u.item(it.def).is_none():
                 out.push(*it)
     out
 

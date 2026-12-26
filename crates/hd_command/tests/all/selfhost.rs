@@ -34,6 +34,24 @@ fn run(dir: &Path, work: &Path, args: &[&str], jobs: &str) -> std::process::Outp
         .unwrap()
 }
 
+/// Has `hd` build the programs of `stage` from `package`, whose images all
+/// these tests share, so the run a test counts asks no stage to build one.
+fn prime(dir: &Path, stage: &str, package: &Path) {
+    let primer = dir.join("primer");
+    std::fs::create_dir_all(primer.join("src")).unwrap();
+    std::fs::write(primer.join("hd.toml"), "[package]\nname = \"primer\"\n").unwrap();
+    std::fs::write(primer.join("src/main.hd"), "").unwrap();
+    // Its result is the test's to judge: a broken stage fails here too. A run
+    // that counts its work has stage images of its own.
+    crate::hd_cmd(&primer, &dir.join("cache-primer"))
+        .env("HD_WORK", primer.join("work.json"))
+        .env("HD_SELFHOST", stage)
+        .env("HD_SELFHOST_PATH", package)
+        .arg("check")
+        .output()
+        .unwrap();
+}
+
 /// How many hd files `dir` holds.
 fn hd_files(dir: &Path) -> u64 {
     let entries = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path());
