@@ -23,7 +23,7 @@ use pkg.check.report.{
 }
 use pkg.check.converts.assignable
 use pkg.check.unsolved.choices
-use pkg.check.goals.{keys, lacked, prove, trait_call, unmet}
+use pkg.check.goals.{keep_taken, keys, lacked, prove, taken_before, taken_key, trait_call, unmet}
 use pkg.syntax.kind.{CALL_EXPR, VARIANT_EXPR}
 use pkg.syntax.token.{
     AMP,
@@ -597,7 +597,8 @@ fn arithmetic(ck: &mut Ck, op: u8, left: &Side, right: &Side, n: usize) -> Resul
     # What a type that is not known takes, its own check says once it is.
     known := ck.infer.resolve(&mut ck.names.pool, left.t)
     says := !is_unknown(ck, known) && !ck.names.pool.has_poison(known)
-    if says && untaken(ck, trait_, left.t, right.t):
+    again := taken_before(ck, trait_, left.t, right.t)?
+    if !again && says && untaken(ck, trait_, left.t, right.t):
         near := near_function(ck, trait_, left.t, right.t)
         return unanswered(ck, trait_, left.t, " for this operand$near", n)
     # Two vectors, or a vector and a shift count, have a lane-wise instruction.
@@ -608,7 +609,10 @@ fn arithmetic(ck: &mut Ck, op: u8, left: &Side, right: &Side, n: usize) -> Resul
             return .Err("ruled out: operator token ${op} (the parser builds no other)")
         made := ck.b.prim(prim, &[left.v, right.v], left.t, ck.syn(n))
         return .Ok((made, left.t))
+    let (at, _) = taken_key(ck, trait_, left.t, right.t)
     made := trait_call(ck, trait_, method, (left.v, left.t), &[(right.v, right.t, right.n)], n)?
+    if !again:
+        keep_taken(ck, at, right.t)
     .Ok((made.value, made.ty))
 
 # What an error adds where the operand's type `t` is a function's, and the

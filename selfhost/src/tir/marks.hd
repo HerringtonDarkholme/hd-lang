@@ -21,6 +21,7 @@ use pkg.tir.body.{
     BARE_LOCAL,
     Body,
     CAP_MOVE,
+    L_PARAM,
     PROJ_FIELD,
     PROJ_INDEX,
     PROJ_KIND,
@@ -118,6 +119,65 @@ fn read_uses(b: &Body, acc: &List[Access?]) -> ReadUses:
                 base_only[v] = false
     link := [for i in 0..n => b.tags[i] == READ && acc[i].is_some() && used[i] && rooted[i]]
     ReadUses { link, base_only, replaced }
+
+# How the instructions of a body use each of its locals.
+struct Uses:
+    # The stores of the whole local, and the loop of the last.
+    stores: List[u32]
+    loops: List[u32]
+    # Whatever else names it: reads, references, stores into a part, and the
+    # closures that take or share it.
+    others: List[u32]
+    moves: List[bool]
+
+fn uses_of(
+    b: &Body,
+    topo: &Topology,
+    acc: &List[Access?],
+    link: &List[bool],
+    closure_uses: &Map[u32, List[u32]],
+) -> Uses:
+    n := b.local_ty.len()
+    let mut out = Uses {
+        stores: List::filled(n, 0),
+        loops: List::filled(n, NONE),
+        others: List::filled(n, 0),
+        moves: List::filled(n, false),
+    }
+    for i in 0..b.len():
+        if b.tags[i] == CLOSURE && !b.is_instantiation(i):
+            for l in closure_locals(b, i):
+                out.others[usize(l)] += 1
+                out.moves[usize(l)] = true
+        let .Some(a) = &acc[i] else:
+            continue
+        l := usize(a.local)
+        if b.tags[i] == STORE && a.exact && a.path == ROOT_PATH:
+            out.stores[l] += 1
+            out.loops[l] = topo.loop_of[i]
+        else if !link[i]:
+            out.others[l] += 1
+            if a.exact && (b.tags[i] == STORE || (b.tags[i] == READ && b.b[i] == READ_MOVE)):
+                out.moves[l] = true
+    for (_, locals) in closure_uses:
+        for l in locals:
+            out.others[usize(*l)] += 1
+    out
+
+impl Uses:
+    # Whether nothing can come of what read `i` takes of local `l`. It moves
+    # the local where nothing else uses it, and no round of a loop comes back
+    # to it but through its declaration. Or it borrows from one that nothing
+    # changes after its declaration.
+    fn settled(&self, b: &Body, topo: &Topology, i: usize, l: u32) -> bool:
+        k := usize(l)
+        # A parameter's declaration is no store.
+        param := b.local_flags[k] & L_PARAM != 0
+        if b.b[i] == READ_MOVE:
+            again := topo.loop_of[i]
+            anew := !param && self.stores[k] == 1 && self.loops[k] == again
+            return self.others[k] == 1 && (again == NONE || anew)
+        !self.moves[k] && self.stores[k] <= (if param: 0 else: 1)
 
 ## A use of a local after a move of it, or of a part of it, on some path:
 ## the first of its local.
@@ -344,7 +404,7 @@ struct Walked:
 ## `topo` is the block structure of `b`.
 ## `.None` when a borrowed value is used after its place changed.
 pub fn reuses(b: &Body, topo: &Topology, closure_uses: Map[u32, List[u32]]) -> List[Reuse]?:
-    seen := walked(b, topo, closure_uses)
+    seen := walked(b, topo, closure_uses, true)
     let mut out: List[Reuse] = []
     let .Some(walk) = &seen.walk else:
         return .Some(out)
@@ -385,18 +445,25 @@ pub fn verify_marks(b: &Body, copies: fn(u32) -> bool) -> List[VerifyError]:
             if !last._1:
                 what := "a `copy` read of a type that does not copy"
                 errs.push(VerifyError { invariant: INVARIANT, inst: word(i), what })
-    for (l, inst, broken) in &walked(b, &topology(b), {}).found:
+    for (l, inst, broken) in &walked(b, &topology(b), {}, false).found:
         what := match broken:
             .Moved(_) => "a use of `\$$l` after a `move` of it"
             .Changed(v) => "a use of `borrow` read %$v after its place `\$$l` changed"
         errs.push(VerifyError { invariant: INVARIANT, inst, what })
     errs
 
-fn walked(b: &Body, topo: &Topology, closure_uses: Map[u32, List[u32]]) -> Walked:
+# With `scoped`, a declaration runs before each use of its local, as in every
+# body that the checker makes: the walk then follows only the locals that
+# [`Uses`] does not settle.
+fn walked(b: &Body, topo: &Topology, closure_uses: Map[u32, List[u32]], scoped: bool) -> Walked:
     n := b.len()
     let mut table = paths()
     acc := accesses(b, &mut table)
     let mut uses = read_uses(b, &acc)
+    let known_uses: Uses? = if scoped:
+        .Some(uses_of(b, topo, &acc, &uses.link, &closure_uses))
+    else:
+        .None
     let mut moves: List[(u32, u32)] = []
     let mut known: Map[(u32, u32), u32] = {}
     let mut move_bit: List[u32] = List::filled(n, NONE)
@@ -408,7 +475,7 @@ fn walked(b: &Body, topo: &Topology, closure_uses: Map[u32, List[u32]]) -> Walke
         if b.tags[i] == READ && !uses.link[i]:
             let .Some(a) = acc[i] else:
                 continue
-            if !a.exact:
+            if !a.exact || known_uses.as_ref().is_some_and(fn(u): u.settled(b, topo, i, a.local)):
                 continue
             if b.b[i] == READ_MOVE:
                 move_bit[i] = path_bit(&mut moves, &mut known, (a.local, a.path))
