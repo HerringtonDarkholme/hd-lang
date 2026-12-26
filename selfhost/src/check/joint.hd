@@ -86,14 +86,8 @@ pub fn judged(pool: &Pool, parts: &List[Joint]) -> Diags:
         out.error(t.code, parts[t.part].places()[t.place], t.message)
     out
 
-## Writes where the errors of `part` are, and then the part itself, as a blob,
-## which is empty when the part says nothing.
-pub fn write_joint(names: *mut Names, part: &Joint, w: &mut Writer) -> void:
-    places := part.places()
-    w.len(places.len())
-    for at in &places:
-        w.u32(at.lo)
-        w.u32(at.hi)
+## The bytes of `part`, which a `unit` job reads: none when it says nothing.
+pub fn joint_bytes(names: *mut Names, part: &Joint) -> List[u8]:
     let mut out = writer()
     if !part.is_empty():
         let mut tables = table_writer()
@@ -116,9 +110,9 @@ pub fn write_joint(names: *mut Names, part: &Joint, w: &mut Writer) -> void:
         write_part(&part.grow, &mut out)
         tables.write(&names.paths, &mut out)
         out.bytes.append(&mut rows.bytes)
-    w.blob(&out.bytes)
+    out.bytes
 
-# Reads the part that [`write_joint`] wrote. It does not read when it is not
+# Reads the part that [`joint_bytes`] wrote. It does not read when it is not
 # of this compiler, whose cache the driver keeps apart.
 fn read_joint(r: &mut Reader, names: *mut Names) -> Joint:
     if r.at_end():
@@ -162,7 +156,7 @@ pub fn question(job: &List[u8]) -> (string, usize)?:
 ## Does the job `job` about the question `of` ([`question`]): a count, and for
 ## each module a blob, its part.
 ##
-## `unit`, for the parts of [`write_joint`], and `reach`, for those of
+## `unit`, for the parts of [`joint_bytes`], and `reach`, for those of
 ## `pkg.check.joined.write_flow`, answer the errors: a count, and for each the
 ## module's number, that of the place there, its code and its message.
 ##
@@ -255,13 +249,9 @@ tests:
                         ._0[0]
                         .clone(),
                 }
-                let mut w = writer()
-                write_joint(names, &part, &mut w)
+                bytes := joint_bytes(names, &part)
                 assert_equal(judge(&names.pool, &[part]), [])
-                let mut r = reader(w.bytes)
-                for _ in 0..r.count():
-                    _ := (r.u32(), r.u32())
-                job.blob(&r.blob())
+                job.blob(&bytes)
             of := question(&job.bytes)
             let mut r = reader(answer(&job.bytes, of.unwrap()))
             assert_equal(r.count() > 0, true, reason=source)

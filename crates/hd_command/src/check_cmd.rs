@@ -14,11 +14,11 @@ use hd_cache::{CacheStore, DeferredStore};
 use hd_diag::Code;
 use hd_driver::{Goal, Host, Output};
 
-use hd_project::{ModuleTable, Role, SourceSet, role_of};
+use hd_project::{Role, SourceSet, role_of};
 
 use crate::linter::{Linter, Policy, Refused};
 use crate::report::{self, Diag, Summary};
-use crate::{Flag, Flags, HD_FAILURE, Wall, disk, executor, fail, package_of_cwd};
+use crate::{Flag, Flags, HD_FAILURE, Wall, disk, executor, fail};
 
 /// What `hd check` was asked for.
 #[derive(Default)]
@@ -109,24 +109,25 @@ fn targets(
     command: &str,
 ) -> Result<Vec<Target>, String> {
     let Some(file) = file else {
-        let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
-        if let Some(members) = disk::scope(&cwd, packages)? {
-            let mut selection = disk::WorkspaceSelection::default();
-            return members
-                .into_iter()
-                .map(|(dir, rel)| {
+        let found = disk::targets(packages)?;
+        if let Some(members) = found.members {
+            let programs = disk::load_members(&members)?;
+            return (programs.into_iter().zip(members))
+                .map(|(program, member)| {
                     Ok(Target {
-                        program: selection.load(&dir)?,
+                        program: program?,
                         only: None,
-                        member: Some(rel),
+                        member: Some(member.shown),
                     })
                 })
                 .collect();
         }
-        let root = package_of_cwd(command)
-            .map_err(|e| format!("{e}; or pass a FILE to check it as a single-file program"))?;
+        let root = found.package.ok_or_else(|| {
+            let why = crate::no_package(command);
+            format!("{why}; or pass a FILE to check it as a single-file program")
+        })?;
         return Ok(vec![Target {
-            program: disk::load_package(&root, "main")?,
+            program: disk::load_package(&root)?,
             only: None,
             member: None,
         }]);
@@ -138,30 +139,17 @@ fn targets(
             path.display()
         ));
     }
-    let full = hd_run::canonicalize(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let dir = full.parent().unwrap_or(Path::new("."));
-    match disk::package_root(dir).filter(|root| disk::under_root(root, &full)) {
-        Some(root) => {
-            let only = full.strip_prefix(&root).ok().map(|rel| {
-                let rel = rel
-                    .components()
-                    .map(|c| c.as_os_str().to_string_lossy())
-                    .collect::<Vec<_>>()
-                    .join("/");
-                disk::listed_path(&root, &rel)
-            });
-            Ok(vec![Target {
-                program: disk::load_package(&root, "main")?,
-                only,
-                member: None,
-            }])
-        }
-        None => Ok(vec![Target {
-            program: disk::load_file(path)?,
-            only: None,
-            member: None,
-        }]),
-    }
+    hd_run::canonicalize(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let found = disk::file_in(path)?;
+    let (program, only) = match &found.package {
+        Some(root) if !found.alone => (disk::load_package(root)?, Some(found.listed)),
+        _ => (disk::load_alone(path, found)?, None),
+    };
+    Ok(vec![Target {
+        program,
+        only,
+        member: None,
+    }])
 }
 
 /// Checks one target: its manifest's diagnostics and, unless one is an
@@ -195,7 +183,7 @@ fn probe(mut t: Target, o: &Options, store: &dyn CacheStore) -> Result<Work, Che
         return Err((t.program.problems, 0));
     }
     let lint = o.lint.clone();
-    let (tests, left_out) = scope(&mut t, o);
+    let (tests, left_out) = scope(&mut t, o, store);
     // A warm run whose inputs are unchanged replays the report a run over
     // them stored (#1510), before the doc tests' skims or any build. A
     // plain check's build takes the table its key discovered.
@@ -788,7 +776,7 @@ fn command_with(args: &[OsString], lint: Option<&Arc<Linter>>) -> ExitCode {
 /// FILE of test code or a task brings in its kind. A single-file program is
 /// its one file. The layout errors of the files left out, such as
 /// `cli.task.beside-directory`, hold whatever the scope, so they are returned.
-fn scope(t: &mut Target, o: &Options) -> (bool, Vec<Diag>) {
+fn scope(t: &mut Target, o: &Options, store: &dyn CacheStore) -> (bool, Vec<Diag>) {
     let only = t.only.as_deref().map(role_of);
     let tests = o.tests || o.all || only == Some(Role::Test);
     let tasks = o.all || only == Some(Role::Task);
@@ -806,12 +794,12 @@ fn scope(t: &mut Target, o: &Options) -> (bool, Vec<Diag>) {
     let root = |path: &str| hd_project::Root::of(path).0;
     let left = t.program.sources.only(|path| !keep(path));
     let roots: Vec<_> = left.list().iter().map(|e| root(&e.path)).collect();
+    if roots.is_empty() {
+        return (tests, Vec::new());
+    }
     let listed = t.program.sources.only(|path| roots.contains(&root(path)));
-    let layout = ModuleTable::discover(&t.program.package, &listed);
-    let left_out = layout
-        .problems
+    let left_out = hd_driver::layout_problems(&t.program.package, &listed, store)
         .iter()
-        .map(|(file, code, message)| (&layout.files[file.idx()], code, message))
         .filter(|(path, _, _)| !keep(path))
         .map(|(path, code, message)| Diag::error(Some(*code), message).at(path, Some(1)))
         .collect();
@@ -906,7 +894,7 @@ mod stored_report_tests {
         only: Option<&str>,
     ) -> (Vec<Diag>, usize) {
         let t = Target {
-            program: disk::load_package(root, "main").expect("package"),
+            program: disk::load_package(root).expect("package"),
             only: only.map(str::to_owned),
             member: None,
         };
@@ -956,7 +944,7 @@ mod stored_report_tests {
                 let targets = names
                     .iter()
                     .map(|name| Target {
-                        program: disk::load_package(&dir.join(name), "main").expect("package"),
+                        program: disk::load_package(&dir.join(name)).expect("package"),
                         member: Some((*name).to_owned()),
                         only: None,
                     })
@@ -1031,7 +1019,7 @@ mod stored_report_tests {
                 .enumerate()
                 .map(|(i, name)| {
                     let t = Target {
-                        program: disk::load_package(&dir.join(name), "main").expect("package"),
+                        program: disk::load_package(&dir.join(name)).expect("package"),
                         member: Some((*name).to_owned()),
                         only: None,
                     };

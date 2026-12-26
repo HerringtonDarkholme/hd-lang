@@ -1,0 +1,124 @@
+## `hd cache gc` (Compiled Cache, `cli.cache.gc`): evicts the compiled
+## entries used least recently down to the size cap now, and prints their
+## size before and after. It reads no manifest, so it works anywhere.
+##
+## Cost: a collection's (`pkg.cache.collect`), which grows with the cache.
+use pkg.cache.collect.{collect, collect_due}
+use pkg.cache.files.{Disk, Window}
+use pkg.cache.host.host_locks
+use pkg.cache.locks.Locks
+use pkg.cache.store.open_store
+use pkg.command.places.cache_root
+use pkg.command.report.fail
+use pkg.command.size
+use pkg.host.Launcher
+use std.console.println
+use std.fs.{FsRead, FsWrite}
+use std.host.{Env, Sys}
+use std.random.Random
+use std.time.Clock
+
+## The cap of the compiled entries that `HD_CACHE_MAX_SIZE` does not change
+## (`cli.cache.obj.cap`): 10 GiB.
+let DEFAULT_CAP: u64 = 10_737_418_240
+
+## The cap of the compiled entries.
+pub fn cap() -> Result[u64, string] $ Env:
+    match $.use(Env).get("HD_CACHE_MAX_SIZE"):
+        .Some(text) =>
+            size.parse(text).map_err(fn(e): "HD_CACHE_MAX_SIZE: $e")
+        .None => .Ok(DEFAULT_CAP)
+
+# What the user asked for that is not `hd cache gc`.
+fn misuse(args: &List[string]) -> string?:
+    match (args.get(0), args.get(1)):
+        (.Some("gc"), .None) => .None
+        (.Some("gc"), .Some(extra)) => .Some("`hd cache gc` takes nothing, not `$extra`")
+        _ => .Some("`hd cache` has one command: `hd cache gc` evicts compiled entries")
+
+pub fn run!(
+    args: List[string],
+) -> u8 $ Clock + Console + Env + FsRead + FsWrite + Launcher + Random + Sys:
+    $.with(Locks=host_locks()):
+        command!(args)
+
+fn command!(args: List[string]) -> u8 $ Console + Disk + Env + Sys:
+    match misuse(&args):
+        .Some(why) => return fail(why)
+        .None => pass
+    cap := match cap():
+        .Ok(cap) => cap
+        .Err(why) => return fail(why)
+    root := match cache_root():
+        .Ok(root) => "${root.join("obj")}"
+        .Err(why) => return fail(why)
+    # A command that filled the cache starts this one in the background: it
+    # prints nothing, and leaves the cache to another collection that runs or
+    # that ran within the hour.
+    automatic := $.use(Env).get("HD_CACHE_GC") == .Some("auto")
+    store := open_store(root, Window::new())
+    if automatic:
+        collect_due!(root, store, cap)
+        return 0
+    match collect!(root, store, cap):
+        .Ok(sizes) =>
+            println("compiled cache before: ${size.show(sizes.before)}")
+            println("compiled cache after: ${size.show(sizes.after)} (cap ${size.show(cap)})")
+            0
+        .Err(e) => fail("cannot collect compiled cache: $e")
+
+tests:
+    use pkg.cache.testing.{Process, World, publish, world}
+    use std.console.MemoryConsole
+    use std.host.{ScriptedEnv, ScriptedSys}
+    use std.path.Path
+
+    # The status and the lines of `hd cache ARGS` on the cache `obj`.
+    fn hd!(
+        w: *mut World,
+        args: List[string],
+        env: Map[string, string] = {},
+    ) -> (u8, List[string], List[string]):
+        console := MemoryConsole::new()
+        let mut env = env
+        env["HD_CACHE"] = "."
+        status := w.run!(fn!():
+            sys := ScriptedSys::new({ "current_dir": ".", "os": "linux" })
+            $.with(Console=console, Env=ScriptedEnv::new(env.clone()), Sys=sys):
+                command!(args.clone())
+        )
+        lines := fn(texts: List[string]) -> List[string]:
+            texts.map(fn(t): t.trim_end())
+        (status, lines(console.output()), lines(console.error_output()))
+
+    it("prints the sizes before and after, and makes no cache"):
+        w := world()
+        assert_equal(
+            hd!(w, ["gc"]),
+            (0, ["compiled cache before: 0 B", "compiled cache after: 0 B (cap 10.0 GiB)"], []),
+        )
+        assert(w.files.lstat!(Path("obj")).unwrap().is_none())
+        w.run!(fn!(): publish!(0..480)).unwrap()
+        let (status, lines, _) = hd!(w, ["gc"], { "HD_CACHE_MAX_SIZE": "64K" })
+        assert_equal(status, 0)
+        assert(lines[0].starts_with("compiled cache before: "))
+        assert(lines[1].ends_with(" (cap 64.0 KiB)"))
+        # The next one has nothing to do.
+        let (_, again, _) = hd!(w, ["gc"], { "HD_CACHE_MAX_SIZE": "64K" })
+        assert_equal(again[0].replace("before", "after") + " (cap 64.0 KiB)", lines[1])
+        assert_equal(again[1], lines[1])
+
+    it("a collection that a command starts prints nothing"):
+        w := world()
+        w.run!(fn!(): publish!(0..480)).unwrap()
+        env := { "HD_CACHE_GC": "auto", "HD_CACHE_MAX_SIZE": "16K" }
+        assert_equal(hd!(w, ["gc"], env), (0, [], []))
+        assert(w.files.lstat!(Path("obj/gc")).unwrap().is_some())
+
+    it("a wrong command line or cap is an error"):
+        for args in [[], ["gc", "now"], ["trim"]]:
+            let (status, lines, errors) = hd!(world(), args)
+            assert_equal((status, lines, errors.len()), (101, [], 1))
+        let (status, _, errors) = hd!(world(), ["gc"], { "HD_CACHE_MAX_SIZE": "lots" })
+        assert_equal(status, 101)
+        assert(errors[0].contains("HD_CACHE_MAX_SIZE: `lots` is not a SIZE"))

@@ -4,8 +4,7 @@
 //! So a module taken from the cache is judged with the rest, and no verdict
 //! is cached under one module's key.
 
-use crate::check::ported::{Flow, Joint};
-use hd_base::wire::{Reader, Writer};
+use hd_base::wire::Reader;
 use hd_base::{DefId, Hash128, HashMap, HashSet, SliceSort, Span, Stage};
 use hd_iface::Names;
 
@@ -169,19 +168,29 @@ impl Run<'_> {
     }
 }
 
-/// A module's part of its unit's checks, in its `check` entry.
-pub(crate) fn encode_joint(joint: &Joint, lines: &Lines<'_>) -> Vec<u8> {
-    let mut w = Writer::default();
-    w.len_of(&joint.places);
-    for (lo, hi) in &joint.places {
-        lines.write(&mut w, *lo);
-        lines.write(&mut w, *hi);
-    }
-    w.blob(&joint.part);
-    w.bytes
+/// A module's part of the checks of its unit's modules together
+/// (`selfhost/src/check/joint.hd`), which a `unit` job judges.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Joint {
+    /// Where each place that an error may be at starts and ends.
+    pub places: Vec<(u32, u32)>,
+    /// The part, which only that job reads. Empty when it says nothing.
+    pub part: Vec<u8>,
 }
 
-/// Reads what [`encode_joint`] wrote.
+/// What the code of a module reads and runs (`selfhost/src/check/joined.hd`),
+/// by which an `order` job orders the statements of a module cycle and a
+/// `reach` job judges the package's crossing closures.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Flow {
+    /// Where each statement is, and where each crossing closure is.
+    pub stmts: Vec<(u32, u32)>,
+    pub roots: Vec<(u32, u32)>,
+    /// The rest, which only the jobs read.
+    pub part: Vec<u8>,
+}
+
+/// Reads the section 8 of a `check` entry.
 pub(crate) fn decode_joint(bytes: &[u8], lines: &Lines<'_>) -> Option<Joint> {
     let mut r = Reader::new(bytes);
     let joint = Joint {
@@ -193,38 +202,6 @@ pub(crate) fn decode_joint(bytes: &[u8], lines: &Lines<'_>) -> Option<Joint> {
     r.ok().then_some(joint)
 }
 
-/// A module's flow in its `check` entry: the counts of its statements and of
-/// its crossing closures first, which their readers peek ([`counts`]); then the
-/// path table, the bindings that only their statement stores and `passed`,
-/// what the passes ask of its bodies, which [`BodyFacts::read`] reads without
-/// a line table; then where each statement and each closure is, and the part
-/// that the jobs read.
-pub(crate) fn encode_flow(
-    (constants, passed): (&[DefId], &[u8]),
-    flow: &Flow,
-    names: &Names<'_>,
-    lines: &Lines<'_>,
-) -> Vec<u8> {
-    let mut t = hd_types::wire::TableWriter::new(names.pool, names.paths, names.syms);
-    let mut rows = Writer::default();
-    rows.len_of(constants);
-    for d in constants {
-        rows.u32(t.def(*d));
-    }
-    rows.blob(passed);
-    let mut w = Writer::default();
-    w.len_of(&flow.stmts);
-    w.len_of(&flow.roots);
-    t.write(&mut w);
-    w.bytes.extend_from_slice(&rows.bytes);
-    for (lo, hi) in flow.stmts.iter().chain(&flow.roots) {
-        lines.write(&mut w, *lo);
-        lines.write(&mut w, *hi);
-    }
-    w.blob(&flow.part);
-    w.bytes
-}
-
 /// How many statements and crossing closures an encoded flow has.
 fn counts(bytes: &[u8]) -> (usize, usize) {
     if bytes.is_empty() {
@@ -234,7 +211,7 @@ fn counts(bytes: &[u8]) -> (usize, usize) {
     (r.count(), r.count())
 }
 
-/// Reads what [`encode_flow`] wrote.
+/// Reads the section 5 of a `check` entry (`selfhost/src/check/kept.hd`).
 fn decode_flow(bytes: &[u8], names: &Names<'_>, lines: &Lines<'_>) -> Option<Flow> {
     let mut r = Reader::new(bytes);
     let (stmts, roots) = (r.count(), r.count());
@@ -274,7 +251,7 @@ pub(crate) struct BodyFacts {
 }
 
 impl BodyFacts {
-    /// Reads them from a module's flow ([`encode_flow`]), `bytes`; none for
+    /// Reads them from a module's flow ([`crate::CheckOut::summary`]), `bytes`; none for
     /// one that does not read.
     ///
     /// cost: linear in what they tell.

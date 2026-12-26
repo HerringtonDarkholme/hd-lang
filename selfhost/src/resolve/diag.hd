@@ -3,8 +3,9 @@
 ## module of the unit, its message and its fix-its.
 use pkg.resolve.src.Span
 use pkg.syntax.lexer.{Edit, Fix}
+use std.encoding.Serialize
 
-@derive(Eq, Hash, Debug)
+@derive(Serialize, Eq, Hash, Debug)
 pub enum Severity:
     Warning
     Error

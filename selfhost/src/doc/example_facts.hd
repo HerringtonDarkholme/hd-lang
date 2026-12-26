@@ -1,0 +1,116 @@
+## What the names in the documentation's examples mean. Each example is checked
+## as the doc test it is (`module.test.doc.block`), and this moves what the
+## front stage says of the test's names (`pkg.ide.wire.Facts`) back to the lines
+## that the documentation writes. A name on a line that the test made up, such
+## as `it(NAME):`, has none.
+use pkg.doc.data.{Example, Fact, Spot}
+use pkg.ide.wire.{LOCAL, Facts}
+
+## One doc test that was checked.
+pub struct Checked:
+    ## The module it was checked as.
+    pub module: string
+    pub program: string
+    ## The example as its documentation writes it.
+    pub code: string
+    ## For each line of the program, the line of the example it is from, and
+    ## how many columns further right it sits than there.
+    pub lines: List[(usize, i64)]
+    ## The text that runs it in the page.
+    pub input: string
+
+# An example and its program, to be read by line and by byte.
+struct Block:
+    program: List[u8]
+    written: List[List[u8]]
+    # Where each line of the program starts.
+    starts: List[usize]
+
+# Cost: the example and its program.
+fn block_of(test: &Checked) -> Block:
+    program := test.program.to_utf8()
+    let mut starts: List[usize] = [0]
+    for (i, b) in program.iter().enumerate():
+        if b == 0x0A:
+            starts.push(i + 1)
+    Block { program, written: [for l in test.code.split("\n") => l.to_utf8()], starts }
+
+impl Block:
+    # The place in the example of the program's bytes `lo..hi`, when the
+    # example writes the same text there.
+    fn spot(&self, test: &Checked, lo: u32, hi: u32) -> Spot?:
+        let (lo, hi) = (usize(lo), usize(hi))
+        line := self.starts.partition_point(fn(s): s <= lo) - 1
+        let (at, shift) = test.lines.get(line)?
+        written := self.written.get(at)?
+        start := i64(lo - self.starts[line]) - shift
+        if start < 0 || usize(start) + hi - lo > written.len():
+            return .None
+        from := usize(start)
+        if written.slice(from, from + hi - lo) != self.program.slice(lo, hi):
+            return .None
+        .Some(Spot { line: at, lo: from, hi: from + hi - lo })
+
+## The examples by their code as the documentation writes it. Two with the same
+## code mean the same, so they share an entry. Cost: each test's example, program
+## and names.
+pub fn examples_of(checked: &List[Checked], found: List[Facts]) -> Map[string, Example]:
+    let mut by_module: Map[string, usize] = {}
+    for (i, t) in checked.iter().enumerate():
+        by_module[t.module] = i
+    let mut out: Map[string, Example] = {}
+    for m in found:
+        let .Some(i) = by_module.get(&m.module) else:
+            continue
+        test := &checked[*i]
+        block := block_of(test)
+        example := out.get_or_insert(test.code, Example {})
+        if example.repl.is_none():
+            example.repl = m.needs.map(fn(needs): (test.input, needs))
+        if !example.facts.is_empty():
+            continue
+        for f in m.facts:
+            let .Some(at) = block.spot(test, f.of.lo, f.of.hi) else:
+                continue
+            if f.of.kind != LOCAL:
+                if !f.of.module.is_empty():
+                    example.facts.push((at, Fact.Item(f.of.module, f.of.path)))
+                continue
+            let .Some((lo, hi)) = f.binding else:
+                continue
+            for binding in block.spot(test, lo, hi):
+                ty := [for t in [f.of.ty] if !t.is_empty() => t].pop()
+                let borrows: Spot? = .None
+                for (lo, hi) in f.borrows:
+                    borrows = block.spot(test, lo, hi)
+                example.facts.push((at, Fact.Local(binding, ty, borrows)))
+    out
+
+tests:
+    use pkg.ide.wire.{Fact as Told, ITEM, Reference}
+    use std.testing.assert_equal
+
+    it("moves the names of a doc test to the lines of its example"):
+        code := "use pkg.b\n  n := b.f()"
+        test := Checked {
+            module: "tests.a",
+            program: "use pkg.b\nit(\"doc a[0]\"):\n      n := b.f()\n",
+            code,
+            lines: [(0, 0), (0, 0), (1, 4)],
+            input: "n := b.f()",
+        }
+        told := fn(name: string, lo: u32, kind: u8) -> Told:
+            of := Reference { name, lo, hi: lo + 1, kind, module: "b", path: name, ty: "i32" }
+            Told { of, binding: .Some((lo, lo + 1)) }
+        facts := [told("d", 14, ITEM), told("n", 32, LOCAL), told("f", 39, ITEM)]
+        found := Facts { module: "tests.a", needs: .Some(["Clock"]), facts }
+        got := examples_of(&[test], [found])
+        n := Spot { line: 1, lo: 2, hi: 3 }
+        want := Example {
+            facts: [
+                (Spot { line: 1, lo: 2, hi: 3 }, Fact.Local(n, .Some("i32"), .None)),
+                (Spot { line: 1, lo: 9, hi: 10 }, Fact.Item("b", "f")),
+            ],
+            repl: .Some(("n := b.f()", ["Clock"])),
+        }
+        assert_equal(got, { code: want })

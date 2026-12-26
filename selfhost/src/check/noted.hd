@@ -1071,7 +1071,7 @@ tests:
         )
 
     it("records each name of a local, and its type, when an editor asks"):
-        source := "fn f(a: i32) -> string:\n    b := [a]\n    c := fn(d: i32): b[0] + d\n    let e: string = c(1)\n    zzz(e)\n    b := 1\n    e\n"
+        source := "fn f(a: i32) -> string:\n    b := [a]\n    c := fn(d: i32): b[0] + d\n    let e: string = c(1)\n    zzz(e)\n    b := 1\n    let n = a\n    n += a\n    n = 2\n    e\n"
         let (facts, src) = asked_after(source)
         assert_equal(
             told("local", &facts, src),
@@ -1087,6 +1087,11 @@ tests:
                 "4 `c`: closure fn(i32) -> _ from 3",
                 "4 `e`: string from 4",
                 "6 `b`: usize from 6",
-                "7 `e`: string from 4",
+                "7 `a`: i32 from 1",
+                "7 `n`: i32 from 7",
+                "8 `n`: i32 from 7",
+                "8 `a`: i32 from 1",
+                "9 `n`: i32 from 7",
+                "10 `e`: string from 4",
             ],
         )

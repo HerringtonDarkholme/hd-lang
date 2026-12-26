@@ -5,9 +5,9 @@
 //! frames are printed (`cli.test.report.frame`): the module's `check`
 //! entry gives the instruction's syntax node and the node's frame site,
 //! its code line and the newlines past that line's start
-//! ([`code_line_of`]), and the file's skim gives the code line's line. So
-//! a comment edit above a panic moves the line it reports, and nothing
-//! compiled or cached; and a warm run's positions decode no body's
+//! (`selfhost/src/check/frames.hd`), and the file's skim gives the code
+//! line's line. So a comment edit above a panic moves the line it reports,
+//! and nothing compiled or cached; and a warm run's positions decode no body's
 //! tables and parse no file (#2423). An entry without sites falls back to
 //! a parse of the file the run read.
 //!
@@ -21,16 +21,12 @@
 use hd_base::HashMap;
 use std::sync::{Arc, OnceLock};
 
-use crate::check::ported::Written;
-use hd_base::wire::{Reader, Writer};
-use hd_base::{BuildProfile, DefId, FileId, Hash128, NodeIdx, PathId, SliceSort as _};
-use hd_iface::{Generic, Names, Src, show_ty_full};
-use hd_intern::{PathKind, PathTable};
+use hd_base::wire::Reader;
+use hd_base::{BuildProfile, FileId, Hash128, NodeIdx};
+use hd_iface::Src;
 use hd_syntax::{Parse, parse};
 use hd_tir::BodyKind;
 use hd_tir::body::Stored;
-use hd_types::AdtId;
-use hd_types::{Ty, TyData};
 
 /// What resolves anchors for one built program: each of its modules, by
 /// module path, with the path its frames print; and its test cases'
@@ -83,19 +79,9 @@ pub struct ModuleInput {
     /// uses just one of them, selected by this profile.
     pub profile: BuildProfile,
     pub parse: Option<Arc<Parse>>,
-    pub bodies: HashMap<Hash128, (String, Body)>,
     /// The LF line each of the file's code lines starts (its skim's),
     /// which the frame sites a `check` entry stores are relative to.
     pub code_lines: Option<Arc<[u32]>>,
-}
-
-impl ModuleInput {
-    /// Keeps the locations of a body that this run checked.
-    pub(super) fn insert_written(&mut self, hash: Hash128, path: String, body: &Written) {
-        if let Some(found) = body.stored().and_then(|at| Body::of(&at, None)) {
-            self.bodies.insert(hash, (path, found));
-        }
-    }
 }
 
 /// One module, read: its bodies, by item path, and the parse of its text,
@@ -409,11 +395,10 @@ impl ModuleSource {
         })
     }
 
-    /// Reads the module's bodies' locations from its `check` entry: a
-    /// body that this run checked as it kept it, any other from its stored
-    /// form's locations alone ([`Stored`]), so a warm run's positions cost
-    /// what a cold run's do. The entry's frame names (section 7) list the
-    /// bodies' paths in its bodies' order (section 3).
+    /// Reads the module's bodies' locations from its `check` entry, from each
+    /// body's stored form's locations alone ([`Stored`]). The entry's frame
+    /// names (section 7) list the bodies' paths in its bodies' order
+    /// (section 3).
     fn read(&self) -> Option<Module> {
         let sections = crate::split_sections(self.check.as_ref()?)?;
         let (rows, sites) = read_frames(sections.get(7)?)?;
@@ -424,7 +409,7 @@ impl ModuleSource {
         // the check entry: both @cfg profiles can have the same path.
         let count = r.count();
         for (i, row) in rows.into_iter().take(count).enumerate() {
-            let hash = r.hash();
+            r.hash();
             let bytes = r.blob();
             if !r.ok() {
                 break;
@@ -436,18 +421,10 @@ impl ModuleSource {
             if profile != 0 && profile != profile_flag(self.input.profile) {
                 continue;
             }
-            let mut body = if let Some((retained, body)) = self.input.bodies.get(&hash) {
-                if *retained != path {
-                    continue;
-                }
-                body.clone()
-            } else {
-                // A bad length-delimited body cannot invalidate later rows.
-                let marked = sites.as_ref().and_then(|s| s.get(i)).map(|s| s.0);
-                let Some(body) = Stored::of(bytes).and_then(|at| Body::of(&at, marked)) else {
-                    continue;
-                };
-                body
+            // A bad length-delimited body cannot invalidate later rows.
+            let marked = sites.as_ref().and_then(|s| s.get(i)).map(|s| s.0);
+            let Some(mut body) = Stored::of(bytes).and_then(|at| Body::of(&at, marked)) else {
+                continue;
             };
             if let (Some(lines), Some(sites)) = (
                 &self.input.code_lines,
@@ -509,29 +486,11 @@ pub fn site(parse: &Parse, text: &str, node: NodeIdx) -> Option<u32> {
     )
 }
 
-/// In a code line's stored frame site: the site lies before the first
-/// code line, and its newlines count from the text's start.
+/// In a stored frame site, which is a code line by its index in the file's
+/// and the newlines from that line's start to the site (`CodeLines.site` of
+/// `selfhost/src/check/code_lines.hd`): the site lies before the first code
+/// line, and its newlines count from the text's start.
 const RAW: u32 = u32::MAX;
-
-/// Where offset `at` of `text` stands as a `check` entry's frame site
-/// keeps it: the code line it is on (by its index in `code_lines`, or
-/// [`RAW`] before the first) and the newlines from that line's start to
-/// `at`, none unless a multi-line string runs between. An edit of
-/// comments and blank lines keeps the entry, whose key holds the code
-/// lines' contents, and the skim's code line numbers place the site.
-#[must_use]
-pub fn code_line_of(code_lines: &[u32], text: &str, at: u32) -> (u32, u32) {
-    let k = code_lines.partition_point(|&s| s <= at);
-    let (line, from) = match k.checked_sub(1) {
-        Some(k) => (u32::try_from(k).unwrap_or(RAW), code_lines[k]),
-        None => (RAW, 0),
-    };
-    let between = text
-        .get(from as usize..(at as usize).min(text.len()))
-        .unwrap_or_default();
-    let newlines = between.matches('\n').count();
-    (line, u32::try_from(newlines).unwrap_or(u32::MAX))
-}
 
 /// The LF line starts of `text`: its start, and each byte after a `\n`,
 /// as the lexer's line starts give them, without a parse.
@@ -547,10 +506,6 @@ pub fn text_line_starts(text: &str) -> Vec<u32> {
         .collect()
 }
 
-pub fn path_of(paths: &PathTable, d: DefId) -> String {
-    paths.display(PathId::from_raw(d.raw())).to_string()
-}
-
 // The existing byte holds the hidden bit and, for configured bodies,
 // the profile that uses this row. Ordinary rows keep their encoding.
 pub(crate) const HIDDEN: u8 = 1;
@@ -562,52 +517,6 @@ fn profile_flag(profile: BuildProfile) -> u8 {
     }
 }
 
-/// Writes the frame names of a module's bodies, a section of its `check`
-/// entry: per body, its stable path and the segments of its name in the
-/// module (`["List", "remove"]`). An item's segment is its name, an
-/// impl's is the name of the type it is for (`impl[T] List[T]` is
-/// `List`, as `impl_type` names it from the impl's item), and a hidden segment,
-/// such as a default argument's body or a block-local scope, is left out,
-/// so its frames name their declaration. The names come from the items the
-/// checker built, so no spelling of a path segment decides them. A body
-/// of a `@track_caller` function (`hidden`) is marked: its frames are left
-/// out of a panic's frame list (`fn.caller.frames`).
-pub fn write_frame_names(
-    w: &mut Writer,
-    paths: &PathTable,
-    items: &[DefId],
-    configured: &HashMap<usize, BuildProfile>,
-    impl_type: &dyn Fn(DefId) -> Option<String>,
-    hidden: &dyn Fn(DefId) -> bool,
-) {
-    w.len_of(items);
-    for (index, &item) in items.iter().enumerate() {
-        let mut segs = Vec::new();
-        let mut p = PathId::from_raw(item.raw());
-        while let Some(q) = p.get() {
-            match paths.kind(q) {
-                PathKind::Package | PathKind::Module => break,
-                PathKind::Hidden | PathKind::Text => {}
-                PathKind::Impl => {
-                    segs.push(impl_type(DefId::from_raw(q.raw())).unwrap_or_default());
-                }
-                PathKind::Item | PathKind::Member | PathKind::Variant => {
-                    segs.push(paths.segment(q).to_owned());
-                }
-            }
-            p = paths.parent(q);
-        }
-        segs.reverse();
-        w.str(&path_of(paths, item));
-        w.len_of(&segs);
-        for s in &segs {
-            w.str(s);
-        }
-        let profile = configured.get(&index).copied().map_or(0, profile_flag);
-        w.u8(profile | u8::from(hidden(item)));
-    }
-}
-
 /// Each body's frame name row: its path, its name, and whether its frames
 /// are left out, with the optional profile in the same flags byte.
 pub type FrameRows = Vec<Option<(String, String, u8)>>;
@@ -615,11 +524,11 @@ pub type FrameRows = Vec<Option<(String, String, u8)>>;
 /// Each body's frame sites, in the bodies' order: whether it is a derived
 /// instance, whose nodes belong to its template's source and name no
 /// site, and its syntax nodes, sorted, each with where its frame stands
-/// ([`site`]) as [`code_line_of`] keeps it.
+/// ([`site`]) by its code line.
 pub type FrameSites = Vec<(bool, Vec<(u32, u32, u32)>)>;
 
-/// The rows [`write_frame_names`] wrote, in its order (the bodies' order
-/// in the entry): each body's path, its name, and whether its frames are
+/// The section 7 of a `check` entry (`write_frames` of
+/// `selfhost/src/check/frames.hd`), in the order of its bodies: each body's path, its name, and whether its frames are
 /// left out; and the frame sites that follow them when the entry has them.
 pub(crate) fn read_frames(bytes: &[u8]) -> Option<(FrameRows, Option<FrameSites>)> {
     let mut r = Reader::new(bytes);
@@ -663,64 +572,6 @@ pub(crate) fn read_frames(bytes: &[u8]) -> Option<(FrameRows, Option<FrameSites>
             .collect()
     });
     Some((rows, sites.filter(|_| r.ok())))
-}
-
-/// Writes each body's frame sites ([`FrameSites`]) after its frame names:
-/// `site(node)` is where node `node`'s frame stands ([`code_line_of`]).
-pub fn write_frame_sites(
-    w: &mut Writer,
-    bodies: &[Written],
-    site: &dyn Fn(NodeIdx) -> Option<(u32, u32)>,
-) {
-    w.len_of(bodies);
-    for b in bodies {
-        let derived = b.kind == BodyKind::DeriveInstance;
-        w.u8(u8::from(derived));
-        let mut nodes: Vec<u32> = if derived {
-            Vec::new()
-        } else {
-            b.nodes().iter().map(|n| n.raw()).collect()
-        };
-        nodes.sort_stable();
-        nodes.dedup();
-        let at: Vec<(u32, (u32, u32))> = nodes
-            .into_iter()
-            .filter_map(|n| Some((n, site(NodeIdx::from_raw(n))?)))
-            .collect();
-        w.len_of(&at);
-        for (n, (line, newlines)) in at {
-            w.u32(n);
-            w.u32(line);
-            w.u32(newlines);
-        }
-    }
-}
-
-/// The name an impl's type goes by in a frame, without generic arguments:
-/// a declared type by its name, so `T?` as `Option`, a parameter by the name
-/// the impl gives it (`generics`), and a tuple by its elements' names. Any
-/// other type, such as a function, prints as a type does.
-pub(crate) fn self_type_name(names: &Names<'_>, generics: &[Generic], ty: Ty) -> String {
-    let pool = names.pool.types();
-    match pool.get(ty) {
-        TyData::Adt(AdtId::Declared(def), _) => names.display_name(def).to_owned(),
-        TyData::Param(p) => generics.get(usize::from(p.index)).map_or_else(
-            || show_ty_full(names, ty),
-            |g| names.text(g.name).to_owned(),
-        ),
-        TyData::Adt(AdtId::Product { rest: false }, elems) => {
-            let items = pool.list_items(elems);
-            if items.is_empty() {
-                return "void".to_owned();
-            }
-            let each: Vec<String> = items
-                .iter()
-                .map(|t| self_type_name(names, generics, *t))
-                .collect();
-            format!("({})", each.join(", "))
-        }
-        _ => show_ty_full(names, ty),
-    }
 }
 
 /// A test case's name as an hd string literal writes it.

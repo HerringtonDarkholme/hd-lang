@@ -1,0 +1,202 @@
+## The names that may be written at a place (`cli.lsp.completion`): the members
+## of the value before a `.`, the public names of the module before one, the
+## modules that a `use` path begins, or the names in scope.
+##
+## The check of the module answers it, with its facts at hand, so nothing of
+## them crosses to the driver. gopls and rust-analyzer do the same over the
+## types of the one function; hd checks the module that is being written anyway.
+##
+## Cost: beyond that check, one step a name offered, and a sort.
+use pkg.check.body.Module
+use pkg.check.offered.is_deprecated
+use pkg.ide.context.{Context, context_at}
+use pkg.ide.names.bound
+use pkg.ide.placed.{Places, unit_places}
+use pkg.ide.wire.{FIELD, ITEM, LOCAL, METHOD, MODULE, Candidate, Source, write_candidates}
+use pkg.lint.facts.SourceFacts
+use pkg.resolve.anchor.{Anchor, AnchorRow}
+use pkg.resolve.item.ModuleMark
+use pkg.resolve.names.Names
+use pkg.resolve.resolver.ModScopes
+use pkg.resolve.src.Src
+use pkg.resolve.uses.tests_block
+use pkg.resolve.world.Questions
+use pkg.syntax.kind.{BLOCK, CLOSURE_EXPR, FN_DECL, FOR_EXPR, MATCH_ARM, NAME_EXPR}
+
+## The bytes of what is offered at the byte `offset` of the module `m`, whose
+## scopes are `scopes` and items at `anchors`, and whose bodies gave `facts`.
+pub fn complete(
+    m: *Module,
+    offset: usize,
+    facts: &SourceFacts,
+    scopes: &ModScopes,
+    anchors: &List[AnchorRow],
+    live: *mut dyn Questions,
+) -> List[u8]:
+    let mut c = Completion { m, scopes, live, places: unit_places(m.u.names, live) }
+    for row in anchors:
+        if row.slot == 0:
+            c.own[row.def] = row.at.clone()
+    offered := match context_at(m.src, offset):
+        .UsePath(prefix) => module_paths(live, prefix)
+        .Member(receiver) =>
+            match c.module_at(receiver):
+                .Some(path) => c.module_names(path)
+                .None => c.members(facts)
+        .Scope => c.names(offset, facts)
+    write_candidates(&once(offered))
+
+struct Completion['a]:
+    m: *Module
+    scopes: &'a ModScopes
+    # Where the module declares its items, the private ones too.
+    own: Map[u32, Anchor] = {}
+    live: *mut dyn Questions
+    places: Places
+
+impl['a] Completion['a]:
+    # The path of the module that the expression `n` names.
+    fn module_at(&self, n: usize) -> string?:
+        src := self.m.src
+        if src.kind(n) != NAME_EXPR:
+            return .None
+        row := self.scopes.scope.row(src.node_text(n))?
+        self.scopes.scope.module_at(row)
+
+    # The fields and the methods that the check found.
+    fn members(&mut self, facts: &SourceFacts) -> List[Candidate]:
+        let mut out: List[Candidate] = []
+        for x in &facts.members:
+            out.push(
+                Candidate {
+                    name: x.name,
+                    kind: if x.method: METHOD else: FIELD,
+                    deprecated: x.deprecated,
+                    detail: x.detail,
+                    source: self.source(x.def),
+                }
+            )
+        out
+
+    # The names that the module `path` exports.
+    fn module_names(&mut self, path: string) -> List[Candidate]:
+        u := self.m.u
+        let .Some(unit) = self.live.place(path).unit else:
+            return []
+        let mut found: List[(string, u32)] = []
+        if u.store.open(&mut u.r.world, unit):
+            for i in u.store.units.get(&unit):
+                for ((module, name), (def, _)) in &i.exports:
+                    if module == path:
+                        found.push((name, def))
+        let mut out: List[Candidate] = []
+        for (name, def) in found:
+            out.push(self.item(name, ITEM, def))
+        out
+
+    fn item(&mut self, name: string, kind: u8, def: u32) -> Candidate:
+        deprecated := if kind == MODULE: self.old_module(def) else: self.old_item(def)
+        let mut out = Candidate { name, kind, deprecated }
+        if kind != MODULE:
+            out.source = self.source(def)
+        out
+
+    fn old_item(&mut self, def: u32) -> bool:
+        self.m.u.item(def).is_some_and(fn(it): is_deprecated(it, .None))
+
+    fn old_module(&mut self, def: u32) -> bool:
+        u := self.m.u
+        let .Some(unit) = self.live.place(u.names.module_of(def)).unit else:
+            return false
+        if unit == u.r.unit:
+            return retired(&u.module_marks, def)
+        (
+            u.store.open(&mut u.r.world, unit)
+            && u.store.units.get(&unit).is_some_and(fn(i): retired(&i.module_marks, def))
+        )
+
+    # What the scope and the blocks around `offset` bind, and a session's names.
+    fn names(&mut self, offset: usize, facts: &SourceFacts) -> List[Candidate]:
+        src := self.m.src
+        names := self.m.u.names
+        in_tests := tests_block(src)
+            .is_some_and(fn(t): usize(t.lo) <= offset && offset < usize(t.hi))
+        scope := if in_tests:
+            self.scopes.test_scope.unwrap_or(self.scopes.scope)
+        else:
+            self.scopes.scope
+        let mut out: List[Candidate] = []
+        for name in &scope.name:
+            for (kind, def) in bound(names, scope, *name):
+                out.push(self.item(*name, kind, def))
+        # The driver knows every input before this one; the check only those
+        # that the text names.
+        session := string::from_utf8_lossy(self.live.give("session", self.m.path))
+        for line in session.lines():
+            let (kind, name) = line.split_once(" ").unwrap_or(("item", line))
+            out.push(Candidate { name, kind: if kind == "module": MODULE else: ITEM })
+        for b in &facts.bindings:
+            for token in src.first_ident(b.name):
+                if usize(src.token_span(token).lo) < offset && seen(src, b.node, offset):
+                    out.push(Candidate { name: src.text(token), kind: LOCAL })
+        out
+
+    # Where `def` is declared: a private item of this module is in no interface.
+    fn source(&mut self, def: u32) -> Source?:
+        for owner in [def, self.m.u.names.paths.parent(def)]:
+            for at in self.own.get(&owner):
+                return .Some(source_of(self.m.path, at, owner != def))
+        let (module, owner, at) = self.places.of(def)?
+        .Some(source_of(module, &at, owner != def))
+
+# Whether a `@deprecated` line of `marks` is the module `def`'s.
+fn retired(marks: &List[ModuleMark], def: u32) -> bool:
+    marks.iter().any(fn(m): m.module == def && !m.mark.experimental)
+
+fn source_of(module: string, at: &Anchor, field: bool) -> Source:
+    Source { module, anchor: (at.decl, at.member, at.tok, at.count), field }
+
+# Whether a binding made at the node `n` is seen at `offset`: to the end of the
+# block, the function or the arm around it.
+fn seen(src: &Src, n: usize, offset: usize) -> bool:
+    let mut around = src.above(n)
+    around.reverse()
+    for up in around:
+        if [BLOCK, FN_DECL, CLOSURE_EXPR, MATCH_ARM, FOR_EXPR].contains(&src.kind(up)):
+            s := src.span(up)
+            return usize(s.lo) <= offset && offset <= usize(s.hi)
+    false
+
+# The modules that a `use` path names after `prefix`, each by its next name. The
+# driver gives each module's path, the root package's from `pkg`, after a word
+# that says whether it is deprecated.
+fn module_paths(live: *mut dyn Questions, prefix: string) -> List[Candidate]:
+    lead := if prefix.is_empty(): "" else: "$prefix."
+    let mut marked: Map[string, bool] = {}
+    for line in string::from_utf8_lossy(live.give("modules", "-")).lines():
+        let (mark, path) = line.split_once(" ").unwrap_or(("-", line))
+        for rest in path.strip_prefix(lead):
+            for name in rest.split(".").take(1):
+                if !name.is_empty():
+                    was := marked.get(&name).copied().unwrap_or(false)
+                    marked[name] = was || (mark == "deprecated" && name == rest)
+    [for (name, deprecated) in &marked => Candidate {
+        name: *name,
+        kind: MODULE,
+        deprecated: *deprecated,
+    }]
+
+# Each name once, in order, a local before the item that it shadows. A field and
+# a method may share a name (`names.member.shared-name`).
+fn once(offered: List[Candidate]) -> List[Candidate]:
+    let mut sorted = offered
+    sorted.sort_by_key(fn(c: &Candidate):
+        (c.name, u8(if c.kind == LOCAL: 0 else if c.kind == FIELD: 1 else: 2), c.kind)
+    )
+    let mut out: List[Candidate] = []
+    for c in sorted:
+        same := out.last()
+            .is_some_and(fn(l): l.name == c.name && (l.kind != FIELD || c.kind != METHOD))
+        if !same:
+            out.push(c)
+    out

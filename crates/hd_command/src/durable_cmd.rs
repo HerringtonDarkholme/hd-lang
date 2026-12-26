@@ -65,7 +65,8 @@ pub(crate) struct Held {
 
 /// The directory `.hd/runs` is under, for the working directory `cwd`.
 fn root(cwd: &Path) -> PathBuf {
-    disk::package_root(cwd).unwrap_or_else(|| cwd.to_path_buf())
+    let found = disk::targets_in(cwd, &[]).ok();
+    (found.and_then(|t| t.package)).unwrap_or_else(|| cwd.to_path_buf())
 }
 
 /// What this hd serves before any provider is selected: its journal
@@ -385,7 +386,7 @@ fn providers(
     };
     let (tables, _) = crate::host_c_tables(program)?;
     let loaded = match (&config.package, &config.entry) {
-        (Some(package), Some(entry)) => disk::load_package(package, entry)?,
+        (Some(package), Some(entry)) => disk::load_package(package)?.with_entry(entry),
         (None, Some(file)) => disk::load_file(Path::new(file))?,
         _ => {
             return Err(

@@ -1,0 +1,13 @@
+[package]
+name = "locks"
+
+[host]
+"host.Compiler" = "provider.mjs"
+"host.Launcher" = "provider.mjs"
+"host.Page" = "provider.mjs"
+
+[capabilities]
+Args = true
+Clock = true
+Console = true
+"pkg.host.Launcher" = true

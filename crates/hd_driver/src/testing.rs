@@ -12,6 +12,7 @@
 //! read per build and one flag read per hook it passes
 //! (`own::test_hooks`).
 
+pub use crate::modules::{discover, listing};
 pub use crate::own::test_hooks::{ReadKind, forget_reads, verify_stored_bodies};
 pub use crate::package_result::{read_diags, write_diags};
 pub use crate::selfhost::crew_answers;
@@ -20,23 +21,8 @@ pub use crate::skims::FileSkim;
 /// The line, frame-name and module tables behind `Positions`.
 pub mod positions {
     pub use crate::positions::{
-        Body, Module, ModuleInput, ModuleSource, Positions, path_of, quoted, text_line_starts,
-        write_frame_names,
+        Body, Module, ModuleInput, ModuleSource, Positions, quoted, text_line_starts,
     };
-
-    /// The frame names `write_frame_names` wrote, by body path, each with
-    /// whether its frames are left out.
-    #[must_use]
-    pub fn read_frame_names(bytes: &[u8]) -> Option<hd_base::HashMap<String, (String, bool)>> {
-        Some(
-            crate::positions::read_frames(bytes)?
-                .0
-                .into_iter()
-                .flatten()
-                .map(|(path, name, flags)| (path, (name, flags & crate::positions::HIDDEN != 0)))
-                .collect(),
-        )
-    }
 
     /// The LF line starts of a parse's lines: the lexer records bare CR
     /// lines too, and positions count LF.

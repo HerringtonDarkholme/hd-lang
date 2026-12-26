@@ -1,0 +1,725 @@
+## The REPL's rules (`cli.repl`): when an input is complete, what a command
+## does, which inputs the session keeps, and what Tab offers. The host reads
+## lines, builds and runs; this says what to read, build and run next.
+##
+## An input that ends with status 0 joins the session. One that ends otherwise
+## stays in the session's program, since its changes to earlier values hold,
+## but no later input sees what it declared (`cli.repl.panic`). One that does
+## not build, or that the user stopped, leaves nothing.
+##
+## `:reload` builds the kept inputs again over the files as they are now. It
+## keeps those before the first that no longer builds or replays
+## (`cli.repl.rebuild.prefix`).
+use pkg.ide.wire.{read_candidates, read_reference}
+use pkg.lsp.server.Ask
+use pkg.lsp.show.hover
+use pkg.lsp.text.with_name
+use pkg.syntax.highlight.{Class, spans}
+use pkg.syntax.layout.{closes, opens}
+use pkg.syntax.lexer.{CONTINUES_STRING, TokenBuf, lex}
+use pkg.syntax.parser.parse
+use pkg.syntax.token.{CHAR, ERROR, IDENT, LIFETIME, STRING, STR_HEAD, STR_MID, STR_TAIL}
+use std.collections.Set
+
+let PROMPT: string = "hd> "
+let CONTINUE: string = "... "
+# One level, which a line after a block's header starts with.
+let INDENT: string = "    "
+
+let HELP: string = """Type a declaration, a statement or an expression; an expression shows its value and type.
+An input continues while it is incomplete, after a `:` header or an open bracket;
+an empty line ends it.
+  :help         this text
+  :doc EXPR     show the final name’s signature and documentation without running EXPR
+  :reload       read the package's files again and rebuild the session over them
+  :quit, :q     end the session (also Ctrl-D at an empty prompt)
+Ctrl-C clears the line, or stops the input that runs.
+"""
+
+let COMMANDS: List[string] = [":doc", ":help", ":quit", ":reload"]
+
+# The words that are keywords in every place, and `use`, which is one in a use
+# declaration.
+let KEYWORDS: List[string] = [
+    "Self", "break", "continue", "dyn", "else", "enum", "false", "fn", "for", "if", "impl", "in",
+    "is", "let", "match", "mut", "pass", "pub", "return", "self", "struct", "tests", "trait",
+    "true", "type", "use", "while",
+]
+
+# The record of an input's host calls has a limit; past it nothing can replay.
+let FULL: string = "the session's record of host calls is full, so"
+
+## An error or a warning of a build.
+@derive(Eq, Clone, Debug)
+pub struct Found:
+    pub file: string
+    pub error: bool
+    ## Its lines in the report.
+    pub shown: string
+
+## How the input that ran ended.
+@derive(Eq, Clone, Debug)
+pub enum End:
+    ## With status 0.
+    Joined
+    ## With another status, or a panic.
+    Failed
+    Stopped
+    Cancelled
+
+## What a run of the session's program did.
+@derive(Eq, Clone, Debug)
+pub struct Ran:
+    ## How many inputs replayed.
+    pub kept: usize = 0
+    ## The inputs that were stopped once, which it left out.
+    pub skipped: List[usize] = []
+    ## The first input that did not replay and each one after it, and why.
+    pub dropped: List[usize] = []
+    pub reason: string = ""
+    ## How the new input ended, with the engine's own failure if it had one;
+    ## `.None` when it did not run.
+    pub live: (End, string)? = .None
+
+## What the REPL needs of the program that runs it. It holds the text of each
+## input that `keep` gave and `drop` has not taken.
+pub trait Session:
+    fn keep(&mut self, number: usize, text: string) -> void
+    fn drop(&mut self, numbers: &List[usize]) -> void
+    ## Builds the program of the input `number`, over the session as it is, or
+    ## with `afresh` over an empty one from its first input. Later inputs do
+    ## not see what those of `failed` declared. Whether it made a program, and
+    ## what it reports.
+    fn build(&mut self, number: usize, failed: &List[usize], afresh: bool) -> (bool, List[Found])
+    ## Runs the last build: replays the inputs held, those before `before`
+    ## alone when it is given, and then runs the input `live`.
+    fn run(&mut self, live: usize?, before: usize?) -> Result[Ran, string]
+    ## Forgets every input that ran.
+    fn clear(&mut self) -> Result[void, string]
+    ## Makes the last build's names those of the session, beside the ones it
+    ## has or, with `afresh`, in place of them.
+    fn commit(&mut self, afresh: bool) -> void
+    ## Whether the record of host calls has room.
+    fn recording(&mut self) -> bool
+    ## Whether that record became full, once.
+    fn filled(&mut self) -> bool
+    ## Reads the session's files again: what it reports, and whether an error
+    ## among that stops it.
+    fn load(&mut self) -> Result[(string, bool), string]
+    ## The front stage's answer about a line read as the input `number`, or why
+    ## there is none.
+    fn ask(
+        &mut self,
+        number: usize,
+        failed: &List[usize],
+        line: string,
+        ask: Ask,
+        offset: usize,
+    ) -> Result[List[u8], string]
+    ## The text of the module `module` in the last such answer's run.
+    fn source(&mut self, module: string) -> string?
+    ## Prints to the standard output, and where the REPL reports.
+    fn print(&mut self, text: string) -> void
+    fn report(&mut self, text: string) -> void
+
+## What the host does next.
+@derive(Eq, Clone, Debug)
+pub enum Next:
+    ## Reads a line after a prompt, with a text already typed.
+    Read(string, string)
+    ## Has the REPL do what it read ([`Repl.run`]), and reads the next input.
+    Run
+    Quit
+
+## What the REPL does with an input that is read.
+enum Due:
+    Nothing
+    Input(string)
+    Doc(string)
+    Reload
+
+pub struct Repl:
+    host: *mut dyn Session
+    # The lines of the input that is being read.
+    text: string = ""
+    due: Due = .Nothing
+    # The number of the last input that ran.
+    last: usize = 0
+    # Each input the session keeps, in order, and whether it joined.
+    kept: List[(usize, bool)] = []
+
+pub fn new_repl(host: *mut dyn Session) -> Repl:
+    Repl { host }
+
+impl Repl:
+    ## The prompt of an input's first line, which drops an unfinished one.
+    pub fn start(&mut self) -> Next:
+        self.text = ""
+        .Read(PROMPT, "")
+
+    ## Takes the line read. Cost: one parse of the input so far.
+    pub fn line(&mut self, line: string) -> Next:
+        blank := line.trim().is_empty()
+        if self.text.is_empty():
+            if blank:
+                return self.start()
+            command := line.trim()
+            if [":quit", ":q", ":exit"].contains(&command):
+                return .Quit
+            if command == ":help":
+                self.host.print(HELP)
+                return self.start()
+            if command == ":reload":
+                self.due = .Reload
+                return .Run
+            if command.split_whitespace().next() == .Some(":doc"):
+                self.due = .Doc(command.slice(4, command.len()).trim())
+                return .Run
+        self.text += "$line\n"
+        if blank || is_complete(self.text):
+            self.due = .Input(self.text)
+            self.text = ""
+            return .Run
+        .Read(CONTINUE, indent_after(self.text))
+
+    ## Does what was read.
+    pub fn run(&mut self) -> void:
+        due := self.due.clone()
+        self.due = .Nothing
+        match due:
+            .Nothing => pass
+            .Input(text) => self.input(text)
+            .Doc(name) => self.doc(name)
+            .Reload => self.reload()
+
+    # The kept inputs before `before` that did not join.
+    fn failed(&self, before: usize?) -> List[usize]:
+        [for (n, joined) in &self.kept if !joined && before.is_none_or(fn(b): n < b) =>
+        n]
+
+    fn input(&mut self, text: string) -> void:
+        self.last += 1
+        n := self.last
+        host := self.host
+        if !host.recording():
+            host.report("error: $FULL it cannot run another input\n")
+            return
+        host.keep(n, text)
+        let (made, found) = host.build(n, &self.failed(.None), false)
+        host.report(shown(&found))
+        if !made:
+            host.drop(&[n])
+            return
+        ran := host.run(.Some(n), .None)
+        if host.filled():
+            host.report("note: $FULL this session can run no further input\n")
+        match ran:
+            .Err(why) =>
+                host.report("error: ${file_of(n)}: $why\n")
+                host.drop(&[n])
+            .Ok(ran) =>
+                self.dropped(&ran, "")
+                let .Some((end, why)) = ran.live else:
+                    host.drop(&[n])
+                    return
+                if !why.is_empty():
+                    host.report("error: ${file_of(n)}: $why\n")
+                if end == .Joined || end == .Failed:
+                    host.commit(false)
+                    self.kept.push((n, end == .Joined))
+                    return
+                how := if end == .Stopped: "stopped" else: "cancelled"
+                # It ended partway, so no rebuild repeats it
+                # (`cli.repl.rebuild.stopped`).
+                host.report(
+                    "note: ${file_of(n)} was $how, so the next rebuild skips it; its changes are not restored\n",
+                )
+                host.drop(&[n])
+
+    # Reports the inputs that a run dropped, with `report` when the first no
+    # longer builds, and forgets them and those it left out, which were
+    # reported when they stopped.
+    fn dropped(&mut self, ran: &Ran, report: string) -> void:
+        for first in ran.dropped.first():
+            # One that the session forgot already is in the record of host
+            # calls alone.
+            if self.kept.binary_search_by_key(&first, fn(k): k._0).is_ok():
+                file := file_of(first)
+                if report.is_empty():
+                    self.host.report("error: $file does not replay: ${ran.reason}\n")
+                else:
+                    self.host.report(report)
+                later := ran.dropped.len() - 1
+                s := if later == 1: "" else: "s"
+                self.host.report(
+                    "note: the rebuild dropped $file and the $later input$s after it\n",
+                )
+        let mut gone: Set[usize] = Set::new()
+        gone.extend(ran.skipped.clone())
+        gone.extend(ran.dropped.clone())
+        if gone.is_empty():
+            return
+        self.kept.retain(fn(k): !gone.contains(&k._0))
+        self.host.drop(&[for n in &gone => *n])
+
+    fn reload(&mut self) -> void:
+        if !self.host.recording():
+            self.host.report("error: $FULL it cannot be rebuilt\n")
+            return
+        match self.host.load():
+            .Err(why) => self.host.report("error: $why\n")
+            .Ok((report, stops)) =>
+                self.host.report(report)
+                if !stops:
+                    # Each pass that drops an input leaves fewer, and the last
+                    # one's program holds no input that was dropped.
+                    while !self.rebuilt():
+                        pass
+
+    # One pass of a rebuild: builds the kept inputs and replays them. Whether
+    # the session is as it says; otherwise it dropped inputs.
+    fn rebuilt(&mut self) -> bool:
+        host := self.host
+        # The first input that no longer builds, and its report.
+        let cut: usize? = .None
+        let report: string = ""
+        let made = false
+        while !made:
+            left := [for (n, _) in &self.kept if cut.is_none_or(fn(c): n < c) =>
+            n]
+            let .Some(last) = left.last() else:
+                break
+            let (built, found) = host.build(last, &self.failed(cut), true)
+            made = built
+            if !made:
+                wrong := [for f in &found if f.error => f.file]
+                # The inputs before it do not see those after it.
+                let first = last
+                for n in left:
+                    if wrong.contains(&file_of(n)):
+                        first = n
+                        break
+                file := file_of(first)
+                report = shown(&[for f in found if f.file == file => f])
+                cut = .Some(first)
+        let mut ran = Ran {}
+        done := if made: host.run(.None, cut) else: host.clear().map(fn(nothing): Ran {})
+        match done:
+            .Ok(r) => ran = r
+            .Err(why) =>
+                host.report("error: the rebuild: $why\n")
+                return true
+        for c in cut:
+            if ran.dropped.first().is_none_or(fn(d): d >= c):
+                ran.dropped = [for (n, _) in &self.kept if n >= c => n]
+                ran.reason = "it no longer builds"
+            else:
+                report = ""
+        self.dropped(&ran, report)
+        if !ran.dropped.is_empty():
+            return false
+        host.commit(true)
+        s := if ran.kept == 1: "" else: "s"
+        host.report("reloaded: ${ran.kept} input$s replayed\n")
+        true
+
+    # Shows the page entry of the last name of `written` (`cli.repl.doc`).
+    fn doc(&mut self, written: string) -> void:
+        tokens := lex(written.to_utf8()).tokens
+        let last: usize? = .None
+        for (i, kind) in tokens.kind.iter().enumerate():
+            if kind == IDENT:
+                last = .Some(usize(tokens.start[i]))
+        let found: Result[string?, string] = .Ok(.None)
+        for at in last:
+            found = self.described(written, at)
+        match found:
+            .Ok(.Some(text)) => self.host.print("$text\n")
+            .Ok(.None) => self.host.print("no documentation for $written\n")
+            .Err(why) => self.host.report("$why\n")
+
+    fn described(&mut self, line: string, at: usize) -> Result[string?, string]:
+        answer := self.host.ask(self.last + 1, &self.failed(.None), line, .Refers, at)?
+        let .Some((.Some(of), _)) = read_reference(answer) else:
+            return .Ok(.None)
+        let source: string? = .None
+        for d in of.declared.as_ref():
+            source = self.host.source(d.module)
+        .Ok(.Some(hover(&of, source)))
+
+    ## What Tab offers for the word before the byte `at` of `line`, and where
+    ## that word starts (`cli.repl.edit.tab`). An empty word completes after
+    ## `.` alone; a number, a string and a comment never do.
+    pub fn complete(&mut self, line: string, at: usize) -> (usize, List[string]):
+        head := line.slice(0, at)
+        command := head.trim_start()
+        if command.starts_with(":"):
+            if command.chars().any(fn(c): c.is_whitespace()):
+                return (at, [])
+            return (at - command.len(), [for c in &COMMANDS if c.starts_with(command) => *c])
+        let start = at
+        for c in head.chars().rev():
+            if !(c.is_alphanumeric() || c == '_'):
+                break
+            start -= c.len_utf8()
+        prefix := head.slice(start, at)
+        member := head.slice(0, start).ends_with(".")
+        named := match prefix.chars().next():
+            .Some(c) => c.is_alphabetic() || c == '_'
+            .None => member
+        if !named || inside_text(head, start):
+            return (at, [])
+        answer := self.host.ask(
+            self.last + 1,
+            &self.failed(.None),
+            with_name(line, at),
+            .Complete,
+            at,
+        )
+        offered := answer.ok().and_then(read_candidates).unwrap_or([])
+        let mut found = [for c in offered if c.name.starts_with(prefix) => c.name]
+        if !member:
+            found.extend([for k in &KEYWORDS if k.starts_with(prefix) => *k])
+        found.sort()
+        found.dedup()
+        (start, found)
+
+# The file of the input `n`, as reports name it.
+fn file_of(n: usize) -> string:
+    "repl#$n"
+
+fn shown(found: &List[Found]) -> string:
+    found.iter().map(fn(f): f.shown).collect::[List[string]]().join("")
+
+# Whether `text`, an input's lines so far, is a whole input: the parser does
+# not stop at its end inside a bracket, a `"""` string or a statement, and its
+# last line is not inside an indented block, which an empty line ends.
+fn is_complete(text: string) -> bool:
+    end := text.trim_end().len()
+    parsed := parse(text.to_utf8())
+    inside := parsed.diagnostics.iter()
+        .any(fn(d):
+            if d.code == "unclosed-delimiter":
+                return true
+            if d.code == "unterminated-string":
+                return unprefixed(text.slice(usize(d.lo), text.len())).starts_with("\"\"\"")
+            usize(d.lo) >= end
+        )
+    !inside && !ends_in_block(text.to_utf8(), &parsed.tokens)
+
+# A string literal without the letters before its quote.
+fn unprefixed(literal: string) -> string:
+    for (i, c) in literal.char_indices():
+        if !c.is_alphabetic():
+            return literal.slice(i, literal.len())
+    ""
+
+# Whether the last line of `text` is a line of an indented block: the logical
+# line it belongs to starts indented, outside every bracket and string. Cost:
+# one pass over the tokens.
+fn ends_in_block(text: List[u8], tokens: &TokenBuf) -> bool:
+    let depth: i64 = 0
+    let next: usize = 0
+    let first: usize = 0
+    for (line, start) in tokens.line_start.iter().enumerate():
+        # The line that the last LF starts is empty.
+        if usize(*start) >= text.len():
+            break
+        while next < tokens.len() && tokens.start[next] < *start:
+            depth += (if opens(tokens.kind[next]): 1 else: 0)
+            depth -= (if closes(tokens.kind[next]): 1 else: 0)
+            next += 1
+        if tokens.line_flags[line] & CONTINUES_STRING == 0 && depth <= 0:
+            first = usize(*start)
+    text.get(first).is_some_and(fn(b): b == 0x20 || b == 0x09)
+
+# The indentation of the line after `text`: its last line's, one level deeper
+# after one that ends in `:`.
+fn indent_after(text: string) -> string:
+    last := text.lines().last().unwrap_or("")
+    body := last.trim_start()
+    indent := last.slice(0, last.len() - body.len())
+    if body.trim_end().ends_with(":"): indent + INDENT else: indent
+
+# Whether the end of `head`, the part of a line before the cursor, or the
+# start `at` of its last word, is inside a string, a character or a comment.
+fn inside_text(head: string, at: usize) -> bool:
+    tokens := lex(head.to_utf8()).tokens
+    for (i, lo) in tokens.com_start.iter().enumerate():
+        # A comment runs to the end of the line.
+        if usize(*lo) < at && at <= usize(tokens.com_end[i]):
+            return true
+    for (i, kind) in tokens.kind.iter().enumerate():
+        let (lo, hi) = (usize(tokens.start[i]), usize(tokens.end[i]))
+        if lo < at && at < hi:
+            if [STRING, STR_HEAD, STR_MID, STR_TAIL, CHAR, LIFETIME].contains(kind):
+                return true
+            # An unterminated string is an error to the end of the line.
+            if *kind == ERROR:
+                return unprefixed(head.slice(lo, hi)).starts_with("\"")
+    false
+
+## `line` with its syntax in color, for a terminal: the same text with each
+## span between SGR sequences, which take no column. The classes and the
+## colors are the website's.
+pub fn painted(line: string) -> string:
+    let mut operators: List[(usize, usize)] = []
+    let mut out = ""
+    let at: usize = 0
+    for s in spans(line, &mut operators):
+        code := match s.class:
+            .Keyword => "35"
+            .Literal => "33"
+            .Number => "33"
+            .Type => "36"
+            .Function => "34"
+            .Str => "32"
+            .Interpolation => "1;32"
+            .Comment => "90"
+        out += "${line.slice(at, s.lo)}\u{1b}[${code}m${line.slice(s.lo, s.hi)}\u{1b}[0m"
+        at = s.hi
+    out + line.slice(at, line.len())
+
+tests:
+    use pkg.ide.wire.{Candidate, ITEM, LOCAL, write_candidates}
+    use std.testing.assert_equal
+
+    # A session whose builds and runs give what is listed, in turn, and which
+    # notes each call.
+    struct Fake:
+        builds: List[(bool, List[Found])] = []
+        runs: List[Result[Ran, string]] = []
+        offers: List[Candidate] = []
+        room: bool = true
+        full: bool = false
+        calls: List[string] = []
+        out: string = ""
+
+    impl Session for Fake:
+        fn keep(&mut self, number: usize, text: string) -> void:
+            self.calls.push("keep $number ${text.trim_end()}")
+
+        fn drop(&mut self, numbers: &List[usize]) -> void:
+            self.calls.push("drop ${debug(numbers)}")
+
+        fn build(
+            &mut self,
+            number: usize,
+            failed: &List[usize],
+            afresh: bool,
+        ) -> (bool, List[Found]):
+            self.calls.push("build $number ${debug(failed)} $afresh")
+            if self.builds.is_empty(): (true, []) else: self.builds.remove(0)
+
+        fn run(&mut self, live: usize?, before: usize?) -> Result[Ran, string]:
+            self.calls.push("run ${live.unwrap_or(0)} ${before.unwrap_or(0)}")
+            if self.runs.is_empty():
+                .Ok(Ran { live: .Some((.Joined, "")) })
+            else:
+                self.runs.remove(0)
+
+        fn clear(&mut self) -> Result[void, string]:
+            self.calls.push("clear")
+            .Ok(())
+
+        fn commit(&mut self, afresh: bool) -> void:
+            self.calls.push("commit $afresh")
+
+        fn recording(&mut self) -> bool:
+            self.room
+
+        fn filled(&mut self) -> bool:
+            self.full
+
+        fn load(&mut self) -> Result[(string, bool), string]:
+            .Ok(("", false))
+
+        fn ask(
+            &mut self,
+            number: usize,
+            failed: &List[usize],
+            line: string,
+            ask: Ask,
+            offset: usize,
+        ) -> Result[List[u8], string]:
+            self.calls.push("ask $number ${debug(failed)} $line $offset")
+            if ask == .Complete: .Ok(write_candidates(&self.offers)) else: .Err("broken")
+
+        fn source(&mut self, module: string) -> string?:
+            .Some(module)
+
+        fn print(&mut self, text: string) -> void:
+            self.out += text
+
+        fn report(&mut self, text: string) -> void:
+            self.out += text
+
+    fn started(fake: Fake) -> (Repl, *mut Fake):
+        host := box(fake)
+        (new_repl(host), host)
+
+    # Reads each line and does what it asks for.
+    fn typed(repl: &mut Repl, lines: List[string]) -> void:
+        for line in lines:
+            if repl.line(line) == .Run:
+                repl.run()
+
+    fn ended(end: End) -> Result[Ran, string]:
+        .Ok(Ran { live: .Some((end, "")) })
+
+    fn wrong(file: string) -> (bool, List[Found]):
+        (false, [Found { file, error: true, shown: "$file is wrong\n" }])
+
+    it("knows a whole input from an unfinished one"):
+        for whole in [
+            "1 + 1\n",
+            "x := [1, 2]\n",
+            "if x: 1 else: 2\n",
+            "1 +* 2\n",
+            "s := \"a\n",
+            "s := \"\"\"a\n    b\"\"\"\n",
+            "f(\n    +1)\n",
+        ]:
+            assert(is_complete(whole), whole)
+        for part in [
+            "fn f() -> i32:\n",
+            "fn f() -> i32:\n    +1\n",
+            "xs := [1,\n",
+            "f(\n",
+            "s := \"\"\"a\n",
+            "1 +\n",
+            "match x:\n",
+            "f(\n    +1,\n",
+            "if x:\n    f(\n        +1)\n",
+        ]:
+            assert(!is_complete(part), part)
+
+    it("continues an input at its indentation until an empty line"):
+        let (mut repl, host) = started(Fake {})
+        assert_equal(repl.line(" "), .Read("hd> ", ""))
+        assert_equal(repl.line("fn f():"), .Read("... ", "    "))
+        assert_equal(repl.line("    if x:"), .Read("... ", "        "))
+        assert_equal(repl.start(), .Read("hd> ", ""))
+        assert_equal(repl.line("fn f():"), .Read("... ", "    "))
+        assert_equal(repl.line("    1"), .Read("... ", "    "))
+        assert_equal(repl.line(""), .Run)
+        repl.run()
+        assert_equal(host.calls[0].clone(), "keep 1 fn f():\n    1")
+        assert_equal(repl.line(":q"), .Quit)
+
+    it("keeps an input that ran, and hides what a failed one declared"):
+        let (mut repl, host) = started(
+            Fake { runs: [ended(.Joined), ended(.Failed), ended(.Stopped), ended(.Joined)] },
+        )
+        typed(&mut repl, ["1", "2", "3", "4"])
+        assert_equal(
+            host.calls.clone(),
+            [
+                "keep 1 1",
+                "build 1 [] false",
+                "run 1 0",
+                "commit false",
+                "keep 2 2",
+                "build 2 [] false",
+                "run 2 0",
+                "commit false",
+                "keep 3 3",
+                "build 3 [2] false",
+                "run 3 0",
+                "drop [3]",
+                "keep 4 4",
+                "build 4 [2] false",
+                "run 4 0",
+                "commit false",
+            ],
+        )
+        assert_equal(
+            host.out.clone(),
+            "note: repl#3 was stopped, so the next rebuild skips it; its changes are not restored\n",
+        )
+
+    it("drops an input that does not build, and runs none once the record is full"):
+        let (mut repl, host) = started(Fake { builds: [wrong("repl#1")], full: true })
+        typed(&mut repl, ["1", "2"])
+        assert_equal(host.calls[2].clone(), "drop [1]")
+        host.room = false
+        host.calls = []
+        typed(&mut repl, ["3", ":reload"])
+        assert(host.calls.is_empty())
+        assert_equal(
+            host.out.clone(),
+            "repl#1 is wrong\nnote: $FULL this session can run no further input\nerror: $FULL it cannot run another input\nerror: $FULL it cannot be rebuilt\n",
+        )
+
+    # The numbers have two digits, so that `repl#1` starts another file's name.
+    it("reloads the inputs before the first that no longer builds"):
+        let (mut repl, host) = started(Fake {})
+        typed(&mut repl, [for n in 1..=12usize => "$n"])
+        host.calls = []
+        host.builds = [wrong("repl#11")]
+        host.runs = [.Ok(Ran { kept: 10 }), .Ok(Ran { kept: 10 })]
+        typed(&mut repl, [":reload"])
+        assert_equal(
+            host.calls.clone(),
+            [
+                "build 12 [] true",
+                "build 10 [] true",
+                "run 0 11",
+                "drop [11, 12]",
+                "build 10 [] true",
+                "run 0 0",
+                "commit true",
+            ],
+        )
+        assert_equal(
+            host.out.clone(),
+            "repl#11 is wrong\nnote: the rebuild dropped repl#11 and the 1 input after it\nreloaded: 10 inputs replayed\n",
+        )
+
+    it("reloads the inputs before the first that replays otherwise"):
+        let (mut repl, host) = started(Fake {})
+        typed(&mut repl, ["1", "2", "3"])
+        host.runs = [
+            .Ok(Ran { kept: 1, dropped: [2, 3], reason: "it asked for more" }),
+            .Ok(Ran { kept: 1 }),
+        ]
+        typed(&mut repl, [":reload"])
+        assert_equal(
+            host.out.clone(),
+            "error: repl#2 does not replay: it asked for more\nnote: the rebuild dropped repl#2 and the 1 input after it\nreloaded: 1 input replayed\n",
+        )
+
+    it("completes commands, keywords and names outside strings and comments"):
+        offers := [
+            Candidate { name: "price", kind: ITEM },
+            Candidate { name: "price", kind: LOCAL },
+            Candidate { name: "println", kind: ITEM },
+            Candidate { name: "x", kind: LOCAL },
+        ]
+        let (mut repl, host) = started(Fake { offers })
+        assert_equal(repl.complete("f(pri) + 1", 5), (2, ["price", "println"]))
+        assert_equal(host.calls.clone(), ["ask 1 [] f(pri) + 1 5"])
+        for line in [
+            "",
+            "f(",
+            "12pri",
+            "\"pri",
+            "\"a pri",
+            "x := 1 # pri",
+            "#pri",
+            "'p",
+            ":reload pri",
+        ]:
+            assert_equal(repl.complete(line, line.len()), (line.len(), []))
+        for line in ["\"a \${pri", "\"a\" + pri"]:
+            assert_equal(repl.complete(line, line.len())._1, ["price", "println"])
+        assert_equal(repl.complete("  :he", 5), (2, [":help"]))
+        assert_equal(repl.complete("us", 2), (0, ["use"]))
+        assert_equal(repl.complete("a.", 2), (2, ["price", "println", "x"]))
+
+    it("colors a line and leaves its text"):
+        assert_equal(
+            painted("let s = f(1, \"é \${x}\") # n"),
+            "\u{1b}[35mlet\u{1b}[0m s = \u{1b}[34mf\u{1b}[0m(\u{1b}[33m1\u{1b}[0m, \u{1b}[32m\"é \u{1b}[0m\u{1b}[1;32m\${\u{1b}[0mx\u{1b}[1;32m}\u{1b}[0m\u{1b}[32m\"\u{1b}[0m) \u{1b}[90m# n\u{1b}[0m",
+        )
+        assert_equal(painted("x = \"abc"), "x = \u{1b}[32m\"abc\u{1b}[0m")

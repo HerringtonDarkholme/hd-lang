@@ -1,0 +1,161 @@
+## The loops of modules that the sibling rule forbids
+## (`module.cycle.siblings`): strongly connected groups of the policy edges
+## (`module.cycle.edge`) that no sibling group holds. Module P's sibling group
+## is P and its children, so a module is in its parent's group and its own.
+##
+## Cost: one walk of Tarjan's algorithm over the policy edges, two
+## breadth-first searches inside each forbidden group, and the lines shown.
+use std.collections.Set
+use pkg.modules.graph.{Edge, Graph}
+use pkg.modules.table.Table
+use pkg.resolve.scc.components
+
+## A forbidden loop's diagnostic (`module.cycle.diagnostic.*`): the whole
+## `use` line that it reports, and its message.
+pub struct Loop:
+    pub module: usize
+    pub lo: usize
+    pub hi: usize
+    pub message: string
+
+## A module's text, and its `use` lines.
+pub struct Source:
+    pub text: string
+    pub lines: List[(usize, usize)]
+
+# An edge of a loop as its diagnostic shows it.
+struct Step:
+    from: usize
+    # The use line in `from` that makes it, and the declarations it names.
+    line: usize
+    names: List[string]
+    to: usize
+
+## The forbidden loops of `g`, by the module that the reported use names.
+## `source` gives a module's text and where each of its `use` lines starts,
+## past its `pub`, and ends; it is asked only for a loop.
+pub fn loops(t: &Table, g: &Graph, source: fn(usize) -> Source) -> List[Loop]:
+    edges := [for list in &g.policy => [for e in list => e.to]]
+    let mut found: List[(usize, usize, List[Step])] = []
+    let mut group_of: List[usize] = List.filled(t.modules.len(), 0)
+    groups := components(&edges)
+    for c in 0..groups.len():
+        for m in &groups[c]:
+            group_of[*m] = c
+    for c in 0..groups.len():
+        match ends(t, &groups[c]):
+            .Some((u, v)) =>
+                let mut walk = shortest_path(g, &group_of, u, v)
+                walk.extend(shortest_path(g, &group_of, v, u))
+                found.push((u, groups[c].len(), walk))
+            .None => pass
+    found.sort_by_key(fn(f): f._0)
+    [for (_, size, walk) in &found => describe(t, source, size, walk)]
+
+fn parent(path: string) -> string:
+    match path.rfind("."):
+        .Some(i) => path.slice(0, i)
+        .None => ""
+
+fn siblings(a: string, b: string) -> bool:
+    let (above_a, above_b) = (parent(a), parent(b))
+    above_a == above_b || above_a == b || above_b == a
+
+# For a forbidden group: its first module in path order that is no sibling of
+# some module of it, and the first such module. In a tree, sibling groups that
+# meet pairwise share a member group, so a forbidden group has two modules
+# that are no siblings. Cost: linear in the group: a module's siblings in it
+# are those of its parent's group and its own, counted per parent.
+fn ends(t: &Table, group: &List[usize]) -> (usize, usize)?:
+    if group.len() < 2:
+        return .None
+    paths := [for m in group => t.modules[*m].path]
+    let mut children: Map[string, usize] = {}
+    let mut held: Set[string] = Set::new()
+    for path in &paths:
+        *children.get_or_insert(parent(*path), 0) += 1
+        _ := held.insert(*path)
+    for u in 0..group.len():
+        above := parent(paths[u])
+        let beside: usize = if held.contains(&above): 1 else: 0
+        for p in [above, paths[u]]:
+            beside += children.get(&p).map_or(0, fn(n): *n)
+        if beside < group.len():
+            for v in 0..group.len():
+                if !siblings(paths[u], paths[v]):
+                    return .Some((group[u], group[v]))
+    .None
+
+# A shortest path of policy edges from `a` to `b` inside their group,
+# breadth-first over the edges in path order.
+fn shortest_path(g: &Graph, group_of: &List[usize], a: usize, b: usize) -> List[Step]:
+    # The module that led to each one reached, and the place of its edge.
+    let mut led: Map[usize, (usize, usize)] = {}
+    let mut queue: List[usize] = [a]
+    let next: usize = 0
+    while next < queue.len() && !led.contains_key(&b):
+        at := queue[next]
+        next += 1
+        for k in 0..g.policy[at].len():
+            to := g.policy[at][k].to
+            if to != a && group_of[to] == group_of[a] && !led.contains_key(&to):
+                led[to] = (at, k)
+                queue.push(to)
+    let mut path: List[Step] = []
+    let to = b
+    while to != a:
+        let .Some(found) = led.get(&to) else:
+            return []
+        let (from, k) = *found
+        edge := &g.policy[from][k]
+        path.push(Step { from, line: edge.line, names: edge.names.clone(), to })
+        to = from
+    path.reverse()
+    path
+
+# The step whose declarations the help names: of those between two modules
+# that are no siblings, the one whose line names the fewest. A namespace use
+# names none, so it is taken last. On a tie, the reported step, then the first
+# shown.
+fn to_move(t: &Table, walk: &List[Step]) -> usize:
+    last := walk.len() - 1
+    let best = last
+    # More than any line names.
+    let none: usize = 0xFFFF_FFFE
+    let fewest = none + 1
+    for i in [last, 0..last...]:
+        step := &walk[i]
+        if siblings(t.modules[step.from].path, t.modules[step.to].path):
+            continue
+        n := if step.names.is_empty(): none else: step.names.len()
+        if n < fewest:
+            fewest = n
+            best = i
+    best
+
+# The loop's diagnostic: each edge shown with its `use` line, the group's size
+# and the declarations to move. The last edge is the one reported.
+fn describe(t: &Table, source: fn(usize) -> Source, size: usize, walk: &List[Step]) -> Loop:
+    let message = "modules that are not siblings use each other"
+    let reported: (usize, usize) = (0, 0)
+    for step in walk:
+        read := source(step.from)
+        let (start, end) = read.lines[step.line]
+        # The whole line, `pub` included.
+        before := read.text.slice(0, start)
+        lo := before.rfind("\n").map_or(0, fn(i): i + 1)
+        row := before.split("\n").count()
+        line := read.text.slice(lo, end).trim()
+        message += "\n  ${t.modules[step.from].shown}:$row:1: $line"
+        reported = (lo, end)
+    message += "\nloop of $size modules; only sibling modules may use each other in a loop"
+    help := &walk[to_move(t, walk)]
+    module := &t.modules[help.to]
+    root := t.roots[module.package]
+    shown := module.path.strip_prefix("$root.").unwrap_or("pkg")
+    if help.names.is_empty():
+        message += "\nhelp: move what the loop uses of `$shown` into a module both use"
+    else:
+        names := [for n in &help.names => "`$n`"].join(", ")
+        message += "\nhelp: move $names out of `$shown`, into a module both use"
+    Loop { module: walk[walk.len() - 1].from, lo: reported._0, hi: reported._1, message }
