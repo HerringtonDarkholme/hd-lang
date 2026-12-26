@@ -190,7 +190,7 @@ function both({ theirs, ours }: Program, args: string[]) {
 
 for (const [name, settles] of [
   ["data", 3000],
-  ["tasks", 500],
+  ["tasks", 20_000],
 ] as const) {
   test(`${name}: output, heap and room`, () => {
     const program = load(name);
@@ -198,7 +198,8 @@ for (const [name, settles] of [
     const lines = short.stdout.trimEnd().split("\n");
     assert.equal(lines.length, 70);
     assert.equal(lines[ROUND], EXPECTED[name]);
-    // The collector's threshold grows for that many rounds.
+    // A collection is due when the heap in use has doubled since the last, or
+    // by the candidates, whose threshold grows: both settle within that many.
     const [settled, long] = [settles, 3 * settles].map(
       (count) => both(program, [String(count)]).pages,
     );

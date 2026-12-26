@@ -19,16 +19,20 @@ use pkg.types.wire.{Reader, Tables, Writer, reader, writer}
 let VALUE: u8 = 0
 let CALL: u8 = 1
 
-# What the job asks beside the arguments that move in: what each call does
-# with memory, though none refers to a pointer's target; and the arguments
-# it keeps.
+# What the job asks beside the arguments that move in: which counts stay with
+# the caller and which calls are quiet, for a build that names its counts; and
+# the arguments a call keeps.
 let COUNTS: u8 = 1
 let KEEPS: u8 = 2
+# What it asks in place of all else: which calls are quiet.
+let WRITES: u8 = 4
 
-# What an answer says of its site: no impl is chosen for its receiver, and it
-# writes no memory that its caller can reach.
+# What an answer says of its site: no impl is chosen for its receiver, it
+# writes no memory that its caller can reach, and it refers to a pointer's
+# target.
 let OPEN: u8 = 1
 let QUIET: u8 = 2
+let REFERS: u8 = 4
 
 # What a call runs, and how many arguments it passes.
 struct Site:
@@ -75,47 +79,49 @@ fn positions(at: &List[usize], w: &mut Writer) -> void:
     for k in at:
         w.u32(u32(*k))
 
-## Writes what each site of the job in `r` does: a byte of what holds of it,
-## the arguments whose counts move in, and those of a function value's that
-## stay with the caller all the same, or those a call keeps. False when the
-## job does not read.
+## Writes what each site of the job in `r` does: the notes of what answering
+## it read, a byte of what holds of it, the arguments whose counts move in, and
+## those of a function value's that stay with the caller all the same, or those
+## a call keeps. False when the job does not read.
 pub fn answer_sites(r: &mut Reader, build: &Build, cx: &Owning, out: &mut Writer) -> bool:
     let (.Some((asked, sites)), true) = (read_sites(r, build), r.ok()) else:
         return false
     counts := asked & COUNTS != 0
     keeps := asked & KEEPS != 0
-    # Only a loan of a pointer's target and the reason of a copy depend on
-    # what a call writes.
-    let refers = counts
-    for site in &sites:
-        match &site.on:
-            .Some(c) if site.runs => refers = refers || OwnCx::pointer_ref(cx, &c)
-            _ => pass
+    writes := asked & WRITES != 0
     for site in &sites:
         n := site.n
         let flags = 0u8
         let owned: List[usize] = []
         let kept: List[usize] = []
         match &site.on:
+            .None if writes => pass
             .None =>
                 owned = [for k in 0..n if cx.pass_value(site.value, k, n) == .Owned => k]
                 if counts:
                     kept = [for k in &owned if cx.function_lends_counts(site.value, *k, n) => *k]
             .Some(c) =>
-                owned = [for k in 0..n if cx.passes(&c, k, n) == .Owned => k]
-                if keeps:
-                    kept = [for k in 0..n if cx.keeps(&c, k, n) => k]
-                if cx.leaves_open(&c):
-                    flags = flags | OPEN
-                if refers && site.runs && !cx.may_write(&c):
+                if !writes:
+                    owned = [for k in 0..n if cx.passes(&c, k, n) == .Owned => k]
+                    if keeps:
+                        kept = [for k in 0..n if cx.keeps(&c, k, n) => k]
+                    if cx.leaves_open(&c):
+                        flags = flags | OPEN
+                    if site.runs && OwnCx::pointer_ref(cx, &c):
+                        flags = flags | REFERS
+                if (counts || writes) && site.runs && !cx.may_write(&c):
                     flags = flags | QUIET
+        notes := build.take_notes()
+        out.len(notes.len())
+        for note in &notes:
+            out.u32(*note)
         out.u8(flags)
         positions(&owned, out)
         positions(&kept, out)
     true
 
 tests:
-    it("tells each site's counts, and of its writes only where a loan depends on them"):
+    it("tells each site's counts, and what it writes only where asked"):
         let mut program = items()
         build := build_over(program)
         let mut pool = build.pool
@@ -156,6 +162,8 @@ tests:
             assert(answer_sites(&mut reader(request.bytes), &build, &cx, &mut out))
             reader(out.bytes)
         site := fn(r: &mut Reader) -> (u8, List[u32], List[u32]):
+            for _ in 0..r.count():
+                _ := r.u32()
             flags := r.u8()
             owned := [for _ in 0..r.count() => r.u32()]
             (flags, owned, [for _ in 0..r.count() => r.u32()])
@@ -166,20 +174,22 @@ tests:
         assert(flags & OPEN != 0 && flags & QUIET == 0)
         let (_, owned, _) = site(&mut r)
         assert(owned == [0] && r.ok())
-        # Only a call that reads a pointer's target, or a build that names its
-        # counts, asks what is quiet.
+        # A build that names its counts asks what is quiet at once; another
+        # asks it of the bodies that refer to a pointer's target.
         length := program.call(
             program.declare("l", Decl { intrinsic: .Some("bytes_len"), params: [text] }),
             [],
         )
         at := program.call(refer, [])
-        for (asked, first, quiet) in [
-            (0u8, (length, CALL, 1u32), false),
-            (COUNTS, (length, CALL, 1), true),
-            (0, (at, CALL, 1), true),
+        for (asked, first, flags) in [
+            (0u8, (length, CALL, 1u32), 0u8),
+            (COUNTS, (length, CALL, 1), QUIET),
+            (WRITES, (length, CALL, 1), QUIET),
+            (0, (at, CALL, 1), REFERS),
+            (WRITES, (at, CALL, 1), QUIET),
         ]:
             let mut r = job(asked, [first])
-            assert_equal(site(&mut r)._0 & QUIET != 0, quiet)
+            assert_equal(site(&mut r)._0, flags)
         let mut r = job(KEEPS, [(plain, CALL, 3)])
         assert(site(&mut r) == (0, [1], [1, 2]))
         assert_equal(build.take_declined(), "")

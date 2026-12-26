@@ -268,6 +268,17 @@ pub fn command(args: &[OsString]) -> ExitCode {
     report.finish()
 }
 
+/// What a chunk of a test program is worth on `engine` (§19.1). Only V8 does
+/// work per defined function in each case's instance, which a chunk saves.
+/// Wasmtime's instances cost the same in a program of any size, so there a
+/// chunk would only collect, link and compile the shared code again.
+fn chunk_price(engine: crate::engine::EngineKind) -> Option<hd_driver::ChunkPrice> {
+    match engine {
+        crate::engine::EngineKind::Node => Some(hd_driver::ChunkPrice::MEASURED),
+        crate::engine::EngineKind::Wasmtime => None,
+    }
+}
+
 /// One program of a test run (`docs/compiler/engines-and-test-runner.md` §19.1): the
 /// unit-test program, an integration test file (`module.test.integration`)
 /// or a doc test (`module.test.doc.program`), each built on its own.
@@ -1248,14 +1259,14 @@ fn prepare(
         Executor::Pool(o.jobs)
     };
     let pipeline = crate::Pipeline::of(o.engine, o.release);
-    // Each case runs in its chunk's program (§19.1).
+    // On Node, each case runs in its chunk's program (§19.1).
     let local = hd_driver::Reuse::default();
     let mut packages = hd_driver::Packages {
         reuse: reuse.or_else(|| (specs.len() > 1).then_some(&local)),
         target: pipeline.target,
         level: pipeline.level,
         features: pipeline.features,
-        test_chunks: Some(hd_driver::ChunkPrice::MEASURED),
+        test_chunks: chunk_price(o.engine),
         ..program.packages()
     };
     // `[host]` resolves against the root's complete source tree, with the

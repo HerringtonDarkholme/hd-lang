@@ -798,11 +798,11 @@
                 local.get $t3
                 i32.eqz
                 br_if 0
-                i32.const 8
                 local.get $t5
                 local.get $t3
                 local.set $t4
                 local.set $t6
+                i32.const 8
                 local.set $t3
                 br 1
               end
@@ -848,11 +848,11 @@
               local.get $t4
               i32.const 0
               i32.store8 $heap offset=16
-              i32.const 8
               local.get $t4
               i32.const 448 ;; &vtable[]
               local.set $t4
               local.set $t6
+              i32.const 8
               local.set $t3
             end
             local.get $t1

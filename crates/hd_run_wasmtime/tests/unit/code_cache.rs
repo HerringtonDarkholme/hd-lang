@@ -380,6 +380,42 @@ mod tests {
         );
     }
 
+    /// A folder keeps one image per stage: the next process of the same
+    /// module finds it, and an edited module's, the one a compile without the
+    /// folder makes, takes its place.
+    #[test]
+    fn a_folder_keeps_the_image_of_a_stages_last_module() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let images = || {
+            let mut files: Vec<_> = std::fs::read_dir(dir.path())
+                .expect("the folder")
+                .map(|entry| entry.expect("an entry").path())
+                .filter(|path| path.extension().is_some_and(|e| e == "cwasm"))
+                .collect();
+            hd_base::SliceSort::sort_stable(&mut files[..]);
+            files
+        };
+        let kept = |name, wasm: &[u8]| hd_run_wasmtime::kept_stage(dir.path(), name, wasm);
+        let other = kept("page", &module(1)).expect("another stage's image");
+        let first = kept("front", &module(3)).expect("an image");
+        let made = std::fs::metadata(&first)
+            .and_then(|m| m.modified())
+            .expect("its time");
+        assert_eq!(kept("front", &module(3)), Ok(first.clone()));
+        let again = std::fs::metadata(&first)
+            .and_then(|m| m.modified())
+            .expect("its time");
+        assert_eq!(made, again, "a kept image is not made again");
+
+        let edited = kept("front", &module(4)).expect("the edited module's image");
+        let mut left = [edited.clone(), other];
+        hd_base::SliceSort::sort_stable(&mut left[..]);
+        assert_eq!(images(), left);
+        let cold = hd_run_wasmtime::precompile_stage(&module(4), 1, false).expect("precompile");
+        let image = std::fs::read(&edited).expect("the image");
+        assert!(image.starts_with(&cold), "the image is the cold one");
+    }
+
     /// The one worker of a pool compiles under a lock while another task
     /// waits in its queue: running that one before the lock is free would
     /// hang, if it took the lock.

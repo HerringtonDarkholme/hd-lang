@@ -29,11 +29,11 @@
           i64.gt_s
           br_if 1
         end
-        i32.const 1
         i64.const 0
         local.get $value
         i64.sub
         local.set $t0
+        i32.const 1
         local.set $t1
       end
       local.get $t1
@@ -99,11 +99,11 @@
           i32.gt_s
           br_if 1
         end
-        i32.const 1
         i32.const 0
         local.get $value
         i32.sub
         local.set $t0
+        i32.const 1
         local.set $t1
       end
       local.get $t1

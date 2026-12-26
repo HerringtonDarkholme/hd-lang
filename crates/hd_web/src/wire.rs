@@ -18,6 +18,7 @@
 //! | 8 | hover | the playground's files; the hovered file | its 0-based line, then its UTF-16 character |
 //! | 9 | completion | the playground's files; the edited file | its 0-based line, then its UTF-16 character |
 //! | 10 | resolve | none; entry empty | the two numbers of an item's key |
+//! | 11 | parse | the file; its path | none |
 //!
 //! WAT requests compile as Run. The worker prints those bytes with the
 //! separate `hd_wat` module, loaded only when the WAT view requests it.
@@ -28,6 +29,9 @@
 //! added for the test goal; a malformed one answers `{"error":"..."}`. The
 //! test goal's programs (the unit-test program, then each integration test
 //! file's) follow one another in the bytes, each as long as its `size`.
+//!
+//! A parse answers the parser's own diagnostics of one file, in source
+//! order, as `{"diagnostics":[...]}`: it reads no std and checks nothing.
 //!
 //! A hover answers `{"hover":M}`: M is what the name at the position
 //! refers to, as `hd lsp`'s `textDocument/hover` Markdown, or `null` at no
@@ -117,6 +121,8 @@ pub enum Action {
     /// Goal byte 10: the documentation of an item the last completion
     /// offered, by its key.
     Resolve { key: crate::lsp::Key },
+    /// Goal byte 11: what the parser reports in the entry.
+    Parse,
 }
 
 /// Why a request did not decode.
@@ -140,6 +146,20 @@ pub fn respond(session: &mut Session, request: &[u8]) -> Response {
     };
     match req.action {
         Action::Compile { goal } => compile(session, req.files, &req.entry, goal),
+        Action::Parse => match req.files.iter().find(|(path, _)| *path == req.entry) {
+            Some((path, text)) => {
+                let diagnostics = crate::parse(path, text);
+                let mut json = String::from("{\"diagnostics\":");
+                push_diagnostics(&mut json, &diagnostics);
+                json.push('}');
+                Response {
+                    status: status(&diagnostics),
+                    json,
+                    wasm: Vec::new(),
+                }
+            }
+            None => refused("the entry is none of the files"),
+        },
         Action::ReplStart => repl_build(session.repl_start(req.files)),
         Action::ReplInput { text, number: None } => repl_build(session.repl_input(&text)),
         Action::ReplInput {
@@ -345,6 +365,7 @@ pub fn decode_request(bytes: &[u8]) -> Result<Request, WireError> {
             }
             Action::Resolve { key }
         }
+        11 => Action::Parse,
         6 => {
             let input =
                 u32::try_from(r.leb()?).map_err(|_| WireError("number does not fit 32 bits"))?;
@@ -582,6 +603,35 @@ mod tests {
             decode_request(&[1, 1, 0xff, 0, 0, 0]),
             Err(WireError("string is not UTF-8"))
         );
+    }
+
+    /// Goal 11 gives the syntax diagnostics a check gives, and none of the
+    /// check's own, from a parse alone.
+    #[test]
+    fn a_parse_answers_only_what_the_parser_reports() {
+        hd_stages::testing::install_parser();
+        let mut session = Session::new(crate::std_fixture::std().clone());
+        let mut ask = |text: &str, goal: u8| {
+            let r = respond(
+                &mut session,
+                &request(&[("src/main.hd", text)], "src/main.hd", goal),
+            );
+            assert!(r.wasm.is_empty());
+            (r.status, r.json)
+        };
+        let unclosed = include_str!("../tests/all/inputs/unclosed.hd");
+        let parsed = ask(unclosed, 11);
+        assert_eq!(parsed.0, STATUS_ERRORS);
+        assert!(parsed.1.contains("\"code\":\"unclosed-delimiter\""));
+        assert_eq!(parsed, ask(unclosed, 1));
+        let unknown = include_str!("../tests/all/inputs/unknown_name.hd");
+        assert_eq!(ask(unknown, 1).0, STATUS_ERRORS);
+        assert_eq!(
+            ask(unknown, 11),
+            (STATUS_OK, "{\"diagnostics\":[]}".to_owned())
+        );
+        let absent = respond(&mut session, &request(&[("a.hd", "")], "b.hd", 11));
+        assert_eq!(absent.status, STATUS_MALFORMED);
     }
 
     #[test]

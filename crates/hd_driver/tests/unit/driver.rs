@@ -12,7 +12,6 @@ use hd_sched::SerialOrder;
 
 #[cfg(feature = "host-artifacts")]
 use crate::support::run_package_host_javascript;
-use crate::support::warm_std_store;
 use hd_driver::testing::*;
 use hd_driver::*;
 
@@ -287,7 +286,7 @@ mod host_declaration_tests {
             "../../../../spec/conformance/cli/widening-product-portable-host/src/main.hd"
         );
         files.insert("main.hd", source);
-        let store = warm_std_store();
+        let store = hd_testkit::warm_std_store();
         let host = hd_testkit::serial_host(&files, &store);
         let goal = Goal::Program {
             entry: "main".into(),
@@ -399,6 +398,7 @@ mod host_declaration_tests {
 
     #[test]
     fn a_package_named_std_is_not_the_compiler_owned_standard_library() {
+        hd_testkit::install_parser();
         let files = sources(include_str!("programs/lib/marked_server.hd"));
         let table = ModuleTable::discover_all(&[PackageIn {
             name: "std",
@@ -443,7 +443,7 @@ mod host_declaration_tests {
     fn manifest_only_edits_cannot_hide_behind_cached_checks() {
         let mut files = sources(include_str!("programs/lib/marked_server.hd"));
         files.insert("main.hd", "pub fn main() -> void: pass\n");
-        let store = crate::support::warm_std_store();
+        let store = hd_testkit::warm_std_store();
         let host = hd_testkit::serial_host(&files, &store);
         let mut packages = Packages {
             host_packages: vec![metadata(0, &["server.Server"])],
@@ -789,7 +789,7 @@ mod main_capability_tests {
         let source = include_str!("programs/lib/process_main.hd");
         let mut files = MemorySources::default();
         files.insert("src/main.hd", source);
-        let store = crate::support::warm_std_store();
+        let store = hd_testkit::warm_std_store();
         let host = hd_testkit::serial_host(&files, &store);
         let packages = Packages {
             entry_capabilities: true,
@@ -815,7 +815,7 @@ mod main_capability_tests {
         files.insert("src/lib.hd", "pub fn value() -> i32: +1\n");
         files.insert("tests/one.hd", include_str!("programs/lib/console_test.hd"));
         let check = |check_output| {
-            let store = warm_std_store();
+            let store = hd_testkit::warm_std_store();
             let host = hd_testkit::serial_host(&files, &store);
             let packages = Packages {
                 check_output,
@@ -850,7 +850,7 @@ mod main_capability_tests {
         let mut files = MemorySources::default();
         files.insert("src/lib.hd", "pub fn value() -> i32: +1\n");
         files.insert("tests/one.hd", include_str!("programs/lib/console_test.hd"));
-        let store = crate::support::warm_std_store();
+        let store = hd_testkit::warm_std_store();
         let host = hd_testkit::serial_host(&files, &store);
         let packages = Packages {
             entry_capabilities: true,
@@ -881,7 +881,7 @@ mod main_capability_tests {
     fn task_scripts_have_development_capability_rows() {
         let mut files = MemorySources::default();
         files.insert("tasks/report.hd", "println(\"report\")\n");
-        let store = crate::support::warm_std_store();
+        let store = hd_testkit::warm_std_store();
         let host = hd_testkit::serial_host(&files, &store);
         let packages = Packages {
             entry_capabilities: true,
@@ -912,7 +912,7 @@ mod main_capability_tests {
             let source = format!("println(\"unlisted\")\n{main}");
             let mut files = MemorySources::default();
             files.insert("tasks/probe.hd", source.as_str());
-            let store = crate::support::warm_std_store();
+            let store = hd_testkit::warm_std_store();
             let host = hd_testkit::serial_host(&files, &store);
             let packages = Packages {
                 entry_capabilities: true,
@@ -972,7 +972,7 @@ mod main_capability_tests {
         ] {
             let mut files = MemorySources::default();
             files.insert("tasks/report.hd", &source);
-            let store = crate::support::warm_std_store();
+            let store = hd_testkit::warm_std_store();
             let host = hd_testkit::serial_host(&files, &store);
             let packages = Packages {
                 entry_capabilities: true,
@@ -998,7 +998,7 @@ mod main_capability_tests {
     fn private_main_rows_still_require_manifest_capabilities() {
         let mut files = MemorySources::default();
         files.insert("src/main.hd", include_str!("programs/lib/private_main.hd"));
-        let store = crate::support::warm_std_store();
+        let store = hd_testkit::warm_std_store();
         let host = hd_testkit::serial_host(&files, &store);
         let packages = Packages {
             entry_capabilities: true,
@@ -1020,7 +1020,7 @@ mod main_capability_tests {
             "src/main.hd",
             include_str!("programs/lib/process_trait_main.hd"),
         );
-        let store = crate::support::warm_std_store();
+        let store = hd_testkit::warm_std_store();
         let host = hd_testkit::serial_host(&files, &store);
         let declarations =
             hd_testkit::manifest("[host]\n\"main.Process\" = \"provider.mjs\"\n").host;
@@ -1046,7 +1046,7 @@ mod main_capability_tests {
     fn library_rows_do_not_become_entry_capabilities() {
         let mut files = MemorySources::default();
         files.insert("src/lib.hd", include_str!("programs/lib/library_main.hd"));
-        let store = crate::support::warm_std_store();
+        let store = hd_testkit::warm_std_store();
         let host = hd_testkit::serial_host(&files, &store);
         let packages = Packages {
             entry_capabilities: true,
@@ -1125,7 +1125,7 @@ mod instantiation_chain_tests {
                 source.push_str(&main);
                 let mut sources = MemorySources::default();
                 sources.insert("main.hd", &source);
-                let store = warm_std_store();
+                let store = hd_testkit::warm_std_store();
                 let host = hd_testkit::serial_host(&sources, &store);
                 let out = build_packages(
                     &host,
@@ -1165,7 +1165,9 @@ mod instantiation_chain_tests {
         json.insert("types20.hd", &read("compile/json-decode/types20.hd"));
         let mut dyn_iter = MemorySources::default();
         dyn_iter.insert("main.hd", &read("programs/dyn-iter/main.hd"));
-        for sources in [&json, &dyn_iter] {
+        let mut shims = MemorySources::default();
+        shims.insert("main.hd", &many_shims());
+        for sources in [&json, &dyn_iter, &shims] {
             let release = Packages {
                 level: OptLevel::Optimized,
                 build_profile: BuildProfile::Release,
@@ -1191,6 +1193,28 @@ mod instantiation_chain_tests {
                 assert_eq!(wasm(Executor::Pool(1)), one, "{profile:?}, one pool thread");
             }
         }
+    }
+
+    /// A program of 256 types that no two count alike: more count shims than
+    /// one request makes when there are threads for two.
+    fn many_shims() -> String {
+        use std::fmt::Write;
+        let (mut out, mut main) = (String::new(), String::new());
+        for k in 0..256 {
+            let (mut fields, mut values) = (String::new(), String::new());
+            for bit in 0..8 {
+                let (ty, value) = [("u32", "1"), ("string", "s")][k >> bit & 1];
+                let _ = writeln!(fields, "    f{bit}: {ty}");
+                let _ = write!(values, "f{bit}: {value}, ");
+            }
+            let _ = writeln!(out, "struct S{k}:\n{fields}    last: string\n");
+            let _ = writeln!(out, "fn made{k}(s: string) -> List[S{k}]:");
+            let _ = writeln!(out, "    [S{k} {{ {values}last: s }}]\n");
+            let _ = writeln!(main, "    n += made{k}(\"$n\").len()");
+        }
+        let _ = writeln!(out, "pub fn main() -> void:\n    let mut n: usize = 0");
+        let _ = writeln!(out, "{main}    if n != 256:\n        panic(\"$n\")");
+        out
     }
 
     /// A store that holds no linked module, so a build again on it links
@@ -1289,7 +1313,7 @@ mod instantiation_chain_tests {
             source.push_str(&main);
             let mut sources = MemorySources::default();
             sources.insert("main.hd", &source);
-            let store = warm_std_store();
+            let store = hd_testkit::warm_std_store();
             let host = hd_testkit::serial_host(&sources, &store);
             let out = build_packages(
                 &host,
@@ -1421,7 +1445,7 @@ mod instantiation_chain_tests {
             source.push_str(main);
             let mut sources = MemorySources::default();
             sources.insert("main.hd", &source);
-            let store = warm_std_store();
+            let store = hd_testkit::warm_std_store();
             let host = hd_testkit::serial_host(&sources, &store);
             let out = build_packages(
                 &host,
@@ -1480,7 +1504,7 @@ mod instantiation_chain_tests {
         source.push_str("    println(x)\n");
         let mut sources = MemorySources::default();
         sources.insert("main.hd", &source);
-        let store = warm_std_store();
+        let store = hd_testkit::warm_std_store();
         let host = hd_testkit::serial_host(&sources, &store);
         let out = build_packages(
             &host,
@@ -1574,7 +1598,7 @@ mod instantiation_chain_tests {
             source.push_str("    println(x)\n");
             let mut sources = MemorySources::default();
             sources.insert("main.hd", &source);
-            let store = warm_std_store();
+            let store = hd_testkit::warm_std_store();
             let host = hd_testkit::serial_host(&sources, &store);
             let out = build_packages(
                 &host,
@@ -1623,7 +1647,7 @@ mod instantiation_chain_tests {
             source.push_str("pub fn main() -> void $ Console: println(g_0(7))\n");
             let mut sources = MemorySources::default();
             sources.insert("main.hd", &source);
-            let store = warm_std_store();
+            let store = hd_testkit::warm_std_store();
             let host = hd_testkit::serial_host(&sources, &store);
             let out = build_packages(
                 &host,
@@ -1663,7 +1687,7 @@ mod instantiation_chain_tests {
             source.push_str("pub fn main() -> void $ Console: println(1)\n");
             let mut sources = MemorySources::default();
             sources.insert("main.hd", &source);
-            let store = warm_std_store();
+            let store = hd_testkit::warm_std_store();
             let host = hd_testkit::serial_host(&sources, &store);
             let goal = Goal::Program {
                 entry: "main".into(),
@@ -1718,7 +1742,7 @@ mod privacy_key_tests {
     /// publication facts its uses read.
     #[test]
     fn a_parent_reexport_edit_changes_a_warm_runs_verdict() {
-        let store = super::warm_std_store();
+        let store = hd_testkit::warm_std_store();
         let mut sources = MemorySources::default();
         sources.insert("main.hd", include_str!("programs/privacy/main.hd"));
         sources.insert("shop/ledger.hd", include_str!("programs/privacy/ledger.hd"));
@@ -1843,7 +1867,7 @@ mod native_release_metadata_tests {
 
 #[test]
 fn unread_constructors_need_a_termination_and_effect_proof() {
-    let store = warm_std_store();
+    let store = hd_testkit::warm_std_store();
     for (file, entry, caller, source, expected) in [
         (
             "rt_tests/stage_case.hd",
@@ -1912,7 +1936,7 @@ fn user_method_effects_ignore_builtin_spelling() {
         "main.hd",
         include_str!("../cases/ownership/resolved-call-effects.hd"),
     );
-    let store = warm_std_store();
+    let store = hd_testkit::warm_std_store();
     let host = hd_testkit::serial_host(&sources, &store);
     arm_call_effects();
     let out = build_packages(

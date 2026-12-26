@@ -28,6 +28,9 @@ let ARMS: usize = 256
 let NEEDED: u32 = 1
 let RUN: u32 = 2
 
+## A poll's answer while its root waits: -1.
+let PENDING: u32 = 0xFFFF_FFFF
+
 fn forbid(f: &mut Asm, by: u32) -> void:
     f.global_get(.Forbid)
     f.with_i32(op.I32_ADD, by)
@@ -108,14 +111,44 @@ pub fn entry_poll(p: &Program, r: &Root) -> Unit:
     run_root(&mut f, p, r)
     f.finish()
 
-## `poll`'s answer, then a cycle collection: the entry is idle or done.
+## `poll`'s answer, then the entry's cycle collection.
 pub fn collect_poll(p: &Program, poll: &Helper) -> Unit:
     let mut f = p.func("rt:collect_poll", [I32], [I32])
+    status := f.local(I32)
     f.get(0)
     f.run(poll.clone())
-    if !p.acyclic:
-        f.run(.Collect)
+    f.set(status)
+    collect_after(&mut f, p, status)
+    f.get(status)
     f.finish()
+
+## The cycle collection after a poll whose answer is in local `status`. An
+## entry that ended collects. One that still waits collects when an
+## allocation would: a program may wait any number of times, and a
+## collection walks all that its candidates reach, however little ran since
+## the last one.
+fn collect_after(f: &mut Asm, p: &Program, status: u32) -> void:
+    if p.acyclic:
+        return
+    f.get(status)
+    f.with_i32(op.I32_NE, PENDING)
+    f.if_giving(I32)
+    f.i32(1)
+    f.otherwise()
+    push_due(f, p)
+    f.end()
+    f.then()
+    f.run(.Collect)
+    f.end()
+
+## Pushes whether a collection is due while the entry waits. Ended workers
+## leave their candidates to this instance, which counts them once: a
+## program that only waits for its workers makes none of its own.
+fn push_due(f: &mut Asm, p: &Program) -> void:
+    if p.threads:
+        f.inst(p.runtime.adopt_deferred)
+        f.op(op.DROP)
+    f.inst(p.runtime.due)
 
 ## A checked build's poll: once the root is not pending, everything the
 ## program holds is released and the audit finds no block left.
@@ -141,7 +174,7 @@ fn checked_end(
     again: &List[Hash128],
 ) -> void:
     f.get(status)
-    f.with_i32(op.I32_NE, 0xFFFF_FFFF)
+    f.with_i32(op.I32_NE, PENDING)
     f.then()
     f.run(.Teardown)
     if !p.acyclic:
@@ -154,7 +187,10 @@ fn checked_end(
             call_init(f, *key, true)
     if !p.acyclic:
         f.otherwise()
+        push_due(f, p)
+        f.then()
         f.run(.Collect)
+        f.end()
     f.end()
 
 ## Frees the tables an instance grows on demand, raw blocks that no count
@@ -325,9 +361,7 @@ pub fn test_poll(p: &Program, polls: &List[Helper], again: &(List[Hash128]?)) ->
         .Some(again) =>
             match &p.runtime.checked:
                 .Some(c) => checked_end(&mut f, p, c.audit, status, again)
-                .None =>
-                    if !p.acyclic:
-                        f.run(.Collect)
+                .None => collect_after(&mut f, p, status)
         .None => pass
     f.get(status)
     f.finish()

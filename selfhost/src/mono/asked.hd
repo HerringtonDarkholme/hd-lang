@@ -649,7 +649,13 @@ impl ProgramEnv for Asked:
             .Row(row) => row
             _ => declared
         let mut open = pool
-        keys := [for k in open.row_data(row).keys => open.erase_fn_deps(k)]
+        # A row keeps the projections in its keys, and `Kv[T::Out]` is the key
+        # that the binding of `T::Out` gives (`req.key.identity`).
+        listed := open.row_data(row).keys
+        let mut keys: List[u32] = []
+        for k in listed:
+            key := self.close(pool, k)
+            keys.push(open.erase_fn_deps(key))
         found := canons().key_order(pool, self.build.paths, &keys)
         let mut rows = self.rows
         rows[(def, args)] = found.clone()

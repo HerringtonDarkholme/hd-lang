@@ -1,7 +1,7 @@
 // The JavaScript host of a compiler stage ported to hd: what a stage's
 // module imports, over a caller that supplies its input and takes its
 // columns. `hd` without Wasmtime runs its stages through it in a Node
-// process (stage-node.ts), as `crates/hd_command/src/engine/wasmtime/stage.rs`
+// process (stage-node.ts), as `crates/hd_stages_wasmtime/src/lib.rs`
 // does in process.
 //
 // A stage calls a few functions of its own package host trait. Each number

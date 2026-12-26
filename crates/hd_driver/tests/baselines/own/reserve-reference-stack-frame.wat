@@ -66,10 +66,8 @@
       local.set $alignment
     end
     ;; 20 |     for index in 0..count:
-    i32.const 0
     local.get $count
     local.set $capacity
-    local.set $t0
     block
       loop
         local.get $t0
@@ -155,7 +153,7 @@
     i32.add
     global.set $stack
   )
-  (func $unreserved (param $count i32) (param $transform i32) (result i32 i32 i32) (local $capacity i32) (local $alignment i32) (local $output.len i32) (local $t0 i32) (local $value i32) (local $t1 i32) (local $output i32)
+  (func $unreserved (param $count i32) (param $transform i32) (result i32 i32 i32) (local $alignment i32) (local $output.buffer.capacity i32) (local $output.len i32) (local $t0 i32) (local $value i32) (local $t1 i32) (local $output i32)
     ;; 12 |     let mut output: List[usize] = []
     global.get $stack
     global.get $stack_limit
@@ -179,8 +177,6 @@
       end
     end
     ;; 13 |     for index in 0..count:
-    i32.const 0
-    local.set $t0
     block
       loop
         local.get $t0
@@ -200,7 +196,7 @@
         i32.load $heap
         call_indirect $table0 (param i32 i32 i32) (result i32)
         local.set $value
-        local.get $capacity
+        local.get $output.buffer.capacity
         local.get $output.len
         i32.le_u
         if
@@ -226,7 +222,7 @@
           local.get $alignment
           i32.store $heap
           local.get $output
-          local.get $capacity
+          local.get $output.buffer.capacity
           i32.store $heap offset=4
           local.get $output
           local.get $output.len
@@ -238,7 +234,7 @@
           i32.load $heap
           local.get $output
           i32.load $heap offset=4
-          local.set $capacity
+          local.set $output.buffer.capacity
           local.set $alignment
         end
         local.get $alignment
@@ -258,7 +254,7 @@
     end
     ;; 15 |     output
     local.get $alignment
-    local.get $capacity
+    local.get $output.buffer.capacity
     local.get $output.len
     ;; 12 |     let mut output: List[usize] = []
     local.get $output

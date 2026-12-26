@@ -7,7 +7,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $sum (param $n i32) (result i32) (local $alignment i32) (local $t0 i32) (local $s i32) (local $value i32) (local $size i32) (local $t1 i32)
+  (func $sum (param $n i32) (result i32) (local $alignment i32) (local $t0 i32) (local $s i32) (local $t1 i32) (local $size i32) (local $t2 i32)
     ;; 10 |     let mut xs: List[usize] = []
     global.get $stack
     global.get $stack_limit
@@ -97,19 +97,17 @@
     i32.const 1
     i32.store $heap offset=76
     ;; 13 |     for i in 0..n:
-    i32.const 0
-    local.set $alignment
     block
       loop
-        local.get $alignment
+        local.get $t1
         local.get $n
         i32.ge_u
         br_if 1
-        local.get $alignment
-        local.tee $value
+        local.get $t1
+        local.tee $alignment
         i32.const 1
         i32.add
-        local.set $alignment
+        local.set $t1
     ;; 14 |         grow(&mut xs, i)
         local.get $t0
         i32.load $heap offset=16
@@ -147,7 +145,7 @@
         i32.const 4
         i32.mul
         i32.add
-        local.get $value
+        local.get $alignment
         i32.store $heap
         local.get $t0
         local.get $size
@@ -191,7 +189,7 @@
         i32.const 4
         i32.mul
         i32.add
-        local.get $value
+        local.get $alignment
         i32.store $heap
         local.get $t0
         local.get $size
@@ -199,7 +197,7 @@
         i32.add
         i32.store $heap offset=56
     ;; 16 |         s += xs[i] + ys[i]
-        local.get $value
+        local.get $alignment
         local.get $t0
         i32.load $heap offset=16
         i32.ge_u
@@ -214,13 +212,13 @@
         end
         local.get $t0
         i32.load $heap offset=8
-        local.get $value
+        local.get $alignment
         i32.const 4
         i32.mul
         i32.add
         i32.load $heap
         local.set $size
-        local.get $value
+        local.get $alignment
         local.get $t0
         i32.load $heap offset=56
         i32.ge_u
@@ -235,11 +233,11 @@
         end
         local.get $t0
         i32.load $heap offset=48
-        local.set $t1
+        local.set $t2
         local.get $s
         local.get $size
-        local.get $t1
-        local.get $value
+        local.get $t2
+        local.get $alignment
         i32.const 4
         i32.mul
         i32.add

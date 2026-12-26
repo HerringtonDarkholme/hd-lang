@@ -10,6 +10,7 @@ std/rt.memory/free_room#0
 std/rt.alloc/grown#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [*std.meta.Inspectable]
 std/rt.alloc/release_known#0
+std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
 std/rt.alloc/release#0
 std/rt.alloc/block_of#0

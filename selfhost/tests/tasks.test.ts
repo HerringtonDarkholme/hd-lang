@@ -119,7 +119,7 @@ class World extends Model {
   /** Makes the root task's frame, as a test says. */
   rootFrame: () => number = () => assert.fail("the test has no root");
 
-  constructor(kind: string) {
+  constructor(kind: string, std: Given = {}) {
     const self: { world?: Dynamic } = {};
     const bind =
       (name: string) =>
@@ -160,7 +160,7 @@ class World extends Model {
       },
       "hd:rt": { abort: bind("abort"), block: bind("block") },
     };
-    super(moduleOf(modules, kind), kind, given);
+    super(moduleOf(modules, kind), kind, { ...given, ...std });
     self.world = this;
     this.wasm.Stack.value = this.ptr(65536 * 2);
     this.wasm.StackLimit.value = this.ptr(65536 + 32768);
@@ -889,6 +889,37 @@ each("a race's first ready task wins", WAKERS, (kind) => {
     none.trap(() => none.wasm.poll(0)),
     /explicit-panic: `race!` of an empty list/,
   );
+});
+
+each("an entry that waits collects only when a collection is due", ALL, (kind) => {
+  for (const waits of [20, 80]) {
+    let asked = 0;
+    let adopted = 0;
+    let waiting = true;
+    const world = new World(kind, {
+      due: () => ((asked += 1), waiting && asked % 10 === 0 ? 1 : 0),
+      adopt_deferred: () => ((adopted += 1), world.ptr(0)),
+    });
+    const collected = (): number =>
+      world.log.filter((item) => Array.isArray(item) && item[0] === "collect").length;
+    const step: Spec = { op: "text", text: "a", count: 0 };
+    world.rootFrame = () => world.make({ op: "seq", steps: Array(waits).fill(step) });
+    for (let k = 0; k < waits; k += 1) {
+      const [before, taken] = [asked, adopted];
+      assert.equal(world.wasm.collect_poll(0), -1);
+      assert(asked > before, "each wait asks");
+      // Ended workers' candidates count toward what is due.
+      assert.equal(adopted > taken, kind === "threads");
+      world.wake(world.waiting());
+    }
+    assert.equal(collected(), Math.floor(asked / 10), `collections in ${waits} waits`);
+    // The end collects, due or not.
+    waiting = false;
+    const before = collected();
+    assert.equal(world.wasm.collect_poll(0), 7);
+    assert.equal(collected(), before + 1);
+    world.done();
+  }
 });
 
 /** A root that is a join of `parts`, and what it answers as text. */

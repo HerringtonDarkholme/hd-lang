@@ -39,7 +39,7 @@
     call $"println[usize]"
     ;; 48 |     println(range_total(6))
     i32.const 6
-    call $range_total
+    call $user_total
     local.get $provider0
     local.get $provider0.vtable
     call $"println[usize]"
@@ -74,7 +74,7 @@
     call $"println[usize]"
     ;; 50 |     println(range_total(0))
     i32.const 0
-    call $range_total
+    call $user_total
     local.get $provider0
     local.get $provider0.vtable
     return_call $"println[usize]"
@@ -109,21 +109,19 @@
   )
   (func $user_total (param $limit i32) (result i32) (local $result i32) (local $t0 i32) (local $old i32)
     ;; 32 |     for item in Window { start: 1, limit: limit }:
-    local.get $limit
     i32.const 1
-    local.set $limit
     local.set $t0
     block
       loop
-        local.get $limit
         local.get $t0
+        local.get $limit
         i32.ge_u
         br_if 1
-        local.get $limit
+        local.get $t0
         local.tee $old
         i32.const 1
         i32.add
-        local.set $limit
+        local.set $t0
     ;; 33 |         if item == 3:
         local.get $old
         i32.const 3
@@ -139,38 +137,6 @@
       end
     end
     ;; 36 |     result
-    local.get $result
-  )
-  (func $range_total (param $limit i32) (result i32) (local $result i32) (local $t0 i32) (local $value i32)
-    ;; 40 |     for item in 1..limit:
-    i32.const 1
-    local.set $t0
-    block
-      loop
-        local.get $t0
-        local.get $limit
-        i32.ge_u
-        br_if 1
-        local.get $t0
-        local.tee $value
-        i32.const 1
-        i32.add
-        local.set $t0
-    ;; 41 |         if item == 3:
-        local.get $value
-        i32.const 3
-        i32.eq
-        br_if 0
-    ;; 43 |         result += item
-        local.get $result
-        local.get $value
-        i32.add
-        local.set $result
-    ;; 40 |     for item in 1..limit:
-        br 0
-      end
-    end
-    ;; 44 |     result
     local.get $result
   )
 )

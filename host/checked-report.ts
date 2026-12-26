@@ -1,3 +1,5 @@
+import { address } from "./core.ts";
+
 // Checked-only descriptor counts. Metadata stays in a custom section;
 // the guest stores only u64 counters, never names or formatting strings.
 export function cycleReport(module: unknown, instance: WebAssembly.Instance): string | null {
@@ -22,8 +24,8 @@ export function cycleReport(module: unknown, instance: WebAssembly.Instance): st
   ) {
     return null;
   }
-  const pointer = ex["hd.cycles.pointer"]() >>> 0;
-  const length = ex["hd.cycles.length"]() >>> 0;
+  const pointer = address(ex["hd.cycles.pointer"]());
+  const length = address(ex["hd.cycles.length"]());
   const heap = ex["hd.heap"].buffer;
   if (pointer > heap.byteLength || length > (heap.byteLength - pointer) / 8) {
     return null;
@@ -173,8 +175,8 @@ function countCounterView(
   ) {
     return null;
   }
-  const pointer = ex["hd.count.pairs.pointer"]() >>> 0;
-  const length = ex["hd.count.pairs.length"]() >>> 0;
+  const pointer = address(ex["hd.count.pairs.pointer"]());
+  const length = address(ex["hd.count.pairs.length"]());
   const heap = ex["hd.heap"].buffer;
   if (pointer > heap.byteLength || length > (heap.byteLength - pointer) / 8) {
     return null;

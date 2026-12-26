@@ -16,16 +16,19 @@ pub fn main!() -> ExitCode $ Args + Env + Sys + Console + FsRead + FsWrite + Pro
             eprintln("$error")
             return ExitCode(1)
     let requested = "target/release/hd"
+    # The cache of the checks: a new one when none is named.
+    let cache: Path? = .None
     for index in 0..values.len():
         if values[index] == "--hd":
             requested = values.get(index + 1).unwrap_or("")
-            break
+        else if values[index] == "--cache":
+            cache = values.get(index + 1).map(fn(path): Path(path))
     hd := match parse_command!(requested, root):
         .Ok(command) => command
         .Err(error) =>
             eprintln("$error")
             return ExitCode(1)
-    match run!(root, hd, values.contains(&"--verbose")):
+    match run!(root, hd, cache, values.contains(&"--verbose")):
         .Ok(count) =>
             ExitCode(if count == 0: 0 else: 1)
         .Err(error) =>

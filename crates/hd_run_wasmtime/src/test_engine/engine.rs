@@ -100,6 +100,12 @@ impl TestEngine {
             .total_memories(memories)
             // See `crates/hd_wasm/DESIGN.md` §23.2.
             .max_memories_per_module(3)
+            // As far as the reservation goes, so that a Wasm64 case's heap
+            // passes 4 GiB, which is wasmtime's default here.
+            .max_memory_size(
+                usize::try_from(crate::engine::MEMORY_RESERVATION)
+                    .map_err(|error| error.to_string())?,
+            )
             .total_tables(slots)
             // The function table has no limit of its own (#1568, DESIGN.md
             // §23.8); wasmtime's defaults (20,000 table elements, 1 MiB of
@@ -107,9 +113,7 @@ impl TestEngine {
             // program with 32,786 functions. Both now allow 2^17 functions.
             .table_elements(1 << 17)
             .max_core_instance_size(1 << 22);
-        // These are virtual reservations, not eagerly committed 4 GiB heaps.
-        base.memory_reservation(1 << 32)
-            .memory_reservation_for_growth(0)
+        base.memory_reservation_for_growth(0)
             .allocation_strategy(InstanceAllocationStrategy::Pooling(allocator));
         let code = crate::code_cache::configure(&mut base);
         let engine = Arc::new(wasmtime::Engine::new(&base).map_err(|error| error.to_string())?);

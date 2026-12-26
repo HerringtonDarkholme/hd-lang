@@ -118,7 +118,8 @@ interface CompileResult {
 answers). Requests are LEB128 length-prefixed UTF-8: the file count,
 then path and text pairs, then the entry, then a goal byte (0 run,
 1 check, 2 test, 4 repl start, 5 repl input, 6 repl outcome,
-7 repl rebuild input, 8 hover, 9 completion, 10 completion resolve),
+7 repl rebuild input, 8 hover, 9 completion, 10 completion resolve,
+11 parse),
 then the goal's own fields. A response is JSON text, written by hand
 (rule 2.2.4: no serde), plus the program bytes in a second buffer. The
 exports are `hd_input(len) -> ptr`, `hd_std() -> status`, `hd_compile() -> status`,
@@ -138,7 +139,10 @@ entry, then its 0-based line and UTF-16 character, and answers
 **Completion** (goal 9) takes the same fields and answers
 `{"completion":[{"label","kind","detail","key"}]}`, sorted by label.
 **Resolve** (goal 10) takes the two numbers of an item's key, and answers its
-documentation.
+documentation. **Parse**
+(goal 11) takes one file and answers the parser's diagnostics as a
+compile does, without std or a check: the website asks it of every
+fenced block, to know which are hd.
 
 **REPL goals** drive one REPL session per worker through
 `Session::repl_start`, `repl_input`, `repl_rebuild_input_as` and

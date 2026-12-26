@@ -7,7 +7,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $sum_row (param $t.buffer.ptr i32) (param $t.buffer.capacity i32) (param $t.len i32) (param $j i32) (param $n i32) (result f64) (local $t0 i32) (local $total f64)
+  (func $sum_row (param $t.buffer.ptr i32) (param $t.buffer.capacity i32) (param $t.len i32) (param $j i32) (param $n i32) (result f64) (local $t0 i32) (local $total f64) (local $t1 i32)
     ;; 12 |     let mut t = t
     global.get $stack
     global.get $stack_limit
@@ -51,19 +51,17 @@
     i32.const 1
     i32.store $heap offset=36
     ;; 14 |     for k in 0..n:
-    i32.const 0
-    local.set $t.buffer.ptr
     block
       loop
-        local.get $t.buffer.ptr
+        local.get $t1
         local.get $n
         i32.ge_u
         br_if 1
-        local.get $t.buffer.ptr
-        local.tee $t.buffer.capacity
+        local.get $t1
+        local.tee $t.buffer.ptr
         i32.const 1
         i32.add
-        local.set $t.buffer.ptr
+        local.set $t1
     ;; 15 |         total += t[j][k]
         local.get $j
         local.get $t0
@@ -84,9 +82,9 @@
         i32.const 12
         i32.mul
         i32.add
-        local.set $t.len
+        local.set $t.buffer.capacity
+        local.get $t.buffer.ptr
         local.get $t.buffer.capacity
-        local.get $t.len
         i32.load $heap offset=8
         i32.ge_u
         if
@@ -99,9 +97,9 @@
           unreachable
         end
         local.get $total
-        local.get $t.len
-        i32.load $heap
         local.get $t.buffer.capacity
+        i32.load $heap
+        local.get $t.buffer.ptr
         i32.const 8
         i32.mul
         i32.add

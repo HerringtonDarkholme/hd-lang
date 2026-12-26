@@ -9,11 +9,11 @@ use std::path::Path;
 
 use hd_testkit::Scratch;
 
-use hd_cache::MemoryStore;
+use hd_cache::CacheStore;
 use hd_driver::{Goal, Output, build};
 use hd_project::MemorySources;
 
-fn build_program(store: &MemoryStore, main: &str) -> Output {
+fn build_program(store: &dyn CacheStore, main: &str) -> Output {
     let mut src = MemorySources::default();
     src.insert("main.hd", main);
     let host = hd_testkit::serial_host(&src, store);
@@ -62,7 +62,7 @@ fn run(out: &Output, name: &str) -> String {
 #[test]
 fn references_call_through_their_adapters() {
     let main = include_str!("programs/function_references/kinds.hd");
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let out = build_program(&store, main);
     assert_eq!(run(&out, "kinds"), "20\ngeneric\n5\n0\n1\n5\n10\n");
     let again = build_program(&store, main);

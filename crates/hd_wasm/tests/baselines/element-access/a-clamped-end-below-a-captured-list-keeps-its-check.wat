@@ -2,30 +2,28 @@
 (module
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $captured (param $n i32) (result i32) (local $capacity i32) (local $alignment i32) (local $t0 i32) (local $found i32) (local $value i32)
+  (func $captured (param $n i32) (result i32) (local $capacity i32) (local $alignment i32) (local $t0 i32) (local $found i32) (local $t1 i32)
     ;; ...
     ;; 17 |     for x in 0..e:
-    i32.const 0
-    local.set $n
     local.get $capacity
     local.get $t0
     i32.le_u
     if
       block
         loop
-          local.get $n
+          local.get $t1
           local.get $capacity
           i32.ge_u
           br_if 1
-          local.get $n
-          local.tee $value
+          local.get $t1
+          local.tee $n
           i32.const 1
           i32.add
-          local.set $n
+          local.set $t1
     ;; 18 |         found += usize(counts[x])
           local.get $found
           local.get $alignment
-          local.get $value
+          local.get $n
           i32.add
           i32.load8_u $heap
           i32.add
@@ -37,17 +35,17 @@
     else
       block
         loop
-          local.get $n
+          local.get $t1
           local.get $capacity
           i32.ge_u
           br_if 1
-          local.get $n
-          local.tee $value
+          local.get $t1
+          local.tee $n
           i32.const 1
           i32.add
-          local.set $n
+          local.set $t1
     ;; 18 |         found += usize(counts[x])
-          local.get $value
+          local.get $n
           local.get $t0
           i32.ge_u
           if
@@ -61,7 +59,7 @@
           end
           local.get $found
           local.get $alignment
-          local.get $value
+          local.get $n
           i32.add
           i32.load8_u $heap
           i32.add

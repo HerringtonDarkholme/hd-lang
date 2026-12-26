@@ -594,9 +594,9 @@
             br 1
           end
           i32.const 532 ;; &"x"
+          local.set $provider0.vtable
           i32.const 1
           local.set $t4
-          local.set $provider0.vtable
         end
         local.get $provider0.vtable
         local.get $t4

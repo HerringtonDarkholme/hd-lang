@@ -232,6 +232,9 @@ pub struct Link:
     ## and type arguments, and by those its row among the callees and the
     ## parameters it takes lent.
     pub shims: List[ShimRequest]
+    ## When the shims that those reach are asked for too: the keys of the ones
+    ## that the link has.
+    pub shims_had: List[Hash128]?
     pub shim_items: List[u32]
     pub hooks: Map[u32, (u32, u32)]
     pub hook_at: Map[(u32, u32), (u32, u64)]
@@ -287,6 +290,7 @@ impl Link:
             insts: [],
             adapts: {},
             shims: [],
+            shims_had: .None,
             shim_items: [0, 0],
             hooks: {},
             hook_at: {},
@@ -634,6 +638,7 @@ pub fn read_link(asker: *mut dyn Asker, bytes: List[u8]) -> Link?:
     let mut shims: List[ShimRequest] = []
     for _ in 0..a.i.r.count():
         shims.push(read(&mut a.i)?)
+    shims_had := read(&mut a.i)?
     shim_items := [a.def()?, a.def()?]
     let mut hooks: Map[u32, (u32, u32)] = {}
     let mut hook_at: Map[(u32, u32), (u32, u64)] = {}
@@ -698,6 +703,7 @@ pub fn read_link(asker: *mut dyn Asker, bytes: List[u8]) -> Link?:
             insts,
             adapts,
             shims,
+            shims_had,
             shim_items,
             hooks,
             hook_at,

@@ -1,5 +1,4 @@
 # test: crc32 and adler32 give RFC 1952's and RFC 1950's values for short, empty and long inputs
-# fixture-target: wasm32
 # Spec std Hash, Checksums: std-hash.checksum.declarations, std-hash.crc32.value,
 # std-hash.adler32.value, std-hash.checksum.vectors.
 # Every expected value is Python's zlib.crc32 or zlib.adler32 of the same bytes,

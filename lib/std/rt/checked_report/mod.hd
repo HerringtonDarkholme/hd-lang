@@ -21,7 +21,7 @@ use std.rt.checked_report.pairs
 # std's runtime tests read the pair table (spec/lang/10-modules.md#r-module.use.facade.module).
 pub use std.rt.checked_report.{pairs}
 use std.rt.cycle.freeing_cycles
-use std.rt.memory.{copy, fill, load_u32, load_u64, load_usize, store_u64, word}
+use std.rt.memory.{copy, fill, load_u32, load_u64, load_usize, pages, store_u64, word}
 
 let counts: usize = 0
 let slots: usize = 0
@@ -63,11 +63,17 @@ pub fn count_mark_generated(site: usize) -> usize:
         count_site = site
     previous
 
+# The block that holds `value`, 0 for none. `value` is any number a program
+# stores, and on Wasm64 most name no page of the heap, so none has an entry
+# in the tables `block_of` reads.
+fn block_at(value: usize) -> usize:
+    if value / 65536 < pages(): block_of(value) else: 0
+
 pub fn count_observe(address: usize) -> usize:
     if observing:
         return address
     observing = true
-    pairs.observed(block_of(address))
+    pairs.observed(block_at(address))
     observing = false
     address
 
@@ -77,14 +83,14 @@ pub fn count_header(base: usize, offset: usize, width: usize) -> usize:
     if observing:
         return base
     observing = true
-    if offset <= 0xffffffff - base:
+    if offset <= ~base:
         address := base + offset
-        block := block_of(address)
+        block := block_at(address)
         if block != 0 && address - block < 4:
             pairs.observed(block)
-        if width != 0 && width - 1 <= 0xffffffff - address:
+        if width != 0 && width - 1 <= ~address:
             last := address + width - 1
-            tail := block_of(last)
+            tail := block_at(last)
             if tail != 0 && tail >= address && tail <= last:
                 pairs.observed(tail)
     observing = false
@@ -94,8 +100,8 @@ pub fn count_escape(destination: usize, address: usize) -> usize:
     if observing:
         return address
     observing = true
-    if block_of(destination) != 0:
-        pairs.observed(block_of(address))
+    if block_at(destination) != 0:
+        pairs.observed(block_at(address))
     observing = false
     address
 
@@ -108,7 +114,7 @@ pub fn count_escape_range(destination: usize, length: usize) -> void:
     let index: usize = 0
     while index <= length - word():
         at := destination + index
-        pairs.observed(block_of(load_usize(at)))
+        pairs.observed(block_at(load_usize(at)))
         index += 1
     observing = false
 

@@ -3,7 +3,7 @@
 //! holds through a bounded blanket impl, one whose blanket impl's bound
 //! fails, and answers that depend on the unit's closure (§3.2).
 
-use hd_cache::MemoryStore;
+use hd_cache::CacheStore;
 use hd_driver::{Executor, Goal, Host, build};
 use hd_project::MemorySources;
 use hd_sched::SerialOrder;
@@ -15,7 +15,7 @@ fn analyze(files: &[(&str, &str)], executor: Executor, file: &str) -> Vec<String
         src.insert(path, text);
     }
     crate::add_facades(&mut src);
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let host = Host {
         executor,
         ..hd_testkit::serial_host(&src, &store)
@@ -77,7 +77,7 @@ fn header_answers_follow_the_unit_closure_on_any_executor() {
 
 /// One analysis over a shared store: the file's lines and how many
 /// units' header findings it computed instead of reading their rows.
-fn analyze_in(store: &MemoryStore, files: &[(&str, &str)], file: &str) -> (Vec<String>, usize) {
+fn analyze_in(store: &dyn CacheStore, files: &[(&str, &str)], file: &str) -> (Vec<String>, usize) {
     let mut src = MemorySources::default();
     for (path, text) in files {
         src.insert(path, text);
@@ -97,7 +97,7 @@ fn analyze_in(store: &MemoryStore, files: &[(&str, &str)], file: &str) -> (Vec<S
 
 #[test]
 fn a_dependency_impl_head_edit_invalidates_the_cached_header_findings() {
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let files = [
         ("lib/defs.hd", LIB),
         ("prod/defs.hd", PROD),
@@ -127,7 +127,7 @@ fn a_dependency_impl_head_edit_invalidates_the_cached_header_findings() {
         ("without/main.hd", WITHOUT),
     ];
     let (after, _) = analyze_in(&store, &files, "with/main.hd");
-    let (fresh, _) = analyze_in(&MemoryStore::default(), &files, "with/main.hd");
+    let (fresh, _) = analyze_in(&hd_testkit::warm_std_store(), &files, "with/main.hd");
     assert_eq!(after, fresh, "warm and fresh agree");
     assert_eq!(after.len(), 1, "{after:#?}");
     assert!(after[0].contains("unsatisfied-trait-bound"), "{after:#?}");
@@ -135,7 +135,7 @@ fn a_dependency_impl_head_edit_invalidates_the_cached_header_findings() {
 
 #[test]
 fn a_comment_edit_keeps_the_cached_findings_and_moves_their_positions() {
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let files = [("lib/defs.hd", LIB), ("without/main.hd", WITHOUT)];
     let (cold, _) = analyze_in(&store, &files, "without/main.hd");
     assert_eq!(cold.len(), 1, "{cold:#?}");
@@ -148,7 +148,7 @@ fn a_comment_edit_keeps_the_cached_findings_and_moves_their_positions() {
         ("without/main.hd", commented.as_str()),
     ];
     let (after, computed) = analyze_in(&store, &files, "without/main.hd");
-    let (fresh, _) = analyze_in(&MemoryStore::default(), &files, "without/main.hd");
+    let (fresh, _) = analyze_in(&hd_testkit::warm_std_store(), &files, "without/main.hd");
     assert_eq!(after, fresh, "the position follows the edit");
     assert_ne!(after, cold, "the finding moved down a line");
     assert_eq!(computed, 0, "the interface key ignores comments");
@@ -161,7 +161,7 @@ fn a_comment_edit_keeps_the_cached_findings_and_moves_their_positions() {
 /// does not.
 #[test]
 fn a_parse_error_hides_only_its_own_items_cached_header_findings() {
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let files = [("lib/defs.hd", LIB), ("without/main.hd", WITHOUT)];
     let (cold, _) = analyze_in(&store, &files, "without/main.hd");
     assert_eq!(cold.len(), 1, "{cold:#?}");
@@ -177,7 +177,7 @@ fn a_parse_error_hides_only_its_own_items_cached_header_findings() {
     ] {
         let files = [("lib/defs.hd", LIB), ("without/main.hd", broken.as_str())];
         let (warm, _) = analyze_in(&store, &files, "without/main.hd");
-        let (fresh, _) = analyze_in(&MemoryStore::default(), &files, "without/main.hd");
+        let (fresh, _) = analyze_in(&hd_testkit::warm_std_store(), &files, "without/main.hd");
         assert_eq!(warm, fresh, "{broken:?}");
         assert_eq!(warm.len(), codes.len(), "{warm:#?}");
         for (d, code) in warm.iter().zip(codes) {

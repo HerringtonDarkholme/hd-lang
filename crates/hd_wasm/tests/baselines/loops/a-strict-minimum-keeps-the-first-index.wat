@@ -2,35 +2,31 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $first (param $xs i32) (param $seed i32) (param $n i32) (result i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $value i32) (local $x i32)
+  (func $first (param $xs i32) (param $seed i32) (param $n i32) (result i32) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $value i32) (local $x i32)
     ;; 8 |     for i in 0..n:
-    i32.const 0
     local.get $n
-    local.set $t0
-    local.set $t1
+    local.tee $t0
     local.get $xs
     i32.load $heap offset=8
-    local.set $t2
+    local.tee $t1
     local.get $xs
     i32.load $heap
     local.set $xs
-    local.get $t0
-    local.get $t2
     i32.le_u
     if
       block
         loop
           block
             block
-              local.get $t1
+              local.get $t2
               local.get $t0
               i32.ge_u
               br_if 3
-              local.get $t1
+              local.get $t2
               local.tee $value
               i32.const 1
               i32.add
-              local.set $t1
+              local.set $t2
     ;; 9 |         let x = xs[i]
               local.get $xs
               local.get $value
@@ -65,18 +61,18 @@
         loop
           block
             block
-              local.get $t1
+              local.get $t2
               local.get $t0
               i32.ge_u
               br_if 3
-              local.get $t1
+              local.get $t2
               local.tee $value
               i32.const 1
               i32.add
-              local.set $t1
+              local.set $t2
     ;; 9 |         let x = xs[i]
               local.get $value
-              local.get $t2
+              local.get $t1
               i32.ge_u
               if
                 i32.const 115 ;; &"index-out-of-bounds"
@@ -119,35 +115,31 @@
     ;; 13 |     winner
     local.get $n
   )
-  (func $last (param $xs i32) (param $seed i32) (param $n i32) (result i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $value i32) (local $x i32)
+  (func $last (param $xs i32) (param $seed i32) (param $n i32) (result i32) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $value i32) (local $x i32)
     ;; 18 |     for i in 0..n:
-    i32.const 0
     local.get $n
-    local.set $t0
-    local.set $t1
+    local.tee $t0
     local.get $xs
     i32.load $heap offset=8
-    local.set $t2
+    local.tee $t1
     local.get $xs
     i32.load $heap
     local.set $xs
-    local.get $t0
-    local.get $t2
     i32.le_u
     if
       block
         loop
           block
             block
-              local.get $t1
+              local.get $t2
               local.get $t0
               i32.ge_u
               br_if 3
-              local.get $t1
+              local.get $t2
               local.tee $value
               i32.const 1
               i32.add
-              local.set $t1
+              local.set $t2
     ;; 19 |         let x = xs[i]
               local.get $xs
               local.get $value
@@ -180,18 +172,18 @@
         loop
           block
             block
-              local.get $t1
+              local.get $t2
               local.get $t0
               i32.ge_u
               br_if 3
-              local.get $t1
+              local.get $t2
               local.tee $value
               i32.const 1
               i32.add
-              local.set $t1
+              local.set $t2
     ;; 19 |         let x = xs[i]
               local.get $value
-              local.get $t2
+              local.get $t1
               i32.ge_u
               if
                 i32.const 115 ;; &"index-out-of-bounds"

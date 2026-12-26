@@ -1814,12 +1814,12 @@
             local.tee $provider0
             if (result i32)
               i32.const 112 ;; &"USERPROFILE"
-              i32.const 11
               local.set $provider0.vtable
+              i32.const 11
             else
               i32.const 123 ;; &"HOME"
-              i32.const 4
               local.set $provider0.vtable
+              i32.const 4
             end
             local.set $t2
             block
@@ -1835,8 +1835,8 @@
                     br_if 1
                     br 2
                   end
-                  local.get $t2
                   local.get $provider0.vtable
+                  local.get $t2
                   local.get $provider0
                   local.get $provider1
                   local.get $provider1.vtable
@@ -1944,16 +1944,16 @@
                 i32.and
                 if (result i32)
                   i32.const 154 ;; &"Library/Application Support"
-                  i32.const 27
                   local.set $t11
+                  i32.const 27
                 else
                   i32.const 181 ;; &".config"
-                  i32.const 7
                   local.set $t11
+                  i32.const 7
                 end
                 local.set $t12
-                local.get $t2
                 local.get $provider0.vtable
+                local.get $t2
                 i32.const 0
                 local.get $provider1
                 local.get $provider1.vtable
@@ -1976,8 +1976,8 @@
                     br_if 0
                     local.get $provider0
                     local.get $t3
-                    local.get $t12
                     local.get $t11
+                    local.get $t12
                     call $join
                     local.set $t6
                     local.set $t7
@@ -2093,16 +2093,16 @@
               i32.and
               if (result i32)
                 i32.const 214 ;; &"Library/Caches"
-                i32.const 14
                 local.set $t6
+                i32.const 14
               else
                 i32.const 228 ;; &".cache"
-                i32.const 6
                 local.set $t6
+                i32.const 6
               end
               local.set $t7
-              local.get $t2
               local.get $provider0.vtable
+              local.get $t2
               i32.const 0
               local.get $provider1
               local.get $provider1.vtable
@@ -2125,8 +2125,8 @@
                   br_if 0
                   local.get $provider0
                   local.get $t3
-                  local.get $t7
                   local.get $t6
+                  local.get $t7
                   call $join
                   local.set $t12
                   local.set $t11
@@ -2142,11 +2142,11 @@
               else
                 call $skipped_test
               end
-              i32.const 5
               local.get $t11
               local.get $t12
               local.set $t6
               local.set $t7
+              i32.const 5
               local.set $t3
             end
             local.get $t1
@@ -2815,6 +2815,9 @@
         end
         i32.eqz
         if
+          i32.const 3
+          local.get $t0
+          local.get $t1
           local.get $provider0.vtable
           global.get $heap_floor
           i32.ge_u
@@ -2824,9 +2827,6 @@
           else
             call $skipped_test
           end
-          i32.const 3
-          local.get $t0
-          local.get $t1
           i32.const 975 ;; &"expected an absolute directory"
           i32.const 30
           return

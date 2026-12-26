@@ -143,11 +143,12 @@ pub fn drive_scenario(
 pub fn test_stdout(
     case: &Case,
     wasm: &[u8],
+    profile: Option<&str>,
     runs: &[(&hd_driver::TestCase, (u32, u32))],
     node: Option<&str>,
 ) -> Result<String, Verdict> {
     let started = Instant::now();
-    let result = native_test_results(wasm, runs);
+    let result = native_test_results(wasm, profile, runs);
     {
         let mut stats = RUNTIME_STATS.lock().expect("runtime stats lock");
         let stats = stats.entry(tier(case)).or_default();
@@ -196,6 +197,7 @@ pub fn worker_stack() -> usize {
 
 fn native_test_results(
     wasm: &[u8],
+    profile: Option<&str>,
     runs: &[(&hd_driver::TestCase, (u32, u32))],
 ) -> Result<Vec<hd_run_wasmtime::testing::CaseRun>, String> {
     use hd_run_wasmtime::{
@@ -220,8 +222,13 @@ fn native_test_results(
         .as_ref()
         .map_err(Clone::clone)?;
     let module = engine.compile(wasm)?;
+    let profile = profile.map(RuntimeProfile::from_name).transpose()?;
     let host_kind = |test: &hd_driver::TestCase| {
-        if test.file.starts_with("tests/$doc") {
+        // A fixture's profile binds its integration tests' rows as it binds
+        // a doc test's, the one kind the engine takes a profile for.
+        if let Some(profile) = profile {
+            TestHostKind::Doc(profile)
+        } else if test.file.starts_with("tests/$doc") {
             TestHostKind::Doc(RuntimeProfile::Default)
         } else if test.file.starts_with("tests/") {
             TestHostKind::Integration

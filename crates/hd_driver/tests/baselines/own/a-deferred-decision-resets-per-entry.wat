@@ -2,7 +2,7 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $repeat_after_callback (param $xs i32) (param $rounds i32) (param $tick i32) (result i32) (local $total i32) (local $t0 i32) (local $value'1 i32) (local $self.end i32) (local $t1 i32) (local $t2 i32) (local $value'2 i32)
+  (func $repeat_after_callback (param $xs i32) (param $rounds i32) (param $tick i32) (result i32) (local $total i32) (local $t0 i32) (local $value'1 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32) (local $value'2 i32)
     ;; 8 |     for round in 0..rounds:
     block
       loop
@@ -27,30 +27,30 @@
     ;; 10 |         for i in 0..xs.len():
         local.get $xs
         i32.load $heap offset=8
-        local.set $self.end
-        i32.const 0
         local.set $t1
+        i32.const 0
+        local.set $t2
         local.get $xs
         i32.load $heap
-        local.set $t2
+        local.set $t3
         block
           loop
+            local.get $t2
             local.get $t1
-            local.get $self.end
             i32.ge_u
             br_if 1
-            local.get $t1
+            local.get $t2
             local.tee $value'2
             i32.const 1
             i32.add
-            local.set $t1
+            local.set $t2
     ;; 11 |             if i == 128:
             local.get $value'2
             i32.const 128
             i32.eq
             br_if 1
     ;; 13 |             xs[i] = i32(round)
-            local.get $t2
+            local.get $t3
             local.get $value'2
             i32.const 4
             i32.mul

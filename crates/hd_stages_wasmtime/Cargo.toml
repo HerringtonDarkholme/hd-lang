@@ -1,0 +1,22 @@
+[package]
+name = "hd_stages_wasmtime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+include.workspace = true
+description = "The runner of the compiler stages on Wasmtime (hd compiler internals, no stable API; install `hd-lang`)"
+
+# A crate of its own, not a feature of `hd_stages`: every test build then has
+# one copy of that crate (crates/README.md, "One Feature Set").
+[dependencies]
+hd_base = { workspace = true }
+hd_host_abi = { workspace = true }
+hd_run = { workspace = true }
+hd_run_wasmtime = { workspace = true }
+hd_stages = { workspace = true }
+hd_syntax = { workspace = true }
+
+[lints]
+workspace = true

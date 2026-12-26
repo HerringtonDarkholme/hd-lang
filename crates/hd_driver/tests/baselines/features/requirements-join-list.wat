@@ -1167,11 +1167,9 @@
               local.set $count
             end
             local.get $count
-            local.get $self.buffer.ptr
+            local.set $t4
             i32.const 0
             local.set $keys.buffer.ptr
-            local.set $self.buffer.ptr
-            local.set $t4
             block
               loop
                 local.get $keys.len

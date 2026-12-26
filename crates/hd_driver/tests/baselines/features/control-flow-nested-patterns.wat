@@ -44,11 +44,24 @@
     ;; 15 |     match s:
     block
       block
+        block
     ;; 16 |         .Dot(User { name, age: 0 }) => name.len()
-        local.get $s.0
-        br_if 1
-        local.get $s.3
-        br_if 0
+          local.get $s.0
+          i32.eqz
+          if
+            local.get $s.3
+            i32.eqz
+            if
+              br 2
+            else
+              br 3
+            end
+          else
+            br 3
+          end
+    ;; 15 |     match s:
+        end
+    ;; 16 |         .Dot(User { name, age: 0 }) => name.len()
         local.get $s.2
     ;; 15 |     match s:
         return

@@ -183,23 +183,16 @@ pub fn add_facades(src: &mut hd_project::MemorySources) {
 }
 
 /// One content-addressed store shared by every test that only checks what
-/// a build produces: std compiles once for the process.
+/// a build produces, over the checked std that all tests read.
 /// Keep neither emitted units (#2423) nor loan facts (#3342).
 /// Otherwise a concurrent build with the same exports can replace the
 /// loan facts between measurements and change the work a test counts.
-/// Cache reuse tests use their own stores.
-pub struct Shared(&'static hd_cache::MemoryStore);
+/// A cache reuse test uses a store of its own, `hd_testkit::warm_std_store`.
+pub struct Shared(&'static hd_cache::OverlayStore<'static>);
 
 pub fn warm_store() -> Shared {
-    static STORE: std::sync::OnceLock<hd_cache::MemoryStore> = std::sync::OnceLock::new();
-    Shared(STORE.get_or_init(hd_cache::MemoryStore::default))
-}
-
-impl std::ops::Deref for Shared {
-    type Target = hd_cache::MemoryStore;
-    fn deref(&self) -> &hd_cache::MemoryStore {
-        self.0
-    }
+    static STORE: std::sync::OnceLock<hd_cache::OverlayStore<'static>> = std::sync::OnceLock::new();
+    Shared(STORE.get_or_init(hd_testkit::warm_std_store))
 }
 
 impl Shared {

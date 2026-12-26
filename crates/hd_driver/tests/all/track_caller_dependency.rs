@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use hd_cache::MemoryStore;
+use hd_cache::CacheStore;
 use hd_driver::{BuildProfile, Dependency, Goal, Output, Packages, build_packages};
 use hd_project::MemorySources;
 use hd_testkit::Scratch;
@@ -21,7 +21,7 @@ fn sources(path: &str, text: &str) -> MemorySources {
     s
 }
 
-fn build(store: &MemoryStore, fetched: bool) -> Output {
+fn build(store: &dyn CacheStore, fetched: bool) -> Output {
     let (root, place) = (sources("src/main.hd", MAIN), sources("src/lib.hd", PLACE));
     let host = hd_testkit::serial_host(&root, store);
     let packages = Packages {
@@ -70,7 +70,7 @@ fn stdout(name: &str, out: &Output) -> String {
 
 #[test]
 fn a_fetched_call_site_is_not_in_the_root_package() {
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let local = stdout("local", &build(&store, false));
     assert_eq!(local, "root\nroot\nroot\nroot\n");
     // The second build reuses the first one's `check` entries.

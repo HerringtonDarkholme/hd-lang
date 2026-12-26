@@ -147,8 +147,8 @@ fn installs(
 }
 
 /// The stages this process runs. A test build, whose tests call the driver
-/// with nothing selected, takes the embedded stages on Node processes:
-/// `node` on PATH, started by the first job.
+/// with nothing selected, takes the embedded stages, which the first job of
+/// each starts ([`embedded`]).
 fn installed() -> Option<&'static Installed> {
     if let Some(installed) = INSTALLED.get() {
         return Some(installed);
@@ -156,12 +156,36 @@ fn installed() -> Option<&'static Installed> {
     #[cfg(feature = "testing")]
     FIRST.get_or_init(|| {
         hd_stages::testing::install_parser();
-        let embedded = hd_stages::testing::embedded();
+        let embedded = embedded();
         let runner = Arc::clone(&embedded.runner);
         let stages = [(Ported::Opt, embedded.opt), (Ported::Code, embedded.code)];
         installs(runner, embedded.front, &stages)
     });
     FIRST.get()
+}
+
+/// The stages of a process of tests: on Node, or, as in `hd`, on Wasmtime
+/// when this crate has the `wasmtime` feature. Their images are then in
+/// `target/stages/native`, which every test process of the checkout shares
+/// (`hd_run_wasmtime::kept_stage`).
+///
+/// # Panics
+/// A stage's file cannot be written.
+#[cfg(feature = "testing")]
+#[must_use]
+pub fn embedded() -> &'static hd_stages::testing::Embedded {
+    #[cfg(feature = "wasmtime")]
+    {
+        use hd_stages::testing::Embedded;
+        static STAGES: OnceLock<Embedded> = OnceLock::new();
+        STAGES.get_or_init(|| {
+            let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/stages/native");
+            let stages = hd_stages_wasmtime::Stages::kept_in(dir.as_ref());
+            Embedded::on(Arc::new(stages))
+        })
+    }
+    #[cfg(not(feature = "wasmtime"))]
+    hd_stages::testing::embedded()
 }
 
 /// The ported stages' part of the compiler's identity, when any runs.

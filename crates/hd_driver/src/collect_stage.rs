@@ -26,7 +26,7 @@ use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyList};
 
 use super::opt_answers::{opt, unhex};
-use super::opt_stage::{COLLECT, Made, Message};
+use super::opt_stage::{COLLECT, Made, Message, Notes};
 use super::own::scans::Scans;
 use super::own::{Marking, Node, Settling};
 use super::{Env, lock};
@@ -176,7 +176,7 @@ impl Env<'_> {
             write,
             &mut |request, notes, told| {
                 if !request.starts_with("c_") {
-                    return self.noted_answer(request, notes, told);
+                    return self.noted_answer(request, Notes::Kept, notes, told);
                 }
                 crate::work::stage_ask();
                 let mut w = Writer::default();
@@ -186,7 +186,7 @@ impl Env<'_> {
                 w.bytes.extend(answer.unwrap_or_default());
                 w.bytes
             },
-            |r, told| self.read_program(r, told, &given.borrow(), roots.open_world),
+            |r, told, _| self.read_program(r, told, &given.borrow(), roots.open_world),
         );
         match made {
             Ok(Made::Done(program)) => program,

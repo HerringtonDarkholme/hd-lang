@@ -8,7 +8,7 @@
 //! differs. So the test fails when a read is left out of the record, as
 //! `gate_flip` fails when a gate is left out of the key.
 
-use hd_cache::MemoryStore;
+use hd_cache::CacheStore;
 use hd_driver::testing::{ReadKind, forget_reads};
 use hd_driver::{BuildProfile, EngineTarget, Goal, OptLevel, Output, Packages, build_packages};
 use hd_project::MemorySources;
@@ -154,7 +154,7 @@ fn edit(kind: ReadKind) -> Option<Edit> {
     })
 }
 
-fn build(store: &MemoryStore, files: &[(&str, &str)], release: bool) -> Output {
+fn build(store: &dyn CacheStore, files: &[(&str, &str)], release: bool) -> Output {
     let mut src = MemorySources::default();
     for (path, text) in files {
         src.insert(path, text);
@@ -176,7 +176,7 @@ fn build(store: &MemoryStore, files: &[(&str, &str)], release: bool) -> Output {
 
 /// The warm build after `e`, on a store its `before` filled.
 fn warm(e: &Edit) -> Output {
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let cold = build(&store, &e.before, e.release);
     assert!(cold.wasm.is_some(), "{}", cold.render());
     build(&store, &e.after, e.release)
@@ -208,7 +208,7 @@ fn each_read_kind_left_out_of_the_record_reuses_a_stale_reader() {
             "{kind:?}: the edit does not make {} again",
             e.reader
         );
-        let cold = build(&MemoryStore::default(), &e.after, e.release);
+        let cold = build(&hd_testkit::warm_std_store(), &e.after, e.release);
         assert!(out.wasm == cold.wasm, "{kind:?}: not a cold build's module");
         forget_reads(&[kind]);
         let stale = warm(&e);

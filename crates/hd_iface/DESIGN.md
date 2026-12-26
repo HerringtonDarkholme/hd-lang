@@ -305,8 +305,8 @@ the walk. A check key takes a derivation
 template's hash only when the module's text names `derive` or
 `Structure` and a name of the template's trait; it takes every tuple
 template's. The hidden-helper result rule is
-checked in the template module's body task (`Results::template_names`,
-`crates/hd_check/src/results.rs`), not in stage A. The row rule is
+checked in the template module's body task (`template_results`,
+`selfhost/src/check/results.hd`), not in stage A. The row rule is
 not: a hidden helper's omitted row is inferred from its body, so the
 hash keeps such bodies. A header edit anywhere in a
 template's module, or a body edit of a private helper that omits its

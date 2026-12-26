@@ -18,6 +18,7 @@ pub fn run_program(
 pub fn test_stdout(
     _case: &Case,
     _wasm: &[u8],
+    _profile: Option<&str>,
     _runs: &[(&hd_driver::TestCase, (u32, u32))],
     _node: Option<&str>,
 ) -> Result<String, Verdict> {

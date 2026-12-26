@@ -159,9 +159,7 @@
       local.get $b.1
       local.set $a.1
     end
-    ;; 13 |     s.len()
     drop
-    ;; 12 |     s := if c: a else: b
     local.get $a.1
   )
 )

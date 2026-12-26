@@ -1,5 +1,4 @@
 # test: zip.Archive reads Python zipfile output, stored, DEFLATE and Zip64 entries, by name and in pieces, refuses overlapping entries, a wrong entry count, a wrong checksum, a lying size, encryption and other methods, and extract! stays under its destination
-# fixture-target: wasm32
 # Spec std Archive, Zip: std-archive.zip.new, std-archive.zip.count, std-archive.zip.overlap,
 # std-archive.zip.by-name, std-archive.zip.reader, std-archive.zip.read, std-archive.zip.check,
 # std-archive.zip.refused, std-archive.zip.extract, std-archive.zip.extract.names, std-archive.zip.mode.
