@@ -69,6 +69,7 @@ use std.rt.{
     address_of,
     room_of_run,
     copy_bytes,
+    fill,
     is_copy,
     load_u32,
     load_u8,
@@ -882,17 +883,43 @@ impl[T < Eq] List[T]:
         self.len = kept
 
 # The value at `buffer`'s place `start` copied over the `count - 1` places
-# after it, by doubling runs of bytes, as Rust's `slice::repeat` does: for
-# a `T` with nothing to count. cost: O(log count) bulk copies of
+# after it, for a `T` with nothing to count: by one fill when its bytes are
+# all the same, as those of zero, `false` and a field of ones are, else by
+# doubling runs, as Rust's `slice::repeat` does. The writes stay in a body
+# that holds the buffer, so that its callers see they reach no other memory.
+# cost: O(size_of[T]) loads, then one fill or O(log count) bulk copies, of
 # O(count * size_of[T]) bytes in all.
 fn repeat_from[T](buffer: &mut Buffer[T], start: usize, count: usize) -> void:
     size := size_of::[T]()
     first := buffer.at(start).address
+    if one_byte(first, size):
+        if count > 1:
+            fill(first + size, load_u8(first), (count - 1) * size)
+        return
     let done: usize = 1
     while done < count:
         step := if count - done < done: count - done else: done
         copy_bytes(first + done * size, first, step * size)
         done += step
+
+# Whether the `size` bytes from `first` are all the same.
+fn one_byte(first: usize, size: usize) -> bool:
+    if size == 0:
+        return false
+    byte := load_u8(first)
+    let at: usize = 0
+    if size % 4 == 0:
+        word := u32(byte) * 0x01010101
+        while at < size:
+            if load_u32(first + at) != word:
+                return false
+            at += 4
+    else:
+        while at < size:
+            if load_u8(first + at) != byte:
+                return false
+            at += 1
+    true
 
 impl[T < Clone] List[T]:
     ## Returns a list of `count` copies of `value`.
@@ -2263,6 +2290,25 @@ tests:
                 assert_equal(items.len(), len)
                 for i in 0..len:
                     assert_equal(items[i], if i < start: 7 else: 9)
+
+    it("filled repeats values of every width, whether their bytes are alike or not"):
+        for count in 0..40usize:
+            zeros := List::filled(count, 0u64)
+            ones := List::filled(count, ~0u32)
+            # Its last byte alone differs, then its first.
+            last := List::filled(count, u64(0x0100000000000000))
+            first := List::filled(count, u32(0x01010102))
+            odd := List::filled(count, (1u8, 1u8, 2u8))
+            alike := List::filled(count, (3u8, 3u8, 3u8))
+            flags := List::filled(count, true)
+            for len in [zeros.len(), ones.len(), last.len(), first.len()]:
+                assert_equal(len, count)
+            for len in [odd.len(), alike.len(), flags.len()]:
+                assert_equal(len, count)
+            for i in 0..count:
+                assert_equal((zeros[i], ones[i], flags[i]), (0u64, ~0u32, true))
+                assert_equal((last[i], first[i]), (u64(0x0100000000000000), u32(0x01010102)))
+                assert_equal((odd[i], alike[i]), ((1u8, 1u8, 2u8), (3u8, 3u8, 3u8)))
 
     it("a shortened plain list grows again without its old elements"):
         let mut items = [1, 2, 3, 4]
