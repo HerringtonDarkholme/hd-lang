@@ -1,0 +1,9 @@
+# test: a boxed list holds a local reference that a push gives it, so what that refers to is not written while the list is in use
+# Spec 13 Dependent Results: ref.excl.shared; Conversions: ref.convert.lend.
+fn written() -> usize:
+    a := "x${1}"
+    let mut c = "y${2}"
+    many := box([&a])
+    many.push(&c)
+    c = "z" # diagnostic: conflicting-access
+    many[1].len()

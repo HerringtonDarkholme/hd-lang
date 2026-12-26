@@ -1,0 +1,9 @@
+# test: a boxed list holds a local reference that a push gives it, so the list is not used after the block of what that refers to
+# Spec 13 Local References: ref.dep.scope; Conversions: ref.convert.lend.
+fn escapes() -> usize:
+    a := "x${1}"
+    many := box([&a]) # diagnostic: local-reference-outlives-local
+    if a.len() == 2:
+        c := "y${2}"
+        many.push(&c)
+    many[1].len()
