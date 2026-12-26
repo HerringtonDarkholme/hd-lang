@@ -124,7 +124,7 @@ The version-cut command, binary workflow, draft validation and recovery
 procedure are in [RELEASING.md](../RELEASING.md).
 
 Release archives contain `hd`, `.node-version`, the original plain
-`lib/std` tree with `hd-std.manifest`, and `lib/stages`, the machine code of
+`lib/std` tree with `hd-std.manifest`, and `stages/` in its `lib/`, the machine code of
 the compiler's own stages (`crates/hd_command/DESIGN.md`). The binary contains
 no std sources.
 The manifest supplies source hashes and lexical facts generated at build
