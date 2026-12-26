@@ -85,7 +85,7 @@ from types and use sites. The ownership passes keep those marks
   groups, exclusive copies of bodies with reference parameters and
   argument promotion ([crates/hd_opt/DESIGN.md §9](../../crates/hd_opt/DESIGN.md#9-release-summaries)).
   Pointer-loan decisions are a whole-program link pass in every build
-  (`hd_tir/src/own/pointer.rs`). The owner allows whole-program and
+  (`selfhost/src/own/pointer`). The owner allows whole-program and
   cross-function analysis.
 - **Boundary ownership is planned once per instance.** The driver's type-indexed
   `ParameterMode` query supplies the declaration and function-value
@@ -506,11 +506,12 @@ and the instances of either.
 
 Dev and release run the passes from one driver, `Run::owned_bottom_up`:
 the first time collection asks for a body, the walk owns it and what it
-calls, callees' strongly connected components first, one level of
-components at a time on the build's threads. Release records each
-body's summary for its callers. Dev records none, so its components
-make one level (argument promotion, which reads a callee's owned body,
-keeps the levels), and it takes each node
+calls. Release records each body's summary for its callers, so it inlines
+every body the walk reaches first, and one stage job (`pkg.program.walk`)
+gives what each writes and the order to own them in: callees' strongly
+connected components first, one level of components at a time on the
+build's threads. Dev records none, so its bodies are owned in any order,
+and it takes each node
 the walk meets from the store when it is current, without inlining it,
 owning it or walking its callees.
 

@@ -3,6 +3,7 @@ pub use self.{
     build,
     calls,
     cleaning,
+    component,
     cost,
     effects,
     env,
@@ -12,6 +13,7 @@ pub use self.{
     freshness,
     intrinsics,
     job,
+    loans,
     made,
     memory,
     owning,
@@ -23,4 +25,5 @@ pub use self.{
     summaries,
     test_items,
     types,
+    walk,
 }

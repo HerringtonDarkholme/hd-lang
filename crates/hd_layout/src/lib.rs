@@ -284,14 +284,6 @@ fn fat(pool: &InternPool, env: &dyn ProgramEnv, target: Ty) -> bool {
     )
 }
 
-/// Whether reference type `t` is `&mut` or `*mut`.
-pub fn ref_mutable(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> bool {
-    matches!(
-        pool.get(strip_newtype(pool, env, t)),
-        TyData::Ref { mutable: true, .. }
-    )
-}
-
 /// The type of struct, tuple or newtype field `f` of `t`.
 pub fn field_ty(pool: &InternPool, env: &dyn ProgramEnv, t: Ty, f: u32) -> Option<Ty> {
     match pool.get(t) {

@@ -23,8 +23,8 @@ use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{InternPool, Ty, TyList};
 
 use crate::ir::{
-    Body, BodyKind, CaptureMode, ChoiceKind, Inlined, LoanField, LoanSlot, Op, Phase, Storage, Tag,
-    place,
+    Body, BodyKind, CaptureMode, ChoiceKind, Inlined, LoanField, LoanSlot, Op, Phase, Pointers,
+    Storage, Tag, place,
 };
 
 const KINDS: [BodyKind; 7] = [
@@ -1071,6 +1071,17 @@ fields! {
             borrowed: Col::read(r, d)?,
         })
     };
+    PointerRows: Pointers = |x, e, w| {
+        Col::write(&x.words, e, w)?;
+        Col::write(&x.types, e, w)?;
+        Col::write(&x.defs, e, w)?;
+    }, |r, t| {
+        Some(Pointers {
+            words: Col::read(r, t)?,
+            types: Col::read(r, t)?,
+            defs: Col::read(r, t)?,
+        })
+    };
 }
 
 fn read_loan_slot(r: &mut Reader<'_>) -> Option<LoanSlot> {
@@ -1220,6 +1231,8 @@ columns! {
         exit_tree: Trailing<Col<[u32; 3]>>,
         exits: Trailing<Col<(u32, u32)>>,
         exit_empty: Trailing<Col<(u32, LocalId)>>,
+        pointers: Trailing<PointerRows>,
+        taken: Trailing<Col<u32>>,
     }
 }
 
@@ -1466,6 +1479,12 @@ pub fn map_ids(
     }
     for c in &mut b.consts {
         c.0 = ty(c.0);
+    }
+    for t in &mut b.pointers.types {
+        *t = ty(*t);
+    }
+    for d in &mut b.pointers.defs {
+        *d = def(*d);
     }
     Ok(())
 }
@@ -1876,6 +1895,10 @@ mod tests {
         body.exit_tree = vec![[0, 2, crate::ir::NONE]];
         body.exits = vec![(1, 0)];
         body.exit_empty = vec![(1, LocalId::from_raw(0))];
+        body.pointers.words = vec![1, 0, 0];
+        body.pointers.types = vec![Ty::I32];
+        body.pointers.defs = vec![g];
+        body.taken = vec![2, 0];
         body.anchors = vec![0, crate::ir::NONE, 2];
         body.inlined.frames = vec![[3, 2, g.raw(), 1]];
         body.inlined.origins = vec![[4, 1]];
@@ -1905,6 +1928,7 @@ mod tests {
         let mut want = body.clone();
         want.item = back.item;
         want.inlined.frames = back.inlined.frames.clone();
+        want.pointers.defs = vec![paths2.item("app", "main", "g")];
         want.local_name = back.local_name.clone();
         assert_eq!(back, want);
         let again = write_body(&back, &pool2, &paths2, &syms2).expect("wire");

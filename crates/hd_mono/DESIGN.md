@@ -422,7 +422,7 @@ pipeline runs the passes (§12.6).
    pipeline. `dev-speed` (dev at most 4x optimized, geomean, no case over
    10x) guards how slow dev code may get.
 
-**Budgets.** `hd_opt::inline` prices each site's copy by the Wasm it
+**Budgets.** `pkg.inline.policy` prices each site's copy by the Wasm it
 lowers to (`selfhost/src/program/cost.hd`) against LLVM's thresholds scaled to Wasm
 (`INLINE_THRESHOLD`, `HINT_THRESHOLD`, `LOCALLY_HOT_THRESHOLD`,
 `COLD_SITE_THRESHOLD`, `OPT_SIZE_THRESHOLD`), with at most four copy
@@ -644,7 +644,7 @@ growing type) has no finite instance set.
   trait itself that keeps one (below), in declaration order, then the
   address of each direct supertrait's own vtable at the same type, in
   declared order
-  (`hd_wasm/src/emit/dyn_value.rs`; crates/hd_wasm/DESIGN.md §23.8).
+  (`selfhost/src/tables/slots.hd`; crates/hd_wasm/DESIGN.md §23.8).
   Supertrait slots are never copied, so a diamond such as
   `Error < Display & Inspectable` shares one `Display` vtable. A
   coercion to a trait value never allocates a vtable.

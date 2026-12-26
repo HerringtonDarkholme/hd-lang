@@ -71,7 +71,7 @@ fn edit(kind: ReadKind) -> Option<Edit> {
             "own/main/around",
         ),
         // `touch` starts keeping its string.
-        ReadKind::Lends => owned(
+        ReadKind::Lent => owned(
             [
                 include_str!("programs/owned_release_edit/m1_reads.hd"),
                 include_str!("programs/owned_release_edit/m1_keeps.hd"),
@@ -150,7 +150,7 @@ fn edit(kind: ReadKind) -> Option<Edit> {
         // The exclusive copy's mask moves with the lent bit, the `lent`
         // entry is read with it, and a `read` entry is a recursive
         // component's own.
-        ReadKind::Exclusive | ReadKind::Lent | ReadKind::Read => return None,
+        ReadKind::Exclusive => return None,
     })
 }
 
@@ -210,12 +210,7 @@ fn each_read_kind_left_out_of_the_record_reuses_a_stale_reader() {
         );
         let cold = build(&MemoryStore::default(), &e.after, e.release);
         assert!(out.wasm == cold.wasm, "{kind:?}: not a cold build's module");
-        // A settled callee's answers go in one message, which reads what it
-        // lends as its mask too: either record finds the edit.
-        forget_reads(match kind {
-            ReadKind::Lends => &[ReadKind::Lends, ReadKind::Lent],
-            _ => std::slice::from_ref(&kind),
-        });
+        forget_reads(&[kind]);
         let stale = warm(&e);
         forget_reads(&[]);
         assert!(

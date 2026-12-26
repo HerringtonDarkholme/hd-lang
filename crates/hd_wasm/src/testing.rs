@@ -29,11 +29,6 @@ pub fn runtime() -> crate::Runtime {
     )
 }
 
-pub mod boundary {
-    pub use crate::boundary::{
-        CallRes, LCodec, LEnum, LHandle, LNamed, LTy, package_module, record_package_interface,
-    };
-}
 pub mod cycle_graph {
     pub use crate::cycle_graph::{Graph, Growth, Ranks, Shape};
 }
@@ -76,9 +71,6 @@ pub mod emit {
         )
     }
 }
-pub mod module {
-    pub use crate::module::{Module, Val};
-}
 
 /// [`crate::locate_layout_error`].
 pub fn locate_layout_error(
@@ -87,11 +79,6 @@ pub fn locate_layout_error(
 ) -> hd_base::NotImplemented {
     crate::locate_layout_error(error, span)
 }
-
-/// Round-trip every emitted-unit record and reject truncated forms.
-pub use crate::module::wire::tests::round_trip_records as unit_wire_records;
-
-pub use crate::units::place_root;
 
 /// Locate a positionless instance layout failure with its request and note sites.
 pub fn locate_instance_layout_error(

@@ -158,6 +158,8 @@ let READS: u32 = 8388608
 pub let HAS_BODY: u32 = 16777216
 let NEWTYPE_IMPL: u32 = 33554432
 pub let IN_SLOT: u32 = 67108864
+let RECEIVER: u32 = 134217728
+let RUNTIME: u32 = 268435456
 
 let HINTS: List[Hint] = [.Default, .Auto, .Always, .Never]
 
@@ -312,6 +314,15 @@ impl ItemFacts:
     pub fn in_slot(&self) -> bool:
         self.flags & IN_SLOT != 0
 
+    ## Whether its first parameter is a method's `self`.
+    pub fn method(&self) -> bool:
+        self.flags & RECEIVER != 0
+
+    ## Whether it is a top-level binding of the runtime's own modules, whose
+    ## value each thread has for itself.
+    pub fn runtime(&self) -> bool:
+        self.flags & RUNTIME != 0
+
     ## Whether a parameter in scope is a row.
     pub fn row_params(&self) -> bool:
         self.flags & ROW_PARAMS != 0
@@ -331,9 +342,9 @@ pub fn unknown_item() -> ItemFacts:
 ## generics' owner and of that impl or trait; how many arguments an instance
 ## has, and for `ROW_PARAMS` a byte for each; for `READS`, its mask; the
 ## result's row; the rows of the parameter types; the row of its signature's
-## row; a count and bytes for `bounded`; a count and words for `lifetimes`;
-## the supertraits; and its data: a byte and what [`Data`] holds, each a row
-## or a count and rows.
+## row; a count and bytes for `bounded`; a count and words for `lifetimes`; the
+## supertraits; and its data: a byte and what [`Data`] holds, each a row or a
+## count and rows.
 pub fn read_items(
     r: &mut Reader,
     pool: &mut Pool,

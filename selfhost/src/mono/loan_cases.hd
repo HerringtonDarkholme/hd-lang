@@ -2,17 +2,17 @@
 use std.ops.FnMut
 use pkg.emit.layout.{Cx, ENUM, NEWTYPE, new_cx, new_env}
 use pkg.hash.xxh3.Hash128
-use pkg.mono.env.BodyRef
 use pkg.mono.instances.FRESH
 use pkg.mono.program.{CallTarget, Collected, Target, TargetKind}
-use pkg.mono.table_env.{Tables, table_env}
+use pkg.mono.loans.{Linked, Linking, Shapes, facts_of, link_loans}
+use pkg.mono.whole.Bodies
+use pkg.own.pointer.context.Reference
+use pkg.own.pointer.packed.packed
 use pkg.own.draft.{Draft, draft}
 use pkg.own.pointer.cases.{begin, close}
-use pkg.own.pointer.decide.Decisions
-use pkg.emit.loan_facts.{Declared, Rows, decide_program}
-use pkg.tir.body.{Body, Place, READ_COPY, word}
+use pkg.tir.body.{Body, Callee, Place, READ_COPY, word}
 use pkg.tir.tag.REF
-use pkg.types.intern.{NONE, Paths}
+use pkg.types.intern.NONE
 use pkg.types.pool.{I32, Pool, VOID, new_pool}
 
 ## `struct Cell(n: i32)`, `struct Node(n: i32, next: *Cell)`,
@@ -33,6 +33,7 @@ pub struct Types:
 
 pub let SHOW: u32 = 9
 pub let METHOD: u32 = 60
+pub let RUNTIME: u32 = 90
 
 pub fn types() -> Types:
     let mut pool = new_pool()
@@ -71,17 +72,55 @@ pub fn types() -> Types:
         dyn_ptr,
     }
 
+## Declarations: per item the types of its parameters, and per method that
+## takes `&self` or `&mut self` whether it is `&mut`.
+pub struct Declared:
+    pub cx: *mut Cx
+    pub params: Map[u32, List[u32]] = {}
+    pub receivers: Map[u32, bool] = {}
+
+impl Shapes for Declared:
+    fn large(&self, ty: u32) -> bool:
+        false
+
+    fn reference(&self, ty: u32) -> Reference?:
+        match self.cx.kind(ty):
+            .Ref(target, fat, whole) =>
+                .Some(Reference { target, whole, fat, mutable: self.cx.ref_mutable(ty) })
+            .Value => .None
+
+    fn strip(&self, ty: u32) -> u32:
+        self.cx.strip(ty)
+
+    fn field(&self, ty: u32, k: u32) -> u32?:
+        self.cx.product_fields(ty).get(usize(k))
+
+    fn payload(&self, ty: u32, variant: u32, k: u32) -> u32?:
+        self.cx.variants(ty)?.get(usize(variant))?.get(usize(k))
+
+    fn trait_of(&self, ty: u32) -> u32?:
+        self.cx.pool.trait_value(self.cx.strip(ty)).map(fn(t): t._0)
+
+    fn receiver(&self, method: u32) -> bool?:
+        self.receivers.get(&method).copied()
+
+    fn params(&self, c: &Callee) -> List[u32]:
+        match c:
+            .Item(def, _) =>
+                if self.params.contains_key(&def): self.params[&def].clone() else: []
+            _ => []
+
 ## The program of `bodies`, item `k` running body `k`.
 pub struct Case:
     pub types: Types
     pub collected: Collected
-    pub bodies: Map[u32, BodyRef] = {}
-    pub order: List[u32] = []
-    pub declared: Declared = Declared {}
-    pub tables: Tables = Tables {}
+    pub bodies: Bodies = Bodies {}
+    pub declared: Declared
+    pub linking: Linking = Linking {}
 
 pub fn case() -> Case:
-    Case { types: types(), collected: Collected {} }
+    types := types()
+    Case { declared: Declared { cx: types.cx }, types, collected: Collected {} }
 
 pub fn key(k: u32) -> Hash128:
     Hash128 { hi: 0, lo: u64(k) + 1 }
@@ -94,27 +133,27 @@ impl Case:
         self.add_sub(b, 0, calls)
 
     pub fn add_sub(&mut self, b: Body, sub: u16, calls: Map[u32, Target]) -> void:
-        k := word(self.order.len())
+        k := word(self.bodies.of.len())
+        let mut b = b
+        b.pointers = packed(&facts_of(box(self.declared.clone()), &b))
         _ := self.collected.table.push(k, .Body(sub), 0, &[], &[], FRESH, NONE, key(k))
         self.collected.calls.push(calls)
-        self.bodies[k] = BodyRef { id: k, body: box(b) }
-        self.order.push(k)
+        self.bodies.of.push(.Some((k, box(b))))
 
-    pub fn decided(self) -> (Rows, Decisions):
-        env := table_env(&Paths::new(), &[], self.tables)
-        decide_program(
+    ## Binding `RUNTIME` is the runtime's own.
+    pub fn linked(self) -> Linked:
+        link_loans(
             box(self.collected),
-            &self.order,
             &self.bodies,
-            self.types.cx,
-            env,
-            self.declared,
+            box(self.declared),
+            self.linking,
+            fn(def: u32) -> bool: def == RUNTIME
         )
 
     pub fn kept(self) -> List[(u32, u32)]:
-        let (_, d) = self.decided()
+        linked := self.linked()
         let mut out: List[(u32, u32)] = []
-        for (row, _, step) in &d.kept:
+        for (row, _, step) in &linked.decisions.kept:
             out.push((row, step))
         out.sort()
         out

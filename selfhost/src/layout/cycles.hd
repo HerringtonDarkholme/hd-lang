@@ -1,0 +1,473 @@
+## Which objects take part in cycle collection (`crates/hd_wasm/DESIGN.md`
+## §23.28), decided per concrete type where code makes the object. One that
+## takes part has the cyclic bit in its descriptor word; any other is released
+## with a plain decrement and never becomes a candidate.
+##
+## An object can be on a cycle only if what it holds can reach, through
+## counted references, a value that can hold the object again. A walk over the
+## types it holds decides it:
+##
+## - A reference to a type whose existing objects may be written ends the walk
+##   as capable, since a write can add a back edge. Any other is followed.
+##   Without the link's closed world of written types, every reference is
+##   capable.
+## - So does an open value: a function value, a trait value, a context, a
+##   suspension, and any type this walk does not know.
+## - What a value holds in place closes no cycle: a new value holds older ones
+##   only, and a write to shared storage copies it first.
+##
+## Cost: each type and each part of one once in a link, on work lists.
+use std.collections.Set
+use pkg.mono.declarations.Declarations
+use pkg.mono.subst.{enum_variants, product_fields, strip_newtype}
+use pkg.resolve.online.{Online, online}
+use pkg.types.pool.Pool
+
+## What is found of a type, a bit each. A value of it can reach a cycle's
+## closing edge.
+pub let VALUE: u8 = 1
+## An object of it can be on a cycle.
+pub let OBJECT: u8 = 2
+## Releasing one may reach the same release again, whether or not a cycle can
+## be collected there.
+pub let RECURSIVE: u8 = 4
+# Something it reaches unfolds without end.
+let UNKNOWN: u8 = 8
+
+# The height past which a type that holds a projection is not entered:
+# finitely many types are lower, so a walk that only an implementation's
+# associated type keeps growing ends too.
+let UNFOLDS: u32 = 4
+
+# What a type holds.
+struct Shape:
+    parts: List[u32] = []
+    # Whether a value of it, and an object of it, is capable by itself.
+    value_open: bool = false
+    object_open: bool = false
+    # Whether its parts unfold without end: they are not entered, and it
+    # counts as open and as able to reach itself.
+    endless: bool = false
+
+# The facts of the types reached so far, by component: a type's do not
+# depend on which was asked first.
+struct Graph:
+    walk: Online[u32]
+    shapes: Map[u32, Shape] = {}
+    done: Map[u32, u8] = {}
+
+fn graph() -> Graph:
+    Graph { walk: online() }
+
+impl Graph:
+    # The next type under the walk's start whose shape is not known.
+    fn next(&mut self) -> u32?:
+        while true:
+            match self.walk.next():
+                .Enter(t) => return .Some(t)
+                .Component(members, cyclic) => self.close(&members, cyclic)
+                .Done => return .None
+
+    # The shape of the type that `next` gave.
+    fn enter(&mut self, t: u32, shape: Shape) -> void:
+        let mut shape = shape
+        if shape.endless:
+            shape = Shape { value_open: true, object_open: true, endless: true }
+        self.walk.expand(&shape.parts)
+        self.shapes[t] = shape
+
+    # A component's facts: those of what it reaches are known, and a part with
+    # none is its own.
+    fn close(&mut self, members: &List[u32], cyclic: bool) -> void:
+        let value = false
+        let unknown = false
+        for t in members:
+            shape := &self.shapes[t]
+            value = value || shape.value_open
+            unknown = unknown || shape.endless
+            for part in &shape.parts:
+                known := self.done.get(part).copied().unwrap_or(0)
+                value = value || known & VALUE != 0
+                unknown = unknown || known & UNKNOWN != 0
+        let mut own: u8 = 0
+        if value:
+            own = own | VALUE
+        if cyclic || unknown:
+            own = own | RECURSIVE
+        if unknown:
+            own = own | UNKNOWN
+        let mut objects: List[u8] = []
+        for t in members:
+            shape := &self.shapes[t]
+            let object = shape.object_open
+            for part in &shape.parts:
+                object = object || self.done.get(part).copied().unwrap_or(own) & VALUE != 0
+            objects.push(if object: OBJECT else: 0)
+        for k in 0..members.len():
+            self.done[members[k]] = own | objects[k]
+
+# A parameter: its declaration, and its position there.
+type Param = (u32, u32)
+
+# What one declaration's members do with its parameters.
+struct Uses:
+    # By parameter, the parameters of the declarations that a member gives it
+    # to, and whether wrapped in another type.
+    edges: Map[u32, List[(Param, bool)]] = {}
+    # Whether a member's type is a projection of one (`T.Item`), whose size
+    # only the implementation says.
+    projects: bool = false
+
+# Which declarations' types can unfold without end, from their members
+# alone: .NET's test of recursive generics (ECMA-335 §II.9.2, after Kennedy
+# and Pierce). A member that names `E[.., A, ..]` with `P` in `A` gives an
+# edge from `P` to that parameter of `E`, which grows when `A` is not `P`
+# itself. The types reached from a declaration are endless exactly when a
+# growing edge lies on a cycle.
+#
+# Cost: the members of the declarations reached, each read once, times the
+# parameters a member names.
+struct Growth:
+    named: Map[u32, List[Param]] = {}
+    uses: Map[u32, *Uses] = {}
+    walk: Online[Param]
+    grown: Set[u32] = Set::new()
+
+fn growth() -> Growth:
+    Growth { walk: online() }
+
+impl Growth:
+    # Whether `def` lies on a growing cycle, where `members` gives a
+    # declaration's member types over its own parameters.
+    fn grows(&mut self, pool: &Pool, def: u32, members: fn(u32) -> List[u32]) -> bool:
+        for index in self.uses(pool, def, members).edges.keys():
+            self.walk.start((def, *index))
+            while true:
+                match self.walk.next():
+                    .Enter((owner, k)) =>
+                        uses := self.uses(pool, owner, members)
+                        out := match uses.edges.get(&k):
+                            .Some(edges) => [for (to, _) in edges => to]
+                            .None => []
+                        self.walk.expand(&out)
+                    .Component(cycle, true) => self.close(&cycle)
+                    # A parameter alone in no cycle grows nothing.
+                    .Component(_, false) => pass
+                    .Done => break
+        self.grown.contains(&def)
+
+    fn close(&mut self, cycle: &List[Param]) -> void:
+        let mut inside: Set[Param] = Set::new()
+        inside.extend(cycle.clone())
+        for (owner, k) in cycle:
+            for (to, wraps) in self.uses[&owner].edges.get(&k).unwrap_or(&[]):
+                if wraps && inside.contains(&to):
+                    self.grown.extend([for (def, _) in cycle => def])
+                    return
+
+    # Whether a member of `def` is a projection of a parameter of it.
+    fn projects(&mut self, pool: &Pool, def: u32, members: fn(u32) -> List[u32]) -> bool:
+        self.uses(pool, def, members).projects
+
+    fn uses(&mut self, pool: &Pool, def: u32, members: fn(u32) -> List[u32]) -> *Uses:
+        match self.uses.get(&def):
+            .Some(known) => return *known
+            .None => pass
+        let mut found = Uses {}
+        let mut work = members(def)
+        let mut seen: Set[u32] = Set::new()
+        while true:
+            let .Some(t) = work.pop() else:
+                break
+            if self.named(pool, t).is_empty() || !seen.insert(t):
+                continue
+            match pool.get(t):
+                .Assoc(_, _, _, _) => found.projects = true
+                .Ref(inner, _, _) => work.push(inner)
+                .Adt(id, args) =>
+                    items := pool.list_items(args)
+                    work.extend(items.clone())
+                    let .Declared(owner) = id else:
+                        continue
+                    for index in 0..items.len():
+                        whole := match pool.get(items[index]):
+                            .Param(_, _) => true
+                            _ => false
+                        for (from, k) in self.named(pool, items[index]):
+                            if from == def:
+                                edges := found.edges.get_or_insert(k, [])
+                                edges.push(((owner, u32(index)), !whole))
+                # A function or a trait value is open, and not entered.
+                _ => pass
+        made := box(found)
+        self.uses[def] = made
+        made
+
+    # The parameters that `t` names, each once.
+    fn named(&mut self, pool: &Pool, t: u32) -> List[Param]:
+        let mut work = [(t, false)]
+        while true:
+            let .Some((u, ready)) = work.pop() else:
+                break
+            if self.named.contains_key(&u):
+                continue
+            let mut children: List[u32] = []
+            pool.children(u, &mut children)
+            if !ready && !children.is_empty():
+                work.push((u, true))
+                for c in &children:
+                    work.push((*c, false))
+                continue
+            let mut out: List[Param] = match pool.get(u):
+                .Param(owner, index) => [(owner, u32(index))]
+                _ => []
+            for c in &children:
+                out.extend(self.named.get(c).unwrap_or(&[]).clone())
+            out.sort()
+            out.dedup()
+            self.named[u] = out
+        self.named[&t].clone()
+
+# The height of `t`'s structure, kept in `known`: a fact of the type alone.
+fn rank(pool: &Pool, known: &mut Map[u32, u32], t: u32) -> u32:
+    let mut work = [(t, false)]
+    while true:
+        let .Some((u, ready)) = work.pop() else:
+            break
+        if known.contains_key(&u):
+            continue
+        let mut children: List[u32] = []
+        pool.children(u, &mut children)
+        if !ready && !children.is_empty():
+            work.push((u, true))
+            for c in &children:
+                work.push((*c, false))
+            continue
+        let height: u32 = 0
+        for c in &children:
+            below := known[c] + 1
+            if below > height:
+                height = below
+        known[u] = height
+    known[&t]
+
+## The facts of one link's types.
+pub struct Cycles:
+    # The stripped types whose existing objects may be written; `.None` when
+    # any may be.
+    written: Set[u32]?
+    graph: Graph
+    growth: Growth
+    ranks: Map[u32, u32] = {}
+
+pub fn cycles(written: Set[u32]?) -> Cycles:
+    Cycles { written, graph: graph(), growth: growth() }
+
+impl Cycles:
+    ## What is found of `t`: [`VALUE`], [`OBJECT`] and [`RECURSIVE`].
+    pub fn of(&mut self, pool: *mut Pool, env: *dyn Declarations, t: u32) -> u8:
+        root := strip_newtype(pool, env, t)
+        self.graph.walk.start(root)
+        while true:
+            let .Some(u) = self.graph.next() else:
+                break
+            shape := self.shape(pool, env, u)
+            self.graph.enter(u, shape)
+        self.graph.done[&root]
+
+    # What a value of stripped type `t` holds, one rule for every form of
+    # type: a tuple its members, a union or an enum its payloads, a struct its
+    # fields, a buffer its items. A recursive link is an explicit reference.
+    fn shape(&mut self, pool: *mut Pool, env: *dyn Declarations, t: u32) -> Shape:
+        let mut out = Shape {}
+        let mut parts: List[u32] = []
+        match pool.get(t):
+            .Prim(_) => pass
+            .Never => pass
+            .Ref(inner, _, _) =>
+                parts.push(inner)
+                target := strip_newtype(pool, env, inner)
+                out.value_open = match &self.written:
+                    .Some(written) => written.contains(&target)
+                    .None => true
+            .Adt(.Declared(def), args) if env.raw_buffer(def) => parts = pool.list_items(args)
+            .Adt(id, args) =>
+                suspends := match id:
+                    .Declared(def) => env.std_kind(def) == .Suspend
+                    _ => false
+                if suspends:
+                    out.value_open = true
+                    out.object_open = true
+                else:
+                    match enum_variants(pool, env, id, args):
+                        .Some(variants) =>
+                            for v in variants:
+                                parts.extend(v)
+                        .None => parts = product_fields(pool, env, id, args)
+            _ =>
+                out.value_open = true
+                out.object_open = true
+        out.endless = self.endless(pool, env, t)
+        for p in &parts:
+            out.endless = out.endless || self.endless(pool, env, *p)
+        out.parts = [for p in &parts => strip_newtype(pool, env, *p)]
+        out
+
+    # Whether the types reached from `t`, or from a newtype layer of it, may
+    # have no end: its declaration grows, or it holds a projection, whose
+    # implementation can grow it, and is past [`UNFOLDS`] in height.
+    fn endless(&mut self, pool: *mut Pool, env: *dyn Declarations, t: u32) -> bool:
+        let members: fn(u32) -> List[u32] = fn(def: u32) -> List[u32]: declared_members(env, def)
+        let at = t
+        while true:
+            let .Some((def, args)) = pool.adt(at) else:
+                return false
+            if self.growth.grows(pool, def, members):
+                return true
+            if (
+                self.growth.projects(pool, def, members)
+                && rank(pool, &mut self.ranks, at) > UNFOLDS
+            ):
+                return true
+            let .Some(base) = env.newtype_base(def) else:
+                return false
+            given := pool.list_items(args)
+            at = pool.subst_owner(base, def, &given)
+
+# The types a value of `def` holds in place or refers to, over its own
+# parameters: none for a buffer or a suspension, whose shape reads the type's
+# arguments.
+fn declared_members(env: *dyn Declarations, def: u32) -> List[u32]:
+    if env.raw_buffer(def) || env.std_kind(def) != .Other:
+        return []
+    match env.newtype_base(def):
+        .Some(base) => return [base]
+        .None => pass
+    match env.enum_declared(def):
+        .Some(variants) => [for v in variants for t in v => t]
+        .None => env.data_fields(def).unwrap_or([])
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.mono.table_env.{Tables, table_env}
+    use pkg.types.intern.{NONE, Paths}
+    use pkg.types.pool.{EMPTY_LIST, I32, new_pool}
+
+    fn walked(g: &mut Graph, root: u32, shape: fn(u32) -> Shape) -> u8:
+        g.walk.start(root)
+        while true:
+            let .Some(t) = g.next() else:
+                break
+            g.enter(t, shape(t))
+        g.done[&root]
+
+    it("each graph of three types has the facts of its transitive closure"):
+        for edges in 0u32..512:
+            adjacent := fn(a: u32, b: u32) -> bool: edges & (1 << (3 * a + b)) != 0
+            let mut reach = [for a in 0u32..3 => [for b in 0u32..3 => adjacent(a, b)]]
+            for via in 0usize..3:
+                for a in 0usize..3:
+                    for b in 0usize..3:
+                        if reach[a][via] && reach[via][b]:
+                            reach[a][b] = true
+            for open in 0u32..8:
+                shape := fn(t: u32) -> Shape:
+                    Shape {
+                        parts: [for b in 0u32..3 if adjacent(t, b) => b],
+                        value_open: open & (1 << t) != 0,
+                    }
+                capable := [for a in 0u32..3 => open & (1 << a) != 0 || [0u32, 1, 2].any(
+                    fn(b): reach[usize(a)][usize(*b)] && open & (1 << *b) != 0
+                )]
+                for order in [[0u32, 1, 2], [2, 1, 0]]:
+                    let mut g = graph()
+                    for a in order:
+                        found := walked(&mut g, a, shape)
+                        assert_equal(found & VALUE != 0, capable[usize(a)])
+                        object := [0u32, 1, 2].any(fn(b): adjacent(a, *b) && capable[usize(*b)])
+                        assert_equal(found & OBJECT != 0, object)
+                        assert_equal(found & RECURSIVE != 0, reach[usize(a)][usize(a)])
+
+    it("a type is walked once, whichever is asked first"):
+        for (width, depth) in [(1000u32, 20u32), (1, 10000)]:
+            count := width * depth
+            shape := fn(t: u32) -> Shape:
+                if t == count + 1:
+                    return Shape { parts: [for k in 0..width => (k + 1) * depth] }
+                Shape { parts: if t % depth == 1: [] else: [t - 1] }
+            for last in [false, true]:
+                let mut g = graph()
+                for k in 1..count + 2:
+                    assert_equal(walked(&mut g, if last: count + 2 - k else: k, shape), 0)
+                assert(g.walk.work <= 3 * usize(count + width + 1), "${g.walk.work} steps")
+
+    it("a family that grows is not entered, and proves nothing"):
+        let mut g = graph()
+        found := walked(&mut g, 1, fn(t: u32) -> Shape: Shape { parts: [t + 1], endless: t == 2 })
+        assert_equal(found, VALUE | OBJECT | RECURSIVE | UNKNOWN)
+
+    it("a declaration grows only on a cycle that wraps its parameter"):
+        let mut pool = new_pool()
+        param := fn(pool: &mut Pool, k: u32) -> u32: pool.intern_ty(&.Param(k, 0))
+        of := fn(pool: &mut Pool, k: u32, t: u32) -> u32:
+            args := pool.list(&[t])
+            pool.intern_ty(&.Adt(.Declared(k), args))
+        let mut p: List[u32] = [0]
+        for k in 1u32..7:
+            p.push(param(&mut pool, k))
+        both := pool.list(&[p[1], p[1]])
+        pair := pool.product(both, NONE)
+        # 1 holds itself at a pair of its parameter, and 2 holds 1. 3 and 4
+        # hold each other, and only 4 wraps. 5 holds itself unchanged, under a
+        # fixed argument, and wrapped in what forgets it. 6 holds its
+        # parameter.
+        grown := of(&mut pool, 1, pair)
+        inner := of(&mut pool, 6, p[4])
+        third := of(&mut pool, 3, inner)
+        held := of(&mut pool, 6, p[5])
+        declared := [
+            [],
+            [p[1], of(&mut pool, 6, grown)],
+            [of(&mut pool, 1, p[2])],
+            [of(&mut pool, 4, p[3])],
+            [of(&mut pool, 6, third)],
+            [of(&mut pool, 5, p[5]), of(&mut pool, 5, u32(I32)), of(&mut pool, 6, held)],
+            [p[6]],
+        ]
+        let mut g = growth()
+        let members: fn(u32) -> List[u32] = fn(def: u32) -> List[u32]: declared[usize(def)].clone()
+        found := [for k in 1u32..7 => g.grows(&pool, 7 - k, members)]
+        assert_equal(found, [false, false, true, true, false, true])
+
+    it("each declaration's members are read once"):
+        let mut pool = new_pool()
+        n := 5000u32
+        let mut held: List[List[u32]] = [[]]
+        for k in 1..n + 1:
+            t := pool.intern_ty(&.Param(k, 0))
+            both := pool.list(&[t, t])
+            arg := pool.product(both, NONE)
+            args := pool.list(&[arg])
+            held.push(if k == n: [] else: [pool.intern_ty(&.Adt(.Declared(k + 1), args))])
+        let mut g = growth()
+        reads := box(0u32)
+        let members: fn(u32) -> List[u32] = fn(def: u32) -> List[u32]:
+            let mut reads = reads
+            *reads += 1
+            held[usize(def)].clone()
+        for k in 1..n + 1:
+            assert(!g.grows(&pool, k, members))
+        assert_equal(*reads, n)
+
+    it("a list node is on a cycle only where its link can be written"):
+        let mut pool = box(new_pool())
+        node := pool.intern_ty(&.Adt(.Declared(1), EMPTY_LIST))
+        next := pool.reference(node, true, true)
+        let mut tables = Tables {}
+        tables.fields[1] = [u32(I32), next]
+        env := table_env(&Paths::new(), &[], tables)
+        let mut none: Set[u32] = Set::new()
+        assert_equal(cycles(.Some(none.clone())).of(pool, env, node), RECURSIVE)
+        assert_equal(cycles(.None).of(pool, env, node), VALUE | OBJECT | RECURSIVE)
+        _ := none.insert(node)
+        assert_equal(cycles(.Some(none)).of(pool, env, node), VALUE | OBJECT | RECURSIVE)

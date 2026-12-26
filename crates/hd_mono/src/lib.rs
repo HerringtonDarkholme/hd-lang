@@ -90,9 +90,6 @@ pub trait ProgramEnv: LayoutEnv {
     /// A selected convention needs a normal owned call body to perform
     /// ownership cleanup that a raw argument-count bridge cannot express.
     fn transfer_adapter(&self, def: DefId, args: TyList) -> bool;
-    /// Whether the function is a method with an `&self` or `&mut self`
-    /// receiver, as whether that receiver is mutable.
-    fn local_ref_receiver(&self, def: DefId) -> Option<bool>;
     /// Whether the function is marked `@cold`: each direct call of it goes
     /// through the function table (`annot.inline.cold`).
     fn cold(&self, _def: DefId) -> bool;
@@ -401,45 +398,10 @@ pub struct VTable {
     /// Per method of [`slot_methods`], its target, or `None` for one that
     /// keeps no slot ([`Collected::slots`]): collection never resolves it.
     pub slots: Vec<Option<CallTarget>>,
-    /// Per method of [`slot_methods`], how its adapter hands the payload
-    /// to the target.
-    pub recv: Vec<SlotRecv>,
     pub parents: Vec<VTableId>,
     /// Own slot representations and ordered parent digests, computed once.
     /// Never replay a parent's hash stream once per inheritance path.
     digest: Hash128,
-}
-
-/// How a vtable slot's adapter passes the trait value's payload to the
-/// slot's target (`crates/hd_wasm/DESIGN.md` §15.2, "Trait value
-/// references").
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SlotRecv {
-    /// The payload itself: the concrete value, or, for a payload that is a
-    /// reference, the reference a `&self` or `&mut self` target takes.
-    Payload,
-    /// The payload is a reference (`&T`) and the target takes
-    /// the value: the adapter reads the value through the reference first.
-    ReadThrough,
-}
-
-/// Whether a fresh reference coercion reads an erased referent's data and
-/// vtable. Materialized supertrait coercions are handled by the caller.
-/// Identity erasure describes the immediate referent, including a reference
-/// value; it does not peel through that value to its erased referent.
-#[must_use]
-pub fn trait_value_widens(pool: &InternPool, env: &dyn ProgramEnv, from: Ty, to: Ty) -> bool {
-    let sealed = env.decls().sealed();
-    if matches!(pool.get(to), TyData::TraitValue { def, .. }
-        if def == sealed.inspectable || def == sealed.any)
-    {
-        return false;
-    }
-    let mut value = from;
-    while let TyData::Ref { inner, .. } = pool.get(value) {
-        value = inner;
-    }
-    is_trait_value(pool, value)
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -449,7 +411,7 @@ pub struct HostBridge {
 }
 
 /// Only profiles and package hosts use private-field codecs. Built-in
-/// ABI rows lower the fields directly (`hd_wasm::boundary::of_at`).
+/// ABI rows lower the fields directly (`selfhost/src/tables/boundary.hd`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum HostBoundary {
     Abi,
@@ -461,7 +423,7 @@ pub enum HostBoundary {
 /// `.deserialize.exact`): `std.host`'s codecs, `&T -> string` out of hd and
 /// `string -> T` into it, for a profile's own host and for a package host,
 /// and `std.rt.host_provider`, which puts a host handle that enters hd as a
-/// trait value reference behind a new object (`BoundaryCodecs::handle_ref`).
+/// trait value reference behind a new object (`selfhost/src/mono/boundary.hd`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HostItems {
     pub encode: DefId,
@@ -470,67 +432,9 @@ pub struct HostItems {
     pub package_decode: DefId,
     pub host_provider: DefId,
     /// The trait items a sequence or a map crosses through
-    /// ([`SeqCodec`], [`TableCodec`]).
+    /// (`selfhost/src/mono/boundary.hd`).
     pub boundary: hd_types::BoundaryItems,
 }
-
-/// The host codec instances of one private-field boundary type, by
-/// crossing direction (`module.boundary.direction`): `encode` for a value
-/// leaving hd, `decode` for one entering it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct BoundaryCodecs {
-    pub package_encode: Option<Hash128>,
-    pub package_decode: Option<Hash128>,
-    pub encode: Option<Hash128>,
-    pub decode: Option<Hash128>,
-    /// For a trait value reference `&mut dyn H` to a host handle entering
-    /// hd, as `Net.connect!` returns (`std-net.handles.ref`): the
-    /// `std.rt.host_provider` instance at `dyn H`, which puts the handle's
-    /// trait value behind a new object (`crates/hd_wasm/DESIGN.md` §15.2).
-    pub handle_ref: Option<Hash128>,
-    /// For a sequence that crosses through its traits
-    /// (`module.boundary.sequence`): the instances its codecs call.
-    pub seq: Option<SeqCodec>,
-    /// For a map that crosses through its traits
-    /// (`module.boundary.map-traits`): the instances its codecs call.
-    pub table: Option<TableCodec>,
-}
-
-/// A sequence `C` with elements `elem` at the host boundary. Its encoder
-/// reads `span_len()` elements at `span_base()` (`std.rt.AsSpan`); its
-/// decoder decodes the elements into a scratch `room`, makes them a
-/// `run_of_room`, and moves the run into `literal_with_capacity(n)` with
-/// one `literal_extend_run` (`std.iter.FromListLiteral`), so no element
-/// passes through a call of its own.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SeqCodec {
-    pub elem: Ty,
-    /// Out of hd: `span_base` and `span_len`, each taking `&C`.
-    pub span: Option<[CallTarget; 2]>,
-    /// Into hd: `room`, `run_of_room[elem]`, `literal_with_capacity` and
-    /// `literal_extend_run`.
-    pub build: Option<[CallTarget; 4]>,
-}
-
-/// A map `C` with keys `key` and values `value` at the host boundary. Its
-/// encoder walks the cursor of `&C` (`Iterable[(&K, &V)]`), whose length
-/// (`ExactSizeIterator`) it writes first; its decoder makes
-/// `literal_with_capacity(n)` and calls `literal_insert` per entry
-/// (`std.iter.FromMapLiteral`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TableCodec {
-    pub key: Ty,
-    pub value: Ty,
-    /// Out of hd: the cursor type, the `next` result type `(&K, &V)?`, and
-    /// `iter` of `&C`, `len` and `next` of the cursor.
-    pub walk: Option<(Ty, Ty, [CallTarget; 3])>,
-    /// Into hd: `literal_with_capacity` and `literal_insert`.
-    pub build: Option<[CallTarget; 2]>,
-}
-
-/// The host codecs of the private-field types in the entry rows'
-/// provider signatures, by type.
-pub type BoundaryMap = HashMap<Ty, BoundaryCodecs>;
 
 /// The output of `Collect` (`crates/hd_mono/DESIGN.md` §11.3).
 #[derive(Debug, Default)]
@@ -544,10 +448,6 @@ pub struct Collected {
     /// Traits whose tables can come from a host provider or returned handle.
     /// Recorded by the existing boundary walk, including supertraits.
     pub host_traits: HashSet<DefId>,
-    /// The called default bodies a host handle's table may link, at `Self`
-    /// = the handle's trait value, by method and that trait value
-    /// (`Cx::note_host_defaults`).
-    pub host_defaults: HashMap<(DefId, Ty), CallTarget>,
     /// Per instance: the hash of what its code reads besides its own TIR:
     /// callees' representation summaries and signatures (walking skeleton,
     /// SK-3) and the layouts of its types; each code key holds it.
@@ -563,10 +463,6 @@ pub struct Collected {
     pub supplied: HashMap<(DefId, Ty), Arc<Body>>,
     /// Bodies whose constant defaults were folded before collection.
     pub instance_bodies: HashMap<InstId, Arc<Body>>,
-    /// The host codecs of the private-field types in the entry rows'
-    /// provider signatures, which the host boundary calls instead of
-    /// reading private fields directly.
-    pub boundary: BoundaryMap,
     /// The trait methods that scanned code calls through a trait value
     /// ([`Target::Dyn`], a function reference's adapter included).
     pub dyn_methods: HashSet<DefId>,
@@ -592,6 +488,66 @@ pub struct Collected {
     /// A program that starts threads (`thread_spawn`): its heap is shared
     /// (`module.rt.thread.heap`).
     pub threads: bool,
+    /// What the program's tables are made from (`pkg.mono.told.read_for_tables`),
+    /// which only that stage reads.
+    pub for_tables: Vec<u8>,
+    pub whole: Whole,
+    pub loans: Loans,
+}
+
+/// What the program's pointer loans are, decided once it is collected
+/// (`selfhost/src/mono/loans.hd`); an instance by its row.
+#[derive(Debug, Default)]
+pub struct Loans {
+    /// The loans elision keeps: the instruction that takes one, and the
+    /// step of its place it lies at.
+    pub kept: HashMap<InstId, Vec<(u32, u32)>>,
+    /// Whether a kept loan can cross a return.
+    pub returned: bool,
+    /// The types whose objects a loan may hold, true where one may be
+    /// exclusive. Empty, no access checks a borrow state.
+    pub types: HashMap<Ty, bool>,
+    /// What each instance's accesses reach of them.
+    pub reached: Vec<Vec<Reached>>,
+    /// The top-level bindings that a place writes, which an init's store of
+    /// a whole one does not (`ref.excl.alias.global`).
+    pub written: HashSet<DefId>,
+    /// The bindings that each instance gives an address to, in its
+    /// instruction order.
+    pub addressed: Vec<Vec<(DefId, Ty)>>,
+}
+
+/// A type whose objects a loan may hold; or, `dynamic`, a trait value whose
+/// receiver call lends one of the objects the program converts to it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Reached {
+    pub ty: Ty,
+    pub exclusive: bool,
+    pub dynamic: bool,
+}
+
+/// What the link reads of a whole program, found once it is collected
+/// (`selfhost/src/mono/whole.hd`).
+#[derive(Debug, Default)]
+pub struct Whole {
+    /// The concrete types whose existing heap objects the program can write
+    /// (`crates/hd_wasm/DESIGN.md` §23.28); `None` when any may be, as in a
+    /// link that is not an optimized release of a closed program.
+    pub written: Option<Arc<HashSet<Ty>>>,
+    /// The flag methods on a call cycle (`annot.bound.recursive.flag`): each
+    /// one's code answers a call made while the same instance is evaluating
+    /// with `true`.
+    pub cyclic: HashSet<Hash128>,
+    /// The bang instances that complete at once (#2419): a bang call of one
+    /// is a plain call of its body, not a suspension point.
+    pub ready: HashSet<Hash128>,
+    /// The trait methods whose every implementation is one.
+    pub ready_slots: HashSet<DefId>,
+    /// The trait methods awaited through a trait value, those a `block_on`
+    /// drives there, and those with no other use there (§23.39).
+    pub driven: HashSet<DefId>,
+    pub blocking_driven: HashSet<DefId>,
+    pub drive_only: HashSet<DefId>,
 }
 
 impl Collected {
@@ -603,14 +559,6 @@ impl Collected {
         let self_ty = (pool.list_items(args).first().copied())
             .or_else(|| (args == TyList::EMPTY).then_some(Ty::VOID))?;
         self.supplied.get(&(item, self_ty)).map(AsRef::as_ref)
-    }
-
-    /// Whether the program may call trait method `method` through a trait
-    /// value, so a host provider's slot for it needs its host call
-    /// (`crates/hd_wasm/DESIGN.md`, host providers).
-    #[must_use]
-    pub fn calls_dyn(&self, method: DefId) -> bool {
-        self.dyn_methods.contains(&method)
     }
 
     /// The methods of trait `trait_` that keep a slot in this program's
@@ -659,21 +607,6 @@ impl Collected {
         }
         for v in &mut self.vtables {
             v.slots.iter_mut().flatten().for_each(&mut *f);
-        }
-        self.host_defaults.values_mut().for_each(&mut *f);
-        for codecs in self.boundary.values_mut() {
-            if let Some(seq) = &mut codecs.seq {
-                seq.span.iter_mut().flatten().for_each(&mut *f);
-                seq.build.iter_mut().flatten().for_each(&mut *f);
-            }
-            if let Some(table) = &mut codecs.table {
-                table
-                    .walk
-                    .iter_mut()
-                    .flat_map(|w| &mut w.2)
-                    .for_each(&mut *f);
-                table.build.iter_mut().flatten().for_each(&mut *f);
-            }
         }
     }
 }
@@ -1150,40 +1083,16 @@ mod lending_tests {
         c.vtables = vec![VTable {
             trait_: DefId::from_raw(0),
             slots: vec![Some(target(6)), None],
-            recv: vec![SlotRecv::Payload; 2],
             parents: Vec::new(),
             digest: Hash128(0),
         }];
-        c.host_defaults
-            .insert((DefId::from_raw(0), Ty::VOID), target(7));
-        c.boundary.insert(
-            Ty::VOID,
-            BoundaryCodecs {
-                package_encode: None,
-                package_decode: None,
-                encode: None,
-                decode: None,
-                handle_ref: None,
-                seq: Some(SeqCodec {
-                    elem: Ty::VOID,
-                    span: Some([target(8), target(9)]),
-                    build: Some([target(10), target(11), target(12), target(13)]),
-                }),
-                table: Some(TableCodec {
-                    key: Ty::VOID,
-                    value: Ty::VOID,
-                    walk: Some((Ty::VOID, Ty::VOID, [target(14), target(15), target(16)])),
-                    build: Some([target(17), target(18)]),
-                }),
-            },
-        );
         // Each item's instance receives the parameter its number names.
         c.decide_lending(&|item, _| 1 << item.raw());
         assert_eq!(c.table.lent, vec![1 << 1, 1 << 2]);
         let mut seen = Vec::new();
         c.each_target(&mut |ct| seen.push((ct.item.raw(), ct.lends)));
         hd_base::SliceSort::sort_stable(&mut seen[..]);
-        let want: Vec<(u32, u64)> = (3..=18).map(|k| (k, 1 << k)).collect();
+        let want: Vec<(u32, u64)> = (3..=6).map(|k| (k, 1 << k)).collect();
         assert_eq!(seen, want);
     }
 }

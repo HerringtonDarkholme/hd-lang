@@ -333,11 +333,3 @@ fn the_type_table_indexes_pool_types_and_maps_body_local_ones() {
     assert_eq!(layout(near), Some((false, None)));
     assert_eq!(layout(local), Some((false, Some(true))));
 }
-
-/// #3296: a component owned inside a recursive one, by a nested walk on
-/// the same thread, hands the outer component its assumptions back, after
-/// it ends and after its passes panic.
-#[test]
-fn a_nested_component_keeps_the_outer_components_assumptions() {
-    assert!(hd_driver::testing::nested_owning_keeps_assumptions());
-}
