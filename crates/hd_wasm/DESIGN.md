@@ -225,7 +225,7 @@ what the spec names as intrinsic or what only it can build.
 | the backend up to units: layouts and emission from TIR | the crate `crates/hd_wasm`, and its port `selfhost/src/emit` (§23.44) |
 | the linker: units in, one module out | `selfhost/src/link` (§23.45) |
 | the optimizer, one step of the link | `selfhost/src/wasm_opt`: a pass `opt::x` below is its `x.hd` |
-| `hd_layout`, `selfhost/src/emit/layout.hd` | a type's linear layout: its values, size, alignment and field offsets (§23.3), and in hd its loads, stores and discriminant tests |
+| `selfhost/src/emit/layout.hd`, `layout::x` below | a type's linear layout: its values, size, alignment and field offsets (§23.3), its loads, stores and discriminant tests. `selfhost/src/layout/shown.hd` answers the driver's questions about one |
 | `selfhost/src/tables` | the tables of one program, as one job makes them for its link: vtables, the host's providers, boundary types and the packages' contracts (§23.8, §23.23) |
 | `selfhost/src/emit` | one instance's TIR body to one Wasm function, in hd (§23.44); `emission.rs` asks for the units, `ported.rs` writes the request |
 | `selfhost/src/emit/rt` | the functions the link generates, each `rt:name` below: the entry wrapper, panic stubs, the exchange-buffer copies, the host provider stubs, object headers, iterative release glue, and each count shim's code |
@@ -579,9 +579,9 @@ issue-backed exceptions; there is no per-backend rollout pass list.
   or the static empty string for no bytes.
 - **Hooks only.** A type whose values hold no counted address but
   implement `std.rt.Drop` (a `List` of scalars) is still counted
-  (`hd_layout::counted`), so the ownership passes and the parameter
+  (`layout::counted`), so the ownership passes and the parameter
   convention treat it as owned and released, and its release shim runs
-  the hook in place, where the value lives (`hd_layout::shims::in_place`,
+  the hook in place, where the value lives (`pkg.layout.shims`,
   as Rust's `drop_in_place`). A reference to such a value is never
   promoted to its value (`layout::holds_drop`, §23.40), since that would
   bind it twice.
@@ -641,7 +641,7 @@ issue-backed exceptions; there is no per-backend rollout pass list.
 
 ### 23.14 Inline Aggregate Layouts
 
-Aggregate layouts come from `hd_layout` (§23.3); `selfhost/src/emit/value.hd`
+Aggregate layouts come from `selfhost/src/emit/layout.hd` (§23.3); `selfhost/src/emit/value.hd`
 lowers their instructions.
 
 - **One walk, two forms.** `layout::mem` gives a type's values as leaves,
@@ -766,7 +766,7 @@ The ownership passes (`hd_tir::own`, docs/compiler/tir-v2.md, "The
 ownership passes") decide every count of a body; `selfhost/src/emit/own.hd` lowers
 their decisions and decides none itself. A count of one address is a
 count call; any other count calls its type's retain or release shim, a
-lowered TIR body per type (`hd_layout::shims`, as rustc's
+lowered TIR body per type (`pkg.layout.shims`, as rustc's
 `drop_glue::<T>`), which counts the type's own fields and calls the
 shims of the parts that have their own. A heap object's release glue
 (`emit/rt/glue.hd`) releases its payload the same way.
@@ -789,7 +789,7 @@ shims of the parts that have their own. A heap object's release glue
   numbers) is freed in `rt:release_ref` itself, with no drain call; in
   an acyclic module a known address's count is inline there too, with
   no call of std's `release_known`.
-- **Which values count.** `hd_layout::counted` says whether counting a
+- **Which values count.** `layout::counted` says whether counting a
   value of a type does anything: a counted address in it, through inline
   structs, tuples and enum payloads, or a `Drop` hook. Its shims retain
   or release those parts. Closure environments, owning trait values and
@@ -2166,7 +2166,7 @@ references, and open values.
   suspension and collection headers, and collection buffers.
 - **Known leaves in shims.** A count shim marks each counted address
   whose type proves a payload start as known
-  (`hd_layout::shims::Count::Address { known }`), so the shims of struct
+  (`Address` of `pkg.layout.shims`), so the shims of struct
   and enum values, list element and map entry glue count those leaves
   through the known path. A string's bytes, a local reference and an open
   value stay unknown, counted through the page table. 

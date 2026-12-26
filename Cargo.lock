@@ -1159,7 +1159,6 @@ version = "0.0.14"
 dependencies = [
  "hd_base",
  "hd_intern",
- "hd_layout",
  "hd_mono",
  "hd_opt",
  "hd_sched",

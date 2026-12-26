@@ -1,7 +1,7 @@
 ## Per-type count shims: the retain or the release of a value of one type,
-## as a TIR body that a backend lowers as it lowers any body. A port of
-## `hd_layout::shims::shim`; how each type counts is the emitter's
-## (`emit/count.hd`), which gives it here as a function.
+## as a TIR body that a backend lowers as it lowers any body. How each
+## type counts is the emitter's (`emit/count.hd`), which gives it here as a
+## function.
 ##
 ## rustc's `drop_glue::<T>` is the model: one body per type, a switch on the
 ## discriminant, one `drop` per counted field, and a field of another

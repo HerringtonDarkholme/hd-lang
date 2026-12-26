@@ -41,7 +41,6 @@ use hd_diag::{Code, DiagBuf, Severity};
 use hd_iface::iface::IfaceIndex;
 use hd_iface::{Item, ItemData, Items, Lookup, ModOut, Names, Src, UnitIface};
 use hd_intern::{PathTable, ShardedInterner};
-pub use hd_layout::Niche;
 use hd_mono::layout::{LayoutEnv, StdKind};
 use hd_mono::{Collected, HostItems, ProgramEnv};
 use hd_project::{
@@ -56,8 +55,9 @@ use hd_types::solver::{
     unit_table,
 };
 use hd_types::{InternPool, Ty, TyData, TyList};
-pub use hd_wasm::views::{CountAction, CountOperation, CountedLeaf, FieldLayout, TypeLayout};
+pub use hd_wasm::views::{CountAction, CountOperation};
 pub use hd_wasm::{FunctionOrigins, InstructionOrigin, StaticData};
+pub use layouts::{FieldLayout, Niche, Place, TypeLayout};
 
 // The web compiler builds without the analysis hook; `analysis_off.rs`
 // holds the no-op twin of each hook the run calls.
@@ -75,6 +75,7 @@ mod diag_rows;
 pub mod diagnostics;
 pub mod ide;
 mod joint;
+mod layouts;
 mod opt_answers;
 pub mod opt_stage;
 mod own;
@@ -679,9 +680,7 @@ pub struct FixtureLayout {
     pub file: String,
     pub lo: u32,
     pub hi: u32,
-    pub layout: hd_wasm::views::TypeLayout,
-    /// Whether an object of it can be on a cycle.
-    pub cycle_capable: bool,
+    pub layout: TypeLayout,
 }
 
 /// What a program's package host traits need of its host: the checked
@@ -2025,7 +2024,7 @@ struct Run<'a> {
     /// Checked-body verification policy captured for this run.
     verify_tir: bool,
     /// The run's key for the layout cache its bodies share on each
-    /// thread outside a link (`hd_layout::cached_for_run`): unique per
+    /// thread outside a link (`hd_mono::held::cached_for_run`): unique per
     /// run in the process, so no body reads another run's layouts.
     layout_key: u64,
     /// The release summaries of the bodies the passes ran over
@@ -12635,7 +12634,7 @@ impl Run<'_> {
         let paths = self.fixture_modules();
         let module_nodes: HashSet<PathId> = paths.iter().map(|m| names.module(m)).collect();
         self.with_env(p, |env| {
-            let mut layouts = Vec::new();
+            let mut heads = Vec::new();
             let mut types = Vec::new();
             for (m, data) in self
                 .table
@@ -12652,33 +12651,26 @@ impl Run<'_> {
                     if !matches!(item.data, ItemData::Struct(_, _)) || !item.generics.is_empty() {
                         continue;
                     }
-                    let ty = self
-                        .pool
-                        .intern_ty(&TyData::Adt(AdtId::Declared(head.def), TyList::EMPTY));
-                    let Some(layout) = self.stage(
-                        Stage::Collect,
-                        hd_wasm::views::inspect_layout(&self.pool, env, ty),
-                    ) else {
-                        return;
-                    };
-                    let span = src.span(head.node);
-                    layouts.push(FixtureLayout {
-                        item: names.path(head.def),
-                        file: self.table.files[data.file.idx()].clone(),
-                        lo: span.lo,
-                        hi: span.hi,
-                        layout,
-                        cycle_capable: false,
-                    });
-                    types.push(ty);
+                    types.push(
+                        (self.pool)
+                            .intern_ty(&TyData::Adt(AdtId::Declared(head.def), TyList::EMPTY)),
+                    );
+                    let file = self.table.files[data.file.idx()].clone();
+                    heads.push((names.path(head.def), file, src.span(head.node)));
                 }
             }
-            let Some(cycles) = self.stage(Stage::Collect, env.cycle_capable(&types)) else {
+            let Some(layouts) = self.stage(Stage::Collect, env.type_layouts(&types)) else {
                 return;
             };
-            for (layout, capable) in layouts.iter_mut().zip(cycles) {
-                layout.cycle_capable = capable;
-            }
+            let mut layouts: Vec<FixtureLayout> = (heads.into_iter().zip(layouts))
+                .map(|((item, file, span), layout)| FixtureLayout {
+                    item,
+                    file,
+                    lo: span.lo,
+                    hi: span.hi,
+                    layout,
+                })
+                .collect();
             layouts.sort_stable_by(|a, b| a.item.cmp(&b.item));
             let _ = self.fixture_layouts.set(layouts);
             // Every declaration the program holds, by its slot, without

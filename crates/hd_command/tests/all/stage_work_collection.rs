@@ -50,6 +50,20 @@ fn nested_values_take_linear_work() {
     );
 }
 
+/// A field read, a match arm and a call each take a place in a value from the
+/// value's one layout (#1909, #1926, #2030).
+#[test]
+fn value_parts_take_linear_work() {
+    linear(
+        "parts",
+        &[
+            shape("wide-struct", wide_struct, 60),
+            shape("enum-arms", enum_payload_arms, 60),
+            nested(shape("struct-chain", by_value_struct_chain, 30)),
+        ],
+    );
+}
+
 /// A fact context is one more body to scan, and only for a call whose
 /// callee looks a fact up.
 #[test]
@@ -265,4 +279,58 @@ fn newtype_nest(n: usize) -> String {
         "wrap(".repeat(n),
         ")".repeat(n),
     )
+}
+
+/// A struct of `n` fields, each read once (#1926).
+fn wide_struct(n: usize) -> String {
+    let mut s = String::from("struct Wide:\n");
+    for i in 0..n {
+        let _ = writeln!(s, "    f{i}: i32");
+    }
+    s.push_str("\nfn total(w: Wide) -> i32:\n    w.f0\n");
+    s.push_str("\npub fn main() -> void $ Console:\n    let t = +0\n    w := Wide {\n");
+    for i in 0..n {
+        let _ = writeln!(s, "        f{i}: +1,");
+    }
+    s.push_str("    }\n");
+    for i in 0..n {
+        let _ = writeln!(s, "    t = t + w.f{i}");
+    }
+    s.push_str("    println(\"${t + total(w)}\")\n");
+    s
+}
+
+/// One enum with `n` payload variants, each read by a match arm (#1909).
+fn enum_payload_arms(n: usize) -> String {
+    let mut s = String::from("enum Big:\n    Zero\n");
+    for i in 0..n {
+        let _ = writeln!(s, "    V{i}(x: i32)");
+    }
+    s.push_str("\nfn weigh(b: Big) -> i32:\n    match b:\n        .Zero => +0\n");
+    for i in 0..n {
+        let _ = writeln!(s, "        .V{i}(x) => x + 1");
+    }
+    s.push_str("\npub fn main() -> void $ Console:\n    println(weigh(Big.Zero))\n");
+    s
+}
+
+/// `n` structs, each holding the one before by value, each with a
+/// constructor and a getter that reads the part before: #2030's shape.
+fn by_value_struct_chain(n: usize) -> String {
+    let mut s = String::from(
+        "struct T0:\n    v: i32\n\nfn mk0() -> T0: T0 { v: +1 }\nfn get0(t: T0) -> i32: t.v\n",
+    );
+    for i in 1..n {
+        let p = i - 1;
+        let _ = write!(
+            s,
+            "\nstruct T{i}:\n    inner: T{p}\n    v: i32\n\nfn mk{i}() -> T{i}: T{i} {{ inner: mk{p}(), v: +{i} }}\nfn get{i}(t: T{i}) -> i32: get{p}(t.inner) * 3 + 1\n"
+        );
+    }
+    let last = n - 1;
+    let _ = write!(
+        s,
+        "\npub fn main() -> void $ Console:\n    println(\"${{get{last}(mk{last}())}}\")\n"
+    );
+    s
 }

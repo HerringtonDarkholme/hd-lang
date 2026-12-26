@@ -177,13 +177,6 @@ impl Env<'_> {
                     })?;
                 }
             }
-            "e_shown" => {
-                let (name, subject, paths) =
-                    hd_wasm::ported::shown(&self.run.pool, self, t.ty(r.u32())?);
-                w.str(&name);
-                w.str(&subject);
-                texts(&paths, &mut w);
-            }
             "t_package" => self.package_of(t.def(r.u32())?, link.c, &mut w),
             "t_names" => self.names_of(t.def(r.u32())?, &mut w),
             "t_lent" => {

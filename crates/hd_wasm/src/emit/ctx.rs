@@ -9,10 +9,8 @@
 //! the first entry wins, so a context built in front of an open one shadows
 //! it. A `$.Context` value is one such buffer, its entries in key order.
 
-use hd_mono::layout::{CanonMemo, canon};
+use hd_mono::layout::{CanonMemo, canon, strip_newtype};
 use hd_types::{Ty, TyData, TyList};
-
-use crate::layout::strip_newtype;
 
 /// The id a context gives key `k`: the low bits of its content hash, so
 /// `Repo[User]` and `Repo[Post]` have two ids

@@ -10,13 +10,14 @@ use std.collections.Set
 use std.mem.replace
 
 use pkg.emit.codec.{In, new_in, read}
-use pkg.emit.asking.{Asking, Shown, asking}
+use pkg.emit.asking.{Asking, asking}
 use pkg.emit.layout
 use pkg.emit.layout.{Cx, cx_over}
 use pkg.emit.taken.{Signature, by_address}
 use pkg.emit.sym.Sym
 use pkg.emit.unit.{Address, ShimRequest}
 use pkg.hash.xxh3.Hash128
+use pkg.layout.shown.{Shown, shown}
 use pkg.tir.body.Body
 use pkg.tir.wire.read_body_in
 use pkg.program.asker.Asker
@@ -338,7 +339,10 @@ impl Link:
             .None => pass
         kept := box(
             match self.asking:
-                .Some(asking) if self.on(ORIGINS) => asking.shown(t)
+                .Some(asking) if self.on(ORIGINS) =>
+                    # A layout asks `asking`, which nothing lends meanwhile.
+                    let (build, env) = (asking.build.clone(), asking.env)
+                    shown(&mut self.cx, &build, env, t)
                 _ => Shown {}
         )
         self.shown[t] = kept

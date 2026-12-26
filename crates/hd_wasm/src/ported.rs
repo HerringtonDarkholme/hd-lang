@@ -376,8 +376,8 @@ impl Making<'_, '_> {
             .collect();
         let owned = env.ret(method).is_some_and(|t| {
             matches!(
-                hd_layout::kind(pool, env, t),
-                hd_layout::Kind::Ref {
+                hd_mono::held::kind(pool, env, t),
+                hd_mono::held::Kind::Ref {
                     fat: true,
                     whole: true,
                     ..
@@ -541,27 +541,6 @@ pub enum Broken {
     Lanes(Ty),
 }
 
-/// What development tools call a type: its printed name, what a count of a
-/// value of it counts, and the path of each of its values.
-#[must_use]
-pub fn shown(
-    pool: &InternPool,
-    env: &dyn hd_mono::ProgramEnv,
-    t: Ty,
-) -> (String, String, Vec<String>) {
-    let counted = crate::layout::tracked(pool, env, t) || crate::layout::holds_drop(pool, env, t);
-    let subject = if counted {
-        crate::views::count_subject(pool, env, t)
-    } else {
-        String::new()
-    };
-    (
-        hd_mono::printed_type_name(pool, env, t),
-        subject,
-        crate::layout::value_paths(pool, env, t),
-    )
-}
-
 /// The emitter, outside this crate: the driver's, which has the program's
 /// tables to write a [`Link`] with and runs the stage.
 pub trait Emitter: Sync {
@@ -571,6 +550,9 @@ pub trait Emitter: Sync {
     /// The program's tables that `asks` asks for, or the host leaf of a
     /// step's call.
     fn tables(&self, asks: &TableAsks<'_>) -> StageResult<Program>;
+    /// What a value of each of `tys` takes, its size and alignment; `None` for
+    /// one that is too large for a value.
+    fn sizes(&self, tys: &[Ty]) -> StageResult<Vec<Option<(u32, u32)>>>;
     /// The module of the link that `request` asks for
     /// (`crate::module::request`).
     fn link(&self, request: Vec<u8>) -> StageResult<Vec<u8>>;
@@ -674,8 +656,8 @@ impl<'a> Link<'a> {
     /// a hook has a shim of its own.
     pub(crate) fn shim_reads(&self, input: &Input<'_>, ask: &ShimRequest) -> Reads {
         let mut layers = Vec::new();
-        hd_layout::newtype_layers(input.pool, input.env, ask.0, &mut |t| layers.push(t));
-        layers.push(hd_layout::strip_newtype(input.pool, input.env, ask.0));
+        hd_mono::held::newtype_layers(input.pool, input.env, ask.0, &mut |t| layers.push(t));
+        layers.push(hd_mono::layout::strip_newtype(input.pool, input.env, ask.0));
         let of = |t: &Ty| self.hook_at.get(t).map(|&at| &self.callees[at as usize]);
         let (insts, summaries) = crate::recorded(input, || {
             (layers.iter().filter_map(of))
@@ -1364,7 +1346,7 @@ fn lent(input: &Input<'_>, ids: &[InstId], bodies: &[&Body]) -> Vec<Lent> {
     };
     for b in bodies {
         for &t in b.ty.iter().chain(&b.local_ty) {
-            if let hd_layout::Kind::Ref { target, .. } = hd_layout::kind(pool, env, t)
+            if let hd_mono::held::Kind::Ref { target, .. } = hd_mono::held::kind(pool, env, t)
                 && let Some(&exclusive) = loans.types.get(&target)
             {
                 add(target, false, exclusive);

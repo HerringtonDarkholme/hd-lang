@@ -122,8 +122,7 @@ TIR lives in `hd_tir`; there is no MIR crate.
 
 | Crate | Holds |
 | --- | --- |
-| `hd_mono` | collection, substitution, instance keys (`layout`), the depth limit, row parameters (`rows`), the plan types (`plan`) |
-| `hd_layout` | target-independent layouts and the type facts the ownership passes and the backend read |
+| `hd_mono` | collection, substitution, instance keys (`layout`), the depth limit, row parameters (`rows`), the plan types (`plan`), and what a value of a type holds (`held`): references and `Drop` hooks. The layouts are `selfhost/src/emit/layout.hd`'s |
 | `hd_opt` | the pipelines and the body passes (crates/hd_opt/DESIGN.md) |
 | `hd_host_abi` | the host ABI description: traits, methods, codecs, wait flags, host primitive imports |
 | `hd_wasm` | linear-memory emission with `wasm-encoder`, runtime helpers, the linker |

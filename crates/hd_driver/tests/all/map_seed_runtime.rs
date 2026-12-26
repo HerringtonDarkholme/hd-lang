@@ -150,7 +150,7 @@ fn compiled_maps_refresh_only_on_empty_transitions_and_replay_seeds()
         .offset;
     eprintln!(
         "UniqMap layout: size={} align={} seed_offset={uniq_seed}",
-        layout.layout.size, layout.layout.align
+        layout.layout.at.size, layout.layout.at.align
     );
     for level in [OptLevel::Dev, OptLevel::Optimized] {
         let out = hd_driver::build_packages(

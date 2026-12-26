@@ -32,7 +32,7 @@
 # over `splat`, `lane` and `with_lane`, whose own bodies are the memory
 # form itself, a store or a load of one lane at byte `i * size_of(T)` of
 # a block holding the vector; every lane type lowers to SIMD128 instead
-# (`hd_layout::simd_legalize`). A method with no `@intrinsic` is hd over
+# (`selfhost/src/opt/simd_legalize.hd`). A method with no `@intrinsic` is hd over
 # the intrinsics, as shipped.
 use std.format.{Debug, DebugWriter}
 use std.iter.Iterator
