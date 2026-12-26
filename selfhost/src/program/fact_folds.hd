@@ -341,7 +341,7 @@ impl Folding:
         for (def, args) in &nodes:
             words.push(tables.def(&*build.paths, def))
             words.push(tables.list(&*build.pool, &*build.paths, args).unwrap_or(NONE))
-        words.push(if shared: 2 else if body.kind == KIND_FACT: 1 else: 0)
+        words.push(if shared: 1 else: 0)
         words.push(if declared: 1 else: 0)
         let (mut how, _) = build.ask("c_settling", &tables, &words)
         sound(self.passes.own(body, args, &mut how))

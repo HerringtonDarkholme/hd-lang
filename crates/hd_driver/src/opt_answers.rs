@@ -18,7 +18,7 @@ use hd_intern::PathKind;
 use hd_tir::{Body, NONE};
 use hd_types::impls::OWN_TABLE;
 use hd_types::wire::{TableWriter, Tables, Told};
-use hd_types::{Ty, TyList};
+use hd_types::{AdtId, Ty, TyData, TyList};
 
 use super::Env;
 use super::opt_stage::Message;
@@ -105,20 +105,19 @@ impl Env<'_> {
     pub(super) fn known_names(&self, w: &mut Message<'_>) -> Option<()> {
         let known = &self.run.known;
         let mut tables = self.blank(w);
-        let (into_iter, next) = self.list_iteration();
         let [from_fn, from_list, push, with_capacity] = self.vector_constructors();
         let defs = [
             known.copy,
             known.clone,
             known.structure,
-            self.index_method(),
-            into_iter,
-            next,
-            self.source_trait(),
-            self.describer_trait(),
-            self.walker_trait(),
-            self.walker_data_variant(),
-            self.walker_data_member(),
+            known.index_method,
+            known.into_iter,
+            known.next,
+            known.source,
+            known.describer,
+            known.walker,
+            known.walker_data_variant,
+            known.walker_data_member,
             known.buffer,
             known.field,
             known.variant_record,
@@ -142,15 +141,25 @@ impl Env<'_> {
         let room = room_bytes(self.run.pool.target());
         // Two words, the low one first, as the wire form writes a `u64`.
         words.extend([(room & 0xffff_ffff) as u32, (room >> 32) as u32]);
-        for ty in [self.fact_items_type(), Some(self.fact_value_type())] {
+        // The fact list type, the list `Facts.items` shares, and `Facts`.
+        let pool = &self.run.pool;
+        let shared = (self.data_fields(known.facts)).and_then(|fields| fields.first().copied());
+        let items = shared.map(|shared| match pool.get(shared) {
+            TyData::Ref { inner, .. } => inner,
+            _ => shared,
+        });
+        let facts = TyData::Adt(AdtId::Declared(known.facts), TyList::EMPTY);
+        for ty in [items, Some(pool.intern_ty(&facts))] {
             words.push(match ty {
                 Some(ty) => tables.ty(ty).ok()?,
                 None => NONE,
             });
         }
-        let (start, push) = self.fact_builder();
-        words.push(row_of(&mut tables, start));
-        words.push(row_of(&mut tables, push));
+        // The list protocol a fact list is built by
+        // (`std-iter.literal.traits`): what starts a list, and what adds one
+        // item to it.
+        words.push(row_of(&mut tables, known.list_with_capacity));
+        words.push(row_of(&mut tables, known.list_push));
         let sealed = &self.run.known;
         for def in [
             sealed.any,

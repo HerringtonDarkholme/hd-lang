@@ -10,9 +10,9 @@
 ##   `w_own`: keep what each of these writes, then own these components, which
 ##     read nothing of each other.
 ##
-## In a dev build the passes over a body read nothing of its callees', so all
-## that a walk made are owned in one round at its end, where a long body stalls
-## no discovery. In a release build they read what the callees' passes left, so
+## In a dev build the passes over a body read nothing of its callees', so what
+## makes a body owns it too. In a release build they read what the callees'
+## passes left, so
 ## a component of the calls (`pkg.program.component`) is owned after every one
 ## it calls. As in LLVM's CGSCC order, but a level at a time: a component's
 ## level is one above the highest it calls, so those of one level read nothing
@@ -35,8 +35,10 @@ use pkg.types.wire.{Reader, Writer, reader, writer}
 let ELSEWHERE: u8 = 0
 # Owned, from the store.
 let STORED: u8 = 1
-# Made, and to be owned.
+# Made, and to be owned: a release build's alone.
 let MADE: u8 = 2
+# Made and owned.
+let OWNED: u8 = 3
 
 # A body that a release walk made: its number, what orders it among them, one
 # that no edit elsewhere in the program changes, and what it calls and writes.
@@ -67,7 +69,6 @@ fn numbers(r: &mut Reader) -> List[u32]:
 pub fn walk(asker: &mut dyn Asker, whole: bool, roots: List[u32]) -> Result[void, string]:
     let mut seen: Set[u32] = Set::new()
     let mut batch = roots.filter(fn(n): seen.insert(*n))
-    let mut alone: List[u32] = []
     let mut bodies: List[Body] = []
     # What each body that is not this walk's writes.
     let mut settled: Map[u32, Writes] = {}
@@ -86,12 +87,10 @@ pub fn walk(asker: &mut dyn Asker, whole: bool, roots: List[u32]) -> Result[void
                 stored.extend(callees)
                 continue
             found.extend(callees.clone())
-            if whole:
+            if state == MADE:
                 id := r.hash()
                 equation := read_equation(&mut r)
                 bodies.push(Body { n: *n, id, callees, equation })
-            else:
-                alone.push(*n)
         if !r.ok():
             return .Err("what a walk reached does not read")
         # A body from the store ends this walk, but not those that reach what
@@ -102,12 +101,6 @@ pub fn walk(asker: &mut dyn Asker, whole: bool, roots: List[u32]) -> Result[void
             if !r.ok():
                 return .Err("what the store holds does not read")
         batch = found.filter(fn(n): seen.insert(*n))
-    if !whole:
-        return own(
-            asker,
-            writer(),
-            &[for n in alone => Component { members: [n], recursive: false }],
-        )
     bodies.sort_by_key(fn(b): (b.id.hi, b.id.lo))
     let (writes, all) = placed(bodies, &settled)
     # They are told before the first body is owned.
@@ -227,7 +220,7 @@ tests:
                     w.u8(STORED)
                     w.bytes.append(&mut numbered(calls).bytes)
                 return
-            w.u8(MADE)
+            w.u8(if self.whole: MADE else: OWNED)
             w.bytes.append(&mut numbered(calls).bytes)
             if !self.whole:
                 return
@@ -277,20 +270,13 @@ tests:
             self.asked.push("$kind ${line.join(" ")}")
             w.bytes
 
-    it("a dev walk makes each body once and owns them in one round"):
+    it("a dev walk makes each body once and owns none after it"):
         # 1 is in the store, and what it calls is probed: 4 is there too.
         let mut all = Bodies { calls: [[1, 2], [4], [3, 2], [], [3]], held: [1, 4], whole: false }
         assert_equal(walk(&mut all, false, [0, 0]), .Ok(()))
         assert_equal(
             all.asked,
-            [
-                "w_reach [0]",
-                "w_reach [1, 2]",
-                "w_probe [4]",
-                "w_probe [3]",
-                "w_reach [3]",
-                "w_own [0] [2] [3]",
-            ],
+            ["w_reach [0]", "w_reach [1, 2]", "w_probe [4]", "w_probe [3]", "w_reach [3]"],
         )
 
     it("a release walk owns callees first, each level at once"):
