@@ -645,7 +645,7 @@ flag `0` or `1`:
 
 | Request | Answer |
 | --- | --- |
-| `source M` | module `M`'s file, then a byte: its text and 0, to parse; its text and 1, to parse and tell (`parsed`); or the parse another instance made (`hd_syntax::columns::write_file`) and 2. The byte is last so that the stage takes the text over as it came. A `syntax` job's is its only file, asked for as `source -` |
+| `source M` | module `M`'s file, then a byte: its text and 0, to parse; its text and 1, to parse and tell (`parsed`); or the parse another instance made (`hd_syntax::columns::File::write`) and 2. The byte is last so that the stage takes the text over as it came. A `syntax` job's is its only file, asked for as `source -` |
 | `parsed M`, a line, then every column | nothing: the parse `source` wanted told |
 | `index`, a line, then the rows | nothing: std's import index, which the job built |
 | `project` | the run's packages, modules and units (above) |

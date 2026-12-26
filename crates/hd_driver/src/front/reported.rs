@@ -3,7 +3,7 @@
 //! run's files.
 
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, FileId, NotImplemented, SliceSort as _, Span, Stage, StageResult};
+use hd_base::{DefId, FileId, NodeIdx, NotImplemented, SliceSort as _, Span, Stage, StageResult};
 use hd_diag::{Code, DiagBuf, FixSafety, Severity};
 use hd_types::wire::TableWriter;
 
@@ -26,6 +26,8 @@ pub(crate) enum Found {
     Fetched,
     /// The slot of a declaration.
     Declared,
+    /// A node of a module's syntax.
+    Node,
 }
 
 type Entry = (Found, usize, Vec<u8>);
@@ -105,8 +107,17 @@ impl Run<'_> {
         slot.u32(0);
         slot.blob(&head.bytes);
         slot.u32(row);
-        let entries = [(Found::Declared, 0, slot.bytes)];
-        let at = self.placed(&entries, |r| {
+        self.place(Found::Declared, 0, slot.bytes)
+    }
+
+    /// Where the node `node` of module `m`'s syntax is.
+    pub(crate) fn node(&self, m: usize, node: NodeIdx) -> Option<Span> {
+        self.place(Found::Node, m, node.raw().to_le_bytes().to_vec())
+    }
+
+    /// The place of what the one entry `what` of `at` holds.
+    fn place(&self, what: Found, at: usize, bytes: Vec<u8>) -> Option<Span> {
+        let at = self.placed(&[(what, at, bytes)], |r| {
             (r.count() == 1 && r.str().is_empty() && r.u8() == 0).then_some(())?;
             let at = place(r);
             let _ = (r.str(), r.count(), r.count());

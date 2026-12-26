@@ -1038,7 +1038,6 @@ version = "0.0.15"
 dependencies = [
  "hd_base",
  "hd_diag",
- "hd_intern",
  "hd_testkit",
  "unicode-ident",
  "unicode-normalization",

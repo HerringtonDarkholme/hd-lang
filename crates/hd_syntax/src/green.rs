@@ -310,20 +310,6 @@ impl GreenTree {
         }
     }
 
-    /// The four columns, for a ported stage (`columns::export`).
-    pub(crate) fn columns(&self) -> (&[SyntaxKind], &[TokenIdx], &[TokenIdx], &[u32]) {
-        (
-            &self.kind,
-            &self.first_token,
-            &self.last_token,
-            &self.subtree_len,
-        )
-    }
-
-    /// The parent of node `index`, `None` for the root. The first question
-    /// builds every node's link in one pass over the tree; each question
-    /// is then one read, so a walk from a node to the root costs its depth,
-    /// not the siblings a descent from the root would scan at each level.
     #[must_use]
     pub fn parent(&self, index: NodeIdx) -> Option<NodeIdx> {
         let up = self.parents.get_or_init(|| self.parent_links())[index.idx()];

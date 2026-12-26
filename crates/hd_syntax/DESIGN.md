@@ -17,7 +17,6 @@ pub struct TokenBuf {
     pub kind: Vec<TokenKind>,       // u8; significant tokens only
     pub start: Vec<u32>,            // byte offsets
     pub end: Vec<u32>,
-    pub symbols: Vec<Symbol>,       // per token once a run interns identifiers, else empty
     pub line_first: Vec<u32>,       // bit set: the token is first on its physical line
     pub line_start: Vec<u32>,       // per physical line
     pub line_tok: Vec<TokenIdx>,    // first token of the line, or NONE
@@ -31,8 +30,7 @@ pub struct TokenBuf {
 ```
 
 Indentation is a per-line column, and the layout cursor tracks bracket
-depth itself, so a token is 9 bytes, and 13 once a compiler run interns
-its identifiers (`TokenBuf::intern_symbols`).
+depth itself, so a token is 9 bytes.
 
 - **Lossless without trivia tokens.** Whitespace is the gap between
   tokens. Comments are a side list. Tokens, gaps and the original text
@@ -57,8 +55,8 @@ its identifiers (`TokenBuf::intern_symbols`).
   text has no later errors worth reporting.
 - **No early decoding.** Identifier and literal tokens are spans. Escapes
   and numeric values are decoded later, when a value is needed.
-- **Complexity.** O(n) time, 9 bytes per significant token (13 with
-  symbols) plus 11 per line. `examples/throughput.rs` times lexing and parsing
+- **Complexity.** O(n) time, 9 bytes per significant token plus 11
+  per line. `examples/throughput.rs` times lexing and parsing
   separately, so a regression points at its phase.
 
 ### 4.2 Layout
@@ -319,19 +317,22 @@ and `Whole`; then `Skim` u8, the file's skim as `FileSkim::read` takes it
 (§4.3). A diagnostic list is bytes: a count, then per record the
 code's name (so a stage never depends on `Code`'s numbering), severity,
 span, message and fixes, each string a little-endian `u32` length and
-UTF-8 bytes (`columns::encode_diagnostics`).
+UTF-8 bytes.
 
-A stage gives every column, and they make the whole `Parse`
-(`Parse::items` is rebuilt from the tree); or none, which declines the
-file, an internal error since there is no other parser.
-`Columns::put` copies each column once, from the lent slice into its
-Rust type, and checks each element as it copies: every kind in range,
-every offset inside the source. `Columns::finish` then checks what one
-column says of another: every token and node index inside its table,
-every subtree inside the tree, every column of a table the same length.
-Columns that fail are a stage bug, reported as an internal error. Cost:
-O(column bytes), one copy per column (`work::count_column_copies`).
-`TokenBuf::symbols` does not cross: the driver interns them.
+A stage gives every column, in tag order, or none, which declines the
+file, an internal error since there is no other parser. `Columns::put`
+keeps the bytes of each. What a run needs of a file is a `columns::File`
+(`Columns::file`): its diagnostics and its skim, read once, and the
+columns as they came, which `File::write` sends to the instance that
+builds the file's unit. The run reads no token and no node of them.
+
+A tool that walks the tree (`hd fmt`, `hd lsp`) asks for the typed
+`Parse` (`Columns::finish`; `Parse::items` is rebuilt from the tree).
+That checks each element as it reads it, every kind in range and every
+offset inside the source, and then what one column says of another:
+every token and node index inside its table, every subtree inside the
+tree, every column of a table the same length. Columns that fail are a
+stage bug, reported as an internal error. Cost: O(column bytes).
 
 A text that no file's parse covers, as a signature, is lexed by the `lex`
 stage (`selfhost/src/bin/lex_stage.hd`), one instance per process that takes

@@ -624,14 +624,11 @@ pub struct OwnText {
     pub syn: Vec<hd_base::NodeIdx>,
 }
 
-/// A concrete fixture type and the source declaration the view filters.
+/// A concrete type that a fixture's module declares, by its stable path.
 #[cfg(feature = "fixtures")]
 #[derive(Clone, Debug)]
 pub struct FixtureLayout {
     pub item: String,
-    pub file: String,
-    pub lo: u32,
-    pub hi: u32,
     pub layout: TypeLayout,
 }
 
@@ -1543,7 +1540,9 @@ struct Run<'a> {
     rows: rows::Rows<'a>,
     /// One completed skim per module, supplied by `module_graph`.
     skim: Vec<SkimOut>,
-    parse: Vec<OnceLock<Parse>>,
+    /// Whether each file parses, once the run has parsed it.
+    parse: Vec<OnceLock<bool>>,
+    syntax: Vec<OnceLock<Parse>>,
     /// Whether each file parses, once known.
     clean: Vec<OnceLock<bool>>,
     /// The module graph and its units, built before the run
@@ -2964,6 +2963,7 @@ fn run_setup<'r>(
         rows,
         skim: skims,
         parse: (0..n).map(|_| OnceLock::new()).collect(),
+        syntax: (0..n).map(|_| OnceLock::new()).collect(),
         clean: (0..n).map(|_| OnceLock::new()).collect(),
         looping: front::graph::Loop::new(host.executor.threads(), n, nf),
         graph,
@@ -4661,54 +4661,38 @@ impl Run<'_> {
         let paths = self.fixture_modules();
         let module_nodes: HashSet<PathId> = paths.iter().map(|m| names.module(m)).collect();
         self.with_env(p, |env| {
-            let mut heads = Vec::new();
-            let mut types = Vec::new();
-            for (m, data) in self
-                .table
-                .modules
-                .iter()
-                .enumerate()
-                .filter(|(_, m)| paths.contains(&m.path))
-            {
-                let src = self.src(m);
-                for (name, node) in src.declarations() {
-                    let def = names.item(&data.path, name);
-                    let Some(item) = p.items.get(def) else {
-                        continue;
-                    };
-                    if !matches!(item.data, ItemData::Struct(_, _)) || !item.generics.is_empty() {
-                        continue;
-                    }
-                    types.push(
-                        (self.pool)
-                            .intern_ty(&TyData::Adt(hd_types::AdtId::Declared(def), TyList::EMPTY)),
-                    );
-                    let file = self.table.files[data.file.idx()].clone();
-                    heads.push((names.path(def), file, src.span(node)));
-                }
-            }
+            // Every declaration of the case, by its slot.
+            let declared: Vec<DefId> = (p.items.slots.iter().enumerate())
+                .filter(|(_, slot)| slot.is_some())
+                .map(|(def, _)| DefId::from_raw(u32_of(def)))
+                .filter(|def| module_nodes.contains(&names.module_node(*def)))
+                .collect();
+            let structs = declared.iter().copied().filter(|def| {
+                p.items.get(*def).is_some_and(|item| {
+                    matches!(item.data, ItemData::Struct(..)) && item.generics.is_empty()
+                })
+            });
+            let structs: Vec<DefId> = structs.collect();
+            let types: Vec<Ty> = (structs.iter())
+                .map(|def| {
+                    let adt = hd_types::AdtId::Declared(*def);
+                    self.pool.intern_ty(&TyData::Adt(adt, TyList::EMPTY))
+                })
+                .collect();
             let Some(layouts) = self.stage(Stage::Collect, env.type_layouts(&types)) else {
                 return;
             };
-            let mut layouts: Vec<FixtureLayout> = (heads.into_iter().zip(layouts))
-                .map(|((item, file, span), layout)| FixtureLayout {
-                    item,
-                    file,
-                    lo: span.lo,
-                    hi: span.hi,
+            let mut layouts: Vec<FixtureLayout> = (structs.iter().zip(layouts))
+                .map(|(def, layout)| FixtureLayout {
+                    item: names.path(*def),
                     layout,
                 })
                 .collect();
             layouts.sort_stable_by(|a, b| a.item.cmp(&b.item));
             let _ = self.fixture_layouts.set(layouts);
-            // Every declaration the program holds, by its slot, without
-            // reading a record first.
-            let mut definitions: Vec<DefId> = (p.items.slots.iter().enumerate())
-                .filter(|(_, slot)| slot.is_some())
-                .map(|(def, _)| DefId::from_raw(u32_of(def)))
+            let mut definitions: Vec<DefId> = (declared.into_iter())
                 .filter(|def| {
-                    module_nodes.contains(&names.module_node(*def))
-                        && p.items.get(*def).is_some_and(|item| item.sig().is_some())
+                    p.items.get(*def).is_some_and(|item| item.sig().is_some())
                         && self
                             .body_of(p, *def)
                             .is_some_and(|b| b.0.kind == hd_tir::BodyKind::Fn)
@@ -5480,8 +5464,7 @@ impl Env<'_> {
         } else {
             module
         };
-        let source = self.run.src(module.idx());
-        Some(source.span(source.parse.tree.node(at.node)))
+        self.run.node(module.idx(), at.node)
     }
     pub(crate) fn generic_rows(&self, def: DefId) -> Vec<bool> {
         let own = self

@@ -918,9 +918,9 @@ printed:
 - `hd run`, `hd test` and the playground keep the anchors in the linked
   module's `hd.lines` (§13.10). On a panic or a failing
   test, the host looks the anchor up in the module's current `check`
-  entry: the instruction's span columns give byte offsets, and its `locs`
-  section gives the line. That costs microseconds, only when a location
-  is printed, as for a diagnostic's token anchor (crates/hd_cache/DESIGN.md §5.3).
+  entry: it says which code line each instruction stands on, or how many
+  newlines below it, and the file's skim says which line that is. That
+  costs microseconds, only when a location is printed, as for a diagnostic's token anchor (crates/hd_cache/DESIGN.md §5.3).
 - `hd build` keeps the written `hd.lines` rows anchored and adds an
   `hd.positions` section with each row's line and each function's file
   and printed name, without columns (`hd_run::frames::positions_section`).
