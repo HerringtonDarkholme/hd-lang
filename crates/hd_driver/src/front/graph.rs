@@ -381,8 +381,7 @@ impl Run<'_> {
                 12 => self.rows.release(at),
                 14 => {
                     lock(&self.looping.judges).insert(at, r.str().to_owned());
-                    // cost: one task for each job over several modules, which the
-                    // stage asks for once a run.
+                    // cost: one job for each unit whose modules' checks ran and may err together, and two for a run.
                     spawn(sp, TaskKind::Together(u32_of(at)), 0, None);
                 }
                 15 => {
@@ -644,7 +643,9 @@ fn told(ended: &[Ended]) -> Vec<u8> {
             Ended::Judged(k, result) => {
                 head(&mut w, 6, *k);
                 w.u8(u8::from(result.is_some()));
-                w.blob(result.as_deref().unwrap_or_default());
+                if let Some(result) = result {
+                    w.blob(result);
+                }
             }
         }
     }

@@ -199,13 +199,13 @@ pub(crate) fn build(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
     // doc-test skim, no per-module entry. The outcomes are never stored:
     // they depend on capabilities, not only on the sources.
     let stored = stored_build(&program, &unit, &shared.options, &store);
-    let hit = stored.and_then(|(key, client)| decode_prepared(&key.read(&store, client)?));
+    let hit = stored.and_then(|(key, client)| decode_prepared(&key.read_program(&store, client)?));
     let prep = hit.unwrap_or_else(|| {
         let prep = prepare(&mut program, &unit, &shared, &store);
         if let Some((key, client)) = stored
             && !prep.diags.iter().any(Diag::is_error)
         {
-            key.write(&store, client, &encode_prepared(&prep));
+            key.write_program(&store, client, &encode_prepared(&prep));
         }
         prep
     });
@@ -1922,15 +1922,16 @@ mod stored_build_tests {
         let store = CountingStore::default();
         let find = || stored_build(&load(), unit, &shared.options, &store).expect("a key");
         let (key, client) = find();
-        assert!(key.read(&store, client).is_none(), "cold");
+        assert!(key.read_program(&store, client).is_none(), "cold");
         let prep = prepare(&mut load(), unit, &shared, &store);
         let cold = store.gets();
         assert!(prep.built.iter().all(|b| b.frames.is_some()));
         let bytes = encode_prepared(&prep);
-        key.write(&store, client, &bytes);
+        key.write_program(&store, client, &bytes);
         store.reset();
         let (key, client) = find();
-        let read = decode_prepared(&key.read(&store, client).expect("stored")).expect("decodes");
+        let read =
+            decode_prepared(&key.read_program(&store, client).expect("stored")).expect("decodes");
         assert_eq!(store.gets(), warm, "warm");
         assert_eq!(encode_prepared(&read), bytes);
         assert!(read.built.iter().all(|b| b.frames.is_none()));

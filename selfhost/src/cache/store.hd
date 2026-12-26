@@ -30,6 +30,7 @@ use pkg.cache.format.{
     Rows,
     born,
     footer_encode,
+    is_alone,
     log_decode,
     record_decode,
     record_encode,
@@ -428,7 +429,7 @@ impl Store:
     pub fn merge_small!(*mut self, shards: u32 = 0xFFFF) -> Done $ Disk:
         let mut classes: Map[u32, List[Hash128]] = {}
         for (pack, len) in self.tables!(shards)?:
-            if len < FULL:
+            if len < FULL && !is_alone(pack):
                 classes.get_or_insert(max(len, 1).ilog2(), []).push(pack)
         for class in 0..23u32:
             let mut free: List[Hash128] = []
@@ -467,7 +468,7 @@ impl Store:
     pub fn consolidate!(*mut self, start: u64) -> Done $ Disk:
         let mut packs: List[Hash128] = []
         for (pack, len) in self.tables!()?:
-            if born(pack) >= start && len < FULL && !leased!(self.places, pack):
+            if born(pack) >= start && len < FULL && !is_alone(pack) && !leased!(self.places, pack):
                 packs.push(pack)
         self.merge!(packs, false)
 

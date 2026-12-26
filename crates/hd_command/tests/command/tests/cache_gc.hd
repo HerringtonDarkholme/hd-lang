@@ -172,7 +172,9 @@ it("takes a lost or cut entry for a miss", timeout=5minutes):
             remove_file!(objects(shop.cache).join(name)).unwrap()
     assert_equal(summary(&shop.hd!(check.clone())), first)
     # An entry cut short is a miss too.
-    for (name, _) in packs!(shop.cache).unwrap():
+    left := packs!(shop.cache).unwrap()
+    assert(!left.is_empty())
+    for (name, _) in left:
         pack := objects(shop.cache).join(name)
         bytes := read_bytes!(pack).unwrap()
         write_bytes!(pack, bytes.slice(0, bytes.len() / 2)).unwrap()
