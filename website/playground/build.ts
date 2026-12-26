@@ -5,11 +5,12 @@
 // Every URL in the output is relative, so it works at any base path.
 
 import { existsSync } from "node:fs";
-import { copyFile, cp, mkdir, rm } from "node:fs/promises";
+import { copyFile, cp, mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import * as esbuild from "esbuild";
+import { servedCompiler } from "../../host/web-build.ts";
 import { STD_ASSETS, stdAssets } from "../src/std-assets.ts";
 
 const playground = dirname(fileURLToPath(import.meta.url));
@@ -67,7 +68,7 @@ async function copyStatic(outDir: string): Promise<void> {
   );
   await copyFile(join(playground, "index.html"), join(outDir, "index.html"));
   // Next to worker.js, which loads it relative to its own URL.
-  await copyFile(COMPILER_WASM, join(outDir, "assets", "hd_web.wasm"));
+  await writeFile(join(outDir, "assets", "hd_web.wasm.zst"), servedCompiler());
   await copyFile(WAT_WASM, join(outDir, "assets", "hd_wat.wasm"));
   const { file, engine } = stdAssets();
   if (!engine) {

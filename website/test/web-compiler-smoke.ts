@@ -17,8 +17,9 @@ import {
 } from "../playground/src/compiler-host.ts";
 
 import assert from "node:assert/strict";
+import { decompress } from "fzstd";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -33,7 +34,13 @@ import {
   encodeRequest,
   type CompilerExports,
 } from "../playground/src/compiler-wire.ts";
-import { COMPILER_WASM, WAT_WASM, formatBytes, sizes } from "../../host/web-build.ts";
+import {
+  COMPILER_WASM,
+  WAT_WASM,
+  formatBytes,
+  servedCompiler,
+  sizes,
+} from "../../host/web-build.ts";
 import { createWatPrinter } from "../playground/src/wat-printer.ts";
 import { createNodeSession } from "../../host/node-session.ts";
 
@@ -48,8 +55,8 @@ const FIXTURE = join(
   "println-console-stdout.hd",
 );
 
-// #852 removes the printer from ordinary compilation. The compiler's gzip
-// cap is the owner's ceiling: 2.5 MB on 2026-11-09 (at 2,001,095, over the
+// #852 removes the printer from ordinary compilation. The compiler's
+// download cap is the owner's ceiling: 2.5 MB on 2026-11-09 (at 2,001,095, over the
 // earlier 2 MB), raised to 2.6 MB on 2026-11-17 (at 2,504,071 with #1771's
 // ranked fix-its; owner: "Raise ceiling to 2.6 MB"), and to 3 MB on
 // 2026-11-22 (at 2,604,299 with #2288's parallelism work; owner: "bump
@@ -58,7 +65,7 @@ const FIXTURE = join(
 // "bump web compiler size to 4MB"). It fails the build.
 // Bringing the size back down is #1558. The WAT printer's cap keeps a modest
 // margin above 147,828 gzip bytes.
-const GZIP_LIMIT = 4_000_000;
+const SERVED_LIMIT = 4_000_000;
 const WAT_GZIP_LIMIT = 160_000;
 const RAW_FLOOR = 2e6;
 
@@ -69,10 +76,13 @@ function compile(exports: CompilerExports, request: Uint8Array) {
   return { ...compiled, ms: performance.now() - start };
 }
 
-const { raw, gzip } = sizes(COMPILER_WASM);
+// The page is served one packed file, which gzip does not shrink further.
+const served = servedCompiler();
+const raw = statSync(COMPILER_WASM).size;
+assert.deepEqual(Buffer.from(decompress(served)), readFileSync(COMPILER_WASM));
 const watSize = sizes(WAT_WASM);
 console.log(`hd_wat.wasm: raw ${formatBytes(watSize.raw)}, gzip ${formatBytes(watSize.gzip)}`);
-console.log(`hd_web.wasm: raw ${formatBytes(raw)}, gzip ${formatBytes(gzip)}`);
+console.log(`hd_web.wasm: raw ${formatBytes(raw)}, served ${formatBytes(served.length)}`);
 
 const { instance } = await instantiateCompiler(readFileSync(COMPILER_WASM), readCompilerStd());
 const exports = instance.exports as unknown as CompilerExports;
@@ -293,8 +303,8 @@ console.log(`repl: session program ${built} B, first input cold ${firstMs.toFixe
 
 assert.ok(watSize.gzip <= WAT_GZIP_LIMIT, `WAT gzip ${watSize.gzip} is over ${WAT_GZIP_LIMIT}`);
 assert.ok(
-  gzip <= GZIP_LIMIT,
-  `gzip ${formatBytes(gzip)} is over ${formatBytes(GZIP_LIMIT)} (#1558)`,
+  served.length <= SERVED_LIMIT,
+  `served ${formatBytes(served.length)} is over ${formatBytes(SERVED_LIMIT)} (#1558)`,
 );
 assert.ok(
   raw >= RAW_FLOOR,
