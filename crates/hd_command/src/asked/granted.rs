@@ -23,10 +23,11 @@ pub(super) fn granted(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
             Err(reports) => return Ok(encode(&reports)),
         }
     }
-    let mut out = Writer::default();
-    out.bytes = encode(&[]);
+    let mut out = Writer { bytes: encode(&[]) };
     out.len_of(&owners);
-    owners.iter().for_each(|said| out.blob(said));
+    for said in &owners {
+        out.blob(said);
+    }
     Ok(out.bytes)
 }
 

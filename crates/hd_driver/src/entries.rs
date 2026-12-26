@@ -3,6 +3,8 @@
 //! capabilities a manifest must grant. Each reads what the checks say of the
 //! modules, section 4 of their `check` entries.
 
+use std::borrow::Cow;
+
 use hd_base::wire::{Reader, Writer};
 use hd_base::{FileId, NotImplemented, Span, Stage, StageResult};
 
@@ -86,7 +88,9 @@ impl Run<'_> {
         let Goal::Tests { module, filter } = &self.goal else {
             return None;
         };
-        let modules = self.with_entries(|_| true);
+        let mut modules = self.with_entries(|_| true);
+        // A section starts with the count of its test cases.
+        modules.retain(|(_, section)| Reader::new(section).u32() != 0);
         if modules.is_empty() {
             return None;
         }
@@ -95,12 +99,16 @@ impl Run<'_> {
         text(&mut head, module.as_deref());
         text(&mut head, filter.as_deref());
         head.len_of(counts);
-        counts.iter().for_each(|count| head.u32(*count));
+        for count in counts {
+            head.u32(*count);
+        }
         head.len_of(&modules);
         for (m, _) in &modules {
             let newlines = self.newlines(*m);
             head.len_of(&newlines);
-            newlines.iter().for_each(|at| head.u32(*at));
+            for at in &*newlines {
+                head.u32(*at);
+            }
         }
         let plan = self.entries_job(head, &modules, |r| {
             let module = r.u32() as usize;
@@ -127,11 +135,12 @@ impl Run<'_> {
         self.stage(Stage::PackageResult, plan)
     }
 
-    /// Where the lines of module `m`'s file end: its skim says so without the
-    /// text.
-    fn newlines(&self, m: usize) -> Vec<u32> {
+    /// Where the lines of module `m`'s file end. The skim of a file that calls a
+    /// registration function by its own name says so; only one that renames it
+    /// is read.
+    fn newlines(&self, m: usize) -> Cow<'_, [u32]> {
         if let Some(lines) = &self.skim_of(m).file.newlines {
-            return lines.clone();
+            return Cow::Borrowed(lines);
         }
         let ends = self.texts[m].bytes().enumerate();
         ends.filter(|(_, byte)| *byte == b'\n')

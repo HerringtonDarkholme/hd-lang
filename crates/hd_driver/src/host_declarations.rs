@@ -115,9 +115,13 @@ impl Run<'_> {
             }
             "sources" => {
                 let mut w = Writer::default();
-                let listed = self.sources_of(key).map_or_default(|s| s.list());
+                let listed = self
+                    .sources_of(key)
+                    .map_or_default(hd_project::SourceSet::list);
                 w.len_of(&listed);
-                listed.iter().for_each(|entry| w.str(&entry.path));
+                for entry in &listed {
+                    w.str(&entry.path);
+                }
                 w.bytes
             }
             "left" => {
@@ -144,7 +148,9 @@ impl Run<'_> {
             let mut job = Writer::default();
             job.bytes.extend_from_slice(b"owners\n");
             job.len_of(&sections);
-            sections.iter().for_each(|section| job.blob(section));
+            for section in &sections {
+                job.blob(section);
+            }
             let made = self.hosts_job("owners", job.bytes);
             self.stage(Stage::PackageResult, made).unwrap_or_default()
         })
