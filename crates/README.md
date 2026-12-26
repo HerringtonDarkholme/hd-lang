@@ -369,8 +369,8 @@ front stage as machine code that `rustc` made (`hd_native`). Its module is the
 one that other builds run, so there is one source and one checker.
 
 - **The build.** `hd_native`'s build script writes the module as Rust
-  (`build/translate.rs`), as thirteen library crates, and compiles them with
-  cargo's own `rustc` (`build/compile.rs`). It needs no C compiler and no
+  (`codegen/translate.rs`), as thirteen library crates, and compiles them with
+  cargo's own `rustc` (`codegen/compile.rs`). It needs no C compiler and no
   tool beside `rustc`, so `cargo install hd-lang` has it too. It takes five
   processor minutes, once for each front stage.
 - **The rules of Wasm hold.** A trap ends the instance with the stage's

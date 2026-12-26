@@ -5,9 +5,9 @@
 //! Prior art: Wasmtime's `differential` fuzz targets compare single
 //! instructions between engines the same way.
 
-#[path = "../build/compile.rs"]
+#[path = "../codegen/compile.rs"]
 mod compile;
-#[path = "../build/translate.rs"]
+#[path = "../codegen/translate.rs"]
 mod translate;
 
 use std::path::Path;

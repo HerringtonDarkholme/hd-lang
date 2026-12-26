@@ -5,9 +5,9 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
-include = ["/src/**", "/build/**", "/README.md"]
+include = ["/src/**", "/codegen/**", "/README.md"]
 description = "hd's front stage as machine code, for the shipped `hd` (hd compiler internals, no stable API; install `hd-lang`)"
-build = "build/main.rs"
+build = "codegen/main.rs"
 
 [dependencies]
 # Its build script gives this one the front stage's module.

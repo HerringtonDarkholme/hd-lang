@@ -1,5 +1,5 @@
 //! hd's front stage as machine code, in the `hd` that users get
-//! (`hd_command`'s feature `dist`). `build/translate.rs` writes the stage's
+//! (`hd_command`'s feature `dist`). `codegen/translate.rs` writes the stage's
 //! Wasm module as Rust, and `rustc` compiles it with the rest of `hd`, so it
 //! runs faster than Cranelift's code for the module and no user's machine
 //! compiles it.

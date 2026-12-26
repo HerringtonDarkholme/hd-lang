@@ -3,7 +3,7 @@
 
 use std::mem::MaybeUninit;
 
-// `build/main.rs` compiled it, and no manifest names it.
+// `codegen/main.rs` compiled it, and no manifest names it.
 extern crate hd_front_root as stage;
 use stage::rt::{Base, C, PAGES, Stopped};
 use wasmtime_internal_fiber::{Fiber, FiberStack, Suspend};
