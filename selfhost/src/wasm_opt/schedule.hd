@@ -23,6 +23,7 @@ use pkg.wasm_opt.ins.{
     get,
     is_call,
     moved_offset,
+    opens,
     remap,
     static_const,
     with_offset,
@@ -213,13 +214,13 @@ fn schedule_locals(f: &mut Func, env: &Env, uses: &Uses) -> bool:
     np := f.params.len()
     n := f.body.len()
     let (reads, writes) = (&uses._0, &uses._1)
-    let any = false
-    for i in 0..n:
-        if read_after_push(&f.body, i, np, reads, writes):
-            any = true
-            break
-    if !any:
+    # Nothing below holds past a control instruction, so only the runs between
+    # two of them in which a value is set aside and read again are walked:
+    # few, each from its start once the scan finds the read.
+    let .Some((from, wanted)) = next_run(&f.body, 0, np, reads, writes) else:
         return false
+    # The read that the walk goes on to.
+    let wanted = wanted
     let mut stack_ = StackStarts {}
     let mut last = Writes { locals: List::filled(reads.len(), Write {}) }
     # The values set aside since which the stack has not gone below them, in
@@ -232,7 +233,7 @@ fn schedule_locals(f: &mut Func, env: &Env, uses: &Uses) -> bool:
     # count one value less.
     let moved = NOWHERE
     let mut order = Order {}
-    let i: usize = 0
+    let i = from
     while i < n:
         c := code(&f.body[i])
         if c == op.LOCAL_SET && set_aside(&f.body, i, np, reads, writes):
@@ -310,6 +311,14 @@ fn schedule_locals(f: &mut Func, env: &Env, uses: &Uses) -> bool:
             # What lies under a frame's start, or its end, is not known.
             _ => held.clear()
         stack_.advance(i, effect)
+        if effect.is_none():
+            i += 1
+            if i > wanted:
+                let .Some((start, read)) = next_run(&f.body, i, np, reads, writes) else:
+                    break
+                i = start
+                wanted = read
+            continue
         match value:
             .Some(start) =>
                 last.locals[a].held = held.len()
@@ -317,6 +326,32 @@ fn schedule_locals(f: &mut Func, env: &Env, uses: &Uses) -> bool:
             .None => pass
         i += 1
     order.finish(f)
+
+# The start of the next straight-line run at or after `from` in which a local
+# past the parameters with one read and one write is set and then read just
+# after a push without effect, and that read.
+fn next_run(
+    b: &List[Ins],
+    from: usize,
+    np: usize,
+    reads: &List[u32],
+    writes: &List[u32],
+) -> (usize, usize)?:
+    let start = from
+    # Whether the run has set such a local, though not which.
+    let set = false
+    for i in from..b.len():
+        c := code(&b[i])
+        if c == op.LOCAL_SET:
+            a := arg(&b[i])
+            set = set || usize(a) >= np && reads[a] == 1 && writes[a] == 1
+        else if c == op.LOCAL_GET:
+            if set && read_after_push(b, i, np, reads, writes):
+                return .Some((start, i))
+        else if c == op.END || c == op.ELSE || c == op.BR_IF || opens(c):
+            start = i + 1
+            set = false
+    .None
 
 # Forgets the values set aside above `depth`: the stack goes below them.
 fn lower(held: &mut List[Held], depth: usize) -> void:
@@ -382,6 +417,10 @@ fn schedule_stores(f: &mut Func, env: &Env) -> bool:
     let mut order = Order {}
     n := f.body.len()
     for i in 0..n:
+        # Depths only compare live sums, so with none, the next one's depth may
+        # count from any place.
+        if active.is_empty() && !adds_constant(&f.body, i):
+            continue
         let .Some((pops, pushes)) = stack(&f.body[i], env) else:
             depth = 0
             active.clear()

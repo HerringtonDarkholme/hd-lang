@@ -709,13 +709,15 @@ pub fn read_body_knowing(
     let mut r = reader(bytes)
     _ := r.u32()
     t := read_tables(&mut r, pool, paths, known)?
-    read_rest(&mut r, &t)
+    end := r.pos() + r.left()
+    read_rest(&mut r, end, &t)
 
 ## Decodes a body whose rows are in `t`, the tables that several bodies share
 ## (`hd_tir::wire::write_body_in`): its item, its kind, then its columns.
-pub fn read_body_in(bytes: List[u8], t: &Tables) -> Body?:
-    let mut r = reader(bytes)
-    read_rest(&mut r, t)
+## `r` stands at the body, which ends at byte `end`.
+pub fn read_body_in(r: &mut Reader, end: usize, t: &Tables) -> Body?:
+    b := read_rest(r, end, t)?
+    if r.pos() == end: .Some(b) else: .None
 
 ## Reads what the other side of a talk wrote for [`tell_body`]'s reader;
 ## `.None` when it does not read, or `told` is not what its writer had.
@@ -725,18 +727,19 @@ pub fn read_told_body(r: &mut Reader, pool: &mut Pool, paths: &mut Paths, told: 
     let mut body = reader(r.blob())
     _ := body.u32()
     t := read_tables(&mut body, pool, paths, told.types())?
-    made := read_rest(&mut body, &t)?
+    end := body.pos() + body.left()
+    made := read_rest(&mut body, end, &t)?
     told.learn(&t.made())
     .Some(made)
 
-# The body after its tables.
-fn read_rest(r: &mut Reader, t: &Tables) -> Body?:
+# The body after its tables, up to byte `end`.
+fn read_rest(r: &mut Reader, end: usize, t: &Tables) -> Body?:
     item := t.def(r.u32())?
     kind := r.u8()
     if usize(kind) >= KIND_NAMES.len():
         return .None
     let mut b = Body { item, kind }
-    if !read_columns(&mut b, r, t)? || !r.ok():
+    if !read_columns(&mut b, r, end, t)? || !r.ok():
         return .None
     if b.a.len() != b.len() || b.ty.len() != b.len():
         return .None
@@ -779,7 +782,7 @@ fn loan_slot(r: &mut Reader) -> LoanSlot?:
         return .None
     .Some(LoanSlot { call, arg, path, origin, expand: expand == 1 })
 
-fn read_columns(b: &mut Body, r: &mut Reader, t: &Tables) -> bool?:
+fn read_columns(b: &mut Body, r: &mut Reader, end: usize, t: &Tables) -> bool?:
     b.phase = r.u8()
     mark := r.u8()
     if b.phase > ELABORATED || mark > 1:
@@ -823,11 +826,11 @@ fn read_columns(b: &mut Body, r: &mut Reader, t: &Tables) -> bool?:
     b.syn = get_col(r, 1)?
     b.local_syn = get_col(r, 1)?
     b.fallback = get_pairs(r)?
-    if !r.at_end():
-        read_owned(b, r, t)?
+    if r.pos() < end:
+        read_owned(b, r, end, t)?
     .Some(true)
 
-fn read_owned(b: &mut Body, r: &mut Reader, t: &Tables) -> void?:
+fn read_owned(b: &mut Body, r: &mut Reader, end: usize, t: &Tables) -> void?:
     b.exit_drops = get_pairs(r)?
     for (sub, local, kind) in &get_triples(r)?:
         if usize(kind) >= STORAGE_NAMES.len():
@@ -846,15 +849,15 @@ fn read_owned(b: &mut Body, r: &mut Reader, t: &Tables) -> void?:
         captures: get_triples(r)?,
         borrowed: get_pairs(r)?,
     }
-    if !r.at_end():
+    if r.pos() < end:
         b.forwarded_reads = get_pairs(r)?
-    if !r.at_end():
+    if r.pos() < end:
         b.tail_calls = get_col(r, 1)?
-    if !r.at_end():
+    if r.pos() < end:
         b.exit_tree = get_triples(r)?
-    if !r.at_end():
+    if r.pos() < end:
         b.exits = get_pairs(r)?
-    if !r.at_end():
+    if r.pos() < end:
         b.exit_empty = get_pairs(r)?
     .Some(())
 
