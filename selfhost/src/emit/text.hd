@@ -24,7 +24,7 @@ use pkg.emit.place.flat_of
 use pkg.emit.susp
 use pkg.emit.sym.Helper
 use pkg.emit.value.{From, push_value}
-use pkg.own.places.same_place
+use pkg.own.places.{fixed_place, same_place}
 use pkg.tir.body.{Body, PlaceRoot, Proj, READ_BORROW, READ_COPY, is_const}
 use pkg.tir.tag
 use pkg.types.intern.NONE
@@ -154,12 +154,16 @@ fn appended(em: &mut Em, i: u32, left: u32, right: u32) -> Result[bool, string]:
         return .Ok(false)
     if !same_place(&*b, left, store) || !own.store_releases(em, store):
         return .Ok(false)
-    # In one word, or through one value: a reference read twice may name two.
+    # In one word, through one value or through one parameter: another
+    # reference that is read twice may name two.
     let .Some(p) = b.decode_place(b.a[usize(store)]) else:
         return .Err("a malformed place")
-    exact := match b.decode_place(b.a[usize(left)]):
-        .Some(from) => from.words() == p.words() && from.root.words() == p.root.words()
-        .None => return .Err("a malformed place")
+    let .Some(from) = b.decode_place(b.a[usize(left)]) else:
+        return .Err("a malformed place")
+    exact := (
+        from.words() == p.words() && from.root.words() == p.root.words()
+        || fixed_place(&*b, left) && fixed_place(&*b, store)
+    )
     mode := b.b[usize(left)]
     borrowed := mode == READ_BORROW
     if !borrowed && (mode != READ_COPY || !own.result_retained(em, left)):
