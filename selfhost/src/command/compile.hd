@@ -7,8 +7,7 @@
 ## | kind | holds | answer |
 ## | --- | --- | --- |
 ## | `check` | a [`Check`] | the modules checked, and the reports |
-## | `files` | the command's name | the files that its `--fix` may change |
-## | `fixed` | the levels of a [`Check`], and texts by listed path | the reports with those texts |
+## | `levels` | the levels of a [`Check`] | nothing |
 ## | `programs`, `single` | what is loaded | the number that each program gets |
 ## | `module` | a program, an entry file and a [`How`] | the reports, and a [`Module`] |
 ## | `package` | a program | the reports of its check |
@@ -27,6 +26,7 @@
 ##
 ## Cost: a job's bytes and its answer's, once each way.
 use pkg.command.engine.Engine
+use pkg.deps.select.Edited
 use pkg.diag.record.{Report, read_reports}
 use pkg.host.Launcher
 use pkg.host_abi.c.{Table, decode as decode_tables}
@@ -42,20 +42,21 @@ pub enum Level:
 
 ## What `hd check` checks, or with `levels` `hd lint`.
 pub struct Check:
-    pub file: string? = .None
-    pub packages: List[string] = []
+    pub targets: List[Target]
     pub test_code: bool = false
     pub all: bool = false
-    pub target: string? = .None
-    pub jobs: usize? = .None
     pub levels: List[(string, Level)]? = .None
+    ## What files hold in place of what is on disk, by the path that the
+    ## compiler lists them by.
+    pub texts: List[(string, string)] = []
 
-## A file that a fix may change: the name its reports have, the path that the
-## compiler lists it by, and where it is.
-pub struct Fixable:
-    pub shown: string
-    pub listed: string
-    pub path: string
+pub struct Target:
+    ## The number of its program.
+    pub number: u64
+    ## The one file of the package that is checked, as the compiler lists it.
+    pub only: string? = .None
+    ## The member that it is of a workspace, as reports show its directory.
+    pub member: string? = .None
 
 ## A job of `kind`, for its fields.
 pub fn job(kind: string) -> Writer:
@@ -94,47 +95,31 @@ pub fn asked![T](w: Writer, read: fn(&mut Reader) -> T) -> Result[T, string] $ L
         return .Ok(answer)
     .Err("the compiler gave a malformed answer")
 
+## Whether `levels` name lints. Those that a package gives are read with it.
+pub fn named!(levels: List[(string, Level)]) -> Result[void, string] $ Launcher:
+    let mut w = job("levels")
+    put_levels(&mut w, .Some(levels))
+    asked!(w, fn(r): ())
+
 ## The reports of a check, and how many modules had their bodies checked.
 pub fn check!(check: &Check) -> Result[(u64, List[Report]), string] $ Launcher:
     let mut w = job("check")
-    put_text(&mut w, check.file)
-    w.len(check.packages.len())
-    for name in &check.packages:
-        w.str(*name)
+    w.len(check.targets.len())
+    for target in &check.targets:
+        w.u64(target.number)
+        put_text(&mut w, target.only)
+        put_text(&mut w, target.member)
     w.u8(if check.test_code: 1 else: 0)
     w.u8(if check.all: 1 else: 0)
-    put_settings(&mut w, check.target, check.jobs)
     put_levels(&mut w, check.levels.clone())
+    w.len(check.texts.len())
+    for (listed, text) in &check.texts:
+        w.str(listed)
+        w.str(text)
     asked!(w, fn(r):
         checked := r.u64()
         (checked, read_reports(r))
     )
-
-## The files of the package here that `hd COMMAND --fix` may change, by the
-## name that reports give them, and its `hd.toml`.
-pub fn files!(command: string) -> Result[List[Fixable], string] $ Launcher:
-    let mut w = job("files")
-    w.str(command)
-    asked!(w, fn(r): [for _ in 0..r.count() => fixable(r)])
-
-fn fixable(r: &mut Reader) -> Fixable:
-    shown := r.str()
-    listed := r.str()
-    Fixable { shown, listed, path: r.str() }
-
-## The reports of the package here when the files listed in `texts` hold what
-## it says, with its tests and tasks.
-pub fn fixed!(
-    levels: List[(string, Level)]?,
-    texts: &List[(string, string)],
-) -> Result[List[Report], string] $ Launcher:
-    let mut w = job("fixed")
-    put_levels(&mut w, levels)
-    w.len(texts.len())
-    for (listed, text) in texts:
-        w.str(listed)
-        w.str(text)
-    asked!(w, read_reports)
 
 ## What the command line says of every build of a command.
 @derive(Eq, Debug)
@@ -147,13 +132,15 @@ fn put_builds(w: &mut Writer, builds: &Builds) -> void:
 
 ## Has the compiler take the packages in `directories`, which the
 ## `pkg.deps.program.Loaded` with the JSON text `loaded` holds, listed from
-## `now` on, in Unix milliseconds: a file that changed later is read again. It
+## `now` on, in Unix milliseconds: a file that changed later is read again.
+## `edited` was read in place of the manifest it is of. The compiler
 ## first fetches the C libraries that they need and lack. Gives each program's
 ## number, or why it has none.
 pub fn programs!(
     builds: &Builds,
     now: i64,
     directories: &List[string],
+    edited: Edited?,
     loaded: string,
 ) -> Result[List[Result[u64, string]], string] $ Launcher:
     let mut w = job("programs")
@@ -162,6 +149,10 @@ pub fn programs!(
     w.len(directories.len())
     for directory in directories:
         w.str(*directory)
+    w.u8(if edited.is_some(): 1 else: 0)
+    for edited in edited:
+        w.str(edited.directory)
+        w.str(edited.text)
     w.str(loaded)
     asked!(w, fn(r): [for _ in 0..r.count() => numbered(r)])
 

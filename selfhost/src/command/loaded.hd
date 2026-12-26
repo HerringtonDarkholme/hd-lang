@@ -9,9 +9,10 @@ use pkg.deps.assets.Assets
 use pkg.deps.cache.Cache
 use pkg.deps.commands.install_source
 use pkg.deps.machine.Machine
-use pkg.deps.place.{file_in, targets}
-use pkg.deps.program.{Loaded, Loader, Program}
+use pkg.deps.place.{FileIn, file_in, targets}
+use pkg.deps.program.{Choice, Files, Loaded, Loader, Program}
 use pkg.deps.remote.Remote
+use pkg.deps.select.Edited
 use pkg.deps.workspace.Manifests
 use pkg.host.Launcher
 use pkg.project.manifest.Grant
@@ -25,8 +26,7 @@ use std.time.{Clock, now}
 ## A package that is ready to compile.
 pub struct Package:
     pub number: u64
-    pub directory: string
-    pub name: string
+    pub files: Files
     pub program: Program
 
 ## The end of a command that needs a package and finds none
@@ -38,24 +38,25 @@ fn json[T < Serialize](value: T) -> string:
     encode(value).expect("no package holds a number that JSON cannot")
 
 ## A loader of this command's packages.
-fn loader(cache: string) -> Loader $ Launcher:
+fn loader(cache: string, edited: Edited?) -> Loader $ Launcher:
     launcher := $.use(Launcher)
     assets := launcher.target().map(fn(target): Assets { cache: Cache { root: cache }, target })
-    Loader::new(launcher.version(), assets)
+    Loader::new(launcher.version(), assets, choice=Choice { edited })
 
 ## The packages in `directories`, in that order. One that cannot be read ends
-## the command.
+## the command. `edited` is read in place of the manifest it is of.
 pub fn load!(
     directories: List[string],
     builds: &Builds,
+    edited: Edited? = .None,
 ) -> Result[List[Package], string] $ Clock + Env + FsRead + Launcher + Machine + Sys:
     listed := now().unix_milliseconds()
     cache := "${cache_root()?}"
-    let mut loader = loader(cache)
+    let mut loader = loader(cache, edited.clone())
     let mut remote = Remote::new(cache)
     for directory in &directories:
         loader.add!(*directory, &mut remote)
-    taken!(loader.finish(), directories, listed, builds)
+    taken!(loader.finish(), directories, listed, builds, edited)
 
 ## The package that `hd install` builds.
 pub struct Installed:
@@ -77,7 +78,7 @@ pub fn installed!(
 ) -> Result[Installed, string] $ Clock + Env + FsRead + Launcher + Machine + Sys:
     listed := now().unix_milliseconds()
     cache := "${cache_root()?}"
-    let mut loader = loader(cache)
+    let mut loader = loader(cache, .None)
     let mut remote = Remote::new(cache)
     windows := $.use(Sys).os().is_ok_and(fn(os): os == "windows")
     toolchain := $.use(Launcher).version()
@@ -95,7 +96,7 @@ pub fn installed!(
             loader.add_selected!(source.selection, source.first)
             fetched := Fetched { host: source.host, version: source.version, key: source.key }
             (directory, .Some(fetched))
-    for package in taken!(loader.finish(), [directory], listed, builds)?:
+    for package in taken!(loader.finish(), [directory], listed, builds, .None)?:
         return .Ok(Installed { package, fetched })
     .Err("one package has one program")
 
@@ -105,14 +106,14 @@ fn taken!(
     directories: List[string],
     listed: i64,
     builds: &Builds,
+    edited: Edited?,
 ) -> Result[List[Package], string] $ Launcher:
-    numbers := programs!(builds, listed, &directories, json(&loaded))?
+    numbers := programs!(builds, listed, &directories, edited, json(&loaded))?
     let Loaded { files, programs } = loaded
     let mut out: List[Package] = []
     for (program, number) in programs.into_iter().zip(numbers):
         program := program?
-        found := &files[program.files]
-        out.push(Package { number: number?, directory: found.directory, name: found.name, program })
+        out.push(Package { number: number?, files: files[program.files].clone(), program })
     .Ok(out)
 
 ## The packages that `hd COMMAND` works on in the current directory: with
@@ -135,6 +136,11 @@ pub struct Alone:
     pub directory: string?
     pub capabilities: List[(string, Grant)]
 
+## Whose the FILE of the command line is.
+pub fn whose!(file: string) -> Result[FileIn, string] $ FsRead + Sys:
+    parent := Path(file).parent().map(fn(p): "$p").unwrap_or("")
+    .Ok(file_in!("${here()?.join(file)}", parent))
+
 ## FILE as a program of its own, whether or not a package holds it: only FILE
 ## is a source, and it may use only std (`module.single-file.definition`).
 ## With `text` it is what standard input holds, which no package is around
@@ -144,9 +150,7 @@ pub fn alone!(
     text: string?,
     builds: &Builds,
 ) -> Result[Alone, string] $ FsRead + Launcher + Sys:
-    path := Path(file)
-    parent := path.parent().map(fn(p): "$p").unwrap_or("")
-    found := file_in!("${here()?.join(file)}", parent)
+    found := whose!(file)?
     number := single!(builds, file, text, json(&found))?
     single := found.single?
     if text.is_some():

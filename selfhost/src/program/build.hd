@@ -63,9 +63,19 @@ use pkg.tir.topo.view
 use pkg.tir.wire.{read_told_body}
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{EMPTY_LIST, POISON, Pool, STRING, is_local, new_pool}
-use pkg.types.wire.{Reader, TableWriter, Tables, Told, read_told, reader, table_telling, writer}
+use pkg.types.wire.{
+    Reader,
+    TableWriter,
+    Tables,
+    Told,
+    Writer,
+    read_told,
+    reader,
+    table_telling,
+    writer,
+}
 
-## An answer, and the driver's note of what it read, or `NONE`; or what the
+## An answer, and the note of what it read, or `NONE`; or what the
 ## stage worked out, and the frame of the notes that read (`pkg.program.reads`).
 @derive(Clone)
 pub struct Kept[T]:
@@ -112,6 +122,11 @@ impl[T < Clone] ByType[T]:
             self.rows.resize(max(usize(t) + 1, 2 * self.rows.len()), .None)
         self.rows[usize(t)] = .Some(kept)
 
+# A body of a generated family, and whether a caller may copy it.
+struct OfFamily:
+    code: *Hashed
+    copied: bool
+
 pub struct Build:
     pub pool: *mut Pool
     pub paths: *mut Paths
@@ -138,7 +153,7 @@ pub struct Build:
     # A type closed, or with its opaque results opened alone.
     closes: *mut Map[(u32, bool), Worked[u32]]
     constants: *mut Map[u32, Kept[u32]]
-    members: *mut Map[(u32, u32), Kept[(*Hashed)?]]
+    members: *mut Map[(u32, u32), Kept[(*OfFamily)?]]
     records: *mut Map[u32, Kept[(*Item)?]]
     # The names of the bodies' generator, once one was written
     # (`pkg.program.written`).
@@ -204,6 +219,17 @@ pub fn callee_key(c: &Callee) -> ((u32, u32, u32), (u32, u32, u32, u32)):
 pub fn bit(k: usize) -> u64:
     1 << u64(k)
 
+## Whether the generator made `def` to give an immutable handle. It names a
+## hidden member by what it makes, with a space that no name in a program has
+## (`pkg.structure.methods`).
+pub fn gives_handle(paths: &Paths, def: u32) -> bool:
+    name := paths.segment(def)
+    (
+        name == "structure choices"
+        || name.starts_with("structure members ")
+        || name.starts_with("structure handle ")
+    )
+
 impl Build:
     ## Reads what the settings say the stage knows by name; whether it reads.
     pub fn learn(&self, r: &mut Reader) -> bool:
@@ -253,6 +279,16 @@ impl Build:
     pub fn take_notes(&self) -> List[u32]:
         let mut reads = self.reads
         reads.take()
+
+    ## The note of what an answer read, which it starts with
+    ## ([`Reads.learn`]).
+    pub fn note_of(&self, r: &mut Reader) -> u32:
+        let mut reads = self.reads
+        reads.learn(r)
+
+    ## Writes what the answers of `notes` read.
+    pub fn write_reads(&self, notes: &List[u32], out: &mut Writer) -> void:
+        self.reads.write(notes, out)
 
     pub fn used(&self, note: u32) -> void:
         if note == NONE:
@@ -324,9 +360,7 @@ impl Build:
             out.u32(*w)
         let mut asker = self.asker
         let mut r = reader(asker.ask(kind, &out.bytes))
-        let note = r.u32()
-        if !r.ok():
-            note = NONE
+        note := self.note_of(&mut r)
         self.used(note)
         (r, note)
 
@@ -334,7 +368,7 @@ impl Build:
     pub fn ask_body(&self, kind: string, told: &List[u8]) -> Reader:
         let mut asker = self.asker
         let mut r = reader(asker.ask(kind, told))
-        self.used(r.u32())
+        self.used(self.note_of(&mut r))
         r
     ## What `make` works out of `t`, once: kept with the frame of what that
     ## read, which every use of it reads again.
@@ -535,12 +569,20 @@ impl Build:
         let mut words = [u32(defs.len())]
         for d in defs:
             words.push(tables.def(&*self.paths, *d))
-        # Each item has a note of its own, so the answer has none.
+        # Each item says what it read, so the answer does not.
         let (mut r, _) = self.ask("item", &tables, &words)
         let mut pool = self.pool
         let mut paths = self.paths
         let mut told = self.told
-        let .Some(found) = read_raws(&mut r, &mut *pool, &mut *paths, &mut *told, defs) else:
+        let mut reads = self.reads
+        let .Some(found) = read_raws(
+            &mut r,
+            &mut *pool,
+            &mut *paths,
+            &mut *told,
+            &mut *reads,
+            defs,
+        ) else:
             return false
         let mut raws = self.raws
         let k = 0
@@ -769,6 +811,22 @@ impl Build:
             .None => .None
         self.keep(self.bodies, def, found, &r, note, "a body the driver does not know")
 
+    ## The checked body of `def` for the one body made from it: kept only
+    ## where another already asked for it.
+    pub fn body_once(&self, def: u32) -> Hashed?:
+        match self.kept(self.bodies, &def):
+            .Some(known) =>
+                own := known?
+                return .Some(Hashed { body: own.body.clone(), hash: own.hash })
+            .None => pass
+        let mut tables = self.tables()
+        row := tables.def(&*self.paths, def)
+        let (mut r, _) = self.ask("body", &tables, &[row])
+        found := self.hashed(&mut r)
+        if !r.ok():
+            self.decline("a body the driver does not know")
+        found
+
     ## The parameters `def` at `args` takes with no count, by its declaration:
     ## the one whose loan its result carries, and a default's earlier
     ## arguments that do not copy, which it borrows from its call.
@@ -886,20 +944,38 @@ impl Build:
     ## family over its first argument: a supplied walk's, or a handle
     ## factory's. `.None` for any other instance.
     pub fn member(&self, def: u32, args: u32) -> (*Hashed)?:
-        key := (def, args)
-        match self.kept(self.members, &key):
-            .Some(known) => return known
-            .None => pass
         # A type that implements `Structure` itself has no walk made for it.
         if self.paths.parent(def) == self.known.structure:
             let .Some(on) = self.pool.list_items(args).first() else:
                 return .None
-            if self.open(on) || !self.supplies(on):
+            if self.paths.segment(def) != "walk" || self.open(on) || !self.supplies(on):
                 return .None
+        else if !gives_handle(&*self.paths, def):
+            return .None
+        .Some(self.family_body(def, args)?.code)
+
+    ## The body the compiler wrote for instance `(def, args)`, of a method
+    ## that collection chose as supplied at its first argument: any of a
+    ## generated family's, or a method of a remote trait's of std's `Stub`.
+    ## `.None` for an instance that runs its item's body.
+    pub fn generated(&self, def: u32, args: u32) -> (*Hashed)?:
+        on := self.pool.list_items(args).first()?
+        if self.paths.parent(def) != self.known.structure && !gives_handle(&*self.paths, def):
+            let .Adt(.Declared(of), _) = self.pool.get(on) else:
+                return .None
+            if self.paths.segment(of) != "Stub":
+                return .None
+        .Some(self.family_body(def, args)?.code)
+
+    fn family_body(&self, def: u32, args: u32) -> (*OfFamily)?:
+        key := (def, args)
+        match self.kept(self.members, &key):
+            .Some(known) => return known
+            .None => pass
         let (tables, words) = self.item_words(def, args)?
         let (mut r, note) = self.ask("member", &tables, &words)
-        let found: (*Hashed)? = match self.hashed(&mut r):
-            .Some(own) => .Some(box(own))
+        let found: (*OfFamily)? = match self.hashed(&mut r):
+            .Some(own) => .Some(box(OfFamily { code: box(own), copied: r.u8() != 0 }))
             .None => .None
         self.keep(self.members, key, found, &r, note, "a family the driver does not know")
 
@@ -1138,7 +1214,6 @@ impl Build:
 
     ## The supplied traversal a call in `origin` runs. As in collection, a
     ## private template's own calls run it whatever its receiver implements.
-    ## The answer is [`Build.hashed`]'s.
     pub fn supplied(&self, origin: u32, c: &Callee) -> Supplied?:
         # Only the three methods of `Structure` on a closed type have one.
         let .TraitMethod(trait_, method, self_ty, targs, choice, _) = c else:
@@ -1157,13 +1232,10 @@ impl Build:
         all := pool.list(&[self_ty, pool.list_items(targs)...])
         item := self.item(method)
         args := rowless_in(pool, &item.scope, &item.rows, all)
-        let (tables, words) = self.item_words(method, args)?
-        let (mut r, _) = self.ask("supplied", &tables, &words)
-        code := self.hashed(&mut r)
-        if !r.ok():
-            self.decline("a traversal the driver does not know")
-        let Hashed { body, hash, judged: _ } = code?
-        .Some(Supplied { body, hash, args, kind })
+        found := self.family_body(method, args)?
+        if !found.copied:
+            return .None
+        .Some(Supplied { body: found.code.body.clone(), hash: found.code.hash, args, kind })
 
     ## The private template collection selects for `c`: never for a copy, or
     ## for an implementation someone wrote.
@@ -1306,7 +1378,7 @@ tests:
             let mut tables = table_telling(told)
             let mut words = writer()
             for _ in 0..r.count():
-                words.u32(NONE)
+                words.len(0)
                 words.u8(0)
                 own := t.def(r.u32()).unwrap()
                 words.u32(tables.def(&*paths, self.owner.unwrap_or(own)))
@@ -1316,7 +1388,7 @@ tests:
                         .None => NONE
                 )
             let mut w = writer()
-            w.u32(NONE)
+            w.len(0)
             tables.tell(&*paths, &mut *told, &mut w)
             w.bytes.append(&mut words.bytes)
             w.bytes

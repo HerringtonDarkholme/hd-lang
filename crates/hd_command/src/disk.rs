@@ -517,34 +517,27 @@ impl Program {
 /// entry is why its package has no program; a manifest's own problems are
 /// the program's.
 pub fn load_packages(directories: &[&Path]) -> Result<Vec<Result<Program, String>>, String> {
-    load_edited(directories, None)
-}
-
-/// The same, with `edited` read in place of its package's `hd.toml`.
-fn load_edited(
-    directories: &[&Path],
-    edited: Option<hd_deps::Edits<'_>>,
-) -> Result<Vec<Result<Program, String>>, String> {
     let _span = hd_base::trace::span("phase", || "load package".to_owned());
     // Taken before any file is listed, so a write after it is never trusted
     // as settled (`stamp`).
     let now = std::time::SystemTime::now();
     install();
     let mut remote = hd_deps::Remote::new(crate::cache_root());
-    let loaded = remote.load(directories, edited, hd_deps::Mode::Verify)?;
-    with_libraries(&mut remote, directories, edited, loaded, now)
+    let loaded = remote.load(directories, None, hd_deps::Mode::Verify)?;
+    with_libraries(&mut remote, directories, None, loaded, now)
 }
 
 /// The programs of `loaded`, the packages in `directories` that the program
-/// `hd` listed from the time `now` on.
+/// `hd` listed from the time `now` on, with `edited` in place of a manifest.
 pub(crate) fn with_missing_libraries(
     directories: &[&Path],
+    edited: Option<hd_deps::Edits<'_>>,
     loaded: hd_deps::Loaded,
     now: std::time::SystemTime,
 ) -> Result<Vec<Result<Program, String>>, String> {
     let _span = hd_base::trace::span("phase", || "load package".to_owned());
     let mut remote = hd_deps::Remote::new(crate::cache_root());
-    with_libraries(&mut remote, directories, None, loaded, now)
+    with_libraries(&mut remote, directories, edited, loaded, now)
 }
 
 /// The programs of `loaded`, once the C libraries they need are fetched.
@@ -582,18 +575,7 @@ pub(crate) fn load_members(
 
 /// The package in `root` ([`load_packages`]).
 pub fn load_package(root: &Path) -> Result<Program, String> {
-    load_package_with(root, None)
-}
-
-/// The package in the canonical directory `root`, with `manifest` read in
-/// place of its `hd.toml`.
-pub(crate) fn load_package_with(root: &Path, manifest: Option<&str>) -> Result<Program, String> {
-    let directory = root.to_string_lossy();
-    let edited = manifest.map(|text| hd_deps::Edits {
-        directory: &directory,
-        text,
-    });
-    let [program] = <[_; 1]>::try_from(load_edited(&[root], edited)?)
+    let [program] = <[_; 1]>::try_from(load_packages(&[root])?)
         .map_err(|_| "one package has one program".to_owned())?;
     program
 }

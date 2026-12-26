@@ -2444,7 +2444,7 @@ there is no CLI flag or language rule.
 
 The fixture driver exposes concrete struct declarations through
 `views::inspect_layout`. It uses emission's `mem`, field parts, counted
-walk and cycle analysis. Field names come from `ProgramEnv::data_field_names`;
+walk and cycle analysis. Field names come from the declaration (`pkg.layout.shown.field_names`);
 counted-leaf paths and count labels reuse `layout::value_paths`. Field paths are source names; nested offsets and
 counted-leaf offsets are bytes from the value's base. Conditional leaves
 mark enum/option payloads; the cycle bit uses `cycle::object` for that type.
