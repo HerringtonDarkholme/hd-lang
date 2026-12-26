@@ -14,7 +14,7 @@
 ## Cost: one walk of a function, up to the end of its first branch.
 use pkg.emit.op
 use pkg.emit.op.{BLOCK_EMPTY, BLOCK_RESULT, Op, with}
-use pkg.emit.unit.{CountAction, Func, Ins, Site}
+use pkg.emit.unit.{Func, Ins, Site}
 use pkg.wasm_opt.copies.{Tiny, prepared}
 use pkg.wasm_opt.facts.facts
 use pkg.wasm_opt.ins.{arg, code, code_at, get, ins, is_void, opens, writes_local}
@@ -25,9 +25,9 @@ let MOST: usize = 9
 ## The fewest instructions of a function that is worth one.
 let LEAST: usize = 20
 
-## What a call of `f`, which is function `me` and does the count `action`,
-## becomes a copy of, when it starts with such a test.
-pub fn of(f: &Func, me: u32, action: CountAction?) -> Tiny?:
+## What a call of `f`, which is function `me`, becomes a copy of, when it starts
+## with such a test.
+pub fn of(f: &Func, me: u32) -> Tiny?:
     let .Some(body) = guard(f, me) else:
         return .None
     .Some(
@@ -39,7 +39,7 @@ pub fn of(f: &Func, me: u32, action: CountAction?) -> Tiny?:
                 locals: f.locals.clone(),
                 body,
             },
-            action,
+            .None,
         ),
     )
 

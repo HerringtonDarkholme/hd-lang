@@ -191,7 +191,7 @@ impl Part:
             if final:
                 last.run(f, env, &mut self.check)
             if shared.stays && final && records.made.is_empty() && !read_whole(f, true):
-                match guards.of(f, item.at, .None):
+                match guards.of(f, item.at):
                     .Some(guard) => done.guards.push((item.at, guard))
                     .None => pass
                 done.kept.push((item.at, f.thin()))
