@@ -15,7 +15,6 @@ use hd_base::{Hash128, WasmTarget};
 use hd_opt::steps::Gates;
 use hd_types::Ty;
 
-
 pub(crate) mod wire;
 
 pub(crate) mod request;

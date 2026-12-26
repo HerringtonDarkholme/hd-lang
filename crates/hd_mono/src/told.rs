@@ -14,9 +14,7 @@ use hd_types::{InternPool, Ty, TyList};
 
 use crate::layout::Sub;
 use crate::marks::Value;
-use crate::{
-    CallTarget, Collected, DefIdOrd, Target, TargetKind, VTable, VTableId,
-};
+use crate::{CallTarget, Collected, DefIdOrd, Target, TargetKind, VTable, VTableId};
 
 /// The stores the words name things in.
 #[derive(Clone, Copy)]

@@ -12,8 +12,8 @@ use hd_tir::ir::Body;
 use hd_types::Ty;
 
 use crate::module::wire::Emitted;
-use crate::module::{Facts, Module, ShimRequest};
 use crate::module::wire::{Out, Wire as _};
+use crate::module::{Facts, Module, ShimRequest};
 use crate::ported::{Link, Reads, Unit};
 use crate::units::Keys;
 use crate::{Input, StoredUnit, emit};

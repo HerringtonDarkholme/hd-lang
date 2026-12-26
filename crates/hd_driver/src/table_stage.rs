@@ -13,8 +13,8 @@ use hd_base::{DefId, HashMap, Limit, NotImplemented, Stage, StageResult};
 use hd_host_abi::c::Table;
 use hd_host_abi::schema::Identity;
 use hd_mono::ProgramEnv as _;
+use hd_types::TyList;
 use hd_types::wire::{Tables, Told};
-use hd_types::{Ty, TyList};
 use hd_wasm::ported::{Program, TableAsks};
 
 use super::Env;
@@ -48,7 +48,10 @@ impl Env<'_> {
             )
         };
         let made = self.talk(
-            |w| self.ask_tables(asks, w).ok_or("a type has no wire form".to_owned()),
+            |w| {
+                self.ask_tables(asks, w)
+                    .ok_or("a type has no wire form".to_owned())
+            },
             &mut |request, notes, told| {
                 let of_link = request.starts_with("t_");
                 if !of_link && !request.starts_with("c_") {
@@ -122,9 +125,7 @@ impl Env<'_> {
                 return Program::read(bytes, r.blob(), &types).map(Ok);
             }
             BUG => NotImplemented::bug(Stage::Emit, r.str().to_owned()),
-            VECTOR => {
-                NotImplemented::new(Stage::Emit, "a `std.simd` vector at the host boundary")
-            }
+            VECTOR => NotImplemented::new(Stage::Emit, "a `std.simd` vector at the host boundary"),
             TOO_LARGE => NotImplemented::limit(
                 Stage::Emit,
                 Limit::ValueSize,
