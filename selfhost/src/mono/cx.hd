@@ -114,6 +114,8 @@ pub struct Cx:
     # number: a scan asks about one body's calls.
     loans: (u32, *Loans)? = .None
     census: (u32, *Census)? = .None
+    # How often one was taken.
+    censuses: usize = 0
     scanners: Map[(u32, bool), *Scanner] = {}
     plans: Map[(u32, u32), *BodyPlan?] = {}
     spec: Map[u32, List[bool]?] = {}
@@ -351,6 +353,7 @@ impl Cx:
             .None => box(census(b.body))
         if known.is_none():
             self.census = .Some((b.id, facts))
+            self.censuses += 1
         want := facts.promotable_args(b.body, at)
         if want == 0: (0, 0) else: (want, want & held_args(b.body, at))
 
@@ -1299,3 +1302,30 @@ fn lane_bytes(pool: &Pool, lane: u32, count: u32) -> u64?:
             width := if whole != 0: u64(whole) else if p == F64: 64 else: 32
             .Some(width / 8 * bits)
         _ => .None
+
+tests:
+    use std.testing.assert_equal
+    use pkg.mono.collect_cases.{calls_of, program}
+    use pkg.mono.table_env.table_env
+    use pkg.tir.tag.CALL
+    use pkg.types.pool.I32
+
+    # Scanning the body again for each of its calls cost their square (#1914).
+    it("one census of a body answers for all its calls"):
+        for n in [50usize, 200]:
+            let mut p = program()
+            main := p.def("main")
+            id := p.generic("id")
+            i := u32(I32)
+            row := p.pool.list(&[i])
+            body := calls_of(main, id, &[for _ in 0..n => (i, row)])
+            paths := box(p.paths)
+            env := table_env(paths, &p.defs, p.tables)
+            let mut cx = new_cx(box(p.pool), paths, env, env, false)
+            b := cx.adopt(Held { body: box(body) })
+            let calls: usize = 0
+            for at in 0..b.body.len():
+                if b.body.tags[at] == CALL:
+                    _ := cx.promotable(b, at)
+                    calls += 1
+            assert_equal((calls, cx.censuses), (n, 1))

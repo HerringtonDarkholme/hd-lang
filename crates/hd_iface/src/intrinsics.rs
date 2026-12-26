@@ -18,7 +18,7 @@ pub enum Lowering {
     Plain,
     /// The compiler supplies its code as an ordinary body at each instance,
     /// which takes its arguments by its declared parameters as any function
-    /// does ([`supplies_body`]).
+    /// does.
     Body,
     /// A host operation that crosses the host boundary
     /// (`module.boundary.direction`): each parameter leaves hd through its
@@ -27,16 +27,14 @@ pub enum Lowering {
     Host,
     /// The parameters, by bit, that hold a raw address the intrinsic reads
     /// or writes memory through (`load_u32`, both of `copy`'s, `Ptr.read`):
-    /// an access through one is an access of whatever owns that memory
-    /// ([`raw_addresses`]).
+    /// an access through one is an access of whatever owns that memory.
     Raw(u8),
     /// The parameter, by bit, that holds the raw address the intrinsic
-    /// makes its result from, a local reference (`Ptr.as_ref`,
-    /// [`address_reference`]).
+    /// makes its result from, a local reference (`Ptr.as_ref`).
     Reference(u8),
     /// The parameter whose storage the result is a view of, sharing it
     /// without a copy (`bytes_slice`'s text): the result lives no longer
-    /// than that argument's owner keeps it ([`view_argument`]). An empty
+    /// than that argument's owner keeps it. An empty
     /// view is the empty value and holds no block of the argument's.
     View(u8),
 }
@@ -219,33 +217,6 @@ pub fn lowering(key: &str) -> Option<Lowering> {
         .map(|i| INTRINSICS[i].1)
 }
 
-/// The parameters of intrinsic `key`, by bit, that hold an address it
-/// accesses memory through or makes a reference from; 0 for any other key.
-#[must_use]
-pub fn raw_addresses(key: &str) -> u8 {
-    match lowering(key) {
-        Some(Raw(parameters) | Reference(parameters)) => parameters,
-        _ => 0,
-    }
-}
-
-/// Whether intrinsic `key` makes a local reference from a raw address, as
-/// `Ptr.as_ref` and `Ptr.as_mut` declare; `false` for any other key.
-#[must_use]
-pub fn address_reference(key: &str) -> bool {
-    matches!(lowering(key), Some(Reference(_)))
-}
-
-/// The parameter whose storage intrinsic `key` returns a view of; `None`
-/// for any other key.
-#[must_use]
-pub fn view_argument(key: &str) -> Option<u8> {
-    match lowering(key) {
-        Some(View(parameter)) => Some(parameter),
-        _ => None,
-    }
-}
-
 /// Whether intrinsic `key` is a host operation whose arguments and result
 /// cross the host boundary through their codecs; `false` for any other key.
 #[must_use]
@@ -253,23 +224,15 @@ pub fn crosses_host(key: &str) -> bool {
     lowering(key) == Some(Host)
 }
 
-/// Whether the compiler supplies intrinsic `key`'s code as an ordinary
-/// body; `false` for any other key. A call of one passes its arguments as a
-/// call of any function does, by the declared parameters.
-#[must_use]
-pub fn supplies_body(key: &str) -> bool {
-    lowering(key) == Some(Body)
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{INTRINSICS, view_argument};
+    use super::{INTRINSICS, Lowering, lowering};
 
     #[test]
     fn a_view_is_a_declared_fact_of_its_row() {
-        assert_eq!(view_argument("bytes_slice"), Some(0));
-        assert_eq!(view_argument("string_from_bytes"), None);
-        assert_eq!(view_argument("no_such_key"), None);
+        assert_eq!(lowering("bytes_slice"), Some(Lowering::View(0)));
+        assert_eq!(lowering("string_from_bytes"), Some(Lowering::Plain));
+        assert_eq!(lowering("no_such_key"), None);
     }
 
     #[test]

@@ -1,6 +1,5 @@
-use hd_base::DefId;
-use hd_driver::testing::{RefFacts, TypeFacts, TypeTable, ref_facts};
-use hd_types::{Ty, TyData, TyList};
+use hd_driver::testing::TypeTable;
+use hd_types::Ty;
 
 mod owned_cache_tests {
     use hd_base::{BuildProfile, Hash128};
@@ -319,100 +318,20 @@ mod owned_cache_tests {
 }
 
 #[test]
-fn a_function_beside_a_counted_reference_may_hold_a_local_reference() {
-    let pool = hd_types::InternPool::new();
-    let ptr = DefId::from_raw(1);
-    let boxed = pool.intern_ty(&TyData::Ref {
-        inner: Ty::I32,
-        counted: true,
-        mutable: false,
-    });
-    let callback = pool.intern_ty(&TyData::Fn {
-        params: TyList::EMPTY,
-        result: Ty::I32,
-        row: hd_types::RowId::EMPTY,
-        suspends: false,
-        inputs: hd_types::Inputs::Fixed,
-        deps: hd_types::FnDeps::NONE,
-    });
-    let pair = |right| pool.product(pool.list(&[boxed, right]), None);
-    let mut memo = TypeTable::default();
-    let mut only = |t| {
-        let f = ref_facts(&pool, (ptr, DefId::from_raw(2)), t, &mut memo);
-        f.only_counted && f.counted
-    };
-    assert!(only(pair(Ty::STRING)));
-    assert!(!only(pair(callback)));
-}
-
-/// A suspension holds what its call's arguments held, which its type does
-/// not show (`ref.dep.suspension`): `Suspend[*i32]`, and a tuple holding
-/// one, may hold a suspension, and not only counted references. Their
-/// `holds` stays the type's, which other passes read.
-#[test]
-fn a_suspension_may_hold_what_its_type_does_not_show() {
-    let pool = hd_types::InternPool::new();
-    let (ptr, suspend) = (DefId::from_raw(1), DefId::from_raw(2));
-    let boxed = pool.intern_ty(&TyData::Ref {
-        inner: Ty::I32,
-        counted: true,
-        mutable: false,
-    });
-    let declared = |def, args: &[Ty]| {
-        pool.intern_ty(&TyData::Adt(
-            hd_types::AdtId::Declared(def),
-            pool.list(args),
-        ))
-    };
-    let suspension = declared(suspend, &[boxed]);
-    let mut memo = TypeTable::default();
-    let mut facts = |t| ref_facts(&pool, (ptr, suspend), t, &mut memo);
-    for t in [
-        suspension,
-        pool.product(pool.list(&[Ty::I32, suspension]), None),
-    ] {
-        let f = facts(t);
-        assert!(f.suspension && f.holds && !f.only_counted, "{f:?}");
-    }
-    let plain = facts(declared(suspend, &[Ty::I32]));
-    assert!(plain.suspension && !plain.holds, "{plain:?}");
-    let other = facts(declared(DefId::from_raw(3), &[boxed]));
-    assert!(!other.suspension && other.only_counted, "{other:?}");
-}
-
-#[test]
 fn the_type_table_indexes_pool_types_and_maps_body_local_ones() {
-    let facts = |holds| TypeFacts {
-        refs: RefFacts {
-            holds,
-            ..RefFacts::NONE
-        },
-        layout: None,
-        mode: None,
-        function_input: None,
-        collection: None,
-        by_address: None,
-    };
     let mut table = TypeTable::default();
     let (far, near, local) = (Ty(1_000), Ty(3), Ty(Ty::I32.0 | 0x8000_0000));
     assert!(local.is_local() && !far.is_local());
-    table.insert(far, facts(true));
-    table.insert(near, facts(false));
-    table.insert(local, facts(true));
-    assert!(table.contains(far) && table.contains(near) && table.contains(local));
-    assert!(!table.contains(Ty(999)) && !table.contains(Ty(5_000)));
+    table.entry(far).layout = Some((true, None));
+    table.entry(near).layout = Some((false, None));
+    table.entry(local).layout = Some((false, Some(true)));
+    assert!(table.get(Ty(999)).is_none() && table.get(Ty(5_000)).is_none());
     assert_eq!(table.global.len(), 1_001);
     assert_eq!(table.local.len(), 1);
-    // ruled out: a missing entry; both were inserted above.
-    table.get_mut(near).expect("an entry").layout = Some((true, None));
-    // ruled out: a missing entry; both were inserted above.
-    table.get_mut(local).expect("an entry").layout = Some((false, Some(true)));
-    assert_eq!(table.get(near).and_then(|f| f.layout), Some((true, None)));
-    assert_eq!(
-        table.get(local).and_then(|f| f.layout),
-        Some((false, Some(true)))
-    );
-    assert!(table.get_mut(Ty(7)).is_none());
+    let layout = |t| table.get(t).and_then(|f| f.layout);
+    assert_eq!(layout(far), Some((true, None)));
+    assert_eq!(layout(near), Some((false, None)));
+    assert_eq!(layout(local), Some((false, Some(true))));
 }
 
 /// #3296: a component owned inside a recursive one, by a nested walk on

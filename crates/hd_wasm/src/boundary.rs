@@ -1368,7 +1368,7 @@ fn args_area(
 /// `answer` bytes. Each crosses through the codec `hd_mono` recorded for
 /// the intrinsic (`Cx::note_host_intrinsic`). The leaf keeps its argument
 /// until it ends, as a cold call's frame does: a Drop value moves in (the
-/// caller passes it owned, `OwnCx::pass`), and any other keeps a count of
+/// caller passes it owned, `passes` in selfhost/src/program/calls.hd), and any other keeps a count of
 /// the leaf's own. Cost: one frame and one host operation.
 pub fn step_leaf(input: &Input<'_>, mm: &mut Module, bytes: Ty, answer: Ty) -> StageResult<Helper> {
     let (pool, env) = (input.pool, input.env);
