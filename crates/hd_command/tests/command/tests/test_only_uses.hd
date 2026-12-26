@@ -1,0 +1,116 @@
+## Incremental soundness of uses that only test code makes (#238): a `tests:`
+## block, a test module, an integration test file, a doc test and a dev
+## dependency each use a module no library code uses. After a warm run, an
+## edit of that module's body or API reaches every test program that reads it:
+## a changed result fails the case, a changed signature is reported at each
+## call, never a stale pass.
+use pkg.{Place, exits, manifest, place, program}
+use std.fs.{FsRead, FsWrite}
+use std.host.Env
+use std.process.Process
+
+let EDIT: string = "test_only_uses/an_edit_of_"
+
+# `hd test`, cold then warm: both pass `cases` cases.
+fn warm!(at: &Place, cases: i32) -> void $ Env + FsRead + FsWrite + Process:
+    for round in ["cold", "warm"]:
+        ran := at.hd!(["test"])
+        assert_equal(
+            (ran.stdout, ran.status),
+            ("test result: ok. $cases passed; 0 failed; 0 ignored\n", 0),
+            "$round: ${ran.stderr}",
+        )
+
+# The `PANIC` lines of an `hd test` that fails.
+fn panics!(at: &Place) -> List[string] $ Env + FsRead + FsWrite + Process:
+    ran := at.hd!(["test"])
+    exits(&ran, 1)
+    [for line in ran.stdout.lines() if line.starts_with("PANIC ") => line]
+
+# The `argument-count` errors of an `hd test` that does not compile, sorted.
+fn argument_counts!(at: &Place) -> List[string] $ Env + FsRead + FsWrite + Process:
+    ran := at.hd!(["test"])
+    exits(&ran, 101)
+    [for line in ran.stderr.lines() if line.contains(": argument-count: ") => line].sorted()
+
+# A `tests:` block, a test module, an integration test file and a doc test
+# that use `money.coins`, which no library code uses.
+it("sees an edit of a module that only test code uses in every test"):
+    coins := program!("test_only_uses/coins.hd")
+    shop := place!(
+        "shop",
+        [
+            ("hd.toml", manifest("shop")),
+            ("src/money/coins.hd", coins),
+            # A folder's modules are private to it (`module.vis.parent`).
+            ("src/money/mod.hd", program!("facades/money_coins.hd")),
+            ("src/ledger.hd", program!("test_only_uses/ledger.hd")),
+            ("src/ledger_test.hd", program!("test_only_uses/ledger_test.hd")),
+            ("tests/bill.hd", program!("test_only_uses/bill.hd")),
+        ],
+    )
+    warm!(&shop, 4)
+
+    # A body edit changes what each case computes.
+    shop.write!([("src/money/coins.hd", coins.replace("100", "200"))])
+    assert_equal(
+        panics!(&shop),
+        [
+            "PANIC src/ledger.hd:8: doc ledger.total[0]",
+            "PANIC src/ledger.hd:17: adds cents",
+            "PANIC src/ledger_test.hd:4: checks cents",
+            "PANIC tests/bill.hd:4: bills",
+        ],
+    )
+
+    # An API edit is reported at every call.
+    shop.write!(
+        [
+            (
+                "src/money/coins.hd",
+                program!(EDIT + "a_module_only_test_code_uses_reaches_every_test.hd"),
+            ),
+        ],
+    )
+    assert_equal(
+        argument_counts!(&shop),
+        [
+            "error: src/ledger.hd:18:32: argument-count: `cents` takes 1 argument",
+            "error: src/ledger.hd:8:1: argument-count: `cents` takes 1 argument",
+            "error: src/ledger_test.hd:5:18: argument-count: `cents` takes 1 argument",
+            "error: tests/bill.hd:5:18: argument-count: `cents` takes 1 argument",
+        ],
+    )
+
+# A dev dependency that a `tests:` block and an integration test file use
+# (`module.select.dev-dependencies`).
+it("sees an edit of a dev dependency in its tests"):
+    edit := EDIT + "a_dev_dependency_reaches_its_tests"
+    world := place!(
+        "world",
+        [
+            (
+                "shop/hd.toml",
+                manifest("shop") + "\n[dev-dependencies]\nfixtures = { path = \"../fixtures\" }\n",
+            ),
+            ("shop/src/ledger.hd", program!(edit + ".hd")),
+            ("shop/tests/bill.hd", program!(edit + "_2.hd")),
+            ("fixtures/hd.toml", manifest("fixtures")),
+            ("fixtures/src/lib.hd", program!(edit + "_3.hd")),
+        ],
+    )
+    shop := world.at("shop")
+    warm!(&shop, 2)
+    world.write!([("fixtures/src/lib.hd", program!(edit + "_4.hd"))])
+    assert_equal(
+        panics!(&shop),
+        ["PANIC src/ledger.hd:8: adds a sample", "PANIC tests/bill.hd:4: samples"],
+    )
+    world.write!([("fixtures/src/lib.hd", program!(edit + "_5.hd"))])
+    assert_equal(
+        argument_counts!(&shop),
+        [
+            "error: src/ledger.hd:9:32: argument-count: `sample` takes 1 argument",
+            "error: tests/bill.hd:5:18: argument-count: `sample` takes 1 argument",
+        ],
+    )

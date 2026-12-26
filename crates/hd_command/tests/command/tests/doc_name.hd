@@ -1,0 +1,194 @@
+## `hd doc NAME` with a path dependency (`cli.doc.name.dependency`):
+## `dep.KEY.item` finds the dependency's `pub` items only, prints to standard
+## output, and writes no file; and `hd doc --std` with its pages.
+use pkg.{
+    Place,
+    checkout,
+    exits,
+    manifest,
+    place,
+    plain_page,
+    printed,
+    prints,
+    program,
+    set_modified,
+}
+use std.collections.Set
+use std.encoding.json.parse
+use std.fs.{FsRead, FsWrite, read_text, stat, walk}
+use std.host.Env
+use std.path.Path
+use std.process.Process
+use std.time.Timestamp
+
+let FINDS: string = "doc_name/a_dependency_name_finds_only_its_pub_items"
+
+# What `hd doc ARGS`, which passes, prints.
+fn doc!(at: &Place, args: List[string]) -> string $ Env + FsRead + FsWrite + Process:
+    ran := at.hd!(["doc", args...])
+    exits(&ran, 0)
+    ran.stdout
+
+# The errors of `hd doc ARGS`, which finds nothing and prints nothing.
+fn missed!(at: &Place, args: List[string]) -> string $ Env + FsRead + FsWrite + Process:
+    ran := at.hd!(["doc", args...])
+    exits(&ran, 101)
+    assert_equal(ran.stdout, "")
+    ran.stderr
+
+it("finds only the pub items of a dependency"):
+    shop := place!(
+        "shop",
+        [
+            (
+                "hd.toml",
+                prints("shop")
+                + "\n[dependencies]\nmoney = { path = \"money\" }\ncash-box = { path = \"cash\" }\n",
+            ),
+            ("src/main.hd", program!(FINDS + ".hd")),
+            ("money/hd.toml", prints("money")),
+            ("cash/hd.toml", manifest("cash")),
+            ("cash/src/lib.hd", program!(FINDS + "_2.hd")),
+            ("money/src/lib.hd", program!(FINDS + "_3.hd")),
+        ],
+    )
+    cents := doc!(&shop, ["--out", "site", "dep.money.cents"])
+    assert_equal(cents, program!(FINDS + "_4.hd"))
+    plain_page(cents)
+    assert(!shop.has!("site"))
+    # A hyphenated key is named as source writes it, with an underscore.
+    coins := doc!(&shop, ["dep.cash_box.coins"])
+    assert(coins.starts_with("## `coins`\n"), coins)
+    deps := doc!(&shop, ["dep"])
+    assert(deps.contains("dep.money  local  Money helpers."), deps)
+    assert(deps.contains("dep.cash_box  local"), deps)
+    module := doc!(&shop, ["dep.money"])
+    assert(module.contains("dep.money.cents  pub fn cents"), module)
+    assert_equal(module, doc!(&shop, ["dep.money.pkg"]))
+    assert(module.starts_with("# Module `dep.money`\n"), module)
+    # A private item is not found, even with `--private`, which applies to the
+    # package only (`cli.doc.private-modules`).
+    # cost: three commands.
+    for args in [["dep.money.helper"], ["--private", "dep.money.helper"], ["dep.nope.cents"]]:
+        error := missed!(&shop, args)
+        assert(error.contains("no documented item"), error)
+    near := missed!(&shop, ["dep.money.cent"])
+    assert(near.contains("candidates: dep.money.cents"), near)
+    unknown := missed!(&shop, ["dep.nope.cents"])
+    assert(unknown.contains("dep.cash_box"), unknown)
+
+it("prints the declaration of a std name"):
+    shop := place!(
+        "shop",
+        [("hd.toml", prints("shop")), ("src/lib.hd", "pub fn one() -> i32: 1\n")],
+    )
+    split := doc!(&shop, ["std.text.split"])
+    declared := program!("doc_name/a_std_name_prints_the_lib_std_declaration.hd")
+    assert(split.contains(declared.trim()), split)
+    pad := doc!(&shop, ["std.text.pad_start"])
+    assert(pad.contains("Adds `fill` characters at the start"), pad)
+    page := doc!(&shop, ["--all", "std.text"])
+    assert(page.starts_with("# Module `std.text`\n"), page)
+    # cost: four searches of one page.
+    for part in [
+        "## `process_escapes`",
+        "### `string.split`\n\n```hd\npub fn split(",
+        "parse[T < Parse](self)",
+        "https://example.com",
+    ]:
+        assert(page.contains(part), page)
+    plain_page(page)
+    assert(doc!(&shop, ["std.collections"]).contains("`std.collections.List`"))
+    # `--all` prints the page `hd doc --std` writes, ending in one newline.
+    collections := doc!(&shop, ["--all", "std.collections"])
+    index := doc!(&shop, ["--std"]).trim().strip_prefix("std documentation: ").expect("labelled")
+    written := read_text!(Path(index).with_file_name("collections.md")).unwrap()
+    assert_equal(collections, written.trim_end() + "\n")
+    plain_page(collections)
+    list := doc!(&shop, ["--all", "std.collections.List"])
+    assert(list.starts_with("## `List`\n"), list)
+    assert(list.contains("- `impl Eq for List[T]`"), list)
+    assert(!list.contains("## `ListIter`"), list)
+    # A module the std page set has no page for gets one from its source.
+    own := doc!(&shop, ["--all", "std.collections.list"])
+    assert(own.starts_with("# Module `std.collections.list`\n"), own)
+    plain_page(own)
+    near := missed!(&shop, ["std.text.splt"])
+    assert(near.contains("no documented item") && near.contains("std.text.string.split"), near)
+    # A name near nothing gets no candidates, as rustc suggests none.
+    assert(!missed!(&shop, ["std.text.nope"]).contains("candidates"))
+
+it("makes std's pages for any project and reuses them from the cache"):
+    shop := place!("shop", [("hd.toml", "not a valid project")])
+    first := doc!(&shop, ["--std", "--format", "json"])
+    row := parse(first.lines().next().expect("a line")).unwrap()
+    index := Path(row.get("path").unwrap().as_text().unwrap()).join("index.html")
+    let (_, version) = shop.hd!(["--version"]).stdout.trim().rsplit_once(" ").expect("a version")
+    assert(index.starts_with(shop.cache.join("doc").join(version)), "$index")
+    old := Timestamp::from_unix_milliseconds(1_000_000_000_000)
+    set_modified!(index, old)
+    # Text mode labels the entry page, on a cache hit too.
+    assert_equal(doc!(&shop, ["--std"]), "std documentation: ${printed(index)}\n")
+    assert_equal(doc!(&shop, ["--std", "--format", "json"]), first)
+    assert_equal(stat!(index).unwrap().unwrap().modified, .Some(old))
+    assert(!shop.has!("build"))
+
+# A page for the std modules that a package can import, as the checker
+# decides, and for no other. Each import has its own alias, so repeated child
+# names cannot collide.
+it("makes a page for each std module that a package can import"):
+    user := place!("consumer", [])
+    _ := doc!(&user, ["--std", "--out", "site"])
+    std := checkout!().join("lib/std")
+    let mut modules: List[string] = []
+    # cost: one step per file of std.
+    for entry in walk!(std).unwrap():
+        path := printed(entry.path.strip_prefix(std).unwrap_or(entry.path))
+        match path.strip_suffix(".hd"):
+            .Some(name) if name != "mod" => modules.push(name.strip_suffix("/mod").unwrap_or(name))
+            _ => pass
+    imports := [for i in 0..modules.len(
+    ) => "use std.${modules[i].replace("/", ".")} as module$i\n"]
+    user.write!([("hd.toml", manifest("consumer")), ("src/lib.hd", imports.join(""))])
+    checked := user.hd!(["check", "--format", "json"])
+    let mut hidden: Set[u64] = Set::new()
+    # cost: one step per diagnostic, at most a few per module.
+    for line in checked.stdout.lines():
+        row := parse(line).unwrap()
+        match row.get("code").and_then(fn(code): code.as_text()):
+            # A runtime module reports std-only-use before its visibility.
+            .Some(code) if code == "private-module" || code == "std-only-use" =>
+                _ := hidden.insert(row.get("line").unwrap().as_u64().unwrap())
+            .Some(code) => assert_equal(code, "unused-import", line)
+            .None => pass
+    assert(!hidden.is_empty(), checked.stdout)
+    for i in 0..modules.len():
+        path := modules[i]
+        assert_equal(user.has!("site/$path.html"), !hidden.contains(&u64(i + 1)), "std.$path")
+
+it("browses std without a manifest"):
+    here := place!("empty", [])
+    directory := doc!(&here, ["std"])
+    assert(directory.contains("\nstd.collections  The collection types"), directory)
+    assert(!directory.contains("std.archive.zip  "), directory)
+    collections := doc!(&here, ["std.collections"])
+    assert(collections.contains("std.collections.List  pub struct List[T]"), collections)
+    assert(!collections.contains("std.collections.List.sort  "), collections)
+    list := doc!(&here, ["std.collections.List"])
+    assert(
+        list.contains(
+            "std.collections.List.sort  pub fn sort(&mut self) -> void  Sorts the list in place",
+        ),
+        list,
+    )
+    sort := doc!(&here, ["std.collections.List.sort"])
+    assert(sort.contains("xs.sort()") && sort.contains("O(n log n)"), sort)
+    assert_equal(doc!(&here, ["List.sort"]), sort)
+    assert(sort.contains("`std.collections.List.sorted`"), sort)
+    assert(doc!(&here, ["--all", "std.collections.List"]).contains("xs.sort()"))
+    ambiguous := doc!(&here, ["new"])
+    assert(ambiguous.count("\n") > 1 && ambiguous.contains("std.collections.List.new"), ambiguous)
+    assert(missed!(&here, ["List.srot"]).contains("List.sort"))
+    # cost: two commands.
+    for name in ["pkg", "dep"]:
+        assert(here.hd!(["doc", name]).status != 0, name)

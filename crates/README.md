@@ -27,7 +27,7 @@ in each crate's `Cargo.toml`.
 | `hd_opt` | Pipelines and their gates, keyed by (engine target, level) | [Optimization pipelines](hd_opt/DESIGN.md) |
 | `hd_wasm` | The linear-memory backend, the only one: reference-counted values in linear memory, one module per program | [Linear-memory layout](hd_wasm/DESIGN.md#23-linear-memory-layout) |
 | `hd_cache` | Cache keys, entry framing, memory and disk stores | [Cache](hd_cache/DESIGN.md#5-cache) |
-| `hd_deps` | Runs the package stage (`selfhost/src/project`, `selfhost/src/deps`): manifests, version selection, `git` fetching, tree hashes, `hd.sum` | [Dependencies](../spec/cli/command-line.md#dependencies) |
+| `hd_deps` | The packages that the program `hd` loaded (`selfhost/src/project`, `selfhost/src/deps`: manifests, version selection, `git` fetching, tree hashes, `hd.sum`), as the driver takes them, and std on disk | [Dependencies](../spec/cli/command-line.md#dependencies) |
 | `hd_run` | Engine-neutral program loading and run outcomes | [Runtime](hd_run_wasmtime/DESIGN.md#16-runtime), [execution engines](../docs/compiler/engines-and-test-runner.md#18-execution-engines-and-tiers) |
 | `hd_run_wasmtime` | The wasmtime engine and its host providers | [Runtime and host interface](hd_run_wasmtime/DESIGN.md) |
 | `hd_sched` | Serial, stepping, and threaded task executors; leaf crate | [Scheduler](hd_sched/DESIGN.md) |
@@ -96,7 +96,7 @@ tuned for wasmtime, which `hd --engine wasmtime FILE.wasm` runs. Every
 target's module runs on every engine; a mismatch costs only speed. The
 REPL builds for wasmtime and `hd_web` for the browser.
 
-The REPL (`hd` with no arguments on a terminal, `hd_command/src/repl.rs`) runs on
+The REPL (`hd` with no arguments on a terminal, `selfhost/src/command/repl.hd`) runs on
 wasmtime only, so its line editor (`rustyline`) and Ctrl-C handler (`ctrlc`)
 come with the feature too. An `hd` without it says the REPL needs wasmtime
 and exits with status 101; piped standard input still runs as a program.
@@ -233,7 +233,7 @@ check keys, so it cannot reuse an unchecked result.
   and parser's times on the largest files. `HD_STAGE_ONLY` filters the corpus by path prefix
   (`generated/` names the generated inputs).
 - CLI compile/run fixtures are in `hd_command/tests/cases/samples/` and exercised by
-  `hd_command/tests/all/run.rs`; documented programs remain in `../examples/`.
+  `hd_command/tests/command/tests/run.hd`; documented programs remain in `../examples/`.
 - The implementation-neutral suite is in `spec/conformance/`. Every
   indexed case must pass except a row of
   [`KNOWN_FAILURES.tsv`](../KNOWN_FAILURES.tsv) (`path`, `issue`,
@@ -347,11 +347,8 @@ The lexer, the parser, the skims, the resolver, the emitter, the optimizer of
 Wasm and the linker are written in hd alone (`selfhost/src/`), and every `hd`
 runs their embedded stages: the front stage
 ([crates/hd_iface/DESIGN.md §4.13](hd_iface/DESIGN.md#413-the-stage-frame))
-the optimizer stage and the code stage. The checker has an hd version beside
-the Rust one, which `HD_SELFHOST=check` puts in its place, for a test or a
-measurement, and what it declines the Rust one takes. `HD_SELFHOST=opt,code`
-builds the optimizer and the code stage from `selfhost/` (or
-`HD_SELFHOST_PATH`), in place of the embedded ones.
+the optimizer stage and the code stage. To try an edit of one, run
+`scripts/build-stages.sh` and build `hd` again.
 
 - **Nothing stands in for a stage.** What it fails on is an internal error
   that names the stage and the file or the unit.

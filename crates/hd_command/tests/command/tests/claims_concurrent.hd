@@ -1,0 +1,56 @@
+## Several `hd check` commands over one reused cache, round after round
+## (#2018). Each round edits every module, so every command misses each
+## module's `check` entry together with the others, and claims or waits for
+## it. A module of many bodies checks them on the pool, whose join lets the
+## worker run another module's check while the first one's claim is held: that
+## task must not wait for another command's claim. Before #2018 a debug `hd`
+## panicked there ("waiting for a claim while holding ..."), and a release one
+## let the held claim go.
+use pkg.{Place, exits, manifest, place, program}
+use std.process.Stdio
+use std.time.minutes
+
+# Commands in a round, modules in a package, functions in a module (past the
+# 32 bodies at which a module checks its bodies in parallel), and rounds.
+let COMMANDS: i32 = 4
+let MODULES: i32 = 16
+let FUNCTIONS: i32 = 200
+let ROUNDS: i32 = 8
+
+# Each module's text names the round, so its `check` key is new.
+fn package(round: i32, calls: string) -> List[(string, string)]:
+    modules := 0..MODULES
+    functions := fn(m: i32) -> string:
+        [for f in 0..FUNCTIONS => "pub fn f${m}_$f(x: i32) -> i32:\n    return x * $round + $f\n\n"].join(
+            "",
+        )
+    uses := [for m in modules => "use pkg.m$m.f${m}_0\n"].join("")
+    # `calls` ends at `return`; its operand is on the same line.
+    sum := [for m in modules => "f${m}_0($m)"].join(" + ")
+    [
+        ("hd.toml", manifest("claims")),
+        ("src/lib.hd", "$uses${calls.trim_end()} $sum\n"),
+        [for m in modules => ("src/m$m.hd", functions(m))]...,
+    ]
+
+it("never waits inside a claim", timeout=10minutes):
+    root := place!("claims", [])
+    dirs := [for i in 0..COMMANDS => root.at("p$i")]
+    calls := program!("claims_concurrent/write_package.hd")
+    # The images alone are shared: the entries are what this test is about.
+    root.own_objects!()
+    # cost: COMMANDS child processes a round, run at once.
+    for round in 0..ROUNDS:
+        for dir in &dirs:
+            dir.write!(package(round, calls))
+        let mut children = []
+        for dir in &dirs:
+            children.push(
+                dir.command!(["check"])
+                    .stdout(Stdio.Piped)
+                    .stderr(Stdio.Piped)
+                    .spawn!()
+                    .expect("hd"),
+            )
+        for child in children:
+            exits(&child.wait!().expect("hd"), 0)

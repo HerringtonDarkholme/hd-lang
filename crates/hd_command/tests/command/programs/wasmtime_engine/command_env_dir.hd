@@ -1,0 +1,12 @@
+use std.process.{Command, Process}
+use std.path.Path
+
+fn show!(command: *mut Command) -> void $ Console + Process:
+    match command.run!():
+        .Ok(out) => println("[${out.stdout}] ${out.status}")
+        .Err(error) => println("${error}")
+
+pub fn main!() -> void $ Console + Process:
+    probe := "printf '%s|%s|%s' \"\$HD_CMD_A\" \"\$HD_CMD_KEPT\" \"\$(basename \"\$PWD\")\""
+    show!(Command::new("sh").args(["-c", probe]).env("HD_CMD_A", "first").env("HD_CMD_A", "second").current_dir(Path("kid")))
+    show!(Command::new("sh").args(["-c", probe]).current_dir(Path("nowhere")))

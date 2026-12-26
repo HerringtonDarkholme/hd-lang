@@ -1,0 +1,354 @@
+## C providers on Wasmtime (#2388 step 4): `hd run` opens a package's
+## `native/TARGET/` library, takes its entry symbol, checks the table and calls
+## `create`, binds every called slot, and calls `destroy` at the instance's
+## close, trap or not (`cli.host.c.file`, `entry`, `check`, `create`,
+## `thread`). The libraries are the Rust sources of `programs/c_providers`,
+## built inside the tests with what the header that `hd build` writes says
+## (`src/library.hd`); no binary is checked in.
+use pkg.library.{build, file, hash, target}
+use pkg.{Place, exits, place, prints, program, tested, unix, wasmtime}
+use std.encoding.json.{Json, encode_pretty, parse}
+use std.fs.{FsRead, FsWrite, read_bytes, read_text, rename, stat, write_bytes, write_text}
+use std.host.{Env, Sys}
+use std.process.Process
+use std.testing.TestRunner
+use std.time.minutes
+
+let HOST: string = "\n[host]\n\"main.Probe\" = { c = \"hd_probe\" }\n"
+let GRANT: string = "\"pkg.main.Probe\" = true\n"
+
+# The package `probe_app` with `files`, built once so that `hd build` writes
+# its header.
+fn package!(
+    name: string,
+    files: List[(string, string)],
+) -> Place $ Env + FsRead + FsWrite + Process + TestRunner:
+    wasmtime()
+    at := place!(name, files)
+    exits(&at.hd!(["build"]), 0)
+    at
+
+# The package whose program calls every method of `Probe`.
+fn probe!(name: string) -> Place $ Env + FsRead + FsWrite + Process + TestRunner:
+    package!(
+        name,
+        [
+            ("hd.toml", prints("probe_app") + GRANT + HOST),
+            ("src/main.hd", program!("c_providers/main.hd")),
+        ],
+    )
+
+# Builds the library of `at`, with its table's hash, ABI version and entry
+# symbol.
+fn build_probe!(
+    at: &Place,
+    hash: string,
+    abi: string = "1",
+    entry: string = "hd_probe_Probe",
+) -> void $ Env + FsRead + FsWrite + Process + Sys:
+    build!(
+        at,
+        "hd_probe",
+        "c_providers/probe.rs",
+        [("__HASH__", hash), ("__ABI__", abi), ("__ENTRY__", entry)],
+    )
+
+# Builds the library that serves `Probe`.
+fn serve_probe!(at: &Place) -> void $ Env + FsRead + FsWrite + Process + Sys:
+    build_probe!(at, hash!(at, "probe_app", "hd_probe_Probe"))
+
+# Every row of the C value table crosses through the bound slots: each integer
+# width and sign (stack arguments past the integer registers included), `f32`
+# and `f64` (past the float registers too), `bool`, a narrow and a 64-bit
+# result, a string's bytes, a list's elements, and `&mut` writes through a
+# list, a number and a `&f64`. With no `--engine`, a module whose every root
+# trait has a C provider runs on Wasmtime (decision 7). `destroy` runs at the
+# close of a run that ends and of one that traps.
+it("binds every row of the value table and destroys at the close", timeout=10minutes):
+    at := probe!("round-trip")
+    serve_probe!(&at)
+    ran := at.hd!(["run"])
+    exits(&ran, 0)
+    assert_equal(
+        (ran.stdout, ran.stderr),
+        (
+            "ints -123343511\nfloats 11236.0\nhalf 0.75 flag false true\n"
+            + "narrow -7 wide 18446744073709551614\ntext 506\nsum 256\n"
+            + "fill 1 2 3 kept 0 at 44\ncount 1 2\nmany 5024.0\n",
+            "probe destroyed\n",
+        ),
+    )
+    # The same module prebuilt, on a named Wasmtime.
+    prebuilt := at.hd!(["build/debug/probe_app.wasm", "--engine", "wasmtime"])
+    assert_equal(prebuilt.stdout, ran.stdout, prebuilt.stderr)
+    # A Wasm64 module's addresses, lengths and `usize`s are 64-bit
+    # (`cli.target.engines`).
+    wide := at.hd!(["run", "--target", "wasm64"])
+    assert_equal(wide.stdout, ran.stdout + "sizes 5000000003 2 4 10000000000\n", wide.stderr)
+    # A trap still closes the instance, and `destroy` runs.
+    at.write!([("src/main.hd", at.read!("src/main.hd") + "    panic(\"boom\")\n")])
+    trapped := at.hd!(["run"])
+    assert(trapped.status != 0, trapped.stdout)
+    assert(trapped.stderr.contains("panic: explicit-panic: boom"), trapped.stderr)
+    assert(trapped.stderr.contains("probe destroyed"), trapped.stderr)
+
+# The trait `Probe`, without the program after it.
+fn probe_trait!() -> string $ FsRead:
+    program!("c_providers/main.hd").split_once("pub fn main").unwrap()._0
+
+# A program with a C provider starts real threads (#3339): a thread's instance
+# links the provider's imports with no provider behind them
+# (`module.rt.thread.spawn`, `cli.host.c.thread`), so `background!` does not
+# fall back to the calling thread (`std-thread.background.here` is only for a
+# host that starts no threads). The closure waits for a flag that another task
+# sets, which it sees only when it runs on another thread; on the calling
+# thread it gives up after a bounded spin.
+it("runs background work on another thread", timeout=10minutes):
+    at := package!(
+        "thread",
+        [
+            ("hd.toml", "${prints("probe_app")}Workers = true\n$GRANT$HOST"),
+            ("src/main.hd", program!("c_providers/thread.hd") + probe_trait!()),
+        ],
+    )
+    serve_probe!(&at)
+    ran := at.hd!(["run"])
+    exits(&ran, 0)
+    # A worker is another instance of the module, which links the provider's
+    # imports the same way (`std-remote.workers.host`). No thread instance
+    # failed to start, and the provider was destroyed once.
+    assert_equal(
+        (ran.stdout, ran.stderr),
+        (
+            "narrow -7\non another thread: true\ntext 506\nsum 256\nsizes 0 1\n42\n",
+            "probe destroyed\n",
+        ),
+    )
+    # The heap such a program shares with its threads is a Wasm64 one too, so
+    # the provider reads the string and the list, and writes the `usize`s,
+    # through 64-bit addresses and lengths.
+    wide := at.hd!(["run", "--target", "wasm64"])
+    assert_equal(
+        (wide.stdout, wide.stderr),
+        (ran.stdout.replace("sizes 0 1", "sizes 5000000003 2"), "probe destroyed\n"),
+    )
+
+# `hd install` copies the C library into the installation and records its
+# SHA256 (`cli.install.c-provider-copy`). The installed command binds the copy
+# with no package directory left, from a portable and from a native artifact
+# (`cli.install.no-checkout`), and a reinstall reclaims the replaced copy
+# (`cli.uninstall.payload`). A tampered copy refuses before the guest starts,
+# naming the reinstall command (`cli.install.hash`).
+it("binds the copied library of an installed command", timeout=10minutes):
+    package := probe!("package")
+    serve_probe!(&package)
+    want := package.hd!(["run"]).stdout
+    home := place!("home", [])
+    let (source, away) = (package.root, home.root.join("away"))
+    store := home.root.join("store")
+    let mut copies = []
+    for (how, format) in [(["--format", "wasm"], "wasm"), (["--engine", "wasmtime"], "cwasm")]:
+        exits(&home.hd!(["install", "$source", "--root", "$store", how...]), 0)
+        registry := parse(read_text!(store.join("installed/registry.json")).unwrap()).unwrap()
+        text := fn(path: string) -> string:
+            registry.pointer("/commands/probe_app/$path")
+                .and_then(fn(value): value.as_text())
+                .expect("$path in $registry")
+        assert_equal(
+            (text("format"), text("c/0/library"), text("c/0/package")),
+            (format, "hd_probe", "probe_app"),
+        )
+        copy := store.join("installed")
+            .join(text("generation"))
+            .join("native")
+            .join(text("c/0/sha256"))
+            .join(file("hd_probe"))
+        assert(stat!(copy).unwrap().is_some(), "$copy")
+        copies.push(copy)
+        # The package, its library included, is gone at invocation.
+        rename!(source, away).unwrap()
+        ran := home.hd!(["--installed", "$store", "probe_app", "--"])
+        assert_equal((ran.status, ran.stdout, ran.stderr), (0, want, "probe destroyed\n"))
+        rename!(away, source).unwrap()
+    assert(stat!(copies[0]).unwrap().is_none(), "the replaced copy stays")
+    write_bytes!(copies[1], [read_bytes!(copies[1]).unwrap()..., 0]).unwrap()
+    ran := home.hd!(["--installed", "$store", "probe_app", "--"])
+    exits(&ran, 101)
+    assert_equal(ran.stdout, "", "the guest started")
+    for part in ["`hd_probe` hash mismatch", "reinstall with hd install"]:
+        assert(ran.stderr.contains(part), ran.stderr)
+
+# Each library that cannot serve the trait refuses the run before the guest
+# starts, naming the package, the target triple and the trait: a missing file
+# for the triple (`cli.host.c.library-missing`), a missing entry symbol
+# (`cli.host.c.entry`), another ABI version and another contract hash
+# (`cli.host.c.check`).
+it("refuses a library that cannot serve its trait", timeout=10minutes):
+    at := probe!("refusals")
+    target := target!()
+    refused := fn!(what: string, parts: List[string]) -> void:
+        ran := at.hd!(["run", "--engine", "wasmtime"])
+        exits(&ran, 101)
+        assert_equal(ran.stdout, "", "$what: the guest started")
+        assert(!ran.stderr.contains("probe destroyed"), "$what: ${ran.stderr}")
+        for part in ["probe_app", target, "main.Probe", parts...]:
+            assert(ran.stderr.contains(part), "$what: $part in ${ran.stderr}")
+    refused!("missing file", ["native-provider-missing", "hd_probe"])
+    good := hash!(&at, "probe_app", "hd_probe_Probe")
+    build_probe!(&at, good, entry="other_Probe")
+    refused!("missing symbol", ["exports no `hd_probe_Probe`"])
+    build_probe!(&at, good, abi="2")
+    refused!("ABI version", ["C ABI version 2", "needs version 1"])
+    build_probe!(&at, "[0; 16]")
+    refused!("contract hash", ["0".repeat(32), "another version"])
+    # Node has no provider for a C-only trait (`cli.host.c.engine`).
+    node := at.hd!(["run", "--engine", "node"])
+    assert(node.stderr.contains("native-provider-missing"), node.stderr)
+
+# A C-bound trait returns handles of another C-bound trait from the same
+# library (`module.host.package.c-handles`, decision 1): the header lists both
+# tables, `hd run` calls each handle's own object and destroys it at its last
+# release, and `hd test` on Wasmtime runs a task that reaches the library
+# (`cli.host.c.create`).
+it("returns handles, and reaches the library from a test", timeout=10minutes):
+    let mut files = []
+    # cost: the package's five files.
+    for path in ["hd.toml", "src/store.hd", "src/lib.hd", "tasks/walk.hd", "tests/walk.hd"]:
+        files.push((path, program!("c_providers/store_app/$path")))
+    at := package!("handles", files)
+    header := at.read!("native/include/store_app.h")
+    for part in [
+        "    void *(*open)(void *self, int32_t from);",
+        "const hd_Cursor *hd_store_Cursor(void);",
+        "NULL: a method's result makes each handle",
+    ]:
+        assert(header.contains(part), header)
+    build!(
+        &at,
+        "hd_store",
+        "c_providers/store.rs",
+        [
+            ("__STORE__", hash!(&at, "store_app", "hd_store_Store")),
+            ("__CURSOR__", hash!(&at, "store_app", "hd_store_Cursor")),
+        ],
+    )
+    ran := at.hd!(["run", "walk"])
+    exits(&ran, 0)
+    assert_equal(ran.stdout, "11 12 21\n")
+    for line in ["cursor 12 destroyed", "cursor 21 destroyed", "store destroyed"]:
+        assert(ran.stderr.contains(line), ran.stderr)
+    wide := at.hd!(["run", "walk", "--target", "wasm64"])
+    assert_equal(wide.stdout, "11 12 21\n", wide.stderr)
+    test := at.hd!(["test", "--engine", "wasmtime"])
+    exits(&test, 0)
+    assert(test.stdout.contains("1 passed"), test.stdout)
+
+# A C provider's `!` methods complete from threads of the library's own
+# (`cli.host.c.thread`): a `List[u8]` and a `Result`'s `i32` error
+# (`cli.host.c.bytes`), an `i64` and a `usize` (`cli.host.c.complete-types`). A
+# `race!` whose timer wins cancels a pending C read: its abort slot runs once,
+# before the guest goes on, with `completed` false, and the provider is
+# destroyed after it (`cli.host.c.abort`, `cli.host.c.token`). Before that, a
+# library that leaves a called method's slot or its abort slot empty refuses
+# the run before the guest starts or any `create` runs (`cli.host.c.slot`,
+# `cli.host.c.abort-slot`).
+it("cancels a read in a race and runs its abort slot once", timeout=10minutes):
+    at := package!(
+        "suspends",
+        [
+            ("hd.toml", program!("c_providers/reader_app/hd.toml")),
+            ("src/main.hd", program!("c_providers/reader_app/src/main.hd")),
+        ],
+    )
+    hash := hash!(&at, "reader_app", "hd_reader_Reader")
+    build_reader := fn!(read: string, abort: string) -> void:
+        build!(
+            &at,
+            "hd_reader",
+            "c_providers/reader.rs",
+            [("__HASH__", hash), ("__READ__", read), ("__READ_ABORT__", abort)],
+        )
+    for (read, abort, empty) in [
+        ("None", "Some(abort)", "slot"),
+        ("Some(read)", "None", "abort slot"),
+    ]:
+        build_reader!(read, abort)
+        ran := at.hd!(["run"])
+        exits(&ran, 101)
+        assert_equal(ran.stdout, "", "the guest started")
+        for part in [
+            "`hd_reader` of package `reader_app` leaves the $empty of",
+            "main.Reader\"'s method `read` empty",
+        ]:
+            assert(ran.stderr.contains(part), ran.stderr)
+        assert(!ran.stderr.contains("reader destroyed"), ran.stderr)
+    build_reader!("Some(read)", "Some(abort)")
+    # On Wasm64 the slots' tokens, bytes and `usize`s are the same.
+    for target in ["wasm32", "wasm64"]:
+        ran := at.hd!(["run", "--target", target])
+        assert_equal(
+            (ran.status, ran.stdout, ran.stderr),
+            (
+                0,
+                "ok 2 [104, 105]\nerror 5\ntotal 400000000000 size 10\nerror -1\naborts 1 discarded 0\n",
+                "read aborted\nreader destroyed\n",
+            ),
+            target,
+        )
+
+# A durable run binds a package's C provider and journals its calls, as std's
+# (`docs/compiler/durable-runs.md`, "Recording"). The run is a named executable
+# at `src/tools/charge.hd`, in a package with no `src/main.hd`. It pins the
+# trait's identity (`module.host.package.identity`), its package and that
+# entry; a resume selects the provider again for the same entry, serves the
+# finished call from the journal, and refuses a run whose pinned provider is
+# not the one the package now selects.
+it("journals a provider's calls in a durable run and pins it", timeout=10minutes):
+    unix()
+    at := package!(
+        "durable",
+        [
+            (
+                "hd.toml",
+                "${prints("probe_app")}Clock = true\n\"pkg.probe.Probe\" = true\n\n"
+                + "[host]\n\"probe.Probe\" = { c = \"hd_probe\" }\n\n"
+                + "[[executable]]\nname = \"charge\"\nmodule = \"tools.charge\"\n",
+            ),
+            ("src/probe.hd", probe_trait!()),
+            ("src/tools/charge.hd", program!("c_providers/durable.hd")),
+        ],
+    )
+    serve_probe!(&at)
+    # The provider's call and its result, the line's two rows, then the wait's
+    # call.
+    command := at.command!(["run", "--engine", "wasmtime", "--durable", "charge"])
+    given := command.args.clone()
+    command.program = "interrupted"
+    command.args = ["5", given...]
+    started := command.run!().unwrap()
+    let (id, line) = started.stdout.trim().split_once(" ").expect(started.stderr)
+    assert_equal(line, "text 303", "the program runs")
+    file := at.root.join(".hd/runs/$id/run.json")
+    pinned := read_text!(file).unwrap()
+    config := parse(pinned).unwrap()
+    assert_equal(config.get("entry"), .Some(Json.Text("src/tools/charge.hd")), pinned)
+    assert(config.pointer("/providers/1").is_none(), pinned)
+    identity := config.pointer("/providers/0").and_then(fn(name): name.as_text()).expect(pinned)
+    assert(identity.ends_with("Probe"), pinned)
+    # Another pinned provider than the package selects: refused.
+    foreign := pinned.replace(encode_pretty(identity).unwrap(), "\"${identity}2\"")
+    assert(foreign != pinned, pinned)
+    write_text!(file, foreign).unwrap()
+    refused := at.hd!(["resume", id])
+    exits(&refused, 1)
+    assert_equal(refused.stderr.lines().count(), 1, refused.stderr)
+    assert(refused.stderr.starts_with("error: "), refused.stderr)
+    assert(refused.stderr.contains("which this hd does not serve"), refused.stderr)
+    write_text!(file, pinned).unwrap()
+    # The text call is served from the journal; the provider is created afresh,
+    # so its count starts again.
+    resumed := at.hd!(["resume", id])
+    assert_equal(
+        (resumed.status, resumed.stdout, resumed.stderr),
+        (0, "count 1 2\n", "probe destroyed\n"),
+    )

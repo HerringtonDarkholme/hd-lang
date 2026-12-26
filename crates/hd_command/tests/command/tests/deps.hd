@@ -1,0 +1,700 @@
+## Remote dependencies end to end (`cli.dep.*`, `cli.sum.*`, `cli.cache.*`),
+## with no network: `src/world.hd` makes the remotes.
+use pkg.world.{Files, World, manifest_line, needing, sum_lines, world}
+use pkg.{exits, has_wasmtime, prints, program, tested}
+use std.fs.{FsRead, FsWrite, create_dir_all, remove_dir_all, remove_file, rename, stat, symlink}
+use std.host.Env
+use std.path.Path
+use std.process.Process
+use std.time.{elapsed, monotonic, s}
+
+let TEXT: string = "github.com/acme/text"
+
+# `needs` of a package that requires `text` at `version`.
+fn text(version: string) -> string:
+    "text = \"$TEXT@$version\"\n"
+
+# A version of the package `text`, whose library is `lib`.
+fn library(lib: string) -> Files:
+    [("hd.toml", prints("text")), ("src/lib.hd", lib)]
+
+fn says(version: string) -> Files:
+    library("pub fn greeting() -> string: \"hello from $version\"\n")
+
+fn v12!() -> Files $ FsRead:
+    library(program!("deps/text_v12.hd"))
+
+# A program that prints the greeting of `text`.
+fn greets!() -> string $ FsRead:
+    program!("deps/app_main.hd")
+
+# `text` with the releases 1.0.0 and 1.2.0.
+fn two!(on: &World) -> void $ Env + FsRead + FsWrite + Process:
+    on.remote!("text", [("v1.0.0", says("1.0")), ("v1.2.0", v12!())])
+
+# Makes the files under `path` writable: a cache's entries are read-only
+# (`cli.cache.read-only`).
+fn unlock!(on: &World, path: string) -> void $ Env + FsRead + FsWrite + Process:
+    exits(&on.command!("chmod", ".", ["-R", "u+w", path]).run!().unwrap(), 0)
+
+# `hd fetch` records the hashes, `hd run` builds against the fetched library,
+# and once cached it needs neither the repository nor git.
+it("records hashes in a fetch, and runs offline"):
+    on := world!()
+    two!(&on)
+    on.app!("app", text("1.0.0"), greets!())
+    # Without hd.sum lines, a build fails before it fetches anything
+    # (`cli.dep.missing-sum.manifest`).
+    missing := on.fails!("app", ["check", "--format", "json"])
+    assert(missing.contains("\"code\":\"missing-sum-entry\""), missing)
+    assert(missing.contains("\"file\":\"hd.toml\",\"line\":8"), missing)
+    assert(stat!(on.at.cache.join("pkg")).unwrap().is_none(), "it fetched")
+
+    fetched := on.passes!("app", ["fetch"]).stderr
+    assert(fetched.contains("hd: fetching $TEXT@1.0.0"), fetched)
+    sum := on.read!("app/hd.sum")
+    assert_equal(sum, sum_lines("$TEXT@1.0.0", &says("1.0")))
+    # The entry holds the tree, read-only, with its hash recorded beside it.
+    entry := on.at.cache.join("pkg/$TEXT@1.0.0")
+    assert(stat!(entry.join("src/lib.hd")).unwrap().unwrap().readonly, "a writable entry")
+    assert(stat!(entry.join(".git")).unwrap().is_none(), "git's folder is there")
+    let (_, hash) = sum.lines().next().unwrap().split_once(" ").unwrap()
+    recorded := on.at.cache.join("hash/$TEXT@1.0.0").to_string()
+    assert_equal(on.read!(recorded), hash + "\n")
+
+    assert_equal(on.passes!("app", ["run"]).stdout, "hello from 1.0\n")
+    # A second fetch finds everything: no fetch, no change.
+    again := on.passes!("app", ["fetch"]).stderr
+    assert(!again.contains("fetching"), again)
+    assert_equal(on.read!("app/hd.sum"), sum)
+
+    # The repository is gone and git is not on PATH: the cache serves every
+    # version (`cli.dep.offline`).
+    on.forget!("text")
+    assert_equal(on.passes!("app", ["run"]).stdout, "hello from 1.0\n")
+    empty := on.path("home").to_string()
+    if !has_wasmtime():
+        # Such a command needs Node, and nothing else.
+        node := on.command!("sh", ".", ["-c", "command -v node"]).run!().unwrap().stdout
+        symlink!(Path(node.trim()), on.path("home").join("node")).unwrap()
+    exits(&on.command!(tested!(), "app", ["check"]).env("PATH", empty).run!().unwrap(), 0)
+    # A build never writes hd.sum (`cli.dep.build-records`).
+    assert_equal(on.read!("app/hd.sum"), sum)
+
+# A tampered `hd.sum` line or cache entry is `sum-mismatch`, never a warning,
+# and `hd fetch` never replaces an entry (`cli.dep.verify`,
+# `cli.dep.verify.manifest`, `cli.sum.keep`).
+it("reports a line or an entry that was tampered with"):
+    on := world!()
+    on.remote!("text", [("v1.0.0", says("1.0"))])
+    on.app!("app", text("1.0.0"), greets!())
+    exits(&on.hd!("app", ["fetch"]), 0)
+    good := on.read!("app/hd.sum")
+    forged := "h1:${"A".repeat(43)}="
+    let (tree, manifest) = good.split_once("\n").unwrap()
+    # cost: three commands for each of two lines.
+    for bad in ["$TEXT@1.0.0 $forged\n$manifest", "$tree\n$TEXT@1.0.0/hd.toml $forged\n"]:
+        on.at.write!([("app/hd.sum", bad)])
+        checked := on.fails!("app", ["check", "--format", "json"])
+        assert(checked.contains("\"code\":\"sum-mismatch\",\"severity\":\"error\""), checked)
+        ran := on.fails!("app", ["run"])
+        assert(ran.contains("hd.toml:8:1: sum-mismatch"), ran)
+        _ := on.fails!("app", ["fetch"])
+        assert_equal(on.read!("app/hd.sum"), bad)
+    on.at.write!([("app/hd.sum", good)])
+    exits(&on.hd!("app", ["check"]), 0)
+    # The cache's record of the tree hash, or the entry's manifest, changed.
+    record := on.at.cache.join("hash/$TEXT@1.0.0").to_string()
+    on.at.write!([(record, forged + "\n")])
+    recorded := on.fails!("app", ["check"])
+    assert(recorded.contains("sum-mismatch"), recorded)
+    cache := on.at.cache.to_string()
+    for part in ["pkg", "hash"]:
+        unlock!(&on, "$cache/$part")
+        remove_dir_all!(on.at.cache.join(part)).unwrap()
+    exits(&on.hd!("app", ["check"]), 0)
+    entry := "$cache/pkg/$TEXT@1.0.0"
+    unlock!(&on, entry)
+    on.at.write!([("$entry/hd.toml", prints("evil"))])
+    changed := on.fails!("app", ["check"])
+    assert(changed.contains("sum-mismatch"), changed)
+    assert(changed.contains("manifest's hash"), changed)
+
+# Minimal version selection reads a subdirectory package's manifest and selects
+# the largest minimum; an unknown tag or an unreachable repository is an error
+# with no fallback.
+it("selects the largest minimum"):
+    on := world!()
+    two!(&on)
+    lint := [
+        ("hd.toml", needing("lint", text("1.2.0"))),
+        ("src/lib.hd", program!("deps/selection_takes_the_largest_minimum.hd")),
+    ]
+    on.remote!(
+        "tools",
+        [
+            (
+                "lint/v0.3.0",
+                [
+                    ("README.md", "tools\n"),
+                    ("lint/nested/hd.toml", prints("nested")),
+                    ("lint/nested/src/lib.hd", "pub fn n() -> i32: 1\n"),
+                    [for (path, text) in &lint => ("lint/$path", text)]...,
+                ],
+            ),
+        ],
+    )
+    on.app!(
+        "app",
+        text("1.0.0") + "lint = \"github.com/acme/tools/lint@0.3.0\"\n",
+        program!("deps/selection_takes_the_largest_minimum_2.hd"),
+    )
+    exits(&on.hd!("app", ["fetch"]), 0)
+    # text 1.2.0 is selected; selection still read 1.0.0's manifest
+    # (`cli.sum.manifest-line`), and the nested package is no part of lint's
+    # tree (`cli.sum.tree`).
+    assert_equal(
+        on.read!("app/hd.sum"),
+        manifest_line("$TEXT@1.0.0", &says("1.0"))
+        + sum_lines("$TEXT@1.2.0", &v12!())
+        + sum_lines("github.com/acme/tools/lint@0.3.0", &lint),
+    )
+    assert_equal(on.passes!("app", ["run"]).stdout, "hello from 1.2!\n")
+
+    on.app!("unknown", text("1.1.0"), greets!())
+    unknown := on.fails!("unknown", ["fetch", "--format", "json"])
+    assert(unknown.contains("\"code\":\"unknown-version\""), unknown)
+    assert(unknown.contains("1.0.0, 1.2.0"), unknown)
+    assert(!on.at.has!("unknown/hd.sum"), "it wrote hd.sum")
+
+    on.app!("unreachable", "secret = \"github.com/acme/private@1.0.0\"\n", greets!())
+    secret := on.fails!("unreachable", ["fetch"])
+    # cost: three searches of one message.
+    for part in [
+        "fetch-failed: cannot fetch github.com/acme/private@1.0.0",
+        "ssh://git@github.com/acme/private failed",
+        "configure a git credential helper",
+    ]:
+        assert(secret.contains(part), "$part: $secret")
+
+# A workspace of `app`, which requires `text` at `version`, and `tool`, which
+# requires 1.2.0.
+fn workspace!(on: &World, version: string) -> void $ FsRead + FsWrite:
+    on.package!("ws", [("hd.toml", "[workspace]\nmembers = [\"app\", \"tool\"]\n")])
+    on.app!("ws/app", text(version), greets!())
+    on.package!(
+        "ws/tool",
+        [("hd.toml", needing("tool", text("1.2.0"))), ("src/lib.hd", "pub fn t() -> i32: 1\n")],
+    )
+
+# At a workspace root, `hd fetch` selects for every member at once and writes
+# the one `hd.sum` beside the workspace manifest (`cli.dep.workspace-fetch`,
+# `module.workspace.sum`); a member's build verifies against it.
+it("fetches once for a workspace"):
+    on := world!()
+    two!(&on)
+    workspace!(&on, "1.0.0")
+    exits(&on.hd!("ws", ["fetch"]), 0)
+    assert(!on.at.has!("ws/app/hd.sum"), "a member has its own hd.sum")
+    assert_equal(
+        on.read!("ws/hd.sum"),
+        manifest_line("$TEXT@1.0.0", &says("1.0")) + sum_lines("$TEXT@1.2.0", &v12!()),
+    )
+    # One selection for the workspace: app gets tool's minimum.
+    assert_equal(on.passes!("ws/app", ["run"]).stdout, "hello from 1.2\n")
+
+# The commit `rev` of `text`: the start of its hash, and its UTC time, as a
+# pseudo-version names it.
+fn commit!(on: &World, rev: string) -> (string, string) $ Env + FsRead + FsWrite + Process:
+    within := "remotes/acme/text"
+    hash := on.git!(within, ["rev-parse", rev])
+    shown := ["log", "-1", "--date=format-local:%Y%m%d%H%M%S", "--format=%cd", rev]
+    stamp := on.command!("git", within, shown).env("TZ", "UTC").run!().unwrap().stdout.trim()
+    assert_equal(stamp.len(), 14, stamp)
+    (hash.slice(0, 12), stamp)
+
+# A pseudo-version names one untagged commit by its time and hash
+# (`cli.dep.pseudo`); a wrong time is `unknown-version`.
+it("fetches the commit of a pseudo-version"):
+    on := world!()
+    on.remote!("text", [("v1.0.0", says("1.0")), ("", v12!())])
+    let (hash, stamp) = commit!(&on, "HEAD")
+    version := "1.0.1-0.$stamp-$hash"
+    on.app!("app", text(version), greets!())
+    exits(&on.hd!("app", ["fetch"]), 0)
+    assert_equal(on.passes!("app", ["run"]).stdout, "hello from 1.2\n")
+    let (tagged, tagged_stamp) = commit!(&on, "v1.0.0")
+    # cost: one command for each of four versions.
+    for (name, wrong, why) in [
+        ("time", "1.0.1-0.20000101000000-$hash", "did you mean $version?"),
+        ("base", "1.0.5-0.$stamp-$hash", "has no tag v1.0.4"),
+        ("tagged", "1.0.1-0.$tagged_stamp-$tagged", "is the tag v1.0.0 itself, so require 1.0.0"),
+        ("missing", "1.0.1-0.$stamp-0123456789ab", "has no commit 0123456789ab"),
+    ]:
+        on.app!(name, text(wrong), greets!())
+        said := on.fails!(name, ["fetch"])
+        assert(said.contains("unknown-version"), said)
+        assert(said.contains(why), said)
+        assert(!on.at.has!("$name/hd.sum"), name)
+
+# `hd add` sets the requirement, fetches, records the hashes, and prints the
+# key's line; a lower version of the same host path lowers it, says so, and
+# tidies the older version's lines away (`cli.dep.add.target`,
+# `cli.dep.add.report`, `cli.dep.add.lower`, `cli.dep.select`,
+# `cli.dep.tidy-assets`, `cli.dep.edit`).
+it("adds a requirement, then lowers it"):
+    on := world!()
+    two!(&on)
+    mine := "[package]\nname = \"app\"  # mine\n\n[capabilities]\nConsole = true\n"
+    on.package!("app", [("hd.toml", mine), ("src/main.hd", greets!())])
+    added := on.passes!("app", ["add", "acme/text@1.2.0"])
+    assert_equal(added.stdout, text("1.2.0"))
+    assert(added.stderr.contains("hd: fetching $TEXT@1.2.0"), added.stderr)
+    assert_equal(on.read!("app/hd.toml"), "$mine\n[dependencies]\n${text("1.2.0")}")
+    assert_equal(on.read!("app/hd.sum"), sum_lines("$TEXT@1.2.0", &v12!()))
+    assert_equal(on.passes!("app", ["run"]).stdout, "hello from 1.2\n")
+
+    lowered := on.passes!("app", ["add", "acme/text@1.0.0"]).stdout
+    assert_equal(lowered, text("1.0.0") + "lowered text 1.2.0 -> 1.0.0\n")
+    assert_equal(on.read!("app/hd.toml"), "$mine\n[dependencies]\n${text("1.0.0")}")
+    assert_equal(on.read!("app/hd.sum"), sum_lines("$TEXT@1.0.0", &says("1.0")))
+    assert_equal(on.passes!("app", ["run"]).stdout, "hello from 1.0\n")
+
+    # Raising prints only the line.
+    assert_equal(on.passes!("app", ["add", "acme/text@1.2.0"]).stdout, text("1.2.0"))
+
+# A lowered requirement is still a minimum: another member's higher one stays
+# selected (`cli.dep.add.lower.selection`), and the one `hd.sum` of the
+# workspace holds both reached manifests.
+it("keeps another member's minimum under a lowered requirement"):
+    on := world!()
+    two!(&on)
+    workspace!(&on, "1.2.0")
+    exits(&on.hd!("ws", ["fetch"]), 0)
+    lowered := on.passes!("ws/app", ["add", "acme/text@1.0.0"]).stdout
+    assert_equal(lowered, text("1.0.0") + "lowered text 1.2.0 -> 1.0.0\n")
+    assert(on.read!("ws/app/hd.toml").contains("text@1.0.0"))
+    assert_equal(
+        on.read!("ws/hd.sum"),
+        manifest_line("$TEXT@1.0.0", &says("1.0")) + sum_lines("$TEXT@1.2.0", &v12!()),
+    )
+    assert(!on.at.has!("ws/app/hd.sum"), "a member has its own hd.sum")
+    assert_equal(on.passes!("ws/app", ["run"]).stdout, "hello from 1.2\n")
+
+# `hd add --dev` writes `[dev-dependencies]`; a key of the other table is an
+# error that writes nothing (`cli.dep.add.dev`, `cli.dep.add.other-table`,
+# `cli.dep.unchanged-on-error`).
+it("adds a requirement of tests, and no key twice"):
+    on := world!()
+    on.remote!("text", [("v1.0.0", says("1.0"))])
+    on.package!("app", [("hd.toml", prints("app")), ("src/main.hd", greets!())])
+    exits(&on.hd!("app", ["add", "--dev", "acme/text@1.0.0"]), 0)
+    manifest := prints("app") + "\n[dev-dependencies]\n" + text("1.0.0")
+    assert_equal(on.read!("app/hd.toml"), manifest)
+    sum := on.read!("app/hd.sum")
+    assert_equal(sum, sum_lines("$TEXT@1.0.0", &says("1.0")))
+
+    # The key is in `[dev-dependencies]`, so a plain add is an error; an
+    # inferred key also suggests `--name`.
+    assert_equal(
+        on.fails!("app", ["add", "acme/text@1.0.0"]),
+        "hd add: text is in [dev-dependencies]; run `hd remove text` first, or choose another key with `hd add --name NAME acme/text@1.0.0`\n",
+    )
+    assert_equal(on.read!("app/hd.toml"), manifest)
+    assert_equal(on.read!("app/hd.sum"), sum)
+
+    # And the reverse names `[dependencies]`.
+    on.app!("other", text("1.0.0"), greets!())
+    assert_equal(
+        on.fails!("other", ["add", "--dev", "--name", "text", "acme/text@1.0.0"]),
+        "hd add: text is in [dependencies]; run `hd remove text` first\n",
+    )
+    assert(!on.at.has!("other/hd.sum"), "it wrote hd.sum")
+
+# A requirement that fails its check, names no tag, or has no reachable
+# repository changes neither file (`cli.dep.add.check`,
+# `cli.dep.unchanged-on-error`).
+it("writes nothing in an add that fails"):
+    on := world!()
+    on.remote!("text", [("v1.0.0", says("1.0"))])
+    on.remote!("tail", [("v0.1.0", v12!())])
+    manifest := needing("app", "tail = \"github.com/acme/tail@0.1.0\"\n")
+    on.package!("app", [("hd.toml", manifest), ("src/main.hd", greets!())])
+    exits(&on.hd!("app", ["fetch"]), 0)
+    sum := on.read!("app/hd.sum")
+    # cost: seven commands.
+    for (args, code) in [
+        (["acme/text@a..b"], "invalid-requirement"),
+        (["github.com/acme@1.0.0"], "invalid-requirement"),
+        (["--name", "9text", "acme/text@1.0.0"], "invalid-requirement"),
+        # `tail` already names this package and compatibility line.
+        (["--name", "again", "acme/tail@0.1.0"], "invalid-requirement"),
+        (["acme/text@1.9.0"], "unknown-version"),
+        (["acme/missing@1.0.0"], "fetch-failed"),
+        (["acme/text", "acme/missing"], "fetch-failed"),
+    ]:
+        what := debug(&args)
+        said := on.fails!("app", ["add", args...])
+        assert(said.contains(code), "$what: $said")
+        assert_equal(on.read!("app/hd.toml"), manifest, what)
+        assert_equal(on.read!("app/hd.sum"), sum, what)
+    # The message of a requirement that is not in `hd.toml` has no line.
+    unknown := on.fails!("app", ["add", "acme/text@1.9.0"])
+    assert(!unknown.contains("hd.toml:"), unknown)
+    bare := on.fails!("app", ["add"])
+    assert(bare.contains("one or more targets"), bare)
+
+# A package with no version tag gets the pseudo-version of its default
+# branch's head: the printed line says the commit has no version tag, and a
+# note on stderr suggests tagging one (`cli.dep.query.latest.untagged`,
+# `cli.dep.query.latest.note`, `cli.dep.add.report.pseudo`). Once tagged,
+# `hd update NAME@latest` moves to the tag (`cli.dep.update.query`).
+it("gives an untagged package a pseudo-version and a note"):
+    on := world!()
+    on.remote!("text", [("", says("1.0"))])
+    on.package!("app", [("hd.toml", prints("app")), ("src/main.hd", greets!())])
+    added := on.passes!("app", ["add", "acme/text"])
+    let (hash, _) = commit!(&on, "HEAD")
+    said := added.stdout
+    assert(said.starts_with("text = \"$TEXT@0.0.0-"), said)
+    assert(said.ends_with("-$hash\" # commit $hash has no version tag\n"), said)
+    assert(added.stderr.contains("has no version tag"), added.stderr)
+    assert(added.stderr.contains("git tag v0.1.0"), added.stderr)
+    assert_equal(on.passes!("app", ["run"]).stdout, "hello from 1.0\n")
+    _ := on.git!("remotes/acme/text", ["tag", "v1.0.0"])
+    moved := on.passes!("app", ["update", "text@latest"])
+    assert(moved.stdout.starts_with("text: 0.0.0-"), moved.stdout)
+    assert(moved.stdout.ends_with(" -> 1.0.0\n"), moved.stdout)
+    assert(!moved.stderr.contains("note"), moved.stderr)
+    assert(on.read!("app/hd.toml").contains(text("1.0.0")))
+
+# `hd update` moves each requirement, dev ones too, to the newest release on
+# its compatibility line, skipping pre-releases, and `hd update NAME` only
+# NAME's (`cli.dep.update`, `cli.dep.update.release`, `cli.dep.update.dev`).
+it("updates to the newest release"):
+    on := world!()
+    on.remote!(
+        "text",
+        [
+            ("v1.0.0", says("1.0")),
+            ("v1.2.0", v12!()),
+            ("v1.3.0-rc.1", says("1.3")),
+            ("v2.0.0", says("2.0")),
+        ],
+    )
+    on.remote!("tail", [("v0.1.0", says("1.0")), ("v0.1.4", v12!())])
+    manifest := fn(text: string, tail: string) -> string:
+        own := needing("app", "# the text\ntext = \"$TEXT@$text\"  # pinned\n")
+        own + "\n[dev-dependencies]\ntail = \"github.com/acme/tail@$tail\"\n"
+    on.package!("app", [("hd.toml", manifest("1.0.0", "0.1.0")), ("src/main.hd", greets!())])
+    exits(&on.hd!("app", ["fetch"]), 0)
+
+    # Only NAME moves.
+    assert_equal(on.passes!("app", ["update", "tail"]).stdout, "tail: 0.1.0 -> 0.1.4\n")
+    assert_equal(on.read!("app/hd.toml"), manifest("1.0.0", "0.1.4"))
+    assert_equal(on.passes!("app", ["update"]).stdout, "text: 1.0.0 -> 1.2.0\n")
+    assert_equal(on.read!("app/hd.toml"), manifest("1.2.0", "0.1.4"))
+    # Tidy: the new versions' lines are there, and the old ones' are gone.
+    assert_equal(
+        on.read!("app/hd.sum"),
+        sum_lines("github.com/acme/tail@0.1.4", &v12!()) + sum_lines("$TEXT@1.2.0", &v12!()),
+    )
+    # Already the newest release on its line: nothing moves.
+    assert_equal(on.passes!("app", ["update"]).stdout, "")
+    assert_equal(on.read!("app/hd.toml"), manifest("1.2.0", "0.1.4"))
+    unknown := on.fails!("app", ["update", "nothing"])
+    assert(unknown.starts_with("hd update: `nothing` is no key"), unknown)
+
+# `hd update` lists the tags even when the cache holds every version, so an
+# unreachable repository is an error that writes nothing
+# (`cli.dep.update.network`, `cli.dep.unchanged-on-error`).
+it("needs the network to update"):
+    on := world!()
+    two!(&on)
+    on.app!("app", text("1.0.0"), greets!())
+    exits(&on.hd!("app", ["fetch"]), 0)
+    manifest := on.read!("app/hd.toml")
+    sum := on.read!("app/hd.sum")
+    on.forget!("text")
+    said := on.fails!("app", ["update"])
+    assert(said.contains("fetch-failed"), said)
+    assert_equal(on.read!("app/hd.toml"), manifest)
+    assert_equal(on.read!("app/hd.sum"), sum)
+    # `hd check` still works offline.
+    exits(&on.hd!("app", ["check"]), 0)
+
+# `hd remove` tidies `hd.sum`: the removed requirement's lines go, the others
+# stay; at a member it tidies the workspace's `hd.sum`, where another member's
+# requirement keeps a version (`cli.dep.remove`, `cli.dep.tidy-assets`,
+# `module.workspace.sum`).
+it("removes a requirement and its lines"):
+    on := world!()
+    on.remote!("text", [("v1.0.0", says("1.0"))])
+    on.remote!("tail", [("v0.1.0", v12!())])
+    needs := needing("app", text("1.0.0"))
+    on.package!(
+        "app",
+        [
+            ("hd.toml", needs + "\n[dev-dependencies]\ntail = \"github.com/acme/tail@0.1.0\"\n"),
+            ("src/main.hd", greets!()),
+        ],
+    )
+    exits(&on.hd!("app", ["fetch"]), 0)
+    exits(&on.hd!("app", ["remove", "tail"]), 0)
+    assert_equal(on.read!("app/hd.toml"), needs)
+    assert_equal(on.read!("app/hd.sum"), sum_lines("$TEXT@1.0.0", &says("1.0")))
+
+    on.package!("ws", [("hd.toml", "[workspace]\nmembers = [\"one\", \"two\"]\n")])
+    for member in ["one", "two"]:
+        on.package!(
+            "ws/$member",
+            [("hd.toml", needing(member, text("1.0.0"))), ("src/lib.hd", "pub fn t() -> i32: 1\n")],
+        )
+    exits(&on.hd!("ws", ["fetch"]), 0)
+    sum := on.read!("ws/hd.sum")
+    exits(&on.hd!("ws/one", ["remove", "text"]), 0)
+    assert_equal(on.read!("ws/hd.sum"), sum, "two still requires text")
+    assert_equal(on.read!("ws/one/hd.toml"), prints("one"))
+    exits(&on.hd!("ws/two", ["remove", "text"]), 0)
+    assert_equal(on.read!("ws/hd.sum"), "")
+    assert_equal(on.read!("ws/two/hd.toml"), prints("two"))
+
+# At a workspace root the commands that edit a requirement are errors that
+# point at a member (`cli.dep.workspace-member-only`), and outside a package
+# they point at `hd new` (`cli.dep.package-only`).
+it("edits the requirements of a member alone"):
+    on := world!()
+    manifest := "[workspace]\nmembers = [\"app\"]\n"
+    on.package!("ws", [("hd.toml", manifest)])
+    on.app!("ws/app", "", greets!())
+    create_dir_all!(on.path("nowhere")).unwrap()
+    # cost: two commands for each of three.
+    for args in [["add", "acme/text@1.0.0"], ["update"], ["remove", "text"]]:
+        name := args[0]
+        said := on.fails!("ws", args.clone())
+        assert(said.starts_with("hd $name:") && said.contains("member"), "$name: $said")
+        assert_equal(on.read!("ws/hd.toml"), manifest)
+        assert(!on.at.has!("ws/hd.sum"), name)
+        nowhere := on.fails!("nowhere", args)
+        assert(nowhere.contains("hd new"), "$name: $nowhere")
+
+# A directory no repository is in, which a host's HTTPS URLs map to in a test
+# where HTTPS fails.
+let NO_REMOTES: string = "no-such-remotes"
+
+it("never starts ssh for a host that answers over HTTPS"):
+    on := world!()
+    on.remote!("text", [("v1.0.0", says("1.0"))])
+    on.app!("app", text("1.0.0"), greets!())
+    exits(&on.hd!("app", ["fetch"]), 0)
+    assert_equal(on.ssh_calls!(), [])
+
+# HTTPS fails, and the SSH URL `ssh://git@HOST/REPO` answers; the `insteadOf`
+# of the user's configuration applies to it as to the HTTPS one, so ssh itself
+# never starts here.
+it("asks over SSH when HTTPS fails"):
+    on := world!()
+    on.remote!("text.git", [("v1.0.0", says("1.0"))])
+    on.map!("https://example.com/", NO_REMOTES)
+    on.map!("ssh://git@example.com/", "remotes/")
+    on.app!("app", "text = \"example.com/acme/text.git@1.0.0\"\n", greets!())
+    exits(&on.hd!("app", ["fetch"]), 0)
+    assert(on.read!("app/hd.sum").contains("example.com/acme/text.git@1.0.0"))
+    assert_equal(on.ssh_calls!(), [])
+
+# Once a host answers over SSH, its later repositories try SSH first: the HTTPS
+# URL of `b.git` would answer, and is not used. ssh runs in batch mode with a
+# connect timeout, and the ls-remote and the fetch of one repository use the
+# same scheme.
+it("asks a host that answered over SSH over SSH first"):
+    on := world!()
+    on.remote!("a.git", [("v1.0.0", says("1.0"))])
+    on.remote!("b.git", [("v1.0.0", says("1.0"))])
+    on.map!("https://example.com/acme/a.git", NO_REMOTES)
+    on.map!("https://example.com/acme/b.git", "remotes/acme/b.git")
+    needs := [for (key, repo) in [
+        ("first", "a"),
+        ("second", "b"),
+    ] => "$key = \"example.com/acme/$repo.git@1.0.0\"\n"].join("")
+    on.app!("app", needs, greets!())
+    exits(&on.hd!("app", ["fetch"]), 0)
+    calls := on.ssh_calls!()
+    shown := debug(&calls)
+    for repo in ["acme/a.git", "acme/b.git"]:
+        assert_equal(calls.iter().filter(fn(call): call.contains(repo)).count(), 2, shown)
+    options := "-o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 "
+    assert(calls.iter().all(fn(call): call.starts_with(options)), shown)
+
+# One `fetch-failed` names the version, both URLs and git's last line of each,
+# and says how to settle on one scheme.
+it("reports both URLs of a host in one error"):
+    on := world!()
+    on.map!("https://example.org/", NO_REMOTES)
+    on.app!("app", "text = \"example.org/acme/gone.git@1.0.0\"\n", greets!())
+    said := on.fails!("app", ["fetch"])
+    # cost: four searches of one message.
+    for part in [
+        "fetch-failed: cannot fetch example.org/acme/gone.git@1.0.0: ",
+        "https://example.org/acme/gone.git failed: ",
+        "does not appear to be a git repository; ssh://git@example.org/acme/gone.git failed: ",
+        "failed: git@example.org: Permission denied (publickey); to use SSH only, run `git config --global url.\"git@example.org:\".insteadOf \"https://example.org/\"`; to use HTTPS, configure a git credential helper",
+    ]:
+        assert(said.contains(part), "$part: $said")
+    assert_equal(said.count("fetch-failed"), 1, said)
+    # git's generic trailer does not stand for the cause.
+    assert(!said.contains("Could not read from remote"), said)
+
+# A server that connects and then never answers cannot hang `hd fetch`: git is
+# killed at the limit (`HD_GIT_TIMEOUT`, 2 seconds here), and the
+# `fetch-failed` names the URL and says it timed out.
+it("gives up on a silent server"):
+    on := world!()
+    on.map!("https://hang.example.com/", NO_REMOTES)
+    on.app!("app", "text = \"hang.example.com/acme/text.git@1.0.0\"\n", greets!())
+    started := monotonic()
+    ran := on.command!(tested!(), "app", ["fetch"]).env("HD_GIT_TIMEOUT", "2").run!().unwrap()
+    exits(&ran, 101)
+    assert(elapsed(started) < 15s, "it waited for the server")
+    # cost: three searches of one message.
+    for part in [
+        "fetch-failed: cannot fetch hang.example.com/acme/text.git@1.0.0: ",
+        "https://hang.example.com/acme/text.git failed: ",
+        "ssh://git@hang.example.com/acme/text.git failed: `git ls-remote` timed out after 2 seconds",
+    ]:
+        assert(ran.stderr.contains(part), "$part: ${ran.stderr}")
+    assert(!on.at.has!("app/hd.sum"), "it wrote hd.sum")
+
+it("keeps the ssh command that the user set"):
+    on := world!()
+    on.remote!("text.git", [("v1.0.0", says("1.0"))])
+    on.map!("https://example.com/", NO_REMOTES)
+    on.app!("app", "text = \"example.com/acme/text.git@1.0.0\"\n", greets!())
+    own := on.path("bin/user-ssh").to_string()
+    ran := on.command!(tested!(), "app", ["fetch"]).env("GIT_SSH_COMMAND", own).run!().unwrap()
+    exits(&ran, 0)
+    calls := on.ssh_calls!()
+    shown := debug(&calls)
+    assert(calls.contains(&"user-ssh"), shown)
+    assert(!shown.contains("BatchMode") && !shown.contains("ConnectTimeout"), shown)
+
+# Two compatibility lines of one host path are two packages under two keys,
+# though both manifests name `text` (`module.dep.two-lines`,
+# `module.dep.identity`); so is a workspace member of that name beside them.
+it("takes two lines and a member of one name as three packages"):
+    on := world!()
+    on.remote!("text", [("v1.0.0", says("1.0")), ("v2.0.0", says("2.0"))])
+    on.package!("ws", [("hd.toml", "[workspace]\nmembers = [\"app\", \"text\"]\n")])
+    on.package!("ws/text", says("the member"))
+    on.app!(
+        "ws/app",
+        text("1.0.0") + "text_v2 = \"$TEXT@2.0.0\"\nmine = { path = \"../text\" }\n",
+        program!("deps/two_lines_and_a_member_of_one_name_are_three_packages.hd"),
+    )
+    exits(&on.hd!("ws", ["fetch"]), 0)
+    assert_equal(
+        on.passes!("ws/app", ["run"]).stdout,
+        "hello from 1.0\nhello from 2.0\nhello from the member\n",
+    )
+
+# Two path dependencies whose manifests share a name are two packages: each key
+# reaches its own, and declarations spelled alike stay apart
+# (`module.dep.key-name`, `module.package.no-sharing`).
+it("takes two path dependencies of one name as two packages"):
+    on := world!()
+    for (folder, scale) in [("a", "100"), ("b", "1000")]:
+        on.package!(
+            folder,
+            [
+                ("hd.toml", "[package]\nname = \"money\"\n"),
+                ("src/lib.hd", program!("deps/money.hd").replace("SCALE", scale)),
+            ],
+        )
+    named := "deps/same_named_path_dependencies_are_two_packages"
+    euro := "euro = { path = \"../a\" }\n"
+    on.app!("app", euro + "yen = { path = \"../b\" }\n", program!("$named.hd"))
+    assert_equal(on.passes!("app", ["run"]).stdout, "1100\nfalse\n")
+    # A mistake names the package by its manifest name.
+    on.at.write!([("app/src/main.hd", program!("${named}_2.hd"))])
+    mistake := on.fails!("app", ["check"])
+    assert(mistake.contains("`money` declares no `nothing`"), mistake)
+    # A type mismatch shows each type's key as `hd.toml` spells it, a hyphen
+    # and all, while source names it with an underscore.
+    on.app!("app", euro + "my-yen = { path = \"../b\" }\n", program!("${named}_3.hd"))
+    mismatch := on.fails!("app", ["check"])
+    assert(mismatch.contains("expected money.Coin (my-yen), found money.Coin (euro)"), mismatch)
+
+# A package that two dependers reach through the same directory is one package:
+# a value one makes, the other takes.
+it("takes a package reached twice as one package"):
+    on := world!()
+    named := "deps/a_package_reached_twice_is_one_package"
+    on.package!("money", [("hd.toml", prints("money")), ("src/lib.hd", program!("$named.hd"))])
+    # cost: two packages.
+    for (name, key, number) in [("mint", "money", 2), ("bank", "cash", 3)]:
+        on.package!(
+            name,
+            [
+                ("hd.toml", needing(name, "$key = { path = \"../money\" }\n")),
+                ("src/lib.hd", program!("${named}_$number.hd")),
+            ],
+        )
+    needs := "mint = { path = \"../mint\" }\nbank = { path = \"../bank\" }\n"
+    on.app!("app", needs, program!("${named}_4.hd"))
+    assert_equal(on.passes!("app", ["run"]).stdout, "5\n")
+
+# `cli.new.template.links.cache-upgrade`: dependencies ignore a missing record
+# of an older entry's links; only templates fetch again, once, then work
+# offline.
+it("records a template's links once, and keeps a dependency's hash"):
+    on := world!()
+    on.remote!(
+        "starter",
+        [
+            (
+                "",
+                [
+                    ("hd.toml", "[package]\nname = \"starter\"\n"),
+                    (".agents/skills/X/SKILL.md", "A skill.\n"),
+                    ("src/lib.hd", "# Library template.\n"),
+                ],
+            ),
+        ],
+    )
+    within := "remotes/acme/starter"
+    symlink!(Path(".agents/skills/X"), on.path(within).join("alias")).unwrap()
+    # cost: three commands.
+    for args in [["add", "alias"], ["commit", "--quiet", "-m", "link"], ["tag", "v1.0.0"]]:
+        _ := on.git!(within, args)
+    on.package!(
+        "consumer",
+        [
+            (
+                "hd.toml",
+                "[package]\nname = \"consumer\"\n\n[dependencies]\nstarter = \"github.com/acme/starter@1.0.0\"\n",
+            ),
+        ],
+    )
+    exits(&on.hd!("consumer", ["fetch"]), 0)
+    pins := on.read!("consumer/hd.sum")
+    record := on.at.cache.join("links/github.com/acme/starter@1.0.0")
+    assert(stat!(record).unwrap().is_some(), "no record of the links")
+    remove_file!(record).unwrap()
+    remote := on.path(within)
+    offline := on.path("offline")
+    rename!(remote, offline).unwrap()
+    exits(&on.hd!("consumer", ["fetch"]), 0)
+    assert(stat!(record).unwrap().is_none(), "a dependency recorded links")
+    rename!(offline, remote).unwrap()
+    made := fn!(name: string) -> string:
+        args := ["new", "-t", "acme/starter@1.0.0", "--vcs", "none", name]
+        said := on.passes!("consumer", args).stderr
+        assert_equal(on.read!("consumer/$name/alias/SKILL.md"), "A skill.\n")
+        said
+    assert_equal(made!("first").count("hd: fetching"), 1)
+    assert(stat!(record).unwrap().is_some(), "no record of the links")
+    rename!(remote, offline).unwrap()
+    assert_equal(made!("second").count("hd: fetching"), 0)
+    exits(&on.hd!("consumer", ["clean", "--cache"]), 0)
+    assert(stat!(on.at.cache.join("links")).unwrap().is_none(), "the records are there")
+    assert_equal(on.read!("consumer/second/alias/SKILL.md"), "A skill.\n")
+    assert_equal(on.read!("consumer/hd.sum"), pins)

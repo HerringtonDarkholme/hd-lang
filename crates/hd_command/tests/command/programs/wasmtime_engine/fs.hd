@@ -1,0 +1,7 @@
+use std.fs.{FsRead, read_text}
+use std.path.Path
+
+pub fn main!() -> void $ Console + FsRead:
+    match read_text!(Path("x")):
+        .Ok(t) => println(t)
+        .Err(e) => println("${e}")

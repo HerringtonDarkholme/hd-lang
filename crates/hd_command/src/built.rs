@@ -9,8 +9,8 @@ use hd_cache::CacheStore;
 use hd_driver::{BuildProfile, Goal, Host};
 use hd_host_abi::c::Table;
 
-use crate::report::{Diag, Reporter};
-use crate::{Pipeline, Wall, disk, engine, executor, wat};
+use crate::report::Diag;
+use crate::{Pipeline, Wall, disk, executor, wat};
 
 /// A module, with what else its build gave.
 pub(crate) struct Artifact {
@@ -47,7 +47,7 @@ pub(crate) fn artifact(
     let goal = Goal::Program {
         entry: program.entry.clone(),
     };
-    let (diags, out) = crate::output_of(program, &goal, settings, false, store);
+    let (diags, out) = crate::output_of(program, &goal, settings, store);
     let Some(out) = out else {
         return Ok((diags, None));
     };
@@ -213,35 +213,4 @@ fn positions_section(
         funcs.push((f, src.display(file), positions.name(&item), lines));
     }
     hd_run::frames::positions_section(&funcs, &inlined, &fallback)
-}
-
-/// The build a ported stage's image is (`selfhost.rs`): release, for the
-/// engine that runs it. A module for Wasmtime may hold instructions V8 has
-/// not, as those of wide arithmetic.
-fn stage_settings(engine: engine::EngineKind) -> (BuildProfile, Pipeline) {
-    (BuildProfile::Release, Pipeline::of(engine, true))
-}
-
-/// The key of a ported stage's image: its build's inputs ([`stored_key`]) and
-/// the native compiler's settings.
-pub(crate) fn stage_image_key(program: &disk::Program) -> Option<hd_base::Hash128> {
-    let store = hd_cache::DeferredStore::new(crate::disk_store());
-    let native = hd_base::trace::span("phase", || "selfhost native key".to_owned());
-    let tag = format!(
-        "selfhost-stage-v1:{:032x}",
-        engine::stage_image_key().ok()?.0
-    );
-    drop(native);
-    image_key(program, stage_settings(engine::STAGE_ENGINE), &store, &tag)
-}
-
-/// A ported stage's module, built by this `hd`'s Rust stages. What its build
-/// says goes to `rep`.
-pub(crate) fn stage(program: &disk::Program, rep: &mut Reporter) -> Result<Vec<u8>, String> {
-    let store = hd_cache::DeferredStore::new(crate::disk_store());
-    let (diags, artifact) = artifact(program, stage_settings(engine::STAGE_ENGINE), &store)?;
-    rep.diags(&diags);
-    artifact
-        .map(|a| a.wasm)
-        .ok_or_else(|| "it does not build".to_owned())
 }

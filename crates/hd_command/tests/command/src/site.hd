@@ -1,0 +1,63 @@
+## An HTTP server on a free port of 127.0.0.1, for the programs of a test.
+use std.net.{Net, TcpListener, TcpStream, listen}
+use std.task.race
+
+# How long the body is that a request's `head` announces, and the host that it
+# names.
+fn announced(head: string) -> (usize, string):
+    let length: usize = 0
+    let host = ""
+    for line in head.lines():
+        let .Some((name, value)) = line.split_once(":") else:
+            continue
+        match name.lower():
+            "content-length" => length = value.trim().parse().unwrap_or(0)
+            "host" => host = value.trim()
+            _ => pass
+    (length, host)
+
+# The status, headers and body that answer a request.
+fn answer(method: string, path: string, host: string, body: string) -> (string, string, string):
+    if method == "POST":
+        return ("201 Created", "", "got $body")
+    match path:
+        "/ok" => ("200 OK", "Set-Cookie: a=1\r\nSet-Cookie: b=2\r\n", "hello")
+        "/redirect" => ("302 Found", "Location: /ok\r\n", "")
+        "/loop" => ("302 Found", "Location: /loop\r\n", "")
+        "/host" => ("200 OK", "", "host $host")
+        _ => ("404 Not Found", "", "missing")
+
+# Reads one request from `stream` and answers it.
+fn serve!(stream: *mut dyn TcpStream) -> void:
+    let text = ""
+    # cost: a request is a few hundred bytes, in one or two reads.
+    while true:
+        bytes := stream.read!(4096).unwrap_or([])
+        if bytes.is_empty():
+            return
+        text += string::from_utf8(bytes).expect("a request")
+        let .Some((head, body)) = text.split_once("\r\n\r\n") else:
+            continue
+        let (length, host) = announced(head)
+        if body.len() < length:
+            continue
+        words := [for word in head.split_whitespace() => word]
+        let (status, headers, said) = answer(words[0], words[1], host, body)
+        whole := "HTTP/1.1 $status\r\n${headers}Content-Length: ${said.len()}\r\nConnection: close\r\n\r\n$said"
+        # A client may be gone before its answer.
+        _ := stream.write!(whole.to_utf8())
+        _ := stream.close()
+        return
+
+fn serve_all!(listener: *mut dyn TcpListener) -> void:
+    while true:
+        serve!(listener.accept!().expect("a connection"))
+
+## Runs `work` with the port of a server: `/ok` answers with two `Set-Cookie`
+## headers, `/redirect` redirects to `/ok` and `/loop` to itself, `/host` says
+## which host the request names, a `POST` gets its body back, and another path
+## is not found.
+pub fn serving![$ R](work: fn!(u16) -> void $ R) -> void $ Net + R:
+    using! listener = listen!("127.0.0.1", 0).unwrap()
+    port := listener.local_address().unwrap()._1
+    race!(serve_all(listener), work(port))
