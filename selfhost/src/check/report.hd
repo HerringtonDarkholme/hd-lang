@@ -1848,6 +1848,19 @@ fn closure(c: bool) -> void:
             1,
         )
 
+    it("says once that a local function's result has several sources"):
+        # ref.dep.elide: the written signature's check and the function's say it.
+        source := "fn f() -> void:\n    fn view(a: &i32, b: &i32) -> &i32: a\n    pass\n"
+        assert_equal(
+            errors(source)
+                .split("\n")
+                .filter(fn(l): l.contains("ambiguous"))
+                .collect::[List[string]](),
+            [
+                "2 ambiguous-reference-source: the result may borrow from more than one reference parameter, and a local function writes no lifetime to name one; declare it outside this body",
+            ],
+        )
+
     it("says of two counted references how to compare them"):
         source := "struct P:\n    n: i32\n\nfn f(a: *P, b: *P) -> bool: a == b\n"
         assert_equal(

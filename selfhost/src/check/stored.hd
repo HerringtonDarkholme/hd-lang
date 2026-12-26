@@ -59,6 +59,13 @@ struct Walk:
     todo: List[(usize, Role, bool)] = []
     out: List[Diag] = []
 
+## Why a local function's result with several sources is refused: the local
+## function has no place to declare a lifetime, and only a function outside this
+## body can write one (`ref.dep.elide`).
+pub let SEVERAL_IN_LOCAL_FN: string = "the result may borrow from more than one reference parameter, and a local function writes no lifetime to name one; declare it outside this body"
+
+let SEVERAL = "the result may borrow from more than one reference parameter; write a lifetime to name its source"
+
 ## The errors of the module `src`, in no order.
 pub fn stored_references(src: *Src) -> List[Diag]:
     let mut w = Walk { src }
@@ -211,7 +218,7 @@ impl Walk:
         let mut ins: List[string] = []
         for p in self.src.children_of(f, PARAMETER_LIST):
             self.references(p, &mut ins)
-        self.source(ret, &ins)
+        self.source(ret, &ins, SEVERAL_IN_LOCAL_FN)
 
     fn function_type(&mut self, n: usize) -> void:
         src := self.src
@@ -228,7 +235,7 @@ impl Walk:
             else:
                 self.references(c, &mut ins)
         match ret:
-            .Some(r) => self.source(r, &ins)
+            .Some(r) => self.source(r, &ins, SEVERAL)
             .None => pass
 
     # The local references of the written type `n` outside a function type in
@@ -246,8 +253,9 @@ impl Walk:
             c += 1
 
     # A reference of the result `ret` with no lifetime takes the one that the
-    # inputs `ins` have (`fn.type.lifetime.elide`).
-    fn source(&mut self, ret: usize, ins: &List[string]) -> void:
+    # inputs `ins` have (`fn.type.lifetime.elide`). `several` is the message
+    # when they have several.
+    fn source(&mut self, ret: usize, ins: &List[string], several: string) -> void:
         let mut outs: List[string] = []
         self.references(ret, &mut outs)
         if !outs.contains(&""):
@@ -259,11 +267,7 @@ impl Walk:
                 "a reference result needs a reference parameter to borrow from",
             )
         else if ins.len() > 1 && (ins[0] == "" || ins.iter().any(fn(l): *(*l) != ins[0])):
-            self.error(
-                "ambiguous-reference-source",
-                ret,
-                "the result may borrow from more than one reference parameter; write a lifetime to name its source",
-            )
+            self.error("ambiguous-reference-source", ret, several)
 
 tests:
     use std.testing.assert_equal
