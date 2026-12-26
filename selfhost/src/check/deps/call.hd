@@ -1065,7 +1065,9 @@ impl Calls:
             by.slots[*at] = ids
         by.lives = u32(vars.len())
         let .Some(found) = all_ask(ls, &mut self.prover, bounds, &by) else:
-            return .Err("ruled out: proof of a bound by what no unit has (the solver reads each one)")
+            return .Err(
+                "ruled out: proof of a bound by what no unit has (the solver reads each one)",
+            )
         for k in found:
             _ := out.insert(if k < by.lives: vars[usize(k)] else: .Life(k - by.lives))
         .Ok(out)
