@@ -453,17 +453,15 @@ implementations in their required home. The directive requires only the
 
 ### Measured conformance shards (#3130)
 
-Each of CI's modes runs every selected case, in as many shards as let the jobs
-end together: one for `checked`, three for `checked optimized` and two for the
-others. Two shards take the assignments of
+CI keeps two shards and every selected case. Their checked-in assignments are
 `hd_driver/tests/data/conformance-shards.tsv`, generated from the complete
-Compare logs of green run 52011317000; other counts deal the cases in turn. The
-runtime cases and the others are assigned independently, and so is each
-path-hash quarter of them: a mode builds one quarter twice and audits it, which
-takes three to five times as long. Within one group each next case, by
-descending measured microseconds, goes to the lighter shard. So each mode's two
-shards are even, whichever quarter is its own. This changes neither manifest
-order within a shard nor the determinism quarter, case selection, or time limit.
+Compare logs of green run 52011317000. The runtime cases and the others are
+assigned independently, and so is each path-hash quarter of them: a mode builds
+one quarter twice and audits it, which takes several times as long. Within one
+group each next case, by descending measured microseconds, goes to the lighter
+shard. So each mode's two shards are even, whichever quarter is its own. This
+changes neither manifest order within a shard nor the determinism quarter, case
+selection, or time limit.
 
 Measured worker-time estimates from that run (not predicted CI elapsed time):
 

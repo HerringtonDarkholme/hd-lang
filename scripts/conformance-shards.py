@@ -5,7 +5,7 @@
 """Regenerate the two CI shards from both complete Compare job logs.
 
 A mode builds the cases of its determinism quarter twice and audits them, at
-three to five times the cost of another case, and all modes but one take the
+several times the cost of another case, and all modes but one take the
 runtime cases alone. So each quarter of the runtime cases and of the others is
 dealt out on its own, longest first, and every mode's two shards are even.
 
