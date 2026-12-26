@@ -14,6 +14,7 @@ use std.collections.Set
 use pkg.check.bounds.Bounds
 use pkg.check.carried.{DEEP, PART_DEPTH}
 use pkg.check.normalize.normal_in
+use pkg.types.few.Seen
 use pkg.types.pool.Pool
 
 type Refused = string
@@ -49,7 +50,7 @@ impl Projected:
         if self.asked.contains(&t0) || b.u.names.pool.has_infer(t0):
             return .Ok(())
         let mut work = [t0]
-        let mut here: Set[u32] = Set::new()
+        let mut here: Seen[u32] = Seen::new()
         while true:
             let .Some(t) = work.pop() else:
                 break
@@ -58,7 +59,7 @@ impl Projected:
             if projects(b, t):
                 self.hold(b, t)?
             b.u.names.pool.children(t, &mut work)
-        self.asked.extend(here)
+        self.asked.extend(here.items().clone())
         .Ok(())
 
     # Refuses `t` when a value of it holds another of its own type.

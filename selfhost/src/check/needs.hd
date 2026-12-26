@@ -120,6 +120,7 @@ use pkg.tir.tag.{
 use pkg.check.methods.ambiguous
 use pkg.check.soft.hinted
 use pkg.types.canon.TraitRef
+use pkg.types.few.Seen
 use pkg.types.unify.GENERAL
 use pkg.types.intern.{MEMBER, NONE}
 use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, NEVER, POISON, Pool, RowData, RowParam, VOID}
@@ -173,7 +174,7 @@ pub fn template_named(u: *mut Unit, src: *Src, scope: *ModuleScope, heads: &List
         if !templated(u, h.def):
             continue
         for (_, node) in body_nodes(u.names, src, h):
-            let mut bound: Set[string] = Set::new()
+            let mut bound: Seen[string] = Seen::new()
             for k in node..src.end(node):
                 if src.kind(k) == BINDING_PATTERN || src.kind(k) == PARAMETER:
                     match src.first_ident(k):
@@ -581,7 +582,7 @@ pub fn ambiguous_patterns(pool: &Pool, sig: &FnSig) -> List[usize]:
         if !pool.has_param(sig.params[k]._1):
             continue
         let mut work = [sig.params[k]._1]
-        let mut met: Set[u32] = Set::new()
+        let mut met: Seen[u32] = Seen::new()
         while true:
             let .Some(t) = work.pop() else:
                 break
@@ -611,7 +612,7 @@ pub fn ambiguous_patterns(pool: &Pool, sig: &FnSig) -> List[usize]:
         open.push(listed.len())
         if listed.len() == 1:
             ready.push(i)
-    let mut fixed: Set[(u32, u16)] = Set::new()
+    let mut fixed: Seen[(u32, u16)] = Seen::new()
     while true:
         let .Some(i) = ready.pop() else:
             break
@@ -743,7 +744,7 @@ pub fn row_now(ck: &mut Ck, def: u32) -> u32?:
             return if row == NONE: .None else: .Some(row)
         .None => pass
     let mut group: List[u32] = [def]
-    let mut seen: Set[u32] = Set::new()
+    let mut seen: Seen[u32] = Seen::new()
     _ := seen.insert(def)
     let mut uses: List[Uses] = []
     let k: usize = 0
@@ -795,8 +796,8 @@ pub fn close_row(ck: &mut Ck, callee: u32, own: u32, frame: &Frame) -> Result[u3
                 if at.owner_args != own:
                     calls.push((at, nodes.get(&(p.owner, p.index)).copied().unwrap_or(ck.at)))
             _ => first.params.push(p.clone())
-    let mut keys: Set[u32] = Set::new()
-    let mut params: Set[(u32, u16)] = Set::new()
+    let mut keys: Seen[u32] = Seen::new()
+    let mut params: Seen[(u32, u16)] = Seen::new()
     let mut out = RowData { keys: [], params: [] }
     # Each part of the row, and the call it came through.
     let mut queue: List[(u32, usize?)] = [(ck.names.pool.row(&first), .None)]
@@ -834,7 +835,7 @@ pub fn close_row(ck: &mut Ck, callee: u32, own: u32, frame: &Frame) -> Result[u3
 ## each distinct part of `t` and of those arguments.
 pub fn solve_pending(ck: &mut Ck, t: u32) -> void:
     let mut work = ck.m.pending.in_types(&mut ck.names.pool, &[t])
-    let mut seen: Set[usize] = Set::new()
+    let mut seen: Seen[usize] = Seen::new()
     while true:
         let .Some(k) = work.pop() else:
             break
@@ -862,17 +863,17 @@ pub fn taken_uses(ck: &mut Ck) -> Result[Uses, Declined]:
     for (callee, row) in ck.m.pending.take_fresh():
         solved := solved_row(ck, row)?
         ck.m.pending.solve(callee, solved)
-    let mut keys: Set[u32] = Set::new()
+    let mut keys: Seen[u32] = Seen::new()
     for (key, n) in replace(&mut ck.uses.open_keys, []):
         solved := ck.zonk(key)?
         if keys.insert(solved) && !ck.m.pending.in_types(&mut ck.names.pool, &[solved]).is_empty():
             out.open_keys.push((solved, n))
-    let mut edges: Set[Edge] = Set::new()
+    let mut edges: Seen[Edge] = Seen::new()
     for (e, n) in replace(&mut ck.uses.edges, []):
         solved := solved_edge(ck, e)?
         if edges.insert(solved.clone()):
             out.edges.push((solved, n))
-    let mut waits: Set[(Edge, u32, u32, bool)] = Set::new()
+    let mut waits: Seen[(Edge, u32, u32, bool)] = Seen::new()
     for (e, row, n, closure) in replace(&mut ck.uses.waits, []):
         solved := (solved_edge(ck, e)?, row, n, closure)
         if waits.insert(solved.clone()):
@@ -1112,7 +1113,7 @@ fn hold(
                     said.error(x.code, src.span(usize(x.node)), x.message)
             .None => pass
         # One error is enough for a default.
-        let mut asking: Set[u32] = Set::new()
+        let mut asking: Seen[u32] = Seen::new()
         for (e, default, n) in &c.uses.defaults:
             let .Some(callee) = m.pending.local(e.callee).or(rows.get(&e.callee).copied()) else:
                 why = .Some("ruled out: callee whose body has an error of its own")
@@ -1775,7 +1776,7 @@ pub fn as_dyn(
     literal := ck.is_open(behind) && ck.class(behind) != GENERAL
     # What the trait value binds decides an open literal in the type, and the
     # type what is open of the trait value.
-    if fills_from(ck, behind, tv, &Set::new()):
+    if fills_from(ck, behind, tv, &Seen::new()):
         tv = ck.infer.resolve(&mut ck.names.pool, tv)
         to = ck.infer.resolve(&mut ck.names.pool, to)
     if is_unknown(ck, behind):
@@ -2036,7 +2037,7 @@ fn self_bound(ck: &mut Ck, by: (u32, u32, u32), parts: &List[u32]) -> bool:
 fn names_self(pool: &Pool, tys: List[u32], def: u32) -> bool?:
     let found: bool? = .None
     let mut work = tys
-    let mut seen: Set[u32] = Set::new()
+    let mut seen: Seen[u32] = Seen::new()
     while true:
         let .Some(at) = work.pop() else:
             break

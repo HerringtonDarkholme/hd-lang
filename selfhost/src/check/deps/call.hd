@@ -68,6 +68,7 @@ use pkg.tir.body.{
 use pkg.check.deps.regions.{FIELD_CAPTURE, FLOW, FORWARD, STATIC_PARAM, STATIC_PROOF}
 use pkg.tir.tag.{CALL_VALUE, CLOSURE, COERCE, DEFAULT_CALL, READ, REF}
 use pkg.tir.topo.view
+use pkg.types.few.Seen
 use pkg.types.intern.{HIDDEN, NONE}
 use pkg.types.pool.{Pool, VOID}
 
@@ -322,7 +323,7 @@ pub fn arg_ty(pool: &mut Pool, b: &Body, a: u32, decl: u32) -> u32?:
 ## The variables of a call, each in its class: those that links make one.
 struct Origins:
     classes: Map[Var, u32]
-    returned: Set[u32]
+    returned: Seen[u32]
     # Whether the result takes every argument.
     all: bool
 
@@ -369,7 +370,7 @@ fn origins(sig: &CallSig) -> Origins:
                             classes[*next] = count
                             work.push(*next)
                 .None => pass
-    let mut returned: Set[u32] = Set::new()
+    let mut returned: Seen[u32] = Seen::new()
     for o in &sig.outs:
         for v in o:
             _ := returned.insert(classes.get(v).copied().unwrap_or(NONE))
@@ -507,7 +508,7 @@ fn fn_flows(
     # The callee gets an input of a function value only from its caller, so
     # an argument position of the result's parameter takes what the input's
     # does (`ref.generic.call.function`).
-    let mut met: Set[Link] = Set::new()
+    let mut met: Seen[Link] = Seen::new()
     for p in 0..sig.params.len():
         let .Some(f) = param_of(&ls.u.names.pool, sig.params[p]._1) else:
             continue
@@ -571,7 +572,7 @@ impl FnFlows:
         let mut vs: List[Var] = []
         let .Some(suspension) = own_kind(s) else:
             return vs
-        let mut seen: Set[Var] = Set::new()
+        let mut seen: Seen[Var] = Seen::new()
         for (refs, holds, from) in &self.own:
             if (suspension && holds) || (!suspension && refs):
                 extend_new(&mut vs, &mut seen, from.clone())
@@ -650,7 +651,7 @@ fn intrinsic(item: &Item) -> bool:
         .Method(_, _, _, call) => call.intrinsic.is_some()
         _ => false
 
-fn extend_new(out: &mut List[Var], seen: &mut Set[Var], more: List[Var]) -> void:
+fn extend_new(out: &mut List[Var], seen: &mut Seen[Var], more: List[Var]) -> void:
     for v in more:
         if seen.insert(v):
             out.push(v)
@@ -856,7 +857,7 @@ impl Calls:
         let mut cats: List[List[u8]] = []
         # The slots that an argument of the method's trait writes as `'static`,
         # by parameter: the parameter's type, which no proof has to ask for.
-        let mut stated: Set[(usize, usize)] = Set::new()
+        let mut stated: Seen[(usize, usize)] = Seen::new()
         # The first lifetime of each projection.
         let mut firsts: Map[u32, u32] = {}
         for p in 0..dep.params.len():
@@ -961,12 +962,12 @@ impl Calls:
             lay := ls.of(result_ty)
             for k in 0..outs.len():
                 if k < lay.slots.len():
-                    let mut seen: Set[Var] = Set::new()
+                    let mut seen: Seen[Var] = Seen::new()
                     for v in &outs[k]:
                         _ := seen.insert(*v)
                     extend_new(&mut outs[k], &mut seen, fns.own_into(&lay.slots[k]))
         let mut bare: List[Var] = []
-        let mut seen: Set[Var] = Set::new()
+        let mut seen: Seen[Var] = Seen::new()
         # No lifetime elides to a result of a type parameter that its instance
         # gives no slot (`ref.generic.call`, `ref.dep.elide`).
         let (ret_params, ret_other) = bare_parts(&ls.u.names.pool, dep.ret)
@@ -1050,8 +1051,8 @@ impl Calls:
     # The variables of call `i` that the proofs of its bounds ask to be
     # `'static` (`ref.generic.static.impl`). `took` is what its type
     # parameters stand for.
-    fn proved(&mut self, ls: &mut Layouts, i: u32, took: &Took) -> Result[Set[Var], string]:
-        let mut out: Set[Var] = Set::new()
+    fn proved(&mut self, ls: &mut Layouts, i: u32, took: &Took) -> Result[Seen[Var], string]:
+        let mut out: Seen[Var] = Seen::new()
         let .Some(bounds) = self.asked.get(&i) else:
             return .Ok(out)
         # The variables by number, as the walk of a proof names them.
@@ -1187,7 +1188,7 @@ impl Calls:
                 # A trait's type argument that the implementation fills in may
                 # name `Self`'s lifetimes (`ref.lifetime.impl-target.assoc`).
                 if !fixed && owner == by.trait_def && index > 0:
-                    let mut seen: Set[Var] = Set::new()
+                    let mut seen: Seen[Var] = Seen::new()
                     let mut all: List[Var] = []
                     extend_new(
                         &mut all,
@@ -1198,7 +1199,7 @@ impl Calls:
                     )
                     extend_new(&mut all, &mut seen, vs)
                     vs = all
-                let mut seen: Set[Var] = Set::new()
+                let mut seen: Seen[Var] = Seen::new()
                 for v in &vs:
                     _ := seen.insert(*v)
                 match took.held.get(&(owner, index)):
@@ -1322,7 +1323,7 @@ impl Calls:
                     for s in slots:
                         picked.extend(s.clone())
                     picked.extend(whole.clone())
-            let mut seen: Set[u32] = Set::new()
+            let mut seen: Seen[u32] = Seen::new()
             for v in picked:
                 if !origins.reaches_result(v):
                     continue

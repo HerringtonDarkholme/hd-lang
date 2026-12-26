@@ -30,6 +30,7 @@ use pkg.syntax.token.{DOT_DOT, DOT_DOT_EQ, KW_TRUE}
 use pkg.tir.body.{Callee, L_ASSIGNED, Providers, READ_COPY, READ_USE}
 use pkg.tir.tag.{BREAK, IF, MATCH, NEW_STRUCT}
 use pkg.types.canon.TraitRef
+use pkg.types.few.Few
 use pkg.types.intern.{MEMBER, NONE}
 use pkg.types.pool.{BOOL, CHAR, NEVER, USIZE, VOID}
 use pkg.types.solver.variables
@@ -425,7 +426,7 @@ pub fn iterate(
     option := ck.applied(names.known.option, ck.names.pool.list(&[item]))
     ck.expect_ty(next.ty, option)?
     ck.loops.push((label, result_of(els)))
-    ck.scopes.push({})
+    ck.scopes.push(Few::new())
     let mut seen = Patterns {}
     bound := ck.pattern(pattern, item, .None, &mut seen)?
     # `flow.for.pattern.irrefutable`: it matches every item.

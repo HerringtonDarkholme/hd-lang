@@ -35,6 +35,7 @@ use pkg.tir.body.{Body, L_PARAM, is_const, word}
 use pkg.tir.slots.{Operand, slots}
 use pkg.tir.tag.{AWAIT, CALL, COERCE, INTRINSIC, READ, REF, STORE}
 use pkg.tir.topo.view
+use pkg.types.few.Seen
 use pkg.types.intern.NONE
 
 # What the allowed origins of a checked edge are read from.
@@ -383,7 +384,7 @@ impl['a] Rules['a]:
         out
 
     # The least origin among `bad` that `told` does not hold.
-    fn least(&self, bad: &List[u32], told: &Set[u32]) -> u32?:
+    fn least(&self, bad: &List[u32], told: &Seen[u32]) -> u32?:
         let out: u32? = .None
         for l in bad:
             if told.contains(l):
@@ -450,7 +451,7 @@ impl['a] Rules['a]:
 
 # The errors of one kind after another, one for each node.
 struct Told:
-    seen: Set[u32] = Set::new()
+    seen: Seen[u32] = Seen::new()
     rows: List[Row] = []
 
 impl Told:
@@ -463,9 +464,9 @@ impl Told:
 ## not, and the loans that a closure may not return.
 pub struct Misplaced:
     pub rows: List[Row] = []
-    pub returned: Set[u32] = Set::new()
+    pub returned: Seen[u32] = Seen::new()
     ## The values that [`MARKED`] asks about and that are not `'static`.
-    pub unmarked: Set[u32] = Set::new()
+    pub unmarked: Seen[u32] = Seen::new()
 
 ## The errors of the references that a body keeps where they may not go.
 ## `words` makes the messages, and is asked for only when there is one.
@@ -479,9 +480,9 @@ pub fn misplaced(g: &Gen, sol: &Solution, results: &List[Results], words: &Words
     let mut of_closure: List[bool] = []
     # A function value kept where it may not go is reported there, and not
     # again where a value holding it is passed on or returned.
-    let mut passed: Set[u32] = Set::new()
+    let mut passed: Seen[u32] = Seen::new()
     # What a value at a slot written `'static` holds.
-    let mut placed: Set[u32] = Set::new()
+    let mut placed: Seen[u32] = Seen::new()
     let mut done: List[bool] = [for _ in &judged.bad => false]
     for x in &judged.broken:
         cat := x.edge.cat
@@ -497,7 +498,7 @@ pub fn misplaced(g: &Gen, sol: &Solution, results: &List[Results], words: &Words
         )
         of_closure.push(closes)
         if cat == STATIC_VALUE:
-            placed.extend(judged.bad[x.bad].clone())
+            placed.extend(&judged.bad[x.bad])
         into := if closes:
             &mut out.returned
         else if cat != BOUND && cat != RESULT && cat != CALLER_PLACE && cat != STATIC_LOCAL:
@@ -506,7 +507,7 @@ pub fn misplaced(g: &Gen, sol: &Solution, results: &List[Results], words: &Words
             continue
         if !done[x.bad]:
             done[x.bad] = true
-            into.extend(judged.bad[x.bad].clone())
+            into.extend(&judged.bad[x.bad])
     # An origin that a call may not pass at a bound's lifetime is reported
     # once, at the first call that passes it.
     let mut bounds: List[(u32, string)] = []
@@ -520,20 +521,22 @@ pub fn misplaced(g: &Gen, sol: &Solution, results: &List[Results], words: &Words
                 o := &g.loans[usize(l)]
                 bounds.push((x.node, words.passed(o, rules.missed(x.edge.to, o))))
             .None => pass
-        passed.extend(judged.bad[x.bad].clone())
+        passed.extend(&judged.bad[x.bad])
     # What was told of already accounts for a result or a store that holds
     # it, but the dependent mark is shared by unrelated calls.
-    let mut told = passed.clone()
-    told.extend(out.returned.clone())
-    let mut unmarked = passed.clone()
-    let none: Set[u32] = Set::new()
-    match g.ids.get(&.Dependent):
-        .Some(l) =>
-            _ := told.remove(l)
-            _ := unmarked.remove(l)
-        .None => pass
+    dependent := g.ids.get(&.Dependent).copied()
+    let mut told: Seen[u32] = Seen::new()
+    let mut unmarked: Seen[u32] = Seen::new()
+    for l in passed.items():
+        if .Some(*l) != dependent:
+            _ := told.insert(*l)
+            _ := unmarked.insert(*l)
+    for l in out.returned.items():
+        if .Some(*l) != dependent:
+            _ := told.insert(*l)
+    let none: Seen[u32] = Seen::new()
     let mut first: Map[usize, u32?] = {}
-    let mut asked: Set[u32] = Set::new()
+    let mut asked: Seen[u32] = Seen::new()
     let mut stores: List[(u32, string)] = []
     let mut kept: List[(u32, string)] = []
     let mut returns: List[(u32, string)] = []
@@ -805,9 +808,9 @@ impl['a] Uses['a]:
 pub fn unscoped(
     g: &Gen,
     sol: &Solution,
-    skip: &Set[u32],
+    skip: &Seen[u32],
     base: usize,
-    returned: &Set[u32],
+    returned: &Seen[u32],
     words: &Words,
 ) -> List[Row]:
     let mut uses = Uses { g, sol, base }
@@ -822,7 +825,7 @@ pub fn unscoped(
         return out
     used.sort_by_key(fn(i: &usize): g.f.b.syn[*i])
     let mut told: Set[Origin] = Set::new()
-    for l in returned:
+    for l in returned.items():
         _ := told.insert(g.loans[usize(*l)])
     for i in &used:
         uses.errors(*i, &mut told, words, &mut out)

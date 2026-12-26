@@ -77,6 +77,7 @@ use pkg.tir.tag.{
 }
 use pkg.types.answer.NO_PROOF
 use pkg.types.canon.TraitRef
+use pkg.types.few.Seen
 use pkg.types.intern.NONE
 use pkg.tir.topo.{Root, Topology, view}
 use pkg.types.pool.{Pool, VOID}
@@ -351,7 +352,7 @@ fn scan(ck: &mut Ck, ls: &mut Layouts, calls: &mut Calls, root: u32) -> Result[S
 # Cost: each distinct part of a written type that holds a reference, then
 # one lookup for a value or a local.
 fn escaping_types(ck: &mut Ck, own: (*FnSig)?) -> (List[Row], bool):
-    let mut written: Set[u32] = Set::new()
+    let mut written: Seen[u32] = Seen::new()
     let mut parts = ck.written.clone()
     match own:
         .Some(sig) =>
@@ -364,7 +365,7 @@ fn escaping_types(ck: &mut Ck, own: (*FnSig)?) -> (List[Row], bool):
         if ck.names.pool.has_ref(t) && written.insert(t):
             ck.names.pool.children(t, &mut parts)
     let mut memo: Escapes = {}
-    let mut seen: Set[u32] = Set::new()
+    let mut seen: Seen[u32] = Seen::new()
     let mut found: List[(u32, u8)] = []
     let declared = false
     b := &ck.b.body
@@ -384,7 +385,7 @@ fn escaping_types(ck: &mut Ck, own: (*FnSig)?) -> (List[Row], bool):
             declared = true
         else:
             found.push((at, where_))
-    let mut starts: Set[u32] = Set::new()
+    let mut starts: Seen[u32] = Seen::new()
     let mut out: List[Row] = []
     for (at, where_) in found:
         if starts.insert(ck.src.span(usize(at)).lo):
@@ -396,7 +397,7 @@ fn escaping_types(ck: &mut Ck, own: (*FnSig)?) -> (List[Row], bool):
 # its own module may write.
 fn changing(ck: &Ck) -> Set[u32]:
     let mut out: Set[u32] = Set::new()
-    let mut seen: Set[u32] = Set::new()
+    let mut seen: Seen[u32] = Seen::new()
     b := &ck.b.body
     for i in 0..b.len():
         if b.tags[i] != READ && b.tags[i] != REF:
@@ -453,7 +454,7 @@ fn fn_values(
         .None => pass
     misfits := out.misfits()
     names := if misfits.is_empty(): [] else: lifetime_names(ck.src, ck.node)
-    let mut seen: Set[u32] = Set::new()
+    let mut seen: Seen[u32] = Seen::new()
     for x in misfits:
         if x.node == NONE || !seen.insert(x.node):
             continue
@@ -473,7 +474,7 @@ fn lent_by_defaults(ck: &Ck, omitted: &Map[u32, (DepSig, bool)]) -> Map[u32, (u3
     b := &ck.b.body
     let mut made: List[(u32, u32)] = []
     # The reads followed: each is of one reference, or was followed before.
-    let mut chased: Set[u32] = Set::new()
+    let mut chased: Seen[u32] = Seen::new()
     for i in 0..b.len():
         if b.tags[i] == CLOSURE && !b.is_instantiation(i) && omitted.contains_key(&b.a[i]):
             literals[b.a[i]] = word(i)
@@ -596,12 +597,12 @@ fn proved(
                         .Param(o, p, s) => by.slots.get_or_insert((o, p, s), []).push(u32(k))
                         _ => pass
             by.lives = u32(ls.count(made))
-            let mut slots: Set[usize] = Set::new()
+            let mut slots: Seen[usize] = Seen::new()
             for k in all_ask(ls, &mut calls.prover, &mine, &by).ok_or(why)?:
                 if k < by.lives:
                     _ := slots.insert(usize(k))
             if !slots.is_empty():
-                out.push(Static { value: word(i), slots: [for k in slots => k], cat: STATIC_PROOF })
+                out.push(Static { value: word(i), slots: slots.items().clone(), cat: STATIC_PROOF })
         else if calls_signature(tag) && tag != CALL_VALUE:
             match ck.b.body.callee(i):
                 .Some(.TraitMethod(trait_, _, self_ty, targs, choice, _)) if (
@@ -635,15 +636,21 @@ pub fn dependent(
     ls := ck.m.known.ls
     # What the body's function is declared with.
     header := signature(ck, ck.b.body.item)
+    let sound = true
     for i in 0..ck.b.body.ty.len():
         t := ck.b.body.ty[i]
+        if ls.is_sound(t):
+            continue
+        sound = false
         if ck.names.pool.has_ref(t) && ls.counts.over(&ck.names.pool, t):
             # `types.limit.references.error`: the first value of such a type.
             at := ck.b.body.syn[i]
             report(ck, "type-too-large", if at == NONE: ck.node else: usize(at), TOO_MANY)
             return .Err(REFUSED)
+    for t in &ck.b.body.local_ty:
+        sound = sound && ls.is_sound(*t)
     # The check of the written types has the error (`check.stored`).
-    let (escaping, declared) = escaping_types(ck, header)
+    let (escaping, declared) = if sound: ([], false) else: escaping_types(ck, header)
     if declared:
         meet_declared(ck)
     let names = WrittenCalls {}
@@ -672,7 +679,7 @@ pub fn dependent(
     let mut static_locals: List[(u32, List[usize])] = []
     let mut statics = proved(ck, &mut *ls, &mut calls, &markers)?
     statics.extend(named)
-    let mut waiting: Set[u32] = Set::new()
+    let mut waiting: Seen[u32] = Seen::new()
     for x in &statics:
         if x.cat == MARKED:
             _ := waiting.insert(x.value)
@@ -694,7 +701,7 @@ pub fn dependent(
     ck.b.body.held_args = held
     ck.b.body.loan_slots = rows
     # The parameters that a default sees and whose value does not copy.
-    let mut taken: Set[u32] = Set::new()
+    let mut taken: Seen[u32] = Seen::new()
     let mut sees: List[u32] = []
     if ck.b.body.kind == DEFAULT && ls.holds(ret):
         sees = [for l in 0..ck.b.body.local_ty.len() if ck.b
@@ -870,7 +877,7 @@ pub fn dependent(
         lends: borrowing,
     }
     let mut results: List[Results] = []
-    let mut skip: Set[u32] = Set::new()
+    let mut skip: Seen[u32] = Seen::new()
     # The value of a default is used where the default is written.
     if !default:
         _ := skip.insert(root)

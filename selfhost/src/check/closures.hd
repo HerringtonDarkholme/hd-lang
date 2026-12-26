@@ -89,6 +89,7 @@ use pkg.tir.tag.{
 }
 use pkg.tir.topo.view
 use pkg.types.canon.TraitRef
+use pkg.types.few.Few
 use pkg.types.intern.NONE
 use pkg.types.pool.{
     Pool,
@@ -309,7 +310,7 @@ pub fn closure_value(
     let slots: usize = 0
     records := ck.src.kind(n) == CLOSURE_EXPR && p.upto.is_none() && p.generic.is_none()
     around_params := ck.scopes.len() - 1
-    ck.scopes.push({})
+    ck.scopes.push(Few::new())
     match p.params:
         .Some(list) =>
             let at: usize = 0
@@ -375,7 +376,7 @@ pub fn closure_value(
         # is what the body joins to.
         t := signature(ck, &types, (declared, written), suspends, rest, &wanted, n)?
         own = ck.b.local(t, p.name, if p.fixed: L_ASSIGNED | L_SHORT else: L_ASSIGNED, ck.syn(n))
-        ck.scopes[around_params][p.name] = own
+        ck.scopes[around_params].set(p.name, own)
     # A row that it does not write is found where its body ends.
     let callee = NONE
     let in_scope = EMPTY_LIST
@@ -661,13 +662,13 @@ fn parameter(
         report(ck, "type-mismatch", p, says)
     if seen == NOT_SEEN:
         hidden := ck.b.local(t, name, L_NOT_YET, ck.syn(p))
-        ck.scopes[ck.scopes.len() - 1][name] = hidden
+        ck.scopes[ck.scopes.len() - 1].set(name, hidden)
         return .Ok(written)
     check_bindable(ck, name, p)
     check_unbound(ck, name, p, "names an earlier parameter")
     lent := seen == SEEN_LENT && !ck.carry(t)?
     l := ck.b.local(t, name, if lent: L_PARAM | L_VIEW else: L_PARAM, ck.syn(p))
-    ck.scopes[ck.scopes.len() - 1][name] = l
+    ck.scopes[ck.scopes.len() - 1].set(name, l)
     if ck.src.direct_token(p, KW_MUT).is_some():
         _ := ck.writable.insert(l)
     note_param(ck, l, p)

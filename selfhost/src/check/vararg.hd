@@ -94,13 +94,13 @@ pub fn vararg(
         at := if spread: ck.part(e, 0) else: e
         to := takes.at(i, spread)
         from := ck.b.here()
-        let (r, t) = match first.early.remove(&at):
+        let (r, t) = match first.early.take(&at):
             .Some(v) => v
             .None => ck.expr(at, to)?
         v := match to:
             .Some(w) => ck.coerce(r, t, w, at)?
             .None => r
-        for place in first.places.remove(&at):
+        for place in first.places.take(&at):
             ck.b.put_in_place(place, from)
         # The collected value itself, with no copy
         # (`expr.call.spread.at-vararg`).

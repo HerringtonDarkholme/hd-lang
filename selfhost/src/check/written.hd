@@ -22,6 +22,7 @@ use pkg.resolve.lower.bound_goals
 use pkg.resolve.state.STATIC_LIFETIME
 use pkg.types.answer.{Answer, NO_PROOF}
 use pkg.types.canon.TraitRef
+use pkg.types.few.Seen
 use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_LIST, NEVER, POISON, TYPE_DEPTH, is_float}
 
@@ -206,7 +207,7 @@ fn walk(h: &mut Heads, first: Step) -> void:
     if too_large(h, root, at):
         return
     let mut work = [first]
-    let mut seen: Set[(u32, u32, bool)] = Set::new()
+    let mut seen: Seen[(u32, u32, bool)] = Seen::new()
     let mut kids: List[Step] = []
     while true:
         let .Some(step) = work.pop() else:
@@ -408,12 +409,12 @@ fn containment(h: &mut Heads, t: u32, slot: u32) -> void:
     # path to it.
     let mut path: List[(u32, bool)] = []
     let mut active: Map[u32, usize] = {}
-    let mut done: Set[u32] = Set::new()
+    let mut done: Seen[u32] = Seen::new()
     let mut todo = [(t, false)]
     while true:
         let .Some((raw, leave)) = todo.pop() else:
             # No type met leads back to itself, whatever type leads to it.
-            for of in &done:
+            for of in done.items():
                 _ := h.whole.insert(*of)
             return
         if leave:
@@ -519,7 +520,7 @@ pub fn check_containment(h: &mut Heads, it: &Item) -> void:
 
 # Whether a struct embeds itself through embedded fields alone.
 fn embeds_itself(h: &mut Heads, it: &Item) -> bool:
-    let mut seen: Set[u32] = Set::new()
+    let mut seen: Seen[u32] = Seen::new()
     let mut work = [it.def]
     while true:
         let .Some(d) = work.pop() else:
