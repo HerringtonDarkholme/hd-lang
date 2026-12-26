@@ -30,6 +30,8 @@ pub let STATEMENTS: u8 = 4
 pub let CROSSING: u8 = 8
 pub let PART: u8 = 16
 pub let PLACES: u8 = 32
+## That it has an initialization, which a program runs.
+pub let INITIALIZES: u8 = 64
 
 ## What a job judges.
 @derive(Eq, Clone, Debug)

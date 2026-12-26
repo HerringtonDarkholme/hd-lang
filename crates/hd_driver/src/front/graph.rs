@@ -11,9 +11,9 @@
 //! own, so that a long job never holds it up.
 
 use super::{
-    Arc, CacheSection, ENGINE_MODULE, EntryKind, Goal, Hash128, HashMap, ModuleId, Mutex,
+    Arc, CacheSection, ENGINE_MODULE, EntryKind, Found, Goal, Hash128, HashMap, ModuleId, Mutex,
     NotImplemented, OnceLock, Reader, ReusedIface, Run, SkimOut, Spawn, Stage, TaskId, TaskKind,
-    UnitIface, Writer, decode_iface_diags, decode_runs, lock, rows, rt_roots, selfhost, u32_of,
+    UnitIface, Writer, decode_runs, lock, rows, rt_roots, selfhost, u32_of,
 };
 
 /// A job that ended (`Ended` of `selfhost/src/graph/run.hd`).
@@ -466,12 +466,7 @@ impl Run<'_> {
         }
         let m = unit.modules[0].idx();
         self.keep_input(m, |e| &mut e.iface, || held.clone());
-        if let Some(diags) = decode_iface_diags(&held.sections[1]) {
-            self.emit_iface_diags(u, &diags);
-        } else {
-            let e = bug("its diagnostics do not read");
-            self.stage::<()>(Stage::UnitIface, Err(e));
-        }
+        self.found(Found::Unit, u, &held.sections[1], true);
         {
             let mut c = lock(&self.counters);
             if matches!(from, From::Built) {
@@ -517,9 +512,7 @@ impl Run<'_> {
             self.computed(Stage::HeaderCheck);
         }
         match sections.as_deref() {
-            Some([uses]) => {
-                self.report_uses(u, uses, keys);
-            }
+            Some([uses]) => self.report_uses(u, uses, keys),
             _ => self.no_uses(u),
         }
     }

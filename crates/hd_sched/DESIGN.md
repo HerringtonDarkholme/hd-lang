@@ -209,8 +209,9 @@ pop stays O(log n).
    (§3.1), and output maps are `BTreeMap`s keyed by content.
 2. **Local counters.** Inference variables, closure indices and generated
    names are numbered per body or per item, never per session.
-3. **Print at the end.** Diagnostics are collected and printed, sorted,
-   after every task that can produce one has finished. Unit, coherence
+3. **Print at the end.** Diagnostics are collected, placed in their files by
+   one job (`selfhost/src/check/reported.hd`), sorted and printed after
+   every task that can produce one has finished. Unit, coherence
    and init diagnostics can finish after the module's own bodies, so a
    per-module release would need a barrier on each such producer.
 4. **Test results do stream.** `hd test`'s `ReleaseCursor` walks cases in

@@ -2,14 +2,13 @@
 //! package's result over all of them.
 
 use super::{
-    Arc, BuildProfile, CheckInput, CheckOut, CheckOutput, CheckedModule, Code, DiagBuf, EntryKind,
-    ExtTask, FileId, Goal, Hash128, HashMap, Item, Lines, ModuleId, Mutex, NotImplemented,
-    OwnerMap, Plans, Reader, Role, Run, Span, Spawn, Stage, TaskKind, UnitId, UnitImpls,
-    decode_regs, diag_rows, join_sections, lock, parse_key, selfhost, u32_of, unit_stage,
+    Arc, CheckInput, CheckOut, CheckOutput, CheckedModule, EntryKind, ExtTask, Found, Goal,
+    Hash128, HashMap, Item, Lines, ModuleId, Mutex, NotImplemented, OwnerMap, Plans, Reader, Role,
+    Run, Spawn, Stage, TaskKind, UnitId, UnitImpls, Writer, decode_regs, is, join_sections, lock,
+    parse_key, u32_of, unit_stage,
 };
 use crate::ide::Told;
 use crate::unit_stage::UnitGoal;
-use hd_types::wire::Tables;
 
 impl Run<'_> {
     /// A module's cache claim covers its complete check and put on this
@@ -131,6 +130,19 @@ impl Run<'_> {
             self.host.store.abandon(EntryKind::Parse, &key);
         }
         ok
+    }
+
+    /// The answer to `lines M`: the length of the file of the module at the
+    /// place `m`, and where its code lines start.
+    pub(super) fn code_lines(&self, m: &str) -> Vec<u8> {
+        let mut w = Writer::default();
+        if let Some(m) = m.parse().ok().filter(|m| *m < self.skim.len()) {
+            let Lines { starts, len } = self.lines(m);
+            w.u32(len);
+            w.len_of(starts);
+            starts.iter().for_each(|at| w.u32(*at));
+        }
+        w.bytes
     }
 
     /// The module's code lines, which place the `check` entry's positions.
@@ -256,7 +268,7 @@ impl Run<'_> {
         // module, so with none yet `PackageResult` decides
         // ([`Run::settle_poison`]). The entry is not stored: a stored one
         // would hide a compiler bug from the next run.
-        let unexplained = given.poisoned.filter(|_| !lock(&self.diags).has_errors());
+        let unexplained = given.poisoned.filter(|_| !self.has_errors());
         let parses = self.parses(m) && unexplained.is_none();
         if let Some(path) = unexplained {
             lock(&self.unexplained_poison).get_or_insert(path);
@@ -265,12 +277,8 @@ impl Run<'_> {
             let parts: Vec<&[u8]> = given.sections.iter().map(Vec::as_slice).collect();
             self.put(EntryKind::Check, key, &parts);
         }
-        if let Some(rows) = &given.findings
-            && self.lints_found(m, parses.then_some(key), rows).is_none()
-        {
-            let why = "the linter's findings do not read";
-            let bug = selfhost::resolve_bug(&self.table.modules[m].path, why);
-            self.stage::<()>(Stage::ModuleFinish, Err(bug));
+        if let Some(rows) = &given.findings {
+            self.lints_found(m, parses.then_some(key), rows);
         }
         lock(&self.counters)
             .modules_checked
@@ -282,108 +290,6 @@ impl Run<'_> {
             CheckInput::Full
         };
         self.read_check(m, &given.sections, input)
-    }
-
-    /// The diagnostics of module `m`'s `check` entry (`Rows` of
-    /// `selfhost/src/check/kept.hd`): after each, whether it is at another
-    /// module's declaration, and its labels, each in the module's own file or at
-    /// a declaration. `None` when they do not read.
-    pub(crate) fn check_rows(&self, m: usize, bytes: &[u8]) -> Option<DiagBuf> {
-        let lines = self.lines(m);
-        let file = FileId::from_raw(u32_of(m));
-        let declaration = |r: &mut Reader<'_>| {
-            let slot = r.u32();
-            let mut tables = Reader::new(r.blob());
-            let tables = Tables::read(&mut tables, &self.pool, &self.paths, &self.syms)?;
-            Some(self.item_span(tables.def(r.u32())?, slot))
-        };
-        let mut r = Reader::new(bytes);
-        diag_rows::read_rows(&mut r, &lines, file, |r, buf| {
-            if r.u8() == 1 {
-                *buf.primary.last_mut()? = declaration(r)?;
-            }
-            for _ in 0..r.count() {
-                let at = match r.u8() {
-                    0 => diag_rows::read_span(r, &lines, file),
-                    _ => declaration(r)?,
-                };
-                buf.add_label(at, r.str());
-            }
-            Some(())
-        })
-    }
-
-    /// `module.dbg.release`: a release build rejects each reference to
-    /// `dbg` in the user's own code, with the call's statement deleted by
-    /// the fix-it. The references are the same in every profile, so this
-    /// reads them from the `check` entries here, where the profile is known,
-    /// and no entry depends on it. Only a program goal builds in release
-    /// (`Run::build_profile`); a test run keeps the test profile.
-    fn dbg_in_release(&self) {
-        if self.build_profile != BuildProfile::Release {
-            return;
-        }
-        let std = self.table.packages.len() - 1;
-        for (m, module) in self.table.modules.iter().enumerate() {
-            let package = usize::from(module.package);
-            if package == std || self.fetched.get(package).copied().unwrap_or(false) {
-                continue;
-            }
-            let Some(refs) = self.dbg_refs[m].get() else {
-                continue;
-            };
-            for r in refs {
-                let what = if r.call { "call" } else { "use" };
-                let msg =
-                    format!("`dbg` is for debug builds; a release build rejects this {what} of it");
-                let mut diags = lock(&self.diags);
-                diags.error(Code::DbgInRelease, r.span, &msg);
-                if r.call
-                    && let Some(del) = self.statement_deletion(m, r.span)
-                {
-                    diags.add_fix(
-                        "delete the `dbg` statement",
-                        hd_diag::FixSafety::Suggestion,
-                        &[(del, "")],
-                    );
-                }
-            }
-        }
-    }
-
-    /// The span to delete to remove the statement that is the call at
-    /// `call`: the whole line when the statement is alone on it. `None` when
-    /// the call is no statement of its own, so deleting it would change types.
-    fn statement_deletion(&self, m: usize, call: Span) -> Option<Span> {
-        let src = self.src(m);
-        let stmt = src.root().descendants().find(|n| {
-            n.kind() == hd_syntax::SyntaxKind::ExprStmt
-                && n.children().next().is_some_and(|c| src.span(c) == call)
-        })?;
-        let span = src.span(stmt);
-        let text = self.texts[m].as_bytes();
-        let (mut lo, mut hi) = (span.lo as usize, span.hi as usize);
-        let line = text[..lo]
-            .iter()
-            .rposition(|&b| b == b'\n')
-            .map_or(0, |i| i + 1);
-        let alone_before = text[line..lo].iter().all(|b| matches!(b, b' ' | b'\t'));
-        let rest = text[hi..]
-            .iter()
-            .position(|&b| b == b'\n')
-            .unwrap_or(text.len() - hi);
-        let alone_after = text[hi..hi + rest]
-            .iter()
-            .all(|b| matches!(b, b' ' | b'\t' | b'\r'));
-        if alone_before && alone_after {
-            lo = line;
-            hi = (hi + rest + 1).min(text.len());
-        }
-        Some(Span {
-            file: span.file,
-            lo: u32_of(lo),
-            hi: u32_of(hi),
-        })
     }
 
     /// Reads diagnostics and the meta section; the rest waits for `Collect`.
@@ -409,37 +315,23 @@ impl Run<'_> {
             return None;
         };
         let lines = self.lines(m);
-        let file = FileId::from_raw(u32_of(m));
-        let Some(buf) = self.check_rows(m, d.as_ref()) else {
-            let _ = self.check[m].set(None);
-            return None;
-        };
+        let mut meta_reader = Reader::new(meta.as_ref());
+        let content = meta_reader.hash();
+        let mut found = meta_reader.u8();
+        self.found(Found::Check, m, d.as_ref(), found & is::ERRORS != 0);
         // A module that does not parse has its parse errors besides.
-        let has_errors = buf.has_errors() || !self.parses(m);
-        lock(&self.diags).append(&buf);
+        if !self.parses(m) {
+            found |= is::ERRORS;
+        }
         let regs = sections
             .get(4)
             .map_or_default(|b| decode_regs(&mut Reader::new(b.as_ref()), &lines));
         let _ = self.regs[m].set(regs);
-        let mut dbg = Vec::new();
-        if let Some(b) = sections.get(6) {
-            let mut r = Reader::new(b.as_ref());
-            for _ in 0..r.count() {
-                let (lo, hi) = (lines.read(&mut r), lines.read(&mut r));
-                let call = r.u8() != 0;
-                dbg.push(crate::check::DbgRef {
-                    span: Span { file, lo, hi },
-                    call,
-                });
-            }
-        }
-        let _ = self.dbg_refs[m].set(dbg);
+        let dbg = sections.get(6).map_or(&[][..], AsRef::as_ref);
+        let _ = self.dbg_refs[m].set(dbg.into());
         if let Some(b) = sections.get(10) {
             let _ = self.input_bindings[m].set(b.as_ref().to_vec());
         }
-        let mut meta_reader = Reader::new(meta.as_ref());
-        let content = meta_reader.hash();
-        let has_init = !meta_reader.at_end() && meta_reader.u8() != 0;
         // Like rustc's should_codegen, gate the work on the requested output.
         // Fresh bodies recorded closure origins during checking. A fetched
         // entry still supplies those locations to other modules' diagnostics.
@@ -460,9 +352,8 @@ impl Run<'_> {
             flow: sections.get(5).map_or(&[][..], AsRef::as_ref).into(),
             c_tables: sections.get(9).map_or(&[][..], AsRef::as_ref).into(),
             content,
-            has_errors,
+            found,
             joint: sections.get(8).map_or(&[][..], AsRef::as_ref).into(),
-            has_init,
         }));
         row
     }
@@ -497,10 +388,9 @@ impl Run<'_> {
         if self.metadata_only {
             return;
         }
+        self.report_found();
         self.settle_unsupported();
         self.settle_poison();
-        self.dbg_in_release();
-        self.dbg_in_dependencies();
         match &self.goal {
             Goal::Program { .. }
             | Goal::ReplInput { .. }

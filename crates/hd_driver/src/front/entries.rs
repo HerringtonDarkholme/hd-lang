@@ -1,9 +1,6 @@
 //! The forms the front half's entries are stored in.
 
-use super::{
-    BuildProfile, Code, Hash128, IfaceDiags, IfaceFix, IfaceLabel, InitRun, Item, Names, Reader,
-    Severity, Writer,
-};
+use super::{BuildProfile, Hash128, InitRun, Item, Names, Reader, Writer};
 
 /// A file's code lines (`FileSkim::code_lines`) and length. A `check`
 /// entry stores a byte offset as `(code line, offset from its start)`,
@@ -67,61 +64,6 @@ pub(crate) fn decode_runs(b: &[u8]) -> Option<Vec<Vec<InitRun>>> {
         })
         .collect();
     r.ok().then_some(cycles)
-}
-
-pub(crate) fn decode_anchor(r: &mut Reader<'_>) -> hd_iface::anchor::Anchor {
-    hd_iface::anchor::Anchor {
-        decl: r.u32(),
-        member: r.u32(),
-        tok: r.u32(),
-        count: r.u32(),
-    }
-}
-
-pub(crate) fn read_labels(r: &mut Reader<'_>) -> Vec<IfaceLabel> {
-    (0..r.count())
-        .map(|_| IfaceLabel {
-            module: r.str().to_owned(),
-            anchor: decode_anchor(r),
-            message: r.str().to_owned(),
-        })
-        .collect()
-}
-
-pub(crate) fn decode_iface_diags(b: &[u8]) -> Option<IfaceDiags> {
-    let mut r = Reader::new(b);
-    let mut out = Vec::new();
-    for _ in 0..r.count() {
-        let m = r.u32() as usize;
-        let code = Code::from_name(r.str())?;
-        let severity = if r.u8() == 0 {
-            Severity::Error
-        } else {
-            Severity::Warning
-        };
-        let a = decode_anchor(&mut r);
-        let msg = r.str().to_owned();
-        let mut fixes = Vec::new();
-        for _ in 0..r.count() {
-            let title = r.str().to_owned();
-            let exact = r.u8() == 1;
-            let mut edits = Vec::new();
-            for _ in 0..r.count() {
-                let m = r.u32() as usize;
-                let a = decode_anchor(&mut r);
-                let (lo, hi) = (r.u32(), r.u32());
-                edits.push((m, a, lo, hi, r.str().to_owned()));
-            }
-            fixes.push(IfaceFix {
-                title,
-                exact,
-                edits,
-            });
-        }
-        let labels = read_labels(&mut r);
-        out.push((m, code, severity, a, msg, fixes, labels));
-    }
-    r.ok().then_some(out)
 }
 
 /// Sections are kept joined (length-prefixed) as one `Arc`, so a slot

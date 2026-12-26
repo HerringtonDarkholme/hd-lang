@@ -63,7 +63,7 @@ impl Run<'_> {
     fn initializes(&self, p: &ProgramTables, m: usize) -> Option<DefId> {
         let def = self.init_def(&self.table.modules[m].path);
         let has = match self.check[m].get() {
-            Some(Some(checked)) => checked.has_init,
+            Some(Some(checked)) => checked.initializes(),
             _ => self.lazy_body(p, def).is_some(),
         };
         (has && !self.is_kept(m)).then_some(def)

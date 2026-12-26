@@ -1,16 +1,15 @@
 //! What the linter finds in the modules of the root package
 //! ([`crate::Packages::lints`]). It runs in hd, inside a module's check
-//! (`selfhost/src/check/linted.hd`); here are the store of its findings and
-//! the two facts of a run that it is told: where a `main` stands, and which
-//! fetched package names `dbg`.
+//! (`selfhost/src/check/linted.hd`); here is the store of its findings.
 
 use std::sync::OnceLock;
 
 use hd_base::{Hash128, StableHasher};
 use hd_cache::EntryKind;
-use hd_diag::{Code, DiagBuf, Severity};
+use hd_diag::DiagBuf;
 
 use crate::Run;
+use crate::front::Found;
 
 /// The findings of a run that lints.
 pub(crate) struct Lints {
@@ -42,50 +41,29 @@ impl Run<'_> {
 
     /// Takes the stored findings of module `m`, whose check has key `key`.
     pub(crate) fn lints_stored(&self, m: usize, key: Hash128) -> bool {
-        self.lookup(EntryKind::Lint, lint_key(key))
-            .and_then(|parts| self.keep_findings(m, parts.first()?.as_ref()))
-            .is_some()
+        let parts = self.lookup(EntryKind::Lint, lint_key(key));
+        let rows = parts.as_ref().and_then(|parts| parts.first());
+        if let Some(rows) = rows {
+            self.found(Found::Lint, m, rows, false);
+        }
+        rows.is_some()
     }
 
     /// Takes the findings `rows` that the check of module `m` gave, and stores
-    /// them under its key when there is one. `None` when they do not read.
-    pub(crate) fn lints_found(&self, m: usize, key: Option<Hash128>, rows: &[u8]) -> Option<()> {
-        self.keep_findings(m, rows)?;
+    /// them under its key when there is one.
+    pub(crate) fn lints_found(&self, m: usize, key: Option<Hash128>, rows: &[u8]) {
+        self.found(Found::Lint, m, rows, false);
         if let Some(key) = key {
             self.put(EntryKind::Lint, lint_key(key), &[rows]);
         }
-        Some(())
     }
 
-    fn keep_findings(&self, m: usize, rows: &[u8]) -> Option<()> {
-        let findings = self.check_rows(m, rows)?;
-        let _ = self.lints.as_ref()?.findings[m].set(findings);
-        Some(())
-    }
-
-    /// Finds the first `dbg` of each fetched package (`dbg-in-dependency`).
-    /// Its place is in the `check` entries, so no body is checked for it.
-    pub(crate) fn dbg_in_dependencies(&self) {
-        let Some(lints) = &self.lints else { return };
-        let mut warned = vec![false; self.table.packages.len()];
-        for (m, module) in self.table.modules.iter().enumerate() {
-            let package = usize::from(module.package);
-            if !self.fetched.get(package).copied().unwrap_or(false) {
-                continue;
-            }
-            let Some(reference) = self.dbg_refs[m].get().and_then(|refs| refs.first()) else {
-                continue;
-            };
-            if std::mem::replace(&mut warned[package], true) {
-                continue;
-            }
-            let found = (self.files.stages.hold(None, None))
-                .and_then(|mut front| front.fetched(&self.table.packages[package]));
-            if let Some((code, message)) = self.stage(hd_base::Stage::Body, found) {
-                let mut findings = DiagBuf::default();
-                findings.push(code, Severity::Warning, reference.span, &message);
-                let _ = lints.findings[m].set(findings);
-            }
+    /// Keeps the placed findings of module `m`, of which it has one kind: a
+    /// module that the run lints is of the root package, and none of it was
+    /// fetched.
+    pub(crate) fn keep_findings(&self, m: usize, findings: DiagBuf) {
+        if let Some(lints) = &self.lints {
+            let _ = lints.findings[m].set(findings);
         }
     }
 
@@ -99,9 +77,4 @@ impl Run<'_> {
         }
         all
     }
-}
-
-/// The finding of a fetched package's `dbg`, as the front stage words it.
-pub(crate) fn read_fetched(r: &mut hd_base::wire::Reader<'_>) -> Option<(Code, String)> {
-    Some((Code::from_name(r.str())?, r.str().to_owned()))
 }

@@ -101,8 +101,10 @@ impl Run<'_> {
             w.u64(steps);
         }
         w.len_of(&self.table.packages);
-        for (root, uses) in self.table.roots.iter().zip(&self.table.uses) {
+        let roots_of = self.table.roots.iter().zip(&self.table.packages);
+        for ((root, name), uses) in roots_of.zip(&self.table.uses) {
             w.str(root);
+            w.str(name);
             w.len_of(&uses.deps);
             for (name, root) in &uses.deps {
                 w.str(name);

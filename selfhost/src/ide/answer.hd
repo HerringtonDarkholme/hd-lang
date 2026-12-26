@@ -18,7 +18,7 @@
 use pkg.driver.Driver
 use pkg.ide.declared.{Declarations, declarations}
 use pkg.ide.names.{Name, NameMap, names_def, read_map}
-use pkg.ide.placed.{Places, unit_places}
+use pkg.check.placed.{Places, unit_places}
 use pkg.ide.wire.{LOCAL, MODULE, At, Fact, Facts, Reference, Use, write_facts, write_reference}
 use pkg.resolve.names.Names
 use pkg.resolve.src.Src

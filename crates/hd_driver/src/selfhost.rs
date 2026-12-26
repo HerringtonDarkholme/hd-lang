@@ -455,23 +455,18 @@ impl Held<'_> {
         })
     }
 
-    /// The finding that a `dbg` of the fetched package `package` makes.
+    /// The rows of the job `report` (`selfhost/src/check/reported.hd`), placed.
     ///
     /// # Errors
     /// As [`Self::check`]'s.
-    pub(crate) fn fetched(
+    pub(crate) fn reported(
         &mut self,
-        package: &str,
-    ) -> Result<(hd_diag::Code, String), NotImplemented> {
-        let job = format!("fetched {package}").into_bytes();
-        let none = &mut |_: &[u8]| Vec::new();
-        self.answer(
-            "fetched",
-            Stage::Body,
-            job,
-            none,
-            crate::lints::read_fetched,
-        )
+        job: Vec<u8>,
+        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
+    ) -> Result<Vec<u8>, NotImplemented> {
+        self.answer("report", Stage::PackageResult, job, serve, |r| {
+            Some(r.rest().to_vec())
+        })
     }
 
     /// What the loop of a run does next (`selfhost/src/graph/job.hd`), whose

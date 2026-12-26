@@ -23,6 +23,7 @@ pub use self.{
     lends,
     linted,
     members,
+    placed,
     plans,
     moved,
     moves,
@@ -32,6 +33,7 @@ pub use self.{
     misuse,
     pipe,
     report,
+    reported,
     together,
     told,
 }

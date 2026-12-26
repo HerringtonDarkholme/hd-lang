@@ -7,61 +7,6 @@ use hd_intern::PathKind;
 use hd_types::wire::Tables;
 
 impl Run<'_> {
-    /// Re-emits a unit's stage-A diagnostics against this run's files,
-    /// with the severity each was reported with.
-    pub(crate) fn emit_iface_diags(&self, fi: usize, diags: &IfaceDiags) {
-        let modules = &self.table.units[fi].modules;
-        self.place_module_diags(modules, diags, &mut lock(&self.diags));
-    }
-
-    /// `diags`, which count their modules in `modules`, each placed in this
-    /// run's files, onto `d`.
-    fn place_module_diags(&self, modules: &[ModuleId], diags: &IfaceDiags, d: &mut DiagBuf) {
-        // The row of an interface is of a unit whose modules all parse, so each
-        // anchor names a declaration of this run.
-        let place = |m: usize, anchor: &hd_iface::anchor::Anchor| {
-            let mid = modules.get(m)?;
-            self.span_index(mid.idx())
-                .resolve(&self.src(mid.idx()), anchor)
-        };
-        for (m, code, severity, anchor, msg, fixes, labels) in diags {
-            let Some(mid) = modules.get(*m) else {
-                continue;
-            };
-            let span = place(*m, anchor).unwrap_or(Span {
-                file: FileId::from_raw(mid.raw()),
-                lo: 0,
-                hi: 0,
-            });
-            d.push(*code, *severity, span, msg);
-            for label in labels {
-                if let Some(span) = self.place_label(label) {
-                    d.add_label(span, &label.message);
-                }
-            }
-            for fix in fixes {
-                // A fix-it with an edit this run cannot place is left out.
-                let edits: Option<Vec<(Span, &str)>> = fix
-                    .edits
-                    .iter()
-                    .map(|(m, anchor, lo, hi, text)| {
-                        let at = place(*m, anchor)?;
-                        let (lo, hi) = (at.lo.wrapping_add(*lo), at.lo.wrapping_add(*hi));
-                        Some((Span { lo, hi, ..at }, text.as_str()))
-                    })
-                    .collect();
-                if let Some(edits) = edits {
-                    let safety = if fix.exact {
-                        hd_diag::FixSafety::Exact
-                    } else {
-                        hd_diag::FixSafety::Suggestion
-                    };
-                    d.add_fix(&fix.title, safety, &edits);
-                }
-            }
-        }
-    }
-
     /// `UnitIface(F)` (`crates/hd_iface/DESIGN.md` §4.10): the build of the
     /// interface of unit `fi`, which no row had. Holds its row and that of
     /// what its uses report; the loop says when they are taken.
@@ -114,6 +59,16 @@ impl Run<'_> {
         let answer = match question {
             "project" => return self.project().to_vec(),
             "flow" | "joint" => return self.part_of(question, key),
+            "lines" => return self.code_lines(key),
+            // The items that a unit's interface declares, and their anchors.
+            "anchors" => {
+                return held().map_or_default(|(_, iface)| {
+                    let mut w = Writer::default();
+                    w.blob(&iface.sections[0]);
+                    w.bytes.extend_from_slice(&iface.sections[2]);
+                    w.bytes
+                });
+            }
             "source" => {
                 return (self.table.module(key)).map_or_default(|m| self.source(m.idx(), job));
             }
@@ -315,7 +270,7 @@ impl Run<'_> {
         let Some(&keys) = keys else {
             let row = self.stage(Stage::HeaderCheck, row);
             if let Some(uses) = row.as_ref().and_then(rows::sections) {
-                self.emit_uses(fi, &uses[0]);
+                self.found(Found::Unit, fi, &uses[0], true);
             }
             return graph::Ended::Pathed(fi);
         };
@@ -324,9 +279,10 @@ impl Run<'_> {
             Ok(row) => {
                 self.rows.make(rows::Kind::Header, fi, Arc::clone(&row));
                 let uses = rows::sections(&row).unwrap_or_default();
-                uses.first()
-                    .is_some_and(|uses| self.report_uses(fi, uses, keys))
-                    .then_some(row.len())
+                for uses in &uses {
+                    self.report_uses(fi, uses, keys);
+                }
+                (!uses.is_empty()).then_some(row.len())
             }
             Err(e) => {
                 self.stage::<()>(Stage::HeaderCheck, Err(e));
@@ -338,16 +294,14 @@ impl Run<'_> {
 
     /// Reports what the uses of unit `fi` were found to, `uses`, found under
     /// `key`, and leaves it for later builds beside the interface of the key
-    /// `own`. Whether it reads.
+    /// `own`.
     pub(crate) fn report_uses(
         &self,
         fi: usize,
         uses: &CacheSection,
         (own, key): (Hash128, Hash128),
-    ) -> bool {
-        if !self.emit_uses(fi, uses) {
-            return false;
-        }
+    ) {
+        self.found(Found::Unit, fi, uses, true);
         self.report_lock().ok(Stage::HeaderCheck);
         // The bytes alone, without the record they are in.
         if let Some(left) = &self.reusing
@@ -357,16 +311,6 @@ impl Run<'_> {
         }
         let m = self.table.units[fi].modules[0].idx();
         self.keep_input(m, |e| &mut e.header, || uses.to_vec());
-        true
-    }
-
-    fn emit_uses(&self, fi: usize, uses: &[u8]) -> bool {
-        if let Some(uses) = decode_iface_diags(uses) {
-            self.emit_iface_diags(fi, &uses);
-            return true;
-        }
-        self.no_uses(fi);
-        false
     }
 
     pub(crate) fn no_uses(&self, fi: usize) {
@@ -396,16 +340,6 @@ impl Run<'_> {
         held.made.get_or_init(read).as_ref()
     }
 
-    fn span_index(&self, m: usize) -> &hd_iface::anchor::SpanIndex {
-        self.span_indexes[m].get_or_init(|| hd_iface::anchor::SpanIndex::new(&self.src(m)))
-    }
-
-    pub(crate) fn place_label(&self, label: &IfaceLabel) -> Option<Span> {
-        let module = self.table.module(&label.module)?;
-        self.span_index(module.idx())
-            .resolve(&self.src(module.idx()), &label.anchor)
-    }
-
     /// Reads unit `fi` from the session when it is an earlier REPL
     /// input's ([`Session::inputs`]): its interface, its header findings,
     /// its init order (one module, so no cycle) and its module's check,
@@ -419,13 +353,7 @@ impl Run<'_> {
         else {
             return false;
         };
-        let (Some(diags), Some(uses)) = (
-            decode_iface_diags(&iface.sections[1]),
-            decode_iface_diags(uses),
-        ) else {
-            return false;
-        };
-        self.emit_iface_diags(fi, &diags);
+        self.found(Found::Unit, fi, &iface.sections[1], true);
         lock(&self.counters)
             .deep_hashes
             .insert(self.table.units[fi].path.clone(), iface.deep);
@@ -439,7 +367,7 @@ impl Run<'_> {
             ..iface.clone()
         }));
         self.report_lock().ok(Stage::HeaderCheck);
-        self.emit_iface_diags(fi, &uses);
+        self.found(Found::Unit, fi, uses, true);
         let m = self.table.units[fi].modules[0].idx();
         self.report_lock().ok(Stage::ModulePrep);
         self.read_check(m, check, CheckInput::Full);
@@ -645,54 +573,16 @@ impl Run<'_> {
         }
         out
     }
-
-    /// Where an item, or one of its written types (`slot`), sits in its
-    /// file: resolved from the interface's declaration-relative anchors
-    /// against this run's parse. Falls back to the start of the module file.
-    pub(crate) fn item_span(&self, d: DefId, slot: u32) -> Span {
-        let Some(mid) = self.item_module(d) else {
-            return Span {
-                file: FileId::from_raw(u32::MAX),
-                lo: 0,
-                hi: 0,
-            };
-        };
-        let module = &self.table.modules[mid.idx()];
-        let fallback = Span {
-            file: module.file,
-            lo: 0,
-            hi: 0,
-        };
-        let Some(iface) = self.iface_of(module.unit) else {
-            return fallback;
-        };
-        let Some((m, anchor)) = iface
-            .spans
-            .get(&(d, slot))
-            .or_else(|| iface.spans.get(&(d, 0)))
-        else {
-            return fallback;
-        };
-        let Some(target) = self.table.units[module.unit.idx()].modules.get(*m as usize) else {
-            return fallback;
-        };
-        // The anchors of a unit with a broken module are this run's:
-        // its interface is never stored (`unit_iface`).
-        self.span_index(target.idx())
-            .resolve(&self.src(target.idx()), anchor)
-            .unwrap_or(fallback)
-    }
 }
 
 /// The unit interface of `path` that `held` encodes.
 fn read_iface(names: &Names<'_>, path: &str, held: &HeldIface) -> Option<UnitIface> {
-    let [blob, _, anchors, private, looped, uses, docs, _] = &held.sections[..] else {
+    let [blob, _, _, private, looped, uses, docs, _] = &held.sections[..] else {
         return None;
     };
     let whole = blob.range.clone();
     let (mut items, exports) = hd_iface::decode_lazy_in(names, Arc::clone(&blob.bytes), whole)?;
     items.attach_docs(docs)?;
-    let anchors = hd_iface::anchor::decode(anchors)?;
     let rows = |bytes: &[u8]| {
         Some(
             hd_iface::decode_private_names(names, bytes)?
@@ -702,7 +592,6 @@ fn read_iface(names: &Names<'_>, path: &str, held: &HeldIface) -> Option<UnitIfa
     };
     let uses = hd_iface::decode_module_uses(uses)?;
     let mut iface = hd_iface::unit_iface(path, items, exports, uses);
-    iface.spans = spans_of(&iface.items, &anchors);
     iface.private_names = rows(private)?;
     iface.loop_names = rows(looped)?;
     iface.broken_names = rows(&held.broken)?;

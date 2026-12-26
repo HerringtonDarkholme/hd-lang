@@ -88,6 +88,8 @@ pub let ASKS_USES: u8 = 3
 pub struct Package:
     ## The module that its root is.
     pub root: string
+    ## What it is called, where that is not the same.
+    pub name: string = ""
     ## What `dep.NAME` names in it.
     pub deps: List[(string, string)] = []
     pub dev: List[DevDep] = []
@@ -194,6 +196,7 @@ pub fn read_project(bytes: List[u8]) -> Project?:
     fuel := if r.u8() == 0: Option.None else: .Some(r.u64())
     packages := [for _ in 0..r.count() => Package {
         root: r.str(),
+        name: r.str(),
         deps: [for _ in 0..r.count() => (r.str(), r.str())],
         dev: [for _ in 0..r.count() => DevDep {
             name: r.str(),

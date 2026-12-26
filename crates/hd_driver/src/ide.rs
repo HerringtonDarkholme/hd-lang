@@ -10,11 +10,8 @@
 
 use std::sync::Arc;
 
-use hd_base::SliceSort as _;
-use hd_base::wire::Writer;
 use hd_iface::MarkKind;
 use hd_project::{Overlay, repl_input};
-use hd_types::wire::TableWriter;
 
 use crate::{CheckOutput, Counters, Goal, Host, Packages, Run, Stage, Texts};
 
@@ -203,41 +200,10 @@ impl Run<'_> {
                     .and_then(|m| self.told[m.idx()].get());
                 Some(map.cloned().unwrap_or_default())
             }
-            "anchors" => Some(self.anchors_of(key).unwrap_or_default()),
             "modules" => Some(self.module_lines().into_bytes()),
             "session" => Some(self.session_lines(key).unwrap_or_default().into_bytes()),
             _ => None,
         }
-    }
-
-    /// Where unit `unit` declares its items: the tables of their paths, its
-    /// modules, then for each item its row, its module and its anchor. Cost:
-    /// the items.
-    fn anchors_of(&self, unit: &str) -> Option<Vec<u8>> {
-        let unit = self.table.unit_at(unit)?;
-        let iface = self.iface_of(unit)?;
-        let mut paths = TableWriter::new(&self.pool, &self.paths, &self.syms);
-        let mut rows = Writer::default();
-        let modules = &self.table.units[unit.idx()].modules;
-        rows.len_of(modules);
-        for m in modules {
-            rows.str(&self.table.modules[m.idx()].path);
-        }
-        let mut items: Vec<_> = (iface.spans.iter())
-            .filter(|((_, slot), _)| *slot == 0)
-            .map(|((def, _), at)| (*def, *at))
-            .collect();
-        items.sort_stable_by_key(|(def, _)| def.raw());
-        rows.len_of(&items);
-        for (def, (module, at)) in items {
-            for word in [paths.def(def), module, at.decl, at.member, at.tok, at.count] {
-                rows.u32(word);
-            }
-        }
-        let mut w = Writer::default();
-        paths.write(&mut w);
-        w.bytes.extend(rows.bytes);
-        Some(w.bytes)
     }
 
     /// The path of each module that a `use` may name, on a line after

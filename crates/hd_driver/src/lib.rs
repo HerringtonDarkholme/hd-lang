@@ -28,8 +28,8 @@ use hd_base::{
     DefId, FileId, Hash128, ModuleId, NotImplemented, PathId, Span, StageResult, UnitId,
 };
 use hd_cache::{CacheStore, EntryKind, MemoryStore, parse_key, prog_key, toolchain_key};
-use hd_diag::{Code, DiagBuf, Severity};
-use hd_iface::{Item, ItemData, Items, Names, Src, UnitIface};
+use hd_diag::{Code, DiagBuf};
+use hd_iface::{Item, ItemData, Names, Src, UnitIface};
 use hd_intern::{PathTable, ShardedInterner};
 use hd_mono::Collected;
 use hd_project::{
@@ -55,13 +55,12 @@ mod checked_rooms;
 mod chunks;
 pub use chunks::ChunkPrice;
 mod collect_stage;
-mod diag_rows;
 pub mod diagnostics;
 mod front;
 use body_facts::BodyFacts;
 use front::{
-    HeldIface, Lines, body_index, cfg_body_key, configured_body_keys, graph::Ended, item_section,
-    split_sections,
+    HeldIface, Unplaced, body_index, cfg_body_key, configured_body_keys, graph::Ended,
+    item_section, split_sections,
 };
 mod host_declarations;
 pub mod ide;
@@ -855,37 +854,6 @@ struct SkimOut {
     names: modules::Named,
 }
 
-/// A unit's stage-A diagnostics, with the module each belongs to, the
-/// severity each was reported with and its fix-its (a cache hit re-emits
-/// them).
-type IfaceDiags = Vec<(
-    usize,
-    Code,
-    Severity,
-    hd_iface::anchor::Anchor,
-    String,
-    Vec<IfaceFix>,
-    Vec<IfaceLabel>,
-)>;
-
-/// A secondary location anchored to its declaration, including other modules.
-struct IfaceLabel {
-    module: String,
-    anchor: hd_iface::anchor::Anchor,
-    message: String,
-}
-
-/// A stage-A fix-it as an interface entry keeps it: no byte offsets, as
-/// for its diagnostic. Each edit is its module, an anchor of the token at
-/// its start, its start and end as byte distances from that token's start
-/// (wrapping, so whitespace before the token makes them negative), and
-/// its text.
-struct IfaceFix {
-    title: String,
-    exact: bool,
-    edits: Vec<(usize, hd_iface::anchor::Anchor, u32, u32, String)>,
-}
-
 /// Only a fetched or freshly stored entry can populate a check row.
 #[derive(Clone, Copy)]
 enum CheckInput {
@@ -904,12 +872,11 @@ struct CheckOut {
     /// what [`BodyFacts`] reads.
     flow: Box<[u8]>,
     content: Hash128,
-    has_errors: bool,
+    /// What the run asks of it at once, in bits ([`is`]).
+    found: u8,
     /// Its part of its unit's checks (the entry's section 8), which a job
     /// reads.
     joint: Box<[u8]>,
-    /// The module has an init body, known without reading the entry's bodies.
-    has_init: bool,
     /// The C tables of its host traits (the entry's section 9, [`c_tables`]).
     c_tables: Box<[u8]>,
 }
@@ -1526,7 +1493,6 @@ struct Run<'a> {
     /// `PathId` and `ModuleId`: the tables have unrelated insertion orders.
     module_nodes: HashMap<PathId, ModuleId>,
     texts: Texts<'a>,
-    span_indexes: Vec<OnceLock<hd_iface::anchor::SpanIndex>>,
     pool: Arc<InternPool>,
     paths: Arc<PathTable>,
     /// The compiler-known std items, resolved once for the run.
@@ -1608,7 +1574,7 @@ struct Run<'a> {
     /// Per module, in a test run: the registrations its check entry holds.
     regs: Vec<OnceLock<Vec<crate::check::tests::TestReg>>>,
     /// Each module's references to `dbg` (`module.dbg.release`).
-    dbg_refs: Vec<OnceLock<Vec<crate::check::DbgRef>>>,
+    dbg_refs: Vec<OnceLock<Box<[u8]>>>,
     /// Per unit: `InitOrder`'s runs, one list per module cycle of the
     /// unit whose statements sit in several modules.
     init_runs: Vec<OnceLock<Vec<Vec<InitRun>>>>,
@@ -1713,6 +1679,8 @@ struct RunCaches {
     /// did.
     index_job: IndexJob,
     diags: Mutex<DiagBuf>,
+    /// What the jobs found and no job placed yet.
+    unplaced: Mutex<Unplaced>,
     source_error_reported: OnceLock<()>,
     counters: Mutex<Box<Counters>>,
     tir_text: Mutex<std::collections::BTreeMap<String, String>>,
@@ -3088,7 +3056,6 @@ fn run_setup<'r>(
         goal: goal.clone(),
         metadata_only: consent.is_some(),
         texts,
-        span_indexes: (0..n).map(|_| OnceLock::new()).collect(),
         pool,
         paths,
         known,
@@ -3826,17 +3793,6 @@ pub fn analyze_package(
     build(&host, package, &Goal::Analyze).report
 }
 
-/// The interface's span table from decoded anchor rows (item index, module
-/// index, slot, anchor).
-fn spans_of(
-    items: &Items,
-    rows: &[(u32, u32, u32, hd_iface::anchor::Anchor)],
-) -> HashMap<(DefId, u32), (u32, hd_iface::anchor::Anchor)> {
-    rows.iter()
-        .filter_map(|(i, m, slot, a)| Some(((*items.defs().get(*i as usize)?, *slot), (*m, *a))))
-        .collect()
-}
-
 impl Run<'_> {
     /// Whether the build links the linear backend's checked runtime
     /// (the internal allocation/count audit setting).
@@ -4283,7 +4239,7 @@ impl Run<'_> {
                 }
                 return None;
             };
-            if c.has_errors {
+            if c.has_errors() {
                 return None;
             }
             // A build takes no rows, so each checked module has its entry.
@@ -5251,7 +5207,7 @@ impl Run<'_> {
             // warm run reads no other module's text (`crates/hd_cache/DESIGN.md` §5.5),
             // and decodes no other module's items.
             let regs = self.regs[m].get().map_or(&[][..], Vec::as_slice);
-            if checked.has_errors || !self.capabilities_read(m, regs) {
+            if checked.has_errors() || !self.capabilities_read(m, regs) {
                 continue;
             }
             let entry = self.entry_module(m) && module.role != Role::Test;
@@ -6230,7 +6186,7 @@ impl Env<'_> {
     pub(crate) fn source_span(&self, at: hd_tir::SourceAt) -> Option<Span> {
         let module = self.run.item_module(at.item)?;
         if at.node == hd_base::NodeIdx::NONE {
-            return Some(self.run.item_span(at.item, 0));
+            return self.run.declaration(at.item);
         }
         // A derive instance's nodes are its template method's.
         let module = if at.derived {

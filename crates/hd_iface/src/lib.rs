@@ -4,7 +4,6 @@
 //! (`crates/hd_iface/DESIGN.md` §4.9 to §4.13, `docs/compiler/data-structures.md`
 //! §3.15): its tables and encodings, and impl tables for the solver.
 
-pub mod anchor;
 pub mod iface;
 pub mod known;
 pub mod view;

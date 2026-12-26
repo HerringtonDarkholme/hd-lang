@@ -283,8 +283,8 @@ slot and type, but another module cannot import or refer to it. So
 `UnitIface` carries neither its declaration nor its initializer.
 
 **Declaration locations.** Every item, impl head and stored header
-diagnostic carries an anchor (`src/anchor.rs`) relative to its
-declaration, kept in its own entry section outside every semantic hash.
+diagnostic carries an anchor (`selfhost/src/resolve/anchor.hd`) relative to
+its declaration, kept in its own entry section outside every semantic hash.
 Stage B and coherence resolve an anchor through the current file, never
 the module file's zero offset.
 
