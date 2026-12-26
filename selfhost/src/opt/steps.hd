@@ -1,7 +1,7 @@
 ## The body pipeline as one ordered table: every step that takes a body from
 ## checked TIR to the form a backend emits, and every link step, each with
 ## where it runs, the build inputs that gate it and that it reads, and the
-## facts of the body that make it worth running. A port of `hd_opt::steps`.
+## facts of the body that make it worth running.
 ##
 ## A build reads its gate inputs only through `Gates`, by step, and a cached
 ## body's key is `Gates.key`: every input, and the table itself. rustc's query

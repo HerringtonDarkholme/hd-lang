@@ -1865,16 +1865,15 @@ fn module_above(table: &ModuleTable, m: usize) -> Option<ModuleId> {
 /// `None` when the run
 /// builds no input of `repl`.
 #[inline(never)]
-fn repl_texts(
+fn repl_texts<'a>(
     table: &ModuleTable,
     session: Option<&Session>,
     repl: &ReplInputs,
-    text: &mut dyn FnMut(usize) -> Arc<str>,
+    texts: &Texts<'a>,
     files: &skims::FileSkims<'_>,
-) -> Option<ModuleTexts<'static>> {
+) -> Option<ModuleTexts<'a>> {
     let start = repl.input?;
     let n = table.modules.len();
-    let mut texts: Vec<Arc<str>> = vec![Arc::from(""); n];
     let mut skims: Vec<Option<SkimOut>> = (0..n).map(|_| None).collect();
     let mut stack = vec![start];
     // The compiler roots `std.rt.entry` and the runtime after an entry, a
@@ -1886,7 +1885,6 @@ fn repl_texts(
         if skims[m].is_some() {
             continue;
         }
-        texts[m] = text(m);
         let file = files.get(table, m, || Arc::clone(&texts[m]));
         let mut uses = session_uses(table, repl, m);
         // A retained binding needs its type's impls even if the import
@@ -1911,13 +1909,14 @@ fn repl_texts(
     }
     let reached = Some(skims.iter().map(Option::is_some).collect());
     Some(ModuleTexts {
-        texts: Texts::ready(texts),
+        texts: texts.clone(),
         skims,
         reached,
     })
 }
 
-/// The module texts a run reads, by module: an unread module's is empty.
+/// The module texts of a run, each read on first use. A REPL input reads
+/// those it reaches; std's import index reads the rest of std.
 struct ModuleTexts<'a> {
     texts: Texts<'a>,
     /// The skims computed while reading, by module.
@@ -3539,16 +3538,14 @@ fn run_setup<'r>(
         texts,
         skims,
         reached,
-    } = repl_texts(&table, packages.session, &repl_inputs, &mut text, &files).unwrap_or_else(
-        || {
-            let n = table.modules.len();
-            ModuleTexts {
-                texts: lazy.clone(),
-                skims: (0..n).map(|_| None).collect(),
-                reached: None,
-            }
-        },
-    );
+    } = repl_texts(&table, packages.session, &repl_inputs, lazy, &files).unwrap_or_else(|| {
+        let n = table.modules.len();
+        ModuleTexts {
+            texts: lazy.clone(),
+            skims: (0..n).map(|_| None).collect(),
+            reached: None,
+        }
+    });
     let graph_phase = phase("module graph");
     let (graph, skims, module_cycles) = module_graph(
         &mut table,
@@ -14337,7 +14334,6 @@ impl Run<'_> {
                 features,
                 host_refs: &c.host_refs,
                 body_calls: &|body, named| env.body_calls(body, named),
-                own_cx: env,
                 units: link_units.as_ref().map(|u| u as &dyn hd_wasm::UnitStore),
                 ported: &ported,
             };
@@ -16550,10 +16546,6 @@ impl Env<'_> {
 }
 
 impl ProgramEnv for Env<'_> {
-    fn names(&self) -> Option<hd_tir::replay::Names<'_>> {
-        Some(self.tables())
-    }
-
     fn source_span(&self, at: hd_tir::ir::SourceAt) -> Option<Span> {
         let module = self.run.item_module(at.item)?;
         if at.node == hd_base::NodeIdx::NONE {
