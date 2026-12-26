@@ -1,0 +1,213 @@
+## The engine that each step of a command-line case runs on.
+use pkg.doc_files.ToolError
+use std.path.Path
+
+## What `HD_CONFORMANCE_ENGINE` asks for.
+@derive(Eq, Debug)
+pub enum Mode:
+    ## `node`, or unset: each command chooses its own engine.
+    Default
+    ## The first run of each case under `wasmtime`.
+    NodeBaseline
+    ## `wasmtime-only`: Wasmtime for commands that name no engine.
+    WasmtimeOnly
+    ## `wasmtime`: each case on Node and on Wasmtime, judged by Wasmtime.
+    Compare
+
+impl Mode:
+    ## The mode that the variable's value names. Both Wasmtime modes need an
+    ## `hd` that has the engine.
+    pub fn named(value: string, wasmtime: bool) -> Result[Mode, ToolError]:
+        mode := match value:
+            "" => Mode.Default
+            "node" => Mode.Default
+            "wasmtime-only" => Mode.WasmtimeOnly
+            "wasmtime" => Mode.Compare
+            _ =>
+                return .Err(
+                    .Host(
+                        "unknown HD_CONFORMANCE_ENGINE=$value; use node, wasmtime or wasmtime-only",
+                    ),
+                )
+        if mode != .Default && !wasmtime:
+            return .Err(
+                .Host(
+                    "HD_CONFORMANCE_ENGINE=$value needs an hd with the wasmtime engine; build it with --features wasmtime",
+                ),
+            )
+        .Ok(mode)
+
+    ## The engine that commands without `--engine` run on, when the mode sets one.
+    pub fn forced(&self) -> string?:
+        match self:
+            .Default => .None
+            .NodeBaseline => .Some("node")
+            .WasmtimeOnly => .Some("wasmtime")
+            .Compare => .Some("wasmtime")
+
+## Where a command that runs hd code runs it.
+@derive(Eq, Debug)
+pub struct Route:
+    ## `node`, `wasmtime`, or a name that no engine has.
+    pub engine: string
+    ## `hd test`, and not a program.
+    pub test: bool
+
+## A step as the runner starts it.
+@derive(Eq, Debug)
+pub struct Selected:
+    pub words: List[string]
+    ## `.None` for a command that runs no hd code.
+    pub route: Route? = .None
+    ## The `HD_ENGINE` that the step gets.
+    pub env: string? = .None
+
+# The words that `hd` reads itself: those before `--`.
+fn own_words(words: &List[string]) -> List[string]:
+    words.slice(0, words.index_of(&"--").unwrap_or(words.len()))
+
+## The engine that a step names with `--engine`, the last one when it names
+## several.
+pub fn explicit_engine(words: &List[string]) -> string?:
+    own := own_words(words)
+    let found: string? = .None
+    for index in 0..own.len():
+        if own[index] == "--engine":
+            found = .Some(own.get(index + 1).unwrap_or(""))
+        else if (named := own[index].strip_prefix("--engine=")).is_some():
+            found = named
+    found
+
+# Whether the command runs hd code, and whether it is `hd test`. The command
+# word comes first; `run` covers executables, workspace members and tasks.
+fn runs_code(words: &List[string]) -> bool?:
+    own := own_words(words)
+    match own.first()?:
+        "test" => .Some(true)
+        "run" => .Some(false)
+        "--repl" => .Some(false)
+        word if ([
+            "help", "--help", "new", "clean", "add", "update", "remove", "fetch", "fmt", "build",
+            "check", "lint",
+        ].contains(&word)) =>
+            .None
+        _ =>
+            module := own.any(fn(word):
+                extension := Path(*word).extension().unwrap_or("").lower()
+                extension == "hd" || extension == "wasm"
+            )
+            if module: .Some(false) else: .None
+
+## How a step runs under `mode`, where `fallback` is the engine that `hd`
+## takes by itself. A mode that forces an engine makes it the command's
+## default through `HD_ENGINE`, as a build with that default would, so a step
+## without `--engine` keeps `hd`'s own choice for a module that needs a
+## package host trait (`cli.host.package.native-cli-choice`). A session names
+## its engine in every mode.
+pub fn select(words: &List[string], mode: &Mode, fallback: string) -> Selected:
+    let .Some(test) = runs_code(words) else:
+        return Selected { words: words.clone() }
+    if (named := explicit_engine(words)).is_some():
+        return Selected {
+            words: words.clone(),
+            route: .Some(Route { engine: named.unwrap_or(""), test }),
+        }
+    engine := mode.forced().unwrap_or(fallback)
+    route := Route { engine, test }
+    if words[0] == "--repl":
+        rest := words.slice(1, words.len())
+        return Selected { words: ["--repl", "--engine", engine, rest...], route: .Some(route) }
+    Selected { words: words.clone(), route: .Some(route), env: mode.forced() }
+
+tests:
+    use std.testing.it_each
+
+    it_each("the variable names a mode", [
+        ("", Mode.Default),
+        ("node", Mode.Default),
+        ("wasmtime-only", Mode.WasmtimeOnly),
+        ("wasmtime", Mode.Compare),
+    ], body=fn!(row: (string, Mode)):
+        assert_equal(Mode::named(row._0, true).expect("a mode"), row._1)
+        assert_equal(Mode::named(row._0, false).is_ok(), row._1 == .Default)
+    )
+
+    it("an unknown mode is refused, naming the known ones"):
+        error := Mode::named("wasmtiem", true).err().expect("refused").to_string()
+        assert(error.contains("wasmtime-only"), reason=error)
+
+    it("only a word before -- names an engine"):
+        let cases: List[(List[string], string?)] = [
+            (["main.hd", "--engine", "wasmtime"], .Some("wasmtime")),
+            (["other.hd", "--", "--engine", "wasmtime"], .None),
+            (["build", "--engine=wasmtime", "--release"], .Some("wasmtime")),
+            (["run", "--engine", "node", "--engine=wasmtime"], .Some("wasmtime")),
+            (["run", "--engine"], .Some("")),
+        ]
+        for (words, engine) in cases:
+            assert_equal(explicit_engine(&words), engine)
+
+    it_each("a forced mode covers files, packages and tasks", [
+        ["main.hd"],
+        ["build/debug/app.wasm", "--", "--engine", "node"],
+        ["--format", "json", "src/main.hd"],
+        ["run"],
+        ["run", "named-executable", "--", "arg"],
+        ["run", "task-name", "-p", "member"],
+        ["run", "task", "--", "--engine=custom"],
+    ], body=fn!(words: List[string]):
+        for (mode, engine) in [(Mode.WasmtimeOnly, "wasmtime"), (Mode.NodeBaseline, "node")]:
+            assert_equal(
+                select(&words, &mode, "node"),
+                Selected {
+                    words: words.clone(),
+                    route: .Some(Route { engine, test: false }),
+                    env: .Some(engine),
+                },
+            )
+    )
+
+    it("a forced mode covers tests"):
+        for words in [["test", "main.hd"], ["test", "-p", "member"]]:
+            selected := select(&words, &Mode.WasmtimeOnly, "node")
+            assert_equal(selected.route, .Some(Route { engine: "wasmtime", test: true }))
+            assert_equal(selected.env, .Some("wasmtime"))
+            assert_equal(selected.words, words)
+
+    it("a step's own engine stays"):
+        for words in [
+            ["run", "--engine", "node"],
+            ["main.hd", "--engine=node", "--", "--engine=wasmtime"],
+            ["test", "main.hd", "--engine=node"],
+        ]:
+            selected := select(&words, &Mode.WasmtimeOnly, "wasmtime")
+            assert_equal(selected.route, .Some(Route { engine: "node", test: words[0] == "test" }))
+            assert_equal(selected.env, .None)
+            assert_equal(selected.words, words)
+
+    it("a session names its engine in every mode"):
+        forced := select(&["--repl", "a.in"], &Mode.WasmtimeOnly, "node")
+        assert_equal(&forced.words, &["--repl", "--engine", "wasmtime", "a.in"])
+        assert_equal(forced.env, .None)
+        own := select(&["--repl", "a.in"], &Mode.Default, "node")
+        assert_equal(own.words, ["--repl", "--engine", "node", "a.in"])
+
+    it("a command that runs no code, and the default mode, change nothing"):
+        for words in [
+            ["check", "main.hd"],
+            ["lint", "--format", "json", "main.hd"],
+            ["build", "main.hd"],
+            ["fmt", "src/main.hd"],
+            ["help", "run"],
+            [],
+        ]:
+            assert_equal(
+                select(&words, &Mode.WasmtimeOnly, "node"),
+                Selected { words: words.clone() },
+            )
+        words := ["run", "--", "--engine=node"]
+        for engine in ["node", "wasmtime"]:
+            assert_equal(
+                select(&words, &Mode.Default, engine),
+                Selected { words: words.clone(), route: .Some(Route { engine, test: false }) },
+            )

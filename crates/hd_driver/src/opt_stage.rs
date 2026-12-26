@@ -238,7 +238,6 @@ impl Env<'_> {
             Made::Done(None) => return Ok(None),
             Made::Refused(why) => return Err(NotImplemented::bug(Stage::Collect, why)),
         };
-        hd_base::stage_log::made(1);
         if !lifted.is_empty() && !self.run.host.render_tir.is_empty() {
             super::lock(&self.run.lifted).insert(node, lifted);
         }

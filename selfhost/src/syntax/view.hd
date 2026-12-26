@@ -1,6 +1,6 @@
-## The views of the syntax stage for a whole file, as
-## `hd_testkit::stages::whole_view` (`crates/hd_testkit/src/stages.rs`)
-## prints them from the columns of the stage that the last release built.
+## The views of the syntax stage for a whole file. The program `syntax` prints
+## them, and `crates/hd_driver/tests/selfhost.rs` compares them with those of
+## the same source in the stage cases' runner, which the last release built.
 ##
 ## - `tokens`: each token with bytes, its kind's name and its text.
 ## - `lexed`: every column of the lexer's [`TokenBuf`] and every

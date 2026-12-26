@@ -1057,6 +1057,15 @@ jobs:
           HD: hd
         run: scripts/ci-tests.sh ${{ matrix.invert }} '${{ matrix.pattern }}' ${{ matrix.filter }} --skip specification_conformance_passes_except_known_failures
 
+      # The CLI cases of the specification's conformance suite, against the
+      # commit's `hd`, which also runs the runner.
+      - name: Test the CLI cases
+        if: ${{ !cancelled() && matrix.shard == 'cli' }}
+        timeout-minutes: 10
+        env:
+          HD: hd
+        run: bash scripts/hd-tools.sh cli-conformance
+
       - name: Keep CLI resource diagnostics
         if: always() && matrix.shard == 'cli'
         uses: actions/upload-artifact@v7
@@ -1455,6 +1464,19 @@ jobs:
           args=()
           if [ "$FULL" != true ]; then
             for module in $SHARED; do args+=(--skip "$module"); done
+          fi
+          bash scripts/ci-tests.sh '^crates/hd_command/' ${args[@]+"${args[@]}"}
+
+      - name: Test the CLI cases
+        if: ${{ !cancelled() && steps.unpack.outcome == 'success' && matrix.shard != 'runtime' }}
+        timeout-minutes: 10
+        shell: bash
+        env:
+          HD: hd
+          HD_STD: ${{ github.workspace }}/target/release/lib/std
+          FULL: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+        run: |
+          if [ "$FULL" != true ]; then
             cases=$(cd spec/conformance/cli && {
               grep -rlE '^[[:space:]]*use std\.(fs|path|process|net|http|console|io|thread|time|task|sync|random|host)([^a-z_]|$)' --include='*.hd' . || true
               find . -mindepth 2 -maxdepth 2 -name remotes -type d
@@ -1467,7 +1489,7 @@ jobs:
             echo "CLI cases run here: $(echo "$cases" | wc -l | tr -d ' ') of $(ls spec/conformance/cli | wc -l | tr -d ' ')"
             export HD_CONFORMANCE_ONLY="$(echo "$cases" | paste -sd, -)"
           fi
-          bash scripts/ci-tests.sh '^crates/hd_command/' ${args[@]+"${args[@]}"}
+          bash scripts/hd-tools.sh cli-conformance
 
   macos-host-tests:
     name: Host tests on ${{ matrix.os }} (${{ matrix.shard }})
