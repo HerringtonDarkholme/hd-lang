@@ -7,7 +7,7 @@
 ##
 ## Cost: linear in what it holds.
 use pkg.emit.codec.{Coded, In, Out, new_out, read}
-use pkg.emit.sym.{Helper, LTy, Sym, put_helper}
+use pkg.emit.sym.{Helper, LTy, Sym, put_helper, with_parts}
 use pkg.hash.xxh3.Hash128
 
 ## A trait value's vtable: its slots, the tables of its supertraits, by
@@ -159,8 +159,8 @@ tests:
     use pkg.emit.codec.new_in
 
     it("a table stored from its parts is the table stored whole"):
-        cold := box(Helper.DynTrap([1], [1, 2]))
-        drive := box(Helper.Drive(true, cold, [1], [2]))
+        cold := box(with_parts(.DynTrap([1], [1, 2])))
+        drive := box(with_parts(.Drive(true, cold, [1], [2])))
         whole := Table {
             slots: [.Helper((*cold).clone())],
             parents: [0],

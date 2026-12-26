@@ -1,5 +1,5 @@
-## A write through an element: `e[k] = v`, `e[k] op= v`, and a store to a
-## field of an element (`Ck::index_store`, `Ck::written_element`).
+## A write through an element: `e[k] = v`, `e[k] op= v`, and a store to a field
+## of an element.
 ##
 ## The place's operands come first, in source order: a computed root, then
 ## each key. Then comes the value, and only then the references that the calls
@@ -41,7 +41,7 @@ pub fn element_store(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u3
     done := if ck.src.kind(lhs) == INDEX_EXPR: whole(ck, s, lhs, rhs) else: part(ck, s, lhs, rhs)
     # One that is left would answer for its node when that is checked again.
     if done.is_ok() && ck.parked.len() > from:
-        return .Err("operand of a place not used")
+        return .Err("ruled out: operand of a place not used (checked before)")
     done
 
 # A store to a field of an element, or to what an element refers to: the
@@ -64,12 +64,17 @@ fn no_place(ck: &mut Ck, rhs: usize) -> Result[u32, Declined]:
 fn whole(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u32, Declined]:
     kids := ck.parts(lhs)
     if kids.len() != 2:
-        return .Err("index of several keys")
+        return .Err("ruled out: index of several keys (the parser builds no other)")
     let (base, key) = (kids[0], kids[1])
     let .At(found, _) = reach(ck, base, .Write)? else:
         _ := ck.expr(key, .None)?
         return no_place(ck, rhs)
     t := referent(ck, found)
+    if t == NEVER:
+        # The body ends before the store.
+        _ := ck.expr(key, .None)?
+        _ := ck.expr(rhs, .None)?
+        return .Ok(VOID)
     if spoiled(ck, t):
         _ := ck.expr(key, .None)?
         return no_place(ck, rhs)
@@ -115,8 +120,8 @@ fn value(ck: &mut Ck, lhs: usize, rhs: usize, t: u32) -> Result[void, Declined]:
     ck.parked[rhs] = v
     .Ok(())
 
-# The type `V` that the implementation of `IndexSet[kt, V]` for `t` stores
-# (`Ck::index_set_value`), or would where a bound of it does not hold.
+# The type `V` that the implementation of `IndexSet[kt, V]` for `t` stores, or
+# would where a bound of it does not hold.
 enum Element:
     Set(u32)
     Unset(u32)
@@ -135,7 +140,7 @@ fn set_value(ck: &mut Ck, set: u32, t: u32, kt: u32, lhs: usize) -> Result[Eleme
     .Ok(.Set(ck.infer.resolve(&mut ck.names.pool, v)))
 
 # The type of the element that `Index` of the type `t` lends at a key of type
-# `kt` (`Ck::index_out`).
+# `kt`.
 fn element_ty(ck: &mut Ck, t: u32, kt: u32) -> Result[u32, Declined]:
     index := ck.names.known.index
     literal_key(ck, index, t, kt)?
@@ -181,10 +186,10 @@ enum Reached:
     Nothing
 
 ## Checks the operands of the place `n` in source order, keeps each by its
-## node, and gives the type of what the place holds (`Ck::place_operands`).
-## Checked again, a place takes what was kept, and the type of each element on
-## its path is known, so a check of it link by link looks each up once. `.None`
-## where a type on the path lends no element, which that check reports.
+## node, and gives the type of what the place holds. Checked again, a place
+## takes what was kept, and the type of each element on its path is known, so a
+## check of it link by link looks each up once. `.None` where a type on the
+## path lends no element, which that check reports.
 pub fn operands(ck: &mut Ck, n: usize) -> Result[u32?, Declined]:
     match reach(ck, n, .Read)?:
         .At(t, _) => .Ok(.Some(t))
@@ -201,14 +206,14 @@ fn reach(ck: &mut Ck, n: usize, use_: PlaceUse) -> Result[Reached, Declined]:
         if kind == FIELD_EXPR || kind == INDEX_EXPR:
             kids := ck.parts(at)
             if kind == INDEX_EXPR && kids.len() != 2:
-                return .Err("index of several keys")
+                return .Err("ruled out: index of several keys (the parser builds no other)")
             # A member of a type is a value, and one of a module a name.
             if kind == FIELD_EXPR && ck.names_part(kids[0])?:
                 break
             links.push(at)
         else if kind != PAREN_EXPR:
             break
-        at = ck.parts(at)[0]
+        at = ck.part(at, 0)
     let (ty, root) = started(ck, at)?
     let found = ty
     while true:
@@ -219,7 +224,7 @@ fn reach(ck: &mut Ck, n: usize, use_: PlaceUse) -> Result[Reached, Declined]:
             if !spoiled(ck, found):
                 found = ck.field_named(t, ck.src.span_tokens(link)._1, link)?._1
             continue
-        key := ck.parts(link)[1]
+        key := ck.part(link, 1)
         if spoiled(ck, t):
             _ := ck.expr(key, .None)?
             found = t
@@ -244,7 +249,7 @@ fn started(ck: &mut Ck, n: usize) -> Result[(u32, usize), Declined]:
             return .Ok((t, n))
     for (_, t) in ck.module_binding(n):
         return .Ok((t, n))
-    at := if kind == DEREF_EXPR: ck.parts(n)[0] else: n
+    at := if kind == DEREF_EXPR: ck.part(n, 0) else: n
     v := ck.expr(at, .None)?
     ck.parked[at] = v
     if kind != DEREF_EXPR:
@@ -261,9 +266,8 @@ struct Part:
     value: Value
 
 ## `(p, q) = value`, statement `s` (`expr.assign.tuple.order`): the value
-## first, then each of its elements to its place, as an assignment of its own
-## (`Ck::tuple_assign`). The elements of a tuple literal are those values, so
-## no tuple is built.
+## first, then each of its elements to its place, as an assignment of its own.
+## The elements of a tuple literal are those values, so no tuple is built.
 pub fn tuple_store(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u32, Declined]:
     let mut parts: List[Part] = []
     split(ck, lhs, rhs, .None, &mut parts)?
@@ -279,7 +283,7 @@ pub fn tuple_store(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u32,
 
 # The values that the places of the tuple `lhs` store, in order: the elements
 # of the literal `rhs`, each checked against its place's type, or else the
-# elements of `value`, which `rhs` is (`Ck::assigned_parts`).
+# elements of `value`, which `rhs` is.
 fn split(
     ck: &mut Ck,
     lhs: usize,
@@ -333,7 +337,7 @@ fn split(
     .Ok(())
 
 # The tuple of the types of the places of `lhs`, when each is known without a
-# check of it (`Ck::tuple_target_ty`).
+# check of it.
 fn places_ty(ck: &mut Ck, lhs: usize) -> Result[u32?, Declined]:
     let mut tys: List[u32] = []
     for e in ck.parts(lhs):
@@ -344,7 +348,7 @@ fn places_ty(ck: &mut Ck, lhs: usize) -> Result[u32?, Declined]:
     .Ok(.Some(ck.names.pool.product(ck.names.pool.list(&tys), NONE)))
 
 ## The `&mut self` of `IndexMut` or `IndexSet` for `base`: the address of a
-## place, or the writable reference it gives (`Ck::store_receiver`).
+## place, or the writable reference it gives.
 pub fn receiver(ck: &mut Ck, base: usize, name: string) -> Result[u32, Declined]:
     match ck.receiver_place_ty(base)?:
         .Some(found) if ck.ref_inner(found).is_none() =>
@@ -394,6 +398,16 @@ tests:
         source := "pub struct Slot[T]:\n    one: T\n\nimpl[T] IndexSet[usize, T] for Slot[T]:\n    fn index_set(&mut self, key: usize, value: T) -> void:\n        self.one = value\n\nfn slot[T]() -> Slot[T]: slot()\n\nfn f() -> void:\n    let mut s = slot()\n    s[0] = VALUE\n"
         for value in ["cell()", "1"]:
             assert_equal(checked(source.replace("VALUE", value))._0, "taken", reason=value)
+
+    it("chooses among implementations of one key type by the value (expr.index.trait.write-ref)"):
+        let impls = "struct M:\n    n: i32\n\n"
+        for t in ["bool", "i64", "Cell"]:
+            impls = "${impls}impl IndexSet[i32, $t] for M:\n    fn index_set(&mut self, key: i32, value: $t) -> void: pass\n\n"
+        for value in ["true", "cell()", "2", "Cell { n: 1 }"]:
+            for key in ["k", "1", "+1"]:
+                source := "${impls}fn f(m: &mut M, k: i32) -> void:\n    m[$key] = $value\n"
+                assert_equal(checked(source)._0, "taken", reason="$key $value")
+        assert(checked("${impls}fn f(m: &mut M) -> void:\n    m[1] = 1.5\n")._0 != "taken")
 
     it("runs each operand of the place once"):
         # The key, and the call of `IndexMut` or `IndexSet`.

@@ -40,9 +40,9 @@ fn read_len(n: Names, i: usize) -> usize:
 > app/main/read_len
 >   local $0 n: Names [param read captured]
 >   local $1 i: usize [param read]
->   %0 = Ref local [$0] : &Names
->   %1 = Read copy [$1] : usize
->   %2 = Call std/ops/Index.index for Names [usize] via Impl (%0, %1) : &string
+>   %0 = Read copy [$1] : usize
+>   %1 = Ref local [$0] : &Names
+>   %2 = Call std/ops/Index.index for Names [usize] via Impl (%1, %0) : &string
 >   %3 = LoanBegin %2 result : ()
 >   %4 = Ref local [*%2] : &string
 >   %5 = Call std/text/impl string.len[] (%4) : usize

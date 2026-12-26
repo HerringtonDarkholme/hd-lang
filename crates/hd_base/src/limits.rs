@@ -11,7 +11,7 @@
 /// at this depth, which bounds its work, not its native stack: the limit
 /// never licenses native recursion (AGENTS.md "Performant"), so a walk
 /// keeps its own stack and takes no native frame per level, as
-/// `hd_check::dep_results::Layout::walk` does. The value was set when
+/// the checker's walk of a type's origin slots does. The value was set when
 /// walks recursed, from the browser build's engine stack: V8 overflowed
 /// between 1,500 and 1,750 levels of an inferred type. A written type
 /// reaches it through aliases (`type A1 = List[A0]`, ...); inference grows
@@ -21,7 +21,7 @@ pub const TYPE_DEPTH: u32 = 1_000;
 /// Origin slots one type holds (`types.limit.references`): each local
 /// reference, function type and suspension in it, outside function
 /// types, a part counted at each of its uses
-/// (`hd_check::dep_results::SlotCounts`). The dependent-result checks
+/// (`selfhost/src/check/deps/layout.hd`). The dependent-result checks
 /// give each slot its own origin set (`ref.dep.position`), so a type's
 /// layout is as long as its count, and a type that doubles a tuple of
 /// references at each level (`x1 := (x0, x0)`, ...) doubles it: 20

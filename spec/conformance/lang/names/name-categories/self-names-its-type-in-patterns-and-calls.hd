@@ -1,0 +1,40 @@
+# test: self names its type in patterns and calls
+# Spec 03 Self: names.self-type.impl.
+# expect-stdout: 3 7 8 8
+use std.console.{Console, println}
+
+type Meters(i32)
+
+struct S:
+    a: i32
+
+enum E:
+    A(n: i32)
+    B
+
+impl Meters:
+    fn twice(self) -> Self:
+        Self (i32(self) * 2)
+
+impl S:
+    fn read(&self) -> i32:
+        match self:
+            Self { a } => a
+
+    fn take(self) -> i32:
+        let Self { a } = self
+        a
+
+impl E:
+    fn made(n: i32) -> Self:
+        Self.A(n)
+
+    fn read(self) -> i32:
+        match self:
+            Self.A(n) => n
+            Self.B => 0
+
+pub fn main() -> void $ Console:
+    println(
+        "${S { a: 3 }.read()} ${S { a: 7 }.take()} ${E::made(8).read()} ${i32(Meters(4).twice())}",
+    )

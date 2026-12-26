@@ -211,7 +211,7 @@ Panics run no suite: a panic is a trap
   like facts (see "The derivation's own `Structure`" below).
 - **The derivation's own `Structure`.** Each derivation sees
   a `Structure` for its target, generated as ordinary TIR in the target
-  module (`hd_check/src/structure.rs`): the bodies of those of `facts`,
+  module (`selfhost/src/check/derive.hd`): the bodies of those of `facts`,
   `name`, `walk`, `describe` and `build` that a checked instance calls,
   plus the hidden handle methods they reach. Instances record the methods
   they call, requests are joined per owner, and the bodies are generated
@@ -301,7 +301,7 @@ The linear backend's contexts, the one callable ABI of function values,
 ### 12.5 Counted Loops And Checks
 
 The checker expands counted loops into ordinary `Loop`, blocks, locals,
-tests and intrinsics before monomorphization (`hd_check/src/expr.rs`).
+tests and intrinsics before monomorphization (`selfhost/src/check/iterate.hd`).
 Numeric ranges keep a cursor, end and inclusive flag. Each round tests
 whether the cursor is in range and advances it before running the body,
 so `continue` needs no separate increment. At an inclusive endpoint it
@@ -633,7 +633,7 @@ growing type) has no finite instance set.
   that grows by polymorphic recursion
   ([crates/hd_check/DESIGN.md (type checking) §5.5](../hd_check/DESIGN.md#55-private-rows-and-the-m3-fixpoint)),
   and a generic call cycle of one module whose type arguments grow
-  (`types.generic.polymorphic-recursion`, `hd_check::inst_cycles`). So the
+  (`types.generic.polymorphic-recursion`, `selfhost/src/check/grow.hd`). So the
   limit catches growing normalized instances reached through a bound or
   a trait value, and cycles that span files.
 
@@ -719,7 +719,7 @@ growing type) has no finite instance set.
   at `Self = C[...]` (`selfhost/src/resolve/delegate.hd`). The checker
   writes each forwarder's TIR as `Tr::m(self.E, arguments...)`, a
   trait-method call at the part's type with the part's evidence
-  (`hd_check::delegate`), as it writes `@error` bodies (§13.14). So
+  (`selfhost/src/check/delegate.hd`), as it writes `@error` bodies (§13.14). So
   selection, instances and vtable slots see a written impl: a slot
   points at the forwarder's instance, which calls the part's method; a
   rest parameter passes on as the list it is, and a default method runs
@@ -769,13 +769,13 @@ There are no variadic generics. Tuples are ordinary types:
   asks. Checking never asks it at a concrete tuple, since `Structure` is
   named only inside a template (`annot.structure.named-positions`), where
   a tuple template's `T` is a parameter that the environment answers. The
-  generator is the crate `hd_structure`: a `Target` (type, `name()`,
+  generator is `selfhost/src/structure`: a `Target` (type, `name()`,
   variants with their members and how each is read and built: fields,
   payloads or tuple elements) and a `Cx` (the run's names and an `Items`
   view of declarations). The checker builds a derivation's target and
   gets hidden methods of the derived implementation, handles included
-  (§12.3). Collection asks `ProgramEnv::supplied_body(method, tuple)`,
-  which the driver answers with `tuple_target` and `supplied`: the body
+  (§12.3). Collection asks for the supplied body of a method at a tuple,
+  which an opt-stage job (`selfhost/src/program/written.hd`) writes: it
   belongs to the trait method itself, its signature the trait's with
   `Self` replaced, so the instance is `(Structure.m, [tuple, own
   arguments])`, keyed like any instance. A tuple has no implementation to
@@ -928,7 +928,7 @@ program and linear in output size.
 ### 13.11 Function References Become Adapters
 
 Check builds an `ItemRef` node for a function used as a value
-(`hd_check/src/fnref.rs`, `item_value`: the item plus its instantiated
+(`selfhost/src/check/fnref.hd`, `item_value`: the item plus its instantiated
 type arguments). Emission turns every `ItemRef` into a value by
 generating one adapter per instance, reusing the closure representation
 (crates/hd_wasm/DESIGN.md §23.19); no new runtime form.
@@ -1052,7 +1052,7 @@ across call sites at the same instantiation and folded when identical
 
 Resolve lowers each error type's
 headers as ordinary impls (`ImplKind::Error` in `hd_iface`), and the
-checker writes their bodies directly (`hd_check/src/error.rs`) rather
+checker writes their bodies directly (`selfhost/src/check/error.hd`) rather
 than instantiating a std template: a message needs its variant's scope
 (named, `_N` and shared members, not `self`) and its source spans for
 diagnostics, which the `@derive` template path cannot give. An error

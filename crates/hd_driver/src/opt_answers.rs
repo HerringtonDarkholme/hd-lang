@@ -8,6 +8,7 @@
 //! checked body notes that body, by which a later build knows when to build
 //! what used it again.
 
+use super::own::supplied::GeneratedBody;
 use super::own::{Traversal, note_reads, room_bytes};
 use super::own_answers::tri;
 use hd_base::wire::{Reader, Writer};
@@ -16,7 +17,6 @@ use hd_iface::ItemData;
 use hd_intern::PathKind;
 use hd_mono::ProgramEnv;
 use hd_opt::inline::InlineHint;
-use hd_structure::GeneratedBody;
 use hd_tir::inline::Chosen;
 use hd_tir::ir::{Body, Callee, ChoiceKind, NONE};
 use hd_tir::own::OwnCx;
@@ -223,7 +223,7 @@ impl Env<'_> {
             with_capacity,
         ];
         let mut words: Vec<u32> = defs.iter().map(|&d| row_of(&mut tables, d)).collect();
-        // A generated handle's quiet closures (`hd_structure`).
+        // A generated handle's quiet closures (`pkg.structure.gen`).
         words.insert(14, self.field_place(known.field, "hd_get"));
         words.insert(15, self.field_place(known.variant_record, "hd_holds"));
         words.push(self.field_place(known.list, "len"));
@@ -300,6 +300,7 @@ impl Env<'_> {
     ) -> Option<()> {
         match kind {
             "item" => self.item_facts(r, t, w)?,
+            "record" => self.item_record(t.def(r.u32())?, w)?,
             // Whether a type parameter, a projection or an opaque result
             // copies, by the bounds written for it.
             "copies" => w.u8(tri(OwnCx::copies(self, t.ty(r.u32())?))),
@@ -315,7 +316,7 @@ impl Env<'_> {
                 self.type_answer(kind, r, t, w)?;
             }
             "body" | "sole_caller" | "constant" => self.body_answer(kind, r, t, w)?,
-            "member" | "supplied" | "counted_build" | "template" => {
+            "member" | "supplied" | "template" => {
                 self.structure_answer(kind, r, t, w)?;
             }
             _ => return None,
@@ -336,6 +337,30 @@ impl Env<'_> {
         Some(())
     }
 
+    /// The declaration of `def` as its interface has it, with its
+    /// documentation (`pkg.program.build.Build.record`): a byte, and when it
+    /// is 1 tables and the record; then a count of documented members, each a
+    /// path and its text.
+    fn item_record(&self, def: DefId, w: &mut Message<'_>) -> Option<()> {
+        let Some(item) = opt(self.p.items.get(def), w) else {
+            return Some(());
+        };
+        let mut tables = self.blank(w);
+        let mut out = Writer::default();
+        hd_iface::put_item(&mut out, &mut tables, item).ok()?;
+        w.tell(tables.finish());
+        w.bytes.extend(out.bytes);
+        w.len_of(&item.docs);
+        for (path, text) in &item.docs {
+            w.len_of(path);
+            for name in path {
+                w.str(name);
+            }
+            w.str(text);
+        }
+        Some(())
+    }
+
     /// One item's record: its declaration, its signature and its data.
     fn declaration(&self, def: DefId, tables: &mut TableWriter<'_>, w: &mut Writer) -> Option<()> {
         let item = self.p.items.get(def);
@@ -347,7 +372,7 @@ impl Env<'_> {
         let owner = self.generics_owner(def);
         let up = self.parent(owner);
         let in_impl = up.is_some_and(|(up, _)| self.impl_head(up).is_some());
-        let generated = hd_structure::generated_body(&self.run.names(), def);
+        let generated = self.generated_body(def);
         let trait_method_owner = match data(def) {
             Some(ItemData::Method { owner, .. })
                 if matches!(data(*owner), Some(ItemData::Trait(_))) =>
@@ -366,7 +391,7 @@ impl Env<'_> {
             self.facts_factory(def),
             self.reads_fact(def),
             self.frees(def),
-            self.generated_structure_handle(def).is_some(),
+            generated == Some(GeneratedBody::Handle),
             self.list_is_empty(def),
             self.generated_structure_walk(def),
             generated == Some(GeneratedBody::Build),
@@ -669,14 +694,6 @@ impl Env<'_> {
                         Traversal::Describe => 2,
                     });
                 }
-            }
-            "counted_build" => {
-                let method = t.def(r.u32())?;
-                let args = t.list(r.u32())?;
-                let (cursor, sequential) = (r.u32(), r.u32() != 0);
-                let subject = Some(r.u32()).filter(|&s| s != NONE);
-                let body = self.counted_build(method, args, cursor, sequential, subject);
-                self.write_code(body.as_ref().map(|b| (b, Hash128::default())), w)?;
             }
             "template" => {
                 if let Some(node) = opt(self.private_template(&read_callee(r, t)?), w) {

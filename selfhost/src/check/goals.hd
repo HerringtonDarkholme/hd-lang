@@ -1,12 +1,10 @@
 ## Goals of a body whose types may still be open, and what a trait's
-## implementation gives: the method a language form calls
-## (`Ck::trait_call_inferred`) and the type a projection stands for
-## (`Ck::normalize`).
+## implementation gives: the method a language form calls and the type a
+## projection stands for.
 ##
 ## A goal teaches the body what its one implementation fixes, as in rustc's
-## `select_where_possible`: `List[?x]: Iterable[?t]` gives `?t := ?x`. Where
-## Rust hd keeps a goal that waits and asks it again after a statement, the
-## port leaves the body to it.
+## `select_where_possible`: `List[?x]: Iterable[?t]` gives `?t := ?x`. A goal
+## that waits is kept, and asked again after a statement.
 ##
 ## Cost: one solve a goal, which the solver remembers by its canonical form.
 use pkg.check.body.{Ck, Declined}
@@ -23,20 +21,22 @@ use pkg.check.report.{
     shown,
 }
 use pkg.check.bounds.{CHOICE_BUILTIN, CHOICE_IMPL, Found, Head, Proved, deep_message}
-use pkg.check.normal.{rigid, stood}
+use pkg.check.normal.stood
+use pkg.check.normalize.rigid
 use pkg.resolve.item.FnSig
 use pkg.resolve.lower.outer_args
 use pkg.tir.body.{Callee, Providers}
 use pkg.types.canon.TraitRef
 use pkg.types.matching.callable_args
 use pkg.types.intern.{MEMBER, NONE}
-use pkg.types.pool.{CHAR, EMPTY_ROW, NEVER, is_unsigned}
+use pkg.types.pool.{CHAR, EMPTY_ROW, NEVER, Pool, is_local, is_unsigned}
 use pkg.types.solver.variables
 use pkg.types.unify.{GENERAL, SIGNED_INT_LIT}
 use std.collections.Set
 use std.mem.replace
 
-## Why a body is left to Rust hd where a goal has no proof, or several.
+## Why a body is left where a goal or a projection has no one answer: a type
+## in it is open, which [`report.outcome`] reports.
 pub let UNPROVED: Declined = "goal with no one proof"
 
 ## Proves `goal` and takes what it teaches.
@@ -59,13 +59,13 @@ pub fn proofless(ck: &mut Ck, goal: TraitRef) -> Declined:
     REPORTED
 
 ## Takes the types of the one implementation that alone can satisfy `goal`
-## (`Ck::single_impl_fixes`, `types.literal.local.obligation.one-impl`): an
-## open literal class, or the unknown parts of a known type, take the types
-## its head gives them, as rustc confirms a lone candidate. Nothing is decided
-## while several heads fit. No bound of the body can satisfy the goal another
-## way: one is of a parameter or a projection, which neither a number nor a
-## declared type may be. Whether it decided anything: a goal that its one
-## implementation leaves as open as it was is not asked for again.
+## (`types.literal.local.obligation.one-impl`): an open literal class, or the
+## unknown parts of a known type, take the types its head gives them, as rustc
+## confirms a lone candidate. Nothing is decided while several heads fit. No
+## bound of the body can satisfy the goal another way: one is of a parameter or
+## a projection, which neither a number nor a declared type may be. Whether it
+## decided anything: a goal that its one implementation leaves as open as it
+## was is not asked for again.
 ##
 ## Cost: a trial for each head that may fit, up to the second that does.
 pub fn one_impl(ck: &mut Ck, goal: TraitRef) -> bool:
@@ -90,7 +90,7 @@ pub fn one_impl(ck: &mut Ck, goal: TraitRef) -> bool:
         return false
     signed := [for t in &literals if ck.class(*t) == SIGNED_INT_LIT => *t]
     let fit: List[(u32, u32)]? = .None
-    for h in &heads:
+    for h in &*heads:
         items := ck.names.pool.list_items(h.args)
         if items.len() != args.len():
             continue
@@ -200,24 +200,32 @@ let MAX_DEPTH: u32 = 64
 # that fits, where its head leaves them open, as `impl[T, I < Iterator[T]]
 # Iterator[T] for &mut I` leaves `T` to `I`. Whether all of them are known.
 # A bound may ask the same of its own implementation, to the depth that a
-# proof may have (`trait.bound.depth.limit`).
+# proof may have (`trait.bound.depth.limit`). One of a type that is not known
+# waits: which implementations fit it tells nothing about the type.
 #
-# Cost: a trial for each implementation that a goal's index gives, a goal for
-# each bound, and a round over the bounds that wait for each that taught
-# something.
+# Cost: a trial for each implementation that a goal's index gives, each
+# distinct goal of the bounds once for each time that something was learned,
+# and a round over the bounds that wait for each that taught something.
 fn by_bounds(ck: &mut Ck, goal: TraitRef) -> bool:
     let mut work: List[(TraitRef, u32)] = [(goal, 0)]
     let mut later: List[(TraitRef, u32)] = []
+    let mut met: Set[TraitRef] = Set::new()
     while true:
         let .Some((of, depth)) = work.pop() else:
             break
         asked := solved_goal(ck, of)
-        if !ck.names.pool.has_infer(asked.args):
+        if !ck.names.pool.has_infer(asked.args) || !met.insert(asked):
+            continue
+        if is_unknown(ck, asked.self_ty):
+            later.push((asked, depth))
             continue
         opened := open_args(ck, asked)
         taught := match judge(ck, asked):
             .Ok(.Proves(p)) => p.learned
             .Ok(.Waits(some)) => some
+            # Nothing proves it, or its proof nests too many bounds.
+            .Ok(.Fails(_, _)) => return false
+            .Err(why) if why == REPORTED => return false
             _ => []
         if ck.infer.unify_batch(&mut ck.names.pool, &taught).is_some():
             return false
@@ -233,6 +241,7 @@ fn by_bounds(ck: &mut Ck, goal: TraitRef) -> bool:
                         work.push((needs, depth + 1))
                 _ => later.push((after, depth))
         if open_args(ck, asked) < opened:
+            met.clear()
             work.extend(replace(&mut later, []))
     open_args(ck, goal) == 0
 
@@ -260,19 +269,20 @@ fn bounds_at(ck: &mut Ck, def: u32, vars: &List[u32]) -> List[TraitRef]:
                 out.push(TraitRef { trait_, self_ty: vars[k], args })
     out
 
-## The implementations that may give `goal`: the head of each fits, and none
-## of its bounds fails (`Ck::candidate_may_apply`). `.None` when some are not
-## known.
+## The implementations that may give `goal`: the head of each fits, and none of
+## its bounds fails. `.None` when some are not known. Two stand for any more:
+## no use tells them apart.
 ##
-## Cost: a goal for each bound of each implementation whose head fits.
+## Cost: the implementations of the type, and a goal for each bound of those
+## whose head fits, up to the second.
 pub fn fitting(ck: &mut Ck, goal: TraitRef) -> List[Head]?:
     targs := ck.names.pool.list_items(goal.args)
     let mut found: List[Head] = []
-    for h in ck.m.bounds.heads(goal)?:
+    for h in &*ck.m.bounds.heads(goal)?:
         mark := ck.infer.snapshot()
         owed := ck.owed.len()
         let fits = false
-        match matched(ck, &h, goal.self_ty, &targs):
+        match matched(ck, h, goal.self_ty, &targs):
             .Some(vars) =>
                 fits = true
                 for needs in bounds_at(ck, h.def, &vars):
@@ -285,13 +295,17 @@ pub fn fitting(ck: &mut Ck, goal: TraitRef) -> List[Head]?:
         ck.forgive(owed)
         ck.infer.rollback(mark)
         if fits:
-            found.push(h)
+            found.push(h.clone())
+            if found.len() > 1:
+                break
     .Some(found)
 
 # Whether several implementations may give `goal`, whose types are open: more
-# than one fits, or the type stands for a projection that waits. What a goal
-# that waits teaches is taken.
+# than one fits, or its type is not known yet. What a goal that waits teaches
+# is taken.
 fn several(ck: &mut Ck, goal: TraitRef) -> bool:
+    if is_unknown(ck, goal.self_ty):
+        return true
     if open_args(ck, goal) == 0:
         return false
     if ck.is_open(goal.self_ty):
@@ -345,9 +359,13 @@ pub fn derived_lacks(ck: &mut Ck, leaf: TraitRef, n: usize) -> void:
     says := "${shown(ck, leaf.self_ty)} does not implement $of, which the derived implementation requires of its type argument"
     report(ck, "missing-derived-bound", n, says)
 
-# Whether `t` is a map whose key type lacks the bound `leaf`: an error where
-# the map is made (`types.map-key.declared-bound`).
-fn keyed(ck: &mut Ck, t: u32, leaf: TraitRef) -> bool:
+## Whether `t` is a map whose key type lacks the bound `leaf`, one that every
+## map's key has: an error where the map is made
+## (`types.map-key.declared-bound`).
+pub fn keyed(ck: &mut Ck, t: u32, leaf: TraitRef) -> bool:
+    known := &ck.names.known
+    if leaf.trait_ != known.eq && leaf.trait_ != known.hash:
+        return false
     match ck.nominal(t):
         .Some((def, args)) if def == ck.names.known.map =>
             key := ck.names.pool.list_at(args, 0)
@@ -365,7 +383,7 @@ fn taught(ck: &mut Ck, goal: TraitRef) -> void:
         a,
     )]
     asked := TraitRef { ...goal, args: ck.names.pool.list(&args) }
-    heads := ck.m.bounds.heads(asked).unwrap_or([])
+    heads := ck.m.bounds.heads(asked).unwrap_or(box([]))
     if heads.len() != 1:
         return
     _ := matched(ck, &heads[0], goal.self_ty, &ck.names.pool.list_items(goal.args))
@@ -394,13 +412,14 @@ fn in_param(ck: &Ck, goal: TraitRef) -> bool:
 ## are known. Nothing is learned.
 pub fn judge(ck: &mut Ck, goal: TraitRef) -> Result[Found, Declined]:
     ck.assume()
+    ck.m.bounds.open_at = .Some(ck.at)
     let of = goal
     if ck.names.pool.has_assoc(goal.self_ty) || ck.names.pool.has_assoc(goal.args):
         self_ty := stood(ck, goal.self_ty, ck.at)
         items := [for a in ck.names.pool.list_items(goal.args) => stood(ck, a, ck.at)]
         of = TraitRef { trait_: goal.trait_, self_ty, args: ck.names.pool.list(&items) }
         if [self_ty, items...].iter().any(fn(a): !rigid(&ck.names.pool, *(*a))):
-            return .Err("projection in a goal")
+            return .Err(UNPROVED)
     match ck.m.bounds.judge(of):
         .Deep =>
             too_deep(ck, of)
@@ -443,10 +462,9 @@ pub fn lacked(ck: &mut Ck, trait_: u32, t0: u32, args: List[u32]) -> u32?:
         .Ok(.Fails(leaf, false)) => .Some(leaf.trait_)
         _ => .None
 
-## The first trait argument of each implementation that a declared type `t`
-## may have of `trait_`, open where `t` fixes no part of it: a key's or a
-## right operand's type (`Ck::candidate_key`). For a parameter they are those
-## of the bounds it has (`Ck::bound_keys`).
+## The first trait argument of each implementation that a declared type `t` may
+## have of `trait_`, open where `t` fixes no part of it: a key's or a right
+## operand's type. For a parameter they are those of the bounds it has.
 pub fn keys(ck: &mut Ck, trait_: u32, t: u32) -> Result[List[u32], Declined]:
     ck.assume()
     at := ck.infer.resolve(&mut ck.names.pool, t)
@@ -466,12 +484,15 @@ pub fn keys(ck: &mut Ck, trait_: u32, t: u32) -> Result[List[u32], Declined]:
         ck.m.bounds.assume_projections(at)
         return .Ok(ck.m.bounds.clause_keys(at, trait_))
     if ck.names.pool.has_assoc(at):
-        return .Err("projection in a goal")
-    found := ck.m.bounds.keys(at, trait_).ok_or("implementations of a trait")?
+        return .Err(UNPROVED)
+    found := ck.m.bounds.keys(at, trait_)
+        .ok_or("ruled out: implementations of a trait (name resolution gives each one it names)")?
     let mut out: List[u32] = []
-    for (def, count, first) in &found:
-        vars := [for _ in 0..count => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
-        out.push(ck.names.pool.subst_owner(first, def, &vars))
+    for (def, fixed, first) in &found:
+        let mut args: List[u32] = []
+        for a in fixed:
+            args.push(a.unwrap_or_else(fn(): ck.infer.fresh(&mut ck.names.pool, GENERAL)))
+        out.push(ck.names.pool.subst_owner(first, def, &args))
     .Ok(out)
 
 ## The type `t` with its projections normalized. One of an open type has a type
@@ -484,11 +505,12 @@ pub fn projected(ck: &mut Ck, t: u32) -> Result[u32, Declined]:
         # The implementation that gives it does not bind it, an error there.
         meet_declared(ck)
         return .Err(REPORTED)
-    .Err("projection of a bound")
+    ck.m.bounds.open_at = .Some(ck.at)
+    .Err(UNPROVED)
 
 ## Finds the implementation of the call whose callee record starts at `from`
-## once the body's types are solved, where none was named while they were open
-## (`Ck::settle_choice`). `n` is the node of the call.
+## once the body's types are solved, where none was named while they were open.
+## `n` is the node of the call.
 pub fn settle_choice(ck: &mut Ck, from: usize, n: usize) -> Result[void, Declined]:
     let (trait_, self_ty) = (ck.b.body.extra[from + 1], ck.b.body.extra[from + 3])
     waited := ck.b.body.extra[from + 6] == PENDING
@@ -527,7 +549,7 @@ pub fn settle_choice(ck: &mut Ck, from: usize, n: usize) -> Result[void, Decline
         .Fails(_, _) if !ck.names.pool.has_infer(goal.args) =>
             bound := ck.names.pool.intern_ty(&.TraitValue(trait_, goal.args, []))
             ck.owe_one(self_ty, bound, .Chosen, n)
-        _ => return .Err("choice of an implementation")
+        _ => return .Err(UNPROVED)
     .Ok(())
 
 ## The value of a trait's method called on `recv`, its type, and the
@@ -547,9 +569,74 @@ pub fn trait_vars(ck: &mut Ck, trait_: u32) -> List[u32]?:
         out.push(ck.infer.fresh(&mut ck.names.pool, GENERAL))
     .Some(out)
 
+## What a form's call of a trait's method comes to where every type in it is
+## closed: the callee, the types it takes and gives, the signature that says
+## what it lends, and the arguments of the trait.
+pub struct Made:
+    callee: Callee
+    wants: List[u32]
+    ret: u32
+    sig: *FnSig
+    targs: List[u32]
+
+impl Made:
+    # The call at `n` of `refs`, the receiver and the arguments.
+    fn call(&self, ck: &mut Ck, refs: &List[u32], n: usize) -> Called:
+        let none: Providers = .None
+        v := ck.b.call(&self.callee, refs, &none, self.ret, ck.syn(n))
+        ck.lend(self.sig, refs, v)
+        Called { value: v, ty: self.ret, args: self.targs.clone() }
+
+# Whether `t` means one type in every body of the module.
+fn closed(pool: &Pool, t: u32) -> bool:
+    (
+        !is_local(t)
+        && !pool.has_param(t)
+        && !pool.has_assoc(t)
+        && !pool.has_opaque(t)
+        && !pool.has_poison(t)
+    )
+
+# The key of a [`Made`]: the method, the type it is for, and the type of the
+# first argument, or `NONE`. `.None` where one is open.
+fn made_key(ck: &mut Ck, method: u32, t: u32, arg: u32) -> (u32, u32, u32)?:
+    of := ck.infer.resolve(&mut ck.names.pool, t)
+    given := if arg == NONE: NONE else: ck.infer.resolve(&mut ck.names.pool, arg)
+    pool := &ck.names.pool
+    whole := closed(pool, of) && (given == NONE || closed(pool, given))
+    if whole: .Some((method, of, given)) else: .None
+
+## Whether a call of `trait_` in the module took an operand like `key` for a
+## value of the closed type `t` before: one of its type, or a literal of its
+## kind, which now has the type that the other got.
+pub fn taken_before(ck: &mut Ck, trait_: u32, t: u32, key: u32) -> Result[bool, Declined]:
+    let (at, class) = taken_key(ck, trait_, t, key)
+    let .Some(got) = ck.m.taken.get(&at).copied() else:
+        return .Ok(false)
+    if class != GENERAL:
+        ck.expect_ty(key, got)?
+    .Ok(true)
+
+## The key under which [`keep_taken`] keeps that a call of `trait_` took `key`
+## for a value of type `t`, and the kind of literal that `key` is.
+pub fn taken_key(ck: &mut Ck, trait_: u32, t: u32, key: u32) -> ((u32, u32, u32, u8), u8):
+    of := ck.infer.resolve(&mut ck.names.pool, t)
+    class := ck.class(key)
+    given := if class == GENERAL: ck.infer.resolve(&mut ck.names.pool, key) else: NONE
+    ((trait_, of, given, class), class)
+
+## Keeps that the call under `at` took `key`, whose type is known now.
+pub fn keep_taken(ck: &mut Ck, at: (u32, u32, u32, u8), key: u32) -> void:
+    got := ck.infer.resolve(&mut ck.names.pool, key)
+    pool := &ck.names.pool
+    if closed(pool, at._1) && closed(pool, got) && ck.m.bounds.proves_for_all():
+        ck.m.taken[at] = got
+
 ## Calls the method `name` of `trait_` on `recv` of type `rt`, with `args`:
-## each value, its type and its node (`Ck::trait_call_inferred`). `n` is
-## the form that makes the call.
+## each value, its type and its node. `n` is the form that makes the call.
+##
+## Cost: a module asks the solver once for each closed type and first
+## argument's type.
 pub fn trait_call(
     ck: &mut Ck,
     trait_: u32,
@@ -559,15 +646,28 @@ pub fn trait_call(
     n: usize,
 ) -> Result[Called, Declined]:
     method := ck.names.child(trait_, MEMBER, name)
+    key := made_key(ck, method, recv._1, args.first().map(fn(a): a._1).unwrap_or(NONE))
+    let known: (*Made)? = .None
+    match key:
+        .Some(k) => known = ck.m.made.get(&k).copied()
+        .None => pass
+    match known:
+        .Some(m) =>
+            let mut refs = [recv._0]
+            for k in 0..args.len():
+                let (r, at, node) = args[k]
+                refs.push(ck.coerce(r, at, m.wants[k], node)?)
+            return .Ok(m.call(ck, &refs, n))
+        .None => pass
     let sig: *FnSig = match ck.m.u.item(method):
         .Some(item) =>
             match &item.data:
-                .Method(_, sig, _, _) => ck.m.known.declared(method, sig)
-                _ => return .Err("callee")
-        .None => return .Err("callee")
+                .Method(_, sig, _, _) => sig
+                _ => return .Err("ruled out: callee (name resolution gives each one it names)")
+        .None => return .Err("ruled out: callee (name resolution gives each one it names)")
     plain := sig.generics.is_empty() && sig.wheres.is_empty() && sig.crossing.is_empty()
     if !plain || sig.suspends || sig.variadic || sig.row != EMPTY_ROW:
-        return .Err("method of a trait a form calls")
+        return .Err("ruled out: method of a trait a form calls (std declares it)")
     arity := ck.m.u.item(trait_).map(fn(it): it.generics.len()).unwrap_or(0)
     t := ck.infer.resolve(&mut ck.names.pool, recv._1)
     vars := [for _ in 0..arity => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
@@ -588,6 +688,7 @@ pub fn trait_call(
     targs := [for v in &vars => ck.infer.resolve(&mut ck.names.pool, *v)]
     self_ty := ck.infer.resolve(&mut ck.names.pool, t)
     let mut refs = [recv._0]
+    let mut wants: List[u32] = []
     for k in 0..args.len():
         let (r, at, node) = args[k]
         want := ck.names.pool.subst_trait_params(
@@ -597,19 +698,29 @@ pub fn trait_call(
             &targs,
         )
         refs.push(ck.coerce(r, at, want, node)?)
+        wants.push(want)
     open := ck.names.pool.subst_trait_params(sig.ret, trait_, .Some(self_ty), &targs)
     list := ck.names.pool.list(&targs)
     # `Self::Out` leaves the trait's arguments to the call.
     ret := projected(ck, ck.names.pool.with_assoc_args(open, trait_, list))?
     callee := Callee.TraitMethod(trait_, method, self_ty, list, choice._0, choice._1)
-    let none: Providers = .None
-    v := ck.b.call(&callee, &refs, &none, ret, ck.syn(n))
-    ck.lend(sig, &refs, v)
-    .Ok(Called { value: v, ty: ret, args: targs })
+    made := box(Made { callee, wants, ret, sig, targs })
+    pool := &ck.names.pool
+    whole := (
+        !waits(choice._1)
+        && ck.m.bounds.proves_for_all()
+        && closed(pool, ret)
+        && made.targs.iter().all(fn(t): closed(pool, *(*t)))
+        && made.wants.iter().all(fn(t): closed(pool, *(*t)))
+    )
+    match key:
+        .Some(k) if whole => ck.m.made[k] = made
+        _ => pass
+    .Ok(made.call(ck, &refs, n))
 
 tests:
     use std.testing.assert_equal
-    use pkg.check.alone.{checked_after, functions, told, verdict as ended, work_of}
+    use pkg.check.alone.{checked_after, deriving, functions, told, verdict as ended, work_of}
     use pkg.check.report.{REFUSED, placed_errors}
     use pkg.tir.verify.verify_checked
 
@@ -639,6 +750,24 @@ tests:
         ]:
             assert_equal(verdict(source), REFUSED, reason=source)
             assert_equal(verdict(source), "refused", reason=source)
+
+    it("solves a call of a trait's method once for each closed type"):
+        ops := "pub trait Index[K]:\n    type Out\n    fn index(&self, key: K) -> &Self::Out\n"
+        head := "use std.ops.Index\n\npub struct Two:\n    n: i32\n\nimpl Index[i32] for Two:\n    type Out = i32\n    fn index(&self, key: i32) -> &i32: &self.n\n"
+        one := fn(k: usize) -> string: "\nfn f$k(a: &Two, k: i32) -> i32:\n    a[k] + a[1]\n"
+        solves := fn(n: usize) -> usize:
+            bodies := [for k in 0..n => one(k)].join("")
+            let (m, _, _) = deriving([("std.ops", ops)], "$head$bodies")
+            m.bounds.solves
+        few := solves(2)
+        assert_equal(solves(4), few)
+        assert_equal(solves(8), few)
+
+    it("takes no implementation of another function's block"):
+        own := "    impl Index[i32] for One:\n        type Out = i32\n        fn index(&self, key: i32) -> &i32: &self.n\n"
+        first := "struct One:\n    n: i32\n\nfn g(a: &One, k: i32) -> i32:\n$own    a[k]\n\n"
+        assert_equal(verdict("${first}fn f(a: &One, k: i32) -> i32:\n$own    a[k]\n"), "taken")
+        assert_equal(verdict("${first}fn f(a: &One, k: i32) -> i32:\n    a[k]\n"), REFUSED)
 
     it("asks the bounds of an associated type for the arguments of a trait"):
         head := "trait Key[K]:\n    fn at(&self, k: K) -> i32\n\ntrait Arr:\n    type Row < Key[i32]\n    fn row(&self) -> &Self::Row\n\n"
@@ -810,7 +939,12 @@ fn c(b: &dyn Both) -> string:
 fn d(b: &dyn Both) -> void:
     x := b.get()
 """
-        assert_equal(told([], source), "14 cannot-infer-type")
+        assert_equal(told([], source), "10 ambiguous-method, 14 ambiguous-method")
+
+    it("gives no type that is not known an implementation (types.infer.unsolved)"):
+        # Each layer that fits `O` has two of its own.
+        source := "trait Layer[W]:\n    type Out\n    fn wrap(self, w: W) -> Self::Out\n\nstruct Keep: pass\n\nimpl Layer[bool] for Keep:\n    type Out = bool\n    fn wrap(self, w: bool) -> bool: w\n\nstruct Stack[I, O]:\n    i: I\n    o: O\n\nimpl[W, I < Layer[W], O < Layer[I::Out]] Layer[W] for Stack[I, O]:\n    type Out = O::Out\n    fn wrap(self, w: W) -> O::Out: self.o.wrap(self.i.wrap(w))\n\nfn stack[O]() -> Stack[Keep, O]: stack()\n\nfn f() -> void:\n    s := stack()\n    _x := s.wrap(true)\n"
+        assert_equal(told([], source), "22 cannot-infer-type")
 
     it("reports a goal that nothing proves"):
         head := "pub trait Show:\n    fn show(&self) -> i32\n\npub trait Size[T]:\n    fn size(&self) -> T\n\npub struct P:\n    pub n: i32\n\npub struct Q[T]:\n    pub t: T\n\nimpl[T < Show] Show for Q[T]:\n    fn show(&self) -> i32: self.t.show()\n\nimpl Size[i32] for P:\n    fn size(&self) -> i32: 1\n\nfn say[T < Show](t: &T) -> i32: 1\n\nfn big[T < Size[bool]](t: &T) -> i32: 1\n\n"

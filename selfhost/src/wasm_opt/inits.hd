@@ -48,16 +48,19 @@ pub fn init_symbols(names: &List[Sym], inits: &Inits) -> List[bool]:
         _ := keys.insert(*key)
     for name in names:
         match name:
-            .Helper(.EntryInit(all)) =>
-                for (key, _) in all:
-                    _ := keys.insert(key)
-            .Helper(.TestInit(units)) =>
-                for all in units:
-                    for (key, _) in all:
-                        _ := keys.insert(key)
-            .Helper(.EntryPoll(_, _, _, _, then, _, _)) =>
-                for (key, _) in then:
-                    _ := keys.insert(key)
+            .Helper(.Shaped(of)) =>
+                match &*of:
+                    .EntryInit(all) =>
+                        for (key, _) in all:
+                            _ := keys.insert(key)
+                    .TestInit(units) =>
+                        for all in units:
+                            for (key, _) in all:
+                                _ := keys.insert(key)
+                    .EntryPoll(_, _, _, _, then, _, _) =>
+                        for (key, _) in then:
+                            _ := keys.insert(key)
+                    _ => pass
             _ => pass
     let mut out: List[bool] = List::with_capacity(names.len())
     for name in names:

@@ -1,0 +1,337 @@
+## Tests of the bodies that name std's functions for a type
+## (`pkg.structure.{dbg, remote, unique}`), over declarations of a module and
+## of the parts of std they call.
+use std.testing.{assert, assert_equal}
+use pkg.resolve.names.{MEMBER, Names}
+use pkg.resolve.unit.UnitOut
+use pkg.structure.cases.{META, unit_of}
+use pkg.structure.dbg.{codec_body, declared_target, printer_body, texts_body}
+use pkg.structure.gen.{Cx, context, generator}
+use pkg.structure.remote.{
+    Served,
+    crossing_run_body,
+    crossing_sent_body,
+    serve_body,
+    step_pick_body,
+    stub_as_body,
+    stub_method_body,
+}
+use pkg.structure.unique.unique_body
+use pkg.tir.body.Body
+use pkg.tir.view.read as read_tir
+use pkg.tir.wire.write_body
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, CHAR, EMPTY_LIST, F64, I32, STRING, U8, USIZE, VOID}
+
+# The functions of `std.remote` whose signatures a body copies.
+let REMOTE: string = """use std.collections.list.List
+
+pub struct Stub: pass
+
+pub struct Served:
+    pub session: string
+    pub interface: u64
+    pub method: u32
+
+fn stub_as[T](stub: *mut Stub) -> *mut T: panic("")
+
+fn serve[S](root: &mut S, head: Served) -> List[u8]: panic("")
+
+fn crossing_run(number: u32, captures: List[u8]) -> List[u8]?: panic("")
+
+fn step_pick(number: u32, captures: List[u8]) -> List[u8]?: panic("")
+
+fn crossing_sent[T](code: T) -> List[u8]: panic("")
+"""
+
+# `Node` and `Leaf` hold each other through lists, and `Leaf` a string.
+let APP: string = """use std.collections.list.List
+
+struct User:
+    name: string
+    age: i32
+    tags: List[string]
+
+struct Pair[A, B]:
+    a: A
+    b: B
+
+enum Shape:
+    Circle(r: i32)
+    Named(id: i32, name: string)
+    Empty
+
+type Meters(i32)
+
+type Title(string)
+
+struct Node:
+    kids: List[Leaf]
+
+struct Leaf:
+    back: List[Node]
+    name: string
+
+struct Both:
+    leaves: List[Leaf]
+    nodes: List[Node]
+
+pub trait Greeter:
+    fn hello(&mut self, name: string, times: i32) -> Result[string, bool | i32]
+    fn bye(&mut self) -> Result[void, bool | i32]
+"""
+
+struct Case:
+    unit: UnitOut
+    cx: Cx
+    names: *mut Names
+    # The item of a body whose signature no test reads.
+    item: u32
+
+fn case() -> Case:
+    unit := unit_of(
+        &[
+            ("std.collections.list", "pub struct List[T]:\n    len: usize\n"),
+            ("std.core", ""),
+            ("std.meta", META),
+            ("std.remote", REMOTE),
+            ("app", APP),
+        ],
+    )
+    names := unit.unit.names
+    items := unit.unit
+    item := names.item("app", "made")
+    Case { cx: context(names, fn(d: u32): items.item(d), VOID), unit, names, item }
+
+impl Case:
+    # The type `name` of `app` with `args`.
+    fn app(&self, name: string, args: &List[u32]) -> u32:
+        def := self.names.item("app", name)
+        list := self.names.pool.list(args)
+        self.names.pool.intern_ty(&.Adt(.Declared(def), list))
+
+    fn list(&self, item: u32) -> u32:
+        self.names.pool.applied(self.names.known.list, item)
+
+    fn text(&self, b: &Body) -> string:
+        write_body(b, &self.names.pool, &self.names.paths).map(read_tir).unwrap_or("")
+
+    fn remote(&self, name: string) -> u32:
+        self.names.item("std.remote", name)
+
+    fn code(&self, params: &List[u32], ret: u32) -> u32:
+        cx := &self.cx
+        g := generator(cx, VOID, NONE, 0, .Supplied)
+        g.fn_ty(params, ret)
+
+# The functions of `module`, a path with `/`, that `text` names, in order.
+fn named(text: string, module: string) -> List[string]:
+    let mut out: List[string] = []
+    mark := "$module/"
+    let rest = text
+    while true:
+        let .Some(at) = rest.find(mark) else:
+            break
+        rest = rest.slice(at + mark.len(), rest.len())
+        end := rest.chars().take_while(fn(c: &char): c.is_alphanumeric() || *c == '_').count()
+        out.push(rest.slice(0, end))
+    out
+
+tests:
+    it("reads a target from its declaration, at the type's arguments"):
+        c := case()
+        let (int, text) = (u32(I32), u32(STRING))
+        members := fn(ty: u32) -> List[(string, List[(string, u32, bool)])]:
+            t := declared_target(&c.cx, ty).expect("a target")
+            [for v in &t.vars => (v.name, [for m in &v.members => (m.name, m.ty, m.positional)])]
+        assert_equal(
+            members(c.app("Pair", &[int, text])),
+            [("Pair", [("a", int, false), ("b", text, false)])],
+        )
+        assert_equal(members(c.app("Meters", &[])), [("Meters", [("0", int, true)])])
+        assert_equal(
+            members(c.app("Shape", &[])),
+            [
+                ("Circle", [("r", int, false)]),
+                ("Named", [("id", int, false), ("name", text, false)]),
+                ("Empty", []),
+            ],
+        )
+        assert(declared_target(&c.cx, int).is_none())
+        assert(declared_target(&c.cx, c.app("Greeter", &[])).is_none())
+
+    it("selects the printer of a type"):
+        # `module.dbg.value`.
+        c := case()
+        names := c.names
+        item := names.item("std.format", "dbg_printer")
+        int := u32(I32)
+        printer := fn(ty: u32, nested: bool) -> string:
+            text := c.text(&printer_body(&c.cx, item, ty, nested))
+            [for n in named(text, "std/format") if n.starts_with(
+                "dbg_",
+            ) && n != "dbg_printer" => n].join(" ")
+        user := c.app("User", &[])
+        for (ty, nested, name) in [
+            (user, false, "dbg_structural"),
+            (user, true, "dbg_nested"),
+            (int, false, "dbg_opaque_printer"),
+            (c.list(int), false, "dbg_list_printer"),
+            (names.pool.applied(names.known.option, int), false, "dbg_option_printer"),
+            (names.pool.reference(int, false, true), false, "dbg_ref_printer"),
+            (names.pool.reference(int, true, true), false, "dbg_mut_ref_printer"),
+            (names.pool.reference(int, false, false), false, "dbg_local_ref_printer"),
+            (names.pool.reference(int, true, false), false, "dbg_local_mut_ref_printer"),
+        ]:
+            assert_equal(printer(ty, nested), name)
+        # A type with no declaration prints as its own text.
+        shown := fn(ty: u32) -> string: c.text(&printer_body(&c.cx, c.item, ty, false))
+        code := c.code(&[int], u32(BOOL))
+        assert(shown(code).contains("\"fn(i32) -> bool\""), reason=shown(code))
+        greeter := names.pool.bare_trait(names.item("app", "Greeter"))
+        assert(shown(greeter).contains("\"dyn Greeter\""), reason=shown(greeter))
+
+    it("selects the codecs of a type"):
+        # `module.remote.codec`.
+        c := case()
+        names := c.names
+        greeter := names.pool.bare_trait(names.item("app", "Greeter"))
+        for (ty, name) in [
+            (u32(BOOL), "bool"),
+            (u32(CHAR), "char"),
+            (u32(F64), "f64"),
+            (u32(STRING), "string"),
+            (u32(I32), "int"),
+            (c.list(u32(U8)), "bytes"),
+            (c.list(u32(I32)), "list"),
+            (c.app("Shape", &[]), "structural"),
+            (names.pool.reference(greeter, true, true), "remote"),
+        ]:
+            for (take, side) in [(false, "put"), (true, "take")]:
+                let .Ok(body) = codec_body(&c.cx, c.item, ty, take) else:
+                    panic("no codec for $name")
+                text := c.text(&body)
+                assert(text.contains("std/remote/wire_${side}_$name ["), reason=text)
+        held := names.pool.reference(u32(I32), false, true)
+        assert_equal(
+            codec_body(&c.cx, c.item, held, true).map(fn(b): c.text(&b)),
+            .Err("no `Wire` codec for `*i32` yet (#2288)"),
+        )
+
+    it("lays out each element of a tuple, and a rest after them"):
+        # `module.dbg.texts`.
+        c := case()
+        names := c.names
+        code := c.code(&[], u32(BOOL))
+        rest := c.list(u32(STRING))
+        elems := names.pool.list(&[u32(I32), code])
+        ty := names.pool.product(elems, rest)
+        text := c.text(&texts_body(&c.cx, c.item, ty))
+        laid := [for n in named(text, "std/format") if n == "dbg_layout" => n]
+        assert_equal(laid.len(), 2, reason=text)
+        # A function's text names what its argument names.
+        assert_equal(named(text, "std/meta"), ["site_function_text"], reason=text)
+        assert(text.contains("dbg_rest_texts[string]"), reason=text)
+
+    it("walks the members that may hold a buffer, in place"):
+        # `fn.crossing.mode.unique`.
+        c := case()
+        text := fn(ty: u32) -> string: c.text(&unique_body(&c.cx, c.item, ty))
+        user_ty := c.app("User", &[])
+        user := text(user_ty)
+        assert(user.contains("Ref mut local [*%0 .0]"), reason=user)
+        assert(!user.contains("[*%0 .1]"), reason=user)
+        assert(user.contains("Ref mut local [*%0 .2]"), reason=user)
+        shape := text(c.app("Shape", &[]))
+        assert(shape.contains("[*%0 as #1 .1]"), reason=shape)
+        assert(!shape.contains("[*%0 as #0 .0]"), reason=shape)
+        assert(text(u32(STRING)).contains("unique_string"))
+        assert(text(c.list(u32(STRING))).contains("unique_list[string]"))
+        title := text(c.app("Title", &[]))
+        assert(title.contains("unique[string]"), reason=title)
+        for ty in [u32(I32), c.list(u32(I32)), c.app("Meters", &[])]:
+            assert(!text(ty).contains("Call"), reason=text(ty))
+
+    it("finds a buffer through types that hold each other"):
+        # A type can hold itself through a list. Rust hd kept the answer it
+        # assumed for a type it was still in, and so skipped `nodes`.
+        c := case()
+        text := c.text(&unique_body(&c.cx, c.item, c.app("Both", &[])))
+        assert(text.contains("[*%0 .0]"), reason=text)
+        assert(text.contains("[*%0 .1]"), reason=text)
+
+    it("sends each call of a stub with its interface and its number"):
+        # `module.remote.stub.send`.
+        c := case()
+        names := c.names
+        greeter := names.item("app", "Greeter")
+        def := c.remote("Stub")
+        stub := names.pool.intern_ty(&.Adt(.Declared(def), EMPTY_LIST))
+        bye := names.child(greeter, MEMBER, "bye")
+        body := stub_method_body(&c.cx, greeter, bye, stub)
+        text := c.text(&body)
+        assert_equal(named(text, "std/remote").contains(&"stub_call"), true, reason=text)
+        assert(text.contains("interface_of"), reason=text)
+        assert(text.contains("stub_call[(), (), bool] (%0, %2, 1:u64, %1)"), reason=text)
+        tv := names.pool.bare_trait(greeter)
+        made := c.text(&stub_as_body(&c.cx, c.remote("stub_as"), tv))
+        assert(made.contains("RefDyn"), reason=made)
+
+    it("serves the methods of each trait of a root"):
+        # `module.remote.handle-call`.
+        c := case()
+        names := c.names
+        greeter := names.item("app", "Greeter")
+        root := c.app("User", &[])
+        served := [
+            Served { trait_: greeter, args: EMPTY_LIST, impl_: greeter, interface: 7 },
+            Served { trait_: greeter, args: EMPTY_LIST, impl_: NONE, interface: 9 },
+        ]
+        text := c.text(&serve_body(&c.cx, c.remote("serve"), root, &served))
+        calls := named(text, "std/remote")
+        count := fn(name: string) -> usize: [for n in &calls if *n == name => 1].len()
+        assert_equal(count("serve_args"), 4, reason=text)
+        assert_equal(count("serve_ran"), 4, reason=text)
+        # Each arm, each trait's switch, and no trait.
+        assert_equal(count("serve_wrong_home"), 7, reason=text)
+        assert_equal(text.split("Await ").count(), 5, reason=text)
+
+    it("runs the lifted literal of a number, or answers that it is unknown"):
+        # `fn.crossing.lift`, `std-remote.steps.serve`.
+        c := case()
+        elems := c.names.pool.list(&[u32(I32)])
+        held := c.names.pool.product(elems, NONE)
+        code := c.code(&[held], u32(STRING))
+        let arms: List[u32?] = [.Some(code), .None, .Some(code)]
+        text := c.text(&crossing_run_body(&c.cx, c.remote("crossing_run"), &arms))
+        calls := named(text, "std/remote")
+        count := fn(name: string) -> usize: [for n in &calls if *n == name => 1].len()
+        assert_equal((count("wire_decode"), count("crossing_reply")), (2, 2), reason=text)
+        # Captures that do not decode, a number with no code, and any other.
+        assert_equal(count("crossing_unknown"), 4, reason=text)
+        steps := c.text(&step_pick_body(&c.cx, c.remote("step_pick"), &arms))
+        assert(steps.contains("step_ran[string]"), reason=steps)
+        assert(steps.contains("step_unknown"), reason=steps)
+
+    it("asks a crossing's code for its frame"):
+        c := case()
+        bytes := c.list(u32(U8))
+        frame := c.names.pool.applied(c.names.known.option, bytes)
+        code := c.code(&[u32(BOOL)], frame)
+        item := c.remote("crossing_sent")
+        let .Some(body) = crossing_sent_body(&c.cx, item, code) else:
+            panic("a function has a frame")
+        assert(c.text(&body).contains("CallValue"), reason=c.text(&body))
+        assert(crossing_sent_body(&c.cx, item, u32(USIZE)).is_none())
+
+    it("writes in proportion to the elements and the arms"):
+        c := case()
+        size := fn(n: usize) -> usize:
+            elems := c.names.pool.list(&[for _ in 0..n => u32(I32)])
+            ty := c.names.pool.product(elems, NONE)
+            code := c.code(&[ty], u32(STRING))
+            let arms: List[u32?] = [for _ in 0..n => .Some(code)]
+            texts := texts_body(&c.cx, c.item, ty)
+            runs := crossing_run_body(&c.cx, c.remote("crossing_run"), &arms)
+            texts.len() + texts.extra.len() + runs.len() + runs.extra.len()
+        assert_equal(size(800) - size(400), 2 * (size(400) - size(200)))

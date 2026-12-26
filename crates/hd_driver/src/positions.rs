@@ -23,6 +23,7 @@ use std::sync::{Arc, OnceLock};
 
 use hd_base::wire::{Reader, Writer};
 use hd_base::{BuildProfile, DefId, FileId, Hash128, NodeIdx, PathId, SliceSort as _};
+use hd_check::ported::Written;
 use hd_iface::{Generic, Names, Src, show_ty_full};
 use hd_intern::{PathKind, PathTable, ShardedInterner};
 use hd_syntax::{Parse, parse};
@@ -95,6 +96,15 @@ impl ModuleInput {
         syms: &ShardedInterner,
     ) {
         self.bodies.insert(hash, (path, Body::from_tir(body, syms)));
+    }
+
+    /// As [`Self::insert`], a body that nothing decoded.
+    pub(super) fn insert_written(&mut self, hash: Hash128, path: String, body: &Written) {
+        if let Some(at) = body.locations() {
+            let derived = body.kind == hd_tir::ir::BodyKind::DeriveInstance;
+            let found = Body::from_locations(at, derived);
+            self.bodies.insert(hash, (path, found));
+        }
     }
 }
 
@@ -698,7 +708,7 @@ pub(crate) fn read_frames(bytes: &[u8]) -> Option<(FrameRows, Option<FrameSites>
 /// `site(node)` is where node `node`'s frame stands ([`code_line_of`]).
 pub fn write_frame_sites(
     w: &mut Writer,
-    bodies: &[hd_tir::Body],
+    bodies: &[Written],
     site: &dyn Fn(NodeIdx) -> Option<(u32, u32)>,
 ) {
     w.len_of(bodies);
@@ -708,7 +718,7 @@ pub fn write_frame_sites(
         let mut nodes: Vec<u32> = if derived {
             Vec::new()
         } else {
-            b.syn.iter().map(|n| n.raw()).collect()
+            b.nodes().iter().map(|n| n.raw()).collect()
         };
         nodes.sort_stable();
         nodes.dedup();

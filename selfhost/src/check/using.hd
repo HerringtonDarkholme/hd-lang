@@ -1,5 +1,5 @@
 ## Values that their scope disposes: `using`, `using!` and the calls of
-## `@auto_closing` functions, a port of `crates/hd_check/src/using.rs`.
+## `@auto_closing` functions.
 ##
 ## Each registers a suite, one call of the value's `dispose`, at its
 ## statement. The enclosing block is then a scope (`Ck.block_value`), whose
@@ -9,8 +9,9 @@
 ## registration.
 use pkg.check.noted.note_using
 use pkg.check.body.{ABSENT, Ck, Declined, Member, Spot, Through}
-use pkg.check.bounds.Found
-use pkg.check.goals.{UNPROVED, derived_lacks, judge, prove, unmet}
+use pkg.check.bounds.{CHOICE_BUILTIN, Found}
+use pkg.check.iterate.open_literals
+use pkg.check.goals.{PENDING, UNPROVED, choose, derived_lacks, judge, unmet}
 use pkg.check.needs.{call_needs, dyn_method}
 use pkg.check.report.{REPORTED, is_unknown, not_known, report, shown, spoiled}
 use pkg.check.suspend.bang_context
@@ -49,13 +50,13 @@ pub fn direct_call(ck: &Ck, e0: usize) -> usize?:
 
 ## Keeps the result `v` of the auto-closing call `at` in a local without a
 ## name, and registers its suite: by the synchronous protocol where the type
-## has it, else by the suspending one (`Ck::register_auto_closing`).
+## has it, else by the suspending one.
 pub fn register(ck: &mut Ck, v: u32, t0: u32, at: usize) -> Result[void, Declined]:
     if ck.cleanups.is_empty():
         no_scope(ck, at)
         return .Ok(())
     let .Local(l) = ck.hold(v, t0, ck.syn(at)).root else:
-        return .Err("cleanup of no local")
+        return .Err("ruled out: cleanup of no local (the parser builds no other)")
     _ := ck.closers.insert(v)
     _ := ck.closer_locals.insert(l)
     ck.add_flags(l, L_SHORT | L_READ)
@@ -72,7 +73,8 @@ pub fn register(ck: &mut Ck, v: u32, t0: u32, at: usize) -> Result[void, Decline
         .Fails(_, _) if unmet(ck, ck.names.item("std.ops", "AsyncDisposable"), t, []) =>
             return .Ok(())
         .Fails(_, _) => true
-        _ => return .Err("protocol of an auto-closing value")
+        # An error in its arguments may be why it is open.
+        _ => return .Err(UNPROVED)
     dispose_suite(ck, l, t, awaits, at)?
     last := ck.cleanups.len() - 1
     ck.cleanups[last] = true
@@ -91,18 +93,27 @@ fn goal(ck: &mut Ck, t: u32, name: string) -> TraitRef:
 # The method `dispose` of the std trait `name` for a value of the solved
 # type `t`. The trait's row argument is what its implementation fixes.
 fn disposal(ck: &mut Ck, t: u32, name: string, s: usize) -> Result[Member, Declined]:
-    asked := goal(ck, t, name)
+    asked := goal(ck, ck.infer.resolve(&mut ck.names.pool, t), name)
     let (trait_, args) = (asked.trait_, asked.args)
-    p := match prove(ck, asked):
-        .Err(why) if why == UNPROVED => return .Err(unprovided(ck, asked, name, s)?)
-        found => found?
+    # An implementation for one type of a literal in `t` decides nothing of it
+    # (`types.literal.local.obligation.one-impl`).
+    let (choice, value) = if !open_literals(ck, t).is_empty():
+        (CHOICE_BUILTIN, PENDING)
+    else:
+        match choose(ck, asked):
+            .Err(why) if why == UNPROVED => return .Err(unprovided(ck, asked, name, s)?)
+            found => found?
+    if value == PENDING:
+        # The end of the body knows the implementation, and with it the row.
+        bound := ck.names.pool.intern_ty(&.TraitValue(trait_, args, []))
+        ck.owe_one(t, bound, .Through, s)
     row := ck.names.pool.list_at(args, 0)
     .Ok(
         Member {
             def: ck.names.child(trait_, MEMBER, "dispose"),
             owner: trait_,
             owner_args: [ck.infer.resolve(&mut ck.names.pool, row)],
-            through: .Some(Through { self_ty: t, choice: p.choice._0, value: p.choice._1 }),
+            through: .Some(Through { self_ty: t, choice, value }),
         },
     )
 
@@ -112,7 +123,7 @@ fn unprovided(ck: &mut Ck, asked: TraitRef, name: string, s: usize) -> Result[De
     match judge(ck, asked)?:
         .Fails(leaf, true) => derived_lacks(ck, leaf, s)
         .Fails(_, false) => undisposable(ck, shown(ck, asked.self_ty), name, s)
-        _ => return .Ok(UNPROVED)
+        _ => return .Ok(not_known(ck, asked.self_ty, "auto-closing value", s))
     .Ok(REPORTED)
 
 # Reports that the value of the statement `s`, a `shown`, lacks the protocol
@@ -167,14 +178,14 @@ fn dispose_suite(ck: &mut Ck, l: u32, t0: u32, awaits: bool, s: usize) -> Result
                 ck.retype(v, to, ck.syn(at))
         .None => ck.make_ref(&Spot { root: .Local(l), path: [], ty: t }, true, false, ck.syn(s))
     let .Some(item) = ck.m.u.item(m.def) else:
-        return .Err("callee")
+        return .Err("ruled out: callee (name resolution gives each one it names)")
     let .Method(_, sig, _, _) = &item.data else:
-        return .Err("callee")
+        return .Err("ruled out: callee (name resolution gives each one it names)")
     if sig.suspends:
         bang_context(ck, s)?
     call_needs(ck, &m, &sig.generics, &[], sig.row, s)?
     let .Some(by) = &m.through else:
-        return .Err("callee")
+        return .Err("ruled out: callee (name resolution gives each one it names)")
     callee := Callee.TraitMethod(
         m.owner,
         m.def,
@@ -195,7 +206,7 @@ fn dispose_suite(ck: &mut Ck, l: u32, t0: u32, awaits: bool, s: usize) -> Result
 
 tests:
     use std.testing.{assert, assert_equal}
-    use pkg.check.alone.{checked_after, functions}
+    use pkg.check.alone.{checked_after, functions, told}
     use pkg.check.report.placed_errors
     use pkg.tir.tag.{CALL, DEFER, SCOPE}
     use pkg.tir.verify.verify_checked
@@ -391,3 +402,49 @@ tests:
                 ("fn f() -> void:\n    slow(1)\n", "refused"),
             ],
         )
+
+    it("decides a literal in the value's type before it asks for the protocol"):
+        # types.literal.local.obligation.one-impl: the value is no argument.
+        head := "use std.ops.Disposable\n\npub struct Res[T]:\n    x: T\n\nimpl Disposable for Res[i32]:\n    fn dispose(&mut self) -> void: pass\n\n"
+        for (body, want) in [
+            ("using r = Res { x: 1i32 }", ""),
+            ("using r = Res { x: 1 }", "10 unsatisfied-trait-bound"),
+        ]:
+            assert_equal(
+                told([("std.ops", ops())], "${head}fn f() -> void:\n    $body\n"),
+                want,
+                reason=body,
+            )
+
+    it("tells the implementation of an open type at the end of the body"):
+        head := "use std.ops.{AutoClosing, AsyncDisposable, Disposable}\n\npub trait Db\n\nstruct R[T]:\n    x: T\n\nimpl Disposable[\$ Db] for R[i32]:\n    fn dispose(&mut self) -> void \$ Db: pass\n\nimpl Disposable for R[u8]:\n    fn dispose(&mut self) -> void: pass\n\nfn same[T](a: T, b: T) -> void: pass\n\n"
+        for (body, says) in [
+            # `types.literal.local.class.open`
+            (
+                "fn f(k: u8) -> void \$():\n    let x = 1\n    using a = R { x: x }\n    same(x, k)",
+                "",
+            ),
+            (
+                "fn f(k: i32) -> void \$():\n    let x = 1\n    using a = R { x: x }\n    same(x, k)",
+                "18 missing-requirement",
+            ),
+            (
+                "fn f(k: i32) -> void \$ Db:\n    let x = 1\n    using a = R { x: x }\n    same(x, k)",
+                "",
+            ),
+            (
+                "fn f(k: i64) -> void \$():\n    let x = 1\n    using a = R { x: x }\n    same(x, k)",
+                "18 unsatisfied-trait-bound",
+            ),
+            # `flow.auto-closing.protocol`
+            (
+                "impl AutoClosing for R[u8]\n\n@auto_closing\nfn open(x: u8) -> R[u8]: R { x }\n\nfn f() -> void: open(1)",
+                "",
+            ),
+            # `trait.resolve.lookup.unknown-argument`
+            (
+                "impl AsyncDisposable for R[string]:\n    fn dispose!(&mut self) -> void: pass\n\nimpl AutoClosing for R[u8]\n\nimpl AutoClosing for R[string]\n\n@auto_closing\nfn open[T](x: T?) -> R[T]: panic(\"\")\n\nfn f() -> void: open(.None)",
+                "26 cannot-infer-type",
+            ),
+        ]:
+            assert_equal(told([("std.ops", ops())], "${head}$body\n"), says, reason=body)

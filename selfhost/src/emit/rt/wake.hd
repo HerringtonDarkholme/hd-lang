@@ -16,7 +16,7 @@ use pkg.emit.rt.frame.{CELL_KIND, F_CHILD, F_SAVED, F_STATE, Zeroed, new_zeroed}
 use pkg.emit.rt.object.push_kind
 use pkg.emit.rt.program.Program
 use pkg.emit.rt.write.{Asm, BUF}
-use pkg.emit.sym.{Global, Helper, Sym}
+use pkg.emit.sym.{Global, Helper, Sym, with_parts}
 use pkg.emit.unit.Unit
 
 ## A registration, 16 bytes, at the slot its handle's low 20 bits name: the
@@ -67,7 +67,7 @@ fn edge_glue(p: &Program, offset: u32) -> Sym:
         bytes: if p.memory64: 8 else: 4,
         signed: false,
     }
-    .Helper(.DropParts([leaf], [(0, .Address(0, false))]))
+    .Helper(with_parts(.DropParts([leaf], [(0, .Address(0, false))])))
 
 ## Grows the raw table in globals `table` and `length` to the entries of
 ## `stride` bytes in local `cap`: a zeroed block that takes the old one's.

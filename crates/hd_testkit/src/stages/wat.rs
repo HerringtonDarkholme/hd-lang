@@ -677,6 +677,47 @@ fn unemitted<'a>(selected: &Selected<'a>, functions: &[FunctionOrigins]) -> Vec<
     missed.into_values().collect()
 }
 
+/// The optimal-string-alignment distance from `a` to `b` in characters, or
+/// `None` past `limit`: rustc's `edit_distance`, with its early exit on the
+/// lengths and its stripping of a common prefix and suffix. O(|a|·|b|)
+/// time, three rows of the shorter name's length in space.
+fn edit_distance(a: &str, b: &str, limit: usize) -> Option<usize> {
+    let mut a: &[char] = &a.chars().collect::<Vec<_>>();
+    let mut b: &[char] = &b.chars().collect::<Vec<_>>();
+    if a.len() < b.len() {
+        std::mem::swap(&mut a, &mut b);
+    }
+    let min = a.len() - b.len();
+    if min > limit {
+        return None;
+    }
+    let prefix = a.iter().zip(b).take_while(|(x, y)| x == y).count();
+    (a, b) = (&a[prefix..], &b[prefix..]);
+    let suffix = a
+        .iter()
+        .rev()
+        .zip(b.iter().rev())
+        .take_while(|(x, y)| x == y)
+        .count();
+    (a, b) = (&a[..a.len() - suffix], &b[..b.len() - suffix]);
+    let mut before = vec![usize::MAX; b.len() + 1];
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    let mut cur = vec![0; b.len() + 1];
+    for i in 1..=a.len() {
+        cur[0] = i;
+        for j in 1..=b.len() {
+            let sub = usize::from(a[i - 1] != b[j - 1]);
+            cur[j] = (prev[j] + 1).min(cur[j - 1] + 1).min(prev[j - 1] + sub);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                cur[j] = cur[j].min(before[j - 2] + 1);
+            }
+        }
+        [before, prev, cur] = [prev, cur, before];
+    }
+    let d = prev[b.len()];
+    (d <= limit).then_some(d)
+}
+
 /// The report of a selector that names no emitted function, even in a dev
 /// build (#2478): up to five names of the same member (`.take` of another
 /// impl header), or within a third of its length on the whole path or its
@@ -685,14 +726,12 @@ fn unemitted<'a>(selected: &Selected<'a>, functions: &[FunctionOrigins]) -> Vec<
 fn unknown(missed: &str, functions: &[FunctionOrigins]) -> String {
     let last = |s: &str| s.rsplit('/').next().unwrap_or(s).to_owned();
     let member = |s: &str| s.rsplit(['/', '.']).next().unwrap_or(s).to_owned();
-    let near = |a: &str, b: &str| {
-        hd_diag::suggest::edit_distance(a, b, a.chars().count().max(3) / 3).is_some()
-    };
+    let near = |a: &str, b: &str| edit_distance(a, b, a.chars().count().max(3) / 3).is_some();
     let mut ranked: Vec<(usize, String)> = functions
         .iter()
         .filter_map(|f| selector(f.item.as_deref(), &f.name))
         .filter(|n| member(n) == member(missed) || near(missed, n) || near(&last(missed), &last(n)))
-        .filter_map(|n| Some((hd_diag::suggest::edit_distance(missed, &n, usize::MAX)?, n)))
+        .filter_map(|n| Some((edit_distance(missed, &n, usize::MAX)?, n)))
         .collect();
     ranked.sort_stable();
     ranked.dedup();
@@ -1043,7 +1082,19 @@ fn strip_custom(wasm: &[u8]) -> (Vec<u8>, Vec<(u64, u64)>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Names, Selected, function_names, selected_whole, short_name, unbounded};
+    use super::{
+        Names, Selected, edit_distance, function_names, selected_whole, short_name, unbounded,
+    };
+
+    #[test]
+    fn distance_counts_a_transposition_as_one_edit() {
+        assert_eq!(edit_distance("cuont", "count", 1), Some(1));
+        assert_eq!(edit_distance("kitten", "sitting", 3), Some(3));
+        assert_eq!(edit_distance("kitten", "sitting", 2), None);
+        assert_eq!(edit_distance("abc", "abcdef", 2), None);
+        assert_eq!(edit_distance("", "ab", 2), Some(2));
+        assert_eq!(edit_distance("τιμή", "τημή", 1), Some(1));
+    }
 
     #[test]
     fn whole_function_selection_requires_an_exact_item_path() {

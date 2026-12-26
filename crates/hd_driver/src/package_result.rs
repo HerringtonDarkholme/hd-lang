@@ -666,7 +666,6 @@ pub fn read_diags(r: &mut Reader<'_>, code: &dyn Fn(&str) -> Option<Code>) -> Op
             let span = read_span(r);
             d.add_label(span, r.str());
         }
-        d.root.push(None);
     }
     for _ in 0..r.count() {
         d.fix_title.push(read_range(r));

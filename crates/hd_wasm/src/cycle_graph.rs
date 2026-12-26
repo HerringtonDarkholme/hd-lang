@@ -61,7 +61,7 @@ impl Ranks {
 
 /// Which declarations' types can unfold without end, from their declared
 /// members alone: .NET's test of recursive generics (ECMA-335 §II.9.2,
-/// after Kennedy and Pierce), as `hd_check::inst_cycles` tests calls. A
+/// after Kennedy and Pierce), as the checker tests calls (`selfhost/src/check/grow.hd`). A
 /// node is a declaration's parameter `P`; a member that names `E[.., A, ..]`
 /// with `P` in `A` gives an edge to that parameter of `E`, which grows when
 /// `A` is not `P` itself. The types reached from a declaration are endless

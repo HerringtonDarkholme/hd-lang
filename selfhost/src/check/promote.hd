@@ -1,9 +1,8 @@
-## Member promotion through embedded parts (`names.promote.member`): a port of
-## `crates/hd_check/src/promote.rs`. A promoted member is its explicit path
-## through the embedded fields, so the lookup finds only the path, and a
-## caller walks it like written field reads (`names.promoted.path`). A
-## conflict is an error at the struct's declaration, so the first hit at the
-## smallest depth is the one member.
+## Member promotion through embedded parts (`names.promote.member`). A promoted
+## member is its explicit path through the embedded fields, so the lookup finds
+## only the path, and a caller walks it like written field reads
+## (`names.promoted.path`). A conflict is an error at the struct's declaration,
+## so the first hit at the smallest depth is the one member.
 ##
 ## Cost: one lookup for each part of the struct, whose depth the language
 ## limits (`data.embed.depth`).
@@ -27,8 +26,8 @@ pub let PROMOTED: string = "method an embedded field promotes"
 pub type Step = (u32, u32)
 
 ## The path to the field `sym` of a part of the struct type `t`, which has no
-## field of that name itself (`Ck::promoted_field_path`): the embedded fields
-## in turn, then the field. Only a `pub` or an embedded field is promoted.
+## field of that name itself: the embedded fields in turn, then the field. Only
+## a `pub` or an embedded field is promoted.
 pub fn promoted_field(ck: &mut Ck, t: u32, sym: u32) -> List[Step]?:
     let mut level: List[(u32, List[Step])] = [(t, [])]
     for _ in 0..MAX_DEPTH:
@@ -102,8 +101,7 @@ pub fn part_receiver(
     .Ok((c, ck.make_ref(&spot, mutable, false, syn), of))
 
 ## The embedded fields that lead from the struct type `t` to a part with an own
-## public method `sym`, the nearest first, and their names
-## (`Ck::promoted_method_path`).
+## public method `sym`, the nearest first, and their names.
 pub fn promoted_part(ck: &mut Ck, t: u32, sym: u32) -> (List[Step], List[string])?:
     let mut level: List[(u32, List[Step], List[string])] = [(t, [], [])]
     for _ in 0..MAX_DEPTH:

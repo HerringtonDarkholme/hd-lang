@@ -29,16 +29,15 @@ fn pick_len(c: bool, a: string, b: string) -> usize:
 >   local $3 s: string [:= read assigned captured]
 >   %0 = Read copy [$0] : bool
 >   %1 = Read copy [$1] : string
->   %2 = Coerce %1 [Identity -] : string
->   %3 = Block %2 : string
->   %4 = Read copy [$2] : string
->   %5 = Block %4 : string
->   %6 = If %0 [%3 %5] : string
->   %7 = Store [$3] %6 : ()
->   %10 = Block %9 : usize
+>   %2 = Block %1 : string
+>   %3 = Read copy [$2] : string
+>   %4 = Block %3 : string
+>   %5 = If %0 [%2 %4] : string
+>   %6 = Store [$3] %5 : ()
+>   %9 = Block %8 : usize
     s.len()
->   %8 = Ref local [$3] : &string
->   %9 = Call std/text/impl string.len[] (%8) : usize
+>   %7 = Ref local [$3] : &string
+>   %8 = Call std/text/impl string.len[] (%7) : usize
 
 fn pick_match(k: i64, a: string, b: string) -> string:
     match k:

@@ -1,11 +1,9 @@
 ## Which pointer arguments a callee cannot dereference
-## (`ref.excl.args.pointer.opaque`): a port of `opaque_param` of
-## `dep_results/constraints/exclusive.rs`.
+## (`ref.excl.args.pointer.opaque`).
 ##
 ## Cost: per pointer argument beside a `&mut`, the bounds of its parameter and
 ## their supertraits, each trait once.
 use std.collections.Set
-use pkg.check.deps.call.sig_of
 use pkg.check.deps.layout.param_of
 use pkg.resolve.state.Unit
 use pkg.tir.body.Body
@@ -46,7 +44,7 @@ pub fn opaque_param(u: *mut Unit, b: &Body, c: usize, arg: u32) -> bool:
         .None => return false
     let .Some(callee) = u.item(def) else:
         return false
-    let .Some(sig) = sig_of(callee) else:
+    let .Some(sig) = callee.sig() else:
         return false
     if k >= sig.params.len():
         return false
@@ -57,9 +55,7 @@ pub fn opaque_param(u: *mut Unit, b: &Body, c: usize, arg: u32) -> bool:
     # A trait's `Self` is bounded by the trait itself.
     if item.is_trait() && index == 0:
         return !declares_methods(u, owner)
-    generics := match sig_of(item):
-        .Some(own) => own.generics
-        .None => item.generics.clone()
+    generics := item.own_generics()
     at := usize(index) - (if item.is_trait(): 1 else: 0)
     if at >= generics.len() || generics[at].row:
         return false

@@ -1,6 +1,5 @@
-## Dependent results: what each reference a body holds may point into, and
-## the checks that rest on it (spec chapter 13, `ref.dep.*`). A port of
-## `crates/hd_check/src/dep_results.rs`, `dep_results/` and `regions.rs`.
+## Dependent results: what each reference a body holds may point into, and the
+## checks that rest on it (spec chapter 13, `ref.dep.*`).
 pub use self.{
     asked,
     bound,

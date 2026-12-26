@@ -69,3 +69,6 @@ impl Probe for Point by Structure:
 >   %12 = RefDyn %11 : *dyn Inspectable
 
 Point { x: 1, y: 2 }.probe()
+> app/$repl3/init.init
+>   %0 = NewStruct [1:i64 2:i64] : Point
+>   %1 = Call app/$repl1/Probe.probe for Point [] via Impl (%0) : string

@@ -2,8 +2,7 @@
 ## its statements and bodies reads and runs, which orders the statements of a
 ## module cycle (`module.init.cycle.dependency`); what its crossing closures
 ## read and run (`fn.crossing.global`); its top-level bindings; and where it
-## names `dbg` (`module.dbg.release`). A port of `hd_check::init::summary` and
-## `hd_check::crossing::summary`.
+## names `dbg` (`module.dbg.release`).
 ##
 ## Both questions are about several modules, so the driver keeps each
 ## module's part, a [`Flow`], and a job joins them (`check.joined`). No other
@@ -11,9 +10,8 @@
 ## out.
 ##
 ## It also has the results and rows of the callables that write none, which the
-## module's items take from their bodies (`hd_check::results::inferred`), and
-## the results that a remote implementation's callers see
-## (`hd_check::remote::public_results`).
+## module's items take from their bodies, and the results that a remote
+## implementation's callers see.
 ##
 ## Cost: what the bodies' facts hold (`check.late`), one pass over a body for
 ## each of its crossing closures, and two solves for a binding.
@@ -31,6 +29,7 @@ use pkg.syntax.kind.EXPR_STMT
 use pkg.tir.body.is_call
 use pkg.tir.tag.{CLOSURE, ITEM_REF}
 use pkg.tir.topo.topology
+use pkg.types.few.Seen
 use pkg.types.intern.NONE
 use pkg.types.wire.{TableWriter, Writer, writer}
 
@@ -62,14 +61,30 @@ struct Paths:
     names: *mut Names
     number: Map[u32, u32] = {}
     list: List[string] = []
+    # The text of each path that one of them lies in.
+    above: Map[u32, string] = {}
 
 impl Paths:
     fn of(&mut self, def: u32) -> u32:
         next := u32(self.list.len())
         k := *self.number.get_or_insert(def, next)
         if k == next:
-            self.list.push(self.names.path(def))
+            self.list.push(self.text(def))
         k
+
+    # The path of `def`: those of one module or type begin alike.
+    fn text(&mut self, def: u32) -> string:
+        paths := &self.names.paths
+        up := paths.parent(def)
+        if up == NONE:
+            return paths.display(def)
+        above := match self.above.get(&up):
+            .Some(text) => *text
+            .None =>
+                text := paths.display(up)
+                self.above[up] = text
+                text
+        paths.display_in(def, above)
 
     fn all(&mut self, defs: &List[u32]) -> List[u32]:
         [for d in defs => self.of(*d)]
@@ -99,7 +114,7 @@ pub fn write_summary(
     names := m.u.names
     gathered := &*m.gathered
     let (found, own) = bindings(m, bodies)
-    module := names.module(m.path)
+    module := m.node
     package := names.package_node(module)
     let none: Set[u32] = Set::new()
     let mut stmts: List[Part] = []
@@ -114,13 +129,13 @@ pub fn write_summary(
     for c in bodies:
         if !c.taken.crossing.is_empty():
             roots_of(m, package, c, &mut roots)
-    let mut keys: Set[u32] = Set::new()
+    let mut keys: Seen[u32] = Seen::new()
     for part in &stmts:
-        keys.extend(part.dispatch.clone())
+        keys.extend(&part.dispatch)
     for (_, part) in &fns:
-        keys.extend(part.dispatch.clone())
+        keys.extend(&part.dispatch)
     for root in &roots:
-        keys.extend(root.part.dispatch.clone())
+        keys.extend(&root.part.dispatch)
     let mut index: Map[u32, usize] = {}
     let mut answers: List[(u32, List[u32])] = []
     for (key, method) in &gathered.answers:
@@ -159,7 +174,7 @@ pub fn write_summary(
     flow.names = paths.list
     let mut bytes = writer()
     write_flow(&flow, &mut bytes)
-    w.blob(&bytes.bytes)
+    w.take_blob(bytes.bytes)
     uses := dbg_uses(m, bodies)
     w.len(uses.len())
     for (at, called) in &uses:
@@ -189,7 +204,7 @@ fn bindings(m: *Module, bodies: &List[Checked]) -> (List[Binding], List[Set[u32]
     let mut number: Map[usize, usize] = {}
     for (k, (_, node, _)) in gathered.stmts.iter().enumerate():
         number[node] = k
-    let mut constant: Set[u32] = Set::new()
+    let mut constant: Seen[u32] = Seen::new()
     for c in bodies:
         match &c.body:
             .Ok(b) if c.kind == INIT =>
@@ -218,7 +233,7 @@ fn bindings(m: *Module, bodies: &List[Checked]) -> (List[Binding], List[Set[u32]
         else if !shared(m, ty):
             flags += UNSHARED
         out.push(Binding { def, ty, stmt, flags })
-    let mut written: Set[u32] = Set::new()
+    let mut written: Seen[u32] = Seen::new()
     for (k, (_, _, f)) in gathered.stmts.iter().enumerate():
         for d in &f.writes:
             if !own[k].contains(d):
@@ -251,13 +266,13 @@ fn part_of(m: *Module, package: u32, f: &Facts, own: &Set[u32]) -> Part:
     }
 
 fn once(found: List[u32], but: &Set[u32]) -> List[u32]:
-    let mut met: Set[u32] = Set::new()
+    let mut met: Seen[u32] = Seen::new()
     [for d in found if !but.contains(&d) && met.insert(d) => d]
 
 # Adds the crossing closures of the body `c`. What one reads and runs is what
 # its instructions do, those of the closures within it too.
 fn roots_of(m: *Module, package: u32, c: &Checked, out: &mut List[Root]) -> void:
-    let .Ok(b) = &c.body else:
+    let .Some(b) = c.whole() else:
         return
     topo := topology(b)
     n := b.sub_root.len()
@@ -299,7 +314,7 @@ fn below(inside: &List[List[usize]], sub: usize) -> List[usize]:
 # each once, and the methods of remote implementations with the result that
 # their callers see (`module.remote.r2.public`).
 fn inferred(m: *Module, bodies: &List[Checked]) -> List[(u32, u32?, u32?)]:
-    let mut met: Set[u32] = Set::new()
+    let mut met: Seen[u32] = Seen::new()
     let mut out: List[(u32, u32?, u32?)] = []
     for c in bodies:
         # A refused body gives neither, and one of a configured pair does.
@@ -330,7 +345,7 @@ fn dbg_uses(m: *Module, bodies: &List[Checked]) -> List[(Span, bool)]:
     gathered := &*m.gathered
     printer := m.u.names.item("std.format", "dbg")
     let mut out: List[(Span, bool)] = []
-    let mut naming: Set[u32] = Set::new()
+    let mut naming: Seen[u32] = Seen::new()
     for (def, f) in &gathered.bodies:
         if f.calls.contains(&printer):
             _ := naming.insert(def)

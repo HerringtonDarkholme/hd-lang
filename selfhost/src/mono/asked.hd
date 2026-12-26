@@ -40,6 +40,8 @@ use pkg.mono.value.Defaults
 use pkg.opt.pipeline.{F_PLAN, Pipeline, plan as plan_of}
 use pkg.program.made.{factory, local_scopes}
 use pkg.program.build.Build
+use pkg.program.written.{Says, dispatcher, written}
+use pkg.structure.remote.Served
 use pkg.tir.body.{Body, CHOICE_IMPL, Callee, is_call}
 use pkg.tir.tag.{DEFAULT_CALL, P_POW, P_REM}
 use pkg.tir.wire.tell_body
@@ -1045,30 +1047,19 @@ impl ProgramEnv for Asked:
         ty: u32,
         holds: bool,
     ) -> Outcome[Held]:
-        let mut q = self.question()
-        q.def(item)
-        q.ty(ty)
-        q.flag(holds)
-        self.one_body("c_written", &q)
+        match written(&self.build, self, item, key, ty, holds):
+            # `build_id` alone has no argument to be an instance at.
+            .Ok(body) => self.owned(body, key != "build_id")
+            .Err(why) => .Err(.Unwritten(why))
 
     fn own_generated(&self, _pool: *mut Pool, b: Body) -> Outcome[Held]:
-        let mut told = writer()
-        if !tell_body(&b, self.build.pool, self.build.paths, self.build.told, &mut told):
-            return bug("a generated body with no wire form")
-        let mut r = self.build.ask_body("c_owned", &told.bytes)
-        let mut called = Called {}
-        if r.u8() != 1:
-            return .Err(.Driver(r.u32()))
-        let .Some(held) = self.held(&mut r, &mut called) else:
-            return bug("a generated body does not read")
-        self.meet(called)
-        .Ok(held)
+        self.owned(b, false)
 
     fn crossing_run_body(&self, _pool: *mut Pool, item: u32, arms: &List[u32?]) -> Outcome[Held]:
-        self.one_body("c_crossing", &self.arms(item, arms))
+        self.owned(dispatcher(&self.build, item, arms, false), false)
 
     fn step_pick_body(&self, _pool: *mut Pool, item: u32, arms: &List[u32?]) -> Outcome[Held]:
-        self.one_body("c_step", &self.arms(item, arms))
+        self.owned(dispatcher(&self.build, item, arms, true), false)
 
     fn local_scopes(&self, def: u32) -> List[List[(u32, u32)]]:
         local_scopes(&self.build, def)
@@ -1130,12 +1121,65 @@ impl ProgramEnv for Asked:
         .Ok(.None)
 
 impl Asked:
-    # A dispatcher and its arms' types, `NONE` for a number with no code.
-    fn arms(&self, item: u32, arms: &List[u32?]) -> Question:
+    fn of_type(&self, kind: string, item: u32, ty: u32) -> Reader:
         let mut q = self.question()
         q.def(item)
-        for arm in arms:
-            match arm:
-                .Some(t) => q.ty(t)
-                .None => q.word(NONE)
-        q
+        q.ty(ty)
+        q.ask(kind)
+
+    # `b`, which the compiler wrote, after the ownership passes. An `instance`
+    # is written at its exact arguments; else the body serves all of them.
+    # The question is a byte that says so, then the body.
+    fn owned(&self, b: Body, instance: bool) -> Outcome[Held]:
+        let mut told = writer()
+        told.u8(if instance: 1 else: 0)
+        if !tell_body(&b, self.build.pool, self.build.paths, self.build.told, &mut told):
+            return bug("a generated body with no wire form")
+        let mut r = self.build.ask_body("c_owned", &told.bytes)
+        let mut called = Called {}
+        if r.u8() != 1:
+            return .Err(.Driver(r.u32()))
+        let .Some(held) = self.held(&mut r, &mut called) else:
+            return bug("a generated body does not read")
+        self.meet(called)
+        .Ok(held)
+
+# What a body says that the driver knows alone: each question is the
+# function's row, then the type's.
+impl Says for Asked:
+    # Two words.
+    fn number(&self, item: u32, ty: u32) -> u64:
+        let mut r = self.of_type("c_number", item, ty)
+        found := r.u64()
+        if !r.ok():
+            self.failed("a number")
+        found
+
+    # A type, after its tables.
+    fn code(&self, item: u32, ty: u32) -> u32:
+        let mut r = self.of_type("c_code", item, ty)
+        found := self.build.named(&mut r)
+        if !r.ok():
+            self.failed("crossing code")
+        found
+
+    # Tables, a count, and of each the trait's row, its arguments', the
+    # implementation's or `NONE`, and the interface number.
+    fn served(&self, item: u32, ty: u32) -> List[Served]:
+        let mut r = self.of_type("c_served", item, ty)
+        let mut out: List[Served] = []
+        match self.build.read(&mut r):
+            .Some(t) =>
+                for _ in 0..r.count():
+                    out.push(
+                        Served {
+                            trait_: def_at(&mut r, &t),
+                            args: t.list(r.u32()).unwrap_or(EMPTY_LIST),
+                            impl_: def_at(&mut r, &t),
+                            interface: r.u64(),
+                        },
+                    )
+            .None => pass
+        if !r.ok():
+            self.failed("the traits of a root")
+        out

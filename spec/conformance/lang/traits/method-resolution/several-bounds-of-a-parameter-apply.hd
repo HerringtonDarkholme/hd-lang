@@ -1,0 +1,7 @@
+# test: several bounds of a parameter apply
+# Spec 09 Method Resolution: trait.resolve.many-apply.
+trait Conv[A]:
+    fn conv(&self) -> A
+
+fn f[T < Conv[i32] & Conv[bool]](t: T) -> void:
+    _ := t.conv() # diagnostic: ambiguous-method

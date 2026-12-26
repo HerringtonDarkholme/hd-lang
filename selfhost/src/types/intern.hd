@@ -1,5 +1,4 @@
-## Interned strings and stable paths: a port of `hd_intern`
-## (`crates/hd_intern/src/paths.rs`).
+## Interned strings and stable paths.
 ##
 ## Every package, module segment and item segment is one trie node, and a
 ## definition is a path whose node is an item. Equal paths are the same
@@ -15,6 +14,7 @@
 ## Cost: one map probe per intern or find, plus the segment's bytes once
 ## for the hash.
 use pkg.hash.xxh3.{Hash128, xxh3_128}
+use std.simd.Simd
 
 ## The absent id: `PathId::NONE`, `DefId::NONE`, `Symbol::NONE`
 ## (`u32::MAX`).
@@ -39,13 +39,47 @@ pub let KINDS: u8 = 8
 pub struct Symbols:
     text: List[string]
     index: Map[string, u32]
+    # The last string of at most 16 bytes that each slot met: its bytes, as
+    # two words, its length and its symbol. A module names the same few
+    # hundred things over and over, and a slot answers without a hash of the
+    # string or a read of the ones it is compared with.
+    recent: List[Recent]
+
+struct Recent:
+    lo: u64
+    hi: u64
+    len: u32
+    id: u32
+
+# The slots of `Symbols.recent`, a power of two.
+let RECENT: usize = 4096
 
 impl Symbols:
     pub fn new() -> Symbols:
-        Symbols { text: [], index: {} }
+        Symbols {
+            text: [],
+            index: {},
+            recent: List::filled(RECENT, Recent { lo: 0, hi: 0, len: NONE, id: NONE }),
+        }
 
     ## The symbol of `s`, added on first use.
     pub fn intern(&mut self, s: string) -> u32:
+        if s.len() > 16:
+            return self.probe(s)
+        words := Simd::[u8, 16]::load_str_or(s, 0, 0).bitcast::[u64, 2]()
+        let (lo, hi) = (words.lane(0), words.lane(1))
+        len := u32(s.len())
+        # The top bits of a product depend on every bit of both words.
+        mixed := (lo ^ hi.rotate_left(23) ^ u64(len)).wrapping_mul(0x9E3779B97F4A7C15)
+        at := usize(mixed >> 52)
+        known := self.recent[at]
+        if known.lo == lo && known.hi == hi && known.len == len:
+            return known.id
+        id := self.probe(s)
+        self.recent[at] = Recent { lo, hi, len, id }
+        id
+
+    fn probe(&mut self, s: string) -> u32:
         match self.index.get(&s):
             .Some(id) => *id
             .None =>
@@ -170,22 +204,26 @@ impl Paths:
             chain.push(p)
             p = self.parent[usize(p)]
         let mut out: List[string] = []
-        let prev: u8 = KINDS
         let k = chain.len()
         while k > 0:
             k -= 1
-            q := chain[k]
-            kind := self.kind[usize(q)]
-            if prev != KINDS:
-                if prev == PACKAGE:
-                    out.push("/")
-                else if prev == MODULE && (kind == ITEM || kind == IMPL || kind == HIDDEN):
-                    out.push("/")
-                else:
-                    out.push(".")
-            out.push(self.segment(q))
-            prev = kind
+            out.push(self.joint(chain[k]))
+            out.push(self.segment(chain[k]))
         out.join("")
+
+    ## [`Paths.display`] of `id`, where `above` is that of its parent.
+    pub fn display_in(&self, id: u32, above: string) -> string:
+        "$above${self.joint(id)}${self.segment(id)}"
+
+    # What is written between path `id` and its parent.
+    fn joint(&self, id: u32) -> string:
+        above := self.parent[usize(id)]
+        if above == NONE:
+            return ""
+        from := self.kind[usize(above)]
+        kind := self.kind[usize(id)]
+        item := kind == ITEM || kind == IMPL || kind == HIDDEN
+        if from == PACKAGE || (from == MODULE && item): "/" else: "."
 
 ## The stable hash of the path `seg` of kind `kind` under the path whose
 ## hash is `parent` (zero for a root), as `PathTable::child_hash` gives it:

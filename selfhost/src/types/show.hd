@@ -1,7 +1,6 @@
-## Types as a user reads them: a port of `hd_iface`'s `Shower`
-## (`crates/hd_iface/src/iface.rs`). Items print by name and parameters
-## as they are written; a message cuts a long type as rustc's
-## `type_length_limit` printing does, and a document prints it whole.
+## Types as a user reads them. Items print by name and parameters as they are
+## written; a message cuts a long type as rustc's `type_length_limit` printing
+## does, and a document prints it whole.
 ##
 ## Cost: the shown text, plus one step per constructor still open and per
 ## sibling skipped after a cut, whatever the type's expanded size; a full

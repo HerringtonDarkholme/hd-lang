@@ -1,0 +1,29 @@
+# test: a function joins an optional one whose row holds its own
+# Spec 04 Least Common Type: types.lct.optional, types.lct.row-union-every-site.
+# expect-stdout: 1 2
+use std.console.{Console, println}
+
+trait Source:
+    fn next(&self) -> i32
+
+struct Two: pass
+
+impl Source for Two:
+    fn next(&self) -> i32:
+        2
+
+fn read() -> i32 $ Source:
+    $.use(Source).next()
+
+fn one() -> i32:
+    1
+
+fn pick(first: bool, other: (fn() -> i32 $ Source)?) -> i32:
+    chosen := if first: one else: other
+    $.with(Source=Two {}):
+        match chosen:
+            .Some(f) => f()
+            .None => 0
+
+pub fn main() -> void $ Console:
+    println("${pick(true, .None)} ${pick(false, .Some(read))}")

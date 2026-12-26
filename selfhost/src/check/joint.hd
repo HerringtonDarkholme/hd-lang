@@ -46,7 +46,7 @@ impl Joint:
 
 ## The parts of the modules `modules` of the unit `u`, whose functions marked
 ## `@inline(.Always)` are `sites`, each with its decorator, the errors of the marked
-## functions alone, and why the port leaves one.
+## functions alone, and why the checker leaves one.
 pub fn joints_of(
     u: *mut Unit,
     sites: List[(u32, Span)],
