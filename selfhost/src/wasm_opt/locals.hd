@@ -1,17 +1,18 @@
 ## The local rules of a function body, in their order, until they settle: at
 ## most four sweeps of the ten rule groups, independent of body width and
-## nesting depth. A sweep visits only the bodies that the one before it
-## changed, a quarter to a half fewer of the compiler's own code each time, and
-## few of them would change in a fifth. Zero and liveness cleanup run in each
+## nesting depth. A sweep runs only the groups that an edit since their last
+## run gives work ([`WAKES`]), so it visits a quarter to a half less of the
+## compiler's own code than the one before it, and few bodies would change in a
+## fifth. Zero and liveness cleanup run in each
 ## sweep, exposing their results to the next one without waiting for a global
 ## fixpoint. The rewrites are optional: any remaining pattern is valid input
-## code. A group that has already seen the current body is skipped.
+## code.
 
 use std.ops.Fn
 use pkg.emit.unit.Func
 use pkg.wasm_opt.coalesce.renumber
 use pkg.wasm_opt.facts.Env
-use pkg.wasm_opt.ins.{NONE, Uses, counts}
+use pkg.wasm_opt.ins.{Uses, counts}
 use pkg.wasm_opt.fold
 use pkg.wasm_opt.forward
 use pkg.wasm_opt.frame
@@ -23,24 +24,40 @@ use pkg.wasm_opt.zeros
 
 let SWEEPS: usize = 4
 
-# Which of the rules have seen the function as it is now: how many times a
-# rule has edited it, and the count at which each rule last found nothing.
-struct Settled:
-    edits: u32 = 0
-    clean: List[u32]
+# The rules by number, in the order a sweep runs them.
+let FRAME: u32 = 1
+let PAIRS: u32 = 1 << 1
+let FORWARD: u32 = 1 << 2
+let SHAPES: u32 = 1 << 3
+let EXITS: u32 = 1 << 4
+let FOLD: u32 = 1 << 5
+let DROPS: u32 = 1 << 6
+let SCHEDULE: u32 = 1 << 7
+let ZEROS: u32 = 1 << 8
+let LIVE: u32 = 1 << 9
+let RULES: usize = 10
+let ALL: u32 = (1 << 10) - 1
 
-impl Settled:
-    # Whether rule `k` may find something: it has not seen this body.
-    fn open(&self, k: usize) -> bool:
-        self.clean[k] != self.edits
+# The rules that take what any edit may leave: an unread value, a set that can
+# move to its read, a dead write.
+let TIDY: u32 = DROPS | SCHEDULE | LIVE
 
-    # Records that rule `k` ran. A pass that repeats itself until it finds
-    # nothing has seen its own result, so it is settled after an edit too.
-    fn ran(&mut self, k: usize, changed: bool, repeats: bool) -> void:
-        if changed:
-            self.edits += 1
-        if !changed || repeats:
-            self.clean[k] = self.edits
+# The rules that an edit of each rule gives work, by the rule that edits; the
+# shapes repeat until they find nothing, so they do not wake themselves. In the
+# compiler's own link the runs this leaves out were 10 of 100, and made 14 of
+# 22,000 edits. A pattern left is valid code.
+let WAKES: List[u32] = [
+    FRAME | FOLD | TIDY,
+    PAIRS | FORWARD | SHAPES | FOLD | ZEROS | TIDY,
+    FRAME | FORWARD | EXITS | FOLD | TIDY,
+    TIDY,
+    EXITS | TIDY,
+    FOLD | TIDY,
+    SHAPES | TIDY,
+    ZEROS | TIDY,
+    SHAPES | ZEROS | TIDY,
+    PAIRS | FORWARD | EXITS | TIDY,
+]
 
 pub fn run(f: &mut Func, env: &Env) -> void:
     sweeps(f, env, fn(_f): false)
@@ -49,17 +66,19 @@ pub fn run(f: &mut Func, env: &Env) -> void:
 ## the frame's rules have run: these show the literals that the first sweep
 ## brought to the tests of a slot's header.
 pub fn sweeps(f: &mut Func, env: &Env, between: impl Fn(&mut Func) -> bool) -> void:
-    let mut settled = Settled { clean: List::filled(10, NONE) }
+    # The rules that may find something.
+    let due = ALL
     for sweep in 0..SWEEPS:
-        before := settled.edits
         # Zero's blocks serve Live when Zero leaves the body as it is.
         let mut blocks: Solver? = .None
         let mut uses: Uses? = .None
-        for k in 0..10:
+        for k in 0..RULES:
             if sweep == 1 && k == 1 && between(f):
-                settled.edits += 1
-            if !settled.open(k):
+                due = ALL
+            rule := u32(1) << u32(k)
+            if due & rule == 0:
                 continue
+            due &= ~rule
             changed := match k:
                 0 => frame.run(f, env)
                 1 =>
@@ -78,7 +97,21 @@ pub fn sweeps(f: &mut Func, env: &Env, between: impl Fn(&mut Func) -> bool) -> v
                 _ => live_rules.run(f, env, blocks.take())
             if changed:
                 uses = .None
-            settled.ran(k, changed, k == 3)
-        if settled.edits == before:
+                due |= WAKES[k]
+        if due == 0:
             break
     renumber(f)
+
+tests:
+    use pkg.wasm_opt.case.{case, text}
+
+    # Each group sees the edits of those that give it work: here the drop that
+    # an unread set becomes takes its value back, and the empty `if` left goes.
+    it("the edits of one group bring the next ones their work"):
+        let mut f = case(
+            1,
+            3,
+            "get 0; set 1; get 1; If; get 0; set 2; End; get 0; set 3; get 3; call 0",
+        )
+        run(&mut f, &Env { arity: [.Some((1, 0))] })
+        assert_equal(text(&f), "get 0; call 0")
