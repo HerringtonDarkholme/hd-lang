@@ -399,6 +399,16 @@ tests:
         for value in ["cell()", "1"]:
             assert_equal(checked(source.replace("VALUE", value))._0, "taken", reason=value)
 
+    it("chooses among implementations of one key type by the value (expr.index.trait.write-ref)"):
+        let impls = "struct M:\n    n: i32\n\n"
+        for t in ["bool", "i64", "Cell"]:
+            impls = "${impls}impl IndexSet[i32, $t] for M:\n    fn index_set(&mut self, key: i32, value: $t) -> void: pass\n\n"
+        for value in ["true", "cell()", "2", "Cell { n: 1 }"]:
+            for key in ["k", "1", "+1"]:
+                source := "${impls}fn f(m: &mut M, k: i32) -> void:\n    m[$key] = $value\n"
+                assert_equal(checked(source)._0, "taken", reason="$key $value")
+        assert(checked("${impls}fn f(m: &mut M) -> void:\n    m[1] = 1.5\n")._0 != "taken")
+
     it("runs each operand of the place once"):
         # The key, and the call of `IndexMut` or `IndexSet`.
         for (line, calls) in [

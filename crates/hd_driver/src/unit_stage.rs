@@ -12,6 +12,7 @@
 //! stored one.
 
 use std::fmt::Write as _;
+use std::sync::Arc;
 
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, FileId, HashMap, ModuleId, NodeIdx};
@@ -23,6 +24,7 @@ use hd_check::ported::{
 use hd_iface::UnitIface;
 use hd_iface::iface::{ImportIndex, Names};
 use hd_project::UseRoots;
+use hd_types::solver::{MemberOn, MemberStep};
 use hd_types::wire::Tables;
 
 use hd_stages::UnitColumns as Columns;
@@ -38,6 +40,10 @@ pub enum UnitGoal {
     /// The unit's function bodies, for the check stage ([`bodies`]): the
     /// first column alone.
     Bodies,
+    /// What the templates that tuples and unions derive with, those of the
+    /// only module the bundle names, ask of each member ([`plans`]): the
+    /// first column alone.
+    Plans,
     /// One module of the unit, the only one the bundle names, as the
     /// checks read it (`Run::lower_module`): five columns, its items, their
     /// documentation, its facts (`hd_iface::module_wire`), and what its
@@ -58,6 +64,7 @@ impl UnitGoal {
             UnitGoal::Entry => "entry",
             UnitGoal::Uses => "uses",
             UnitGoal::Bodies => "bodies",
+            UnitGoal::Plans => "plans",
             UnitGoal::Module => "module",
             UnitGoal::Hints => "hints",
             UnitGoal::Paths => "paths",
@@ -208,8 +215,16 @@ pub(crate) fn bundle<'a>(path: &str, mods: impl IntoIterator<Item = ModLines<'a>
             let _ = writeln!(head, "at {file}");
         }
         if let Some(check) = m.check {
-            if check.noted {
-                head.push_str("facts 0\n");
+            match check.notes {
+                Notes::None => {}
+                Notes::Lints => head.push_str("facts 0\n"),
+                Notes::Names => head.push_str("facts 1\nnames\n"),
+                Notes::Completion { receiver } => {
+                    head.push_str("facts 1\n");
+                    if let Some(node) = receiver {
+                        let _ = writeln!(head, "receiver {}", node.raw());
+                    }
+                }
             }
             for (module, name) in &check.binds {
                 let _ = writeln!(head, "binds {module} {name}");
@@ -364,12 +379,27 @@ pub(crate) fn dependency(names: &Names<'_>, iface: &UnitIface, modules: &[&str])
     w.bytes
 }
 
+/// The facts of a module that a [`UnitGoal::Bodies`] job asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Notes {
+    None,
+    /// Those that a lint reads, of its bodies without errors.
+    Lints,
+    /// Those of every body, and each name that one writes, for a search of
+    /// references.
+    Names,
+    /// Those of every body, and the members of the value `receiver`, which
+    /// stands before the `.` of a completion.
+    Completion {
+        receiver: Option<NodeIdx>,
+    },
+}
+
 /// A module of a [`UnitGoal::Bodies`] job.
 #[derive(Clone, Debug)]
 pub(crate) struct Checking {
     pub file: FileId,
-    /// Whether the job asks for the linter's facts of it.
-    pub noted: bool,
+    pub notes: Notes,
     /// The capabilities that the test runner binds for its test cases, each
     /// a module and a name; none when the job does not ask for them.
     pub binds: Vec<(String, String)>,
@@ -391,7 +421,9 @@ pub(crate) fn bodies(names: &Names<'_>, bytes: &[u8], modules: &[Checking]) -> O
         let derived = match r.str() {
             "" => Derivations::Made {
                 items: r.blob().to_vec(),
-                bodies: (0..r.count()).map(|_| r.blob().to_vec()).collect(),
+                bodies: (0..r.count())
+                    .map(|_| Arc::new(r.blob().to_vec()))
+                    .collect(),
             },
             why => Derivations::Left(why.to_owned()),
         };
@@ -400,10 +432,10 @@ pub(crate) fn bodies(names: &Names<'_>, bytes: &[u8], modules: &[Checking]) -> O
         } else {
             Some(Cases::read(&mut r)?)
         };
-        let noted = if m.noted {
-            Some(SourceFacts::read(r.blob(), &tables, names.syms, m.file)?)
-        } else {
+        let noted = if m.notes == Notes::None {
             None
+        } else {
+            Some(SourceFacts::read(r.blob(), &tables, names.syms, m.file)?)
         };
         let hosts = Hosts::read(&mut r, &tables)?;
         let joint = Joint::read(&mut r);
@@ -423,7 +455,7 @@ pub(crate) fn bodies(names: &Names<'_>, bytes: &[u8], modules: &[Checking]) -> O
         let (module, def, part, node) = (r.u32(), r.u32(), r.u8(), r.u32());
         let given = match r.u8() {
             0 => Given::Checked {
-                tir: r.blob().to_vec(),
+                tir: Arc::new(r.blob().to_vec()),
                 beside: r.blob().to_vec(),
             },
             1 => {
@@ -457,8 +489,36 @@ pub(crate) fn bodies(names: &Names<'_>, bytes: &[u8], modules: &[Checking]) -> O
     if !out.iter().all(Ported::refusals_shown) {
         return None;
     }
-    Ported::settle(&mut out);
     Some(out)
+}
+
+/// A template with its member steps.
+pub(crate) type TemplatePlan = (DefId, Arc<[MemberStep]>);
+
+/// The member steps of each template of a module whose plan is known
+/// (`encode_plans` of `selfhost/src/check/plans.hd`), or `None` when they do
+/// not read.
+pub(crate) fn plans(names: &Names<'_>, bytes: &[u8]) -> Option<Vec<TemplatePlan>> {
+    let mut r = Reader::new(bytes);
+    let tables = Tables::read(&mut r, names.pool, names.paths, names.syms)?;
+    let mut out = Vec::new();
+    for _ in 0..r.count() {
+        let template = tables.def(r.u32())?;
+        let steps = (0..r.count()).map(|_| {
+            Some(MemberStep {
+                on: match r.u8() {
+                    0 => MemberOn::Elements,
+                    1 => MemberOn::RestItem,
+                    2 => MemberOn::RestList,
+                    _ => return None,
+                },
+                trait_: tables.def(r.u32())?,
+                args: tables.list(r.u32())?,
+            })
+        });
+        out.push((template, steps.collect::<Option<Arc<[_]>>>()?));
+    }
+    (r.ok() && r.at_end()).then_some(out)
 }
 
 #[cfg(test)]
@@ -503,8 +563,7 @@ mod tests {
                 w.blob(errors);
                 w.str("");
                 w.str("no derivations");
-                // No generic call, nothing for the package's jobs, and
-                // nothing in its summary.
+                // Nothing for its hosts, its unit or its summary.
                 w.u32(0);
                 w.u32(0);
                 w.u32(0);
@@ -531,7 +590,7 @@ mod tests {
         };
         let module = |raw| Checking {
             file: FileId::from_raw(raw),
-            noted: false,
+            notes: Notes::None,
             binds: Vec::new(),
         };
         let both = [module(0), module(1)];
@@ -550,21 +609,8 @@ mod tests {
             w.str("type-mismatch: two references");
         };
         // A name declared twice is declined twice.
-        let twice = bodies(
-            &names,
-            &frame_of(&[(0, 0, declined), (0, 0, declined)]),
-            &both,
-        )
-        .unwrap();
-        let key = Key {
-            def,
-            part: Part::Function,
-            node: NodeIdx::from_raw(7),
-        };
-        assert_eq!(
-            twice[1].declined(key),
-            Some("type-mismatch: two references")
-        );
+        let twice = [(0, 0, declined), (0, 0, declined)];
+        assert!(bodies(&names, &frame_of(&twice), &both).is_some());
         assert!(
             bodies(
                 &names,

@@ -175,6 +175,7 @@ std/rt.cycle/due#0
 std/iter/impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_with_capacity#0 [string, List[string]]
 std/rt.bytes/write_unsigned_sized#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded#0 [string, std.collections.deque.Deque[std.net.ScriptedConnection]]
+std/collections.list/impl[T < Clone] List[T] #2.cloned#0 [u8]
 std/rt.memory/impl[T] Buffer[T].grow#0 [string]
 std/rt.alloc/take#0
 std/rt.cycle/color#0
@@ -482,6 +483,7 @@ std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.net.ScriptedConnection?]
 std/iter/impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_with_capacity#0 [string, List[string]]
 std/rt.bytes/write_unsigned_sized#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded#0 [string, std.collections.deque.Deque[std.net.ScriptedConnection]]
+std/collections.list/impl[T < Clone] List[T] #2.cloned#0 [u8]
 std/rt.memory/impl[T] Buffer[T].grow#0 [string]
 std/rt.alloc/take#0
 std/rt.cycle/color#0
@@ -663,6 +665,7 @@ std/collections.map/impl[K < Eq & Hash, V] Drop for Map[K, V].drop#0 [string, st
 std/net/impl Net for ScriptedNet.connect#0
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
+std/collections.list/impl[T < Clone] List[T] #2.cloned#0 [u8]
 std/rt.memory/impl[T] Buffer[T].grow#0 [string]
 std/rt.alloc/take#0
 std/rt.loan/loan_share#0
@@ -852,6 +855,7 @@ std/rt.checked/evict#0
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded#0 [string, std.collections.deque.Deque[std.net.ScriptedConnection]]
+std/collections.list/impl[T < Clone] List[T] #2.cloned#0 [u8]
 std/rt.memory/impl[T] Buffer[T].grow#0 [string]
 std/rt.alloc/take#0
 std/rt.loan/loan_share#0

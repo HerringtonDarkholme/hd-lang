@@ -16,18 +16,18 @@ fn top[F < Fn(i32) -> i32](f: F) -> i32:
 fn run() -> i32:
     fn apply[F < Fn(i32) -> i32](f: F) -> i32:
 > app/main/run
->   local $0 f: F [param read]
+>   local $0 f: run#0 [param read]
 >   local $4 x: i32 [param read]
 >   local $5 x: i32 [param read]
 >   %2 = Block %1 : i32
->   %3 = Closure #1 : fn(F) -> i32
+>   %3 = Closure #1 : fn(run#0) -> i32
 >   %18 = Block %17 : i32
         f(+1)
->   %0 = Read borrow [$0] : F
+>   %0 = Read borrow [$0] : run#0
 >   %1 = CallValue %0 [1:i32] : i32
     fn quiet[F < Fn() -> void $ Console](f: F) -> void:
 >   %4 = Block - : ()
->   %5 = Closure #2 : fn(F) -> ()
+>   %5 = Closure #2 : fn(run#1) -> ()
         pass
     apply(fn(x: i32) -> i32: x + 1) + top(fn(x: i32) -> i32: x + 1)
 >   %6 = Closure #1 : fn(closure fn(i32) -> i32) -> i32

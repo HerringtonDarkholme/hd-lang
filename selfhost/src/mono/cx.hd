@@ -1,5 +1,5 @@
-## Collection's state and the resolution of one call: a port of `Cx` of
-## `hd_mono` (`crates/hd_mono/DESIGN.md` §13). An instance is pushed once
+## Collection's state and the resolution of one call
+## (`crates/hd_mono/DESIGN.md` §13). An instance is pushed once
 ## by its complete normalized key; each question a program repeats, an
 ## applied signature, a resolved method, a type's digest, is answered once
 ## and kept, as rustc's `fn_sig` and `resolve_instance_raw` queries are.
@@ -13,6 +13,7 @@ use pkg.mono.effects.{Scanner, scanner}
 use pkg.mono.env.{
     BodyRef,
     CrossingItems,
+    Held,
     Outcome,
     Picked,
     Planner,
@@ -22,6 +23,7 @@ use pkg.mono.env.{
     Template,
     bug,
 }
+use pkg.mono.exclusive.{Loans, exclusive_call, exclusive_loans}
 use pkg.mono.folds.{constant, specialize}
 use pkg.mono.instances.{MAX_CHAIN, MAX_DEPTH, SourceAt, Step, source_decl}
 use pkg.mono.keys.{Canons, Sub, canons, is_class_ref}
@@ -36,6 +38,7 @@ use pkg.mono.stable.{Stable, ZERO, stable}
 use pkg.mono.subst.{enum_variants, product_fields, strip_newtype, subst}
 use pkg.mono.type_depth.{Depths, depths}
 use pkg.mono.value.{Defaults, Known, Value, exclusive, promoted, specialized_key}
+use pkg.own.promote.{Census, census, held_args}
 use pkg.tir.body.{Body, Callee, S_EXCLUSIVE, is_const}
 use pkg.tir.tag.{
     AWAIT,
@@ -90,6 +93,8 @@ pub struct Cx:
     pub work: List[u32] = []
     ## The next of them to scan.
     pub next: usize = 0
+    ## How many of them the environment was told of.
+    pub prepared: usize = 0
     ## Each instance by its key.
     pub ids: Map[Hash128, u32] = {}
     ## The instruction being scanned, where a request over a limit is
@@ -105,7 +110,12 @@ pub struct Cx:
     bodies: u32 = 0
     generic: Map[u32, BodyRef?] = {}
     item_bodies: Map[Item, BodyRef?] = {}
-    loans: Map[u32, *List[u32]] = {}
+    # The loans and the promotion facts of the body scanned last, by its
+    # number: a scan asks about one body's calls.
+    loans: (u32, *Loans)? = .None
+    census: (u32, *Census)? = .None
+    # How often one was taken.
+    censuses: usize = 0
     scanners: Map[(u32, bool), *Scanner] = {}
     plans: Map[(u32, u32), *BodyPlan?] = {}
     spec: Map[u32, List[bool]?] = {}
@@ -173,6 +183,8 @@ pub struct Cx:
     ## instance's body and of a metadata factory's reads, and the proof of
     ## a build that makes none.
     pub proves_facts: bool
+    ## Whether calls may run exclusive and promoted copies.
+    copies: bool
     pub shape: Shape
     pub factory_shape: Shape
     pub no_facts: *List[Origin]
@@ -216,6 +228,7 @@ pub fn new_cx(
         structure,
         sealed: env.sealed(),
         proves_facts,
+        copies: env.copies(),
         shape,
         factory_shape,
         no_facts: box([]),
@@ -286,9 +299,9 @@ impl Cx:
         self.layouts.of(self.pool, self.paths, self.env, &mut self.canons, t)
 
     ## `body` under a number of its own.
-    pub fn adopt(&mut self, body: *Body) -> BodyRef:
+    pub fn adopt(&mut self, of: Held) -> BodyRef:
         self.bodies += 1
-        BodyRef { id: self.bodies - 1, body }
+        BodyRef { id: self.bodies - 1, body: of.body, held: of.held }
 
     ## `def`'s checked body.
     pub fn checked(&mut self, def: u32) -> BodyRef?:
@@ -296,10 +309,18 @@ impl Cx:
             .Some(hit) => return *hit
             .None => pass
         let found: BodyRef? = match self.env.body(def):
-            .Some(body) => .Some(self.adopt(body))
+            .Some(body) => .Some(self.adopt(Held { body }))
             .None => .None
         self.generic[def] = found
         found
+
+    ## Whether a call of `item` runs no body of it: an intrinsic's source
+    ## body is a placeholder, but a `std.simd` intrinsic's, its reference
+    ## body.
+    pub fn lowered(&self, item: u32) -> bool:
+        match self.env.intrinsic(item):
+            .Some(key) => !is_simd_key(key)
+            .None => false
 
     ## `item`'s instance body at `args`, asked once per build.
     pub fn item_body(&mut self, item: u32, args: u32) -> Outcome[BodyRef?]:
@@ -313,13 +334,28 @@ impl Cx:
         .Ok(found)
 
     ## The values `b` loans exclusively, sorted.
-    pub fn loaned(&mut self, b: BodyRef) -> *List[u32]:
-        match self.loans.get(&b.id):
-            .Some(hit) => return *hit
-            .None => pass
-        found := box(self.env.exclusive_loans(b.body))
-        self.loans[b.id] = found
+    pub fn loaned(&mut self, b: BodyRef) -> *Loans:
+        match self.loans:
+            .Some((id, loans)) if id == b.id => return loans
+            _ => pass
+        found := box(exclusive_loans(b.body))
+        self.loans = .Some((b.id, found))
         found
+
+    # The arguments call `at` of `b` may promote, and those of them lent for
+    # the whole call.
+    fn promotable(&mut self, b: BodyRef, at: usize) -> (u64, u64):
+        let known: *Census? = match self.census:
+            .Some((id, found)) if id == b.id => .Some(found)
+            _ => .None
+        facts := match known:
+            .Some(found) => found
+            .None => box(census(b.body))
+        if known.is_none():
+            self.census = .Some((b.id, facts))
+            self.censuses += 1
+        want := facts.promotable_args(b.body, at)
+        if want == 0: (0, 0) else: (want, want & held_args(b.body, at))
 
     ## `b`'s requests under this program's threads.
     pub fn scanner(&mut self, b: BodyRef) -> *Scanner:
@@ -412,7 +448,7 @@ impl Cx:
         item: u32,
         args: u32,
         defaults: &Defaults,
-        copy: *Body,
+        copy: Held,
         parent: u32,
     ) -> Outcome[Hash128]:
         key := self.push_specialized(item, .Body(0), args, &[], defaults, parent)?
@@ -479,15 +515,13 @@ impl Cx:
             return 0
         item := self.out.table.item[usize(caller)]
         args := self.out.table.args[usize(caller)]
-        match self.env.exclusive_body(self.pool, item, args):
-            .Some((relies, _)) => relies
-            .None => 0
+        self.env.exclusive_relies(self.pool, item, args).unwrap_or(0)
 
     # Whether call `at` of `b` may run a copy that relies on `relies`.
     fn exclusive_call(&mut self, b: BodyRef, at: u32, relies: u64, caller: u32) -> bool:
         own := self.own_exclusive(b, caller)
         loaned := self.loaned(b)
-        self.env.exclusive_call(b.body, at, relies, own, loaned)
+        exclusive_call(b.body, usize(at), relies, own, loaned)
 
     ## Call `at` of `b`, instance `caller`'s, as a call of its callee's
     ## exclusive copy (#1118), where the callee has one, the target is its
@@ -499,11 +533,13 @@ impl Cx:
         t: CallTarget,
         caller: u32,
     ) -> Outcome[CallTarget]:
-        if !self.plain_instance(&t):
+        if !self.copies || !self.plain_instance(&t):
             return .Ok(t)
-        let .Some((relies, copy)) = self.env.exclusive_body(self.pool, t.item, t.args) else:
+        let .Some(relies) = self.env.exclusive_relies(self.pool, t.item, t.args) else:
             return .Ok(t)
         if !self.exclusive_call(b, at, relies, caller):
+            return .Ok(t)
+        let .Some(copy) = self.env.exclusive_body(self.pool, t.item, t.args) else:
             return .Ok(t)
         let mut out = t
         out.key = self.push_copy(t.item, t.args, &[exclusive()], copy, caller)?
@@ -520,15 +556,15 @@ impl Cx:
         t: &CallTarget,
         caller: u32,
     ) -> Outcome[CallTarget?]:
-        if !self.plain_instance(t):
+        if !self.copies || !self.plain_instance(t):
             return .Ok(.None)
-        let (want, held) = self.env.promotable(b.body, at)
+        let (want, held) = self.promotable(b, usize(at))
         if want == 0:
             return .Ok(.None)
         # A call that may also run the exclusive copy runs the promoted
         # copy of that one, which borrows what it reads across calls.
-        exclusively := match self.env.exclusive_body(self.pool, t.item, t.args):
-            .Some((relies, _)) => self.exclusive_call(b, at, relies, caller)
+        exclusively := match self.env.exclusive_relies(self.pool, t.item, t.args):
+            .Some(relies) => self.exclusive_call(b, at, relies, caller)
             .None => false
         let .Some((by_value, copy)) = self.env.promoted_body(
             self.pool,
@@ -586,7 +622,7 @@ impl Cx:
             return .Ok(.None)
         let .Some(folded) = specialize(own.body, &values, wasm64) else:
             return .Ok(.None)
-        key := self.push_copy(def, inst, &values, box(folded), parent)?
+        key := self.push_copy(def, inst, &values, Held { body: box(folded) }, parent)?
         .Ok(.Some(self.instance_target(key, def, args)))
 
     ## Whether a reference's permission matters to `def`'s body: whether it
@@ -761,7 +797,7 @@ impl Cx:
                         self.out.threads = true
                         self.work.extend(self.unthreaded.clone())
                         self.unthreaded.clear()
-                    if self.env.host_intrinsic(key) && self.host_intrinsics.insert((def, args)):
+                    if self.env.host_intrinsic(def) && self.host_intrinsics.insert((def, args)):
                         note_host_intrinsic(self, def, args)?
                     at := self.subst(def, args, ret)
                     return .Ok(
@@ -871,9 +907,9 @@ impl Cx:
             # directories call field and variant factories, which also have
             # no source body.
             for body in bodies:
-                own := (body.item, self_ty)
+                own := (body.body.item, self_ty)
                 if !self.out.supplied.contains_key(&own):
-                    self.out.supplied[own] = self.adopt(box(body))
+                    self.out.supplied[own] = self.adopt(body)
         args := self.with_self(self_ty, targs)
         key := self.push(method, .Body(0), args, parent)?
         .Ok(.Some(self.instance_target(key, method, args)))
@@ -917,7 +953,7 @@ impl Cx:
                 copy := self.sealed.copy
                 holds = !is_class_ref(self.pool, ty) && self.implements(copy, ty, EMPTY_LIST)
             body := self.env.dbg_body(self.pool, def, key, ty, holds)?
-            self.out.supplied[(def, ty)] = self.adopt(box(body))
+            self.out.supplied[(def, ty)] = self.adopt(body)
         # `step_sent`'s one body serves every row of its code.
         inst := rowless(self.pool, self.env, def, args)
         made := self.push(def, .Body(0), inst, parent)?
@@ -952,8 +988,16 @@ impl Cx:
                 break
             if !self.drop_checked.insert(t):
                 continue
-            match (self.pool.adt(t), self.env.drop_items()):
-                (.Some(_), .Some((trait_, method))) if self.implements(trait_, t, EMPTY_LIST) =>
+            # Most types have no implementation to select.
+            let def = NONE
+            match self.pool.get(t):
+                .Adt(.Declared(d), _) if self.env.has_drop(d) => def = d
+                _ => pass
+            match self.env.drop_items():
+                .Some((trait_, method)) if (
+                    def != NONE
+                    && self.implements(trait_, t, EMPTY_LIST)
+                ) =>
                     # Drop glue reaches the parts of a type the parent
                     # holds: a step that grows only when a part nests
                     # deeper.
@@ -1258,3 +1302,30 @@ fn lane_bytes(pool: &Pool, lane: u32, count: u32) -> u64?:
             width := if whole != 0: u64(whole) else if p == F64: 64 else: 32
             .Some(width / 8 * bits)
         _ => .None
+
+tests:
+    use std.testing.assert_equal
+    use pkg.mono.collect_cases.{calls_of, program}
+    use pkg.mono.table_env.table_env
+    use pkg.tir.tag.CALL
+    use pkg.types.pool.I32
+
+    # Scanning the body again for each of its calls cost their square (#1914).
+    it("one census of a body answers for all its calls"):
+        for n in [50usize, 200]:
+            let mut p = program()
+            main := p.def("main")
+            id := p.generic("id")
+            i := u32(I32)
+            row := p.pool.list(&[i])
+            body := calls_of(main, id, &[for _ in 0..n => (i, row)])
+            paths := box(p.paths)
+            env := table_env(paths, &p.defs, p.tables)
+            let mut cx = new_cx(box(p.pool), paths, env, env, false)
+            b := cx.adopt(Held { body: box(body) })
+            let calls: usize = 0
+            for at in 0..b.body.len():
+                if b.body.tags[at] == CALL:
+                    _ := cx.promotable(b, at)
+                    calls += 1
+            assert_equal((calls, cx.censuses), (n, 1))

@@ -13,13 +13,9 @@ use crate::known::KnownItems;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{AppendVec, DefId, Hash128, PathId, StableHasher, StageResult, Symbol, UnitId};
 use hd_intern::{PathKind, PathTable, ShardedInterner};
-use hd_types::solver::{
-    Declarations, HeadKey, ImplOrigin, ImplTable, PlanStep, SealedTraits, TypeDecl,
-};
+use hd_types::solver::{HeadKey, ImplOrigin, ImplTable, PlanStep, TypeDecl};
 use hd_types::wire::{TableWriter, Tables};
-use hd_types::{
-    ConstValue, CopyDecl, FnDeps, InternPool, ParamRef, Prim, RowId, Ty, TyData, TyList, Types,
-};
+use hd_types::{ConstValue, CopyDecl, FnDeps, InternPool, Prim, RowId, Ty, TyData, TyList};
 
 /// The segment prefix of a local declaration's hidden scope; `#` is in no
 /// identifier, so no field or parameter default (also `Hidden`) has it.
@@ -87,15 +83,6 @@ impl Names<'_> {
                 .raw(),
         )
     }
-    /// The hidden scope of a block-local declaration: a child of the item
-    /// whose body declares it, numbered by the declaration's place among
-    /// that body's local declarations (`crates/hd_tir/DESIGN.md` "Local items
-    /// lift to hidden module items"). The declaration's own path is a child
-    /// of this scope, so its last segment is the name a user writes.
-    #[must_use]
-    pub fn local_scope(&self, owner: DefId, index: usize) -> DefId {
-        self.member(owner, PathKind::Hidden, &format!("{LOCAL_SCOPE}{index}"))
-    }
     /// Whether `d` is a block-local declaration or one of its members
     /// (`names.local-type.static`): some ancestor is a [`Self::local_scope`].
     #[must_use]
@@ -117,12 +104,6 @@ impl Names<'_> {
         }
         segs.reverse();
         segs.join(".")
-    }
-    /// Whether `d` is declared directly in `module` (its nearest module or
-    /// package ancestor is `module`), without rendering any path.
-    #[must_use]
-    pub fn declared_in(&self, d: DefId, module: PathId) -> bool {
-        self.module_node(d) == module
     }
     /// The trie node of the module that declares `d`: its nearest module
     /// or package ancestor.
@@ -150,29 +131,10 @@ impl Names<'_> {
     pub fn display_name(&self, d: DefId) -> &str {
         self.paths.segment(PathId::from_raw(d.raw()))
     }
-    /// Records the names an item's own type and row parameters are
-    /// written with, for [`show_ty`]: a trait's `Self` is parameter 0 and
-    /// its declared parameters follow.
-    pub fn record_params(&self, item: &Item) {
-        let owner = PathId::from_raw(item.def.raw());
-        let (generics, offset) = match &item.data {
-            ItemData::Fn(sig, _) | ItemData::Method { sig, .. } => (sig.generics.as_slice(), 0),
-            ItemData::Trait(_) => {
-                self.paths.set_param_name(owner, 0, "Self");
-                (item.generics.as_slice(), 1)
-            }
-            _ => (item.generics.as_slice(), 0),
-        };
-        for (i, g) in generics.iter().enumerate() {
-            let index = offset + u16::try_from(i).unwrap_or(u16::MAX);
-            self.paths
-                .set_param_name(owner, index, shown_param(self.text(g.name)));
-        }
-    }
     /// A declared parameter as its user writes it (`T`), or by position
     /// where no declaration was recorded.
     #[must_use]
-    pub fn param_name(&self, owner: DefId, index: u16) -> String {
+    pub(crate) fn param_name(&self, owner: DefId, index: u16) -> String {
         let shown = SHOWN_ALIAS.with(std::cell::Cell::get);
         let owner = if owner == self.known.alias_params && shown != DefId::NONE {
             shown
@@ -187,22 +149,6 @@ impl Names<'_> {
         format!("{}.{}", self.module_of(d), self.display_name(d))
     }
 
-    /// [`Self::display_name`] of each item of one message; items that would
-    /// print the same name are qualified by their module (`std.cmp.Eq`).
-    #[must_use]
-    pub fn display_names(&self, ds: &[DefId]) -> Vec<String> {
-        ds.iter()
-            .map(|&d| {
-                let name = self.display_name(d);
-                let clash = ds.iter().any(|&o| o != d && self.display_name(o) == name);
-                if clash {
-                    self.qualified_name(d)
-                } else {
-                    name.to_owned()
-                }
-            })
-            .collect()
-    }
     #[must_use]
     pub fn path_hash(&self, d: DefId) -> Hash128 {
         self.paths.hash(PathId::from_raw(d.raw()))
@@ -261,34 +207,6 @@ pub struct Generic {
 }
 
 impl Generic {
-    /// A std numeric family has exactly one numeric bound. Other bounds
-    /// such as Copy do not change the primitive set.
-    #[must_use]
-    pub fn numeric_family(&self, names: &Names<'_>) -> Option<crate::known::NumericFamily> {
-        // cost: one scan of the parameter bounds against a fixed set.
-        let mut families = self
-            .bounds
-            .iter()
-            .filter_map(|&b| names.known.numeric_family(names.pool.trait_value(b)?.0));
-        let family = families.next()?;
-        families.next().is_none().then_some(family)
-    }
-
-    /// The sealed bound a blanket implementation's parameter ranges over
-    /// (`trait.target.sealed-blanket`): its first bound whose trait is a
-    /// [`crate::known::BlanketSet`], with that bound's trait arguments.
-    /// Its other bounds narrow nothing the overlap check reads.
-    #[must_use]
-    pub fn sealed_bound(
-        &self,
-        names: &Names<'_>,
-    ) -> Option<(DefId, TyList, crate::known::BlanketSet)> {
-        self.bounds.iter().find_map(|&b| {
-            let (d, args) = names.pool.trait_value(b)?;
-            Some((d, args, names.known.blanket_set(names.paths, d)?))
-        })
-    }
-
     #[must_use]
     pub fn plain(name: Symbol) -> Self {
         Self {
@@ -307,38 +225,12 @@ impl Generic {
             outer: false,
         }
     }
-
-    /// The slot's kind as `generic-kind-mismatch` names it: `const`,
-    /// `row` or `type`.
-    #[must_use]
-    pub fn kind_name(&self) -> &'static str {
-        if self.const_type.is_some() {
-            "const"
-        } else if self.row {
-            "row"
-        } else {
-            "type"
-        }
-    }
-}
-
-/// The `generic-kind-mismatch` message for written argument `position`
-/// (0-based) of `owner`, whose slot is of kind `slot` (see
-/// [`Generic::kind_name`]) and whose argument is `found`
-/// (`types.generic.const.argument.kind`). Resolve and check both report
-/// with it, so one error reads the same from either stage.
-#[must_use]
-pub fn generic_kind_mismatch(position: usize, owner: &str, slot: &str, found: &str) -> String {
-    format!(
-        "argument {} of `{owner}` fills a {slot} parameter, not {found}",
-        position + 1
-    )
 }
 
 /// A const argument's canonical literal spelling
 /// (`types.generic.const.display`).
 #[must_use]
-pub fn const_literal(names: &Names<'_>, v: ConstValue) -> String {
+pub(crate) fn const_literal(names: &Names<'_>, v: ConstValue) -> String {
     v.literal(|p| names.paths.segment(p).to_owned())
 }
 
@@ -354,7 +246,7 @@ pub fn lifetime_arg(pool: hd_types::Types<'_>) -> Ty {
 
 /// Whether `t` is [`lifetime_arg`].
 #[must_use]
-pub fn is_lifetime_arg(pool: hd_types::Types<'_>, t: Ty) -> bool {
+pub(crate) fn is_lifetime_arg(pool: hd_types::Types<'_>, t: Ty) -> bool {
     matches!(
         pool.get(t),
         TyData::Ref {
@@ -365,144 +257,10 @@ pub fn is_lifetime_arg(pool: hd_types::Types<'_>, t: Ty) -> bool {
     )
 }
 
-/// A trait reference's arguments with the trait's omitted trailing
-/// parameters filled from their defaults, in declaration order, each with
-/// the earlier arguments and `Self` substituted (`types.generic.default.fill`,
-/// `types.generic.default.written`; `crates/hd_check/DESIGN.md` (trait solver) §2.1). `generics` are
-/// the trait's declared parameters (parameter 0 is `Self`). `self_ty` is
-/// `None` where no `Self` is known (a `dyn` type or a row key).
-///
-/// The arguments stay as written when a missing slot has no default, when
-/// its default names `Self` and `self_ty` is `None`, or when its default
-/// is poisoned: those are errors reported elsewhere. `pool` may hold a
-/// body's local types, as a checked bound's arguments do.
-#[must_use]
-pub fn fill_trait_args(
-    pool: hd_types::Types<'_>,
-    tr: DefId,
-    generics: &[Generic],
-    args: TyList,
-    self_ty: Option<Ty>,
-) -> TyList {
-    let n = pool.list_items(args).len();
-    if n >= generics.len() {
-        return args;
-    }
-    let mut v = pool.list_items(args).to_vec();
-    for g in &generics[n..] {
-        let Some(d) = g.default else {
-            return args;
-        };
-        if pool.has_poison(d) {
-            return args;
-        }
-        let needs_self = std::cell::Cell::new(false);
-        let known = &v;
-        let t = pool.subst(d, &|p: ParamRef| {
-            if p.owner != tr {
-                return None;
-            }
-            if p.index == 0 {
-                needs_self.set(self_ty.is_none());
-                self_ty
-            } else {
-                known.get(usize::from(p.index) - 1).copied()
-            }
-        });
-        if needs_self.get() {
-            return args;
-        }
-        v.push(t);
-    }
-    pool.list(&v)
-}
-
-/// The owner of `item`'s parameters in its types: the item itself, or,
-/// for an alias, [`KnownItems::alias_params`], by which every alias names
-/// its parameters by position.
-#[must_use]
-pub fn params_owner(known: &KnownItems, item: &Item) -> DefId {
-    match item.data {
-        ItemData::Alias { .. } => known.alias_params,
-        _ => item.def,
-    }
-}
-
-/// An alias body, whose parameters are `alias_params` by position,
-/// applied to `args` (`types.alias.same`). Arguments that are the
-/// parameters themselves, in order, as `A[S]` inside `type B[S] = ...`,
-/// give the body itself in O(arguments), with no walk: rustc's
-/// `EarlyBinder::instantiate_identity`. Otherwise [`hd_types::Types::subst`],
-/// which walks each distinct node of the body once. The caller's view keeps
-/// inference arguments and substituted composite types in their body-local pool.
-#[must_use]
-pub fn instantiate_alias(pool: Types<'_>, alias_params: DefId, body: Ty, args: &[Ty]) -> Ty {
-    let identity = args.iter().enumerate().all(|(i, &a)| {
-        let own = |owner: DefId, index: u16| owner == alias_params && usize::from(index) == i;
-        match pool.get(a) {
-            TyData::Param(p) => own(p.owner, p.index),
-            // A row parameter's argument is the row of it alone.
-            TyData::Row(r) => {
-                let r = pool.row_data(r);
-                r.keys.is_empty() && matches!(r.params[..], [p] if own(p.owner, p.index))
-            }
-            _ => false,
-        }
-    });
-    if identity {
-        return body;
-    }
-    pool.subst_owner(body, alias_params, args)
-}
-
 thread_local! {
     /// The alias whose declaration is being lowered or checked on this
     /// thread, whose positional parameters messages name ([`ShowAlias`]).
     static SHOWN_ALIAS: std::cell::Cell<DefId> = const { std::cell::Cell::new(DefId::NONE) };
-}
-
-/// While held, messages on this thread show the positional alias
-/// parameters ([`KnownItems::alias_params`]) by the names alias `def`
-/// writes them with, as `T` in `type G[T, N < const T]`. An alias body
-/// keeps no owner of its own, so its declaration's lowering and header
-/// check, which report on it, hold one; anywhere else such a parameter
-/// is shown by position. O(1) to enter and to read.
-pub struct ShowAlias(DefId);
-
-impl ShowAlias {
-    #[must_use]
-    pub fn enter(def: DefId) -> Self {
-        ShowAlias(SHOWN_ALIAS.with(|c| c.replace(def)))
-    }
-}
-
-impl Drop for ShowAlias {
-    fn drop(&mut self) {
-        SHOWN_ALIAS.with(|c| c.set(self.0));
-    }
-}
-
-/// A written type constructor's arguments with the omitted trailing
-/// parameters filled from their defaults, in declaration order, each with
-/// the earlier arguments substituted (`types.generic.default.written`,
-/// `types.generic.default.bare`). `generics` are the declaration's
-/// parameters, position for position with its arguments.
-///
-/// The result is shorter than `generics` where a slot has no default, or a
-/// poisoned one (an error reported elsewhere): the caller keeps its own
-/// handling of a missing argument.
-#[must_use]
-pub fn fill_type_args(pool: Types<'_>, owner: DefId, generics: &[Generic], args: &[Ty]) -> Vec<Ty> {
-    let mut v = args.to_vec();
-    for g in generics.iter().skip(args.len()) {
-        let Some(d) = g.default else { break };
-        if pool.has_poison(d) {
-            break;
-        }
-        let t = pool.subst_owner(d, owner, &v);
-        v.push(t);
-    }
-    v
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -575,7 +333,7 @@ pub struct Crossing {
 /// in [`FnSig::lifetimes`], [`Field::lifetimes`] and the written slots of
 /// a binding: a reserved number past every lifetime in scope, which the
 /// limit on generic parameters keeps far below.
-pub const STATIC_LIFETIME: u16 = u16::MAX;
+pub(crate) const STATIC_LIFETIME: u16 = u16::MAX;
 
 /// A result reference slot written `&'param.field T` (`ref.result.path.form`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -589,31 +347,6 @@ pub struct ResultPath {
 }
 
 impl FnSig {
-    /// Whether the function has a type or row parameter of its own. A
-    /// method with one is unavailable on a `dyn` value
-    /// (`trait.dyn.member.type-param`, `trait.dyn.member.row-parameter`).
-    #[must_use]
-    pub fn has_own_params(&self) -> bool {
-        self.generics.iter().any(|g| !g.lifetime)
-    }
-
-    /// Whether the method is unavailable on a `dyn` value for what its
-    /// signature declares: a type or row parameter of its own, or a
-    /// `where` bound (`trait.dyn.member.where`).
-    #[must_use]
-    pub fn needs_static_call(&self) -> bool {
-        self.has_own_params() || !self.wheres.is_empty()
-    }
-
-    /// This signature with its first parameter the receiver.
-    #[must_use]
-    pub fn with_receiver(self) -> Self {
-        Self {
-            receiver: true,
-            ..self
-        }
-    }
-
     #[must_use]
     pub fn simple(generics: Vec<Generic>, params: Vec<(Symbol, Ty)>, ret: Ty) -> Self {
         let n = params.len();
@@ -677,7 +410,7 @@ pub struct TraitData {
     pub super_lifetimes: Vec<Vec<u16>>,
 }
 
-pub use hd_base::BuiltinOp;
+pub(crate) use hd_base::BuiltinOp;
 
 /// What a callable's own decorators say: a module-level function's or a
 /// method's.
@@ -914,7 +647,7 @@ pub enum ItemData {
 impl ItemData {}
 
 /// Attached documentation, keyed by the relative declaration path.
-pub type ItemDocs = Vec<(Vec<String>, String)>;
+pub(crate) type ItemDocs = Vec<(Vec<String>, String)>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Item {
@@ -964,11 +697,6 @@ pub struct AliasUse {
     pub goals: Vec<(u16, Ty, Ty)>,
 }
 
-/// `FnAttrs::literal_fn` of a suffix function.
-pub const LITERAL_SUFFIX: u8 = 1;
-/// `FnAttrs::literal_fn` of a prefix function.
-pub const LITERAL_PREFIX: u8 = 2;
-
 /// `CallAttrs::inline` of `@inline` and `@inline(.Auto)`.
 pub const INLINE_AUTO: u8 = 1;
 /// `CallAttrs::inline` of `@inline(.Always)`.
@@ -995,7 +723,7 @@ pub enum AllocKind {
 impl AllocKind {
     /// The byte an interface record stores.
     #[must_use]
-    pub fn byte(self) -> u8 {
+    pub(crate) fn byte(self) -> u8 {
         match self {
             AllocKind::None => 0,
             AllocKind::Fresh => 1,
@@ -1005,7 +733,7 @@ impl AllocKind {
 
     /// The kind `byte` stores; `None` for a byte no kind writes.
     #[must_use]
-    pub fn from_byte(b: u8) -> Option<Self> {
+    pub(crate) fn from_byte(b: u8) -> Option<Self> {
         match b {
             0 => Some(AllocKind::None),
             1 => Some(AllocKind::Fresh),
@@ -1044,14 +772,6 @@ impl Item {
     pub fn call(&self) -> Option<&CallAttrs> {
         match &self.data {
             ItemData::Fn(_, a) => Some(&a.call),
-            ItemData::Method { call, .. } => Some(call),
-            _ => None,
-        }
-    }
-    #[must_use]
-    pub fn call_mut(&mut self) -> Option<&mut CallAttrs> {
-        match &mut self.data {
-            ItemData::Fn(_, a) => Some(&mut a.call),
             ItemData::Method { call, .. } => Some(call),
             _ => None,
         }
@@ -1103,7 +823,7 @@ impl Item {
     /// Whether this is a `@literal_default` implementation
     /// (`annot.literal-default`).
     #[must_use]
-    pub fn literal_default(&self) -> bool {
+    pub(crate) fn literal_default(&self) -> bool {
         matches!(
             self.data,
             ItemData::Impl {
@@ -1133,22 +853,9 @@ impl Item {
     }
     /// A struct's or enum's attributes.
     #[must_use]
-    pub fn type_attrs(&self) -> Option<&TypeAttrs> {
+    pub(crate) fn type_attrs(&self) -> Option<&TypeAttrs> {
         match &self.data {
             ItemData::Struct(_, a) | ItemData::Enum { attrs: a, .. } => Some(a),
-            _ => None,
-        }
-    }
-    /// The `@must_use` line of a module-level function, a struct, an enum
-    /// or a compiler-declared std type (`flow.must-use.discard`,
-    /// `flow.must-use.call`); `None` for any other item.
-    #[must_use]
-    pub fn must_use(&self) -> Option<MustUse> {
-        match &self.data {
-            ItemData::Fn(_, a) => a.must_use,
-            ItemData::Struct(_, a) | ItemData::Enum { attrs: a, .. } | ItemData::Builtin(a) => {
-                a.must_use
-            }
             _ => None,
         }
     }
@@ -1217,21 +924,6 @@ impl Item {
             _ => None,
         }
     }
-    #[must_use]
-    pub fn kind(&self) -> Option<HeadKind> {
-        Some(match self.data {
-            ItemData::Fn(_, _) => HeadKind::Fn,
-            // A builtin type names a type constructor as a struct does.
-            ItemData::Struct(_, _) | ItemData::Builtin(_) => HeadKind::Struct,
-            ItemData::Enum { .. } => HeadKind::Enum,
-            ItemData::Trait(_) => HeadKind::Trait,
-            ItemData::Impl { .. } => HeadKind::Impl,
-            ItemData::Alias { .. } => HeadKind::Alias,
-            ItemData::Newtype(..) => HeadKind::Newtype,
-            ItemData::Binding(_) => HeadKind::Binding,
-            ItemData::Method { .. } | ItemData::AssocType { .. } => return None,
-        })
-    }
 }
 
 /// An item's head: what scopes need before any type is lowered.
@@ -1260,14 +952,6 @@ impl HeadKind {
         HeadKind::Newtype,
         HeadKind::Binding,
     ];
-    /// Names a type constructor.
-    #[must_use]
-    pub fn is_type(self) -> bool {
-        matches!(
-            self,
-            HeadKind::Struct | HeadKind::Enum | HeadKind::Alias | HeadKind::Newtype
-        )
-    }
 }
 
 /// One exported name of a module, `pub use` chains followed to the real
@@ -1278,57 +962,6 @@ pub struct Export {
     pub name: Symbol,
     pub def: DefId,
     pub kind: HeadKind,
-}
-
-/// A foreign primitive spelling that failed ordinary name resolution.
-/// User declarations with these names still resolve normally.
-#[must_use]
-pub fn numeric_type_hint(name: &str) -> &'static str {
-    if matches!(name, "isize" | "int" | "uint" | "float" | "double") {
-        "; use a fixed-width numeric type such as i32, i64 or f64; indices use usize"
-    } else {
-        ""
-    }
-}
-
-/// Where std offers a name a module did not import: the message's hint,
-/// and the one path to import when there is exactly one.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ImportHint {
-    /// The text the message ends with: an `add use` naming the one path,
-    /// a list of the several homes, or empty when std has none.
-    pub text: String,
-    /// The path a `use` imports, when std has one home for the name.
-    pub path: Option<String>,
-}
-
-impl ImportHint {
-    /// Attaches to the diagnostic pushed last the fix-it that adds
-    /// `use <path>` to the file of `src` ([`hd_syntax::Parse::use_insertion`]),
-    /// when std has one home for the name. It is exact: the name is free,
-    /// or the hint would not be asked for, and the `use` binds it.
-    pub fn add_fix(&self, src: &crate::Src<'_>, diags: &mut hd_diag::DiagBuf) {
-        let Some(path) = &self.path else {
-            return;
-        };
-        let place = src.parse.use_insertion(src.text);
-        let nl = place.newline;
-        let text = if place.after_use {
-            format!("{nl}use {path}")
-        } else {
-            format!("use {path}{nl}{nl}")
-        };
-        let span = hd_base::Span {
-            file: src.file,
-            lo: place.at,
-            hi: place.at,
-        };
-        diags.add_fix(
-            &format!("add `use {path}`"),
-            hd_diag::FixSafety::Exact,
-            &[(span, &text)],
-        );
-    }
 }
 
 /// Public std exports by the name an import hint asks for (#1876).
@@ -1346,30 +979,6 @@ pub struct ImportIndex {
     /// By last segment, the std modules that export something.
     by_leaf: HashMap<String, Vec<String>>,
 }
-
-/// Explicit advice for a compiler world: an existing index, or its lazy factory.
-#[derive(Clone, Copy)]
-pub enum ImportHints<'a> {
-    Index(&'a ImportIndex),
-    Lazy(&'a dyn ImportIndexSource),
-}
-
-pub trait ImportIndexSource: Sync {
-    fn import_index(&self) -> &ImportIndex;
-}
-
-impl ImportHints<'_> {
-    pub(crate) fn hint(self, name: &str, declared: Option<&str>) -> ImportHint {
-        match self {
-            Self::Index(index) => index.hint_of(name, declared),
-            Self::Lazy(index) => index.import_index().hint_of(name, declared),
-        }
-    }
-}
-
-/// An explicit empty advice index for worlds with no std export source.
-pub static EMPTY_IMPORT_INDEX: std::sync::LazyLock<ImportIndex> =
-    std::sync::LazyLock::new(ImportIndex::default);
 
 impl ImportIndex {
     /// The index of `rows`, as the front stage writes it
@@ -1408,110 +1017,6 @@ impl ImportIndex {
             self.by_leaf.get(name).map_or(&[], Vec::as_slice),
         )
     }
-
-    /// [`Self::hint`] for the item `name` that `declared` declares, when
-    /// given: a std item a world has as a `DefId` of its own (a trait
-    /// that supplies a method), which no module leaf stands for.
-    #[must_use]
-    pub fn hint_of(&self, name: &str, declared: Option<&str>) -> ImportHint {
-        let mut items = HashMap::<&str, (bool, String)>::default();
-        let mut modules = std::collections::BTreeSet::new();
-        crate::work::hint_work(1);
-        if let (Some(found), None) = (self.by_leaf.get(name), declared) {
-            modules.extend(found.iter().cloned());
-        }
-        for (module, home, reexport) in self.by_name.get(name).into_iter().flatten() {
-            crate::work::hint_work(1);
-            if declared.is_some_and(|d| d != home) {
-                continue;
-            }
-            let path = format!("{module}.{name}");
-            let found = items.entry(home).or_insert((*reexport, path.clone()));
-            if (*reexport, &path) < (found.0, &found.1) {
-                *found = (*reexport, path);
-            }
-        }
-        let mut paths: Vec<String> = items.into_values().map(|(_, path)| path).collect();
-        paths.extend(modules);
-        paths.sort_stable();
-        paths.dedup();
-        match paths.as_slice() {
-            [] => ImportHint::default(),
-            [path] => ImportHint {
-                text: format!("; add `use {path}`"),
-                path: Some(path.clone()),
-            },
-            _ => {
-                let modules: Vec<_> = paths
-                    .iter()
-                    .map(|p| {
-                        format!(
-                            "`{}`",
-                            p.rsplit_once('.').map_or(p.as_str(), |(module, _)| module)
-                        )
-                    })
-                    .collect();
-                ImportHint {
-                    text: format!(
-                        "; `{name}` has several public std homes: {}; add a `use` from the intended module",
-                        modules.join(", ")
-                    ),
-                    path: None,
-                }
-            }
-        }
-    }
-}
-
-/// The type a misspelt `name` most likely meant (#2332,
-/// [`hd_diag::suggest::best_match`]): a struct, enum, alias or newtype
-/// that `locals` binds at byte `at` or `scope` binds, `kind` telling an
-/// item's kind, or, given `params`, one of those type parameters or a
-/// builtin type; without them, a struct only, as a literal names. A near candidate is looked up in `scope`, so a scope that
-/// notes its lookups (#248) keys on it. Cost: one pass over the names in
-/// scope, on an error only.
-pub fn type_typo<'n>(
-    names: &'n Names<'_>,
-    (scope, locals, at): (&crate::ModuleScope, &crate::Locals, u32),
-    params: Option<&[Symbol]>,
-    name: &str,
-    kind: impl Fn(DefId) -> Option<HeadKind>,
-) -> Option<&'n str> {
-    let typed = params.is_some();
-    let builtins = ["never", "void"]
-        .into_iter()
-        .chain(Prim::ALL.iter().map(|p| p.name()))
-        .filter(|_| typed);
-    let params = params.unwrap_or_default();
-    let visible = locals
-        .items()
-        .iter()
-        .filter(|l| l.covers(at))
-        .map(|l| l.name);
-    let syms = params.iter().chain(&scope.name).copied().chain(visible);
-    let candidates: Vec<&str> = syms.map(|s| names.text(s)).chain(builtins).collect();
-    let builtin =
-        |c: &str| typed && (c == "never" || c == "void" || Prim::ALL.iter().any(|p| p.name() == c));
-    let fits = |k: HeadKind| {
-        if typed {
-            k.is_type()
-        } else {
-            k == HeadKind::Struct
-        }
-    };
-    hd_diag::suggest::best_match(name, candidates.iter().copied(), |c| {
-        let Some(s) = names.syms.find(c) else {
-            return builtin(c);
-        };
-        let item = match locals.at(s, at) {
-            Some(l) => Some(l.kind),
-            None => scope
-                .lookup(s)
-                .filter(|b| b.kind == crate::BindingKind::Item)
-                .and_then(|b| kind(DefId::from_raw(b.value))),
-        };
-        params.contains(&s) || builtin(c) || item.is_some_and(fits)
-    })
 }
 
 /// A run's dense interface-item directory. Each unit registers its index
@@ -1574,20 +1079,6 @@ impl IfaceIndex {
         }
     }
 
-    /// The sole registered location, without granting visibility to it.
-    /// Missing and recovery-duplicate IDs have no unique location.
-    #[must_use]
-    pub fn unique_location(&self, def: DefId) -> Option<(UnitId, usize)> {
-        let location = self.location(def);
-        if matches!(location, Self::MISSING | Self::AMBIGUOUS) {
-            return None;
-        }
-        Some((
-            UnitId::from_raw(u32::try_from(location >> 32).ok()?),
-            usize::try_from(location & u64::from(u32::MAX)).ok()?,
-        ))
-    }
-
     fn location(&self, def: DefId) -> u64 {
         self.rows
             .get(def.raw())
@@ -1609,7 +1100,7 @@ pub trait InterfaceContext: Sync {
     }
 }
 
-pub type Interfaces<'a> = dyn InterfaceContext + 'a;
+pub(crate) type Interfaces<'a> = dyn InterfaceContext + 'a;
 
 #[cfg(any(test, feature = "testing"))]
 #[path = "../tests/support/interface_context.rs"]
@@ -1622,117 +1113,21 @@ pub struct Lookup<'a> {
     pub own_index: HashMap<DefId, usize>,
     pub ifaces: &'a Interfaces<'a>,
     index: &'a IfaceIndex,
-    import_hints: ImportHints<'a>,
-    /// The own items' derivation templates by trait, made on the first
-    /// derivation that asks.
-    templates: std::sync::OnceLock<HashMap<DefId, DefId>>,
-    /// The own items' `@literal_default` implementations by trait, made
-    /// on the first ask.
-    literal_defaults: std::sync::OnceLock<HashMap<DefId, DefId>>,
-}
-
-/// Each trait's derivation template among `items`: the first in order.
-fn templates_by_trait<'i>(items: impl Iterator<Item = &'i Item>) -> HashMap<DefId, DefId> {
-    let mut out = HashMap::default();
-    for it in items {
-        crate::work::derive_work(1);
-        if let ItemData::Impl {
-            trait_,
-            kind: ImplKind::Template,
-            ..
-        } = &it.data
-        {
-            out.entry(*trait_).or_insert(it.def);
-        }
-    }
-    out
 }
 
 impl<'a> Lookup<'a> {
     /// Own items over a persistent dependency context. Only the own
     /// declarations are indexed here; inherited metadata stays shared.
     #[must_use]
-    pub fn new(
-        own: &'a [Item],
-        context: &'a dyn InterfaceContext,
-        index: &'a IfaceIndex,
-        import_hints: ImportHints<'a>,
-    ) -> Self {
+    pub fn new(own: &'a [Item], context: &'a dyn InterfaceContext, index: &'a IfaceIndex) -> Self {
         Self {
             own,
             own_index: own.iter().enumerate().map(|(i, it)| (it.def, i)).collect(),
             ifaces: context,
             index,
-            import_hints,
-            templates: std::sync::OnceLock::new(),
-            literal_defaults: std::sync::OnceLock::new(),
         }
     }
 
-    #[must_use]
-    pub fn import_hint(&self, name: &str) -> ImportHint {
-        self.import_hints.hint(name, None)
-    }
-
-    /// Where std exports the item `def`, named `name`, for a `use` of it
-    /// ([`ImportIndex::hint_of`]).
-    #[must_use]
-    pub fn import_hint_of(&self, names: &Names<'_>, def: DefId, name: &str) -> ImportHint {
-        self.import_hints.hint(name, Some(&names.module_of(def)))
-    }
-
-    /// The derivation template of `trait_` (`annot.template.form`): the
-    /// own items' first, then the first interface's that has one. One
-    /// probe per interface, against an index made once.
-    #[must_use]
-    pub fn template_of(&self, trait_: DefId) -> Option<DefId> {
-        crate::work::derive_work(1);
-        self.templates
-            .get_or_init(|| templates_by_trait(self.own.iter()))
-            .get(&trait_)
-            .copied()
-            .or_else(|| self.ifaces.iter().find_map(|f| f.template_of(trait_)))
-    }
-    /// The `@literal_default` implementation of `trait_`
-    /// (`annot.literal-default`): one lives in the trait's own module, so
-    /// the own items answer, or the interface of the trait's unit does. A
-    /// trait of a REPL session (`session`) may have it in any later
-    /// input, so every interface is asked, O(units).
-    #[must_use]
-    pub fn literal_default_of(&self, trait_: DefId, session: bool) -> Option<&'a Item> {
-        let own = self.literal_defaults.get_or_init(|| {
-            let mut out = HashMap::default();
-            for it in self.own {
-                if let ItemData::Impl {
-                    trait_,
-                    literal_default: true,
-                    ..
-                } = it.data
-                {
-                    out.entry(trait_).or_insert(it.def);
-                }
-            }
-            out
-        });
-        if let Some(d) = own.get(&trait_) {
-            return self.item(*d);
-        }
-        let everywhere = || {
-            self.ifaces
-                .iter()
-                .find_map(|f| f.items.literal_default_of(trait_))
-        };
-        match self.index.location(trait_) {
-            _ if session => everywhere(),
-            IfaceIndex::AMBIGUOUS | IfaceIndex::MISSING => everywhere(),
-            location => {
-                let unit = u32::try_from(location >> 32).ok()?;
-                self.unit(UnitId::from_raw(unit))?
-                    .items
-                    .literal_default_of(trait_)
-            }
-        }
-    }
     /// The interface of `unit`, when the closure holds it.
     #[must_use]
     pub fn unit(&self, unit: UnitId) -> Option<&'a UnitIface> {
@@ -1749,7 +1144,7 @@ impl<'a> Lookup<'a> {
     /// The lifecycle marks of `d`: an item's own and its members', or a
     /// module's line when `d` is a module's path. Cost: an item lookup;
     /// a module scans each interface's few module marks.
-    pub fn marks_of(&self, d: DefId) -> impl Iterator<Item = &'a Mark> + '_ {
+    pub(crate) fn marks_of(&self, d: DefId) -> impl Iterator<Item = &'a Mark> + '_ {
         let item = self.item(d).map_or(&[][..], |i| i.marks.as_slice());
         let modules = item.is_empty().then(|| {
             self.ifaces.iter().flat_map(move |f| {
@@ -1777,45 +1172,6 @@ impl<'a> Lookup<'a> {
             }
         }
     }
-
-    /// Whether any visible interface's item satisfies `test`. Recovery
-    /// duplicates keep the old ordered scan; ordinary IDs use one index
-    /// read rather than walking every interface of every caller.
-    pub fn interface_satisfies(&self, d: DefId, test: impl Fn(&Item) -> bool) -> bool {
-        match self.index.location(d) {
-            IfaceIndex::AMBIGUOUS => self.ifaces.iter().any(|f| f.item(d).is_some_and(&test)),
-            _ => self.interface_item(d).is_some_and(test),
-        }
-    }
-
-    /// Failed trait declarations whose target still needs error recovery.
-    #[must_use]
-    pub fn poisoned_impls(&self) -> Vec<&'a Item> {
-        let poisoned = |i: &&Item| {
-            matches!(
-                i.data,
-                ItemData::Impl {
-                    kind: ImplKind::Poison,
-                    ..
-                }
-            )
-        };
-        let mut out: Vec<&Item> = self.own.iter().filter(poisoned).collect();
-        for f in self.ifaces.iter() {
-            out.extend(f.items.impls().filter(poisoned));
-        }
-        out
-    }
-}
-
-/// The declarations the solver's compiler-supplied rows and trait-value
-/// rows read (`crates/hd_check/DESIGN.md` (trait solver) §3.9, §9.3), over a context's lookup.
-pub struct LookupDecls<'a> {
-    pub lookup: &'a Lookup<'a>,
-    pub pool: &'a InternPool,
-    pub sealed: SealedTraits,
-    pub paths: &'a PathTable,
-    pub syms: &'a ShardedInterner,
 }
 
 /// Whether the trait `trait_` declares an associated function, a member
@@ -1836,68 +1192,6 @@ pub fn declares_assoc_function<'i>(
                 if !sig.receiver
         )
     })
-}
-
-impl Declarations for LookupDecls<'_> {
-    fn sealed(&self) -> &SealedTraits {
-        &self.sealed
-    }
-    fn is_const_slot(&self, def: DefId, index: usize) -> bool {
-        self.lookup
-            .item(def)
-            .and_then(|i| i.generics.get(index))
-            .is_some_and(|g| g.const_type.is_some())
-    }
-    fn type_decl(&self, def: DefId) -> TypeDecl {
-        self.lookup
-            .item(def)
-            .map_or(TypeDecl::Builtin, Item::type_decl)
-    }
-    fn supertraits(&self, trait_: DefId) -> &[Ty] {
-        self.lookup.item(trait_).map_or(&[], Item::supertraits)
-    }
-    fn has_unavailable_member(&self, trait_: DefId) -> bool {
-        // A reference receiver is available (`trait.dyn.member.other-with-opaque`).
-        declares_assoc_function(|d| self.lookup.item(d), trait_)
-    }
-    fn has_unavailable_reference_member(&self, trait_: DefId, mutable: bool) -> bool {
-        let Some(ItemData::Trait(t)) = self.lookup.item(trait_).map(|i| &i.data) else {
-            return false;
-        };
-        t.methods.iter().any(|(_, method)| {
-            self.lookup.item(*method).and_then(Item::sig).is_some_and(|sig| {
-                let required = self.lookup.item(*method).is_some_and(|i| {
-                    matches!(i.data, ItemData::Method { has_body: false, .. })
-                });
-                // A required by-value `self` member has no body to run at
-                // the reference, whose object cannot move out
-                // (`trait.dyn.ref.by-value-self`).
-                self.pool.has_opaque(sig.ret) || (required && sig.needs_static_call()) || !sig.receiver || sig.params.first().is_none_or(|&(_, ty)| {
-                    matches!(self.pool.get(ty), TyData::Ref { mutable: true, .. } if !mutable)
-                        || (required && !matches!(self.pool.get(ty), TyData::Ref { .. }))
-                })
-            })
-        })
-    }
-    fn is_local(&self, def: DefId) -> bool {
-        is_local_path(self.paths, def)
-    }
-    fn excludes_auto_clone(&self, def: DefId) -> bool {
-        self.lookup.item(def).is_some_and(Item::excludes_auto_clone)
-    }
-    fn copy_decl(&self, def: DefId) -> CopyDecl {
-        self.lookup
-            .item(def)
-            .map_or(CopyDecl::Copies, Item::copy_decl)
-    }
-    fn trait_requires_copy(&self, trait_: DefId) -> bool {
-        trait_implies_copy(
-            self.pool.types(),
-            &|d| self.lookup.item(d),
-            self.sealed.copy,
-            trait_,
-        )
-    }
 }
 
 // ------------------------------------------------------------- the blob
@@ -1970,27 +1264,6 @@ pub struct UnitIface {
 }
 
 impl UnitIface {
-    /// The derivation template of `trait_` among the items: one probe of
-    /// an index of the template impls, made once by their tags.
-    #[must_use]
-    pub fn template_of(&self, trait_: DefId) -> Option<DefId> {
-        self.templates
-            .get_or_init(|| {
-                let items = &self.items;
-                templates_by_trait(
-                    (0..items.len())
-                        .filter(|&i| {
-                            items
-                                .impl_kind(i)
-                                .is_some_and(|(k, _)| k == ImplKind::Template)
-                        })
-                        .filter_map(|i| items.get(i)),
-                )
-            })
-            .get(&trait_)
-            .copied()
-    }
-
     #[must_use]
     pub fn item(&self, d: DefId) -> Option<&Item> {
         self.by_def.get(&d).and_then(|&i| self.items.get(i))
@@ -2034,12 +1307,6 @@ impl UnitIface {
         self.visible_hash = fold(self.visible_hash);
         self.deep_hash = deep_hash(self.api_hash, mentions);
         self.broken_names = rows.into_iter().collect();
-    }
-
-    /// Whether `module` declares `name` without `pub`.
-    #[must_use]
-    pub fn is_private(&self, module: &str, name: Symbol) -> bool {
-        self.private_names.contains(&(module.to_owned(), name))
     }
 }
 
@@ -3127,7 +2394,7 @@ struct Source {
 
 /// The nominal type and the trait of a `@derive` implementation.
 #[must_use]
-pub fn derived_target(item: &Item, pool: &InternPool) -> Option<(DefId, DefId)> {
+pub(crate) fn derived_target(item: &Item, pool: &InternPool) -> Option<(DefId, DefId)> {
     let ItemData::Impl {
         trait_,
         self_ty,
@@ -3199,7 +2466,7 @@ impl Items {
 
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.defs.is_empty()
+        self.len() == 0
     }
 
     /// The lifecycle lines of the unit's modules, each under its module's
@@ -3311,16 +2578,6 @@ impl Items {
         self.configured.iter().filter_map(|i| self.get(*i as usize))
     }
 
-    /// The `@literal_default` implementation of `trait_` among the items
-    /// (`annot.literal-default`), decoding only the marked records.
-    #[must_use]
-    pub fn literal_default_of(&self, trait_: DefId) -> Option<&Item> {
-        self.literal_defaults
-            .iter()
-            .filter_map(|i| self.get(*i as usize))
-            .find(|it| matches!(it.data, ItemData::Impl { trait_: t, .. } if t == trait_))
-    }
-
     /// The traits, in order, decoding only their records.
     pub fn traits(&self) -> impl Iterator<Item = &Item> {
         (0..self.len())
@@ -3364,7 +2621,7 @@ impl<'a> IntoIterator for &'a Items {
 /// `deep_hash(F) = H("deep", api_hash(F), sorted [(path(G), deep_hash(G))
 /// for G in mentions(F)])` (§4.11.3).
 #[must_use]
-pub fn deep_hash(api_hash: Hash128, mentions: &[(String, Hash128)]) -> Hash128 {
+pub(crate) fn deep_hash(api_hash: Hash128, mentions: &[(String, Hash128)]) -> Hash128 {
     let mut m: Vec<&(String, Hash128)> = mentions.iter().collect();
     m.sort_stable();
     let mut h = StableHasher::new("deep");
@@ -3420,7 +2677,7 @@ pub fn mentioned_defs<'a>(
 /// The written types of `it`'s header, onto `tys`, and the items it
 /// names outside them (an impl's trait), onto `defs`: where
 /// [`mentioned_defs`] starts.
-pub fn header_parts(pool: &InternPool, it: &Item, defs: &mut Vec<DefId>, tys: &mut Vec<Ty>) {
+pub(crate) fn header_parts(pool: &InternPool, it: &Item, defs: &mut Vec<DefId>, tys: &mut Vec<Ty>) {
     let gens = |gs: &[Generic], tys: &mut Vec<Ty>| {
         for g in gs {
             tys.extend(g.bounds.iter().copied());
@@ -3736,53 +2993,8 @@ pub fn show_ty_within(names: &Names<'_>, t: Ty, bytes: usize) -> String {
 
 /// [`show_ty`] for a type that may live in a body's local pool.
 #[must_use]
-pub fn show_ty_in(names: &Names<'_>, pool: hd_types::Types<'_>, t: Ty) -> String {
+pub(crate) fn show_ty_in(names: &Names<'_>, pool: hd_types::Types<'_>, t: Ty) -> String {
     show_ty_opts(names, pool, t, false, false)
-}
-
-/// [`show_ty_in`] uncut, as [`show_ty_full`].
-#[must_use]
-pub fn show_ty_full_in(names: &Names<'_>, pool: hd_types::Types<'_>, t: Ty) -> String {
-    Shower::new(names, pool, (false, false), usize::MAX, u32::MAX).show(t)
-}
-
-/// [`show_ty_in`] with the requirement row of every function type written
-/// after its result, as `fn() -> string $ Db`. A mismatch between types
-/// that differ only in rows reads with these.
-#[must_use]
-pub fn show_ty_rows_in(names: &Names<'_>, pool: hd_types::Types<'_>, t: Ty) -> String {
-    show_ty_opts(names, pool, t, true, false)
-}
-
-/// Item paths for a diagnostic pair whose short rendered names clash.
-#[must_use]
-pub fn show_ty_qualified_in(
-    names: &Names<'_>,
-    pool: hd_types::Types<'_>,
-    t: Ty,
-    rows: bool,
-) -> String {
-    show_ty_opts(names, pool, t, rows, true)
-}
-
-/// Qualified diagnostic rendering with short opaque bounds, owners and arguments.
-/// A caller comparing two types may fall back to full paths if these still clash.
-#[must_use]
-pub fn show_ty_diagnostic_in(
-    names: &Names<'_>,
-    pool: hd_types::Types<'_>,
-    t: Ty,
-    rows: bool,
-) -> String {
-    let mut shower = Shower::new(
-        names,
-        pool,
-        (rows, true),
-        SHOWN_TYPE_BYTES,
-        SHOWN_TYPE_DEPTH,
-    );
-    shower.short_opaque_paths = true;
-    shower.show(t)
 }
 
 fn show_ty_opts(
@@ -4254,41 +3466,11 @@ pub fn trait_implies_copy<'a>(
     false
 }
 
-/// Whether trait `def` or a supertrait of it declares a method: what a
-/// type parameter bounded by it can be called through. One visit per
-/// trait of the supertrait closure.
-pub fn trait_declares_methods<'a>(
-    pool: hd_types::Types<'_>,
-    find: &dyn Fn(DefId) -> Option<&'a Item>,
-    def: DefId,
-) -> bool {
-    let mut seen = hd_base::HashSet::default();
-    seen.insert(def);
-    let mut work = vec![def];
-    while let Some(d) = work.pop() {
-        let Some(ItemData::Trait(t)) = find(d).map(|item| &item.data) else {
-            continue;
-        };
-        if !t.methods.is_empty() {
-            return true;
-        }
-        for &s in &t.supers {
-            if let Some((sd, _)) = pool.trait_value(s)
-                && seen.insert(sd)
-            {
-                work.push(sd);
-            }
-        }
-    }
-    false
-}
-
 #[cfg(test)]
 mod tests {
     use super::{
         AllocKind, CallAttrs, Export, FnAttrs, FnSig, Generic, HeadKind, INLINE_NEVER, Item,
-        ItemData, LITERAL_SUFFIX, MustUse, Names, TypeAttrs, decode_items, decode_lazy,
-        encode_items,
+        ItemData, MustUse, Names, TypeAttrs, decode_items, decode_lazy, encode_items,
     };
     use hd_intern::{PathTable, ShardedInterner};
     use hd_types::{InternPool, ParamRef, Ty, TyData};
@@ -4372,12 +3554,7 @@ mod tests {
         index.insert(UnitId::from_raw(2), &first);
         let visible = [(UnitId::from_raw(2), &first)];
         let interfaces = visible;
-        let lookup = super::Lookup::new(
-            &[],
-            &interfaces,
-            &index,
-            crate::iface::ImportHints::Index(&crate::iface::EMPTY_IMPORT_INDEX),
-        );
+        let lookup = super::Lookup::new(&[], &interfaces, &index);
         assert!(std::ptr::eq(
             lookup.item(shared).unwrap(),
             first.item(shared).unwrap()
@@ -4404,12 +3581,7 @@ mod tests {
         assert!(lookup.item(DefId::NONE).is_none());
         let own = vec![indexed_item(shared, 3), indexed_item(shared, 4)];
         let interfaces = [(UnitId::from_raw(2), &first), (UnitId::from_raw(7), &later)];
-        let lookup = super::Lookup::new(
-            &own,
-            &interfaces,
-            &index,
-            crate::iface::ImportHints::Index(&crate::iface::EMPTY_IMPORT_INDEX),
-        );
+        let lookup = super::Lookup::new(&own, &interfaces, &index);
         assert!(
             std::ptr::eq(lookup.item(shared).unwrap(), own.get(1).unwrap()),
             "last own item wins"
@@ -4442,12 +3614,7 @@ mod tests {
             (UnitId::from_raw(1), &first),
             (UnitId::from_raw(4), &second),
         ];
-        let lookup = super::Lookup::new(
-            &[],
-            &interfaces,
-            &index,
-            crate::iface::ImportHints::Index(&crate::iface::EMPTY_IMPORT_INDEX),
-        );
+        let lookup = super::Lookup::new(&[], &interfaces, &index);
         assert!(std::ptr::eq(
             lookup.item(shared).unwrap(),
             first.item(shared).unwrap()
@@ -4456,12 +3623,7 @@ mod tests {
             (UnitId::from_raw(7), &missing),
             (UnitId::from_raw(4), &second),
         ];
-        let lookup = super::Lookup::new(
-            &[],
-            &interfaces,
-            &index,
-            crate::iface::ImportHints::Index(&crate::iface::EMPTY_IMPORT_INDEX),
-        );
+        let lookup = super::Lookup::new(&[], &interfaces, &index);
         assert!(std::ptr::eq(
             lookup.item(shared).unwrap(),
             second.items.get(1).unwrap()
@@ -4500,12 +3662,7 @@ mod tests {
         let index = super::IfaceIndex::default();
         index.insert(UnitId::from_raw(0), &iface);
         let interfaces = [(UnitId::from_raw(0), &iface)];
-        let lookup = super::Lookup::new(
-            &[],
-            &interfaces,
-            &index,
-            crate::iface::ImportHints::Index(&crate::iface::EMPTY_IMPORT_INDEX),
-        );
+        let lookup = super::Lookup::new(&[], &interfaces, &index);
         assert_eq!(
             iface.items.decoded(),
             0,
@@ -4609,7 +3766,7 @@ mod tests {
                 configured: true,
                 step: true,
             },
-            literal_fn: LITERAL_SUFFIX,
+            literal_fn: 1,
             auto_closing: true,
             has_facts: true,
             track_caller: true,
@@ -4659,12 +3816,13 @@ mod tests {
         assert_eq!(back_attrs.call.alloc, AllocKind::Free);
         assert!(back_attrs.call.configured && back[0].configured());
         assert!(back_attrs.call.step);
-        assert_eq!(back_attrs.literal_fn, LITERAL_SUFFIX);
+        assert_eq!(back_attrs.literal_fn, 1);
         assert!(back_attrs.auto_closing && back_attrs.has_facts);
         assert!(back_attrs.track_caller && back_attrs.reads_site && back_attrs.reads_args);
         assert_eq!(
-            back[0]
-                .must_use()
+            back_attrs
+                .must_use
+                .as_ref()
                 .and_then(|m| m.message)
                 .map(|k| n2.text(k)),
             Some("keep the first")

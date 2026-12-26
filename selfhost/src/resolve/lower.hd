@@ -939,7 +939,7 @@ pub fn key_value(l: &mut Lower, n: usize) -> u32?:
     span := l.src.span(n)
     found := find_path(l, &segs, span)
     match found:
-        .Item(def, ALIAS) =>
+        .Item(def, kind) if kind == ALIAS =>
             body := l.u.alias_body(def).map(fn(a): a.body).unwrap_or(POISON)
             match l.names.pool.get(body):
                 .Row(_) =>
@@ -2186,6 +2186,8 @@ fn projection(l: &mut Lower, n: usize) -> u32:
     kids := l.src.type_children(n)
     base := if kids.is_empty(): VOID else: ty(l, kids[0])
     let .Some(t) = l.src.name(n) else:
+        return POISON
+    if base == POISON:
         return POISON
     name := l.sym(t)
     span := l.src.span(n)

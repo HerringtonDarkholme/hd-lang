@@ -1,6 +1,5 @@
-## Lane-wise constant evaluation of `std.simd` operations: a port of
-## `hd_mono::lanes` (`crates/hd_mono/src/lanes.rs`), for the forward walk
-## in [`pkg.mono.defaults`]. A vector is its little-endian bytes, lane `k`
+## Lane-wise constant evaluation of `std.simd` operations, for the forward walk in
+## [`pkg.mono.defaults`]. A vector is its little-endian bytes, lane `k`
 ## of `size` bytes at `k * size`, a mask lane all ones or zero. The rules
 ## are `std.simd`'s (spec/std/simd.md): integer `+`, `-`, `*` wrap, shifts
 ## take their count modulo the lane width, `lookup16` gives zero from

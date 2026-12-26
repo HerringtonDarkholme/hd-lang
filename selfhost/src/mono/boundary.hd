@@ -1,6 +1,5 @@
 ## The host boundary: the traits, codecs and handle defaults a program's
-## host rows reach (`module.boundary`). A port of the boundary part of
-## `hd_mono`'s `Cx`. The component model's canonical ABI likewise derives a
+## host rows reach (`module.boundary`). The component model's canonical ABI likewise derives a
 ## lift and a lower from the type of each value that crosses.
 ##
 ## Cost: one visit per distinct key and boundary, and one per distinct type
@@ -304,6 +303,8 @@ tests:
     use std.testing.{assert, assert_equal}
     use pkg.mono.boundary_cases.{codecs_of, record, seq_program, table_program}
     use pkg.mono.collect_cases.{empty, program}
+    use pkg.mono.cx.new_cx
+    use pkg.mono.table_env.table_env
 
     it("a private type encodes on its way out and decodes on its way in"):
         for package in [false, true]:
@@ -366,6 +367,41 @@ tests:
             assert_equal(c.names(near), [if package: "package_encode" else: "encode"])
             for t in [handle, base, host]:
                 assert(c.collected.host_traits.contains(&t))
+
+    it("handles that many methods return have each default noted once"):
+        for (width, both) in [(1, false), (8, false), (64, false), (64, true)]:
+            let mut p = program()
+            main := p.def("main")
+            base_default := p.def("Base.default_base")
+            let (base, above) = p.trait_("Base", [base_default])
+            let mut held: List[u32] = []
+            let mut defaults: List[u32] = []
+            for name in (if both: ["Handle", "Other"] else: ["Handle"]):
+                own := p.def("$name.default_own")
+                let (handle, value) = p.trait_(name, [own])
+                p.tables.supers[handle] = [above]
+                defaults.push(own)
+                held.push(value)
+            opens := [for k in 0..width * held.len() => p.def("Host.get$k")]
+            let (host, key) = p.trait_("Host", opens.clone())
+            for k in 0..opens.len():
+                p.method(host, opens[k], &[], held[k % held.len()])
+            p.function(base_default, [], VOID, empty(base_default))
+            for m in &defaults:
+                p.function(*m, [], VOID, empty(*m))
+            p.tables.boundaries[host] = .Profile
+            p.tables.rows[main] = [key]
+            p.function(main, [], VOID, empty(main))
+            defs := p.defs
+            pool := box(p.pool)
+            paths := box(p.paths)
+            made := table_env(paths, &defs, p.tables)
+            let mut cx = new_cx(pool, paths, made, made, false)
+            assert(note_boundary_codecs(&mut cx, &[(main, EMPTY_LIST)]).is_ok())
+            # The supertrait's default is an instance of its own per handle.
+            assert_equal(cx.host_pending[&base_default].len(), held.len())
+            for m in &defaults:
+                assert_equal(cx.host_pending[m].len(), 1)
 
     it("a sequence crosses by its span on the way out, a new list on the way in"):
         for (out, back) in [(true, false), (false, true), (true, true)]:

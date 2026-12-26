@@ -46,7 +46,7 @@ to say. Aim for 6 to 15 lines.
    The done check is counted work at two sizes or a same-machine A/B
    of build time, never a share of profile samples: a share moves when
    other passes change, and with machine load.
-3. **Where.** The likely crate and file (`crates/hd_check/src/pat.rs`), or
+3. **Where.** The likely crate and file (`selfhost/src/check/useful.hd`), or
    the doc section that holds the design. A pointer, not a plan.
 4. **Do.** Only when the fix has a choice the owner already made, or a
    constraint ("do not edit spec/", "reuse the existing fix-it model").
@@ -135,7 +135,7 @@ that earlier arms already cover is an error.
 **Today** (at 66cf2167). `"a" => 1`, `"a" => 2`, `_ => 3` is accepted.
 Integer, char and bool duplicates are already caught.
 
-**Where.** crates/hd_check/src/pat.rs (coverage).
+**Where.** selfhost/src/check/useful.hd (coverage).
 
 **Done check.** A reject fixture in spec/conformance/lang/<chapter>/<section>/,
 indexed in cases.tsv, citing the rule; fails before, passes after.

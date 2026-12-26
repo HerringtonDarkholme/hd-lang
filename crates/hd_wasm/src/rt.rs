@@ -1157,7 +1157,7 @@ fn profile_vtable(
 /// The vtable of a package host trait bound to a C provider: one slot per
 /// method that keeps one, each a C call ([`crate::boundary::c_slot`]),
 /// and its contract methods, the called ones in source order. Such a
-/// trait has no supertrait (`hd_check::header::c_trait`), so it has no
+/// trait has no supertrait (`module.host.package.c-no-supertraits`), so it has no
 /// parent vtable.
 ///
 /// Cost: one pass over the trait's slots, with one table lookup each.

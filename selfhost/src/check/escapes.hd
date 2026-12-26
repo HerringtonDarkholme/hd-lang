@@ -22,6 +22,7 @@ use pkg.check.deps.escape.{
 }
 use pkg.check.goals.{UNPROVED, judge}
 use pkg.check.report.{position, report, shown, soften}
+use pkg.check.stored.SEVERAL_IN_LOCAL_FN
 use pkg.syntax.kind.{
     ARGUMENT,
     DATA_FIELD_INIT,
@@ -219,7 +220,7 @@ pub fn sourceless(ck: &mut Ck, n: usize, several: bool) -> void:
     at := if local: ck.src.type_child(n).unwrap_or(n) else: n
     if several:
         names := if local:
-            "the result may borrow from more than one reference parameter, and a local function writes no lifetime to name one; declare it outside this body"
+            SEVERAL_IN_LOCAL_FN
         else:
             "the closure's result may borrow from more than one reference parameter; give it an expected function type that writes a lifetime"
         report(ck, "ambiguous-reference-source", at, names)

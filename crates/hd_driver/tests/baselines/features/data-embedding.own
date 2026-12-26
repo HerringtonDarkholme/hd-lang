@@ -50,22 +50,22 @@ fn promoted(p: Post) -> usize:
     p.by.len() + p.by_len() + p.title.len()
 > app/main/promoted
 >   local $0 p: Post [param read]
->   local $1 $ref: string [read assigned mutated]
->   local $2 self: string [read]
->   local $3 self: Stamp [read]
+>   local $1 self: string [read]
+>   local $2 self: Stamp [read]
+>   local $3 self: string [read]
 >   local $4 self: string [read]
 >   %0 = Read borrow [$0 .Stamp .by] : string
->   %1 = Store [$1] %0 : ()
->   %2 = Read borrow [$1] : string
+>   %1 = Store [$4] %0 : ()
+>   %2 = Read borrow [$4] : string
 >   %3 = Call std/core/bytes_len[] (%2) : usize
 >   %4 = Break L3 %3 : never
 >   %5 = Block - : usize
 >   %6 = Scope %5 [] : usize
 >   %7 = Read borrow [$0 .Stamp] : Stamp
->   %8 = Store [$3] %7 : ()
->   %9 = Read borrow [$3 .by] : string
->   %10 = Store [$4] %9 : ()
->   %11 = Read borrow [$4] : string
+>   %8 = Store [$2] %7 : ()
+>   %9 = Read borrow [$2 .by] : string
+>   %10 = Store [$3] %9 : ()
+>   %11 = Read borrow [$3] : string
 >   %12 = Call std/core/bytes_len[] (%11) : usize
 >   %13 = Break L1 %12 : never
 >   %14 = Block - : usize
@@ -75,8 +75,8 @@ fn promoted(p: Post) -> usize:
 >   %18 = Scope %17 [] : usize
 >   %19 = Prim Add [%6 %18] : usize
 >   %20 = Read borrow [$0 .title] : string
->   %21 = Store [$2] %20 : ()
->   %22 = Read borrow [$2] : string
+>   %21 = Store [$1] %20 : ()
+>   %22 = Read borrow [$1] : string
 >   %23 = Call std/core/bytes_len[] (%22) : usize
 >   %24 = Break L0 %23 : never
 >   %25 = Block - : usize

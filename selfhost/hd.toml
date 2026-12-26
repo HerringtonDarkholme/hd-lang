@@ -111,10 +111,6 @@ name = "check"
 module = "bin.check"
 
 [[executable]]
-name = "bodies"
-module = "bin.bodies"
-
-[[executable]]
 name = "layout"
 module = "bin.layout"
 

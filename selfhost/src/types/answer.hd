@@ -158,7 +158,9 @@ pub let PROOF_CANON: u8 = 2
 pub let PROOF_PARAM: u8 = 4
 
 ## A deferred static requirement: the selected impl and its arguments, or
-## `.None` for the static leaf, with its plan steps' own requirements.
+## `.None` for the static leaf, with its plan steps' own requirements. A leaf
+## has no steps: `.None` with some is the member-wise `Clone` of a declared
+## type, whose steps are numbered by its members (`Declarations.copy_decl`).
 ## Impl edges retain positions through their selected row and plan step.
 @derive(Eq, Hash, Debug)
 pub struct Proof:

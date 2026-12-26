@@ -1,5 +1,7 @@
 ## Checks a module on its own, for the checker's tests.
 use std.testing.{assert, assert_equal}
+use std.collections.Set
+use pkg.syntax.file.File
 use pkg.syntax.kind.FIELD_EXPR
 use pkg.check.body.{Checked, Module, check_module, checked_module, checked_templates}
 use pkg.check.cases.Cases
@@ -13,7 +15,6 @@ use pkg.check.noted.header_facts
 use pkg.check.plans.plans_of
 use pkg.check.report.REFUSED
 use pkg.check.told.{Told, nothing_told}
-use pkg.check.view.from_store
 use pkg.lint.facts.SourceFacts
 use pkg.resolve.iface.{IfaceOut, encode_dependency, write_iface}
 use pkg.resolve.module.parts_of
@@ -23,11 +24,54 @@ use pkg.resolve.src.Src
 use pkg.resolve.state.Unit
 use pkg.resolve.unit.{UnitOut, build_unit}
 use pkg.resolve.uses.UseRoots
-use pkg.resolve.world.{Answers, Iface, ModIn, Store, UnitIn, decode_iface, new_store}
+use pkg.resolve.world.{
+    Answers,
+    Iface,
+    ModIn,
+    Place,
+    Questions,
+    Store,
+    UnitIn,
+    decode_iface,
+    new_store,
+}
 use pkg.tir.verify.verify_checked
 use pkg.tir.view.read as read_tir
 use pkg.tir.wire.write_body
 use pkg.types.intern.NONE
+
+# Answers a body's questions from the units resolved, where the bundle, which
+# holds what resolving them asked, does not.
+struct Resolved:
+    # The unit that holds each module.
+    holder: Map[string, string]
+    units: Set[string]
+
+impl Questions for Resolved:
+    fn ask(&mut self, question: string, key: string) -> string:
+        # Every unit there is: more than a run in the compiler gives.
+        if question == "universe" || question == "closure":
+            let mut names = [for u in &self.units => *u]
+            names.sort()
+            return names.join(",")
+        if question == "iface" && self.units.contains(&key): "1" else: "0"
+
+    fn place(&mut self, module: string) -> *Place:
+        unit := self.holder.get(&module).copied()
+        box(Place { unit, usable: false, test: false, published: .Some(false), outside: .None })
+
+    fn file(&mut self, key: string, module: string) -> *File:
+        panic("the file $key of $module is not in the bundle")
+
+    fn interface(&mut self, key: string) -> List[u8]:
+        panic("the interface of $key is not resolved")
+
+## Answers the questions of a body's check from the units in `store`.
+pub fn from_store(store: *mut Store) -> *mut dyn Questions:
+    let mut held: Set[string] = Set::new()
+    for (unit, _) in &store.units:
+        _ := held.insert(*unit)
+    box(Resolved { holder: store.module_unit.clone(), units: held })
 
 # The declarations of std that the bodies a compiler writes call: their
 # signatures alone, as only another module's interface is read.

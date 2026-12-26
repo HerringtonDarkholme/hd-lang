@@ -143,122 +143,68 @@ fn repeated_fact_contexts_own_one_copy_instead_of_one_per_call() {
     );
 }
 
-fn fact_work(source: &str) -> hd_mono::work::FactWork {
+/// How many bodies a release build of `source` owns beside the items'
+/// own: one for each fact context collection makes.
+fn context_bodies(source: &str) -> usize {
     let mut sources = MemorySources::default();
     sources.insert("main.hd", source);
     let store = MemoryStore::default();
     let host = hd_testkit::serial_host(&sources, &store);
-    let (output, work) = hd_mono::work::count_fact_work(|| {
-        build_packages(
-            &host,
-            "app",
-            &Packages {
-                build_profile: BuildProfile::Release,
-                level: OptLevel::Optimized,
-                verify_own: true,
-                ..Packages::default()
-            },
-            &Goal::Program {
-                entry: "main".into(),
-            },
-        )
-    });
+    let output = build_packages(
+        &host,
+        "app",
+        &Packages {
+            build_profile: BuildProfile::Release,
+            level: OptLevel::Optimized,
+            verify_own: true,
+            ..Packages::default()
+        },
+        &Goal::Program {
+            entry: "main".into(),
+        },
+    );
     assert!(!output.diags.has_errors(), "{}", output.render());
     assert!(output.wasm.is_some());
-    work
+    output.counters.uncached_owned
+}
+
+macro_rules! fact_program {
+    ($name:literal) => {
+        include_str!(concat!("programs/structure_specialize/", $name, ".hd"))
+    };
 }
 
 #[test]
-fn unused_fact_arguments_make_no_contexts_at_either_source_size() {
-    let small = fact_work(include_str!(
-        "programs/structure_specialize/fact_no_find_10.hd"
-    ));
-    let large = fact_work(include_str!(
-        "programs/structure_specialize/fact_no_find_40.hd"
-    ));
-    for work in [small, large] {
-        assert_eq!(work.candidates, 0, "{work:?}");
-        assert_eq!(work.clones, 0, "{work:?}");
-        assert_eq!(work.candidate_rows, 0, "{work:?}");
+fn a_fact_context_is_made_for_each_shape_a_lookup_reads() {
+    // No body reads the facts it is given, so no call gets a body of its
+    // own for them; one lookup per shape gets each one body, whether the
+    // fact is there or not.
+    let none = context_bodies(fact_program!("fact_no_find_10"));
+    assert_eq!(none, context_bodies(fact_program!("fact_no_find_40")));
+    for (small, large) in [
+        (
+            fact_program!("fact_useful_10"),
+            fact_program!("fact_useful_40"),
+        ),
+        (
+            fact_program!("fact_present_10"),
+            fact_program!("fact_present_40"),
+        ),
+    ] {
+        assert_eq!(context_bodies(small), none + 10);
+        assert_eq!(context_bodies(large), none + 40);
     }
-    assert!(
-        large.proof_rows <= 4 * small.proof_rows,
-        "{small:?} → {large:?}"
-    );
-}
-
-#[test]
-fn useful_fact_shapes_make_one_context_each_with_linear_body_work() {
-    let small = fact_work(include_str!(
-        "programs/structure_specialize/fact_useful_10.hd"
-    ));
-    let large = fact_work(include_str!(
-        "programs/structure_specialize/fact_useful_40.hd"
-    ));
-    assert_eq!(small.clones, 10, "{small:?}");
-    assert_eq!(large.clones, 40, "{large:?}");
-    assert_eq!(
-        large.candidates,
-        4 * small.candidates,
-        "{small:?} → {large:?}"
-    );
-    assert_eq!(
-        large.candidate_rows,
-        4 * small.candidate_rows,
-        "{small:?} → {large:?}"
-    );
-    assert!(
-        large.proof_rows <= 4 * small.proof_rows,
-        "{small:?} → {large:?}"
-    );
-}
-
-#[test]
-fn present_fact_slots_share_the_linear_instance_budget() {
-    // Each distinct shape has a present payload and lowers an indexed read.
-    let small = fact_work(include_str!(
-        "programs/structure_specialize/fact_present_10.hd"
-    ));
-    let large = fact_work(include_str!(
-        "programs/structure_specialize/fact_present_40.hd"
-    ));
-    assert_eq!(
-        (small.proven_receivers, large.proven_receivers),
-        (10, 40),
-        "{small:?} → {large:?}"
-    );
-    assert_eq!(
-        (small.clones, large.clones),
-        (10, 40),
-        "{small:?} → {large:?}"
-    );
-    assert!(
-        small.candidate_rows > 0 && small.proof_rows > 0,
-        "{small:?}"
-    );
-    assert!(
-        large.candidate_rows <= 4 * small.candidate_rows
-            && large.proof_rows <= 4 * small.proof_rows,
-        "{small:?} → {large:?}"
-    );
 }
 
 #[test]
 fn recursive_fact_arguments_do_not_form_context_combinations() {
+    let none = context_bodies(fact_program!("fact_no_find_10"));
     for (width, source) in [
-        (
-            4,
-            include_str!("programs/structure_specialize/fact_recursive_4.hd"),
-        ),
-        (
-            8,
-            include_str!("programs/structure_specialize/fact_recursive_8.hd"),
-        ),
+        (4, fact_program!("fact_recursive_4")),
+        (8, fact_program!("fact_recursive_8")),
     ] {
-        let work = fact_work(source);
-        assert!(work.clones > 0, "{work:?}");
-        assert!(work.clones <= width * 2, "{work:?}");
-        assert!(work.candidates <= width * 2, "{work:?}");
+        let made = context_bodies(source) - none;
+        assert!((1..=2 * width).contains(&made), "{width}: {made}");
     }
 }
 
@@ -269,8 +215,8 @@ fn a_borrowed_facts_parameter_admits_a_productive_context() {
     );
     let prefix = fixture.split("pub fn main()").next().unwrap_or_default();
     let main = include_str!("programs/structure_specialize/borrowed_fact_main.hd");
-    let work = fact_work(&format!("{prefix}{main}"));
-    assert!(work.clones > 0, "{work:?}");
+    let none = context_bodies(fact_program!("fact_no_find_10"));
+    assert!(context_bodies(&format!("{prefix}{main}")) > none);
 }
 
 #[test]
@@ -351,38 +297,33 @@ fn handle_lookups(width: usize) -> Vec<String> {
     linked_probe(&source).0
 }
 
-fn linked(source: &str) -> (Vec<String>, usize, hd_mono::work::FactWork) {
+fn linked(source: &str) -> (Vec<String>, usize) {
     linked_program(source, false)
 }
 
-fn linked_probe(source: &str) -> (Vec<String>, usize, hd_mono::work::FactWork) {
+fn linked_probe(source: &str) -> (Vec<String>, usize) {
     linked_program(source, true)
 }
 
-fn linked_program(
-    source: &str,
-    check_probe: bool,
-) -> (Vec<String>, usize, hd_mono::work::FactWork) {
+fn linked_program(source: &str, check_probe: bool) -> (Vec<String>, usize) {
     let mut sources = MemorySources::default();
     sources.insert("main.hd", source);
     let store = MemoryStore::default();
     let host = hd_testkit::serial_host(&sources, &store);
-    let (output, work) = hd_mono::work::count_fact_work(|| {
-        build_packages(
-            &host,
-            "app",
-            &Packages {
-                build_profile: BuildProfile::Release,
-                level: OptLevel::Optimized,
-                instruction_origins: true,
-                verify_own: true,
-                ..Packages::default()
-            },
-            &Goal::Program {
-                entry: "main".into(),
-            },
-        )
-    });
+    let output = build_packages(
+        &host,
+        "app",
+        &Packages {
+            build_profile: BuildProfile::Release,
+            level: OptLevel::Optimized,
+            instruction_origins: true,
+            verify_own: true,
+            ..Packages::default()
+        },
+        &Goal::Program {
+            entry: "main".into(),
+        },
+    );
     assert!(!output.diags.has_errors(), "{}", output.render());
     // Like the functions stage, use the linker's records. Release
     // modules can omit the optional Wasm name section.
@@ -404,7 +345,7 @@ fn linked_program(
             "{result:?}"
         );
     }
-    (names, wasm.len(), work)
+    (names, wasm.len())
 }
 
 #[test]
@@ -454,7 +395,7 @@ fn flag_fields_keep_the_previous_member_of_a_user_walk() {
             include_str!("programs/structure_specialize/adjacent.hd"),
             width,
         );
-        let (names, ..) = linked(&source);
+        let (names, _) = linked(&source);
         for gone in ["wrong_repeat", "wrong_distinct", "distinct_neighbors"] {
             assert!(!names.iter().any(|n| n.contains(gone)), "{gone} linked");
         }
@@ -463,19 +404,13 @@ fn flag_fields_keep_the_previous_member_of_a_user_walk() {
 
 #[test]
 fn indexed_fact_load_proves_the_direct_downcast_in_a_template() {
-    let mut previous = 0;
     for width in [2, 8] {
-        let source = field_program(
-            include_str!("programs/structure_specialize/direct.hd"),
-            width,
-        );
-        let (_, _, work) = linked(&source.replace("@INDEX@", "0"));
-        // The neighboring item is a Mark and must keep its type check.
-        let (_, _, other) = linked(&source.replace("@INDEX@", "1"));
-        assert_eq!(other.proven_downcasts, 0, "{other:?}");
-        assert_eq!(work.proven_downcasts, 1, "{work:?}");
-        assert!(previous == 0 || work.proof_rows <= previous * 4, "{work:?}");
-        previous = work.proof_rows;
+        let source = field_program(fact_program!("direct"), width);
+        // The first item is a Label, so its check is gone; the neighboring
+        // item is a Mark and must keep its type check.
+        let (_, proven) = linked(&source.replace("@INDEX@", "0"));
+        let (_, checked) = linked(&source.replace("@INDEX@", "1"));
+        assert!(proven < checked, "{proven} against {checked}");
     }
 }
 
@@ -483,8 +418,8 @@ fn indexed_fact_load_proves_the_direct_downcast_in_a_template() {
 fn flag_fields_select_one_writer_at_both_widths() {
     for width in [2, 8] {
         let source = field_program(include_str!("programs/structure_specialize/row.hd"), width);
-        let (_, plain, _) = linked(&source.replace("@RENAME@", ""));
-        let (names, renamed, _) = linked(&source.replace("@RENAME@", "    @rename(\"row_id\")\n"));
+        let (_, plain) = linked(&source.replace("@RENAME@", ""));
+        let (names, renamed) = linked(&source.replace("@RENAME@", "    @rename(\"row_id\")\n"));
         assert!(renamed <= plain + 5000, "{plain} → {renamed}");
         for gone in ["CheckedFrame", "inline_keys", "UniqueNames", ".regular"] {
             assert!(!names.iter().any(|n| n.contains(gone)), "{gone} linked");

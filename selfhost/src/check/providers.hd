@@ -95,7 +95,7 @@ impl Rows:
         if tag == CALL || tag == AWAIT:
             match b.callee(i):
                 .Some(.Item(def, targs)) => return self.of_item(def, targs)
-                .Some(.TraitMethod(trait_, method, self_ty, targs, _, _)) =>
+                .Some(.TraitMethod(_, method, self_ty, targs, _, _)) =>
                     # A trait's own arguments follow `Self`.
                     all := [self_ty, self.m.u.names.pool.list_items(targs)...]
                     return self.of_item(method, self.m.u.names.pool.list(&all))

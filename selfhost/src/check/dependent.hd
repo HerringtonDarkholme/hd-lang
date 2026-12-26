@@ -45,6 +45,7 @@ use pkg.syntax.kind.DECORATOR
 use pkg.syntax.token.{IDENT, KW_MUT}
 use pkg.tir.body.{
     Body,
+    CHOICE_BUILTIN,
     CHOICE_IMPL,
     KIND_FN,
     L_NOT_YET,
@@ -605,8 +606,9 @@ fn proved(
         else if calls_signature(tag) && tag != CALL_VALUE:
             match ck.b.body.callee(i):
                 .Some(.TraitMethod(trait_, _, self_ty, targs, choice, _)) if (
-                    choice
-                    == CHOICE_IMPL
+                    choice == CHOICE_IMPL
+                    # Its members' own implementations may run.
+                    || choice == CHOICE_BUILTIN && trait_ == ck.names.known.clone
                 ) =>
                     arity := ck.m.u.generics_of(trait_).map(fn(g): g.len()).unwrap_or(0)
                     given := ck.names.pool.list_items(targs).slice(0, arity)
@@ -1479,6 +1481,33 @@ tests:
             found := codes(told([], source))
             if found != says:
                 wrong.push("$block: $line: $found")
+        assert_equal(wrong, [])
+
+    it("asks what each member's own `clone` does (`ref.generic.static.impl`)"):
+        let mut wrong: List[string] = []
+        escapes := "local-reference-escapes"
+        core := "pub trait Copy\n\npub trait Clone:\n    fn clone(&self) -> Self\n"
+        head := "use std.core.{Clone, Copy}\n\nstruct Held['a, T]:\n    at: &'a T\n\nimpl['a, T] !Copy for Held['a, T]\n\nimpl Clone for Held['static, i32]:\n    fn clone(&self) -> Held['static, i32]: Held { at: self.at }\n\nstruct Two['a, 'b]:\n    n: i32\n    held: Held['a, i32]\n    text: &'b string\n\nenum Some['a]:\n    One(i32)\n    Two(i32, Held['a, i32])\n\ntype Named[T](T)\n\nstruct Boxed[T]:\n    value: T\n\nfn cloned[T < Clone](x: &T) -> T: x.clone()\n\n"
+        for (t, says) in [
+            ("Two['a, 'static]", escapes),
+            ("Two['static, 'a]", ""),
+            ("Some['a]", escapes),
+            ("Some['static]", ""),
+            ("Named[Held['a, i32]]", escapes),
+            ("Named[Held['static, i32]]", ""),
+            ("Boxed[Held['a, i32]]", escapes),
+            ("Boxed[Held['static, i32]]", ""),
+            ("Boxed[Boxed[Two['a, 'static]]]", escapes),
+        ]:
+            for call in ["v.clone()", "cloned(v)"]:
+                found := codes(
+                    told(
+                        [("std.core", core), ("std.ops", "")],
+                        "${head}fn f['a](v: &$t) -> void:\n    _x := $call\n",
+                    ),
+                )
+                if found != says:
+                    wrong.push("$t: $call: $found")
         assert_equal(wrong, [])
 
     it("expects a static reference where the implementation's argument is one"):

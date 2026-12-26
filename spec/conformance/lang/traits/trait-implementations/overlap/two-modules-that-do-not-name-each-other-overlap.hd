@@ -1,0 +1,10 @@
+# test: two implementations overlap in modules that do not name each other, and a program with both is refused
+# Spec 09 Overlap: trait.overlap.definition; Spec 10 Interfaces: module.interface.coherence.
+# The tree's left module implements pick's trait with an argument of its own and a parameter
+# where right has a type of its own, and right the other way round.
+# fixture-package-tree: overlap-between-strangers/src/main.hd
+use pkg.left.Left
+use pkg.right.Right # diagnostic: overlapping-impl
+
+pub fn total(l: Left, r: Right) -> i32:
+    l.n + r.n

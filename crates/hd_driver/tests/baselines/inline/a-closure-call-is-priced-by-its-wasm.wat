@@ -12,7 +12,6 @@
     local.get $values
     i32.load $heap
     local.set $values
-    ;; 9 |     scale := fn(x: i64) -> i64: x * factor
     loop
     ;; 10 |     for i in 0..values.len():
       block
@@ -52,7 +51,7 @@
           return
         end
       end
-    ;; 9 |     scale := fn(x: i64) -> i64: x * factor
+    ;; (no span)
       br 0
     end
   )

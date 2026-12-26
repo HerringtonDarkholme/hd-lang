@@ -11,7 +11,9 @@ fn apply(mut f: impl FnMut() -> usize) -> usize:
 fn snapshot(xs: &mut List[string]) -> usize:
     apply:
 > app/main/snapshot
->   release List[string] (last use)
+>   release fn() -> usize (last use)
         before := (*xs).clone()
+> app/main/snapshot
+>   release List[string] (last use)
         xs.push("later")
         before.len()

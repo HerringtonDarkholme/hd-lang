@@ -1,6 +1,6 @@
 ## The values an instance is specialized on: omitted defaults that fold to
-## constants, and the marks of its exclusive and promoted copies
-## (`hd_mono::defaults`), with the hashes that enter an instance's key.
+## constants, and the marks of its exclusive and promoted copies,
+## with the hashes that enter an instance's key.
 use pkg.hash.xxh3.Hash128
 use pkg.mono.stable.{Stable, ZERO, stable}
 

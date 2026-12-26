@@ -200,24 +200,32 @@ let MAX_DEPTH: u32 = 64
 # that fits, where its head leaves them open, as `impl[T, I < Iterator[T]]
 # Iterator[T] for &mut I` leaves `T` to `I`. Whether all of them are known.
 # A bound may ask the same of its own implementation, to the depth that a
-# proof may have (`trait.bound.depth.limit`).
+# proof may have (`trait.bound.depth.limit`). One of a type that is not known
+# waits: which implementations fit it tells nothing about the type.
 #
-# Cost: a trial for each implementation that a goal's index gives, a goal for
-# each bound, and a round over the bounds that wait for each that taught
-# something.
+# Cost: a trial for each implementation that a goal's index gives, each
+# distinct goal of the bounds once for each time that something was learned,
+# and a round over the bounds that wait for each that taught something.
 fn by_bounds(ck: &mut Ck, goal: TraitRef) -> bool:
     let mut work: List[(TraitRef, u32)] = [(goal, 0)]
     let mut later: List[(TraitRef, u32)] = []
+    let mut met: Set[TraitRef] = Set::new()
     while true:
         let .Some((of, depth)) = work.pop() else:
             break
         asked := solved_goal(ck, of)
-        if !ck.names.pool.has_infer(asked.args):
+        if !ck.names.pool.has_infer(asked.args) || !met.insert(asked):
+            continue
+        if is_unknown(ck, asked.self_ty):
+            later.push((asked, depth))
             continue
         opened := open_args(ck, asked)
         taught := match judge(ck, asked):
             .Ok(.Proves(p)) => p.learned
             .Ok(.Waits(some)) => some
+            # Nothing proves it, or its proof nests too many bounds.
+            .Ok(.Fails(_, _)) => return false
+            .Err(why) if why == REPORTED => return false
             _ => []
         if ck.infer.unify_batch(&mut ck.names.pool, &taught).is_some():
             return false
@@ -233,6 +241,7 @@ fn by_bounds(ck: &mut Ck, goal: TraitRef) -> bool:
                         work.push((needs, depth + 1))
                 _ => later.push((after, depth))
         if open_args(ck, asked) < opened:
+            met.clear()
             work.extend(replace(&mut later, []))
     open_args(ck, goal) == 0
 
@@ -931,6 +940,11 @@ fn d(b: &dyn Both) -> void:
     x := b.get()
 """
         assert_equal(told([], source), "10 ambiguous-method, 14 ambiguous-method")
+
+    it("gives no type that is not known an implementation (types.infer.unsolved)"):
+        # Each layer that fits `O` has two of its own.
+        source := "trait Layer[W]:\n    type Out\n    fn wrap(self, w: W) -> Self::Out\n\nstruct Keep: pass\n\nimpl Layer[bool] for Keep:\n    type Out = bool\n    fn wrap(self, w: bool) -> bool: w\n\nstruct Stack[I, O]:\n    i: I\n    o: O\n\nimpl[W, I < Layer[W], O < Layer[I::Out]] Layer[W] for Stack[I, O]:\n    type Out = O::Out\n    fn wrap(self, w: W) -> O::Out: self.o.wrap(self.i.wrap(w))\n\nfn stack[O]() -> Stack[Keep, O]: stack()\n\nfn f() -> void:\n    s := stack()\n    _x := s.wrap(true)\n"
+        assert_equal(told([], source), "22 cannot-infer-type")
 
     it("reports a goal that nothing proves"):
         head := "pub trait Show:\n    fn show(&self) -> i32\n\npub trait Size[T]:\n    fn size(&self) -> T\n\npub struct P:\n    pub n: i32\n\npub struct Q[T]:\n    pub t: T\n\nimpl[T < Show] Show for Q[T]:\n    fn show(&self) -> i32: self.t.show()\n\nimpl Size[i32] for P:\n    fn size(&self) -> i32: 1\n\nfn say[T < Show](t: &T) -> i32: 1\n\nfn big[T < Size[bool]](t: &T) -> i32: 1\n\n"

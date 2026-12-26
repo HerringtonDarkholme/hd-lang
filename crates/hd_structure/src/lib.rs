@@ -9,7 +9,7 @@
 //!
 //! - **A derivation, at check time** ([`derivation`]): the checker builds
 //!   the target from the struct or enum, the derivation's omitted
-//!   members and its facts bodies (`hd_check::structure`). The bodies are
+//!   members and its facts bodies. The bodies are
 //!   hidden methods of the `Structure`'s owner (`walk` at the hidden path
 //!   `structure walk`, [`hidden_method`]): the struct or enum itself
 //!   for the declaration's `Structure`, which every derivation without

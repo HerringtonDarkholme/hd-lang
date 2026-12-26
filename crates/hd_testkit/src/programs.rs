@@ -156,7 +156,7 @@ pub fn param_alias_chain(n: usize) -> String {
 }
 
 // #1828, the value rule (`recursive-value-type`) decides each
-// declaration once per run (`hd_check::value::InlineDecls`, #2011), so a
+// declaration once per run (#2011), so a
 // chain of structs held inline costs its length, not its length per
 // struct.
 /// `struct C0: x: i32`, `struct C1: next: C0`, and so on.
@@ -170,7 +170,7 @@ pub fn struct_chain(n: usize) -> String {
 }
 
 // #2008, which declarations hold themselves inline
-// (`hd_check::value::holds_itself`) is decided once per declaration per
+// is decided once per declaration per
 // run, and every body reads the run's decisions: a chain of generic
 // structs, each instance used in its own body, costs its length, not its
 // length per body that asks.
@@ -206,7 +206,7 @@ pub fn growing_users(n: usize) -> String {
 }
 
 // #2011, the value rule decides each declaration from its
-// written fields (`hd_check::value::InlineDecls`), never from its
+// written fields never from its
 // instances: `k` fields that grow a struct's argument `k` ways give `k^d`
 // distinct instances `d` levels down, and the header walked them to the
 // type depth limit.
@@ -242,7 +242,7 @@ pub fn growing_ring(n: usize) -> String {
 }
 
 // #1830, the value rule decides each declaration once per run by
-// its component (`hd_check::value::InlineDecls`, #2011), so a ring of n
+// its component (#2011), so a ring of n
 // structs, a chain of n structs into a two-struct ring, and a comb of n
 // rings hung on a chain each enter their size in types, not a re-walk of
 // the chain per struct. Each source grows linearly in n.
@@ -2294,5 +2294,37 @@ pub fn calls_of_one_trait(n: usize, blanket: bool) -> String {
         );
     }
     s.push_str("\npub fn main() -> void:\n    pass\n");
+    s
+}
+
+/// `n` struct declarations, each holding the next by value, over a
+/// `!Copy` struct, with a function per level that moves a value of that
+/// level's type: the ownership passes ask `Copy` of each level. With
+/// `newtype`, each level is a newtype over the next instead.
+#[must_use]
+pub fn declaration_chain(n: usize, newtype: bool) -> String {
+    let mut s = String::from(
+        "use std.meta.inline\n\nstruct Bottom:\n    id: i32\n\nimpl !Copy for Bottom\n\n",
+    );
+    for i in 0..n {
+        let (next, inner) = if i + 1 < n {
+            (format!("S{}", i + 1), format!("make{}()", i + 1))
+        } else {
+            ("Bottom".to_owned(), "Bottom { id: 1 }".to_owned())
+        };
+        let (decl, value) = if newtype {
+            (format!("type S{i}({next})"), format!("S{i}({inner})"))
+        } else {
+            (
+                format!("struct S{i}:\n    inner: {next}"),
+                format!("S{i} {{ inner: {inner} }}"),
+            )
+        };
+        let _ = write!(
+            s,
+            "{decl}\n\n@inline(.Never)\nfn keep{i}(x: S{i}) -> S{i}:\n    y := x\n    y\n\nfn make{i}() -> S{i}:\n    keep{i}({value})\n\n"
+        );
+    }
+    s.push_str("pub fn main() -> void:\n    _ := make0()\n");
     s
 }

@@ -98,6 +98,8 @@ fn shapes() -> Vec<Shape> {
         generic_calls_on_a_growing_struct 100..400 Codes(&["recursive-value-type"]), |n| p::growing_generic_calls(n);
         ring_of_growing_structs 100..400 Codes(&["recursive-value-type"]), |n| p::growing_ring(n);
         struct_ring 200..800 Codes(&["recursive-value-type"]), |n| p::struct_ring(n);
+        chain_of_moved_structs 50..200 NoError, |n| p::declaration_chain(n, false);
+        chain_of_moved_newtypes 50..200 NoError, |n| p::declaration_chain(n, true);
         struct_chain_into_a_ring 200..800 Codes(&["recursive-value-type"]), |n| p::chain_into_ring(n);
         comb_of_struct_rings 200..800 Each("recursive-value-type"), |n| p::ring_comb(n);
         doubled_references 20..80 Codes(&["type-too-large"]), |n| p::doubled_references(n);

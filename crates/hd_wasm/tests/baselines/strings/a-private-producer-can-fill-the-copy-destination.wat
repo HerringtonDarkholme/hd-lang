@@ -1632,13 +1632,6 @@
             end
           end
     ;; 45 |     for value in 0..count:
-          local.get $t2
-          global.get $heap_floor
-          i32.ge_u
-          if
-            local.get $t2
-            call $rt:release_ref
-          end
           br 1
         end
         block

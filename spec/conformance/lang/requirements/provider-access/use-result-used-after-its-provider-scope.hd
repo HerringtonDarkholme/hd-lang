@@ -1,0 +1,19 @@
+# test: requirements / provider access / a provider's reference is not used after the block that provides it
+# Spec lang/11-requirements-and-suspension.md: req.use.value.local.
+
+trait Name:
+    fn name(&self) -> string
+
+struct Named:
+    text: string
+
+impl Name for Named:
+    fn name(&self) -> string:
+        self.text
+
+pub fn main() -> void $ Console:
+    other := Named { text: "b" }
+    let mut found: &dyn Name = &other
+    $.with(Name=box(Named { text: "a" })):
+        found = if found.name() == "b": $.use(Name) else: &other
+    println(found.name()) # diagnostic: local-reference-outlives-local

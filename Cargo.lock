@@ -785,13 +785,11 @@ name = "hd_check"
 version = "0.0.14"
 dependencies = [
  "hd_base",
- "hd_check",
  "hd_diag",
  "hd_host_abi",
  "hd_iface",
  "hd_intern",
  "hd_project",
- "hd_structure",
  "hd_syntax",
  "hd_testkit",
  "hd_tir",
@@ -975,6 +973,7 @@ name = "hd_mono"
 version = "0.0.14"
 dependencies = [
  "hd_base",
+ "hd_intern",
  "hd_tir",
  "hd_types",
 ]

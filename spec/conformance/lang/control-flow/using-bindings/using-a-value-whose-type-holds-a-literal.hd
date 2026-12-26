@@ -1,0 +1,17 @@
+# test: a literal in the value of `using` has its default type
+# Spec 06 Using Bindings: flow.using.forms.split.
+# expect-stdout: held 1
+# expect-stdout: closed
+use std.console.{Console, println}
+use std.ops.Disposable
+
+struct Held[T]:
+    value: T
+
+impl[T] Disposable[$ Console] for Held[T]:
+    fn dispose(&mut self) -> void $ Console:
+        println("closed")
+
+pub fn main() -> void $ Console:
+    using held = Held { value: 1 }
+    println("held ${held.value}")

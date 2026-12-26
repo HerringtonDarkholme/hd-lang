@@ -24,7 +24,7 @@ contract. §3.11 to §3.23 describe each structure.
 | unit interface and blob | §3.16 | `hd_iface::UnitIface` |
 | impl tables | §3.17 | `hd_types::solver::ImplTable` |
 | TIR | §3.18, [§4.13.11](../../crates/hd_tir/DESIGN.md#41311-the-typed-ir-tir) | `hd_tir::ir::Body` |
-| per-body checker state | §3.19 | `hd_check::body::Ck`, `hd_types::unify::InferTable` |
+| per-body checker state | §3.19 | `Ck` in `selfhost/src/check/body.hd`, `InferTable` in `selfhost/src/types/unify.hd` |
 | cache entries | §3.20 | `hd_cache::store` |
 | task graph | §3.21 | `hd_sched::TaskGraph` |
 | instance table | §3.22 | `hd_mono::layout::InstanceTable` |
@@ -182,8 +182,7 @@ parameters. Printing and hashing re-sort keys by canonical content
 (§3.20.2), never by `Ty` value.
 
 **Omitted rows.** A private callable with an omitted row has its row
-solved from row facts beside the types (`hd_check/src/results.rs`:
-`RowFacts`, `RowEdge`), so no type holds a pending row. Keeping them out
+solved from row facts beside the types (`selfhost/src/check/rows`), so no type holds a pending row. Keeping them out
 of the pool means it needs no tier bits, and nothing has to be rewritten
 before an entry is written.
 
@@ -298,7 +297,7 @@ tokens ─► syntax tree ─► interface (cached) ─► TIR, one per body ─
   checker's region and exclusivity passes and the ownership passes read
   TIR itself, so hd has no THIR and MIR split.
 - **No second IR for instances.** A generic instance is a TIR body with
-  concrete types (`hd_mono::instantiate`), on which the folds, the
+  concrete types (`pkg.mono.instance.instantiate`), on which the folds, the
   inliner and the ownership passes run. Checked TIR is cached per module.
 
 | IR | Consumers | Encoding |
@@ -415,10 +414,8 @@ a release store; readers acquire `len` and read only slots below it.
   is checked, so a checkpoint is a tuple of lengths. `TirCheckpoint`
   holds the lengths of instructions, `extra`, scratch, locals, captures,
   sub-bodies, labels, constants and strings. The
-  checker's `Snapshot` (`hd_check/src/trial.rs`) adds the inference
-  trail, the diagnostics' `DiagMark` and the mark of its speculative
-  state's undo log. Undoing a speculation truncates them, unwinds the
-  trail and the log. The local
+  checker's speculations emit no TIR: they unwind the inference trail
+  (`InferTable.rollback`). The local
   pool is never truncated.
 - **Writes after the fact** are allowed only as a fixed-size word or a
   column written once: the final type sweep rewrites `ty`; `finish`
@@ -608,7 +605,7 @@ A unit's interface is everything a dependent's check can read: public
 items and their signatures, impl heads, templates, hidden template
 items, hashes. Resolution reads exports by name; the checker reads
 signatures, fields and variants by item; the solver reads impl heads
-through impl tables (§3.17); coherence reads all heads; `hd doc` reads
+through impl tables (§3.17); `hd doc` reads
 items in order.
 
 **In memory.** `UnitIface` holds `Items`, indexes by definition and
@@ -641,7 +638,7 @@ Reading an entry decodes its tables and item index; `Items::get` decodes
 each record once, on first use (`Items::decoded`).
 
 - **Index scans.** The passes read the index rather than every item: each item's tag marks an impl (and its kind) or a
-  trait, so coherence's `Universe`, the solver's impl tables, the
+  trait, so the solver's impl tables, the
   conflict checks, template lookup and the method index decode only
   those records.
 - **Mentions.** An interface entry stores the units its interface
@@ -658,7 +655,7 @@ manifest. Interfaces enter the ordinary cache on first use.
 ### 3.17 Impl Tables
 
 The solver asks for the impls of one trait, fast-rejected by the head's
-outer constructor. Coherence asks for all heads of one trait. Method
+outer constructor. Method
 lookup asks for the inherent impls of one type.
 
 `hd_types::solver::ImplTable`, built by `hd_iface::impl_table`, has row columns `trait_`, `def`,
@@ -733,7 +730,7 @@ its own walk, preorder comparison or loop rule.
 
 ### 3.19 Per-Body Checker Scratch
 
-Everything a body check mutates is in `hd_check::body::Ck`, made per
+Everything a body check mutates is in `Ck` (`selfhost/src/check/body.hd`), made per
 body: the TIR builder, the local pool, the inference table, scope and
 loop stacks, pending goals, fuel and the body's memo. `BodyCx` holds the
 module-level context the bodies share.

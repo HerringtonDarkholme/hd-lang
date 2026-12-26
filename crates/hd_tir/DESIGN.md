@@ -10,123 +10,69 @@ file keeps the summary of body checking and the TIR definition.
 
 #### 4.13.1 Stages Per Module
 
-One `ModulePrep(m)` task runs three stages in order; Body and Finish
-run only on a cache miss.
+The checker is hd code (`selfhost/src/check`), a job of the front stage. It
+checks a module at once, on the module's own thread; the modules of a unit
+are checked in parallel. `ModulePrep(m)` asks for it on a cache miss, and
+`hd_check::ported` reads what it gives.
 
-| Phase | Stage | Serial or parallel | Work |
-| --- | --- | --- | --- |
-| M1 | `ModulePrep(m)` | serial within the module | full parse if needed; module scope; lower private headers; the module's local impl tables |
-| M2 | Body | parallel across modules; inside a module, bodies run as one batched parallel iterator ([crates/hd_sched/DESIGN.md](../hd_sched/DESIGN.md#62-executors) granularity rule) | infer omitted private results and rows, then check each body against frozen tables |
-| M3 | Finish | serial within the module | write the init summary, sort diagnostics, write the `check` entry |
+| Phase | Work |
+| --- | --- |
+| Declarations | the header checks that need a goal (`header.hd`, `conform.hd`, `derive.hd`, `coherence.hd`), errors that belong to no body |
+| Top level | the module's statements, because an unannotated top-level binding gets its type there |
+| Bodies | each body once, in the order of the names it holds; then the rows that wait (`rows/solve.hd`) |
+| Finish | the initialization order (`late.hd`), the module's summary (`summary.hd`), what the linter reads (`noted.hd`), the answer (`give.hd`) |
 
-Result and row inference runs at the start of
-the body stage, serially, and it checks every private callable that omits its
-result type or row. On a pool thread, the body stage checks the other function
-bodies in batches (`bodies_in_parallel` in `crates/hd_driver/src/lib.rs`).
-Each batch has a context forked from the module's (`hd_check::fork`),
-and what each body adds folds back in source order.
-
-A body's reports depend on whether the module already holds an error
-(`cannot-infer-type`). So the batches run only
-up to the module's first error, and the bodies after it are checked in
-order. Most bodies of ordinary code omit their row, so the serial
-inference at the start of the body stage checks them on one core.
-
-**Each body is checked exactly once per run** (crates/hd_check/DESIGN.md
-(type checking) rule TC-4). A body checked early for its result type or
-row is final; the body stage takes it at its source position instead of
-checking it again. The module's top-level statements are checked first,
-because unannotated top-level bindings get their types there
-([crates/hd_check/DESIGN.md (type checking) §1.7](../hd_check/DESIGN.md#17-body-tasks-and-the-exactly-once-rule)).
+**Each body is checked to its end once** (crates/hd_check/DESIGN.md (type
+checking) rule TC-4). A body that reads an omitted result not known yet
+waits for that one, below.
 
 **What a one-function edit costs.** An edit rechecks the whole edited
-module: M2 over every body dominates. Diagnostics print before any entry
-is published, and the TIR is written only for an error-free module.
+module: its bodies dominate. Diagnostics print before any entry is
+published, and the TIR is written only for an error-free module.
 
-**Omitted result types.** A private function or inherent method without
-`-> T` is registered (`hd_check::results`). Every read of a callee's
-signature goes through `Ck::with_result`, which checks a pending callee
-right there, depth first, with its own `DiagBuf`. The result is a join
-variable (`join_target`), so the final value and the `return` operands
-take the least common type and the row union. A callee already in
-progress closes a cycle: `recursive-function-needs-result-type`,
-reported once at the cycle's first function in source order; the call is
-poison. `ModuleFinish` writes the inferred results into the module's
-items. A top-level statement is a literal-class body of its own, so a
-top-level binding's class closes at the end of its statement
-(`types.literal.local.class.open`). A body that a top-level
-statement reaches therefore sees the binding's type.
+**Omitted result types** (`results.hd`). A body that reads the result of a
+function that writes none, and that is not checked yet, waits: its check is
+dropped and runs again after that one's. The bodies wait on a list, so no
+chain of functions takes native recursion. The bodies are taken in the order
+of the names they hold, so only one in a cycle of names waits, and a body
+that waits twice has every function it names checked before its third check,
+which is its last. The final value and the `return` operands of an omitted
+result take the least common type and the row union (`joined.hd`). A
+function that is itself waiting closes a cycle:
+`recursive-function-needs-result-type`, reported once at the cycle's first
+function in source order. A top-level statement is a literal-class body of
+its own, so a top-level binding's class closes at the end of its statement
+(`types.literal.local.class.open`).
 
-**M3: inferred rows.** A row is final before the module's items are
-written. The checker freezes nonidentity provider evidence before body
-publication; codegen keeps exact-key lookup for identity entries. A private function or inherent method without a `$` clause joins
-the same registry (local `fn`s are closures, §4.13.4). Its body's bottom
-frame is `Inferred`: it takes each key and row parameter the body uses
-outside its own `$.with` blocks. Solving rows before any caller reads
-them keeps pending rows out of published types. A final indexed pass
-records checked supertrait suppliers without changing row inference.
+**Omitted rows** (`rows/`). A private function or inherent method without a
+`$` clause takes each key and row parameter that its body uses outside its
+own `$.with` blocks.
 
-- **Order.** Rows never order checking. A body is checked early only for
-  an omitted result, or when a closure, a test case or a function value
-  needs the row now (then also the unchecked bodies its row waits on).
-  A body checked during the top-level statements sees the annotated
-  bindings of later statements, declared ahead, so its read of one is
-  `top-level-read-before-initialization`, not an unknown name. A call of
-  a callee whose row is open records an edge (`RowEdge`): the callee, the
-  call's type arguments by owner, and the keys of the `$.with` blocks
-  around the call. Under a written row, the call records a deferred
-  entailment check instead. A closure call or function value of a
-  callable not checked yet waits: the reading body is checked again
-  after it. One whose row waits only on the bodies being checked, its
-  own group's, is an open read: a row parameter of the reading body
-  that stands for the edge's row. Its requirements are edges or
-  deferred checks, a conversion or row comparison naming it is deferred,
-  and the body takes the solved rows in its types and conversion kinds
-  when the body stage takes it (`results::take`), as GHC zonks a binding
-  group after solving it.
-- **Strongly connected groups.** When a body finishes, its row waits if
-  an edge reaches a callable not yet checked, directly or through a
-  waiting row. Otherwise it is solved with every other ready waiting
-  row: a monotone pass over the edges in source order, `row(f) =
-  uses(f) ∪ subst(row(g)) − minus` per edge, until nothing grows. That
-  is the least solution
-  ([`req.row.omitted.cycle`](../../spec/lang/11-requirements-and-suspension.md#r-req.row.omitted.cycle)).
-  Every row still waiting after a settle is blocked, so the next settle
-  looks only at rows that reach a callable checked since: a Tarjan
-  search from those callables' rows and their callers' rows, which
-  stops at a row with an edge to a callable not done. Each solved group
-  then seeds a search from its callers. A settle costs the rows and
-  edges it visits, not every waiting row. The sweep checks every
-  registered body, so every row is solved before the body stage reads
-  one. The deferred checks run when it takes their body (the top-level
-  statements' with the module's reports): an entailment under a written
-  row, `missing-requirement` at the call, and a function value's row or
-  an invariant row equality, `type-mismatch`.
+- **Order.** Rows never order checking. A call whose callee's row is not
+  known leaves an edge (`Edge`): the callee, the call's type arguments, and
+  the keys of the `$.with` blocks around the call. Until the row is found, it
+  stands in the body's types as a row parameter of an owner that no
+  declaration has (`rows/pending.hd`), and each type takes the solved rows
+  afterwards, as GHC zonks a binding group after solving it.
+- **Strongly connected groups.** Rows are solved callees first, one group at
+  a time. In a group, a semi-naive worklist finds the least rows
+  ([`req.row.omitted.cycle`](../../spec/lang/11-requirements-and-suspension.md#r-req.row.omitted.cycle)):
+  only a row's new keys cross its edges. For K distinct keys this costs
+  O((rows + edges) * K).
 - **Termination.** The solve only adds keys, and keys come from a finite
   set unless a generic member calls itself at a growing argument
-  (`g[T]` calling `g[List[T]]`). A key nested past depth 32 is not added
-  and is `instantiation-too-deep` at the call. A body that stops with
-  "not implemented" has the empty row.
-- **Local function groups.** A named local function without a `$`
-  clause starts a group with the local functions inside it. The group is
-  checked once. Each member's row is a fresh row parameter, each call
-  records an equation `row(f) ⊇ uses(f) ∪ subst(row(g)) − minus`, and
-  each check that needs a solved row is deferred: a conversion, an
-  entailment under a written row, an invariant row equality. At the
-  group's end the same monotone pass solves the equations and the
-  solution replaces the parameters in the group's types, as OutsideIn(X)
-  solves implication constraints and Koka solves effect rows. The
-  deferred checks run with the body's others. A `Fn` bound on a function value whose
-  row the group decides waits as a stalled goal does.
-- **Cache.** `ModuleFinish` writes each solved row into the module's
-  items next to the inferred results. A row never enters a unit
-  interface: only private callables infer, so no other module's
-  `check_key` sees it, and a row changes only with the module's source,
-  which `check_key(m)` covers.
+  (`g[T]` calling `g[List[T]]`). A key nested past depth 32 is
+  `instantiation-too-deep` at the call.
+- **Local functions.** The row of a local function or closure that its own
+  body names stands in the same way, and is known where the function ends,
+  but for the rows of the functions around it that it calls.
+- **Cache.** The solved rows go into the module's items next to the inferred
+  results. A row never enters a unit interface: only private callables infer,
+  so no other module's `check_key` sees it, and a row changes only with the
+  module's source, which `check_key(m)` covers.
 
-**The Check Stage Frame.** A ported check stage (#3384,
-`hd_driver::selfhost`) stands in for `check_fn_body` one body at a time.
-It is a job of the front stage (`selfhost/src/front.hd`), the job
+**The Check Stage Frame.** `hd_driver::selfhost` runs the checker as a job
+of the front stage (`selfhost/src/front.hd`), the job
 `goal bodies` of the frame of
 [crates/hd_iface/DESIGN.md §4.13](../hd_iface/DESIGN.md#413-the-stage-frame),
 which gets no other input. Each module that reaches its body stage calls it
@@ -143,7 +89,7 @@ that built the module's unit checks it from what it holds.
   length and bytes of its errors that belong to no body (the errors of its
   declarations; with one, the module is refused, whatever its bodies are),
   what its derivations add, a method and its finished TIR each
-  (`hd_check::ported::Derivations`), or why the Rust checker makes them, and
+  (`hd_check::ported::Derivations`), and
   for a module whose job line is `facts 0` what the linter reads of it
   (`SourceFacts::read`), then for each body its
   module's index in the job, the row of its definition, a byte that says
@@ -157,7 +103,8 @@ that built the module's unit checks it from what it holds.
     fix-its; the reason why the rest of the body was not checked, or an
     empty string; and the definition whose error the body is refused for,
     or `NONE`.
-  - *Declined* (2): the reason.
+  - *Declined* (2): the reason. It is a bug of the checker: `unsupported`
+    is reported with it, and each reason in the code names what rules it out.
 
   An error's spans are bytes of the body's file. They are right only in the
   run that made them: the driver places them at once, and nothing writes
@@ -173,33 +120,16 @@ that built the module's unit checks it from what it holds.
   errors. The byte's values only grow
   (`selfhost/src/check/part.hd`). Two bodies of one key, or an unknown part,
   make the frame unreadable, which is a bug of the stage.
-- **Refused bodies.** A refusal is final: the Rust checker does not check
-  the body again. `hd_check::ported` reports the errors and gives one poison
-  value, as for a body that ran out of fuel. The stage reports only an
-  error it is certain of. An error it only suspects declines the body, with
-  a reason that names the code (`CODE: words`). One mistake gives one error
+- **Refused bodies.** `hd_check::ported` reports the errors and gives one poison
+  value, as for a body that ran out of fuel. One mistake gives one error
   (rustc's `ErrorGuaranteed`): a value that does not fit counts as one of
   the type expected, and a type nobody could find is poison, of which
   nothing is reported. A body that reads such a type from a refused one has
   no error of its own and names that one. The driver refuses a frame in
   which no error stands behind such a body, so none fails in silence.
-- **Declined bodies.** The stage declines a body that holds a form it does
-  not port, and the Rust checker takes the whole body. `HD_WORK`'s
-  `stage_bodies` counts the bodies it checked or refused.
-- **Order.** `hd_check::ported` answers inside `check_fn_body`, which
-  result and row inference, summaries and the body stage all go through.
-  The body's initialization facts come from its TIR and from the
-  implementations beside it.
-- **Nothing else.** The stage declines a body that needs any other fact of
-  the check: a crossing closure, a reference to `dbg`, a callable a
-  template names, a structure a template reads, a conversion that a solved
-  row decides.
-- **Not asked.** A REPL input (it sees earlier inputs' bindings), a run
-  that collects source facts, a template's opt-in, and the second body of
-  a `@cfg` pair.
-- **Cost.** The unit's resolution once more, one check a body, and one
-  decode and one pass for each body given. Sharing the resolve stage's
-  result would save the first.
+- **Cost.** The unit's resolution, one check a body, and one decode and one
+  pass for each body given. An instance that resolved the unit checks it from
+  what it holds.
 
 #### 4.13.2 The Inference Engine
 
@@ -220,7 +150,7 @@ that built the module's unit checks it from what it holds.
   solution exists and `ambiguous-type` when several do. The permission
   join, the instantiation choice and its trial bound are in
   [crates/hd_check/DESIGN.md (type checking) §2.4 and §3.4](../hd_check/DESIGN.md#24-calls-and-use-site-type-arguments).
-- **Tables.** `InferTable` (`crates/hd_types/src/unify.rs`) is union-find
+- **Tables.** `InferTable` (`selfhost/src/types/unify.hd`) is union-find
   with union by rank and no path compression, so a lookup never writes
   and a rollback undoes each link exactly. Literal widths follow
   [Literal Inference](../../docs/compiler/goals.md#literal-inference):
@@ -304,7 +234,7 @@ design:
   final value plus `return` operands of a closure or result-inferred
   function (`req.row.union.literal`, `req.row.union.sites`) all take the
   union of their rows. Each site joins into a *join variable*
-  (`Ck::join_target`, `hd_check/src/join.rs`). Each later value meets
+  (`Ck::join_target`, `selfhost/src/check/joined.hd`). Each later value meets
   the type so far, and at the site's top level two function types meet
   at the union of their rows (`Ck::lct_meet`,
   `types.lct.row-union-every-site`).
@@ -407,7 +337,7 @@ instruction.
 #### 4.13.8 Exhaustiveness
 
 Maranget's usefulness algorithm over the pattern matrix, with literal
-ranges, `Option` and tuples (`crates/hd_check/src/pat.rs`).
+ranges, `Option` and tuples (`selfhost/src/check/useful.hd`).
 
 - Each matrix cell visited costs one fuel step, so a pathological match
   stops instead of hanging (§4.15).
@@ -565,7 +495,7 @@ cycle that spans several modules of a unit, through a use loop, needs
 the bodies of all of them: a body-derived fact across modules.
 
 So `ModuleFinish` writes an **init summary** per module
-(`hd_check::init::InitSummary`), from the facts the checker records
+(`selfhost/src/check/summary.hd`), from the facts the checker records
 while it checks (never from TIR): for each function and top-level
 statement, the top-level bindings it reads directly, the same-unit
 functions it calls, and the dispatch sets it calls through
@@ -718,7 +648,7 @@ is readonly; `Read [@g]` has the binding's type.
 
 | Tag | Operands | Type rule |
 | --- | --- | --- |
-| `ItemRef` | a: `[item DefId]`, b: `[type arguments]` | the item's function type, instantiated (functions, variant constructors, unbound method references, receiver first). The type arguments are the owner's, then the item's own: an inherent member's impl arguments; a trait member's `Self`, then the trait's arguments. A bound reference `value::name` is no `ItemRef`: it is a `Closure` whose body calls the method on a captured local holding the receiver (`hd_check/src/fnref.rs`) |
+| `ItemRef` | a: `[item DefId]`, b: `[type arguments]` | the item's function type, instantiated (functions, variant constructors, unbound method references, receiver first). The type arguments are the owner's, then the item's own: an inherent member's impl arguments; a trait member's `Self`, then the trait's arguments. A bound reference `value::name` is no `ItemRef`: it is a `Closure` whose body calls the method on a captured local holding the receiver (`selfhost/src/check/fnref.hd`) |
 | `ProviderGet` | a: `[key type]` | the key's provider type (`$.use(K)`) |
 | `Hole` | a: expected type | the expected type; only in a module with errors |
 | `Poison` | none | poison; only in a module with errors |
@@ -793,7 +723,7 @@ references), then the member (methods and associated functions, never
 fields), then the written type arguments: the owner's, then the member's
 own, with trailing slots inferred or defaulted, over-long lists rejected
 (`fn.generic.explicit.*`, `argument-count`), and row slots after `$`.
-That is `hd_check/src/fnref.rs` (`member_of`, vars, substitution) with
+That is `selfhost/src/check/fnref.hd` (`member_of`, vars, substitution) with
 the value path's expected-type fit replaced by ordinary call checking.
 The result is an ordinary `Call`: an `Item` callee, or a `TraitMethod`
 with the solver's choice for trait members. No new TIR node.
@@ -1098,7 +1028,7 @@ impl TirBuilder {
   pushes the constant with its class variable as its type
   (`TirBuilder::const_value`). Before `finish` the checker's final pass
   resolves every `consts` type, as it resolves instruction types
-  (`finish_with`, `crates/hd_check/src/body.rs`). No placeholder bits and
+  (`finish_with`, `selfhost/src/check/body.hd`). No placeholder bits and
   no operand rewrite are needed, since the `Ref` names the row whatever
   its type turns out to be.
 - **Captures.** A closure's captures are collected while its body is
@@ -1230,7 +1160,7 @@ The verifier checks each of these:
     record's type words, has no generic local function's sub-body, and
     has no trait call chosen through a bound (`Bound`) at a receiver that
     is not a trait value (instance TIR's verifier):
-    `hd_mono::instantiate` chooses each one at a concrete receiver as an
+    `pkg.mono.instance.instantiate` chooses each one at a concrete receiver as an
     `Impl` or `Builtin` call. The driver marks each body it owns for an
     instance before the ownership passes, and `pkg.tir.owned.verify` checks the
     passes' output.

@@ -144,14 +144,6 @@ pub struct Counters {
     /// a build that verifies the ownership passes or one a test armed to
     /// (`testing::verify_stored_bodies`).
     pub stored_verified: usize,
-    /// Cold and invalidated reachability lists, validated hits and audits.
-    pub effects_scanned: usize,
-    pub effects_reused: usize,
-    pub effects_verified: usize,
-    /// Bytes of the prior reachability pack indexed and of this
-    /// collection's lists, excluding the store entry's framing.
-    pub effects_bytes_read: usize,
-    pub effects_bytes_built: usize,
     /// The bodies a release walk decoded from their stored inlined form
     /// because their component's passes ran, by item path, sorted
     /// (#2826): the walk reads a stored body's callees and memory
@@ -167,7 +159,7 @@ pub struct Counters {
     pub decl_rows: usize,
     /// The work of the inliner's callee preparation.
     pub inline_work: InlineWork,
-    /// Generic instance bodies built (`hd_mono::instantiate`): one per
+    /// Generic instance bodies built (`pkg.mono.instance.instantiate`): one per
     /// distinct item and type arguments the run owns.
     pub instances_built: usize,
     /// How many unit interface item records were decoded from blobs:
@@ -177,8 +169,6 @@ pub struct Counters {
     /// the solver's tables and the method index read whole: the ones the
     /// run named.
     pub iface_other_records: usize,
-    /// Impl head pairs the coherence check unified (§4.12.3).
-    pub overlap_pairs: usize,
     pub emitted: usize,
     pub stage_ns: BTreeMap<&'static str, u64>,
     pub deep_hashes: BTreeMap<String, Hash128>,

@@ -811,6 +811,7 @@ lang/references/dependent-results/conflicts-through-aliases/tuple-rest-reference
 lang/references/dependent-results/conflicts-through-aliases/tuple-rest-reference-ends-at-last-use.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.conflict
 lang/expressions/postfix-expressions/indexing/list-index-out-of-bounds.hd	runtime	panic	lang/05-expressions.md#indexing
 lang/expressions/postfix-expressions/indexing/counted-index-guards-preserve-early-exits.hd	runtime	accept	lang/05-expressions.md#indexing
+lang/expressions/postfix-expressions/indexing/index-set-of-one-key-type-is-chosen-by-the-value.hd	runtime	accept	lang/05-expressions.md#r-expr.index.trait.write-ref
 lang/expressions/postfix-expressions/indexing/counted-index-guards-keep-out-of-range-panics.hd	runtime	panic	lang/05-expressions.md#indexing
 lang/types/numeric-conversions/integer-negation-overflow.hd	runtime	panic	lang/04-type-system.md#numeric-conversions
 lang/expressions/postfix-expressions/indexing/list-set-out-of-bounds.hd	runtime	panic	lang/05-expressions.md#indexing
@@ -986,6 +987,7 @@ lang/traits/generic-bounds-and-static-dispatch/an-associated-type-binding-fixes-
 lang/traits/generic-bounds-and-static-dispatch/bounds-a-bound-two-levels-deep-proves.hd	type	accept	lang/09-traits.md#r-trait.bound.depth
 lang/traits/traits.hd	type	accept	lang/09-traits.md
 lang/control-flow/break-continue-and-loop-else/break-value-without-else.hd	type	reject	lang/06-control-flow.md#break-continue-and-loop-else
+lang/control-flow/return/bare-return-in-a-function-with-a-result.hd	type	reject	lang/06-control-flow.md#r-flow.return.bare
 lang/control-flow/return/top-level-return.hd	type	reject	lang/06-control-flow.md#return
 lang/control-flow/return/top-level-nested-return.hd	type	reject	lang/06-control-flow.md#return
 lang/control-flow/return/top-level-loop-return.hd	type	reject	lang/06-control-flow.md#return
@@ -1248,6 +1250,9 @@ lang/control-flow/using-bindings/using-trait-value-race-loser-disposes.hd	runtim
 lang/control-flow/using-bindings/using-trait-value-dispose-waits.hd	runtime	accept	lang/06-control-flow.md#r-flow.using.async.suite-suspends
 lang/control-flow/using-bindings/using-reference-disposes.hd	runtime	accept	lang/06-control-flow.md#r-flow.using.reference.v2
 lang/control-flow/using-bindings/using-sync-and-async-order.hd	runtime	accept	lang/06-control-flow.md#r-flow.using.order.v2
+lang/control-flow/using-bindings/using-a-value-whose-type-holds-a-literal.hd	runtime	accept	lang/06-control-flow.md#r-flow.using.forms.split
+lang/control-flow/using-bindings/a-later-use-tells-what-using-disposes.hd	runtime	accept	lang/04-type-system.md#r-types.literal.local.class.open
+lang/control-flow/using-bindings/a-later-use-tells-the-key-that-using-needs.hd	type	reject	lang/11-requirements-and-suspension.md#r-req.row.entail.member
 std/ops/scope-guards/scope-guard-row.hd	runtime	accept	std/ops.md#scope-guards
 std/ops/library-defer/library-defer-lifo.hd	runtime	accept	std/ops.md#r-std-ops.defer.order
 lang/requirements/suspending-functions/defer-block-on-indirect.hd	runtime	panic	lang/11-requirements-and-suspension.md#r-req.drive.block-on.indirect
@@ -1385,6 +1390,8 @@ lang/requirements/requirement-rows/requirement-row-plus-list.hd	type	accept	lang
 lang/requirements/requirement-rows/requirement-row-duplicate-keys.hd	type	accept	lang/11-requirements-and-suspension.md#requirement-rows
 lang/requirements/provider-access/use-without-provider.hd	type	reject	lang/11-requirements-and-suspension.md#provider-access
 lang/requirements/provider-access/use-result-escapes-through-a-free-lifetime.hd	type	reject	lang/11-requirements-and-suspension.md#r-req.use.value.local
+lang/requirements/provider-access/use-result-chosen-in-a-block-is-used-after-it.hd	runtime	accept	lang/11-requirements-and-suspension.md#r-req.use.value.local
+lang/requirements/provider-access/use-result-used-after-its-provider-scope.hd	type	reject	lang/11-requirements-and-suspension.md#r-req.use.value.local
 lang/requirements/provider-access/use-result-stored-in-a-caller-place.hd	type	reject	lang/11-requirements-and-suspension.md#r-req.use.value.local
 lang/requirements/provider-access/provider-value-type-mismatch.hd	type	reject	lang/04-type-system.md#r-types.assign.mismatch
 lang/requirements/provider-scopes/nested-provider-scope.hd	runtime	accept	lang/11-requirements-and-suspension.md#provider-scopes
@@ -2420,6 +2427,7 @@ lang/modules/prelude/it-shadowed.hd	type	reject	lang/10-modules.md#r-module.prel
 lang/modules/standard-testing/suspending-test-body.hd	runtime	accept	lang/10-modules.md#r-module.testing.it.body
 lang/control-flow/return/test-body-return.hd	runtime	accept	lang/06-control-flow.md#r-flow.return.callback
 lang/expressions/postfix-expressions/propagation/test-body-explicit-closure.hd	runtime	accept	lang/05-expressions.md#r-expr.try.test.explicit-closure
+lang/expressions/postfix-expressions/propagation/test-body-final-value-not-void.hd	type	reject	lang/05-expressions.md#r-expr.try.test.final-value
 lang/expressions/postfix-expressions/propagation/test-body-string-error.hd	type	reject	lang/05-expressions.md#r-expr.try.test.converts.reference-values
 std/testing/table-test-rows/it-each-rows.hd	runtime	accept	std/testing.md#r-std-testing.it-each
 lang/modules/standard-testing/unit-test-missing-requirement.hd	type	reject	lang/10-modules.md#r-module.testing.unit-row.test-runner
@@ -2608,6 +2616,7 @@ lang/requirements/requirement-rows/row-aliases/row-alias-cycle.hd	type	reject	la
 lang/requirements/requirement-rows/least-row-solutions/ambiguous-row-pattern.hd	type	reject	lang/11-requirements-and-suspension.md#r-req.row.least.ambiguous
 lang/requirements/requirement-rows/least-row-solutions/ambiguous-row-pattern-parameter-line.hd	type	reject	lang/11-requirements-and-suspension.md#r-req.row.least.ambiguous.reported
 lang/requirements/requirement-rows/least-row-solutions/row-pattern-fixed-by-parameter.hd	type	accept	lang/11-requirements-and-suspension.md#r-req.row.least.fixed
+lang/requirements/requirement-rows/least-row-solutions/a-row-fixed-inside-another-type.hd	runtime	accept	lang/11-requirements-and-suspension.md#r-req.row.least.fixed
 lang/requirements/requirement-rows/row-subsumption/row-subsumption-list.hd	type	accept	lang/11-requirements-and-suspension.md#r-req.row.subsume
 lang/requirements/requirement-rows/row-subsumption/row-subsumption-sites.hd	type	accept	lang/11-requirements-and-suspension.md#r-req.row.subsume.sites
 lang/requirements/requirement-rows/row-subsumption/row-subsumption-missing-key.hd	type	reject	lang/11-requirements-and-suspension.md#r-req.row.subsume.missing
@@ -4103,6 +4112,8 @@ lang/types/variance/contravariant-inferred-invariant-result.hd	type	reject	lang/
 lang/types/generics/generic-representation/generic-storage-invokes-callables.hd	runtime	accept	lang/04-type-system.md#r-types.generic.unobservable
 lang/types/generics/generic-representation/generic-storage-callable-list-identity.hd	runtime	accept	lang/04-type-system.md#r-types.generic.unobservable
 lang/requirements/requirement-polymorphism/row-parameter-callable-in-list.hd	runtime	accept	lang/11-requirements-and-suspension.md#r-req.poly.row-parameter
+lang/requirements/requirement-polymorphism/a-key-holds-a-projection-of-a-bound.hd	runtime	accept	lang/11-requirements-and-suspension.md#r-req.key.binding.identity
+lang/requirements/requirement-polymorphism/a-later-use-tells-the-type-of-a-key.hd	runtime	accept	lang/11-requirements-and-suspension.md#r-req.key.binding.identity
 lang/requirements/requirement-rows/entailment/generic-requirement-key-substitution.hd	runtime	accept	lang/11-requirements-and-suspension.md#r-req.row.entail.generic
 lang/requirements/requirement-rows/entailment/a-wide-row-finds-each-key-and-a-trait-value-its-supertrait-method.hd	runtime	accept	lang/11-requirements-and-suspension.md#r-req.row.entail.member
 lang/requirements/requirement-rows/entailment/a-listed-key-supplies-its-supertrait-keys.hd	type	accept	lang/11-requirements-and-suspension.md#r-req.row.entail.super
@@ -4143,11 +4154,13 @@ std/cmp/derived-equality/derived-equality-members.hd	runtime	accept	std/cmp.md#r
 lang/traits/trait-implementations/comparison-traits/derived-debug-newtype.hd	runtime	accept	lang/09-traits.md#r-trait.derive.newtype.templated
 std/testing/runner-capabilities/test-runner-every-registration-form.hd	type	accept	std/testing.md#r-std-testing.runner.body-property
 lang/types/type-inference-boundaries/ambiguous-requirement-key-solution.hd	type	reject	lang/04-type-system.md#r-types.infer.ambiguous.code
+lang/types/type-inference-boundaries/an-open-layer-takes-no-implementation-as-a-guess.hd	type	reject	lang/04-type-system.md#r-types.infer.ambiguous.code
 lang/types/type-inference-boundaries/ambiguous-requirement-key-annotated.hd	type	accept	lang/04-type-system.md#r-types.infer.ambiguous
 lang/names/name-categories/method-type-parameter-reuses-impl-parameter.hd	type	reject	lang/03-names-and-scopes.md#r-names.type-param.no-redeclare.method
 lang/names/name-categories/local-data-reuses-type-parameter.hd	type	reject	lang/03-names-and-scopes.md#r-names.type-param.no-redeclare.body
 lang/names/name-categories/local-value-reuses-type-parameter.hd	type	reject	lang/03-names-and-scopes.md#r-names.type-param.no-redeclare.body
 lang/names/name-categories/type-parameter-shadows-module-name.hd	type	accept	lang/03-names-and-scopes.md#r-names.type-param.shadow
+lang/names/name-categories/type-parameter-hides-a-function-and-a-binding.hd	runtime	accept	lang/03-names-and-scopes.md#r-names.type-param.shadow
 lang/types/variance/covariant-mut-self-method-parameter.hd	type	reject	lang/04-type-system.md#r-types.variance.surface.mut-self
 lang/types/variance/variance-contravariant-target-parameter.hd	type	accept	lang/04-type-system.md#r-types.variance.target.derived
 lang/types/variance/variance-contravariant-target-result.hd	type	reject	lang/04-type-system.md#r-types.variance.target.check
@@ -4272,6 +4285,8 @@ lang/traits/trait-implementations/implementation-ownership/outer-constructor-per
 lang/data/shared-enum-constructor-data/shared-enum-data-computed-once.hd	runtime	accept	lang/08-data-and-enums.md#shared-enum-constructor-data
 lang/requirements/requirement-rows/closure-result-keeps-requirement-row.hd	runtime	accept	lang/11-requirements-and-suspension.md#requirement-rows
 lang/traits/trait-implementations/trait-default-method-instantiates-params.hd	runtime	accept	lang/09-traits.md#trait-implementations
+lang/traits/trait-implementations/a-type-without-a-name-is-no-trait.hd	type	reject	lang/09-traits.md#r-trait.impl.explicit
+lang/traits/trait-implementations/an-associated-function-is-no-method-through-a-bound.hd	type	reject	lang/03-names-and-scopes.md#r-names.method-lookup.unknown
 lang/requirements/cancellation/user-defined-join.hd	type	accept	lang/11-requirements-and-suspension.md#r-req.combinator.all-typing
 lang/types/primitive-types/expected-i32-found-usize.hd	type	reject	lang/04-type-system.md#r-types.usize.primitive
 lang/modules/path-inferred-modules/std-child-path-through-parent.hd	type	reject	lang/10-modules.md#r-module.path.no-std-child-import
@@ -4616,6 +4631,7 @@ std/net/local-address/net-local-address.hd	runtime	accept	std/net.md#local-addre
 lang/modules/prelude/process-not-granted.hd	runtime	accept	lang/10-modules.md#r-module.process.not-granted
 std/fs/file-system-errors/not-granted-display.hd	runtime	accept	std/fs.md#r-std-fs.error.not-granted.plain
 lang/traits/trait-implementations/overlap/impl-head-projection.hd	type	reject	lang/09-traits.md#r-trait.overlap.head-projection
+lang/traits/trait-implementations/overlap/two-modules-that-do-not-name-each-other-overlap.hd	type	reject	lang/10-modules.md#r-module.interface.coherence
 lang/expressions/unary-and-binary-operators/identity/function-field-identity.hd	type	reject	lang/05-expressions.md#r-expr.is.function.operand
 lang/types/literal-types/literal-classes-separate-widths.hd	type	accept	lang/04-type-system.md#r-types.literal.local.class.meet
 lang/requirements/provider-scopes/dynamic-row-parameter-nearest.hd	runtime	accept	lang/11-requirements-and-suspension.md#r-req.with.nearest.row-parameter
@@ -4978,6 +4994,7 @@ lang/control-flow/match-expressions/nested-and-data-patterns/match-data-unknown-
 lang/control-flow/match-expressions/nested-and-data-patterns/match-data-duplicate-field.hd	type	reject	lang/06-control-flow.md#r-flow.match.data.fields.duplicate
 lang/control-flow/match-expressions/nested-and-data-patterns/match-empty-data-pattern.hd	type	accept	lang/06-control-flow.md#r-flow.match.data.empty
 lang/control-flow/match-expressions/unit-pattern/match-unit-pattern-ok.hd	runtime	accept	lang/06-control-flow.md#r-flow.match.unit
+lang/control-flow/match-expressions/unit-pattern/a-match-on-the-unit-value.hd	runtime	accept	lang/06-control-flow.md#r-flow.match.unit
 lang/names/function-and-closure-scopes/generic-parameters-visible-in-body.hd	type	accept	lang/03-names-and-scopes.md#r-names.generic.params.visible
 lang/names/function-and-closure-scopes/local-function-is-a-value.hd	runtime	accept	lang/03-names-and-scopes.md#r-names.local-fn.name
 lang/names/function-and-closure-scopes/local-function-recurses.hd	runtime	accept	lang/03-names-and-scopes.md#r-names.local-fn.visible
@@ -5303,6 +5320,7 @@ lang/functions/recursion/recursive-closure-a-let-binding-calls-the-closure-it-is
 lang/functions/recursion/recursive-closure-a-let-binding-with-an-expected-type-recurses.hd	runtime	accept	lang/07-functions.md#r-fn.recursion.closure.ordinary-binding
 lang/functions/recursion/recursive-closure-a-nonrecursive-closure-binding-still-works.hd	runtime	accept	lang/07-functions.md#r-fn.recursion.closure.ordinary-binding
 lang/functions/recursion/recursive-closure-a-recursive-closure-captures-another-local.hd	runtime	accept	lang/07-functions.md#r-fn.recursion.closure.ordinary-binding
+lang/functions/recursion/a-generic-local-function-calls-itself-at-another-type.hd	runtime	accept	lang/07-functions.md#r-fn.local.declare
 lang/functions/function-types-and-values/method-references/receiver-method-references.hd	runtime	accept	lang/07-functions.md#r-fn.ref.bound.address
 lang/functions/methods-and-receivers/reference-receivers.hd	type	accept	lang/07-functions.md#r-fn.method.receiver-forms
 lang/functions/methods-and-receivers/receiver-ref-mut-on-short-binding.hd	type	reject	lang/07-functions.md#r-fn.method.auto-address.place-writable
@@ -5572,6 +5590,7 @@ lang/annotations/typed-derivation/walkers-describers-and-sources/a-walker-cannot
 lang/annotations/typed-derivation/walkers-describers-and-sources/source-skips-member-without-default.hd	type	reject	lang/14-annotations.md#r-annot.impl-fact.skips.no-default
 lang/annotations/typed-derivation/build-reads-each-member-from-a-source.hd	runtime	accept	lang/14-annotations.md#typed-derivation
 lang/annotations/typed-derivation/a-method-named-like-a-source-member-releases-its-owned-string.hd	runtime	accept	lang/14-annotations.md#typed-derivation
+lang/annotations/typed-derivation/derive-a-hash-of-never.hd	type	reject	lang/09-traits.md#r-trait.derive.field-missing-trait
 lang/traits/runtime-type-identity/downcast-ref-unboxes-a-scalar.hd	runtime	accept	lang/09-traits.md#runtime-type-identity
 lang/traits/runtime-type-identity/downcast-mut-and-bound-receivers.hd	runtime	accept	lang/09-traits.md#runtime-type-identity
 lang/traits/runtime-type-identity/runtime-type-names-the-recorded-type.hd	runtime	accept	lang/09-traits.md#runtime-type-identity
@@ -5741,6 +5760,7 @@ lang/control-flow/match-expressions/arms-and-guards/a-guard-cannot-mutably-borro
 lang/control-flow/match-expressions/arms-and-guards/a-guard-cannot-call-a-mutating-method-on-the-matched-place.hd	type	reject	lang/06-control-flow.md#r-flow.match.guard.borrow.matched
 lang/control-flow/match-expressions/arms-and-guards/a-guard-cannot-pass-on-the-reference-the-match-reads-through.hd	type	reject	lang/06-control-flow.md#r-flow.match.guard.borrow.matched
 lang/control-flow/match-expressions/arms-and-guards/a-guard-may-change-what-the-match-does-not-read.hd	runtime	accept	lang/06-control-flow.md#r-flow.match.guard.borrow.matched
+lang/control-flow/match-expressions/arms-and-guards/an-arm-solves-the-type-of-the-matched-value.hd	runtime	accept	lang/06-control-flow.md#r-flow.match.subject
 lang/annotations/typed-derivation/derivation-blocks/member-line-lists-block-with-no-trait-takes-a-name-a-call-and-a-concatenation.hd	runtime	accept	lang/14-annotations.md#member-lines
 lang/annotations/typed-derivation/derivation-blocks/member-line-lists-derivation-block-takes-a-name-a-call-and-a-concatenation.hd	runtime	accept	lang/14-annotations.md#member-lines
 lang/annotations/typed-derivation/derivation-blocks/member-line-lists-replace-and-extend-apply-to-a-list-expression.hd	runtime	accept	lang/14-annotations.md#member-lines
@@ -6076,6 +6096,7 @@ lang/types/type-forms/never-list-element.hd	runtime	panic	lang/04-type-system.md
 lang/types/type-forms/never-interpolation-part.hd	runtime	panic	lang/04-type-system.md#r-types.never.assignable
 lang/types/type-forms/never-if-call-argument.hd	runtime	panic	lang/04-type-system.md#r-types.never.assignable
 lang/expressions/evaluation-order/unsigned-comparison-evaluates-operand.hd	runtime	accept	lang/05-expressions.md#r-expr.order.left-to-right
+lang/expressions/evaluation-order/a-part-of-never.hd	type	accept	lang/04-type-system.md#r-types.never.fits
 lang/types/generics/generic-arguments/a-generic-result-method-chain-infers-from-the-return-type.hd	type	accept	lang/04-type-system.md#r-types.generic.infer
 lang/types/generics/inference-through-a-bound/a-try-hint-solves-a-parameter-named-only-in-bounds.hd	type	accept	lang/04-type-system.md#r-types.generic.infer.bound.one
 lang/requirements/suspending-functions/block-on-host-pending-across-resume.hd	runtime	accept	lang/11-requirements-and-suspension.md#r-req.drive.block-on.signature
@@ -6375,6 +6396,7 @@ lang/references/generic-locality/a-trait-method-through-a-generic-implementation
 lang/references/generic-locality/a-store-through-a-returned-mutable-reference-stores-into-the-receiver.hd	type	reject	lang/13-values-and-references.md#r-ref.generic.store
 lang/references/generic-locality/static-bound-unbounded-parameter-argument.hd	type	reject	lang/13-values-and-references.md#r-ref.generic.static.no-local
 lang/references/generic-locality/static-bound-impl-unmet.hd	type	reject	lang/13-values-and-references.md#r-ref.generic.static.impl
+lang/references/generic-locality/a-clone-by-members-asks-what-each-member-asks.hd	type	reject	lang/13-values-and-references.md#r-ref.generic.static.impl
 lang/references/static-references/static-reference-parameter-reads-a-field.hd	type	accept	lang/13-values-and-references.md#r-ref.static.form
 lang/references/static-references/static-reference-sources-and-coercion.hd	runtime	accept	lang/13-values-and-references.md#r-ref.static.place
 lang/references/static-references/static-reference-inferred-bindings.hd	runtime	accept	lang/13-values-and-references.md#r-ref.static.place
@@ -7338,6 +7360,8 @@ lang/names/module-scope/a-single-use-repeating-an-imported-name.hd	type	reject	l
 lang/names/module-scope/a-use-of-a-name-the-module-declares.hd	type	reject	lang/03-names-and-scopes.md#r-names.module.unique.use
 lang/names/module-scope/an-aliased-use-repeating-an-imported-name.hd	type	reject	lang/03-names-and-scopes.md#r-names.module.unique.use
 lang/names/module-scope/importing-one-item-twice-or-renamed-binds-apart.hd	type	accept	lang/03-names-and-scopes.md#r-names.module.unique.use
+lang/names/module-scope/a-use-of-a-name-a-statement-binds.hd	type	reject	lang/03-names-and-scopes.md#r-names.module.unique.use
+lang/names/module-scope/a-use-of-a-name-a-pattern-binds.hd	type	reject	lang/03-names-and-scopes.md#r-names.module.unique.use
 lang/requirements/cancellation/join-list-spread-of-plain-values.hd	type	reject	lang/11-requirements-and-suspension.md#r-req.combinator.all-argument
 lang/expressions/postfix-expressions/calls/calling-a-trait-name.hd	type	reject	lang/05-expressions.md#r-expr.call.apply.not-callable
 lang/types/union-construction-and-matching/union-constructor-with-a-non-union-result.hd	type	reject	lang/04-type-system.md#r-types.union.constructor-context
@@ -7430,6 +7454,8 @@ lang/names/name-categories/a-self-data-literal-in-an-impl-builds-the-target.hd	r
 lang/names/name-categories/a-self-path-in-an-inherent-impl-calls-its-pub-and-private-functions.hd	runtime	accept	lang/03-names-and-scopes.md#r-names.self-type.impl
 lang/names/name-categories/a-self-path-in-a-generic-impl-calls-its-private-functions.hd	runtime	accept	lang/03-names-and-scopes.md#r-names.self-type.impl
 lang/names/name-categories/a-self-variant-in-an-enum-impl-names-the-targets-variant.hd	runtime	accept	lang/03-names-and-scopes.md#r-names.self-type.impl
+lang/names/name-categories/self-names-its-type-in-patterns-and-calls.hd	runtime	accept	lang/03-names-and-scopes.md#r-names.self-type.impl
+lang/names/name-categories/self-is-no-value.hd	type	reject	lang/03-names-and-scopes.md#r-names.type-as-value
 lang/types/type-forms/a-diverging-copy-update-source-checks.hd	type	accept	lang/04-type-system.md#r-types.never.fits
 lang/references/moves/a-negative-copy-implementation-outside-its-target-module.hd	type	reject	lang/13-values-and-references.md#r-ref.negative.invalid
 lang/names/function-and-closure-scopes/a-local-type-names-its-functions-type-parameter.hd	runtime	accept	lang/03-names-and-scopes.md#r-names.local-type.refs
@@ -7480,6 +7506,10 @@ lang/references/moves/an-unbounded-parameter-is-no-argument-for-a-copy-parameter
 lang/traits/method-resolution/a-compiler-supplied-trait-method-is-called-through-a-type.hd	runtime	accept	lang/09-traits.md#r-trait.assoc-call.type.traits
 lang/traits/method-resolution/a-call-through-a-type-with-open-arguments-that-pick-the-trait-cannot-infer.hd	type	reject	lang/09-traits.md#r-trait.resolve.lookup.unknown-argument
 lang/traits/method-resolution/a-call-through-a-parameter-whose-bounds-declare-no-such-method.hd	type	reject	lang/09-traits.md#r-trait.assoc-call.parameter.one
+lang/traits/method-resolution/a-call-chooses-among-a-parameters-bounds.hd	runtime	accept	lang/09-traits.md#r-trait.resolve.instantiation
+lang/traits/method-resolution/several-bounds-of-a-parameter-apply.hd	type	reject	lang/09-traits.md#r-trait.resolve.many-apply
+lang/traits/method-resolution/a-variants-own-values-choose.hd	runtime	accept	lang/09-traits.md#r-trait.resolve.applies
+lang/traits/method-resolution/a-variants-own-value-fits-no-instantiation.hd	type	reject	lang/09-traits.md#r-trait.resolve.no-apply
 lang/traits/dynamic-trait-values/a-trait-qualified-call-on-a-trait-value-reaches-no-opaque-result-member.hd	type	reject	lang/09-traits.md#r-trait.dyn.member.unavailable.error
 lang/traits/dynamic-trait-values/a-trait-qualified-call-on-a-trait-value-reaches-no-generic-member.hd	type	reject	lang/09-traits.md#r-trait.dyn.member.unavailable.error
 lang/functions/declarations/generic-local-function-builds-and-returns-a-struct.hd	runtime	accept	lang/07-functions.md#r-fn.local.declare
@@ -7615,6 +7645,7 @@ lang/control-flow/for-loops/a-list-cursor-is-not-copy.hd	type	reject	lang/06-con
 lang/functions/function-types-and-values/passing-function-values/function-reference-variance-tuple-inputs.hd	runtime	accept	lang/07-functions.md#r-fn.type.declared-variance
 lang/types/optional-types/function-variance-keeps-an-optional-input-invariant.hd	type	reject	lang/04-type-system.md#r-types.option.invariant
 lang/requirements/provider-scopes/a-copied-row-callback-keeps-scoped-and-escaping-providers.hd	runtime	accept	lang/11-requirements-and-suspension.md#r-req.with.nearest.row-parameter
+lang/requirements/provider-scopes/a-provider-that-holds-a-static-reference.hd	runtime	accept	lang/11-requirements-and-suspension.md#r-req.with.type-or-ref
 lang/references/boxes/local-reference-enum-payload-releases-counted-source.hd	runtime	accept	lang/13-values-and-references.md#r-ref.count.local
 lang/references/dependent-results/dependent-result-implicit-counted-field-origin.hd	type	reject	lang/13-values-and-references.md#r-ref.dep.return
 lang/references/dependent-results/dependent-result-explicit-counted-field-origin.hd	type	reject	lang/13-values-and-references.md#r-ref.dep.return
@@ -7679,6 +7710,7 @@ lang/references/dependent-results/writes-while-borrowed/a-helper-over-a-shared-r
 std/collections/uniqlist/function-value-copy-inputs-preserve-owners.hd	runtime	accept	std/collections.md#list-ownership
 std/time/clock/cold-function-value-copy-inputs-keep-owners.hd	runtime	accept	std/time.md#r-std-time.helper.sleep
 lang/functions/function-types-and-values/a-returned-parameter-keeps-its-callers-lifetime.hd	runtime	accept	lang/07-functions.md#function-types-and-values
+lang/functions/function-types-and-values/a-bound-self-method-reference-through-a-reference.hd	runtime	accept	lang/07-functions.md#r-fn.ref.bound
 std/time/clock/manual-clock-sleep-deadline-overflow.hd	runtime	panic	std/time.md#r-std-time.time.millisecond-overflow
 std/time/duration/timestamp-add-overflow.hd	runtime	panic	std/time.md#r-std-time.time.millisecond-overflow
 lang/references/dependent-results/inlined-method-result-argument-keeps-its-loan.hd	runtime	panic	lang/13-values-and-references.md#r-ref.excl.alias.call-loan
@@ -7804,6 +7836,7 @@ lang/traits/generic-bounds-and-static-dispatch/where-bound-impl-misses.hd	type	r
 lang/traits/generic-bounds-and-static-dispatch/where-bound-subject-self.hd	parse	reject	lang/09-traits.md#r-trait.where.subject.error
 lang/traits/generic-bounds-and-static-dispatch/where-bound-subject-unknown.hd	parse	reject	lang/09-traits.md#r-trait.where.subject.error
 lang/traits/generic-bounds-and-static-dispatch/where-bound-subject-free-function.hd	parse	reject	lang/09-traits.md#r-trait.where.subject.error
+lang/traits/generic-bounds-and-static-dispatch/a-projection-inside-a-union-and-a-trait-value.hd	runtime	accept	lang/09-traits.md#r-trait.assoc.projection
 std/option/lazy-fallbacks-and-filtering/option-lazy-methods.hd	runtime	accept	std/option.md#lazy-fallbacks-and-filtering
 std/result/lazy-error-fallbacks/result-lazy-methods.hd	runtime	accept	std/result.md#lazy-error-fallbacks
 std/option/unwrapping-without-a-message/option-unwrap-none.hd	runtime	panic	std/option.md#r-std-option.unwrap.panic
@@ -8038,6 +8071,7 @@ lang/functions/closure-types/a-closure-returning-a-reference-has-its-own-type.hd
 lang/functions/closure-types/a-suspending-closure-has-its-own-type.hd	runtime	accept	lang/07-functions.md#r-fn.closure.own-type
 lang/functions/closure-types/a-suspending-closure-value-starts-several-calls.hd	runtime	accept	lang/07-functions.md#r-fn.closure.own-type
 lang/functions/closure-types/suspending-closures-in-a-generic-local-function-and-a-writing-one-have-their-own-types.hd	runtime	accept	lang/07-functions.md#r-fn.closure.own-type
+lang/functions/closure-types/a-method-of-a-closure.hd	runtime	accept	lang/07-functions.md#r-fn.closure.own-type
 std/process/scripted-process/scripted-which.hd	runtime	accept	std/process.md#executable-lookup
 std/process/scripted-process/process-identity.hd	runtime	accept	std/process.md#r-std-process.current-id.method
 std/process/executable-lookup/host-lookup-signatures.hd	type	accept	std/process.md#executable-lookup
@@ -8045,6 +8079,7 @@ std/process/executable-lookup/missing-process.hd	type	reject	std/process.md#r-st
 lang/traits/dynamic-trait-values/counted-mut-self-stores-self-through-every-call-path.hd	runtime	accept	lang/09-traits.md#r-trait.dyn.ref.counted.member
 lang/traits/dynamic-trait-values/a-required-by-value-method-keeps-a-trait-value-reference-from-its-bound.hd	type	reject	lang/09-traits.md#r-trait.dyn.bound.reference
 lang/traits/dynamic-trait-values/a-default-by-value-method-runs-at-the-trait-value-reference.hd	runtime	accept	lang/09-traits.md#r-trait.dyn.bound.reference
+lang/traits/dynamic-trait-values/a-value-chooses-among-its-supertraits-instantiations.hd	runtime	accept	lang/09-traits.md#r-trait.resolve.instantiation
 lang/requirements/suspending-functions/by-value-receiver-waits-through-a-field.hd	runtime	accept	lang/11-requirements-and-suspension.md#r-req.suspend.bang.point
 std/fs/memory-file-system/explicit-path-dialects.hd	runtime	accept	std/fs.md#memory-file-system
 std/path/path-operations/runtime-host-dialect.hd	runtime	accept	std/path.md#path-operations
@@ -8109,6 +8144,7 @@ lang/expressions/format-specs/a-prefixed-string-takes-no-spec.hd	type	reject	lan
 lang/expressions/format-specs/a-builder-push-writes-spec-pieces-in-place.hd	runtime	accept	lang/05-expressions.md#r-expr.interp.spec.builder
 lang/expressions/format-specs/an-error-message-takes-a-spec.hd	runtime	accept	lang/05-expressions.md#r-expr.interp.spec.lowering
 lang/expressions/format-specs/a-plain-interpolation-is-unchanged.hd	runtime	accept	lang/05-expressions.md#r-expr.interp.spec.plain
+lang/expressions/format-specs/a-function-in-a-text-of-an-inferred-function.hd	type	reject	lang/05-expressions.md#r-expr.interp.display
 std/format/format-specs/to-radix-keeps-the-sign-where-a-spec-writes-bits.hd	runtime	accept	std/format.md#r-std-format.spec.unchanged
 std/format/format-specs/a-float-without-precision-keeps-its-display-text.hd	runtime	accept	std/format.md#r-std-format.spec.float-text
 lang/traits/inferred-impl-bounds/associated-inferred-impl-bound-unused-result.hd	type	reject	lang/09-traits.md#r-trait.bound.unsatisfied
@@ -8609,6 +8645,7 @@ lang/functions/declarations/impl-trait-custom-map-no-lift.hd	type	reject	lang/07
 lang/functions/declarations/custom-literal-builders-lift-fixed-optional-components.hd	runtime	accept	lang/05-expressions.md#r-expr.list.builder
 lang/expressions/literal-builders/a-selected-map-builder-reports-its-failed-bound.hd	type	reject	lang/05-expressions.md#r-expr.map.builder
 lang/expressions/literal-builders/a-selected-list-builder-reports-its-failed-bound.hd	type	reject	lang/05-expressions.md#r-expr.list.builder
+lang/expressions/literal-builders/a-prefixed-string-of-unit-and-of-never.hd	runtime	accept	lang/04-type-system.md#r-types.never.fits
 std/json/writing/json-indent-width.hd	runtime	accept	std/json.md#r-std-json.pretty.indent-width
 std/num/generic-float-methods/float-generic-math.hd	runtime	accept	std/num.md#generic-float-methods
 std/num/generic-float-methods/float-conversions-and-width.hd	runtime	accept	std/num.md#generic-float-methods
@@ -8662,6 +8699,10 @@ lang/lexical/comments/module-documentation-after-a-module-mark.hd	parse	accept	l
 lang/grammar/annotations/a-lifecycle-line-before-an-alias.hd	parse	accept	lang/02-grammar.md#r-grammar.annot.alias-lines
 lang/grammar/annotations/a-must-use-line-before-an-alias-is-rejected.hd	parse	reject	lang/02-grammar.md#r-grammar.annot.alias-lines
 lang/annotations/two-annotate-forms/lifecycle-alias-is-its-target-type.hd	type	accept	lang/14-annotations.md#r-annot.lifecycle.alias
+lang/annotations/two-annotate-forms/cfg-pair-without-result-types.hd	type	accept	lang/14-annotations.md#r-annot.cfg.signature
+lang/annotations/two-annotate-forms/cfg-pair-infers-two-result-types.hd	type	reject	lang/14-annotations.md#r-annot.cfg.signature
+lang/annotations/two-annotate-forms/cfg-pair-infers-two-rows.hd	type	reject	lang/14-annotations.md#r-annot.cfg.signature
+lang/annotations/two-annotate-forms/cfg-second-inferred-body-checked.hd	type	reject	lang/14-annotations.md#r-annot.cfg.checked
 lang/lexical/comments/a-doc-block-between-two-decorators-of-a-struct-has-no-target.hd	parse	reject	lang/01-lexical-structure.md#r-lex.doc.unattached
 lang/lexical/comments/a-doc-block-between-two-decorators-of-an-enum-has-no-target.hd	parse	reject	lang/01-lexical-structure.md#r-lex.doc.unattached
 lang/lexical/comments/a-doc-block-between-two-decorators-of-a-function-has-no-target.hd	parse	reject	lang/01-lexical-structure.md#r-lex.doc.unattached
@@ -8675,8 +8716,24 @@ lang/types/primitive-types/usize-max-overflow-wasm64.hd	runtime	panic	lang/04-ty
 lang/types/primitive-types/usize-u32-maximum-plus-one-wasm64.hd	runtime	accept	lang/04-type-system.md#r-types.usize.width.wasm64
 lang/types/primitive-types/usize-literal-past-u32-wasm64.hd	type	accept	lang/04-type-system.md#r-types.usize.width.wasm64
 lang/types/primitive-types/usize-literal-past-u32-wasm32.hd	type	reject	lang/04-type-system.md#r-types.usize.behavior
+lang/types/primitive-types/a-number-is-no-value-of-never.hd	type	reject	lang/04-type-system.md#r-types.never.assignable
 lang/types/numeric-conversions/usize-width-u64.hd	runtime	panic	lang/04-type-system.md#r-types.num.usize-width.wasm64
 std/num/integer-parsing/num-parse-usize-wasm64.hd	runtime	accept	std/num.md#r-std-num.parse.usize-type-range.wasm64
+lang/grammar/declarations/a-receiver-belongs-to-a-method.hd	type	reject	lang/02-grammar.md#r-grammar.fn.receiver
+lang/types/generics/type-argument-defaults/fn-type-without-its-inputs-is-partial-generic-arguments.hd	type	reject	lang/04-type-system.md#r-types.generic.default.written-missing
+lang/names/scope-kinds/a-top-level-name-is-bound-once.hd	type	reject	lang/03-names-and-scopes.md#r-names.bind.no-redeclare
+lang/control-flow/match-expressions/data-patterns/a-pattern-of-another-type.hd	type	reject	lang/06-control-flow.md#r-flow.match.data.nominal
+lang/expressions/collection-literals/an-empty-top-level-list-needs-a-type.hd	type	reject	lang/05-expressions.md#r-expr.collection.empty.error
+lang/functions/declarations/an-omitted-result-that-is-a-function.hd	runtime	accept	lang/07-functions.md#r-fn.decl.result-inferred
+lang/grammar/declarations/a-receiver-is-the-first-parameter.hd	type	reject	lang/02-grammar.md#r-grammar.fn.receiver
+lang/control-flow/match-expressions/data-patterns/a-struct-pattern-of-another-type.hd	type	reject	lang/06-control-flow.md#r-flow.match.data.nominal
+lang/types/generics/too-many-arguments-of-a-std-trait-without-parameters.hd	type	reject	lang/04-type-system.md#r-types.generic.too-long
+lang/types/least-common-type/several-plain-values-before-an-optional.hd	runtime	accept	lang/04-type-system.md#r-types.lct.optional
+lang/types/least-common-type/an-optional-function-and-one-with-a-narrower-row.hd	runtime	accept	lang/04-type-system.md#r-types.lct.optional
+lang/references/generic-locality/a-closure-for-any-bare-parameter-reads-a-local-reference.hd	runtime	accept	lang/13-values-and-references.md#r-ref.generic.outlives.argument
+lang/references/generic-locality/a-derived-default-needs-a-static-member.hd	type	reject	lang/13-values-and-references.md#r-ref.generic.static.impl
+lang/references/generic-locality/a-derived-comparison-needs-a-static-member.hd	type	reject	lang/13-values-and-references.md#r-ref.generic.static.impl
+lang/references/generic-locality/a-skipped-member-with-a-static-default.hd	runtime	accept	lang/13-values-and-references.md#r-ref.generic.static.impl
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

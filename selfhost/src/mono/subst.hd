@@ -45,7 +45,9 @@ pub fn scope_of(env: *dyn Declarations, item: u32) -> Scope:
 pub fn substitute(pool: *mut Pool, env: *dyn Declarations, item: u32, args: u32, t: u32) -> u32:
     if !pool.has_param(t) && !pool.has_assoc(t):
         return t
-    substitute_in(pool, &scope_of(env, item), args, t)
+    # Asking about the item writes the pool, which the walk below holds.
+    scope := scope_of(env, item)
+    substitute_in(pool, &scope, args, t)
 
 ## [`substitute`] in a scope asked for once.
 pub fn substitute_in(pool: &mut Pool, scope: &Scope, args: u32, t: u32) -> u32:

@@ -1,13 +1,18 @@
-## The jobs of the front stage: the compiler's lexer, parser and resolver in
-## one program (#3384), and its checker where the program has it.
+## The jobs of the front stage: the compiler's lexer, parser, resolver and
+## checker in one program (#3384).
 ##
 ## A job is one of these:
 ##
 ## - `syntax KEY`: the file KEY's columns, which the Rust stages read.
 ## - a unit, as `pkg.resolve.world` reads one: its interface entry, one
 ##   column per section as the driver's store keeps one; what its uses
-##   report; one module of it as the checks read it; or its bodies
-##   (`pkg.check.give`).
+##   report; one module of it as the checks read it; its bodies
+##   (`pkg.check.give`); or what its templates ask (`pkg.check.plans`).
+## - a question about several modules (`pkg.check.joint`), with what the
+##   bodies of each gave.
+## - `apart` and the paths of units, each on a line after `+`, or after `-` when
+##   no job checks its modules: the implementations of the program that overlap
+##   and that no check finds (`pkg.check.coherence.apart`).
 ##
 ## What a job makes stays for the jobs after it, on this heap and in these
 ## types: a file's parse, which its unit's resolution reads, a unit's
@@ -32,6 +37,12 @@
 ## opens; an item of one is decoded when it is asked for. Memory: the trees
 ## and texts of the run's files and the items of its units.
 use std.collections.Set
+use pkg.check.coherence.{Apart, apart, write_met}
+use pkg.check.give.checked_bodies
+use pkg.check.joint.{answer, question}
+use pkg.check.members.{Asks, no_asks}
+use pkg.check.told.{Told, nothing_told}
+use pkg.check.plans.encode_plans
 use pkg.driver.{Driver, new_driver}
 use pkg.host.Compiler
 use pkg.resolve.anchor.encode_diags
@@ -42,7 +53,7 @@ use pkg.resolve.src.Src
 use pkg.resolve.std_names.index_of
 use pkg.resolve.module.{ModuleOut, Parts, module_out, parts_of}
 use pkg.resolve.unit.{UnitOut, build_unit}
-use pkg.resolve.world.{Goal, Questions, Store, UnitIn, new_store, read_job}
+use pkg.resolve.world.{Answers, Goal, Questions, Store, UnitIn, new_store, read_job}
 use pkg.syntax.columns.give
 
 # A unit this run built, which its modules' jobs read.
@@ -103,10 +114,6 @@ impl Held:
 
 type Built = Map[string, *mut Held]
 
-## What checks the bodies of modules, given what the build of their unit has of
-## them: the answer to their job.
-pub type Bodies = fn(&UnitIn, &UnitOut, &Parts, *mut Store) -> List[u8]
-
 ## One run of the driver, whose jobs come one at a time.
 pub struct Front:
     compiler: *mut dyn Compiler
@@ -114,20 +121,49 @@ pub struct Front:
     pub driver: *mut Driver
     store: *mut Store
     built: Built = {}
-    bodies: Bodies
+    # What the templates of the run's units ask, of every job.
+    asks: *mut Asks
+    # What the declarations that a body names say, of every job.
+    told: *mut Told
 
-## A stage whose checker is `bodies`.
-pub fn new_front(compiler: *mut dyn Compiler, bodies: Bodies) -> Front:
-    Front { compiler, driver: new_driver(compiler), store: new_store(), bodies }
+pub fn new_front(compiler: *mut dyn Compiler) -> Front:
+    Front {
+        compiler,
+        driver: new_driver(compiler),
+        store: new_store(),
+        asks: box(no_asks()),
+        told: box(nothing_told()),
+    }
 
 impl Front:
     ## Does `job`, which is not empty.
     pub fn run(&mut self, job: List[u8]) -> void:
+        for of in question(&job):
+            self.compiler.bytes(1, &answer(&job, of))
+            return
+        for units in units_apart(&job):
+            world := box(Answers { live: .Some(self.driver) })
+            found := apart(self.store, world, &units)
+            self.compiler.bytes(1, &write_met(self.store.names, &found))
+            return
         match file_key(&job):
             .Some(key) =>
                 file := self.driver.file(key, "-")
                 give(self.compiler, file.parse, &file.diagnostics, &file.skeleton)
             .None => resolve(self, job)
+
+# The units of a job that compares their implementations.
+fn units_apart(job: &List[u8]) -> List[Apart]?:
+    head := "apart\n".to_utf8()
+    if !job.starts_with(&head):
+        return .None
+    lines := string::from_utf8_lossy(job.slice(head.len(), job.len()))
+    .Some(
+        [for l in lines.split("\n") if !l.is_empty() => Apart {
+            path: l.slice(1, l.len()),
+            judged: l.starts_with("+"),
+        }],
+    )
 
 # The key of a file's job, `.None` for a unit's.
 fn file_key(job: &List[u8]) -> string?:
@@ -154,17 +190,35 @@ fn resolve(front: &mut Front, job: List[u8]) -> void:
     if goal == .Module:
         give_module(compiler, store, units, unit)
         return
+    if goal == .Plans:
+        unit.over = true
+        built := build_unit(&mut unit, store)
+        compiler.bytes(1, &encode_plans(&unit, &built, store))
+        return
     if goal == .Bodies:
         match units.get(&unit.path):
             # Two files of one module have one place in the build.
             .Some(held) if alone(&unit) =>
                 let (asked, built) = held.part(unit)
                 parts := held.parts.as_ref().expect("the build was shared out")
-                compiler.bytes(1, &(front.bodies)(&asked, &built, parts, store))
+                compiler.bytes(
+                    1,
+                    &checked_bodies(&asked, &built, parts, store, front.asks, front.told),
+                )
             _ =>
                 unit.over = true
                 built := build_unit(&mut unit, store)
-                compiler.bytes(1, &(front.bodies)(&unit, &built, &parts_of(&built), store))
+                compiler.bytes(
+                    1,
+                    &checked_bodies(
+                        &unit,
+                        &built,
+                        &parts_of(&built),
+                        store,
+                        front.asks,
+                        front.told,
+                    ),
+                )
         return
     built := build_unit(&mut unit, store)
     r := built.unit.r

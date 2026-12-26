@@ -15,13 +15,13 @@ fn outer(value: Item) -> i32:
     fn inner[N < const i32](value: impl Get) -> i32:
 > app/main/outer
 >   local $0 value: Item [param read]
->   local $1 value: impl Trait [param read]
+>   local $1 value: outer#1 [param read]
 >   %2 = Block %1 : i32
->   %3 = Closure #1 : fn(impl Trait) -> i32
+>   %3 = Closure #1 : fn(outer#1) -> i32
 >   %7 = Block %6 : i32
         value.get()
->   %0 = Read move [$1] : impl Trait
->   %1 = Call app/main/Get.get for impl Trait [] via Bound (%0) : i32
+>   %0 = Read move [$1] : outer#1
+>   %1 = Call app/main/Get.get for outer#1 [] via Bound (%0) : i32
     inner::[1](value)
 >   %4 = Closure #1 : fn(Item) -> i32
 >   %5 = Read copy [$0] : Item

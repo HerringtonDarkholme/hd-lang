@@ -1,6 +1,5 @@
 # The front stage of the playground's compiler (`crates/hd_web`): the one `hd`
-# runs (`front_stage.hd`), with the chain limit of a browser's stack and
-# without the checker. It also does the documentation's jobs of the editor's
+# runs (`front_stage.hd`), with the chain limit of a browser's stack. It also does the documentation's jobs of the editor's
 # hover: `doc `, then the job (`pkg.doc.fields`), whose answer is column 1.
 # One module does both, since both need the parser and the page downloads it.
 #
@@ -12,14 +11,11 @@ use pkg.doc.entry.answer_entry
 use pkg.doc.fields.{Answer, Fields}
 use pkg.front.new_front
 use pkg.host.{Compiler, Page}
-use pkg.resolve.module.Parts
-use pkg.resolve.unit.UnitOut
-use pkg.resolve.world.{Store, UnitIn}
 use pkg.syntax.parser.PAGE_CHAIN_LINKS
 
 pub fn main!() -> void $ Compiler + Page:
     let compiler: *mut dyn Compiler = $.use(Compiler)
-    let mut front = new_front(compiler, no_checker)
+    let mut front = new_front(compiler)
     front.driver.chain_limit = PAGE_CHAIN_LINKS
     while true:
         job := $.use(Page).next!()
@@ -37,7 +33,3 @@ fn documented(job: List[u8]) -> List[u8]:
     if !answer_entry(kind, &mut fields, &mut out):
         panic("the job asks for `$kind`")
     out.bytes
-
-# `HD_SELFHOST` cannot name `check` in a page, so no job asks for bodies.
-fn no_checker(unit: &UnitIn, built: &UnitOut, parts: &Parts, store: *mut Store) -> List[u8]:
-    panic("the page's front stage has no checker")

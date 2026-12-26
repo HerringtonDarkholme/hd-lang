@@ -153,8 +153,6 @@ pub struct Here:
     at: u32?
     origin: u32?
     reason: Reason?
-    ## How many values had moved into what reads them.
-    moves: usize
 
 ## What is left to do, last first.
 pub enum Task:
@@ -253,10 +251,6 @@ pub struct Em:
     ## them, the values and locals that hold a loan and so no count, and
     ## the local references that own the object they name (`own.hd`).
     pub moved: Dense[bool]
-    ## The values of `moved`, in order. One leaves `moved` at the end of the
-    ## instruction around what read it: the block of a guard that several
-    ## paths of a decision run is written once for each.
-    pub moves: List[u32]
     pub loans: Dense[bool]
     pub loan_locals: Dense[u32]
     ## The arguments that a call through a value ends.
@@ -462,7 +456,6 @@ pub fn new_em(link: Link) -> Em:
         census: box(Census::none()),
         by_value: {},
         moved: new_dense(),
-        moves: [],
         loans: new_dense(),
         loan_locals: new_dense(),
         ended: new_dense(),
@@ -701,7 +694,6 @@ impl Em:
         self.counts.start_unit()
         self.borrowed.clear()
         self.moved.clear()
-        self.moves.clear()
         self.loans.clear()
         self.loan_locals.clear()
         self.ended.clear()
@@ -1187,8 +1179,7 @@ impl Em:
         Here {
             at: f.at,
             origin: f.origin_at,
-            reason: if f.names_counts: f.reason.clone() else: .None,
-            moves: self.moves.len(),
+            reason: if f.names_counts: f.reason.clone() else: .None
         }
 
     ## Ends the part of the code that `was` came before.
@@ -1206,10 +1197,6 @@ impl Em:
         if self.code.f.names_counts:
             self.code.f.reason = was.reason
         susp.settle(self, i)
-        while self.moves.len() > was.moves:
-            let .Some(r) = self.moves.pop() else:
-                break
-            _ := self.moved.remove(&r)
         self.code.f.origin_at = was.origin
 
     ## Local `l`'s locals, if it has any yet.

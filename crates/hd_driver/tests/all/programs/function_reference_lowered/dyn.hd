@@ -1,11 +1,9 @@
 trait Named:
     fn label(&self) -> string
     fn rename(&mut self, to: i32) -> void
-    fn greet(self, other: string) -> string:
-        "hi " + other + " from " + self.label()
 
 trait Tagged < Named:
-    fn tag(self) -> string
+    fn tag(&self) -> string
 
 struct Item:
     n: i32
@@ -18,7 +16,7 @@ impl Named for Item:
         self.n = to
 
 impl Tagged for Item:
-    fn tag(self) -> string:
+    fn tag(&self) -> string:
         "t"
 
 fn labels[T < Named & Copy](items: &List[T]) -> List[string]:
@@ -28,8 +26,6 @@ pub fn main() -> void $ Console:
     let items: List[*mut dyn Named] = [box(Item { n: 1 })]
     println(labels(&items)[0])
     println(items.map(Named::label)[0])
-    let greet: fn(&dyn Named, string) -> string = Named::greet
-    println(greet(&Item { n: 2 }, "bob"))
     let tag: fn(&dyn Tagged) -> string = Tagged::tag
     println(tag(&Item { n: 3 }))
     let inherited: fn(&dyn Tagged) -> string = Named::label

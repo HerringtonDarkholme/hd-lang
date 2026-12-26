@@ -1,0 +1,20 @@
+# test: a type parameter hides a module's function and binding of its name in a call
+# Spec lang/03-names-and-scopes.md: names.type-param.shadow; lang/04-type-system.md: types.cast.family.
+# expect-stdout: 7 3
+use std.num.Integer
+
+fn Count(x: i32) -> string:
+    "count $x"
+
+let Size: i32 = 40
+
+fn counted[Count < Integer](x: i32) -> Count:
+    Count(x)
+
+fn sized[Size < Integer](x: i32) -> Size:
+    Size(x)
+
+pub fn main() -> void $ Console:
+    let a: i64 = counted(7)
+    let b: u8 = sized(3)
+    println("$a $b")

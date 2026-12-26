@@ -1,5 +1,6 @@
 ## What the derive templates of tuples and unions ask of each member: the
 ## member steps of a proof that goes through one (`TuplePlans`).
+use std.collections.Set
 use pkg.check.body.{Checked, Module, checked_templates, read_module, template_bodies}
 use pkg.check.members.{no_asks, template_method}
 use pkg.resolve.heads.Head
@@ -9,6 +10,8 @@ use pkg.resolve.state.{MemberPlans, Unit}
 use pkg.resolve.unit.UnitOut
 use pkg.resolve.world.{Questions, Store, UnitIn}
 use pkg.types.impls.MemberStep
+use pkg.types.intern.NONE
+use pkg.types.wire.{table_writer, writer}
 
 # What the templates of a module are checked over.
 struct Sources:
@@ -88,6 +91,53 @@ pub fn templates_of(
 ) -> (*Module, List[Checked]):
     let (m, heads, first) = read_module(path, live, store, .Some(plans))
     (m, template_bodies(m, &heads, first))
+
+## The answer to the job for the plans of the templates that the modules of
+## `unit` declare, built as `built`: a type table (`pkg.types.wire`), a count,
+## then each template whose plan is known with its steps. The passes after the
+## checks prove by them too (`Run::tuple_plan`).
+##
+## Cost: one check of the methods of those templates.
+pub fn encode_plans(unit: &UnitIn, built: &UnitOut, store: *mut Store) -> List[u8]:
+    names := store.names
+    let mut found: List[(u32, List[MemberStep])] = []
+    for k in 0..unit.mods.len():
+        m := &unit.mods[k]
+        built.unit.plans = .Some(box(NoPlans {}))
+        let (module, bodies) = checked_templates(
+            built.unit,
+            m.src,
+            built.scopes[k].scope,
+            m.path,
+            &built.heads[k],
+        )
+        let mut asks = no_asks()
+        asks.read(module, &bodies)
+        let mut met: Set[u32] = Set::new()
+        for c in &bodies:
+            for owner in template_method(module, c.def):
+                if met.insert(owner):
+                    for steps in asks.plan(built.unit, owner):
+                        found.push((owner, steps))
+    let mut tables = table_writer()
+    let mut w = writer()
+    w.len(found.len())
+    for (owner, steps) in &found:
+        w.u32(tables.def(&names.paths, owner))
+        w.len(steps.len())
+        for s in steps:
+            w.u8(
+                match s.on:
+                    .Elements => 0
+                    .RestItem => 1
+                    .RestList => 2
+            )
+            w.u32(tables.def(&names.paths, s.trait_))
+            w.u32(tables.list(&names.pool, &names.paths, s.args).unwrap_or(NONE))
+    let mut out = writer()
+    tables.write(&names.paths, &mut out)
+    out.bytes.extend(w.bytes)
+    out.bytes
 
 tests:
     use std.testing.{assert, assert_equal}

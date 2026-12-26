@@ -42,7 +42,6 @@ use std.collections.Set
 ## Checks the facts of each declaration of `heads`, and adds their bodies to
 ## `out`.
 pub fn check_declarations(m: *Module, heads: &List[Head], out: &mut List[Checked]) -> void:
-    names := m.u.names
     for h in heads:
         places := decorated(m.src, h.node)
         block := match m.u.item(h.def):

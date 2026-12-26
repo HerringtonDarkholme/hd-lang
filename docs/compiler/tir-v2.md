@@ -59,7 +59,7 @@ from types and use sites. The ownership passes keep those marks
   splice add statements (`LoanEnd`, `Release`, `Retain`, boundary
   counts), so "correct after any prefix" covers the first part only.
 - **Per instance.** The driver instantiates each instance from its
-  item's checked body (`hd_mono::instantiate`: types substituted, bound
+  item's checked body (`pkg.mono.instance.instantiate`: types substituted, bound
   calls chosen as impl or builtin calls), runs the structure folds and
   the inliner at its type arguments (`Env::inlined_instance`,
   `Env::fold_and_inline`), then the passes, so `OwnCx::counted` answers
@@ -568,7 +568,7 @@ instruction and local numbers, no pointers between nodes.
 ### The checker marks every read
 
 The checker marks each `Read` from its type and its use sites
-(`mark_reads` in `crates/hd_check/src/moves.rs`), in this order:
+(`mark_reads` in `selfhost/src/check/moves.hd`), in this order:
 
 1. A read through a pointer is `move`.
 2. A read of a `Copy` type is `copy`.
@@ -788,7 +788,7 @@ statement is that an LLVM backend could lower it as written.
 
 - **Phases** (`hd_tir::ir::Phase`). `Checked` is the form the
   ownership passes take: the checker's output, which may name type
-  parameters, and an instance body (`hd_mono::instantiate`) keeps it.
+  parameters, and an instance body (`pkg.mono.instance.instantiate`) keeps it.
   `Elaborated` is a body after its last lowering (`pkg.own.elaborate`):
   what a backend emits. `Lowered` is a body built already lowered, a
   per-type count shim (`hd_layout::shims`), on which no ownership pass
@@ -849,7 +849,7 @@ Its value is the `Closure` that instantiates the lifted function (Swift's
 `function_ref`, the call its `apply`), directly or through a local stored
 once with it, as an item reference's is. The inliner keys the copy by the
 lifted instance, the item at the function's arguments
-(`hd_mono::lifted_args`), copies the function from that instance's
+(`pkg.mono.program.lifted_args`), copies the function from that instance's
 template with its captures as its first locals, and binds them to the
 locals the instantiation captured, as a literal's copy does. The rules
 below decide it as an undecorated function's call; an instantiation that

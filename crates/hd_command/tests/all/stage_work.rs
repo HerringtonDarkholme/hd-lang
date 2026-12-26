@@ -23,7 +23,7 @@ const NESTED: u64 = 8;
 /// by, and what it prints at a size, or nothing where only its build is of
 /// interest.
 #[derive(Clone, Copy)]
-struct Shape {
+pub(crate) struct Shape {
     name: &'static str,
     program: fn(usize) -> String,
     from: usize,
@@ -34,19 +34,19 @@ struct Shape {
 
 /// A shape grown from size `from`, past the budgets that change how the
 /// compiler builds a small one.
-const fn above(from: usize, shape: Shape) -> Shape {
+pub(crate) const fn above(from: usize, shape: Shape) -> Shape {
     Shape { from, ..shape }
 }
 
 /// A shape that grows in depth.
-const fn nested(shape: Shape) -> Shape {
+pub(crate) const fn nested(shape: Shape) -> Shape {
     Shape {
         most: NESTED,
         ..shape
     }
 }
 
-const fn shape(name: &'static str, program: fn(usize) -> String, n: usize) -> Shape {
+pub(crate) const fn shape(name: &'static str, program: fn(usize) -> String, n: usize) -> Shape {
     Shape {
         name,
         program,
@@ -104,11 +104,11 @@ fn fuel(dir: &Path, cache: &Path, text: &str, release: bool, printed: Option<usi
 /// more units add at most [`Shape::most`] times the work that `n` more do.
 ///
 /// cost: four builds per shape and mode, about a second each.
-fn linear(group: &str, shapes: &[Shape]) {
+pub(crate) fn linear(group: &str, shapes: &[Shape]) {
     let dir = Scratch::new(env!("CARGO_TARGET_TMPDIR"), &format!("stage-work-{group}"));
     std::fs::write(
         dir.join("hd.toml"),
-        "[package]\nname = \"shape\"\n\n[capabilities]\nConsole = true\n",
+        "[package]\nname = \"shape\"\n\n[capabilities]\nConsole = true\nArgs = true\n",
     )
     .expect("write");
     std::fs::create_dir_all(dir.join("src")).expect("src");

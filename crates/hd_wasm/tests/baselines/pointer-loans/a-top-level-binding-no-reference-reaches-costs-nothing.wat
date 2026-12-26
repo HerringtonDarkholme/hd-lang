@@ -16,33 +16,12 @@
       local.set $t0
       local.get $t0
       i32.load $heap
-      i32.const 2097152
-      i32.and
-      local.get $t1
-      i32.const 2097152
-      i32.and
-      i32.ne
-      if
-        call $rt:panic'1
-        unreachable
-      end
-      i32.const 24 ;; &TOTAL
-      i32.load $heap
-      local.set $t0
-      i32.const 24 ;; &TOTAL
-      local.set $t0
-      local.get $t0
-      i32.const 4
-      i32.sub
-      local.set $t0
-      local.get $t0
-      i32.load $heap
       i32.const 4128768
       i32.and
       local.get $t1
       i32.ne
       if
-        call $rt:panic'2
+        call $rt:panic'1
         unreachable
       end
       i32.const 24 ;; &TOTAL
@@ -112,7 +91,7 @@
     i32.const 2097152
     i32.and
     if
-      call $rt:panic'1
+      call $rt:panic'2
       unreachable
     end
     i32.const 24 ;; &TOTAL
@@ -142,7 +121,7 @@
     i32.const 4128768
     i32.and
     if
-      call $rt:panic'2
+      call $rt:panic'1
       unreachable
     end
     i32.const 24 ;; &TOTAL

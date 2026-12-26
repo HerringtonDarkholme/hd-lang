@@ -308,6 +308,13 @@ fn f(s: Shape, p: P) -> i32:
 """
         assert_equal(errors(source), "")
 
+    it("says once that a pattern names another struct, and nothing of its fields"):
+        head := "struct P:\n    x: i32\n\nstruct Q:\n    x: i32\n\nfn f(q: Q) -> bool:\n"
+        for body in ["    let P { x } = q\n    x\n", "    match q:\n        P { x, y } => x\n"]:
+            told := errors("$head$body")
+            assert_equal(told.matches("expected Q, found P").count(), 1, reason=told)
+            assert_equal(told.trim().lines().count(), 1, reason=told)
+
     it("reports a variant without its dot and one that its enum lacks"):
         source := """enum Shape:
     Dot

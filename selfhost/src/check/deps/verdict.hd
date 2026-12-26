@@ -8,7 +8,7 @@
 ## and its uses, and descends once to the part of a value that an error is
 ## about.
 use std.collections.Set
-use pkg.check.deps.gen.{Gen, Results}
+use pkg.check.deps.gen.{Gen, Results, provider_ref}
 use pkg.check.deps.layout.{Layouts, referent}
 use pkg.check.deps.origin.Origin
 use pkg.check.deps.place.{is_mut, is_uncounted}
@@ -631,6 +631,12 @@ impl['a] Uses['a]:
             _ => return .None
         if n == NONE: .None else: .Some((n, temp))
 
+    # Whether `o` is a provider that `$.use` lends.
+    fn provided(&self, o: &Origin) -> bool:
+        match o:
+            .Hidden(at) => provider_ref(self.g.f.b, usize(at))
+            _ => false
+
     fn scope(&mut self, o: &Origin) -> Scope?:
         match self.scopes.get(o):
             .Some(known) => return *known
@@ -640,6 +646,7 @@ impl['a] Uses['a]:
                 if self.nodes.is_none():
                     self.nodes = .Some(Nodes::new(self.g.f.src, self.base))
                 match &self.nodes:
+                    .Some(nodes) if self.provided(o) => nodes.provider(n)
                     .Some(nodes) => nodes.scope(n, temp)
                     .None => .None
             .None => .None
@@ -760,7 +767,6 @@ impl['a] Uses['a]:
         words: &Words,
         out: &mut List[Row],
     ) -> void:
-        b := self.g.f.b
         match self.g.val(word(i)):
             .Some(v) =>
                 for r in self.g.tops(&v):
