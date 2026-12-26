@@ -18,7 +18,7 @@ import { test } from "node:test";
 import { gzipSync } from "node:zlib";
 test(
   "builder actually requests LTO for mixed-type manifests and map output preserves Wasm",
-  { timeout: 60_000 },
+  { timeout: 120_000 },
   () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "hd-web-build-")));
     try {
@@ -124,7 +124,8 @@ test(
         cwd: root,
         env: { ...env, HD_WEB_SIZE_REPORT: "target/size-report" },
         encoding: "utf8",
-        timeout: 25_000,
+        // It compiles the tools and three crates with nothing cached.
+        timeout: 75_000,
       });
       assert.ifError(mapped.error);
       assert.equal(mapped.status, 0, mapped.stderr);

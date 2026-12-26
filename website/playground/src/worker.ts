@@ -60,13 +60,15 @@ interface WorkerScope {
 }
 
 const scope = self as unknown as WorkerScope;
+import { decompress } from "fzstd";
 import stdAsset from "../assets/hd-std.json" with { type: "json" };
 const rust = createRustRunner(
-  fetch(new URL("./hd_web.wasm", import.meta.url)).then((response) => {
+  fetch(new URL("./hd_web.wasm.zst", import.meta.url)).then(async (response) => {
     if (!response.ok) {
-      throw new Error(`hd_web.wasm: HTTP ${response.status}`);
+      throw new Error(`hd_web.wasm.zst: HTTP ${response.status}`);
     }
-    return response.arrayBuffer();
+    // It allocates what it returns, which its type does not say.
+    return decompress(new Uint8Array(await response.arrayBuffer())) as Uint8Array<ArrayBuffer>;
   }),
   fetch(new URL(stdAsset.file, import.meta.url)).then((response) => {
     if (!response.ok) {
