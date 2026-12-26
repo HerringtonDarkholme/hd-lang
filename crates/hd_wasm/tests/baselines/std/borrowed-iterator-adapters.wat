@@ -129,7 +129,7 @@
     i32.const 0
     i32.const 0
   )
-  (func $"impl Clone for Token.clone" (param $self i32) (result i32 i32 i32 i32) (local $t0 i32)
+  (func $"impl Clone for Token.clone" (param $self i32) (result i32 i32 i32 i32)
     ;; 18 |         Token { value: self.value + 1, owner: self.owner.clone() }
     local.get $self
     i32.load $heap
@@ -139,11 +139,9 @@
     i32.const 4
     i32.add
     local.tee $self
-    i32.load $heap offset=8
-    local.set $t0
-    local.get $self
     i32.const 0
-    local.get $t0
+    local.get $self
+    i32.load $heap offset=8
     call $"impl[T < Clone] List[T] #2.cloned[i32]"
   )
 )

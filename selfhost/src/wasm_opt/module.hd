@@ -16,29 +16,24 @@
 ## Nothing here knows a 32-bit heap: each function says which it has.
 use std.mem.replace
 
-use pkg.emit.op
 use pkg.emit.sym.{Global, Sym}
 use pkg.emit.unit.{Func, Ins}
 use pkg.opt.builds.verifies
-use pkg.wasm_opt.bases
-use pkg.wasm_opt.blocks
 use pkg.wasm_opt.coalesce
 use pkg.wasm_opt.constant.VTable
 use pkg.wasm_opt.count_tests.Counts
 use pkg.wasm_opt.counts
 use pkg.wasm_opt.facts.Env
-use pkg.wasm_opt.fill
 use pkg.wasm_opt.inits
 use pkg.wasm_opt.inits.Inits
-use pkg.wasm_opt.ins.{NONE, code, symbol}
-use pkg.wasm_opt.minmax
+use pkg.wasm_opt.ins.{NONE, symbol}
+use pkg.wasm_opt.last
+use pkg.wasm_opt.last.Limits
 use pkg.wasm_opt.parts
 use pkg.wasm_opt.parts.{Crew, Edges, Item, Shared}
-use pkg.wasm_opt.rotate
 use pkg.wasm_opt.static_values
 use pkg.wasm_opt.static_values.Values
-use pkg.wasm_opt.stored.{Bodies, no_bodies}
-use pkg.wasm_opt.strides
+use pkg.wasm_opt.stored.{Bodies, bodies}
 use pkg.wasm_opt.tables
 use pkg.wasm_opt.tables.Records
 use pkg.wasm_opt.tail
@@ -60,6 +55,8 @@ pub struct Settings:
     pub skipped: u32 = NONE
     ## Whether `x * 2.0` becomes `x + x`.
     pub double: bool = true
+    ## What the link lowers after [`rules`].
+    pub limits: Limits = Limits {}
 
 ## A linked module as the optimizer reads it. A function, a global and a
 ## signature go by number, as instructions name them.
@@ -68,9 +65,12 @@ pub struct Module:
     ## The function of each symbol, `.None` for an import, a helper that the
     ## link has yet to build, and a function that nothing reaches.
     pub funcs: List[Func?] = []
+    ## Which functions have had the passes of `pkg.wasm_opt.last`, by symbol: the
+    ## link lowers nothing in them.
+    pub final: List[bool] = []
     ## The code of the functions of `funcs` that hold only what [`fold`] and the
     ## steps before it read (`Func.thin`). [`passes`] reads the rest.
-    pub bodies: Bodies = no_bodies()
+    pub bodies: Bodies = bodies([])
     ## The parameter and result classes of each symbol of no function, where
     ## they are known.
     pub types: List[(List[u8], List[u8])?] = []
@@ -115,6 +115,10 @@ fn check_all(m: &mut Module, step: &string, env: &Env) -> void:
             _ => pass
 
 impl Module:
+    ## Whether function `k` is in `final`.
+    pub fn is_final(&self, k: usize) -> bool:
+        k < self.final.len() && self.final[k]
+
     ## Reads the code of function `id`, when it is stored.
     pub fn open(&mut self, id: u32) -> void:
         match &mut self.funcs[id]:
@@ -132,6 +136,8 @@ pub fn optimize(m: Module, settings: &Settings) -> Module:
 pub fn rules(m: &mut Module, settings: &Settings) -> void:
     fold(m, settings)
     passes(m, settings)
+    # A folded vtable word leaves its vtable unnamed.
+    reach(m, settings)
 
 ## Reads each binding that an init stores a constant to as that constant, for
 ## the whole module. A link does this in every build: the bindings that it
@@ -148,12 +154,14 @@ pub fn fold(m: &mut Module, settings: &Settings) -> void:
         check_all(m, &"the inits' constants", &env)
         reach(m, settings)
 
-## The passes of [`rules`] after [`fold`].
+## The passes of [`rules`] after [`fold`]. The caller drops what nothing reaches
+## then, as a link does once it has lowered the counts.
 pub fn passes(m: &mut Module, settings: &Settings) -> void:
     inline := settings.inline_counts && settings.skipped == NONE
     shared := Shared {
         env: environment(m),
         double: settings.double,
+        limits: settings.limits.clone(),
         inline,
         kept: Counts {
             acyclic: settings.acyclic,
@@ -185,6 +193,7 @@ pub fn passes(m: &mut Module, settings: &Settings) -> void:
         rest,
         items,
         stored,
+        m.bodies.give(),
         &m.bodies.edits,
         shared,
         &m.check,
@@ -197,7 +206,7 @@ pub fn passes(m: &mut Module, settings: &Settings) -> void:
     # Without the calls of what does nothing, more may go.
     reached := reached(m, settings, &parts.counts(&m.quiet))
     for (k, f) in (
-        parts.rules(&reached, &m.vtables, &mut m.records, &mut m.check)
+        parts.rules(&reached, &m.vtables, &mut m.records, &mut m.check, &mut m.final)
             .into_iter()
             .enumerate()
     ):
@@ -205,8 +214,6 @@ pub fn passes(m: &mut Module, settings: &Settings) -> void:
             m.funcs[k] = f
         else if !reached[k]:
             m.funcs[k] = .None
-    # A folded vtable word leaves its vtable unnamed.
-    reach(m, settings)
 
 # The code of the functions `rest`, by symbol, that `whole` marks, taken out of
 # them.
@@ -242,30 +249,15 @@ pub fn share_locals(m: &mut Module) -> void:
             _ => pass
     verify(m, &"shared locals")
 
-## The passes on the module's final signatures.
+## The passes on the module's final signatures: those of `pkg.wasm_opt.last` for
+## the functions that no worker ran them on, then the jumps.
 pub fn finish(m: &mut Module) -> void:
     env := environment(m)
-    for f in &mut m.funcs:
-        match f:
-            .Some(f) if f.raw.is_none() =>
-                # All of them but the last blocks are about loops, which few
-                # functions have.
-                loops := f.body.any(fn(i): code(i) == op.LOOP)
-                if loops:
-                    _ := bases.run(f, &env)
-                    m.check.after(&"bases", f, &env)
-                    _ := strides.run(f)
-                    m.check.after(&"strides", f, &env)
-                _ := blocks.last(f, &env)
-                m.check.after(&"the last blocks", f, &env)
-                if !loops:
-                    continue
-                _ := fill.run(f)
-                m.check.after(&"fills", f, &env)
-                _ := rotate.run(f)
-                m.check.after(&"loop rotation", f, &env)
-                _ := minmax.run(f)
-                m.check.after(&"minima and maxima", f, &env)
+    for k in 0..m.funcs.len():
+        if m.is_final(k):
+            continue
+        match &mut m.funcs[k]:
+            .Some(f) if f.raw.is_none() => last.run(f, &env, &mut m.check)
             _ => pass
     jumps(m)
 
@@ -439,9 +431,7 @@ fn fixed(m: &Module, settings: &Settings, facts: &mut List[Values?]) -> List[Lis
 
 tests:
     use pkg.hash.xxh3.Hash128
-    use pkg.types.wire.reader
-    use pkg.wasm_opt.case.{case, text}
-    use pkg.wasm_opt.parts.{Worker, new_worker}
+    use pkg.wasm_opt.case.{case, crew, text}
 
     # A module whose function `k` is the instance `k` with body `bodies[k]`.
     fn made(bodies: List[(usize, usize, string)], roots: List[u32]) -> Module:
@@ -467,18 +457,6 @@ tests:
         m.globals.push(.Storage(Hash128 { lo: 1, hi: 0 }, 0, 0))
         m.inits.keys.push(Hash128 { lo: 1, hi: 0 })
         assert_equal(texts(&optimize(m, &Settings {})), ["", "gone", "gone"])
-
-    # A crew inside this program.
-    struct Here:
-        workers: List[Worker]
-
-    impl Crew for Here:
-        fn run(&mut self, jobs: List[u8]) -> List[u8]:
-            let mut r = reader(jobs)
-            let mut answers: List[u8] = []
-            for k in 0..r.count():
-                answers.extend(self.workers[k].run(r.blob()))
-            answers
 
     # `n` functions that the root calls, which give the passes a table to make,
     # a count of a constant and a call of what does nothing.
@@ -514,7 +492,7 @@ tests:
         assert_equal(texts(&alone)[7usize], "i32 3; global.set 0")
         for size in [1usize, 2, 3]:
             let mut m = program(2000)
-            m.crew = .Some(box(Here { workers: [for _ in 0..size => new_worker()] }))
+            m.crew = .Some(crew(size, []))
             m.workers = size
             out := optimize(m, &Settings {})
             assert(texts(&out) == texts(&alone))

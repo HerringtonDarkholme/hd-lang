@@ -184,7 +184,7 @@
     local.get $k
     call $"each[scale#closure1]"
   )
-  (func $"each[tally#closure1]" (param $xs i32) (param $f.0 i32) (param $f.1 i32) (result i64) (local $total i64) (local $t0 i32) (local $front i64)
+  (func $"each[tally#closure1]" (param $xs i32) (param $f.0 i32) (param $f.1 i32) (result i64) (local $total i64) (local $t0 i32)
     ;; 19 |     for x in xs:
     local.get $xs
     i32.load $heap
@@ -207,17 +207,15 @@
         i32.sub
         local.set $t0
     ;; 20 |         total += f(*x)
+        local.get $total
         local.get $xs
         i64.load $heap
-        local.set $front
         local.get $f.1
         local.get $f.1
         i64.load $heap
         i64.const 1
         i64.add
         i64.store $heap
-        local.get $total
-        local.get $front
         local.get $f.1
         i64.load $heap
         i64.add

@@ -16,21 +16,17 @@
         i32.const 1
         i32.add
         local.set $t0
+        local.get $t1
     ;; 14 |         s = s + t.m[&((y + k) & 3)]
         local.get $y
         local.get $value
         i32.add
         i32.const 3
         i32.and
-        local.set $value
     ;; 13 |     for k in 0..3usize:
         local.get $t1
         i64.const 0
         i64.store $heap
-        local.get $t1
-    ;; 14 |         s = s + t.m[&((y + k) & 3)]
-        local.get $value
-    ;; 13 |     for k in 0..3usize:
         i32.store $heap offset=8
     ;; 14 |         s = s + t.m[&((y + k) & 3)]
         local.get $s

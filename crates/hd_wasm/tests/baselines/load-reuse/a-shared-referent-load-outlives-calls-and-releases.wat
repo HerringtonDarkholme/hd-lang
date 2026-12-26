@@ -33,17 +33,16 @@
     local.get $t0
     i64.add
   )
-  (func $direct (param $h i32) (result i64) (local $t0 i64) (local $t1 i64)
+  (func $direct (param $h i32) (result i64) (local $t0 i64)
     ;; 39 |     x := h.a
     local.get $h
     i64.load $heap
     local.tee $t0
-    ;; 40 |     n := grow(x)
-    call $grow
-    local.set $t1
     ;; 41 |     h.a + n
     local.get $t0
-    local.get $t1
+    ;; 40 |     n := grow(x)
+    call $grow
+    ;; 41 |     h.a + n
     i64.add
   )
   (func $"impl Held.share" (param $self i32) (result i64) (local $t0 i32)
@@ -62,16 +61,14 @@
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
     local.get $self
     i32.const 8
     i32.add
     call $"impl[T] Clone for Arc[T].clone[i64]"
-    local.set $self
     local.get $t0
     i64.const 0
     i64.store $heap
-    local.get $t0
-    local.get $self
     i32.store $heap offset=8
     local.get $t0
     i32.const 1

@@ -73,25 +73,23 @@
     local.get $block
     call $"impl[T] FromListLiteral[T] for List[T].literal_push[*P]"
     local.get $t0
+    local.get $t0
     i32.load $heap offset=8
-    local.set $block
     local.get $t0
     i32.load $heap offset=12
-    local.set $t1
+    local.set $block
     local.get $t0
     i32.load $heap offset=16
-    local.set $t2
+    local.set $t1
     local.get $t0
     i64.const 0
     i64.store $heap offset=24
-    local.get $t0
-    local.get $block
     i32.store $heap offset=32
     local.get $t0
-    local.get $t1
+    local.get $block
     i32.store $heap offset=36
     local.get $t0
-    local.get $t2
+    local.get $t1
     i32.store $heap offset=40
     local.get $t0
     i32.const 1
@@ -144,7 +142,7 @@
     local.get $t0
     i32.load $heap offset=32
     i32.load $heap
-    local.tee $block
+    local.set $block
     ;; 15 |     change()
     i32.const 8
     i32.const 1
@@ -203,6 +201,7 @@
     local.get $t1
     i32.store $heap
     ;; 16 |     *d
+    local.get $block
     i32.load $heap
     local.get $block
     i32.load $heap offset=4

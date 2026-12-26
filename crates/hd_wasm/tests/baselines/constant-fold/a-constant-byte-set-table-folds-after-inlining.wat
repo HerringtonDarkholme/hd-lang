@@ -112,7 +112,7 @@
       i64.extend_i32_u
       return
     end
-    i64.const 0
+    unreachable
   )
   (func $table (param $low i64) (param $high i64) (result v128)
     ;; 10 |     Simd::[u64, 2]::splat(low).with_lane(1, high).bitcast::[u8, 16]()

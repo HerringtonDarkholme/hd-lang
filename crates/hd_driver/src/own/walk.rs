@@ -15,11 +15,9 @@
 //! Here the edges are the summarized callees, and the equation is the
 //! one other fact the walk reads before the component's key decides.
 
-use hd_base::DefId;
 use hd_base::wire::{Reader, Writer};
 use hd_tir::ir::Body;
 use hd_tir::own::Writes;
-use hd_types::TyList;
 use hd_types::wire::{TableWriter, Tables};
 
 use super::super::{CacheSection, Run, lock};
@@ -32,12 +30,29 @@ pub(super) enum Form {
     Stored(CacheSection),
 }
 
-/// What the walk reads of an inlined body: the nodes it calls, in the
-/// order [`super::Env::summarized_callees`] gives them, and in release what
-/// it writes.
-pub(super) struct Facts {
-    pub(super) callees: Vec<Node>,
-    pub(super) equation: Option<Equation>,
+/// What the walk reads of an inlined body, as the stage says it: the nodes
+/// whose bodies its calls run, once each in call order, which are all whose
+/// summaries its passes read (`Calls.runs` in `pkg.program.calls`), and in
+/// release what it writes.
+pub(crate) struct Facts {
+    pub(crate) callees: Vec<Node>,
+    pub(crate) equation: Option<Equation>,
+}
+
+impl Facts {
+    /// The ones after their tables `t`, as a job (`Effects.tell_walk` in
+    /// `pkg.program.effects`) and [`Run::write_facts`] write them.
+    pub(crate) fn read(r: &mut Reader<'_>, t: &Tables) -> Option<Self> {
+        let callees = (0..r.count())
+            .map(|_| Some((t.def(r.u32())?, t.list(r.u32())?)))
+            .collect::<Option<_>>()?;
+        let equation = if r.u8() != 0 {
+            Some(Equation::read(r, t)?)
+        } else {
+            None
+        };
+        Some(Self { callees, equation })
+    }
 }
 
 /// What an inlined body writes itself, and its calls of others the walk
@@ -63,8 +78,7 @@ pub(crate) fn get_writes(r: &mut Reader<'_>) -> Writes {
 }
 
 impl Equation {
-    /// The one a job wrote, its callees by the rows of `t`.
-    pub(crate) fn read(r: &mut Reader<'_>, t: &Tables) -> Option<Self> {
+    fn read(r: &mut Reader<'_>, t: &Tables) -> Option<Self> {
         let direct = get_writes(r);
         let calls = (0..r.count())
             .map(|_| {
@@ -116,15 +130,8 @@ impl Run<'_> {
     pub(super) fn read_facts(&self, bytes: &[u8]) -> Option<Facts> {
         let r = &mut Reader::new(bytes);
         let t = Tables::read(r, &self.pool, &self.paths, &self.syms)?;
-        let callees = (0..r.count())
-            .map(|_| Some((t.def(r.u32())?, t.list(r.u32())?)))
-            .collect::<Option<Vec<(DefId, TyList)>>>()?;
-        let equation = if r.u8() != 0 {
-            Some(Equation::read(r, &t)?)
-        } else {
-            None
-        };
-        (r.ok() && r.at_end()).then_some(Facts { callees, equation })
+        let facts = Facts::read(r, &t)?;
+        (r.ok() && r.at_end()).then_some(facts)
     }
 
     /// Node `n`'s inlined body from its stored bytes `wire`, counted

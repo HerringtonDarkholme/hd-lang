@@ -26,24 +26,26 @@
         local.get $value
         f64.convert_i32_u
         local.tee $x
+        local.set $t1
+        local.get $x
         f64.const 0x1p+0
         f64.add
-        local.set $t1
+        local.set $t2
         local.get $x
         f64.const 0x1p+1
         f64.add
-        local.set $t2
+        local.set $x
         i32.const 24
         i32.const 0
         call $rt:new/class-2
         local.tee $value
-        local.get $x
+        local.get $t1
         f64.store $heap
         local.get $value
-        local.get $t1
+        local.get $t2
         f64.store $heap offset=8
         local.get $value
-        local.get $t2
+        local.get $x
         f64.store $heap offset=16
     ;; 20 |         total = total + v.a + v.b + v.c
         local.get $total
@@ -224,24 +226,26 @@
         local.get $value
         f64.convert_i32_u
         local.tee $x
+        local.set $t1
+        local.get $x
         f64.const 0x1p+0
         f64.add
-        local.set $t1
+        local.set $t2
         local.get $x
         f64.const 0x1p+1
         f64.add
-        local.set $t2
+        local.set $x
         i32.const 24
         i32.const 0
         call $rt:new/class-2
         local.tee $value
-        local.get $x
+        local.get $t1
         f64.store $heap
         local.get $value
-        local.get $t1
+        local.get $t2
         f64.store $heap offset=8
         local.get $value
-        local.get $t2
+        local.get $x
         f64.store $heap offset=16
     ;; 20 |         total = total + v.a + v.b + v.c
         local.get $total
@@ -439,24 +443,26 @@
         local.get $value
         f64.convert_i32_u
         local.tee $x
+        local.set $t1
+        local.get $x
         f64.const 0x1p+0
         f64.add
-        local.set $t1
+        local.set $t2
         local.get $x
         f64.const 0x1p+1
         f64.add
-        local.set $t2
+        local.set $x
         i32.const 24
         i32.const 0
         call $rt:new
         local.tee $value
-        local.get $x
+        local.get $t1
         f64.store $heap
         local.get $value
-        local.get $t1
+        local.get $t2
         f64.store $heap offset=8
         local.get $value
-        local.get $t2
+        local.get $x
         f64.store $heap offset=16
     ;; 20 |         total = total + v.a + v.b + v.c
         local.get $total

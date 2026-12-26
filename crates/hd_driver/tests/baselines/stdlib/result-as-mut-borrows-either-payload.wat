@@ -147,7 +147,6 @@
           local.set $error
           br 2
         end
-        unreachable
       end
       i32.const 0
       local.get $value
@@ -183,7 +182,6 @@
           local.set $error
           br 2
         end
-        unreachable
       end
       i32.const 0
       local.get $value

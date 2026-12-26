@@ -3,11 +3,13 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $query (param $rows i32) (param $rounds i32) (result i32) (local $total i32) (local $t2 i32) (local $t0 i32) (local $value i32) (local $t1 i32)
+  (func $query (param $rows i32) (param $rounds i32) (result i32) (local $total i32) (local $t0 i32) (local $t1 i32) (local $value i32) (local $t2 i32)
     ;; 13 |     for i in 0..rounds:
+    i32.const 0
+    local.set $t0
     local.get $rows
     i32.load $heap offset=8
-    local.set $t0
+    local.set $t1
     local.get $rows
     i32.load $heap
     local.set $rows
@@ -15,29 +17,29 @@
       local.get $rows
       i32.const 4
       i32.add
-      local.set $t1
+      local.set $t2
       loop
-        local.get $t2
+        local.get $t0
         local.get $rounds
         i32.ge_u
         br_if 1
-        local.get $t2
+        local.get $t0
         local.tee $value
         i32.const 1
         i32.add
-        local.set $t2
+        local.set $t0
     ;; 14 |         total += field(rows[i % rows.len()]).len()
         local.get $value
-        local.get $t0
+        local.get $t1
         i32.eqz
         if
           call $rt:panic
           unreachable
         end
-        local.get $t0
+        local.get $t1
         i32.rem_u
         local.tee $value
-        local.get $t0
+        local.get $t1
         i32.ge_u
         if
           i32.const 201 ;; &"index-out-of-bounds"
@@ -48,15 +50,13 @@
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
-        local.get $t1
+        local.get $total
+        local.get $t2
         local.get $value
         i32.const 8
         i32.mul
         i32.add
         i32.load $heap
-        local.set $value
-        local.get $total
-        local.get $value
         i32.add
         local.set $total
     ;; 13 |     for i in 0..rounds:

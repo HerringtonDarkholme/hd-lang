@@ -30,7 +30,7 @@
     i32.const 1
     i32.add
     i32.store $heap
-    ;; 27 |         .Some(item)
+    ;; 23 |         if self.at >= self.stop:
     i32.const 1
     ;; 25 |         item := self.at
     local.get $t0

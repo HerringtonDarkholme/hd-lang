@@ -10,13 +10,13 @@
 use hd_base::wire::{Reader, Writer};
 use hd_base::{NotImplemented, Stage, StageResult};
 use hd_mono::ProgramEnv as _;
-use hd_tir::ir::{Body, Callee, NONE};
-use hd_tir::own::{OwnCx, ParamFields, Pass, Summary, Tri, Uncopied};
+use hd_tir::ir::{Body, NONE};
+use hd_tir::own::{OwnCx, ParamFields, Summary, Tri, Uncopied};
 use hd_types::Ty;
 use hd_types::wire::{Tables, Told};
 
 use super::Env;
-use super::opt_answers::{flags, opt, read_callee};
+use super::opt_answers::opt;
 use super::opt_stage::{self, Made, Message};
 use super::own::{Marking, Settling};
 
@@ -52,10 +52,6 @@ fn rows(rows: Option<&[u32]>, w: &mut Writer) {
             w.u32(row);
         }
     }
-}
-
-fn arg(k: u32) -> usize {
-    k as usize
 }
 
 impl Env<'_> {
@@ -115,11 +111,15 @@ impl Env<'_> {
         })
     }
 
-    /// What each call of `body` does, in order: whether it may write by its
+    /// What each call of `body` does, in order: the item it runs, or is
+    /// declared by where none is chosen; and whether it may write by its
     /// declaration, as the ownership passes read it, as the inliner does, and
     /// may go.
     #[cfg(feature = "testing")]
-    pub(super) fn call_effects(&self, body: &Body) -> StageResult<Vec<[bool; 4]>> {
+    pub(super) fn call_effects(
+        &self,
+        body: &Body,
+    ) -> StageResult<Vec<(hd_base::DefId, [bool; 4])>> {
         let settled = Settling {
             marking: Marking::Template,
             lent: false,
@@ -128,10 +128,12 @@ impl Env<'_> {
         let calls = (body.tags.iter()).filter(|&&tag| tag == hd_tir::Tag::Call);
         let n = calls.count();
         let job = self.own_job(opt_stage::CALLS, body, settled);
-        let read = |r: &mut Reader<'_>, _: &mut Told| {
+        let read = |r: &mut Reader<'_>, told: &mut Told| {
+            let tables = self.read_told(r, told)?;
+            let items: Option<Vec<_>> = (0..n).map(|_| tables.def(r.u32())).collect();
             Some(
-                (0..n)
-                    .map(|_| std::array::from_fn(|_| r.u8() != 0))
+                (items?.into_iter())
+                    .map(|item| (item, std::array::from_fn(|_| r.u8() != 0)))
                     .collect(),
             )
         };
@@ -259,95 +261,45 @@ impl Env<'_> {
         })
     }
 
-    /// The answers about a callee, which hold for one job.
-    pub(super) fn own_call_answer(
+    /// What the summary of an instance says of a call that runs it, which
+    /// holds for one job until the instance is settled.
+    pub(super) fn own_summary_answer(
         &self,
         kind: &str,
         r: &mut Reader<'_>,
         t: &Tables,
         w: &mut Message<'_>,
     ) -> Option<()> {
+        let k = if kind == "own_summary" { 0 } else { r.u32() };
+        let node = self.node(t.def(r.u32())?, t.list(r.u32())?);
         match kind {
-            "own_call" => {
-                let callee = &read_callee(r, t)?;
-                let settled = self.settled(callee);
+            "own_summary" => {
+                let settled = self.settled(node);
                 w.u8(u8::from(settled));
-                w.u32(flags(&[
-                    self.call_has_requirement_context(callee),
-                    self.retains_result(callee),
-                    self.call_reads_storage_only(callee),
-                    self.wrapping_add(callee),
-                    self.pointer_ref(callee),
-                    self.plain_result(callee),
-                ]));
-                for at in [self.returned_loan(callee), self.shared_argument(callee)] {
-                    if let Some(at) = opt(at, w) {
-                        w.u8(at);
-                    }
+                if let Some(at) = opt(self.return_loan_layout(node.0, node.1), w) {
+                    w.u8(at);
                 }
-                w.u32(OwnCx::raw_addresses(self, callee));
-                if let Some(writes) = opt(self.recorded_writes(callee), w) {
+                w.u64(self.lent_mask(node));
+                if let Some(writes) = opt(self.recorded_writes(node), w) {
                     super::own::walk::put_writes(w, writes);
                 }
-                // A first reading of an argument settles it for every later
+                // A first reading of a parameter settles it for every later
                 // caller ([`Env::summary_lends`]), so only a settled callee
                 // gives the answers no pass has asked for yet.
-                let n = if settled { self.call_arity(callee) } else { 0 };
-                w.u32(hd_tir::ir::u32_of(n));
-                for k in 0..n {
-                    let on = (0..STORES).map(|which| self.argument(callee, which, k, n));
-                    w.u32(flags(&on.collect::<Option<Vec<_>>>()?));
-                    w.u64((0..n).fold(0, |mask, from| {
-                        mask | u64::from(self.stores_arg(callee, k, from)) << from
+                if settled {
+                    let n = (self.sig(node.0)).map_or(0, |sig| self.arity(node.0, sig));
+                    w.u64((0..n.min(64)).fold(0, |mask, k| {
+                        mask | u64::from(self.summary_lends(node, k)) << k
                     }));
                 }
             }
-            "own_argument" => {
-                let (which, k, n) = (r.u32(), arg(r.u32()), arg(r.u32()));
-                let callee = &read_callee(r, t)?;
-                w.u32(u32::from(self.argument(callee, which, k, n)?));
-            }
+            "own_lends" => w.u8(u8::from(self.summary_lends(node, k as usize))),
             "own_fields" => {
-                let k = arg(r.u32());
-                let callee = &read_callee(r, t)?;
-                w.u8(u8::from(self.settled(callee)));
-                let mut fields = Vec::new();
-                let known = self.param_fields(callee, k, &mut fields);
-                rows(known.then_some(&fields), w);
-            }
-            "own_receiver" => {
-                let receiver = t.ty(r.u32())?;
-                let callee = read_callee(r, t)?;
-                w.u8(u8::from(self.dynamic_receiver_may_load(&callee, receiver)));
+                w.u8(u8::from(self.settled(node)));
+                rows(self.param_fields(node, k).as_deref(), w);
             }
             _ => return None,
         }
         Some(())
     }
-
-    /// Question `which` of argument `k` of `n` of `callee`.
-    fn argument(&self, callee: &Callee, which: u32, k: usize, n: usize) -> Option<bool> {
-        Some(match which {
-            0 => self.pass(callee, k, n) == Pass::Lent,
-            1 => self.cold_argument_transfers(callee, k, n),
-            2 => self.call_argument_may_own(callee, k, n),
-            3 => self.keeps(callee, k, n),
-            STORES => self.stores_arg(callee, k, n),
-            _ => return None,
-        })
-    }
-
-    /// The arguments a call of `callee` passes, whose answers go in one
-    /// message; 0 for more than its masks have bits, asked one by one.
-    fn call_arity(&self, callee: &Callee) -> usize {
-        let def = match *callee {
-            Callee::Item { def, .. } => def,
-            Callee::TraitMethod { method, .. } => method,
-        };
-        let n = self.sig(def).map_or(0, |sig| self.arity(def, sig));
-        if n > 64 { 0 } else { n }
-    }
 }
-
-/// The question of [`Env::argument`] whose second number is an argument too.
-const STORES: u32 = 4;

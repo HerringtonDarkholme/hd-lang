@@ -3,7 +3,7 @@
   (import "fixture" "impl[T] List[T].reserve_for[i32]" (func $"impl[T] List[T].reserve_for[i32]" (param i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $run (param $tape i32) (param $n i32) (local $t0 i32) (local $value i32) (local $t1 i32)
+  (func $run (param $tape i32) (param $n i32) (local $t0 i32) (local $value i32)
     ;; 21 |     for i in 0..n:
     i32.const 0
     local.set $t0
@@ -46,12 +46,10 @@
           i32.mul
           i32.add
           local.tee $value
+          local.get $value
           i32.load $heap
           i32.const 1
           i32.add
-          local.set $t1
-          local.get $value
-          local.get $t1
           i32.store $heap
     ;; 21 |     for i in 0..n:
           br 1
@@ -134,12 +132,10 @@
     i32.mul
     i32.add
     local.tee $self
+    local.get $self
     i32.load $heap
     local.get $n
     i32.add
-    local.set $n
-    local.get $self
-    local.get $n
     i32.store $heap
   )
   (func $extend (param $tape i32) (param $n i32) (local $t0 i32) (local $self i32) (local $size i32)
