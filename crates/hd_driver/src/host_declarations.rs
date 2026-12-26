@@ -26,24 +26,6 @@ pub struct HostPackage {
 }
 
 impl HostPackage {
-    /// The ABI identity of an owned trait at the selected package version.
-    #[must_use]
-    pub fn trait_identity(&self, trait_path: &str) -> Option<hd_host_abi::schema::Identity> {
-        let (package, version) = if let Some(source) = &self.versioned_source {
-            let (host, version) = source.rsplit_once('@')?;
-            (host.to_owned(), version.to_owned())
-        } else {
-            let mut key = hd_base::StableHasher::new("local-host-package-v1");
-            key.str(&self.identity);
-            (format!("local:{:032x}", key.finish().0), String::new())
-        };
-        Some(hd_host_abi::schema::Identity {
-            package,
-            version,
-            trait_path: trait_path.to_owned(),
-        })
-    }
-
     /// Whether the package's `[host]` table lists a trait.
     fn lists(&self) -> bool {
         let declarations = self.declarations.iter();

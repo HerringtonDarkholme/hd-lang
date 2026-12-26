@@ -24,11 +24,12 @@
 ## | `package` | a program | the reports of its check |
 ## | `write`, `native` | a module and a path | nothing |
 ## | `prebuilt` | a path | a [`Module`], or what is wrong with the file |
-## | `libraries` | a program and a module | its C [`Library`] files, and its grants |
+## | `real` | the grants of a package and its directory | the same, each path of which is the real one |
 ## | `digest` | a path | the hash of the file |
 ## | `exec` | a [`Start`] | why the program does not start, if so |
 ## | `runs` | where durable runs are kept | each [`Kept`] run |
-## | `cancel`, `providers`, `resume` | that and a run's id | why not, if so |
+## | `cancel`, `resume` | that and a run's id | why not, if so |
+## | `pinned` | the same | what selects the run's host providers |
 ##
 ## `check`, `doc`, `module`, `package` and `test build` may ask before they
 ## answer. What they say starts with a byte, and the reply to a question is the
@@ -366,6 +367,9 @@ pub struct How:
     pub release: bool = false
     pub engine: Engine
     pub features: Features
+    ## Whether it is checked, as a program that a test starts is
+    ## (`cli.profile.test`).
+    pub checked: bool = false
     ## Whether the C tables of its package's host traits are wanted.
     pub c_tables: bool = false
     pub image: Image? = .None
@@ -398,7 +402,7 @@ pub struct CTables:
     pub names: List[(string, string)]
     pub tables: List[Table]
 
-fn put_engine(w: &mut Writer, engine: Engine) -> void:
+pub fn put_engine(w: &mut Writer, engine: Engine) -> void:
     w.u8(
         match engine:
             .Node => 0
@@ -416,6 +420,7 @@ pub fn module!(
     w.u64(program)
     put_text(&mut w, entry)
     w.u8(if how.release: 1 else: 0)
+    w.u8(if how.checked: 1 else: 0)
     put_engine(&mut w, how.engine)
     w.u8(
         match how.features:
@@ -543,13 +548,20 @@ pub struct Durable:
     ## A file of the package, or an absolute path.
     pub file: string
 
-## Where the providers of a program's package host traits are.
-pub enum Hosts:
-    None
-    ## In the packages of a loaded program.
-    Program(number: u64)
-    ## The C libraries of an installed program, which has no other.
-    Copied(libraries: List[Library])
+## What provides a program's package host traits
+## ([`pkg.command.providers.select`]).
+@derive(Clone)
+pub struct Providers:
+    pub modules: List[Provider] = []
+    pub libraries: List[Library] = []
+
+## A JavaScript module that provides a host trait.
+pub struct Provider:
+    ## The trait's import module.
+    pub module: string
+    ## The name by which the root's manifest grants the trait.
+    pub grant: string
+    pub path: string
 
 ## A C library that provides a host trait.
 pub struct Library:
@@ -561,24 +573,16 @@ pub struct Library:
     pub triple: string
     pub path: string
 
-## The C libraries that `module` of the program `program` needs, which its
-## packages have, or the reports of why one is missing; and the package's
-## grants, whose paths are the real ones.
-pub fn providers_of!(
-    program: u64,
-    module: u64,
-) -> Result[(List[Report], List[Library], List[(string, Grant)]), string] $ Launcher:
-    let mut w = job("libraries")
-    w.u64(program)
-    w.u64(module)
-    asked!(w, fn(r):
-        reports := read_reports(r)
-        libraries := [for _ in 0..r.count() => read_library(r)]
-        (reports, libraries, [for _ in 0..r.count() => read_grant(r)])
-    )
-
-fn read_library(r: &mut Reader) -> Library:
-    Library { module: r.str(), name: r.str(), package: r.str(), triple: r.str(), path: r.str() }
+## The grants `table` of the package in `directory`, each path of which is the
+## real one.
+pub fn real!(
+    table: &List[(string, Grant)],
+    directory: string,
+) -> Result[List[(string, Grant)], string] $ Launcher:
+    let mut w = job("real")
+    put_grants(&mut w, table)
+    w.str(directory)
+    asked!(w, fn(r): [for _ in 0..r.count() => read_grant(r)])
 
 fn read_grant(r: &mut Reader) -> (string, Grant):
     key := r.str()
@@ -602,8 +606,7 @@ pub struct Start:
     pub args: List[string]
     pub engine: Engine
     pub optimized: bool
-    ## Where its host providers are.
-    pub hosts: Hosts = Hosts.None
+    pub providers: Providers = Providers {}
     ## Its package's grants, whose paths are relative to `directory`, and
     ## those of `--cap`, whose paths are to where it starts.
     pub table: List[(string, Grant)] = []
@@ -620,7 +623,7 @@ pub struct Start:
     pub errors: u64 = 0
     pub warnings: u64 = 0
 
-fn put_grants(w: &mut Writer, grants: &List[(string, Grant)]) -> void:
+pub fn put_grants(w: &mut Writer, grants: &List[(string, Grant)]) -> void:
     w.len(grants.len())
     for (key, grant) in grants:
         w.str(key)
@@ -633,9 +636,22 @@ fn put_grants(w: &mut Writer, grants: &List[(string, Grant)]) -> void:
                 for entry in entries:
                     w.str(*entry)
 
+pub fn put_providers(w: &mut Writer, providers: &Providers) -> void:
+    w.len(providers.modules.len())
+    for provider in &providers.modules:
+        for text in [provider.module, provider.grant, provider.path]:
+            w.str(text)
+    put_libraries(w, &providers.libraries)
+
+fn put_libraries(w: &mut Writer, libraries: &List[Library]) -> void:
+    w.len(libraries.len())
+    for l in libraries:
+        for text in [l.module, l.name, l.package, l.triple, l.path]:
+            w.str(text)
+
 ## Has `start` run as the last thing of this command, which must end now.
-## Gives the reports of why it does not start, if so, and a durable run's id.
-pub fn exec!(start: &Start) -> Result[(List[Report], string?), string] $ Launcher:
+## Gives a durable run's id.
+pub fn exec!(start: &Start) -> Result[string?, string] $ Launcher:
     let mut setup = writer()
     setup.str(start.name)
     setup.len(start.args.len())
@@ -656,20 +672,7 @@ pub fn exec!(start: &Start) -> Result[(List[Report], string?), string] $ Launche
     let mut w = job("exec")
     w.blob(&setup.bytes)
     w.u64(start.module)
-    match &start.hosts:
-        .None => w.u8(0)
-        .Program(program) =>
-            w.u8(1)
-            w.u64(program)
-        .Copied(libraries) =>
-            w.u8(2)
-            w.len(libraries.len())
-            for library in libraries:
-                w.str(library.module)
-                w.str(library.name)
-                w.str(library.package)
-                w.str(library.triple)
-                w.str(library.path)
+    put_providers(&mut w, &start.providers)
     put_text(&mut w, start.here)
     match &start.durable:
         .None => w.u8(0)
@@ -678,7 +681,7 @@ pub fn exec!(start: &Start) -> Result[(List[Report], string?), string] $ Launche
             w.str(run.root)
             put_text(&mut w, run.package)
             w.str(run.file)
-    asked!(w, fn(r): (read_reports(r), read_text(r)))
+    asked!(w, read_text)
 
 ## A durable run that is kept.
 pub struct Kept:
@@ -749,35 +752,63 @@ fn of_run(kind: string, root: string, id: string) -> Writer:
 pub fn cancel!(root: string, id: string) -> Result[Refusal?, string] $ Launcher:
     asked!(of_run("cancel", root, id), read_refusal)
 
-## The program whose packages have a run's host providers: a package's
-## directory and a file of it, or no package and a file's absolute path. None
-## for a run without them, and for one that `resume!` refuses.
-pub fn providers!(root: string, id: string) -> Result[(string?, string)?, string] $ Launcher:
-    asked!(of_run("providers", root, id), read_program)
+## What selects a run's host providers again.
+pub struct Pinned:
+    ## The program whose packages have them: a package's directory and a file of
+    ## it, or no package and a file's absolute path.
+    pub package: string?
+    pub file: string
+    ## The traits that the run's program needs.
+    pub contract: Contract
+    pub tables: List[Table]
+    ## Those that the run was granted, and those that it was denied.
+    pub grants: List[(string, Grant)]
 
-fn read_program(r: &mut Reader) -> (string?, string)?:
-    if r.u8() == 0: .None else: .Some((read_text(r), r.str()))
+## None for a run without package host traits, and for one that `resume!`
+## refuses.
+pub fn pinned!(root: string, id: string) -> Result[Pinned?, string] $ Launcher:
+    asked!(of_run("pinned", root, id), read_pinned)?
+
+fn read_pinned(r: &mut Reader) -> Result[Pinned?, string]:
+    if r.u8() == 0:
+        return .Ok(.None)
+    package := read_text(r)
+    file := r.str()
+    contract := r.blob()
+    tables := r.blob()
+    grants := [for _ in 0..r.count() => read_grant(r)]
+    .Ok(
+        .Some(
+            Pinned {
+                package,
+                file,
+                contract: decode_contract(contract)?,
+                tables: decode_tables(tables)?,
+                grants,
+            },
+        ),
+    )
 
 ## Has a stopped run go on as the last thing of this command, which must end
-## now, unless it is refused. `program` has its host providers, or is why
-## that does not load.
+## now, unless it is refused. `libraries` provide its host traits, if it has any,
+## or are why nothing does.
 pub fn resume!(
     root: string,
     id: string,
     time_limit: u64?,
     json: bool,
-    program: Result[u64, string]?,
+    libraries: Result[List[Library], string]?,
 ) -> Result[Refusal?, string] $ Launcher:
     let mut w = of_run("resume", root, id)
     w.u8(if time_limit.is_some(): 1 else: 0)
     for limit in time_limit:
         w.u64(limit)
     w.u8(if json: 1 else: 0)
-    match program:
+    match libraries:
         .None => w.u8(0)
-        .Some(.Ok(number)) =>
+        .Some(.Ok(libraries)) =>
             w.u8(1)
-            w.u64(number)
+            put_libraries(&mut w, &libraries)
         .Some(.Err(why)) =>
             w.u8(2)
             w.str(why)

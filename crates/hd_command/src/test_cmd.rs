@@ -9,7 +9,6 @@
 //! holds.
 
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, mpsc};
 use std::time::Instant;
@@ -23,10 +22,11 @@ use crate::affected;
 use crate::asked::put_text;
 use crate::doc_include::Trace;
 use crate::engine::{
-    CaseRun, EngineKind, HostCase, ProgramLimits, Snapshot, TestEnv, TestPrograms, TestSession,
+    CaseRun, EngineKind, HostCase, ProgramLimits, Snapshot, TestEnv, TestProgram, TestPrograms,
+    TestSession,
 };
 use crate::kept::{self, Holds};
-use crate::report::{self, Diag, Reporter};
+use crate::report::{self, Diag};
 use crate::{Wall, disk};
 
 /// How the test programs of a command are built and run.
@@ -41,6 +41,8 @@ struct Options {
 
 /// One package that `hd test` tests.
 struct Unit {
+    /// Its program's, which the job before the next build may name too.
+    number: usize,
     root: PathBuf,
     /// FILE, as discovery lists it.
     file: Option<String>,
@@ -64,7 +66,7 @@ struct Shared {
 struct Command {
     shared: Arc<Shared>,
     /// The packages, each until it is built.
-    units: Vec<Option<(Unit, disk::Program)>>,
+    units: Vec<Option<Unit>>,
     /// The last one built, by its number.
     package: Option<(u32, Arc<Package>)>,
     /// The results of the cases that run.
@@ -105,15 +107,16 @@ pub(crate) fn hold(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let (engine, release) = (r.str().to_owned(), flag(r));
     let units: Vec<_> = (0..r.count())
         .map(|_| {
-            let program = crate::asked::program(r);
+            let number = crate::asked::number(r);
             let unit = Unit {
+                number,
                 root: PathBuf::from(r.str()),
                 file: text(r),
                 member: text(r),
                 alone: flag(r),
                 grants: grants(r),
             };
-            Ok((unit, program?))
+            Ok(unit)
         })
         .collect::<Result<_, String>>()?;
     crate::asked::whole(r)?;
@@ -178,11 +181,14 @@ pub(crate) fn build(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
     // The package before has printed its reports.
     crate::join_publishing();
     let (shared, unit) = command(|command| {
-        command.package = None;
+        if let Some((_, last)) = command.package.take() {
+            crate::asked::forget(last.unit.number);
+        }
         let unit = command.units.get_mut(at as usize).and_then(Option::take);
         Ok((Arc::clone(&command.shared), unit))
     })?;
-    let (unit, loaded) = unit.ok_or("internal: no such package to test")?;
+    let unit = unit.ok_or("internal: no such package to test")?;
+    let loaded = crate::asked::loaded(unit.number)?;
     let mut program = loaded.clone();
     let mut diags = program.problems.clone();
     let mut out = Writer::default();
@@ -1111,68 +1117,31 @@ fn imports(wasm: &[u8], module: &str) -> bool {
     hd_run::module_imports(wasm).map_or(true, |i| i.iter().any(|(m, _)| m == module))
 }
 
-/// The package's executables and tasks, built for the test runner's
-/// `Process` provider (`cli.test.process`, `.process.tasks`). Each gets
-/// the package's `[capabilities]` table, and a task its `task_grants`, and no
-/// flags, as `hd run NAME` would (`cli.cap.source.hd-run.entry`). Each child's contract chooses its
-/// engine independently of the test module (`cli.host.package.native-cli-choice`).
-fn build_programs(
-    program: &disk::Program,
-    root: &Path,
-    task_grants: &[(String, Grant)],
-    (engine, release): (crate::engine::EngineKind, bool),
-    rep: &mut report::Reporter,
-) -> Result<TestPrograms, ExitCode> {
-    let choice = crate::engine::Choice {
-        kind: engine,
-        named: false,
-    };
-    let pipeline = crate::Pipeline::for_run(choice, release);
-    let mut list = Vec::new();
-    let executables = program.executables.iter();
-    let executables = executables.map(|r| (r, program.capabilities.as_slice()));
-    for (r, table) in executables.chain(program.tasks.iter().map(|r| (r, task_grants))) {
-        let mut p = program.clone().with_entry(&r.file);
-        p.only_program(&r.file);
-        // `cli.profile.test`: the executables a test run builds are checked.
-        let wasm = crate::compile(&p, (hd_driver::BuildProfile::Checked, pipeline), rep)?;
-        let grants = crate::caps::grants(table, p.package_dir.as_deref().unwrap_or(root), &[]);
-        let contract = crate::host_contract(&wasm).map_err(|e| rep.fail(&e))?;
-        let (tables, mut c) = crate::host_c_tables(&wasm).map_err(|e| rep.fail(&e))?;
-        // A Node session runs every child on Node, which binds no C
-        // provider; a Wasmtime session's children may bind theirs.
-        if engine == crate::engine::EngineKind::Node {
-            c.clear();
-        }
-        let kind = choice
-            .for_module(contract.as_ref(), &c)
-            .map_err(|e| rep.fail(&e))?;
-        let refused = |refusal: crate::node::Refusal, rep: &mut report::Reporter| {
-            rep.diag(&refusal.diag());
-            rep.finish(crate::HD_FAILURE)
-        };
-        // A child whose every root trait has a C provider runs on
-        // Wasmtime, with its libraries (`cli.host.c.file`).
-        let providers = crate::node::select(
-            kind,
-            contract.as_ref(),
-            &tables,
-            crate::node::ProviderSource::Package(Some(&p)),
-            &grants,
-        )
-        .map_err(|r| refused(r, rep))?;
-        list.push(crate::engine::TestProgram {
-            name: r.name.clone(),
-            wasm,
-            grants,
-            providers: providers.0,
-            #[cfg(feature = "wasmtime")]
-            c: providers.1,
-            #[cfg(feature = "wasmtime")]
-            engine: kind,
-        });
-    }
-    TestPrograms::new(engine, list, root).map_err(|e| rep.fail(&e))
+/// The package's executables and tasks, which the program `hd` had built, for
+/// the test runner's `Process` provider (`cli.test.process`,
+/// `cli.test.process.tasks`).
+fn children(r: &mut Reader<'_>, directory: &Path) -> Result<Vec<TestProgram>, String> {
+    (0..r.count())
+        .map(|_| {
+            let name = r.str().to_owned();
+            let wasm = crate::asked::module(r)?.wasm;
+            #[cfg_attr(not(feature = "wasmtime"), expect(unused_variables))]
+            let engine = crate::asked::engine(r)?;
+            let table = grants(r);
+            #[cfg_attr(not(feature = "wasmtime"), expect(unused_variables))]
+            let (providers, c) = crate::asked::run::providers(r);
+            Ok(TestProgram {
+                name,
+                wasm,
+                grants: crate::caps::grants(&table, directory, &[]),
+                providers,
+                #[cfg(feature = "wasmtime")]
+                c,
+                #[cfg(feature = "wasmtime")]
+                engine,
+            })
+        })
+        .collect()
 }
 
 /// The temporary directories of one test program's run
@@ -1259,6 +1228,7 @@ pub(crate) fn run(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     };
     let flags = grants(r);
     let root = package.unit.root.clone();
+    let children = flag(r).then(|| children(r, &root)).transpose()?;
     let cases = (0..r.count())
         .map(|_| {
             let program = r.u32() as usize;
@@ -1313,7 +1283,7 @@ pub(crate) fn run(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
             crate::join_publishing();
             // The program has ended when nothing hears of the cases.
             let tell = |event: Writer| drop(tell.send(event.bytes));
-            run_cases(&run, cases, &tell);
+            run_cases(&run, children, cases, &tell);
             let mut end = Writer::default();
             end.u8(END);
             tell(end);
@@ -1325,9 +1295,7 @@ pub(crate) fn run(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
 /// The kinds of the events of a run (`test_jobs.hd`).
 const END: u8 = 0;
 const CASE: u8 = 1;
-const REPORTS: u8 = 2;
-const STOPPED: u8 = 3;
-const FAILED: u8 = 4;
+const FAILED: u8 = 2;
 
 /// `tested`: what happened in the run since the last one, waiting until
 /// something has.
@@ -1377,34 +1345,27 @@ pub(crate) fn source(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     Ok(out.bytes)
 }
 
-/// Why a run stopped before its cases ended.
-enum Stop {
-    Failed(String),
-    /// The reports before it say why.
-    Reported,
-}
-
-impl From<String> for Stop {
-    fn from(why: String) -> Self {
-        Stop::Failed(why)
+fn run_cases(
+    run: &Run,
+    children: Option<Vec<TestProgram>>,
+    cases: Vec<Chosen>,
+    tell: &dyn Fn(Writer),
+) {
+    if let Err(why) = try_run(run, children, cases, tell) {
+        let mut event = Writer::default();
+        event.u8(FAILED);
+        event.str(&why);
+        tell(event);
     }
-}
-
-fn run_cases(run: &Run, cases: Vec<Chosen>, tell: &dyn Fn(Writer)) {
-    let mut event = Writer::default();
-    match try_run(run, cases, tell) {
-        Ok(()) => return,
-        Err(Stop::Reported) => event.u8(STOPPED),
-        Err(Stop::Failed(why)) => {
-            event.u8(FAILED);
-            event.str(&why);
-        }
-    }
-    tell(event);
 }
 
 /// What the cases of a run are run with.
-fn try_run(run: &Run, cases: Vec<Chosen>, tell: &dyn Fn(Writer)) -> Result<(), Stop> {
+fn try_run(
+    run: &Run,
+    children: Option<Vec<TestProgram>>,
+    cases: Vec<Chosen>,
+    tell: &dyn Fn(Writer),
+) -> Result<(), String> {
     let package = &*run.package;
     let (options, built, root) = (&package.shared.options, &package.built, &package.unit.root);
     // Per program: its cases, and each one's place in the command's order.
@@ -1415,32 +1376,9 @@ fn try_run(run: &Run, cases: Vec<Chosen>, tell: &dyn Fn(Writer)) -> Result<(), S
             .ok_or("internal: a case of no program".to_owned())?
             .push(i);
     }
-    // `cli.test.builds-executables`: when an integration test or a doc
-    // test can start a program, the package's executables and tasks are
-    // built first, for the runner's `Process` provider.
-    let starts = built.iter().zip(&running).any(|(b, running)| {
-        b.here && !running.is_empty() && b.wasm.as_deref().is_some_and(starts_programs)
-    });
-    let programs = if starts {
-        let mut rep = Reporter::keeping();
-        let programs = build_programs(
-            &package.loaded,
-            root,
-            &package.unit.grants,
-            (options.engine, options.release),
-            &mut rep,
-        );
-        let reports = rep.kept();
-        if !reports.is_empty() {
-            let mut event = Writer::default();
-            event.u8(REPORTS);
-            event.bytes.extend(hd_driver::diagnostics::encode(&reports));
-            tell(event);
-        }
-        Some(programs.map_err(|_| Stop::Reported)?)
-    } else {
-        None
-    };
+    let programs = children
+        .map(|children| TestPrograms::new(options.engine, children, root))
+        .transpose()?;
     // The property engine (`std.testing.engine`), built once per toolchain
     // and kept in the cache, when a property case runs.
     let property = if cases.iter().any(|c| c.case.seed.is_some()) {
@@ -1724,13 +1662,13 @@ fn put_origin(w: &mut Writer, frames: Option<&Frames>) {
     }
 }
 
-/// The jobs of `hd test FILE` for `engine` in the package `root`, on this
-/// thread, which counts the builds (`crate::take_built`): its first program is
-/// built, and one case of it runs, or stops at a program that it could start.
+/// The job that builds the tests of `hd test FILE` for `engine` in the package
+/// `root`, on this thread, which counts the builds (`crate::take_built`).
 #[cfg(test)]
-pub(crate) fn build_and_run(root: &Path, file: &str, engine: &str, release: bool) {
+pub(crate) fn build_tests(root: &Path, file: &str, engine: &str, release: bool) {
     let program = disk::load_package(root).expect("package");
     let unit = Unit {
+        number: crate::asked::keep(program),
         root: root.to_path_buf(),
         file: Some(file.to_owned()),
         member: None,
@@ -1748,25 +1686,11 @@ pub(crate) fn build_and_run(root: &Path, file: &str, engine: &str, release: bool
             options,
             reuse: None,
         }),
-        units: vec![Some((unit, program))],
+        units: vec![Some(unit)],
         package: None,
         events: None,
     });
     build(Reader::new(&0u32.to_le_bytes())).expect("builds");
-    let package = command(|command| Ok(command.package.take())).expect("a command");
-    let run = Run {
-        package: package.expect("a built package").1,
-        limits: ProgramLimits::default(),
-        #[cfg(feature = "wasmtime")]
-        durable: false,
-        flags: Vec::new(),
-    };
-    let chosen = Chosen {
-        program: 0,
-        case: hd_run::case::TestCase::default(),
-        here: Some(file.to_owned()),
-    };
-    run_cases(&run, vec![chosen], &|_| ());
 }
 
 #[cfg(all(test, unix))]
@@ -1814,6 +1738,7 @@ mod stored_build_tests {
 
     fn unit(root: &Path, file: Option<&str>) -> Unit {
         Unit {
+            number: 0,
             root: root.to_path_buf(),
             file: file.map(str::to_owned),
             member: None,

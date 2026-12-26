@@ -61,6 +61,19 @@ pub fn imported_from(identity: &Identity, handle: bool) -> string:
     w.u8(if handle: 1 else: 0)
     "hd:pkg:${xxh3_128(&w.bytes).hex()}"
 
+## What a host knows a package by: a fetched one by its `source`, a
+## `HOST_PATH@VERSION`, and a local one by its `identity`. `.None` for a source
+## without a version.
+pub fn known_by(identity: string, source: string?) -> Known?:
+    let (package, version) = match source:
+        .Some(source) => source.rsplit_once("@")?
+        .None =>
+            let mut key = writer()
+            key.str("local-host-package-v1")
+            key.str(identity)
+            ("local:${xxh3_128(&key.bytes).hex()}", "")
+    .Some(Known { package, version })
+
 impl Owners:
     ## Those of a run whose tables list no trait.
     pub fn none() -> Owners:
@@ -143,6 +156,15 @@ fn read_owning(r: &mut Reader) -> Owning:
 
 tests:
     use std.testing.assert_equal
+
+    it("a host knows a package by its version, or by the place of a local one"):
+        shown := fn(source: string?) -> string:
+            match known_by("../lamp", source):
+                .Some(known) => "${known.package} ${known.version}"
+                .None => "none"
+        assert_equal(shown(.Some("github.com/a/lamp@1.2.3")), "github.com/a/lamp 1.2.3")
+        assert_equal(shown(.Some("github.com/a/lamp")), "none")
+        assert_equal(shown(.None), "local:d1131229d41c0ed020496ec04f67e435 ")
 
     it("reads what it wrote, and finds a trait by its path"):
         table := fn(name: string) -> Table:

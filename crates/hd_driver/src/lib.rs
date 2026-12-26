@@ -1762,19 +1762,6 @@ impl<T: Copy> HostTargets<T> {
             external: target,
         }
     }
-
-    /// One pass over root C bindings, stopping at the first missing one.
-    #[must_use]
-    pub fn for_module(self, bindings: impl IntoIterator<Item = bool>) -> T {
-        let mut selected = self.default;
-        for bound in bindings {
-            if !bound {
-                return self.external;
-            }
-            selected = self.native;
-        }
-        selected
-    }
 }
 
 impl HostTargets<WasmFeatures> {

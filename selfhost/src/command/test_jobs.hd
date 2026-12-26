@@ -12,9 +12,10 @@
 ##
 ## Cost: a job's bytes and its answer's, once each way. An answer to `tested`
 ## has every event that waits, so many short cases take few jobs.
-use pkg.command.compile.{Builds, asked, job, put_text, talked}
+use pkg.command.compile.{Builds, Providers, asked, job, put_engine, put_providers, put_text, talked}
 use pkg.command.denied.Needs
 use pkg.command.engine.Engine
+use pkg.command.loaded.Package
 use pkg.command.words.Cap
 use pkg.diag.record.{Report, read_reports}
 use pkg.hash.xxh3.Hash128
@@ -34,7 +35,8 @@ pub struct Selection:
 
 ## A package that the command tests.
 pub struct Unit:
-    ## Its program, as the compiler numbered it.
+    ## Its program, as the compiler numbered it, which has that number until
+    ## the next one is built.
     pub number: u64
     pub root: string
     ## FILE, as the package lists it.
@@ -47,6 +49,8 @@ pub struct Unit:
     ## The grants of its tests and its tasks: its production and development
     ## tables.
     pub grants: List[(string, Grant)] = []
+    ## Its package; none for a file of its own.
+    pub package: Package? = .None
 
 ## What a build of a package's tests gives.
 pub struct Plan:
@@ -123,6 +127,17 @@ pub struct Record:
     ## The hash of its cases as the source writes them.
     pub cases: Hash128 = Hash128 { lo: 0, hi: 0 }
 
+## An executable or a task of the package, which a case may start
+## (`cli.test.process`).
+pub struct Child:
+    pub name: string
+    ## Its module, whose number then names nothing.
+    pub module: u64
+    pub engine: Engine
+    ## Those of `hd run NAME` (`cli.cap.source.hd-run.entry`).
+    pub grants: List[(string, Grant)]
+    pub providers: Providers
+
 ## What the cases of a package are run with.
 pub struct Run:
     pub unit: u32
@@ -132,6 +147,8 @@ pub struct Run:
     ## In milliseconds.
     pub time_limit: u64? = .None
     pub caps: List[Cap] = []
+    ## Those that its cases may start; none when no case can start any.
+    pub children: List[Child]? = .None
 
 ## A case to run, by its place in the plan.
 pub struct Chosen:
@@ -145,10 +162,6 @@ pub enum Event:
     ## Every case ended.
     End
     Ended(result: Ended)
-    ## What the builds of the programs that a test may start report.
-    Reports(reports: List[Report])
-    ## Those are errors, so no case runs.
-    Stopped
     ## The run itself failed.
     Failed(why: string)
 
@@ -342,6 +355,17 @@ pub fn start!(
     w.len(run.caps.len())
     for cap in &run.caps:
         put_grant(&mut w, cap.key, &cap.grant)
+    put_flag(&mut w, run.children.is_some())
+    for children in run.children.as_ref():
+        w.len(children.len())
+        for child in children:
+            w.str(child.name)
+            w.u64(child.module)
+            put_engine(&mut w, child.engine)
+            w.len(child.grants.len())
+            for (key, grant) in &child.grants:
+                put_grant(&mut w, key, grant)
+            put_providers(&mut w, &child.providers)
     w.len(chosen.len())
     for one in chosen:
         case := &cases[one.case]
@@ -373,8 +397,6 @@ fn event(r: &mut Reader) -> Event:
     match r.u8():
         0 => .End
         1 => .Ended(ended(r))
-        2 => .Reports(read_reports(r))
-        3 => .Stopped
         _ => .Failed(r.str())
 
 fn ended(r: &mut Reader) -> Ended:
