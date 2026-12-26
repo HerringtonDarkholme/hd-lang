@@ -47,12 +47,13 @@
 # to `visit`, `release` is the backend's release of one reference, and
 # `free` the runtime's free, which `keep` tells to leave a candidate's
 # block to the collector. It calls `collect` before an allocation when
-# `due` says the live candidates passed the threshold, or that enough of
-# them lost their last count to free them (then it only frees those),
-# and when the entry's poll answers, so at idle and before checked mode's
-# leak report.
-use std.rt.alloc.{alloc, block_bytes, block_of, free_block, orphan_candidates}
-use std.rt.alloc.{owner_of, release_block}
+# `due` says the live candidates passed the threshold, that the heap in use
+# doubled, or that enough candidates lost their last count to free them
+# (then it only frees those). The entry's poll does the same when it
+# answers that the entry waits, and collects whatever `due` says when it
+# answers that the entry ended, so before checked mode's leak report.
+use std.rt.alloc.{SWEEP, alloc, block_bytes, block_of, crowded, enough, free_block}
+use std.rt.alloc.{orphan_candidates, owner_of, release_block, settle}
 use std.rt.hint.{allocator, cold, inline}
 use std.rt.memory.{
     atomic_compare_exchange_usize,
@@ -91,8 +92,6 @@ COLLECT := 4
 
 # The candidate buffer's first threshold, PHP's fixed buffer size.
 FIRST := 10000
-# The fewest candidates without counts that make a sweep due.
-SWEEP := 64
 
 # The candidate buffer, an array of block addresses (see `push`), where 0
 # is a candidate taken out, and how many candidates it holds.
@@ -114,7 +113,8 @@ let mode: usize = IDLE
 let collecting = false
 # How many candidates make a collection due.
 let threshold: usize = FIRST
-# The objects the running collection marked gray.
+# The objects that collections have marked gray, wrapping: a collection
+# compares it with what it was at its start.
 let visited: usize = 0
 # How many candidates in the buffer have no count left (`keep`).
 let dead: usize = 0
@@ -131,21 +131,29 @@ pub fn opaque(address: usize) -> void:
 pub fn pending() -> usize:
     candidates
 
-## Whether a collection is due: the live candidates passed the threshold, or enough candidates have no count left that freeing them is due.
-pub fn due() -> bool:
-    # Fewer candidates than SWEEP make neither due, as the threshold is never
-    # below FIRST. Emitted code tests this before an allocation (one of a
-    # known class only on its slow path), so it stays one compare, and
-    # `collection_due` has the rest.
-    candidates >= SWEEP && collection_due()
+## How many objects collections have marked gray so far, the size of what they walked: tests count a collection's work with it.
+pub fn marked() -> usize:
+    visited
 
-# `due` with SWEEP candidates or more. `sweep_only` is false before it, as
+## Whether a collection is due: the live candidates passed the threshold, the heap in use doubled (`std.rt.alloc.crowded`), or enough candidates have no count left that freeing them is due.
+pub fn due() -> bool:
+    # Fewer candidates than SWEEP make neither the first nor the last due, as
+    # the threshold is never below FIRST, and one is `enough` only once the
+    # heap was crowded. Emitted code tests this before an allocation (one
+    # of a known class only on its slow path), so it stays one compare, and
+    # `collection_due` has the rest.
+    enough(candidates) && collection_due()
+
+# `due` with enough candidates. `sweep_only` is false before it, as
 # only a `due` that answers true sets it and the collection that follows
 # clears it.
 fn collection_due() -> bool:
     if collecting:
         return false
-    if candidates - dead >= threshold:
+    # A few candidates can hold any amount of garbage, so their number alone
+    # bounds no memory. A collection walks at most the heap in use, and that
+    # much was allocated since the last one here.
+    if crowded() || candidates - dead >= threshold:
         sweep_only = false
         return true
     # A sweep walks the whole buffer, so it waits for at least as many
@@ -252,12 +260,12 @@ pub fn collect(
     if collecting:
         return
     collecting = true
-    visited = 0
     sweep(free)
     if sweep_only:
         sweep_only = false
         collecting = false
         return
+    before := visited
     n := length(roots)
     let i: usize = 0
     while i < n:
@@ -308,10 +316,12 @@ pub fn collect(
     # git history at 7ccbb4ea8, REFCOUNT_RUNTIME.md §7.4: a collection that frees most of what it
     # visited halves the threshold back toward the first; one that frees
     # little doubles it.
-    if freed * 2 >= visited:
+    if freed * 2 >= visited.wrapping_sub(before):
         threshold = if threshold / 2 > FIRST: threshold / 2 else: FIRST
     else:
         threshold = threshold * 2
+    if crowded():
+        settle()
     collecting = false
 
 # Marks gray all that candidate `s` reaches, taking one count off each
@@ -321,7 +331,7 @@ fn mark(s: usize, trace: fn(usize) -> void) -> void:
     stack = push(stack, s)
     while length(stack) > 0:
         b := pop(stack)
-        visited = visited + 1
+        visited = visited.wrapping_add(1)
         mode = MARK
         trace(b)
         mode = IDLE

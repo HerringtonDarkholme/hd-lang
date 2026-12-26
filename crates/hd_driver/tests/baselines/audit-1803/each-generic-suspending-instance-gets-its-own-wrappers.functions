@@ -16,6 +16,7 @@ app/main/relay#0.poll
 app/main/relay#0.drop
 std/rt.alloc/grown#0
 std/rt.alloc/release_known#0
+std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
 std/rt.alloc/release#0
 std/rt.alloc/block_of#0
