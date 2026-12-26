@@ -19,7 +19,7 @@ impl Run<'_> {
     /// the length of the row that the run holds now, if it made one.
     pub(crate) fn module_prep(&self, mi: usize) -> (u64, Option<usize>) {
         // ruled out: the loop gives the key with the job.
-        let Some((key, row)) = self.looping.checks[mi].get().cloned() else {
+        let Some(((key, strict), row)) = self.looping.checks[mi].get().cloned() else {
             return (0, None);
         };
         lock(&self.counters)
@@ -40,24 +40,32 @@ impl Run<'_> {
         }
         // The findings have an entry of their own, and the linter runs in the
         // check. So one that lints has no use of a stored check without them.
-        let unlinted = self.lints(mi) && !(parses && self.lints_stored(mi, key));
+        let unlinted = self.lints(mi) && !(parses && self.lints_stored(mi, strict));
         // The map of a module's names is independent of the check entry.
         // Parse errors can depend on trivia that the check key omits, so
         // never cache them.
         let maps = parses && self.asked_of(mi) == Some(Told::Names);
         if maps
-            && let Some(parts) = self.lookup(EntryKind::Uses, key)
+            && let Some(parts) = self.lookup(EntryKind::Uses, strict)
             && let [map] = &parts[..]
         {
             let _ = self.told[mi].set(map.to_vec());
         }
         let asked = self.asked_of(mi).is_some();
+        let mut at = key;
         let (cached, _owed) = if !parses || unlinted || self.renders_module(mi) || asked {
             (None, None)
         } else if let Some(sections) = row {
             (Some((sections, CheckInput::Row)), None)
         } else {
-            match self.lookup_owed(EntryKind::Check, key) {
+            // An entry without sections says that the check reported something,
+            // which its strict key has.
+            let mut found = self.lookup_owed(EntryKind::Check, key);
+            if found.as_ref().is_ok_and(Vec::is_empty) {
+                at = strict;
+                found = self.lookup_owed(EntryKind::Check, strict);
+            }
+            match found {
                 Ok(sections) => (Some((sections, CheckInput::Fetched)), None),
                 Err(owed) => (None, Some(owed)),
             }
@@ -78,13 +86,13 @@ impl Run<'_> {
             && asked
             && let Some(map) = self.told[mi].get()
         {
-            self.put(EntryKind::Uses, key, &[map]);
+            self.put(EntryKind::Uses, strict, &[map]);
         }
         let t1 = self.host.clock.now_ns();
         // Publish under the key we looked up. Its inputs are frozen
         // before ModulePrep, so avoid walking the module's uses twice.
         let len = if let Some(given) = given {
-            self.module_finish(mi, key, given)
+            self.module_finish(mi, at, strict, given)
         } else {
             self.blocked(Stage::ModuleFinish);
             let _ = self.check[mi].set(None);
@@ -255,8 +263,15 @@ impl Run<'_> {
 
     /// `ModuleFinish(m)`: stores the `check` entry that hd's checker made
     /// (`selfhost/src/check/kept.hd` has its sections) and what the linter
-    /// found, when it ran; and reads the entry as a warm run does.
-    fn module_finish(&self, m: usize, key: Hash128, given: CheckedModule) -> Option<usize> {
+    /// found, when it ran; and reads the entry as a warm run does. The entry of
+    /// one that reported something is under `strict`, and `key` leads to it.
+    fn module_finish(
+        &self,
+        m: usize,
+        key: Hash128,
+        strict: Hash128,
+        given: CheckedModule,
+    ) -> Option<usize> {
         // Invariant 3 (`crates/hd_tir/DESIGN.md` §4.13.11): `Hole` and
         // `Poison` only where something reported an error. The error may
         // be another unit's, whose `HeaderCheck` can finish after this
@@ -270,10 +285,16 @@ impl Run<'_> {
         }
         if parses {
             let parts: Vec<&[u8]> = given.sections.iter().map(Vec::as_slice).collect();
-            self.put(EntryKind::Check, key, &parts);
+            // The found bits come after the hash of what a program reads.
+            let reports = (parts.get(1).and_then(|meta| meta.get(16)))
+                .is_some_and(|found| found & is::REPORTS != 0);
+            if reports && key != strict {
+                self.put(EntryKind::Check, key, &[]);
+            }
+            self.put(EntryKind::Check, if reports { strict } else { key }, &parts);
         }
         if let Some(rows) = &given.findings {
-            self.lints_found(m, parses.then_some(key), rows);
+            self.lints_found(m, parses.then_some(strict), rows);
         }
         lock(&self.counters)
             .modules_checked

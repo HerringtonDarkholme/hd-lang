@@ -54,12 +54,17 @@ pub(crate) struct Loop {
     steps: Mutex<Steps>,
     pub(crate) about: OnceLock<About>,
     /// Per module, the key of its check, and the place of its row under it.
-    pub(crate) checks: Vec<OnceLock<(Hash128, Option<std::ops::Range<usize>>)>>,
+    pub(crate) checks: Vec<OnceLock<(CheckKeys, Option<std::ops::Range<usize>>)>>,
     /// Per unit whose uses a job looks at, the keys of its source and of that.
     pub(crate) uses: Vec<OnceLock<(Hash128, Hash128)>>,
     /// The jobs of several modules that did not start yet, by number.
     pub(crate) judges: Mutex<HashMap<usize, String>>,
 }
+
+/// What a check is known by: the first when it reports nothing, and else the
+/// second, which holds every name that a report could have
+/// (`selfhost/src/graph/keys.hd`).
+pub(crate) type CheckKeys = (Hash128, Hash128);
 
 #[derive(Default)]
 struct Steps {
@@ -259,6 +264,7 @@ impl Run<'_> {
             let near =
                 (self.use_edges(m).into_iter()).filter(|&d| modules[d].unit == modules[m].unit);
             places(&mut w, near);
+            w.blob(&names.spelled);
         }
         places(&mut w, self.graph.order.iter().map(|u| u.idx()));
         let runtime = rt_roots(&self.table, self.checked(), self.report());
@@ -361,9 +367,9 @@ impl Run<'_> {
                     spawn(sp, TaskKind::HeaderCheck(u32_of(at)), r.u32(), None);
                 }
                 9 => {
-                    let key = r.hash();
+                    let keys = (r.hash(), r.hash());
                     let row = (r.u8() != 0).then(|| range(&mut r));
-                    let _ = self.looping.checks[at].set((key, row));
+                    let _ = self.looping.checks[at].set((keys, row));
                     let unit = self.table.modules[at].unit.idx();
                     self.spawn_near(sp, TaskKind::ModulePrep(u32_of(at)), r.u32(), unit);
                 }

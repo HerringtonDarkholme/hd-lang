@@ -170,10 +170,10 @@ of every top-level declaration without `pub` (`private_names`), as its
 own cache-entry section outside every hash. A failed export lookup
 checks it: a matching row reports `private-import`; no row reports
 `unknown-import`. Dependents never see private items, and a private
-header edit does not invalidate their checks. It does rebuild the
-interface of a unit whose header lowering opened this one, and rerun
-the `HeaderCheck` of a unit whose closure holds it: their keys take the
-names hash, since a failed lookup reads these names
+header edit does not invalidate their checks. What reported something
+is kept under a key that takes the names hash too, since a failed lookup
+reads these names, so the edit rebuilds or checks again only the units
+and modules in its reach that had a diagnostic
 ([crates/hd_cache/DESIGN.md §5.3](../hd_cache/DESIGN.md#53-key-composition)).
 
 **Paths in types and expressions** resolve through the module scope:
@@ -336,9 +336,9 @@ Its fields are in `api_hash`, so a field change there rechecks dependents.
 The rule covers impls owned through a trait argument too.
 `impl Pick[Product] for Receiver` in `Product`'s module has a nameable
 trait and target, whatever `Product`'s visibility, so its head is in
-`api_hash`. A module's `check` key holds the deep hash of every unit in
-its dependency closure, the same closure that filters the candidate
-directory (§4.12.1). So the deep hashes already cover every
+`api_hash`. A module's `check` key holds the `visible_hash` of every unit
+in its dependency closure, the same closure that filters the candidate
+directory (§4.12.1). So these hashes already cover every
 argument-owned impl a check can see.
 
 **Complexity.** Linear in the unit's header tokens plus the use worklist.

@@ -5,6 +5,7 @@
 ##
 ## Cost: one read of the bytes, linear in the modules and the edges.
 use pkg.graph.project.{Project, places}
+use pkg.graph.spelled.{Spelled, read_spelled}
 use pkg.hash.xxh3.Hash128
 use pkg.resolve.iface.{finish, tagged}
 use pkg.types.wire.{Reader, reader}
@@ -75,6 +76,9 @@ pub struct Module:
     ## The modules of its unit that it depends on, by which they initialize
     ## (`module.init.use-graph`).
     pub near: List[usize]
+    ## The names that its uses spell, and that those of its `tests:` block do.
+    pub spelled: List[Spelled] = []
+    pub test_spelled: List[Spelled] = []
 
 ## A unit that the session keeps built, with its interface.
 pub struct Kept:
@@ -132,6 +136,11 @@ impl Given:
 impl Module:
     pub fn has(&self, flag: u32) -> bool:
         self.flags & flag != 0
+
+# The first list of a module's two, which are one blob to the compiler.
+fn spelled_after_length(r: &mut Reader) -> List[Spelled]:
+    _ := r.u32()
+    read_spelled(r)
 
 fn perhaps(r: &mut Reader) -> Hash128?:
     if r.u8() == 0: .None else: .Some(r.hash())
@@ -196,6 +205,8 @@ pub fn read_given(bytes: List[u8], at: usize, project: *Project) -> Given?:
             uses: project.modules[m].uses.clone(),
             test_uses: project.modules[m].test_uses.clone(),
             near: places(&mut r),
+            spelled: spelled_after_length(&mut r),
+            test_spelled: read_spelled(&mut r),
         }],
         units: project.units.clone(),
         order: places(&mut r),

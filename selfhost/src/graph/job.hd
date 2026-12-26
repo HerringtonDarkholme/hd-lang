@@ -143,9 +143,10 @@ fn steps(todo: &List[Do], w: &mut Writer) -> void:
             .Paths(u, rank) =>
                 head(w, 8, u)
                 w.len(rank)
-            .Check(m, key, row, rank) =>
+            .Check(m, key, strict, row, rank) =>
                 head(w, 9, m)
                 w.hash(key)
+                w.hash(strict)
                 match row:
                     .Some((at, len)) =>
                         w.u8(1)

@@ -17,24 +17,36 @@ use pkg.graph.given.{
     Unit,
 }
 use pkg.graph.rows.Bytes
-use pkg.graph.together.{CHECKED, CROSSING, ERRORS, PART, PLACES, STATEMENTS}
+use pkg.graph.spelled.Spelled
+use pkg.graph.together.{CHECKED, CROSSING, ERRORS, PART, PLACES, REPORTS, STATEMENTS}
 use pkg.graph.run.{Do, Ended, Store, new_run}
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.resolve.digest.{Digest, read_digest}
 use pkg.types.wire.{reader, writer}
 
-# A module of a project, in a unit of its own: the modules it uses, the
-# versions of what it exports by name, of what it exports by no name, and
-# of its bodies.
+# A module of a project, in a unit of its own: the modules it uses, each by
+# its function `f`, the versions of that function, of the function `g` that no
+# module names, of what it exports by no name, of its private names, and of its
+# bodies.
 @derive(Clone)
 struct Source:
     uses: List[usize]
     api: usize = 0
+    other: usize = 0
+    hidden: usize = 0
     visible: usize = 0
     body: usize = 0
     broken: bool = false
     # What its check finds of it.
     found: u8 = CHECKED
+
+impl Source:
+    fn headers(&self) -> string:
+        "${self.api} ${self.other} ${self.hidden} ${self.visible}"
+
+    # How long the row of what its uses report is: 8 bytes for nothing.
+    fn uses_len(&self) -> usize:
+        if self.found & REPORTS == 0: 8 else: 20
 
 # What a run leaves behind: the index of each set.
 struct Disk:
@@ -88,9 +100,9 @@ fn given(sources: &List[Source]) -> Given:
             unit: m,
             flags: READ,
             len: 100,
-            source: hash("${s.api} ${s.visible} ${s.body} ${s.broken}"),
-            tokens: hash("${s.api} ${s.visible} ${s.body}"),
-            api: hash("${s.api} ${s.visible}"),
+            source: hash("${s.headers()} ${s.body} ${s.broken}"),
+            tokens: hash("${s.headers()} ${s.body}"),
+            api: hash(s.headers()),
             docs: zero,
             templates: hash("${s.body}"),
             publication: zero,
@@ -99,6 +111,7 @@ fn given(sources: &List[Source]) -> Given:
             uses: s.uses.clone(),
             test_uses: [],
             near: [],
+            spelled: [for u in &s.uses => Spelled { module: *u, names: ["f"] }],
         }],
         units: [for (m, s) in sources.iter().enumerate() => Unit {
             path: "m$m",
@@ -118,7 +131,7 @@ fn given(sources: &List[Source]) -> Given:
         reused: [],
     }
 
-fn note(s: &Source, templates: List[(string, string)]) -> List[u8]:
+fn note(m: usize, s: &Source, templates: List[(string, string)]) -> List[u8]:
     let mut reads = writer()
     reads.len(s.uses.len())
     for u in &s.uses:
@@ -127,13 +140,18 @@ fn note(s: &Source, templates: List[(string, string)]) -> List[u8]:
     let mut w = writer()
     w.blob(&reads.bytes)
     Digest {
-        api: hash("${s.api} ${s.visible}"),
-        heads: hash("${s.api} ${s.visible}"),
+        api: hash("${s.api} ${s.other} ${s.visible}"),
+        heads: hash("${s.api} ${s.other} ${s.visible}"),
         visible: hash("${s.visible}"),
-        names: hash(""),
-        reports: false,
+        rest: hash(""),
+        free: [("m$m", [("f", hash("f ${s.api}")), ("g", hash("g ${s.other}"))])],
+        renamed: [],
+        names: hash("${s.hidden}"),
+        reports: s.found & REPORTS != 0,
         implements: false,
         values: [],
+        visits: [],
+        closers: [],
         mentions: [],
         templates,
         renames: [],
@@ -171,12 +189,12 @@ fn play_given(
                     did.jobs.push("parse $m")
                 .Build(u, _) =>
                     declared := if templates && u == 1: [("m1", "app/m1/Shown1")] else: []
-                    asked.push(.Built(u, note(&sources[u], declared), 10, 4))
+                    asked.push(.Built(u, note(u, &sources[u], declared), 10, sources[u].uses_len()))
                     did.jobs.push("build $u")
                 .Uses(u, _, _, _) =>
-                    asked.push(.Used(u, .Some(4)))
+                    asked.push(.Used(u, .Some(sources[u].uses_len())))
                     did.jobs.push("uses $u")
-                .Check(m, _, row, _) =>
+                .Check(m, _, _, row, _) =>
                     if row.is_none():
                         did.jobs.push("check $m")
                     len := if row.is_none() && !sources[m].broken: Option.Some(20usize) else: .None
@@ -249,6 +267,47 @@ it("an edit stops where what it changed is not read"):
             &["build 1", "build 2", "check 1", "check 2", "parse 1", "write 0", "write 1"],
         )
 
+it("a declaration that no use spells is read by no other module"):
+    for last in [false, true]:
+        kept := disk()
+        _ := play(&chain(), kept, last)
+        let mut edited = chain()
+        # A public function that is new to its users, then a private one.
+        edited[1].other = 1
+        jobs := ["build 1", "check 1", "parse 1", "write 0", "write 1"]
+        assert_equal(&play(&edited, kept, last).jobs, &jobs)
+        edited[1].hidden = 1
+        assert_equal(&play(&edited, kept, last).jobs, &jobs)
+
+it("a module with a report reads every name that a hint could have"):
+    kept := disk()
+    let mut sources = chain()
+    sources[2].found = CHECKED | ERRORS | REPORTS
+    _ := play(&sources, kept, true)
+    assert_equal(&play(&sources, kept, true).jobs, &[])
+    sources[1].other = 1
+    assert_equal(
+        &play(&sources, kept, true).jobs,
+        &["build 1", "build 2", "check 1", "check 2", "parse 1", "write 0", "write 1"],
+    )
+    sources[1].hidden = 1
+    assert_equal(
+        &play(&sources, kept, true).jobs,
+        &["build 1", "build 2", "check 1", "check 2", "parse 1", "write 0", "write 1"],
+    )
+
+it("a new function costs the same work in a package of any size"):
+    again := fn(n: usize) -> List[string]:
+        # Module 1 is used by all.
+        let mut sources = [Source { uses: [] }, source([])]
+        for m in 2..n:
+            sources.push(source([1]))
+        kept := disk()
+        _ := play(&sources, kept, false)
+        sources[1].other = 1
+        play(&sources, kept, false).jobs
+    assert_equal(again(20), again(200))
+
 it("what no name leads to is read by all that reach it"):
     kept := disk()
     _ := play(&chain(), kept, true)
@@ -293,6 +352,7 @@ it("a tests block widens what a check reads, and not the graph"):
         g.flags |= TESTS
         g.modules[1].flags |= HAS_TESTS
         g.modules[1].test_uses = [4]
+        g.modules[1].test_spelled = [Spelled { module: 4, names: ["f"] }]
         g
     kept := disk()
     _ := play_given(with(&sources), &sources, kept, true, false)
@@ -306,7 +366,7 @@ it("an interface that the compiler has is no job, and waits for those it uses"):
     # A REPL input's: unit 2 uses unit 1, which this run builds.
     sources := chain()
     let mut g = given(&sources)
-    let mut kept = reader(note(&sources[2], []))
+    let mut kept = reader(note(2, &sources[2], []))
     _ := kept.blob()
     g.kept = [Kept { unit: 2, deep: hash("kept"), digest: kept.raw(kept.left()) }]
     jobs := play_given(g, &sources, disk(), false, false).jobs
@@ -391,7 +451,7 @@ it("implementations that no owner leads to are compared across units"):
         let mut g = given(&sources)
         # The compiler has every interface but std's.
         for u in 1..5usize:
-            let mut d = reader(note(&sources[u], []))
+            let mut d = reader(note(u, &sources[u], []))
             _ := d.blob()
             let mut digest = read_digest(&mut d)
             digest.loose = if loose.contains(&u): ["m2/Shown"] else: ["m$u/Own"]

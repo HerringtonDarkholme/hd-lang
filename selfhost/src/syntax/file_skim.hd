@@ -40,6 +40,8 @@ pub fn file_skim(lexed: &Lexed, text: string) -> List[u8]:
     word(&mut out, u32(skeleton.test_uses.len()))
     for line in &skeleton.test_uses:
         put_text(&mut out, written_path(text, *line))
+    for line in &skeleton.test_uses:
+        shape(&mut out, text, tokens, *line)
     flag(&mut out, skeleton.bodies.any(fn(b): b.kind == TESTS))
     # The file may declare a host trait, which the driver then parses it for.
     flag(&mut out, names_host(tokens, text))

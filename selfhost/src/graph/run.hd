@@ -39,7 +39,7 @@ use pkg.graph.rows.{
     read_record,
     write_record,
 }
-use pkg.graph.together.{Judge, Judges, Together, new_together}
+use pkg.graph.together.{Judge, Judges, REPORTS, Together, new_together}
 use pkg.hash.xxh3.Hash128
 use pkg.resolve.digest.{Digest, read_digest}
 use pkg.resolve.iface.{finish, tagged}
@@ -89,8 +89,10 @@ pub enum Do:
     ## Find which paths of unit `u`, which nothing builds, name no module: a
     ## job.
     Paths(u: usize, rank: usize)
-    ## Check module `m`: a job. `row` is where its row under the key is.
-    Check(m: usize, key: Hash128, row: (usize, usize)?, rank: usize)
+    ## Check module `m`: a job. `row` is where its row under the key is. What it
+    ## finds is known by `key` when it reports nothing, and else by `strict`
+    ## ([`Keys.strict`]).
+    Check(m: usize, key: Hash128, strict: Hash128, row: (usize, usize)?, rank: usize)
     NoCheck(m: usize)
     ## Judge several modules together (`pkg.graph.together`): a job, by its
     ## number, whose text is `line`.
@@ -166,8 +168,9 @@ pub struct Run:
     clean: List[bool?]
     # Per unit, whether a row says that all its files parse, once asked.
     found: List[bool?]
-    # Per module, the key that its check has.
-    checking: List[Hash128?]
+    # Per module, the keys that its check has: the second when it reports
+    # something.
+    checking: List[(Hash128, Hash128)?]
     # Per package, its files' rows and its units.
     files: List[List[(u8, string)]]
     package_units: List[List[usize]]
@@ -189,6 +192,8 @@ pub struct Run:
     early: List[usize]
     # The headers, checks and paths that are left.
     left_jobs: usize
+    # Whether a unit has no interface, which an error is about.
+    missed: bool = false
     build_rank: List[usize]
     # What is judged of several modules, and the jobs that do.
     together: Together
@@ -260,6 +265,10 @@ pub fn new_run(given: *Given, store: *mut dyn Store) -> Run:
         ready: [],
         out: [],
     }
+
+# The bytes of the row of a header whose uses report nothing: its one section,
+# which holds a count of none.
+let NOTHING: usize = 8
 
 # A job's rank is its work and that of the longest chain after it, in units
 # of 16 bytes of source. Per byte, measured over std on a cold build: a
@@ -513,6 +522,7 @@ impl Run:
             self.out.push(.Release(p))
 
     fn miss(&mut self, u: usize) -> void:
+        self.missed = true
         if self.builds(u):
             self.unit_done(u)
         self.came(u, false)
@@ -543,9 +553,11 @@ impl Run:
             return
         self.out.push(.Build(u, self.build_rank[u]))
 
-    fn read_key(&mut self, u: usize, own: Hash128, reads: &List[u8]) -> Hash128?:
+    fn read_key(&mut self, u: usize, own: Hash128, reads: &List[u8], reports: bool) -> Hash128?:
         # An input's scope reads the inputs before it outside of any list.
-        if self.is_input[u]: .Some(self.keys.session(u, own)) else: self.keys.read(u, own, reads)
+        if self.is_input[u]:
+            return .Some(self.keys.session(u, own))
+        self.keys.read(u, own, reads, reports)
 
     # Takes the interface of unit `u` from what an earlier build left or from
     # its row, if one still holds.
@@ -600,7 +612,9 @@ impl Run:
         _ := r.hash()
         reads := r.blob()
         digest := read_digest(&mut r)
-        if !r.ok() || !r.at_end() || self.read_key(u, own, &reads) != .Some(read):
+        if !r.ok() || !r.at_end():
+            return false
+        if self.read_key(u, own, &reads, digest.reports) != .Some(read):
             return false
         let .Some(deep) = self.keys.deep(&digest) else:
             return false
@@ -638,7 +652,7 @@ impl Run:
             self.out.push(.NoInterface(u, self.keys.lacking(&digest)))
             self.miss(u)
             return
-        read := self.read_key(u, own, &reads).unwrap_or(own)
+        read := self.read_key(u, own, &reads, digest.reports).unwrap_or(own)
         self.built[u] = .Some(uses)
         if self.parsed(u):
             self.keep(u, INTERFACE, own, read, note.bytes.clone(), len)
@@ -661,7 +675,11 @@ impl Run:
 
     fn keep_header(&mut self, u: usize, key: Hash128, len: usize) -> void:
         if self.parsed(u):
-            self.keep(u, HEADER, key, Hash128 { lo: 0, hi: 0 }, [], len)
+            let source = Hash128 { lo: 0, hi: 0 }
+            if len > NOTHING:
+                for strict in self.keys.strict_header(u):
+                    source = strict
+            self.keep(u, HEADER, key, source, [], len)
 
     # What the uses of unit `u` report.
     fn header(&mut self, u: usize) -> void:
@@ -680,7 +698,7 @@ impl Run:
                 return
             .None => pass
         match self.reused[u]:
-            .Some(k) if g.reused[k].header == .Some(key) =>
+            .Some(k) if g.reused[k].header == .Some(key) && g.reused[k].header_len <= NOTHING =>
                 self.keep_header(u, key, g.reused[k].header_len)
                 self.out.push(.Report(u, .Kept(k), own, key))
                 self.unit_done(u)
@@ -688,15 +706,29 @@ impl Run:
             _ => pass
         unit := &g.units[u]
         match self.row(HEADER, unit.package, unit.path):
-            .Some((held, _, k)) if held == key =>
+            .Some((held, strict, k)) if held == key && self.still_reports(u, k, strict) =>
                 row := &self.record(unit.package * 2 + 1).rows[k]
                 self.out.push(.Report(u, .Stored(row.at, row.len), own, key))
                 self.unit_done(u)
             _ => self.out.push(.Uses(u, own, key, work(self.unit_len(u))))
 
-    fn check(&mut self, m: usize) -> void:
+    # Whether what the row `k` of the uses of unit `u` holds is what they report
+    # now: nothing, or it was found under the strict key that they have.
+    fn still_reports(&mut self, u: usize, k: usize, strict: Hash128) -> bool:
+        set := self.given.units[u].package * 2 + 1
+        self.record(set).rows[k].len <= NOTHING || self.keys.strict_header(u) == .Some(strict)
+
+    # The keys of the check of module `m`: the second when it reports something.
+    fn check_keys(&mut self, m: usize) -> (Hash128, Hash128)?:
         store := self.store
-        let .Some(key) = self.keys.check(m, fn(at: usize) -> string: store.text(at)) else:
+        key := self.keys.check(m, fn(at: usize) -> string: store.text(at))?
+        .Some((key, self.keys.strict(m, key)?))
+
+    fn check(&mut self, m: usize) -> void:
+        let .Some((key, strict)) = self.check_keys(m) else:
+            # Else the run would leave the module out without a word.
+            if !self.missed:
+                panic("the check of module $m reads a unit that it does not wait for")
             self.out.push(.NoCheck(m))
             self.check_done(m, 0, .None)
             return
@@ -709,10 +741,12 @@ impl Run:
             match self.row(CHECK, module.package, module.file):
                 .Some((held, source, k)) if held == key && source == module.source =>
                     stored := &self.record(module.package * 2).rows[k]
-                    row = .Some((stored.at, stored.len))
+                    # The note of a row that reports something is its strict key.
+                    if stored.note.is_empty() || reader(stored.note.clone()).hash() == strict:
+                        row = .Some((stored.at, stored.len))
                 _ => pass
-        self.out.push(.Check(m, key, row, work(10 * module.len)))
-        self.checking[m] = .Some(key)
+        self.out.push(.Check(m, key, strict, row, work(10 * module.len)))
+        self.checking[m] = .Some((key, strict))
 
     fn check_done(&mut self, m: usize, found: u8, len: usize?) -> void:
         self.left_jobs -= 1
@@ -721,7 +755,10 @@ impl Run:
             self.judge(judge)
         module := &self.given.modules[m]
         match (len, self.checking[m]):
-            (.Some(n), .Some(key)) =>
+            (.Some(n), .Some((key, strict))) =>
+                let mut note = writer()
+                if found & REPORTS != 0:
+                    note.hash(strict)
                 self.made[module.package * 2].push(
                     New {
                         kind: CHECK,
@@ -729,7 +766,7 @@ impl Run:
                         of: m,
                         key,
                         source: module.source,
-                        note: [],
+                        note: note.bytes,
                         len: n,
                     },
                 )
