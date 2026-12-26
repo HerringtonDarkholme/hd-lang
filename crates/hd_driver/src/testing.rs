@@ -187,17 +187,3 @@ pub use context_graphs::unit_contexts;
 pub use crate::own::test_hooks::{
     CallEffect, Price, arm_call_effects, arm_prices, take_call_effects, take_prices,
 };
-
-/// The actual per-program prelude-name cache, over an export provider.
-#[derive(Default)]
-pub struct PreludeNames(crate::PreludeNames);
-
-impl PreludeNames {
-    pub fn get(
-        &self,
-        def: hd_base::DefId,
-        exported: impl FnMut(&str, &str) -> Option<hd_base::DefId>,
-    ) -> Option<&'static str> {
-        self.0.get(def, exported)
-    }
-}

@@ -75,6 +75,15 @@ tests:
         # Function 3 is made once for both of its callers.
         assert_equal(work.work.preparations, 2)
 
+    it("visits the calls of a body, not its other rows"):
+        for adds in [10usize, 10_000]:
+            let mut world = Fake {}
+            define(&mut world, 1, chain(1, adds, &[2, 2, 2]))
+            define(&mut world, 2, chain(2, 1, &[]))
+            let mut work = inliner_of(world)
+            assert_equal(called(&inlined(&mut work, 1)), [])
+            assert_equal(work.work.rows, 3)
+
     it("keeps a call of a function too large for its site"):
         let mut world = Fake {}
         define(&mut world, 1, chain(1, 0, &[2]))

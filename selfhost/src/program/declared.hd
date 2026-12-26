@@ -1,0 +1,456 @@
+## The deep hash of each declaration of a program: what a stored body's and a
+## stored unit's keys hold of the declarations they name (#2423, #3342). It
+## changes when anything that the declaration reaches does, so an entry is
+## taken while what it read is the same, and a function that no body names
+## makes no body again. rustc keys a query on its inputs' fingerprints, and
+## Go's and Bazel's action keys hash their inputs' transitive digests, in the
+## same way.
+##
+## The graph has a node per item, whose fingerprint is the hash of its record,
+## and a node per distinct type that a record names, whose fingerprint is the
+## type's content. A record names a type by its hash, and a type's row names
+## its parts by theirs, so each type is written once however many records share
+## it: a chain of n aliases, each of which names the one before, is n rows. An
+## edge goes to each declaration and each type that a record or a row names.
+##
+## What an implementation says of a declaration is the declaration's too: a
+## type's drop hook, its associated types and its traits are in
+## implementations that name it. So there is an edge from a declaration to
+## each implementation whose record names it, and, for one that names it
+## within a type, a way through the reverse nodes, one per type: from a
+## declaration to the reverse of a type that names it, from a part's to its
+## whole's, and from an implementation's types' to the implementation. A
+## reverse node has no content, so one that reaches no implementation adds
+## nothing.
+##
+## A node's deep hash covers its component's members and the deep hashes of
+## the components that it reaches, which come first ([`components`]).
+##
+## Two jobs do this. [`fingerprints`] reads the records of some modules, so the
+## modules divide among as many as run at once, and [`deep_hashes`] joins what
+## they give. Everything is by content, so the division does not show.
+##
+## Cost: one read and one write of each record, one row per distinct type of a
+## job's modules, and one visit per node and edge.
+use std.mem.replace
+use std.testing.{assert, assert_equal}
+
+use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.mono.stable.{ZERO, hash_order, hash_set, stable}
+use pkg.resolve.item.{Item, ItemWriter, decode_items}
+use pkg.resolve.names.{Names, new_names}
+use pkg.resolve.scc.components
+use pkg.types.ids.Ids
+use pkg.types.intern.NONE
+use pkg.types.wire.{Reader, TableWriter, Writer, table_hashing, writer}
+
+# An item's flags: whether it replaces an earlier module's of the same path,
+# and whether it is an implementation.
+let REPLACES: u8 = 1
+let IMPL: u8 = 2
+
+# The deep hash of a component of reverse nodes that reaches no
+# implementation.
+let NOTHING: Hash128 = ZERO
+
+## A module's items as its entry holds them, and whether they replace what an
+## earlier module says of the same declarations; else they fill gaps.
+pub struct Section:
+    pub replaces: bool
+    pub items: List[u8]
+
+# What a record or a type's row names: the paths its tables hold, each with
+# its ancestors, and the types whose hashes stand for them.
+struct Mentions:
+    hash: Hash128
+    paths: List[u32]
+    types: List[u32]
+
+# Hashes what `t` and then `words` write, under `tag`.
+fn mentions(tag: string, names: &Names, t: &TableWriter, words: List[u8]) -> Mentions:
+    let mut out = writer()
+    out.str(tag)
+    t.write(&names.paths, &mut out)
+    out.append(words)
+    Mentions { hash: xxh3_128(&out.bytes), paths: t.paths(), types: t.hashed_tys() }
+
+# Positions given to ids in the order they are first asked for.
+struct Numbered:
+    ids: List[u32] = []
+    at: Ids = Ids::new()
+
+impl Numbered:
+    fn of(&mut self, id: u32) -> u32:
+        match self.at.get(id):
+            .Some(at) => at
+            .None =>
+                at := u32(self.ids.len())
+                self.ids.push(id)
+                self.at.set(id, at)
+                at
+
+# Writes what `m` names, by the numbers `paths` and `types` give.
+fn tell(m: &Mentions, paths: &mut Numbered, types: &mut Numbered, out: &mut Writer) -> void:
+    out.hash(m.hash)
+    out.len(m.paths.len())
+    for p in &m.paths:
+        out.u32(paths.of(*p))
+    out.len(m.types.len())
+    for t in &m.types:
+        out.u32(types.of(*t))
+
+## The fingerprint of each item of `sections` and of each type their records
+## name, with what each names; `.None` when a section does not read.
+pub fn fingerprints(sections: List[Section]) -> List[u8]?:
+    let mut names = new_names()
+    let mut paths = Numbered {}
+    let mut types = Numbered {}
+    let mut hashes: Map[u32, Hash128] = {}
+    let mut rows = writer()
+    let mut items = writer()
+    let count: usize = 0
+    for section in sections:
+        let mut read = decode_items(names, section.items)?
+        # A row comes after the rows of its parts, so their hashes are known.
+        for t in read.records.tys():
+            if hashes.contains_key(&t):
+                continue
+            let mut w = table_hashing(replace(&mut hashes, {}))
+            row := w.ty(&names.pool, &names.paths, t)?
+            hashes = w.take_hashes()
+            let mut end = writer()
+            end.u32(row)
+            made := mentions("decl-type-v2", &*names, &w, end.bytes)
+            # The numbers of types are their rows'.
+            _ := types.of(t)
+            tell(&made, &mut paths, &mut types, &mut rows)
+            hashes[t] = made.hash
+        for def in read.records.defs():
+            item := read.records.item(def)?
+            let mut w = ItemWriter::new(names)
+            w.tables = table_hashing(replace(&mut hashes, {}))
+            w.item(&item)
+            hashes = w.tables.take_hashes()
+            made := mentions("item-fingerprint-v2", &*names, &w.tables, w.out.bytes)
+            items.u32(paths.of(def))
+            items.u8((if section.replaces: REPLACES else: 0) | (if implements(&item): IMPL else: 0))
+            tell(&made, &mut paths, &mut types, &mut items)
+            count += 1
+    let mut out = writer()
+    out.len(paths.ids.len())
+    for p in &paths.ids:
+        out.hash(names.paths.hash(*p))
+    out.len(types.ids.len())
+    out.append(rows.bytes)
+    out.len(count)
+    out.append(items.bytes)
+    .Some(out.bytes)
+
+# Whether `item` is an implementation, which says something of each
+# declaration and each type that its record names.
+fn implements(item: &Item) -> bool:
+    match &item.data:
+        .Impl(_) => true
+        _ => false
+
+# An item or a type as [`fingerprints`] gave it, its paths and its types by
+# their numbers over all that they gave. `path` is `NONE` for a type.
+struct Named:
+    path: u32
+    implements: bool
+    hash: Hash128
+    paths: List[u32]
+    types: List[u32]
+
+# Numbers for hashes, in the order they are first asked for.
+struct Hashes:
+    all: List[Hash128] = []
+    at: Map[Hash128, u32] = {}
+
+impl Hashes:
+    fn of(&mut self, h: Hash128) -> u32:
+        match self.at.get(&h):
+            .Some(at) => *at
+            .None =>
+                at := u32(self.all.len())
+                self.all.push(h)
+                self.at[h] = at
+                at
+
+# The numbers that a row gives, each as the one `all` has for it.
+fn numbers(r: &mut Reader, all: &List[u32]) -> List[u32]?:
+    let mut out: List[u32] = []
+    for _ in 0..r.count():
+        out.push(all.get(usize(r.u32()))?)
+    .Some(out)
+
+## The deep hash of each item that `count` results of [`fingerprints`] hold,
+## in the order of their modules, by path hash; and how many type rows they
+## hold. `.None` when they do not read.
+pub fn deep_hashes(r: &mut Reader, count: usize) -> (List[(Hash128, Hash128)], usize)?:
+    let mut paths = Hashes {}
+    let mut types = Hashes {}
+    let mut type_rows: List[Named] = []
+    let mut items: List[Named] = []
+    # Per path, the item that declares it.
+    let mut held: List[u32] = []
+    let rows: usize = 0
+    for _ in 0..count:
+        let mut own_paths: List[u32] = []
+        for _ in 0..r.count():
+            own_paths.push(paths.of(r.hash()))
+        # cost: amortized, one entry per distinct path.
+        while held.len() < paths.all.len():
+            held.push(NONE)
+        let mut own_types: List[u32] = []
+        for _ in 0..r.count():
+            hash := r.hash()
+            at := types.of(hash)
+            own_types.push(at)
+            named := numbers(r, &own_paths)?
+            parts := numbers(r, &own_types)?
+            rows += 1
+            # Two results give a type the same row.
+            if usize(at) == type_rows.len():
+                type_rows.push(
+                    Named { path: NONE, implements: false, hash, paths: named, types: parts },
+                )
+        for _ in 0..r.count():
+            path := own_paths.get(usize(r.u32()))?
+            flags := r.u8()
+            hash := r.hash()
+            named := numbers(r, &own_paths)?
+            whole := numbers(r, &own_types)?
+            if held[usize(path)] != NONE && flags & REPLACES == 0:
+                continue
+            held[usize(path)] = u32(items.len())
+            items.push(
+                Named { path, implements: flags & IMPL != 0, hash, paths: named, types: whole },
+            )
+        if !r.ok():
+            return .None
+    items = [for (k, it) in items.into_iter().enumerate() if held[usize(it.path)] == u32(k) => it]
+    for (k, it) in items.iter().enumerate():
+        held[usize(it.path)] = u32(k)
+    deep := closed(&items, &type_rows, &held, &paths.all)
+    .Some(([for (k, it) in items.iter().enumerate() => (paths.all[usize(it.path)], deep[k])], rows))
+
+# Each node's deep hash: the items', then the types', then their reverses'.
+fn closed(
+    items: &List[Named],
+    types: &List[Named],
+    held: &List[u32],
+    paths: &List[Hash128],
+) -> List[Hash128]:
+    base := items.len()
+    back := base + types.len()
+    let mut edges: List[List[usize]] = [for _ in 0..back + types.len() => []]
+    for (n, it) in items.iter().enumerate():
+        for p in &it.paths:
+            at := held[usize(*p)]
+            if at == NONE || usize(at) == n:
+                continue
+            edges[n].push(usize(at))
+            if it.implements:
+                edges[usize(at)].push(n)
+        for t in &it.types:
+            edges[n].push(base + usize(*t))
+            if it.implements:
+                edges[back + usize(*t)].push(n)
+    for (t, it) in types.iter().enumerate():
+        for p in &it.paths:
+            at := held[usize(*p)]
+            if at != NONE:
+                edges[base + t].push(usize(at))
+                edges[usize(at)].push(back + t)
+        for part in &it.types:
+            edges[base + t].push(base + usize(*part))
+            edges[back + usize(*part)].push(back + t)
+    # Of nodes whose components are not reached yet, `NOTHING` stands for the
+    # component's own.
+    let mut deep: List[Hash128] = [for _ in &edges => NOTHING]
+    let mut found: List[usize] = [for _ in &edges => 0]
+    for (c, members) in components(&edges).iter().enumerate():
+        for v in members:
+            found[*v] = c
+        let mut own: List[(Hash128, Hash128)] = []
+        let mut reached: List[Hash128] = []
+        for v in members:
+            if *v < base:
+                own.push((paths[usize(items[*v].path)], items[*v].hash))
+            else if *v < back:
+                own.push((ZERO, types[*v - base].hash))
+            for w in &edges[*v]:
+                if found[*w] != c && deep[*w] != NOTHING:
+                    reached.push(deep[*w])
+        if own.is_empty() && reached.is_empty():
+            continue
+        own.sort_by(fn(a, b): hash_order(&a._0, &b._0).then(hash_order(&a._1, &b._1)))
+        let mut h = stable("decl-component-v2")
+        h.len(own.len())
+        for (path, hash) in &own:
+            h.hash(path)
+            h.hash(hash)
+        hash_set(&mut h, &reached)
+        whole := h.finish()
+        for v in members:
+            deep[*v] = whole
+    deep
+
+tests:
+    use pkg.resolve.item.{Field, FnAttrs, FnSig, ImplData, ItemData, TypeAttrs, encode_items}
+    use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, VOID}
+    use pkg.types.wire.reader
+
+    # The type of the declaration `name` of module `m`.
+    fn ty(names: *mut Names, name: string) -> u32:
+        def := names.item("app.m", name)
+        names.pool.intern_ty(&.Adt(.Declared(def), EMPTY_LIST))
+
+    fn made(names: *mut Names, name: string, data: ItemData) -> *Item:
+        def := names.item("app.m", name)
+        box(Item { def, name: names.sym(name), public: true, data })
+
+    # `struct name` with a field of each type.
+    fn record(names: *mut Names, name: string, types: List[u32]) -> *Item:
+        fields := [for (k, ty) in types.into_iter().enumerate() => Field {
+            name: names.sym("f$k"),
+            ty,
+        }]
+        made(names, name, .Struct(fields, TypeAttrs {}))
+
+    # `fn name(a: param)`.
+    fn function(names: *mut Names, name: string, param: u32) -> *Item:
+        sig := FnSig {
+            params: [(names.sym("a"), param)],
+            defaults: [false],
+            ret: VOID,
+            row: EMPTY_ROW,
+        }
+        made(names, name, .Fn(box(sig), FnAttrs {}))
+
+    # An implementation of the trait `T` for a type.
+    fn implementation(names: *mut Names, name: string, self_ty: u32) -> *Item:
+        trait_def := names.item("app.m", "T")
+        made(names, name, .Impl(ImplData { trait_def, trait_args: EMPTY_LIST, self_ty }))
+
+    fn section(names: *mut Names, items: List[*Item]) -> Section:
+        Section { replaces: true, items: encode_items(names, &items, &[], &[]) }
+
+    # The deep hashes of modules whose items were read `each` at a time.
+    fn hashed(sections: List[Section], each: usize) -> (Map[Hash128, Hash128], usize):
+        let mut out = writer()
+        let count: usize = 0
+        let mut left = sections
+        while !left.is_empty():
+            let mut some: List[Section] = []
+            while some.len() < each && !left.is_empty():
+                some.push(left.remove(0))
+            out.append(fingerprints(some).unwrap())
+            count += 1
+        let mut r = reader(out.bytes)
+        let (deep, rows) = deep_hashes(&mut r, count).unwrap()
+        assert(r.ok() && r.at_end())
+        (deep.into_iter().collect(), rows)
+
+    fn one(names: *mut Names, items: List[*Item]) -> Map[Hash128, Hash128]:
+        hashed([section(names, items)], 1)._0
+
+    # The names among `of` whose hash is another in `b` than in `a`.
+    fn changed(
+        names: *mut Names,
+        of: List[string],
+        a: &Map[Hash128, Hash128],
+        b: &Map[Hash128, Hash128],
+    ) -> List[string]:
+        let mut out: List[string] = []
+        for name in of:
+            def := names.item("app.m", name)
+            path := names.paths.hash(def)
+            if a.get(&path) != b.get(&path):
+                out.push(name)
+        out
+
+    it("a changed field changes what reaches its type"):
+        names := new_names()
+        let (a, b) = (ty(names, "A"), ty(names, "B"))
+        by_ref := names.pool.reference(b, false, false)
+        whole := fn(field: u32):
+            one(
+                names,
+                [
+                    record(names, "A", [field]),
+                    record(names, "B", [a]),
+                    function(names, "takes", by_ref),
+                    function(names, "other", VOID),
+                ],
+            )
+        let (before, after) = (whole(VOID), whole(names.pool.reference(VOID, false, false)))
+        assert_equal(before.len(), 4)
+        assert_equal(
+            changed(names, ["A", "B", "takes", "other"], &before, &after),
+            ["A", "B", "takes"],
+        )
+
+    it("an implementation is what its types say too, and an added item is its own alone"):
+        names := new_names()
+        let (a, b) = (ty(names, "A"), ty(names, "B"))
+        by_ref := names.pool.reference(b, false, false)
+        items := [
+            record(names, "A", []),
+            record(names, "B", []),
+            function(names, "takes", a),
+            function(names, "borrows", by_ref),
+        ]
+        all := fn() -> List[string]: ["A", "B", "takes", "borrows"]
+        before := one(names, items.clone())
+        with := fn(added: *Item) -> Map[Hash128, Hash128]:
+            let mut more = items.clone()
+            more.push(added)
+            one(names, more)
+        assert_equal(changed(names, all(), &before, &with(function(names, "added", a))), [])
+        direct := with(implementation(names, "i", a))
+        assert_equal(changed(names, all(), &before, &direct), ["A", "takes"])
+        # `B` is only within the type that the implementation names.
+        within := with(implementation(names, "i", by_ref))
+        assert_equal(changed(names, all(), &before, &within), ["B", "borrows"])
+
+    it("how the modules divide does not show"):
+        names := new_names()
+        let (a, b) = (ty(names, "A"), ty(names, "B"))
+        let (to_a, to_b) = (
+            names.pool.reference(a, false, false),
+            names.pool.reference(b, false, false),
+        )
+        modules := fn() -> List[Section]:
+            [
+                section(names, [record(names, "A", [b, to_b])]),
+                section(names, [record(names, "B", [to_a])]),
+                section(names, [implementation(names, "i", a), function(names, "f", b)]),
+            ]
+        let (whole, rows) = hashed(modules(), 3)
+        let (apart, more) = hashed(modules(), 1)
+        assert_equal(whole.len(), 4)
+        assert(whole == apart && rows < more)
+
+    it("a module replaces what an earlier one declares, and an interface fills gaps"):
+        names := new_names()
+        old := section(names, [record(names, "A", []), record(names, "B", [])])
+        new := section(names, [record(names, "A", [VOID])])
+        gaps := Section { replaces: false, items: section(names, [record(names, "A", [])]).items }
+        let (got, _) = hashed([old, new, gaps], 1)
+        want := one(names, [record(names, "A", [VOID]), record(names, "B", [])])
+        assert(got == want)
+
+    it("a chain of aliases is one row each"):
+        # Each names the one before twice, within a tuple.
+        rows := fn(n: usize) -> usize:
+            names := new_names()
+            let mut items: List[*Item] = [record(names, "A0", [])]
+            for k in 1..=n:
+                before := ty(names, "A${k - 1}")
+                both := names.pool.list(&[before, before])
+                pair := names.pool.product(both, NONE)
+                items.push(record(names, "A$k", [pair]))
+            hashed([section(names, items)], 1)._1
+        assert_equal(rows(400), 4 * rows(100))

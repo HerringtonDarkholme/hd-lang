@@ -11,11 +11,11 @@
 ## Cost: one record per declaration, one answer per distinct instance, and
 ## one per distinct choice.
 use std.collections.Set
+use pkg.emit.runtime.{first_module, runtime_items}
 use pkg.hash.xxh3.Hash128
 use pkg.inline.calls.plain_call
 use pkg.mono.declarations.{Declarations, StdKind}
 use pkg.mono.env.{
-    BoundaryItems,
     CrossingItems,
     FactFold,
     FactFolds,
@@ -39,9 +39,10 @@ use pkg.mono.plan.BodyPlan
 use pkg.mono.program.Collected
 use pkg.mono.remote.{interface, is_remote, served, type_number}
 use pkg.mono.rows.open_row
+use pkg.mono.std_items.{Printed, StdItems, absolute, bridge, crosses_by, dotted, std_items}
 use pkg.mono.trace.Trace
 use pkg.mono.value.Defaults
-use pkg.opt.pipeline.{F_ARG_PROMOTE, F_PLAN, Pipeline, plan as plan_of}
+use pkg.opt.pipeline.{F_ARG_PROMOTE, F_FACT_PROOFS, F_PLAN, Pipeline, plan as plan_of}
 use pkg.program.promoted.promoted_copy
 use pkg.program.made.{factory, local_scopes}
 use pkg.program.build.Build
@@ -55,33 +56,24 @@ use pkg.tir.tag.{DEFAULT_CALL, P_POW, P_REM}
 use pkg.tir.wire.tell_body
 use pkg.types.answer.Builtin
 use pkg.types.crossing.crossing_code
-use pkg.types.intern.NONE
+use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{ConstValue, EMPTY_LIST, F32, F64, POISON, Pool}
 use pkg.types.sealed.SealedTraits
 use pkg.types.show.const_literal
 use pkg.types.wire.{Reader, TableWriter, Tables, writer}
 
-# What the build says once: `std`'s items, and what its pipeline proves.
+# What the build says once, and std's items that its collection names.
 struct Start:
-    option: u32 = NONE
-    suspend: u32 = NONE
-    drop_trait: u32 = NONE
-    drop_method: u32 = NONE
-    copy_clone: u32 = NONE
-    debug: u32 = NONE
-    host: HostItems = HostItems {}
-    crossing: CrossingItems? = .None
-    steps: StepItems? = .None
-    # The remote stub's type, which answers every remote trait.
-    stub: u32 = NONE
-    # The float power at `f32` and `f64`, and the remainder.
-    floats: (u32, u32, u32) = (NONE, NONE, NONE)
-    facts: bool = false
-    copies: bool = false
-    checked: bool = false
-    report: bool = false
-    # The root package, as paths name it.
-    root: string = ""
+    std: StdItems
+    # The prelude's names, by what they name.
+    prelude: Map[u32, string]
+    checked: bool
+    report: bool
+    # The root package, as paths name it, and how each package prints.
+    root: string
+    printed: Printed
+    # The paths of the traits that the packages' `[host]` tables list.
+    hosts: Set[string]
 
 # An instance's body as the driver answered for it.
 @derive(Clone)
@@ -116,7 +108,6 @@ pub struct Asked:
     # parameters its call may pass by value and lend with no count.
     promoted: *mut Map[(u32, u32, bool, u64, u64), (u64, Held)?]
     rows: *mut Map[Item, List[u32]]
-    names: *mut Map[u32, (string, string, string)]
 
 # What the bodies of one answer name: declarations, and trait methods of
 # implementations chosen for them.
@@ -179,60 +170,35 @@ fn omitted(b: &Body, into: &mut List[Item]) -> void:
                 .Some(def) => into.push((def, EMPTY_LIST))
                 .None => pass
 
-fn read_start(r: &mut Reader, t: &Tables) -> Start:
-    let mut out = Start {
-        option: def_at(r, t),
-        suspend: def_at(r, t),
-        drop_trait: def_at(r, t),
-        drop_method: def_at(r, t),
-        copy_clone: def_at(r, t),
-        debug: def_at(r, t),
-    }
-    out.host = HostItems {
-        encode: def_at(r, t),
-        decode: def_at(r, t),
-        package_encode: def_at(r, t),
-        package_decode: def_at(r, t),
-        host_provider: def_at(r, t),
-        boundary: BoundaryItems {
-            as_span: def_at(r, t),
-            span_base: def_at(r, t),
-            span_len: def_at(r, t),
-            room: def_at(r, t),
-            run_of_room: def_at(r, t),
-            from_list: def_at(r, t),
-            list_with_capacity: def_at(r, t),
-            extend_run: def_at(r, t),
-            from_map: def_at(r, t),
-            map_with_capacity: def_at(r, t),
-            insert: def_at(r, t),
-            iterable: def_at(r, t),
-            into_iter: def_at(r, t),
-            iterator: def_at(r, t),
-            next: def_at(r, t),
-            exact: def_at(r, t),
-            len: def_at(r, t),
-        },
-    }
+# What the prelude names, each with its name; whether the build is checked, and
+# whether it reports; its packages, the root
+# first, each by the root of its modules' paths and its manifest's name; whether
+# the root is one file; and the traits of the packages' hosts.
+fn read_start(r: &mut Reader, t: &Tables, paths: &mut Paths) -> Start:
+    # The first that names a declaration is its name.
+    let mut prelude: Map[u32, string] = {}
+    for _ in 0..r.count():
+        def := def_at(r, t)
+        name := r.str()
+        if !prelude.contains_key(&def):
+            prelude[def] = name
+    checked := r.u8() != 0
+    report := r.u8() != 0
+    let mut printed = Printed {}
+    let mut root = ""
+    for k in 0..r.count():
+        path := r.str()
+        ident := r.str()
+        if k == 0:
+            root = path
+        if !printed.packages.contains_key(&path):
+            printed.packages[path] = ident
     if r.u8() != 0:
-        out.crossing = .Some(
-            CrossingItems {
-                number: def_at(r, t),
-                run: def_at(r, t),
-                serve: def_at(r, t),
-                wire: def_at(r, t),
-            },
-        )
-    if r.u8() != 0:
-        out.steps = .Some(StepItems { pick: def_at(r, t), serve: def_at(r, t) })
-    out.stub = def_at(r, t)
-    out.floats = (def_at(r, t), def_at(r, t), def_at(r, t))
-    out.facts = r.u8() != 0
-    out.copies = r.u8() != 0
-    out.checked = r.u8() != 0
-    out.report = r.u8() != 0
-    out.root = r.str()
-    out
+        printed.single = root
+    let mut hosts: Set[string] = Set::new()
+    for _ in 0..r.count():
+        _ := hosts.insert(r.str())
+    Start { std: std_items(paths), prelude, checked, report, root, printed, hosts }
 
 ## The program `build`'s driver answers for, or `.None` where it did not say
 ## what a collection starts from.
@@ -241,7 +207,8 @@ pub fn asked(build: &Build, pipeline: *Pipeline, folds: *dyn FactFolds) -> Asked
     let .Some(tables) = build.read(&mut r) else:
         build.decline("what a collection starts from")
         return .None
-    start := read_start(&mut r, &tables)
+    let mut paths = build.paths
+    start := read_start(&mut r, &tables, &mut *paths)
     if !r.ok():
         build.decline("what a collection starts from")
         return .None
@@ -262,7 +229,6 @@ pub fn asked(build: &Build, pipeline: *Pipeline, folds: *dyn FactFolds) -> Asked
             exclusives: box({}),
             promoted: box({}),
             rows: box({}),
-            names: box({}),
         },
     )
 
@@ -466,20 +432,16 @@ impl Asked:
             .Some(all) if all.len() == 1 => .Ok(all[0].clone())
             _ => bug("`$kind` gave no body")
 
-    # The name a type prints as, its printed name and its path.
-    fn named(&self, def: u32) -> (string, string, string):
-        match self.names.get(&def):
-            .Some(known) => return known.clone()
-            .None => pass
-        let mut q = self.question()
-        q.def(def)
-        let mut r = q.ask("c_names")
-        found := (r.str(), r.str(), r.str())
-        if !r.ok():
-            self.failed("a name")
-        let mut names = self.names
-        names[def] = found.clone()
-        found
+    # The prelude's name of `def`, which a program cannot give another
+    # declaration.
+    fn prelude_name(&self, def: u32) -> string?:
+        self.start.prelude.get(&def).copied()
+
+    ## The module of the runtime whose initializer runs first, and the
+    ## runtime's functions that the build's emitted code calls.
+    pub fn runtime(&self) -> (string, List[(string, string)]):
+        let (checked, report) = (self.start.checked, self.start.report)
+        (first_module(checked, report), runtime_items(checked, report))
 
 impl Declarations for Asked:
     fn data_fields(&self, def: u32) -> List[u32]?:
@@ -489,7 +451,7 @@ impl Declarations for Asked:
         if def == NONE: .None else: self.build.enum_declared(def)
 
     fn std_kind(&self, def: u32) -> StdKind:
-        if def != NONE && def == self.start.suspend: .Suspend else: .Other
+        if def != NONE && def == self.start.std.suspend: .Suspend else: .Other
 
     fn raw_buffer(&self, def: u32) -> bool:
         def != NONE && self.build.raw_buffer(def)
@@ -560,10 +522,10 @@ impl ProgramEnv for Asked:
         self.build.declare(defs)
 
     fn option(&self) -> u32:
-        self.start.option
+        self.start.std.option
 
     fn suspend_def(&self) -> u32:
-        self.start.suspend
+        self.start.std.suspend
 
     fn generic_rows(&self, def: u32) -> List[bool]:
         if self.bare(def):
@@ -656,37 +618,37 @@ impl ProgramEnv for Asked:
                 )
 
     fn type_name(&self, def: u32) -> string:
-        self.named(def)._0
+        self.prelude_name(def).unwrap_or_else(fn(): absolute(self.build.paths, def))
 
     fn printed_name(&self, def: u32) -> string:
-        self.named(def)._1
+        self.prelude_name(def).unwrap_or_else(fn(): self.start.printed.name(self.build.paths, def))
 
     fn const_literal(&self, v: &ConstValue) -> string:
         const_literal(self.build.paths, v)
 
     fn describe(&self, def: u32) -> string:
-        self.named(def)._2
+        self.build.paths.display(def)
 
     fn sealed(&self) -> SealedTraits:
         self.build.known.sealed
 
     fn drop_items(&self) -> (u32, u32)?:
-        .Some((self.start.drop_trait, self.start.drop_method))
+        .Some((self.start.std.drop_trait, self.start.std.drop_method))
 
     fn copy_clone(&self) -> u32:
-        self.start.copy_clone
+        self.start.std.copy_clone
 
     fn debug_trait(&self) -> u32:
-        self.start.debug
+        self.start.std.debug
 
     fn host_items(&self) -> HostItems:
-        self.start.host.clone()
+        self.start.std.host.clone()
 
     fn crossing_items(&self) -> CrossingItems?:
-        self.start.crossing.clone()
+        .Some(self.start.std.crossing.clone())
 
     fn step_items(&self) -> StepItems?:
-        self.start.steps.clone()
+        .Some(self.start.std.steps.clone())
 
     fn private_templates(&self) -> (List[Template], u32):
         (self.build.known.templates.clone(), self.build.known.structure)
@@ -709,7 +671,7 @@ impl ProgramEnv for Asked:
             _ => .None
 
     fn float_operator(&self, op: u32, ty: u32) -> u32?:
-        let (pow32, pow64, rem) = self.start.floats
+        let (pow32, pow64, rem) = self.start.std.floats
         if op == P_POW && ty == u32(F32):
             return .Some(pow32)
         if op == P_POW && ty == u32(F64):
@@ -737,7 +699,7 @@ impl ProgramEnv for Asked:
 
     fn stub_answers(&self, trait_: u32, self_ty: u32) -> bool:
         match self.build.pool.get(self_ty):
-            .Adt(.Declared(def), _) if def == self.start.stub => pass
+            .Adt(.Declared(def), _) if def == self.start.std.stub => pass
             _ => return false
         is_remote(&self.build, trait_)
 
@@ -753,23 +715,12 @@ impl ProgramEnv for Asked:
             _ => false
 
     fn host_bridge(&self, key: u32) -> HostBridge?:
-        let mut q = self.question()
-        q.ty(key)
-        let mut r = q.ask("c_bridge")
-        if r.u8() == 0:
-            return .None
-        t := self.build.read(&mut r)?
-        wire := t.ty(r.u32())?
-        .Some(HostBridge { wire, adapter: t.def(r.u32())? })
+        let mut pool = self.build.pool
+        let mut paths = self.build.paths
+        bridge(&mut *pool, &mut *paths, key)
 
     fn host_boundary(&self, def: u32, handle: bool) -> HostBoundary:
-        let mut q = self.question()
-        q.def(def)
-        q.flag(handle)
-        match q.ask("c_boundary").u8():
-            0 => .Abi
-            1 => .Profile
-            _ => .Package
+        crosses_by(dotted(self.build.paths, def), handle, &self.start.hosts)
 
     fn self_fixed_args(&self, _pool: *mut Pool, trait_: u32, self_ty: u32) -> u32?:
         self.build.fixed_arguments(trait_, self_ty)
@@ -864,7 +815,7 @@ impl ProgramEnv for Asked:
         .Some((Held { body: self.absent, held }, trace))
 
     fn copies(&self) -> bool:
-        self.start.copies
+        self.build.whole
 
     fn tears_down(&self) -> bool:
         self.start.checked
@@ -987,10 +938,10 @@ impl ProgramEnv for Asked:
         local_scopes(&self.build, def)
 
     fn proves_facts(&self) -> bool:
-        self.start.facts
+        self.pipeline.has(F_FACT_PROOFS)
 
     fn is_fact_find(&self, def: u32) -> bool:
-        self.start.facts && self.of(def).fact_lookup()
+        self.proves_facts() && self.of(def).fact_lookup()
 
     fn fact_source(&self, _pool: *mut Pool, item: Item) -> Body?:
         factory(&self.build, item._0, item._1)
@@ -1096,7 +1047,7 @@ impl Asked:
         calls := fn(def: u32) -> (bool, bool):
             item := build.item(def)
             (item.cold(), item.never_inline())
-        let (pow32, pow64, rem) = self.start.floats
+        let (pow32, pow64, rem) = self.start.std.floats
         links := Links {
             checked: self.start.checked,
             report: self.start.report,

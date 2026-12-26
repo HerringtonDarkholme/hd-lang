@@ -378,7 +378,7 @@ fn store(
 ) -> Emitted {
     let entry = || {
         Some((
-            read.summaries.as_ref()?,
+            read.summaries.as_ref()?.clone(),
             keys.reads(facts, own, read.insts)?,
         ))
     };
@@ -388,7 +388,7 @@ fn store(
             reads,
             tys,
             bytes,
-            summaries: summaries.to_vec(),
+            summaries,
         };
         keys.store.put(key, &entry, known);
         unit.stored = (entry.bytes, entry.tys);

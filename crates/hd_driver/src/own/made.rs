@@ -21,7 +21,7 @@ use hd_tir::Body;
 use hd_types::TyList;
 
 use super::super::{CacheSection, Env, ProgramTables, Run, StageResult, lock};
-use super::{Marking, Member, Settling, one, reading};
+use super::{Marking, Member, Reads, Settling, one};
 
 /// Where a written body's owned form is kept, and the paths the body names.
 struct Place {
@@ -64,7 +64,7 @@ impl Env<'_> {
     fn owned_written(&self, member: &Member, about: TyList) -> StageResult<Body> {
         let (run, p) = (self.run, self.p);
         let place = run.written_place(p, member, about);
-        let kept = (place.as_ref()).and_then(|at| run.stored_written(p, at.key, about));
+        let kept = (place.as_ref()).and_then(|at| self.stored_written(at.key, about));
         if place.is_some() {
             run.count_lookup(EntryKind::Owned, kept.is_some());
         }
@@ -78,14 +78,13 @@ impl Env<'_> {
         let members = std::slice::from_ref(member);
         // A kept form's passes run again to be compared alone, which is no
         // work the build needed, so they are not counted.
-        let (made, reads) = reading(|| {
-            one(if kept.is_some() {
-                self.own_in_stage(members, false)
-            } else {
-                self.own_passes(members, false)
-            }?)
-        });
-        let made = made?.body;
+        let mut reads = Reads::default();
+        let made = if kept.is_some() {
+            self.own_in_stage(members, false, &mut reads)
+        } else {
+            self.own_passes(members, false, &mut reads)
+        };
+        let made = one(made?)?.body;
         let Some(at) = place else {
             lock(&run.counters).uncached_owned += 1;
             return Ok(made);
@@ -104,6 +103,22 @@ impl Env<'_> {
         }
         Ok(made)
     }
+
+    /// The owned form the store has under `key`, and its bytes, while what
+    /// the passes read is unchanged.
+    fn stored_written(&self, key: Hash128, about: TyList) -> Option<(Body, CacheSection)> {
+        let run = self.run;
+        let sections = run.fetch(EntryKind::Owned, key)?;
+        let [wire, reads] = <[_; 2]>::try_from(sections).ok()?;
+        if !self.unchanged_reads(&reads) {
+            return None;
+        }
+        let known = run.pool.list_items(about);
+        let (body, _) = Body::read(&wire, run.tables(), known)?;
+        let n = (body.item, about);
+        run.keep_written_scans(self.p, n, key, [&wire, &reads], &body);
+        Some((body, wire))
+    }
 }
 
 impl Run<'_> {
@@ -117,7 +132,7 @@ impl Run<'_> {
         let (wire, names) = body
             .stored(self.tables(), self.pool.list_items(about))
             .ok()?;
-        let mut k = StableHasher::new("owned-written-body-v1");
+        let mut k = StableHasher::new("owned-written-body-v2");
         self.hash_run_settings(&mut k);
         k.u8(member.settling.marking as u8);
         let roots = self.entry_roots.get();
@@ -138,24 +153,6 @@ impl Run<'_> {
         })
     }
 
-    /// The owned form the store has under `key`, and its bytes, while what
-    /// the passes read is unchanged.
-    fn stored_written(
-        &self,
-        p: &ProgramTables,
-        key: Hash128,
-        about: TyList,
-    ) -> Option<(Body, CacheSection)> {
-        let sections = self.fetch(EntryKind::Owned, key)?;
-        let [wire, reads, decls, bodies] = <[_; 4]>::try_from(sections).ok()?;
-        self.reads_unchanged(p, [&reads, &decls, &bodies])?;
-        let known = self.pool.list_items(about);
-        let (body, _) = Body::read(&wire, self.tables(), known)?;
-        let n = (body.item, about);
-        self.keep_written_scans(p, n, key, [&wire, &reads, &decls, &bodies], &body);
-        Some((body, wire))
-    }
-
     /// Stores `made`, the owned form of the body `at` was made from, with
     /// the bodies its passes read and the declarations that they, the body
     /// and the form name. `None` when nothing is stored.
@@ -165,18 +162,14 @@ impl Run<'_> {
         at: &Place,
         about: TyList,
         made: &Body,
-        mut reads: Vec<hd_base::DefId>,
+        reads: Reads,
     ) -> Option<()> {
-        // The body is not its item's own, so a read of that one counts.
-        let rows = self.read_rows(p, hd_base::DefId::NONE, &mut reads);
         let known = self.pool.list_items(about);
         let (wire, mut names) = made.stored(self.tables(), known).ok()?;
         names.extend_from_slice(&at.names);
         let nodes = [(made.item, about)];
-        let [decls, bodies] = self
-            .decl_rows(p, &nodes, &reads, &self.path_hashes(&names))?
-            .sections();
-        let sections: [&[u8]; 4] = [&wire, &rows, &decls, &bodies];
+        let reads = self.reads_with_decls(p, &nodes, reads, &self.path_hashes(&names))?;
+        let sections: [&[u8]; 2] = [&wire, &reads];
         self.put(EntryKind::Owned, at.key, &sections);
         self.keep_written_scans(p, nodes[0], at.key, sections, made);
         Some(())

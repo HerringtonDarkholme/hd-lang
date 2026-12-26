@@ -23,7 +23,7 @@ pub use iface::{
     AllocKind, CallAttrs, Export, Field, FnAttrs, FnSig, Generic, HeadKind, ImplKind, Item,
     ItemData, Items, Lookup, MarkKind, MustUse, Names, TraitData, TypeAttrs, UnitIface,
     declares_assoc_function, decode_items, decode_lazy, decode_lazy_in, decode_module_uses,
-    decode_private_names, encode_items, impl_table, item_fingerprint, put_item, show_ty,
+    decode_private_names, encode_items, impl_table, put_item, show_ty,
     show_ty_full, ty_parts, unit_iface,
 };
 pub use known::{KnownItems, PRELUDE};

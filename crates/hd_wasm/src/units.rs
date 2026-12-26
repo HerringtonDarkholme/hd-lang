@@ -152,7 +152,7 @@ impl<'i, 'a> Keys<'i, 'a> {
             defs.push(item);
             let mut tys = input.pool.list_items(t.args[id.idx()]).to_vec();
             tys.extend_from_slice(&unit.reached);
-            h.hash(self.store.decls(&defs, &tys)?);
+            h.hash(self.store.decls(&defs, &tys));
             // In the order of its instructions, which the digest holds.
             for &row in &unit.targets {
                 h.hash(self.target(row)?);
@@ -173,7 +173,7 @@ impl<'i, 'a> Keys<'i, 'a> {
             tys.extend(to.self_ty);
             let mut h = StableHasher::new("emit-unit-target");
             h.u64(to.lends);
-            h.hash(self.store.decls(&[to.item], &tys)?);
+            h.hash(self.store.decls(&[to.item], &tys));
             Some(h.finish())
         })
     }
@@ -229,7 +229,7 @@ impl<'i, 'a> Keys<'i, 'a> {
         h.hash(self.link);
         h.hash(shim);
         h.hash(self.store.type_content(t)?);
-        h.hash(self.store.decls(&[], &[t])?);
+        h.hash(self.store.decls(&[], &[t]));
         Some(h.finish())
     }
 

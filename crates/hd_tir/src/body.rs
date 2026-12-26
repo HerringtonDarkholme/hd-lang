@@ -231,7 +231,7 @@ impl Edits {
     fn put(&self, ids: &Ids, t: &mut TableWriter<'_>, w: &mut Writer) {
         let foreign: Vec<u32> = (0u32..)
             .zip(&ids.defs)
-            .filter(|(_, def)| self.foreign.contains(def))
+            .filter(|(_, def)| self.foreign.contains(*def))
             .map(|(place, _)| place)
             .collect();
         let instead = (self.instead).and_then(|(from, to)| Some((ids.place(from)?, to)));

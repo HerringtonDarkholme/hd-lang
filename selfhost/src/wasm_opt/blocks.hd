@@ -14,9 +14,10 @@ use pkg.wasm_opt.ins.{
     branches,
     code,
     code_at,
-    drop_rows,
+    drop_at,
     is_void,
     leaves,
+    op_code,
     opens,
     relabel,
     remap,
@@ -61,15 +62,21 @@ struct Height:
 # other edge enters those blocks' continuations. Joins stay in place so the
 # fallthrough arm of a diamond stays first. The runs of `end`s are disjoint.
 #
-# One forward walk; `.None` for a body with an instruction whose stack effect
-# is not known, which keeps every instruction.
+# One walk back to the last place where one may go, which most bodies have
+# not, and one forward to it; `.None` for a body with an instruction before it
+# whose stack effect is not known, which keeps every instruction.
 fn falls_through(f: &Func, env: &Env, last: bool) -> List[usize]?:
     b := &f.body
+    let end = b.len()
+    while end > 0 && !may_fall(b, end - 1, last):
+        end -= 1
+    if end == 0:
+        return .Some([])
     # The function's own label: a `br 0` to it returns.
     let mut frames = [Height { base: 0, results: f.results.len(), opener: op.LOOP }]
     let height: usize = 0
     let mut found: List[usize] = []
-    for at in 0..b.len():
+    for at in 0..end:
         c := code(&b[at])
         n := frames.len()
         top := frames[n - 1]
@@ -115,7 +122,19 @@ fn falls_through(f: &Func, env: &Env, last: bool) -> List[usize]?:
         else:
             let (pops, pushes) = stack(&b[at], env)?
             height = below(&top, height, pops)? + pushes
-    if frames.len() == 1: .Some(found) else: .None
+    .Some(found)
+
+# Whether the instruction at `at` is a branch before an `end` or an `else`, or
+# an `else` before its `end`.
+fn may_fall(b: &List[Ins], at: usize, last: bool) -> bool:
+    c := op_code(&b[at])
+    if c != op.BR && c != op.ELSE:
+        return false
+    next := code_at(b, at + 1)
+    if c == op.ELSE:
+        next == op.END
+    else:
+        (next == op.END || next == op.ELSE) && (last || arg(&b[at]) == 0)
 
 # The height after `n` operands go: an unreachable label's stack is
 # polymorphic. `.None` where valid code cannot be.
@@ -168,61 +187,74 @@ fn clean(f: &mut Func, env: &Env, last: bool) -> bool:
     match falls_through(f, env, last):
         .Some(found) =>
             if !found.is_empty():
-                let mut gone: List[bool] = List::filled(f.body.len(), false)
-                for at in &found:
-                    gone[*at] = true
-                drop_rows(f, &gone)
+                drop_at(f, &found)
                 changed = true
         .None => pass
-    let any = false
-    for at in 0..f.body.len():
-        if void_block(&f.body, at):
-            any = true
-            break
-    if !any:
+    let first: usize = 0
+    while first < f.body.len() && !void_block(&f.body, first):
+        first += 1
+    if first == f.body.len():
         return changed
     s := structure(f)
     if !s.valid:
         return changed
     # The void blocks no branch names, and that hold no direct
     # stack-polymorphic instruction, by opener.
-    b := &f.body
-    let mut idle: List[bool] = List::filled(b.len(), false)
-    for at in 0..b.len():
-        idle[at] = void_block(b, at) && !s.targeted(at)
-    for at in 0..b.len():
-        if leaves(code(&b[at])) && s.arm(at) != FUNC:
-            idle[s.arm(at)] = false
-    if !idle.contains(&true):
+    let mut idle: List[bool] = List::filled(f.body.len(), false)
+    let any = false
+    for row in &s.rows:
+        if row.code == op.BLOCK && !s.targeted(usize(row.at)):
+            idle[row.at] = is_void(&f.body[row.at])
+        else if leaves(row.code) && s.arm(usize(row.at)) != FUNC:
+            idle[s.arm(usize(row.at))] = false
+    for row in &s.rows:
+        any = any || idle[row.at]
+    if !any:
         return changed
     # How many labels are open around each kept label, the function first.
     let mut kept: List[u32] = [0]
     let count: u32 = 0
     let mut origins = remap(f)
-    body := take_body(f)
-    let mut made: List[Ins] = List::with_capacity(body.len())
-    for at in 0..body.len():
-        c := code(&body[at])
-        if opens(c):
+    let mut body = take_body(f)
+    # The rows written, and those read: only control changes or goes, and the
+    # instructions between two rows of it move together.
+    let made: usize = 0
+    let read: usize = 0
+    for row in &s.rows:
+        at := usize(row.at)
+        made = move_rows(&mut body, made, read, at)
+        origins.copy(read, at)
+        read = at + 1
+        if opens(row.code):
             if !idle[at]:
                 count += 1
             kept.push(count)
-        else if c == op.END:
+        else if row.code == op.END:
             _ := kept.pop()
             if !idle[s.opener(at)]:
                 count -= 1
-        if (opens(c) || c == op.END) && idle[s.opener(at)]:
+        if (opens(row.code) || row.code == op.END) && idle[s.opener(at)]:
             continue
-        made.push(
-            if branches(c):
-                relabel(f, body[at], fn(d): count - kept[kept.len() - 1 - usize(d)])
-            else:
-                body[at]
-        )
+        body[made] = (if branches(row.code):
+            relabel(f, body[at], fn(d): count - kept[kept.len() - 1 - usize(d)])
+        else:
+            body[at])
+        made += 1
         origins.copy(at, at + 1)
-    f.body = made
+    n := body.len()
+    made = move_rows(&mut body, made, read, n)
+    origins.copy(read, n)
+    body.truncate(made)
+    f.body = body
     origins.finish(f)
     true
+
+# Moves rows `from..to` of `body` back to `into`; gives the place after them.
+fn move_rows(body: &mut List[Ins], into: usize, from: usize, to: usize) -> usize:
+    if into != from:
+        for k in from..to:
+            body[into + k - from] = body[k]
+    into + to - from
 
 ## As in Binaryen `RemoveUnusedBrs`, redirects edges through a void
 ## continuation whose only action is a branch. Normal fallthrough keeps the
@@ -338,6 +370,11 @@ tests:
 
     it("a branch to the next end goes"):
         assert_equal(ran(1, 0, "Block; get 0; call 0; Br 0; End"), "get 0; call 0")
+
+    it("an instruction of no known effect keeps the branches after it only"):
+        assert_equal(ran(1, 0, "Block; get 0; call 0; Br 0; End; call 9"), "get 0; call 0; call 9")
+        kept := "call 9; Block; get 0; call 0; Br 0; End"
+        assert_equal(ran(1, 0, kept), kept)
 
     it("a loop's header is not its end"):
         assert_equal(

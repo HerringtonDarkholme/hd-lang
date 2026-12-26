@@ -44,6 +44,7 @@ use pkg.own.run.{run as own_body}
 use pkg.program.memory.write_fields
 use pkg.program.calls.item_of
 use pkg.program.context_keys.context_keys
+use pkg.program.declared.{Section, deep_hashes, fingerprints}
 use pkg.program.component.{Input, Output, Passing, owned_job}
 use pkg.program.sites.{kept_args, open_owned}
 use pkg.program.sound.{fault, open_type}
@@ -60,7 +61,7 @@ use pkg.program.passes.{Copies, Factories, Layouts, choose, declared_facts}
 use pkg.program.settings.read_settings
 use pkg.program.cost.Lowered
 use pkg.program.written.{Bodies, family, stub_method}
-use pkg.emit.runtime.{REPORT, runtime_items}
+use pkg.emit.runtime.runtime_items
 use pkg.hash.xxh3.{Hash128}
 use pkg.inline.driver.{Work, inliner as inliner_of}
 use pkg.inline.policy.{Policy, Priced}
@@ -132,6 +133,8 @@ let WRITE: u8 = 11
 let LAYOUTS: u8 = 12
 let KEYS: u8 = 13
 let RUNTIME: u8 = 14
+let FINGERPRINTS: u8 = 15
+let DEEP: u8 = 16
 
 # Which shared traversal an instance is; 0 for none.
 let SHARED_WALK: u8 = 1
@@ -213,7 +216,7 @@ pub fn new_stage(asker: *mut dyn Asker, settings: List[u8]) -> Stage:
 
 # The runtime's functions that each program holds (`pkg.emit.runtime`): the job
 # is two bytes, whether the build is checked and whether it reports. The result
-# is the module whose init runs first, then each function's module and name.
+# is each function's module and name.
 fn runtime(r: &mut Reader) -> List[u8]:
     checked := r.u8() != 0
     report := r.u8() != 0
@@ -222,12 +225,44 @@ fn runtime(r: &mut Reader) -> List[u8]:
     all := runtime_items(checked, report)
     let mut out = writer()
     out.u8(MADE)
-    # The report's init starts its observer.
-    out.str(if checked && report: REPORT else: all[0]._0)
     out.len(all.len())
     for (module, name) in all:
         out.str(module)
         out.str(name)
+    out.bytes
+
+# What `deep_hashes` reads of some modules' items (`pkg.program.declared`): the
+# job is how many there are, then for each whether it replaces an earlier one's
+# and its bytes.
+fn declared(r: &mut Reader) -> List[u8]:
+    let mut sections: List[Section] = []
+    for _ in 0..r.count():
+        replaces := r.u8() != 0
+        sections.push(Section { replaces, items: r.blob() })
+    match fingerprints(sections):
+        .Some(found) if r.ok() =>
+            let mut out = writer()
+            out.u8(MADE)
+            out.take_blob(found)
+            out.bytes
+        _ => flagged(FAILED, "the program's items do not read")
+
+# The deep hash of each declaration, from how many results of `declared` and
+# the results: how many type rows they hold, then in bytes that a build keeps a
+# path hash and a deep hash for each declaration.
+fn deep(r: &mut Reader) -> List[u8]:
+    count := r.count()
+    let .Some((hashes, rows)) = deep_hashes(r, count) else:
+        return flagged(FAILED, "the program's fingerprints do not read")
+    let mut kept = writer()
+    kept.len(hashes.len())
+    for (path, hash) in &hashes:
+        kept.hash(path)
+        kept.hash(hash)
+    let mut out = writer()
+    out.u8(MADE)
+    out.len(rows)
+    out.take_blob(kept.bytes)
     out.bytes
 
 fn flagged(status: u8, why: string) -> List[u8]:
@@ -237,8 +272,8 @@ fn flagged(status: u8, why: string) -> List[u8]:
     out.bytes
 
 impl Stage:
-    ## Runs `job` and gives its result: the notes of the answers it used
-    ## (`pkg.program.build`), then the new body with its hash; or why the
+    ## Runs `job` and gives its result: what the answers it used read
+    ## (`pkg.program.reads`), then the new body with its hash; or why the
     ## job is declined, or why a pass refused the body.
     pub fn run(&self, job: List[u8]) -> List[u8]:
         let mut r = reader(job)
@@ -267,6 +302,10 @@ impl Stage:
             self.sites(&mut r)
         else if kind == RUNTIME:
             runtime(&mut r)
+        else if kind == FINGERPRINTS:
+            declared(&mut r)
+        else if kind == DEEP:
+            deep(&mut r)
         else if kind == LAYOUTS:
             self.layouts(&mut r)
         else if kind == KEYS:
@@ -281,9 +320,7 @@ impl Stage:
             flagged(FAILED, "no such job")
         notes := self.build.take_notes()
         let mut out = writer()
-        out.u32(u32(notes.len()))
-        for n in &notes:
-            out.u32(*n)
+        self.build.write_reads(&notes, &mut out)
         out.bytes.append(&mut made)
         out.bytes
 
@@ -546,13 +583,16 @@ impl Stage:
     # such a program, the first case of each chunk after the first; or why
     # collection stopped and where.
     fn collected(&self, r: &mut Reader) -> List[u8]:
-        let .Some((plan, held, closed)) = self.plan(r) else:
+        let .Some((given, held, closed)) = self.plan(r) else:
             return flagged(FAILED, "the job does not read")
         self.prepare()
         let .Some(program) = self.program() else:
             return self.refused("the build says nothing of itself")
         env := box(program)
         build := &self.build
+        let mut plan = given
+        let (first, calls) = env.runtime()
+        plan.link_runtime(build.paths, env, first, &calls)
         started := match plan.start(build.pool, env):
             .Ok(started) => started
             .Err(stop) =>
@@ -715,7 +755,8 @@ impl Stage:
     # later input of a session extends an optimized program.
     fn plan(&self, r: &mut Reader) -> (Plan, u32, bool)?:
         t := self.build.read(r)?
-        plan := read_plan(r, &t)?
+        let mut paths = self.build.paths
+        plan := read_plan(r, &t, &mut *paths)?
         held := t.def_or_none(r.u32())?
         closed := r.u8() != 0
         if r.ok(): .Some((plan, held, closed)) else: .None
@@ -1079,9 +1120,12 @@ impl Asker for Table:
         assert(read_told(&mut r, &mut *pool, &mut *paths, &mut *told).is_some())
         match self.answers.get(&kind):
             .Some(answer) =>
-                # Answer 5 is noted, and any other read nothing.
+                # One kind reads query 5, and any other nothing.
                 let mut w = writer()
-                w.u32(if kind == self.noted: 5 else: NONE)
+                if kind == self.noted:
+                    w.blob(&[5])
+                else:
+                    w.len(0)
                 w.bytes.append(&mut answer(&self.talk))
                 w.bytes
             .None => []
@@ -1113,13 +1157,13 @@ impl Asker for Family:
         let mut r = reader(request.clone())
         tables := read_told(&mut r, &mut *pool, &mut *paths, &mut *told).unwrap()
         let mut w = writer()
-        w.u32(NONE)
+        w.len(0)
         match kind:
             "item" =>
                 defs := [for _ in 0..r.u32() => tables.def(r.u32()).unwrap()]
                 reading := CallAttrs { builtin: .Some(0) }
                 items := [for d in defs => (
-                    NONE,
+                    [],
                     HAS_ITEM,
                     function(d, VOID, if paths.segment(d) == "read": reading else: CallAttrs {})
                 )]
@@ -1137,12 +1181,11 @@ impl Asker for Family:
             _ => return []
         w.bytes
 
-# A result past its notes, and the notes.
-fn result(bytes: List[u8]) -> (Reader, List[u32]):
+# A result past what it read, and that.
+fn result(bytes: List[u8]) -> (Reader, List[u8]):
     let mut r = reader(bytes)
-    n := r.u32()
-    notes := [for _ in 0..n => r.u32()]
-    (r, notes)
+    read := r.blob()
+    (r, read)
 
 # A release build on wasm32 with no pipeline flag.
 fn plain_settings(talk: &Talk) -> List[u8]:
@@ -1174,7 +1217,7 @@ fn one_function(talk: &Talk, result: u32, call: CallAttrs) -> List[u8]:
     let mut w = writer()
     item := function(paths.item("app", "main", "g"), result, call)
     declaring(talk.pool, talk.paths)
-        .write(talk.pool, talk.paths, talk.told, &[(NONE, HAS_ITEM, item)], &mut w)
+        .write(talk.pool, talk.paths, talk.told, &[([], HAS_ITEM, item)], &mut w)
     w.bytes
 
 # An item that is an ordinary function, which gives no guard back.
@@ -1256,13 +1299,13 @@ fn instance_job(talk: &Talk, caller: &Body) -> List[u8]:
     w.u32(args)
     w.bytes
 
-# The words after the notes of a job that made something, and its notes.
-fn made_by(stage: &Stage, job: List[u8]) -> (Reader, List[u32]):
-    let (mut r, notes) = result(stage.run(job))
+# What a job that made something gives after what it read, and that.
+fn made_by(stage: &Stage, job: List[u8]) -> (Reader, List[u8]):
+    let (mut r, read) = result(stage.run(job))
     status := r.u8()
     if status != MADE:
         assert_equal(r.str(), "")
-    (r, notes)
+    (r, read)
 
 # A code answer: a body.
 fn coded(talk: &Talk, body: &Body) -> List[u8]:
@@ -1310,11 +1353,11 @@ tests:
         )
         stage := new_stage(table, plain_settings(&talk))
         for _ in 0..2:
-            let (mut r, notes) = made_by(&stage, instance_job(&talk, &caller))
+            let (mut r, read) = made_by(&stage, instance_job(&talk, &caller))
             assert(r.hash() != ZERO)
             assert(!talk.read_body(&mut r).tags.contains(&CALL))
             # A kept copy is still read by the body that takes it.
-            assert_equal(notes, [5])
+            assert_equal(read, [5])
         assert_equal(table.asked.get(&"body").copied(), .Some(1))
 
     it("takes a constant's body into the tables of the pass that asks for it"):
@@ -1478,14 +1521,14 @@ tests:
         let (mut late, _) = result(stage.run(guarded(&table.talk, 1)))
         assert_equal(late.u8(), FAILED)
 
-    it("names the note of an answer in each job that used it, kept or new"):
+    it("gives what an answer read with each job that used it, kept or new"):
         table := box(Table { answers: ordinary(), noted: "guards" })
         stage := new_stage(table, plain_settings(&table.talk))
         for n in [3usize, 1, 0, 2]:
-            let (mut r, notes) = made_by(&stage, guarded(&table.talk, n))
+            let (mut r, read) = made_by(&stage, guarded(&table.talk, n))
             _ := r.hash()
             _ := table.talk.read_body(&mut r)
-            assert_equal(notes, if n > 0: [5] else: [])
+            assert_equal(read, if n > 0: [5] else: [])
 
     # The handle factory `name`, as the generator names one.
     fn factory(paths: &mut Paths, name: string) -> u32:
