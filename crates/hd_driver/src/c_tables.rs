@@ -5,7 +5,7 @@
 //! (`module.host.package.c-handles`), its library and its table. The link and
 //! the header that `hd build` writes read them.
 use hd_base::wire::Reader;
-use hd_base::{DefId, HashMap};
+use hd_base::{DefId, HashMap, SliceSort as _};
 use hd_host_abi::c::Table;
 
 use crate::Run;
@@ -56,7 +56,7 @@ impl Run<'_> {
             .into_iter()
             .map(|(_, library, path, table)| (path, library, table))
             .collect();
-        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out.sort_stable_by(|a, b| a.0.cmp(&b.0));
         out
     }
 

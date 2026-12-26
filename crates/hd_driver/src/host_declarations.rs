@@ -47,13 +47,16 @@ impl HostPackage {
     /// The module of each trait that the manifest lists, below the package's
     /// root.
     fn modules(&self) -> impl Iterator<Item = &str> {
-        let listed = self.declarations.iter().flat_map(|d| d.trait_paths());
+        let listed = self
+            .declarations
+            .iter()
+            .flat_map(hd_project::HostDeclarations::trait_paths);
         listed.map(|path| path.rsplit_once('.').map_or("", |(module, _)| module))
     }
 }
 
 /// An error of the job: its file, the source bytes there and the message.
-type Told = (FileId, (u32, u32), String);
+pub(crate) type Told = (FileId, (u32, u32), String);
 
 fn file(w: &mut Writer, package: u16, module: &str, number: FileId, name: &str, text: &str) {
     w.u32(u32::from(package));
@@ -63,13 +66,13 @@ fn file(w: &mut Writer, package: u16, module: &str, number: FileId, name: &str, 
     w.str(text);
 }
 
-pub(crate) fn read_told(r: &mut Reader<'_>) -> Option<Vec<Told>> {
+pub(crate) fn read_told(r: &mut Reader<'_>) -> Vec<Told> {
     let count = r.count();
     let one = |_| {
         let number = FileId::from_raw(r.u32());
         (number, (r.u32(), r.u32()), r.str().to_owned())
     };
-    Some((0..count).map(one).collect())
+    (0..count).map(one).collect()
 }
 
 impl Run<'_> {

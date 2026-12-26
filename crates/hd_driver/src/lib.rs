@@ -2237,7 +2237,8 @@ pub use host_declarations::HostPackage;
 fn declared_hosts(packages: &[HostPackage]) -> HashMap<(u16, String), usize> {
     let mut declared = HashMap::default();
     for (at, p) in packages.iter().enumerate() {
-        for path in p.declarations.iter().flat_map(|d| d.trait_paths()) {
+        let listed = p.declarations.iter();
+        for path in listed.flat_map(hd_project::HostDeclarations::trait_paths) {
             declared.entry((p.package, path.to_owned())).or_insert(at);
         }
     }
