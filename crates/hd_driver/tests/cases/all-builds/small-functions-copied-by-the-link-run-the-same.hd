@@ -1,0 +1,51 @@
+# @dump: stdout
+# @build: std dev | std checked | std release | std release checked
+# An optimized link copies functions of a few instructions into their callers,
+# after the inliner: a pair that call each other, one with locals called twice
+# in a function, one that returns early, one that is also called through a
+# value, and the glue of a `Drop`.
+use std.rt.Drop
+
+fn even(n: usize) -> bool:
+    n == 0 || odd(n - 1)
+
+fn odd(n: usize) -> bool:
+    n != 0 && even(n - 1)
+
+fn mixed(n: u32) -> u32:
+    a := n ^ 21
+    b := a * 3
+    a + b
+
+fn capped(n: u32) -> u32:
+    if n > 100:
+        return 100
+    n + 1
+
+fn applied(f: fn(u32) -> u32, n: u32) -> u32:
+    f(n)
+
+struct Loud:
+    name: string
+
+impl !Copy for Loud
+
+impl Drop for Loud:
+    fn drop(&mut self) -> void:
+        # A drop declares no effect, so it shows itself in what it leaves.
+        self.name = "gone"
+
+fn held(n: u32) -> usize:
+    loud := Loud { name: "loud$n" }
+    if n == 2:
+        return 0
+    loud.name.len()
+
+pub fn main() -> void $ Console:
+    for n in 0usize..5:
+        println(even(n))
+    println(odd(1001))
+    println(mixed(1) + mixed(mixed(2)))
+    println("${capped(3)} ${capped(1000)} ${applied(capped, 7)} ${applied(mixed, 101)}")
+    for n in 0u32..4:
+        println(held(n))

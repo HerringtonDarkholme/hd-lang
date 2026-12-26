@@ -5,9 +5,8 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "size" (func $size (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
-  (import "fixture" "rt:free_frame" (func $rt:free_frame (param i32)))
+  (import "fixture" "rt:free_class" (func $rt:free_class (param i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
-  (import "fixture" "rt:cancel_enter" (func $rt:cancel_enter (result i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "rt:frame" (func $rt:frame (result i32)))
@@ -15,6 +14,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
+  (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $caller'1 (param $frame i32) (param $n i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32) (local $t4 i32) (local $t6 i32) (local $t5 i32) (local $repeated.0 i32) (local $repeated.1 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 16 |     let text = "x".repeat(n)
@@ -345,7 +345,9 @@
           local.get $t5
           if
             local.get $frame
-            call $rt:free_frame
+            i32.const 8
+            i32.sub
+            call $rt:free_class
             i32.const 0
             local.set $frame
           end
@@ -447,7 +449,9 @@
   )
   (func $caller.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 16 |     let text = "x".repeat(n)
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1

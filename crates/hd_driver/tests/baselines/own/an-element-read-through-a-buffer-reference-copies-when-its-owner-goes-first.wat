@@ -30,16 +30,13 @@
     local.tee $t0
     global.set $stack
     local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
-    local.get $t0
     i32.const 2
     i32.const 4
     i32.const 4
     call $room
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     local.get $t0
     i32.const 2
@@ -184,6 +181,9 @@
     i32.const 4
     call $room
     ;; 18 |     xs := box([box(Item { n: 1 }), box(Item { n: 42 })])
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=24
     i32.store $heap offset=32
     ;; 20 |     println(kept(box([box(Item { n: 1 }), box(Item { n: 40 })])))
     local.get $t0

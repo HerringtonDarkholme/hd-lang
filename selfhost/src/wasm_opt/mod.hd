@@ -141,6 +141,7 @@ pub use self.{
     chains,
     coalesce,
     constant,
+    copies,
     count_tests,
     counts,
     facts,

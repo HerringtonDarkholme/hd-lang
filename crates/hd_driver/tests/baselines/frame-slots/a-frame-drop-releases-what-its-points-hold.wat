@@ -5,18 +5,18 @@
   (import "fixture" "sleep" (func $sleep (param i32 i64 i32 i32) (result i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
-  (import "fixture" "rt:cancel_enter" (func $rt:cancel_enter (result i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:frame'3" (func $rt:frame'3 (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
+  (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $gone'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32) (local $t4 i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 27 |     n := text(1).len()
@@ -337,7 +337,9 @@
   )
   (func $gone.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 27 |     n := text(1).len()
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -721,7 +723,9 @@
   )
   (func $pause.cancel (param $t1 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32)
     ;; 20 |     sleep!(ms(1))
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -819,7 +823,8 @@
     local.set $t1
     if
       local.get $t0
-      call $rt:str
+      i32.const 0
+      call $rt:new
       local.set $t1
     end
     local.get $t1
@@ -1229,7 +1234,9 @@
   )
   (func $holds.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 24 |     total(text(1), pause!())
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1

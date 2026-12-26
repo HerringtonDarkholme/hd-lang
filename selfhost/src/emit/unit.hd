@@ -82,6 +82,12 @@ pub enum CountAction:
     Release
     Free
 
+impl CountAction:
+    ## The subject and the reason of a count that the source itself calls.
+    pub fn source_call(&self) -> (string, Reason):
+        block := *self == CountAction.Free
+        (if block: "block" else: "counted reference", Reason.Conservative("source call"))
+
 @derive(Eq, Hash)
 pub struct CountOrigin:
     pub origin: u32?

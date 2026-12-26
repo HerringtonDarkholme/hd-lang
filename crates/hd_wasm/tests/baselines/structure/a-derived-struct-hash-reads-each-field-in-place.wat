@@ -22,9 +22,6 @@
     global.set $stack
     local.get $t0
     i64.const 0
-    i64.store $heap offset=24
-    local.get $t0
-    i64.const 0
     i64.store $heap
     local.get $t0
     local.get $a.x
@@ -32,6 +29,9 @@
     local.get $t0
     local.get $a.y
     i64.store $heap offset=8
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=24
     local.get $t0
     i64.const 589684135938649225
     i64.store $heap offset=32

@@ -31,5 +31,6 @@ fn total(a: User, b: User) -> usize:
 >   release string (last use)
 >   release string (last use)
     seen[0].name.len() + seen[1].name.len() + by.len()
+>   release List[&app.main.User] (last use)
 >   release app.main.User [name.0] (last use)
 >   release counted reference (last use)

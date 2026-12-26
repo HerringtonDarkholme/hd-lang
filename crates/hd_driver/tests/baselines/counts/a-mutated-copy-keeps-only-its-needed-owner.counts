@@ -30,6 +30,7 @@ fn list_copy(a: List[usize]) -> usize:
 >   release List[usize] (last use)
     t.push(3)
     t.len() + a.len()
+>   release List[usize] (last use)
 
 @inline(.Never)
 fn early_copy(a: string) -> usize:
@@ -46,6 +47,7 @@ fn early_list_copy(a: List[usize]) -> usize:
 > app/main/early_list_copy
 >   release List[usize] (last use)
     n := a.len()
+>   release List[usize] (last use)
     t.push(3)
     n + t.len()
 

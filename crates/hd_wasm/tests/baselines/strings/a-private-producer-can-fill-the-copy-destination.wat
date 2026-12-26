@@ -12,13 +12,14 @@
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl StringBuilder.push" (func $"impl StringBuilder.push" (param i32 i32 i32)))
   (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32 i32)))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
-  (import "fixture" "release_value[std.collections.list.ListIntoIter[string]]" (func $"release_value[std.collections.list.ListIntoIter[string]]" (param i32)))
+  (import "fixture" "impl[T] Drop for ListIntoIter[T].drop[string]" (func $"impl[T] Drop for ListIntoIter[T].drop[string]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[string]" (func $"impl[T] Drop for Buffer[T].drop[string]" (param i32)))
   (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -383,7 +384,8 @@
           local.set $part.0
           if
             local.get $part.1
-            call $rt:str
+            i32.const 0
+            call $rt:new
             local.set $part.0
           end
           local.get $part.0
@@ -734,7 +736,8 @@
         local.set $part.0
         if
           local.get $part.1
-          call $rt:str
+          i32.const 0
+          call $rt:new
           local.set $part.0
         end
         local.get $part.0
@@ -935,7 +938,8 @@
           local.set $text.0
           if
             local.get $text.1
-            call $rt:str
+            i32.const 0
+            call $rt:new
             local.set $text.0
           end
           local.get $text.0
@@ -1291,19 +1295,19 @@
     local.get $values.len
     call $rt:release_spilled'1
   )
-  (func $bindings (param $out i32) (param $labels.buffer.ptr i32) (param $labels.buffer.capacity i32) (param $labels.len i32) (local $t0 i32) (local $text i32) (local $t1 i32)
+  (func $bindings (param $out i32) (param $labels.buffer.ptr i32) (param $labels.buffer.capacity i32) (param $labels.len i32) (local $t0 i32) (local $text i32) (local $t1 i32) (local $t2 i32)
     ;; 61 |     for label in labels:
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 48
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic'4
       unreachable
     end
     global.get $stack
-    i32.const 48
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
@@ -1322,24 +1326,6 @@
     local.get $t0
     local.get $labels.len
     i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=40
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=44
     block
       loop
         local.get $t0
@@ -1453,9 +1439,12 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[std.collections.list.ListIntoIter[string]]"
+    local.tee $t2
+    call $"impl[T] Drop for ListIntoIter[T].drop[string]"
+    local.get $t2
+    call $"impl[T] Drop for Buffer[T].drop[string]"
     local.get $t0
-    i32.const 48
+    i32.const 24
     i32.add
     global.set $stack
   )

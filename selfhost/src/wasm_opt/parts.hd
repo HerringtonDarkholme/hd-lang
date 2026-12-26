@@ -186,7 +186,7 @@ impl Part:
             final := last.final(f, env, &shared.limits)
             if final:
                 last.run(f, env, &mut self.check)
-            if shared.stays && final && records.made.is_empty() && !read_whole(f):
+            if shared.stays && final && records.made.is_empty() && !read_whole(f, true):
                 done.kept.push((item.at, f.thin()))
                 held.push(item)
                 continue
@@ -213,7 +213,7 @@ impl Part:
                 coalesce.run(f)
             self.check.after(&"shared locals", f, &shared.env)
             final := last.final(f, &shared.env, &shared.limits)
-            if shared.stays && final && !read_whole(f):
+            if shared.stays && final && !read_whole(f, false):
                 if k < known:
                     done.kept.push((item.at, f.thin()))
                 else:

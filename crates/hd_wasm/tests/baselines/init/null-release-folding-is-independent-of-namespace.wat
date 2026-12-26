@@ -65,12 +65,7 @@
 )
 == @build: program release
 (module
-  (func $main
-    ;; 13 |     match missing:
-    block
-      return
-    end
-  )
+  ;; no code from the subject
 )
 == @build: program release checked
 (module
@@ -147,12 +142,7 @@
 )
 == @build: std program release
 (module
-  (func $main
-    ;; 13 |     match missing:
-    block
-      return
-    end
-  )
+  ;; no code from the subject
 )
 == @build: std program release checked
 (module
