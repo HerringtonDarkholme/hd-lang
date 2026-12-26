@@ -619,6 +619,7 @@ use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.finish.finish_places
 use pkg.tir.loans.Loans
 use pkg.tir.loans.local_read
+use pkg.tir.slots.{OperandTable, operand_table}
 use pkg.tir.topo.{Topology, topology, view}
 use pkg.tir.wire.erase_deps
 use pkg.tir.tag.{
@@ -681,6 +682,7 @@ use pkg.types.answer.NO_PROOF
 use pkg.types.canon.TraitRef
 use pkg.types.few.{Few, Seen}
 use pkg.types.fuel.{Fuel, fuel}
+use pkg.types.ids.Ids
 use pkg.types.intern.{HIDDEN, MEMBER, NONE}
 use pkg.types.impls.{HeadKey, head_key}
 use pkg.types.pool.{
@@ -965,7 +967,7 @@ impl Checked:
 ## What each of the arguments `given` of a call writes. A spread stays the node
 ## it is, and only a vararg takes one.
 pub fn given_args(src: &Src, given: &List[usize]) -> Result[List[usize], Declined]:
-    let mut args: List[usize] = []
+    let mut args: List[usize] = List::with_capacity(given.len())
     # A spread stays the node it is.
     for c in given:
         # Only a call of a function takes a named one, as its own node: as an
@@ -975,7 +977,9 @@ pub fn given_args(src: &Src, given: &List[usize]) -> Result[List[usize], Decline
             continue
         if src.kind(*c) != ARGUMENT:
             return .Err("ruled out: form of an argument (the parser builds no other)")
-        args.push(src.children(*c)[0])
+        match src.first_child(*c):
+            .Some(e) => args.push(e)
+            .None => return .Err("ruled out: empty argument (the parser builds none)")
     .Ok(args)
 
 # The names that the pattern `p` writes before its fields, `Self` included
@@ -1054,7 +1058,7 @@ pub fn checked_module(
     # Those that write no row come before the bodies that name them, for the
     # type of a function's value holds its row.
     let mut ahead: Set[u32] = Set::new()
-    for (def, node) in callees_first(src, &bodies, &m.open_rows):
+    for (def, node) in callees_first(m.u.names, src, &bodies, &m.open_rows):
         if !m.open_results.contains(&def):
             _ := ahead.insert(def)
             out.push(check_one(m, def, node))
@@ -1325,7 +1329,7 @@ fn opened(
     let mut bodies: List[(u32, usize)] = []
     for h in heads:
         bodies.extend(body_nodes(u.names, src, h))
-    first := call_groups(src, &bodies, &open_results)
+    first := call_groups(u.names, src, &bodies, &open_results)
     let results: *mut Map[u32, u32] = box({})
     let globals: *mut Map[string, (u32, u32)?] = box({})
     let met: *mut (u32?) = box(.None)
@@ -1457,7 +1461,7 @@ pub fn top_bindings(src: &Src) -> Map[string, usize]:
     for stmt in &src.items:
         let mut patterns: List[usize] = []
         if src.kind(*stmt) == LET_STMT:
-            patterns = [for c in src.children(*stmt) if src.kind(c) != DECORATOR => c].slice(0, 1)
+            patterns = [for c in src.each(*stmt) if src.kind(c) != DECORATOR => c].slice(0, 1)
         else if src.kind(*stmt) == EXPR_STMT:
             let at = src.first_child(*stmt)
             while true:
@@ -1512,14 +1516,20 @@ pub fn conclude(
 # The bodies of `open` among `bodies`, each after those it names, except
 # within a cycle. A name stands for a call of each body of that name, so the
 # order holds for every real call. Cost: linear in the bodies' tokens.
-pub fn callees_first(src: &Src, bodies: &List[(u32, usize)], open: &Set[u32]) -> List[(u32, usize)]:
+pub fn callees_first(
+    names: &mut Names,
+    src: &Src,
+    bodies: &List[(u32, usize)],
+    open: &Set[u32],
+) -> List[(u32, usize)]:
     let mut out: List[(u32, usize)] = []
-    for group in call_groups(src, bodies, open):
+    for group in call_groups(names, src, bodies, open):
         out.extend(group)
     out
 
 ## [`callees_first`], with those of one cycle together.
 pub fn call_groups(
+    names: &mut Names,
     src: &Src,
     bodies: &List[(u32, usize)],
     open: &Set[u32],
@@ -1529,14 +1539,15 @@ pub fn call_groups(
         return [for x in nodes => [x]]
     # A name is a node of its own after the bodies', so that a body has one
     # edge for each token and a name one for each body.
-    let mut by_name: Map[string, usize] = {}
+    let mut by_name = Ids::new()
     let mut edges: List[List[usize]] = [for _ in &nodes => []]
     for i in 0..nodes.len():
         match src.name(nodes[i]._1):
             .Some(t) =>
-                at := by_name.get(&src.text(t)).copied().unwrap_or(edges.len())
+                name := src.symbol(&mut names.paths.symbols, t)
+                at := by_name.get(name).map(fn(k): usize(k)).unwrap_or(edges.len())
                 if at == edges.len():
-                    by_name[src.text(t)] = at
+                    by_name.set(name, word(at))
                     edges.push([])
                 edges[at].push(i)
             .None => pass
@@ -1545,8 +1556,10 @@ pub fn call_groups(
             .Some(body) =>
                 for t in src.tokens(body):
                     if src.is_ident(t):
-                        match by_name.get(&src.text(t)):
-                            .Some(k) => edges[i].push(*k)
+                        # A name that no item has is no symbol yet.
+                        known := src.known_symbol(&mut names.paths.symbols, t)
+                        match known.and_then(fn(name): by_name.get(name)):
+                            .Some(k) => edges[i].push(usize(k))
                             .None => pass
             .None => pass
     let mut out: List[List[(u32, usize)]] = []
@@ -2282,7 +2295,7 @@ pub fn fn_body(
     let mut changeable: Set[u32] = Set::new()
     match src.child(node, PARAMETER_LIST):
         .Some(list) =>
-            for p in src.children(list):
+            for p in src.each(list):
                 # `&mut self` writes its `mut` in the parameter itself.
                 reference := (
                     src.direct_token(p, AMP).is_some()
@@ -2379,12 +2392,15 @@ impl Ck:
     # first question about the struct.
     pub fn field_index(&self, def: u32, fields: &List[Field], name: u32) -> u32?:
         index := &mut *self.m.fields
-        if !index.contains_key(&def):
-            let mut names: Map[u32, u32] = {}
-            for k in 0..fields.len():
-                names[fields[k].name] = word(k)
-            index[def] = names
-        index.get(&def)?.get(&name).copied()
+        match index.get(&def):
+            .Some(names) => return names.get(&name).copied()
+            .None => pass
+        let mut names: Map[u32, u32] = {}
+        for k in 0..fields.len():
+            names[fields[k].name] = word(k)
+        found := names.get(&name).copied()
+        index[def] = names
+        found
 
     ## The type `t` with its projections normalized as far as inference allows.
     pub fn normal(&mut self, t: u32) -> u32:
@@ -2395,14 +2411,17 @@ impl Ck:
         if def == NONE:
             return member_index(self.names.text(name), variants.len())
         index := &mut *self.m.variants
-        if !index.contains_key(&def):
-            let mut names: Map[u32, u32] = {}
-            for k in 0..variants.len():
-                self.m.u.work += 1
-                # The first of two with one name, which is an error of its own.
-                _ := names.get_or_insert(variants[k].name, word(k))
-            index[def] = names
-        index.get(&def)?.get(&name).copied()
+        match index.get(&def):
+            .Some(names) => return names.get(&name).copied()
+            .None => pass
+        let mut names: Map[u32, u32] = {}
+        for k in 0..variants.len():
+            self.m.u.work += 1
+            # The first of two with one name, which is an error of its own.
+            _ := names.get_or_insert(variants[k].name, word(k))
+        found := names.get(&name).copied()
+        index[def] = names
+        found
 
     # Whether a value of the solved type `t`, which the checker checks, copies.
     # One that holds itself by value (`data.enum.no-recursion`), or is past the
@@ -2496,6 +2515,25 @@ impl Ck:
             c = src.end(c)
         out
 
+    ## The first two of [`Ck.parts`], and whether there are more. Cost: at most
+    ## three children, and no list.
+    pub fn pair(&self, n: usize) -> (usize?, usize?, bool):
+        src := self.src
+        end := src.end(n)
+        let first: usize? = .None
+        let second: usize? = .None
+        let c = n + 1
+        while c < end:
+            if src.kind(c) != DECORATOR:
+                if second.is_some():
+                    return (first, second, true)
+                if first.is_some():
+                    second = .Some(c)
+                else:
+                    first = .Some(c)
+            c = src.end(c)
+        (first, second, false)
+
     ## The child `k` of [`Ck.parts`], which there is. Cost: the children to it,
     ## and no list.
     pub fn part(&self, n: usize, k: usize) -> usize:
@@ -2517,7 +2555,7 @@ impl Ck:
         known := self.m.symbols[k]
         if known != NONE:
             return known
-        found := self.names.sym(self.src.text(t))
+        found := self.src.symbol(&mut self.names.paths.symbols, t)
         self.m.symbols[k] = found
         found
 
@@ -3068,32 +3106,32 @@ impl Ck:
     fn stmt_node(&mut self, s: usize, void_tail: bool) -> Result[u32, Declined]:
         self.stmt_at = s
         kind := self.src.kind(s)
-        kids := self.parts(s)
         if kind == EXPR_STMT:
-            if kids.is_empty():
+            let .Some(e) = self.pair(s)._0 else:
                 return .Ok(VOID)
-            self.stmt_binding = kids[0]
+            self.stmt_binding = e
             if self.top.is_some_and(fn(top): top.shown == s):
-                return shown_value(self, kids[0])
-            direct := direct_call(self, kids[0])
+                return shown_value(self, e)
+            direct := direct_call(self, e)
             around := replace(&mut self.direct, direct)
             from := self.b.body.len()
-            let (v, t0) = self.expr(kids[0], .Some(VOID))?
+            let (v, t0) = self.expr(e, .Some(VOID))?
             self.direct = around
             t := self.shallow(t0)
-            note_discarded(self, kids[0], void_tail, (v, t), from)
+            note_discarded(self, e, void_tail, (v, t), from)
             if v != NONE && v == self.closing:
-                register(self, v, t, kids[0])?
+                register(self, v, t, e)?
                 return .Ok(VOID)
             if v != NONE && v == self.must_use:
-                discarded(self, t, true, kids[0])
+                discarded(self, t, true, e)
                 return .Ok(VOID)
             if self.discards(t):
-                discarded(self, t, false, kids[0])
+                discarded(self, t, false, e)
                 return .Ok(VOID)
             if void_tail && t != VOID && t != NEVER:
-                void_final(self, v, t, kids[0])?
+                void_final(self, v, t, e)?
             return .Ok(if t == NEVER: NEVER else: VOID)
+        kids := self.parts(s)
         if kind == FN_DECL:
             local_fn(self, s)?
             return .Ok(VOID)
@@ -4362,7 +4400,7 @@ impl Ck:
     # The types written in the type argument list at `n`.
     pub fn written_args(&mut self, n: usize) -> Result[List[u32], Declined]:
         let mut out: List[u32] = []
-        for t in self.src.children(n):
+        for t in self.src.each(n):
             if is_constant(self, t):
                 out.push(open_constant(self, t))
                 continue
@@ -6305,12 +6343,13 @@ impl Ck:
         bang: bool,
         want: u32?,
     ) -> Result[Value, Declined]:
-        kids := self.parts(n)
-        listed := kids.len() == 2 && self.src.kind(kids[1]) == ARGUMENT_LIST
-        if !listed && block.is_none():
+        let (.Some(head), second, more) = self.pair(n) else:
             return .Err("ruled out: call form (the parser builds no other)")
-        given := if listed: self.src.children(kids[1]) else: []
-        let path = kids[0]
+        list := second.filter(fn(c): !more && self.src.kind(*c) == ARGUMENT_LIST)
+        if list.is_none() && block.is_none():
+            return .Err("ruled out: call form (the parser builds no other)")
+        given := list.map(fn(c): self.src.children(c)).unwrap_or([])
+        let path = head
         let mut written: List[u32] = []
         if self.src.kind(path) == TYPE_ARGS_EXPR:
             inner := self.parts(path)
@@ -6968,13 +7007,12 @@ impl Ck:
         let mut pending: List[(usize, usize, usize)] = []
         let n = n0
         while true:
-            kids := self.parts(n)
-            if kids.len() != 2:
+            let (.Some(l), .Some(r), false) = self.pair(n) else:
                 return .Err("ruled out: operator (the parser builds no other)")
-            pending.push((n, kids[0], kids[1]))
-            if !is_left_binary(self.src.kind(kids[0])):
+            pending.push((n, l, r))
+            if !is_left_binary(self.src.kind(l)):
                 break
-            n = kids[0]
+            n = l
         let left: Value? = .None
         while !pending.is_empty():
             let .Some((at, l, r)) = pending.pop() else:
@@ -7784,7 +7822,7 @@ impl Ck:
                                 )
                     .None => return .Err("ruled out: struct pattern (the parser builds no other)")
             .None => .None
-        for f in self.src.children(p):
+        for f in self.src.each(p):
             if self.src.kind(f) != DATA_PATTERN_FIELD:
                 continue
             let .Some(name) = self.src.name(f) else:
@@ -8097,6 +8135,7 @@ impl Ck:
         # From here on the passes change what the instructions say and not
         # where they are, so they read one block structure.
         topo := box(topology(&self.b.body))
+        ops := operand_table(&self.b.body)
         moved := mark_reads(&mut self.b.body, &*topo, self.m.u, self.src, &copied, &lends)
         # A crossing closure moves what it captures where it is made.
         crossing := crossing_modes(self)?
@@ -8106,7 +8145,7 @@ impl Ck:
         life := capture_life(self)
         moves_out_of_place(self, &*topo, &life)?
         once := mark_once(self)
-        moved_uses(self, &*topo, life)?
+        moved_uses(self, &*topo, &ops, life)?
         unmark(self, &once)
         matched := guard_changes(&self.b.body, &self.names.pool, &self.guards)
         for i in &matched:
@@ -8115,18 +8154,18 @@ impl Ck:
         _ := unread_suspension(self)
         ret := self.zonk(self.ret)?
         markers := unregistered(self, &*topo, root)
-        loans := dependent(self, topo, root, ret, moved, markers)?
+        loans := dependent(self, topo, &ops, root, ret, moved, markers)?
         settle_notes(self)
         if erring(self):
             taken.draft = .Some(replace(&mut self.b, builder(0, 0)).body)
             return .Err(REFUSED)
         match self.top:
             .Some(top) =>
-                finish_statements(&mut self.b.body, &*topo, &loans, &mut top.first)?
+                finish_statements(&mut self.b.body, &*topo, &ops, &loans, &mut top.first)?
                 if self.same:
                     drop_same(&mut self.b.body, &mut top.first)?
             .None =>
-                finish_places(&mut self.b.body, &*topo, &loans)?
+                finish_places(&mut self.b.body, &*topo, &ops, &loans)?
                 if self.same:
                     drop_same(&mut self.b.body, &mut [])?
         end := self.b.body.sub_root[0]
@@ -8142,12 +8181,13 @@ impl Ck:
 fn finish_statements(
     b: &mut Body,
     topo: &Topology,
+    ops: &OperandTable,
     loans: &Loans,
     first: &mut List[usize],
 ) -> Result[void, string]:
     names := [for i in 0..b.len() => word(i)]
     syn := replace(&mut b.syn, names)
-    finish_places(b, topo, loans)?
+    finish_places(b, topo, ops, loans)?
     let next: usize = 0
     for i in 0..b.len():
         if b.syn[i] == NONE:

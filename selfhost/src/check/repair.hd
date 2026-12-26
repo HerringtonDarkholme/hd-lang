@@ -363,7 +363,7 @@ pub fn result_patterns(ck: &mut Ck, subject: u32, p: usize) -> void:
         return
     let mut edits: List[Edit] = []
     let whole = false
-    for a in ck.src.children(matched):
+    for a in ck.src.each(matched):
         if ck.src.kind(a) != MATCH_ARM:
             continue
         let .Some(pattern) = ck.src.first_child(a) else:
@@ -466,7 +466,7 @@ pub fn writable_dyn(ck: &mut Ck, n: usize) -> void:
     else:
         let .Some(p) = parameter(ck, name, usize(ck.b.body.local_syn[usize(l)])) else:
             return
-        for k in ck.src.children(p):
+        for k in ck.src.each(p):
             if is_type(ck.src.kind(k)):
                 written = .Some(k)
     let .Some(annotation) = written else:

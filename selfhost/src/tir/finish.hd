@@ -10,6 +10,7 @@ use pkg.tir.body.{Body, READ_COPY, READ_MOVE}
 use pkg.tir.loans.{Holder, Loans, Site, place}
 use pkg.tir.marks.verify_marks
 use pkg.tir.root.root_edits
+use pkg.tir.slots.{OperandTable, operand_table}
 use pkg.tir.tag.READ
 use pkg.tir.topo.{Topology, topology}
 use pkg.tir.wire.{read_body, write_body}
@@ -17,12 +18,17 @@ use pkg.types.intern.Paths
 use pkg.types.pool.new_pool
 use pkg.types.wire.{Reader, reader}
 
-## Places `loans` in checked body `b`, whose block structure is `topo`, and
-## roots its places, in one batch of edits, so the body is renumbered once.
-## An error is a compiler bug.
-pub fn finish_places(b: &mut Body, topo: &Topology, loans: &Loans) -> Result[void, string]:
-    let mut batch = place(b, topo, loans)
-    root_edits(b, topo, &mut batch)
+## Places `loans` in checked body `b`, whose block structure is `topo` and
+## whose operands are `ops`, and roots its places, in one batch of edits, so
+## the body is renumbered once. An error is a compiler bug.
+pub fn finish_places(
+    b: &mut Body,
+    topo: &Topology,
+    ops: &OperandTable,
+    loans: &Loans,
+) -> Result[void, string]:
+    let mut batch = place(b, topo, ops, loans)
+    root_edits(b, topo, ops, &mut batch)
     _ := batch.apply(b, topo)?
     .Ok(())
 
@@ -67,7 +73,8 @@ pub fn view(input: List[u8], finished: List[u8]) -> string:
     b.cap_mode = [for _ in 0..r.count() => r.u8()]
     loans := read_loans(&mut r)
     topo := topology(&b)
-    match finish_places(&mut b, &topo, &loans):
+    ops := operand_table(&b)
+    match finish_places(&mut b, &topo, &ops, &loans):
         .Ok(_) => pass
         .Err(what) => return "$what\n"
     same := match write_body(&b, &pool, &paths):
@@ -93,8 +100,9 @@ tests:
             let (mut once, given) = mixed(seed)
             let (mut twice, _) = mixed(seed)
             topo := topology(&once)
-            finish_places(&mut once, &topo, &given).unwrap()
-            batch := place(&twice, &topo, &given)
+            ops := operand_table(&once)
+            finish_places(&mut once, &topo, &ops, &given).unwrap()
+            batch := place(&twice, &topo, &ops, &given)
             _ := batch.apply(&mut twice, &topo).unwrap()
             before := twice.len()
             root_places(&mut twice).unwrap()

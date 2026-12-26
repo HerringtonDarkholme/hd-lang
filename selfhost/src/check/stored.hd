@@ -74,7 +74,7 @@ pub fn stored_references(src: *Src) -> List[Diag]:
             w.todo.push((*item, .Any, false))
             continue
         # A top-level binding's annotation.
-        for c in src.children(*item):
+        for c in src.each(*item):
             role := if is_type(src.kind(c)): Role.Type(IN_TOP_LEVEL) else: .Any
             w.todo.push((c, role, false))
     while true:
@@ -131,9 +131,9 @@ impl Walk:
         if kind == DATA_FIELD:
             self.children(n, IN_FIELD, inner)
         else if kind == ENUM_VARIANT:
-            for c in src.children(n):
+            for c in src.each(n):
                 if src.kind(c) == PARAMETER_LIST:
-                    for p in src.children(c):
+                    for p in src.each(c):
                         self.children(p, IN_FIELD, inner)
                 else:
                     self.todo.push((c, .Any, inner))
@@ -142,7 +142,7 @@ impl Walk:
         else if kind == FN_DECL:
             if inner:
                 self.local_fn(n)
-            for c in src.children(n):
+            for c in src.each(n):
                 role := if is_type(src.kind(c)): Role.Type(NOWHERE) else: .Any
                 self.todo.push((c, role, src.kind(c) == BLOCK))
         else if kind == TYPE_DECL:
@@ -172,7 +172,7 @@ impl Walk:
         else if kind == TUPLE_TYPE || kind == PAREN_TYPE || kind == OPTIONAL_TYPE:
             self.parts(n, at, inner)
         else if kind == NAMED_TYPE:
-            for c in src.children(n):
+            for c in src.each(n):
                 if src.kind(c) == TYPE_ARGUMENT_LIST:
                     self.parts(c, at, inner)
                 else:
@@ -184,21 +184,21 @@ impl Walk:
         else if kind == DYN_TYPE:
             # A trait value's one child is its trait, whose arguments are a
             # trait's wherever the type stands. `Fn(A) -> O` writes none.
-            for c in src.children(n):
+            for c in src.each(n):
                 self.parts(c, NOWHERE, inner)
         else if kind == TYPE_ARGUMENT_LIST:
             self.parts(n, IN_TYPE_ARGUMENT, inner)
         else:
             if kind == FUNCTION_TYPE:
                 self.function_type(n)
-            for c in src.children(n):
+            for c in src.each(n):
                 part := is_type(src.kind(c)) || src.kind(c) == TYPE_ARGUMENT_LIST
                 self.todo.push(
                     (c, if part || kind == FUNCTION_TYPE: .Type(NOWHERE) else: .Any, inner)
                 )
 
     fn parts(&mut self, n: usize, at: u8, inner: bool) -> void:
-        for c in self.src.children(n):
+        for c in self.src.each(n):
             self.todo.push((c, .Type(at), inner))
 
     # Whether the `&` type `n` writes a lifetime that may be kept at `at`: a

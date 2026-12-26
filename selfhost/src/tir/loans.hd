@@ -40,7 +40,7 @@ use pkg.tir.body.{
 }
 use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.flow.{Backward, backward, flow}
-use pkg.tir.slots.{Operand, Use, for_blocks, operands}
+use pkg.tir.slots.{OperandTable, for_blocks, operand_table}
 use pkg.tir.splice.{Edits, Insert, edits}
 use pkg.tir.tag.{
     BLOCK,
@@ -208,7 +208,7 @@ impl['t] Straight['t]:
 
 # The loans whose holders are values of the site's own block, with what
 # places them; `.None` if there is none.
-fn straight['t](b: &Body, topo: &'t Topology, loans: &Loans) -> Straight['t]?:
+fn straight['t](b: &Body, topo: &'t Topology, ops: &OperandTable, loans: &Loans) -> Straight['t]?:
     n := loans.sites.len()
     let mut count: List[usize] = List::filled(n, 0)
     for (h, s) in &loans.rows:
@@ -230,8 +230,6 @@ fn straight['t](b: &Body, topo: &'t Topology, loans: &Loans) -> Straight['t]?:
             _ => pass
     let (at, holders) = csr(n, &pairs)
     let mut turns: List[u32] = List::filled(b.len(), 0)
-    let mut scratch: List[Operand] = []
-    let mut ops: List[Use] = []
     for i in 0..b.len():
         x := word(i)
         if b.tags[i] == BLOCK:
@@ -241,8 +239,8 @@ fn straight['t](b: &Body, topo: &'t Topology, loans: &Loans) -> Straight['t]?:
                 if !plain(b, s):
                     met += 1
                 turns[usize(s)] = met
-        operands(b, i, &mut scratch, &mut ops)
-        for op in &ops:
+        for k in ops.at(i):
+            op := &ops.uses[k]
             v := usize(op.value)
             if last[v] == UNASKED || last[v] == OUTSIDE || op.role == .Dropped:
                 continue
@@ -299,9 +297,10 @@ fn walk_of['t](
     }
     (walk, usize(bits))
 
-## The edits that place `loans` in `b`, whose block structure is `topo`.
-pub fn place(b: &Body, topo: &Topology, loans: &Loans) -> Edits:
-    place_by(b, topo, loans, .Uses)
+## The edits that place `loans` in `b`, whose block structure is `topo` and
+## whose operands are `ops`.
+pub fn place(b: &Body, topo: &Topology, ops: &OperandTable, loans: &Loans) -> Edits:
+    place_by(b, topo, ops, loans, .Uses)
 
 # What places the loans: their uses where they can, the walk alone, or the walk
 # through every instruction. All three place the same.
@@ -311,14 +310,14 @@ enum By:
     Walk
     Every
 
-fn place_by(b: &Body, topo: &Topology, loans: &Loans, by: By) -> Edits:
+fn place_by(b: &Body, topo: &Topology, ops: &OperandTable, loans: &Loans, by: By) -> Edits:
     let mut batch = edits()
     if loans.sites.is_empty():
         return batch
     let mut placed: List[bool] = List::filled(loans.sites.len(), false)
     let mut near: Straight? = .None
     if by == .Uses:
-        near = straight(b, topo, loans)
+        near = straight(b, topo, ops, loans)
         match &near:
             .Some(of) =>
                 for k in 0..loans.sites.len():
@@ -328,7 +327,7 @@ fn place_by(b: &Body, topo: &Topology, loans: &Loans, by: By) -> Edits:
     if placed.any(fn(p): !*p):
         let mut s = flow(bits)
         if by != .Every:
-            walk.note(b)
+            walk.note(b, ops)
         backward(b, &mut s, &mut walk)
         # Nothing is live after a sub-body's end: the loans its root's tail
         # holds end there.
@@ -366,10 +365,8 @@ impl['t] Walk['t]:
     # Finds the instructions that the walk has to go through: those that make,
     # use or replace a holder, the sites, and those that do not hand on to the
     # next one. Cost: one pass over the operands.
-    fn note(&mut self, b: &Body) -> void:
+    fn note(&mut self, b: &Body, ops: &OperandTable) -> void:
         let mut met: List[u32] = List::with_capacity(b.len() + 1)
-        let mut scratch: List[Operand] = []
-        let mut ops: List[Use] = []
         let count: u32 = 0
         for i in 0..b.len():
             met.push(count)
@@ -387,9 +384,8 @@ impl['t] Walk['t]:
             if !goes && tag == CLOSURE:
                 goes = b.captures(i).any(fn(l): self.lbit[usize(*l)] != NONE)
             if !goes:
-                operands(b, i, &mut scratch, &mut ops)
-                for op in &ops:
-                    goes = goes || self.vbit[usize(op.value)] != NONE
+                for k in ops.at(i):
+                    goes = goes || self.vbit[usize(ops.uses[k].value)] != NONE
             if goes:
                 count += 1
         met.push(count)
@@ -692,7 +688,7 @@ fn work(loans: usize, ifs: usize, breaks: usize) -> usize:
     let mut s = flow(bits)
     backward(&b, &mut s, &mut walk)
     total := s.arena.work + walk.work
-    batch := place(&b, &topo, &given)
+    batch := place(&b, &topo, &operand_table(&b), &given)
     _ := batch.apply(&mut b, &topo).unwrap()
     let begins: usize = 0
     for i in 0..b.len():
@@ -912,7 +908,7 @@ tests:
     it("begins a loan after its site and closes it after its last read"):
         let (mut b, given) = shape(1, 0, 0)
         topo := topology(&b)
-        batch := place(&b, &topo, &given)
+        batch := place(&b, &topo, &operand_table(&b), &given)
         _ := batch.apply(&mut b, &topo).unwrap()
         assert_equal(b.tags.slice(0, b.len() - 1), [REF, LOAN_BEGIN, STORE, READ, LOAN_CLOSE])
         assert_equal(b.a[4], 1)

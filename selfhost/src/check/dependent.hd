@@ -57,7 +57,7 @@ use pkg.tir.body.{
     word,
 }
 use pkg.tir.loans.Loans
-use pkg.tir.slots.taken
+use pkg.tir.slots.{OperandTable, taken}
 use pkg.tir.tag.{
     AWAIT,
     BLOCK,
@@ -628,6 +628,7 @@ fn proved(
 pub fn dependent(
     ck: &mut Ck,
     topo: *Topology,
+    ops: &OperandTable,
     root: u32,
     ret: u32,
     moved: Moved,
@@ -922,7 +923,7 @@ pub fn dependent(
         if waiting.contains(&x.value) && !out.unmarked.contains(&x.value):
             errors.push((x.node, "unregistered-auto-closing", x.says))
     errors.extend(unscoped(&g, &sol, &skip, base, &out.returned, &words))
-    errors.extend(conflicts(&g, &sol, &words))
+    errors.extend(conflicts(&g, &sol, ops, &words))
     kept := [for x in &ck.keeps if x.known || !holds_static(&g, &sol, x.local) => x.clone()]
     for of in &results:
         if of.deep:

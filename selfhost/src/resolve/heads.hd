@@ -113,7 +113,7 @@ pub fn traitless_block(src: &Src, n: usize) -> bool:
     if src.kind(n) != IMPL_DECL:
         return false
     let types: usize = 0
-    for c in src.children(n):
+    for c in src.each(n):
         if is_type(src.kind(c)):
             types += 1
     if types != 1:
@@ -203,7 +203,7 @@ fn spaced(prev: u8, prev_holder: u16, next: u8, next_holder: u16) -> bool:
 
 ## The first child past the decorator lines, else `n`.
 fn undecorated(src: &Src, n: usize) -> usize:
-    for c in src.children(n):
+    for c in src.each(n):
         if src.kind(c) != DECORATOR:
             return c
     n
@@ -222,7 +222,7 @@ pub fn heads(names: *mut Names, src: &Src, module: string, with_tests: bool) -> 
                 continue
             match src.child(*b, BLOCK):
                 .Some(block) =>
-                    for n in src.children(block):
+                    for n in src.each(block):
                         tops.push((n, .Some(*b)))
                 .None => pass
     for (n, holder) in tops:
@@ -275,7 +275,7 @@ pub fn body_nodes(names: *mut Names, src: &Src, h: &Head) -> List[(u32, usize)]:
     else if (h.kind == IMPL && !traitless_block(src, h.node)) || h.kind == TRAIT:
         match src.child(h.node, BLOCK):
             .Some(b) =>
-                for f in src.children(b):
+                for f in src.each(b):
                     if src.kind(f) == FN_DECL:
                         match src.name(f):
                             .Some(t) => out.push((names.child(h.def, MEMBER, src.text(t)), f))

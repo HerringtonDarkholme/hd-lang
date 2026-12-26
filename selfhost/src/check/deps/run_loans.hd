@@ -295,6 +295,8 @@ fn by_region(
     sub := &g.f.topo.sub
     let mut kept = Kept::new(sol)
     for v in 0..g.f.b.len():
+        if g.bare(word(v)):
+            continue
         let .Some(at) = g.val(word(v)) else:
             continue
         # A value of no region holds none, and most are such.
@@ -327,7 +329,7 @@ fn through_locals(b: &Body, held: &mut Held) -> void:
             continue
         p := view(b, b.a[i])
         match (p.local(), direct(b, b.b[i])):
-            (.Some(l), .Some(v)) if p.whole() =>
+            (.Some(l), .Some(v)) if p.whole() && held.values[usize(v)] != NONE =>
                 for k in held.of(held.values[usize(v)]):
                     held.local(l, k)
             _ => pass
@@ -336,7 +338,7 @@ fn through_locals(b: &Body, held: &mut Held) -> void:
             continue
         p := view(b, b.a[i])
         match p.local():
-            .Some(l) if !p.has_deref(b) =>
+            .Some(l) if held.locals[usize(l)] != NONE && !p.has_deref(b) =>
                 for k in held.of(held.locals[usize(l)]):
                     held.value(word(i), k)
             _ => pass
@@ -363,6 +365,7 @@ fn through_pointers(b: &Body, pool: &Pool, lent_reads: &Seen[u32], held: &mut He
             continue
         from := match from_of.get(&x):
             .Some(ks) => ks.clone()
+            .None if held.values[usize(x)] == NONE => continue
             .None => held.of(held.values[usize(x)])
         if from.is_empty():
             continue

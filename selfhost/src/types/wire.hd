@@ -806,10 +806,10 @@ impl TableWriter:
         for (parent, path) in &self.path_rows:
             out.u32(parent)
             out.u8(paths.kind(path))
-            out.str(paths.segment(path))
+            paths.write_segment(path, &mut out)
         out.len(self.sym_rows.len())
         for s in &self.sym_rows:
-            out.str(paths.symbols.resolve(*s))
+            paths.symbols.write(*s, &mut out)
         out.len(self.ty_rows.len())
         for r in &self.ty_rows:
             out.u8(r.tag)

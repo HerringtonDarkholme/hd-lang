@@ -226,7 +226,7 @@ fn options(m: *Module, r: &Registration, errors: &mut Diags) -> Options:
     let mut out = Options {}
     let .Some(list) = src.child(r.call, ARGUMENT_LIST) else:
         return out
-    for a in src.children(list):
+    for a in src.each(list):
         let .Some(e) = src.first_child(a) else:
             continue
         if src.kind(a) == ARGUMENT:
@@ -397,7 +397,7 @@ fn check_case(
 ## `?` (`expr.try.test.with-try.reference-values`, `expr.try.test.without-try`).
 pub fn case_result(m: *Module, body: usize) -> u32:
     let tries = false
-    for c in m.src.children(body):
+    for c in m.src.each(body):
         tries = tries || has_try(m.src, c)
     if tries: script_result(m) else: VOID
 
@@ -477,7 +477,7 @@ fn registered_result(m: *Module, node: usize) -> u32:
     let mut last: usize? = .None
     let mut named: usize? = .None
     for list in src.child(call, ARGUMENT_LIST):
-        for a in src.children(list):
+        for a in src.each(list):
             let .Some(e) = src.first_child(a) else:
                 continue
             if src.kind(a) == ARGUMENT:

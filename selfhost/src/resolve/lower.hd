@@ -486,7 +486,7 @@ pub fn args_of(l: &mut Lower, n: usize, def: u32) -> Args:
         return out
     let .Some(al) = l.src.child(n, TYPE_ARGUMENT_LIST) else:
         return out
-    for a in l.src.children(al):
+    for a in l.src.each(al):
         position := out.tys.len()
         k := l.src.kind(a)
         if k == ASSOCIATED_TYPE_BINDING:
@@ -1039,7 +1039,7 @@ pub fn row_of(l: &mut Lower, node: usize?) -> u32:
         return EMPTY_ROW
     let mut data = RowData { keys: [], params: [] }
     let poisoned = false
-    for c in l.src.children(n):
+    for c in l.src.each(n):
         if l.src.kind(c) != NAMED_TYPE:
             continue
         segs := segments(l, c)
@@ -2349,7 +2349,7 @@ pub fn prelude_shadow(l: &mut Lower, node: usize, name: string) -> void:
 ## The generic parameters among `gl`'s children.
 pub fn parameter_nodes(l: &Lower, gl: usize) -> List[usize]:
     let mut out: List[usize] = []
-    for c in l.src.children(gl):
+    for c in l.src.each(gl):
         k := l.src.kind(c)
         if k == GENERIC_PARAMETER || k == CONST_PARAMETER:
             out.push(c)

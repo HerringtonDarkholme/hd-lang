@@ -205,7 +205,7 @@ pub fn local_fn(ck: &mut Ck, n: usize) -> Result[void, Declined]:
     let params: usize? = .None
     let body: usize? = .None
     let list: usize? = .None
-    for c in ck.src.children(n):
+    for c in ck.src.each(n):
         kind := ck.src.kind(c)
         if kind == PARAMETER_LIST:
             params = .Some(c)
@@ -324,7 +324,7 @@ fn default(
     generic: (List[Generic], usize)?,
 ) -> Result[((u32, u32), u32), Declined]:
     let ret: usize? = .None
-    for c in ck.src.children(p):
+    for c in ck.src.each(p):
         if is_type(ck.src.kind(c)):
             ret = .Some(c)
     kids := ck.src.children(d)

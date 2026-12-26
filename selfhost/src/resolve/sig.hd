@@ -512,7 +512,7 @@ pub fn field_nodes(l: &Lower, holder: usize?) -> List[usize]:
     let mut out: List[usize] = []
     match holder:
         .Some(h) =>
-            for c in l.src.children(h):
+            for c in l.src.each(h):
                 k := l.src.kind(c)
                 if k == DATA_FIELD || k == PARAMETER || k == EMBEDDED_FIELD:
                     out.push(c)

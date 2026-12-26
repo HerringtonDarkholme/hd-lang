@@ -849,6 +849,9 @@ impl Bounds:
     ## What a value of the declaration `def` holds inline, once every unit
     ## that decides it is read.
     pub fn holding(&mut self, def: u32) -> (*Holding)?:
+        known := self.decls.contained.known(def)
+        if known.is_some():
+            return known
         let (u, missing) = (self.u, self.decls.missing)
         while true:
             missing.clear()

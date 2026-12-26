@@ -178,7 +178,7 @@ pub fn facts_body(
         match source:
             .Value(e) => values.push(.One(e, true))
             .Facts(e) if m.src.kind(e) == LIST_EXPR =>
-                for item in m.src.children(e):
+                for item in m.src.each(e):
                     if m.src.kind(item) != SPREAD_EXPR:
                         values.push(.One(item, false))
                         continue

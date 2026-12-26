@@ -88,7 +88,7 @@ fn note_head(u: *mut Unit, src: &Src, h: &Head) -> void:
         .Some(gl) =>
             let mut variances: List[i8] = []
             let mut slots: List[Slot] = []
-            for g in src.children(gl):
+            for g in src.each(gl):
                 k := src.kind(g)
                 if k != GENERIC_PARAMETER && k != CONST_PARAMETER:
                     continue
@@ -307,7 +307,7 @@ fn lower_module(
                 u.enter_item(NONE)
         if !test:
             let at: usize = 0
-            for n in src.children(0):
+            for n in src.each(0):
                 if src.is_broken(n):
                     if src.kind(n) == IMPL_DECL:
                         broken_impl(&mut low, n, at, &mut items)
