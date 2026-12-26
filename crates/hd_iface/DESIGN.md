@@ -547,16 +547,15 @@ reported as `trait-resolution-depth`.
 ### 4.13 The Stage Frame
 
 The front stage (#3384, `hd_driver::selfhost`) is one hd program that
-holds the parser, the resolver and, when `HD_SELFHOST` names `check`, the
-ported checker: the `selfhost` package's executable `front-stage`, whose
+holds the parser, the resolver and the checker: the `selfhost` package's executable `front-stage`, whose
 jobs are in `selfhost/src/front.hd`. Every build has it: `hd` holds the one
 that the last release built from the same sources (`hd_stages`), and nothing
 stands in for it. It
 gives a unit's interface entry, and the driver reads that as it reads a
-stored one, so the Rust checker sees the bytes hd wrote.
+stored one.
 
-**In a page** it is `page-front-stage`: the same jobs without the checker,
-and the editor's documentation. A page's Wasm cannot wait inside a call for
+**In a page** it is `page-stage`: the same jobs, the optimizer's, the emitter's
+and the linker's, and the editor's documentation. A page's Wasm cannot wait inside a call for
 its next job, so `main!` suspends for it (`Page.next!`); see
 [crates/hd_web/DESIGN.md](../hd_web/DESIGN.md).
 
