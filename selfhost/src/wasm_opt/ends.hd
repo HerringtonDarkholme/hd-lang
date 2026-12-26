@@ -15,7 +15,7 @@ use pkg.emit.codec.{Coded, In, Out, read}
 use pkg.emit.op
 use pkg.emit.sym.DataAddr
 use pkg.emit.unit.{Func, Ins}
-use pkg.wasm_opt.copies.{Copies, SMALL}
+use pkg.wasm_opt.copies.{Copies, SMALL, closed}
 use pkg.wasm_opt.facts.Env
 use pkg.wasm_opt.ins.{GLOBAL_GET, STATIC, arg, code, edit, is_void, number_const}
 use pkg.wasm_opt.object.{Object, encode}
@@ -39,6 +39,9 @@ pub struct Calls:
     pub to: List[u32?] = []
     ## The functions that a call becomes a copy of, after the others.
     pub copies: Copies = Copies {}
+    ## The tests that a call becomes a copy of, with the call behind it
+    ## (`pkg.wasm_opt.guards`), once the calls of small functions are copies.
+    pub guards: Copies = Copies {}
     ## How many inlined frames and paths of frames the link has of each function
     ## that a worker keeps, by symbol, where it has any.
     pub frames: List[(u32, u32)?] = []
@@ -59,13 +62,6 @@ pub struct Ended:
     ## link has.
     pub inlined: List[(u32, u32, u32)]
     pub frame_paths: List[string]
-
-## How many instructions of `body` come before the returns that close it.
-pub fn closed(body: &List[Ins]) -> usize:
-    let n = body.len()
-    while n > 0 && code(&body[n - 1]) == op.RETURN:
-        n -= 1
-    n
 
 ## Whether `pkg.link.tiny` may copy `f`, in an optimized build, or
 ## `pkg.link.leaves` take it for a leaf or a forwarder: they read the code of no
@@ -145,6 +141,8 @@ impl Ends:
         had := self.calls.frames.get_ref(usize(at)).and_then(fn(x): *x).unwrap_or((0, 0))
         self.calls.copies.apply(f, had, false)
         check.after(&"copies of small functions", f, &self.env)
+        self.calls.guards.apply(f, had, false)
+        check.after(&"copies of tests", f, &self.env)
         _ := tail.run(f, at, &self.results, &self.env)
         check.jumps = true
         check.after(&"tail calls", f, &self.env)
@@ -195,8 +193,9 @@ impl Coded for Ends:
     fn put(&self, o: &mut Out) -> void:
         put_few(&self.calls.leaves, o)
         put_few(&self.calls.to, o)
-        put_few(&self.calls.copies.of, o)
-        o.w.len(self.calls.copies.locals)
+        for copies in [&self.calls.copies, &self.calls.guards]:
+            put_few(&copies.of, o)
+            o.w.len(copies.locals)
         put_few(&self.calls.frames, o)
         self.results.calls.put(o)
         self.results.signatures.put(o)
@@ -209,6 +208,7 @@ impl Coded for Ends:
                     leaves: next_few(i)?,
                     to: next_few(i)?,
                     copies: Copies { of: next_few(i)?, locals: usize(i.r.u32()) },
+                    guards: Copies { of: next_few(i)?, locals: usize(i.r.u32()) },
                     frames: next_few(i)?,
                 },
                 results: Results { calls: read(i)?, signatures: read(i)? },
