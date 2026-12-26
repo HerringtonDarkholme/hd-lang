@@ -439,9 +439,12 @@ impl Teller:
             self.out.u32(origin.node)
             self.flag(t.known[k].is_empty() && t.defaults[k].is_empty())
         self.keys(&out.inits)
-        self.out.len(starts.traits.len())
-        for t in &starts.traits:
-            self.def_of(*t)
+        self.out.u8(
+            match starts.providers:
+                .None => 0
+                .Libraries => 1
+                .Other => 2
+        )
         self.out.len(out.supplied.len())
         for ((d, t), b) in &out.supplied:
             self.def_of(d)

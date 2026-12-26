@@ -56,6 +56,9 @@ impl Run<'_> {
         if let Some(answer) = self.editor_answer(question, key) {
             return answer;
         }
+        if let Some(answer) = self.hosts_answer(question, key) {
+            return answer;
+        }
         let answer = match question {
             "project" => return self.project().to_vec(),
             "flow" | "joint" => return self.part_of(question, key),

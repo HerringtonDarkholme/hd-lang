@@ -1768,15 +1768,12 @@ mod native_release_metadata_tests {
                 host_declaration_sources: vec![&files],
                 ..Packages::default()
             };
-            let consent =
-                hd_run::Consent::new(&[("pkg.Probe".to_owned(), hd_run::GrantValue::All)], &[]);
             for _ in 0..2 {
-                let (out, granted) = granted_c_providers(&host, "app", &packages, &|selectors| {
-                    consent.package_selectors(selectors).is_ok()
-                });
+                let (out, owners) = package_hosts(&host, "app", &packages);
                 assert!(!out.diags.has_errors(), "{}", out.render());
-                assert_eq!(granted.len(), 1);
-                assert_eq!(granted[0].library, "hd_probe");
+                // The trait's path and the name that a manifest grants it by.
+                let said = |text: &str| owners.windows(text.len()).any(|w| w == text.as_bytes());
+                assert!(said("Probe") && said("pkg.Probe"));
                 assert!(out.counters.modules_checked.is_empty());
                 assert_eq!(out.counters.bodies_decoded, 0);
                 assert_eq!(out.counters.emitted, 0);

@@ -4,6 +4,7 @@ use pkg.command.machine.FakeLauncher
 use pkg.deps.machine.Machine
 use pkg.deps.testing.{FakeMachine, json_repository}
 use pkg.diag.record.{Report, write_reports}
+use pkg.graph.owners.{Bound, Owning, write_owners}
 use pkg.hash.xxh3.Hash128
 use pkg.host.Launcher
 use pkg.host_abi.c.{Table, encode}
@@ -470,11 +471,13 @@ impl Compiler:
     fn put_c_tables(*mut self, w: &mut Writer, there: bool) -> void:
         w.u8(if there: 1 else: 0)
         if there:
-            w.len(self.tables.len())
-            for _ in &self.tables:
-                w.str("disk.Disk")
-                w.str("disk")
-            w.blob(&encode(&self.tables))
+            shop := Owning { root: "shop", known: .None }
+            bound := [for table in &self.tables => Bound {
+                path: "shop.disk.Disk",
+                library: "disk",
+                table: table.clone(),
+            }]
+            w.blob(&write_owners(&[shop], &bound))
 
 ## The job, and whether it starts a durable run.
 fn exec(setup: &mut Reader, r: &mut Reader) -> (string, bool):

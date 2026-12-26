@@ -5,7 +5,6 @@
 
 use hd_cache::CacheStore;
 use hd_driver::{BuildProfile, Goal, ResultKey};
-use hd_host_abi::c::Table;
 
 use crate::doc_include::Trace;
 use crate::report::Diag;
@@ -19,7 +18,7 @@ pub(crate) struct Artifact {
     /// The C-bound host traits of the root package, when the program asked
     /// for them (`Program::c_tables`) and the module is no stored one: each
     /// its path, its library and its table.
-    pub(crate) c_tables: Option<Vec<(String, String, Table)>>,
+    pub(crate) c_tables: Option<Vec<u8>>,
 }
 
 /// The module of `program`, kept in `store` once it is built (#1510), and

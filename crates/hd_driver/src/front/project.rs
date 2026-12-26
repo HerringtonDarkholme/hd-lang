@@ -52,6 +52,7 @@ mod module_is {
     pub(super) const EXECUTABLE: u32 = 4096;
     pub(super) const TASK: u32 = 8192;
     pub(super) const PRINTED: u32 = 16384;
+    pub(super) const MARKED: u32 = 32768;
 }
 
 /// What a manifest says of its package's own host traits: the package's
@@ -221,6 +222,7 @@ impl Run<'_> {
             (module_is::EXECUTABLE, module.role == Role::Exe),
             (module_is::TASK, module.role == Role::Task),
             (module_is::PRINTED, self.renders_module(m)),
+            (module_is::MARKED, file.host_marker),
         ]));
         w.hash(file.source_hash);
         w.str(&module.base);

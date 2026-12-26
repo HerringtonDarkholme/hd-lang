@@ -10,8 +10,10 @@
 ##   (`pkg.check.give`); or what its templates ask (`pkg.check.plans`).
 ## - `unit`, `reach`, `order` or `apart` and the places of modules or units: a
 ##   question about several of them (`pkg.check.together`).
-## - `hosts` and what the packages' tables say of their host traits
+## - `hosts`: whether the packages' tables and their marked host traits agree
 ##   (`pkg.check.hosts`).
+## - `owners` and the C tables that the checks made: what the packages say of
+##   their host traits (`pkg.graph.owners`).
 ## - `plan` and `needs` and what the checks say of the entry points of the
 ##   root package: the test cases that run, and the capabilities that a manifest
 ##   must grant (`pkg.check.entries`).
@@ -56,6 +58,7 @@ use pkg.check.members.{Asks, no_asks}
 use pkg.check.told.{Told, nothing_told}
 use pkg.check.plans.encode_plans
 use pkg.driver.{Driver, new_driver}
+use pkg.graph.hosts.owners
 use pkg.graph.job.{of_graph, run_graph}
 use pkg.graph.run.Run
 use pkg.host.Compiler
@@ -181,8 +184,11 @@ impl Front:
         for words in words(&job):
             self.compiler.bytes(1, &together(&words, self.driver, self.store))
             return
-        for asked in after("hosts\n", &job):
-            self.compiler.bytes(1, &hosts.answer(asked))
+        if after("hosts\n", &job).is_some():
+            self.compiler.bytes(1, &hosts.answer(self.driver))
+            return
+        for asked in after("owners\n", &job):
+            self.compiler.bytes(1, &owners(asked, self.driver, self.store))
             return
         for asked in after("plan\n", &job):
             self.compiler.bytes(1, &planned(asked, self.driver))

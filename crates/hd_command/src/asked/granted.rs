@@ -1,62 +1,36 @@
-//! Which C libraries of a package an application grants: `hd` fetches only
-//! those (`cli.host.c.asset.*`), and the checker knows them.
-
-use std::path::Path;
+//! What the packages of a program say of their host traits, by which `hd` knows
+//! the C libraries that an application grants, and fetches only those
+//! (`cli.host.c.asset.*`).
 
 use hd_base::wire::{Reader, Writer};
-use hd_driver::GrantedCProvider;
 use hd_driver::diagnostics::encode;
 
-use super::{put_text, whole};
+use super::whole;
 use crate::disk::{self, Program};
 use crate::report::{self, Diag};
 
-/// The libraries that the packages which the program has loaded grant, or the
-/// reports that stop the check.
+/// What the packages of each program that is loaded say
+/// (`selfhost/src/graph/owners.hd`), or the reports that stop the check.
 ///
-/// cost: one check of each package.
+/// cost: one check of each package's interfaces.
 pub(super) fn granted(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let loaded = serde_json::from_str(r.str()).map_err(|e| e.to_string())?;
     whole(r)?;
-    let mut out = Writer::default();
-    let mut wanted = Writer::default();
-    let mut count = 0;
+    let mut owners = Vec::new();
     for program in disk::programs(loaded, None)? {
-        let program = program?;
-        let providers = match providers(&program) {
-            Ok(providers) => providers,
-            Err(reports) => {
-                out.bytes = encode(&reports);
-                return Ok(out.bytes);
-            }
-        };
-        count += providers.len();
-        for provider in &providers {
-            put(&mut wanted, &program, provider).ok_or("a selected C provider has no package")?;
+        match said(&program?) {
+            Ok(said) => owners.push(said),
+            Err(reports) => return Ok(encode(&reports)),
         }
     }
+    let mut out = Writer::default();
     out.bytes = encode(&[]);
-    out.u32(u32::try_from(count).unwrap_or(u32::MAX));
-    out.bytes.extend(wanted.bytes);
+    out.len_of(&owners);
+    owners.iter().for_each(|said| out.blob(said));
     Ok(out.bytes)
 }
 
-fn put(out: &mut Writer, program: &Program, provider: &GrantedCProvider) -> Option<()> {
-    let hosts = &program.host_packages;
-    let host = hosts.iter().find(|p| p.package == provider.package)?;
-    let directory = program.package_directory(provider.package)?;
-    out.str(&directory.to_string_lossy());
-    put_text(out, host.versioned_source.as_deref());
-    out.str(program.package_name(provider.package)?);
-    out.str(&provider.library);
-    out.str(&provider.trait_path);
-    Some(())
-}
-
-/// The C providers of `program`'s packages whose traits it grants.
-fn providers(program: &Program) -> Result<Vec<GrantedCProvider>, Vec<Diag>> {
-    let root = program.package_dir.as_deref().unwrap_or(Path::new("."));
-    let grants = crate::caps::grants(&program.capabilities, root, &[]);
+fn said(program: &Program) -> Result<Vec<u8>, Vec<Diag>> {
     let store = crate::disk_store();
     let host = hd_driver::Host {
         executor: crate::executor(),
@@ -67,12 +41,9 @@ fn providers(program: &Program) -> Result<Vec<GrantedCProvider>, Vec<Diag>> {
         entry_capabilities: false,
         ..program.packages()
     };
-    let (output, granted) =
-        hd_driver::granted_c_providers(&host, &program.package, &packages, &|selectors| {
-            grants.consent.package_selectors(selectors).is_ok()
-        });
+    let (output, owners) = hd_driver::package_hosts(&host, &program.package, &packages);
     if output.diags.has_errors() {
         return Err(report::from_output(&output, None));
     }
-    Ok(granted)
+    Ok(owners)
 }

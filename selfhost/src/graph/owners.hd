@@ -1,0 +1,186 @@
+## What the packages of a run say of their host traits (`module.host.package`),
+## in the form that the front half writes once a run (`pkg.graph.hosts`). The
+## collection, the link and the commands read it, each what it needs.
+##
+## Cost: linear in the packages, the traits that their tables list and the C
+## tables. No bytes stand for a run whose tables list none.
+use pkg.hash.xxh3.xxh3_128
+use pkg.host_abi.c.{Table, decode, encode}
+use pkg.host_abi.schema.{Identity, VERSION}
+use pkg.types.wire.{Reader, Writer, reader, writer}
+
+pub struct Owners:
+    ## The root, then each dependency, then std.
+    pub packages: List[Owning] = []
+    ## The tables of the traits that a C library provides and of the handles
+    ## that they return (`module.host.package.c-types`), by the checks. A
+    ## table's `module` is the one that its functions are imported from.
+    pub bound: List[Bound] = []
+    # The place in `packages` of the package of a module path's first name.
+    of: Map[string, usize] = {}
+    # The place in `listed` of its package of each trait that a table lists.
+    listed: Map[string, (usize, usize)] = {}
+    tables: Map[string, *Table] = {}
+
+## A package.
+pub struct Owning:
+    ## The first name of its module paths.
+    pub root: string
+    ## What a host knows its traits by, with each trait's path; `.None` for one
+    ## without a manifest, or of a source without a version.
+    pub known: Known?
+    pub listed: List[Listed] = []
+
+pub struct Known:
+    pub package: string
+    pub version: string
+
+## A trait that a `[host]` table lists, by its path below the package's root.
+pub struct Listed:
+    pub path: string
+    ## The names by which the root's manifest grants it, in order.
+    pub selectors: List[string]
+
+pub struct Bound:
+    ## The trait's path.
+    pub path: string
+    pub library: string
+    pub table: Table
+
+## The module that the functions of a trait of a package's are imported from: its
+## full nominal identity by lengths, whatever name a dependency has for the
+## package, and its role, which tells a default provider from a returned handle
+## of the same trait.
+pub fn imported_from(identity: &Identity, handle: bool) -> string:
+    let mut w = writer()
+    w.str("package-host-wire")
+    w.u32(VERSION)
+    w.str(identity.package)
+    w.str(identity.version)
+    w.str(identity.trait_path)
+    w.u8(if handle: 1 else: 0)
+    "hd:pkg:${xxh3_128(&w.bytes).hex()}"
+
+impl Owners:
+    ## Those of a run whose tables list no trait.
+    pub fn none() -> Owners:
+        Owners {}
+
+    ## What a host knows the trait at `path` by.
+    pub fn identity(&self, path: string) -> Identity?:
+        let (root, below) = path.split_once(".")?
+        known := self.packages[*self.of.get(&root)?].known.as_ref()?
+        .Some(Identity { package: known.package, version: known.version, trait_path: below })
+
+    ## The trait at `path` in the table that lists it.
+    pub fn listed(&self, path: string) -> (&Listed)?:
+        let (p, k) = *self.listed.get(&path)?
+        .Some(&self.packages[p].listed[k])
+
+    pub fn table(&self, path: string) -> (*Table)?:
+        self.tables.get(&path).copied()
+
+    ## The root package's C tables, each with its trait's path below the
+    ## package and its library, in the order of the paths.
+    pub fn of_root(&self) -> List[(string, string, Table)]:
+        let mut out: List[(string, string, Table)] = []
+        for b in &self.bound:
+            for (root, below) in b.path.split_once("."):
+                if self.of.get(&root) == .Some(&0):
+                    out.push((below, b.library, b.table.clone()))
+        out.sort_by_key(fn(row): row._0)
+        out
+
+pub fn write_owners(packages: &List[Owning], bound: &List[Bound]) -> List[u8]:
+    let mut w = writer()
+    w.len(packages.len())
+    for p in packages:
+        w.str(p.root)
+        w.u8(if p.known.is_some(): 1 else: 0)
+        for known in p.known.as_ref():
+            w.str(known.package)
+            w.str(known.version)
+        w.len(p.listed.len())
+        for l in &p.listed:
+            w.str(l.path)
+            w.len(l.selectors.len())
+            for name in &l.selectors:
+                w.str(*name)
+    w.len(bound.len())
+    for b in bound:
+        w.str(b.path)
+        w.str(b.library)
+    w.blob(&encode(&[for b in bound => b.table.clone()]))
+    w.bytes
+
+## What [`write_owners`] wrote, `.None` when it is something else.
+pub fn read_owners(bytes: List[u8]) -> Owners?:
+    if bytes.is_empty():
+        return .Some(Owners {})
+    let mut r = reader(bytes)
+    let mut out = Owners { packages: [for _ in 0..r.count() => read_owning(&mut r)] }
+    names := [for _ in 0..r.count() => (r.str(), r.str())]
+    tables := decode(r.blob()).ok()?
+    if !r.ok() || !r.at_end() || tables.len() != names.len():
+        return .None
+    for (p, package) in out.packages.iter().enumerate():
+        out.of[package.root] = p
+        for (k, l) in package.listed.iter().enumerate():
+            out.listed["${package.root}.${l.path}"] = (p, k)
+    for ((path, library), table) in names.iter().zip(&tables):
+        out.tables[path] = box(table.clone())
+        out.bound.push(Bound { path, library, table: table.clone() })
+    .Some(out)
+
+fn read_owning(r: &mut Reader) -> Owning:
+    root := r.str()
+    known := if r.u8() == 0: Option.None else: .Some(Known { package: r.str(), version: r.str() })
+    listed := [for _ in 0..r.count() => Listed {
+        path: r.str(),
+        selectors: [for _ in 0..r.count() => r.str()],
+    }]
+    Owning { root, known, listed }
+
+tests:
+    use std.testing.assert_equal
+
+    it("reads what it wrote, and finds a trait by its path"):
+        table := fn(name: string) -> Table:
+            Table { module: "hd:pkg:$name", trait_name: name, handle: false, methods: [] }
+        packages := [
+            Owning {
+                root: "app",
+                known: .Some(Known { package: "local:1", version: "" }),
+                listed: [Listed { path: "a.Lamp", selectors: ["pkg.a.Lamp"] }],
+            },
+            Owning { root: "dep", known: .Some(Known { package: "h/dep", version: "1.0.0" }) },
+            Owning { root: "bare", known: .None },
+        ]
+        bound := [
+            Bound { path: "dep.Bulb", library: "bulb", table: table("Bulb") },
+            Bound { path: "app.b.Wire", library: "lamp", table: table("Wire") },
+            Bound { path: "app.a.Lamp", library: "lamp", table: table("Lamp") },
+        ]
+        let .Some(owners) = read_owners(write_owners(&packages, &bound)) else:
+            panic("it does not read")
+        shown := fn(path: string) -> string:
+            known := owners.identity(path).map(fn(i): "${i.package} ${i.version} ${i.trait_path}")
+            names := owners.listed(path).map(fn(l): l.selectors.join(","))
+            bound := owners.table(path).map(fn(t): t.trait_name)
+            "${known.unwrap_or("-")}|${names.unwrap_or("-")}|${bound.unwrap_or("-")}"
+        assert_equal(
+            [for p in ["app.a.Lamp", "app.b.Wire", "dep.Bulb", "bare.T", "std.T"] => shown(p)],
+            [
+                "local:1  a.Lamp|pkg.a.Lamp|Lamp",
+                "local:1  b.Wire|-|Wire",
+                "h/dep 1.0.0 Bulb|-|Bulb",
+                "-|-|-",
+                "-|-|-",
+            ],
+        )
+        assert_equal(
+            [for (path, library, _) in owners.of_root() => (path, library)],
+            [("a.Lamp", "lamp"), ("b.Wire", "lamp")],
+        )
+        assert_equal(read_owners([]).map(fn(o): o.packages.len()), .Some(0))
+        assert(read_owners([1, 2, 3]).is_none())

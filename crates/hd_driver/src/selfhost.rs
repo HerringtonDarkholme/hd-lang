@@ -45,7 +45,6 @@ use hd_base::{Hash128, HashMap, UnitId, hash128};
 use hd_iface::iface::Names;
 use hd_syntax::columns::{Columns, Syntax};
 
-use crate::host_declarations;
 use crate::unit_stage::file_key;
 
 pub use crate::unit_stage::UnitEntry;
@@ -400,26 +399,11 @@ impl Held<'_> {
         })
     }
 
-    /// Where the packages' `[host]` tables and their traits marked `@host`
-    /// disagree: `answer` of `selfhost/src/check/hosts.hd`, which says what
-    /// `asked` holds.
-    ///
-    /// # Errors
-    /// As [`Self::check`]'s.
-    pub(crate) fn hosts(
-        &mut self,
-        asked: &[u8],
-    ) -> Result<Vec<host_declarations::Told>, NotImplemented> {
-        let job = [b"hosts\n", asked].concat();
-        let none = &mut |_: &[u8]| Vec::new();
-        self.answer("hosts", Stage::PackageResult, job, none, |r| {
-            Some(host_declarations::read_told(r))
-        })
-    }
-
-    /// The answer to `job` about all that the checks of a run gave: `report`
-    /// (`selfhost/src/check/reported.hd`), and `plan` and `needs`
-    /// (`selfhost/src/check/entries.hd`). A trace names it `what`.
+    /// The answer to `job` about a run's packages: `report`
+    /// (`selfhost/src/check/reported.hd`), `plan` and `needs`
+    /// (`selfhost/src/check/entries.hd`), `hosts`
+    /// (`selfhost/src/check/hosts.hd`), and `owners`
+    /// (`selfhost/src/graph/hosts.hd`). A trace names it `what`.
     ///
     /// # Errors
     /// As [`Self::check`]'s.

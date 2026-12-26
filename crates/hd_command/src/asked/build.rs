@@ -12,7 +12,6 @@ use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
 use hd_driver::diagnostics::encode;
 use hd_driver::{BuildProfile, Goal, HostTargets, OptLevel, ResultKey, WasmFeatures};
-use hd_host_abi::c::Table;
 use hd_project::Grant;
 use hd_run::artifact::Native;
 use sha2::{Digest as _, Sha256};
@@ -279,7 +278,7 @@ fn describe(
     out: &mut Writer,
     module: Module,
     text: Option<&str>,
-    c_tables: Option<Vec<(String, String, Table)>>,
+    c_tables: Option<Vec<u8>>,
 ) -> Result<(), String> {
     said_of(out, &module)?;
     put_text(out, text);
@@ -307,17 +306,11 @@ fn said_of(out: &mut Writer, module: &Module) -> Result<(), String> {
     Ok(())
 }
 
-fn put_c_tables(out: &mut Writer, c_tables: Option<Vec<(String, String, Table)>>) {
+fn put_c_tables(out: &mut Writer, c_tables: Option<Vec<u8>>) {
     out.u8(c_tables.is_some().into());
-    let Some(c_tables) = c_tables else { return };
-    out.len_of(&c_tables);
-    let mut tables = Vec::new();
-    for (path, library, table) in c_tables {
-        out.str(&path);
-        out.str(&library);
-        tables.push(table);
+    if let Some(c_tables) = c_tables {
+        out.blob(&c_tables);
     }
-    out.blob(&hd_host_abi::c::encode(&tables));
 }
 
 /// The check of a package with no executable, or for its C-bound traits.

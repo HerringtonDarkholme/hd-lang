@@ -75,6 +75,8 @@ pub let EXECUTABLE: u32 = 4096
 pub let TASK: u32 = 8192
 ## The output prints a body of it.
 pub let PRINTED: u32 = 16384
+## Its text may hold `@host`.
+pub let MARKED: u32 = 32768
 
 ## What an editor asks about its modules ([`Project.asks`]).
 pub let ASKS_NOTHING: u8 = 0
