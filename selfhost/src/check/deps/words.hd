@@ -247,6 +247,7 @@ impl['a] Words['a]:
         let target = "a temporary"
         match o:
             .Local(l) => target = self.named(l).unwrap_or(target)
+            .Hidden(h) if provider_ref(self.b, usize(h)) => target = "a provider from `\$.use`"
             _ => pass
         if earlier:
             "$holder may point into $target from an earlier iteration of its loop"
