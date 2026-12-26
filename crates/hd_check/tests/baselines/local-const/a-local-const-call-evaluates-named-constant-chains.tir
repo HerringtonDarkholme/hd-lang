@@ -8,12 +8,12 @@ fn outer(value: Fixed[4]) -> Fixed[4]:
     fn keep[N < const usize](value: Fixed[N]) -> Fixed[N]:
 > app/main/outer
 >   local $0 value: Fixed[4] [param read]
->   local $1 value: Fixed[N] [param read]
->   %1 = Block %0 : Fixed[N]
->   %2 = Closure #1 : fn(Fixed[N]) -> Fixed[N]
+>   local $1 value: Fixed[outer#0] [param read]
+>   %1 = Block %0 : Fixed[outer#0]
+>   %2 = Closure #1 : fn(Fixed[outer#0]) -> Fixed[outer#0]
 >   %6 = Block %5 : Fixed[4]
         value
->   %0 = Read copy [$1] : Fixed[N]
+>   %0 = Read copy [$1] : Fixed[outer#0]
     keep::[ALIAS](value)
 >   %3 = Closure #1 : fn(Fixed[4]) -> Fixed[4]
 >   %4 = Read copy [$0] : Fixed[4]

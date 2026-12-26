@@ -7,15 +7,6 @@
     ;; 11 |     squares[2]
     block
       i32.const 16 ;; &squares
-      i32.load $heap
-      i32.const 16 ;; &squares
-      i32.load $heap offset=4
-      i32.const 16 ;; &squares
-      i32.load $heap offset=8
-      local.set $t0
-      local.set $t0
-      local.set $t0
-      i32.const 16 ;; &squares
       local.set $t0
       local.get $t0
       i32.const 2

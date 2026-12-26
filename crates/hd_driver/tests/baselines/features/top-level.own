@@ -256,46 +256,43 @@ names := ["a${1}", "b"]
 >   %215 = Break L2 - : never
 >   %216 = Block - : ()
 >   %217 = Scope %216 [] : ()
->   %218 = Read move [%145] : string
->   %219 = Intrinsic Empty [] : ()
->   %220 = Coerce %218 [Identity -] : string
->   %221 = Ref mut local frame [$0] : &mut List[string]
->   %222 = Call std/iter/FromListLiteral.literal_push for List[string] [string] via Impl (%221, %220) : ()
->   %223 = LoanEnd [%221] : ()
->   %224 = Ref mut local frame [$0] : &mut List[string]
->   %225 = Call std/iter/FromListLiteral.literal_push for List[string] [string] via Impl (%224, "b") : ()
->   %226 = LoanEnd [%224] : ()
->   %227 = Read move [$0] : List[string]
->   %228 = Intrinsic Empty [] : ()
->   %229 = Store [@app/main/names] %227 : ()
+>   %218 = Ref mut local frame [$0] : &mut List[string]
+>   %219 = Read move [%145] : string
+>   %220 = Intrinsic Empty [] : ()
+>   %221 = Call std/iter/FromListLiteral.literal_push for List[string] [string] via Impl (%218, %219) : ()
+>   %222 = LoanEnd [%218] : ()
+>   %223 = Ref mut local frame [$0] : &mut List[string]
+>   %224 = Call std/iter/FromListLiteral.literal_push for List[string] [string] via Impl (%223, "b") : ()
+>   %225 = LoanEnd [%223] : ()
+>   %226 = Read move [$0] : List[string]
+>   %227 = Intrinsic Empty [] : ()
+>   %228 = Store [@app/main/names] %226 : ()
 >   storage sub 0: $0 slot
 
 fn read_top() -> usize:
     greeting.len() + names.len()
 > app/main/read_top
 >   local $1 self: &string [read]
->   %0 = Read borrow [@app/main/greeting] : string
->   %1 = Ref local [@app/main/greeting] : &string
->   %2 = LoanBegin %1 #0 : ()
->   %3 = Store [$1] %1 : ()
->   %4 = Read borrow [*$1] : string
->   %5 = Call std/core/bytes_len[] (%4) : usize
->   %6 = Break L1 %5 : never
->   %7 = Block - : usize
->   %8 = Scope %7 [] : usize
->   %9 = LoanClose %2 : ()
->   %10 = LoanEnd [$1] : ()
->   %11 = Read borrow [@app/main/names] : List[string]
->   %12 = Ref local [@app/main/names] : &List[string]
->   %13 = LoanBegin %12 #0 : ()
->   %14 = Read copy [*%12 .len] : usize
->   %15 = Break L0 %14 : never
->   %16 = Block - : usize
->   %17 = Scope %16 [] : usize
->   %18 = LoanClose %13 : ()
->   %19 = LoanEnd [%12] : ()
->   %20 = Prim Add [%8 %17] : usize
->   %21 = Block %20 : usize
+>   %0 = Ref local [@app/main/greeting] : &string
+>   %1 = LoanBegin %0 #0 : ()
+>   %2 = Store [$1] %0 : ()
+>   %3 = Read borrow [*$1] : string
+>   %4 = Call std/core/bytes_len[] (%3) : usize
+>   %5 = Break L1 %4 : never
+>   %6 = Block - : usize
+>   %7 = Scope %6 [] : usize
+>   %8 = LoanClose %1 : ()
+>   %9 = LoanEnd [$1] : ()
+>   %10 = Ref local [@app/main/names] : &List[string]
+>   %11 = LoanBegin %10 #0 : ()
+>   %12 = Read copy [*%10 .len] : usize
+>   %13 = Break L0 %12 : never
+>   %14 = Block - : usize
+>   %15 = Scope %14 [] : usize
+>   %16 = LoanClose %11 : ()
+>   %17 = LoanEnd [%10] : ()
+>   %18 = Prim Add [%7 %15] : usize
+>   %19 = Block %18 : usize
 >   summary kept []
 
 fn copy_top() -> string:

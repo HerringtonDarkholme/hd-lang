@@ -543,7 +543,12 @@ impl Ported {
             Given::Declined(why) => {
                 let item = names.path(key.def).to_string();
                 hd_base::stage_log::left("check", || format!("{item} {:?}", key.part), why);
-                Some((key.node, format!("{why}, in `{item}`")))
+                // A derivation's node may be one of an earlier REPL input.
+                let node = match key.part {
+                    Part::Derived => NodeIdx::NONE,
+                    _ => key.node,
+                };
+                Some((node, format!("{why}, in `{item}`")))
             }
             Given::Checked { .. } | Given::Refused(_) => None,
         });

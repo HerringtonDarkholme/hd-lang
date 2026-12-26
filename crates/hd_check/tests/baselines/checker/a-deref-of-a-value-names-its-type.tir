@@ -4,4 +4,4 @@
 # error, and its message names the operand's type, `i32` here.
 fn read(n: i32) -> i32:
     *n
-> error: main.hd:174..175: type-mismatch: `*` reads through a reference, but this value has type i32
+> error: main.hd:174..175: type-mismatch: `*` reads through a reference, found i32
