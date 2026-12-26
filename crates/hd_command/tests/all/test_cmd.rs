@@ -219,7 +219,9 @@ fn split_suite() -> Vec<(String, String)> {
 /// A suite large enough to split into chunks at the measured price
 /// (`docs/compiler/engines-and-test-runner.md` §19.1) reports as one
 /// program does: its cases in content order, each failure with its frames
-/// and `repro:` line, the same on each engine.
+/// and `repro:` line, the same on each engine. Only Node, whose instances
+/// cost work per defined function, runs the chunks: wasmtime links and
+/// compiles one program.
 #[test]
 fn a_suite_split_into_chunks_reports_as_one_program() {
     let files = split_suite();
@@ -273,8 +275,10 @@ fn a_suite_split_into_chunks_reports_as_one_program() {
         &["node"]
     };
     for engine in engines {
+        let trace = root.join(format!("{engine}.trace.json"));
         let out = hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"))
             .env("HD_CACHE", crate::shared_objects(&cache))
+            .env("HD_TRACE", &trace)
             .env_remove("HD_JOBS")
             .current_dir(&root)
             .args(["test", "--engine", engine])
@@ -282,5 +286,13 @@ fn a_suite_split_into_chunks_reports_as_one_program() {
             .expect("run hd test");
         assert_eq!(text(&out.stdout), want, "{engine}: {}", text(&out.stderr));
         assert_eq!(out.status.code(), Some(1), "{engine}");
+        let trace = std::fs::read_to_string(&trace).expect("trace");
+        let linked = trace.matches("\"link: finish\"").count();
+        let want = if *engine == "node" {
+            built.chunks.len()
+        } else {
+            1
+        };
+        assert_eq!(linked, want, "{engine}: programs linked");
     }
 }
