@@ -183,14 +183,4 @@ impl TirBuilder {
         let r = self.record(&[kind as u32, evidence]);
         self.push(Tag::Coerce, v.0, r, to, syn)
     }
-
-    /// `Read mode [@def]`: top-level binding `def`, of type `ty`, read
-    /// whole.
-    pub(crate) fn read_global(&mut self, def: DefId, mode: ReadMode, ty: Ty, syn: NodeIdx) -> Ref {
-        let word = self.place(&Place {
-            root: PlaceRoot::Global(def, ty),
-            proj: vec![],
-        });
-        self.push(Tag::Read, word, mode as u32, ty, syn)
-    }
 }

@@ -1726,7 +1726,7 @@ mod tests {
             },
             crate::ir::LoanSlot {
                 call: call.0,
-                arg: crate::ir::LoanSlot::RESULT,
+                arg: NONE,
                 path: vec![],
                 origin: 7,
                 expand: true,

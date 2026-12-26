@@ -95,17 +95,6 @@ impl Tag {
     pub fn is_call(self) -> bool {
         matches!(self, Tag::Call | Tag::Await)
     }
-
-    /// Whether this is a call that may carry call-loan rows
-    /// ([`Body::loan_slots`], invariant 16): `Call`, `CallValue`, or an
-    /// awaited one.
-    #[must_use]
-    pub fn takes_call_loans(self) -> bool {
-        matches!(
-            self,
-            Tag::Call | Tag::CallValue | Tag::Await | Tag::AwaitValue
-        )
-    }
 }
 
 /// What a data word means. `Values`, `Blocks` and `Record` point at a
@@ -651,16 +640,11 @@ impl Phase {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LoanSlot {
     pub call: u32,
-    /// The argument's position, or [`LoanSlot::RESULT`].
+    /// The argument's position, or `NONE` for the call's result.
     pub arg: u32,
     pub path: Vec<LoanField>,
     pub origin: u32,
     pub expand: bool,
-}
-
-impl LoanSlot {
-    /// The `arg` of a fragment of the call's result.
-    pub const RESULT: u32 = NONE;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -1148,18 +1132,6 @@ impl Body {
         }
     }
 
-    /// The top-level binding a plain global read `i` reads: a `Read` of
-    /// a global root with no projection, `[@g]`. `None` for any other
-    /// instruction.
-    #[must_use]
-    pub fn global_read(&self, i: usize) -> Option<DefId> {
-        let p = (self.tags[i] == Tag::Read).then(|| self.view(self.data[i][0]))?;
-        match p.root {
-            Root::Global(d, _) if p.whole() => Some(d),
-            _ => None,
-        }
-    }
-
     /// What stands for a body of `item` that has an error, reported at `node`:
     /// one poison value.
     #[must_use]
@@ -1292,7 +1264,7 @@ pub fn u32_of(i: usize) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::{BodyKind, TirBuilder};
-    use hd_base::{DefId, LocalId, NodeIdx};
+    use hd_base::{DefId, LocalId};
     use hd_types::Ty;
 
     /// Places of every root and projection kind, from the design's
@@ -1378,25 +1350,5 @@ mod tests {
             body.extra.extend(&rec);
             assert_eq!(body.decode_place(at), None, "record {k}");
         }
-    }
-
-    /// A top-level binding is read with `Read [@g]`: a place record with a
-    /// global root and its type.
-    #[test]
-    fn global_reads_are_reads_of_a_global_root() {
-        let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
-        let n = NodeIdx::from_raw(1);
-        let blk = b.open_block();
-        let g = b.read_global(DefId::from_raw(9), crate::ir::ReadMode::Copy, Ty::I32, n);
-        let root = b.close_block(blk, Some(g), Ty::I32, n);
-        let body = b.finish(root);
-        assert_eq!(body.global_read(0), Some(DefId::from_raw(9)));
-        assert_eq!(
-            body.decode_place(body.data[0][0]),
-            Some(super::Place {
-                root: super::PlaceRoot::Global(DefId::from_raw(9), Ty::I32),
-                proj: vec![],
-            })
-        );
     }
 }
