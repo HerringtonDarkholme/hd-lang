@@ -44,6 +44,7 @@ use pkg.program.fact_folds.{Passes, folding}
 use pkg.program.made.{chosen, list_starts, source}
 use pkg.program.passes.{Copies, Factories, Layouts, declared_facts}
 use pkg.program.cost.Lowered
+use pkg.program.written.{Bodies, family, stub_method}
 use pkg.hash.xxh3.{Hash128}
 use pkg.inline.driver.{Work, inliner as inliner_of}
 use pkg.inline.policy.{Policy, Priced}
@@ -100,11 +101,13 @@ let BUG: u8 = 1
 let TOO_DEEP: u8 = 2
 let BITCAST_SIZE: u8 = 3
 let DRIVER: u8 = 4
+let UNWRITTEN: u8 = 5
 let EFFECTS: u8 = 6
 let MEMORY: u8 = 7
 let CALLS: u8 = 8
 let SITES: u8 = 9
 let TABLES: u8 = 10
+let WRITE: u8 = 11
 
 # Which shared traversal an instance is; 0 for none.
 let SHARED_WALK: u8 = 1
@@ -217,6 +220,8 @@ impl Stage:
             self.collected(&mut r)
         else if kind == TABLES:
             self.tables(&mut r)
+        else if kind == WRITE:
+            self.write(&mut r)
         else if kind == EFFECTS:
             self.digest(&mut r)
         else if kind == MEMORY:
@@ -504,6 +509,55 @@ impl Stage:
             .Err(why) => self.stopped(&why, &mut out)
         out.bytes
 
+    # The bodies the compiler writes for a method at a type
+    # (`pkg.program.written`): tables, the rows of the method and the type,
+    # and of the remote trait whose stub the type is, or `NONE` for a method
+    # of `Structure`. The result is a byte, 0 where the compiler writes none;
+    # else the bodies, the method's first, and tables with, for each of the
+    # others, the rows of its item and of what it returns.
+    fn write(&self, r: &mut Reader) -> List[u8]:
+        let .Some(t) = self.build.read(r) else:
+            return flagged(FAILED, "the job does not read")
+        let (.Some(method), .Some(ty), .Some(of), true) = (
+            t.def(r.u32()),
+            t.ty(r.u32()),
+            t.def_or_none(r.u32()),
+            r.ok(),
+        ) else:
+            return flagged(FAILED, "the job does not read")
+        made := if of == NONE:
+            family(&self.build, method, ty)
+        else:
+            .Some(Bodies { bodies: [stub_method(&self.build, of, method, ty)], returns: [] })
+        unknown := self.build.take_declined()
+        if !unknown.is_empty():
+            return flagged(DECLINED, unknown)
+        let mut out = writer()
+        out.u8(MADE)
+        let .Some(made) = made else:
+            out.u8(0)
+            return out.bytes
+        out.u8(1)
+        pool := &*self.build.pool
+        paths := &*self.build.paths
+        out.len(made.bodies.len())
+        for body in &made.bodies:
+            if !tell_body(body, pool, paths, self.build.told, &mut out):
+                return flagged(
+                    DECLINED,
+                    "a body with no wire form: ${unwritable(body, pool, paths)}",
+                )
+        let mut tables = self.build.tables()
+        let mut rows: List[u32] = []
+        for (item, ty) in &made.returns:
+            rows.push(tables.def(paths, item))
+            rows.push(tables.ty(pool, paths, ty).unwrap_or(NONE))
+        let mut told = self.build.told
+        tables.tell(paths, &mut *told, &mut out)
+        for row in &rows:
+            out.u32(*row)
+        out.bytes
+
     # The program as collection reads it.
     fn program(&self) -> Asked?:
         asked(&self.build, self.pipeline, box(folding(&self.build, box(self.clone()))))
@@ -553,6 +607,9 @@ impl Stage:
             .Driver(error) =>
                 out.u8(DRIVER)
                 out.u32(error)
+            .Unwritten(what) =>
+                out.u8(UNWRITTEN)
+                out.str(what)
         let mut tables = self.build.tables()
         row := match &at:
             .Some(site) => tables.def(&*self.build.paths, site.item)

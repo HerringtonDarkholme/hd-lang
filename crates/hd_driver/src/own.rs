@@ -37,6 +37,7 @@ use hd_types::solver::{
 };
 use hd_types::{InternPool, Ty, TyData, TyList};
 
+use self::supplied::GeneratedBody;
 use super::opt_stage::{Shared, Start};
 use super::own_answers::{Decided, Member};
 use super::{Env, LazyBody, ProgramTables, Run, lock};
@@ -49,17 +50,11 @@ pub(crate) enum Traversal {
     Describe,
 }
 
-/// What a generated handle factory describes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum GeneratedHandle {
-    Variant { variant: u32 },
-    Field { variant: u32, field: u32 },
-}
-
 mod facts;
 mod program;
 pub(crate) mod reuse;
 mod sites;
+pub(super) mod supplied;
 pub(super) mod walk;
 
 thread_local! {
@@ -710,91 +705,6 @@ impl Env<'_> {
         ROOTS.with(|r| hd_tir::ir::root_places(body, &mut r.borrow_mut()));
     }
 
-    /// Generate a traversal and its handle family once per concrete target.
-    /// Both specialization and collection reuse this query. The family index
-    /// makes direct factory recovery independent of the eliminated call.
-    pub(super) fn raw_supplied_family(
-        &self,
-        method: DefId,
-        self_ty: Ty,
-    ) -> StageResult<Option<std::sync::Arc<super::SuppliedFamily>>> {
-        if let Some(cell) = lock(&self.p.supplied_families)
-            .get(&(method, self_ty))
-            .cloned()
-            && let Some(result) = cell.get()
-        {
-            return result.clone();
-        }
-        let names = self.run.names();
-        let cx = hd_structure::Cx {
-            names: &names,
-            items: self.p,
-            stage: Stage::Collect,
-        };
-        if let Some(family) = self.stub_family(&cx, method, self_ty)? {
-            return Ok(Some(family));
-        }
-        let Some(root) = hd_structure::supplied_root(&cx, method) else {
-            return Ok(None);
-        };
-        let cell = lock(&self.p.supplied_families)
-            .entry((root, self_ty))
-            .or_default()
-            .clone();
-        if method != root {
-            lock(&self.p.supplied_families)
-                .entry((method, self_ty))
-                .or_insert_with(|| cell.clone());
-        }
-        cell.get_or_init(|| {
-            let Some(target) = hd_structure::dbg_target(&cx, self_ty) else {
-                return Ok(None);
-            };
-            let Some(generated) = hd_structure::supplied(&cx, &target, root)? else {
-                return Ok(None);
-            };
-            {
-                let mut rets = lock(&self.p.supplied_rets);
-                for item in &generated.helpers.items {
-                    if let Some(sig) = item.sig() {
-                        let ret = self.low(sig.ret);
-                        if let Some(old) = rets.insert(item.def, ret) {
-                            // ruled out: supplied factory signatures are templates
-                            // over their explicit target and member arguments.
-                            debug_assert_eq!(
-                                old, ret,
-                                "a supplied factory's return template is stable"
-                            );
-                        }
-                    }
-                }
-            }
-            // Hash the traversal once. Serializing the full target type in
-            // every individual factory would multiply work for wide tuples.
-            let bytes = hd_tir::wire::write_body(
-                &generated.body,
-                &self.run.pool,
-                &self.run.paths,
-                &self.run.syms,
-            )?;
-            let hash = hd_tir::wire::tir_hash(&bytes);
-            let inlineable = hd_opt::inline::bounded_inline_metadata(&generated.body).is_some();
-            let mut bodies = Vec::with_capacity(1 + generated.helpers.bodies.len());
-            let mut index = HashMap::default();
-            for body in std::iter::once(generated.body).chain(generated.helpers.bodies) {
-                index.insert(body.item, bodies.len());
-                bodies.push(body);
-            }
-            Ok(Some(std::sync::Arc::new(super::SuppliedFamily {
-                bodies,
-                index,
-                hash,
-                inlineable,
-            })))
-        })
-        .clone()
-    }
-
     /// A body collection generates (a supplied method's, a `dbg` body),
     /// after the ownership passes. Its places are rooted at their locals
     /// first, as the checker roots its bodies' (`hd_tir::ir::root_places`).
@@ -1218,33 +1128,6 @@ impl Env<'_> {
         let items = &self.run.known.boundary;
         (items.into_iter, items.next)
     }
-    pub(super) fn counted_build(
-        &self,
-        method: DefId,
-        args: TyList,
-        cursor: u32,
-        sequential: bool,
-        subject: Option<u32>,
-    ) -> Option<Body> {
-        let names = self.run.names();
-        let cx = hd_structure::Cx {
-            names: &names,
-            items: self.p,
-            stage: Stage::Collect,
-        };
-        let target = hd_structure::dbg_target(&cx, *names.pool.list_items(args).first()?)?;
-        hd_structure::counted_build(&cx, &target, method, cursor, sequential, subject).ok()?
-    }
-
-    pub(super) fn generated_structure_walk(&self, def: DefId) -> bool {
-        hd_structure::is_generated_walk(&self.run.names(), def)
-    }
-
-    pub(super) fn generated_structure_build(&self, def: DefId) -> bool {
-        hd_structure::generated_body(&self.run.names(), def)
-            == Some(hd_structure::GeneratedBody::Build)
-    }
-
     pub(super) fn describer_trait(&self) -> DefId {
         self.run.known.describer
     }
@@ -1263,20 +1146,6 @@ impl Env<'_> {
 
     pub(super) fn walker_data_member(&self) -> DefId {
         self.run.known.walker_data_member
-    }
-
-    pub(super) fn generated_structure_handle(&self, def: DefId) -> Option<GeneratedHandle> {
-        match hd_structure::generated_body(&self.run.names(), def)? {
-            hd_structure::GeneratedBody::Handle(hd_structure::GeneratedHandle::Variant {
-                variant,
-            }) => Some(GeneratedHandle::Variant { variant }),
-            hd_structure::GeneratedBody::Handle(hd_structure::GeneratedHandle::Field {
-                variant,
-                field,
-                ..
-            }) => Some(GeneratedHandle::Field { variant, field }),
-            _ => None,
-        }
     }
 
     pub(super) fn reads_fact(&self, def: DefId) -> bool {
@@ -1493,8 +1362,8 @@ impl Env<'_> {
         node: Node,
     ) -> Option<(std::sync::Arc<super::SuppliedFamily>, usize)> {
         if !matches!(
-            hd_structure::generated_body(&self.run.names(), node.0),
-            Some(hd_structure::GeneratedBody::Handle(_))
+            self.generated_body(node.0),
+            Some(GeneratedBody::Handle | GeneratedBody::Directory)
         ) {
             return None;
         }
@@ -3647,15 +3516,6 @@ fn deep(pool: &InternPool, depths: &mut HashMap<Ty, u32>, n: Node) -> bool {
 
 #[cfg(feature = "testing")]
 pub(crate) mod test_hooks;
-
-impl Env<'_> {
-    pub(super) fn facts_factory(&self, def: DefId) -> bool {
-        matches!(
-            hd_structure::generated_body(&self.run.names(), def),
-            Some(hd_structure::GeneratedBody::Facts)
-        )
-    }
-}
 
 #[cfg(test)]
 mod room_bytes_tests {

@@ -58,7 +58,6 @@ hd_iface = { workspace = true }
 hd_run_wasmtime = { workspace = true, optional = true }
 hd_sched = { workspace = true }
 hd_stages = { workspace = true }
-hd_structure = { workspace = true }
 hd_syntax = { workspace = true }
 hd_tir = { workspace = true }
 hd_types = { workspace = true }

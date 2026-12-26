@@ -1,5 +1,5 @@
 ## What the `Structure` generator traverses: a type, its name, and its
-## variants with their members (`hd_structure::Target`). A derivation builds
+## variants with their members. A derivation builds
 ## one from the struct or enum it covers; a tuple's and a union's follow from
 ## the type alone.
 use pkg.types.intern.NONE
