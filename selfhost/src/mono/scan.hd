@@ -127,8 +127,11 @@ pub fn scan_instance(cx: &mut Cx, id: u32) -> Outcome[void]:
     .Ok(())
 
 # Records the keys of each function or context type that the instance's body
-# has, whose code looks its row's keys up.
+# has, whose code looks its row's keys up. The code instances of one body's
+# closures share it at the same arguments, so one of them reads it.
 fn note_contexts(cx: &mut Cx, scan: &Scan) -> void:
+    if !cx.context_bodies.insert((scan.body.id, scan.args)):
+        return
     let mut found: List[u32] = []
     let mut seen: Set[u32] = Set::new()
     for t in &scan.body.body.ty:
