@@ -78,17 +78,23 @@ impl Env<'_> {
         if place.is_some() {
             run.count_lookup(EntryKind::Owned, kept.is_some());
         }
+        if let Some((body, _)) = &kept {
+            run.verify_taken(p, body);
+        }
         let kept = match kept {
-            Some((body, _)) if !run.verifies_cache_hits() => {
-                // As [`Run::take_stored`] does.
-                if run.verifies_own() && !run.is_std_def(body.item) {
-                    run.verify_taken(p, &body);
-                }
-                return Ok(body);
-            }
+            Some((body, _)) if !run.verifies_cache_hits() => return Ok(body),
             kept => kept,
         };
-        let (made, reads) = reading(|| one(self.own_passes(std::slice::from_ref(member), false)?));
+        let members = std::slice::from_ref(member);
+        // A kept form's passes run again to be compared alone, which is no
+        // work the build needed, so they are not counted.
+        let (made, reads) = reading(|| {
+            one(if kept.is_some() {
+                self.own_in_stage(members, false)
+            } else {
+                self.own_passes(members, false)
+            }?)
+        });
         let made = made?.body;
         let Some(at) = place else {
             lock(&run.counters).uncached_owned += 1;

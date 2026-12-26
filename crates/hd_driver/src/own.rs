@@ -3005,17 +3005,7 @@ impl Run<'_> {
             ..
         } = stored;
         lock(&p.scans).insert(n, scans.into());
-        #[cfg(feature = "testing")]
-        let armed = test_hooks::verify_stored(self, p, &body);
-        #[cfg(not(feature = "testing"))]
-        let armed = false;
-        // A verifying build holds a stored body to the verifier its cold
-        // build passed, so a store or wire fault fails it as a cold one
-        // would (#2861); `Collect` fails with the first finding.
-        let verify = self.verifies_cache_hits() || (self.verifies_own() && !self.is_std_def(n.0));
-        if armed || verify {
-            self.verify_taken(p, &body);
-        }
+        self.verify_taken(p, &body);
         if n.1 != TyList::EMPTY {
             let body = std::sync::Arc::new(body);
             keep_wire(p, &body, Some(&body), named);
@@ -3028,9 +3018,21 @@ impl Run<'_> {
         }
     }
 
-    /// Verifies `body`, taken from the store, for `Collect` to fail with what
-    /// the verifier finds first.
+    /// Verifies `body`, taken from the store, in a build that verifies one:
+    /// `Collect` fails with what the verifier finds first.
     fn verify_taken(&self, p: &ProgramTables, body: &Body) {
+        #[cfg(feature = "testing")]
+        let armed = test_hooks::verify_stored(self, p, body);
+        #[cfg(not(feature = "testing"))]
+        let armed = false;
+        // A verifying build holds a stored body to the verifier its cold
+        // build passed, so a store or wire fault fails it as a cold one
+        // would (#2861).
+        let verifies =
+            self.verifies_cache_hits() || (self.verifies_own() && !self.is_std_def(body.item));
+        if !armed && !verifies {
+            return;
+        }
         let found = match self.with_env(p, |env| env.verify_elaborated(body)) {
             Ok(found) => found,
             Err(e) => Some(e.what),
