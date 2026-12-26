@@ -186,16 +186,17 @@ type Asking = (
 );
 static ASKING: Mutex<Option<Asking>> = Mutex::new(None);
 
+/// Ends the talk with its job, so that nothing waits for one that panicked.
+struct Ends;
+
+impl Drop for Ends {
+    fn drop(&mut self) {
+        *lock(&ASKING) = None;
+    }
+}
+
 /// Runs `job` until it ends or asks.
 fn talk(job: impl FnOnce() -> Result<Vec<u8>, String> + Send + 'static) -> Result<Vec<u8>, String> {
-    /// Ends the talk with the job, so that nothing waits for one that
-    /// panicked.
-    struct Ends;
-    impl Drop for Ends {
-        fn drop(&mut self) {
-            *lock(&ASKING) = None;
-        }
-    }
     let (says, said) = mpsc::channel();
     let (replies, answers) = mpsc::channel();
     *lock(&ASKING) = Some((says.clone(), answers));
@@ -239,6 +240,29 @@ pub(crate) fn ask(question: Vec<u8>) -> Result<Vec<u8>, String> {
     let (says, replied) = asking.as_ref().ok_or_else(gone)?;
     says.send((true, Ok(question))).map_err(|_| gone())?;
     replied.recv().map_err(|_| gone())
+}
+
+/// Runs `job` for a test, whose program gives `answer` to each question.
+#[cfg(test)]
+pub(crate) fn told<T>(answer: &[u8], job: impl FnOnce() -> T) -> T {
+    // One job asks at a time.
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = lock(&ONE);
+    let (says, said) = mpsc::channel();
+    let (replies, answers) = mpsc::channel();
+    *lock(&ASKING) = Some((says, answers));
+    std::thread::scope(|s| {
+        // cost: one thread for the test's program.
+        s.spawn(|| {
+            for _ in said {
+                let _ = replies.send(answer.to_vec());
+            }
+        });
+        let ends = Ends;
+        let done = job();
+        drop(ends);
+        done
+    })
 }
 
 fn lock<T>(shared: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
