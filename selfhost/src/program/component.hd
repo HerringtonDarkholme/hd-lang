@@ -31,6 +31,7 @@ use pkg.program.build.{Build, bit}
 use pkg.program.owning.{Component, Job, OwnTypes, Owning, component, owning_member}
 use pkg.program.loans.Shaping
 use pkg.program.passes.Copies
+use pkg.program.sound.{left_open, open_type}
 use pkg.tir.body.{Body, Callee, KIND_DERIVE_INSTANCE, KIND_FN, S_EXCLUSIVE, is_const, word}
 use pkg.tir.facts.params
 use pkg.tir.owned.verify.verify_owned
@@ -320,13 +321,15 @@ impl Passing:
             return .Ok(out)
         gates := &*self.gates
         pool := self.build.pool
+        checks := verifies() && gates.runs(VERIFY_OWNED)
+        open := !checks || open_type(&out.body, &*pool).is_some()
         after_own(&mut out.body, cx, gates)?
-        if verifies() && gates.runs(VERIFY_OWNED):
+        if checks:
             match finding("the ownership passes' output", &verify_owned(&out.body, cx, pool)):
                 .Some(why) => return .Err(why)
                 .None => pass
         elaborate(&mut out.body, cx)?
-        if verifies() && silent && gates.runs(VERIFY_OWNED):
+        if checks && silent:
             if self.types.effects.writes_in(&out.body, fn(c: &Callee): OwnCx.call_writes(&*cx, c)):
                 return .Err("writes after the passes")
         match lowering(&mut out.body, cx, pool, self.build.known.types.vectors, gates):
@@ -335,6 +338,11 @@ impl Passing:
             .Err(.Refused(why)) => out.stopped = why
         if out.body.instance:
             note_facts(box(Shaping { build: self.build }), &mut out.body)
+        if checks:
+            whose := "the ownership passes' output"
+            match left_open(whose, &out.body, open, pool, &*self.build.paths):
+                .Some(why) => return .Err(why)
+                .None => pass
         .Ok(out)
 
     # Member `t` owned, from `half` where the passes ran already, with what

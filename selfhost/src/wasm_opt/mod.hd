@@ -7,7 +7,9 @@
 ##    value left on the stack;
 ## 2. another `local.set t; local.get t` is `local.tee t`;
 ## 3. a `local.set t` of a local no instruction reads is a `drop`, and a
-##    constant or `local.get` it drops goes too;
+##    constant or `local.get` it drops goes too. In a run of pushes and the
+##    sets that take them, such a value goes with its push, and a constant
+##    goes with its set after the run;
 ## 4. a copy `P; local.set t`, where `P` pushes a local, a global or a
 ##    constant and that set is `t`'s only write, moves to `t`'s only read
 ##    when the read follows in the same straight-line run of

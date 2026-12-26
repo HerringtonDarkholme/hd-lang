@@ -18,7 +18,7 @@ use std.cmp.min
 use pkg.emit.boundary.lends_operand
 use pkg.emit.layout.Cx
 use pkg.emit.own.is_boundary
-use pkg.emit.request.BodyCalls
+use pkg.program.sites.Counts
 use pkg.emit.sym.Reason
 use pkg.own.shape.{is_borrow, lends_arg, loan_read, owner_takes_tail}
 use pkg.own.values.{PLACE, classify}
@@ -34,7 +34,7 @@ fn copies(b: &Body, i: usize) -> bool:
 
 ## The reason of each copy read of `b`, by instruction. `calls` says what its
 ## calls do.
-pub fn reasons(cx: &mut Cx, b: &Body, calls: &BodyCalls) -> Map[u32, Reason]:
+pub fn reasons(cx: &mut Cx, b: &Body, calls: &Counts, quiet: &List[u32]) -> Map[u32, Reason]:
     let mut out: Map[u32, Reason] = {}
     let any = false
     for i in 0..b.len():
@@ -56,7 +56,7 @@ pub fn reasons(cx: &mut Cx, b: &Body, calls: &BodyCalls) -> Map[u32, Reason]:
                     .Value(v) => uses.consumed[usize(v)] = true
                     _ => pass
     again := used_again(b, &topo, &places)
-    changed := changes(b, &topo, &places, calls, &uses.last)
+    changed := changes(b, &topo, &places, quiet, &uses.last)
     for r in 0..b.len():
         if !copies(b, r):
             continue
@@ -76,7 +76,7 @@ struct Values:
     last: List[u32]
     count: List[u32]
 
-fn value_uses(cx: &mut Cx, b: &Body, topo: &Topology, calls: &BodyCalls) -> Values:
+fn value_uses(cx: &mut Cx, b: &Body, topo: &Topology, calls: &Counts) -> Values:
     n := b.len()
     let mut out = Values {
         consumed: List::filled(n, false),
@@ -322,7 +322,7 @@ fn changes(
     b: &Body,
     topo: &Topology,
     places: &Places,
-    calls: &BodyCalls,
+    quiet: &List[u32],
     last: &List[u32],
 ) -> List[bool]:
     n := b.len()
@@ -335,7 +335,7 @@ fn changes(
             head[end] = word(r)
     let mut written: List[u32] = List::filled(b.local_ty.len(), NONE)
     let indirect = NONE
-    let quiet: usize = 0
+    let next_quiet: usize = 0
     let mut out: List[bool] = List::filled(n, false)
     for i in 0..n:
         t := b.tags[i]
@@ -347,9 +347,9 @@ fn changes(
             if t == tag.STORE && p.has_deref(b):
                 indirect = word(i)
         else if t == tag.CALL:
-            while quiet < calls.quiet.len() && calls.quiet[quiet] < word(i):
-                quiet += 1
-            if calls.quiet.get(quiet) != .Some(word(i)):
+            while next_quiet < quiet.len() && quiet[next_quiet] < word(i):
+                next_quiet += 1
+            if quiet.get(next_quiet) != .Some(word(i)):
                 indirect = word(i)
         else if t == tag.CALL_VALUE:
             indirect = word(i)
@@ -604,7 +604,7 @@ tests:
         call := d.call(if takes: 9 else: 8, [argument], u32(VOID))
         let owned: List[(u32, u32)] = if takes: [(call, 0)] else: []
         let mut cx = new_cx(new_pool(), new_env(), false)
-        found := reasons(&mut cx, &d.body(), &BodyCalls { owned, kept: [], quiet: [] })
+        found := reasons(&mut cx, &d.body(), &Counts { owned }, &[])
         found.get_ref(&read).unwrap().clone()
 
     it("a copy is stored by what consumes it, or made for a write while it lives"):
@@ -632,6 +632,6 @@ tests:
             else:
                 _ := d.drop_value(moved)
             _ := d.part(first, [.Deref], READ_COPY, u32(I32))
-            found := reasons(&mut cx, &d.body(), &BodyCalls { owned: [], kept: [], quiet: [] })
+            found := reasons(&mut cx, &d.body(), &Counts {}, &[])
             let expected: Reason = if handed: .Stored else: .Conservative("copy read")
             assert_equal(found.get_ref(&read).unwrap(), &expected)

@@ -220,6 +220,8 @@ export const syncClient = (
         const worker = new Worker(new URL(file, import.meta.url), {
           workerData: { port: port2, flag, reactor },
           transferList: [port2],
+          // It closes files that the program's thread opened.
+          trackUnmanagedFds: false,
         });
         worker.unref();
         port1.on("message", (message: Dynamic) => {

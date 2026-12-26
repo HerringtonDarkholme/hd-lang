@@ -48,7 +48,7 @@ use crate::module::{Address, Facts, InitValue, Module, ShimRequest};
 use crate::{Input, Reads as _};
 
 /// The version of [`Link::encode`]'s form, which the port checks.
-pub(crate) const VERSION: u32 = 14;
+pub(crate) const VERSION: u32 = 15;
 
 /// The bits of a link's options word.
 pub(crate) mod options {
@@ -190,10 +190,9 @@ pub struct Link<'a> {
     /// ([`hd_mono::Whole`]).
     written: Option<Arc<HashSet<Ty>>>,
     collected: &'a hd_mono::Collected,
+    /// Whether a store keeps the units, with what emitting each read.
+    stored: bool,
     bodies: Vec<&'a Body>,
-    /// What each body's calls do with counts and memory, with what answering
-    /// it read, which every instance of the body reads.
-    body_calls: Vec<(crate::BodyCalls, crate::SummaryReads)>,
     /// Each with what making its row read, which every caller's part reads.
     callees: Vec<(Callee, crate::SummaryReads)>,
     callee_at: HashMap<(Hash128, TyList), u32>,
@@ -268,6 +267,10 @@ impl Making<'_, '_> {
 
 /// One unit's stored bytes and the types they name.
 pub type Unit = (Vec<u8>, Vec<Ty>);
+
+/// What the emitter gives for one unit: it, and what emitting it read of
+/// other bodies, `None` where no store keeps it.
+pub type Answer = Result<(Unit, crate::SummaryReads), Refused>;
 
 /// What a link asks of the program's tables (`pkg.tables.program`).
 pub struct TableAsks<'a> {
@@ -351,7 +354,7 @@ pub enum Broken {
 pub trait Emitter: Sync {
     /// The units of `link`'s instances and count shims, in order, each or
     /// why the stage refused it.
-    fn emit(&self, link: &Link<'_>) -> StageResult<Vec<Result<Unit, Refused>>>;
+    fn emit(&self, link: &Link<'_>) -> StageResult<Vec<Answer>>;
     /// The program's tables that `asks` asks for, or the host leaf of a
     /// step's call.
     fn tables(&self, asks: &TableAsks<'_>) -> StageResult<Program>;
@@ -366,15 +369,12 @@ pub trait Emitter: Sync {
 impl<'a> Link<'a> {
     /// What the link of `input`, prepared in `m`, asks of instances `ids`.
     /// `groups` numbers its distinct bodies.
-    ///
-    /// # Errors
-    /// What the program answers of a body's calls ([`Input::body_calls`]).
     pub(crate) fn new(
         input: &Input<'a>,
         m: &Module,
         groups: &crate::emit::BodyGroups<'a>,
         ids: &[InstId],
-    ) -> StageResult<Self> {
+    ) -> Self {
         let mut link = Self::empty(input, m);
         let mut making = Making {
             input,
@@ -382,7 +382,7 @@ impl<'a> Link<'a> {
             groups,
             bodies: HashMap::default(),
         };
-        link.ask_calls(&mut making, ids)?;
+        link.number_bodies(&mut making, ids);
         for &id in ids {
             let mut insts = Vec::new();
             let (inst, summaries) = crate::recorded(input, || {
@@ -393,7 +393,7 @@ impl<'a> Link<'a> {
             link.reads_of.push(Reads { insts, summaries });
         }
         link.lent = lent(input, ids, &distinct(&link.bodies));
-        Ok(link)
+        link
     }
 
     /// What the link of `input`, merged in `m`, asks of count shims `shims`.
@@ -507,8 +507,8 @@ impl<'a> Link<'a> {
             retain: input.runtime.retain,
             written: input.collected.whole.written.clone(),
             collected: input.collected,
+            stored: input.units.is_some(),
             bodies: Vec::new(),
-            body_calls: Vec::new(),
             callees: Vec::new(),
             callee_at: HashMap::default(),
             reads: HashMap::default(),
@@ -570,7 +570,7 @@ impl<'a> Link<'a> {
             self.callees(input, m, &inst.calls, reads);
             // Collection made a body for one that does not forward its call.
             let call = (input.collected.instance_bodies.contains_key(&id))
-                .then(|| self.call_body(making, id, &inst, target));
+                .then(|| Self::call_body(making, id, &inst, target));
             inst.adapts = Some(Box::new(Adapts {
                 borrowed_result: input.collected.borrowing.contains(&id),
                 call,
@@ -578,7 +578,7 @@ impl<'a> Link<'a> {
             return inst;
         }
         let Some(at) = at else { return inst };
-        inst.body = Some(self.body(making, at));
+        inst.body = Some(making.bodies[&at]);
         inst.calls = calls.iter().map(|(&i, c)| (i, c.clone())).collect();
         inst.calls.sort_stable_by_key(|c| c.0);
         self.callees(input, m, &inst.calls, reads);
@@ -589,13 +589,7 @@ impl<'a> Link<'a> {
     /// The function that makes the one call of adapter `of`, instance `id`
     /// (`selfhost/src/emit/dyn_value.hd`): a plain function whatever its item, so it takes
     /// nothing of the adapter's own.
-    fn call_body(
-        &mut self,
-        making: &mut Making<'_, 'a>,
-        id: InstId,
-        of: &Inst,
-        target: &Target,
-    ) -> Inst {
+    fn call_body(making: &mut Making<'_, 'a>, id: InstId, of: &Inst, target: &Target) -> Inst {
         let (input, groups) = (making.input, making.groups);
         // ruled out: collection built the adapter's call body.
         let at = crate::emit::required(groups.index(id), "an adapter's call body");
@@ -606,7 +600,7 @@ impl<'a> Link<'a> {
             key,
             item,
             name: format!("{}#0", (input.path)(item)),
-            body: Some(self.body(making, at)),
+            body: Some(making.bodies[&at]),
             sub: 0,
             flags: of.flags & (flags::SUSPENDS | flags::ROW_PARAMS),
             lends: 0,
@@ -622,11 +616,10 @@ impl<'a> Link<'a> {
         inst
     }
 
-    /// Numbers the bodies of instances `ids`, each once, and asks what their
-    /// calls do, all together: they name mostly the same callees.
+    /// Numbers the bodies of instances `ids`, each once.
     ///
     /// Cost: one look at each instance.
-    fn ask_calls(&mut self, making: &mut Making<'_, 'a>, ids: &[InstId]) -> StageResult<()> {
+    fn number_bodies(&mut self, making: &mut Making<'_, 'a>, ids: &[InstId]) {
         let input = making.input;
         for &id in ids {
             let Some(at) = making.groups.index(id) else {
@@ -643,20 +636,7 @@ impl<'a> Link<'a> {
                 self.bodies.push(b);
             }
         }
-        let named = self.options & (options::ORIGINS | options::CHECKED) != 0;
-        let out = &mut self.body_calls;
-        (input.body_calls)(&self.bodies, named, &mut |make| {
-            crate::work::body_calls();
-            out.push(crate::recorded(input, &mut *make));
-        })
-    }
-
-    /// The number of the link's distinct body `at`. The part being made
-    /// reads what the program answered of the body's calls.
-    fn body(&self, making: &Making<'_, 'a>, at: usize) -> u32 {
-        let number = making.bodies[&at];
-        crate::absorb(making.input, &self.body_calls[number as usize].1);
-        number
+        crate::work::link_bodies(self.bodies.len());
     }
 
     /// Adds what `calls` reach to the link's tables.
@@ -716,9 +696,23 @@ impl<'a> Link<'a> {
         crate::absorb(input, &self.callees[at as usize].1);
     }
 
-    /// What instance `k`'s part was made from.
-    pub(crate) fn reads_of(&self, k: usize) -> &Reads {
-        &self.reads_of[k]
+    /// What the unit of instance `k` was made from: its part, and what
+    /// `emitted` says that the emitter read.
+    pub(crate) fn reads_of(
+        &self,
+        input: &Input<'_>,
+        k: usize,
+        emitted: &crate::SummaryReads,
+    ) -> Reads {
+        let part = &self.reads_of[k];
+        let ((), summaries) = crate::recorded(input, || {
+            crate::absorb(input, &part.summaries);
+            crate::absorb(input, emitted);
+        });
+        Reads {
+            insts: part.insts.clone(),
+            summaries,
+        }
     }
 
     /// The request's bytes: the version, the build's `settings`, the type
@@ -762,11 +756,6 @@ impl<'a> Link<'a> {
         // names.
         let refused = put_bodies(&self.bodies, &mut o.w, &mut tw);
         let named: HashSet<Hash128> = tw.paths().map(|p| paths.hash(p)).collect();
-        for (calls, _) in &self.body_calls {
-            calls.owned.put(&mut o);
-            calls.kept.put(&mut o);
-            calls.quiet.put(&mut o);
-        }
         o.w.len_of(&self.callees);
         for (c, _) in &self.callees {
             c.key.put(&mut o);
@@ -1077,7 +1066,7 @@ pub struct Request {
 impl Request {
     /// Gives each instance this request could not ask for its own reason, in
     /// place of what the stage says of the empty body it was sent.
-    pub fn settle(&self, units: &mut [Result<Unit, Refused>]) {
+    pub fn settle(&self, units: &mut [Answer]) {
         for (k, why) in &self.refused {
             units[*k] = Err(Refused {
                 why: why.clone(),
@@ -1117,7 +1106,8 @@ const CAPTURES: u8 = 3;
 const LANES: u8 = 4;
 
 /// Reads the stage's answer: the steps it took, then the units `link` asks
-/// for, with why it refused each other.
+/// for, with why it refused each other. `reads` makes the reads of the notes
+/// that a unit names, or `None` when one is no note of the link's.
 ///
 /// # Errors
 /// Bytes that are not those units: a bug of the stage that wrote them.
@@ -1127,7 +1117,8 @@ pub fn read_units(
     pool: &InternPool,
     paths: &PathTable,
     syms: &ShardedInterner,
-) -> StageResult<Vec<Result<Unit, Refused>>> {
+    reads: &dyn Fn(&[u32]) -> Option<crate::SummaryReads>,
+) -> StageResult<Vec<Answer>> {
     let bug = |why: &str| {
         NotImplemented::bug(
             Stage::Emit,
@@ -1152,7 +1143,9 @@ pub fn read_units(
                 let tys = (0..r.count())
                     .map(|_| tables.ty(r.u32()))
                     .collect::<Option<Vec<_>>>()?;
-                out.push(Ok((r.blob().to_vec(), tys)));
+                let notes: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
+                let read = if link.stored { reads(&notes)? } else { None };
+                out.push(Ok(((r.blob().to_vec(), tys), read)));
                 continue;
             }
             let ty = r.u32();
@@ -1173,7 +1166,7 @@ pub fn read_units(
 
 #[cfg(test)]
 mod tests {
-    use super::{Refused, Request, Unit, put_bodies};
+    use super::{Answer, Refused, Request, put_bodies};
     use hd_base::NodeIdx;
     use hd_base::wire::{Reader, Writer};
     use hd_intern::{PathTable, ShardedInterner};
@@ -1215,8 +1208,8 @@ mod tests {
         assert_eq!(refused[&1], why);
 
         // The stage refuses the empty body in its own words.
-        let made = |n: u8| -> Result<Unit, Refused> { Ok((vec![n], Vec::new())) };
-        let refusal = |why: &str| -> Result<Unit, Refused> {
+        let made = |n: u8| -> Answer { Ok(((vec![n], Vec::new()), None)) };
+        let refusal = |why: &str| -> Answer {
             Err(Refused {
                 why: why.to_owned(),
                 limit: None,

@@ -35,12 +35,11 @@ use hd_base::work::Counter;
 use hd_base::{DefId, Hash128, NotImplemented, SliceSort as _, Stage, StageResult, WasmTarget};
 use hd_opt::inline::CopyReads;
 use hd_tir::ir::Body;
-use hd_tir::own::Writes;
 use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyList};
 
 use super::Env;
-use super::own::walk::{self, Order};
+use super::own::walk;
 use super::own::{Expanded, Node, note_reads, reuse};
 use super::selfhost::{self, Front, Given};
 
@@ -53,8 +52,12 @@ pub(super) const VERIFY: u8 = 3;
 pub(super) const PRICE: u8 = 4;
 pub(super) const COLLECT: u8 = 5;
 const EFFECTS: u8 = 6;
-const WALK: u8 = 7;
+pub(super) const WALK: u8 = 7;
 const SITES: u8 = 9;
+/// What a [`SITES`] job asks of the calls: which arguments they keep, or what
+/// a receiver that stays open takes with a count.
+const KEEPS: u8 = 0;
+const OPEN: u8 = 1;
 #[cfg(feature = "testing")]
 pub(super) const CALLS: u8 = 8;
 pub(super) const TABLES: u8 = 10;
@@ -98,9 +101,13 @@ pub(super) struct Start<'a> {
 #[derive(Default)]
 pub(crate) struct Instances {
     idle: Mutex<Vec<Instance>>,
+    /// Those that run walks, one for each at once. A walk waits while the
+    /// bodies it names are worked, and reads nothing of the program: one of
+    /// `idle` would keep what it was told of it from those bodies' jobs.
+    pub(super) walkers: Mutex<Vec<Instance>>,
 }
 
-struct Instance {
+pub(super) struct Instance {
     stage: Box<dyn Front>,
     /// What each noted answer read, by its number.
     notes: Vec<Arc<Note>>,
@@ -254,7 +261,7 @@ impl Env<'_> {
             Made::Done(done) => done,
             Made::Refused(why) => return Err(NotImplemented::bug(Stage::Collect, why)),
         };
-        let body = (self.closed_made(start.body, made)).map_err(|e| self.failed(start.body, &e))?;
+        let body = made;
         hd_base::stage_log::made();
         if !lifted.is_empty() && !self.run.host.render_tir.is_empty() {
             super::lock(&self.run.lifted).insert((def, args), lifted);
@@ -284,58 +291,6 @@ impl Env<'_> {
         self.plain_job("the effects", ask, |r| Some(r.hash()))
     }
 
-    /// What each body of a release walk writes, and the order to own them
-    /// in. A body is named by its place in `walked`; one there with no body
-    /// may write anything, and calls nothing. A callee that is not there was
-    /// owned before. Cost: linear in the calls (`pkg.program.walk`).
-    pub(super) fn ordered(&self, walked: &[(Node, super::own::Walked)]) -> StageResult<Order> {
-        let place: hd_base::HashMap<Node, u32> =
-            (0..).zip(walked).map(|(k, (n, _))| (*n, k)).collect();
-        let facts = || {
-            (walked.iter()).map(|(_, made)| match made {
-                Ok(Some((.., facts))) => Some(facts),
-                _ => None,
-            })
-        };
-        let ask = |w: &mut Message<'_>| {
-            w.u8(WALK);
-            w.len_of(walked);
-            for facts in facts() {
-                let Some(equation) = facts.and_then(|facts| facts.equation.as_ref()) else {
-                    walk::put_writes(w, Writes::EXTERNAL);
-                    w.u32(0);
-                    continue;
-                };
-                walk::put_writes(w, equation.direct);
-                w.len_of(&equation.calls);
-                for (callee, transfer) in &equation.calls {
-                    let known = place.get(callee).copied();
-                    w.u32(known.unwrap_or(hd_tir::ir::NONE));
-                    if known.is_none() {
-                        walk::put_writes(w, self.memory_of(*callee));
-                    }
-                    w.len_of(transfer);
-                    for &word in transfer {
-                        w.u32(word);
-                    }
-                }
-            }
-            for facts in facts() {
-                let callees = facts.map_or(&[][..], |facts| &facts.callees);
-                let among: Vec<u32> = callees
-                    .iter()
-                    .filter_map(|n| place.get(n).copied())
-                    .collect();
-                w.len_of(&among);
-                for k in among {
-                    w.u32(k);
-                }
-            }
-            Ok(())
-        };
-        self.plain_job("the order of a walk", ask, |r| Order::read(r, walked.len()))
-    }
-
     /// The instances whose bodies the calls of `bodies` run.
     pub(super) fn callees_of(&self, bodies: &[Body]) -> StageResult<Vec<Node>> {
         let ask = |w: &mut Message<'_>| {
@@ -350,19 +305,46 @@ impl Env<'_> {
         Ok(facts.callees)
     }
 
-    /// What each callee of some bodies does (`super::own::sites`). `read` has
-    /// the notes that the result names, since no frame reads them for it.
-    pub(super) fn sites_job<T>(
+    /// What the calls of finished `bodies` do with their arguments
+    /// (`pkg.program.sites`), each a word and an argument.
+    fn call_args(
         &self,
-        write: impl FnOnce(&mut Message<'_>) -> Result<(), String>,
-        read: impl FnOnce(&mut Reader<'_>, &[Arc<Note>]) -> Option<T>,
-    ) -> StageResult<T> {
-        let ask = |w: &mut Message<'_>| {
+        ask: u8,
+        bodies: &[&Body],
+        what: impl Fn(&Tables, u32) -> Option<u32>,
+    ) -> StageResult<Vec<(u32, u32)>> {
+        if bodies.is_empty() {
+            return Ok(Vec::new());
+        }
+        let write = |w: &mut Message<'_>| {
             w.u8(SITES);
-            write(w)
+            w.u8(ask);
+            w.len_of(bodies);
+            (bodies.iter()).try_for_each(|body| self.tell_body(body, w))
         };
-        let made = self.run_job(ask, Notes::All, |r, _, notes| read(r, notes));
-        plain("the calls of a body", made)
+        self.told_job("the calls of a body", write, |r, told| {
+            let t = self.read_told(r, told)?;
+            (0..r.count())
+                .map(|_| Some((what(&t, r.u32())?, r.u32())))
+                .collect()
+        })
+    }
+
+    /// Each argument a call of `body` may keep past it, as (call, argument
+    /// value): stored, captured or returned by the callee. Any of a function
+    /// value's call, whose callee is unknown. A constant argument is no
+    /// value.
+    pub(super) fn kept_args(&self, body: &Body) -> StageResult<Vec<(u32, u32)>> {
+        self.call_args(KEEPS, &[body], |_, call| Some(call))
+    }
+
+    /// Each trait method and argument that generated `bodies` pass with a
+    /// count at a receiver that stays open.
+    pub(super) fn open_owned(&self, bodies: &[&Body]) -> StageResult<Vec<(DefId, u32)>> {
+        let found = self.call_args(OPEN, bodies, |t, method| Some(t.def(method)?.raw()))?;
+        Ok((found.into_iter())
+            .map(|(method, k)| (DefId::from_raw(method), k))
+            .collect())
     }
 
     /// The keys that `defs`' rows require, and each of `types` with its
@@ -509,8 +491,19 @@ impl Env<'_> {
         answer: &mut Answer<'_>,
         read: impl FnOnce(&mut Reader<'_>, &mut Told, &[Arc<Note>]) -> Option<T>,
     ) -> Result<Made<T>, String> {
+        self.talk_among(&self.run.opt.idle, write, answer, read)
+    }
+
+    /// [`Env::talk`] with one of the instances `among`.
+    pub(super) fn talk_among<T>(
+        &self,
+        among: &Mutex<Vec<Instance>>,
+        write: impl FnOnce(&mut Message<'_>) -> Result<(), String>,
+        answer: &mut Answer<'_>,
+        read: impl FnOnce(&mut Reader<'_>, &mut Told, &[Arc<Note>]) -> Option<T>,
+    ) -> Result<Made<T>, String> {
         let runner = selfhost::opt()?;
-        let idle = || (self.run.opt.idle.lock()).unwrap_or_else(PoisonError::into_inner);
+        let idle = || (among.lock()).unwrap_or_else(PoisonError::into_inner);
         let taken = idle().pop();
         let mut instance = if let Some(instance) = taken {
             instance
@@ -557,39 +550,6 @@ impl Env<'_> {
         Ok(Made::Done(done))
     }
 
-    /// `made`, which a job made of `body`, once it records no open type that
-    /// `body` does not. The stage verifies the rest (`pkg.program.job`).
-    pub(super) fn closed_made(&self, body: &Body, made: Body) -> Result<Body, String> {
-        // A type the inliner missed to substitute has no layout, so it would
-        // fail far from here. One pass over each body, in a debug build.
-        if cfg!(debug_assertions)
-            && let Some(ty) = self.open_type(&made)
-            && self.open_type(body).is_none()
-        {
-            let ty = hd_mono::shown_type(&self.run.pool, self, ty);
-            return Err(format!("it left the open type {ty} in a closed body"));
-        }
-        Ok(made)
-    }
-
-    /// The first open type `body` records, in its columns, then its records.
-    fn open_type(&self, body: &Body) -> Option<Ty> {
-        use hd_tir::ir::TypeWord;
-        let columns = body.ty.iter().chain(&body.local_ty).copied();
-        let mut all = columns.chain(body.consts.iter().map(|&(ty, _)| ty));
-        let mut open = all.find(|&t| self.is_open(t));
-        hd_tir::ir::record_type_words(body, &mut |at, word| {
-            open = open.or_else(|| match word {
-                TypeWord::Ty => Some(Ty(body.extra[at])).filter(|&t| self.is_open(t)),
-                TypeWord::List => {
-                    let list = self.run.pool.list_items(TyList(body.extra[at]));
-                    list.iter().copied().find(|&t| self.is_open(t))
-                }
-            });
-        });
-        open
-    }
-
     /// [`Self::opt_answer`] after its note ([`Self::noted`]). The questions
     /// are of the program and of declarations, so what one body's answer read
     /// is what the next body's would. Several summaries have a note each
@@ -606,6 +566,13 @@ impl Env<'_> {
             let mut w = Writer::default();
             w.u32(hd_tir::ir::NONE);
             let answer = self.summaries_answer(words, which, notes, told);
+            w.bytes.extend(answer.unwrap_or_default());
+            return w.bytes;
+        }
+        if let Some(words) = request.strip_prefix("item ") {
+            let mut w = Writer::default();
+            w.u32(hd_tir::ir::NONE);
+            let answer = self.items_answer(words, notes, told);
             w.bytes.extend(answer.unwrap_or_default());
             return w.bytes;
         }

@@ -73,20 +73,3 @@ impl Body {
         }
     }
 }
-
-impl PlaceView {
-    /// Whether the place is all of its root: no projection.
-    #[must_use]
-    pub(crate) fn whole(self) -> bool {
-        self.from == self.to
-    }
-
-    /// The local the place is rooted at.
-    #[must_use]
-    pub(crate) fn local(self) -> Option<u32> {
-        match self.root {
-            Root::Local(l) => Some(l),
-            _ => None,
-        }
-    }
-}
