@@ -53,11 +53,6 @@ module = "bin.emit_steps"
 name = "front-stage"
 module = "bin.front_stage"
 
-# The formatter, which `hd fmt` and the language server run.
-[[executable]]
-name = "fmt-stage"
-module = "bin.fmt_stage"
-
 # `hd.toml`, `hd.sum`, the version cache and git, which `hd` runs for its
 # commands (`crates/hd_deps`).
 [[executable]]

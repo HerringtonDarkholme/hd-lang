@@ -770,6 +770,7 @@ dependencies = [
  "process-wrap",
  "rustix",
  "rustyline",
+ "serde",
  "serde_json",
  "sha2",
  "tokio",

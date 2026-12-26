@@ -50,8 +50,6 @@ pub enum Job:
     WriteSum(entries: Map[string, string])
     ## The release that the assets of a version come from.
     Release(key: string)
-    ## Whether a text is a version.
-    IsVersion(text: string)
     ## A `Selection`.
     Select(members: List[string], edited: Edited?, entries: Map[string, string], mode: Mode)
     ## The dependency commands: a `Change`, or why there is none.
@@ -64,8 +62,6 @@ pub enum Job:
     Template(word: string, name: string)
     ## The version of the package in a directory of a worktree.
     PackageVersion(directory: string)
-    ## Tags the package in a directory of a worktree with a version.
-    TagPackage(directory: string, version: string)
 
 ## What an `hd.toml` says, and which of its rules it breaks.
 @derive(Serialize)
@@ -132,7 +128,6 @@ impl Server:
                 said(Sum::parse(text).map(fn(sum): sum.entries))
             .WriteSum(entries) => said(Sum { entries }.text())
             .Release(key) => said(release_of(key))
-            .IsVersion(text) => said(Version::parse(text).is_some())
             .Select(members, edited, entries, mode) =>
                 sum := Sum { entries }
                 said(select!(Request { members, edited, sum, mode, toolchain }, remote))
@@ -161,11 +156,6 @@ impl Server:
                             v.map(fn(v): "$v")
                         )
                 )
-            .TagPackage(directory, version) =>
-                let tag: Result[string, string] = match Version::parse(version):
-                    .Some(version) => Git::new().tag_package!(directory, &version)
-                    .None => .Err("`$version` is no version")
-                said(tag)
 
 fn opened(package: Edits) -> Result[Package, Refused]:
     match parse_manifest(package.text):
@@ -208,14 +198,9 @@ tests:
                 """{"Release": {"key": "github.com/acme/json@1.0.0"}}""",
                 """{"Ok":{"repository":"github.com/acme/json","tag":"v1.0.0"}}""",
             ),
-            ("""{"IsVersion": {"text": "v1"}}""", "false"),
             (
                 """{"Remove": {"package": {"directory": "/w", "text": "[a"}, "name": "x"}}""",
                 """{"Err":{"code":null,"message":"hd.toml: unclosed table, expected `]`","usage":true}}""",
-            ),
-            (
-                """{"TagPackage": {"directory": "/w/lint", "version": "1.2.0"}}""",
-                """{"Ok":"lint/v1.2.0"}""",
             ),
         ],
         body=fn!(row: (string, string)): assert_equal(answer!(row._0), row._1)

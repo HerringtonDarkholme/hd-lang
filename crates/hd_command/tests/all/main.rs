@@ -224,6 +224,7 @@ mod install;
 mod instance_cache_edit;
 #[cfg(unix)]
 mod interrupt_signal;
+mod launcher;
 #[cfg(unix)]
 mod metrics_fixtures;
 #[cfg(feature = "wasmtime")]

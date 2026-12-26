@@ -25,9 +25,12 @@
 //! a Node process (`hd_stages::node`), and its image is the Wasm. When the
 //! cache takes no file, the command keeps its images in a folder of its own
 //! ([`keep`]): a cache changes no command's result (`cli.cache.obj.derived`).
+//! An image that no `hd` has used for five days goes when one is made
+//! ([`remove_unused`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use hd_driver::selfhost::{Front, Ported, StageRunner};
 use hd_stages::Program;
@@ -88,9 +91,13 @@ pub(crate) fn install() -> Result<(), String> {
 pub(crate) struct Image {
     key: hd_base::Hash128,
     path: PathBuf,
-    /// The module of an image that [`Self::file`] makes when it is missing.
-    module: Option<&'static [u8]>,
+    /// The module of an image that [`Self::file`] makes when it is missing,
+    /// and how.
+    module: Option<(&'static [u8], Make)>,
 }
+
+/// Makes the image of a module, of a key.
+type Make = fn(&[u8], hd_base::Hash128) -> Result<Vec<u8>, String>;
 
 impl Image {
     /// The image's file, made now if this `hd` holds its module and the cache
@@ -100,7 +107,7 @@ impl Image {
     /// for the code stage, runs once per module and cache.
     pub(crate) fn file(&self) -> Result<PathBuf, String> {
         match self.module {
-            Some(module) => published(module, self.key, &self.path),
+            Some((module, make)) => published(module, make, self.key, &self.path),
             None => Ok(self.path.clone()),
         }
     }
@@ -149,11 +156,6 @@ fn program_of(stage: Ported) -> Program {
         Ported::Opt => Program::Opt,
         Ported::Code => Program::Code,
     }
-}
-
-/// Starts the formatter.
-pub(crate) fn start_formatter() -> Result<Box<dyn Front>, String> {
-    start_tool(Program::Format, hd_stages::FMT)
 }
 
 /// Starts the language server's and the REPL's program.
@@ -269,20 +271,76 @@ fn given_image(program: Program) -> Result<Image, String> {
 ///
 /// cost: one hash of the module.
 fn embedded_image(program: Program, module: &'static [u8]) -> Result<Image, String> {
+    let engine = crate::engine::stage_image_key()?;
+    Ok(image_by(
+        program,
+        module,
+        engine,
+        crate::engine::stage_image,
+    ))
+}
+
+/// The image that `make` makes of `module`, on the engine of key `engine`.
+fn image_by(
+    program: Program,
+    module: &'static [u8],
+    engine: hd_base::Hash128,
+    make: Make,
+) -> Image {
     let mut key = hd_base::StableHasher::new("selfhost-given-stage-v1");
-    key.hash(crate::engine::stage_image_key()?);
+    key.hash(engine);
     key.hash(hd_base::hash128(module));
     let key = key.finish();
-    Ok(Image {
+    Image {
         key,
         path: image_path(program, key),
-        module: Some(module),
-    })
+        module: Some((module, make)),
+    }
+}
+
+/// The file of the program `hd`'s image, which its first use makes.
+///
+/// cost: one hash of the module; the native compile once per module and
+/// cache.
+#[cfg(feature = "wasmtime")]
+pub(crate) fn program_image() -> Result<PathBuf, String> {
+    let engine = crate::engine::native_key(false)?;
+    let make = crate::engine::program_image;
+    image_by(Program::Hd, hd_stages::HD, engine, make).file()
+}
+
+/// The JavaScript glue of the program `hd`'s host traits, which the images'
+/// folder keeps: a program writes it.
+#[cfg(not(feature = "wasmtime"))]
+pub(crate) fn program_glue() -> Result<String, String> {
+    let mut key = hd_base::StableHasher::new("selfhost-glue-v1");
+    key.hash(hd_base::hash128(hd_stages::HD));
+    key.hash(hd_base::hash128(hd_stages::HOST_ABI));
+    let name = format!("{}-{:032x}.mjs", Program::Hd.name(), key.finish().0);
+    let path = images_dir().join(&name);
+    if let Ok(glue) = std::fs::read_to_string(&path) {
+        mark_used(&path);
+        return Ok(glue);
+    }
+    let artifacts = hd_driver::host_artifacts(hd_stages::HD)?;
+    let artifacts = artifacts.ok_or("the program `hd` has no host trait")?;
+    let glue = crate::host_text::javascript(&artifacts)?;
+    keep(|dir| {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        crate::publish(&dir.join(&name), glue.as_bytes())
+    })?;
+    Ok(glue)
 }
 
 /// The file of the image of `wasm`, of key `key`: `path`, or a file of this
-/// process alone when that cannot be written. Made now when there is none.
-fn published(wasm: &[u8], key: hd_base::Hash128, path: &Path) -> Result<PathBuf, String> {
+/// process alone when that cannot be written. `make` makes it now when there
+/// is none, and then the old ones of its folder go ([`remove_unused`]).
+fn published(
+    wasm: &[u8],
+    make: Make,
+    key: hd_base::Hash128,
+    path: &Path,
+) -> Result<PathBuf, String> {
     if let Some(kept) = kept_image(key, path) {
         return Ok(kept);
     }
@@ -297,22 +355,65 @@ fn published(wasm: &[u8], key: hd_base::Hash128, path: &Path) -> Result<PathBuf,
     if first.is_some() && crate::engine::has_stage_image(path, key) {
         return Ok(path.to_owned());
     }
-    let image = crate::engine::stage_image(wasm, key)?;
+    let image = make(wasm, key)?;
     let name = path.file_name().unwrap_or_default();
     let dir = keep(|dir| {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         crate::publish(&dir.join(name), &image)
     })?;
+    remove_unused(&dir);
     Ok(dir.join(name))
+}
+
+/// How long an image stays after its last use, and how old the time of that
+/// use may be on it: as Go's build cache trims itself, so that a warm run
+/// writes nothing.
+const KEPT: Duration = Duration::from_hours(5 * 24);
+const MARKED: Duration = Duration::from_hours(1);
+
+/// How long ago the file at `path` was last written or marked; `None` when
+/// it is not there, or its time is to come.
+fn unused_for(path: &Path) -> Option<Duration> {
+    path.metadata().ok()?.modified().ok()?.elapsed().ok()
+}
+
+/// Gives the image at `path` the time of this use.
+///
+/// cost: one look at the file, and one write of its time an hour.
+fn mark_used(path: &Path) {
+    if unused_for(path).is_some_and(|time| time > MARKED)
+        && let Ok(file) = std::fs::File::options().append(true).open(path)
+    {
+        let _ = file.set_modified(std::time::SystemTime::now());
+    }
+}
+
+/// Removes the images and their lock files in `dir` that no `hd` has used for
+/// [`KEPT`]: each `hd` and each edit of a stage makes images of its own. One
+/// that is in use on Windows stays.
+///
+/// cost: one look at each file of the folder, when an image is made.
+fn remove_unused(dir: &Path) {
+    let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    for path in entries.map(|e| e.path()) {
+        let made = path
+            .extension()
+            .is_some_and(|e| e == "cwasm" || e == "lock" || e == "mjs");
+        if made && unused_for(&path).is_some_and(|time| time > KEPT) {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
 }
 
 /// The image of key `key` that `path` in the cache holds, or this process's
 /// own folder.
 fn kept_image(key: hd_base::Hash128, path: &Path) -> Option<PathBuf> {
     let own = UNCACHED.get().and_then(Option::as_ref);
-    std::iter::once(path.to_owned())
+    let kept = std::iter::once(path.to_owned())
         .chain(own.map(|dir| dir.join(path.file_name().unwrap_or_default())))
-        .find(|path| crate::engine::has_stage_image(path, key))
+        .find(|path| crate::engine::has_stage_image(path, key))?;
+    mark_used(&kept);
+    Some(kept)
 }
 
 /// Has `write` put a file in the cache's folder of images, or when it cannot,
@@ -410,11 +511,54 @@ fn image(program: Program) -> Result<Image, String> {
     } else {
         let wasm = crate::build_stage(&sources, &mut rep)
             .map_err(|_| format!("{} does not build", what()))?;
-        published(&wasm, key, &path)?
+        published(&wasm, crate::engine::stage_image, key, &path)?
     };
     Ok(Image {
         key,
         path,
         module: None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use hd_base::SliceSort as _;
+
+    use super::*;
+
+    /// An image goes five days after its last use, and a use marks it at most
+    /// once an hour; other files stay.
+    #[test]
+    fn an_image_that_nothing_uses_goes() -> std::io::Result<()> {
+        let root = std::env::temp_dir();
+        let dir = hd_testkit::Scratch::new(&root.to_string_lossy(), "hd-unused-images");
+        let hours_ago = |hours| std::time::SystemTime::now() - Duration::from_hours(hours);
+        for (name, hours) in [
+            ("old.cwasm", 121),
+            ("old.lock", 121),
+            ("old.mjs", 121),
+            ("used.cwasm", 121),
+            ("kept.cwasm", 119),
+            ("host.js", 121),
+        ] {
+            let file = std::fs::File::create(dir.join(name))?;
+            file.set_modified(hours_ago(hours))?;
+        }
+        mark_used(&dir.join("used.cwasm"));
+        remove_unused(&dir);
+        let mut left: Vec<_> = std::fs::read_dir(&dir)?
+            .map(|e| e.map(|e| e.file_name().to_string_lossy().into_owned()))
+            .collect::<Result<_, _>>()?;
+        left.sort_stable();
+        assert_eq!(left, ["host.js", "kept.cwasm", "used.cwasm"]);
+
+        let recent = hours_ago(0) - Duration::from_mins(59);
+        std::fs::File::options()
+            .append(true)
+            .open(dir.join("used.cwasm"))?
+            .set_modified(recent)?;
+        mark_used(&dir.join("used.cwasm"));
+        assert_eq!(dir.join("used.cwasm").metadata()?.modified()?, recent);
+        Ok(())
+    }
 }
