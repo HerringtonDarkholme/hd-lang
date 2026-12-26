@@ -2553,3 +2553,8 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2026-12-26 | reads in hd (#3384) | ownership | `f(if c: &[] else: &[1])`: each arm lends a list that ends with it. | `local-reference-outlives-local` | Partly: it does not name a way out. | The call in each arm. | Opus 5.6 |
 | 2026-12-26 | reads in hd (#3384) | reference | `r.write(&r.take(), &mut out)`: the argument writes the receiver that the call reads. | `conflicting-access` | Yes | The argument in a name first. | Opus 5.6 |
 | 2026-12-26 | reads in hd (#3384) | ownership | `assert_equal(notes, [..])`, then `notes` in a loop. | `use-of-moved-value` | Yes | `assert_equal(&notes, &[..])`. | Opus 5.6 |
+| 2026-12-26 | store keys (#3384) | syntax | `if let .Some(x) = opt:`. | `syntax-error: expected an expression, found 'let'` | Partly: it does not name `match` or `let .. else`. | A `match` with an arm that passes. | Opus 5.6 |
+| 2026-12-26 | store keys (#3384) | types | `shared := if r.u8() != 0: .Some(r.hash()) else: .None`. | `missing-contextual-enum-type` | Yes | `let shared: Hash128? = ..`. | Opus 5.6 |
+| 2026-12-26 | store keys (#3384) | name | A struct with a private field made by `Naming {}` in another module. | `private-member` | Yes | A function that makes it. | Opus 5.6 |
+| 2026-12-26 | store keys (#3384) | reference | `paths.def_module(paths.item(..))`: the argument writes what the call reads. | `conflicting-access` | Yes | The argument in a name first. | Opus 5.6 |
+| 2026-12-26 | store keys (#3384) | std | `paths.path(def)`, a method of the Rust type that this one ports. | `unknown-method` | Partly: it does not name `display`. | A comparison of the modules. | Opus 5.6 |

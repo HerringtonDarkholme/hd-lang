@@ -22,6 +22,7 @@ use hd_types::{Ty, TyList};
 
 use super::Env;
 use super::opt_stage::Message;
+use super::own::Node;
 
 /// One word, a bit for each of `bits` in order.
 pub(super) fn flags(bits: &[bool]) -> u32 {
@@ -258,9 +259,8 @@ impl Env<'_> {
             "impls" => self.impls_of(r, t, w)?,
             "plans" => self.plans_of(r, t, w)?,
             "body" | "sole_caller" | "constant" => self.body_answer(kind, r, t, w)?,
-            "member" | "supplied" => {
-                self.structure_answer(kind, r, t, w)?;
-            }
+            "member" => self.family_answer((t.def(r.u32())?, t.list(r.u32())?), w)?,
+            "source" => self.write_source(t.def(r.u32())?, w),
             _ => return None,
         }
         Some(())
@@ -492,32 +492,45 @@ impl Env<'_> {
         Some(())
     }
 
-    /// The answers the structure generator gives.
-    fn structure_answer(
-        &self,
-        kind: &str,
-        r: &mut Reader<'_>,
-        t: &Tables,
-        w: &mut Message<'_>,
-    ) -> Option<()> {
-        match kind {
-            "member" => {
-                let node = (t.def(r.u32())?, t.list(r.u32())?);
-                let family = self.supplied_walk_family(node).map(|family| (family, 0));
-                let family = family.or_else(|| self.generated_handle(node));
-                self.read_body(node.0, &mut w.reads);
-                let code = (family.as_ref()).and_then(|(f, at)| Some((f.bodies.get(*at)?, f.hash)));
-                self.write_code(code, w)?;
-            }
-            "supplied" => {
-                let node = (t.def(r.u32())?, t.list(r.u32())?);
-                let family = self.supplied_traversal(node);
-                let code = family.as_ref().map(|(f, at)| (&f.bodies[*at], f.hash));
-                self.write_code(code, w)?;
-            }
-            _ => return None,
+    /// The body that the compiler wrote for an instance, and whether a caller
+    /// may copy it (`pkg.program.build.Build.family_body`).
+    fn family_answer(&self, node: Node, w: &mut Message<'_>) -> Option<()> {
+        let family = self.supplied_member(node);
+        let code = family.as_ref().map(|(f, at)| (&f.bodies[*at], f.hash));
+        self.write_code(code, w)?;
+        if let Some((family, at)) = &family {
+            w.u8(u8::from(*at < family.copied));
         }
         Some(())
+    }
+
+    /// Where item `def`'s checked body is from, for what the store calls the
+    /// instances made of it (`pkg.program.stored.Naming.source`). A name is a
+    /// part of a key, so it says no reads.
+    fn write_source(&self, def: DefId, w: &mut Message<'_>) {
+        let run = self.run;
+        let body = run.lazy_body(self.p, def);
+        let body = body.filter(|_| !self.collection_writes(def));
+        let source = body.and_then(|b| Some((b.wire.as_ref()?, b.tir_hash()?)));
+        let Some(((module, entry, at), hash)) = source else {
+            w.u8(0);
+            return;
+        };
+        let package = usize::from(run.table.modules[*module].package);
+        // The views show the owned form's node indices, which the body's own
+        // hash leaves out. Emission reads only whether one is present, so in
+        // any other build a body moved in its file keeps its entry.
+        let views = !run.host.render_tir.is_empty();
+        let std = package + 1 == run.table.packages.len();
+        let bits = [true, std, self.entry_root(def), run.fetched[package], views];
+        w.u8(u8::try_from(flags(&bits)).unwrap_or_default());
+        w.hash(hash);
+        if views {
+            let bytes = entry.get(at.clone()).unwrap_or_default();
+            let mut shown = hd_base::StableHasher::new("shown-body");
+            shown.bytes(bytes);
+            w.hash(shown.finish());
+        }
     }
 }
 

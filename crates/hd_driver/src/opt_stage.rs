@@ -34,8 +34,8 @@ use hd_base::wire::{Reader, Writer};
 use hd_base::work::Counter;
 use hd_base::{DefId, Hash128, NotImplemented, Stage, StageResult, WasmTarget};
 use hd_tir::Body;
+use hd_types::Ty;
 use hd_types::wire::{TableWriter, Tables, Told};
-use hd_types::{Ty, TyList};
 
 use super::Env;
 use super::own::reads::Reads;
@@ -68,32 +68,7 @@ const KEYS: u8 = 13;
 const RUNTIME: u8 = 14;
 const FINGERPRINTS: u8 = 15;
 const DEEP: u8 = 16;
-
-/// Which traversal every caller of an instance shares, whose hooks the stage
-/// copies into it first.
-#[derive(Clone, Copy)]
-pub(super) enum Shared {
-    None = 0,
-    Walk = 1,
-    Build = 2,
-}
-
-/// What an instance's job starts from.
-pub(super) struct Start<'a> {
-    /// The body as checked or generated, over its item's own parameters, and
-    /// its hash.
-    pub(super) body: &'a Body,
-    pub(super) hash: Hash128,
-    /// Whether the job holds the body. Else the stage asks for its item's
-    /// once, and keeps it for the item's other instances.
-    pub(super) given: bool,
-    /// Whether the generator made the body, so its places are not rooted at
-    /// their locals yet.
-    pub(super) rooted: bool,
-    /// Whether its own calls of `Structure` are the compiler's walk.
-    pub(super) walks: bool,
-    pub(super) shared: Shared,
-}
+pub(super) const NAMES: u8 = 17;
 
 /// The instances of one run, each kept between jobs with what it was told.
 /// One is taken per running job, so there are as many as threads that
@@ -194,37 +169,24 @@ fn plain<T>(what: &str, made: Result<Made<T>, String>) -> StageResult<T> {
 }
 
 impl Env<'_> {
-    /// The folds and inlining a body takes before the ownership passes, for
-    /// an item's own body and for one instance's (`Env::instance_body`)
-    /// alike, in the order `pkg.opt.stage` gives. The stage makes the
-    /// instance too, from `start`.
-    /// The result's hash: the fold is a function of the bodies it reads, whose
-    /// hashes go into it, and of the pipeline, whose hash every code key
-    /// carries. With it, what the walk reads of the result.
+    /// Instance `node`'s body before the ownership passes, folded and
+    /// inlined in the order `pkg.opt.stage` gives, and its hash: the fold is
+    /// a function of the bodies it reads, whose hashes go into it, and of the
+    /// pipeline, whose hash every code key carries. With it, what the walk
+    /// reads of the result. The stage finds what the instance starts from
+    /// (`pkg.program.start`); `None` for one with no body.
     ///
     /// # Errors
     /// A pass refused the body, or the stage failed: each is a compiler bug.
-    pub(super) fn fold_and_inline(
-        &self,
-        (def, args): Node,
-        start: &Start<'_>,
-    ) -> StageResult<Expanded> {
-        let job = |body: &Body, w: &mut Message<'_>| {
-            let bit = |on: bool, bit: u8| if on { bit } else { 0 };
+    pub(super) fn fold_and_inline(&self, node: Node) -> StageResult<Option<Expanded>> {
+        let job = |w: &mut Message<'_>| {
             w.u8(INSTANCE);
-            w.u8(bit(args != TyList::EMPTY, 1)
-                | bit(start.given, 2)
-                | bit(start.rooted, 4)
-                | bit(start.walks, 8));
-            w.u8(start.shared as u8);
-            if start.given {
-                w.hash(start.hash);
-                self.tell_body(body, w)?;
-            }
-            (self.write_node((def, args), w))
-                .ok_or_else(|| "its arguments have no wire form".to_owned())
+            (self.write_node(node, w)).ok_or_else(|| "its arguments have no wire form".to_owned())
         };
         let read = |r: &mut Reader<'_>, told: &mut Told, reads| {
+            if r.at_end() {
+                return Some(None);
+            }
             let (pool, paths, syms) = self.tables();
             let hash = r.hash();
             let body = Body::read_told(r, (pool, paths, syms), told)?;
@@ -244,15 +206,17 @@ impl Env<'_> {
                 facts,
                 reads,
             };
-            Some((made, lifted, work))
+            Some(Some((made, lifted, work)))
         };
-        let (made, lifted, work) = match self.staged(start.body, job, read)? {
-            Made::Done(done) => done,
+        let made = self.run_job(job, read);
+        let (made, lifted, work) = match made.map_err(|why| self.failed(node.0, &why))? {
+            Made::Done(Some(done)) => done,
+            Made::Done(None) => return Ok(None),
             Made::Refused(why) => return Err(NotImplemented::bug(Stage::Collect, why)),
         };
         hd_base::stage_log::made(1);
         if !lifted.is_empty() && !self.run.host.render_tir.is_empty() {
-            super::lock(&self.run.lifted).insert((def, args), lifted);
+            super::lock(&self.run.lifted).insert(node, lifted);
         }
         let mut counters = (self.run.counters.lock()).unwrap_or_else(PoisonError::into_inner);
         let total = &mut counters.inline_work;
@@ -260,7 +224,7 @@ impl Env<'_> {
         total.simplified += work.simplified;
         total.rows += work.rows;
         total.depth = total.depth.max(work.depth);
-        Ok(made)
+        Ok(Some(made))
     }
 
     /// The digest of what every call below `node` does, which the inliner
@@ -425,6 +389,23 @@ impl Env<'_> {
         )
     }
 
+    /// Runs a job that asks of declarations and of the bodies the compiler
+    /// writes, which another instance of the stage answers. So an answer to
+    /// a body's job may wait for it.
+    pub(super) fn nested_job<T>(
+        &self,
+        what: &str,
+        write: impl FnOnce(&mut Message<'_>) -> Result<(), String>,
+        read: impl FnOnce(&mut Reader<'_>) -> Option<T>,
+    ) -> StageResult<T> {
+        let made = self.talk(
+            write,
+            &mut |request, told| self.stated_answer(request, told),
+            |r, _, _| read(r),
+        );
+        plain(what, made)
+    }
+
     /// Runs a job that is about no one body, whose result names no type.
     fn plain_job<T>(
         &self,
@@ -463,9 +444,9 @@ impl Env<'_> {
         TableWriter::new(pool, paths, syms).telling(w.told)
     }
 
-    /// The build's internal error for a stage that failed on `body`.
-    pub(super) fn failed(&self, body: &Body, why: &str) -> NotImplemented {
-        let item = self.run.names().path(body.item);
+    /// The build's internal error for a stage that failed on `item`.
+    pub(super) fn failed(&self, item: DefId, why: &str) -> NotImplemented {
+        let item = self.run.names().path(item);
         NotImplemented::bug(
             Stage::Collect,
             format!("the `opt` stage failed on {item}: {why}"),
@@ -505,7 +486,7 @@ impl Env<'_> {
         read: impl FnOnce(&mut Reader<'_>, &mut Told, Reads) -> Option<T>,
     ) -> StageResult<Made<T>> {
         self.run_job(|w| write(body, w), read)
-            .map_err(|why| self.failed(body, &why))
+            .map_err(|why| self.failed(body.item, &why))
     }
 
     fn run_job<T>(
