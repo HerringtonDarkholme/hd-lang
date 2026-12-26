@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, Hash128, InstId, NodeIdx};
+use hd_base::{DefId, InstId, NodeIdx};
 use hd_intern::{PathTable, ShardedInterner};
 use hd_tir::ir::{Body, NONE, SourceAt};
 use hd_types::wire::{TableWriter, Tables, Told};
@@ -96,18 +96,6 @@ impl Words<'_, '_> {
         })
     }
 
-    /// Reads into `to` what `read` does, when the words say it is there.
-    fn maybe<T>(
-        &mut self,
-        to: &mut Option<T>,
-        read: impl FnOnce(&mut Self) -> Option<T>,
-    ) -> Option<()> {
-        if self.flag() {
-            *to = Some(read(self)?);
-        }
-        Some(())
-    }
-
     fn body(&mut self) -> Option<At> {
         Some(match self.r.u32() {
             NONE => {
@@ -173,16 +161,10 @@ impl Words<'_, '_> {
         out.threads = self.flag();
         out.link = self.r.hash();
         out.inits = self.all(|w| Some(w.r.hash()))?;
-        out.extra = self.all(|w| Some(w.r.hash()))?;
+        out.traits = self.all(Self::def)?;
         let supplied = self.all(|w| Some(((w.def()?, w.ty()?), w.body()?)))?;
         let bodies = self.all(|w| Some((w.row(), w.body()?)))?;
-        self.maybe(&mut out.worker, Self::root)?;
-        self.maybe(&mut out.step, Self::root)?;
         Some(Named { supplied, bodies })
-    }
-
-    fn root(&mut self) -> Option<(DefId, Hash128)> {
-        Some((self.def()?, self.r.hash()))
     }
 }
 

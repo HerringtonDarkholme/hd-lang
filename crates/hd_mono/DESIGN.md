@@ -442,10 +442,13 @@ trait values (§13.5).
 | --- | --- |
 | executable or task (`hd run`, `hd build`) | the entry wrapper of `main` or `main!` (§16.2), and the init function of every group the entry module reaches |
 | `hd build FILE` | the same, for FILE's module |
-| script: an entry module with top-level statements and no `main` | the module init (`Roots::Script`); its entry row (`module.init.script-profile`) is inferred from the init's direct item calls, and `hd_wasm` emits it as an `Entry::Script` |
+| script: an entry module with top-level statements and no `main` | the module init (`Goal.Script`); its entry row (`module.init.script-profile`) is inferred from the init's direct item calls, and the linker gives it the exports of an `Entry.Script` (`selfhost/src/emit/entry.hd`) |
 | unit test program (one per package, or one per chunk of its cases) | one `TestCase` body per registration and per doc test, in every module of the package (in a chunk, its cases'), and one init export per module with tests, which runs that module's reachable init groups |
 | integration test program (one file) | its `TestCase` bodies, and its reachable init groups |
 | REPL input | the input's top-level statements as an init body |
+
+`selfhost/src/mono/starts.hd` works the roots out, with the init order, from
+what `crates/hd_driver/src/starts.rs` says of the modules.
 
 Only reachable items are compiled, so dead std code never reaches the
 binary, and the import list holds only reachable host methods

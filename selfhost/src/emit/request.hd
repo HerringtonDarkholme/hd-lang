@@ -14,6 +14,7 @@ use std.mem.replace
 
 use pkg.emit.codec.{In, read}
 use pkg.emit.asking.{Asking, asking}
+use pkg.emit.entry.Entry
 use pkg.emit.layout
 use pkg.emit.layout.{Cx, cx_over}
 use pkg.emit.runtime.Runtime
@@ -44,7 +45,7 @@ use pkg.types.pool.{Pool, VOID}
 use pkg.types.wire.{Reader, Tables, read_tables, reader}
 
 ## The version of the request this reads (`hd_wasm::ported::VERSION`).
-pub let VERSION: u32 = 18
+pub let VERSION: u32 = 19
 
 ## The bits of a link's options word.
 pub let WASM64: u32 = 1
@@ -617,10 +618,9 @@ struct Starting:
     # The bindings that live in memory.
     addressed: Map[Hash128, Address] = {}
 
-# `units` are the inits of a test program's module cycles, and `first` is the
-# init that a session's module runs first (`module.init.constant`). A binding
-# in memory has its value before any statement of its module cycle runs, so a
-# cycle-mate that runs first reads it.
+# The init that gives each of `bound` its constant, in a program that runs
+# `entry` (`module.init.constant`). A binding in memory has its value before any
+# statement of its module cycle runs, so a cycle-mate that runs first reads it.
 #
 # Each unit of a test program runs its first init whenever it runs. A program
 # runs every init once, in order, so its first one that is not the runtime's
@@ -634,16 +634,22 @@ struct Starting:
 # cycle-mate whose init runs before the runtime module's may allocate. So does
 # a binding whose init an earlier module ran, when this one is the first to
 # read it and so gives it its slot: that init does not run again.
-fn starting(
-    bound: Bindings,
-    session: Held?,
-    first: Hash128?,
-    units: &List[List[Hash128]],
-) -> Starting:
+fn starting(bound: Bindings, session: Held?, entry: &Entry) -> Starting:
     let mut unit_of: Map[Hash128, Hash128] = {}
-    for unit in units:
-        for key in unit:
-            unit_of[*key] = unit[0]
+    let first: Hash128? = .None
+    match entry:
+        .Tests(suite) =>
+            for unit in &suite.units:
+                for key in unit:
+                    unit_of[*key] = unit[0]
+        .Inputs(inputs) if session.is_some() && !inputs.is_empty() =>
+            input := &inputs[0]
+            first = .Some(
+                match input.before.get(0):
+                    .Some((key, _)) => key
+                    .None => input.key
+            )
+        _ => pass
     reruns := !unit_of.is_empty()
     let mut at: Map[Hash128, List[usize]] = {}
     for k in 0..bound.inits.len():
@@ -795,8 +801,6 @@ pub fn read_link(asker: *mut dyn Asker, bytes: List[u8]) -> Link?:
         let places: List[Hash128] = read(&mut i)?
         let stored: List[Hash128] = read(&mut i)?
         .Some(held(&places, &stored))
-    let first: Hash128? = read(&mut i)?
-    let units: List[List[Hash128]] = read(&mut i)?
     let mut parts: List[Part] = []
     for _ in 0..i.r.count():
         parts.push(part(&mut i)?)
@@ -809,7 +813,7 @@ pub fn read_link(asker: *mut dyn Asker, bytes: List[u8]) -> Link?:
         return .None
 
     let mut facts = program.linking()?
-    let mut starting = starting(program.bindings()?, session, first, &units)
+    let mut starting = starting(program.bindings()?, session, &program.starts()?.entry)
     let mut objects: Set[Hash128] = Set::new()
     for s in &starting.bound.slots:
         if s.object(starting.session.is_some()):

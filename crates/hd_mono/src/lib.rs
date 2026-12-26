@@ -122,8 +122,8 @@ pub struct Collected {
     pub units: Vec<Unit>,
     /// The init bodies' instances, in initialization order.
     pub inits: Vec<Hash128>,
-    /// The extra roots' instances, in the order the caller gave them.
-    pub extra: Vec<Hash128>,
+    /// The traits of the values that the host gives the functions it runs.
+    pub traits: Vec<DefId>,
     /// The bodies the compiler writes for an intrinsic at one type that the
     /// program reaches, by `(intrinsic, type)`.
     pub supplied: HashMap<(DefId, Ty), Arc<Body>>,
@@ -133,14 +133,6 @@ pub struct Collected {
     /// `selfhost/src/mono/program.hd`): a REPL session's, whose later inputs
     /// call the tables built earlier.
     pub all_slots: bool,
-    /// A program that sends a crossing to a worker: `std.remote.worker_serve`
-    /// and its instance, which a worker instance runs (`hd.worker`).
-    pub worker: Option<(DefId, Hash128)>,
-    /// A program that runs steps in instances of their own:
-    /// `std.remote.step_serve` and its instance at the open row, whose
-    /// context the entry's providers fill (`hd.step`,
-    /// `std-remote.steps.serve`).
-    pub step: Option<(DefId, Hash128)>,
     /// A program that starts threads (`thread_spawn`): its heap is shared
     /// (`module.rt.thread.heap`).
     pub threads: bool,

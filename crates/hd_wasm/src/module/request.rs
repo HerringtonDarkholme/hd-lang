@@ -20,7 +20,7 @@ use crate::{
 use hd_types::Ty;
 
 /// The version of the form, which the linker checks.
-const VERSION: u32 = 7;
+const VERSION: u32 = 8;
 
 /// The link of one input of a REPL session: what its earlier modules define.
 #[derive(Clone, Copy)]
@@ -83,7 +83,6 @@ pub(crate) fn encode(
         let facts = m.shared_facts();
         input.ported.tables(&TableAsks {
             coercions: asked.coercions,
-            roots: input.entry.provider_roots(),
             ..TableAsks::new(input, &facts)
         })?
     };
@@ -105,7 +104,6 @@ pub(crate) fn encode(
     made.put(&mut o);
     o.w.bytes.extend(shims);
     o.w.bytes.extend(program.bytes);
-    crate::asked::put(&input.entry, &mut o);
     session.is_some().put(&mut o);
     if let Some(Epoch { previous }) = session {
         previous.is_some().put(&mut o);

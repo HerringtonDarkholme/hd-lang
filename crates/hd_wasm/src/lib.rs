@@ -9,7 +9,6 @@
 //! and encodes them. An optional `UnitStore` reuses emitted instance units;
 //! [`build`] still links one whole program at a time.
 
-mod asked;
 #[cfg(feature = "checked-report")]
 mod count_audit;
 mod emission;
@@ -23,7 +22,7 @@ use module::units;
 pub mod views;
 pub mod work;
 
-use hd_base::{DefId, Hash128, InstId, StageResult};
+use hd_base::{DefId, Hash128, HashSet, InstId, StageResult};
 use hd_mono::{Collected, ProgramEnv};
 use hd_opt::steps::Gates;
 use hd_tir::ir::Body;
@@ -33,177 +32,6 @@ use hd_types::{InternPool, Ty};
 pub use count_audit::resolve as resolve_count_audit;
 pub use module::{Session, shared_heap_pages};
 pub use origins::{FunctionOrigins, InstructionOrigin, MappedModule, StaticData};
-
-/// The entry behavior of the program a module runs
-/// (`crates/hd_wasm/DESIGN.md` §15.4, "Init order").
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Entry {
-    /// A program with `main`: `hd.init` runs `inits` in order, each
-    /// flagged one as a forbidden context, and `hd.poll` runs `main`'s
-    /// instance `key`; `report` turns its result into the exit status.
-    Main {
-        main: DefId,
-        key: Hash128,
-        inits: Vec<(Hash128, bool)>,
-        report: Option<Hash128>,
-        /// A program that sends crossings to workers: `worker_serve` and its
-        /// instance, which `hd.worker` runs in a worker instance after
-        /// `hd.init` (`std-remote.workers.serve`).
-        worker: Option<(DefId, Hash128)>,
-        /// A program that runs steps in instances of their own:
-        /// `step_serve` and its instance at the open row, which `hd.step`
-        /// runs in a step instance after `hd.init`, with a context of the
-        /// providers of `main`'s row (`std-remote.steps.serve`).
-        step: Option<(DefId, Hash128)>,
-    },
-    /// A script (`module.init.script`): `hd.init` runs `before`, and
-    /// `hd.poll` runs the script's first own init body `key`, then
-    /// `after` (a flagged one as a forbidden context), and exits with 0.
-    Script {
-        init: DefId,
-        key: Hash128,
-        before: Vec<(Hash128, bool)>,
-        after: Vec<(Hash128, bool)>,
-        report: Option<Hash128>,
-    },
-    /// A test program (`crates/hd_wasm/DESIGN.md` §15.4):
-    /// `hd.test.init(N)` runs the units group `N` reaches in `graph`, in
-    /// unit order, each init a forbidden context, and `hd.test(N, ctx)`
-    /// runs `cases[N]`, an item, its instance key and the report of its
-    /// result, as `hd.poll` runs `main`.
-    Tests {
-        cases: Vec<(DefId, Hash128, Option<Hash128>)>,
-        /// A test program that runs steps: `step_serve` and its instance
-        /// at the open row. `hd.test.step(N, ctx)` runs it in a step
-        /// instance after `hd.test.init`, with a context of the providers
-        /// of `cases[N]`'s row (`cli.test.durable`).
-        step: Option<(DefId, Hash128)>,
-        /// Case items indexed once for entry-root membership queries.
-        case_items: hd_base::HashSet<DefId>,
-        /// Each unit's inits (a module cycle's), in run order: a unit
-        /// runs after every unit it reaches.
-        units: Vec<Vec<Hash128>>,
-        /// The unit graph as `u32` words: per test module (group) an
-        /// offset (`groups + 1` words from word 0), each group's root
-        /// units, then per unit an offset (`units + 1` words from word
-        /// `unit_offsets`) and each unit's direct dependencies. Every
-        /// offset is a word index into `graph`.
-        graph: Vec<u32>,
-        unit_offsets: u32,
-        /// The inits among `inits` of std's runtime modules, which
-        /// checked mode's reset after a case never runs again (§23.24).
-        runtime_inits: Vec<Hash128>,
-    },
-    /// A runtime scenario's program (`spec/conformance/README.md`,
-    /// Runtime Scenarios): `main`'s entry as [`Entry::Main`] has it, with
-    /// `hd.scenario.cleanup` calling `cleanup` when the module declares
-    /// it, and every poll of `hold`'s suspension answering Pending
-    /// without running its body (flagging the frame active when the
-    /// flag is set).
-    Scenario {
-        main: DefId,
-        key: Hash128,
-        inits: Vec<(Hash128, bool)>,
-        report: Option<Hash128>,
-        cleanup: Option<Hash128>,
-        hold: Option<(DefId, bool)>,
-    },
-    /// A REPL session's inputs, all in one module, which a host runs one
-    /// after another in one instance: `hd.init.N` and `hd.poll.N` run
-    /// input `N` as [`Entry::Script`]'s exports run a script, with no
-    /// audit at its end, since its bindings outlive it. After an input
-    /// that trapped or did not end with status 0, the host calls
-    /// `hd.reset`, which clears the runtime state a trap leaves set, so
-    /// the next input starts as the first did.
-    Inputs(Vec<ReplInput>),
-    /// Development-only fixture bodies, retained without executable exports.
-    /// Every supplied instance and its suspension parts survive link pruning.
-    Fixture { roots: Vec<Hash128> },
-}
-
-/// One input of [`Entry::Inputs`], as [`Entry::Script`] has a script.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ReplInput {
-    pub number: u32,
-    pub init: DefId,
-    pub key: Hash128,
-    pub before: Vec<(Hash128, bool)>,
-    pub after: Vec<(Hash128, bool)>,
-}
-
-impl Entry {
-    /// Whether the program runs steps in instances of their own.
-    fn steps(&self) -> bool {
-        matches!(
-            self,
-            Self::Main { step: Some(_), .. } | Self::Tests { step: Some(_), .. }
-        )
-    }
-
-    /// The functions the entry polls, in its order, whose rows supply the
-    /// host's providers (`pkg.tables.program`). A step also uses its
-    /// caller's context, already among these roots.
-    #[must_use]
-    pub fn provider_roots(&self) -> Vec<DefId> {
-        match self {
-            Self::Main {
-                main, worker, step, ..
-            } => std::iter::once(*main)
-                .chain(worker.iter().chain(step).map(|(def, _)| *def))
-                .collect(),
-            Self::Scenario { main, .. } => vec![*main],
-            Self::Script { init, .. } => vec![*init],
-            Self::Tests { cases, step, .. } => cases
-                .iter()
-                .map(|(def, _, _)| *def)
-                .chain(step.iter().map(|(def, _)| *def))
-                .collect(),
-            Self::Inputs(inputs) => inputs.iter().map(|i| i.init).collect(),
-            Self::Fixture { .. } => Vec::new(),
-        }
-    }
-
-    /// Each unit's inits of a test program; none of another.
-    pub(crate) fn test_units(&self) -> &[Vec<Hash128>] {
-        match self {
-            Self::Tests { units, .. } => units,
-            _ => &[],
-        }
-    }
-
-    /// The init that a REPL session's module runs first.
-    pub(crate) fn first_input(&self) -> Option<Hash128> {
-        let Self::Inputs(inputs) = self else {
-            return None;
-        };
-        (inputs.first()).map(|i| i.before.first().map_or(i.key, |&(key, _)| key))
-    }
-
-    /// Whether the polls of `item`'s suspensions are held, and whether
-    /// a held poll flags the frame active.
-    #[must_use]
-    pub fn held(&self, item: DefId) -> Option<bool> {
-        match self {
-            Entry::Scenario {
-                hold: Some((def, active)),
-                ..
-            } if *def == item => Some(*active),
-            _ => None,
-        }
-    }
-
-    /// Whether `item` is a root of the entry that only the entry calls:
-    /// `main`, or a test case.
-    #[must_use]
-    pub fn root(&self, item: DefId) -> bool {
-        work::entry_roots(1);
-        match self {
-            Entry::Main { main, .. } | Entry::Scenario { main, .. } => *main == item,
-            Entry::Tests { case_items, .. } => case_items.contains(&item),
-            Entry::Script { .. } | Entry::Inputs(_) | Entry::Fixture { .. } => false,
-        }
-    }
-}
 
 /// WebAssembly extensions available to instruction selection. Raw Wasm
 /// defaults to the baseline, independently of optimizer tuning.
@@ -314,7 +142,15 @@ pub struct Input<'a> {
     /// The known `std.core.Result` declaration, whose package host values
     /// cross as a result (`hd_host_abi::schema::Value::Result`).
     pub result: DefId,
-    pub entry: Entry,
+    /// What only the host calls: `main`, or the test cases.
+    pub roots: HashSet<DefId>,
+    /// The function whose polls a scenario holds, and whether a held poll
+    /// flags the frame active.
+    pub held: Option<(DefId, bool)>,
+    /// Whether a host runs it: not a fixture, whose definitions are only kept.
+    pub runs: bool,
+    /// Whether it is a REPL session's inputs, which later ones extend.
+    pub inputs: bool,
     /// The build's gates, which emission and the link read by step and
     /// phase ([`hd_opt::steps`]): the profile, the pipeline's flags and
     /// whether bodies are verified between phases.
@@ -325,9 +161,6 @@ pub struct Input<'a> {
     pub report: bool,
     /// Features of the engine selected for this module.
     pub features: WasmFeatures,
-    /// The `std.rt.host_provider` instance per entry row key whose host
-    /// provider is installed behind a reference (`req.ref.host.reference-values`).
-    pub host_refs: &'a [(Ty, Hash128)],
     /// The store of emitted units a dev link reads and fills (#2423),
     /// `None` where a link may not share one.
     pub units: Option<&'a dyn UnitStore>,
@@ -495,12 +328,14 @@ fn link_hooked(
         order: input.order,
         body: &body,
         result: input.result,
-        entry: input.entry.clone(),
+        roots: input.roots.clone(),
+        held: input.held,
+        runs: input.runs,
+        inputs: input.inputs,
         gates: input.gates,
         checked: input.checked,
         report: input.report,
         features: input.features,
-        host_refs: input.host_refs,
         // The store's body hashes are of the bodies before the hook.
         units: None,
         ported: input.ported,
@@ -535,28 +370,20 @@ fn link_prepared(
     session: Option<&mut Session>,
     previous: Option<&Session>,
 ) -> StageResult<MappedModule> {
-    let prepared = previous.map(|previous| {
-        let mut prepared = input.clone();
-        previous.prepare(&mut prepared.entry);
-        prepared
-    });
-    let input = prepared.as_ref().unwrap_or(input);
     let mut m = module::Module::new();
     let facts = m.facts_mut();
     facts.target = input.pool.target();
     #[cfg(feature = "checked-report")]
     {
-        facts.count_audit = input.report
-            && !matches!(input.entry, Entry::Fixture { .. } | Entry::Inputs(_))
-            && session.is_none()
-            && previous.is_none();
+        facts.count_audit =
+            input.report && input.runs && !input.inputs && session.is_none() && previous.is_none();
         facts.track_origins = track_origins || facts.count_audit;
     }
     #[cfg(not(feature = "checked-report"))]
     {
         facts.track_origins = track_origins;
     }
-    facts.open_world = session.is_some() || matches!(input.entry, Entry::Inputs(_));
+    facts.open_world = session.is_some() || input.inputs;
     // ruled out: hd_driver collects every REPL input, the only open-world
     // link, with all slots (`pkg.mono.collect`'s `open_world`), so a later
     // input's call finds every slot it numbers.
@@ -607,7 +434,7 @@ fn link_prepared(
     };
     let mut linked = previous.cloned().unwrap_or_default();
     let mapped = module::request::decode(answer, &request.tys, track_origins, Some(&mut linked))?;
-    linked.complete(&input.entry);
+    linked.complete(&input.collected.inits);
     *session = linked;
     Ok(mapped)
 }

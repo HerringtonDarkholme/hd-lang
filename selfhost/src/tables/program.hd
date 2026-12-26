@@ -20,6 +20,7 @@ use pkg.mono.naming.shown_type
 use pkg.mono.program.Collected
 use pkg.mono.stable.hash_order
 use pkg.mono.file.program_file
+use pkg.mono.starts.Starts
 use pkg.mono.whole.Driven
 use pkg.program.build.Build
 use pkg.tables.contract.sections
@@ -41,16 +42,12 @@ pub struct Asks:
     # Each coercion that a unit names, by collection's table and its payload's
     # type.
     coercions: List[(u32, u32)]
-    # The entry's functions, as the entry lists them.
-    roots: List[u32]
-    # The keys whose host's provider something puts behind a new object.
-    refs: List[(u32, Hash128)]
     driven: Driven
     written: Set[u32]?
     # `std.core.Result`.
     result: u32
     open: bool
-    steps: bool
+    starts: Starts
     collected: Collected
     bound: Bindings
     marks: List[u8]
@@ -60,12 +57,6 @@ pub struct Asks:
     # Whether a tool asks for the names of bindings.
     tools: bool
 
-fn defs(r: &mut Reader, t: &Tables) -> List[u32]?:
-    let mut out: List[u32] = []
-    for _ in 0..r.count():
-        out.push(t.def(r.u32())?)
-    .Some(out)
-
 ## The job after its kind: tables, and their rows. `.None` when it does not
 ## read.
 pub fn read_asks(build: &Build, r: &mut Reader) -> Asks?:
@@ -73,13 +64,8 @@ pub fn read_asks(build: &Build, r: &mut Reader) -> Asks?:
     let mut coercions: List[(u32, u32)] = []
     for _ in 0..r.count():
         coercions.push((r.u32(), t.ty(r.u32())?))
-    roots := defs(r, &t)?
-    let mut refs: List[(u32, Hash128)] = []
-    for _ in 0..r.count():
-        refs.push((t.ty(r.u32())?, r.hash()))
     result := t.def_or_none(r.u32())?
     open := r.u8() != 0
-    steps := r.u8() != 0
     tools := r.u8() != 0
     let session: Held? = if r.u8() == 0:
         .None
@@ -90,18 +76,17 @@ pub fn read_asks(build: &Build, r: &mut Reader) -> Asks?:
     let (collected, driven, written, runtime) = program.for_tables()?
     bound := program.bindings()?
     marks := program.marks()
+    starts := program.starts()?
     if !r.ok():
         return .None
     .Some(
         Asks {
             coercions,
-            roots,
-            refs,
             driven,
             written,
             result,
             open,
-            steps,
+            starts,
             collected,
             bound,
             marks,
@@ -152,7 +137,8 @@ fn settled(cx: &mut Cx, bound: &Bindings, session: &(Held?), tools: bool) -> Mad
     .Ok(out)
 
 ## The answer to `asks`: a status, then the types that the tables' count
-## shims name, by their rows; the tables in their stored form; and the shims.
+## shims name, by their rows; the tables in their stored form, then the entry;
+## and the shims.
 ## A stop states its words.
 pub fn run(build: &Build, env: *dyn ProgramEnv, asks: Asks) -> List[u8]:
     let mut collected = asks.collected
@@ -163,8 +149,8 @@ pub fn run(build: &Build, env: *dyn ProgramEnv, asks: Asks) -> List[u8]:
     cx.written = asks.written
     cx.result = asks.result
     cx.open = asks.open
-    cx.steps = asks.steps
-    for (key, wrap) in &asks.refs:
+    cx.steps = asks.starts.steps
+    for (key, wrap) in &asks.starts.refs:
         cx.refs[key] = wrap
     let mut made = new_out()
     let mut out = writer()
@@ -174,10 +160,12 @@ pub fn run(build: &Build, env: *dyn ProgramEnv, asks: Asks) -> List[u8]:
             settled.marks = asks.marks
             settled.runtime = asks.runtime
             settled.put(&mut made)
-            whole(&mut cx, &asks.coercions, &asks.roots)
+            whole(&mut cx, &asks.coercions, &asks.starts.polled)
         .Err(why) => .Err(why)
     match done:
-        .Ok(_) => cx.made.put_after(&cx.tables, &mut made)
+        .Ok(_) =>
+            cx.made.put_after(&cx.tables, &mut made)
+            asks.starts.entry.put(&mut made)
         .Err(.Bug(what)) =>
             out.u8(BUG)
             out.str(what)

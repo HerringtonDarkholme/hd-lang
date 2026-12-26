@@ -64,8 +64,8 @@ pub struct Session {
     /// The bindings an earlier input gave Wasm globals, which keep the
     /// values it stored.
     stored: hd_base::HashSet<Hash128>,
-    inputs: BTreeSet<u32>,
-    initialized: BTreeSet<Hash128>,
+    /// The initializers that they ran.
+    ran: BTreeSet<Hash128>,
 }
 
 impl Session {
@@ -74,29 +74,13 @@ impl Session {
         self.form.is_empty()
     }
 
-    pub(crate) fn prepare(&self, entry: &mut crate::Entry) {
-        if let crate::Entry::Inputs(inputs) = entry {
-            inputs.retain(|i| !self.inputs.contains(&i.number));
-            for input in inputs {
-                input
-                    .before
-                    .retain(|(key, _)| !self.initialized.contains(key));
-                input
-                    .after
-                    .retain(|(key, _)| !self.initialized.contains(key));
-            }
-        }
+    /// The initializers that its modules ran, which no later one runs again.
+    pub fn ran(&self) -> impl Iterator<Item = Hash128> + '_ {
+        self.ran.iter().copied()
     }
 
-    pub(crate) fn complete(&mut self, entry: &crate::Entry) {
-        if let crate::Entry::Inputs(inputs) = entry {
-            for input in inputs {
-                self.inputs.insert(input.number);
-                self.initialized.insert(input.key);
-                self.initialized
-                    .extend(input.before.iter().chain(&input.after).map(|(key, _)| *key));
-            }
-        }
+    pub(crate) fn complete(&mut self, inits: &[Hash128]) {
+        self.ran.extend(inits);
     }
 
     /// The bindings a later input can refer to, then those in Wasm globals,

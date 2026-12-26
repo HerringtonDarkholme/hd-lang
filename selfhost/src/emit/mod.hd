@@ -12,6 +12,7 @@ pub use self.{
     dyn_value,
     emitter,
     encode,
+    entry,
     indirect,
     layout,
     loan,

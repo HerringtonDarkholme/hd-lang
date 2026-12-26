@@ -17,7 +17,6 @@ use pkg.mono.program.Collected
 use pkg.tir.body.word
 use pkg.tir.topo.csr
 use pkg.types.intern.NONE
-use pkg.types.wire.Reader
 
 ## A case: the number of its module's group, and its body and the report of its
 ## result, or `NONE`, by their places among the program's roots, the entry first.
@@ -41,22 +40,6 @@ pub struct Split:
     pub groups: List[List[u32]] = []
     ## The roots that every chunk holds: the runtime and the host's providers.
     pub base: List[u32] = []
-
-fn column(r: &mut Reader) -> List[u32]:
-    [for _ in 0..r.count() => r.u32()]
-
-## Reads what `crates/hd_driver/src/chunks.rs` writes.
-pub fn read_split(r: &mut Reader) -> Split:
-    let mut out = Split { page: r.u64(), relink: r.u64() }
-    for _ in 0..r.count():
-        out.cases.push(Case { module: r.u32(), body: r.u32(), report: r.u32() })
-    for _ in 0..r.count():
-        bodies := column(r)
-        out.units.push((bodies, column(r)))
-    for _ in 0..r.count():
-        out.groups.push(column(r))
-    out.base = column(r)
-    out
 
 # What leads to what: the program's instances, which a chunk defines, then its
 # tables, its init units and its groups, which only lead to them. Node `n`'s

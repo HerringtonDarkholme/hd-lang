@@ -46,7 +46,7 @@ use crate::module::{Facts, Module, ShimRequest};
 use crate::{Input, Reads as _, SummaryReads};
 
 /// The version of [`Link::encode`]'s form, which the port checks.
-pub(crate) const VERSION: u32 = 18;
+pub(crate) const VERSION: u32 = 19;
 
 /// The bits of a link's options word.
 pub(crate) mod options {
@@ -151,15 +151,9 @@ pub struct TableAsks<'a> {
     /// Each distinct coercion to a trait value that a unit names: collection's
     /// table for it, and its payload's type.
     pub coercions: Vec<(u32, Ty)>,
-    /// The functions the entry runs, as it lists them.
-    pub roots: Vec<DefId>,
-    /// [`Input::host_refs`].
-    pub refs: &'a [(Ty, Hash128)],
     /// `std.core.Result`.
     pub result: DefId,
     pub open: bool,
-    /// Whether the program runs steps.
-    pub steps: bool,
     /// Whether a tool asks for the names of the program's bindings.
     pub tools: bool,
     /// [`Facts::held`].
@@ -173,11 +167,8 @@ impl<'a> TableAsks<'a> {
     pub(crate) fn new(input: &'a Input<'_>, m: &'a Facts) -> Self {
         TableAsks {
             coercions: Vec::new(),
-            roots: Vec::new(),
-            refs: input.host_refs,
             result: input.result,
             open: m.open_world,
-            steps: input.entry.steps(),
             tools: m.track_origins,
             held: m.held.as_ref(),
             program: &input.collected.file,
@@ -296,13 +287,13 @@ impl<'i, 'a> Link<'i, 'a> {
         let item = t.item[id.idx()];
         let b = body.map(|at| self.bodies[at as usize]);
         let bit = |on: bool, b: u32| if on { b } else { 0 };
-        let held = input.entry.held(item);
+        let held = input.held.filter(|&(held, _)| held == item);
         Inst {
             id,
             body,
-            flags: bit(input.entry.root(item), flags::ROOT)
+            flags: bit(input.roots.contains(&item), flags::ROOT)
                 | bit(held.is_some(), flags::HELD)
-                | bit(held == Some(true), flags::HELD_ACTIVE)
+                | bit(held.is_some_and(|(_, active)| active), flags::HELD_ACTIVE)
                 | bit(b.is_some_and(|b| b.kind == BodyKind::Fn), flags::FUNCTION),
             call: (b.filter(|_| t.sub[id.idx()] == Sub::Adapter)).map(crate::emit::one_call),
         }
@@ -376,12 +367,6 @@ impl<'i, 'a> Link<'i, 'a> {
         m.held.is_some().put(&mut o);
         for of in m.held.iter().flatten() {
             of.put(&mut o);
-        }
-        // Which init gives the bindings of others their constants.
-        (m.held.as_ref().and_then(|_| input.entry.first_input())).put(&mut o);
-        o.w.len_of(input.entry.test_units());
-        for unit in input.entry.test_units() {
-            unit.put(&mut o);
         }
         o.w.len_of(&self.insts);
         for i in &self.insts {

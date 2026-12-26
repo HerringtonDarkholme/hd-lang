@@ -37,6 +37,7 @@ pub use self.{
     scan,
     sccp,
     stable,
+    starts,
     subst,
     table_env,
     templates,

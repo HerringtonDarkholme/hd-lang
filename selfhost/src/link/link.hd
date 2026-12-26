@@ -144,7 +144,7 @@ fn linker(input: &mut Input, r: &Runtime) -> Linker:
         .Some(checked) => checked.report.is_some()
         .None => false
     # The kinds of allocations are no part of what a fixture shows.
-    fixture := match &input.asked.entry:
+    fixture := match &input.entry:
         .Fixture(_) => true
         _ => false
     let mut p = Program {
@@ -210,15 +210,13 @@ fn merge(l: &mut Linker, input: &mut Input) -> Result[Set[Hash128], string]:
     for s in replace(&mut input.shims, []):
         id := l.name(&s.sym)
         l.merge(id, s.unit, &[], TOOLCHAIN)
-    for ask in &input.asked.shims:
-        l.ask(ask)
     l.store(&{})
     .Ok(cold)
 
 # Adds what the program's entry needs: the functions its host calls. Gives
 # those that only one input of a session runs, which no later one imports.
 fn entry(l: &mut Linker, input: &Input) -> Result[List[u32], string]:
-    let mut made = start(&l.p, &input.asked, &input.made)
+    let mut made = start(&l.p, &input.entry, &input.made)
     placed := l.place(replace(&mut made.statics, []), TOOLCHAIN)
     for (name, s) in &made.exports:
         id := l.name(&settled(s, &placed))
@@ -534,7 +532,7 @@ tests:
 
     it("a root without code is an error"):
         let mut input = request(units(), 1, false)
-        input.asked.entry = .Fixture([key(9)])
+        input.entry = .Fixture([key(9)])
         let .Err(why) = link(input) else:
             panic("it links")
         assert(why.contains("keeps an instance that has no code"))

@@ -235,7 +235,7 @@ tests:
         input.open = true
         input.tools = true
         input.insts.push(Inst { key: key(n), row: 0, unit: own })
-        input.asked.entry = .Fixture([key(n)])
+        input.entry = .Fixture([key(n)])
         # What the first module keeps: std's allocator, for the later ones.
         for k in 1u64..22:
             if k != n && previous.is_none():
