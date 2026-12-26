@@ -1074,8 +1074,7 @@ pub fn declares_assoc_function<'i>(
 // ------------------------------------------------------------- the blob
 
 /// A unit's interface (§4.10): its exported items, every impl and their
-/// members, the export index with chains followed, the blob they were read
-/// from or written to, and the deep hash.
+/// members, and the export index with chains followed.
 #[derive(Debug)]
 pub struct UnitIface {
     pub unit: String,
@@ -1086,24 +1085,6 @@ pub struct UnitIface {
     /// lookup by `&str` allocates nothing, as one keyed by an owned
     /// `(String, Symbol)` pair would per call.
     pub export_index: HashMap<String, HashMap<Symbol, usize>>,
-    pub blob: Arc<[u8]>,
-    /// The hash of what a dependent's check can read: the blob without
-    /// the impls of private types (`private_impl_items`).
-    pub api_hash: Hash128,
-    /// The hash of the whole blob, every impl head included: what
-    /// coherence and the unit's own header check read.
-    pub heads_hash: Hash128,
-    pub deep_hash: Hash128,
-    /// The hash of the part of the API a unit reads without naming this
-    /// one ([`transitive_hash`]): what every unit whose closure holds this
-    /// one folds in, where only its direct users fold `api_hash` (#2986).
-    /// Zero until the driver sets it.
-    pub visible_hash: Hash128,
-    /// The other units whose functions or bindings the interface names
-    /// ([`named_values`]), by path: a check that reads this interface
-    /// reads those units whole, and the rest of what it names through
-    /// their `visible_hash` (#2986). Empty until the driver sets it.
-    pub value_units: Vec<String>,
     /// Where each item and written type sits: `(item, slot)` to (module
     /// index in the unit, anchor). Outside every hash; diagnostics only.
     pub spans: HashMap<(DefId, u32), (u32, crate::anchor::Anchor)>,
@@ -1120,14 +1101,8 @@ pub struct UnitIface {
     pub loop_names: hd_base::HashSet<(String, Symbol)>,
     /// The names of declarations whose source holds a parse diagnostic
     /// (`grammar.recovery.item`), as (module path, name): a use of one
-    /// binds poison, quietly. Part of every hash when not empty
-    /// ([`UnitIface::set_broken`]); such an interface is never stored.
+    /// binds poison, quietly. Such an interface is never stored.
     pub broken_names: hd_base::HashSet<(String, Symbol)>,
-    /// The hash of `private_names` and `loop_names` as their entry
-    /// sections encode them: what a failed lookup reads besides the
-    /// exports, so a key over the reads of a unit's header lowering
-    /// takes it with the deep hash (#248). Zero until the driver sets it.
-    pub names_hash: Hash128,
     /// Each trait's derivation template among the items, the first in
     /// order (`annot.template.form`), made on the first derivation that
     /// asks (#1928). Outside every hash.
@@ -1135,8 +1110,7 @@ pub struct UnitIface {
     /// The modules a REPL input's `use`s name, as (input module path,
     /// local name, module path): what the input leaves in the session
     /// besides its exports (`cli.repl.uses.other`). Empty for any other
-    /// unit. Part of the API hash when not empty, since later inputs
-    /// resolve names through it.
+    /// unit.
     pub module_uses: Vec<(String, String, String)>,
 }
 
@@ -1152,69 +1126,10 @@ impl UnitIface {
             .and_then(|names| names.get(&name))
             .and_then(|&i| self.exports.get(i))
     }
-
-    /// Records the unit's broken names (`grammar.recovery.item`). A
-    /// dependent's check reads them, as poison, so they join the heads, API
-    /// and deep hashes; `mentions` are those [`unit_iface`] took. No
-    /// hash changes when `rows` is empty.
-    pub fn set_broken(
-        &mut self,
-        names: &Names<'_>,
-        rows: Vec<(String, Symbol)>,
-        mentions: &[(String, Hash128)],
-    ) {
-        if rows.is_empty() {
-            return;
-        }
-        let mut k = StableHasher::new("iface-broken");
-        k.u32(u32::try_from(rows.len()).unwrap_or(u32::MAX));
-        for (module, name) in &rows {
-            k.str(module);
-            k.str(names.text(*name));
-        }
-        let rows_hash = k.finish();
-        let fold = |h: Hash128| {
-            let mut k = StableHasher::new("iface-broken");
-            k.hash(h);
-            k.hash(rows_hash);
-            k.finish()
-        };
-        self.heads_hash = fold(self.heads_hash);
-        self.api_hash = fold(self.api_hash);
-        self.visible_hash = fold(self.visible_hash);
-        self.deep_hash = deep_hash(self.api_hash, mentions);
-        self.broken_names = rows.into_iter().collect();
-    }
-}
-
-/// The private-name index section of an interface entry: (module path,
-/// name) rows, sorted.
-#[must_use]
-pub fn encode_private_names(names: &Names<'_>, rows: &[(String, Symbol)]) -> Vec<u8> {
-    let mut w = Writer::default();
-    w.len_of(rows);
-    for (module, name) in rows {
-        w.str(module);
-        w.str(names.text(*name));
-    }
-    w.bytes
 }
 
 /// The module-use section of an interface entry: (input module path,
 /// local name, module path) rows.
-#[must_use]
-pub fn encode_module_uses(rows: &[(String, String, String)]) -> Vec<u8> {
-    let mut w = Writer::default();
-    w.len_of(rows);
-    for (module, local, target) in rows {
-        w.str(module);
-        w.str(local);
-        w.str(target);
-    }
-    w.bytes
-}
-
-/// Reads [`encode_module_uses`].
 #[must_use]
 pub fn decode_module_uses(b: &[u8]) -> Option<Vec<(String, String, String)>> {
     let mut r = Reader::new(b);
@@ -1228,7 +1143,8 @@ pub fn decode_module_uses(b: &[u8]) -> Option<Vec<(String, String, String)>> {
     r.ok().then_some(out)
 }
 
-/// Reads [`encode_private_names`].
+/// The private-name index section of an interface entry: (module path,
+/// name) rows, sorted.
 #[must_use]
 pub fn decode_private_names(names: &Names<'_>, b: &[u8]) -> Option<Vec<(String, Symbol)>> {
     let mut r = Reader::new(b);
@@ -2481,113 +2397,8 @@ impl<'a> IntoIterator for &'a Items {
     }
 }
 
-/// `deep_hash(F) = H("deep", api_hash(F), sorted [(path(G), deep_hash(G))
-/// for G in mentions(F)])` (§4.11.3).
-#[must_use]
-pub(crate) fn deep_hash(api_hash: Hash128, mentions: &[(String, Hash128)]) -> Hash128 {
-    let mut m: Vec<&(String, Hash128)> = mentions.iter().collect();
-    m.sort_stable();
-    let mut h = StableHasher::new("deep");
-    h.hash(api_hash);
-    h.u32(u32::try_from(m.len()).expect("mentions"));
-    for (p, d) in m {
-        h.str(p);
-        h.hash(*d);
-    }
-    h.finish()
-}
-
-/// Every item a set of interface items names, in first-mention order:
-/// the units of these are the interface's `mentions` (§4.11.3).
-#[must_use]
-pub fn mentioned_defs<'a>(
-    pool: &InternPool,
-    items: impl IntoIterator<Item = &'a Item>,
-    exports: &[Export],
-) -> Vec<DefId> {
-    let mut out = Vec::new();
-    let mut seen = hd_base::HashSet::default();
-    let mut push = |d: DefId, out: &mut Vec<DefId>| {
-        if d != DefId::NONE && seen.insert(d) {
-            out.push(d);
-        }
-    };
-    let mut tys = Vec::new();
-    let mut defs = Vec::new();
-    for it in items {
-        header_parts(pool, it, &mut defs, &mut tys);
-        for d in defs.drain(..) {
-            push(d, &mut out);
-        }
-    }
-    for e in exports {
-        push(e.def, &mut out);
-    }
-    let mut stack = tys;
-    let mut seen_ty = hd_base::HashSet::default();
-    while let Some(t) = stack.pop() {
-        if !seen_ty.insert(t) {
-            continue;
-        }
-        ty_parts(pool, t, &mut defs, &mut stack);
-        for d in defs.drain(..) {
-            push(d, &mut out);
-        }
-    }
-    out
-}
-
-/// The written types of `it`'s header, onto `tys`, and the items it
-/// names outside them (an impl's trait), onto `defs`: where
-/// [`mentioned_defs`] starts.
-pub(crate) fn header_parts(pool: &InternPool, it: &Item, defs: &mut Vec<DefId>, tys: &mut Vec<Ty>) {
-    let gens = |gs: &[Generic], tys: &mut Vec<Ty>| {
-        for g in gs {
-            tys.extend(g.bounds.iter().copied());
-            tys.extend(g.default);
-        }
-    };
-    gens(&it.generics, tys);
-    match &it.data {
-        ItemData::Fn(s, _) | ItemData::Method { sig: s, .. } => {
-            gens(&s.generics, tys);
-            tys.extend(s.params.iter().map(|p| p.1));
-            tys.push(s.ret);
-            tys.extend(pool.row_data(s.row).keys);
-        }
-        ItemData::Struct(fs, _) => tys.extend(fs.iter().map(|f| f.ty)),
-        ItemData::Enum {
-            shared, variants, ..
-        } => {
-            tys.extend(shared.iter().map(|f| f.ty));
-            for v in variants {
-                tys.extend(v.fields.iter().map(|f| f.ty));
-            }
-        }
-        ItemData::Trait(t) => tys.extend(t.supers.iter().copied()),
-        ItemData::Impl {
-            trait_,
-            trait_args,
-            self_ty,
-            assoc,
-            ..
-        } => {
-            defs.push(*trait_);
-            tys.extend(pool.list_items(*trait_args));
-            tys.push(*self_ty);
-            tys.extend(assoc.iter().map(|a| a.1));
-        }
-        ItemData::AssocType { bounds, .. } => tys.extend(bounds.iter().copied()),
-        ItemData::Alias { body, .. } | ItemData::Newtype(body, ..) | ItemData::Binding(body) => {
-            tys.push(*body);
-        }
-        ItemData::Builtin(_) => {}
-    }
-}
-
 /// The items the type `t` names itself, onto `defs` (`DefId::NONE` may
-/// be among them), and the types it is made of, onto `tys`: one step of
-/// [`mentioned_defs`]'s walk.
+/// be among them), and the types it is made of, onto `tys`.
 pub fn ty_parts(pool: &InternPool, t: Ty, defs: &mut Vec<DefId>, tys: &mut Vec<Ty>) {
     match pool.get(t) {
         TyData::Adt(def, _) => defs.extend(def.get()),
@@ -2600,16 +2411,12 @@ pub fn ty_parts(pool: &InternPool, t: Ty, defs: &mut Vec<DefId>, tys: &mut Vec<T
     pool.types().children(t, tys);
 }
 
-/// A unit interface over items (already filtered), exports and their
-/// blob; `mentions` are the deep hashes of the other units it names.
+/// A unit interface over items (already filtered) and exports.
 #[must_use]
 pub fn unit_iface(
     unit: &str,
     items: Items,
     exports: Vec<Export>,
-    blob: Arc<[u8]>,
-    api_blob: Option<Hash128>,
-    mentions: &[(String, Hash128)],
     module_uses: Vec<(String, String, String)>,
 ) -> UnitIface {
     let by_def = items
@@ -2629,39 +2436,16 @@ pub fn unit_iface(
             }
         }
     }
-    // `heads_hash` covers the whole blob; `api_hash` covers it without
-    // the impls of private types (`api_blob`, the hash of that encoding,
-    // when there are any).
-    let with_uses = |h: Hash128| {
-        if module_uses.is_empty() {
-            h
-        } else {
-            let mut k = StableHasher::new("iface-uses");
-            k.hash(h);
-            k.bytes(&encode_module_uses(&module_uses));
-            k.finish()
-        }
-    };
-    let heads_hash = with_uses(hd_base::hash128(&blob));
-    let api_hash = api_blob.map_or(heads_hash, with_uses);
-    let deep_hash = deep_hash(api_hash, mentions);
     UnitIface {
         unit: unit.to_owned(),
         items,
         by_def,
         exports,
         export_index,
-        blob,
-        api_hash,
-        heads_hash,
-        deep_hash,
-        visible_hash: Hash128::default(),
-        value_units: Vec::new(),
         spans: HashMap::default(),
         private_names: hd_base::HashSet::default(),
         loop_names: hd_base::HashSet::default(),
         broken_names: hd_base::HashSet::default(),
-        names_hash: Hash128::default(),
         templates: std::sync::OnceLock::new(),
         module_uses,
     }
@@ -3296,15 +3080,7 @@ mod tests {
 
     /// `items` as an interface holds them, each decoded already.
     fn indexed_unit(unit: &str, items: super::Items) -> super::UnitIface {
-        super::unit_iface(
-            unit,
-            items,
-            Vec::new(),
-            std::sync::Arc::from(&b""[..]),
-            None,
-            &[],
-            Vec::new(),
-        )
+        super::unit_iface(unit, items, Vec::new(), Vec::new())
     }
 
     #[test]

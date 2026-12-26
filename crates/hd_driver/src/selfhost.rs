@@ -554,6 +554,21 @@ impl Held<'_> {
         })
     }
 
+    /// What the loop of a run does next (`selfhost/src/graph/job.hd`), whose
+    /// job is `job`.
+    ///
+    /// # Errors
+    /// As [`Self::check`]'s.
+    pub(crate) fn graph(
+        &mut self,
+        job: Vec<u8>,
+        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
+    ) -> Result<Vec<u8>, NotImplemented> {
+        self.answer("graph", Stage::UnitGraph, job, serve, |r| {
+            Some(r.rest().to_vec())
+        })
+    }
+
     /// The answer to an editor's question `job` (`selfhost/src/ide/answer.hd`).
     ///
     /// # Errors

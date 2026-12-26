@@ -17,13 +17,14 @@ use std::sync::Arc;
 use crate::check::comparison::SourceFacts;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, FileId, HashMap, ModuleId};
-use hd_iface::UnitIface;
 use hd_iface::iface::{ImportIndex, Names};
 use hd_project::UseRoots;
 use hd_types::impls::{MemberOn, MemberStep};
 use hd_types::wire::Tables;
 
 use hd_stages::UnitColumns as Columns;
+
+use crate::front::graph::{HeldIface, SECTIONS};
 
 /// What the driver asks the stage for, the first line of its bundle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,50 +70,46 @@ impl UnitGoal {
 }
 
 /// The interface entry a resolve stage gave: the read list, the entry's
-/// sections in the store's order, and what the entry leaves out.
+/// sections in the order of its row, and what the row leaves out.
 #[derive(Clone, Debug, Default)]
 pub struct UnitEntry {
-    /// The read list (`encode_reads`).
+    /// The questions the build asked of the run's modules, and which
+    /// interfaces it opened, a list that the loop keys the row by.
     pub reads: Vec<u8>,
-    /// The ten sections of a stored entry, in its order.
-    pub sections: [Vec<u8>; 10],
-    /// The names of declarations that do not parse, which only an
-    /// interface built this run holds (`encode_private_names`).
+    /// The sections of a stored entry, in its order ([`SECTIONS`]).
+    pub sections: [Vec<u8>; SECTIONS],
+    /// The names of declarations that do not parse, which only an interface
+    /// built this run holds.
     pub broken: Vec<u8>,
-    /// What the uses report, encoded as the
-    /// diagnostics section is.
+    /// What the uses report, encoded as the diagnostics section is.
     pub use_diags: Vec<u8>,
 }
 
 impl UnitEntry {
-    /// The entry of every column.
-    pub fn of(columns: Columns) -> Result<UnitEntry, String> {
-        if let Some(k) = columns.iter().position(Option::is_none) {
-            return Err(format!("the stage gave no column {}", k + 1));
-        }
-        let [
-            reads,
-            items,
-            diags,
-            anchors,
-            private,
-            loops,
-            uses,
-            hidden,
-            mentions,
-            docs,
-            transitive,
-            broken,
-            use_diags,
-        ] = columns.map(Option::unwrap_or_default);
+    /// The entry of every column of the goal.
+    pub fn of(mut columns: Columns) -> Result<UnitEntry, String> {
+        let mut take = |k: usize| {
+            (columns[k].take()).ok_or_else(|| format!("the stage gave no column {}", k + 1))
+        };
         Ok(UnitEntry {
-            reads,
+            reads: take(0)?,
             sections: [
-                items, diags, anchors, private, loops, uses, hidden, mentions, docs, transitive,
+                take(1)?,
+                take(2)?,
+                take(3)?,
+                take(4)?,
+                take(5)?,
+                take(6)?,
+                take(7)?,
+                take(8)?,
             ],
-            broken,
-            use_diags,
+            broken: take(11)?,
+            use_diags: take(12)?,
         })
+    }
+
+    pub(crate) fn digest(&self) -> &[u8] {
+        &self.sections[SECTIONS - 1]
     }
 }
 
@@ -364,20 +361,21 @@ pub(crate) fn hint_rows(index: &ImportIndex, name: &str) -> String {
 /// What the stage reads of the unit's dependency `iface`: the item blob,
 /// the names no export gives, the unit's modules and its deep hash.
 /// cost: O(the blob), copied once here and once into the stage.
-pub(crate) fn dependency(names: &Names<'_>, iface: &UnitIface, modules: &[&str]) -> Vec<u8> {
+pub(crate) fn dependency(iface: &HeldIface, modules: &[&str]) -> Vec<u8> {
+    let [blob, _, _, private, looped, uses, ..] = &iface.sections[..] else {
+        // ruled out: an interface is held with every section.
+        return Vec::new();
+    };
     let mut w = Writer::default();
-    w.blob(&iface.blob);
-    for rows in [&iface.private_names, &iface.loop_names, &iface.broken_names] {
-        let rows: Vec<_> = rows.iter().cloned().collect();
-        w.bytes.extend(hd_iface::encode_private_names(names, &rows));
+    w.blob(blob);
+    for rows in [&**private, &**looped, &*iface.broken, &**uses] {
+        w.bytes.extend_from_slice(rows);
     }
-    w.bytes
-        .extend(hd_iface::encode_module_uses(&iface.module_uses));
     w.len_of(modules);
     for m in modules {
         w.str(m);
     }
-    w.hash(iface.deep_hash);
+    w.hash(iface.deep);
     w.bytes
 }
 
@@ -585,7 +583,7 @@ mod tests {
     fn an_entry_takes_every_column() {
         let mut columns: Columns = std::array::from_fn(|k| Some(vec![u8::try_from(k).unwrap()]));
         let entry = UnitEntry::of(columns.clone()).unwrap();
-        assert_eq!((entry.reads[0], entry.sections[9][0]), (0, 10));
+        assert_eq!((entry.reads[0], entry.digest()[0]), (0, 8));
         assert_eq!((entry.broken[0], entry.use_diags[0]), (11, 12));
         columns[4] = None;
         assert_eq!(

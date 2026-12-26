@@ -28,10 +28,7 @@ pub use hd_base::{BuildProfile, EngineTarget, OptLevel, WasmTarget};
 use hd_base::{
     DefId, FileId, Hash128, ModuleId, NotImplemented, PathId, Span, StageResult, UnitId,
 };
-use hd_cache::{
-    CacheStore, EntryKind, FileApi, MemoryStore, check_key, hdr_key, iface_key, init_key,
-    parse_key, prog_key, reads_key, toolchain_key,
-};
+use hd_cache::{CacheStore, EntryKind, MemoryStore, init_key, parse_key, prog_key, toolchain_key};
 use hd_diag::{Code, DiagBuf, Severity};
 use hd_iface::iface::IfaceIndex;
 use hd_iface::{Item, ItemData, Items, ModOut, Names, Src, UnitIface};
@@ -68,8 +65,8 @@ mod diag_rows;
 pub mod diagnostics;
 mod front;
 use front::{
-    GraphClaim, GraphParts, Lines, body_index, cfg_body_key, configured_body_keys, encode_overlaps,
-    item_section, split_sections,
+    GraphClaim, GraphParts, HeldIface, Lines, body_index, cfg_body_key, configured_body_keys,
+    graph::Ended, item_section, split_sections,
 };
 mod host_declarations;
 pub mod ide;
@@ -761,7 +758,7 @@ pub struct Output {
     pub counters: Counters,
     pub report: PipelineReport,
     /// Each built unit interface's blob, by unit path.
-    pub ifaces: Vec<(String, Arc<[u8]>)>,
+    pub ifaces: Vec<(String, CacheSection)>,
     /// With [`Packages::resolve_trace`], each unit whose interface the run
     /// built, in build order.
     pub resolve_traces: Vec<ResolveTrace>,
@@ -919,8 +916,15 @@ struct IfaceFix {
 enum CheckInput {
     Row,
     Full,
-    Fetched(Hash128),
-    Fresh(Hash128),
+    Fetched,
+    Fresh,
+}
+
+/// What the build of a unit's interface leaves until the run takes it.
+struct Built {
+    broken: Vec<u8>,
+    /// For [`Packages::resolve_trace`].
+    trace: Option<(selfhost::UnitEntry, resolve_trace::Asked)>,
 }
 
 /// A module's `check` entry, as far as `prog_key` needs it.
@@ -1385,25 +1389,6 @@ fn language_modules(table: &ModuleTable) -> Vec<usize> {
 /// What the check stage gave of a module, until its check takes it.
 type GivenModule = Mutex<Option<CheckedModule>>;
 
-/// A user template of a unit's interface: its declaring module's path
-/// and its trait, `None` for a tuple template.
-type UnitTemplate = (String, Option<DefId>);
-
-/// What a key reads of a unit's closure, folded once per unit in
-/// dependency order (a Merkle digest, as a content-addressed build hashes
-/// a node over its inputs' hashes): the paths and deep hashes, the names
-/// hashes, and the user template modules of the closure. A key then
-/// hashes the digests of the units it reads directly, not each unit of
-/// their closures. Cost: O(direct uses + templates) per unit, once.
-struct Digest {
-    deep: Hash128,
-    /// The closure's [`UnitIface::visible_hash`]es: the part of each
-    /// interface a unit reads without naming its unit (#2986).
-    visible: Hash128,
-    names: Hash128,
-    templates: Arc<[UnitTemplate]>,
-}
-
 /// One tuple template's member steps, computed once (`docs/compiler/type-checking.md` (trait solver)
 /// §3.9); `None` for a template whose body does not check.
 type Plans = HashMap<DefId, Arc<[MemberStep]>>;
@@ -1680,27 +1665,21 @@ struct Run<'a> {
     files: skims::FileSkims<'a>,
     /// Module checks, unit fingerprints and headers in one source-set record.
     rows: rows::Rows<'a>,
-    /// Per unit: its closure digests ([`Run::digest`]), set once.
-    digests: Vec<OnceLock<Option<Arc<Digest>>>>,
-    /// Per unit: what a check of one of its modules reads of the units
-    /// ([`Run::check_reads`]), set once.
-    check_reads: Vec<OnceLock<Option<Hash128>>>,
-    /// Per unit: what a check reads of its interface by naming it
-    /// ([`Run::named_reads`]), set once.
-    named_reads: Vec<OnceLock<Option<Hash128>>>,
     /// One completed skim per module, supplied by `module_graph`.
     skim: Vec<SkimOut>,
     parse: Vec<OnceLock<Parse>>,
     /// The module graph and its units, built before the run
     /// ([`module_graph`]).
     graph: ModuleGraph,
+    /// The loop that says what the front half does next.
+    looping: front::graph::Loop,
+    /// What the units lead to by their uses alone.
     contexts: contexts::Contexts,
-    metadata_contexts: contexts::MetadataContexts,
-    iface: Vec<OnceLock<Option<Arc<UnitIface>>>>,
-    /// Per unit: what its uses report, found by the interface build this
-    /// run, taken by its `HeaderCheck` (#2626), so a cold build builds
-    /// each module scope once.
-    use_found: Vec<Mutex<Option<DiagBuf>>>,
+    /// What the checks of their modules read, once its interfaces are there.
+    views: contexts::Contexts,
+    iface: Vec<OnceLock<Option<HeldIface>>>,
+    /// Per unit, what its build of this run left beside its rows.
+    built: Vec<Mutex<Option<Built>>>,
     /// Per module: what the check stage gave of it and of those it is checked
     /// with, whose first it is, until each is taken ([`Run::given`]).
     given: Vec<OnceLock<Result<Vec<GivenModule>, NotImplemented>>>,
@@ -1720,10 +1699,6 @@ struct Run<'a> {
     /// Per module, the member steps of the tuple templates that it declares
     /// ([`Self::tuple_plan`]), made when a proof first goes through one.
     template_plans: Vec<OnceLock<Plans>>,
-    /// Per unit: the templates outside std that its interface holds, as
-    /// (declaring module path, trait), found on first use; the trait is
-    /// `None` for a tuple template.
-    unit_templates: Vec<OnceLock<Vec<UnitTemplate>>>,
     check: Vec<OnceLock<Option<CheckOut>>>,
     /// Per module, in a test run: the registrations its check entry holds.
     regs: Vec<OnceLock<Vec<crate::check::tests::TestReg>>>,
@@ -1741,7 +1716,9 @@ struct Run<'a> {
     /// The interfaces an earlier build left in [`Packages::reuse`], which
     /// this run takes where their keys still hold.
     reused: Option<&'a Reused>,
-    /// What this run leaves in an empty [`Packages::reuse`], by `reads_key`.
+    /// Each of them by the key of its unit's source, a member's own last.
+    left: Vec<(Hash128, &'a ReusedIface)>,
+    /// What this run leaves in an empty [`Packages::reuse`], by such keys.
     reusing: Option<Mutex<HashMap<Hash128, ReusedIface>>>,
     /// The item records the reused interfaces had decoded before this run
     /// took them, which its counters leave out.
@@ -1799,8 +1776,11 @@ struct RunCaches {
     entry_roots: OnceLock<hd_base::HashSet<DefId>>,
     /// Whether each instance argument only names toolchain declarations.
     std_arguments: Mutex<HashMap<Ty, bool>>,
-    language_metadata: OnceLock<Option<contexts::Metadata>>,
-    iface_index: IfaceIndex,
+    language_reach: OnceLock<contexts::Reach>,
+    /// The items of the interfaces, without those of `unindexed` yet
+    /// ([`Run::iface_index`]).
+    indexed: IfaceIndex,
+    unindexed: Mutex<Vec<UnitId>>,
     /// The package's `graph` entry this run fills on a miss.
     graph_parts: OnceLock<GraphParts>,
     program: OnceLock<Box<ProgramTables>>,
@@ -1824,29 +1804,15 @@ struct RunCaches {
     /// Per unit: whether it is an earlier REPL input's, read from the
     /// session ([`Run::read_kept`]), so it has no task.
     kept: OnceLock<Vec<bool>>,
-    /// Per module: whether the run checks its bodies
-    /// ([`TaskKind::ModulePrep`]), set with the run's tasks.
-    prepared: OnceLock<Vec<bool>>,
     /// `src/lib.hd`'s scope, kinds and items, lowered once for the REPL
     /// inputs' session scopes (`cli.repl.package.lib`).
     lib_scope: OnceLock<Option<LibScope>>,
-    /// For a narrowed check, once the skims are in: per module whether a
-    /// check root reaches it, and the units of those modules' closures
-    /// ([`Run::builds`], [`Run::builds_module`]).
-    check_scope: OnceLock<Option<(Vec<bool>, Vec<bool>)>>,
-    /// Real-use closure of the fixed implicit language providers, once per run.
-    language_units: OnceLock<Vec<UnitId>>,
     language_context: OnceLock<contexts::UnitSet>,
-    language_key: OnceLock<Option<Hash128>>,
     /// Std's import index as the store holds it, once the front stage asked.
     index_entry: OnceLock<Option<hd_iface::iface::ImportIndex>>,
     /// The job that builds it when neither the store nor an earlier run
     /// did.
     index_job: IndexJob,
-    /// For a REPL input's build, per unit: whether the input's closure or
-    /// the runtime's holds it ([`Run::builds`]); `None` for every other
-    /// run.
-    repl_scope: OnceLock<Option<Vec<bool>>>,
     diags: Mutex<DiagBuf>,
     source_error_reported: OnceLock<()>,
     counters: Mutex<Box<Counters>>,
@@ -2221,9 +2187,8 @@ pub struct Session {
 /// conformance case (#1423). The first build given an empty `Reuse` fills
 /// it with its interners and each interface it read or built. A later
 /// build adopts those interners and takes a unit's interface whenever
-/// its `iface` key and the deep hashes of the units it names are
-/// unchanged, so it neither reads nor decodes the entry again. Later
-/// builds only read it.
+/// its keys still hold, so it neither reads nor decodes the entry again.
+/// Later builds only read it.
 ///
 /// Cost: one map insert and a copy of the encoded interface and header
 /// per unit in the filling build. Later builds share the interface bytes
@@ -2285,7 +2250,7 @@ pub struct Discovered(Mutex<Option<Stamped>>);
 type Stamped = (modules::Listing, Vec<Option<Arc<str>>>);
 
 /// What [`Reuse`] holds: the filling build's interners, which the reused
-/// interfaces' items name, and the interfaces by their unit's `reads_key`.
+/// interfaces' items name, and the interfaces by the key of their unit's source.
 struct Reused {
     pool: Arc<InternPool>,
     paths: Arc<PathTable>,
@@ -2295,35 +2260,24 @@ struct Reused {
     member: Option<OnceLock<HashMap<Hash128, ReusedIface>>>,
 }
 
-impl Reused {
-    fn get(&self, key: &Hash128) -> Option<&ReusedIface> {
-        self.member
-            .as_ref()
-            .and_then(OnceLock::get)
-            .and_then(|local| local.get(key))
-            .or_else(|| self.ifaces.get(key))
-    }
-}
-
-/// One reused interface, with what decides whether a later build may take
-/// it: the reads its key was computed over, the key, and the deep hash of
-/// each unit it names. Its header findings re-emit against the reading
-/// build's files, as on a cache hit.
+/// One reused interface, as its row has it, with what the loop reads to decide
+/// whether a later build may take it: the key of what its build read, and the
+/// note of its row. Its findings re-emit against the reading build's files, as
+/// on a cache hit.
 struct ReusedIface {
-    reads: Vec<(String, bool)>,
-    key: Hash128,
-    iface: Arc<UnitIface>,
-    encoded: Arc<[u8]>,
-    /// What its uses reported, which has a stricter key than the interface
-    /// (in particular, body-only uses can change).
-    header: Option<(Hash128, Vec<u8>)>,
-    diags: IfaceDiags,
-    mentions: Vec<(String, Hash128)>,
+    read: Hash128,
+    note: Vec<u8>,
+    row: Arc<[u8]>,
+    /// Shared by the builds that take it, and decoded once for all.
+    made: Arc<OnceLock<Option<Arc<UnitIface>>>>,
+    /// The row of what its uses reported, by a stricter key than the
+    /// interface's (in particular, body-only uses can change).
+    header: Option<(Hash128, Arc<[u8]>)>,
 }
 
 /// A validated cache payload that retains the store's backing allocation.
-#[derive(Clone, Debug)]
-struct CacheSection {
+#[derive(Clone)]
+pub struct CacheSection {
     bytes: Arc<[u8]>,
     range: std::ops::Range<usize>,
 }
@@ -2333,6 +2287,20 @@ impl std::ops::Deref for CacheSection {
 
     fn deref(&self) -> &[u8] {
         &self.bytes[self.range.clone()]
+    }
+}
+
+impl PartialEq for CacheSection {
+    fn eq(&self, other: &Self) -> bool {
+        **self == **other
+    }
+}
+
+impl Eq for CacheSection {}
+
+impl std::fmt::Debug for CacheSection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} bytes", self.len())
     }
 }
 
@@ -2366,8 +2334,7 @@ fn cache_sections(
         .collect()
 }
 
-/// The sections of a REPL input's `iface`, header `graph` and `check`
-/// entries, as its build read or wrote them ([`Session::inputs`]). An
+/// A REPL input's interface, header findings and `check` entry, as its build read or wrote them ([`Session::inputs`]). An
 /// input's entries never change in its session: its text, `src/lib.hd`
 /// and the inputs before it are fixed until a rebuild starts a new one.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -2387,11 +2354,9 @@ struct InputEntries {
     /// brings in with `use` (`hd_syntax::top_level_names`), which a
     /// completion offers ([`ide`]).
     scope: Vec<String>,
-    iface: Option<Vec<Vec<u8>>>,
-    /// The other units its interface names, with their deep hashes,
-    /// which are fixed for the session too.
-    mentions: Option<Vec<(String, Hash128)>>,
-    header: Option<Vec<Vec<u8>>>,
+    iface: Option<HeldIface>,
+    /// What its uses report.
+    header: Option<Vec<u8>>,
     check: Option<Vec<Vec<u8>>>,
 }
 
@@ -3306,16 +3271,14 @@ fn run_setup<'r>(
             .collect(),
         files,
         rows,
-        digests: (0..nf).map(|_| OnceLock::new()).collect(),
-        check_reads: (0..nf).map(|_| OnceLock::new()).collect(),
-        named_reads: (0..nf).map(|_| OnceLock::new()).collect(),
         skim: skims,
         parse: (0..n).map(|_| OnceLock::new()).collect(),
         contexts: contexts::Contexts::new(nf),
-        metadata_contexts: contexts::MetadataContexts::new(nf),
+        views: contexts::Contexts::new(nf),
+        looping: front::graph::Loop::new(host.executor.threads(), n, nf),
         graph,
         iface: (0..nf).map(|_| OnceLock::new()).collect(),
-        use_found: (0..nf).map(|_| Mutex::default()).collect(),
+        built: (0..nf).map(|_| Mutex::default()).collect(),
         given: (0..n).map(|_| OnceLock::new()).collect(),
         file_keys: (0..n).map(|_| OnceLock::new()).collect(),
         together: (0..nf).map(|_| OnceLock::new()).collect(),
@@ -3323,7 +3286,6 @@ fn run_setup<'r>(
         unsupported: Mutex::default(),
         resolve_traces: packages.resolve_trace.then(Default::default),
         template_plans: (0..n).map(|_| OnceLock::new()).collect(),
-        unit_templates: (0..nf).map(|_| OnceLock::new()).collect(),
         check: (0..n).map(|_| OnceLock::new()).collect(),
         regs: (0..n).map(|_| OnceLock::new()).collect(),
         dbg_refs: (0..n).map(|_| OnceLock::new()).collect(),
@@ -3338,6 +3300,13 @@ fn run_setup<'r>(
         map_instructions: packages.instruction_origins,
         session: packages.session,
         reused,
+        left: (reused.into_iter())
+            .flat_map(|r| {
+                let member = r.member.as_ref().and_then(OnceLock::get);
+                r.ifaces.iter().chain(member.into_iter().flatten())
+            })
+            .map(|(own, left)| (*own, left))
+            .collect(),
         reusing: (packages.reuse.is_some()
             && reused.is_none_or(|seed| {
                 matches!(goal, Goal::Analyze)
@@ -3435,7 +3404,6 @@ fn run_output(
     };
     let records = phase("records");
     if !host.std.has_read_errors() {
-        run.rows.finish(&run.table);
         if let Some(hit) = run.files.finish(&run.table) {
             let mut c = lock(&run.counters);
             let kind = EntryKind::Depfiles.as_str();
@@ -3451,18 +3419,12 @@ fn run_output(
     let _span = phase("output");
     let mut counters = *std::mem::take(&mut *lock(&run.counters));
     // The interface item records this run decoded from blobs (#213).
-    counters.iface_records = run
-        .iface
-        .iter()
-        .filter_map(|i| i.get().cloned().flatten())
-        .map(|i| i.items.decoded())
-        .sum();
-    counters.iface_other_records = run
-        .iface
-        .iter()
-        .filter_map(|i| i.get().cloned().flatten())
-        .map(|i| i.items.decoded_other())
-        .sum();
+    for held in run.iface.iter().filter_map(|i| i.get()?.as_ref()) {
+        if let Some(Some(iface)) = held.made.get() {
+            counters.iface_records += iface.items.decoded();
+            counters.iface_other_records += iface.items.decoded_other();
+        }
+    }
     // A reused interface's records an earlier build decoded are its.
     let (records, other) = *lock(&run.reused_records);
     counters.iface_records -= records;
@@ -3515,7 +3477,7 @@ fn run_output(
         .table
         .units
         .iter()
-        .filter_map(|f| Some((f.path.clone(), run.iface_of(f.id)?.blob.clone())))
+        .filter_map(|f| Some((f.path.clone(), run.held(f.id)?.sections[0].clone())))
         .collect();
     let scopes = if packages.doc_scopes {
         run.doc_scopes()
@@ -4202,31 +4164,48 @@ impl Run<'_> {
         });
         let t0 = self.host.clock.now_ns();
         let mut child_ns = 0;
-        match kind {
+        let ended = match kind {
             // module_graph has already completed every skim. UnitGraph
             // accounts for them together, so there is no per-file work.
-            TaskKind::Skim(_) => {}
-            TaskKind::UnitGraph => self.unit_graph(sp),
-            TaskKind::UnitIface(f) => self.unit_iface(f as usize),
-            TaskKind::HeaderCheck(f) => self.header_check(f as usize),
-            TaskKind::InitOrder(f) => self.init_order(f as usize),
-            TaskKind::Coherence => self.coherence(),
-            TaskKind::ModulePrep(m) => child_ns = self.module_prep(m as usize),
-            TaskKind::PackageResult => self.package_result(sp),
-            TaskKind::Ext(ExtTask::Collect) => self.collect(sp),
-            TaskKind::Ext(ExtTask::Link) => self.link(),
-            // A file a `parse` entry says parses cleanly is not read for it.
-            TaskKind::Parse(f) => {
-                self.parses(f as usize);
+            TaskKind::Skim(_) => None,
+            TaskKind::UnitGraph => {
+                self.unit_graph(sp);
+                None
             }
-        }
+            TaskKind::UnitIface(f) => Some(self.unit_iface(f as usize)),
+            TaskKind::HeaderCheck(f) => Some(self.header_check(f as usize)),
+            TaskKind::InitOrder(f) => {
+                self.init_order(f as usize);
+                None
+            }
+            TaskKind::Coherence => {
+                self.coherence();
+                None
+            }
+            TaskKind::ModulePrep(m) => {
+                let row;
+                (child_ns, row) = self.module_prep(m as usize);
+                Some(Ended::Checked(m as usize, row))
+            }
+            TaskKind::PackageResult => {
+                self.package_result(sp);
+                None
+            }
+            TaskKind::Ext(ExtTask::Collect) => {
+                self.collect(sp);
+                None
+            }
+            TaskKind::Ext(ExtTask::Link) => {
+                self.link();
+                None
+            }
+            // A file a `parse` entry says parses cleanly is not read for it.
+            TaskKind::Parse(f) => Some(Ended::Parsed(f as usize, self.parses(f as usize))),
+        };
         if self.host.std.has_read_errors() {
-            // Do not mark a failed-input task complete: Rows owns and
-            // abandons its unpublished phase claim when the run drops.
+            // The loop hears nothing of a failed input, so the run stores no
+            // row of it, and its claims end when it drops.
             return;
-        }
-        if let TaskKind::UnitIface(f) | TaskKind::HeaderCheck(f) = kind {
-            self.rows.unit_done(&self.table, f as usize);
         }
         let mut c = lock(&self.counters);
         *c.tasks.entry(kind.name()).or_default() += 1;
@@ -4236,6 +4215,10 @@ impl Run<'_> {
             .now_ns()
             .saturating_sub(t0)
             .saturating_sub(child_ns);
+        drop(c);
+        if let Some(ended) = ended {
+            self.ended(sp, ended);
+        }
     }
 
     /// Records a stage's answer. A "not implemented" answer is counted and
@@ -4513,7 +4496,7 @@ impl Run<'_> {
         }
         for f in 0..self.table.units.len() {
             if let Some(i) = self.iface_of(UnitId::from_raw(u32_of(f))) {
-                items.add_interface(i);
+                items.add_interface(Arc::clone(i));
             }
         }
         let mut listed = HashSet::default();
@@ -6198,20 +6181,15 @@ impl Run<'_> {
             .module(module)
             .is_some_and(|m| self.table.modules[m.idx()].role == hd_project::Role::Test)
     }
-    fn iface(&self, unit: u32) -> Option<Arc<UnitIface>> {
-        // A use from outside the test unit never reads it: only test code
-        // may use test code, and it is all in that one unit
-        // (`module.test.non-test-use.test-module`). Whether it is built
-        // yet must not decide the answer.
-        let f = UnitId::from_raw(unit);
-        let tests = self.table.units[f.idx()]
+    /// Whether unit `f` is of tests. A use from outside of it never reads
+    /// it: only test code may use test code, and it is all in that one unit
+    /// (`module.test.non-test-use.test-module`). Whether it is built yet must
+    /// not decide the answer.
+    fn of_tests(&self, f: UnitId) -> bool {
+        self.table.units[f.idx()]
             .modules
             .first()
-            .is_some_and(|m| self.table.modules[m.idx()].role == hd_project::Role::Test);
-        if tests {
-            return None;
-        }
-        self.iface_of(f)
+            .is_some_and(|m| self.table.modules[m.idx()].role == hd_project::Role::Test)
     }
 }
 

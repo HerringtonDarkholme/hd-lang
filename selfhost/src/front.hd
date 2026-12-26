@@ -13,6 +13,8 @@
 ## - `apart` and the paths of units, each on a line after `+`, or after `-` when
 ##   no job checks its modules: the implementations of the program that overlap
 ##   and that no check finds (`pkg.check.coherence.apart`).
+## - `graph start` and `graph told`: the loop of the run's front half, which
+##   names the other jobs (`pkg.graph.job`).
 ## - `editor` and a question about the names of a module (`pkg.ide.answer`).
 ##
 ## What a job makes stays for the jobs after it, on this heap and in these
@@ -47,6 +49,8 @@ use pkg.check.members.{Asks, no_asks}
 use pkg.check.told.{Told, nothing_told}
 use pkg.check.plans.encode_plans
 use pkg.driver.{Driver, new_driver}
+use pkg.graph.job.{of_graph, run_graph}
+use pkg.graph.run.Run
 use pkg.host.Compiler
 use pkg.ide.answer.{answer as editor_answer, asked}
 use pkg.ide.context.context_at
@@ -60,6 +64,7 @@ use pkg.resolve.module.{ModuleOut, Parts, module_out, parts_of}
 use pkg.resolve.unit.{UnitOut, build_unit}
 use pkg.resolve.world.{Answers, Goal, Questions, Store, UnitIn, new_store, read_job}
 use pkg.syntax.columns.give
+use pkg.types.wire.writer
 
 # A unit this run built, which its modules' jobs read.
 struct Held:
@@ -142,6 +147,8 @@ pub struct Front:
     asks: *mut Asks
     # What the declarations that a body names say, of every job.
     told: *mut Told
+    # The loop of the run, in the instance that has it.
+    graph: (*mut Run)? = .None
 
 pub fn new_front(compiler: *mut dyn Compiler) -> Front:
     Front {
@@ -155,6 +162,12 @@ pub fn new_front(compiler: *mut dyn Compiler) -> Front:
 impl Front:
     ## Does `job`, which is not empty.
     pub fn run(&mut self, job: List[u8]) -> void:
+        if of_graph(&job):
+            driver := self.driver
+            let (run, todo) = run_graph(self.graph, job, fn(what): driver.raw(what))
+            self.graph = .Some(run)
+            self.compiler.bytes(1, &todo)
+            return
         for lines in asked(&job):
             self.compiler.bytes(1, &editor_answer(&lines, self.store, self.driver))
             return
@@ -259,10 +272,10 @@ fn resolve(front: &mut Front, job: List[u8]) -> void:
     compiler.bytes(5, &entry.private_names)
     compiler.bytes(6, &entry.loop_names)
     compiler.bytes(7, &entry.module_uses)
-    compiler.bytes(8, &entry.hidden)
-    compiler.bytes(9, &entry.mentions)
-    compiler.bytes(10, &entry.docs)
-    compiler.bytes(11, &entry.transitive)
+    compiler.bytes(8, &entry.docs)
+    let mut digest = writer()
+    entry.digest.write(&mut digest)
+    compiler.bytes(9, &digest.bytes)
     compiler.bytes(12, &encode_names(&built.names.broken_names))
     compiler.bytes(13, &encode_diags(&sources, &built.use_diags))
     store.add(unit.path, unit_iface(&unit, &built, &entry))

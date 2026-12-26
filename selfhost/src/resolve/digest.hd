@@ -1,0 +1,112 @@
+## What the keys of a run read of a unit's interface, so that none of them
+## opens it (`pkg.graph`): its hashes, the units it names, and what of its
+## declarations a unit reads that does not name them. [`Digest.write`] makes a
+## section of the interface's entry.
+##
+## Precedent: rustc's red-green marking compares fingerprints that its
+## dependency graph holds, and loads a query's result only when one is asked
+## for. Cost: linear in the names that a digest holds, none of which is an
+## item's.
+use pkg.hash.xxh3.Hash128
+use pkg.types.wire.{Reader, Writer}
+
+@derive(Clone)
+pub struct Digest:
+    ## The hash of what a unit that names this one reads.
+    pub api: Hash128
+    ## The hash of every item, which coherence and the unit's own checks read.
+    pub heads: Hash128
+    ## The hash of what a unit that only reaches this one reads.
+    pub visible: Hash128
+    ## The hash of the names that no use reaches, which a failed lookup reads.
+    pub names: Hash128
+    ## Whether the entry holds diagnostics, and whether an implementation.
+    pub reports: bool
+    pub implements: bool
+    ## The units whose functions or bindings it names, and every unit it names.
+    pub values: List[string]
+    pub mentions: List[string]
+    ## The modules outside std that declare a template, each with the trait of
+    ## a derive template, or `""` for one of tuples or unions.
+    pub templates: List[(string, string)]
+    ## The traits that it exports under another name, each with that name.
+    pub renames: List[(string, string)]
+    ## The trait of each implementation whose trait and target are both other
+    ## units': no owner's unit leads to it.
+    pub loose: List[string]
+
+fn pairs(w: &mut Writer, rows: &List[(string, string)]) -> void:
+    w.len(rows.len())
+    for (a, b) in rows:
+        w.str(a)
+        w.str(b)
+
+fn paths(w: &mut Writer, rows: &List[string]) -> void:
+    w.len(rows.len())
+    for p in rows:
+        w.str(*p)
+
+impl Digest:
+    pub fn write(&self, w: &mut Writer) -> void:
+        w.hash(self.api)
+        w.hash(self.heads)
+        w.hash(self.visible)
+        w.hash(self.names)
+        w.u8(if self.reports: 1 else: 0)
+        w.u8(if self.implements: 1 else: 0)
+        paths(w, &self.values)
+        paths(w, &self.mentions)
+        pairs(w, &self.templates)
+        pairs(w, &self.renames)
+        paths(w, &self.loose)
+
+## Reads what [`Digest.write`] wrote; the reader is bad when it is no digest.
+pub fn read_digest(r: &mut Reader) -> Digest:
+    Digest {
+        api: r.hash(),
+        heads: r.hash(),
+        visible: r.hash(),
+        names: r.hash(),
+        reports: r.u8() != 0,
+        implements: r.u8() != 0,
+        values: read_paths(r),
+        mentions: read_paths(r),
+        templates: read_pairs(r),
+        renames: read_pairs(r),
+        loose: read_paths(r),
+    }
+
+pub fn read_paths(r: &mut Reader) -> List[string]:
+    [for _ in 0..r.count() => r.str()]
+
+fn read_pairs(r: &mut Reader) -> List[(string, string)]:
+    [for _ in 0..r.count() => (r.str(), r.str())]
+
+tests:
+    use pkg.types.wire.{reader, writer}
+
+    it("a digest reads back as it was written, and a cut one is bad"):
+        h := fn(lo: u64) -> Hash128: Hash128 { lo, hi: lo + 1 }
+        d := Digest {
+            api: h(1),
+            heads: h(2),
+            visible: h(3),
+            names: h(4),
+            reports: true,
+            implements: false,
+            values: ["a.b"],
+            mentions: ["a.b", "std.cmp"],
+            templates: [("app.t", "app.t.Show"), ("app.t", "")],
+            renames: [("app.t.Show", "Shown")],
+            loose: ["std.cmp.Eq"],
+        }
+        let mut w = writer()
+        d.write(&mut w)
+        let mut r = reader(w.bytes.clone())
+        let mut again = writer()
+        read_digest(&mut r).write(&mut again)
+        assert(r.at_end())
+        assert_equal(&again.bytes, &w.bytes)
+        let mut cut = reader(w.bytes.slice(0, w.bytes.len() - 1))
+        _ := read_digest(&mut cut)
+        assert(!cut.ok())

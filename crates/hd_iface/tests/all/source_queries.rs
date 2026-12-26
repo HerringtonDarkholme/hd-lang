@@ -12,7 +12,6 @@ use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 use hd_testkit::parse;
 use hd_types::AdtId;
 use hd_types::{InternPool, TyData};
-use std::sync::Arc;
 
 fn node<'a>(src: &Src<'a>, kind: SyntaxKind) -> Result<NodeRef<'a>, &'static str> {
     src.root()
@@ -188,9 +187,6 @@ fn declaration_views_report_names_blocks_and_only_derived_nominal_impls() -> Res
         "app.data",
         super::resolved::held(&names, &[record.clone(), derived]),
         Vec::new(),
-        Arc::from([]),
-        None,
-        &[],
         Vec::new(),
     );
     let unit_id = UnitId::from_raw(0);

@@ -1,0 +1,300 @@
+## The loop of a run against a compiler that only counts: which jobs a cold
+## run, a warm one and one after an edit ask for, in any order of their ends,
+## and what the loop costs.
+use std.mem.replace
+use pkg.graph.given.{
+    ANALYZE,
+    DERIVES,
+    Given,
+    HAS_TESTS,
+    Module,
+    NONE,
+    Package,
+    READ,
+    SUPPLIED_STD,
+    TESTS,
+    Unit,
+}
+use pkg.graph.rows.Bytes
+use pkg.graph.run.{Do, Ended, Store, new_run}
+use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.resolve.digest.Digest
+use pkg.types.wire.writer
+
+# A module of a project, in a unit of its own: the modules it uses, the
+# versions of what it exports by name, of what it exports by no name, and
+# of its bodies.
+@derive(Clone)
+struct Source:
+    uses: List[usize]
+    api: usize = 0
+    visible: usize = 0
+    body: usize = 0
+    broken: bool = false
+
+# What a run leaves behind: the index of each set.
+struct Disk:
+    records: Map[usize, List[u8]] = {}
+    claims: List[string] = []
+
+impl Store for Disk:
+    fn claim(&mut self, package: usize, key: Hash128) -> bool:
+        self.claims.push("$package ${key.hex()}")
+        true
+
+    fn record(&mut self, set: usize) -> List[u8]:
+        self.records.get(&set).map_or([], fn(r): r.clone())
+
+    fn text(&mut self, m: usize) -> string:
+        "Shown$m"
+
+fn hash(text: string) -> Hash128:
+    xxh3_128(&text.to_utf8())
+
+# The run of a check of `sources`, the first of which is std's and is read
+# by all.
+fn given(sources: &List[Source]) -> Given:
+    zero := hash("")
+    n := sources.len()
+    Given {
+        flags: ANALYZE | SUPPLIED_STD,
+        toolchain: zero,
+        root: zero,
+        settings: zero,
+        fuel: .None,
+        hosts: .None,
+        packages: [for p in 0..2usize => Package {
+            key: hash("package $p"),
+            fetched: false,
+            partial: false,
+            record: hash("record $p"),
+            requires: [],
+            roots: zero,
+        }],
+        modules: [for (m, s) in sources.iter().enumerate() => Module {
+            path: "m$m",
+            file: "m$m.hd",
+            package: if m == 0: 1 else: 0,
+            unit: m,
+            flags: READ,
+            len: 100,
+            source: hash("${s.api} ${s.visible} ${s.body} ${s.broken}"),
+            tokens: hash("${s.api} ${s.visible} ${s.body}"),
+            api: hash("${s.api} ${s.visible}"),
+            docs: zero,
+            templates: hash("${s.body}"),
+            publication: zero,
+            roots: zero,
+            boundary: .None,
+            uses: s.uses.clone(),
+            test_uses: [],
+        }],
+        units: [for (m, s) in sources.iter().enumerate() => Unit {
+            path: "m$m",
+            package: if m == 0: 1 else: 0,
+            modules: [m],
+            uses: s.uses.clone(),
+            namespace: false,
+        }],
+        order: [for m in 0..n => m],
+        language: [0],
+        runtime: [],
+        entry: NONE,
+        input: NONE,
+        library: NONE,
+        inputs: [],
+        kept: [],
+        reused: [],
+    }
+
+fn note(s: &Source, templates: List[(string, string)]) -> List[u8]:
+    let mut reads = writer()
+    reads.len(s.uses.len())
+    for u in &s.uses:
+        reads.str("m$u")
+        reads.u8(1)
+    let mut w = writer()
+    w.blob(&reads.bytes)
+    Digest {
+        api: hash("${s.api} ${s.visible}"),
+        heads: hash("${s.api} ${s.visible}"),
+        visible: hash("${s.visible}"),
+        names: hash(""),
+        reports: false,
+        implements: false,
+        values: [],
+        mentions: [],
+        templates,
+        renames: [],
+        loose: [],
+    }.write(&mut w)
+    w.bytes
+
+# What a run did: the jobs it asked for, sorted, and its steps.
+struct Did:
+    jobs: List[string] = []
+    reported: List[string] = []
+    steps: usize = 0
+    calls: usize = 0
+
+# Runs `g` to its end: the jobs asked for end one at a time, the last
+# first when `last`, else the first.
+fn play_given(
+    g: Given,
+    sources: &List[Source],
+    disk: *mut Disk,
+    last: bool,
+    templates: bool,
+) -> Did:
+    let mut did = Did {}
+    run := box(new_run(box(g), disk))
+    let mut asked: List[Ended] = []
+    let mut todo = run.start()
+    while true:
+        did.calls += 1
+        for next in replace(&mut todo, []):
+            match next:
+                .Parse(m, _) =>
+                    asked.push(.Parsed(m, !sources[m].broken))
+                    did.jobs.push("parse $m")
+                .Build(u, _) =>
+                    declared := if templates && u == 1: [("m1", "m1.Shown1")] else: []
+                    asked.push(.Built(u, note(&sources[u], declared), 10, 4))
+                    did.jobs.push("build $u")
+                .Uses(u, _, _, _) =>
+                    asked.push(.Used(u, .Some(4)))
+                    did.jobs.push("uses $u")
+                .Check(m, _, row, _) =>
+                    if row.is_none():
+                        did.jobs.push("check $m")
+                    asked.push(
+                        .Checked(m, if row.is_none() && !sources[m].broken: .Some(20) else: .None)
+                    )
+                .Report(u, _, _, _) => did.reported.push("$u")
+                .Write(set, index, _, changed) =>
+                    if changed:
+                        did.jobs.push("write $set")
+                    disk.records[set] = index
+                .Finish(steps) =>
+                    did.steps = steps
+                    assert(asked.is_empty())
+                    did.jobs.sort()
+                    did.reported.sort()
+                    return did
+                _ => pass
+        assert(!asked.is_empty())
+        todo = run.told([if last: asked.pop().expect("a job") else: asked.remove(0)])
+    did
+
+fn play(sources: &List[Source], disk: *mut Disk, last: bool) -> Did:
+    play_given(given(sources), sources, disk, last, false)
+
+fn disk() -> *mut Disk:
+    box(Disk {})
+
+fn source(uses: List[usize]) -> Source:
+    let mut uses = uses
+    uses.insert(0, 0)
+    Source { uses }
+
+# Std, and 1 <- 2 <- 3 <- 4.
+fn chain() -> List[Source]:
+    [Source { uses: [] }, source([]), source([1]), source([2]), source([3])]
+
+it("a cold run does each job once, in any order, and a warm one none"):
+    jobs := [
+        "build 0", "build 1", "build 2", "build 3", "build 4", "check 1", "check 2", "check 3",
+        "check 4", "parse 0", "parse 1", "parse 2", "parse 3", "parse 4", "write 0", "write 1",
+        "write 3",
+    ]
+    for last in [false, true]:
+        kept := disk()
+        cold := play(&chain(), kept, last)
+        assert_equal(&cold.jobs, &jobs)
+        assert_equal(&cold.reported, &["0", "1", "2", "3", "4"])
+        warm := play(&chain(), kept, last)
+        assert_equal(&warm.jobs, &[])
+        assert_equal(&warm.reported, &["0", "1", "2", "3", "4"])
+        assert_equal(warm.calls, 5)
+
+it("an edit stops where what it changed is not read"):
+    for last in [false, true]:
+        kept := disk()
+        _ := play(&chain(), kept, last)
+        let mut edited = chain()
+        edited[1].body = 1
+        assert_equal(&play(&edited, kept, last).jobs, &["check 1", "parse 1", "write 0"])
+        # A name that 2 alone may read. Its own interface is the same.
+        edited[1].api = 1
+        assert_equal(
+            &play(&edited, kept, last).jobs,
+            &["build 1", "build 2", "check 1", "check 2", "parse 1", "write 0", "write 1"],
+        )
+
+it("what no name leads to is read by all that reach it"):
+    kept := disk()
+    _ := play(&chain(), kept, true)
+    let mut edited = chain()
+    edited[1].visible = 1
+    did := play(&edited, kept, true)
+    assert_equal(
+        [for j in &did.jobs if j.starts_with("check") => *j],
+        ["check 1", "check 2", "check 3", "check 4"],
+    )
+
+it("a file that does not parse is checked by every run"):
+    kept := disk()
+    let mut sources = chain()
+    sources[2].broken = true
+    _ := play(&sources, kept, true)
+    assert_equal(&play(&sources, kept, true).jobs, &["build 2", "check 2", "parse 2"])
+
+it("a template's body is read by the modules that name its trait"):
+    with := fn(derives: u32, body: usize) -> (Given, List[Source]):
+        let mut sources = chain()
+        sources[1].body = body
+        let mut g = given(&sources)
+        for m in 1..5usize:
+            g.modules[m].flags |= if m == 1 || m == 3: derives else: 0
+        (g, sources)
+    kept := disk()
+    let (g, sources) = with(DERIVES, 0)
+    _ := play_given(g, &sources, kept, true, true)
+    let (g, sources) = with(DERIVES, 1)
+    # Module 3's text is `Shown3`, which names no `Shown1`.
+    assert_equal(
+        &play_given(g, &sources, kept, true, true).jobs,
+        &["check 1", "parse 1", "write 0"],
+    )
+
+it("a tests block widens what a check reads, and not the graph"):
+    let mut sources = chain()
+    sources[4].uses = [0]
+    with := fn(sources: &List[Source]) -> Given:
+        let mut g = given(sources)
+        g.flags |= TESTS
+        g.modules[1].flags |= HAS_TESTS
+        g.modules[1].test_uses = [4]
+        g
+    kept := disk()
+    _ := play_given(with(&sources), &sources, kept, true, false)
+    sources[4].api = 1
+    assert_equal(
+        &play_given(with(&sources), &sources, kept, true, false).jobs,
+        &["build 4", "check 1", "check 4", "parse 4", "write 0", "write 1"],
+    )
+
+it("the loop is linear in a project's units and uses"):
+    wide := fn(n: usize) -> List[Source]:
+        let mut out = [Source { uses: [] }]
+        for m in 1..n:
+            out.push(source([for k in 1..4usize if m > k => m - k]))
+        out
+    cost := fn(n: usize) -> usize:
+        kept := disk()
+        cold := play(&wide(n), kept, false)
+        warm := play(&wide(n), kept, false)
+        assert_equal(&warm.jobs, &[])
+        cold.steps + warm.steps
+    let (small, large) = (cost(200), cost(800))
+    assert(large < small * 5, "$small steps grew to $large")

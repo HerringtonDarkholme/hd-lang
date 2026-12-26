@@ -125,7 +125,7 @@ pub(crate) struct Package<'a> {
     /// Full module paths visible to external importers, from the checker.
     pub(crate) doc_pages: &'a [String],
     /// The run's unit interfaces, by unit path.
-    pub(crate) ifaces: &'a [(String, Arc<[u8]>)],
+    pub(crate) ifaces: &'a [(String, hd_driver::CacheSection)],
     /// `--private`: the private items and members too.
     pub(crate) private: bool,
     /// The scope of each module, by its full path: what `` [`NAME`] ``

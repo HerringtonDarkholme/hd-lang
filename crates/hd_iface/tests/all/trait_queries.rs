@@ -1,7 +1,5 @@
 //! Declaration queries over real local and decoded interface items.
 
-use std::sync::Arc;
-
 use hd_base::{DefId, UnitId};
 use hd_iface::iface::IfaceIndex;
 use hd_iface::{
@@ -39,9 +37,6 @@ fn with_lookups(mut test: impl FnMut(Names<'_>, &Lookup<'_>)) {
         "app",
         super::resolved::held(&names, &decoded),
         exports,
-        Arc::from(bytes),
-        None,
-        &[],
         Vec::new(),
     );
     let unit = UnitId::from_raw(0);
@@ -97,9 +92,6 @@ fn shared_lookup_preserves_duplicate_identity_recovery_and_visibility() -> Resul
         "first",
         super::resolved::held(&names, &[item.clone()]),
         Vec::new(),
-        Arc::from([]),
-        None,
-        &[],
         Vec::new(),
     );
     item.public = true;
@@ -107,9 +99,6 @@ fn shared_lookup_preserves_duplicate_identity_recovery_and_visibility() -> Resul
         "second",
         super::resolved::held(&names, &[item]),
         Vec::new(),
-        Arc::from([]),
-        None,
-        &[],
         Vec::new(),
     );
     let (a, b) = (UnitId::from_raw(0), UnitId::from_raw(1));

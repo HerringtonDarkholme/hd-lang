@@ -11,6 +11,7 @@ use hd_diag::{Code, DiagBuf, FixSafety, Severity};
 use crate::Lines;
 
 /// Writes every row of `diags`; `labels` writes row `i`'s labels.
+#[cfg(feature = "analysis")]
 pub(crate) fn write_rows(
     w: &mut Writer,
     diags: &DiagBuf,

@@ -9,13 +9,25 @@
 ## and `deep` over the units it names in turn. A body or comment edit
 ## moves none. Cost: at most three encodings of the items, and one visit
 ## per distinct type for each question about what they name.
+use std.collections.Set
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.resolve.anchor.{AnchorRow, encode_diags}
-use pkg.resolve.heads.{BINDING, FN}
-use pkg.resolve.item.{Export, FnSig, Generic, Item, encode_items, record_params}
+use pkg.resolve.digest.Digest
+use pkg.resolve.heads.{BINDING, FN, TRAIT}
+use pkg.resolve.item.{
+    Export,
+    FnSig,
+    Generic,
+    Item,
+    TEMPLATE,
+    encode_items,
+    is_template,
+    record_params,
+}
 use pkg.resolve.names.Names
 use pkg.resolve.unit.UnitOut
 use pkg.resolve.world.{Answers, Iface, Store, UnitIn}
+use pkg.types.impls.head_key
 use pkg.types.intern.NONE
 use pkg.types.pool.Pool
 use pkg.types.wire.{Writer, writer}
@@ -28,18 +40,12 @@ pub struct IfaceOut:
     pub private_names: List[u8]
     pub loop_names: List[u8]
     pub module_uses: List[u8]
-    ## The hash of the items a dependent reads, when that leaves some out.
-    pub hidden: List[u8]
-    pub mentions: List[u8]
     pub docs: List[u8]
     pub diags: List[u8]
-    pub transitive: List[u8]
     pub reads: List[u8]
-    pub api: Hash128
-    pub heads: Hash128
+    ## What the run's keys read of it.
+    pub digest: Digest
     pub deep: Hash128
-    pub visible: Hash128
-    pub names: Hash128
 
 ## A hash of what the writer holds after `tag` (`StableHasher::new`), which
 ## [`finish`] gives.
@@ -343,7 +349,8 @@ fn encode_reads(store: &Store, unit: string, world: &mut Answers) -> List[u8]:
         w.u8(if opened: 1 else: 0)
     w.bytes
 
-fn deep_hash(api: Hash128, mentions: &List[(string, Hash128)]) -> Hash128:
+## The hash of an interface over those of the units it names.
+pub fn deep_hash(api: Hash128, mentions: &List[(string, Hash128)]) -> Hash128:
     let mut w = tagged("deep")
     w.hash(api)
     w.len(mentions.len())
@@ -408,10 +415,8 @@ pub fn write_iface(
     api_items := [for it in &items if !hidden.contains_key(&it.def) => *it]
     let heads = xxh3_128(&blob)
     let api = heads
-    let mut hidden_hash = writer()
     if !hidden.is_empty():
         api = xxh3_128(&encode_items(names, &api_items, exports, &built.unit.module_marks))
-        hidden_hash.hash(api)
     module_uses := encode_module_uses(&built.names.module_uses)
     if !built.names.module_uses.is_empty():
         heads = uses_hash(heads, &module_uses)
@@ -422,17 +427,7 @@ pub fn write_iface(
         match store.deep_of(world, u):
             .Some(deep) => mentions.push((u, deep))
             .None => pass
-    let mut transitive = writer()
-    transitive.hash(visible)
-    encode_paths(
-        &mut transitive,
-        &units_of(store, world, unit.path, &named_values(&names.pool, &items, exports)),
-    )
-    # The entry lists the units it names in the build's order.
-    let mut ranked = [for (u, _) in &mentions => (world.rank_of(u), u)]
-    ranked.sort()
-    let mut named = writer()
-    encode_paths(&mut named, &[for (_, u) in &ranked => u])
+    values := units_of(store, world, unit.path, &named_values(&names.pool, &items, exports))
     broken := &built.names.broken_names
     if !broken.is_empty():
         let mut w = tagged("iface-broken")
@@ -446,25 +441,78 @@ pub fn write_iface(
     let mut both = tagged("iface-names")
     both.raw(&private_names)
     both.raw(&loop_names)
+    diags := encode_diags(&[for m in &unit.mods => m.src], &built.diags)
+    digest := Digest {
+        api,
+        heads,
+        visible,
+        names: finish(&both),
+        reports: !built.diags.rows.is_empty(),
+        implements: items.any(fn(it): it.of_trait()),
+        values,
+        mentions: [for (u, _) in &mentions => u],
+        templates: templates_of(names, &items),
+        renames: renames_of(names, exports),
+        loose: loose_of(names, &[for m in &unit.mods => m.path], &items),
+    }
     IfaceOut {
         blob,
         anchors: encode_anchors(&items, &built.anchors),
         private_names,
         loop_names,
         module_uses,
-        hidden: hidden_hash.bytes,
-        mentions: named.bytes,
         docs: encode_docs(&items),
-        diags: encode_diags(&[for m in &unit.mods => m.src], &built.diags),
-        transitive: transitive.bytes,
+        diags,
         reads: encode_reads(store, unit.path, world),
-        api,
-        heads,
         deep: deep_hash(api, &mentions),
-        visible,
-        names: finish(&both),
+        digest,
         items,
     }
+
+# The modules outside std that declare a template among `items`, as
+# `Digest.templates`.
+fn templates_of(names: &Names, items: &List[*Item]) -> List[(string, string)]:
+    let mut out: Set[(string, string)] = Set::new()
+    for it in items:
+        match &it.data:
+            .Impl(d) if is_template(d.kind) =>
+                module := names.module_of(names.module_node(it.def))
+                if !module.starts_with("std."):
+                    _ := out.insert(
+                        (module, if d.kind == TEMPLATE: names.path(d.trait_def) else: "")
+                    )
+            _ => pass
+    let mut rows: List[(string, string)] = out.into_iter().collect()
+    rows.sort()
+    rows
+
+# The traits that `exports` give another name than their own, as
+# `Digest.renames`.
+fn renames_of(names: &Names, exports: &List[Export]) -> List[(string, string)]:
+    [for e in exports if e.kind == TRAIT && e.name != names.display_name(e.def) => (
+        names.path(e.def),
+        e.name,
+    )]
+
+# The traits of the implementations among `items` whose trait and target are
+# both of other units than the one of `modules`, as `Digest.loose`.
+fn loose_of(names: &mut Names, modules: &List[string], items: &List[*Item]) -> List[string]:
+    let mut own: Set[u32] = Set::new()
+    for m in modules:
+        _ := own.insert(names.module(*m))
+    let mut out: Set[string] = Set::new()
+    for it in items:
+        match &it.data:
+            .Impl(d) if it.of_trait() =>
+                target := match head_key(&names.pool, d.self_ty):
+                    .Ctor(def) => own.contains(&names.module_node(def))
+                    _ => false
+                if !target && !own.contains(&names.module_node(d.trait_def)):
+                    _ := out.insert(names.path(d.trait_def))
+            _ => pass
+    let mut rows: List[string] = out.into_iter().collect()
+    rows.sort()
+    rows
 
 # The module-use section (`encode_module_uses`).
 fn encode_module_uses(rows: &List[(string, string, string)]) -> List[u8]:

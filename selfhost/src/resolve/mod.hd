@@ -7,6 +7,7 @@ pub use self.{
     decorators,
     delegate,
     diag,
+    digest,
     enclosing,
     error_type,
     fn_written,

@@ -181,11 +181,8 @@ impl Spawn for Shared {
     fn edge(&self, from: TaskId, to: TaskId) {
         self.after(|g| g.edge(from, to));
     }
-    fn add_held(&self, kind: TaskKind, deps: &[TaskId]) -> TaskId {
-        self.after(|g| g.add_held(kind, deps, 0))
-    }
-    fn rank(&self, held: &[TaskId], cost: &dyn Fn(TaskKind) -> u32) {
-        lock(&self.run).graph.rank(held, cost);
+    fn add_held(&self, kind: TaskKind, deps: &[TaskId], priority: u32) -> TaskId {
+        self.after(|g| g.add_held(kind, deps, priority))
     }
     fn near(&self, task: TaskId, first: TaskId) {
         lock(&self.run).graph.near(task, first);
@@ -195,8 +192,8 @@ impl Spawn for Shared {
     }
 }
 
-/// A graph thread: runs ready tasks, the highest priority first (a task's
-/// critical path, [`TaskGraph::rank`]), until none is ready or running,
+/// A graph thread: runs ready tasks, the highest priority first (for the front
+/// half's, their critical path), until none is ready or running,
 /// or a task panicked. Cost per task: one O(log n) pop and one completion
 /// under the lock, and one wakeup of an idle graph thread per task a
 /// change made ready (a wakeup per idle thread per change woke about 700
@@ -354,7 +351,7 @@ mod tests {
                     assert_eq!(output.len(), input.len());
                     super::lock(&ran).push(kind);
                     if kind == TaskKind::PackageResult {
-                        let link = spawn.add_held(TaskKind::Ext(ExtTask::Link), &[]);
+                        let link = spawn.add_held(TaskKind::Ext(ExtTask::Link), &[], 0);
                         let module = spawn.add(TaskKind::ModulePrep(0), &[]);
                         spawn.edge(module, link);
                         spawn.release(link);
@@ -514,7 +511,7 @@ mod tests {
         let (g, left) = run_pool(g, 4, &|_, kind, sp: &dyn Spawn| {
             log.lock().expect("log").push(kind);
             if let TaskKind::UnitIface(f) = kind {
-                let link = sp.add_held(TaskKind::Ext(ExtTask::Link), &[]);
+                let link = sp.add_held(TaskKind::Ext(ExtTask::Link), &[], 0);
                 let e = sp.add(TaskKind::ModulePrep(f), &[]);
                 sp.edge(e, link);
                 sp.release(link);

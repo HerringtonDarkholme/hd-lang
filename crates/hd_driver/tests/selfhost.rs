@@ -1174,7 +1174,7 @@ fn is_std_unit(path: &str) -> bool {
 }
 
 /// A unit interface a build leaves: its path and blob.
-type Unit = (String, std::sync::Arc<[u8]>);
+type Unit = (String, hd_driver::CacheSection);
 
 /// How many corpus files one analyze build of the check inputs takes,
 /// each as its own module: past about 64 the fixed work per build is

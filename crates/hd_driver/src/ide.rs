@@ -244,8 +244,8 @@ impl Run<'_> {
     /// the interfaces the run has.
     fn module_lines(&self) -> String {
         let names = self.names();
-        let marked: hd_base::HashSet<_> = (self.iface.iter())
-            .filter_map(|slot| slot.get()?.as_ref())
+        let marked: hd_base::HashSet<_> = (self.table.units.iter())
+            .filter_map(|unit| self.iface_of(unit.id))
             .flat_map(|iface| iface.items.module_marks())
             .filter(|(_, mark)| mark.kind == MarkKind::Deprecated)
             .map(|(module, _)| names.path(*module).replace('/', "."))

@@ -86,17 +86,13 @@ impl Run<'_> {
 
     /// Calls `with` with the names that the code of module `m` sees.
     fn with_lookup(&self, m: usize, lowered: &ModOut, with: impl FnOnce(&Lookup<'_>)) {
-        // ruled out: the module's units were there when its bodies were
-        // asked for.
-        let Some(context) = self.check_view(self.module_units(m)) else {
-            return;
-        };
+        let context = self.view(self.module_units(m));
         let lib = self.with_lib(m).then(|| self.lib_scope()).flatten();
         let own: Vec<_> = (lowered.items.iter())
             .chain(lib.iter().flat_map(|lib| &lib.private))
             .cloned()
             .collect();
-        with(&Lookup::new(&own, &context, &self.iface_index));
+        with(&Lookup::new(&own, &context, self.iface_index()));
     }
 
     /// Keeps the rendered text of each body of the module `given` that the run
