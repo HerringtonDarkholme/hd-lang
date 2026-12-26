@@ -8,7 +8,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $lookup (param $values i32) (param $key i32) (result i32) (local $t1 i32) (local $t5 i32) (local $t4 i32) (local $gmask i32) (local $t0 i32) (local $hash i32) (local $self.accumulator i64) (local $self.low i64) (local $self.high i64) (local $ly i64) (local $ll i64) (local $g i32) (local $at i32) (local $t2 i32) (local $entry i32) (local $found_hash i32) (local $found i32) (local $t6 i32) (local $t3 i32)
+  (func $lookup (param $values i32) (param $key i32) (result i32) (local $t1 i32) (local $t2 i32) (local $t5 i32) (local $t4 i32) (local $gmask i32) (local $t0 i32) (local $self.accumulator i64) (local $self.low i64) (local $self.high i64) (local $ly i64) (local $ll i64) (local $g i32) (local $at i32) (local $entry i32) (local $found_hash i32) (local $found i32) (local $t6 i32) (local $t3 i32)
     ;; 11 |     values.get(key)
     global.get $stack
     global.get $stack_limit
@@ -27,6 +27,9 @@
     local.get $values
     i32.load $heap offset=16
     local.set $t1
+    local.get $values
+    i32.load $heap
+    local.set $t2
     block
       local.get $values
       i32.load $heap offset=20
@@ -38,8 +41,7 @@
       i32.const 1
       i32.sub
       local.set $gmask
-      local.get $values
-      i32.load $heap
+      local.get $t2
       local.get $t1
       i32.const 32
       i32.mul
@@ -74,11 +76,11 @@
       i64.load $heap offset=24
       local.get $t0
       i32.load $heap offset=32
-      local.set $hash
+      local.set $values
       local.set $self.high
       local.set $self.low
       local.set $self.accumulator
-      local.get $hash
+      local.get $values
       i32.eqz
       if (result i64)
         local.get $self.accumulator
@@ -138,14 +140,14 @@
         i64.xor
       end
       i32.wrap_i64
-      local.tee $hash
+      local.tee $values
       i32.const 127
       i32.and
       i64.extend_i32_u
       i64.const 72340172838076673
       i64.mul
       local.set $self.high
-      local.get $hash
+      local.get $values
       i32.const 7
       i32.shr_u
       local.get $gmask
@@ -172,9 +174,6 @@
         i64.const -9187201950435737472
         i64.and
         local.set $self.accumulator
-        local.get $values
-        i32.load $heap
-        local.set $t2
         block
           local.get $at
           i32.const 8
@@ -215,7 +214,7 @@
               local.set $found_hash
               local.set $found
               local.get $found_hash
-              local.get $hash
+              local.get $values
               i32.eq
               if
                 local.get $found
@@ -259,8 +258,7 @@
         local.get $t5
         i32.eqz
         br_if 0
-        local.get $values
-        i32.load $heap
+        local.get $t2
         local.get $t4
         i32.const 32
         i32.mul

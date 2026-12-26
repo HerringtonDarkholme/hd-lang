@@ -233,28 +233,26 @@
     i32.add
     local.get $xs
     i32.load $heap offset=8
+    local.tee $alignment
     call $"impl[T] List[T].reserve[i64]"
     ;; 24 |     for x in xs:
     local.get $xs
     i32.load $heap
-    local.get $xs
-    i32.load $heap offset=8
     local.set $xs
-    local.set $alignment
     block
       loop
-        local.get $xs
+        local.get $alignment
         i32.eqz
         br_if 1
-        local.get $alignment
+        local.get $xs
         local.tee $front
         i32.const 8
         i32.add
-        local.set $alignment
-        local.get $xs
+        local.set $xs
+        local.get $alignment
         i32.const 1
         i32.sub
-        local.set $xs
+        local.set $alignment
     ;; 25 |         out.push(x * 2)
         local.get $front
         i64.load $heap

@@ -1,6 +1,6 @@
 # @dump: wat
 # @build: v8 release
-# expected: a counted-pointer value is outside the borrowed-parameter guarantee; keep header reloads and element checks after its writes.
+# `write` may point at the list that `read` was lent from, but then the push panics (`ref.excl.alias.conflict`): the header of `read` loads before the loop.
 fn read_after_resize(read: &List[usize], write: *mut List[usize]) -> usize:
     let total = 0
     # subject

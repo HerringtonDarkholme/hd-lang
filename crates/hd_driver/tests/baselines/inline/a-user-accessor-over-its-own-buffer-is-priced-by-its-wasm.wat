@@ -24,24 +24,29 @@
     i32.add
     i32.load8_u $heap
   )
-  (func $run (param $tape i32) (param $steps i32) (result i64) (local $sum i64) (local $t0 i32) (local $i i32)
+  (func $run (param $tape i32) (param $steps i32) (result i64) (local $sum i64) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $i i32)
     ;; 30 |     for _ in 0..steps:
+    local.get $tape
+    i32.load $heap offset=8
+    local.set $t0
+    local.get $tape
+    i32.load $heap
+    local.set $t1
     block
       loop
-        local.get $t0
+        local.get $t2
         local.get $steps
         i32.ge_u
         br_if 1
-        local.get $t0
+        local.get $t2
         i32.const 1
         i32.add
-        local.set $t0
+        local.set $t2
     ;; 31 |         sum += u64(tape.get())
         local.get $tape
         i32.load $heap offset=12
         local.tee $i
-        local.get $tape
-        i32.load $heap offset=8
+        local.get $t0
         i32.ge_u
         if
           i32.const 247 ;; &"cell out of range"
@@ -51,8 +56,7 @@
           unreachable
         end
         local.get $sum
-        local.get $tape
-        i32.load $heap
+        local.get $t1
         local.get $i
         i32.add
         i32.load8_u $heap
@@ -64,15 +68,13 @@
         i32.load $heap offset=12
         i32.const 1
         i32.add
-        local.get $tape
-        i32.load $heap offset=8
-        local.tee $i
+        local.get $t0
         i32.eqz
         if
           call $rt:panic
           unreachable
         end
-        local.get $i
+        local.get $t0
         i32.rem_u
         local.set $i
         local.get $tape

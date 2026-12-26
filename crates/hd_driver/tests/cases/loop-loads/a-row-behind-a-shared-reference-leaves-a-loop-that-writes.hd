@@ -1,15 +1,15 @@
 # @dump: wat
 # @build: wasmtime release
-# Borrowed formal parameters are disjoint, but raw/global/captured
-# writes and possible-finalizer operations do not share that scope.
+# Borrowed formal parameters are disjoint, and what a `&T` parameter
+# refers to is frozen for the call (`ref.excl.shared`).
 # `mark` reads its row once before the loop: the check and the stores
 # go through `marks`, another parameter's place, and the read keeps the
-# original access's bounds test. `mark_mut` keeps its row reads in the
-# loop: only a shared parameter's place is proved unchanged that way.
-# `count` keeps shared header/length loads and its bounds check
-# inside the loop around the opaque `observe` call.
-# Plain scalar stores through another borrowed formal may be apart;
-# an allocation/check/call remains a possible aliasing barrier.
+# original access's bounds test. `mark_mut` reads its table's header
+# before the loop, but its row in it: the row is in a room, not in the
+# parameter's own fields.
+# `count` keeps no header or length load and no bounds check in its loop:
+# the opaque `observe` call can not write `xs`, as an alias would panic
+# (`ref.excl.alias.conflict`).
 use std.meta.inline
 
 struct Table:

@@ -18,12 +18,15 @@
       i32.store $heap offset=8
     end
   )
-  (func $popped (param $xs i32) (result i32) (local $i i32) (local $total i32) (local $size'1 i32) (local $size'2 i32)
+  (func $popped (param $xs i32) (result i32) (local $i i32) (local $total i32) (local $size'1 i32) (local $t0 i32) (local $size'2 i32)
     ;; 14 |     size := xs.len()
     local.get $xs
     i32.load $heap offset=8
     local.set $size'1
     ;; 15 |     while i < size:
+    local.get $xs
+    i32.load $heap
+    local.set $t0
     block
       loop
         local.get $i
@@ -46,8 +49,7 @@
           unreachable
         end
         local.get $total
-        local.get $xs
-        i32.load $heap
+        local.get $t0
         local.get $i
         i32.add
         i32.load8_u $heap
@@ -78,12 +80,15 @@
     ;; 19 |     total
     local.get $total
   )
-  (func $lent (param $xs i32) (result i32) (local $i i32) (local $total i32) (local $size'1 i32) (local $size'2 i32)
+  (func $lent (param $xs i32) (result i32) (local $i i32) (local $total i32) (local $size'1 i32) (local $t0 i32) (local $size'2 i32)
     ;; 27 |     size := xs.len()
     local.get $xs
     i32.load $heap offset=8
     local.set $size'1
     ;; 28 |     while i < size:
+    local.get $xs
+    i32.load $heap
+    local.set $t0
     block
       loop
         local.get $i
@@ -106,8 +111,7 @@
           unreachable
         end
         local.get $total
-        local.get $xs
-        i32.load $heap
+        local.get $t0
         local.get $i
         i32.add
         i32.load8_u $heap

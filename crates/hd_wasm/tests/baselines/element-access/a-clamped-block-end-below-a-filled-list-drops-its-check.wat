@@ -2,7 +2,7 @@
 (module
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $scan (param $n i32) (result i32) (local $t0 i32) (local $capacity'1 i32) (local $capacity'2 i32) (local $t1 i32) (local $t2 i32) (local $found i32)
+  (func $scan (param $n i32) (result i32) (local $t0 i32) (local $capacity'1 i32) (local $capacity'2 i32) (local $alignment i32) (local $t1 i32) (local $t2 i32) (local $found i32)
     ;; ...
     block
       loop
@@ -30,6 +30,26 @@
                     i32.le_u
                     if
                       block
+                        local.get $t1
+                        local.get $capacity'1
+                        i32.ge_u
+                        br_if 0
+                        local.get $t1
+                        local.tee $capacity'2
+                        i32.const 1
+                        i32.add
+                        local.set $t1
+    ;; 23 |                 found += usize(counts[x])
+                        local.get $found
+                        local.get $t2
+                        i32.load $heap offset=8
+                        local.tee $alignment
+                        local.get $capacity'2
+                        i32.add
+                        i32.load8_u $heap
+                        i32.add
+                        local.set $found
+    ;; 22 |             for x in j..e:
                         loop
                           local.get $t1
                           local.get $capacity'1
@@ -42,8 +62,7 @@
                           local.set $t1
     ;; 23 |                 found += usize(counts[x])
                           local.get $found
-                          local.get $t2
-                          i32.load $heap offset=8
+                          local.get $alignment
                           local.get $capacity'2
                           i32.add
                           i32.load8_u $heap
