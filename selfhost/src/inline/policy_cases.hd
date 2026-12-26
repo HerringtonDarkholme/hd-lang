@@ -3,6 +3,7 @@
 ## forwarder extents, which Rust checks only through whole programs.
 use std.testing.{assert, assert_equal}
 use pkg.inline.fake.{Fake, NO_HASH}
+use pkg.inline.judged.judged
 use pkg.inline.policy.{
     COLD_SITE_THRESHOLD,
     HINT_THRESHOLD,
@@ -98,6 +99,21 @@ tests:
     it("prices no call in a nested block or after one"):
         for depth in [1usize, 20]:
             assert_equal(policy(Fake { retained: 2 }).entry_work(&calls(1, depth)), 0)
+
+    it("asks what a copy's calls cost once for all the calls that may take it"):
+        world := Fake { retained: 2 }
+        asked := world.asked
+        p := policy(world)
+        pool := box(new_pool())
+        b := calls(10, 0)
+        let mut known = judged()
+        # Each call holds the one answer to its own threshold.
+        for limit in 0..60usize:
+            assert_equal(known.fits(&p, pool, &b, limit), limit >= b.len() + 2 * 11)
+        assert_equal(asked.prices, 11)
+        # The answer is what the policy gives afresh.
+        for limit in 0..60usize:
+            assert_equal(known.fits(&p, pool, &b, limit), p.fits_size(pool, &b, limit, &EachRow {}))
 
     it("charges a surviving call against the limit"):
         b := calls(1, 0)

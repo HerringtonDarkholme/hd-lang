@@ -1162,7 +1162,7 @@ impl Build:
         code := self.hashed(&mut r)
         if !r.ok():
             self.decline("a traversal the driver does not know")
-        let Hashed { body, hash } = code?
+        let Hashed { body, hash, judged: _ } = code?
         .Some(Supplied { body, hash, args, kind })
 
     ## The private template collection selects for `c`: never for a copy, or

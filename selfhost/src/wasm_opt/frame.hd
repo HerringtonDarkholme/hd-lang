@@ -21,6 +21,7 @@ use pkg.emit.unit.{Func, Ins}
 use pkg.wasm_opt.facts.Env
 use pkg.wasm_opt.ins.{
     op_code,
+    Uses,
     GLOBAL_GET,
     GLOBAL_SET,
     NONE,
@@ -146,15 +147,16 @@ fn adds(f: &Func, k: usize) -> bool:
         && writes_local(code_at(&f.body, k + 3))
     )
 
-pub fn run(f: &mut Func, env: &Env) -> bool:
+## `uses` is the body's [`counts`], made when a frame needs it.
+pub fn run(f: &mut Func, env: &Env, uses: &mut (Uses?)) -> bool:
     if env.stack == NONE:
         return false
     if !names_slot(f, env):
         return false
     np := f.params.len()
     wide := f.memory64
-    let (reads, writes) = counts(f)
-    let .Some((base, base_at)) = frame_base(f, &writes, env) else:
+    let (reads, writes) = uses.get_or_insert_with(fn(): counts(f))
+    let .Some((base, base_at)) = frame_base(f, writes, env) else:
         return false
     n := f.body.len()
     # The writes of addresses of slots, each with its local.
@@ -227,7 +229,7 @@ tests:
 
     fn ran(params: usize, locals: usize, body: string) -> string:
         let mut f = case(params, locals, body)
-        _ := run(&mut f, &Env { stack: 0 })
+        _ := run(&mut f, &Env { stack: 0 }, &mut .None)
         text(&f)
 
     it("a slot's address is an offset off the frame base where its write dominates"):
@@ -258,5 +260,5 @@ tests:
         )
         f.memory64 = true
         f.locals = [1, 1]
-        assert(run(&mut f, &Env { stack: 0 }))
+        assert(run(&mut f, &Env { stack: 0 }, &mut .None))
         assert(text(&f).ends_with("Drop; get 0; i64 8; I64Add; I32Load 0 2 0; Drop"))

@@ -71,6 +71,20 @@ fn captures(b: &Body, i: usize) -> (usize, usize):
     start := usize(b.extra[usize(rec) + 1])
     (start, start + usize(b.extra[usize(rec) + 2]))
 
+# Whether an instruction with `tag` may be an [`inert_value`].
+fn gives_value(tag: u8) -> bool:
+    (
+        tag == READ
+        || tag == REF
+        || tag == COERCE
+        || tag == NEW_STRUCT
+        || tag == NEW_VARIANT
+        || tag == NEW_TUPLE
+        || tag == COPY_STRUCT
+        || tag == CLOSURE
+        || tag == ITEM_REF
+    )
+
 # Whether instruction `i` computes a value with no effect, whatever uses
 # it, and ends no `Drop` value's life by going: a read or reference, a
 # same-value coercion, a constructor, a closure whose captured locals hold
@@ -409,10 +423,43 @@ impl Sweep:
             b.ty[k] = VOID
         b.ty[i] = VOID
 
+# Whether row `i`, which nothing uses, may go, by what is asked of the row
+# and of its scope's own statements alone.
+fn may_go[E < Effects](b: &Body, i: usize, e: &E) -> bool:
+    tag := b.tags[i]
+    if tag == CALL:
+        return e.quiet(b, i)
+    if is_join(b, i):
+        return true
+    if tag != SCOPE:
+        return tag != CLOSURE && inert_value(b, i, e)
+    if b.record_len(b.b[i]) != 0:
+        return false
+    list := b.a[usize(b.a[i])]
+    at := usize(list) + 1
+    for k in at..at + b.record_len(list):
+        m := b.extra[k]
+        kind := b.tags[usize(m)]
+        if kind != BLOCK && kind != SCOPE && kind != BREAK && kind != CALL && !gives_value(kind):
+            return false
+    true
+
+# Whether the sweep has a row or a store to start from.
+fn any_dead[E < Effects](b: &Body, d: &Sweep, stores: &Rows, e: &E) -> bool:
+    for l in 0..b.local_ty.len():
+        if d.reads[l] == 0 && stores.from(l) < stores.to(l):
+            return true
+    for i in 0..b.len():
+        if d.uses[i] == 0 && b.tags[i] != BLOCK && may_go(b, i, e):
+            return true
+    false
+
 ## Deletes the dead code of `b`: whether there was any.
 pub fn remove_dead[E < Effects](b: &mut Body, e: &E) -> bool:
     n := b.len()
     let (mut d, stores, store) = count(b)
+    if !any_dead(b, &d, &stores, e):
+        return false
     f := facts(b, &d, e)
     for i in 0..n:
         if d.uses[i] == 0 && b.tags[i] != BLOCK:
@@ -506,6 +553,37 @@ impl Effects for Fixed:
     fn access(&self, _b: &Body, _i: usize) -> bool:
         false
 
+# [`Fixed`] that counts what it is asked of a type.
+struct Counting:
+    asked: *mut usize
+
+impl Effects for Counting:
+    fn quiet(&self, _b: &Body, _i: usize) -> bool:
+        false
+
+    fn drops(&self, _ty: u32) -> bool:
+        let mut asked = self.asked
+        *asked += 1
+        false
+
+    fn access(&self, _b: &Body, _i: usize) -> bool:
+        false
+
+# `width` calls, each of the value before it.
+fn used(width: usize) -> Body:
+    let mut t = builder(3, KIND_FN)
+    block := t.open_block()
+    let v = t.const_value(INT, 1)
+    for _ in 0..width:
+        a := t.local(INT, 0, L_ASSIGNED, 1)
+        t.set(a, v, 1)
+        read := t.get(a, 0, INT, 1)
+        v = t.call(&.Item(7, 0), &[read], &Providers.None, INT, 1)
+    root := t.close_block(block, NONE, VOID, 1)
+    let mut b = t.body.clone()
+    b.sub_root[0] = root
+    b
+
 # `width` times `$a := f(); $b := &$a; *$b`, the read unused, then `$c :=
 # 5` with `$c` never read.
 fn chains(width: usize) -> Body:
@@ -571,6 +649,12 @@ tests:
         let mut b = chains(5000)
         assert(remove_dead(&mut b, &Fixed { quiet: true, drops: false }))
         assert_equal((count_of(&b, CALL), count_of(&b, STORE), count_of(&b, READ)), (0, 0, 0))
+
+    it("asks nothing of the values something uses"):
+        let mut b = used(5000)
+        asked := box(0usize)
+        assert(!remove_dead(&mut b, &Counting { asked }))
+        assert_equal(*asked, 0)
 
     it("keeps a loan another name may meet"):
         assert(!loan_stays(false, false))

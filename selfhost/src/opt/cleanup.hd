@@ -13,9 +13,10 @@ use pkg.hash.xxh3.Hash128
 use pkg.inline.allocations.{CallMemory, Memory as Allocations, remove_allocations}
 use pkg.inline.dead.{Effects, remove_dead}
 use pkg.inline.fake.Fake
-use pkg.mono.folds.{fold, known_values, specialize}
+use pkg.mono.folds.{fold, fold_or_known, known_values, specialize}
 use pkg.mono.lanes.Shape
 use pkg.mono.stable.{ZERO, stable}
+use pkg.mono.value.Value
 use pkg.opt.control.forward as control
 use pkg.opt.known_ctor.mapping
 use pkg.opt.known_ctor.thread
@@ -123,15 +124,25 @@ pub struct Cleaner:
     pub ask: *dyn Questions
     pub gates: *Gates
 
+# What local reference `t` refers to, and whether it may write it. Such a
+# reference drops nothing, whatever it refers to.
+fn local_ref(pool: *mut Pool, t: u32) -> (u32, bool)?:
+    match pool.ref_kind(t):
+        .Some((mutable, false)) => .Some((pool.ref_inner(t), mutable))
+        _ => .None
+
 # The types' answers, for the passes over `Types`.
 struct Known:
     ask: *dyn Questions
     cx: Cx
-    refs: Map[u32, (u32, bool)] = {}
+    # Whose local references it knows, `.None` where a pass takes none.
+    pool: *mut Pool? = .None
 
 impl Types for Known:
     fn local_ref(&self, t: u32) -> (u32, bool)?:
-        self.refs.get(&t).copied()
+        match &self.pool:
+            .Some(pool) => local_ref(pool, t)
+            .None => .None
 
     fn copies(&self, t: u32) -> bool:
         self.ask.copies(t)
@@ -149,9 +160,7 @@ impl Types for Known:
 struct Dead:
     ask: *dyn Questions
     cx: Cx
-    # Whether each type of the body is a local reference, which drops nothing
-    # whatever it refers to.
-    lends: Map[u32, bool]
+    pool: *mut Pool
     places: *mut Map[u32, bool]
 
 impl Effects for Dead:
@@ -167,7 +176,7 @@ impl Effects for Dead:
             _ => false
 
     fn drops(&self, t: u32) -> bool:
-        !self.lends.contains_key(&t) && self.ask.holds_drop(t)
+        local_ref(self.pool, t).is_none() && self.ask.holds_drop(t)
 
     fn access(&self, b: &Body, i: usize) -> bool:
         if b.tags[i] != READ && b.tags[i] != REF:
@@ -187,7 +196,7 @@ impl Effects for Dead:
 struct Plain:
     ask: *dyn Questions
     cx: Cx
-    lends: Map[u32, bool]
+    pool: *mut Pool
 
 impl Allocations for Plain:
     fn memory(&self, callee: &Callee) -> CallMemory:
@@ -203,7 +212,7 @@ impl Allocations for Plain:
         op
 
     fn drops(&self, t: u32) -> bool:
-        !self.lends.contains_key(&t) && self.ask.holds_drop(t)
+        local_ref(self.pool, t).is_none() && self.ask.holds_drop(t)
 
 fn intrinsic(cx: &Cx, callee: &Callee) -> string:
     match callee:
@@ -262,27 +271,24 @@ impl Cleaner:
                     _ => pass
         out
 
-    fn lends(&self, pool: &Pool, b: &Body) -> Map[u32, bool]:
-        let mut out: Map[u32, bool] = {}
-        for (t, _) in self.refs(pool, b):
-            out[t] = true
-        out
+    ## Removes what nothing reads: whether there was any.
+    pub fn discard_dead(&self, pool: *mut Pool, b: &mut Body) -> bool:
+        dead := Dead { ask: self.ask, cx: self.cx.clone(), pool, places: box({}) }
+        remove_dead(b, &dead)
 
-    ## Removes what nothing reads.
-    pub fn discard_dead(&self, pool: *mut Pool, b: &mut Body) -> void:
-        dead := Dead {
-            ask: self.ask,
-            cx: self.cx.clone(),
-            lends: self.lends(&*pool, b),
-            places: box({}),
-        }
-        _ := remove_dead(b, &dead)
-
-    fn fold(&self, b: &mut Body, swept: bool) -> bool:
+    # Folds `b`: whether it changed. `known` is then none, and otherwise
+    # what each of its instructions is known to be.
+    fn fold(&self, b: &mut Body, swept: bool, known: &mut (List[Value?]?)) -> bool:
         ask := self.ask
         shapes := fn(t: u32) -> Shape?: ask.lane_shape(t)
-        made := fold(b, shapes, swept, self.cx.env.wasm64())
-        replace(b, made)
+        match fold_or_known(b, shapes, swept, self.cx.env.wasm64()):
+            .Ok(made) =>
+                *b = made
+                *known = .None
+                true
+            .Err(values) =>
+                *known = .Some(values)
+                false
 
     ## Removes the guards of results that no exit transfers: an exit proved
     ## to give none back needs none. `hash`, extended by what went.
@@ -422,7 +428,7 @@ impl Cleaner:
         bits := self.usize_bits()
         let hash = self.prune_result_guards(b, first)?
         if optimizes() && gates.runs_on(SROA, base):
-            types := Known { ask: self.ask, cx: self.cx.clone(), refs: self.refs(&*pool, b) }
+            types := Known { ask: self.ask, cx: self.cx.clone(), pool: .Some(pool) }
             _ := split(b, &types, gates.knobs().cold_spill)?
         types := Known { ask: self.ask, cx: self.cx.clone() }
         # A match on an inlined body's constructors jumps to its arms.
@@ -431,6 +437,8 @@ impl Cleaner:
             _ := thread.run(b, &types, self.ask.ctor_payload())?
         let known = false
         let expanded = false
+        # What `fold` learned of the body, until a pass changes it.
+        let mut values: List[Value?]? = .None
         let changed = false
         if folding:
             # Only the final instance grows: a priced copy cannot expand again
@@ -446,23 +454,26 @@ impl Cleaner:
                 access := fn(c: &Callee) -> Check?: check(&cx, c)
                 known = known_variant.run(b, writes, access, bits)
             known = known || expanded
-            changed = self.fold(b, known)
+            changed = self.fold(b, known, &mut values)
         else if gates.runs_on(SPECIALIZE, base):
             made := specialize(b, &[], self.cx.env.wasm64())
             changed = replace(b, made)
         facts := base | bit(known, H_KNOWN) | bit(expanded, H_EXPANDED) | bit(changed, H_CHANGED)
         if gates.runs_on(DISCARD_DEAD, facts):
-            self.discard_dead(pool, b)
+            if self.discard_dead(pool, b):
+                values = .None
             if optimizes() && gates.runs_on(FOLD_INITIALIZERS, facts):
                 next := self.ask.fold_initializers(pool, b, hash)
                 if next != hash:
                     hash = next
-                    _ := self.fold(b, true)
-                    self.discard_dead(pool, b)
+                    _ := self.fold(b, true, &mut values)
+                    if self.discard_dead(pool, b):
+                        values = .None
             # Arithmetic sunk past a reservation must never delay an overflow's
             # panic: the gate reads the overflow mode too.
             if optimizes() && gates.runs_on(FORWARD_COPIES, facts):
-                self.copies(pool, b)?
+                if self.copies(pool, b)?:
+                    values = .None
         # Copies, folds and sweeps leave capture facts behind the closures and
         # references they removed: recomputed once for every later pass.
         if gates.runs_on(SETTLE_CAPTURES, facts):
@@ -470,20 +481,29 @@ impl Cleaner:
         # Those folds can decide what read a copied walk's handle record.
         variants := instance && b.tags.contains(&NEW_VARIANT)
         if gates.runs_on(DROP_UNREAD_RECORDS, facts | bit(variants, H_VARIANTS)):
-            hash = drop_unread_records(&self.cx, b, hash)
+            kept := drop_unread_records(&self.cx, b, hash)
+            if kept != hash:
+                hash = kept
+                values = .None
         # Inlining can leave constant assignments behind the calls it erased.
         if gates.runs_on(TAG_MAP, facts):
-            _ := tag_map.run(b, &types)?
+            if tag_map.run(b, &types)?:
+                values = .None
         # The caller prices the same continuation graph that is spliced.
         if gates.runs_on(CONTROL, facts):
-            _ := control.run(b, fn(x: &Body): known_values(x, bits == 64))?
+            let mut held = box(values)
+            solve := fn(x: &Body) -> List[Value?]:
+                match held.take():
+                    .Some(values) => values
+                    .None => known_values(x, bits == 64)
+            _ := control.run(b, solve)?
         .Ok(hash)
 
     ## Scalar replacement of a derived copy at its site. One the pass refuses
     ## stays as it was: it is only priced.
     pub fn clean_site(&self, pool: *mut Pool, b: &mut Body) -> void:
         if optimizes() && self.gates.runs(SITE_SROA):
-            types := Known { ask: self.ask, cx: self.cx.clone(), refs: self.refs(&*pool, b) }
+            types := Known { ask: self.ask, cx: self.cx.clone(), pool: .Some(pool) }
             _ := split(b, &types, .Off)
 
     ## Threads a site's copy through its known constructors; an error where a
@@ -501,7 +521,7 @@ impl Cleaner:
             # landings it exposed once, before what will splice is priced.
             made := fold(b, fn(_t): .None, true, bits == 64)
             _ := replace(b, made)
-            self.discard_dead(pool, b)
+            _ := self.discard_dead(pool, b)
         _ := control.run(b, fn(x: &Body): known_values(x, bits == 64))?
         .Ok(())
 
@@ -509,7 +529,8 @@ impl Cleaner:
     pub fn map_tags(&self, b: &mut Body) -> Result[bool, string]:
         tag_map.run(b, &Known { ask: self.ask, cx: self.cx.clone() })
 
-    fn copies(&self, pool: *mut Pool, b: &mut Body) -> Result[void, string]:
+    # Whether it changed `b`.
+    fn copies(&self, pool: *mut Pool, b: &mut Body) -> Result[bool, string]:
         ask := self.ask
         cx := self.cx.clone()
         moved := motion.forward(
@@ -518,11 +539,12 @@ impl Cleaner:
             fn(x: &Body, w: u32) -> bool: ask.room_pointer(x, w)
         )?
         if moved:
-            self.discard_dead(pool, b)
-        plain := Plain { ask, cx: self.cx.clone(), lends: self.lends(&*pool, b) }
-        if remove_allocations(b, &plain):
-            self.discard_dead(pool, b)
-        .Ok(())
+            _ := self.discard_dead(pool, b)
+        plain := Plain { ask, cx: self.cx.clone(), pool }
+        freed := remove_allocations(b, &plain)
+        if freed:
+            _ := self.discard_dead(pool, b)
+        .Ok(moved || freed)
 
 # Answers from tables: what a callee gives back, and nothing dead to keep.
 struct Given:

@@ -1,0 +1,122 @@
+## What the inliner asks of a callee's copy whichever call takes it, each
+## question once a copy. LLVM's inliner asks its analysis manager for a
+## callee's analyses the same way, however many calls ask.
+##
+## An answer rests on what it read, and each caller that uses it reads that
+## too: it is made in a frame of its own, noted again at each later use.
+use pkg.inline.policy.Policy
+use pkg.inline.price.RowCost
+use pkg.tir.body.Body
+use pkg.types.pool.Pool
+
+# An answer and the reads it rests on (`Program.reads_close`).
+struct Told[T]:
+    value: T
+    reads: u32
+
+## A copy's price at any site that neither simplifies it nor lends it a
+## slot.
+pub struct Price:
+    ## The size of its rows, or `.None` past what any site allows.
+    pub size: usize?
+    ## What the calls of its straight-line entry keep.
+    pub retained: usize
+    ## Whether it can be copied at all.
+    pub copyable: bool
+    ## Whether its result holds a local reference.
+    pub borrows: bool
+
+impl Price:
+    ## Whether a copy of `rows` rows prices within `limit`.
+    pub fn fits(&self, rows: usize, limit: usize) -> bool:
+        if !self.copyable || (rows > limit && self.borrows):
+            return false
+        match self.size:
+            .Some(size) => size + self.retained <= limit
+            .None => false
+
+## How a copy reads through its reference parameters, masks by parameter.
+pub struct Reader:
+    ## The parameters, none when it does more than read through them.
+    pub params: u64 = 0
+    ## Those it only reads through, and those whose elements it reads too.
+    pub shallow: u64 = 0
+    pub deep: u64 = 0
+    ## Whether its result holds a count.
+    pub counted: bool = false
+
+impl Reader:
+    ## Whether it may keep its arguments' references, where the ones in
+    ## `lends` lend a place no counted pointer leads to.
+    ##
+    ## A reader that returns a count read from an element of a place a
+    ## counted pointer leads to makes its caller count that pointer too,
+    ## where the call counts only the result.
+    pub fn takes(&self, lends: u64) -> bool:
+        if self.params == 0:
+            return false
+        if self.counted:
+            self.shallow | (self.deep & lends) == self.params
+        else:
+            self.deep == self.params
+
+## The answers for one copy, which every ask names again.
+pub struct Judged:
+    writer: Told[bool]? = .None
+    price: Told[Price]? = .None
+    reader: Told[Reader]? = .None
+
+pub fn judged() -> *mut Judged:
+    box(Judged {})
+
+impl Judged:
+    ## [`Policy.borrowed_writer`].
+    pub fn writer[C < RowCost](&mut self, p: &Policy[C], pool: *mut Pool, copy: &Body) -> bool:
+        match &self.writer:
+            .Some(told) =>
+                p.env.reads_note(told.reads)
+                return told.value
+            .None => pass
+        p.env.reads_open()
+        value := p.borrowed_writer(pool, copy)
+        self.writer = .Some(Told { value, reads: p.env.reads_close() })
+        value
+
+    ## Whether it prices within `limit` ([`Policy.fits_size`]).
+    pub fn fits[C < RowCost](
+        &mut self,
+        p: &Policy[C],
+        pool: *mut Pool,
+        copy: &Body,
+        limit: usize,
+    ) -> bool:
+        match &self.price:
+            .Some(told) =>
+                p.env.reads_note(told.reads)
+                return told.value.fits(copy.len(), limit)
+            .None => pass
+        p.env.reads_open()
+        value := p.price(pool, copy)
+        fits := value.fits(copy.len(), limit)
+        self.price = .Some(Told { value, reads: p.env.reads_close() })
+        fits
+
+    ## Whether it may keep the references to what `lends` says is lent
+    ## ([`Policy.read_only_refs`]).
+    pub fn takes[C < RowCost](
+        &mut self,
+        p: &Policy[C],
+        pool: *mut Pool,
+        copy: &Body,
+        lends: u64,
+    ) -> bool:
+        match &self.reader:
+            .Some(told) =>
+                p.env.reads_note(told.reads)
+                return told.value.takes(lends)
+            .None => pass
+        p.env.reads_open()
+        value := p.reader(pool, copy)
+        takes := value.takes(lends)
+        self.reader = .Some(Told { value, reads: p.env.reads_close() })
+        takes

@@ -127,9 +127,24 @@ pub fn specialize(b: &Body, defaults: &List[(u32, Value)], wasm64: bool) -> Body
 ## lane; a mask stays as built. With `swept`, an earlier pass left
 ## instructions nothing reaches, which go even when nothing here folds.
 pub fn fold(b: &Body, shapes: Shapes, swept: bool, wasm64: bool) -> Body?:
+    match fold_or_known(b, shapes, swept, wasm64):
+        .Ok(made) => .Some(made)
+        .Err(_) => .None
+
+## [`fold`], or for a body it leaves as it is what each instruction is known
+## to be, as [`known_values`] says: the next pass that asks need not solve
+## the same body again.
+pub fn fold_or_known(
+    b: &Body,
+    shapes: Shapes,
+    swept: bool,
+    wasm64: bool,
+) -> Result[Body, List[Value?]]:
     found := values(b, &Facts { arithmetic: true, shapes: .Some(shapes), wasm64 })
     let some: Shapes? = .Some(shapes)
-    fold_values(b, &found, &some, swept)
+    match fold_values(b, &found, &some, swept):
+        .Some(made) => .Ok(made)
+        .None => .Err(found.val)
 
 # How one instruction folds.
 enum Fold:
@@ -476,6 +491,8 @@ pub fn collapse(b: &Body, wasm64: bool) -> Body?:
     if b.sub_root.len() != 1:
         return .None
     root := b.sub_root[0]
+    if !may_only_make(b, usize(root)):
+        return .None
     found := values(b, &Facts { wasm64 })
     p := found.pure[usize(root)]
     if p & PURE != 0:
@@ -486,6 +503,33 @@ pub fn collapse(b: &Body, wasm64: bool) -> Body?:
                     .None => pass
             .None => pass
     if p & LITERAL != 0: .Some(b.clone()) else: .None
+
+# Whether each statement of block `root` is of a kind that may have no
+# effect. A nested block's are not asked about: this is what tells apart
+# most bodies before their values are solved.
+fn may_only_make(b: &Body, root: usize) -> bool:
+    list := b.a[root]
+    at := usize(list) + 1
+    for k in at..at + b.record_len(list):
+        tag := b.tags[usize(b.extra[k])]
+        if tag != BLOCK && tag != BREAK && tag != SCOPE && !computes(tag):
+            return false
+    true
+
+# The kinds of instruction that `values` may mark as without effect,
+# besides blocks and scopes.
+fn computes(tag: u8) -> bool:
+    (
+        tag == READ
+        || tag == NEW_STRUCT
+        || tag == NEW_VARIANT
+        || tag == NEW_TUPLE
+        || tag == COERCE
+        || tag == PRIM
+        || tag == VECTOR
+        || tag == AND
+        || tag == OR
+    )
 
 ## [`collapse`] for a body whose effects all stay in its own frame
 ## ([`local_only`]). A derived flag runs a describer over its type, which

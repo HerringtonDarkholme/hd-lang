@@ -201,18 +201,18 @@ pub fn run(f: &mut Func, vtables: &List[VTable], double: bool) -> bool:
                     other: s.otherwise(at),
                 },
             )
-    for at in 0..n:
-        c := op_code(&f.body[at])
-        if writes_local(c):
-            first[usize(arg(&f.body[at])) + 2] += 1
+    let mut wrote: List[usize] = []
+    for (at, i) in f.body.iter().enumerate():
+        if writes_local(op_code(i)):
+            first[usize(arg(i)) + 2] += 1
+            wrote.push(at)
     for l in 2..first.len():
         first[l] += first[l - 1]
-    let mut writes: List[usize] = List::filled(first[first.len() - 1], 0)
-    for at in 0..n:
-        if writes_local(op_code(&f.body[at])):
-            l := usize(arg(&f.body[at])) + 1
-            writes[first[l]] = at
-            first[l] += 1
+    let mut writes: List[usize] = List::filled(wrote.len(), 0)
+    for at in wrote:
+        l := usize(arg(&f.body[at])) + 1
+        writes[first[l]] = at
+        first[l] += 1
     let mut facts: List[Fact?] = List::filled(np, .None)
     # A declared local's zero, written at entry in the body's own frame.
     for v in &f.locals:
@@ -521,13 +521,19 @@ fn compact_tees(
     b := &mut f.body
     # The body is written over itself: it only gets shorter.
     let n: usize = 0
-    let top: Ins? = .None
-    let stored: Ins? = .None
+    # The last literal, and its place. Only literals are exposed or repeated.
+    let last: Ins = ins(op.DROP)
+    let last_at = NOWHERE
     let x: usize = 0
     let y: usize = 0
     for at in 0..b.len():
+        origins.copy(at, at + 1)
+        if !literal(&b[at]):
+            if n != at:
+                b[n] = b[at]
+            n += 1
+            continue
         i := b[at]
-        c := code(&i)
         let made = i
         if x < exposed.len() && exposed[x]._0 == at:
             if writes_local(code_at(b, at + 1)):
@@ -537,29 +543,24 @@ fn compact_tees(
         repeats := y < repeated.len() && repeated[y] == at
         if repeats:
             y += 1
-        if literal(&i):
-            if stored == .Some(i) && code(&b[n - 1]) == op.LOCAL_SET:
-                b[n - 1] = tee(arg(&b[n - 1]))
-                if repeats:
-                    left -= 1
-                else:
-                    joined = true
-                top = .Some(i)
-                stored = .None
-                continue
-            top = .Some(i)
-            stored = .None
-        else if c == op.LOCAL_SET:
-            stored = top
-            top = .None
-        else if c == op.LOCAL_TEE:
-            stored = .None
-        else:
-            top = .None
-            stored = .None
+        again := (
+            last_at != NOWHERE
+            && last_at + 2 == at
+            && last == i
+            && code(&b[n - 1]) == op.LOCAL_SET
+        )
+        last = i
+        last_at = at
+        if again:
+            b[n - 1] = tee(arg(&b[n - 1]))
+            _ := origins.pop()
+            if repeats:
+                left -= 1
+            else:
+                joined = true
+            continue
         b[n] = made
         n += 1
-        origins.copy(at, at + 1)
     b.truncate(n)
     origins.finish(f)
     joined || left != 0
