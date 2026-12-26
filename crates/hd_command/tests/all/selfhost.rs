@@ -1,6 +1,4 @@
-//! The front stage, which every `hd` holds and runs, and `HD_SELFHOST`
-//! (#3389): `hd` runs another ported stage, which it built from its package
-//! and keeps in the cache, in place of the Rust one.
+//! The stages that every `hd` holds and runs (#3389).
 use std::path::Path;
 
 use hd_testkit::Scratch;
@@ -87,8 +85,7 @@ fn a_file_with_errors_is_reported_by_the_embedded_stage() {
 }
 
 /// The code stage makes a link's units in one call and its module in
-/// another, in a dev and a release build, and makes them alike when
-/// `HD_SELFHOST` builds it from its package.
+/// another, in a dev and a release build.
 #[test]
 fn a_program_runs_on_the_module_the_code_stage_makes() {
     let dir = empty_package("emit");
@@ -121,33 +118,6 @@ fn a_program_runs_on_the_module_the_code_stage_makes() {
         // One for the units and one for the module.
         assert_eq!(code_calls(&report), 2, "{report}");
         assert!(counter(&report, "stage_units") > 0, "{report}");
-    }
-    // `hd` builds the stage before the run whose calls the trace shows, on
-    // every core, though other tests run: it is the longest build here. A
-    // counted run would build an image of its own, which is slower to make.
-    let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost");
-    let from_package = |command: &mut std::process::Command| {
-        command
-            .env("HD_SELFHOST", "code")
-            .env("HD_SELFHOST_PATH", &package);
-    };
-    let primer = empty_package("primer");
-    let mut command = crate::hd_cmd(&primer, &primer.cache());
-    from_package(&mut command);
-    command.env("HD_JOBS", crate::cores()).arg("check");
-    let built = command.output().unwrap();
-    assert!(built.status.success(), "{built:?}");
-    let trace = dir.join("trace.json");
-    let mut command = run("cache-built", ("HD_TRACE", &trace), &["run"]);
-    from_package(&mut command);
-    printed(command);
-    let trace = std::fs::read_to_string(&trace).unwrap();
-    for call in [
-        "selfhost code image key",
-        "link: emit batch",
-        "link: finish",
-    ] {
-        assert_eq!(trace.matches(call).count(), 1, "{call}");
     }
 }
 
@@ -624,23 +594,6 @@ fn a_match_at_the_work_limit_builds_and_one_past_it_does_not() {
     assert!(stderr.contains("match-too-complex"), "{stderr}");
     // The refused body has no bytes for the driver to take.
     assert_eq!(taken(), 1);
-}
-
-#[test]
-fn an_unknown_stage_name_is_refused() {
-    let dir = empty_package("unknown");
-    let out = crate::hd_cmd(&dir, &dir.join("cache"))
-        .env("HD_SELFHOST", "assemble")
-        .arg("check")
-        .output()
-        .unwrap();
-    assert_eq!(out.status.code(), Some(101), "{out:?}");
-    assert!(
-        String::from_utf8_lossy(&out.stderr).contains(
-            "HD_SELFHOST names `assemble`, which is no ported stage; the stages are: opt, code"
-        ),
-        "{out:?}"
-    );
 }
 
 /// `hd build --release` of `main` through the ported optimizer's stage on

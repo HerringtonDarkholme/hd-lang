@@ -1,16 +1,13 @@
-//! The specification's conformance suite with ported stages in place of the
-//! Rust ones (#3384): the judge of a stage is that programs behave as the
+//! The specification's conformance suite over the embedded stages (#3384): the judge of a stage is that programs behave as the
 //! specification says, not that its output equals the Rust stage's.
 //!
 //! ```sh
-//! HD_SELFHOST=check HD_CONFORMANCE_ONLY=ref. HD_CONFORMANCE_ENGINE=wasmtime-only \
+//! HD_CONFORMANCE_ONLY=ref. HD_CONFORMANCE_ENGINE=wasmtime-only \
 //!     cargo test -p hd_command --features stage-conformance --test stage_conformance
 //! ```
 //!
 //! The selection, engine, pipeline and checked-mode variables are the
-//! suite's own (`hd_driver/tests/conformance.rs`). Without `HD_SELFHOST` it
-//! does nothing; an empty one judges the stages that always run, the front
-//! and the code stage.
+//! suite's own (`hd_driver/tests/conformance.rs`).
 //!
 //! A pass says nothing of a body that the Rust stages took, so each case is
 //! kept with what the stages left to Rust and why, one JSON object a line,
@@ -272,14 +269,10 @@ fn main() {
     // The process cases run this executable with `--help` as their child.
     // Without an answer of its own, each child would judge the suite again.
     if std::env::args().skip(1).any(|arg| arg == "--help") {
-        println!("Judges the ported stages named by HD_SELFHOST with the conformance suite.");
+        println!("Judges the embedded stages with the conformance suite.");
         return;
     }
-    if std::env::var_os("HD_SELFHOST").is_none() {
-        println!("no HD_SELFHOST: nothing to judge");
-        return;
-    }
-    hd_command::install_stages().expect("the ported stages");
+    hd_command::install_stages().expect("the stages");
     let path = std::env::var_os("HD_CONFORMANCE_RECORD").map_or_else(
         || Path::new(env!("CARGO_TARGET_TMPDIR")).join("stage-conformance.jsonl"),
         PathBuf::from,

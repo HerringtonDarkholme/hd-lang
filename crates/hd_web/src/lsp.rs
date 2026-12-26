@@ -3,7 +3,7 @@
 //! store, inside the compiler Wasm the page already loads. The worker asks
 //! through the wire's hover and completion goals ([`crate::wire`]).
 //!
-//! The editor's stage does the work (`selfhost/src/lsp/page.hd`), in a job
+//! The page's stage does the work (`selfhost/src/lsp/page.hd`), in a job
 //! before and a job after the compiler's run. The page speaks no JSON-RPC: the
 //! wire already carries the files and the position.
 //!
@@ -65,7 +65,7 @@ impl Worker {
     /// Cost: one run of the checker, as one `hd lsp` hover's.
     ///
     /// # Errors
-    /// The editor's stage failed.
+    /// The page's stage failed.
     pub fn hover(
         &self,
         compiler: Compiler<'_>,
@@ -86,7 +86,7 @@ impl Worker {
     /// Cost: one run of the checker, as one `hd lsp` completion's.
     ///
     /// # Errors
-    /// The editor's stage failed.
+    /// The page's stage failed.
     pub fn complete(
         &mut self,
         compiler: Compiler<'_>,
@@ -121,7 +121,7 @@ impl Worker {
     /// declaration's file.
     ///
     /// # Errors
-    /// The editor's stage failed.
+    /// The page's stage failed.
     pub fn resolve(&self, [completion, place]: Key) -> Result<Option<String>, String> {
         let last = self.completed.as_ref();
         let Some(ran) = last.filter(|_| completion == self.completions) else {

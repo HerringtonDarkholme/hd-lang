@@ -117,7 +117,7 @@ fn start(program: &Arc<Program>) -> Option<Link> {
         .spawn(move || {
             let host = setup(&program.contract, vec!["--worker".to_owned()]);
             // The command learns that the worker ended, and says so itself.
-            let ended = run(&program, &host, HostIo::process(), role);
+            let ended = run(&program, &host, HostIo::process(), role, &Arc::default());
             if let Err(error) = ended.and_then(|end| end.report(|text| eprint!("{text}"))) {
                 eprintln!("error: {error}");
             }

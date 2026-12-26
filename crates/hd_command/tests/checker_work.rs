@@ -6,7 +6,7 @@
 //!
 //! The count belongs to the process, so one thread checks the shapes in turn.
 //! These checks run the shapes whose names hold a `NAME`, or all of them:
-//! `HD_SELFHOST=check cargo test -p hd_command --features stage-conformance
+//! `cargo test -p hd_command --features stage-conformance
 //! --test checker_work -- NAME...`
 
 use std::process::ExitCode;

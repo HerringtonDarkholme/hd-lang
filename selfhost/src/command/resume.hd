@@ -15,7 +15,7 @@ use pkg.diag.record.error
 use pkg.host.Launcher
 use std.console.{eprintln, println}
 use std.encoding.json.{Json, JsonObject, Number}
-use std.fs.FsRead
+use std.fs.{FsRead, FsWrite}
 use std.host.{Env, Sys}
 use std.path.Path
 use std.time.{Clock, Timestamp}
@@ -68,7 +68,7 @@ pub fn kept_in!(from: Path) -> string $ FsRead:
         _ => "$from"
 
 ## `hd resume`.
-pub fn run!(args: List[string]) -> u8 $ Clock + Console + Env + FsRead + Launcher + Machine + Sys:
+pub fn run!(args: List[string]) -> u8 $ Clock + Console + Env + FsRead + FsWrite + Launcher + Machine + Sys:
     options := match options(args):
         .Ok(options) => options
         .Err(why) => return fail(why)
@@ -95,7 +95,7 @@ fn refuse(why: string, reporter: &mut Reporter) -> u8 $ Console:
 fn resumed!(
     options: &Options,
     from: Path,
-) -> Result[void, string] $ Clock + Console + Env + FsRead + Launcher + Machine + Sys:
+) -> Result[void, string] $ Clock + Console + Env + FsRead + FsWrite + Launcher + Machine + Sys:
     root := kept_in!(from)
     if options.list:
         for run in runs!(root)?:
@@ -122,7 +122,7 @@ fn allowed(id: string, refusal: Refusal?) -> Result[void, string]:
 fn loaded!(
     package: string?,
     file: string,
-) -> Result[u64, string] $ Clock + Env + FsRead + Launcher + Machine + Sys:
+) -> Result[u64, string] $ Clock + Env + FsRead + FsWrite + Launcher + Machine + Sys:
     match package:
         .None =>
             alone!(file, .None, &Builds {}).map(fn(found): found.number)

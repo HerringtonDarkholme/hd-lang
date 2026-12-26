@@ -18,7 +18,7 @@ use hd_project::Grant;
 use hd_run::artifact::Native;
 use sha2::{Digest as _, Sha256};
 
-use super::{text, whole};
+use super::{put_text, text, whole};
 use crate::disk::Program;
 use crate::engine::{Choice, EngineKind};
 use crate::{Pipeline, built, disk, engine, wat};
@@ -52,7 +52,7 @@ impl Module {
 
 /// What this command has loaded and compiled.
 pub(super) struct Kept {
-    programs: Vec<Arc<Program>>,
+    programs: Vec<Option<Arc<Program>>>,
     modules: Vec<Option<Module>>,
 }
 
@@ -70,12 +70,19 @@ pub(super) fn number(r: &mut Reader<'_>) -> usize {
 
 impl Kept {
     pub(super) fn program(&self, at: usize) -> Result<Arc<Program>, String> {
-        let program = self.programs.get(at).map(Arc::clone);
+        let program = self.programs.get(at).cloned().flatten();
         program.ok_or_else(|| format!("there is no program {at}"))
     }
 
+    /// Takes the program `at`, whose number then names nothing.
+    pub(super) fn take_program(&mut self, at: usize) -> Result<Program, String> {
+        let program = self.programs.get_mut(at).and_then(Option::take);
+        let program = program.ok_or_else(|| format!("there is no program {at}"))?;
+        Ok(Arc::unwrap_or_clone(program))
+    }
+
     fn keep(&mut self, program: Program) -> u64 {
-        self.programs.push(Arc::new(program));
+        self.programs.push(Some(Arc::new(program)));
         self.programs.len() as u64 - 1
     }
 
@@ -95,16 +102,10 @@ impl Kept {
 pub(super) fn programs(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     super::settings(r).set()?;
     let now = UNIX_EPOCH + Duration::from_millis(r.u64());
-    let directories: Vec<&Path> = (0..r.count()).map(|_| Path::new(r.str())).collect();
-    // The manifest that was read in place of the one in its directory.
-    let edited = (r.u8() == 1).then(|| hd_deps::Edits {
-        directory: r.str(),
-        text: r.str(),
-    });
     let loaded = serde_json::from_str(r.str()).map_err(|e| e.to_string())?;
     whole(r)?;
     let mut out = Writer::default();
-    let programs = disk::with_missing_libraries(&directories, edited, loaded, now)?;
+    let programs = disk::programs(loaded, now)?;
     out.len_of(&programs);
     for program in programs {
         match program {
@@ -176,7 +177,8 @@ fn settings(r: &mut Reader<'_>) -> Result<(BuildProfile, Pipeline), String> {
 }
 
 /// The module of one program: what its build says, and what it is.
-pub(super) fn module(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
+pub(super) fn module(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
+    let r = &mut r;
     let (program, entry) = (number(r), text(r));
     let settings = settings(r)?;
     let c_tables = r.u8() == 1;
@@ -271,13 +273,6 @@ fn said_of(out: &mut Writer, module: &Module) -> Result<(), String> {
     Ok(())
 }
 
-fn put_text(out: &mut Writer, text: Option<&str>) {
-    out.u8(text.is_some().into());
-    if let Some(text) = text {
-        out.str(text);
-    }
-}
-
 fn put_c_tables(out: &mut Writer, c_tables: Option<Vec<(String, String, Table)>>) {
     out.u8(c_tables.is_some().into());
     let Some(c_tables) = c_tables else { return };
@@ -292,7 +287,8 @@ fn put_c_tables(out: &mut Writer, c_tables: Option<Vec<(String, String, Table)>>
 }
 
 /// The check of a package with no executable, or for its C-bound traits.
-pub(super) fn package(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
+pub(super) fn package(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
+    let r = &mut r;
     let program = number(r);
     let c_tables = r.u8() == 1;
     whole(r)?;
@@ -310,7 +306,7 @@ pub(super) fn package(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
             features: None,
         },
     );
-    let (diags, checked) = crate::output_of(&program, &Goal::Analyze, settings, false, &store);
+    let (diags, checked) = crate::output_of(&program, &Goal::Analyze, settings, &store);
     let mut out = Writer::default();
     out.bytes.extend(encode(&diags));
     let c_tables = checked.filter(|_| c_tables).map(|out| out.c_tables);

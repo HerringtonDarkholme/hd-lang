@@ -8,20 +8,25 @@
 ## Cost: the build and the cases; besides them, one step for each case and
 ## result, a sort of the cases, and what the records cost.
 use pkg.command.denied.denied
+use pkg.command.compile.Builds
 use pkg.command.engine.{Engine, chosen as chosen_engine}
+use pkg.command.loaded.{alone, load, one, whose}
+use pkg.command.places.here
 use pkg.command.report.{HD_FAILURE, fail}
 use pkg.command.test_jobs.{Case, Chosen, Ended, Plan, Run, Selection, Unit}
-use pkg.command.test_jobs.{build, events, load, start}
+use pkg.command.test_jobs.{build, events, hold, start}
 use pkg.command.test_records.{Records, Settings}
 use pkg.command.test_report.{Cursor, Outcome, TestReport, Verdict, base_seed, outcome, slug}
 use pkg.command.test_update.Updates
 use pkg.command.words.{Flags, Words}
+use pkg.deps.machine.Machine
+use pkg.deps.place.targets
 use pkg.diag.record.{Report, error}
 use pkg.hash.xxh3.Hash128
 use pkg.host.Launcher
 use std.console.eprintln
-use std.fs.{FsRead, FsWrite, stat}
-use std.host.Env
+use std.fs.{FsRead, FsWrite, canonicalize, stat}
+use std.host.{Env, Sys}
 use std.path.Path
 use std.time.Clock
 
@@ -79,8 +84,7 @@ fn options(args: List[string]) -> Result[Options, string] $ Env + Launcher:
         return .Err("a durable run runs on wasmtime; add `--engine wasmtime`")
     out.json = flags.json
     out.selection.packages = flags.packages
-    out.selection.jobs = flags.jobs
-    out.selection.target = flags.target
+    out.selection.builds = Builds { target: flags.target, jobs: flags.jobs }
     out.settings.release = out.selection.release
     out.settings.time_limit = flags.time_limit
     out.settings.caps = flags.caps
@@ -92,13 +96,18 @@ fn seed(value: string) -> Result[i64, string]:
         .Ok(n) if n >= 0 => .Ok(n)
         _ => .Err("`--seed $value`: N is a whole number")
 
-pub fn run!(args: List[string]) -> u8 $ Clock + Console + Env + FsRead + FsWrite + Launcher:
+pub fn run!(
+    args: List[string],
+) -> u8 $ Clock + Console + Env + FsRead + FsWrite + Launcher + Machine + Sys:
     options := match options(args):
         .Ok(options) => options
         .Err(why) => return fail(why)
     let mut report = TestReport::new(options.json)
     units := match units!(&options.selection):
         .Ok(units) => units
+        .Err(why) => return report.reporter.fail(why)
+    match hold!(&options.selection, &units):
+        .Ok(()) => ()
         .Err(why) => return report.reporter.fail(why)
     let unit: u32 = 0
     while usize(unit) < units.len():
@@ -108,8 +117,14 @@ pub fn run!(args: List[string]) -> u8 $ Clock + Console + Env + FsRead + FsWrite
         unit += 1
     report.finish()
 
-## The packages that the command line names.
-fn units!(selection: &Selection) -> Result[List[Unit], string] $ FsRead + Launcher:
+## What `hd test` tests: FILE's module, the package of the working directory,
+## or in workspace mode every member (`cli.workspace.members`).
+fn units!(
+    selection: &Selection,
+) -> Result[
+    List[Unit],
+    string,
+] $ Clock + Env + FsRead + FsWrite + Launcher + Machine + Sys:
     for file in selection.file:
         if !selection.packages.is_empty():
             return .Err("`hd test` takes a FILE or `-p NAME`, not both")
@@ -120,10 +135,43 @@ fn units!(selection: &Selection) -> Result[List[Unit], string] $ FsRead + Launch
             )
         if path.extension() != .Some("hd"):
             return .Err("`$file` is not an .hd file")
-    load!(selection)?
-        .ok_or(
-            "outside any package, `hd test` needs a FILE; pass one, or create a package with `hd new`",
-        )
+        return .Ok([unit_of!(file, &selection.builds)?])
+    found := targets!("${here()?}", &selection.packages)?
+    match found.members:
+        .Some(members) =>
+            loaded := load!(members.map(fn(m): m.directory), &selection.builds)?
+            return .Ok(
+                [for (package, member) in loaded.into_iter().zip(members) => Unit {
+                    number: package.number,
+                    root: member.directory,
+                    member: .Some(member.shown),
+                }],
+            )
+        .None => ()
+    root := found.package.ok_or(
+        "outside any package, `hd test` needs a FILE; pass one, or create a package with `hd new`",
+    )?
+    .Ok([Unit { number: one(load!([root], &selection.builds)?)?.number, root }])
+
+fn unit_of!(
+    file: string,
+    builds: &Builds,
+) -> Result[Unit, string] $ Clock + Env + FsRead + FsWrite + Launcher + Machine + Sys:
+    full := canonicalize!(here()?.join(file)).map_err(fn(e): "$file: $e")?
+    found := whose!(file)?
+    match found.package:
+        .Some(root) if !found.alone =>
+            number := one(load!([root], builds)?)?.number
+            return .Ok(Unit { number, root, file: .Some(found.listed) })
+        _ => ()
+    .Ok(
+        Unit {
+            number: alone!(file, .None, builds)?.number,
+            root: "${full.parent().unwrap_or(Path("."))}",
+            file: full.file_name(),
+            alone: true,
+        }
+    )
 
 ## Builds the tests of one package, and prints the results of the chosen
 ## cases; or ends the command with a status.
@@ -386,11 +434,13 @@ fn run_cases!(
 
 tests:
     use pkg.command.machine.FakeLauncher
+    use pkg.command.testing.taken
+    use pkg.deps.testing.FakeMachine
     use pkg.diag.record.write_reports
     use pkg.types.wire.{Writer, reader, writer}
     use std.console.MemoryConsole
     use std.fs.{MemoryFs, create_dir_all, write_text}
-    use std.host.ScriptedEnv
+    use std.host.{ScriptedEnv, ScriptedSys}
     use std.testing.it_each
     use std.time.{ManualClock, Timestamp}
 
@@ -496,12 +546,11 @@ tests:
             let mut w = writer()
             kind := r.str()
             jobs.push(kind)
+            for bytes in taken(kind, &mut r):
+                return .Ok(bytes)
             match kind:
-                "tests" =>
-                    w.u8(1)
-                    w.len(1)
-                    put(&mut w, [.None, .None])
                 "test build" =>
+                    w.u8(0)
                     write_reports(&mut w, &[])
                     w.u8(1)
                     put_plan(&mut w, denied, only)
@@ -517,7 +566,7 @@ tests:
                             put_ended(&mut w, 0, .Some((row, 3)), .None)
                     else:
                         # The last case ends first.
-                        if jobs.len() == 4:
+                        if jobs.len() == 5:
                             if chosen[0] == 3:
                                 put_ended(&mut w, 2, .None, .None)
                             put_ended(&mut w, 1, .None, if ok: .None else: .Some("no"))
@@ -530,10 +579,12 @@ tests:
         $.with(
             Clock=ManualClock::new(Timestamp::from_unix_milliseconds(100_000)),
             Console=console,
-            Env=ScriptedEnv::new({ "USER": "a" }),
+            Env=ScriptedEnv::new({ "HD_CACHE": "/c", "USER": "a" }),
             FsRead=disk,
             FsWrite=disk,
             Launcher=box(FakeLauncher { compiled: compiler }),
+            Machine=FakeMachine::new(),
+            Sys=ScriptedSys::new({ "current_dir": "/w", "os": "linux" }),
         ):
             status := run!(words)
             Did {
@@ -547,6 +598,7 @@ tests:
         disk := MemoryFs::new()
         $.with(FsWrite=disk):
             create_dir_all!(Path("/w/src")).unwrap()
+            write_text!(Path("/w/hd.toml"), "[package]\nname = \"w\"\n").unwrap()
             write_text!(Path("/w/src/a.hd"), "\n").unwrap()
         disk
 
@@ -579,7 +631,7 @@ test result: FAILED. 2 passed; 1 failed; 1 ignored
 """,
         )
         assert_equal((did.status, did.err), (1, ""))
-        assert_equal(did.jobs, "tests test build test run tested tested")
+        assert_equal(did.jobs, "programs tests test build test run tested tested")
 
     it("a filter chooses among the rows of a table"):
         did := ran!("--filter rows[1] --format json", package!())
@@ -596,7 +648,7 @@ test result: FAILED. 2 passed; 1 failed; 1 ignored
 
     it("no case runs when a program needs what is denied"):
         did := ran!("", package!(), denied=true)
-        assert_equal((did.status, did.jobs, did.out), (101, "tests test build", ""))
+        assert_equal((did.status, did.jobs, did.out), (101, "programs tests test build", ""))
         assert(did.err.contains("the test program tests/joined.hd"), did.err)
         assert_equal(ran!("--filter rows", package!(), denied=true).status, 0)
 
@@ -611,7 +663,7 @@ test result: FAILED. 2 passed; 1 failed; 1 ignored
         )
         did := ran!("--affected", disk, ok=true)
         assert_equal(ended(did), "ok. 0 passed; 0 failed; 0 ignored; 2 programs skipped")
-        assert_equal(did.jobs, "tests test build")
+        assert_equal(did.jobs, "programs tests test build")
         # A full run that fails forgets them.
         _ := ran!("", disk)
         assert_equal(

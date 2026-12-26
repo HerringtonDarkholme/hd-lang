@@ -12,7 +12,7 @@ description = "The `hd` command as a library: commands, disk sources and cache, 
 name = "hd"
 path = "src/main.rs"
 
-# The conformance suite with the ported stages of `HD_SELFHOST`: built only
+# The conformance suite over the embedded stages: built only
 # when `stage-conformance` asks, since it holds the driver's whole suite.
 [[test]]
 name = "stage_conformance"
@@ -31,8 +31,8 @@ stage-conformance = ["testing", "wasmtime"]
 # Local release-server hook; enabled by this crate's test-only self dependency.
 testing = []
 # The in-process wasmtime engine (`--engine wasmtime`). Off by default:
-# wasmtime is most of a cold build. The REPL runs on wasmtime only, so its parser check, line editor and Ctrl-C
-# handler come with it.
+# wasmtime is most of a cold build. Only it can stop an input that runs, so the
+# REPL's line editor and Ctrl-C handler come with it.
 wasmtime = ["dep:hd_run_wasmtime", "dep:hd_stages_wasmtime", "dep:rustyline"]
 # The shipped binary (`--profile dist --features dist`). Developer and
 # test builds, including optimized ones with only `wasmtime`, keep Node.

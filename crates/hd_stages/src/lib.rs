@@ -36,9 +36,8 @@ pub enum Program {
     Opt,
     /// The emitter and the linker, an instance per request of a link.
     Code,
-    /// What `hd` does with `hd.toml`, `hd.sum` and the version cache, an
-    /// instance per command that needs one. No stage of a build, so
-    /// `HD_SELFHOST` does not name it.
+    /// What reads and lists the packages of Rust tests, which have no program
+    /// `hd` to do it ([`testing`]).
     Packages,
     /// The lexer for texts outside a file's parse, an instance per process
     /// ([`Texts`]). No stage of a build either.
@@ -48,11 +47,9 @@ pub enum Program {
     /// The words of a command's report, and its fixes, an instance per
     /// command.
     Diag,
-    /// The documentation, an instance per command. No stage of a build.
-    Doc,
-    /// The language server and the REPL's rules, an instance per session. No
-    /// stage of a build.
-    Lsp,
+    /// The program that does the page's editor's jobs for the tests of
+    /// `hd_web` ([`testing`]).
+    Edit,
     /// The host bindings' generators, an instance per command that writes
     /// one. No stage of a build either.
     HostAbi,
@@ -82,8 +79,7 @@ impl Program {
             Program::Lex => "lex",
             Program::Lint => "lint",
             Program::Diag => "diag",
-            Program::Doc => "doc",
-            Program::Lsp => "lsp",
+            Program::Edit => "edit",
             Program::HostAbi => "host_abi",
             Program::AbiModel => "abi_model",
             Program::TirView => "tir_view",
@@ -100,15 +96,12 @@ impl Program {
             Program::Front => Some(FRONT),
             Program::Opt => Some(OPT),
             Program::Code => Some(CODE),
-            Program::Packages => Some(PACKAGES),
             Program::Lex => Some(LEX),
             Program::Lint => Some(LINT),
             Program::Diag => Some(DIAG),
-            Program::Doc => Some(DOC),
-            Program::Lsp => Some(LSP),
             Program::HostAbi => Some(HOST_ABI),
             Program::Hd => Some(HD),
-            Program::AbiModel | Program::TirView => None,
+            Program::AbiModel | Program::TirView | Program::Edit | Program::Packages => None,
         }
     }
 }

@@ -7,7 +7,7 @@
 ## file of the package once, each of its checks sends the texts that changed,
 ## and one after a change of `hd.toml` loads the package again.
 use pkg.command.compile.{Builds, Check, Level, Target, check, named}
-use pkg.command.loaded.{Package as Loaded, alone, load, no_package, whose}
+use pkg.command.loaded.{Means, Package as Loaded, alone, load, no_package, one, whose}
 use pkg.command.places.here
 use pkg.command.report.{HD_FAILURE, fail}
 use pkg.command.words.{Flag, Flags, Words}
@@ -155,7 +155,7 @@ pub fn run!(
 fn named_by!(
     command: string,
     options: &Options,
-) -> Result[List[Target], string] $ Clock + Env + FsRead + Launcher + Machine + Sys:
+) -> Result[List[Target], string] $ Clock + Env + FsRead + FsWrite + Launcher + Machine + Sys:
     let .Some(file) = options.file else:
         found := targets!("${here()?}", &options.packages)?
         match found.members:
@@ -215,43 +215,27 @@ struct Here:
     before: List[string]
     levels: List[(string, Level)]?
     builds: Builds
-    clock: *mut dyn Clock
-    env: *dyn Env
-    launcher: *mut dyn Launcher
-    machine: *mut dyn Machine
-    read: *dyn FsRead
-    sys: *dyn Sys
-    write: *mut dyn FsWrite
+    means: Means
 
 impl Here:
-    ## The number of the package with `manifest` for its `hd.toml`: what it
-    ## grants and requires is of the manifest as fixed.
-    fn with_manifest!(&mut self, manifest: string) -> Result[u64, string]:
-        edited := Edited { directory: self.directory, text: manifest }
-        $.with(
-            Clock=self.clock,
-            Env=self.env,
-            FsRead=self.read,
-            Launcher=self.launcher,
-            Machine=self.machine,
-            Sys=self.sys,
-        ):
-            for package in load!([self.directory], &self.builds, edited=.Some(edited))?:
-                return .Ok(package.number)
-            .Err("one package has one program")
-
     fn with_texts!(&mut self, texts: List[(string, string)]) -> Result[List[Report], string]:
         let number = self.number
         for (listed, text) in &texts:
             if listed == MANIFEST:
-                number = self.with_manifest!(text)?
+                # What it grants and requires is of the manifest as fixed.
+                edited := Edited { directory: self.directory, text }
+                number = self.means.load!(
+                    self.directory,
+                    &self.builds,
+                    edited=.Some(edited),
+                )?.number
         wanted := Check {
             targets: [Target { number }],
             all: true,
             levels: self.levels.clone(),
             texts,
         }
-        $.with(Launcher=self.launcher):
+        $.with(FsRead=self.means.read, Launcher=self.means.launcher):
             check!(&wanted).map(fn(found): found._1)
 
 impl Package for Here:
@@ -267,7 +251,7 @@ impl Package for Here:
     ## A file edited while fixing ran is left as it is.
     fn write!(&mut self, file: usize, text: string) -> Result[void, string]:
         path := Path(self.files[file].path)
-        $.with(FsRead=self.read, FsWrite=self.write):
+        $.with(FsRead=self.means.read, FsWrite=self.means.write):
             now := read_text!(path).map_err(fn(e): "$e")?
             if now != self.before[file]:
                 return .Err("the file changed while fixes ran, so it is left as it is")
@@ -283,36 +267,29 @@ fn fix!(
             "`hd $command --fix` works on one package, and this is a workspace root; run it in a member's directory",
         )
     directory := found.package.ok_or(no_package(command))?
-    for package in load!([directory], &options.builds)?:
-        let mut kept: List[Fixable] = []
-        let mut before: List[string] = []
-        for file in files(&package):
-            match read_text!(Path(file.path)):
-                .Ok(text) =>
-                    kept.push(file)
-                    before.push(text)
-                # The check says what is wrong with it.
-                .Err(_) => ()
-        names := Names::new([for file in &kept => file.shown])
-        let mut here = Here {
-            number: package.number,
-            directory: package.files.directory,
-            files: kept,
-            before: before.clone(),
-            levels: options.levels.clone(),
-            builds: options.builds,
-            clock: $.use(Clock),
-            env: $.use(Env),
-            launcher: $.use(Launcher),
-            machine: $.use(Machine),
-            read: $.use(FsRead),
-            sys: $.use(Sys),
-            write: $.use(FsWrite),
-        }
-        done := fix_package!(&mut here, command, &names, before, command == "lint")
-        eprint(done.text)
-        return .Ok(if done.failed: HD_FAILURE else: 0)
-    .Err("one package has one program")
+    package := one(load!([directory], &options.builds)?)?
+    let mut kept: List[Fixable] = []
+    let mut before: List[string] = []
+    for file in files(&package):
+        match read_text!(Path(file.path)):
+            .Ok(text) =>
+                kept.push(file)
+                before.push(text)
+            # The check says what is wrong with it.
+            .Err(_) => ()
+    names := Names::new([for file in &kept => file.shown])
+    let mut here = Here {
+        number: package.number,
+        directory: package.files.directory,
+        files: kept,
+        before: before.clone(),
+        levels: options.levels.clone(),
+        builds: options.builds,
+        means: Means::given(),
+    }
+    done := fix_package!(&mut here, command, &names, before, command == "lint")
+    eprint(done.text)
+    .Ok(if done.failed: HD_FAILURE else: 0)
 
 tests:
     use pkg.command.testing.{SHOP, World}
@@ -430,15 +407,15 @@ tests:
 
     it("a fix of hd.toml loads the package again"):
         world := shop!()
-        world.write!("/work/hd.toml", "# x\n$SHOP")
-        edit := Edit { file: "hd.toml", start: 0, end: 4, text: "" }
+        world.write!("/work/hd.toml", "[package]\nname = \"shoppe\"\n")
+        edit := Edit { file: "hd.toml", start: 22, end: 24, text: "" }
         fixes := [Fix { message: "take it out", exact: true, edits: [edit] }]
         let mut report = found("missing-capability", file="hd.toml")
         report.fixes = fixes
         world.compiler.reports = [report]
         assert_equal(world.run!(check_, "--fix")._0, 0)
         assert_equal(world.text!("/work/hd.toml"), SHOP)
-        assert(world.compiler.lines()[2].contains(" /work edited /work: $SHOP"))
+        assert_equal(world.compiler.names.clone(), ["shop"])
 
     it("the files of a fix are in the order of what reports call them"):
         world := shop!()

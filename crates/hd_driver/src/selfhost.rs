@@ -51,10 +51,7 @@ use crate::unit_stage::file_key;
 pub use crate::unit_stage::UnitEntry;
 pub use hd_stages::{Front, Given, StageRunner, UnitColumns};
 
-/// A stage that is written in hd and that `HD_SELFHOST` can name. The
-/// optimizer still has a Rust version, which takes what the hd one declines.
-/// The parser, the resolver and the checker have none: the front stage always
-/// runs.
+/// A stage beside the front one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Ported {
     /// The optimizer and the ownership passes, which have no Rust
@@ -68,20 +65,12 @@ pub enum Ported {
 }
 
 impl Ported {
-    pub const ALL: [Ported; 2] = [Ported::Opt, Ported::Code];
-
-    /// The name `HD_SELFHOST` and the `selfhost/` package use.
-    #[must_use]
-    pub fn name(self) -> &'static str {
+    /// The name that the `selfhost/` package uses.
+    fn name(self) -> &'static str {
         match self {
             Ported::Opt => "opt",
             Ported::Code => "code",
         }
-    }
-
-    #[must_use]
-    pub fn from_name(name: &str) -> Option<Ported> {
-        Self::ALL.into_iter().find(|p| p.name() == name)
     }
 }
 
@@ -92,9 +81,6 @@ struct Installed {
 }
 
 static INSTALLED: OnceLock<Installed> = OnceLock::new();
-
-/// What runs until [`INSTALLED`] is set ([`install_first`]).
-static FIRST: OnceLock<Installed> = OnceLock::new();
 
 /// Runs the front stage of key `front` for the rest of the process, and
 /// `stages`, each with the key of its build (its image's input hash), by
@@ -107,25 +93,6 @@ pub fn install(
     INSTALLED
         .set(installs(runner, front, stages))
         .map_err(|_| "ported stages are already selected for this process".to_owned())?;
-    install_syntax();
-    Ok(())
-}
-
-/// Runs the front stage of key `front` and the embedded `stages` until
-/// [`install`] selects others, whose programs they build: each one's key
-/// holds theirs ([`identity`]).
-///
-/// # Errors
-/// Stages are already selected.
-pub fn install_first(
-    runner: Arc<dyn StageRunner>,
-    front: Hash128,
-    stages: &[(Ported, Hash128)],
-) -> Result<(), String> {
-    let first = installs(runner, front, stages);
-    if INSTALLED.get().is_some() || FIRST.set(first).is_err() {
-        return Err("ported stages are already selected for this process".to_owned());
-    }
     install_syntax();
     Ok(())
 }
@@ -151,18 +118,15 @@ fn installs(
 /// with nothing selected, takes the embedded stages, which the first job of
 /// each starts ([`embedded`]).
 fn installed() -> Option<&'static Installed> {
-    if let Some(installed) = INSTALLED.get() {
-        return Some(installed);
-    }
     #[cfg(feature = "testing")]
-    FIRST.get_or_init(|| {
+    INSTALLED.get_or_init(|| {
         hd_stages::testing::install_parser();
         let embedded = embedded();
         let runner = Arc::clone(&embedded.runner);
         let stages = [(Ported::Opt, embedded.opt), (Ported::Code, embedded.code)];
         installs(runner, embedded.front, &stages)
     });
-    FIRST.get()
+    INSTALLED.get()
 }
 
 /// The stages of a process of tests: on Node, or, as in `hd`, on Wasmtime

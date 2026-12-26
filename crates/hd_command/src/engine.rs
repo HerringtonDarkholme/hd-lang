@@ -14,7 +14,6 @@
 //! `wasmtime.rs` has it; a build without the feature compiles
 //! `no_wasmtime.rs` in its place, and naming the engine is an error.
 
-use std::ffi::OsString;
 use std::path::Path;
 
 use hd_driver::{EngineTarget, OptLevel};
@@ -242,23 +241,6 @@ pub(crate) fn parse(name: &str) -> Result<EngineKind, String> {
     }
 }
 
-/// `--engine NAME` or `--engine=NAME` at `args[i]`, and the words it used.
-pub(crate) fn engine_flag(
-    args: &[OsString],
-    i: usize,
-) -> Option<Result<(EngineKind, usize), String>> {
-    let text = args.get(i)?.to_string_lossy();
-    let (name, used) = if text == "--engine" {
-        match args.get(i + 1) {
-            Some(v) => (v.to_string_lossy().into_owned(), 2),
-            None => return Some(Err("`--engine` needs NAME".to_owned())),
-        }
-    } else {
-        (text.strip_prefix("--engine=")?.to_owned(), 1)
-    };
-    Some(parse(&name).map(|k| (k, used)))
-}
-
 /// The engine a command's words chose, and whether an `--engine` flag
 /// named it. Only a named engine is kept for a module that needs a
 /// package host trait (`cli.host.package.native-cli-choice`).
@@ -325,14 +307,6 @@ impl Choice {
     }
 }
 
-/// The engine of a run with no `--engine` flag: `HD_ENGINE`, else this build's default.
-pub(crate) fn from_env() -> Result<EngineKind, String> {
-    match std::env::var("HD_ENGINE") {
-        Ok(name) if !name.is_empty() => parse(&name).map_err(|e| format!("HD_ENGINE: {e}")),
-        _ => Ok(EngineKind::default()),
-    }
-}
-
 /// Runs a built program to its end on `kind`, with the process's standard
 /// streams, with the Wasm frames of the trap it ended in, innermost first
 /// (empty when it ended any other way). `level` selects wasmtime's engine
@@ -383,17 +357,6 @@ pub(crate) struct HostIo {
     pub(crate) out: Box<dyn std::io::Write + Send>,
     pub(crate) err: Box<dyn std::io::Write + Send>,
     pub(crate) input: Option<Box<dyn std::io::BufRead + Send>>,
-}
-
-#[cfg(not(feature = "wasmtime"))]
-impl HostIo {
-    pub(crate) fn process() -> Self {
-        Self {
-            out: Box::new(std::io::stdout()),
-            err: Box::new(std::io::stderr()),
-            input: Some(Box::new(std::io::BufReader::new(std::io::stdin()))),
-        }
-    }
 }
 
 #[derive(Clone)]
@@ -920,13 +883,6 @@ pub(crate) const STAGES_ON_NODE: bool = NO_WASMTIME.is_some();
 
 /// Why this build runs nothing on Wasmtime, if so.
 pub(crate) const NO_WASMTIME: Option<&str> = wasmtime::UNAVAILABLE;
-
-/// The engine that runs the ported stages, for which they are built.
-pub(crate) const STAGE_ENGINE: EngineKind = if STAGES_ON_NODE {
-    EngineKind::Node
-} else {
-    EngineKind::Wasmtime
-};
 
 /// The runner of the ported stages' programs. The Node host's modules go
 /// where images go, and `unusable` hears why there is no Node to run

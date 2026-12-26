@@ -197,22 +197,22 @@ pub(crate) fn manifest_c_libraries(
         return Ok(Vec::new());
     }
     let program = program.ok_or_else(|| "no consumer package for native asset pin".to_owned())?;
-    let wanted = found
-        .iter()
-        .map(|(name, package, library, _)| program.library(*package, library, name))
-        .collect::<Option<Vec<_>>>()
-        .ok_or_else(|| "a selected C provider has no package".to_owned())?;
-    let paths = crate::native_assets::libraries(&wanted, &program.pins)?;
-    let selected = found.iter().zip(&wanted).zip(paths);
-    Ok(selected
-        .map(|(((_, _, library, module), wanted), path)| CLibrary {
-            module: (*module).clone(),
+    let selected = found.into_iter().map(|(name, package, library, module)| {
+        let at = (package, library.to_owned());
+        let (found, package) = (program.libraries.get(&at))
+            .zip(program.package_name(package))
+            .ok_or_else(|| "a selected C provider has no package".to_owned())?;
+        let path = (found.clone())
+            .map_err(|why| Refusal::new(why.code, format!("{}; trait `{name}`", why.message)))?;
+        Ok(CLibrary {
+            module: module.clone(),
             path,
-            name: (*library).to_owned(),
-            package: wanted.package.to_owned(),
+            name: library.to_owned(),
+            package: package.to_owned(),
             triple: TARGET_TRIPLE.to_owned(),
         })
-        .collect())
+    });
+    selected.collect()
 }
 
 /// Resolve only reachable package providers. A CLI flag cannot supply the

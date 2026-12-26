@@ -385,7 +385,7 @@ fn check_role(
             Ok(findings) => {
                 out.diags.append(&findings);
                 if matches!(goal, Goal::Analyze) && !policy.allows_links {
-                    command_findings = crate::doc_cmd::lint_broken_links(
+                    command_findings = crate::doc_job::lint_broken_links(
                         &t.program,
                         &out,
                         (linter, policy),
@@ -657,6 +657,9 @@ fn reached_files(out: &Output, t: &Target, docs: &[crate::test_cmd::Doc]) -> Opt
 
 #[cfg(all(test, unix))]
 mod stored_report_tests {
+    use hd_base::wire::Writer;
+    use hd_driver::diagnostics::encode;
+
     use super::*;
     use hd_diag::Code;
     use std::path::Path;
@@ -693,6 +696,14 @@ mod stored_report_tests {
     }
     use hd_testkit::{CountingStore, Scratch};
 
+    /// The report of `t`, whose documentation has no broken link.
+    fn checked_one(t: Target, o: &Options, store: &CountingStore) -> Vec<Diag> {
+        let mut unbroken = Writer::default();
+        unbroken.blob(&encode(&[]));
+        unbroken.len_of::<()>(&[]);
+        crate::asked::told(&unbroken.bytes, || check_one(t, o, store, None).0)
+    }
+
     /// `check_one` of the package at `root`, listed now: its report and
     /// the cache lookups it made.
     fn run(
@@ -707,7 +718,7 @@ mod stored_report_tests {
             member: None,
         };
         store.reset();
-        let (diags, _) = check_one(t, o, store, None);
+        let diags = checked_one(t, o, store);
         (diags, store.gets())
     }
 
@@ -1085,7 +1096,7 @@ mod stored_report_tests {
                 member: None,
             };
             store.reset();
-            let (diags, _) = check_one(t, o, &store, None);
+            let diags = checked_one(t, o, &store);
             (diags, store.gets())
         };
         let lint = Options {

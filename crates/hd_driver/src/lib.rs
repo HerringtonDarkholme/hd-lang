@@ -1615,7 +1615,7 @@ struct Run<'a> {
     /// ([`hd_opt::steps::Gates`]); its key is in every owned body's and
     /// unit's key.
     gates: hd_opt::steps::Gates,
-    /// The ported optimizer's instances, when `HD_SELFHOST` names it.
+    /// The optimizer stage's instances.
     opt: opt_stage::Instances,
     /// The build profile emitted code follows ([`Packages::build_profile`]).
     build_profile: BuildProfile,

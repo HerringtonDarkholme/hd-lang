@@ -1,15 +1,13 @@
-//! `hd lsp` over an in-memory project, message by message: what each request
-//! answers, that it reads unsaved text, and what it costs the compiler.
+//! `hd lsp` over a package on the disk, message by message: what each request
+//! answers, and that it reads unsaved text. What the framing and the documents
+//! do has `cli/lsp-*` cases; `src/lsp_job_tests.rs` counts the compiler's work.
 
-use std::fmt::Write as _;
+use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-use hd_cache::{CacheStore, EntryKind, MemoryStore};
-use hd_driver::ide::Answered;
-use hd_driver::{Host, Packages};
-use hd_project::MemorySources;
+use hd_testkit::Scratch;
 use serde_json::{Value, json};
-
-use super::{Project, Projects, Server};
 
 /// The protocol's numbers of the kinds of item a completion offers.
 const METHOD: u64 = 2;
@@ -20,95 +18,112 @@ const VALUE: u64 = 12;
 /// Its number of the tag of a deprecated item.
 const DEPRECATED: u64 = 1;
 
-/// One package, `app`, whose files sit under `/p/` on a pretend disk.
+/// One package, `app`. The messages name its directory `/p`.
 struct Memory {
-    sources: MemorySources,
-    store: MemoryStore,
+    dir: Scratch,
+    /// The URI of the directory.
+    root: String,
 }
 
 impl Memory {
     fn new(files: &[(&str, &str)]) -> Self {
-        let mut sources = MemorySources::named("lsp-test");
-        for (path, text) in files {
-            sources.insert(path, text);
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let name = format!("lsp-{}", NEXT.fetch_add(1, Ordering::Relaxed));
+        let dir = Scratch::new(env!("CARGO_TARGET_TMPDIR"), &name);
+        let manifest = ("hd.toml", "[package]\nname = \"app\"\n");
+        for (path, text) in [&[manifest], files].concat() {
+            let path = dir.join(path);
+            std::fs::create_dir_all(path.parent().expect("a folder")).expect("a folder");
+            std::fs::write(path, text).expect("a file");
         }
-        Memory {
-            sources,
-            store: MemoryStore::default(),
-        }
+        let path = hd_base::path::canonicalize(&dir).expect("the package");
+        // As VS Code writes a drive.
+        let path = path.to_string_lossy().replace('\\', "/");
+        let root = format!(
+            "file:///{}",
+            path.trim_start_matches('/').replace(':', "%3A")
+        );
+        Memory { dir, root }
     }
 }
 
-impl Projects for &Memory {
-    fn locate(&self, path: &str) -> Option<(String, String)> {
-        Some(("app".to_owned(), path.strip_prefix("/p/")?.to_owned()))
-    }
-    fn load(&self, root: &str, run: &mut dyn FnMut(Result<Project<'_>, String>)) {
-        if root != "app" {
-            return run(Err(format!("no project {root}")));
-        }
-        run(Ok(Project {
-            host: Host::serial(hd_testkit::std_library(), &self.sources, &self.store),
-            package: "app",
-            packages: Packages::default(),
-            problems: &[],
-        }));
-    }
-    fn path_of(&self, file: &str) -> Option<String> {
-        Some(format!("/p/{file}"))
+/// A running `hd lsp`.
+struct Client {
+    child: Child,
+    input: ChildStdin,
+    output: BufReader<ChildStdout>,
+    root: String,
+}
+
+impl Drop for Client {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
     }
 }
 
-type Client<'a> = Server<&'a Memory, Vec<u8>>;
-
-impl Client<'_> {
-    /// Sends one message; what the server writes back.
-    fn send(&mut self, message: &Value) -> Vec<Value> {
-        let body = message.to_string();
-        let framed = format!("Content-Length: {}\r\n\r\n{body}", body.len());
-        assert_eq!(self.take(framed.as_bytes()), Ok(None));
-        let written = std::mem::take(&mut self.client.out);
-        let mut rest = written.as_slice();
-        let mut messages = Vec::new();
-        while !rest.is_empty() {
-            let text = std::str::from_utf8(rest).expect("UTF-8");
-            let (head, body) = text.split_once("\r\n\r\n").expect("a header");
-            let length = head.strip_prefix("Content-Length: ").expect("a length");
-            let (body, after) = body.as_bytes().split_at(length.parse().expect("a number"));
-            messages.push(serde_json::from_slice(body).expect("JSON"));
-            rest = after;
+impl Client {
+    fn new(disk: &Memory) -> Self {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_hd"))
+            .arg("lsp")
+            .current_dir(&disk.dir)
+            .env("HD_CACHE", crate::shared_objects(disk.dir.cache()))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("run hd");
+        Client {
+            input: child.stdin.take().expect("standard input"),
+            output: BufReader::new(child.stdout.take().expect("standard output")),
+            child,
+            root: disk.root.clone(),
         }
-        messages
+    }
+
+    fn send(&mut self, message: &Value) {
+        let body = message.to_string().replace("file:///p", &self.root);
+        write!(self.input, "Content-Length: {}\r\n\r\n{body}", body.len()).expect("a message");
+        self.input.flush().expect("a message");
+    }
+
+    /// The next message of the server's.
+    fn hear(&mut self) -> Value {
+        let mut header = String::new();
+        self.output.read_line(&mut header).expect("a header");
+        let length = header.strip_prefix("Content-Length: ").expect("a length");
+        let mut body = vec![0; length.trim().parse().expect("a number")];
+        self.output.read_line(&mut header).expect("an empty line");
+        self.output.read_exact(&mut body).expect("a body");
+        let body = String::from_utf8(body).expect("UTF-8");
+        serde_json::from_str(&body.replace(&self.root, "file:///p")).expect("JSON")
     }
 
     fn notify(&mut self, method: &str, params: &Value) {
-        let wrote = self.send(&json!({"jsonrpc": "2.0", "method": method, "params": params}));
-        assert_eq!(wrote, [Value::Null; 0], "{method}");
+        self.send(&json!({"jsonrpc": "2.0", "method": method, "params": params}));
     }
 
     fn request(&mut self, method: &str, params: &Value) -> Value {
-        let wrote =
-            self.send(&json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}));
-        let [answer] = wrote.as_slice() else {
-            panic!("{method}: {wrote:?}");
-        };
+        self.send(&json!({"jsonrpc": "2.0", "id": method, "method": method, "params": params}));
+        let answer = self.hear();
+        // A notification has no answer, so this is the request's.
+        assert_eq!(answer["id"], method);
         assert_eq!(answer.get("error"), None, "{method}");
         answer["result"].clone()
     }
 }
 
-const SHAPES: &str = include_str!("editor_tests/shapes.hd");
-const LIB: &str = include_str!("editor_tests/lib.hd");
+const SHAPES: &str = include_str!("programs/lsp/shapes.hd");
+const LIB: &str = include_str!("programs/lsp/lib.hd");
 
 /// An initialized server with `src/lib.hd` open as `text`.
-fn opened<'a>(disk: &'a Memory, text: &str) -> Client<'a> {
-    let mut server = Server::new(disk, Vec::new());
+fn opened(disk: &Memory, text: &str) -> Client {
+    let mut server = Client::new(disk);
     server.request("initialize", &json!({"capabilities": {}}));
     open(&mut server, "src/lib.hd", text);
     server
 }
 
-fn open(server: &mut Client<'_>, file: &str, text: &str) {
+fn open(server: &mut Client, file: &str, text: &str) {
     let uri = format!("file:///p/{file}");
     server.notify(
         "textDocument/didOpen",
@@ -117,7 +132,7 @@ fn open(server: &mut Client<'_>, file: &str, text: &str) {
 }
 
 /// The whole of `file`, which is open, becomes `text`.
-fn change(server: &mut Client<'_>, file: &str, text: &str) {
+fn change(server: &mut Client, file: &str, text: &str) {
     let uri = format!("file:///p/{file}");
     server.notify(
         "textDocument/didChange",
@@ -139,12 +154,7 @@ fn at(line: u32, character: u32) -> Value {
     at_of("src/lib.hd", line, character)
 }
 
-/// The last run that a request other than a completion made.
-fn refers<'a>(server: &'a Client<'_>) -> &'a Answered {
-    &server.client.refers.as_ref().expect("a run").1
-}
-
-fn hover(server: &mut Client<'_>, line: u32, character: u32) -> Option<String> {
+fn hover(server: &mut Client, line: u32, character: u32) -> Option<String> {
     let shown = server.request("textDocument/hover", &at(line, character));
     Some(shown.get("contents")?["value"].as_str()?.to_owned())
 }
@@ -168,28 +178,21 @@ fn place_of(place: &Value) -> (String, (u32, u32)) {
     )
 }
 
-fn definition(server: &mut Client<'_>, line: u32, character: u32) -> Option<(String, (u32, u32))> {
+fn definition(server: &mut Client, line: u32, character: u32) -> Option<(String, (u32, u32))> {
     let found = server.request("textDocument/definition", &at(line, character));
     (!found.is_null()).then(|| place_of(&found))
 }
 
 /// The items a completion at `(line, character)` of `src/lib.hd` offers.
-fn offered(server: &mut Client<'_>, line: u32, character: u32) -> Vec<Value> {
+fn offered(server: &mut Client, line: u32, character: u32) -> Vec<Value> {
     let found = server.request("textDocument/completion", &at(line, character));
     let items = found.get("items").unwrap_or(&found);
     items.as_array().cloned().unwrap_or_default()
 }
 
-fn labels(items: &[Value]) -> Vec<String> {
-    let labels = items.iter().map(|item| item["label"].as_str());
-    labels
-        .map(|label| label.expect("a label").to_owned())
-        .collect()
-}
-
 /// The documentation of the item labelled `label` among `items`, as
 /// `completionItem/resolve` gives it.
-fn resolved(server: &mut Client<'_>, items: &[Value], label: &str) -> Option<String> {
+fn resolved(server: &mut Client, items: &[Value], label: &str) -> Option<String> {
     let item = items.iter().find(|item| item["label"] == label)?;
     let item = server.request("completionItem/resolve", item);
     Some(item.get("documentation")?["value"].as_str()?.to_owned())
@@ -245,7 +248,7 @@ fn hover_reads_the_unsaved_text() {
     change(
         &mut server,
         "src/lib.hd",
-        include_str!("editor_tests/renamed.hd"),
+        include_str!("programs/lsp/renamed.hd"),
     );
     assert_eq!(
         hover(&mut server, 2, 5).as_deref(),
@@ -253,60 +256,7 @@ fn hover_reads_the_unsaved_text() {
     );
 }
 
-/// Module `n` of a numbered package: `pub fn fN() -> i64` returning `N`,
-/// with `tail` after it.
-fn numbered(n: &str, tail: &str) -> String {
-    include_str!("editor_tests/numbered.hd")
-        .replace('N', n)
-        .replacen(&format!("    {n}\n"), &format!("    {n}{tail}\n"), 1)
-}
-
-#[test]
-fn a_request_after_an_edit_rechecks_only_the_edited_module() {
-    let mut files = vec![("src/lib.hd".to_owned(), String::new())];
-    let mut lib = String::new();
-    for i in 0..20 {
-        let _ = writeln!(lib, "use pkg.m{i}");
-        files.push((format!("src/m{i}.hd"), numbered(&i.to_string(), "")));
-    }
-    files[0].1 = lib;
-    let refs: Vec<(&str, &str)> = files
-        .iter()
-        .map(|(p, t)| (p.as_str(), t.as_str()))
-        .collect();
-    let disk = Memory::new(&refs);
-    let mut server = opened(&disk, &files[0].1);
-    open(&mut server, "src/m3.hd", &numbered("3", ""));
-    // `f3` in the line that declares it.
-    let mut run = |text: &str| {
-        change(&mut server, "src/m3.hd", text);
-        let shown = server.request("textDocument/hover", &at_of("src/m3.hd", 0, 8));
-        assert!(
-            shown["contents"]["value"].to_string().contains("fn f3()"),
-            "{shown}"
-        );
-        refers(&server).counters.clone()
-    };
-    let cold = run(&numbered("3", ""));
-    assert!(
-        cold.modules_checked.len() >= 21,
-        "{:?}",
-        cold.modules_checked
-    );
-    // Unchanged: nothing is checked again.
-    let same = run(&numbered("3", ""));
-    assert!(
-        same.modules_checked.is_empty(),
-        "{:?}",
-        same.modules_checked
-    );
-    // A body edit checks its module alone and builds no interface.
-    let warm = run(&numbered("3", " + 0"));
-    assert_eq!(warm.modules_checked, ["app.m3"]);
-    assert!(warm.ifaces_built.is_empty(), "{:?}", warm.ifaces_built);
-}
-
-const DEMO: &str = include_str!("editor_tests/demo.hd");
+const DEMO: &str = include_str!("programs/lsp/demo.hd");
 
 #[test]
 fn hover_and_definition_find_an_item_of_the_same_module() {
@@ -321,7 +271,7 @@ fn hover_and_definition_find_an_item_of_the_same_module() {
     assert_eq!((uri.as_str(), start), ("file:///p/src/lib.hd", (1, 3)));
 }
 
-const POINT: &str = include_str!("editor_tests/point.hd");
+const POINT: &str = include_str!("programs/lsp/point.hd");
 
 #[test]
 fn a_method_and_a_field_show_their_declarations() {
@@ -339,8 +289,8 @@ fn a_method_and_a_field_show_their_declarations() {
     assert_eq!(start, (2, 4));
 }
 
-const COMPLETE: &str = include_str!("editor_tests/complete.hd");
-const COMPLETE_DERIVED: &str = include_str!("editor_tests/complete_derived.hd");
+const COMPLETE: &str = include_str!("programs/lsp/complete.hd");
+const COMPLETE_DERIVED: &str = include_str!("programs/lsp/complete_derived.hd");
 
 /// The labels and kinds a completion at `(line, character)` of `text`,
 /// open as `src/lib.hd`, offers.
@@ -437,35 +387,12 @@ fn completion_in_a_use_path_offers_modules() {
     assert!(has(&items, "collections", MODULE), "{items:?}");
 }
 
-#[test]
-fn a_completion_checks_the_queried_module_again_and_reads_the_rest() {
-    let text = COMPLETE.replace("println(p.twice().to_string())", "println(p.)");
-    let disk = Memory::new(&[("src/lib.hd", &text), ("src/shapes.hd", SHAPES)]);
-    let mut server = opened(&disk, &text);
-    let mut run = || {
-        let items = offered(&mut server, 13, 14);
-        let ran = server.client.completed.as_ref().expect("a run");
-        (labels(&items), ran.1.counters.clone())
-    };
-    let (cold, _) = run();
-    assert!(cold.iter().any(|label| label == "twice"));
-    // Warm: only the queried module is checked, its facts kept.
-    let (warm, counters) = run();
-    assert_eq!(counters.modules_checked, ["app"]);
-    assert!(
-        counters.ifaces_built.is_empty(),
-        "{:?}",
-        counters.ifaces_built
-    );
-    assert_eq!(warm, cold);
-}
-
-const AREA_USER: &str = include_str!("editor_tests/area_user.hd");
+const AREA_USER: &str = include_str!("programs/lsp/area_user.hd");
 
 /// `textDocument/references` at a position of `src/lib.hd`: each place
 /// as its file and `line:character` start.
 fn references(
-    server: &mut Client<'_>,
+    server: &mut Client,
     (line, character): (u32, u32),
     include_declaration: bool,
 ) -> Vec<(String, u32, u32)> {
@@ -514,13 +441,13 @@ fn references_find_an_items_uses_across_the_package() {
 /// the cache.
 #[test]
 fn references_find_uses_in_another_module_with_errors() {
-    let lib = include_str!("editor_tests/boxes_lib.hd");
+    let lib = include_str!("programs/lsp/boxes_lib.hd");
     let disk = Memory::new(&[
         ("src/lib.hd", lib),
-        ("src/boxes.hd", include_str!("editor_tests/boxes.hd")),
+        ("src/boxes.hd", include_str!("programs/lsp/boxes.hd")),
         (
             "src/user.hd",
-            include_str!("editor_tests/boxes_user_errors.hd"),
+            include_str!("programs/lsp/boxes_user_errors.hd"),
         ),
     ]);
     let mut server = opened(&disk, lib);
@@ -609,7 +536,7 @@ fn completion_inside_a_delimiter_left_open_offers_the_members() {
         assert_eq!(complete(&text, 13, col), members, "{written}");
     }
     // Mid-file: the delimiter's scope ends at the next item.
-    let text = include_str!("editor_tests/complete_unclosed.hd");
+    let text = include_str!("programs/lsp/complete_unclosed.hd");
     assert_eq!(complete(text, 13, 14), members);
 }
 
@@ -618,12 +545,12 @@ fn completion_inside_a_delimiter_left_open_offers_the_members() {
 /// later one, and in another module (the owner's `s.split(",")` case).
 #[test]
 fn hover_answers_in_a_module_with_errors() {
-    let text = include_str!("editor_tests/hover_errors.hd");
+    let text = include_str!("programs/lsp/hover_errors.hd");
     let disk = Memory::new(&[
         ("src/lib.hd", text),
         (
             "src/other.hd",
-            include_str!("editor_tests/hover_errors_other.hd"),
+            include_str!("programs/lsp/hover_errors_other.hd"),
         ),
     ]);
     let mut server = opened(&disk, text);
@@ -647,13 +574,13 @@ fn hover_answers_in_a_module_with_errors() {
     // written, as completion does.
     let typing = format!(
         "{text}{}",
-        include_str!("editor_tests/hover_errors_typing.hd")
+        include_str!("programs/lsp/hover_errors_typing.hd")
     );
     let disk = Memory::new(&[
         ("src/lib.hd", &typing),
         (
             "src/other.hd",
-            include_str!("editor_tests/hover_errors_other.hd"),
+            include_str!("programs/lsp/hover_errors_other.hd"),
         ),
     ]);
     let mut server = opened(&disk, &typing);
@@ -673,8 +600,8 @@ fn hover_answers_in_a_module_with_errors() {
 /// references inside it, and completion at the dot.
 #[test]
 fn a_half_typed_line_leaves_its_function_to_every_request() {
-    let head = include_str!("editor_tests/half_typed.hd");
-    for form in include_str!("editor_tests/half_typed_forms.hd").split("# ---\n") {
+    let head = include_str!("programs/lsp/half_typed.hd");
+    for form in include_str!("programs/lsp/half_typed_forms.hd").split("# ---\n") {
         let text = format!("{head}{form}");
         let disk = Memory::new(&[("src/lib.hd", &text)]);
         let mut server = opened(&disk, &text);
@@ -708,7 +635,7 @@ fn a_half_typed_line_leaves_its_function_to_every_request() {
 /// `.` decided, each offered exactly as the same type written out.
 #[test]
 fn a_literals_members_are_those_of_the_type_it_settles_on() {
-    let text = include_str!("editor_tests/literal_probe.hd");
+    let text = include_str!("programs/lsp/literal_probe.hd");
     let labels = |value: &str, before: &str| -> Vec<String> {
         let source = text.replace("VALUE", value).replace("BEFORE", before);
         complete(&source, 3, 14)
@@ -795,7 +722,7 @@ fn a_resolved_completion_item_shows_its_hover() {
 /// pattern and as a value), asked from each of them.
 #[test]
 fn references_find_a_variants_uses() {
-    let text = include_str!("editor_tests/variants.hd");
+    let text = include_str!("programs/lsp/variants.hd");
     let disk = Memory::new(&[("src/lib.hd", text)]);
     let mut server = opened(&disk, text);
     let at = |places: &[(u32, u32)]| -> Vec<(String, u32, u32)> {
@@ -830,10 +757,10 @@ fn references_find_a_variants_uses() {
 /// use.
 #[test]
 fn references_find_variants_of_another_module_and_of_std() {
-    let user = include_str!("editor_tests/shade_user.hd");
+    let user = include_str!("programs/lsp/shade_user.hd");
     let disk = Memory::new(&[
         ("src/lib.hd", user),
-        ("src/shade.hd", include_str!("editor_tests/shade.hd")),
+        ("src/shade.hd", include_str!("programs/lsp/shade.hd")),
     ]);
     let mut server = opened(&disk, user);
     let lib = |l, c| ("src/lib.hd".to_owned(), l, c);
@@ -867,7 +794,7 @@ fn references_find_variants_of_another_module_and_of_std() {
 /// value each show the variant's line and go to its declaration.
 #[test]
 fn hover_and_definition_find_a_variant() {
-    let text = include_str!("editor_tests/variants.hd");
+    let text = include_str!("programs/lsp/variants.hd");
     let disk = Memory::new(&[("src/lib.hd", text)]);
     let mut server = opened(&disk, text);
     for (from, line, shown) in [
@@ -890,10 +817,10 @@ fn hover_and_definition_find_a_variant() {
 /// `Option`'s `.Some`, which is built in: a hover and no source to go to.
 #[test]
 fn hover_and_definition_find_a_variant_of_another_module_and_of_std() {
-    let user = include_str!("editor_tests/shade_user.hd");
+    let user = include_str!("programs/lsp/shade_user.hd");
     let disk = Memory::new(&[
         ("src/lib.hd", user),
-        ("src/shade.hd", include_str!("editor_tests/shade.hd")),
+        ("src/shade.hd", include_str!("programs/lsp/shade.hd")),
     ]);
     let mut server = opened(&disk, user);
     for (from, line, shown) in [
@@ -921,7 +848,7 @@ fn hover_and_definition_find_a_variant_of_another_module_and_of_std() {
 /// in each row after the first and in a tuple's elements.
 #[test]
 fn hover_and_definition_find_a_variant_in_a_sub_pattern() {
-    let text = include_str!("editor_tests/nested_variants.hd");
+    let text = include_str!("programs/lsp/nested_variants.hd");
     let disk = Memory::new(&[("src/lib.hd", text)]);
     let mut server = opened(&disk, text);
     for (from, line, shown) in [
@@ -944,12 +871,12 @@ fn hover_and_definition_find_a_variant_in_a_sub_pattern() {
 
 #[test]
 fn marks_follow_the_declared_name_in_hover_and_completion() {
-    let text = include_str!("editor_tests/marks.hd");
+    let text = include_str!("programs/lsp/marks.hd");
     let disk = Memory::new(&[
         ("src/lib.hd", text),
         (
             "src/shapes.hd",
-            include_str!("editor_tests/marks_shapes.hd"),
+            include_str!("programs/lsp/marks_shapes.hd"),
         ),
     ]);
     let mut server = opened(&disk, text);
@@ -986,53 +913,26 @@ fn marks_follow_the_declared_name_in_hover_and_completion() {
     );
 }
 
+/// A stored index of a module's uses follows an edit above them.
 #[test]
-fn references_reuse_other_names_and_only_reindex_an_edited_module() {
-    for width in [2, 20] {
-        let names: Vec<_> = (0..width).map(|i| format!("src/user{i}.hd")).collect();
-        let mut files = vec![("src/lib.hd", LIB), ("src/shapes.hd", SHAPES)];
-        files.extend(names.iter().map(|name| (name.as_str(), AREA_USER)));
-        let disk = Memory::new(&files);
-        let mut server = opened(&disk, LIB);
-        open(&mut server, "src/user0.hd", AREA_USER);
-        // `area` in `shapes.area(twice)`, or `total`, `fn total`.
-        let mut run = |name: &str, text: &str| {
-            change(&mut server, "src/user0.hd", text);
-            let from = if name == "area" { (4, 12) } else { (2, 8) };
-            let places = references(&mut server, from, true);
-            (places, refers(&server).counters.clone())
-        };
-        let (cold, counters) = run("area", AREA_USER);
-        assert_eq!(cold.len(), 2 + 3 * width);
-        assert_eq!(counters.miss("uses"), width + 2);
-        let sizes: Vec<_> = disk
-            .store
-            .drain_new()
-            .into_iter()
-            .filter(|(k, _)| *k == EntryKind::Uses)
-            .map(|(k, key)| disk.store.get(k, &key).expect("index").len())
-            .collect();
-        assert_eq!(sizes.len(), width + 2);
-        assert!(sizes.iter().all(|&size| size < 512), "{sizes:?}");
-        let (other, counters) = run("total", AREA_USER);
-        assert_eq!(other.len(), 1);
-        assert_eq!(counters.hit("uses"), width + 2);
-        assert!(counters.modules_checked.is_empty());
-        // Same check key, new offsets. Every cached span follows the edit.
-        let (shifted, counters) = run("area", &format!("\n{AREA_USER}"));
-        assert_eq!(counters.miss("uses"), 0);
-        let lines = |places: &[(String, u32, u32)]| -> Vec<u32> {
-            let edited = places.iter().filter(|(file, ..)| file == "src/user0.hd");
-            edited.map(|&(_, line, _)| line).collect()
-        };
-        assert_eq!(
-            lines(&shifted),
-            lines(&cold).iter().map(|i| i + 1).collect::<Vec<_>>()
-        );
-        let (changed, counters) = run("area", &AREA_USER.replace(" * area(3)", ""));
-        assert_eq!(changed.len(), cold.len() - 1);
-        assert_eq!(counters.modules_checked, ["app.user0"]);
-        assert_eq!(counters.miss("uses"), 1);
-        assert_eq!(counters.hit("uses"), width + 1);
-    }
+fn references_follow_an_edit_of_another_open_file() {
+    let disk = Memory::new(&[
+        ("src/lib.hd", LIB),
+        ("src/shapes.hd", SHAPES),
+        ("src/area_user.hd", AREA_USER),
+    ]);
+    let mut server = opened(&disk, LIB);
+    open(&mut server, "src/area_user.hd", AREA_USER);
+    // The lines of `area_user.hd` with a use of `area`.
+    let mut run = |text: &str| -> Vec<u32> {
+        change(&mut server, "src/area_user.hd", text);
+        let places = references(&mut server, (4, 12), true);
+        let edited = places
+            .iter()
+            .filter(|(file, ..)| file == "src/area_user.hd");
+        edited.map(|&(_, line, _)| line).collect()
+    };
+    assert_eq!(run(AREA_USER), [0, 3, 3]);
+    assert_eq!(run(&format!("\n{AREA_USER}")), [1, 4, 4]);
+    assert_eq!(run(&AREA_USER.replace(" * area(3)", "")), [0, 3]);
 }
