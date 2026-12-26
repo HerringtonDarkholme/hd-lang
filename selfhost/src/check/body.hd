@@ -967,6 +967,18 @@ impl Checked:
             .Ok(b) => .Some(b)
             .Err(_) => self.taken.draft.as_ref()
 
+# Sorts the bodies by their nodes. Each is large, so their places are sorted
+# and a body moves twice at most, and none does when they are in order.
+fn in_source_order(bodies: &mut List[Checked]) -> void:
+    if bodies.is_sorted_by_key(fn(c): c.node):
+        return
+    let mut order = [for k in 0..bodies.len() => (bodies[k].node, k)]
+    order.sort()
+    let mut from = [for c in bodies.drain(0..bodies.len()) => Option.Some(c)]
+    for (_, k) in order:
+        for c in from[k].take():
+            bodies.push(c)
+
 ## What each of the arguments in the list `list` of a call writes. A spread stays the node
 ## it is, and only a vararg takes one.
 pub fn given_args(src: &Src, list: usize) -> Result[List[usize], Declined]:
@@ -1070,7 +1082,7 @@ pub fn checked_module(
             out.push(check_one(m, def, node))
     # A trait's method that each implementation writes has no body.
     out.retain(fn(c): src.child(c.node, BLOCK).is_some())
-    out.sort_by_key(fn(c): c.node)
+    in_source_order(&mut out)
     # A script's is the whole program (`module.init.script-empty`), and an
     # input always has one.
     if !stmts.is_empty() || m.start == SCRIPT || m.start == INPUT:
