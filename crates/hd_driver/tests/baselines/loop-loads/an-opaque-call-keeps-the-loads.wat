@@ -105,22 +105,22 @@
       call $rt:release_known
     end
   )
-  (func $sum_index (param $xs i32) (param $provider0 i32) (param $provider0.vtable i32) (result i64) (local $s i64) (local $self.end i32) (local $t0 i32) (local $value i32)
+  (func $sum_index (param $xs i32) (param $provider0 i32) (param $provider0.vtable i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32) (local $value i32)
     ;; 14 |     for i in 0..xs.len():
     local.get $xs
     i32.load $heap offset=8
-    local.set $self.end
+    local.set $t0
     block
       loop
+        local.get $t1
         local.get $t0
-        local.get $self.end
         i32.ge_u
         br_if 1
-        local.get $t0
+        local.get $t1
         local.tee $value
         i32.const 1
         i32.add
-        local.set $t0
+        local.set $t1
     ;; 15 |         s += xs[i]
         local.get $value
         local.get $xs

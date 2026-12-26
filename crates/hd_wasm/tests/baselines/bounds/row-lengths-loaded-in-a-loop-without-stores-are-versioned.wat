@@ -2,30 +2,28 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $dot (param $a i32) (param $b i32) (param $i i32) (param $j i32) (param $n i32) (result f64) (local $s f64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $value i32) (local $self i32) (local $t3 f64)
+  (func $dot (param $a i32) (param $b i32) (param $i i32) (param $j i32) (param $n i32) (result f64) (local $s f64) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $value i32) (local $self i32) (local $t3 f64)
     ;; 9 |     for k in 0..n:
-    i32.const 0
-    local.set $t0
     local.get $a
     i32.load $heap offset=8
-    local.set $t1
+    local.set $t0
     local.get $a
     i32.load $heap
     local.set $a
     local.get $b
     i32.load $heap offset=8
-    local.set $t2
+    local.set $t1
     local.get $b
     i32.load $heap
     local.set $b
     block
-      local.get $t0
+      local.get $t2
       local.get $n
       i32.ge_u
       br_if 0
     ;; 10 |         s += a[i][k] * b[j][k]
       local.get $i
-      local.get $t1
+      local.get $t0
       i32.ge_u
       if
         i32.const 159 ;; &"index-out-of-bounds"
@@ -38,11 +36,11 @@
       end
     ;; 9 |     for k in 0..n:
       loop
-        local.get $t0
+        local.get $t2
         local.tee $value
         i32.const 1
         i32.add
-        local.set $t0
+        local.set $t2
     ;; 10 |         s += a[i][k] * b[j][k]
         local.get $a
         local.get $i
@@ -72,7 +70,7 @@
         f64.load $heap
         local.set $t3
         local.get $j
-        local.get $t2
+        local.get $t1
         i32.ge_u
         if
           i32.const 159 ;; &"index-out-of-bounds"
@@ -117,7 +115,7 @@
         f64.add
         local.set $s
     ;; 9 |     for k in 0..n:
-        local.get $t0
+        local.get $t2
         local.get $n
         i32.lt_u
         br_if 0

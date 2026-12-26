@@ -67,11 +67,11 @@
           i64.lt_s
           br_if 1
         end
-        i32.const 1
         local.get $t15
         local.get $t16
         i64.add
         local.set $t17
+        i32.const 1
         local.set $t18
       end
       block
@@ -100,8 +100,7 @@
           br 1
         end
         i32.const 1
-        i32.const 1
-        local.set $t12
+        local.tee $t12
         local.set $t10
       end
       local.get $t10
@@ -680,11 +679,11 @@
           i64.lt_s
           br_if 1
         end
-        i32.const 1
         local.get $t15
         local.get $t19
         i64.add
         local.set $t20
+        i32.const 1
         local.set $t21
       end
       block
@@ -713,8 +712,7 @@
           br 1
         end
         i32.const 1
-        i32.const 1
-        local.set $t12
+        local.tee $t12
         local.set $t10
       end
       local.get $t10
@@ -869,11 +867,11 @@
           i64.lt_s
           br_if 1
         end
-        i32.const 1
         local.get $t15
         local.get $t16
         i64.add
         local.set $t17
+        i32.const 1
         local.set $t18
       end
       block
@@ -902,8 +900,7 @@
           br 1
         end
         i32.const 1
-        i32.const 1
-        local.set $t12
+        local.tee $t12
         local.set $t10
       end
       local.get $t10
@@ -1482,11 +1479,11 @@
           i64.lt_s
           br_if 1
         end
-        i32.const 1
         local.get $t15
         local.get $t19
         i64.add
         local.set $t20
+        i32.const 1
         local.set $t21
       end
       block
@@ -1515,8 +1512,7 @@
           br 1
         end
         i32.const 1
-        i32.const 1
-        local.set $t12
+        local.tee $t12
         local.set $t10
       end
       local.get $t10

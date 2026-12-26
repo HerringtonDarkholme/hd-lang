@@ -4,8 +4,8 @@
 //! build, since `hd` has no other parser.
 //!
 //! It embeds the Node host that runs them too (`host/*.ts`), and gives
-//! `crates/hd_driver/build.rs` the path of std's tokens and skeletons, as
-//! `DEP_HD_STAGES_STD_COLUMNS`: that script lexes nothing.
+//! `crates/hd_driver/build.rs` the path of std's manifest and bundle, as
+//! `DEP_HD_STAGES_STD_FILES`: that script lexes nothing.
 //!
 //! It never builds a stage: that takes the last release, and a build script
 //! that used the network would fail offline.
@@ -41,12 +41,12 @@ fn main() {
         let Some((name, inputs)) = line.split_once(':') else {
             continue;
         };
-        // The files after `of`, whose columns are no stage.
+        // The files after `of`, which make no stage.
         let (inputs, texts) = inputs.split_once(" of ").unwrap_or((inputs, ""));
         let made = if texts.is_empty() {
             format!("{name}.wasm")
         } else {
-            format!("{name}.columns")
+            format!("{name}.files")
         };
         let path = if published {
             staged.join(&made)
@@ -64,7 +64,7 @@ fn main() {
         let kept = out.join(&made);
         std::fs::copy(&path, &kept).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         if !texts.is_empty() {
-            println!("cargo::metadata={name}_columns={}", kept.display());
+            println!("cargo::metadata={name}_files={}", kept.display());
             continue;
         }
         let item = name.to_uppercase();
@@ -151,7 +151,7 @@ fn built(root: &Path, name: &str, made: &str, inputs: [&str; 2]) -> Result<PathB
     let [sources, texts] = inputs;
     files.extend(listed(&selfhost, sources, |_| true)?);
     files.extend(listed(root, texts, |file| {
-        file.extension().is_some_and(|e| e == "hd")
+        file.extension().is_some_and(|e| e == "hd" || e == "md")
     })?);
     let mut now = Vec::new();
     for (path, file) in files {

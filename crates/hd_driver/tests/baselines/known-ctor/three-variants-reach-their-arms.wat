@@ -51,7 +51,7 @@
     local.get $h
     i64.mul
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $s i64) (local $block i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $k i64) (local $h i64) (local $value'1 i64) (local $value'2 i64) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $remaining i64) (local $at i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $s i64) (local $block i32) (local $t2 i32) (local $t1 i32) (local $t3 i32) (local $k i64) (local $h i64) (local $value'1 i64) (local $value'2 i64) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $remaining i64) (local $at i32)
     ;; 29 |     let mut s: i64 = 0
     global.get $stack
     global.get $stack_limit
@@ -123,25 +123,23 @@
     i32.load $heap offset=8
     local.get $t0
     i32.load $heap offset=12
-    i32.const 0
     local.get $t0
     i32.load $heap offset=16
     local.set $block
     local.set $t1
     local.set $t2
-    local.set $t3
     block
       loop
-        local.get $t1
+        local.get $t3
         local.get $block
         i32.ge_u
         br_if 1
+        local.get $t2
         local.get $t3
-        local.get $t1
-        local.get $t1
+        local.get $t3
         i32.const 1
         i32.add
-        local.set $t1
+        local.set $t3
         i32.const 8
         i32.mul
         i32.add
@@ -199,9 +197,9 @@
         br 0
       end
     end
-    local.get $t3
     local.get $t2
     local.get $t1
+    local.get $t3
     local.get $block
     call $rt:release_spilled
     ;; 36 |     println("${area(0)} ${area(5)} ${area(20)} $s")
@@ -212,7 +210,7 @@
     end
     i64.const 0
     call $unsigned_width
-    local.set $block
+    local.set $t3
     block
       block
         i64.const 10
@@ -241,7 +239,7 @@
     i64.const 0
     i64.lt_s
     i32.add
-    local.set $t1
+    local.set $block
     block
       block
         br 1
@@ -250,7 +248,7 @@
     i64.const 420
     local.tee $h
     call $unsigned_width
-    local.set $t2
+    local.set $t1
     local.get $s
     local.tee $value'1
     local.tee $value'2
@@ -272,24 +270,24 @@
     i64.const 0
     i64.lt_s
     i32.add
-    local.set $t3
-    local.get $block
+    local.set $t2
+    local.get $t3
     i32.const 1
     i32.add
     local.tee $t4
-    local.get $t1
+    local.get $block
     i32.add
     local.tee $t5
     i32.const 1
     i32.add
     local.tee $t6
-    local.get $t2
+    local.get $t1
     i32.add
     local.tee $t7
     i32.const 1
     i32.add
     local.tee $t8
-    local.get $t3
+    local.get $t2
     i32.add
     local.tee $t9
     i32.const 16
@@ -301,7 +299,7 @@
     end
     local.get $t10
     local.tee $t11
-    local.get $block
+    local.get $t3
     i32.add
     local.set $at
     block
@@ -329,14 +327,14 @@
       end
     end
     local.get $t11
-    local.get $block
+    local.get $t3
     i32.add
     i32.const 32
     i32.store8 $heap
     local.get $t11
     local.get $t4
     i32.add
-    local.set $block
+    local.set $t3
     local.get $k
     i64.const 0
     i64.lt_s
@@ -352,16 +350,16 @@
       local.get $k
     end
     local.set $remaining
+    local.get $t3
     local.get $block
-    local.get $t1
     i32.add
-    local.set $t1
+    local.set $block
     block
       loop
-        local.get $t1
+        local.get $block
         i32.const 1
         i32.sub
-        local.tee $t1
+        local.tee $block
         local.get $remaining
         i64.const 10
         i64.rem_u
@@ -384,7 +382,7 @@
     i64.const 0
     i64.lt_s
     if
-      local.get $block
+      local.get $t3
       i32.const 45
       i32.store8 $heap
     end
@@ -396,15 +394,15 @@
     local.get $t11
     local.get $t6
     i32.add
-    local.get $t2
+    local.get $t1
     i32.add
-    local.set $block
+    local.set $t3
     block
       loop
-        local.get $block
+        local.get $t3
         i32.const 1
         i32.sub
-        local.tee $block
+        local.tee $t3
         local.get $h
         i64.const 10
         i64.rem_u
@@ -431,7 +429,7 @@
     local.get $t11
     local.get $t8
     i32.add
-    local.set $block
+    local.set $t3
     local.get $s
     i64.const 0
     i64.lt_s
@@ -447,16 +445,16 @@
       local.get $s
     end
     local.set $remaining
-    local.get $block
     local.get $t3
+    local.get $t2
     i32.add
-    local.set $t1
+    local.set $block
     block
       loop
-        local.get $t1
+        local.get $block
         i32.const 1
         i32.sub
-        local.tee $t1
+        local.tee $block
         local.get $remaining
         i64.const 10
         i64.rem_u
@@ -479,7 +477,7 @@
     i64.const 0
     i64.lt_s
     if
-      local.get $block
+      local.get $t3
       i32.const 45
       i32.store8 $heap
     end

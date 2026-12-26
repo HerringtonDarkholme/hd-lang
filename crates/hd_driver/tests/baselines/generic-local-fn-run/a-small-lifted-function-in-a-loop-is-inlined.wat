@@ -4,24 +4,18 @@
   (import "fixture" "heap" (memory $heap 129))
   (func $total (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $sum i32) (local $t0 i32) (local $x i32)
     ;; 11 |     for x in xs:
-    local.get $xs.buffer.ptr
-    local.get $xs.buffer.capacity
-    i32.const 0
-    local.set $xs.buffer.ptr
-    local.set $xs.buffer.capacity
-    local.set $t0
     block
       loop
-        local.get $xs.buffer.ptr
+        local.get $t0
         local.get $xs.len
         i32.ge_u
         br_if 1
+        local.get $xs.buffer.ptr
         local.get $t0
-        local.get $xs.buffer.ptr
-        local.get $xs.buffer.ptr
+        local.get $t0
         i32.const 1
         i32.add
-        local.set $xs.buffer.ptr
+        local.set $t0
         i32.const 4
         i32.mul
         i32.add
@@ -40,9 +34,9 @@
         br 0
       end
     end
-    local.get $t0
-    local.get $xs.buffer.capacity
     local.get $xs.buffer.ptr
+    local.get $xs.buffer.capacity
+    local.get $t0
     local.get $xs.len
     call $rt:release_spilled
     ;; 14 |     sum

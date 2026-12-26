@@ -1357,7 +1357,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 12 funcref))
-  (func $main (local $actual i64) (local $actual.1 i32) (local $actual.0 i32) (local $t1 i32) (local $t0 i32)
+  (func $main (local $actual i64) (local $actual.1 i32) (local $actual.0 i32) (local $t0 i32) (local $t1 i32)
     ;; 41 |     assert_equal(scalar(.Some(7)), 7)
     global.get $stack
     global.get $stack_limit
@@ -1427,22 +1427,17 @@
     local.set $actual
     i32.const 0
     i32.const 505 ;; &"variant"
-    i32.const 7
     local.set $actual.1
     local.set $actual.0
-    local.set $t1
     local.get $t0
     i64.const 0
     i64.store $heap offset=64
     local.get $t0
-    local.get $t1
+    local.get $actual.0
     i32.store $heap offset=72
     local.get $t0
-    local.get $actual.0
-    i32.store $heap offset=76
-    local.get $t0
     local.get $actual.1
-    i32.store $heap offset=80
+    i32.store $heap offset=76
     local.get $t0
     local.get $actual
     i64.store $heap offset=80
@@ -1455,9 +1450,6 @@
     local.get $t0
     i32.const 505 ;; &"variant"
     i32.store $heap offset=100
-    local.get $t0
-    i32.const 7
-    i32.store $heap offset=104
     local.get $t0
     i64.const 7
     i64.store $heap offset=104
@@ -1485,9 +1477,6 @@
       i32.const 0
       i32.store $heap offset=76
       local.get $t0
-      i32.const 0
-      i32.store $heap offset=80
-      local.get $t0
       i64.const 0
       i64.store $heap offset=80
       local.get $t0
@@ -1504,9 +1493,6 @@
       local.get $t0
       i32.const 0
       i32.store $heap offset=100
-      local.get $t0
-      i32.const 0
-      i32.store $heap offset=104
       local.get $t0
       i64.const 0
       i64.store $heap offset=104

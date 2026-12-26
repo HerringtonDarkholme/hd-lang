@@ -258,19 +258,21 @@
           end
           local.get $t1
           i32.load $heap offset=16
-          local.tee $program.0
+          local.tee $provider0
           if
-            local.get $program.0
+            local.get $provider0
             i32.const 8
             i32.sub
             i32.load $heap
             global.get $tracing
             i32.or
             if
-              local.get $program.0
+              local.get $provider0
               call $rt:release_known
             end
           end
+          i32.const 0
+          local.set $provider0
           local.get $t1
           i32.const 0
           i32.store $heap offset=16
@@ -279,6 +281,8 @@
           i32.eq
           if
             local.get $t8
+            i32.const 0
+            local.set $t8
             local.get $t7
             local.get $child.control.0
             local.set $t1
@@ -307,34 +311,29 @@
           end
           local.get $t4
           local.get $program.0
+          local.set $child.control.1
+          local.tee $child.control.0
+          i32.const 0
+          local.set $t4
     ;; 9 |     _ := child.id()
+          local.get $child.control.1
           i32.load $heap
           call_indirect $table0 (param i32) (result i32)
           drop
+          local.get $child.control.0
+          local.get $child.control.1
     ;; 8 |     child := Command::new(program).spawn!()?
-          local.get $t4
-          local.get $program.0
           local.get $t1
     ;; 9 |     _ := child.id()
           call $rt:release_spilled
           i32.const 0
-          local.set $child.waited
+          local.tee $child.control.0
+          local.tee $child.control.1
+          local.tee $child.waited
+          local.tee $t7
     ;; 8 |     child := Command::new(program).spawn!()?
-          i32.const 8
-          i32.const 0
-          i32.const 0
-          i32.const 0
-          i32.const 0
-          i32.const 0
-          i32.const 0
-          i32.const 0
-          local.set $child.control.1
-          local.set $child.control.0
-          local.set $t7
-          local.set $t8
           local.set $t9
-          local.set $provider0
-          local.set $t4
+          i32.const 8
           local.set $program.0
         end
         local.get $program.0

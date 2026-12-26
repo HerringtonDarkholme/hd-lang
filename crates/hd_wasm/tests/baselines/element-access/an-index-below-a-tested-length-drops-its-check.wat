@@ -5,8 +5,6 @@
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $looped (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $n i32) (result i64) (local $total i64) (local $t0 i32) (local $value i32)
     ;; 13 |     for i in 0..n:
-    i32.const 0
-    local.set $t0
     block
       loop
         block

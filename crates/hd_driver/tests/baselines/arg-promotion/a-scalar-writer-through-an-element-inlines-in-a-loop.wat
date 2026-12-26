@@ -5,8 +5,6 @@
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $run (param $tape i32) (param $n i32) (local $t0 i32) (local $value i32)
     ;; 21 |     for i in 0..n:
-    i32.const 0
-    local.set $t0
     loop
       block
         block
@@ -140,8 +138,6 @@
   )
   (func $extend (param $tape i32) (param $n i32) (local $t0 i32) (local $self i32) (local $size i32)
     ;; 26 |     for _ in 0..n:
-    i32.const 0
-    local.set $t0
     loop
       block
         block

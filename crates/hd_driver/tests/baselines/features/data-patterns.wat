@@ -7,10 +7,6 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (func $pick (param $u.name.0 i32) (param $u.name.1 i32) (param $u.tags.buffer.ptr i32) (param $u.tags.buffer.capacity i32) (param $u.tags.len i32) (param $u.age i32) (result i32 i32) (local $name.0 i32) (local $name.1 i32)
     ;; 16 |     match u:
-    local.get $u.name.0
-    local.get $u.name.1
-    local.set $name.1
-    local.set $name.0
     block
       block
         block
@@ -18,6 +14,12 @@
           local.get $u.age
           i32.eqz
           br_if 0
+    ;; 18 |         User { name } => name
+          local.get $u.name.0
+          local.get $u.name.1
+          local.set $name.1
+          local.set $name.0
+    ;; 17 |         User { age: 0 } => "none"
           br 1
     ;; 16 |     match u:
         end

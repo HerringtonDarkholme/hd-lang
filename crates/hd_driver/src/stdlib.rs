@@ -130,9 +130,9 @@ impl SourceSet for StandardLibrary {
     fn identity(&self) -> Option<Hash128> {
         self.source.identity()
     }
-    fn precomputed_skim(&self, path: &str) -> Option<Arc<hd_project::file_skim::FileSkim>> {
+    fn precomputed_skim(&self, path: &str) -> Option<Arc<hd_syntax::FileSkim>> {
         if path == crate::ENTRY_PATH {
-            static ENTRY: OnceLock<Option<Arc<hd_project::file_skim::FileSkim>>> = OnceLock::new();
+            static ENTRY: OnceLock<Option<Arc<hd_syntax::FileSkim>>> = OnceLock::new();
             // build.rs decoded these bytes. Without a skim the syntax stage
             // reads the text, as it does any other file's.
             let skim = include_bytes!(concat!(env!("OUT_DIR"), "/rt_entry.skim"));

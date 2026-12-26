@@ -27,11 +27,11 @@
     i64.rem_s
     i64.eqz
     if (result i32)
-      i32.const 1
       local.get $k
       i64.const 2
       i64.div_s
       local.set $t0
+      i32.const 1
     else
       i32.const 0
     end

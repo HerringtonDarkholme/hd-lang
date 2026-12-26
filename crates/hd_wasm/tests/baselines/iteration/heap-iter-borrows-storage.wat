@@ -559,10 +559,6 @@
     i32.const 0
     i32.sub
     local.set $cursor.end
-    local.get $heap
-    local.get $self.end
-    local.set $heap
-    local.set $self.end
     ;; 8 |     match cursor.next():
     block
       i32.const 0
@@ -571,13 +567,13 @@
       br_if 0
       i32.const 0
       local.tee $cursor.end
-      local.get $heap
+      local.get $self.end
       i32.const 0
       i32.sub
       i32.ge_u
       br_if 0
       local.get $cursor.end
-      local.get $self.end
+      local.get $heap
       i32.load $heap offset=8
       i32.ge_u
       if
@@ -590,7 +586,7 @@
         unreachable
       end
       i32.const 1
-      local.get $self.end
+      local.get $heap
       i32.load $heap
       local.get $cursor.end
       i32.const 4

@@ -1,8 +1,10 @@
 pub use self.{
+    browser,
     codes,
     columns,
     docs,
     file,
+    file_skim,
     green,
     highlight,
     kind,

@@ -8,12 +8,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"Iterator.fold[std.iter.Filter[std.iter.MapIter[std.collections.list.ListIter[i32, &()], &i32, i32, kept#closure1], i32, kept#closure2], i32, i32, kept#closure3, {open row}]" (param $t2 i32) (param $t0 i32) (param $t1 i32) (param $t4 i32) (param $t3 i32) (param $t6 i32) (param $t5 i32) (param $t7 i32) (param $ctx i32) (result i32)
-    ;; (no span)
-    local.get $t0
-    local.get $t1
-    local.set $t2
-    local.set $t0
+  (func $"Iterator.fold[std.iter.Filter[std.iter.MapIter[std.collections.list.ListIter[i32, &()], &i32, i32, kept#closure1], i32, kept#closure2], i32, i32, kept#closure3, {open row}]" (param $t2 i32) (param $t1 i32) (param $t0 i32) (param $t4 i32) (param $t3 i32) (param $t6 i32) (param $t5 i32) (param $t7 i32) (param $ctx i32) (result i32)
     block
       loop
         block
@@ -22,26 +17,27 @@
               block
                 block
                   block
-                    local.get $t2
+    ;; (no span)
+                    local.get $t0
                     i32.eqz
                     br_if 0
-                    local.get $t0
-                    local.tee $t1
+                    local.get $t1
+                    local.tee $t2
                     i32.const 4
                     i32.add
-                    local.set $t0
-                    local.get $t2
+                    local.set $t1
+                    local.get $t0
                     i32.const 1
                     i32.sub
-                    local.set $t2
+                    local.set $t0
                     block
-                      local.get $t1
+                      local.get $t2
                       i32.load $heap
                       i32.const 3
                       i32.mul
                       local.get $t3
                       i32.add
-                      local.set $t1
+                      local.set $t2
                       br 2
                     end
                   end
@@ -54,12 +50,12 @@
               block
                 i32.const 0
                 i32.const 0
-                local.set $t1
+                local.set $t2
                 local.set $t4
                 br 3
               end
             end
-            local.get $t1
+            local.get $t2
             i32.const 2
             i32.rem_s
             i32.eqz
@@ -75,7 +71,7 @@
         i32.eqz
         br_if 1
         local.get $t5
-        local.get $t1
+        local.get $t2
         i32.add
         i32.const 1000003
         i32.rem_s
@@ -295,10 +291,6 @@
   )
   (func $kept_through_evens (param $end i32) (param $r i32) (result i32) (local $cursor.source.at i32) (local $total i32) (local $value i32)
     ;; 25 |     Evens { at: 0, end: end }.map(fn(x): x + r).fold(+0, fn(a, y): a + y)
-    i32.const 0
-    local.get $end
-    local.set $end
-    local.set $cursor.source.at
     block
       loop
         block
@@ -321,7 +313,9 @@
                     i32.const 2
                     i32.rem_s
                     i32.eqz
-                    br_if 3
+                    if
+                      br 4
+                    end
                     br 0
                   end
                 end

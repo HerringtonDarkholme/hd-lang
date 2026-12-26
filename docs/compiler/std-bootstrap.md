@@ -15,6 +15,9 @@ source text is read, once per file per process. These facts are
 not checked interfaces. Std interfaces and checked bodies still use the
 ordinary compiler cache.
 
+The last release writes both files from `lib/std`
+(`selfhost/src/bin/std_files.hd`, run by `scripts/build-stages.sh`).
+
 Browser builds emit a separate content-addressed source bundle, stripping
 comments, tests and native-only sections. The worker fetches that asset
 alongside the compiler and initializes its `StandardLibrary` before compiling.

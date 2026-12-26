@@ -71,6 +71,7 @@ std/core/impl['a, S] Source[S] for CloneSource[S, 'a].missing#0 [std.fs.StoredFi
 std/core/impl['a, S] Source[S] for CloneSource[S, 'a].member#0 [std.fs.StoredFile, List[u8]]
 std/fs/memory_escape#0
 std/collections.list/impl[T] Iterable[T] for List[T].into_iter#0 [string]
+std/rt.alloc/settle#0
 std/path_windows_internal/join#0
 std/rt.alloc/alloc_class#0
 std/rt.cycle/takes_part#0
@@ -115,6 +116,7 @@ std/meta/Structure.structure tuple.structure handle 0#0 [std.fs.StoredFile]
 std/rt.alloc/move_table#0
 std/collections.map/impl[K < Eq & Hash, V] Drop for Map[K, V].drop#0 [string, std.time.Timestamp]
 std/num/impl[N < Integer] N.checked_mul#0 [usize]
+std/rt.alloc/returned#0
 std/text/impl StringBuilder.room_unsigned#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.rehash#0 [string, u64]
 std/text/impl string.len#0
@@ -324,6 +326,7 @@ std/core/impl[T < Eq] Eq for T?.eq#0 [usize]
 std/rt.memory/impl[T] Buffer[T].at#0 [std.collections.map.MapSlot[string, string]]
 std/collections.list/impl[T, I < Unsigned] Index[I] for List[T].index#0 [std.meta.Member, usize]
 std/rt.memory/impl[T] Buffer[T].at#0 [std.collections.map.MapSlot[string, u64]]
+std/rt.alloc/crowded#0
 std/collections.map/impl[K < Eq & Hash, V] Drop for Map[K, V].drop#0 [string, u32]
 std/rt.memory/impl[T] Buffer[T].at#0 [u8]
 std/meta/Structure.structure tuple.structure handle 0 0#0 [std.fs.StoredFile, List[u8]]
@@ -528,6 +531,7 @@ std/collections.list/impl[T] List[T].reserve_for#0 [*std.meta.KeyRecord[std.fs.S
 std/path_windows_internal/parts#0
 std/rt.alloc/release_known#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.collections.map.MapSlot[string, u32]]
+std/rt.alloc/settle#0
 std/path_windows_internal/join#0
 std/rt.alloc/alloc_class#0
 std/path/derive Eq for Dialect.eq#0

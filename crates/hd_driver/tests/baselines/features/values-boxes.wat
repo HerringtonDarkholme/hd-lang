@@ -57,7 +57,9 @@
         call $rt:release_known
       end
     end
+    local.get $s.0
     ;; 17 |     p.name = t
+    local.get $t.1
     local.get $t.0
     ;; 18 |     copy.name.len() + p.name.len()
     global.get $heap_floor
@@ -66,10 +68,6 @@
       local.get $t.0
       call $rt:release_ref
     end
-    local.get $s.0
-    ;; 17 |     p.name = t
-    local.get $t.1
-    ;; 18 |     copy.name.len() + p.name.len()
     i32.add
   )
   (func $move_box (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32)

@@ -1,126 +1,63 @@
-//! Writes the native std source manifest and browser source bundle.
-//! Compiler binaries contain identities and compiler-generated entry glue only.
+//! Puts the native std source manifest and the browser source bundle beside the
+//! build, and their identities in the compiler. Compiler binaries contain
+//! identities and compiler-generated entry glue only.
 //!
-//! No stage runs in a build script, so it lexes nothing: the tokens and the
-//! skeleton of each source are those the last release's build of the lexer
-//! wrote (`scripts/build-stages.sh`), which `crates/hd_stages/build.rs`
-//! checks against the checkout and passes here.
+//! No stage runs in a build script, so it lexes nothing: the last release's
+//! build of `selfhost/src/bin/std_files.hd` wrote both
+//! (`scripts/build-stages.sh`), and `crates/hd_stages/build.rs` checks them
+//! against the checkout and passes them here.
 
 use hd_base::SliceSort as _;
 use std::path::{Path, PathBuf};
 
-use hd_project::file_skim::FileSkim;
+use hd_base::wire::Reader;
 use hd_project::std_bundle;
-use hd_syntax::columns::{LexedFile, read_files};
-#[path = "src/strip_comments.rs"]
-mod strip_comments;
 
-fn walk(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) -> Result<(), String> {
-    let mut pending = vec![dir.to_owned()];
-    while let Some(dir) = pending.pop() {
-        let entries =
-            std::fs::read_dir(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
-        for entry in entries {
-            let p = entry.map_err(|error| error.to_string())?.path();
-            if p.is_dir() {
-                pending.push(p);
-            } else if p.extension().is_some_and(|x| x == "hd") {
-                let rel = p.strip_prefix(root).map_err(|error| error.to_string())?;
-                out.push((rel.to_string_lossy().replace('\\', "/"), p));
-            }
-        }
-    }
-    Ok(())
-}
-
-/// The files std's documentation includes (`cli.doc.include.std`), each
-/// read once, by its path below `root`. A source's include that leaves the
-/// std root, also through a symbolic link, or names no readable UTF-8
-/// file stops the build, so every installed std resolves its includes.
-/// An included `.hd` source is already in the manifest.
-/// cost: one pass over the comments of each source that holds `@include(`,
-/// and one read per distinct included file.
-fn included_documents(
-    root: &Path,
-    sources: &[(&str, String)],
-    lexed: &Lexed<'_>,
-) -> Vec<(String, String)> {
-    let mut found = std::collections::BTreeMap::new();
-    for (rel, text) in sources {
-        if !text.contains("@include(") {
-            continue;
-        }
-        for include in hd_project::doc_includes(text, &lexed.std(rel, text).lexed) {
-            let at = (*rel, include.line + 1, include.path);
-            let clean = hd_project::doc_include_relative(include.path, "std")
-                .unwrap_or_else(|error| refuse(at, &error));
-            let path = clean.to_string_lossy().replace('\\', "/");
-            if sources.iter().any(|(source, _)| *source == path) || found.contains_key(&path) {
-                continue;
-            }
-            let real = hd_base::path::canonicalize(root.join(&clean))
-                .unwrap_or_else(|error| refuse(at, &error.to_string()));
-            if !real.starts_with(root) {
-                refuse(
-                    at,
-                    "the include path leaves the std root through a symbolic link",
-                );
-            }
-            let text = std::fs::read_to_string(&real)
-                .unwrap_or_else(|error| refuse(at, &error.to_string()));
-            found.insert(path, text);
-        }
-    }
-    found.into_iter().collect()
-}
-
-/// The source files as the last release's build of the lexer read them, by
-/// their paths in the checkout.
-struct Lexed<'a>(std::collections::BTreeMap<&'a str, LexedFile<'a>>);
-
-impl Lexed<'_> {
-    /// The one at `path`, whose text is `text`. One of another text stops
-    /// the build: `std/` of a package that was changed after it was made.
-    fn of(&self, path: &str, text: &str) -> &LexedFile<'_> {
-        let hash = hd_base::hash128(text.as_bytes());
-        let found = self.0.get(path);
-        found
-            .filter(|file| file.skeleton.source_hash == hash)
-            .unwrap_or_else(|| {
-                eprintln!("{path} is not the file whose tokens this build has");
-                std::process::exit(1);
-            })
-    }
-
-    /// The std source at `rel` below its root.
-    fn std(&self, rel: &str, text: &str) -> &LexedFile<'_> {
-        self.of(&format!("lib/std/{rel}"), text)
-    }
-}
-
-/// The skim of `text`, the source `file`.
-fn skim(text: &str, file: &LexedFile<'_>) -> FileSkim {
-    FileSkim::of_syntax(text, &file.lexed, file.skeleton.clone())
-}
-
-fn refuse((rel, line, path): (&str, usize, &str), error: &str) -> ! {
-    eprintln!("lib/std/{rel}:{line}: cannot include `{path}`: {error}");
+/// Stops the build, which `what` keeps from making std.
+fn stop(what: &str) -> ! {
+    eprintln!("{what}");
     std::process::exit(1);
+}
+
+/// Checks that std's files below `root` are those of the manifest `bytes`: a
+/// published package's `std/` can be changed after its manifest was made.
+/// Decodes each skim too, which a compiler does only when a check needs it.
+/// cost: one read and one hash of each file.
+fn check_files(
+    root: &Path,
+    bytes: &[u8],
+    manifest: &std_bundle::Manifest<'_, std::ops::Range<usize>>,
+) {
+    assert!(!manifest.files.is_empty(), "a std of no files");
+    for file in &manifest.files {
+        let path = root.join(file.path);
+        let text = std::fs::read(&path)
+            .unwrap_or_else(|error| stop(&format!("cannot read std {}: {error}", path.display())));
+        if hd_project::content_stamp(&text) != file.stamp {
+            stop(&format!(
+                "{} is not the file that std's manifest has",
+                path.display()
+            ));
+        }
+        if std_bundle::kind_of(&file.metadata) == std_bundle::Kind::Source
+            && let Err(error) = std_bundle::decode_skim(&bytes[file.metadata.clone()])
+        {
+            stop(&format!("cannot read std's skim of {}: {error}", file.path));
+        }
+    }
 }
 
 fn main() {
     // Which hd_stages's build script gives, as the package it links.
-    let columns = std::env::var("DEP_HD_STAGES_STD_COLUMNS").unwrap_or_default();
-    println!("cargo::rerun-if-changed={columns}");
-    let columns = std::fs::read(&columns).unwrap_or_else(|error| {
-        eprintln!("cannot read std's tokens at `{columns}`: {error}");
-        std::process::exit(1);
-    });
-    let lexed = read_files(&columns).unwrap_or_else(|error| {
-        eprintln!("cannot read std's tokens: {error}");
-        std::process::exit(1);
-    });
-    let lexed = Lexed(lexed.into_iter().map(|file| (file.path, file)).collect());
+    let made = std::env::var("DEP_HD_STAGES_STD_FILES").unwrap_or_default();
+    println!("cargo::rerun-if-changed={made}");
+    let made = std::fs::read(&made)
+        .unwrap_or_else(|error| stop(&format!("cannot read std's manifest at `{made}`: {error}")));
+    let mut parts = Reader::new(&made);
+    let [native_manifest, browser_bundle, entry_skim] = std::array::from_fn(|_| parts.blob());
+    if !(parts.ok() && parts.at_end()) {
+        stop("std's manifest and bundle are cut short");
+    }
     let manifest = std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default();
     // A published package cannot read outside its own directory, so
     // `tools/src/publish_crates.hd` copies `lib/std` into it as `std/`. That
@@ -135,113 +72,28 @@ fn main() {
     };
     let root = hd_base::path::canonicalize(&root).unwrap_or(root);
     println!("cargo::rerun-if-changed={}", root.display());
-    let mut files = Vec::new();
-    walk(&root, &root, &mut files).unwrap_or_else(|error| {
-        eprintln!("cannot discover std source tree: {error}");
-        std::process::exit(1);
-    });
-    assert!(
-        !files.is_empty(),
-        "no std sources under {}: build the compiler from its complete source checkout",
-        root.display()
-    );
-    files.sort_stable();
-    let out = std::env::var("OUT_DIR").unwrap_or_default();
-    // One walk, one read and one skim per source. Native compiles the
-    // distributed raw tree; only the browser bundle strips comments, tests
-    // and native lines.
-    let mut native_files = Vec::new();
-    let mut browser_files = Vec::new();
-    let mut skims = Vec::new();
-    for (rel, abs) in &files {
-        let text = std::fs::read_to_string(abs).unwrap_or_else(|error| {
-            eprintln!("cannot read std {}: {error}", abs.display());
-            std::process::exit(1);
-        });
-        let file = lexed.std(rel, &text);
-        skims.push(skim(&text, file));
-        if !matches!(
-            rel.as_str(),
-            "rt/checked/mod.hd" | "rt/checked_report/mod.hd"
-        ) {
-            let browser = strip_comments::strip_browser_source(&text, &file.lexed, &file.skeleton)
-                .unwrap_or_else(|errors| {
-                    eprintln!("cannot bundle browser std {rel}: {errors:?}");
-                    std::process::exit(1);
-                });
-            browser_files.push((rel.as_str(), browser));
-        }
-        native_files.push((rel.as_str(), text));
-    }
-    let documents = included_documents(&root, &native_files, &lexed);
-    let mut native_refs: Vec<_> = native_files
-        .iter()
-        .zip(&skims)
-        .map(|((p, t), skim)| (*p, t.as_str(), Some(skim)))
-        .chain(
-            documents
-                .iter()
-                .map(|(p, t)| (p.as_str(), t.as_str(), None)),
-        )
-        .collect();
-    native_refs.sort_stable_by(|a, b| a.0.cmp(b.0));
-    let browser_refs: Vec<_> = browser_files
-        .iter()
-        .map(|(p, t)| (*p, t.as_str()))
-        .collect();
     // The version of the `hd` this std is built with, which a compiler it
     // does not match names (`cli.command.std-version`).
-    let version = env!("CARGO_PKG_VERSION");
-    let native_manifest =
-        std_bundle::encode_manifest(&native_refs, version).unwrap_or_else(|error| {
-            eprintln!("cannot encode native std manifest: {error}");
-            std::process::exit(1);
-        });
-    let browser_bundle = std_bundle::encode(&browser_refs).unwrap_or_else(|error| {
-        eprintln!("cannot encode browser std bundle: {error}");
-        std::process::exit(1);
-    });
-    let native = std_bundle::decode_manifest(&native_manifest).unwrap_or_else(|error| {
-        eprintln!("cannot read native std manifest: {error}");
-        std::process::exit(1);
-    });
-    // A compiler decodes a skim only when a check needs it, so the build
-    // decodes every one before the manifest can be distributed.
-    for file in &native.files {
-        if std_bundle::kind_of(&file.metadata) == std_bundle::Kind::Document {
-            continue;
-        }
-        if let Err(error) = std_bundle::decode_skim(&native_manifest[file.metadata.clone()]) {
-            eprintln!(
-                "cannot read native std manifest skim of {}: {error}",
-                file.path
-            );
-            std::process::exit(1);
-        }
-    }
+    let native_manifest = std_bundle::with_version(native_manifest, env!("CARGO_PKG_VERSION"));
+    let native = std_bundle::decode_manifest(&native_manifest)
+        .unwrap_or_else(|error| stop(&format!("cannot read native std manifest: {error}")));
+    check_files(&root, &native_manifest, &native);
     let native_hash = native.hash;
-    // The bundle shares the header framing; decoding here also checks the
-    // writer's byte ranges before either sidecar can be distributed.
-    let browser_hash = std_bundle::decode(&browser_bundle)
-        .unwrap_or_else(|error| {
-            eprintln!("cannot read browser std bundle: {error}");
-            std::process::exit(1);
-        })
+    let browser_hash = std_bundle::decode(browser_bundle)
+        .unwrap_or_else(|error| stop(&format!("cannot read browser std bundle: {error}")))
         .hash;
-    let mut entry_skim = hd_base::wire::Writer::default();
-    let entry = include_str!("src/rt_entry.hd");
-    let entry_file = lexed.of("crates/hd_driver/src/rt_entry.hd", entry);
-    skim(entry, entry_file).write(&mut entry_skim);
-    std_bundle::decode_skim(&entry_skim.bytes).unwrap_or_else(|error| {
-        eprintln!("cannot read the skim of rt_entry.hd: {error}");
-        std::process::exit(1);
-    });
+    let entry = std_bundle::decode_skim(entry_skim)
+        .unwrap_or_else(|error| stop(&format!("cannot read the skim of rt_entry.hd: {error}")));
+    if entry.source_hash != hd_base::hash128(include_bytes!("src/rt_entry.hd")) {
+        stop("rt_entry.hd is not the file whose skim this build has");
+    }
+    let out = std::env::var("OUT_DIR").unwrap_or_default();
     let native_path = Path::new(&out).join("hd-std.manifest");
     let browser_path = Path::new(&out).join("hd-std.bundle");
     for (path, bytes) in [
-        (&native_path, native_manifest),
+        (&native_path, &native_manifest[..]),
         (&browser_path, browser_bundle),
-        (&Path::new(&out).join("rt_entry.skim"), entry_skim.bytes),
+        (&Path::new(&out).join("rt_entry.skim"), entry_skim),
     ] {
         std::fs::write(path, bytes).unwrap_or_else(|error| {
             eprintln!("cannot write std artifact {}: {error}", path.display());

@@ -15,6 +15,7 @@ std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/text/impl StringBuilder.value_at#0
 std/rt.alloc/release_known#0
+std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
 std/rt.cycle/takes_part#0
 std/rt.bytes/write_signed_sized#0
@@ -27,6 +28,7 @@ std/rt.cycle/item#0
 std/rt.alloc/full#0
 std/result/impl[T, E] Result[T, E].is_err#0 [(), ConsoleError]
 std/rt.alloc/move_table#0
+std/rt.alloc/returned#0
 std/rt.bytes/signed_width#0
 app/main/impl Clock for Fixed.now#0
 std/rt.alloc/unlink#0
@@ -67,6 +69,7 @@ std/text/impl StringBuilder.signed_width#0
 std/rt.cycle/mark#0
 std/rt.bytes/signed_magnitude#0
 app/main/shout#adapter
+std/rt.alloc/crowded#0
 app/main/run#0 [{open row}]
 std/rt.alloc/allocation_pages#0
 std/rt.cycle/visit#0

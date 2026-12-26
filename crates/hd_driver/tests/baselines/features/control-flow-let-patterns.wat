@@ -12,15 +12,15 @@
         local.get $o.0
         i32.eqz
         br_if 0
-        br 1
+        local.get $o.1
+        return
       end
     ;; 25 |         return 0
       i32.const 0
       return
     ;; 24 |     let .Some(s) = o else:
     end
-    ;; 26 |     s.len()
-    local.get $o.1
+    unreachable
   )
   (func $read_user (param $u.name.0 i32) (param $u.name.1 i32) (param $u.tags.buffer.ptr i32) (param $u.tags.buffer.capacity i32) (param $u.tags.len i32) (result i32)
     ;; 12 |     let User { name, tags } = u

@@ -14,6 +14,7 @@ std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/text/impl StringBuilder.value_at#0
 std/rt.alloc/release_known#0
+std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
 std/rt.cycle/takes_part#0
 app/main/read#adapter
@@ -25,6 +26,7 @@ std/rt.cycle/item#0
 std/rt.alloc/full#0
 std/result/impl[T, E] Result[T, E].is_err#0 [(), ConsoleError]
 std/rt.alloc/move_table#0
+std/rt.alloc/returned#0
 std/rt.alloc/unlink#0
 std/rt.alloc/retain#0
 std/rt.cycle/pop#0
@@ -59,6 +61,7 @@ std/rt.cycle/collection_due#0
 app/main/discard#0 [&i32]
 std/rt.cycle/drop_root#0
 std/rt.cycle/mark#0
+std/rt.alloc/crowded#0
 app/main/adapt_keys#0 [&mut i32]
 std/rt.alloc/allocation_pages#0
 std/rt.cycle/visit#0
@@ -129,6 +132,7 @@ std/rt.alloc/block_bytes#0
 std/rt.checked/retained#0
 std/rt.checked/zero_count#0
 std/text/impl StringBuilder.value_at#0
+std/rt.alloc/settle#0
 std/rt.cycle/takes_part#0
 std/rt.checked/retain#0
 app/main/read#adapter
@@ -142,6 +146,7 @@ std/rt.alloc/full#0
 std/result/impl[T, E] Result[T, E].is_err#0 [(), ConsoleError]
 std/rt.checked/known_payload#0
 std/rt.alloc/move_table#0
+std/rt.alloc/returned#0
 std/text/impl StringBuilder.room_unsigned#0
 std/rt.checked/quarantine_budget#0
 std/rt.checked/audit#0
@@ -196,6 +201,7 @@ std/rt.checked/skipped_tests#0
 std/rt.cycle/drop_root#0
 std/rt.checked/hold#0
 std/rt.cycle/mark#0
+std/rt.alloc/crowded#0
 app/main/adapt_keys#0 [&mut i32]
 std/rt.alloc/allocation_pages#0
 std/rt.cycle/visit#0
@@ -257,6 +263,7 @@ std/rt.cycle/suspect#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/rt.alloc/release_known#0
+std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
 app/main/read#adapter
 std/rt.alloc/release#0
@@ -339,6 +346,7 @@ std/rt.cycle/suspect#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/rt.checked/retained#0
+std/rt.alloc/settle#0
 std/rt.checked/retain#0
 app/main/read#adapter
 std/rt.checked/allocate#0

@@ -3,7 +3,7 @@
 (module
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.grow[usize, ()]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[usize, ()]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"impl[T < Eq & Hash] Set[T].insert[usize]" (param $t0 i32) (param $t4 i32) (result i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t6 i64) (local $t5 i64) (local $t7 i64) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t12 i32) (local $t13 i32) (local $t11 i32)
+  (func $"impl[T < Eq & Hash] Set[T].insert[usize]" (param $t0 i32) (param $t5 i32) (result i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $t6 i64) (local $t7 i64) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t12 i32) (local $t13 i32) (local $t11 i32)
     ;; (no span)
     local.get $t0
     i32.load $heap offset=20
@@ -37,48 +37,46 @@
       local.set $t3
       local.get $t0
       i64.load $heap offset=8
+      local.set $t4
       i64.const 0
-      local.get $t4
+      local.get $t5
       i64.extend_i32_u
       i64.or
-      local.set $t5
-      local.set $t6
-      local.get $t5
-      local.get $t6
+      local.get $t4
       i64.xor
-      local.tee $t5
+      local.tee $t4
       i64.const 4294967295
       i64.and
       local.tee $t6
       i64.const 3380367581
-      local.get $t5
+      local.get $t4
       i64.const 32
       i64.shr_u
-      local.set $t5
+      local.set $t4
       i64.mul
       local.set $t7
       local.get $t6
       i64.const 3232508343
       i64.mul
       local.set $t6
-      local.get $t5
+      local.get $t4
       i64.const 3380367581
       i64.mul
-      local.get $t5
+      local.get $t4
       i64.const 3232508343
       i64.mul
-      local.set $t5
+      local.set $t4
       local.get $t6
       i64.xor
       local.tee $t6
-      local.get $t5
+      local.get $t4
       local.get $t7
       i64.xor
-      local.set $t5
+      local.set $t4
       i64.const 32
       i64.shr_u
       local.set $t7
-      local.get $t5
+      local.get $t4
       local.get $t7
       local.get $t6
       i64.const 32
@@ -92,7 +90,7 @@
       i64.extend_i32_u
       i64.const 72340172838076673
       i64.mul
-      local.set $t5
+      local.set $t4
       local.get $t8
       i32.const 7
       i32.shr_u
@@ -108,7 +106,7 @@
         local.tee $t10
         i64.load $heap
         local.tee $t6
-        local.get $t5
+        local.get $t4
         i64.xor
         local.tee $t7
         i64.const 72340172838076673
@@ -167,7 +165,7 @@
               if
                 local.get $t13
                 i32.load $heap
-                local.get $t4
+                local.get $t5
                 i32.eq
                 br_if 5
               end
@@ -211,7 +209,7 @@
           local.get $t8
           i32.store $heap offset=4
           local.get $t9
-          local.get $t4
+          local.get $t5
           i32.store $heap offset=8
           local.get $t0
           local.get $t3
@@ -265,7 +263,7 @@
 (module
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.grow[usize, ()]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[usize, ()]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"impl[T < Eq & Hash] Set[T].insert[usize]" (param $t0 i32) (param $t4 i32) (result i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t6 i64) (local $t5 i64) (local $t7 i64) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t12 i32) (local $t13 i32) (local $t11 i32)
+  (func $"impl[T < Eq & Hash] Set[T].insert[usize]" (param $t0 i32) (param $t5 i32) (result i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $t6 i64) (local $t7 i64) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t12 i32) (local $t13 i32) (local $t11 i32)
     ;; (no span)
     local.get $t0
     i32.load $heap offset=20
@@ -299,48 +297,46 @@
       local.set $t3
       local.get $t0
       i64.load $heap offset=8
+      local.set $t4
       i64.const 0
-      local.get $t4
+      local.get $t5
       i64.extend_i32_u
       i64.or
-      local.set $t5
-      local.set $t6
-      local.get $t5
-      local.get $t6
+      local.get $t4
       i64.xor
-      local.tee $t5
+      local.tee $t4
       i64.const 4294967295
       i64.and
       local.tee $t6
       i64.const 3380367581
-      local.get $t5
+      local.get $t4
       i64.const 32
       i64.shr_u
-      local.set $t5
+      local.set $t4
       i64.mul
       local.set $t7
       local.get $t6
       i64.const 3232508343
       i64.mul
       local.set $t6
-      local.get $t5
+      local.get $t4
       i64.const 3380367581
       i64.mul
-      local.get $t5
+      local.get $t4
       i64.const 3232508343
       i64.mul
-      local.set $t5
+      local.set $t4
       local.get $t6
       i64.xor
       local.tee $t6
-      local.get $t5
+      local.get $t4
       local.get $t7
       i64.xor
-      local.set $t5
+      local.set $t4
       i64.const 32
       i64.shr_u
       local.set $t7
-      local.get $t5
+      local.get $t4
       local.get $t7
       local.get $t6
       i64.const 32
@@ -354,7 +350,7 @@
       i64.extend_i32_u
       i64.const 72340172838076673
       i64.mul
-      local.set $t5
+      local.set $t4
       local.get $t8
       i32.const 7
       i32.shr_u
@@ -370,7 +366,7 @@
         local.tee $t10
         i64.load $heap
         local.tee $t6
-        local.get $t5
+        local.get $t4
         i64.xor
         local.tee $t7
         i64.const 72340172838076673
@@ -429,7 +425,7 @@
               if
                 local.get $t13
                 i32.load $heap
-                local.get $t4
+                local.get $t5
                 i32.eq
                 br_if 5
               end
@@ -473,7 +469,7 @@
           local.get $t8
           i32.store $heap offset=4
           local.get $t9
-          local.get $t4
+          local.get $t5
           i32.store $heap offset=8
           local.get $t0
           local.get $t3

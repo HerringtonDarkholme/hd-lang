@@ -1,5 +1,5 @@
-## The header skeleton of a file (`hd_syntax::HeaderSkeleton`): the
-## suite bodies, the `use` lines, the code lines, and the hashes the
+## The header skeleton of a file, which its skim is made from: the suite
+## bodies, the `use` lines, the code lines, and the hashes the
 ## incremental driver keys its caches on (the source, the API text, the
 ## text a template's check reads, and the code lines' contents).
 ##
@@ -40,7 +40,7 @@ use pkg.syntax.token.{
 }
 use pkg.syntax.layout.{closes, opens}
 
-## A header's kind, as `HeaderKind`.
+## A header's kind.
 pub let FUNCTION: u8 = 0
 pub let STRUCT: u8 = 1
 pub let ENUM: u8 = 2
@@ -51,11 +51,6 @@ pub let TESTS: u8 = 6
 pub let CONTROL: u8 = 7
 pub let OTHER: u8 = 8
 
-## The `HeaderKind` Debug names, by kind.
-pub let HEADER_NAMES: List[string] = [
-    "Function", "Struct", "Enum", "Trait", "Impl", "Type", "Tests", "Control", "Other",
-]
-
 ## A suite's header and body, as byte offsets.
 pub struct BodyRange:
     pub header_start: u32
@@ -64,7 +59,7 @@ pub struct BodyRange:
     pub header_indent: u16
     pub kind: u8
 
-## What `skim` reports of a file.
+## What [`skim_lexed`] reports of a file.
 pub struct HeaderSkeleton:
     pub source_hash: Hash128
     pub api_text_hash: Hash128
@@ -77,7 +72,6 @@ pub struct HeaderSkeleton:
     pub uses: List[(u32, u32)]
     ## Each `use` line inside a `tests:` block.
     pub test_uses: List[(u32, u32)]
-    pub broken: bool
 
 # A logical line: its physical line, first token and last token.
 struct Logical:
@@ -104,7 +98,6 @@ pub fn skim_lexed(lexed: &Lexed) -> HeaderSkeleton:
             bodies: [],
             uses: [],
             test_uses: [],
-            broken: true,
         }
     logical := logical_lines(tokens)
     bodies := body_ranges(source, tokens, &logical)
@@ -136,7 +129,6 @@ pub fn skim_lexed(lexed: &Lexed) -> HeaderSkeleton:
         bodies,
         uses,
         test_uses,
-        broken: lexed.diagnostics.len() > 0,
     }
 
 # A hash that keys diagnostics covers the line-ending form too: the
@@ -699,26 +691,6 @@ fn top_level_statements(
         out.push((open, u32(source.len())))
     out
 
-## The `skim` view: the skeleton as text, one fact a line.
-pub fn render(skeleton: &HeaderSkeleton) -> string:
-    let mut out = ""
-    out += "source_hash ${skeleton.source_hash.hex()}\n"
-    out += "api_text_hash ${skeleton.api_text_hash.hex()}\n"
-    out += "template_text_hash ${skeleton.template_text_hash.hex()}\n"
-    out += "token_hash ${skeleton.token_hash.hex()}\n"
-    out += "broken ${skeleton.broken}\n"
-    out += "code_lines"
-    for start in &skeleton.code_lines:
-        out += " $start"
-    out += "\n"
-    for body in &skeleton.bodies:
-        out += "body ${body.header_start} ${body.body_start} ${body.body_end} ${body.header_indent} ${HEADER_NAMES[usize(body.kind)]}\n"
-    for span in &skeleton.uses:
-        out += "use ${span._0} ${span._1}\n"
-    for span in &skeleton.test_uses:
-        out += "test_use ${span._0} ${span._1}\n"
-    out
-
 tests:
     use pkg.syntax.lexer.lex
 
@@ -731,7 +703,6 @@ tests:
         assert_equal(skeleton.bodies.len(), 2)
         assert_equal(skeleton.bodies[0].kind, FUNCTION)
         assert_equal(skeleton.bodies[1].kind, TESTS)
-        assert_equal(skeleton.broken, false)
 
     it("joins more bytes than it had room for"):
         source := List::filled(100, u8(7))
@@ -750,7 +721,6 @@ tests:
     it("gives nothing to reuse of bytes that are not text"):
         let bytes: List[u8] = [0x66, 0x6e, 0x0a, 0xff]
         skeleton := skim_lexed(&lex(bytes))
-        assert(skeleton.broken)
         assert(skeleton.bodies.is_empty() && skeleton.code_lines.is_empty())
         zero := Hash128 { lo: 0, hi: 0 }
         assert_equal(skeleton.source_hash.hex(), zero.hex())

@@ -274,6 +274,7 @@ fn roots(p: &Program) -> List[(string, Helper)]:
     s := Shapes { ptr, word, bytes: u8(word) }
     text := s.text()
     counted := Counted.Address(0, false)
+    root := with_parts(.EntryPoll(key(40), [], 0, .Some(key(41)), [], .Some([ptr, ptr]), .None))
     let mut out: List[(string, Helper)] = [
         ("release_ref", .ReleaseRef),
         ("retain_any", .RetainAny),
@@ -296,10 +297,8 @@ fn roots(p: &Program) -> List[(string, Helper)]:
         ("wait_signal", .WaitSignal),
         ("idle_hook", .IdleHook),
         ("idle_block", .IdleBlock),
-        (
-            "poll",
-            with_parts(.EntryPoll(key(40), [], 0, .Some(key(41)), [], .Some([ptr, ptr]), .None)),
-        ),
+        ("poll", root.clone()),
+        ("collect_poll", .CollectPoll(box(root))),
         (
             "poll_room",
             with_parts(.EntryPoll(key(40), [], 0, .Some(key(42)), [], .Some([ptr]), .None)),

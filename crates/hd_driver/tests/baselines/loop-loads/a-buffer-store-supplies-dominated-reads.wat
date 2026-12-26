@@ -2,18 +2,18 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $smallest (param $xs i32) (param $indices i32) (result i32) (local $result i32) (local $t0 i32) (local $self.end i32) (local $t2 i32) (local $t1 i32) (local $value i32)
+  (func $smallest (param $xs i32) (param $indices i32) (result i32) (local $result i32) (local $t0 i32) (local $t3 i32) (local $t1 i32) (local $t2 i32) (local $value i32)
     ;; 8 |     for i in 0..indices.len():
     local.get $indices
     i32.load $heap offset=8
     local.tee $t0
-    local.tee $self.end
+    local.tee $t1
     local.get $indices
     i32.load $heap
     local.set $indices
     local.get $xs
     i32.load $heap offset=8
-    local.set $t1
+    local.set $t2
     local.get $xs
     i32.load $heap
     local.set $xs
@@ -24,15 +24,15 @@
         loop
           block
             block
-              local.get $t2
-              local.get $self.end
+              local.get $t3
+              local.get $t1
               i32.ge_u
               br_if 3
-              local.get $t2
+              local.get $t3
               local.tee $value
               i32.const 1
               i32.add
-              local.set $t2
+              local.set $t3
     ;; 9 |         at := indices[i]
               local.get $indices
               local.get $value
@@ -42,7 +42,7 @@
               i32.load $heap
     ;; 10 |         xs[at] -= 1
               local.tee $value
-              local.get $t1
+              local.get $t2
               i32.ge_u
               if
                 i32.const 159 ;; &"index-out-of-bounds"
@@ -85,15 +85,15 @@
         loop
           block
             block
-              local.get $t2
-              local.get $self.end
+              local.get $t3
+              local.get $t1
               i32.ge_u
               br_if 3
-              local.get $t2
+              local.get $t3
               local.tee $value
               i32.const 1
               i32.add
-              local.set $t2
+              local.set $t3
     ;; 9 |         at := indices[i]
               local.get $value
               local.get $t0
@@ -115,7 +115,7 @@
               i32.load $heap
     ;; 10 |         xs[at] -= 1
               local.tee $value
-              local.get $t1
+              local.get $t2
               i32.ge_u
               if
                 i32.const 159 ;; &"index-out-of-bounds"
