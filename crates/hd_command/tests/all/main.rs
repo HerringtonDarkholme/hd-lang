@@ -10,27 +10,115 @@ mod std_lines;
 mod tree_sum;
 use std_lines::normalize_std_lines;
 
-/// Gives a test's cache the object store and the images of the compiler's own
-/// programs that all these tests share, and returns it. Only compiled,
-/// content-addressed files are shared, as in `cli_conformance`, so std is
-/// prepared once instead of once per test. A test that reads the store calls
+/// What these tests share: compiled files alone, each named by its contents.
+struct Shared {
+    /// The object store, with std's entries.
+    objects: std::path::PathBuf,
+    /// The images of the compiler's own programs.
+    images: std::path::PathBuf,
+    /// The images that [`shared`] made.
+    made: Vec<std::path::PathBuf>,
+}
+
+/// [`Shared`], made by the first test that asks: a build of a small program
+/// leaves the images that nearly every command needs, and std's entries.
+///
+/// cost: about 40 s of processor time with an unoptimized `hd`, on every core
+/// at once. In a test's own cache one thread makes the images, since `hd` asks
+/// for the cores that the other tests leave.
+fn shared() -> &'static Shared {
+    static SHARED: std::sync::OnceLock<Shared> = std::sync::OnceLock::new();
+    SHARED.get_or_init(|| {
+        let mut shared = Shared {
+            objects: shared_folder("hd-shared-objects"),
+            images: shared_folder("hd-shared-images"),
+            made: Vec::new(),
+        };
+        prime(&shared, false);
+        // A later command adds the images of other programs here.
+        shared.made = std::fs::read_dir(&shared.images)
+            .expect("shared images")
+            .map(|entry| entry.expect("entry").path())
+            .filter(|path| path.extension().is_some_and(|e| e != "lock"))
+            .collect();
+        shared
+    })
+}
+
+/// Builds a small program into `shared` on every core, with its work counted
+/// or not. Whether that succeeds is for the tests to say.
+fn prime(shared: &Shared, counted: bool) {
+    let name = if counted { "prime-counted" } else { "prime" };
+    let dir = hd_testkit::Scratch::new(env!("CARGO_TARGET_TMPDIR"), name);
+    std::fs::create_dir_all(dir.join("src")).expect("dir");
+    let manifest = "[package]\nname = \"prime\"\n\n[capabilities]\nConsole = true\n";
+    std::fs::write(dir.join("hd.toml"), manifest).expect("write");
+    let program = include_str!("programs/prints_ok.hd");
+    std::fs::write(dir.join("src/main.hd"), program).expect("write");
+    let cache = dir.cache();
+    link(&cache, "obj", &shared.objects);
+    link(&cache, "native/stages", &shared.images);
+    let mut command = hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"));
+    if counted {
+        command.env("HD_WORK", dir.join("work.json"));
+    }
+    command
+        .env("HD_CACHE", &cache)
+        .env("HD_JOBS", cores())
+        .env_remove("HD_ENGINE")
+        .current_dir(&dir)
+        .arg("build")
+        .output()
+        .expect("run hd");
+}
+
+/// Every core, as `HD_JOBS` takes it.
+fn cores() -> String {
+    std::thread::available_parallelism()
+        .map_or(1, std::num::NonZero::get)
+        .to_string()
+}
+
+/// Gives a test's cache the object store and the images that all these tests
+/// share, as `cli_conformance` does, and returns it, so std is compiled once
+/// instead of once per test. A test that reads the store calls
 /// `own_objects` first. A cache that cannot hold a link keeps its own.
 fn shared_objects<P: AsRef<std::path::Path>>(cache: P) -> P {
-    static OBJECTS: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
-    let objects = OBJECTS.get_or_init(|| shared_folder("hd-shared-objects"));
-    link(cache.as_ref(), "obj", objects);
-    shared_images(cache.as_ref());
+    link(cache.as_ref(), "obj", &shared().objects);
+    shared_images(cache)
+}
+
+/// Gives a test's cache the images that all these tests share, and returns
+/// it. With Wasmtime each is a native compile: 15 s of processor time for a
+/// check in a cache that has none, and 35 s for a build.
+fn shared_images<P: AsRef<std::path::Path>>(cache: P) -> P {
+    link(cache.as_ref(), "native/stages", &shared().images);
     cache
 }
 
-/// Gives a test's cache the images of the compiler's own programs that all
-/// these tests share, and returns it. With Wasmtime each is a native compile,
-/// 5 s of processor time in a cache that has none.
-fn shared_images<P: AsRef<std::path::Path>>(cache: P) -> P {
-    static IMAGES: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
-    let images = IMAGES.get_or_init(|| shared_folder("hd-shared-images"));
-    link(cache.as_ref(), "native/stages", images);
-    cache
+/// [`shared_images`] for a test whose commands count their work: with Wasmtime
+/// such a command runs images that count their instructions, made here.
+fn counted_images<P: AsRef<std::path::Path>>(cache: P) -> P {
+    static COUNTED: std::sync::Once = std::sync::Once::new();
+    let shared = shared();
+    if cfg!(feature = "wasmtime") {
+        COUNTED.call_once(|| prime(shared, true));
+    }
+    shared_images(cache)
+}
+
+/// Puts the front stage's image in a cache that is to have a folder of images
+/// of its own, for a test of what commands leave there: they make every image
+/// but the largest.
+fn own_images(cache: &std::path::Path) {
+    let own = cache.join("native/stages");
+    std::fs::create_dir_all(&own).expect("images");
+    for image in &shared().made {
+        let name = image.file_name().expect("an image's name");
+        if name.to_string_lossy().starts_with("front-") {
+            std::fs::copy(image, own.join(name)).expect("copy the image");
+        }
+    }
 }
 
 /// Copies the tree at `from` to `to`, but for its links: a cache links the

@@ -6,7 +6,7 @@
 
 use std::fmt::Write as _;
 
-use hd_cache::MemoryStore;
+use hd_cache::{CacheStore, MemoryStore};
 use hd_driver::{Dependency, Goal, Output, Packages, build_packages};
 use hd_project::MemorySources;
 
@@ -52,13 +52,13 @@ const KEEP: &str = "xs := [x]\n    if bump(xs.len()) > 9:\n        return []\n  
 const PAIR: &str = "[x, y]";
 const BUMP: &str = "x + 1";
 
-fn build(store: &MemoryStore, files: &[(String, String)]) -> Output {
+fn build(store: &dyn CacheStore, files: &[(String, String)]) -> Output {
     build_with(store, files, &[])
 }
 
 /// `files` built as package `own`, which requires package `shape` of
 /// `dep` when `dep` is not empty.
-fn build_with(store: &MemoryStore, files: &[(String, String)], dep: &[(&str, &str)]) -> Output {
+fn build_with(store: &dyn CacheStore, files: &[(String, String)], dep: &[(&str, &str)]) -> Output {
     let mut src = MemorySources::default();
     for (path, text) in files {
         src.insert(path, text);
@@ -102,7 +102,7 @@ fn owned(out: &Output, path: &str) -> usize {
 /// `keep`'s body, exactly `keep`'s `n` instances are, and none of
 /// `pair`'s. Each warm module is the cold build's of the same source.
 fn edits_own_only_their_readers(n: usize) {
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let base = program(n, KEEP, PAIR, "1", BUMP);
     let cold = build(&store, &base);
     assert_eq!(owned(&cold, "own/gen/keep"), n);
@@ -121,13 +121,13 @@ fn edits_own_only_their_readers(n: usize) {
         Vec::<String>::new(),
         "n = {n}"
     );
-    assert_eq!(warm.wasm, build(&MemoryStore::default(), &noted).wasm);
+    assert_eq!(warm.wasm, build(&hd_testkit::warm_std_store(), &noted).wasm);
 
     let kept = program(n, &KEEP.replace("> 9", "> 8"), PAIR, "2", BUMP);
     let warm = build(&store, &kept);
     assert_eq!(owned(&warm, "own/gen/keep"), n, "n = {n}");
     assert_eq!(warm.counters.instances_owned.len(), n, "n = {n}");
-    assert_eq!(warm.wasm, build(&MemoryStore::default(), &kept).wasm);
+    assert_eq!(warm.wasm, build(&hd_testkit::warm_std_store(), &kept).wasm);
 }
 
 /// The owned counts are exact, so one size shows a body owned per type;
@@ -143,13 +143,16 @@ fn instance_edits_own_only_their_readers_at_20_types() {
 /// not, and the module is a cold build's.
 #[test]
 fn an_edit_to_a_body_an_instance_folded_in_owns_that_instance() {
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     build(&store, &program(3, KEEP, PAIR, "1", BUMP));
     let edited = program(3, KEEP, PAIR, "1", "x + 20");
     let warm = build(&store, &edited);
     assert_eq!(owned(&warm, "own/gen/keep"), 3);
     assert_eq!(owned(&warm, "own/gen/pair"), 0);
-    assert_eq!(warm.wasm, build(&MemoryStore::default(), &edited).wasm);
+    assert_eq!(
+        warm.wasm,
+        build(&hd_testkit::warm_std_store(), &edited).wasm
+    );
 }
 
 /// `keep` runs at `util.make`'s opaque result: after an edit to `make`'s
@@ -173,11 +176,14 @@ fn an_edit_to_an_opaque_result_rebuilds_the_instances_at_it() {
             ),
         ]
     };
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     build(&store, &files("1"));
     let edited = files("\"s\"");
     let warm = build(&store, &edited);
-    assert_eq!(warm.wasm, build(&MemoryStore::default(), &edited).wasm);
+    assert_eq!(
+        warm.wasm,
+        build(&hd_testkit::warm_std_store(), &edited).wasm
+    );
 }
 
 /// `program` with `note` private, so its row is inferred.
@@ -197,7 +203,7 @@ fn private_note(n: usize, note: &str) -> Vec<(String, String)> {
 /// bodies only `note` and `main`, which inlines it. Each warm module is
 /// the cold build's.
 fn a_private_body_edit_owns_only_its_readers(n: usize) {
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let cold = build(&store, &private_note(n, "1"));
     assert_eq!(owned(&cold, "own/gen/keep"), n);
     let edited = private_note(n, "2");
@@ -215,7 +221,10 @@ fn a_private_body_edit_owns_only_its_readers(n: usize) {
             .all(|b| b == "own/main/note" || b == "own/main/main"),
         "n = {n}: {bodies:?}"
     );
-    assert_eq!(warm.wasm, build(&MemoryStore::default(), &edited).wasm);
+    assert_eq!(
+        warm.wasm,
+        build(&hd_testkit::warm_std_store(), &edited).wasm
+    );
 }
 
 #[test]
@@ -229,14 +238,17 @@ fn a_private_body_edit_owns_only_its_readers_at_20_types() {
 /// name neither, are not (#3342). The warm module is the cold build's.
 #[test]
 fn an_edit_that_changes_an_inferred_row_owns_its_readers() {
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     build(&store, &private_note(3, "1"));
     let edited = private_note(3, "println(\"n\")\n    1");
     let warm = build(&store, &edited);
     assert_eq!(owned(&warm, "own/gen/keep"), 0);
     let bodies = &warm.counters.bodies_owned;
     assert!(bodies.iter().any(|b| b == "own/main/main"), "{bodies:?}");
-    assert_eq!(warm.wasm, build(&MemoryStore::default(), &edited).wasm);
+    assert_eq!(
+        warm.wasm,
+        build(&hd_testkit::warm_std_store(), &edited).wasm
+    );
 }
 
 /// `keep` runs at the inferred result of the private `item`: an edit to
@@ -262,12 +274,15 @@ fn an_edit_that_changes_an_inferred_result_owns_its_readers() {
             ),
         ]
     };
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     build(&store, &files("1"));
     let edited = files("\"s\"");
     let warm = build(&store, &edited);
     assert_eq!(owned(&warm, "own/gen/keep"), 1);
-    assert_eq!(warm.wasm, build(&MemoryStore::default(), &edited).wasm);
+    assert_eq!(
+        warm.wasm,
+        build(&hd_testkit::warm_std_store(), &edited).wasm
+    );
 }
 
 /// A field added to `shape.P` in another package makes it not `Copy`:
@@ -290,7 +305,7 @@ fn a_layout_edit_in_another_package_owns_its_dependents() {
             "pub struct P:\n    pub n: i32\n{fields}\npub fn make() -> P:\n    P {{ n: 1{init} }}\n"
         )
     };
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let before = shape("", "");
     build_with(&store, &root, &[("src/lib.hd", &before)]);
     let after = shape("    pub s: List[i32]\n", ", s: []");
@@ -298,7 +313,11 @@ fn a_layout_edit_in_another_package_owns_its_dependents() {
     assert_eq!(owned(&warm, "own/gen/keep"), 1);
     let bodies = &warm.counters.bodies_owned;
     assert!(bodies.iter().any(|b| b == "own/main/wrap"), "{bodies:?}");
-    let fresh = build_with(&MemoryStore::default(), &root, &[("src/lib.hd", &after)]);
+    let fresh = build_with(
+        &hd_testkit::warm_std_store(),
+        &root,
+        &[("src/lib.hd", &after)],
+    );
     assert_eq!(warm.wasm, fresh.wasm);
 }
 
@@ -322,19 +341,22 @@ fn an_edit_to_a_local_type_in_a_private_body_owns_its_readers() {
             ),
         ]
     };
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     build(&store, &files("", ""));
     let edited = files("        s: List[i32]\n", ", s: []");
     let warm = build(&store, &edited);
     assert_eq!(owned(&warm, "own/gen/keep"), 1);
-    assert_eq!(warm.wasm, build(&MemoryStore::default(), &edited).wasm);
+    assert_eq!(
+        warm.wasm,
+        build(&hd_testkit::warm_std_store(), &edited).wasm
+    );
 }
 
 /// The property engine has its own optimized pipeline. Use the same
 /// sources in dev, so even the concrete List receiver is identical.
 #[test]
 fn the_engine_and_dev_keep_separate_std_instances() -> Result<(), String> {
-    use hd_cache::{CacheStore, EntryKind};
+    use hd_cache::EntryKind;
     use hd_intern::{PathTable, ShardedInterner};
     let src = MemorySources::default();
     let pool = hd_types::InternPool::new();
@@ -406,7 +428,7 @@ fn a_closed_std_instance_survives_a_new_root_but_not_a_std_edit() -> Result<(), 
     let goal = Goal::Program {
         entry: "main".into(),
     };
-    let run = |store: &MemoryStore, root: &str, std: &hd_driver::StandardLibrary| {
+    let run = |store: &dyn CacheStore, root: &str, std: &hd_driver::StandardLibrary| {
         let host = hd_driver::Host::serial(std, &src, store);
         let out = build_packages(&host, root, &Packages::default(), &goal);
         assert!(out.wasm.is_some(), "{}", out.render());

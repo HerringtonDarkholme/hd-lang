@@ -2,6 +2,7 @@
 ## (as `crates/hd_syntax/src/highlight.rs` has them): escaping, highlighted code,
 ## examples with hidden lines (`cli.doc.example.hidden`), template slots and
 ## relative page links (`cli.doc.relative`).
+use pkg.doc.examples.example_lines
 use pkg.syntax.highlight.{Class, spans}
 
 ## Escapes text for HTML content and attribute values.
@@ -67,45 +68,6 @@ fn gap(
         from = hi
         *next += 1
     out + escape(line.slice(from, to))
-
-# How many of the lines are the doc test's `use` header: its leading `use`
-# lines and blank lines (`module.test.doc.uses`). A grouped `use` may span
-# lines: its lines stay with the header until its braces close. One pass; a
-# `#` comment's braces do not count.
-fn header_len(lines: &List[string]) -> usize:
-    let open: usize = 0
-    let mut count: usize = 0
-    for l in lines:
-        t := l.trim()
-        header := open > 0 || t == "" || t.starts_with("use ") || t.starts_with("pub use ")
-        if !header:
-            break
-        code := match t.split_once("#"):
-            .Some((c, _)) => c
-            .None => t
-        let opens: usize = 0
-        let closes: usize = 0
-        for b in code.bytes():
-            if b == 0x7B:
-                opens += 1
-            else if b == 0x7D:
-                closes += 1
-        open = if open + opens > closes: open + opens - closes else: 0
-        count += 1
-    count
-
-## The lines of a doc test's code, each without its hidden-line marker, and
-## whether it is hidden. The `use` header is hidden with the marked lines.
-## One pass over the lines.
-pub fn example_lines(code: string) -> List[(bool, string)]:
-    let mut lines: List[(bool, string)] = []
-    for l in code.split("\n"):
-        match l.strip_prefix("\\"):
-            .Some(rest) => lines.push((true, rest.strip_prefix(" ").unwrap_or(rest)))
-            .None => lines.push((false, l))
-    texts := [for l in &lines => l._1.clone()]
-    header := header_len(&texts)
-    [for i in 0..lines.len() => (lines[i]._0 || i < header, lines[i]._1.clone())]
 
 ## The page's HTML fragments with named slots, by file name without the
 ## extension (`crates/hd_command/doc-ui/templates`).

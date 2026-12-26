@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use hd_base::Hash128;
+use hd_cache::OverlayStore;
 use hd_driver::{Goal, Output, Packages, build_packages};
 use hd_project::{MemorySources, SourceEntry, SourceSet};
 use hd_testkit::CountingStore;
@@ -56,7 +57,7 @@ fn check(sources: &Counted) -> Output {
 /// A run of `goal` over `sources`, its reads counted from zero.
 fn run(sources: &Counted, goal: &Goal) -> Output {
     let store = crate::warm_store();
-    let host = hd_testkit::serial_host(sources, &*store);
+    let host = hd_testkit::serial_host(sources, &store);
     sources.reads.store(0, Ordering::Relaxed);
     build_packages(&host, "app", &Packages::default(), goal)
 }
@@ -196,7 +197,7 @@ fn a_module_an_earlier_repl_input_left_unread_is_read_when_a_later_one_reaches_i
         sources.files.insert(&hd_project::repl_file(n), text);
         let session = hd_driver::Session::linked();
         let store = crate::warm_store();
-        let host = hd_testkit::serial_host(&*sources, &*store);
+        let host = hd_testkit::serial_host(&*sources, &store);
         let packages = Packages {
             session: Some(&session),
             inputs_from: Some(1),
@@ -211,7 +212,7 @@ fn a_module_an_earlier_repl_input_left_unread_is_read_when_a_later_one_reaches_i
 }
 
 /// The lookups and bytes read of a check of `sources` through `store`.
-fn lookups(sources: &Counted, store: &CountingStore) -> (usize, usize, Output) {
+fn lookups(sources: &Counted, store: &CountingStore<OverlayStore<'_>>) -> (usize, usize, Output) {
     store.reset();
     sources.reads.store(0, Ordering::Relaxed);
     let host = hd_testkit::serial_host(sources, store);
@@ -227,7 +228,7 @@ fn lookups(sources: &Counted, store: &CountingStore) -> (usize, usize, Output) {
 fn a_warm_no_change_check_does_the_same_lookups_at_ten_times_the_modules() {
     let mut warm = Vec::new();
     for modules in [100, 1_000] {
-        let store = CountingStore::default();
+        let store = CountingStore::over(hd_testkit::warm_std_store());
         let mut sources = package(&format!("package-result-{modules}"), modules);
         let (cold, _, out) = lookups(&sources, &store);
         assert!(out.diags.is_empty(), "{}", out.render());
@@ -263,7 +264,7 @@ fn warned(name: &str, modules: usize) -> Counted {
 /// read, and its output.
 fn lookups_of(
     sources: &Counted,
-    store: &CountingStore,
+    store: &CountingStore<OverlayStore<'_>>,
     packages: &Packages<'_>,
     goal: &Goal,
 ) -> (usize, usize, Output) {
@@ -282,7 +283,7 @@ fn lookups_of(
 fn a_warm_check_with_a_diagnostic_replays_it_with_the_same_lookups_at_ten_times_the_modules() {
     let mut warm = Vec::new();
     for modules in [100, 1_000] {
-        let store = CountingStore::default();
+        let store = CountingStore::over(hd_testkit::warm_std_store());
         let sources = warned(&format!("warned-{modules}"), modules);
         let (_, _, cold) = lookups(&sources, &store);
         assert!(cold.render().contains("m1.hd"), "{}", cold.render());
@@ -306,7 +307,7 @@ fn a_warm_check_with_a_diagnostic_replays_it_with_the_same_lookups_at_ten_times_
 /// one.
 #[test]
 fn an_edit_an_added_file_and_a_removed_file_each_miss_the_stored_result() {
-    let store = CountingStore::default();
+    let store = CountingStore::over(hd_testkit::warm_std_store());
     let mut sources = warned("warned-changes", 20);
     let check = |sources: &Counted| lookups(sources, &store).2;
     let cold = check(&sources);
@@ -352,7 +353,7 @@ fn a_warm_file_check_and_a_warm_test_check_take_their_stored_results() {
     for (packages, goal) in runs {
         let mut warm = Vec::new();
         for modules in [100, 1_000] {
-            let store = CountingStore::default();
+            let store = CountingStore::over(hd_testkit::warm_std_store());
             let mut sources = warned(&format!("roots-{goal:?}-{modules}"), modules);
             sources.files.insert(
                 "main.hd",
@@ -402,7 +403,7 @@ fn next_input_reads(inputs: u32) -> (usize, usize) {
     // The session so far, as a reload makes it: one build of every input.
     let linked = hd_driver::Session::linked();
     let rebuilt = build_packages(
-        &hd_testkit::serial_host(&sources, &*store),
+        &hd_testkit::serial_host(&sources, &store),
         "app",
         &Packages {
             session: Some(&linked),
@@ -421,7 +422,7 @@ fn next_input_reads(inputs: u32) -> (usize, usize) {
         .insert(&hd_project::repl_file(next), &format!("w{last} + w1\n"));
     sources.reads.store(0, Ordering::Relaxed);
     let out = build_packages(
-        &hd_testkit::serial_host(&sources, &*store),
+        &hd_testkit::serial_host(&sources, &store),
         "app",
         &Packages {
             session: Some(&session),

@@ -41,8 +41,9 @@ checked-report = ["checked-builds", "hd_wasm/checked-report"]
 analysis = []
 # Runs the tests that compare against the wasmtime engine. A dev-dependency
 # cannot be optional, so the test-only `hd_run_wasmtime` is an optional
-# dependency; the library itself never uses it.
-wasmtime = ["dep:hd_run_wasmtime"]
+# dependency; the library itself never uses it. The tests' stages then run
+# in process too (`selfhost::embedded`).
+wasmtime = ["dep:hd_run_wasmtime", "dep:hd_stages_wasmtime"]
 
 [dependencies]
 hd_base = { workspace = true }
@@ -58,6 +59,7 @@ hd_iface = { workspace = true }
 hd_run_wasmtime = { workspace = true, optional = true }
 hd_sched = { workspace = true }
 hd_stages = { workspace = true }
+hd_stages_wasmtime = { workspace = true, optional = true }
 hd_structure = { workspace = true }
 hd_syntax = { workspace = true }
 hd_tir = { workspace = true }

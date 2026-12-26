@@ -8,7 +8,6 @@ use std::fmt::Write as _;
 
 use hd_project::MemorySources;
 
-use crate::support::warm_std_store;
 use hd_driver::*;
 
 /// A program of the three forms, each `width` cases at each of `depth`
@@ -69,7 +68,7 @@ fn equality_chains_branch_once_in_work_linear_in_their_cases() {
         let mut sources = MemorySources::default();
         let text = source(width, depth);
         sources.insert("main.hd", &text);
-        let store = warm_std_store();
+        let store = hd_testkit::warm_std_store();
         let host = hd_testkit::serial_host(&sources, &store);
         let (out, work) = hd_wasm::work::count_emission(|| {
             build_packages(
@@ -141,7 +140,7 @@ fn constant_arm_matches_compute_in_work_linear_in_their_arms() {
         let mut sources = MemorySources::default();
         let text = switch_values(copies);
         sources.insert("main.hd", &text);
-        let store = warm_std_store();
+        let store = hd_testkit::warm_std_store();
         let host = hd_testkit::serial_host(&sources, &store);
         // The optimizer plans each match, in work its own test counts
         // (`selfhost/src/opt/tag_map.hd`). This is the work of emission.

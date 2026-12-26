@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use hd_cache::{CacheStore, EntryKind, MemoryStore};
+use hd_cache::{CacheStore, EntryKind};
 use hd_driver::{Executor, Goal, Host, Output, build};
 use hd_project::MemorySources;
 use hd_sched::SerialOrder;
@@ -44,13 +44,14 @@ fn run(
 ) -> (Output, BTreeMap<(EntryKind, u128), Vec<u8>>) {
     let mut sources = MemorySources::default();
     sources.insert("app/main.hd", src);
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let host = Host {
         executor,
         ..hd_testkit::serial_host(&sources, &store)
     };
     let out = build(&host, "demo", goal);
     let entries = store
+        .memory()
         .drain_new()
         .into_iter()
         .filter_map(|(kind, key)| Some(((kind, key.0), store.get(kind, &key)?.to_vec())))

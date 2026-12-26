@@ -4,7 +4,7 @@
 //! not; a checked build accepts all. One `check` entry serves both
 //! profiles, so a release build after a checked one still rejects.
 
-use hd_cache::MemoryStore;
+use hd_cache::CacheStore;
 use hd_diag::Code;
 use hd_driver::{BuildProfile, Dependency, Goal, Output, Packages, build_packages};
 use hd_project::MemorySources;
@@ -19,12 +19,12 @@ fn sources(path: &str, text: &str) -> MemorySources {
     s
 }
 
-fn build(store: &MemoryStore, fetched: bool, profile: BuildProfile) -> Output {
+fn build(store: &dyn CacheStore, fetched: bool, profile: BuildProfile) -> Output {
     build_with_debug_code(store, fetched, profile, MONEY)
 }
 
 fn build_with_debug_code(
-    store: &MemoryStore,
+    store: &dyn CacheStore,
     fetched: bool,
     profile: BuildProfile,
     code: &str,
@@ -59,7 +59,7 @@ fn rejections(out: &Output) -> usize {
 
 #[test]
 fn a_path_dependency_is_rejected_in_release_after_a_checked_build() {
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let checked = build(&store, false, BuildProfile::Checked);
     assert!(checked.diags.is_empty(), "{}", checked.render());
     assert!(checked.wasm.is_some());
@@ -70,7 +70,7 @@ fn a_path_dependency_is_rejected_in_release_after_a_checked_build() {
 
 #[test]
 fn fetched_debug_is_quiet_while_suppression_survives_check_and_link_cache_hits() {
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let code = include_str!("programs/dbg_release/money_function_value.hd");
     let local = build_with_debug_code(&store, false, BuildProfile::Checked, code);
     assert!(local.diags.is_empty(), "{}", local.render());

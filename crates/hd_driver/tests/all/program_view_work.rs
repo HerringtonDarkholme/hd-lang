@@ -4,7 +4,6 @@
 
 use std::fmt::Write as _;
 
-use hd_cache::MemoryStore;
 use hd_driver::{Goal, Packages, build_packages};
 use hd_project::MemorySources;
 
@@ -29,7 +28,7 @@ fn view_work(k: usize) -> (usize, usize) {
     }
     main += "    println(\"$s\")\n";
     src.insert("main.hd", &main);
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let host = hd_testkit::serial_host(&src, &store);
     let goal = Goal::Program {
         entry: "main".into(),

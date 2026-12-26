@@ -37,7 +37,12 @@ fn package(name: &str) -> Scratch {
 }
 
 /// `hd ARGS` in `cwd` over the cache directory `cache`, with the cap `cap`.
+/// The cap is the compiled entries', so the cache links the images that the
+/// tests share; `hd cache` runs none, and finds the cache as it is.
 fn hd(cwd: &Path, cache: &Path, cap: Option<&str>, args: &[&str]) -> Ran {
+    if args[0] != "cache" {
+        crate::shared_images(cache);
+    }
     let mut c = hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"));
     c.env("HD_CACHE", cache).env_remove("HD_CACHE_MAX_SIZE");
     if let Some(cap) = cap {
@@ -455,7 +460,7 @@ fn eviction_running_beside_a_check_never_breaks_it() {
 /// `HD_WORK` on one thread (`HD_JOBS=1`, as counted runs need).
 fn counted_check(dir: &Path, cache: &Path, file: &str, n: usize) -> Command {
     let mut c = hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"));
-    c.env("HD_CACHE", crate::shared_images(cache))
+    c.env("HD_CACHE", crate::counted_images(cache))
         .env_remove("HD_CACHE_MAX_SIZE")
         .env("HD_JOBS", "1")
         .env("HD_WORK", dir.join(format!("work-{n}.json")))
@@ -657,9 +662,10 @@ fn cache_shape_skips_only_the_stores_folded_directories() {
 /// Eight `hd check`s of one package at once, twice, leave the files one
 /// check leaves alone (#2842): each shard's log and lock, the run files
 /// and the package stage's image, with every entry in one pack, where one
-/// check has a pack for each answer of that stage and one for its build. Each
-/// entry is published once; the runs that met share one pack each, which the last to leave merges, and it removes the
-/// claim files, `waits` and `group`. A stall, which a loaded machine may
+/// check has a pack for each answer of that stage and one for its build. The
+/// front stage's image is there before (`own_images`). Each entry is
+/// published once; the runs that met share one pack each, which the last to
+/// leave merges, and it removes the claim files, `waits` and `group`. A stall, which a loaded machine may
 /// cause, adds its log and nothing else. Runs that meet append more index
 /// records than one run, so a shard's log may pass its fold size and fold
 /// into pages (`index/N/`), as any long-lived cache does; those files are
@@ -679,9 +685,11 @@ fn eight_checks_of_one_package_at_once_leave_the_files_of_one_check() {
             .expect("keep source stamps unsettled");
     }
     let alone = pkg.join("alone");
+    crate::own_images(&alone);
     let r = hd(&pkg, &alone, None, &["check"]);
     assert_eq!(r.code, Some(0), "{}", r.err);
     let cache = pkg.join("shared");
+    crate::own_images(&cache);
     for _ in 0..2 {
         // cost: eight processes, run together.
         exit_all(
@@ -749,15 +757,18 @@ fn a_hundred_edits_keep_the_cache_under_its_cap() {
 }
 
 /// `hd clean --cache` takes a cache that commands filled: a check leaves the
-/// image of the parser there, and `hd doc --std` its pages
+/// image of the package stage there, and `hd doc --std` its pages
 /// (`cli.clean.cache.owned-entries`).
 #[test]
 fn clean_takes_a_cache_that_commands_filled() {
     let pkg = package("clean-filled");
     let cache = pkg.cache();
+    crate::own_images(&cache);
+    let images = || std::fs::read_dir(cache.join("native/stages")).map_or(0, Iterator::count);
+    let given = images();
     let checked = hd(&pkg, &cache, None, &["check"]);
     assert_eq!(checked.code, Some(0), "{}", checked.err);
-    assert!(cache.join("native/stages").is_dir());
+    assert!(images() > given, "the check leaves an image");
     std::fs::create_dir(cache.join("doc")).expect("pages");
     let cleaned = hd(&pkg, &cache, None, &["clean", "--cache"]);
     assert_eq!(cleaned.code, Some(0), "{}", cleaned.err);
