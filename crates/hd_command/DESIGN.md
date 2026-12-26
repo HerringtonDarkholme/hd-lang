@@ -140,7 +140,7 @@ No type checking and no cache entries. On std and every fixture,
 `selfhost/src/bin/format.hd` checks that formatting keeps the tree and the
 comments and that a second run changes nothing (`selfhost/src/fmt/verify.hd`).
 
-**`hd lint`** (`lint_cmd.rs`, `check_cmd.rs`, `linter.rs`). The linter is
+**`hd lint`** (`selfhost/src/command/check.hd`, `check_cmd.rs`, `linter.rs`). The linter is
 an hd program (`selfhost/src/lint`), one instance per command, and its
 jobs are in `selfhost/src/lint/jobs.hd`. The package is checked first; a
 package with an error is not linted. Then:
@@ -190,7 +190,7 @@ Wasmtime in this process, or on Node where a build has no Wasmtime. Its files,
 processes, clock and terminal are std's traits. What std has no name for is the
 one host trait `host.Launcher`: this toolchain's version, lock files that an
 `hd` of another version sees too, and, until the compiler is one program with
-them, the C libraries that an application grants (`native_fetch.rs`), which
+them, its compiles and the C libraries that an application grants (`native_fetch.rs`), which
 `hd add`, `update`, `remove` and `fetch` ask for only when one is missing. The
 launcher answers it and decides nothing. A wait for a lock takes a thread, so it
 stops one task of the program alone. Node has no file locks, so there `hd --launcher` holds them, a process
@@ -215,16 +215,28 @@ public constant is ([`fn.crossing.global`](../../spec/lang/07-functions.md#r-fn.
 `hd fmt` was the first to have workers. On the 14 MB of `selfhost/` it takes
 1.6 s with one job, 0.88 s with two and 0.54 s with four, on 4 cores.
 
-**Fixing** (`fix.rs`, `cli.check.fix.*`, `cli.lint.fix.*`). The same
-program picks the fix-its and runs the rounds (`selfhost/src/diag/fix.hd`).
-It asks `fix.rs` for each check, sending only the texts that changed, and
-for each write, so the package, the disk and the compiler stay on this
-side. `hd check --fix` and `hd lint --fix` are package mode only; they take
+**What it asks of the compiler** (`asked.rs`,
+`selfhost/src/command/compile.hd`). The driver is in Rust until pieces 15 to
+17 of #3384 are done, so a command that compiles sends it a job through
+`Launcher.compile!` and gets bytes back. A job is a whole compile, such as all
+that `hd check` checks, and never one part of it: each kind of job needs a
+form of its own on both sides, and all of them go with the Rust driver. The
+program reads the command line, words the report and picks the exit status.
+The compiler runs on a thread with a pool worker's stack, and the program's
+other tasks run on. Its new cache entries reach the disk when the program has
+ended, so after the report (`publish_last`). A check with nothing to do takes
+5 ms longer than when the command was in Rust, the start of the program: 26 ms
+in place of 21 for a package of one file, in a development build.
+
+**Fixing** (`selfhost/src/command/check.hd`, `cli.check.fix.*`,
+`cli.lint.fix.*`). `selfhost/src/diag/fix.hd` picks the fix-its and runs the
+rounds. Each check is one job for the compiler, with only the texts that
+changed. `hd check --fix` and `hd lint --fix` are package mode only; they take
 no FILE, no `-p` and no `--format`, as the Commands table and
 `cli.json.commands` leave them out.
 
 1. Read every source file and the package manifest once. Checks run in memory: a
-   tried state's texts reach the driver through `DiskSources::set_text`,
+   tried state's texts reach the driver through `disk::load_package_with`,
    and nothing is written until the end.
 2. Check every entry as `hd check --all` does. Lint fixing reruns the same
    explicit lint policy and admits only rules whose edit is proven

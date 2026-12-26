@@ -3,8 +3,11 @@
 pub use self.{
     add,
     cache,
+    check,
     clean,
+    compile,
     crew,
+    engine,
     fetch,
     fmt,
     help,

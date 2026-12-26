@@ -547,8 +547,9 @@ fn a_program_is_checked_in_the_front_stage() {
     for code in ["top-level-read-before-initialization", "type-mismatch"] {
         assert!(stderr.contains(code), "{stderr}");
     }
-    // `through`, `limit`, `wrong` and the module's initialization.
-    assert_eq!(taken(), 4);
+    // Two of `through`, `limit`, `wrong` and the module's initialization: a
+    // body that the checker refuses has no bytes for the driver to take.
+    assert_eq!(taken(), 2);
 }
 
 /// Each module of an import cycle is checked by its own job, on one thread or
@@ -620,7 +621,8 @@ fn a_match_at_the_work_limit_builds_and_one_past_it_does_not() {
     let out = check(&dir, &work);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("match-too-complex"), "{stderr}");
-    assert_eq!(taken(), 2);
+    // The refused body has no bytes for the driver to take.
+    assert_eq!(taken(), 1);
 }
 
 #[test]

@@ -3963,12 +3963,12 @@ impl Run<'_> {
         self.gates.checked()
     }
 
-    /// Whether this checked build links the checked report's hooks.
     /// The stage report, its wait timed under `HD_TRACE`.
     fn report_lock(&self) -> std::sync::MutexGuard<'_, PipelineReport> {
         hd_base::trace::wait(hd_base::trace::Wait::Report, || lock(&self.report))
     }
 
+    /// Whether this checked build links the checked report's hooks.
     fn report(&self) -> bool {
         cfg!(feature = "checked-report") && self.checked() && self.checked_report
     }
@@ -4332,13 +4332,6 @@ impl Run<'_> {
                 ])
                 .collect()
         })
-    }
-
-    fn item_module_text(&self, item: DefId) -> std::borrow::Cow<'_, str> {
-        self.item_module(item).map_or_else(
-            || std::borrow::Cow::Owned(self.names().module_text(self.names().module_node(item))),
-            |m| std::borrow::Cow::Borrowed(self.table.modules[m.idx()].path.as_str()),
-        )
     }
 
     fn lookup(&self, kind: EntryKind, key: Hash128) -> Option<Vec<CacheSection>> {
@@ -5164,9 +5157,8 @@ impl Run<'_> {
             let generic = |d: DefId| {
                 p.items
                     .get(d)
-                    .expect("fixture definition")
-                    .sig()
-                    .is_some_and(|s| !s.generics.is_empty())
+                    .and_then(|item| item.sig())
+                    .is_none_or(|s| !s.generics.is_empty())
                     || env.parent(d).is_some_and(|(_, n)| n != 0)
             };
             // Their modules do not matter: the program starts from the case's.

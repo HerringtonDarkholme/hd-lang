@@ -64,6 +64,11 @@ impl Manifests:
     pub fn new() -> Manifests:
         Manifests {}
 
+    ## Reads `text` as the `hd.toml` in the canonical `directory`, which a
+    ## command is about to write.
+    pub fn edit(&mut self, directory: string, text: string) -> void:
+        self.read[directory] = parsed(text)
+
     ## The `hd.toml` in `directory`.
     pub fn at!(&mut self, directory: string) -> Found $ FsRead:
         match self.read.get(&directory):
@@ -233,6 +238,9 @@ fn read!(path: Path) -> Found $ FsRead:
         .Ok(text) => text
         .Err(.InvalidUtf8(_)) => return .Broken("it is not UTF-8", .None)
         .Err(e) => return .Broken("$e", .None)
+    parsed(text)
+
+fn parsed(text: string) -> Found:
     match parse_manifest(text):
         .Ok(manifest) => .Read(text, box(manifest))
         .Err(e) => .Broken(e.message, .Some((e.line, e.column)))

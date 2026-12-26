@@ -452,8 +452,13 @@ pub(crate) fn run_program(
 ) -> Result<RunEnd, String> {
     let dir = Scratch::with_glue(wasm, Some(glue))?;
     let hd = std::env::current_exe().map_err(|e| format!("the path of hd: {e}"))?;
+    let flags = if crate::CACHE_WARNED.is_completed() {
+        "\"--cache-warned\""
+    } else {
+        ""
+    };
     let provider = format!(
-        "import {{ launcher }} from \"./launcher.js\";\nexport default launcher({}, {}, {});\n",
+        "import {{ launcher }} from \"./launcher.js\";\nexport default launcher({}, {}, {}, [{flags}]);\n",
         quote(&hd.to_string_lossy()),
         quote(crate::disk::TOOLCHAIN),
         crate::default_jobs(),

@@ -3,8 +3,9 @@
 //! this process, or on Node where this build has no Wasmtime. It answers the
 //! program's one host trait, `host.Launcher`, and decides nothing else.
 //!
-//! The trait is this toolchain's version and thread count, lock files, and
-//! workers, more instances of the program, which std has one of.
+//! The trait is this toolchain's version and thread count, the compiler
+//! (`crate::asked`), lock files, and workers, more instances of the program,
+//! which std has one of.
 //! Both engines ask [`Asked`]: Wasmtime through native bindings
 //! (`native.rs`), Node through `hd --launcher`, a process that answers JSON
 //! lines ([`serve`]) and holds the program's locks.
@@ -30,8 +31,9 @@ use crate::{HD_FAILURE, disk, fail};
 mod native;
 
 /// The commands that the program has. The others are still in Rust.
-pub(crate) const PORTED: [&str; 11] = [
-    "help", "--help", "add", "cache", "clean", "fetch", "fmt", "new", "release", "remove", "update",
+pub(crate) const PORTED: [&str; 13] = [
+    "help", "--help", "add", "cache", "check", "clean", "fetch", "fmt", "lint", "new", "release",
+    "remove", "update",
 ];
 
 /// Runs the command line `args` as the program does.
@@ -105,6 +107,8 @@ enum Asked {
     DefaultJobs,
     Releases,
     Target,
+    DefaultEngine,
+    Compile(Vec<u8>),
     Granted {
         members: Vec<String>,
         edited: Option<(String, String)>,
@@ -148,14 +152,13 @@ struct Held(Option<Arc<LockFile>>);
 impl Answer {
     /// Waits on a thread of its own, and gives `reply` the answer. The
     /// compiler may run there, so it has a pool worker's stack.
-    ///
-    /// cost: one thread for each wait on another process or on the compiler.
     fn later(
         wait: Box<dyn FnOnce() -> Answered + Send>,
         reply: impl FnOnce(Answered) + Send + 'static,
     ) {
         let thread = std::thread::Builder::new().stack_size(hd_sched::pool::WORKER_STACK);
         // Where no thread starts, `reply` is dropped, and the call fails.
+        // cost: one thread for each wait on another process or on the compiler.
         let _ = thread.spawn(move || reply(wait()));
     }
 }
@@ -163,6 +166,9 @@ impl Answer {
 /// The launcher's own answer.
 fn launcher(asked: Asked) -> Answer {
     match asked {
+        Asked::Compile(job) => Answer::Later(Box::new(move || {
+            crate::asked::answer(&job).map(Value::Bytes)
+        })),
         Asked::Granted { members, edited } => {
             Answer::Later(Box::new(move || granted(&members, edited.as_ref())))
         }
@@ -192,6 +198,13 @@ fn told(asked: &Asked) -> Answered {
         Asked::Target => {
             let target = cfg!(feature = "wasmtime").then(|| crate::node::TARGET_TRIPLE.to_owned());
             return Ok(Value::Known(target));
+        }
+        Asked::DefaultEngine => {
+            let name = match crate::engine::EngineKind::default() {
+                crate::engine::EngineKind::Node => "node",
+                crate::engine::EngineKind::Wasmtime => "wasmtime",
+            };
+            return Ok(Value::Text(name.to_owned()));
         }
         Asked::LockFile(path) => (path, true),
         Asked::ExistingLockFile(path) => (path, false),
@@ -324,7 +337,14 @@ enum Said {
 /// `hd --launcher`: answers the requests of `host/launcher.ts`, a JSON line
 /// each, until they end. A wait takes a thread, and its answer comes when it
 /// ends.
-pub(crate) fn serve() -> ExitCode {
+///
+/// With `--cache-warned` the command has said already that its cache cannot
+/// be written.
+pub(crate) fn serve(mut flags: impl Iterator<Item = OsString>) -> ExitCode {
+    if flags.any(|flag| flag == "--cache-warned") {
+        crate::CACHE_WARNED.call_once(|| {});
+    }
+    crate::selfhost::install_packages();
     let out = Arc::new(Mutex::new(std::io::stdout()));
     let reply = |out: &Mutex<std::io::Stdout>, id, said| {
         let line = serde_json::to_string(&Reply { id, said }).unwrap_or_default();

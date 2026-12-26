@@ -1,0 +1,113 @@
+## What a command asks of the compiler, whose driver is still in Rust: one job
+## of a whole command, and never one for each of its parts. Its other half is
+## `crates/hd_command/src/asked.rs`. A job is its kind and its fields,
+## little-endian ([`pkg.types.wire`]); an optional field is a byte that says
+## whether it follows, and a list is its length and its elements.
+##
+## | kind | holds | answer |
+## | --- | --- | --- |
+## | `check` | a [`Check`] | the modules checked, and the reports |
+## | `files` | the command's name | the files that its `--fix` may change |
+## | `fixed` | the levels of a [`Check`], and texts by listed path | the reports with those texts |
+##
+## Cost: a job's bytes and its answer's, once each way.
+use pkg.diag.record.{Report, read_reports}
+use pkg.host.Launcher
+use pkg.types.wire.{Reader, Writer, reader, writer}
+
+## The level that a flag of `hd lint` gives a lint, or a group of them.
+pub enum Level:
+    Allow
+    Warn
+    Deny
+
+## What `hd check` checks, or with `levels` `hd lint`.
+pub struct Check:
+    pub file: string? = .None
+    pub packages: List[string] = []
+    pub test_code: bool = false
+    pub all: bool = false
+    pub target: string? = .None
+    pub jobs: usize? = .None
+    pub levels: List[(string, Level)]? = .None
+
+## A file that a fix may change: the name its reports have, the path that the
+## compiler lists it by, and where it is.
+pub struct Fixable:
+    pub shown: string
+    pub listed: string
+    pub path: string
+
+fn job(kind: string) -> Writer:
+    let mut w = writer()
+    w.str(kind)
+    w
+
+fn put_text(w: &mut Writer, text: string?) -> void:
+    w.u8(if text.is_some(): 1 else: 0)
+    for text in text:
+        w.str(text)
+
+fn put_levels(w: &mut Writer, levels: List[(string, Level)]?) -> void:
+    w.u8(if levels.is_some(): 1 else: 0)
+    for levels in levels:
+        w.len(levels.len())
+        for (name, level) in levels:
+            w.str(name)
+            w.u8(
+                match level:
+                    .Allow => 1
+                    .Warn => 2
+                    .Deny => 3
+            )
+
+## The answer to `w`, as `read` reads it.
+fn asked![T](w: Writer, read: fn(&mut Reader) -> T) -> Result[T, string] $ Launcher:
+    let mut r = reader($.use(Launcher).compile!(w.bytes)?)
+    answer := read(&mut r)
+    if r.ok() && r.at_end():
+        return .Ok(answer)
+    .Err("the compiler gave a malformed answer")
+
+## The reports of a check, and how many modules had their bodies checked.
+pub fn check!(check: &Check) -> Result[(u64, List[Report]), string] $ Launcher:
+    let mut w = job("check")
+    put_text(&mut w, check.file)
+    w.len(check.packages.len())
+    for name in &check.packages:
+        w.str(*name)
+    w.u8(if check.test_code: 1 else: 0)
+    w.u8(if check.all: 1 else: 0)
+    put_text(&mut w, check.target)
+    w.u64(u64(check.jobs.unwrap_or(0)))
+    put_levels(&mut w, check.levels.clone())
+    asked!(w, fn(r):
+        checked := r.u64()
+        (checked, read_reports(r))
+    )
+
+## The files of the package here that `hd COMMAND --fix` may change, by the
+## name that reports give them, and its `hd.toml`.
+pub fn files!(command: string) -> Result[List[Fixable], string] $ Launcher:
+    let mut w = job("files")
+    w.str(command)
+    asked!(w, fn(r): [for _ in 0..r.count() => fixable(r)])
+
+fn fixable(r: &mut Reader) -> Fixable:
+    shown := r.str()
+    listed := r.str()
+    Fixable { shown, listed, path: r.str() }
+
+## The reports of the package here when the files listed in `texts` hold what
+## it says, with its tests and tasks.
+pub fn fixed!(
+    levels: List[(string, Level)]?,
+    texts: &List[(string, string)],
+) -> Result[List[Report], string] $ Launcher:
+    let mut w = job("fixed")
+    put_levels(&mut w, levels)
+    w.len(texts.len())
+    for (listed, text) in texts:
+        w.str(listed)
+        w.str(text)
+    asked!(w, read_reports)

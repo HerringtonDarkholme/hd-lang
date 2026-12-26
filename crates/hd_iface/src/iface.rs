@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::known::KnownItems;
 use hd_base::wire::{Reader, Writer};
-use hd_base::{AppendVec, DefId, Hash128, PathId, StableHasher, StageResult, Symbol, UnitId};
+use hd_base::{AppendVec, DefId, Hash128, PathId, StageResult, Symbol, UnitId};
 use hd_intern::{PathKind, PathTable, ShardedInterner};
 use hd_types::impls::{ImplOrigin, ImplTable, PlanStep};
 use hd_types::wire::{TableWriter, Tables};

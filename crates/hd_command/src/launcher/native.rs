@@ -144,6 +144,8 @@ fn asked(methods: &[String], at: usize, args: &[u8]) -> Result<Asked, Failure> {
         "default_jobs" => Asked::DefaultJobs,
         "releases" => Asked::Releases,
         "target" => Asked::Target,
+        "default_engine" => Asked::DefaultEngine,
+        "compile" => decoded(|d| Ok(Asked::Compile(d.bytes()?)))?,
         "granted" => decoded(|d| {
             let count = d.list_len()?;
             let mut members = Vec::with_capacity(d.capacity(count));

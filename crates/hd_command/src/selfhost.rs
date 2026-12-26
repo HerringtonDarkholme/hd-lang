@@ -587,6 +587,7 @@ mod tests {
         }
         mark_used(&dir.join("used.cwasm"));
         remove_unused(&dir);
+        // cost: the few files this test made.
         let mut left: Vec<_> = std::fs::read_dir(&dir)?
             .map(|e| e.map(|e| e.file_name().to_string_lossy().into_owned()))
             .collect::<Result<_, _>>()?;
