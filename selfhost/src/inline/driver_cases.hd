@@ -110,6 +110,42 @@ tests:
         assert(work.memo.recursive.contains(&(2, EMPTY_LIST)))
         assert(work.memo.recursive.contains(&(3, EMPTY_LIST)))
 
+    # What bodies `first` then `then` call once inlined by one inliner.
+    fn after(define_all: fn(&mut Fake) -> void, first: u32, then: u32) -> List[u32]:
+        let mut world = Fake {}
+        define_all(&mut world)
+        let mut work = inliner_of(world)
+        _ := inlined(&mut work, first)
+        called(&inlined(&mut work, then))
+
+    it("copies the same calls whichever body of a cycle it met first"):
+        cycle := fn(world: &mut Fake) -> void:
+            define(world, 1, chain(1, 1, &[2]))
+            define(world, 2, chain(2, 1, &[3]))
+            define(world, 3, chain(3, 1, &[2]))
+            define(world, 4, chain(4, 1, &[2, 3]))
+        for first in 1..4u32:
+            assert_equal(after(cycle, first, 4), after(cycle, 4, 4))
+        # 3 reaches 1 only through 2, whose cycle with 1 is found first.
+        through := fn(world: &mut Fake) -> void:
+            define(world, 1, chain(1, 1, &[2, 3]))
+            define(world, 2, chain(2, 1, &[1]))
+            define(world, 3, chain(3, 1, &[2]))
+            define(world, 4, chain(4, 1, &[1, 2, 3]))
+        for first in 1..4u32:
+            assert_equal(after(through, first, 4), after(through, 4, 4))
+
+    it("a body's own call of its one callee makes no cycle for the rest"):
+        # Only 1 itself may copy 2, so no copy of 3 leads back to 3.
+        def_all := fn(world: &mut Fake) -> void:
+            define(world, 1, chain(1, 1, &[2]))
+            define(world, 2, chain(2, 1, &[3]))
+            define(world, 3, chain(3, 1, &[1]))
+            define(world, 4, chain(4, 1, &[3]))
+            world.hints[2] = .Single(1)
+        for first in 1..4u32:
+            assert_equal(after(def_all, first, 4), after(def_all, 4, 4))
+
     it("calls a forwarder chain's end, and no end of a cycle"):
         let mut world = Fake {}
         define(&mut world, 1, chain(1, 0, &[10]))
