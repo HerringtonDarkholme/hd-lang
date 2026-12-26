@@ -56,9 +56,8 @@ fn run_jobs(
     // The Rust run keeps its own, so it reads nothing the ported run wrote.
     let cache = dir.join(package.map_or("cache-rust", |_| "cache"));
     crate::own_objects(&cache);
-    let mut command = crate::hd_cmd(dir, &cache);
+    let mut command = crate::hd_cmd(dir, crate::counted_images(&cache));
     if let Some(package) = package {
-        prime(dir, stage, package);
         command
             .env("HD_SELFHOST", stage)
             .env("HD_SELFHOST_PATH", package);
@@ -69,24 +68,6 @@ fn run_jobs(
         .args(args)
         .output()
         .unwrap()
-}
-
-/// Has `hd` build the programs of `stage` from `package`, whose images all
-/// these tests share, so the run a test counts asks no stage to build one.
-fn prime(dir: &Path, stage: &str, package: &Path) {
-    let primer = dir.join("primer");
-    std::fs::create_dir_all(primer.join("src")).unwrap();
-    std::fs::write(primer.join("hd.toml"), "[package]\nname = \"primer\"\n").unwrap();
-    std::fs::write(primer.join("src/main.hd"), "").unwrap();
-    // Its result is the test's to judge: a broken stage fails here too. A run
-    // that counts its work has stage images of its own.
-    crate::hd_cmd(&primer, &dir.join("cache-primer"))
-        .env("HD_WORK", primer.join("work.json"))
-        .env("HD_SELFHOST", stage)
-        .env("HD_SELFHOST_PATH", package)
-        .arg("check")
-        .output()
-        .unwrap();
 }
 
 /// How many hd files `dir` holds.
@@ -157,34 +138,52 @@ fn a_program_runs_on_the_module_the_code_stage_makes() {
         "[package]\nname = \"units\"\n\n[capabilities]\nConsole = true\n",
     )
     .unwrap();
-    let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost");
-    for (profile, built) in [
-        (&["run"][..], false),
-        (&["run"][..], true),
-        (&["run", "--release"][..], false),
-    ] {
-        let work = dir.join("work.json");
-        let cache = dir.join(if built { "cache-built" } else { "cache" });
+    let run = |cache: &str, (variable, report): (&str, &Path), args: &[&str]| {
+        let cache = dir.join(cache);
         crate::own_objects(&cache);
-        let mut command = crate::hd_cmd(&dir, &cache);
-        if built {
-            prime(&dir, "code", &package);
-            command
-                .env("HD_SELFHOST", "code")
-                .env("HD_SELFHOST_PATH", &package);
-        }
-        let ported = command
-            .env("HD_WORK", &work)
-            .env("HD_JOBS", "1")
-            .args(profile)
-            .output()
-            .unwrap();
+        let mut command = crate::hd_cmd(&dir, crate::counted_images(&cache));
+        command.env(variable, report).env("HD_JOBS", "1").args(args);
+        command
+    };
+    let printed = |mut command: std::process::Command| {
+        let ported = command.output().unwrap();
         assert!(ported.status.success(), "{ported:?}");
         assert_eq!(String::from_utf8_lossy(&ported.stdout), "216 14 -3 17\n");
+    };
+    let work = dir.join("work.json");
+    for profile in [&["run"][..], &["run", "--release"]] {
+        printed(run("cache", ("HD_WORK", &work), profile));
         let report = std::fs::read_to_string(&work).unwrap();
         // One for the units and one for the module.
         assert_eq!(code_calls(&report), 2, "{report}");
         assert!(counter(&report, "stage_units") > 0, "{report}");
+    }
+    // `hd` builds the stage before the run whose calls the trace shows, on
+    // every core, though other tests run: it is the longest build here. A
+    // counted run would build an image of its own, which is slower to make.
+    let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost");
+    let from_package = |command: &mut std::process::Command| {
+        command
+            .env("HD_SELFHOST", "code")
+            .env("HD_SELFHOST_PATH", &package);
+    };
+    let primer = empty_package("primer");
+    let mut command = crate::hd_cmd(&primer, &primer.cache());
+    from_package(&mut command);
+    command.env("HD_JOBS", crate::cores()).arg("check");
+    let built = command.output().unwrap();
+    assert!(built.status.success(), "{built:?}");
+    let trace = dir.join("trace.json");
+    let mut command = run("cache-built", ("HD_TRACE", &trace), &["run"]);
+    from_package(&mut command);
+    printed(command);
+    let trace = std::fs::read_to_string(&trace).unwrap();
+    for call in [
+        "selfhost code image key",
+        "link: emit batch",
+        "link: finish",
+    ] {
+        assert_eq!(trace.matches(call).count(), 1, "{call}");
     }
 }
 
@@ -272,13 +271,14 @@ fn a_rebuild_asks_the_code_stage_for_what_an_edit_reaches() {
         let mut build = |warm: bool| {
             let work = dir.join("work.json");
             let fresh = dir.join(format!("clean-{output}-{builds}"));
-            let mut command = if warm {
-                crate::hd_cmd(&dir, &cache)
+            let cache = if warm {
+                &cache
             } else {
                 builds += 1;
                 crate::own_objects(&fresh);
-                crate::hd_cmd(&dir, &fresh)
+                &fresh
             };
+            let mut command = crate::hd_cmd(&dir, crate::counted_images(cache));
             let out = command
                 .env("HD_WORK", &work)
                 .env("HD_JOBS", "1")
@@ -737,7 +737,7 @@ fn optimized_in(dir: &Path, main: &str, jobs: &str) -> (Vec<u8>, String) {
     let cache = dir.join("cache");
     crate::own_objects(&cache);
     let work = dir.join("work.json");
-    let out = crate::hd_cmd(dir, &cache)
+    let out = crate::hd_cmd(dir, crate::counted_images(&cache))
         .env("HD_WORK", &work)
         .env("HD_JOBS", jobs)
         .args(["build", "--release", "--format", "wasm"])
