@@ -1,0 +1,231 @@
+## Stores of the compile cache that keep entries in memory, and the trait
+## that a compiler reads each of them through.
+use pkg.cache.files.Disk
+use pkg.cache.key.Key
+use pkg.cache.locks.Locks
+use pkg.cache.run.Run
+use std.fs.{FsRead, FsWrite}
+use std.mem
+use std.random.Random
+use std.time.Clock
+
+## The entries that a compiler reads and writes, wherever they are.
+pub trait Entries:
+    ## The entry of `key`; `.None` when the caller must compute it, and then
+    ## put it or [`Entries.abandon`] it. `claimed` is as in [`Run.get`].
+    fn get!(*mut self, key: Key, claimed: bool) -> (*List[u8])?
+    fn put!(*mut self, key: Key, bytes: *List[u8]) -> void
+    ## Ends the caller's work on `key` with no entry.
+    fn abandon!(*mut self, key: Key) -> void
+    ## Marks the entry of `key` used, without a read of it.
+    fn use_entry!(*mut self, key: Key) -> void
+
+## Entries in memory: those of a test or of the playground.
+pub struct Memory:
+    entries: Map[Key, *List[u8]] = {}
+    fresh: List[Key] = []
+
+pub fn memory() -> *mut Memory:
+    box(Memory {})
+
+impl Memory:
+    pub fn len(&self) -> usize:
+        self.entries.len()
+
+    ## The keys that were put since the last call, in the order of their first
+    ## put.
+    pub fn take_fresh(*mut self) -> List[Key]:
+        mem.take(&mut self.fresh)
+
+    fn insert(*mut self, key: Key, bytes: *List[u8]) -> void:
+        if self.entries.insert(key, bytes).is_none():
+            self.fresh.push(key)
+
+impl Entries for Memory:
+    fn get!(*mut self, key: Key, _claimed: bool) -> (*List[u8])?:
+        self.entries.get(&key).copied()
+
+    fn put!(*mut self, key: Key, bytes: *List[u8]) -> void:
+        self.insert(key, bytes)
+
+    fn abandon!(*mut self, _key: Key) -> void:
+        pass
+
+    fn use_entry!(*mut self, _key: Key) -> void:
+        pass
+
+## What a session puts, in memory, over the entries of `under`, which it
+## reads and never writes.
+pub struct Overlay:
+    pub over: *mut Memory
+    under: *mut dyn Entries
+
+pub fn overlay(under: *mut dyn Entries) -> *mut Overlay:
+    box(Overlay { over: memory(), under })
+
+impl Entries for Overlay:
+    fn get!(*mut self, key: Key, claimed: bool) -> (*List[u8])?:
+        match self.over.entries.get(&key).copied():
+            .Some(bytes) => .Some(bytes)
+            .None => self.under.get!(key, claimed)
+
+    fn put!(*mut self, key: Key, bytes: *List[u8]) -> void:
+        self.over.insert(key, bytes)
+
+    fn abandon!(*mut self, key: Key) -> void:
+        self.under.abandon!(key)
+
+    fn use_entry!(*mut self, key: Key) -> void:
+        self.under.use_entry!(key)
+
+## What a program that lives long, as `hd lsp` does, remembers of the
+## entries that its last two builds touched. The build after an edit reads
+## from memory what the build before it read from the disk. A key names one
+## content, so nothing remembered is stale.
+pub struct Recent:
+    now: Map[Key, *List[u8]] = {}
+    before: Map[Key, *List[u8]] = {}
+
+pub fn recent() -> *mut Recent:
+    box(Recent {})
+
+impl Recent:
+    ## The entries of one build, over those of `under`: it reads them once,
+    ## and writes there too.
+    pub fn over(*mut self, under: *mut dyn Entries) -> *mut Build:
+        box(Build { recent: self, under })
+
+    ## Ends a build: what neither it nor the one after it touches goes.
+    pub fn turn(*mut self) -> void:
+        self.before = mem.take(&mut self.now)
+
+    pub fn len(&self) -> usize:
+        self.now.len() + self.before.len()
+
+pub struct Build:
+    recent: *mut Recent
+    under: *mut dyn Entries
+
+impl Entries for Build:
+    fn get!(*mut self, key: Key, claimed: bool) -> (*List[u8])?:
+        recent := self.recent
+        match recent.now.get(&key).copied():
+            .Some(bytes) => return .Some(bytes)
+            .None => pass
+        let mut found = recent.before.remove(&key)
+        if found.is_none():
+            found = self.under.get!(key, claimed)
+        match found:
+            .Some(bytes) => recent.now[key] = bytes
+            .None => pass
+        found
+
+    fn put!(*mut self, key: Key, bytes: *List[u8]) -> void:
+        self.recent.now[key] = bytes
+        self.under.put!(key, bytes)
+
+    fn abandon!(*mut self, key: Key) -> void:
+        self.under.abandon!(key)
+
+    fn use_entry!(*mut self, key: Key) -> void:
+        self.under.use_entry!(key)
+
+# A command's use of the cache directory, with the capabilities that it
+# needs, so that a compiler that keeps its entries in memory needs none.
+struct OnDisk:
+    run: *mut Run
+    read: *dyn FsRead
+    write: *mut dyn FsWrite
+    locks: *mut dyn Locks
+    clock: *mut dyn Clock
+    random: *mut dyn Random
+
+## The entries of the cache directory that `run` uses.
+pub fn on_disk(run: *mut Run) -> *mut dyn Entries $ Disk:
+    box(
+        OnDisk {
+            run,
+            read: $.use(FsRead),
+            write: $.use(FsWrite),
+            locks: $.use(Locks),
+            clock: $.use(Clock),
+            random: $.use(Random),
+        },
+    )
+
+impl OnDisk:
+    fn with![R](*mut self, body: fn!() -> R $ Disk) -> R:
+        $.with(
+            FsRead=self.read,
+            FsWrite=self.write,
+            Locks=self.locks,
+            Clock=self.clock,
+            Random=self.random,
+        ):
+            body!()
+
+impl Entries for OnDisk:
+    fn get!(*mut self, key: Key, claimed: bool) -> (*List[u8])?:
+        self.with!(fn!(): self.run.get!(key, claimed))
+
+    fn put!(*mut self, key: Key, bytes: *List[u8]) -> void:
+        self.with!(fn!(): self.run.put!(key, bytes))
+
+    fn abandon!(*mut self, key: Key) -> void:
+        self.with!(fn!(): self.run.abandon!(key))
+
+    fn use_entry!(*mut self, key: Key) -> void:
+        self.with!(fn!(): self.run.use_entry!(key))
+
+tests:
+    use pkg.cache.run.start
+    use pkg.cache.testing.{content, found, fresh, numbered, world}
+
+    fn bytes(n: usize) -> *List[u8]:
+        box(content(n))
+
+    it("an overlay reads what is under it, and writes nothing there"):
+        under := memory()
+        under.put!(numbered(1), bytes(1))
+        over := overlay(under)
+        assert_equal(over.get!(numbered(1), false), .Some(bytes(1)))
+        over.put!(numbered(1), bytes(2))
+        over.put!(numbered(2), bytes(2))
+        over.put!(numbered(2), bytes(3))
+        assert_equal(over.get!(numbered(1), false), .Some(bytes(2)))
+        assert_equal(under.get!(numbered(1), false), .Some(bytes(1)))
+        assert_equal(under.len(), 1)
+        assert_equal(over.over.take_fresh(), [numbered(1), numbered(2)])
+        assert_equal(over.over.take_fresh(), [])
+
+    it("remembers what the last two builds touched"):
+        disk := memory()
+        disk.put!(numbered(1), bytes(1))
+        disk.put!(numbered(2), bytes(2))
+        recent := recent()
+        let build = recent.over(disk)
+        assert_equal(build.get!(numbered(1), false), .Some(bytes(1)))
+        assert_equal(build.get!(numbered(2), false), .Some(bytes(2)))
+        build.put!(numbered(3), bytes(3))
+        assert_equal(disk.get!(numbered(3), false), .Some(bytes(3)))
+        recent.turn()
+        assert_equal(recent.len(), 3)
+        build = recent.over(memory())
+        assert_equal(build.get!(numbered(1), false), .Some(bytes(1)))
+        recent.turn()
+        assert_equal(recent.len(), 1)
+        recent.turn()
+        assert_equal(recent.len(), 0)
+
+    it("a command's entries reach the disk with no capability asked of it"):
+        w := world()
+        w.run!(fn!():
+            run := start(fresh(), true)
+            entries := on_disk(run)
+            assert_equal(entries.get!(numbered(1), true), .None)
+            entries.put!(numbered(1), bytes(1))
+            entries.abandon!(numbered(1))
+            assert_equal(entries.get!(numbered(1), true), .Some(bytes(1)))
+            _ := run.finish!(1_000_000_000)
+            assert_equal(found!(fresh(), 1..2), 1)
+        )

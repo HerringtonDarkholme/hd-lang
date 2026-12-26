@@ -238,13 +238,14 @@ fn ended_value(b: &Body, pool: *mut Pool, i: usize) -> u32:
         _ => NONE
 
 ## Per instruction: a `Drop` that ends a reference into a room and changes
-## nothing a borrow reads (`silent_reference_ends`).
+## nothing a borrow reads (`silent_reference_ends`). `rooms` gives the body's
+## [`element_room_reads`] through no local.
 pub fn silent_ends(
     b: &Body,
-    cx: *dyn OwnCx,
     pool: *mut Pool,
     origins: &Origins,
     owned: &Rooms,
+    rooms: &List[u32],
 ) -> List[bool]:
     let mut silent: List[bool] = List::filled(b.len(), false)
     let mut ended: List[usize] = []
@@ -253,7 +254,6 @@ pub fn silent_ends(
             ended.push(i)
     if ended.is_empty():
         return silent
-    rooms := element_room_reads(b, cx, &[])
     for i in &ended:
         room := rooms[usize(ended_value(b, pool, *i))]
         if room == NONE:

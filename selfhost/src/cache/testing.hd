@@ -1,0 +1,581 @@
+## A machine for tests of the compile cache: files in memory, a clock that
+## the tests turn, and locks between several programs. A program counts what
+## it asks of the disk. It can crash at any change of the disk, and let
+## something else happen between any two of its operations.
+use pkg.cache.files.{Disk, Done, Window}
+use pkg.cache.key.Key
+use pkg.cache.locks.{Lock, Locks}
+use pkg.cache.store.{Put, Store, open_store}
+use pkg.hash.xxh3.Hash128
+use pkg.mono.stable.stable
+use pkg.types.wire.writer
+use std.ops.Range
+use pkg.types.bytes_out.byte_slice
+use std.fs.{Entry, File, FileId, FileTimes, FsError, FsRead, FsWrite, MemoryFs, OpenOptions}
+use std.io.{IoError, Read, ReadAt, Seek, SeekFrom, Write}
+use std.ops.AsyncDisposable
+use std.path.Path
+use std.random.{Random, SeededRandom}
+use std.testing.assert_equal
+use std.time.{Clock, Duration, ManualClock, Timestamp, ms, sleep}
+
+## When the tests' clock starts, in Unix seconds.
+pub let START: u64 = 1_700_000_000
+
+## The disk that the programs of one test share.
+pub struct World:
+    pub files: *mut MemoryFs
+    pub clock: *mut ManualClock
+    random: *mut SeededRandom
+    ## Whether an open file keeps its name after its removal, and refuses
+    ## each new open, as on Windows.
+    pub windows: bool = false
+    held: List[Held] = []
+    open: List[*mut Handle] = []
+    # How many files were opened: the next handle's number.
+    handles: usize = 0
+    # Removed files that somebody still has open.
+    leaving: List[string] = []
+
+struct Held:
+    file: FileId?
+    handle: usize
+    shared: bool
+
+## What a program asked of the disk.
+@derive(Eq, Debug)
+pub struct Counts:
+    pub opened: usize = 0
+    pub listed: usize = 0
+    ## Every lookup of a path's metadata.
+    pub looked: usize = 0
+    pub read: usize = 0
+    pub written: usize = 0
+    ## The operations that change the disk: writes, renames, removals and new
+    ## files.
+    pub changes: usize = 0
+    ## Every lock that was taken.
+    pub locked: usize = 0
+
+pub struct Process:
+    world: *mut World
+    pub counts: Counts = Counts {}
+    ## The change of the disk that this program does not live to make.
+    pub crash_at: usize? = .None
+    pub dead: bool = false
+    ## Whether the program may not change the disk.
+    pub readonly: bool = false
+    # Runs once, before the change of the disk with this number.
+    pause: (usize, fn!() -> void)? = .None
+    # Lets the other tasks run before each operation, now and then.
+    shuffled: (*mut SeededRandom)? = .None
+
+# An open file of a program.
+struct Handle:
+    id: usize
+    process: *mut Process
+    file: *mut dyn File
+    path: string
+    closed: bool = false
+
+pub fn world() -> *mut World:
+    box(
+        World {
+            files: MemoryFs::new(),
+            clock: ManualClock::new(Timestamp::from_unix_milliseconds(i64(START) * 1000)),
+            random: SeededRandom::new(7),
+        },
+    )
+
+impl World:
+    ## A program that uses this disk.
+    pub fn process(*mut self) -> *mut Process:
+        box(Process { world: self })
+
+    ## Runs `body` as a program of its own. When the program crashed, or left
+    ## a file open, its locks end here.
+    pub fn run![R](*mut self, body: fn!() -> R $ Disk) -> R:
+        self.process().run!(body)
+
+    ## Another disk with the same files, made at the same times.
+    pub fn copy!(*mut self) -> *mut World:
+        copy := world()
+        copy.windows = self.windows
+        # It makes no name that the first disk has.
+        copy.clock = ManualClock::new(self.clock.now())
+        copy.random = SeededRandom::new(self.random.next_u64())
+        let mut directories = [Path("obj")]
+        while true:
+            let .Some(directory) = directories.pop() else:
+                break
+            copy.files.create_dir_all!(directory).unwrap()
+            for entry in self.files.list_dir!(directory).unwrap():
+                if entry.kind == .Directory:
+                    directories.push(entry.path)
+                    continue
+                bytes := self.files.read_bytes!(entry.path).unwrap()
+                copy.files.write_bytes!(entry.path, bytes).unwrap()
+                match entry.modified:
+                    .Some(time) => copy.files.set_modified(entry.path, time).unwrap()
+                    .None => pass
+        copy
+
+    # Every task may sleep on the clock at once, as its provider.
+    fn pause!(*mut self, duration: Duration) -> void:
+        $.with(Clock=self.clock):
+            sleep!(duration)
+
+    ## Lets `seconds` pass.
+    pub fn wait!(*mut self, seconds: u64) -> void:
+        self.pause!(ms(i64(seconds) * 1000))
+
+    fn closed!(*mut self, id: usize, path: string) -> void:
+        self.held.retain(fn(h): h.handle != id)
+        self.open.retain(fn(h): h.id != id)
+        if self.leaving.contains(&path) && !self.open.iter().any(fn(h): h.path == path):
+            self.leaving.retain(fn(p): *p != path)
+            _ := self.files.remove_file!(Path(path))
+
+impl Process:
+    ## Runs `body` as this program, which goes on after it.
+    pub fn go![R](*mut self, body: fn!() -> R $ Disk) -> R:
+        let result: R? = .None
+        drive := box(Drive { process: self })
+        $.with(
+            FsRead=drive,
+            FsWrite=drive,
+            Locks=drive,
+            Clock=self.world.clock,
+            Random=self.world.random,
+        ):
+            result = .Some(body!())
+        result.unwrap()
+
+    ## Runs `body` as this program, which ends with it. The system closes its
+    ## files and lets its locks go.
+    pub fn run![R](*mut self, body: fn!() -> R $ Disk) -> R:
+        result := self.go!(body)
+        world := self.world
+        for handle in world.open.clone():
+            if handle.process is self:
+                handle.closed = true
+                handle.file.dispose!()
+                world.closed!(handle.id, handle.path)
+        result
+
+    ## Runs `action` once, before this program's change number `change` of the
+    ## disk.
+    pub fn before(*mut self, change: usize, action: fn!() -> void) -> void:
+        self.pause = .Some((change, action))
+
+    ## Mixes this program's operations with those of the tasks beside it.
+    pub fn shuffle(*mut self, seed: u64) -> void:
+        self.shuffled = .Some(SeededRandom::new(seed))
+
+    ## What was asked of the disk since the last call.
+    pub fn take(*mut self) -> Counts:
+        counts := self.counts
+        self.counts = Counts {}
+        counts
+
+    # Whether the program lives to do its next operation.
+    fn step!(*mut self) -> bool:
+        match self.shuffled:
+            .Some(random) =>
+                draw := random.next_u64() % 12
+                if draw < 3:
+                    self.world.pause!(ms(i64(draw) + 1))
+            .None => pass
+        !self.dead
+
+    # As [`Process.step`], for an operation that changes the disk.
+    fn change!(*mut self) -> bool:
+        if !self.step!():
+            return false
+        self.counts.changes += 1
+        match self.pause:
+            .Some((change, action)) =>
+                if change == self.counts.changes:
+                    self.pause = .None
+                    action!()
+            .None => pass
+        if self.crash_at == .Some(self.counts.changes):
+            self.dead = true
+        !self.dead
+
+    fn refused(&self, path: string) -> FsError?:
+        if self.world.leaving.contains(&path): .Some(.PermissionDenied(Path(path))) else: .None
+
+    fn opened(*mut self, path: string, file: *mut dyn File) -> *mut Handle:
+        self.counts.opened += 1
+        self.world.handles += 1
+        handle := box(Handle { id: self.world.handles, process: self, file, path })
+        self.world.open.push(handle)
+        handle
+
+fn crashed() -> FsError:
+    .Other("the program crashed")
+
+fn gone() -> IoError:
+    .Other("the program crashed")
+
+# A program as what gives it the disk.
+struct Drive:
+    process: *mut Process
+
+impl Drive:
+    fn world(&self) -> *mut World:
+        self.process.world
+
+    # Whether an operation on `path` may go on that does not change the disk.
+    fn step!(&self, path: Path) -> Result[void, FsError]:
+        if !self.process.step!():
+            return .Err(crashed())
+        match self.process.refused("$path"):
+            .Some(e) => .Err(e)
+            .None => .Ok(())
+
+    # As [`Drive.step`], for one that does.
+    fn change!(&self, path: Path) -> Result[void, FsError]:
+        if self.process.readonly:
+            return .Err(.PermissionDenied(path))
+        if !self.process.change!():
+            return .Err(crashed())
+        match self.process.refused("$path"):
+            .Some(e) => .Err(e)
+            .None => .Ok(())
+
+fn unused() -> FsError:
+    .Other("the cache does not ask for this")
+
+impl FsRead for Drive:
+    fn read_bytes!(&self, path: Path) -> Result[List[u8], FsError]:
+        file := FsRead::open!(self, path)?
+        size := file.metadata!().unwrap().size
+        bytes := file.read_at!(0, usize(size)).map_err(fn(_e: IoError): crashed())
+        file.dispose!()
+        bytes
+
+    fn read_text!(&self, _path: Path) -> Result[string, FsError]:
+        .Err(unused())
+
+    fn list_dir!(&self, path: Path) -> Result[List[Entry], FsError]:
+        self.step!(path)?
+        self.process.counts.listed += 1
+        self.world().files.list_dir!(path)
+
+    fn stat!(&self, path: Path) -> Result[Entry?, FsError]:
+        self.lstat!(path)
+
+    fn canonicalize!(&self, path: Path) -> Result[Path, FsError]:
+        .Ok(path)
+
+    fn lstat!(&self, path: Path) -> Result[Entry?, FsError]:
+        self.step!(path)?
+        self.process.counts.looked += 1
+        self.world().files.lstat!(path)
+
+    fn open!(&self, path: Path) -> Result[*mut dyn File, FsError]:
+        self.step!(path)?
+        # What `MemoryFs.open` gives is a copy, which never sees a later write.
+        file := self.world().files.open_options!(path, *OpenOptions::new().read(true))?
+        .Ok(box(OpenFile { handle: self.process.opened("$path", file) }))
+
+impl FsWrite for Drive:
+    fn open_options!(*mut self, path: Path, options: OpenOptions) -> Result[*mut dyn File, FsError]:
+        there := self.world().files.lstat!(path)?.is_some()
+        if there:
+            self.step!(path)?
+        else:
+            self.change!(path)?
+        file := self.world().files.open_options!(path, options)?
+        if !there:
+            _ := file.set_modified!(self.world().clock.now())
+        .Ok(box(OpenFile { handle: self.process.opened("$path", file) }))
+
+    fn write_bytes!(&mut self, _path: Path, _bytes: List[u8]) -> Result[void, FsError]:
+        .Err(unused())
+
+    fn write_text!(&mut self, _path: Path, _text: string) -> Result[void, FsError]:
+        .Err(unused())
+
+    fn append_text!(&mut self, _path: Path, _text: string) -> Result[void, FsError]:
+        .Err(unused())
+
+    fn create_dir_all!(&mut self, path: Path) -> Result[void, FsError]:
+        if self.world().files.lstat!(path)?.is_some():
+            return self.step!(path)
+        self.change!(path)?
+        self.world().files.create_dir_all!(path)
+
+    fn create_dir!(&mut self, _path: Path) -> Result[void, FsError]:
+        .Err(unused())
+
+    fn remove_file!(&mut self, path: Path) -> Result[void, FsError]:
+        self.change!(path)?
+        world := self.world()
+        if world.windows && world.open.iter().any(fn(h): h.path == "$path"):
+            world.leaving.push("$path")
+            return .Ok(())
+        world.files.remove_file!(path)
+
+    fn remove_dir!(&mut self, path: Path) -> Result[void, FsError]:
+        self.change!(path)?
+        self.world().files.remove_dir!(path)
+
+    fn remove!(&mut self, _path: Path) -> Result[void, FsError]:
+        .Err(unused())
+
+    fn rename!(&mut self, from: Path, to: Path) -> Result[void, FsError]:
+        self.change!(from)?
+        match self.process.refused("$to"):
+            .Some(e) => return .Err(e)
+            .None => pass
+        world := self.world()
+        old := "$from"
+        new := "$to"
+        # An open file at `to` loses its name, and stays for its readers.
+        for handle in &world.open:
+            if handle.path == new:
+                handle.path = ""
+        world.files.rename!(from, to)?
+        for handle in &world.open:
+            if handle.path == old:
+                handle.path = new
+        .Ok(())
+
+    fn copy!(&mut self, _from: Path, _to: Path) -> Result[void, FsError]:
+        .Err(unused())
+
+    fn create_temp_dir!(&mut self, _prefix: string) -> Result[Path, FsError]:
+        .Err(unused())
+
+    fn remove_dir_all!(&mut self, _path: Path) -> Result[void, FsError]:
+        .Err(unused())
+
+    fn append_bytes!(&mut self, _path: Path, _bytes: List[u8]) -> Result[void, FsError]:
+        .Err(unused())
+
+    fn symlink!(&mut self, _target: Path, _link: Path) -> Result[void, FsError]:
+        .Err(unused())
+
+    fn hard_link!(&mut self, _original: Path, _link: Path) -> Result[void, FsError]:
+        .Err(unused())
+
+    fn set_permissions!(&mut self, _path: Path, _mode: u32) -> Result[void, FsError]:
+        .Err(unused())
+
+    fn set_readonly!(&mut self, _path: Path, _readonly: bool) -> Result[void, FsError]:
+        .Err(unused())
+
+impl Locks for Drive:
+    fn open!(*mut self, path: string) -> Result[*mut dyn Lock, string]:
+        options := OpenOptions::new().read(true).write(true).create(true)
+        match self.open_options!(Path(path), *options):
+            .Ok(file) => .Ok(box(Locked { handle: self.last(), file }))
+            .Err(e) => .Err("$e")
+
+    fn existing!(*mut self, path: string) -> Result[(*mut dyn Lock)?, string]:
+        let read: *mut dyn FsRead = self
+        match read.open!(Path(path)):
+            .Ok(file) => .Ok(.Some(box(Locked { handle: self.last(), file })))
+            .Err(.NotFound(_)) => .Ok(.None)
+            .Err(e) => .Err("$e")
+
+impl Drive:
+    # The handle of the file that was opened last.
+    fn last(&self) -> *mut Handle:
+        self.world().open.last().unwrap()
+
+struct Locked:
+    handle: *mut Handle
+    file: *mut dyn File
+
+impl AsyncDisposable for Locked:
+    fn dispose!(&mut self) -> void:
+        self.file.dispose!()
+
+impl Lock for Locked:
+    fn lock!(*mut self, shared: bool) -> Result[void, string]:
+        while !self.try_lock!(shared)?:
+            self.handle.process.world.pause!(ms(1))
+        .Ok(())
+
+    fn try_lock!(*mut self, shared: bool) -> Result[bool, string]:
+        process := self.handle.process
+        if !process.step!():
+            return .Err("the program crashed")
+        file := self.handle.file.metadata!().unwrap().file_id
+        world := process.world
+        id := self.handle.id
+        if world.held.iter().any(fn(h): h.file == file && h.handle != id && !(shared && h.shared)):
+            return .Ok(false)
+        world.held.retain(fn(h): h.handle != id)
+        world.held.push(Held { file, handle: id, shared })
+        process.counts.locked += 1
+        .Ok(true)
+
+    fn unlock!(*mut self) -> Result[void, string]:
+        handle := self.handle
+        if !handle.process.dead:
+            handle.process.world.held.retain(fn(h): h.handle != handle.id)
+        .Ok(())
+
+    fn read!(*mut self) -> Result[List[u8], string]:
+        size := self.file.metadata!().unwrap().size
+        self.file.read_at!(0, usize(size)).map_err(fn(e): "$e")
+
+    fn write!(*mut self, bytes: List[u8]) -> Result[void, string]:
+        self.file.set_len!(0).map_err(fn(e): "$e")?
+        _ := self.file.seek!(.Start(0)).map_err(fn(e): "$e")?
+        self.file.write!(bytes).map_err(fn(e): "$e")
+
+# A handle as the program has it.
+struct OpenFile:
+    handle: *mut Handle
+
+impl OpenFile:
+    fn step!(&self) -> Result[void, IoError]:
+        if self.handle.closed:
+            return .Err(.Closed)
+        if self.handle.process.step!(): .Ok(()) else: .Err(gone())
+
+    fn change!(&self) -> Result[void, IoError]:
+        if self.handle.closed:
+            return .Err(.Closed)
+        if self.handle.process.change!(): .Ok(()) else: .Err(gone())
+
+    fn written!(&mut self) -> void:
+        _ := self.handle.file.set_modified!(self.handle.process.world.clock.now())
+
+impl AsyncDisposable for OpenFile:
+    # A crashed program closes nothing: the system does as it ends.
+    fn dispose!(&mut self) -> void:
+        if self.handle.closed || self.handle.process.dead:
+            return
+        self.handle.closed = true
+        self.handle.file.dispose!()
+        self.handle.process.world.closed!(self.handle.id, self.handle.path)
+
+impl Read for OpenFile:
+    fn read!(&mut self, max: usize) -> Result[List[u8], IoError]:
+        self.step!()?
+        bytes := self.handle.file.read!(max)?
+        self.handle.process.counts.read += bytes.len()
+        .Ok(bytes)
+
+impl ReadAt for OpenFile:
+    fn read_at!(&self, offset: u64, max: usize) -> Result[List[u8], IoError]:
+        self.step!()?
+        bytes := self.handle.file.read_at!(offset, max)?
+        self.handle.process.counts.read += bytes.len()
+        .Ok(bytes)
+
+    fn size!(&self) -> Result[u64, IoError]:
+        self.handle.file.size!()
+
+impl Seek for OpenFile:
+    fn seek!(&mut self, from: SeekFrom) -> Result[u64, IoError]:
+        self.handle.file.seek!(from)
+
+impl Write for OpenFile:
+    # A crash in the middle of a write leaves the first half of it.
+    fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]:
+        self.handle.process.counts.written += bytes.len()
+        alive := !self.handle.process.dead
+        match self.change!():
+            .Ok(_) =>
+                self.handle.file.write!(bytes)?
+                self.written!()
+                .Ok(())
+            .Err(e) =>
+                if alive && self.handle.process.dead:
+                    self.handle.file.write!(byte_slice(&bytes, 0, bytes.len() / 2))?
+                    self.written!()
+                .Err(e)
+
+impl File for OpenFile:
+    fn set_len!(&mut self, length: u64) -> Result[void, IoError]:
+        self.change!()?
+        self.handle.file.set_len!(length)?
+        self.written!()
+        .Ok(())
+
+    fn sync_all!(&mut self) -> Result[void, IoError]:
+        .Ok(())
+
+    fn sync_data!(&mut self) -> Result[void, IoError]:
+        .Ok(())
+
+    fn metadata!(&self) -> Result[Entry, IoError]:
+        self.handle.file.metadata!()
+
+    fn set_times!(&mut self, times: FileTimes) -> Result[void, IoError]:
+        self.change!()?
+        self.handle.file.set_times!(times)
+
+## The key number `n`. The keys lie in the shards 0, 5, 10 and 15, so that a
+## test needs few of them to fill a page.
+pub fn numbered(n: usize) -> Key:
+    let mut h = stable("test")
+    h.u64(u64(n))
+    hash := h.finish()
+    hi := hash.hi >> 4 | u64(n % 4 * 5) << 60
+    Key { kind: .Check, hash: Hash128 { lo: hash.lo, hi } }
+
+## The bytes of entry `n`, which belongs to the compiler number `compiler`:
+## a header as every entry has, then some bytes of its own.
+pub fn content(n: usize, compiler: u64 = 1) -> List[u8]:
+    key := numbered(n)
+    let mut out = writer()
+    out.u32(0x45434448)
+    out.u16(key.kind.number())
+    out.u16(52)
+    out.hash(key.hash)
+    out.hash(Hash128 { lo: compiler, hi: 0 })
+    for i in 0..8 + n % 5:
+        out.u64(u64(n) * 31 + u64(i))
+    out.bytes
+
+## The entries of the numbers `numbers`, as a store keeps them.
+pub fn puts(numbers: Range[usize], compiler: u64 = 1) -> List[Put]:
+    [for n in numbers => Put { key: numbered(n), bytes: box(content(n, compiler)) }]
+
+## A store of a command that starts now.
+pub fn fresh() -> *mut Store $ Clock:
+    open_store("obj", Window::new())
+
+## Keeps the entries `numbers`, as a command of its own does.
+pub fn publish!(numbers: Range[usize]) -> Done $ Disk:
+    store := fresh()
+    store.put!(puts(numbers))?
+    store.finish!()?
+    _ := store.hold_cap!(1_000_000_000)?
+    .Ok(())
+
+## How many of the entries `numbers` the store finds. Bytes that are not the
+## entry's own fail the test.
+pub fn found!(store: *mut Store, numbers: Range[usize]) -> usize $ Disk:
+    let hits: usize = 0
+    for n in numbers:
+        match store.get!(numbered(n)):
+            .Some(bytes) =>
+                assert_equal(bytes, content(n))
+                hits += 1
+            .None => pass
+    hits
+
+## The bytes that the files of the cache take which its totals count: all but
+## the logs, the locks and `gc`.
+pub fn counted!(w: *mut World) -> u64:
+    let bytes: u64 = 0
+    let mut directories = [Path("obj/pack-v3")]
+    while true:
+        let .Some(directory) = directories.pop() else:
+            break
+        for entry in w.files.list_dir!(directory).unwrap():
+            if entry.kind == .Directory:
+                directories.push(entry.path)
+            else if !entry.name.ends_with(".log"):
+                bytes += entry.size
+    bytes

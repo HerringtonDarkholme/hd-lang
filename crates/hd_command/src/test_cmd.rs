@@ -161,59 +161,89 @@ fn parse_with_engine(
     Ok(o)
 }
 
-/// The package root and, with a FILE, its path relative to that root. A FILE
-/// that is a single-file program (`disk::is_alone`) has its directory for
-/// root, and `true` is returned with it.
-fn target(file: Option<&Path>) -> Result<(PathBuf, Option<String>, bool), String> {
-    let Some(f) = file else {
-        let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
-        return disk::package_root(&cwd).map(|r| (r, None, false)).ok_or_else(|| {
-            "outside any package, `hd test` needs a FILE; pass one, or create a package with `hd new`"
-                .to_owned()
-        });
-    };
-    if f.is_dir() {
-        return Err(format!(
-            "`{}` is a directory, not a FILE; select a package member with `-p NAME`",
-            f.display()
-        ));
-    }
-    if f.extension().is_none_or(|x| x != "hd") {
-        return Err(format!("`{}` is not an .hd file", f.display()));
-    }
-    let full = hd_run::canonicalize(f).map_err(|e| format!("{}: {e}", f.display()))?;
-    let dir = full.parent().unwrap_or(Path::new("."));
-    let alone = disk::is_alone(&full);
-    let root = disk::package_root(dir)
-        .filter(|_| !alone)
-        .unwrap_or_else(|| dir.to_path_buf());
-    let rel = full
-        .strip_prefix(&root)
-        .map_err(|e| e.to_string())?
-        .to_string_lossy()
-        .replace('\\', "/");
-    Ok((root.clone(), Some(disk::listed_path(&root, &rel)), alone))
+/// One package that `hd test` tests.
+struct Unit {
+    root: PathBuf,
+    /// FILE, as discovery lists it.
+    file: Option<String>,
+    /// In workspace mode, the member's directory below the workspace root.
+    member: Option<String>,
+    /// Whether FILE is a single-file program (`FileIn::alone`), whose root
+    /// is its directory.
+    alone: bool,
+    program: Result<disk::Program, String>,
 }
-
-/// One package `hd test` tests: its root, FILE relative to it, in workspace
-/// mode the member's directory below the workspace root, and whether FILE
-/// is a single-file program (`disk::is_alone`).
-type Unit = (PathBuf, Option<String>, Option<String>, bool);
 
 /// What `hd test` tests: FILE's module, the package of the working
 /// directory, or in workspace mode every member (`cli.workspace.members`).
 fn units(file: Option<&Path>, packages: &[String]) -> Result<Vec<Unit>, String> {
-    if file.is_none() {
-        let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
-        if let Some(members) = disk::scope(&cwd, packages)? {
-            return Ok(members
-                .into_iter()
-                .map(|(dir, rel)| (dir, None, Some(rel), false))
-                .collect());
-        }
+    if let Some(file) = file {
+        return Ok(vec![unit_of(file)?]);
     }
-    let (root, rel, alone) = target(file)?;
-    Ok(vec![(root, rel, None, alone)])
+    let found = disk::targets(packages)?;
+    if let Some(members) = found.members {
+        let programs = disk::load_members(&members)?;
+        let units = members.into_iter().zip(programs);
+        return Ok(units
+            .map(|(member, program)| Unit {
+                root: member.directory,
+                file: None,
+                member: Some(member.shown),
+                alone: false,
+                program,
+            })
+            .collect());
+    }
+    let root = found.package.ok_or(
+        "outside any package, `hd test` needs a FILE; pass one, or create a package with `hd new`",
+    )?;
+    Ok(vec![Unit {
+        program: disk::load_package(&root),
+        root,
+        file: None,
+        member: None,
+        alone: false,
+    }])
+}
+
+fn unit_of(file: &Path) -> Result<Unit, String> {
+    if file.is_dir() {
+        return Err(format!(
+            "`{}` is a directory, not a FILE; select a package member with `-p NAME`",
+            file.display()
+        ));
+    }
+    if file.extension().is_none_or(|x| x != "hd") {
+        return Err(format!("`{}` is not an .hd file", file.display()));
+    }
+    let full = hd_run::canonicalize(file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let found = disk::file_in(&full)?;
+    if let Some(root) = found.package.filter(|_| !found.alone) {
+        return Ok(Unit {
+            program: disk::load_package(&root),
+            root,
+            file: Some(found.listed),
+            member: None,
+            alone: false,
+        });
+    }
+    let name = full.file_name().map(|n| n.to_string_lossy().into_owned());
+    Ok(Unit {
+        program: load_alone(&full, file),
+        root: full.parent().unwrap_or(Path::new(".")).to_path_buf(),
+        file: name,
+        member: None,
+        alone: true,
+    })
+}
+
+/// The single-file program at `full`, whose diagnostics name it as the
+/// command line does (`cli.diagnostic.file`), not by the canonical path its
+/// root comes from.
+fn load_alone(full: &Path, written: &Path) -> Result<disk::Program, String> {
+    let mut program = disk::load_file(full)?;
+    program.as_written = Some(written.to_string_lossy().into_owned());
+    Ok(program)
 }
 
 pub fn command(args: &[OsString]) -> ExitCode {
@@ -248,20 +278,9 @@ pub fn command(args: &[OsString]) -> ExitCode {
     };
     // cost: keep the first build's interfaces across the workspace.
     // Each program still checks its own keys and runs its own cases.
-    let mut workspace = TestWorkspace {
-        selection: disk::WorkspaceSelection::default(),
-        reuse: (units.len() > 1).then(hd_driver::Reuse::default),
-    };
-    for (root, file, member, alone) in units {
-        if let Err(code) = test_one(
-            &root,
-            file.as_deref(),
-            member.as_deref(),
-            alone,
-            &o,
-            &mut workspace,
-            &mut report,
-        ) {
+    let reuse = (units.len() > 1).then(hd_driver::Reuse::default);
+    for unit in units {
+        if let Err(code) = test_one(unit, &o, reuse.as_ref(), &mut report) {
             return code;
         }
     }
@@ -649,48 +668,31 @@ pub(crate) fn doc_tests(
     }
 }
 
-struct TestWorkspace {
-    selection: disk::WorkspaceSelection,
-    reuse: Option<hd_driver::Reuse>,
-}
-
 /// Tests one package: builds its unit-test program, each integration test
 /// file and each doc test as programs of their own, reports their
 /// diagnostics, then runs the selected cases into `report`, in the order of
 /// their files' paths and lines (`cli.test.report.order`). A member's case
 /// files start with its directory.
 fn test_one(
-    root: &Path,
-    file: Option<&str>,
-    member: Option<&str>,
-    alone: bool,
+    unit: Unit,
     o: &Options,
-    workspace: &mut TestWorkspace,
+    reuse: Option<&hd_driver::Reuse>,
     report: &mut Report,
 ) -> Result<(), ExitCode> {
     let rep = &mut report.rep;
+    let alone = unit.alone;
+    let (root, file, member) = (&*unit.root, unit.file.as_deref(), unit.member.as_deref());
     // `cli.file.check-test`, `cli.package.no-root`: a FILE outside any
     // package or under no root is tested as a single-file program, which
     // may use only std and whose declarations print under the file's stem
-    // (`trait.typeid.name.single-file`), in its frames too. Its
-    // diagnostics name FILE as written (`cli.diagnostic.file`), not
-    // the canonical path its root comes from.
-    let load = || match file.filter(|_| alone) {
-        Some(f) => disk::load_file(&root.join(f)).map(|mut p| {
-            p.as_written = o.file.as_ref().map(|w| w.to_string_lossy().into_owned());
-            p
-        }),
-        None => disk::load_package(root, "main"),
+    // (`trait.typeid.name.single-file`), in its frames too.
+    //
+    // A panic-frame rebuild loads it again, to check the module's identity.
+    let load = || match (alone, file, &o.file) {
+        (true, Some(file), Some(written)) => load_alone(&root.join(file), written),
+        _ => disk::load_package(root),
     };
-    // Only the initial build shares selection. A later panic-frame
-    // rebuild still reloads from disk to check the module identity.
-    let mut program = if member.is_some() {
-        workspace.selection.load(root)
-    } else {
-        load()
-    }
-    .map_err(|e| rep.fail(&e))?;
-    let reuse = workspace.reuse.as_ref();
+    let mut program = unit.program.map_err(|e| rep.fail(&e))?;
     if rep.diags(&program.problems) {
         return Err(rep.finish(HD_FAILURE));
     }
@@ -839,7 +841,7 @@ fn test_one(
     selected.sort_stable_by(|a, b| (&a.case.file, a.case.line).cmp(&(&b.case.file, b.case.line)));
     let env = RunEnv {
         root,
-        table: disk::test_capabilities(root).map_err(|e| report.rep.fail(&e))?,
+        table: program.test_capabilities(),
         flags: &o.caps,
         seed: o.seed,
         update: o.update,
@@ -858,7 +860,6 @@ fn test_one(
     let programs = if starts {
         Some(build_programs(
             root,
-            &program.package,
             (o.engine, o.release),
             &mut report.rep,
         )?)
@@ -1194,9 +1195,8 @@ fn prepare(
 ) -> Prepared {
     // `cli.test.tasks.no-tests`: a task or an executable's entry module
     // without a `tests:` block gets no test build.
-    let entries: Vec<String> = disk::executables(root, &program.package)
-        .into_iter()
-        .map(|e| e.file)
+    let entries: Vec<String> = (program.executables.iter())
+        .map(|e| e.file.clone())
         .collect();
     // Each file's flags from its skim, read only for a changed file.
     let flags = hd_driver::source_flags(&program.package, &program.sources, store);
@@ -1561,7 +1561,6 @@ fn imports(wasm: &[u8], module: &str) -> bool {
 /// engine independently of the test module (`cli.host.package.native-cli-choice`).
 fn build_programs(
     root: &Path,
-    package: &str,
     (engine, release): (crate::engine::EngineKind, bool),
     rep: &mut report::Reporter,
 ) -> Result<TestPrograms, ExitCode> {
@@ -1571,11 +1570,10 @@ fn build_programs(
     };
     let pipeline = crate::Pipeline::for_run(choice, release);
     let mut list = Vec::new();
-    for r in disk::executables(root, package)
-        .into_iter()
-        .chain(disk::tasks(root))
-    {
-        let mut p = disk::load_package(root, &r.file).map_err(|e| rep.fail(&e))?;
+    // `program` of the tests has its own entry and sources.
+    let program = disk::load_package(root).map_err(|e| rep.fail(&e))?;
+    for r in program.executables.iter().chain(&program.tasks) {
+        let mut p = program.clone().with_entry(&r.file);
         p.only_program(&r.file);
         // `cli.profile.test`: the executables a test run builds are checked.
         let wasm = crate::compile(&p, (hd_driver::BuildProfile::Checked, pipeline), rep)?;
@@ -1609,7 +1607,7 @@ fn build_programs(
         )
         .map_err(|r| refused(r, rep))?;
         list.push(crate::engine::TestProgram {
-            name: r.name,
+            name: r.name.clone(),
             wasm,
             grants,
             providers: providers.0,
@@ -2496,7 +2494,7 @@ mod stored_build_tests {
         for n in [1, 40] {
             let dir = package(&format!("test-stored-build-{n}"), n);
             let store = CountingStore::default();
-            let load = || disk::load_package(&dir, "main").expect("package");
+            let load = || disk::load_package(&dir).expect("package");
             let (key, client) =
                 stored_build(&load(), (None, None, false), &o, &store).expect("a key");
             assert!(key.read(&store, client).is_none(), "{n}: cold");

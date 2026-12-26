@@ -1,0 +1,42 @@
+## The locks of the compile cache from the program that runs `hd`.
+use pkg.cache.locks.{Lock, Locks}
+use pkg.host.{Launcher, LockFile}
+use std.ops.AsyncDisposable
+
+pub struct HostLocks:
+    launcher: *mut dyn Launcher
+
+pub fn host_locks() -> *mut HostLocks $ Launcher:
+    box(HostLocks { launcher: $.use(Launcher) })
+
+struct HostLock:
+    file: *mut dyn LockFile
+
+impl Locks for HostLocks:
+    fn open!(*mut self, path: string) -> Result[*mut dyn Lock, string]:
+        .Ok(box(HostLock { file: self.launcher.lock_file!(path)? }))
+
+    fn existing!(*mut self, path: string) -> Result[(*mut dyn Lock)?, string]:
+        match self.launcher.existing_lock_file!(path)?:
+            .Some(file) => .Ok(.Some(box(HostLock { file })))
+            .None => .Ok(.None)
+
+impl AsyncDisposable for HostLock:
+    fn dispose!(&mut self) -> void:
+        self.file.dispose!()
+
+impl Lock for HostLock:
+    fn lock!(*mut self, shared: bool) -> Result[void, string]:
+        self.file.lock!(shared)
+
+    fn try_lock!(*mut self, shared: bool) -> Result[bool, string]:
+        self.file.try_lock!(shared)
+
+    fn unlock!(*mut self) -> Result[void, string]:
+        self.file.unlock!()
+
+    fn read!(*mut self) -> Result[List[u8], string]:
+        self.file.read!()
+
+    fn write!(*mut self, bytes: List[u8]) -> Result[void, string]:
+        self.file.write!(bytes)

@@ -46,26 +46,37 @@ fn own_lines(doc: &Doc, table: string, key: string) -> (Entry, Range)?:
     e := doc.at_path(&[table, key])?
     .Some((e, entry_lines(doc, e)?))
 
-## The manifest with `entry` added to its `[workspace]` list `key`, which
-## is `members` or `exclude` (`cli.new.workspace-member`,
-## `cli.mode.member.unlisted.fix`), or `.None` when it has no
-## `[workspace]` table. An entry already listed is not added again.
-pub fn add_to_workspace_list(text: string, key: string, entry: string) -> string?:
+## The edit that adds `entry` to the `[workspace]` list `key` of a manifest,
+## which is `members` or `exclude` (`cli.new.workspace-member`,
+## `cli.mode.member.unlisted.fix`): the text to put in place of the bytes
+## from the first offset to the second. `.None` when it has no `[workspace]`
+## table, or lists the entry already.
+pub fn workspace_list_edit(text: string, key: string, entry: string) -> (usize, usize, string)?:
     doc := parse(text).ok()?
     old := own_lines(&doc, "workspace", key).map(fn(o): doc.node(o._0.node))
     w := read(doc).workspace?
     let mut entries = if key == "members": w.members else: w.exclude
     if entries.contains(&entry):
-        return .Some(text)
+        return .None
     entries.push(entry)
     list := "[${entries.map(fn(x): quoted(*x)).join(", ")}]"
     match old:
-        .Some(value) => return .Some(cut(text, Range { start: value.start, end: value.end }, list))
+        .Some(value) => return .Some((value.start, value.end, list))
         .None => ()
     # No such key yet: it goes right under the `[workspace]` header.
     at := line_end(text, text.find("[workspace]")?)
     newline := if at == text.len() && !text.ends_with("\n"): "\n" else: ""
-    .Some(cut(text, Range { start: at, end: at }, "$newline$key = $list\n"))
+    .Some((at, at, "$newline$key = $list\n"))
+
+## The manifest with `entry` added to its `[workspace]` list `key`, as
+## [`workspace_list_edit`] adds it, or `.None` when it has no `[workspace]`
+## table. An entry already listed is not added again.
+pub fn add_to_workspace_list(text: string, key: string, entry: string) -> string?:
+    match workspace_list_edit(text, key, entry):
+        .Some((start, end, with)) => .Some(cut(text, Range { start, end }, with))
+        .None =>
+            _ := read(parse(text).ok()?).workspace?
+            .Some(text)
 
 ## The manifest without the key `table.key`, and without the table's
 ## header too when that was its last key (`cli.dep.edit.empty-table`), or

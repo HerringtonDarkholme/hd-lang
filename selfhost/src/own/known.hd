@@ -28,14 +28,15 @@
 ## locals and every exit row again for each sub-body.
 use pkg.own.cx.OwnCx
 use pkg.own.parts.{EmptyVariants, Slots, empty_variants, part_slots, takes}
+use pkg.own.shared.{Shared, unfound}
 use pkg.own.shape.{is_borrow, lending_coercion, lending_read, owned_value, takes_counts, tracked}
 use pkg.own.storage.IN_CELL
 use pkg.tir.bits.{BitArena, EMPTY, bit_arena}
 use pkg.tir.body.{Body, L_PARAM, READ_MOVE, REF_TAKES, is_const, word}
 use pkg.tir.count.{AT_VALUE, Info, PART_RESULT, R_CANCELLED}
 use pkg.tir.facts.{Rows, buckets, in_place, local_in_place, shares}
-use pkg.tir.flow.{Forward, Suites, flow, forward}
-use pkg.tir.slots.{Loc, Operand, Use, operands}
+use pkg.tir.flow.{Forward, Suites, flow, forward, passing}
+use pkg.tir.slots.{Loc, OperandTable, Use, no_operands}
 use pkg.tir.splice.{Edits, Insert}
 use pkg.tir.tag.{BLOCK, BOX, DROP, IF, MATCH, READ, REF, RELEASE, STORE, SWITCH_INT, SWITCH_TAG}
 use pkg.tir.topo.{Topology, is_await, view}
@@ -99,8 +100,9 @@ pub struct Known:
     sub: u32 = 0
     ways: Map[u32, (u32, u32, u32)] = {}
     sets: BitArena = bit_arena(0)
-    scratch: List[Operand] = []
-    ops: List[Use] = []
+    rows: *OperandTable
+    # The statements the walk goes past.
+    passed: List[bool] = []
     variants: EmptyVariants? = .None
     ## The walk's steps, for the tests of its cost.
     pub work: usize = 0
@@ -164,12 +166,14 @@ fn number(b: &Body, cx: *dyn OwnCx, dead: List[bool], topo: &Topology) -> Known:
         addressed,
         seen: List::filled(n, false),
         needed: List::filled(n, false),
+        rows: box(no_operands()),
         dead,
     }
 
 ## Runs known-null over `b`, whose earlier edits are in `ed`: adds its own
 ## there, fills each point's cancel block and trims the exit set.
-pub fn run(b: &mut Body, topo: &Topology, cx: *dyn OwnCx, ed: &mut Edits) -> Known:
+## `at` finds what the body names.
+pub fn run(b: &mut Body, topo: &Topology, cx: *dyn OwnCx, at: &mut Shared, ed: &mut Edits) -> Known:
     n := b.len()
     let mut t = number(b, cx, ed.dead(n), topo)
     b.exit_empty.clear()
@@ -186,6 +190,8 @@ pub fn run(b: &mut Body, topo: &Topology, cx: *dyn OwnCx, ed: &mut Edits) -> Kno
             .None => pass
     t.slots = part_slots(b, n, roots, taken)
     t.prepare_arm_drops(b, topo)
+    t.rows = at.operands(b)
+    t.passed = passing(b, topo, &t.acts(b))
     let mut keep: List[bool] = List::filled(b.exit_drops.len(), true)
     subs := b.sub_root.len()
     exit_subs := [for (s, _) in &b.exit_drops => s]
@@ -378,6 +384,29 @@ impl Known:
             _ => NONE
         if bit == NONE: .None else: .Some((bit, p.whole()))
 
+    # The instructions that fill, empty or ask about a place with a bit, or
+    # that choose what holds a count. Cost: the instructions and their
+    # operands.
+    fn acts(&self, b: &Body) -> List[bool]:
+        let mut out: List[bool] = List::filled(b.len(), false)
+        for i in 0..b.len():
+            tag := b.tags[i]
+            out[i] = (
+                self.vbit[i] != NONE
+                || self.arm_plan[i] != NONE
+                || tag == BOX
+                || tag == SWITCH_TAG
+                || (tag == READ || tag == REF || tag == STORE || tag == DROP) && self.root_bit(
+                    b,
+                    b.a[i],
+                )
+                    .is_some()
+            )
+            for k in self.rows.at(i):
+                if self.vbit[usize(self.rows.uses[k].value)] != NONE:
+                    out[i] = true
+        out
+
     fn part_bit(&self, slot: u32) -> u32:
         word(self.locs.len() + self.vals.len()) + slot
 
@@ -471,9 +500,9 @@ impl Known:
 
     # Empties each operand of `i` whose count the use takes.
     fn consume(&mut self, b: &Body, i: usize, moved: u32, s: &mut BitArena, st: usize) -> void:
-        operands(b, i, &mut self.scratch, &mut self.ops)
-        for k in 0..self.ops.len():
-            op := self.ops[k]
+        rows := self.rows
+        for k in rows.at(i):
+            op := rows.uses[k]
             if is_const(op.value) || self.vbit[usize(op.value)] == NONE:
                 continue
             gone := if op.role == .Dropped || op.role == .Tail:
@@ -604,9 +633,9 @@ impl Forward for Known:
             self.clear(s, st, *bit)
 
     fn enter(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) -> void:
-        operands(b, usize(x), &mut self.scratch, &mut self.ops)
-        for k in 0..self.ops.len():
-            op := self.ops[k]
+        rows := self.rows
+        for k in rows.at(usize(x)):
+            op := rows.uses[k]
             if (
                 !is_const(op.value)
                 && self.vbit[usize(op.value)] != NONE
@@ -647,7 +676,7 @@ impl Forward for Known:
         self.way_out(x, s, st)
 
     fn skip(&self, x: u32) -> bool:
-        self.dead[usize(x)]
+        self.dead[usize(x)] || self.passed[usize(x)]
 
 tests:
     use pkg.own.draft.{Draft, PAIR, TEXT, draft, facts}
@@ -676,7 +705,7 @@ tests:
         let mut b = body
         topo := topology(&b)
         let mut ed = edits()
-        t := run(&mut b, &topo, facts(), &mut ed)
+        t := run(&mut b, &topo, facts(), &mut unfound(), &mut ed)
         place_arm_drops(&b, &t, &mut ed)
         match ed.apply(&mut b, &topo):
             .Ok(rows) => Found { body: b, t, rows }

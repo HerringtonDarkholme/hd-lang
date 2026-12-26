@@ -23,15 +23,7 @@ use std.collections.Set
 use std.testing.{assert, assert_equal}
 use pkg.own.cold.sub_bodies
 use pkg.own.cx.OwnCx
-use pkg.own.shape.{
-    arg_of,
-    consumers,
-    dyn_view,
-    is_borrow,
-    is_borrowed_coercion,
-    provider_ref,
-    tracked,
-}
+use pkg.own.shape.{arg_of, dyn_view, is_borrow, is_borrowed_coercion, provider_ref, tracked}
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
@@ -87,10 +79,16 @@ let OWNS: u8 = 2
 let LACKS: u8 = 3
 
 ## Plans the body's result counts into `ed`; the drops they make needless
-## become `LoanEnd`s at once. An error is a compiler bug.
-pub fn plan(b: &mut Body, cx: *dyn OwnCx, topo: &Topology, ed: &mut Edits) -> Result[void, string]:
+## become `LoanEnd`s at once. `taken_by` gives the body's
+## [`pkg.own.shape.consumers`]. An error is a compiler bug.
+pub fn plan(
+    b: &mut Body,
+    cx: *dyn OwnCx,
+    topo: &Topology,
+    taken_by: &List[u32],
+    ed: &mut Edits,
+) -> Result[void, string]:
     counted := results(b, cx, topo)
-    taken_by := consumers(b, topo, cx)
     let ended: List[u32] = List::filled(b.len(), NONE)
     let mut owners: Owners? = .None
     if counted.any(fn(c) -> bool: *c):
@@ -100,8 +98,8 @@ pub fn plan(b: &mut Body, cx: *dyn OwnCx, topo: &Topology, ed: &mut Edits) -> Re
     let record = NONE
     for i in 0..b.len():
         let (blk, at, v) = (topo.blk[i], topo.pos[i] + 1, word(i))
-        if !counted[i] && !copied(b, cx, &taken_by, i):
-            match tail_copy(b, cx, topo, &taken_by, i):
+        if !counted[i] && !copied(b, cx, taken_by, i):
+            match tail_copy(b, cx, topo, taken_by, i):
                 .Some(tail) => (blk, at, v) = tail
                 .None => continue
         else if blk == NONE:
@@ -908,7 +906,9 @@ fn step_back(b: &Body, holds: &List[Hold], found: &Uses, x: usize) -> u32:
 tests:
     use pkg.own.draft.{POINTER, TEXT, draft}
     use pkg.own.retains_cases.{DYN, LOAN, LOOK, SLICE, TO_DYN, VIEW, facts, planned}
+    use pkg.own.shape.consumers
     use pkg.tir.body.{READ_BORROW, REF_LOCAL}
+    use pkg.tir.slots.operand_table
     use pkg.tir.splice.edits
     use pkg.tir.tag.{C_IDENTITY, C_PROVIDER_AS_REF}
     use pkg.tir.topo.topology
@@ -922,7 +922,9 @@ tests:
         for _ in 0..2:
             topo := topology(&b)
             let mut ed = edits()
-            assert(plan(&mut b, box(facts(false)), &topo, &mut ed).is_ok())
+            cx := box(facts(false))
+            taken_by := consumers(&b, &topo, cx, &operand_table(&b))
+            assert(plan(&mut b, cx, &topo, &taken_by, &mut ed).is_ok())
             assert(ed.apply(&mut b, &topo).is_ok())
             anchor(&mut b)
             assert_equal(b.tags.filter(fn(t): *t == RETAIN).len(), 1)
