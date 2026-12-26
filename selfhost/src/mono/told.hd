@@ -5,6 +5,7 @@
 ## its number there.
 ##
 ## Cost: the output's size, each distinct target once.
+use std.collections.Set
 use std.mem.replace
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.emit.codec.{Coded, new_out}
@@ -48,6 +49,10 @@ struct Teller:
     units: Writer = writer()
     # The bodies made here, in the order their numbers were written.
     made: List[BodyRef] = []
+    # The functions that only the host calls, and the one whose polls a
+    # scenario holds.
+    hosted: Set[u32] = Set::new()
+    held: (u32, bool)? = .None
     # Whether every type had a wire form.
     ok: bool = true
 
@@ -222,8 +227,16 @@ impl Teller:
         self.out.u32(args)
         self.out.u64(t.lent[k])
         self.out.u64(promoted_mask(&t.defaults[k]))
-        let mut h = stable("unit-program-v1")
+        let mut h = stable("unit-program-v2")
         h.hash(t.key[k])
+        h.u64(t.lent[k])
+        h.u8(if self.hosted.contains(&t.item[k]): 1 else: 0)
+        h.u8(
+            match self.held:
+                .Some((item, active)) if item == t.item[k] =>
+                    if active: 2 else: 1
+                _ => 0
+        )
         self.facts.closures_in(&mut h, t.args[k])
         # The kept slots of each trait whose table layout its code reads and
         # the final digest of each table it builds: a table keeps only the slots
@@ -305,6 +318,15 @@ impl Teller:
         self.out.len(starts.polled.len())
         for def in &starts.polled:
             self.def_of(*def)
+        self.out.len(starts.hosted.len())
+        for def in &starts.hosted:
+            self.def_of(*def)
+        self.flag(starts.held.is_some())
+        match starts.held:
+            .Some((item, active)) =>
+                self.def_of(item)
+                self.flag(active)
+            .None => pass
         self.flag(starts.steps)
         self.out.len(starts.refs.len())
         for (key, wrap) in &starts.refs:
@@ -417,7 +439,6 @@ impl Teller:
         targets := replace(&mut self.targets, {})
         self.out.len(targets.len())
         for (c, _) in &targets:
-            self.out.u64(c.lends)
             self.def_of(c.item)
             args := self.list(c.args)
             self.out.u32(args)
@@ -435,7 +456,6 @@ impl Teller:
             self.out.u32(sub_word(t.sub[k]))
             args := self.list(t.args[k])
             self.out.u32(args)
-            self.out.u64(t.lent[k])
             origin := t.origin[k]
             self.def_of(origin.item)
             self.flag(origin.derived)
@@ -578,6 +598,8 @@ pub fn tell(
 ) -> bool:
     facts := unit_facts(pool, paths, replace(&mut out.canons, canons()), repr)
     let mut t = Teller { pool, paths, facts, tables: table_writer() }
+    t.hosted.extend(starts.hosted.clone())
+    t.held = starts.held
     w.take_blob(t.file(out, found, loans, slots, merging, starts))
     t.tables = tables
     t.driver(out, found, loans, slots, merging, starts)

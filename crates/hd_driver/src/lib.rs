@@ -23,6 +23,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::joint::Joint;
 use crate::unit_stage::CheckedModule;
+use collect_stage::Stop;
 use hd_base::wire::{Reader, Writer};
 pub use hd_base::{BuildProfile, EngineTarget, OptLevel, WasmTarget};
 use hd_base::{
@@ -42,14 +43,15 @@ use hd_project::{
 };
 use hd_sched::{ExtTask, SerialOrder, SerialScheduler, Spawn, TaskGraph, TaskId, TaskKind};
 use hd_syntax::Parse;
-use hd_tir::{Body, Capture, u32_of};
+use hd_tir::{Body, Capture, SourceAt, u32_of};
 use hd_types::impls::{ImplTable, MemberStep, OwnerMap, UnitImpls};
 use hd_types::{InternPool, Ty, TyData, TyList};
 pub use hd_wasm::views::{CountAction, CountOperation};
 pub use hd_wasm::{FunctionOrigins, InstructionOrigin, StaticData};
 #[cfg(feature = "fixtures")]
 pub use layouts::{FieldLayout, Niche, Place, TypeLayout};
-use starts::{Starts, What};
+use modules::NOWHERE;
+use starts::Starts;
 
 // The web compiler builds without the analysis hook; `analysis_off.rs`
 // holds the no-op twin of each hook the run calls.
@@ -110,9 +112,6 @@ include!(concat!(env!("OUT_DIR"), "/std_manifest.rs"));
 
 /// The module of the entry and test-case result glue ([`RT_SOURCE`]).
 pub const ENTRY_MODULE: &str = hd_iface::known::ENTRY_MODULE;
-/// The [`ENTRY_MODULE`] functions an entry's glue hands a root's result to,
-/// plain, `Error` and `dyn Error` (`pkg.mono.starts.report`).
-const ENTRY_STATUS_FNS: [&str; 3] = ["entry_status", "entry_status_error", "entry_status_dyn_ref"];
 
 /// The virtual file of [`ENTRY_MODULE`]: a unit of its own under `rt/`,
 /// so the runtime unit `rt/` uses none of the std modules it uses.
@@ -943,7 +942,6 @@ struct CheckOut {
 /// The program as `Collect` decoded it.
 struct ProgramTables {
     items: ProgramItems,
-    private_templates: OnceLock<Vec<(DefId, DefId, DefId)>>,
     /// The build ID (`Env::build_id`), made once per build.
     build_id: OnceLock<u64>,
     bodies: Bodies,
@@ -1320,7 +1318,7 @@ fn language_modules(table: &ModuleTable) -> Vec<usize> {
     let paths = hd_iface::known::PRELUDE
         .iter()
         .map(|(p, _)| *p)
-        .chain(hd_iface::known::item_modules().iter().map(String::as_str))
+        .chain(hd_iface::known::ITEM_MODULES.iter().copied())
         .chain(hd_iface::known::BUILTIN_HOMES.iter().copied());
     let mut modules: Vec<usize> = paths
         .filter_map(|p| table.module(p).map(ModuleId::idx))
@@ -1799,10 +1797,6 @@ struct RunCaches {
     source_error_reported: OnceLock<()>,
     counters: Mutex<Box<Counters>>,
     tir_text: Mutex<std::collections::BTreeMap<String, String>>,
-    /// What the program links of the runtime ([`Run::runtime`]).
-    runtime: OnceLock<Vec<(String, String)>>,
-    /// The items emitted glue calls by name ([`Run::glue_items`]).
-    glue_items: OnceLock<hd_base::HashSet<DefId>>,
 }
 
 impl std::ops::Deref for Run<'_> {
@@ -3994,13 +3988,6 @@ impl Run<'_> {
         cfg!(feature = "checked-report") && self.checked() && self.checked_report
     }
 
-    /// The runtime's functions that emitted code calls, each with its module
-    /// (`selfhost/src/emit/runtime.hd`).
-    fn runtime(&self) -> &[(String, String)] {
-        // ruled out: `Run::with_env` has it before any step of a program.
-        self.runtime.get().expect("the runtime of a program")
-    }
-
     /// Whether the ownership passes' output is verified.
     fn verifies_own(&self) -> bool {
         self.gates.verifies()
@@ -4280,13 +4267,9 @@ impl Run<'_> {
     /// (`types.generic.instantiation-depth.error`) on the call that would
     /// exceed it, in the module that holds the calling body's source: a
     /// derive instance's is its template's ([`Env::source_span`]).
-    fn too_deep(&self, env: &Env<'_>, deep: &hd_mono::TooDeep) {
-        let span = deep.at.and_then(|at| env.source_span(at)).unwrap_or(Span {
-            file: FileId::from_raw(u32::MAX),
-            lo: 0,
-            hi: 0,
-        });
-        lock(&self.diags).error(Code::InstantiationTooDeep, span, &deep.message);
+    fn too_deep(&self, env: &Env<'_>, at: Option<SourceAt>, message: &str) {
+        let span = at.and_then(|at| env.source_span(at)).unwrap_or(NOWHERE);
+        lock(&self.diags).error(Code::InstantiationTooDeep, span, message);
     }
 
     fn blocked(&self, s: Stage) {
@@ -4311,27 +4294,6 @@ impl Run<'_> {
     fn item_unit(&self, item: DefId) -> Option<UnitId> {
         self.item_module(item)
             .map(|m| self.table.modules[m.idx()].unit)
-    }
-
-    /// The runtime functions emitted code calls, from the table the emitter
-    /// reads its calls from, and an entry's status functions.
-    fn glue_items(&self) -> &hd_base::HashSet<DefId> {
-        self.glue_items.get_or_init(|| {
-            let names = self.names();
-            let known = names.known;
-            (self.runtime().iter())
-                .map(|(module, name)| (module.as_str(), name.as_str()))
-                .chain(ENTRY_STATUS_FNS.map(|name| (ENTRY_MODULE, name)))
-                .map(|(module, name)| names.item(module, name))
-                .chain([
-                    known.host_encode,
-                    known.host_decode,
-                    known.package_encode,
-                    known.package_decode,
-                    known.host_provider,
-                ])
-                .collect()
-        })
     }
 
     fn item_module_text(&self, item: DefId) -> std::borrow::Cow<'_, str> {
@@ -4511,7 +4473,6 @@ impl Run<'_> {
             .collect();
         let _ = self.program.set(Box::new(ProgramTables {
             items,
-            private_templates: OnceLock::new(),
             build_id: OnceLock::new(),
             bodies: Bodies {
                 all: bodies,
@@ -4756,8 +4717,8 @@ impl Run<'_> {
             return;
         }
         let names = self.names();
-        // A root in no module has no body, which is refused below.
-        let module = |path: &str| self.table.module(path).map_or(0, ModuleId::idx);
+        // A root in no module has no body, which collection refuses.
+        let module = |path: &str| self.table.module(path).map(ModuleId::idx);
         let (entry_key, roots) = match &self.goal {
             Goal::Fixture { modules } => (
                 (modules.iter())
@@ -4784,13 +4745,13 @@ impl Run<'_> {
                 module: only,
                 filter,
             } => {
-                let cases: Vec<(DefId, usize)> = self
+                let cases: Vec<(DefId, Option<usize>)> = self
                     .test_plan()
                     .into_iter()
                     .filter_map(|(m, r)| {
                         let body = r.body.as_ref().filter(|_| r.ignore.is_none())?;
                         let path = &self.table.modules[m].path;
-                        Some((names.item(path, body), m))
+                        Some((names.item(path, body), Some(m)))
                     })
                     .collect();
                 if cases.is_empty() {
@@ -4929,68 +4890,20 @@ impl Run<'_> {
             let _ = (self.entry_roots).set(roots.iter().map(|(def, _)| *def).collect());
         }
 
-        // A script has no `main`: its top-level statements are its module
-        // initialization, and that is the whole entry behavior.
-        let (main, _) = roots[0];
-        // `module.entry.private-main`: only a `pub` main is the entry point.
-        let public = self
-            .table
-            .modules
-            .iter()
-            .position(|module| module.path == entry_key)
-            .is_none_or(|m| self.skim_of(m).file.public_main.is_some());
-        let has_main = self.body_of(p, main).is_some()
-            && (public || !matches!(self.goal, Goal::Program { .. } | Goal::Scenario { .. }));
-        let what = match self.goal {
-            Goal::ReplInput { .. } if self.repl_inputs.joined => What::Inputs,
-            Goal::ReplInput { .. } => What::Script,
-            Goal::Program { .. } | Goal::Scenario { .. } if !has_main => What::Script,
-            Goal::Program { .. } => What::Main,
-            Goal::Scenario { .. } => What::Scenario,
-            _ => What::Tests,
-        };
-        let root = match what {
-            What::Script => self.init_def(&entry_key),
-            _ => main,
-        };
-        // A body the ownership passes refused reads as missing: say why.
-        if let Some(what) = lock(&p.bodies.own_error).clone() {
-            self.stage::<()>(
-                Stage::Collect,
-                Err(NotImplemented::bug(Stage::Collect, what)),
-            );
-            return;
-        }
-        if self.body_of(p, root).is_none() {
-            let span = Span {
-                file: FileId::from_raw(u32::MAX),
-                lo: 0,
-                hi: 0,
-            };
-            lock(&self.diags).error(
-                Code::MissingEntryPoint,
-                span,
-                &format!("`{entry_key}` has no `fn main` or top-level statements"),
-            );
-            return;
-        }
+        let tests = matches!(self.goal, Goal::Tests { .. } | Goal::Engine);
         self.with_env(p, |env| {
-            let split = |_: &ChunkPrice| what == What::Tests;
             let starts = Starts {
-                what,
+                entry: entry_key,
                 cases: roots,
-                price: self.test_chunks.filter(split),
+                price: self.test_chunks.filter(|_| tests),
             };
-            let Some(mut out) = self.collect_program(p, env, starts, pkey) else {
+            let Some(out) = self.collect_program(p, env, starts, pkey) else {
                 return;
             };
-            if let Some((cases, chunks)) = self.split_tests(p, env, &out) {
+            if let Some((cases, chunks)) = self.split_tests(p, &out) {
                 let _ = self.chunk_cases.set(cases);
                 let _ = self.chunk_collects.set(chunks);
             } else {
-                if self.own_program(p, env, &mut out).is_none() {
-                    return;
-                }
                 let _ = self.collect.set(Box::new(out));
             }
             sp.add(TaskKind::Ext(ExtTask::Link), &[]);
@@ -5023,8 +4936,17 @@ impl Run<'_> {
         };
         let collected = match self.stage(Stage::Collect, collected)? {
             Ok(collected) => collected,
-            Err(deep) => {
-                self.too_deep(env, &deep);
+            Err(Stop::TooDeep(at, message)) => {
+                self.too_deep(env, at, &message);
+                return None;
+            }
+            Err(Stop::NoEntry) => {
+                let entry = &starts.entry;
+                lock(&self.diags).error(
+                    Code::MissingEntryPoint,
+                    NOWHERE,
+                    &format!("`{entry}` has no `fn main` or top-level statements"),
+                );
                 return None;
             }
         };
@@ -5041,14 +4963,11 @@ impl Run<'_> {
     /// §19.1): each chunk's number of running cases and its collection from
     /// its own cases' roots, or `None` when the cases stay one program. `full`
     /// is the collection of every case, which chose the cuts
-    /// ([`Collected::cuts`]). The whole-program ownership pass runs once,
-    /// over `full`'s instances, before any chunk links: its facts are the
-    /// run's, which every chunk's emission reads at both ends of a call. Each
-    /// chunk collects from the owned bodies the run already holds.
+    /// ([`Collected::cuts`]). Each chunk collects from the owned bodies the
+    /// run already holds.
     fn split_tests(
         &self,
         p: &ProgramTables,
-        env: &Env<'_>,
         full: &CollectOut,
     ) -> Option<(Vec<u32>, Vec<CollectOut>)> {
         let cuts = &full.collected.cuts;
@@ -5056,17 +4975,6 @@ impl Run<'_> {
             return None;
         }
         let _span = phase("collect: chunks");
-        {
-            let c = &full.collected;
-            let _span = phase("link: own program");
-            env.own_program(
-                full.order
-                    .iter()
-                    .filter_map(|&id| self.collected_body(p, c, id)),
-            )
-            // The program linked whole stops at the same calls, and says so.
-            .ok()?;
-        }
         let bounds: Vec<(usize, usize)> = std::iter::once(0)
             .chain(cuts.iter().map(|&at| at as usize))
             .zip(
@@ -5078,15 +4986,11 @@ impl Run<'_> {
         let collected = hd_sched::par_map(&bounds, |&(lo, hi)| {
             self.with_env(p, |env| {
                 let starts = Starts {
-                    what: What::Tests,
+                    entry: full.starts.entry.clone(),
                     cases: full.starts.cases[lo..hi].to_vec(),
                     price: None,
                 };
-                let mut c = self.collect_program(p, env, starts, full.prog_key)?;
-                // The whole program's pass ran over the full collection.
-                c.collected
-                    .decide_lending(&|item, args| env.program_lent(env.node(item, args)));
-                Some(c)
+                self.collect_program(p, env, starts, full.prog_key)
             })
         });
         let collected: Vec<CollectOut> = collected.into_iter().collect::<Option<_>>()?;
@@ -5166,14 +5070,14 @@ impl Run<'_> {
             // Their modules do not matter: the program starts from the case's.
             let cases = (definitions.iter().copied())
                 .filter(|d| !generic(*d))
-                .map(|d| (d, 0))
+                .map(|d| (d, Some(0)))
                 .collect();
             let starts = Starts {
-                what: What::Fixture,
+                entry: String::new(),
                 cases,
                 price: None,
             };
-            let Some(mut out) = self.collect_program(p, env, starts, pkey) else {
+            let Some(out) = self.collect_program(p, env, starts, pkey) else {
                 return;
             };
             // Which declaration slots have an instance: one pass over the
@@ -5209,9 +5113,6 @@ impl Run<'_> {
             }
             notes.sort_stable();
             let _ = self.fixture_notes.set(notes);
-            if self.own_program(p, env, &mut out).is_none() {
-                return;
-            }
             let _ = self.collect.set(Box::new(out));
             sp.add(TaskKind::Ext(ExtTask::Link), &[]);
         });
@@ -5711,27 +5612,6 @@ impl Run<'_> {
             .or_else(of_item)
     }
 
-    /// The whole-program ownership pass over collection's output `out`
-    /// (`Env::own_program`), then how each call passes its arguments,
-    /// decided once and put on the call
-    /// (`hd_mono::Collected::decide_lending`): the link reads nothing else.
-    /// `None` once a stop is reported.
-    fn own_program(&self, p: &ProgramTables, env: &Env<'_>, out: &mut CollectOut) -> Option<()> {
-        {
-            let c = &out.collected;
-            let _span = phase("link: own program");
-            let done = env.own_program(
-                out.order
-                    .iter()
-                    .filter_map(|&id| self.collected_body(p, c, id)),
-            );
-            self.stage(Stage::Collect, done)?;
-        }
-        out.collected
-            .decide_lending(&|item, args| env.program_lent(env.node(item, args)));
-        Some(())
-    }
-
     /// `link`: one linear-memory module
     /// from collection's output and every instance's TIR body.
     fn link(&self) {
@@ -5852,8 +5732,6 @@ impl Run<'_> {
                 order: &c.order,
                 body: &body,
                 result: self.known.result,
-                roots: c.starts.roots(),
-                held: self.scenario_hold(p),
                 runs: !matches!(self.goal, Goal::Fixture { .. }),
                 inputs: self.repl_inputs.joined,
                 gates: self.gates,
@@ -6268,12 +6146,6 @@ impl Env<'_> {
             .map(|&(_, method)| method)
     }
 
-    /// A declared type as the backend reads it: with no function type's
-    /// dependency map (`hd_types::Types::erase_fn_deps`).
-    fn low(&self, t: Ty) -> Ty {
-        self.run.pool.erase_fn_deps(t)
-    }
-
     /// Whether a module's `Init` body suspends: a REPL input's top level
     /// is a driver context, so it suspends where it awaits outside its
     /// closures. No other top level awaits.
@@ -6362,48 +6234,11 @@ impl Env<'_> {
         self.run.decode(lazy).map(|b| &b.0)
     }
 
-    /// The private `by Structure` templates (`DbgStructural`,
-    /// `WireStructural`), one row per method: the template's method, the
-    /// trait's method and the trait; then the `Structure` trait, whose
-    /// calls in those methods are the compiler's walk. No public
-    /// conformance is added.
-    pub(crate) fn private_templates(&self) -> (&[(DefId, DefId, DefId)], DefId) {
-        let rows = self.p.private_templates.get_or_init(|| {
-            let known = &self.run.names().known;
-            let traits = [known.dbg_structural, known.wire_structural, known.clone];
-            let template = |kind, _| kind == hd_iface::ImplKind::Template;
-            let mut rows = Vec::new();
-            for item in self.p.items.impls(template) {
-                let ItemData::Impl {
-                    trait_, methods, ..
-                } = &item.data
-                else {
-                    continue;
-                };
-                let Some(ItemData::Trait(declared)) = traits
-                    .contains(trait_)
-                    .then(|| self.p.items.get(*trait_))
-                    .flatten()
-                    .map(|t| &t.data)
-                else {
-                    continue;
-                };
-                for &(name, own) in methods {
-                    if let Some(&(_, of)) = declared.methods.iter().find(|m| m.0 == name) {
-                        rows.push((own, of, *trait_));
-                    }
-                }
-            }
-            rows
-        });
-        (rows, self.run.known.structure)
-    }
-
     /// `def`'s body at `args`, with its types substituted, its impls
     /// rechosen, its facts folded, then, in release, inlined; and owned.
     /// Collection and emission both use it in place of the ordinary body,
     /// and in release its summary decides how the instance takes its
-    /// parameters ([`Collected::decide_lending`]). `None` keeps the ordinary body.
+    /// parameters (`pkg.program.job.Stage.decide_lending`). `None` keeps the ordinary body.
     pub(crate) fn instance_body(&self, def: DefId, args: TyList) -> StageResult<Option<Arc<Body>>> {
         // A non-generic item's own body is its one instance's.
         if args == TyList::EMPTY {
@@ -6532,39 +6367,11 @@ impl Env<'_> {
             None => self.init_suspends(def),
         }
     }
-    /// The method of `impl_` that implements the trait method `method`.
-    fn impl_method(&self, impl_: DefId, method: DefId) -> Option<DefId> {
-        let item = self.p.items.get(method)?;
-        if !matches!(item.data, ItemData::Method { .. })
-            || !matches!(self.p.items.get(impl_)?.data, ItemData::Impl { .. })
-        {
-            return None;
-        }
-        // cost: one existing path-index lookup, independent of impl width.
-        // Written and generated methods are interned children of their owner.
-        let path = self.run.paths.find(
-            hd_base::PathId::from_raw(impl_.raw()),
-            hd_intern::PathKind::Member,
-            self.run.syms.resolve(item.name),
-        )?;
-        let def = DefId::from_raw(path.raw());
-        matches!(self.p.items.get(def)?.data, ItemData::Method { owner, .. } if owner == impl_)
-            .then_some(def)
-    }
     /// The compiler's lowering key of a body-less std function
     /// (`@intrinsic("key")`, or a compiler-supplied item by name).
     fn intrinsic(&self, def: DefId) -> Option<String> {
         let k = self.p.items.get(def)?.intrinsic()?;
         Some(self.run.syms.resolve(k).to_owned())
-    }
-    /// Data fields, for the struct types a program needs.
-    fn data_fields(&self, def: DefId) -> Option<Vec<Ty>> {
-        match &self.p.items.get(def.get()?)?.data {
-            ItemData::Struct(fs, _) => Some(fs.iter().map(|f| self.low(f.ty)).collect()),
-            // A newtype is a data value of its one inner value.
-            ItemData::Newtype(inner, ..) => Some(vec![self.low(*inner)]),
-            _ => None,
-        }
     }
 }
 

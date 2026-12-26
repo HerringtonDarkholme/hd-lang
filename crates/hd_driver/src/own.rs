@@ -22,10 +22,10 @@ use std::fmt::Write as _;
 
 use hd_base::HashMap;
 use hd_base::{DefId, Hash128, NotImplemented, StableHasher, Stage, StageResult};
-use hd_opt::steps::{Input::Release, Step};
+use hd_opt::steps::Step;
 use hd_tir::Body;
 use hd_tir::own::{Tri, Uncopied};
-use hd_types::{InternPool, Ty, TyData, TyList};
+use hd_types::{Ty, TyData, TyList};
 
 use self::reads::Reads;
 use super::own_answers::{Decided, Member};
@@ -33,7 +33,6 @@ use super::{Env, LazyBody, ProgramTables, Run, lock};
 
 pub(super) mod made;
 pub(super) mod names;
-mod program;
 pub(crate) mod reads;
 pub(crate) mod recorded;
 mod reuse;
@@ -112,20 +111,6 @@ const OPEN_ROW: u32 = hd_types::CANON_MARKERS + 1;
 /// a generic item's own body's, has none.
 pub(super) type Node = (DefId, TyList);
 
-/// What the ownership passes do to their input first: they mark an instance's
-/// body as one, and where its parameters and result are still its item's
-/// `declared` ones, they may make its result borrowed
-/// (`pkg.own.return_loan`).
-#[derive(Clone, Copy)]
-pub(super) struct Settling {
-    /// Not for a generic item's own body, or one that no instance runs.
-    pub(super) instance: bool,
-    pub(super) declared: bool,
-    /// Whether the walk found that the input writes nothing its caller
-    /// reaches: a build that verifies holds the output to it.
-    pub(super) silent: bool,
-}
-
 /// What inlining makes of an instance: its body, with a hash that covers all
 /// it read, and what the walk reads of it.
 pub(super) struct Expanded {
@@ -187,33 +172,7 @@ pub(super) fn summary_line(body: &Body, all: &Summaries) -> String {
     line
 }
 
-/// The most bytes a room holds on `target`, which bounds a list's length
-/// (`pkg.program.types.Types.field_max`): its block's pages, with the
-/// 128 KiB the allocator keeps, fit the target's address space
-/// (`module.rt.memory.pages.wasm32`, `module.rt.memory.pages.wasm64`).
-/// On Wasm64 std refuses at most the Wasm32 limit's bytes or the heap's,
-/// both within this bound, so a proof from it holds.
-pub(super) const fn room_bytes(target: hd_base::WasmTarget) -> u64 {
-    match target {
-        hd_base::WasmTarget::Wasm32 => hd_wasm::ROOM_BYTES,
-        hd_base::WasmTarget::Wasm64 => 0xffff_ffff_fffe_0000,
-    }
-}
-
-/// Whether the item at `path` is in a runtime module, `std.rt` or one under it
-/// (`module.rt.std-only`), whose arithmetic wraps in every profile.
-fn runtime_item(path: &str) -> bool {
-    ["std/rt/", "std/rt."].iter().any(|p| path.starts_with(p))
-}
-
 impl Env<'_> {
-    /// Whether integer `+`, `-`, `*` and unary `-` in a body of `item` panic
-    /// on overflow (`types.arith.checked`) rather than wrap: a debug or test
-    /// build, outside the runtime modules, whose arithmetic always wraps.
-    pub(super) fn checked_item(&self, item: DefId) -> bool {
-        !self.run.gates.reads(Step::Prove, Release) && !runtime_item(&self.run.names().path(item))
-    }
-
     /// The run's tables, which name the ids of a stage's request.
     pub(super) fn tables(&self) -> hd_tir::body::Names<'_> {
         self.run.tables()
@@ -285,14 +244,6 @@ impl Env<'_> {
             ),
         ))
     }
-
-    /// Owns the instances `nodes`, whose summaries the passes over a body
-    /// that collection makes are about to read.
-    pub(super) fn own_callees(&self, nodes: &[Node]) {
-        if self.run.summarizes() {
-            self.run.owned_bottom_up(self.p, nodes);
-        }
-    }
 }
 
 impl Env<'_> {
@@ -362,15 +313,13 @@ impl Env<'_> {
     }
 
     /// Generic instance `node`'s body after the passes
-    /// (`Env::instance_body`), owned once by the bottom-up walk
-    /// ([`Run::owned_bottom_up`]), or taken from the store there in dev;
-    /// `None` when it has no body. One the walk left unowned is built
-    /// here again, to report the passes' refusal.
+    /// (`Env::instance_body`), as the bottom-up walk that went before
+    /// ([`Run::owned_bottom_up`]) owned it, or took it from the store in dev;
+    /// `None` when it has no body. One the walk left unowned is built here:
+    /// one that the passes refuse, to report it, and one past the depth
+    /// limit, which nothing keeps.
     pub(super) fn owned_instance(&self, node: Node) -> StageResult<Option<std::sync::Arc<Body>>> {
         let instances = &self.run.instances;
-        if !lock(instances).contains_key(&node) {
-            self.run.owned_bottom_up(self.p, &[node]);
-        }
         if let Some(owned) = lock(instances).get(&node).cloned().flatten() {
             self.render_lifted(node, &owned);
             return Ok(Some(owned));
@@ -424,12 +373,6 @@ impl Env<'_> {
         (self.run.summaries.as_ref()).map_or_default(|all| all.recorded.fields(self, node, reads))
     }
 
-    /// Whether `node`'s body is an instance's: not where it is a generic
-    /// item's own.
-    pub(super) fn is_instance(&self, (item, args): Node) -> bool {
-        args != TyList::EMPTY || self.generic_rows(self.generics_owner(item)).is_empty()
-    }
-
     /// Inlined body `body` of instance `(body.item, args)`, with hash `hash`
     /// (`selfhost/src/inline/driver.hd`), owned alone
     /// ([`Env::own_members`]).
@@ -472,11 +415,7 @@ impl Env<'_> {
                 .is_none_or(|w| !w.is_empty());
             hashes.push((node, hash));
             members.push(Member {
-                settling: Settling {
-                    instance: self.is_instance((body.item, args)),
-                    declared: true,
-                    silent: self.run.summarizes() && !writes,
-                },
+                silent: self.run.summarizes() && !writes,
                 body,
                 args,
             });
@@ -524,56 +463,12 @@ impl Env<'_> {
         )
     }
 
-    /// Whether emitted glue calls `item` with owned arguments, so it lends
-    /// nothing: a runtime function emitted code calls, an entry's status
-    /// function, or a host boundary codec.
-    pub(super) fn called_by_glue(&self, item: DefId) -> bool {
-        self.run.glue_items().contains(&item)
-    }
-
-    /// The parameter that every return of `body`, the checked body of the
-    /// item with path hash `id`, forwards, when a call may lend its result
-    /// for it. It reads the checked body, never what a pass made of it, so
-    /// recursive callers see the same contract.
-    pub(super) fn return_loan_shape(&self, body: &LazyBody, id: Hash128) -> Option<u32> {
-        let (m, ..) = body.wire.as_ref()?;
-        let &(item, param) = self.run.body_facts(*m)?.returned.get(&id)?;
-        (self.run.summarizes()
-            && !self.called_by_glue(item)
-            && !self.suspends(item)
-            && self.intrinsic(item).is_none())
-        .then_some(param)
-    }
-
-    /// What the whole-program pass (`Env::own_program`) decided that `node`
-    /// receives lent beside what its declaration lends
-    /// (`pkg.program.build.Build.lends`), which collection puts on each call
-    /// (`hd_mono::Collected::decide_lending`). The decision only turns a
-    /// lend into an owned pass, never the reverse: every answer read
-    /// before it lends at least what it lends. Those answers are the
-    /// summary's mask ([`Env::summary_masks`]), which is
-    /// final when its component is owned, before any caller's passes, and
-    /// `own_program` only clears bits. A call compiled to lend
-    /// an argument the decision passes owned gives it a count of its own
-    /// at emission. The inliner's answers end the same way:
-    /// a copy it admitted replaces the call, and a call it keeps is such a
-    /// call. The reverse would move a value the callee only borrows. A
-    /// checked build asserts the rule.
-    pub(super) fn program_lent(&self, node: Node) -> u64 {
-        let Some(all) = &self.run.summaries else {
-            return 0;
-        };
-        let program = all.recorded.program_lent(node);
-        if self.run.checked() {
-            let summary = all.recorded.after_collection(node).0.lends;
-            assert!(
-                program & !summary == 0,
-                "{}: lending decided after collection lends {program:#x}, more than \
-                 its summary, read before it: {summary:#x}",
-                self.run.names().path(node.0)
-            );
-        }
-        program
+    /// The parameters that settled instance `node` receives with no count, as
+    /// its summary lends them, beside what its declaration does
+    /// (`pkg.program.job.Stage.decide_lending`): what every caller's passes
+    /// read of it, for collection, whose result no store keeps.
+    pub(super) fn lent(&self, node: Node) -> u64 {
+        (self.run.summaries.as_ref()).map_or(0, |all| all.recorded.after_collection(node).0.lends)
     }
 }
 
@@ -625,11 +520,7 @@ impl Run<'_> {
 
     /// Runs `f` with the passes' view of the program.
     pub(super) fn with_env<T>(&self, p: &ProgramTables, f: impl FnOnce(&Env<'_>) -> T) -> T {
-        let env = Env { run: self, p };
-        // The answers to a job read it, and may start none.
-        self.runtime
-            .get_or_init(|| (self.stage(Stage::Collect, env.told_runtime())).unwrap_or_default());
-        f(&env)
+        f(&Env { run: self, p })
     }
 
     /// Item `def`'s own body after the ownership passes, and its hash,
@@ -772,14 +663,14 @@ impl Run<'_> {
     }
 
     /// Node `n`'s store probe for [`Run::owned_bottom_up`], or `None` when
-    /// the walk will not look it up: it is owned, or past the depth limit.
+    /// the walk will not look it up: it is owned.
     /// It reads and decodes the stored owned form and counts nothing; the
     /// walk counts the lookup when it takes the probe. Each probe is
     /// independent of the walk's order: the key and the entry are
     /// functions of the node and the unchanged bodies.
     fn probe_owned(&self, env: &Env<'_>, n: Node) -> Option<OwnedProbe> {
         lock(&self.counters).owned_probes += 1;
-        if self.is_owned(env.p, n) || deep(&self.pool, &mut lock(&env.p.probes).depths, n) {
+        if self.is_owned(env.p, n) {
             return None;
         }
         let Some(key) = self.owned_key(env, n) else {
@@ -841,11 +732,11 @@ impl Run<'_> {
     /// taken, for the walks collection starts next.
     /// Cost: one store probe per dev node, and one lock per component.
     pub(super) fn owned_bottom_up(&self, p: &ProgramTables, roots: &[Node]) {
-        // A walk has nothing to do for a body that is owned, or that is past
-        // the depth limit, and each walk is a job of its own.
-        let reached =
-            |n: &Node| !self.is_owned(p, *n) && !deep(&self.pool, &mut lock(&p.probes).depths, *n);
-        let roots: Vec<Node> = roots.iter().copied().filter(reached).collect();
+        // A walk has nothing to do for a body that is owned, and each walk is
+        // a job of its own.
+        let roots: Vec<Node> = (roots.iter().copied())
+            .filter(|&n| !self.is_owned(p, n))
+            .collect();
         if roots.is_empty() {
             return;
         }
@@ -1010,10 +901,6 @@ impl Env<'_> {
 pub(super) struct Probes {
     seen: hd_base::HashSet<Node>,
     made: HashMap<Node, OwnedProbe>,
-    /// Each type's argument depth ([`deep`]), for every walk and probe of
-    /// the program: a memo per walk or probe walked each nested type
-    /// again, so a program nesting generic instances k deep did O(k^2).
-    depths: HashMap<Ty, u32>,
 }
 
 /// A node's store probe ([`Run::probe_owned`]): its owned key, whether
@@ -1097,22 +984,14 @@ pub(super) fn keep_wire(
     p.wires.write(at as u64).insert(at, wire);
 }
 
-/// Whether instance `n` is past collection's type-argument depth limit:
-/// collection stops there before it asks for the body, so the walk does
-/// not enter one, as polymorphic recursion would grow without end.
-fn deep(pool: &InternPool, depths: &mut HashMap<Ty, u32>, n: Node) -> bool {
-    pool.list_items(n.1).iter().any(|&t| {
-        hd_mono::type_argument_depth(pool, depths, t) > u32::from(hd_mono::layout::MAX_DEPTH)
-    })
-}
-
 #[cfg(feature = "testing")]
 pub(crate) mod test_hooks;
 
 #[cfg(test)]
 mod room_bytes_tests {
-    /// The range proofs bound a list's length by [`hd_wasm::ROOM_BYTES`];
-    /// std's `room_bytes`, which `room` compares with, is what enforces it.
+    /// The range proofs bound a list's length by `ROOM_BYTES` of
+    /// `selfhost/src/layout/facts.hd`; std's `room_bytes`, which `room`
+    /// compares with, is what enforces it.
     /// A change to either side alone fails here, rather than leave a proof
     /// that removes a check which can fire.
     #[test]
@@ -1124,7 +1003,17 @@ mod room_bytes_tests {
             .filter_map(|l| l.trim().strip_prefix("0x"))
             .map(|hex| u64::from_str_radix(hex, 16).expect("a hexadecimal byte limit"))
             .collect();
-        assert_eq!(limits, [hd_wasm::ROOM_BYTES], "std's room limit");
+        let proofs = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../selfhost/src/layout/facts.hd"
+        );
+        let proofs = std::fs::read_to_string(proofs).expect("the proofs' limit");
+        let bound = proofs
+            .split_once("pub let ROOM_BYTES: u64 = 0x")
+            .and_then(|(_, rest)| rest.lines().next())
+            .map(|hex| hex.replace('_', ""));
+        let bound = bound.and_then(|hex| u64::from_str_radix(&hex, 16).ok());
+        assert_eq!(limits, Vec::from_iter(bound), "std's room limit");
         let start = text.find("pub fn room(").expect("std.rt.memory has `room`");
         // The function's body: its indented lines, up to the next item.
         let tests: Vec<&str> = text[start..]
