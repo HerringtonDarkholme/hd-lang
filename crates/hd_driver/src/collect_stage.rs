@@ -14,7 +14,7 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, HashMap, HashSet, NotImplemented, SliceSort as _, Stage, StageResult};
+use hd_base::{DefId, HashMap, HashSet, Limit, NotImplemented, SliceSort as _, Stage, StageResult};
 use hd_iface::{ImplKind, ItemData};
 use hd_mono::{Collected, TooDeep};
 use hd_opt::steps::{Input, Step};
@@ -50,13 +50,21 @@ impl Given {
     }
 }
 
-/// What a collection's result says after its status (`pkg.program.job`).
-const COLLECTED: u8 = 0;
+/// What a result says after its status of a program or an owned body
+/// (`pkg.program.job`).
+pub(super) const DONE: u8 = 0;
 const BUG: u8 = 1;
 const TOO_DEEP: u8 = 2;
 const BITCAST_SIZE: u8 = 3;
 const UNWRITTEN: u8 = 5;
 const VALUE_SIZE: u8 = 6;
+const LANE_COUNT: u8 = 7;
+
+/// Why there is no program or no owned body, and the instruction at fault.
+pub(super) struct Stopped {
+    pub(super) error: NotImplemented,
+    at: Option<SourceAt>,
+}
 
 /// Words that follow their tables, whose rows they hold.
 pub(super) struct Rows<'a> {
@@ -193,7 +201,7 @@ impl Env<'_> {
     ) -> Option<StageResult<Result<Collected, TooDeep>>> {
         let (pool, paths, syms) = self.tables();
         let status = r.u8();
-        if status == COLLECTED {
+        if status == DONE {
             let stores = hd_mono::told::Stores { pool, paths, syms };
             let hd_mono::told::Given {
                 program,
@@ -210,22 +218,37 @@ impl Env<'_> {
             drop(counters);
             return Some(Ok(Ok(program)));
         }
-        let message = match status {
-            BUG | TOO_DEEP | UNWRITTEN | VALUE_SIZE => r.str().to_owned(),
-            _ => String::new(),
-        };
+        let Stopped { error, at } = self.read_stop(status, r, told, &given.errors)?;
+        Some(if status == TOO_DEEP {
+            let message = error.what;
+            Ok(Err(TooDeep { at, message }))
+        } else {
+            Err(error)
+        })
+    }
+
+    /// Why there is no program or no owned body
+    /// (`pkg.program.job.Stage.stopped`), at the instruction at fault;
+    /// `errors` are those of the driver's own that the job's answers gave.
+    pub(super) fn read_stop(
+        &self,
+        status: u8,
+        r: &mut Reader<'_>,
+        told: &mut Told,
+        errors: &[NotImplemented],
+    ) -> Option<Stopped> {
+        let emit = |limit, why| NotImplemented::limit(Stage::Emit, limit, why);
         let error = match status {
-            BUG => NotImplemented::bug(Stage::Collect, message.clone()),
-            TOO_DEEP | UNWRITTEN => NotImplemented::new(Stage::Collect, message.clone()),
-            VALUE_SIZE => {
-                NotImplemented::limit(Stage::Emit, hd_base::Limit::ValueSize, message.clone())
-            }
+            BUG => NotImplemented::bug(Stage::Collect, r.str()),
+            TOO_DEEP | UNWRITTEN => NotImplemented::new(Stage::Collect, r.str()),
+            VALUE_SIZE => emit(Limit::ValueSize, r.str()),
+            LANE_COUNT => emit(Limit::LaneCount, r.str()),
             BITCAST_SIZE => NotImplemented::limit(
                 Stage::Collect,
-                hd_base::Limit::BitcastSize,
+                Limit::BitcastSize,
                 "a `bitcast` keeps the vector's size, but this one changes it",
             ),
-            _ => given.errors.get(r.u32() as usize)?.clone(),
+            _ => errors.get(r.u32() as usize)?.clone(),
         };
         let t = self.read_told(r, told)?;
         let at = t.def(r.u32()).map(|item| SourceAt {
@@ -233,16 +256,14 @@ impl Env<'_> {
             derived: r.u8() != 0,
             node: hd_base::NodeIdx::from_raw(r.u32()),
         });
-        if status == TOO_DEEP {
-            return Some(Ok(Err(TooDeep { at, message })));
-        }
         let span = at
             .filter(|_| error.span.is_none())
             .and_then(|at| self.source_span(at));
-        Some(Err(match span {
+        let error = match span {
             Some(span) => error.at(span),
             None => error,
-        }))
+        };
+        Some(Stopped { error, at })
     }
 
     /// Writes tables, then the words `write` gives with their rows; `None`

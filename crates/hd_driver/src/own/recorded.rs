@@ -31,7 +31,7 @@ pub(crate) struct Summary {
     /// The fields of each reference parameter's referent that it may touch;
     /// none of a member of a recursive component.
     pub(crate) fields: Section,
-    /// What the `own` view alone says of it ([`crate::own::summary_line`]).
+    /// The text of its line in the `own` view.
     pub(crate) view: Section,
     /// The value parameters its callers pass with no count, a bit each; a
     /// recursive component's member's are its fixed point.

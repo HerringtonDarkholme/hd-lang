@@ -1,6 +1,6 @@
 //! The ownership passes' place in the driver (`docs/compiler/tir-v2.md`,
 //! "Where and when the passes run", "What the passes read"): every body
-//! the program reaches goes through `hd_tir::own` once, after decoding
+//! the program reaches goes through `pkg.own.run` once, after decoding
 //! (`Run::body_of`) or after collection generates it (a supplied or a
 //! `dbg` body); a std body in a dev build is owned once per toolchain
 //! and settings and stored, and a package body once per body, program
@@ -18,13 +18,11 @@
 //! body, and a default body's result type is its checked body's root.
 
 use std::cell::RefCell;
-use std::fmt::Write as _;
 
 use hd_base::HashMap;
 use hd_base::{DefId, Hash128, NotImplemented, StableHasher, Stage, StageResult};
 use hd_opt::steps::Step;
 use hd_tir::Body;
-use hd_tir::own::{Tri, Uncopied};
 use hd_types::{InternPool, Ty, TyData, TyList};
 
 use self::reads::Reads;
@@ -66,11 +64,6 @@ pub(super) fn count_report_label() -> String {
 /// stays deterministic. Type checking never reads it.
 #[derive(Default)]
 pub(super) struct Summaries {
-    /// The members of recursive strongly connected components, each with
-    /// its component's first member in the walk's order: a call between two
-    /// members reads the component's fixed point
-    /// (`pkg.program.component`).
-    cycle: std::sync::Mutex<HashMap<Node, Node>>,
     /// The entries the passes read of other components, each read
     /// recorded as it is answered ([`recorded::Recorded`]).
     recorded: recorded::Recorded,
@@ -132,45 +125,11 @@ impl Expanded {
 /// passes ([`recorded::Recorded::exclusive`]).
 pub(super) type Exclusive = (u64, std::sync::Arc<Body>);
 
-/// The `own` view's line for `body`'s summary in `all`: its kept
-/// parameters, by local, those it borrows, the one every result is, whether
-/// a call of it may write, what its exclusive copy relies on, and whether it
-/// is recursive; `summary none` for a function with none (one that
-/// suspends), nothing for any other body.
+/// The `own` view's line for `body`'s summary in `all`, as the stage wrote it
+/// (`pkg.program.job`): empty for a body the passes did not own.
 pub(super) fn summary_line(body: &Body, all: &Summaries) -> String {
-    use hd_tir::BodyKind;
-    let node = (body.item, TyList::EMPTY);
-    let (summary, writes) = all.recorded.after_collection(node);
-    if summary.view.is_empty() {
-        let function = matches!(body.kind, BodyKind::Fn | BodyKind::DeriveInstance);
-        return if function { "summary none\n" } else { "" }.to_owned();
-    }
-    let params: Vec<u32> = body.params().map(|(local, _)| local).collect();
-    let locals = |mask: u64| {
-        let of = (params.iter().enumerate()).filter(|&(k, _)| k < 64 && mask >> k & 1 != 0);
-        let of: Vec<String> = of.map(|(_, l)| format!("${l}")).collect();
-        of.join(" ")
-    };
-    let mut r = hd_base::wire::Reader::new(&summary.view);
-    let (kept, borrows, returns) = (r.u64(), r.u64(), r.u32());
-    let mut line = format!("summary kept [{}]", locals(kept));
-    if borrows != 0 {
-        let _ = write!(line, " borrows [{}]", locals(borrows));
-    }
-    if let Some(&l) = params.get(returns as usize) {
-        let _ = write!(line, " returns ${l}");
-    }
-    if writes {
-        line.push_str(" writes");
-    }
-    if summary.relies != 0 {
-        let _ = write!(line, " relies [{}]", locals(summary.relies));
-    }
-    if lock(&all.cycle).contains_key(&node) {
-        line.push_str(" recursive");
-    }
-    line.push('\n');
-    line
+    let (summary, _) = all.recorded.after_collection((body.item, TyList::EMPTY));
+    String::from_utf8_lossy(&summary.view).into_owned()
 }
 
 impl Env<'_> {
@@ -209,41 +168,6 @@ impl Env<'_> {
             lock(&self.run.counters).elaborated_verified += made.iter().map(copies).sum::<usize>();
         }
         Ok(made)
-    }
-
-    /// The copy verifier's findings in `body` (#1295): the build fails on
-    /// the first with an internal error.
-    pub(super) fn uncopied(&self, body: &Body, sites: &[Uncopied]) -> StageResult<()> {
-        let names = self.run.names();
-        let path = names.path(body.item);
-        let line = |s: &Uncopied| {
-            let what = if s.retain {
-                "Retain".to_owned()
-            } else {
-                s.capture.map_or_else(
-                    || "Read copy".to_owned(),
-                    |k| format!("copy of capture {k}"),
-                )
-            };
-            let open = if s.copies == Tri::Maybe {
-                " (a type parameter without a Copy bound)"
-            } else {
-                ""
-            };
-            format!(
-                "`{path}` %{}: {what} : {}{open}",
-                s.inst,
-                hd_iface::show_ty(&names, s.ty)
-            )
-        };
-        Err(NotImplemented::bug(
-            Stage::Collect,
-            format!(
-                "internal: copy of a non-copyable value in {} ({} findings)",
-                line(&sites[0]),
-                sites.len()
-            ),
-        ))
     }
 }
 
@@ -858,7 +782,6 @@ impl Env<'_> {
             return Ok(None);
         };
         run.count_owned(n);
-        let made = self.decided(made);
         {
             let mut counters = lock(&run.counters);
             counters.instances_built += usize::from(n.1 != TyList::EMPTY);

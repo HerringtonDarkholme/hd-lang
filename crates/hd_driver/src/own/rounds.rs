@@ -191,14 +191,6 @@ impl Env<'_> {
     /// members' entries, so the result is the same at any thread count.
     fn own_round(&self, components: Vec<(Vec<Node>, bool, Inlined)>) {
         let (run, p) = (self.run, self.p);
-        if let Some(all) = &run.summaries {
-            let mut cycle = lock(&all.cycle);
-            for (members, recursive, _) in &components {
-                if *recursive {
-                    cycle.extend(members.iter().map(|&m| (m, members[0])));
-                }
-            }
-        }
         let own = |env: &Env<'_>, c: &Component| {
             let Some((members, recursive, bodies)) = lock(c).take() else {
                 return;
