@@ -60,8 +60,8 @@ pub fn run!(args: List[string]) -> u8 $ Console + FsRead + FsWrite + Sys:
     jobs := match jobs!(&options):
         .Ok(jobs) => jobs
         .Err(why) => return fail(why)
-    let mut failed = false
-    let mut unformatted = false
+    let failed = false
+    let unformatted = false
     for job in &jobs:
         match format_one!(job, options.check):
             .Ok(changed) => unformatted = unformatted || changed
@@ -139,15 +139,18 @@ fn linked!(path: Path) -> bool $ FsRead:
 fn replace!(target: Path, text: string) -> Result[void, FsError] $ FsRead + FsWrite:
     mode := stat!(target)?.and_then(fn(entry): entry.mode)
     staged := Path("$target.fmt-tmp")
-    file := OpenOptions::new().write(true).create_new(true).open!(staged)?
-    written := file.write!(text.to_utf8()).map_err(fn(e): FsError.Other("$staged: $e"))
-    file.dispose!()
-    placed := match written:
+    placed := match stage!(staged, text)?:
         .Ok(()) => place!(staged, target, mode)
         failed => failed
     if placed.is_err():
         _ := remove!(staged)
     placed
+
+## Makes the file at `path`, which is not there yet, or gives the error of
+## that; and then writes `text` to it, or gives the error of that.
+fn stage!(path: Path, text: string) -> Result[Result[void, FsError], FsError] $ FsWrite:
+    using! file = OpenOptions::new().write(true).create_new(true).open!(path)?
+    .Ok(file.write!(text.to_utf8()).map_err(fn(e): FsError.Other("$path: $e")))
 
 fn place!(staged: Path, target: Path, mode: u32?) -> Result[void, FsError] $ FsWrite:
     match mode:

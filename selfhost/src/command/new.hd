@@ -1,0 +1,559 @@
+## `hd new [--app | --lib | -t TEMPLATE[@QUERY]] [--pages] [--vcs none]
+## [PATH]` (Creating A Package, `cli.new.*`): the files of a new application
+## or library, with an integration test that passes, or the files of a
+## template package (`cli.new.template.*`); then a git repository, unless
+## asked not to, and membership in the workspace around it.
+##
+## Cost: a write per file, and one look at the disk for each and for each
+## directory above the package.
+use pkg.command.places.{cache_root, here}
+use pkg.command.report.fail
+use pkg.command.template_links.{File, Plan}
+use pkg.command.words.Words
+use pkg.deps.commands.template as fetched_template
+use pkg.deps.machine.Machine
+use pkg.deps.remote.Remote
+use pkg.deps.workspace.{Found, Manifests}
+use pkg.host.Launcher
+use pkg.project.edit.add_to_workspace_list
+use std.console.{ConsoleInput, eprint, is_terminal, println, read_line}
+use std.fs.{FsRead, FsWrite, canonicalize, create_dir_all, lstat, read_bytes, stat}
+use std.fs.{write_bytes, write_text}
+use std.host.{Env, Sys}
+use std.path.Path
+use std.process.{Command, Process}
+
+@derive(Eq, Debug)
+enum Kind:
+    App
+    Lib
+
+@derive(Eq, Debug)
+struct Options:
+    kind: Kind? = .None
+    pages: bool = false
+    vcs: bool = true
+    ## The `TEMPLATE[@QUERY]` of `--template` (`cli.new.template`).
+    template: string? = .None
+    path: string? = .None
+
+## What a new package is made of.
+struct Contents:
+    files: List[File]
+    links: Plan
+    ## What the last line calls it, and where a template's files are from.
+    what: string
+    from: string = ""
+
+fn options(args: List[string]) -> Result[Options, string]:
+    let mut words = Words::new(args)
+    let mut out = Options {}
+    while true:
+        let .Some(word) = words.next() else:
+            break
+        out.take(&mut words, word)?
+    # `cli.new.template.only`.
+    flag := match out.kind:
+        .Some(.App) => "--app"
+        .Some(.Lib) => "--lib"
+        .None if out.pages => "--pages"
+        .None => return .Ok(out)
+    if out.template.is_some():
+        return .Err("`--template` takes the template's files as they are, so it takes no `$flag`")
+    .Ok(out)
+
+impl Options:
+    ## Reads `word`, and its value from `words`.
+    fn take(&mut self, words: &mut Words, word: string) -> Result[void, string]:
+        if word == "--app" || word == "--lib":
+            kind := if word == "--app": Kind.App else: Kind.Lib
+            if self.kind.is_some_and(fn(had): had != kind):
+                return .Err("`hd new` takes `--app` or `--lib`, not both")
+            self.kind = .Some(kind)
+            return .Ok(())
+        if word == "--pages":
+            self.pages = true
+            return .Ok(())
+        let template = template_word(words, word)?
+        if template.is_some():
+            if self.template.is_some():
+                return .Err("`hd new` takes at most one `--template`")
+            self.template = template
+            return .Ok(())
+        match words.value(word, "--vcs", "`--vcs` needs a value: `none`")?:
+            .Some("none") => self.vcs = false
+            .Some(value) => return .Err("`--vcs` takes `none`, not `$value`")
+            .None if word.starts_with("-") => return .Err("`hd new` has no option `$word`")
+            .None if self.path.is_some() => return .Err("`hd new` takes at most one PATH")
+            .None => self.path = .Some(word)
+        .Ok(())
+
+fn template_word(words: &mut Words, word: string) -> Result[string?, string]:
+    name := if word == "-t": "-t" else: "--template"
+    words.value(word, name, "`--template` needs a value: TEMPLATE[@QUERY]")
+
+## Asks which kind to create, and whether to publish the documentation
+## (`cli.new.kind.ask`, `cli.new.pages.ask`).
+fn ask!(options: &mut Options) -> Result[void, string] $ Console + ConsoleInput:
+    options.kind = match answer!("Create an application or a library? [app/lib] ")?:
+        "app" => .Some(.App)
+        "a" => .Some(.App)
+        "application" => .Some(.App)
+        "lib" => .Some(.Lib)
+        "l" => .Some(.Lib)
+        "library" => .Some(.Lib)
+        other => return .Err("`$other` is neither `app` nor `lib`")
+    publish := answer!("Publish the documentation to GitHub Pages? [y/N] ")?
+    options.pages = publish == "y" || publish == "yes"
+    .Ok(())
+
+fn answer!(question: string) -> Result[string, string] $ Console + ConsoleInput:
+    eprint(question)
+    line := read_line!().map_err(fn(e): "$e")?
+    .Ok(line.unwrap_or("").trim().to_ascii_lowercase())
+
+let LIBRARY: string = "## Greets `name`.\npub fn greet(name: string) -> string:\n    \"hello, \${name}\"\n"
+
+let LIBRARY_TEST: string = "use pkg.{greet}\nuse std.testing.assert_equal\n\nit(\"greets by name\"):\n    assert_equal(greet(\"world\"), \"hello, world\", reason=\"the greeting\")\n"
+
+## The files of a new application or library.
+fn sample(kind: Kind, name: string, pages: bool, version: string) -> Contents:
+    # `cli.new.test-name`.
+    test := "tests/${name.replace("-", "_")}.hd"
+    let mut files = match kind:
+        .App =>
+            [
+                ("hd.toml", app_manifest(name)),
+                (
+                    "src/main.hd",
+                    "pub fn main() -> void \$ Console:\n    println(\"hello, world\")\n",
+                ),
+                (test, app_test(name)),
+            ]
+        .Lib =>
+            [
+                ("hd.toml", "[package]\nname = \"$name\"\n"),
+                ("src/lib.hd", LIBRARY),
+                (test, LIBRARY_TEST),
+            ]
+    if pages:
+        files.push((".github/workflows/docs.yml", workflow(version)))
+    Contents {
+        files: files.map(fn(file): (file._0, file._1.to_utf8())),
+        links: Plan::none(),
+        what: if kind == .App: "application package" else: "library package"
+    }
+
+fn app_manifest(name: string) -> string:
+    [
+        "[package]",
+        "name = \"$name\"",
+        "",
+        "[capabilities]",
+        "Console = true",
+        "Args = true",
+        "Clock = true",
+        "Random = true",
+        "",
+        "[dev-capabilities]",
+        "Process = true",
+        "",
+    ].join("\n")
+
+fn app_test(name: string) -> string:
+    [
+        "use std.process.Command",
+        "use std.testing.{assert_equal, hd_run}",
+        "",
+        "it(\"prints a greeting\"):",
+        "    let out = hd_run!(Command::new(\"$name\").clone())",
+        "    assert_equal(out.stdout, \"hello, world\\n\", reason=\"the greeting\")",
+        "    assert_equal(out.status, 0, reason=\"a clean exit\")",
+        "",
+    ].join("\n")
+
+## The GitHub Pages workflow of `cli.new.pages.workflow`.
+fn workflow(version: string) -> string:
+    [
+        "# Written by `hd new --pages` (hd $version).",
+        "name: Docs",
+        "on:",
+        "  push:",
+        "    branches: [main]",
+        "  workflow_dispatch:",
+        "permissions:",
+        "  contents: read",
+        "  pages: write",
+        "  id-token: write",
+        "concurrency:",
+        "  group: pages",
+        "  cancel-in-progress: false",
+        "jobs:",
+        "  docs:",
+        "    runs-on: ubuntu-latest",
+        "    environment:",
+        "      name: github-pages",
+        "      url: \${{ steps.deploy.outputs.page_url }}",
+        "    steps:",
+        "      - uses: actions/checkout@v5",
+        "      - uses: hd-lang/setup-hd@$version",
+        "      - run: hd doc --out _site",
+        "      - uses: actions/upload-pages-artifact@v4",
+        "        with:",
+        "          path: _site",
+        "      - id: deploy",
+        "        uses: actions/deploy-pages@v4",
+        "",
+    ].join("\n")
+
+## The files of the template that `word` names, with `name` as the name in
+## its `hd.toml`. It is fetched into the version cache as a dependency is,
+## and none of its files is run (`cli.new.template.no-code`).
+fn template!(
+    word: string,
+    name: string,
+    cache: string,
+    windows: bool,
+) -> Result[Contents, string] $ FsRead + Machine:
+    found := fetched_template!(word, name, windows, &mut Remote::new(cache))?
+    let mut files: List[File] = []
+    for path in &found.files:
+        if *path == "hd.toml":
+            files.push((*path, found.manifest.to_utf8()))
+        else:
+            bytes := read_bytes!(Path(found.directory).join(*path)).map_err(fn(e): "$e")?
+            files.push((*path, bytes))
+    links := Plan::new(&found.files, &found.links, &found.nested_packages, windows)?
+    .Ok(Contents { files, links, what: "package", from: " from ${found.shown}" })
+
+pub fn run!(
+    args: List[string],
+) -> u8 $ Console + ConsoleInput + Env + FsRead + FsWrite + Launcher + Machine + Process + Sys:
+    match create!(args):
+        .Ok(created) =>
+            println(created)
+            0
+        .Err(why) => fail(why)
+
+## Creates the package, and says so.
+fn create!(
+    args: List[string],
+) -> Result[
+    string,
+    string,
+] $ Console + ConsoleInput + Env + FsRead + FsWrite + Launcher + Machine + Process + Sys:
+    let mut options = options(args)?
+    if options.kind.is_none() && options.template.is_none():
+        # `cli.new.kind.no-terminal`: never a kind of its own choosing.
+        if !is_terminal(.Stdin):
+            return .Err(
+                "`hd new` needs `--app` for an application or `--lib` for a library, since standard input is not a terminal to ask",
+            )
+        ask!(&mut options)?
+    windows := $.use(Sys).os().is_ok_and(fn(os): os == "windows")
+    # `cli.new.here.dir`.
+    directory := match options.path.unwrap_or("."):
+        "." => here()?
+        path => here()?.join(path)
+    name := package_name(directory)?
+    contents := match options.template:
+        .None =>
+            sample(options.kind.unwrap_or(.App), name, options.pages, $.use(Launcher).version())
+        .Some(word) => template!(word, name, "${cache_root()?}", windows)?
+    let mut writes = contents.files.map(fn(file): file._0)
+    writes.extend(contents.links.paths())
+    git := options.vcs && !in_repository!(directory)
+    # `cli.new.template.gitignore`: a template's own `.gitignore` stays.
+    ignore := git && !writes.contains(&".gitignore")
+    if ignore:
+        writes.push(".gitignore")
+    # `cli.new.existing`: one existing file stops it before any write.
+    for path in &writes:
+        if lstat!(directory.join(*path)).is_ok_and(fn(entry): entry.is_some()):
+            return .Err("`${directory.join(*path)}` exists already, so `hd new` writes nothing")
+    create_dir_all!(directory).map_err(fn(e): "$e")?
+    workspace := member_of!(directory)?
+    for (path, bytes) in &contents.files:
+        file := directory.join(path)
+        create_dir_all!(file.parent().unwrap_or(directory)).map_err(fn(e): "$e")?
+        write_bytes!(file, bytes.clone()).map_err(fn(e): "$e")?
+    contents.links.write!(directory, &contents.files, windows)?
+    if git:
+        init!(directory)?
+    if ignore:
+        write_text!(directory.join(".gitignore"), "/build/\n").map_err(fn(e): "$e")?
+    match workspace:
+        .Some((manifest, text)) =>
+            write_text!(manifest, text).map_err(fn(e): "$e")?
+        .None => ()
+    .Ok("created ${contents.what} `$name` in $directory${contents.from}")
+
+## The name of a package in `directory`: letters, digits, `_` and `-`
+## (`cli.name.hyphen`).
+fn package_name(directory: Path) -> Result[string, string]:
+    name := directory.normalize().file_name().ok_or("`hd new` needs a directory with a name")?
+    if name.contains("."):
+        return .Err(
+            "the package name `$name` contains `.`; a dot separates modules, so choose another name",
+        )
+    starts := name.chars().next().is_some_and(fn(c): c.is_ascii_alphabetic() || c == '_')
+    if !starts || !name.chars().all(fn(c): c.is_ascii_alphanumeric() || c == '_' || c == '-'):
+        return .Err(
+            "`$name` is no package name: it holds letters, digits, `_` and `-`, and starts with a letter or `_`",
+        )
+    if name == "std":
+        # `cli.name.std.new`, before any write.
+        return .Err("no package is named `std`, the standard library's name; choose another name")
+    .Ok(name)
+
+## Whether `directory` is inside a git repository (`cli.new.vcs`).
+fn in_repository!(directory: Path) -> bool $ FsRead:
+    for above in directory.ancestors():
+        if stat!(above.join(".git")).is_ok_and(fn(entry): entry.is_some()):
+            return true
+    false
+
+fn init!(directory: Path) -> Result[void, string] $ Process:
+    status := Command::new("git").args(["init", "--quiet"]).current_dir(directory).status!()
+    if status != .Ok(0):
+        return .Err("`git init` failed in $directory; pass `--vcs none` to skip it")
+    .Ok(())
+
+## The manifest of the workspace above `directory`, and its text with that
+## as a member (`cli.new.workspace-member`). A workspace that lists it in
+## its `exclude` does not get it.
+fn member_of!(directory: Path) -> Result[(Path, string)?, string] $ FsRead:
+    real := canonicalize!(directory).map_err(fn(e): "$e")?
+    let .Some(parent) = real.parent() else:
+        return .Ok(.None)
+    let mut manifests = Manifests::new()
+    let .Some(found) = manifests.workspace!("$parent") else:
+        return .Ok(.None)
+    root := Path(found.directory)
+    let .Read(text, manifest) = manifests.at!(found.directory) else:
+        return .Ok(.None)
+    member := "${real.strip_prefix(root).unwrap_or(real)}".replace("\\", "/")
+    excluded := manifest.workspace.as_ref()
+        .is_some_and(fn(w):
+            w.exclude.any(fn(path): path.trim_end_matches("/") == member)
+        )
+    if excluded:
+        return .Ok(.None)
+    .Ok(add_to_workspace_list(text, "members", member).map(fn(new): (root.join("hd.toml"), new)))
+
+tests:
+    use pkg.command.machine.FakeLauncher
+    use pkg.deps.testing.json_repository
+    use std.console.{MemoryConsole, ScriptedInput}
+    use std.fs.{MemoryFs, read_text, symlink, walk}
+    use std.host.{ScriptedEnv, ScriptedSys}
+    use std.process.{ProcessError, ProcessOutput, ScriptedProcess}
+    use std.testing.it_each
+
+    it_each(
+        "the option forms of a template agree",
+        [
+            "-t acme/a@1.0.0 app",
+            "--template acme/a@1.0.0 app",
+            "--template=acme/a@1.0.0 app",
+            "app -t acme/a@1.0.0",
+        ],
+        body=fn!(line: string):
+            assert_equal(
+                options(line.split(" ").collect()),
+                .Ok(Options { template: .Some("acme/a@1.0.0"), path: .Some("app") }),
+            )
+    )
+
+    it_each(
+        "a command line it cannot read is an error",
+        [
+            ("--app --lib", "`hd new` takes `--app` or `--lib`, not both"),
+            (
+                "-t a/b --app",
+                "`--template` takes the template's files as they are, so it takes no `--app`",
+            ),
+            (
+                "-t a/b --lib",
+                "`--template` takes the template's files as they are, so it takes no `--lib`",
+            ),
+            (
+                "--pages -t a/b",
+                "`--template` takes the template's files as they are, so it takes no `--pages`",
+            ),
+            ("-t", "`--template` needs a value: TEMPLATE[@QUERY]"),
+            ("-t a/b --template c/d", "`hd new` takes at most one `--template`"),
+            ("--vcs", "`--vcs` needs a value: `none`"),
+            ("--vcs=git", "`--vcs` takes `none`, not `git`"),
+            ("--application", "`hd new` has no option `--application`"),
+            ("a b", "`hd new` takes at most one PATH"),
+        ],
+        body=fn!(row: (string, string)):
+            assert_equal(options(row._0.split(" ").collect()).err(), .Some(row._1))
+    )
+
+    ## A machine for `hd new`: a disk, a terminal that answers, and git.
+    struct World:
+        files: *mut MemoryFs = MemoryFs::new()
+        console: *mut MemoryConsole = MemoryConsole::new()
+        process: *mut ScriptedProcess = ScriptedProcess::new()
+        answers: List[string] = []
+
+    impl World:
+        fn new!(files: List[(string, string)] = [], answers: List[string] = []) -> World:
+            world := World { answers: answers.clone() }
+            world.console.stdin_is_terminal = !answers.is_empty()
+            world.process.reply_status("git", .Ok(0))
+            $.with(FsWrite=world.files):
+                create_dir_all!(Path("/work")).unwrap()
+                for (path, text) in files:
+                    create_dir_all!(Path(path).parent().unwrap()).unwrap()
+                    write_text!(Path(path), text).unwrap()
+            world
+
+        ## Runs `hd new LINE` in `/work`: its status and what it printed.
+        fn run!(&self, line: string) -> (u8, string):
+            before := self.console.output().len() + self.console.error_output().len()
+            let args: List[string] = line.split(" ").filter(fn(word): word != "").collect()
+            status := $.with(
+                Console=self.console,
+                ConsoleInput=ScriptedInput::new(self.answers.clone()),
+                Env=ScriptedEnv::new({ "HOME": "/home/a" }),
+                FsRead=self.files,
+                FsWrite=self.files,
+                Launcher=box(FakeLauncher {}),
+                Machine=json_repository(),
+                Process=self.process,
+                Sys=ScriptedSys::new({ "current_dir": "/work", "os": "linux" }),
+            ):
+                run!(args)
+            let mut out = self.console.output()
+            out.extend(self.console.error_output())
+            (status, out.slice(before, out.len()).join(""))
+
+        fn text!(&self, path: string) -> string:
+            $.with(FsRead=self.files):
+                read_text!(Path(path)).unwrap_or("no $path")
+
+        ## The files under `/work`.
+        fn files!(&self) -> string:
+            $.with(FsRead=self.files):
+                entries := walk!(Path("/work")).unwrap()
+                let paths: List[string] = entries.iter()
+                    .filter(fn(e): e.kind != .Directory)
+                    .map(fn(e): "${e.path}".strip_prefix("/work/").unwrap_or(""))
+                    .collect()
+                paths.join(" ")
+
+    it("an application"):
+        world := World::new!()
+        assert_equal(
+            world.run!("--app my-app"),
+            (0, "created application package `my-app` in /work/my-app\n"),
+        )
+        assert_equal(
+            world.files!(),
+            "my-app/.gitignore my-app/hd.toml my-app/src/main.hd my-app/tests/my_app.hd",
+        )
+        assert_equal(
+            world.text!("/work/my-app/src/main.hd"),
+            "pub fn main() -> void \$ Console:\n    println(\"hello, world\")\n",
+        )
+        assert_equal(world.text!("/work/my-app/.gitignore"), "/build/\n")
+        ran := world.process.received_status()
+        assert_equal((ran.len(), ran[0].args.clone()), (1, ["init", "--quiet"]))
+        assert_equal(ran[0].current_dir, .Some(Path("/work/my-app")))
+
+    it("a library with pages, without a repository"):
+        world := World::new!()
+        assert_equal(
+            world.run!("--lib --pages --vcs none"),
+            (0, "created library package `work` in /work\n"),
+        )
+        assert_equal(world.files!(), ".github/workflows/docs.yml hd.toml src/lib.hd tests/work.hd")
+        assert(world.text!("/work/src/lib.hd").ends_with("\"hello, \${name}\"\n"))
+        pages := world.text!("/work/.github/workflows/docs.yml")
+        assert(pages.contains("setup-hd@9.8.7\n"))
+        assert(pages.contains("url: \${{ steps.deploy.outputs.page_url }}\n"))
+        assert(world.process.received_status().is_empty())
+
+    it("a package inside a repository starts none"):
+        world := World::new!([("/work/.git/HEAD", "")])
+        assert_equal(world.run!("--lib a")._0, 0)
+        assert_equal(world.files!(), ".git/HEAD a/hd.toml a/src/lib.hd a/tests/a.hd")
+
+    it("a terminal is asked for the kind and the pages"):
+        world := World::new!([], [" Library ", "Y"])
+        let (status, text) = world.run!("a")
+        assert_equal(status, 0)
+        assert_equal(
+            text,
+            "created library package `a` in /work/a\nCreate an application or a library? [app/lib] Publish the documentation to GitHub Pages? [y/N] ",
+        )
+        assert(world.files!().contains("docs.yml"))
+        assert_equal(World::new!([], ["x"]).run!("a")._0, 101)
+        let (status, text) = World::new!().run!("a")
+        assert_equal(status, 101)
+        assert(text.contains("`--app`") && text.contains("`--lib`"))
+
+    it_each("a file that is there stops it before any write", [
+        ("a/hd.toml", "--app a"),
+        ("a/.gitignore", "--lib a"),
+        ("a/src/main.hd", "--app a"),
+    ], body=fn!(row: (string, string)):
+        world := World::new!([("/work/${row._0}", "")])
+        assert_equal(
+            world.run!(row._1),
+            (101, "error: `/work/${row._0}` exists already, so `hd new` writes nothing\n"),
+        )
+        assert_equal(world.files!(), row._0)
+    )
+
+    it_each("a name that is no package's", [
+        (
+            "a.b",
+            "the package name `a.b` contains `.`; a dot separates modules, so choose another name",
+        ),
+        (
+            "9a",
+            "`9a` is no package name: it holds letters, digits, `_` and `-`, and starts with a letter or `_`",
+        ),
+        (
+            "a+b",
+            "`a+b` is no package name: it holds letters, digits, `_` and `-`, and starts with a letter or `_`",
+        ),
+        ("std", "no package is named `std`, the standard library's name; choose another name"),
+        ("/", "`hd new` needs a directory with a name"),
+    ], body=fn!(row: (string, string)):
+        world := World::new!()
+        assert_equal(world.run!("--app ${row._0}"), (101, "error: ${row._1}\n"))
+        assert_equal(world.files!(), "")
+    )
+
+    it("a package below a workspace becomes a member, unless it is excluded"):
+        manifest := "[workspace]\nmembers = [\"a\"]\nexclude = [\"old/\"]\n"
+        world := World::new!([("/work/hd.toml", manifest)])
+        assert_equal(world.run!("--lib --vcs none libs/b")._0, 0)
+        members := world.text!("/work/hd.toml")
+        assert(members.contains("\"a\"") && members.contains("\"libs/b\""), reason=members)
+        assert_equal(world.run!("--lib --vcs none old")._0, 0)
+        assert_equal(world.text!("/work/hd.toml"), members)
+
+    it("a failure of git names the flag that leaves it out"):
+        let mut world = World::new!()
+        world.process = ScriptedProcess::new()
+        assert_equal(
+            world.run!("--lib a"),
+            (101, "error: `git init` failed in /work/a; pass `--vcs none` to skip it\n"),
+        )
+
+    it("a template's files are fetched, with the new package's name"):
+        machine := json_repository()
+        $.with(FsRead=machine.files, Machine=machine):
+            found := template!("acme/json@1.2.0", "shop", "/cache", false).unwrap()
+            files := found.files.map(fn(f): (f._0, string::from_utf8_lossy(f._1.clone())))
+            assert_equal(
+                files,
+                [("hd.toml", "[package]\nname = \"shop\"\n"), ("src/lib.hd", "pass")],
+            )
+            assert_equal(found.from, " from github.com/acme/json@1.2.0")

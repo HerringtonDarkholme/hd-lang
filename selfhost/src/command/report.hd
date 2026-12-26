@@ -23,7 +23,7 @@ pub fn error_at(code: string?, message: string, file: string, line: u32?) -> Rep
     Report { code, message, place: Place { file: .Some(file), line: line.map(fn(n): u64(n)) } }
 
 pub struct Reporter:
-    json: bool
+    pub json: bool
     errors: u64 = 0
     warnings: u64 = 0
 

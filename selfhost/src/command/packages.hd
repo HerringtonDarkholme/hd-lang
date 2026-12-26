@@ -1,0 +1,292 @@
+## What the dependency commands share (Dependency Commands, `cli.dep.*`):
+## `hd add`, `hd update`, `hd remove` and `hd fetch`. Each computes its
+## whole result first, the edited `hd.toml` and the tidied `hd.sum`, and
+## writes last, so an error leaves both files as they were
+## (`cli.dep.unchanged-on-error`). None asks a question
+## (`cli.dep.no-question`).
+##
+## Cost: per command one parse of each member's manifest and of `hd.sum`,
+## and one selection.
+use pkg.command.places.{cache_root, here}
+use pkg.command.report.{HD_FAILURE, Reporter, error_at}
+use pkg.deps.commands.{Change, Package, Refused}
+use pkg.deps.machine.Machine
+use pkg.deps.remote.Remote
+use pkg.deps.select.{Edited, Request, Selection, select}
+use pkg.deps.sum.Sum
+use pkg.deps.workspace.{Manifests, Start, read_sum, shown_from}
+use pkg.diag.record.{Place, Report, error}
+use pkg.host.Launcher
+use pkg.project.manifest.parse_manifest
+use pkg.project.problems.{package_name_problem, problems}
+use std.collections.Set
+use std.console.{eprintln, println}
+use std.fs.{FsRead, FsWrite, canonicalize, read_text, remove, rename, write_text}
+use std.host.{Env, Sys}
+use std.path.Path
+use std.process.Process
+
+let REQUIREMENT: string = "invalid-requirement"
+
+## The package a command edits.
+pub struct Target:
+    command: string
+    pub package: Package
+    # The packages selection starts at, and the directory of their `hd.sum`.
+    start: Start
+
+impl Target:
+    ## The package that `hd COMMAND` works on (`cli.dep.package-only`,
+    ## `cli.dep.workspace-member-only`).
+    pub fn open!(command: string) -> Result[Target, string] $ FsRead + Sys:
+        let mut manifests = Manifests::new()
+        directory := match manifests.mode!("${here()?}"):
+            .Package(directory) => directory
+            .Workspace(_) =>
+                return .Err(
+                    "`hd $command` edits one package's requirements, and this is a workspace root; run it in a member's directory",
+                )
+            .Outside =>
+                return .Err(
+                    "`hd $command` works on a package, and no `hd.toml` is at or above here; create a package with `hd new`",
+                )
+        package := match manifests.at!(directory):
+            .Read(text, manifest) => Package { directory, text, manifest: manifest.clone() }
+            .Broken(message, _) => return .Err("hd.toml: $message")
+            .Missing => return .Err("hd.toml: not found")
+        .Ok(Target { command, package, start: manifests.start!(directory) })
+
+    ## Runs `plan`, and makes its change: selects with the edited `hd.toml`,
+    ## fetches each version the cache lacks, and then writes that file and
+    ## an `hd.sum` that holds one line for each selected version, one for
+    ## each manifest selection read, and no other entry
+    ## (`cli.dep.select`, `cli.dep.tidy-assets`). A version's line that is
+    ## there is kept (`cli.sum.keep`).
+    pub fn change!(
+        &self,
+        reporter: &mut Reporter,
+        plan: fn!(&Package, &mut Remote) -> Result[Change, Refused] $ FsRead + Machine,
+    ) -> u8 $ Console + Env + FsRead + FsWrite + Launcher + Machine + Process + Sys:
+        cache := match cache_root():
+            .Ok(cache) => cache
+            .Err(why) => return reporter.command_fail(self.command, why)
+        let mut remote = Remote::new("$cache")
+        match plan!(&self.package, &mut remote):
+            .Ok(change) =>
+                match self.commit!(reporter, &change, &mut remote):
+                    .Ok(()) => made(reporter, &change)
+                    .Err(status) => status
+            .Err(refused) if refused.usage => reporter.command_fail(self.command, refused.message)
+            .Err(refused) =>
+                let mut report = error(refused.message)
+                report.code = refused.code
+                reporter.stop(&[report])
+
+    ## Selects for `change` and writes it, or reports what is wrong and gives
+    ## the command's status.
+    fn commit!(
+        &self,
+        reporter: &mut Reporter,
+        change: &Change,
+        remote: &mut Remote,
+    ) -> Result[void, u8] $ Console + FsRead + FsWrite + Launcher + Machine + Process:
+        shown := self.package.directory
+        edited := Edited { directory: shown, text: change.edited }
+        toolchain := $.use(Launcher).version()
+        found := match invalid!(shown, &self.start.members, .Some(&edited), toolchain):
+            .Ok(found) => unplaced(found, &change.new_lines)
+            .Err(why) => return .Err(reporter.command_fail(self.command, why))
+        if reporter.reports(&found):
+            return .Err(reporter.finish(HD_FAILURE))
+        sum := match sum!(shown, self.start.sum_directory):
+            .Ok(sum) => sum
+            .Err(report) => return .Err(reporter.stop(&[report]))
+        request := Request {
+            members: self.start.members.clone(),
+            edited: .Some(edited),
+            sum,
+            mode: .Record,
+            toolchain,
+        }
+        selection := match selected!(shown, request, remote):
+            .Ok(selection) => selection
+            .Err(reports) => return .Err(reporter.stop(&unplaced(reports, &change.new_lines)))
+        let mut files: List[(Path, string)] = []
+        if change.edited != self.package.text:
+            files.push((Path(shown).join("hd.toml"), change.edited))
+        path := Path(self.start.sum_directory).join("hd.sum")
+        text := Sum { entries: selection.sums }.text()
+        # With no file and no entry there is nothing to write
+        # (`cli.dep.path`).
+        if text != read_text!(path).unwrap_or(""):
+            files.push((path, text))
+        match write_files!(&files):
+            .Ok(()) => .Ok(())
+            .Err(why) => .Err(reporter.command_fail(self.command, why))
+
+## The end of a command that made `change`, with what it says of it.
+fn made(reporter: &Reporter, change: &Change) -> u8 $ Console:
+    if !reporter.json:
+        for line in &change.lines:
+            println(*line)
+    for note in &change.notes:
+        eprintln("hd: note: ${*note}")
+    reporter.finish(0)
+
+## `hd fetch` (`cli.dep.fetch-assets`, `cli.dep.workspace-fetch`): selects
+## for the package, or for every member of its workspace, fetches each
+## version the cache lacks, and adds each `hd.sum` line that the selection
+## needs and the file lacks. It changes no entry (`cli.sum.keep`), and with
+## only path requirements it writes no `hd.sum` (`cli.dep.path`).
+pub fn fetch!(
+) -> Result[
+    void,
+    List[Report],
+] $ Console + Env + FsRead + FsWrite + Launcher + Machine + Process + Sys:
+    let mut manifests = Manifests::new()
+    let (shown, start) = match manifests.mode!("${here().map_err(plain)?}"):
+        .Package(directory) => (directory, manifests.start!(directory))
+        .Workspace(found) =>
+            (
+                found.directory,
+                Start {
+                    sum_directory: found.directory,
+                    members: found.members.map(fn(m): m.directory)
+                }
+            )
+        .Outside =>
+            return .Err(
+                plain(
+                    "`hd fetch` works on a package, and no `hd.toml` is at or above here; create a package with `hd new`",
+                ),
+            )
+    toolchain := $.use(Launcher).version()
+    found := invalid!(shown, &start.members, .None, toolchain).map_err(plain)?
+    if !found.is_empty():
+        return .Err(found)
+    sum := sum!(shown, start.sum_directory).map_err(fn(report): [report])?
+    cache := "${cache_root().map_err(plain)?}"
+    request := Request { members: start.members, sum: sum.clone(), mode: .Record, toolchain }
+    selection := selected!(shown, request, &mut Remote::new(cache))?
+    let mut entries = sum.entries.clone()
+    for (key, hash) in selection.sums:
+        _ := entries.get_or_insert(key, hash)
+    if entries.len() == sum.entries.len():
+        return .Ok(())
+    path := Path(start.sum_directory).join("hd.sum")
+    write_files!(&[(path, Sum { entries }.text())]).map_err(plain)
+
+fn plain(message: string) -> List[Report]:
+    [error(message)]
+
+## The `hd.sum` in `directory`, or the report of why it cannot be read.
+fn sum!(shown: string, directory: string) -> Result[Sum, Report] $ FsRead:
+    file := shown_from(shown, "${Path(directory).join("hd.sum")}")
+    read_sum!(directory).map_err(fn(e): error_at(.None, e.message, file, .Some(u32(e.line))))
+
+## The selection of `request`, or the reports of its problems, each at its
+## line of an `hd.toml` as the directory `shown` names it.
+fn selected!(
+    shown: string,
+    request: Request,
+    remote: &mut Remote,
+) -> Result[Selection, List[Report]] $ FsRead + Machine:
+    selection := select!(request, remote)
+    if selection.problems.is_empty():
+        return .Ok(selection)
+    .Err(
+        selection.problems.map(
+            fn(p):
+                error_at(
+                    p.code,
+                    p.message,
+                    manifest_file(shown, p.place.directory),
+                    .Some(p.place.line),
+                )
+        )
+    )
+
+fn manifest_file(shown: string, directory: string) -> string:
+    shown_from(shown, "${Path(directory).join("hd.toml")}")
+
+## Each member's requirements that break a rule of the manifest alone
+## (`cli.dep.invalid`), or whose path names no package
+## (`module.path-dep.no-package`); selection leaves them out. `edited` is
+## the manifest a command is about to write, read in place of its file.
+fn invalid!(
+    shown: string,
+    members: &List[string],
+    edited: (&Edited)?,
+    toolchain: string,
+) -> Result[List[Report], string] $ FsRead:
+    let mut out: List[Report] = []
+    let mut manifests = Manifests::new()
+    for member in members:
+        directory := *member
+        path := Path(directory).join("hd.toml")
+        manifest := match edited:
+            .Some(edited) if edited.directory == directory =>
+                box(parse_manifest(edited.text).map_err(fn(e): "$path: ${e.message}")?)
+            _ => manifests.manifest!(directory)?.ok_or("not found: $path")?
+        file := manifest_file(shown, directory)
+        match package_name_problem(&*manifest):
+            .Some(p) => out.push(error_at(.Some(p.code), p.message, file, .Some(p.line)))
+            .None => ()
+        # Of a line that breaks a rule of its own no more is said.
+        let mut lines: Set[u32] = Set::new()
+        for p in problems(&*manifest, toolchain):
+            _ := lines.insert(p.line)
+            if p.code == REQUIREMENT:
+                out.push(error_at(.Some(p.code), p.message, file, .Some(p.line)))
+        for table in [&manifest.dependencies, &manifest.dev_dependencies]:
+            for r in table:
+                let .Some(path) = r.path else:
+                    continue
+                if lines.contains(&r.line):
+                    continue
+                required := match canonicalize!(Path(directory).join(path)):
+                    # A manifest that cannot be read ends the command.
+                    .Ok(found) => manifests.declares_package!("$found")?
+                    .Err(_) => false
+                if !required:
+                    why := "`${r.key}` requires the directory `$path`, which holds no package: it has no `hd.toml` with a `[package]` section"
+                    out.push(error_at(.Some(REQUIREMENT), why, file, .Some(r.line)))
+    .Ok(out)
+
+## `reports` without the place of each at a line of `lines` in the
+## package's own manifest: the manifest on disk does not have that line.
+fn unplaced(reports: List[Report], lines: &List[u32]) -> List[Report]:
+    let new: Set[u64] = lines.iter().map(fn(line): u64(*line)).collect()
+    reports.map(fn(report):
+        place := &report.place
+        own := place.file == .Some("hd.toml") && place.line.is_some_and(fn(n): new.contains(&n))
+        let mut out = report.clone()
+        if own:
+            out.place = Place {}
+        out
+    )
+
+## Writes every file, each through a file beside it, so that a file is never
+## half written and a failure to write one changes none. A file that is a
+## link stays one.
+fn write_files!(files: &List[(Path, string)]) -> Result[void, string] $ FsRead + FsWrite + Process:
+    let mut staged: List[(Path, Path)] = []
+    let failed: string? = .None
+    for (named, text) in files:
+        path := canonicalize!(named).unwrap_or(named)
+        beside := path.with_file_name(
+            ".${path.file_name().unwrap_or("")}.${$.use(Process).id()}.tmp",
+        )
+        staged.push((beside, path))
+        failed = write_text!(beside, text).err().map(fn(e): "$e")
+        if failed.is_some():
+            break
+    match failed:
+        .None => ()
+        .Some(why) =>
+            for (beside, _) in staged:
+                _ := remove!(beside)
+            return .Err(why)
+    for (beside, path) in staged:
+        rename!(beside, path).map_err(fn(e): "$e")?
+    .Ok(())

@@ -158,6 +158,7 @@ module = "bin.hd"
 Args = true
 Clock = true
 Console = true
+ConsoleInput = true
 Env = true
 FsRead = true
 FsWrite = true

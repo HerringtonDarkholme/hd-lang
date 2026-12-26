@@ -1,0 +1,101 @@
+## A machine for the tests of the package commands.
+use pkg.command.machine.FakeLauncher
+use pkg.deps.machine.Machine
+use pkg.deps.testing.{FakeMachine, json_repository}
+use pkg.host.Launcher
+use std.console.MemoryConsole
+use std.fs.{Entry, FsError, FsRead, FsWrite, MemoryFs, create_dir_all, read_text, walk, write_text}
+use std.host.{Env, ScriptedEnv, ScriptedSys, Sys}
+use std.path.Path
+use std.process.{Process, ScriptedProcess}
+
+## A disk, git with the
+## repository github.com/acme/json, and what a command prints.
+pub struct World:
+    files: *mut MemoryFs
+    # Each question that commands asked about the files.
+    asked: *mut List[string] = box([])
+    git: *mut FakeMachine
+
+impl World:
+    ## A world with `files` on its disk, whose working directory is `/work`.
+    pub fn new!(files: List[(string, string)]) -> World:
+        git := json_repository()
+        $.with(FsWrite=git.files):
+            create_dir_all!(Path("/work")).unwrap()
+            for (path, text) in files:
+                create_dir_all!(Path(path).parent().unwrap()).unwrap()
+                write_text!(Path(path), text).unwrap()
+        World { files: git.files, git }
+
+    ## Runs a command with the words of `line`: its status, its output and
+    ## its error output.
+    pub fn run!(
+        &self,
+        command: fn!(List[
+            string,
+        ]) -> u8 $ Console + Env + FsRead + FsWrite + Launcher + Machine + Process + Sys,
+        line: string,
+    ) -> (u8, string, string):
+        console := MemoryConsole::new()
+        let args: List[string] = line.split(" ").filter(fn(word): word != "").collect()
+        $.with(
+            Console=console,
+            Env=ScriptedEnv::new({ "HOME": "/home/a" }),
+            FsRead=box(Counted { files: self.files, asked: self.asked }),
+            FsWrite=self.files,
+            Launcher=box(FakeLauncher {}),
+            Machine=self.git,
+            Process=ScriptedProcess::new(),
+            Sys=ScriptedSys::new({ "current_dir": "/work", "os": "linux" }),
+        ):
+            status := command!(args)
+            (status, console.output().join(""), console.error_output().join(""))
+
+    ## Each version that a fetch started for.
+    pub fn fetched(&self) -> List[string]:
+        self.git.fetched.clone()
+
+    ## How often commands asked about the files so far.
+    pub fn questions(&self) -> usize:
+        self.asked.len()
+
+    pub fn text!(&self, path: string) -> string:
+        $.with(FsRead=self.files):
+            read_text!(Path(path)).unwrap_or("no $path")
+
+    ## The path of each file below `directory`.
+    pub fn files!(&self, directory: string) -> string:
+        $.with(FsRead=self.files):
+            entries := walk!(Path(directory)).unwrap()
+            let paths: List[string] = entries.iter()
+                .filter(fn(e): e.kind != .Directory)
+                .map(fn(e): "${e.path}")
+                .collect()
+            paths.join(" ")
+
+## The files of `files`, which writes down each question about them.
+struct Counted:
+    files: *mut MemoryFs
+    asked: *mut List[string]
+
+impl FsRead for Counted:
+    fn read_bytes!(&self, path: Path) -> Result[List[u8], FsError]:
+        self.asked.push("read $path")
+        self.files.read_bytes!(path)
+
+    fn read_text!(&self, path: Path) -> Result[string, FsError]:
+        self.asked.push("read $path")
+        self.files.read_text!(path)
+
+    fn list_dir!(&self, path: Path) -> Result[List[Entry], FsError]:
+        self.asked.push("list $path")
+        self.files.list_dir!(path)
+
+    fn stat!(&self, path: Path) -> Result[Entry?, FsError]:
+        self.asked.push("stat $path")
+        self.files.stat!(path)
+
+    fn canonicalize!(&self, path: Path) -> Result[Path, FsError]:
+        self.asked.push("canonicalize $path")
+        self.files.canonicalize!(path)
