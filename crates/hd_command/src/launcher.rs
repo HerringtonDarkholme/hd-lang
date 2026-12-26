@@ -151,14 +151,13 @@ struct Held(Option<Arc<LockFile>>);
 impl Answer {
     /// Waits on a thread of its own, and gives `reply` the answer. The
     /// compiler may run there, so it has a pool worker's stack.
-    ///
-    /// cost: one thread for each wait on another process or on the compiler.
     fn later(
         wait: Box<dyn FnOnce() -> Answered + Send>,
         reply: impl FnOnce(Answered) + Send + 'static,
     ) {
         let thread = std::thread::Builder::new().stack_size(hd_sched::pool::WORKER_STACK);
         // Where no thread starts, `reply` is dropped, and the call fails.
+        // cost: one thread for each wait on another process or on the compiler.
         let _ = thread.spawn(move || reply(wait()));
     }
 }
