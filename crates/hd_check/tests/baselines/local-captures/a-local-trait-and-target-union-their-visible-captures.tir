@@ -6,12 +6,12 @@ trait Source:
 > app/main/Source.wrapped
 >   local $0 self: Self [param read]
 >   local $1 held: Held[Self] [param read]
->   local $2 value: U [param read]
+>   local $2 value: wrapped#0 [param read]
 >   %9 = Block %8 : i32
             value: Self
         fn inner[U](held: Held, value: U) -> U:
->   %3 = Block %2 : U
->   %4 = Closure #1 : fn(Held[Self], U) -> U
+>   %3 = Block %2 : wrapped#0
+>   %4 = Closure #1 : fn(Held[Self], wrapped#0) -> wrapped#0
             trait Pick:
                 fn pick(self, value: U) -> U
             impl Pick for Held:
@@ -27,8 +27,8 @@ trait Source:
 >   %2 = Read move [%1 .value] : U
             held.pick(value)
 >   %0 = Read move [$1] : Held[Self]
->   %1 = Read move [$2] : U
->   %2 = Call app/main/Source.wrapped.local#1.Pick.pick for Held[Self] [U] via Impl (%0, %1) : U
+>   %1 = Read move [$2] : wrapped#0
+>   %2 = Call app/main/Source.wrapped.local#1.Pick.pick for Held[Self] [wrapped#0] via Impl (%0, %1) : wrapped#0
         inner(Held { value: self }, +3)
 >   %5 = Closure #1 : fn(Held[Self], i32) -> i32
 >   %6 = Read move [$0] : Self

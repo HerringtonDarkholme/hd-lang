@@ -17,7 +17,7 @@ use std.mem.replace
 
 use pkg.emit.rt.program.Program
 use pkg.emit.rt.start.start
-use pkg.emit.sym.{DataAddr, Global, Sym}
+use pkg.emit.sym.{DataAddr, Global, Sym, with_parts}
 use pkg.emit.unit.{CountAction, Ins, LOCAL}
 use pkg.hash.xxh3.Hash128
 use pkg.link.audit
@@ -234,11 +234,14 @@ fn entry(l: &mut Linker, input: &Input) -> Result[List[u32], string]:
 # of units has.
 fn settled(s: &Sym, placed: &List[u32]) -> Sym:
     match s:
-        .Helper(.TestInitWalk(inits, graph)) =>
-            let mut graph = graph.clone()
-            graph.at.data = placed[graph.at.data & ~LOCAL]
-            graph.scratch.data = placed[graph.scratch.data & ~LOCAL]
-            .Helper(.TestInitWalk(inits.clone(), graph))
+        .Helper(.Shaped(of)) =>
+            match &*of:
+                .TestInitWalk(inits, graph) =>
+                    let mut graph = graph.clone()
+                    graph.at.data = placed[graph.at.data & ~LOCAL]
+                    graph.scratch.data = placed[graph.scratch.data & ~LOCAL]
+                    .Helper(with_parts(.TestInitWalk(inits.clone(), graph)))
+                _ => s.clone()
         _ => s.clone()
 
 # The optimizer's step. A build that is not optimized folds its inits'
@@ -398,7 +401,7 @@ tests:
 
     it("a program whose code stays stored links as one read whole"):
         flag := Global.Storage(key(50), 0, 0)
-        glue := Sym.Helper(.DropParts([leaf(0)], [(0, .Address(0, true))]))
+        glue := Sym.Helper(with_parts(.DropParts([leaf(0)], [(0, .Address(0, true))])))
         let mut main = unit(
             "main",
             [.Inst(key(1)), .Inst(key(3)), glue, host("seen"), .Helper(.CanCancel)],

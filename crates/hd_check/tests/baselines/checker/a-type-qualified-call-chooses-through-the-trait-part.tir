@@ -31,4 +31,4 @@ fn run() -> i32:
     y := Y::make()
     b := Y::build(&Y { v: +3 })
     x.v + b
-> error: main.hd:541..550: ambiguous-method: `Y::make` is ambiguous: the traits `Make` and `Build` each supply it; write `Trait::make(..)`
+> error: main.hd:541..550: ambiguous-method: `Y::make` is ambiguous: the traits `Build` and `Make` each supply it; write `Trait::make(..)`

@@ -27,7 +27,7 @@ use hd_types::{Ty, TyData, TyList};
 use super::opt_answers::{flags, opt, unhex};
 use super::opt_stage::{COLLECT, Made, Message};
 use super::own::scans::Scans;
-use super::own::{Node, Settling};
+use super::own::{Marking, Node, Settling};
 use super::{Env, lock};
 
 /// What a collection starts from (`pkg.mono.collect.Roots`).
@@ -67,6 +67,7 @@ const COLLECTED: u8 = 0;
 const BUG: u8 = 1;
 const TOO_DEEP: u8 = 2;
 const BITCAST_SIZE: u8 = 3;
+const UNWRITTEN: u8 = 5;
 
 /// Words that follow their tables, whose rows they hold.
 pub(super) struct Rows<'a> {
@@ -149,18 +150,6 @@ fn defs(r: &mut Reader<'_>, t: &Tables) -> Option<Vec<DefId>> {
     let mut out = Vec::new();
     while !r.at_end() {
         out.push(t.def(r.u32())?);
-    }
-    r.ok().then_some(out)
-}
-
-/// A dispatcher's arms: a type each, or none for a number with no code.
-fn arms(r: &mut Reader<'_>, t: &Tables) -> Option<Vec<Option<Ty>>> {
-    let mut out = Vec::new();
-    while !r.at_end() {
-        out.push(match r.u32() {
-            NONE => None,
-            row => Some(t.ty(row)?),
-        });
     }
     r.ok().then_some(out)
 }
@@ -254,12 +243,12 @@ impl Env<'_> {
             return Some(Ok(Ok(program)));
         }
         let message = match status {
-            BUG | TOO_DEEP => r.str().to_owned(),
+            BUG | TOO_DEEP | UNWRITTEN => r.str().to_owned(),
             _ => String::new(),
         };
         let error = match status {
             BUG => NotImplemented::bug(Stage::Collect, message.clone()),
-            TOO_DEEP => NotImplemented::new(Stage::Collect, message.clone()),
+            TOO_DEEP | UNWRITTEN => NotImplemented::new(Stage::Collect, message.clone()),
             BITCAST_SIZE => NotImplemented::limit(
                 Stage::Collect,
                 hd_base::Limit::BitcastSize,
@@ -315,16 +304,13 @@ impl Env<'_> {
         let bytes = unhex(words)?;
         let r = &mut Reader::new(&bytes);
         if kind == "c_owned" {
+            // A body the stage wrote (`pkg.mono.asked.Written`).
+            let t = self.read_told(r, told)?;
+            let (reader, ty) = (r.u32(), t.ty(r.u32()));
             let (pool, paths, syms) = self.tables();
             let body = hd_tir::wire::read_told_body(r, pool, paths, syms, told)?;
             let mut w = Message::new(told);
-            match self.own_generated(body) {
-                Ok(body) => {
-                    w.u8(1);
-                    w.u32(given.hold(Arc::new(body)));
-                }
-                Err(error) => Self::give_error(error, given, &mut w),
-            }
+            self.give_owned(body, reader, ty, given, &mut w)?;
             return Some(w.finish());
         }
         let t = self.read_told(r, told)?;
@@ -392,8 +378,22 @@ impl Env<'_> {
                 let node = (t.def(r.u32())?, t.list(r.u32())?);
                 self.answer_instance(kind, node, given, w)
             }
-            "c_supplied" | "c_written" | "c_crossing" | "c_step" => {
-                self.answer_generated(kind, r, t, given, w)
+            "c_supplied" => {
+                match self.supplied_family(t.def(r.u32())?, t.ty(r.u32())?) {
+                    Ok(family) => {
+                        if let Some(family) = opt(family, w) {
+                            return self.rows(w, |rows| {
+                                rows.defs(&family);
+                                Some(())
+                            });
+                        }
+                    }
+                    Err(error) => Self::give_error(error, given, w),
+                }
+                Some(())
+            }
+            "c_number" | "c_code" | "c_served" => {
+                self.answer_written(kind, t.def(r.u32())?, t.ty(r.u32())?, w)
             }
             "c_inlined" => {
                 match self.inlined_instance((t.def(r.u32())?, t.list(r.u32())?)) {
@@ -529,62 +529,75 @@ impl Env<'_> {
         }
     }
 
-    /// Answers of bodies the compiler writes.
-    fn answer_generated(
+    /// The body that the stage wrote, after the ownership passes. A call's
+    /// body (0) is its number alone: its one call is known, so only the link
+    /// reads the owned form. So is that of an instance at `ty` (1) whose
+    /// scan by an earlier build stands. A dispatcher (2) goes whole.
+    fn give_owned(
         &self,
-        kind: &str,
-        r: &mut Reader<'_>,
-        t: &Tables,
+        body: Body,
+        reader: u32,
+        ty: Option<Ty>,
         given: &mut Given,
         w: &mut Message<'_>,
     ) -> Option<()> {
-        let item = t.def(r.u32())?;
-        let made = match kind {
-            "c_supplied" => match self.supplied_family(item, t.ty(r.u32())?) {
-                Ok(Some(family)) => {
-                    w.u8(1);
-                    return self.rows(w, |rows| {
-                        rows.defs(&family);
-                        Some(())
-                    });
-                }
-                Ok(None) => Ok(None),
-                Err(error) => Err(error),
-            },
-            "c_written" => {
-                let (ty, holds) = (t.ty(r.u32())?, r.u32() != 0);
-                let key = ProgramEnv::intrinsic(self, item)?;
-                let made = self.dbg_body(item, &key, ty, holds);
-                let n = self.node(item, self.run.pool.list(&[ty]));
-                // Its number alone where an earlier build's scan of it
-                // stands.
-                match made {
-                    Ok(body) if !self.kept_scans(&[n]).is_empty() => {
-                        w.u8(3);
-                        w.u32(given.hold(Arc::new(body)));
-                        return Some(());
-                    }
-                    made => made.map(|body| Some(vec![body])),
-                }
-            }
-            "c_crossing" => {
-                (self.crossing_run_body(item, &arms(r, t)?)).map(|body| Some(vec![body]))
-            }
-            _ => (self.step_pick_body(item, &arms(r, t)?)).map(|body| Some(vec![body])),
+        let (about, marking) = match ty {
+            Some(ty) => (self.run.pool.list(&[ty]), Marking::Instance),
+            None => (TyList::EMPTY, Marking::Template),
         };
-        match made {
-            Err(error) => Self::give_error(error, given, w),
-            Ok(None) => w.u8(0),
-            Ok(Some(bodies)) => {
-                w.u8(1);
-                w.len_of(&bodies);
-                for body in bodies {
-                    let body = Arc::new(body);
-                    self.give_body(Some(&body), &body, given, w)?;
-                }
+        let item = body.item;
+        let body = match self.owned_generated(body, about, marking) {
+            Ok(body) => Arc::new(body),
+            Err(error) => {
+                Self::give_error(error, given, w);
+                return Some(());
             }
+        };
+        let scanned = || !self.kept_scans(&[self.node(item, about)]).is_empty();
+        if reader == 0 || reader == 1 && scanned() {
+            w.u8(3);
+            w.u32(given.hold(body));
+            return Some(());
         }
-        Some(())
+        w.u8(1);
+        w.u32(1);
+        self.give_body(Some(&body), &body, given, w)
+    }
+
+    /// What the body that the stage writes for the function `item` of std at
+    /// `ty` holds and the driver alone knows (`pkg.program.written.Says`).
+    fn answer_written(&self, kind: &str, item: DefId, ty: Ty, w: &mut Message<'_>) -> Option<()> {
+        match kind {
+            "c_number" => {
+                let key = ProgramEnv::intrinsic(self, item)?;
+                w.u64(match &*key {
+                    "build_id" => self.build_id(),
+                    "type_number" => self.type_number(ty),
+                    _ => {
+                        // ruled out: std instantiates `interface_of` only at
+                        // the trait value of `remote::[T]` or of a remote
+                        // reference.
+                        let TyData::TraitValue { def, args, .. } = self.run.pool.get(ty) else {
+                            return None;
+                        };
+                        self.interface(def, args)
+                    }
+                });
+                Some(())
+            }
+            "c_code" => self.write_ty(self.crossing_code(item, ty)?, w),
+            _ => self.rows(w, |rows| {
+                let served = self.served(ty);
+                rows.count(served.len());
+                for one in served {
+                    rows.def(one.trait_);
+                    rows.list(one.args)?;
+                    rows.def(one.impl_.unwrap_or(DefId::NONE));
+                    rows.words.u64(one.interface);
+                }
+                Some(())
+            }),
+        }
     }
 
     /// A byte that is 2, then the error's number.

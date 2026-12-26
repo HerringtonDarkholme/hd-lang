@@ -1,4 +1,4 @@
-## `for` and ranges (`Ck::for_expr`, `Ck::iterate` and `Ck::range_expr`).
+## `for` and ranges.
 ##
 ## `for p in e:` runs over the iterator protocol: `into_iter`, unless `e` is
 ## an iterator already, then a loop around `next` and a match on its option,
@@ -7,6 +7,7 @@
 ##
 ## Cost: two solves of the loop's goals, two more when the source holds open
 ## literals, and the pattern's match.
+use std.mem.replace
 use pkg.check.report.{
     REPORTED,
     error_value,
@@ -29,10 +30,11 @@ use pkg.syntax.token.{DOT_DOT, DOT_DOT_EQ, KW_TRUE}
 use pkg.tir.body.{Callee, L_ASSIGNED, Providers, READ_COPY, READ_USE}
 use pkg.tir.tag.{BREAK, IF, MATCH, NEW_STRUCT}
 use pkg.types.canon.TraitRef
+use pkg.types.few.Few
 use pkg.types.intern.{MEMBER, NONE}
 use pkg.types.pool.{BOOL, CHAR, NEVER, USIZE, VOID}
 use pkg.types.solver.variables
-use pkg.types.unify.{GENERAL, literal_default}
+use pkg.types.unify.{FLOAT_LIT, GENERAL, literal_default}
 
 # `a..b` and the other ranges: a struct of std, whose bounds have one type.
 pub fn range_expr(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
@@ -68,15 +70,27 @@ pub fn range_expr(ck: &mut Ck, n: usize, want: u32?) -> Result[Value, Declined]:
     match hint:
         .Some(h) if ck.is_open(element) && ck.class(element) != GENERAL => ck.expect_ty(element, h)?
         _ => pass
-    if !takes_range(ck, element):
-        # `expr.range.bound.numeric`
-        return wrong_value(ck, element, "a range's bounds are integers or floats", kids[0])
+    if is_unknown(ck, element):
+        ck.ranged.push((element, kids[0]))
+    else if !takes_range(ck, element):
+        return wrong_bound(ck, element, kids[0])
     if of != names.known.range_from:
         inclusive := ck.src.direct_token(n, DOT_DOT_EQ).is_some()
         values.push(ck.b.const_value(u32(BOOL), if inclusive: 1 else: 0))
     t := ck.applied(of, ck.names.pool.list(&[element]))
     record := ck.b.record(&values)
     .Ok((ck.b.emit(NEW_STRUCT, NONE, record, t, ck.syn(n)), t))
+
+fn wrong_bound(ck: &mut Ck, t: u32, n: usize) -> Result[Value, Declined]:
+    # `expr.range.bound.numeric`
+    wrong_value(ck, t, "a range's bounds are integers or floats", n)
+
+## Checks the bounds whose type was not known at their range.
+pub fn late_bounds(ck: &mut Ck) -> Result[void, Declined]:
+    for (t, n) in replace(&mut ck.ranged, []):
+        if !is_unknown(ck, t) && !takes_range(ck, t):
+            _ := wrong_bound(ck, t, n)?
+    .Ok(())
 
 # Whether a range may have bounds of the type `t`: a number, or a parameter
 # that `Integer` or `Float` bounds.
@@ -97,8 +111,7 @@ enum Cursor:
     # The answer waits on an open type.
     Waits
 
-# Whether `t` is an iterator, and then its item type, learned
-# (`Ck::iterator_item`).
+# Whether `t` is an iterator, and then its item type, learned.
 fn iterator_item(ck: &mut Ck, t: u32) -> Result[Cursor, Declined]:
     item := ck.infer.fresh(&mut ck.names.pool, GENERAL)
     goal := TraitRef {
@@ -117,10 +130,10 @@ fn iterator_item(ck: &mut Ck, t: u32) -> Result[Cursor, Declined]:
         _ if ck.names.pool.has_poison(goal.self_ty) =>
             meet_declared(ck)
             .Err(REPORTED)
-        _ => .Err("loop over an open type")
+        _ => .Err(not_known(ck, goal.self_ty, "loop's sequence", ck.at))
 
-# The open literals of `t`, each with the default type it takes.
-fn open_literals(ck: &mut Ck, t: u32) -> List[(u32, u32)]:
+## The open literals of `t`, each with the default type it takes.
+pub fn open_literals(ck: &mut Ck, t: u32) -> List[(u32, u32)]:
     let mut out: List[(u32, u32)] = []
     of := ck.infer.resolve(&mut ck.names.pool, t)
     for v in variables(&ck.names.pool, &[of]):
@@ -130,16 +143,15 @@ fn open_literals(ck: &mut Ck, t: u32) -> List[(u32, u32)]:
             .None => pass
     out
 
-# Gives each of `lits` its default type.
-fn default_literals(ck: &mut Ck, lits: &List[(u32, u32)]) -> void:
+## Gives each of `lits` its default type.
+pub fn default_literals(ck: &mut Ck, lits: &List[(u32, u32)]) -> void:
     for (var, d) in lits:
         ck.note_fallback(var)
         _ := ck.infer.unify(&mut ck.names.pool, var, d)
 
 # [`iterator_item`] of `t`, whose open literals take their defaults when the
 # probe waits on them, or when with them `t` is a cursor. A source that is no
-# cursor either way keeps them open for the loop's uses to fix
-# (`Ck::cursor_item`).
+# cursor either way keeps them open for the loop's uses to fix.
 fn cursor_item(ck: &mut Ck, t: u32) -> Result[u32?, Declined]:
     found := iterator_item(ck, t)?
     let known = false
@@ -165,8 +177,7 @@ fn cursor_item(ck: &mut Ck, t: u32) -> Result[u32?, Declined]:
         _ => .Ok(.None)
 
 # Gives the open literals of `t` their defaults when its `Iterable`
-# implementation waits on them, as the bounded key of a map's does
-# (`Ck::iterable_waits`).
+# implementation waits on them, as the bounded key of a map's does.
 fn settle_source(ck: &mut Ck, t: u32) -> Result[void, Declined]:
     lits := open_literals(ck, t)
     if lits.is_empty():
@@ -198,9 +209,9 @@ fn no_items(ck: &mut Ck, t: u32, n: usize) -> Result[Value, Declined]:
 ## join.
 type Els = (usize, u32)
 
-## The loop `n` that `run` checks, of the type `want` if that is known. With
-## an `else` it is a value, whose type is a least common type as an `if`'s is
-## (`flow.loop.else.type`, `Ck::loop_site`).
+## The loop `n` that `run` checks, of the type `want` if that is known. With an
+## `else` it is a value, whose type is a least common type as an `if`'s is
+## (`flow.loop.else.type`).
 pub fn loop_site(
     ck: &mut Ck,
     n: usize,
@@ -209,7 +220,7 @@ pub fn loop_site(
 ) -> Result[Value, Declined]:
     let .Some(clause) = ck.src.child(n, ELSE_CLAUSE) else:
         return run(ck, n, .None)
-    suite := ck.parts(clause)[0]
+    suite := ck.part(clause, 0)
     let (site, closes) = ck.join_target(want)
     out := run(ck, n, .Some((suite, site)))?
     if closes:
@@ -217,7 +228,7 @@ pub fn loop_site(
     .Ok(out)
 
 # The loop's normal exit: its `else` suite, whose value the `break` carries
-# when `valued` (`Ck::loop_exit`).
+# when `valued`.
 fn loop_exit(ck: &mut Ck, label: u32, els: Els?, valued: bool, at: u32) -> Result[void, Declined]:
     let v = NONE
     match els:
@@ -247,13 +258,13 @@ pub fn for_loop(ck: &mut Ck, n: usize, els: Els?) -> Result[Value, Declined]:
         .Ok(())
     iterate(ck, (kids[0], kids[1]), n, .None, els, run)
 
-## `while c: body` (`Ck::while_loop`).
+## `while c: body`.
 pub fn while_loop(ck: &mut Ck, e: usize, els: Els?) -> Result[Value, Declined]:
     kids := ck.parts(e)
     let (cond, body) = (kids[0], kids[1])
     let lit = cond
     while ck.src.kind(lit) == PAREN_EXPR:
-        lit = ck.parts(lit)[0]
+        lit = ck.part(lit, 0)
     # `flow.while.infinite`
     forever := (
         ck.src.kind(lit) == LITERAL_EXPR
@@ -335,6 +346,10 @@ pub fn iterate(
                 # The bound is proved once the body's uses fix the element.
                 .Some((def, args)) if def == names.known.range || def == names.known.range_from =>
                     item = ck.names.pool.list_at(args, 0)
+                    # Every type that a float literal can take has no items.
+                    if ck.is_open(item) && ck.class(item) == FLOAT_LIT:
+                        default_literals(ck, &open_literals(ck, st))
+                        return no_items(ck, st, source)
                     iter := if def == names.known.range:
                         names.known.range_iter
                     else:
@@ -411,7 +426,7 @@ pub fn iterate(
     option := ck.applied(names.known.option, ck.names.pool.list(&[item]))
     ck.expect_ty(next.ty, option)?
     ck.loops.push((label, result_of(els)))
-    ck.scopes.push({})
+    ck.scopes.push(Few::new())
     let mut seen = Patterns {}
     bound := ck.pattern(pattern, item, .None, &mut seen)?
     # `flow.for.pattern.irrefutable`: it matches every item.

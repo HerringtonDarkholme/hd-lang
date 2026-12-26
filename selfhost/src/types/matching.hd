@@ -1,6 +1,4 @@
-## Impl head matching (§3.4 of `crates/hd_check/DESIGN.md`): a port of
-## `hd_types::solver`'s `match_nodes`, `match_head` and
-## `match_row_parts`.
+## Impl head matching.
 ##
 ## A head pattern, its parameters owned by the impl, is matched against a
 ## goal type and binds the parameters. The answer is [`YES`], [`MAYBE`]
@@ -15,6 +13,7 @@
 ## Cost: one visit per distinct (pattern, type) pair, each a constant
 ## amount of work but for a list's or a row's items; a row pair costs
 ## one probe per key.
+use pkg.types.few.Few
 use pkg.types.pool.{Pool, RowData, TUPLE}
 
 ## A match answer: every part matches.
@@ -74,7 +73,7 @@ impl Matcher:
         self.run(pool, .List(a, b))
 
     fn run(&mut self, pool: &mut Pool, first: Node) -> u8:
-        let mut memo: Map[Node, u8] = {}
+        let mut memo: Few[Node, u8] = Few::new()
         let mut out = YES
         let mut stack: List[Work] = [.Enter(first)]
         while true:
@@ -84,7 +83,7 @@ impl Matcher:
                 .Enter(node) =>
                     match memo.get(&node):
                         .Some(answer) =>
-                            out = *answer
+                            out = answer
                             continue
                         .None => pass
                     self.work += 1
@@ -101,7 +100,7 @@ impl Matcher:
                                 NO
                         .Row(a, b) => self.rows(pool, a, b, &mut stack)
                         .Answer(m) => m
-                .Save(node) => memo[node] = out
+                .Save(node) => memo.set(node, out)
                 .Fold(parts, next, acc, stop) =>
                     out = both(acc, out)
                     if (!stop || out != NO) && next < parts.len():

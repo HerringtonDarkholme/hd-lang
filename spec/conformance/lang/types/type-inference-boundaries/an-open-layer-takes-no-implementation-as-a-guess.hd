@@ -1,0 +1,28 @@
+# test: a call whose type argument stays open is one error, however many layers could fit it
+# Spec lang/04-type-system.md: types.infer.ambiguous.
+trait Layer[W]:
+    type Out
+    fn wrap(self, work: W) -> Self::Out
+
+struct Keep: pass
+
+impl Layer[bool] for Keep:
+    type Out = bool
+    fn wrap(self, work: bool) -> bool:
+        work
+
+struct Stack[I, O]:
+    inner: I
+    outer: O
+
+impl[W, I < Layer[W], O < Layer[I::Out]] Layer[W] for Stack[I, O]:
+    type Out = O::Out
+    fn wrap(self, work: W) -> O::Out:
+        self.outer.wrap(self.inner.wrap(work))
+
+fn stack[O]() -> Stack[Keep, O]:
+    panic("")
+
+pub fn main() -> void:
+    layers := stack() # diagnostic: cannot-infer-type
+    _ := layers.wrap(true)

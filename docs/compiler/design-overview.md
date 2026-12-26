@@ -64,15 +64,14 @@ run-input key hits (`hd_driver/src/package_result.rs`).
 | Body check | body tree, frozen tables | TIR, diagnostics, facts | module (all its bodies) | inside `check` | |
 | Module finish | the module's body results | the `check` entry | module | `check` | `check_key` |
 | Test overlay | `tests:` block and doc tests of a module | TIR, diagnostics | module | `check`, role `test` | `check_key` |
-| Coherence | impl heads of the traits whose `coh_key` changed | `overlapping-impl` | one task over changed traits | `coh` part of `graph` | trait path plus sorted head hashes |
+| Coherence | impl heads of units that do not name each other | `overlapping-impl` | one task | `coh` part of `graph` | every built interface |
 | Init order | init summaries of a unit's modules | statement order, `top-level-read-before-initialization` | unit | `init` part of `graph` | `init_key` |
 | Package result | all of the above | sorted diagnostics, summary | package | no | |
 | Collect, Link | TIR, interfaces | Wasm | program | `link` per program; `owned` per std or package body and per generic instance in a dev build, per walk component with its recorded summary reads in a release build | `prog_key`; `owned_std_key`, `package_owned_key`, `instance_owned_key` |
 
-`Coherence` (`hd_driver::Run::coherence`) runs when any
-interface changes, and checks again only the traits whose `coh_key`
-changed, reading the rest from the package's coherence rows
-(`crates/hd_cache/DESIGN.md` §5.3).
+A unit's own check finds its overlaps with the impls its heads can name.
+`Coherence` (`hd_driver::Run::coherence`) runs when any interface changes
+and compares the rest (`crates/hd_iface/DESIGN.md` §4.12.3).
 
 Under `hd test` and `hd check --tests`, the package's modules are checked
 with their `tests:` blocks into `check` entries of role `test`.

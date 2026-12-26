@@ -1,0 +1,138 @@
+## The body of `std.rt.unique[T]` at an exact type (`fn.crossing.mode.unique`),
+## which a `Send` crossing calls on each capture. A `string`, `List` or `Map`
+## calls std's walk of it; a struct, enum, tuple, union or newtype calls
+## `unique` on each member that may hold a buffer, in place; any other body is
+## empty. Rust's `drop_in_place::<T>` glue has this shape: a body a type, a
+## switch on the variant, a call a field.
+##
+## Cost: the types reached through members, once each, and the type's own
+## members.
+use std.collections.Set
+use pkg.structure.dbg.declared_target
+use pkg.structure.gen.{Cx, Gen, generator}
+use pkg.structure.target.Var
+use pkg.tir.body.{Body, KIND_FN, L_PARAM, Place, Proj, READ_COPY, REF_LOCAL, REF_MUT}
+use pkg.tir.tag.{C_WEAKEN, REF}
+use pkg.types.intern.NONE
+use pkg.types.pool.{STRING, VOID}
+
+let CROSSING: string = "std.rt.crossing"
+
+let SYN: u32 = NONE
+
+# std's walk of `def` when it is `List` or `Map`, whose raw buffer the type's
+# members do not show.
+fn collection(cx: &Cx, def: u32) -> u32?:
+    names := cx.names
+    if def == names.known.list:
+        return .Some(names.item("std.collections.list", "unique_list"))
+    if def == names.known.map:
+        return .Some(names.item("std.collections.map", "unique_map"))
+    .None
+
+# The types a value of `t` holds buffers through.
+fn parts(cx: &Cx, t: u32) -> List[u32]:
+    match cx.names.pool.adt(t):
+        .Some((def, args)) if collection(cx, def).is_some() => return cx.names.pool.list_items(args)
+        _ => pass
+    match declared_target(cx, t):
+        .Some(target) => [for v in &target.vars for m in &v.members => m.ty]
+        .None => []
+
+# The types among `t` and what it is made of that may hold a counted buffer
+# (`module.marker.sync.leaf`): a `string`, and what holds one. A type can hold
+# itself, through a collection, so the answer spreads from the strings.
+fn holders(cx: &Cx, t: u32) -> Set[u32]:
+    let mut within: Map[u32, List[u32]] = {}
+    let mut found = [t]
+    let mut seen: Set[u32] = [t].iter().copied().collect()
+    let at: usize = 0
+    while at < found.len():
+        outer := found[at]
+        at += 1
+        for part in parts(cx, outer):
+            within.get_or_insert(part, []).push(outer)
+            if seen.insert(part):
+                found.push(part)
+    let mut out: Set[u32] = Set::new()
+    let mut spread: List[u32] = [for x in found if x == u32(STRING) => x]
+    while true:
+        let .Some(x) = spread.pop() else:
+            break
+        if !out.insert(x):
+            continue
+        match within.get(&x):
+            .Some(outers) => spread.extend(outers.clone())
+            .None => pass
+    out
+
+## `unique[ty]`'s body, of its parameter `value: &mut ty`.
+pub fn unique_body(cx: &Cx, item: u32, ty: u32) -> Body:
+    names := cx.names
+    let mut g = generator(cx, ty, item, KIND_FN, .Supplied)
+    value_ty := names.pool.reference(ty, true, false)
+    value := g.b.local(value_ty, names.sym("value"), L_PARAM, SYN)
+    block := g.b.open_block()
+    x := g.b.get(value, READ_COPY, value_ty, SYN)
+    held := holders(cx, ty)
+    if held.contains(&ty):
+        call_parts(cx, &mut g, x, ty, &held)
+    g.close(block, NONE, VOID)
+
+fn call_parts(cx: &Cx, g: &mut Gen, x: u32, ty: u32, held: &Set[u32]) -> void:
+    names := cx.names
+    again := names.item("std.rt", "unique")
+    if ty == u32(STRING):
+        _ := g.call_of(names.item(CROSSING, "unique_string"), &[], &[x], VOID)
+        return
+    match names.pool.adt(ty):
+        .Some((def, args)) =>
+            match collection(cx, def):
+                .Some(walk) =>
+                    items := names.pool.list_items(args)
+                    _ := g.call_of(walk, &items, &[x], VOID)
+                    return
+                .None => pass
+            match newtype_base(cx, def):
+                # A newtype has the representation of its base, and so its
+                # reference.
+                .Some(inner) =>
+                    items := names.pool.list_items(args)
+                    base := names.pool.subst_owner(inner, def, &items)
+                    to := names.pool.reference(base, true, false)
+                    r := g.b.coerce(C_WEAKEN, NONE, x, to, SYN)
+                    _ := g.call_of(again, &[base], &[r], VOID)
+                    return
+                _ => pass
+        .None => pass
+    let .Some(target) = declared_target(cx, ty) else:
+        return
+    if target.vars.len() == 1 && target.vars[0].of_data():
+        each(g, again, x, &target.vars[0], held)
+        return
+    let mut arms: List[u32] = []
+    for v in &target.vars:
+        arm := g.b.open_block()
+        each(g, again, x, v, held)
+        arms.push(g.b.close_block(arm, NONE, VOID, SYN))
+    g.match_on(x, &target.vars, &arms)
+
+fn newtype_base(cx: &Cx, def: u32) -> u32?:
+    match &(cx.items)(def)?.data:
+        .Newtype(inner, _, _) => .Some(inner)
+        _ => .None
+
+# Calls `again`, `unique`, on each member of `v` that may hold a buffer.
+fn each(g: &mut Gen, again: u32, x: u32, v: &Var, held: &Set[u32]) -> void:
+    for m in &v.members:
+        if !held.contains(&m.ty):
+            continue
+        let mut proj: List[Proj] = [.Deref]
+        if !v.of_data():
+            proj.push(.Variant(u32(v.index)))
+        proj.push(.Field(u32(m.position)))
+        at := g.b.place(&Place { root: .Value(x), proj })
+        # A local reference, as the checker marks one.
+        to := g.names.pool.reference(m.ty, true, false)
+        r := g.b.emit(REF, at, REF_LOCAL | REF_MUT, to, SYN)
+        _ := g.call_of(again, &[m.ty], &[r], VOID)

@@ -1,5 +1,4 @@
-## Casts to a type parameter of a family of numbers (`types.cast.family`): a
-## port of `Ck::family_integer_literal` of `crates/hd_check/src/call.rs`.
+## Casts to a type parameter of a family of numbers (`types.cast.family`).
 ##
 ## Cost: a cast costs its argument; one of a literal the signs and
 ## parentheses around it and its digits.
@@ -63,7 +62,7 @@ pub fn family_literal(ck: &mut Ck, to: u32, e: usize, n: usize) -> Value?:
                 return .None
         else if kind != PAREN_EXPR:
             break
-        core = ck.parts(core)[0]
+        core = ck.part(core, 0)
     token := ck.first(core)
     if ck.src.kind(core) != LITERAL_EXPR || ck.src.tkind(token) != .Some(NUMBER):
         return .None

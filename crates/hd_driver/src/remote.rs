@@ -1,16 +1,23 @@
 //! Collection's inputs to the generated parts of remote traits
-//! (`hd_structure::remote`, `module.remote.*`): the build ID, interface
+//! (`pkg.structure.remote`, `module.remote.*`): the build ID, interface
 //! numbers, the std `Stub`'s methods, and the remote traits a root serves.
 
-use std::sync::Arc;
-
-use hd_base::{DefId, HashSet, SliceSort as _, StageResult};
+use hd_base::{DefId, HashSet, SliceSort as _};
 use hd_iface::{ImplKind, ItemData};
-use hd_structure::remote::Served;
 use hd_types::sealed::Declarations;
 use hd_types::{ParamRef, Ty, TyData, TyList};
 
-use super::{Env, SuppliedFamily, lock};
+use super::Env;
+
+/// A remote trait a root implements, at the root's trait arguments, with
+/// the impl that answers it, none for a trait value's own dispatch, and
+/// its interface number (`module.remote.interface`).
+pub(super) struct Served {
+    pub(super) trait_: DefId,
+    pub(super) args: TyList,
+    pub(super) impl_: Option<DefId>,
+    pub(super) interface: u64,
+}
 
 impl Env<'_> {
     /// Whether `trait_` extends `Remote`, directly or through another
@@ -187,42 +194,17 @@ impl Env<'_> {
         self.run.known.crossing_code(self.run.pool.types(), ty)
     }
 
-    /// The family of one generated method of the std `Stub` at a remote
-    /// trait (`hd_structure::remote::stub_method_body`), hashed as a
-    /// supplied family is.
-    pub(super) fn stub_family(
-        &self,
-        cx: &hd_structure::Cx<'_, '_>,
-        method: DefId,
-        self_ty: Ty,
-    ) -> StageResult<Option<Arc<SuppliedFamily>>> {
-        let names = self.run.names();
-        let trait_ = DefId::from_raw(
-            names
-                .paths
-                .parent(hd_base::PathId::from_raw(method.raw()))
-                .raw(),
-        );
-        if !self.stub_answers(trait_, self_ty) {
-            return Ok(None);
-        }
-        let cell = lock(&self.p.supplied_families)
-            .entry((method, self_ty))
-            .or_default()
-            .clone();
-        cell.get_or_init(|| {
-            let body = hd_structure::remote::stub_method_body(cx, trait_, method, self_ty)?;
-            let bytes =
-                hd_tir::wire::write_body(&body, &self.run.pool, &self.run.paths, &self.run.syms)?;
-            let inlineable = hd_opt::inline::bounded_inline_metadata(&body).is_some();
-            Ok(Some(Arc::new(SuppliedFamily {
-                hash: hd_tir::wire::tir_hash(&bytes),
-                index: std::iter::once((method, 0)).collect(),
-                bodies: vec![body],
-                inlineable,
-            })))
-        })
-        .clone()
+    /// The code that the crossing parameter of the function `item` of std
+    /// holds at `ty` (`fn.crossing.lift`). `T` is `ty`; a step's `R`, its
+    /// second parameter, is the open row, so the code takes the caller's
+    /// context.
+    pub(super) fn crossing_code(&self, item: DefId, ty: Ty) -> Option<Ty> {
+        let sig = self.sig(item)?;
+        let crossing = self.crossing_param(sig, 0, sig.params.first()?.1);
+        let open = hd_mono::open_row(&self.run.pool);
+        Some(self.run.pool.subst(crossing, &|p: ParamRef| {
+            (p.owner == item).then_some(if p.index == 0 { ty } else { open })
+        }))
     }
 }
 

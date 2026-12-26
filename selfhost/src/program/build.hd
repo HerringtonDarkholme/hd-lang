@@ -24,6 +24,9 @@ use pkg.program.cost.crosses
 use pkg.program.intrinsics.memory_of
 use pkg.program.made.{Made, made}
 use pkg.program.reads.{Reads, reads}
+use pkg.program.written.generator_names
+use pkg.resolve.item.{Item, get_item}
+use pkg.resolve.names.Names as Generated
 use pkg.program.facts.{
     CallFacts,
     ItemFacts,
@@ -132,6 +135,10 @@ pub struct Build:
     closes: *mut Map[(u32, bool), Worked[u32]]
     constants: *mut Map[u32, Kept[u32]]
     members: *mut Map[(u32, u32), Kept[(*Hashed)?]]
+    records: *mut Map[u32, Kept[(*Item)?]]
+    # The names of the bodies' generator, once one was written
+    # (`pkg.program.written`).
+    generator: *mut ((*mut Generated)?)
     ## The bodies made from checked ones (`pkg.program.made`).
     pub made: Made
     pub reads: *mut Reads
@@ -168,6 +175,8 @@ pub fn new_build(asker: *mut dyn Asker, whole: bool, wasm64: bool, proves: bool)
         closes: box({}),
         constants: box({}),
         members: box({}),
+        records: box({}),
+        generator: box(.None),
         made: made(),
         reads,
         declined: box(""),
@@ -515,6 +524,40 @@ impl Build:
     ## The record of `def`, where the stage has it: it asks nothing.
     pub fn held(&self, def: u32) -> *ItemFacts?:
         self.kept(self.items, &def)
+
+    ## The whole declaration `def`, for a body written from it; `.None` for an
+    ## item with none, and for `NONE`, the owner of a tuple's members. The
+    ## answer is a byte, and when it is 1 tables, the item's record, and its
+    ## documentation by member path.
+    pub fn record(&self, def: u32) -> (*Item)?:
+        if def == NONE:
+            return .None
+        match self.kept(self.records, &def):
+            .Some(known) => return known
+            .None => pass
+        let mut tables = self.tables()
+        row := tables.def(&*self.paths, def)
+        let (mut r, note) = self.ask("record", &tables, &[row])
+        let found: (*Item)? = if r.u8() == 0: .None else: self.read_record(&mut r)
+        self.keep(self.records, def, found, &r, note, "a declaration the driver does not know")
+
+    fn read_record(&self, r: &mut Reader) -> (*Item)?:
+        tables := self.read(r)?
+        let mut item = get_item(r, &tables)?
+        for _ in 0..r.count():
+            path := [for _ in 0..r.count() => r.str()]
+            item.docs.push((path, r.str()))
+        .Some(box(item))
+
+    ## The names that a body's generator reads.
+    pub fn generator(&self) -> *mut Generated:
+        let mut generator = self.generator
+        match *generator:
+            .Some(names) => return names
+            .None => pass
+        names := generator_names(self)
+        *generator = .Some(names)
+        names
 
     # Which implementations the program's calls run. It reads what the build
     # knows by name, so it is there at the first question.
@@ -909,26 +952,6 @@ impl Build:
             self.decline("a traversal the driver does not know")
         let Hashed { body, hash } = code?
         .Some(Supplied { body, hash, args, kind })
-
-    ## The dense supplied build. The words are the item's, the cursor, 1 for
-    ## a sequential one, and the subject or `NONE`; the answer a byte, a
-    ## hash no one reads and the body.
-    pub fn counted_build(
-        &self,
-        method: u32,
-        args: u32,
-        cursor: u32,
-        sequential: bool,
-        subject: u32?,
-    ) -> Body?:
-        let (tables, words) = self.item_words(method, args)?
-        let flag: u32 = if sequential: 1 else: 0
-        all := [words[0], words[1], cursor, flag, subject.unwrap_or(NONE)]
-        let (mut r, _) = self.ask("counted_build", &tables, &all)
-        found := self.hashed(&mut r)
-        if !r.ok():
-            self.decline("a build the driver does not know")
-        .Some(found?.body)
 
     ## The private template collection selects for `c`: never for a copy, or
     ## for an implementation someone wrote.

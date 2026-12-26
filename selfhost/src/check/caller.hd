@@ -1,6 +1,5 @@
 ## Call-site locations: the hidden argument of a call of a `@track_caller`
-## function that reads its call site, a port of
-## `crates/hd_check/src/caller.rs`.
+## function that reads its call site.
 ##
 ## Such a function has one more parameter, `$site`, the record of the call
 ## that ran it. A call of one inside another passes that one's own `$site`
@@ -56,7 +55,7 @@ pub fn takes_site(a: &FnAttrs) -> bool:
 ## written ones.
 pub fn site_param(ck: &mut Ck, syn: u32) -> void:
     name := ck.names.sym(SITE)
-    ck.scopes[0][name] = ck.b.local(u32(STRING), name, L_PARAM, syn)
+    ck.scopes[0].set(name, ck.b.local(u32(STRING), name, L_PARAM, syn))
 
 # The enclosing `@track_caller` function's `$site`, read at `n`.
 fn own_site(ck: &mut Ck, n: usize) -> u32?:

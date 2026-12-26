@@ -69,11 +69,11 @@ fn same_signature(a: &Item, b: &Item) -> bool:
     match &a.data:
         .Fn(x, _) =>
             match &b.data:
-                .Fn(y, _) => x == y
+                .Fn(y, _) => *x == *y
                 _ => false
         .Method(o1, s1, b1, _) =>
             match &b.data:
-                .Method(o2, s2, b2, _) => o1 == o2 && s1 == s2 && b1 == b2
+                .Method(o2, s2, b2, _) => o1 == o2 && *s1 == *s2 && b1 == b2
                 _ => false
         _ => a.data == b.data
 

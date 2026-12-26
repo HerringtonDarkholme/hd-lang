@@ -6,7 +6,7 @@
 
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, HashSet, Span, Stage};
-use hd_check::ported::Flow;
+use hd_check::ported::{Flow, Joint};
 use hd_iface::Names;
 
 use crate::selfhost::Told;
@@ -167,6 +167,30 @@ impl Run<'_> {
         let what = "a module's flow did not decode";
         self.stage::<()>(stage, Err(hd_base::NotImplemented::bug(stage, what)));
     }
+}
+
+/// A module's part of its unit's checks, in its `check` entry.
+pub(crate) fn encode_joint(joint: &Joint, lines: &Lines<'_>) -> Vec<u8> {
+    let mut w = Writer::default();
+    w.len_of(&joint.places);
+    for (lo, hi) in &joint.places {
+        lines.write(&mut w, *lo);
+        lines.write(&mut w, *hi);
+    }
+    w.blob(&joint.part);
+    w.bytes
+}
+
+/// Reads what [`encode_joint`] wrote.
+pub(crate) fn decode_joint(bytes: &[u8], lines: &Lines<'_>) -> Option<Joint> {
+    let mut r = Reader::new(bytes);
+    let joint = Joint {
+        places: (0..r.count())
+            .map(|_| (lines.read(&mut r), lines.read(&mut r)))
+            .collect(),
+        part: r.blob().to_vec(),
+    };
+    r.ok().then_some(joint)
 }
 
 /// A module's flow in its `check` entry: the counts of its statements and of

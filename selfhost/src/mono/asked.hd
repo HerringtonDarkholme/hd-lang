@@ -43,6 +43,8 @@ use pkg.opt.pipeline.{F_ARG_PROMOTE, F_PLAN, Pipeline, plan as plan_of}
 use pkg.program.promoted.promoted_copy
 use pkg.program.made.{factory, local_scopes}
 use pkg.program.build.Build
+use pkg.program.written.{Says, dispatcher, written}
+use pkg.structure.remote.Served
 use pkg.tir.body.{Body, CHOICE_IMPL, Callee, is_call}
 use pkg.tir.tag.{DEFAULT_CALL, P_POW, P_REM}
 use pkg.tir.wire.tell_body
@@ -571,7 +573,9 @@ impl Asked:
     # The body answers of kind `kind` to `q`: an error's number, or the
     # bodies.
     fn bodies(&self, kind: string, q: &Question) -> Outcome[List[Held]?]:
-        let mut r = q.ask(kind)
+        self.read_bodies(q.ask(kind))
+
+    fn read_bodies(&self, mut r: Reader) -> Outcome[List[Held]?]:
         let mut called = Called {}
         let out: Outcome[List[Held]?] = match r.u8():
             0 => .Ok(.None)
@@ -1055,21 +1059,14 @@ impl ProgramEnv for Asked:
         ty: u32,
         holds: bool,
     ) -> Outcome[Held]:
-        let mut q = self.question()
-        q.def(item)
-        q.ty(ty)
-        q.flag(holds)
-        self.one_body("c_written", &q)
+        match written(&self.build, self, item, key, ty, holds):
+            # `build_id` alone has no argument to be an instance at.
+            .Ok(body) =>
+                self.owned(body, if key == "build_id": .Dispatcher else: .At(ty))
+            .Err(why) => .Err(.Unwritten(why))
 
     fn own_generated(&self, _pool: *mut Pool, b: Body) -> Outcome[Held]:
-        let mut told = writer()
-        if !tell_body(&b, self.build.pool, self.build.paths, self.build.told, &mut told):
-            return bug("a generated body with no wire form")
-        # Its one call is known, so only the link reads the owned form.
-        let mut r = self.build.ask_body("c_owned", &told.bytes)
-        if r.u8() != 1:
-            return .Err(.Driver(r.u32()))
-        .Ok(Held { body: self.absent, held: r.u32() })
+        self.owned(b, .Call)
 
     fn sent(&self, held: u32) -> Outcome[Held]:
         let mut q = self.question()
@@ -1077,10 +1074,10 @@ impl ProgramEnv for Asked:
         self.one_body("c_sent", &q)
 
     fn crossing_run_body(&self, _pool: *mut Pool, item: u32, arms: &List[u32?]) -> Outcome[Held]:
-        self.one_body("c_crossing", &self.arms(item, arms))
+        self.owned(dispatcher(&self.build, item, arms, false), .Dispatcher)
 
     fn step_pick_body(&self, _pool: *mut Pool, item: u32, arms: &List[u32?]) -> Outcome[Held]:
-        self.one_body("c_step", &self.arms(item, arms))
+        self.owned(dispatcher(&self.build, item, arms, true), .Dispatcher)
 
     fn local_scopes(&self, def: u32) -> List[List[(u32, u32)]]:
         local_scopes(&self.build, def)
@@ -1141,13 +1138,80 @@ impl ProgramEnv for Asked:
                 _ => pass
         .Ok(.None)
 
+# Who reads a body that the stage wrote.
+enum Written:
+    # A function reference's call, for all its instances: the link alone.
+    Call
+    # An instance's, at its one type: its scan, unless an earlier build's
+    # stands.
+    At(u32)
+    # Its scan, in every build.
+    Dispatcher
+
 impl Asked:
-    # A dispatcher and its arms' types, `NONE` for a number with no code.
-    fn arms(&self, item: u32, arms: &List[u32?]) -> Question:
+    fn of_type(&self, kind: string, item: u32, ty: u32) -> Reader:
         let mut q = self.question()
         q.def(item)
-        for arm in arms:
-            match arm:
-                .Some(t) => q.ty(t)
-                .None => q.word(NONE)
-        q
+        q.ty(ty)
+        q.ask(kind)
+
+    # `b`, which the compiler wrote, after the ownership passes. The question
+    # is tables, who reads the answer, the type's row or `NONE`, and the body.
+    fn owned(&self, b: Body, written: Written) -> Outcome[Held]:
+        let build = &self.build
+        let (reader, ty) = match written:
+            .Call => (0, NONE)
+            .At(ty) => (1, ty)
+            .Dispatcher => (2, NONE)
+        let mut tables = build.tables()
+        let row: u32? = if ty == NONE: .Some(NONE) else: tables.ty(&*build.pool, &*build.paths, ty)
+        let mut told = writer()
+        let mut known = build.told
+        tables.tell(&*build.paths, &mut *known, &mut told)
+        told.u32(reader)
+        told.u32(row.unwrap_or(NONE))
+        if row.is_none() || !tell_body(&b, build.pool, build.paths, build.told, &mut told):
+            return bug("a generated body with no wire form")
+        match self.read_bodies(build.ask_body("c_owned", &told.bytes))?:
+            .Some(all) if all.len() == 1 => .Ok(all[0].clone())
+            _ => bug("a generated body does not read")
+
+# What a body says that the driver knows alone: each question is the
+# function's row, then the type's.
+impl Says for Asked:
+    # Two words.
+    fn number(&self, item: u32, ty: u32) -> u64:
+        let mut r = self.of_type("c_number", item, ty)
+        found := r.u64()
+        if !r.ok():
+            self.failed("a number")
+        found
+
+    # A type, after its tables.
+    fn code(&self, item: u32, ty: u32) -> u32:
+        let mut r = self.of_type("c_code", item, ty)
+        found := self.build.named(&mut r)
+        if !r.ok():
+            self.failed("crossing code")
+        found
+
+    # Tables, a count, and of each the trait's row, its arguments', the
+    # implementation's or `NONE`, and the interface number.
+    fn served(&self, item: u32, ty: u32) -> List[Served]:
+        let mut r = self.of_type("c_served", item, ty)
+        let mut out: List[Served] = []
+        match self.build.read(&mut r):
+            .Some(t) =>
+                for _ in 0..r.count():
+                    out.push(
+                        Served {
+                            trait_: def_at(&mut r, &t),
+                            args: t.list(r.u32()).unwrap_or(EMPTY_LIST),
+                            impl_: def_at(&mut r, &t),
+                            interface: r.u64(),
+                        },
+                    )
+            .None => pass
+        if !r.ok():
+            self.failed("the traits of a root")
+        out

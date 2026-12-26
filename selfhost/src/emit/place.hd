@@ -27,7 +27,7 @@ use pkg.emit.own.{
     take,
 }
 use pkg.emit.request.CHECKED
-use pkg.emit.sym.DataAddr
+use pkg.emit.sym.{DataAddr, with_parts}
 use pkg.emit.unit.{Address, StoredBinding}
 use pkg.tir.body.{BARE_LOCAL, Place, PlaceRoot, Proj, is_const}
 use pkg.hash.xxh3.Hash128
@@ -737,7 +737,7 @@ fn copied(em: &mut Em, i: u32, ls: &List[u32], t: u32) -> Result[void, string]:
     store_src(em, object, 0, &m.leaves, &.Locals(ls.clone()))?
     if !parts.is_empty():
         em.code.get(object)
-        em.code.helper(.RetainFields(m.leaves.clone(), parts))
+        em.code.helper(with_parts(.RetainFields(m.leaves.clone(), parts)))
     em.code.get(object)
     if em.link.cx.local_ref(em.ty_of(i), false):
         em.owned_refs[i] = true

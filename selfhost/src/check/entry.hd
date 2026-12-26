@@ -1,8 +1,4 @@
-## The rules of a program's entry point (`module.entry.*`), a port of
-## `entry_point` in `crates/hd_check/src/header.rs`: a public top-level `main`
-## or `main!` of an entry module takes nothing, asks of its row only what the
-## runtime profile's host gives, and has a result that says how the process
-## exits.
+## The rules of a program's entry point (`module.entry.*`).
 ##
 ## The driver's job says which modules are entry modules and what the
 ## profile's traits are ([`entries_of`]).

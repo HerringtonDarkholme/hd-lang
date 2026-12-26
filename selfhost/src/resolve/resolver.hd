@@ -12,7 +12,7 @@
 use std.collections.Set
 use std.mem.replace
 use pkg.resolve.diag.Diags
-use pkg.resolve.heads.{Head, IMPL, broken_names, decl_kind, head_name_span, heads}
+use pkg.resolve.heads.{Head, IMPL, bound_names, broken_names, decl_kind, head_name_span, heads}
 use pkg.resolve.hints.home_of
 use pkg.resolve.item.Export
 use pkg.resolve.known.{TEST_PRELUDE, prelude_rows, seeds}
@@ -1007,6 +1007,8 @@ fn scope_of(
     r.world.held = true
     bind_uses(r, store, m.path, &mut scope, uses, diags)
     r.world.held = false
+    if !uses.is_empty():
+        meet_bound(m, uses, &scope, diags)
     match m.session:
         .Some(s) =>
             let mut nested = s.scope.overlay(&scope)
@@ -1017,6 +1019,25 @@ fn scope_of(
         .None => pass
     prelude(r, store, m, hs, uses, &mut scope, diags)
     scope
+
+# Reports each `use` of `uses` that imports a name which a statement of the
+# module binds (`names.module.unique.use`).
+fn meet_bound(m: &ModIn, uses: &List[UseDecl], scope: &ModuleScope, diags: &mut Diags) -> void:
+    let mut met: Set[string] = Set::new()
+    for name in bound_names(m.src):
+        let .Some(row) = scope.row(name) else:
+            continue
+        origin := scope.origin[usize(row)]
+        at := usize(scope.use_row[usize(row)])
+        if (origin != USE && origin != PUB_USE) || at >= uses.len() || !met.insert(name):
+            continue
+        u := &uses[at]
+        let (span, rename) = (u.span, (u.path_span, u.written_path))
+        let aliased = u.alias.is_some()
+        for g in u.group.as_ref().map(fn(all): all.clone()).unwrap_or([]):
+            if local_of(&g) == name:
+                (span, rename, aliased) = (g.span, (g.span, g.name), g.alias.is_some())
+        report_reimport(uses, NO_ROW, u, span, name, if aliased: .None else: .Some(rename), diags)
 
 ## The scope inside a module's `tests:` block: the module's scope with
 ## the block's items and uses nested in it.
@@ -1129,8 +1150,8 @@ pub fn use_paths(unit: &mut UnitIn, store: *mut Store) -> Diags:
             diags.error("unknown-module", u.span, message)
     diags
 
-# What declares the names of `src/lib.hd` in a session.
-let LIBRARY: string = "src/lib.hd"
+## What declares the names of `src/lib.hd` in a session.
+pub let LIBRARY: string = "src/lib.hd"
 
 ## The scope of the library's module `path`, bound over its unit's finished
 ## interface, which a REPL input's build finds built. Cost: the module's

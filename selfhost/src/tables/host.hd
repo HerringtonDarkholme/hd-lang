@@ -11,7 +11,7 @@
 ##
 ## Cost: one visit per distinct supertrait instance of a trait, on an explicit
 ## stack, and one step per parameter of each called method.
-use pkg.emit.sym.{CallRes, Counted, Elem, Helper, HostArg, HostCounts, HostRes, LTy}
+use pkg.emit.sym.{CallRes, Counted, Elem, Helper, HostArg, HostCounts, HostRes, LTy, with_parts}
 use pkg.emit.layout.{VAL_F64, VAL_I32, VAL_I64}
 use pkg.hash.xxh3.Hash128
 use pkg.host_abi.c.{Method as CMethod, Table as CTable}
@@ -31,7 +31,7 @@ pub fn uncalled(cx: &mut Cx, method: u32, args: u32?) -> Made[Helper]:
     let mut params = [cx.ptr]
     params.extend(cx.all_vals(&tys)?)
     results := if cx.env.suspends(method): [cx.ptr] else: cx.vals(ret)?
-    .Ok(.DynTrap(params, results))
+    .Ok(with_parts(.DynTrap(params, results)))
 
 # Where the methods of a trait come from.
 enum Source:
@@ -309,7 +309,7 @@ fn member(cx: &mut Cx, tree: &Tree, m: u32, owner: u32, args: u32) -> Made[Helpe
     params := cx.all_vals(&tys)?
     ctx := cx.slot_context(m)
     results := if cx.env.suspends(m): [cx.ptr] else: cx.vals(ret)?
-    .Ok(.HandleSlot(box(inner), params, ctx, results))
+    .Ok(with_parts(.HandleSlot(box(inner), params, ctx, results)))
 
 # The host method that a slot calls.
 struct Import:
@@ -378,7 +378,7 @@ fn host_slot(
         .Scalar(s) =>
             if narrows(cx, ret, s)?: .Usize else: .Scalar(value_of(s))
         .Buffer(_) => .Buf(answer(cx, to, m, ret)?)
-    .Ok(.HostCall(to.module, to.name, passed, res, dropped(cx, &types)?))
+    .Ok(with_parts(.HostCall(to.module, to.name, passed, res, dropped(cx, &types)?)))
 
 # The slot of method `m` of a C provider's trait, of row `row`: each argument
 # an import's parameter, with no exchange buffer. A method that waits is the
@@ -410,7 +410,7 @@ fn c_slot(cx: &mut Cx, to: &Import, row: &CMethod, m: u32, args: u32) -> Made[He
                 return .Err(.Bug("a C handle row of another boundary type"))
             .Handle((*h).clone())
         .Bytes => return .Err(.Bug("a C method that returns bytes at once"))
-    .Ok(.HostCall(to.module, to.name, passed, res, dropped(cx, &types)?))
+    .Ok(with_parts(.HostCall(to.module, to.name, passed, res, dropped(cx, &types)?)))
 
 fn one(cx: &mut Cx, t: u32) -> Made[u8]:
     vals := cx.vals(t)?
@@ -455,7 +455,7 @@ fn cold(
     for t in types:
         moved.push(cx.cold_transfers(m, *t) || cx.holds_drop(*t))
     let (area, counts) = area_of(cx, types, &moved)?
-    .Ok(.HostCold(to.module, to.name, args, area, box(counts), res))
+    .Ok(with_parts(.HostCold(to.module, to.name, args, area, box(counts), res)))
 
 fn area_of(cx: &mut Cx, types: &List[u32], moved: &List[bool]) -> Made[(Elem, HostCounts)]:
     let (mem, places) = cx.record(types)?
@@ -513,7 +513,7 @@ pub fn step_leaf(cx: &mut Cx, bytes: u32, reply: u32) -> Made[Helper]:
     res := HostRes.Buf(crossing(cx, reply, .None)?)
     moved := cx.holds_drop(bytes)
     let (area, counts) = area_of(cx, &[bytes], &[moved])?
-    .Ok(.HostCold("hd:rt", "step", [arg], area, box(counts), res))
+    .Ok(with_parts(.HostCold("hd:rt", "step", [arg], area, box(counts), res)))
 
 tests:
     use std.testing.{assert, assert_equal}

@@ -168,6 +168,7 @@ fn collected(r: &mut Recording, _b: &mut Body) -> Result[List[u32], string]:
         .Err(.TooDeep(_, message)) => ["too deep $message"]
         .Err(.BitcastSize) => ["bitcast size"]
         .Err(.Driver(error)) => ["error $error of the driver"]
+        .Err(.Unwritten(why)) => ["unwritten: $why"]
     give_back(r, pool)
     r.paths = swap_in(&mut *paths, Paths::new())
     want := a.given("collected").text(&*a)

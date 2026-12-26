@@ -1,6 +1,5 @@
-## The lifetimes that bounds and implementation headers write for the slots
-## of a trait's arguments, a port of the `bound_ids` family of
-## `dep_results.rs` (`ref.lifetime.trait`).
+## The lifetimes that bounds and implementation headers write for the slots of
+## a trait's arguments (`ref.lifetime.trait`).
 ##
 ## Cost: a projection's bases once each, and one visit a supertrait.
 use std.collections.Set

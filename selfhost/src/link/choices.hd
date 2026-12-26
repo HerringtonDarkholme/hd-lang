@@ -11,7 +11,7 @@ use std.collections.Set
 use pkg.emit.op
 use pkg.emit.rt.object.drop_mask
 use pkg.emit.rt.program.{CYCLIC, MASKED, Masks}
-use pkg.emit.sym.{Helper, Sym}
+use pkg.emit.sym.{Helper, Sym, with_parts}
 use pkg.emit.unit.{Ins, Site}
 use pkg.hash.xxh3.Hash128
 use pkg.link.linker.Linker
@@ -84,7 +84,10 @@ fn cancels(s: &Sym) -> bool:
         .Helper(.CancellationRoot) => true
         .Helper(.EntryCancel(_)) => true
         .Helper(.CleanupCold) => true
-        .Helper(.Race(part, _, _)) => part == 0
+        .Helper(.Shaped(of)) =>
+            match &*of:
+                .Race(part, _, _) => part == 0
+                _ => false
         .Helper(.WakerNew) => true
         _ => false
 
@@ -169,7 +172,10 @@ fn mask_glues(l: &mut Linker, seen: &List[bool]) -> void:
 
 fn mask_of(s: &Sym) -> u32?:
     match s:
-        .Helper(.DropParts(leaves, parts)) => drop_mask(leaves, parts)
+        .Helper(.Shaped(of)) =>
+            match &*of:
+                .DropParts(leaves, parts) => drop_mask(leaves, parts)
+                _ => .None
         _ => .None
 
 # Makes the changes `edits` in every function, and has a stored one's code
@@ -240,7 +246,7 @@ tests:
 
     # A release glue over an object whose one counted address is at 0.
     fn glue() -> Helper:
-        .DropParts([leaf(0)], [(0, .Address(0, true))])
+        with_parts(.DropParts([leaf(0)], [(0, .Address(0, true))]))
 
     # A program that allocates an object whose descriptor is `glue` plus
     # `flags`.

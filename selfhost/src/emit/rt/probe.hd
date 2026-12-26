@@ -187,7 +187,7 @@ impl Link:
         match s:
             .Helper(h) =>
                 self.defined_of[s.clone()] = u32(self.units.len())
-                self.units.push(helper(h, p))
+                self.units.push(helper(&h, p))
                 .Ok(())
             _ => .Err("no import for ${s.text()}")
 

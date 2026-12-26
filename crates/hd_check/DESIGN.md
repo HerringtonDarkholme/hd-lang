@@ -1,6 +1,11 @@
 # Type Checking
 
-This document details the body checker of the new compiler. It refines
+The checker is hd code: `selfhost/src/check`, built into the `hd` binary
+as a stage. A name such as `body.hd` below is a file there. The crate
+`hd_check` holds what reads the checker's answers in Rust: the errors, the
+bodies and the facts that the stage gives.
+
+This document details the body checker. It refines
 these sections of the [compiler design overview](../../docs/compiler/design-overview.md):
 
 - [§3 Core Data Structures](../../docs/compiler/data-structures.md#3-core-data-structures):
@@ -11,7 +16,7 @@ these sections of the [compiler design overview](../../docs/compiler/design-over
 - [§4.12 Traits, Impls And Coherence](../hd_iface/DESIGN.md#412-traits-impls-and-coherence):
   what the checker asks the trait solver;
 - [§4.13 Body Checking](../hd_tir/DESIGN.md#413-body-checking): the
-  per-module phases M1, M2 and M3;
+  per-module phases;
 - [§4.14 Diagnostics](../hd_tir/DESIGN.md#414-diagnostics) and
   [§4.15 Limits](../hd_tir/DESIGN.md#415-limits);
 - [§6 Scheduler](../hd_sched/DESIGN.md#6-scheduler-and-task-graph) and
@@ -24,7 +29,7 @@ Section 1.6 states the interface between the two.
 
 - **Rule TC-n** marks a design rule that a reviewer can check against the
   code.
-- Rust code shows the shape of the real types; field lists are trimmed.
+- Code shows the shape of the real types; field lists are trimmed.
 - The spec decides semantics.
 
 **Two premises from the backend design.**
@@ -61,16 +66,16 @@ names, scopes or the checker to reconstruct a choice.
 ### 1.2 Inputs
 
 All inputs are frozen before a module's bodies are checked. The body
-stage of `ModulePrep(m)` builds one `BodyCx` (`hd_check::body`) and checks every body of the
+stage of `ModulePrep(m)` builds one `Module` (`body.hd`) and checks every body of the
 module through it:
 
-| `BodyCx` field | Used for |
+| `Module` field | Used for |
 | --- | --- |
 | `names`, `src` | interned names, paths, the pool; the module's syntax |
 | `scope`, `lookup`, `locals` | the module scope; items of the module and of every interface in its closure; block-local items |
 | `impls` (`ImplView`), `solver`, `global` | the solver's view of impls (trait solver §3.2), the solver, the run's global memo |
 | `methods` | the method index, which the driver builds once per interface closure and module |
-| `init`, `results` | module initialization facts; M1's registry of omitted results and rows |
+| `results` | the omitted results and rows found so far |
 | `tests`, `session` | the `tests:` block scope; REPL session nodes |
 | `fuel` | each body's fuel budget |
 
@@ -102,11 +107,11 @@ ownership statements to the passes (docs/compiler/tir-v2.md,
 "Insertion"). `List` and `Map` are std structs: `xs[i]` and `m[k]` are
 calls of their `Index`, `IndexMut` or `IndexSet` implementation, and an
 element reference `&e[k]` is the reference such a call returns
-(`elem_refs.rs`). The checker writes no collection copy: a list or a map
+(`index.hd`). The checker writes no collection copy: a list or a map
 moves or borrows, and `.clone()` is an ordinary call.
 
 **Conflicting access.** `ref.excl.args` is checked once, on
-TIR loans, by the exclusivity pass (`dep_results/constraints/exclusive.rs`).
+TIR loans, by the exclusivity pass (`deps/exclusive.hd`).
 Every value that holds a site's loan is a holder, live until its last
 user (`ref.excl.call`, `ref.excl.live`): a binding, an `index_mut`
 result, a loop's cursor, a call result passed beside its source. A
@@ -190,7 +195,6 @@ The checker is the builder's only caller. It writes through
 | `call` with a `Callee` and `Providers` | every resolved call |
 | `coerce` | each implicit conversion (section 4.2) |
 | `open_block`/`close_block`, `open_scope`/`defer`/`close_scope`, `open_loop`/`close_loop`, `open_sub`/`capture`/`close_sub` | every block, cleanup scope, loop and closure, in source nesting |
-| `checkpoint`, `rollback` | every trial (section 3.5) |
 | `TirBuilder::finish(root, capture_modes)` | once per body: the capture modes, then the verifier |
 
 **A call decided later.** A trait method call whose impl waits on
@@ -234,7 +238,7 @@ diagnostics.
 
 **TIR storage.** The checker holds a concrete `TirBuilder` (`Ck::b`).
 Every check builds TIR, and the module's `check` entry stores it for
-later builds. Builder verification follows `BodyCx::verify_tir`: debug
+later builds. Builder verification follows the build: debug
 compilers, audit builds and explicit verification enable it; ordinary
 release compilers can skip it. There is no discarding builder mode.
 
@@ -341,32 +345,23 @@ pub fn normalize_concrete(pool: Types<'_>, impls: Impls<'_>, t: Ty) -> Ty; // co
 
 ### 1.7 Body Tasks And The Exactly-Once Rule
 
-One `ModulePrep(m)` task runs these stages in order.
+One `ModulePrep(m)` task asks the check stage for its module, which goes
+through the phases of
+[crates/hd_tir/DESIGN.md §4.13.1](../hd_tir/DESIGN.md#4131-stages-per-module):
+the declarations, the top-level statements, every other body (functions and
+methods, impl members, derived ones, `@error` bodies, test bodies, defaults
+and facts), and the finish. Modules run in parallel.
 
-| Phase | Stage | Work |
-| --- | --- | --- |
-| prep | prep | lowers the module's items; on a `check` hit, reads the entry and stops |
-| M1 and M2 | body | registers the private callables with an omitted result or row; checks the top-level statements; M1's sweep checks the registered bodies (section 9); then every other body in source order: functions and methods, impl members, derive instances, `@error` bodies, test bodies, defaults and facts |
-| M3 | finish | writes the inferred results and rows into the items, sorts and encodes diagnostics, writes TIR and the init summary |
-
-Modules run in parallel. Inside a module, omitted-result and row
-inference runs serially first. `Run::bodies_in_parallel` checks eligible
-remaining function bodies in batches using forked contexts, then folds
-results in source order. After the first error, checking continues in
-source order without parallel batches.
-
-**Rule TC-4. Each body is checked exactly once per run.** A body checked
-in M1 for its result type is not checked again: the body stage takes its
-result (`results::take`). Rows never cause a recheck. Literal widths
-never cause a statement recheck (section 3.6). The repeated work is a
-speculative trial (section 3.5), which is rolled back. A generic local
-function's closure is checked once (`generic_closure`); local omitted
-rows are solved as one constraint group before the group's bodies are
-checked.
+**Rule TC-4. Each body is checked to its end once per run.** A body that
+reads an omitted result not known yet waits for it, and is checked at most
+three times (section 9). Rows never cause a recheck. Literal widths never
+cause a statement recheck (section 3.6), and no expression is checked twice
+to choose a method (section 2.5). A generic local function's body is checked
+once (`localfn.hd`).
 
 **A body result is a function of the body and the module's frozen
 inputs.** A body reads only its own syntax, the module scope, the private
-signatures (M1 results included) and the frozen interfaces (rule TC-9).
+signatures (omitted results included) and the frozen interfaces (rule TC-9).
 The whole module is rechecked on any edit
 ([crates/hd_cache/DESIGN.md](../hd_cache/DESIGN.md)).
 
@@ -413,7 +408,7 @@ uses `want`. "Infer" means it synthesizes and the caller coerces.
 | --- | --- | --- | --- |
 | integer or float literal | check | the literal: takes `want` if numeric of its kind | no `want`: a fresh literal variable (section 3.6) |
 | `-lit`, `+lit` | check | the literal, as a unit for range | signed literal ([`types.literal.local.signed`](../../spec/lang/04-type-system.md#r-types.literal.local.signed)) |
-| suffixed literal, prefixed string | infer | the literal gets the literal function's parameter type | a call to the literal function (`literals.rs`) |
+| suffixed literal, prefixed string | infer | the literal gets the literal function's parameter type | a call to the literal function (`literals.hd`) |
 | string, char, bool | infer | none | |
 | name of a local, global or function | infer | none; a generic function value instantiates with fresh variables | |
 | `.Variant(args)` | check only | the enum comes from `want` | no `want`: `missing-contextual-enum-type` |
@@ -502,8 +497,8 @@ For a call `f(args)` whose callee resolves to a generic declaration:
    own slots, so a const slot takes a const argument and a row slot a
    `$` row.
 2. **Expected result first.** If the call has a `want`, unify the
-   callee's result type with it inside a trial: a failure only means the
-   expectation gives no information, and is rolled back.
+   callee's result type with it in a speculation (section 3.5): a failure
+   only means the expectation gives no information, and is rolled back.
 3. **Match arguments to parameters.** Positional, then named, then
    spreads, varargs and a trailing block
    ([Calls](../../spec/lang/05-expressions.md#calls)). A missing argument
@@ -513,8 +508,8 @@ For a call `f(args)` whose callee resolves to a generic declaration:
    values of the earlier parameters. A data literal fills an omitted
    field the same way, with no earlier fields.
 4. **Closure arguments.** `check_args` can obtain a closure's expected
-   input types from later positional or named arguments through the
-   rolled-back `solved_by_later` trial. It then checks and emits every
+   input types from later positional or named arguments
+   (`args.hd`). It then checks and emits every
    argument in source order. Contextual variants and collections are not
    postponed by this path.
 5. **Join several arguments.** Arguments that solve one bare parameter may differ only by permission weakening
@@ -527,7 +522,7 @@ For a call `f(args)` whose callee resolves to a generic declaration:
    every bound naming it allows exactly one and they agree
    ([`types.generic.infer.bound`](../../spec/lang/04-type-system.md#r-types.generic.infer.bound)),
    repeated to a fixed point; the loop runs at most one more time than
-   there are such parameters (`trial::infer_through_bounds`).
+   there are such parameters (`needs.hd`).
 8. **Defaults.** A parameter still unbound takes its declared default,
    in declaration order, with earlier arguments substituted
    ([`types.generic.default.fill`](../../spec/lang/04-type-system.md#r-types.generic.default.fill)).
@@ -587,42 +582,34 @@ residual bounds (trait solver §6.5). The checker then:
 
 1. **Prefilters.** It drops each candidate whose parameter's head
    constructor cannot match an argument whose type is already known.
-2. **Tries each survivor.** Inside a trial (section 3.5) it instantiates
-   the scheme: a fresh variable per impl parameter the receiver did not
-   fix, and the residual bounds as goals. It checks the arguments against
-   the candidate's parameters and, when the call has an expected type,
-   runs `coerce(result, want)` inside the trial. A candidate **fits** if
-   the trial has no error; a residual that still stalls does not rule it
-   out. So `let n: i32 = money.pick()` picks `Pick[i32]` when `Money`
-   implements `Pick[i32]` and `Pick[string]`
+2. **Counts the fits.** Each argument is checked once, as one of a
+   parameter whose trait arguments are not known (`instantiate.hd`). For
+   each candidate, a speculation (section 3.5) instantiates the scheme, a
+   fresh variable per impl parameter the receiver did not fix, and asks
+   whether the arguments' types go into its parameters and whether its
+   result goes into the call's expected type. A residual bound that stalls
+   does not rule it out. So `let n: i32 = money.pick()` picks `Pick[i32]`
+   when `Money` implements `Pick[i32]` and `Pick[string]`
    ([`trait.resolve.applies.expected`](../../spec/lang/09-traits.md#r-trait.resolve.applies.expected)).
 3. **Chooses:**
-   - one fit: check the call again for real against it;
+   - one fit: check the call at it, with the arguments already checked;
    - several fits that differ only in the width of an open literal
      argument: default the literal and choose again
      ([`trait.resolve.literal-arg`](../../spec/lang/09-traits.md#r-trait.resolve.literal-arg));
    - several fits otherwise: `ambiguous-method`;
    - none: `type-mismatch` listing the instantiations.
 
-**Trial cost.** Arguments whose check does not depend on the expected
-type are inferred once before the trials (`pre_args`), and a trial only
-unifies their types. A closure argument is then checked once too, against
-its parameter type with the trait's and the method's parameters as fresh
-variables, so its result is a variable each candidate's own type argument
-unifies with
-([`trait.resolve.applies.closure`](../../spec/lang/09-traits.md#r-trait.resolve.applies.closure));
-its body never chooses a candidate, and an error in it is the call's one
-error. This is rustc's order: a closure body is checked once and the
-pending obligation is solved after. Nested closure calls cost their depth
-times the candidates, not (k+1)^depth. The other arguments that
-need the expected type (contextual variants, `if`, `match` and block
-expressions, empty collections, and collections holding one) are checked
-once per candidate. Every trial charges fuel through the expressions it
-checks.
-
-**Nested trials.** Nested instantiation choices whose outer candidates
-repeat the inner context cost sites × candidates per level, and fuel ends
-the worst cases. 
+**Cost.** A nest of such calls costs what its parts do, not a trial for
+each combination: an argument is never checked again. A closure argument is
+checked against its parameter type with the trait's and the method's
+parameters as fresh variables, so its result is a variable that each
+candidate's own type argument unifies with
+([`trait.resolve.applies.closure`](../../spec/lang/09-traits.md#r-trait.resolve.applies.closure)).
+Its body never chooses a candidate, and an error in it is the call's one
+error. A contextual variant chooses by the values it holds. Where the types
+known so far leave several candidates, the choice waits for what the
+statements after it tell, and `ambiguous-method` is reported only at the end
+of the body.
 
 **Operators.** `a op b` follows
 [Operator Traits](../../spec/lang/05-expressions.md#operator-traits):
@@ -638,7 +625,7 @@ the worst cases.
 4. The emitted TIR is the trait `Call` (or a `Prim`), with the
    evaluation order left, right, call.
 
-**Trait-method conformance** (`conform.rs`). Each impl method's
+**Trait-method conformance** (`conform.hd`). Each impl method's
 signature is checked against its trait's; a mismatch is
 `trait-method-signature`.
 
@@ -670,14 +657,13 @@ it (`sub_flags::GENERIC`).
 | use-site type argument | when unified; else at the end of the statement or body, after defaults | `cannot-infer-type` or `ambiguous-type` |
 | local binding's type | from its initializer, in its statement | an empty collection literal can leave its element open to the end of the body (section 2.8) |
 | closure parameter | from the expected function type or the annotation | `closure-parameter-needs-annotation` |
-| omitted private result | at the end of its body in M1 | never open |
+| omitted private result | at the end of its body | never open |
 | omitted private row | when its recursive group is solved (section 5.5) | never open |
 
-**Deferred work.** A body keeps one `Vec<Deferred>` in the speculation
-log. Each statement or call marks its starting offset. Like rustc's
-fulfillment context, `Ck::fulfill` takes a stable batch and keeps stalled
-goals. The checker also schedules parameter diagnostics and TIR changes.
-The order in `body/deferred.rs` preserves the order of diagnostics.
+**Deferred work.** A body keeps the goals it owes in a list (`Ck.owed`,
+`needs.hd`) in the order they were made. Like rustc's fulfillment context,
+each attempt takes the goals whose types have changed since the last one and
+keeps those that stall.
 
 | Boundary | Work in order |
 | --- | --- |
@@ -687,8 +673,7 @@ The order in `body/deferred.rs` preserves the order of diagnostics.
 | Body after defaults | Finish tail parameters, resolve never arguments, apply literal defaults and solve proofs. Diagnose call parameters and associated Self, check derived obligations, then patch integer writes and conversions. |
 | After TIR finalization | Resolve the deferred row checks and open reads, and hand them to the module's rows (section 5.5). |
 
-Each phase visits its suffix in insertion order. A trial logs only the
-affected suffix and restores it on rollback. Each productive proof round
+Each phase visits its suffix in insertion order. Each productive proof round
 removes at least one goal. With G waiting goals, at most G productive
 rounds and two stalled rounds run. The first stall enables argument
 defaults and the second ends solving. Only remaining proofs enter another
@@ -757,42 +742,25 @@ reports any other conflict between the arguments' types.
 
 ### 3.5 The Trail And The One Rollback Contract
 
-**Rule TC-5. One rollback contract.** There are two ways to speculate
-(`trial.rs`), and no other:
-- `probe` tries unification and solving only: it adds no TIR and
-  reports nothing;
-- `trial` runs a full check.
-
-Both undo what they did unless their closure returns `Settle::Keep`.
-Both drop the variables they made. A rollback restores this state
-exactly:
+**Rule TC-5. One rollback contract.** A speculation unifies types and asks
+goals, and does nothing else: it emits no TIR and checks no expression. It
+takes the trail's length (`InferTable.snapshot`), and `rollback` unwinds the
+trail to it.
 
 | Class | Rollback | State |
 | --- | --- | --- |
-| **speculative state** | its one undo log, newest first, as rustc's `InferCtxtUndoLogs` (`speculative.rs`) | every body field a speculation may change: columns, sets, maps and cells, each private and written only through a setter that logs the inverse; init facts; the flags of locals older than the speculation; the keys, row parameters and edges added to row frames |
-| **marked part** | its own rollback to the mark taken at the start | the parameter environment; join sites; reported bounds; construction causes; tool facts; a local function group's rows |
-| **own storage** | truncated to its mark | the builder's columns (`TirCheckpoint`: instructions, locals, sub-bodies, the local pool); diagnostics |
-| **trailed** | the inference trail is unwound and the speculation's variables dropped (`InferTable::rollback_trial`) | parent, rank, kind, binding |
-| **balanced stack** | equal depth asserted | scopes, loops, open closures, suspension flags, result types, row frames |
-| **kept on purpose** | never rolled back | fuel; the solver's body memo and its `met` set (rule TS-5); an M1 body checked during a trial, which is final (TC-4) |
+| **trailed** | the inference trail is unwound, newest first (`InferTable.rollback`) | parent, rank, kind, binding |
+| **own list** | cut to its length before | the goals owed (`Ck.forgive`), the errors reported |
+| **kept on purpose** | never rolled back | fuel; the solver's body memo and its `met` set (rule TS-5) |
 
-Users of trials: the expected-result attempt (section 2.4), the
-instantiation choice (section 2.5) and generic key collision checks
-(section 5.2). Speculations nest, within fuel.
+Users of speculations: the expected result of a call (section 2.4), the
+instantiation choice (section 2.5), the hints and repairs of an error
+(section 10.5) and generic key collision checks (section 5.2). They nest,
+within fuel.
 
-No checker state is copied when a speculation opens, so opening one
-costs the same in any body. The log is written only while one is open
-and emptied when none is. A trial appends source edges alongside
-TIR. Rollback drops these edges without constructing any flow sets.
-
-Two debug checks keep the contract:
-- Every other field of the checker is named in `restored.rs`, and a
-  rolled-back trial must leave each as it found it. A probe asserts
-  instead that it added no TIR and no diagnostic.
-- A rolled-back speculation hands back nothing that names a variable it
-  made (`Outlives`): a later variable reuses the dropped one's number.
-  A probe's closure is `Fn`, so its result is its only way out. A caller
-  that keeps such a variable makes it outside the speculation.
+No checker state is copied when a speculation opens, so opening one costs
+the same in any body. What it hands back names no variable that it made: a
+caller that keeps such a variable makes it before.
 
 ### 3.6 Literal Widths
 
@@ -873,7 +841,7 @@ in a fixed order, and at most one applies:
 9. A child trait value reference to a supertrait reference: a `get`
    applying `Supertrait`. `&S` to a trait value reference `&dyn Tr` when `S: Tr` holds: a new
    `Ref[dyn Tr]` whose `get` applies `RefToTraitValue` to the source
-   reference (`dynref.rs`,
+   reference (`converts.hd`,
    [`types.assign.trait-value.ref`](../../spec/lang/04-type-system.md#r-types.assign.trait-value.ref)).
    A value of `S` is no reference and does not convert: `type-mismatch`,
    whose fix-it writes `&` or `&mut` before a place or a struct literal
@@ -902,12 +870,12 @@ Collection never re-derives one.
 | `Variance` | `C[A]` → `C[B]` by declared variance | none, by [Representation-Preserving Variance](../../spec/lang/04-type-system.md#representation-preserving-variance) |
 | `WrapSome` | `T` → `T?` | build `.Some` |
 | `RowSubsume` | `fn ... $ R1` → `fn ... $ R2` | none: a context holding `R2`'s keys serves `R1` ([crates/hd_mono/DESIGN.md §12.4](../hd_mono/DESIGN.md#124-rows-and-providers)) |
-| `Supertrait` | child trait value → parent trait value, inside the `get` of a trait value reference that widens (`dynref.rs`) | load the parent's vtable from the child's |
+| `Supertrait` | child trait value → parent trait value, inside the `get` of a trait value reference that widens (`needs.hd`) | load the parent's vtable from the child's |
 | `SuspendFnToCtor` | `fn!` type → constructor type | none, or a thin adapter |
 | `Identity` | `T` → `T` | none: a least-common-type slot whose value needed no conversion (section 4.3), or a conversion accepted while a type in it was open whose types met where the body settled |
-| `RefToTraitValue` | `&S` → `Tr`, inside the `get` of a trait value reference (`dynref.rs`) | box the reference itself; the vtable reads through it or passes it per slot |
+| `RefToTraitValue` | `&S` → `Tr`, inside the `get` of a trait value reference (`needs.hd`) | box the reference itself; the vtable reads through it or passes it per slot |
 
-Variance markers are declared, not inferred (`hd_iface/src/variance.rs`). List and Map take theirs from the language rule, through `KnownItems::language_variance`.
+Variance markers are declared, not inferred (`selfhost/src/resolve/variance.hd`). List and Map take theirs from the language rule, through `KnownItems::language_variance`.
 
 The error conversion of `?` is not a coercion: it is a `Call` of the
 resolved `From` method on the failing path (section 4.4). Literal widths
@@ -919,7 +887,7 @@ The sites are list and map literals, value-producing `if`, `match` and
 loops, and omitted closure and private results
 ([`types.lct.sites`](../../spec/lang/04-type-system.md#r-types.lct.sites)).
 With an expected type, the site does not join: each value is checked
-against it. Without one, the site gets a join variable (`join.rs`), and
+against it. Without one, the site gets a join variable (`joined.hd`), and
 its values are checked in order:
 
 1. **Drop `never`.** A `never` value takes no part
@@ -992,8 +960,8 @@ are their union
 - `$.with K=p: body`: check `p` against `K`. For a mutable requirement
   trait, `p` must be `mut`, else `mutable-upgrade`. Check generic key
   collisions among the new keys and the visible ones
-  (`generic-requirement-key-collision`) by unifying the two keys inside a
-  trial, with rigid parameters replaced by fresh variables. Then push.
+  (`generic-requirement-key-collision`) by unifying the two keys in a
+  speculation, with rigid parameters replaced by fresh variables. Then push.
 - `$.use(K)`: `K` must be available, else `missing-requirement`.
 - An omitted private row and a closure without a `$` clause record each
   key used outside their own `$.with` blocks in their frame.
@@ -1033,36 +1001,32 @@ the body that creates it. The creator takes part only where it invokes a
 function value. A closure that calls a private callee needs that
 callee's row now, so the callee's body is checked first (`results::row_now`).
 
-### 5.5 Private Rows And The M3 Fixpoint
+### 5.5 Private Rows
 
 A non-public function or inherent method without a `$` clause has an
 inferred row
 ([`req.row.omitted.inferred-private`](../../spec/lang/11-requirements-and-suspension.md#r-req.row.omitted.inferred-private)).
-Rows are solved during M1, before the module's items are
-written, with no pending rows in types or TIR:
-[crates/hd_tir/DESIGN.md §4.13.1 "M3: inferred rows"](../hd_tir/DESIGN.md#4131-stages-per-module)
+Rows are solved callees first, before the module's items are written:
+[crates/hd_tir/DESIGN.md §4.13.1 "Omitted rows"](../hd_tir/DESIGN.md#4131-stages-per-module)
 is the reference. In short:
 
 1. The body's `Inferred` frame collects its own keys. A call of a
-   callee whose row is open records an edge: the callee, the call's type
+   callee whose row is not known leaves an edge: the callee, the call's type
    arguments, and the keys of the `$.with` blocks around the call.
-2. When no edge reaches an unchecked callable, the ready rows are solved
-   together: `row(f) = uses(f) ∪ subst(row(g)) − minus` per edge, until
+2. When the bodies of a strongly connected group are checked, its rows
+   are solved together: `row(f) = uses(f) ∪ subst(row(g)) − minus` per edge, until
    nothing grows. That is the least solution
    ([`req.row.omitted.cycle`](../../spec/lang/11-requirements-and-suspension.md#r-req.row.omitted.cycle)).
 3. A key nested past the instantiation depth limit (32) is
    `instantiation-too-deep` at the call.
-4. Deferred checks run when the body stage takes their body, every row
-   solved by then: an entailment under a written row
+4. Checks that need a solved row wait for it: an entailment under a written row
    (`missing-requirement` at the call), a function value's row and an
    invariant row equality (`type-mismatch`).
 5. Codegen picks providers from the callee's signature row.
 
-The solve never rechecks a body (TC-4). A closure call or function value
-of a group member still being checked is an open read of its row: a row
-parameter of the reading body, whose types and conversion kinds take
-the solved row once, when the body is taken
-(`crates/hd_tir/DESIGN.md` "M3: inferred rows").
+The solve never rechecks a body (TC-4). A row not known yet stands in the
+body's types as a row parameter that no declaration has, and the types and
+conversion kinds take the solved row once (`rows/pending.hd`).
 
 ### 5.6 Row Patterns And Least Solutions
 
@@ -1145,7 +1109,7 @@ Bindings take access types by the path rules. A generic field keeps its substitu
 ### 7.2 Usefulness
 
 Exhaustiveness and unreachable arms are one pass of Maranget's
-usefulness algorithm over the pattern matrix (`pat.rs`, `usefulness`),
+usefulness algorithm over the pattern matrix (`useful.hd`; `cover.hd` reports),
 as rustc's `compute_exhaustiveness_and_usefulness` does. A class of
 values splits on its first column into one class per constructor,
 integer segment, string or float its rows name, each with the rows that
@@ -1247,8 +1211,8 @@ A write needs a writable place
 ([Writable Places](../../spec/lang/04-type-system.md#writable-places)): a
 `let mut` binding, a `mut` parameter, `mut self`, a value reached through
 a `&mut` reference, and a struct field, list element or map value of
-one. The checker finds the place of the written expression (`value.rs`,
-`refs.rs`) and checks its root at the write:
+one. The checker finds the place of the written expression (`body.hd`,
+`store.hd`) and checks its root at the write:
 
 | Mutation | Error when the place is not writable |
 | --- | --- |
@@ -1320,7 +1284,7 @@ Across a module cycle, `InitOrder(F)` orders statements from the
 summaries (`stages::cycle_order`;
 [§4.13.10](../hd_tir/DESIGN.md#41310-module-initialization)).
 
-## 9. Omitted Result Types (M1)
+## 9. Omitted Result Types
 
 ### 9.1 Who Can Omit
 
@@ -1337,75 +1301,34 @@ items. A dependent needs each helper's signature from the interface, so a
 private function that a template body names follows the public signature
 rules ([`module.package.annotated`](../../spec/lang/10-modules.md#r-module.package.annotated)):
 it writes its result type, else `missing-result-type`
-(`results.rs`). With that rule, an omitted result never reaches a unit
+(`results.hd`). With that rule, an omitted result never reaches a unit
 interface.
 
-### 9.2 The M1 Walk
+### 9.2 The Order Of The Bodies
 
-`results.rs` keeps a registry of the module's private callables with an
-omitted result or row, in source order:
-
-```text
-omitted_results: register each such callable as Pending
-check the top-level statements                (the Init body)
-infer_results:   for each registered callable, in source order: seen(f)
-
-seen(f):
-    Done     -> its result and row
-    Active, Waiting
-             -> a cycle if its result is omitted: report once, result Poison
-    Pending  -> if its result is omitted, or the caller forces it:
-                inside a body's check: that body waits for f, result Poison
-                otherwise: drive(f)
-
-drive(f):  an explicit stack, from [f]
-    top Done      -> pop
-    top Pending or Waiting
-                  -> Active; check its body (final by TC-4)
-                     read no pending callable: Done; pop; settle rows
-                     read some: drop the check; Waiting; push them,
-                                the first read on top
-```
+The top-level statements go first, because unannotated top-level bindings
+get their types there and other bodies read them. The other bodies are taken
+in the order of the names they hold, callees first (`call_groups` in
+`body.hd`), so a body finds the results it reads but in a cycle of names.
 
 - A reference is a call or a use as a value, since both need the type.
-- The top-level statements go first, because unannotated top-level
-  bindings get their types there and other bodies read them.
-- A cycle is `recursive-function-needs-result-type`, reported once at
-  the cycle's member that comes first in source order
+- A body that reads a result not known yet waits: its check is dropped and
+  runs again after that one's (`drive` in `results.hd`). The waiting bodies
+  stand on a list, so native depth stays one for any length of chain or
+  cycle.
+- A read of a result not known yet hides what follows from it: in
+  `a().b().c()` the next call is seen only once the last one's result is. So
+  a body that waits twice has every function that it names checked before
+  its third check, which is its last.
+- A function that is itself waiting closes a cycle. Its result is `POISON`
+  there, and the cycle is one `recursive-function-needs-result-type`, at its
+  member that comes first in source order
   ([`fn.decl.omitted-cycle.report`](../../spec/lang/07-functions.md#r-fn.decl.omitted-cycle.report)).
-- The walk is serial within one module; different modules run theirs in
-  parallel.
-- No chain of omitted results nests body checks. Before the sweep,
-  `acyclic_callees_first` orders the callables whose bodies reach no
-  cycle callees first, so each call finds its callee done. A body's
-  references are its identifier tokens that name a registered callable;
-  the module's reference graph is built once (`Plan`). When `seen` is
-  about to check a body with an omitted result for any caller, the
-  top-level statements included, `callees_first` first checks the
-  pending callables with omitted results that the body reaches, callees
-  first, each at depth one. It skips a callable that names a top-level
-  binding no statement has declared yet, or reaches one that does: its
-  check depends on the statement that calls it, so it waits for that
-  call.
-- No body is checked inside another's check. A check that reads a
-  pending callable, in a cycle of omitted results or under a callable
-  `callees_first` skipped, is dropped; `drive` checks what it read and
-  then checks it again, so its body runs twice. The callables above a
-  waiting one on the stack are ones it read, so the waiting ones form a
-  path, and a read of one of them closes a cycle. Rows settle when the
-  stack holds no waiting callable; before that a row on the path waits
-  for its first member anyway. Native depth stays one for any length of
-  cycle or chain.
 
 ### 9.3 Cost
 
-M1 does each such body's work once, as M2 would have, except a body
-that `drive` drops: it runs once more per check that read a callable
-not checked yet, at most once more than the distinct pending callables
-it reads, so twice in a chain or a cycle. The reference
-graph costs one scan of the registered bodies' tokens per module.
-`callees_first` walks only pending callables, each of which it then
-checks, so its walks add up to the references of the bodies it checks. The cost is lost parallelism inside one module: a module made only of private functions with omitted results checks serially.
+At most three checks of each body, then one pass over what they read. The
+reference graph costs one scan of the bodies' tokens.
 
 ## 10. Error Recovery And Diagnostics
 
@@ -1428,7 +1351,7 @@ The poison type follows [§3.6](../../docs/compiler/data-structures.md#36-the-po
 | broken header (own module or a dependency) | once, at the header, in its module |
 | a top-level item that holds a syntax error (`grammar.recovery.item`) | by the parser; the item is not checked, and its name binds poison |
 | a failed check (mismatch, missing method) | at that check; the expression's type becomes poison |
-| a cycle in M1 | once per cycle |
+| a cycle of omitted results | once per cycle |
 
 Propagation rules:
 
@@ -1462,11 +1385,11 @@ and the hole's type is poison.
 ### 10.5 Fix-Its
 
 Fix-its carry explicit edits and safety in `DiagBuf`. Type checking
-inserts `$` for a trait key in a row slot (`ty.rs`); writable checks
-suggest `mut` on a local (`writable.rs`); call checking repairs an empty
-list used as a map and suggests available method names (`call.rs`).
-`repair.rs` probes ranked uncertain repairs without committing inference
-state or charging the original body's fuel.
+inserts `$` for a trait key in a row slot (`consts.hd`); writable checks
+suggest `mut` on a local (`writable.hd`); call checking repairs an empty
+list used as a map and suggests available method names (`advice.hd`).
+`repair.hd` ranks uncertain repairs. It asks the solver what a type
+implements and rolls back what an answer would teach.
 
 **Suggestions search only keyed inputs.** A did-you-mean or `use`
 fix-it may search only what the module's `check` key covers: its own
@@ -1499,8 +1422,7 @@ body's `Fuel` (`hd_base::Fuel::BODY_DEFAULT`, 2^24 steps) counts:
 | a goal the body meets for the first time | 1 plus heads matched for each node of its proof DAG that the body has not met yet (rule TS-5) |
 | a goal the body has met before | 1 |
 
-Trials are charged through the nodes they check, whether or not they
-commit. Fuel is per body, so one item's complexity never fails another.
+Fuel is per body, so one item's complexity never fails another.
 
 **Rule TC-8. Fuel used is a pure function of the body and its frozen
 inputs.** A goal's charge depends only on the goal and on whether this
@@ -1512,7 +1434,7 @@ or check order.
 
 When fuel runs out inside a body, the checker reports `item-too-complex`
 on the item, once, keeps the diagnostics reported before, poisons the
-body and its M1 result, and replaces its TIR with a single poison value.
+body and its omitted result, and replaces its TIR with a single poison value.
 
 Implementation: running out, in `Ck::charge` or as the solver's
 `OutOfFuel`, stops the check with `out_of_fuel`, and each body's entry
@@ -1520,7 +1442,7 @@ turns it into `item-too-complex` (`too_complex`) on its item:
 
 | Body | Entry | Reported on |
 | --- | --- | --- |
-| a function body, M1 included | `check_fn_body` | the function's header |
+| a function body | `check_fn_body` | the function's header |
 | a default | `check_default` | the default expression |
 | a module's `Init` | `check_init` | the module; an unsettled or unreached top-level binding is poison |
 | a test case or registration | `check_tests` | its registration call; the error fails the test run |
@@ -1533,11 +1455,11 @@ header and body both run out gets that diagnostic from both tasks, at
 one span; the driver drops the exact duplicate (`DiagBuf::dedup_exact`). A local impl's
 supertrait check runs out as part of its body.
 
-`BodyCx::fuel` is the budget, and `HeaderCx::fuel` the header's; a driver
+`Module.fuel` is the budget of a body and of a header; a driver
 test sets a small one for both through `Packages::body_fuel`, which is
 part of the check key and the header-check key.
 Generated `@error` and delegation bodies use the same fuel-exhaustion
-diagnostic and poison-body path (`error.rs`, `delegate.rs`).
+diagnostic and poison-body path (`error.hd`, `delegate.hd`).
 
 Other limits:
 
@@ -1546,7 +1468,7 @@ Other limits:
 | trait resolution depth | 64 | solver | `trait-resolution-depth` |
 | nesting depth | 160 | parser; the checker relies on it | `nesting-too-deep` |
 | chain length | 10,000 links | parser; the checker relies on it | `nesting-too-deep` |
-| instantiation depth of row keys | 32 | M1 row solve | `instantiation-too-deep` |
+| instantiation depth of row keys | 32 | the row solve | `instantiation-too-deep` |
 | growing generic call cycle | none: any growth on a cycle | after a module's bodies (`inst_cycles`) | `instantiation-too-deep` |
 | match work | 2^22 rows (`hd_base::limits::MATCH_WORK`) | a match's usefulness checks (section 7.2) | `match-too-complex` |
 
@@ -1560,7 +1482,7 @@ Other limits:
 | a 10,000-arm literal, tuple or struct match | quadratic usefulness | one usefulness pass over the matrix (section 7.2) |
 | a 50,000-arm literal match | a decision step per arm filtering every row left, one native frame per arm | a literal column is partitioned by value once, and the tree is built from a work stack (section 7.2) |
 | wide tuple patterns with nested enums | exponential usefulness | the match work limit, `match-too-complex` |
-| nested instantiation choices, `a.add(b.add(c.add(...)))` | trials multiply | the head prefilter; arguments inferred once outside trials; fuel |
+| nested instantiation choices, `a.add(b.add(c.add(...)))` | a trial per combination | each argument is checked once, then the candidates that its type fits are counted; fuel |
 | many pending goals | quadratic retries | a statement settles only its own goals |
 | huge rows | quadratic set operations | sorted key lists |
 | an ill-typed version of each of the above | Swift's slowest cases are errors | poison stops cascades |
@@ -1568,10 +1490,10 @@ Other limits:
 ## 12. Determinism And Parallelism
 
 **Rule TC-9. No shared mutable checker state.** A module's bodies share
-one `BodyCx`, owned by the module's `ModulePrep(m)` task. A body writes only:
+one `Module`, owned by the module's `ModulePrep(m)` task. A body writes only:
 
-- its own `Ck` and local pool, and the `BodyCx`'s per-module cells
-  (M1 registry, init facts, debug references);
+- its own `Ck` and local pool, and the `Module`'s per-module cells
+  (omitted results, rows, debug references);
 - the append-only global interners, whose IDs never reach output;
 - the solver's global memo, whose entries are pure functions of their
   keys, written first-writer-wins, and published only for completed,
@@ -1584,13 +1506,13 @@ There are no statics, thread-locals or caches keyed by span.
 - Inference variables and locals are numbered per body from zero.
 - `ModuleFinish` writes diagnostics in a stable order.
 - The solver returns candidates in a fixed order (trait solver §11).
-- M1's walk follows source order.
+- Bodies are taken in the order of the names they hold, then in source
+  order.
 - Pending goals are settled in creation order.
 
 ## 13. Checker Data Structures
 
-All per-body state lives in `Ck` (`body.rs`), created per body by
-`new_ck`. The main parts:
+All per-body state lives in `Ck` (`body.hd`), created per body. The main parts:
 
 | Field | Holds |
 | --- | --- |
@@ -1598,7 +1520,7 @@ All per-body state lives in `Ck` (`body.rs`), created per body by
 | `local: &LocalPool` | the body's types that hold variables |
 | `infer: InferTable` | `parent`, `rank`, `binding`, `kind` and the trail, one entry per variable |
 | `env: ParamEnv`, `memo: BodyMemo`, `fuel` | the elaborated environment, the solver's body memo, the budget |
-| `scopes`, `loops`, `subs`, `suspends`, `rets`, `rows` | the context stacks; each balanced across a trial |
+| `scopes`, `loops`, `subs`, `suspends`, `rets`, `rows` | the context stacks |
 | `deferred` | obligations, parameters, TIR edits and row checks (section 2.7) |
 | `joins` | LCT sites and their reserved slots (section 4.3) |
 | `lit_nodes`, `overflow_lits`, `neg_nodes`, `fell_back` | literal bookkeeping (section 3.6) |
@@ -1615,22 +1537,23 @@ All per-body state lives in `Ck` (`body.rs`), created per body by
 
 Each spec section maps to one checker module:
 
-| Spec area | Module in `hd_check` |
+| Spec area | Files in `selfhost/src/check` |
 | --- | --- |
-| [Literal Types](../../spec/lang/04-type-system.md#literal-types), [Numeric Conversions](../../spec/lang/04-type-system.md#numeric-conversions) | `expr`, `body` (literal classes, defaulting, range checks), `literals` (literal functions) |
-| [Assignability And Coercion](../../spec/lang/04-type-system.md#assignability-and-coercion), [Optional Types](../../spec/lang/04-type-system.md#optional-types) | `body` (`coerce`) |
-| [Least Common Type](../../spec/lang/04-type-system.md#least-common-type) | `join` |
-| [Access Permission](../../spec/lang/04-type-system.md#access-permission), [Value Types](../../spec/lang/04-type-system.md#value-types) | `access` |
-| [Generics](../../spec/lang/04-type-system.md#generics), [Type Inference Boundaries](../../spec/lang/04-type-system.md#type-inference-boundaries) | `call`, `trial`, `hd_types::unify` |
-| [Expressions](../../spec/lang/05-expressions.md) | `expr`, `call`, `fnref`, `update` |
-| [Control Flow](../../spec/lang/06-control-flow.md) | `body`, `pat`, `local` |
-| [Definite Initialization](../../spec/lang/03-names-and-scopes.md#definite-initialization) | `init` |
-| [Functions](../../spec/lang/07-functions.md) | `results`, `local`, `call` |
-| [Data And Enums](../../spec/lang/08-data-and-enums.md) | `expr`, `update`, `newtype`, `promote` |
-| [Traits](../../spec/lang/09-traits.md) (body side) | `call`, `trial`, `conform`, `header`, `delegate` |
-| [Modules](../../spec/lang/10-modules.md) (initialization) | `init`, `stages` |
-| [Requirements And Suspension](../../spec/lang/11-requirements-and-suspension.md) | `rows`, `results`, `call` |
-| [Annotations](../../spec/lang/14-annotations.md) (templates, facts, `@error`) | `derive`, `structure`, `facts`, `error` |
+| [Literal Types](../../spec/lang/04-type-system.md#literal-types), [Numeric Conversions](../../spec/lang/04-type-system.md#numeric-conversions) | `body` (literal classes, defaulting, range checks), `literals` (literal functions), `convert` |
+| [Assignability And Coercion](../../spec/lang/04-type-system.md#assignability-and-coercion), [Optional Types](../../spec/lang/04-type-system.md#optional-types) | `body` (`expect_ty`), `converts` |
+| [Least Common Type](../../spec/lang/04-type-system.md#least-common-type) | `joined`, `meet` |
+| [Access Permission](../../spec/lang/04-type-system.md#access-permission), [Value Types](../../spec/lang/04-type-system.md#value-types) | `store`, `writable`, `boundary` |
+| [Generics](../../spec/lang/04-type-system.md#generics), [Type Inference Boundaries](../../spec/lang/04-type-system.md#type-inference-boundaries) | `args`, `needs`, `unsolved`, `consts`, `../types/unify` |
+| [Expressions](../../spec/lang/05-expressions.md) | `body`, `args`, `chain`, `fnref`, `index`, `operate`, `pipe`, `update` |
+| [Control Flow](../../spec/lang/06-control-flow.md) | `body`, `iterate`, `useful`, `cover`, `using` |
+| [Definite Initialization](../../spec/lang/03-names-and-scopes.md#definite-initialization) | `init`, `late`, `earlier` |
+| [Functions](../../spec/lang/07-functions.md) | `results`, `closures`, `localfn`, `default`, `callable` |
+| [Data And Enums](../../spec/lang/08-data-and-enums.md) | `body`, `contextual`, `update`, `promote` |
+| [References](../../spec/lang/13-values-and-references.md) | `dependent`, `deps`, `escapes`, `moves`, `moved` |
+| [Traits](../../spec/lang/09-traits.md) (body side) | `goals`, `instantiate`, `conform`, `header`, `delegate` |
+| [Modules](../../spec/lang/10-modules.md) (initialization) | `init`, `summary` |
+| [Requirements And Suspension](../../spec/lang/11-requirements-and-suspension.md) | `rows`, `providers`, `suspend`, `crossing` |
+| [Annotations](../../spec/lang/14-annotations.md) (templates, facts, `@error`) | `derive`, `typed`, `facts`, `error` |
 
 ### 14.2 Test Kinds
 
@@ -1642,9 +1565,9 @@ Each spec section maps to one checker module:
 | determinism (`hd_testkit`, `generics_determinism`) | equal output across thread counts and orders |
 | TIR verifier | `TirBuilder::finish` verifies every body when verification is on: debug compilers, count-audit builds and `HD_VERIFY=1` (crates/hd_tir/DESIGN.md, invariants) |
 
-Opt-in work counters (`work.rs`, `BodyChecks`) count actual body entries,
-fuel spent and maximum active depth, including speculative checks later
-rolled back. Normal checking does not allocate their measurement table.
+`HD_WORK=1` prints the fuel that each stage spent, and
+`crates/hd_command/tests/checker_work.rs` holds each program shape to a
+cost that grows as its size does.
 
 ## 15. Lifetimes: One Region Solver
 
@@ -1654,9 +1577,8 @@ through [Result Paths](../../spec/lang/13-values-and-references.md#result-paths)
 The checker proves them with Rust's shape: every reference position of
 every value in a body gets a region variable, each TIR instruction adds
 outlives constraints between them, and one solver computes all region
-values before the checks read them (`src/regions.rs`, generators in
-`src/dep_results/constraints.rs`, exclusivity in
-`src/dep_results/constraints/exclusive.rs`). Body types stay erased: the
+values before the checks read them (`deps/regions.hd`, generators in
+`deps/gen.hd`, exclusivity in `deps/exclusive.hd`). Body types stay erased: the
 region variables live in a side table parallel to each type's reference
 slots. The type pool and the interface cache are untouched.
 
@@ -1758,7 +1680,7 @@ fixes, and it refines these sections:
 
 - **Rule TS-n** marks a design rule that a reviewer can check against the
   code.
-- Rust code shows the shape of the real types; field lists are trimmed.
+- Code shows the shape of the real types; field lists are trimmed.
 - The spec decides semantics.
 
 **The short version.** hd's trait rules are small on purpose. Overlap is
@@ -1806,10 +1728,10 @@ owning a second solver.
 
 | Component | Owns | Does not own |
 | --- | --- | --- |
-| Resolution (`selfhost/src/resolve`) | impl heads, bound plans and derived heads in the interface; every header check that needs no solver: orphan, module ownership, targets, unconstrained parameters, sealed traits, per-member `dyn` availability, template placement, associated-type bindings; the overlap check (`Universe::trait_overlaps`) | goals |
+| Resolution (`selfhost/src/resolve`) | impl heads, bound plans and derived heads in the interface; every header check that needs no solver: orphan, module ownership, targets, unconstrained parameters, sealed traits, per-member `dyn` availability, template placement, associated-type bindings | goals |
 | **Trait solver (`hd_types::solver`, this document)** | `Implements`, `Instantiations` and the trait part of `Methods`; canonical goals and the memo; selection for codegen (`select`, `normalize_concrete`); `FailInfo` | inference variables (it reads them, never writes them), diagnostic text, spans |
 | Candidate lookup (`hd_types::lookup`) | owner units, unowned rows, the candidate directory, impl universes | answers |
-| Header checks (`hd_check::header`, the `HeaderCheck(F)` task) | each impl's supertrait checks, newtype bases, delegation targets: goals under the item's environment ([crates/hd_iface/DESIGN.md §4.10.1](../hd_iface/DESIGN.md#4101-header-validation-stages)) | the answers |
+| Header checks (`header.hd`, for each module) | each impl's supertrait checks, newtype bases, delegation targets: goals under the item's environment ([crates/hd_iface/DESIGN.md §4.10.1](../hd_iface/DESIGN.md#4101-header-validation-stages)) | the answers |
 | Type checker (`hd_check`) | when to ask, environment elaboration, normalization of projections, applying learned bindings, pending goals, the instantiation choice by trial, every diagnostic | impl search |
 | Coherence (the `Coherence` task) | overlap across the program graph | goals |
 | Codegen collection (`hd_mono`) | instances and vtables | anything but a selection at concrete types (rule TS-6) |
@@ -2291,7 +2213,7 @@ The solver never reads a template body. It sees only heads.
 | `@derive(X)` on `struct Box[T]` | `impl[T < X] X for Box[T]`, origin `Derived { template }` | `T < X` per walked parameter ([Derived Bounds](../../spec/lang/14-annotations.md#derived-bounds)) | the derive instance, checked with the module's bodies ([§4.13.9](../hd_tir/DESIGN.md#4139-derive-instances-templates-facts-and-test-overlays)) |
 | a derivation block with a header | the header as written | the header's bounds | same |
 | `@derive(X)` on a newtype | `impl X for Mile` | none at the head; the base type's impl is a header-check goal | the header check |
-| `impl Tr for C by E` | as written | as written | generated forwarders (`delegate.rs`; [Generated Methods](../../spec/lang/09-traits.md#generated-methods)) |
+| `impl Tr for C by E` | as written | as written | generated forwarders (`delegate.hd`; [Generated Methods](../../spec/lang/09-traits.md#generated-methods)) |
 | `@error`, `@from`, `@source` | `Display`, `Error`, `From[P]` heads | the generated bounds of [Generated Error Bounds](../../spec/lang/14-annotations.md#generated-error-bounds) | the generated bodies (`error.rs`) |
 
 - **Delegated associated types.** Each associated type of `impl Tr for C
@@ -2479,7 +2401,7 @@ binding-constrained parameters the same way.
 | a second template; `@derive` beside a written impl or a block for the same trait | the module's heads | unit interface | `overlapping-impl` |
 | law partners all derived or all written | the module's heads | unit interface | `mixed-derived-law` |
 | supertraits of an impl | the solver, under the impl's environment | `HeaderCheck(F)` | `missing-supertrait-implementation` |
-| overlap between impls | heads of one trait across the program graph | `Coherence` task | `overlapping-impl` |
+| overlap between impls | heads of one trait in the units its impls name | body stage; `Coherence` for units that do not name each other | `overlapping-impl` |
 | duplicate inherent members | inherent heads of one type, in its module | unit interface | `duplicate-inherent-member` |
 | a written impl missing trait methods or binding an undeclared associated type | the impl and its trait | body stage | `missing-trait-method`, `extra-trait-member` |
 
@@ -2488,27 +2410,24 @@ heads, so it runs before any body and caches with the interface.
 
 ### 5.2 The Overlap Check
 
-One `Coherence` task (`hd_driver::Run::coherence`) checks traits whose
-`coh_key` changed, reading other findings from the package's coherence
-rows (crates/hd_cache/DESIGN.md §5.3).
-
-`Universe::trait_overlaps` expands numeric-family heads, sorts them in
-content order and indexes earlier heads by the outer constructors of
+`selfhost/src/check/coherence.hd` expands numeric-family heads, orders
+them by content and indexes earlier heads by the outer constructors of
 the target and first trait argument. It unifies compatible candidates,
 reports content-ordered witnesses, and detects written tuple impls beside
 a tuple template directly. Constructor-disjoint heads avoid pairwise
-unification; wildcard heads compare with compatible earlier heads.
+unification; wildcard heads compare with compatible earlier heads. What a
+unit's own check compares, and what one `Coherence` task
+(`hd_driver::Run::coherence`) compares for the program, is in
+[crates/hd_iface/DESIGN.md §4.12.3](../hd_iface/DESIGN.md#4123-coherence).
 
 ### 5.3 Why No Global Index
 
 - **Selection needs no global view.** Ownership confines the impls a goal
   can use to at most `2 + len(Args)` units, plus the universe's unowned
   rows and, for open arguments, the candidate directory (section 3.2).
-- **Coherence needs a per-trait view, not a global one.** Each trait is
-  one task keyed by its sorted head hashes, so an edit reruns only the
-  traits whose heads changed. A head hash is `H(head, rank)`: the rank
-  decides which impl of a pair is reported, so swapping two overlapping
-  impls reruns the task.
+- **Coherence needs the units a head names, not a global view.** Only the
+  impls that a trait argument alone places need the program, so an edit of
+  one unit checks the overlaps of the units that name it.
 - **A global index would be a shared mutable structure** built as units
   finish, and its state at a given moment would depend on the schedule.
   The owner tables are frozen with their unit, so a body can solve
@@ -2627,7 +2546,7 @@ pub struct Candidate {
   the candidate's residual obligations. Only `Bound` steps become goals.
 - A tuple template at a tuple is a candidate whose residuals are its
   stalled member steps.
-- The checker instantiates a scheme inside each trial
+- The checker instantiates a scheme for each candidate
   ([type checking §2.5](#25-methods-and-operators)).
 
 | Outcome | Answer |
@@ -2639,7 +2558,7 @@ pub struct Candidate {
 **`Methods { receiver, traits }`** asks one `Instantiations` goal per
 trait in `traits`, in order, and returns every candidate; a trait the
 receiver does not implement adds nothing. The trait list comes from the
-module's method index (`hd_check::MethodIndex`), which maps a name to the
+module's method index (`resolve/method_index.hd`), which maps a name to the
 available traits that declare it, so one goal is asked per trait with
 that name, not per available trait. A module's own items reach the index
 twice, as its own and again through its unit's interface; each
@@ -2655,11 +2574,11 @@ checker, driven by one `Methods` goal:
 1. **Gather.** The method index gives the available traits that declare
    the name; the goal asks one `Instantiations` goal per trait.
    Unavailable traits never enter the goal.
-2. **Narrow by shape.** Before any trial, candidates whose parameter
+2. **Narrow by shape.** First, candidates whose parameter
    head constructors cannot match an argument whose type is already known
    are dropped.
 3. **Narrow by fit.** Each surviving scheme instantiates inside a
-   checker trial; a candidate applies when the arguments check against
+   speculation; a candidate applies when the arguments' types fit
    its method type, plus the expected result type when the call has one
    (`trait.resolve.applies`, `trait.resolve.applies.expected`).
 4. **Decide.** Exactly one applicable candidate is selected
@@ -2817,7 +2736,7 @@ checker (rule TS-1); one `Instantiations` goal per distinct receiver and
 trait is computed once per run and found in the memo after that; no goal
 has more than one committed impl (rule TS-2); and shared subgoals are
 computed once and charged once per body, so a diamond costs the size of
-its DAG. The checker's trials copy some state (type checking §3.5).
+its DAG.
 
 ### 7.6 Bounded Is Not Linear
 
@@ -2834,8 +2753,7 @@ input it is linear in:
 | overlap | heads indexed by the outer constructors of the target and first trait argument; only compatible candidates unify (section 5.2) | heads, plus the candidates that share a constructor key |
 | elaboration | once per item, one clause per trait reference | the supertrait closure |
 | canonicalization | one walk of the goal | goal size |
-| instantiation choice | prefilter candidates by the head of each known argument type before any trial; one trial per surviving candidate | surviving candidates |
-| nested trial chains | no per-site trial memo; fuel bounds them | sites × candidates per level |
+| instantiation choice | prefilter candidates by the head of each known argument type first; one speculation on the arguments' types per surviving candidate | surviving candidates |
 
 ## 8. Evidence
 
@@ -3058,18 +2976,18 @@ What bounds each case:
 
 | Spec area | Component |
 | --- | --- |
-| [Supertraits](../../spec/lang/09-traits.md#supertraits), [Supertrait Bindings](../../spec/lang/09-traits.md#supertrait-bindings) | `hd_check::body::add_bound`; `hd_check::header` |
+| [Supertraits](../../spec/lang/09-traits.md#supertraits), [Supertrait Bindings](../../spec/lang/09-traits.md#supertrait-bindings) | `body.hd`; `header.hd` |
 | [Associated Types](../../spec/lang/09-traits.md#associated-types), [Associated Type Bindings](../../spec/lang/09-traits.md#associated-type-bindings) | `hd_check` normalization; `hd_iface::assoc` |
 | [Implementation Targets](../../spec/lang/09-traits.md#implementation-targets), [Implementation Ownership](../../spec/lang/09-traits.md#implementation-ownership) | resolution header checks; `hd_types::lookup` |
-| [Overlap](../../spec/lang/09-traits.md#overlap) | `hd_iface::Universe::trait_overlaps`; bound plans |
-| [Derived Implementations](../../spec/lang/09-traits.md#derived-implementations), [Templates](../../spec/lang/14-annotations.md#templates), [Derived Bounds](../../spec/lang/14-annotations.md#derived-bounds) | derived heads; `hd_check::derive` |
-| [Method Resolution](../../spec/lang/09-traits.md#method-resolution), [Trait Availability](../../spec/lang/09-traits.md#trait-availability) | `Search::methods`; `hd_check::MethodIndex` |
-| [Instantiations Of One Generic Trait](../../spec/lang/09-traits.md#instantiations-of-one-generic-trait), [Inference Through A Bound](../../spec/lang/04-type-system.md#inference-through-a-bound) | `Search::instantiations`; `hd_check::trial` |
+| [Overlap](../../spec/lang/09-traits.md#overlap) | `selfhost/src/check/coherence.hd`; bound plans |
+| [Derived Implementations](../../spec/lang/09-traits.md#derived-implementations), [Templates](../../spec/lang/14-annotations.md#templates), [Derived Bounds](../../spec/lang/14-annotations.md#derived-bounds) | derived heads; `derive.hd` |
+| [Method Resolution](../../spec/lang/09-traits.md#method-resolution), [Trait Availability](../../spec/lang/09-traits.md#trait-availability) | `Search::methods`; the module's method index |
+| [Instantiations Of One Generic Trait](../../spec/lang/09-traits.md#instantiations-of-one-generic-trait), [Inference Through A Bound](../../spec/lang/04-type-system.md#inference-through-a-bound) | `Search::instantiations`; `instantiate.hd` |
 | [Generic Bounds And Static Dispatch](../../spec/lang/09-traits.md#generic-bounds-and-static-dispatch) | `Search::implements`, the memo (depth) |
 | [Dynamic Trait Values](../../spec/lang/09-traits.md#dynamic-trait-values) | resolution (per-member availability); `trait_value_holds` |
 | [Sealed Traits](../../spec/lang/09-traits.md#sealed-traits), [Runtime Type Identity](../../spec/lang/09-traits.md#runtime-type-identity), [`AnyVal` And `AnyRef`](../../spec/lang/04-type-system.md#anyval-and-anyref) | `hd_types::sealed` |
-| [Trait Delegation](../../spec/lang/09-traits.md#trait-delegation) | delegated heads; `hd_check::delegate` |
-| [Error Derivation](../../spec/lang/14-annotations.md#error-derivation) | generated heads; `hd_check::error` |
+| [Trait Delegation](../../spec/lang/09-traits.md#trait-delegation) | delegated heads; `delegate.hd` |
+| [Error Derivation](../../spec/lang/14-annotations.md#error-derivation) | generated heads; `error.hd` |
 | [Tuple Templates](../../spec/lang/14-annotations.md#tuple-templates) | tuple-template plans (`MemberStep`) |
 
 ### 14.2 Test Kinds
@@ -3077,7 +2995,7 @@ What bounds each case:
 | Test | What it checks |
 | --- | --- |
 | conformance fixtures (`spec/conformance`) | accept or reject and the code of each diagnostic, through the portable command contract; failures in `KNOWN_FAILURES.tsv` |
-| solver unit tests (`hd_types/src/solver.rs`) | head index, commit and stall, memo publication, heights and cycles, the per-body charge, sealed rows, tuple templates, instantiation schemes |
+| solver unit tests (`selfhost/src/types/solver.hd`) | head index, commit and stall, memo publication, heights and cycles, the per-body charge, sealed rows, tuple templates, instantiation schemes |
 | memo invariance (`crates/hd_driver/tests/all/impl_universe.rs`) | two modules asking one open goal with different closures get their own answers, whichever runs first and on any thread count |
 | driver tests (`crates/hd_driver/tests/all/header_goals.rs`, `trials.rs` and others) | header answers across executors and edits, the instantiation choice's TIR |
 | stage cases (`crates/*/tests/cases/<topic>/`: `header-goals`, `sealed-rows`, `trials` and others) | the diagnostics or run output of one source: header goals, compiler-supplied rows, the instantiation choice |

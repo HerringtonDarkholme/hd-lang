@@ -8,7 +8,7 @@
 
 use hd_base::{DefId, PathId};
 use hd_intern::{PathKind, PathTable};
-use hd_types::{BoundaryItems, Prim};
+use hd_types::BoundaryItems;
 
 /// Shared module spellings for source seeding, runtime roots and textual import hints.
 pub const CORE_MODULE: &str = "std.core";
@@ -17,18 +17,18 @@ pub const CORE_MODULE: &str = "std.core";
 pub const META_MODULE: &str = "std.meta";
 /// `std.remote`, whose language items stubs and dispatchers name.
 pub const REMOTE_MODULE: &str = "std.remote";
-pub const TASK_MODULE: &str = "std.task";
-pub const OPS_MODULE: &str = "std.ops";
+pub(crate) const TASK_MODULE: &str = "std.task";
+pub(crate) const OPS_MODULE: &str = "std.ops";
 pub const TESTING_MODULE: &str = "std.testing";
 /// The property engine, a program of std alone whose entry is `step`
 /// (`std-testing.runner.engine`).
 pub const ENGINE_MODULE: &str = "std.testing.engine";
 pub const ENTRY_MODULE: &str = "std.rt.entry";
-pub const CHECKED_MODULE: &str = "std.rt.checked";
+pub(crate) const CHECKED_MODULE: &str = "std.rt.checked";
 pub const RUNTIME_MODULE: &str = "std.rt";
 pub const FORMAT_MODULE: &str = "std.format";
 pub const BYTES_MODULE: &str = "std.rt.bytes";
-pub const HASH_RUNTIME_MODULE: &str = "std.rt.hash";
+pub(crate) const HASH_RUNTIME_MODULE: &str = "std.rt.hash";
 /// The walks a `Send` crossing's `std.rt.unique` calls
 /// (`fn.crossing.mode.unique`).
 pub const CROSSING_MODULE: &str = "std.rt.crossing";
@@ -37,13 +37,11 @@ pub const CROSSING_MODULE: &str = "std.rt.crossing";
 /// The module of std's inherent `List` methods.
 pub const LIST_MODULE: &str = "std.collections.list";
 pub const MAP_MODULE: &str = "std.collections.map";
-pub const OPTION_MODULE: &str = "std.option";
-pub const RESULT_MODULE: &str = "std.result";
-pub const TEXT_MODULE: &str = "std.text";
-pub const NUM_MODULE: &str = "std.num";
+pub(crate) const OPTION_MODULE: &str = "std.option";
+pub(crate) const RESULT_MODULE: &str = "std.result";
+pub(crate) const TEXT_MODULE: &str = "std.text";
+pub(crate) const NUM_MODULE: &str = "std.num";
 
-/// Primitive membership predicate for one sealed numeric family.
-pub type NumericFamily = fn(Prim) -> bool;
 /// `std.simd`, whose `Simd` and `Mask` are compiler-known types
 /// (`types.simd.known`). No language rule needs it, so it is no
 /// prerequisite of every program ([`item_modules`] leaves it out): a
@@ -53,7 +51,7 @@ pub const SIMD_MODULE: &str = "std.simd";
 /// `std.durable`, whose `step` makes a function a step function
 /// (`annot.step.recognized`). As with `std.simd`, no language rule needs
 /// it in every program: only a program that imports it builds it.
-pub const DURABLE_MODULE: &str = "std.durable";
+pub(crate) const DURABLE_MODULE: &str = "std.durable";
 
 /// The modules that hold the inherent implementations of the built-in
 /// constructors: the primitives, `Option` and `Result`
@@ -151,7 +149,6 @@ pub struct KnownItems {
     // std.num
     pub num: DefId,
     pub integer: DefId,
-    numeric: [(DefId, NumericFamily); 5],
     pub float: DefId,
     // std.ops
     pub default: DefId,
@@ -383,9 +380,6 @@ pub struct KnownItems {
     /// (`std-testing.runner.binding`).
     pub test_runner: DefId,
     pub test_execution: DefId,
-    /// The sealed traits, in the order of the table in spec/lang/09-traits.md
-    /// "Sealed Traits" (`trait.sealed.list`).
-    sealed: [DefId; 21],
 }
 
 impl KnownItems {
@@ -489,8 +483,6 @@ impl KnownItems {
         let inspectable = item(META_MODULE, "Inspectable");
         let num = item(NUM_MODULE, "Num");
         let integer = item(NUM_MODULE, "Integer");
-        let signed = item(NUM_MODULE, "Signed");
-        let unsigned = item(NUM_MODULE, "Unsigned");
         let float = item(NUM_MODULE, "Float");
         let copy = item(CORE_MODULE, "Copy");
         let marker = item(META_MODULE, "Marker");
@@ -680,36 +672,6 @@ impl KnownItems {
             prop_with_case: item(TESTING_MODULE, "prop_with_case"),
             test_runner: item(TESTING_MODULE, "TestRunner"),
             test_execution: item(TESTING_MODULE, "TestExecution"),
-            numeric: [
-                (num, |p| p.is_integer() || p.is_float()),
-                (integer, Prim::is_integer),
-                (float, Prim::is_float),
-                (signed, |p| p.is_integer() && !p.is_unsigned()),
-                (unsigned, Prim::is_unsigned),
-            ],
-            sealed: [
-                any,
-                any_val,
-                any_ref,
-                suspend,
-                inspectable,
-                structure,
-                union_type,
-                num,
-                integer,
-                signed,
-                float,
-                tuple,
-                fn_trait,
-                fn_mut_trait,
-                static_bound,
-                copy,
-                marker,
-                send,
-                sync,
-                wire,
-                remote,
-            ],
             marker,
             send,
             sync,
@@ -721,151 +683,14 @@ impl KnownItems {
             handle_call: item(REMOTE_MODULE, "handle_call"),
         }
     }
-
-    /// `Fn` or `FnMut` when `d` is that function trait.
-    #[must_use]
-    pub fn fn_trait_name(&self, d: DefId) -> Option<&'static str> {
-        // Both known trait IDs are interned and nonzero; NONE takes the
-        // same fallback as every other declaration that is neither trait.
-        if d == self.fn_trait {
-            Some("Fn")
-        } else if d == self.fn_mut_trait {
-            Some("FnMut")
-        } else {
-            None
-        }
-    }
-
-    /// The sealed traits (`trait.sealed.list`), which only the compiler
-    /// and the standard library implement (`types.sealed.no-impl`).
-    #[must_use]
-    pub fn is_sealed(&self, d: DefId) -> bool {
-        self.sealed.contains(&d)
-    }
 }
 
 impl KnownItems {
-    /// The variance the language gives a built-in collection's parameters
-    /// (`types.variance.list`, `types.variance.map`). No marker states it
-    /// and no surface check verifies it: `List.push` takes a `T` through
-    /// `&mut self`, which `types.variance.surface.mut-self` would count.
-    #[must_use]
-    pub fn language_variance(&self, def: DefId) -> Option<&'static [i8]> {
-        if def == self.list {
-            Some(&[1])
-        } else if def == self.map {
-            Some(&[0, 1])
-        } else {
-            None
-        }
-    }
-
     /// Whether `def` is a `Facts` lookup by fact type, `find` or
     /// `find_ref`.
     #[must_use]
     pub fn is_fact_lookup(&self, def: DefId) -> bool {
         def != DefId::NONE && (def == self.fact_find || def == self.fact_find_ref)
-    }
-
-    /// The `simd-lane-count` message for the written `def[args]` when
-    /// `def` is `Simd` or `Mask` and its known count `args[1]` is no lane
-    /// count (`types.simd.lane-count.type`); `None` otherwise, after two
-    /// comparisons for any other type. A count that is a const parameter
-    /// is checked where generic code is instantiated.
-    #[must_use]
-    pub fn lane_count_error(
-        &self,
-        def: DefId,
-        count: impl FnOnce() -> Option<hd_types::TyData>,
-        shown: impl FnOnce() -> String,
-    ) -> Option<String> {
-        if def == DefId::NONE || def != self.simd && def != self.mask {
-            return None;
-        }
-        match count()? {
-            hd_types::TyData::Const(hd_types::ConstValue::Int { bits, .. })
-                if !hd_base::limits::simd_lanes(bits) =>
-            {
-                Some(hd_base::limits::simd_lane_count_message(&shown(), bits))
-            }
-            _ => None,
-        }
-    }
-}
-
-/// The sealed traits of std modules that are no language prerequisite
-/// (`trait.sealed.atomic-value`, `trait.sealed.lane`), by module and name. A known item's
-/// module is checked for every program ([`item_modules`]), so these are
-/// matched by path where an implementation is lowered instead: one
-/// comparison per `impl` of a trait, and `std.sync` stays unbuilt in a
-/// program that does not use it.
-pub const SEALED_BY_PATH: &[(&str, &str)] = &[
-    ("std.sync", "AtomicValue"),
-    ("std.sync", "AtomicInt"),
-    (SIMD_MODULE, "Lane"),
-    (SIMD_MODULE, "IntLane"),
-    (SIMD_MODULE, "FloatLane"),
-    (SIMD_MODULE, "SignedLane"),
-];
-
-/// The implementers of a sealed trait a blanket implementation may range
-/// over (`trait.target.sealed-blanket`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BlanketSet {
-    /// The types std lists by one impl each: the numeric, lane and atomic
-    /// traits.
-    Listed,
-    /// The function types of one signature: `Fn` and `FnMut`.
-    Function,
-}
-
-impl KnownItems {
-    /// The set a blanket implementation bounded by `d` ranges over, when
-    /// `d` is a sealed trait whose implementers are a list or one
-    /// signature's function types (`trait.target.sealed-blanket`).
-    #[must_use]
-    pub fn blanket_set(&self, paths: &PathTable, d: DefId) -> Option<BlanketSet> {
-        if d == DefId::NONE {
-            None
-        } else if d == self.fn_trait || d == self.fn_mut_trait {
-            Some(BlanketSet::Function)
-        } else if d == self.num
-            || d == self.integer
-            || d == self.float
-            || (!self.is_sealed(d) && self.is_sealed_trait(paths, d))
-        {
-            Some(BlanketSet::Listed)
-        } else {
-            None
-        }
-    }
-
-    /// The sealed families admitted for std numeric implementations
-    /// (trait.target.numeric-family). Membership is independent of which
-    /// modules have already been lowered.
-    #[must_use]
-    pub(crate) fn numeric_family(&self, d: DefId) -> Option<NumericFamily> {
-        self.numeric
-            .iter()
-            .find(|(id, _)| *id == d)
-            .map(|(_, test)| *test)
-    }
-
-    /// Whether `d` is sealed: a known sealed trait, or one of
-    /// [`SEALED_BY_PATH`].
-    #[must_use]
-    pub fn is_sealed_trait(&self, paths: &PathTable, d: DefId) -> bool {
-        self.is_sealed(d)
-            || self.numeric_family(d).is_some()
-            || SEALED_BY_PATH.iter().any(|&(m, n)| {
-                let mut segs = m.split('.');
-                let mut at = paths.find(PathId::NONE, PathKind::Package, segs.next().unwrap_or(""));
-                for s in segs {
-                    at = at.and_then(|p| paths.find(p, PathKind::Module, s));
-                }
-                at.and_then(|m| paths.find(m, PathKind::Item, n))
-                    .is_some_and(|p| p.raw() == d.raw())
-            })
     }
 }
 
@@ -899,14 +724,10 @@ pub const PRELUDE: &[(&str, &[&str])] = &[
     ("std.ops", &["Copy", "Clone"]),
 ];
 
-/// The prelude names of test code (`module.prelude.test-assertions`): bound only
-/// in test code, but no declaration of a module may take their place.
-pub const TEST_PRELUDE: &[(&str, &[&str])] = &[(TESTING_MODULE, &["it", "assert", "assert_equal"])];
-
 /// Whether `module` is a runtime module, `std.rt` or one under it
 /// (`module.rt.std-only`).
 #[must_use]
-pub fn runtime_module(module: &str) -> bool {
+pub(crate) fn runtime_module(module: &str) -> bool {
     module
         .strip_prefix(RUNTIME_MODULE)
         .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))

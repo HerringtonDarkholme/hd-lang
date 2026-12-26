@@ -1,8 +1,7 @@
 ## The rules about which facts one place holds: one of each concrete type
 ## (`annot.decorator.duplicate`, `annot.metadata.duplicate`,
-## `annot.line.duplicate`, `crates/hd_check/src/dupfacts.rs`), and what the
-## facts of `std.encoding` ask of an enum's tags and of a type's wire names
-## ([`pkg.check.tagging`]).
+## `annot.line.duplicate`), and what the facts of `std.encoding` ask of an
+## enum's tags and of a type's wire names ([`pkg.check.tagging`]).
 ##
 ## The facts of a place are its decorators' values, then the elements of the
 ## member lines of derivation blocks, where `+=` appends and `=` replaces.
@@ -77,7 +76,7 @@ pub struct Held:
     # Whether what is asked for reports nothing: it was said before.
     pub muted: bool = false
     types: Map[(u32, usize, bool), u32?] = {}
-    # The facts whose type the port cannot tell.
+    # The facts whose type the checker cannot tell.
     dark: Set[(u32, usize, bool)] = Set::new()
     pub errors: Diags = Diags::new()
     pub left: Set[string] = Set::new()
@@ -89,7 +88,7 @@ impl Held:
         &mut self.l
 
     ## The type of the fact `f`; none when it has an error of its own, or
-    ## when the port cannot tell, which `left` then says.
+    ## when the checker cannot tell, which `left` then says.
     pub fn type_of(&mut self, f: &Written) -> u32?:
         key := (f.owner, f.node, f.single)
         match self.types.get(&key).copied():
@@ -103,7 +102,7 @@ impl Held:
                 .None => self.nodes.get(&f.owner).copied()
             node := at.unwrap_or(f.node)
             to := Attached { owner: f.owner, node, label: "", target: f.target.clone() }
-            match fact_type(m, &to, item.own_generics(), f.node, f.single):
+            match fact_type(m, &to, &item.own_generics(), f.node, f.single):
                 .Ok(t) => found = t
                 .Err(why) =>
                     _ := self.dark.insert(key)
@@ -130,13 +129,13 @@ impl Held:
             .Some(all) => all.clone()
             .None => []
 
-    ## Whether the port cannot tell the type of `f`.
+    ## Whether the checker cannot tell the type of `f`.
     pub fn unknown(&mut self, f: &Written) -> bool:
         _ := self.type_of(f)
         self.dark.contains(&(f.owner, f.node, f.single))
 
     ## The first of `facts` that is a value of `def`, if one is; an error when
-    ## the port cannot tell.
+    ## the checker cannot tell.
     pub fn first_of(&mut self, facts: &List[Written], def: u32) -> Result[Written?, void]:
         for f in facts:
             if self.is_a(f, def):

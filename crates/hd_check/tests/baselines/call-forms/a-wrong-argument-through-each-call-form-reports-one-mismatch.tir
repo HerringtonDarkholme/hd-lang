@@ -48,6 +48,7 @@ fn wrong_arguments(s: &dyn Shape, f: fn(i32) -> i32) -> void:
 > error: main.hd:910..914: type-mismatch: in argument: expected i32, found bool
 > error: main.hd:928..933: type-mismatch: in argument: expected i32, found string
 > error: main.hd:968..973: type-mismatch: in argument: expected i32, found string
-> error: main.hd:1019..1024: unsatisfied-trait-bound: Point does not implement Add[usize]
+> error: main.hd:1001..1009: unknown-method: `make` is an associated function, not a method
+> error: main.hd:1019..1024: type-mismatch: Point does not implement `Add` for this operand
 > error: main.hd:1029..1037: type-mismatch: in result: expected void, found i32
 > error: main.hd:1031..1036: type-mismatch: in argument: expected i32, found string

@@ -1,4 +1,4 @@
 # test: a bare carriage return in a prefixed multiline string is an error
 # Spec 01 Line Endings: lex.line.bare-cr.
 text := name"""a
-bc"""  # diagnostic: invalid-token
+bc""" # diagnostic: invalid-token

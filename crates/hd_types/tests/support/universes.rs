@@ -29,7 +29,7 @@ impl ImplUniverses {
                     Arc::new(
                         list.iter()
                             .fold(UniverseImpls::default(), |out, (unit, fi)| {
-                                out.union(&UniverseImpls::unit(*unit, fi, &|_, _| false))
+                                out.union(&UniverseImpls::unit(*unit, fi))
                             }),
                     ),
                 )

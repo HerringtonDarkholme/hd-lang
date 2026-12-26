@@ -53,7 +53,7 @@ pub fn made() {
     });
 }
 
-/// Notes that `stage` left `item` to the Rust stage.
+/// Notes that `stage` has no result for `item`, and why.
 pub fn left(stage: &'static str, item: impl FnOnce() -> String, why: &str) {
     LOG.with_borrow_mut(|log| {
         if let Some(log) = log {

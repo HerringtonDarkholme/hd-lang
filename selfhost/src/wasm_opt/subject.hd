@@ -8,7 +8,7 @@ use std.collections.Set
 use std.encoding.hex.hex_encode
 use pkg.emit.emitter.emit_link
 use pkg.emit.request.read_link
-use pkg.emit.sym.{DataAddr, Global, Helper, Import, Sym}
+use pkg.emit.sym.{DataAddr, Global, Helper, Import, Shaped, Sym}
 use pkg.emit.unit.{Func, Ins, LOCAL, Object, Unit}
 use pkg.hash.xxh3.Hash128
 use pkg.types.wire.reader
@@ -292,7 +292,7 @@ impl Link:
                     },
                 )
             .Helper(h) =>
-                let (params, results) = arity(h)?
+                let (params, results) = arity(&h)?
                 .Some(self.fresh(params, results))
 
     ## The parameter and result classes of each symbol, where they are known.
@@ -500,8 +500,6 @@ fn arity(h: &Helper) -> (usize, usize)?:
         .MapSeed => .Some((0, 1))
         .AllocClass(_, _) => .Some((0, 1))
         .Frame(_) => .Some((0, 1))
-        .TypeIdOf(_) => .Some((0, 1))
-        .TypeInfo(_) => .Some((0, 1))
         .CancellationRoot => .Some((0, 0))
         .Teardown => .Some((0, 0))
         .Collect => .Some((0, 0))
@@ -509,10 +507,8 @@ fn arity(h: &Helper) -> (usize, usize)?:
         .ForbidCheck => .Some((0, 0))
         .Alloc => .Some((1, 1))
         .Str => .Some((1, 1))
-        .ListBuf(_) => .Some((1, 1))
         .PollCheck => .Some((1, 1))
         .CancelCheck => .Some((1, 1))
-        .RuntimeType(_) => .Some((1, 1))
         .Opaque => .Some((1, 0))
         .FreeClass => .Some((1, 0))
         .FreeFrame => .Some((1, 0))
@@ -520,14 +516,9 @@ fn arity(h: &Helper) -> (usize, usize)?:
         .ReleaseDrain => .Some((1, 0))
         .RetainKnown => .Some((1, 0))
         .ReleaseKnown => .Some((1, 0))
-        .DropParts(_, _) => .Some((1, 0))
-        .RetainFields(_, _) => .Some((1, 0))
-        .DropElems(_) => .Some((1, 0))
-        .PackageHandleRelease(_) => .Some((1, 0))
         .Fit => .Some((1, 0))
         .HostCancel => .Some((1, 0))
         .PanicStr => .Some((2, 0))
-        .CopyElems(_) => .Some((2, 0))
         .PanicWith => .Some((4, 0))
         .ToBuf => .Some((2, 1))
         .New => .Some((2, 1))
@@ -535,9 +526,6 @@ fn arity(h: &Helper) -> (usize, usize)?:
         .CtxFind => .Some((2, 1))
         .CtxNew => .Some((2, 1))
         .LebPut => .Some((2, 1))
-        .RowAdapter(row) => .Some((row.params.len(), row.results.len()))
-        .ReleaseSpilled(_, leaves, _) => .Some((leaves.len(), 0))
-        .DynTrap(params, results) => .Some((params.len(), results.len()))
         .LebGet => .Some((1, 2))
         .StrAppend => .Some((4, 2))
         .FrameEnsure(_) => .Some((4, 2))
@@ -545,9 +533,26 @@ fn arity(h: &Helper) -> (usize, usize)?:
         .StrEq => .Some((4, 1))
         .BytesIndex => .Some((4, 1))
         .BytesMismatch => .Some((4, 1))
+        .BytesIndexPair => .Some((6, 1))
+        .Shaped(of) => shaped_arity(&*of)
+        _ => .None
+
+fn shaped_arity(h: &Shaped) -> (usize, usize)?:
+    match h:
+        .TypeIdOf(_) => .Some((0, 1))
+        .TypeInfo(_) => .Some((0, 1))
+        .ListBuf(_) => .Some((1, 1))
+        .RuntimeType(_) => .Some((1, 1))
+        .DropParts(_, _) => .Some((1, 0))
+        .RetainFields(_, _) => .Some((1, 0))
+        .DropElems(_) => .Some((1, 0))
+        .PackageHandleRelease(_) => .Some((1, 0))
+        .CopyElems(_) => .Some((2, 0))
+        .RowAdapter(row) => .Some((row.params.len(), row.results.len()))
+        .ReleaseSpilled(_, leaves, _) => .Some((leaves.len(), 0))
+        .DynTrap(params, results) => .Some((params.len(), results.len()))
         .BytesIndexSet(at) =>
             .Some((if at.is_some(): 3 else: 7, 1))
-        .BytesIndexPair => .Some((6, 1))
         .HostPrim(_, result) =>
             .Some((2, if result.is_some(): 1 else: 2))
         _ => .None

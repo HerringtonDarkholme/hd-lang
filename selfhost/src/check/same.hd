@@ -1,0 +1,87 @@
+## The conversions that turned out to be none.
+##
+## A value that joins others, as an arm's or a list's item, keeps a place for
+## the conversion to the type they meet in, which only the last of them
+## settles (`Ck.join_value`). Most have that type already. What uses such a
+## place uses the value itself, so the later stages see the constant that an
+## arm gives and count no reference for it.
+##
+## Cost: one pass over the instructions and the operand words of a body that
+## has one.
+use pkg.tir.body.{Body, is_const, word}
+use pkg.tir.splice.{permute, renumber}
+use pkg.tir.tag.{BLOCK, COERCE, C_IDENTITY}
+
+# Whether instruction `i` is a conversion of a value to its own type.
+fn keeps(b: &Body, i: usize) -> bool:
+    b.tags[i] == COERCE && b.coercion(i) == C_IDENTITY && b.value_ty(b.a[i]) == .Some(b.ty[i])
+
+## Takes the conversions to a value's own type out of the finished body `b`,
+## and renumbers it. `first`, in order, are numbers of instructions that the
+## caller keeps.
+pub fn drop_same(b: &mut Body, first: &mut List[usize]) -> Result[void, string]:
+    n := b.len()
+    let mut new_of: List[u32] = List::with_capacity(n)
+    let mut order: List[u32] = List::with_capacity(n)
+    let next: usize = 0
+    for i in 0..n:
+        while next < first.len() && first[next] <= i:
+            first[next] = order.len()
+            next += 1
+        if keeps(b, i):
+            v := b.a[i]
+            new_of.push(if is_const(v): v else: new_of[usize(v)])
+        else:
+            new_of.push(word(order.len()))
+            order.push(word(i))
+    for k in next..first.len():
+        first[k] = order.len()
+    if order.len() == n:
+        return .Ok(())
+    # A block lists what it runs, and the value is in the list too.
+    for i in 0..n:
+        if b.tags[i] != BLOCK:
+            continue
+        at := usize(b.a[i])
+        len := b.record_len(b.a[i])
+        let kept: usize = 0
+        for p in at + 1..at + 1 + len:
+            m := b.extra[p]
+            if !keeps(b, usize(m)):
+                kept += 1
+                b.extra[at + kept] = m
+        b.extra[at] = word(kept)
+    permute(&mut b.tags, &order)
+    permute(&mut b.a, &order)
+    permute(&mut b.b, &order)
+    permute(&mut b.ty, &order)
+    permute(&mut b.syn, &order)
+    renumber(b, &new_of)
+
+tests:
+    use std.testing.assert_equal
+    use pkg.check.alone.std_bodies
+
+    # The conversions in the body of `f` in `source`, as their kinds, and how
+    # many instructions it has.
+    fn conversions(source: string) -> (List[u32], usize):
+        for c in std_bodies(source)._1:
+            match c.body:
+                .Ok(b) =>
+                    kinds := [for i in 0..b.len() if b.tags[i] == COERCE => b.coercion(i)]
+                    return (kinds, b.len())
+                .Err(why) => panic(why)
+        panic("no body")
+
+    it("keeps no conversion of a value to its own type"):
+        for body in [
+            "if k == 0: \"a\" else: \"b\"",
+            "match k:\n        0 => \"a\"\n        1 => s\n        _ => \"c\"",
+            "r := if k == 0: s else if k == 1: \"b\" else: s\n    r",
+        ]:
+            source := "fn f(k: i32, s: string) -> string:\n    $body\n"
+            assert_equal(conversions(source)._0, [], reason=body)
+
+    it("keeps those that change a value"):
+        source := "fn f(k: i32, s: string?) -> string?:\n    r := match k:\n        0 => \"a\"\n        1 => s\n        _ => \"c\"\n    r\n"
+        assert_equal(conversions(source)._0.len(), 2)

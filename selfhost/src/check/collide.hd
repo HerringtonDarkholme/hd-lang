@@ -1,6 +1,5 @@
 ## Whether two requirement keys can become one key for some type arguments
-## (`req.with.collision`), which may not be visible together: a port of
-## `crates/hd_check/src/collide.rs`.
+## (`req.with.collision`), which may not be visible together.
 ##
 ## Cost: one step for each part of the two types, and one walk of what a
 ## parameter is bound to, whose depth the pool's types limit.

@@ -3,3 +3,4 @@ error: main.hd:4:1: missing-result-type: this declaration must state its result 
   fix (suggestion): write `-> i32`
     edit main.hd:4:25 199..199: " -> i32"
 error: main.hd:8:1: missing-result-type: this declaration must state its result type: write `-> T`
+error: main.hd:9:5: cannot-infer-type: annotate this value's type

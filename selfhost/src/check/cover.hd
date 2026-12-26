@@ -1,11 +1,11 @@
-## The errors of the values a pattern leaves (`Ck::check_match`,
-## `Ck::irrefutable_loop_pattern`): an arm that no value reaches and a value
-## that no arm takes, of a `match`, of a `let` with or without an `else`, and
-## of a `for`. `check.useful` finds them, in one pass over the patterns.
+## The errors of the values a pattern leaves: an arm that no value reaches and
+## a value that no arm takes, of a `match`, of a `let` with or without an
+## `else`, and of a `for`. `check.useful` finds them, in one pass over the
+## patterns.
 ##
 ## Cost: that of the pass, within its limit, and one visit of the matched
 ## type's variants for a match that leaves a value.
-use pkg.check.body.{Ck, Declined, PAST_FUEL, SIGNED_BITS, UNSIGNED_BITS}
+use pkg.check.body.{Ck, Declined, PAST_FUEL, value_bits}
 use pkg.check.decide.Pattern
 use pkg.check.report.report
 use pkg.check.useful.{Domain, Gaps, MATCH_WORK, Verdict, counted, usefulness, values_of}
@@ -22,17 +22,17 @@ pub struct Row:
     pub at: usize
     pub rejected: bool = false
 
-# The values of the solved type `t` that literals name.
-fn domain(t: u32) -> Domain:
+# The values of the type `open` that literals name.
+fn domain(ck: &mut Ck, open: u32) -> Domain:
+    t := ck.infer.resolve(&mut ck.names.pool, open)
     if t == u32(BOOL):
         return .Named(2)
     if t >= u32(CHAR) || !is_integer(u8(t)):
         return .Named(0)
     prim := u8(t)
-    if is_unsigned(prim):
-        .Integer(UNSIGNED_BITS[usize(prim) - 4], false)
-    else:
-        .Integer(SIGNED_BITS[usize(prim)] + 1, true)
+    signed := !is_unsigned(prim)
+    width := value_bits(prim, ck.m.u.r.world.usize_bits)
+    .Integer(if signed: width + 1 else: width, signed)
 
 ## The first and last value of each integer pattern of `patterns`, by its
 ## number.
@@ -44,7 +44,7 @@ pub fn spans(ck: &mut Ck, patterns: &List[Pattern]) -> Map[u32, (u64, u64)]:
             .Literal(_, t) => t
             .Range(_, _, _, t) => t
             _ => continue
-        match domain(ck.infer.resolve(&mut ck.names.pool, t)):
+        match domain(ck, t):
             .Integer(bits, signed) =>
                 for span in values_of(what, bits, signed):
                     out[word(k)] = span
@@ -52,7 +52,7 @@ pub fn spans(ck: &mut Ck, patterns: &List[Pattern]) -> Map[u32, (u64, u64)]:
     out
 
 # What the arms `rows`, a pattern of `patterns` and whether it has a guard,
-# leave, within the limit of Rust hd; `.None` past it.
+# leave, within the limit of its work; `.None` past it.
 fn verdict(
     ck: &mut Ck,
     patterns: &List[Pattern],
@@ -66,10 +66,9 @@ fn verdict(
             _ => continue
         # An open number's literal has no value yet.
         if ck.class(t) == GENERAL:
-            solved := ck.infer.resolve(&mut ck.names.pool, t)
             # A literal of another type than its value's is one more value.
-            if solved != POISON:
-                values[t] = domain(solved)
+            if ck.infer.resolve(&mut ck.names.pool, t) != POISON:
+                values[t] = domain(ck, t)
     left := ck.fuel.left()
     limit := if left < MATCH_WORK: left else: MATCH_WORK
     let (found, work) = match usefulness(patterns, rows, &values, limit):
@@ -118,13 +117,13 @@ pub fn check_match(
     .Ok(())
 
 # Whether the pattern `p` is an integer or a range that the matched value's
-# type does not hold (`Ck::bound_outside`).
+# type does not hold.
 fn outside(ck: &mut Ck, p: &Pattern) -> bool:
     let (keys, t) = match &p.what:
         .Literal(key, t) => ([key], t)
         .Range(lo, hi, _, t) => ([lo, hi], t)
         _ => return false
-    match domain(ck.infer.resolve(&mut ck.names.pool, t)):
+    match domain(ck, t):
         .Integer(bits, signed) =>
             keys.any(
                 fn(key: &string) -> bool: !key.is_empty() && counted(*key, bits, signed)._1 != 0
@@ -181,8 +180,8 @@ fn refutable(ck: &mut Ck, patterns: &List[Pattern], p: u32) -> Result[bool?, Dec
         return .Ok(.None)
     .Ok(.Some(found.tops.iter().any(fn(top): top._1)))
 
-# The variants of the type `t` that have a value no arm takes, `_` for one of
-# a type whose values have no names (`Ck::missing`).
+# The variants of the type `t` that have a value no arm takes, `_` for one of a
+# type whose values have no names.
 fn missing(ck: &mut Ck, patterns: &List[Pattern], found: &Gaps, t: u32) -> string:
     let .Some(names) = value_names(ck, t) else:
         return "_"

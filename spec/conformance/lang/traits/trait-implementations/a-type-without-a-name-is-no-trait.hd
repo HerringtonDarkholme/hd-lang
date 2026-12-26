@@ -1,0 +1,7 @@
+# test: a type without a name is no trait
+# Spec 09 Trait Implementations: trait.impl.explicit.
+struct S: pass
+
+impl&i32 for S: # diagnostic: unknown-trait
+    fn go(&self) -> i32:
+        1

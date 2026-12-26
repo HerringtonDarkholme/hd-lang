@@ -304,7 +304,20 @@ fn diagnostic(code: string, start: usize, end: usize, message: string) -> Diagno
 # overlong form, no surrogate, nothing past U+10FFFF. std's check
 # (Keiser-Lemire, 16 bytes a step) takes its list, so it checks a copy.
 fn valid_utf8(bytes: &List[u8]) -> bool:
-    string::from_utf8(bytes.clone()).is_ok()
+    string::from_utf8(copied(bytes)).is_ok()
+
+## A copy of `bytes`, sixteen at a time where `clone` takes each.
+pub fn copied(bytes: &List[u8]) -> List[u8]:
+    size := bytes.len()
+    let mut out = List::filled(size, 0u8)
+    let at: usize = 0
+    while at + 16 <= size:
+        Simd::[u8, 16].load(bytes, at).store(&mut out, at)
+        at += 16
+    while at < size:
+        out[at] = bytes[at]
+        at += 1
+    out
 
 # The line table, as `build_lines` makes it: a line ends at `\n`, `\r\n`
 # or a bare `\r`. Most bytes are of no line's ending or flags, and a vector

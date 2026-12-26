@@ -231,6 +231,7 @@ struct Params:
 fn receiver(l: &mut Lower, p: usize, i: usize, token: u32, out: &mut Params) -> void:
     if i == 0:
         out.receiver = true
+    # Elsewhere the parser refuses one (`grammar.fn.receiver`).
     let t = l.gn.self_ty.unwrap_or(POISON)
     mutable := l.src.direct_token(p, KW_MUT).is_some()
     counted := l.src.direct_token(p, STAR).is_some()

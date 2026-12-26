@@ -569,7 +569,7 @@ instruction and local numbers, no pointers between nodes.
 ### The checker marks every read
 
 The checker marks each `Read` from its type and its use sites
-(`mark_reads` in `crates/hd_check/src/moves.rs`), in this order:
+(`mark_reads` in `selfhost/src/check/moves.hd`), in this order:
 
 1. A read through a pointer is `move`.
 2. A read of a `Copy` type is `copy`.

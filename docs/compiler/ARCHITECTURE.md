@@ -14,7 +14,7 @@ for its imports and header, and parsed on demand into a green tree
 (`hd_syntax`). `hd_project` maps files to modules, units and packages.
 The front stage's resolver (`selfhost/src/resolve`) builds each unit's
 interface: names, signatures, impl tables and content hashes, which
-`hd_iface` holds for the Rust stages. `hd_check` checks each module's bodies against
+`hd_iface` holds for the Rust stages. The checker (hd code in `selfhost/src/check`) checks each module's bodies against
 those interfaces and emits one typed IR (TIR, `hd_tir`) per body; the
 driver's `Coherence` and `InitOrder` tasks add the overlap and
 initialization-order results. For a program, `hd_mono` collects the
@@ -55,10 +55,12 @@ Front half:
   the front stage's program that `hd_stages` holds.
 - `hd_iface`: a unit's interface and a module's scope as the Rust stages
   read them, and the overlap check. [DESIGN.md](../../crates/hd_iface/DESIGN.md)
-- `hd_structure`: the compiler-supplied `Structure` generator that writes
-  TIR bodies for derivations and tuples.
-- `hd_check`: body checking, exhaustiveness, facts, header checks and
-  initialization summaries; emits TIR.
+- `selfhost/src/structure`: the bodies the compiler writes itself, as TIR:
+  the `Structure` methods of derivations and tuples, `dbg`'s printers, wire
+  codecs, the `Unique` walk, and the methods of remote traits. The front
+  stage makes a derivation's, the opt stage the others.
+- `hd_check`: reads the errors, typed bodies and facts that the hd checker
+  (`selfhost/src/check`) gives.
   [DESIGN.md](../../crates/hd_check/DESIGN.md)
 - `hd_tir`: TIR columns, builder, verifier, printer, wire form and TIR
   hash. [DESIGN.md](../../crates/hd_tir/DESIGN.md)

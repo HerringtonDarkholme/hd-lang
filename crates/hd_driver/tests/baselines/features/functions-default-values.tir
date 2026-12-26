@@ -7,6 +7,15 @@
 # `with_given` allocates nothing; `use_label`'s `"!"` default is
 # static data with no count.
 fn collect(item: string, into: &mut List[string] = &mut []) -> usize:
+> app/main/collect.into
+>   local $2 $ref: List[string] [assigned]
+>   local $3 $ref: List[string] [read assigned captured captured-assigned]
+>   %0 = Call std/iter/FromListLiteral.literal_with_capacity for List[string] [string] via Impl (0:usize) : List[string]
+>   %1 = Store [$2] %0 : ()
+>   %2 = Read move [$2] : List[string]
+>   %3 = Store [$3] %2 : ()
+>   %4 = Ref mut local [$3] : &mut List[string]
+>   %5 = Block %4 : &mut List[string]
     into.push(item)
 > app/main/collect
 >   local $0 item: string [param read]
@@ -26,8 +35,10 @@ fn with_default(s: string) -> usize:
 >   local $0 s: string [param read]
 >   %0 = Read copy [$0] : string
 >   %1 = DefaultCall [app/main/collect.into []] [%0] : &mut List[string]
->   %2 = Call app/main/collect[] (%0, %1) : usize
->   %3 = Block %2 : usize
+>   %2 = LoanBegin %1 result : ()
+>   %3 = Call app/main/collect[] (%0, %1) : usize
+>   %4 = LoanClose %2 : ()
+>   %5 = Block %3 : usize
 
 fn with_given(s: string, out: &mut List[string]) -> usize:
     collect(s, out)
@@ -40,6 +51,8 @@ fn with_given(s: string, out: &mut List[string]) -> usize:
 >   %3 = Block %2 : usize
 
 fn labeled(name: string, suffix: string = "!") -> string:
+> app/main/labeled.suffix
+>   %0 = Block "!" : string
     name + suffix
 > app/main/labeled
 >   local $0 name: string [param read]
@@ -62,6 +75,15 @@ fn reference_default['a](
     source: &'a mut List[string],
     fresh: bool,
     into: &'a mut List[string] = &mut [],
+> app/main/reference_default.into
+>   local $3 $ref: List[string] [assigned]
+>   local $4 $ref: List[string] [read assigned captured captured-assigned]
+>   %0 = Call std/iter/FromListLiteral.literal_with_capacity for List[string] [string] via Impl (0:usize) : List[string]
+>   %1 = Store [$3] %0 : ()
+>   %2 = Read move [$3] : List[string]
+>   %3 = Store [$4] %2 : ()
+>   %4 = Ref mut local [$4] : &mut List[string]
+>   %5 = Block %4 : &mut List[string]
 ) -> &'a mut List[string]:
     if fresh: into else: source
 > app/main/reference_default
@@ -85,15 +107,17 @@ fn returned_default(source: &mut List[string], fresh: bool) -> usize:
 >   %0 = Read borrow [$0] : &mut List[string]
 >   %1 = Read copy [$1] : bool
 >   %2 = DefaultCall [app/main/reference_default.into []] [%0 %1] : &mut List[string]
->   %3 = Call app/main/reference_default[] (%0, %1, %2) : &mut List[string]
->   %4 = LoanBegin %3 result : ()
->   %5 = Store [$2] %3 : ()
->   %12 = Block %10 : usize
+>   %3 = LoanBegin %2 result : ()
+>   %4 = Call app/main/reference_default[] (%0, %1, %2) : &mut List[string]
+>   %5 = LoanBegin %4 result : ()
+>   %6 = Store [$2] %4 : ()
+>   %14 = Block %11 : usize
     into.push("held")
->   %6 = Read borrow [$2] : &mut List[string]
->   %7 = Call std/collections.list/impl[T] List[T].push[string] (%6, "held") : ()
+>   %7 = Read borrow [$2] : &mut List[string]
+>   %8 = Call std/collections.list/impl[T] List[T].push[string] (%7, "held") : ()
     into.len()
->   %8 = Read borrow [$2] : &mut List[string]
->   %9 = Coerce %8 [Weaken -] : &List[string]
->   %10 = Call std/collections.list/impl[T] List[T].len[string] (%9) : usize
->   %11 = LoanClose %4 : ()
+>   %9 = Read borrow [$2] : &mut List[string]
+>   %10 = Coerce %9 [Weaken -] : &List[string]
+>   %11 = Call std/collections.list/impl[T] List[T].len[string] (%10) : usize
+>   %12 = LoanClose %3 : ()
+>   %13 = LoanClose %5 : ()

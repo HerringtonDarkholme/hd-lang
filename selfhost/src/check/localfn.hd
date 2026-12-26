@@ -1,4 +1,4 @@
-## Local functions: a port of `Ck::local_fn` (`crates/hd_check/src/local.rs`).
+## Local functions.
 ##
 ## A local `fn` is a closure bound to its name, which its own body may call
 ## (`fn.local.declare`, `fn.local.capture-rules`). A call of the name knows the
@@ -7,9 +7,8 @@
 ## (`fn.default.eval`).
 ##
 ## A generic one is checked once over its own type parameters, which are
-## numbered after the function's (`Ck::generic_local_fn`). Each use of its
-## name is a closure of the same sub-body at the use's type arguments, over
-## the captures of the declaration.
+## numbered after the function's. Each use of its name is a closure of the same
+## sub-body at the use's type arguments, over the captures of the declaration.
 ##
 ## Cost: that of its closures, one visit a node, and for a use of a generic
 ## one a step for each of its captures. Each default names every
@@ -18,10 +17,11 @@ use std.collections.Set
 use pkg.check.args.{Formals, arguments}
 use pkg.check.binds.{default_of, fill_defaults}
 use pkg.check.consts.{Slots, settle as settle_constants, unsolvable}
+use pkg.check.goals.UNPROVED
 use pkg.check.body.{Ck, Declined, Member, Value}
-use pkg.check.closures.{Parts, call_with, closure_value, name_type}
+use pkg.check.closures.{Parts, call_with, closure_value, name_type, no_receiver}
 use pkg.check.needs.solve_pending
-use pkg.check.report.{report, shown}
+use pkg.check.report.{above, mismatch, report, shown}
 use pkg.check.unsolved.open_name
 use pkg.check.naming.{check_bindable, check_unbound}
 use pkg.check.soft.{finish, hint_of, hints_of}
@@ -33,6 +33,7 @@ use pkg.resolve.sig.{anonymous_parameter, default_order, final_bare_fn}
 use pkg.resolve.src.is_type
 use pkg.resolve.state.{Lower, Mark}
 use pkg.syntax.kind.{
+    CALL_EXPR,
     BLOCK,
     DEFAULT_VALUE,
     GENERIC_PARAMETER,
@@ -195,7 +196,7 @@ impl['a] TyMap for LateCaptures['a]:
 ## The statement `fn name(params) -> R: body` at `n`.
 pub fn local_fn(ck: &mut Ck, n: usize) -> Result[void, Declined]:
     let .Some(at) = ck.src.name(n) else:
-        return .Err("local function form")
+        return .Err("ruled out: local function form (the parser builds no other)")
     name := ck.sym(at)
     check_bindable(ck, name, n)
     check_unbound(ck, name, n, "is already bound in this scope")
@@ -218,15 +219,15 @@ pub fn local_fn(ck: &mut Ck, n: usize) -> Result[void, Declined]:
         else if is_type(kind) && ret.is_none():
             ret = .Some(c)
         else:
-            return .Err("attributed local function")
+            return .Err("ruled out: attributed local function (the parser builds no other)")
     let .Some(block) = body else:
-        return .Err("local function form")
+        return .Err("ruled out: local function form (the parser builds no other)")
     let mut form = Form { called: name, names: [], defaults: [] }
     for p in &nodes:
         if ck.src.kind(*p) != PARAMETER:
-            return .Err("closure parameter form")
+            return .Err("ruled out: closure parameter form (the parser builds no other)")
         let .Some(t) = ck.src.name(*p) else:
-            return .Err("closure parameter form")
+            return .Err(no_receiver(ck, *p))
         # `fn.vararg.final`
         if form.variadic:
             name := ck.names.text(form.names[form.names.len() - 1])
@@ -265,6 +266,8 @@ pub fn local_fn(ck: &mut Ck, n: usize) -> Result[void, Declined]:
     let ((r, sig), l) = closure_value(ck, n, .None, &parts)?
     if made(ck, l, r, sig, n):
         leave(ck, scope)
+        for of in ck.templates.get(&l).map(fn(t): t.clone()):
+            hold_uses(ck, l, &of)?
     for k in 0..form.defaults.len():
         let (own, _) = form.defaults[k]
         if own == NONE:
@@ -310,8 +313,7 @@ fn ordered(
     .Ok(())
 
 # The default `d` of the parameter `k`, whose node is `p`, as a closure of
-# those before it (`Ck::default_closure`): the local that holds it, what it
-# views, and its sub-body.
+# those before it: the local that holds it, what it views, and its sub-body.
 fn default(
     ck: &mut Ck,
     params: usize?,
@@ -327,7 +329,7 @@ fn default(
             ret = .Some(c)
     kids := ck.src.children(d)
     if kids.len() != 1 || ret.is_none():
-        return .Err("default form")
+        return .Err("ruled out: default form (the parser builds no other)")
     # No name written in source has a `.`.
     name := ck.names.sym("_default.${ck.names.text(of._0)}.${ck.names.text(of._1)}")
     parts := Parts { name, params, ret, body: kids[0], upto: .Some(k), fixed: true, generic }
@@ -429,8 +431,8 @@ fn leave(ck: &mut Ck, scope: Mark) -> void:
     for k in first..to:
         _ := ck.generics.remove(&ck.added[k - own].name)
 
-## The arguments of a use of the generic local function `l`: `written`, and
-## a new variable for each other parameter (`Ck::local_generic_vars`).
+## The arguments of a use of the generic local function `l`: `written`, and a
+## new variable for each other parameter.
 fn instance_vars(
     ck: &mut Ck,
     made: &Template,
@@ -471,11 +473,10 @@ fn numbered(ck: &mut Ck, made: &Template, vars: &List[u32]) -> List[u32]:
 pub fn own_params(ck: &mut Ck, count: usize) -> List[u32]:
     [for k in 0..count => ck.names.pool.generic_param(ck.env, u16(k), is_row(ck, k))]
 
-# A closure of the generic local function `l` at `vars`
-# (`Ck::local_generic_inst`).
+# A closure of the generic local function `l` at `vars`.
 fn instance(ck: &mut Ck, l: u32, vars: &List[u32], n: usize) -> Result[Value, Declined]:
     let .Some(made) = ck.templates.get(&l).map(fn(t): t.clone()) else:
-        return .Err("local function form")
+        return .Err("ruled out: local function form (the parser builds no other)")
     let of = made.ty
     match &made.caps:
         .Some(caps) =>
@@ -485,10 +486,7 @@ fn instance(ck: &mut Ck, l: u32, vars: &List[u32], n: usize) -> Result[Value, De
         .None =>
             # In its own body they are its own.
             read := name_type(ck, l, made.ty)
-            of = ck.infer.resolve(&mut ck.names.pool, read)
-            # What its body joins to may name its own type parameters.
-            if ck.names.pool.has_infer(of):
-                return .Err("recursive use of a generic function whose result is open")
+            of = open_result(ck, l, ck.infer.resolve(&mut ck.names.pool, read), vars, n)
             match ck.templates.get_mut(&l):
                 .Some(t) => t.used = true
                 .None => pass
@@ -509,11 +507,47 @@ fn instance(ck: &mut Ck, l: u32, vars: &List[u32], n: usize) -> Result[Value, De
     record := ck.b.record(&[0, 0, u32(made.first), ck.names.pool.list(vars)])
     .Ok((ck.b.emit(CLOSURE, made.sub, record, ty, ck.syn(n)), ty))
 
-## The name of the generic local function `l` as a value, at the type
-## arguments `written` (`Ck::local_generic_value`).
+## A use of a generic local function in its own body before its result is
+## known: the type arguments, the variable that stands for the result there,
+## and the use's node.
+pub struct OpenUse:
+    vars: List[u32]
+    result: u32
+    at: usize
+
+# The type `of` of the generic local function `l` in its own body, for a use at
+# `vars`: its result may name its own type parameters, so where it is still
+# open a variable stands for it at `vars` until the body has ended
+# (`fn.decl.omitted-cycle.resolve`).
+fn open_result(ck: &mut Ck, l: u32, of: u32, vars: &List[u32], n: usize) -> u32:
+    let .Fn(params, ret, row, suspends, inputs, deps) = ck.names.pool.get(of) else:
+        return of
+    if !ck.names.pool.has_infer(ret):
+        return of
+    result := ck.infer.fresh(&mut ck.names.pool, GENERAL)
+    ck.open_uses.get_or_insert(l, []).push(OpenUse { vars: vars.clone(), result, at: n })
+    ck.names.pool.intern_ty(&.Fn(params, result, row, suspends, inputs, deps))
+
+# Holds the uses of the generic local function `l` in its own body to its
+# result, now known.
+fn hold_uses(ck: &mut Ck, l: u32, of: &Template) -> Result[void, Declined]:
+    let .Fn(_, ret, _, _, _, _) = ck.names.pool.get(of.ty) else:
+        return .Ok(())
+    for u in ck.open_uses.remove(&l).unwrap_or([]):
+        whole := numbered(ck, of, &u.vars)
+        found := ck.infer.resolve(&mut ck.names.pool, ret)
+        at := ck.names.pool.subst_owner(found, ck.b.body.item, &whole)
+        if ck.infer.unify(&mut ck.names.pool, u.result, at).is_some():
+            around := above(ck)[u.at]
+            called := ck.src.kind(around) == CALL_EXPR && ck.parts(around)[0] == u.at
+            mismatch(ck, at, u.result, if called: around else: u.at)?
+    .Ok(())
+
+## The name of the generic local function `l` as a value, at the type arguments
+## `written`.
 pub fn instance_value(ck: &mut Ck, l: u32, written: List[u32], n: usize) -> Result[Value, Declined]:
     let .Some(made) = ck.templates.get(&l).map(fn(t): t.clone()) else:
-        return .Err("local function form")
+        return .Err("ruled out: local function form (the parser builds no other)")
     vars := instance_vars(ck, &made, written, n)?
     instance(ck, l, &vars, n)
 
@@ -529,7 +563,7 @@ pub fn call_instance(
 ) -> Result[Value, Declined]:
     let (l, path) = of
     let .Some(made) = ck.templates.get(&l).map(fn(t): t.clone()) else:
-        return .Err("local function form")
+        return .Err("ruled out: local function form (the parser builds no other)")
     let mut form = ck.forms.get(&l).map(fn(f): f.clone())
     given := written.len()
     vars := instance_vars(ck, &made, written, n)?
@@ -548,10 +582,10 @@ pub fn call_instance(
 
 ## A closure in the body of a generic local function that uses the function
 ## captures what the function does (`fn.local.capture-rules`), which is known
-## once the function's body ends: gives each closure those captures, where
-## they would have stood (`LocalRows::solve_captures`, `Ck::capture_late`). A
-## worklist over the uses, since a function may use one around it. Cost: one
-## step for each capture of a function and each closure around a use of it.
+## once the function's body ends: gives each closure those captures, where they
+## would have stood (`LocalRows::solve_captures`). A worklist over the uses,
+## since a function may use one around it. Cost: one step for each capture of a
+## function and each closure around a use of it.
 pub fn capture_late(ck: &mut Ck) -> Result[void, Declined]:
     if ck.own_uses.is_empty():
         return .Ok(())
@@ -608,9 +642,8 @@ pub fn capture_late(ck: &mut Ck) -> Result[void, Declined]:
     .Ok(())
 
 ## Ends the uses of generic local functions: each has the captures of the
-## declaration's closure and solved type arguments
-## (`crates/hd_check/src/body.rs`, `Ck::finish_with`). Cost: one pass over
-## the instructions.
+## declaration's closure and solved type arguments. Cost: one pass over the
+## instructions.
 pub fn settle_instances(ck: &mut Ck) -> Result[void, Declined]:
     if ck.templates.is_empty():
         return .Ok(())
@@ -624,7 +657,7 @@ pub fn settle_instances(ck: &mut Ck) -> Result[void, Declined]:
             continue
         at := usize(ck.b.body.b[i])
         let .Some((start, len)) = caps.get(&ck.b.body.a[i]).copied() else:
-            return .Err("local function form")
+            return .Err("ruled out: local function form (the parser builds no other)")
         ck.b.body.extra[at + 1] = start
         ck.b.body.extra[at + 2] = len
         let mut solved: List[u32] = []
@@ -954,7 +987,21 @@ tests:
             ),
             (
                 "    fn a[T](x: T):\n        g := fn() -> i32: a(1)\n        if k == 0: 1 else: g()\n    a(k)\n",
-                "recursive use of a generic function whose result is open",
+                "taken",
+            ),
+            # The result names the function's own type parameter
+            # (`fn.decl.omitted-cycle.resolve`).
+            (
+                "    fn a[T](x: T):\n        g := fn() -> string: a(\"\")\n        x\n    a(k)\n",
+                "taken",
+            ),
+            (
+                "    fn a[T](x: T):\n        g := fn() -> string: a(1)\n        x\n    a(k)\n",
+                "type-mismatch",
+            ),
+            (
+                "    fn a[T](x: T):\n        g := fn() -> i32:\n            _ := a(1)\n            1\n        1\n    a(k)\n",
+                "taken",
             ),
             # Its captures are those of its declaration, at each use.
             ("    fn of[T](x: T) -> i32:\n        k\n    of(1) + of(true)\n", "taken"),

@@ -19,6 +19,10 @@ impl Disposable for Res:
 >   retain *mut List[string] (second owner)
 >   retain string (stored)
 >   release *mut List[string] (last use)
+> app/main/impl Disposable for Res.dispose
+>   retain *mut List[string] (second owner)
+>   retain string (stored)
+>   release *mut List[string] (last use)
 
 fn with_defer(log: *mut List[string], s: string) -> usize:
     defer(fn() -> void: log.push(s))

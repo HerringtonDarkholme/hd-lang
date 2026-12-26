@@ -3,10 +3,9 @@
 use hd_base::Span;
 
 pub mod buf;
-pub use buf::{CauseKind, DiagBuf, DiagMark, FixEdit, FixSafety, INTERNAL_ERROR, RootKey};
+pub use buf::{DiagBuf, FixEdit, FixSafety, INTERNAL_ERROR};
 
 mod codes;
-pub mod suggest;
 pub use codes::Code;
 pub use hd_base::json::quote;
 

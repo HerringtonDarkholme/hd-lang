@@ -20,7 +20,6 @@ use pkg.program.build.Build
 use pkg.program.facts.ItemFacts
 use pkg.types.answer.{Evidence, proofs}
 use pkg.types.canon.TraitRef
-use pkg.types.context_map.context_maps
 use pkg.types.impl_rows.{read_plan, read_row}
 use pkg.types.impls.{
     ImplRef,
@@ -169,7 +168,6 @@ pub fn choosing(build: &Build) -> Choosing:
             units: {},
             # The one universe is the whole program's.
             universe: 0,
-            maps: box(context_maps()),
             extra: universe_impls(),
             arity: fn(d: u32) -> usize:
                 match held.held(d):
@@ -264,8 +262,7 @@ impl Choosing:
                 self.view.own = .Some(box(table))
                 continue
             impls := UnitImpls { table: box(table), arg_impls, unowned }
-            let mut maps = self.view.maps
-            self.view.extra.add(&mut *maps, unit, &impls)
+            self.view.extra.add(unit, &impls)
             self.view.units[unit] = impls
         if !r.ok():
             build.decline("implementations the driver does not know")

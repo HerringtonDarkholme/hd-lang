@@ -11,11 +11,15 @@
 //!
 //! [`Packages::query`]: crate::Packages::query
 
+use std::sync::OnceLock;
+
 use hd_base::SliceSort as _;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, NodeIdx};
+use hd_check::comparison::SourceFacts;
 use hd_iface::facts::WrittenUse;
-use hd_iface::show_ty_full;
+use hd_iface::lower::ModOut;
+use hd_iface::{Names, show_ty_full};
 use hd_intern::PathKind;
 use hd_syntax::TokenKind;
 use hd_tir::ir::{Callee, PlaceRoot, Proj};
@@ -208,15 +212,72 @@ pub(crate) struct ResolvedUse {
     kind: Kind,
 }
 
+/// The type of a [`Hit`]: in the run's pool, or as the check of a body
+/// with an error gave its text.
+#[derive(Clone)]
+enum Typed {
+    Ty(Ty),
+    Text(String),
+}
+
+/// What the check of a module with an error told of the names it writes:
+/// a body with an error has no TIR to read them from.
+#[derive(Default)]
+pub(crate) struct Told {
+    uses: Vec<ResolvedUse>,
+    locals: Vec<ToldLocal>,
+}
+
+/// The name of a local at `at`, which `declared` declares.
+struct ToldLocal {
+    at: (u32, u32),
+    declared: (u32, u32),
+    ty: String,
+}
+
 /// What one place in the queried module names, before it is shown.
 #[derive(Clone)]
 struct Hit {
     kind: Kind,
-    ty: Option<Ty>,
+    ty: Option<Typed>,
     def: Option<DefId>,
     /// A local's declaration, by output file and span; an item's comes
     /// from its interface's anchors.
     declaration: Option<(usize, u32, u32)>,
+}
+
+impl Told {
+    /// What is at `at` in the module `m`.
+    fn at(&self, m: usize, at: (u32, u32)) -> Option<Hit> {
+        if let Ok(k) = self.locals.binary_search_by_key(&at, |l| l.at) {
+            let ToldLocal { declared, ty, .. } = &self.locals[k];
+            return Some(Hit {
+                kind: Kind::Local,
+                ty: Some(Typed::Text(ty.clone())),
+                def: None,
+                declaration: Some((m, declared.0, declared.1)),
+            });
+        }
+        let k = (self.uses)
+            .binary_search_by_key(&at, |u| (u.lo, u.hi))
+            .ok()?;
+        let &ResolvedUse { def, kind, .. } = &self.uses[k];
+        Some(Hit {
+            kind,
+            ty: None,
+            def: Some(def),
+            declaration: None,
+        })
+    }
+}
+
+impl Typed {
+    fn show(self, names: &Names<'_>) -> String {
+        match self {
+            Typed::Ty(t) => show_ty_full(names, t),
+            Typed::Text(text) => text,
+        }
+    }
 }
 
 impl Run<'_> {
@@ -341,7 +402,7 @@ impl Run<'_> {
                             kind: if mb.method { Kind::Method } else { Kind::Field },
                             detail: (!mb.detail.is_empty()).then(|| mb.detail.clone()),
                             deprecated: mb.deprecated,
-                            declared: mb.def.and_then(|d| self.declared(d, m, &lowered)),
+                            declared: self.declared(mb.def, m, &lowered),
                         })
                         .collect(),
                 }
@@ -641,7 +702,7 @@ impl Run<'_> {
             name,
             span: (lo, hi),
             kind: hit.kind,
-            ty: hit.ty.map(|t| show_ty_full(&names, t)),
+            ty: hit.ty.map(|t| t.show(&names)),
             item,
             declaration,
         })
@@ -698,7 +759,7 @@ impl Run<'_> {
                     facts.push(TokenFact {
                         span,
                         kind: hit.kind,
-                        ty: hit.ty.map(|t| show_ty_full(&names, t)),
+                        ty: hit.ty.map(|t| t.show(&names)),
                         item: hit.def.map(|d| (names.module_of(d), self.member_path(d))),
                         binding,
                         borrows: (binding == Some(span))
@@ -1068,31 +1129,58 @@ impl Run<'_> {
             && self.written[m].get().is_none()
     }
 
+    /// Keeps the names that the check of module `m` recorded for a query,
+    /// in source order.
     /// Cost: one pass over checker and lowering facts, up to two member
-    /// lookups per record. Keep source order within each set of facts.
-    pub(crate) fn keep_written(
-        &self,
-        m: usize,
-        uses: &[WrittenUse],
-        lowered: &hd_iface::lower::ModOut,
-    ) {
-        let mut index: Vec<_> = uses
-            .iter()
-            .chain(&lowered.uses)
-            .chain(&lowered.imports)
-            .filter_map(|u| {
-                let (def, kind) = self.written_def(u)?;
-                Some(ResolvedUse {
-                    lo: u.span.lo,
-                    hi: u.span.hi,
-                    def,
-                    kind,
+    /// lookups per record, and a sort of a query's own.
+    pub(crate) fn keep_written(&self, m: usize, facts: &SourceFacts, lowered: &ModOut) {
+        let resolved = |u: &WrittenUse| {
+            let (def, kind) = self.written_def(u)?;
+            Some(ResolvedUse {
+                lo: u.span.lo,
+                hi: u.span.hi,
+                def,
+                kind,
+            })
+        };
+        if self.records_uses(m) {
+            let mut index: Vec<_> = (facts.uses.iter())
+                .chain(&lowered.uses)
+                .chain(&lowered.imports)
+                .filter_map(resolved)
+                .collect();
+            // Resolution and emission often report a callee twice in succession.
+            index.dedup();
+            let _ = self.written[m].set(index);
+        }
+        let Some(told) = self.told.get(m).filter(|_| self.rechecks_queried(m)) else {
+            return;
+        };
+        let src = self.src(m);
+        let tokens = &src.parse.tokens;
+        let named = |n: NodeIdx| {
+            let node = src.parse.tree.node(n);
+            (node.first_token().idx()..=node.last_token().idx())
+                .find(|&t| tokens.kind[t] == TokenKind::Ident)
+                .map(|t| (tokens.start[t], tokens.end[t]))
+        };
+        let declared = |n: NodeIdx| {
+            let span = src.span(src.parse.tree.node(n));
+            (span.lo, span.hi)
+        };
+        let mut locals: Vec<_> = (facts.mentions.iter())
+            .filter_map(|x| {
+                Some(ToldLocal {
+                    at: named(x.node)?,
+                    declared: declared(x.declared),
+                    ty: x.ty.clone(),
                 })
             })
             .collect();
-        // Resolution and emission often report a callee twice in succession.
-        index.dedup();
-        let _ = self.written[m].set(index);
+        let mut uses: Vec<_> = facts.uses.iter().filter_map(resolved).collect();
+        locals.sort_stable_by_key(|l| l.at);
+        uses.sort_stable_by_key(|u| (u.lo, u.hi));
+        let _ = told.set(Told { uses, locals });
     }
 
     /// Use the same stable path table and code-line anchors as Check.
@@ -1194,12 +1282,29 @@ impl Run<'_> {
         Some(out)
     }
 
+    /// Each of the name's `spans` in module `m` (sorted, disjoint): what
+    /// a checked body reads there ([`Self::hits_in_checked`]), else what
+    /// the check of one with an error told ([`Told`]). Cost: the first,
+    /// and two searches per span.
+    fn hits_in_bodies(&self, m: usize, spans: &[(u32, u32)], name: &str) -> Vec<Option<Hit>> {
+        let mut hits = self.hits_in_checked(m, spans, name);
+        let Some(told) = self.told.get(m).and_then(OnceLock::get) else {
+            return hits;
+        };
+        for (hit, at) in hits.iter_mut().zip(spans) {
+            if hit.is_none() {
+                *hit = told.at(m, *at);
+            }
+        }
+        hits
+    }
+
     /// Each of the name's `spans` in module `m` (sorted, disjoint) as the
     /// module's checked bodies read it: the innermost instruction over it
     /// that names a local, item, method or field, the variant a value is
     /// built as or a pattern tests, or the binding that declares a local
     /// there; `None` where no body reads it.
-    fn hits_in_bodies(&self, m: usize, spans: &[(u32, u32)], name: &str) -> Vec<Option<Hit>> {
+    fn hits_in_checked(&self, m: usize, spans: &[(u32, u32)], name: &str) -> Vec<Option<Hit>> {
         let mut best: Vec<Option<(u32, Hit)>> = vec![None; spans.len()];
         let Some(entry) = self.check[m]
             .get()
@@ -1250,7 +1355,7 @@ impl Run<'_> {
             };
             let local_hit = |l: usize, decl: (u32, u32)| Hit {
                 kind: Kind::Local,
-                ty: body.local_ty.get(l).copied(),
+                ty: body.local_ty.get(l).copied().map(Typed::Ty),
                 def: None,
                 declaration: Some((m, decl.0, decl.1)),
             };
@@ -1285,7 +1390,7 @@ impl Run<'_> {
                     } else {
                         Kind::Item
                     },
-                    ty,
+                    ty: ty.map(Typed::Ty),
                     def: Some(def),
                     declaration: None,
                 };
@@ -1399,7 +1504,7 @@ impl Run<'_> {
                         width,
                         &Hit {
                             kind: Kind::Field,
-                            ty,
+                            ty: ty.map(Typed::Ty),
                             def,
                             declaration: None,
                         },

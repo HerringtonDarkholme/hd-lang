@@ -6,6 +6,8 @@
 ## each after every component it reaches; its members in index order.
 pub fn components(edges: &List[List[usize]]) -> List[List[usize]]:
     n := edges.len()
+    if n < 2:
+        return [for v in 0..n => [v]]
     let unseen: usize = 0xFFFF_FFFF
     let mut order: List[usize] = [for _ in 0..n => unseen]
     let mut low: List[usize] = [for _ in 0..n => 0usize]
