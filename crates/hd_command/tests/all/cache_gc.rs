@@ -666,7 +666,9 @@ fn cache_shape_skips_only_the_stores_folded_directories() {
 /// front stage's image is there before (`own_images`). Each entry is
 /// published once; the runs that met share one pack each, which the last to
 /// leave merges, and it removes the claim files, `waits` and `group`. A stall, which a loaded machine may
-/// cause, adds its log and nothing else. Runs that meet append more index
+/// cause, adds its log and nothing else. A run that reads a shard's total
+/// while another writes it does not know the total, so it asks for a
+/// collection, whose record is `obj/gc`. Runs that meet append more index
 /// records than one run, so a shard's log may pass its fold size and fold
 /// into pages (`index/N/`), as any long-lived cache does; those files are
 /// the index's own and are not compared.
@@ -711,6 +713,7 @@ fn eight_checks_of_one_package_at_once_leave_the_files_of_one_check() {
     if stalls(&cache).is_some() {
         files.retain(|name| !name.ends_with("stalls"));
     }
+    files.retain(|name| name != "obj/gc");
     let mut want = shape(&alone);
     want.dedup_by(|a, b| a == b && a.ends_with("*.pack"));
     assert_eq!(files, want);
