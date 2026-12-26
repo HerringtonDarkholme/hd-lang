@@ -44,7 +44,7 @@ let TIDY: u32 = DROPS | SCHEDULE | LIVE
 
 # The rules that an edit of each rule gives work, by the rule that edits; the
 # shapes repeat until they find nothing, so they do not wake themselves. In the
-# compiler's own link the runs this leaves out were 10 of 100, and made 14 of
+# compiler's own link the runs this leaves out were 9 of 100, and made 11 of
 # 22,000 edits. A pattern left is valid code.
 let WAKES: List[u32] = [
     FRAME | FOLD | TIDY,
@@ -53,9 +53,9 @@ let WAKES: List[u32] = [
     TIDY,
     EXITS | TIDY,
     FOLD | TIDY,
-    SHAPES | TIDY,
+    SHAPES | EXITS | TIDY,
     ZEROS | TIDY,
-    SHAPES | ZEROS | TIDY,
+    SHAPES | FOLD | ZEROS | TIDY,
     PAIRS | FORWARD | EXITS | TIDY,
 ]
 
