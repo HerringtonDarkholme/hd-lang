@@ -255,6 +255,7 @@ pub(crate) fn hand_over(file: PathBuf) {
 }
 
 /// What the command runs last, if it runs a program.
+#[cfg(feature = "wasmtime")]
 pub(crate) fn next() -> Option<Next> {
     NEXT.lock().unwrap_or_else(PoisonError::into_inner).take()
 }
