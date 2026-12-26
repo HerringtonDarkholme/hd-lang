@@ -41,6 +41,7 @@ in each crate's `Cargo.toml`.
 | `hd_testkit` | Determinism and incremental-test support, and the `KNOWN_FAILURES.tsv` reader | [Testing the compiler](../docs/compiler/testing-the-compiler.md) |
 | `hd_node` | Finds the pinned Node (`.node-version`) that tests run; dev only | [Testing the compiler](../docs/compiler/testing-the-compiler.md) |
 | `hd_stages` | The compiler stages written in hd, as the Wasm modules the last release built, and their runner on Node | [Stage0](#stage0) |
+| `hd_native` | The front stage as machine code, which the shipped `hd` runs in place of its module | [Stages As Machine Code](#stages-as-machine-code) |
 | `hd_command` | The `hd` command as a library and the developer `hd` binary: commands, disk sources and cache, Node engine, REPL | [Command flows](hd_command/DESIGN.md) |
 | `hd-lang` | The crate users install: the `hd` binary over `hd_command` with the shipped features, and std's sources in `~/.hd` | [Publishing](#publishing) |
 
@@ -360,6 +361,31 @@ builds the optimizer and the code stage from `selfhost/` (or
   test process (`hd_stages/src/testing.rs`). The driver starts it by itself;
   a test that parses without the driver calls `hd_testkit::parse`, or
   `install_parser` before what it tests.
+
+## Stages As Machine Code
+
+An `hd` with the `dist` feature, built without debug assertions, runs the
+front stage as machine code that `rustc` made (`hd_native`). Its module is the
+one that other builds run, so there is one source and one checker.
+
+- **The build.** `hd_native`'s build script writes the module as Rust
+  (`build/translate.rs`), as thirteen library crates, and compiles them with
+  cargo's own `rustc` (`build/compile.rs`). It needs no C compiler and no
+  tool beside `rustc`, so `cargo install hd-lang` has it too. It takes five
+  processor minutes, once for each front stage.
+- **The rules of Wasm hold.** A trap ends the instance with the stage's
+  message, arithmetic wraps, and an address reaches only the instance's own
+  reservation, as on Wasmtime. `tests/instructions.rs` runs each instruction
+  that the translator knows, on Node too, and compares the results; the
+  translator refuses a module with any other.
+- **An instance** waits on a stack of its own (`src/instance.rs`), the same
+  fiber as Wasmtime's. A stack that overflows ends the process.
+- **A work report** (`HD_WORK`) counts the instructions of the module, so it
+  runs the module on Wasmtime.
+
+A cold check of `selfhost` on one thread takes 8.7 s, against 11.9 s for the
+module on Wasmtime. The first check of a small program by a new `hd` takes
+0.2 s, against 7.2 s, since nothing has to compile the module.
 
 ## Pre-Commit Hook
 

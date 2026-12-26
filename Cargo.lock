@@ -810,6 +810,7 @@ dependencies = [
  "hd_host_abi",
  "hd_iface",
  "hd_lsp",
+ "hd_native",
  "hd_project",
  "hd_run",
  "hd_run_wasmtime",
@@ -975,6 +976,20 @@ dependencies = [
  "hd_intern",
  "hd_tir",
  "hd_types",
+]
+
+[[package]]
+name = "hd_native"
+version = "0.0.14"
+dependencies = [
+ "hd_stages",
+ "hd_syntax",
+ "hd_testkit",
+ "rustix",
+ "wasm-encoder 0.261.0",
+ "wasmparser 0.261.0",
+ "wasmtime-internal-fiber",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

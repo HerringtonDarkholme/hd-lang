@@ -365,6 +365,9 @@ impl hd_driver::selfhost::StageRunner for Stages {
     }
 
     fn front(&self) -> Result<Box<dyn hd_driver::selfhost::Front>, String> {
+        if let Some(running) = stage::front::native() {
+            return Ok(Box::new(running?));
+        }
         let make = stage::front::FrontStage::new;
         let loaded = self.loaded(&self.front, hd_stages::Program::Front, make)?;
         Ok(Box::new(loaded.start()?))

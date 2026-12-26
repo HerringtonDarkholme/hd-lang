@@ -67,6 +67,8 @@ fn main() {
             println!("cargo::metadata={name}_columns={}", kept.display());
             continue;
         }
+        // `hd_native`'s build script compiles one to machine code.
+        println!("cargo::metadata={name}={}", kept.display());
         let item = name.to_uppercase();
         let value = format!("include_bytes!({:?})", kept.display().to_string());
         let _ = writeln!(
