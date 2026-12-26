@@ -1,8 +1,8 @@
 ## Each value's uses, in compressed rows by value. Cost: the body's
-## operands, twice.
+## operands.
 use std.ops.Fn
 use pkg.tir.body.{Body, word}
-use pkg.tir.slots.{Operand, Use, operands}
+use pkg.tir.slots.{OperandTable, Use, operand_table}
 
 pub struct UseRows:
     at: List[u32]
@@ -12,15 +12,17 @@ pub struct UseRows:
 
 ## The uses `keep` keeps, each value's in instruction order.
 pub fn use_rows(b: &Body, keep: impl Fn(&Use) -> bool) -> UseRows:
+    use_rows_of(b, &operand_table(b), keep)
+
+## [`use_rows`] of a body whose operands the caller has.
+pub fn use_rows_of(b: &Body, ops: &OperandTable, keep: impl Fn(&Use) -> bool) -> UseRows:
     n := b.len()
     let mut at: List[u32] = List::filled(n + 1, 0)
     let mut found: List[Use] = []
     let mut by: List[u32] = []
-    let mut scratch: List[Operand] = []
-    let mut ops: List[Use] = []
     for i in 0..n:
-        operands(b, i, &mut scratch, &mut ops)
-        for op in &ops:
+        for k in ops.at(i):
+            op := &ops.uses[k]
             if keep(op):
                 at[usize(op.value) + 1] += 1
                 found.push(Use { value: op.value, role: op.role, at: op.at })

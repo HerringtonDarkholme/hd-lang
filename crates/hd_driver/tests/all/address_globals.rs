@@ -1,5 +1,5 @@
 //! The link gives the program's bindings their addresses in instance order
-//! (`hd_wasm::address_globals`), from what each body's own job found of it
+//! (`selfhost/src/mono/bindings.hd`), from what each body's own job found of it
 //! (`selfhost/src/own/pointer/found.hd`), so the slots do not depend on the
 //! thread count (#3342).
 

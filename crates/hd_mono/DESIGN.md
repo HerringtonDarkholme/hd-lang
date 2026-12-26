@@ -960,7 +960,7 @@ thread (`hd_wasm::build`), and links them into one module.
   calls through it. A REPL session's table may grow; a program's has a
   fixed size.
 - **Cleanup.** The link-time Wasm cleanup runs over every function
-  (docs/compiler/tiering.md §2.2).
+  (`selfhost/src/link/link.hd`; docs/compiler/tiering.md §2.2).
 - **Exports**: `hd.init`, `hd.poll`, `hd.wake`, the exchange buffer, and
   test entries (crates/hd_wasm/DESIGN.md §15.4). A package's unit-test
   program exports one init function per module with tests instead of one

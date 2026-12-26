@@ -14,8 +14,8 @@ use hd_tir::{Body, NONE, SourceAt};
 use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{InternPool, Ty, TyList};
 
+use crate::Collected;
 use crate::layout::Sub;
-use crate::{CallTarget, Collected, Unit};
 
 /// The stores the words name things in.
 #[derive(Clone, Copy)]
@@ -82,20 +82,6 @@ impl Words<'_, '_> {
         InstId::from_raw(self.r.u32())
     }
 
-    fn target(&mut self) -> Option<CallTarget> {
-        let lends = self.r.u64();
-        Some(CallTarget {
-            item: self.def()?,
-            args: self.list()?,
-            ret: self.ty()?,
-            self_ty: match self.r.u32() {
-                NONE => None,
-                row => Some(self.t.ty(row)?),
-            },
-            lends,
-        })
-    }
-
     fn body(&mut self) -> Option<At> {
         Some(match self.r.u32() {
             NONE => {
@@ -114,7 +100,6 @@ impl Words<'_, '_> {
             k => Sub::Body(u16::try_from(k).ok()?),
         };
         let args = self.list()?;
-        let lent = self.r.u64();
         let origin = SourceAt {
             item: self.t.def_or_none(self.r.u32())?,
             derived: self.flag(),
@@ -129,37 +114,13 @@ impl Words<'_, '_> {
         t.item.push(item);
         t.sub.push(sub);
         t.args.push(args);
-        t.lent.push(lent);
         t.origin.push(origin);
-        out.units.push(Unit {
-            reached: self.all(Self::ty)?,
-            ..Unit::default()
-        });
         Some(())
     }
 
     /// The program, but the bodies it names, which come later.
     fn program(&mut self, out: &mut Collected) -> Option<Named> {
-        out.targets = self.all(Self::target)?;
         self.all(|w| w.instance(out))?;
-        let mut units = Reader::new(self.r.blob());
-        for unit in &mut out.units {
-            unit.digest = units.hash();
-            unit.targets = column(&mut units, Some)?;
-            let places = column(&mut units, Some)?;
-            unit.vtables = places
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|&p| p.into())
-                .collect();
-        }
-        if !units.ok() || !units.at_end() {
-            return None;
-        }
-        out.all_slots = self.flag();
-        out.threads = self.flag();
-        out.link = self.r.hash();
         out.inits = self.all(|w| Some(w.r.hash()))?;
         out.traits = self.all(Self::def)?;
         let supplied = self.all(|w| Some(((w.def()?, w.ty()?), w.body()?)))?;

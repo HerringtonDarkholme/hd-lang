@@ -7,8 +7,7 @@
 ## source costs heap, never stack.
 ##
 ## A type with no layout, past a limit of the language, refuses its
-## function: the build stops and names the limit
-## (`crates/hd_wasm/src/emission.rs`).
+## function: the build stops and names the limit (`pkg.link.units`).
 ##
 ## Cost: linear in each body for each instance that has it, plus one
 ## layout per type.
@@ -331,9 +330,8 @@ let UNIT: u8 = 1
 let TOO_LARGE: u8 = 2
 let LANES: u8 = 3
 
-## A link's request in, its answer out: the bytes `read_units` of
-## `crates/hd_wasm/src/ported.rs` reads, whose first says whether there are
-## units or a text of why not. `asker` answers what the emitter asks of types.
+## A link's request in, its answer out: the bytes that `pkg.link.units`
+## reads, whose first says whether there are units or a text of why not. `asker` answers what the emitter asks of types.
 pub fn answer(request: List[u8], asker: *mut dyn Asker) -> List[u8]:
     let .Some(link) = read_link(asker, request) else:
         return none("the request does not read")

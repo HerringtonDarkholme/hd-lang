@@ -14,9 +14,9 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, HashMap, HashSet, NotImplemented, SliceSort as _, Stage, StageResult};
+use hd_base::{DefId, HashMap, HashSet, Limit, NotImplemented, SliceSort as _, Stage, StageResult};
 use hd_iface::{ImplKind, ItemData};
-use hd_mono::{Collected, TooDeep};
+use hd_mono::Collected;
 use hd_opt::steps::{Input, Step};
 use hd_tir::{Body, NONE, SourceAt, u32_of};
 use hd_types::impl_wire::{ImplRow, write_plan};
@@ -26,10 +26,10 @@ use hd_types::{Ty, TyList};
 
 use super::opt_answers::{opt, unhex};
 use super::opt_stage::{COLLECT, Made, Message};
+use super::own::Node;
 use super::own::made::Place;
 use super::own::reads::Reads;
 use super::own::scans::Scans;
-use super::own::{Node, Settling};
 use super::starts::Starts;
 use super::{Env, lock};
 
@@ -50,13 +50,33 @@ impl Given {
     }
 }
 
-/// What a collection's result says after its status (`pkg.program.job`).
-const COLLECTED: u8 = 0;
+/// What a result says after its status of a program or an owned body
+/// (`pkg.program.job`).
+pub(super) const DONE: u8 = 0;
 const BUG: u8 = 1;
 const TOO_DEEP: u8 = 2;
 const BITCAST_SIZE: u8 = 3;
 const UNWRITTEN: u8 = 5;
 const VALUE_SIZE: u8 = 6;
+const NO_ENTRY: u8 = 7;
+const LANE_COUNT: u8 = 8;
+
+/// Why there is no program to collect, for the user.
+pub(super) enum Stop {
+    /// `instantiation-too-deep` (`crates/hd_mono/DESIGN.md` §13.4), at the
+    /// call that would exceed the limit: its syntax node, in the source of the
+    /// body that holds it; `None` when the request has no instruction (a root,
+    /// an adapter).
+    TooDeep(Option<SourceAt>, String),
+    /// The host has nothing to run.
+    NoEntry,
+}
+
+/// Why there is no program or no owned body, and the instruction at fault.
+pub(super) struct Stopped {
+    pub(super) error: NotImplemented,
+    at: Option<SourceAt>,
+}
 
 /// Words that follow their tables, whose rows they hold.
 pub(super) struct Rows<'a> {
@@ -132,19 +152,16 @@ fn defs(r: &mut Reader<'_>, t: &Tables) -> Option<Vec<DefId>> {
 }
 
 impl Env<'_> {
-    /// Every instance that `starts` reaches, or the stop at an instantiation
-    /// limit.
+    /// Every instance that `starts` reaches, or why there is no program.
     ///
     /// # Errors
     /// A failed internal check, or an answer that could not be built.
-    pub(super) fn collect(&self, starts: &Starts) -> StageResult<Result<Collected, TooDeep>> {
+    pub(super) fn collect(&self, starts: &Starts) -> StageResult<Result<Collected, Stop>> {
         let given = RefCell::new(Given::default());
         let write = |w: &mut Message<'_>| {
             w.u8(COLLECT);
             let words = self.rows(w, |rows| {
                 self.run.write_starts(self.p, starts, rows);
-                let held = self.run.scenario_hold(self.p);
-                rows.def(held.map_or(DefId::NONE, |(item, _)| item));
                 Some(())
             });
             words.ok_or("its roots have no wire form")?;
@@ -190,10 +207,10 @@ impl Env<'_> {
         r: &mut Reader<'_>,
         told: &mut Told,
         given: &Given,
-    ) -> Option<StageResult<Result<Collected, TooDeep>>> {
+    ) -> Option<StageResult<Result<Collected, Stop>>> {
         let (pool, paths, syms) = self.tables();
         let status = r.u8();
-        if status == COLLECTED {
+        if status == DONE {
             let stores = hd_mono::told::Stores { pool, paths, syms };
             let hd_mono::told::Given {
                 program,
@@ -210,22 +227,41 @@ impl Env<'_> {
             drop(counters);
             return Some(Ok(Ok(program)));
         }
-        let message = match status {
-            BUG | TOO_DEEP | UNWRITTEN | VALUE_SIZE => r.str().to_owned(),
-            _ => String::new(),
-        };
+        if status == NO_ENTRY {
+            self.read_told(r, told)?;
+            r.u32();
+            return Some(Ok(Err(Stop::NoEntry)));
+        }
+        let Stopped { error, at } = self.read_stop(status, r, told, &given.errors)?;
+        Some(if status == TOO_DEEP {
+            Ok(Err(Stop::TooDeep(at, error.what)))
+        } else {
+            Err(error)
+        })
+    }
+
+    /// Why there is no program or no owned body
+    /// (`pkg.program.job.Stage.stopped`), at the instruction at fault;
+    /// `errors` are those of the driver's own that the job's answers gave.
+    pub(super) fn read_stop(
+        &self,
+        status: u8,
+        r: &mut Reader<'_>,
+        told: &mut Told,
+        errors: &[NotImplemented],
+    ) -> Option<Stopped> {
+        let emit = |limit, why| NotImplemented::limit(Stage::Emit, limit, why);
         let error = match status {
-            BUG => NotImplemented::bug(Stage::Collect, message.clone()),
-            TOO_DEEP | UNWRITTEN => NotImplemented::new(Stage::Collect, message.clone()),
-            VALUE_SIZE => {
-                NotImplemented::limit(Stage::Emit, hd_base::Limit::ValueSize, message.clone())
-            }
+            BUG => NotImplemented::bug(Stage::Collect, r.str()),
+            TOO_DEEP | UNWRITTEN => NotImplemented::new(Stage::Collect, r.str()),
+            VALUE_SIZE => emit(Limit::ValueSize, r.str()),
+            LANE_COUNT => emit(Limit::LaneCount, r.str()),
             BITCAST_SIZE => NotImplemented::limit(
                 Stage::Collect,
-                hd_base::Limit::BitcastSize,
+                Limit::BitcastSize,
                 "a `bitcast` keeps the vector's size, but this one changes it",
             ),
-            _ => given.errors.get(r.u32() as usize)?.clone(),
+            _ => errors.get(r.u32() as usize)?.clone(),
         };
         let t = self.read_told(r, told)?;
         let at = t.def(r.u32()).map(|item| SourceAt {
@@ -233,16 +269,14 @@ impl Env<'_> {
             derived: r.u8() != 0,
             node: hd_base::NodeIdx::from_raw(r.u32()),
         });
-        if status == TOO_DEEP {
-            return Some(Ok(Err(TooDeep { at, message })));
-        }
         let span = at
             .filter(|_| error.span.is_none())
             .and_then(|at| self.source_span(at));
-        Some(Err(match span {
+        let error = match span {
             Some(span) => error.at(span),
             None => error,
-        }))
+        };
+        Some(Stopped { error, at })
     }
 
     /// Writes tables, then the words `write` gives with their rows; `None`
@@ -299,13 +333,14 @@ impl Env<'_> {
             }),
             "c_nodes" => {
                 let scanned = r.u32() != 0;
+                let near = r.u32() as usize;
                 let mut left = Vec::new();
                 for _ in 0..r.count() {
                     left.push((t.def(r.u32())?, t.list(r.u32())?));
                 }
                 let items = defs(r, t)?;
+                self.own_together(left.get(..near)?);
                 if scanned {
-                    self.own_together(&left);
                     let kept = self.kept_scans(&left);
                     self.give_begun(&left, &items, &kept, given, w)?;
                     left.retain(|&(def, args)| !kept.contains_key(&self.node(def, args)));
@@ -332,6 +367,13 @@ impl Env<'_> {
             "c_exclusive" | "c_relies" => {
                 let node = (t.def(r.u32())?, t.list(r.u32())?);
                 self.answer_instance(kind, node, given, w)
+            }
+            "c_lent" => {
+                while !r.at_end() {
+                    let node = self.node(t.def(r.u32())?, t.list(r.u32())?);
+                    w.u64(self.lent(node));
+                }
+                Some(())
             }
             "c_build" => {
                 w.u64(self.build_id());
@@ -365,19 +407,10 @@ impl Env<'_> {
                 }
                 Some(())
             }
-            "c_settling" => {
-                // The body's own instance, then those its calls run.
+            "c_settle" => {
                 let nodes = (0..r.u32()).map(|_| Some((t.def(r.u32())?, t.list(r.u32())?)));
                 let nodes: Vec<Node> = nodes.collect::<Option<_>>()?;
-                let (&(item, args), callees) = nodes.split_first()?;
-                let (shared, declared) = (r.u32() != 0, r.u32() != 0);
-                self.own_callees(callees);
-                let settling = Settling {
-                    instance: !shared && self.is_instance((item, args)),
-                    declared,
-                    silent: false,
-                };
-                self.own_words(item, settling, w);
+                self.run.owned_bottom_up(self.p, &nodes);
                 Some(())
             }
             "c_written" => {
@@ -588,7 +621,6 @@ impl Env<'_> {
         given: &mut Given,
         w: &mut Message<'_>,
     ) -> Option<()> {
-        self.own_together(nodes);
         for &(def, args) in nodes {
             if args == TyList::EMPTY {
                 if let Some(body) = opt(self.body(def), w) {

@@ -1,12 +1,8 @@
-//! `hd_wasm`'s unit tests, over the `testing` facade (`src/testing.rs`):
-//! one module per source module they test, at the same path, so each
-//! test keeps its name.
-
-mod emission;
+//! `hd_wasm`'s unit tests.
 
 mod layout_origin_tests {
     use hd_base::{FileId, Limit, NotImplemented, Span, Stage};
-    use hd_wasm::testing::locate_instance_layout_error;
+    use hd_wasm::locate_instance_layout_error;
 
     #[test]
     fn instance_layout_uses_origin_and_keeps_failure_as_a_note() {

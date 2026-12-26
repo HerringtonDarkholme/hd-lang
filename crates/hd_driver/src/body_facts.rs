@@ -13,7 +13,7 @@ pub(crate) struct BodyFacts {
     /// which a fold's recorded reads compare across builds.
     pub(crate) constants: (HashSet<DefId>, Hash128),
     /// The place of the parameter that every return of a body forwards.
-    pub(crate) returned: HashMap<Hash128, (DefId, u32)>,
+    pub(crate) returned: HashMap<Hash128, u32>,
     /// The bodies that hand on a loan they hold.
     pub(crate) guards: HashSet<Hash128>,
     /// The one caller of each private function that has one, in a loop.
@@ -68,7 +68,7 @@ impl BodyFacts {
         let t = tables(&mut r)?;
         for _ in 0..r.count() {
             let (def, param) = (t.def(r.u32())?, r.u32());
-            out.returned.insert(names.path_hash(def), (def, param));
+            out.returned.insert(names.path_hash(def), param);
         }
         for _ in 0..r.count() {
             out.guards.insert(names.path_hash(t.def(r.u32())?));

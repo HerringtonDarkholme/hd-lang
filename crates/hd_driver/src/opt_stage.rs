@@ -40,7 +40,7 @@ use hd_types::wire::{TableWriter, Tables, Told};
 use super::Env;
 use super::own::reads::Reads;
 use super::own::walk;
-use super::own::{Expanded, Node, Settling};
+use super::own::{Expanded, Node};
 use super::selfhost::{self, Front, Given};
 
 /// What a job asks for (`pkg.program.job`).
@@ -53,17 +53,11 @@ pub(super) const COLLECT: u8 = 5;
 const EFFECTS: u8 = 6;
 pub(super) const WALK: u8 = 7;
 const SITES: u8 = 9;
-/// What a [`SITES`] job asks of the calls: which arguments they keep, or what
-/// a receiver that stays open takes with a count.
-const KEEPS: u8 = 0;
-const OPEN: u8 = 1;
 #[cfg(feature = "testing")]
 pub(super) const CALLS: u8 = 8;
-pub(super) const TABLES: u8 = 10;
 #[cfg(feature = "fixtures")]
 pub(super) const LAYOUTS: u8 = 12;
 const KEYS: u8 = 13;
-const RUNTIME: u8 = 14;
 const FINGERPRINTS: u8 = 15;
 const DEEP: u8 = 16;
 pub(super) const NAMES: u8 = 17;
@@ -204,13 +198,7 @@ impl Env<'_> {
             (self.write_node(node, w)).ok_or("its arguments have no wire form")?;
             w.u8(u8::from(alone));
             if alone {
-                let settling = Settling {
-                    instance: self.is_instance(node),
-                    declared: true,
-                    silent: false,
-                };
-                self.own_words(node.0, settling, w);
-                w.u8(u8::from(self.called_by_glue(node.0)));
+                w.u8(u8::from(self.entry_root(node.0)));
             }
             Ok(())
         };
@@ -266,64 +254,17 @@ impl Env<'_> {
         self.plain_job("the effects", ask, |r| Some(r.hash()))
     }
 
-    /// What the calls of finished `bodies` do with their arguments
-    /// (`pkg.program.sites`), each a word and an argument.
-    fn call_args(
-        &self,
-        ask: u8,
-        bodies: &[&Body],
-        what: impl Fn(&Tables, u32) -> Option<u32>,
-    ) -> StageResult<Vec<(u32, u32)>> {
-        if bodies.is_empty() {
-            return Ok(Vec::new());
-        }
+    /// Each argument a call of finished `body` may keep past it, as (call,
+    /// argument value): stored, captured or returned by the callee
+    /// (`pkg.program.sites`). Any of a function value's call, whose callee is
+    /// unknown. A constant argument is no value.
+    pub(super) fn kept_args(&self, body: &Body) -> StageResult<Vec<(u32, u32)>> {
         let write = |w: &mut Message<'_>| {
             w.u8(SITES);
-            w.u8(ask);
-            w.len_of(bodies);
-            (bodies.iter()).try_for_each(|body| self.tell_body(body, w))
+            self.tell_body(body, w)
         };
-        self.told_job("the calls of a body", write, |r, told| {
-            let t = self.read_told(r, told)?;
-            (0..r.count())
-                .map(|_| Some((what(&t, r.u32())?, r.u32())))
-                .collect()
-        })
-    }
-
-    /// Each argument a call of `body` may keep past it, as (call, argument
-    /// value): stored, captured or returned by the callee. Any of a function
-    /// value's call, whose callee is unknown. A constant argument is no
-    /// value.
-    pub(super) fn kept_args(&self, body: &Body) -> StageResult<Vec<(u32, u32)>> {
-        self.call_args(KEEPS, &[body], |_, call| Some(call))
-    }
-
-    /// Each trait method and argument that generated `bodies` pass with a
-    /// count at a receiver that stays open.
-    pub(super) fn open_owned(&self, bodies: &[&Body]) -> StageResult<Vec<(DefId, u32)>> {
-        let found = self.call_args(OPEN, bodies, |t, method| Some(t.def(method)?.raw()))?;
-        Ok((found.into_iter())
-            .map(|(method, k)| (DefId::from_raw(method), k))
-            .collect())
-    }
-
-    /// The runtime's functions that a program of this build holds, each with
-    /// its module.
-    pub(super) fn told_runtime(&self) -> StageResult<Vec<(String, String)>> {
-        let ask = |w: &mut Message<'_>| {
-            w.u8(RUNTIME);
-            w.u8(u8::from(self.run.checked()));
-            w.u8(u8::from(self.run.report()));
-            Ok(())
-        };
-        self.plain_job("the functions of the runtime", ask, |r| {
-            let functions = 0..r.count();
-            Some(
-                functions
-                    .map(|_| (r.str().to_owned(), r.str().to_owned()))
-                    .collect(),
-            )
+        self.plain_job("the calls of a body", write, |r| {
+            Some((0..r.count()).map(|_| (r.u32(), r.u32())).collect())
         })
     }
 
@@ -398,9 +339,8 @@ impl Env<'_> {
         )
     }
 
-    /// Runs a job that asks of declarations and of where bodies are from,
-    /// which the driver says itself. So an answer to a body's job may wait
-    /// for it.
+    /// Runs a job that asks of declarations alone, which the driver says
+    /// itself. So an answer to a body's job may wait for it.
     pub(super) fn nested_job<T>(
         &self,
         what: &str,
@@ -462,27 +402,24 @@ impl Env<'_> {
         )
     }
 
-    /// The settings an instance starts with, and the types they tell; `None` when a type the stage
-    /// must know has no wire form.
-    pub(super) fn opt_settings(&self) -> Option<(Vec<u8>, Told)> {
+    /// The settings an instance starts with (`selfhost/src/program/settings.hd`).
+    pub(super) fn opt_settings(&self) -> Vec<u8> {
         let gates = &self.run.gates;
         let knobs = self.run.planner.knobs;
-        let mut told = Told::default();
-        let mut w = Message::new(&mut told);
+        let mut w = Writer::default();
         w.u8(u8::from(self.run.pool.target() == WasmTarget::Wasm64));
         w.u8(u8::from(self.run.summarizes()));
         w.u8(u8::from(
             self.run.build_profile == hd_base::BuildProfile::Release,
         ));
         w.u8(u8::from(gates.checked()));
+        w.u8(u8::from(self.run.report()));
         w.u8(u8::from(gates.verifies()));
         w.u32(self.run.planner.flags);
         w.u32(knobs.max_insts);
         w.u32(knobs.max_depth);
         w.u32(knobs.cold_spill as u32);
-        self.known_names(&mut w)?;
-        let words = w.finish();
-        Some((words, told))
+        w.bytes
     }
 
     /// Runs the job `write` makes of `body`, and gives what `read` makes of
@@ -545,10 +482,9 @@ impl Env<'_> {
         let mut instance = if let Some(instance) = taken {
             instance
         } else {
-            let (settings, told) = (self.opt_settings()).ok_or("its settings have no wire form")?;
             Instance {
-                stage: runner.opt(settings)?,
-                told,
+                stage: runner.opt(self.opt_settings())?,
+                told: Told::default(),
             }
         };
         let Instance { stage, told } = &mut instance;

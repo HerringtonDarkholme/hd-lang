@@ -119,10 +119,14 @@ impl Decls {
         })
     }
 
+    /// Each declaration, by path hash, with its deep hash.
+    pub(crate) fn deep(&self) -> &HashMap<Hash128, Hash128> {
+        &self.deep
+    }
+
     /// The declarations among `paths`, stable path hashes that hold
     /// each one's ancestors already (a wire form's path table does), and
-    /// those `tys` name with their ancestors, as [`Decls::of`] reads them:
-    /// each one the program declares, by path hash and deep hash, in path
+    /// those `tys` name with their ancestors: each one the program declares, by path hash and deep hash, in path
     /// order, the rows a stored owned form records of what its passes
     /// read (#3342). Cost: one probe per path named and per ancestor of a
     /// type's declaration.
@@ -133,7 +137,7 @@ impl Decls {
         tys: &[Ty],
     ) -> Vec<(Hash128, Hash128)> {
         let mut all: Vec<Hash128> = paths.into_iter().collect();
-        self.ancestors(names, &[], tys, |path| all.push(path));
+        self.ancestors(names, tys, |path| all.push(path));
         all.sort_stable_by_key(|h| h.0);
         all.dedup();
         all.into_iter()
@@ -147,34 +151,11 @@ impl Decls {
         self.deep.get(&path).copied()
     }
 
-    /// The hash of the declarations `defs` and `tys` name, with every
-    /// ancestor of each (a method's impl, a variant's enum), by their deep
-    /// hashes. Cost: one probe per path named and per ancestor.
-    pub(crate) fn of(&self, names: &Names<'_>, defs: &[DefId], tys: &[Ty]) -> Hash128 {
-        let mut deep = Vec::new();
-        self.ancestors(names, defs, tys, |path| deep.extend(self.deep_at(path)));
-        deep.sort_stable();
-        deep.dedup();
-        let mut h = StableHasher::new("unit-decls-v1");
-        h.len(deep.len());
-        for d in deep {
-            h.hash(d);
-        }
-        h.finish()
-    }
-
-    /// Gives `each` the path hash of every declaration `defs` and `tys`
-    /// name and of its ancestors, each once.
-    fn ancestors(
-        &self,
-        names: &Names<'_>,
-        defs: &[DefId],
-        tys: &[Ty],
-        mut each: impl FnMut(Hash128),
-    ) {
+    /// Gives `each` the path hash of every declaration `tys` name and of its
+    /// ancestors, each once.
+    fn ancestors(&self, names: &Names<'_>, tys: &[Ty], mut each: impl FnMut(Hash128)) {
         let mut seen = hd_base::HashSet::default();
-        let of_types = self.type_defs.of(names.pool, tys);
-        for d in defs.iter().copied().chain(of_types) {
+        for d in self.type_defs.of(names.pool, tys) {
             let mut p = PathId::from_raw(d.raw());
             while p.get().is_some() && seen.insert(p) {
                 each(names.paths.hash(p));
