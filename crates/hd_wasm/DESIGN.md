@@ -2991,7 +2991,8 @@ stored makes no call.
 - **The request** (`ported::Link`) holds the asked instances alone, and
   what emission reads outside their
   bodies: the options, each type's answers (`hd_layout::rows`), the
-  bodies in their wire form, their ownership boundaries, the callees, and
+  bodies as columns of whole words (`hd_tir::wire::write_body_in`), since
+  each is read once and never stored, their ownership boundaries, the callees, and
   each instance's call targets, kept pointer loans, captures, provider
   rows and source anchors. Types and declarations are named by
   position in one table each. It is linear in the bodies and the calls.

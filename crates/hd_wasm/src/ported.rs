@@ -1830,13 +1830,14 @@ impl Request {
 fn put_bodies(bodies: &[&Body], w: &mut Writer, t: &mut TableWriter<'_>) -> HashMap<u32, String> {
     let mut refused = HashMap::default();
     for (at, b) in bodies.iter().enumerate() {
-        match hd_tir::wire::write_body_in(b, t) {
-            Ok(bytes) => w.blob(&bytes),
-            Err(why) => {
-                w.blob(&[]);
-                refused.insert(hd_tir::ir::u32_of(at), why.what);
-            }
+        let from = w.bytes.len();
+        w.u32(0);
+        if let Err(why) = hd_tir::wire::write_body_in(b, t, w) {
+            w.bytes.truncate(from + 4);
+            refused.insert(hd_tir::ir::u32_of(at), why.what);
         }
+        let size = hd_tir::ir::u32_of(w.bytes.len() - from - 4);
+        w.bytes[from..from + 4].copy_from_slice(&size.to_le_bytes());
     }
     refused
 }

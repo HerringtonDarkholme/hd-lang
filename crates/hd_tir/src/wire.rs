@@ -498,14 +498,34 @@ pub fn tell_body(
     told: &mut Told,
     w: &mut Writer,
 ) -> StageResult<()> {
-    let (body, words) = compact(b)?;
     let mut t = TableWriter::new(pool, paths, syms).telling(told);
-    let (item, columns, _) = encode_columns(&body, &words, Form::Plain, &mut t)?;
+    let mut body = Writer::default();
+    write_body_in(b, &mut t, &mut body)?;
     w.u32(crate::ir::u32_of(told.types().len()));
     t.write(w);
-    w.u32(item);
+    w.bytes.extend_from_slice(&body.bytes);
+    let made = t.made();
+    told.learn(&made);
+    Ok(())
+}
+
+/// Writes `b` against `t`, the tables that several bodies may share: its item,
+/// its kind, its columns ([`Form::Plain`]), then where the ID words of `extra`
+/// are, with no table of its own. So a type, a path or a name that many bodies
+/// name is written once, and a chain of bodies over nested types costs their
+/// columns, not each one's whole nest. The other side reads it once and
+/// stores nothing of it.
+///
+/// # Errors
+/// As [`write_body`]; `t` may then hold rows that no body names, and `w` a part
+/// of the body.
+pub fn write_body_in(b: &Body, t: &mut TableWriter<'_>, w: &mut Writer) -> StageResult<()> {
+    let (body, words) = compact(b)?;
+    let at = w.bytes.len();
+    w.u32(0);
     w.u8(b.kind as u8);
-    w.bytes.extend_from_slice(&columns.bytes);
+    let (item, _) = encode_columns(&body, &words, Form::Plain, t, w)?;
+    w.bytes[at..at + 4].copy_from_slice(&item.to_le_bytes());
     w.u32(wire_length(Some(words.len()))?);
     for word in &words {
         let at = wire_length(word.at().checked_mul(ID_KINDS))?;
@@ -517,8 +537,6 @@ pub fn tell_body(
             },
         );
     }
-    let made = t.made();
-    told.learn(&made);
     Ok(())
 }
 
@@ -589,7 +607,8 @@ fn encode(
     told: &Told,
 ) -> StageResult<(Vec<u8>, Vec<PathId>, Vec<Ty>)> {
     let mut t = TableWriter::new(pool, paths, syms).telling(told);
-    let (item, columns, hashed_columns) = encode_columns(b, words, Form::Packed, &mut t)?;
+    let mut columns = Writer::default();
+    let (item, hashed_columns) = encode_columns(b, words, Form::Packed, &mut t, &mut columns)?;
     let mut w = Writer::default();
     t.write(&mut w);
     w.u32(item);
@@ -605,31 +624,15 @@ fn encode(
     Ok((out, names, t.made()))
 }
 
-/// Encodes `b` against `t`, the tables that several bodies share: its item,
-/// its kind, then its columns, with no table of its own. So a type, a path or
-/// a name that many bodies name is written once, and a chain of bodies over
-/// nested types costs their columns, not each one's whole nest.
-///
-/// # Errors
-/// As [`write_body`]; `t` may then hold rows that no body names.
-pub fn write_body_in(b: &Body, t: &mut TableWriter<'_>) -> StageResult<Vec<u8>> {
-    let (body, words) = compact(b)?;
-    let (item, columns, _) = encode_columns(&body, &words, Form::Packed, t)?;
-    let mut w = Writer::default();
-    w.u32(item);
-    w.u8(b.kind as u8);
-    w.bytes.extend_from_slice(&columns.bytes);
-    Ok(w.bytes)
-}
-
-/// The row of `b`'s item, its columns with their run IDs as rows of `t`, and
-/// the length of the hashed ones.
+/// Writes `b`'s columns after `w`, their run IDs as rows of `t`; the row of its
+/// item, and the length of the hashed ones.
 fn encode_columns(
     b: &Body,
     words: &[IdWord],
     form: Form,
     t: &mut TableWriter<'_>,
-) -> StageResult<(u32, Writer, usize)> {
+    w: &mut Writer,
+) -> StageResult<(u32, usize)> {
     let mut extra = b.extra.clone();
     for i in 0..b.len() {
         if b.tags[i] == Tag::Coerce {
@@ -658,9 +661,8 @@ fn encode_columns(
         };
     }
     let item = t.def(b.item);
-    let mut columns = Writer::default();
-    let hashed = write_columns(b, &mut Enc { t, extra, form }, &mut columns)?;
-    Ok((item, columns, hashed))
+    let hashed = write_columns(b, &mut Enc { t, extra, form }, w)?;
+    Ok((item, hashed))
 }
 
 /// What a column writer has: the table rows it names run IDs by, and
