@@ -1,0 +1,234 @@
+## Durable runs under storage faults (`cli.resume.*`, Refused Runs): a run
+## that a crash cut at a row resumes from that row, and a run whose kept files
+## are damaged, belong to another hd or another run, or no longer match the
+## program is refused, exit 1 with one diagnostic, and is left as it was.
+##
+## No case waits on a clock. A finished run's journal is cut back to one of
+## its row boundaries, which is the journal that a crash right after that row
+## reached storage leaves: the stopped run that a signal or a host failure
+## leaves differs from it only in rows that a resume never reads.
+use pkg.durable.{CALL, END, RESULT, Row, Run, announced, listed, refused, rows}
+use pkg.{Place, exits, place, program, unix, wasmtime}
+use std.encoding.json.{Json, Number, parse}
+use std.fs.{FsRead, FsWrite, write_bytes}
+use std.host.{Env, Sys}
+use std.process.{Process, ProcessOutput}
+use std.testing.TestRunner
+use std.time.minutes
+
+# A finished durable run.
+struct Finished:
+    at: Place
+    id: string
+    journal: List[u8]
+    rows: List[Row]
+
+# A finished durable run of the program `name`, with the flags `more`.
+fn finished!(
+    name: string,
+    more: List[string],
+) -> Finished $ Env + FsRead + FsWrite + Process + Sys + TestRunner:
+    unix()
+    wasmtime()
+    at := place!(name, [("main.hd", program!("durable_runs/$name.hd"))])
+    let (id, journal) = another!(&at, more)
+    Finished { at, id, rows: rows(&journal), journal }
+
+# One more finished run in `at`: its id and journal.
+fn another!(
+    at: &Place,
+    more: List[string],
+) -> (string, List[u8]) $ Env + FsRead + FsWrite + Process:
+    ran := at.hd!(["--engine", "wasmtime", "--durable", more..., "main.hd"])
+    id := announced(ran.stderr)
+    (id, at.bytes!(".hd/runs/$id/journal"))
+
+impl Finished:
+    fn file(&self, name: string) -> string:
+        ".hd/runs/${self.id}/$name"
+
+    fn put!(&self, name: string, bytes: &List[u8]) -> void $ FsWrite:
+        write_bytes!(self.at.root.join(self.file(name)), bytes.clone()).unwrap()
+
+    # Cuts the journal back to its first `count` rows, and `torn` bytes of the
+    # next one.
+    fn cut!(&self, count: usize, torn: usize = 0) -> void $ FsWrite:
+        self.put!("journal", &self.journal.slice(0, self.rows[count - 1].end + torn))
+
+    # How many rows there are up to the first call's result, which is one of
+    # them.
+    fn answered(&self) -> usize:
+        1 + self.rows.iter().position(fn(row): row.kind == RESULT).expect("a result")
+
+    fn resume!(&self, more: List[string]) -> ProcessOutput $ Env + FsRead + FsWrite + Process:
+        self.at.hd!(["resume", self.id, more...])
+
+    # What `hd resume --list` says of the run.
+    fn listed!(&self) -> Run $ Env + FsRead + FsWrite + Process:
+        for run in listed!(&self.at):
+            if run.id == self.id:
+                return run
+        panic("${self.id} is not listed")
+
+    fn config!(&self) -> Json $ FsRead:
+        parse(self.at.read!(self.file("run.json"))).unwrap()
+
+    # Writes the configuration with `value` as its member `name`.
+    fn pin!(&self, config: Json, name: string, value: Json) -> Json $ FsWrite:
+        let .Object(object) = config else:
+            panic("no object")
+        let mut object = object
+        object.set(name, value)
+        pinned := Json.Object(object)
+        self.at.write!([(self.file("run.json"), pinned.pretty() + "\n")])
+        pinned
+
+# `two_lines` prints `one`, `two` and `three` with a clock read between each
+# two, and exits with status 5.
+fn ends(ran: &ProcessOutput, stdout: string, status: i32 = 5) -> void:
+    assert_equal((ran.stdout.clone(), ran.status), (stdout, status), ran.stderr)
+
+# `cli.durable.stopped`, `cli.resume`, `cli.resume.replay`,
+# `cli.resume.resend`, `cli.resume.exit`: whatever row a crash cut the journal
+# after, the run is stopped, the latest stopped run, and a resume prints only
+# what the record has not answered, then exits with the program's status. A
+# torn row after the cut changes nothing.
+it("resumes a run from the row that a crash cut it after", timeout=10minutes):
+    run := finished!("two_lines", [])
+    assert_equal(run.rows.last().map(fn(row): row.kind), .Some(END))
+    # Every boundary from the header to the row before the end.
+    for count in 1..run.rows.len():
+        next := run.rows[count].end - run.rows[count - 1].end
+        # Output is no recorded call: a resume prints nothing until its replay
+        # passes the last kept row (`cli.resume.replay`), so a line prints
+        # again only when the program wrote it after the last call that the
+        # record holds. A call kept without its result is made again.
+        calls := run.rows.slice(0, count).filter(fn(row): row.kind == CALL).len()
+        left := ["one\n", "two\n", "three\n"].slice(calls, 3).join("")
+        for torn in [0, next / 2]:
+            run.cut!(count, torn=torn)
+            assert_equal(run.listed!().status, "stopped", "$count rows")
+            ends(&run.at.hd!(["resume"]), left)
+            now := run.listed!()
+            assert_equal((now.status, now.exit), ("finished", .Some(5)))
+
+# `cli.resume.refused.damaged`, `cli.resume.list.detail`, `cli.resume.cancel`:
+# a damaged row with rows after it is no torn tail. The resume is refused and
+# changes nothing, the list shows the run corrupt with its reason, and a
+# cancel, which needs no replay, still cancels it.
+it("refuses a run with a damaged row, unchanged, and cancels it", timeout=5minutes):
+    run := finished!("two_lines", [])
+    let mut damaged = run.journal.slice(0, run.rows[run.answered() - 1].end)
+    # A byte inside the first call's row, the second row.
+    damaged[run.rows[0].end + 2] ^= 0x40
+    run.put!("journal", &damaged)
+    refused(&run.resume!([]), run.id)
+    assert(run.at.bytes!(run.file("journal")) == damaged, "the journal is unchanged")
+    listed := run.listed!()
+    assert_equal(listed.status, "corrupt")
+    assert(listed.reason.unwrap_or("") != "", debug(listed))
+    # The latest stopped run is no corrupt one.
+    refused(&run.at.hd!(["resume"]), "no stopped durable run")
+    exits(&run.resume!(["--cancel"]), 0)
+    assert_equal(run.listed!().status, "cancelled")
+
+# `cli.resume.refused.identity`, `cli.resume.providers`, `cli.resume.cancel`: a
+# run that needs another host ABI, or a provider that this hd does not select,
+# is refused by name and listed incompatible. A cancel still cancels it, since
+# it runs nothing.
+it("refuses a run by what it needs of another hd, and cancels it", timeout=5minutes):
+    run := finished!("two_lines", [])
+    run.cut!(run.answered())
+    pinned := run.config!()
+    other := run.pin!(pinned.clone(), "abi", Json.Number(Number::from_u64(99)))
+    refused(&run.resume!([]), "host ABI 99")
+    assert(run.config!() == other, "run.json is unchanged")
+    listed := run.listed!()
+    assert_equal(listed.status, "incompatible")
+    assert(listed.reason.unwrap_or("").contains("host ABI 99"), debug(listed))
+    providers := Json.Array([Json.Text("acme.ledger@2")])
+    foreign := run.pin!(pinned, "providers", providers.clone())
+    refused(&run.resume!([]), "acme.ledger@2")
+    assert(run.config!() == foreign, "run.json is unchanged")
+    # An incompatible run is cancelled with its fields kept.
+    exits(&run.resume!(["--cancel"]), 0)
+    assert_equal(run.listed!().status, "cancelled")
+    assert_equal(run.config!().get("providers"), .Some(providers))
+
+# `cli.resume.refused.damaged`: a run whose journal is another run's, or whose
+# `program.wasm` is not the module that `run.json` pins, is refused and left as
+# it was.
+it("refuses a run with another run's journal or program", timeout=5minutes):
+    run := finished!("two_lines", [])
+    # A second run of the same program in the same directory.
+    let (_, theirs) = another!(&run.at, [])
+    their_rows := rows(&theirs)
+    run.put!("journal", &theirs.slice(0, their_rows[their_rows.len() - 2].end))
+    refused(&run.resume!([]), run.id)
+    assert_equal(run.listed!().status, "corrupt")
+    # Its own journal again, with another program's bytes.
+    run.cut!(run.answered())
+    pinned := run.at.bytes!(run.file("program.wasm"))
+    changed := [pinned.clone()..., 0]
+    run.put!("program.wasm", &changed)
+    refused(&run.resume!([]), "not the program")
+    assert(run.at.bytes!(run.file("program.wasm")) == changed, "the program is unchanged")
+    run.put!("program.wasm", &pinned)
+    ends(&run.resume!([]), "two\nthree\n")
+
+# `cli.resume.diverged`: a program that makes another call than the record at a
+# row is refused there, with status 1, and the record is kept. The program here
+# is another module pinned under the run's hash, as a program whose calls
+# depend on something that the record does not hold would be: its first clock
+# read is `monotonic`, not `now`.
+it("refuses a resume that diverges from the record, and keeps it", timeout=5minutes):
+    run := finished!("two_lines", [])
+    other := finished!("two_lines_other", [])
+    count := run.answered()
+    run.cut!(count)
+    run.put!("program.wasm", &other.at.bytes!(other.file("program.wasm")))
+    _ := run.pin!(run.config!(), "program_hash", other.config!().get("program_hash").unwrap())
+    ran := run.resume!([])
+    refused(&ran, "durable run ${run.id}: diverged at row 1: ")
+    assert_equal(ran.stdout, "", "nothing replayed prints")
+    kept := run.journal.slice(0, run.rows[count - 1].end)
+    assert(run.at.bytes!(run.file("journal")) == kept, "the record is unchanged")
+    assert_equal(run.listed!().status, "stopped")
+    # In machine output the refusal is one diagnostic too, on standard error
+    # with the other diagnostics of `hd resume`.
+    machine := run.resume!(["--format", "json"])
+    ends(&machine, "", status=1)
+    lines := [for line in machine.stderr.lines() => parse(line).expect(line)]
+    found := lines.filter(fn(line): line.get("kind") == .Some(Json.Text("diagnostic")))
+    assert_equal(found.len(), 1, machine.stderr)
+    assert_equal(found[0].get("severity"), .Some(Json.Text("error")))
+    says := found[0].get("message").and_then(fn(m): m.as_text()).expect(machine.stderr)
+    assert(says.contains("diverged at row 1: "), says)
+
+# `cli.resume.pinned`, Refused Runs: a run kept by another hd that reads its
+# journal format and serves its ABI resumes, whatever else that hd wrote in
+# `run.json`, and the source's edits since apply to new runs only.
+it("resumes the pinned program of a run from a compatible hd", timeout=5minutes):
+    run := finished!("two_lines", [])
+    run.cut!(run.answered())
+    written := run.pin!(run.config!(), "written_by", Json.Text("hd 9.9.9"))
+    _ := run.pin!(written, "notes", parse("{\"upgrade\": true}").unwrap())
+    run.at.write!([("main.hd", program!("durable_runs/two_lines_other.hd"))])
+    ends(&run.resume!([]), "two\nthree\n")
+
+# `cli.resume.pinned`: a run keeps the build profile it started with.
+# `wraps` adds past the largest `i32` and prints the sum, whichever profile a
+# new run would take.
+it("resumes a release run as release code, whose sum wraps", timeout=5minutes):
+    run := finished!("wraps", ["--release"])
+    run.cut!(run.answered())
+    ran := run.resume!([])
+    ends(&ran, "-2147483596\n", status=0)
+    assert(!ran.stderr.contains("panic: "), ran.stderr)
+
+it("resumes a dev run as dev code, whose sum panics", timeout=5minutes):
+    run := finished!("wraps", [])
+    run.cut!(run.answered())
+    ran := run.resume!([])
+    ends(&ran, "", status=3)
+    assert(ran.stderr.contains("panic: integer-overflow"), ran.stderr)
