@@ -42,6 +42,8 @@ fn the_tests_of_the_command_pass() {
             command.env("HD_TESTED_RUSTC", hd_testkit::cdylib::rustc());
         }
         let out = command
+            // Unasked, it takes only the cores that the images' making left free.
+            .env("HD_JOBS", crate::cores())
             .env("HD_TESTED", env!("CARGO_BIN_EXE_hd"))
             .env("HD_TESTED_ENGINE", engine)
             .env("HD_TESTED_VERIFIES", verifies)
