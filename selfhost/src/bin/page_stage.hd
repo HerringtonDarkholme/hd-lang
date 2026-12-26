@@ -79,10 +79,7 @@ fn code_jobs!(compiler: *mut dyn Compiler) -> void $ Page:
             panic("the page asks for job $asked of a link")
         outside := box(Outside { compiler })
         inner := box(Host { compiler, mark: .Some(INNER) })
-        compiler.bytes(
-            1,
-            &program.answer(job, outside, box(Host { compiler }), inner, outside),
-        )
+        compiler.bytes(1, &program.answer(job, outside, box(Host { compiler }), inner, outside))
 
 fn opt_jobs!(compiler: *mut dyn Compiler, settings: List[u8]) -> void $ Page:
     stage := new_stage(box(Host { compiler }), settings)
