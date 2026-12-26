@@ -326,11 +326,11 @@ impl<'a> Rows<'a> {
         table: &ModuleTable,
         u: usize,
         key: Hash128,
-    ) -> Option<Vec<CacheSection>> {
+    ) -> Option<CacheSection> {
         let (old, at) = self.row(table, self.modules + self.units + u)?;
         let row = &old.rows[at];
         (row.2 == key)
-            .then(|| sections_in(&old.bytes, &row.4))
+            .then(|| sections_in(&old.bytes, &row.4)?.into_iter().next())
             .flatten()
     }
 
@@ -349,11 +349,9 @@ impl<'a> Rows<'a> {
         });
     }
 
-    pub(crate) fn record_header(&self, u: usize, key: Hash128, sections: &[impl AsRef<[u8]>]) {
+    pub(crate) fn record_header(&self, u: usize, key: Hash128, uses: &[u8]) {
         self.write(self.modules + self.units + u, key, Hash128(0), |w| {
-            for section in sections {
-                w.blob(section.as_ref());
-            }
+            w.blob(uses);
         });
     }
 

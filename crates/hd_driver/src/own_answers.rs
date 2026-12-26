@@ -13,7 +13,7 @@ use hd_base::wire::{Reader, Writer};
 use hd_base::{NotImplemented, Stage, StageResult};
 use hd_mono::ProgramEnv as _;
 use hd_tir::ir::{Body, NONE};
-use hd_tir::own::{OwnCx, ParamFields, Summary, Tri, Uncopied};
+use hd_tir::own::{ParamFields, Summary, Tri, Uncopied};
 use hd_types::wire::Told;
 use hd_types::{Ty, TyList};
 
@@ -263,7 +263,7 @@ impl Env<'_> {
     /// (`pkg.program.job.owned_job`).
     pub(super) fn own_words(&self, item: hd_base::DefId, settling: Settling, w: &mut Message<'_>) {
         for on in [
-            OwnCx::summarizes(self),
+            self.run.summarizes(),
             self.checked_item(item),
             self.entry_root(item),
         ] {

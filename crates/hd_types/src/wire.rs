@@ -171,65 +171,51 @@ fn nested_parts(pool: Types<'_>, written: &HashMap<u32, u32>, t: Ty, out: &mut V
 
 /// Type-row tags.
 pub(crate) mod tag {
-    pub const PRIM: u8 = 0;
+    pub(crate) const PRIM: u8 = 0;
     pub const NEVER: u8 = 1;
     pub const POISON: u8 = 2;
     // 3 was the declaration/absence-only ADT row.
-    pub const ADT: u8 = 28;
-    pub const PARAM: u8 = 6;
-    pub const FN: u8 = 8;
-    pub const LIST: u8 = 9;
-    pub const TRAIT_VALUE: u8 = 12;
-    pub const ASSOC: u8 = 13;
-    pub const ROW: u8 = 14;
-    pub const ROW_TY: u8 = 15;
-    pub const CONTEXT: u8 = 16;
+    pub(crate) const ADT: u8 = 28;
+    pub(crate) const PARAM: u8 = 6;
+    pub(crate) const FN: u8 = 8;
+    pub(crate) const LIST: u8 = 9;
+    pub(crate) const TRAIT_VALUE: u8 = 12;
+    pub(crate) const ASSOC: u8 = 13;
+    pub(crate) const ROW: u8 = 14;
+    pub(crate) const ROW_TY: u8 = 15;
+    pub(crate) const CONTEXT: u8 = 16;
     // 5 was an optional, `T?`, now `Option[T]` (`types.option.sugar`), and
     // 10 a canonical variable, which only the solver's memo keys hold.
     // 17 was an owned type, `own T`, 18 a borrowed type, `^T`, and 19
     // and 20 a lifetime and a lifetime argument; they are not reused.
-    pub const REF: u8 = 21;
-    pub const REF_MUT: u8 = 22;
-    pub const OPAQUE: u8 = 23;
-    pub const CREF: u8 = 24;
-    pub const CREF_MUT: u8 = 25;
-    pub const CONST: u8 = 26;
-    pub const CLOSURE: u8 = 30;
+    pub(crate) const REF: u8 = 21;
+    pub(crate) const REF_MUT: u8 = 22;
+    pub(crate) const OPAQUE: u8 = 23;
+    pub(crate) const CREF: u8 = 24;
+    pub(crate) const CREF_MUT: u8 = 25;
+    pub(crate) const CONST: u8 = 26;
+    pub(crate) const CLOSURE: u8 = 30;
     /// A monomorphization marker, `[index]` (`crate::CANON_MARKERS`).
-    pub const MARKER: u8 = 31;
+    pub(crate) const MARKER: u8 = 31;
     // 27 was a union; anonymous sums now use ADT with no declaration.
     /// A type by its content hash, in a fingerprint only
     /// ([`super::TableWriter::hashing`]); a cache entry never holds one.
-    pub const HASHED: u8 = 29;
+    pub(crate) const HASHED: u8 = 29;
     /// A type the reader supplies, by its position in the list both sides
     /// hold ([`super::TableWriter::knowing`], [`super::Tables::read_knowing`]).
-    pub const KNOWN: u8 = 32;
+    pub(crate) const KNOWN: u8 = 32;
     /// An inference variable, `[number]`, in a replay recording only
     /// ([`super::TableWriter::with_variables`]).
-    pub const INFER: u8 = 33;
+    pub(crate) const INFER: u8 = 33;
     /// A canonical placeholder below the markers, `[index]`, in a replay
     /// recording only.
-    pub const CANON: u8 = 34;
+    pub(crate) const CANON: u8 = 34;
 }
 
 impl<'a> TableWriter<'a> {
     #[must_use]
     pub fn new(pool: &'a InternPool, paths: &'a PathTable, syms: &'a ShardedInterner) -> Self {
         Self::over(pool.types(), false, paths, syms)
-    }
-
-    /// A writer whose types may hold a body's inference variables and
-    /// canonical placeholders, each a row of its number (`INFER`,
-    /// `CANON`): the tables of a unifier replay recording
-    /// ([`crate::replay`]), which [`Tables::read_variables`] reads into a
-    /// body's local pool. A cache entry never holds one.
-    #[must_use]
-    pub fn with_variables(
-        types: Types<'a>,
-        paths: &'a PathTable,
-        syms: &'a ShardedInterner,
-    ) -> Self {
-        Self::over(types, true, paths, syms)
     }
 
     fn over(
@@ -292,6 +278,12 @@ impl<'a> TableWriter<'a> {
         w.u32(crate::word(self.known.types.len()));
         self.write(&mut w);
         (w.bytes, self.made)
+    }
+
+    /// The types written in full so far, parts included, in row order.
+    #[must_use]
+    pub fn made_types(&self) -> &[Ty] {
+        &self.made
     }
 
     /// The types written in full, in row order.
@@ -702,72 +694,6 @@ impl<'a> TableWriter<'a> {
     }
 }
 
-/// What a checked body has beside its TIR when a ported check stage gives
-/// it (`crates/hd_tir/DESIGN.md` §4.13.1).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Beside {
-    /// The row solved for a declaration that omits it.
-    pub row: RowId,
-    /// The implementations its calls take for the bounds of what they call.
-    pub taken: Vec<ImplUse>,
-    /// The sub-body of each of its crossing closures, and whether its marker
-    /// is `Send` (`fn.crossing.global`).
-    pub crossing: Vec<(u32, bool)>,
-}
-
-/// An implementation that a call of top-level statement `stmt`, 0 in a
-/// function, takes for a bound: `impl_` of `trait_`, or `DefId::NONE` where
-/// a bound or a trait value of the body gives it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ImplUse {
-    pub stmt: u32,
-    pub trait_: DefId,
-    pub impl_: DefId,
-}
-
-/// Reads what `write_beside` (`selfhost/src/types/wire.hd`) writes: the
-/// tables, the row, each implementation, then each crossing closure; nothing
-/// when there is none of them.
-/// `None` when it is malformed. Cost: one visit of each part.
-#[must_use]
-pub fn read_beside(
-    bytes: &[u8],
-    pool: &InternPool,
-    paths: &PathTable,
-    syms: &ShardedInterner,
-) -> Option<Beside> {
-    if bytes.is_empty() {
-        return Some(Beside {
-            row: RowId::EMPTY,
-            taken: Vec::new(),
-            crossing: Vec::new(),
-        });
-    }
-    let mut r = Reader::new(bytes);
-    let t = Tables::read(&mut r, pool, paths, syms)?;
-    let row = RowId(*t.rows.get(r.u32() as usize)?);
-    let mut taken = Vec::new();
-    for _ in 0..r.count() {
-        let (stmt, trait_, impl_) = (r.u32(), r.u32(), r.u32());
-        let impl_ = if impl_ == NONE {
-            DefId::NONE
-        } else {
-            t.def(impl_)?
-        };
-        taken.push(ImplUse {
-            stmt,
-            trait_: t.def(trait_)?,
-            impl_,
-        });
-    }
-    let crossing = (0..r.count()).map(|_| (r.u32(), r.u8() != 0)).collect();
-    (r.ok() && r.at_end()).then_some(Beside {
-        row,
-        taken,
-        crossing,
-    })
-}
-
 /// A blob's rows re-interned into this run.
 #[derive(Default, Debug)]
 pub struct Tables {
@@ -854,18 +780,6 @@ impl Tables {
         made: &mut Vec<Ty>,
     ) -> Option<Tables> {
         Self::read_in(r, pool.types(), paths, syms, known, Some(made), false)
-    }
-
-    /// Reads the tables of a replay recording
-    /// ([`TableWriter::with_variables`]) into `types`, whose local pool
-    /// takes the rows that hold a variable.
-    pub fn read_variables(
-        r: &mut Reader<'_>,
-        types: Types<'_>,
-        paths: &PathTable,
-        syms: &ShardedInterner,
-    ) -> Option<Tables> {
-        Self::read_in(r, types, paths, syms, &[], None, true)
     }
 
     fn read_in(

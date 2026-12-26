@@ -19,15 +19,12 @@ module = "bin.resolve"
 name = "syntax-stage"
 module = "bin.syntax_stage"
 
-# The optimizer's stage and the code stage for the playground, whose page
-# takes control back between jobs.
+# The front stage, the optimizer and the code stage for the playground, in
+# one program with a browser's limits, whose page takes control back between
+# jobs. It answers the editor's hover too.
 [[executable]]
-name = "page-opt-stage"
-module = "bin.page_opt_stage"
-
-[[executable]]
-name = "page-code-stage"
-module = "bin.page_code_stage"
+name = "page-stage"
+module = "bin.page_stage"
 
 # The emitter and the linker in one program, which makes the functions and
 # the module of every link (#3384), through the same trait, and the linker on
@@ -55,12 +52,6 @@ module = "bin.emit_steps"
 [[executable]]
 name = "front-stage"
 module = "bin.front_stage"
-
-# The same for the playground, without the checker and with a browser's
-# limits. It answers the editor's hover too.
-[[executable]]
-name = "page-front-stage"
-module = "bin.page_front_stage"
 
 # The formatter, which `hd fmt` and the language server run.
 [[executable]]
@@ -109,10 +100,6 @@ module = "bin.abi_model_stage"
 [[executable]]
 name = "check"
 module = "bin.check"
-
-[[executable]]
-name = "bodies"
-module = "bin.bodies"
 
 # Not a stage: replays recorded passes through their ports.
 [[executable]]

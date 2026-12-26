@@ -293,15 +293,15 @@ impl Tree:
 >   local $9 index: usize [read]
 >   local $11 self: usize [read]
 >   %0 = Store [$2] 1:usize : ()
->   %79 = Block 0:usize : usize
+>   %78 = Block 0:usize : usize
         while current != 0:
 >   %1 = Read copy [$2] : usize
 >   %2 = Prim Ne [%1 0:usize] : bool
->   %74 = Break L0 - : never
->   %75 = Block - : ()
->   %76 = If %2 [%73 %75] : ()
->   %77 = Block - : ()
->   %78 = Loop %77 - : ()
+>   %73 = Break L0 - : never
+>   %74 = Block - : ()
+>   %75 = If %2 [%72 %74] : ()
+>   %76 = Block - : ()
+>   %77 = Loop %76 - : ()
             n := match self.slots[current]:
 >   %3 = Block - : ()
 >   %4 = Read copy [$2] : usize
@@ -338,44 +338,43 @@ impl Tree:
 >   %35 = Scope %34 [] : &(*mut Node?)
 >   %36 = Read borrow [*%35] : *mut Node?
 >   %37 = LoanEnd [%35] : ()
->   %52 = Block - : never
->   %53 = Match %36 [%52 %41 %44] : *mut Node
->   %54 = Store [$4] %53 : ()
->   %73 = Block - : ()
+>   %51 = Block - : never
+>   %52 = Match %36 [%51 %40 %43] : *mut Node
+>   %53 = Store [$4] %52 : ()
+>   %72 = Block - : ()
                 .Some(p) => p
 >   %38 = Read copy [$3] : *mut Node
 >   %39 = Retain %38 Value #0 : ()
->   %40 = Coerce %38 [Identity -] : *mut Node
->   %41 = Block %40 : *mut Node
->   %45 = Read borrow [%36 as #1 .0] : *mut Node
->   %46 = Store [$3] %45 : ()
->   %48 = Block - : never
->   %51 = SwitchTag %36 [#1 %48 %50] : never
+>   %40 = Block %38 : *mut Node
+>   %44 = Read borrow [%36 as #1 .0] : *mut Node
+>   %45 = Store [$3] %44 : ()
+>   %47 = Block - : never
+>   %50 = SwitchTag %36 [#1 %47 %49] : never
                 .None => self.spare
->   %42 = Read copy [*$0 .spare] : *mut Node
->   %43 = Retain %42 Value #0 : ()
->   %44 = Block %42 : *mut Node
+>   %41 = Read copy [*$0 .spare] : *mut Node
+>   %42 = Retain %41 Value #0 : ()
+>   %43 = Block %41 : *mut Node
             if key == n.key:
->   %55 = Read copy [$1] : usize
->   %56 = Read copy [*$4 .key] : usize
->   %57 = Prim Eq [%55 %56] : bool
->   %62 = If %57 [%61 -] : ()
+>   %54 = Read copy [$1] : usize
+>   %55 = Read copy [*$4 .key] : usize
+>   %56 = Prim Eq [%54 %55] : bool
+>   %61 = If %56 [%60 -] : ()
                 return current
->   %58 = Read copy [$2] : usize
->   %59 = Drop [$4] : ()
->   %60 = Return %58 : never
->   %61 = Block - : never
+>   %57 = Read copy [$2] : usize
+>   %58 = Drop [$4] : ()
+>   %59 = Return %57 : never
+>   %60 = Block - : never
             current = if key < n.key: n.left else: n.right
->   %63 = Read copy [$1] : usize
->   %64 = Read copy [*$4 .key] : usize
->   %65 = Prim Lt [%63 %64] : bool
->   %66 = Read copy [*$4 .left] : usize
->   %67 = Block %66 : usize
->   %68 = Read copy [*$4 .right] : usize
->   %69 = Block %68 : usize
->   %70 = If %65 [%67 %69] : usize
->   %71 = Drop [$4] : ()
->   %72 = Store [$2] %70 : ()
+>   %62 = Read copy [$1] : usize
+>   %63 = Read copy [*$4 .key] : usize
+>   %64 = Prim Lt [%62 %63] : bool
+>   %65 = Read copy [*$4 .left] : usize
+>   %66 = Block %65 : usize
+>   %67 = Read copy [*$4 .right] : usize
+>   %68 = Block %67 : usize
+>   %69 = If %64 [%66 %68] : usize
+>   %70 = Drop [$4] : ()
+>   %71 = Store [$2] %69 : ()
 >   exit sub 0 drops [$4]
 >   summary kept [$0]
         0

@@ -12,7 +12,6 @@ impl<const N: usize> UnitContext for [(u32, &UnitImpls); N] {
         codes: [Option<u64>; 3],
     ) -> Box<dyn Iterator<Item = (usize, &UnitImpls)> + '_> {
         Box::new(self.as_slice().iter().filter_map(move |&(id, table)| {
-            crate::work::view_slots(1);
             table
                 .table
                 .has_rows_at(codes)
@@ -32,7 +31,6 @@ impl UnitContext for Vec<(u32, &UnitImpls)> {
         codes: [Option<u64>; 3],
     ) -> Box<dyn Iterator<Item = (usize, &UnitImpls)> + '_> {
         Box::new(self.as_slice().iter().filter_map(move |&(id, table)| {
-            crate::work::view_slots(1);
             table
                 .table
                 .has_rows_at(codes)

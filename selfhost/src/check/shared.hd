@@ -12,8 +12,9 @@ use pkg.check.body.{Ck, Value}
 use pkg.check.report.{report, shown}
 use pkg.resolve.item.Field
 use pkg.tir.body.{Place, READ_USE, REF_LOCAL}
-use pkg.tir.tag.{REF, SWITCH_TAG}
-use pkg.types.intern.HIDDEN
+use pkg.tir.tag.{REF, SWITCH_TAG, UNREACHABLE}
+use pkg.types.intern.{HIDDEN, NONE}
+use pkg.types.pool.NEVER
 
 ## The shared parameter that the token `name` names, or `_k` counts, of the
 ## enum type `t`.
@@ -40,11 +41,13 @@ pub fn shared_field(ck: &mut Ck, r: u32, t: u32, f: &Field, by_ref: bool, n: usi
     item := ck.m.u.item(def)?
     let .Enum(_, variants, _) = &item.data else:
         return .None
-    if variants.is_empty():
-        return .None
     name := ck.names.text(f.name)
     syn := ck.syn(n)
     ty := if by_ref: ck.names.pool.reference(f.ty, false, false) else: f.ty
+    if variants.is_empty():
+        # Such an enum has no value.
+        none := ck.b.emit(UNREACHABLE, NONE, NONE, NEVER, syn)
+        return .Some((ck.coerce(none, NEVER, ty, n).ok()?, ty))
     # The branch of each variant, and the block of those after it.
     let mut branches: List[(u32, usize)] = []
     let v = 0u32

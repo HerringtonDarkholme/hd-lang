@@ -208,14 +208,17 @@ impl Code:
             .Helper(h) =>
                 match h:
                     .RetainKnown => .Some(.Retain)
-                    .RetainFields(_, _) => .Some(.Retain)
                     .RetainAny => .Some(.Retain)
                     .ReleaseRef => .Some(.Release)
                     .ReleaseKnown => .Some(.Release)
-                    .DropParts(_, _) => .Some(.Release)
-                    .ReleaseSpilled(_, _, _) => .Some(.Release)
                     .CycleRelease => .Some(.Release)
                     .CycleFree => .Some(.Free)
+                    .Shaped(of) =>
+                        match &*of:
+                            .RetainFields(_, _) => .Some(.Retain)
+                            .DropParts(_, _) => .Some(.Release)
+                            .ReleaseSpilled(_, _, _) => .Some(.Release)
+                            _ => .None
                     _ => .None
             .Shim(_, retain, _, _) =>
                 .Some(if retain: .Retain else: .Release)

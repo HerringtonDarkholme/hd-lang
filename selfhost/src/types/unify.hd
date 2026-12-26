@@ -1,5 +1,5 @@
-## The unifier: a port of `hd_types::unify` (`crates/hd_types/src/unify.rs`,
-## `crates/hd_check/DESIGN.md` (type checking) §3).
+## The unifier: a port of `hd_types::unify` (`crates/hd_check/DESIGN.md` (type
+## checking) §3).
 ##
 ## Union-find over inference variables with union by rank and a trail for
 ## rollback (§3.5), an occurs check (§3.3) and literal kinds (§3.6). Poison
@@ -16,6 +16,7 @@
 ## Ids are the pool's `u32`s; a variable is its number, and `NONE` stands
 ## for no binding. Every walk is an explicit stack: the native stack stays
 ## flat at any type depth.
+use pkg.types.few.Seen
 use std.collections.Set
 use std.mem.take
 use pkg.types.intern.NONE
@@ -34,7 +35,6 @@ use pkg.types.pool.{
     F64,
     is_integer,
     is_float,
-    is_local,
 }
 use pkg.types.walk_memo.{WalkMemo, walk_memo}
 
@@ -58,13 +58,13 @@ pub fn literal_default(kind: u8) -> u32?:
     .None
 
 # Sharing a right-hand side does not erase each equation's literal class.
-# Poison and never accept otherwise disjoint kinds.
+# Poison accepts otherwise disjoint kinds. `never` has no value, a literal's
+# neither (`types.never.assignable`).
 fn accepts_kind(pool: &Pool, kind: u8, t: u32) -> bool:
     if kind == GENERAL:
         return true
     match pool.get(t):
         .Poison => true
-        .Never => true
         .Prim(p) =>
             if kind == FLOAT_LIT: is_float(p) else: is_integer(p)
         _ => false
@@ -255,8 +255,7 @@ pub struct InferTable:
     ## The live bindings holding each holds flag, by bit.
     held_count: List[u32]
     closed: Closed
-    ## Type nodes walked, one per node no memo answered
-    ## (`hd_types::work::type_node`).
+    ## Type nodes walked, one per node no memo answered.
     pub work: u64
     ## The share of `work` that resolving takes (`resolve_node`).
     pub resolve_work: u64
@@ -428,7 +427,7 @@ impl InferTable:
         self.closed = closed()
 
     ## Binds the unbound variable `var` to `t`, a type outside its class,
-    ## without joining their classes (`crates/hd_check/DESIGN.md` §4.3).
+    ## without joining their classes.
     pub fn alias(&mut self, pool: &mut Pool, var: u32, t: u32) -> void:
         r := self.root(var)
         self.trail.push(.Rebind(r, NONE, 0))
@@ -440,8 +439,8 @@ impl InferTable:
     pub fn shallow(&self, pool: &mut Pool, t0: u32) -> u32:
         let t = t0
         # A global type holds no inference variable.
-        while is_local(t):
-            let .Infer(v) = pool.get(t) else:
+        while true:
+            let .Some(v) = pool.infer_var(t) else:
                 return t
             root := self.root(v)
             b := self.binding[usize(root)]
@@ -455,9 +454,7 @@ impl InferTable:
 
     ## The class of the variable `t` itself names, bound or not.
     pub fn class_of(&self, pool: &Pool, t: u32) -> u32?:
-        match pool.get(t):
-            .Infer(v) => .Some(self.root(v))
-            _ => .None
+        pool.infer_var(t).map(fn(v: u32) -> u32: self.root(v))
 
     ## Marks the class of the variable `v`, and each class it joins.
     pub fn mark(&mut self, v: u32) -> void:
@@ -491,9 +488,7 @@ impl InferTable:
     ## The kind of an unbound variable, if `t` is one.
     pub fn kind_of(&self, pool: &mut Pool, t: u32) -> u8?:
         s := self.shallow(pool, t)
-        match pool.get(s):
-            .Infer(v) => .Some(self.kind[usize(self.root(v))])
-            _ => .None
+        pool.infer_var(s).map(fn(v: u32) -> u8: self.kind[usize(self.root(v))])
 
     ## The number of variables made so far.
     pub fn var_count(&self) -> usize:
@@ -542,16 +537,15 @@ impl InferTable:
 
     # Whether variable `v` occurs in `t`: each distinct node once.
     fn occurs(&mut self, pool: &mut Pool, v: u32, t0: u32) -> bool:
-        let mut seen: Map[u32, bool] = {}
+        let mut seen: Seen[u32] = Seen::new()
         let mut todo: List[u32] = [t0]
         let mut kids: List[u32] = []
         while true:
             let .Some(u) = todo.pop() else:
                 break
             t := self.shallow(pool, u)
-            if !pool.has_infer(t) || seen.contains_key(&t):
+            if !pool.has_infer(t) || !seen.insert(t):
                 continue
-            seen[t] = true
             self.work += 1
             kids.clear()
             match pool.get(t):
@@ -587,16 +581,15 @@ impl InferTable:
     fn poison_vars(&mut self, pool: &mut Pool, t0: u32) -> void:
         if !pool.has_infer(t0):
             return
-        let mut seen: Map[u32, bool] = {}
+        let mut seen: Seen[u32] = Seen::new()
         let mut stack: List[u32] = [t0]
         let mut kids: List[u32] = []
         while true:
             let .Some(u) = stack.pop() else:
                 break
             t := self.shallow(pool, u)
-            if !pool.has_infer(t) || seen.contains_key(&t):
+            if !pool.has_infer(t) || !seen.insert(t):
                 continue
-            seen[t] = true
             self.work += 1
             kids.clear()
             match pool.get(t):
@@ -769,7 +762,7 @@ impl InferTable:
         b := self.shallow(pool, b0)
         if a == b:
             return .None
-        if is_var_or_poison(pool, a) || is_var_or_poison(pool, b):
+        if pool.is_var_or_poison(a) || pool.is_var_or_poison(b):
             let mut none: List[UnifyWork] = []
             return self.unify_step(pool, a, b, &mut none)
         let mut memo = UnifyMemo { walk: walk_memo(), killed: 0 }
@@ -823,7 +816,7 @@ impl InferTable:
         b := self.shallow(pool, b0)
         if a == b:
             return .None
-        if is_var_or_poison(pool, a) || is_var_or_poison(pool, b):
+        if pool.is_var_or_poison(a) || pool.is_var_or_poison(b):
             return self.unify_step(pool, a, b, stack)
         # The shape a join site compares: 1 a pair of references, 2 a pair
         # of products, 0 neither.
@@ -1262,12 +1255,6 @@ fn memo_sync(memo: &mut UnifyMemo, table: &InferTable) -> void:
 fn is_var(pool: &Pool, t: u32) -> bool:
     match pool.get(t):
         .Infer(_) => true
-        _ => false
-
-fn is_var_or_poison(pool: &Pool, t: u32) -> bool:
-    match pool.get(t):
-        .Infer(_) => true
-        .Poison => true
         _ => false
 
 # The variable a row of one variable key and no parameter is.

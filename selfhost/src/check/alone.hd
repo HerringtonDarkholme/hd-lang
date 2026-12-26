@@ -1,5 +1,8 @@
 ## Checks a module on its own, for the checker's tests.
 use std.testing.{assert, assert_equal}
+use std.collections.Set
+use pkg.syntax.file.File
+use pkg.syntax.kind.FIELD_EXPR
 use pkg.check.body.{Checked, Module, check_module, checked_module, checked_templates}
 use pkg.check.cases.Cases
 use pkg.check.boundary.Hosts
@@ -12,7 +15,6 @@ use pkg.check.noted.header_facts
 use pkg.check.plans.plans_of
 use pkg.check.report.REFUSED
 use pkg.check.told.{Told, nothing_told}
-use pkg.check.view.from_store
 use pkg.lint.facts.SourceFacts
 use pkg.resolve.iface.{IfaceOut, encode_dependency, write_iface}
 use pkg.resolve.module.parts_of
@@ -22,10 +24,54 @@ use pkg.resolve.src.Src
 use pkg.resolve.state.Unit
 use pkg.resolve.unit.{UnitOut, build_unit}
 use pkg.resolve.uses.UseRoots
-use pkg.resolve.world.{Answers, Iface, ModIn, Store, UnitIn, decode_iface, new_store}
+use pkg.resolve.world.{
+    Answers,
+    Iface,
+    ModIn,
+    Place,
+    Questions,
+    Store,
+    UnitIn,
+    decode_iface,
+    new_store,
+}
+use pkg.tir.verify.verify_checked
 use pkg.tir.view.read as read_tir
 use pkg.tir.wire.write_body
 use pkg.types.intern.NONE
+
+# Answers a body's questions from the units resolved, where the bundle, which
+# holds what resolving them asked, does not.
+struct Resolved:
+    # The unit that holds each module.
+    holder: Map[string, string]
+    units: Set[string]
+
+impl Questions for Resolved:
+    fn ask(&mut self, question: string, key: string) -> string:
+        # Every unit there is: more than a run in the compiler gives.
+        if question == "universe" || question == "closure":
+            let mut names = [for u in &self.units => *u]
+            names.sort()
+            return names.join(",")
+        if question == "iface" && self.units.contains(&key): "1" else: "0"
+
+    fn place(&mut self, module: string) -> *Place:
+        unit := self.holder.get(&module).copied()
+        box(Place { unit, usable: false, test: false, published: .Some(false), outside: .None })
+
+    fn file(&mut self, key: string, module: string) -> *File:
+        panic("the file $key of $module is not in the bundle")
+
+    fn interface(&mut self, key: string) -> List[u8]:
+        panic("the interface of $key is not resolved")
+
+## Answers the questions of a body's check from the units in `store`.
+pub fn from_store(store: *mut Store) -> *mut dyn Questions:
+    let mut held: Set[string] = Set::new()
+    for (unit, _) in &store.units:
+        _ := held.insert(*unit)
+    box(Resolved { holder: store.module_unit.clone(), units: held })
 
 # The declarations of std that the bodies a compiler writes call: their
 # signatures alone, as only another module's interface is read.
@@ -157,7 +203,7 @@ pub fn beside_std(
 
 ## The errors of the module `source`, whose path is `home`, that belong to no
 ## body, over the few declarations of [`STD`]: those of its resolution, then
-## each of the check as `CODE LINE MESSAGE`, then what the port could not tell;
+## each of the check as `CODE LINE MESSAGE`, then what the checker could not tell;
 ## and the types walked.
 pub fn declarations(
     source: string,
@@ -218,7 +264,7 @@ pub fn judge_facts(cases: List[(string, List[string])], alone: bool = false) -> 
         assert_equal(got, want, reason=source)
 
 ## The errors of the bodies that a module's declarations make of their facts,
-## each as `CODE LINE MESSAGE`, then why the port leaves one, for each source.
+## each as `CODE LINE MESSAGE`, then why the checker leaves one, for each source.
 pub fn judge_fact_bodies(cases: List[(string, List[string])]) -> void:
     for (source, want) in cases:
         let (unit, built) = over_std(source, "app")
@@ -241,9 +287,28 @@ pub fn judge_fact_bodies(cases: List[(string, List[string])]) -> void:
         got.append(&mut left)
         assert_equal(got, want, reason=source)
 
-# The module `k` of `unit` and its checked bodies.
-fn checked_in(unit: &UnitIn, built: &UnitOut, k: usize) -> (*Module, List[Checked]):
-    checked_module(built.unit, &unit.mods[k], &built.scopes[k], &built.heads[k])
+# The module `k` of `unit` and its checked bodies, which the verifier takes.
+# `told` is what one run was told, for modules checked one after another.
+fn checked_in(
+    unit: &UnitIn,
+    built: &UnitOut,
+    k: usize,
+    told: *mut Told = box(nothing_told()),
+) -> (*Module, List[Checked]):
+    let (m, bodies) = checked_module(
+        built.unit,
+        &unit.mods[k],
+        &built.scopes[k],
+        &built.heads[k],
+        told,
+    )
+    for c in &bodies:
+        match &c.body:
+            .Ok(b) =>
+                broken := [for e in &verify_checked(b) => "${e.invariant} ${e.what}"]
+                assert_equal(broken, [], reason=built.unit.names.path(c.def))
+            .Err(_) => pass
+    (m, bodies)
 
 ## Each case is a source, and the errors of its declarations as [`declarations`]
 ## gives them. A fault it does not name is a failure.
@@ -397,8 +462,7 @@ pub fn laid_out_across(mods: List[(string, string)]) -> List[usize]:
     let mut out: List[usize] = []
     let last: usize = 0
     for k in 0..unit.mods.len() - 1:
-        at := &unit.mods[k]
-        let (m, bodies) = checked_module(built.unit, at, &built.scopes[k], &built.heads[k], told)
+        let (m, bodies) = checked_in(&unit, &built, k, told)
         all_taken(&functions(bodies))
         out.push(m.known.ls.work - last)
         last = m.known.ls.work
@@ -426,6 +490,24 @@ pub fn noted_after(
         out.extend(&c.taken.facts)
     u := built.unit
     (out, unit.mods[k].src, u.work)
+
+## The facts of the module `source`, which may have errors, that an editor asks
+## for: each name that it writes, and the members of the value before its last
+## `.`.
+pub fn asked_after(source: string) -> (SourceFacts, *Src):
+    let (mut unit, built) = unit_after(library(), source, false, .Some(true))
+    k := unit.mods.len() - 1
+    src := unit.mods[k].src
+    let last: u32 = 0
+    for n in 0..src.end(0):
+        if src.kind(n) == FIELD_EXPR && src.span(n).hi > last:
+            last = src.span(n).hi
+            unit.mods[k].receiver = src.first_child(n)
+    unit.mods[k].names = true
+    let mut out = SourceFacts {}
+    for c in checked_in(&unit, &built, k)._1:
+        out.extend(&c.taken.facts)
+    (out, src)
 
 # What test cases read of std.
 let TESTING: string = "use std.process.Termination\nuse std.time.Duration\n\npub trait TestRunner:\n    fn row(&mut self, count: usize) -> usize\n    fn report_timeout(&mut self, millis: i64) -> void\n\npub fn assert(condition: bool, reason: string = \"\") -> void: pass\n\npub fn it_each[A, T < Termination, \$ R](\n    name: string,\n    rows: A,\n    ignore: string? = .None,\n    timeout: Duration? = .None,\n    body: fn!(A) -> T \$ R,\n) -> void \$ R:\n    panic(\"\")\n\nfn each_case![A, T, \$ R](\n    _name: string,\n    rows: A,\n    _ignore: string?,\n    _timeout: Duration?,\n    body: fn!(A) -> T \$ R,\n) -> T \$ R + TestRunner:\n    body!(rows)\n\nfn case_timeout(limit: Duration) -> void \$ TestRunner:\n    \$.use(TestRunner).report_timeout(limit.millis)\n"

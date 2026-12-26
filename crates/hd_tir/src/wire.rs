@@ -1317,17 +1317,20 @@ pub fn read_locations(bytes: &[u8], kind: bool) -> Option<Locations> {
     })
 }
 
-/// A cached body's sub-body roots as syntax nodes, for nominal closure
-/// definition-site queries. Reads location metadata without interning types
-/// or decoding instructions. The caller caches this index, not each lookup.
+/// What the driver asks of a body it only stores: its kind, and whether one
+/// of its instructions is a hole or poison.
+#[derive(Clone, Copy, Debug)]
+pub struct Outline {
+    pub kind: BodyKind,
+    pub poisoned: bool,
+    /// Where the kind's byte is.
+    kind_at: usize,
+}
+
+/// The [`Outline`] of the body that `bytes` encode; `None` when they are
+/// malformed there. Cost: one step per table row, and the tags.
 #[must_use]
-pub fn read_closure_sources(bytes: &[u8]) -> Option<Vec<NodeIdx>> {
-    let hashed = u32::from_le_bytes(bytes.get(..4)?.try_into().ok()?) as usize;
-    let mut locations = Reader::new(bytes.get(4usize.checked_add(hashed)?..)?);
-    let syn = col(&mut locations)?;
-    if !locations.ok() {
-        return None;
-    }
+pub fn outline(bytes: &[u8]) -> Option<Outline> {
     let mut r = Reader::new(bytes.get(4..)?);
     for _ in 0..r.count() {
         r.u32();
@@ -1335,7 +1338,7 @@ pub fn read_closure_sources(bytes: &[u8]) -> Option<Vec<NodeIdx>> {
         r.blob();
     }
     for _ in 0..r.count() {
-        r.str();
+        r.blob();
     }
     for _ in 0..r.count() {
         r.u8();
@@ -1343,24 +1346,35 @@ pub fn read_closure_sources(bytes: &[u8]) -> Option<Vec<NodeIdx>> {
         r.skip(n.checked_mul(4)?);
     }
     r.u32();
-    // kind, phase and instance mark, then tags, data, ty, extra,
-    // local_ty, local_name, local_flags.
+    let kind_at = 4 + r.pos();
+    let kind = *KINDS.get(r.u8() as usize)?;
     r.u8();
     r.u8();
-    r.u8();
-    for _ in 0..7 {
-        r.blob();
+    let tags = read_col(&mut r, 1, |w| Tag::from_u32(get_word(w)?))?;
+    let marked = |t: &Tag| matches!(t, Tag::Hole | Tag::Poison);
+    let poisoned = if tags.iter().any(marked) {
+        let data = read_col(&mut r, 2, |w| Some([get_word(w)?, get_word(w)?]))?;
+        if data.len() != tags.len() {
+            return None;
+        }
+        let none = [crate::ir::NONE; 2];
+        (tags.iter().zip(&data)).any(|(t, d)| *t == Tag::Poison || (*t == Tag::Hole && *d != none))
+    } else {
+        false
+    };
+    r.ok().then_some(Outline {
+        kind,
+        poisoned,
+        kind_at,
+    })
+}
+
+impl Outline {
+    /// Makes `kind` the kind of the body `bytes`, whose outline this is.
+    pub fn set_kind(&mut self, bytes: &mut [u8], kind: BodyKind) {
+        self.kind = kind;
+        bytes[self.kind_at] = kind as u8;
     }
-    let roots = col(&mut r)?
-        .into_iter()
-        .map(|root| {
-            crate::ir::Ref(root)
-                .as_inst()
-                .and_then(|inst| syn.get(inst.0 as usize).copied())
-                .map_or(NodeIdx::NONE, NodeIdx::from_raw)
-        })
-        .collect();
-    r.ok().then_some(roots)
 }
 
 fn col(r: &mut Reader<'_>) -> Option<Vec<u32>> {
@@ -1452,46 +1466,6 @@ fn name_word(b: &mut Body, word: IdWord, t: &Tables) -> Option<()> {
     Some(())
 }
 
-/// Rewrites every run ID of a body through `def` and `ty`: the item, the
-/// type columns, the constants' types, and the ID words of each record,
-/// the ones the wire form remaps. A derive instance is its template's
-/// checked body with the template's parameters replaced this way
-/// (`crates/hd_tir/DESIGN.md` §4.13.9).
-///
-/// # Errors
-/// A tag whose ID words are not mapped yet, as for the wire form.
-pub fn map_ids(
-    b: &mut Body,
-    def: &dyn Fn(DefId) -> DefId,
-    ty: &dyn Fn(Ty) -> Ty,
-    list: &dyn Fn(TyList) -> TyList,
-) -> StageResult<()> {
-    for w in body_id_words(b)? {
-        match w {
-            IdWord::Def(at) => b.extra[at] = def(DefId::from_raw(b.extra[at])).raw(),
-            IdWord::Ty(at) => b.extra[at] = ty(Ty(b.extra[at])).0,
-            IdWord::List(at) => b.extra[at] = list(TyList(b.extra[at])).0,
-        }
-    }
-    b.item = def(b.item);
-    for frame in &mut b.inlined.frames {
-        frame[2] = def(DefId::from_raw(frame[2])).raw();
-    }
-    for t in b.ty.iter_mut().chain(b.local_ty.iter_mut()) {
-        *t = ty(*t);
-    }
-    for c in &mut b.consts {
-        c.0 = ty(c.0);
-    }
-    for t in &mut b.pointers.types {
-        *t = ty(*t);
-    }
-    for d in &mut b.pointers.defs {
-        *d = def(*d);
-    }
-    Ok(())
-}
-
 /// The TIR hash (§4.13.11): the hash of the body's wire bytes before the
 /// location columns, so it is a function of the body's content alone.
 #[must_use]
@@ -1532,10 +1506,10 @@ pub fn content_hash(bytes: &[u8]) -> Hash128 {
 
 #[cfg(test)]
 mod tests {
-    use super::{map_ids, read_body, tir_hash, write_body};
+    use super::{read_body, tir_hash, write_body};
     use crate::ir::{
         BodyKind, Callee, Coercion, NONE, Place, PlaceRoot, Providers, ReadMode, Tag, TirBuilder,
-        local_flags, map_body_types,
+        local_flags,
     };
     use hd_base::NodeIdx;
     use hd_intern::{PathTable, ShardedInterner};
@@ -1665,10 +1639,6 @@ mod tests {
             body.kind = kind;
             let bytes = write_body(&body, &pool, &paths, &syms).expect("wire body");
             let locations = 4 + u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize;
-            assert_eq!(super::read_closure_sources(&bytes), Some(vec![node]));
-            for end in [0, 3, locations, locations + 1] {
-                assert!(super::read_closure_sources(&bytes[..end]).is_none());
-            }
             for read_kind in [false, true] {
                 let complete =
                     super::read_locations(&bytes, read_kind).expect("complete locations");
@@ -2284,7 +2254,6 @@ mod tests {
             let bytes = write_body(&body, &pool, &paths, &syms).expect("wire");
             let back = read_body(&bytes, &pool, &paths, &syms).expect("read");
             assert_eq!(back.extra.len() + 4, body.extra.len());
-            assert_eq!(super::read_closure_sources(&bytes), Some(vec![n; 4]));
             assert_eq!(back.sub_param_locals(0), &[0]);
             assert_eq!(back.sub_param_locals(1), &[0]);
             for sub in [2, 3] {
@@ -2397,24 +2366,5 @@ mod tests {
         }
         let again = write_body(&back, &pool2, &paths2, &syms2).expect("wire");
         assert_eq!(tir_hash(&bytes), tir_hash(&again));
-        // The other two mappers, once per shared word too.
-        let mut moved = body.clone();
-        map_body_types(&mut moved, &|t| Ty(t.0 + 100), &|l| l);
-        let PlaceRoot::Global(_, t) = moved.decode_place(at).expect("place").root else {
-            panic!("a global root");
-        };
-        assert_eq!(t, Ty(ty.0 + 100));
-        let mut moved = body;
-        map_ids(
-            &mut moved,
-            &|d| hd_base::DefId::from_raw(d.raw() + 100),
-            &|t| t,
-            &|l| l,
-        )
-        .expect("mapped");
-        let PlaceRoot::Global(d, _) = moved.decode_place(at).expect("place").root else {
-            panic!("a global root");
-        };
-        assert_eq!(d.raw(), counter.raw() + 100);
     }
 }

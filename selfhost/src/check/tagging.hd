@@ -1,9 +1,8 @@
-## What the facts of `std.encoding` ask of the declarations that hold them
-## (`crates/hd_check/src/facts.rs`): the tag names of an enum are known at
-## compile time and none is a member's name (`std-serde.enum-tagging.*`), an
-## internally tagged variant can hold its tag, only the declaration tags an
-## enum, and no two members of a derivation have one wire name
-## (`annot.serde.unique-wire-name`).
+## What the facts of `std.encoding` ask of the declarations that hold them: the
+## tag names of an enum are known at compile time and none is a member's name
+## (`std-serde.enum-tagging.*`), an internally tagged variant can hold its tag,
+## only the declaration tags an enum, and no two members of a derivation have
+## one wire name (`annot.serde.unique-wire-name`).
 ##
 ## Cost: the facts of an enum once and once for each of its `Serialize` and
 ## `Deserialize` blocks, and for each derivation of either trait one visit a
@@ -365,7 +364,7 @@ fn naming(h: &mut Held, facts: &List[Written], def: u32) -> Naming:
     out
 
 # Whether some fact of `p` is known only when the program runs, or has a type
-# that the port cannot tell.
+# that the checker cannot tell.
 fn open(h: &mut Held, p: &Place, facts: &List[Written]) -> bool:
     if opaque(&*h.m.src, p):
         return true
@@ -380,7 +379,7 @@ pub fn wire_names(h: &mut Held) -> void:
     m := h.m
     names := m.u.names
     let mut shared: Map[u32, Places?] = {}
-    for d in m.u.derivations_in(names.module(m.path)):
+    for d in m.u.derivations_in(m.node):
         let .Impl(data) = &d.data else:
             continue
         if data.trait_def != names.known.serialize && data.trait_def != names.known.deserialize:

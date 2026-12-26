@@ -59,21 +59,17 @@
       local.get $t3
       local.get $a
       i32.store $heap offset=8
-      i32.const 1
-      local.set $a
-      i32.const 2
-      local.set $t1
       local.get $t3
-      local.set $t2
-      local.get $t2
+      local.set $a
       local.get $a
+      i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
       i32.const 0
-      local.set $t2
+      local.set $a
       local.get $t3
       local.set $a
       local.get $a
-      local.get $t1
+      i32.const 2
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
       i32.const 0
       local.set $a

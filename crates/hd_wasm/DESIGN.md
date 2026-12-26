@@ -549,8 +549,8 @@ issue-backed exceptions; there is no per-backend rollout pass list.
 
 - **`std.rt.memory`.** spec/lang/10-modules.md "Memory Intrinsics": plain
   hd declarations in `lib/std/rt/memory.hd` whose bodies are
-  `@intrinsic`, with the `mem_` keys of `hd_iface::intrinsics::INTRINSICS`. The
-  linear backend lowers each to one instruction on memory 0: a
+  `@intrinsic`, with the `mem_` keys of `selfhost/src/resolve/intrinsics.hd`.
+  The linear backend lowers each to one instruction on memory 0: a
   little-endian load or store at any address, `memory.size`,
   `memory.grow` with its `-1` read as `.None`, `memory.copy`, which
   allows overlap, and `memory.fill`. Only std can reach one.
@@ -920,7 +920,7 @@ runtime code knows them; their operations are hd in
 
 - **Building.** The checker writes every literal, comprehension, tuple
   rest and variadic tail as `FromListLiteral` or `FromMapLiteral`
-  calls (`crates/hd_check/src/literal_builder.rs`), and a host decoder
+  calls (`selfhost/src/check/literals.hd`), and a host decoder
   builds a sequence through `FromListLiteral.literal_extend_run`, whose
   `List` impl takes a whole decoded room into an empty list with no
   copy (`std.rt.room_of_run`).

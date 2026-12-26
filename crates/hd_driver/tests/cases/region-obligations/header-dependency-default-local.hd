@@ -1,6 +1,8 @@
 # @dump: diagnostics
 # @build: dev | checked | release
 # @main: src/main.hd
+# A dependency's defaults are checked with its own package, as its bodies
+# are, so nothing is reported here.
 use dep.defaults.inspect
 
 fn probe() -> void:

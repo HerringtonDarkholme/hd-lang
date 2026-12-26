@@ -1,0 +1,4 @@
+# test: a function outside a trait and an implementation has no receiver
+# Spec 02 Functions: grammar.fn.receiver.
+fn alone(self) -> void: # diagnostic: syntax-error
+    pass

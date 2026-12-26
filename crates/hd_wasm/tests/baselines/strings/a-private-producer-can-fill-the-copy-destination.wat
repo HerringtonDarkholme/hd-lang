@@ -878,10 +878,11 @@
           i32.const 3
           i32.rem_u
           i32.eqz
-          if (result i32)
+          if
             i32.const 992 ;; &"red"
-            i32.const 3
             local.set $t1
+            i32.const 3
+            local.set $t2
           else
             local.get $value
             i32.const 1
@@ -889,9 +890,9 @@
             i32.eqz
             if
               i32.const 995 ;; &"blue"
-              local.set $t2
-              i32.const 4
               local.set $t1
+              i32.const 4
+              local.set $t2
             else
               local.get $other.0
               global.get $heap_floor
@@ -902,16 +903,15 @@
               end
               local.get $other.0
               local.get $other.1
-              local.set $t1
               local.set $t2
+              local.set $t1
             end
-            local.get $t2
           end
     ;; 53 |         out.push("$label=$value")
           local.get $out
           i32.const 4
           i32.sub
-          local.tee $t2
+          local.tee $t3
           i32.load $heap
           i32.const 2097152
           i32.and
@@ -919,13 +919,12 @@
             call $rt:panic'1
             unreachable
           end
-          local.set $t3
           local.get $value
           i64.extend_i32_u
           local.tee $remaining
           call $unsigned_width
           local.set $value
-          local.get $t1
+          local.get $t2
           i32.const 1
           i32.add
           local.tee $t4
@@ -941,18 +940,18 @@
           end
           local.get $text.0
           local.tee $t5
-          local.get $t3
           local.get $t1
+          local.get $t2
           call $rt:memory_copy/0/0
-          local.get $t3
+          local.get $t1
           global.get $heap_floor
           i32.ge_u
           if
-            local.get $t3
+            local.get $t1
             call $rt:release_ref
           end
           local.get $t5
-          local.get $t1
+          local.get $t2
           i32.add
           i32.const 61
           i32.store8 $heap
@@ -986,9 +985,9 @@
               br 0
             end
           end
-          local.get $t2
+          local.get $t3
           if
-            local.get $t2
+            local.get $t3
             i32.load $heap
             i32.const 4128768
             i32.and
@@ -1460,7 +1459,7 @@
     i32.add
     global.set $stack
   )
-  (func $alternatives (param $out i32) (param $count i32) (local $t0 i32) (local $value i32) (local $t1 i32) (local $index i32) (local $t2 i32) (local $remaining i64) (local $t3 i32) (local $text i32)
+  (func $alternatives (param $out i32) (param $count i32) (local $t0 i32) (local $value i32) (local $t1 i32) (local $t2 i32) (local $index i32) (local $remaining i64) (local $t3 i32) (local $text i32)
     ;; 45 |     for value in 0..count:
     loop
       block
@@ -1479,10 +1478,11 @@
           i32.const 3
           i32.rem_u
           i32.eqz
-          if (result i32)
+          if
             i32.const 992 ;; &"red"
-            i32.const 3
             local.set $t1
+            i32.const 3
+            local.set $t2
           else
             local.get $value
             i32.const 1
@@ -1490,15 +1490,14 @@
             i32.eqz
             if (result i32)
               i32.const 995 ;; &"blue"
-              local.set $index
+              local.set $t1
               i32.const 4
             else
               i32.const 1011 ;; &"green"
-              local.set $index
+              local.set $t1
               i32.const 5
             end
-            local.set $t1
-            local.get $index
+            local.set $t2
           end
     ;; 47 |         out.push("$label=$value")
           local.get $out
@@ -1512,13 +1511,12 @@
             call $rt:panic'1
             unreachable
           end
-          local.set $t2
           local.get $value
           i64.extend_i32_u
           local.tee $remaining
           call $unsigned_width
           local.set $value
-          local.get $t1
+          local.get $t2
           i32.const 1
           i32.add
           local.tee $t3
@@ -1571,11 +1569,11 @@
               local.get $index
               i32.add
               local.tee $index
-              local.get $t2
               local.get $t1
+              local.get $t2
               call $rt:memory_copy/0/0
               local.get $index
-              local.get $t1
+              local.get $t2
               i32.add
               i32.const 61
               i32.store8 $heap

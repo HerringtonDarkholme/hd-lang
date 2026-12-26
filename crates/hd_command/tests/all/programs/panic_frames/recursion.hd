@@ -14,10 +14,10 @@ fn pong(n: i32) -> i32:
 
 tests:
     it("goes five deep"):
-        depth(+5)
+        _ := depth(+5)
 
     it("never stops"):
-        forever(+0)
+        _ := forever(+0)
 
     it("plays ping pong"):
-        ping(+0)
+        _ := ping(+0)

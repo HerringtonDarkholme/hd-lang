@@ -813,6 +813,24 @@ fn console_sizes_query_the_selected_tty_stream() {
         "wasmtime",
     ];
     for engine in engines {
+        // The script waits 5 seconds for each report. The compile comes
+        // first, so that a busy machine's cold one is not part of a wait.
+        let compiled = Command::new(env!("CARGO_BIN_EXE_hd"))
+            .arg(dir.join("main.hd"))
+            .args(["--engine", engine, "--time-limit", "10s"])
+            .env(
+                "HD_CACHE",
+                crate::shared_objects(dir.with_extension("cache")),
+            )
+            .env("PATH", hd_testkit::node::path_env())
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert!(
+            compiled.status.success(),
+            "{engine}: {}",
+            text(&compiled.stderr)
+        );
         let output = Command::new("python3")
             .arg(dir.join("sizes.py"))
             .arg(env!("CARGO_BIN_EXE_hd"))

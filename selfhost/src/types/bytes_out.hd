@@ -1,0 +1,186 @@
+## The bytes of a table as they are written, sixteen at a time: a number or
+## the piece of a text is one vector store, where [`Writer`] pushes each byte.
+## What a store writes past its value is written over by the next one, so the
+## list is longer than what it holds until [`BytesOut.done`].
+##
+## [`Writer`]: pkg.types.wire.Writer
+use std.cmp.{max, min}
+use std.simd.Simd
+
+# How far past the end of its value a store may write.
+let SLACK: usize = 16
+
+pub struct BytesOut:
+    bytes: List[u8]
+    at: usize
+
+## An empty one with room for `room` bytes; it makes more itself.
+pub fn bytes_out(room: usize) -> BytesOut:
+    BytesOut { bytes: List::filled(room + SLACK, 0), at: 0 }
+
+## The bytes of `from` from `start` up to `end`, sixteen at a time where
+## `slice` pushes each.
+pub fn byte_slice(from: &List[u8], start: usize, end: usize) -> List[u8]:
+    let mut out = bytes_out(end - start)
+    out.bytes(from, start, end)
+    out.done()
+
+impl BytesOut:
+    ## How many bytes are written.
+    pub fn written(&self) -> usize:
+        self.at
+
+    # Makes room for `more` bytes and the end of the last store. Cost: a list
+    # that is too short grows to twice its length, so n bytes cost n steps.
+    fn need(&mut self, more: usize) -> void:
+        size := self.at + more + SLACK
+        old := self.bytes.len()
+        if size > old:
+            self.bytes.append(&mut List::filled(max(size, 2 * old) - old, 0))
+
+    pub fn u8(&mut self, v: u8) -> void:
+        self.need(1)
+        self.bytes[self.at] = v
+        self.at += 1
+
+    ## The low bytes first, as each number here.
+    pub fn u32(&mut self, v: u32) -> void:
+        self.need(4)
+        Simd::[u32, 4]::splat(v).bitcast::[u8, 16]().store(&mut self.bytes, self.at)
+        self.at += 4
+
+    pub fn u64(&mut self, v: u64) -> void:
+        self.u32(u32(v & 0xFFFFFFFF))
+        self.u32(u32(v >> 32))
+
+    ## A length.
+    pub fn len(&mut self, n: usize) -> void:
+        self.u32(u32(n))
+
+    ## The four bytes at `at`, which are written already.
+    pub fn set_u32(&mut self, at: usize, v: u32) -> void:
+        for k in 0..4:
+            self.bytes[at + k] = u8((v >> (8 * u32(k))) & 0xFF)
+
+    ## Each of `words` as `u32` writes it.
+    pub fn words(&mut self, words: &List[u32], from: usize, to: usize) -> void:
+        self.need(4 * (to - from))
+        let k = from
+        while k < to:
+            four := Simd::[u32, 4]::load_or(words, k, 0)
+            four.bitcast::[u8, 16]().store(&mut self.bytes, self.at)
+            self.at += 4 * min(4, to - k)
+            k += 4
+
+    ## Each of `words` in one byte if it is at most `most`, else as `long`
+    ## writes it, in at most five bytes.
+    pub fn small_words(
+        &mut self,
+        words: &List[u32],
+        most: u8,
+        long: fn(&mut BytesOut, u32) -> void,
+    ) -> void:
+        self.need(5 * words.len())
+        limit := Simd::[u32, 4]::splat(u32(most))
+        # The low byte of each lane, side by side.
+        low := Simd::[u8, 16]::from_list([0, 4, 8, 12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+        n := words.len()
+        let k: usize = 0
+        while k < n:
+            if k + 4 <= n:
+                four := Simd::[u32, 4]::load(words, k)
+                if four.simd_le(limit).all():
+                    four.bitcast::[u8, 16]().swizzle_dyn(low).store(&mut self.bytes, self.at)
+                    self.at += 4
+                    k += 4
+                    continue
+            for j in k..min(k + 4, n):
+                v := words[j]
+                if v <= u32(most):
+                    self.bytes[self.at] = u8(v)
+                    self.at += 1
+                else:
+                    long(self, v)
+            k += 4
+
+    ## A length, then the bytes of `s`.
+    pub fn str(&mut self, s: string) -> void:
+        n := s.len()
+        self.u32(u32(n))
+        self.need(n)
+        let k: usize = 0
+        while k < n:
+            Simd::[u8, 16]::load_str_or(s, k, 0).store(&mut self.bytes, self.at + k)
+            k += 16
+        self.at += n
+
+    ## The bytes of `from` from `start` up to `end`.
+    pub fn bytes(&mut self, from: &List[u8], start: usize, end: usize) -> void:
+        self.need(end - start)
+        let k = start
+        while k < end:
+            Simd::[u8, 16]::load_or(from, k, 0).store(&mut self.bytes, self.at + k - start)
+            k += 16
+        self.at += end - start
+
+    ## The bytes written.
+    pub fn done(self) -> List[u8]:
+        let mut out = self.bytes
+        # Not `truncate`, which takes them off one by one.
+        _ := out.split_off(self.at)
+        out
+
+tests:
+    it("writes what a list of pushes writes, across its growth"):
+        let mut out = bytes_out(0)
+        let mut want: List[u8] = []
+        texts := ["", "a", "sixteen bytes, 1", "λ and more than sixteen bytes"]
+        words := [1u32, 0xFFFFFFFF, 0x01020304, 9, 77]
+        for k in 0u32..40:
+            text := texts[usize(k) % 4]
+            out.u8(u8(k))
+            out.u32(k * 0x1020304)
+            out.str(text)
+            out.u64(u64(k) << 40)
+            out.words(&words, 1, 1 + usize(k) % 5)
+            want.push(u8(k))
+            want.extend((k * 0x1020304).to_le_bytes())
+            want.extend(u32(text.len()).to_le_bytes())
+            want.extend(text.to_utf8())
+            want.extend((u64(k) << 40).to_le_bytes())
+            for w in words.slice(1, 1 + usize(k) % 5):
+                want.extend(w.to_le_bytes())
+        assert_equal(out.written(), want.len())
+        assert_equal(out.done(), want)
+
+    it("takes a part of a list, as `slice` does"):
+        let bytes: List[u8] = [for k in 0u8..70 => k]
+        for start in [0usize, 1, 15, 16, 69, 70]:
+            for end in start..71:
+                assert_equal(byte_slice(&bytes, start, end), bytes.slice(start, end))
+
+    it("packs small words into a byte each"):
+        long := fn(out: &mut BytesOut, v: u32) -> void:
+            out.u8(255)
+            out.u32(v)
+        let mut words: List[u32] = []
+        let mut want: List[u8] = []
+        for k in 0u32..43:
+            v := if k % 9 == 8: 1000 + k else: k * 6
+            words.push(v)
+            if v <= 250:
+                want.push(u8(v))
+            else:
+                want.push(255)
+                want.extend(v.to_le_bytes())
+        for n in 0..5:
+            let mut out = bytes_out(0)
+            out.small_words(&words.slice(n, words.len()), 250, long)
+            assert_equal(out.done(), want.slice(n, want.len()))
+
+    it("changes a word that is written"):
+        let mut out = bytes_out(8)
+        out.u32(0)
+        out.u8(5)
+        out.set_u32(0, 0x0A0B0C0D)
+        assert_equal(out.done(), [13u8, 12, 11, 10, 5])

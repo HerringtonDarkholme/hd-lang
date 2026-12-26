@@ -31,8 +31,8 @@
 //! `HD_SELFHOST_CHECKED=1` builds the stages in checked mode, where a count
 //! change on a freed block or a leak fails the run.
 //!
-//! `HD_LINK_RECORDINGS=DIR` records the links of the corpus's builds
-//! instead ([`link_recordings`]).
+//! `HD_LINK_RECORDINGS=DIR` writes the corpus's links to `DIR` instead
+//! ([`link_recordings`]).
 //!
 //! Each stage runs on Node (`host/run.ts`). With the `wasmtime` feature, as
 //! in CI, it runs on Wasmtime instead, and only that build times the lexers
@@ -43,9 +43,6 @@
 //! `hd build --release` writes one.
 //! It then runs once, in `--batch` mode, over every corpus file, and
 //! prints one record per file and view (`selfhost/src/bin/syntax.hd`).
-//! A body of the check stage that differs from the Rust checker's is only
-//! counted and named; one it accepts though the Rust checker reported
-//! something fails the run.
 //! A record the port renders (`ok`) that differs from the Rust view fails
 //! the run and names the file, unless `selfhost/KNOWN_MISMATCHES.tsv`
 //! lists it with an open issue. A record the port cannot render yet
@@ -106,9 +103,6 @@ enum Input {
     /// to its resolution, which the driver writes down, with the views of
     /// what the embedded front stage gave.
     Programs,
-    /// A program input's bundle with each body the Rust checker made of
-    /// it ([`body_inputs`]): the checker's input and its reference.
-    Bodies,
 }
 
 const STAGES: &[Stage] = &[
@@ -121,7 +115,7 @@ const STAGES: &[Stage] = &[
     Stage {
         name: "check",
         entry: "bin.check",
-        views: &["types", "unify", "solve", "tir-read", "tir-finish"],
+        views: &["types"],
         input: Input::Interfaces,
     },
     Stage {
@@ -129,12 +123,6 @@ const STAGES: &[Stage] = &[
         entry: "bin.resolve",
         views: &["iface", "held", "module"],
         input: Input::Programs,
-    },
-    Stage {
-        name: "bodies",
-        entry: "bin.bodies",
-        views: &["bodies"],
-        input: Input::Bodies,
     },
 ];
 
@@ -208,7 +196,7 @@ fn main() {
         }
         let inputs = match stage.input {
             Input::Source => &files[..],
-            Input::Interfaces | Input::Programs | Input::Bodies => &files[..corpus_files],
+            Input::Interfaces | Input::Programs => &files[..corpus_files],
         };
         let outcome = run_stage(&root, stage, inputs, &known);
         print!("{}", outcome.report);
@@ -549,7 +537,6 @@ fn run_stage(
             *views.lock().expect("the program views") = rust;
             inputs
         }),
-        Input::Bodies => on_worker_stack(&|| body_inputs(root, files)),
     };
     let program_views = views.into_inner().expect("the program views");
     let prepared = started.elapsed();
@@ -565,10 +552,6 @@ fn run_stage(
         .map(|v| (*v, Counts::default()))
         .collect();
     let mut failures = Vec::new();
-    let mut tally = Tally {
-        partial: std::env::var_os("HD_STAGE_ONLY").is_some(),
-        ..Tally::default()
-    };
     let keep = std::env::var_os("HD_SELFHOST_KEEP").is_some();
     let started = Instant::now();
     run(&image, stage, &args, &mut |output| {
@@ -577,11 +560,11 @@ fn run_stage(
             let bytes = std::fs::read(path).expect("a stage input");
             let text = match stage.input {
                 Input::Source => String::from_utf8(bytes.clone()).ok(),
-                Input::Interfaces | Input::Programs | Input::Bodies => None,
+                Input::Interfaces | Input::Programs => None,
             };
             let failed = failures.len();
             for (place, view) in stage.views.iter().enumerate() {
-                let (name, status, mut hd_text) = records
+                let (name, status, hd_text) = records
                     .next()
                     .unwrap_or_else(|| panic!("{}: no `{view}` record for {file}", stage.name));
                 assert_eq!(name, *view, "{}: record order at {file}", stage.name);
@@ -598,61 +581,21 @@ fn run_stage(
                         lossy(&hd_text)
                     ),
                 }
-                if stage.input == Input::Bodies {
-                    hd_text = tally.take(file, &hd_text);
-                }
                 let started = Instant::now();
                 let rust = match stage.input {
                     Input::Source => text.as_deref().and_then(|t| rust_view(view, t)),
-                    Input::Interfaces => Some(check_view(view, &bytes)),
+                    Input::Interfaces => Some(check_view(&bytes)),
                     Input::Programs => program_views.get(at).map(|v| v[place].clone()),
-                    // The stage compares each body with the recorded one, and
-                    // the tally leaves the lines that fail the run.
-                    Input::Bodies => Some(String::new()),
                 };
                 // The Rust tables must read back to the bytes they were read
                 // from, or both stages could agree on a lossy round trip.
-                if let Some(line) = rust.as_deref().filter(|_| *view == "unify").and_then(|t| {
+                if let Some(line) = rust.as_deref().filter(|_| *view == "types").and_then(|t| {
                     t.lines()
                         .find(|l| l.starts_with("reencode ") && !l.ends_with(" identical"))
                 }) {
                     failures.push(format!(
                         "{file} ({view}): the Rust tables do not write back: {line}\n"
                     ));
-                }
-                // A checked body reads back, and writes the bytes it was read
-                // from.
-                if let Some(line) = rust
-                    .as_deref()
-                    .filter(|_| matches!(*view, "tir-read" | "tir-finish"))
-                    .and_then(|t| {
-                        t.lines().find(|l| {
-                            matches!(*l, "malformed" | "reencode differs" | "finish differs")
-                        })
-                    })
-                {
-                    failures.push(format!(
-                    "{file} ({view}): the Rust wire form of a body does not round trip: {line}\n"
-                ));
-                }
-                // A body whose goals were not recorded is not compared.
-                if let Some(line) = rust.as_deref().filter(|_| *view == "solve").and_then(|t| {
-                    let at = t.lines().position(|l| l == "unrecorded")?;
-                    t.lines().nth(at - 1)
-                }) {
-                    failures.push(format!(
-                        "{file} ({view}): the goals of a body were not recorded: {line}\n"
-                    ));
-                }
-                // The Rust replay must give the recorded answers, or the
-                // recording would not pin the unifier's answers down.
-                if let Some(line) = rust.as_deref().filter(|_| *view == "unify").and_then(|t| {
-                    t.lines()
-                        .find(|l| l.contains(" want ") || *l == "malformed")
-                }) {
-                    failures.push(format!(
-                    "{file} ({view}): the Rust replay differs from the recorded run, or its recording is malformed: {line}\n"
-                ));
                 }
                 count.rust += started.elapsed();
                 count.compared += 1;
@@ -675,14 +618,10 @@ fn run_stage(
                     }
                 }
             }
-            // A check input is this run's own (the unifier recordings make the
-            // set about 150 MB). Its records are here, so the stage has read it:
+            // A check input is this run's own. Its records are here, so the stage has read it:
             // it goes, and the disk a run leaves stays flat. One that failed
             // stays, to run the stage on by hand.
-            if matches!(stage.input, Input::Interfaces | Input::Bodies)
-                && failures.len() == failed
-                && !keep
-            {
+            if stage.input == Input::Interfaces && failures.len() == failed && !keep {
                 std::fs::remove_file(path).expect("remove a stage input");
             }
         }
@@ -714,167 +653,10 @@ fn run_stage(
             c.rust.as_millis()
         );
     }
-    if stage.input == Input::Bodies {
-        tally.report(&mut report);
-        // No body checked in hd would leave the comparison empty.
-        if tally.folders.values().all(|f| f.same == 0) && !tally.declined.is_empty() {
-            failures.push("bodies: the hd checker took no body\n".to_owned());
-        }
-    }
     Outcome {
         report,
         failures,
         wasm_size: wasm.len(),
-    }
-}
-
-/// What the hd checker did with the bodies of a run: how many came out as
-/// the Rust checker's bytes, how many it left to the Rust checker, by
-/// reason, and how many are wrong, for each part of the corpus.
-#[derive(Default)]
-struct Tally {
-    folders: BTreeMap<String, Verdicts>,
-    declined: BTreeMap<String, usize>,
-    /// The bodies that differ, each by its input and name.
-    differences: Vec<String>,
-    /// Whether the run has only a part of the corpus.
-    partial: bool,
-}
-
-#[derive(Default)]
-struct Verdicts {
-    same: usize,
-    declined: usize,
-    differs: usize,
-    /// Taken by the hd checker, though the Rust checker reported something.
-    accepted: usize,
-    /// Left by the hd checker, where the Rust checker reported something.
-    refused: usize,
-    /// In a module of [`UNREACHED`].
-    unreached: usize,
-}
-
-/// The std modules that the compiler adds to a program by name and that no
-/// `use` leads to, so no input's bundle holds them: each body of them is
-/// counted apart. A body of any other module that its input does not hold
-/// fails the run, unless `HD_STAGE_ONLY` left out what uses the module.
-const UNREACHED: [&str; 3] = [
-    "std/testing.engine/",
-    "std/rt.checked_report/",
-    "std/rt.checked_report.pairs/",
-];
-
-/// The part of the corpus `file` counts in: its first folder, and for the
-/// specification's fixtures their tier.
-fn folder(file: &str) -> String {
-    let depth = if file.starts_with("spec/conformance/") {
-        3
-    } else {
-        1
-    };
-    file.split('/').take(depth).collect::<Vec<_>>().join("/")
-}
-
-impl Tally {
-    /// Counts the lines of a `bodies` record, and gives back those that fail
-    /// the run: a body the hd checker wrongly accepts, or one that cannot be
-    /// written or was not checked. A body that only differs is counted and
-    /// named: the hd checker is tested for the specification's rules, by the
-    /// conformance suite and its own tests, not for the Rust checker's TIR.
-    fn take(&mut self, file: &str, text: &[u8]) -> Vec<u8> {
-        let of = self.folders.entry(folder(file)).or_default();
-        let mut rest = Vec::new();
-        // Whether the lines are both forms of a body that differs.
-        let mut forms = false;
-        // Whether it reports an error: one of a declaration refuses the
-        // file, though the Rust checker reported it of the body.
-        let told = text
-            .split(|b| *b == b'\n')
-            .any(|l| l.starts_with(b"header ") || l.starts_with(b"report "));
-        for line in text.split_inclusive(|b| *b == b'\n') {
-            let shown = lossy(line);
-            let mut words = shown.trim_end().splitn(3, ' ');
-            let row = (
-                words.next(),
-                words.next().and_then(|n| n.parse::<usize>().ok()),
-                words.next(),
-            );
-            // What the hd checker says of the errors it found, which the Rust
-            // checker's record does not hold.
-            if let Some("header" | "report" | "spoiled" | "partial" | "caused" | "left") = row.0 {
-                forms = false;
-                continue;
-            }
-            match row {
-                (Some("same"), Some(n), None) => of.same += n,
-                (Some("refused"), Some(n), None) => of.refused += n,
-                (Some("declined"), Some(n), Some(why)) => {
-                    of.declined += n;
-                    *self.declined.entry(why.to_owned()).or_default() += n;
-                }
-                (word, ..) => {
-                    if let Some(name) = shown.trim_end().strip_prefix("differs ") {
-                        of.differs += 1;
-                        self.differences.push(format!("{file}: {name}"));
-                        forms = true;
-                        continue;
-                    }
-                    // It refuses a body that the Rust checker accepts.
-                    if shown.starts_with("refuses ") {
-                        of.differs += 1;
-                        self.differences
-                            .push(format!("{file}: {}", shown.trim_end()));
-                        forms = false;
-                        continue;
-                    }
-                    forms &= !matches!(
-                        word,
-                        Some("accepts" | "invalid" | "unwritten" | "unvisited" | "unreached")
-                    );
-                    if forms {
-                        continue;
-                    }
-                    if word == Some("unreached")
-                        && let Some(name) = shown.trim_end().strip_prefix("unreached ")
-                        && (self.partial || UNREACHED.iter().any(|m| name.starts_with(m)))
-                    {
-                        of.unreached += 1;
-                        continue;
-                    }
-                    if told && word == Some("accepts") {
-                        of.refused += 1;
-                        continue;
-                    }
-                    of.accepted += usize::from(word == Some("accepts"));
-                    rest.extend_from_slice(line);
-                }
-            }
-        }
-        rest
-    }
-
-    fn report(&self, out: &mut String) {
-        let _ = writeln!(
-            out,
-            "  the hd checker's bodies: identical, left to the Rust checker, different, wrongly accepted, refused by both, not reached"
-        );
-        for (name, v) in &self.folders {
-            let _ = writeln!(
-                out,
-                "    {name}: {}, {}, {}, {}, {}, {}",
-                v.same, v.declined, v.differs, v.accepted, v.refused, v.unreached
-            );
-        }
-        let mut reasons: Vec<_> = self.declined.iter().collect();
-        hd_base::SliceSort::sort_stable_by_key(reasons.as_mut_slice(), |(why, n)| {
-            (std::cmp::Reverse(**n), *why)
-        });
-        for (why, n) in reasons {
-            let _ = writeln!(out, "    {n} {why}");
-        }
-        for name in &self.differences {
-            let _ = writeln!(out, "    differs: {name}");
-        }
     }
 }
 
@@ -1207,24 +989,12 @@ fn interface_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
     // The first build's interners and unit interfaces, which every later
     // build adopts: std is read and decoded once, not once per file.
     let reuse = hd_driver::Reuse::default();
-    // Every body these builds check records its unifier calls and its
-    // solver goals, which the `unify` and `solve` views replay
-    // ([`hd_types::replay`], [`hd_types::solve_replay`]).
-    hd_types::replay::record_bodies(true);
-    let write = |name: &str, units: &[&Unit], bodies: &[Recorded]| {
+    let write = |name: &str, units: &[&Unit]| {
         let mut w = hd_base::wire::Writer::default();
         w.len_of(units);
         for (path, blob) in units {
             w.str(path);
             w.blob(blob);
-        }
-        w.len_of(bodies);
-        for body in bodies {
-            w.str(&body.name);
-            w.blob(&body.unify);
-            w.blob(&body.solve);
-            w.blob(&body.tir);
-            w.blob(&body.finish);
         }
         let path = dir.join(format!("{name}.bin"));
         std::fs::write(&path, &w.bytes).expect("write a check input");
@@ -1261,11 +1031,9 @@ fn interface_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
                 by_file.entry(k).or_default().push(unit);
             }
         }
-        let mut bodies = route_bodies(|m| module.get(m).map(|&(k, _)| k));
         for (k, file) in module.into_values() {
             let units = by_file.remove(&k).unwrap_or_default();
-            let recorded = bodies.remove(&k).unwrap_or_default();
-            inputs.push((file.clone(), write(&k.to_string(), &units, &recorded)));
+            inputs.push((file.clone(), write(&k.to_string(), &units)));
         }
     }
     if files.iter().any(|f| f.starts_with("lib/std/")) {
@@ -1274,18 +1042,11 @@ fn interface_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
         let packages = hd_driver::Packages::default();
         let goal = hd_driver::Goal::Analyze;
         let units = hd_driver::build_packages(&host, "std", &packages, &goal).ifaces;
-        let index: BTreeMap<&str, usize> = (units.iter().enumerate())
-            .map(|(k, u)| (u.0.as_str(), k))
-            .collect();
-        let mut bodies = route_bodies(|m| index.get(m).copied());
         for (k, unit) in units.iter().enumerate() {
-            let recorded = bodies.remove(&k).unwrap_or_default();
-            let path = write(&format!("std-{k}"), &[unit], &recorded);
+            let path = write(&format!("std-{k}"), &[unit]);
             inputs.push((format!("std unit {}", unit.0), path));
         }
     }
-    hd_types::replay::record_bodies(false);
-    drop(hd_types::replay::take_recorded());
     inputs
 }
 
@@ -1304,29 +1065,6 @@ fn linked_conformance(root: &Path) -> BTreeSet<String> {
             (cols.next()? == "runtime").then(|| path.to_owned())
         })
         .collect()
-}
-
-/// One body's recordings, named `PATH KIND`: its unifier calls
-/// ([`hd_types::replay`]) and its solver goals
-/// ([`hd_types::solve_replay`]).
-use hd_types::replay::{Ending, Recorded};
-
-/// The bodies the last build recorded, by the input their module is:
-/// `input` maps a module path (`app.f3`) to the input number. A body of another module (`main.hd`, a dependency) is left out.
-fn route_bodies(input: impl Fn(&str) -> Option<usize>) -> BTreeMap<usize, Vec<Recorded>> {
-    let mut by: BTreeMap<usize, Vec<Recorded>> = BTreeMap::new();
-    for body in hd_types::replay::take_recorded() {
-        // A body path's module segments come first, `/`-separated; its
-        // module is the longest prefix that names an input.
-        let segments: Vec<&str> = body.name.split('/').collect();
-        let k = (1..segments.len())
-            .rev()
-            .find_map(|n| input(&segments[..n].join(".")));
-        if let Some(k) = k {
-            by.entry(k).or_default().push(body);
-        }
-    }
-    by
 }
 
 /// The resolve stage's inputs, one bundle file each under the scratch
@@ -1430,70 +1168,6 @@ fn program_inputs(root: &Path, files: &[String]) -> (Vec<(String, PathBuf)>, Vec
     inputs.into_iter().unzip()
 }
 
-/// The bodies stage's inputs: each program input's bundle
-/// ([`program_inputs`]) with the finished TIR of every body the Rust
-/// checker made of the same modules ([`interface_inputs`]): the bundle,
-/// a body count, then each body's name and bytes (`hd_tir::wire`), empty
-/// for a body the Rust checker reported something of.
-///
-/// Cost: the two input builds, and one copy of each bundle.
-fn body_inputs(root: &Path, files: &[String]) -> Vec<(String, PathBuf)> {
-    let dir = scratch(root).join("selfhost-bodies");
-    std::fs::create_dir_all(&dir).expect("the bodies input directory");
-    // Each file's recorded bodies, and std's under the first input's name.
-    let mut recorded: BTreeMap<String, Vec<(String, Vec<u8>)>> = BTreeMap::new();
-    let mut with_std = files.to_vec();
-    if !with_std.iter().any(|f| f.starts_with("lib/std/")) {
-        with_std.push("lib/std/".to_owned());
-    }
-    for (name, path) in interface_inputs(root, &with_std) {
-        let bytes = std::fs::read(&path).expect("a check input");
-        std::fs::remove_file(&path).expect("remove a check input");
-        let name = if name.starts_with("std unit ") {
-            "std units".to_owned()
-        } else {
-            name
-        };
-        let mut r = hd_base::wire::Reader::new(&bytes);
-        for _ in 0..r.count() {
-            let _ = r.str();
-            let _ = r.blob();
-        }
-        let bodies = recorded.entry(name.clone()).or_default();
-        for _ in 0..r.count() {
-            let body = r.str().to_owned();
-            let _ = r.blob();
-            let _ = r.blob();
-            let tir = r.blob().to_vec();
-            let ending = r.blob().last().copied();
-            let clean = !tir.is_empty()
-                && [Ending::Unfinished, Ending::Clean]
-                    .iter()
-                    .any(|e| ending == Some(*e as u8));
-            // A body the Rust checker reported something of goes in with
-            // no TIR: the hd checker must decline it.
-            bodies.push((body, if clean { tir } else { Vec::new() }));
-        }
-    }
-    let (programs, _) = program_inputs(root, files);
-    let mut inputs = Vec::new();
-    for (k, (name, path)) in programs.into_iter().enumerate() {
-        let bundle = std::fs::read(&path).expect("a resolve input");
-        let bodies = recorded.remove(&name).unwrap_or_default();
-        let mut w = hd_base::wire::Writer::default();
-        w.blob(&bundle);
-        w.len_of(&bodies);
-        for (body, tir) in &bodies {
-            w.str(body);
-            w.blob(tir);
-        }
-        let path = dir.join(format!("{k}.bin"));
-        std::fs::write(&path, &w.bytes).expect("write a bodies input");
-        inputs.push((name, path));
-    }
-    inputs
-}
-
 /// Whether a unit path names a unit of std.
 fn is_std_unit(path: &str) -> bool {
     path == "std" || path.starts_with("std/") || path.starts_with("std.")
@@ -1508,174 +1182,20 @@ type Unit = (String, std::sync::Arc<[u8]>);
 /// file's impls rarely meet another's.
 const BATCH: usize = 64;
 
-/// The Rust rendering of a check-stage view of one bundle
+/// The Rust rendering of the check stage's `types` view of one bundle
 /// ([`interface_inputs`]).
-fn check_view(view: &str, bundle: &[u8]) -> String {
+fn check_view(bundle: &[u8]) -> String {
     let mut out = String::new();
     let mut r = hd_base::wire::Reader::new(bundle);
     for _ in 0..r.count() {
         let unit = r.str().to_owned();
         let blob = r.blob();
-        if view == "types" {
-            let _ = writeln!(out, "unit {unit} {}", blob.len());
-            unit_types(blob, &mut out);
-        }
-    }
-    if view == "types" {
-        return out;
-    }
-    for _ in 0..r.count() {
-        let body = r.str().to_owned();
-        let calls = r.blob();
-        let goals = r.blob();
-        let tir = r.blob();
-        let finish = r.blob();
-        if view == "tir-finish" {
-            let _ = writeln!(out, "body {body} {}", finish.len());
-            tir_finish(finish, tir, &mut out);
-            continue;
-        }
-        if view == "tir-read" {
-            let _ = writeln!(out, "body {body} {}", tir.len());
-            tir_read(tir, &mut out);
-            continue;
-        }
-        if view == "solve" {
-            // The recorded answers are the reference: a stage that solves
-            // every goal as the Rust solver did prints no line for them.
-            // A recording that could not be written is empty.
-            let _ = writeln!(out, "body {body} {}", goals.len());
-            if goals.is_empty() {
-                out.push_str("unrecorded\n");
-            }
-            continue;
-        }
-        assert_eq!(view, "unify", "a check-stage view");
-        let recording = calls;
-        let _ = writeln!(out, "body {body} {}", recording.len());
-        match hd_types::replay::replay(recording) {
-            Some(text) => out.push_str(&text),
-            None => out.push_str("malformed\n"),
-        }
+        let _ = writeln!(out, "unit {unit} {}", blob.len());
+        unit_types(blob, &mut out);
     }
     out
 }
 
-/// The `tir-read` view of one body's wire form (`hd_tir::wire`), as
-/// `selfhost/src/tir/view.hd` renders it: the body read into fresh
-/// tables, the verifier's findings, whether it writes back the same
-/// bytes, its two hashes, and its text form (`hd_check::render`), with
-/// fields by number. Cost: one read, one write and one print of the body.
-fn tir_read(bytes: &[u8], out: &mut String) {
-    if bytes.is_empty() {
-        out.push_str("unrecorded\n");
-        return;
-    }
-    let pool = hd_types::InternPool::new();
-    let paths = hd_intern::PathTable::new();
-    let syms = paths.symbols();
-    let Some(body) = hd_tir::wire::read_body(bytes, &pool, &paths, &syms) else {
-        out.push_str("malformed\n");
-        return;
-    };
-    for e in hd_tir::ir::verify_checked(&body) {
-        let _ = writeln!(out, "invariant {} at {}: {}", e.invariant, e.inst, e.what);
-    }
-    let again = hd_tir::wire::write_body(&body, &pool, &paths, &syms);
-    let same = again.is_ok_and(|b| b == bytes);
-    let _ = writeln!(
-        out,
-        "reencode {}",
-        if same { "identical" } else { "differs" }
-    );
-    let _ = writeln!(
-        out,
-        "hash {:032x} content {:032x}",
-        hd_tir::wire::tir_hash(bytes).0,
-        hd_tir::wire::content_hash(bytes).0
-    );
-    let known = hd_iface::KnownItems::new(&paths);
-    let names = hd_iface::Names {
-        pool: &pool,
-        paths: &paths,
-        syms: &syms,
-        known: &known,
-    };
-    out.push_str(&hd_check::render(&names, &body, &|_, _| None));
-}
-
-/// The `tir-finish` view of one body, as `selfhost/src/tir/finish.hd`
-/// renders it: whether the checker's last steps, run again on the body it
-/// recorded before them (`hd_check`'s `finish_input`), give the finished
-/// body's bytes, then the read-mark verifier's findings on that body, and
-/// on it with each `copy` read a `move`, which breaks the rules in most
-/// bodies. Cost: the steps', and two walks of the marks.
-fn tir_finish(input: &[u8], finished: &[u8], out: &mut String) {
-    use hd_tir::ir::{CaptureMode, ReadMode, Tag, marks};
-    use hd_tir::own::loans::{Holder, Site, place};
-    if input.is_empty() || finished.is_empty() {
-        out.push_str("unrecorded\n");
-        return;
-    }
-    let pool = hd_types::InternPool::new();
-    let paths = hd_intern::PathTable::new();
-    let syms = paths.symbols();
-    let mut r = hd_base::wire::Reader::new(input);
-    let Some(mut b) = hd_tir::wire::read_body(r.blob(), &pool, &paths, &syms) else {
-        out.push_str("malformed\n");
-        return;
-    };
-    b.cap_mode = (0..r.count())
-        .map(|_| match r.u8() {
-            0 => CaptureMode::Copy,
-            1 => CaptureMode::Move,
-            _ => CaptureMode::Shared,
-        })
-        .collect();
-    let sites: Vec<Site> = (0..r.count())
-        .map(|_| Site {
-            at: r.u32(),
-            word: r.u32(),
-            activate: r.u32(),
-        })
-        .collect();
-    let rows: Vec<(Holder, u32)> = (0..r.count())
-        .map(|_| {
-            let local = r.u8() == 1;
-            let at = r.u32();
-            let holder = if local {
-                Holder::Local(at)
-            } else {
-                Holder::Value(at)
-            };
-            (holder, r.u32())
-        })
-        .collect();
-    let transfers = (0..r.count()).map(|_| r.u32()).collect();
-    place(&mut b, &sites, &rows, &transfers).expect("the loans the checker placed");
-    hd_tir::ir::root_places(&mut b, &mut hd_tir::ir::RootTables::default());
-    let same = hd_tir::wire::write_body(&b, &pool, &paths, &syms).is_ok_and(|w| w == finished);
-    let _ = writeln!(out, "finish {}", if same { "identical" } else { "differs" });
-    let mut findings = |b: &hd_tir::Body| {
-        let mut errs: Vec<(u32, String)> = marks::verify_marks(b, &mut |_| true)
-            .into_iter()
-            .map(|e| (e.inst, e.what))
-            .collect();
-        hd_base::SliceSort::sort_stable(errs.as_mut_slice());
-        for (inst, what) in errs {
-            let _ = writeln!(out, "marks {inst} {what}");
-        }
-    };
-    findings(&b);
-    for i in 0..b.len() {
-        if b.tags[i] == Tag::Read && b.data[i][1] == ReadMode::Copy as u32 {
-            b.data[i][1] = ReadMode::Move as u32;
-        }
-    }
-    findings(&b);
-}
-
-/// The wire row tags (`hd_types::wire`'s `tag`) of a type list and a row.
 const LIST_TAG: u8 = 9;
 const ROW_TAG: u8 = 14;
 

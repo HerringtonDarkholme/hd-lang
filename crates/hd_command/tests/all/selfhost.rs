@@ -1,7 +1,7 @@
 //! The front stage, which every `hd` holds and runs, and `HD_SELFHOST`
 //! (#3389): `hd` runs another ported stage, which it built from its package
 //! and keeps in the cache, in place of the Rust one.
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use hd_testkit::Scratch;
 
@@ -14,55 +14,19 @@ fn empty_package(name: &str) -> Scratch {
     dir
 }
 
-/// `hd check` in `dir`, with `HD_SELFHOST=STAGE` from the `selfhost` package
-/// at `package` when one is named, else with the front stage alone, which
-/// every `hd` holds.
-fn check_stage(
-    dir: &Path,
-    work: &Path,
-    stage: &str,
-    package: Option<&Path>,
-) -> std::process::Output {
-    run_stage(dir, work, stage, package, &["check"])
-}
-
-/// `hd check` in `dir` with the stage that every `hd` holds.
+/// `hd check` in `dir`.
 fn check(dir: &Path, work: &Path) -> std::process::Output {
-    run_stage(dir, work, "", None, &["check"])
+    run(dir, work, &["check"], "1")
 }
 
-/// `hd ARGS` in `dir` with stage `stage` from `package`, if one is named.
-fn run_stage(
-    dir: &Path,
-    work: &Path,
-    stage: &str,
-    package: Option<&Path>,
-    args: &[&str],
-) -> std::process::Output {
-    run_jobs(dir, work, (stage, package), args, "1")
-}
-
-/// [`run_stage`] on `jobs` threads.
-fn run_jobs(
-    dir: &Path,
-    work: &Path,
-    (stage, package): (&str, Option<&Path>),
-    args: &[&str],
-    jobs: &str,
-) -> std::process::Output {
+/// `hd ARGS` in `dir` on `jobs` threads.
+fn run(dir: &Path, work: &Path, args: &[&str], jobs: &str) -> std::process::Output {
     // Its own object store: the toolchain key differs anyway, and the work
     // report counts this run's calls, serially (`hd_base::work::uncounted`
     // is process-wide).
-    // The Rust run keeps its own, so it reads nothing the ported run wrote.
-    let cache = dir.join(package.map_or("cache-rust", |_| "cache"));
+    let cache = dir.join("cache");
     crate::own_objects(&cache);
-    let mut command = crate::hd_cmd(dir, crate::counted_images(&cache));
-    if let Some(package) = package {
-        command
-            .env("HD_SELFHOST", stage)
-            .env("HD_SELFHOST_PATH", package);
-    }
-    command
+    crate::hd_cmd(dir, crate::counted_images(&cache))
         .env("HD_WORK", work)
         .env("HD_JOBS", jobs)
         .args(args)
@@ -425,7 +389,7 @@ fn a_program_checks_through_the_front_stage_which_parses_each_file_once() {
         std::fs::copy(fixture.join(file), dir.join(file)).unwrap();
     }
     let args = ["--repl", "session.in"];
-    let out = run_stage(&dir, &work, "", None, &args);
+    let out = run(&dir, &work, &args, "1");
     let transcript = std::fs::read_to_string(fixture.join("transcript.txt")).unwrap();
     assert_eq!(String::from_utf8_lossy(&out.stdout), transcript, "{out:?}");
     let report = std::fs::read_to_string(&work).unwrap();
@@ -529,7 +493,7 @@ fn a_repl_input_builds_the_import_index_of_all_of_std() {
     let dir = empty_package("hint-repl");
     let work = dir.join("work.json");
     std::fs::write(dir.join("session.in"), "missing()\n").unwrap();
-    let out = run_stage(&dir, &work, "", None, &["--repl", "session.in"]);
+    let out = run(&dir, &work, &["--repl", "session.in"], "1");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("`missing` is not defined"), "{out:?}");
     let program = include_str!("programs/selfhost/hint_homes.hd");
@@ -543,13 +507,10 @@ fn a_repl_input_builds_the_import_index_of_all_of_std() {
     assert!(counter(&report, "stage_parses") <= 50, "{report}");
 }
 
-/// The real check stage: the bodies hd checked are taken in place of the
-/// Rust checker's. The program builds to the bytes it builds to without
-/// the stage, a binding that a ported function assigns is read again and not
-/// taken for a constant, a module's initialization order sees the calls of a ported
-/// body, and hd reports the error of a wrong body as the Rust checker does.
+/// A build checks every body in the front stage, and the errors of a wrong
+/// one, and of a binding read before it is set, are reported.
 #[test]
-fn a_program_is_checked_and_built_through_the_ported_bodies() {
+fn a_program_is_checked_in_the_front_stage() {
     let dir = empty_package("checker");
     for (file, text) in [
         (
@@ -568,42 +529,26 @@ fn a_program_is_checked_and_built_through_the_ported_bodies() {
         std::fs::write(dir.join(file), text).unwrap();
     }
     let work = dir.join("work.json");
-    let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost");
-    let build = ["build"];
-    let mut images = Vec::new();
-    let mut taken = Vec::new();
-    // Without a stage, and through the front stage, which checks the units it
-    // resolved.
-    for package in [None, Some(package.as_path())] {
-        let out = run_stage(&dir, &work, "check", package, &build);
-        assert!(out.status.success(), "{out:?}");
-        images.push(std::fs::read(built(&dir)).unwrap());
-        let report = std::fs::read_to_string(&work).unwrap();
-        taken.push(counter(&report, "stage_bodies"));
-    }
-    assert!(images[0] == images[1], "the ported checker's build differs");
+    let taken = || counter(&std::fs::read_to_string(&work).unwrap(), "stage_bodies");
+    let out = run(&dir, &work, &["build"], "1");
+    assert!(out.status.success(), "{out:?}");
     // `numbers.hd`'s twenty-eight functions, three defaults, its
     // initialization, four methods of its errors, a forwarded one and a
     // function's facts, and what std's modules give.
-    assert!(taken[1] >= 38, "{taken:?}");
+    assert!(taken() >= 38, "{}", taken());
 
     std::fs::write(
         dir.join("src/early.hd"),
         include_str!("programs/selfhost/early.hd"),
     )
     .unwrap();
-    let rust = check_stage(&dir, &dir.join("rust.json"), "check", None);
-    let stderr = String::from_utf8_lossy(&rust.stderr);
+    let out = check(&dir, &work);
+    let stderr = String::from_utf8_lossy(&out.stderr);
     for code in ["top-level-read-before-initialization", "type-mismatch"] {
         assert!(stderr.contains(code), "{stderr}");
     }
-    let ported = check_stage(&dir, &work, "check", Some(&package));
-    assert_eq!(String::from_utf8_lossy(&ported.stderr), stderr);
-    assert_eq!(ported.status.code(), rust.status.code());
-    let report = std::fs::read_to_string(&work).unwrap();
-    // `through`, `limit`, `wrong` and the module's initialization, whose
-    // errors hd reports.
-    assert_eq!(counter(&report, "stage_bodies"), 4, "{report}");
+    // `through`, `limit`, `wrong` and the module's initialization.
+    assert_eq!(taken(), 4);
 }
 
 /// Each module of an import cycle is checked by its own job, on one thread or
@@ -621,7 +566,6 @@ fn the_modules_of_a_cycle_are_checked_apart() {
     ] {
         std::fs::write(dir.join("src").join(file).with_extension("hd"), text).unwrap();
     }
-    let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost");
     let cycle = "inline-always-uncopyable: `@inline(.Always)` functions cannot form a call cycle";
     let found = [
         &format!("src/left.hd:10:1: {cycle}"),
@@ -631,8 +575,7 @@ fn the_modules_of_a_cycle_are_checked_apart() {
     ];
     for jobs in ["1", "4"] {
         for args in [&["check"][..], &["check", "--tests"]] {
-            let stage = ("check", Some(package.as_path()));
-            let out = run_jobs(&dir, &dir.join("work.json"), stage, args, jobs);
+            let out = run(&dir, &dir.join("work.json"), args, jobs);
             let stderr = String::from_utf8_lossy(&out.stderr);
             for error in found {
                 assert_eq!(stderr.matches(error).count(), 1, "{error}\n{stderr}");
@@ -642,13 +585,12 @@ fn the_modules_of_a_cycle_are_checked_apart() {
     }
 }
 
-/// A match just under `MATCH_WORK` is the port's and builds to the same
-/// bytes; with one arm more it is `match-too-complex`, which each of the two
-/// reports in the same words. 500 guarded arms and `arms` arms `(0, k, _)` before a
+/// A match just under `MATCH_WORK` builds; with one arm more it is
+/// `match-too-complex`. 500 guarded arms and `arms` arms `(0, k, _)` before a
 /// final `_` take `1009 * arms + 4016` steps: `match_of_work` of
 /// `crates/hd_driver/tests/all/match_work.rs`, for these numbers.
 #[test]
-fn a_match_at_the_work_limit_is_the_ported_checkers() {
+fn a_match_at_the_work_limit_builds_and_one_past_it_does_not() {
     let dir = empty_package("match-work");
     let write = |arms: u64| {
         let mut text = String::new();
@@ -664,46 +606,21 @@ fn a_match_at_the_work_limit_is_the_ported_checkers() {
         std::fs::write(dir.join("src/main.hd"), text).unwrap();
     };
     let work = dir.join("work.json");
-    let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost");
+    let taken = || counter(&std::fs::read_to_string(&work).unwrap(), "stage_bodies");
     let most = (u64::from(hd_base::limits::MATCH_WORK) - 4016) / 1009;
     write(most);
-    let mut images = Vec::new();
-    for package in [None, Some(package.as_path())] {
-        let out = run_stage(&dir, &work, "check", package, &["build"]);
-        assert!(out.status.success(), "{out:?}");
-        images.push(std::fs::read(built(&dir)).unwrap());
-    }
-    assert!(images[0] == images[1], "the two builds differ");
-    let taken = |report: &Path| counter(&std::fs::read_to_string(report).unwrap(), "stage_bodies");
+    let out = run(&dir, &work, &["build"], "1");
+    assert!(out.status.success(), "{out:?}");
     // The build counts std's bodies too, so a check of an edit counts these.
     write(most - 1);
-    let out = check_stage(&dir, &work, "check", Some(&package));
+    let out = check(&dir, &work);
     assert!(out.status.success(), "{out:?}");
-    assert_eq!(taken(&work), 2);
+    assert_eq!(taken(), 2);
     write(most + 1);
-    let rust = check_stage(&dir, &dir.join("rust.json"), "check", None);
-    let ported = check_stage(&dir, &work, "check", Some(&package));
-    let stderr = String::from_utf8_lossy(&rust.stderr);
+    let out = check(&dir, &work);
+    let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("match-too-complex"), "{stderr}");
-    assert_eq!(String::from_utf8_lossy(&ported.stderr), stderr);
-    assert_eq!(ported.status.code(), rust.status.code());
-    assert_eq!(taken(&work), 2);
-}
-
-/// The one Wasm module `hd build` left in `dir`.
-fn built(dir: &Path) -> PathBuf {
-    let mut dirs = vec![dir.join("build")];
-    while let Some(at) = dirs.pop() {
-        for entry in std::fs::read_dir(at).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                dirs.push(path);
-            } else if path.extension().is_some_and(|e| e == "wasm") {
-                return path;
-            }
-        }
-    }
-    panic!("no module under {}", dir.display())
+    assert_eq!(taken(), 2);
 }
 
 #[test]
@@ -717,7 +634,7 @@ fn an_unknown_stage_name_is_refused() {
     assert_eq!(out.status.code(), Some(101), "{out:?}");
     assert!(
         String::from_utf8_lossy(&out.stderr).contains(
-            "HD_SELFHOST names `assemble`, which is no ported stage; the stages are: check, opt, code"
+            "HD_SELFHOST names `assemble`, which is no ported stage; the stages are: opt, code"
         ),
         "{out:?}"
     );

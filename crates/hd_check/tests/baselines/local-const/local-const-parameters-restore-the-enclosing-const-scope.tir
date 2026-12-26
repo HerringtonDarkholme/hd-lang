@@ -6,7 +6,7 @@ fn outer[N < const usize](value: Fixed[N]) -> Fixed[N]:
     fn first[B < const bool]() -> void:
 > app/main/outer
 >   local $0 value: Fixed[N] [param read]
->   local $3 value: Fixed[M] [param read]
+>   local $3 value: Fixed[outer#3] [param read]
 >   %0 = Block - : ()
 >   %1 = Closure #1 : fn() -> ()
 >   %14 = Block %13 : Fixed[N]
@@ -16,10 +16,10 @@ fn outer[N < const usize](value: Fixed[N]) -> Fixed[N]:
 >   %3 = Closure #2 : fn() -> ()
         pass
     fn keep[M < const usize](value: Fixed[M]) -> Fixed[M]:
->   %5 = Block %4 : Fixed[M]
->   %6 = Closure #3 : fn(Fixed[M]) -> Fixed[M]
+>   %5 = Block %4 : Fixed[outer#3]
+>   %6 = Closure #3 : fn(Fixed[outer#3]) -> Fixed[outer#3]
         value
->   %4 = Read copy [$3] : Fixed[M]
+>   %4 = Read copy [$3] : Fixed[outer#3]
     first::[true]()
 >   %7 = Closure #1 : fn() -> ()
 >   %8 = CallValue %7 [] : ()

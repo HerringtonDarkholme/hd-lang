@@ -1,6 +1,6 @@
 ## The ranked repairs of an error whose cause can be mended in more than one
-## way (`crates/hd_check/src/repair.rs`): each is a suggestion, in the order
-## of how likely it is what the program means, and none is applied by itself.
+## way: each is a suggestion, in the order of how likely it is what the program
+## means, and none is applied by itself.
 ##
 ## A repair asks the solver what a type implements and learns nothing from the
 ## answer, so the check goes on as without it.
@@ -47,7 +47,9 @@ use pkg.syntax.lexer.{Edit, Fix}
 use pkg.syntax.token.{KW_MUT, QUESTION}
 use pkg.tir.body.L_PARAM
 use pkg.types.canon.TraitRef
-use pkg.types.pool.{EMPTY_LIST, VOID}
+use pkg.types.few.Seen
+use pkg.types.pool.{EMPTY_LIST, I16, I32, I64, I8, Pool, TyMap, U16, U32, U64, U8, VOID}
+use pkg.types.unify.InferTable
 
 ## The value that `n`, an argument or a field, is given.
 pub fn value_of(ck: &Ck, n: usize) -> usize?:
@@ -80,10 +82,13 @@ fn insert(at: u32, text: string) -> Edit:
 fn around(span: Span, open: string, close: string) -> List[Edit]:
     [insert(span.lo, open), insert(span.hi, close)]
 
-# Offers `edits` with the last error.
+# Offers `edits` with the last error, as one of several that may be meant.
 fn guess(ck: &mut Ck, title: string, edits: List[Edit]) -> void:
+    offer(ck, title, false, edits)
+
+fn offer(ck: &mut Ck, title: string, exact: bool, edits: List[Edit]) -> void:
     match ck.m.reports.rows.last_mut():
-        .Some(row) => row.fixes.push(Fix { message: title, exact: false, edits })
+        .Some(row) => row.fixes.push(Fix { message: title, exact, edits })
         .None => pass
 
 # Whether the solved type `t` implements the trait `trait_`, which takes no
@@ -139,7 +144,7 @@ pub fn missing_else(ck: &mut Ck, want: u32, n: usize) -> void:
     span := ck.src.span(node)
     toks := &ck.src.parse.tokens
     row := toks.line_of(span.lo)
-    same := row == toks.line_of(ck.src.span(ck.parts(node)[1]).lo)
+    same := row == toks.line_of(ck.src.span(ck.part(node, 1)).lo)
     at := if same: span.hi else: line_end(&ck.src.parse.source, span.hi)
     leader := if same:
         " else: "
@@ -199,6 +204,61 @@ pub fn optional_text(ck: &mut Ck, t: u32, at: Span, short: bool) -> void:
         && implements(ck, of, ck.names.known.debug)
     ):
         offer(ck, "format with `debug`", "debug($v)")
+
+# What a type is where each literal that fell back to `usize` had another type.
+struct Fallen['a]:
+    infer: &'a InferTable
+    fell: &'a Seen[u32]
+    by: u32
+    any: bool = false
+
+impl['a] TyMap for Fallen['a]:
+    fn ty(&mut self, pool: &mut Pool, t: u32) -> u32:
+        if !pool.has_infer(t):
+            return t
+        if self.infer.class_of(pool, t).is_some_and(fn(c): self.fell.contains(&c)):
+            self.any = true
+            return self.by
+        at := self.infer.shallow(pool, t)
+        if at == t: pool.map_children(t, self) else: self.ty(pool, at)
+
+    fn row(&mut self, _pool: &mut Pool, r: u32) -> u32:
+        r
+
+## Whether the open type `t` would have the trait `bound` if its literals that
+## fell back to `usize` had another integer type.
+pub fn other_integer(ck: &mut Ck, t: u32, bound: u32) -> bool:
+    if ck.fell_back.is_empty():
+        return false
+    for by in [I32, I64, I8, I16, U8, U16, U32, U64]:
+        let mut as_ = Fallen { infer: &ck.infer, fell: &ck.fell_back, by: u32(by) }
+        self_ty := as_.ty(&mut ck.names.pool, t)
+        goal := as_.ty(&mut ck.names.pool, bound)
+        if !as_.any:
+            return false
+        plain := ck.names.pool.without_bindings(goal)
+        for (trait_, args) in ck.names.pool.trait_value(plain):
+            if ck.names.pool.has_poison(self_ty) || ck.names.pool.has_poison(goal):
+                return false
+            match ck.m.bounds.judge(TraitRef { trait_, self_ty, args }):
+                .Proves(_) => return true
+                _ => pass
+    false
+
+## A text shows in braces the list or map of the type `t` that the name at `n`
+## has.
+pub fn collection_text(ck: &mut Ck, t: u32, n: usize) -> void:
+    of := ck.infer.resolve(&mut ck.names.pool, t)
+    let (list, map) = (ck.names.known.list, ck.names.known.map)
+    held := ck.nominal(of).is_some_and(fn(d): d._0 == list || d._0 == map)
+    if !held || ck.src.kind(n) != NAME_EXPR:
+        return
+    if (
+        named(ck, "debug", ck.names.item("std.format", "debug"))
+        && implements(ck, of, ck.names.known.debug)
+    ):
+        edits := around(ck.src.span(n), "debug(", ")")
+        offer(ck, "format the collection with `debug`", true, edits)
 
 # The operators whose two operands have one type.
 let MIXING: List[u16] = [
@@ -267,7 +327,7 @@ pub fn void_try(ck: &mut Ck, t: u32, n: usize) -> void:
     let .Some(token) = ck.src.direct_token(n, QUESTION) else:
         return
     question := ck.src.token_span(token)
-    tried := ck.src.span(ck.parts(n)[0])
+    tried := ck.src.span(ck.part(n, 0))
     let (over, _) = holder(ck, n)
     statement := if ck.src.kind(over) == EXPR_STMT: Option.Some(ck.src.span(over)) else: .None
     let mut kept: List[Edit] = match &statement:
@@ -320,7 +380,7 @@ pub fn one_element(ck: &mut Ck, got: u32, inner: u32, n: usize) -> void:
         return
     if ck.src.kind(callee) != FIELD_EXPR:
         return
-    let .Ok(.Some(base)) = ck.peek(ck.parts(callee)[0]) else:
+    let .Ok(.Some(base)) = ck.peek(ck.part(callee, 0)) else:
         return
     let of = ck.infer.resolve(&mut ck.names.pool, base)
     while true:
@@ -399,7 +459,7 @@ pub fn result_patterns(ck: &mut Ck, subject: u32, p: usize) -> void:
         .Some(_) if implements(ck, payload, ck.names.known.copy) => ").as_ref().ok().copied()"
         .Some(true) => ").as_mut().ok()"
         .Some(false) => ").as_ref().ok()"
-    span := ck.src.span(ck.parts(matched)[0])
+    span := ck.src.span(ck.part(matched, 0))
     guess(ck, "turn the Result into an optional before matching", around(span, "(", suffix))
 
 ## The read-only reference at `n` to a value of the type `inner` stands where a
@@ -503,7 +563,7 @@ let STD: List[(string, string)] = [
     ),
     (
         "std.format",
-        "pub trait Display:\n    fn to_string(&self) -> string\n    fn write(&self, out: &mut i32) -> void\n\nimpl Display for i32:\n    fn to_string(&self) -> string: \"\"\n    fn write(&self, out: &mut i32) -> void: pass\n\nimpl Display for string:\n    fn to_string(&self) -> string: \"\"\n    fn write(&self, out: &mut i32) -> void: pass\n\npub trait Debug\n\nimpl[T < Debug] Debug for T?\n\nimpl Debug for i32\n\npub fn debug[T < Debug](value: T) -> string: \"\"\n",
+        "use std.collections.list.List\n\nimpl[T < Debug] Debug for List[T]\n\npub trait Display:\n    fn to_string(&self) -> string\n    fn write(&self, out: &mut i32) -> void\n\nimpl Display for i32:\n    fn to_string(&self) -> string: \"\"\n    fn write(&self, out: &mut i32) -> void: pass\n\nimpl Display for string:\n    fn to_string(&self) -> string: \"\"\n    fn write(&self, out: &mut i32) -> void: pass\n\npub trait Debug\n\nimpl[T < Debug] Debug for T?\n\nimpl Debug for i32\n\npub fn debug[T < Debug](value: T) -> string: \"\"\n",
     ),
     (
         "std.text",
@@ -600,6 +660,18 @@ tests:
         # Neither the value nor what it may hold has a text.
         assert_equal(
             repairs("struct P: pass\nfn f(n: P?) -> string:\n    \"\$n\"\n"),
+            ["unsatisfied-trait-bound"],
+        )
+
+    it("writes `debug` around a list that braces name in a text"):
+        list := "use std.collections.list.List\n"
+        assert_equal(
+            repairs("${list}fn f(n: List[i32]) -> string:\n    \"a \${n} b\"\n"),
+            ["unsatisfied-trait-bound", "format the collection with `debug`: \"a \${debug(n)} b\""],
+        )
+        # Without braces the text has no place for it.
+        assert_equal(
+            repairs("${list}fn f(n: List[i32]) -> string:\n    \"a \$n\"\n"),
             ["unsatisfied-trait-bound"],
         )
 

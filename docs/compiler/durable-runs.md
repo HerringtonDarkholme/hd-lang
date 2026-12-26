@@ -179,7 +179,7 @@ replay.
 `std.durable.step_do!(name, body)` runs `body` as one step; `step_key()`
 returns its key. `@step` on a `!` function checks its body as
 `step_do!(NAME): BODY`, with `NAME` the function's path, so every call of
-it runs the step (`hd_check::step`). `hd lint` warns about a step called
+it runs the step (`selfhost/src/check/step.hd`). `hd lint` warns about a step called
 by name inside a step (`nested-step`).
 
 **Its own instance.** In a durable run, a step runs as a worker crossing

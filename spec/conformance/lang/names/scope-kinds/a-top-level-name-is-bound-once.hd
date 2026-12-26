@@ -1,0 +1,4 @@
+# test: a module's top level binds a name once
+# Spec 03 Scope Kinds: names.bind.no-redeclare.
+first := 1
+let (second, first) = (3, 4) # diagnostic: duplicate-binding

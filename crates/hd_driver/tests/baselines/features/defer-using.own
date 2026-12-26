@@ -207,8 +207,8 @@ fn with_using(log: *mut List[string], s: string) -> usize:
 >   local $2 $ref: Res [read assigned captured captured-assigned]
 >   local $3 r: *mut Res [:= read assigned]
 >   local $4 self: string [read]
->   %0 = Retain %27 Entry local $0 #0 : ()
->   %1 = Retain %27 Entry local $1 #0 : ()
+>   %0 = Retain %30 Entry local $0 #0 : ()
+>   %1 = Retain %30 Entry local $1 #0 : ()
     using r = box(Res { name: s, log: log })
 >   %2 = Read move [$1] : string
 >   %3 = Intrinsic Empty [] : ()
@@ -220,13 +220,16 @@ fn with_using(log: *mut List[string], s: string) -> usize:
 >   %9 = Ref take mut [$2] : *mut Res
 >   %10 = Store [$3] %9 : ()
 >   %20 = Read borrow [$3] : *mut Res
->   %21 = Call std/ops/Disposable.dispose for Res [$()] via Impl (%20) : ()
->   %22 = Block - : ()
->   %23 = Scope %22 - : ()
->   %24 = Drop [$3] : ()
->   %25 = Block %18 : usize
->   %26 = Scope %25 [] : usize
->   %27 = Block %26 : usize
+>   %21 = LoanBegin %20 #0 : ()
+>   %22 = LoanBegin %20 #2 : ()
+>   %23 = Call std/ops/Disposable.dispose for Res [$()] via Impl (%20) : ()
+>   %24 = LoanClose %21 : ()
+>   %25 = Block - : ()
+>   %26 = Scope %25 - : ()
+>   %27 = Drop [$3] : ()
+>   %28 = Block %18 : usize
+>   %29 = Scope %28 [] : usize
+>   %30 = Block %29 : usize
     r.name.len()
 >   %11 = Read borrow [*$3 .name] : string
 >   %12 = LoanBegin %11 #0 : ()

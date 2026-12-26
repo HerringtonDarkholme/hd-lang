@@ -1,14 +1,15 @@
 ## What an implementation owes its trait beside its methods: the supertraits
 ## (`trait.super.impl-bounds`), the bounds on its associated types
 ## (`trait.assoc.bound-impl`), the field it delegates to (`trait.by.*`), and
-## what `Drop`, `AutoClosing`, a marker and a derived newtype ask of it. The
-## end of `ItemCheck::item` in `crates/hd_check/src/header.rs`.
+## what `Drop`, `AutoClosing`, a marker and a derived newtype ask of it.
 ##
 ## Cost: a goal for each supertrait and each bound of an associated type, and
 ## one walk of a type's members for a `Drop`.
 use std.collections.Set
+use pkg.check.bounds.Bounds
 use pkg.check.conform.mentions
 use pkg.check.deps.outlives.{Written, argument_lifetimes, goal_lifetimes, goal_tuple}
+use pkg.check.lacks.float_note
 use pkg.check.header.{Fault, Heads}
 use pkg.check.written.{ask, binding_misses, check_type, fails, normal, trait_args}
 use pkg.resolve.item.{
@@ -23,6 +24,7 @@ use pkg.resolve.item.{
     WRITTEN,
     is_impl,
 }
+use pkg.resolve.names.Names
 use pkg.resolve.src.{Span, Src}
 use pkg.resolve.state.STATIC_LIFETIME
 use pkg.syntax.kind.{ASSOCIATED_TYPE_DECL, BLOCK}
@@ -159,7 +161,7 @@ fn closes(h: &mut Heads, self_ty: u32) -> void:
         def := h.names.item("std.ops", name)
         match protocol(h, self_ty, def):
             .Some(.Fails(_)) => pass
-            # What the port cannot tell, or a proof past the limit, is no
+            # What the checker cannot tell, or a proof past the limit, is no
             # second error.
             _ => some = true
     if !some:
@@ -259,15 +261,7 @@ fn assoc_bounds(h: &mut Heads, data: &ImplData) -> void:
             bound := h.names.pool.subst_trait_params(b, data.trait_def, .Some(data.self_ty), &args)
             match ask(h, to, bound, 0):
                 .Some(.Fails(_)) =>
-                    ord := h.names.pool.trait_value(bound)
-                        .is_some_and(fn(v): v._0 == h.names.known.ord)
-                    float := match h.names.pool.get(to):
-                        .Prim(p) => is_float(p)
-                        _ => false
-                    note := if ord && float:
-                        "; NaN is unordered; use `total_cmp` for a total order, e.g. `sort_by(fn(a, b): a.total_cmp(*b))`"
-                    else:
-                        ""
+                    note := float_note(&*h.names, to, bound)
                     message := "${h.show(data.self_ty)} binds `${h.names.display_name(a)}` to ${h.show(to)}, which does not implement ${h.show(bound)}$note"
                     h.report(0, "unsatisfied-trait-bound", message)
                 .Some(.Holds(p, _, _)) =>
@@ -327,7 +321,9 @@ fn told(h: &mut Heads, answer: bool?) -> bool:
     match answer:
         .Some(found) => found
         .None =>
-            h.leave("local-reference-escapes: a proof that cannot be read")
+            h.leave(
+                "ruled out: a proof that cannot be read (name resolution gives each declaration it names)",
+            )
             false
 
 # Whether the embedded field `field` of the struct `item`, at the arguments of
@@ -336,12 +332,39 @@ fn told(h: &mut Heads, answer: bool?) -> bool:
 # field's type writes the struct's own lifetimes and parameters, which the
 # target gives.
 fn field_escapes(h: &mut Heads, proof: u32, data: &ImplData, item: &Item, field: &Field) -> bool:
+    asked := (
+        data.trait_args,
+        argument_lifetimes(&mut h.bounds.slots, data.trait_args, &data.trait_slots),
+    )
+    told(h, member_escapes(h.bounds, h.names, proof, data, item, field, &asked))
+
+## [`field_escapes`] for a member of a struct or an enum and the trait
+## arguments `asked`, with the lifetimes of their slots. `.None` for a proof
+## that cannot be read.
+pub fn member_escapes(
+    bounds: *mut Bounds,
+    names: *mut Names,
+    proof: u32,
+    data: &ImplData,
+    item: &Item,
+    field: &Field,
+    asked: &(u32, List[List[u16]]),
+) -> bool?:
     if proof == NO_PROOF:
-        return false
-    let .Some((_, list)) = h.names.pool.adt(data.self_ty) else:
-        return false
-    args := h.names.pool.list_items(list)
-    ls := &mut h.bounds.slots
+        return .Some(false)
+    let .Some((_, list)) = names.pool.adt(data.self_ty) else:
+        return .Some(false)
+    args := names.pool.list_items(list)
+    ls := &mut bounds.slots
+    pattern := goal_tuple(&mut names.pool, field.ty, asked._0)
+    of := names.pool.subst_owner(field.ty, item.def, &args)
+    goal := goal_tuple(&mut names.pool, of, asked._0)
+    if data.kind == DERIVED:
+        # A `@derive` is for the type at its own parameters and lifetimes.
+        let mut declared = ls.slot_lifetimes(field.ty, &field.lifetimes)
+        for part in &asked._1:
+            declared.extend(part.clone())
+        return bounds.escapes(proof, pattern, goal, &Written { declared })
     target := ls.slot_lifetimes(data.self_ty, &data.self_lifetimes)
     let mut params: List[List[u16]] = []
     let from: usize = 0
@@ -361,13 +384,9 @@ fn field_escapes(h: &mut Heads, proof: u32, data: &ImplData, item: &Item, field:
                 .None if l == STATIC_LIFETIME => l
                 .None => 0
         )
-    for part in argument_lifetimes(ls, data.trait_args, &data.trait_slots):
-        declared.extend(part)
-    pattern := goal_tuple(&mut h.names.pool, field.ty, data.trait_args)
-    of := h.names.pool.subst_owner(field.ty, item.def, &args)
-    goal := goal_tuple(&mut h.names.pool, of, data.trait_args)
-    w := Written { declared, owner: item.def, params }
-    told(h, h.bounds.escapes(proof, pattern, goal, &w))
+    for part in &asked._1:
+        declared.extend(part.clone())
+    bounds.escapes(proof, pattern, goal, &Written { declared, owner: item.def, params })
 
 # `impl Tr for S by f`: the embedded field `f` implements the trait, and no
 # method takes a counted receiver, which a forwarding method cannot pass on

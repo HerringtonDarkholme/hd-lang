@@ -1,6 +1,5 @@
 ## The origin slots of types (`ref.dep.position`), and how the slots of a
-## declared type lie in its instance: a port of `dep_results.rs`'s `Layout`,
-## `Layouts` and `line_up`.
+## declared type lie in its instance.
 ##
 ## Cost: each type is laid out once for a [`Layouts`]' lifetime, a part with
 ## no slots is entered once, and a line-up checks each distinct pair of parts
@@ -8,7 +7,7 @@
 use std.cmp.min
 use std.collections.Set
 use pkg.check.by_type.{ByType, by_type}
-use pkg.check.deps.escape.{Escapes, holds_local_ref}
+use pkg.check.deps.escape.{Escapes, NOWHERE, escape_in, holds_local_ref}
 use pkg.resolve.item.{Field, Generic}
 use pkg.resolve.state.{STATIC_LIFETIME, Unit}
 use pkg.types.intern.NONE
@@ -165,6 +164,8 @@ pub struct Layouts:
     lined: Map[(u32, u32, bool), (*List[Key])?] = {}
     ## Whether each type asked about is past the limit of slots.
     pub counts: SlotCounts
+    # The types of values that no rule of a finished body refuses.
+    sound: ByType[bool] = by_type(false)
     ## The types entered, for cost tests.
     pub work: usize = 0
 
@@ -173,9 +174,7 @@ pub fn layouts(u: *mut Unit, suspend: u32) -> Layouts:
     Layouts { u, suspend, counts: SlotCounts::new(suspend) }
 
 pub fn is_dyn(pool: &Pool, t: u32) -> bool:
-    match pool.get(t):
-        .TraitValue(_, _, _) => true
-        _ => false
+    pool.is_trait_value(t)
 
 ## Whether `t` is a direct function value, which has one checker-only slot
 ## for the origins its closure captured.
@@ -235,6 +234,12 @@ fn writable(pool: &Pool, t: u32) -> bool:
 ## with no slot of its own passes whole, and whether it holds a trait value
 ## or an opaque type. Each distinct part is entered once.
 pub fn bare_parts(pool: &Pool, t: u32) -> (List[(u32, u16)], bool):
+    match pool.get(t):
+        .TraitValue(_, _, _) => return ([], true)
+        .Opaque(_, _, _, _, _) => return ([], true)
+        .Param(owner, index) => return ([(owner, index)], false)
+        _ if !pool.has_param(t) => return ([], false)
+        _ => pass
     let mut out: List[(u32, u16)] = []
     let other = false
     let mut seen: Set[u32] = Set::new()
@@ -333,6 +338,22 @@ impl Layouts:
             self.at.set(t, u32(self.all.len()))
             self.all.push(l)
         l
+
+    ## Whether a body may have a value of type `t`, as far as its type says:
+    ## it has no more slots than [`SlotCounts`] allows, and keeps no local
+    ## reference where none may stand. Cost: one read, once it holds.
+    pub fn is_sound(&mut self, t: u32) -> bool:
+        pool := &mut self.u.names.pool
+        if !pool.has_ref(t) || self.sound.get(t):
+            return true
+        if (
+            pool.has_poison(t)
+            || self.counts.over(pool, t)
+            || escape_in(pool, t, true, &mut self.escapes) != NOWHERE
+        ):
+            return false
+        self.sound.set(t, true)
+        true
 
     ## Whether a value of type `t` may have origins.
     pub fn holds(&mut self, t: u32) -> bool:

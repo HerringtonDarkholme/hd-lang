@@ -1,15 +1,14 @@
 ## Why a change may not write a place: the one report behind `not-writable`,
 ## `non-reassignable-binding` and `non-reassignable-parameter-binding` of
 ## `&mut`, a call of a `&mut self` method, a store to a field and a call of an
-## `FnMut` value (`crates/hd_check/src/writable.rs`). The change picks the
-## sentence; what blocks it, and how its binding was declared, pick the
-## clause, the code and the fix.
+## `FnMut` value. The change picks the sentence; what blocks it, and how its
+## binding was declared, pick the clause, the code and the fix.
 use pkg.check.noted.note_write
 use pkg.check.body.{Ck, Spot}
 use pkg.check.naming.mut_fix
 use pkg.check.earlier.Earlier
 use pkg.check.repair.writable_reference
-use pkg.check.report.{position, report, shown, spoiled}
+use pkg.check.report.{position, report, shown, soften, spoiled}
 use pkg.syntax.lexer.{Edit, Fix}
 use pkg.resolve.src.Src
 use pkg.syntax.kind.{BINDING_PATTERN, LET_STMT, USING_STMT}
@@ -169,6 +168,7 @@ fn blocked(ck: &mut Ck, b: string, kind: Kind, change: &Change, at: usize) -> vo
         (_, .Short) => "$lead`$b` never changes; bind it with `let mut`"
         (_, .Let) => "$lead`$b` is not `let mut`; bind it with `let mut`"
     report(ck, code, at, says)
+    soften(ck)
 
 # The fix that makes the local `name`, declared at `decl`, writable. `&mut` and
 # a store to a field leave a `:=` binding to the author, who may want a copy

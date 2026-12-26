@@ -15,7 +15,18 @@ use std.num.Integer
 use std.mem.{replace, take}
 use pkg.syntax.codes.CODES
 use pkg.syntax.green.{Events, GreenTree, START, build}
-use pkg.syntax.lexer.{CONTINUES_STRING, DOC, Diagnostic, Edit, Fix, Lexed, NONE, TokenBuf, lex}
+use pkg.syntax.lexer.{
+    CONTINUES_STRING,
+    DOC,
+    Diagnostic,
+    Edit,
+    Fix,
+    Lexed,
+    NONE,
+    TokenBuf,
+    copied,
+    lex,
+}
 use pkg.syntax.layout.{
     DEDENT,
     EOF,
@@ -309,6 +320,7 @@ let PARAMS_FUNCTION: u8 = 0
 let PARAMS_CLOSURE: u8 = 1
 let PARAMS_ENUM: u8 = 2
 let PARAMS_VARIANT: u8 = 3
+let PARAMS_METHOD: u8 = 4
 
 # What `suite_items` parses for each item: a statement, a match arm, or
 # the member of a declaration's block.
@@ -341,6 +353,9 @@ let CHAIN_TOO_LONG: string = "an expression chains more operators and postfix op
 
 # `grammar.type.rest.elsewhere`.
 let REST_ELSEWHERE: string = "a rest element is only allowed last in a tuple type or a function parameter list"
+
+# `grammar.fn.receiver`.
+let RECEIVER_ELSEWHERE: string = "`self` is the receiver of a method, and this function is in no trait or implementation"
 
 # `grammar.pattern.mut-let-only`.
 let MUT_LET_ONLY: string = "'mut' before a binding name is only valid in a 'let' pattern"
@@ -978,7 +993,7 @@ impl Parser:
                 greatest = reach_hi
             reach.push(greatest)
         unclosed := unclosed_scopes(&toks, lexed)
-        text := match string::from_utf8(src.clone()):
+        text := match string::from_utf8(copied(&src)):
             .Ok(text) => text
             .Err(_) => ""
         comments := toks.com_kind.len()
@@ -2173,7 +2188,7 @@ impl Parser:
             self.generic_params(GENERICS_FUNCTION)
         own := take(&mut self.declared_generics)
         if self.at(L_PAREN):
-            self.param_list(PARAMS_FUNCTION)
+            self.param_list(if owner == OWNER_FREE: PARAMS_FUNCTION else: PARAMS_METHOD)
         else:
             self.expected("'(' after the function name")
         if self.eat(ARROW):
@@ -2326,14 +2341,16 @@ impl Parser:
     fn param_list(&mut self, mode: u8) -> void:
         marker := self.start()
         self.bump()
+        let first = true
         while !self.at(R_PAREN) && self.current() != NO_KIND:
-            self.parameter(mode)
+            self.parameter(mode, first)
+            first = false
             if !self.list_sep(R_PAREN, true, false):
                 break
         _ := self.expect_token(R_PAREN, "')'")
         _ := self.complete(marker, PARAMETER_LIST)
 
-    fn parameter(&mut self, mode: u8) -> void:
+    fn parameter(&mut self, mode: u8, first: bool) -> void:
         self.attach_docs()
         marker := self.start()
         while self.at(AT):
@@ -2342,7 +2359,7 @@ impl Parser:
             _ := self.expr(CTX_CONTINUED)
             _ := self.complete(decorator, DECORATOR)
         self.attach_docs()
-        if mode == PARAMS_FUNCTION:
+        if mode == PARAMS_FUNCTION || mode == PARAMS_METHOD:
             # grammar.fn.param-mut, grammar.fn.receiver-ref,
             # grammar.fn.receiver-counted, ref.lifetime.receiver.
             amp := self.at(AMP)
@@ -2360,6 +2377,11 @@ impl Parser:
             binding := self.pos()
             _ := self.eat(KW_MUT)
             if self.at(KW_SELF_VALUE):
+                # grammar.fn.receiver
+                if mode == PARAMS_FUNCTION:
+                    self.error("syntax-error", RECEIVER_ELSEWHERE)
+                else if !first:
+                    self.error("syntax-error", "a receiver is the first parameter of its method")
                 self.bump()
             else:
                 _ := self.expect_name("a parameter name")
@@ -5168,6 +5190,20 @@ tests:
             assert_equal(found, constants, reason=arguments)
         # An unclosed bracket ends the scan with the file.
         assert(!parse("let v: F[A[B[C, D\n".to_utf8()).diagnostics.is_empty())
+
+    it("a receiver is the first parameter of a method"):
+        elsewhere := RECEIVER_ELSEWHERE
+        for (source, says) in [
+            ("fn f(self) -> void: pass\n", elsewhere),
+            ("fn f(x: i32, &mut self) -> void: pass\n", elsewhere),
+            (
+                "impl A:\n    fn f(x: i32, self) -> void: pass\n",
+                "a receiver is the first parameter of its method",
+            ),
+            ("trait T:\n    fn f(&self, x: i32) -> void\n", ""),
+        ]:
+            found := [for d in &parse(source.to_utf8()).diagnostics => d.message].join("; ")
+            assert_equal(found, says, reason=source)
 
     it("reports a comparison chain once"):
         parsed := parse("x := a < b < c\n".to_utf8())

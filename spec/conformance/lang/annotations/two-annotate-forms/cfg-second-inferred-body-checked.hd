@@ -1,0 +1,9 @@
+# test: both bodies of a configured pair that writes no result type are checked
+# Spec 14 Build-Profile Bodies: annot.cfg.checked.
+@cfg(.Debug)
+fn selected():
+    1
+
+@cfg(.Release)
+fn selected():
+    missing # diagnostic: unknown-name

@@ -66,24 +66,17 @@ fn again(photo: Photo?) -> u32:
     let local = photo
 > app/main/again
 >   local $0 photo: Photo? [param read]
->   %16 = Block %15 : u32
+>   %6 = Block %5 : u32
     let n = match local:
 >   %0 = Read borrow [$0] : Photo?
->   %10 = Block - : never
->   %11 = Match %0 [%10 %2 %4] : u32
+>   %1 = Intrinsic TagMap [%0 1:u64 0:u64 1:u64 1:u64 0:u64] : u32
         .Some(_) => u32(1)
->   %1 = Coerce 1:u32 [Identity -] : u32
->   %2 = Block %1 : u32
->   %6 = Block - : never
->   %9 = SwitchTag %0 [#1 %6 %8] : never
         .None => 0
->   %3 = Coerce 0:u32 [Identity -] : u32
->   %4 = Block %3 : u32
     n + width(local)
->   %12 = Read move [$0] : Photo?
->   %13 = Intrinsic Empty [] : ()
->   %14 = Call app/main/width[] (%12) : u32
->   %15 = Prim Add [%11 %14] : u32
+>   %2 = Read move [$0] : Photo?
+>   %3 = Intrinsic Empty [] : ()
+>   %4 = Call app/main/width[] (%2) : u32
+>   %5 = Prim Add [%1 %4] : u32
 >   exit sub 0 drops [$0]
 
 fn width(photo: Photo?) -> u32:
@@ -114,29 +107,27 @@ fn part(pair: Pair) -> u32:
 > app/main/part
 >   local $0 pair: Pair [param read]
 >   local $2 p: Photo [read assigned]
->   %23 = Block %22 : u32
+>   %21 = Block %20 : u32
     let n = match local.left:
 >   %0 = Read move [$0 .left] : Photo?
 >   %1 = Intrinsic Empty [] : ()
->   %17 = Block - : never
->   %18 = Match %0 [%17 %6 %8] : u32
+>   %15 = Block - : never
+>   %16 = Match %0 [%15 %5 %6] : u32
         .Some(p) => keep(p)
 >   %2 = Read move [$2] : Photo
 >   %3 = Intrinsic Empty [] : ()
 >   %4 = Call app/main/keep[] (%2) : u32
->   %5 = Coerce %4 [Identity -] : u32
->   %6 = Block %5 : u32
->   %9 = Read move [%0 as #1 .0] : Photo
->   %10 = Intrinsic Empty [] : ()
->   %11 = Store [$2] %9 : ()
->   %13 = Block - : never
->   %16 = SwitchTag %0 [#1 %13 %15] : never
+>   %5 = Block %4 : u32
+>   %7 = Read move [%0 as #1 .0] : Photo
+>   %8 = Intrinsic Empty [] : ()
+>   %9 = Store [$2] %7 : ()
+>   %11 = Block - : never
+>   %14 = SwitchTag %0 [#1 %11 %13] : never
         .None => 0
->   %7 = Coerce 0:u32 [Identity -] : u32
->   %8 = Block %7 : u32
+>   %6 = Block 0:u32 : u32
     n + width(local.right)
->   %19 = Read move [$0 .right] : Photo?
->   %20 = Intrinsic Empty [] : ()
->   %21 = Call app/main/width[] (%19) : u32
->   %22 = Prim Add [%18 %21] : u32
+>   %17 = Read move [$0 .right] : Photo?
+>   %18 = Intrinsic Empty [] : ()
+>   %19 = Call app/main/width[] (%17) : u32
+>   %20 = Prim Add [%16 %19] : u32
 >   exit sub 0 drops [$0]

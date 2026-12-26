@@ -743,6 +743,6 @@ pub let RUNTIME_IMPORTS: List[string] = [
 ]
 
 ## The host primitives, imports of module `hd:prim`: the std intrinsics whose
-## body is the host's (the `hd_iface::intrinsics` table lists every
-## intrinsic, and the linear backend's `host_prim` lowers these).
+## body is the host's (`src/resolve/intrinsics.hd` lists every intrinsic,
+## and the linear backend's `host_prim` lowers these).
 pub let PRIMITIVES: List[string] = ["string_lower", "string_upper", "snapshot_update"]

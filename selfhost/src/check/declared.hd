@@ -42,7 +42,6 @@ use std.collections.Set
 ## Checks the facts of each declaration of `heads`, and adds their bodies to
 ## `out`.
 pub fn check_declarations(m: *Module, heads: &List[Head], out: &mut List[Checked]) -> void:
-    names := m.u.names
     for h in heads:
         places := decorated(m.src, h.node)
         block := match m.u.item(h.def):
@@ -84,11 +83,14 @@ fn emit(m: *Module, h: &Head, work: Work, out: &mut List[Checked]) -> void:
     let mut taken = Taken {}
     names.pool.begin_body()
     let checked: Result[Body, Declined] = match (m.u.item(h.def), &work):
-        (.None, _) => .Err("facts of a declaration with no item")
+        (.None, _) =>
+            .Err(
+                "ruled out: facts of a declaration with no item (name resolution gives each one it names)",
+            )
         (.Some(item), .Annotations(lines)) =>
             annotate_body(m, &at, item, def, lines, &mut uses, &mut taken)
         (.Some(item), .Facts(sources, _)) =>
-            facts_body(m, &at, def, item.own_generics(), sources, &mut uses, &mut taken)
+            facts_body(m, &at, def, &item.own_generics(), sources, &mut uses, &mut taken)
     names.pool.end_body()
     let (body, refusal) = outcome(m, (def, h.node), checked, &mut taken)
     out.push(Checked { def, node, body, refusal, kind: FACT, part, uses, taken })
@@ -99,20 +101,24 @@ fn emit(m: *Module, h: &Head, work: Work, out: &mut List[Checked]) -> void:
 ## nodes, which are in preorder, without those bodies.
 pub fn decorated(src: &Src, decl: usize) -> List[usize]:
     let mut out: List[usize] = []
-    let mut bodies: Set[usize] = Set::new()
     end := src.end(decl)
+    # The bodies among the nodes, by their distance from `decl`.
+    let mut bodies: List[bool] = List::filled(end - decl, false)
     let at = decl
     while at < end:
-        if bodies.contains(&at):
+        if bodies[at - decl]:
             at = src.end(at)
             continue
         let found = false
         is_fn := src.kind(at) == FN_DECL
-        for c in src.children(at):
+        let c = at + 1
+        last := src.end(at)
+        while c < last:
             kind := src.kind(c)
             found = found || kind == DECORATOR
             if is_fn && kind == BLOCK:
-                _ := bodies.insert(c)
+                bodies[c - decl] = true
+            c = src.end(c)
         if found:
             out.push(at)
         at += 1
@@ -200,7 +206,7 @@ fn annotate_body(
     uses: &mut Uses,
     taken: &mut Taken,
 ) -> Result[Body, Declined]:
-    let mut ck = checker(m, at, def, item.own_generics(), u32(VOID))?
+    let mut ck = checker(m, at, def, &item.own_generics(), u32(VOID))?
     root := ck.b.open_block()
     annotate := m.u.names.known.annotate
     let mut written: List[u32] = []

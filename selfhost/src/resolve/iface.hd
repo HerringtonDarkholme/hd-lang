@@ -270,10 +270,10 @@ pub fn encode_dependency(
 ) -> List[u8]:
     let mut w = writer()
     w.blob(&entry.blob)
-    w.bytes.extend(entry.private_names.clone())
-    w.bytes.extend(entry.loop_names.clone())
-    w.bytes.extend(encode_names(broken))
-    w.bytes.extend(entry.module_uses.clone())
+    w.raw(&entry.private_names)
+    w.raw(&entry.loop_names)
+    w.append(encode_names(broken))
+    w.raw(&entry.module_uses)
     encode_paths(&mut w, modules)
     w.hash(entry.deep)
     w.bytes
@@ -308,7 +308,7 @@ fn encode_anchors(items: &List[*Item], modules: &List[List[AnchorRow]]) -> List[
                 .None => pass
     let mut out = writer()
     out.len(n)
-    out.bytes.extend(w.bytes)
+    out.append(w.bytes)
     out.bytes
 
 # The read list of the header lowering (`read_list`): each module asked
@@ -377,8 +377,8 @@ fn visible_hash(
             _ => reached.push(*it)
     outside := [for e in exports if !own.contains_key(&e.def) => e.clone()]
     let mut w = tagged("iface-transitive")
-    w.bytes.extend(encode_items(names, &reached, &outside, &[]))
-    w.bytes.extend(uses.clone())
+    w.append(encode_items(names, &reached, &outside, &[]))
+    w.raw(uses)
     finish(&w)
 
 ## The interface of the resolved unit `built`. `world` is what its lowering read.
@@ -435,7 +435,7 @@ pub fn write_iface(
     broken := &built.names.broken_names
     if !broken.is_empty():
         let mut w = tagged("iface-broken")
-        w.bytes.extend(encode_names(broken))
+        w.append(encode_names(broken))
         rows := finish(&w)
         heads = broken_hash(heads, rows)
         api = broken_hash(api, rows)
@@ -443,8 +443,8 @@ pub fn write_iface(
     private_names := encode_names(&built.names.private_names)
     loop_names := encode_names(&built.names.loop_names)
     let mut both = tagged("iface-names")
-    both.bytes.extend(private_names.clone())
-    both.bytes.extend(loop_names.clone())
+    both.raw(&private_names)
+    both.raw(&loop_names)
     IfaceOut {
         blob,
         anchors: encode_anchors(&items, &built.anchors),
@@ -479,7 +479,7 @@ fn encode_module_uses(rows: &List[(string, string, string)]) -> List[u8]:
 fn uses_hash(h: Hash128, uses: &List[u8]) -> Hash128:
     let mut w = tagged("iface-uses")
     w.hash(h)
-    w.bytes.extend(uses.clone())
+    w.raw(uses)
     finish(&w)
 
 ## The interface a dependent unit reads of a resolved one: what
@@ -545,8 +545,8 @@ tests:
         let mut w = writer()
         w.blob(&encode_items(names, &all, &[], &[]))
         for _ in 0..3:
-            w.bytes.extend(encode_names(&[("app", "hidden")]))
-        w.bytes.extend(encode_module_uses(&[("app", "local", "std.text")]))
+            w.append(encode_names(&[("app", "hidden")]))
+        w.append(encode_module_uses(&[("app", "local", "std.text")]))
         encode_paths(&mut w, &["app"])
         w.hash(Hash128 { lo: 1, hi: 2 })
         # The driver writes the names of another run.

@@ -1,0 +1,15 @@
+# test: a match on a value of type `void` runs what gives it
+# Spec 06 Unit Pattern: flow.match.unit.
+# expect-stdout: ran
+# expect-stdout: 1 2
+use std.console.{Console, println}
+
+fn ran() -> void $ Console:
+    println("ran")
+
+pub fn main() -> void $ Console:
+    one := match ran():
+        () => 1
+    two := match ():
+        _ => 2
+    println("$one $two")

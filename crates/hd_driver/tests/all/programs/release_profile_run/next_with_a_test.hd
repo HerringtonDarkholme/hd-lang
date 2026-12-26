@@ -6,4 +6,4 @@ pub fn main() -> void $ Console:
 
 tests:
     it("adds one"):
-        next(2147483647)
+        _ := next(2147483647)

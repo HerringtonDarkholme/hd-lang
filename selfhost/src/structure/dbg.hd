@@ -1,0 +1,240 @@
+## The bodies that select a function of std for a type: a printer of
+## `std.format` and a codec of `std.remote`. std holds what prints, encodes
+## and walks a value; a body here only names it.
+use pkg.resolve.item.Field
+use pkg.resolve.show.show_ty_full
+use pkg.structure.gen.{Cx, Gen, generator}
+use pkg.structure.target.{Mem, Target, Var, tuple_target, union_target}
+use pkg.tir.body.{Body, KIND_FN, L_PARAM, Place, READ_COPY}
+use pkg.types.intern.NONE
+use pkg.types.pool.{Pool, BOOL, CHAR, F32, F64, STRING, U8, USIZE, VOID}
+
+let FORMAT: string = "std.format"
+pub let REMOTE: string = "std.remote"
+
+# No node of the program is a generated instruction's.
+let SYN: u32 = NONE
+
+## The target of `ty` from its declaration, with no derivation: the fields a
+## value holds, an enum's payloads included. A variant's shared data lives
+## in globals and is no field of a value (`ref.move.holds`). `.None` for a
+## type of another kind.
+pub fn declared_target(cx: &Cx, ty: u32) -> Target?:
+    names := cx.names
+    let product = tuple_target(&names.pool, ty)
+    if product.is_some():
+        return product
+    let sum = union_target(&names.pool, ty)
+    if sum.is_some():
+        return sum
+    let (def, list) = names.pool.adt(ty)?
+    args := names.pool.list_items(list)
+    item := (cx.items)(def)?
+    name := names.text(item.name)
+    let vars = match &item.data:
+        .Struct(fields, _) =>
+            members := [for k in 0..fields.len() => member(cx, k, &fields[k], def, &args)]
+            [Var { name, index: 0, def, shape: .Data, members }]
+        .Newtype(base, _, _) =>
+            base := names.pool.subst_owner(base, def, &args)
+            only := Mem { name: "0", declared: "0", position: 0, ty: base, positional: true }
+            [Var { name, index: 0, def, shape: .Data, members: [only] }]
+        .Enum(_, variants, _) =>
+            let mut vars: List[Var] = []
+            for k in 0..variants.len():
+                v := &variants[k]
+                members := [for i in 0..v.fields.len() => member(cx, i, &v.fields[i], def, &args)]
+                vars.push(
+                    Var { name: names.text(v.name), index: k, def: v.def, shape: .Enum, members },
+                )
+            vars
+        _ => return .None
+    .Some(Target { ty, name, vars })
+
+fn member(cx: &Cx, position: usize, f: &Field, def: u32, args: &List[u32]) -> Mem:
+    names := cx.names
+    name := names.text(f.name)
+    Mem {
+        name,
+        declared: name,
+        position,
+        ty: names.pool.subst_owner(f.ty, def, args),
+        embedded: f.embedded,
+        positional: name.chars().next().is_some_and(fn(c: char): c.is_ascii_digit())
+    }
+
+# The body `item` that returns `def[args]` as a function value of type `ft`.
+fn selected(cx: &Cx, ty: u32, item: u32, def: u32, args: &List[u32], ft: u32) -> Body:
+    let mut g = generator(cx, ty, item, KIND_FN, .Supplied)
+    block := g.b.open_block()
+    value := g.item_ref(def, args, ft)
+    g.close(block, value, ft)
+
+# The type `fn(&T, *mut DebugWriter)` of a printer of `ty`.
+fn printer_ty(g: &Gen, ty: u32) -> u32:
+    names := g.names
+    held := g.adt(names.item(FORMAT, "DebugWriter"), &[])
+    writer := names.pool.reference(held, true, true)
+    borrowed := names.pool.reference(ty, false, false)
+    g.fn_ty(&[borrowed, writer], VOID)
+
+## `dbg_printer[ty]`'s body, which returns the printer of `ty`; `nested` when
+## `ty` implements `Debug`. No value is read here.
+pub fn printer_body(cx: &Cx, item: u32, ty: u32, nested: bool) -> Body:
+    names := cx.names
+    pool := &names.pool
+    known := &names.known
+    let (name, args): (string, List[u32]) = if nested:
+        ("dbg_nested", [ty])
+    else:
+        match pool.get(ty):
+            .Never => ("dbg_never", [ty])
+            .Ref(inner, mutable, counted) =>
+                name := match (counted, mutable):
+                    (true, false) => "dbg_ref_printer"
+                    (true, true) => "dbg_mut_ref_printer"
+                    (false, false) => "dbg_local_ref_printer"
+                    (false, true) => "dbg_local_mut_ref_printer"
+                (name, [inner])
+            .Adt(.Declared(def), args) if def == known.option =>
+                ("dbg_option_printer", pool.list_items(args))
+            .Adt(.Declared(def), args) if def == known.list =>
+                ("dbg_list_printer", pool.list_items(args))
+            .Adt(.Declared(def), args) if def == known.map =>
+                ("dbg_map_printer", pool.list_items(args))
+            .Adt(.Declared(def), args) if def == known.result =>
+                ("dbg_result_printer", pool.list_items(args))
+            .Adt(.Declared(def), _) if def == known.suspend => ("dbg_handle", [ty])
+            _ => ("", [ty])
+    if name != "":
+        return named_printer(cx, item, ty, name, &args)
+    if declared_target(cx, ty).is_some():
+        return named_printer(cx, item, ty, "dbg_structural", &args)
+    # A trait value, printed behind its reference, shows the trait it
+    # implements and not its concrete type (`module.dbg.value.trait-value`).
+    # A closure's own type prints as its signature
+    # (`module.dbg.value.function`).
+    shown := show_ty_full(names, names.pool.fn_view(ty))
+    let traited = false
+    match names.pool.get(ty):
+        .TraitValue(_, _, _) => traited = true
+        _ => pass
+    let mut g = generator(cx, ty, item, KIND_FN, .Supplied)
+    ft := printer_ty(&g, ty)
+    block := g.b.open_block()
+    text := g.b.const_str(if traited: "dyn $shown" else: shown)
+    value := g.call_of(names.item(FORMAT, "dbg_opaque_printer"), &args, &[text], ft)
+    g.close(block, value, ft)
+
+fn named_printer(cx: &Cx, item: u32, ty: u32, name: string, args: &List[u32]) -> Body:
+    ft := printer_ty(&generator(cx, ty, item, KIND_FN, .Supplied), ty)
+    selected(cx, ty, item, cx.names.item(FORMAT, name), args, ft)
+
+## The body that returns the `Wire` encoder of `ty`, or, with `take`, its
+## decoder, among `std.remote`'s codecs (`module.remote.codec`). A struct,
+## enum, tuple, union or newtype has the private `WireStructural` template,
+## whose members select their own. `.Err` names a type without one.
+pub fn codec_body(cx: &Cx, item: u32, ty: u32, take: bool) -> Result[Body, string]:
+    names := cx.names
+    pool := &names.pool
+    known := &names.known
+    let (name, args): (string, List[u32]) = match pool.get(ty):
+        .Prim(_) =>
+            if ty == u32(BOOL):
+                ("bool", [])
+            else if ty == u32(CHAR):
+                ("char", [])
+            else if ty == u32(F32):
+                ("f32", [])
+            else if ty == u32(F64):
+                ("f64", [])
+            else if ty == u32(STRING):
+                ("string", [])
+            else:
+                ("int", [ty])
+        .Never => ("never", [])
+        .Adt(.Declared(def), args) if def == known.list =>
+            items := pool.list_items(args)
+            if items.get(0) == .Some(u32(U8)): ("bytes", []) else: ("list", items)
+        .Adt(.Declared(def), args) if def == known.map => ("map", pool.list_items(args))
+        # A reference to a `Wire` trait value is a remote reference
+        # (`module.marker.table.remote`).
+        .Ref(inner, true, true) if pool.is_trait_value(inner) => ("remote", [inner])
+        _ => ("", [ty])
+    let name = name
+    if name == "":
+        # gap: #2288: a counted reference crosses only the host boundary,
+        # which keeps its own codecs until the boundary moves;
+        # `module.marker.table` rules out every other type for `Wire`.
+        if declared_target(cx, ty).is_none():
+            return .Err("no `Wire` codec for `${show_ty_full(names, ty)}` yet (#2288)")
+        name = "structural"
+    g := generator(cx, ty, item, KIND_FN, .Supplied)
+    ft := if take:
+        held := g.adt(names.item(REMOTE, "WireIn"), &[])
+        input := names.pool.reference(held, true, false)
+        g.fn_ty(&[input], names.pool.applied(names.known.option, ty))
+    else:
+        held := g.adt(names.item(REMOTE, "WireOut"), &[])
+        out := names.pool.reference(held, true, false)
+        value := names.pool.reference(ty, false, false)
+        g.fn_ty(&[value, out], VOID)
+    side := if take: "take" else: "put"
+    .Ok(selected(cx, ty, item, names.item(REMOTE, "wire_${side}_$name"), &args, ft))
+
+## `debug_texts[args]`'s body (`module.dbg.texts`), of the tuple `values`,
+## the `columns` each element starts at, and the hidden call-site record
+## `$site` (`fn.caller.site-argument`). Each element's text is `dbg_layout`
+## at its column with the printer of its type; a function's names what its
+## argument names (`module.dbg.value.function`); a rest's items follow
+## through `dbg_rest_texts`. Cost: one `dbg_layout` call an element, and one
+## record split an element of a function type.
+pub fn texts_body(cx: &Cx, item: u32, args: u32) -> Body:
+    names := cx.names
+    # The sealed bound `Args < Tuple` of `debug_texts` leaves tuples alone.
+    let (elems, rest) = names.pool.product_parts(args).unwrap_or(([], NONE))
+    let mut g = generator(cx, args, item, KIND_FN, .Supplied)
+    size := u32(USIZE)
+    text_ty := u32(STRING)
+    columns_ty := g.adt(names.known.list, &[size])
+    texts_ty := g.adt(names.known.list, &[text_ty])
+    values := g.b.local(args, names.sym("values"), L_PARAM, SYN)
+    columns := g.b.local(columns_ty, names.sym("columns"), L_PARAM, SYN)
+    site := g.b.local(text_ty, names.sym("\$site"), L_PARAM, SYN)
+    block := g.b.open_block()
+    let mut texts: List[u32] = []
+    for k in 0..elems.len():
+        e := elems[k]
+        value := g.lend(&Place { root: .Local(values), proj: [.Field(u32(k))] }, e)
+        at := g.b.const_value(size, u64(k))
+        # `dbg_column` takes `&List[usize]`: a reference to the parameter,
+        # not its value (#3098).
+        cols := g.lend(&Place { root: .Local(columns), proj: [] }, columns_ty)
+        column := g.call_of(names.item(FORMAT, "dbg_column"), &[], &[cols, at], size)
+        show := printer(&mut g, e)
+        layout := names.item(FORMAT, "dbg_layout")
+        let text = g.call_of(layout, &[e], &[column, value, show], text_ty)
+        if calls(&names.pool, names.pool.fn_view(e)):
+            record := g.b.get(site, READ_COPY, text_ty, SYN)
+            named := names.item("std.meta", "site_function_text")
+            text = g.call_of(named, &[], &[record, at, text], text_ty)
+        texts.push(text)
+    let list = g.new_list(texts_ty, &texts)
+    if rest != NONE:
+        one := g.list_item(rest)
+        tail := g.lend(&Place { root: .Local(values), proj: [.Field(u32(elems.len()))] }, rest)
+        cols := g.lend(&Place { root: .Local(columns), proj: [] }, columns_ty)
+        show := printer(&mut g, one)
+        more := names.item(FORMAT, "dbg_rest_texts")
+        list = g.call_of(more, &[one], &[list, cols, tail, show], texts_ty)
+    g.close(block, list, texts_ty)
+
+# The printer of `ty`, which `dbg_printer` gives.
+fn printer(g: &mut Gen, ty: u32) -> u32:
+    ft := printer_ty(g, ty)
+    g.call_of(g.names.item(FORMAT, "dbg_printer"), &[ty], &[], ft)
+
+fn calls(pool: &Pool, t: u32) -> bool:
+    match pool.get(t):
+        .Fn(_, _, _, _, _, _) => true
+        _ => false

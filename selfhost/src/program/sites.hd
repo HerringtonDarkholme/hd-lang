@@ -43,7 +43,7 @@ struct Site:
     runs: bool
     n: usize
 
-## A callee's words, as `Build.callee_words` writes them.
+## A callee's words, as `hd_driver::opt_answers::callee_words` writes them.
 pub fn read_callee(r: &mut Reader, t: &Tables) -> Callee?:
     if r.u32() == 0:
         return .Some(.Item(t.def(r.u32())?, t.list(r.u32())?))
@@ -128,10 +128,7 @@ tests:
         text := u32(STRING)
         f := program.declare("f", Decl { params: [text, text, u32(I32)] })
         program.left[f] = Left { lent: 1, lends: 1 }
-        refer := program.declare(
-            "r",
-            Decl { intrinsic: .Some(("ptr_ref", 4, 1)), params: [u32(I32)] },
-        )
+        refer := program.declare("r", Decl { intrinsic: .Some("ptr_ref"), params: [u32(I32)] })
         open := Callee.TraitMethod(
             f,
             f,
@@ -153,7 +150,7 @@ tests:
             for (c, kind, n) in &callees:
                 rows.u8(kind)
                 rows.u32(n)
-                for w in build.callee_words(&mut tables, &c).unwrap():
+                for w in program.callee_words(&mut tables, &c).unwrap():
                     rows.u32(w)
             rows.u8(VALUE)
             rows.u32(2)
@@ -180,7 +177,7 @@ tests:
         # A build that names its counts asks what is quiet at once; another
         # asks it of the bodies that refer to a pointer's target.
         length := program.call(
-            program.declare("l", Decl { intrinsic: .Some(("bytes_len", 0, 0)), params: [text] }),
+            program.declare("l", Decl { intrinsic: .Some("bytes_len"), params: [text] }),
             [],
         )
         at := program.call(refer, [])

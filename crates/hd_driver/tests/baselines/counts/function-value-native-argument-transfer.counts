@@ -174,14 +174,13 @@ fn empty_controls() -> void:
     assert_equal(empty_drops, 2, reason="a literal callback drops its zero-leaf owner once")
     seen := box(+0)
     label := ["ke", "pt"].join("")
-> std/rt_tests.stage_case/empty_controls
->   retain string (stored)
     let mut owned: List[usize] = List::new()
     owned.push(23)
     assert_equal(
         read_spread(
             mixed_size,
             (EmptyResource {}, Resource { seen: seen, owned: owned }, (), label, EmptyResource {}),
+> std/rt_tests.stage_case/empty_controls
 >   retain *mut i32 (stored)
 >   retain string (stored)
         ),

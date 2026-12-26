@@ -136,11 +136,6 @@ pub trait ProgramEnv: LayoutEnv {
     /// Variant and payload field names in `LayoutEnv::enum_variants` order,
     /// for generated host interfaces. `None` when names are unavailable.
     fn enum_variant_names(&self, _def: DefId) -> Option<Vec<(String, Vec<String>)>>;
-    /// Whether a data type has a field that is not `pub`: its value crosses
-    /// a boundary only through its `Serialize` and `Deserialize`
-    /// (`module.boundary.out`, `module.boundary.in`). A newtype's inner
-    /// value has no visibility.
-    fn has_private_field(&self, def: DefId) -> bool;
     fn path_hash(&self, def: DefId) -> Hash128;
     /// A declaration's printable name in a `TypeId` (trait.typeid.name.*):
     /// a prelude name as written, any other declaration by its absolute
@@ -190,49 +185,6 @@ const CLASS_REF: u32 = hd_types::CANON_MARKERS;
 #[must_use]
 pub fn is_class_ref(pool: &InternPool, t: Ty) -> bool {
     pool.get(t) == TyData::Canon(CLASS_REF)
-}
-
-/// Whether a call of a member of trait `trait_` at `Self = self_ty` goes
-/// through a trait value's table (`trait.dyn.bound.reference-dispatch`):
-/// `self_ty` is a trait value, or a reference to one whose trait is
-/// `trait_` or reaches it through supertraits. A reference whose trait
-/// does not reach `trait_` implements it itself, as every `*dyn Tr`
-/// implements `Clone` by copy (`ref.clone.copy`). One walk over the
-/// supertraits, each once.
-pub fn dispatches_through_table(
-    pool: &InternPool,
-    env: &dyn ProgramEnv,
-    self_ty: Ty,
-    trait_: DefId,
-) -> bool {
-    let def = match pool.get(self_ty) {
-        TyData::TraitValue { .. } => return true,
-        TyData::Ref { inner, .. } => match pool.get(inner) {
-            TyData::TraitValue { def, .. } => def,
-            _ => return false,
-        },
-        _ => return false,
-    };
-    let mut stack = vec![def];
-    let mut seen = hd_base::HashSet::default();
-    while let Some(t) = stack.pop() {
-        if t == trait_ {
-            return true;
-        }
-        if seen.insert(t) {
-            // A supertrait is a trait value type `dyn Parent[...]`.
-            stack.extend(
-                env.decls()
-                    .supertraits(t)
-                    .iter()
-                    .filter_map(|&p| match pool.get(p) {
-                        TyData::TraitValue { def, .. } => Some(def),
-                        _ => None,
-                    }),
-            );
-        }
-    }
-    false
 }
 
 /// How a call is lowered.
@@ -409,8 +361,8 @@ pub struct Collected {
     pub inits: Vec<Hash128>,
     /// The extra roots' instances, in the order the caller gave them.
     pub extra: Vec<Hash128>,
-    /// The compiler-supplied methods' bodies (`ProgramEnv::supplied_body`)
-    /// the program reaches, by `(trait method, self type)`.
+    /// The bodies the compiler writes for an intrinsic at one type that the
+    /// program reaches, by `(intrinsic, type)`.
     pub supplied: HashMap<(DefId, Ty), Arc<Body>>,
     /// Bodies whose constant defaults were folded before collection.
     pub instance_bodies: HashMap<InstId, Arc<Body>>,
@@ -502,10 +454,10 @@ pub struct Whole {
 }
 
 impl Collected {
-    /// The TIR of an instance whose item has no body of its own: the
-    /// compiler-supplied method's, at the instance's self type.
+    /// The TIR of an instance whose item is an intrinsic that the compiler
+    /// writes a body for, at the instance's type. `build_id`'s, which has no
+    /// type argument, is keyed at `void`.
     #[must_use]
-    /// `build_id`'s, which has no type argument, is keyed at `void`.
     pub fn supplied_body(&self, pool: &InternPool, item: DefId, args: TyList) -> Option<&Body> {
         let self_ty = (pool.list_items(args).first().copied())
             .or_else(|| (args == TyList::EMPTY).then_some(Ty::VOID))?;

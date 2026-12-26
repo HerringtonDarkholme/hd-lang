@@ -522,7 +522,7 @@ impl ProgramEnv for Recorded:
         taken := got.wide()
         .Some((taken, Held { body: self.shared(&mut got)? }))
 
-    fn supplied_body(&self, pool: *mut Pool, method: u32, self_ty: u32) -> Outcome[List[Held]?]:
+    fn supplied_family(&self, method: u32, self_ty: u32) -> Outcome[List[u32]?]:
         let mut q = question("supplied_body")
         q.def(&*self.a, method)
         q.ty(&*self.a, self_ty)
@@ -531,9 +531,9 @@ impl ProgramEnv for Recorded:
         if !got.some():
             return .Ok(.None)
         n := usize(got.word())
-        let mut out: List[Held] = []
+        let mut out: List[u32] = []
         for _ in 0..n:
-            out.push(Held { body: box(self.owned(&mut got)?) })
+            out.push(self.owned(&mut got)?.item)
         .Ok(.Some(out))
 
     fn dbg_body(
@@ -559,6 +559,9 @@ impl ProgramEnv for Recorded:
         let mut got = self.ask(q)
         self.fails(&mut got)?
         .Ok(Held { body: box(self.owned(&mut got)?) })
+
+    fn sent(&self, held: u32) -> Outcome[Held]:
+        bug("a table holds no body by number")
 
     fn crossing_run_body(&self, pool: *mut Pool, item: u32, arms: &List[u32?]) -> Outcome[Held]:
         self.arms_body("crossing_run_body", item, arms)

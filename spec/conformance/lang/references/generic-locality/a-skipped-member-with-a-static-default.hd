@@ -1,0 +1,23 @@
+# test: a skipped payload has a default that asks for a `'static` type
+# Spec 13 Generic Locality: ref.generic.static.impl.
+# expect-stdout: 7 true
+use std.console.{Console, println}
+use std.encoding.{Deserialize, Skip}
+use std.encoding.json
+use std.ops.Default
+
+struct Kept[T]:
+    value: T
+
+impl[T < 'static] Default for Kept[T?]:
+    fn default() -> Kept[T?]:
+        Kept { value: .None }
+
+@derive(Deserialize)
+enum Shape:
+    Round(i32, @Skip Kept[(&'static i32)?])
+
+pub fn main() -> void $ Console:
+    match json.decode::[Shape]("{\"Round\":7}"):
+        .Ok(.Round(size, kept)) => println("$size ${kept.value.is_none()}")
+        .Err(e) => println("$e")

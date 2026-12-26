@@ -1,0 +1,5 @@
+# test: derive a hash of never
+# Spec 09 Derivation: trait.derive.field-missing-trait.
+@derive(Eq, Hash)
+struct Q:
+    a: never # diagnostic: derive-field-missing-trait

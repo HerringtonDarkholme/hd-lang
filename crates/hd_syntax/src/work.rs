@@ -1,5 +1,5 @@
-//! Opt-in work counters for generated complexity regressions, as
-//! `hd_check::work`. Normal runs keep no count.
+//! Opt-in work counters for generated complexity regressions.
+//! Normal runs keep no count.
 
 use std::cell::Cell;
 

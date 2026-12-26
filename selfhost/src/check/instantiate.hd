@@ -1,20 +1,21 @@
 ## Which instantiation of a generic trait a call takes
-## (`trait.resolve.instantiation`), as `trial.rs` of `crates/hd_check` does.
-## A type may have the trait for several arguments, each with the method. Each
-## argument of the call is checked once, as one of a parameter whose trait
-## arguments are not known. Then the instantiations that its type can go into
-## are counted, and the call is checked at the one there is. So a nest of such
-## calls costs what its parts do, and not a trial for each combination.
+## (`trait.resolve.instantiation`). A type may have the trait for several
+## arguments, each with the method. Each argument of the call is checked once,
+## as one of a parameter whose trait arguments are not known. Then the
+## instantiations that its type can go into are counted, and the call is
+## checked at the one there is. So a nest of such calls costs what its parts
+## do, and not a trial for each combination.
 ##
 ## Cost of a call: one lookup of the implementations that its receiver's type
 ## may have, and one trial of the arguments' types for each of them.
-use pkg.check.args.Formals
+use pkg.check.args.{Formals, held_by, value_of, variant_at}
 use pkg.check.body.{Ck, Declined, Member, Value}
 use pkg.check.converts.assignable
 use pkg.check.fnref.CHOICE_OPEN
 use pkg.check.goals.{meet_all, open_parts}
-use pkg.check.normal.rigid
-use pkg.check.report.{REPORTED, defaulted, report, shown, spoiled, told_within}
+use pkg.check.needs.instances
+use pkg.check.normalize.rigid
+use pkg.check.report.{REPORTED, defaulted, in_words, report, shown, spoiled, told_within}
 use pkg.check.unsolved.{choices, fitting}
 use pkg.types.pool.VOID
 use pkg.types.unify.GENERAL
@@ -31,9 +32,11 @@ pub struct Contest:
     # The types of the arguments that were checked, each with what its
     # parameter takes.
     given: List[(u32, u32)] = []
-    # The tokens of the variants that are arguments before their enum is known,
-    # each with what its parameter takes.
-    variants: List[(u32, u32)] = []
+    # The arguments that are variants of an enum not known yet, each with what
+    # its parameter takes.
+    variants: List[(usize, u32)] = []
+    # The types of the values that those hold.
+    within: Map[usize, u32] = {}
     # Whether an argument is an error's value, which fits any.
     pub spoilt: bool = false
     # The callee with the trait's arguments unknown, for the types of its
@@ -78,14 +81,19 @@ fn allowed(ck: &mut Ck, trait_: u32, t: u32, owner: &List[u32]) -> List[u32]:
         .Opaque(_, _, _, _, _) => true
         .Assoc(_, _, _, _) => rigid(&ck.names.pool, t)
         _ => false
-    if !bounded:
+    # A trait value has those of its supertraits (`trait.dyn.value-methods`).
+    reached := match ck.names.pool.get(t):
+        .TraitValue(_, _, _) => true
+        _ => false
+    if !bounded && !reached:
         return fitting(ck, trait_, t, owner)
     ck.assume()
     ck.m.bounds.assume_opaque(t)
     ck.m.bounds.assume_projections(t)
     let mut seen: Set[u32] = Set::new()
     let mut out: List[u32] = []
-    for args in ck.m.bounds.clause_args(t, trait_):
+    given := if reached: instances(ck, t, trait_) else: ck.m.bounds.clause_args(t, trait_)
+    for args in given:
         mark := ck.infer.snapshot()
         fits := meet_all(ck, &paired(ck, owner, args))
         ck.infer.rollback(mark)
@@ -120,10 +128,13 @@ impl Contest:
     pub fn hint(&self, ck: &mut Ck, f: &Formals, k: usize) -> u32:
         ck.instance(&self.apart, f.sig.params[k]._1, &f.vars)
 
-    ## Notes that the argument for a parameter of the type `formal` is the
-    ## variant of the token `name` of the enum that is expected there.
-    pub fn needs(&mut self, name: u32, formal: u32) -> void:
-        self.variants.push((name, formal))
+    ## Notes that the argument `e` for a parameter of the type `formal` is a
+    ## variant of the enum that is expected there. `within` are the values that
+    ## it holds, at any depth, with their types.
+    pub fn needs(&mut self, e: usize, formal: u32, within: List[(usize, u32)]) -> void:
+        self.variants.push((e, formal))
+        for (v, t) in within:
+            self.within[v] = t
 
     ## Notes that the argument for a parameter of the type `formal` has the
     ## type `got`.
@@ -166,7 +177,7 @@ impl Contest:
             return .Err(REPORTED)
         listed := if fit.is_empty(): &self.fit else: &fit
         shows := [for args in listed => ck.names.pool.intern_ty(&.TraitValue(c.owner, *args, []))]
-        named := [for t in shows => shown(ck, t)].join(", ")
+        named := in_words(ck, &shows)
         if fit.is_empty():
             # `trait.resolve.no-apply`
             of := ck.names.display_name(c.owner)
@@ -196,20 +207,76 @@ impl Contest:
             g._1,
         )]
         let mut out: List[u32] = []
-        for args in self.fit.clone():
-            ck.m.u.work += 1 + given.len()
+        # The place of each argument whose parameter is one of the trait's
+        # arguments itself, and whose type goes into no other declared type.
+        let mut plain: List[(usize, u32)] = []
+        for (got, formal) in &given:
+            at := ck.shallow(formal)
+            match self.owner.position(fn(a): ck.shallow(*a) == at):
+                .Some(k) if ck.is_open(at) =>
+                    plain.push((k, ck.infer.resolve(&mut ck.names.pool, got)))
+                _ => pass
+        for args in &self.fit:
+            ck.m.u.work += 1
+            if plain.any(fn(p): is_kept_out(ck, p._1, ck.names.pool.list_at(*args, p._0))):
+                continue
+            ck.m.u.work += given.len()
             mark := ck.infer.snapshot()
             fits := (
-                meet_all(ck, &paired(ck, &self.owner, args))
-                && (
-                    self.variants.iter().all(fn(v): ck.has_variant(ck.shallow(v._1), v._0))
-                    && all_go(ck, &given, f, n)?
-                )
+                meet_all(ck, &paired(ck, &self.owner, *args))
+                && self.may_build(ck, n)?
+                && all_go(ck, &given, f, n)?
             )
             ck.infer.rollback(mark)
             if fits:
-                out.push(args)
+                out.push(*args)
         .Ok(out)
+
+    # Whether each variant that is an argument is one of the enum that its
+    # parameter takes now, and what it holds goes into it. Cost: a visit of
+    # each part that a variant holds.
+    fn may_build(&self, ck: &mut Ck, n: usize) -> Result[bool, Declined]:
+        let mut work = self.variants.clone()
+        while true:
+            let .Some((e, takes)) = work.pop() else:
+                break
+            t := ck.infer.resolve(&mut ck.names.pool, takes)
+            if ck.is_open(t):
+                continue
+            let (.Some(name), .Some((def, item, targs))) = (
+                variant_at(ck, e),
+                ck.declared_type(t),
+            ) else:
+                return .Ok(false)
+            let .Enum(_, variants, _) = &item.data else:
+                return .Ok(false)
+            let .Some(k) = ck.variant_index(def, variants, ck.sym(name)) else:
+                return .Ok(false)
+            fields := &variants[usize(k)].fields
+            types := ck.names.pool.list_items(targs)
+            for (i, held) in held_by(ck, e).iter().enumerate():
+                v := value_of(ck, *held)
+                let at = i
+                if v != *held:
+                    sym := ck.sym(ck.first(*held))
+                    at = fields.iter().position(fn(f): f.name == sym).unwrap_or(fields.len())
+                for field in fields.get(at):
+                    to := ck.normal(ck.names.pool.subst_owner(field.ty, def, &types))
+                    if variant_at(ck, v).is_some():
+                        work.push((v, to))
+                    for got in self.within.get(&v).copied():
+                        if !assignable(ck, got, to, n)?:
+                            return .Ok(false)
+        .Ok(true)
+
+# Whether a value of the type `got` surely does not go into one of the type
+# `into`, by their constructors: one declared type is no other, but for the
+# optional type around it. Cost: a lookup of each.
+fn is_kept_out(ck: &Ck, got: u32, into: u32) -> bool:
+    pool := &ck.names.pool
+    if !pool.are_apart(got, into) || pool.adt(got).is_none():
+        return false
+    pool.adt(into).is_none_or(fn(a): a._0 != ck.names.known.option)
 
 # Whether each value goes into its parameter, and the result into the type
 # that is expected of it (`trait.resolve.applies.expected`).
@@ -398,3 +465,32 @@ impl Build[i32] for X:
             )
         assert(nest(40) - nest(20) <= 3 * (nest(20) - nest(10)))
         assert(nest(20) > nest(10))
+
+    it("chooses among the bounds of a type parameter by the call"):
+        # `trait.resolve.applies`, `trait.resolve.many-apply`
+        head := "trait Conv[A]:\n    fn conv(&self) -> A\n    fn put(&self, a: A) -> i32\n    fn build(a: A) -> Self\n\n"
+        for (body, says) in [
+            ("let _a: bool = t.conv()", ""),
+            ("let _a: i32 = t.conv()", ""),
+            ("_ := t.put(true)", ""),
+            ("_ := T::build(true)", ""),
+            ("_ := t.conv()", "7 ambiguous-method"),
+            ("_ := t.put(\"a\")", "7 type-mismatch"),
+        ]:
+            source := "${head}fn f[T < Conv[i32] & Conv[bool]](t: T) -> void:\n    $body\n"
+            assert_equal(told([], source), says, reason=body)
+
+    it("chooses by the variants that a variant holds, and by its values"):
+        # `trait.resolve.applies`, `expr.name.contextual`
+        head := "enum Opt[T]:\n    No\n    So(v: T)\n\nenum One:\n    A(n: i32)\n\nenum Other:\n    B(n: i32)\n    C(s: string)\n\ntrait Put[T]:\n    fn put(&self, x: T) -> i32\n\nstruct S: pass\n\nimpl Put[Opt[One]] for S:\n    fn put(&self, x: Opt[One]) -> i32: 1\n\nimpl Put[Opt[Other]] for S:\n    fn put(&self, x: Opt[Other]) -> i32: 2\n\nfn f(s: S, one: One) -> void:\n    _ := "
+        for (call, says) in [
+            ("s.put(.So(.A(1)))", ""),
+            ("s.put(.So(.B(1)))", ""),
+            ("s.put(.So(v=.C(\"\")))", ""),
+            ("s.put(.So(one))", ""),
+            ("s.put(.No)", "24 ambiguous-method"),
+            ("s.put(.So(.D))", "24 type-mismatch"),
+            ("s.put(.So(.B(\"\")))", "24 type-mismatch"),
+            ("s.put(.So(lost))", "24 unknown-name"),
+        ]:
+            assert_equal(told([], "$head$call\n"), says, reason=call)

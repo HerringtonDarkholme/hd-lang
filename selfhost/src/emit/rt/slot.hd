@@ -10,7 +10,7 @@ use pkg.emit.op
 use pkg.emit.rt.glue.{count_value, counts, load_value, own_lent}
 use pkg.emit.rt.program.Program
 use pkg.emit.rt.write.Asm
-use pkg.emit.sym.{Counted, Helper, RefLayout, RefRead, SlotCtx, Sym, TypeIdParts}
+use pkg.emit.sym.{Counted, Helper, RefLayout, RefRead, SlotCtx, Sym, TypeIdParts, with_parts}
 use pkg.emit.unit.{Site, Unit}
 use pkg.hash.xxh3.Hash128
 
@@ -153,7 +153,7 @@ pub fn dyn_trap(p: &Program, params: &List[u8], results: &List[u8]) -> Unit:
 ## descriptor's own function makes it.
 pub fn type_id(p: &Program, parts: &TypeIdParts, params: List[u8]) -> Unit:
     let mut f = p.func("rt:type_id", params, [if p.memory64: I64 else: I32])
-    f.run(.TypeInfo(parts.clone()))
+    f.run(with_parts(.TypeInfo(parts.clone())))
     f.finish()
 
 ## `rt:type_info() -> descriptor`: a type's key and its printed name, two

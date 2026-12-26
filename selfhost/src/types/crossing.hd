@@ -1,0 +1,25 @@
+## The code of a literal that crosses to another thread or program.
+use pkg.types.pool.{BOOL, Pool, U8}
+
+## A `Wire` crossing parameter of the type `f`, `fn(..) -> T`, as its callee
+## holds it (`fn.crossing.lift`): `fn(bool, ..) -> Result[C, List[u8]]`, where
+## `C` is the call's value, `T` or its cold `Suspend[T]`. For `false` it runs
+## the literal here; for `true` it gives the literal's frame. `suspend`,
+## `list` and `result` are the definitions of those types.
+pub fn crossing_code(pool: &mut Pool, suspend: u32, list: u32, result: u32, f: u32) -> u32:
+    let .Fn(_, given, _, suspends, _, _) = pool.get(f) else:
+        return f
+    value := if suspends: pool.applied(suspend, given) else: given
+    bytes := pool.applied(list, u32(U8))
+    parts := pool.list(&[value, bytes])
+    ret := pool.intern_ty(&.Adt(.Declared(result), parts))
+    led(pool, f, u32(BOOL), .Some(ret))
+
+## The function type `f` with `lead` before its parameters and, with `to`,
+## another result and no suspension.
+pub fn led(pool: &mut Pool, f: u32, lead: u32, to: u32?) -> u32:
+    let .Fn(params, result, row, suspends, inputs, deps) = pool.get(f) else:
+        return f
+    list := pool.list(&[lead, pool.list_items(params)...])
+    ret := to.unwrap_or(result)
+    pool.intern_ty(&.Fn(list, ret, row, suspends && to.is_none(), inputs, deps))
