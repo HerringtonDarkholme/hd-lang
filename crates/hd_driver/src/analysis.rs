@@ -4,10 +4,10 @@
 
 use std::sync::OnceLock;
 
+use crate::check::comparison::SourceFacts;
 use hd_base::unsupported::{NotImplemented, Stage};
 use hd_base::{FileId, Hash128, NodeIdx, Span, StableHasher};
 use hd_cache::EntryKind;
-use hd_check::comparison::SourceFacts;
 use hd_diag::{Code, DiagBuf};
 use hd_iface::Src;
 use hd_iface::facts::{DeclView, WrittenUse};

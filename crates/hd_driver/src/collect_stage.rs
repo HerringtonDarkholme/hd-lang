@@ -739,7 +739,7 @@ impl Env<'_> {
             rows.def(self.run.known.stub);
             let names = self.run.names();
             for name in ["libm_powf", "float_pow_f64", "float_rem_f64"] {
-                rows.def(names.item("std.num", name));
+                rows.def(names.item(hd_iface::known::NUM_MODULE, name));
             }
             rows.words
                 .u8(u8::from(self.run.gates.runs(Step::FactProofs)));

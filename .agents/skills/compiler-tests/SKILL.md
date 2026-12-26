@@ -32,7 +32,7 @@ Design record:
 | `crates/<crate>/tests/baselines/<topic>/<name>.<view>` | its generated output, one file per view |
 
 The crate is the stage whose view the case uses: `hd_syntax` (tokens,
-tree), `hd_check` (tir, diagnostics, spans, fixed), `hd_wasm` (wat), `hd_driver` (own,
+tree), `hd_wasm` (wat), `hd_driver` (tir, diagnostics, spans, fixed, own,
 counts, layout, stdout, tests). The harness is `crates/hd_testkit/src/stages.rs`; every crate
 runs its cases with `cargo test -p <crate> --test stages` (`hd_syntax`:
 `cargo test -p hd_syntax --test all stages::`). Cases are discovered
@@ -168,7 +168,7 @@ be 0. Use `nice` and `-j 2`, with the dev profile.
   `HD_CONFORMANCE_PIPELINE=optimized` when the change touches inlining or
   the release pipeline. Unfocused conformance runs on CI only.
 - `bash scripts/hd-tools.sh check-spec` only when spec files change; `cargo test -p
-  hd_check --test stages` only when stage baselines can change.
+  hd_driver --test stages` only when stage baselines can change.
 - Diagnostic, fix-it, or diagnostic JSON changes also run both affected
   snapshot targets before push: `cargo test -j 2 -p hd_driver --test stages`
   and `cargo test -j 2 -p hd_command --test cli_conformance`. Review every diff;

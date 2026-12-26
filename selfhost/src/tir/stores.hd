@@ -1,5 +1,5 @@
 ## Each local's stores and the fields a stored record holds: a port of
-## `hd_tir::ir::stores`. LLVM SCCP tracks a struct's elements apart; here
+## `hd_tir::stores`. LLVM SCCP tracks a struct's elements apart; here
 ## a whole definition supplies every untouched field on demand, without
 ## expanding a wide record at each store, and explicit overwrites use the
 ## straight-line rule of a value numbering.

@@ -3,7 +3,7 @@
 Part of the [compiler design](../../docs/compiler/ARCHITECTURE.md).
 
 The detailed type-checking design is
-[crates/hd_check/DESIGN.md (type checking)](../hd_check/DESIGN.md); this
+[docs/compiler/type-checking.md (type checking)](../../docs/compiler/type-checking.md); this
 file keeps the summary of body checking and the TIR definition.
 
 ### 4.13 Body Checking
@@ -13,7 +13,7 @@ file keeps the summary of body checking and the TIR definition.
 The checker is hd code (`selfhost/src/check`), a job of the front stage. It
 checks a module at once, on the module's own thread; the modules of a unit
 are checked in parallel. `ModulePrep(m)` asks for it on a cache miss, and
-`hd_check::ported` reads what it gives.
+`hd_driver::check::ported` reads what it gives.
 
 | Phase | Work |
 | --- | --- |
@@ -22,7 +22,7 @@ are checked in parallel. `ModulePrep(m)` asks for it on a cache miss, and
 | Bodies | each body once, in the order of the names it holds; then the rows that wait (`rows/solve.hd`) |
 | Finish | the initialization order (`late.hd`), the module's summary (`summary.hd`), what the linter reads (`noted.hd`), the answer (`give.hd`) |
 
-**Each body is checked to its end once** (crates/hd_check/DESIGN.md (type
+**Each body is checked to its end once** (docs/compiler/type-checking.md (type
 checking) rule TC-4). A body that reads an omitted result not known yet
 waits for that one, below.
 
@@ -89,7 +89,7 @@ that built the module's unit checks it from what it holds.
   length and bytes of its errors that belong to no body (the errors of its
   declarations; with one, the module is refused, whatever its bodies are),
   what its derivations add, a method and its finished TIR each
-  (`hd_check::ported::Derivations`), and
+  (`hd_driver::check::ported::Derivations`), and
   for a module whose job line is `facts 0` what the linter reads of it
   (`SourceFacts::read`), then for each body its
   module's index in the job, the row of its definition, a byte that says
@@ -112,7 +112,7 @@ that built the module's unit checks it from what it holds.
   function reuses its errors, needs the resolver's anchors
   (`hd_iface::anchor`) in their place.
 - **Keys.** A definition, a part and a node name a body
-  (`hd_check::ported::Key`). The part tells apart what no node does: a
+  (`hd_driver::check::ported::Key`). The part tells apart what no node does: a
   function's own body or a forwarding method's, a default's value, each
   method that `@error` generates, the facts of one place that a derivation
   sees, the module's initialization, a function's facts, and the facts and
@@ -120,7 +120,7 @@ that built the module's unit checks it from what it holds.
   errors. The byte's values only grow
   (`selfhost/src/check/part.hd`). Two bodies of one key, or an unknown part,
   make the frame unreadable, which is a bug of the stage.
-- **Refused bodies.** `hd_check::ported` reports the errors and gives one poison
+- **Refused bodies.** `hd_driver::check::ported` reports the errors and gives one poison
   value, as for a body that ran out of fuel. One mistake gives one error
   (rustc's `ErrorGuaranteed`): a value that does not fit counts as one of
   the type expected, and a type nobody could find is poison, of which
@@ -149,14 +149,14 @@ that built the module's unit checks it from what it holds.
   A variable still unsolved at the end is `cannot-infer-type` when no
   solution exists and `ambiguous-type` when several do. The permission
   join, the instantiation choice and its trial bound are in
-  [crates/hd_check/DESIGN.md (type checking) §2.4 and §3.4](../hd_check/DESIGN.md#24-calls-and-use-site-type-arguments).
+  [docs/compiler/type-checking.md (type checking) §2.4 and §3.4](../../docs/compiler/type-checking.md#24-calls-and-use-site-type-arguments).
 - **Tables.** `InferTable` (`selfhost/src/types/unify.hd`) is union-find
   with union by rank and no path compression, so a lookup never writes
   and a rollback undoes each link exactly. Literal widths follow
   [Literal Inference](../../docs/compiler/goals.md#literal-inference):
   literal classes in union-find, the family rule for methods on open
   literals, and no statement retry
-  ([crates/hd_check/DESIGN.md (type checking) §3.6](../hd_check/DESIGN.md#36-literal-widths)).
+  ([docs/compiler/type-checking.md (type checking) §3.6](../../docs/compiler/type-checking.md#36-literal-widths)).
 - **Speculation without copies.** Trying a candidate pushes bindings on a
   trail, and failure pops back to a mark. No checker state is cloned.
 - **No overloading, no disjunctions.** Every call resolves to one callee by
@@ -203,14 +203,14 @@ design:
 - **Mutability and access** checks run during checking, on the
   checker's own access types and local flags, never over TIR
   ([Writable Places](../../spec/lang/04-type-system.md#writable-places);
-  [crates/hd_check/DESIGN.md (type checking) §8](../hd_check/DESIGN.md#8-mutability-access-and-initialization)).
+  [docs/compiler/type-checking.md (type checking) §8](../../docs/compiler/type-checking.md#8-mutability-access-and-initialization)).
 - **Typed holes.** `_` and `todo()` record the expected type and the
   in-scope names whose types fit, for the hole diagnostic.
 - **Definite initialization** of locals and the `let-else` rules are
   one checker pass after overload selection, over the body's committed
   branch records and a side table of the syntax lowering erases, so a
   trial never decides them. They read no emitted code, so checking does
-  not depend on emission (crates/hd_check/DESIGN.md (type checking)
+  not depend on emission (docs/compiler/type-checking.md (type checking)
   §8.4 and rule TC-3).
 
 #### 4.13.4 Rows
@@ -302,7 +302,7 @@ tuple, and a spread `f(args...)` unifies a tuple with a parameter list.
 Tuple rest elements are the `rest` field of the tuple type. Tuple `Eq`,
 `Ord`, `Hash` and `Debug` come from std's tuple templates: `Impl`
 evidence of the template at the tuple type, like any impl
-([crates/hd_check/DESIGN.md (trait solver) §3.9](../hd_check/DESIGN.md#39-compiler-supplied-impls)).
+([docs/compiler/type-checking.md (trait solver) §3.9](../../docs/compiler/type-checking.md#39-compiler-supplied-impls)).
 
 **Arity-generic function types.** A function type's `params` spell its
 inputs tuple in one of three forms (`Inputs`): one parameter per element,
@@ -393,7 +393,7 @@ ranges, `Option` and tuples (`selfhost/src/check/useful.hd`).
 - **No coinductive assumption.** The derived head is already in the
   target module's impl table, so a member goal such as `List[Tree[T]]:
   Eq` reaches it as an ordinary `Impl` and the search meets no cycle
-  ([crates/hd_check/DESIGN.md (trait solver) §3.10](../hd_check/DESIGN.md#310-derives-delegation-and-error)).
+  ([docs/compiler/type-checking.md (trait solver) §3.10](../../docs/compiler/type-checking.md#310-derives-delegation-and-error)).
 - **Opt-in bodies become the derived methods.** Each checked template
   method becomes a method of the derived implementation: the opt-in body
   is kept, the template's `T` replaced by the target and the methods'
@@ -668,7 +668,7 @@ is readonly; `Read [@g]` has the binding's type.
 | `DefaultCall` | a: `[default body DefId, type arguments]`, b: `[earlier argument values, providers]` | the parameter's or field's type, substituted. One per omitted argument, per call |
 | `Coerce` | a: value, b: `[kind, evidence or NONE]` | the target type in `ty`; the kinds are in the table below |
 
-**Coercion kinds** (crates/hd_check/DESIGN.md (type checking) §4.2). Each
+**Coercion kinds** (docs/compiler/type-checking.md (type checking) §4.2). Each
 changes the type, so each is an explicit instruction and invariant 4
 holds.
 
@@ -699,7 +699,7 @@ and a data field default at each construction that omits it
 ([`data.default.eval`](../../spec/lang/08-data-and-enums.md#r-data.default.eval)).
 
 - Each default is a body of its own, kind `Default`, checked once in its
-  declaring module (crates/hd_check/DESIGN.md (type checking) §1.7). Its
+  declaring module (docs/compiler/type-checking.md (type checking) §1.7). Its
   parameters are the callee's earlier parameters; a field default has
   none. Its `DefId`'s stable path is the declaration's path plus the
   parameter or field name.
@@ -745,7 +745,7 @@ a kind and a full 32-bit value.
 | `Builtin` | a `BuiltinImpl` number | a sealed trait answered from the type's form, such as `Any`, `AnyRef`, `Tuple` or `Copy` |
 
 These are the solver's `Evidence` values
-([crates/hd_check/DESIGN.md (trait solver) §8.1](../hd_check/DESIGN.md#81-what-a-holds-answer-carries))
+([docs/compiler/type-checking.md (trait solver) §8.1](../../docs/compiler/type-checking.md#81-what-a-holds-answer-carries))
 written into TIR.
 Tuple `Eq`, `Ord`, `Hash` and `Debug` are `Impl` choices of std's tuple
 templates, not `Builtin`. A `Builtin` callee has no TIR body: collection
@@ -1047,7 +1047,7 @@ impl TirBuilder {
 - **Slots.** An arm's tail coercion is decided at the join, after the arm
   closed. The arm reserves a slot for its tail, and closing the `If` or
   `Match` fills each arm's slot. The verifier rejects an unfilled slot.
-  [crates/hd_check/DESIGN.md (type checking)](../hd_check/DESIGN.md) says when the checker reserves.
+  [docs/compiler/type-checking.md (type checking)](../../docs/compiler/type-checking.md) says when the checker reserves.
 - **Speculation.** `checkpoint` and `rollback` truncate every column,
   `extra` and the scratch stack together.
 
@@ -1454,16 +1454,16 @@ same way on every run, thread count and cache state.
 | chain length | binary operators and postfix operations on one path, brackets included; `.m(...)` is one; the `?` marks after one type | 10,000; 500 in the browser build (`MAX_CHAIN_LINKS`, same file) | `nesting-too-deep` |
 | trait resolution depth | nested subgoals | 64 | `trait-resolution-depth` |
 | projection depth | associated-type bindings one normalization follows, one after another, in the checker and in codegen | 64 (`PROJECTION_DEPTH` of `selfhost/src/types/projection.hd`) | `trait-resolution-depth` |
-| body fuel | candidates, subgoals, unification steps, matrix cells, trials, joins, obligation retries; memo hits at their stored cost ([crates/hd_check/DESIGN.md (type checking) §11.1](../hd_check/DESIGN.md#111-what-counts)) | `Fuel::BODY_DEFAULT`, 2^24 steps per body (`crates/hd_base/src/lib.rs`) | see below |
+| body fuel | candidates, subgoals, unification steps, matrix cells, trials, joins, obligation retries; memo hits at their stored cost ([docs/compiler/type-checking.md (type checking) §11.1](../../docs/compiler/type-checking.md#111-what-counts)) | `Fuel::BODY_DEFAULT`, 2^24 steps per body (`crates/hd_base/src/lib.rs`) | see below |
 | embedding depth | nested `data` embedding | the spec's | `embedding-too-deep` |
-| type depth | type constructors on the longest path from a type down to a leaf, for a body value's type and a written one; every type walk in `hd_check` and `hd_types` stops there | 1,000 (`hd_base::limits::TYPE_DEPTH`) | `type-too-large` |
+| type depth | type constructors on the longest path from a type down to a leaf, for a body value's type and a written one; every type walk in the checker and `hd_types` stops there | 1,000 (`hd_base::limits::TYPE_DEPTH`) | `type-too-large` |
 | instantiation depth | nesting depth of an instance's type arguments; length of the request chain from a root; also row keys grown by polymorphic recursion | 32; 256 | `instantiation-too-deep`: a build error, and for rows a check error |
 | file size | bytes in one source file; the lexer reads none of a larger one, so every offset fits its `u32` | 16 MiB (`hd_base::limits::FILE_SIZE`) | `file-too-large` |
 | match work | one match's coverage and reachability checks: each state of the usefulness work stack costs one plus its rows, as rustc's pattern complexity counts; also charged to body fuel | 2^22 (`hd_base::limits::MATCH_WORK`) | `match-too-complex`, on the match |
 
 A body that runs out of fuel is `item-too-complex` naming the item, with
 its TIR rolled back to one `Poison`
-([crates/hd_check/DESIGN.md (type checking) §11.2](../hd_check/DESIGN.md#112-running-out)).
+([docs/compiler/type-checking.md (type checking) §11.2](../../docs/compiler/type-checking.md#112-running-out)).
 
 Usefulness is exponential in the worst case: a match over a tuple of
 `bool`s can encode a SAT formula. A match past its work is one

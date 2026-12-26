@@ -668,7 +668,7 @@ range; and `by_key`, the rows of each trait sorted by head key.
   order is the same on every run.
 - **Tuple templates and numeric families are rows**, with head keys
   `TupleAny` and `Param`
-  ([crates/hd_check/DESIGN.md (trait solver) §3.9](../../crates/hd_check/DESIGN.md#39-compiler-supplied-impls)).
+  ([docs/compiler/type-checking.md (trait solver) §3.9](type-checking.md#39-compiler-supplied-impls)).
 - **Sealed traits have no rows.** They are answered from the type's form
   (`pkg.types.sealed`).
 
@@ -677,7 +677,7 @@ range; and `by_key`, the rows of each trait sorted by head key.
 The full encoding, instruction catalog and builder are in
 [§4.13.11](../../crates/hd_tir/DESIGN.md#41311-the-typed-ir-tir).
 
-**Layout.** `hd_tir::ir::Body`, one per body:
+**Layout.** `hd_tir::Body`, one per body:
 
 | Column | Item | Read by |
 | --- | --- | --- |
@@ -710,7 +710,7 @@ the entry's bytes and the TIR hash are run-independent.
 under its item's path hash, so `Collect` decodes only the bodies it
 reaches.
 
-**Shared store queries.** `hd_tir::ir::stores` answers "which value does
+**Shared store queries.** `hd_tir::stores` answers "which value does
 this local or field hold here" for every pass:
 - `LocalStores` gives each local's stores, and the unique one if there is one.
 - `FieldStores::reaching` gives the store that reaches a field read of an
@@ -791,9 +791,9 @@ renumber its rows. Shared rows are repeated once per body on purpose.
   re-sorted by their own encoding before writing, so they are in content
   order on disk.
 - **The reader** re-interns each row into the run's tables.
-- `hd_tir::wire` knows the ID-carrying words of each tag. A tag whose
-  words are not mapped is refused with a structured error, never written
-  with run IDs.
+- A stage writes a body (`selfhost/src/tir/wire.hd`), whose words name each
+  ID by its place in the body's own lists. The driver maps the lists alone
+  (`hd_tir::body`).
 
 #### 3.20.3 The Stat Manifest
 

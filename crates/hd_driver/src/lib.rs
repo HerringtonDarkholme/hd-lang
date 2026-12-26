@@ -22,6 +22,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::sync::{Arc, Mutex, OnceLock};
 
+use crate::check::init::InputBinding;
+use crate::check::ported::{Flow, Joint, Ported, Written};
 use hd_base::wire::{Reader, Writer};
 pub use hd_base::{BuildProfile, EngineTarget, OptLevel, WasmTarget};
 use hd_base::{
@@ -31,8 +33,6 @@ use hd_cache::{
     CacheStore, EntryKind, FileApi, MemoryStore, check_key, hdr_key, iface_key, init_key,
     parse_key, prog_key, reads_key, toolchain_key,
 };
-use hd_check::init::InputBinding;
-use hd_check::ported::{Flow, Joint, Ported, Written};
 use hd_diag::{Code, DiagBuf, Severity};
 use hd_iface::iface::IfaceIndex;
 use hd_iface::{Item, ItemData, Items, ModOut, Names, Src, UnitIface};
@@ -43,7 +43,7 @@ use hd_project::{
 };
 use hd_sched::{ExtTask, SerialOrder, SerialScheduler, Spawn, TaskGraph, TaskId, TaskKind};
 use hd_syntax::Parse;
-use hd_tir::{Body, Capture};
+use hd_tir::{Body, Capture, u32_of};
 use hd_types::impls::{ImplTable, MemberStep, OwnerMap, UnitImpls};
 use hd_types::{InternPool, Ty, TyData, TyList};
 pub use hd_wasm::views::{CountAction, CountOperation};
@@ -56,6 +56,8 @@ pub use layouts::{FieldLayout, Niche, Place, TypeLayout};
 #[cfg_attr(not(feature = "analysis"), path = "analysis_off.rs")]
 pub mod analysis;
 pub mod bench;
+mod c_tables;
+pub mod check;
 mod checked;
 mod checked_rooms;
 mod chunks;
@@ -64,6 +66,7 @@ mod collect_stage;
 mod contexts;
 mod diag_rows;
 pub mod diagnostics;
+mod host_declarations;
 pub mod ide;
 mod joint;
 #[cfg(feature = "fixtures")]
@@ -100,10 +103,6 @@ include!(concat!(env!("OUT_DIR"), "/std_manifest.rs"));
 
 /// The module of the entry and test-case result glue ([`RT_SOURCE`]).
 pub const ENTRY_MODULE: &str = hd_iface::known::ENTRY_MODULE;
-/// The runtime allocator's module, and the hooks of the checked runtime's
-/// report, which only a build that asks for the report links (#2308).
-const ALLOC_MODULE: &str = "std.rt.alloc";
-const REPORT_MODULE: &str = "std.rt.checked_report";
 /// The [`ENTRY_MODULE`] functions an entry's glue hands a root's result to,
 /// plain, `Error` and `dyn Error` (`report_fn`).
 const ENTRY_STATUS_FNS: [&str; 3] = ["entry_status", "entry_status_error", "entry_status_dyn_ref"];
@@ -141,7 +140,10 @@ fn rt_roots(
     // own (`std.rt.checked`, and `std.rt.checked_report` when it asks for
     // the report).
     let checked_rt: &[&str] = match (checked, report) {
-        (true, true) => &[hd_iface::known::CHECKED_MODULE, REPORT_MODULE],
+        (true, true) => &[
+            hd_iface::known::CHECKED_MODULE,
+            hd_iface::known::REPORT_MODULE,
+        ],
         (true, false) => &[hd_iface::known::CHECKED_MODULE],
         _ => &[],
     };
@@ -158,11 +160,15 @@ fn rt_roots(
                 .strip_prefix(hd_iface::known::RUNTIME_MODULE)?
                 .strip_prefix('.')?;
             let own = !child.contains('.')
-                && ![ENTRY_MODULE, hd_iface::known::CHECKED_MODULE, REPORT_MODULE]
-                    .contains(&module.path.as_str());
+                && ![
+                    ENTRY_MODULE,
+                    hd_iface::known::CHECKED_MODULE,
+                    hd_iface::known::REPORT_MODULE,
+                ]
+                .contains(&module.path.as_str());
             (own && module.role != Role::Test).then_some(module.id)
         }));
-    [ENTRY_MODULE, ALLOC_MODULE]
+    [ENTRY_MODULE, hd_iface::known::ALLOC_MODULE]
         .into_iter()
         .chain(checked_rt.iter().copied())
         .filter_map(|path| table.module(path))
@@ -945,8 +951,8 @@ struct BodyOut {
     configured: Vec<(usize, BuildProfile)>,
     diags: DiagBuf,
     derived: Vec<Item>,
-    inferred: Vec<hd_check::ported::Inferred>,
-    dbg: Vec<hd_check::DbgRef>,
+    inferred: Vec<crate::check::ported::Inferred>,
+    dbg: Vec<crate::check::DbgRef>,
     bindings: Vec<InputBinding>,
     /// What the checks of several modules read of it: its part of its
     /// unit's, the bindings that only their statement stores, and its flow.
@@ -955,6 +961,8 @@ struct BodyOut {
     /// What the passes ask of its bodies ([`joint::BodyFacts`]).
     passed: Vec<u8>,
     flow: Flow,
+    /// The C tables of its host traits ([`c_tables`]).
+    c_tables: Vec<u8>,
 }
 
 /// Only a fetched or freshly stored entry can populate a check row.
@@ -979,6 +987,8 @@ struct CheckOut {
     joint: Joint,
     /// The module has an init body, known without reading the entry's bodies.
     has_init: bool,
+    /// The C tables of its host traits (the entry's section 9, [`c_tables`]).
+    c_tables: Box<[u8]>,
 }
 
 /// One cached generated traversal and its immutable handle dependencies.
@@ -1601,7 +1611,7 @@ struct JoinedInput {
 
 /// A module's `tests:` blocks after checking: the case items and the
 /// registrations.
-type TestsOut = (Vec<Item>, Vec<hd_check::tests::TestReg>);
+type TestsOut = (Vec<Item>, Vec<crate::check::tests::TestReg>);
 
 /// A user template of a unit's interface: its declaring module's path
 /// and its trait, `None` for a tuple template.
@@ -1622,7 +1632,7 @@ struct Digest {
     templates: Arc<[UnitTemplate]>,
 }
 
-/// One tuple template's member steps, computed once (`crates/hd_check/DESIGN.md` (trait solver)
+/// One tuple template's member steps, computed once (`docs/compiler/type-checking.md` (trait solver)
 /// §3.9); `None` for a template whose body does not check.
 type Plans = HashMap<DefId, Arc<[MemberStep]>>;
 
@@ -1928,9 +1938,9 @@ struct Run<'a> {
     test_traits: Vec<DefId>,
     bound_rows: unit_stage::BoundRows,
     host_packages: Vec<HostPackage>,
-    /// Each `[host]` entry that names a C provider, built once from
-    /// `host_packages` ([`HostIndex`]).
-    host_index: HostIndex,
+    /// Each trait that a `[host]` table lists, built once from
+    /// `host_packages` ([`declared_hosts`]).
+    host_index: HashMap<(u16, String), usize>,
     host_contract_key: Option<Hash128>,
     table: ModuleTable,
     /// The run's module trie nodes mapped to project rows. Never cast between
@@ -2036,9 +2046,9 @@ struct Run<'a> {
     /// Per module, in a test run: the checked `tests:` blocks (a miss).
     tests: Vec<OnceLock<TestsOut>>,
     /// Per module, in a test run: the registrations its check entry holds.
-    regs: Vec<OnceLock<Vec<hd_check::tests::TestReg>>>,
+    regs: Vec<OnceLock<Vec<crate::check::tests::TestReg>>>,
     /// Each module's references to `dbg` (`module.dbg.release`).
-    dbg_refs: Vec<OnceLock<Vec<hd_check::DbgRef>>>,
+    dbg_refs: Vec<OnceLock<Vec<crate::check::DbgRef>>>,
     /// Per unit: `InitOrder`'s runs, one list per module cycle of the
     /// unit whose statements sit in several modules.
     init_runs: Vec<OnceLock<Vec<Vec<InitRun>>>>,
@@ -2097,7 +2107,7 @@ struct Run<'a> {
 #[derive(Default)]
 struct RunCaches {
     host_selectors: OnceLock<HashMap<DefId, Vec<String>>>,
-    /// Which unit declares what (`crates/hd_check/DESIGN.md` (trait solver) §3.2), built on first use.
+    /// Which unit declares what (`docs/compiler/type-checking.md` (trait solver) §3.2), built on first use.
     owners: OnceLock<OwnerMap>,
     /// Each generic instance's body after the passes
     /// (`Env::instance_body`), owned once by the bottom-up walk
@@ -2113,10 +2123,6 @@ struct RunCaches {
     std_arguments: Mutex<HashMap<Ty, bool>>,
     language_metadata: OnceLock<Option<contexts::Metadata>>,
     iface_index: IfaceIndex,
-    /// The root package's modules, package-relative, that declare a host
-    /// trait its manifest binds to a C provider: their entries stay whole
-    /// for the C tables (`Run::c_tables_read`). Found on first use.
-    c_modules: OnceLock<BTreeSet<String>>,
     /// The package's `graph` entry this run fills on a miss.
     graph_parts: OnceLock<GraphParts>,
     program: OnceLock<Box<ProgramTables>>,
@@ -2148,8 +2154,8 @@ struct RunCaches {
     lib_scope: OnceLock<Option<LibScope>>,
     /// For a completion query, the members of the probed receiver's type
     /// and the queried module's bindings, from its fresh check.
-    probed: OnceLock<Vec<hd_check::comparison::Member>>,
-    bindings: OnceLock<Vec<hd_check::comparison::Binding>>,
+    probed: OnceLock<Vec<crate::check::comparison::Member>>,
+    bindings: OnceLock<Vec<crate::check::comparison::Binding>>,
     /// For a narrowed check, once the skims are in: per module whether a
     /// check root reaches it, and the units of those modules' closures
     /// ([`Run::builds`], [`Run::builds_module`]).
@@ -2195,50 +2201,20 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-pub use hd_check::host::HostPackage;
+pub use host_declarations::HostPackage;
 
-/// All declared `[host]` paths and the C providers indexed for [`Run`]'s
-/// C-bound queries: each one's library by (package, trait path), and each
-/// one's trait path by (package, library, trait name), the entry symbol's
-/// parts. Cost: one pass over every package's entries, once per run; a
-/// query is one hash probe.
-#[derive(Default)]
-struct HostIndex {
-    declared: HashMap<(u16, String), usize>,
-    library: HashMap<(u16, String), String>,
-    by_entry: HashMap<(u16, String, String), String>,
-}
-
-impl HostIndex {
-    fn new(packages: &[HostPackage]) -> Self {
-        let mut index = Self::default();
-        for (at, p) in packages.iter().enumerate() {
-            for e in p
-                .declarations
-                .iter()
-                .flat_map(|d| d.providers.iter().flatten())
-            {
-                index
-                    .declared
-                    .entry((p.package, e.trait_path.clone()))
-                    .or_insert(at);
-                let Some(library) = e.c.as_ref() else {
-                    continue;
-                };
-                index
-                    .library
-                    .insert((p.package, e.trait_path.clone()), library.clone());
-                let name = e.trait_path.rsplit('.').next().unwrap_or_default();
-                // The first entry wins, as a scan in entry order found it;
-                // a second is `cli.host.c.entry-unique`'s error.
-                index
-                    .by_entry
-                    .entry((p.package, library.clone(), name.to_owned()))
-                    .or_insert_with(|| e.trait_path.clone());
-            }
+/// The traits that the packages' `[host]` tables list, by package and path,
+/// each with the place of its package in `packages`. Cost: one pass over every
+/// package's entries, once per run.
+fn declared_hosts(packages: &[HostPackage]) -> HashMap<(u16, String), usize> {
+    let mut declared = HashMap::default();
+    for (at, p) in packages.iter().enumerate() {
+        let listed = p.declarations.iter();
+        for path in listed.flat_map(hd_project::HostDeclarations::trait_paths) {
+            declared.entry((p.package, path.to_owned())).or_insert(at);
         }
-        index
     }
+    declared
 }
 
 /// Package provider inputs of a module check (#3348). Boundary checks
@@ -2250,63 +2226,6 @@ impl HostIndex {
 struct HostReads {
     boundaries: HashMap<ModuleId, Hash128>,
     entry: Option<Hash128>,
-}
-
-/// The C table of trait `def` from its checked items, which `item_of`
-/// finds by definition, and the handle traits its methods return
-/// (`module.host.package.c-handles`); `None` when a row is refused, whose
-/// error stops the build. The table's `module` is left for the caller.
-/// Cost: one item lookup per method, one visit per parameter.
-fn c_table_of_items(
-    names: &hd_iface::Names<'_>,
-    def: DefId,
-    item_of: &dyn Fn(DefId) -> Option<hd_iface::Item>,
-    handle: bool,
-) -> Option<(hd_host_abi::c::Table, Vec<DefId>)> {
-    let item = item_of(def)?;
-    let ItemData::Trait(t) = &item.data else {
-        return None;
-    };
-    let path = names.path(def);
-    let mut handles = Vec::new();
-    let mut methods = Vec::with_capacity(t.methods.len());
-    for &(name, m) in &t.methods {
-        let method = item_of(m)?;
-        let sig = method.sig()?;
-        let span = |k: usize| {
-            let k = u16::try_from(k).ok()?;
-            sig.spans.iter().find(|(p, _)| *p == k).map(|&(_, e)| e)
-        };
-        let params = sig
-            .params
-            .iter()
-            .enumerate()
-            .skip(usize::from(sig.receiver))
-            .map(|(k, p)| {
-                let row = hd_check::c_param(names, p.1, sig.suspends, span(k)).ok()?;
-                Some((names.text(p.0).to_owned(), row))
-            })
-            .collect::<Option<Vec<_>>>()?;
-        let result = hd_check::c_result(names, sig.ret, sig.suspends).ok()?;
-        if let hd_host_abi::c::Ret::Handle(_) = result {
-            handles.extend(hd_check::c_handle(names, sig.ret));
-        }
-        methods.push(hd_host_abi::c::Method {
-            name: names.text(name).to_owned(),
-            params,
-            result,
-            suspends: sig.suspends,
-        });
-    }
-    Some((
-        hd_host_abi::c::Table {
-            module: String::new(),
-            trait_name: path.rsplit(['.', '/']).next().unwrap_or("").to_owned(),
-            handle,
-            methods,
-        },
-        handles,
-    ))
 }
 
 /// A package the root package reaches through its requirements (§4.7).
@@ -3703,7 +3622,7 @@ fn run_setup<'r>(
         profile,
         test_traits,
         host_packages: packages.host_packages.clone(),
-        host_index: HostIndex::new(&packages.host_packages),
+        host_index: declared_hosts(&packages.host_packages),
         host_contract_key,
         features: packages.wasm_features(),
         pipeline,
@@ -3870,15 +3789,7 @@ fn run_output(
             });
         }
     }
-    hd_check::host::check_host_declarations(
-        &run.table,
-        &run.texts,
-        &|m| run.skim_of(m).file.host_marker,
-        &run.parse,
-        &packages.host_packages,
-        &packages.host_declaration_sources,
-        &mut lock(&run.diags),
-    );
+    run.check_host_declarations(packages);
     let entry_capabilities = if packages.entry_capabilities {
         run.entry_capabilities()
     } else {
@@ -4619,10 +4530,6 @@ pub fn analyze_package(
     let store = MemoryStore::default();
     let host = Host::serial(std, sources, &store);
     build(&host, package, &Goal::Analyze).report
-}
-
-fn u32_of(i: usize) -> u32 {
-    u32::try_from(i).expect("run index")
 }
 
 /// The interface's span table from decoded anchor rows (item index, module
@@ -7300,7 +7207,7 @@ impl Run<'_> {
 
     /// `HeaderCheck(F)`: stage B (§4.10.1) over F's interface, its goals
     /// asked through the solver with the impls of `closure(F)` and its
-    /// impl universe, taken when the task starts (`crates/hd_check/DESIGN.md` (trait solver) §3.2).
+    /// impl universe, taken when the task starts (`docs/compiler/type-checking.md` (trait solver) §3.2).
     fn header_check(&self, fi: usize) {
         let fid = self.table.units[fi].id;
         // The digest is `None` while a unit of the closure has no interface.
@@ -7970,7 +7877,7 @@ impl Run<'_> {
     /// in to a derivation template only when its text names `derive` or
     /// `Structure` and a name its trait goes by. Any module may use a
     /// tuple template, whose member steps come from its body
-    /// (`crates/hd_check/DESIGN.md` (trait solver) §3.9). std's sources
+    /// (`docs/compiler/type-checking.md` (trait solver) §3.9). std's sources
     /// are in the toolchain key already.
     fn template_sources(&self, m: usize) -> Option<Vec<(String, Hash128)>> {
         // The text is read only for a module that may opt in and a
@@ -8252,7 +8159,7 @@ impl Run<'_> {
         })
     }
 
-    /// A unit's impls, frozen with its interface (`crates/hd_check/DESIGN.md` (trait solver) §3.2,
+    /// A unit's impls, frozen with its interface (`docs/compiler/type-checking.md` (trait solver) §3.2,
     /// §3.3); `None` when the interface was not built.
     fn unit_impls(&self, f: UnitId) -> Option<&UnitImpls> {
         self.unit_impls[f.idx()]
@@ -8412,7 +8319,7 @@ impl Run<'_> {
     }
 
     /// The member steps of the templates that module `m` declares
-    /// (`crates/hd_check/DESIGN.md` (trait solver) §3.9), which one job of the
+    /// (`docs/compiler/type-checking.md` (trait solver) §3.9), which one job of the
     /// front stage checks, over what the module's unit uses. No step depends
     /// on another template's plan. One whose body has an error, which its
     /// module reports, has no plan.
@@ -8513,8 +8420,8 @@ impl Run<'_> {
     /// meta (the module's content hash, which `prog_key` reads); the
     /// module's items; TIR, one record per body; a test run's
     /// registrations; the init summary, which `InitOrder` reads; the `dbg`
-    /// references; each body's frame name (`positions`); and the fixed-callee
-    /// generic call edges the unit join reads without decoding TIR.
+    /// references; each body's frame name (`positions`); its part of its unit's checks
+    /// (`joint`); and the C tables of its host traits (`c_tables`).
     fn module_finish(&self, m: usize, key: Hash128, mut all_items: Vec<Item>, use_errors: bool) {
         let Some(Some(BodyOut {
             bodies,
@@ -8528,6 +8435,7 @@ impl Run<'_> {
             constants,
             passed,
             flow,
+            c_tables,
         })) = self.body[m].get()
         else {
             self.blocked(Stage::ModuleFinish);
@@ -8574,7 +8482,7 @@ impl Run<'_> {
         // An omitted result type or row is the inferred one in the module's
         // items, which `Collect` and the program's emission read: a body's
         // code key and its callers' hold its row's keys (`crates/hd_mono/DESIGN.md` §12.4).
-        let mut by_def: HashMap<DefId, Vec<&hd_check::ported::Inferred>> = HashMap::default();
+        let mut by_def: HashMap<DefId, Vec<&crate::check::ported::Inferred>> = HashMap::default();
         for i in inferred {
             by_def.entry(i.def).or_default().push(i);
         }
@@ -8588,9 +8496,6 @@ impl Run<'_> {
                     }
                     if let Some(row) = inf.row {
                         sig.row = row;
-                    }
-                    if !inf.spans.is_empty() {
-                        sig.spans.clone_from(&inf.spans);
                     }
                 }
             }
@@ -8614,9 +8519,12 @@ impl Run<'_> {
         let items_hash = ih.finish();
         content.hash(items_hash);
         content.hash(regs_hash(regs));
+        // The program holds the tables, which the handle traits of other
+        // modules are part of.
+        content.bytes(c_tables);
         let mut meta = Writer::default();
         meta.hash(content.finish());
-        let init = hd_check::init::default_body_def(
+        let init = crate::check::init::default_body_def(
             &names,
             names.item(&self.table.modules[m].path, "init"),
             "init",
@@ -8682,6 +8590,7 @@ impl Run<'_> {
             &gw.bytes,
             &fw.bytes,
             &joint,
+            c_tables,
         ];
         // A REPL input's interface: its top-level bindings, which later
         // inputs read and assign (`cli.repl.declarations.bindings`), and
@@ -8905,14 +8814,14 @@ impl Run<'_> {
             for _ in 0..r.count() {
                 let (lo, hi) = (lines.read(&mut r), lines.read(&mut r));
                 let call = r.u8() != 0;
-                dbg.push(hd_check::DbgRef {
+                dbg.push(crate::check::DbgRef {
                     span: Span { file, lo, hi },
                     call,
                 });
             }
         }
         let _ = self.dbg_refs[m].set(dbg);
-        if let Some(b) = sections.get(9) {
+        if let Some(b) = sections.get(10) {
             let bindings = decode_bindings(b.as_ref(), &self.names()).unwrap_or_default();
             let _ = self.input_bindings[m].set(bindings);
         }
@@ -8943,6 +8852,7 @@ impl Run<'_> {
         let _ = self.check[m].set(Some(CheckOut {
             entry: retain.then(|| Arc::from(join_sections(sections))),
             summary: sections.get(5).map_or(&[][..], AsRef::as_ref).into(),
+            c_tables: sections.get(9).map_or(&[][..], AsRef::as_ref).into(),
             content,
             has_errors,
             joint,
@@ -8957,7 +8867,7 @@ impl Run<'_> {
     /// program.
     fn record_row(&self, m: usize, key: Hash128, sections: &[impl AsRef<[u8]>]) -> bool {
         let regs = self.regs[m].get().map_or(&[][..], Vec::as_slice);
-        if !self.analyze() || self.capabilities_read(m, regs) || self.c_tables_read(m) {
+        if !self.analyze() || self.capabilities_read(m, regs) {
             return false;
         }
         let source = self.skim_of(m).file.source_hash;
@@ -8965,47 +8875,9 @@ impl Run<'_> {
         true
     }
 
-    /// Whether `hd build`'s C tables read module `m`'s items: a module of
-    /// the root package that declares a host trait its manifest binds to a
-    /// C provider ([`Run::c_header_tables`]). It holds on every run, not only
-    /// one that asks for the tables, so no run leaves such a module only
-    /// its row. Cost: the declaring modules once per run, then one lookup.
-    fn c_tables_read(&self, m: usize) -> bool {
-        let module = &self.table.modules[m];
-        if module.package != 0 {
-            return false;
-        }
-        let declaring = self.c_modules.get_or_init(|| {
-            self.host_packages
-                .iter()
-                .find(|p| p.package == 0)
-                .and_then(|p| p.declarations.as_ref())
-                .and_then(|d| d.providers.as_deref())
-                .unwrap_or_default()
-                .iter()
-                .filter(|e| e.binds_c())
-                .map(|e| {
-                    e.trait_path
-                        .rsplit_once('.')
-                        .map_or("", |(module, _)| module)
-                        .to_owned()
-                })
-                .collect()
-        });
-        if declaring.is_empty() {
-            return false;
-        }
-        let relative = module
-            .path
-            .strip_prefix(self.table.roots[0].as_str())
-            .unwrap_or("")
-            .trim_start_matches('.');
-        declaring.contains(relative)
-    }
-
     /// Whether the entry capabilities read module `m`'s items: an entry
     /// module's or one with test bodies, of the root package.
-    fn capabilities_read(&self, m: usize, regs: &[hd_check::tests::TestReg]) -> bool {
+    fn capabilities_read(&self, m: usize, regs: &[crate::check::tests::TestReg]) -> bool {
         let module = &self.table.modules[m];
         module.package == 0
             && (self.entry_module(m) && module.role != Role::Test
@@ -9163,7 +9035,7 @@ impl Run<'_> {
             for runs in cycles {
                 let per_module = runs_per_module(runs);
                 for r in runs {
-                    let init = hd_check::init::default_body_def(
+                    let init = crate::check::init::default_body_def(
                         &names,
                         names.item(&r.module, "init"),
                         "init",
@@ -9510,7 +9382,7 @@ impl Run<'_> {
             Goal::ReplInput { input } => {
                 let entry_module =
                     hd_project::module_path(&self.package, &hd_project::repl_file(*input));
-                let root = hd_check::init::default_body_def(
+                let root = crate::check::init::default_body_def(
                     &names,
                     names.item(&entry_module, "init"),
                     "init",
@@ -9663,7 +9535,7 @@ impl Run<'_> {
             let _ = (self.entry_roots).set(roots.iter().map(|(def, _)| *def).collect());
         }
         let init_of =
-            |m: &str| hd_check::init::default_body_def(&names, names.item(m, "init"), "init");
+            |m: &str| crate::check::init::default_body_def(&names, names.item(m, "init"), "init");
         // A script has no `main`: its top-level statements are its module
         // initialization, and that is the whole entry behavior.
         let (main, _) = roots[0];
@@ -9748,7 +9620,7 @@ impl Run<'_> {
     ) -> Option<CollectOut> {
         let names = self.names();
         let init_of =
-            |m: &str| hd_check::init::default_body_def(&names, names.item(m, "init"), "init");
+            |m: &str| crate::check::init::default_body_def(&names, names.item(m, "init"), "init");
         // An earlier REPL input's init ran in its own build, so it is
         // left out here (`Run::is_kept`), before its bodies are decoded.
         let kept_module = |m: &str| self.table.module(m).is_some_and(|k| self.is_kept(k.idx()));
@@ -10244,8 +10116,9 @@ impl Run<'_> {
                     roots.push((d, TyList::EMPTY));
                 }
             }
-            let init_of =
-                |m: &str| hd_check::init::default_body_def(&names, names.item(m, "init"), "init");
+            let init_of = |m: &str| {
+                crate::check::init::default_body_def(&names, names.item(m, "init"), "init")
+            };
             let has_init =
                 |m: &str| self.entry_has_init(m) && self.body_of(p, init_of(m)).is_some();
             // The runtime's inits first, then each module's; a set drops the
@@ -10407,7 +10280,7 @@ impl Run<'_> {
     /// order, then registration order (§19.2). `--filter` keeps the names
     /// that contain it (`cli.test.filter`), and an `it_each` call whose row
     /// names `name[i]` may contain it.
-    fn test_plan(&self) -> Vec<(usize, hd_check::tests::TestReg)> {
+    fn test_plan(&self) -> Vec<(usize, crate::check::tests::TestReg)> {
         let Goal::Tests { module, filter } = &self.goal else {
             return Vec::new();
         };
@@ -10886,126 +10759,6 @@ impl Run<'_> {
 
     /// Read checked signatures after the task graph on cold and warm runs.
     /// Manifest checks must not depend on imports that dead-code removal kept.
-    /// The C table of each root-package host trait bound to a C provider,
-    /// from the checked signatures of its module's items, through the
-    /// mapping the checker held it to (`hd_check::c_param`,
-    /// `c_result`). Only a root-package module that names such a trait in
-    /// its manifest's `[host]` is decoded, and a trait with a refused row
-    /// has no table.
-    ///
-    /// Cost: one decode of each such module's items, then one visit per
-    /// method and parameter of each C-bound trait.
-    fn c_header_tables(&self) -> Vec<(String, String, hd_host_abi::c::Table)> {
-        let Some(declarations) = self
-            .host_packages
-            .iter()
-            .find(|p| p.package == 0)
-            .and_then(|p| p.declarations.as_ref())
-        else {
-            return Vec::new();
-        };
-        let bound: BTreeMap<&str, &str> = declarations
-            .providers
-            .iter()
-            .flatten()
-            .filter_map(|e| Some((e.trait_path.as_str(), e.c.as_deref()?)))
-            .collect();
-        if bound.is_empty() {
-            return Vec::new();
-        }
-        let root = &self.table.roots[0];
-        let names = self.names();
-        let mut out = Vec::new();
-        for (m, module) in self.table.modules.iter().enumerate() {
-            if module.package != 0 {
-                continue;
-            }
-            let relative = module
-                .path
-                .strip_prefix(root.as_str())
-                .unwrap_or("")
-                .trim_start_matches('.');
-            let prefix = if relative.is_empty() {
-                String::new()
-            } else {
-                format!("{relative}.")
-            };
-            if !self.c_tables_read(m) {
-                continue;
-            }
-            let Some(Some(checked)) = self.check[m].get() else {
-                continue;
-            };
-            let Some(items) = checked
-                .entry
-                .as_deref()
-                .and_then(split_sections)
-                .and_then(|sections| sections.get(2).copied())
-                .and_then(|b| hd_iface::decode_items(&names, b))
-            else {
-                continue;
-            };
-            let by_def: HashMap<DefId, &hd_iface::Item> =
-                items.0.iter().map(|i| (i.def, i)).collect();
-            // An item of this module, or of a root-package unit's
-            // interface: a handle trait a C method returns is public, so
-            // its unit exports it.
-            let item_of = |def: DefId| -> Option<hd_iface::Item> {
-                if let Some(item) = by_def.get(&def) {
-                    return Some((*item).clone());
-                }
-                self.table
-                    .units
-                    .iter()
-                    .filter(|u| u.package == 0)
-                    .find_map(|u| {
-                        let iface = self.iface_of(u.id)?;
-                        let &at = iface.by_def.get(&def)?;
-                        iface.items.get(at).cloned()
-                    })
-            };
-            for item in &items.0 {
-                let ItemData::Trait(_) = &item.data else {
-                    continue;
-                };
-                let trait_name = names.path(item.def);
-                let trait_name = trait_name.rsplit(['.', '/']).next().unwrap_or("");
-                let path = format!("{prefix}{trait_name}");
-                let Some(&library) = bound.get(path.as_str()) else {
-                    continue;
-                };
-                // The root, then each handle trait its methods return
-                // (`module.host.package.c-handles`), from the same library.
-                let mut todo = vec![(item.def, false)];
-                let mut seen: HashSet<DefId> = [item.def].into_iter().collect();
-                while let Some((def, handle)) = todo.pop() {
-                    let Some(identity) = self.package_trait_identity(def).map(|(_, i)| i) else {
-                        continue;
-                    };
-                    let Some((table, handles)) = c_table_of_items(&names, def, &item_of, handle)
-                    else {
-                        continue;
-                    };
-                    for h in handles {
-                        if seen.insert(h) {
-                            todo.push((h, true));
-                        }
-                    }
-                    out.push((
-                        identity.trait_path.clone(),
-                        library.to_owned(),
-                        hd_host_abi::c::Table {
-                            module: identity.module(handle),
-                            ..table
-                        },
-                    ));
-                }
-            }
-        }
-        out.sort_stable_by(|a, b| a.0.cmp(&b.0));
-        out
-    }
-
     fn entry_capabilities(&self) -> Vec<EntryCapability> {
         let names = self.names();
         let mut out = Vec::new();
@@ -11048,7 +10801,7 @@ impl Run<'_> {
                     entries.push((main, at(row.unwrap_or(head)), entry, row.is_some()));
                 }
                 if module.role == Role::Task {
-                    let init = hd_check::init::default_body_def(
+                    let init = crate::check::init::default_body_def(
                         &names,
                         names.item(&module.path, "init"),
                         "init",
@@ -11121,7 +10874,7 @@ impl Run<'_> {
                     let row = hd_iface::Src::child(node, hd_syntax::SyntaxKind::RequirementRow);
                     (span(node), row.map(span))
                 }),
-            init: hd_check::init::init_statements(&src)
+            init: crate::check::init::init_statements(&src)
                 .first()
                 .map(|s| span(*s)),
         };
@@ -11197,16 +10950,8 @@ impl Run<'_> {
 
     fn package_host_identity(&self, d: DefId) -> Option<hd_host_abi::schema::Identity> {
         let path = self.package_trait_path(d)?;
-        let &at = self.host_index.declared.get(&path)?;
+        let &at = self.host_index.get(&path)?;
         self.host_packages[at].trait_identity(&path.1)
-    }
-
-    /// Whether the package host trait `d`'s `[host]` entry names a C
-    /// provider (`module.host.package.c-types`). Cost: building `d`'s
-    /// trait path, then one probe of the run's index (`host_index`).
-    fn package_host_c(&self, d: DefId) -> bool {
-        self.package_trait_path(d)
-            .is_some_and(|key| self.host_index.library.contains_key(&key))
     }
 
     /// `d`'s package and its path inside that package, as `[host]` names it.
@@ -11216,97 +10961,6 @@ impl Run<'_> {
         let root = &self.table.roots[usize::from(package)];
         let full = self.names().path(d).replace('/', ".");
         Some((package, full.strip_prefix(&format!("{root}."))?.to_owned()))
-    }
-
-    /// The C table of each package host trait whose `[host]` entry names a
-    /// C provider, and of each handle trait such a trait returns
-    /// (`module.host.package.c-handles`), by trait: each method in
-    /// declaration order, with its C value table rows
-    /// (`hd_check::c_param`, `c_result`, the mapping the checker
-    /// held the trait to). A trait with a row the checker refused has none;
-    /// its error stops the build. Cost: one pass over the host entries, then
-    /// one visit per method and parameter of each table's trait.
-    fn c_link_tables(&self, env: &Env<'_>) -> HashMap<DefId, hd_host_abi::c::Table> {
-        let names = self.names();
-        let name = |def: DefId| {
-            let path = names.path(def);
-            path.rsplit(['.', '/']).next().unwrap_or("").to_owned()
-        };
-        let mut todo: Vec<(DefId, bool)> = Vec::new();
-        for package in &self.host_packages {
-            let root = &self.table.roots[usize::from(package.package)];
-            for entry in package
-                .declarations
-                .iter()
-                .flat_map(|d| d.providers.iter().flatten())
-                .filter(|e| e.binds_c())
-            {
-                let (module, trait_name) = match entry.trait_path.rsplit_once('.') {
-                    Some((module, trait_name)) => (format!("{root}.{module}"), trait_name),
-                    None => (root.clone(), entry.trait_path.as_str()),
-                };
-                let def = names.item(&module, trait_name);
-                if self.package_host_c(def) {
-                    todo.push((def, false));
-                }
-            }
-        }
-        let mut out = HashMap::default();
-        while let Some((d, handle)) = todo.pop() {
-            if out.contains_key(&d) {
-                continue;
-            }
-            let Some((_, identity)) = self.package_trait_identity(d) else {
-                continue;
-            };
-            let mut methods = Vec::new();
-            let mut handles = Vec::new();
-            let built = env.trait_methods(d).into_iter().try_for_each(|m| {
-                let suspends = env.suspends(m);
-                let params = env.params(m)?;
-                let spans = env.c_spans(m);
-                let names_of = env.parameter_names(m).unwrap_or_default();
-                let params = params
-                    .iter()
-                    .enumerate()
-                    .skip(1)
-                    .map(|(k, t)| {
-                        let span = spans
-                            .iter()
-                            .find(|(p, _)| usize::from(*p) == k)
-                            .map(|&(_, e)| e);
-                        let row = hd_check::c_param(&names, *t, suspends, span).ok()?;
-                        Some((names_of.get(k).cloned().unwrap_or_else(|| "_".into()), row))
-                    })
-                    .collect::<Option<Vec<_>>>()?;
-                let ret = env.ret(m)?;
-                let result = hd_check::c_result(&names, ret, suspends).ok()?;
-                if let hd_host_abi::c::Ret::Handle(_) = result {
-                    handles.extend(hd_check::c_handle(&names, ret));
-                }
-                methods.push(hd_host_abi::c::Method {
-                    name: name(m),
-                    params,
-                    result,
-                    suspends,
-                });
-                Some(())
-            });
-            if built.is_none() {
-                continue;
-            }
-            todo.extend(handles.into_iter().map(|h| (h, true)));
-            out.insert(
-                d,
-                hd_host_abi::c::Table {
-                    module: identity.module(handle),
-                    trait_name: name(d),
-                    handle,
-                    methods,
-                },
-            );
-        }
-        out
     }
 
     fn granted_c_providers(&self, consent: &HostConsent<'_>) -> Vec<GrantedCProvider> {
@@ -11687,7 +11341,7 @@ impl Run<'_> {
                     hold: self.scenario_hold(p),
                 },
             };
-            let c_tables = self.c_link_tables(env);
+            let c_tables = self.c_link_tables();
             // The entry poll creates the contract roots from its requirement
             // row. A returned handle and an unused declaration are not roots.
             // Resolve bridges exactly as `pkg.tables.program.key` does. One probe
@@ -11704,9 +11358,7 @@ impl Run<'_> {
                         .filter_map(|key| {
                             let wire = env.host_bridge(key).map_or(key, |bridge| bridge.wire);
                             let (def, _) = self.pool.trait_value_parts(wire);
-                            self.host_index
-                                .declared
-                                .get(&self.package_trait_path(def)?)?;
+                            self.host_index.get(&self.package_trait_path(def)?)?;
                             Some(c_tables.contains_key(&def))
                         }),
                 )
@@ -12107,7 +11759,7 @@ fn decode_bindings(b: &[u8], names: &Names<'_>) -> Option<Vec<InputBinding>> {
 }
 
 /// A module's test registrations, as its test-role `check` entry holds them.
-fn encode_regs(regs: &[hd_check::tests::TestReg], w: &mut Writer, lines: &Lines<'_>) {
+fn encode_regs(regs: &[crate::check::tests::TestReg], w: &mut Writer, lines: &Lines<'_>) {
     let opt = |w: &mut Writer, s: &Option<String>| match s {
         Some(s) => {
             w.u8(1);
@@ -12129,7 +11781,7 @@ fn encode_regs(regs: &[hd_check::tests::TestReg], w: &mut Writer, lines: &Lines<
 
 /// The registrations as a test run's link reads them: everything but
 /// their positions, which the runner reads from the `check` entry.
-fn regs_hash(regs: &[hd_check::tests::TestReg]) -> Hash128 {
+fn regs_hash(regs: &[crate::check::tests::TestReg]) -> Hash128 {
     let mut h = hd_base::StableHasher::new("test-regs");
     let opt = |h: &mut hd_base::StableHasher, s: &Option<String>| match s {
         Some(s) => {
@@ -12150,12 +11802,12 @@ fn regs_hash(regs: &[hd_check::tests::TestReg]) -> Hash128 {
     h.finish()
 }
 
-fn decode_regs(r: &mut Reader<'_>, lines: &Lines<'_>) -> Vec<hd_check::tests::TestReg> {
+fn decode_regs(r: &mut Reader<'_>, lines: &Lines<'_>) -> Vec<crate::check::tests::TestReg> {
     let opt = |r: &mut Reader<'_>| (r.u8() == 1).then(|| r.str().to_owned());
     let n = r.count();
     let mut out = Vec::new();
     for _ in 0..n {
-        out.push(hd_check::tests::TestReg {
+        out.push(crate::check::tests::TestReg {
             name: r.str().to_owned(),
             kind: r.str().to_owned(),
             body: opt(r),
@@ -12666,7 +12318,7 @@ fn configured_body_keys(names: &Names<'_>, item: &Item) -> Vec<Hash128> {
     if let Some(sig) = item.sig() {
         for ((name, _), has_default) in sig.params.iter().zip(&sig.defaults) {
             if *has_default {
-                defs.push(hd_check::init::default_body_def(
+                defs.push(crate::check::init::default_body_def(
                     names,
                     item.def,
                     names.text(*name),
@@ -12797,34 +12449,6 @@ impl Env<'_> {
     /// dependency map (`hd_types::Types::erase_fn_deps`).
     fn low(&self, t: Ty) -> Ty {
         self.run.pool.erase_fn_deps(t)
-    }
-
-    /// Whether a declared trait method can use the receiver's dispatch table.
-    fn trait_method_dispatches(&self, trait_: DefId, method: DefId) -> bool {
-        self.p.items.get(method).is_none_or(|item| {
-            item.intrinsic().is_none()
-                && item.sig().is_some_and(|s| s.receiver)
-                && !self.names_self(item, trait_)
-                && item
-                    .sig()
-                    .is_none_or(|sig| !self.run.pool.has_opaque(sig.ret))
-        })
-    }
-
-    /// Whether a method's signature names `Self` outside its receiver; such
-    /// a method is unavailable on a trait value (trait.dyn.member.self).
-    fn names_self(&self, item: &Item, trait_: DefId) -> bool {
-        let Some(sig) = item.sig() else { return false };
-        let pool = self.run.pool.types();
-        let has_receiver = item.sig().is_some_and(|s| s.receiver);
-        sig.params
-            .iter()
-            .skip(usize::from(has_receiver))
-            .map(|p| p.1)
-            .chain([sig.ret])
-            .chain(sig.generics.iter().flat_map(|g| g.bounds.iter().copied()))
-            .any(|t| pool.names_trait_self(t, trait_))
-            || pool.row_names_trait_self(sig.row, trait_)
     }
 
     /// A default body (`crates/hd_mono/DESIGN.md` §13.13): a body of its own, whose
@@ -12975,7 +12599,7 @@ impl Env<'_> {
     /// instance's arguments are the self type, then the trait's and the
     /// method's own; its body is an instance's ([`Env::instance_body`]).
     /// `None` when emission lowers the method itself
-    /// (`crates/hd_check/DESIGN.md` (trait solver) §3.9).
+    /// (`docs/compiler/type-checking.md` (trait solver) §3.9).
     pub(crate) fn supplied_family(
         &self,
         method: DefId,
@@ -13249,17 +12873,6 @@ impl Env<'_> {
                 .collect()
         })
     }
-    /// The declared parameter types (`self` first for a method).
-    fn params(&self, def: DefId) -> Option<Vec<Ty>> {
-        if let Some(b) = self.default_body(def) {
-            return Some(b.params().map(|(_, ty)| ty).collect());
-        }
-        self.sig(def).map(|s| {
-            (0..s.params.len())
-                .map(|k| self.crossing_param(s, k, self.low(s.params[k].1)))
-                .collect()
-        })
-    }
     /// Whether the function suspends (`fn f!`).
     fn suspends(&self, def: DefId) -> bool {
         match self.sig(def) {
@@ -13286,43 +12899,11 @@ impl Env<'_> {
         matches!(self.p.items.get(def)?.data, ItemData::Method { owner, .. } if owner == impl_)
             .then_some(def)
     }
-    /// A trait's own methods, in declaration order (the vtable shape),
-    /// without compiler-intrinsic members and the associated functions,
-    /// which a trait value cannot dispatch (trait.dyn.member.assoc-function).
-    fn trait_methods(&self, trait_: DefId) -> Vec<DefId> {
-        match self.p.items.get(trait_).map(|i| &i.data) {
-            // A method the compiler lowers at each call (`Inspectable`'s
-            // `downcast`) has no slot, nor has an associated function: it
-            // has no receiver to dispatch on, so it is unavailable on a
-            // trait value (trait.dyn.member.assoc-function). A `&self` or
-            // `&mut self` method has one: a trait value reference passes
-            // its payload, and on a bare trait value the slot traps
-            // (`hd_mono::SlotRecv`).
-            Some(ItemData::Trait(t)) => t
-                .methods
-                .iter()
-                .map(|m| m.1)
-                .filter(|&method| self.trait_method_dispatches(trait_, method))
-                .collect(),
-            _ => Vec::new(),
-        }
-    }
     /// The compiler's lowering key of a body-less std function
     /// (`@intrinsic("key")`, or a compiler-supplied item by name).
     fn intrinsic(&self, def: DefId) -> Option<String> {
         let k = self.p.items.get(def)?.intrinsic()?;
         Some(self.run.syms.resolve(k).to_owned())
-    }
-    /// The sequences the parameters of C-bound method `def` lend through
-    /// `AsSpan`, by parameter index with their element types, as the
-    /// checker resolved them (`module.host.package.c-references`).
-    fn c_spans(&self, def: DefId) -> Vec<(u16, Ty)> {
-        let Some(item) = def.get().and_then(|d| self.p.items.get(d)) else {
-            return Vec::new();
-        };
-        item.sig().map_or_else(Vec::new, |sig| {
-            sig.spans.iter().map(|&(k, e)| (k, self.low(e))).collect()
-        })
     }
     /// Data fields, for the struct types a program needs.
     fn data_fields(&self, def: DefId) -> Option<Vec<Ty>> {

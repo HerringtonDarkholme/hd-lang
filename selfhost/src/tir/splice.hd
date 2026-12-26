@@ -1,5 +1,5 @@
 ## The rebuild of a body after a pass: a port of `hd_tir::own::splice` and
-## of the renumbering in `hd_tir::ir::copy`. A pass records its edits, each
+## of the renumbering in `hd_tir::copy`. A pass records its edits, each
 ## a new instruction before a position of a block, a deletion, or an
 ## operand that names an edit; [`Edits.apply`] then splices them all in at
 ## once. A body keeps its instructions in evaluation order, a block's

@@ -1,7 +1,7 @@
 //! The shape rules of `tests:` blocks: a file has at most one
 //! (`grammar.tests.once`), and a test module or an integration test has none
 //! (`module.test.no-tests-block`). Each offending block is one diagnostic;
-//! the cases are stage cases (`hd_check/tests/cases/tests-block-shape/`).
+//! the cases are stage cases (`hd_driver/tests/cases/tests-block-shape/`).
 //! An edit that adds and removes a second block updates a warm report.
 
 use hd_diag::Code;

@@ -9,6 +9,5 @@ sloppy-expect	hd_iface	4
 sloppy-expect	hd_syntax	4
 sloppy-expect	hd_tir	1
 sloppy-expect	hd_types	4
-sloppy-std-path	hd_wasm	6
 sloppy-unreachable	hd_types	2
 sloppy-unreachable	hd_wasm	1

@@ -11,8 +11,8 @@ interfaces and does not reach around them:
 
 | Interface | From | What the back half gets |
 | --- | --- | --- |
-| TIR per body (crates/hd_tir/DESIGN.md §4.13.11) | `hd_check` through `hd_tir` | the one typed IR: desugared, generic bodies with explicit coercions, dispatch, decision trees, cleanup scopes, suspension and hook points; read from the `check` entry |
-| the module's check result | `hd_check` | init summary, fact records, diagnostics; whether the module has errors |
+| TIR per body (crates/hd_tir/DESIGN.md §4.13.11) | the checker (`selfhost/src/check`) through `hd_tir` | the one typed IR: desugared, generic bodies with explicit coercions, dispatch, decision trees, cleanup scopes, suspension and hook points; read from the `check` entry |
+| the module's check result | the checker | init summary, fact records, diagnostics; whether the module has errors |
 | unit interfaces (crates/hd_iface/DESIGN.md §4.10) | `hd_iface` | signatures, impl tables, templates and hidden items, default and fact expressions, per-item hashes |
 | types and rows | `hd_types` | the intern pool, stable paths for every `DefId`, and `StableHash` |
 | init order | `InitOrder` | statement order per module cycle |
@@ -613,7 +613,7 @@ loads in place of the MIR. Cost: linear in what the scans asked for.
 **`select`.** At an instance every type is concrete. General trait
 selection calls the solver on the concrete reference, including the
 impl's bounds and tuple-template member steps
-([crates/hd_check/DESIGN.md §3.9](../hd_check/DESIGN.md#39-compiler-supplied-impls)).
+([docs/compiler/type-checking.md §3.9](../../docs/compiler/type-checking.md#39-compiler-supplied-impls)).
 The result names the impl and its concrete type arguments. Collection asks
 the solver inside its own stage (`pkg.program.build`).
 
@@ -682,7 +682,7 @@ growing type) has no finite instance set.
   with no boxed fallback. `hd check` does not report it, since it does
   not collect. Two checks report the same code earlier: a private row
   that grows by polymorphic recursion
-  ([crates/hd_check/DESIGN.md (type checking) §5.5](../hd_check/DESIGN.md#55-private-rows-and-the-m3-fixpoint)),
+  ([docs/compiler/type-checking.md (type checking) §5.5](../../docs/compiler/type-checking.md#55-private-rows)),
   and a generic call cycle of one module whose type arguments grow
   (`types.generic.polymorphic-recursion`, `selfhost/src/check/grow.hd`). So the
   limit catches growing normalized instances reached through a bound or
@@ -690,7 +690,7 @@ growing type) has no finite instance set.
 
 ### 13.5 Dictionaries: Trait Values And GADT Evidence
 
-- **Vtables follow the trait record's shape** (crates/hd_check/DESIGN.md (trait solver) §9.2).
+- **Vtables follow the trait record's shape** (docs/compiler/type-checking.md (trait solver) §9.2).
   A vtable is static data: one function-table slot per method of the
   trait itself that keeps one (below), in declaration order, then the
   address of each direct supertrait's own vtable at the same type, in
@@ -756,7 +756,7 @@ growing type) has no finite instance set.
   layout hash covers its supertrait list, whose bindings shape the key.
   A projection and a binding name the item of the trait that declares
   the associated type, which resolution finds through the supertraits
-  (`hd_iface::assoc`, crates/hd_check/DESIGN.md (trait solver) §4.1): `dyn NamedSupplier[Item =
+  (`hd_iface::assoc`, docs/compiler/type-checking.md (trait solver) §4.1): `dyn NamedSupplier[Item =
   i32]` binds `Supplier.Item`, the item `Self::Item` in `get` names, so
   the lookup is by item, never by name. A `dyn` type also takes the
   bindings its supertrait lists fix, so `dyn Count` under `Count <
@@ -764,7 +764,7 @@ growing type) has no finite instance set.
 - **Delegated implementations are ordinary ones.**
   Once a unit's items are lowered, `impl Tr for C by E` gets, for each
   associated type of `Tr`, the binding `<F as Tr[A]>::Name`, where `F` is
-  the embedded field `E`'s type at `C`'s arguments (crates/hd_check/DESIGN.md (trait solver)
+  the embedded field `E`'s type at `C`'s arguments (docs/compiler/type-checking.md (trait solver)
   §3.10), and, for each method of `Tr` with a receiver that its body does
   not write, a forwarding method item with the trait method's signature
   at `Self = C[...]` (`selfhost/src/resolve/delegate.hd`). The checker
@@ -795,7 +795,7 @@ There are no variadic generics. Tuples are ordinary types:
   template works the same way. No body is generated per arity.
 - Only sealed traits are `Builtin` (`Any`, `AnyVal`, `AnyRef`,
   `Inspectable`, `Tuple`, `Suspend`; `Num`, `Integer` and `Float` are
-  std's written impls, crates/hd_check/DESIGN.md (trait solver) §3.9). Those with methods get a
+  std's written impls, docs/compiler/type-checking.md (trait solver) §3.9). Those with methods get a
   body that the emitter generates per primitive or shape, such as `type_id` and
   `downcast` for `Inspectable`.
 - **A tuple's `Structure`.** A tuple template's

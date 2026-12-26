@@ -1,5 +1,5 @@
 ## The record of a count statement, a `Retain` or a `Release`: a port of
-## `hd_tir::ir::count`. The statement's first word names the instruction
+## `hd_tir::count`. The statement's first word names the instruction
 ## whose value, operation or function boundary it counts; its second is
 ## the record `[4, at, part, index, reason]` that [`read_info`] decodes.
 use std.testing.{assert, assert_equal}

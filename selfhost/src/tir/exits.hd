@@ -1,5 +1,5 @@
 ## A body's cancel blocks and parameter ownership: ports of
-## `hd_tir::ir::Body::{cancel_block, cancel_releases, released_at,
+## `hd_tir::Body::{cancel_block, cancel_releases, released_at,
 ## param_owned}`.
 use std.collections.Set
 use pkg.tir.body.{Body, CONST_BIT, is_const}

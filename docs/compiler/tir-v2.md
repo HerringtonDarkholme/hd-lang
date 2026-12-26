@@ -787,7 +787,7 @@ The owner asks for TIR to carry the program to the end, as Swift's SIL
 does. A backend lowers TIR knowing no hd rule; the test for each
 statement is that an LLVM backend could lower it as written.
 
-- **Phases** (`hd_tir::ir::Phase`). `Checked` is the form the
+- **Phases** (`hd_tir::Phase`). `Checked` is the form the
   ownership passes take: the checker's output, which may name type
   parameters, and an instance body (`pkg.mono.instance.instantiate`) keeps it.
   `Elaborated` is a body after its last lowering (`pkg.own.elaborate`):

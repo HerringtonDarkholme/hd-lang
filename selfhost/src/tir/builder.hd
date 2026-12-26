@@ -1,4 +1,4 @@
-## The only writer of TIR: a port of `hd_tir::ir::TirBuilder`
+## The only writer of TIR: a port of `hd_tir::TirBuilder`
 ## (`crates/hd_tir/DESIGN.md` §4.13.11 "The Builder API"). An instruction
 ## is appended to the columns, and the open block's list lives on a
 ## scratch stack until the block closes, as rustc's MIR builder and LLVM's

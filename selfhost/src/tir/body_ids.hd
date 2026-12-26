@@ -12,8 +12,7 @@
 use std.collections.Set
 use pkg.tir.body.{Body, CAP_COPY, KIND_INIT, word}
 use pkg.tir.facts.{params, sub_is_generic}
-use pkg.tir.tag.{CLOSURE, HOLE, POISON, STORE}
-use pkg.tir.topo.view
+use pkg.tir.tag.{CLOSURE, HOLE, POISON}
 use pkg.types.ids.Ids
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.Pool
@@ -127,9 +126,8 @@ SEEN_TAKEN := 6
 SEEN_UNMADE := 7
 SEEN_SCALARS := 8
 SEEN_CONSTANTS := 9
-SEEN_GLOBALS := 10
-SEEN_CLOSURES := 11
-SEEN_HEAD := 12
+SEEN_CLOSURES := 10
+SEEN_HEAD := 11
 
 ## What the driver reads of `b` without its columns, as words
 ## (`hd_tir::body::seen`): how many instructions it has and how many of its
@@ -143,7 +141,6 @@ SEEN_HEAD := 12
 ## - the bindings that an `Init` body gives a constant: each a definition, a
 ##   type and two words, then each of several words with their count before them.
 ##   These two are here alone ([`constants`] reads them), not in a column too;
-## - the bindings that an `Init` body stores, each with its first store;
 ## - by sub-body, where the captures of its literal are, a type and a mode
 ##   each.
 ##
@@ -189,11 +186,6 @@ pub fn outline(b: &Body, values: usize, ids: &mut BodyIds) -> List[u32]:
         out.push(n)
         for k in start..start + n:
             out.push(b.const_words[usize(k)])
-    stored := if b.kind == KIND_INIT: first_stores(b) else: []
-    part(&mut out, SEEN_GLOBALS, stored.len())
-    for (def, i) in &stored:
-        out.push(ids.def(def))
-        out.push(i)
     part(&mut out, SEEN_CLOSURES, b.sub_root.len())
     literals := out.len()
     out.extend(List::filled(b.sub_root.len(), 0u32))
@@ -209,17 +201,6 @@ pub fn outline(b: &Body, values: usize, ids: &mut BodyIds) -> List[u32]:
             for c in start..start + n:
                 out.push(ids.ty(b.local_ty[usize(b.cap_local[usize(c)])]))
                 out.push(u32(b.cap_mode.get(usize(c)).unwrap_or(CAP_COPY)))
-    out
-
-# Each module binding that `b` stores, with the first instruction that does.
-fn first_stores(b: &Body) -> List[(u32, u32)]:
-    let mut seen: Set[u32] = Set::new()
-    let mut out: List[(u32, u32)] = []
-    for i in 0..b.len():
-        if b.tags[i] == STORE:
-            match view(b, b.a[i]).root:
-                .Global(def, _) if seen.insert(def) => out.push((def, word(i)))
-                _ => pass
     out
 
 # Starts part `head` of `n` rows.

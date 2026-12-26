@@ -26,6 +26,11 @@ pub const ENGINE_MODULE: &str = "std.testing.engine";
 pub const ENTRY_MODULE: &str = "std.rt.entry";
 pub const CHECKED_MODULE: &str = "std.rt.checked";
 pub const RUNTIME_MODULE: &str = "std.rt";
+/// The runtime allocator's module.
+pub const ALLOC_MODULE: &str = "std.rt.alloc";
+/// The hooks of the checked runtime's report, which only a build that asks
+/// for the report links (#2308).
+pub const REPORT_MODULE: &str = "std.rt.checked_report";
 pub(crate) const FORMAT_MODULE: &str = "std.format";
 pub(crate) const HASH_RUNTIME_MODULE: &str = "std.rt.hash";
 /// The modules of the collections whose raw buffers std walks, each with
@@ -36,7 +41,7 @@ pub(crate) const MAP_MODULE: &str = "std.collections.map";
 pub(crate) const OPTION_MODULE: &str = "std.option";
 pub(crate) const RESULT_MODULE: &str = "std.result";
 pub(crate) const TEXT_MODULE: &str = "std.text";
-pub(crate) const NUM_MODULE: &str = "std.num";
+pub const NUM_MODULE: &str = "std.num";
 
 /// `std.simd`, whose `Simd` and `Mask` are compiler-known types
 /// (`types.simd.known`). No language rule needs it, so it is no
@@ -379,32 +384,6 @@ pub struct KnownItems {
 }
 
 impl KnownItems {
-    /// A `Wire` crossing parameter of type `fn(..) -> T` as its callee holds
-    /// it (`fn.crossing.lift`): `fn(bool, ..) -> Result[C, List[u8]]`, where
-    /// `C` is the call's value, `T` or its cold `Suspend[T]`. For `false` it
-    /// runs the literal here; for `true` it gives the literal's frame.
-    #[must_use]
-    pub fn crossing_code(&self, pool: hd_types::Types<'_>, f: hd_types::Ty) -> hd_types::Ty {
-        use hd_types::{AdtId, Ty, TyData};
-        let TyData::Fn {
-            result, suspends, ..
-        } = pool.get(f)
-        else {
-            return f;
-        };
-        let value = if suspends {
-            pool.applied(self.suspend, result)
-        } else {
-            result
-        };
-        let bytes = pool.applied(self.list, Ty::prim(hd_types::Prim::U8));
-        let result = pool.intern_ty(&TyData::Adt(
-            AdtId::Declared(self.result),
-            pool.list(&[value, bytes]),
-        ));
-        pool.fn_led(f, Ty::BOOL, Some((result, false))).unwrap_or(f)
-    }
-
     /// Every known item, by its path. The ids exist whether or not the run
     /// declares the item; comparing against an absent one never matches.
     #[must_use]

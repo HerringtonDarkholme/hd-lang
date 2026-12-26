@@ -1,0 +1,88 @@
+## The C value table (`module.host.package.c-types`): how a type crosses to a C
+## provider and back. The check of a C-bound trait refuses a type without a row
+## and makes the trait's table of the others (`check.boundary`).
+##
+## Cost: a constant number of pool reads for each type.
+use pkg.host_abi.c.{Num, Outcome, Param, num_of}
+use pkg.resolve.names.Names
+use pkg.types.pool.{BOOL, F64, I32, STRING, U8, VOID}
+
+## The number row of `t`, when it is a number type.
+fn number(t: u32) -> Num?:
+    # The pool holds the number types first, in the order of their codes.
+    if t <= u32(F64): num_of(u8(t)).ok() else: .None
+
+# The item of a `List`.
+fn list_item(names: &Names, t: u32) -> u32?:
+    let (def, args) = names.pool.adt(t)?
+    if def == names.known.list: names.pool.list_items(args).first() else: .None
+
+## The trait of a returned host handle that a C function may give
+## (`module.host.package.c-handles`): a program's own, not std's.
+pub fn c_handle(names: &Names, t: u32) -> u32?:
+    let .Ref(inner, _, _) = names.pool.get(t) else:
+        return .None
+    let (def, _) = names.pool.trait_value(inner)?
+    if names.module_of(def).starts_with("std."): .None else: .Some(def)
+
+## The row of a parameter of type `t` of a method that suspends when `suspends`,
+## or why it has none (`module.host.package.c-types`,
+## `module.host.package.c-references`). `span` is the item of the sequence that a
+## reference lends.
+pub fn c_param(names: &Names, t: u32, suspends: bool, span: u32?) -> Result[Param, string]:
+    if t == u32(BOOL):
+        return .Ok(.Bool)
+    for num in number(t):
+        return .Ok(.Num(num))
+    # `module.host.package.c-suspend`
+    if suspends:
+        return .Err(
+            "a suspending method of a C-bound trait takes only numbers and `bool`, since the instance runs on while C works",
+        )
+    if t == u32(STRING):
+        return .Ok(.Str)
+    let .Ref(inner, mutable, false) = names.pool.get(t) else:
+        return .Err(
+            "a C function takes `bool`, numbers, `string`, and local references to numbers and to lists of numbers",
+        )
+    for num in number(inner):
+        return .Ok(.Ref(num, mutable))
+    for num in list_item(names, inner).or(span).and_then(number):
+        return .Ok(.List(num, mutable))
+    .Err(
+        "a local reference crosses to C only to a number, or to a list or an `AsSpan` sequence of numbers",
+    )
+
+## The row of a result of type `t` of a method that suspends when `suspends`, or
+## why it has none.
+pub fn c_result(names: &Names, t: u32, suspends: bool) -> Result[Outcome, string]:
+    if suspends:
+        let value = t
+        let fallible = false
+        for (def, args) in names.pool.adt(t):
+            given := names.pool.list_items(args)
+            if def == names.known.result && given.len() == 2 && given[1] == u32(I32):
+                value = given[0]
+                fallible = true
+        for num in number(value):
+            return .Ok(Outcome { ret: .Num(num), fallible })
+        if list_item(names, value) == .Some(u32(U8)):
+            return .Ok(Outcome { ret: .Bytes, fallible })
+        return .Err(
+            "a C completion is a number, `List[u8]`, or a `Result` of one of them with an `i32` error",
+        )
+    if t == VOID:
+        return .Ok(Outcome { ret: .Void, fallible: false })
+    if t == u32(BOOL):
+        return .Ok(Outcome { ret: .Bool, fallible: false })
+    for num in number(t):
+        return .Ok(Outcome { ret: .Num(num), fallible: false })
+    for handle in c_handle(names, t):
+        return .Ok(Outcome { ret: .Handle(names.display_name(handle)), fallible: false })
+    match names.pool.get(t):
+        .Ref(inner, _, _) if names.pool.trait_value(inner).is_some() =>
+            .Err("a C provider returns a handle of a program's own trait, not of std's")
+        _ =>
+            .Err(
+                "a C function returns `void`, `bool` or a number; a string or a list comes back from a suspending method's completion",
+            )

@@ -44,6 +44,8 @@ std/json/typed-json/json-internal-tagged-non-object-payload.hd	runtime	accept	st
 std/console/custom-providers/println-line-error.hd	runtime	panic	std/console.md#r-std-console.println.error-category
 lang/expressions/postfix-expressions/indexing/slicing-a-string-slice-inside-a-scalar-panics.hd	runtime	panic	lang/05-expressions.md#slicing
 lang/expressions/postfix-expressions/indexing/slicing-an-end-past-the-length-panics.hd	runtime	panic	lang/05-expressions.md#slicing
+lang/requirements/requirement-polymorphism/a-function-value-and-a-method-list-the-key-a-projection-names.hd	runtime	accept	lang/11-requirements-and-suspension.md#r-req.key.binding.identity
+lang/traits/trait-implementations/implementation-declarations/a-function-parameter-has-the-traits-row.hd	type	reject	lang/09-traits.md#implementation-declarations
 lang/types/collection-values/a-list-mapped-through-a-reference-keeps-its-elements-across-the-function.hd	runtime	accept	lang/04-type-system.md#r-types.coll.move
 lang/control-flow/conditional-expressions/branch-joins-keep-their-values-and-cleanups.hd	runtime	accept	lang/06-control-flow.md#r-flow.if.value.branches
 lang/references/matching-through-a-reference/nested-enum-field-borrow-writes-the-original.hd	runtime	accept	lang/13-values-and-references.md#r-ref.match.borrow

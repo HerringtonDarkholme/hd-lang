@@ -2,12 +2,11 @@
 //! the driver keeps of a module is read from the frame that the check stage
 //! gave of it.
 
+use crate::check::init::InputBinding;
+use crate::check::ported::{Hosts, Ported, Written};
 use hd_base::{FileId, Span, StageResult};
-use hd_check::init::InputBinding;
-use hd_check::ported::{Hosts, Inferred, Ported, Written};
-use hd_diag::{Code, DiagBuf};
-use hd_iface::{Lookup, ModOut, Src};
-use hd_project::{Role, Root};
+use hd_diag::DiagBuf;
+use hd_iface::{Lookup, ModOut};
 
 use crate::{BodyOut, Run, lock, tir_view};
 
@@ -30,10 +29,8 @@ impl Run<'_> {
         // The errors of its `tests:` block's uses and headers, which no unit
         // interface reports.
         diags.append(&lowered.test_diags);
-        self.tests_blocks(m, &src, &mut diags);
         let found = given.module(&names, (&module.path, &src), self.verify_tir, &mut diags);
-        let mut inferred = given.summary().inferred.clone();
-        inferred.extend(self.host_findings(src.file, given.hosts(), &mut diags));
+        self.host_findings(src.file, given.hosts(), &mut diags);
         if self.probing(m)
             && let Some(facts) = given.noted()
         {
@@ -92,7 +89,7 @@ impl Run<'_> {
             configured: whole.configured,
             diags,
             derived: whole.derived.items,
-            inferred,
+            inferred: summary.inferred.clone(),
             constants: (summary.bindings.iter())
                 .filter(|b| !b.mutable() && (b.short() || (!shared && !b.written())))
                 .map(|b| b.def)
@@ -100,7 +97,7 @@ impl Run<'_> {
             passed: summary.passed.clone(),
             flow: summary.flow.clone(),
             dbg: (summary.dbg.iter())
-                .map(|&(at, call)| hd_check::DbgRef {
+                .map(|&(at, call)| crate::check::DbgRef {
                     span: span(at),
                     call,
                 })
@@ -118,18 +115,14 @@ impl Run<'_> {
                 Vec::new()
             },
             joint: given.joint().clone(),
+            c_tables: given.hosts().c_tables.clone(),
         })
     }
 
     /// What the stage's check of the module's host capability traits found
     /// beside the module's own errors: reports what is wrong with another
-    /// module's traits, and gives what the methods lend.
-    pub(crate) fn host_findings(
-        &self,
-        file: FileId,
-        hosts: &Hosts,
-        diags: &mut DiagBuf,
-    ) -> Vec<Inferred> {
+    /// module's traits.
+    fn host_findings(&self, file: FileId, hosts: &Hosts, diags: &mut DiagBuf) {
         let span = |at: Option<(u32, u32)>, item, slot| match at {
             Some((lo, hi)) => Span { file, lo, hi },
             None => self.item_span(item, slot),
@@ -138,38 +131,6 @@ impl Run<'_> {
             diags.error(e.code, span(e.at, e.item, e.slot), &e.message);
             if let Some((other, at)) = e.beside {
                 diags.add_label(span(at, other, 0), "conflicting implementation");
-            }
-        }
-        hosts.lent.clone()
-    }
-
-    /// The errors of the `tests:` blocks of module `m`, each block at most
-    /// one: `module.test.no-tests-block`, in a test module or an integration
-    /// test, and `grammar.tests.once`, for a file's second and later ones.
-    /// An integration test is any module under the test root
-    /// (`module.test.integration`), at any depth; a test module is a `_test`
-    /// file beside the code it tests. Cost: one pass over the file's items.
-    pub(crate) fn tests_blocks(&self, m: usize, src: &Src<'_>, diags: &mut DiagBuf) {
-        let blocks = (src.root().children())
-            .filter(|c| c.kind() == hd_syntax::SyntaxKind::TestsBlock)
-            .map(|b| src.span(b));
-        for (i, block) in blocks.enumerate() {
-            if self.table.modules[m].role == Role::Test {
-                diags.error(
-                    Code::MisplacedTestsBlock,
-                    block,
-                    if Root::of(&self.table.files[m]).0 == Root::Test {
-                        "an integration test module holds its test cases at top level; it has no `tests:` block"
-                    } else {
-                        "a test module holds its test cases at top level; it has no `tests:` block"
-                    },
-                );
-            } else if i > 0 {
-                diags.error(
-                    Code::DuplicateTestsBlock,
-                    block,
-                    "a file has at most one `tests:` block",
-                );
             }
         }
     }

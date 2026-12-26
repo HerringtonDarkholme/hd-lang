@@ -1,3 +1,0 @@
-# @dump: diagnostics
-fn main() -> void:
-    pass

@@ -115,7 +115,7 @@ pub fn reason_at(em: &Em, i: u32) -> Reason?:
     .None
 
 ## Where and what a count statement counts, as its record numbers them
-## (`hd_tir::ir::count`).
+## (`hd_tir::count`).
 let AT_VALUE: u32 = 0
 let AT_OPERATION: u32 = 1
 pub let AT_ENTRY: u32 = 2
@@ -246,7 +246,7 @@ pub fn count_arg(em: &mut Em, i: u32, k: usize, r: u32, t: u32, lends: u64) -> R
     .Ok(())
 
 ## Whether the count statements right after `target` say `t` of its part
-## (`hd_tir::ir::count::operation`). They end at the first that is of
+## (`hd_tir::count::operation`). They end at the first that is of
 ## another target or no operation's.
 pub fn operation(em: &Em, target: u32, t: u8, part: u32, index: u32) -> bool:
     operation_reason(em, target, t, part, index).is_some()
@@ -305,7 +305,7 @@ pub fn store_releases(em: &Em, i: u32) -> bool:
     operation(em, i, tag.RELEASE, PART_RESULT, 0)
 
 ## Whether `i` is a count statement that its target's operation or the
-## function's boundary lowers (`hd_tir::ir::count::boundary`).
+## function's boundary lowers (`hd_tir::count::boundary`).
 pub fn is_boundary(b: &Body, i: usize) -> bool:
     if b.tags[i] != tag.RETAIN && b.tags[i] != tag.RELEASE:
         return false

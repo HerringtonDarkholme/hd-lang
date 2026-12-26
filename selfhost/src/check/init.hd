@@ -89,7 +89,7 @@ pub let INIT: u8 = 1
 # The module of `dbg`.
 let FORMAT: string = "std.format"
 
-# The forms of a constant value's words (`hd_tir::ir::const_value`).
+# The forms of a constant value's words (`hd_tir::const_value`).
 let SCALAR: u32 = 0
 let LIST: u32 = 1
 let BOX: u32 = 2

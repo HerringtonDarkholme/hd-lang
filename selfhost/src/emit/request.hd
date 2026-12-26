@@ -107,7 +107,7 @@ pub struct Callee:
 pub struct Aggregate:
     pub binding: Hash128
     pub ty: u32
-    ## Its value's words (`hd_tir::ir::const_value`).
+    ## Its value's words (`hd_tir::const_value`).
     pub words: List[u32]
     ## Whether some code writes the binding or a place in it, and whether
     ## its init runs again.

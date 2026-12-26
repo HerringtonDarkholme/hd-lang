@@ -9,7 +9,6 @@ CORE := [
     "hd_syntax",
     "hd_iface",
     "hd_types",
-    "hd_check",
     "hd_tir",
     "hd_mono",
     "hd_opt",

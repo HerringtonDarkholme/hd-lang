@@ -35,7 +35,7 @@ use pkg.tir.tag
 use pkg.types.intern.NONE
 use pkg.types.wire.writer
 
-## The kinds of a storage row (`hd_tir::ir::Storage`), and the bit of a
+## The kinds of a storage row (`hd_tir::Storage`), and the bit of a
 ## `Box`'s word for a payload that starts empty.
 pub let SLOT: u32 = 0
 pub let CELL: u32 = 1

@@ -1,4 +1,4 @@
-## The verifier of a checked body: a port of `hd_tir::ir::verify_checked`
+## The verifier of a checked body: a port of `hd_tir::verify_checked`
 ## (`crates/hd_tir/DESIGN.md` §4.13.11 "Invariants"). Each finding names
 ## the invariant and the instruction, and one run reports them all, as
 ## LLVM's verifier and rustc's MIR validator do.

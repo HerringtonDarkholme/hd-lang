@@ -217,7 +217,7 @@ impl<'a> Packages<'a> {
 /// A run's inputs ([`Packages::split`]): what its result is a function of,
 /// besides its goal, its packages' listings and the toolchain.
 pub(crate) struct Inputs<'p, 'a> {
-    host_packages: &'p [hd_check::host::HostPackage],
+    host_packages: &'p [crate::HostPackage],
     std_leaf: Option<&'a str>,
     requires: &'p [(String, u16)],
     deps: &'p [crate::Dependency<'a>],
@@ -417,8 +417,8 @@ fn hash_requires(k: &mut StableHasher, list: &[(String, u16)]) -> Option<()> {
 }
 
 /// Hashes host package `h`, every field of it and of its declarations.
-fn hash_host_package(k: &mut StableHasher, h: &hd_check::host::HostPackage) -> Option<()> {
-    let hd_check::host::HostPackage {
+fn hash_host_package(k: &mut StableHasher, h: &crate::HostPackage) -> Option<()> {
+    let crate::HostPackage {
         package,
         identity,
         versioned_source,

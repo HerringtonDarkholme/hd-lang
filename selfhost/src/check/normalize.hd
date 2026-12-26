@@ -70,7 +70,7 @@ pub fn normal_with(
 ) -> u32:
     let mut steps: List[Step] = [.Enter(t0, 0)]
     let mut done: List[u32] = []
-    let mut parts = Parts { out: [] }
+    let mut parts = Parts { out: [], rows: true }
     # The projections whose bindings are being normalized, each inside the
     # one before it: at most [`PROJECTION_DEPTH`].
     let mut active: List[u32] = []
@@ -133,7 +133,7 @@ pub fn normal_with(
                             known[(t, depth)] = to
                             done.push(to)
                     _ =>
-                        r := pool.map_children(t, &mut Back { items, at: 0 })
+                        r := pool.map_children(t, &mut Back { items, at: 0, rows: true })
                         known[(t, depth)] = r
                         done.push(r)
                         if depth == 0 && b.unsettled.is_none():

@@ -1,19 +1,14 @@
-#![forbid(unsafe_code)]
-//! `hd_check`: what the driver reads of hd's checker, which is hd code
+//! What the driver reads of hd's checker, which is hd code
 //! (`selfhost/src/check`) that the front stage runs: the frame of a module's
 //! checked bodies, errors and facts ([`ported`]), and the few questions about
 //! types and declarations that later passes ask in Rust.
 
-mod c_types;
 pub mod comparison;
-pub mod host;
 pub mod init;
 pub mod ported;
 pub mod tests;
 
 use hd_base::Span;
-
-pub use c_types::{c_handle, c_param, c_result};
 
 /// A reference to `dbg` in source: the call, or the path used as a value
 /// (`module.dbg.release`). It holds the same in every build profile, so

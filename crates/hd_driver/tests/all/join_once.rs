@@ -1,5 +1,5 @@
 //! A least-common-type site checks each value once
-//! (`crates/hd_check/DESIGN.md` §4.3): an optional value after plain ones
+//! (`docs/compiler/type-checking.md` §4.3): an optional value after plain ones
 //! widens the site in place, and the values checked before it get their
 //! `WrapSome` in reserved slots. Nested sites that each widen therefore
 //! cost fuel in proportion to their size, where starting a site over

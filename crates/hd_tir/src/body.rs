@@ -145,11 +145,8 @@ mod seen {
     pub(super) const FALLBACK: usize = 5;
     pub(super) const TAKEN: usize = 6;
     pub(super) const UNMADE: usize = 7;
-    pub(super) const SCALARS: usize = 8;
-    pub(super) const CONSTANTS: usize = 9;
-    pub(super) const GLOBALS: usize = 10;
-    pub(super) const CLOSURES: usize = 11;
-    pub(super) const HEAD: usize = 12;
+    pub(super) const CLOSURES: usize = 10;
+    pub(super) const HEAD: usize = 11;
 }
 
 /// The phase of a body that the ownership passes finished (`ELABORATED` in
@@ -461,10 +458,6 @@ impl Body {
         word(&self.block, at::OUTLINE + 4 + 4 * k).unwrap_or(NONE)
     }
 
-    fn def(&self, place: u32) -> Option<DefId> {
-        self.ids.defs.get(place as usize).copied()
-    }
-
     fn ty(&self, place: u32) -> Option<Ty> {
         self.ids.types.get(place as usize).copied()
     }
@@ -537,45 +530,6 @@ impl Body {
     pub fn unmade(&self) -> impl Iterator<Item = u32> + '_ {
         let (at, n) = self.part(seen::UNMADE);
         (at..at + n).map(|k| self.seen(k))
-    }
-
-    /// The bindings that an `Init` body gives a constant of one or two words.
-    /// A module cycle's later step has none: its first gives them.
-    pub fn scalars(&self) -> impl Iterator<Item = (DefId, Ty, u64)> + '_ {
-        let (at, n) = self.part(seen::SCALARS);
-        (0..if self.is_later_step() { 0 } else { n }).map_while(move |k| {
-            let at = at + 4 * k;
-            let bits = u64::from(self.seen(at + 2)) | u64::from(self.seen(at + 3)) << 32;
-            Some((self.def(self.seen(at))?, self.ty(self.seen(at + 1))?, bits))
-        })
-    }
-
-    /// The bindings that an `Init` body gives a constant of several words, as
-    /// [`Self::scalars`] has those of one.
-    pub fn constants(&self) -> impl Iterator<Item = (DefId, Ty, Vec<u32>)> + '_ {
-        let (mut at, n) = self.part(seen::CONSTANTS);
-        (0..if self.is_later_step() { 0 } else { n }).map_while(move |_| {
-            let (def, ty) = (self.def(self.seen(at))?, self.ty(self.seen(at + 1))?);
-            let words = at + 3..at + 3 + self.seen(at + 2) as usize;
-            at = words.end;
-            Some((def, ty, words.map(|k| self.seen(k)).collect()))
-        })
-    }
-
-    /// The instruction of an `Init` body that first stores module binding `def`.
-    #[must_use]
-    pub fn store_of(&self, def: DefId) -> Option<usize> {
-        let place = self.ids.place(def)?;
-        let (at, n) = self.part(seen::GLOBALS);
-        (0..n)
-            .map(|k| at + 2 * k)
-            .find(|&at| self.seen(at) == place)
-            .map(|at| self.seen(at + 1) as usize)
-    }
-
-    fn is_later_step(&self) -> bool {
-        let step = self.edits.as_ref().and_then(|e| e.step.as_ref());
-        step.is_some_and(|(_, run)| run.start != 0)
     }
 
     /// What the closure literal of sub-body `sub` captures, each a type and

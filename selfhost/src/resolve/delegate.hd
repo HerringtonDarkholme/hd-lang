@@ -219,8 +219,6 @@ fn forward_sig(
     for (p, b) in &s.wheres:
         tys.push(p)
         tys.push(b)
-    for (_, e) in &s.spans:
-        tys.push(e)
     row := names.pool.intern_ty(&.Row(s.row))
     tys.push(row)
     trait_def := d.trait_def
@@ -252,9 +250,6 @@ fn forward_sig(
     for k in 0..out.wheres.len():
         out.wheres[k] = (tys[at], tys[at + 1])
         at += 2
-    for k in 0..out.spans.len():
-        out.spans[k] = (out.spans[k]._0, tys[at])
-        at += 1
     match names.pool.get(tys[at]):
         .Row(r) => out.row = r
         _ => pass
