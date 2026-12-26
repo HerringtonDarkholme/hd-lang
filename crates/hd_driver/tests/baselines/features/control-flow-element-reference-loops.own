@@ -265,8 +265,8 @@ fn shouted(prices: List[string]) -> List[string]:
         *p = *p + "!"
 >   %51 = Read borrow [*$4] : string
 >   %52 = Intrinsic StrConcat [%51 "!"] : string
->   %53 = Store [*$4] %52 : ()
->   %54 = Release %53 Operation #3 : ()
+>   %53 = Release %52 Operation operand 0 #2 : ()
+>   %54 = Store [*$4] %52 : ()
     out
 >   %69 = Read move [$1] : List[string]
 >   %70 = Intrinsic Empty [] : ()

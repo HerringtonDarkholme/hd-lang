@@ -23,8 +23,7 @@
   (import "fixture" "impl[T < Eq] Eq for T?.eq[std.process.Stdio]" (func $"impl[T < Eq] Eq for T?.eq[std.process.Stdio]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[std.process.Stdio?]" (func $"release_value[std.process.Stdio?]" (param i32 i32 i32 i64 i32)))
   (import "fixture" "retain_value[std.process.ProcessOutput]" (func $"retain_value[std.process.ProcessOutput]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
-  (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
+  (import "fixture" "rt:str_append" (func $rt:str_append (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "retain_value[std.process.ProcessError]" (func $"retain_value[std.process.ProcessError]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -5594,37 +5593,12 @@
             local.set $t48
             local.get $t2
             if
-              local.get $t53
-              local.tee $t2
-              local.get $t49
-              i32.add
-              local.tee $t53
-              i32.eqz
-              if (result i32)
-                i32.const 16 ;; &"heap-exhausted"
-              else
-                local.get $t53
-                call $rt:str
-              end
-              local.tee $t6
-              local.tee $t7
               local.get $t34
-              local.get $t2
-              call $rt:memory_copy/0/0
-              local.get $t7
-              local.get $t2
-              i32.add
+              local.get $t53
               local.get $t50
               local.get $t49
-              call $rt:memory_copy/0/0
-              local.get $t34
-              global.get $heap_floor
-              i32.ge_u
-              if
-                local.get $t34
-                call $rt:release_ref
-              end
-              local.get $t6
+              call $rt:str_append
+              local.set $t53
               local.set $t34
               local.get $t50
               global.get $heap_floor
@@ -5737,8 +5711,7 @@
   (import "fixture" "impl[T < Eq] Eq for T?.eq[std.process.Stdio]" (func $"impl[T < Eq] Eq for T?.eq[std.process.Stdio]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[std.process.Stdio?]" (func $"release_value[std.process.Stdio?]" (param i32 i32 i32 i64 i32)))
   (import "fixture" "retain_value[std.process.ProcessOutput]" (func $"retain_value[std.process.ProcessOutput]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
-  (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
+  (import "fixture" "rt:str_append" (func $rt:str_append (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "retain_value[std.process.ProcessError]" (func $"retain_value[std.process.ProcessError]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -12926,37 +12899,12 @@
             local.set $t49
             local.get $t2
             if
-              local.get $t54
-              local.tee $t1
-              local.get $t52
-              i32.add
-              local.tee $t54
-              i32.eqz
-              if (result i32)
-                i32.const 16 ;; &"heap-exhausted"
-              else
-                local.get $t54
-                call $rt:str
-              end
-              local.tee $t37
-              local.tee $t38
               local.get $t34
-              local.get $t1
-              call $rt:memory_copy/0/0
-              local.get $t38
-              local.get $t1
-              i32.add
+              local.get $t54
               local.get $t53
               local.get $t52
-              call $rt:memory_copy/0/0
-              local.get $t34
-              global.get $heap_floor
-              i32.ge_u
-              if
-                local.get $t34
-                call $rt:release_ref
-              end
-              local.get $t37
+              call $rt:str_append
+              local.set $t54
               local.set $t34
               local.get $t53
               global.get $heap_floor

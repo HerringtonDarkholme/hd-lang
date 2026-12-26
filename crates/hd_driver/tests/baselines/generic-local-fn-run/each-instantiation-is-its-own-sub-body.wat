@@ -17,8 +17,7 @@
   (import "fixture" "impl StringBuilder.room_signed" (func $"impl StringBuilder.room_signed" (param i32 i32 i64 i32)))
   (import "fixture" "impl StringBuilder.room_unsigned" (func $"impl StringBuilder.room_unsigned" (param i32 i32 i64 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
-  (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
+  (import "fixture" "rt:str_append" (func $rt:str_append (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -1343,39 +1342,17 @@
       local.set $b.0
       i32.const 0
       local.set $b.1
-      i32.const 0
-      local.get $t0
-      i32.add
-      local.get $self
-      i32.add
-      local.set $b.1
-      local.get $b.1
-      i32.eqz
-      if (result i32)
-        i32.const 16
-      else
-        local.get $b.1
-        call $rt:str
-      end
-      local.set $b.0
-      local.get $b.0
-      local.set $t2
-      local.get $t2
       local.get $t1
       local.get $t0
-      call $rt:memory_copy/0/0
-      local.get $t2
-      local.get $t0
-      i32.add
-      local.set $t2
-      local.get $t2
       local.get $a.0
       local.get $self
-      call $rt:memory_copy/0/0
-      local.get $t2
-      local.get $self
-      i32.add
-      local.set $t2
+      call $rt:str_append
+      local.set $b.1
+      local.set $b.0
+      i32.const 0
+      local.set $t1
+      i32.const 0
+      local.set $t0
     ;; 54 |         fn twice[S < Copy](s: S) -> (S, S):
       local.get $a.0
       call $rt:release_ref

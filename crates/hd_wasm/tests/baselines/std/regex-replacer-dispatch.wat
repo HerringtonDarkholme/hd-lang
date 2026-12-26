@@ -21,7 +21,7 @@
   (import "fixture" "impl Replacer for string.no_expansion" (func $"impl Replacer for string.no_expansion" (param i32) (result i32 i32)))
   (import "fixture" "expand_append" (func $expand_append (param i32 i32 i32)))
   (import "fixture" "impl Captures.get" (func $"impl Captures.get" (param i32 i32) (result i32 i32 i32 i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "rt:str_append" (func $rt:str_append (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -1691,7 +1691,7 @@
     i32.const 0
     return_call $"impl Regex.replacing[string]"
   )
-  (func $callback#1 (param $env i32) (param $c i32) (param $ctx i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
+  (func $callback#1 (param $env i32) (param $c i32) (param $ctx i32) (result i32 i32) (local $t0 i32)
     ;; 13 |     regex.replace_all(text, fn(c): c.get(0).expect("whole").text + "!")
     local.get $c
     i32.const 0
@@ -1713,29 +1713,10 @@
       call_indirect $table0 (param i32 i32)
       unreachable
     end
+    local.get $t0
     local.get $ctx
+    i32.const 1453 ;; &"!"
     i32.const 1
-    i32.add
-    local.tee $env
-    call $rt:str
-    local.tee $c
-    local.tee $t1
-    local.get $t0
-    local.get $ctx
-    call $rt:memory_copy/0/0
-    local.get $t1
-    local.get $ctx
-    i32.add
-    i32.const 33
-    i32.store8 $heap
-    local.get $t0
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t0
-      call $rt:release_ref
-    end
-    local.get $c
-    local.get $env
+    call $rt:str_append
   )
 )

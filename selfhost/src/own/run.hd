@@ -21,6 +21,7 @@
 ##
 ## Cost: each stage's, which its module states: linear in the body, but for
 ## the bit sets of the data flow.
+use pkg.own.appends
 use pkg.own.copy_modes.{copy_borrows, copy_captures, lend_places}
 use pkg.own.copy_struct.expand
 use pkg.own.counts.state_counts
@@ -122,6 +123,7 @@ pub fn run(b: &mut Body, cx: *dyn OwnCx, pool: *mut Pool) -> Result[Owned, strin
         derived.facts.l[usize(l)].kept = 0
     _ := loan_ends(b, cx)
     state_counts(b, cx, &empty)?
+    appends.run(b, cx)?
     place_drop_flags(b, cx)?
     .Ok(
         Owned {

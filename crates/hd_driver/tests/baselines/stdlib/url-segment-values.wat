@@ -10,7 +10,7 @@
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "encode_component" (func $encode_component (param i32 i32 i32) (result i32 i32)))
-  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
+  (import "fixture" "rt:str_append" (func $rt:str_append (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "decode_component" (func $decode_component (param i32 i32) (result i32 i32 i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u8]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u8]" (param i32) (result i32 i32 i32)))
   (import "fixture" "string_to_bytes" (func $string_to_bytes (param i32 i32) (result i32 i32 i32)))
@@ -327,39 +327,17 @@
       local.set $t3
       i32.const 0
       local.set $t2
-      i32.const 0
-      local.get $t8
-      i32.add
-      local.get $t4
-      i32.add
-      local.set $t2
-      local.get $t2
-      i32.eqz
-      if (result i32)
-        i32.const 16 ;; &""
-      else
-        local.get $t2
-        call $rt:str
-      end
-      local.set $t3
-      local.get $t3
-      local.set $t6
-      local.get $t6
       local.get $t9
       local.get $t8
-      call $rt:memory_copy/0/0
-      local.get $t6
-      local.get $t8
-      i32.add
-      local.set $t6
-      local.get $t6
       local.get $t5
       local.get $t4
-      call $rt:memory_copy/0/0
-      local.get $t6
-      local.get $t4
-      i32.add
-      local.set $t6
+      call $rt:str_append
+      local.set $t2
+      local.set $t3
+      i32.const 0
+      local.set $t9
+      i32.const 0
+      local.set $t8
       local.get $t9
       call $rt:release_ref
       i32.const 0
@@ -373,7 +351,7 @@
       i32.const 0
       local.set $t4
       local.get $t3
-      call $rt:retain_known
+      call $retain
       local.get $t3
       local.get $t2
       call $decode_component
@@ -2872,7 +2850,8 @@
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
-  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
+  (import "fixture" "rt:str_append" (func $rt:str_append (param i32 i32 i32 i32) (result i32 i32)))
+  (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "release_value[std.url.UrlError]" (func $"release_value[std.url.UrlError]" (param i32 i32 i32 i32)))
   (import "fixture" "impl Url.parse" (func $"impl Url.parse" (param i32 i32 i32)))
@@ -2883,7 +2862,6 @@
   (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:bytes_mismatch" (func $rt:bytes_mismatch (param i32 i32 i32 i32) (result i32)))
-  (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl Iterator[string] for Split.next" (func $"impl Iterator[string] for Split.next" (param i32) (result i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "release_value[std.text.Split]" (func $"release_value[std.text.Split]" (param i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32)))
@@ -3176,37 +3154,11 @@
       local.set $t2
       local.set $t3
     end
-    local.get $t5
-    local.get $t2
-    i32.add
-    local.tee $t7
-    i32.eqz
-    if (result i32)
-      i32.const 16 ;; &""
-    else
-      local.get $t7
-      call $rt:str
-    end
-    local.tee $t6
-    local.tee $t4
     local.get $t1
     local.get $t5
-    call $rt:memory_copy/0/0
-    local.get $t4
-    local.get $t5
-    i32.add
     local.get $t3
     local.get $t2
-    call $rt:memory_copy/0/0
-    local.get $t1
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t1
-      call $rt:release_ref
-    else
-      call $skipped_test
-    end
+    call $rt:str_append
     local.get $t3
     global.get $heap_floor
     i32.ge_u
@@ -3216,7 +3168,8 @@
     else
       call $skipped_test
     end
-    local.get $t6
+    local.set $t7
+    local.tee $t6
     local.tee $t5
     local.get $t7
     i32.const 0
@@ -3242,17 +3195,11 @@
         br 1
       end
       local.get $t5
+      global.get $heap_floor
+      i32.ge_u
       if
         local.get $t5
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        if
-          local.get $t5
-          call $rt:retain_known
-        else
-          call $skipped_test
-        end
+        call $retain
       else
         call $skipped_test
       end

@@ -28,8 +28,8 @@ app/main/caller
   %18 = Read borrow [$4] : string
   %19 = Read borrow [$5] : string
   %20 = Intrinsic StrConcat [%18 %19] : string
-  %21 = Store [$4] %20 : ()
-  %22 = Release %21 Operation #3 : ()
+  %21 = Release %20 Operation operand 0 #2 : ()
+  %22 = Store [$4] %20 : ()
   %23 = Block - : ()
   %24 = If %17 [%23 -] : ()
   %25 = Read copy [$6] : usize
@@ -40,8 +40,8 @@ app/main/caller
   %30 = Read borrow [$5] : string
   %31 = Read borrow [$5] : string
   %32 = Intrinsic StrConcat [%30 %31] : string
-  %33 = Store [$5] %32 : ()
-  %34 = Release %33 Operation #3 : ()
+  %33 = Release %32 Operation operand 0 #2 : ()
+  %34 = Store [$5] %32 : ()
   %35 = Block - : ()
   %36 = If %29 [%35 -] : ()
   %37 = Block - : ()

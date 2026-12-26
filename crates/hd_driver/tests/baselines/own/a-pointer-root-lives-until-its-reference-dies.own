@@ -24,7 +24,7 @@ fn probe(items: List[string]) -> string:
 >   %4 = Store [$1] %2 : ()
 >   %5 = Ref take mut [$1] : *mut Outer
 >   %6 = Store [$2] %5 : ()
->   %43 = Block %38 : string
+>   %42 = Block %38 : string
     r := p.items.get_ref(0).expect("slot")
 >   %7 = Ref local [*$2 .items] : &List[string]
 >   %8 = LoanBegin %7 #0 : ()
@@ -60,9 +60,8 @@ fn probe(items: List[string]) -> string:
 >   %36 = Read move [$4] : string
 >   %37 = Intrinsic Empty [] : ()
 >   %38 = Intrinsic StrConcat [%32 %36] : string
->   %39 = Release %38 Operation operand 0 #2 : ()
->   %40 = Drop [%36] : ()
->   %41 = Drop [%32] : ()
->   %42 = Drop [$2] : ()
+>   %39 = Drop [%36] : ()
+>   %40 = Drop [%32] : ()
+>   %41 = Drop [$2] : ()
 >   exit sub 0 drops [$0]
 >   storage sub 0: $1 cell

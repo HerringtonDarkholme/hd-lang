@@ -1325,8 +1325,12 @@ impl['a] Machine['a]:
         out := if b.ty[i] == TRUTH: self.unknown(TRUTH) else: self.fresh(b.ty[i], 1)
         for (row, info) in bundle:
             if a == I_STR_CONCAT && b.tags[usize(row)] == RELEASE && info.part == PART_OPERAND:
-                held := self.value(b.record_at(b.b[i], usize(info.index)))
+                # The append takes the count of the place it reads.
+                left := b.record_at(b.b[i], usize(info.index))
+                held := self.value(left)
                 self.release(&held)?
+                at := self.spot(b.a[usize(left)])?
+                self.clear(&at)?
         .Ok(out)
 
     fn call(&mut self, x: u32, bundle: &List[(u32, Info)]) -> Result[Held, Stop]:

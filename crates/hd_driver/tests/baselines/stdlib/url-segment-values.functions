@@ -289,16 +289,16 @@ rt:drop#0
 rt:new
 rt:drop#1
 rt:retain_fields
-rt:retain_known
+rt:str_append
 rt:panic#3
 rt:panic#4
 rt:bytes_mismatch
 rt:panic#5
 rt:release_spilled#0
 rt:release_spilled#1
+rt:retain_known
 rt:release_spilled#2
 rt:bytes_index
-rt:str_append
 rt:bytes_index_pair
 rt:entry_init
 rt:checked_poll
@@ -396,7 +396,6 @@ std/rt.memory/impl[T] Buffer[T].grow#0 [usize]
 std/rt.scan/utf8_vector_start#0
 std/collections.list/impl[T] FromIterator[T] for List[T].from_iter#0 [string, std.text.Split]
 std/rt.scan/utf8_valid_len#0
-std/rt.checked/retain_known#0
 std/rt.checked/counted#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/url_internal/url_ipv6_groups#0
@@ -459,17 +458,16 @@ rt:panic#0
 rt:panic#1
 rt:release_spilled#0
 rt:release_spilled#1
-rt:retain_known
 rt:release_spilled#2
 rt:panic#2
 rt:release_spilled#3
+rt:str_append
 rt:panic#3
 rt:bytes_mismatch
 rt:release_spilled#4
 rt:release_spilled#5
 rt:release_spilled#6
 rt:release_spilled#7
-rt:str_append
 rt:bytes_index
 rt:bytes_index_pair
 rt:entry_init

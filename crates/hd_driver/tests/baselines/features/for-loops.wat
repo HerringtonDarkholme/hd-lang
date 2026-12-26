@@ -195,7 +195,7 @@
     i32.add
     global.set $stack
   )
-  (func $over_mut (param $xs i32) (local $front i32) (local $remaining i32) (local $t1 i32) (local $t0 i32)
+  (func $over_mut (param $xs i32) (local $front i32) (local $remaining i32) (local $t0 i32)
     ;; 20 |     for x in &mut *xs:
     local.get $xs
     i32.load $heap
@@ -220,35 +220,18 @@
           local.set $remaining
     ;; 21 |         *x += "!"
           local.get $xs
+          local.get $xs
           i32.load $heap
           local.get $xs
-          i32.const 0
-          i32.store $heap
-          local.get $xs
           i32.load $heap offset=4
-          local.get $xs
-          i32.const 0
-          i32.store $heap offset=4
           i32.const 474 ;; &"!"
           i32.const 1
           call $rt:str_append
           local.set $t0
-          local.set $t1
-          local.get $xs
-          i32.load $heap
-          local.get $xs
-          local.get $t1
           i32.store $heap
           local.get $xs
           local.get $t0
           i32.store $heap offset=4
-          local.tee $xs
-          global.get $heap_floor
-          i32.ge_u
-          if
-            local.get $xs
-            call $rt:release_ref
-          end
     ;; 20 |     for x in &mut *xs:
           br 1
         end

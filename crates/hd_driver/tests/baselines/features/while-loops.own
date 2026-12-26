@@ -121,8 +121,8 @@ fn build_while(s: string, k: usize) -> string:
 >   %7 = Read borrow [$2] : string
 >   %8 = Read borrow [$0] : string
 >   %9 = Intrinsic StrConcat [%7 %8] : string
->   %10 = Store [$2] %9 : ()
->   %11 = Release %10 Operation #3 : ()
+>   %10 = Release %9 Operation operand 0 #2 : ()
+>   %11 = Store [$2] %9 : ()
 >   %15 = Block - : ()
         i += 1
 >   %12 = Read copy [$3] : usize

@@ -1,0 +1,217 @@
+# @dump: stdout
+# @build: std | std checked | std release
+# expected: 4 times the appends copy about 4 times the bytes at every place; a copy of the text at each append copies 16 times as many
+# The bytes that appends copy, for each kind of place that holds the text: a
+# buffer the place alone holds has room for twice the text once it moved.
+use std.console.{Console, println}
+use std.meta.inline
+use std.rt.memory.string_bytes
+
+struct Page:
+    out: string = ""
+    n: usize = 0
+
+struct Book:
+    page: Page = Page {}
+
+let mut TOP: Page = Page {}
+
+@inline(.Never)
+fn word(n: usize) -> string:
+    if n % 2 == 0: "0123456789012345" else: "abcdefghijklmnop"
+
+# Each append adds 16 bytes. It writes those, and the text before them too
+# when the text moves to a new buffer.
+struct Copies:
+    at: usize = 0
+    bytes: usize = 0
+
+impl Copies:
+    fn see(&mut self, text: string) -> void:
+        at := string_bytes(text).address
+        self.bytes += if at == self.at: 16 else: text.len()
+        self.at = at
+
+@inline(.Never)
+fn add_word(page: &mut Page, n: usize) -> void:
+    page.out += word(n)
+
+@inline(.Never)
+fn add_literal(page: &mut Page) -> void:
+    page.out += "0123456789012345"
+
+@inline(.Never)
+fn add_whole(text: &mut string, n: usize) -> void:
+    *text += word(n)
+
+@inline(.Never)
+fn add_shown(page: &mut Page, n: usize) -> void:
+    page.out += "012345678901234${n % 10}"
+
+@inline(.Never)
+fn add_pointed(page: *mut Page) -> void:
+    page.out += "0123456789012345"
+
+@inline(.Never)
+fn add_pointed_word(page: *mut Page, n: usize) -> void:
+    page.out += word(n)
+
+fn local(n: usize) -> usize:
+    let mut text = ""
+    let mut copies = Copies {}
+    for k in 0..n:
+        text += word(k)
+        copies.see(text)
+    copies.bytes
+
+fn field_of_a_local(n: usize) -> usize:
+    let mut page = Page {}
+    let mut copies = Copies {}
+    for k in 0..n:
+        page.out += word(k)
+        copies.see(page.out)
+    copies.bytes
+
+fn field_of_a_field(n: usize) -> usize:
+    let mut book = Book {}
+    let mut copies = Copies {}
+    for k in 0..n:
+        book.page.out += word(k)
+        copies.see(book.page.out)
+    copies.bytes
+
+fn tuple_part(n: usize) -> usize:
+    let mut pair = ("", 1)
+    let mut copies = Copies {}
+    for k in 0..n:
+        pair._0 += word(k)
+        copies.see(pair._0)
+    copies.bytes
+
+fn list_element(n: usize) -> usize:
+    let mut texts = [""]
+    let mut copies = Copies {}
+    for k in 0..n:
+        texts[0] += word(k)
+        copies.see(texts[0])
+    copies.bytes
+
+fn field_of_a_list_element(n: usize) -> usize:
+    let mut pages = [Page {}]
+    let mut copies = Copies {}
+    for k in 0..n:
+        pages[0].out += word(k)
+        copies.see(pages[0].out)
+    copies.bytes
+
+fn field_of_each_element(n: usize) -> usize:
+    let mut pages = [Page {}]
+    let mut copies = Copies {}
+    for k in 0..n:
+        for page in &mut pages:
+            page.out += word(k)
+        copies.see(pages[0].out)
+    copies.bytes
+
+fn field_of_a_box(n: usize) -> usize:
+    page := box(Page {})
+    let mut copies = Copies {}
+    for k in 0..n:
+        page.out += "0123456789012345"
+        copies.see(page.out)
+    copies.bytes
+
+fn field_behind_a_pointer(n: usize) -> usize:
+    page := box(Page {})
+    let mut copies = Copies {}
+    for k in 0..n:
+        add_pointed(page)
+        copies.see(page.out)
+    copies.bytes
+
+fn field_behind_a_pointer_a_call(n: usize) -> usize:
+    page := box(Page {})
+    let mut copies = Copies {}
+    for k in 0..n:
+        add_pointed_word(page, k)
+        copies.see(page.out)
+    copies.bytes
+
+fn top_level_binding_a_call(n: usize) -> usize:
+    TOP = Page {}
+    let mut copies = Copies {}
+    for k in 0..n:
+        TOP.out += "${k % 10}23456789012345"
+        copies.see(TOP.out)
+    copies.bytes
+
+fn variable_a_closure_shares(n: usize) -> usize:
+    let mut text = ""
+    let mut copies = Copies {}
+    let mut add = fn(k: usize) -> void: text += word(k)
+    for k in 0..n:
+        add(k)
+        copies.see(text)
+    copies.bytes
+
+fn top_level_binding(n: usize) -> usize:
+    TOP = Page {}
+    let mut copies = Copies {}
+    for k in 0..n:
+        TOP.out += "0123456789012345"
+        copies.see(TOP.out)
+    copies.bytes
+
+fn field_behind_mut_a_call(n: usize) -> usize:
+    let mut page = Page {}
+    let mut copies = Copies {}
+    for k in 0..n:
+        add_word(&mut page, k)
+        copies.see(page.out)
+    copies.bytes
+
+fn field_behind_mut_a_literal(n: usize) -> usize:
+    let mut page = Page {}
+    let mut copies = Copies {}
+    for k in 0..n:
+        add_literal(&mut page)
+        copies.see(page.out)
+    copies.bytes
+
+fn whole_mut_a_call(n: usize) -> usize:
+    let mut text = ""
+    let mut copies = Copies {}
+    for k in 0..n:
+        add_whole(&mut text, k)
+        copies.see(text)
+    copies.bytes
+
+fn field_behind_mut_shown(n: usize) -> usize:
+    let mut page = Page {}
+    let mut copies = Copies {}
+    for k in 0..n:
+        add_shown(&mut page, k)
+        copies.see(page.out)
+    copies.bytes
+
+fn show(name: string, count: fn(usize) -> usize) -> void $ Console:
+    println("$name: ${count(200)} bytes copied for ${200 * 16}, ${count(800)} for ${800 * 16}")
+
+pub fn main() -> void $ Console:
+    show("local", local)
+    show("field of a local", field_of_a_local)
+    show("field of a field", field_of_a_field)
+    show("tuple part", tuple_part)
+    show("list element", list_element)
+    show("field of a list element", field_of_a_list_element)
+    show("field of each element", field_of_each_element)
+    show("field of a box", field_of_a_box)
+    show("field behind a pointer", field_behind_a_pointer)
+    show("field behind a pointer, a call", field_behind_a_pointer_a_call)
+    show("top-level binding", top_level_binding)
+    show("top-level binding, a call", top_level_binding_a_call)
+    show("variable a closure shares", variable_a_closure_shares)
+    show("field behind &mut, a call", field_behind_mut_a_call)
+    show("field behind &mut, a literal", field_behind_mut_a_literal)
+    show("whole &mut, a call", whole_mut_a_call)
+    show("field behind &mut, shown", field_behind_mut_shown)

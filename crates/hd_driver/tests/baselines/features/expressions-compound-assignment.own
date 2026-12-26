@@ -76,8 +76,8 @@ fn list_append(xs: &mut List[string], i: usize) -> void:
 >   %33 = Scope %32 [] : &mut string
 >   %34 = Read borrow [*%33] : string
 >   %35 = Intrinsic StrConcat [%34 "!"] : string
->   %36 = Store [*%33] %35 : ()
->   %37 = Release %36 Operation #3 : ()
+>   %36 = Release %35 Operation operand 0 #2 : ()
+>   %37 = Store [*%33] %35 : ()
 >   %38 = LoanEnd [%33] : ()
 >   %39 = Block - : ()
 >   summary kept [] writes
@@ -87,11 +87,11 @@ fn field_append(t: &mut Tally, s: string) -> void:
 > app/main/field_append
 >   local $0 t: &mut Tally [param read]
 >   local $1 s: string [param read]
->   %0 = Read borrow [*$0 .log] : string
+>   %0 = Read move [*$0 .log] : string
 >   %1 = Read borrow [$1] : string
 >   %2 = Intrinsic StrConcat [%0 %1] : string
->   %3 = Store [*$0 .log] %2 : ()
->   %4 = Release %3 Operation #3 : ()
+>   %3 = Drop [%0] : ()
+>   %4 = Store [*$0 .log] %2 : ()
 >   %5 = Intrinsic ParamOwned [1:i32] : bool
 >   %6 = Drop [$1] : ()
 >   %7 = Block - : ()

@@ -3,5 +3,5 @@ app/main/build
   local $1 out: string [read assigned mutated]
   %5 = Read borrow [$1] : string
   %6 = Intrinsic StrConcat [%5 "abcdefgh"] : string
-  %7 = Store [$1] %6 : ()
-  %8 = Release %7 Operation #3 : ()
+  %7 = Release %6 Operation operand 0 #2 : ()
+  %8 = Store [$1] %6 : ()

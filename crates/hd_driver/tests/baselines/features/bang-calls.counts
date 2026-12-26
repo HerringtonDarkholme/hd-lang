@@ -12,7 +12,6 @@ fn label!(s: string) -> string:
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release string (last use)
->   release string (last use)
 > app/main/label
 >   release string (cancelled)
     s + "!"

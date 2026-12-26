@@ -17,14 +17,12 @@ use pkg.emit.emitter.Em
 use pkg.emit.op
 use pkg.emit.op.mem
 use pkg.emit.own
-use pkg.emit.cell
-use pkg.emit.facts.whole_local
-use pkg.emit.own.{PART_OPERAND, take}
+use pkg.emit.own.PART_OPERAND
 use pkg.emit.place.flat_of
 use pkg.emit.susp
 use pkg.emit.sym.Helper
 use pkg.emit.value.{From, push_value}
-use pkg.tir.body.{BARE_LOCAL, Body, PlaceRoot, Proj, READ_MOVE, is_const}
+use pkg.tir.body.{Body, Proj, READ_MOVE, is_const}
 use pkg.tir.tag
 use pkg.types.intern.NONE
 use pkg.types.pool.STRING
@@ -63,31 +61,17 @@ pub fn concat(em: &mut Em, i: u32, parts: &List[u32]) -> Result[void, string]:
     if parts.len() == 1:
         em.push(parts[0])?
         return em.store(i)
-    if parts.len() == 2:
-        let (left, right) = (parts[0], parts[1])
-        match appended_place(em, i, left, right)?:
-            .Some(ls) =>
-                for l in &ls:
-                    em.code.get(*l)
-                em.code.helper(Helper.StrAppend)
-                return em.store(i)
-            .None => pass
-        let moved: (*List[u32])? = if take(em, left, i):
-            .Some(box([]))
-        else:
-            appended_local(em, i, left)?
-        match &moved:
-            .Some(ls) =>
-                for r in [left, right]:
-                    em.comp(r, 0)?
-                    em.comp(r, 1)?
-                em.code.helper(Helper.StrAppend)
-                # The helper took the old count: the store that follows
-                # must find none.
-                for l in &*ls:
-                    em.code.zero(*l)
-                return em.store(i)
-            .None => pass
+    if parts.len() == 2 && (taken(em, i) || moved_in(em, parts[0])):
+        for r in parts:
+            em.comp(*r, 0)?
+            em.comp(*r, 1)?
+        em.code.helper(Helper.StrAppend)
+        em.store(i)?
+        # The helper took the count: the end of a moved left part finds none.
+        if !taken(em, i):
+            for l in &*em.computed(parts[0]):
+                em.code.zero(*l)
+        return .Ok(())
     ptr := em.code.ptr()
     len := em.code.local(ptr)
     at := em.code.local(ptr)
@@ -139,134 +123,22 @@ fn literal(em: &mut Em, r: u32) -> bool:
         .Some(s) => !s.is_empty()
         .None => false
 
-## The place words of `Read` or `Store` `i`, a bare local's its own.
-fn place_words(b: &Body, i: u32) -> List[u32]?:
-    w := b.a[usize(i)]
-    p := b.decode_place(w)?
-    .Some(p.words().unwrap_or([w]))
+## Whether concatenation `i` ends the count of the place its left part
+## borrows (`pkg.own.appends`).
+fn taken(em: &Em, i: u32) -> bool:
+    own.operation(em, i, tag.RELEASE, PART_OPERAND, 0)
 
-## The values given to the append helper when `left` reads the reference's
-## place that the store of `i` writes, whose count then moves there: only
-## across reads and arithmetic, since a call or a write could replace what the
-## place holds.
-fn appended_place(em: &mut Em, i: u32, left: u32, right: u32) -> Result[List[u32]?, string]:
-    if left == NONE || is_const(left):
-        return .Ok(.None)
-    b := em.b
-    store := em.consumer(i)
-    if store == NONE || b.tags[usize(store)] != tag.STORE:
-        return .Ok(.None)
-    if b.tags[usize(left)] != tag.READ || b.b[usize(left)] == READ_MOVE:
-        return .Ok(.None)
-    if chain.uses(em, left) != 1 || place_words(&*b, left) != place_words(&*b, store):
-        return .Ok(.None)
-    let .Some(p) = b.decode_place(b.a[usize(left)]) else:
-        return .Err("a malformed place")
-    if !between(em, left, i, store, &p.root):
-        return .Ok(.None)
-    bare := p.proj.is_empty()
-    if !bare && p.proj != [Proj.Deref]:
-        return .Ok(.None)
-    at := match p.root:
-        .Local(l) if !bare => cell.local_value(em, l)?[0]
-        .Local(l) if em.is_cell(l) => cell.cell_of(em, l)?
-        .Value(v) if !bare =>
-            at := em.code.local(em.code.ptr())
-            em.comp(v, 0)?
-            em.code.set(at)
-            at
-        _ => return .Ok(.None)
-    # The suffix may alias the left operand, so it is read before the
-    # place's count moves.
-    let mut suffix: List[u32] = []
-    for k in 0..2:
-        l := em.code.local(em.code.ptr())
-        em.comp(right, k)?
-        em.code.set(l)
-        suffix.push(l)
-    match own.operation_reason(em, i, tag.RELEASE, PART_OPERAND, 0):
-        .Some(why) =>
-            was := own.because(em, why)
-            own.release_value(em, left)?
-            own.again(em, was)
-        .None => own.release_value(em, left)?
-    let .Some(m) = em.link.cx.mem(u32(STRING)) else:
-        return .Err("a type with no layout")
-    # The value there, and zeros in its place.
-    let mut ls = [for l in &m.leaves => em.code.local(l.val)]
-    for k in 0..ls.len():
-        em.code.get(at)
-        em.code.load(&m.leaves[k], 0)
-        em.code.set(ls[k])
-        em.code.get(at)
-        em.code.push_zero(m.leaves[k].val)
-        em.code.store_leaf(&m.leaves[k], 0)
-    ls.extend(suffix)
-    .Ok(.Some(ls))
-
-## Whether `read`, `i` and `store` follow each other in one block with
-## nothing between them that could change the place at `root`.
-fn between(em: &Em, read: u32, i: u32, store: u32, root: &PlaceRoot) -> bool:
-    b := em.b
-    blk := em.facts.blk[usize(read)]
-    if blk == NONE || em.facts.blk[usize(i)] != blk || em.facts.blk[usize(store)] != blk:
+## Whether `left` was moved out of its place for this one use, with a count
+## of its own to give: a move out of a lent parameter or capture has none.
+fn moved_in(em: &mut Em, left: u32) -> bool:
+    if left == NONE || is_const(left) || em.b.tags[usize(left)] != tag.READ:
         return false
-    from := em.facts.pos[usize(read)]
-    mid := em.facts.pos[usize(i)]
-    to := em.facts.pos[usize(store)]
-    if from >= mid || mid >= to:
-        return false
-    list := usize(b.a[usize(blk)]) + 1
-    for k in from + 1..mid:
-        s := usize(b.extra[list + usize(k)])
-        if own.is_boundary(&*b, s):
-            continue
-        t := b.tags[s]
-        if t == tag.READ:
-            if b.b[s] != READ_MOVE:
-                continue
-            # A move empties its place: only another local is no part of
-            # this one.
-            l := whole_local(&*b, s)
-            same := match root:
-                .Local(x) => x == l
-                _ => false
-            if l == NONE || same || em.is_cell(l):
-                return false
-        else if t == tag.RETAIN:
-            # The read's own count.
-            if b.a[s] != read:
-                return false
-        else if t != tag.COERCE && t != tag.PRIM:
-            return false
-    for k in mid + 1..to:
-        s := usize(b.extra[list + usize(k)])
-        if own.is_boundary(&*b, s):
-            continue
-        t := b.tags[s]
-        if t != tag.DROP && t != tag.LOAN_END && t != tag.RELEASE:
-            return false
-        # The end of a string operand changes no place.
-        let .Some(p) = b.decode_place(b.a[s]) else:
-            return false
-        let .Value(v) = p.root else:
-            return false
-        if !p.proj.is_empty() || v == i || em.link.cx.strip(em.ty_of(v)) != u32(STRING):
-            return false
-    true
-
-## The locals of `x` in `x = x + right`, whose count the append helper takes.
-fn appended_local(em: &mut Em, i: u32, left: u32) -> Result[(*List[u32])?, string]:
-    b := em.b
-    store := em.consumer(i)
-    if left == NONE || is_const(left) || store == NONE:
-        return .Ok(.None)
-    if b.tags[usize(left)] != tag.READ || b.tags[usize(store)] != tag.STORE:
-        return .Ok(.None)
-    l := whole_local(&*b, usize(left))
-    if l == NONE || whole_local(&*b, usize(store)) != l || b.b[usize(store)] != i:
-        return .Ok(.None)
-    if em.is_cell(l): .Ok(.None) else: .Ok(.Some(em.local(l)?))
+    (
+        em.b.b[usize(left)] == READ_MOVE
+        && !em.loans.contains_key(&left)
+        && !em.ended.contains_key(&left)
+        && chain.uses(em, left) == 1
+    )
 
 # Bytes and slices.
 

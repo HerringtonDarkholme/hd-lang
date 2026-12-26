@@ -219,8 +219,8 @@ fn over_mut(xs: &mut List[string]) -> void:
         *x += "!"
 >   %49 = Read borrow [*$3] : string
 >   %50 = Intrinsic StrConcat [%49 "!"] : string
->   %51 = Store [*$3] %50 : ()
->   %52 = Release %51 Operation #3 : ()
+>   %51 = Release %50 Operation operand 0 #2 : ()
+>   %52 = Store [*$3] %50 : ()
 >   summary kept [] writes
 
 fn keep_each(xs: List[string]) -> List[string]:

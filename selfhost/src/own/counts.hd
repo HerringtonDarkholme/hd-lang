@@ -13,6 +13,7 @@
 ## each closure names; each statement is looked up in a hash set.
 use std.collections.Set
 use std.testing.assert_equal
+use pkg.own.appends
 use pkg.own.call_row
 use pkg.own.call_row.{Wanted, wanted}
 use pkg.own.cold
@@ -29,7 +30,6 @@ use pkg.tir.body.{
     KIND_FACT,
     KIND_FN,
     KIND_HANDLE,
-    READ_COPY,
     S_FRAME_ENV,
     S_ONCE,
     is_call,
@@ -75,7 +75,6 @@ use pkg.tir.tag.{
     CONTEXT_NEW,
     COPY_STRUCT,
     INTRINSIC,
-    I_STR_CONCAT,
     READ,
     RELEASE,
     RETAIN,
@@ -118,7 +117,7 @@ pub fn expected(b: &Body, cx: *dyn OwnCx, topo: &Topology) -> List[Wanted]:
     captures(b, cx, &mut out)
     call_row.counts(b, cx, topo, &mut out)
     kept_arguments(b, cx, topo, &mut out)
-    appends(b, cx, &mut out)
+    appended(b, topo, &mut out)
     lent_parameters(b, cx, &suspended, &mut out)
     copied_structs(b, cx, &mut out)
     children(b, topo, &suspended, &mut out)
@@ -237,34 +236,12 @@ fn kept_arguments(b: &Body, cx: *dyn OwnCx, topo: &Topology, out: &mut List[Want
             if !taken:
                 out.push(wanted(RETAIN, word(i), AT_OPERATION, PART_OPERAND, word(k), 0))
 
-# An append may take its place's owner instead of the copy it read, whose
-# end is then a statement of its own.
-fn appends(b: &Body, cx: *dyn OwnCx, out: &mut List[Wanted]) -> void:
-    let mut found: List[(usize, usize)] = []
+# The old value of a place that an append takes, which `pkg.own.appends`
+# moved there from the store after it.
+fn appended(b: &Body, topo: &Topology, out: &mut List[Wanted]) -> void:
     for i in 0..b.len():
-        if b.tags[i] != INTRINSIC || b.a[i] != I_STR_CONCAT || b.record_len(b.b[i]) != 2:
-            continue
-        left := usize(b.extra[usize(b.b[i]) + 1])
-        if (
-            left < b.len()
-            && b.tags[left] == READ
-            && b.b[left] == READ_COPY
-            && cx.counted(b.ty[left])
-        ):
-            found.push((i, left))
-    if found.is_empty():
-        return
-    let mut uses: List[u32] = List::filled(b.len(), 0)
-    let mut scratch: List[Operand] = []
-    let mut ops: List[Use] = []
-    for i in 0..b.len():
-        operands(b, i, &mut scratch, &mut ops)
-        for op in &ops:
-            if op.role != .Dropped && !is_const(op.value):
-                uses[usize(op.value)] += 1
-    for (i, left) in found:
-        if uses[left] == 1:
-            out.push(wanted(RELEASE, word(i), AT_OPERATION, PART_OPERAND, 0, R_LAST_USE))
+        if b.tags[i] == RELEASE && b.tags[usize(b.a[i])] == INTRINSIC && appends.stated(b, topo, i):
+            out.push(wanted(RELEASE, b.a[i], AT_OPERATION, PART_OPERAND, 0, R_LAST_USE))
 
 # The copy a body that does not suspend owns of a parameter that arrives
 # lent: its exit set says it owns one. The concrete ABI supplies the count

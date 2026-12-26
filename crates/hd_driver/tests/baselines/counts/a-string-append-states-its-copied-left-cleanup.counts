@@ -22,7 +22,6 @@ fn captured(text: string, suffix: string) -> string:
 > app/main/captured
 >   retain string (conservative: copy read)
 >   release string (last use)
->   release string (overwritten)
     run(append)
 >   retain app.main.captured#closure1 [1, 2.0] (conservative: copy read)
 >   release app.main.captured#closure1 [1, 2.0] (last use)
@@ -38,15 +37,12 @@ fn dynamic(text: string, suffix: string) -> string:
 > app/main/dynamic
 >   retain string (conservative: copy read)
 >   release string (last use)
->   release string (overwritten)
     run_with(append, suffix)
     current
 >   retain string (stored)
 
 fn borrowed(text: &mut string, suffix: string) -> void:
     *text += suffix
-> app/main/borrowed
->   release counted reference (overwritten)
 
 fn replace(text: &mut string) -> string:
     *text = "replacement"

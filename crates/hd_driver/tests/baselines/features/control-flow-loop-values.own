@@ -185,7 +185,7 @@ fn forever(s: string) -> string:
         out += "!"
 >   %17 = Read borrow [$1] : string
 >   %18 = Intrinsic StrConcat [%17 "!"] : string
->   %19 = Store [$1] %18 : ()
->   %20 = Release %19 Operation #3 : ()
+>   %19 = Release %18 Operation operand 0 #2 : ()
+>   %20 = Store [$1] %18 : ()
 >   exit sub 0 drops [$0]
 >   summary kept [$0]

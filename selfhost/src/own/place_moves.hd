@@ -61,6 +61,7 @@ use pkg.tir.body.{
     READ_COPY,
     READ_MOVE,
     REF_MUT,
+    ROOT_LOCAL,
     is_const,
     word,
 }
@@ -80,6 +81,7 @@ use pkg.tir.tag.{
     FLAG_CLEAR,
     FLAG_SET,
     INTRINSIC,
+    I_STR_CONCAT,
     LOAN_END,
     OWN_LOANS,
     READ,
@@ -280,7 +282,9 @@ fn reaches(b: &Body, t: &mut Census) -> void:
 # Per value of `wanted`: whether a use takes its count to another owner, which the
 # overwrite then needs no release for. A value with a `Drop` of its own
 # stays a copy: moved, it would free the place's old value there, before
-# the store, under an address std may still hold.
+# the store, under an address std may still hold. One whose one use is as
+# the left part of a concatenation of two moves all the same: the append
+# takes its count, and its `Drop` finds none.
 fn kept_values(b: &Body, cx: *dyn OwnCx, wanted: &List[bool]) -> List[bool]:
     # Per local: whether it changes, by a second store or a `&mut`.
     let mut stores: List[u32] = List::filled(b.local_ty.len(), 0)
@@ -295,6 +299,8 @@ fn kept_values(b: &Body, cx: *dyn OwnCx, wanted: &List[bool]) -> List[bool]:
                 .None => pass
     let mut kept: List[bool] = List::filled(b.len(), false)
     let mut dropped: List[bool] = List::filled(b.len(), false)
+    let mut uses: List[u32] = List::filled(b.len(), 0)
+    let mut appended: List[bool] = List::filled(b.len(), false)
     let mut scratch: List[Operand] = []
     let mut ops: List[Use] = []
     for i in 0..b.len():
@@ -302,9 +308,14 @@ fn kept_values(b: &Body, cx: *dyn OwnCx, wanted: &List[bool]) -> List[bool]:
             match view(b, b.a[i]).root:
                 .Value(v) => dropped[usize(v)] = true
                 _ => pass
+        appends := b.tags[i] == INTRINSIC && b.a[i] == I_STR_CONCAT && b.record_len(b.b[i]) == 2
         operands(b, i, &mut scratch, &mut ops)
-        for op in &ops:
+        for k in 0..ops.len():
+            op := &ops[k]
             v := usize(op.value)
+            if op.role != .Dropped:
+                uses[v] += 1
+                appended[v] = appends && b.record_at(b.b[i], 0) == op.value
             if !wanted[v] || kept[v]:
                 continue
             value := match op.at:
@@ -319,7 +330,9 @@ fn kept_values(b: &Body, cx: *dyn OwnCx, wanted: &List[bool]) -> List[bool]:
             else if moves_value(b, cx, i, op, NONE):
                 kept[v] = true
     for v in 0..b.len():
-        if dropped[v]:
+        if uses[v] == 1 && appended[v]:
+            kept[v] = wanted[v]
+        else if dropped[v]:
             kept[v] = false
     kept
 
@@ -580,6 +593,35 @@ fn uncounted(b: &Body, cx: *dyn OwnCx, t: &mut Moves) -> void:
         if t.moved[r] && !held[r] && !cx.counted(b.ty[r]):
             t.mixed[usize(t.exact[r])] = true
 
+# Each place behind a whole read of a reference parameter names the
+# parameter instead: `[*$v .f]` is `[*$p .f]`. A compound assignment reads
+# the parameter once for its left side, and that value ends before the
+# store, which refills the place under its mover's name.
+fn named(b: &mut Body, t: &Moves, root: &List[u32], roots: &List[Root]) -> void:
+    let any = false
+    for r in 0..b.len():
+        any = any || t.moved[r] && !t.mixed[usize(t.exact[r])]
+    if !any:
+        return
+    for i in 0..b.len():
+        tag := b.tags[i]
+        if tag != READ && tag != STORE && tag != REF && tag != DROP:
+            continue
+        p := view(b, b.a[i])
+        let .Some(v) = p.value() else:
+            continue
+        if p.whole() || is_const(v) || b.tags[usize(v)] != READ:
+            continue
+        of := view(b, b.a[usize(v)])
+        let .Some(l) = of.local() else:
+            continue
+        if !of.whole() || root[usize(l)] == NONE || roots[usize(root[usize(l)])].out:
+            continue
+        let mut words = b.record(b.a[i])
+        words[0] = ROOT_LOCAL
+        words[1] = l
+        b.a[i] = push_record(b, &words)
+
 # A store refills its mover's place only with the mover's own index values:
 # the one move that dominates it gives it its place word, or, if none does,
 # the place's moves stay copies.
@@ -743,6 +785,7 @@ pub fn move_places(b: &mut Body, cx: *dyn OwnCx) -> Result[PlaceMoves, string]:
         s.arena.set(st, word(count + k), true)
     _ := forward(b, &topo, &mut s, &mut m, b.sub_root[0], st)
     uncounted(b, cx, &mut m)
+    named(b, &m, &t.root, &t.roots)
     refills(b, &topo, &mut m)
     let mut ed = edits()
     gone := in_place(b, &m, &mut ed)

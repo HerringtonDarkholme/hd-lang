@@ -6,8 +6,7 @@
   (import "fixture" "impl[T] List[T].len[string]" (func $"impl[T] List[T].len[string]" (param i32) (result i32)))
   (import "fixture" "impl[T] Buffer[T].at[string]" (func $"impl[T] Buffer[T].at[string]" (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
-  (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
+  (import "fixture" "rt:str_append" (func $rt:str_append (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
   (func $swap_elements (param $names i32) (param $i i32) (param $j i32) (local $previous.1 i32) (local $value.0'1 i32) (local $value.1'1 i32) (local $value.0'2 i32) (local $value.1'2 i32) (local $previous.0 i32) (local $t0 i32)
@@ -220,7 +219,7 @@
       i32.store $heap offset=12
     end
   )
-  (func $swap_locals (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32) (local $x.0 i32) (local $x.1 i32) (local $t0 i32)
+  (func $swap_locals (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32) (local $x.0 i32) (local $x.1 i32)
     ;; 12 |     let mut x = a
     block
       local.get $a.0
@@ -262,39 +261,17 @@
       local.set $x.0
       i32.const 0
       local.set $x.1
-      i32.const 0
-      local.get $a.0
-      i32.add
-      local.get $b.0
-      i32.add
-      local.set $x.1
-      local.get $x.1
-      i32.eqz
-      if (result i32)
-        i32.const 16
-      else
-        local.get $x.1
-        call $rt:str
-      end
-      local.set $x.0
-      local.get $x.0
-      local.set $t0
-      local.get $t0
       local.get $a.1
       local.get $a.0
-      call $rt:memory_copy/0/0
-      local.get $t0
-      local.get $a.0
-      i32.add
-      local.set $t0
-      local.get $t0
       local.get $b.1
       local.get $b.0
-      call $rt:memory_copy/0/0
-      local.get $t0
-      local.get $b.0
-      i32.add
-      local.set $t0
+      call $rt:str_append
+      local.set $x.1
+      local.set $x.0
+      i32.const 0
+      local.set $a.1
+      i32.const 0
+      local.set $a.0
     ;; 12 |     let mut x = a
       local.get $a.1
       call $rt:release_ref
@@ -317,8 +294,7 @@
 (module
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
-  (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
+  (import "fixture" "rt:str_append" (func $rt:str_append (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
@@ -477,38 +453,17 @@
     local.get $t1
     i32.store $heap offset=12
   )
-  (func $swap_locals (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $swap_locals (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32)
+    ;; 13 |     let mut y = b
+    local.get $b.0
+    local.get $b.1
     ;; 15 |     x + y
-    local.get $b.1
-    local.get $a.1
-    i32.add
-    local.tee $t0
-    i32.eqz
-    if (result i32)
-      i32.const 16
-    else
-      local.get $t0
-      call $rt:str
-    end
-    local.tee $t1
-    local.tee $t2
-    local.get $b.0
-    local.get $b.1
-    call $rt:memory_copy/0/0
-    local.get $t2
-    local.get $b.1
-    i32.add
     local.get $a.0
-    local.get $a.1
-    call $rt:memory_copy/0/0
     ;; 12 |     let mut x = a
-    local.get $b.0
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $b.0
-      call $rt:release_ref
-    end
+    local.get $a.1
+    ;; 15 |     x + y
+    call $rt:str_append
+    ;; 12 |     let mut x = a
     local.get $a.0
     global.get $heap_floor
     i32.ge_u
@@ -516,8 +471,5 @@
       local.get $a.0
       call $rt:release_ref
     end
-    ;; 15 |     x + y
-    local.get $t1
-    local.get $t0
   )
 )

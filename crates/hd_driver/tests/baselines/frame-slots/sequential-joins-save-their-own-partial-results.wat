@@ -14,6 +14,7 @@
   (import "fixture" "rt:frame'3" (func $rt:frame'3 (result i32)))
   (import "fixture" "rt:waker_new" (func $rt:waker_new (param i32) (result i32)))
   (import "fixture" "rt:waker_parent" (func $rt:waker_parent (param i32)))
+  (import "fixture" "rt:str_append" (func $rt:str_append (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:frame'4" (func $rt:frame'4 (result i32)))
@@ -970,7 +971,7 @@
     ;; 18 |     step := fn!() -> void: pass
     call $rt:frame'3
   )
-  (func $sequential'1 (param $frame i32) (param $left.0 i32) (param $left.1 i32) (param $right.0 i32) (param $right.1 i32) (result i32 i32 i32) (local $c.0 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $d.0 i32) (local $t6 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $sequential'1 (param $frame i32) (param $left.0 i32) (param $left.1 i32) (param $right.0 i32) (param $right.1 i32) (result i32 i32 i32) (local $c.0 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $d.0 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 12 |     let (a, b) = join!(ready(left), ready(right))
     global.get $stack
     global.get $stack_limit
@@ -1979,40 +1980,18 @@
           i32.store $heap offset=56
           local.set $right.0
           local.set $t4
-          local.get $left.0
-          local.get $right.0
-          i32.add
-          local.tee $left.1
-          i32.eqz
-          if (result i32)
-            i32.const 16
-          else
-            local.get $left.1
-            call $rt:str
-          end
-          local.tee $c.0
-          local.tee $t6
           local.get $t3
           local.get $left.0
-          call $rt:memory_copy/0/0
-          local.get $t6
-          local.get $left.0
-          i32.add
           local.get $t4
           local.get $right.0
-          call $rt:memory_copy/0/0
+          call $rt:str_append
+          local.set $left.1
+          local.set $c.0
           local.get $t4
           global.get $heap_floor
           i32.ge_u
           if
             local.get $t4
-            call $rt:release_ref
-          end
-          local.get $t3
-          global.get $heap_floor
-          i32.ge_u
-          if
-            local.get $t3
             call $rt:release_ref
           end
           local.get $d.0

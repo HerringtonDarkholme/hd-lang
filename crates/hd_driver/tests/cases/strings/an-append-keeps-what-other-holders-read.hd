@@ -1,0 +1,167 @@
+# @dump: stdout
+# @build: dev | checked | release
+# expected: an append to a place changes no other holder of the text, and its right side reads the place's old text
+use std.console.{Console, println}
+use std.meta.inline
+use std.time.{Clock, ms, sleep}
+
+@derive(Clone)
+struct Page:
+    out: string = ""
+
+impl Page:
+    fn shown(&self) -> string:
+        "<${self.out}>"
+
+    fn twice(&mut self) -> void:
+        self.out += self.out
+
+    fn nested(&mut self) -> void:
+        self.out += self.shown()
+
+    # The text read before the append keeps its value.
+    fn grown(&mut self, by: string) -> string:
+        old := self.out
+        self.out += by
+        "$old|${self.out}"
+
+fn page(text: string) -> Page:
+    Page { out: "$text!" }
+
+let mut TOP: Page = page("top")
+
+@inline(.Never)
+fn replaced(to: *mut Page) -> string:
+    to.out = page("new").out
+    "+"
+
+@inline(.Never)
+fn alias(a: *mut Page, b: *mut Page) -> void:
+    a.out += b.out
+
+@inline(.Never)
+fn tail(a: *mut Page) -> void:
+    a.out += a.out.slice(1, 3)
+
+fn top_text() -> string:
+    TOP.out
+
+@inline(.Never)
+fn chosen(p: &mut Page, on: bool) -> void:
+    p.out += if on: p.out else: "-"
+
+@inline(.Never)
+fn early(p: &mut Page, n: i64?) -> i64?:
+    p.out += "${n?}"
+    n
+
+let mut KEPT: List[string] = []
+
+@inline(.Never)
+fn keeping(to: *mut Page) -> string:
+    KEPT.push(to.out)
+    "k"
+
+@inline(.Never)
+fn whole(to: *mut string, by: *mut string) -> void:
+    *to += *by
+
+fn later!(to: *mut Page, text: string) -> string $ Clock:
+    sleep!(ms(1))
+    to.out += "?"
+    text
+
+@inline(.Never)
+fn apply(f: fn(string) -> string, x: string) -> string:
+    f(x)
+
+# The closure reads a capture that its environment keeps, and `w` is lent.
+@inline(.Never)
+fn lent(w: string) -> string:
+    prefix := "<" + w
+    apply(fn(x: string) -> string: prefix + x, w) + apply(fn(x: string) -> string: x + "!", w)
+
+@inline(.Never)
+fn guarded(found: Result[string, string]) -> string:
+    match found:
+        .Ok(text) if apply(fn(x: string) -> string: x + "?", text) == "a?" => text + "1"
+        .Ok(text) => text + "2"
+        .Err(text) => text + "3"
+
+struct Scan:
+    input: string
+    seen: string = ""
+
+impl Scan:
+    # The right side reads another field through the same reference while
+    # `seen` is moved out.
+    @inline(.Never)
+    fn take(&mut self, from: usize, to: usize) -> string:
+        self.seen += self.input.slice(from, to)
+        taken := self.seen
+        self.seen = ""
+        self.seen += self.input.slice(to, to + 1)
+        taken
+
+pub fn main!() -> void $ Console + Clock:
+    let mut a = page("a")
+    kept := a.out
+    a.out += "b"
+    println("$kept ${a.out}")
+    a.twice()
+    a.nested()
+    println(a.out)
+    chosen(&mut a, true)
+    chosen(&mut a, false)
+    println(a.out)
+    none := early(&mut a, .None).is_none()
+    some := early(&mut a, .Some(3)).is_some()
+    println("$none $some ${a.out}")
+
+    p := box(page("p"))
+    # `p.out` is read before the call on its right replaces it.
+    p.out += replaced(p)
+    println(p.out)
+    alias(p, p)
+    tail(p)
+    println(p.out)
+    before := p.out
+    p.out += "x"
+    println("$before ${p.out}")
+
+    p.out += keeping(p)
+    p.out += later!(p, "late")
+    println("${p.out} ${KEPT[0]}")
+    text := box(page("t").out)
+    whole(text, text)
+    println(*text)
+
+    TOP.out += top_text()
+    top := TOP.out
+    TOP.out += "."
+    println("$top ${TOP.out}")
+
+    let mut pages = [page("one"), page("two")]
+    copy := pages.clone()
+    for each in &mut pages:
+        each.out += each.shown()
+    pages[0].out += pages[1].out
+    println("${pages[0].out} ${pages[1].out} ${copy[0].out}")
+
+    let mut pair = (page("l").out, 1)
+    pair._0 += pair._0
+    pair._0 += "${pair._1}"
+    println(pair._0)
+
+    held := page("held").out
+    println("${lent(held)} ${lent(held)} $held")
+    let answer: Result[string, string] = .Ok(held)
+    println("${guarded(answer)} ${guarded(.Ok("a"))} ${guarded(.Err(held))} $held")
+
+    let mut scan = Scan { input: "abcdefg" }
+    first := scan.take(0, 2)
+    println("$first ${scan.take(3, 5)} ${scan.seen} ${scan.input}")
+
+    let mut last = page("old")
+    println(last.grown("er"))
+    println(last.grown(last.out))

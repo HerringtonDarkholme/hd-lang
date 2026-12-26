@@ -10,7 +10,6 @@ fn fetch!(key: string) -> string:
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release string (last use)
->   release string (last use)
 > app/main/fetch
 >   release string (cancelled)
 > app/main/fetch

@@ -1,0 +1,350 @@
+## Appends: `p = p + x` takes the count that place `p` holds, so that the
+## append can grow `p`'s own buffer (`rt:str_append`) and `n` of them cost
+## their bytes, not the square of them.
+##
+## A `Store` releases what its place holds after the concatenation it stores
+## has copied it. When the concatenation's left part is a borrow of that same
+## place, nothing changes the place while the borrow lives, and only the ends
+## of strings stand between the concatenation and the store, nothing can tell
+## the release's two places apart: it moves from the store to the
+## concatenation, as a count of its operand 0. A counted copy of the place
+## with nothing between it and the concatenation that may write is such a
+## borrow too, and gives up its count of its own.
+##
+## A place that a call in between may write keeps its counted copy, since
+## `p` is read before the call. There the place gives up its value right
+## before the concatenation, not at the store, and the append takes the
+## copy's count: the only one, unless the call or another holder has one.
+##
+## Neither rule names a kind of place: a local, a field, an element, what a
+## reference or a pointer reaches, and a top-level binding are one case.
+## `pkg.own.place_moves` has already moved what it could out of a place that
+## only the body reaches, which takes no count at all. This is the reuse of
+## Perceus (a release paired with the allocation after it), decided by the
+## borrows the derivation proved.
+##
+## Cost: one pass of the instructions, and one of the operands when a store
+## stores a concatenation. A walk ends at the last store before it, so all
+## of them together are one pass more.
+use pkg.own.cx.OwnCx
+use pkg.own.shape.owned_value
+use pkg.tir.body.{Body, READ_BORROW, READ_COPY, READ_MOVE, REF_MUT, ROOT_VALUE, is_const, word}
+use pkg.tir.count.{
+    AT_OPERATION,
+    AT_VALUE,
+    Info,
+    OLD_VALUE,
+    PART_OPERAND,
+    R_LAST_USE,
+    has_info,
+    member,
+    read_info,
+}
+use pkg.tir.slots.{Operand, Use, operands}
+use pkg.tir.splice.{Edits, Insert, edits, push_record}
+use pkg.tir.tag.{
+    CALL,
+    COERCE,
+    DROP,
+    INTRINSIC,
+    I_ITEM,
+    I_STR_CONCAT,
+    LOAN_END,
+    PRIM,
+    READ,
+    REF,
+    RELEASE,
+    RETAIN,
+    STORE,
+}
+use pkg.tir.topo.{Topology, topology, view}
+use pkg.types.intern.NONE
+use pkg.types.pool.{STRING, VOID}
+
+## The count that an append ends: its left part's, held by the place.
+pub let TAKEN: Info = Info { at: AT_OPERATION, part: PART_OPERAND, index: 0, reason: R_LAST_USE }
+
+# An append: the concatenation, the read of its left part, and the store.
+struct Append:
+    concat: u32
+    left: u32
+    store: u32
+
+# The left part of concatenation `c` of two parts, when it is a read.
+fn left_read(b: &Body, c: usize) -> u32?:
+    if b.tags[c] != INTRINSIC || b.a[c] != I_STR_CONCAT || b.record_len(b.b[c]) != 2:
+        return .None
+    left := b.record_at(b.b[c], 0)
+    if left != NONE && !is_const(left) && b.tags[usize(left)] == READ: .Some(left) else: .None
+
+# Whether place words `v` and `w` spell one place.
+fn same_place(b: &Body, v: u32, w: u32) -> bool:
+    if v == w:
+        return true
+    let (p, q) = (view(b, v), view(b, w))
+    if p.root != q.root || p.to - p.from != q.to - q.from:
+        return false
+    for k in 0..p.to - p.from:
+        if b.extra[p.from + k] != b.extra[q.from + k]:
+            return false
+    true
+
+# The append that store `s` ends, if its value is a concatenation in its own
+# block whose left part reads its place.
+fn append_at(b: &Body, topo: &Topology, s: usize) -> Append?:
+    if b.tags[s] != STORE || topo.blk[s] == NONE || b.b[s] == NONE || is_const(b.b[s]):
+        return .None
+    c := b.b[s]
+    left := left_read(b, usize(c))?
+    if topo.blk[usize(c)] != topo.blk[s] || topo.blk[usize(left)] != topo.blk[s]:
+        return .None
+    if !same_place(b, b.a[usize(left)], b.a[s]):
+        return .None
+    .Some(Append { concat: c, left, store: word(s) })
+
+# Whether only the ends of strings, and counts, stand between the
+# concatenation and the store.
+fn joined(b: &Body, topo: &Topology, at: &Append) -> bool:
+    blk := topo.blk[usize(at.store)]
+    let pos = topo.pos[usize(at.concat)] + 1
+    while pos < topo.pos[usize(at.store)]:
+        x := usize(member(b, blk, pos).unwrap_or(NONE))
+        pos += 1
+        tag := b.tags[x]
+        if read_info(b, x).is_some():
+            continue
+        if tag != DROP && tag != LOAN_END:
+            return false
+        p := view(b, b.a[x])
+        match p.value():
+            .Some(v) if p.whole() && b.ty[usize(v)] == u32(STRING) => pass
+            _ => return false
+    true
+
+# Whether instruction `i` writes no place.
+fn quiet(b: &Body, cx: *dyn OwnCx, i: usize) -> bool:
+    tag := b.tags[i]
+    if tag == READ:
+        return b.b[i] != READ_MOVE || view(b, b.a[i]).value().is_some()
+    if tag == REF:
+        return b.b[i] & REF_MUT == 0
+    if tag == CALL:
+        return b.callee(i).is_some_and(fn(c): !cx.may_write(&c))
+    if tag == INTRINSIC:
+        return b.a[i] != I_ITEM
+    tag == PRIM || tag == COERCE || tag == RETAIN
+
+# A left part that is a counted copy.
+struct Copied:
+    retain: u32
+    drop: u32
+    # Whether nothing between it and the concatenation may write: without
+    # its count it is a borrow.
+    quiet: bool
+
+fn copied(b: &Body, cx: *dyn OwnCx, topo: &Topology, at: &Append) -> Copied?:
+    blk := topo.blk[usize(at.store)]
+    let retain = NONE
+    let still = true
+    let mut pos = topo.pos[usize(at.concat)]
+    while pos > topo.pos[usize(at.left)] + 1:
+        pos -= 1
+        x := member(b, blk, pos)?
+        i := usize(x)
+        if b.tags[i] == RETAIN && b.a[i] == at.left:
+            if retain != NONE || read_info(b, i)?.at != AT_VALUE:
+                return .None
+            retain = x
+        else:
+            still = still && quiet(b, cx, i)
+    if retain == NONE:
+        return .None
+    pos = topo.pos[usize(at.concat)] + 1
+    while pos < topo.pos[usize(at.store)]:
+        x := member(b, blk, pos)?
+        pos += 1
+        if b.tags[usize(x)] == DROP && view(b, b.a[usize(x)]).value() == .Some(at.left):
+            return .Some(Copied { retain, drop: x, quiet: still })
+    .None
+
+# Whether part `v` reads no storage that the place's old value may own.
+fn keeps_none(b: &Body, v: u32) -> bool:
+    is_const(v) || owned_value(b, usize(v))
+
+# Ends the place's value right before the concatenation, which then takes
+# the count of its left part: the store finds the place empty.
+fn empty_first(b: &mut Body, topo: &Topology, at: &Append, drop: u32, ed: &mut Edits) -> void:
+    n := word(b.len())
+    taken := b.a[usize(at.store)]
+    old := n + put(b, topo, ed, at.concat, READ, taken, READ_MOVE)
+    gone := whole(b, old)
+    _ := put(b, topo, ed, at.concat, DROP, gone, R_LAST_USE)
+    held := whole(b, at.left)
+    left := put(b, topo, ed, at.concat, READ, held, READ_MOVE)
+    ended := whole(b, n + left)
+    _ := put(b, topo, ed, at.store, DROP, ended, R_LAST_USE)
+    ed.rewrite(at.concat, .Extra(usize(b.b[usize(at.concat)]) + 1), left)
+    ed.remove(drop)
+
+# Puts a statement before `next`: the edit's number.
+fn put(b: &Body, topo: &Topology, ed: &mut Edits, next: u32, tag: u8, a: u32, how: u32) -> u32:
+    i := usize(next)
+    ty := if tag == DROP: u32(VOID) else: u32(STRING)
+    ed.insert(Insert { block: topo.blk[i], pos: topo.pos[i], tag, a, b: how, ty, syn: b.syn[i] })
+
+# The place word of all of value `v`.
+fn whole(b: &mut Body, v: u32) -> u32:
+    push_record(b, &[ROOT_VALUE, v])
+
+## Lets each append take the count of the place it stores into. An error is a
+## compiler bug.
+pub fn run(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
+    if !b.tags.any(fn(t) -> bool: *t == INTRINSIC):
+        return .Ok(())
+    let some = false
+    for s in 0..b.len():
+        if b.tags[s] == STORE && b.b[s] != NONE && !is_const(b.b[s]):
+            some = some || left_read(b, usize(b.b[s])).is_some()
+    if !some:
+        return .Ok(())
+    topo := topology(b)
+    let mut uses: List[u32] = List::filled(b.len(), 0)
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in 0..b.len():
+        operands(b, i, &mut scratch, &mut ops)
+        for op in &ops:
+            if op.role != .Dropped:
+                uses[usize(op.value)] += 1
+    let mut ed = edits()
+    for s in 0..b.len():
+        let .Some(at) = append_at(b, &topo, s) else:
+            continue
+        old := member(b, topo.blk[s], topo.pos[s] + 1).unwrap_or(NONE)
+        if old == NONE || b.tags[usize(old)] != RELEASE || b.a[usize(old)] != at.store:
+            continue
+        if !has_info(b, usize(old), &OLD_VALUE):
+            continue
+        if uses[usize(at.concat)] != 1 || uses[usize(at.left)] != 1 || !joined(b, &topo, &at):
+            continue
+        left := usize(at.left)
+        if b.b[left] == READ_COPY:
+            let .Some(copy) = copied(b, cx, &topo, &at) else:
+                continue
+            if !copy.quiet:
+                if keeps_none(b, b.record_at(b.b[usize(at.concat)], 1)):
+                    ed.remove(old)
+                    empty_first(b, &topo, &at, copy.drop, &mut ed)
+                continue
+            b.b[left] = READ_BORROW
+            ed.remove(copy.retain)
+            ed.remove(copy.drop)
+        else if b.b[left] != READ_BORROW:
+            continue
+        ed.remove(old)
+        record := TAKEN.write(b)
+        _ := ed.insert(
+            Insert {
+                block: topo.blk[s],
+                pos: topo.pos[usize(at.concat)] + 1,
+                tag: RELEASE,
+                a: at.concat,
+                b: record,
+                ty: u32(VOID),
+                syn: b.syn[usize(at.concat)],
+            },
+        )
+    _ := ed.apply(b, &topo)?
+    .Ok(())
+
+## Whether count `i`, stated of a concatenation's operand 0, is one that
+## [`run`] writes: the store right after it overwrites the place that its
+## left part borrows, and releases nothing.
+pub fn stated(b: &Body, topo: &Topology, i: usize) -> bool:
+    c := b.a[i]
+    if !has_info(b, i, &TAKEN) || topo.blk[usize(c)] == NONE:
+        return false
+    let pos = topo.pos[usize(c)] + 1
+    while true:
+        let .Some(x) = member(b, topo.blk[usize(c)], pos) else:
+            return false
+        pos += 1
+        tag := b.tags[usize(x)]
+        if tag == DROP || tag == LOAN_END || tag == RETAIN || tag == RELEASE:
+            continue
+        let .Some(at) = append_at(b, topo, usize(x)) else:
+            return false
+        after := member(b, topo.blk[usize(c)], pos).unwrap_or(NONE)
+        released := after != NONE && b.tags[usize(after)] == RELEASE && b.a[usize(after)] == x
+        borrowed := b.b[usize(at.left)] == READ_BORROW
+        return at.concat == c && borrowed && !released && joined(b, topo, &at)
+    false
+
+tests:
+    use std.testing.assert_equal
+    use pkg.own.draft.{TEXT, draft}
+    use pkg.own.run.run as passes
+    use pkg.own.test_cx.TestCx
+    use pkg.tir.body.Proj
+    use pkg.types.pool.new_pool
+
+    # Whose count the append `p = p + right` takes, once the ownership passes
+    # ran, where `p` is a string, or with `field` that of a pair, held by a
+    # local, or with `pointed` behind a pointer. `calls` calls what may write
+    # between, and `again` reads the place on the right.
+    fn taken_from(field: bool, pointed: bool, calls: bool, again: bool) -> string:
+        let mut pool = new_pool()
+        pair := pool.intern_ty(&.Adt(.Declared(1), 0))
+        held := if field: pair else: TEXT
+        pointer := pool.intern_ty(&.Ref(held, true, true))
+        cx := TestCx {
+            counted: [TEXT, pair, pointer],
+            pointers: [pointer],
+            structs: [pair],
+            targets: { pointer: held },
+            types: { (pair, NONE): [TEXT, TEXT] },
+            writes: [22],
+        }
+        ty := if pointed: pointer else: held
+        let mut proj: List[Proj] = []
+        if pointed:
+            proj.push(.Deref)
+        if field:
+            proj.push(.Field(1))
+        let mut d = draft()
+        l := d.local(ty)
+        left := d.part(l, proj.clone(), READ_COPY, TEXT)
+        if calls:
+            _ := d.call(22, [], u32(VOID))
+        right := if again: d.part(l, proj.clone(), READ_COPY, TEXT) else: d.make(TEXT)
+        args := d.b.record(&[left, right])
+        d.put(l, proj, d.b.emit(INTRINSIC, I_STR_CONCAT, args, TEXT, 1))
+        d.look(d.copy(l, ty))
+        let mut b = d.body()
+        b.exit_drops = []
+        _ := passes(&mut b, box(cx), box(pool)).unwrap()
+        topo := topology(&b)
+        for c in 0..b.len():
+            let .Some(read) = left_read(&b, c) else:
+                continue
+            for i in 0..b.len():
+                if b.tags[i] == RELEASE && b.a[i] == word(c) && stated(&b, &topo, i):
+                    return "place"
+            return if b.b[usize(read)] == READ_MOVE: "moved" else: "none"
+        "no append"
+
+    fn each_place(calls: bool, again: bool) -> List[string]:
+        [for (field, pointed) in [
+            (false, false),
+            (true, false),
+            (false, true),
+            (true, true),
+        ] => taken_from(field, pointed, calls, again)]
+
+    it("an append takes a count of its place, of any kind"):
+        assert_equal(each_place(false, false), ["place", "place", "place", "place"])
+        assert_equal(each_place(true, false), ["place", "place", "moved", "moved"])
+
+    it("an append whose right part reads the place takes no count a call may see"):
+        assert_equal(each_place(false, true), ["place", "place", "place", "place"])
+        assert_equal(each_place(true, true), ["place", "place", "none", "none"])

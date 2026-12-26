@@ -27,8 +27,6 @@ fn tally(words: List[string]) -> Map[string, i64]:
 @inline(.Never)
 fn grow(text: &mut string) -> i64:
     *text = text + "!"
-> app/main/grow
->   release counted reference (overwritten)
     i64(text.len())
 
 @inline(.Never)

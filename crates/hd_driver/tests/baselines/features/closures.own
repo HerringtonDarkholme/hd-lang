@@ -98,8 +98,8 @@ fn shared(s: string) -> string:
     add()
 >   %4 = Read borrow [$1] : string
 >   %5 = Intrinsic StrConcat [%4 "x"] : string
->   %6 = Store [$1] %5 : ()
->   %7 = Release %6 Operation #3 : ()
+>   %6 = Release %5 Operation operand 0 #2 : ()
+>   %7 = Store [$1] %5 : ()
 >   %8 = Read borrow [$1] : string
 >   %9 = Block - : ()
 >   %10 = Scope %9 [] : ()

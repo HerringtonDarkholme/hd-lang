@@ -3,10 +3,8 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
   (import "fixture" "rt:str_append" (func $rt:str_append (param i32 i32 i32 i32) (result i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
-  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $total_len (param $t1 i32) (param $t2 i32) (param $front i32) (result i32) (local $t0 i32) (local $n i32)
     ;; 9 |     let n: usize = 0
@@ -95,7 +93,7 @@
     i32.add
     global.set $stack
   )
-  (func $shouted (param $prices.buffer.ptr i32) (param $prices.buffer.capacity i32) (param $prices.len i32) (result i32 i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $shouted (param $prices.buffer.ptr i32) (param $prices.buffer.capacity i32) (param $prices.len i32) (result i32 i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 21 |     let mut out = prices
     global.get $stack
     global.get $stack_limit
@@ -132,55 +130,33 @@
     local.set $prices.buffer.capacity
     block
       loop
-        block
-          block
-            local.get $prices.buffer.capacity
-            i32.eqz
-            br_if 3
-            local.get $prices.buffer.ptr
-            local.tee $prices.len
-            i32.const 8
-            i32.add
-            local.set $prices.buffer.ptr
-            local.get $prices.buffer.capacity
-            i32.const 1
-            i32.sub
-            local.set $prices.buffer.capacity
+        local.get $prices.buffer.capacity
+        i32.eqz
+        br_if 1
+        local.get $prices.buffer.ptr
+        local.tee $prices.len
+        i32.const 8
+        i32.add
+        local.set $prices.buffer.ptr
+        local.get $prices.buffer.capacity
+        i32.const 1
+        i32.sub
+        local.set $prices.buffer.capacity
     ;; 23 |         *p = *p + "!"
-            local.get $prices.len
-            i32.load $heap
-            local.get $prices.len
-            i32.const 0
-            i32.store $heap
-            local.get $prices.len
-            i32.load $heap offset=4
-            local.get $prices.len
-            i32.const 0
-            i32.store $heap offset=4
-            i32.const 358 ;; &"!"
-            i32.const 1
-            call $rt:str_append
-            local.set $t1
-            local.set $t2
-            local.get $prices.len
-            i32.load $heap
-            local.get $prices.len
-            local.get $t2
-            i32.store $heap
-            local.get $prices.len
-            local.get $t1
-            i32.store $heap offset=4
-            local.tee $prices.len
-            global.get $heap_floor
-            i32.ge_u
-            if
-              local.get $prices.len
-              call $rt:release_ref
-            end
+        local.get $prices.len
+        local.get $prices.len
+        i32.load $heap
+        local.get $prices.len
+        i32.load $heap offset=4
+        i32.const 358 ;; &"!"
+        i32.const 1
+        call $rt:str_append
+        local.set $t1
+        i32.store $heap
+        local.get $prices.len
+        local.get $t1
+        i32.store $heap offset=4
     ;; 22 |     for p in &mut out:
-            br 1
-          end
-        end
         br 0
       end
     end
