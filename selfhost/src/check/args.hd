@@ -48,6 +48,7 @@ use pkg.syntax.kind.{
 }
 use pkg.tir.body.READ_USE
 use pkg.tir.tag.DEFAULT_CALL
+use pkg.types.few.{Few, Seen}
 use pkg.types.intern.NONE
 use pkg.types.pool.{NEVER, POISON, TUPLE, VOID}
 use pkg.types.unify.GENERAL
@@ -272,8 +273,8 @@ pub fn arguments(
     out := given_values(ck, c, f, recv, args, n)
     # The names that the arguments after a closure that waited bound.
     for names in ck.scopes.split_off(base):
-        for (name, l) in names:
-            ck.scopes[base - 1][name] = l
+        for (name, l) in names.into_entries():
+            ck.scopes[base - 1].set(name, l)
     out
 
 # As `arguments`. The names bound after each closure that waits are left in a
@@ -329,25 +330,25 @@ fn given_values(
         given := value_of(ck, e)
         match &m.gives[i]:
             .One(k) =>
-                chosen := first.done.contains_key(&given) || first.early.contains_key(&given)
+                chosen := first.done.contains(&given) || first.early.contains(&given)
                 if i < plain && !chosen && is_literal_fn(ck, given) && is_vague(ck, c, f, k)?:
-                    place := first.places.remove(&given)
+                    place := first.places.take(&given)
                     at := place.unwrap_or_else(fn(): ck.b.keep_place())
                     late.push((k, given, at, ck.scopes.len()))
-                    ck.scopes.push({})
+                    ck.scopes.push(Few::new())
                     continue
                 from := ck.b.here()
-                let (v, bad) = match first.done.remove(&given):
+                let (v, bad) = match first.done.take(&given):
                     .Some(done) => done
-                    .None => argument(ck, c, f, &mut met, k, given, first.early.remove(&given))?
-                for place in first.places.remove(&given):
+                    .None => argument(ck, c, f, &mut met, k, given, first.early.take(&given))?
+                for place in first.places.take(&given):
                     ck.b.put_in_place(place, from)
                 slots[k] = .Some(v)
                 spoils = spoils || bad
             .Rest => rest.push(e)
             .Each(free) =>
                 types := [for k in free => f.types[*k]]
-                parts := match first.spreads.remove(&e):
+                parts := match first.spreads.take(&e):
                     .Some(done) => done
                     .None => spread_parts(ck, e, types.len(), sig.variadic)?
                 values := spread_into(ck, e, parts, &types)?
@@ -394,12 +395,12 @@ pub fn value_of(ck: &Ck, e: usize) -> usize:
 # before the choice: those that chose, with the types of their own, and the
 # others.
 pub struct First:
-    pub early: Map[usize, Value] = {}
-    done: Map[usize, (u32, bool)] = {}
+    pub early: Few[usize, Value] = Few::new()
+    done: Few[usize, (u32, bool)] = Few::new()
     # What each spread holds, `.None` for an error's.
-    spreads: Map[usize, List[Value]?] = {}
+    spreads: Few[usize, List[Value]?] = Few::new()
     # The places where the closures that are not checked yet run.
-    pub places: Map[usize, usize] = {}
+    pub places: Few[usize, usize] = Few::new()
 
 # A closure among the arguments that choose, which waits for the others.
 struct Waiting:
@@ -477,7 +478,7 @@ fn chosen_first(
                             if x.names(ck, f.types[free[j]]):
                                 x.gives(ck, values[j]._1, f.types[free[j]])
                     .None => x.spoilt = true
-                out.spreads[args[i]] = parts
+                out.spreads.set(args[i], parts)
             .Rest =>
                 spread := ck.src.kind(args[i]) == SPREAD_EXPR
                 if spread && hints.misplaced(at, rest.len()):
@@ -505,7 +506,7 @@ fn chosen_first(
         x.decide(ck, f, c, n)?
     else:
         for w in closures:
-            out.places[w.e] = w.place
+            out.places.set(w.e, w.place)
     .Ok(out)
 
 # Checks the part `e` of the vararg into `out`, and gives its type.
@@ -526,7 +527,7 @@ fn look_part(
     if names:
         for t in part.formal:
             x.gives(ck, v._1, t)
-    out.early[e] = v
+    out.early.set(e, v)
     .Ok(v._1)
 
 # Whether the argument `e` for one of the type `formal`, which the choice says
@@ -557,7 +558,7 @@ fn later(
                 ck.parked[v] = found
                 within.push((v, found._1))
     x.needs(e, formal, within)
-    out.places[e] = ck.b.keep_place()
+    out.places.set(e, ck.b.keep_place())
     .Ok(true)
 
 ## The arguments of the variant at `e`, in source order.
@@ -586,11 +587,11 @@ fn look(
 ) -> Result[void, Declined]:
     let (k, e) = at
     if !x.names(ck, f.types[k]):
-        out.done[e] = argument(ck, c, f, met, k, e, .None)?
+        out.done.set(e, argument(ck, c, f, met, k, e, .None)?)
         return .Ok(())
     v := ck.expr(e, .Some(x.hint(ck, f, k)))?
     x.gives(ck, v._1, f.types[k])
-    out.early[e] = v
+    out.early.set(e, v)
     .Ok(())
 
 # Whether `e` is a closure or a block, whose type is known by its use.
@@ -779,8 +780,11 @@ fn fitted(ck: &mut Ck, v: Value, formal: u32, e: usize) -> Result[u32, Declined]
 # nothing for a type without a reference.
 fn open_referents(ck: &mut Ck, formal: u32) -> List[u32]:
     let mut out: List[u32] = []
-    let mut stack = [ck.infer.resolve(&mut ck.names.pool, formal)]
-    let mut seen: Set[u32] = Set::new()
+    whole := ck.infer.resolve(&mut ck.names.pool, formal)
+    if !ck.names.pool.has_infer(whole) || !ck.names.pool.has_ref(whole):
+        return out
+    let mut stack = [whole]
+    let mut seen: Seen[u32] = Seen::new()
     pool := &ck.names.pool
     while true:
         let .Some(t) = stack.pop() else:

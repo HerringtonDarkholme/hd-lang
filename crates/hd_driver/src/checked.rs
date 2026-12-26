@@ -4,7 +4,7 @@
 
 use hd_base::{FileId, Span, StageResult};
 use hd_check::init::InputBinding;
-use hd_check::ported::{Hosts, Inferred, Ported};
+use hd_check::ported::{Hosts, Inferred, Ported, Written};
 use hd_diag::{Code, DiagBuf};
 use hd_iface::{Lookup, ModOut, Src};
 use hd_project::{Role, Root};
@@ -189,7 +189,7 @@ impl Run<'_> {
     }
 
     /// Keeps the rendered text of each of `bodies` that the run asks for.
-    fn note_tir(&self, lookup: &Lookup<'_>, bodies: &[hd_tir::Body]) {
+    fn note_tir(&self, lookup: &Lookup<'_>, bodies: &[Written]) {
         let names = self.names();
         let field_names = |t: hd_types::Ty, k: u32| -> Option<(String, hd_types::Ty)> {
             let (def, types) = names.pool.adt(t)?;
@@ -203,8 +203,10 @@ impl Run<'_> {
         };
         for b in bodies {
             let path = names.path(b.item);
-            if self.renders_tir(&path) {
-                lock(&self.tir_text).insert(path, hd_check::render(&names, b, &field_names));
+            if self.renders_tir(&path)
+                && let Some(b) = b.read(&names)
+            {
+                lock(&self.tir_text).insert(path, hd_check::render(&names, &b, &field_names));
             }
         }
     }

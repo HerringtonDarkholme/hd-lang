@@ -27,6 +27,7 @@
 ## Cost: one visit per distinct node the fold replaces under, each node
 ## rebuilt once, plus one probe of the shared memo per node folded before
 ## the first variable is numbered.
+use pkg.types.few.Few
 use pkg.types.pool.{CANON_MARKERS, Pool, RowData, TyMap}
 
 ## A trait reference: `self_ty: trait_[args]` (§2.1), `args` a list.
@@ -85,21 +86,19 @@ pub struct Fold:
     ## The variables by placeholder number.
     pub vars: List[u32]
     # Each variable's number.
-    index: Map[u32, u32]
+    index: Few[u32, u32]
     # Each folded node with no leaf of its own, by id.
-    memo: Map[u32, u32]
+    memo: Few[u32, u32]
     ## Nodes rebuilt: the work.
     pub work: u64
 
 fn new_fold(mode: Mode, vars: List[u32]) -> Fold:
-    let mut index: Map[u32, u32] = {}
+    let mut index: Few[u32, u32] = Few::new()
     # A placeholder is its variable's place in the list.
     if mode != .Restore:
         for i in 0..vars.len():
-            v := vars[i]
-            if !index.contains_key(&v):
-                index[v] = u32(i)
-    Fold { mode, vars, index, memo: {}, work: 0 }
+            _ := index.add(vars[i], u32(i))
+    Fold { mode, vars, index, memo: Few::new(), work: 0 }
 
 ## A fold that numbers variables ([`canonicalize`]).
 pub fn numbering() -> Fold:
@@ -182,11 +181,11 @@ impl Fold:
         match (pool.get(t), self.mode):
             (.Infer(v), .Number) =>
                 i := match self.index.get(&v):
-                    .Some(i) => *i
+                    .Some(i) => i
                     .None =>
                         n := u32(self.vars.len())
                         self.vars.push(v)
-                        self.index[v] = n
+                        self.index.set(v, n)
                         n
                 # Past the markers a variable keeps its own form, and
                 # `canonicalize` refuses the goal.
@@ -195,7 +194,7 @@ impl Fold:
                 .Some(.Some(t))
             (.Infer(v), .Place) =>
                 match self.index.get(&v):
-                    .Some(i) => .Some(.Some(pool.intern_ty(&.Canon(*i))))
+                    .Some(i) => .Some(.Some(pool.intern_ty(&.Canon(i))))
                     .None => .None
             (.Canon(i), .Restore) =>
                 if usize(i) < self.vars.len():
@@ -223,7 +222,7 @@ impl Fold:
                         continue
                     match self.memo.get(&u):
                         .Some(r) =>
-                            done.push(*r)
+                            done.push(r)
                             continue
                         .None => pass
                     let fresh = false
@@ -255,7 +254,7 @@ impl Fold:
                     let mut back = Rebuild { items, at: 0 }
                     r := pool.map_children(u, &mut back)
                     self.work += 1
-                    self.memo[u] = r
+                    self.memo.set(u, r)
                     self.share(shared, fresh, u, r)
                     done.push(r)
                 .EnterRow(r) =>
@@ -284,12 +283,11 @@ impl Fold:
     pub fn var(&self, v: u32) -> u32?:
         match self.mode:
             .Restore => self.vars.get(usize(v))
-            _ => self.index.get(&v).copied()
+            _ => self.index.get(&v)
 
     # Numbers `v` if it has no number yet.
     fn number(&mut self, v: u32) -> void:
-        if !self.index.contains_key(&v):
-            self.index[v] = u32(self.vars.len())
+        if self.index.add(v, u32(self.vars.len())):
             self.vars.push(v)
 
     # Records `u`'s fold in the shared memo when `fresh`.

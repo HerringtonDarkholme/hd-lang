@@ -679,6 +679,7 @@ use pkg.tir.tag.{
 }
 use pkg.types.answer.NO_PROOF
 use pkg.types.canon.TraitRef
+use pkg.types.few.{Few, Seen}
 use pkg.types.fuel.{Fuel, fuel}
 use pkg.types.intern.{HIDDEN, MEMBER, NONE}
 use pkg.types.impls.{HeadKey, head_key}
@@ -1745,7 +1746,7 @@ pub struct Ck:
     pub env: u32
     pub infer: InferTable = infer_table()
     # The block scopes, innermost last: a name's symbol to its local.
-    pub scopes: List[Map[u32, u32]] = [{}]
+    pub scopes: List[Few[u32, u32]] = [Few::new()]
     pub ret: u32
     ## The result of the function itself, which writes none, where a local
     ## function that writes its own calls it first.
@@ -1761,7 +1762,7 @@ pub struct Ck:
     # The negated operands of an open type, and where each is negated.
     pub negations: List[(u32, usize)] = []
     ## The locals read where a path skips their binding, each reported once.
-    pub unbound: Set[u32] = Set::new()
+    pub unbound: Seen[u32] = Seen::new()
     ## Whether each `:=` local that is assigned could be a `let` one.
     pub letting: Map[u32, bool] = {}
     ## The parameters by name of each function one of whose is assigned.
@@ -1783,12 +1784,12 @@ pub struct Ck:
     pub cleanups: List[bool] = []
     # The registered results of auto-closing calls and the locals of them:
     # the only values of an auto-closing type (`flow.auto-closing.binding`).
-    pub closers: Set[u32] = Set::new()
-    pub closer_locals: Set[u32] = Set::new()
+    pub closers: Seen[u32] = Seen::new()
+    pub closer_locals: Seen[u32] = Seen::new()
     # The literal classes that took `usize` by default.
-    pub fell_back: Set[u32] = Set::new()
+    pub fell_back: Seen[u32] = Seen::new()
     # The literal classes that took any default.
-    pub defaults: Set[u32] = Set::new()
+    pub defaults: Seen[u32] = Seen::new()
     # The available keys, outermost first, the declarations whose row
     # parameters are the body's own, and what the body needs of rows that are
     # found with its own.
@@ -1809,7 +1810,7 @@ pub struct Ck:
     # The type parameters in scope, lent to the lowering of each type.
     pub gn: Gen
     # The locals bound by `let mut` or a `mut` parameter.
-    pub writable: Set[u32] = Set::new()
+    pub writable: Seen[u32] = Seen::new()
     # The operands of a place that were checked before the place is, by
     # node: a receiver's computed root (`place_root`), and those of a store
     # through an element.
@@ -1821,7 +1822,7 @@ pub struct Ck:
     # The references that calls take, in the calls' order.
     pub lent: List[Lent] = []
     # The references that `box(..)` made.
-    pub boxes: Set[u32] = Set::new()
+    pub boxes: Seen[u32] = Seen::new()
     ## The variables of the places whose expected type only hints, and it
     ## (`check.soft`).
     pub hints: Map[u32, u32] = {}
@@ -1830,13 +1831,13 @@ pub struct Ck:
     # (`ref.generic.outlives.argument`, `ref.generic.outlives.field`).
     pub lending: (usize, bool)? = .None
     # The closures written there.
-    pub scoped_closures: Set[u32] = Set::new()
+    pub scoped_closures: Seen[u32] = Seen::new()
     # The locals that a written `&` declares, those whose capture is an error
     # already, and where the receivers start that a method reference may not
     # keep (`check.escapes`).
-    pub declared_refs: Set[u32] = Set::new()
-    pub kept_captures: Set[u32] = Set::new()
-    pub kept_receivers: Set[u32] = Set::new()
+    pub declared_refs: Seen[u32] = Seen::new()
+    pub kept_captures: Seen[u32] = Seen::new()
+    pub kept_receivers: Seen[u32] = Seen::new()
     # What closures and method references keep that must be static.
     pub keeps: List[Kept] = []
     # How many of the errors leave the body whole (`check.report.soften`).
@@ -1867,7 +1868,7 @@ pub struct Ck:
     ## list of them.
     pub static_items: List[(u32, usize)] = []
     # The functions of cold joins, which capture nothing.
-    pub cold_joins: Set[u32] = Set::new()
+    pub cold_joins: Seen[u32] = Seen::new()
     # The instructions made for interpolated values of an open type.
     pub writes: List[IntegerWrite] = []
     pub waiting: List[Waiting] = []
@@ -1886,7 +1887,7 @@ pub struct Ck:
     pub unnormal: bool = false
     # That capture by the number of the closure's body, which its type names.
     pub changing: Map[u32, u32] = {}
-    pub changed: Set[u32] = Set::new()
+    pub changed: Seen[u32] = Seen::new()
     # The parameters of each local function, by the local of its name.
     pub forms: Map[u32, Form] = {}
     ## The defaults of their parameters whose type holds a reference.
@@ -1922,9 +1923,9 @@ pub struct Ck:
     # The statement being checked, `NONE` before the first of a declared function.
     pub stmt_at: usize = 0
     # The projections whose bindings do not end, each reported once.
-    pub endless: Set[u32] = Set::new()
+    pub endless: Seen[u32] = Seen::new()
     ## The nodes with a `trait-resolution-depth` of a proof.
-    pub too_deep: Set[usize] = Set::new()
+    pub too_deep: Seen[usize] = Seen::new()
     # The types that stand for projections of open types.
     pub stands: Map[u32, u32] = {}
     # The projection of each of them.
@@ -1941,13 +1942,13 @@ pub struct Ck:
     ## The keys whose type arguments a later use tells.
     pub asked_keys: List[Awaited] = []
     # The variables whose values were reported to have no common type.
-    pub unjoined: Set[u32] = Set::new()
+    pub unjoined: Seen[u32] = Seen::new()
     # Each `?` that returns to an inferred result: that result, whether the
     # operand is an optional, and its node; and those that wait for its kind.
     pub exits: List[(u32, bool, usize)] = []
     pub tries: List[OpenTry] = []
     # Those among them that nothing around them expects a type of.
-    pub unhinted: Set[u32] = Set::new()
+    pub unhinted: Seen[u32] = Seen::new()
     # The guards of each match.
     # The guards that read a binding whose value moves in place.
     pub guard_views: List[GuardView] = []
@@ -2292,7 +2293,7 @@ pub fn fn_body(
         ty := ck.normal(declared)
         _ := ck.carry(ty)?
         l := ck.b.local(ty, name, L_PARAM, word(node))
-        ck.scopes[0][name] = l
+        ck.scopes[0].set(name, l)
         match crossing.get(&k):
             .Some(c) => ck.crossings.params[l] = c.marker
             .None => pass
@@ -2513,7 +2514,7 @@ impl Ck:
         while k > 0:
             k -= 1
             match self.scopes[k].get(&name):
-                .Some(l) => return .Some(*l)
+                .Some(l) => return .Some(l)
                 .None => pass
         .None
 
@@ -2948,7 +2949,7 @@ impl Ck:
     # known once they are checked, so its lines go to a block of their own,
     # which is dropped where nothing was registered.
     pub fn block_value(&mut self, block: usize, want: u32?) -> Result[(u32?, u32), Declined]:
-        self.scopes.push({})
+        self.scopes.push(Few::new())
         mark := self.b.open_scope()
         inner := self.b.open_block()
         self.cleanups.push(self.src.child(block, USING_STMT).is_some())
@@ -3548,7 +3549,7 @@ impl Ck:
             at := self.infer.resolve(&mut self.names.pool, bound)
             let .Some((trait_, args)) = self.names.pool.trait_value(at) else:
                 continue
-            filled := fills_from(self, t, at, &Set::new())
+            filled := fills_from(self, t, at, &Seen::new())
             decides := self.owed[k].why != .Projected && self.owed[k].why != .Through
             if !(decides && one_impl(self, TraitRef { trait_, self_ty: t, args })) && !filled:
                 continue
@@ -3735,7 +3736,7 @@ impl Ck:
             check_bindable(self, name, pat)
         l := if own: named else: self.b.local(ty, name, L_ASSIGNED, self.syn(pat))
         self.b.body.local_ty[usize(l)] = ty
-        self.scopes[self.scopes.len() - 1][name] = l
+        self.scopes[self.scopes.len() - 1].set(name, l)
         if self.src.direct_token(pat, KW_MUT).is_some():
             _ := self.writable.insert(l)
         note_binding(self, l, pat, self.writable.contains(&l))
@@ -4114,6 +4115,8 @@ impl Ck:
     # without fields.
     pub fn item_name(&mut self, n: usize, want: u32?) -> Result[Value, Declined]:
         text := self.src.text(self.first(n))
+        if self.gn.ty_named(self.sym(self.first(n))).is_some():
+            return unknown_name(self, text, n, .Value)
         match self.global_value(text, n)?:
             .Some(v) => return .Ok(v)
             .None => pass
@@ -4300,8 +4303,11 @@ impl Ck:
         .Ok(.Some((def, written)))
 
     ## The declaration that the token `token` names, inside a body or in the
-    ## module. The caller has looked for a local value of the name.
+    ## module, which a type parameter hides (`names.type-param.shadow`). The
+    ## caller has looked for a local value of the name.
     pub fn named_item(&self, token: u32) -> u32?:
+        if self.gn.ty_named(self.sym(token)).is_some():
+            return .None
         found := match self.m.locals.at(self.sym(token), self.src.token_span(token).lo):
             .Some((def, _)) => def
             .None =>
@@ -4380,6 +4386,8 @@ impl Ck:
         match self.m.locals.at(self.sym(t), self.src.token_span(t).lo):
             .Some((_, kind)) => return .Some(kind)
             .None => pass
+        if self.gn.ty_named(self.sym(t)).is_some():
+            return .None
         match self.scope.lookup(self.src.text(t)):
             .Some(b) if b.kind == ITEM => self.m.u.kind_of(b.value)
             _ => .None
@@ -6388,6 +6396,11 @@ impl Ck:
                 f := self.read_local(l, path)
                 return call_with(self, f, form, args, n)
             .None => pass
+        # A type parameter hides the module's names
+        # (`names.type-param.shadow`).
+        match self.gn.ty_named(self.sym(name)):
+            .Some(to) => return self.type_call(to, args, n, want)
+            .None => pass
         # A top-level binding that holds a function value
         # (`module.init.binding`).
         match self.global_value(text, path)?:
@@ -6406,8 +6419,8 @@ impl Ck:
             .None =>
                 # `Self` builds its type as the type's own name does
                 # (`names.self-type.impl`).
-                named := if text == "Self": self.self_ty else: self.gn.ty_named(self.sym(name))
-                match named:
+                let own: u32? = if text == "Self": self.self_ty else: .None
+                match own:
                     .Some(to) => self.type_call(to, args, n, want)
                     # The arguments of a call of nothing are not checked.
                     .None => unknown_name(self, text, path, .Call)
@@ -7132,7 +7145,7 @@ impl Ck:
             parts := self.parts(arm)
             guarded := self.src.kind(parts[1]) == MATCH_GUARD
             body := parts[if guarded: 2usize else: 1usize]
-            self.scopes.push({})
+            self.scopes.push(Few::new())
             seen.names.clear()
             seen.moves = false
             seen.rejected = false
@@ -7209,12 +7222,12 @@ impl Ck:
     # block, which is open; the first leaf of the arm fills them.
     fn guard_twins(&mut self, taking: &List[(u32, u32)]) -> List[Twin]:
         let mut twins: List[Twin] = []
-        let mut scope: Map[u32, u32] = {}
+        let mut scope: Few[u32, u32] = Few::new()
         for (bind, at) in taking:
             name := self.b.body.local_name[usize(bind)]
             t := self.b.body.local_ty[usize(bind)]
             view := self.b.local(t, name, L_ASSIGNED | L_VIEW, at)
-            scope[name] = view
+            scope.set(name, view)
             read := self.b.reserve()
             twins.push(Twin { bind, view, read, store: self.b.reserve() })
         self.scopes.push(scope)
@@ -7418,7 +7431,7 @@ impl Ck:
             seen.borrowed[l] = (t, below == .Some(true))
         else if moves:
             seen.taking.push((l, self.syn(p)))
-        self.scopes[self.scopes.len() - 1][sym] = l
+        self.scopes[self.scopes.len() - 1].set(sym, l)
         .Ok(l)
 
     # The value of the literal pattern at `p` as type `t`, its type, and a key
@@ -7842,6 +7855,23 @@ impl Ck:
         solved := self.normal(self.infer.resolve(&mut self.names.pool, r))
         .Ok(self.with_late(solved))
 
+    # The list `list` with each of its types zonked.
+    fn zonk_list(&mut self, list: u32) -> Result[u32, Declined]:
+        n := self.names.pool.list_len(list)
+        let mut closed: List[u32] = []
+        for k in 0..n:
+            t := self.names.pool.list_at(list, k)
+            z := self.zonk(t)?
+            # The types before the first that changes are only copied then.
+            if z != t && closed.is_empty():
+                closed = List::with_capacity(n)
+                for before in 0..k:
+                    closed.push(self.names.pool.list_at(list, before))
+                closed.push(z)
+            else if !closed.is_empty():
+                closed.push(z)
+        .Ok(if closed.is_empty(): list else: self.names.pool.list(&closed))
+
     # `t` with what the uses of generic local functions captured late in the
     # own type of each closure that holds one ([`capture_late`]).
     fn with_late(&mut self, t: u32) -> u32:
@@ -8010,20 +8040,13 @@ impl Ck:
                 if through:
                     self.b.body.extra[from + 3] = self.zonk(self.b.body.extra[from + 3])?
                 at := from + (if through: 4usize else: 2usize)
-                args := self.names.pool.list_items(self.b.body.extra[at])
-                let mut closed: List[u32] = []
-                for a in args:
-                    closed.push(self.zonk(a)?)
-                self.b.body.extra[at] = self.names.pool.list(&closed)
+                self.b.body.extra[at] = self.zonk_list(self.b.body.extra[at])?
                 if through && self.b.body.extra[from + 5] == CHOICE_BUILTIN:
                     node := usize(self.b.body.syn[i])
                     settle_choice(self, from, node)?
             if tag == ITEM_REF:
                 at := usize(self.b.body.b[i]) + 1
-                let mut closed: List[u32] = []
-                for a in self.names.pool.list_items(self.b.body.extra[at]):
-                    closed.push(self.zonk(a)?)
-                self.b.body.extra[at] = self.names.pool.list(&closed)
+                self.b.body.extra[at] = self.zonk_list(self.b.body.extra[at])?
         settle_instances(self)?
         for l in 0..self.b.body.local_ty.len():
             t := self.b.body.local_ty[l]

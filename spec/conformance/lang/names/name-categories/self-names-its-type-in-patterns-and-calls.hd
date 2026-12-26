@@ -13,7 +13,8 @@ enum E:
     B
 
 impl Meters:
-    fn twice(self) -> Self: Self(i32(self) * 2)
+    fn twice(self) -> Self:
+        Self (i32(self) * 2)
 
 impl S:
     fn read(&self) -> i32:
@@ -25,7 +26,8 @@ impl S:
         a
 
 impl E:
-    fn made(n: i32) -> Self: Self.A(n)
+    fn made(n: i32) -> Self:
+        Self.A(n)
 
     fn read(self) -> i32:
         match self:
@@ -33,4 +35,6 @@ impl E:
             Self.B => 0
 
 pub fn main() -> void $ Console:
-    println("${S { a: 3 }.read()} ${S { a: 7 }.take()} ${E::made(8).read()} ${i32(Meters(4).twice())}")
+    println(
+        "${S { a: 3 }.read()} ${S { a: 7 }.take()} ${E::made(8).read()} ${i32(Meters(4).twice())}",
+    )

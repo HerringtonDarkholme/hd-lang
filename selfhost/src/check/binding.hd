@@ -15,6 +15,7 @@ use pkg.check.cover.check_let
 use pkg.check.decide.{Arm, Pattern}
 use pkg.tir.body.word
 use pkg.tir.tag.MATCH
+use pkg.types.few.Few
 use pkg.types.intern.NONE
 use pkg.types.pool.{NEVER, VOID}
 
@@ -43,11 +44,11 @@ pub fn let_pattern(
     let mut seen = Patterns {}
     # The names have a scope of their own until the statement ends: `else`
     # does not see them (`names.let-else.not-in-else`).
-    ck.scopes.push({})
+    ck.scopes.push(Few::new())
     before := ck.m.reports.len()
     first := ck.pattern(pat, t, .None, &mut seen)?
     fits := ck.m.reports.len() == before && !spoiled(ck, t)
-    names := ck.scopes.pop().unwrap_or({})
+    names := ck.scopes.pop().unwrap_or(Few::new())
     empty := ck.b.open_block()
     let mut suites = [ck.b.close_block(empty, NONE, VOID, ck.syn(pat))]
     let mut arms = [Arm { pattern: first, guard: NONE }]
@@ -79,8 +80,8 @@ pub fn let_pattern(
     made := ck.b.record(&record)
     _ := ck.b.emit(MATCH, v, made, VOID, ck.syn(at))
     top := ck.scopes.len() - 1
-    for (name, l) in names:
-        ck.scopes[top][name] = l
+    for (name, l) in names.into_entries():
+        ck.scopes[top].set(name, l)
     .Ok(())
 
 tests:

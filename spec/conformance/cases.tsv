@@ -811,6 +811,7 @@ lang/references/dependent-results/conflicts-through-aliases/tuple-rest-reference
 lang/references/dependent-results/conflicts-through-aliases/tuple-rest-reference-ends-at-last-use.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.conflict
 lang/expressions/postfix-expressions/indexing/list-index-out-of-bounds.hd	runtime	panic	lang/05-expressions.md#indexing
 lang/expressions/postfix-expressions/indexing/counted-index-guards-preserve-early-exits.hd	runtime	accept	lang/05-expressions.md#indexing
+lang/expressions/postfix-expressions/indexing/index-set-of-one-key-type-is-chosen-by-the-value.hd	runtime	accept	lang/05-expressions.md#r-expr.index.trait.write-ref
 lang/expressions/postfix-expressions/indexing/counted-index-guards-keep-out-of-range-panics.hd	runtime	panic	lang/05-expressions.md#indexing
 lang/types/numeric-conversions/integer-negation-overflow.hd	runtime	panic	lang/04-type-system.md#numeric-conversions
 lang/expressions/postfix-expressions/indexing/list-set-out-of-bounds.hd	runtime	panic	lang/05-expressions.md#indexing
@@ -4153,11 +4154,13 @@ std/cmp/derived-equality/derived-equality-members.hd	runtime	accept	std/cmp.md#r
 lang/traits/trait-implementations/comparison-traits/derived-debug-newtype.hd	runtime	accept	lang/09-traits.md#r-trait.derive.newtype.templated
 std/testing/runner-capabilities/test-runner-every-registration-form.hd	type	accept	std/testing.md#r-std-testing.runner.body-property
 lang/types/type-inference-boundaries/ambiguous-requirement-key-solution.hd	type	reject	lang/04-type-system.md#r-types.infer.ambiguous.code
+lang/types/type-inference-boundaries/an-open-layer-takes-no-implementation-as-a-guess.hd	type	reject	lang/04-type-system.md#r-types.infer.ambiguous.code
 lang/types/type-inference-boundaries/ambiguous-requirement-key-annotated.hd	type	accept	lang/04-type-system.md#r-types.infer.ambiguous
 lang/names/name-categories/method-type-parameter-reuses-impl-parameter.hd	type	reject	lang/03-names-and-scopes.md#r-names.type-param.no-redeclare.method
 lang/names/name-categories/local-data-reuses-type-parameter.hd	type	reject	lang/03-names-and-scopes.md#r-names.type-param.no-redeclare.body
 lang/names/name-categories/local-value-reuses-type-parameter.hd	type	reject	lang/03-names-and-scopes.md#r-names.type-param.no-redeclare.body
 lang/names/name-categories/type-parameter-shadows-module-name.hd	type	accept	lang/03-names-and-scopes.md#r-names.type-param.shadow
+lang/names/name-categories/type-parameter-hides-a-function-and-a-binding.hd	runtime	accept	lang/03-names-and-scopes.md#r-names.type-param.shadow
 lang/types/variance/covariant-mut-self-method-parameter.hd	type	reject	lang/04-type-system.md#r-types.variance.surface.mut-self
 lang/types/variance/variance-contravariant-target-parameter.hd	type	accept	lang/04-type-system.md#r-types.variance.target.derived
 lang/types/variance/variance-contravariant-target-result.hd	type	reject	lang/04-type-system.md#r-types.variance.target.check
@@ -6393,6 +6396,7 @@ lang/references/generic-locality/a-trait-method-through-a-generic-implementation
 lang/references/generic-locality/a-store-through-a-returned-mutable-reference-stores-into-the-receiver.hd	type	reject	lang/13-values-and-references.md#r-ref.generic.store
 lang/references/generic-locality/static-bound-unbounded-parameter-argument.hd	type	reject	lang/13-values-and-references.md#r-ref.generic.static.no-local
 lang/references/generic-locality/static-bound-impl-unmet.hd	type	reject	lang/13-values-and-references.md#r-ref.generic.static.impl
+lang/references/generic-locality/a-clone-by-members-asks-what-each-member-asks.hd	type	reject	lang/13-values-and-references.md#r-ref.generic.static.impl
 lang/references/static-references/static-reference-parameter-reads-a-field.hd	type	accept	lang/13-values-and-references.md#r-ref.static.form
 lang/references/static-references/static-reference-sources-and-coercion.hd	runtime	accept	lang/13-values-and-references.md#r-ref.static.place
 lang/references/static-references/static-reference-inferred-bindings.hd	runtime	accept	lang/13-values-and-references.md#r-ref.static.place

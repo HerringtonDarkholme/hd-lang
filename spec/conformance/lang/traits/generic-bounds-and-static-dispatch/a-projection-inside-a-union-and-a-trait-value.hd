@@ -15,21 +15,27 @@ struct P: pass
 
 impl As for P:
     type Out = i32
-    fn mk(&self) -> i32: 1
+    fn mk(&self) -> i32:
+        1
 
 struct G:
     x: i32
 
 impl Get[i32] for G:
-    fn get(&self) -> i32: self.x
+    fn get(&self) -> i32:
+        self.x
 
-fn same[T < As](t: &T, d: *dyn Get[T::Out]) -> *dyn Get[T::Out]: d
+fn same[T < As](t: &T, d: *dyn Get[T::Out]) -> *dyn Get[T::Out]:
+    d
 
-fn hidden[T < As[Out = i32]](t: &T) -> impl Get[T::Out]: G { x: 5 }
+fn hidden[T < As[Out = i32]](t: &T) -> impl Get[T::Out]:
+    G { x: 5 }
 
-fn wrap[T < As](t: &T) -> (T::Out | bool): ._0(t.mk())
+fn wrap[T < As](t: &T) -> (T::Out | bool):
+    ._0(t.mk())
 
-fn count[T < As](t: &T, g: List[*dyn Get[T::Out]]) -> usize: g.len()
+fn count[T < As](t: &T, g: List[*dyn Get[T::Out]]) -> usize:
+    g.len()
 
 pub fn main() -> void $ Console:
     p := P {}

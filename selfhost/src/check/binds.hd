@@ -15,6 +15,7 @@ use pkg.check.goals.{UNPROVED, judge, meet_all, one_impl, signature}
 use pkg.check.report.{Owing, is_unknown, position, report, shown}
 use pkg.resolve.item.{FnSig, Generic}
 use pkg.types.canon.TraitRef
+use pkg.types.few.Seen
 use pkg.types.pool.{EMPTY_ROW, NEVER, POISON}
 use pkg.types.solver.variables
 use pkg.types.unify.GENERAL
@@ -60,7 +61,7 @@ pub fn solve_named_in_bounds(
             continue
         if !naming(ck, def, gs, i).is_empty():
             only.push(i)
-    let mut several: Set[usize] = Set::new()
+    let mut several: Seen[usize] = Seen::new()
     let mut known: Set[usize] = Set::new()
     let again = !only.is_empty()
     while again:
@@ -161,8 +162,8 @@ pub fn fill_defaults(
 
 ## The variables that are open of the parameters that bounds left so. The
 ## others are forgotten.
-pub fn unpicked(ck: &mut Ck) -> Set[u32]:
-    let mut out: Set[u32] = Set::new()
+pub fn unpicked(ck: &mut Ck) -> Seen[u32]:
+    let mut out: Seen[u32] = Seen::new()
     if ck.unpicked.is_empty():
         return out
     ck.unpicked = [for p in replace(&mut ck.unpicked, []) if is_unknown(ck, p.var) => p]
@@ -189,7 +190,7 @@ pub fn report_unpicked(ck: &mut Ck) -> void:
 ## Whether the bound `bound` of the type `t`, which is known but for parts of
 ## it, decided something that was open of either. It decides none of `held`
 ## ([`unpicked`]).
-pub fn fills_from(ck: &mut Ck, t: u32, bound: u32, held: &Set[u32]) -> bool:
+pub fn fills_from(ck: &mut Ck, t: u32, bound: u32, held: &Seen[u32]) -> bool:
     of := ck.normal(ck.infer.resolve(&mut ck.names.pool, t))
     at := ck.infer.resolve(&mut ck.names.pool, bound)
     if of == NEVER || of == POISON || (ck.is_open(of) && ck.class(of) == GENERAL):
@@ -203,7 +204,7 @@ pub fn fills_from(ck: &mut Ck, t: u32, bound: u32, held: &Set[u32]) -> bool:
         # type of the one implementation whose arguments fit.
         goal := TraitRef { trait_, self_ty: of, args }
         return ck.names.pool.has_infer(args) && one_impl(ck, goal)
-    let mut wanted: Set[u32] = Set::new()
+    let mut wanted: Seen[u32] = Seen::new()
     for v in variables(&ck.names.pool, &ck.names.pool.list_items(args)):
         if !held.contains(&v):
             _ := wanted.insert(v)

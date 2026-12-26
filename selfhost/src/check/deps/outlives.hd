@@ -11,7 +11,7 @@
 ## Cost: for each distinct proof node, goal and set of origins, one line-up of
 ## a head and one of each bound with arguments.
 use std.collections.Set
-use pkg.check.deps.layout.{Key, Layouts}
+use pkg.check.deps.layout.{ALL_SLOTS, FieldMap, Key, Layouts}
 use pkg.resolve.item.{Generic, ImplData, Item}
 use pkg.resolve.state.STATIC_LIFETIME
 use pkg.types.answer.{NO_PROOF, Proof, Proofs}
@@ -238,8 +238,13 @@ impl['a] Walk['a]:
         self.ls.u.work += 1
         origins := self.seen.sets[usize(held)]
         let .Some(row) = &node.row else:
-            for k in &self.ls.of(actual).tops:
-                reach(&*origins, *k, out)
+            if node.steps.is_empty():
+                for k in &self.ls.of(actual).tops:
+                    reach(&*origins, *k, out)
+                return .Some(())
+            let (parts, _) = self.ls.u.names.pool.product_parts(actual)?
+            for (goal, given) in self.cloned(parts.first()?, &*origins, &node.steps)?:
+                work.push((goal._0, goal._1, given))
             return .Some(())
         table := self.view.table(row.module)?
         r := usize(row.row)
@@ -277,6 +282,46 @@ impl['a] Walk['a]:
             let (goal, given) = self.bound_goal(item, (table, r), &args, usize(step), bound)?
             work.push((below, goal, given))
         .Some(())
+
+    # The proofs and goals below a member-wise `Clone` of the declared type
+    # `t`, and their origins. A member whose slots lie nowhere certain in the
+    # type's takes what any of them holds.
+    fn cloned(
+        &mut self,
+        t: u32,
+        origins: &Origins,
+        steps: &List[(u16, u32)],
+    ) -> List[((u32, u32), u32)]?:
+        let (def, args) = self.ls.u.names.pool.adt(t)?
+        item := self.ls.u.item(def)?
+        let mut members: List[(u32, u32, u32)] = []
+        match &item.data:
+            .Struct(fields, _) =>
+                for j in 0..fields.len():
+                    members.push((NONE, u32(j), fields[j].ty))
+            .Enum(_, variants, _) =>
+                for v in 0..variants.len():
+                    for j in 0..variants[v].fields.len():
+                        members.push((u32(v), u32(j), variants[v].fields[j].ty))
+            .Newtype(base, _, _) => members.push((NONE, 0, base))
+            _ => return .None
+        items := self.ls.u.names.pool.list_items(args)
+        let mut all: List[u32] = []
+        for o in origins:
+            all.extend(o.clone())
+        let mut out: List[((u32, u32), u32)] = []
+        for (step, below) in steps:
+            let (variant, j, written) = members.get(usize(step))?
+            pool := &mut self.ls.u.names.pool
+            ty := pool.subst_owner(written, def, &items)
+            goal := goal_tuple(pool, ty, EMPTY_LIST)
+            at := self.ls.field(t, variant, j).and_then(fn(f: *FieldMap): f.at.clone())
+            given := [for k in 0..self.ls.count(ty) => match at.as_ref().and_then(fn(a): a.get(k)):
+                .Some(s) if s != ALL_SLOTS =>
+                    origins.get(s).map(fn(o): o.clone()).unwrap_or([])
+                _ => all.clone()]
+            out.push(((below, goal), self.seen.set(given)))
+        .Some(out)
 
     # What the head `head` of the row `at`, the implementation `of`, binds at
     # the goal `actual` with the origins `held`.

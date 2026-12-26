@@ -34,6 +34,7 @@ use pkg.resolve.variance.Variances
 use pkg.resolve.world.{Iface, Implemented, Store, templates_by_trait}
 use pkg.structure.selfref.{Mutual, mutual}
 use pkg.syntax.kind.{BINDING_EXPR, BINDING_PATTERN, EXPR_STMT}
+use pkg.types.few.Few
 use pkg.types.impls.{HeadKey, MemberStep}
 use pkg.types.intern.NONE
 use pkg.types.pool.{POISON as POISONED, PRIM_NAMES, is_local}
@@ -90,6 +91,9 @@ pub fn item_kind(it: &Item) -> u8?:
 pub trait MemberPlans:
     ## The steps of `template`, or `.None` when they cannot be told.
     fn steps(&mut self, template: u32) -> List[MemberStep]?
+
+# The slots of `Unit.near_def`, a power of two.
+let NEAR: usize = 1024
 
 ## One unit's lookups and the facts its headers record.
 pub struct Unit:
@@ -171,6 +175,10 @@ pub struct Unit:
     pub built: bool = false
     # From then on, what [`Unit.item`] said of each item.
     items: Map[u32, (*Item)?] = {}
+    # The last item that each slot answered, by the low bits of its id: a body
+    # asks for the same few items again and again.
+    near_def: List[u32] = []
+    near_item: List[(*Item)?] = []
     # The unit that holds each module, by the module's node.
     units: Map[u32, string?] = {}
     # What [`Unit.iface_unit`] said of each module.
@@ -351,9 +359,18 @@ impl Unit:
 
     ## The item `d` of a seed or of another unit's interface.
     pub fn item(&mut self, d: u32) -> (*Item)?:
+        near := usize(d) % NEAR
         if self.built:
+            if self.near_def.is_empty():
+                self.near_def = List::filled(NEAR, NONE)
+                self.near_item = List::filled(NEAR, .None)
+            else if self.near_def[near] == d:
+                return self.near_item[near]
             match self.items.get(&d).copied():
-                .Some(known) => return known
+                .Some(known) =>
+                    self.near_def[near] = d
+                    self.near_item[near] = known
+                    return known
                 .None => pass
         let found = self.own.get(&d).copied().or_else(fn(): self.seeds.get(&d).copied())
         if found.is_none():
@@ -363,6 +380,8 @@ impl Unit:
                 .None => .None
         if self.built:
             self.items[d] = found
+            self.near_def[near] = d
+            self.near_item[near] = found
         found
 
     ## Whether a lifecycle line marks `d`, an item or a module's path, or its
@@ -1031,7 +1050,7 @@ pub struct Lower:
     pub infers: bool = false
     ## In a body, the values in scope by name, the innermost block last. None
     ## is a const argument (`types.generic.const.nonconstant`).
-    pub values: List[Map[u32, u32]] = []
+    pub values: List[Few[u32, u32]] = []
     ## The declared type of the const parameter a const argument named.
     pub const_declared: u8? = .None
     ## While a field's type is lowered.
@@ -1183,7 +1202,7 @@ impl ConstScope for Lower:
                     self.const_declared = prim
                     return .Param(owner, index)
                 _ => pass
-            if self.values.iter().any(fn(names): names.contains_key(&sym)):
+            if self.values.iter().any(fn(names): names.contains(&sym)):
                 return .Runtime
         for p in &PRIM_NAMES:
             if *p == name:

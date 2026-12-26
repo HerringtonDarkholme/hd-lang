@@ -8,6 +8,7 @@
 ## entry of its name, so truncation restores the innermost one without a
 ## scan, where a scan per use would cost O(parameters in scope).
 ## Names and types are the interned ids of `pkg.types` (`u32`).
+use pkg.types.few.Few
 
 ## What an entry is found by: its name, and for a type parameter its type.
 pub trait Entry:
@@ -20,11 +21,11 @@ pub trait Entry:
 pub struct Scoped[T]:
     pub items: List[T] = []
     # Each name's first (outermost) and last (innermost) entry.
-    by_name: Map[u32, (usize, usize)] = {}
+    by_name: Few[u32, (usize, usize)] = Few::new()
     # Per entry, the previous entry of the same name, if any.
     shadows: List[usize?] = []
     # Each type's first entry.
-    by_ty: Map[u32, usize] = {}
+    by_ty: Few[u32, usize] = Few::new()
 
 impl[T < Entry] Scoped[T]:
     pub fn new() -> Scoped[T]:
@@ -38,15 +39,13 @@ impl[T < Entry] Scoped[T]:
         at := self.items.len()
         name := item.name()
         let shadowed: usize? = .None
-        match self.by_name.get(&name).copied():
+        match self.by_name.get(&name):
             .Some((first, last)) =>
                 shadowed = .Some(last)
-                self.by_name[name] = (first, at)
-            .None => self.by_name[name] = (at, at)
+                self.by_name.set(name, (first, at))
+            .None => self.by_name.set(name, (at, at))
         match item.ty():
-            .Some(t) =>
-                if !self.by_ty.contains_key(&t):
-                    self.by_ty[t] = at
+            .Some(t) => _ := self.by_ty.add(t, at)
             .None => pass
         self.shadows.push(shadowed)
         self.items.push(item)
@@ -61,38 +60,38 @@ impl[T < Entry] Scoped[T]:
             name := self.items[at].name()
             shadowed := self.shadows[at]
             match shadowed:
-                .None => _ := self.by_name.remove(&name)
+                .None => _ := self.by_name.take(&name)
                 .Some(prev) =>
-                    match self.by_name.get(&name).copied():
-                        .Some((first, _)) => self.by_name[name] = (first, prev)
+                    match self.by_name.get(&name):
+                        .Some((first, _)) => self.by_name.set(name, (first, prev))
                         .None => pass
             match self.items[at].ty():
                 .Some(t) =>
-                    if self.by_ty.get(&t).copied() == .Some(at):
-                        _ := self.by_ty.remove(&t)
+                    if self.by_ty.get(&t) == .Some(at):
+                        _ := self.by_ty.take(&t)
                 .None => pass
             _ := self.items.pop()
             _ := self.shadows.pop()
 
     ## The index of the outermost entry named `name`.
     pub fn first_index(&self, name: u32) -> usize?:
-        match self.by_name.get(&name).copied():
+        match self.by_name.get(&name):
             .Some((first, _)) => .Some(first)
             .None => .None
 
     ## The index of the innermost entry named `name`, which every use of
     ## it means.
     pub fn last_index(&self, name: u32) -> usize?:
-        match self.by_name.get(&name).copied():
+        match self.by_name.get(&name):
             .Some((_, last)) => .Some(last)
             .None => .None
 
     pub fn contains(&self, name: u32) -> bool:
-        self.by_name.contains_key(&name)
+        self.by_name.contains(&name)
 
     ## The index of the first entry for the type `t`.
     pub fn of_ty_index(&self, t: u32) -> usize?:
-        self.by_ty.get(&t).copied()
+        self.by_ty.get(&t)
 
 tests:
     struct E:

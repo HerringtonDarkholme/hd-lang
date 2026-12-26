@@ -10,11 +10,14 @@ struct R['a]:
     x: &'a i32
 
 impl['a] Db for R['a]:
-    fn q(&self) -> i32: *self.x
+    fn q(&self) -> i32:
+        *self.x
 
 let top: i32 = 9
 
-fn ask() -> i32 $ Db: $.use(Db).q()
+fn ask() -> i32 $ Db:
+    $.use(Db).q()
 
 pub fn main() -> void $ Console:
-    $.with(Db = R { x: &top }): println("${ask()}")
+    $.with(Db=R { x: &top }):
+        println("${ask()}")

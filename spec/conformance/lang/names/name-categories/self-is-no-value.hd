@@ -4,4 +4,5 @@ struct S:
     a: i32
 
 impl S:
-    fn f(&self) -> S: Self  # diagnostic: type-used-as-value
+    fn f(&self) -> S:
+        Self # diagnostic: type-used-as-value

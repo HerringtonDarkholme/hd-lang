@@ -3,13 +3,17 @@
 # expect-stdout: 1 2 none 4
 # expect-stdout: 5 5
 # expect-stdout: 6 none
-fn plain(n: i32) -> i32: n
+fn plain(n: i32) -> i32:
+    n
 
-fn none() -> i32?: .None
+fn none() -> i32?:
+    .None
 
-fn same[T](x: T) -> T: x
+fn same[T](x: T) -> T:
+    x
 
-fn empty[T]() -> T?: .None
+fn empty[T]() -> T?:
+    .None
 
 fn told(xs: &List[i32?]) -> string:
     [for x in xs => if x.is_some(): "${x.unwrap_or(0)}" else: "none"].join(" ")

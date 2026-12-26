@@ -101,11 +101,12 @@ fn emit(m: *Module, h: &Head, work: Work, out: &mut List[Checked]) -> void:
 ## nodes, which are in preorder, without those bodies.
 pub fn decorated(src: &Src, decl: usize) -> List[usize]:
     let mut out: List[usize] = []
-    let mut bodies: Set[usize] = Set::new()
     end := src.end(decl)
+    # The bodies among the nodes, by their distance from `decl`.
+    let mut bodies: List[bool] = List::filled(end - decl, false)
     let at = decl
     while at < end:
-        if bodies.contains(&at):
+        if bodies[at - decl]:
             at = src.end(at)
             continue
         let found = false
@@ -116,7 +117,7 @@ pub fn decorated(src: &Src, decl: usize) -> List[usize]:
             kind := src.kind(c)
             found = found || kind == DECORATOR
             if is_fn && kind == BLOCK:
-                _ := bodies.insert(c)
+                bodies[c - decl] = true
             c = src.end(c)
         if found:
             out.push(at)

@@ -55,7 +55,7 @@ pub fn takes_site(a: &FnAttrs) -> bool:
 ## written ones.
 pub fn site_param(ck: &mut Ck, syn: u32) -> void:
     name := ck.names.sym(SITE)
-    ck.scopes[0][name] = ck.b.local(u32(STRING), name, L_PARAM, syn)
+    ck.scopes[0].set(name, ck.b.local(u32(STRING), name, L_PARAM, syn))
 
 # The enclosing `@track_caller` function's `$site`, read at `n`.
 fn own_site(ck: &mut Ck, n: usize) -> u32?:

@@ -27,6 +27,7 @@ use pkg.check.needs.{ANY, DECLARED, Frame, taken_uses}
 use pkg.check.report.{REPORTED, error_value, meet_declared, report, shown}
 use pkg.check.rows.solve.Uses
 use pkg.resolve.diag.Diag
+use pkg.types.few.Few
 use pkg.types.pool.OpenBody
 use pkg.check.unknown.{Role, names_global, unknown_name}
 use pkg.check.writable.write_elsewhere
@@ -488,11 +489,11 @@ fn top_pattern(
     rhs: usize,
     els: usize?,
 ) -> Result[void, Declined]:
-    ck.scopes.push({})
+    ck.scopes.push(Few::new())
     noted := bindings_noted(ck)
     let_pattern(ck, pat, annot, rhs, els, s)?
     let mut made: List[(u32, u32)] = []
-    for (name, l) in ck.scopes.pop().unwrap_or({}):
+    for (name, l) in ck.scopes.pop().unwrap_or(Few::new()).into_entries():
         made.push((l, name))
     # In the order the pattern binds them.
     made.sort()
@@ -647,10 +648,10 @@ fn shared_args(
             why := "`$name` needs `${ck.names.text(shared[k].name)}`"
             report(ck, "missing-required-field", call, why)
             return .Ok(.None)
-        ck.scopes.push({})
+        ck.scopes.push(Few::new())
         for i in 0..k:
             l := ck.b.local(shared[i].ty, shared[i].name, L_ASSIGNED, word(e))
-            ck.scopes[ck.scopes.len() - 1][shared[i].name] = l
+            ck.scopes[ck.scopes.len() - 1].set(shared[i].name, l)
             ck.b.set(l, out[i], word(e))
         # `data.shared.default.empty-row`
         ck.rows.push(Frame { kind: DECLARED, row: EMPTY_ROW, default: true, of: word(e) })

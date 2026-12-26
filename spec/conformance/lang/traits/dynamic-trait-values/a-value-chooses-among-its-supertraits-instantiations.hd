@@ -11,14 +11,17 @@ trait Both < Take[i32] & Take[string]
 struct P: pass
 
 impl Take[i32] for P:
-    fn take(&self, a: i32) -> i32: a * 2
+    fn take(&self, a: i32) -> i32:
+        a * 2
 
 impl Take[string] for P:
-    fn take(&self, a: string) -> i32: i32(a.len())
+    fn take(&self, a: string) -> i32:
+        i32(a.len())
 
 impl Both for P
 
-fn both(x: &dyn Both) -> i32: x.take(4) * 10 + x.take("abc")
+fn both(x: &dyn Both) -> i32:
+    x.take(4) * 10 + x.take("abc")
 
 pub fn main() -> void $ Console:
     println("${both(&P {})}")

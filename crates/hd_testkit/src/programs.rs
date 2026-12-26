@@ -2296,3 +2296,35 @@ pub fn calls_of_one_trait(n: usize, blanket: bool) -> String {
     s.push_str("\npub fn main() -> void:\n    pass\n");
     s
 }
+
+/// `n` struct declarations, each holding the next by value, over a
+/// `!Copy` struct, with a function per level that moves a value of that
+/// level's type: the ownership passes ask `Copy` of each level. With
+/// `newtype`, each level is a newtype over the next instead.
+#[must_use]
+pub fn declaration_chain(n: usize, newtype: bool) -> String {
+    let mut s = String::from(
+        "use std.meta.inline\n\nstruct Bottom:\n    id: i32\n\nimpl !Copy for Bottom\n\n",
+    );
+    for i in 0..n {
+        let (next, inner) = if i + 1 < n {
+            (format!("S{}", i + 1), format!("make{}()", i + 1))
+        } else {
+            ("Bottom".to_owned(), "Bottom { id: 1 }".to_owned())
+        };
+        let (decl, value) = if newtype {
+            (format!("type S{i}({next})"), format!("S{i}({inner})"))
+        } else {
+            (
+                format!("struct S{i}:\n    inner: {next}"),
+                format!("S{i} {{ inner: {inner} }}"),
+            )
+        };
+        let _ = write!(
+            s,
+            "{decl}\n\n@inline(.Never)\nfn keep{i}(x: S{i}) -> S{i}:\n    y := x\n    y\n\nfn make{i}() -> S{i}:\n    keep{i}({value})\n\n"
+        );
+    }
+    s.push_str("pub fn main() -> void:\n    _ := make0()\n");
+    s
+}

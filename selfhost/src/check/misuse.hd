@@ -336,6 +336,16 @@ tests:
             "${head()}fn f(u: User, k: Kind, n: i32, g: fn(i32) -> i32, t: (i32, i32)) -> void:\n    $body\n",
         )
 
+    it("lets a type parameter hide the module's name (names.type-param.shadow)"):
+        head := "pub trait Named:\n    fn named() -> i32\n\nstruct A:\n    n: i32\n\nfn B(x: i32) -> i32: x\n\nlet C: i32 = 1\n\n"
+        for name in ["A", "B", "C", "D"]:
+            for (body, says) in [
+                ("$name::named()", ""),
+                ("$name", "12 type-used-as-value: `$name` is a type, not a value"),
+            ]:
+                found := first("${head}fn f[$name < Named]() -> i32:\n    $body\n")
+                assert_equal(found, says, reason=body)
+
     it("reports arguments that do not fit the parameters"):
         for (body, says) in [
             # expr.call.exactly-once

@@ -4,4 +4,4 @@ trait Make:
     fn made() -> i32
 
 fn f[T < Make](t: T) -> i32:
-    t.made()  # diagnostic: unknown-method
+    t.made() # diagnostic: unknown-method

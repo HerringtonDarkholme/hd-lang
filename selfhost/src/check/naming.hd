@@ -60,7 +60,7 @@ fn in_prelude(names: &List[(string, List[string])], name: string) -> bool:
 ## Whether the innermost scope has the name `sym`, which the node `n` binds
 ## again: reports it in the words `why` (`names.bind.no-redeclare`).
 pub fn check_unbound(ck: &mut Ck, sym: u32, n: usize, why: string) -> void:
-    if ck.scopes[ck.scopes.len() - 1].contains_key(&sym):
+    if ck.scopes[ck.scopes.len() - 1].contains(&sym):
         report(ck, "duplicate-binding", n, "`${ck.names.text(sym)}` $why")
 
 ## Whether the local type or trait that the statement `s` declares has a name
@@ -78,7 +78,7 @@ pub fn report_declared(ck: &mut Ck, s: usize) -> bool:
     earlier := match ck.m.locals.index_at(sym, lo):
         .Some(i) => ck.m.locals.items[i].lo == lo && ck.m.locals.declared_earlier(i)
         .None => false
-    if !earlier && !ck.scopes[ck.scopes.len() - 1].contains_key(&sym):
+    if !earlier && !ck.scopes[ck.scopes.len() - 1].contains(&sym):
         return false
     report(ck, "duplicate-binding", s, "`$name` is already declared in this scope")
     true

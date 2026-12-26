@@ -467,7 +467,7 @@ pub fn note_params(ck: &mut Ck, node: usize) -> void:
         for p in ck.src.children_of(list, PARAMETER):
             name := ck.src.name(p).unwrap_or(ck.src.span_tokens(p)._1)
             named := ck.src.direct_token(p, KW_SELF_VALUE).unwrap_or(name)
-            for l in ck.scopes[0].get(&ck.sym(named)).copied():
+            for l in ck.scopes[0].get(&ck.sym(named)):
                 note_param(ck, l, p)
 
 ## Notes that the parameter `p` of a function or a closure is the local `l`.

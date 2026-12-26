@@ -33,7 +33,7 @@ use hd_cache::{
     parse_key, prog_key, reads_key, toolchain_key,
 };
 use hd_check::init::InputBinding;
-use hd_check::ported::{Flow, Joint, Ported};
+use hd_check::ported::{Flow, Joint, Ported, Written};
 use hd_diag::{Code, DiagBuf, Severity};
 use hd_iface::iface::IfaceIndex;
 use hd_iface::{Item, ItemData, Items, ModOut, Names, Src, UnitIface};
@@ -955,7 +955,7 @@ struct IfaceFix {
 /// methods its derivations add (`crates/hd_tir/DESIGN.md` §4.13.9), and the
 /// results and rows inferred for its private callables (§4.13.1).
 struct BodyOut {
-    bodies: Vec<Body>,
+    bodies: Vec<Written>,
     /// Those of `@cfg` functions, by index.
     configured: Vec<(usize, BuildProfile)>,
     diags: DiagBuf,
@@ -4122,12 +4122,7 @@ fn run_output(
                     }
                     hash = cfg_body_key(hash, profile);
                 }
-                position_inputs[m].insert(
-                    hash,
-                    run.paths.display(path).to_string(),
-                    body,
-                    &run.syms,
-                );
+                position_inputs[m].insert_written(hash, run.paths.display(path).to_string(), body);
             }
         }
     }
@@ -8699,26 +8694,15 @@ impl Run<'_> {
         // ([`Run::settle_poison`]). The entry is not stored: a stored one
         // would hide a compiler bug from the next run.
         let unexplained = (!diags.has_errors() && !use_errors && !lock(&self.diags).has_errors())
-            .then(|| {
-                bodies
-                    .iter()
-                    .find(|b| !hd_tir::ir::poison_sites(b).is_empty())
-            })
+            .then(|| bodies.iter().find(|b| b.poisoned))
             .flatten();
         if let Some(b) = unexplained {
             lock(&self.unexplained_poison).get_or_insert_with(|| names.path(b.item));
         }
         let mut content = hd_base::StableHasher::new("tir-content");
-        let keep: &[Body] = if diags.has_errors() { &[] } else { bodies };
+        let keep: &[Written] = if diags.has_errors() { &[] } else { bodies };
         let cfg_bodies: HashMap<usize, BuildProfile> = cfg_bodies.iter().copied().collect();
-        let tw = match self.write_bodies(keep, &cfg_bodies, Some(&mut content)) {
-            Ok(tw) => tw,
-            Err(e) => {
-                self.stage::<()>(Stage::ModuleFinish, Err(e));
-                let _ = self.check[m].set(None);
-                return;
-            }
-        };
+        let tw = self.write_bodies(keep, &cfg_bodies, Some(&mut content));
         let summary = joint::encode_flow(constants, flow, &names, &lines);
         // The init order of a module cycle reads the summary, and the
         // program runs that order: the summary is part of the content
@@ -8893,16 +8877,9 @@ impl Run<'_> {
         // which an entry with errors leaves out: this run's copy holds
         // them, poison and all, while the stored entry stays as it is.
         if diags.has_errors() && self.rechecks_queried(m) {
-            match self.write_bodies(bodies, &cfg_bodies, None) {
-                Ok(all) => {
-                    sections[3] = &all.bytes;
-                    self.read_check(m, &sections, CheckInput::Full);
-                }
-                Err(e) => {
-                    self.stage::<()>(Stage::ModuleFinish, Err(e));
-                    let _ = self.check[m].set(None);
-                }
-            }
+            let all = self.write_bodies(bodies, &cfg_bodies, None);
+            sections[3] = &all.bytes;
+            self.read_check(m, &sections, CheckInput::Full);
             return;
         }
         self.read_check(m, &sections, input);
@@ -8930,30 +8907,29 @@ impl Run<'_> {
     /// The TIR section of a `check` entry: each of `bodies` under its
     /// item's path hash, which `Collect` indexes and decodes only the
     /// ones it reaches (#49), a configured body's under its profile's.
-    /// `content` hashes each key and body. Cost: one write per body.
+    /// `content` hashes each key and body. Cost: one copy per body.
     fn write_bodies(
         &self,
-        bodies: &[Body],
+        bodies: &[Written],
         cfg_bodies: &HashMap<usize, BuildProfile>,
         mut content: Option<&mut hd_base::StableHasher>,
-    ) -> Result<Writer, NotImplemented> {
+    ) -> Writer {
         let names = self.names();
         let mut tw = Writer::default();
         tw.len_of(bodies);
         for (body_index, b) in bodies.iter().enumerate() {
-            let bytes = hd_tir::wire::write_body(b, &self.pool, &self.paths, &self.syms)?;
             let canonical = names.path_hash(b.item);
             let item = cfg_bodies
                 .get(&body_index)
                 .map_or(canonical, |profile| cfg_body_key(canonical, *profile));
             if let Some(content) = content.as_deref_mut() {
                 content.hash(item);
-                content.hash(hd_tir::wire::tir_hash(&bytes));
+                content.hash(hd_tir::wire::tir_hash(&b.bytes));
             }
             tw.hash(item);
-            tw.blob(&bytes);
+            tw.blob(&b.bytes);
         }
-        Ok(tw)
+        tw
     }
 
     /// `module.dbg.release`: a release build rejects each reference to
@@ -9441,7 +9417,7 @@ impl Run<'_> {
     /// What keeps [`StdModules`] from finding everything in std module `m`'s entry: an
     /// item or body with a path under another module, or an impl outside the unit
     /// interface. A build reports this when it checks the module.
-    fn std_entry_stray(&self, m: usize, items: &[Item], bodies: &[Body]) -> Option<String> {
+    fn std_entry_stray(&self, m: usize, items: &[Item], bodies: &[Written]) -> Option<String> {
         if !self.reads_on_first_use(m) {
             return None;
         }
