@@ -8,12 +8,13 @@
 ## whole instruction, since its number's length is not known.
 ##
 ## Cost: one walk of the body, and one copy of the bytes.
+use std.cmp.{max, min}
 use std.ops.FnMut
 
 use pkg.emit.encode.{instruction, locals}
 use pkg.emit.op
 use pkg.emit.unit.{Func, Ins}
-use pkg.wasm_opt.ins.{TABLE_SLOT, arg, call_anchor, code, code_at}
+use pkg.wasm_opt.ins.{TABLE_SLOT, arg, call_anchor, code, code_at, opens}
 
 ## The instruction `ins`, which names what the link numbers, before byte `at`.
 ## A constant that the code adds to a table slot is in `plus`.
@@ -28,6 +29,15 @@ pub struct Row:
     reloc: u32
     of: u32
 
+## The weight of a call outside every loop and branch, as `Object.weights` has
+## it: it runs 2^8 times in as many runs.
+pub let ONCE: usize = 9
+# A loop is taken to run four times, and either way of a branch half the time.
+# Deeper ones count no further, so a weight is from 1 to 15.
+let LOOP: usize = 2
+let LOOPS: usize = 3
+let BRANCHES: usize = 8
+
 pub struct Object:
     pub bytes: List[u8] = []
     pub relocs: List[Reloc] = []
@@ -35,11 +45,52 @@ pub struct Object:
     pub lines: List[Row] = []
     ## For a tool that asks, each instruction's index in the body.
     pub places: List[Row] = []
+    ## Of each call among the relocations: one more than the power of two that
+    ## says how often it runs in [`ONCE`] runs of the function, or 0 when it
+    ## only leads to a trap, as a panic's report does.
+    pub weights: List[u8] = []
 
 ## Rows by their bytes from the code's start.
 pub struct Placed:
     pub lines: List[(u32, u32)] = []
     pub places: List[(u32, u32)] = []
+
+# Where a walk of a body is, for the weights of its calls.
+struct Flow:
+    # Of each open construct: its code, and how many calls came before the arm
+    # that it is in.
+    open: List[(u8, usize)] = []
+    loops: usize = 0
+    branches: usize = 0
+    # How many calls came before the innermost arm, and before the last way out
+    # of the straight code.
+    arm: usize = 0
+    left: usize = 0
+
+impl Flow:
+    fn weight(&self) -> u8:
+        u8(ONCE + LOOP * min(self.loops, LOOPS) - min(self.branches, BRANCHES))
+
+    # Goes past a Wasm instruction, which may end the arm in a trap.
+    fn pass_by(&mut self, c: u8, weights: &mut List[u8]) -> void:
+        if opens(c):
+            self.open.push((c, self.arm))
+            self.arm = weights.len()
+            self.loops += if c == op.LOOP: 1 else: 0
+            self.branches += if c == op.IF: 1 else: 0
+        else if c == op.ELSE:
+            self.arm = weights.len()
+        else if c == op.END:
+            let .Some((of, arm)) = self.open.pop() else:
+                return
+            self.arm = arm
+            self.loops -= if of == op.LOOP: 1 else: 0
+            self.branches -= if of == op.IF: 1 else: 0
+        else if c == op.BR || c == op.BR_IF || c == op.BR_TABLE || c == op.RETURN:
+            self.left = weights.len()
+        else if c == op.UNREACHABLE:
+            for k in max(self.arm, self.left)..weights.len():
+                weights[k] = 0
 
 ## The code of `f`, without the `end` that closes it, and where each
 ## instruction is when `places` says so.
@@ -49,6 +100,7 @@ pub fn encode(f: &Func, places: bool) -> Object:
         return o
     locals(&mut o.bytes, f)
     let mut last: u32? = .None
+    let mut flow = Flow {}
     let at: usize = 0
     while at < f.body.len():
         i := &f.body[at]
@@ -66,8 +118,13 @@ pub fn encode(f: &Func, places: bool) -> Object:
         match i:
             .Op(x) =>
                 instruction(&mut o.bytes, f, &x)
+                flow.pass_by(x.code, &mut o.weights)
                 at += 1
                 continue
+            .Call(_, site) =>
+                o.weights.push(flow.weight())
+                if site.tail:
+                    flow.left = o.weights.len()
             _ => pass
         if note:
             at += 1
@@ -165,3 +222,25 @@ tests:
         placed := o.link(&mut out, number)
         assert_equal(placed.lines, [(1, 7), (7, 8), (9, 7)])
         assert_equal(placed.places, [(1, 0), (5, 1), (7, 2), (9, 3)])
+
+    fn weights(body: string) -> List[u8]:
+        encode(&case.case(1, 0, body), false).weights
+
+    it("a call weighs more in a loop, and less under a branch"):
+        assert_equal(
+            weights(
+                "call 1; Loop; call 1; get 0; If; call 1; Else; call 1; End; get 0; BrIf 0; End; call 1",
+            ),
+            [9, 11, 10, 10, 9],
+        )
+
+    it("a call that only leads to a trap weighs nothing"):
+        assert_equal(
+            weights("call 1; get 0; If; call 2; call 3; Unreachable; End; call 1"),
+            [9, 0, 0, 9],
+        )
+        # What comes before a way out may return.
+        assert_equal(
+            weights("Block; call 1; get 0; BrIf 0; call 2; Unreachable; End; call 3"),
+            [9, 0, 9],
+        )
