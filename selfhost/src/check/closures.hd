@@ -21,6 +21,7 @@ use pkg.check.escapes.{check_captures, sourceless}
 use pkg.check.lends.Lent
 use pkg.check.localfn.{Form, Template, own_count, own_params}
 use pkg.check.naming.{check_bindable, check_unbound}
+use pkg.check.normal.normal_row_of
 use pkg.check.needs.{DECLARED, Frame, INFERRED, check_row, close_row, fit_row}
 use pkg.check.opaque.{close_result, leave_result, open_result}
 use pkg.check.pipe.suspending_step
@@ -423,7 +424,8 @@ pub fn closure_value(
     let mut decides = Frame { kind: INFERRED }
     if row.is_some():
         # A default uses no provider (`fn.default.requirement-free`).
-        decides = Frame { kind: DECLARED, row: written, default: p.upto.is_some() }
+        lists := normal_row_of(ck, written)
+        decides = Frame { kind: DECLARED, row: lists, default: p.upto.is_some() }
     ck.rows.push(decides)
     entry := ck.paths.here()
     ck.suspends.push(suspends)

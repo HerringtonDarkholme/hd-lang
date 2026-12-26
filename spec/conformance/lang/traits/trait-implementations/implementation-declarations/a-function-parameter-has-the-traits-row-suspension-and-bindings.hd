@@ -1,0 +1,26 @@
+# test: a function parameter of an implementation has the trait's row, suspension and trait value bindings
+# Spec 09 Explicit Implementations: trait.impl.signature.
+trait Log:
+    fn log(&self) -> i32
+
+trait Has:
+    type Item
+    fn item(&self) -> Self::Item
+
+trait Ap:
+    type Out
+    fn run(&self, g: fn(Self::Out) -> i32 $ Log) -> i32 $ Log
+    fn plain(&self, g: fn(Self::Out) -> i32) -> i32
+    fn wait(&self, g: fn(Self::Out) -> i32) -> i32
+    fn held(&self, g: &dyn Has[Item=i32], x: Self::Out) -> i32
+    fn pair(&self, g: (Self::Out, &dyn Has[Item=i32])) -> i32
+
+struct P: pass
+
+impl Ap for P:
+    type Out = i32
+    fn run(&self, g: fn(i32) -> i32) -> i32 $ Log: 1 # diagnostic: trait-method-signature
+    fn plain(&self, g: fn(i32) -> i32 $ Log) -> i32: 1 # diagnostic: trait-method-signature
+    fn wait(&self, g: fn!(i32) -> i32) -> i32: 1 # diagnostic: trait-method-signature
+    fn held(&self, g: &dyn Has[Item=i32], x: i32) -> i32: 1
+    fn pair(&self, g: (i32, &dyn Has[Item=bool])) -> i32: 1 # diagnostic: trait-method-signature
