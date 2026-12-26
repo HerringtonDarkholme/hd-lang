@@ -16,9 +16,97 @@ pub(crate) fn engine(jobs: usize, epochs: bool) -> Result<WasmtimeEngine, String
 }
 
 /// The engine of the compiler's own stages: a plain run's, without the
-/// program's profiler (`EngineConfig::profiler`).
+/// program's profiler (`EngineConfig::profiler`), for the processors of
+/// [`FEATURES`].
 pub(crate) fn stage_engine(jobs: usize, metered: bool) -> Result<WasmtimeEngine, String> {
-    engine_of(stage_config(jobs, metered), false)
+    stage_engine_with(jobs, metered, false)
+}
+
+fn stage_engine_with(jobs: usize, metered: bool, reuse: bool) -> Result<WasmtimeEngine, String> {
+    let config = stage_config(jobs, metered);
+    let mut options = crate::engine::wasmtime_config(config);
+    portable(&mut options).map_err(|e| format!("{e:#}"))?;
+    // Nothing asks where in its module a stage's machine code is from, and the
+    // map is a fifth of a release's image. An engine that has maps loads it.
+    options.generate_address_map(false);
+    engine_from(config, options, reuse)
+}
+
+/// The processor features that a stage's image uses, by the names of
+/// Cranelift and of the standard library: those of a level that nearly every
+/// machine of the target has, and no other that this one has. So a release
+/// makes the images on its own machine, their keys are the same on a user's,
+/// and that machine compiles none (`hd_command`'s `selfhost.rs`). Go
+/// (`GOAMD64`) and the Linux distributions pick a level the same way.
+///
+/// x86-64-v3, which processors have since 2013 (Intel) and 2015 (AMD).
+#[cfg(target_arch = "x86_64")]
+const FEATURES: &[(&str, &str)] = &[
+    ("has_cmpxchg16b", "cmpxchg16b"),
+    ("has_sse3", "sse3"),
+    ("has_ssse3", "ssse3"),
+    ("has_sse41", "sse4.1"),
+    ("has_sse42", "sse4.2"),
+    ("has_popcnt", "popcnt"),
+    ("has_avx", "avx"),
+    ("has_avx2", "avx2"),
+    ("has_fma", "fma"),
+    ("has_bmi1", "bmi1"),
+    ("has_bmi2", "bmi2"),
+    ("has_lzcnt", "lzcnt"),
+];
+/// Every Mac with an Apple processor has the atomic instructions.
+#[cfg(all(target_arch = "aarch64", target_os = "macos"))]
+const FEATURES: &[(&str, &str)] = &[("has_lse", "lse")];
+#[cfg(not(any(
+    target_arch = "x86_64",
+    all(target_arch = "aarch64", target_os = "macos")
+)))]
+const FEATURES: &[(&str, &str)] = &[];
+
+/// Has `options` compile for [`FEATURES`], or on a machine without one of
+/// them for that machine alone, as every other engine does: its images have
+/// other keys.
+fn portable(options: &mut wasmtime::Config) -> wasmtime::Result<()> {
+    if !FEATURES.iter().all(|(_, name)| here(name)) {
+        return Ok(());
+    }
+    // A named target takes nothing from the machine.
+    options.target(env!("HD_TARGET_TRIPLE"))?;
+    for (flag, _) in FEATURES {
+        // SAFETY: the flag lets Cranelift use instructions that this machine
+        // has, and wasmtime asks that of any machine that loads the image.
+        #[allow(unsafe_code)]
+        unsafe {
+            options.cranelift_flag_enable(flag);
+        }
+    }
+    Ok(())
+}
+
+/// Whether this machine has the processor feature `name` of [`FEATURES`].
+#[cfg(target_arch = "x86_64")]
+fn here(name: &str) -> bool {
+    match name {
+        "cmpxchg16b" => std::is_x86_feature_detected!("cmpxchg16b"),
+        "sse3" => std::is_x86_feature_detected!("sse3"),
+        "ssse3" => std::is_x86_feature_detected!("ssse3"),
+        "sse4.1" => std::is_x86_feature_detected!("sse4.1"),
+        "sse4.2" => std::is_x86_feature_detected!("sse4.2"),
+        "popcnt" => std::is_x86_feature_detected!("popcnt"),
+        "avx" => std::is_x86_feature_detected!("avx"),
+        "avx2" => std::is_x86_feature_detected!("avx2"),
+        "fma" => std::is_x86_feature_detected!("fma"),
+        "bmi1" => std::is_x86_feature_detected!("bmi1"),
+        "bmi2" => std::is_x86_feature_detected!("bmi2"),
+        "lzcnt" => std::is_x86_feature_detected!("lzcnt"),
+        _ => false,
+    }
+}
+/// The others are in every machine of the target.
+#[cfg(not(target_arch = "x86_64"))]
+fn here(_: &str) -> bool {
+    true
 }
 
 fn stage_config(jobs: usize, metered: bool) -> EngineConfig {
@@ -59,7 +147,14 @@ pub(crate) fn engine_with(
 }
 
 fn engine_of(config: EngineConfig, reuse: bool) -> Result<WasmtimeEngine, String> {
-    let mut options = crate::engine::wasmtime_config(config);
+    engine_from(config, crate::engine::wasmtime_config(config), reuse)
+}
+
+fn engine_from(
+    config: EngineConfig,
+    mut options: wasmtime::Config,
+    reuse: bool,
+) -> Result<WasmtimeEngine, String> {
     options.compiler_inlining(wasmtime::Inlining::No);
     if reuse {
         crate::code_cache::configure_with(&mut options).map_err(|e| format!("{e:#}"))?;
@@ -108,7 +203,7 @@ pub fn precompile_stage(wasm: &[u8], jobs: usize, metered: bool) -> Result<Vec<u
 /// it (dev profile, 2026-12-26).
 pub fn kept_stage(dir: &Path, name: &str, wasm: &[u8]) -> Result<PathBuf, String> {
     let jobs = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    let engine = engine_of(stage_config(jobs, false), true)?;
+    let engine = stage_engine_with(jobs, false, true)?;
     let salt = crate::code_cache::salt(&engine.engine);
     let mut key = hd_base::StableHasher::new("kept-stage-v1");
     key.hash(salt);

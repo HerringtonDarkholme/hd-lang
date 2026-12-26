@@ -54,10 +54,13 @@ native runners. The targets are Linux x86_64 and aarch64, macOS aarch64,
 and Windows x86_64 MSVC. One more Linux job goes first: it runs an `hd`
 that counts its branches on `selfhost`, and the four builds use that profile
 (`scripts/hd-profile.sh`). Each runner packs its binary,
-`.node-version`, and the complete plain `lib/std` tree with its generated
-`hd-std.manifest`. It unpacks into a fresh directory and runs `hd --version`
-and a hello-world program on Wasmtime, with an empty `PATH` and no `HD_STD`
-override. This verifies the shipped SDK without Node or checkout sources.
+`.node-version`, the complete plain `lib/std` tree with its generated
+`hd-std.manifest`, and in `lib/stages` the machine code of the compiler's own
+programs that the binary does not hold as its own code, which that binary
+writes (`hd --stage-images`). It unpacks into a fresh directory and runs
+`hd --version` and a hello-world program on Wasmtime, with an empty `PATH`, an
+empty cache and no `HD_STD` override. This verifies the shipped SDK without
+Node or checkout sources, and that a first run compiles no stage.
 No cross-compilation is used. Branch host jobs reuse the same archive producer
 with their existing optimized `hd_command/dist` binary, verifying relocation
 on each host platform without another Rust build.
