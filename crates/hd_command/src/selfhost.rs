@@ -111,6 +111,12 @@ impl Image {
             None => Ok(self.path.clone()),
         }
     }
+
+    /// Whether its module is in this `hd`, and no build of the package made it.
+    #[cfg(feature = "wasmtime")]
+    pub(crate) fn held(&self) -> bool {
+        self.module.is_some()
+    }
 }
 
 /// What runs the front stage and those selected beside it, and their keys.
