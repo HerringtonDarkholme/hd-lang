@@ -1,5 +1,5 @@
 //! What a request of the language server costs the front stage, which the
-//! server's own tests (`tests/all/lsp.rs`) cannot see: how much each run checks
+//! server's own tests (`tests/command/tests/lsp.hd`) cannot see: how much each run checks
 //! again.
 
 use std::fmt::Write as _;
@@ -50,7 +50,7 @@ impl App {
 /// Module `n` of a numbered package: `pub fn fN() -> i64` returning `N`,
 /// with `tail` after it.
 fn numbered(n: &str, tail: &str) -> String {
-    include_str!("../tests/all/programs/lsp/numbered.hd")
+    include_str!("../tests/command/programs/lsp/numbered.hd")
         .replace('N', n)
         .replacen(&format!("    {n}\n"), &format!("    {n}{tail}\n"), 1)
 }
@@ -84,8 +84,8 @@ fn a_request_after_an_edit_rechecks_only_the_edited_module() {
 
 #[test]
 fn a_completion_checks_the_queried_module_again_and_reads_the_rest() {
-    let text = include_str!("../tests/all/programs/lsp/lib.hd");
-    let shapes = include_str!("../tests/all/programs/lsp/shapes.hd");
+    let text = include_str!("../tests/command/programs/lsp/lib.hd");
+    let shapes = include_str!("../tests/command/programs/lsp/shapes.hd");
     let app = App::new(&[("src/lib.hd", text), ("src/shapes.hd", shapes)]);
     let run = || {
         app.run(
@@ -106,9 +106,9 @@ fn a_completion_checks_the_queried_module_again_and_reads_the_rest() {
 
 #[test]
 fn references_reuse_other_names_and_only_reindex_an_edited_module() {
-    let lib = include_str!("../tests/all/programs/lsp/lib.hd");
-    let shapes = include_str!("../tests/all/programs/lsp/shapes.hd");
-    let user = include_str!("../tests/all/programs/lsp/area_user.hd");
+    let lib = include_str!("../tests/command/programs/lsp/lib.hd");
+    let shapes = include_str!("../tests/command/programs/lsp/shapes.hd");
+    let user = include_str!("../tests/command/programs/lsp/area_user.hd");
     for width in [2, 20] {
         let names: Vec<_> = (0..width).map(|i| format!("src/user{i}.hd")).collect();
         let mut files = vec![("src/lib.hd", lib), ("src/shapes.hd", shapes)];

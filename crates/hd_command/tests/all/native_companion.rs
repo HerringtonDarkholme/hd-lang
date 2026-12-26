@@ -9,8 +9,8 @@ use std::path::Path;
 use hd_testkit::Scratch;
 
 const MANIFEST: &str = "[package]\nname = \"probe\"\n\n[host]\n\"main.Server\" = \"provider.ts\"\n\n[capabilities]\nConsole = true\n\"pkg.main.Server\" = true\n";
-const MAIN: &str = include_str!("programs/native_companion/main.hd");
-const PLAIN: &str = include_str!("programs/native_companion/plain.hd");
+const MAIN: &str = include_str!("../command/programs/native_companion/main.hd");
+const PLAIN: &str = include_str!("../command/programs/native_companion/plain.hd");
 
 /// `hd build ARGS` in `root`, with its own cache.
 fn build(root: &Path, args: &[&str]) {

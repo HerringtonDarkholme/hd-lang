@@ -19,15 +19,15 @@ use crate::durable_runs::{announced, listed, refused, run, text, work};
 
 /// Prints `one`, `two` and `three` with a clock read between each two,
 /// then exits with status 5.
-const TWO_LINES: &str = include_str!("programs/durable_runs/two_lines.hd");
+const TWO_LINES: &str = include_str!("../command/programs/durable_runs/two_lines.hd");
 
 /// [`TWO_LINES`] whose first clock read is `monotonic`, not `now`: its
 /// first call differs.
-const TWO_LINES_OTHER: &str = include_str!("programs/durable_runs/two_lines_other.hd");
+const TWO_LINES_OTHER: &str = include_str!("../command/programs/durable_runs/two_lines_other.hd");
 
 /// Prints `start` and reads the clock, then adds past `i32`'s largest value and prints the
 /// sum: a panic in a dev build, a wrapped sum in a release build.
-const WRAPS: &str = include_str!("programs/durable_runs/wraps.hd");
+const WRAPS: &str = include_str!("../command/programs/durable_runs/wraps.hd");
 
 /// A finished durable run of `program` in a fresh directory `name`, with
 /// the extra `hd` flags `flags`: the directory, the run's id and its

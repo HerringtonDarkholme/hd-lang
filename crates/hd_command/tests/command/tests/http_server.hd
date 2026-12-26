@@ -1,0 +1,70 @@
+## `hd run` serves a `serve!` program on the address its `HttpServer` grant and
+## `HD_SERVER_PORT` pick (`cli.cap.scope.server.*`), on each engine: a real
+## client gets the handler's response there, SIGTERM drains the server so
+## `serve!` returns, and a port the grant does not cover is refused before
+## anything listens.
+use pkg.{place, program, unix, wasmtime}
+use std.fs.{FsRead, FsWrite}
+use std.host.{Env, Sys}
+use std.net.{Net, listen}
+use std.process.Process
+use std.testing.TestRunner
+use std.time.minutes
+
+# Runs `hd` beside a client that asks until something listens, and stops it
+# once the client has its answer.
+let ASK: string = [
+    "\"\$0\" \"\$@\" > said 2> errors & hd=\$!",
+    "tries=0",
+    "until curl --noproxy '*' --silent --include --max-time 10 http://127.0.0.1:\$HD_SERVER_PORT/; do",
+    "    tries=\$((tries + 1))",
+    "    if [ \$tries = 600 ] || ! kill -0 \$hd; then break; fi",
+    "    sleep 0.1",
+    "done",
+    "kill -TERM \$hd",
+    "wait \$hd",
+].join("\n")
+
+# A port that no socket holds now; the server binds it next.
+fn free_port!() -> u16 $ Net:
+    using! listener = listen!("127.0.0.1", 0).unwrap()
+    listener.local_address().unwrap()._1
+
+fn serves!(engine: string) -> void $ Env + FsRead + FsWrite + Net + Process + Sys + TestRunner:
+    unix()
+    at := place!(
+        "serve",
+        [
+            (
+                "hd.toml",
+                "[package]\nname = \"serve\"\n\n[capabilities]\nConsole = true\nHttpServer = [\"127.0.0.1\"]\n",
+            ),
+            ("src/main.hd", program!("http_server/main.hd")),
+        ],
+    )
+    port := "${free_port!()}"
+    asked := at.shell!(ASK, ["run", "--engine", engine]).env("HD_SERVER_PORT", port).run!().unwrap()
+    said := asked.stdout
+    assert(said.starts_with("HTTP/1.1 200 OK\r\n"), said + at.read!("said") + at.read!("errors"))
+    assert(said.ends_with("\r\n\r\nhello"), said)
+    # SIGTERM is a graceful stop: serve! returns and main ends normally.
+    assert_equal((asked.status, at.read!("said")), (0, "stopped\n"), at.read!("errors"))
+
+    # The flag's one entry covers port 1 alone, so HD_SERVER_PORT names a port
+    # outside the grant: start! refuses it, and nothing listens.
+    refused := at.command!(["run", "--engine", engine, "--cap", "HttpServer=127.0.0.1:1"])
+        .env("HD_SERVER_PORT", port)
+        .run!()
+        .unwrap()
+    assert_equal(
+        (refused.status, refused.stdout),
+        (0, "listening on 127.0.0.1:$port is not granted\n"),
+        refused.stderr,
+    )
+
+it("serves on the granted port and refuses another on Node", timeout=2minutes):
+    serves!("node")
+
+it("serves on the granted port and refuses another on Wasmtime", timeout=2minutes):
+    wasmtime()
+    serves!("wasmtime")

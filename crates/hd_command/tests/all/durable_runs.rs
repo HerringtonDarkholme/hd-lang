@@ -18,79 +18,81 @@ use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 
 /// Prints `charge`, waits 1.5 s, prints `remind` and exits with 7.
-const CHARGE: &str = include_str!("programs/durable_runs/charge.hd");
+const CHARGE: &str = include_str!("../command/programs/durable_runs/charge.hd");
 
 /// Prints `ready`, then waits ten minutes.
-const WAITING: &str = include_str!("programs/durable_runs/waiting.hd");
+const WAITING: &str = include_str!("../command/programs/durable_runs/waiting.hd");
 
 /// Prints `done`.
-const QUICK: &str = include_str!("programs/durable_runs/quick.hd");
+const QUICK: &str = include_str!("../command/programs/durable_runs/quick.hd");
 
 /// Prints `ready`, waits 1.5 s, then prints its arguments and the text of
 /// `note.txt`, or that it cannot read it.
-const PINNED: &str = include_str!("programs/durable_runs/pinned.hd");
+const PINNED: &str = include_str!("../command/programs/durable_runs/pinned.hd");
 
 /// Panics after one call.
-const FAILING: &str = include_str!("programs/durable_runs/failing.hd");
+const FAILING: &str = include_str!("../command/programs/durable_runs/failing.hd");
 
 /// Runs a step that sleeps, reads `note.txt` and prints its arguments,
 /// beside a task that prints `sibling` meanwhile.
-const STEP_BESIDE: &str = include_str!("programs/durable_runs/step_beside.hd");
+const STEP_BESIDE: &str = include_str!("../command/programs/durable_runs/step_beside.hd");
 
 /// Prints `before`, then runs a step that panics.
-const STEP_PANICS: &str = include_str!("programs/durable_runs/step_panics.hd");
+const STEP_PANICS: &str = include_str!("../command/programs/durable_runs/step_panics.hd");
 
 /// Prints `before`, then runs a step that prints `step start`, waits
 /// 1.5 s and prints `step end`.
-const STEP_SLOW: &str = include_str!("programs/durable_runs/step_slow.hd");
+const STEP_SLOW: &str = include_str!("../command/programs/durable_runs/step_slow.hd");
 
 /// Runs a step, prints `ready 40`, waits 1.5 s and prints `after`.
-const STEP_DONE: &str = include_str!("programs/durable_runs/step_done.hd");
+const STEP_DONE: &str = include_str!("../command/programs/durable_runs/step_done.hd");
 
 /// Runs a step that returns a remote reference, prints what a call
 /// through it returns as `live ...`, waits 1.5 s and prints the next
 /// call's as `after ...`.
-const STEP_REFERENCE: &str = include_str!("programs/durable_runs/step_reference.hd");
+const STEP_REFERENCE: &str = include_str!("../command/programs/durable_runs/step_reference.hd");
 
 /// Prints `before`, then runs a step whose captures hold a remote
 /// reference.
 const STEP_CAPTURES_REFERENCE: &str =
-    include_str!("programs/durable_runs/step_captures_reference.hd");
+    include_str!("../command/programs/durable_runs/step_captures_reference.hd");
 
 /// Prints `before`, then runs a step under a `$.with` provider of `Tag`.
-const STEP_WITH_PROVIDER: &str = include_str!("programs/durable_runs/step_with_provider.hd");
+const STEP_WITH_PROVIDER: &str =
+    include_str!("../command/programs/durable_runs/step_with_provider.hd");
 
 /// Runs a step under `$.with(Clock=$.use(Clock))`, the run's own
 /// provider, and prints `slept`.
-const STEP_OWN_PROVIDER: &str = include_str!("programs/durable_runs/step_own_provider.hd");
+const STEP_OWN_PROVIDER: &str =
+    include_str!("../command/programs/durable_runs/step_own_provider.hd");
 
 /// Prints `before`, then runs a step that starts another step.
-const STEP_NESTED: &str = include_str!("programs/durable_runs/step_nested.hd");
+const STEP_NESTED: &str = include_str!("../command/programs/durable_runs/step_nested.hd");
 
 /// Two steps under `join!`, one quick and one slow, whose branches log
 /// the order their results came in.
-const STEP_JOIN: &str = include_str!("programs/durable_runs/step_join.hd");
+const STEP_JOIN: &str = include_str!("../command/programs/durable_runs/step_join.hd");
 
 /// Two steps of one name, the second slow, that return their keys.
-const STEP_KEY: &str = include_str!("programs/durable_runs/step_key.hd");
+const STEP_KEY: &str = include_str!("../command/programs/durable_runs/step_key.hd");
 
 /// Two `@step` functions: `charge!` prints `charge ran` and returns its
 /// key and argument; `confirm!` waits 1.5 s and returns its argument
 /// confirmed. `main!` prints `charged` between them, then the result.
-const STEP_FUNCTION: &str = include_str!("programs/durable_runs/step_function.hd");
+const STEP_FUNCTION: &str = include_str!("../command/programs/durable_runs/step_function.hd");
 
 /// Prints `before`, then runs an `@step` function whose recursion never
 /// ends.
-const STEP_STACK: &str = include_str!("programs/durable_runs/step_stack.hd");
+const STEP_STACK: &str = include_str!("../command/programs/durable_runs/step_stack.hd");
 
 /// Prints `before`, then runs an `@step` function that reserves more
 /// bytes than the address space has room for.
-const STEP_HEAP: &str = include_str!("programs/durable_runs/step_heap.hd");
+const STEP_HEAP: &str = include_str!("../command/programs/durable_runs/step_heap.hd");
 
 /// Five test cases that hold when a step runs in place: one for each
 /// difference of a step instance (`docs/compiler/durable-runs.md`,
 /// "Steps"), and a nested step.
-const STEP_TESTS: &str = include_str!("programs/durable_runs/step_tests.hd");
+const STEP_TESTS: &str = include_str!("../command/programs/durable_runs/step_tests.hd");
 
 /// A package `shop` whose `src/main.hd` is `program`.
 pub(crate) fn package(name: &str, program: &str) -> Scratch {

@@ -1,0 +1,27 @@
+## A warm `hd build` never reuses a generic instance's stored owned form
+## after a body it read changed (#2106): `keep`'s instances fold in
+## `util.bump`, and an edit to `bump` alone, which neither `keep`'s TIR nor
+## any declaration shows, rebuilds them through the disk store.
+use pkg.{Place, place, prints, program}
+use std.fs.{FsRead, FsWrite}
+use std.testing.TestRunner
+
+fn shop!(name: string, bump: string) -> Place $ FsRead + FsWrite + TestRunner:
+    place!(
+        name,
+        [
+            ("hd.toml", prints("shop")),
+            ("src/main.hd", program!("instance_cache_edit/main.hd")),
+            ("src/gen.hd", program!("instance_cache_edit/gen.hd")),
+            ("src/util.hd", "pub fn bump(x: usize) -> usize:\n    $bump\n"),
+        ],
+    )
+
+it("rebuilds an instance after an edit to a body it folded in"):
+    ours := shop!("shop", "x + 1")
+    old := ours.build!()
+    clean := shop!("clean", "x + 20")
+    ours.write!([("src/util.hd", clean.read!("src/util.hd"))])
+    new := ours.build!()
+    assert(new != old, "the edit is seen")
+    assert(new == clean.build!(), "incremental == clean")

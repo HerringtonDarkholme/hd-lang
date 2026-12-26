@@ -254,8 +254,14 @@ fn shapes(name: &str) -> (Scratch, Scratch) {
     let cache = Scratch::unmade(env!("CARGO_TARGET_TMPDIR"), &format!("{name}-cache"));
     for (path, text) in [
         ("hd.toml", "[package]\nname = \"shapes\"\n"),
-        ("src/lib.hd", include_str!("programs/doc_data/lib.hd")),
-        ("src/borrow.hd", include_str!("programs/doc_data/borrow.hd")),
+        (
+            "src/lib.hd",
+            include_str!("../command/programs/doc_data/lib.hd"),
+        ),
+        (
+            "src/borrow.hd",
+            include_str!("../command/programs/doc_data/borrow.hd"),
+        ),
     ] {
         let at = root.join(path);
         std::fs::create_dir_all(at.parent().expect("parent")).expect("mkdir");
@@ -290,7 +296,7 @@ fn local<'v>(page: &'v Value, name: &str) -> (&'v str, &'v Value) {
 
 /// The example of the borrow fixture as the page keys it: its whole code.
 fn shown_example(key: &str) -> String {
-    let source = include_str!("programs/doc_data/borrow.hd");
+    let source = include_str!("../command/programs/doc_data/borrow.hd");
     let code: Vec<&str> = source
         .lines()
         .skip_while(|l| !l.starts_with("## ```hd"))

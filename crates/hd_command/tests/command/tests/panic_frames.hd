@@ -1,0 +1,298 @@
+## Symbolized panic frames in `hd test` text reports
+## (`cli.test.report.panic`, `cli.test.report.frame`,
+## `crates/hd_wasm/DESIGN.md` §15.9): a `PANIC` block lists
+## `FILE:LINE FUNCTION` lines after its `panic:` line, panic site first. An
+## explicit panic starts at the call of `panic`, never inside the runtime's
+## stub; a panic in std code starts in std. A passing run and the JSON report
+## show no frames, and a comment edit moves the reported lines without a
+## rebuild of the code.
+##
+## A frame names its function as hd names it: the package name with `-`
+## written `_` (a single file's stem), the module path, then the function, a
+## method after its type's name; a test case's body is `test "NAME"`
+## (trait.typeid.name.package, trait.typeid.name.single-file). Repeated frames
+## print once, then how many more times they repeat.
+use pkg.wasm.{function_names, sections}
+use pkg.{Place, exits, place, prints, program, set_modified, std_lines, wasmtime}
+use std.fs.{FsRead, FsWrite, rename}
+use std.host.Env
+use std.process.Process
+use std.testing.TestRunner
+use std.time.{minutes, now}
+
+fn frames!(name: string) -> string $ FsRead:
+    program!("panic_frames/$name.hd")
+
+# A package `shop` whose `src/FILE.hd` is the program `name`.
+fn shop!(file: string, name: string) -> Place $ FsRead + FsWrite + TestRunner:
+    place!("shop", [("hd.toml", prints("shop")), ("src/$file.hd", frames!(name))])
+
+# Runs a build that has to pass.
+fn build!(shop: &Place, how: List[string]) -> void $ Env + FsRead + FsWrite + Process:
+    exits(&shop.hd!(["build", how...]), 0)
+
+let RELEASE: List[string] = ["--release", "--format", "wasm"]
+
+# Lines are read from the current sources when a frame is printed, so a
+# comment added above a panic moves its line on a warm run.
+it("moves the reported lines with a comment"):
+    root := shop!("lib", "lib")
+    edit := frames!("a_comment_edit_moves_the_reported_lines")
+    # cost: two runs.
+    for (edited, lines) in [(false, (11, 24)), (true, (13, 26))]:
+        if edited:
+            root.write!([("src/lib.hd", frames!("lib").replace("fn boom()", edit))])
+        shown := root.hd!(["test", "--filter", "runs out"]).stdout
+        assert_equal(
+            [for line in shown.lines() if line.starts_with("    src/") => line.to_string()],
+            [
+                "    src/lib.hd:${lines._0} shop.boom",
+                "    src/lib.hd:${lines._1} test \"runs out\"",
+            ],
+        )
+
+# A method names its type, then itself, after its module's path: an inherent
+# method and a trait's method alike. A package name's `-` is written `_`, and
+# an integration test's module has no `$tests` segment.
+it("names a method's type and module"):
+    root := place!(
+        "methods",
+        [
+            ("hd.toml", prints("corner-shop")),
+            ("src/cart.hd", frames!("a_method_frame_names_its_type_and_module")),
+            ("tests/flow.hd", frames!("a_method_frame_names_its_type_and_module_2")),
+        ],
+    )
+    ran := root.hd!(["test"])
+    assert_equal(
+        std_lines(ran.stdout),
+        [
+            "PANIC src/cart.hd:15: takes past the end",
+            "    panic: index-out-of-bounds: list index out of bounds",
+            "    <std>/collections/list.hd:LINE std.collections.list.List.index",
+            "    src/cart.hd:6 corner_shop.cart.Cart.take",
+            "    src/cart.hd:17 test \"takes past the end\"",
+            "    repro: hd test src/cart.hd --filter \"takes past the end\"",
+            "PANIC src/cart.hd:19: shows",
+            "    panic: explicit-panic: no display",
+            "    src/cart.hd:10 corner_shop.cart.Cart.to_string",
+            "    <std>/format.hd:LINE std.format.Display.write",
+            "    src/cart.hd:21 test \"shows\"",
+            "    repro: hd test src/cart.hd --filter \"shows\"",
+            "PANIC tests/flow.hd:6: flows",
+            "    panic: index-out-of-bounds: list index out of bounds",
+            "    <std>/collections/list.hd:LINE std.collections.list.List.index",
+            "    src/cart.hd:6 corner_shop.cart.Cart.take",
+            "    tests/flow.hd:4 corner_shop.flow.first",
+            "    tests/flow.hd:7 test \"flows\"",
+            "    repro: hd test tests/flow.hd --filter \"flows\"",
+            "test result: FAILED. 0 passed; 3 failed; 0 ignored",
+            "",
+        ].join("\n"),
+        ran.stderr,
+    )
+
+# How often a frame of an exhausted stack repeats varies with the engine and
+# its stack size, and so does which frame of a cycle sits innermost: the count
+# becomes `N`, and the lines of the cycle one line.
+fn counted(report: string) -> List[string]:
+    let mut lines: List[string] = []
+    # cost: linear in the report.
+    for line in report.lines():
+        shown := match line.split_once(" repeated "):
+            .Some((what, times)) =>
+                n := times.split(" ").next().and_then(fn(n): n.parse::[u32]().ok()).unwrap_or(0)
+                if n > 100: "$what repeated N more times" else: line.to_string()
+            .None => line.to_string()
+        text := shown.trim_start()
+        called := text.ends_with(" deep.ping") || text.ends_with(" deep.pong")
+        cycles := called || text.starts_with("... last ")
+        if !cycles:
+            lines.push(shown)
+        else if lines.last() != .Some("    <cycle>"):
+            lines.push("    <cycle>")
+    lines
+
+# A single file outside any package names its functions after its stem. A
+# frame repeated right after itself prints once, then its count; so does a
+# cycle of frames; so a recursion that exhausts the stack reports a few lines,
+# not one per call.
+it("folds the frames of a recursion"):
+    root := place!("recursion", [("deep.hd", frames!("recursion"))])
+    ran := root.hd!(["test", "deep.hd"])
+    assert(ran.stdout.contains("... last 2 frames repeated"), ran.stdout)
+    assert_equal(
+        counted(ran.stdout),
+        [
+            "PANIC deep.hd:16: goes five deep",
+            "    panic: explicit-panic: bottom",
+            "    deep.hd:3 deep.depth",
+            "    deep.hd:4 deep.depth",
+            "    ... frame repeated 4 more times",
+            "    deep.hd:17 test \"goes five deep\"",
+            "    repro: hd test deep.hd --filter \"goes five deep\"",
+            "PANIC deep.hd:19: never stops",
+            "    panic: stack-exhausted: the call stack ran out; check for recursion that never ends",
+            "    deep.hd:7 deep.forever",
+            "    ... frame repeated N more times",
+            "    deep.hd:20 test \"never stops\"",
+            "    repro: hd test deep.hd --filter \"never stops\"",
+            "PANIC deep.hd:22: plays ping pong",
+            "    panic: stack-exhausted: the call stack ran out; check for recursion that never ends",
+            "    <cycle>",
+            "    deep.hd:23 test \"plays ping pong\"",
+            "    repro: hd test deep.hd --filter \"plays ping pong\"",
+            "test result: FAILED. 0 passed; 3 failed; 0 ignored",
+        ],
+        ran.stderr,
+    )
+    assert(ran.stdout.len() < 2000, ran.stdout)
+
+# The custom sections of the module at `path`, in order.
+fn customs!(shop: &Place, path: string) -> List[string] $ FsRead:
+    [for section in sections(&shop.bytes!(path)) if section.id == 0 => section.name]
+
+# A debug build keeps the standard `name` section beside `hd.lines`; a release
+# build drops both name sections after copying the names its traces need into
+# `hd.positions`.
+it("keeps a release's names only in its positions"):
+    root := shop!("main", "release_builds_keep_names_only_in_positions")
+    build!(&root, [])
+    assert_equal(
+        customs!(&root, "build/debug/shop.wasm"),
+        ["hd.build", "hd.lines", "name", "hd.positions"],
+    )
+    build!(&root, RELEASE.clone())
+    assert_equal(
+        customs!(&root, "build/release/shop.wasm"),
+        ["hd.build", "hd.lines", "hd.positions"],
+    )
+
+# A release build copies `inner` into `outer`, then `outer` into `main`
+# (`docs/compiler/tir-v2.md`, "The inliner"), so `main` calls neither; the
+# panic in the copy inside the copy still lists `inner`, `outer` and `main`,
+# each at its own line.
+it("reports each frame of a copy inside a copy"):
+    root := shop!("main", "a_copy_inside_a_copy_reports_each_frame")
+    build!(&root, RELEASE.clone())
+    wasm := string::from_utf8_lossy(root.bytes!("build/release/shop.wasm"))
+    # cost: six searches of the module.
+    for name in ["main", "outer", "inner"]:
+        assert(!wasm.contains("/$name#"), name)
+        assert(wasm.contains("shop.main.$name"), name)
+    assert_equal(
+        root.hd!(["build/release/shop.wasm"]).stderr,
+        [
+            "panic: integer-division-by-zero: division by zero",
+            "    src/main.hd:2 shop.main.inner",
+            "    src/main.hd:5 shop.main.outer",
+            "    src/main.hd:9 shop.main.main",
+            "",
+        ].join("\n"),
+    )
+
+# A release call of a forwarder calls the chain's end
+# (`selfhost/src/inline/calls.hd`), and each forwarder it skips keeps its
+# frame, as its copy's would.
+it("reports each forwarder that a call skips"):
+    root := shop!("main", "a_call_through_forwarders_reports_each_frame")
+    build!(&root, RELEASE.clone())
+    assert_equal(
+        root.hd!(["build/release/shop.wasm"]).stderr,
+        [
+            "panic: integer-division-by-zero: division by zero",
+            "    src/main.hd:2 shop.main.inner",
+            "    src/main.hd:5 shop.main.middle",
+            "    src/main.hd:8 shop.main.outer",
+            "    src/main.hd:12 shop.main.main",
+            "",
+        ].join("\n"),
+    )
+
+# A derived instance's body is the template's, so its instructions map to no
+# line of the deriving module: building a program that derives writes
+# `hd.positions` without reading another source's syntax (#311).
+it("writes the positions of a program that derives"):
+    root := shop!("main", "a_program_that_derives_builds_its_positions")
+    build!(&root, [])
+    build!(&root, RELEASE.clone())
+    # cost: two modules.
+    for profile in ["debug", "release"]:
+        customs := customs!(&root, "build/$profile/shop.wasm")
+        assert(customs.contains(&"hd.positions"), profile)
+        exits(&root.hd!(["build/$profile/shop.wasm"]), 0)
+
+# Runtime helpers are named by kind (`rt:entry_poll`, `rt:panic#3`), never by
+# a dump of a value: no `{`, `[` or `Hash128`, at most 64 characters, and
+# unique within the module.
+it("names the runtime's helpers in short"):
+    root := shop!("main", "runtime_helper_names_are_short_and_readable")
+    build!(&root, [])
+    let mut names = [for name in function_names(
+        &root.bytes!("build/debug/shop.wasm"),
+    ) if name.starts_with("rt:") => name]
+    assert(names.contains(&"rt:entry_poll"), debug(&names))
+    names.sort()
+    let mut last = ""
+    # cost: linear in the helpers.
+    for name in names:
+        dumped := name.contains("{") || name.contains("[") || name.contains("Hash128")
+        assert(!dumped && name.len() <= 64, name)
+        assert(name != last, "$name repeats")
+        last = name
+
+let PICKED: string = [
+    "panic: index-out-of-bounds: list index out of bounds",
+    "    <std>/collections/list.hd:LINE std.collections.list.List.index",
+    "    src/main.hd:2 shop.main.pick",
+    "    src/main.hd:6 shop.main.main",
+    "",
+].join("\n")
+
+# A module `hd build` wrote stands alone (`crates/hd_mono/DESIGN.md`
+# "Positions"): run with an empty cache, its panic prints the same frames
+# `hd run` prints.
+it("prints the frames of a built module without the cache"):
+    root := shop!("main", "built")
+    build!(&root, [])
+    empty := root.root.join("empty-cache").to_string()
+    ran := root.command!(["build/debug/shop.wasm"]).env("HD_CACHE", empty).run!().unwrap()
+    assert_equal((ran.status, ran.stdout, std_lines(ran.stderr)), (3, "start\n", PICKED))
+
+# Cost Model (#1510): a warm `hd test` or `hd run` with nothing changed takes
+# what a run of the same sources stored, and its panics print the same frames
+# as the run that built them: they are resolved again only when a panic asks.
+it("prints the frames of a stored build's panics"):
+    root := shop!("lib", "lib")
+    root.write!([("src/main.hd", frames!("built"))])
+    # An hour back, so the listing stamps each file and a run may store what
+    # it builds.
+    past := now().checked_sub(60minutes).unwrap()
+    for file in ["hd.toml", "src/lib.hd", "src/main.hd"]:
+        set_modified!(root.root.join(file), past)
+    # cost: two commands for each of three rounds.
+    for round in 0..3:
+        tested := root.hd!(["test", "--filter", "runs out"]).stdout
+        said := "    src/lib.hd:11 shop.boom\n    src/lib.hd:24 test \"runs out\"\n"
+        assert(tested.contains(said), "round $round: $tested")
+        assert_equal(std_lines(root.hd!(["run"]).stderr), PICKED, "round $round")
+
+# #2385 accepts Wasmtime's omission of native-inlined frames. The trap's
+# category and status still survive inlining and serialization.
+it("reports a trap in an inlined function of an image"):
+    wasmtime()
+    root := shop!("main", "a_copy_inside_a_copy_reports_each_frame")
+    build!(&root, ["--engine", "wasmtime", "--release"])
+    ran := root.hd!(["--engine", "wasmtime", "build/release/shop.cwasm"])
+    exits(&ran, 3)
+    assert(ran.stderr.contains("integer-division-by-zero"), ran.stderr)
+
+it("reports the frames that an image kept, without its sources"):
+    wasmtime()
+    root := shop!("main", "native_recursive")
+    build!(&root, ["--engine", "wasmtime", "--release"])
+    rename!(root.root.join("src"), root.root.join("hidden-sources")).unwrap()
+    ran := root.hd!(["--engine", "wasmtime", "build/release/shop.cwasm"])
+    exits(&ran, 3)
+    assert(ran.stderr.contains("integer-division-by-zero"), ran.stderr)
+    assert(ran.stderr.contains("src/main.hd:4 shop.main.depth"), ran.stderr)

@@ -1,0 +1,225 @@
+## `hd test --affected` (spec/cli/command-line.md, "Affected Tests"): a full
+## pass records each test program's fingerprint
+## (`cli.test.affected.record`), and `--affected` then runs only the programs
+## whose fingerprint changed (`cli.test.affected`, `cli.test.fingerprint`). A
+## failing case removes its program's record (`cli.test.affected.failed`), a
+## filtered run records nothing, and `hd clean` removes the records
+## (`cli.test.affected.where`).
+##
+## The package has five test programs (`cli.test.program`): the unit tests of
+## `src/billing.hd`, of `src/invoice.hd`, which uses billing, and of
+## `src/stock.hd`, and the integration test files `tests/bill.hd`, which uses
+## billing, and `tests/count.hd`, which uses stock.
+use pkg.{Place, exits, manifest, place, program, set_modified, wasmtime}
+use std.fs.{FsRead, FsWrite, list_dir, stat}
+use std.host.Env
+use std.process.Process
+use std.testing.TestRunner
+use std.time.Timestamp
+
+let PASS: string = "test result: ok. 5 passed; 0 failed; 0 ignored\n"
+let SKIPPED: string = "test result: ok. 0 passed; 0 failed; 0 ignored; 5 programs skipped\n"
+let REACHES: string = "affected/an_edit_reruns_the_programs_whose_test_code_reaches_it"
+
+fn shop!() -> Place $ FsRead + FsWrite + TestRunner:
+    place!(
+        "shop",
+        [
+            ("hd.toml", manifest("shop")),
+            ("src/billing.hd", program!("affected/billing.hd")),
+            ("src/stock.hd", program!("affected/stock.hd")),
+            ("src/invoice.hd", program!("affected/package.hd")),
+            ("tests/bill.hd", program!("affected/package_2.hd")),
+            ("tests/count.hd", program!("affected/package_3.hd")),
+        ],
+    )
+
+# Edits the body that a price comes from, to the same price.
+fn edit_billing!(shop: &Place) -> void $ FsRead + FsWrite:
+    shop.write!(
+        [("src/billing.hd", shop.read!("src/billing.hd").replace("    3\n", "    1 + 2\n"))],
+    )
+
+# What `hd test ARGS`, which passes, prints.
+fn summary!(shop: &Place, args: List[string]) -> string $ Env + FsRead + FsWrite + Process:
+    ran := shop.hd!(["test", args...])
+    exits(&ran, 0)
+    ran.stdout
+
+# The names of the cases that `hd test --format json ARGS` runs, sorted.
+fn cases!(shop: &Place, args: List[string]) -> List[string] $ Env + FsRead + FsWrite + Process:
+    ran := shop.hd!(["test", "--format", "json", args...])
+    let mut names = []
+    # cost: one step per case that ran.
+    for line in ran.stdout.lines():
+        match line.strip_prefix("{\"kind\":\"test\",\"name\":\""):
+            .Some(rest) => names.push(rest.split_once("\"").unwrap()._0)
+            .None => pass
+    names.sorted()
+
+# `cli.test.affected.record`, `cli.test.affected`.
+it("records a full pass and then runs nothing"):
+    shop := shop!()
+    assert_equal(summary!(&shop, []), PASS)
+    assert_equal(summary!(&shop, ["--affected"]), SKIPPED)
+    assert_equal(summary!(&shop, ["--affected"]), SKIPPED)
+    # Without `--affected`, every program runs.
+    assert_equal(summary!(&shop, []), PASS)
+
+# A full run still executes every test, but publishes only changed
+# fingerprints. A fixed old time makes this work on coarse clocks.
+it("rewrites only the records that changed"):
+    shop := shop!()
+    assert_equal(summary!(&shop, []), PASS)
+    old := Timestamp::from_unix_milliseconds(1_000_000_000_000)
+    entries := list_dir!(shop.root.join("build/test-records")).unwrap()
+    records := [for entry in &entries if entry.name != "stamps" => entry.path]
+    assert_equal(records.len(), 5)
+    # cost: five files, here and in each loop below.
+    for path in &records:
+        set_modified!(*path, old)
+    assert_equal(summary!(&shop, []), PASS)
+    for path in &records:
+        assert_equal(stat!(*path).unwrap().unwrap().modified, .Some(old))
+    edit_billing!(&shop)
+    assert_equal(summary!(&shop, []), PASS)
+    let mut changed = 0
+    for path in &records:
+        if stat!(*path).unwrap().unwrap().modified != .Some(old):
+            changed += 1
+    assert_equal(changed, 3)
+    assert_equal(summary!(&shop, ["--affected"]), SKIPPED)
+
+# `cli.test.fingerprint`: an edit of `src/billing.hd` reruns its unit tests
+# and those of `src/invoice.hd` and `tests/bill.hd`, which reach it, and skips
+# `src/stock.hd` and `tests/count.hd`, which do not.
+it("reruns only the programs that reach an edit"):
+    shop := shop!()
+    assert_equal(summary!(&shop, []), PASS)
+    edit_billing!(&shop)
+    assert_equal(cases!(&shop, ["--affected"]), ["bills", "invoices", "prices"])
+    # That run passed in full, so it recorded the new fingerprints.
+    assert_equal(summary!(&shop, ["--affected"]), SKIPPED)
+    # An integration test file's edit reruns that file alone.
+    shop.write!([("tests/count.hd", shop.read!("tests/count.hd") + "\n# edited\n")])
+    assert_equal(cases!(&shop, ["--affected"]), ["counts"])
+    # A data file of the package reaches the integration tests alone, which
+    # may read it.
+    shop.write!([("orders.csv", "1,2\n")])
+    assert_equal(cases!(&shop, ["--affected"]), ["bills", "counts"])
+
+# `cli.test.affected.failed`: after the fix is undone `--affected` still runs
+# the program.
+it("removes the record of a failing case's program"):
+    shop := shop!()
+    assert_equal(summary!(&shop, []), PASS)
+    stock := program!("affected/stock.hd")
+    shop.write!([("src/stock.hd", stock.replace("    5\n", "    6\n"))])
+    ran := shop.hd!(["test"])
+    exits(&ran, 1)
+    assert(ran.stdout.ends_with("test result: FAILED. 3 passed; 2 failed; 0 ignored\n"), ran.stdout)
+    # Back to the text whose fingerprint was recorded: the failure removed the
+    # records, so both programs that reach stock run again.
+    shop.write!([("src/stock.hd", stock)])
+    assert_equal(cases!(&shop, ["--affected"]), ["counts", "stocks"])
+
+# `cli.test.affected.record`: also for the programs whose every case it ran.
+it("records nothing for a filtered run"):
+    shop := shop!()
+    assert_equal(summary!(&shop, ["--filter", "s"]), PASS)
+    assert_equal(summary!(&shop, ["--affected"]), PASS)
+    assert_equal(summary!(&shop, ["--affected"]), SKIPPED)
+    # `--affected` with a filter runs the filtered cases of the changed
+    # programs, and records nothing either.
+    edit_billing!(&shop)
+    assert_equal(cases!(&shop, ["--affected", "--filter", "bill"]), ["bills"])
+    assert_equal(cases!(&shop, ["--affected"]), ["bills", "invoices", "prices"])
+
+# `cli.test.fingerprint`: a test option is part of every fingerprint.
+it("reruns everything for another seed or profile"):
+    shop := shop!()
+    assert_equal(summary!(&shop, []), PASS)
+    # cost: seven runs of five small programs.
+    for (args, out) in [
+        (["--affected", "--seed", "7"], PASS),
+        (["--affected", "--seed", "7"], SKIPPED),
+        (["--affected", "--seed", "8"], PASS),
+        (["--affected", "--release"], PASS),
+        (["--affected", "--release"], SKIPPED),
+        (["--affected"], PASS),
+        (["--affected"], SKIPPED),
+    ]:
+        assert_equal(summary!(&shop, args), out)
+
+# `cli.test.affected.where`: the records live in the build directory.
+it("runs every program after hd clean"):
+    shop := shop!()
+    assert_equal(summary!(&shop, []), PASS)
+    assert(shop.has!("build"))
+    assert_equal(shop.hd!(["clean"]).stdout, "removed build\n")
+    assert_equal(summary!(&shop, ["--affected"]), PASS)
+    assert_equal(summary!(&shop, ["--affected"]), SKIPPED)
+
+# `cli.test.affected` with a FILE: `hd test FILE` records the programs of
+# FILE's module, which a whole-package `--affected` then skips.
+it("records the programs of a file"):
+    shop := shop!()
+    assert_equal(
+        summary!(&shop, ["src/billing.hd"]),
+        "test result: ok. 1 passed; 0 failed; 0 ignored\n",
+    )
+    assert_equal(cases!(&shop, ["--affected"]), ["bills", "counts", "invoices", "stocks"])
+    assert_equal(
+        summary!(&shop, ["src/stock.hd", "--affected"]),
+        "test result: ok. 0 passed; 0 failed; 0 ignored; 1 program skipped\n",
+    )
+
+# `cli.test.fingerprint`: the engine is part of every fingerprint, and
+# `--affected` works on wasmtime as on Node.
+it("reruns everything on another engine"):
+    wasmtime()
+    shop := shop!()
+    assert_equal(summary!(&shop, ["--engine", "wasmtime"]), PASS)
+    assert_equal(summary!(&shop, ["--engine", "wasmtime", "--affected"]), SKIPPED)
+    edit_billing!(&shop)
+    assert_equal(
+        cases!(&shop, ["--engine", "wasmtime", "--affected"]),
+        ["bills", "invoices", "prices"],
+    )
+    assert_equal(summary!(&shop, ["--engine", "node", "--affected"]), PASS)
+    assert_equal(summary!(&shop, ["--engine", "node", "--affected"]), SKIPPED)
+    assert_equal(summary!(&shop, ["--engine", "wasmtime", "--affected"]), PASS)
+
+# `cli.test.fingerprint` for uses only test code makes (#238): a `tests:`
+# block, a test module, an integration test file and a doc test use
+# `money.coins`, which no library code uses, and an integration test file uses
+# a dev dependency. An edit of either reruns the programs that read it.
+it("reruns the programs whose test code reaches an edit"):
+    world := place!(
+        "world",
+        [
+            (
+                "shop/hd.toml",
+                manifest("shop") + "\n[dev-dependencies]\nfixtures = { path = \"../fixtures\" }\n",
+            ),
+            ("shop/src/money/coins.hd", program!(REACHES + ".hd")),
+            # A folder's modules are private to it (`module.vis.parent`).
+            ("shop/src/money/mod.hd", program!("facades/money_coins.hd")),
+            ("shop/src/stock.hd", program!("affected/stock.hd")),
+            ("shop/src/ledger.hd", program!(REACHES + "_2.hd")),
+            ("shop/src/ledger_test.hd", program!(REACHES + "_3.hd")),
+            ("shop/tests/bill.hd", program!(REACHES + "_4.hd")),
+            ("shop/tests/sample.hd", program!(REACHES + "_5.hd")),
+            ("fixtures/hd.toml", manifest("fixtures")),
+            ("fixtures/src/lib.hd", program!(REACHES + "_6.hd")),
+        ],
+    )
+    shop := world.at("shop")
+    assert_equal(summary!(&shop, []), "test result: ok. 6 passed; 0 failed; 0 ignored\n")
+    shop.write!([("src/money/coins.hd", program!(REACHES + "_7.hd"))])
+    assert_equal(
+        cases!(&shop, ["--affected"]),
+        ["adds cents", "bills", "checks cents", "doc ledger.total[0]"],
+    )
+    world.write!([("fixtures/src/lib.hd", program!(REACHES + "_8.hd"))])
+    assert(cases!(&shop, ["--affected"]).contains(&"samples"))

@@ -260,14 +260,16 @@ fn walk(template: &str, n: usize) -> String {
 /// A comparison of two tuples of `n` strings, which moves each part.
 fn wide_tuple_comparison(n: usize) -> String {
     let fields = vec!["string"; n].join(", ");
-    include_str!("programs/stage_work/wide_tuple_comparison.hd").replace("FIELDS", &fields)
+    include_str!("../command/programs/stage_work/wide_tuple_comparison.hd")
+        .replace("FIELDS", &fields)
 }
 
 /// `n` operations on a vector of four registers, each legalized to a fixed
 /// count of instructions.
 fn vector_operations(n: usize) -> String {
     let ops = "    x = x.swizzle_dyn(m)\n    total = total + x.reduce_min()\n";
-    include_str!("programs/stage_work/vector_operations.hd").replace("    # ops\n", &ops.repeat(n))
+    include_str!("../command/programs/stage_work/vector_operations.hd")
+        .replace("    # ops\n", &ops.repeat(n))
 }
 
 /// `for` (or `while`) loops nested `n` deep, each level adding one: the

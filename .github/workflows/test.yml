@@ -744,6 +744,8 @@ jobs:
           HD_JOBS: 4
         run: |
           timeout 30 hd fmt --check
+          # The tests of the command, which its cargo test runs.
+          (cd ../crates/hd_command/tests/command && timeout 30 hd fmt --check && timeout 60 hd lint)
           # One cold release build of the whole port: 280 to 295 s with two
           # jobs, so it has the runner's four cores.
           timeout 420 hd test --release --engine wasmtime
@@ -1411,7 +1413,8 @@ jobs:
       # - every test of hd_cache, hd_deps, hd_run and hd_run_wasmtime;
       # - hd_command's tests except the modules in SHARED, which check
       #   language and command logic through `hd` and take no OS branch.
-      #   A new module runs on every OS until it is listed here;
+      #   A new module runs on every OS until it is listed here. Of its tests
+      #   that are hd programs, a push runs the files in SYSTEM;
       # - the CLI cases with an OS-dependent step: a program that uses a host
       #   std module, a fetch from local git remotes into the read-only
       #   dependency cache, or a command that writes outside the build or
@@ -1441,10 +1444,12 @@ jobs:
           HD_STD: ${{ github.workspace }}/target/release/lib/std
           FULL: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
           SHARED: >-
-            repl:: lsp_job:: wat:: pipeline_tests:: test_cmd::
-            affected:: build_wat:: dbg:: doc_links:: doc_name:: doc_tests:: fixing:: lsp::
-            panic_frames:: property_tests:: spread_position:: test_bodies:: tests_block_items::
-            work_report::
+            repl:: lsp_job:: wat:: pipeline_tests:: work_report::
+          # The files of crates/hd_command/tests/command/tests that a push runs.
+          SYSTEM: >-
+            claims_concurrent edit_script fifo http_server instance_cache_edit launcher
+            native_profile node_host_exit reproducible_build resource_limits run_record
+            same_size_edit signals stat_manifest test_env
         run: |
           # Cargo prepends target/release to PATH for Windows DLL lookup.
           # Resolve the commit's compiler before Cargo starts so nested
@@ -1455,6 +1460,7 @@ jobs:
           args=()
           if [ "$FULL" != true ]; then
             for module in $SHARED; do args+=(--skip "$module"); done
+            export HD_COMMAND_TESTS="$SYSTEM"
             cases=$(cd spec/conformance/cli && {
               grep -rlE '^[[:space:]]*use std\.(fs|path|process|net|http|console|io|thread|time|task|sync|random|host)([^a-z_]|$)' --include='*.hd' . || true
               find . -mindepth 2 -maxdepth 2 -name remotes -type d

@@ -235,10 +235,13 @@ const TEXT_V12: &[(&str, &str)] = &[
         "hd.toml",
         "[package]\nname = \"text\"\n\n[capabilities]\nConsole = true\n",
     ),
-    ("src/lib.hd", include_str!("programs/deps/text_v12.hd")),
+    (
+        "src/lib.hd",
+        include_str!("../command/programs/deps/text_v12.hd"),
+    ),
 ];
 
-const APP_MAIN: &str = include_str!("programs/deps/app_main.hd");
+const APP_MAIN: &str = include_str!("../command/programs/deps/app_main.hd");
 
 fn app(world: &World, name: &str, deps: &str, main: &str) -> PathBuf {
     world.package(
@@ -420,7 +423,7 @@ fn selection_takes_the_largest_minimum() {
         ),
         (
             "src/lib.hd",
-            include_str!("programs/deps/selection_takes_the_largest_minimum.hd"),
+            include_str!("../command/programs/deps/selection_takes_the_largest_minimum.hd"),
         ),
     ];
     world.remote(
@@ -443,7 +446,7 @@ fn selection_takes_the_largest_minimum() {
         &world,
         "app",
         "text = \"github.com/acme/text@1.0.0\"\nlint = \"github.com/acme/tools/lint@0.3.0\"\n",
-        include_str!("programs/deps/selection_takes_the_largest_minimum_2.hd"),
+        include_str!("../command/programs/deps/selection_takes_the_largest_minimum_2.hd"),
     );
     ok(&world.hd(&dir, &["fetch"]));
     // text 1.2.0 is selected; selection still read 1.0.0's manifest
@@ -1214,7 +1217,9 @@ fn two_lines_and_a_member_of_one_name_are_three_packages() {
         "text = \"github.com/acme/text@1.0.0\"\n\
          text_v2 = \"github.com/acme/text@2.0.0\"\n\
          mine = { path = \"../text\" }\n",
-        include_str!("programs/deps/two_lines_and_a_member_of_one_name_are_three_packages.hd"),
+        include_str!(
+            "../command/programs/deps/two_lines_and_a_member_of_one_name_are_three_packages.hd"
+        ),
     );
     ok(&world.hd(&ws, &["fetch"]));
     let (stdout, _) = ok(&world.hd(&ws.join("app"), &["run"]));
@@ -1245,7 +1250,8 @@ fn same_named_path_dependencies_are_two_packages() {
             ],
         );
     }
-    let main = include_str!("programs/deps/same_named_path_dependencies_are_two_packages.hd");
+    let main =
+        include_str!("../command/programs/deps/same_named_path_dependencies_are_two_packages.hd");
     let dir = app(
         &world,
         "app",
@@ -1257,7 +1263,7 @@ fn same_named_path_dependencies_are_two_packages() {
     // A mistake names the package by its manifest name.
     std::fs::write(
         dir.join("src/main.hd"),
-        include_str!("programs/deps/same_named_path_dependencies_are_two_packages_2.hd"),
+        include_str!("../command/programs/deps/same_named_path_dependencies_are_two_packages_2.hd"),
     )
     .expect("write");
     let (stdout, stderr) = fails(&world.hd(&dir, &["check"]));
@@ -1273,7 +1279,7 @@ fn same_named_path_dependencies_are_two_packages() {
     .expect("write");
     std::fs::write(
         dir.join("src/main.hd"),
-        include_str!("programs/deps/same_named_path_dependencies_are_two_packages_3.hd"),
+        include_str!("../command/programs/deps/same_named_path_dependencies_are_two_packages_3.hd"),
     )
     .expect("write");
     let (stdout, stderr) = fails(&world.hd(&dir, &["check"]));
@@ -1298,7 +1304,7 @@ fn a_package_reached_twice_is_one_package() {
             ),
             (
                 "src/lib.hd",
-                include_str!("programs/deps/a_package_reached_twice_is_one_package.hd"),
+                include_str!("../command/programs/deps/a_package_reached_twice_is_one_package.hd"),
             ),
         ],
     );
@@ -1311,7 +1317,7 @@ fn a_package_reached_twice_is_one_package() {
             ),
             (
                 "src/lib.hd",
-                include_str!("programs/deps/a_package_reached_twice_is_one_package_2.hd"),
+                include_str!("../command/programs/deps/a_package_reached_twice_is_one_package_2.hd"),
             ),
         ],
     );
@@ -1324,7 +1330,7 @@ fn a_package_reached_twice_is_one_package() {
             ),
             (
                 "src/lib.hd",
-                include_str!("programs/deps/a_package_reached_twice_is_one_package_3.hd"),
+                include_str!("../command/programs/deps/a_package_reached_twice_is_one_package_3.hd"),
             ),
         ],
     );
@@ -1332,7 +1338,7 @@ fn a_package_reached_twice_is_one_package() {
         &world,
         "app",
         "mint = { path = \"../mint\" }\nbank = { path = \"../bank\" }\n",
-        include_str!("programs/deps/a_package_reached_twice_is_one_package_4.hd"),
+        include_str!("../command/programs/deps/a_package_reached_twice_is_one_package_4.hd"),
     );
     let (stdout, _) = ok(&world.hd(&dir, &["run"]));
     assert_eq!(stdout, "5\n");

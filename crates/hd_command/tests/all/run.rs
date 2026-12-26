@@ -194,7 +194,7 @@ fn stdin_runs_as_a_single_file_program() {
         .stdin
         .take()
         .expect("stdin")
-        .write_all(include_bytes!("programs/prints_one.hd"))
+        .write_all(include_bytes!("../command/programs/prints_one.hd"))
         .expect("write stdin");
     let out = child.wait_with_output().expect("hd output");
     assert_eq!(out.status.code(), Some(0), "{out:?}");
@@ -494,7 +494,10 @@ fn remove_deletes_a_requirement_line_by_line() {
                 "money/hd.toml",
                 "[package]\nname = \"money\"\n\n[capabilities]\nConsole = true\n",
             ),
-            ("money/src/lib.hd", include_str!("programs/one.hd")),
+            (
+                "money/src/lib.hd",
+                include_str!("../command/programs/one.hd"),
+            ),
             ("src/main.hd", HELLO),
         ],
     );
@@ -531,7 +534,10 @@ fn fetch_with_path_requirements_only_has_nothing_to_do() {
                 "money/hd.toml",
                 "[package]\nname = \"money\"\n\n[capabilities]\nConsole = true\n",
             ),
-            ("money/src/lib.hd", include_str!("programs/one.hd")),
+            (
+                "money/src/lib.hd",
+                include_str!("../command/programs/one.hd"),
+            ),
             ("src/main.hd", HELLO),
         ],
     );
@@ -763,7 +769,7 @@ fn std_source_json(output: &std::process::Output, module: &str) {
     assert_eq!(rows[1]["status"], 101);
 }
 
-const STALE_STD_MAIN: &str = include_str!("programs/stale_std/main.hd");
+const STALE_STD_MAIN: &str = include_str!("../command/programs/stale_std/main.hd");
 const STD_SOURCE_TEST: &str = "run::std_override_rejects_edited_source";
 
 /// A stale source digest follows `cli.command.std-version` and `cli.exit.hd-failure` (#3153).

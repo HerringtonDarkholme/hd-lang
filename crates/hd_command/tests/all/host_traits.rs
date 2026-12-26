@@ -44,7 +44,7 @@ fn args_hold_the_program_and_its_arguments() {
     let dir = work("host-args");
     write(
         &dir.join("main.hd"),
-        include_str!("programs/host_traits/args_hold_the_program_and_its_arguments.hd"),
+        include_str!("../command/programs/host_traits/args_hold_the_program_and_its_arguments.hd"),
     );
     let out = run(&dir, &["main.hd", "--", "a", "b c", ""]);
     assert_eq!(text(&out.stderr), "");
@@ -52,7 +52,7 @@ fn args_hold_the_program_and_its_arguments() {
     assert!(out.status.success());
 }
 
-const ENV_PROGRAM: &str = include_str!("programs/host_traits/env_program.hd");
+const ENV_PROGRAM: &str = include_str!("../command/programs/host_traits/env_program.hd");
 
 /// `Env` (`std-host.env.*`, `cli.cap.env.*`): a granted variable reads its
 /// value, an ungranted one reads as unset with one notice per name, and
@@ -97,7 +97,9 @@ fn console_input_reads_standard_input_by_lines() {
     let dir = work("host-input");
     write(
         &dir.join("main.hd"),
-        include_str!("programs/host_traits/console_input_reads_standard_input_by_lines.hd"),
+        include_str!(
+            "../command/programs/host_traits/console_input_reads_standard_input_by_lines.hd"
+        ),
     );
     let mut child = hd(&dir, &["main.hd"])
         .stdin(Stdio::piped())
@@ -128,7 +130,7 @@ fn process_runs_a_granted_host_program() {
     let dir = work("host-process");
     write(
         &dir.join("main.hd"),
-        include_str!("programs/host_traits/process_runs_a_granted_host_program.hd"),
+        include_str!("../command/programs/host_traits/process_runs_a_granted_host_program.hd"),
     );
     let out = run(
         &dir,
@@ -154,7 +156,9 @@ fn the_default_test_runner_keeps_snapshot_files() {
     );
     write(
         &dir.join("src/lib.hd"),
-        include_str!("programs/host_traits/the_default_test_runner_keeps_snapshot_files.hd"),
+        include_str!(
+            "../command/programs/host_traits/the_default_test_runner_keeps_snapshot_files.hd"
+        ),
     );
     let snap = dir.join("__snapshots__/pkg/greets-ada--1.snap");
     let out = run(&dir, &["test"]);
@@ -183,7 +187,7 @@ fn the_default_test_runner_keeps_snapshot_files() {
     );
 }
 
-const TIMEOUT_TESTS: &str = include_str!("programs/host_traits/timeout_tests.hd");
+const TIMEOUT_TESTS: &str = include_str!("../command/programs/host_traits/timeout_tests.hd");
 
 /// `TestRunner.report_timeout` (`std-testing.option.timeout-any-duration`,
 /// `.timeout-at-run`, `std-testing.runner.timeout`): a body that never
@@ -220,11 +224,13 @@ fn a_sleep_past_the_timeout_fails_the_case() {
     );
     write(
         &dir.join("src/lib.hd"),
-        include_str!("programs/host_traits/a_sleep_past_the_timeout_fails_the_case.hd"),
+        include_str!("../command/programs/host_traits/a_sleep_past_the_timeout_fails_the_case.hd"),
     );
     write(
         &dir.join("tests/naps.hd"),
-        include_str!("programs/host_traits/a_sleep_past_the_timeout_fails_the_case_2.hd"),
+        include_str!(
+            "../command/programs/host_traits/a_sleep_past_the_timeout_fails_the_case_2.hd"
+        ),
     );
     let out = run(&dir, &["test", "--format", "json"]);
     let stdout = text(&out.stdout);
@@ -242,7 +248,7 @@ fn a_sleep_past_the_timeout_fails_the_case() {
     assert_eq!(out.status.code(), Some(1), "{stdout}");
 }
 
-const SYS_PROGRAM: &str = include_str!("programs/host_traits/sys_program.hd");
+const SYS_PROGRAM: &str = include_str!("../command/programs/host_traits/sys_program.hd");
 
 /// `Sys` (`std-host.sys.*`, `cli.cap.scope.sys-method-name`): the host's operating system
 /// and architecture by std's names, its host name and processor count;
@@ -277,7 +283,7 @@ fn sys_locations_match_the_launcher_and_working_directory() {
     let dir = work("host-sys-locations");
     write(
         &dir.join("main.hd"),
-        include_str!("programs/host_traits/locations.hd"),
+        include_str!("../command/programs/host_traits/locations.hd"),
     );
     let cwd = hd_run::canonicalize(&dir).expect("cwd");
     let exe = hd_run::canonicalize(Path::new(env!("CARGO_BIN_EXE_hd"))).expect("launcher");
@@ -328,11 +334,11 @@ fn sys_locations_are_scoped_to_named_test_children() {
     write(&dir.join("src/lib.hd"), "pub fn ready() -> bool: true\n");
     write(
         &dir.join("tasks/probe.hd"),
-        include_str!("programs/host_traits/locations.hd"),
+        include_str!("../command/programs/host_traits/locations.hd"),
     );
     write(
         &dir.join("tests/run.hd"),
-        include_str!("programs/host_traits/locations_test.hd"),
+        include_str!("../command/programs/host_traits/locations_test.hd"),
     );
     std::fs::create_dir(dir.join("kid")).expect("child cwd");
     let cwd = hd_run::canonicalize(dir.join("kid")).expect("child cwd");
@@ -429,7 +435,7 @@ fn http_server() -> u16 {
     port
 }
 
-const HTTP_PROGRAM: &str = include_str!("programs/host_traits/http_program.hd");
+const HTTP_PROGRAM: &str = include_str!("../command/programs/host_traits/http_program.hd");
 
 /// `Http` (`std-http.send.*`, `cli.cap.scope.host`, `.redirect`): a
 /// request to a granted host completes with every status as a response,
@@ -512,12 +518,12 @@ fn http_reaches_a_granted_host_from_an_integration_test() {
     write(
         &dir.join("src/lib.hd"),
         include_str!(
-            "programs/host_traits/http_reaches_a_granted_host_from_an_integration_test.hd"
+            "../command/programs/host_traits/http_reaches_a_granted_host_from_an_integration_test.hd"
         ),
     );
     write(
         &dir.join("tests/fetch.hd"),
-        &include_str!("programs/host_traits/http_package_fetch.hd")
+        &include_str!("../command/programs/host_traits/http_package_fetch.hd")
             .replace("__PORT__", &port.to_string()),
     );
     let out = run(&dir, &["test"]);
@@ -530,7 +536,7 @@ fn http_reaches_a_granted_host_from_an_integration_test() {
     assert!(out.status.success());
 }
 
-const NET_PROGRAM: &str = include_str!("programs/host_traits/net_program.hd");
+const NET_PROGRAM: &str = include_str!("../command/programs/host_traits/net_program.hd");
 
 /// A free loopback TCP port.
 fn free_port() -> u16 {
@@ -606,7 +612,7 @@ fn http_requests_carry_a_host_header() {
     let dir = work("host-http-host");
     write(
         &dir.join("main.hd"),
-        include_str!("programs/host_traits/http_requests_carry_a_host_header.hd"),
+        include_str!("../command/programs/host_traits/http_requests_carry_a_host_header.hd"),
     );
     let base = format!("http://127.0.0.1:{port}");
     let out = run(&dir, &["--cap", "Http=127.0.0.1", "main.hd", "--", &base]);
@@ -701,7 +707,7 @@ fn process_status_inherits_streams_and_console_detects_pipes() {
     let dir = work("host-process-status");
     write(
         &dir.join("main.hd"),
-        include_str!("programs/host_traits/process_status_inherits_streams.hd"),
+        include_str!("../command/programs/host_traits/process_status_inherits_streams.hd"),
     );
     let engines = [
         "node",
@@ -759,11 +765,11 @@ fn process_status_hands_off_and_restores_the_controlling_terminal() {
     let dir = work("host-process-terminal");
     write(
         &dir.join("main.hd"),
-        include_str!("programs/host_traits/process_status_terminal.hd"),
+        include_str!("../command/programs/host_traits/process_status_terminal.hd"),
     );
     write(
         &dir.join("terminal.py"),
-        include_str!("programs/host_traits/process_status_terminal.py"),
+        include_str!("../command/programs/host_traits/process_status_terminal.py"),
     );
     let engines = [
         "node",
@@ -801,11 +807,11 @@ fn console_sizes_query_the_selected_tty_stream() {
     let dir = work("host-console-sizes");
     write(
         &dir.join("main.hd"),
-        include_str!("programs/host_traits/console_sizes.hd"),
+        include_str!("../command/programs/host_traits/console_sizes.hd"),
     );
     write(
         &dir.join("sizes.py"),
-        include_str!("programs/host_traits/console_sizes.py"),
+        include_str!("../command/programs/host_traits/console_sizes.py"),
     );
     let engines = [
         "node",

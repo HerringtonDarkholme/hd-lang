@@ -1,0 +1,30 @@
+## The goal-metrics fixtures (`bench/metrics/fixtures/`) check clean with this
+## `hd`, and each mistake program reports its expected code, so a language
+## change that breaks one fails here rather than in the next daily metrics run
+## (the hd task `check-metrics-fixtures`, #831).
+use pkg.{checkout, place, tested, unix}
+
+it("checks the metrics fixtures"):
+    unix()
+    at := place!("metrics", [])
+    ran := at.through!(
+        "bash",
+        [
+            "scripts/hd-tools.sh",
+            "check-metrics-fixtures",
+            "--hd",
+            "\"${tested!()}\"",
+            "--cache",
+            at.cache.to_string(),
+        ],
+    )
+        .current_dir(checkout!())
+        .env("HD", tested!())
+        .env_remove("HD_STD")
+        .run!()
+        .unwrap()
+    assert_equal(
+        ran.status,
+        0,
+        "the fixtures do not check; update bench/metrics/fixtures/:\n${ran.stdout}${ran.stderr}",
+    )

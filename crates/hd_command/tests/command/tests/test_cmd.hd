@@ -1,0 +1,178 @@
+## `hd test` on `tests/cases/samples/testing` (M4c): exact output and exit
+## status of passing, failing, panicking and ignored cases, a body whose `?`
+## returns an error (`module.testing.err-runner-source-report`), `--filter`, a
+## warm second run, and the same output on one thread and on several
+## (`cli.jobs.result`).
+use pkg.{Place, checkout, exits, has_wasmtime, place, std_lines, unix, wasmtime}
+use std.fs.{FsRead, FsWrite}
+use std.host.Env
+use std.process.Process
+use std.testing.{TestRunner, temp_dir}
+
+# The sample package itself, with this test's cache.
+fn sample!() -> Place $ FsRead + TestRunner:
+    Place {
+        root: checkout!().join("crates/hd_command/tests/cases/samples/testing"),
+        cache: temp_dir().join("cache"),
+    }
+
+let EMPTY: string = "PANIC cart.hd:53: finds the cheapest of none\n    panic: index-out-of-bounds: list index out of bounds\n    <std>/collections/list.hd:LINE std.collections.list.List.index\n    cart.hd:18 checkout.cart.cheapest\n    cart.hd:54 test \"finds the cheapest of none\"\n    repro: hd test cart.hd --filter \"finds the cheapest of none\"\n"
+
+# Every case of the package, in content order: `cart` before `money`, then
+# registration order. Passes are quiet.
+fn all() -> string:
+    before := [
+        "PANIC cart.hd:50: sums a discount wrong",
+        "    panic: assertion-failed: ten less two: actual 8, expected 7",
+        "    <std>/testing.hd:LINE std.testing.check_equal",
+        "    cart.hd:51 test \"sums a discount wrong\"",
+        "    repro: hd test cart.hd --filter \"sums a discount wrong\"",
+        "",
+    ]
+    after := [
+        "FAIL cart.hd:59: expects a panic that never comes",
+        "    the case completed, but it expects the panic `assertion-failed`",
+        "    repro: hd test cart.hd --filter \"expects a panic that never comes\"",
+        "IGNORED cart.hd:62: waits for a slow price service (needs the price service)",
+        "PANIC cart.hd:65: adds two and two",
+        "    panic: assertion-failed: two and two make five",
+        "    <std>/testing.hd:LINE std.testing.assert",
+        "    cart.hd:66 test \"adds two and two\"",
+        "    repro: hd test cart.hd --filter \"adds two and two\"",
+        "FAIL cart.hd:68: parses quantities",
+        "    not a quantity: lots",
+        "    repro: hd test cart.hd --filter \"parses quantities\"",
+        "test result: FAILED. 6 passed; 5 failed; 1 ignored",
+        "",
+    ]
+    before.join("\n") + EMPTY + after.join("\n")
+
+it("reports each outcome, cold then warm"):
+    at := sample!()
+    for round in ["cold", "warm"]:
+        ran := at.hd!(["test"])
+        assert_equal(std_lines(ran.stdout), all(), "$round: ${ran.stderr}")
+        exits(&ran, 1)
+
+it("prints the same on one thread and on several"):
+    at := sample!()
+    for jobs in ["1", "4"]:
+        ran := at.hd!(["test", "--jobs", jobs])
+        assert_equal(std_lines(ran.stdout), all(), "--jobs $jobs")
+        exits(&ran, 1)
+
+it("runs the cases that a filter selects"):
+    at := sample!()
+    passed := at.hd!(["test", "--filter", "fresh start"])
+    assert_equal(
+        (passed.stdout, passed.status),
+        ("test result: ok. 2 passed; 0 failed; 0 ignored\n", 0),
+    )
+    failed := at.hd!(["test", "cart.hd", "--filter", "cheapest"])
+    assert_equal(
+        std_lines(failed.stdout),
+        EMPTY + "test result: FAILED. 0 passed; 1 failed; 0 ignored\n",
+    )
+    exits(&failed, 1)
+
+it("runs a file's module and refuses a filter that selects nothing"):
+    at := sample!()
+    ran := at.hd!(["test", "money.hd"])
+    assert_equal((ran.stdout, ran.status), ("test result: ok. 2 passed; 0 failed; 0 ignored\n", 0))
+    # cli.test.filter.none
+    missed := at.hd!(["test", "money.hd", "--filter", "euro"])
+    exits(&missed, 101)
+    assert_equal(
+        missed.stderr,
+        "error: no test case of `money.hd` has a name that contains `euro`\n",
+    )
+    # cli.command.positional.package-directory
+    exits(&at.hd!(["test", "."]), 101)
+
+# `cli.json.test.result`, `cli.json.test.order`: one test object per case in
+# content order, then the summary with the counts and status 1 when a case
+# failed. A body that returns an `.Err` fails with the error's report as its
+# message, on standard output (`module.testing.err-runner-source-report`).
+it("lists test objects and then the summary as JSON"):
+    ran := sample!().hd!(["test", "--format", "json"])
+    exits(&ran, 1)
+    assert_equal(ran.stderr, "")
+    lines := [for line in ran.stdout.lines() => line]
+    assert_equal(lines.len(), 13, ran.stdout)
+    # cost: one step per case.
+    for line in lines.iter().take(12):
+        assert(line.starts_with("{\"kind\":\"test\",\"name\":"), *line)
+    for part in [
+        "{\"kind\":\"test\",\"name\":\"sums a discount wrong\",\"outcome\":\"failed\",\"message\":\"panic: assertion-failed: ten less two: actual 8, expected 7\"}",
+        "\"name\":\"waits for a slow price service\",\"outcome\":\"ignored\",\"message\":\"needs the price service\"}",
+        "{\"kind\":\"test\",\"name\":\"parses quantities\",\"outcome\":\"failed\",\"message\":\"not a quantity: lots\"}",
+    ]:
+        assert(ran.stdout.contains(part), ran.stdout)
+    assert_equal(
+        lines[12],
+        "{\"kind\":\"summary\",\"errors\":0,\"warnings\":0,\"passed\":6,\"failed\":5,\"ignored\":1,\"status\":1}",
+    )
+
+# `cli.exit.hd-failure`: a report that cannot reach standard output fails
+# `hd test` with an error on standard error, in text and JSON alike. Status 1
+# with nothing on standard error would name no failing case and no reason
+# (#3269).
+it("fails with its reason when standard output refuses the report"):
+    unix()
+    at := sample!()
+    # The reader of the pipe ends at once, so every write to it fails.
+    script := "{ \"\$0\" \"\$@\"; echo \"status \$?\" >&2; } | :"
+    for format in ["text", "json"]:
+        ran := at.shell!(script, ["test", "--format", format]).run!().unwrap()
+        assert(
+            ran.stderr.starts_with(
+                "error: `hd test` could not write its report to standard output: ",
+            ),
+            ran.stderr,
+        )
+        assert(ran.stderr.ends_with("status 101\n"), ran.stderr)
+
+# A package of 5,000 cases, 20 in each of 250 modules that each have five
+# functions of their own, with a failing case in the first module and in the
+# last (#2035's generator).
+fn split_suite() -> List[(string, string)]:
+    let mut files = [("hd.toml", "[package]\nname = \"split\"\n")]
+    # cost: one step per case of the suite.
+    for m in 0..250:
+        functions := [for f in 0..5 => "fn f$f(x: i32) -> i32: x * ${f + 2} + $m\n"]
+        cases := [for c in 0..20 => "    it(\"m$m case $c\"):\n        assert_equal(f${c % 5}(+$c), +${(if c == 7 && m % 249 == 0: 0 else: c)} * ${c % 5 + 2} + $m)\n"]
+        files.push(
+            (
+                "m$m/m.hd",
+                "use std.testing.assert_equal\n\n${functions.join("")}\ntests:\n${cases.join("")}",
+            ),
+        )
+    files
+
+# A suite large enough to split into chunks at the measured price
+# (`docs/compiler/engines-and-test-runner.md` §19.1) reports as one program
+# does: its cases in content order, each failure with its frames and `repro:`
+# line, the same on each engine. Only Node, whose instances cost work per
+# defined function, runs the chunks: wasmtime links and compiles one program.
+fn split!(engine: string) -> void $ Env + FsRead + FsWrite + Process + TestRunner:
+    at := place!("split", split_suite())
+    trace := at.root.join("trace.json").to_string()
+    ran := at.command!(["test", "--engine", engine]).env("HD_TRACE", trace).run!().unwrap()
+    failure := fn(m: i32) -> string:
+        "PANIC m$m/m.hd:24: m$m case 7\n    panic: assertion-failed: actual ${28 + m}, expected $m\n    <std>/testing.hd:LINE std.testing.check_equal\n    m$m/m.hd:25 test \"m$m case 7\"\n    repro: hd test m$m/m.hd --filter \"m$m case 7\"\n"
+    assert_equal(
+        std_lines(ran.stdout),
+        failure(0) + failure(249) + "test result: FAILED. 4998 passed; 2 failed; 0 ignored\n",
+        ran.stderr,
+    )
+    exits(&ran, 1)
+    if has_wasmtime():
+        linked := at.read!("trace.json").count("\"link: finish\"")
+        assert_equal(linked > 1, engine == "node", "$linked programs linked")
+
+it("reports a suite split into chunks as one program on Node"):
+    split!("node")
+
+it("reports the same suite as one program on Wasmtime"):
+    wasmtime()
+    split!("wasmtime")

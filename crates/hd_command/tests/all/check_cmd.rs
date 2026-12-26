@@ -35,7 +35,7 @@ fn check_at(cwd: &Path, dir: &Scratch, args: &[&str]) -> Ran {
         .into()
 }
 
-const CLEAN: &str = include_str!("programs/prints_ok.hd");
+const CLEAN: &str = include_str!("../command/programs/prints_ok.hd");
 const BROKEN: &str = include_str!("../../../../spec/conformance/cli/json-run/broken.hd");
 
 /// The number after `"modules_checked":` in a summary line.
@@ -106,7 +106,7 @@ fn an_unwritable_cache_warns_once_and_the_check_succeeds() {
 /// the front stage's with an unoptimized `hd`, so one command alone is a check.
 #[test]
 fn a_cache_that_is_no_directory_changes_no_result() {
-    let broken = include_str!("programs/unknown_name.hd");
+    let broken = include_str!("../command/programs/unknown_name.hd");
     for (name, source, args, status, line) in [
         (
             "clean",
@@ -174,15 +174,23 @@ fn a_symlink_cycle_under_src_is_skipped() {
 fn check_file_checks_only_the_modules_it_reaches() {
     let dir = package(
         "hd-check-file-reach",
-        include_str!("programs/reach/main.hd"),
+        include_str!("../command/programs/reach/main.hd"),
     );
     crate::own_objects(&dir.cache());
-    std::fs::write(dir.join("util.hd"), include_str!("programs/reach/util.hd")).expect("write");
-    std::fs::write(dir.join("side.hd"), include_str!("programs/reach/side.hd")).expect("write");
+    std::fs::write(
+        dir.join("util.hd"),
+        include_str!("../command/programs/reach/util.hd"),
+    )
+    .expect("write");
+    std::fs::write(
+        dir.join("side.hd"),
+        include_str!("../command/programs/reach/side.hd"),
+    )
+    .expect("write");
     std::fs::create_dir_all(dir.join("extra")).expect("mkdir");
     std::fs::write(
         dir.join("extra/broken.hd"),
-        include_str!("programs/reach/broken.hd"),
+        include_str!("../command/programs/reach/broken.hd"),
     )
     .expect("write");
     let r = check(&dir, &["--format", "json", "main.hd"]);

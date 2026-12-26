@@ -22,7 +22,7 @@ B none, with the same diagnostics.
 
 ### 8.2 Incremental Soundness
 
-`crates/hd_command/tests/all/edit_script.rs` applies a fixed sequence of
+`crates/hd_command/tests/command/tests/edit_script.hd` applies a fixed sequence of
 package edits and compares each warm `hd check` with a clean check over
 a cache containing std alone. It also checks a second checkout path.
 `same_size_edit.rs` covers an edit through `hd build`.

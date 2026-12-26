@@ -20,7 +20,7 @@ fn write(path: &Path, text: &str) {
     std::fs::write(path, text).unwrap();
 }
 
-const PROGRAM: &str = include_str!("programs/install/program.hd");
+const PROGRAM: &str = include_str!("../command/programs/install/program.hd");
 
 impl Case {
     fn new(label: &str) -> Self {
@@ -226,7 +226,7 @@ fn updates_preserve_old_commands_on_failure_and_deny_is_one_time() {
     write(
         &other.join("src/main.hd"),
         include_str!(
-            "programs/install/updates_preserve_old_commands_on_failure_and_deny_is_one_time.hd"
+            "../command/programs/install/updates_preserve_old_commands_on_failure_and_deny_is_one_time.hd"
         ),
     );
     rejected(
@@ -243,7 +243,7 @@ fn updates_preserve_old_commands_on_failure_and_deny_is_one_time() {
     write(
         &c.app.join("src/main.hd"),
         include_str!(
-            "programs/install/updates_preserve_old_commands_on_failure_and_deny_is_one_time_2.hd"
+            "../command/programs/install/updates_preserve_old_commands_on_failure_and_deny_is_one_time_2.hd"
         ),
     );
     assert_eq!(c.install().status.code(), Some(101));
@@ -314,7 +314,7 @@ fn install_time_path_grants_do_not_follow_the_callers_package() {
     write(
         &c.app.join("src/main.hd"),
         include_str!(
-            "programs/install/install_time_path_grants_do_not_follow_the_callers_package.hd"
+            "../command/programs/install/install_time_path_grants_do_not_follow_the_callers_package.hd"
         ),
     );
     let inside = c.app.join("data/value.txt");
