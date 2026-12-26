@@ -1,0 +1,52 @@
+name: Probe
+
+on:
+  push:
+    branches: [claude/project-thread-zv9mmy]
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - parallel:
+          - name: Fails
+            run: sleep 2; echo "A=1" >> "$GITHUB_ENV"; exit 1
+          - name: Slower and passes
+            run: sleep 6; echo "still ran"; echo "B=1" >> "$GITHUB_ENV"
+          - name: Fails fast
+            run: exit 1
+      - name: After, whatever happened
+        if: ${{ !cancelled() }}
+        run: echo "after A=$A B=$B"
+      - name: Background
+        id: bg
+        if: ${{ !cancelled() }}
+        background: true
+        run: sleep 5; echo bg done
+      - name: Beside it
+        if: ${{ !cancelled() }}
+        run: echo beside
+      - wait: [bg]
+      - parallel:
+          - name: In a second group after a failure
+            if: ${{ !cancelled() }}
+            run: echo "second group ran"
+      - name: Skipped after a failure
+        run: echo "must be skipped"
+
+  # A foreground step fails first: does the wait still wait?
+  foreground:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Background
+        id: bg
+        background: true
+        run: sleep 15; echo bg done
+      - name: Fails
+        run: exit 1
+      - wait: [bg]
+      - name: After the wait
+        if: ${{ !cancelled() }}
+        run: date
