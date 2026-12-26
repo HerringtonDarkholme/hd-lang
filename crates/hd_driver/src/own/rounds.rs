@@ -12,9 +12,7 @@ use hd_tir::ir::NONE;
 use super::super::opt_stage::{Made, WALK};
 use super::super::{Env, ProgramTables, Run, lock};
 use super::walk::{Facts, Form};
-use super::{
-    Component, Expanded, Inlined, Node, OwnWork, OwnedProbe, Store, Stored, deep, reading,
-};
+use super::{Component, Expanded, Inlined, Node, OwnedProbe, Store, Stored, deep, reading};
 
 /// What a round finds of a body, as `pkg.program.walk` reads it.
 const ELSEWHERE: u8 = 0;
@@ -142,10 +140,7 @@ impl Env<'_> {
         let found = if let &[n] = nodes {
             vec![run.reach(self, n, true)]
         } else {
-            hd_sched::par_map(nodes, |&n| {
-                let _work = OwnWork::enter();
-                run.with_env(p, |env| run.reach(env, n, false))
-            })
+            hd_sched::par_map(nodes, |&n| run.with_env(p, |env| run.reach(env, n, false)))
         };
         let made = found.iter().filter(|f| matches!(f, Reached::Made(..)));
         if !whole && nodes.len() > 1 {
@@ -278,7 +273,6 @@ impl Run<'_> {
             return Vec::new();
         }
         let found = hd_sched::par_map(&fresh, |&n| {
-            let _work = OwnWork::enter();
             self.with_env(p, |env| self.probe_owned(env, n))
         });
         let mut next = Vec::new();

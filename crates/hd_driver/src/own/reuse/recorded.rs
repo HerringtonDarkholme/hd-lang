@@ -33,9 +33,8 @@ pub(crate) struct Summary {
     pub(crate) fields: Section,
     /// What the `own` view alone says of it ([`crate::own::summary_line`]).
     pub(crate) view: Section,
-    /// The value parameters its callers pass with no count, a bit each
-    /// (`Env::lent_mask`); a recursive component's member's are its fixed
-    /// point.
+    /// The value parameters its callers pass with no count, a bit each; a
+    /// recursive component's member's are its fixed point.
     pub(crate) lends: u64,
     /// The reference parameters its exclusive copy relies on: 0 where it
     /// has none.

@@ -38,7 +38,7 @@ use hd_diag::{Code, DiagBuf, Severity};
 use hd_iface::iface::IfaceIndex;
 use hd_iface::{Item, ItemData, Items, ModOut, Names, Src, UnitIface};
 use hd_intern::{PathTable, ShardedInterner};
-use hd_mono::layout::{LayoutEnv, StdKind};
+use hd_mono::layout::LayoutEnv;
 use hd_mono::{Collected, HostItems, ProgramEnv};
 use hd_project::{
     MemorySources, ModuleGraph, ModuleTable, PackageIn, Role, Scope, SourceEntry, SourceSet,
@@ -46,10 +46,7 @@ use hd_project::{
 use hd_sched::{ExtTask, SerialOrder, SerialScheduler, Spawn, TaskGraph, TaskId, TaskKind};
 use hd_syntax::Parse;
 use hd_tir::Body;
-use hd_types::solver::{
-    Declarations, GlobalMemo, ImplUniverseId, Impls, MemberStep, OwnerMap, SealedTraits,
-    TuplePlans, TypeDecl, UnitImpls, UniverseImpls,
-};
+use hd_types::impls::{ImplTable, MemberStep, OwnerMap, UnitImpls};
 use hd_types::{InternPool, Ty, TyData, TyList};
 pub use hd_wasm::views::{CountAction, CountOperation};
 pub use hd_wasm::{FunctionOrigins, InstructionOrigin, StaticData};
@@ -800,9 +797,6 @@ pub struct Output {
     pub tests: Vec<TestCase>,
     /// Items in the run's global `InternPool` at the end (a size counter).
     pub pool_items: u32,
-    /// The trait solver's memo hits and misses over the run (a counter;
-    /// with several threads it varies from run to run).
-    pub memo: hd_types::solver::MemoStats,
     /// With [`Packages::session`] and a linked module: what the module adds
     /// to the session, its exports and the inits it runs. Once the module
     /// has run, the caller adds it ([`Session::add`]) before building the
@@ -1004,18 +998,13 @@ struct ProgramTables {
     /// The build ID (`Env::build_id`), made once per build.
     build_id: OnceLock<u64>,
     bodies: Bodies,
-    /// The program's impl universe: every unit of the program. A build
-    /// sees the whole program, so the universe is not narrowed to a
-    /// closure (`crates/hd_check/DESIGN.md` (trait solver) §3.2).
-    universe: ImplUniverseId,
-    extra: Arc<UniverseImpls>,
     /// A test program's impls that no unit table holds: those of the
     /// `tests:` blocks, which only the test role checks
     /// (`names.tests.module-items`, `module.test.code`). The program view
     /// reads them as its own table, so a memo entry that probed one is
     /// never shared with a library-role context, nor one of theirs used
     /// here. Empty outside a test run.
-    test_impls: hd_types::solver::ImplTable,
+    test_impls: ImplTable,
     /// Each closure type's run-time tuple (`LayoutEnv::closure_repr`),
     /// made once from its item's decoded body.
     closure_reprs: Mutex<HashMap<Ty, Option<Ty>>>,
@@ -1914,9 +1903,6 @@ impl Drop for Owed<'_> {
     }
 }
 
-type ContextUniverse = (contexts::UnitSet, ImplUniverseId, Arc<UniverseImpls>);
-type ContextUniverses = HashMap<Option<usize>, ContextUniverse>;
-
 struct Run<'a> {
     /// The attached analysis consumer, when a lint run asked for one.
     lint: Option<analysis::Lint<'a>>,
@@ -1978,10 +1964,6 @@ struct Run<'a> {
     cache_verification: CacheVerification,
     /// Checked-body verification policy captured for this run.
     verify_tir: bool,
-    /// The run's key for the layout cache its bodies share on each
-    /// thread outside a link (`hd_mono::held::cached_for_run`): unique per
-    /// run in the process, so no body reads another run's layouts.
-    layout_key: u64,
     /// The release summaries of the bodies the passes ran over
     /// (`own.rs`); `None` in a dev build, which computes none.
     summaries: Option<Box<own::Summaries>>,
@@ -2110,29 +2092,10 @@ struct Run<'a> {
 #[derive(Default)]
 struct RunCaches {
     host_selectors: OnceLock<HashMap<DefId, Vec<String>>>,
-    memo: Box<GlobalMemo>,
     /// Which unit declares what (`crates/hd_check/DESIGN.md` (trait solver) §3.2), built on first use.
     owners: OnceLock<OwnerMap>,
-    /// The units whose impls were built, in id order: the program view's
-    /// walk (`Run::with_env`), built once per run.
-    built_units: OnceLock<Vec<u32>>,
-    /// The run's layout memo, keyed by type id (`own::TypeFacts`): the
-    /// facts the ownership passes ask of a type, each computed once per run
-    /// from its parts' entries. Whether it holds a counted leaf, whether
-    /// it is a local reference or a counted owning reference, and what
-    /// references it may hold.
-    own_types: Mutex<own::TypeTable>,
-    /// Whether a value of a type may be copied, per run (`own.rs`,
-    /// `Env::copies`).
-    copy_types: Mutex<own::CopyFacts>,
-    /// Whether a value of a type holds a `std.rt.Drop` value, per run
-    /// (`Env::holds_drop_value`): each type and its parts answered once,
-    /// however many bodies ask.
-    drop_types: Mutex<HashMap<Ty, bool>>,
     /// Checked-body pass-through result facts, independent of summary order.
     own_return_shapes: Mutex<HashMap<DefId, Arc<OnceLock<Option<u8>>>>>,
-    /// Borrowed-result layout eligibility at a concrete instance, queried once.
-    own_return_layouts: Mutex<HashMap<own::Node, Arc<OnceLock<Option<u8>>>>>,
     /// Each generic instance's body after the passes
     /// (`ProgramEnv::instance_body`), owned once by the bottom-up walk
     /// (`own::Run::owned_bottom_up`); `None` where the passes refused it.
@@ -2146,7 +2109,6 @@ struct RunCaches {
     /// Whether each instance argument only names toolchain declarations.
     std_arguments: Mutex<HashMap<Ty, bool>>,
     language_metadata: OnceLock<Option<contexts::Metadata>>,
-    context_universes: Mutex<ContextUniverses>,
     iface_index: IfaceIndex,
     /// The root package's modules, package-relative, that declare a host
     /// trait its manifest binds to a C provider: their entries stay whole
@@ -3751,10 +3713,6 @@ fn run_setup<'r>(
             packages.checked,
             packages.verify_tir,
         ),
-        layout_key: {
-            static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        },
         summaries: gates.runs(Step::Summarize).then(Box::default),
         own_canons: Mutex::new(hd_mono::layout::CanonMemo::default()),
         fetched: std::iter::once(false)
@@ -4176,7 +4134,6 @@ fn run_output(
         fixture_notes: run.fixture_notes.get().cloned().unwrap_or_default(),
         fixture_layouts: run.fixture_layouts.get().cloned().unwrap_or_default(),
         pool_items: run.pool.item_count(),
-        memo: run.memo.stats(),
         session_added,
         target: packages.target,
         features: packages.features,
@@ -4333,7 +4290,6 @@ fn stored_output(
         fixture_layouts: Vec::new(),
         tests: Vec::new(),
         pool_items: 0,
-        memo: hd_types::solver::MemoStats::default(),
         session_added: None,
         target: packages.target,
         features: packages.features,
@@ -8359,24 +8315,14 @@ impl Run<'_> {
         // One actual interface registration, not a closure-sized copy.
         work::context_item_step();
         let impls = self.unit_impls(unit)?;
-        let mut owner_heads = hd_types::context_map::Map::default();
-        for &code in &impls.owner_codes {
-            owner_heads.insert(u128::from(code), contexts::UnitSet::singleton(unit.raw()).0);
-        }
         Some(contexts::Metadata {
             missing: false,
             providers: false,
             reach: contexts::UnitSet::singleton(unit.raw()),
-            owner_heads,
             universe: if impls.in_universe() {
                 contexts::UnitSet::singleton(unit.raw())
             } else {
                 contexts::UnitSet::default()
-            },
-            universe_data: if impls.in_universe() {
-                Arc::new(UniverseImpls::unit(unit, impls))
-            } else {
-                Arc::default()
             },
         })
     }
@@ -8411,24 +8357,6 @@ impl Run<'_> {
             units: metadata.reach.clone(),
             metadata,
         })
-    }
-
-    fn metadata_universe(
-        &self,
-        metadata: &contexts::Metadata,
-    ) -> (ImplUniverseId, Arc<UniverseImpls>) {
-        let set = &metadata.universe;
-        let mut cache = lock(&self.context_universes);
-        let key = set.0.identity();
-        if let Some((_, id, extra)) = cache.get(&key) {
-            return (*id, Arc::clone(extra));
-        }
-        let id = ImplUniverseId(u32_of(cache.len()));
-        let extra = Arc::clone(&metadata.universe_data);
-        // Retain the root: allocator address reuse cannot alias universes.
-        // Independent equal roots may miss reuse, but never share wrong answers.
-        cache.insert(key, (set.clone(), id, Arc::clone(&extra)));
-        (id, extra)
     }
 
     /// What the check stage gave of module `m`. Each module has its own call,
@@ -9248,18 +9176,12 @@ impl Run<'_> {
                 items.add_interface(i);
             }
         }
-        let mut members = Vec::new();
         let mut listed = HashSet::default();
-        for f in 0..self.table.units.len() {
-            let fid = UnitId::from_raw(u32_of(f));
-            let Some(fi) = self.unit_impls(fid) else {
-                continue;
-            };
-            if !test_role_impls.is_empty() {
-                listed.extend(fi.table.def.iter().copied());
-            }
-            if fi.in_universe() {
-                members.push((fid, fi));
+        if !test_role_impls.is_empty() {
+            for f in 0..self.table.units.len() {
+                if let Some(fi) = self.unit_impls(UnitId::from_raw(u32_of(f))) {
+                    listed.extend(fi.table.def.iter().copied());
+                }
             }
         }
         // A `tests:` block's impls are in its module's test-role entry but
@@ -9303,9 +9225,6 @@ impl Run<'_> {
         items.std.known = (0..self.paths.len())
             .map(|_| std::sync::atomic::AtomicU32::new(0))
             .collect();
-        let roots: Vec<_> = members.iter().map(|(unit, _)| *unit).collect();
-        let metadata = self.context_metadata(&roots, None)?;
-        let (universe, extra) = self.metadata_universe(&metadata);
         let _ = self.program.set(Box::new(ProgramTables {
             items,
             supplied_rets: Mutex::new(HashMap::default()),
@@ -9318,8 +9237,6 @@ impl Run<'_> {
                 bad: std::sync::atomic::AtomicBool::new(false),
                 own_error: Mutex::new(None),
             },
-            universe,
-            extra,
             test_impls,
             closure_reprs: Mutex::new(HashMap::default()),
             drop_impls: OnceLock::new(),
@@ -10032,11 +9949,12 @@ impl Run<'_> {
         let mut host_refs: Vec<(Ty, (DefId, TyList))> = Vec::new();
         let mut host_ref_keys: HashSet<Ty> = HashSet::default();
         let host_provider = names.item(ENTRY_MODULE, "host_provider");
-        for d in std::iter::once(root)
+        let rooted: Vec<DefId> = std::iter::once(root)
             .chain(roots.iter().map(|(d, _)| *d))
             .chain(all_inits.iter().copied())
-        {
-            for key in env.row_keys(d, TyList::EMPTY) {
+            .collect();
+        for keys in env.root_keys(&rooted) {
+            for key in keys {
                 let TyData::TraitValue { .. } = self.pool.get(key) else {
                     continue;
                 };
@@ -10290,7 +10208,7 @@ impl Run<'_> {
                 )?;
                 // The whole program's pass ran over the full collection.
                 c.collected
-                    .decide_lending(&|item, args| env.decided_lent_mask(env.node(item, args)));
+                    .decide_lending(&|item, args| env.program_lent(env.node(item, args)));
                 Some(c)
             })
         });
@@ -11290,7 +11208,7 @@ impl Run<'_> {
         let Some(p) = self.program() else {
             return Vec::new();
         };
-        self.with_env(p, |env| env.init_keys(def))
+        self.with_env(p, |env| env.root_keys(&[def])).concat()
     }
 
     fn capabilities_for_keys(
@@ -11600,7 +11518,7 @@ impl Run<'_> {
             self.stage(Stage::Collect, done)?;
         }
         out.collected
-            .decide_lending(&|item, args| env.decided_lent_mask(env.node(item, args)));
+            .decide_lending(&|item, args| env.program_lent(env.node(item, args)));
         Some(())
     }
 
@@ -11914,7 +11832,8 @@ impl Run<'_> {
                 self.features.for_module(
                     roots
                         .into_iter()
-                        .flat_map(|def| env.row_keys(def, TyList::EMPTY))
+                        .flat_map(|def| env.root_keys(&[def]))
+                        .flatten()
                         .filter_map(|key| {
                             let wire = env.host_bridge(key).map_or(key, |bridge| bridge.wire);
                             let (def, _) = self.pool.trait_value_parts(wire);
@@ -11971,7 +11890,6 @@ impl Run<'_> {
                         .collect()
                 };
                 own::test_hooks::observe_prices(env, bodies);
-                own::test_hooks::observe_link_layouts(env, bodies);
             }
             // A session's build always links: a REPL input over earlier
             // modules imports them.
@@ -12044,7 +11962,7 @@ impl<'a> Run<'a> {
     }
 
     /// The unit store a link of this run reads and fills. A release
-    /// unit's emission reads callee summaries (`lent_mask`, the
+    /// unit's emission reads callee summaries (what each lends, the
     /// return-loan layouts, `call_writes`), which it records with their
     /// answers (#2826). None for a REPL session, a fixture, and a build of
     /// std itself, whose std is not the toolchain's.
@@ -12208,7 +12126,10 @@ impl hd_wasm::UnitStore for LinkUnits<'_, '_, '_> {
     }
 }
 
-impl TuplePlans for Run<'_> {
+impl Run<'_> {
+    /// The member steps of tuple template `template`, computed once per
+    /// template from its body and the walker bounds it names
+    /// (`annot.limit.interfaces`).
     fn tuple_plan(&self, template: DefId) -> Option<Arc<[MemberStep]>> {
         let m = self.item_module(template)?.idx();
         (self.template_plans[m].get_or_init(|| self.template_plans(m)))
@@ -12922,8 +12843,6 @@ fn split_sections(bytes: &[u8]) -> Option<Vec<&[u8]>> {
 struct Env<'r> {
     run: &'r Run<'r>,
     p: &'r ProgramTables,
-    impls: Impls<'r>,
-    sealed: SealedTraits,
 }
 
 impl ProgramTables {
@@ -12935,11 +12854,6 @@ impl ProgramTables {
             return Some(body);
         }
         self.bodies.all.get(&hash)
-    }
-
-    /// A trait's number of arguments, for owner lookup.
-    fn arity(&self) -> impl Fn(DefId) -> usize + '_ {
-        |d| self.items.get(d).map_or(0, |i| i.generics.len())
     }
 }
 
@@ -12976,18 +12890,16 @@ impl Env<'_> {
     }
 }
 
-impl LayoutEnv for Env<'_> {
-    fn std_kind(&self, def: DefId) -> StdKind {
-        if def.get().is_none() {
-            return StdKind::Other;
-        }
-        let k = &self.run.known;
-        if def == k.suspend {
-            StdKind::Suspend
-        } else {
-            StdKind::Other
-        }
+impl Env<'_> {
+    /// Whether `def` implements `std.rt.Drop`, so that releasing one of
+    /// its values has work even when it holds no counted reference
+    /// (`module.rt.drop.glue`).
+    fn has_drop(&self, def: DefId) -> bool {
+        self.drop_impls().contains(&def)
     }
+}
+
+impl LayoutEnv for Env<'_> {
     fn vector(&self, def: DefId) -> Option<hd_mono::layout::Vector> {
         let k = &self.run.known;
         if def.get().is_none() {
@@ -13000,100 +12912,20 @@ impl LayoutEnv for Env<'_> {
             None
         }
     }
-    fn has_drop(&self, def: DefId) -> bool {
-        self.drop_impls().contains(&def)
-    }
-    fn enum_variants(&self, def: DefId, args: TyList) -> Option<Vec<Vec<Ty>>> {
-        match &self.p.items.get(def.get()?)?.data {
-            ItemData::Enum { variants, .. } => Some(
-                variants
-                    .iter()
-                    .map(|v| {
-                        v.fields
-                            .iter()
-                            .map(|f| {
-                                self.low(hd_mono::subst(&self.run.pool, self, def, args, f.ty))
-                            })
-                            .collect()
-                    })
-                    .collect(),
-            ),
-            _ => None,
-        }
-    }
-    fn enum_declared(&self, def: DefId) -> Option<Vec<Vec<Ty>>> {
-        match &self.p.items.get(def.get()?)?.data {
-            ItemData::Enum { variants, .. } => Some(
-                variants
-                    .iter()
-                    .map(|v| v.fields.iter().map(|f| self.low(f.ty)).collect())
-                    .collect(),
-            ),
-            _ => None,
-        }
-    }
-    /// The closure's `Closure` instruction in its item's body after the
-    /// ownership passes, which add captures (a pointer's loan counter):
-    /// each capture's type at the closure's arguments, a shared one's cell
-    /// as `*mut T` and a frame cell's slot as `&mut T`, after an `i32` for
-    /// the code's table slot. Ownership work (`own::OwnWork`) sees the
-    /// signature's function value, which counts as the tuple does: the
-    /// creator's own passes run before its tuple exists, and an answer
-    /// that changed once the creator was owned would change a walk's
-    /// output with what another thread owned first (#2485).
-    ///
-    /// A generic item's closure (`args` not empty) keeps the function
-    /// value. Only a fixture build owns the generic body; a program owns
-    /// its instances. An answer read from the generic body would change
-    /// with what the goal owned first, but an owned instance's cache key
-    /// holds only its arguments (#2479). A pure query answers the same in
-    /// every goal, as rustc's queries depend on their key and recorded
-    /// reads alone. Giving a generic creator the tuple needs the answer
-    /// from its instance's own body.
-    /// Cost: one pass over the body per closure type, memoized.
+    /// [`Env::closure_tuple`] with nothing left for the program to settle.
+    /// Cost: one pass over the body per closure type, memoized, and a job of
+    /// the `opt` stage for one that names a projection.
     fn closure_repr(&self, t: Ty) -> Option<Ty> {
-        if own::OwnWork::active() {
-            return None;
-        }
         if let Some(known) = lock(&self.p.closure_reprs).get(&t) {
             return *known;
         }
-        let pool = &self.run.pool;
-        let TyData::Closure {
-            item, sub, args, ..
-        } = pool.get(t)
-        else {
-            return None;
+        let tuple = self.closure_tuple(t)?;
+        let types = self.run.pool.types();
+        let repr = if types.has_assoc(tuple) || types.has_opaque(tuple) {
+            self.closed_type(tuple)
+        } else {
+            Some(tuple)
         };
-        if args != TyList::EMPTY {
-            return None;
-        }
-        let owned = self.run.lazy_body(self.p, item)?.owned.get()?;
-        let repr = (|| {
-            let (b, _) = owned.as_ref()?;
-            let ci = (0..b.len()).find(|&i| {
-                b.tags[i] == hd_tir::Tag::Closure && b.data[i][0] == sub && !b.is_instantiation(i)
-            })?;
-            let rec = b.record(b.data[ci][1]);
-            let (start, n) = (rec[0] as usize, rec[1] as usize);
-            let mut fields = vec![Ty::I32];
-            for c in start..start + n {
-                let ty = hd_mono::subst(pool, self, item, args, b.local_ty[b.cap_local[c].idx()]);
-                let mode = b.cap_mode.get(c).copied();
-                fields.push(match mode {
-                    // A frame cell (#1449) is a slot of the creator's frame,
-                    // which outlives the value: its address counts nothing.
-                    Some(m) if m.shares() => {
-                        pool.reference(ty, true, m != hd_tir::ir::CaptureMode::Frame)
-                    }
-                    _ => ty,
-                });
-            }
-            Some(pool.intern_ty(&TyData::Adt(
-                hd_types::AdtId::Product { rest: false },
-                pool.list(&fields),
-            )))
-        })();
         lock(&self.p.closure_reprs).insert(t, repr);
         repr
     }
@@ -13233,87 +13065,93 @@ impl Env<'_> {
             .zip(subs)
             .any(|(t, sub)| awaits(t) && sub == 0)
     }
-
-    /// The external keys used by a module initializer, which has no
-    /// signature. Scripts infer their entry row under the default profile
-    /// (`module.init.script-profile`); other initializers are requirement-free.
-    /// Entry capability checks share this discovery with collection/emission.
-    fn init_keys(&self, def: DefId) -> Vec<Ty> {
-        // Required keys, like suspension, are checked declaration facts;
-        // discovering them must not start ownership of the queried body.
-        let Some((body, _)) = self
-            .run
-            .lazy_body(self.p, def)
-            .and_then(|b| self.run.decode(b))
-        else {
-            return Vec::new();
-        };
-        if body.kind != hd_tir::BodyKind::Init {
-            return Vec::new();
-        }
-        let pool = &self.run.pool;
-        let topology = hd_tir::ir::Topology::new(body);
-        let mut keys = Vec::new();
-        for (i, tag) in body.tags.iter().enumerate() {
-            if topology.sub[i] != 0 {
-                continue;
-            }
-            let read = match tag {
-                hd_tir::Tag::ProviderGet => vec![Ty(body.record(body.data[i][0])[0])],
-                hd_tir::Tag::CallValue => {
-                    let callee = hd_tir::ir::Ref(body.data[i][0]);
-                    let ty = callee.as_inst().map(|inst| body.ty[inst.0 as usize]);
-                    match ty.map(|ty| pool.get(pool.fn_view(self.low(ty)))) {
-                        Some(TyData::Fn { row, .. }) => pool.row_data(row).keys,
-                        _ => Vec::new(),
-                    }
-                }
-                hd_tir::Tag::Call | hd_tir::Tag::Await => match body.callee(i) {
-                    Some(hd_tir::Callee::Item { def, targs }) => self.row_keys(def, targs),
-                    Some(hd_tir::Callee::TraitMethod { method, targs, .. }) => {
-                        self.row_keys(method, targs)
-                    }
-                    _ => Vec::new(),
-                },
-                _ => Vec::new(),
-            };
-            for key in read {
-                let key = self.low(key);
-                // $.with supplies its block locally; it needs no host grant.
-                // A context spread supplies every concrete key in its row.
-                let bound = topology.enclosing(u32_of(i)).any(|block| {
-                    let owner = topology.owner[block as usize];
-                    if owner == hd_tir::ir::NONE || body.tags[owner as usize] != hd_tir::Tag::With {
-                        return false;
-                    }
-                    body.record(body.data[owner as usize][0])
-                        .as_chunks::<2>()
-                        .0
-                        .iter()
-                        .any(|pair| {
-                            let provided = self.low(Ty(pair[0]));
-                            match pool.get(provided) {
-                                TyData::Context(row) => pool
-                                    .row_data(row)
-                                    .keys
-                                    .into_iter()
-                                    .any(|provided| self.low(provided) == key),
-                                _ => provided == key,
-                            }
-                        })
-                });
-                if !bound {
-                    keys.push(key);
-                }
-            }
-        }
-        let names = self.run.names();
-        hd_mono::key_order(pool, &|d| names.path_hash(d), keys)
-    }
 }
 
 /// What collection asks of the program's tables (`collect_stage.rs`).
 impl Env<'_> {
+    /// The external keys that the row of each root in `defs` requires: its
+    /// signature's, or for a module initializer, which has none, those its
+    /// body reads (`module.init.script-profile`). The entry's capability
+    /// checks read the same answer as collection and emission. None once a
+    /// stop is noted.
+    pub(crate) fn root_keys(&self, defs: &[DefId]) -> Vec<Vec<Ty>> {
+        match self.told_types(defs, &[]) {
+            Ok((keys, _)) => keys,
+            Err(e) => {
+                lock(&self.p.bodies.own_error).get_or_insert_with(|| e.to_string());
+                Vec::new()
+            }
+        }
+    }
+
+    /// `ty` with its projections and hidden types replaced; none once a
+    /// stop is noted.
+    fn closed_type(&self, ty: Ty) -> Option<Ty> {
+        match self.told_types(&[], &[ty]) {
+            Ok((_, closed)) => closed.into_iter().next()?,
+            Err(e) => {
+                lock(&self.p.bodies.own_error).get_or_insert_with(|| e.to_string());
+                None
+            }
+        }
+    }
+
+    /// The closure's `Closure` instruction in its item's body after the
+    /// ownership passes, which add captures (a pointer's loan counter):
+    /// each capture's type there, a shared one's cell
+    /// as `*mut T` and a frame cell's slot as `&mut T`, after an `i32` for
+    /// the code's table slot. The ownership passes read the signature's
+    /// function value, which counts as the tuple does: the
+    /// creator's own passes run before its tuple exists, and an answer
+    /// that changed once the creator was owned would change a walk's
+    /// output with what another thread owned first (#2485).
+    ///
+    /// A generic item's closure (`args` not empty) keeps the function
+    /// value. Only a fixture build owns the generic body; a program owns
+    /// its instances. An answer read from the generic body would change
+    /// with what the goal owned first, but an owned instance's cache key
+    /// holds only its arguments (#2479). A pure query answers the same in
+    /// every goal, as rustc's queries depend on their key and recorded
+    /// reads alone. Giving a generic creator the tuple needs the answer
+    /// from its instance's own body.
+    /// Cost: one pass over the body.
+    pub(crate) fn closure_tuple(&self, t: Ty) -> Option<Ty> {
+        let pool = &self.run.pool;
+        let TyData::Closure {
+            item, sub, args, ..
+        } = pool.get(t)
+        else {
+            return None;
+        };
+        if args != TyList::EMPTY {
+            return None;
+        }
+        let owned = self.run.lazy_body(self.p, item)?.owned.get()?;
+        let (b, _) = owned.as_ref()?;
+        let ci = (0..b.len()).find(|&i| {
+            b.tags[i] == hd_tir::Tag::Closure && b.data[i][0] == sub && !b.is_instantiation(i)
+        })?;
+        let rec = b.record(b.data[ci][1]);
+        let (start, n) = (rec[0] as usize, rec[1] as usize);
+        let mut fields = vec![Ty::I32];
+        for c in start..start + n {
+            let ty = b.local_ty[b.cap_local[c].idx()];
+            let mode = b.cap_mode.get(c).copied();
+            fields.push(match mode {
+                // A frame cell (#1449) is a slot of the creator's frame,
+                // which outlives the value: its address counts nothing.
+                Some(m) if m.shares() => {
+                    pool.reference(ty, true, m != hd_tir::ir::CaptureMode::Frame)
+                }
+                _ => ty,
+            });
+        }
+        Some(pool.intern_ty(&TyData::Adt(
+            hd_types::AdtId::Product { rest: false },
+            pool.list(&fields),
+        )))
+    }
+
     /// The body whose types and calls collection's analyses read (exact
     /// parameters, permission sharing): a generic item's body as checked,
     /// not owned, since each of its instances is owned on its own
@@ -13498,28 +13336,6 @@ impl ProgramEnv for Env<'_> {
         let path = self.run.paths.hash(hd_base::PathId::from_raw(def.raw()));
         self.p.body_entry(path, def).is_some_and(LazyBody::present)
     }
-    fn opaque_result(
-        &self,
-        pool: &hd_types::InternPool,
-        owner: DefId,
-        site: u32,
-    ) -> Option<hd_mono::opaque::HiddenResult> {
-        let lazy = self.run.lazy_body(self.p, owner)?;
-        let (body, _) = self.run.decode(lazy)?;
-        let fact = hd_mono::opaque::facts(pool, body, self.sig(owner).map(|s| s.ret))
-            .into_iter()
-            .find(|f| f.site == site)?;
-        let TyData::Opaque { args, .. } = pool.get(fact.opaque) else {
-            return None;
-        };
-        Some((args, fact.hidden))
-    }
-    fn opaque_trait(&self, method: DefId) -> Option<DefId> {
-        let ItemData::Method { owner, .. } = &self.p.items.get(method)?.data else {
-            return None;
-        };
-        matches!(self.p.items.get(*owner)?.data, ItemData::Trait(_)).then_some(*owner)
-    }
     fn bounded(&self, def: DefId) -> Option<Vec<bool>> {
         self.sig(def)
             .map(|s| s.generics.iter().map(|g| g.bound.is_some()).collect())
@@ -13600,51 +13416,12 @@ impl ProgramEnv for Env<'_> {
                 .collect()
         })
     }
-    fn transfer_adapter(&self, def: DefId, _args: TyList) -> bool {
-        // A summary lends no parameter that holds a `Drop` value
-        // (`pkg.own.run.Owned.kept`), so only a cold convention needs
-        // the owned call body.
-        // Its selected parameter representation decides that: a local
-        // reference keeps its borrowed convention, and a counted value
-        // arrives owned at the constructor and at a fused fresh entry.
-        let transfers =
-            |ty| self.value_parameter(ty) == hd_tir::own::Pass::Owned && !self.holds_drop_value(ty);
-        self.suspends(def)
-            && self.intrinsic(def).is_none()
-            && (self.params(def)).is_some_and(|ts| ts.into_iter().any(transfers))
-    }
 
     fn suspends(&self, def: DefId) -> bool {
         match self.sig(def) {
             Some(s) => s.suspends,
             None => self.init_suspends(def),
         }
-    }
-    fn row_keys(&self, def: DefId, args: TyList) -> Vec<Ty> {
-        let Some(s) = self.sig(def) else {
-            return self.init_keys(def);
-        };
-        let pool = &self.run.pool;
-        let row = match pool.get(hd_mono::subst(
-            pool,
-            self,
-            def,
-            args,
-            pool.intern_ty(&TyData::Row(s.row)),
-        )) {
-            TyData::Row(r) => r,
-            _ => s.row,
-        };
-        let names = self.run.names();
-        // A row keeps the projections in its keys, and `Kv[T::Out]` is the
-        // key that the binding of `T::Out` gives (`req.key.binding.identity`).
-        let keys: Vec<Ty> = pool
-            .row_data(row)
-            .keys
-            .into_iter()
-            .map(|k| self.low(hd_mono::close(pool, self, k)))
-            .collect();
-        hd_mono::key_order(pool, &|d| names.path_hash(d), keys)
     }
     fn parent(&self, def: DefId) -> Option<(DefId, usize)> {
         let ItemData::Method { owner, .. } = &self.p.items.get(def)?.data else {
@@ -13840,69 +13617,12 @@ impl ProgramEnv for Env<'_> {
         let (module, name) = (self.run.item_module_text(def), names.display_name(def));
         format!("{}.{name}", self.run.printed_module(&module))
     }
-    fn impls(&self) -> Impls<'_> {
-        self.impls
-    }
-    fn solving(&self) -> (ImplUniverseId, &GlobalMemo) {
-        (self.p.universe, &self.run.memo)
-    }
-    fn decls(&self) -> &dyn Declarations {
-        self
-    }
-
-    fn lends(&self, item: DefId, args: TyList) -> u64 {
-        self.lent_mask(self.node(item, args))
-    }
-    fn return_loan_parameter(&self, item: DefId, args: TyList) -> Option<u8> {
-        self.return_loan_layout(item, args)
-    }
 }
 
-impl Declarations for Env<'_> {
-    fn sealed(&self) -> &SealedTraits {
-        &self.sealed
-    }
-    fn is_const_slot(&self, def: DefId, index: usize) -> bool {
-        self.p
-            .items
-            .get(def)
-            .and_then(|i| i.generics.get(index))
-            .is_some_and(|g| g.const_type.is_some())
-    }
-    fn type_decl(&self, def: DefId) -> TypeDecl {
-        self.p
-            .items
-            .get(def)
-            .map_or(TypeDecl::Builtin, Item::type_decl)
-    }
+impl Env<'_> {
+    /// Trait `trait_`'s direct supertraits; none for any other item.
     fn supertraits(&self, trait_: DefId) -> &[Ty] {
         self.p.items.get(trait_).map_or(&[], Item::supertraits)
-    }
-    fn has_unavailable_member(&self, trait_: DefId) -> bool {
-        // A `&self` or `&mut self` method is available on a `dyn` value
-        // (`trait.dyn.member.other-with-opaque`): a trait value meets its
-        // trait's and supertraits' bounds whatever their receivers.
-        hd_iface::declares_assoc_function(|d| self.p.items.get(d), trait_)
-    }
-    fn is_local(&self, def: DefId) -> bool {
-        self.run.names().is_local(def)
-    }
-    fn excludes_auto_clone(&self, def: DefId) -> bool {
-        self.p.items.get(def).is_some_and(Item::excludes_auto_clone)
-    }
-    fn copy_decl(&self, def: DefId) -> hd_types::CopyDecl {
-        self.p
-            .items
-            .get(def)
-            .map_or(hd_types::CopyDecl::Copies, Item::copy_decl)
-    }
-    fn trait_requires_copy(&self, trait_: DefId) -> bool {
-        hd_iface::iface::trait_implies_copy(
-            self.run.pool.types(),
-            &|d| self.p.items.get(d),
-            self.sealed.copy,
-            trait_,
-        )
     }
 }
 

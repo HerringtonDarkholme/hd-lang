@@ -22,7 +22,7 @@ contract. §3.11 to §3.23 describe each structure.
 | file skim, item index | §3.14 | `hd_syntax::FileSkim`, `Parse::items` |
 | name-resolution tables | §3.15 | `hd_iface::ModuleScope` |
 | unit interface and blob | §3.16 | `hd_iface::UnitIface` |
-| impl tables | §3.17 | `hd_types::solver::ImplTable` |
+| impl tables | §3.17 | `hd_types::impls::ImplTable` |
 | TIR | §3.18, [§4.13.11](../../crates/hd_tir/DESIGN.md#41311-the-typed-ir-tir) | `hd_tir::ir::Body` |
 | per-body checker state | §3.19 | `Ck` in `selfhost/src/check/body.hd`, `InferTable` in `selfhost/src/types/unify.hd` |
 | cache entries | §3.20 | `hd_cache::store` |
@@ -656,20 +656,21 @@ The solver asks for the impls of one trait, fast-rejected by the head's
 outer constructor. Method
 lookup asks for the inherent impls of one type.
 
-`hd_types::solver::ImplTable`, built by `hd_iface::impl_table`, has row columns `trait_`, `def`,
-`head_key`, `n_params`, `head_self`, `head_args`, `plan` (the
-bound plan), `assoc`, `origin` and `rank`; `by_trait`, each trait's row
+`hd_types::impls::ImplTable`, built by `hd_iface::impl_table`, has row
+columns `trait_`, `def`, `n_params`, `head_self`, `head_args`, `plan` (the
+bound plan), `assoc` and `origin`. A stage reads them as rows, and
+`pkg.types.impls` adds a `head_key` column; `by_trait`, each trait's row
 range; and `by_key`, the rows of each trait sorted by head key.
 
 - `HeadKey` is `Ctor(DefId) | Prim | Tuple(arity) | TupleAny | Fn |
   SuspendFn | Param | Any`, a full-width payload per kind.
-- Rows are sorted by `rank`, a content hash, so candidate order is the
-  same on every run.
+- Rows are sorted by the path hashes of the trait and the impl, so candidate
+  order is the same on every run.
 - **Tuple templates and numeric families are rows**, with head keys
   `TupleAny` and `Param`
   ([crates/hd_check/DESIGN.md (trait solver) §3.9](../../crates/hd_check/DESIGN.md#39-compiler-supplied-impls)).
 - **Sealed traits have no rows.** They are answered from the type's form
-  (`hd_types::sealed`).
+  (`pkg.types.sealed`).
 
 ### 3.18 TIR
 
