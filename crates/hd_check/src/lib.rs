@@ -17,7 +17,7 @@ use hd_base::Span;
 
 pub use c_types::{c_handle, c_param, c_result};
 pub use copy::{CopyAnswer, copy_answer};
-pub use render::{FieldNames, render};
+pub use render::render;
 
 /// A reference to `dbg` in source: the call, or the path used as a value
 /// (`module.dbg.release`). It holds the same in every build profile, so

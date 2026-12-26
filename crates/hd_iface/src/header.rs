@@ -51,7 +51,7 @@ impl<'a> Universe<'a> {
     }
 
     #[must_use]
-    pub fn show(&self, t: Ty) -> String {
+    pub(crate) fn show(&self, t: Ty) -> String {
         crate::iface::show_ty(&self.names, t)
     }
 
@@ -69,7 +69,7 @@ impl<'a> Universe<'a> {
     /// by stable path hash. A function bound reads no impl: its heads come
     /// from the bound's own arguments.
     #[must_use]
-    pub fn family_traits(&self, tr: DefId) -> Vec<DefId> {
+    pub(crate) fn family_traits(&self, tr: DefId) -> Vec<DefId> {
         let pool = self.pool();
         let mut out: Vec<DefId> = self
             .impls
@@ -741,7 +741,13 @@ mod tests {
                     keys: vec![pool.bare_trait(DefId::from_raw(3))],
                     params: vec![],
                 })));
-                let row_param = pool.generic_param(oa, 0, true);
+                let row_param = pool.intern_ty(&TyData::Row(pool.row(&hd_types::RowData {
+                    keys: vec![],
+                    params: vec![hd_types::RowParamRef {
+                        owner: oa,
+                        index: 0,
+                    }],
+                })));
                 let mut sub = HashMap::default();
                 assert!(universe.unify_list(
                     pool.list(&[row_param, param(0)]),

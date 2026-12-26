@@ -97,15 +97,6 @@ struct BodylessDrop {
 }
 
 impl hd_types::solver::Solver for BodylessDrop {
-    fn solve(
-        &self,
-        cx: &mut hd_types::solver::SolveCx<'_>,
-        goal: &hd_types::solver::Goal,
-        fuel: &mut hd_base::Fuel,
-    ) -> hd_base::StageResult<hd_types::solver::Answer> {
-        hd_types::solver::Solver::solve(&hd_types::solver::TableSolver, cx, goal, fuel)
-    }
-
     fn select(
         &self,
         cx: &mut hd_types::solver::SolveCx<'_>,

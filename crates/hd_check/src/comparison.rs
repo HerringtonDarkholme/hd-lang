@@ -252,19 +252,6 @@ impl SourceFacts {
         }
         (r.ok() && r.at_end()).then_some(out)
     }
-
-    pub fn extend(&mut self, other: Self) {
-        self.members.extend(other.members);
-        self.mentions.extend(other.mentions);
-        self.comparisons.extend(other.comparisons);
-        self.bindings.extend(other.bindings);
-        self.patterns.extend(other.patterns);
-        self.unreachable.extend(other.unreachable);
-        self.parameter_writes.extend(other.parameter_writes);
-        self.discarded.extend(other.discarded);
-        self.nested_steps.extend(other.nested_steps);
-        self.uses.extend(other.uses);
-    }
 }
 
 /// The operand type that the byte `b` stands for: `None` for no byte of one.

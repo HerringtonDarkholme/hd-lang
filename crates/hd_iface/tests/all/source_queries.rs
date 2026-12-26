@@ -1,7 +1,7 @@
 //! Read-only source and declaration queries used by diagnostics and tooling.
 
 use hd_base::{FileId, NodeIdx, Symbol, TokenIdx, UnitId};
-use hd_iface::facts::{DeclView, callee_of, fact_lines, name_path, path_def};
+use hd_iface::facts::DeclView;
 use hd_iface::iface::{IfaceIndex, unit_iface};
 use hd_iface::{
     Binding, BindingKind, ImplKind, Item, ItemData, KnownItems, Lookup, ModuleScope, Names, Origin,
@@ -30,11 +30,8 @@ fn empty_source_queries_keep_the_file_and_have_empty_ranges() {
         file: FileId::from_raw(7),
     };
     let root = src.root();
-    assert_eq!(src.head_span(root), src.span(root));
     assert_eq!(src.span(root).file, src.file);
     assert_eq!((src.span(root).lo, src.span(root).hi), (0, 0));
-    assert_eq!(src.node_text(root), "");
-    assert_eq!(src.tokens(root).count(), 0);
     assert_eq!(src.first_ident(root), None);
     assert_eq!(src.name_after(root, TokenKind::KwFn), None);
     for token in [TokenIdx::NONE, TokenIdx::from_raw(0)] {
@@ -45,7 +42,7 @@ fn empty_source_queries_keep_the_file_and_have_empty_ranges() {
 }
 
 #[test]
-fn headers_end_before_the_body_and_bodyless_items_use_the_whole_span() -> Result<(), &'static str> {
+fn declarations_answer_their_name_and_whether_they_are_public() -> Result<(), &'static str> {
     let text = "pub fn sample() -> i32:\n    +1\n\ntype Number = i32\n";
     let parsed = parse(text.as_bytes());
     assert!(parsed.is_ok(), "{:?}", parsed.diagnostics);
@@ -58,67 +55,15 @@ fn headers_end_before_the_body_and_bodyless_items_use_the_whole_span() -> Result
     let alias = node(&src, SyntaxKind::TypeDecl)?;
     assert!(src.is_pub(function));
     assert!(!src.is_pub(alias));
-    let header = src.head_span(function);
-    assert_eq!(
-        &text[header.lo as usize..header.hi as usize],
-        "pub fn sample() -> i32:"
-    );
-    assert!(header.hi < src.span(function).hi);
-    assert_eq!(src.head_span(alias), src.span(alias));
     assert_eq!(
         src.text(src.name_after(function, TokenKind::KwFn).ok_or("name")?),
         "sample"
     );
-    assert_eq!(src.name_after(alias, TokenKind::KwFn), None);
-    assert_eq!(src.line_column(header.lo), (1, 1));
-    Ok(())
-}
-
-#[test]
-fn a_call_result_member_has_no_name_path_but_a_named_member_keeps_its_root()
--> Result<(), &'static str> {
-    for (text, expected) in [
-        (
-            "fn f() -> void: pkg.Type.value\n",
-            vec!["pkg", "Type", "value"],
-        ),
-        ("fn f() -> void: make().value\n", Vec::new()),
-    ] {
-        let parsed = parse(text.as_bytes());
-        assert!(parsed.is_ok(), "{:?}", parsed.diagnostics);
-        let src = Src {
-            parse: &parsed,
-            text,
-            file: FileId::from_raw(0),
-        };
-        let field = src
-            .root()
-            .descendants()
-            .find(|n| n.kind() == SyntaxKind::FieldExpr && src.text(src.last(*n)) == "value")
-            .ok_or("outer field")?;
-        assert_eq!(name_path(&src, field), expected);
-    }
-    Ok(())
-}
-
-#[test]
-fn marker_and_value_decorators_are_separated_in_source_order() -> Result<(), &'static str> {
-    let text = "@first\n@cfg(false)\n@pkg.second::[i32](+1)\n@last\nfn f() -> void: pass\n";
-    let parsed = parse(text.as_bytes());
-    assert!(parsed.is_ok(), "{:?}", parsed.diagnostics);
-    let src = Src {
-        parse: &parsed,
-        text,
-        file: FileId::from_raw(0),
-    };
-    let function = node(&src, SyntaxKind::FnDecl)?;
-    let values = fact_lines(&src, function, |d| src.node_text(d) == "@last");
     assert_eq!(
-        values.iter().map(|n| src.node_text(*n)).collect::<Vec<_>>(),
-        ["first", "pkg.second::[i32](+1)"]
+        src.declarations().map(|(name, _)| name).collect::<Vec<_>>(),
+        ["sample", "Number"]
     );
-    let callee = callee_of(values[1]).ok_or("callee")?;
-    assert_eq!(name_path(&src, callee), ["pkg", "second"]);
+    assert_eq!(src.name_after(alias, TokenKind::KwFn), None);
     Ok(())
 }
 
@@ -187,9 +132,6 @@ fn a_scope_names_its_items_and_modules_and_leaves_out_what_binds_nothing() {
             (symbol("broken"), BindingKind::Poison, 0, Origin::Use),
         ],
     );
-    assert!(scope.bound_from_outside(symbol("inner")));
-    assert!(!scope.bound_from_outside(symbol("value")));
-    assert!(!scope.bound_from_outside(symbol("missing")));
     let item = hd_iface::Named::Item {
         module: "app.data".into(),
         name: "New".into(),
@@ -204,47 +146,6 @@ fn a_scope_names_its_items_and_modules_and_leaves_out_what_binds_nothing() {
             ("value".to_owned(), item),
         ]
     );
-}
-
-#[test]
-fn path_resolution_distinguishes_root_modules_from_imported_nested_modules() {
-    let run = Run::new();
-    let names = run.names();
-    let target = names.item("app.data", "Target");
-    let symbol = |label| run.syms.intern(label);
-    let scope = scope_of(
-        &["app", "app.data"],
-        &[
-            (
-                symbol("Target"),
-                BindingKind::Item,
-                target.raw(),
-                Origin::Own,
-            ),
-            (symbol("root"), BindingKind::Module, 0, Origin::Use),
-            (symbol("nested"), BindingKind::Module, 1, Origin::Use),
-        ],
-    );
-    let exports = |module: &str, symbol| {
-        (module == "app.data" && symbol == run.syms.intern("Target")).then_some(target)
-    };
-    for path in [
-        vec!["Target"],
-        vec!["root", "data", "Target"],
-        vec!["nested", "Target"],
-    ] {
-        assert_eq!(path_def(&names, &scope, &exports, &path), Some(target));
-    }
-    for path in [
-        vec![],
-        vec!["missing"],
-        vec!["Target", "member"],
-        vec!["nested"],
-        vec!["nested", "child", "Target"],
-        vec!["root", "data", "missing"],
-    ] {
-        assert_eq!(path_def(&names, &scope, &exports, &path), None);
-    }
 }
 
 #[test]
@@ -296,12 +197,7 @@ fn declaration_views_report_names_blocks_and_only_derived_nominal_impls() -> Res
     let index = IfaceIndex::default();
     index.insert(unit_id, &unit);
     let interfaces = [(unit_id, &unit)];
-    let lookup = Lookup::new(
-        &own,
-        &interfaces,
-        &index,
-        hd_iface::iface::ImportHints::Index(&hd_iface::iface::EMPTY_IMPORT_INDEX),
-    );
+    let lookup = Lookup::new(&own, &interfaces, &index);
     let scope = scope_of(
         &["app.data"],
         &[

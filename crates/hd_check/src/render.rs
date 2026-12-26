@@ -126,7 +126,7 @@ fn coercion(names: &Names<'_>, b: &Body, word: u32) -> String {
 
 /// The name and type of field `k` of a value of type `t`, when `t` has
 /// named fields: what [`render`] prints a field by.
-pub type FieldNames<'a> = dyn Fn(Ty, u32) -> Option<(String, Ty)> + 'a;
+pub(crate) type FieldNames<'a> = dyn Fn(Ty, u32) -> Option<(String, Ty)> + 'a;
 
 /// Field `k` of a value of type `t`: `.name`, or `.k` when `t` names none
 /// (a tuple).

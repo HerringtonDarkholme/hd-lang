@@ -4240,7 +4240,6 @@ impl hd_types::lookup::UnitContext for Run<'_> {
                 .collect()
         });
         Box::new(built.iter().filter_map(move |&u| {
-            hd_types::work::view_slots(1);
             let table = self.unit_impls(hd_base::UnitId::from_raw(u))?;
             table
                 .table

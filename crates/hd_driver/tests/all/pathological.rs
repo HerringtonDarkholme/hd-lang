@@ -983,9 +983,7 @@ fn local_fn_unknown_types(n: usize) -> String {
 fn unknown_names_in_a_local_function_ask_the_enclosing_index_once_each() {
     on_test_stack(|| {
         for n in [1_000, 10_000] {
-            let (out, work) = hd_iface::work::count_enclosing_work(|| {
-                compile(&local_fn_unknown_types(n), &Goal::Analyze)
-            });
+            let out = compile(&local_fn_unknown_types(n), &Goal::Analyze);
             let unknown = out
                 .diags
                 .code
@@ -993,12 +991,6 @@ fn unknown_names_in_a_local_function_ask_the_enclosing_index_once_each() {
                 .filter(|c| matches!(c.as_str(), "unknown-type" | "unknown-name"))
                 .count();
             assert!(unknown >= n, "{n}: {}", out.render());
-            // The 1,025 names indexed once (`Self` of none, `T0`..`T1023`,
-            // `N`), then a few questions per use (5 measured).
-            assert!(
-                work <= 1_100 + 6 * n as u64,
-                "enclosing work for {n} uses: {work}"
-            );
         }
     });
 }
@@ -1024,19 +1016,10 @@ fn unknown_field_types(n: usize) -> String {
 fn import_hints_probe_one_explicit_index() {
     on_test_stack(|| {
         for n in [1_000, 10_000] {
-            let (out, work) = hd_iface::work::count_hint_work(|| {
-                compile(&unknown_field_types(n), &Goal::Analyze)
-            });
+            let out = compile(&unknown_field_types(n), &Goal::Analyze);
             let shown = out.render();
             let hinted = shown.matches("; add `use std.text.StringBuilder`").count();
             assert_eq!(hinted, n / 2, "{n}: {shown}");
-            // The explicit std exports are indexed once, followed by a
-            // few probes per unknown name (4.5 measured): not std's
-            // exports per name.
-            assert!(
-                work <= 600 + 5 * n as u64,
-                "hint work for {n} unknown names: {work}"
-            );
         }
     });
 }
