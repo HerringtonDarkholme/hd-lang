@@ -430,10 +430,10 @@ pub(crate) fn bodies(names: &Names<'_>, bytes: &[u8], modules: &[Checking]) -> O
         } else {
             Some(Cases::read(&mut r)?)
         };
-        let noted = if m.notes != Notes::None {
-            Some(SourceFacts::read(r.blob(), &tables, names.syms, m.file)?)
-        } else {
+        let noted = if m.notes == Notes::None {
             None
+        } else {
+            Some(SourceFacts::read(r.blob(), &tables, names.syms, m.file)?)
         };
         let hosts = Hosts::read(&mut r, &tables)?;
         let joint = Joint::read(&mut r);
@@ -490,10 +490,13 @@ pub(crate) fn bodies(names: &Names<'_>, bytes: &[u8], modules: &[Checking]) -> O
     Some(out)
 }
 
+/// A template with its member steps.
+pub(crate) type TemplatePlan = (DefId, Arc<[MemberStep]>);
+
 /// The member steps of each template of a module whose plan is known
 /// (`encode_plans` of `selfhost/src/check/plans.hd`), or `None` when they do
 /// not read.
-pub(crate) fn plans(names: &Names<'_>, bytes: &[u8]) -> Option<Vec<(DefId, Arc<[MemberStep]>)>> {
+pub(crate) fn plans(names: &Names<'_>, bytes: &[u8]) -> Option<Vec<TemplatePlan>> {
     let mut r = Reader::new(bytes);
     let tables = Tables::read(&mut r, names.pool, names.paths, names.syms)?;
     let mut out = Vec::new();

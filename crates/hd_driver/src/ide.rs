@@ -1178,8 +1178,8 @@ impl Run<'_> {
             })
             .collect();
         let mut uses: Vec<_> = facts.uses.iter().filter_map(resolved).collect();
-        locals.sort_by_key(|l| l.at);
-        uses.sort_by_key(|u| (u.lo, u.hi));
+        locals.sort_stable_by_key(|l| l.at);
+        uses.sort_stable_by_key(|u| (u.lo, u.hi));
         let _ = told.set(Told { uses, locals });
     }
 

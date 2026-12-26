@@ -541,7 +541,7 @@ impl Ported {
     fn unsupported(&self, names: &Names<'_>, path: &str) -> Vec<(NodeIdx, String)> {
         let bodies = self.order.iter().filter_map(|key| match &self.bodies[key] {
             Given::Declined(why) => {
-                let item = names.path(key.def).to_string();
+                let item = names.path(key.def).clone();
                 hd_base::stage_log::left("check", || format!("{item} {:?}", key.part), why);
                 // A derivation's node may be one of an earlier REPL input.
                 let node = match key.part {

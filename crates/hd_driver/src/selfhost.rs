@@ -41,10 +41,9 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 use std::thread::ThreadId;
 
 use hd_base::work::Counter;
-use hd_base::{DefId, Hash128, HashMap, UnitId};
+use hd_base::{Hash128, HashMap, UnitId};
 use hd_iface::iface::Names;
 use hd_syntax::columns::{Columns, Syntax};
-use hd_types::solver::MemberStep;
 
 use crate::unit_stage::file_key;
 
@@ -374,7 +373,7 @@ impl Held<'_> {
         path: &str,
         job: Vec<u8>,
         serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
-    ) -> Result<Vec<(DefId, Arc<[MemberStep]>)>, NotImplemented> {
+    ) -> Result<Vec<crate::unit_stage::TemplatePlan>, NotImplemented> {
         self.checked(path, job, serve, |bytes| {
             crate::unit_stage::plans(names, bytes)
         })

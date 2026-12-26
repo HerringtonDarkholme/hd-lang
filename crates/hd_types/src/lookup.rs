@@ -38,7 +38,7 @@ impl OwnerMap {
 
     /// The unit of the module that declares `d`.
     #[must_use]
-    pub fn owner(&self, paths: &PathTable, d: DefId) -> Option<UnitId> {
+    pub(crate) fn owner(&self, paths: &PathTable, d: DefId) -> Option<UnitId> {
         let mut p = PathId::from_raw(d.raw());
         while p.get().is_some() && !matches!(paths.kind(p), PathKind::Module | PathKind::Package) {
             p = paths.parent(p);
@@ -50,7 +50,7 @@ impl OwnerMap {
     /// a trait value's trait. Built-in heads, parameters and variables own
     /// nothing.
     #[must_use]
-    pub fn owner_of_ty(&self, paths: &PathTable, pool: Types<'_>, t: Ty) -> Option<UnitId> {
+    pub(crate) fn owner_of_ty(&self, paths: &PathTable, pool: Types<'_>, t: Ty) -> Option<UnitId> {
         match pool.get(t) {
             TyData::Adt(AdtId::Declared(def), _) | TyData::TraitValue { def, .. } => {
                 self.owner(paths, def)
@@ -63,7 +63,7 @@ impl OwnerMap {
 /// Whether a goal's trait argument leaves its owner unknown: a variable,
 /// a placeholder, or poison (which matches every head).
 #[must_use]
-pub fn open_arg(pool: Types<'_>, t: Ty) -> bool {
+pub(crate) fn open_arg(pool: Types<'_>, t: Ty) -> bool {
     matches!(
         pool.get(t),
         TyData::Infer(_) | TyData::Canon(_) | TyData::Poison
@@ -134,20 +134,15 @@ impl UnitImpls {
 }
 
 /// Persistent secondary indexes. Packed integer prefixes group rows by
-/// (trait,head), traits by head, and names by (head,symbol), in stable order.
+/// (trait,head), and traits by head, in stable order.
 #[derive(Clone, Debug, Default)]
-pub struct RefTable {
+pub(crate) struct RefTable {
     by_trait: crate::context_map::Map<Rows>,
     traits_by_key: crate::context_map::Map<DefId>,
-    names: crate::context_map::Map<DefId>,
-    unnamed: crate::context_map::Map<DefId>,
 }
 type Rows = crate::context_map::Map<ImplRef>;
 impl RefTable {
-    fn build(
-        rows: impl IntoIterator<Item = (u32, u64, ImplRef)>,
-        names: &crate::solver::TraitNames<'_>,
-    ) -> Self {
+    fn build(rows: impl IntoIterator<Item = (u32, u64, ImplRef)>) -> Self {
         let mut out = Self::default();
         for (tr, code, row) in rows {
             let def = DefId::from_raw(tr);
@@ -162,12 +157,6 @@ impl RefTable {
             let key = (code << 32) | tr;
             if out.traits_by_key.get(key).is_none() {
                 out.traits_by_key.insert(key, def);
-                if !names(def, &mut |name| {
-                    out.names
-                        .insert((code << 64) | (u128::from(name.raw()) << 32) | tr, def);
-                }) {
-                    out.unnamed.insert(key, def);
-                }
             }
         }
         out
@@ -176,36 +165,6 @@ impl RefTable {
         Self {
             by_trait: self.by_trait.nested_union(&other.by_trait),
             traits_by_key: self.traits_by_key.left_union(&other.traits_by_key),
-            names: self.names.left_union(&other.names),
-            unnamed: self.unnamed.left_union(&other.unnamed),
-        }
-    }
-    fn has_rows_at(&self, codes: [Option<u64>; 3]) -> bool {
-        codes.into_iter().flatten().any(|c| {
-            self.traits_by_key
-                .prefix(u128::from(c) << 32, 32)
-                .next()
-                .is_some()
-        })
-    }
-    fn traits_at(&self, codes: [Option<u64>; 3], out: &mut Vec<DefId>) {
-        for code in codes.into_iter().flatten() {
-            out.extend(
-                self.traits_by_key
-                    .prefix(u128::from(code) << 32, 32)
-                    .map(|(_, &tr)| tr),
-            );
-        }
-    }
-    fn traits_named(&self, codes: [Option<u64>; 3], sym: hd_base::Symbol, out: &mut Vec<DefId>) {
-        for code in codes.into_iter().flatten() {
-            let code = u128::from(code);
-            out.extend(
-                self.names
-                    .prefix((code << 64) | (u128::from(sym.raw()) << 32), 32)
-                    .chain(self.unnamed.prefix(code << 32, 32))
-                    .map(|(_, &tr)| tr),
-            );
         }
     }
     fn buckets(&self, trait_: DefId, key: HeadKey) -> impl Iterator<Item = &Rows> {
@@ -230,7 +189,7 @@ impl RefTable {
         );
     }
     #[must_use]
-    pub fn has(&self, trait_: DefId, key: HeadKey) -> bool {
+    pub(crate) fn has(&self, trait_: DefId, key: HeadKey) -> bool {
         self.buckets(trait_, key).next().is_some()
     }
 }
@@ -238,14 +197,14 @@ impl RefTable {
 /// The unowned rows and argument-owner directory contributed by a context.
 #[derive(Clone, Debug, Default)]
 pub struct UniverseImpls {
-    pub unowned: RefTable,
-    pub directory: RefTable,
+    pub(crate) unowned: RefTable,
+    pub(crate) directory: RefTable,
 }
 
 impl UniverseImpls {
     /// One unit's contribution, indexed before dependency roots merge.
     #[must_use]
-    pub fn unit(unit: UnitId, fi: &UnitImpls, names: &crate::solver::TraitNames<'_>) -> Self {
+    pub fn unit(unit: UnitId, fi: &UnitImpls) -> Self {
         let at = |row: u32| {
             let i = row as usize;
             (
@@ -258,8 +217,8 @@ impl UniverseImpls {
             )
         };
         Self {
-            unowned: RefTable::build(fi.unowned.iter().copied().map(at), names),
-            directory: RefTable::build(fi.arg_impls.iter().copied().map(at), names),
+            unowned: RefTable::build(fi.unowned.iter().copied().map(at)),
+            directory: RefTable::build(fi.arg_impls.iter().copied().map(at)),
         }
     }
 
@@ -276,7 +235,7 @@ impl UniverseImpls {
 /// (§3.2): the candidate directory, and the unowned rows. An answer that
 /// read neither is the same in every universe.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct UniverseReads {
+pub(crate) struct UniverseReads {
     /// The probe read the candidate directory.
     pub dir: bool,
     /// The universe's unowned rows had some for the probe.
@@ -297,7 +256,7 @@ pub struct Unseen<'a> {
 impl Unseen<'_> {
     /// Whether `def` is a local impl this context does not see.
     #[must_use]
-    pub fn hides(self, def: DefId) -> bool {
+    pub(crate) fn hides(self, def: DefId) -> bool {
         self.extents
             .and_then(|e| e.get(&def))
             .is_some_and(|&(lo, hi)| !(lo <= self.at && self.at < hi))
@@ -351,38 +310,10 @@ pub struct ImplView<'a> {
     pub plans: Option<&'a dyn TuplePlans>,
 }
 
-impl<'a> ImplView<'a> {
-    /// This view with `hidden` as its unseen local impls.
-    #[must_use]
-    pub fn hiding(&self, hidden: Unseen<'a>) -> ImplView<'a> {
-        ImplView {
-            paths: self.paths,
-            owners: self.owners,
-            own: self.own,
-            units: self.units,
-            universe: self.universe,
-            extra: self.extra,
-            arity: self.arity,
-            hidden,
-            plans: self.plans,
-        }
-    }
-}
-
 /// Where the solver reads impls: owner lookup in one context (§3.2).
 #[derive(Clone, Copy)]
 pub enum Impls<'a> {
     Owned(&'a ImplView<'a>),
-}
-
-/// A table of an [`ImplView`] ([`Impls::tables_at`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TableAt {
-    Own,
-    /// The unit's table, by unit index.
-    Unit(usize),
-    Unowned,
-    Directory,
 }
 
 /// A table's place in the candidate order: the asking module's own table,
@@ -406,14 +337,14 @@ impl<'a> Impls<'a> {
     /// The member steps of a tuple template's plan (§3.9), when this
     /// context has them.
     #[must_use]
-    pub fn tuple_plan(self, template: DefId) -> Option<std::sync::Arc<[MemberStep]>> {
+    pub(crate) fn tuple_plan(self, template: DefId) -> Option<std::sync::Arc<[MemberStep]>> {
         let Impls::Owned(v) = self;
         v.plans.and_then(|p| p.tuple_plan(template))
     }
 
     /// Whether `n` written arguments leave some of the trait's implicit.
     #[must_use]
-    pub fn implicit_args(self, trait_: DefId, n: usize) -> bool {
+    pub(crate) fn implicit_args(self, trait_: DefId, n: usize) -> bool {
         let Impls::Owned(v) = self;
         n < (v.arity)(trait_)
     }
@@ -421,103 +352,9 @@ impl<'a> Impls<'a> {
     /// Whether the universe's unowned rows answer a probe of
     /// `(trait_, key)`: then what the probe sees depends on the universe.
     #[must_use]
-    pub fn unowned_at(self, trait_: DefId, key: HeadKey) -> bool {
+    pub(crate) fn unowned_at(self, trait_: DefId, key: HeadKey) -> bool {
         let Impls::Owned(v) = self;
         v.extra.unowned.has(trait_, key)
-    }
-
-    /// The tables of this view with a row a goal on the head key codes
-    /// `codes` ([`crate::solver::key_codes`]) may take, for
-    /// [`Self::traits_named`].
-    ///
-    /// Cost: one probe per table of the view.
-    #[must_use]
-    pub fn tables_at(self, codes: [Option<u64>; 3]) -> Vec<TableAt> {
-        let Impls::Owned(v) = self;
-        let mut out = Vec::new();
-        if v.own.is_some_and(|t| t.has_rows_at(codes)) {
-            out.push(TableAt::Own);
-        }
-        for (i, _) in v.units.units_at(codes) {
-            out.push(TableAt::Unit(i));
-        }
-        if v.extra.unowned.has_rows_at(codes) {
-            out.push(TableAt::Unowned);
-        }
-        if v.extra.directory.has_rows_at(codes) {
-            out.push(TableAt::Directory);
-        }
-        out
-    }
-
-    /// Appends the traits of table `at` with a row a goal on the head key
-    /// codes `codes` ([`crate::solver::key_codes`]) may take that declare
-    /// a method `sym`, and those `names` does
-    /// not know, from the table's name index, made on the table's first
-    /// ask: one probe per key code. A unit's table is shared by the run,
-    /// so its index is made once per run.
-    pub fn traits_named(
-        self,
-        at: TableAt,
-        codes: [Option<u64>; 3],
-        sym: hd_base::Symbol,
-        names: &crate::solver::TraitNames<'_>,
-        out: &mut Vec<DefId>,
-    ) {
-        let Impls::Owned(v) = self;
-        match at {
-            TableAt::Own => {
-                if let Some(t) = v.own {
-                    t.traits_named(codes, sym, names, out);
-                }
-            }
-            TableAt::Unit(i) => {
-                if let Some(f) = v.units.get(i) {
-                    f.table.traits_named(codes, sym, names, out);
-                }
-            }
-            TableAt::Unowned => v.extra.unowned.traits_named(codes, sym, out),
-            TableAt::Directory => v.extra.directory.traits_named(codes, sym, out),
-        }
-    }
-
-    /// Appends the traits of table `at` with a row a goal on the head key
-    /// codes `codes` ([`crate::solver::key_codes`]) may take: one probe
-    /// per key code.
-    pub fn traits_at(self, at: TableAt, codes: [Option<u64>; 3], out: &mut Vec<DefId>) {
-        let Impls::Owned(v) = self;
-        match at {
-            TableAt::Own => {
-                if let Some(t) = v.own {
-                    t.traits_at(codes, out);
-                }
-            }
-            TableAt::Unit(i) => {
-                if let Some(f) = v.units.get(i) {
-                    f.table.traits_at(codes, out);
-                }
-            }
-            TableAt::Unowned => v.extra.unowned.traits_at(codes, out),
-            TableAt::Directory => v.extra.directory.traits_at(codes, out),
-        }
-    }
-
-    /// Whether table `at` has a row of `trait_` that a goal on head key
-    /// `key` may take: one probe of its head index.
-    #[must_use]
-    pub fn has_rows(self, at: TableAt, trait_: DefId, key: HeadKey) -> bool {
-        let Impls::Owned(v) = self;
-        match at {
-            TableAt::Own => v
-                .own
-                .is_some_and(|t| t.candidates(trait_, key).next().is_some()),
-            TableAt::Unit(i) => v
-                .units
-                .get(i)
-                .is_some_and(|f| f.table.candidates(trait_, key).next().is_some()),
-            TableAt::Unowned => v.extra.unowned.has(trait_, key),
-            TableAt::Directory => v.extra.directory.has(trait_, key),
-        }
     }
 
     /// The candidate rows of `self_ty: trait_[args]` in content order (§3.2,
@@ -525,7 +362,7 @@ impl<'a> Impls<'a> {
     /// trait's, the self type's, each known argument's), the unowned
     /// rows and, when `open` (an argument's owner is unknown), the
     /// directory. `seen` records which universe-decided rows the probe read.
-    pub fn candidates(
+    pub(crate) fn candidates(
         self,
         pool: Types<'_>,
         trait_: DefId,

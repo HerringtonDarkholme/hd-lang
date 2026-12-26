@@ -215,7 +215,6 @@ impl hd_types::lookup::UnitContext for View<'_, '_> {
     ) -> Box<dyn Iterator<Item = (usize, &hd_types::lookup::UnitImpls)> + '_> {
         let mut units = hd_types::context_map::Map::default();
         for code in codes.into_iter().flatten() {
-            hd_types::work::view_slots(1);
             if let Some(found) = self.metadata.owner_heads.get(u128::from(code)) {
                 units = units.left_union(found);
             }

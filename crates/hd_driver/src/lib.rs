@@ -8558,36 +8558,7 @@ impl Run<'_> {
                 contexts::UnitSet::default()
             },
             universe_data: if impls.in_universe() {
-                let visible = self
-                    .contexts
-                    .closure(&self.graph, [unit])
-                    .union(self.language_context());
-                let names = |tr, emit: &mut dyn FnMut(hd_base::Symbol)| {
-                    let Some((owner, slot)) = self.iface_index.unique_location(tr) else {
-                        return false;
-                    };
-                    // Keep undeclared/invisible recovery targets unnamed.
-                    if !visible.contains(owner.raw()) {
-                        return false;
-                    }
-                    let Some(iface) = self
-                        .iface
-                        .get(owner.idx())
-                        .and_then(|v| v.get())
-                        .and_then(Option::as_deref)
-                    else {
-                        return false;
-                    };
-                    let Some(ItemData::Trait(data)) = iface.items.get(slot).map(|it| &it.data)
-                    else {
-                        return false;
-                    };
-                    for &(name, _) in &data.methods {
-                        emit(name);
-                    }
-                    true
-                };
-                Arc::new(UniverseImpls::unit(unit, impls, &names))
+                Arc::new(UniverseImpls::unit(unit, impls))
             } else {
                 Arc::default()
             },
@@ -10560,8 +10531,9 @@ impl Run<'_> {
                 .filter(|(_, m)| paths.contains(&m.path))
             {
                 let src = self.src(m);
-                for head in hd_iface::heads(&names, &src, &data.path, false) {
-                    let Some(item) = p.items.get(head.def) else {
+                for (name, node) in src.declarations() {
+                    let def = names.item(&data.path, name);
+                    let Some(item) = p.items.get(def) else {
                         continue;
                     };
                     if !matches!(item.data, ItemData::Struct(_, _)) || !item.generics.is_empty() {
@@ -10569,16 +10541,16 @@ impl Run<'_> {
                     }
                     let ty = self
                         .pool
-                        .intern_ty(&TyData::Adt(AdtId::Declared(head.def), TyList::EMPTY));
+                        .intern_ty(&TyData::Adt(AdtId::Declared(def), TyList::EMPTY));
                     let Some(layout) = self.stage(
                         Stage::Collect,
                         hd_wasm::views::inspect_layout(&self.pool, env, ty),
                     ) else {
                         return;
                     };
-                    let span = src.span(head.node);
+                    let span = src.span(node);
                     layouts.push(FixtureLayout {
-                        item: names.path(head.def),
+                        item: names.path(def),
                         file: self.table.files[data.file.idx()].clone(),
                         lo: span.lo,
                         hi: span.hi,
@@ -11502,22 +11474,17 @@ impl Run<'_> {
         if let Some(facts) = skim.entry.get() {
             return facts.clone();
         }
-        let names = self.names();
-        let module = &self.table.modules[m];
         let src = self.src(m);
         let span = |node| {
             let s = src.span(node);
             (s.lo, s.hi)
         };
-        let main = names.item(&module.path, "main");
         let facts = skims::EntryFacts {
-            main: hd_iface::heads(&names, &src, &module.path, false)
-                .into_iter()
-                .find(|h| h.def == main)
-                .map(|head| {
-                    let row =
-                        hd_iface::Src::child(head.node, hd_syntax::SyntaxKind::RequirementRow);
-                    (span(head.node), row.map(span))
+            main: (src.declarations())
+                .find(|(name, _)| *name == "main")
+                .map(|(_, node)| {
+                    let row = hd_iface::Src::child(node, hd_syntax::SyntaxKind::RequirementRow);
+                    (span(node), row.map(span))
                 }),
             init: hd_check::init::init_statements(&src)
                 .first()
@@ -12553,12 +12520,6 @@ impl TuplePlans for Run<'_> {
         (self.template_plans[m].get_or_init(|| self.template_plans(m)))
             .get(&template)
             .cloned()
-    }
-}
-
-impl hd_iface::iface::ImportIndexSource for Run<'_> {
-    fn import_index(&self) -> &hd_iface::iface::ImportIndex {
-        self.index()
     }
 }
 

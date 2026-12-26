@@ -1,9 +1,6 @@
 //! Public type-pool queries and mapping contracts; no malformed pool IDs.
 use hd_base::DefId;
-use hd_types::{
-    ConstValue, InferTable, InternPool, LocalPool, ParamRef, RowData, RowId, Ty, TyData, TyList,
-    TyMap, VarKind, with_assoc_args,
-};
+use hd_types::{InternPool, ParamRef, RowData, RowId, Ty, TyData, TyList, TyMap, with_assoc_args};
 
 #[test]
 fn dependency_queries_and_referent_queries_keep_their_domains() {
@@ -66,37 +63,6 @@ fn child_mapping_treats_row_and_context_as_one_row_child() {
             "the row mapper owns traversal of its keys"
         );
     }
-}
-
-#[test]
-fn child_mapping_preserves_every_leaf_without_calling_the_mapper() {
-    let pool = InternPool::new();
-    let local = LocalPool::new();
-    let types = hd_types::Types::with_local(&pool, &local);
-    let mut infer = InferTable::default();
-    let variable = infer.fresh(types, VarKind::General);
-    let leaves = [
-        Ty::I32,
-        Ty::NEVER,
-        Ty::POISON,
-        variable,
-        types.intern_ty(&TyData::Param(ParamRef {
-            owner: DefId::from_raw(1),
-            index: 0,
-        })),
-        types.intern_ty(&TyData::Const(ConstValue::Bool(true))),
-        types.intern_ty(&TyData::Canon(0)),
-    ];
-    let mut map = RowMap {
-        types: vec![],
-        rows: vec![],
-        replacement: RowId::EMPTY,
-    };
-    for leaf in leaves {
-        assert_eq!(types.map_children(leaf, &mut map), leaf);
-    }
-    assert_eq!(map.types, [] as [hd_types::Ty; 0]);
-    assert_eq!(map.rows, [] as [hd_types::RowId; 0]);
 }
 
 #[test]

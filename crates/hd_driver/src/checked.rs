@@ -185,12 +185,7 @@ impl Run<'_> {
             .chain(lib.iter().flat_map(|lib| &lib.private))
             .cloned()
             .collect();
-        with(&Lookup::new(
-            &own,
-            &context,
-            &self.iface_index,
-            hd_iface::iface::ImportHints::Lazy(self),
-        ));
+        with(&Lookup::new(&own, &context, &self.iface_index));
     }
 
     /// Keeps the rendered text of each of `bodies` that the run asks for.

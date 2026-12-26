@@ -150,7 +150,7 @@ that built the module's unit checks it from what it holds.
   solution exists and `ambiguous-type` when several do. The permission
   join, the instantiation choice and its trial bound are in
   [crates/hd_check/DESIGN.md (type checking) §2.4 and §3.4](../hd_check/DESIGN.md#24-calls-and-use-site-type-arguments).
-- **Tables.** `InferTable` (`crates/hd_types/src/unify.rs`) is union-find
+- **Tables.** `InferTable` (`selfhost/src/types/unify.hd`) is union-find
   with union by rank and no path compression, so a lookup never writes
   and a rollback undoes each link exactly. Literal widths follow
   [Literal Inference](../../docs/compiler/goals.md#literal-inference):

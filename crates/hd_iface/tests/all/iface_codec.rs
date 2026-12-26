@@ -282,17 +282,16 @@ fn every_truncated_item_blob_is_a_cache_miss() -> Result<(), &'static str> {
 fn builtin_records_round_trip_and_unknown_item_tags_are_memoized_cache_misses() {
     let run = Run::new();
     let names = run.names();
-    let mut builtin = Item::new(
+    let builtin = Item::new(
         names.item("codec.control", "BareBuiltin"),
         names.syms.intern("BareBuiltin"),
         true,
         ItemData::Builtin(TypeAttrs::default()),
     );
-    assert!(builtin.call_mut().is_none());
-    assert!(builtin.type_attrs().is_none());
-    assert!(builtin.must_use().is_none());
+    assert!(builtin.call().is_none());
     assert_eq!(builtin.type_decl(), hd_types::sealed::TypeDecl::Builtin);
-    let mut bytes = encode_items(&names, &[builtin.clone()], &[], &[]).expect("encode builtin");
+    let mut bytes =
+        encode_items(&names, std::slice::from_ref(&builtin), &[], &[]).expect("encode builtin");
     assert_eq!(
         decode_items(&names, &bytes),
         Some((vec![builtin.clone()], vec![]))
@@ -333,7 +332,6 @@ fn must_use_builtin_round_trips() {
         true,
         ItemData::Builtin(marks),
     );
-    assert!(suspend.must_use().is_some());
     let bytes =
         encode_items(&names, std::slice::from_ref(&suspend), &[], &[]).expect("encode builtin");
     assert_eq!(decode_items(&names, &bytes), Some((vec![suspend], vec![])));
@@ -447,18 +445,20 @@ fn generic_and_impl_metadata_survive_interface_roundtrip() -> Result<(), &'stati
         let kinds: Vec<_> = signature
             .generics
             .iter()
-            .map(|generic| (names.text(generic.name), generic.kind_name()))
+            .map(|generic| {
+                let kind = match generic.const_type {
+                    Some(_) => "const",
+                    None if generic.row => "row",
+                    None => "type",
+                };
+                (names.text(generic.name), kind)
+            })
             .collect();
         assert_eq!(kinds, [("T", "type"), ("N", "const"), ("R", "row")]);
         let mark = names.item("app", "Mark");
-        let implementation = view
-            .iter()
-            .find(|item| {
-                matches!(&item.data,
-            ItemData::Impl { trait_, .. } if *trait_ == mark)
-            })
-            .ok_or("resolved impl")?;
-        assert_eq!(implementation.kind(), Some(hd_iface::HeadKind::Impl));
+        assert!(view.iter().any(|item| {
+            matches!(&item.data, ItemData::Impl { trait_, .. } if *trait_ == mark)
+        }));
     }
     Ok(())
 }
@@ -523,7 +523,10 @@ fn builtin_operations_survive_eager_and_lazy_interfaces() -> Result<(), &'static
                 (run.syms.intern("rhs"), params[1]),
             ];
             assert_eq!(items[1].builtin_reads(&run.pool), None);
-            items[1].call_mut().ok_or("function attributes")?.builtin = Some(op);
+            let ItemData::Fn(_, attrs) = &mut items[1].data else {
+                return Err("function attributes");
+            };
+            attrs.call.builtin = Some(op);
             let bytes =
                 encode_items(&names, &items, &[], &[]).map_err(|_| "encode intrinsic operation")?;
             let (decoded, _) = decode_items(&fresh.names(), &bytes).ok_or("decode operation")?;
