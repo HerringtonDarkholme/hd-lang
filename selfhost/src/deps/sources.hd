@@ -154,6 +154,7 @@ fn visited!(entry: Entry, of: &Next, scope: Scope) -> Result[Next?, string] $ Fs
         _ => .Ok(.None)
 
 tests:
+    use pkg.deps.testing.Counted
     use std.fs.{FsWrite, MemoryFs}
     use std.testing.it_each
 
@@ -247,30 +248,6 @@ tests:
         link!(files, "/w/src/to_pipe.hd", "/w/src/pipe.hd")
         assert_equal(found!(files, scope=.Format), "src/lib.hd")
 
-    ## A disk that counts what it is asked.
-    struct Counted:
-        files: *mut MemoryFs
-        asked: usize = 0
-
-    impl FsRead for *mut Counted:
-        fn read_bytes!(&self, path: Path) -> Result[List[u8], FsError]:
-            panic("a file is read: $path")
-
-        fn read_text!(&self, path: Path) -> Result[string, FsError]:
-            panic("a file is read: $path")
-
-        fn list_dir!(&self, path: Path) -> Result[List[Entry], FsError]:
-            self.asked += 1
-            self.files.list_dir!(path)
-
-        fn stat!(&self, path: Path) -> Result[Entry?, FsError]:
-            self.asked += 1
-            self.files.stat!(path)
-
-        fn canonicalize!(&self, path: Path) -> Result[Path, FsError]:
-            self.asked += 1
-            self.files.canonicalize!(path)
-
     ## How often a disk is asked for a package of `wide` files in each of
     ## `deep` directories, each in the one before.
     fn asked!(wide: usize, deep: usize) -> usize:
@@ -280,9 +257,9 @@ tests:
             directory = "$directory/d"
             paths.extend([for i in 0..wide => "$directory/f$i.hd"])
         counted := box(Counted { files: disk!(paths) })
-        $.with(FsRead=box(counted)):
+        $.with(FsRead=counted):
             assert_equal(list!("/w", "src", .Library).unwrap().files.len(), wide * deep)
-        counted.asked
+        counted.asked.len()
 
     it("a walk asks once per directory, however many files each has"):
         assert_equal((asked!(10, 5), asked!(40, 5), asked!(10, 20)), (9, 9, 24))

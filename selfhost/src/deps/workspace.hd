@@ -11,6 +11,7 @@
 use pkg.deps.sum.{Sum, SumError}
 use pkg.project.manifest.{Manifest, parse_manifest}
 use std.collections.Set
+use std.encoding.Serialize
 use std.fs.{FsRead, canonicalize, read_text, stat}
 use std.path.Path
 
@@ -18,8 +19,9 @@ use std.path.Path
 pub enum Found:
     ## There is none.
     Missing
-    ## It cannot be read, or does not parse, which `line` then places.
-    Broken(message: string, line: u32?)
+    ## It cannot be read, or does not parse, which `at` then places, a line
+    ## and a column.
+    Broken(message: string, at: (u32, u32)?)
     Read(text: string, manifest: *Manifest)
 
 ## A workspace, and the members its manifest lists, in that order.
@@ -47,7 +49,7 @@ pub enum Mode:
 ## The packages selection starts at (`module.workspace.selection`), the one
 ## a command works on first, and the directory of the `hd.sum` they share
 ## (`module.workspace.sum`).
-@derive(Eq, Debug)
+@derive(Serialize, Eq, Debug)
 pub struct Start:
     pub sum_directory: string
     pub members: List[string]
@@ -207,7 +209,7 @@ impl Manifests:
     pub fn package_name!(&mut self, directory: string) -> Result[string, string] $ FsRead:
         match self.at!(directory):
             .Read(_, manifest) => .Ok(manifest.name)
-            .Missing => .Ok(default_name(Path(directory).file_name().unwrap_or("")))
+            .Missing => .Ok(default_name(directory))
             .Broken(message, _) => .Err("hd.toml: $message")
 
     ## Whether `directory` holds a manifest that names a package
@@ -233,12 +235,15 @@ fn read!(path: Path) -> Found $ FsRead:
         .Err(e) => return .Broken("$e", .None)
     match parse_manifest(text):
         .Ok(manifest) => .Read(text, box(manifest))
-        .Err(e) => .Broken(e.message, .Some(e.line))
+        .Err(e) => .Broken(e.message, .Some((e.line, e.column)))
 
-## The name of the package in a directory named `name`, which has no
-## manifest: an identifier that is not std's.
-fn default_name(name: string) -> string:
-    made := name.chars()
+## The name of the package in `directory`, which has no manifest that says
+## one: an identifier, made of the directory's name, that is not std's.
+pub fn default_name(directory: string) -> string:
+    made := Path(directory)
+        .file_name()
+        .unwrap_or("")
+        .chars()
         .map(fn(c):
             (if c.is_ascii_alphanumeric() || c == '_': c else: '_')
         )

@@ -38,6 +38,7 @@ enum Ask:
     )
     Variable(name: string)
     Fetching(key: string)
+    Download(url: string, path: string)
     Scratch(parent: string)
     MakeDirectories(path: string)
     Write(path: string)
@@ -51,6 +52,7 @@ enum Ask:
 enum Kind:
     File
     Directory
+    Symlink
     Other
 
 ## How a program ended: its status or the signal that ended it, and how
@@ -108,6 +110,7 @@ fn entry(path: Path, name: string, kind: Kind) -> Entry:
     let shown: EntryKind = match kind:
         .File => .File
         .Directory => .Directory
+        .Symlink => .Symlink
         .Other => .Other
     Entry { path, kind: shown, size: 0, name }
 
@@ -174,6 +177,9 @@ impl Machine for Host:
 
     fn fetching(&mut self, key: string) -> void:
         _ := self.ask(.Fetching(key))
+
+    fn download!(&mut self, url: string, path: string) -> Result[void, string]:
+        self.done(.Download(url, path))
 
     fn scratch!(&mut self, parent: string) -> Result[string, string]:
         match self.ask(.Scratch(parent)):

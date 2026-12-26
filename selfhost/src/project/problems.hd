@@ -61,6 +61,16 @@ pub fn grant_problem(key: string, grant: &Grant) -> string?:
         return .None
     .Some("`$key` has no scope entries, so its grant is `true` or `false`, not a list")
 
+## The grants of `table` that break no rule (`cli.cap.table`).
+pub fn valid_grants(table: &List[GrantEntry]) -> List[(string, Grant)]:
+    let mut out: List[(string, Grant)] = []
+    for entry in table:
+        match &entry.grant:
+            .Some(grant) if grant_problem(entry.key, grant).is_none() =>
+                out.push((entry.key, grant.clone()))
+            _ => ()
+    out
+
 ## Whether `key` is a root source path to a package's capability, as
 ## `pkg.ui.Ui` or `dep.sdk.server.HttpServer`.
 pub fn is_capability_selector(key: string) -> bool:

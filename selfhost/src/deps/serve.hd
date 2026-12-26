@@ -8,8 +8,8 @@ use pkg.deps.remote.Remote
 use pkg.deps.select.{Edited, Mode, Request, select}
 use pkg.deps.sum.Sum
 use pkg.project.edit.{add_to_workspace_list, capability_insertion}
-use pkg.project.manifest.{Grant, GrantEntry, Manifest, ManifestError, parse_manifest}
-use pkg.project.problems.{Problem, grant_problem, package_name_problem, problems}
+use pkg.project.manifest.{Grant, Manifest, ManifestError, parse_manifest}
+use pkg.project.problems.{Problem, grant_problem, package_name_problem, problems, valid_grants}
 use pkg.project.version.{HostPath, Version, host_path}
 use std.encoding.json.{decode, encode}
 use std.encoding.{Deserialize, Serialize}
@@ -90,15 +90,6 @@ fn read(manifest: Manifest, toolchain: string) -> Read:
             .and_then(fn(path): host_path(path).ok()),
         manifest,
     }
-
-fn valid_grants(table: &List[GrantEntry]) -> List[(string, Grant)]:
-    let mut out: List[(string, Grant)] = []
-    for entry in table:
-        match &entry.grant:
-            .Some(grant) if grant_problem(entry.key, grant).is_none() =>
-                out.push((entry.key, grant.clone()))
-            _ => ()
-    out
 
 ## An answer, as JSON.
 fn said[T < Serialize](value: T) -> string:
