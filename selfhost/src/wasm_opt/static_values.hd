@@ -510,6 +510,10 @@ tests:
         assert(text(&g).ends_with("get 0; Drop"))
         let mut h = case(0, 2, arms.replace("i32 8", "get 1; I32Eqz"))
         assert(!static_counts(&mut h, &env, &[]))
+        # The literal waits on the stack while another block runs.
+        over := arms.replace("End; set 0", "End; get 1; If; i32 1; set 1; End; set 0")
+        let mut k = case(0, 2, over)
+        assert(static_counts(&mut k, &env, &[]))
 
     it("a constant parameter written with another value is not constant"):
         env := Env { arity: [.Some((1, 0)), .Some((0, 1))] }

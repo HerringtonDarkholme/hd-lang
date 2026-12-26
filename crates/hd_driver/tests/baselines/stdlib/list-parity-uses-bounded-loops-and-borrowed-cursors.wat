@@ -2630,7 +2630,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
-  (import "fixture" "impl[T < Clone] Clone for List[T].clone[string]" (func $"impl[T < Clone] Clone for List[T].clone[string]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T < Clone] List[T] #2.cloned[string]" (func $"impl[T < Clone] List[T] #2.cloned[string]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "debug[&List[string]]" (func $"debug[&List[string]]" (param i32) (result i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
@@ -2746,7 +2746,10 @@
     local.get $t0
     i32.const 32
     i32.add
-    call $"impl[T < Clone] Clone for List[T].clone[string]"
+    i32.const 0
+    local.get $t0
+    i32.load $heap offset=40
+    call $"impl[T < Clone] List[T] #2.cloned[string]"
     local.set $block
     local.set $alignment
     local.set $t1
@@ -3032,7 +3035,6 @@
     i32.const 0
     call $"impl[T < Display] List[T].join[string]"
     local.set $block
-    local.set $alignment
     local.get $t1
     if
       local.get $t1
@@ -3046,7 +3048,7 @@
         call $rt:release_known
       end
     end
-    local.get $alignment
+    local.tee $alignment
     local.get $block
     local.get $provider0
     local.get $provider0.vtable
@@ -3224,7 +3226,6 @@
     i32.const 0
     call $"impl[T < Display] List[T].join[string]"
     local.set $block
-    local.set $alignment
     local.get $t1
     if
       local.get $t1
@@ -3238,7 +3239,7 @@
         call $rt:release_known
       end
     end
-    local.get $alignment
+    local.tee $alignment
     local.get $t0
     i32.const 200
     i32.add
@@ -3256,6 +3257,9 @@
     end
     ;; 33 |     for chunk in saved.chunks_exact(2):
     local.get $t0
+    i32.const 56
+    i32.add
+    local.get $t0
     i32.load $heap offset=64
     local.get $t0
     i32.load $heap offset=64
@@ -3263,14 +3267,9 @@
     i32.and
     i32.sub
     local.set $block
+    i32.const 0
     local.get $t0
     i32.load $heap offset=64
-    local.set $alignment
-    local.get $t0
-    i32.const 56
-    i32.add
-    i32.const 0
-    local.get $alignment
     i32.const 0
     local.set $alignment
     local.set $t1
@@ -3472,7 +3471,6 @@
             i32.const 0
             call $"impl[T < Display] List[T].join[string]"
             local.set $range.start
-            local.set $chunk.start
             local.get $chunk.items
             if
               local.get $chunk.items
@@ -3486,7 +3484,7 @@
                 call $rt:release_known
               end
             end
-            local.get $chunk.start
+            local.tee $chunk.start
             local.get $t0
             i32.const 160 ;; &"heap-exhausted"
             i32.add
@@ -3690,13 +3688,6 @@
     ;; 14 |     for removed in items.splice(1..3, ["new"]):
             end
             br 2
-          end
-          local.get $block
-          global.get $heap_floor
-          i32.ge_u
-          if
-            local.get $block
-            call $rt:release_ref
           end
           local.get $block
           global.get $heap_floor

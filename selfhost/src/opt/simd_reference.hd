@@ -15,6 +15,7 @@ use pkg.tir.body.{
     CHOICE_BOUND,
     CONST_BIT,
     KIND_FN,
+    LoanSlot,
     L_ASSIGNED,
     L_PARAM,
     L_READ,
@@ -23,6 +24,7 @@ use pkg.tir.body.{
     REF_MUT,
     is_const,
     local_place,
+    takes_call_loans,
     word,
 }
 use pkg.tir.builder.{TirBuilder, builder}
@@ -85,6 +87,11 @@ pub fn fold(pool: &Pool, b: &mut Body, known: &Constructors, wasm64: bool) -> bo
                 constant_vector(b, i, lane, &bits)
                 changed = true
             .None => pass
+    if changed && !b.loan_slots.is_empty():
+        # What replaced a call takes no loans.
+        b.loan_slots = [for r in &b.loan_slots if takes_call_loans(
+            b.tags[usize(r.call)],
+        ) => r.clone()]
     changed
 
 # The lane type and count of the vector call `i` makes, and its argument.
@@ -310,6 +317,19 @@ tests:
         assert(fold(&pool, &mut b, &KNOWN, false))
         assert_equal(lanes_of(&b, call), [1, 2, 3, 4])
         assert(!b.tags.contains(&CALL))
+
+    it("drops the loans of the call it replaces, and no other call's"):
+        let (pool, t) = vectors()
+        let (mut b, call) = listed(t, 4, false)
+        row := fn(call: u32) -> LoanSlot:
+            LoanSlot { call, arg: 0, path: [], origin: 0, expand: false }
+        b.loan_slots = [row(call)]
+        assert(fold(&pool, &mut b, &KNOWN, false))
+        assert(b.loan_slots.is_empty())
+        let (mut kept, other) = listed(t, 3, false)
+        kept.loan_slots = [row(other)]
+        assert(!fold(&pool, &mut kept, &KNOWN, false))
+        assert_equal(kept.loan_slots.len(), 1)
 
     it("keeps a list of another length or with another reader"):
         let (pool, t) = vectors()

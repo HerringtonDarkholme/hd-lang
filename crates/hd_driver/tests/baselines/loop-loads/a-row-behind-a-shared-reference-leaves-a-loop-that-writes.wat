@@ -90,10 +90,12 @@
           i32.mul
           i32.add
           local.tee $value
-          local.get $value
           i32.load $heap
           i32.const 1
           i32.add
+          local.set $self'2
+          local.get $value
+          local.get $self'2
           i32.store $heap
     ;; 20 |         for c in 0..4:
           br 1
@@ -335,10 +337,12 @@
           i32.mul
           i32.add
           local.tee $value
-          local.get $value
           i32.load $heap
           i32.const 1
           i32.add
+          local.set $self'2
+          local.get $value
+          local.get $self'2
           i32.store $heap
     ;; 24 |         for c in 0..4:
           br 1

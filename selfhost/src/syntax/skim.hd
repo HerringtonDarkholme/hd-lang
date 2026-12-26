@@ -9,6 +9,8 @@
 ## walk), O(lines), not by a scan of the lines after each header, O(lines x
 ## depth).
 
+use std.cmp.{max, min}
+use std.simd.Simd
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.syntax.lexer.{Lexed, NONE, PLAIN, TokenBuf}
 use pkg.syntax.token.{
@@ -112,16 +114,15 @@ pub fn skim_lexed(lexed: &Lexed) -> HeaderSkeleton:
     api := api_hash(source, tokens, &bodies, &logical)
     template := template_text_hash(source, tokens, &bodies, &logical, &mut steps)
     lines := code_lines(tokens)
-    let mut content: List[u8] = List::with_capacity(source.len() + lines.len())
+    endings := crlf_lines(source, tokens)
+    let mut content = joined(source.len() + lines.len())
     let mut starts: List[u32] = List::with_capacity(lines.len())
     for pair in &lines:
         let (start, end) = *pair
         starts.push(start)
-        for k in usize(start)..usize(end):
-            content.push(source[k])
+        content.copy(source, usize(start), usize(end))
         # Never a byte of UTF-8 text.
         content.push(0xff)
-    endings := crlf_lines(source, tokens)
     if endings.len() > 0:
         content.push(0xfe)
         for b in &endings:
@@ -130,7 +131,7 @@ pub fn skim_lexed(lexed: &Lexed) -> HeaderSkeleton:
         source_hash: xxh3_128(source),
         api_text_hash: with_endings(api, &endings),
         template_text_hash: with_endings(template, &endings),
-        token_hash: xxh3_128(&content),
+        token_hash: xxh3_128(&content.done()),
         code_lines: starts,
         bodies,
         uses,
@@ -178,10 +179,11 @@ fn logical_lines(tokens: &TokenBuf) -> List[Logical]:
             start := tokens.start[index]
             while line + 1 < tokens.line_start.len() && tokens.line_start[line + 1] <= start:
                 line += 1
-            out.push(Logical { line, first: index, last: index })
-        else if out.len() > 0:
-            last := out.len() - 1
-            out[last].last = index
+            if index > 0:
+                last := out.len() - 1
+                out[last].last = index - 1
+            # The last one goes on to the last token.
+            out.push(Logical { line, first: index, last: tokens.len() - 1 })
         kind := tokens.kind[index]
         if opens(kind):
             depth += 1
@@ -561,6 +563,62 @@ fn signature_written(tokens: &TokenBuf, body: &BodyRange) -> bool:
     public := first < tokens.len() && tokens.kind[first] == KW_PUB
     result && (row || public)
 
+# Bytes copied out of a source, a vector at a time.
+struct Joined:
+    # The bytes, `len` of them, then room for more.
+    bytes: List[u8]
+    len: usize
+
+# No bytes, with room for about `most`.
+fn joined(most: usize) -> Joined:
+    Joined { bytes: List::filled(most + 16, u8(0)), len: 0 }
+
+impl Joined:
+    # Has room for `count` more bytes and a vector.
+    fn reserve(&mut self, count: usize) -> void:
+        need := self.len + count + 16
+        if need > self.bytes.len():
+            self.bytes.resize(max(need, 2 * self.bytes.len()), u8(0))
+
+    fn push(&mut self, byte: u8) -> void:
+        self.reserve(1)
+        self.bytes[self.len] = byte
+        self.len += 1
+
+    # Adds `source[start..end]`. A vector may write past it, into the room.
+    fn copy(&mut self, source: &List[u8], start: usize, end: usize) -> void:
+        self.reserve(end - start)
+        let at = start
+        while at < end && at + 16 <= source.len():
+            Simd::[u8, 16].load(source, at).store(&mut self.bytes, self.len + at - start)
+            at += 16
+        while at < end:
+            self.bytes[self.len + at - start] = source[at]
+            at += 1
+        self.len += end - start
+
+    fn done(self) -> List[u8]:
+        let mut bytes = self.bytes
+        bytes.truncate(self.len)
+        bytes
+
+# The first index from `from` on whose value in `sorted` is at least `least`,
+# or the list's length. Cost: the logarithm of how far that is.
+fn first_from(sorted: &List[u32], from: usize, least: u32) -> usize:
+    let low = from
+    let step: usize = 1
+    while low + step < sorted.len() && sorted[low + step] < least:
+        low += step
+        step *= 2
+    let high = min(low + step, sorted.len())
+    while low < high:
+        middle := low + (high - low) / 2
+        if sorted[middle] < least:
+            low = middle + 1
+        else:
+            high = middle
+    low
+
 # The hash of the tokens, with a marker per logical line and per indent
 # change, without the tokens in each hidden byte range.
 fn text_hash(
@@ -571,20 +629,26 @@ fn text_hash(
 ) -> Hash128:
     let mut hidden = hidden_spans
     hidden.sort()
-    let mut bytes: List[u8] = List::with_capacity(source.len() + tokens.len())
+    let mut bytes = joined(source.len() + tokens.len())
     let mut indents: List[u16] = [0]
     let h: usize = 0
     let l: usize = 0
-    for index in 0..tokens.len():
+    let next: usize = 0
+    while next < tokens.len():
+        index := next
+        next += 1
         start := tokens.start[index]
+        while h < hidden.len() && start >= hidden[h]._1:
+            h += 1
+        if h < hidden.len() && start >= hidden[h]._0:
+            next = first_from(&tokens.start, index, hidden[h]._1)
+            while l < logical.len() && logical[l].first < next:
+                l += 1
+            continue
         let line = NONE
         if l < logical.len() && logical[l].first == index:
             line = u32(logical[l].line)
             l += 1
-        while h < hidden.len() && start >= hidden[h]._1:
-            h += 1
-        if h < hidden.len() && start >= hidden[h]._0 && start < hidden[h]._1:
-            continue
         if line != NONE:
             bytes.push(0xf0)
             indent := tokens.line_indent[usize(line)]
@@ -596,9 +660,8 @@ fn text_hash(
                     _ := indents.pop()
                     bytes.push(0xf2)
         bytes.push(tokens.kind[index])
-        for k in usize(start)..usize(tokens.end[index]):
-            bytes.push(source[k])
-    xxh3_128(&bytes)
+        bytes.copy(source, usize(start), usize(tokens.end[index]))
+    xxh3_128(&bytes.done())
 
 # The top-level statements: each logical line at column 0 that starts no
 # declaration, `use` line, decorator or `tests:` block, through the lines
@@ -669,6 +732,20 @@ tests:
         assert_equal(skeleton.bodies[0].kind, FUNCTION)
         assert_equal(skeleton.bodies[1].kind, TESTS)
         assert_equal(skeleton.broken, false)
+
+    it("joins more bytes than it had room for"):
+        source := List::filled(100, u8(7))
+        let mut out = joined(0)
+        out.push(1)
+        for (start, end) in [(0, 100), (3, 3), (90, 100), (0, 33)]:
+            out.copy(&source, start, end)
+        out.push(2)
+        assert_equal(out.done(), [1, List::filled(143, u8(7))..., 2])
+
+    it("tells apart the same lines with other endings"):
+        text := "a := 1\nb := 2\n"
+        hash := fn(text: string) -> string: skim_lexed(&lex(text.to_utf8())).token_hash.hex()
+        assert(hash(text) != hash(text.replace("\n", "\r\n")))
 
     it("gives nothing to reuse of bytes that are not text"):
         let bytes: List[u8] = [0x66, 0x6e, 0x0a, 0xff]

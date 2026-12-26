@@ -3233,16 +3233,16 @@
             local.set $t5
             br 1
           else
+            local.get $t1
+            local.set $t2
             br 2
           end
           unreachable
         end
         i32.const 3
-        local.set $t3
+        local.set $t1
         br 1
       end
-      local.get $t1
-      local.set $t2
       local.get $t5
       if
         local.get $t5
@@ -3259,11 +3259,11 @@
         call $skipped_test
       end
       i32.const 2
-      local.set $t3
+      local.set $t1
     end
     block
       block
-        local.get $t3
+        local.get $t1
         i32.const 3
         i32.eq
         i32.eqz
@@ -4596,7 +4596,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl Url.path_segments" (param $t1 i32) (result i32 i32 i32) (local $t3 i32) (local $t6 i32) (local $t7 i32) (local $t2 i32) (local $t5 i32) (local $t4 i32) (local $t0 i32)
+  (func $"impl Url.path_segments" (param $t1 i32) (result i32 i32 i32) (local $t6 i32) (local $t7 i32) (local $t2 i32) (local $t3 i32) (local $t5 i32) (local $t4 i32) (local $t0 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -4624,7 +4624,6 @@
         i32.const 8
         i32.const 4
         call $room
-        local.set $t3
         local.get $t2
         global.get $heap_floor
         i32.ge_u
@@ -4634,6 +4633,7 @@
         else
           call $skipped_test
         end
+        local.set $t2
         br 1
       end
       block (result i32)
@@ -4749,12 +4749,12 @@
         end
         local.get $t2
       end
-      local.set $t2
+      local.set $t3
       i32.const 0
       i32.const 8
       i32.const 4
       call $room
-      local.set $t3
+      local.set $t2
       i32.const 301 ;; &"/"
       i32.load8_u $heap
       local.tee $t4
@@ -4769,7 +4769,7 @@
       i64.const 0
       i64.store $heap
       local.get $t0
-      local.get $t2
+      local.get $t3
       i32.store $heap offset=40
       local.get $t0
       local.get $t1
@@ -4808,11 +4808,11 @@
           i32.add
           call $"impl Iterator[string] for Split.next"
           local.set $t1
-          local.set $t2
-          local.get $t2
+          local.set $t3
+          local.get $t3
           i32.eqz
           br_if 1
-          local.get $t2
+          local.get $t3
           local.get $t1
           i32.const 0
           call $std/url_internal/url_decode_component'1
@@ -4825,6 +4825,8 @@
                 if
                   br 1
                 else
+                  local.get $t1
+                  local.set $t4
                   br 2
                 end
                 unreachable
@@ -4833,19 +4835,17 @@
               local.set $t5
               br 1
             end
-            local.get $t1
-            local.set $t4
-            local.get $t2
+            local.get $t3
             global.get $heap_floor
             i32.ge_u
             if
-              local.get $t2
+              local.get $t3
               call $retain
             else
               call $skipped_test
             end
             i32.const 2
-            local.get $t2
+            local.get $t3
             local.set $t1
             local.set $t5
           end
@@ -4887,7 +4887,7 @@
             i32.add
             local.set $t5
             local.get $t0
-            local.get $t3
+            local.get $t2
             i32.store $heap offset=56
             local.get $t0
             local.get $t6
@@ -4905,9 +4905,9 @@
             local.get $t0
             i32.load $heap offset=60
             local.set $t6
-            local.set $t3
+            local.set $t2
           end
-          local.get $t3
+          local.get $t2
           local.get $t7
           i32.const 8
           i32.mul
@@ -4922,11 +4922,11 @@
           i32.const 1
           i32.add
           local.set $t7
-          local.get $t2
+          local.get $t3
           global.get $heap_floor
           i32.ge_u
           if
-            local.get $t2
+            local.get $t3
             call $rt:release_ref
           else
             call $skipped_test
@@ -4958,7 +4958,7 @@
       i32.load8_u $heap offset=52
       call $"release_value[std.text.Split]"
     end
-    local.get $t3
+    local.get $t2
     local.get $t6
     local.get $t7
     local.get $t0

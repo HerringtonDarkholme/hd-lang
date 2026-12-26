@@ -80,7 +80,9 @@
         br_if 1
     ;; 14 |         n += x.len()
         local.get $n
+    ;; 13 |     for x in names(xs):
         local.get $xs.buffer.ptr
+    ;; 14 |         n += x.len()
         i32.add
         local.set $n
     ;; 13 |     for x in names(xs):

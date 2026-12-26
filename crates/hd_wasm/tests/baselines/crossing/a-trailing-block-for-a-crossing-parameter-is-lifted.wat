@@ -833,7 +833,7 @@
   ;; @helper app/main/run_send: inlined or removed by this build
   ;; @helper app/main/run_wire: inlined or removed by this build
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "impl[T < Clone] Clone for List[T].clone[string]" (func $"impl[T < Clone] Clone for List[T].clone[string]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T < Clone] List[T] #2.cloned[string]" (func $"impl[T < Clone] List[T] #2.cloned[string]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "unique[List[string]]" (func $"unique[List[string]]" (param i32)))
   (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32)))
   (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
@@ -900,7 +900,10 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"impl[T < Clone] Clone for List[T].clone[string]"
+    i32.const 0
+    local.get $t0
+    i32.load $heap offset=16
+    call $"impl[T < Clone] List[T] #2.cloned[string]"
     local.set $shared.len
     local.set $t1
     i32.store $heap offset=48
@@ -922,20 +925,19 @@
     local.get $t0
     i32.load $heap offset=56
     local.tee $shared.len
-    ;; 27 |     count := run_send():
-    local.set $t1
     ;; 29 |     count + words.len()
-    local.get $shared.len
     call $rt:release_spilled'1
     local.get $t0
     i32.load $heap offset=16
-    local.set $shared.len
+    local.set $t1
     local.get $t0
     i32.const 8
     i32.add
     call $"release_value[List[string]]"
-    local.get $t1
+    ;; 27 |     count := run_send():
     local.get $shared.len
+    ;; 29 |     count + words.len()
+    local.get $t1
     i32.add
     ;; 26 |     shared := words.clone()
     local.get $t0
@@ -1101,7 +1103,10 @@
     local.get $t0
     i32.const 56
     i32.add
-    call $"impl[T < Clone] Clone for List[T].clone[string]"
+    i32.const 0
+    local.get $t0
+    i32.load $heap offset=64
+    call $"impl[T < Clone] List[T] #2.cloned[string]"
     local.set $block'2
     local.set $t1
     i32.store $heap offset=96
@@ -1295,10 +1300,8 @@
     i32.store $heap offset=40
     local.get $env
     i32.load $heap
-    local.set $t0
     local.get $env
     i32.load $heap offset=12
-    local.set $t1
     local.get $env
     if
       local.get $env
@@ -1310,8 +1313,6 @@
         call $rt:release_known
       end
     end
-    local.get $t0
-    local.get $t1
     i32.add
   )
   (func $wire (param $base i32) (param $words.buffer.ptr i32) (param $words.buffer.capacity i32) (param $words.len i32) (result i32)
@@ -1330,11 +1331,12 @@
     ;; 22 |     run_wire():
     i32.const 0
     call $wire#1
-    local.tee $base
+    local.set $base
     i32.const 0
     local.get $base
     i32.const 0
     i32.const 0
     call $rt:release_spilled'2
+    local.get $base
   )
 )

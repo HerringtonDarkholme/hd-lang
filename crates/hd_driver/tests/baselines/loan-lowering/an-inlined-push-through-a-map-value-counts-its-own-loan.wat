@@ -14,7 +14,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $main (local $g i32) (local $hash i32) (local $index'1 i32) (local $t1 i32) (local $alignment i32) (local $x i64) (local $t0 i32) (local $t3 i32) (local $y i64) (local $lx i64) (local $ly i64) (local $ll i64) (local $at i32) (local $entry i32) (local $index'2 i32) (local $found_hash i32) (local $found i32) (local $t2 i32)
+  (func $main (local $g i32) (local $hash i32) (local $index'1 i32) (local $t1 i32) (local $alignment i32) (local $x i64) (local $t0 i32) (local $y i64) (local $lx i64) (local $ly i64) (local $ll i64) (local $at i32) (local $index'2 i32) (local $found_hash i32) (local $found i32) (local $t3 i32) (local $t2 i32)
     ;; 11 |     let mut children: Map[u32, *mut List[u32]] = {}
     global.get $stack
     global.get $stack_limit
@@ -322,25 +322,25 @@
           local.set $alignment
           local.get $t0
           i32.load $heap offset=32
-          local.tee $entry
-          local.set $index'1
+          local.tee $index'1
+          local.set $g
           local.get $t0
           i32.load $heap offset=8
-          local.get $index'1
+          local.get $g
           i32.const 12
           i32.mul
           i32.add
-          local.tee $index'1
+          local.tee $g
           local.get $t1
           i32.store $heap
-          local.get $index'1
+          local.get $g
           local.get $hash
           i32.store $heap offset=4
-          local.get $index'1
+          local.get $g
           i32.const 7
           i32.store $heap offset=8
           local.get $t0
-          local.get $entry
+          local.get $index'1
           i32.const 1
           i32.add
           i32.store $heap offset=32
@@ -356,7 +356,7 @@
           i32.const 4
           i32.mul
           i32.add
-          local.get $entry
+          local.get $index'1
           i32.store $heap offset=8
           local.get $t0
           local.get $t0

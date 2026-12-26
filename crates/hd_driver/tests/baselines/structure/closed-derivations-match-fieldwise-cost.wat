@@ -390,8 +390,6 @@
     i32.const 16 ;; &""
     i32.const 0
     call $"impl[T < Display] List[T].join[string]"
-    local.set $alignment'1
-    local.set $alignment'2
     local.get $t1
     if
       local.get $t1
@@ -403,6 +401,8 @@
         call $rt:release_known
       end
     end
+    local.set $alignment'1
+    local.set $alignment'2
     block
       local.get $expected'1
       local.get $alignment'1

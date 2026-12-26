@@ -47,29 +47,34 @@ pub fn cloned(template: *List[string]) -> usize:
 >   local $1 xs: List[string] [read assigned]
 >   %0 = Read borrow [$0] : *List[string]
 >   %1 = LoanBegin %0 #0 : ()
->   %2 = Call std/core/Clone.clone for List[string] [] via Impl (%0) : List[string]
->   %3 = LoanClose %1 : ()
->   %4 = Store [$1] %2 : ()
->   %18 = Intrinsic ParamOwned [0:i32] : bool
->   %19 = Drop [$0] : ()
->   %20 = Block - : ()
->   %21 = If %18 [%20 -] : ()
->   %22 = Release %23 Exit local $0 #2 : ()
->   %23 = Block %17 : usize
+>   %2 = Coerce %0 [Identity -] : &List[string]
+>   %3 = Read copy [*$0 .len] : usize
+>   %4 = Call std/collections.list/impl[T < Clone] List[T] #2.cloned[string] (%2, 0:usize, %3) : List[string]
+>   %5 = Break L2 %4 : never
+>   %6 = Block - : List[string]
+>   %7 = Scope %6 [] : List[string]
+>   %8 = LoanClose %1 : ()
+>   %9 = Store [$1] %7 : ()
+>   %23 = Intrinsic ParamOwned [0:i32] : bool
+>   %24 = Drop [$0] : ()
+>   %25 = Block - : ()
+>   %26 = If %23 [%25 -] : ()
+>   %27 = Release %28 Exit local $0 #2 : ()
+>   %28 = Block %22 : usize
     xs.len() + template.len()
->   %5 = Read copy [$1 .len] : usize
->   %6 = Break L1 %5 : never
->   %7 = Block - : usize
->   %8 = Scope %7 [] : usize
->   %9 = Drop [$1] : ()
->   %10 = Read borrow [$0] : *List[string]
->   %11 = LoanBegin %10 #0 : ()
->   %12 = Read copy [*$0 .len] : usize
->   %13 = Break L0 %12 : never
->   %14 = Block - : usize
->   %15 = Scope %14 [] : usize
->   %16 = LoanClose %11 : ()
->   %17 = Prim Add [%8 %15] : usize
+>   %10 = Read copy [$1 .len] : usize
+>   %11 = Break L1 %10 : never
+>   %12 = Block - : usize
+>   %13 = Scope %12 [] : usize
+>   %14 = Drop [$1] : ()
+>   %15 = Read borrow [$0] : *List[string]
+>   %16 = LoanBegin %15 #0 : ()
+>   %17 = Read copy [*$0 .len] : usize
+>   %18 = Break L0 %17 : never
+>   %19 = Block - : usize
+>   %20 = Scope %19 [] : usize
+>   %21 = LoanClose %16 : ()
+>   %22 = Prim Add [%13 %20] : usize
 >   summary kept [] borrows [$0]
 
 # Through a reference, the clone reads the referent and retains it, as

@@ -236,7 +236,8 @@ tags! {
     // ownership passes write these after decoding, never the checker; a
     // is a place word. `FlagSet` and `FlagClear` set and clear the drop
     // flag local in b of the move path in a (`own::drop_flags`). `Box`
-    // makes local a's cell where its scope starts, b a [`box_word`].
+    // makes local a's cell where its scope starts, b its kind and whether
+    // it starts clear (`pkg.own.storage`).
     Drop = 32: Place, None, inert;
     FlagSet = 34: Place, Meta, inert;
     FlagClear = 35: Place, Meta, inert;
@@ -1067,17 +1068,6 @@ pub enum Step {
     Variant(u32, u32),
 }
 
-/// The data word b of a `Box` (`own::storage::boxes`): the cell's kind,
-/// a [`Storage`] as `u32` or `NONE` for a local the emitter keeps in Wasm
-/// locals after all ([`crate::own::settle`]), and [`box_word::ZERO`].
-pub mod box_word {
-    /// The kind's bits.
-    pub const KIND: u32 = 0xff;
-    /// A path may leave the box's block before the declaration fills the
-    /// cell, so its payload starts zero, which every release skips.
-    pub const ZERO: u32 = 0x100;
-}
-
 /// The data word b of a `Ref` (`docs/compiler/tir-v2.md`, "Reads, stores
 /// and references").
 pub mod ref_word {
@@ -1106,9 +1096,7 @@ pub mod ref_word {
     /// local's object (`Part::Lent`). The checker never sets it
     /// (invariant 22).
     pub const LENT: u32 = 64;
-    /// Set by `own::storage::settle`: an argument collection passes by
-    /// value (§23.40), a read of its place.
-    pub const PROMOTED: u32 = 128;
+    // Bit 128 was an argument the backend passes by value; unused.
 }
 
 /// How a `Read` reads its place (its `Meta` word b;

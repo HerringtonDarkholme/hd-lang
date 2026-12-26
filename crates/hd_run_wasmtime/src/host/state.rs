@@ -95,6 +95,11 @@ pub struct Host {
     /// (`module.host.package.c-references`), and a property case's draw
     /// buffer (`std-testing.runner.buffer`), once the instance exists.
     pub(crate) c_heap: Option<wasmtime::Extern>,
+    /// Whether the call being dispatched waits for the instance to be
+    /// resumed (`crate::native::Answer::Later`).
+    pub(crate) parked: bool,
+    /// What a metered stage had left when its fuel was last counted.
+    pub(crate) fuel: u64,
     /// The returned native handles this instance issued
     /// (`module.host.package.native-handles`).
     pub(crate) handles: crate::native::Handles,
@@ -207,6 +212,15 @@ impl StepHost {
     }
 }
 
+// SAFETY: what keeps `Host` from being `Send` is a package's native and C
+// providers, the handles they return, pending calls and test state, each of
+// which stays on its instance's thread. One owner of a store moves it
+// between threads, `crate::Resident`, whose providers are all `Send`
+// (`crate::SendBindings`) and which has none of the rest. Every other is a
+// `WasmtimeInstance`, which is not `Send`.
+#[allow(unsafe_code)]
+unsafe impl Send for Host {}
+
 impl Host {
     #[must_use]
     pub fn new(
@@ -240,6 +254,8 @@ impl Host {
             c_providers: Vec::new(),
             c_handles: Vec::new(),
             c_heap: None,
+            parked: false,
+            fuel: u64::MAX,
             handles: crate::native::Handles::default(),
             testing: None,
             engine: None,

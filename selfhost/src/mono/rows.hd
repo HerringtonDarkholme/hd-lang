@@ -49,7 +49,7 @@ pub fn has_row_params(env: *dyn ProgramEnv, def: u32) -> bool:
 pub fn rowless(pool: *mut Pool, env: *dyn ProgramEnv, def: u32, args: u32) -> u32:
     if !has_row_params(env, def):
         return args
-    # Asked before the pool is lent: an answer may add types to it.
+    # A question may write the pool, so both come before it is lent.
     scope := scope_of(env, def)
     rows := env.generic_rows(env.generics_owner(def))
     rowless_in(pool, &scope, &rows, args)

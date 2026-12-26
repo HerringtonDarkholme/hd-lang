@@ -1202,7 +1202,9 @@ fn dispatch_values(
         &mut native::Handles::default(),
     )? {
         native::Answer::Ready(bytes) => Ok(bytes),
-        native::Answer::Pending(_) => panic!("`Values` has no suspending method"),
+        native::Answer::Pending(_) | native::Answer::Later => {
+            panic!("`Values` has no suspending method")
+        }
     }
 }
 
@@ -1863,7 +1865,9 @@ fn call_deep(method: usize, args: &[u8]) -> Result<Vec<u8>, native::Failure> {
         &mut handles,
     )? {
         native::Answer::Ready(bytes) => Ok(bytes),
-        native::Answer::Pending(_) => panic!("`Deep` has no suspending method"),
+        native::Answer::Pending(_) | native::Answer::Later => {
+            panic!("`Deep` has no suspending method")
+        }
     }
 }
 

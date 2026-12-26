@@ -17,12 +17,10 @@
     ;; 22 |     make(n).size()
     local.get $n
     call $make
-    local.set $n
-    local.tee $t0
-    local.get $n
     i32.const 1
     i32.add
     local.set $n
+    local.tee $t0
     global.get $heap_floor
     i32.ge_u
     if
@@ -127,18 +125,16 @@
       i32.const 45
       i32.store8 $heap
     end
-    local.get $t1
     local.get $t0
     i32.const 1
     i32.add
-    local.set $n
+    local.get $t1
     global.get $heap_floor
     i32.ge_u
     if
       local.get $t1
       call $rt:release_known
     end
-    local.get $n
   )
   (func $make (param $n i32) (result i32 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t0 i32) (local $t1 i32) (local $destination i32)
     ;; 15 |     Text { s: "x${n}" }
@@ -245,14 +241,12 @@
     i32.const 1
     i32.add
   )
-  (func $twice (param $n i32) (result i32) (local $t.s.0 i32) (local $t0 i32)
+  (func $twice (param $n i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 25 |     let t = make(n)
     local.get $n
     call $make
-    local.set $n
+    local.tee $n
     ;; 26 |     let a = t.size()
-    local.tee $t.s.0
-    local.get $n
     i32.const 1
     i32.add
     local.set $t0
@@ -261,10 +255,11 @@
     i32.const 1
     i32.add
     local.set $n
+    local.tee $t1
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t.s.0
+      local.get $t1
       call $rt:release_ref
     end
     local.get $t0

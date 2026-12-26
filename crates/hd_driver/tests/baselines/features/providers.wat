@@ -53,6 +53,7 @@
       local.get $t0
       call $rt:release_ref
     end
+    ;; 23 |         ask()
     local.get $s.0
   )
   (func $"impl Namer for Fixed.name" (param $self i32) (result i32 i32) (local $t0 i32)

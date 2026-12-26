@@ -1748,12 +1748,12 @@
         local.get $block'2
         i32.eqz
         br_if 0
-        local.get $block'1
-        local.set $fallback
         br 1
       end
+      local.get $fallback
+      local.set $block'1
     end
-    local.get $fallback
+    local.get $block'1
     i64.extend_i32_u
     local.tee $remaining'1
     call $unsigned_width
@@ -2061,12 +2061,12 @@
     i32.store $heap offset=36
     ;; 60 |     for x in xs.walk():
     local.get $t0
-    i32.load $heap offset=16
-    local.set $self.end
-    local.get $t0
     i32.const 8
     i32.add
     i32.const 0
+    local.get $t0
+    i32.load $heap offset=16
+    local.set $self.end
     local.set $self.start
     local.get $self.end
     local.get $self.start
@@ -2189,12 +2189,12 @@
     i32.const 1
     i32.store $heap offset=36
     local.get $t0
-    i32.load $heap offset=16
-    local.set $self.end
-    local.get $t0
     i32.const 8
     i32.add
     i32.const 0
+    local.get $t0
+    i32.load $heap offset=16
+    local.set $self.end
     local.set $self.start
     local.get $self.end
     local.get $self.start
@@ -2264,8 +2264,8 @@
     call $"release_value[List[i32]]"
     ;; 53 |     match cursor.next():
     local.get $t1
-    ;; 52 |     let mut cursor = values.walk().enumerate()
     i32.const 0
+    ;; 52 |     let mut cursor = values.walk().enumerate()
     local.get $t0
     i32.const 40
     i32.add
@@ -2478,12 +2478,12 @@
         local.get $at'2
         i32.eqz
         br_if 0
-        local.get $at'1
-        local.set $fallback
         br 1
       end
+      local.get $fallback
+      local.set $at'1
     end
-    local.get $fallback
+    local.get $at'1
     i64.extend_i32_u
     local.tee $remaining'1
     call $unsigned_width
@@ -2779,12 +2779,12 @@
     i32.store $heap offset=36
     ;; 60 |     for x in xs.walk():
     local.get $t0
-    i32.load $heap offset=16
-    local.set $self.end
-    local.get $t0
     i32.const 8
     i32.add
     i32.const 0
+    local.get $t0
+    i32.load $heap offset=16
+    local.set $self.end
     local.set $self.start
     local.get $self.end
     local.get $self.start
@@ -2907,12 +2907,12 @@
     i32.const 1
     i32.store $heap offset=36
     local.get $t0
-    i32.load $heap offset=16
-    local.set $self.end
-    local.get $t0
     i32.const 8
     i32.add
     i32.const 0
+    local.get $t0
+    i32.load $heap offset=16
+    local.set $self.end
     local.set $self.start
     local.get $self.end
     local.get $self.start
@@ -2982,8 +2982,8 @@
     call $"release_value[List[i32]]"
     ;; 53 |     match cursor.next():
     local.get $t1
-    ;; 52 |     let mut cursor = values.walk().enumerate()
     i32.const 0
+    ;; 52 |     let mut cursor = values.walk().enumerate()
     local.get $t0
     i32.const 40
     i32.add

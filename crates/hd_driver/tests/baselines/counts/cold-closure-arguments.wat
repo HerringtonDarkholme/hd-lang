@@ -709,14 +709,13 @@
             local.set $t4
             br 1
           end
-          local.get $words.buffer.capacity
-          local.tee $word.1
           local.get $words.buffer.ptr
           local.set $words.len
+          local.get $words.buffer.capacity
           global.get $heap_floor
           i32.ge_u
           if
-            local.get $word.1
+            local.get $words.buffer.capacity
             call $rt:release_ref
           end
           local.get $t1
@@ -1280,14 +1279,13 @@
             local.set $t4
             br 1
           end
-          local.get $words.buffer.capacity
-          local.tee $word.1
           local.get $words.buffer.ptr
           local.set $words.len
+          local.get $words.buffer.capacity
           global.get $heap_floor
           i32.ge_u
           if
-            local.get $word.1
+            local.get $words.buffer.capacity
             call $rt:release_ref
           end
           local.get $t1
@@ -3020,14 +3018,13 @@
             local.set $t4
             br 1
           end
-          local.get $words.buffer.capacity
-          local.tee $word.1
           local.get $words.buffer.ptr
           local.set $words.len
+          local.get $words.buffer.capacity
           global.get $heap_floor
           i32.ge_u
           if
-            local.get $word.1
+            local.get $words.buffer.capacity
             call $rt:release_ref
           end
           local.get $t1
@@ -3620,14 +3617,14 @@
     ;; 22 |     size + key.len() + count
           local.get $t1
           i32.load $heap offset=4
-          local.set $key.1
+          local.set $key.0
           local.get $t1
           i32.load $heap
-          local.tee $keys.buffer.capacity
+          local.tee $key.1
           global.get $heap_floor
           i32.ge_u
           if
-            local.get $keys.buffer.capacity
+            local.get $key.1
             call $rt:release_ref
           end
           local.get $t1
@@ -3637,7 +3634,7 @@
           i32.const 0
           i32.store $heap offset=4
           local.get $keys.buffer.ptr
-          local.get $key.1
+          local.get $key.0
           i32.add
           local.get $t1
           i32.load $heap offset=24

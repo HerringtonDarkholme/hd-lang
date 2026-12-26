@@ -381,7 +381,7 @@
     i32.add
     global.set $stack
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block i32) (local $t2 i32) (local $t1 i32) (local $self i32) (local $item.cells.buffer.ptr i32) (local $item.cells.buffer.capacity i32) (local $item.cells.len i32) (local $t3 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block i32) (local $self i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $item.cells.buffer.ptr i32) (local $item.cells.buffer.capacity i32) (local $t4 i32)
     ;; 14 |     let mut rows = [Row {}, Row {}]
     global.get $stack
     global.get $stack_limit
@@ -424,6 +424,7 @@
     i32.const -1
     i32.add
     global.set $forbid
+    local.set $self
     global.get $forbid
     i32.const 1
     i32.add
@@ -433,32 +434,31 @@
     i32.const -1
     i32.add
     global.set $forbid
-    local.set $self
     local.set $t1
     local.set $t2
-    local.set $item.cells.len
+    local.set $t3
     local.set $item.cells.buffer.capacity
     local.set $item.cells.buffer.ptr
-    local.tee $t3
+    local.tee $t4
     local.get $item.cells.buffer.ptr
     i32.store $heap
-    local.get $t3
+    local.get $t4
     local.get $item.cells.buffer.capacity
     i32.store $heap offset=4
-    local.get $t3
-    local.get $item.cells.len
+    local.get $t4
+    local.get $self
     i32.store $heap offset=8
     local.get $block
     i32.const 12
     i32.add
-    local.tee $item.cells.len
-    local.get $t2
+    local.tee $self
+    local.get $t3
     i32.store $heap
-    local.get $item.cells.len
-    local.get $t1
-    i32.store $heap offset=4
-    local.get $item.cells.len
     local.get $self
+    local.get $t2
+    i32.store $heap offset=4
+    local.get $self
+    local.get $t1
     i32.store $heap offset=8
     local.get $block
     ;; 15 |     add(&mut rows, 1, 1, 3)

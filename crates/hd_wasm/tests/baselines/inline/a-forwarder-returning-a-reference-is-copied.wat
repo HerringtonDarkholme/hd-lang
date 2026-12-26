@@ -17,7 +17,7 @@
 == @build: release
 (module
   (import "fixture" "heap" (memory $heap 1))
-  (func $use_get (param $values i32) (result i64) (local $t0 i32) (local $t1 i32) (local $value i32)
+  (func $use_get (param $values i32) (result i64) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 16 |     found := get(values, 3)
     block
       local.get $values
@@ -48,7 +48,7 @@
               i64.eq
               if
                 local.get $values
-                local.set $value
+                local.set $t2
                 br 5
               end
               br 1

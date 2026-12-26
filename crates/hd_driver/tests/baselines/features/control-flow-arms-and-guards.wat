@@ -71,8 +71,6 @@
       return
     end
     i32.const 235 ;; &"short"
-    local.set $t.0
-    local.get $t.0
     i32.const 5
   )
   (func $whole (param $o.0 i32) (param $o.1 i32) (result i32)
@@ -116,7 +114,6 @@
       local.get $o.0
       i32.const 0
       i32.ne
-      local.set $o.1
     ;; 19 |     match o:
       local.get $o.0
       global.get $heap_floor
@@ -125,6 +122,7 @@
         local.get $o.0
         call $rt:release_ref
       end
+      local.set $o.1
     end
     local.get $o.0
     global.get $heap_floor

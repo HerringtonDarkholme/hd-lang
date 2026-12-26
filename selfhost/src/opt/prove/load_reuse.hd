@@ -28,6 +28,11 @@
 ##   field of the same referent: two fields of one value never share a
 ##   byte. LLVM gets the same from struct-path TBAA; here the place says it.
 ##
+## A read of a counted value is a borrow of its place, which ends where a
+## mutable reference to a place that may share its storage is made, though
+## nothing writes yet (invariant 23). So a group of one takes no load past
+## such a `Ref` (`Lends`).
+##
 ## A place through a reference read from memory has no class: an earlier
 ## read of that reference may have seen another value than a later one.
 ## A load joins a group only while no move or drop up to it empties a
@@ -57,6 +62,7 @@ use pkg.tir.body.{
     PROJ_VARIANT,
     READ_BORROW,
     READ_COPY,
+    REF_MUT,
     ROOT_LOCAL,
     ROOT_VALUE,
     word,
@@ -105,6 +111,79 @@ fn emptied(p: &Facts, d: &Defs, key: u32, to: u32) -> bool:
     root := usize(d.root_of(key))
     p.sets.empty_count(root) != 0 && p.sets.emptied(&p.b, root, 0, to, &d.proj(key))
 
+# The mutable references that the body makes of places behind a
+# dereference. One behind another reference parameter is apart from what a
+# reference parameter refers to (`ref.excl.params.disjoint`).
+struct Lends:
+    # How many come before each instruction: all but those one dereference
+    # behind a reference parameter, and those.
+    far: List[u32] = [0]
+    near: List[u32] = [0]
+    # Of `far`, those rooted at each local; and by root, and by root and
+    # field, those of the root's own referent, `NONE` for the whole of it.
+    rooted: Map[u32, List[u32]] = {}
+    within: Map[u32, List[u32]] = {}
+    field: Map[(u32, u32), List[u32]] = {}
+
+impl Lends:
+    # Takes in instruction `x`, the next one.
+    fn add(&mut self, p: &Facts, x: u32) -> void:
+        b := &p.b
+        let far = false
+        let near = false
+        if b.tags[usize(x)] == REF && b.b[usize(x)] & REF_MUT != 0:
+            v := view(b, b.a[usize(x)])
+            let derefs: usize = 0
+            for k in v.from..v.to:
+                derefs += if b.extra[k] == PROJ_DEREF: 1 else: 0
+            raw := match v.root:
+                .Local(_) => false
+                .Value(_) => false
+                _ => true
+            far = raw || derefs > 0
+            match v.local():
+                .Some(l) if far =>
+                    t := b.local_ty[usize(l)]
+                    near = (
+                        derefs == 1
+                        && b.extra[v.from] == PROJ_DEREF
+                        && (p.cx.shared_ref(t) || p.cx.mutable_ref(t))
+                        && p.fixed(x, usize(l))
+                    )
+                    far = !near
+                    if far:
+                        self.rooted.get_or_insert(l, []).push(x)
+                    # One through the reference at a key's place is that
+                    # key's load itself.
+                    if candidate(p, x).is_none():
+                        step := if v.from + 1 < v.to: b.extra[v.from + 1] else: NONE
+                        is_field := step != NONE && step & PROJ_KIND == PROJ_FIELD
+                        self.within.get_or_insert(l, []).push(x)
+                        self.field.get_or_insert((l, if is_field: step & PROJ_INDEX else: NONE), [])
+                            .push(x)
+                _ => pass
+        self.far.push(self.far[usize(x)] + (if far: 1u32 else: 0u32))
+        self.near.push(self.near[usize(x)] + (if near: 1u32 else: 0u32))
+
+    # Whether one from `lo` to `hi` may be of what a key of `class` below
+    # local `root` reads.
+    fn end(&self, p: &Facts, root: u32, class: u32, lo: u32, hi: u32) -> bool:
+        if class == SHARED:
+            return false
+        let (from, to) = (usize(lo), usize(hi) + 1)
+        own := if class == NONE:
+            between(self.within.get(&root), lo, hi)
+        else:
+            (
+                between(self.field.get(&(root, class)), lo, hi)
+                + between(self.field.get(&(root, NONE)), lo, hi)
+            )
+        others := if p.cx.mutable_ref(p.b.local_ty[usize(root)]):
+            0
+        else:
+            self.near[to] - self.near[from]
+        own + others + self.far[to] - self.far[from] != between(self.rooted.get(&root), lo, hi)
+
 # Sorted instructions: how many are from `lo` to `hi`.
 fn between(rows: (&List[u32])?, lo: u32, hi: u32) -> u32:
     match rows:
@@ -147,9 +226,11 @@ pub fn run(p: &mut Facts) -> Result[void, string]:
     # local and by root and field.
     let mut keyed: Map[(u32, u32), List[u32]] = {}
     let mut keyed_root: Map[u32, List[u32]] = {}
+    let mut lends = Lends {}
     let mut loads: List[Load] = []
     for i in 0..n:
         x := word(i)
+        lends.add(p, x)
         # A count's header word is no place's byte.
         writes := p.b.tags[i] != RETAIN && writes_memory(p, x)
         destination := if writes: store_key(p, &mut d, x) else: .None
@@ -214,6 +295,8 @@ pub fn run(p: &mut Facts) -> Result[void, string]:
                         - between(keyed.get(&(root, NONE)), l, hi)
                     )
                 killed = any[usize(hi) + 1] - any[usize(l)] != apart
+            if !killed && p.cx.tracked(groups[at].ty):
+                killed = lends.end(p, d.root_of(key), class, l, hi)
             # A member restarts at the group's value, so the key's root must
             # not be emptied before then.
             if !killed && !emptied(p, &d, key, hi):

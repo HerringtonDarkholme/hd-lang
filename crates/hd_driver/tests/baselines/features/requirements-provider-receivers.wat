@@ -123,7 +123,7 @@
     i64.add
     i64.store $heap
   )
-  (func $count_later'1 (param $frame i32) (param $n i64) (param $wait i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t3 i32) (local $t5 i32) (local $t4 i64) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $count_later'1 (param $frame i32) (param $n i64) (param $wait i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 25 |     for i in 0..n:
     global.get $stack
     global.get $stack_limit
@@ -192,9 +192,9 @@
           if
             local.get $t1
             i64.load $heap
-            local.set $t4
+            local.set $n
             local.get $t1
-            local.get $t4
+            local.get $n
             i64.store $heap offset=32
             local.get $t1
             i64.const 0
@@ -212,13 +212,11 @@
                 i64.ge_s
                 br_if 2
                 local.get $t1
+                local.get $t1
                 i64.load $heap offset=24
                 local.tee $n
                 i64.const 1
                 i64.add
-                local.set $t4
-                local.get $t1
-                local.get $t4
                 i64.store $heap offset=24
                 local.get $t1
                 local.get $n
@@ -381,16 +379,16 @@
                 end
                 local.get $t1
                 i32.load $heap offset=48
-                local.tee $t5
+                local.tee $t4
                 if
-                  local.get $t5
+                  local.get $t4
                   i32.const 8
                   i32.sub
                   i32.load $heap
                   global.get $tracing
                   i32.or
                   if
-                    local.get $t5
+                    local.get $t4
                     call $rt:release_known
                   end
                 end
@@ -413,7 +411,7 @@
                   end
                 end
                 i32.const 1
-                local.set $t5
+                local.set $t4
                 br 3
               end
     ;; 25 |     for i in 0..n:
@@ -466,7 +464,7 @@
           i32.or
           i32.store $heap offset=12
         end
-        local.get $t5
+        local.get $t4
         if (result i32)
           local.get $frame
           local.get $frame

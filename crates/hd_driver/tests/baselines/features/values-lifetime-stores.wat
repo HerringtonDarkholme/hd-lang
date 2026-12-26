@@ -19,7 +19,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $index (param $by i32) (param $u i32) (local $t0 i32) (local $key.0 i32) (local $key.1 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $shift i32) (local $ly i64) (local $ll i64) (local $found_hash i32) (local $current i32) (local $other.0 i32) (local $t1 i32)
+  (func $index (param $by i32) (param $u i32) (local $t0 i32) (local $gmask i32) (local $key.0 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $ly i64) (local $ll i64) (local $index i32) (local $found_hash i32) (local $current i32) (local $other.0 i32) (local $t1 i32)
     ;; 14 |     by[u.name] = u
     global.get $stack
     global.get $stack_limit
@@ -45,13 +45,13 @@
     i32.load $heap
     local.get $u
     i32.load $heap offset=4
-    local.set $key.1
+    local.set $gmask
     local.set $key.0
     local.get $t0
     local.get $key.0
     i32.store $heap offset=8
     local.get $t0
-    local.get $key.1
+    local.get $gmask
     i32.store $heap offset=12
     block
       local.get $by
@@ -69,7 +69,7 @@
       i32.shr_u
       i32.const 1
       i32.sub
-      local.set $key.1
+      local.set $gmask
       local.get $by
       i32.load $heap offset=16
       local.set $key.0
@@ -124,7 +124,7 @@
               i32.sub
               i32.const 8
               i32.mul
-              local.set $shift
+              local.set $hasher.bits
               local.get $text.0
               i32.load $heap
               i64.extend_i32_u
@@ -135,7 +135,7 @@
               i32.add
               i32.load $heap
               i64.extend_i32_u
-              local.get $shift
+              local.get $hasher.bits
               i64.extend_i32_u
               i64.shl
               i64.or
@@ -181,9 +181,9 @@
           local.get $text.1
           i32.const 8
           i32.mul
-          local.set $text.1
+          local.set $hasher.bits
+          i32.const 64
           local.get $hasher.bits
-          local.get $text.1
           i32.add
           local.tee $text.1
           local.set $hasher.bits
@@ -384,7 +384,7 @@
       local.get $hasher.bits
       i32.const 7
       i32.shr_u
-      local.get $key.1
+      local.get $gmask
       i32.and
       local.set $text.1
       loop
@@ -429,23 +429,23 @@
             i32.mul
             i32.add
             i32.load $heap
-            local.set $shift
+            local.set $index
             local.get $by
             i32.load $heap
-            local.get $shift
+            local.get $index
             i32.const 16
             i32.mul
             i32.add
-            local.set $shift
+            local.set $index
             block
-              local.get $shift
+              local.get $index
               i32.load $heap
               i32.eqz
               br_if 0
-              local.get $shift
+              local.get $index
               i32.const 8
               i32.add
-              local.get $shift
+              local.get $index
               i32.load $heap offset=12
               local.set $found_hash
               local.set $current
@@ -453,7 +453,7 @@
               local.get $hasher.bits
               i32.eq
               if
-                local.get $shift
+                local.get $index
                 local.get $t0
                 i32.load $heap offset=8
                 local.get $t0
@@ -464,14 +464,14 @@
                 local.get $found_hash
                 i32.eq
                 if
-                  local.get $shift
+                  local.get $index
                   i32.load $heap
-                  local.get $shift
+                  local.get $index
                   i32.load $heap offset=4
                   local.get $other.0
                   local.get $found_hash
                   call $rt:bytes_mismatch
-                  local.get $shift
+                  local.get $index
                   i32.load $heap offset=4
                   i32.eq
                   if
@@ -504,7 +504,7 @@
           i32.wrap_i64
           i32.const 3
           i32.shr_u
-          local.set $key.1
+          local.set $gmask
           local.get $by
           i32.load $heap offset=24
           local.tee $key.0
@@ -515,29 +515,28 @@
           i32.const 16
           i32.mul
           i32.add
-          local.set $text.1
           local.get $t0
           i32.load $heap offset=8
           local.get $t0
           i32.load $heap offset=12
-          local.set $shift
-          local.tee $found_hash
+          local.set $text.1
+          local.tee $index
           global.get $heap_floor
           i32.ge_u
           if
-            local.get $found_hash
+            local.get $index
             call $retain
           end
-          local.get $text.1
-          local.get $found_hash
+          local.tee $found_hash
+          local.get $index
           i32.store $heap
+          local.get $found_hash
           local.get $text.1
-          local.get $shift
           i32.store $heap offset=4
-          local.get $text.1
+          local.get $found_hash
           local.get $u
           i32.store $heap offset=8
-          local.get $text.1
+          local.get $found_hash
           local.get $hasher.bits
           i32.store $heap offset=12
           local.get $by
@@ -546,14 +545,14 @@
           i32.add
           i32.store $heap offset=24
           local.get $text.0
-          local.get $key.1
+          local.get $gmask
           i32.add
           local.get $hasher.bits
           i32.const 127
           i32.and
           i32.store8 $heap
           local.get $text.0
-          local.get $key.1
+          local.get $gmask
           i32.const 4
           i32.mul
           i32.add
@@ -570,7 +569,7 @@
         local.get $text.1
         i32.const 1
         i32.add
-        local.get $key.1
+        local.get $gmask
         i32.and
         local.set $text.1
         br 0
@@ -625,7 +624,7 @@
     i32.add
     i32.store $heap offset=8
   )
-  (func $total (param $alignment i32) (param $by.size i32) (param $by.entry_capacity i32) (param $by.slots.capacity i32) (result i32) (local $t0 i32) (local $a i32) (local $by.slots.ptr i32) (local $by.seed i64) (local $t1 i32) (local $gmask i32) (local $base i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $shift i32) (local $ly i64) (local $ll i64) (local $found_hash i32) (local $current i32) (local $other.0 i32) (local $t2 i32)
+  (func $total (param $alignment i32) (param $by.size i32) (param $by.entry_capacity i32) (param $by.slots.capacity i32) (result i32) (local $t0 i32) (local $a i32) (local $by.slots.ptr i32) (local $by.seed i64) (local $t1 i32) (local $gmask i32) (local $base i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $ly i64) (local $ll i64) (local $found i32) (local $found_hash i32) (local $current i32) (local $other.0 i32) (local $t2 i32)
     ;; 17 |     let mut seen: List[&User] = []
     global.get $stack
     global.get $stack_limit
@@ -850,7 +849,7 @@
               i32.sub
               i32.const 8
               i32.mul
-              local.set $shift
+              local.set $hasher.bits
               local.get $text.0
               i32.load $heap
               i64.extend_i32_u
@@ -861,7 +860,7 @@
               i32.add
               i32.load $heap
               i64.extend_i32_u
-              local.get $shift
+              local.get $hasher.bits
               i64.extend_i32_u
               i64.shl
               i64.or
@@ -907,9 +906,9 @@
           local.get $text.1
           i32.const 8
           i32.mul
-          local.set $text.1
+          local.set $hasher.bits
+          i32.const 64
           local.get $hasher.bits
-          local.get $text.1
           i32.add
           local.tee $text.1
           local.set $hasher.bits
@@ -1159,16 +1158,16 @@
             i32.const 16
             i32.mul
             i32.add
-            local.set $shift
+            local.set $found
             block
-              local.get $shift
+              local.get $found
               i32.load $heap
               i32.eqz
               br_if 0
-              local.get $shift
+              local.get $found
               i32.const 8
               i32.add
-              local.get $shift
+              local.get $found
               i32.load $heap offset=12
               local.set $found_hash
               local.set $current
@@ -1176,7 +1175,7 @@
               local.get $hasher.bits
               i32.eq
               if
-                local.get $shift
+                local.get $found
                 local.get $t0
                 i32.load $heap offset=64
                 local.get $t0
@@ -1187,14 +1186,14 @@
                 local.get $found_hash
                 i32.eq
                 if
-                  local.get $shift
+                  local.get $found
                   i32.load $heap
-                  local.get $shift
+                  local.get $found
                   i32.load $heap offset=4
                   local.get $other.0
                   local.get $found_hash
                   call $rt:bytes_mismatch
-                  local.get $shift
+                  local.get $found
                   i32.load $heap offset=4
                   i32.eq
                   if
@@ -1246,16 +1245,16 @@
           local.get $t0
           i32.const 0
           i32.store $heap offset=68
-          local.tee $shift
+          local.tee $found
           local.get $alignment
           i32.store $heap
-          local.get $shift
+          local.get $found
           local.get $text.1
           i32.store $heap offset=4
-          local.get $shift
+          local.get $found
           local.get $a
           i32.store $heap offset=8
-          local.get $shift
+          local.get $found
           local.get $hasher.bits
           i32.store $heap offset=12
           local.get $base
@@ -1318,7 +1317,6 @@
     i32.load $heap offset=24
     i32.load $heap
     i32.load $heap offset=4
-    local.set $gmask
     i32.const 1
     local.get $t0
     i32.load $heap offset=32
@@ -1336,22 +1334,19 @@
     i32.load $heap offset=24
     i32.load $heap offset=4
     i32.load $heap offset=4
-    local.set $base
     local.get $t0
     i32.const 24
     i32.add
     call $"release_value[List[&User]]"
     local.get $t0
     i32.load $heap offset=8
-    local.tee $hasher.bits
+    local.tee $gmask
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $hasher.bits
+      local.get $gmask
       call $rt:release_ref
     end
-    local.get $gmask
-    local.get $base
     i32.add
     local.set $gmask
     ;; 17 |     let mut seen: List[&User] = []

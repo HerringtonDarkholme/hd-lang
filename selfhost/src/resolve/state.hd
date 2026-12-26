@@ -6,7 +6,7 @@
 ## unit-wide table answers every lookup and one short-lived context walks
 ## a header. Every lookup is a hash probe.
 use std.collections.Set
-use pkg.resolve.assoc.TraitView
+use pkg.resolve.assoc.{TraitView, incomplete_message, with_super_bindings}
 use pkg.resolve.const_eval.{ConstName, ConstRead, ConstScope, new_const_read}
 use pkg.resolve.diag.Diags
 use pkg.resolve.enclosing.Enclosing
@@ -36,7 +36,7 @@ use pkg.structure.selfref.{Mutual, mutual}
 use pkg.syntax.kind.{BINDING_EXPR, BINDING_PATTERN, EXPR_STMT}
 use pkg.types.impls.{HeadKey, MemberStep}
 use pkg.types.intern.NONE
-use pkg.types.pool.{POISON as POISONED, PRIM_NAMES}
+use pkg.types.pool.{POISON as POISONED, PRIM_NAMES, is_local}
 
 ## Lifetime number of `'static` (`iface::STATIC_LIFETIME`).
 pub let STATIC_LIFETIME: u16 = 0xFFFF
@@ -111,6 +111,10 @@ pub struct Unit:
     pub generics: Map[u32, *List[Generic]] = {}
     ## The supertraits of the unit's traits, over each one's `Self`.
     pub supers: Map[u32, List[u32]] = {}
+    # By trait value, as the supertraits are now: the value with the bindings
+    # that they fix, and those that leave no associated type unbound.
+    full_keys: Map[u32, u32] = {}
+    whole_keys: Set[u32] = Set::new()
     ## The supertrait edges dropped to break a reported cycle, by trait.
     pub cut_supers: Map[u32, List[u32]] = {}
     ## Associated type names of the unit's traits, from their heads.
@@ -167,10 +171,12 @@ pub struct Unit:
     ## Whether the unit is built: its items stay as they are, and a lookup
     ## no longer decides what a use of the unit is keyed by.
     pub built: bool = false
-    # From then on, what [`Unit.item`] said of each item of another unit.
-    others: Map[u32, (*Item)?] = {}
+    # From then on, what [`Unit.item`] said of each item.
+    items: Map[u32, (*Item)?] = {}
     # The unit that holds each module, by the module's node.
     units: Map[u32, string?] = {}
+    # What [`Unit.iface_unit`] said of each module.
+    opened: Map[u32, string?] = {}
     # Each module's top-level bindings and what was read of them.
     tops: Map[string, *Map[string, usize]] = {}
     const_reads: Map[string, *mut ConstRead] = {}
@@ -198,13 +204,23 @@ impl Unit:
                 self.reads.push(module)
                 found
 
-    # The unit whose interface declares `d`, when it is another's.
+    # The unit whose interface declares `d`, when it is another's. Cost: once
+    # for each module.
     fn iface_unit(&mut self, d: u32) -> string?:
         module := self.names.module_node(d)
-        unit := self.unit_of(module)?
-        if unit == self.r.unit || !self.store.open(&mut self.r.world, unit):
-            return .None
-        .Some(unit)
+        match self.opened.get(&module).copied():
+            .Some(known) => return known
+            .None => pass
+        let found: string? = .None
+        match self.unit_of(module):
+            .Some(unit) =>
+                if unit != self.r.unit && self.store.open(&mut self.r.world, unit):
+                    found = .Some(unit)
+            .None => pass
+        # A read that the world does not record has to be made again.
+        if !self.r.world.held:
+            self.opened[module] = found
+        found
 
     # The unit that holds the std module `path`, which no name of this unit
     # need lead to, when it is another's.
@@ -337,21 +353,18 @@ impl Unit:
 
     ## The item `d` of a seed or of another unit's interface.
     pub fn item(&mut self, d: u32) -> (*Item)?:
-        match self.own.get(&d).copied():
-            .Some(it) => return .Some(it)
-            .None => pass
-        match self.seeds.get(&d).copied():
-            .Some(it) => return .Some(it)
-            .None => pass
-        match self.others.get(&d).copied():
-            .Some(known) => return known
-            .None => pass
-        found := match self.iface_unit(d):
-            .Some(unit) =>
-                self.store.units.get_mut(&unit).and_then(fn(i): i.item(d))
-            .None => .None
         if self.built:
-            self.others[d] = found
+            match self.items.get(&d).copied():
+                .Some(known) => return known
+                .None => pass
+        let found = self.own.get(&d).copied().or_else(fn(): self.seeds.get(&d).copied())
+        if found.is_none():
+            found = match self.iface_unit(d):
+                .Some(unit) =>
+                    self.store.units.get_mut(&unit).and_then(fn(i): i.item(d))
+                .None => .None
+        if self.built:
+            self.items[d] = found
         found
 
     ## Whether a lifecycle line marks `d`, an item or a module's path, or its
@@ -709,6 +722,36 @@ impl Unit:
                     stack.extend(row.keys)
                 _ => self.names.pool.children(x, &mut stack)
         false
+
+    ## Records the supertraits of the unit's trait `d`.
+    pub fn set_supers(&mut self, d: u32, supers: List[u32]) -> void:
+        self.supers[d] = supers
+        self.full_keys.clear()
+        self.whole_keys.clear()
+
+    ## The trait value `t` with the bindings that its supertraits fix
+    ## ([`with_super_bindings`]). Cost: once for each type that holds no
+    ## inference variable.
+    pub fn full_key(&mut self, t: u32) -> u32:
+        match self.full_keys.get(&t).copied():
+            .Some(full) => return full
+            .None => pass
+        names := self.names
+        full := with_super_bindings(names, self, t)
+        if !is_local(t):
+            self.full_keys[t] = full
+        full
+
+    ## What the trait value `t` leaves unbound, as an error's message
+    ## ([`incomplete_message`]). Cost: as [`Unit.full_key`].
+    pub fn incomplete(&mut self, t: u32) -> string?:
+        if self.whole_keys.contains(&t):
+            return .None
+        names := self.names
+        message := incomplete_message(names, self, t)
+        if message.is_none() && !is_local(t):
+            _ := self.whole_keys.insert(t)
+        message
 
     ## An alias's body: the unit's own once lowered, or an interface's.
     pub fn alias_body(&mut self, d: u32) -> (*AliasBody)?:

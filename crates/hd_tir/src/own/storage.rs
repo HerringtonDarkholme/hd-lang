@@ -3,37 +3,12 @@
 //! address a thin reference takes or a closure shares, and Wasm locals
 //! for every other (no row). Migration step 17 is in
 //! git history at 7ccbb4ea8, `docs/future-work/OWNERSHIP_ARCHITECTURE.md`.
-//! Written right after `frame::run`, whose
-//! `ref_word::FRAME` marks the slot rule reads. In a root that runs over
-//! a suspension frame, a slot is a slot of that frame (#1707, #3144,
-//! [`framed_slots`]).
-//!
-//! Collection's choices then reach each instance body's rows before
-//! emission ([`settle`], `docs/future-work/INSTANCE_TIR.md` at 421bcec83 step 7a): a
-//! promoted argument reads its local's value, and a frame slot whose
-//! `Await` calls no known body is a cell, as that await counts its
-//! arguments. A build with no runtime has no slots; the emitter reads it.
+//! The passes write the rows (`selfhost/src/own/storage.hd`) and the emitter
+//! settles them for each instance (`selfhost/src/emit/settle.hd`). Here is
+//! what the two and collection read of a closure's captures.
 
-use super::OwnCx;
-use crate::ir::{Body, BodyKind, CaptureMode, Root, Storage, Tag, box_word, ref_word};
+use crate::ir::{Body, CaptureMode, Root, Tag};
 use hd_base::LocalId;
-
-/// The local `Ref` `i` of `b` takes a reference to the storage of, or to
-/// a field or variant payload path of.
-fn field_ref(b: &Body, i: usize) -> Option<usize> {
-    (b.tags[i] == Tag::Ref)
-        .then(|| b.local_in_place(b.data[i][0]))?
-        .map(LocalId::idx)
-}
-
-/// [`field_ref`] of a thin reference, a root of a cell or a slot.
-fn root_of(b: &Body, cx: &dyn OwnCx, i: usize) -> Option<usize> {
-    let thin = |_: &usize| {
-        !cx.reference_target(b.ty[i])
-            .is_some_and(|t| cx.trait_value(t))
-    };
-    field_ref(b, i).filter(thin)
-}
 
 /// Immutable recursive names are reconstructed function values, including
 /// when another closure captures them. Their initialization capture does
@@ -129,119 +104,6 @@ pub fn captures<'a>(
         })
 }
 
-/// How many roots of `b` take each local, and whether a closure shares
-/// it. One walk of the body and of its captures.
-/// Per local, the references that take its storage and whether a closure
-/// shares it. A reference in a closure's body to a capture it copies takes
-/// the body's copy, in its environment, so it roots no storage of the
-/// local's own (`subs`: each instruction's sub-body).
-fn census(
-    b: &Body,
-    cx: &dyn OwnCx,
-    recursive: &RecursiveBindings,
-    subs: &[u32],
-    mut instruction: impl FnMut(usize),
-) -> (Vec<u32>, Vec<bool>) {
-    let (mut refs, mut shared) = (vec![0; b.local_ty.len()], vec![false; b.local_ty.len()]);
-    let mut copies = hd_base::HashSet::<(u32, usize)>::default();
-    for i in (0..b.len()).filter(|&i| b.tags[i] == Tag::Closure) {
-        for (l, s) in captures(b, i, recursive) {
-            shared[l.idx()] |= s;
-            if !s {
-                copies.insert((b.data[i][0], l.idx()));
-            }
-        }
-    }
-    for (i, &sub) in subs.iter().enumerate() {
-        instruction(i);
-        if let Some(l) = root_of(b, cx, i)
-            && !copies.contains(&(sub, l))
-        {
-            refs[l] += 1;
-        }
-    }
-    for &(_, capture) in &b.inlined.shared {
-        shared[b.cap_local[capture as usize].idx()] = true;
-    }
-    (refs, shared)
-}
-
-/// The kind of each local's cell in sub-body 0: static data for every
-/// one of a handle body, which runs once per instance
-/// (`annot.handle.constants`), and in a top-level initializer for each
-/// local an `&e` takes (`ref.expr.allocate`), which the binding may keep
-/// for the whole program; else a heap cell. One walk of an initializer.
-fn cell_kinds(b: &Body) -> Vec<Storage> {
-    let all = if b.kind == BodyKind::Handle {
-        Storage::Static
-    } else {
-        Storage::Cell
-    };
-    let mut out = vec![all; b.local_ty.len()];
-    if b.kind == BodyKind::Init {
-        for i in 0..b.len() {
-            crate::ir::flow::charge(1);
-            if b.tags[i] == Tag::Ref
-                && b.data[i][1] & ref_word::LOCAL != 0
-                && let Some(l) = b.local_in_place(b.data[i][0])
-            {
-                out[l.idx()] = Storage::Static;
-            }
-        }
-    }
-    out
-}
-
-/// `b`'s final rows (`docs/future-work/INSTANCE_TIR.md` at 421bcec83 step 7a), from
-/// collection's choices for the instances that emit its sub-bodies:
-/// `args`, each sub-body's `Ref`s passed by value (§23.40), and `counted`,
-/// the root's locals an await of no known body takes. A local that only
-/// promoted references of a sub-body reach, and that no closure shares,
-/// keeps Wasm locals there; a counted local's slot is a cell. The body
-/// with those rows and its promoted `Ref`s marked, or `None` when nothing
-/// changes. One walk of the body when an argument is promoted, as rustc's
-/// `non_ssa_locals` picks each local's backing before codegen.
-pub fn settle(b: &Body, args: &[(u16, u32)], counted: &[bool], cx: &dyn OwnCx) -> Option<Body> {
-    let mut rows = b.storage.clone();
-    let mut kinds = None;
-    for r in rows
-        .iter_mut()
-        .filter(|r| r.0.idx() == 0 && counted.get(r.1.idx()) == Some(&true))
-    {
-        r.2 = kinds.get_or_insert_with(|| cell_kinds(b))[r.1.idx()];
-    }
-    if args.is_empty() && rows == b.storage {
-        return None;
-    }
-    let (refs, shared) = census(b, cx, &RecursiveBindings::new(b), &b.inst_subs(), |_| {});
-    let mut promoted = hd_base::HashMap::<(usize, usize), u32>::default();
-    for &(s, i) in args {
-        if let Some(l) = root_of(b, cx, i as usize) {
-            *promoted.entry((usize::from(s), l)).or_default() += 1;
-        }
-    }
-    rows.retain(|&(s, l, _)| {
-        let p = promoted.get(&(s.idx(), l.idx())).copied().unwrap_or(0);
-        p == 0 || shared[l.idx()] || refs[l.idx()] > p
-    });
-    let mut out = b.clone();
-    for &(_, i) in args {
-        out.data[i as usize][1] |= ref_word::PROMOTED;
-    }
-    // Each `Box` takes its row's final kind, none for a dropped row: one
-    // walk, as the clone's (rows are sorted by sub-body and local).
-    let subs = out.inst_subs();
-    for i in (0..out.len()).filter(|&i| out.tags[i] == Tag::Box) {
-        let key = (subs[i], out.data[i][0]);
-        let kind = rows
-            .binary_search_by_key(&key, |r| (r.0.raw(), r.1.raw()))
-            .map_or(box_word::KIND, |k| rows[k].2 as u32);
-        out.data[i][1] = kind | (out.data[i][1] & box_word::ZERO);
-    }
-    out.storage = rows;
-    Some(out)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -316,52 +178,6 @@ mod tests {
             index.capture_mode(LocalId::from_raw(3), CaptureMode::Shared),
             CaptureMode::Shared
         );
-    }
-
-    /// `n` cell locals, each referenced once by a call's argument.
-    fn referenced_calls(n: u32) -> Body {
-        use crate::ir::{Callee, Place, Providers, TirBuilder};
-        let (mut tb, none) = (
-            TirBuilder::new(DefId::from_raw(1), BodyKind::Fn),
-            NodeIdx::NONE,
-        );
-        let blk = tb.open_block();
-        let callee = Callee::Item {
-            def: DefId::from_raw(2),
-            targs: hd_types::TyList::EMPTY,
-        };
-        for _ in 0..n {
-            let l = tb.local(Ty::I32, Symbol::from_raw(0), local_flags::PARAM, none);
-            let p = tb.place(&Place::local(l));
-            let r = tb.emit(Tag::Ref, p, ref_word::LOCAL, Ty::VOID, none);
-            tb.call(&callee, &[r], Providers::None, Ty::VOID, none);
-        }
-        let root = tb.close_block(blk, None, Ty::VOID, none);
-        let mut b = tb.finish(root, &[]).expect("a verified body");
-        b.storage = (0..n)
-            .map(|l| (SubId::from_raw(0), LocalId::from_raw(l), Storage::Cell))
-            .collect();
-        b
-    }
-
-    /// An initializer's `&e`s make static cells, found in one walk of its
-    /// instructions; every cell of a handle body is static, and no other
-    /// body's.
-    #[test]
-    fn cell_kinds_take_one_walk_of_an_initializer() {
-        use crate::ir::flow::work::measure;
-        for n in [100, 1_000] {
-            let mut b = referenced_calls(n);
-            let kinds = |kind| vec![kind; n as usize];
-            assert_eq!(measure(|| cell_kinds(&b)), (kinds(Storage::Cell), 0));
-            b.kind = BodyKind::Handle;
-            assert_eq!(measure(|| cell_kinds(&b)), (kinds(Storage::Static), 0));
-            b.kind = BodyKind::Init;
-            assert_eq!(
-                measure(|| cell_kinds(&b)),
-                (kinds(Storage::Static), b.len())
-            );
-        }
     }
 
     #[test]

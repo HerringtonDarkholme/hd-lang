@@ -112,7 +112,11 @@ impl Part:
             f := &mut item.f
             _ := constant.run(f, &[], self.shared.double)
             self.check.after(&"constants", f, env)
-            locals.run(f, env)
+            # The first sweep brings more literals to their reads. It also
+            # threads jumps (`pkg.wasm_opt.threads`), which reads the blocks
+            # as emission nests them, so no block goes before it.
+            double := self.shared.double
+            locals.sweeps(f, env, fn(f): literals(f, env, double))
             self.check.after(&"locals", f, env)
             values.push(static_values.values(f, env, false))
         values
@@ -172,6 +176,11 @@ impl Part:
             self.check.after(&"tables", f, env)
             items.push(item)
         self.items = items
+
+# Folds the constants of `f`, and drops the blocks that no branch names.
+fn literals(f: &mut Func, env: &Env, double: bool) -> bool:
+    folds := constant.run(f, &[], double)
+    blocks.run(f, env) || folds
 
 # What `f` names, each once.
 fn named(f: &Func) -> Edges:
@@ -553,3 +562,25 @@ fn rules(f: &mut Func, shared: &Shared, vtables: &List[VTable], check: &mut Chec
 fn clean(f: &mut Func, env: &Env) -> void:
     locals.run(f, env)
     _ := blocks.run(f, env)
+
+tests:
+    use pkg.wasm_opt.case.{case, text}
+
+    # What the first step leaves for the blocks or the literals, each later
+    # step pays for with another run of every local rule.
+    it("the first step leaves no block and no literal to a later one"):
+        bodies := [
+            "Block; get 0; call 0; End; Block; get 0; call 1; End",
+            "Block; i32 1; set 1; End; get 1; If; get 0; call 0; Else; get 0; call 1; End",
+            "Block; Block; get 0; BrIf 1; get 0; call 0; End; End; get 0; call 1",
+        ]
+        let mut items: List[Item] = []
+        for (k, body) in bodies.iter().enumerate():
+            items.push(Item { at: u32(k), plain: false, init: false, f: case(1, 1, *body) })
+        env := Env { arity: [.Some((1, 0)), .Some((1, 0))] }
+        let mut part = Part { shared: Shared { env: env.clone() }, items, check: Check {} }
+        _ := part.constants()
+        for item in &mut part.items:
+            made := text(&item.f)
+            assert(!literals(&mut item.f, &env, true) && !blocks.run(&mut item.f, &env))
+            assert_equal(text(&item.f), made)

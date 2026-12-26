@@ -82,14 +82,15 @@
       local.get $b.1
       local.set $a.1
     end
-    local.tee $env
     ;; 38 |     fn(c, a, b):
+    local.tee $env
     global.get $heap_floor
     i32.ge_u
     if
       local.get $env
       call $rt:release_ref
     end
+    ;; 39 |         selected := if c: a else: b
     local.get $a.1
   )
   (func $trapping (param $c i32) (param $a.0 i32) (param $a.1 i32) (result i32)
@@ -208,14 +209,13 @@
       local.get $d.1
       local.set $b.1
     end
-    local.set $c
     ;; 29 |     kept := keep(d)
     local.get $d.0
     local.get $d.1
     call $keep
+    local.set $c
     local.set $b.0
     local.set $d.0
-    local.set $d.1
     ;; 30 |     x.len() + y.len() + kept[0].len()
     local.get $a.0
     global.get $heap_floor
@@ -224,18 +224,20 @@
       local.get $a.0
       call $rt:release_ref
     end
-    local.get $c
+    local.tee $a.0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $c
+      local.get $a.0
       call $rt:release_ref
     end
     local.get $a.1
+    ;; 28 |     y := if c: b else: d
     local.get $b.1
+    ;; 30 |     x.len() + y.len() + kept[0].len()
     i32.add
     i32.const 0
-    local.get $b.0
+    local.get $c
     i32.ge_u
     if
       i32.const 430 ;; &"index-out-of-bounds"
@@ -246,11 +248,11 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    local.get $d.1
+    local.get $d.0
     i32.load $heap offset=4
-    local.get $d.1
     local.get $d.0
     local.get $b.0
+    local.get $c
     call $rt:release_spilled
     i32.add
   )

@@ -7,7 +7,7 @@ use pkg.resolve.world.{Place, Questions, place_of}
 use pkg.syntax.file.File
 use pkg.syntax.parser.MAX_CHAIN_LINKS
 
-# What the first byte of an answer to `source` says of the rest: a text to
+# What the last byte of an answer to `source` says of the rest: a text to
 # parse, one whose parse the compiler wants for other instances, or a parse.
 let TEXT: u8 = 0
 let WANTED: u8 = 1
@@ -51,12 +51,12 @@ impl Questions for Driver:
         match self.files.get(&key).copied():
             .Some(file) => return file
             .None => pass
-        answer := self.read("source $module")
-        form := answer[0]
+        let mut answer = self.read("source $module")
+        form := answer.pop().unwrap_or(TEXT)
         file := if form == TEXT || form == WANTED:
-            box(File::new(answer.slice(1, answer.len()), self.chain_limit))
+            box(File::new(answer, self.chain_limit))
         else:
-            box(File::read(answer, 1))
+            box(File::read(answer))
         if form == WANTED:
             self.tell("parsed $module", &file.columns())
         self.files[key] = file

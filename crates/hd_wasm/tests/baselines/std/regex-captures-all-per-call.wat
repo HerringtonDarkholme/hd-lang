@@ -91,7 +91,7 @@
     i32.const 0
     i32.store8 $heap offset=88
   )
-  (func $probe (param $regex i32) (param $text.0 i32) (param $text.1 i32) (result i32) (local $self.cursor.text.1 i32)
+  (func $probe (param $regex i32) (param $text.0 i32) (param $text.1 i32) (result i32) (local $t0 i32)
     ;; ...
     ;; 10 |     regex.captures_all(text).count()
     global.get $stack
@@ -106,54 +106,54 @@
     global.get $stack
     i32.const 96
     i32.sub
-    local.tee $self.cursor.text.1
+    local.tee $t0
     global.set $stack
     local.get $regex
     local.get $text.0
     local.get $text.1
-    local.get $self.cursor.text.1
+    local.get $t0
     call $"impl Regex.captures_all"
-    local.get $self.cursor.text.1
+    local.get $t0
     i32.load $heap
-    local.get $self.cursor.text.1
+    local.get $t0
     i32.load $heap offset=4
-    local.get $self.cursor.text.1
+    local.get $t0
     i32.load $heap offset=48
-    local.get $self.cursor.text.1
+    local.get $t0
     i32.load $heap offset=8
-    local.get $self.cursor.text.1
+    local.get $t0
     i32.load $heap offset=12
-    local.get $self.cursor.text.1
+    local.get $t0
     i32.load $heap offset=24
-    local.get $self.cursor.text.1
+    local.get $t0
     i64.load $heap offset=16
-    local.get $self.cursor.text.1
+    local.get $t0
     i32.load $heap offset=28
-    local.get $self.cursor.text.1
+    local.get $t0
     i32.load $heap offset=32
-    local.get $self.cursor.text.1
+    local.get $t0
     i32.load $heap offset=36
-    local.get $self.cursor.text.1
+    local.get $t0
     i32.load $heap offset=40
-    local.get $self.cursor.text.1
+    local.get $t0
     i32.load $heap offset=52
-    local.get $self.cursor.text.1
+    local.get $t0
     i32.load $heap offset=56
-    local.get $self.cursor.text.1
+    local.get $t0
     i32.load $heap offset=60
-    local.get $self.cursor.text.1
+    local.get $t0
     i32.load $heap offset=64
-    local.get $self.cursor.text.1
+    local.get $t0
     i32.load $heap offset=72
-    local.get $self.cursor.text.1
+    local.get $t0
     i32.load $heap offset=76
-    local.get $self.cursor.text.1
+    local.get $t0
     i32.load $heap offset=80
-    local.get $self.cursor.text.1
+    local.get $t0
     i32.load $heap offset=84
-    local.get $self.cursor.text.1
+    local.get $t0
     i32.load8_u $heap offset=88
-    local.get $self.cursor.text.1
+    local.get $t0
     i32.const 96
     i32.add
     global.set $stack

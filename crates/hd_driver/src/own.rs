@@ -1464,7 +1464,7 @@ impl Env<'_> {
         let lifted = lock(&self.run.lifted).get(&(def, args)).cloned();
         for k in lifted.unwrap_or_default() {
             let k = u16::try_from(k).unwrap_or(u16::MAX);
-            self.run.render_own(self.p, def, k, owned, false);
+            self.run.render_own(self.p, def, k, owned);
         }
     }
 

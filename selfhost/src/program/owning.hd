@@ -404,10 +404,8 @@ impl Owning:
     # inner for a spread, whose tuple passes as its parts.
     fn input(&self, t: u32, k: usize, n: usize) -> ((u32, bool)?)?:
         let mut types = self.build.types()
-        # Stripped before the pool is lent: an answer may add types to it.
-        code := types.strip(self.build.pool.fn_view(t))
         pool := &*self.build.pool
-        let .Fn(params, _, _, suspends, _, _) = pool.get(code) else:
+        let .Fn(params, _, _, suspends, _, _) = pool.get(types.strip(pool.fn_view(t))) else:
             return .None
         given := pool.list_items(params)
         if given.len() != n:

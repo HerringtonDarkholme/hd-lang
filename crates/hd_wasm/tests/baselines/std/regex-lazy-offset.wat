@@ -11,7 +11,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $first_two (param $regex i32) (param $text.0 i32) (param $text.1 i32) (result i32) (local $self.source.cursor.width i32) (local $self.source.cursor.regex.text.0 i32) (local $self.source.cursor.regex.text.1 i32) (local $self.source.cursor.regex.program i32) (local $self.source.cursor.regex.filter.literal.0 i32) (local $self.source.cursor.regex.filter.literal.1 i32) (local $self.source.cursor.regex.filter.lo i32) (local $self.source.cursor.regex.filter.hi i64) (local $self.source.cursor.regex.filter.firsts.buffer.ptr i32) (local $self.source.cursor.regex.filter.firsts.buffer.capacity i32) (local $self.source.cursor.regex.filter.firsts.len i32) (local $self.source.cursor.regex.filter.inner i32) (local $self.source.cursor.regex.forward i32) (local $self.source.cursor.regex.reverse i32) (local $self.source.cursor.regex.idle i32) (local $self.source.cursor.regex.names i32) (local $self.source.cursor.text.0 i32) (local $self.source.cursor.text.1 i32) (local $t0 i32) (local $found i32)
+  (func $first_two (param $regex i32) (param $text.0 i32) (param $text.1 i32) (result i32) (local $t1 i32) (local $t18 i32) (local $t17 i32) (local $t16 i32) (local $t15 i32) (local $t14 i32) (local $t13 i32) (local $t12 i64) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t0 i32) (local $found i32)
     ;; 12 |     regex.find_all(text).take(2).count()
     global.get $stack
     global.get $stack_limit
@@ -39,12 +39,12 @@
     global.get $stack
     i32.const 96
     i32.sub
-    local.tee $self.source.cursor.width
+    local.tee $t1
     global.set $stack
     local.get $regex
     local.get $text.0
     local.get $text.1
-    local.get $self.source.cursor.width
+    local.get $t1
     call $"impl Regex.find_all"
     global.get $stack
     global.get $stack_limit
@@ -60,7 +60,7 @@
     i32.sub
     local.tee $regex
     global.set $stack
-    local.get $self.source.cursor.width
+    local.get $t1
     i32.const 2
     local.get $regex
     call $"Iterator.take[std.regex.Matches, std.regex.Match]"
@@ -110,87 +110,87 @@
     i32.const 104
     i32.add
     global.set $stack
-    local.get $self.source.cursor.width
+    local.get $t1
     i32.const 96
     i32.add
     global.set $stack
     local.set $regex
     local.set $text.0
     local.set $text.1
-    local.set $self.source.cursor.width
-    local.set $self.source.cursor.text.1
-    local.set $self.source.cursor.text.0
-    local.set $self.source.cursor.regex.names
-    local.set $self.source.cursor.regex.idle
-    local.set $self.source.cursor.regex.reverse
-    local.set $self.source.cursor.regex.forward
-    local.set $self.source.cursor.regex.filter.inner
-    local.set $self.source.cursor.regex.filter.firsts.len
-    local.set $self.source.cursor.regex.filter.firsts.buffer.capacity
-    local.set $self.source.cursor.regex.filter.firsts.buffer.ptr
-    local.set $self.source.cursor.regex.filter.hi
-    local.set $self.source.cursor.regex.filter.lo
-    local.set $self.source.cursor.regex.filter.literal.1
-    local.set $self.source.cursor.regex.filter.literal.0
-    local.set $self.source.cursor.regex.program
-    local.set $self.source.cursor.regex.text.1
-    local.set $self.source.cursor.regex.text.0
+    local.set $t1
+    local.set $t2
+    local.set $t3
+    local.set $t4
+    local.set $t5
+    local.set $t6
+    local.set $t7
+    local.set $t8
+    local.set $t9
+    local.set $t10
+    local.set $t11
+    local.set $t12
+    local.set $t13
+    local.set $t14
+    local.set $t15
+    local.set $t16
+    local.set $t17
+    local.set $t18
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $self.source.cursor.regex.text.0
+    local.get $t18
     i32.store $heap offset=8
     local.get $t0
-    local.get $self.source.cursor.regex.text.1
+    local.get $t17
     i32.store $heap offset=12
     local.get $t0
-    local.get $self.source.cursor.regex.program
+    local.get $t16
     i32.store $heap offset=56
     local.get $t0
-    local.get $self.source.cursor.regex.filter.literal.0
+    local.get $t15
     i32.store $heap offset=16
     local.get $t0
-    local.get $self.source.cursor.regex.filter.literal.1
+    local.get $t14
     i32.store $heap offset=20
     local.get $t0
-    local.get $self.source.cursor.regex.filter.lo
+    local.get $t13
     i32.store $heap offset=32
     local.get $t0
-    local.get $self.source.cursor.regex.filter.hi
+    local.get $t12
     i64.store $heap offset=24
     local.get $t0
-    local.get $self.source.cursor.regex.filter.firsts.buffer.ptr
+    local.get $t11
     i32.store $heap offset=36
     local.get $t0
-    local.get $self.source.cursor.regex.filter.firsts.buffer.capacity
+    local.get $t10
     i32.store $heap offset=40
     local.get $t0
-    local.get $self.source.cursor.regex.filter.firsts.len
+    local.get $t9
     i32.store $heap offset=44
     local.get $t0
-    local.get $self.source.cursor.regex.filter.inner
+    local.get $t8
     i32.store $heap offset=48
     local.get $t0
-    local.get $self.source.cursor.regex.forward
+    local.get $t7
     i32.store $heap offset=60
     local.get $t0
-    local.get $self.source.cursor.regex.reverse
+    local.get $t6
     i32.store $heap offset=64
     local.get $t0
-    local.get $self.source.cursor.regex.idle
+    local.get $t5
     i32.store $heap offset=68
     local.get $t0
-    local.get $self.source.cursor.regex.names
+    local.get $t4
     i32.store $heap offset=72
     local.get $t0
-    local.get $self.source.cursor.text.0
+    local.get $t3
     i32.store $heap offset=80
     local.get $t0
-    local.get $self.source.cursor.text.1
+    local.get $t2
     i32.store $heap offset=84
     local.get $t0
-    local.get $self.source.cursor.width
+    local.get $t1
     i32.store $heap offset=88
     local.get $t0
     local.get $text.1
@@ -299,7 +299,7 @@
             local.set $regex
             local.set $text.0
             local.set $text.1
-            local.set $self.source.cursor.width
+            local.set $t1
             br 1
           end
           local.get $t0
@@ -315,12 +315,12 @@
           local.set $regex
           local.set $text.0
           local.set $text.1
-          local.set $self.source.cursor.width
+          local.set $t1
         end
         block
           block
             block
-              local.get $self.source.cursor.width
+              local.get $t1
               br_if 0
               br 1
             end
@@ -332,7 +332,7 @@
           end
           br 2
         end
-        local.get $self.source.cursor.width
+        local.get $t1
         local.get $text.1
         local.get $text.0
         local.get $regex
