@@ -1,0 +1,509 @@
+## What a command that compiles needs of the packages on disk: the files of
+## each package it works on, the packages those reach ([`pkg.deps.select`])
+## with their files, and everything their manifests break. `hd` asks for it
+## once, for every package the command works on.
+##
+## Cost: each manifest is read twice, by selection and here, and each
+## package's files are listed once, however many of the command's packages
+## reach it. The members of one workspace share one selection. Beside that a
+## package costs what it reaches.
+use pkg.deps.assets.Assets
+use pkg.deps.disk_problems.{Listed, Placed, all_problems, at}
+use pkg.deps.machine.Machine
+use pkg.deps.remote.Remote
+use pkg.deps.runnable.{Runnable, executables, file_set, tasks}
+use pkg.deps.select.{Edited, Mode, Request, Selection, select}
+use pkg.deps.sources.{Scope, Sources, list}
+use pkg.deps.sum.{Sum, asset_source}
+use pkg.deps.workspace.{Manifests, Start, default_name, read_sum, shown_from}
+use pkg.diag.record.Report
+use pkg.project.manifest.{Grant, HostDeclarations, LintTable, Manifest}
+use pkg.project.problems.valid_grants
+use std.collections.Set
+use std.encoding.{Deserialize, Serialize}
+use std.fs.{FsRead, canonicalize}
+use std.path.Path
+
+## A package's files, which every program that reaches it shares.
+@derive(Serialize)
+pub struct Files:
+    pub directory: string
+    ## The package's name.
+    pub name: string
+    ## Its source root on disk, whose files are listed under `src/`
+    ## ([`Sources.display`]).
+    pub source_directory: string
+    ## Each file, as discovery lists it, in the order of a walk by name.
+    pub files: List[string]
+
+## A package that a program reaches.
+@derive(Serialize)
+pub struct Dependency:
+    ## Its files, by their place in `Loaded.files`: those of its library.
+    pub files: usize
+    pub identity: string
+    ## Whether it is a fetched version, not a local package.
+    pub fetched: bool
+    ## Each requirement's key, and its package: 0 for the root, and `i + 1`
+    ## for `Program.dependencies[i]`.
+    pub requires: List[(string, usize)]
+
+## What a package of the program says of the host traits it declares.
+@derive(Serialize)
+pub struct HostPackage:
+    ## A fetched version's identity, or a local package's directory from the
+    ## root's, `.` for the root itself (`module.host.package.local-identity`):
+    ## a build writes it, so the same source gives the same bytes in any
+    ## directory.
+    pub identity: string
+    ## A fetched version's `HOST_PATH@VERSION`.
+    pub versioned_source: string?
+    pub declarations: HostDeclarations?
+    ## Its `hd.toml`, as shown from the root.
+    pub manifest: string
+
+## A package that a command works on, the root of what it compiles.
+@derive(Serialize)
+pub struct Program:
+    ## Its files, by their place in `Loaded.files`.
+    pub files: usize
+    pub executables: List[Runnable] = []
+    pub tasks: List[Runnable] = []
+    pub requires: List[(string, usize)] = []
+    ## Its dev requirements: only the root's are linked
+    ## (`module.select.dev-dependencies`).
+    pub dev_requires: List[(string, usize)] = []
+    ## The packages it reaches, in the order they are first reached.
+    pub dependencies: List[Dependency] = []
+    ## The root and then each dependency.
+    pub host_packages: List[HostPackage] = []
+    ## The `hd.sum` lines of release assets of the versions it reaches.
+    pub pins: Map[string, string] = {}
+    ## What stops the command before it compiles anything.
+    pub problems: List[Report] = []
+    ## Whether its manifest is no TOML, so nothing else of it is known.
+    pub unread: bool = false
+    pub capabilities: List[(string, Grant)] = []
+    pub dev_capabilities: List[(string, Grant)] = []
+    pub lint: LintTable? = .None
+    ## `[build] target`, as written.
+    pub target: string? = .None
+    ## Where its selection starts, when a library that it declares is still
+    ## to be fetched ([`Assets.missing!`]).
+    pub fetches: Start? = .None
+
+@derive(Serialize)
+pub struct Loaded:
+    pub files: List[Files] = []
+    ## The program of each directory, in the order given, or why there is
+    ## none.
+    pub programs: List[Result[Program, string]] = []
+
+## A selection, and what each program that shares it looks up in it.
+struct Selected:
+    selection: Selection
+    # The package of each directory.
+    places: Map[string, usize] = {}
+    # The asset lines of each fetched version.
+    pins: Map[string, List[(string, string)]] = {}
+    fetches: Start? = .None
+
+fn selected(selection: Selection, fetches: Start? = .None) -> *Selected:
+    let mut places: Map[string, usize] = {}
+    for (i, package) in selection.packages.iter().enumerate():
+        places[package.directory] = i
+    let mut pins: Map[string, List[(string, string)]] = {}
+    for (key, hash) in &selection.sums:
+        match asset_source(*key):
+            .Some(source) => pins.get_or_insert(source, []).push((*key, *hash))
+            .None => ()
+    box(Selected { selection, places, pins, fetches })
+
+## How selection takes what `hd.toml` and `hd.sum` say.
+pub struct Choice:
+    pub mode: Mode = .Verify
+    ## The manifest a command is about to write.
+    pub edited: Edited? = .None
+
+pub struct Loader:
+    toolchain: string
+    ## What this `hd` can fetch assets with; `.None` when it cannot load a C
+    ## library.
+    assets: Assets?
+    choice: Choice
+    manifests: Manifests
+    out: Loaded = Loaded {}
+    # The place in `out.files` of the library of a directory, and of the
+    # whole package.
+    libraries: Map[string, usize] = {}
+    # The selection of each workspace, once one has no problem: a problem is
+    # reported as the package that selected finds it.
+    shared: Map[string, *Selected] = {}
+
+impl Loader:
+    pub fn new(toolchain: string, assets: Assets?, choice: Choice = Choice {}) -> Loader:
+        Loader { toolchain, assets, choice, manifests: Manifests::new() }
+
+    ## The files of the package in `directory`, listed as `scope` says.
+    fn list!(&mut self, directory: string, scope: Scope) -> Result[usize, string] $ FsRead:
+        name := self.manifests.package_name!(directory)?
+        found := list!(directory, self.manifests.source_directory!(directory), scope)?
+        self.out.files.push(
+            Files { directory, name, source_directory: found.directory, files: found.files },
+        )
+        .Ok(self.out.files.len() - 1)
+
+    fn library!(&mut self, directory: string) -> Result[usize, string] $ FsRead:
+        match self.libraries.get(&directory).copied():
+            .Some(at) => return .Ok(at)
+            .None => ()
+        at := self.list!(directory, .Library)?
+        self.libraries[directory] = at
+        .Ok(at)
+
+    ## Loads the package in `directory`.
+    pub fn add!(&mut self, directory: string, remote: &mut Remote) -> void $ FsRead + Machine:
+        program := self.program!(directory, remote)
+        self.out.programs.push(program)
+
+    fn program!(
+        &mut self,
+        given: string,
+        remote: &mut Remote,
+    ) -> Result[Program, string] $ FsRead + Machine:
+        directory := "${canonicalize!(Path(given)).map_err(fn(e): "$given: $e")?}"
+        match self.manifests.at!(directory):
+            .Broken(message, .Some((line, column))) =>
+                return .Ok(self.unread(directory, message, line, column))
+            .Broken(message, .None) => return .Err("${Path(directory).join("hd.toml")}: $message")
+            .Missing =>
+                files := self.list!(directory, .Package)?
+                return .Ok(self.alone(files, .None))
+            .Read(_, _) => ()
+        start := self.manifests.start!(directory)
+        match self.shared.get(&start.sum_directory).copied():
+            .Some(found) =>
+                match found.places.get(&directory).copied():
+                    .Some(first) => return self.rooted!(directory, found, .Some(first), [], true)
+                    .None => ()
+            .None => ()
+        let mut problems: List[Placed] = []
+        sum := read_sum!(start.sum_directory)
+            .unwrap_or_else(fn(e):
+                file := shown_from(directory, "${Path(start.sum_directory).join("hd.sum")}")
+                problems.push(
+                    Placed { line: .None, report: at(.None, e.message, file, .Some(u32(e.line))) },
+                )
+                Sum {}
+            )
+        request := Request {
+            members: start.members.clone(),
+            edited: self.choice.edited.clone(),
+            sum,
+            mode: self.choice.mode.clone(),
+            toolchain: self.toolchain,
+        }
+        selection := select!(request, remote)
+        good := problems.is_empty() && selection.problems.is_empty()
+        fetches := match &self.assets:
+            .Some(assets) if good => assets.missing!(&selection)?
+            _ => false
+        found := selected(selection, fetches=if fetches: .Some(start.clone()) else: .None)
+        if good && start.members.len() > 1:
+            self.shared[start.sum_directory] = found
+        # A package that selection could not start at has only its problems.
+        first := found.places.get(&directory).copied()
+        problems.extend(selection_problems(&found.selection, directory))
+        self.rooted!(directory, found, first, problems, true)
+
+    ## Loads the package at `first` of a selection that has it as a fetched
+    ## version, as `hd install` builds one.
+    pub fn add_selected!(&mut self, selection: Selection, first: usize) -> void $ FsRead:
+        directory := selection.packages[first].directory
+        problems := selection_problems(&selection, directory)
+        program := self.rooted!(directory, selected(selection), .Some(first), problems, false)
+        self.out.programs.push(program)
+
+    ## The program of a package whose `hd.toml` is not TOML
+    ## (`cli.manifest.invalid.syntax`), of which nothing else can be read.
+    fn unread(&mut self, directory: string, message: string, line: u32, column: u32) -> Program:
+        self.out.files.push(
+            Files { directory, name: default_name(directory), source_directory: "src", files: [] },
+        )
+        report := at(
+            .Some("invalid-manifest"),
+            "`hd.toml` is not valid TOML: $message",
+            "hd.toml",
+            .Some(line),
+            column=column,
+        )
+        Program { files: self.out.files.len() - 1, problems: [report], unread: true }
+
+    ## The program of a package with no dependency.
+    fn alone(&self, files: usize, manifest: (*Manifest)?) -> Program:
+        found := &self.out.files[files]
+        Program {
+            files,
+            executables: executables(found.name, manifest, &file_set(&found.files)),
+            tasks: tasks(&found.files),
+        }
+
+    ## The program of the package in `directory`, which is the one at
+    ## `first` of its selection, if that has it.
+    fn rooted!(
+        &mut self,
+        directory: string,
+        from: *Selected,
+        first: usize?,
+        problems: List[Placed],
+        path_requirements: bool,
+    ) -> Result[Program, string] $ FsRead:
+        let .Read(text, manifest) = self.manifests.at!(directory) else:
+            return .Err("${Path(directory).join("hd.toml")}: it cannot be read")
+        files := self.list!(directory, .Package)?
+        let mut program = self.alone(files, .Some(manifest))
+        match first:
+            .Some(first) => self.reach!(&mut program, from, first)?
+            .None => ()
+        found := &self.out.files[files]
+        listed := Listed {
+            directory,
+            text,
+            manifest,
+            source_directory: found.source_directory,
+            files: file_set(&found.files),
+            executables: program.executables.clone(),
+            tasks: program.tasks.clone(),
+        }
+        program.problems = all_problems!(
+            &mut self.manifests,
+            &listed,
+            problems,
+            path_requirements,
+            self.toolchain,
+        )?
+        program.capabilities = valid_grants(&manifest.capabilities)
+        program.dev_capabilities = valid_grants(&manifest.dev_capabilities)
+        program.lint = manifest.lint.clone()
+        program.target = manifest.build_target.and_then(fn(t): t.value)
+        program.fetches = from.fetches.clone()
+        .Ok(program)
+
+    ## Adds what the package at `first` reaches.
+    fn reach!(
+        &mut self,
+        program: &mut Program,
+        from: *Selected,
+        first: usize,
+    ) -> Result[void, string] $ FsRead:
+        packages := &from.selection.packages
+        # The place in the program of each package it reaches, 0 for the root.
+        let mut places: Map[usize, usize] = {}
+        places[first] = 0
+        let mut order = [first]
+        let next: usize = 0
+        while next < order.len():
+            package := &packages[order[next]]
+            let mut required = package.requires.clone()
+            if next == 0:
+                required.extend(package.dev_requires.clone())
+            for (_, to) in required:
+                if !places.contains_key(&to):
+                    places[to] = order.len()
+                    order.push(to)
+            next += 1
+        edges := fn(list: List[(string, usize)]):
+            list.map(fn(edge): (edge._0, places[&edge._1]))
+        root := packages[first].directory
+        program.requires = edges(packages[first].requires.clone())
+        program.dev_requires = edges(packages[first].dev_requires.clone())
+        for (at, i) in order.iter().enumerate():
+            package := &packages[*i]
+            if at > 0:
+                program.dependencies.push(
+                    Dependency {
+                        files: self.library!(package.directory)?,
+                        identity: package.identity,
+                        fetched: package.fetched.is_some(),
+                        requires: edges(package.requires.clone()),
+                    },
+                )
+            program.host_packages.push(
+                HostPackage {
+                    identity: (if package.fetched.is_some():
+                        package.identity
+                    else:
+                        shown_from(root, package.directory)),
+                    versioned_source: package.fetched,
+                    declarations: package.manifest.host.clone(),
+                    manifest: shown_from(root, "${Path(package.directory).join("hd.toml")}"),
+                }
+            )
+            let .Some(source) = package.fetched else:
+                continue
+            match from.pins.get(&source):
+                .Some(lines) => program.pins.extend(lines.clone())
+                .None => ()
+        .Ok(())
+
+    pub fn finish(self) -> Loaded:
+        self.out
+
+## The problems of a selection, as the package in `directory` reports them.
+fn selection_problems(selection: &Selection, directory: string) -> List[Placed]:
+    let mut out: List[Placed] = []
+    for p in &selection.problems:
+        file := shown_from(directory, "${Path(p.place.directory).join("hd.toml")}")
+        let line: u32? = if p.place.directory == directory: .Some(p.place.line) else: .None
+        out.push(Placed { line, report: at(p.code, p.message, file, .Some(p.place.line)) })
+    out
+
+tests:
+    use pkg.deps.cache.Cache
+    use pkg.deps.testing.{Counted, FakeMachine, answered, json_repository}
+
+    ## Writes the manifests of `packages`, each a directory and what follows
+    ## the name, with a library and a test each.
+    fn put!(machine: *mut FakeMachine, packages: List[(string, string)]) -> void:
+        for (directory, rest) in packages:
+            name := Path(directory).file_name().unwrap()
+            machine.put!("$directory/hd.toml", "[package]\nname = \"$name\"\n$rest")
+            machine.put!("$directory/src/lib.hd", "")
+            machine.put!("$directory/tests/$name.hd", "")
+
+    fn load!(
+        machine: *mut FakeMachine,
+        directories: List[string],
+        assets: Assets? = .None,
+    ) -> Loaded:
+        $.with(Machine=machine, FsRead=machine.files):
+            let mut loader = Loader::new("1.0.0", assets)
+            let mut remote = Remote::new("/cache")
+            for directory in directories:
+                loader.add!(directory, &mut remote)
+            loader.finish()
+
+    fn needs(paths: List[string], table: string = "dependencies") -> string:
+        "[$table]\n${paths.map(fn(p): "$p = { path = \"../$p\" }\n").join("")}"
+
+    ## A program's dependencies: each one's directory and what it requires.
+    fn reached(loaded: &Loaded, program: &Program) -> List[(string, List[(string, usize)])]:
+        program.dependencies.map(fn(d): (loaded.files[d.files].directory, d.requires.clone()))
+
+    it("a program has what its root reaches, each package once, with its library"):
+        machine := FakeMachine::new()
+        put!(
+            machine,
+            [
+                ("/w/app", needs(["b", "a"]) + needs(["fx"], table="dev-dependencies")),
+                ("/w/a", needs(["c"])),
+                ("/w/b", needs(["c", "a"]) + needs(["fx"], table="dev-dependencies")),
+                ("/w/c", ""),
+                ("/w/fx", ""),
+            ],
+        )
+        loaded := load!(machine, ["/w/app"])
+        program := loaded.programs[0].as_ref().unwrap()
+        assert_equal(program.requires.clone(), [("a", 1), ("b", 2)])
+        assert_equal(program.dev_requires.clone(), [("fx", 3)])
+        assert_equal(
+            reached(&loaded, program),
+            [("/w/a", [("c", 4)]), ("/w/b", [("a", 1), ("c", 4)]), ("/w/fx", []), ("/w/c", [])],
+        )
+        assert_equal(
+            program.host_packages.map(fn(h): h.identity),
+            [".", "../a", "../b", "../fx", "../c"],
+        )
+        assert_equal(loaded.files[program.files].files.clone(), ["src/lib.hd", "tests/app.hd"])
+        assert_equal(loaded.files[program.dependencies[0].files].files.clone(), ["src/lib.hd"])
+        assert_equal(program.problems.clone(), [])
+
+    it("members share their selection, and a nested workspace has its own"):
+        machine := FakeMachine::new()
+        machine.put!("/w/hd.toml", "[workspace]\nmembers = [\"a\", \"in/x\"]\n")
+        machine.put!("/w/in/hd.toml", "[workspace]\nmembers = [\"x\"]\n")
+        put!(machine, [("/w/a", ""), ("/w/in/x", needs(["y"])), ("/w/in/y", "")])
+        machine.put!("/w/in/hd.sum", "nonsense\n")
+        loaded := load!(machine, ["/w/a", "/w/in/x"])
+        assert_equal(loaded.programs[0].as_ref().unwrap().problems.len(), 0)
+        problems := loaded.programs[1].as_ref().unwrap().problems.map(fn(p): p.place.file)
+        assert_equal(problems, [.Some("../hd.sum")])
+
+    it("a manifest that is no TOML is the one problem of its program"):
+        machine := FakeMachine::new()
+        machine.put!("/w/hd.toml", "[package\n")
+        loaded := load!(machine, ["/w", "/none"])
+        program := loaded.programs[0].as_ref().unwrap()
+        assert_equal(
+            program.problems.map(fn(p): (p.message, p.place.line, p.place.column)),
+            [("`hd.toml` is not valid TOML: unclosed table, expected `]`", .Some(1), .Some(9))],
+        )
+        assert_equal(loaded.programs[1].is_err(), true)
+
+    it("a selection's problem is at its line, shown from the root"):
+        machine := FakeMachine::new()
+        put!(
+            machine,
+            [("/w/app", needs(["a"])), ("/w/a", "[dependencies]\nx = \"github.com/x/x@1.0.0\"\n")],
+        )
+        loaded := load!(machine, ["/w/app"])
+        problems := loaded.programs[0].as_ref().unwrap().problems.clone()
+        assert_equal(
+            problems.map(fn(p): (p.code, p.place.file, p.place.line)),
+            [(.Some("missing-sum-entry"), .Some("../a/hd.toml"), .Some(4))],
+        )
+
+    it("a program says when a library it may need is not in the cache"):
+        machine := json_repository()
+        machine.make_directories!("/cache").unwrap()
+        text := "[package]\nname = \"json\"\n[host]\nZip = { c = \"zip\" }\n"
+        blobs := "m1 blob ${text.len()}\n$text\nl1 blob 4\npass\n"
+        machine.reply("cat-file --batch", answered(blobs))
+        needs := "[dependencies]\njson = \"github.com/acme/json@1.0.0\"\n"
+        put!(machine, [("/w/app", needs)])
+        recorded := $.with(Machine=machine, FsRead=machine.files):
+            select!(
+                Request { members: ["/w/app"], mode: .Record, toolchain: "1.0.0" },
+                &mut Remote::new("/cache"),
+            )
+        let mut sums = recorded.sums.clone()
+        key := "github.com/acme/json@1.0.0/native/x86_64-unknown-linux-gnu-libzip.so"
+        pin := "sha256:${"0".repeat(64)}"
+        sums[key] = pin
+        machine.put!("/w/app/hd.sum", Sum { entries: sums }.text())
+        assets := Assets { cache: Cache { root: "/cache" }, target: "x86_64-unknown-linux-gnu" }
+        loaded := load!(machine, ["/w/app"], assets=.Some(assets))
+        program := loaded.programs[0].as_ref().unwrap()
+        assert_equal(program.problems.clone(), [])
+        start := Start { sum_directory: "/w/app", members: ["/w/app"] }
+        assert_equal(program.fetches.clone(), .Some(start))
+        assert_equal(program.pins.clone(), { key: pin })
+        assert_equal(program.host_packages[1].identity, "github.com/acme/json@1")
+        without := load!(machine, ["/w/app"])
+        assert_equal(without.programs[0].as_ref().unwrap().fetches.clone(), .None)
+
+    ## How often the disk is asked for the members of a workspace of `n`
+    ## that all need one package.
+    fn asked!(n: usize) -> usize:
+        machine := FakeMachine::new()
+        names := [for i in 0..n => "p$i"]
+        machine.put!(
+            "/w/hd.toml",
+            "[workspace]\nmembers = [${names.map(fn(p): "\"$p\"").join(", ")}]\nexclude = [\"base\"]\n"
+        )
+        put!(machine, [("/w/base", "")])
+        put!(machine, names.map(fn(p): ("/w/$p", needs(["base"]))))
+        disk := box(Counted { files: machine.files })
+        $.with(Machine=machine, FsRead=disk):
+            let mut loader = Loader::new("1.0.0", .None)
+            let mut remote = Remote::new("/cache")
+            for name in names:
+                loader.add!("/w/$name", &mut remote)
+            loaded := loader.finish()
+            for program in &loaded.programs:
+                assert_equal(program.as_ref().unwrap().problems.len(), 0)
+            assert_equal(loaded.files.len(), n + 1)
+        disk.asked.len()
+
+    it("each member asks for its own files and no more"):
+        assert_equal((asked!(10), asked!(40)), (180, 690))

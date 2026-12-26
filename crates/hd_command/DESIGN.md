@@ -179,16 +179,20 @@ only its user can open, and removes that folder when it ends. A folder
 serves both engines: Node reads a module only from a file. A use marks an
 image with its time, at most once an hour, and a command that makes an image
 removes those that nothing has used for five days, as Go's build cache does:
-each version of `hd` makes images of its own.
+each version of `hd` makes images of its own. `hd clean --cache` runs from that
+temporary folder too: its image would else be the one entry of the cache that
+it empties, and Windows removes no file that runs.
 
 **The program `hd`** (`launcher.rs`, #3384). The commands that are written in
 hd are one program, `selfhost/src/bin/hd.hd`, a module per command in
 `selfhost/src/command`. `hd` starts it as `hd run` starts a program, on
 Wasmtime in this process, or on Node where a build has no Wasmtime. Its files,
 processes, clock and terminal are std's traits. What std has no name for is the
-one host trait `host.Launcher`: this toolchain's version, and lock files that
-an `hd` of another version sees too. The launcher answers it and decides
-nothing. A wait for a lock takes a thread, so it stops one task of the program
+one host trait `host.Launcher`: this toolchain's version, lock files that an
+`hd` of another version sees too, and, until the compiler is one program with
+them, the C libraries that an application grants (`native_fetch.rs`), which
+`hd add`, `update`, `remove` and `fetch` ask for only when one is missing. The
+launcher answers it and decides nothing. A wait for a lock takes a thread, so it stops one task of the program
 alone. Node has no file locks, so there `hd --launcher` holds them, a process
 that answers `host/launcher.ts` one JSON line a call and gives every lock back
 when the program ends. Go's `go` command and Zig's `zig` are one program in

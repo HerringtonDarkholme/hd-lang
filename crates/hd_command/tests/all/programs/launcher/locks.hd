@@ -12,6 +12,7 @@ pub fn main!() -> void $ Args + Clock + Console + Launcher:
     if path == "--worker":
         return work!(launcher)
     println("version ${launcher.version()}")
+    println("releases ${launcher.releases()}")
     println("there ${launcher.existing_lock_file!(path).unwrap().is_some()}")
     first := launcher.lock_file!(path).unwrap()
     second := launcher.existing_lock_file!(path).unwrap().unwrap()

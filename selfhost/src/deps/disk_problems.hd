@@ -1,0 +1,300 @@
+## What a package's `hd.toml` breaks, in the order `hd` reports it: the
+## rules of the manifest alone ([`pkg.project.problems`]), and those that
+## need the disk around it: the packages its path requirements name, the
+## modules of its executables, and the workspace it lies in.
+##
+## Cost: the package's own files are looked up in its listing, so the disk
+## is asked only about each path requirement, twice, and about the manifests
+## above the package, which a command reads once.
+use pkg.deps.runnable.{Runnable, module_file}
+use pkg.deps.sources.has
+use pkg.deps.workspace.{Manifests, shown_from}
+use pkg.diag.record.{Edit, Fix, Place, Report}
+use pkg.project.edit.workspace_list_edit
+use pkg.project.manifest.Manifest
+use pkg.project.problems.problems
+use std.collections.Set
+use std.fs.{FsRead, canonicalize}
+use std.path.Path
+
+pub let FILE: string = "hd.toml"
+
+## A problem, and the line of the package's own manifest it is about, which
+## orders it.
+pub struct Placed:
+    pub line: u32?
+    pub report: Report
+
+## The problem `message` with `code`, at a line of `file` and a column of
+## it, the first one unless `column` says another.
+pub fn at(code: string?, message: string, file: string, line: u32?, column: u32 = 1) -> Report:
+    place := Place {
+        file: .Some(file),
+        line: line.map(fn(n): u64(n)),
+        column: line.map(fn(_n): u64(column))
+    }
+    Report { code, message, place }
+
+fn placed(code: string, message: string, line: u32?) -> Placed:
+    Placed { line, report: at(.Some(code), message, FILE, line) }
+
+## A package whose manifest is read and whose files are listed.
+pub struct Listed:
+    ## Its canonical directory.
+    pub directory: string
+    ## The text of its `hd.toml`.
+    pub text: string
+    pub manifest: *Manifest
+    ## Its source root on disk, below its directory.
+    pub source_directory: string
+    pub files: Set[string]
+    pub executables: List[Runnable]
+    pub tasks: List[Runnable]
+
+## The problems of `package`, with those that selection found, in line
+## order. `path_requirements` says to check the packages that its path
+## requirements name; those of a fetched package are checked by selection,
+## which reads them as versions.
+pub fn all_problems!(
+    manifests: &mut Manifests,
+    package: &Listed,
+    selection: List[Placed],
+    path_requirements: bool,
+    toolchain: string,
+) -> Result[List[Report], string] $ FsRead:
+    own := problems(&*package.manifest, toolchain)
+    let mut out = selection
+    if path_requirements:
+        let lines: Set[u32] = own.iter().map(fn(p): p.line).collect()
+        add_path_problems!(manifests, package, &lines, &mut out)?
+    for p in own:
+        out.push(placed(p.code, p.message, .Some(p.line)))
+    add_executable_problems(package, &mut out)
+    # Stable, and what has no line comes first.
+    out.sort_by_key(fn(p): p.line.unwrap_or(0))
+    let mut reports: List[Report] = []
+    match unlisted_member!(manifests, package.directory)?:
+        .Some(report) => reports.push(report)
+        .None => ()
+    for p in out:
+        reports.push(p.report)
+    let names: Set[string] = package.executables.iter().map(fn(e): e.name).collect()
+    for task in &package.tasks:
+        if names.contains(&task.name):
+            message := "the task `${task.name}` and an executable have the same name; rename `${task.file}`"
+            reports.push(at(.Some("duplicate-executable-name"), message, FILE, .None))
+    .Ok(reports)
+
+## The path requirements that name no package
+## (`module.path-dep.no-package`), or one without a library
+## (`cli.dep.no-library`). One whose line breaks a rule already is passed
+## over.
+fn add_path_problems!(
+    manifests: &mut Manifests,
+    package: &Listed,
+    lines: &Set[u32],
+    out: &mut List[Placed],
+) -> Result[void, string] $ FsRead:
+    m := package.manifest
+    let mut requirements = m.dependencies.clone()
+    requirements.extend(m.dev_dependencies.clone())
+    for r in &requirements:
+        let .Some(path) = r.path else:
+            continue
+        if lines.contains(&r.line):
+            continue
+        named := Path(package.directory).join(path)
+        directory := "${canonicalize!(named).unwrap_or(named)}"
+        why := if !manifests.declares_package!(directory)?:
+            "directory `$path`, which holds no package: it has no `hd.toml` with a `[package]` section"
+        else if !has!(
+            Path(directory).join(manifests.source_directory!(directory)).join("lib.hd"),
+            .File,
+        ):
+            "package in `$path`, which has no library (`src/lib.hd`), so no package can depend on it"
+        else:
+            continue
+        out.push(placed("invalid-requirement", "`${r.key}` requires the $why", .Some(r.line)))
+    .Ok(())
+
+## The rules of the `[[executable]]` tables that need the package's files or
+## the whole table: a module that is not there (`cli.exe.missing-module`),
+## two executables with one name (`cli.exe.several`), and a `src/main.hd`
+## that no table names (`cli.exe.main-unlisted`), whose fix adds a table.
+fn add_executable_problems(package: &Listed, out: &mut List[Placed]) -> void:
+    m := package.manifest
+    let mut names: Set[string] = Set::new()
+    let main_listed = false
+    for e in &m.executables:
+        # A table without a module, which is a problem of its own, may be
+        # the one meant for it.
+        main_listed = main_listed || e.module.unwrap_or("main") == "main"
+        let (.Some(name), .Some(module)) = (e.name, e.module) else:
+            continue
+        if module_file(module, &package.files).is_none():
+            file := "${package.source_directory}/${module.replace(".", "/")}.hd"
+            message := "the executable `$name` names the module `$module`, and the package has no `$file`"
+            out.push(placed("missing-entry-point", message, .Some(e.line)))
+        if !names.insert(name):
+            message := "two executables are named `$name`; rename one"
+            out.push(placed("duplicate-executable-name", message, .Some(e.line)))
+    if m.executables.is_empty() || main_listed || !package.files.contains(&"src/main.hd"):
+        return
+    message := "`src/main.hd` is no executable, since `hd.toml` has `[[executable]]` tables and none names module `main`; add one for it, or rename the file"
+    let mut found = placed("unlisted-entry", message, .None)
+    end := u32(package.text.len())
+    text := "\n[[executable]]\nname = \"${m.name}\"\nmodule = \"main\"\n"
+    found.report.fixes.push(
+        Fix {
+            message: "add an `[[executable]]` table for `src/main.hd` named `${m.name}`",
+            exact: true,
+            edits: [Edit { file: FILE, start: end, end, text }],
+        },
+    )
+    out.push(found)
+
+## Whether an entry of a workspace's list is the directory `here`.
+fn names_directory(list: &List[string], here: string) -> bool:
+    for entry in list:
+        if "${Path(*entry).normalize()}".replace("\\", "/") == here:
+            return true
+    false
+
+## `cli.mode.member.unlisted`: the package in `directory` lies under a
+## workspace manifest that lists it neither in `members` nor in `exclude`.
+fn unlisted_member!(
+    manifests: &mut Manifests,
+    directory: string,
+) -> Result[Report?, string] $ FsRead:
+    for above in Path(directory).ancestors().skip(1):
+        root := "$above"
+        let (text, manifest) = match manifests.at!(root):
+            .Missing => continue
+            .Broken(message, _) => return .Err("${above.join(FILE)}: $message")
+            .Read(text, manifest) => (text, manifest)
+        if manifest.declares_package:
+            continue
+        let .Some(workspace) = &manifest.workspace else:
+            continue
+        here := shown_from(root, directory)
+        if names_directory(&workspace.members, here) || names_directory(&workspace.exclude, here):
+            return .Ok(.None)
+        file := "${"../".repeat(here.split("/").count())}$FILE"
+        message := "this package lies under the workspace manifest `${above.join(FILE)}`, which neither lists `$here` in `members` nor in `exclude`; add it to one"
+        let mut report = at(.Some("invalid-manifest"), message, file, .Some(workspace.line))
+        for key in ["members", "exclude"]:
+            match workspace_list_edit(text, key, here):
+                .Some((start, end, text)) =>
+                    edit := Edit { file, start: u32(start), end: u32(end), text }
+                    report.fixes.push(
+                        Fix { message: "add `$here` to `$key`", exact: false, edits: [edit] },
+                    )
+                .None => ()
+        return .Ok(.Some(report))
+    .Ok(.None)
+
+tests:
+    use pkg.deps.runnable.{executables, file_set, tasks}
+    use pkg.deps.sources.list
+    use std.fs.{FsWrite, MemoryFs, create_dir_all, write_text}
+    use std.testing.it_each
+
+    fn put!(files: *mut MemoryFs, path: string, text: string) -> void:
+        $.with(FsWrite=files):
+            create_dir_all!(Path(path).parent().unwrap()).unwrap()
+            write_text!(Path(path), text).unwrap()
+
+    ## The problems of the package `/w/app`, whose manifest goes on with
+    ## `rest` and which has `more` files beside its library, each as its
+    ## line and message.
+    fn found!(rest: string, more: List[(string, string)] = []) -> List[Report]:
+        files := MemoryFs::new()
+        put!(files, "/w/app/hd.toml", "[package]\nname = \"app\"\n$rest")
+        put!(files, "/w/app/src/lib.hd", "")
+        for (path, text) in more:
+            put!(files, "/w/$path", text)
+        $.with(FsRead=files):
+            let mut manifests = Manifests::new()
+            let .Read(text, manifest) = manifests.at!("/w/app") else:
+                panic("the manifest does not parse")
+            source_directory := manifest.source_directory()
+            listed := list!("/w/app", source_directory, .Package).unwrap().files
+            set := file_set(&listed)
+            package := Listed {
+                directory: "/w/app",
+                text,
+                manifest,
+                source_directory,
+                executables: executables(manifest.name, .Some(manifest), &set),
+                tasks: tasks(&listed),
+                files: set,
+            }
+            all_problems!(&mut manifests, &package, [], true, "1.0.0").unwrap()
+
+    fn shown(reports: &List[Report]) -> List[string]:
+        reports.map(fn(r): "${r.place.line.unwrap_or(0)} ${r.code.unwrap_or("")}: ${r.message}")
+
+    it("a good package has no problem"):
+        more := [("lib/hd.toml", "[package]\nname = \"lib\"\n"), ("lib/src/lib.hd", "")]
+        assert_equal(shown(&found!("[dependencies]\nlib = { path = \"../lib\" }\n", more)), [])
+
+    it("a path requirement names a package with a library"):
+        rest := "[dependencies]\na = { path = \"../a\" }\nb = { path = \"../b\" }\n"
+        assert_equal(
+            shown(&found!(rest, [("b/hd.toml", "[package]\nname = \"b\"\n")])),
+            [
+                "4 invalid-requirement: `a` requires the directory `../a`, which holds no package: it has no `hd.toml` with a `[package]` section",
+                "5 invalid-requirement: `b` requires the package in `../b`, which has no library (`src/lib.hd`), so no package can depend on it",
+            ],
+        )
+
+    it("each executable has a module and a name of its own"):
+        rest := """[[executable]]
+name = "a"
+module = "bin.a"
+[[executable]]
+name = "a"
+module = "lib"
+"""
+        reports := found!(rest, [("app/src/main.hd", ""), ("app/tasks/a.hd", "")])
+        assert_equal(
+            shown(&reports),
+            [
+                "0 unlisted-entry: `src/main.hd` is no executable, since `hd.toml` has `[[executable]]` tables and none names module `main`; add one for it, or rename the file",
+                "3 missing-entry-point: the executable `a` names the module `bin.a`, and the package has no `src/bin/a.hd`",
+                "6 duplicate-executable-name: two executables are named `a`; rename one",
+                "0 duplicate-executable-name: the task `a` and an executable have the same name; rename `tasks/a.hd`",
+            ],
+        )
+        assert_equal(
+            reports[0].fixes.map(fn(f): f.edits[0].text),
+            ["\n[[executable]]\nname = \"app\"\nmodule = \"main\"\n"],
+        )
+
+    it_each(
+        "a package in a workspace is a member or excluded",
+        [
+            ("members = [\"app\"]", 0),
+            ("members = [\"./app/\"]", 0),
+            ("members = []\nexclude = [\"app\"]", 0),
+            ("members = [\"other\"]", 1),
+        ],
+        body=fn!(row: (string, usize)):
+            assert_equal(found!("", [("hd.toml", "[workspace]\n${row._0}\n")]).len(), row._1)
+    )
+
+    it("the package that a workspace does not list gets both ways to list it"):
+        reports := found!("", [("hd.toml", "[workspace]\nmembers = []\n")])
+        assert_equal(
+            reports[0].place,
+            Place { file: .Some("../hd.toml"), line: .Some(2), column: .Some(1) },
+        )
+        assert_equal(
+            reports[0].fixes.map(fn(f):
+                f.message + f.edits.map(fn(e): "${e.start} ${e.end} ${e.text}").join("")
+            ),
+            [
+                "add `app` to `members`22 24 [\"app\"]",
+                "add `app` to `exclude`12 12 exclude = [\"app\"]\n",
+            ],
+        )

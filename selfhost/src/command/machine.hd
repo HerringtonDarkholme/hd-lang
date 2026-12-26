@@ -6,8 +6,10 @@ use pkg.deps.machine.{Machine, RunError}
 use pkg.host.{Launcher, LockFile}
 use std.collections.Set
 use std.console.eprintln
-use std.fs.{FsError, FsRead, FsWrite, lstat, remove}
+use std.fs.{FsError, FsRead, FsWrite, create, lstat, remove}
 use std.host.Env
+use std.http.{Http, get}
+use std.io.{Read, Write}
 use std.path.Path
 use std.process.{Command, Process, ProcessError, ProcessOutputBytes}
 use std.task.{TimedOut, apply, timeout}
@@ -17,6 +19,7 @@ pub struct HostMachine:
     console: *mut dyn Console
     clock: *mut dyn Clock
     env: *dyn Env
+    http: *mut dyn Http
     launcher: *mut dyn Launcher
     process: *mut dyn Process
     read: *dyn FsRead
@@ -30,12 +33,13 @@ pub struct HostMachine:
 ## The machine that a command runs on. The command calls `finish!` once it
 ## needs it no more.
 pub fn host_machine(
-) -> *mut HostMachine $ Console + Clock + Env + FsRead + FsWrite + Launcher + Process:
+) -> *mut HostMachine $ Console + Clock + Env + FsRead + FsWrite + Http + Launcher + Process:
     box(
         HostMachine {
             console: $.use(Console),
             clock: $.use(Clock),
             env: $.use(Env),
+            http: $.use(Http),
             launcher: $.use(Launcher),
             process: $.use(Process),
             read: $.use(FsRead),
@@ -49,6 +53,15 @@ impl HostMachine:
         for path in self.scratches.iter().map(fn(p): *p).collect::[List[string]]():
             _ := self.remove_tree!(path)
 
+## Where the releases of packages are.
+pub let RELEASES: string = "https://github.com/"
+
+# How long a release's file may take, its answer and all its bytes.
+let DOWNLOAD_SECONDS: i64 = 30
+
+# The bytes of an answer that are held at once.
+let CHUNK: usize = 65536
+
 @error
 enum Stopped:
     Late(@from error: TimedOut)
@@ -60,6 +73,28 @@ fn bounded!(
 ) -> Result[ProcessOutputBytes, Stopped] $ Clock + Process:
     apply!(timeout(Duration::seconds(i64(seconds)))):
         $.use(Process).output_bytes!(command.clone()).map_err(fn(e): Stopped.Failed(e))
+
+@error
+enum Unkept:
+    @error("no whole answer in time")
+    Late(@from error: TimedOut)
+    @error("$error")
+    Failed(error: string)
+
+fn kept_in_time!(url: string, path: Path) -> Result[void, Unkept] $ Clock + FsWrite + Http:
+    apply!(timeout(Duration::seconds(DOWNLOAD_SECONDS))):
+        kept!(url, path).map_err(fn(e): Unkept.Failed(e))
+
+# cost: one pass over the answer's bytes, a chunk of them held at a time.
+fn kept!(url: string, path: Path) -> Result[void, string] $ FsWrite + Http:
+    response := get!(url).map_err(fn(e): "$e")?
+    let mut body = response.body.reader().map_err(fn(e): "$e")?
+    using! out = told(create!(path))?
+    let mut bytes = body.read!(CHUNK).map_err(fn(e): "$e")?
+    while !bytes.is_empty():
+        out.write!(bytes).map_err(fn(e): "$e")?
+        bytes = body.read!(CHUNK).map_err(fn(e): "$e")?
+    out.flush!().map_err(fn(e): "$e")
 
 fn told[T](result: Result[T, FsError]) -> Result[T, string]:
     result.map_err(fn(e): "$e")
@@ -112,6 +147,14 @@ impl Machine for HostMachine:
         _ := self.scratches.remove(&path)
         .Ok(())
 
+    fn download!(&mut self, url: string, path: string) -> Result[void, string]:
+        # A test build of `hd` has its releases on another server.
+        at := match url.strip_prefix(RELEASES):
+            .Some(rest) => "${self.launcher.releases()}$rest"
+            .None => url
+        $.with(Clock=self.clock, FsWrite=self.write, Http=self.http):
+            kept_in_time!(at, Path(path)).map_err(fn(e): "$e")
+
     fn lock!(&mut self, path: string) -> Result[void, string]:
         file := self.launcher.lock_file!(path)?
         file.lock!(false)?
@@ -143,6 +186,8 @@ pub struct FakeLauncher:
     ## What a worker answers to a job, and the workers that had one.
     pub answer: fn(List[u8]) -> List[u8]? = no_answer
     pub sent: *mut List[u32] = box([])
+    ## What `granted!` answers.
+    pub libraries: List[u8] = []
 
 fn no_answer(_job: List[u8]) -> List[u8]?:
     .None
@@ -160,6 +205,23 @@ impl Launcher for FakeLauncher:
 
     fn next!(&mut self, answer: List[u8]) -> List[u8]?:
         .None
+
+    fn releases(&self) -> string:
+        "http://releases.test/"
+
+    fn target(&self) -> string?:
+        "x86_64-unknown-linux-gnu"
+
+    fn granted!(
+        &mut self,
+        members: List[string],
+        edited: (string, string)?,
+    ) -> Result[List[u8], string]:
+        match edited:
+            .Some((directory, text)) =>
+                self.locks.push("granted ${members.join(" ")} with $directory ${text.len()}")
+            .None => self.locks.push("granted ${members.join(" ")}")
+        .Ok(self.libraries.clone())
 
     fn lock_file!(&mut self, path: string) -> Result[*mut dyn LockFile, string]:
         .Ok(box(FakeLock { path, said: self.locks }))
@@ -197,6 +259,7 @@ tests:
     use std.console.MemoryConsole
     use std.fs.{MemoryFs, write_text}
     use std.host.ScriptedEnv
+    use std.http.{Body, HttpError, HttpStatus, Response, ScriptedHttp}
     use std.process.{ChildProcess, ProcessOutput, ScriptedProcess}
     use std.time.{ManualClock, Timestamp, sleep}
 
@@ -226,6 +289,7 @@ tests:
         process: *mut dyn Process,
         clock: *mut ManualClock,
         launcher: *mut FakeLauncher = box(FakeLauncher {}),
+        http: *mut ScriptedHttp = ScriptedHttp::new(),
     ) -> *mut HostMachine:
         console := MemoryConsole::new()
         $.with(
@@ -234,6 +298,7 @@ tests:
             Env=ScriptedEnv::new({ "A": "b" }),
             FsRead=files,
             FsWrite=files,
+            Http=http,
             Launcher=launcher,
             Process=process,
         ):
@@ -269,6 +334,22 @@ tests:
         machine.remove_tree!("/tmp/none").unwrap()
         machine.finish!()
         assert_equal(files.list_dir!(Path("/tmp")).unwrap().map(fn(e): e.name), ["7-1"])
+
+    it("a release's file is kept, and an answer that is none is not"):
+        clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+        files := MemoryFs::new()
+        http := ScriptedHttp::new()
+        machine := machine(files, box(Slow { clock }), clock, http=http)
+        http.reply(
+            "http://releases.test/acme/a.so",
+            .Ok(Response { body: Body::from_bytes([1, 2, 3]) }),
+        )
+        http.reply("http://releases.test/acme/b.so", .Ok(Response { status: HttpStatus.NotFound }))
+        machine.download!("https://github.com/acme/a.so", "/a").unwrap()
+        assert_equal(files.read_bytes!(Path("/a")), .Ok([1, 2, 3]))
+        told := machine.download!("https://github.com/acme/b.so", "/b").unwrap_err()
+        assert(told.contains("404"), reason=told)
+        assert_equal(files.stat!(Path("/b")), .Ok(.None))
 
     it("a lock is held until it is given back, once"):
         clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))

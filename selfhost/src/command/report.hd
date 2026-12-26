@@ -18,12 +18,20 @@ pub fn fail(message: string) -> u8 $ Console:
     eprintln("error: $message")
     HD_FAILURE
 
-## An error at a line of `file`, or at the whole of it.
+## An error at the start of a line of `file`, or at the whole of it.
 pub fn error_at(code: string?, message: string, file: string, line: u32?) -> Report:
-    Report { code, message, place: Place { file: .Some(file), line: line.map(fn(n): u64(n)) } }
+    Report {
+        code,
+        message,
+        place: Place {
+            file: .Some(file),
+            line: line.map(fn(n): u64(n)),
+            column: line.map(fn(_n): 1)
+        }
+    }
 
 pub struct Reporter:
-    json: bool
+    pub json: bool
     errors: u64 = 0
     warnings: u64 = 0
 
@@ -108,6 +116,7 @@ tests:
     it("JSON lines go to standard output and end with the summary"):
         let (status, out, err) = written(true, both)
         assert_equal((status, err), (101, ""))
+        assert(out.contains("\"file\":\"hd.toml\",\"line\":2,\"column\":1"), reason=out)
         assert_equal(
             out.lines().last(),
             .Some(

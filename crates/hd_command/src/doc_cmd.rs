@@ -21,7 +21,7 @@ use crate::doc_stage::{
 };
 use crate::linter::{Linter, Policy};
 use crate::report::{Diag, Reporter};
-use crate::{Flag, Flags, build_goal_with, disk, fail, package_of_cwd};
+use crate::{Flag, Flags, build_goal_with, disk, fail};
 
 struct Options {
     std: bool,
@@ -109,19 +109,19 @@ fn site_nav(file: &Path) -> Result<String, String> {
 /// `-p NAME` selects in a workspace (`cli.doc.local.workspace`), else the
 /// package of the working directory.
 fn package_root(packages: &[String]) -> Result<PathBuf, String> {
-    let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
+    let found = disk::targets(packages)?;
     if !packages.is_empty() {
-        return match disk::select_members(&cwd, packages)?.as_slice() {
-            [(root, _)] => Ok(root.clone()),
+        return match found.members.unwrap_or_default().as_slice() {
+            [member] => Ok(member.directory.clone()),
             _ => Err(
                 "`hd doc` documents one workspace member; select it with one `-p NAME`".to_owned(),
             ),
         };
     }
-    if disk::workspace_root(&cwd).is_some() {
+    if found.workspace.is_some() {
         return Err("this is a workspace; select the member to document with `-p NAME`".to_owned());
     }
-    package_of_cwd("doc")
+    found.package.ok_or_else(|| crate::no_package("doc"))
 }
 
 pub(crate) fn command(args: &[OsString]) -> ExitCode {
@@ -141,9 +141,7 @@ pub(crate) fn command(args: &[OsString]) -> ExitCode {
             || n.starts_with("std.")
             || (o.packages.is_empty()
                 && !matches!(n.split('.').next(), Some("pkg" | "dep"))
-                && std::env::current_dir().is_ok_and(|cwd| {
-                    disk::package_root(&cwd).is_none() && disk::workspace_root(&cwd).is_none()
-                }))
+                && disk::targets(&[]).is_ok_and(|t| t.package.is_none() && t.workspace.is_none()))
     }) {
         return match std_name(name, o.all, &mut rep) {
             Ok(()) => rep.finish(0),
@@ -210,7 +208,7 @@ fn document(
     rep: &mut Reporter,
     opener: impl FnOnce(&Path) -> std::io::Result<bool>,
 ) -> Result<(), ExitCode> {
-    let mut program = disk::load_package(root, "main").map_err(|e| rep.fail(&e))?;
+    let mut program = disk::load_package(root).map_err(|e| rep.fail(&e))?;
     program.only_program("");
     let out = build_goal_with(&program, &Goal::Analyze, BuildProfile::Checked, true, rep)?;
     if let Some(name) = &o.name {
@@ -451,7 +449,7 @@ fn with_package<R>(
     private: bool,
     f: impl FnOnce(&Package<'_>) -> R,
 ) -> Result<R, Vec<Diag>> {
-    let modules = module_texts(&program.sources, &program.entries, private)?;
+    let modules = module_texts(&program.sources, &program.entries(), private)?;
     let root_ident = hd_project::package_ident(&program.package);
     let deps = dependency_roots(program);
     let std = std_names().map_err(|e| vec![Diag::error(None, &e)])?;

@@ -120,10 +120,6 @@ impl Refusal {
         Self(code, message.into())
     }
 
-    pub(crate) fn for_trait(self, name: &str) -> Self {
-        Self(self.0, format!("{}; trait `{name}`", self.1))
-    }
-
     /// The refusal's message.
     pub(crate) fn message(&self) -> &str {
         &self.1
@@ -186,7 +182,8 @@ pub(crate) fn manifest_c_libraries(
     };
     let c: std::collections::BTreeSet<&str> = tables.iter().map(|t| t.module.as_str()).collect();
     let providers = Providers::new(program.map_or(&[][..], |p| &p.host_packages[..]));
-    let mut selected = Vec::new();
+    // Each trait's name, its library, and what a run holds of it.
+    let mut found = Vec::new();
     for interface in contract
         .interfaces
         .iter()
@@ -201,26 +198,33 @@ pub(crate) fn manifest_c_libraries(
             )
             .into());
         };
-        let package_name = crate::disk::package_name(binding.root).unwrap_or_default();
-        let path = crate::native_assets::library(
-            binding.root,
-            binding.package.versioned_source.as_deref(),
-            &package_name,
-            library,
-            &program
-                .ok_or_else(|| "no consumer package for native asset pin".to_owned())?
-                .dependency_sums,
-        )
-        .map_err(|error| error.for_trait(&name.to_string()))?;
-        selected.push(CLibrary {
-            module: interface.module.clone(),
-            path,
-            name: library.clone(),
-            package: package_name,
-            triple: TARGET_TRIPLE.to_owned(),
-        });
+        found.push((
+            name.to_string(),
+            binding.package.package,
+            library.as_str(),
+            &interface.module,
+        ));
     }
-    Ok(selected)
+    if found.is_empty() {
+        return Ok(Vec::new());
+    }
+    let program = program.ok_or_else(|| "no consumer package for native asset pin".to_owned())?;
+    let wanted = found
+        .iter()
+        .map(|(name, package, library, _)| program.library(*package, library, name))
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| "a selected C provider has no package".to_owned())?;
+    let paths = crate::native_assets::libraries(&wanted, &program.pins)?;
+    let selected = found.iter().zip(&wanted).zip(paths);
+    Ok(selected
+        .map(|(((_, _, library, module), wanted), path)| CLibrary {
+            module: (*module).clone(),
+            path,
+            name: (*library).to_owned(),
+            package: wanted.package.to_owned(),
+            triple: TARGET_TRIPLE.to_owned(),
+        })
+        .collect())
 }
 
 /// Resolve only reachable package providers. A CLI flag cannot supply the
@@ -1684,7 +1688,7 @@ mod tests {
             std::fs::create_dir_all(path.parent().ok_or("fixture parent")?)?;
             std::fs::copy(fixture.join(name), path)?;
         }
-        let program = crate::disk::load_package(scratch.path(), "src/main.hd")?;
+        let program = crate::disk::load_package(scratch.path())?;
         let store = hd_cache::DeferredStore::new(crate::disk_store());
         let clock = crate::Wall(std::time::Instant::now());
         let host = hd_driver::Host {

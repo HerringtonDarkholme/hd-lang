@@ -1,0 +1,62 @@
+## `hd update [NAME[@QUERY]]` (`cli.dep.update.*`).
+use pkg.command.packages.Target
+use pkg.command.report.{Reporter, fail}
+use pkg.command.words.with_format
+use pkg.deps.commands.{update, update_to}
+use pkg.deps.machine.Machine
+use pkg.host.Launcher
+use std.fs.{FsRead, FsWrite}
+use std.host.{Env, Sys}
+use std.process.Process
+
+pub fn run!(
+    args: List[string],
+) -> u8 $ Console + Env + FsRead + FsWrite + Launcher + Machine + Process + Sys:
+    let (json, words) = match with_format(args):
+        .Ok(read) => read
+        .Err(why) => return fail(why)
+    let mut reporter = Reporter::new(json)
+    match changed!(&words, &mut reporter):
+        .Ok(status) => status
+        .Err(why) => reporter.command_fail("update", why)
+
+fn changed!(
+    words: &List[string],
+    reporter: &mut Reporter,
+) -> Result[u8, string] $ Console + Env + FsRead + FsWrite + Launcher + Machine + Process + Sys:
+    word := words.first()
+    match word:
+        .Some(word) if word.starts_with("-") => return .Err("`hd update` has no option `$word`")
+        _ if words.len() > 1 => return .Err("`hd update` takes at most one NAME")
+        _ => ()
+    target := Target::open!("update")?
+    status := match word.and_then(fn(word): word.split_once("@")):
+        .Some((name, query)) =>
+            target.change!(reporter, fn!(package, remote): update_to!(package, name, query, remote))
+        .None =>
+            target.change!(reporter, fn!(package, remote): update!(package, word, remote))
+    .Ok(status)
+
+tests:
+    use pkg.command.testing.World
+
+    fn manifest(version: string) -> string:
+        "[package]\nname = \"a\"\n\n[dependencies]\njson = \"github.com/acme/json@$version\"\n"
+
+    it("a dependency moves to the newest release, or to the version asked for"):
+        world := World::new!([("/work/hd.toml", manifest("1.0.0"))])
+        let (status, out, _) = world.run!(run, "")
+        assert_equal((status, out), (0, "json: 1.0.0 -> 1.2.0\n"))
+        assert_equal(world.text!("/work/hd.toml"), manifest("1.2.0"))
+        assert_equal(world.run!(run, "json@1.0.0")._1, "lowered json 1.2.0 -> 1.0.0\n")
+        assert_equal(world.text!("/work/hd.toml"), manifest("1.0.0"))
+        assert_equal(world.text!("/work/hd.sum").lines().count(), 2)
+
+    it("a command line it cannot read is an error"):
+        world := World::new!([("/work/hd.toml", manifest("1.0.0"))])
+        for (line, why) in [
+            ("--all", "`hd update` has no option `--all`"),
+            ("a b", "`hd update` takes at most one NAME"),
+            ("nope", "`nope` is no key of `[dependencies]` or `[dev-dependencies]` in hd.toml"),
+        ]:
+            assert_equal(world.run!(run, line), (101, "", "hd update: $why\n"))

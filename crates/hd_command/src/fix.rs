@@ -18,7 +18,7 @@ use hd_project::SourceSet as _;
 
 use crate::linter::Linter;
 use crate::report::{self, Diag};
-use crate::{HD_FAILURE, check_cmd, disk, fail, package_of_cwd};
+use crate::{HD_FAILURE, check_cmd, disk, fail};
 
 /// One file that a fix may change.
 struct File {
@@ -28,21 +28,20 @@ struct File {
 }
 
 pub(crate) fn command(command: &str, lint: Option<&Arc<Linter>>) -> ExitCode {
-    let cwd = match std::env::current_dir() {
-        Ok(c) => c,
-        Err(e) => return fail(&e.to_string()),
+    let found = match disk::targets(&[]) {
+        Ok(found) => found,
+        Err(e) => return fail(&e),
     };
-    if disk::workspace_root(&cwd).is_some() {
+    if found.workspace.is_some() {
         return fail(&format!(
             "`hd {command} --fix` works on one package, and this is a workspace root; run it in a member's directory"
         ));
     }
-    let root = match package_of_cwd(command) {
-        Ok(r) => r,
-        Err(e) => return fail(&e),
+    let Some(root) = found.package else {
+        return fail(&crate::no_package(command));
     };
-    let sources = match disk::sources_of(&root) {
-        Ok((s, _)) => s,
+    let sources = match disk::load_package(&root) {
+        Ok(program) => program.sources,
         Err(e) => return fail(&e),
     };
     // Each file by the path its diagnostics name, which orders them.
@@ -64,7 +63,7 @@ pub(crate) fn command(command: &str, lint: Option<&Arc<Linter>>) -> ExitCode {
         .into_iter()
         .map(|(shown, (file, text))| (file, (shown, text)))
         .unzip();
-    let check = |changed: &[(usize, &str)]| match disk::load_package(&root, "main") {
+    let check = |changed: &[(usize, &str)]| match disk::load_package(&root) {
         Ok(mut program) => {
             for (file, text) in changed {
                 program.sources.set_text(&files[*file].listed, text);

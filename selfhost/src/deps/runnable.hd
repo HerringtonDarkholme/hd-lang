@@ -1,0 +1,177 @@
+## What `hd run NAME` can run: a package's executables (`cli.exe.*`) and
+## its tasks (`cli.task.*`), found among the files that
+## [`pkg.deps.sources.list`] lists.
+use pkg.deps.sources.{Sources, list}
+use pkg.deps.workspace.{Manifests, Member}
+use pkg.project.manifest.Manifest
+use std.collections.Set
+use std.encoding.Serialize
+use std.fs.FsRead
+
+@derive(Serialize, Eq, Debug)
+pub struct Runnable:
+    pub name: string
+    ## The file of its entry module, as discovery lists it.
+    pub file: string
+
+## The files of a package, to look one up.
+pub fn file_set(files: &List[string]) -> Set[string]:
+    files.iter().copied().collect()
+
+## The file of the module at `module` below the source root: `src/a/b.hd`,
+## or `src/a/b/mod.hd`, whichever is there.
+pub fn module_file(module: string, files: &Set[string]) -> string?:
+    below := "src/${module.replace(".", "/")}"
+    for file in ["$below.hd", "$below/mod.hd"]:
+        if files.contains(&file):
+            return .Some(file)
+    .None
+
+## The executables of the package named `package`: one for each
+## `[[executable]]` table whose module exists. With no table there is the
+## default one, `src/main.hd`, which has the package's name
+## (`cli.exe.default-main`, `cli.exe.default-name`). A directory without a
+## source root has it as `main.hd`.
+pub fn executables(package: string, manifest: (*Manifest)?, files: &Set[string]) -> List[Runnable]:
+    let mut out: List[Runnable] = []
+    match manifest:
+        .Some(m) if !m.executables.is_empty() =>
+            for e in &m.executables:
+                let (.Some(name), .Some(module)) = (e.name, e.module) else:
+                    continue
+                match module_file(module, files):
+                    .Some(file) => out.push(Runnable { name, file })
+                    .None => ()
+            return out
+        _ => ()
+    for file in ["src/main.hd", "main.hd"]:
+        if files.contains(&file):
+            out.push(Runnable { name: package, file })
+            break
+    out
+
+## The tasks of a package: each file `tasks/NAME.hd` (`cli.task.file`), by
+## name.
+pub fn tasks(files: &List[string]) -> List[Runnable]:
+    let mut out: List[Runnable] = []
+    for file in files:
+        match file.strip_prefix("tasks/").and_then(fn(f): f.strip_suffix(".hd")):
+            .Some(name) if !name.contains("/") => out.push(Runnable { name, file: *file })
+            _ => ()
+    out.sort_by_key(fn(r): r.name)
+    out
+
+## The names of what `hd run` can run in the package in `directory`. One
+## whose manifest or files cannot be read has none.
+fn names!(manifests: &mut Manifests, directory: string) -> List[string] $ FsRead:
+    let .Ok(package) = manifests.package_name!(directory) else:
+        return []
+    let .Ok(manifest) = manifests.manifest!(directory) else:
+        return []
+    source := manifests.source_directory!(directory)
+    files := list!(directory, source, .Package).unwrap_or(Sources { directory: source }).files
+    let mut out = executables(package, manifest, &file_set(&files))
+    out.extend(tasks(&files))
+    out.map(fn(r: &Runnable): r.name)
+
+## The member of `members` whose executable or task `hd run NAME` runs at a
+## workspace root (`cli.workspace.run-name`, `.run-ambiguous`,
+## `.run-missing`, `.run-bare`), or the one that `-p` flags select
+## (`cli.workspace.select.*`), which runs as a package does.
+##
+## Cost: a listing of each member.
+pub fn member_to_run!(
+    manifests: &mut Manifests,
+    members: &List[Member],
+    name: string?,
+    selected: bool,
+) -> Result[string, string] $ FsRead:
+    if selected && members.len() == 1:
+        return .Ok(members[0].directory)
+    let mut having: List[Member] = []
+    let mut all: List[string] = []
+    for member in members:
+        found := names!(manifests, member.directory)
+        all.push("${member.shown}: ${found.join(", ")}")
+        if name.is_some_and(fn(n): found.contains(&n)):
+            having.push(*member)
+    let .Some(name) = name else:
+        return .Err(
+            "this is a workspace; run one member's executable or task with `hd run NAME`: ${all.join("; ")}",
+        )
+    match having.len():
+        0 => .Err("no member of this workspace has an executable or task named `$name`")
+        1 => .Ok(having[0].directory)
+        _ =>
+            shown := having.map(fn(m): m.shown).join(", ")
+            .Err(
+                "several members have an executable or task named `$name`: $shown; run it from inside one",
+            )
+
+tests:
+    use pkg.project.manifest.parse_manifest
+    use std.fs.{FsWrite, MemoryFs, create_dir_all, write_text}
+    use std.path.Path
+    use std.testing.it_each
+
+    fn shown(runnables: List[Runnable]) -> string:
+        runnables.map(fn(r): "${r.name}=${r.file}").join(" ")
+
+    it_each("the executables are those of the tables, else the default one", [
+        ("", ["src/main.hd", "src/lib.hd"], "shop=src/main.hd"),
+        ("", ["main.hd"], "shop=main.hd"),
+        ("", ["src/lib.hd"], ""),
+        (
+            "[[executable]]\nname = \"a\"\nmodule = \"bin.a\"\n[[executable]]\nname = \"b\"\nmodule = \"b\"\n",
+            ["src/b/mod.hd", "src/bin/a.hd", "src/main.hd"],
+            "a=src/bin/a.hd b=src/b/mod.hd",
+        ),
+        (
+            "[[executable]]\nname = \"a\"\nmodule = \"gone\"\n[[executable]]\nname = \"b\"\n",
+            ["src/main.hd"],
+            "",
+        ),
+    ], body=fn!(row: (string, List[string], string)):
+        manifest := box(parse_manifest("[package]\nname = \"shop\"\n${row._0}").unwrap())
+        assert_equal(shown(executables("shop", .Some(manifest), &file_set(&row._1))), row._2)
+    )
+
+    it("a task is a file right under tasks"):
+        files := ["src/lib.hd", "tasks/a-b.hd", "tasks/a.hd", "tasks/deep/c.hd", "tests/t.hd"]
+        assert_equal(shown(tasks(&files)), "a=tasks/a.hd a-b=tasks/a-b.hd")
+
+    fn chosen!(name: string?, names: List[string] = []) -> string:
+        files := MemoryFs::new()
+        $.with(FsRead=files, FsWrite=files):
+            for (path, text) in [
+                ("ws/hd.toml", "[workspace]\nmembers = [\"app\", \"tool\"]\n"),
+                ("ws/app/hd.toml", "[package]\nname = \"app\"\n"),
+                ("ws/app/src/main.hd", ""),
+                ("ws/app/tasks/seed.hd", ""),
+                ("ws/tool/hd.toml", "[package]\nname = \"tool\"\n"),
+                ("ws/tool/src/lib.hd", ""),
+                ("ws/tool/tasks/seed.hd", ""),
+            ]:
+                create_dir_all!(Path("/$path").parent().unwrap()).unwrap()
+                write_text!(Path("/$path"), text).unwrap()
+            let mut manifests = Manifests::new()
+            members := manifests.scope!("/ws", &names).unwrap().unwrap()
+            match member_to_run!(&mut manifests, &members, name, !names.is_empty()):
+                .Ok(directory) => directory
+                .Err(why) => why
+
+    it("a name at a workspace root runs the one member that has it"):
+        assert_equal(chosen!(.Some("app")), "/ws/app")
+        assert_equal(chosen!(.Some("seed"), names=["tool"]), "/ws/tool")
+        assert_equal(
+            chosen!(.Some("seed")),
+            "several members have an executable or task named `seed`: app, tool; run it from inside one",
+        )
+        assert_equal(
+            chosen!(.Some("x")),
+            "no member of this workspace has an executable or task named `x`",
+        )
+        assert_equal(
+            chosen!(.None),
+            "this is a workspace; run one member's executable or task with `hd run NAME`: app: app, seed; tool: seed",
+        )

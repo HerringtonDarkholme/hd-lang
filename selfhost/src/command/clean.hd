@@ -1,0 +1,216 @@
+## `hd clean [--cache]` (Cleaning, `cli.clean.*`): removes the build
+## directory of the package or of each workspace member, or what `hd` wrote
+## to the cache directory. Never source or a manifest.
+##
+## Cost: one listing per directory above the fetched versions, and the trees
+## it removes.
+use pkg.command.machine.remove_tree
+use pkg.command.places.{cache_root, here}
+use pkg.command.report.fail
+use pkg.deps.workspace.Manifests
+use std.console.println
+use std.fs.{Entry, EntryKind, FsRead, FsWrite, canonicalize, list_dir, lstat, stat}
+use std.host.{Env, Sys, home_dir}
+use std.path.Path
+
+## The entries of a cache directory that `hd` owns
+## (`cli.clean.cache.owned-entries`). `selfhost` is where earlier versions
+## keep the images of its stages, which are in `native` now.
+let ENTRIES: List[string] = [
+    "pkg", "hash", "links", "lock", "obj", "native", "tmp", "doc", "selfhost",
+]
+
+pub fn run!(args: List[string]) -> u8 $ Console + Env + FsRead + FsWrite + Sys:
+    removed := match args.first():
+        .None => build!()
+        .Some("--cache") if args.len() == 1 => cache!()
+        .Some(word) if word != "--cache" && word.starts_with("-") =>
+            return fail("`hd clean` has no option `$word`")
+        # `cli.clean.no-question`: no operand.
+        _ => return fail("`hd clean` takes no operand; `hd clean --cache` empties the cache")
+    match removed:
+        .Ok(lines) =>
+            for line in lines:
+                println(line)
+            0
+        .Err(why) => fail(why)
+
+## `cli.clean.build.*`: the lines that say what it removed.
+fn build!() -> Result[List[string], string] $ FsRead + FsWrite + Sys:
+    let mut lines: List[string] = []
+    for (directory, shown) in builds!("${here()?}")?:
+        if lstat!(directory).is_ok_and(fn(entry): entry.is_some()):
+            remove_tree!(directory)?
+            lines.push("removed $shown")
+    .Ok(if lines.is_empty(): ["nothing to clean"] else: lines)
+
+## The build directories that a command started in `start` cleans, and how
+## each is named.
+fn builds!(start: string) -> Result[List[(Path, string)], string] $ FsRead:
+    match Manifests::new().mode!(start):
+        .Package(directory) => .Ok([(Path(directory).join("build"), "build")])
+        .Workspace(found) =>
+            .Ok(found.members.map(fn(m): (Path(m.directory).join("build"), "${m.shown}/build")))
+        .Outside =>
+            .Err(
+                "`hd clean` removes a package's build directory, and no package is at or above here; create one with `hd new`, or empty the cache with `hd clean --cache`",
+            )
+
+## `cli.clean.cache.*`: the lines that say what it removed. A directory that
+## holds anything but `ENTRIES` is no cache, and stays whole.
+fn cache!() -> Result[List[string], string] $ Env + FsRead + FsWrite + Sys:
+    shown := cache_root()?
+    let .Ok(.Some(entry)) = stat!(shown) else:
+        return .Ok(["the cache $shown is empty"])
+    entries := owned!(shown, entry.kind)
+        .map_err(fn(why): "$shown is no hd cache: $why; `hd clean --cache` removes nothing")?
+    if entries.is_empty():
+        return .Ok(["the cache $shown is empty"])
+    versions := versions!(shown.join("pkg"))
+    for entry in &entries:
+        remove_tree!(entry.path)?
+    let mut lines = versions.map(fn(version): "removed $version")
+    plural := if versions.len() == 1: "" else: "s"
+    lines.push("removed ${versions.len()} version$plural from $shown")
+    .Ok(lines)
+
+## What the cache directory at `path` holds, or why it is no cache directory
+## (`cli.clean.cache.unowned-entry`).
+fn owned!(path: Path, kind: EntryKind) -> Result[List[Entry], string] $ Env + FsRead + Sys:
+    if kind != .Directory:
+        return .Err("it is not a directory")
+    root := canonicalize!(path).map_err(fn(e): "$e")?
+    if root.parent().is_none():
+        return .Err("it is the file system root")
+    if home!() == .Some(root):
+        return .Err("it is the home directory")
+    # Listed by its resolved path, so that a link to it is no entry's.
+    entries := list_dir!(root).map_err(fn(e): "$e")?
+    match entries.iter().find(fn(entry): !ENTRIES.contains(&entry.name)):
+        .Some(other) => .Err("it holds `${other.name}`, which is not hd's")
+        .None => .Ok(entries)
+
+fn home!() -> Path? $ Env + FsRead + Sys:
+    canonicalize!(home_dir().ok()??).ok()
+
+## Each fetched version below `packages`, as `HOST_PATH@VERSION`
+## (`cli.cache.entry`), in order: a directory whose name holds `@`. A
+## symbolic link is not followed.
+fn versions!(packages: Path) -> List[string] $ FsRead:
+    let mut out: List[string] = []
+    let mut left: List[(Path, string)] = [(packages, "")]
+    while true:
+        let .Some((directory, above)) = left.pop() else:
+            break
+        for entry in list_dir!(directory).unwrap_or([]):
+            shown := "$above${entry.name}"
+            if entry.kind != .Directory:
+                continue
+            if entry.name.contains("@"):
+                out.push(shown)
+            else:
+                left.push((entry.path, "$shown/"))
+    out.sort()
+    out
+
+tests:
+    use std.console.MemoryConsole
+    use std.fs.{MemoryFs, create_dir_all, symlink, walk, write_text}
+    use std.host.{ScriptedEnv, ScriptedSys}
+
+    ## A disk with each of `files`, and what `run!` prints with `args` in
+    ## `/work`, whose cache is `/cache`.
+    fn disk!(files: List[string]) -> *mut MemoryFs:
+        disk := MemoryFs::new()
+        $.with(FsWrite=disk):
+            for file in files:
+                path := Path(file)
+                create_dir_all!(path.parent().unwrap()).unwrap()
+                text := if file.ends_with("hd.toml"): "[package]\nname = \"work\"\n" else: ""
+                write_text!(path, text).unwrap()
+        disk
+
+    fn cleaned!(disk: *mut MemoryFs, args: List[string], cache: string = "/cache") -> (u8, string):
+        console := MemoryConsole::new()
+        env := ScriptedEnv::new({ "HD_CACHE": cache, "HOME": "/home/a" })
+        sys := ScriptedSys::new({ "current_dir": "/work", "os": "linux" })
+        $.with(Console=console, FsRead=disk, FsWrite=disk, Env=env, Sys=sys):
+            status := run!(args)
+            (status, "${console.output().join("")}${console.error_output().join("")}")
+
+    fn left!(disk: *mut MemoryFs) -> string:
+        $.with(FsRead=disk):
+            entries := walk!(Path("/")).unwrap()
+            let files: List[string] = entries.iter()
+                .filter(fn(e): e.kind != .Directory)
+                .map(fn(e): "${e.path}")
+                .collect()
+            files.join(" ")
+
+    it("a package's build directory is removed and nothing else"):
+        disk := disk!(["/work/hd.toml", "/work/build/debug/a.wasm", "/work/src/main.hd"])
+        assert_equal(cleaned!(disk, []), (0, "removed build\n"))
+        assert_equal(left!(disk), "/work/hd.toml /work/src/main.hd")
+        assert_equal(cleaned!(disk, []), (0, "nothing to clean\n"))
+
+    it("each member's build directory is removed at a workspace root"):
+        disk := disk!(["/work/app/build/a", "/work/libs/ui/build/b", "/work/build/c"])
+        $.with(FsWrite=disk):
+            write_text!(
+                Path("/work/hd.toml"),
+                "[workspace]\nmembers = [\"app\", \"libs/ui\", \"empty\"]\n",
+            )
+                .unwrap()
+        assert_equal(cleaned!(disk, []), (0, "removed app/build\nremoved libs/ui/build\n"))
+        assert_equal(left!(disk), "/work/build/c /work/hd.toml")
+
+    it("a build directory that is a link is removed and its target stays"):
+        disk := disk!(["/work/hd.toml", "/else/a"])
+        $.with(FsWrite=disk):
+            symlink!(Path("/else"), Path("/work/build")).unwrap()
+        assert_equal(cleaned!(disk, []), (0, "removed build\n"))
+        assert_equal(left!(disk), "/else/a /work/hd.toml")
+
+    it("the cache loses what hd wrote, and names each version"):
+        disk := disk!(
+            [
+                "/cache/pkg/github.com/b/c@2.0.0/hd.toml",
+                "/cache/pkg/github.com/a/b@1.0.0/sub/x@y/hd.toml",
+                "/cache/obj/entry",
+            ],
+        )
+        assert_equal(
+            cleaned!(disk, ["--cache"]),
+            (
+                0,
+                "removed github.com/a/b@1.0.0\nremoved github.com/b/c@2.0.0\nremoved 2 versions from /cache\n",
+            ),
+        )
+        assert_equal(left!(disk), "")
+        assert_equal(cleaned!(disk, ["--cache"]), (0, "the cache /cache is empty\n"))
+        assert_equal(cleaned!(disk, ["--cache"], "none"), (0, "the cache /work/none is empty\n"))
+
+    it("a directory that is no cache stays whole"):
+        disk := disk!(["/cache/obj/a", "/cache/notes", "/home/a/b", "/file"])
+        for (cache, why) in [
+            ("/cache", "it holds `notes`, which is not hd's"),
+            ("/home/a", "it is the home directory"),
+            ("/", "it is the file system root"),
+            ("/file", "it is not a directory"),
+        ]:
+            assert_equal(
+                cleaned!(disk, ["--cache"], cache),
+                (101, "error: $cache is no hd cache: $why; `hd clean --cache` removes nothing\n"),
+            )
+        assert_equal(left!(disk), "/cache/notes /cache/obj/a /file /home/a/b")
+
+    it("another word is an error, and so is no package"):
+        disk := disk!([])
+        assert_equal(cleaned!(disk, ["-x"]), (101, "error: `hd clean` has no option `-x`\n"))
+        for args in [["--cache", "x"], ["x"], ["--cache", "--cache"]]:
+            let (status, text) = cleaned!(disk, args)
+            assert_equal(status, 101)
+            assert(text.contains("takes no operand"))
+        let (status, text) = cleaned!(disk, [])
+        assert_equal(status, 101)
+        assert(text.contains("`hd new`"))

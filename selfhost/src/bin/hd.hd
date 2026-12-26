@@ -3,45 +3,62 @@
 ## that are here; `PORTED` there lists them.
 ##
 ## Cost: its command's.
+use pkg.command.add
+use pkg.command.clean
 use pkg.command.crew.{Work, answered, serve}
+use pkg.command.fetch
 use pkg.command.fmt
 use pkg.command.help
 use pkg.command.machine.host_machine
+use pkg.command.new
 use pkg.command.release
+use pkg.command.remove
+use pkg.command.update
 use pkg.command.words.format_after_command
 use pkg.deps.machine.Machine
 use pkg.emit.codec.In
 use pkg.host.Launcher
 use std.cli.{Args, args}
-use std.console.print
+use std.console.{ConsoleInput, print}
 use std.fs.{FsRead, FsWrite}
 use std.host.{Env, Sys}
+use std.http.Http
 use std.process.{ExitCode, Process}
 use std.time.Clock
 
 pub fn main!(
-) -> ExitCode $ Args + Clock + Console + Env + FsRead + FsWrite + Launcher + Process + Sys:
+) -> ExitCode $ Args + Clock + Console + ConsoleInput + Env + FsRead + FsWrite + Http + Launcher + Process + Sys:
     ExitCode(command!(format_after_command(args())))
 
 fn command!(
     list: List[string],
-) -> u8 $ Clock + Console + Env + FsRead + FsWrite + Launcher + Process + Sys:
+) -> u8 $ Clock + Console + ConsoleInput + Env + FsRead + FsWrite + Http + Launcher + Process + Sys:
     match help.asked(&list):
         .Some(text) =>
             print(text)
             return 0
         .None => ()
+    machine := host_machine()
+    status := $.with(Machine=machine):
+        named!(&list)
+    machine.finish!()
+    status
+
+fn named!(
+    list: &List[string],
+) -> u8 $ Console + ConsoleInput + Env + FsRead + FsWrite + Launcher + Machine + Process + Sys:
     let rest: List[string] = list.iter().skip(1).copied().collect()
     match list.first():
+        .Some("add") => add.run!(rest)
+        .Some("clean") => clean.run!(rest)
+        .Some("fetch") => fetch.run!(rest)
         .Some("fmt") => fmt.run!(rest)
         .Some("help") => help.run!(rest)
         .Some("--help") => help.run!(rest)
-        .Some("release") =>
-            machine := host_machine()
-            status := $.with(Machine=machine):
-                release.run!(rest)
-            machine.finish!()
-            status
+        .Some("new") => new.run!(rest)
+        .Some("release") => release.run!(rest)
+        .Some("remove") => remove.run!(rest)
+        .Some("update") => update.run!(rest)
         # The launcher starts a worker so; a user's `--worker` is no command.
         .Some("--worker") =>
             serve!(work)
@@ -56,10 +73,11 @@ fn work(name: Work, i: &mut In) -> List[u8]?:
 tests:
     use pkg.command.crew.answer_to
     use pkg.command.machine.FakeLauncher
-    use std.console.MemoryConsole
+    use std.console.{MemoryConsole, ScriptedInput}
     use std.fs.{MemoryFs, read_text, write_text}
     use std.path.Path
     use std.host.{ScriptedEnv, ScriptedSys}
+    use std.http.ScriptedHttp
     use std.process.ScriptedProcess
     use std.testing.it_each
     use std.time.{ManualClock, Timestamp}
@@ -71,6 +89,12 @@ tests:
         (["help", "fmt"], "0 usage: hd fmt "),
         (["release", "--help"], "0 usage: hd release "),
         (["release"], "101 hd release: "),
+        (["add"], "101 hd add: "),
+        (["clean", "x"], "101 error: `hd clean` "),
+        (["fetch", "x"], "101 error: `hd fetch` "),
+        (["new"], "101 error: `hd new` "),
+        (["remove"], "101 hd remove: "),
+        (["update", "x"], "101 hd update: "),
         (["fmt", "--bad"], "101 error: `hd fmt` has no option `--bad`"),
     ], body=fn!(row: (List[string], string)):
         console := MemoryConsole::new()
@@ -78,9 +102,11 @@ tests:
         status := $.with(
             Clock=ManualClock::new(Timestamp::from_unix_milliseconds(0)),
             Console=console,
+            ConsoleInput=ScriptedInput::new([]),
             Env=ScriptedEnv::new({}),
             FsRead=files,
             FsWrite=files,
+            Http=ScriptedHttp::new(),
             Launcher=box(FakeLauncher {}),
             Process=ScriptedProcess::new(),
             Sys=ScriptedSys::new({ "current_dir": "/w" }),

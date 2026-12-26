@@ -229,6 +229,11 @@ export function launcher(path: string, version: string, threads: number) {
     default_jobs: () => threads,
     send: (member: number, job: Uint8Array) => crew.send(member, job),
     next: async (answer: Uint8Array) => (jobs ? jobs.next(answer) : null),
+    releases: () => "https://github.com/",
+    // A build that runs programs on Node loads no C library, so nothing asks
+    // which are granted.
+    target: () => null,
+    granted: async () => ({ ok: false, error: "this build of hd loads no C library" }),
     lock_file: (file: string) => files.open({ lock_file: file }),
     existing_lock_file: (file: string) => files.open({ existing_lock_file: file }),
   };
