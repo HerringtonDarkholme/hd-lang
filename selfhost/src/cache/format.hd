@@ -22,13 +22,13 @@ pub let HEADER: usize = 32
 # The bytes of a row: a kind, a key, a pack, an offset, a length, a time.
 let ROW: usize = 58
 # The rows that a page file has room for, and grows by.
-let SLOTS: usize = 70
+pub let SLOTS: usize = 70
 ## The mean rows of a bucket: past it, a bucket splits.
 pub let LOAD: u64 = 35
 pub let MAX_LEVEL: u32 = 24
 pub let HEAD_LEN: usize = 64
-let TABLE_ROW: usize = 24
-let FOOT_ROW: usize = 34
+pub let TABLE_ROW: usize = 24
+pub let FOOT_ROW: usize = 34
 ## The longest index file that is read.
 pub let MAX_INDEX: usize = 67_108_864
 ## The longest entry that a pack keeps.
@@ -71,16 +71,16 @@ pub enum Change:
 
 pub type Changes = Map[Key, Change]
 
-fn u16_at(b: &List[u8], at: usize) -> u16:
+pub fn u16_at(b: &List[u8], at: usize) -> u16:
     u16(b[at]) | u16(b[at + 1]) << 8
 
-fn u32_at(b: &List[u8], at: usize) -> u32:
+pub fn u32_at(b: &List[u8], at: usize) -> u32:
     u32(b[at]) | u32(b[at + 1]) << 8 | u32(b[at + 2]) << 16 | u32(b[at + 3]) << 24
 
 fn u64_at(b: &List[u8], at: usize) -> u64:
     u64(u32_at(b, at)) | u64(u32_at(b, at + 4)) << 32
 
-fn hash_at(b: &List[u8], at: usize) -> Hash128:
+pub fn hash_at(b: &List[u8], at: usize) -> Hash128:
     Hash128 { lo: u64_at(b, at), hi: u64_at(b, at + 8) }
 
 fn checksum(bytes: &List[u8], start: usize, end: usize) -> Hash128:
@@ -155,6 +155,10 @@ pub struct Rows:
 impl Rows:
     pub fn len(&self) -> usize:
         self.count
+
+    ## The length of the file that holds them.
+    pub fn size(&self) -> u64:
+        u64(self.bytes.len())
 
     ## Where the entry of `key` lies. Cost: O(log(rows)).
     pub fn find(&self, key: &Key) -> Location?:

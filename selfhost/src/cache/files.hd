@@ -1,0 +1,284 @@
+## The file operations of the compile cache, and the window of files that it
+## keeps open.
+##
+## A file may go at any time: another `hd` merged or collected it. On Windows
+## a file that is removed while somebody reads it stays, and nobody can open
+## it, until they close it. So a file that access is denied to is as gone as
+## one that is not found.
+use pkg.cache.format.MAX_INDEX
+use pkg.cache.locks.Locks
+use pkg.hash.xxh3.Hash128
+use std.cmp.max
+use std.fs.{
+    Entry,
+    EntryKind,
+    File,
+    FsError,
+    FsRead,
+    FsWrite,
+    OpenOptions,
+    create_dir_all,
+    lstat,
+    open,
+    read_bytes,
+    remove_file,
+    rename,
+}
+use std.io.{IoError, SeekFrom}
+use std.num.Integer
+use std.path.Path
+use std.random.Random
+use std.time.{Clock, Duration, Timestamp, ms, now, sleep}
+
+## What the cache needs of the machine.
+pub type Disk = $ FsRead + FsWrite + Locks + Clock + Random
+
+@error
+@derive(Eq, Debug)
+pub enum CacheError:
+    @error(transparent)
+    Fs(@from error: FsError)
+    @error(transparent)
+    Io(@from error: IoError)
+    ## A lock file that the host cannot open, lock, read or write.
+    @error("$message")
+    Lock(message: string)
+    ## A file that is there but does not hold what the cache writes.
+    @error("$message")
+    Invalid(message: string)
+
+impl CacheError:
+    pub fn missing(&self) -> bool:
+        match self:
+            .Fs(.NotFound(_)) => true
+            .Io(.NotFound(_)) => true
+            _ => false
+
+    ## Whether another process removed the file.
+    pub fn gone(&self) -> bool:
+        match self:
+            .Fs(.PermissionDenied(_)) => true
+            .Io(.PermissionDenied(_)) => true
+            _ => self.missing()
+
+    pub fn invalid(&self) -> bool:
+        match self:
+            .Invalid(_) => true
+            _ => false
+
+pub type Done = Result[void, CacheError]
+
+pub fn unix_seconds() -> u64 $ Clock:
+    seconds_of(now())
+
+pub fn seconds_of(time: Timestamp) -> u64:
+    millis := time.unix_milliseconds()
+    if millis < 0: 0 else: u64(millis) / 1000
+
+## Whether `entry` was last written over `age` seconds ago. A time that the
+## file system does not tell, or that is still to come, is not old.
+pub fn older_than(entry: &Entry, age: u64) -> bool $ Clock:
+    match entry.modified:
+        .Some(time) =>
+            now().checked_since(time).is_some_and(fn(d): d > ms(i64(age) * 1000))
+        .None => false
+
+## 128 bits that no other name has.
+pub fn unique() -> Hash128 $ Random:
+    random := $.use(Random)
+    lo := random.next_u64()
+    Hash128 { lo, hi: random.next_u64() }
+
+pub fn is_directory!(path: string) -> bool $ FsRead:
+    match lstat!(Path(path)):
+        .Ok(.Some(entry)) => entry.kind == .Directory
+        _ => false
+
+pub fn exists!(path: string) -> Result[bool, CacheError] $ FsRead:
+    .Ok(lstat!(Path(path))?.is_some())
+
+## The length of the file at `path`; 0 when there is none.
+pub fn file_len!(path: string) -> u64 $ FsRead:
+    match lstat!(Path(path)):
+        .Ok(.Some(entry)) => entry.size
+        _ => 0
+
+pub fn make_directory!(path: string) -> Done $ FsWrite:
+    .Ok(create_dir_all!(Path(path))?)
+
+## The bytes of a regular file that is at most `limit` long; `.None` when it
+## is not there.
+pub fn read_small!(
+    path: string,
+    limit: usize = MAX_INDEX,
+) -> Result[List[u8]?, CacheError] $ FsRead:
+    let .Some(entry) = lstat!(Path(path))? else:
+        return .Ok(.None)
+    if entry.kind != .File || entry.size > u64(limit):
+        return .Err(.Invalid("not a regular file of a bounded length: $path"))
+    match read_bytes!(Path(path)):
+        .Ok(bytes) => .Ok(.Some(bytes))
+        .Err(.NotFound(_)) => .Ok(.None)
+        .Err(e) => .Err(.Fs(e))
+
+## The `len` bytes of `file` from `offset`; an error when it has fewer.
+pub fn read_range!(file: &dyn File, offset: u64, len: usize) -> Result[List[u8], CacheError]:
+    let mut bytes = file.read_at!(offset, len)?
+    while bytes.len() < len:
+        let mut more = file.read_at!(offset + u64(bytes.len()), len - bytes.len())?
+        if more.is_empty():
+            return .Err(.Io(.UnexpectedEof))
+        bytes.append(&mut more)
+    .Ok(bytes)
+
+## Writes `bytes` at `offset` of `file`.
+pub fn write_at!(file: *mut dyn File, offset: u64, bytes: List[u8]) -> Done:
+    _ := file.seek!(.Start(offset))?
+    .Ok(file.write!(bytes)?)
+
+pub fn create_new!(path: string) -> Result[*mut dyn File, CacheError] $ FsWrite:
+    .Ok(OpenOptions::new().read(true).write(true).create_new(true).open!(Path(path))?)
+
+## Makes a new file of `bytes` with no name that a reader looks for, and
+## renames it to `directory/name`. So a reader sees the old file or the new
+## one, whole. The file, still open.
+pub fn replace_file!(
+    directory: string,
+    name: string,
+    bytes: List[u8],
+) -> Result[*mut dyn File, CacheError] $ Disk:
+    temporary := "$directory/$name.${unique().hex()}.tmp"
+    file := create_new!(temporary)?
+    let done: Done = file.write!(bytes).map_err(fn(e): CacheError.Io(e))
+    if done.is_ok():
+        done = rename_in_use!(temporary, "$directory/$name")
+    match done:
+        .Ok(_) => .Ok(file)
+        .Err(e) =>
+            file.dispose!()
+            _ := remove_file!(Path(temporary))
+            .Err(e)
+
+## As [`replace_file`], for a file that nobody goes on writing.
+pub fn write_file!(directory: string, name: string, bytes: List[u8]) -> Done $ Disk:
+    replace_file!(directory, name, bytes)?.dispose!()
+    .Ok(())
+
+# How long a rename onto a name in use waits before each next try: git's
+# steps (`mingw_rename`), 71 ms in all.
+let IN_USE_MS: List[i64] = [0, 1, 10, 20, 40]
+
+## Renames `from` to `to`. Windows denies it while somebody reads the file at
+## `to`, or that file waits for its last reader to close it, so it is tried
+## again for a moment.
+pub fn rename_in_use!(from: string, to: string) -> Done $ FsWrite + Clock:
+    for wait in &IN_USE_MS:
+        match rename!(Path(from), Path(to)):
+            .Ok(_) => return .Ok(())
+            .Err(.PermissionDenied(_)) => sleep!(ms(*wait))
+            .Err(e) => return .Err(.Fs(e))
+    .Ok(rename!(Path(from), Path(to))?)
+
+## Removes the file at `path`, which may be gone already.
+pub fn remove!(path: string) -> Done $ FsWrite:
+    match remove_file!(Path(path)):
+        .Err(.NotFound(_)) => .Ok(())
+        done => .Ok(done?)
+
+## Sets the time that the file at `path` was last used to now. A cache that
+## this user cannot write stays as it is.
+pub fn mark_used!(path: string) -> void $ FsWrite + Clock:
+    match OpenOptions::new().write(true).open!(Path(path)):
+        .Ok(file) =>
+            _ := file.set_modified!(now())
+            file.dispose!()
+        .Err(_) => pass
+
+## An open file that several reads share.
+pub struct Shared:
+    pub file: *mut dyn File
+    ## Its length when it was opened, or when a read last asked: a run may
+    ## still append to its pack.
+    pub len: u64
+    users: usize = 0
+    # Whether the window let it go: the last read closes it.
+    dropped: bool = false
+    tick: u64 = 0
+
+## The packs and segments that are open for reading: at most `budget`, the
+## least recently used closed first, so a large cache never meets the limit
+## on open files. Every store of a program shares one window.
+pub struct Window:
+    budget: usize
+    open: Map[string, *mut Shared] = {}
+    tick: u64 = 0
+
+impl Window:
+    pub fn new(budget: usize = 64) -> *mut Window:
+        box(Window { budget: max(budget, 1) })
+
+    pub fn len(&self) -> usize:
+        self.open.len()
+
+    ## The paths of the open files.
+    pub fn paths(&self) -> List[string]:
+        self.open.keys().copied().collect()
+
+    fn held(*mut self, path: string) -> (*mut Shared)?:
+        shared := self.open.get(&path).copied()?
+        self.tick += 1
+        shared.tick = self.tick
+        shared.users += 1
+        .Some(shared)
+
+    ## The file at `path`, opened now when the window does not hold it, and
+    ## then with its entry. The caller gives it back with [`Window.done`].
+    pub fn get!(*mut self, path: string) -> Result[(*mut Shared, Entry?), CacheError] $ FsRead:
+        match self.held(path):
+            .Some(shared) => return .Ok((shared, .None))
+            .None => pass
+        file := open!(Path(path))?
+        entry := match file.metadata!():
+            .Ok(entry) if entry.kind == .File => entry
+            .Ok(_) =>
+                file.dispose!()
+                return .Err(.Invalid("not a regular file: $path"))
+            .Err(e) =>
+                file.dispose!()
+                return .Err(.Io(e))
+        # Another task opened it meanwhile: keep one.
+        match self.held(path):
+            .Some(shared) =>
+                file.dispose!()
+                return .Ok((shared, .None))
+            .None => pass
+        shared := box(Shared { file, len: entry.size })
+        self.open[path] = shared
+        _ := self.held(path)
+        # Cost: one pass over at most `budget` files for each one opened.
+        while self.open.len() > self.budget:
+            oldest := self.open.entries().min_by_key(fn(e): e._1.tick)
+            match oldest:
+                .Some((path, _)) => self.close!(path)
+                .None => break
+        .Ok((shared, .Some(entry)))
+
+    ## Ends one use of a file that [`Window.get`] gave.
+    pub fn done!(*mut self, shared: *mut Shared) -> void:
+        shared.users -= 1
+        if shared.dropped && shared.users == 0:
+            shared.file.dispose!()
+
+    ## Closes the file at `path`, once nobody reads it.
+    pub fn close!(*mut self, path: string) -> void:
+        match self.open.remove(&path):
+            .Some(shared) =>
+                shared.dropped = true
+                if shared.users == 0:
+                    shared.file.dispose!()
+            .None => pass
+
+    ## Closes every file.
+    pub fn close_all!(*mut self) -> void:
+        for path in self.paths():
+            self.close!(path)

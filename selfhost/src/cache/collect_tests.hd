@@ -1,0 +1,205 @@
+## Tests of the compile cache's collection.
+use pkg.cache.collect.{Collected, RETENTION, collect, collect_due, is_aging}
+use pkg.cache.files.{Disk, Done, Window}
+use pkg.cache.store.{Store, open_store}
+use pkg.cache.testing.{Process, World, content, found, fresh, numbered, publish, puts, world}
+use std.cmp.max
+use std.fs.{FsRead, FsWrite, lstat}
+use std.ops.Range
+use std.path.Path
+use std.task.join
+use std.testing.{assert, assert_equal}
+use std.time.Timestamp
+
+let DAY: u64 = 86_400
+
+fn collected!(cap: u64 = 1_000_000_000) -> Collected $ Disk:
+    collect!("obj", fresh(), cap).unwrap()
+
+# The bytes that the files of the cache take which its totals count: all but
+# the logs, the locks and `gc`.
+fn counted!(w: *mut World) -> u64:
+    let bytes: u64 = 0
+    let mut directories = [Path("obj/pack-v3")]
+    while true:
+        let .Some(directory) = directories.pop() else:
+            break
+        for entry in w.files.list_dir!(directory).unwrap():
+            if entry.kind == .Directory:
+                directories.push(entry.path)
+            else if !entry.name.ends_with(".log"):
+                bytes += entry.size
+    bytes
+
+fn names!(w: *mut World, directory: string) -> List[string]:
+    [for e in w.files.list_dir!(Path(directory)).unwrap() => e.name]
+
+fn total!() -> u64 $ Disk:
+    logs := for_logs!()
+    fresh().total!().unwrap() - logs
+
+fn for_logs!() -> u64 $ Disk:
+    let bytes: u64 = 0
+    for id in 0..16usize:
+        bytes += match lstat!(Path("obj/pack-v3/index/${id:x}.log")).unwrap():
+            .Some(entry) => entry.size
+            .None => 0
+    bytes
+
+# A cache of 8 packs, the oldest first, an hour and more apart.
+fn aged!() -> *mut World:
+    w := world()
+    for i in 0..8usize:
+        w.run!(fn!(): fresh().put!(puts(i * 30..i * 30 + 30))).unwrap()
+        w.wait!(4000)
+    w
+
+tests:
+    it("the totals are what the files take"):
+        w := aged!()
+        assert_equal(w.run!(fn!(): total!()), counted!(w))
+        w.run!(fn!(): publish!(240..480)).unwrap()
+        assert_equal(w.run!(fn!(): total!()), counted!(w))
+        done := w.run!(fn!(): collected!())
+        assert_equal(done.after, counted!(w))
+        assert_equal(w.run!(fn!(): total!()), counted!(w))
+
+    it("a collection keeps the entries used last, up to its cap"):
+        w := aged!()
+        # The oldest entries are used again, which their rows remember.
+        w.run!(fn!():
+            store := fresh()
+            assert_equal(found!(store, 0..30), 30)
+            _ := store.settle!(1_000_000_000).unwrap()
+        )
+        cap := counted!(w) / 2
+        done := w.run!(fn!(): collected!(cap))
+        assert(done.before > cap)
+        assert(done.after <= cap)
+        assert(done.after > cap / 2)
+        assert_equal(done.after, counted!(w))
+        assert_equal(w.run!(fn!(): found!(fresh(), 0..30)), 30)
+        assert_equal(w.run!(fn!(): found!(fresh(), 210..240)), 30)
+        assert_equal(w.run!(fn!(): found!(fresh(), 30..60)), 0)
+        # A second one finds nothing to do.
+        again := w.run!(fn!(): collected!(cap))
+        assert_equal(again, Collected { before: done.after, after: done.after })
+
+    it("a compiler that nobody ran for a month goes, a used one stays whole"):
+        w := world()
+        w.run!(fn!(): fresh().put!(puts(0..60, 1))).unwrap()
+        w.run!(fn!(): fresh().put!(puts(60..120, 2))).unwrap()
+        w.wait!(RETENTION + DAY)
+        # One entry of the second is used.
+        w.run!(fn!():
+            store := fresh()
+            assert_equal(store.get!(numbered(60)), .Some(content(60, 2)))
+            _ := store.settle!(1_000_000_000).unwrap()
+        )
+        w.run!(fn!(): _ := collected!())
+        assert(!w.run!(fn!(): is_aging!("obj")))
+        w.run!(fn!():
+            store := fresh()
+            for n in 0..60usize:
+                assert_equal(store.get!(numbered(n)), .None)
+            for n in 60..120usize:
+                assert_equal(store.get!(numbered(n)), .Some(content(n, 2)))
+        )
+
+    it("the cache is aging a week after its last collection"):
+        w := aged!()
+        w.run!(fn!(): _ := collected!())
+        w.wait!(6 * DAY)
+        assert(!w.run!(fn!(): is_aging!("obj")))
+        w.wait!(2 * DAY)
+        assert(w.run!(fn!(): is_aging!("obj")))
+
+    it("a crash at any write of a collection loses no entry that it keeps"):
+        full := aged!()
+        # Dead bytes, a segment or two, and an old pack to make smaller.
+        full.run!(fn!(): publish!(15..45)).unwrap()
+        cap := counted!(full) * 9 / 10
+        let change: usize = 1
+        while true:
+            w := full.copy!()
+            process := w.process()
+            process.crash_at = .Some(change)
+            process.run!(fn!(): _ := collect!("obj", fresh(), cap))
+            assert_equal((change, w.run!(fn!(): found!(fresh(), 150..240))), (change, 90))
+            if !process.dead:
+                break
+            # The next one removes what it left.
+            w.wait!(4000)
+            done := w.run!(fn!(): collected!(cap))
+            assert(done.after <= cap)
+            assert_equal((change, done.after), (change, counted!(w)))
+            for name in names!(w, "obj/pack-v3"):
+                assert(name.ends_with(".pack") || name == "index")
+            change += 1
+        assert(change > 50)
+
+    it("commands read and write while a collection runs"):
+        full := aged!()
+        # Two packs are dead and one half dead.
+        full.run!(fn!(): publish!(0..75)).unwrap()
+        for seed in 0..10usize:
+            w := full.copy!()
+            w.windows = seed % 2 == 1
+            programs := [for i in 0..3usize => w.process()]
+            for (i, program) in programs.iter().enumerate():
+                program.shuffle(u64(seed * 3 + i))
+            collecting := fn!() -> void:
+                programs[0].run!(fn!(): _ := collected!())
+            writing := fn!() -> void:
+                programs[1].run!(fn!():
+                    for start in (240..360usize).step_by(30):
+                        publish!(start..start + 30).unwrap()
+                )
+            reading := fn!() -> void:
+                programs[2].run!(fn!():
+                    store := fresh()
+                    for _ in 0..4usize:
+                        assert_equal(found!(store, 0..240), 240)
+                )
+            _ := join!(collecting(), writing(), reading())
+            assert_equal((seed, w.run!(fn!(): found!(fresh(), 0..360))), (seed, 360))
+            done := w.run!(fn!(): collected!())
+            assert_equal(done.after, counted!(w))
+
+    it("only one automatic collection an hour, unless the cap falls"):
+        w := aged!()
+        cap := counted!(w)
+        due := fn!(cap: u64) -> u64:
+            w.run!(fn!(): collect_due!("obj", fresh(), cap))
+            counted!(w)
+        first := due!(cap / 2)
+        assert(first <= cap / 2)
+        w.run!(fn!(): publish!(240..480)).unwrap()
+        assert(due!(cap / 2) > cap / 2)
+        assert(due!(cap / 2 - 1) < cap / 2)
+        w.run!(fn!(): publish!(480..720)).unwrap()
+        w.wait!(3700)
+        assert(due!(cap / 2) <= cap / 2)
+
+    it("files of native code go when they were used longest ago"):
+        w := world()
+        w.files.create_dir_all!(Path("obj/clpack/ab")).unwrap()
+        for i in 0..4usize:
+            path := Path("obj/clpack/ab/ab00000000000000000000000000000$i")
+            w.files.write_bytes!(path, List::filled(100, 0)).unwrap()
+            w.files.set_modified(path, Timestamp::from_unix_milliseconds(i64(4 - i) * 1000))
+                .unwrap()
+        done := w.run!(fn!(): collected!(300 * 256))
+        assert_equal(done, Collected { before: 400, after: 200 })
+        assert_equal(names!(w, "obj/clpack/ab").len(), 2)
+        assert(
+            w.files.lstat!(Path("obj/clpack/ab/ab000000000000000000000000000000"))
+                .unwrap()
+                .is_some(),
+        )
+
+    it("a collection of no cache makes none"):
+        w := world()
+        done := w.run!(fn!(): collected!())
+        assert_equal(done, Collected { before: 0, after: 0 })
+        assert(w.files.lstat!(Path("obj")).unwrap().is_none())

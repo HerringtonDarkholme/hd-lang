@@ -1,0 +1,61 @@
+## The file locks that hold several `hd` commands together on one cache
+## directory. std has none, so the program that hosts the cache provides
+## them.
+##
+## The processes that share a directory may be other versions of `hd`, so
+## the locks are the system's: `flock` on a POSIX host and `LockFileEx` on
+## Windows. A lock belongs to an open file and ends with its process.
+use pkg.cache.files.{CacheError, Done, make_directory}
+use std.fs.FsWrite
+use std.io.IoError
+use std.ops.AsyncDisposable
+
+pub trait Locks:
+    ## Opens the file at `path` to lock it, and makes it when it is missing.
+    ## An error when its directory is.
+    fn open!(*mut self, path: string) -> Result[*mut dyn Lock, string]
+    ## Opens the file at `path`; `.None` when there is none.
+    fn existing!(*mut self, path: string) -> Result[(*mut dyn Lock)?, string]
+
+## An open file that is there to be locked. Its disposal lets the lock go,
+## then closes the file. The order matters: a program that this one starts
+## holds a copy of each open file for a moment, and a lock that ended by the
+## close alone would last as long as that copy.
+pub trait Lock < AsyncDisposable:
+    ## Waits for the lock: `shared` with other shared ones, or alone. Only
+    ## the task that asks waits, never the whole program, since another task
+    ## of the same program may hold the lock.
+    fn lock!(*mut self, shared: bool) -> Result[void, string]
+    ## Takes the lock if nobody holds one against it, and tells whether it
+    ## did.
+    fn try_lock!(*mut self, shared: bool) -> Result[bool, string]
+    fn unlock!(*mut self) -> Result[void, string]
+    ## The whole content. Windows lets only the holder of the lock read it
+    ## or write it.
+    fn read!(*mut self) -> Result[List[u8], string]
+    ## Puts `bytes` in the place of the content.
+    fn write!(*mut self, bytes: List[u8]) -> Result[void, string]
+
+## The lock file at `path`, in a directory that is made when it is missing.
+pub fn open_lock!(
+    directory: string,
+    name: string,
+) -> Result[*mut dyn Lock, CacheError] $ FsWrite + Locks:
+    path := "$directory/$name"
+    match $.use(Locks).open!(path):
+        .Ok(lock) => return .Ok(lock)
+        .Err(_) => pass
+    make_directory!(directory)?
+    $.use(Locks).open!(path).map_err(fn(e): CacheError.Lock(e))
+
+## The lock file at `path`, locked alone.
+pub fn hold!(
+    directory: string,
+    name: string,
+) -> Result[*mut dyn Lock, CacheError] $ FsWrite + Locks:
+    lock := open_lock!(directory, name)?
+    match lock.lock!(false):
+        .Ok(_) => .Ok(lock)
+        .Err(e) =>
+            lock.dispose!()
+            .Err(.Lock(e))

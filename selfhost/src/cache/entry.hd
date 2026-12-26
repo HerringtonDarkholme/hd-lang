@@ -1,0 +1,19 @@
+## The header of an entry of the compile cache: what it is, for which
+## compiler, and the checksum of the rest, so that an entry that a crash or
+## a disk damaged is a miss.
+use pkg.cache.format.{hash_at, u16_at, u32_at}
+use pkg.cache.key.Key
+use pkg.hash.xxh3.Hash128
+
+pub let HEADER_LEN: usize = 64
+
+let MAGIC: u32 = 0x45434448 # HDCE
+
+## The compiler that wrote the entry `key`, from the first [`HEADER_LEN`]
+## bytes of the entry; `.None` when they are no header of that entry.
+pub fn toolchain_of(header: &List[u8], key: Key) -> Hash128?:
+    if header.len() < HEADER_LEN || u32_at(header, 0) != MAGIC:
+        return .None
+    if u16_at(header, 4) != key.kind.number() || hash_at(header, 8) != key.hash:
+        return .None
+    .Some(hash_at(header, 24))
