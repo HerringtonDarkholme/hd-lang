@@ -8,7 +8,7 @@
 ## each one asked for; a factory, an init and a template are made once.
 use std.ops.FnMut
 use pkg.hash.xxh3.Hash128
-use pkg.inline.extract.function_body
+use pkg.inline.extract.{Index, captures_of, function_body, index}
 use pkg.inline.policy.COPY_METADATA_BUDGET
 use pkg.inline.program.{ClosureCode, Hashed}
 use pkg.mono.instance.instantiate_asking
@@ -33,6 +33,14 @@ struct Init:
     hash: Hash128
     stored: Map[u32, u32]
 
+# An item's instance body, whose parts are its closures' code. A main with
+# a thousand closures has a thousand copies made of it, so what one copy
+# needs of the whole body is found once.
+struct Closures:
+    code: Hashed
+    index: Index
+    makers: Map[u32, usize]
+
 ## What is made once in a stage's life.
 @derive(Clone)
 pub struct Made:
@@ -41,7 +49,10 @@ pub struct Made:
     factories: *mut Map[(u32, u32), Kept[(*Body, Hash128)?]]
     facts: *mut Map[(u32, u32), Kept[(*Body)?]]
     inits: *mut Map[u32, Kept[(*Init)?]]
-    shares: *mut Map[u32, Kept[bool]]
+    # Per item whose closures' code is copied, what every copy reads.
+    closures: *mut Map[u32, Kept[(*Closures)?]]
+    # Per item, the row of its checked body that makes each closure.
+    makers: *mut Map[u32, *Map[u32, usize]]
     # Per item, its generic local functions; and per item and the first of
     # the functions that an instance is the code of, their template.
     liftings: *mut Map[u32, *Lifting]
@@ -52,7 +63,8 @@ pub fn made() -> Made:
         factories: box({}),
         facts: box({}),
         inits: box({}),
-        shares: box({}),
+        closures: box({}),
+        makers: box({}),
         liftings: box({}),
         templates: box({}),
     }
@@ -299,50 +311,69 @@ pub fn lifted(build: &Build, def: u32, args: u32) -> Hashed?:
     instantiate(build, def, args, &mut body)
     .Some(Hashed { body: function_body(&body, sub?, COPY_METADATA_BUDGET)?, hash: checked.hash })
 
-# Where `b` makes the closure of its sub-body `sub`.
-fn making(b: &Body, sub: u32) -> usize?:
+# The row of `b` that makes the closure of each sub-body.
+fn makers(b: &Body) -> Map[u32, usize]:
+    let mut out: Map[u32, usize] = {}
     for i in 0..b.len():
-        if b.tags[i] == CLOSURE && b.a[i] == sub && !b.is_instantiation(i):
-            return .Some(i)
-    .None
+        if b.tags[i] == CLOSURE && !b.is_instantiation(i) && !out.contains_key(&b.a[i]):
+            out[b.a[i]] = i
+    out
 
-# Whether each capture of the closure that `b` makes at `i` shares its
-# variable through a cell.
-fn shared(b: &Body, i: usize) -> List[bool]:
-    at := usize(b.b[i]) + 1
+# Whether each capture of the closure that `def`'s checked body makes of
+# its sub-body `sub` shares its variable through a cell; `.None` where it
+# makes none.
+fn shared(build: &Build, def: u32, sub: u32) -> List[bool]?:
+    checked := build.body(def)?
+    b := &checked.body
+    let mut known = build.made.makers
+    rows := match known.get(&def).copied():
+        .Some(rows) => rows
+        .None =>
+            rows := box(makers(b))
+            known[def] = rows
+            rows
+    at := usize(b.b[*rows.get(&sub)?]) + 1
     start := usize(b.extra[at])
-    [for k in start..start + usize(b.extra[at + 1]) => shares(b.cap_mode[k])]
+    .Some([for k in start..start + usize(b.extra[at + 1]) => shares(b.cap_mode[k])])
+
+# What the code of each closure of `def` is copied from.
+fn closures(build: &Build, def: u32) -> (*Closures)?:
+    once(build, build.made.closures, def, fn() -> (*Closures)?:
+        code := instance(build, def, EMPTY_LIST)?
+        groups := index(&code.body)
+        rows := makers(&code.body)
+        .Some(box(Closures { code, index: groups, makers: rows }))
+    )
 
 ## A closure's code, for one of an item with no arguments. Its captures, by
-## value and in the order of its type's, are the code's first locals.
+## value and in the order of its type's, are the code's first locals. Cost:
+## the closure's own rows, past one pass over its item's body for all of
+## the item's closures.
 pub fn closure_code(build: &Build, t: u32) -> ClosureCode?:
     let .Closure(item, sub, args, _, captures, _) = build.pool.get(t) else:
         return .None
     if args != EMPTY_LIST:
         return .None
-    shares := shared(&build.body(item)?.body, making(&build.body(item)?.body, sub)?)
+    shares := shared(build, item, sub)?
     if shares.len() != build.pool.list_len(captures):
         return .None
-    code := instance(build, item, EMPTY_LIST)?
-    body := function_body(&code.body, usize(sub), COPY_METADATA_BUDGET)?
+    from := closures(build, item)?
+    b := &from.code.body
+    own := captures_of(b, *from.makers.get(&sub)?)
+    body := from.index.extract(b, usize(sub), &own, true, COPY_METADATA_BUDGET)?.body
     # A generic local function inside would need the item's instance
     # arguments, which the copy's caller does not have.
     for i in 0..body.len():
         if body.tags[i] == CLOSURE && body.is_instantiation(i):
             return .None
     let mut h = stable("closure-code")
-    h.hash(code.hash)
+    h.hash(from.code.hash)
     h.u32(sub)
     .Some(ClosureCode { code: Hashed { body, hash: h.finish() }, shared: shares })
 
 ## Whether closure `t` shares a captured variable through a cell.
 pub fn closure_shares(build: &Build, t: u32) -> bool:
-    let .Closure(item, sub, _, _, _, _) = build.pool.get(t) else:
-        return false
-    once(build, build.made.shares, t, fn() -> bool:
-        let .Some(checked) = build.body(item) else:
-            return false
-        match making(&checked.body, sub):
-            .Some(i) => shared(&checked.body, i).contains(&true)
-            .None => false
-    )
+    match build.pool.get(t):
+        .Closure(item, sub, _, _, _, _) =>
+            shared(build, item, sub).is_some_and(fn(modes): modes.contains(&true))
+        _ => false
