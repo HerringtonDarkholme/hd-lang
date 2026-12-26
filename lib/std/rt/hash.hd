@@ -5,6 +5,7 @@ use std.core.{Hash, Hasher, Copy}
 use std.rt.hint.inline
 use std.rt.bytes.{bytes_len, bytes_at}
 use std.rt.memory.{load_u8, load_u16, load_u32, load_u64, string_bytes}
+use std.num.Integer
 
 # foldhash 0.2.0 fast, with its non-wide-arithmetic Wasm multiply.
 # Port of Orson Peters' foldhash (2024), distributed under Zlib/Apache-2.0/MIT.
@@ -365,7 +366,11 @@ impl Hasher for FoldHasher:
         self.write_num(value, 64)
     @inline(.Always)
     fn write_usize(&mut self, value: usize) -> void:
-        self.write_num(u64(value), 32)
+        # The inliner knows `max_value`, so the width is a literal there.
+        let width: usize = 32
+        if usize::max_value() > 4294967295:
+            width = 64
+        self.write_num(u64(value), width)
     @inline(.Always)
     fn write_i8(&mut self, value: i8) -> void:
         self.write_num(u64(u8(value)), 8)

@@ -7551,6 +7551,7 @@ lang/references/dependent-results/conflicts-through-aliases/scalar-writer-keeps-
 lang/references/dependent-results/conflicts-through-aliases/scalar-writer-keeps-shared-loan-during-arguments-panics.hd	runtime	panic	lang/13-values-and-references.md#r-ref.excl.alias.conflict
 std/hash/fnv-1a-hasher/fnv1a-scattered-usize-keys.hd	runtime	accept	std/hash.md#r-std-hash.fnv1a.fixed
 std/hash/fnv-1a-hasher/fnv1a-usize-byte-oracle.hd	runtime	accept	std/hash.md#r-std-hash.fnv1a.algorithm
+std/hash/fnv-1a-hasher/usize-writes-eight-bytes-wasm64.hd	runtime	accept	std/hash.md#r-std-hash.bytes.usize
 lang/types/generics/inference-through-a-projection/an-argument-infers-a-parameter-named-beside-its-projection.hd	runtime	accept	lang/04-type-system.md#r-types.generic.infer.projection
 lang/types/generics/inference-through-a-projection/an-argument-differs-from-its-parameter-projection.hd	type	reject	lang/04-type-system.md#r-types.generic.infer.projection.check
 lang/types/generics/inference-through-a-projection/a-later-argument-solves-a-parameter-its-projection-argument-differs-from.hd	type	reject	lang/04-type-system.md#r-types.generic.infer.projection.check

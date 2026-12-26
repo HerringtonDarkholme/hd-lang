@@ -45,6 +45,13 @@ anything says so with a `Breaking: none (<reason>)` trailer.
     checkout there, build `hd` from the pinned tag, which needs none, and run
     the script with `HD_STAGE0` set to its path and `HD_STAGE0_LOCAL=1`.
 
+- On Wasm64 a `usize` now hashes as its eight bytes, where it hashed as its
+  low four. So the `Fnv1a` or `DefaultHasher` digest of a `usize`, or of a
+  value that holds one, changes on Wasm64, and a `Hasher` of your own gets
+  eight bytes from the default `write_usize`. Wasm32 programs change in
+  nothing. For a stored digest that is the same on both targets, hash
+  `u64(value)`.
+
 ## v0.0.14 — 2026-12-24
 
 - The Rust companion `NAME.host.rs` that `hd build --engine wasmtime`

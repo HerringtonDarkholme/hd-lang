@@ -103,16 +103,21 @@ fn digest() -> u64:
 | r[std-hash.bytes.reference] Reference | `&T` or `&mut T` | the bytes of the value it refers to |
 | r[std-hash.bytes.result] `Result[T, E]` | `.Ok(value)` or `.Err(error)` | the tag byte `0`, then the bytes of `value`, for `.Ok`; the tag byte `1`, then the bytes of `error`, for `.Err` |
 
-1. r[std-hash.bytes.exact] Each standard implementation of `Hash` writes exactly the bytes of the table above. So a value's `Fnv1a` digest is the same in every implementation.
+1. r[std-hash.bytes.exact] Each standard implementation of `Hash` writes exactly the bytes of the table above. So a value's `Fnv1a` digest is the same in every implementation with the same target.
 2. r[std-hash.bytes.typed-methods] A standard `Hash` implementation may use the corresponding [typed `Hasher` method](../lang/09-traits.md#r-trait.hash.typed-methods) for integer or string bytes. It writes the same byte sequence as `write`.
 3. r[std-hash.bytes.derive-enum] A derived `Hash` on an enum writes the variant's zero-based index as a `u32`, before the members that [`std-hash.derive.hash.enum`](#r-std-hash.derive.hash.enum) lists.
 4. r[std-hash.bytes.derive-data] A derived `Hash` on a struct writes no tag, only the bytes of its members in the order of [`std-hash.derive.hash.data`](#r-std-hash.derive.hash.data).
+5. r[std-hash.bytes.usize] A `usize` writes four bytes on Wasm32 and eight on Wasm64, by [`trait.hash.typed-widths`](../lang/09-traits.md#r-trait.hash.typed-widths). So the digest of a value that holds a `usize` can differ between the two targets.
 
 > **Why.** A string writes its length first, as a list does, so one rule
 > covers every sequence, and `("ab", "c")` writes other bytes than
 > `("a", "bc")`. Rust instead ends a string with the byte `0xff`, which
 > UTF-8 never contains. That is shorter, but it is a second scheme. A
 > tuple writes no length because its type fixes its arity.
+
+> **Note.** To store or send a digest that is the same on both targets,
+> hash a `usize` as `u64(value)`. A list's or a string's length already is
+> a `u64`.
 
 > **Note.** These rules fix the bytes in order, not how an implementation
 > splits them into `write` calls. A `DefaultHasher` gives the same result

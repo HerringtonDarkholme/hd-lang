@@ -51,6 +51,7 @@ use std.rt.{bytes_len, bytes_at, char_scalar}
 # `Hash` and `Hasher` are declared in std.core, which `Map` names.
 pub use std.core.{Hash, Hasher}
 use std.rt.{FoldHasher}
+use std.num.Integer
 use std.format.DebugWriter
 use std.hash_crc32_internal.{crc32_tables}
 use std.simd.Simd
@@ -128,7 +129,7 @@ impl Hasher for Fnv1a:
         self.write_integer(value, 8)
 
     fn write_usize(&mut self, value: usize) -> void:
-        self.write_integer(u64(value), 4)
+        self.write_integer(u64(value), if u64(usize::max_value()) > 4294967295: 8 else: 4)
 
     fn write_i8(&mut self, value: i8) -> void:
         self.state = fnv_mix(self.state, u64(u8(value)))

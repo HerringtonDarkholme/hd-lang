@@ -1,6 +1,6 @@
-# test: usize hashing through Fnv1a matches an independent four-byte FNV-1a oracle at boundaries and scattered keys
-# fixture-target: wasm32
+# test: usize hashing through Fnv1a matches an independent FNV-1a oracle over the target's width at boundaries and scattered keys
 # Spec std Hash: std-hash.bytes.integer, std-hash.fnv1a.algorithm, std-hash.fnv1a.typed-writes.
+use std.num.Integer
 use std.hash.Fnv1a
 use std.testing.assert_equal
 
@@ -12,7 +12,8 @@ fn fnv_of[T < Hash](value: T) -> u64:
 fn byte_oracle(value: usize) -> u64:
     let hash: u64 = 14695981039346656037
     let rest = u64(value)
-    for _ in 0..4:
+    width := if u64(usize::max_value()) > 4294967295: 8 else: 4
+    for _ in 0..width:
         hash = (hash ^ (rest & 255)).wrapping_mul(1099511628211)
         rest = rest >> 8
     hash
@@ -27,7 +28,7 @@ tests:
             4294967295,
         ]
         for value in edges:
-            assert_equal(fnv_of(value), byte_oracle(value), reason="four little-endian bytes")
+            assert_equal(fnv_of(value), byte_oracle(value), reason="little-endian bytes")
 
     it("hashes the first and last thousand scattered keys"):
         let count: usize = 1000

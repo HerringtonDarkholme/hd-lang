@@ -1,8 +1,8 @@
 # test: typed Hasher defaults and overrides preserve their byte streams and existing hash values
-# fixture-target: wasm32
 # Spec std Hash, Bytes Written and Hasher methods: trait.hash.typed-methods,
-# trait.hash.typed-bytes, trait.hash.string-bytes, trait.hash.override-equivalent,
+# trait.hash.typed-widths, trait.hash.string-bytes, trait.hash.override-equivalent,
 # std-hash.default.typed-writes, std-hash.bytes.exact.
+use std.num.Integer
 use std.hash.Hasher
 
 use std.hash.{DefaultHasher, hash_of}
@@ -36,11 +36,22 @@ fn write_typed(state: &mut dyn Hasher) -> void:
     state.write_str("")
     state.write(&[92, 93])
 
+# The zero bytes above a `usize`'s low four: none on Wasm32, four on Wasm64.
+fn high_zeros() -> List[u8]:
+    if u64(usize::max_value()) > 4294967295: [0, 0, 0, 0] else: []
+
 fn typed_bytes() -> List[u8]:
-    [
-        91, 171, 52, 18, 120, 86, 52, 18, 8, 7, 6, 5, 4, 3, 2, 1, 239, 205, 171, 137, 254, 254, 255,
-        254, 255, 255, 255, 254, 255, 255, 255, 255, 255, 255, 255, 104, 195, 169, 92, 93,
+    let mut bytes: List[u8] = [
+        91, 171, 52, 18, 120, 86, 52, 18, 8, 7, 6, 5, 4, 3, 2, 1, 239, 205, 171, 137,
     ]
+    bytes.extend(high_zeros())
+    bytes.extend(
+        [
+            254, 254, 255, 254, 255, 255, 255, 254, 255, 255, 255, 255, 255, 255, 255, 104, 195,
+            169, 92, 93,
+        ],
+    )
+    bytes
 
 fn write_edges(state: &mut dyn Hasher) -> void:
     state.write_i8(-128)
@@ -51,10 +62,12 @@ fn write_edges(state: &mut dyn Hasher) -> void:
     state.write_usize(4294967295)
 
 fn edge_bytes() -> List[u8]:
-    [
+    let mut bytes: List[u8] = [
         128, 0, 128, 0, 0, 0, 128, 0, 0, 0, 0, 0, 0, 0, 128, 255, 255, 255, 255, 255, 255, 255, 255,
         255, 255, 255, 255,
     ]
+    bytes.extend(high_zeros())
+    bytes
 
 # Raw call boundaries deliberately straddle the word and sponge boundaries.
 fn write_chunks(state: &mut dyn Hasher, bytes: List[u8], width: usize) -> void:
@@ -183,11 +196,7 @@ tests:
     it("signed minima and unsigned maxima keep every bit"):
         let mut recorder = Recorder { bytes: [] }
         write_edges(&mut recorder)
-        assert_equal(
-            recorder.bytes,
-            edge_bytes(),
-            reason="two's complement at each width and 32-bit usize",
-        )
+        assert_equal(recorder.bytes, edge_bytes(), reason="two's complement at each width")
 
     it("DefaultHasher typed writes match bytes across mixed call boundaries"):
         for padding in 0..17:

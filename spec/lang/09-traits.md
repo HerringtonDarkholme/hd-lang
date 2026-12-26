@@ -319,7 +319,7 @@ trait Hash:
 5. r[trait.hash.write-required] `write` is the only required method of `Hasher`.
 6. r[trait.hash.write-borrows] `write` takes its bytes as `&List[u8]`, so the hasher reads them and the caller keeps its list, as Rust's `Hasher::write` takes `&[u8]`. A typed method writes through `write` with a temporary list it lends.
 7. r[trait.hash.typed-methods] `Hasher` supplies default methods `write_u8`, `write_u16`, `write_u32`, `write_u64`, `write_usize`, `write_i8`, `write_i16`, `write_i32`, `write_i64` and `write_str` over `write`.
-8. r[trait.hash.typed-bytes] Each integer method writes the value's bytes least significant first, using two's-complement representation for signed values. Widths are one byte for `i8` and `u8`, two for `i16` and `u16`, four for `i32`, `u32` and `usize`, and eight for `i64` and `u64`.
+8. r[trait.hash.typed-widths] Each integer method writes the value's bytes least significant first, using two's-complement representation for signed values. Widths are one byte for `i8` and `u8`, two for `i16` and `u16`, four for `i32` and `u32`, and eight for `i64` and `u64`. For `usize` it is [the target's pointer width](04-type-system.md#r-types.usize.width): four bytes on Wasm32 and eight on Wasm64.
 9. r[trait.hash.string-bytes] `write_str(text)` writes the UTF-8 bytes of `text`, with no length.
 10. r[trait.hash.override-equivalent] An implementation may override a typed method, but it must give the same result as writing the specified bytes through `write`.
 11. r[trait.hash.mut-receiver] `Hasher` methods take `&mut self`, so they change the hasher in place and the caller observes the changed state.

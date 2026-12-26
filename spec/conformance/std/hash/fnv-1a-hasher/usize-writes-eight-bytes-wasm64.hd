@@ -1,0 +1,52 @@
+# test: on Wasm64 every hasher takes all eight bytes of a usize, so numbers that agree in their low half hash apart
+# fixture-target: wasm64
+# Spec std Hash: std-hash.bytes.usize, std-hash.bytes.integer; Spec 09 Hash: trait.hash.typed-widths.
+# Literal digests were calculated independently with arbitrary-precision FNV-1a,
+# reducing modulo 2^64 after each byte, rather than by this compiler.
+use std.hash.{DefaultHasher, Fnv1a, Hasher, hash_of}
+
+struct Recorder:
+    bytes: List[u8]
+
+impl Hasher for Recorder:
+    fn write(&mut self, bytes: &List[u8]) -> void:
+        for byte in bytes:
+            self.bytes.push(*byte)
+
+fn fnv_of[T < Hash](value: T) -> u64:
+    let mut hasher = Fnv1a::new()
+    value.hash(&mut hasher)
+    hasher.finish()
+
+tests:
+    use std.testing.assert_equal
+
+    it("a hasher with only write gets eight little-endian bytes"):
+        let mut recorder = Recorder { bytes: [] }
+        recorder.write_usize(72623859790382856)
+        assert_equal(recorder.bytes, [8, 7, 6, 5, 4, 3, 2, 1])
+
+    it("Fnv1a gives the digest of all eight bytes, as for the same u64"):
+        let cases: List[(usize, u64)] = [
+            (0, 12161962213042174405),
+            (1, 9929646806074584996),
+            (4294967295, 5673037472935113441),
+            (4294967296, 634246865027890484),
+            (4294967297, 3010618080379317301),
+            (81985529216486895, 4029383781087845461),
+            (9223372036854775808, 12161821475553763397),
+            (18446744073709551615, 10157053723145373757),
+        ]
+        for item in cases:
+            assert_equal(fnv_of(item._0), item._1, reason="eight-byte FNV-1a digest")
+            assert_equal(fnv_of(u64(item._0)), item._1, reason="the u64 of the same value")
+
+    it("DefaultHasher takes the bytes that write does"):
+        let mut typed = DefaultHasher::new()
+        typed.write_usize(72623859790382856)
+        let mut raw = DefaultHasher::new()
+        raw.write(&[8, 7, 6, 5, 4, 3, 2, 1])
+        assert_equal(typed.finish(), raw.finish())
+        let one: usize = 1
+        let far: usize = 4294967297
+        assert(hash_of(one) != hash_of(far))

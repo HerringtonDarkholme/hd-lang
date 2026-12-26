@@ -3,7 +3,7 @@
 # The native reference forces only folded_multiply's existing Wasm branch;
 # Integer/raw-string vectors use upstream direct methods. Generic hd Hash
 # streams use upstream write_u8 for each serialized byte, which canonicalizes
-# call boundaries; write_usize serializes 32 bits, as on this runtime.
+# call boundaries; write_usize serializes 32 bits, as on Wasm32, where they run.
 # `hash_of` vectors are upstream `fast::FixedState::default()` (per-hasher
 # seed ARBITRARY3) fed the same write_u8 stream, all 64 bits of `finish`.
 # They pin this toolchain's digests: the spec leaves the algorithm open
