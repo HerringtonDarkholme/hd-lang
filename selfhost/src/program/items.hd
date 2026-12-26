@@ -26,6 +26,7 @@ use pkg.program.facts.{
     Known,
     LIST_EMPTY,
     NEEDS_ROW,
+    NEVER_INLINE,
     NOT_CLONE,
     NOT_COPY,
     READS_FACT,
@@ -43,6 +44,7 @@ use pkg.resolve.item.{
     ALLOC_FREE,
     ALLOC_FRESH,
     COLD,
+    INLINE_NEVER,
     CallAttrs,
     DERIVATION,
     DERIVED,
@@ -288,6 +290,7 @@ pub fn item_facts(
             out.mark(
                 &[
                     (call.inline == COLD, COLD_ITEM),
+                    (call.inline == COLD || call.inline == INLINE_NEVER, NEVER_INLINE),
                     (call.alloc == ALLOC_FRESH, FRESH),
                     (call.alloc == ALLOC_FREE, FREES),
                 ],

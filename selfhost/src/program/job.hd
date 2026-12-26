@@ -8,7 +8,7 @@ use std.collections.Set
 use std.mem.replace
 use std.testing.{assert, assert_equal}
 
-use pkg.emit.layout.{Cx as Sizes, Mem, cx_over, new_env}
+use pkg.emit.layout.{Cx as Sizes, Mem, cx_over, new_env, too_large}
 use pkg.layout.answers.{Answered, answered}
 use pkg.layout.cycles.{OBJECT, cycles}
 use pkg.layout.shown.write_layout
@@ -19,7 +19,7 @@ use pkg.mono.declarations.Declarations
 use pkg.mono.collect.{Roots, Stopped, collect}
 use pkg.mono.env.{ProgramEnv, Stop}
 use pkg.mono.links.links
-use pkg.mono.naming.shown_type
+use pkg.mono.naming.{refused_lanes, shown_type}
 use pkg.mono.stable.ZERO
 use pkg.mono.told.tell
 use pkg.mono.whole.whole
@@ -58,6 +58,7 @@ use pkg.program.passes.{Copies, Factories, Layouts, choose, declared_facts}
 use pkg.program.settings.read_settings
 use pkg.program.cost.Lowered
 use pkg.program.written.{Bodies, family, stub_method}
+use pkg.emit.runtime.{REPORT, runtime_items}
 use pkg.hash.xxh3.{Hash128}
 use pkg.inline.driver.{Work, inliner as inliner_of}
 use pkg.inline.policy.{Policy, Priced}
@@ -129,6 +130,7 @@ let TABLES: u8 = 10
 let WRITE: u8 = 11
 let LAYOUTS: u8 = 12
 let KEYS: u8 = 13
+let RUNTIME: u8 = 14
 
 # Which shared traversal an instance is; 0 for none.
 let SHARED_WALK: u8 = 1
@@ -208,6 +210,25 @@ pub fn new_stage(asker: *mut dyn Asker, settings: List[u8]) -> Stage:
         prepared: box(false),
     }
 
+# The runtime's functions that each program holds (`pkg.emit.runtime`): the job
+# is two bytes, whether the build is checked and whether it reports. The result
+# is the module whose init runs first, then each function's module and name.
+fn runtime(r: &mut Reader) -> List[u8]:
+    checked := r.u8() != 0
+    report := r.u8() != 0
+    if !r.ok():
+        return flagged(FAILED, "the job does not read")
+    all := runtime_items(checked, report)
+    let mut out = writer()
+    out.u8(MADE)
+    # The report's init starts its observer.
+    out.str(if checked && report: REPORT else: all[0]._0)
+    out.len(all.len())
+    for (module, name) in all:
+        out.str(module)
+        out.str(name)
+    out.bytes
+
 fn flagged(status: u8, why: string) -> List[u8]:
     let mut out = writer()
     out.u8(status)
@@ -246,6 +267,8 @@ impl Stage:
             if r.ok(): out.bytes else: flagged(FAILED, "the job does not read")
         else if kind == SITES:
             self.sites(&mut r)
+        else if kind == RUNTIME:
+            runtime(&mut r)
         else if kind == LAYOUTS:
             self.layouts(&mut r)
         else if kind == KEYS:
@@ -483,23 +506,22 @@ impl Stage:
             .None => out.u8(0)
         .None
 
-    # Why the body did not lower, or an empty text: then its row at fault,
-    # and its vector type, or `NONE` each.
+    # Why the body did not lower, or an empty text; whether a vector type of the
+    # program has a lane count that none may have; and the row at fault, or
+    # `NONE`.
     fn unlowered(&self, why: &Refused, out: &mut Writer) -> void:
-        out.str(why.what)
+        let lanes: string? = .None
+        if why.ty != NONE:
+            match self.program():
+                .Some(program) => lanes = refused_lanes(self.build.pool, box(program), why.ty)
+                .None => pass
+        out.u8(if lanes.is_some(): 1 else: 0)
+        out.str(lanes.unwrap_or(why.what))
         out.u32(
             match why.at:
                 .Some(at) => word(at)
                 .None => NONE
         )
-        let mut tables = self.build.tables()
-        row := if why.ty == NONE:
-            NONE
-        else:
-            tables.ty(&*self.build.pool, &*self.build.paths, why.ty).unwrap_or(NONE)
-        let mut told = self.build.told
-        tables.tell(&*self.build.paths, &mut *told, out)
-        out.u32(row)
 
     # Every instance a program reaches (`pkg.mono.collect`), then what its
     # link reads of the whole (`pkg.mono.whole`). The job is
@@ -567,12 +589,13 @@ impl Stage:
                 out.u8(COLLECTED)
                 tables := build.tables()
                 pool := build.pool
+                merging := env.merging(&*program)
                 if !tell(
                     program,
                     &found,
                     &loans,
                     &slots,
-                    fn(def): asked_of.runtime(def),
+                    &merging,
                     build.pool,
                     build.paths,
                     build.told,
@@ -692,7 +715,7 @@ impl Stage:
                 out.str(what)
             .TooLarge(what) =>
                 out.u8(VALUE_SIZE)
-                out.str(what)
+                out.str(too_large(what))
         let mut tables = self.build.tables()
         row := match &at:
             .Some(site) => tables.def(&*self.build.paths, site.item)
@@ -725,20 +748,23 @@ impl Stage:
         if !r.ok() || tys.contains(&NONE):
             return flagged(FAILED, "the job does not read")
         self.prepare()
+        let .Some(program) = self.program() else:
+            return self.refused("the build says nothing of itself")
         env := box(self.build.clone())
+        named := box(program)
         let mut sizing = self.sizing()
         let mut out = writer()
         out.u8(MADE)
         for t in &tys:
             match sizing.mem(*t):
-                .None => out.u8(0)
+                .None =>
+                    out.u8(0)
+                    out.str(too_large(shown_type(self.build.pool, named, *t)))
                 .Some(_) =>
                     out.u8(1)
                     on := cycles(.None).of(self.build.pool, env, *t) & OBJECT != 0
                     out.u8(if on: 1 else: 0)
-                    let .Some(program) = self.program() else:
-                        return self.refused("the build says nothing of itself")
-                    write_layout(&mut sizing.cx, &self.build, box(program), *t, &mut out)
+                    write_layout(&mut sizing.cx, &self.build, named, *t, &mut out)
         unknown := self.build.take_declined()
         if unknown.is_empty(): out.bytes else: flagged(DECLINED, unknown)
 

@@ -33,8 +33,10 @@ use pkg.mono.env.{
     unsent,
 }
 use pkg.mono.instances.SourceAt
+use pkg.mono.merging.{Links, Merging, marks, runtime_of}
 use pkg.mono.origins.{Builder, Item, Origin, Origins}
 use pkg.mono.plan.BodyPlan
+use pkg.mono.program.Collected
 use pkg.mono.remote.{interface, is_remote, served, type_number}
 use pkg.mono.rows.open_row
 use pkg.mono.trace.Trace
@@ -77,6 +79,9 @@ struct Start:
     facts: bool = false
     copies: bool = false
     checked: bool = false
+    report: bool = false
+    # The root package, as paths name it.
+    root: string = ""
 
 # An instance's body as the driver answered for it.
 @derive(Clone)
@@ -225,6 +230,8 @@ fn read_start(r: &mut Reader, t: &Tables) -> Start:
     out.facts = r.u8() != 0
     out.copies = r.u8() != 0
     out.checked = r.u8() != 0
+    out.report = r.u8() != 0
+    out.root = r.str()
     out
 
 ## The program `build`'s driver answers for, or `.None` where it did not say
@@ -1079,6 +1086,24 @@ impl Asked:
         match self.read_bodies(build.ask_body("c_owned", &told.bytes))?:
             .Some(all) if all.len() == 1 => .Ok(all[0].clone())
             _ => bug("a generated body does not read")
+
+impl Asked:
+    ## What the merge of the units of `out` reads beside them.
+    pub fn merging(&self, out: &Collected) -> Merging:
+        build := self.build.clone()
+        build.declare(&out.table.item)
+        paths := self.build.paths
+        calls := fn(def: u32) -> (bool, bool):
+            item := build.item(def)
+            (item.cold(), item.never_inline())
+        let (pow32, pow64, rem) = self.start.floats
+        links := Links {
+            checked: self.start.checked,
+            report: self.start.report,
+            floats: [pow64, rem, pow32],
+        }
+        let (runtime, floats) = runtime_of(out, paths, &links)
+        Merging { marks: marks(out, &*paths, self.start.root, calls), runtime, floats }
 
 impl Says for Asked:
     fn number(&self, item: u32, ty: u32) -> u64:

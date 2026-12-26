@@ -8,7 +8,7 @@
 #[path = "units.rs"]
 pub(super) mod units;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use hd_base::{Hash128, SliceSort as _, WasmTarget};
@@ -152,46 +152,20 @@ pub(crate) struct Facts {
     pub track_origins: bool,
     #[cfg(feature = "checked-report")]
     pub count_audit: bool,
-    /// Allocation-kind diagnostics are not part of the fixture ABI. Real
-    /// programs and session links retain them, including across epochs.
-    #[cfg(feature = "checked-report")]
-    pub allocation_kind_reporting: bool,
     /// Collected initializer identities, including fixture roots without an
     /// entry helper. Only closed-world links use them for constant storage.
     pub init_insts: Vec<Hash128>,
-    /// By the key of each init, the inits whose bindings' constants it
-    /// stores first ([`crate::starts`]).
-    pub starts: BTreeMap<Hash128, Vec<hd_base::InstId>>,
-    /// Whether an init runs again, as a test program's does before each
-    /// test: a written list's values are then copied back from a pristine
-    /// copy each time it runs.
-    pub reruns: bool,
     /// For a REPL session's build, the bindings that its earlier modules
     /// hold ([`Session::bindings`]).
     pub held: Option<[Vec<Hash128>; 2]>,
     /// Initialized session interfaces can receive callers from later modules.
     pub open_world: bool,
-    /// The std runtime every linked program provides to its helpers.
-    pub runtime: crate::Runtime,
     /// Each instance by its key, for a caller to read how its callee takes
     /// its parameters (`crates/hd_wasm/DESIGN.md` §23.25). Emission reads
     /// it through [`Module::inst`], which records the read.
     inst_of: hd_base::HashMap<Hash128, hd_base::InstId>,
     /// The build's gates ([`crate::Input::gates`]).
     pub gates: Gates,
-    /// The instances of `std.rt.cycle`, whose module init an acyclic
-    /// program does not run.
-    pub cycle_insts: BTreeSet<Hash128>,
-    /// The instances of the runtime modules, whose inits a thread's
-    /// instance runs too (`module.rt.thread.spawn`).
-    pub rt_insts: BTreeSet<Hash128>,
-    /// The instances of `@cold` functions: the linker makes each direct
-    /// call of one a call through the function table
-    /// (`annot.inline.cold`).
-    pub cold_insts: BTreeSet<Hash128>,
-    /// The instances of `@inline(.Never)` and `@cold` functions, whose
-    /// calls the linker keeps (`annot.inline.never`).
-    pub never_insts: BTreeSet<Hash128>,
     /// A reachable `thread_spawn`, which exports `hd.thread`: the heap is
     /// then a shared memory the host gives (`module.rt.thread.heap`).
     pub threads: bool,
@@ -211,27 +185,18 @@ pub(crate) struct Module {
 
 impl Module {
     #[must_use]
-    pub(crate) fn new(runtime: &crate::Runtime) -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             facts: Arc::new(Facts {
                 target: hd_base::WasmTarget::default(),
                 track_origins: Default::default(),
                 #[cfg(feature = "checked-report")]
                 count_audit: Default::default(),
-                #[cfg(feature = "checked-report")]
-                allocation_kind_reporting: true,
                 init_insts: Vec::default(),
-                starts: BTreeMap::default(),
-                reruns: Default::default(),
                 held: None,
                 open_world: Default::default(),
-                runtime: *runtime,
                 inst_of: hd_base::HashMap::default(),
                 gates: Gates::default(),
-                cycle_insts: BTreeSet::default(),
-                rt_insts: BTreeSet::default(),
-                cold_insts: BTreeSet::default(),
-                never_insts: BTreeSet::default(),
                 threads: false,
             }),
             shims: hd_base::HashMap::default(),

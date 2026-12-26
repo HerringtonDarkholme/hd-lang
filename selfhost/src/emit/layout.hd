@@ -1362,6 +1362,11 @@ fn next_multiple(x: u32, align: u32) -> u32:
 fn next_multiple64(x: u64, align: u64) -> u64:
     (x + align - 1) / align * align
 
+## The message for a value of `what`, which takes more
+## (`types.limit.value-size.error`).
+pub fn too_large(what: string) -> string:
+    "values of `$what` are too big for the target: one value may take at most $VALUE_SIZE bytes"
+
 ## `bytes` as a value size, or `.None` past [`VALUE_SIZE`].
 fn fits(bytes: u64) -> u32?:
     if bytes <= u64(VALUE_SIZE): .Some(u32(bytes)) else: .None

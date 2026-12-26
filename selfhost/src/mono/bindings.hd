@@ -91,6 +91,7 @@ pub struct Placed:
 ## What an init gives its bindings, by its instance's row.
 pub struct Started:
     pub row: u32
+    pub key: Hash128
     ## Whether its module is the runtime's, whose init each thread runs again
     ## and no test's teardown undoes.
     pub runtime: bool
@@ -111,6 +112,8 @@ pub struct Several:
 pub struct Bindings:
     pub slots: List[Placed] = []
     pub inits: List[Started] = []
+    ## The first init that runs of those that are not the runtime's.
+    pub first: Hash128? = .None
 
 ## What the earlier modules of a REPL session hold: the bindings that have an
 ## address, and those whose values lie in Wasm globals.

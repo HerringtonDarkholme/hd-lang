@@ -102,6 +102,10 @@ include!(concat!(env!("OUT_DIR"), "/std_manifest.rs"));
 
 /// The module of the entry and test-case result glue ([`RT_SOURCE`]).
 pub const ENTRY_MODULE: &str = hd_iface::known::ENTRY_MODULE;
+/// The runtime allocator's module, and the hooks of the checked runtime's
+/// report, which only a build that asks for the report links (#2308).
+const ALLOC_MODULE: &str = "std.rt.alloc";
+const REPORT_MODULE: &str = "std.rt.checked_report";
 /// The [`ENTRY_MODULE`] functions an entry's glue hands a root's result to,
 /// plain, `Error` and `dyn Error` (`report_fn`).
 const ENTRY_STATUS_FNS: [&str; 3] = ["entry_status", "entry_status_error", "entry_status_dyn_ref"];
@@ -139,8 +143,8 @@ fn rt_roots(
     // own (`std.rt.checked`, and `std.rt.checked_report` when it asks for
     // the report).
     let checked_rt: &[&str] = match (checked, report) {
-        (true, true) => &[hd_wasm::CHECKED_MODULE, hd_wasm::REPORT_MODULE],
-        (true, false) => &[hd_wasm::CHECKED_MODULE],
+        (true, true) => &[hd_iface::known::CHECKED_MODULE, REPORT_MODULE],
+        (true, false) => &[hd_iface::known::CHECKED_MODULE],
         _ => &[],
     };
     // The runtime's own modules (`module.rt.modules`): `std.rt` and its
@@ -156,15 +160,11 @@ fn rt_roots(
                 .strip_prefix(hd_iface::known::RUNTIME_MODULE)?
                 .strip_prefix('.')?;
             let own = !child.contains('.')
-                && ![
-                    ENTRY_MODULE,
-                    hd_wasm::CHECKED_MODULE,
-                    hd_wasm::REPORT_MODULE,
-                ]
-                .contains(&module.path.as_str());
+                && ![ENTRY_MODULE, hd_iface::known::CHECKED_MODULE, REPORT_MODULE]
+                    .contains(&module.path.as_str());
             (own && module.role != Role::Test).then_some(module.id)
         }));
-    [ENTRY_MODULE, hd_wasm::RUNTIME_MODULE]
+    [ENTRY_MODULE, ALLOC_MODULE]
         .into_iter()
         .chain(checked_rt.iter().copied())
         .filter_map(|path| table.module(path))
@@ -2167,6 +2167,8 @@ struct RunCaches {
     source_error_reported: OnceLock<()>,
     counters: Mutex<Box<Counters>>,
     tir_text: Mutex<std::collections::BTreeMap<String, String>>,
+    /// What the program links of the runtime ([`Run::runtime`]).
+    runtime: OnceLock<Runtime>,
     /// The items emitted glue calls by name ([`Run::glue_items`]).
     glue_items: OnceLock<hd_base::HashSet<DefId>>,
 }
@@ -4676,12 +4678,14 @@ impl Run<'_> {
 
     /// The runtime module whose inits run first: the report's, which
     /// starts its observer, when the build links it.
-    fn init_runtime(&self) -> &'static str {
-        if self.report() {
-            hd_wasm::REPORT_MODULE
-        } else {
-            hd_wasm::runtime_module(self.checked())
-        }
+    fn init_runtime(&self) -> &str {
+        &self.runtime().init
+    }
+
+    /// What every program links of the runtime ([`Runtime`]).
+    fn runtime(&self) -> &Runtime {
+        // ruled out: `Run::with_env` has it before any step of a program.
+        self.runtime.get().expect("the runtime of a program")
     }
 
     /// Whether the ownership passes' output is verified.
@@ -5018,8 +5022,8 @@ impl Run<'_> {
         self.glue_items.get_or_init(|| {
             let names = self.names();
             let host = self.host_items();
-            hd_wasm::runtime_items(self.checked(), self.report())
-                .into_iter()
+            (self.runtime().functions.iter())
+                .map(|(module, name)| (module.as_str(), name.as_str()))
                 .chain(ENTRY_STATUS_FNS.map(|name| (ENTRY_MODULE, name)))
                 .map(|(module, name)| names.item(module, name))
                 .chain([
@@ -9972,7 +9976,7 @@ impl Run<'_> {
                 extra.insert(r);
             }
         }
-        for (module, name) in hd_wasm::runtime_items(self.checked(), self.report()) {
+        for (module, name) in &self.runtime().functions {
             let r = (names.item(module, name), TyList::EMPTY);
             if self.body_of(p, r.0).is_some() {
                 extra.insert(r);
@@ -10142,8 +10146,7 @@ impl Run<'_> {
         let graph = chunks::Program::new(&full.collected, units, deps, groups);
         // Every chunk's runtime and host providers.
         let names = self.names();
-        let base: Vec<u32> = hd_wasm::runtime_items(self.checked(), self.report())
-            .into_iter()
+        let base: Vec<u32> = (self.runtime().functions.iter())
             .filter_map(|(module, name)| {
                 table.get(
                     names.item(module, name),
@@ -10302,7 +10305,7 @@ impl Run<'_> {
             // Code generation can introduce allocator/count calls even when the
             // source has none. Their bodies are collected but retained only when
             // the emitted fixture reaches them.
-            for (m, n) in hd_wasm::runtime_items(self.checked(), self.report()) {
+            for (m, n) in &self.runtime().functions {
                 let d = names.item(m, n);
                 if self.body_of(p, d).is_some() {
                     roots.push((d, TyList::EMPTY));
@@ -10788,10 +10791,10 @@ impl Run<'_> {
         };
         let mut roots = vec![m];
         // The runtime's inits include those of every module whose functions
-        // emitted code calls (`hd_wasm::runtime_items`), as std.rt.loan,
+        // emitted code calls ([`Runtime`]), as std.rt.loan,
         // which no hd code uses.
         if entry == self.init_runtime() {
-            for (path, _) in hd_wasm::runtime_items(self.checked(), self.report()) {
+            for (path, _) in &self.runtime().functions {
                 if let Some(id) = self.table.module(path).map(ModuleId::idx)
                     && !roots.contains(&id)
                 {
@@ -11761,63 +11764,6 @@ impl Run<'_> {
                     hold: self.scenario_hold(p),
                 },
             };
-            let runtime_keys: Vec<Option<Hash128>> =
-                hd_wasm::runtime_items(self.checked(), self.report())
-                    .into_iter()
-                    .map(|(module, n)| {
-                        let def = names.item(module, n);
-                        let table = &c.collected.table;
-                        table
-                            .get(def, hd_mono::Sub::Body(0), TyList::EMPTY)
-                            .map(|id| table.key[id.idx()])
-                    })
-                    .collect();
-            let Some(runtime) = hd_wasm::Runtime::from_keys(&runtime_keys) else {
-                self.stage::<()>(
-                    Stage::Link,
-                    Err(NotImplemented::bug(
-                        Stage::Link,
-                        "a rooted std runtime item was not collected",
-                    )),
-                );
-                return None;
-            };
-            // A checked build never falls back to unchecked counts.
-            if self.checked() && runtime.checked.is_none() {
-                self.stage::<()>(
-                    Stage::Link,
-                    Err(NotImplemented::new(
-                        Stage::Link,
-                        "checked mode without std's checked runtime",
-                    )),
-                );
-                return None;
-            }
-            let float_key = |name| {
-                let def = names.item(hd_wasm::FLOAT_MODULE, name);
-                let table = &c.collected.table;
-                table
-                    .get(def, hd_mono::Sub::Body(0), TyList::EMPTY)
-                    .map(|id| table.key[id.idx()])
-            };
-            let float_ops = hd_wasm::FloatOps {
-                pow: float_key(hd_wasm::FLOAT_POW_F64),
-                rem: float_key(hd_wasm::FLOAT_REM_F64),
-                pow_f32: float_key(hd_wasm::FLOAT_POW_F32),
-            };
-            // The root package is 0 and std the last (`HostPackage::package`).
-            let packages = self.table.packages.len();
-            let data_rank = |d| {
-                use hd_wasm::DataRank;
-                match self
-                    .item_module(d)
-                    .map(|m| usize::from(self.table.modules[m.idx()].package))
-                {
-                    Some(0) => DataRank::Root,
-                    Some(p) if p + 1 < packages => DataRank::Dependency,
-                    _ => DataRank::Toolchain,
-                }
-            };
             let c_tables = self.c_link_tables(env);
             // The entry poll creates the contract roots from its requirement
             // row. A returned handle and an unused declaration are not roots.
@@ -11858,15 +11804,14 @@ impl Run<'_> {
                 env,
                 shim_items: (self.known.retain_value, self.known.release_value),
                 path: &path,
-                data_rank: &data_rank,
                 collected: &c.collected,
                 order: &c.order,
                 body: &body,
-                float_ops,
                 result: self.known.result,
                 entry,
                 gates: self.gates,
-                runtime,
+                checked: self.checked(),
+                report: self.report(),
                 features,
                 host_refs: &c.host_refs,
                 body_calls: &|bodies, named, each| env.body_calls(bodies, named, each),
@@ -12490,6 +12435,16 @@ fn test_graph_words(groups: &[Vec<u32>], deps: &[Vec<u32>]) -> Vec<u32> {
     words.push(u32_of(next));
     words.extend(deps.iter().flatten());
     words
+}
+
+/// What every program of a build links of the runtime
+/// (`selfhost/src/emit/runtime.hd`).
+#[derive(Default)]
+struct Runtime {
+    /// The module whose inits run first.
+    init: String,
+    /// The functions that emitted code calls, each with its module.
+    functions: Vec<(String, String)>,
 }
 
 /// A test program's init units ([`Run::test_init_units`]): each unit's
@@ -13248,13 +13203,6 @@ impl Env<'_> {
 }
 
 impl ProgramEnv for Env<'_> {
-    fn vector(&self, def: DefId) -> bool {
-        let k = &self.run.known;
-        def.get().is_some() && (def == k.simd || def == k.mask)
-    }
-    fn option(&self) -> DefId {
-        self.run.known.option
-    }
     fn source_span(&self, at: hd_tir::ir::SourceAt) -> Option<Span> {
         let module = self.run.item_module(at.item)?;
         if at.node == hd_base::NodeIdx::NONE {
@@ -13351,26 +13299,15 @@ impl ProgramEnv for Env<'_> {
             _ => None,
         }
     }
-    fn cold(&self, def: DefId) -> bool {
-        self.p
-            .items
-            .get(def)
-            .is_some_and(|i| i.inline() == hd_iface::iface::COLD)
-    }
-    fn never_inline(&self, def: DefId) -> bool {
-        self.p.items.get(def).is_some_and(|i| {
-            matches!(
-                i.inline(),
-                hd_iface::iface::INLINE_NEVER | hd_iface::iface::COLD
-            )
-        })
-    }
     fn path_hash(&self, def: DefId) -> Hash128 {
         self.run.names().path_hash(def)
     }
-    fn const_text(&self, p: hd_base::PathId) -> String {
-        self.run.names().paths.segment(p).to_owned()
-    }
+}
+
+/// What the stages' questions read of the program.
+impl Env<'_> {
+    /// A declaration's name in a diagnostic: a prelude name as written, any
+    /// other declaration by its absolute qualified name.
     fn type_name(&self, def: DefId) -> String {
         if let Some(name) = self.prelude_name(def) {
             return name.to_owned();
@@ -13383,10 +13320,6 @@ impl ProgramEnv for Env<'_> {
         // root here (`module.package.identity-part`).
         format!("{}.{name}", module.replace('-', "_"))
     }
-}
-
-/// What the stages' questions read of the program.
-impl Env<'_> {
     /// Whether `def` has a body ([`Env::body`]), asked without running the
     /// passes over it: a fact of the declarations, which every owned key
     /// holds, so no read of the body's content is noted.

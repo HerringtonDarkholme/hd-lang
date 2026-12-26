@@ -14,8 +14,8 @@ use hd_base::{NotImplemented, Stage, StageResult};
 use hd_mono::ProgramEnv as _;
 use hd_tir::ir::{Body, NONE};
 use hd_tir::own::{ParamFields, Summary, Tri, Uncopied};
+use hd_types::TyList;
 use hd_types::wire::Told;
-use hd_types::{Ty, TyList};
 
 use super::Env;
 use super::opt_answers::{opt, unhex};
@@ -51,12 +51,12 @@ struct Owned {
     lowered: Result<(), Unlowered>,
 }
 
-/// Why an owned body did not lower: the instruction or the vector type at
-/// fault.
+/// Why an owned body did not lower: a vector type that has a lane count none
+/// may have, or the instruction at fault.
 struct Unlowered {
     what: String,
+    lanes: bool,
     at: Option<u32>,
-    ty: Option<Ty>,
 }
 
 /// Whether there are `rows`, then their count and each.
@@ -204,27 +204,22 @@ impl Env<'_> {
     }
 
     /// Whether the body lowered.
-    fn read_unlowered(&self, r: &mut Reader<'_>, told: &mut Told) -> Option<Result<(), Unlowered>> {
+    fn read_unlowered(r: &mut Reader<'_>) -> Result<(), Unlowered> {
+        let lanes = r.u8() != 0;
         let what = r.str().to_owned();
         let at = Some(r.u32()).filter(|&at| at != NONE);
-        let tables = self.read_told(r, told)?;
-        let ty = match r.u32() {
-            NONE => None,
-            row => Some(tables.ty(row)?),
-        };
-        Some(if what.is_empty() {
+        if what.is_empty() {
             Ok(())
         } else {
-            Err(Unlowered { what, at, ty })
-        })
+            Err(Unlowered { what, lanes, at })
+        }
     }
 
     /// The error of a vector the target has no form for, which only an
     /// instance's types show: the program's, or the compiler's own.
     fn unlowered(&self, body: &Body, why: Unlowered) -> NotImplemented {
-        let lanes = |ty| hd_mono::lane_count_error(&self.run.pool, self, ty);
-        if let Some(e) = why.ty.and_then(lanes) {
-            return e;
+        if why.lanes {
+            return NotImplemented::limit(Stage::Emit, hd_base::Limit::LaneCount, why.what);
         }
         let Some(at) = why.at else {
             return NotImplemented::bug(Stage::Emit, why.what);
@@ -307,7 +302,7 @@ impl Env<'_> {
             })
         });
         let uncopied = uncopied.collect::<Option<Vec<_>>>()?;
-        let lowered = self.read_unlowered(r, told)?;
+        let lowered = Self::read_unlowered(r);
         decided.lends = r.u64();
         if r.u8() != 0 {
             let relies = r.u64();

@@ -147,15 +147,7 @@ impl Env<'_> {
             }
             BUG => NotImplemented::bug(Stage::Emit, r.str().to_owned()),
             VECTOR => NotImplemented::new(Stage::Emit, "a `std.simd` vector at the host boundary"),
-            TOO_LARGE => NotImplemented::limit(
-                Stage::Emit,
-                Limit::ValueSize,
-                format!(
-                    "values of `{}` are too big for the target: one value may take at most {} bytes",
-                    r.str(),
-                    hd_base::limits::VALUE_SIZE,
-                ),
-            ),
+            TOO_LARGE => NotImplemented::limit(Stage::Emit, Limit::ValueSize, r.str().to_owned()),
             _ => return None,
         }))
     }

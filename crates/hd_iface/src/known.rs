@@ -24,7 +24,7 @@ pub const TESTING_MODULE: &str = "std.testing";
 /// (`std-testing.runner.engine`).
 pub const ENGINE_MODULE: &str = "std.testing.engine";
 pub const ENTRY_MODULE: &str = "std.rt.entry";
-pub(crate) const CHECKED_MODULE: &str = "std.rt.checked";
+pub const CHECKED_MODULE: &str = "std.rt.checked";
 pub const RUNTIME_MODULE: &str = "std.rt";
 pub(crate) const FORMAT_MODULE: &str = "std.format";
 pub(crate) const HASH_RUNTIME_MODULE: &str = "std.rt.hash";

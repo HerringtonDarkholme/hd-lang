@@ -425,7 +425,7 @@ pub fn write(l: &Linker, options: &Options) -> Result[Linked, string]:
 # Whether a checked build reports what it did not free.
 fn reports(p: &Program) -> bool:
     match &p.runtime.checked:
-        .Some(c) => c.collected.is_some()
+        .Some(c) => c.report.is_some()
         .None => false
 
 fn name_global(w: &mut Writer, globals: &mut List[u32], g: u32) -> void:
