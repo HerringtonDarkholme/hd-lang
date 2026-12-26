@@ -26,8 +26,7 @@ use std.time.Timestamp
 let READS: usize = 32
 
 pub struct Contents:
-    ## For each of `Loaded.files`, the hash of each of its files. One that cannot
-    ## be read holds nothing.
+    ## For each of `Loaded.files`, the hash of each of its files.
     pub hashes: List[List[Hash128]]
     ## The tables that changed, by their keys in the cache.
     pub tables: List[(Hash128, List[u8])]
@@ -101,8 +100,8 @@ pub fn content_hash(bytes: &List[u8]) -> Hash128:
     h.bytes(bytes, 0, bytes.len())
     h.finish()
 
-fn file_hash!(path: Path) -> Hash128? $ FsRead:
-    read_bytes!(path).ok().map(fn(bytes): content_hash(&bytes))
+fn file_hash!(path: Path) -> Result[Hash128, string] $ FsRead:
+    read_bytes!(path).map(fn(bytes): content_hash(&bytes)).map_err(fn(e): "$e")
 
 ## A file to read: the place of its hash, and the read it takes.
 struct Unread:
@@ -112,7 +111,8 @@ struct Unread:
     read: usize
 
 ## What the files of `loaded` hold, whose directories were listed from the time
-## `started` on.
+## `started` on. One that cannot be read ends the load: nothing says what it
+## holds, so no answer about it would be true.
 pub fn contents!(
     loaded: &Loaded,
     started: Timestamp,
@@ -134,7 +134,6 @@ pub fn contents!(
     for (at, bytes) in kept!(tables.map(fn(table): table.key))?.into_iter().enumerate():
         tables[at].old = bytes.map(rows).unwrap_or({})
     let mut hashes: List[List[Hash128]] = []
-    nothing := content_hash(&[])
     let mut unread: List[Unread] = []
     let mut paths: List[Path] = []
     let mut reads: Map[string, usize] = {}
@@ -153,12 +152,11 @@ pub fn contents!(
                     if read == paths.len():
                         paths.push(entry.path)
                     unread.push(Unread { files: i, file: held.len(), stamp, read })
-                    held.push(nothing)
+                    held.push(ZERO)
         hashes.push(held)
     found := map_join!(paths, READS, fn(path): file_hash(path))
     for next in unread:
-        let .Some(held) = found[next.read] else:
-            continue
+        held := found[next.read].clone()?
         hashes[next.files][next.file] = held
         for stamp in next.stamp:
             file := loaded.files[next.files].files[next.file]
@@ -222,9 +220,11 @@ tests:
     use pkg.deps.program.Loader
     use std.fs.{Entry, FsError, MemoryFs}
 
-    ## A disk that says when a file changed, and counts its reads.
+    ## A disk that says when a file changed, counts its reads, and lets no one
+    ## read the file `closed`.
     struct Disk:
         files: *mut MemoryFs
+        closed: string = ""
         read: *mut List[string] = box([])
 
     fn dated(entry: Entry) -> Entry:
@@ -234,6 +234,8 @@ tests:
     impl FsRead for Disk:
         fn read_bytes!(&self, path: Path) -> Result[List[u8], FsError]:
             self.read.push("$path")
+            if "$path" == self.closed:
+                return .Err(.PermissionDenied(path))
             self.files.read_bytes!(path)
 
         fn read_text!(&self, path: Path) -> Result[string, FsError]:
@@ -253,6 +255,7 @@ tests:
 
     ## A disk of packages, and the cache that loads of them share.
     struct Loads:
+        closed: string = ""
         machine: *mut FakeMachine = FakeMachine::new()
         compiler: *mut Compiler = box(Compiler {})
 
@@ -260,8 +263,19 @@ tests:
         ## Loads the packages in `directories`, long after they were written:
         ## what they hold, and how many files were read for that.
         fn load!(&self, directories: List[string], late: bool = true) -> (Contents, usize):
+            let (found, read) = self.tried!(directories, late)
+            contents := found.unwrap()
+            for (key, bytes) in &contents.tables:
+                self.compiler.kept[key] = bytes.clone()
+            (contents, read)
+
+        fn tried!(
+            &self,
+            directories: List[string],
+            late: bool = true,
+        ) -> (Result[Contents, string], usize):
             compiler := self.compiler
-            disk := box(Disk { files: self.machine.files })
+            disk := box(Disk { files: self.machine.files, closed: self.closed })
             $.with(
                 FsRead=disk,
                 Launcher=box(FakeLauncher { compiled: fn(job): compiler.answer(job) }),
@@ -273,9 +287,7 @@ tests:
                     loader.add!(directory, &mut remote)
                 loaded := loader.finish()
                 time := if late: 4_000_000_000_000 else: 0
-                contents := contents!(&loaded, Timestamp::from_unix_milliseconds(time)).unwrap()
-                for (key, bytes) in &contents.tables:
-                    compiler.kept[key] = bytes.clone()
+                contents := contents!(&loaded, Timestamp::from_unix_milliseconds(time))
                 (contents, disk.read.len())
 
     fn package!(loads: &Loads, name: string, needs: List[string], files: usize) -> string:
@@ -317,6 +329,18 @@ tests:
         let (first, read) = loads.load!([app], late=false)
         assert_equal((read, first.tables.len()), (4, 0))
         assert_equal(loads.load!([app], late=false)._1, 4)
+
+    it("a file that can no longer be read is not one that holds nothing"):
+        let mut loads = Loads {}
+        app := package!(&loads, "app", [], 3)
+        file := "$app/src/f1.hd"
+        loads.machine.put!(file, "")
+        _ := loads.load!([app])
+        loads.machine.put!(file, "# a text")
+        loads.closed = file
+        assert_equal(loads.tried!([app])._0.err(), .Some("permission denied: $file"))
+        loads.closed = ""
+        assert_equal(loads.load!([app])._1, 1)
 
     it("a hash of the same text is the compiler's"):
         assert_equal(content_hash(&"contents".to_utf8()).hex(), "7871e9eb9c8a0df724a34f6b82b4fa53")
