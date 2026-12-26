@@ -1136,7 +1136,11 @@ impl Failed:
             .Some(found) => leaf = found
             # Only what the implementation binds differs.
             .None if !bindings.is_empty() => pass
-            .None => return .Err(UNPROVED)
+            .None =>
+                if ck.m.bounds.may_have_any(asked):
+                    meet_declared(ck)
+                    return .Ok(())
+                return .Err(UNPROVED)
         if keyed(ck, t, leaf):
             return .Ok(())
         told := why != .Written && self.written.contains(&(stmt, t))
@@ -1666,6 +1670,14 @@ fn closure(c: bool) -> void:
                 expected,
                 reason=body,
             )
+
+    it("reports a type without a trait after one that may have any"):
+        # `P` names an unknown trait, so it may have any (`grammar.recovery.item`).
+        source := "trait Show:\n    fn show(&self) -> i32\n\nstruct P: pass\n\nstruct Q: pass\n\nimpl Lost for P\n\nfn see[T < Show](a: T) -> void: pass\n\nfn f(p: P, q: Q) -> void:\n    see(p)\n    see(q)\n"
+        assert(
+            errors(source).contains("14 unsatisfied-trait-bound: Q does not implement Show"),
+            reason=errors(source),
+        )
 
     it("names the part of a type that lacks the trait"):
         source := "trait Show:\n    fn show(&self) -> i32\n\nstruct Pair[T]:\n    a: T\n\nimpl[T < Show] Show for Pair[T]:\n    fn show(&self) -> i32: 1\n\nfn see[T < Show](a: T) -> void: pass\n\nfn f(p: Pair[bool]) -> void:\n    see(p)\n    see(p)\n"
