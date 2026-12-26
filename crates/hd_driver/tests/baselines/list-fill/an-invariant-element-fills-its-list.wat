@@ -577,11 +577,13 @@
     call $rt:release_spilled'1
     i32.add
     local.get $t0
+    i32.load $heap offset=40
+    local.set $block
+    local.get $t0
     i32.const 32
     i32.add
     i32.const 0
-    local.get $t0
-    i32.load $heap offset=40
+    local.get $block
     call $"impl[T < Clone] List[T] #2.cloned[string]"
     call $ones
     local.set $block

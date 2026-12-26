@@ -206,14 +206,12 @@
     i32.const 1
     i32.store $heap offset=36
     local.get $t0
-    i32.load $heap offset=16
-    local.set $t1
-    local.get $t0
     local.get $t0
     i32.const 8
     i32.add
     i32.const 0
-    local.get $t1
+    local.get $t0
+    i32.load $heap offset=16
     call $"impl[T < Clone] List[T] #2.cloned[u32]"
     local.set $t1
     local.set $t2

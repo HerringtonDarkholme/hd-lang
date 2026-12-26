@@ -41,11 +41,9 @@
         local.set $t1
     ;; 28 |             last = self.index.clone()
         local.get $self
-        i32.load $heap offset=8
-        local.set $value'2
-        local.get $self
         i32.const 0
-        local.get $value'2
+        local.get $self
+        i32.load $heap offset=8
         call $"impl[T < Clone] List[T] #2.cloned[usize]"
         local.set $value'2
         local.set $t2

@@ -6,7 +6,7 @@
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
   (import "fixture" "release_value[(List[usize], usize)]" (func $"release_value[(List[usize], usize)]" (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
-  (import "fixture" "impl[T < Clone] Clone for List[T].clone[usize]" (func $"impl[T < Clone] Clone for List[T].clone[usize]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T < Clone] List[T] #2.cloned[usize]" (func $"impl[T < Clone] List[T] #2.cloned[usize]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -191,7 +191,12 @@
         block
     ;; (no span)
           local.get $t0
-          call $"impl[T < Clone] Clone for List[T].clone[usize]"
+          i32.load $heap offset=8
+          local.set $t1
+          local.get $t0
+          i32.const 0
+          local.get $t1
+          call $"impl[T < Clone] List[T] #2.cloned[usize]"
           local.set $t1
           local.set $t2
           local.set $t3
