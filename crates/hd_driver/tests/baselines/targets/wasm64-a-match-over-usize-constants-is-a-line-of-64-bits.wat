@@ -79,7 +79,7 @@
     i64.const 7
     i64.add
   )
-  (func $total (result i64) (local $t0 i64) (local $total i64) (local $block i64) (local $t3 i64) (local $t2 i64) (local $t1 i64) (local $s i32)
+  (func $total (result i64) (local $t0 i64) (local $total i64) (local $block i64) (local $t2 i64) (local $t1 i64) (local $t3 i64) (local $s i32)
     ;; 23 |     let total: usize = 0
     global.get $stack
     global.get $stack_limit
@@ -146,25 +146,23 @@
     i64.load $heap offset=8
     local.get $t0
     i64.load $heap offset=16
-    i64.const 0
     local.get $t0
     i64.load $heap offset=24
     local.set $block
     local.set $t1
     local.set $t2
-    local.set $t3
     block
       loop
-        local.get $t1
+        local.get $t3
         local.get $block
         i64.ge_u
         br_if 1
+        local.get $t2
         local.get $t3
-        local.get $t1
-        local.get $t1
+        local.get $t3
         i64.const 1
         i64.add
-        local.set $t1
+        local.set $t3
         i64.add
         i32.load8_u $heap
         local.set $s
@@ -178,9 +176,9 @@
         br 0
       end
     end
-    local.get $t3
     local.get $t2
     local.get $t1
+    local.get $t3
     local.get $block
     call $rt:release_spilled
     ;; 26 |     total
