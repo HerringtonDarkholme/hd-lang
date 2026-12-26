@@ -5,8 +5,11 @@
 //! stage, the emitter and the linker, always run. Their modules are in the binary
 //! (`hd_stages`, built by the last release), and only their native images are
 //! made here and cached: Wasm, not a native image, so the `hd` that built them
-//! need not have this one's Wasmtime. A program's first call makes its image,
-//! so a command that links nothing never waits for the code stage's.
+//! need not have this one's Wasmtime. A release holds those images too, in
+//! `lib/stages/` beside `hd` ([`ship`]), as rustc and Go ship a compiler that is
+//! ready to run. Without them, as after a `cargo install`, a program's first
+//! call makes its image, so a command that links nothing never waits for the
+//! code stage's.
 //!
 //! An image is kept in `<cache>/native/stages/` under the key of its module and
 //! of the engine. An `hd` without Wasmtime runs the stages in a Node process
@@ -61,11 +64,64 @@ type Make = fn(&[u8], hd_base::Hash128) -> Result<Vec<u8>, String>;
 impl Image {
     /// The image's file, made now if the cache does not hold it.
     ///
-    /// cost: one look at the file; the native compile, about 4 CPU seconds
-    /// for the code stage, runs once per module and cache.
+    /// cost: one look at the release's file, and one at the cache's where that
+    /// is missing; the native compile, about 4 CPU seconds for the code stage,
+    /// runs once per module and cache, and never where a release holds the
+    /// image.
     pub(crate) fn file(&self) -> Result<PathBuf, String> {
+        if let Some(shipped) = shipped(shipped_dir().as_deref(), self.key, &self.path) {
+            return Ok(shipped);
+        }
         published(self.module, self.make, self.key, &self.path)
     }
+}
+
+/// Where a release keeps the images of the programs that `hd` holds.
+fn shipped_dir() -> Option<PathBuf> {
+    beside("lib/stages")
+}
+
+/// What a shipped `hd` has as `name` in its own folder; none for a build of a
+/// checkout.
+fn beside(name: &str) -> Option<PathBuf> {
+    cfg!(all(feature = "dist", not(debug_assertions), not(test)))
+        .then(|| std::env::current_exe().ok())
+        .flatten()
+        .and_then(|exe| exe.parent().map(|dir| dir.join(name)))
+}
+
+/// The image of key `key` that the release's folder `dir` holds under the
+/// name that `path` has in the cache. One that this machine cannot run has
+/// another key (`hd_run_wasmtime::stage_key`), so it is not found.
+fn shipped(dir: Option<&Path>, key: hd_base::Hash128, path: &Path) -> Option<PathBuf> {
+    let file = dir?.join(path.file_name()?);
+    crate::engine::has_stage_image(&file, key).then_some(file)
+}
+
+/// The programs that a command may run and that a shipped `hd` does not hold as
+/// its own machine code (`hd_native`): all others but those for tests.
+#[cfg(feature = "wasmtime")]
+const RUN: [Program; 4] = [Program::Diag, Program::Hd, Program::Lex, Program::Lint];
+
+/// `hd --stage-images DIR`: writes the image of each program of [`RUN`] to the
+/// folder `dir`, for a release to hold as `lib/stages/`.
+///
+/// cost: a native compile of each module, on `cli.jobs` threads, about 5 CPU
+/// seconds.
+#[cfg(feature = "wasmtime")]
+pub(crate) fn ship(dir: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    for program in RUN {
+        let name = program.name();
+        let module = (program.embedded()).ok_or_else(|| format!("this hd has no `{name}`"))?;
+        let image = match program {
+            Program::Hd => own_image()?,
+            _ => embedded_image(program, module)?,
+        };
+        let file = image.path.file_name().unwrap_or_default();
+        crate::publish(&dir.join(file), &(image.make)(module, image.key)?)?;
+    }
+    Ok(())
 }
 
 /// Starts the linter.
@@ -168,20 +224,26 @@ fn apart() -> bool {
 /// The file of the program `hd`'s image, which its first use makes.
 ///
 /// cost: one hash of the module; the native compile once per module and
-/// cache. [`keep_apart`], a copy of the cache's image, since Windows removes
-/// no file that runs, or the compile when there is none.
+/// cache, or none in a release. [`keep_apart`], a copy of the cache's image,
+/// since Windows removes no file that runs, or the compile when there is none.
 #[cfg(feature = "wasmtime")]
 pub(crate) fn program_image() -> Result<PathBuf, String> {
-    let engine = crate::engine::program_key()?;
-    let make = crate::engine::program_image;
-    let path = image_by(Program::Hd, hd_stages::HD, engine, make).file()?;
-    let own = apart().then(uncached_images).flatten();
-    let Some(own) = own.filter(|dir| !path.starts_with(dir)) else {
+    let path = own_image()?.file()?;
+    let cached = apart() && path.starts_with(images_dir());
+    let Some(own) = cached.then(uncached_images).flatten() else {
         return Ok(path);
     };
     let copy = own.join(path.file_name().unwrap_or_default());
     std::fs::copy(&path, &copy).map_err(|e| format!("{}: {e}", copy.display()))?;
     Ok(copy)
+}
+
+/// The image of the program `hd`.
+#[cfg(feature = "wasmtime")]
+fn own_image() -> Result<Image, String> {
+    let engine = crate::engine::program_key()?;
+    let make = crate::engine::program_image;
+    Ok(image_by(Program::Hd, hd_stages::HD, engine, make))
 }
 
 /// The JavaScript glue of the program `hd`'s host traits, which the images'
@@ -360,6 +422,55 @@ mod tests {
     use hd_base::SliceSort as _;
 
     use super::*;
+
+    /// A release's image is run where it is, if it is of the key that this
+    /// `hd` and this machine need, and is not marked.
+    #[cfg(feature = "wasmtime")]
+    #[test]
+    fn a_release_holds_images() -> Result<(), String> {
+        let root = std::env::temp_dir();
+        let dir = hd_testkit::Scratch::new(&root.to_string_lossy(), "hd-shipped-images");
+        let key = |text: &str| hd_base::hash128(text.as_bytes());
+        let wasm = b"\0asm\x01\0\0\0";
+        let image = hd_run::artifact::encode(vec![1], wasm, key("ours"))?;
+        let in_cache = Path::new("/cache/native/stages/hd-1.cwasm");
+        assert_eq!(shipped(Some(&dir), key("ours"), in_cache), None);
+        std::fs::write(dir.join("hd-1.cwasm"), image).map_err(|e| e.to_string())?;
+        let found = shipped(Some(&dir), key("ours"), in_cache);
+        assert_eq!(found, Some(dir.join("hd-1.cwasm")));
+        assert_eq!(
+            shipped(Some(&dir), key("another machine's"), in_cache),
+            None
+        );
+        assert_eq!(shipped(None, key("ours"), in_cache), None);
+        Ok(())
+    }
+
+    /// Every program that a command may run is in a release: here, or in `hd`
+    /// as its own machine code. None is that only tests or the website's
+    /// compiler run.
+    #[cfg(feature = "wasmtime")]
+    #[test]
+    fn a_release_holds_every_programs_image() {
+        for (name, _) in hd_stages::ALL {
+            let run = RUN.iter().any(|p| p.name() == *name);
+            let others = [
+                "abi_model",
+                "cases",
+                "code",
+                "conformance",
+                "edit",
+                "front",
+                "host_abi",
+                "opt",
+                "packages",
+                "page",
+                "syntax",
+                "tir_view",
+            ];
+            assert!(run != others.contains(name), "{name}");
+        }
+    }
 
     /// An image goes five days after its last use, and a use marks it at most
     /// once an hour; other files stay.

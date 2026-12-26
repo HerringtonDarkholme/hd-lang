@@ -762,7 +762,7 @@ growing type) has no finite instance set.
   layout hash covers its supertrait list, whose bindings shape the key.
   A projection and a binding name the item of the trait that declares
   the associated type, which resolution finds through the supertraits
-  (`hd_iface::assoc`, docs/compiler/type-checking.md (trait solver) §4.1): `dyn NamedSupplier[Item =
+  (`selfhost/src/resolve/assoc.hd`, docs/compiler/type-checking.md (trait solver) §4.1): `dyn NamedSupplier[Item =
   i32]` binds `Supplier.Item`, the item `Self::Item` in `get` names, so
   the lookup is by item, never by name. A `dyn` type also takes the
   bindings its supertrait lists fix, so `dyn Count` under `Count <
@@ -960,7 +960,7 @@ thread (`hd_wasm::build`), and links them into one module.
   calls through it. A REPL session's table may grow; a program's has a
   fixed size.
 - **Cleanup.** The link-time Wasm cleanup runs over every function
-  (docs/compiler/tiering.md §2.2).
+  (`selfhost/src/link/link.hd`; docs/compiler/tiering.md §2.2).
 - **Exports**: `hd.init`, `hd.poll`, `hd.wake`, the exchange buffer, and
   test entries (crates/hd_wasm/DESIGN.md §15.4). A package's unit-test
   program exports one init function per module with tests instead of one

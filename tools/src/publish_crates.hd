@@ -103,6 +103,11 @@ fn execute!(
 ) -> Result[Captured, ToolError] $ Process + Clock:
     capture!(&HdCommand { display: argv.join(" "), argv }, &[], cwd, &environment, seconds)
 
+# Why `line` failed: a command that was stopped wrote no reason of its own.
+fn failure(line: string, output: &Captured, seconds: i64) -> string:
+    how := if output.timed_out: "ran longer than its $seconds s" else: "failed"
+    "$line $how: ${output.stderr}${output.stdout}"
+
 fn command!(
     cwd: Path,
     argv: List[string],
@@ -115,7 +120,7 @@ fn command!(
         print(output.stdout)
         eprint(output.stderr)
     if output.timed_out || output.status != .Some(0):
-        return .Err(.Host("${argv.join(" ")} failed: ${output.stderr}${output.stdout}"))
+        return .Err(.Host(failure(argv.join(" "), &output, seconds)))
     .Ok(output.stdout)
 
 fn files!(
@@ -309,7 +314,7 @@ pub fn run!(
     copy_files!(root, std_files, stage.join("crates/hd_driver/std"), "lib/std/")?
     # crates/hd_stages/build.rs checks these against the checkout; a package
     # has no checkout, so it holds the modules themselves.
-    _ := command!(root, ["bash", "scripts/build-stages.sh"])?
+    _ := command!(root, ["bash", "scripts/build-stages.sh"], seconds=1800)?
     stages := stage.join("crates/hd_stages/stages")
     create_dir_all!(stages).map_err(fn(error): ToolError.Host("$error"))?
     listed := read_text!(root.join("selfhost/STAGES")).map_err(fn(error): ToolError.Host("$error"))?
@@ -506,6 +511,20 @@ tests:
         assert_equal(index_path("AB"), "2/ab")
         assert_equal(index_path("ABC"), "3/a/abc")
         assert_equal(index_path("HD-LANG"), "hd/-l/hd-lang")
+
+    it("a command that was stopped says so"):
+        let mut ran = Captured {
+            stdout: "",
+            stderr: "building page.wasm\n",
+            status: .None,
+            timed_out: true,
+        }
+        assert_equal(
+            failure("build", &ran, 120),
+            "build ran longer than its 120 s: building page.wasm\n",
+        )
+        ran.timed_out = false
+        assert_equal(failure("build", &ran, 120), "build failed: building page.wasm\n")
 
     it("the staged manifest drops only its crates.io patches"):
         manifest := "[workspace]\nresolver = \"2\"\n\n[patch.crates-io]\ncranelift-codegen = { path = \"vendor\" }\n\n[profile.web]\nlto = true\n"

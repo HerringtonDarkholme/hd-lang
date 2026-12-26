@@ -199,6 +199,14 @@ fn dispatch_command() -> ExitCode {
     match std::env::args_os().nth(1).as_deref() {
         Some(arg) if arg == "--process-job" => return process_job::run(),
         Some(arg) if arg == "--launcher" => return launcher::serve(std::env::args_os().skip(2)),
+        #[cfg(feature = "wasmtime")]
+        Some(arg) if arg == "--stage-images" => {
+            let Some(dir) = std::env::args_os().nth(2) else {
+                return usage();
+            };
+            return selfhost::ship(Path::new(&dir))
+                .map_or_else(|error| fail(&error), |()| ExitCode::SUCCESS);
+        }
         _ => {}
     }
     let arguments = format_after_command(std::env::args_os().skip(1).collect());

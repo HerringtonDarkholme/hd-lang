@@ -1,0 +1,110 @@
+## The views that need only hd: what the lexer and the parser make of a case.
+use pkg.cases.case.Program
+use pkg.cases.dump.Dump
+use pkg.syntax.kind.KIND_NAMES
+use pkg.syntax.lexer.{NONE, lex}
+use pkg.syntax.parser.{Parse, parse}
+use pkg.syntax.token.NAMES
+
+## The view `name` of `program`, or none when another stage makes it.
+pub fn made(name: string, program: &Program) -> string?:
+    match name:
+        "tokens" => .Some(tokens(program))
+        "tree" => .Some(tree(program))
+        _ => .None
+
+# Each token inside the subject: its kind and its text.
+fn tokens(program: &Program) -> string:
+    t := lex(program.text.to_utf8()).tokens
+    let mut out = Dump::new(program)
+    for k in 0..t.len():
+        let (lo, hi) = (usize(t.start[k]), usize(t.end[k]))
+        if program.inside(lo, hi):
+            out.at(lo)
+            out.row("${NAMES[usize(t.kind[k])]} ${program.text.slice(lo, hi)}")
+    out.finish()
+
+# The deepest level that `tree` indents. A deeper line starts with `@DEPTH`,
+# so the view is O(nodes): indenting a chain of n nested nodes would take n²
+# bytes, 200 MB at the grammar's nesting limit.
+let INDENT_LEVELS: usize = 64
+
+# The outline of each largest node inside the subject: a node a line, indented
+# by its depth, with its own tokens. A node with one child of its own span, or
+# one outside the subject, shows only what is under it.
+#
+# Cost: one step per node, and one per token and child of a node that shows.
+fn tree(program: &Program) -> string:
+    parsed := parse(program.text.to_utf8())
+    let mut out = Dump::new(program)
+    # The shown nodes around the next one: one past the last node of each.
+    let mut around: List[usize] = []
+    for node in 0..parsed.tree.len():
+        while around.last().is_some_and(fn(end): end <= node):
+            _ := around.pop()
+        let .Some((lo, hi)) = span(&parsed, node) else:
+            continue
+        if !program.inside(lo, hi):
+            continue
+        own := parsed.tree.direct_tokens(node)
+        child := node + 1
+        end := parsed.tree.end(node)
+        # One child, which ends where the node does.
+        if (
+            own.is_empty()
+            && child < end
+            && parsed.tree.end(child) == end
+            && span(&parsed, child) == .Some((lo, hi))
+        ):
+            continue
+        depth := around.len()
+        around.push(end)
+        lead := if depth > INDENT_LEVELS: "@$depth " else: "  ".repeat(depth)
+        let mut row = [KIND_NAMES[usize(parsed.tree.kind[node])]]
+        for t in own:
+            let (from, to) = (parsed.tokens.start[usize(t)], parsed.tokens.end[usize(t)])
+            row.push(program.text.slice(usize(from), usize(to)))
+        out.at(lo)
+        out.row("$lead${row.join(" ").replace("\n", "\\n")}")
+    for d in &parsed.diagnostics:
+        out.at(usize(d.lo))
+        out.row("diagnostic line ${parsed.tokens.line_of(d.lo) + 1}: ${d.code}")
+    out.finish()
+
+# The bytes that `node` covers, none for one with no token.
+fn span(parsed: &Parse, node: usize) -> (usize, usize)?:
+    lo := parsed.tree.first_token[node]
+    hi := parsed.tree.last_token[node]
+    if lo == NONE || hi == NONE:
+        return .None
+    .Some((usize(parsed.tokens.start[usize(lo)]), usize(parsed.tokens.end[usize(hi)])))
+
+tests:
+    fn shown(view: string, text: string) -> string:
+        made(view, &Program::new(text).expect("a program")).expect("a view made here")
+
+    it("tokens go below their lines, or alone for a marked subject"):
+        assert_equal(
+            shown("tokens", "x := 1\ny\n"),
+            "x := 1\n> Ident x\n> ColonEq :=\n> Number 1\ny\n> Ident y\n",
+        )
+        assert_equal(shown("tokens", "x := 1\n#    ^\n"), "Number 1\n")
+
+    it("the tree skips a node that only wraps another"):
+        assert_equal(
+            shown("tree", "y := x + 2\n#    ^^^^^\n"),
+            "AdditiveExpr +\n  NameExpr x\n  LiteralExpr 2\n",
+        )
+
+    it("a deep node writes its depth, so the view is as long as the nodes"):
+        deep := fn(n: usize) -> string: "y := ${"(".repeat(n)}x${")".repeat(n)}\n"
+        assert(shown("tree", deep(80)).contains("> @65 "))
+        small := shown("tree", deep(200)).len()
+        large := shown("tree", deep(800)).len()
+        assert(large < 5 * small, reason="$small bytes, then $large")
+
+    it("an error has a row at its line"):
+        assert(shown("tree", "x := 1\nfn (\n").contains("> diagnostic line 2: "))
+
+    it("another stage makes the other views"):
+        assert_equal(made("wat", &Program::new("x := 1\n").expect("a program")), .None)

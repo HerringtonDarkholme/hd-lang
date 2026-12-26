@@ -1,5 +1,4 @@
-## The stored form of an emitted unit's parts: a port of the codec trait of
-## `crates/hd_wasm/src/module/wire.rs`. Little-endian; a list is its length
+## The stored form of an emitted unit's parts. Little-endian; a list is its length
 ## and items, an optional a 0 or 1 and its value, a tuple its fields, and an
 ## enum its variant's tag and fields. A signed word is kept as its bits.
 ##

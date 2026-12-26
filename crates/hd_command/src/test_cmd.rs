@@ -1353,7 +1353,7 @@ pub(crate) fn run(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
         command.events = Some(events);
         Ok(())
     })?;
-    // cost: one thread for each run of test cases.
+    // cost: one thread for each package that `hd test` builds.
     std::thread::Builder::new()
         .stack_size(hd_sched::pool::WORKER_STACK)
         .spawn(move || {

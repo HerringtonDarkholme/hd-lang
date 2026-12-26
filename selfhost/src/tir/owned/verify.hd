@@ -12,6 +12,7 @@ use pkg.own.frame_lends.{
     reference_uses,
 }
 use pkg.own.return_loan.verify_result
+use pkg.tir.slots.operand_table
 use pkg.tir.body.{Body, CHECKED, ELABORATED}
 use pkg.tir.owned.alias.aliases
 use pkg.tir.owned.balance.balance
@@ -83,7 +84,14 @@ pub fn each_rule(
     found("borrows", errs)
     let mut errs: List[VerifyError] = []
     reads := forwarding_reads(b, &forwarding)
-    lends := frame_lending_roots(b, cx, &origins, &reads, &count_neutral_stores(b, cx))
+    lends := frame_lending_roots(
+        b,
+        cx,
+        &origins,
+        &reads,
+        &count_neutral_stores(b, cx),
+        &operand_table(b),
+    )
     unowned(b, &topo, cx, &refs.calls, &lends, &mut errs)
     verify_result(b, &topo, cx, &mut errs)
     found("unowned", errs)

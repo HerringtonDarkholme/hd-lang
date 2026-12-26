@@ -5,7 +5,7 @@
 //! decoding each set's last-run record and looking up each module's entries.
 //!
 //! The entry holds what a check's caller reads besides the file lists: the
-//! diagnostics, the analysis findings of a lint run, the entry rows
+//! diagnostics, what the linter found when the run asks, the entry rows
 //! (`Output::entry_capabilities`), and for `hd check FILE` the `use` edges
 //! of the files its roots reach (`Output::uses`). A run with an internal
 //! error, which may come from a damaged entry rather than the sources, is
@@ -25,7 +25,6 @@ use hd_diag::buf::{FixEdit, FixSafety};
 use hd_diag::{Code, DiagBuf, Severity};
 use hd_project::{PackageIn, Scope};
 
-use crate::analysis::Sink;
 use crate::modules::Listing;
 use crate::{CapabilityEntry, EntryCapability, Goal, Host, Packages};
 
@@ -53,7 +52,6 @@ pub(crate) fn key(
     package: &str,
     packages: &Packages<'_>,
     host: &Host<'_>,
-    analysis: Option<&Sink<'_>>,
     ins: &[PackageIn<'_>],
     listing: &Listing,
     toolchain: Hash128,
@@ -72,7 +70,7 @@ pub(crate) fn key(
     {
         return None;
     }
-    let mut k = StableHasher::new("package-result-v3");
+    let mut k = StableHasher::new("package-result-v4");
     k.hash(toolchain);
     k.u16(super::LAYOUT);
     k.str(package);
@@ -81,8 +79,6 @@ pub(crate) fn key(
     if let Goal::Program { entry } = goal {
         k.str(entry);
     }
-    // What a consumer asks for and which one it is decide the findings.
-    crate::analysis::tag_result(&mut k, analysis);
     inputs.hash_into(&mut k)?;
     wants.hash_into(&mut k);
     k.u32(u32::try_from(ins.len()).ok()?);
@@ -154,6 +150,7 @@ impl<'a> Packages<'a> {
             level,
             pipeline,
             doc_scopes,
+            lints,
             resolve_trace,
             check_output,
             check_roots,
@@ -196,6 +193,7 @@ impl<'a> Packages<'a> {
             c_tables: *c_tables,
             instruction_origins: *instruction_origins,
             doc_scopes: *doc_scopes,
+            lints: *lints,
             resolve_trace: *resolve_trace,
             query: query.is_some(),
             test_chunks: test_chunks.is_some(),
@@ -325,6 +323,8 @@ pub(crate) struct Wants {
     /// broken-link pass reads it, and the CLI stores that command's whole
     /// result.
     doc_scopes: bool,
+    /// What the linter finds, which a stored result holds when asked.
+    lints: bool,
     /// The resolve stage's traces (`Output::resolve_traces`), which only a
     /// build of each unit gives.
     resolve_trace: bool,
@@ -345,6 +345,7 @@ impl Wants {
         let Wants {
             entry_capabilities: _,
             check_output: _,
+            lints: _,
             c_tables,
             instruction_origins,
             doc_scopes,
@@ -371,6 +372,7 @@ impl Wants {
     /// Hashes what a stored result holds only when asked.
     fn hash_into(self, k: &mut StableHasher) {
         k.u8(u8::from(self.entry_capabilities));
+        k.u8(u8::from(self.lints));
         k.u8(match self.check_output {
             crate::CheckOutput::Diagnostics => 0,
             crate::CheckOutput::DiagnosticsAndPositions => 1,
@@ -462,15 +464,12 @@ fn entry_key(toolchain: Hash128, key: Hash128) -> Hash128 {
     hd_cache::depfiles_key(toolchain, &format!("pkg:{:032x}", key.0))
 }
 
-/// The stored result under `key`, for a run of `files` files. A lint code
-/// the diagnostic table does not name resolves through the run's analysis
-/// consumer, as its per-module entries do.
+/// The stored result under `key`, for a run of `files` files.
 pub(crate) fn read(
     store: &dyn CacheStore,
     toolchain: Hash128,
     key: Hash128,
     files: usize,
-    analysis: Option<&Sink<'_>>,
 ) -> Option<Stored> {
     let at = entry_key(toolchain, key);
     let bytes = store.get(EntryKind::Depfiles, &at)?;
@@ -496,10 +495,8 @@ pub(crate) fn read(
             }
         })
         .collect();
-    let code =
-        |name: &str| Code::from_name(name).or_else(|| crate::analysis::code_of(analysis, name));
-    let diags = read_diags(&mut r, &code)?;
-    let analysis_diags = read_diags(&mut r, &code)?;
+    let diags = read_diags(&mut r)?;
+    let analysis_diags = read_diags(&mut r)?;
     let mut uses = vec![Vec::new(); files];
     for _ in 0..r.count() {
         let file = r.u32() as usize;
@@ -651,11 +648,11 @@ pub fn write_diags(w: &mut Writer, d: &DiagBuf) {
     }
 }
 
-pub fn read_diags(r: &mut Reader<'_>, code: &dyn Fn(&str) -> Option<Code>) -> Option<DiagBuf> {
+pub fn read_diags(r: &mut Reader<'_>) -> Option<DiagBuf> {
     let mut d = DiagBuf::default();
     r.str().clone_into(&mut d.text);
     for _ in 0..r.count() {
-        d.code.push(code(r.str())?);
+        d.code.push(Code::from_name(r.str())?);
         d.severity.push(if r.u8() == 0 {
             Severity::Error
         } else {

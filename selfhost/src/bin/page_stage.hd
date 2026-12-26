@@ -12,10 +12,10 @@
 # polls the instance, which does the job and suspends for the next. What a
 # job asks is answered in its call, as in `hd`.
 use pkg.doc.fields.{Answer, Fields}
-use pkg.emit.emitter
 use pkg.front.new_front
 use pkg.host.{Compiler, Page}
-use pkg.link.answer
+use pkg.link.host.{INNER, Outside}
+use pkg.link.program
 use pkg.lsp.ask.new_asker
 use pkg.lsp.page.answer_page
 use pkg.modules.job.answer_modules
@@ -31,10 +31,9 @@ let OPT: u8 = 3
 ## What the `lex` stage does for a build: its modules.
 let MODULES: u8 = 4
 
-## What a job of the code stage asks for, its last byte
+## What a job of the code stage asks for here, its last byte
 ## (`hd_driver::selfhost`).
-let UNITS: u8 = 1
-let MODULE: u8 = 2
+let LINK: u8 = 1
 
 pub fn main!() -> void $ Compiler + Page:
     let compiler: *mut dyn Compiler = $.use(Compiler)
@@ -69,18 +68,18 @@ fn edited(compiler: *mut dyn Compiler, job: List[u8]) -> List[u8]:
         panic("the job asks for `$kind`")
     out.bytes
 
-# Does each job whole, since a page has no other instance to give a part to.
+# Each link is done here whole: a page has one thread, so the compiler asks for
+# no other instance.
 fn code_jobs!(compiler: *mut dyn Compiler) -> void $ Page:
     while true:
         let mut job = $.use(Page).next!()
         let .Some(asked) = job.pop() else:
             return
-        if asked == UNITS:
-            compiler.bytes(1, &emitter.answer(job, box(Host { compiler })))
-        else if asked == MODULE:
-            # How many instances may take parts.
-            _ := job.pop()
-            compiler.bytes(1, &answer.answer(job))
+        if asked != LINK:
+            panic("the page asks for job $asked of a link")
+        outside := box(Outside { compiler })
+        inner := box(Host { compiler, mark: .Some(INNER) })
+        compiler.bytes(1, &program.answer(job, outside, box(Host { compiler }), inner, outside))
 
 fn opt_jobs!(compiler: *mut dyn Compiler, settings: List[u8]) -> void $ Page:
     stage := new_stage(box(Host { compiler }), settings)

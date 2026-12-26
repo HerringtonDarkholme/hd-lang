@@ -15,7 +15,6 @@ use hd_diag::Code;
 use hd_driver::diagnostics::{self, Diag};
 use hd_driver::ide::{Ask, Query, analyze};
 use hd_driver::{Goal, Host, Output, Packages};
-use hd_iface::Named;
 use hd_project::{MemorySources, SourceSet as _, module_below};
 
 use crate::asked::{self, Question};
@@ -202,16 +201,7 @@ fn material(program: Option<&disk::Program>, output: &Output, out: &mut Writer) 
     out.len_of(&output.scopes);
     for (module, names) in &output.scopes {
         out.str(module);
-        out.len_of(names);
-        for (name, named) in names {
-            out.str(name);
-            let (module, item) = match named {
-                Named::Item { module, name } => (module, Some(name)),
-                Named::Module(path) => (path, None),
-            };
-            out.str(module);
-            maybe(item.map(String::as_str), out);
-        }
+        out.bytes.extend_from_slice(names);
     }
     out.len_of(&output.ifaces);
     for (unit, blob) in &output.ifaces {

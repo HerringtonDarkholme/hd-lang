@@ -108,6 +108,11 @@ impl Front for BuggyFront {
         if self.2 {
             return Err("the instance is gone".to_owned());
         }
+        // The loop that names the jobs. On several threads it has an
+        // instance that does no job.
+        if job.starts_with(b"graph ") {
+            return self.0.run(job, given, serve);
+        }
         if matches!(bug, Bug::TrapsAt7) && done.job.starts_with("goal entry") {
             self.2 = text
                 .lines()

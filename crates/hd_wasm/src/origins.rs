@@ -1,11 +1,12 @@
 //! Off-band source origins. They never participate in optimization or encoding.
 
-/// A module and its optional development-tool source information.
-#[derive(Clone, Debug)]
-pub struct MappedModule {
-    pub wasm: Vec<u8>,
-    pub functions: Vec<FunctionOrigins>,
-}
+use std::collections::BTreeSet;
+use std::sync::{Mutex, PoisonError};
+
+use hd_base::wire::Reader;
+use hd_tir::own::Reason;
+
+use crate::views::{CountAction, CountOperation};
 
 /// Source origins of one final Wasm function, including generated functions.
 #[derive(Clone, Debug)]
@@ -20,7 +21,7 @@ pub struct FunctionOrigins {
     /// Origins before module optimization/lowering, for pass regression checks.
     pub before_opt: Vec<Option<u32>>,
     /// Count/free operations that survived optimization, with source type labels.
-    pub counts: Vec<crate::views::CountOperation>,
+    pub counts: Vec<CountOperation>,
     /// One entry per encoded instruction, including the final implicit `end`.
     pub instructions: Vec<InstructionOrigin>,
     /// Each Wasm local's name, by index, parameters first: TIR local `N`
@@ -53,4 +54,94 @@ pub struct InstructionOrigin {
     pub offset: u32,
     /// An instruction of `FunctionOrigins::item`, resolvable through its syntax map.
     pub origin: Option<u32>,
+}
+
+/// What the linker says of each function (`selfhost/src/link/origins.hd`),
+/// which is next in `r`; `None` when it does not read.
+pub fn read_origins(r: &mut Reader<'_>) -> Option<Vec<FunctionOrigins>> {
+    let functions = all(r, |r| {
+        Some(FunctionOrigins {
+            index: r.u32(),
+            name: text(r),
+            item: maybe(r, text)?,
+            type_args: all(r, |r| Some(text(r)))?,
+            before_opt: all(r, |r| maybe(r, Reader::u32))?,
+            counts: all(r, count)?,
+            instructions: all(r, |r| {
+                Some(InstructionOrigin {
+                    offset: r.u32(),
+                    origin: maybe(r, Reader::u32)?,
+                })
+            })?,
+            locals: all(r, |r| maybe(r, text))?,
+            statics: all(r, |r| Some((r.u32(), held(r)?)))?,
+            globals: all(r, |r| Some((r.u32(), text(r))))?,
+        })
+    })?;
+    r.ok().then_some(functions)
+}
+
+fn all<T>(r: &mut Reader<'_>, mut one: impl FnMut(&mut Reader<'_>) -> Option<T>) -> Option<Vec<T>> {
+    (0..r.count()).map(|_| one(r)).collect()
+}
+
+#[allow(clippy::option_option, reason = "the outer is a read that failed")]
+fn maybe<'b, T>(r: &mut Reader<'b>, one: impl FnOnce(&mut Reader<'b>) -> T) -> Option<Option<T>> {
+    match r.u8() {
+        0 => Some(None),
+        1 => Some(Some(one(r))),
+        _ => None,
+    }
+}
+
+fn text(r: &mut Reader<'_>) -> String {
+    r.str().to_owned()
+}
+
+fn count(r: &mut Reader<'_>) -> Option<CountOperation> {
+    Some(CountOperation {
+        offset: r.u32(),
+        origin: maybe(r, Reader::u32)?,
+        action: match r.u8() {
+            0 => CountAction::Retain,
+            1 => CountAction::Release,
+            2 => CountAction::Free,
+            _ => return None,
+        },
+        subject: text(r),
+        reason: match r.u8() {
+            0 => Reason::Stored,
+            1 => Reason::SecondOwner,
+            2 => Reason::LastUse,
+            3 => Reason::Overwritten,
+            4 => Reason::Cancelled,
+            6 => Reason::PointerLoan,
+            7 => Reason::ByDesign,
+            8 => Reason::Conservative(kept(r.str())),
+            _ => return None,
+        },
+    })
+}
+
+fn held(r: &mut Reader<'_>) -> Option<StaticData> {
+    Some(match r.u8() {
+        0 => StaticData::Bytes(r.blob().to_vec()),
+        1 => StaticData::Named(text(r)),
+        2 => StaticData::VTable(all(r, |r| Some(r.u32()))?),
+        _ => return None,
+    })
+}
+
+/// A compiler-written reason (`Reason::Conservative`): each distinct one is
+/// kept once for the process, so their number is that of the literals in the
+/// compiler, however many functions are read.
+fn kept(reason: &str) -> &'static str {
+    static KEPT: Mutex<BTreeSet<&'static str>> = Mutex::new(BTreeSet::new());
+    let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(known) = kept.get(reason) {
+        return known;
+    }
+    let new: &'static str = Box::leak(reason.to_owned().into_boxed_str());
+    kept.insert(new);
+    new
 }

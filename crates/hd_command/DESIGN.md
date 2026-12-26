@@ -151,17 +151,18 @@ package with an error is not linted. Then:
 
 1. The program gives the package's levels: its `[lint]` table, under the
    command's flags.
-2. `hd_driver` checks each root module again without a cached finding and
-   hands it to the linter (`AnalysisSink`): its text, its checked facts, and
-   the declarations its own decorators, `impl` headers and deprecated uses
-   name, never the whole unit's. The findings, before any level, are cached
-   under the module's Check key and the program's hash.
+2. The package is checked with the linter in the check itself: the job that
+   checks a root module also finds what the linter says of it, from the tree,
+   the types and the declarations it already holds
+   (`selfhost/src/check/linted.hd`). Nothing is checked twice and no facts
+   leave the instance. The findings, before any level, are cached under the
+   module's Check key (`hd_driver`'s `src/lints.rs`).
 3. The program judges all findings at once: the levels, then the
    `# lint-allow:` comments of the selected files.
 
-A module's job costs its text, its facts and its own items, and one lookup
-per name it asks about; the unit's derives are indexed once per unit. The
-driver's threads take turns in the one instance.
+A module costs its text and its own items, and one lookup per name it asks
+about; the unit's derives are indexed once per unit. The modules are linted
+in parallel, as they are checked.
 
 **Reporting** (`report.rs`). What a command says of a program, as text or
 as JSON lines, is worded by an hd program, `selfhost/src/diag`
@@ -186,6 +187,19 @@ removes those that nothing has used for five days, as Go's build cache does:
 each version of `hd` makes images of its own. `hd clean --cache` runs from that
 temporary folder too: its image would else be the one entry of the cache that
 it empties, and Windows removes no file that runs.
+
+A release holds the images too, in `stages/` of the `lib/` beside `hd`, and there `hd`
+makes none: making them was 8.5 of the 9.2 seconds of a first `hd FILE` (4 cores,
+2026-12-26). The release's own `hd` writes them with `hd --stage-images DIR`,
+and the smoke test of the archive fails when a command made one. An image is for
+a level of processors, not for the machine that made it
+(`hd_run_wasmtime/src/precompiled.rs`, `FEATURES`), so its key is the same on a
+user's machine. One without that level, an `hd` that `cargo install` built, and
+a run under `HD_WORK` find no image of their key and make their own, as above.
+rustc and Go ship a compiler that is ready to run too; hd keeps the images
+beside the program, not in it, since a mapped file costs a run only the pages
+that it touches. The five stages that `hd_native` holds as code of `hd` itself
+have no image. The images of the others are 16 MB.
 
 **The program `hd`** (`launcher.rs`, #3384). The commands that are written in
 hd are one program, `selfhost/src/bin/hd.hd`, a module per command in

@@ -82,7 +82,7 @@ use pkg.tir.count.{
     read_info,
 }
 use pkg.tir.exits.{cancel_block, param_owned}
-use pkg.tir.slots.{for_blocks}
+use pkg.tir.slots.{for_blocks, operand_table}
 use pkg.tir.splice.{Insert, edits, push_record}
 use pkg.tir.tag.{
     BLOCK,
@@ -820,7 +820,7 @@ pub fn elaborate(b: &mut Body, cx: *dyn OwnCx) -> Result[void, string]:
         _ := cancel.insert(blk)
         for r in &b.record(b.a[usize(blk)]):
             sub[usize(*r)] = sub[usize(p)]
-    taken := consumers(b, &topo, cx)
+    taken := consumers(b, &topo, cx, &operand_table(b))
     # A cell whose value's drop slots say what is whole.
     let mut slotted = in_cell
     for l in 0..slotted.len():

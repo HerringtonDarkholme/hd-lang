@@ -2295,7 +2295,7 @@ The checker turns an item's declared bounds into its
 4. **A conflict is a header error.** Resolution reports two different
    bound types for one projection as `duplicate-associated-binding`, and
    two bounds declaring one name as `ambiguous-associated-type`
-   (`hd_iface::assoc`), before any body.
+   (`selfhost/src/resolve/assoc.hd`), before any body.
 5. The run memo interns the clause list as a chain: each clause with
    the key of the clauses before it. Equal lists get one `EnvKey`. A
    change drops the keys from the changed clause on, so no query reads a

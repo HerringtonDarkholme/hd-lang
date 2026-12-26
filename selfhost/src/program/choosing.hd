@@ -270,8 +270,8 @@ impl Choosing:
             if unit == OWN_TABLE:
                 self.view.own = .Some(box(table))
                 continue
-            impls := UnitImpls { table: box(table), arg_impls, unowned }
-            self.view.extra.add(unit, &impls)
+            impls := box(UnitImpls { table: box(table), arg_impls, unowned })
+            self.view.extra.add(unit, impls)
             self.view.units[unit] = impls
         if !r.ok():
             build.decline("implementations the driver does not know")

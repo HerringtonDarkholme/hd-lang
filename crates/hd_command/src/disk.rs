@@ -510,6 +510,7 @@ impl Program {
             level: hd_driver::OptLevel::Dev,
             pipeline: None,
             doc_scopes: false,
+            lints: false,
             resolve_trace: false,
             check_roots: None,
             query: None,

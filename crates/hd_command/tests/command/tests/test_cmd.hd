@@ -167,7 +167,7 @@ fn split!(engine: string) -> void $ Env + FsRead + FsWrite + Process + TestRunne
     )
     exits(&ran, 1)
     if has_wasmtime():
-        linked := at.read!("trace.json").count("\"link: finish\"")
+        linked := at.read!("trace.json").count("\"link: program\"")
         assert_equal(linked > 1, engine == "node", "$linked programs linked")
 
 it("reports a suite split into chunks as one program on Node"):

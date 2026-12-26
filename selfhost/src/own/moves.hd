@@ -80,11 +80,11 @@
 ## uses of root locals, one more when a frame local's last read has no drop
 ## after it, and one per 64 addressed parts.
 use std.testing.{assert, assert_equal}
-use pkg.own.addresses.{Shared, unfound}
 use pkg.own.cx.{OwnCx, Tri}
 use pkg.own.frame.{FrameUse, Mark, Query, analyze, part_uses, roots}
 use pkg.own.reach.Reached
 use pkg.own.shape.{closure_to_frame_fn, is_borrow, is_loan_value, loan_read, owned_value, tracked}
+use pkg.own.shared.Shared
 use pkg.resolve.scc.components
 use pkg.tir.bits.BitArena
 use pkg.tir.body.{
@@ -109,10 +109,10 @@ use pkg.tir.body.{
     word,
 }
 use pkg.tir.facts.{in_place, local_in_place, only_fields, shares}
-use pkg.tir.flow.{Backward, backward, flow}
+use pkg.tir.flow.{Backward, backward, flow, passing}
 use pkg.tir.path_bits.path_bits
 use pkg.tir.paths.{ROOT_PATH, paths}
-use pkg.tir.slots.{Operand, Use, operands}
+use pkg.tir.slots.OperandTable
 use pkg.tir.splice.{Edits, push_record}
 use pkg.tir.tag.{BLOCK, CLOSURE, COERCE, DROP, READ, REF, SCOPE, STORE}
 use pkg.tir.topo.{Topology, csr, is_await, view}
@@ -178,6 +178,8 @@ struct Moves:
     # of it there reads only that place's parts.
     place_root: u32 = NONE
     decide: List[u8]
+    # The statements the walk goes past.
+    passed: List[bool] = []
     # Each `Copy` capture of a candidate dead after its `Closure`:
     # (closure, capture row).
     captures: List[(u32, u32)] = []
@@ -222,9 +224,12 @@ fn captured(b: &Body, i: usize) -> (usize, usize):
 ## Runs the pass over every sub-body of `b`. The removed drops go to `ed`
 ## beside the borrow pass's edits, which still stand in the body: a drop it
 ## deletes is one of a borrowed value or a binding local, no candidate's.
-pub fn run(b: &mut Body, topo: &Topology, cx: *dyn OwnCx, ed: &mut Edits) -> void:
+## `at` finds what the body names.
+pub fn run(b: &mut Body, topo: &Topology, cx: *dyn OwnCx, at: &mut Shared, ed: &mut Edits) -> void:
     forwarded := forward(b).reads
-    match last_uses(b, topo, cx):
+    if !forwarded.is_empty():
+        at.forget()
+    match last_uses(b, topo, cx, at):
         .Some(t) =>
             # A forwarded read that is not the last reads its binding.
             for (i, w) in &forwarded:
@@ -235,6 +240,7 @@ pub fn run(b: &mut Body, topo: &Topology, cx: *dyn OwnCx, ed: &mut Edits) -> voi
     for (i, w) in &forwarded:
         if b.b[usize(i)] != READ_MOVE:
             b.a[usize(i)] = w
+            at.forget()
 
 # More than one store fills the local, or one that leaves no loan in it.
 let UNBOUND: u32 = 0xFFFF_FFFE
@@ -329,44 +335,75 @@ fn loans_of_locals(b: &Body, stored: &List[u32]) -> List[(u32, u32)]:
     out
 
 # The walk: every read and `Ref` decided. `.None` with no candidate.
-fn last_uses(b: &Body, topo: &Topology, cx: *dyn OwnCx) -> Moves?:
+fn last_uses(b: &Body, topo: &Topology, cx: *dyn OwnCx, at: &mut Shared) -> Moves?:
     let mut t = new_moves(b)
     slots(b, cx, &mut t)
     if !candidates(b, cx, &mut t):
         return .None
     chains(b, &mut t)
     returns(b, &mut t)
-    pinned := reference_uses(b, cx, &t)
+    pinned := reference_uses(b, cx, at, &t)
     let mut uses = pinned._0
     t.pinned = pinned._1
-    find_touches(b, &mut t)
+    ops := at.operands(b)
+    find_touches(b, &*ops, &mut t)
     # A root local is read by each use of what points into its object or
     # buffer.
-    let mut at = unfound()
-    root_uses(b, cx, &mut at, &t, &mut uses)
-    t.solve(b, &uses)
+    root_uses(b, cx, at, &t, &mut uses)
+    t.solve(b, topo, ops, &uses)
     # A frame local's references are no reads of it so far. Where its last
     # whole read has no drop right after it, their uses are, and the walk
     # runs again. More uses only keep a read from being the last, and no
     # other read asks what the walk read of a frame slot (`moves`).
     for i in 0..b.len():
         if moves_apart(b, topo, &t, i):
-            frame_uses(b, topo, cx, &mut at, &mut t, &mut uses)
-            t.solve(b, &uses)
+            frame_uses(b, topo, cx, at, &mut t, &mut uses)
+            t.solve(b, topo, ops, &uses)
             break
     .Some(t)
 
 impl Moves:
     # Runs the walk with `uses`, (instruction, bit), as reads.
-    fn solve(&mut self, b: &Body, uses: &List[(u32, u32)]) -> void:
+    fn solve(
+        &mut self,
+        b: &Body,
+        topo: &Topology,
+        ops: *OperandTable,
+        uses: &List[(u32, u32)],
+    ) -> void:
         let (at, bits) = csr(b.len(), uses)
         self.use_at = at
         self.use_bits = bits
         self.decide = List::filled(b.len(), UNSEEN)
         self.captures.clear()
+        self.passed = passing(b, topo, &self.acts(b, &*ops))
         let mut states = flow(usize(self.bits))
+        states.operands = .Some(ops)
         backward(b, &mut states, self)
         self.work += states.arena.work
+
+    # The instructions that make, name or use a candidate. Cost: the
+    # instructions and their operands.
+    fn acts(&self, b: &Body, ops: &OperandTable) -> List[bool]:
+        let mut out: List[bool] = List::filled(b.len(), false)
+        for i in 0..b.len():
+            if self.vnum[i] != NONE || self.base[i] != NONE || self.use_at[i] != self.use_at[i + 1]:
+                out[i] = true
+                continue
+            tag := b.tags[i]
+            if tag == READ || tag == REF || tag == STORE:
+                match view(b, b.a[i]).local():
+                    .Some(l) =>
+                        if self.ends[usize(l)] != 0:
+                            out[i] = true
+                    .None => pass
+            else if tag == CLOSURE:
+                out[i] = true
+            for k in ops.at(i):
+                v := ops.uses[k].value
+                if self.vnum[usize(v)] != NONE || self.ends[self.key(v)] != 0:
+                    out[i] = true
+        out
 
     fn key(&self, v: u32) -> usize:
         self.locals + usize(v)
@@ -432,6 +469,9 @@ impl Backward for Moves:
     fn recording(&mut self, record: bool) -> void:
         self.record = record
         self.place_root = NONE
+
+    fn passes(&self, x: u32) -> bool:
+        self.passed[usize(x)]
 
     fn stmt(&mut self, b: &Body, x: u32, s: &mut BitArena, live: usize) -> void:
         i := usize(x)
@@ -674,32 +714,43 @@ fn root_key(t: &Moves, b: &Body, i: usize) -> u32:
 # of its own borrows is a cycle. A chain's links share one row; only a
 # binding with several stores merges rows, at the cost of their ends.
 fn chains(b: &Body, t: &mut Moves) -> void:
-    let mut next: List[List[usize]] = List::filled(t.locals + b.len(), [])
-    for l in 0..t.locals:
-        next[l] = [for v in &t.held[l] => t.key(*v)]
-    t.ends = List::filled(next.len(), 0)
-    let any = false
+    t.ends = List::filled(t.locals + b.len(), 0)
+    # The borrows, and the locals that hold a loan: nothing else is on a
+    # chain.
+    let mut borrows: List[u32] = []
     for i in 0..b.len():
-        if !is_borrow(b, word(i)):
-            continue
-        any = true
-        match view(b, b.a[i]).root:
-            .Local(l) => next[t.key(word(i))].push(usize(l))
-            .Value(v) => next[t.key(word(i))].push(t.key(v))
-            _ => pass
-    if !any:
+        if is_borrow(b, word(i)):
+            borrows.push(word(i))
+    if borrows.is_empty():
         return
+    let mut nodes: List[usize] = [for l in 0..t.locals if !t.held[l].is_empty() => l]
+    nodes.extend([for i in &borrows => t.key(*i)])
+    let mut number: List[u32] = List::filled(t.ends.len(), NONE)
+    for k in 0..nodes.len():
+        number[nodes[k]] = word(k)
+    let mut next: List[List[usize]] = List::with_capacity(nodes.len())
+    for k in &nodes:
+        let mut to: List[usize] = []
+        if *k < t.locals:
+            to = [for v in &t.held[*k] => t.key(*v)]
+        else:
+            match view(b, b.a[*k - t.locals]).root:
+                .Local(l) => to.push(usize(l))
+                .Value(v) => to.push(t.key(v))
+                _ => pass
+        next.push([for x in &to if number[*x] != NONE => usize(number[*x])])
     for comp in &components(&next):
         let mut ends: List[u32] = []
         # The one row it takes over as it is, or 0.
         let row: u32 = 0
-        for k in comp:
+        for c in comp:
+            k := &nodes[*c]
             t.work += 1
             if *k >= t.locals && t.base[*k - t.locals] != NONE && is_borrow(b, word(*k - t.locals)):
                 ends.push(word(*k - t.locals))
-            for to in &next[*k]:
+            for to in &next[*c]:
                 t.work += 1
-                other := t.ends[*to]
+                other := t.ends[nodes[*to]]
                 if other == 0 || other == row:
                     continue
                 if row == 0 && ends.is_empty():
@@ -720,8 +771,8 @@ fn chains(b: &Body, t: &mut Moves) -> void:
             ends.dedup()
             row = word(t.end_rows.len())
             t.end_rows.push(ends)
-        for k in comp:
-            t.ends[*k] = row
+        for c in comp:
+            t.ends[nodes[*c]] = row
 
 # Marks each value its sub-body returns: the root block's tail, through the
 # blocks, scopes and coercions that keep it.
@@ -741,7 +792,12 @@ fn returns(b: &Body, t: &mut Moves) -> void:
 
 # The uses of each addressed part through references into it, and by bit
 # whether one leaves the walk's view.
-fn reference_uses(b: &Body, cx: *dyn OwnCx, t: &Moves) -> (List[(u32, u32)], List[bool]):
+fn reference_uses(
+    b: &Body,
+    cx: *dyn OwnCx,
+    at: &mut Shared,
+    t: &Moves,
+) -> (List[(u32, u32)], List[bool]):
     let mut uses: List[(u32, u32)] = []
     let mut pinned: List[bool] = List::filled(usize(t.bits), false)
     let mut named: List[bool] = List::filled(usize(t.bits), false)
@@ -758,7 +814,7 @@ fn reference_uses(b: &Body, cx: *dyn OwnCx, t: &Moves) -> (List[(u32, u32)], Lis
                     bits.push(t.own[i])
             .None => pass
     let mut found: List[Reached] = []
-    escaped := part_uses(b, cx, &targets, &mut found)
+    escaped := part_uses(b, cx, at, &targets, &mut found)
     for r in &found:
         if !r.drop_only:
             uses.push((r.inst, bits[r.bit]))
@@ -825,10 +881,8 @@ fn root_uses(
 
 # The instructions that touch each root: a read, store, reference, drop or
 # capture of it, or a use of what lives on it.
-fn find_touches(b: &Body, t: &mut Moves) -> void:
+fn find_touches(b: &Body, ops: &OperandTable, t: &mut Moves) -> void:
     let mut pairs: List[(u32, u32)] = []
-    let mut scratch: List[Operand] = []
-    let mut ops: List[Use] = []
     for i in 0..b.len():
         x := word(i)
         if names_place(b.tags[i]):
@@ -846,8 +900,8 @@ fn find_touches(b: &Body, t: &mut Moves) -> void:
                 bit := t.lnum[usize(b.cap_local[c])]
                 if bit != NONE:
                     pairs.push((bit, x))
-        operands(b, i, &mut scratch, &mut ops)
-        for op in &ops:
+        for k in ops.at(i):
+            op := &ops.uses[k]
             if t.vnum[usize(op.value)] != NONE:
                 pairs.push((t.vnum[usize(op.value)], x))
             if op.role != .Dropped:
@@ -986,6 +1040,7 @@ fn capture_moves(b: &mut Body, topo: &Topology, t: &Moves, ed: &mut Edits) -> vo
 tests:
     use pkg.own.draft.{HOLDER, HOOKED, MAYBE, ONCE, PAIR, POINTER, TEXT, draft, facts}
     use pkg.own.moves_cases.{loop_reads, moved}
+    use pkg.own.shared.unfound
     use pkg.tir.body.{Place, READ_BORROW}
     use pkg.tir.topo.topology
 
@@ -1166,7 +1221,7 @@ tests:
     it("reads in a loop stay, those after it move, in linear work"):
         fn work(width: usize, depth: usize) -> usize:
             let (b, inside, last) = loop_reads(width, depth)
-            match last_uses(&b, &topology(&b), facts()):
+            match last_uses(&b, &topology(&b), facts(), &mut unfound()):
                 .Some(t) =>
                     for r in &inside:
                         assert_equal(t.decide[usize(*r)], KEEP)
@@ -1196,7 +1251,7 @@ tests:
             let mut b = d.body()
             forwarded := forward(&mut b)
             assert_equal(forwarded.reads.len(), n)
-            match last_uses(&b, &topology(&b), facts()):
+            match last_uses(&b, &topology(&b), facts(), &mut unfound()):
                 .Some(t) =>
                     assert_equal(t.decide[usize(last)], MOVE)
                     assert_equal(t.end_rows.len(), 2)

@@ -1,0 +1,189 @@
+## The lines that differ between a baseline and what a view shows now.
+##
+## It is a patience diff, as Bazaar's and `git diff --patience`: the lines
+## that both texts hold once are kept where their order agrees, and what is
+## between two of them is compared the same way. It needs no table of the
+## texts' product, which for two views of 10,000 lines would be 800 MB.
+##
+## Cost: for each level O(its lines, and the sort of the lines kept). There is
+## a level below another only where a line repeats in the whole and not in the
+## part, so views, whose rows name their functions, have few.
+use std.text.StringBuilder
+
+# The lines `a_lo..a_hi` of one text against `b_lo..b_hi` of the other.
+type Part = (usize, usize, usize, usize)
+
+struct Diff:
+    # Each text's lines as numbers, equal for equal lines.
+    a: List[u32] = []
+    b: List[u32] = []
+    # How often the current part has each line, in each text, and where in `b`.
+    in_a: List[u32] = []
+    in_b: List[u32] = []
+    place: List[usize] = []
+    # Each row: its mark, and the line's index in `a`, or in `b` for `+`.
+    rows: List[(string, usize)] = []
+    # The lines looked at, for the test of the cost.
+    looked: usize = 0
+
+## The changed lines, `-` for one that is missing from `actual` and `+` for one
+## that is new, with the two kept lines around each, and `...` for the others.
+pub fn diff(expected: string, actual: string) -> string:
+    a := expected.lines().collect::[List[string]]()
+    b := actual.lines().collect::[List[string]]()
+    let mut diff = Diff {}
+    diff.run(&a, &b)
+    diff.shown(&a, &b)
+
+impl Diff:
+    fn run(&mut self, a: &List[string], b: &List[string]) -> void:
+        let mut numbers: Map[string, u32] = {}
+        for line in a:
+            next := u32(numbers.len())
+            self.a.push(*numbers.get_or_insert(*line, next))
+        for line in b:
+            next := u32(numbers.len())
+            self.b.push(*numbers.get_or_insert(*line, next))
+        self.in_a = List::filled(numbers.len(), 0)
+        self.in_b = List::filled(numbers.len(), 0)
+        self.place = List::filled(numbers.len(), 0)
+        let mut parts: List[Part] = [(0, a.len(), 0, b.len())]
+        while (part := parts.pop()).is_some():
+            let .Some((a_lo, a_hi, b_lo, b_hi)) = part else:
+                break
+            self.part(a_lo, a_hi, b_lo, b_hi, &mut parts)
+
+    # Writes the rows of a part, up to where it divides: the parts after that
+    # go on `parts`, the next one last.
+    fn part(
+        &mut self,
+        a_from: usize,
+        a_to: usize,
+        b_from: usize,
+        b_to: usize,
+        parts: &mut List[Part],
+    ) -> void:
+        let (a_lo, b_lo) = (a_from, b_from)
+        while a_lo < a_to && b_lo < b_to && self.a[a_lo] == self.b[b_lo]:
+            self.rows.push(("  ", a_lo))
+            a_lo += 1
+            b_lo += 1
+        let (a_hi, b_hi) = (a_to, b_to)
+        while a_hi > a_lo && b_hi > b_lo && self.a[a_hi - 1] == self.b[b_hi - 1]:
+            a_hi -= 1
+            b_hi -= 1
+        self.looked += a_to - a_from + b_to - b_from
+        kept := if a_lo < a_hi && b_lo < b_hi: self.kept(a_lo, a_hi, b_lo, b_hi) else: []
+        if kept.is_empty():
+            for i in a_lo..a_hi:
+                self.rows.push(("- ", i))
+            for j in b_lo..b_hi:
+                self.rows.push(("+ ", j))
+            for i in a_hi..a_to:
+                self.rows.push(("  ", i))
+            return
+        # A kept line begins its part, which writes it first.
+        parts.push((a_hi, a_to, b_hi, b_to))
+        let (a_end, b_end) = (a_hi, b_hi)
+        for k in 0..kept.len():
+            let (i, j) = kept[kept.len() - 1 - k]
+            parts.push((i, a_end, j, b_end))
+            (a_end, b_end) = (i, j)
+        parts.push((a_lo, a_end, b_lo, b_end))
+
+    # The most lines that a part of each text holds once, in one order.
+    fn kept(&mut self, a_lo: usize, a_hi: usize, b_lo: usize, b_hi: usize) -> List[(usize, usize)]:
+        for i in a_lo..a_hi:
+            self.in_a[usize(self.a[i])] += 1
+        for j in b_lo..b_hi:
+            line := usize(self.b[j])
+            self.in_b[line] += 1
+            self.place[line] = j
+        let mut once: List[(usize, usize)] = []
+        for i in a_lo..a_hi:
+            line := usize(self.a[i])
+            if self.in_a[line] == 1 && self.in_b[line] == 1:
+                once.push((i, self.place[line]))
+        for i in a_lo..a_hi:
+            self.in_a[usize(self.a[i])] = 0
+        for j in b_lo..b_hi:
+            self.in_b[usize(self.b[j])] = 0
+        rising(&once)
+
+    fn shown(&self, a: &List[string], b: &List[string]) -> string:
+        out := StringBuilder::new()
+        let gap = false
+        changed := self.rows.map(fn(r): r._0 != "  ")
+        for (k, row) in self.rows.iter().enumerate():
+            from := if k > 2: k - 2 else: 0
+            to := if k + 3 < changed.len(): k + 3 else: changed.len()
+            if !(from..to).into_iter().any(fn(m): changed[*m]):
+                gap = true
+                continue
+            if gap:
+                out.push("  ...\n")
+                gap = false
+            out.push(row._0)
+            out.push(if row._0 == "+ ": b[row._1] else: a[row._1])
+            out.push("\n")
+        if gap:
+            out.push("  ...\n")
+        out.build()
+
+# The longest run of `pairs`, whose firsts rise, in which the seconds rise too.
+fn rising(pairs: &List[(usize, usize)]) -> List[(usize, usize)]:
+    # The pair with the least second that ends a run of each length, and the
+    # pair before each one in its run, one past its index.
+    let mut ends: List[usize] = []
+    let mut before: List[usize] = []
+    for (k, pair) in pairs.iter().enumerate():
+        length := ends.partition_point(fn(e): pairs[*e]._1 < pair._1)
+        before.push(if length == 0: 0 else: ends[length - 1] + 1)
+        if length == ends.len():
+            ends.push(k)
+        else:
+            ends[length] = k
+    let mut out: List[(usize, usize)] = []
+    let at = ends.last().map(fn(e): e + 1).unwrap_or(0)
+    while at > 0:
+        out.push(pairs[at - 1])
+        at = before[at - 1]
+    out.reverse()
+    out
+
+tests:
+    it("marks missing and new lines"):
+        assert_equal(diff("a\nb\nc\n", "a\nc\nd\n"), "  a\n- b\n  c\n+ d\n")
+        assert_equal(diff("", "a\n"), "+ a\n")
+        assert_equal(diff("a\n", ""), "- a\n")
+
+    it("shows two kept lines around a change, and says where others are"):
+        assert_equal(
+            diff("1\n2\n3\n4\n5\n6\n7\n8\n", "1\n2\n3\n4\nx\n6\n7\n8\n"),
+            "  ...\n  3\n  4\n- 5\n+ x\n  6\n  7\n  ...\n",
+        )
+
+    it("keeps a line that repeats where the lines around it are kept"):
+        assert_equal(
+            diff("f\nget\nend\ng\nget\nend\n", "f\nget\nput\nend\ng\nend\n"),
+            "  f\n  get\n+ put\n  end\n  g\n- get\n  end\n",
+        )
+
+    it("a line that moved is missing where it was and new where it is"):
+        assert_equal(diff("a\nb\nc\n", "c\na\nb\n"), "+ c\n  a\n  b\n- c\n")
+
+    # The lines looked at in texts of `n` functions, a third of them changed.
+    fn looked(n: usize) -> usize:
+        text := fn(put: string) -> List[string]:
+            let mut lines: List[string] = []
+            for i in 0..n:
+                lines.extend(["fn f$i", "  get", (if i % 3 == 0: put else: "  add"), "  end"])
+            lines
+        let mut diff = Diff {}
+        diff.run(&text("  old"), &text("  new"))
+        assert_equal(diff.rows.filter(fn(r): r._0 != "  ").len(), (n + 2) / 3 * 2)
+        diff.looked
+
+    it("the work grows as the texts do"):
+        let (small, large) = (looked(300), looked(1200))
+        assert(large <= 4 * small + 100, reason="$small lines, then $large")

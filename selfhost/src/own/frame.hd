@@ -99,13 +99,14 @@
 ##
 ## Cost: the solver's, once each for the frame and cell locals, the roots
 ## and the remaining cells.
-use pkg.own.addresses.{Shared, address_read, unfound}
+use pkg.own.addresses.address_read
 use pkg.own.cx.OwnCx
 use pkg.own.frame_cells.cell_uses
 use pkg.own.origins.{NOWHERE, Origins, origins_below, origins_of}
 use pkg.own.places.{read_roots, root_local}
-use pkg.own.reach.{Reach, Reached, new_ops, new_reach, origin_uses}
-use pkg.own.shape.{lending_read, lent_values}
+use pkg.own.reach.{Reach, Reached, new_reach, origin_uses}
+use pkg.own.shape.lending_read
+use pkg.own.shared.{Shared, unfound}
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
@@ -216,7 +217,7 @@ fn lent_owners(b: &Body, cx: *dyn OwnCx, at: &mut Shared) -> List[(u32, u32)]:
     let mut out: List[(u32, u32)] = []
     if calls.is_empty():
         return out
-    known := at.of(b, cx)
+    known := &at.of(b, cx).addresses
     for (i, k) in &calls:
         let .Some(v) = b.call_args(usize(i)).get(k) else:
             continue
@@ -291,9 +292,8 @@ pub fn analyze(
     t.prepare(b, cx)
     t.solve(b, cx)
     t.frame = origins_below(t.cands.len()).without(&t.out)
-    let mut ops = new_ops()
     for i in 0..n:
-        let (used, raw) = t.used_at(b, cx, i, &mut ops)
+        let (used, raw) = t.used_at(b, cx, i)
         for k in used.bits():
             uses.push(
                 FrameUse {
@@ -321,10 +321,11 @@ pub fn run(
     topo: &Topology,
     cx: *dyn OwnCx,
     query: Query,
+    at: &mut Shared,
     uses: &mut List[FrameUse],
 ) -> Reach:
     let mut marks: List[Mark] = []
-    t := analyze(b, topo, cx, query, &mut unfound(), uses, &mut marks)
+    t := analyze(b, topo, cx, query, at, uses, &mut marks)
     for m in &marks:
         match m:
             .Reference(i) => b.b[usize(i)] |= REF_FRAME
@@ -335,6 +336,8 @@ pub fn run(
             .Object(i) =>
                 if query == .Insertion && !closure_in_frame(b, usize(i)):
                     set_closure_in_frame(b, usize(i))
+                    # It lends the value it is made from now.
+                    at.forget()
     t
 
 fn closure_in_frame(b: &Body, i: usize) -> bool:
@@ -394,9 +397,10 @@ fn root_uses(
 ) -> void:
     chains := read_roots(b)
     let mut lent: List[bool] = List::filled(b.len(), false)
+    named := shared.of(b, cx)
+    for v in &named.lent:
+        lent[usize(*v)] = true
     for c in 0..b.len():
-        for v in lent_values(b, cx, c):
-            lent[usize(v)] = true
         # A call whose result is an address into its argument's memory
         # lends that argument as a raw view.
         if b.tags[c] != CALL:
@@ -411,13 +415,12 @@ fn root_uses(
                             lent[usize(v)] = true
                     .None => pass
             _ => pass
-    at := shared.of(b, cx)
     let mut locals: List[u32] = []
     for i in 0..b.len():
         if b.tags[i] != REF && b.tags[i] != READ:
             continue
         # A local that owns what an address read out of it points to.
-        if at.addr[i] && address_read(b, cx, i):
+        if named.addresses.addr[i] && address_read(b, cx, i):
             match view(b, b.a[i]).local():
                 .Some(l) =>
                     ty := b.local_ty[usize(l)]
@@ -475,7 +478,7 @@ fn extra_cell_uses(
 ## Rule 7 for a value no local holds: each value whose own memory a call
 ## views as an address, and each use of what may point into it, as (value,
 ## instruction), sorted.
-pub fn viewed_values(b: &Body, cx: *dyn OwnCx) -> List[(u32, u32)]:
+pub fn viewed_values(b: &Body, cx: *dyn OwnCx, at: &mut Shared) -> List[(u32, u32)]:
     let mut viewed: List[u32] = []
     for c in 0..b.len():
         if b.tags[c] != CALL:
@@ -502,7 +505,7 @@ pub fn viewed_values(b: &Body, cx: *dyn OwnCx) -> List[(u32, u32)]:
     viewed.dedup()
     let mut t = new_reach()
     let mut found: List[Reached] = []
-    origin_uses(b, cx, &mut t, &mut unfound(), &[], &viewed, &mut found)
+    origin_uses(b, cx, &mut t, at, &[], &viewed, &mut found)
     let mut out = [for r in &found => (viewed[r.bit], r.inst)]
     out.sort()
     out
@@ -513,12 +516,13 @@ pub fn viewed_values(b: &Body, cx: *dyn OwnCx) -> List[(u32, u32)]:
 pub fn part_uses(
     b: &Body,
     cx: *dyn OwnCx,
+    at: &mut Shared,
     targets: &List[(u32, u32)],
     out: &mut List[Reached],
 ) -> Origins:
     let mut t = new_reach()
     t.whole = false
-    origin_uses(b, cx, &mut t, &mut unfound(), targets, &[], out)
+    origin_uses(b, cx, &mut t, at, targets, &[], out)
     t.out
 
 ## [`part_uses`] for the verifier, which asks what a move of a place

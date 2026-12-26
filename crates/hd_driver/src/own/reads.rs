@@ -286,16 +286,23 @@ impl Env<'_> {
     }
 
     /// The parameter that every result of `item`'s checked body is
-    /// ([`Env::return_loan_shape`]), read by its answer, as a caller asks of
-    /// each callee.
+    /// ([`Env::forwards`]), read by its answer, as a caller asks of each callee.
     pub(crate) fn returned_param(&self, item: DefId, reads: &mut Reads) -> Option<u32> {
         let body = self.run.lazy_body(self.p, item)?;
         let id = self.run.path_of(item);
-        let answer = self.return_loan_shape(body, id);
+        let answer = self.forwards(body, id);
         if !self.run.is_std_def(item) {
             reads.note(Kind::ReturnLoan, id, loan_answer(answer));
         }
         answer
+    }
+
+    /// The parameter that every return of `body`, the checked body of the
+    /// item with path hash `id`, forwards. It reads the checked body, never
+    /// what a pass made of it, so recursive callers see the same contract.
+    fn forwards(&self, body: &LazyBody, id: Hash128) -> Option<u32> {
+        let (m, ..) = body.wire.as_ref()?;
+        self.run.body_facts(*m)?.returned.get(&id).copied()
     }
 
     /// Whether item `def`'s body passes a loan it holds to its caller, whose
@@ -352,7 +359,7 @@ impl Env<'_> {
                 let (m, ..) = body()?.wire.as_ref()?;
                 self.run.body_facts(*m)?.constants.1
             }
-            Kind::ReturnLoan => loan_answer(self.return_loan_shape(body()?, id)),
+            Kind::ReturnLoan => loan_answer(self.forwards(body()?, id)),
             Kind::Memory | Kind::Fields | Kind::Exclusive | Kind::Lent => {
                 let all = self.run.summaries.as_ref()?;
                 // A node no map holds an entry of answers as absent.

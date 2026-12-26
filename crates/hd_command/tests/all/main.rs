@@ -1,8 +1,7 @@
-//! Every `hd` command test except the CLI conformance runner, linked once. They
-//! spawn `hd` as a child process, so none shares process state with another.
-//! Those that are hd programs lie in `tests/command`; `in_hd` runs them.
-//! `cli_conformance.rs` stays a separate target: it judges the whole CLI tier
-//! against `KNOWN_FAILURES.tsv` and runs its own worker pool.
+//! Every `hd` command test, linked once. They spawn `hd` as a child process, so
+//! none shares process state with another. Those that are hd programs lie in
+//! `tests/command`; `in_hd` runs them. The CLI conformance cases have a
+//! runner of their own, `hd-tools.sh cli-conformance`.
 
 #[cfg(feature = "wasmtime")]
 #[path = "../support/std_lines.rs"]
@@ -80,7 +79,7 @@ fn cores() -> String {
 }
 
 /// Gives a test's cache the object store and the images that all these tests
-/// share, as `cli_conformance` does, and returns it, so std is compiled once
+/// share, as the CLI conformance runner does, and returns it, so std is compiled once
 /// instead of once per test. A test that reads the store calls
 /// `own_objects` first. A cache that cannot hold a link keeps its own.
 fn shared_objects<P: AsRef<std::path::Path>>(cache: P) -> P {

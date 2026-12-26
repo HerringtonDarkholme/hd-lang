@@ -159,31 +159,6 @@ pub fn texts_ready(texts: Vec<std::sync::Arc<str>>) -> crate::Texts<'static> {
     crate::Texts::ready(texts)
 }
 
-/// A secondary label anchored to its declaration: module, anchor, message.
-pub type Label = (String, hd_iface::anchor::Anchor, String);
-
-/// `labels` written to an interface entry and read back, and whether the
-/// reader ended clean at the end.
-#[must_use]
-pub fn labels_round_trip(labels: &[Label]) -> (Vec<Label>, bool) {
-    let labels: Vec<_> = labels
-        .iter()
-        .map(|(module, anchor, message)| crate::IfaceLabel {
-            module: module.clone(),
-            anchor: *anchor,
-            message: message.clone(),
-        })
-        .collect();
-    let mut w = hd_base::wire::Writer::default();
-    crate::front::write_labels(&mut w, &labels);
-    let mut r = hd_base::wire::Reader::new(&w.bytes);
-    let got = crate::front::read_labels(&mut r)
-        .into_iter()
-        .map(|l| (l.module, l.anchor, l.message))
-        .collect();
-    (got, r.ok() && r.at_end())
-}
-
 /// The overlap graph of `found` over no unit interfaces.
 #[must_use]
 pub fn encode_overlaps(found: &[(hd_base::DefId, hd_base::DefId, String)]) -> Option<Vec<u8>> {
