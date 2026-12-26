@@ -20,11 +20,11 @@ use hd_mono::{Collected, ProgramEnv, TooDeep};
 use hd_opt::steps::{Input, Step};
 use hd_tir::ir::{Body, NONE, SourceAt, u32_of};
 use hd_types::impl_wire::{ImplRow, write_plan};
-use hd_types::solver::{Declarations as _, ImplTable, MemberStep};
+use hd_types::solver::{ImplTable, MemberStep};
 use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyData, TyList};
 
-use super::opt_answers::{flags, opt, unhex};
+use super::opt_answers::{opt, unhex};
 use super::opt_stage::{COLLECT, Made, Message};
 use super::own::scans::Scans;
 use super::own::{Marking, Node, Settling};
@@ -115,17 +115,6 @@ impl Rows<'_> {
     fn types(&mut self, types: &[Ty]) -> Option<()> {
         self.words.len_of(types);
         types.iter().try_for_each(|&ty| self.ty(ty))
-    }
-
-    fn maybe_types(&mut self, types: Option<&[Ty]>) -> Option<()> {
-        opt(types, &mut self.words).map_or(Some(()), |types| self.types(types))
-    }
-
-    fn flags(&mut self, flags: &[bool]) {
-        self.words.len_of(flags);
-        for &on in flags {
-            self.words.u8(u8::from(on));
-        }
     }
 
     pub(super) fn count(&mut self, n: usize) {
@@ -333,12 +322,6 @@ impl Env<'_> {
     ) -> Option<()> {
         match kind {
             "c_start" => self.start(w),
-            "c_declared" => {
-                let defs = defs(r, t)?;
-                self.rows(w, |rows| {
-                    defs.iter().try_for_each(|&def| self.declared(def, rows))
-                })
-            }
             "c_nodes" => {
                 let scanned = r.u32() != 0;
                 let bodies = r.count();
@@ -383,7 +366,12 @@ impl Env<'_> {
                     Ok(family) => {
                         if let Some(family) = opt(family, w) {
                             return self.rows(w, |rows| {
-                                rows.defs(&family);
+                                rows.count(family.len());
+                                let returns = super::lock(&self.p.supplied_rets);
+                                for def in family {
+                                    rows.def(def);
+                                    rows.maybe_ty(returns.get(&def).copied())?;
+                                }
                                 Some(())
                             });
                         }
@@ -452,19 +440,6 @@ impl Env<'_> {
                 w.str(&self.type_name(def));
                 w.str(&self.printed_name(def));
                 w.str(&self.describe(def));
-            }
-            "c_methods" => {
-                let mut asked = Vec::new();
-                while !r.at_end() {
-                    asked.push((t.def(r.u32())?, t.def(r.u32())?));
-                }
-                self.rows(w, |rows| {
-                    for (impl_, method) in asked {
-                        let found = self.impl_method(impl_, method);
-                        rows.def(found.unwrap_or(DefId::NONE));
-                    }
-                    Some(())
-                })?;
             }
             "c_stub" => {
                 w.u8(u8::from(Env::stub_answers(
@@ -812,68 +787,5 @@ impl Env<'_> {
             rows.words.u8(u8::from(self.run.summaries.is_some()));
             Some(())
         })
-    }
-
-    /// The record of `def` (`pkg.mono.asked.Declared`).
-    fn declared(&self, def: DefId, rows: &mut Rows<'_>) -> Option<()> {
-        let intrinsic = ProgramEnv::intrinsic(self, def);
-        let template = self.template_method(def).unwrap_or(def);
-        rows.words.u32(flags(&[
-            self.has_body(def),
-            ProgramEnv::suspends(self, def),
-            self.is_derived_newtype_impl(def),
-            self.has_private_field(def),
-            self.is_fact_find(def),
-            self.run.is_std_def(def),
-            self.run.is_std_def(template),
-            self.where_bounded(def),
-            self.raw_buffer(def),
-            self.vector(def).is_some(),
-            self.has_drop(def),
-            self.cold_transfer_adapter(def),
-            (intrinsic.as_deref()).is_some_and(hd_iface::intrinsics::crosses_host),
-        ]));
-        rows.def(self.generics_owner(def));
-        if let Some((owner, n)) = opt(self.parent(def), &mut rows.words) {
-            rows.def(owner);
-            rows.count(n);
-        }
-        if let Some((self_ty, args, n)) = opt(self.impl_head(def), &mut rows.words) {
-            rows.ty(self_ty)?;
-            rows.list(args)?;
-            rows.count(n);
-        }
-        rows.count(self.trait_arity(def));
-        rows.flags(&self.generic_rows(def));
-        if let Some(bounded) = opt(self.bounded(def), &mut rows.words) {
-            rows.flags(&bounded);
-        }
-        rows.defs(&self.trait_methods(def));
-        rows.types(self.supertraits(def))?;
-        rows.defs(&self.trait_assocs(def));
-        rows.maybe_types(self.params(def).as_deref())?;
-        rows.maybe_ty(self.ret(def))?;
-        let row = self
-            .sig(def)
-            .map(|s| self.run.pool.intern_ty(&TyData::Row(s.row)));
-        rows.maybe_ty(row)?;
-        // An init's keys are its checked body's.
-        rows.types(&if row.is_none() {
-            self.init_keys(def)
-        } else {
-            Vec::new()
-        })?;
-        rows.maybe_types(self.data_fields(def).as_deref())?;
-        if let Some(variants) = opt(self.enum_declared(def), &mut rows.words) {
-            rows.count(variants.len());
-            (variants.iter()).try_for_each(|payload| rows.types(payload))?;
-        }
-        rows.maybe_ty(self.newtype_base(def))?;
-        if let Some(key) = opt(intrinsic, &mut rows.words) {
-            rows.words.str(&key);
-        }
-        rows.words
-            .u32(self.builtin(def).map_or(NONE, |op| op as u32));
-        Some(())
     }
 }

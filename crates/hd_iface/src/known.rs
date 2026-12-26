@@ -27,11 +27,7 @@ pub const ENTRY_MODULE: &str = "std.rt.entry";
 pub(crate) const CHECKED_MODULE: &str = "std.rt.checked";
 pub const RUNTIME_MODULE: &str = "std.rt";
 pub const FORMAT_MODULE: &str = "std.format";
-pub const BYTES_MODULE: &str = "std.rt.bytes";
 pub(crate) const HASH_RUNTIME_MODULE: &str = "std.rt.hash";
-/// The walks a `Send` crossing's `std.rt.unique` calls
-/// (`fn.crossing.mode.unique`).
-pub const CROSSING_MODULE: &str = "std.rt.crossing";
 /// The modules of the collections whose raw buffers std walks, each with
 /// its walk; `std.collections` re-exports the types.
 /// The module of std's inherent `List` methods.
@@ -123,7 +119,7 @@ pub struct KnownItems {
     /// proved to be declaration facts.
     pub facts: DefId,
     /// `Facts.find` and `Facts.find_ref`, whose lookups the fact proof
-    /// folds to one slot ([`Self::is_fact_lookup`]).
+    /// folds to one slot.
     pub fact_find: DefId,
     pub fact_find_ref: DefId,
     /// `FieldRecord`, which a `Field` handle refers to.
@@ -682,15 +678,6 @@ impl KnownItems {
             stub: item(REMOTE_MODULE, "Stub"),
             handle_call: item(REMOTE_MODULE, "handle_call"),
         }
-    }
-}
-
-impl KnownItems {
-    /// Whether `def` is a `Facts` lookup by fact type, `find` or
-    /// `find_ref`.
-    #[must_use]
-    pub fn is_fact_lookup(&self, def: DefId) -> bool {
-        def != DefId::NONE && (def == self.fact_find || def == self.fact_find_ref)
     }
 }
 

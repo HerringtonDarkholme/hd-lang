@@ -134,10 +134,6 @@ impl Prim {
             Prim::U8 | Prim::U16 | Prim::U32 | Prim::U64 | Prim::Usize
         )
     }
-    #[must_use]
-    pub const fn is_float(self) -> bool {
-        matches!(self, Prim::F32 | Prim::F64)
-    }
 }
 
 /// A declared type parameter: (owner item, index).

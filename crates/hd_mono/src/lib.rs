@@ -144,11 +144,6 @@ pub trait ProgramEnv: LayoutEnv {
     /// the collections it holds (`crates/hd_wasm/DESIGN.md` §15.2,
     /// "Collection values").
     fn is_struct(&self, def: DefId) -> bool;
-    /// Whether a data type has a field that is not `pub`: its value crosses
-    /// a boundary only through its `Serialize` and `Deserialize`
-    /// (`module.boundary.out`, `module.boundary.in`). A newtype's inner
-    /// value has no visibility.
-    fn has_private_field(&self, def: DefId) -> bool;
     fn path_hash(&self, def: DefId) -> Hash128;
     /// A declaration's printable name in a `TypeId` (trait.typeid.name.*):
     /// a prelude name as written, any other declaration by its absolute
@@ -203,49 +198,6 @@ pub fn class_ref(pool: &InternPool) -> Ty {
 #[must_use]
 pub fn is_class_ref(pool: &InternPool, t: Ty) -> bool {
     pool.get(t) == TyData::Canon(CLASS_REF)
-}
-
-/// Whether a call of a member of trait `trait_` at `Self = self_ty` goes
-/// through a trait value's table (`trait.dyn.bound.reference-dispatch`):
-/// `self_ty` is a trait value, or a reference to one whose trait is
-/// `trait_` or reaches it through supertraits. A reference whose trait
-/// does not reach `trait_` implements it itself, as every `*dyn Tr`
-/// implements `Clone` by copy (`ref.clone.copy`). One walk over the
-/// supertraits, each once.
-pub fn dispatches_through_table(
-    pool: &InternPool,
-    env: &dyn ProgramEnv,
-    self_ty: Ty,
-    trait_: DefId,
-) -> bool {
-    let def = match pool.get(self_ty) {
-        TyData::TraitValue { .. } => return true,
-        TyData::Ref { inner, .. } => match pool.get(inner) {
-            TyData::TraitValue { def, .. } => def,
-            _ => return false,
-        },
-        _ => return false,
-    };
-    let mut stack = vec![def];
-    let mut seen = hd_base::HashSet::default();
-    while let Some(t) = stack.pop() {
-        if t == trait_ {
-            return true;
-        }
-        if seen.insert(t) {
-            // A supertrait is a trait value type `dyn Parent[...]`.
-            stack.extend(
-                env.decls()
-                    .supertraits(t)
-                    .iter()
-                    .filter_map(|&p| match pool.get(p) {
-                        TyData::TraitValue { def, .. } => Some(def),
-                        _ => None,
-                    }),
-            );
-        }
-    }
-    false
 }
 
 /// How a call is lowered.

@@ -270,19 +270,6 @@ fn fat(pool: &InternPool, env: &dyn ProgramEnv, target: Ty) -> bool {
     )
 }
 
-/// The type of struct, tuple or newtype field `f` of `t`.
-pub fn field_ty(pool: &InternPool, env: &dyn ProgramEnv, t: Ty, f: u32) -> Option<Ty> {
-    match pool.get(t) {
-        // ruled out: sums have variant payloads, not declared product fields.
-        TyData::Adt(AdtId::Declared(def), args) => {
-            let fs = env.data_fields(def)?;
-            Some(hd_mono::subst(pool, env, def, args, *fs.get(f as usize)?))
-        }
-        TyData::Adt(AdtId::Product { .. }, args) => pool.list_items(args).get(f as usize).copied(),
-        _ => None,
-    }
-}
-
 /// A tuple type's members in order: its elements, then its rest list
 /// when it has one, laid out as one more member.
 pub fn tuple_members(pool: &InternPool, t: Ty) -> Vec<Ty> {

@@ -19,6 +19,7 @@ use pkg.check.body.{Ck, Declined, Value}
 use pkg.check.closures.OpenSub
 use pkg.resolve.item.{Crossing, FnSig}
 use pkg.resolve.state.Unit
+use pkg.types.crossing.{crossing_code as callee_code, led}
 use pkg.syntax.kind.{BLOCK, CLOSURE_EXPR, NAME_EXPR}
 use pkg.tir.body.{
     BARE_LOCAL,
@@ -343,31 +344,11 @@ fn wire_param(ck: &Ck, f: u32) -> u32?:
     wire := ck.crossings.params.get(&l).copied() == .Some(ck.names.known.wire)
     if wire: .Some(l) else: .None
 
-# A `Wire` crossing parameter of the type `f`, `fn(..) -> T`, as its callee
-# holds it: `fn(bool, ..) -> Result[C, List[u8]]`, where `C` is the call's
-# value, `T` or its cold `Suspend[T]` (`KnownItems::crossing_code`).
+# A `Wire` crossing parameter of the type `f` as its callee holds it.
 fn crossing_code(ck: &mut Ck, f: u32) -> u32:
-    let .Fn(_, result, _, suspends, _, _) = ck.names.pool.get(f) else:
-        return f
     known := &ck.names.known
-    let (suspend, list_def, result_def) = (known.suspend, known.list, known.result)
-    pool := &mut ck.names.pool
-    value := if suspends: pool.applied(suspend, result) else: result
-    bytes := pool.applied(list_def, u32(U8))
-    parts := pool.list(&[value, bytes])
-    ret := pool.intern_ty(&.Adt(.Declared(result_def), parts))
-    led(pool, f, u32(BOOL), .Some(ret))
-
-# The function type `f` with `lead` before its parameters and, with `to`,
-# another result and no suspension.
-fn led(pool: &mut Pool, f: u32, lead: u32, to: u32?) -> u32:
-    let .Fn(params, result, row, suspends, inputs, deps) = pool.get(f) else:
-        return f
-    let mut all = [lead]
-    all.extend(pool.list_items(params))
-    list := pool.list(&all)
-    ret := to.unwrap_or(result)
-    pool.intern_ty(&.Fn(list, ret, row, suspends && to.is_none(), inputs, deps))
+    let (suspend, list, result) = (known.suspend, known.list, known.result)
+    callee_code(&mut ck.names.pool, suspend, list, result, f)
 
 # A hidden local of a literal's.
 fn hidden(ck: &mut Ck, ty: u32, name: string, flags: u16, syn: u32) -> u32:

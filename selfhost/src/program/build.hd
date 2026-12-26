@@ -33,11 +33,11 @@ use pkg.program.facts.{
     Known,
     TypeFacts,
     no_value,
-    read_items,
     read_known,
     type_facts,
     unknown_item,
 }
+use pkg.program.items.{Raw, item_facts, read_raws}
 use pkg.program.types.{Names, Nominal, Types, types_over}
 use pkg.mono.declarations.{Declarations, StdKind}
 use pkg.mono.program.dispatches_through
@@ -125,6 +125,8 @@ pub struct Build:
     parts: *mut Map[(u32, u32, u32), u32]
     bounds: *mut Map[u32, Kept[Tri]]
     items: *mut Map[u32, Kept[*ItemFacts]]
+    # What the driver said of them, and of what they are members of.
+    raws: *mut Map[u32, Kept[*Raw]]
     calls: *mut Map[((u32, u32, u32), (u32, u32, u32, u32)), Worked[CallFacts]]
     bodies: *mut Map[u32, Kept[(*Hashed)?]]
     lent: *mut Map[(u32, u32), Kept[u64]]
@@ -166,6 +168,7 @@ pub fn new_build(asker: *mut dyn Asker, whole: bool, wasm64: bool, proves: bool)
         parts: box({}),
         bounds: box({}),
         items: box({}),
+        raws: box({}),
         calls: box({}),
         bodies: box({}),
         lent: box({}),
@@ -492,62 +495,128 @@ impl Build:
             .Some(known) => known.value
             .None => box(unknown_item())
 
-    ## Asks for the declarations among `defs` the stage does not have, in one
-    ## question. An item with no declaration of its own, as a default's body
-    ## has none, is one its asker names alone: its answer reads that body, and
-    ## so does whoever uses one asked with it.
+    ## Works out the facts of the items among `defs` the stage does not have.
+    ## It asks for their declarations in one question, then in one for those
+    ## of what they are members of, which most items share. An item with no
+    ## declaration of its own, as a default's body has none, is one its asker
+    ## names alone: its answer reads that body, and so does whoever uses one
+    ## asked with it.
     pub fn declare(&self, defs: &List[u32]) -> void:
         let mut items = self.items
         let mut wanted: List[u32] = [for d in defs if !items.contains_key(d) => *d]
         wanted.sort()
         wanted.dedup()
-        if wanted.is_empty():
-            return
+        let mut missing = [for d in &wanted if !self.raws.contains_key(d) => *d]
+        # At most three: an item, what it is a default of, and that one's
+        # owner.
+        while !missing.is_empty():
+            if !self.fetch(&missing):
+                self.decline("an item the driver does not know")
+                return
+            missing = [for d in &wanted if self.lacks(*d) != NONE => self.lacks(*d)]
+            missing.sort()
+            missing.dedup()
+        let mut pool = self.pool
+        raws := self.raws
+        raw_item := fn(d: u32) -> (*Item)?: raws.get(&d)?.value.item
+        for d in wanted:
+            # ruled out: the loop above ends with each there.
+            raw := self.raws.get(&d).unwrap().clone()
+            owner := raw_item(raw.value.owner)
+            # What the owners' answers read is no part of these: a
+            # declaration's record reads no body.
+            above := raw_item(self.above(raw.value))
+            facts := item_facts(
+                &*self.known,
+                &*self.paths,
+                &mut *pool,
+                d,
+                &*raw.value,
+                owner,
+                above,
+            )
+            let value: *ItemFacts = box(facts)
+            items[d] = Kept { value, note: raw.note }
+
+    # What the declaration whose parameters `raw` uses is a member of, or
+    # `NONE`.
+    fn above(&self, raw: *Raw) -> u32:
+        match self.raws.get(&raw.owner):
+            .Some(owner) => owner.value.member_of()
+            .None => NONE
+
+    # A declaration that the facts of `def` read and the stage does not have,
+    # or `NONE`.
+    fn lacks(&self, def: u32) -> u32:
+        let .Some(raw) = self.raws.get(&def) else:
+            return def
+        if !self.raws.contains_key(&raw.value.owner):
+            return raw.value.owner
+        above := self.above(raw.value)
+        if above == NONE || self.raws.contains_key(&above): NONE else: above
+
+    # Asks for the declarations `defs`; whether the answer reads.
+    fn fetch(&self, defs: &List[u32]) -> bool:
         let mut tables = self.tables()
-        let mut words = [u32(wanted.len())]
-        for d in &wanted:
+        let mut words = [u32(defs.len())]
+        for d in defs:
             words.push(tables.def(&*self.paths, *d))
         let (mut r, note) = self.ask("item", &tables, &words)
         let mut pool = self.pool
         let mut paths = self.paths
         let mut told = self.told
-        found := read_items(&mut r, &mut *pool, &mut *paths, &mut *told, wanted.len())
-        if !r.ok() || found.len() != wanted.len():
-            self.decline("an item the driver does not know")
-            return
+        let .Some(found) = read_raws(&mut r, &mut *pool, &mut *paths, &mut *told, defs) else:
+            return false
+        let mut raws = self.raws
         let k = 0
-        for item in found:
-            let value: *ItemFacts = box(item)
-            items[wanted[k]] = Kept { value, note }
+        for raw in found:
+            let value: *Raw = box(raw)
+            raws[defs[k]] = Kept { value, note }
             k += 1
+        true
+
+    ## What the driver said of `def`.
+    pub fn raw(&self, def: u32) -> *Raw:
+        _ := self.item(def)
+        match self.raws.get(&def):
+            .Some(known) => known.value
+            .None => box(Raw { owner: def })
 
     ## The record of `def`, where the stage has it: it asks nothing.
     pub fn held(&self, def: u32) -> *ItemFacts?:
         self.kept(self.items, &def)
 
     ## The whole declaration `def`, for a body written from it; `.None` for an
-    ## item with none, and for `NONE`, the owner of a tuple's members. The
-    ## answer is a byte, and when it is 1 tables, the item's record, and its
-    ## documentation by member path.
+    ## item with none, and for `NONE`, the owner of a tuple's members. Its
+    ## documentation is a question of its own, which only this asks: tables,
+    ## then a count of texts, each after its member's path.
     pub fn record(&self, def: u32) -> (*Item)?:
         if def == NONE:
             return .None
         match self.kept(self.records, &def):
             .Some(known) => return known
             .None => pass
+        plain := self.raw(def).item?
         let mut tables = self.tables()
         row := tables.def(&*self.paths, def)
-        let (mut r, note) = self.ask("record", &tables, &[row])
-        let found: (*Item)? = if r.u8() == 0: .None else: self.read_record(&mut r)
-        self.keep(self.records, def, found, &r, note, "a declaration the driver does not know")
-
-    fn read_record(&self, r: &mut Reader) -> (*Item)?:
-        tables := self.read(r)?
-        let mut item = get_item(r, &tables)?
+        let (mut r, note) = self.ask("docs", &tables, &[row])
+        let mut docs: List[(List[string], string)] = []
         for _ in 0..r.count():
             path := [for _ in 0..r.count() => r.str()]
-            item.docs.push((path, r.str()))
-        .Some(box(item))
+            docs.push((path, r.str()))
+        let mut item = plain
+        if !docs.is_empty():
+            let mut documented = plain.clone()
+            documented.docs = docs
+            item = box(documented)
+        self.keep(
+            self.records,
+            def,
+            .Some(item),
+            &r,
+            note,
+            "a declaration the driver does not know",
+        )
 
     ## The names that a body's generator reads.
     pub fn generator(&self) -> *mut Generated:
@@ -571,14 +640,78 @@ impl Build:
         made
 
     ## The method of implementation `impl_` for its trait's `method`; `.None`
-    ## where it has none, and the trait's own body runs.
+    ## where it has none, and the trait's own body runs. Cost: one lookup,
+    ## whatever the implementation holds.
     pub fn impl_method(&self, impl_: u32, method: u32) -> u32?:
-        let .Impl(_, _, _, methods) = &self.item(impl_).data else:
-            return .None
-        for (of, own) in methods:
-            if of == method:
-                return .Some(own)
-        .None
+        name := self.item(method).name
+        match &self.item(impl_).data:
+            .Impl(_, _, _, methods) => methods.get(&name).copied()
+            _ => .None
+
+    ## Whether `impl_` is a derived implementation of a newtype, whose methods
+    ## are its base type's.
+    pub fn newtype_impl(&self, impl_: u32) -> bool:
+        item := self.item(impl_)
+        if !item.derived_impl():
+            return false
+        let .Impl(_, self_ty, _, _) = item.data else:
+            return false
+        let .Some((of, _)) = self.pool.adt(self_ty) else:
+            return false
+        match self.item(of).data:
+            .Newtype(_) => true
+            _ => false
+
+    ## Whether a trait value's table may hold `method`, as code that every
+    ## call of it runs.
+    pub fn in_slot(&self, method: u32) -> bool:
+        item := self.item(method)
+        item.arguments == item.scope.count && self.dispatches(method)
+
+    ## Whether `method` is a trait's that a call may find by the receiver
+    ## alone: one with a receiver, which names `Self` nowhere else, and with
+    ## no hidden result and no code of the compiler's.
+    pub fn dispatches(&self, method: u32) -> bool:
+        raw := self.raw(method)
+        let .Some(sig) = raw.sig() else:
+            return false
+        item := self.item(method)
+        if (
+            !item.trait_method()
+            || !sig.receiver
+            || item.intrinsic.is_some()
+            || self.pool.has_opaque(sig.ret)
+        ):
+            return false
+        let mut pool = self.pool
+        trait_ := item.scope.up
+        names_self := fn(t: u32) -> bool: pool.names_trait_self(t, trait_)
+        !(
+            sig.params.slice(1, sig.params.len()).any(fn(p): names_self(p._1))
+            || names_self(sig.ret)
+            || names_self(item.row)
+            || sig.generics.any(fn(g):
+                g.bounds.any(fn(t): names_self(*t))
+            )
+        )
+
+    ## Whether the entry that a cold call of `def` starts owns a parameter of
+    ## type `t`: one it owns, but a value with a `Drop`, which its frame
+    ## takes over.
+    pub fn transfers(&self, def: u32, t: u32) -> bool:
+        item := self.item(def)
+        if t == POISON || !item.suspends() || item.intrinsic.is_some():
+            return false
+        let mut types = self.types()
+        types.mode(t) == .Owned && !types.holds_drop(t)
+
+    ## Whether `def` is a top-level binding of the runtime's own modules, whose
+    ## value each thread has for itself.
+    pub fn runtime(&self, def: u32) -> bool:
+        if !self.item(def).value():
+            return false
+        path := self.paths.display(def)
+        path.starts_with("std/rt/") || path.starts_with("std/rt.")
 
     pub fn call(&self, c: &Callee) -> CallFacts:
         self.worked(self.calls, callee_key(c), fn(): self.called(c))
@@ -598,7 +731,7 @@ impl Build:
         if (
             self.through_table(self_ty, trait_)
             || self.item(method).intrinsic.is_some()
-            || self.item(impl_).newtype_impl()
+            || self.newtype_impl(impl_)
         ):
             return CallFacts { method: own }
         let mut pool = self.pool

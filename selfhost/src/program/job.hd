@@ -64,8 +64,11 @@ use pkg.tir.root.{root_across, root_places}
 use pkg.tir.topo.topology
 use pkg.tir.tag.{LOAN_BEGIN, LOAN_CLOSE, CALL, READ, STORE}
 use pkg.tir.wire.{read_told_body, tell_body, unwritable, write_body}
-use pkg.types.intern.{NONE, Paths}
-use pkg.types.pool.{EMPTY_LIST, VOID, new_pool, I32, Pool}
+use pkg.program.items.HAS_ITEM
+use pkg.program.test_items.declaring
+use pkg.resolve.item.{CallAttrs, FnAttrs, FnSig, INLINE_ALWAYS, Item}
+use pkg.types.intern.{HIDDEN, NONE, Paths}
+use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, VOID, new_pool, I32, Pool}
 use pkg.types.wire.{
     Reader,
     TableWriter,
@@ -518,7 +521,7 @@ impl Stage:
                     linked,
                     shapes,
                     linking,
-                    fn(def: u32) -> bool: asked_of.item(def).runtime()
+                    fn(def: u32) -> bool: asked_of.runtime(def)
                 )
                 unknown := build.take_declined()
                 if !unknown.is_empty():
@@ -939,23 +942,14 @@ impl Asker for Family:
         w.u32(NONE)
         match kind:
             "item" =>
-                self.talk.tell(&table_writer(), &mut w)
-                for _ in 0..r.u32():
-                    def := tables.def(r.u32()).unwrap()
-                    reads := paths.segment(def) == "read"
-                    handle := self.calls.contains_key(&def)
-                    w.u32(if handle: 8 else if reads: 8388608 else: 0)
-                    for _ in 0..2:
-                        w.u8(0)
-                    for _ in 0..3:
-                        w.u32(0)
-                    for _ in 0..2:
-                        w.u32(NONE)
-                    w.u32(0)
-                    if reads:
-                        w.u64(0)
-                    w.u32(NONE)
-                    no_signature(&mut w)
+                defs := [for _ in 0..r.u32() => tables.def(r.u32()).unwrap()]
+                reading := CallAttrs { builtin: .Some(0) }
+                items := [for d in defs => (
+                    HAS_ITEM,
+                    function(d, VOID, if paths.segment(d) == "read": reading else: CallAttrs {})
+                )]
+                declaring(self.talk.pool, self.talk.paths)
+                    .write(self.talk.pool, self.talk.paths, self.talk.told, &items, &mut w)
             "body" =>
                 self.asked += 1
                 w.bytes.append(&mut self.factory(tables.def(r.u32()).unwrap()))
@@ -987,37 +981,32 @@ fn plain_settings(talk: &Talk) -> List[u8]:
     for _ in 0..28:
         w.u32(NONE)
     w.u64(0)
-    for _ in 0..4:
+    for _ in 0..28:
         w.u32(NONE)
+    # No template.
+    w.u32(0)
     w.bytes
 
-# One item's record: its flags, its hint, and its result, a row.
-fn record(w: &mut Writer, flags: u32, hint: u8, result: u32) -> void:
-    w.u32(flags)
-    w.u8(0)
-    w.u8(hint)
-    for _ in 0..3:
-        w.u32(0)
-    for row in [NONE, NONE, 0, result]:
-        w.u32(row)
-    no_signature(w)
+# The function `def` of no parameters.
+fn function(def: u32, result: u32, call: CallAttrs) -> Item:
+    sig := box(FnSig { ret: result, row: EMPTY_ROW })
+    Item { def, name: 0, public: true, data: .Fn(sig, FnAttrs { call }) }
 
-# The rest of a record with no parameter, no row and no data.
-fn no_signature(w: &mut Writer) -> void:
-    w.len(0)
-    w.u32(NONE)
-    for _ in 0..3:
-        w.len(0)
-    w.u8(0)
+# The answer that the one item asked about is a function; its name is none
+# that a job reads.
+fn one_function(talk: &Talk, result: u32, call: CallAttrs) -> List[u8]:
+    let mut paths = talk.paths
+    let mut w = writer()
+    item := function(paths.item("app", "main", "g"), result, call)
+    declaring(talk.pool, talk.paths)
+        .write(talk.pool, talk.paths, talk.told, &[(HAS_ITEM, item)], &mut w)
+    w.bytes
 
 # An item that is an ordinary function, which gives no guard back.
 fn plain_item(talk: &Talk) -> List[u8]:
-    let mut w = writer()
-    talk.tell(&table_writer(), &mut w)
-    record(&mut w, 0, 0, NONE)
-    w.bytes
+    one_function(talk, VOID, CallAttrs {})
 
-# A function that gives no guard back.
+# No body, and a function that gives no guard back.
 fn unguarded(_talk: &Talk) -> List[u8]:
     [0]
 
@@ -1036,7 +1025,13 @@ fn no_mask(_talk: &Talk) -> List[u8]:
 
 # What a driver says of a function that nothing copies.
 fn ordinary() -> Map[string, fn(&Talk) -> List[u8]]:
-    { "guards": unguarded, "item": plain_item, "lends": no_mask, "summaries": writing }
+    {
+        "body": unguarded,
+        "guards": unguarded,
+        "item": plain_item,
+        "lends": no_mask,
+        "summaries": writing,
+    }
 
 # `n` calls of one function, each result's loan closed after it.
 fn guarded(talk: &Talk, n: usize) -> List[u8]:
@@ -1055,13 +1050,7 @@ fn guarded(talk: &Talk, n: usize) -> List[u8]:
 
 # An `@inline(always)` function `() -> i32`.
 fn copied_item(talk: &Talk) -> List[u8]:
-    let mut w = writer()
-    let mut tables = table_telling(talk.told)
-    row := tables.ty(&*talk.pool, &*talk.paths, u32(I32)).unwrap()
-    talk.tell(&tables, &mut w)
-    # It has a signature.
-    record(&mut w, 4096, 2, row)
-    w.bytes
+    one_function(talk, u32(I32), CallAttrs { inline: INLINE_ALWAYS })
 
 # The body `app.main.NAME`, which gives what `value` builds.
 fn giving(
@@ -1224,8 +1213,7 @@ tests:
             let mut pool = talk.pool
             let mut paths = talk.paths
             list := paths.item("std", "list", "List")
-            let open: fn(&Talk) -> List[u8] = fn(_talk): [0]
-            table := box(Table { talk: talk.clone(), answers: { "close": open } })
+            table := box(Table { talk: talk.clone(), answers: { "lends": no_mask } })
             stage := new_stage(table, plain_settings(&talk))
             let mut theirs = stage.build.paths
             let mut types = stage.build.pool
@@ -1234,8 +1222,8 @@ tests:
             for _ in 0..depth:
                 args := types.list(&[t])
                 t = types.intern_ty(&.Adt(.Declared(their_list), args))
-                assert_equal(stage.build.closed(t, false), NONE)
-            assert_equal(table.asked.get(&"close").copied(), .Some(depth))
+                assert_equal(stage.build.lends(their_list, types.list(&[t])), 0)
+            assert_equal(table.asked.get(&"lends").copied(), .Some(depth))
             assert_equal(talk.told.len(), depth + 1)
             sent.push(table.sent)
         assert(sent[1] < 5 * sent[0], "${debug(sent)}")
@@ -1311,17 +1299,27 @@ tests:
             _ := table.talk.read_body(&mut r)
             assert_equal(notes, if n > 0: [5] else: [])
 
+    # The handle factory `name`, as the generator names one.
+    fn factory(paths: &mut Paths, name: string) -> u32:
+        owner := paths.item("app", "main", "S")
+        paths.intern(owner, HIDDEN, "structure handle $name")
+
     it("a handle's factory only reads when all that it reaches does"):
         writes := fn(edges: List[(string, List[string])]) -> bool:
             let mut family = Family {}
             let mut paths = family.talk.paths
             for (name, calls) in &edges:
-                def := paths.item("app", "main", name)
-                family.calls[def] = [for c in calls => paths.item("app", "main", *c)]
+                made := {for (made, _) in &edges => made: true}
+                family.calls[factory(&mut *paths, name)] = [for c in calls => if made.contains_key(
+                    c,
+                ):
+                    factory(&mut *paths, *c)
+                else:
+                    paths.item("app", "main", *c)]
             settings := plain_settings(&family.talk)
             stage := new_stage(box(family), settings)
             let mut theirs = stage.build.paths
-            root := theirs.item("app", "main", "a")
+            root := factory(&mut *theirs, "a")
             got := effects(stage.build.clone()).declared_write(&.Item(root, EMPTY_LIST))
             assert_equal(stage.build.take_declined(), "")
             got
@@ -1335,14 +1333,14 @@ tests:
         asked := fn(n: usize) -> usize:
             let mut family = Family {}
             let mut paths = family.talk.paths
-            all := [for k in 0..n => paths.item("app", "main", "f$k")]
+            all := [for k in 0..n => factory(&mut *paths, "$k")]
             for k in 0..n:
                 family.calls[all[k]] = [all[(k + 1) % n], all[(2 * k) % n]]
             settings := plain_settings(&family.talk)
             driver := box(family)
             stage := new_stage(driver, settings)
             let mut theirs = stage.build.paths
-            root := theirs.item("app", "main", "f0")
+            root := factory(&mut *theirs, "0")
             assert(!effects(stage.build.clone()).declared_write(&.Item(root, EMPTY_LIST)))
             driver.asked
         assert_equal((asked(100), asked(400)), (100, 400))
@@ -1350,7 +1348,7 @@ tests:
     it("summarizes all that an instance reaches in one search, and tells it"):
         let mut family = Family {}
         let mut paths = family.talk.paths
-        all := [for k in 0..40 => paths.item("app", "main", "f$k")]
+        all := [for k in 0..40 => factory(&mut *paths, "$k")]
         for k in 0..40:
             family.calls[all[k]] = [all[if k < 39: k + 1 else: k], all[k / 2]]
         settings := plain_settings(&family.talk)
@@ -1359,6 +1357,6 @@ tests:
         let mut theirs = stage.build.paths
         found := effects(stage.build.clone())
         for k in 0..40:
-            assert(found.digest(theirs.item("app", "main", "f$k"), EMPTY_LIST) != ZERO)
+            assert(found.digest(factory(&mut *theirs, "$k"), EMPTY_LIST) != ZERO)
         assert_equal(stage.build.take_declined(), "")
         assert_equal((driver.asked, driver.told), (40, 40))

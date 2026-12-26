@@ -123,11 +123,6 @@ pub trait LayoutEnv {
     /// Which built-in std type `def` is, if any. Required: a default of
     /// `Other` would lay out `List`, `Map` and `Suspend` as plain data.
     fn std_kind(&self, def: DefId) -> StdKind;
-    /// Whether `def` is `std.rt.memory.Buffer`: an ordinary struct of an
-    /// address and a capacity, whose room holds values of its type
-    /// argument (`module.rt.buffer.type`), so a type that holds one holds
-    /// those values too.
-    fn raw_buffer(&self, def: DefId) -> bool;
     /// Which `std.simd` vector type `def` is, if any.
     fn vector(&self, def: DefId) -> Option<Vector> {
         let _ = def;
@@ -534,9 +529,6 @@ mod tests {
 
     struct Env;
     impl LayoutEnv for Env {
-        fn raw_buffer(&self, _def: DefId) -> bool {
-            false
-        }
         fn has_drop(&self, _def: DefId) -> bool {
             false
         }
@@ -563,9 +555,6 @@ mod tests {
 
     struct Newtypes(Vec<(DefId, Ty)>);
     impl LayoutEnv for Newtypes {
-        fn raw_buffer(&self, _def: DefId) -> bool {
-            false
-        }
         fn has_drop(&self, _def: DefId) -> bool {
             false
         }

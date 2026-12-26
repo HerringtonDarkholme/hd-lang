@@ -100,7 +100,16 @@ impl Declarations for Declared:
             .None => []
 
     fn has_unavailable_member(&self, trait_: u32) -> bool:
-        self.item(trait_).is_some_and(fn(i): i.no_value())
+        let .Some(item) = self.item(trait_) else:
+            return false
+        let .Trait(methods) = &item.data else:
+            return false
+        # Each is asked for at once, so none may end the search.
+        let bare = false
+        for m in methods:
+            if self.item(*m).is_some_and(fn(i): !i.method()):
+                bare = true
+        bare
 
     # The check proved each reference to a trait value that a goal names.
     fn has_unavailable_reference_member(&self, _pool: &Pool, _trait: u32, _mutable: bool) -> bool:
@@ -328,7 +337,7 @@ tests:
 
     # A trait, and `n` types of modules of their own that implement it.
     fn implementors(program: &mut Items, n: usize) -> (u32, List[u32]):
-        trait_ := program.declare("T", Decl {})
+        trait_ := program.declare_trait("T")
         let mut types: List[u32] = []
         for k in 0..n:
             t := program.declare_in("m$k", "S", Decl {})
