@@ -8,7 +8,6 @@
 
 mod doc_include;
 mod doctest;
-pub mod file_skim;
 mod manifest;
 pub mod std_bundle;
 
@@ -20,8 +19,7 @@ use hd_base::{FileId, Hash128, HashMap, ModuleId, Span, UnitId};
 use hd_diag::Code;
 
 pub use doc_include::{
-    DocExpansion, DocInclude, DocLine, doc_include_at, doc_include_path, doc_include_relative,
-    doc_include_text_path, doc_includes, expand_doc_includes,
+    DocExpansion, DocInclude, DocLine, doc_include_relative, expand_doc_includes,
 };
 pub use doctest::{BODY_INDENT, DocTest, doc_tests, example_lines, hidden_line};
 pub use manifest::{
@@ -66,7 +64,7 @@ pub trait SourceSet: Sync {
     fn list(&self) -> Vec<SourceEntry>;
     fn read(&self, path: &str) -> Option<Arc<[u8]>>;
     /// Build-generated file facts for immutable source distributions.
-    fn precomputed_skim(&self, _path: &str) -> Option<Arc<file_skim::FileSkim>> {
+    fn precomputed_skim(&self, _path: &str) -> Option<Arc<hd_syntax::FileSkim>> {
         None
     }
     /// UTF-8 text, cached by source providers that already own decoded text.

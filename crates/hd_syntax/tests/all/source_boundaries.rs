@@ -1,7 +1,6 @@
 //! Source queries remain usable at empty, truncated and non-UTF-8 boundaries.
 
-use hd_base::TokenIdx;
-use hd_syntax::{GreenTree, doc_text, top_level_names};
+use hd_syntax::{GreenTree, top_level_names};
 use hd_testkit::lex;
 use hd_testkit::parse;
 
@@ -16,21 +15,6 @@ fn a_default_tree_is_empty_but_an_empty_source_has_a_root() {
     assert_eq!(parsed.tree.root().children().count(), 0);
     assert_eq!(parsed.tree.root().direct_tokens().count(), 0);
     assert_eq!(parsed.tree.parent(parsed.tree.root().index()), None);
-}
-
-#[test]
-fn absent_declaration_tokens_have_no_documentation() {
-    for source in [
-        "",
-        "## Module only.\n\n",
-        include_str!("documented_item.hd"),
-    ] {
-        let lexed = lex(source.as_bytes());
-        assert_eq!(
-            doc_text(source, &lexed.tokens, TokenIdx::from_raw(u32::MAX - 1)),
-            ""
-        );
-    }
 }
 
 #[test]

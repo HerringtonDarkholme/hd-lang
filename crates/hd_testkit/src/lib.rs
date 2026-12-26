@@ -32,9 +32,8 @@ pub use hd_stages::testing::{documentation, install_parser, lex, parse, syntax};
 
 /// The skim of `text`, as the driver makes it.
 #[must_use]
-pub fn file_skim(text: &str) -> hd_project::file_skim::FileSkim {
-    let syntax = syntax(text);
-    hd_project::file_skim::FileSkim::of_syntax(text, &syntax.lexed, syntax.skeleton)
+pub fn file_skim(text: &str) -> hd_syntax::FileSkim {
+    Arc::unwrap_or_clone(syntax(text).skim)
 }
 
 /// Gives `hd_deps` the embedded package stage, on Node, in a test that calls
@@ -395,7 +394,7 @@ mod tests {
 mod stdlib;
 pub use stdlib::{
     copy_std_fixture, demote_module_doc, engine_file, engine_wasm, fresh_std_library, serial_host,
-    std_library, std_sources,
+    std_archive, std_library, std_sources,
 };
 
 #[derive(serde::Deserialize)]

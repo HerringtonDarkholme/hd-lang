@@ -3185,7 +3185,7 @@ impl SourceSet for SessionView<'_> {
     fn read(&self, path: &str) -> Option<Arc<[u8]>> {
         self.inner.read(path)
     }
-    fn precomputed_skim(&self, path: &str) -> Option<Arc<hd_project::file_skim::FileSkim>> {
+    fn precomputed_skim(&self, path: &str) -> Option<Arc<hd_syntax::FileSkim>> {
         self.inner.precomputed_skim(path)
     }
     fn text(&self, path: &str) -> Option<Arc<str>> {
@@ -8588,7 +8588,7 @@ impl Run<'_> {
         self.template_hashes(&[unit], &|_| false)
     }
 
-    /// The template text hashes (`HeaderSkeleton::template_text_hash`) of
+    /// The template text hashes (`FileSkim::template_text_hash`) of
     /// the user template modules in the closures of `units`, from their
     /// digests: every module with a tuple
     /// template, and every module with a derivation template whose trait
@@ -14756,7 +14756,7 @@ impl Run<'_> {
     }
 }
 
-/// A file's code lines (`HeaderSkeleton::code_lines`) and length. A `check`
+/// A file's code lines (`FileSkim::code_lines`) and length. A `check`
 /// entry stores a byte offset as `(code line, offset from its start)`,
 /// which an edit of comments and blank lines keeps, since its key holds
 /// the lines' contents; an offset before the first code line stays raw.

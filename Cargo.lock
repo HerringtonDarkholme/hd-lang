@@ -844,6 +844,7 @@ dependencies = [
  "hd_diag",
  "hd_project",
  "hd_stages",
+ "hd_syntax",
  "hd_testkit",
  "serde",
  "serde_json",

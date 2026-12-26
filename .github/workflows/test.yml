@@ -276,7 +276,7 @@ jobs:
           enableCrossOsArchive: true
           path: &stage-paths |
             target/stages/*.wasm
-            target/stages/*.columns
+            target/stages/*.files
             target/stages/*.inputs
 
       # What stage0 compiled for them, 380 MB: with it, an edit that several
