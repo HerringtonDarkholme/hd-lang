@@ -446,6 +446,13 @@ pub(crate) fn run_program(
     if crate::CACHE_WARNED.is_completed() {
         flags.push_str(", \"--cache-warned\"");
     }
+    // The command's own words name its run record (`run_record_name`).
+    flags.push_str(", \"--\"");
+    // cost: one word for each of the command line.
+    for word in &host.args {
+        flags.push_str(", ");
+        flags.push_str(&quote(word));
+    }
     let provider = format!(
         "import {{ launcher }} from \"./launcher.js\";\nexport default launcher({}, {}, {}, [{flags}]);\n",
         quote(&hd.to_string_lossy()),
