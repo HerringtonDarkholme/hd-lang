@@ -67,8 +67,6 @@ mod contexts;
 mod diag_rows;
 pub mod diagnostics;
 mod front;
-#[cfg(any(test, feature = "testing"))]
-use front::encode_overlaps;
 use front::{
     GraphClaim, GraphParts, Lines, body_index, cfg_body_key, configured_body_keys, item_section,
     split_sections,
@@ -943,23 +941,9 @@ struct CheckOut {
     c_tables: Box<[u8]>,
 }
 
-/// One cached generated traversal and its immutable handle dependencies.
-struct SuppliedFamily {
-    bodies: Vec<Body>,
-    index: HashMap<DefId, usize>,
-    hash: Hash128,
-    /// How many of `bodies`, from the first, a caller may copy.
-    copied: usize,
-}
-type SuppliedFamilyCell = Arc<OnceLock<StageResult<Option<Arc<SuppliedFamily>>>>>;
-
 /// The program as `Collect` decoded it.
 struct ProgramTables {
     items: ProgramItems,
-    /// Supplied tuple factories have no checked declaration. Their generic
-    /// return templates serve collection and emission; bodies live in Collected.
-    supplied_rets: Mutex<HashMap<DefId, Ty>>,
-    supplied_families: Mutex<HashMap<(DefId, Ty), SuppliedFamilyCell>>,
     private_templates: OnceLock<Vec<(DefId, DefId, DefId)>>,
     /// The build ID (`Env::build_id`), made once per build.
     build_id: OnceLock<u64>,
@@ -1632,7 +1616,7 @@ struct Run<'a> {
     /// (`own.rs`); `None` in a dev build, which computes none.
     summaries: Option<Box<own::Summaries>>,
     /// Each type's `canon` digest, for the instance store keys
-    /// (`own::Run::instance_owned_key`): a type shared by many instances'
+    /// (`hd_wasm`'s units): a type shared by many instances'
     /// arguments is digested once per run.
     type_contents: Mutex<hd_types::content::Contents>,
     /// The root package's per-body fuel, when a test sets it
@@ -1762,8 +1746,8 @@ struct RunCaches {
     /// The roots only the entry calls (`Env::entry_root`): `main`, or the
     /// test cases. Collection sets them before it asks for a body.
     entry_roots: OnceLock<hd_base::HashSet<DefId>>,
-    /// Whether each instance argument only names toolchain declarations.
-    std_arguments: Mutex<HashMap<Ty, bool>>,
+    /// What the store calls each instance ([`own::names`]).
+    instance_names: Mutex<own::names::NameMap>,
     language_metadata: OnceLock<Option<contexts::Metadata>>,
     iface_index: IfaceIndex,
     /// The package's `graph` entry this run fills on a miss.
@@ -4528,8 +4512,6 @@ impl Run<'_> {
             .collect();
         let _ = self.program.set(Box::new(ProgramTables {
             items,
-            supplied_rets: Mutex::new(HashMap::default()),
-            supplied_families: Mutex::new(HashMap::default()),
             private_templates: OnceLock::new(),
             build_id: OnceLock::new(),
             bodies: Bodies {
@@ -4615,20 +4597,17 @@ impl Run<'_> {
         if let Some(owned) = b.owned.get() {
             return owned.as_ref();
         }
-        let Some((raw, hash)) = self.decode(b) else {
+        if self.decode(b).is_none() {
             p.bodies
                 .bad
                 .store(true, std::sync::atomic::Ordering::Relaxed);
             return None;
-        };
-        let key = self
-            .owned_std_key(def, b)
-            .or_else(|| self.package_owned_key(def, b));
+        }
         let mut named = None;
         let owned = b
             .owned
             .get_or_init(|| {
-                let (owned, of_bytes) = self.own_body(p, raw, *hash, key)?;
+                let (owned, of_bytes) = self.own_body(p, def)?;
                 named = of_bytes;
                 Some(owned)
             })
@@ -6018,25 +5997,6 @@ impl Env<'_> {
         self.run.decode(lazy).map(|b| &b.0)
     }
 
-    /// The methods and factories whose instances at `self_ty` run a body the
-    /// compiler writes, `method`'s first, then the cached helpers it calls
-    /// (a tuple's `Structure`, `crates/hd_mono/DESIGN.md` §13.6). Each
-    /// signature is the trait method's with `Self` replaced, so an
-    /// instance's arguments are the self type, then the trait's and the
-    /// method's own; its body is an instance's ([`Env::instance_body`]).
-    /// `None` when emission lowers the method itself
-    /// (`docs/compiler/type-checking.md` (trait solver) §3.9).
-    pub(crate) fn supplied_family(
-        &self,
-        method: DefId,
-        self_ty: Ty,
-    ) -> StageResult<Option<Vec<DefId>>> {
-        let family = self.raw_supplied_family(method, self_ty)?;
-        Ok(family
-            .filter(|family| family.index.contains_key(&method))
-            .map(|family| family.bodies.iter().map(|body| body.item).collect()))
-    }
-
     /// The private `by Structure` templates (`DbgStructural`,
     /// `WireStructural`), one row per method: the template's method, the
     /// trait's method and the trait; then the `Structure` trait, whose
@@ -6240,13 +6200,6 @@ impl Env<'_> {
             ItemData::Newtype(inner, ..) => Some(vec![self.low(*inner)]),
             _ => None,
         }
-    }
-}
-
-impl Env<'_> {
-    /// Trait `trait_`'s direct supertraits; none for any other item.
-    fn supertraits(&self, trait_: DefId) -> &[Ty] {
-        self.p.items.get(trait_).map_or(&[], Item::supertraits)
     }
 }
 

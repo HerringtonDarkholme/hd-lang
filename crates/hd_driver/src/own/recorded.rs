@@ -18,7 +18,7 @@ use hd_tir::Body;
 
 use super::reads::{Kind, Reads};
 use super::{Exclusive, Node};
-use crate::{Run, lock};
+use crate::{Env, lock};
 
 /// A fact as the stage wrote it (`pkg.program.memory`): bytes that the
 /// driver stores, compares and gives a later job, and does not read. None
@@ -115,28 +115,28 @@ impl Recorded {
     }
 
     /// `node`'s entry, for the one fact `kind` is of, which `reads` states.
-    fn read(&self, kind: Kind, run: &Run<'_>, node: Node, reads: &mut Reads) -> Entry {
+    fn read(&self, kind: Kind, env: &Env<'_>, node: Node, reads: &mut Reads) -> Entry {
         let e = self.entry(node);
-        reads.note(kind, run.stable_id(node), e.answer(kind));
+        reads.note(kind, env.name(node).id, e.answer(kind));
         e
     }
 
     /// What a call of `node` writes, where a walk found it
     /// ([`Kind::Memory`]).
-    pub(super) fn memory(&self, run: &Run<'_>, node: Node, reads: &mut Reads) -> Option<Section> {
-        self.read(Kind::Memory, run, node, reads).memory
+    pub(super) fn memory(&self, env: &Env<'_>, node: Node, reads: &mut Reads) -> Option<Section> {
+        self.read(Kind::Memory, env, node, reads).memory
     }
 
     /// The fields of each reference parameter's referent that `node` may
     /// touch ([`Kind::Fields`]).
-    pub(super) fn fields(&self, run: &Run<'_>, node: Node, reads: &mut Reads) -> Section {
-        self.read(Kind::Fields, run, node, reads).summary.fields
+    pub(super) fn fields(&self, env: &Env<'_>, node: Node, reads: &mut Reads) -> Section {
+        self.read(Kind::Fields, env, node, reads).summary.fields
     }
 
     /// The parameters `node`'s exclusive copy relies on
     /// ([`Kind::Exclusive`]).
-    pub(super) fn relies(&self, run: &Run<'_>, node: Node, reads: &mut Reads) -> u64 {
-        self.read(Kind::Exclusive, run, node, reads).summary.relies
+    pub(super) fn relies(&self, env: &Env<'_>, node: Node, reads: &mut Reads) -> u64 {
+        self.read(Kind::Exclusive, env, node, reads).summary.relies
     }
 
     /// `node`'s exclusive copy and the parameters it relies on, for
@@ -147,8 +147,8 @@ impl Recorded {
     }
 
     /// The value parameters `node`'s summary lends ([`Kind::Lent`]).
-    pub(super) fn lent(&self, run: &Run<'_>, node: Node, reads: &mut Reads) -> u64 {
-        self.read(Kind::Lent, run, node, reads).summary.lends
+    pub(super) fn lent(&self, env: &Env<'_>, node: Node, reads: &mut Reads) -> u64 {
+        self.read(Kind::Lent, env, node, reads).summary.lends
     }
 
     /// Records what a call of `node` writes.

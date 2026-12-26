@@ -18,7 +18,7 @@ use hd_intern::PathKind;
 use hd_tir::{Body, NONE};
 use hd_types::impls::OWN_TABLE;
 use hd_types::wire::{TableWriter, Tables, Told};
-use hd_types::{Ty, TyList};
+use hd_types::{AdtId, Ty, TyData, TyList};
 
 use super::Env;
 use super::opt_stage::Message;
@@ -105,20 +105,19 @@ impl Env<'_> {
     pub(super) fn known_names(&self, w: &mut Message<'_>) -> Option<()> {
         let known = &self.run.known;
         let mut tables = self.blank(w);
-        let (into_iter, next) = self.list_iteration();
         let [from_fn, from_list, push, with_capacity] = self.vector_constructors();
         let defs = [
             known.copy,
             known.clone,
             known.structure,
-            self.index_method(),
-            into_iter,
-            next,
-            self.source_trait(),
-            self.describer_trait(),
-            self.walker_trait(),
-            self.walker_data_variant(),
-            self.walker_data_member(),
+            known.index_method,
+            known.into_iter,
+            known.next,
+            known.source,
+            known.describer,
+            known.walker,
+            known.walker_data_variant,
+            known.walker_data_member,
             known.buffer,
             known.field,
             known.variant_record,
@@ -142,15 +141,25 @@ impl Env<'_> {
         let room = room_bytes(self.run.pool.target());
         // Two words, the low one first, as the wire form writes a `u64`.
         words.extend([(room & 0xffff_ffff) as u32, (room >> 32) as u32]);
-        for ty in [self.fact_items_type(), Some(self.fact_value_type())] {
+        // The fact list type, the list `Facts.items` shares, and `Facts`.
+        let pool = &self.run.pool;
+        let shared = (self.data_fields(known.facts)).and_then(|fields| fields.first().copied());
+        let items = shared.map(|shared| match pool.get(shared) {
+            TyData::Ref { inner, .. } => inner,
+            _ => shared,
+        });
+        let facts = TyData::Adt(AdtId::Declared(known.facts), TyList::EMPTY);
+        for ty in [items, Some(pool.intern_ty(&facts))] {
             words.push(match ty {
                 Some(ty) => tables.ty(ty).ok()?,
                 None => NONE,
             });
         }
-        let (start, push) = self.fact_builder();
-        words.push(row_of(&mut tables, start));
-        words.push(row_of(&mut tables, push));
+        // The list protocol a fact list is built by
+        // (`std-iter.literal.traits`): what starts a list, and what adds one
+        // item to it.
+        words.push(row_of(&mut tables, known.list_with_capacity));
+        words.push(row_of(&mut tables, known.list_push));
         let sealed = &self.run.known;
         for def in [
             sealed.any,
@@ -258,9 +267,7 @@ impl Env<'_> {
             "impls" => self.impls_of(r, t, w)?,
             "plans" => self.plans_of(r, t, w)?,
             "body" | "sole_caller" | "constant" => self.body_answer(kind, r, t, w)?,
-            "member" | "supplied" => {
-                self.structure_answer(kind, r, t, w)?;
-            }
+            "source" => self.write_source(t.def(r.u32())?, w),
             _ => return None,
         }
         Some(())
@@ -335,8 +342,6 @@ impl Env<'_> {
             hd_iface::put_item(w, tables, item).ok()?;
         } else {
             w.u32(tables.def(self.generics_owner(def)));
-            let gives = super::lock(&self.p.supplied_rets).get(&def).copied();
-            w.u32(gives.map_or(Some(NONE), |t| tables.ty(t).ok())?);
         }
         let Some(body) = typed else {
             return Some(());
@@ -492,32 +497,33 @@ impl Env<'_> {
         Some(())
     }
 
-    /// The answers the structure generator gives.
-    fn structure_answer(
-        &self,
-        kind: &str,
-        r: &mut Reader<'_>,
-        t: &Tables,
-        w: &mut Message<'_>,
-    ) -> Option<()> {
-        match kind {
-            "member" => {
-                let node = (t.def(r.u32())?, t.list(r.u32())?);
-                let family = self.supplied_walk_family(node).map(|family| (family, 0));
-                let family = family.or_else(|| self.generated_handle(node));
-                self.read_body(node.0, &mut w.reads);
-                let code = (family.as_ref()).and_then(|(f, at)| Some((f.bodies.get(*at)?, f.hash)));
-                self.write_code(code, w)?;
-            }
-            "supplied" => {
-                let node = (t.def(r.u32())?, t.list(r.u32())?);
-                let family = self.supplied_traversal(node);
-                let code = family.as_ref().map(|(f, at)| (&f.bodies[*at], f.hash));
-                self.write_code(code, w)?;
-            }
-            _ => return None,
+    /// Where item `def`'s checked body is from, for what the store calls the
+    /// instances made of it (`pkg.program.stored.Naming.source`). A name is a
+    /// part of a key, so it says no reads.
+    fn write_source(&self, def: DefId, w: &mut Message<'_>) {
+        let run = self.run;
+        let body = run.lazy_body(self.p, def);
+        let body = body.filter(|_| !self.collection_writes(def));
+        let source = body.and_then(|b| Some((b.wire.as_ref()?, b.tir_hash()?)));
+        let Some(((module, entry, at), hash)) = source else {
+            w.u8(0);
+            return;
+        };
+        let package = usize::from(run.table.modules[*module].package);
+        // The views show the owned form's node indices, which the body's own
+        // hash leaves out. Emission reads only whether one is present, so in
+        // any other build a body moved in its file keeps its entry.
+        let views = !run.host.render_tir.is_empty();
+        let std = package + 1 == run.table.packages.len();
+        let bits = [true, std, self.entry_root(def), run.fetched[package], views];
+        w.u8(u8::try_from(flags(&bits)).unwrap_or_default());
+        w.hash(hash);
+        if views {
+            let bytes = entry.get(at.clone()).unwrap_or_default();
+            let mut shown = hd_base::StableHasher::new("shown-body");
+            shown.bytes(bytes);
+            w.hash(shown.finish());
         }
-        Some(())
     }
 }
 

@@ -1,12 +1,19 @@
-## The bodies collection runs at facts it proved: a lookup's at its fact's
-## slot, and a function's at the facts its parameters carry
-## ([`FactFolds`]).
+## The bodies that collection makes and owns ([`FactFolds`]): those it runs at
+## facts it proved, a lookup's at its fact's slot and a function's at the facts
+## its parameters carry; and those the compiler writes for a function at a
+## type, a function reference's call and a dispatcher.
+##
+## A dev build keeps each written body's owned form in the store, as it keeps
+## an instance's, so a rebuild writes such a body again and runs the passes on
+## none that is as it was. The key is of the body as its writer gave it: what
+## the writer read to make it needs no record. Rustc's `mir_shims` is a query
+## like any other for the same reason.
 ##
 ## Cost: each is one body through the same passes as any instance, once per
-## body and facts.
+## body and facts, or one probe of the store.
 use pkg.hash.xxh3.Hash128
 use pkg.inline.calls.{Site, inline_sites, plain_call}
-use pkg.mono.env.{FactFold, FactFolds, Outcome, Stop, bug}
+use pkg.mono.env.{FactFold, FactFolds, Held, Outcome, Reads, Stop, bug, unsent}
 use pkg.mono.folds.{fold as fold_known, specialize}
 use pkg.mono.keys.canons
 use pkg.mono.lanes.Shape
@@ -18,12 +25,13 @@ use pkg.opt.structures.env.Cx
 use pkg.opt.types.Types
 use pkg.own.promote.promote
 use pkg.program.build.Build
-use pkg.program.passes.Factories
+use pkg.program.passes.{Factories, choose}
 use pkg.tir.body.{Body, INLINED, KIND_FACT, S_EXCLUSIVE, word}
 use pkg.tir.facts.params as params_of
+use pkg.tir.wire.write_body
 use pkg.types.intern.NONE
-use pkg.types.pool.Pool
-use pkg.types.wire.Reader
+use pkg.types.pool.{EMPTY_LIST, Pool}
+use pkg.types.wire.{Reader, writer}
 
 ## The stage's passes over one instance.
 pub trait Passes:
@@ -42,6 +50,12 @@ pub struct Folding:
     pub build: Build
     pub passes: *dyn Passes
     names: *mut (*Lookups?)
+
+# What the store has of a written body: its owned form, or the place that the
+# driver keeps one at.
+enum Stored:
+    Held(held: Held)
+    At(place: u32)
 
 # The declarations a lookup's body names, and the lookups.
 struct Lookups:
@@ -74,7 +88,7 @@ impl FactFolds for Folding:
     ) -> Outcome[FactFold?]:
         let .Some(body) = self.lookup(pool, def, args, slot, promoted & 1 != 0)? else:
             return .Ok(.None)
-        owned := self.owned(body, args, false)?
+        owned := self.owned(body, args, false, false)?
         .Ok(.Some(self.proven(owned, .None)))
 
     fn context(
@@ -158,7 +172,7 @@ impl FactFolds for Folding:
         # The base's summary and lent parameters hold: it is owned again
         # before its promotion is replayed, so a counted parameter it takes
         # by value still arrives lent.
-        let mut owned = self.owned(body, args, true)?
+        let mut owned = self.owned(body, args, false, true)?
         if promoted != 0:
             owned = promote(&owned, promoted, fn(t: u32) -> u32:
                 match pool.get(t):
@@ -166,6 +180,22 @@ impl FactFolds for Folding:
                     _ => t
             )
         .Ok(.Some(self.proven(owned, .Some(first))))
+
+    fn written(&self, b: Body, args: u32, reader: Reads) -> Outcome[Held]:
+        # A release build's passes read what the callees' summaries say, so
+        # their forms are for that program alone.
+        let place = NONE
+        if !self.build.whole:
+            match self.stored(&b, args, reader)?:
+                .Held(held) => return .Ok(held)
+                .At(at) => place = at
+        let mut reads = self.build.reads
+        reads.begin()
+        owned := self.owned(b, args, args == EMPTY_LIST, false)
+        frame := reads.end()
+        made := owned?
+        held := if place == NONE: NONE else: self.store(place, &made, frame)?
+        .Ok(Held { body: box(made), held })
 
 impl Folding:
     # Whether `def` is a lookup, which gives the fact or lends it.
@@ -191,6 +221,60 @@ impl Folding:
         let mut names = self.names
         *names = .Some(kept)
         kept
+
+    # What an earlier build kept of the owned form of `body`: its form, for
+    # who needs it, with the driver's number, or the place to keep it at.
+    fn stored(&self, body: &Body, args: u32, reader: Reads) -> Outcome[Stored]:
+        build := &self.build
+        let .Some(bytes) = write_body(body, &*build.pool, &*build.paths) else:
+            return bug("a written body with no wire form")
+        let mut tables = build.tables()
+        node := (
+            tables.def(&*build.paths, body.item),
+            tables.list(&*build.pool, &*build.paths, args),
+        )
+        let mut out = writer()
+        let mut told = build.told
+        tables.tell(&*build.paths, &mut *told, &mut out)
+        out.u32(node._0)
+        out.u32(node._1.unwrap_or(NONE))
+        out.u8(
+            match reader:
+                .Link => 0
+                .Scan => 1
+                .Always => 2
+        )
+        out.blob(&bytes)
+        let mut r = build.ask_body("c_written", &out.bytes)
+        form := r.u8()
+        number := r.u32()
+        let found: Stored? = match form:
+            0 => .Some(.At(number))
+            1 => .Some(.Held(Held { body: box(unsent()), held: number }))
+            _ =>
+                build.read_body(&mut r).map(fn(b): .Held(Held { body: box(b), held: number }))
+        match found:
+            .Some(found) if r.ok() => .Ok(found)
+            _ =>
+                build.decline("a written body's owned form")
+                bug("a written body does not read")
+
+    # Keeps `made` at `place`, with the answers that frame `frame` read: its
+    # number.
+    fn store(&self, place: u32, made: &Body, frame: u32) -> Outcome[u32]:
+        build := &self.build
+        let .Some(bytes) = write_body(made, &*build.pool, &*build.paths) else:
+            return bug("an owned body with no wire form")
+        let mut out = writer()
+        let mut told = build.told
+        build.tables().tell(&*build.paths, &mut *told, &mut out)
+        out.u32(place)
+        let mut reads = build.reads
+        build.write_reads(&reads.notes_of(frame), &mut out)
+        out.blob(&bytes)
+        let mut r = build.ask_body("c_store", &out.bytes)
+        number := r.u32()
+        if r.ok(): .Ok(number) else: bug("the driver kept no owned form")
 
     # The lookup `def` at `args` for the fact in `slot`, after inlining.
     fn lookup(
@@ -240,19 +324,24 @@ impl Folding:
             return bug("an instance does not read")
         found
 
-    # `body`, its item's instance at `args`, after the ownership passes;
-    # `declared` when its declared parameters and result are still its own.
-    # The driver owns what it calls first, whose summaries the passes read.
-    fn owned(&self, body: Body, args: u32, declared: bool) -> Outcome[Body]:
+    # `body`, its item's instance at `args`, or `shared` by all its instances,
+    # after the ownership passes; `declared` when its declared parameters and
+    # result are still its own. The driver owns what it calls first, whose
+    # summaries a release build's passes read.
+    fn owned(&self, body: Body, args: u32, shared: bool, declared: bool) -> Outcome[Body]:
         build := &self.build
         let mut tables = build.tables()
         let mut nodes = [(body.item, args)]
-        nodes.append(&mut self.passes.runs(&body))
+        if build.whole:
+            # A call chosen through a bound runs what the closed type has.
+            let mut chosen = body.clone()
+            choose(build, &mut chosen)
+            nodes.append(&mut self.passes.runs(&chosen))
         let mut words = [u32(nodes.len())]
         for (def, args) in &nodes:
             words.push(tables.def(&*build.paths, def))
             words.push(tables.list(&*build.pool, &*build.paths, args).unwrap_or(NONE))
-        words.push(if body.kind == KIND_FACT: 1 else: 0)
+        words.push(if shared: 1 else: 0)
         words.push(if declared: 1 else: 0)
         let (mut how, _) = build.ask("c_settling", &tables, &words)
         sound(self.passes.own(body, args, &mut how))
