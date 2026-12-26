@@ -678,6 +678,12 @@ pub fn call_needs(
 
 # A call of a function whose row is found with this body's.
 fn open_needs(ck: &mut Ck, edge: Edge, n: usize) -> Result[void, Declined]:
+    match ck.m.given_rows.get(&edge.callee).copied():
+        .Some(row) =>
+            seen := normal_row_of(ck, at_args(&mut ck.names.pool, &edge, row))
+            less := ck.m.keys.less(&mut *ck.m.u, seen, edge.minus)
+            return check_row(ck, less, n)
+        .None => pass
     let mut minus = RowData { keys: [], params: [] }
     let k = ck.rows.len()
     while k > 0:
@@ -728,6 +734,9 @@ fn open_needs(ck: &mut Ck, edge: Edge, n: usize) -> Result[void, Declined]:
 pub fn row_now(ck: &mut Ck, def: u32) -> u32?:
     if is_local(def):
         return ck.m.pending.local(def)
+    match ck.m.given_rows.get(&def):
+        .Some(row) => return .Some(*row)
+        .None => pass
     known := &mut *ck.m.known_rows
     match known.get(&def).copied():
         .Some(row) =>
