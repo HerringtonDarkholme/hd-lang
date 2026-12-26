@@ -1032,10 +1032,9 @@ impl hd_wasm::ported::Emitter for Emit<'_> {
             c: self.c_tables,
             given: std::cell::RefCell::default(),
         };
-        let mut notes = Vec::new();
         let answer = self::units(bytes, &mut |request| {
             let request = String::from_utf8_lossy(request);
-            let given = (self.env).link_answer(&request, &mut notes, &mut told, &of_link);
+            let given = (self.env).link_answer(&request, &mut told, &of_link);
             #[cfg(feature = "testing")]
             recording.answered(&given);
             given
@@ -1043,15 +1042,7 @@ impl hd_wasm::ported::Emitter for Emit<'_> {
         .map_err(bug)?;
         #[cfg(feature = "testing")]
         recording.done();
-        let (run, p) = (self.env.run, self.env.p);
-        let reads = |of: &[u32]| {
-            let of: Option<Vec<_>> = of.iter().map(|&n| notes.get(n as usize)).collect();
-            let of = of?;
-            let read = run.record_link(p, &mut || of.iter().for_each(|note| note.read()));
-            Some(read.map(Into::into))
-        };
-        let units =
-            hd_wasm::ported::read_units(&answer, link, self.pool, self.paths, self.syms, &reads)?;
+        let units = hd_wasm::ported::read_units(&answer, link, self.pool, self.paths, self.syms)?;
         hd_base::work::add(Counter::StageUnits, units.len() as u64);
         Ok(units)
     }

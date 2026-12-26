@@ -65,8 +65,15 @@ pub struct Process:
     pub dead: bool = false
     ## Whether the program may not change the disk.
     pub readonly: bool = false
+    ## Whether its listings lack the markers of writers: a system may leave
+    ## out a file that is made while it lists the directory, and yet give one
+    ## that is made later.
+    pub blind: bool = false
     # Runs once, before the change of the disk with this number.
     pause: (usize, fn!() -> void)? = .None
+    # Runs once, before the operation with this number.
+    stop: (usize, fn!() -> void)? = .None
+    operations: usize = 0
     # Lets the other tasks run before each operation, now and then.
     shuffled: (*mut SeededRandom)? = .None
 
@@ -168,6 +175,22 @@ impl Process:
     pub fn before(*mut self, change: usize, action: fn!() -> void) -> void:
         self.pause = .Some((change, action))
 
+    # Whether a program is a shard's writer now.
+    fn writes_a_shard(&self) -> bool:
+        world := self.world
+        writers := [for h in &world.open if h.path.ends_with(".lock") => h.id]
+        world.held.iter().any(fn(h): writers.contains(&h.handle))
+
+    ## Runs `action` once, before this program's operation number `operation`,
+    ## which may change nothing, or before the next one at which nobody writes
+    ## to a shard, since `action` may wait for its lock. Tells through [`Process.waits`] whether it
+    ## still waits for one.
+    pub fn stop_at(*mut self, operation: usize, action: fn!() -> void) -> void:
+        self.stop = .Some((operation, action))
+
+    pub fn waits(&self) -> bool:
+        self.stop.is_some()
+
     ## Mixes this program's operations with those of the tasks beside it.
     pub fn shuffle(*mut self, seed: u64) -> void:
         self.shuffled = .Some(SeededRandom::new(seed))
@@ -180,6 +203,13 @@ impl Process:
 
     # Whether the program lives to do its next operation.
     fn step!(*mut self) -> bool:
+        self.operations += 1
+        match self.stop:
+            .Some((operation, action)) =>
+                if operation <= self.operations && !self.writes_a_shard():
+                    self.stop = .None
+                    action!()
+            .None => pass
         match self.shuffled:
             .Some(random) =>
                 draw := random.next_u64() % 12
@@ -262,7 +292,10 @@ impl FsRead for Drive:
     fn list_dir!(&self, path: Path) -> Result[List[Entry], FsError]:
         self.step!(path)?
         self.process.counts.listed += 1
-        self.world().files.list_dir!(path)
+        let mut all = self.world().files.list_dir!(path)?
+        if self.process.blind:
+            all.retain(fn(e): !e.name.ends_with(".pending"))
+        .Ok(all)
 
     fn stat!(&self, path: Path) -> Result[Entry?, FsError]:
         self.lstat!(path)

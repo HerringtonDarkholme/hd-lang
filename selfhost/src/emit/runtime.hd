@@ -86,6 +86,11 @@ pub fn runtime_items(checked: bool, report: bool) -> List[(string, string)]:
             out.push((module, *name))
     out
 
+## The module of them whose initializer runs before the others': the
+## report's starts its observer.
+pub fn first_module(checked: bool, report: bool) -> string:
+    if checked && report: REPORT else if checked: CHECKED else: ALLOC
+
 ## std's hooks (`std/rt.checked`). Each gives back the value it is told of, or
 ## takes what the code no longer needs.
 @derive(Eq, Debug, Clone)

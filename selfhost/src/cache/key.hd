@@ -19,6 +19,7 @@ pub enum Kind:
     Unit
     Uses
     Scans
+    Decls
 
 let KINDS: List[Kind] = [
     .Iface,
@@ -33,6 +34,7 @@ let KINDS: List[Kind] = [
     .Unit,
     .Uses,
     .Scans,
+    .Decls,
 ]
 
 impl Kind:
@@ -50,6 +52,7 @@ impl Kind:
             .Unit => 9
             .Uses => 10
             .Scans => 11
+            .Decls => 12
 
     ## Whether a pack may hold the kind.
     pub fn packed(self) -> bool:
@@ -117,7 +120,7 @@ tests:
         for (number, kind) in KINDS.iter().enumerate():
             assert_equal(usize(kind.number()), number)
             assert_equal(kind_of(u16(number)), .Some(*kind))
-        assert_equal(kind_of(12), .None)
+        assert_equal(kind_of(13), .None)
 
     it("only 32 lowercase hexadecimal digits name a key"):
         name := Hash128 { lo: 0xff, hi: 1 }

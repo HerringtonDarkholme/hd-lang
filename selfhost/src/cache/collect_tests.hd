@@ -162,6 +162,47 @@ tests:
             done := w.run!(fn!(): collected!())
             assert_equal(done.after, counted!(w))
 
+    # A run beside others appends each entry to one pack, which has no footer
+    # before the run ends. Its first entries are replaced, so that a collection
+    # finds the pack worth making smaller.
+    it("a run that ends at any step of a collection loses no entry"):
+        for (early, blind) in [(0usize, false), (30, false), (0, true), (30, true)]:
+            let operation: usize = 1
+            while true:
+                w := world()
+                w.run!(fn!(): publish!(200..230)).unwrap()
+                running := w.process()
+                store := running.go!(fn!():
+                    store := fresh()
+                    if early > 0:
+                        store.append!(puts(0..early)).unwrap()
+                    store
+                )
+                if early > 0:
+                    w.run!(fn!(): publish!(0..20)).unwrap()
+                collecting := w.process()
+                collecting.blind = blind
+                ending := fn!() -> void:
+                    running.go!(fn!():
+                        store.append!(puts(30..60)).unwrap()
+                        store.finish!().unwrap()
+                    )
+                collecting.stop_at(operation, ending)
+                collecting.run!(fn!(): _ := collected!())
+                if collecting.waits():
+                    break
+                kept := w.run!(
+                    fn!():
+                        (
+                            found!(fresh(), 0..early)
+                            + found!(fresh(), 30..60)
+                            + found!(fresh(), 200..230)
+                        )
+                )
+                assert_equal((blind, operation, kept), (blind, operation, early + 60))
+                operation += 1
+            assert(operation > 50)
+
     it("only one automatic collection an hour, unless the cap falls"):
         w := aged!()
         cap := counted!(w)

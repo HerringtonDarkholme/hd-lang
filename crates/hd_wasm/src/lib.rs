@@ -174,7 +174,7 @@ pub struct Input<'a> {
 /// kept between links, as rustc keeps a codegen unit's work product. Every
 /// input of a unit's emission is in its key, in the instances it reads,
 /// or in what it reads of other bodies' summaries and checked bodies,
-/// which the store records ([`UnitStore::record`]) and checks again
+/// which the store keeps ([`UnitStore::reads`]) and checks again
 /// (`crates/hd_wasm/DESIGN.md` §23.41).
 pub trait UnitStore: Sync {
     /// What every unit's key holds of the run: the toolchain, the
@@ -203,14 +203,11 @@ pub trait UnitStore: Sync {
     /// parts. `put` and `get` of one key pass the same list.
     fn get(&self, key: Hash128, known: &[Ty]) -> Option<StoredUnit>;
     fn put(&self, key: Hash128, unit: &StoredUnit, known: &[Ty]);
-    /// Runs `f`, recording what it reads of other bodies through the
-    /// environment (a release summary, a checked body), each with its
-    /// answer; `None` when it cannot be stored.
-    fn record(&self, f: &mut dyn FnMut()) -> SummaryReads;
-    /// Adds `reads`, which [`UnitStore::record`] gave on this link, to the
-    /// recording running on this thread: a fact shared between units, made
-    /// by the first that asks, is read by each.
-    fn absorb(&self, reads: Option<&[u8]>);
+    /// What a unit's emission read of other bodies, as its entry keeps it:
+    /// what the stage states of its answers (`stated`, a release summary, a
+    /// checked body, each with its answer), and the checked bodies of the
+    /// items `bodies`. `None` when it cannot be stored.
+    fn reads(&self, stated: &[u8], bodies: &[DefId]) -> Option<Vec<u8>>;
     /// Whether every read in `reads` still has its recorded answer.
     fn unchanged(&self, reads: &[u8]) -> bool;
     /// Whether each reused unit is emitted again and compared, as the
@@ -228,34 +225,8 @@ pub struct StoredUnit {
     pub reads: Vec<(Hash128, Hash128)>,
     pub tys: Vec<Ty>,
     pub bytes: Vec<u8>,
-    /// What its emission read of other bodies ([`UnitStore::record`]).
+    /// What its emission read of other bodies ([`UnitStore::reads`]).
     pub summaries: Vec<u8>,
-}
-
-/// What a step of the link read of other bodies ([`UnitStore::record`]),
-/// encoded by the store; `None` where it may not be stored.
-pub type SummaryReads = Option<std::sync::Arc<[u8]>>;
-
-/// Runs `f`, recording its reads when the link has a unit store. A store
-/// that does not run `f` leaves it unrecorded, so its result is never
-/// stored.
-pub(crate) fn recorded<T>(input: &Input<'_>, mut f: impl FnMut() -> T) -> (T, SummaryReads) {
-    let Some(store) = input.units else {
-        return (f(), None);
-    };
-    let mut out = None;
-    let reads = store.record(&mut || out = Some(f()));
-    match out {
-        Some(value) => (value, reads),
-        None => (f(), None),
-    }
-}
-
-/// [`UnitStore::absorb`] of `reads`, when the link has a unit store.
-pub(crate) fn absorb(input: &Input<'_>, reads: &SummaryReads) {
-    if let Some(store) = input.units {
-        store.absorb(reads.as_deref());
-    }
 }
 
 /// The most bytes `std.rt.memory`'s `room` gives one room, its

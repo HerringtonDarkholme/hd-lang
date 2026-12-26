@@ -1,0 +1,63 @@
+## What the passes of an instance start from: a body that the compiler wrote
+## for it, or its item's checked one (`pkg.program.made`), and what the first
+## passes do with it. The driver says of an instance only which it is.
+##
+## Cost: at most one question for the instance, and one for its item.
+use pkg.hash.xxh3.Hash128
+use pkg.opt.structures.env.Traversal
+use pkg.program.build.Build
+use pkg.program.facts.{BUILDS, WALKS}
+use pkg.program.items.generated
+use pkg.program.made.source
+use pkg.tir.body.Body
+use pkg.types.pool.EMPTY_LIST
+
+pub struct Start:
+    pub body: Body
+    pub hash: Hash128
+    ## The generic local functions it is the code of.
+    pub subs: List[usize]
+    ## Whether its places have no roots yet, as the generator leaves them.
+    pub rootless: bool
+    ## Which traversal every caller of it shares, whose hooks are copied into
+    ## it first.
+    pub shared: Traversal?
+    ## Whether its own calls of `Structure` are the compiler's walk at their
+    ## receiver, as those of a private template's method are.
+    pub walks: bool
+
+## What instance `(def, args)` starts from; `.None` for one with no body.
+pub fn start(build: &Build, def: u32, args: u32) -> Start?:
+    match build.generated(def, args):
+        .Some(own) =>
+            # A remote trait's method may have the name of one of these.
+            let shared: Traversal? = .None
+            if build.paths.parent(def) == build.known.structure:
+                shared = match build.paths.segment(def):
+                    "walk" => .Some(.Walk)
+                    "build" => .Some(.Build)
+                    _ => .None
+            rootless := match shared:
+                .Some(.Walk) => false
+                _ => true
+            return .Some(
+                Start {
+                    body: own.body.clone(),
+                    hash: own.hash,
+                    subs: [],
+                    rootless,
+                    shared,
+                    walks: false,
+                },
+            )
+        .None => pass
+    let (from, subs) = source(build, def, args)?
+    made := generated(&*build.paths, def)
+    let shared: Traversal? = if made == WALKS:
+        .Some(.Walk)
+    else if made == BUILDS:
+        .Some(.Build)
+    else:
+        .None
+    walks := args != EMPTY_LIST && build.known.templates.iter().any(fn(t): t.own == def)
+    .Some(Start { body: from.body, hash: from.hash, subs, rootless: false, shared, walks })
