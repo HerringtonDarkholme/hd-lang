@@ -381,6 +381,8 @@ impl Run<'_> {
                 12 => self.rows.release(at),
                 14 => {
                     lock(&self.looping.judges).insert(at, r.str().to_owned());
+                    // cost: one task for each job over several modules, which the
+                    // stage asks for once a run.
                     spawn(sp, TaskKind::Together(u32_of(at)), 0, None);
                 }
                 15 => {
