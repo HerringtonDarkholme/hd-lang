@@ -2653,3 +2653,4 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2026-12-26 | kept summaries (#3384) | std | `map.keys().copied().to_list()`. | `unknown-method`: no method `to_list` | No: no near method is named. | `[for k in map.keys() => *k]`. | Opus 5.6 |
 | 2026-12-26 | questions as bytes (#3384) | types | `for mark in [.None, .Some(8u8)]:`. | `missing-contextual-enum-type`: `.None` needs an expected enum type | Yes | A binding of type `List[u8?]` first. | Opus 5.6 |
 | 2026-12-26 | questions as bytes (#3384) | reference | `assert_equal(*sent, expected)` for a `*mut List[u8]`. | `move-out-of-place` | Yes | `sent.clone()`. | Opus 5.6 |
+| 2026-12-26 | facts as bytes (#3384) | reference | `.Some((relies, _)) => *relies` for a `u64` in a tuple, in a `match` on a borrow. | `type-mismatch`: `*` reads through a reference, found u64 | Yes | `relies`. | Opus 5.6 |

@@ -1512,7 +1512,7 @@ struct Run<'a> {
     verify_tir: bool,
     /// The release summaries of the bodies the passes ran over
     /// (`own.rs`); `None` in a dev build, which computes none.
-    summaries: Option<Box<own::Summaries>>,
+    summaries: Option<Box<own::recorded::Summaries>>,
     /// Each type's `canon` digest, for the instance store keys
     /// (`hd_wasm`'s units): a type shared by many instances'
     /// arguments is digested once per run.

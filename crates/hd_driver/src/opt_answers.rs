@@ -9,6 +9,7 @@
 //! what used it again.
 
 use super::own::reads::Reads;
+use super::own::recorded::Fact;
 
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, Hash128, SliceSort as _};
@@ -259,13 +260,9 @@ impl Env<'_> {
         for _ in 0..r.count() {
             let node = (t.def(r.u32())?, t.list(r.u32())?);
             if kind == "summarized" {
-                let summary: super::own::EffectWords = std::array::from_fn(|_| r.u32());
-                // The first is kept: a second says the same.
-                all.effects_found(node, summary);
-            } else if let Some(summary) = opt(all.effects_of(node), w) {
-                for word in summary {
-                    w.u32(word);
-                }
+                all.tell(node, Fact::Effects, r.blob().into());
+            } else if let Some(told) = opt(all.get(node, Fact::Effects), w) {
+                w.blob(&told);
             } else {
                 self.write_source(node.0, w);
             }

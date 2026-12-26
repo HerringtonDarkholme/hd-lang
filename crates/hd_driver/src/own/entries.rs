@@ -429,7 +429,7 @@ impl Env<'_> {
     fn passed(&self, n: Node, made: StageResult<Passed>, named: Option<Named>) -> Owned {
         let made = made.map(|(made, hash)| {
             if let Some(all) = &self.run.summaries {
-                all.recorded.keep(n, made.summary, made.exclusive);
+                all.keep(n, made.summary, made.exclusive);
             }
             (made.body, hash)
         });
@@ -488,9 +488,10 @@ impl Env<'_> {
         for _ in members {
             let (hash, summary) = (r.hash(), Summary::read(&mut r));
             let (owned, named) = body()?;
-            let exclusive = match summary.relies {
-                0 => None,
-                _ => Some(body()?.0),
+            let exclusive = if summary.has_copy() {
+                Some(body()?.0)
+            } else {
+                None
             };
             let made = Decided {
                 body: owned,
