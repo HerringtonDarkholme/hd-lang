@@ -186,11 +186,6 @@ pub fn is_wrapper(l: &Linker, id: u32) -> bool:
         .Helper(_) => l.action(id) == .Some(CountAction.Release)
         _ => false
 
-## The subject and the reason of a count that the source itself calls.
-pub fn source_call(action: &CountAction) -> (string, Reason):
-    block := *action == CountAction.Free
-    (if block: "block" else: "counted reference", Reason.Conservative("source call"))
-
 fn counts(l: &Linker, id: u32, f: &Func, places: &List[(u32, u32)]) -> List[CountOperation]:
     wrapper := is_wrapper(l, id)
     let mut sites: Set[u32] = Set::new()
@@ -214,7 +209,7 @@ fn counts(l: &Linker, id: u32, f: &Func, places: &List[(u32, u32)]) -> List[Coun
                     continue
         let (subject, reason) = match note:
             .Some(n) => (n.subject.clone(), n.reason.clone())
-            .None => source_call(&action)
+            .None => action.source_call()
         out.push(
             CountOperation { offset, origin: source_origin(f, origin), action, subject, reason },
         )
