@@ -3,6 +3,7 @@
 import { existsSync } from "node:fs";
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { decompress } from "fzstd";
 import {
   exampleInput,
   granted,
@@ -51,14 +52,17 @@ export async function exampleChecker(assets: string) {
   // cost: scan only the playground assets once per build.
   const files = await readdir(assets);
   const std = files.find((name) => /^hd-std-[0-9a-f]{64}\.bundle$/.test(name));
-  if (!std || !files.includes("hd_web.wasm")) {
+  if (!std || !files.includes("hd_web.wasm.zst")) {
     return undefined;
   }
-  const wasm = await readFile(join(assets, "hd_web.wasm"));
+  const wasm = await readFile(join(assets, "hd_web.wasm.zst"));
   const prior = previous?.std === std && previous.wasm.equals(wasm) ? previous.results : undefined;
   const cache = new Map<string, LinkResult>();
   previous = { wasm, std, results: cache };
-  const { instance } = await instantiateCompiler(wasm, await readFile(join(assets, std)));
+  const { instance } = await instantiateCompiler(
+    decompress(wasm) as Uint8Array<ArrayBuffer>,
+    await readFile(join(assets, std)),
+  );
   return (example: Example): boolean => {
     delete example.diagnostic;
     if (!runnable(example)) {
