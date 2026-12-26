@@ -1,0 +1,15 @@
+# test: a generic local function calls itself at another type
+# Spec 07 Recursion: a local function whose result is its parameter's type.
+# expect-stdout: z
+use std.console.{Console, println}
+
+fn f(k: i32) -> string:
+    fn a[T](x: T, n: i32):
+        g := fn() -> string: a("s", n - 1)
+        if n == 2:
+            _ := g()
+        x
+    a("z", k)
+
+pub fn main() -> void $ Console:
+    println(f(2))

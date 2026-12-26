@@ -2,9 +2,9 @@
 ## that writes no row has its row in its type, and a closure's row holds those
 ## of what it calls, but a function's least row is found once each function of
 ## its cycle is checked (`req.row.omitted.cycle`). Until then such a row stands
-## as a row parameter of an owner that no declaration has, one for each call
-## or value ([`stand`]), as Rust hd's proxy rows do. Once the rows are found
-## ([`found`]), each type of each body takes them (`needs.fill`).
+## as a row parameter of an owner that no declaration has, one for each call or
+## value ([`stand`]). Once the rows are found ([`found`]), each type of each
+## body takes them (`needs.fill`).
 ##
 ## The row of a local function or closure that its own body names stands in
 ## the same way, as that of a callee past every definition
@@ -17,11 +17,14 @@
 use std.collections.Set
 use std.mem.replace
 use std.text.Parse
+use pkg.check.bounds.Bounds
+use pkg.check.normalize.normal_row
 use pkg.check.rows.keys.RowKeys
-use pkg.check.rows.solve.{Edge, at_args}
+use pkg.check.rows.solve.{Edge, MAX_KEY_DEPTH, at_args, key_depth}
+use pkg.resolve.scc.components
 use pkg.resolve.state.Unit
 use pkg.types.intern.NONE
-use pkg.types.pool.{EMPTY_LIST, Pool, RowData, RowParam}
+use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, Pool, RowData, RowParam}
 
 # The first of the owners of pending rows, past every definition.
 let FIRST: u32 = 0xF0000000
@@ -72,6 +75,36 @@ impl Pending:
     ## of the pending rows of `t` too, whose substitution waits for the rows.
     ## Cost: a visit to each distinct part of `t` and of those arguments.
     pub fn put(&mut self, pool: &mut Pool, t: u32, with_: fn(u32, u16) -> u32?) -> u32:
+        self.rebuild(pool, t, {}, with_)
+
+    ## `t`, which nothing solves further, with the type that `known` gives in
+    ## place of each argument of its pending rows. Cost: as [`Pending.put`].
+    pub fn closed(&mut self, pool: &mut Pool, t: u32, known: Map[u32, u32]) -> u32:
+        self.rebuild(pool, t, known, fn(_owner: u32, _index: u16) -> u32?: .None)
+
+    ## The arguments of the pending rows of `t`, and of those that they hold.
+    pub fn args_in(&self, pool: &mut Pool, t: u32) -> List[u32]:
+        let mut out: List[u32] = []
+        let mut met: Set[usize] = Set::new()
+        let mut work = self.in_types(pool, &[t])
+        while true:
+            let .Some(k) = work.pop() else:
+                break
+            if !met.insert(k):
+                continue
+            e := self.edges[k].clone()
+            out.extend(pool.list_items(e.args))
+            out.extend(pool.list_items(e.owner_args))
+            work.extend(self.held(pool, &e))
+        out
+
+    fn rebuild(
+        &mut self,
+        pool: &mut Pool,
+        t: u32,
+        known: Map[u32, u32],
+        with_: fn(u32, u16) -> u32?,
+    ) -> u32:
         let made: *mut Map[usize, u32] = box({})
         if !self.edges.is_empty():
             let mut met: Set[usize] = Set::new()
@@ -93,8 +126,8 @@ impl Pending:
                     else:
                         with_(owner, index)
                 let mut now = e.clone()
-                now.args = put_list(pool, e.args, own)
-                now.owner_args = put_list(pool, e.owner_args, own)
+                now.args = put_list(pool, e.args, &known, own)
+                now.owner_args = put_list(pool, e.owner_args, &known, own)
                 now.minus = pool.subst_row(e.minus, own)
                 if now != e:
                     row := self.stand(pool, now)
@@ -219,11 +252,12 @@ pub fn waits(params: &List[RowParam]) -> bool:
 pub fn is_local(callee: u32) -> bool:
     callee >= LOCAL && callee < FIRST
 
-# The types of `list`, each with what `with_` gives for its parameters.
-fn put_list(pool: &mut Pool, list: u32, with_: fn(u32, u16) -> u32?) -> u32:
+# The types of `list`, each as `known` has it and with what `with_` gives for
+# its parameters.
+fn put_list(pool: &mut Pool, list: u32, known: &Map[u32, u32], with_: fn(u32, u16) -> u32?) -> u32:
     let mut out: List[u32] = []
     for t in pool.list_items(list):
-        out.push(pool.subst(t, with_))
+        out.push(pool.subst(known.get(&t).copied().unwrap_or(t), with_))
     pool.list(&out)
 
 fn number(owner: u32, index: u16) -> usize:
@@ -231,14 +265,19 @@ fn number(owner: u32, index: u16) -> usize:
 
 ## The rows that `pending` stands for, by number and each as the argument of a
 ## row parameter, where `rows` holds those of the functions; `NONE` for one of
-## a function without a row there. The arguments of a pending row, and the row
-## of a local function, may hold others, which are found first.
+## a function without a row there. Second are the numbers of those whose keys
+## hold the row itself, which has no end: they are empty here.
+##
+## A row may need others, and itself. Each component of them is solved on its
+## own, those that it needs first, from empty rows up to the least ones
+## (`req.row.omitted.cycle`). Cost: as [`pkg.check.rows.solve.least_rows`].
 pub fn found(
-    u: &mut Unit,
+    b: &mut Bounds,
     keys: &mut RowKeys,
     pending: &mut Pending,
     rows: &Map[u32, u32],
-) -> *List[u32]:
+) -> (*List[u32], List[usize]):
+    let mut u = b.u
     # Each callee's row at its arguments first, which may stand for more.
     let mut wholes: List[u32] = []
     let k: usize = 0
@@ -247,43 +286,66 @@ pub fn found(
         pool := &mut u.names.pool
         wholes.push(
             match pending.local(e.callee).or(rows.get(&e.callee).copied()):
-                .Some(row) => pending.at_args(pool, &e, row)
+                .Some(row) => normal_row(b, pending.at_args(pool, &e, row))
                 .None => NONE
         )
         k += 1
-    let out: *mut List[u32] = box([for _ in &wholes => NONE])
-    let mut state = [for _ in &wholes => 0u8]
-    for first in 0..out.len():
-        let mut work = [first]
+    pool := &mut u.names.pool
+    let mut needs: List[List[usize]] = []
+    for i in 0..wholes.len():
+        let mut parts = [pool.intern_ty(&.Row(pending.edges[i].minus))]
+        if wholes[i] != NONE:
+            parts.push(pool.intern_ty(&.Row(wholes[i])))
+        needs.push(pending.in_types(pool, &parts))
+    empty := pool.intern_ty(&.Row(EMPTY_ROW))
+    let out: *mut List[u32] = box([for w in &wholes => if *w == NONE: NONE else: empty])
+    let mut endless: List[usize] = []
+    groups := components(&needs)
+    let mut of = [for _ in &wholes => 0usize]
+    for (g, group) in groups.iter().enumerate():
+        for i in group:
+            of[*i] = g
+    let mut readers: List[List[usize]] = [for _ in &wholes => []]
+    for i in 0..needs.len():
+        for p in &needs[i]:
+            if of[*p] == of[i]:
+                readers[*p].push(i)
+    let mut waiting = [for _ in &wholes => true]
+    for group in &groups:
+        let mut work = [for i in group if wholes[*i] != NONE => *i]
         while true:
-            let .Some(k) = work.last() else:
+            let .Some(i) = work.pop() else:
                 break
-            if state[k] == 2:
-                _ := work.pop()
+            waiting[i] = false
+            let (whole, minus) = (wholes[i], pending.edges[i].minus)
+            names := &mut u.names.pool
+            let row: u32? = match (put_row(names, whole, out), put_row(names, minus, out)):
+                (.Some(need), .Some(less)) => .Some(keys.less(u, need, less))
+                _ => .None
+            if row.is_some_and(fn(r): grows(pending, &mut u.names.pool, whole, r)):
+                endless.extend(group.clone())
+                for j in group:
+                    out[*j] = empty
+                break
+            now := match row:
+                .Some(r) => u.names.pool.intern_ty(&.Row(r))
+                .None => NONE
+            if now == out[i]:
                 continue
-            pool := &mut u.names.pool
-            if state[k] == 0:
-                state[k] = 1
-                let mut parts = pending.held(pool, &pending.edges[k])
-                if wholes[k] != NONE:
-                    parts.extend(
-                        [for p in pool.row_data(wholes[k]).params if pending.holds(
-                            p.owner,
-                            p.index,
-                        ) => number(p.owner, p.index)],
-                    )
-                work.extend([for p in &parts if state[*p] == 0 => *p])
-                continue
-            state[k] = 2
-            _ := work.pop()
-            if wholes[k] == NONE:
-                continue
-            match put_row(pool, wholes[k], out):
-                .Some(need) =>
-                    less := keys.less(u, need, pending.edges[k].minus)
-                    out[k] = u.names.pool.intern_ty(&.Row(less))
-                .None => pass
-    out
+            out[i] = now
+            for r in &readers[i]:
+                if !waiting[*r] && wholes[*r] != NONE:
+                    waiting[*r] = true
+                    work.push(*r)
+    (out, endless)
+
+# Whether the row `row`, got from `whole`, has a key that a pending row in the
+# keys of `whole` made deeper than any that a program writes.
+fn grows(pending: &Pending, pool: &mut Pool, whole: u32, row: u32) -> bool:
+    keys := pool.row_data(whole).keys
+    if pending.in_types(pool, &keys).is_empty():
+        return false
+    pool.row_data(row).keys.any(fn(k: &u32): key_depth(pool, *k, rows=true) > MAX_KEY_DEPTH)
 
 ## What the parameter `index` of `owner` becomes, with `lacks` set for a row
 ## that was not found.
@@ -302,6 +364,15 @@ pub fn put_type(pool: &mut Pool, t: u32, found: *List[u32]) -> u32?:
     lacks := box(false)
     made := pool.subst(t, fn(owner: u32, index: u16) -> u32?: argument(found, owner, index, lacks))
     if *lacks: .None else: .Some(made)
+
+## [`put_type`] for an error to name, where a row that was not found, as one of
+## a call whose types the body left open, shows as none.
+pub fn type_to_name(pool: &mut Pool, t: u32, found: *List[u32]) -> u32:
+    empty := pool.intern_ty(&.Row(EMPTY_ROW))
+    pool.subst(t, fn(owner: u32, index: u16) -> u32?:
+        lacks := box(false)
+        argument(found, owner, index, lacks).or(if *lacks: .Some(empty) else: .None)
+    )
 
 ## `row` with the rows `found` in place of the pending ones; `.None` when one
 ## of them was not found.

@@ -164,7 +164,7 @@ fn factories(
         out.bodies.push(body)
 
 fn generated_item(def: u32, name: u32, owner: u32, sig: FnSig) -> Item:
-    Item { def, name, public: false, data: .Method(owner, sig, true, CallAttrs {}) }
+    Item { def, name, public: false, data: .Method(owner, box(sig), true, CallAttrs {}) }
 
 ## The signature `sig` with `f` applied to its types and bounds.
 pub fn subst_sig(names: *mut Names, sig: &FnSig, f: fn(u32, u16) -> u32?) -> FnSig:

@@ -156,6 +156,11 @@ pub trait Backward:
     ## Root block `blk`'s end, where a path falls out of its sub-body.
     fn end(&mut self, b: &Body, blk: u32, s: &mut BitArena, live: usize) -> void:
         pass
+    ## Whether statement `x`, with all that it runs, leaves every state as it
+    ## is and has nothing to record: the walk goes past it. No path leaves it
+    ## but to the next statement.
+    fn passes(&self, x: u32) -> bool:
+        false
 
 enum Action:
     Nothing
@@ -296,9 +301,9 @@ impl Graph:
     fn link(&mut self, from: usize, to: usize) -> void:
         self.next.link(from, word(to))
 
-    # Cost: the instructions of `root`'s sub-body, and the entries the
-    # last sub-body touched.
-    fn build(&mut self, b: &Body, root: u32) -> void:
+    # Without the statements that the analysis passes. Cost: the instructions
+    # of `root`'s sub-body, and the entries the last sub-body touched.
+    fn build[A < Backward](&mut self, b: &Body, root: u32, a: &A) -> void:
         for action in &self.actions:
             let x = NONE
             match action:
@@ -322,10 +327,18 @@ impl Graph:
                 .Finish(x) =>
                     node := self.node(b, x)
                     self.catalog.push(word(node))
-                .Block(blk, arms) => self.block(b, root, blk, arms, &mut tasks)
+                .Block(blk, arms) => self.block(b, root, blk, arms, a, &mut tasks)
                 .Inst(x, arms) => self.inst(b, x, arms, &mut tasks)
 
-    fn block(&mut self, b: &Body, root: u32, blk: u32, arms: u32, tasks: &mut List[Link]) -> void:
+    fn block[A < Backward](
+        &mut self,
+        b: &Body,
+        root: u32,
+        blk: u32,
+        arms: u32,
+        a: &A,
+        tasks: &mut List[Link],
+    ) -> void:
         if !is_block(b, blk) || self.visited[usize(blk)]:
             return
         i := usize(blk)
@@ -347,14 +360,14 @@ impl Graph:
         n := b.record_len(b.a[i])
         for k in 0..n:
             x := b.extra[from + n - 1 - k]
-            if b.tags[usize(x)] != BLOCK:
+            if b.tags[usize(x)] != BLOCK && !a.passes(x):
                 inst := self.node(b, x)
                 self.link(inst + 1, end)
                 end = inst
         self.link(node, end)
         for k in 0..n:
             x := b.extra[from + k]
-            if b.tags[usize(x)] != BLOCK:
+            if b.tags[usize(x)] != BLOCK && !a.passes(x):
                 tasks.push(.Inst(x, arms))
 
     # Links `x` to each of `children` and each child's end to `x`'s own
@@ -572,7 +585,7 @@ pub fn backward[A < Backward](b: &Body, s: &mut Flow, a: &mut A) -> void:
     let mut graph = Graph { next: Edges {} }
     for sub in 0..b.sub_root.len():
         a.open(sub, &mut s.arena)
-        graph.build(b, b.sub_root[sub])
+        graph.build(b, b.sub_root[sub], &*a)
         solve(b, s, a, &graph)
 
 # The groups' states at their starts, a held set each.

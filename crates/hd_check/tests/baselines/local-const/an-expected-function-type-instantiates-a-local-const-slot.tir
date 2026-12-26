@@ -19,11 +19,11 @@ fn outer() -> i32:
 > app/main/outer
 >   local $1 selected: fn() -> Fixed[4] [read assigned]
 >   local $2 other: fn() -> Fixed[5] [read assigned]
->   %1 = Block %0 : Fixed[N]
->   %2 = Closure #1 : fn() -> Fixed[N]
+>   %1 = Block %0 : Fixed[outer#0]
+>   %2 = Closure #1 : fn() -> Fixed[outer#0]
 >   %22 = Block %21 : i32
         Fixed { value: +7 }
->   %0 = NewStruct [7:i32] : Fixed[N]
+>   %0 = NewStruct [7:i32] : Fixed[outer#0]
     let selected: fn() -> Fixed[4] = inner
 >   %3 = Closure #1 : fn() -> Fixed[4]
 >   %4 = Store [$1] %3 : ()

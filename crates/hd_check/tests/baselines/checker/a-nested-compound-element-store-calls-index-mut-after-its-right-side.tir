@@ -6,6 +6,16 @@
 # the place is in. A computed root is checked first, with the keys.
 struct Row:
     cells: List[i32] = [3, 4]
+> app/main/Row.cells
+>   local $0 $ref: List[i32] [read assigned captured captured-assigned]
+>   %0 = Call std/iter/FromListLiteral.literal_with_capacity for List[i32] [i32] via Impl (2:usize) : List[i32]
+>   %1 = Store [$0] %0 : ()
+>   %2 = Ref mut local [$0] : &mut List[i32]
+>   %3 = Call std/iter/FromListLiteral.literal_push for List[i32] [i32] via Impl (%2, 3:i32) : ()
+>   %4 = Ref mut local [$0] : &mut List[i32]
+>   %5 = Call std/iter/FromListLiteral.literal_push for List[i32] [i32] via Impl (%4, 4:i32) : ()
+>   %6 = Read move [$0] : List[i32]
+>   %7 = Block %6 : List[i32]
 
 fn nested(rows: &mut List[Row], at: usize) -> void:
     rows[at].cells[0] += rows[at].cells[1] + rows[at].cells[0]

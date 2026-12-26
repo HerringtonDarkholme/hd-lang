@@ -1,0 +1,88 @@
+# The stages of the playground's compiler (`crates/hd_web`): the front stage
+# that `hd` runs (`front_stage.hd`), with the chain limit of a browser's
+# stack, the optimizer (`opt_stage.hd`), and the emitter with the linker
+# (`code_stage.hd`), for dev builds alone. One module holds them, since the
+# page downloads them all, and they share the parser, the types, the TIR and
+# std. The first job of an instance names the one it does for the rest of
+# its life.
+#
+# A page's Wasm cannot wait inside a call for a job that its caller has yet
+# to make, so the stage suspends for it: the compiler finishes the call and
+# polls the instance, which does the job and suspends for the next. What a
+# job asks is answered in its call, as in `hd`.
+use pkg.doc.entry.answer_entry
+use pkg.doc.fields.{Answer, Fields}
+use pkg.emit.emitter
+use pkg.front.new_front
+use pkg.host.{Compiler, Page}
+use pkg.link.answer
+use pkg.program.asker.Host
+use pkg.program.job.new_stage
+use pkg.syntax.parser.PAGE_CHAIN_LINKS
+
+## The first byte of an instance's first job (`crates/hd_web/src/stage.rs`).
+let FRONT: u8 = 1
+let CODE: u8 = 2
+## The optimizer's settings follow.
+let OPT: u8 = 3
+
+## What a job of the code stage asks for, its last byte
+## (`hd_driver::selfhost`).
+let UNITS: u8 = 1
+let MODULE: u8 = 2
+
+pub fn main!() -> void $ Compiler + Page:
+    let compiler: *mut dyn Compiler = $.use(Compiler)
+    first := $.use(Page).next!()
+    match first.get(0):
+        .Some(kind) if kind == FRONT => front_jobs!(compiler)
+        .Some(kind) if kind == CODE => code_jobs!(compiler)
+        .Some(kind) if kind == OPT => opt_jobs!(compiler, first.slice(1, first.len()))
+        .Some(kind) => panic("the page asks for stage $kind")
+        .None => pass
+
+# It also does the documentation's jobs of the editor's hover: `doc `, then
+# the job (`pkg.doc.fields`), whose answer is column 1.
+fn front_jobs!(compiler: *mut dyn Compiler) -> void $ Page:
+    let mut front = new_front(compiler)
+    front.driver.chain_limit = PAGE_CHAIN_LINKS
+    while true:
+        job := $.use(Page).next!()
+        if job.is_empty():
+            return
+        if job.len() > 4 && job.slice(0, 4) == "doc ".to_utf8():
+            compiler.bytes(1, &documented(job.slice(4, job.len())))
+        else:
+            front.run(job)
+
+fn documented(job: List[u8]) -> List[u8]:
+    let mut fields = Fields.new(job)
+    let mut out = Answer {}
+    kind := fields.text()
+    if !answer_entry(kind, &mut fields, &mut out):
+        panic("the job asks for `$kind`")
+    out.bytes
+
+# Does each job whole, since a page has no other instance to give a part to.
+fn code_jobs!(compiler: *mut dyn Compiler) -> void $ Page:
+    while true:
+        let mut job = $.use(Page).next!()
+        let .Some(asked) = job.pop() else:
+            return
+        if asked == UNITS:
+            match emitter.answer(job):
+                .Some(units) => compiler.bytes(1, &units)
+                # No answer: the compiler reports the stage's failure.
+                .None => pass
+        else if asked == MODULE:
+            # How many instances may take parts.
+            _ := job.pop()
+            compiler.bytes(1, &answer.answer(job))
+
+fn opt_jobs!(compiler: *mut dyn Compiler, settings: List[u8]) -> void $ Page:
+    stage := new_stage(box(Host { compiler }), settings)
+    while true:
+        job := $.use(Page).next!()
+        if job.is_empty():
+            return
+        compiler.bytes(1, &stage.run(job))

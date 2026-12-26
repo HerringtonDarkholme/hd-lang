@@ -88,9 +88,8 @@ fn a_module_with_errors_reports_the_same_on_the_pool() {
         Executor::Serial(SerialOrder::Priority),
     );
     let text = serial.render();
-    // The first error ends the parallel part; `late` comes after it, so
-    // its `[]` is not reported.
-    assert_eq!(text.matches("cannot-infer-type").count(), 1, "{text}");
+    // An error in one body leaves the others checked, before it and after.
+    assert_eq!(text.matches("cannot-infer-type").count(), 2, "{text}");
     assert!(text.contains("type-mismatch"), "{text}");
     for executor in EXECUTORS {
         let (out, entries) = run(&src, &Goal::Analyze, executor);

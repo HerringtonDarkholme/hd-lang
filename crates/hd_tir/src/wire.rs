@@ -1299,6 +1299,66 @@ pub fn read_locations(bytes: &[u8], kind: bool) -> Option<Locations> {
     })
 }
 
+/// What the driver asks of a body it only stores: its kind, and whether one
+/// of its instructions is a hole or poison ([`crate::ir::poison_sites`]).
+#[derive(Clone, Copy, Debug)]
+pub struct Outline {
+    pub kind: BodyKind,
+    pub poisoned: bool,
+    /// Where the kind's byte is.
+    kind_at: usize,
+}
+
+/// The [`Outline`] of the body that `bytes` encode; `None` when they are
+/// malformed there. Cost: one step per table row, and the tags.
+#[must_use]
+pub fn outline(bytes: &[u8]) -> Option<Outline> {
+    let mut r = Reader::new(bytes.get(4..)?);
+    for _ in 0..r.count() {
+        r.u32();
+        r.u8();
+        r.blob();
+    }
+    for _ in 0..r.count() {
+        r.blob();
+    }
+    for _ in 0..r.count() {
+        r.u8();
+        let n = r.count();
+        r.skip(n.checked_mul(4)?);
+    }
+    r.u32();
+    let kind_at = 4 + r.pos();
+    let kind = *KINDS.get(r.u8() as usize)?;
+    r.u8();
+    r.u8();
+    let tags = read_col(&mut r, 1, |w| Tag::from_u32(get_word(w)?))?;
+    let marked = |t: &Tag| matches!(t, Tag::Hole | Tag::Poison);
+    let poisoned = if tags.iter().any(marked) {
+        let data = read_col(&mut r, 2, |w| Some([get_word(w)?, get_word(w)?]))?;
+        if data.len() != tags.len() {
+            return None;
+        }
+        let none = [crate::ir::NONE; 2];
+        (tags.iter().zip(&data)).any(|(t, d)| *t == Tag::Poison || (*t == Tag::Hole && *d != none))
+    } else {
+        false
+    };
+    r.ok().then_some(Outline {
+        kind,
+        poisoned,
+        kind_at,
+    })
+}
+
+impl Outline {
+    /// Makes `kind` the kind of the body `bytes`, whose outline this is.
+    pub fn set_kind(&mut self, bytes: &mut [u8], kind: BodyKind) {
+        self.kind = kind;
+        bytes[self.kind_at] = kind as u8;
+    }
+}
+
 /// A cached body's sub-body roots as syntax nodes, for nominal closure
 /// definition-site queries. Reads location metadata without interning types
 /// or decoding instructions. The caller caches this index, not each lookup.

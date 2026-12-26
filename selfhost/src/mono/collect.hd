@@ -122,7 +122,14 @@ fn run(cx: &mut Cx, roots: &Roots) -> Outcome[void]:
     # add bodies, but no call of another receiver.
     while exclusive_slots(cx)?:
         drain(cx)?
-    specialize_facts(cx, drain)
+    specialize_facts(cx, drain)?
+    # A key that a context holds is one that some code looks up, or one that no
+    # step can use.
+    if cx.out.step.is_some():
+        for k in 0..cx.out.table.len():
+            for key in cx.env.row_keys(cx.pool, cx.out.table.item[k], cx.out.table.args[k]):
+                cx.out.context_keys.insert(key)
+    .Ok(())
 
 fn serve(cx: &mut Cx, def: u32, args: u32) -> Outcome[Hash128]:
     note_boundary_codecs(cx, &[(def, args)])?

@@ -5,14 +5,12 @@ app/main/sizes
   %9 = Ref local frame [$1] : &Map[string, i32]
   %10 = Call std/collections.map/impl[K < Eq & Hash, V] Map[K, V].is_empty[string, i32] (%9) : bool
   %11 = LoanEnd [%9] : ()
-  %12 = Coerce 0:usize [Identity -] : usize
-  %13 = Block %12 : usize
-  %14 = Ref local frame [$1] : &Map[string, i32]
-  %15 = Call std/collections.map/impl[K < Eq & Hash, V] Map[K, V].len[string, i32] (%14) : usize
-  %16 = LoanEnd [%14] : ()
-  %17 = Coerce %15 [Identity -] : usize
-  %18 = Block %17 : usize
-  %19 = If %10 [%13 %18] : usize
-  %20 = Store [$2] %19 : ()
+  %12 = Block 0:usize : usize
+  %13 = Ref local frame [$1] : &Map[string, i32]
+  %14 = Call std/collections.map/impl[K < Eq & Hash, V] Map[K, V].len[string, i32] (%13) : usize
+  %15 = LoanEnd [%13] : ()
+  %16 = Block %14 : usize
+  %17 = If %10 [%12 %16] : usize
+  %18 = Store [$2] %17 : ()
   exit sub 0 drops [$0]
   storage sub 0: $1 slot

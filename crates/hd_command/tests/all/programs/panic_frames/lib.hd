@@ -18,11 +18,11 @@ tests:
         assert(total([4, 6]) == 10, "ten")
 
     it("sums prices"):
-        total([1, 2, 3])
+        _ := total([1, 2, 3])
 
     it("runs out"):
         boom()
 
     it("drops past the end"):
         let mut xs: List[i32] = [1, 2]
-        drop_far(&mut xs)
+        _ := drop_far(&mut xs)

@@ -126,7 +126,7 @@ impl Edits:
             blk := usize(ed.block)
             if b.tags.get(blk) != .Some(BLOCK) || usize(ed.pos) > b.record_len(b.a[blk]):
                 return .Err("invalid insertion position ${ed.pos} in block %${ed.block}")
-        dead := deleted(b, &mut removed)
+        dead := deleted(b, &inserts, &mut removed)
         # A `Drop` inserted where `LoanClose`s stand goes after them: they
         # end loans on what it may release.
         let mut past = PastCloses {}
@@ -166,11 +166,13 @@ impl Edits:
             while next < anchor.len() && usize(anchor[next]._0) == i:
                 order.push(word(n) + anchor[next]._1)
                 next += 1
-            if !dead[i]:
-                order.push(word(i))
+            order.push(word(i))
         while next < anchor.len():
             order.push(word(n) + anchor[next]._1)
             next += 1
+        # A deleted edit's column goes too.
+        if !removed.is_empty():
+            order.retain(fn(x: &u32) -> bool: !dead[usize(*x)])
         reorder(b, &order)
 
 # The lowest column position of an edit before each instruction: past the
@@ -205,19 +207,24 @@ fn pair_key(hi: u32, lo: u32) -> u64:
 
 # The deleted instructions, marked. A deleted loan site takes its loan
 # along: the `LoanBegin` that names it and every `LoanClose` of that
-# begin. Begins come after their site and closes name a begin, so two
-# passes in order find them all.
-fn deleted(b: &Body, removed: &mut List[u32]) -> List[bool]:
-    let mut dead: List[bool] = List::filled(b.len(), false)
+# begin, those that the batch inserts too, marked after the instructions.
+# Begins come after their site and closes name a begin, so two passes in
+# order find them all.
+fn deleted(b: &Body, inserts: &List[Insert], removed: &mut List[u32]) -> List[bool]:
+    n := b.len()
+    let mut dead: List[bool] = List::filled(n + inserts.len(), false)
     if removed.is_empty():
         return dead
     for x in &*removed:
         dead[usize(*x)] = true
     for tag in [LOAN_BEGIN, LOAN_CLOSE]:
-        for i in 0..b.len():
+        for i in 0..n:
             if b.tags[i] == tag && !dead[i] && dead.get(usize(b.a[i])) == .Some(true):
                 dead[i] = true
                 removed.push(word(i))
+        for k in 0..inserts.len():
+            if inserts[k].tag == tag && dead.get(usize(inserts[k].a)) == .Some(true):
+                dead[n + k] = true
     dead
 
 # Appends the new instructions, numbered after the old ones. One with a
@@ -290,11 +297,13 @@ fn relist(
                 ed := &inserts[usize(per_block[next])]
                 if ed.block != *blk || (usize(ed.pos) != p && p < len):
                     break
-                list.push(word(n) + per_block[next])
+                made := word(n) + per_block[next]
+                if !dead[usize(made)]:
+                    list.push(made)
                 next += 1
             if p < len:
                 m := b.extra[at + p]
-                if usize(m) >= dead.len() || !dead[usize(m)]:
+                if !dead[usize(m)]:
                     list.push(m)
         b.a[usize(*blk)] = push_record(b, &list)
 

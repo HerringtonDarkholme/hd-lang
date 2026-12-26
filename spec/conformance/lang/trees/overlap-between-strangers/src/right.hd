@@ -1,0 +1,8 @@
+use pkg.pick.{Pick, Target}
+
+pub struct Right:
+    pub n: i32
+
+impl[P] Pick[P, Right] for Target:
+    fn pick(&self, a: &P, b: &Right) -> i32:
+        2

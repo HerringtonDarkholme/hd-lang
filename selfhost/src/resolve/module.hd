@@ -140,7 +140,7 @@ fn facts(built: &UnitOut, parts: &Parts, k: usize, file: usize) -> List[u8]:
     written(built, &mut t, &mut w, &rows_of(&parts.imports, file))
     let mut out = writer()
     t.write(&u.names.paths, &mut out)
-    out.bytes.extend(w.bytes)
+    out.append(w.bytes)
     out.bytes
 
 # A scope's rows, each with the head kind of the item it binds, then the

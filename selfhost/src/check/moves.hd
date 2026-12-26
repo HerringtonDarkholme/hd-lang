@@ -1,11 +1,9 @@
-## Which reads of a body move their value (`Ck::mark_reads`,
-## `crates/hd_check/src/moves.rs`). `moved.hd` reports what they break.
+## Which reads of a body move their value. `moved.hd` reports what they break.
 ##
-## Rust hd follows each read forward through its uses. Every use of a value
-## is a later instruction, and so is the owner of a block, so one pass from
-## the last instruction to the first answers every read here. A value that
-## a hidden local passes on is not followed: each hidden local so far is a
-## new object that a reference lends, into which its value moves.
+## Every use of a value is a later instruction, and so is the owner of a block,
+## so one pass from the last instruction to the first answers every read here.
+## A value that a hidden local passes on is not followed: each hidden local so
+## far is a new object that a reference lends, into which its value moves.
 ##
 ## Cost: the instructions and their operands, once.
 use std.collections.Set
@@ -45,9 +43,7 @@ use pkg.types.pool.Pool
 
 # Whether `t` is `&mut`.
 fn is_mut_ref(pool: &Pool, t: u32) -> bool:
-    match pool.get(t):
-        .Ref(_, mutable, counted) => mutable && !counted
-        _ => false
+    pool.ref_kind(t).is_some_and(fn(k): k._0 && !k._1)
 
 # Whether argument `k` of call `i` is for a `&mut` parameter, which
 # reborrows it; `lends` holds those, by call and argument value.
@@ -115,8 +111,8 @@ fn hidden_read(b: &Body, names: &Names, i: usize) -> bool:
         .Some(l) => names.text(b.local_name[usize(l)]).starts_with("\$")
         .None => false
 
-# For each value whether it moves where it is used (`Ck::moves`), and
-# whether a use reborrows it for a binding or a field (`Ck::reborrows`).
+# For each value whether it moves where it is used, and whether a use reborrows
+# it for a binding or a field.
 fn used_values(
     b: &Body,
     u: *mut Unit,
@@ -240,7 +236,7 @@ fn fills_twin(b: &Body, i: usize) -> bool:
 
 impl['a] Uses['a]:
     # Whether instruction `i`, which consumes the `&mut` value `v`, reborrows
-    # it, as the place it goes to is written `&mut` (`Ck::consume_moves`).
+    # it, as the place it goes to is written `&mut`.
     fn stays(&self, i: usize, v: u32) -> bool:
         b := self.b
         tag := b.tags[i]
@@ -291,8 +287,8 @@ impl['a] Uses['a]:
             .Some(d) => is_mut_ref(&self.u.names.pool, d)
             .None => false
 
-    # Whether the type the place `w` is written with is `&mut`
-    # (`Ck::place_is_mut`). A field of a field reborrows.
+    # Whether the type the place `w` is written with is `&mut`. A field of a
+    # field reborrows.
     fn place_is_mut(&self, w: u32) -> bool:
         b := self.b
         let .Some(p) = b.decode_place(w) else:

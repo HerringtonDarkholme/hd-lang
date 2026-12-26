@@ -1,8 +1,7 @@
 ## Expected types that only hint (`expr.expected.hint`): what a newtype or a
 ## `?` needs of its operand, and what a call's hinted result needs of an
 ## argument. A hint gives closures, literals and variants their types; the
-## value keeps its own, which its context converts or wraps later. A port of
-## `Ck::with_expectation` of `crates/hd_check/src/join.rs`.
+## value keeps its own, which its context converts or wraps later.
 ##
 ## A hint travels as the variable of a place where values join, through the
 ## expressions that pass their expected type on.

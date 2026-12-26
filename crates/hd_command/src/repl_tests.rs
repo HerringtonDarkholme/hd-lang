@@ -1308,13 +1308,14 @@ fn members_complete_after_a_dot() {
             "println(shapes.area(p.",
         ],
     );
-    assert_eq!(seen[0], ["norm", "x"]);
+    // Every such struct has `clone` (`ref.clone.auto`).
+    assert_eq!(seen[0], ["clone", "norm", "x"]);
     assert_eq!(seen[1], ["norm"]);
     assert_eq!(seen[2], ["area"]);
     // A call, a list, a struct literal or nested calls still open close
     // where the input ends (`grammar.recovery.unclosed`).
     for open in &seen[3..] {
-        assert_eq!(open, &["norm", "x"]);
+        assert_eq!(open, &["clone", "norm", "x"]);
     }
 }
 

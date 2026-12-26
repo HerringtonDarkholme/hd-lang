@@ -218,20 +218,23 @@ fn shape(out: Output) -> (Vec<String>, u32, usize) {
     (exports, functions, widest)
 }
 
+/// `ARMS` of `selfhost/src/emit/rt/entry.hd`.
+const DISPATCH_ARMS: usize = 256;
+
 /// An engine that builds each instance's exports, and its functions, per
 /// instantiate does constant export work per case: a test program
 /// exports two entries however many cases it has, which dispatch by
 /// number, and each case adds one function, its body (#1902). The
-/// dispatch splits into functions of at most [`hd_wasm::DISPATCH_ARMS`]
+/// dispatch splits into functions of at most [`DISPATCH_ARMS`]
 /// arms, one per run of 256 cases here, so no one function grows with the
 /// cases, which an engine's optimizing compile is superlinear in (#2049).
 /// The unit dispatch of `hd.test.init` splits as the case dispatch does:
-/// a package of more units than [`hd_wasm::DISPATCH_ARMS`], each with an
+/// a package of more units than [`DISPATCH_ARMS`], each with an
 /// init, has no function of more arms, in a release link too, whose walk
 /// over the parts leaves out the inits that do nothing.
 #[test]
 fn a_test_program_splits_its_unit_init_dispatch() {
-    let arms = hd_wasm::DISPATCH_ARMS;
+    let arms = DISPATCH_ARMS;
     let mut src = MemorySources::default();
     for i in 0..=arms {
         src.insert(&format!("u{i}/m.hd"), &UNIT.replace("UNIT", &i.to_string()));
@@ -261,7 +264,7 @@ fn a_test_program_splits_its_unit_init_dispatch() {
 
 #[test]
 fn a_test_program_exports_two_entries_and_a_function_per_case() {
-    let arms = hd_wasm::DISPATCH_ARMS;
+    let arms = DISPATCH_ARMS;
     let (small, at_small, widest_small) = entry_counts(2_000);
     let (large, at_large, widest_large) = entry_counts(20_000);
     assert_eq!(small, ["hd.test", "hd.test.init"]);

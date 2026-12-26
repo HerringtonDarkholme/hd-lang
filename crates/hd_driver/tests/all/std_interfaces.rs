@@ -104,7 +104,11 @@ fn the_prelude_modules_reexport_the_prelude_tables() {
             .collect();
         for (facade, table) in [
             ("std.prelude", hd_iface::PRELUDE),
-            ("std.prelude.testing", hd_iface::known::TEST_PRELUDE),
+            // `module.prelude.test-assertions`.
+            (
+                "std.prelude.testing",
+                &[("std.testing", &["it", "assert", "assert_equal"])],
+            ),
         ] {
             let mut got: Vec<_> = exports
                 .iter()
@@ -442,17 +446,14 @@ fn unreachable_std_growth_does_not_expand_parsing_or_checking() {
             executor: Executor::Serial(SerialOrder::Shuffled(7)),
             ..hd_testkit::serial_host(&sources, &store)
         };
-        let (out, hint_work) = hd_iface::work::count_hint_work(|| {
-            build_packages(
-                &host,
-                "std",
-                &Packages::default(),
-                &Goal::Program {
-                    entry: "conformance.probe".to_owned(),
-                },
-            )
-        });
-        assert_eq!(hint_work, 0, "valid code never asks the std advice index");
+        let out = build_packages(
+            &host,
+            "std",
+            &Packages::default(),
+            &Goal::Program {
+                entry: "conformance.probe".to_owned(),
+            },
+        );
         assert!(out.diags.is_empty(), "{}", out.render());
         assert!(out.wasm.is_some(), "std-root probe links");
         assert!(

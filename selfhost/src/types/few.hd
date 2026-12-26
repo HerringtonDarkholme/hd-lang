@@ -1,0 +1,181 @@
+## A map and a set for one walk or one call, which mostly hold a few entries:
+## a list then finds one in fewer steps than a hash takes to make, and an
+## empty one makes no table.
+##
+## Cost: at most [`FEW`] comparisons a question, or one probe once there are
+## more entries.
+use std.collections.Set
+
+## The entries that a list alone answers for.
+let FEW: usize = 8
+
+## A map whose entries keep the order they came in, but for [`Few.take`].
+pub struct Few[K < Eq & Hash, V]:
+    entries: List[(K, V)] = []
+    # The place of each key among the entries, once there are more than `FEW`.
+    places: Map[K, usize]? = .None
+
+impl[K < Eq & Hash & Copy, V] Few[K, V]:
+    pub fn new() -> Few[K, V]:
+        Few { entries: [], places: .None }
+
+    fn place(&self, k: &K) -> usize?:
+        match &self.places:
+            .Some(places) => places.get(k).copied()
+            .None =>
+                for i in 0..self.entries.len():
+                    if self.entries[i]._0 == *k:
+                        return .Some(i)
+                .None
+
+    pub fn len(&self) -> usize:
+        self.entries.len()
+
+    pub fn is_empty(&self) -> bool:
+        self.entries.is_empty()
+
+    pub fn contains(&self, k: &K) -> bool:
+        self.place(k).is_some()
+
+    pub fn get_ref['a](&'a self, k: &K) -> (&'a V)?:
+        .Some(&self.entries[self.place(k)?]._1)
+
+    # Adds an entry for `k`, which has none.
+    fn push(&mut self, k: K, v: V) -> void:
+        at := self.entries.len()
+        self.entries.push((k, v))
+        if at < FEW:
+            return
+        if self.places.is_none():
+            self.places = .Some({for i in 0..at => self.entries[i]._0: i})
+        match &mut self.places:
+            .Some(places) => places[k] = at
+            .None => pass
+
+    ## Gives `k` the value `v`, in place of the one it has.
+    pub fn set(&mut self, k: K, v: V) -> void:
+        match self.place(&k):
+            .Some(at) => self.entries[at]._1 = v
+            .None => self.push(k, v)
+
+    ## Gives `k` the value `v` if it has none; whether it had none.
+    pub fn add(&mut self, k: K, v: V) -> bool:
+        if self.contains(&k):
+            return false
+        self.push(k, v)
+        true
+
+    ## Takes the entry of `k` out; the last one takes its place.
+    pub fn take(&mut self, k: &K) -> V?:
+        at := self.place(k)?
+        let (_, v) = self.entries.swap_remove(at)
+        match &mut self.places:
+            .Some(places) =>
+                _ := places.remove(k)
+                if at < self.entries.len():
+                    places[self.entries[at]._0] = at
+            .None => pass
+        .Some(v)
+
+    ## The entries, each key once.
+    pub fn entries(&self) -> &List[(K, V)]:
+        &self.entries
+
+    pub fn into_entries(self) -> List[(K, V)]:
+        self.entries
+
+impl[K < Eq & Hash & Copy, V < Copy] Few[K, V]:
+    pub fn get(&self, k: &K) -> V?:
+        .Some(self.entries[self.place(k)?]._1)
+
+## A set whose items keep the order they came in.
+pub struct Seen[K < Eq & Hash]:
+    items: List[K] = []
+    # Each item, once there are more than `FEW`.
+    all: Set[K]? = .None
+
+impl[K < Eq & Hash & Copy] Seen[K]:
+    pub fn new() -> Seen[K]:
+        Seen { items: [], all: .None }
+
+    pub fn len(&self) -> usize:
+        self.items.len()
+
+    pub fn is_empty(&self) -> bool:
+        self.items.is_empty()
+
+    pub fn contains(&self, k: &K) -> bool:
+        match &self.all:
+            .Some(all) => all.contains(k)
+            .None =>
+                for x in &self.items:
+                    if x == *k:
+                        return true
+                false
+
+    ## Adds `k`; whether it was not there.
+    pub fn insert(&mut self, k: K) -> bool:
+        match &mut self.all:
+            .Some(all) =>
+                if !all.insert(k):
+                    return false
+            .None =>
+                for x in &self.items:
+                    if x == k:
+                        return false
+                if self.items.len() == FEW:
+                    let mut all: Set[K] = Set::new()
+                    for x in &self.items:
+                        _ := all.insert(*x)
+                    _ := all.insert(k)
+                    self.all = .Some(all)
+        self.items.push(k)
+        true
+
+    pub fn extend(&mut self, more: &List[K]) -> void:
+        for k in more:
+            _ := self.insert(*k)
+
+    ## The items, each once.
+    pub fn items(&self) -> &List[K]:
+        &self.items
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    it("keeps each key's value, however many there are"):
+        let mut few: Few[u32, u32] = Few::new()
+        for k in 0..20u32:
+            assert(few.add(k, k * 2))
+            assert(!few.add(k, 7))
+        few.set(19, 5)
+        few.set(3, 9)
+        assert_equal(
+            [for k in [0u32, 3, 7, 8, 19, 20] => few.get(&k)],
+            [.Some(0), .Some(9), .Some(14), .Some(16), .Some(5), .None],
+        )
+        assert_equal(few.len(), 20)
+
+    it("takes an entry out and still finds the others"):
+        for n in [3u32, 9, 20]:
+            let mut few: Few[u32, string] = Few::new()
+            for k in 0..n:
+                few.set(k, "v$k")
+            for k in 0..n:
+                if k % 2 == 0:
+                    assert_equal(few.take(&k), .Some("v$k"))
+                    assert_equal(few.take(&k), .None)
+            for k in 0..n:
+                assert_equal(few.get_ref(&k).is_some(), k % 2 == 1)
+            for (k, v) in few.entries():
+                assert_equal(v.clone(), "v$k")
+
+    it("says which items are new"):
+        let mut seen: Seen[u32] = Seen::new()
+        for k in 0..20u32:
+            assert(!seen.contains(&k))
+            assert(seen.insert(k))
+            assert(!seen.insert(k))
+            assert(seen.contains(&k))
+        seen.extend(&[3, 20, 20])
+        assert_equal(seen.items().clone(), [for k in 0..21u32 => k])

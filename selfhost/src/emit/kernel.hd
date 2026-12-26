@@ -17,7 +17,7 @@ use pkg.emit.own.{count_locals, take}
 use pkg.emit.place
 use pkg.emit.request.{THREADS, WIDE_ARITHMETIC}
 use pkg.emit.closure.GLUE
-use pkg.emit.sym.{Global, Helper, Import, Sym}
+use pkg.emit.sym.{Global, Helper, Import, Sym, with_parts}
 use pkg.emit.text
 use pkg.emit.value.{From, held_in, push_value}
 use pkg.tir.body.is_const
@@ -241,7 +241,7 @@ fn text_intrinsic(em: &mut Em, i: u32, key: string, args: &List[u32]) -> Result[
         if set.is_none():
             for k in 2..6:
                 em.comp(args[k], 0)?
-        em.code.helper(.BytesIndexSet(set))
+        em.code.helper(with_parts(.BytesIndexSet(set)))
         return em.store(i)
     if key == "string_from_bytes":
         # The room's own allocation moves into the string.
@@ -275,7 +275,7 @@ fn text_intrinsic(em: &mut Em, i: u32, key: string, args: &List[u32]) -> Result[
         if em.link.cx.strip(t) != u32(pool.STRING):
             result = em.classes_of(t)?.first()
         all(em, args)?
-        em.code.helper(.HostPrim(key, result))
+        em.code.helper(with_parts(.HostPrim(key, result)))
         return em.store(i)
     if key == "held_locks_add":
         em.code.global_get(Global.HeldLocks)

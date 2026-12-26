@@ -1,19 +1,20 @@
 ## Derivation opt-ins: what `@derive(X)` and a block `impl X for D by
-## Structure:` owe before their template is read, as
-## `crates/hd_check/src/opt_ins.rs` and `derive.rs`: the trait has a template
+## Structure:` owe before their template is read: the trait has a template
 ## (`annot.derive.other`, `annot.block.template`), an omitted member has a
-## default (`annot.omit.no-default`), and each member that a derived
-## comparison or `Hash` covers implements the trait
-## (`trait.derive.field-missing-trait`). What another template asks of the
-## members is a bound of the walker, describer or source that its body passes,
-## so it waits for the bodies ([`pkg.check.members`]).
+## default (`annot.omit.no-default`), and each member that a derived comparison
+## or `Hash` covers implements the trait (`trait.derive.field-missing-trait`).
+## What another template asks of the members is a bound of the walker,
+## describer or source that its body passes, so it waits for the bodies
+## ([`pkg.check.members`]).
 ##
 ## Cost: a goal for each member of each derived comparison, and one pass over
 ## the lines of a block.
 use std.collections.Set
-use pkg.check.derive.{member_lines, members_covered}
+use pkg.check.deps.outlives.argument_lifetimes
+use pkg.check.derive.{member_at, member_lines, members_covered}
+use pkg.check.fulfil.member_escapes
 use pkg.check.header.{Fault, Heads}
-use pkg.check.written.fails
+use pkg.check.written.implements
 use pkg.resolve.item.{DERIVATION, DERIVED, Field, ImplData, Item}
 use pkg.resolve.src.{Span, Src}
 use pkg.types.intern.NONE
@@ -25,7 +26,7 @@ pub fn opt_in(h: &mut Heads, src: &Src, node: usize?, it: &Item) -> void:
     # A block with no trait writes facts and derives nothing.
     if (data.kind != DERIVED && data.kind != DERIVATION) || data.trait_def == NONE:
         return
-    let .Some((def, args)) = h.names.pool.adt(data.self_ty) else:
+    let .Some((def, _)) = h.names.pool.adt(data.self_ty) else:
         return
     let .Some(target) = h.u.item(def) else:
         return
@@ -87,8 +88,30 @@ fn covered(h: &mut Heads, target: &Item, data: &ImplData) -> void:
     args := h.names.pool.adt(data.self_ty).map(fn(a): h.names.pool.list_items(a._1)).unwrap_or([])
     for m in &members_covered(h.names, target, &args):
         slot := m.slot
-        if h.uncovered.contains(&(target.def, slot)) || !fails(h, m.ty, bound, slot):
+        if h.uncovered.contains(&(target.def, slot)):
             continue
+        lacks := match implements(h, m.ty, bound, slot):
+            .Some(.Fails(_)) => "does not implement ${h.show(bound)}"
+            .Some(.Holds(p, _, _)) if held_too_short(h, p, target, data, m.place) =>
+                "implements ${h.show(bound)} only with a lifetime that is `'static`"
+            _ => continue
         _ := h.uncovered.insert((target.def, slot))
-        message := "the member `${m.label}` of type ${h.show(m.ty)} does not implement ${h.show(bound)}, so ${h.show(data.self_ty)} cannot derive ${h.names.display_name(data.trait_def)}"
+        message := "the member `${m.label}` of type ${h.show(m.ty)} $lacks, so ${h.show(data.self_ty)} cannot derive ${h.names.display_name(data.trait_def)}"
         h.found.push(Fault { item: target.def, slot, code: "derive-field-missing-trait", message })
+
+# Whether the proof `proof` for the member at `place` asks for a lifetime that
+# is `'static` where the member writes another (`ref.generic.static.impl`).
+fn held_too_short(
+    h: &mut Heads,
+    proof: u32,
+    target: &Item,
+    data: &ImplData,
+    place: (usize, usize),
+) -> bool:
+    let .Some(field) = member_at(target, place) else:
+        return false
+    asked := (
+        data.trait_args,
+        argument_lifetimes(&mut h.bounds.slots, data.trait_args, &data.trait_slots),
+    )
+    member_escapes(h.bounds, h.names, proof, data, target, field, &asked).unwrap_or(false)

@@ -108,6 +108,9 @@ fn parts(pool: &mut Pool, t: u32, top_ok: bool, out: &mut List[Part]) -> u8:
 pub fn escape_in(pool: &mut Pool, t: u32, top_ok: bool, memo: &mut Escapes) -> u8:
     if !pool.has_ref(t):
         return NOWHERE
+    match memo.get(&(t, top_ok)):
+        .Some(known) => return *known
+        .None => pass
     let mut stack: List[(u32, bool, bool)] = [(t, top_ok, false)]
     let mut held: List[Part] = []
     while true:

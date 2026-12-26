@@ -3,8 +3,8 @@
 # (`ref.static.value`): in a list, a map value, a tuple, an optional, a
 # struct argument and under another reference. A static source passes, a
 # local is static-reference-source, and only the slot written `'static` is
-# checked. An alias that holds a reference does not place the slot, so its
-# `'static` is not checked yet (`ref.lifetime.not-yet.body`).
+# checked. A slot under an alias that holds a reference is one too, and an
+# empty list has nothing to check there.
 struct Point:
     x: i32
 

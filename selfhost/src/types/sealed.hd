@@ -1,10 +1,9 @@
-## Compiler-supplied impls: a port of `hd_types::sealed` (§3.9 of
-## `crates/hd_check/DESIGN.md`, trait solver). One function answers each
-## sealed trait the compiler implements from the type's form ([`row`]);
-## the rows read no impl table, so their answers depend on no impl
-## universe. `Copy` and the markers walk a type's parts ([`parts`]),
-## as rustc's auto traits walk their constituent types, and judge a
-## declaration once with its parameters abstract ([`declared`], #2512).
+## Compiler-supplied impls: a port of `hd_types::sealed` (trait solver). One
+## function answers each sealed trait the compiler implements from the type's
+## form ([`row`]); the rows read no impl table, so their answers depend on no
+## impl universe. `Copy` and the markers walk a type's parts ([`parts`]), as
+## rustc's auto traits walk their constituent types, and judge a declaration
+## once with its parameters abstract ([`declared`], #2512).
 ##
 ## `Num`, `Integer` and `Float` are not rows here: std writes their one
 ## impl per primitive, so the impl tables answer them like any trait.
@@ -943,7 +942,6 @@ fn static_row(pool: &Pool, self_ty: u32) -> Supplied:
     .Holds(.Static, kept)
 
 tests:
-    use pkg.types.context_map.context_maps
     use pkg.types.impls.{MemberStep, UnitImpls, owner_map, universe_impls, unseen}
     use pkg.types.intern.Paths
     use pkg.types.pool.{BOOL, I32, VOID, new_pool}
@@ -1013,7 +1011,6 @@ tests:
                 own: .None,
                 units,
                 universe: 0,
-                maps: box(context_maps()),
                 extra: universe_impls(),
                 arity: fn(d: u32) -> usize: 0,
                 hidden: box(unseen()),

@@ -37,7 +37,7 @@ use pkg.emit.rt.text
 use pkg.emit.rt.program.Program
 use pkg.emit.rt.slot.Call
 use pkg.emit.rt.task.HostLeaf
-use pkg.emit.sym.Helper
+use pkg.emit.sym.{Helper, Shaped}
 use pkg.emit.unit.Unit
 
 ## The function `h` names. One that polls or cancels a frame of the runtime's
@@ -52,25 +52,11 @@ pub fn helper(h: &Helper, p: &Program) -> Unit:
             f.i32(if p.cancellable: 1 else: 0)
             f.finish()
         .CancellationRoot => p.func("rt:cancellation_root", [], []).finish()
-        .EntryInit(inits) => entry.entry_init(p, inits)
-        .EntryPoll(main, providers, results, report, then, .None, context) =>
-            root := entry.Root { main, providers, context, results, report, then }
-            entry.entry_poll(p, &root)
-        .EntryPoll(main, providers, _, report, then, .Some(results), context) =>
-            root := entry.Root { main, providers, context, results: 0, report, then }
-            task.root_poll(p, &root, results)
-        .CheckedPoll(poll, audit) => entry.checked_poll(p, poll, audit)
         .CollectPoll(poll) => entry.collect_poll(p, poll)
-        .TestPoll(polls, again) => entry.test_poll(p, polls, &.Some(again.clone()))
-        .TestPollPart(polls) => entry.test_poll(p, polls, &.None)
-        .TestInit(inits) => entry.test_init(p, false, inits)
-        .TestInitPart(inits) => entry.test_init(p, true, inits)
-        .TestInitWalk(inits, graph) => entry.test_init_walk(p, inits, &graph)
         .EntryReset => entry.entry_reset(p)
         .EntryCall(func) => entry.entry_call(p, func)
         .Teardown => entry.teardown(p)
         .ThreadStart => entry.thread_start(p)
-        .PackageHandleRelease(module) => entry.package_handle_release(p, &module)
         .ForbidCheck =>
             let mut f = p.func("rt:forbid_check", [], [])
             f.global_get(.Forbid)
@@ -109,42 +95,9 @@ pub fn helper(h: &Helper, p: &Program) -> Unit:
         .ReleaseRef => object.release_ref(p, false)
         .ReleaseKnown => object.release_ref(p, true)
         .ReleaseDrain => object.release_drain(p)
-        .RetainFields(leaves, parts) => glue.parts_glue(p, leaves, parts, true)
-        .DropParts(leaves, parts) => glue.parts_glue(p, leaves, parts, false)
-        .ReleaseSpilled(size, leaves, shim) => glue.release_spilled(p, size, leaves, shim)
-        .ListBuf(elem) => glue.list_buf(p, elem)
-        .DropElems(elem) => glue.drop_elems(p, elem)
-        .CopyElems(elem) => glue.copy_elems(p, elem)
         .CtxFind => context.ctx_find(p)
         .CtxNew => context.ctx_new(p)
-        .RowAdapter(row) => context.row_adapter(p, row)
         .StepForeign => context.step_foreign(p)
-        .DynSlot(target, body, result, leaves, table, params, results, receiver, own, given, ctx) =>
-            call := Call {
-                params: params.clone(),
-                results: results.clone(),
-                result: result.clone(),
-                receiver: receiver.clone(),
-                own: own.clone(),
-                given: given.clone(),
-                ctx: ctx.clone(),
-            }
-            slot.dyn_slot(p, target, body, leaves, table, &call)
-        .DynRead(target, result, read, params, results, receiver, own, given, ctx) =>
-            call := Call {
-                params: params.clone(),
-                results: results.clone(),
-                result: result.clone(),
-                receiver: receiver.clone(),
-                own: own.clone(),
-                given: given.clone(),
-                ctx: ctx.clone(),
-            }
-            slot.dyn_read(p, target, read, &call)
-        .DynTrap(params, results) => slot.dyn_trap(p, params, results)
-        .TypeIdOf(parts) => slot.type_id(p, &parts, [])
-        .RuntimeType(parts) => slot.type_id(p, &parts, [ptr])
-        .TypeInfo(parts) => slot.type_info(p, &parts)
         .Panic(message) => text.panic_text(p, &message)
         .PanicStr => text.panic_str(p)
         .PanicWith => text.panic_with(p)
@@ -153,10 +106,8 @@ pub fn helper(h: &Helper, p: &Program) -> Unit:
         .StrAppend => text.str_append(p)
         .StrEq => text.str_eq(p)
         .FmtInt(signed) => text.fmt_int(p, signed)
-        .HostPrim(name, result) => text.host_prim(p, &name, result)
         .MapSeed => text.map_seed(p)
         .PathIsWindows => text.path_is_windows(p)
-        .BytesIndexSet(set) => scan.index_set(p, set)
         .BytesIndex => scan.index(p)
         .BytesIndexPair => scan.index_pair(p)
         .BytesMismatch => scan.mismatch(p)
@@ -183,6 +134,74 @@ pub fn helper(h: &Helper, p: &Program) -> Unit:
         .WakeNotify => wake.wake_notify(p)
         .WaitCell => wake.wait_cell(p)
         .WaitSignal => wake.wait_signal(p)
+        .HostCancel => task.host_cancel(p)
+        .EntryCancel(abandon) => task.entry_cancel(p, abandon)
+        .CleanupCold => task.cleanup_cold(p)
+        .CleanupPoll => task.cleanup_poll(p)
+        .CleanupCancel => task.cleanup_cancel(p)
+        .PendingCancel => task.pending_cancel(p)
+        .WaitCold => task.wait_cold(p)
+        .WaitPoll => task.wait_poll(p)
+        .IdleHook => task.idle_hook(p)
+        .IdleWake => task.idle_wake(p)
+        .IdleBlock => task.idle_block(p)
+        .Fit => boundary.fit(p)
+        .LebPut => boundary.leb_put(p)
+        .LebGet => boundary.leb_get(p)
+        .Shaped(of) => shaped(&*of, p)
+
+fn shaped(h: &Shaped, p: &Program) -> Unit:
+    ptr := if p.memory64: I64 else: I32
+    match h:
+        .EntryInit(inits) => entry.entry_init(p, inits)
+        .EntryPoll(main, providers, results, report, then, .None, context) =>
+            root := entry.Root { main, providers, context, results, report, then }
+            entry.entry_poll(p, &root)
+        .EntryPoll(main, providers, _, report, then, .Some(results), context) =>
+            root := entry.Root { main, providers, context, results: 0, report, then }
+            task.root_poll(p, &root, results)
+        .CheckedPoll(poll, audit) => entry.checked_poll(p, poll, audit)
+        .TestPoll(polls, again) => entry.test_poll(p, polls, &.Some(again.clone()))
+        .TestPollPart(polls) => entry.test_poll(p, polls, &.None)
+        .TestInit(inits) => entry.test_init(p, false, inits)
+        .TestInitPart(inits) => entry.test_init(p, true, inits)
+        .TestInitWalk(inits, graph) => entry.test_init_walk(p, inits, &graph)
+        .PackageHandleRelease(module) => entry.package_handle_release(p, &module)
+        .RetainFields(leaves, parts) => glue.parts_glue(p, leaves, parts, true)
+        .DropParts(leaves, parts) => glue.parts_glue(p, leaves, parts, false)
+        .ReleaseSpilled(size, leaves, shim) => glue.release_spilled(p, size, leaves, shim)
+        .ListBuf(elem) => glue.list_buf(p, elem)
+        .DropElems(elem) => glue.drop_elems(p, elem)
+        .CopyElems(elem) => glue.copy_elems(p, elem)
+        .RowAdapter(row) => context.row_adapter(p, row)
+        .DynSlot(target, body, result, leaves, table, params, results, receiver, own, given, ctx) =>
+            call := Call {
+                params: params.clone(),
+                results: results.clone(),
+                result: result.clone(),
+                receiver: receiver.clone(),
+                own: own.clone(),
+                given: given.clone(),
+                ctx: ctx.clone(),
+            }
+            slot.dyn_slot(p, target, body, leaves, table, &call)
+        .DynRead(target, result, read, params, results, receiver, own, given, ctx) =>
+            call := Call {
+                params: params.clone(),
+                results: results.clone(),
+                result: result.clone(),
+                receiver: receiver.clone(),
+                own: own.clone(),
+                given: given.clone(),
+                ctx: ctx.clone(),
+            }
+            slot.dyn_read(p, target, read, &call)
+        .DynTrap(params, results) => slot.dyn_trap(p, params, results)
+        .TypeIdOf(parts) => slot.type_id(p, &parts, [])
+        .RuntimeType(parts) => slot.type_id(p, &parts, [ptr])
+        .TypeInfo(parts) => slot.type_info(p, &parts)
+        .HostPrim(name, result) => text.host_prim(p, &name, result)
+        .BytesIndexSet(set) => scan.index_set(p, set)
         .HostCold(module, method, args, area, counts, res) =>
             task.host_cold(
                 p,
@@ -195,7 +214,6 @@ pub fn helper(h: &Helper, p: &Program) -> Unit:
                 blocking,
                 &HostLeaf { module: &module, method: &method, args, area, res },
             )
-        .HostCancel => task.host_cancel(p)
         .HostDrive(blocking, module, method, args, area, counts, res) =>
             task.host_drive(
                 p,
@@ -204,18 +222,8 @@ pub fn helper(h: &Helper, p: &Program) -> Unit:
                 counts,
             )
         .Drive(blocking, cold, params, results) => task.drive(p, blocking, cold, params, results)
-        .EntryCancel(abandon) => task.entry_cancel(p, abandon)
-        .CleanupCold => task.cleanup_cold(p)
-        .CleanupPoll => task.cleanup_poll(p)
-        .CleanupCancel => task.cleanup_cancel(p)
         .PendingCold(results) => task.pending_cold(p, results)
         .PendingPoll(results) => task.pending_poll(p, results)
-        .PendingCancel => task.pending_cancel(p)
-        .WaitCold => task.wait_cold(p)
-        .WaitPoll => task.wait_poll(p)
-        .IdleHook => task.idle_hook(p)
-        .IdleWake => task.idle_wake(p)
-        .IdleBlock => task.idle_block(p)
         .All(part, elem) => combine.all(p, part, elem)
         .Race(part, results, counted) => combine.race(p, part, results, &counted)
         .RaceDrop(results, counted) => combine.race_drop(p, results, &counted)
@@ -223,8 +231,5 @@ pub fn helper(h: &Helper, p: &Program) -> Unit:
             boundary.host_call(p, &module, &method, args, res, owned)
         .HandleSlot(inner, params, ctx, results) =>
             boundary.handle_slot(p, inner, params, ctx, results)
-        .Fit => boundary.fit(p)
-        .LebPut => boundary.leb_put(p)
-        .LebGet => boundary.leb_get(p)
         .Enc(t) => boundary.enc(p, t)
         .Dec(t) => boundary.dec(p, t)

@@ -124,7 +124,6 @@ pub(crate) struct Metadata {
     pub(crate) owner_heads: hd_types::context_map::Map<hd_types::context_map::Map<()>>,
     pub(crate) universe: UnitSet,
     pub(crate) universe_data: Arc<hd_types::lookup::UniverseImpls>,
-    pub(crate) methods: Arc<hd_check::MethodIndex>,
 }
 
 impl Metadata {
@@ -136,7 +135,6 @@ impl Metadata {
             owner_heads: self.owner_heads.nested_union(&other.owner_heads),
             universe: self.universe.union(&other.universe),
             universe_data: Arc::new(self.universe_data.union(&other.universe_data)),
-            methods: Arc::new(self.methods.union(&other.methods)),
         }
     }
 }
@@ -168,7 +166,6 @@ impl Fold<Metadata> {
 pub(crate) struct View<'r, 'a> {
     pub(crate) run: &'r super::Run<'a>,
     pub(crate) units: UnitSet,
-    pub(crate) methods: Vec<Arc<hd_check::MethodIndex>>,
     pub(crate) metadata: Metadata,
 }
 
@@ -218,7 +215,6 @@ impl hd_types::lookup::UnitContext for View<'_, '_> {
     ) -> Box<dyn Iterator<Item = (usize, &hd_types::lookup::UnitImpls)> + '_> {
         let mut units = hd_types::context_map::Map::default();
         for code in codes.into_iter().flatten() {
-            hd_types::work::view_slots(1);
             if let Some(found) = self.metadata.owner_heads.get(u128::from(code)) {
                 units = units.left_union(found);
             }

@@ -21,6 +21,7 @@ use pkg.check.deps.regions.Solution
 use pkg.check.deps.sig.{ANY, DepSig, NO_SOURCE, STATIC, dep_of}
 use pkg.check.deps.words.Row
 use pkg.resolve.item.FnSig
+use pkg.types.few.Seen
 
 # A lifetime that no parameter has: that of a field, whose default has
 # nothing to borrow from.
@@ -77,17 +78,17 @@ pub fn borrowed_twice(
     sol: &Solution,
     of: &Results,
     mine: &List[u32],
-    taken: &Set[u32],
+    taken: &Seen[u32],
 ) -> List[Row]:
     b := g.f.b
     let mut seen: Set[u32] = Set::new()
     for v in &of.values:
         let .Some(view) = g.val(*v) else:
             continue
-        for r in &view.r:
-            if !seen.insert(sol.component(*r)):
+        for r in view.r:
+            if !seen.insert(sol.component(r)):
                 continue
-            for l in sol.loans(*r):
+            for l in sol.loans(r):
                 let (p, how) = match &g.loans[usize(l)]:
                     .Local(p) if taken.contains(&p) => (p, "takes")
                     .Param(p, s) if mine.contains(&p) && lent(g, p, s) => (p, "takes as `&mut`")

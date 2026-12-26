@@ -1,7 +1,6 @@
-## A method that implements a remote trait's (`module.remote.r2`): it is written
-## `-> Result[V, E]`, and its callers see `Result[V, E | CrossError]`, as the
-## trait declares it, since the call itself may fail. A port of
-## `crates/hd_check/src/remote.rs`.
+## A method that implements a remote trait's (`module.remote.r2`): it is
+## written `-> Result[V, E]`, and its callers see `Result[V, E | CrossError]`,
+## as the trait declares it, since the call itself may fail.
 use std.collections.Set
 use pkg.check.body.{Ck, Declined}
 use pkg.check.report.{report, shown}
@@ -52,7 +51,10 @@ pub fn served_root(ck: &mut Ck, s: u32, n: usize) -> Result[void, Declined]:
             match is_remote(ck.m.u, trait_):
                 .Some(true) => pass
                 .Some(false) => continue
-                .None => return .Err("supertrait that cannot be read")
+                .None =>
+                    return .Err(
+                        "ruled out: supertrait that cannot be read (name resolution gives each one it names)",
+                    )
             arity := ck.m.u.item(trait_).map(fn(it): it.generics.len()).unwrap_or(0)
             args := [for _ in 0..arity => ck.infer.fresh(&mut ck.names.pool, GENERAL)]
             list := ck.names.pool.list(&args)

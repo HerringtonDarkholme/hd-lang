@@ -50,15 +50,12 @@ use crate::unit_stage::file_key;
 pub use crate::unit_stage::UnitEntry;
 pub use hd_stages::{Front, Given, StageRunner, UnitColumns};
 
-/// A stage that is written in hd and that `HD_SELFHOST` can name. The checker
-/// and the optimizer still have a Rust version, which takes what the hd one
-/// declines. The parser and the resolver have none: the front stage always
+/// A stage that is written in hd and that `HD_SELFHOST` can name. The
+/// optimizer still has a Rust version, which takes what the hd one declines.
+/// The parser, the resolver and the checker have none: the front stage always
 /// runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Ported {
-    /// `hd_check::check_fn`, a job of the front stage: the finished TIR of
-    /// the function bodies it checked.
-    Check,
     /// The optimizer and the ownership passes, which have no Rust
     /// implementation: an instance's body in; the body its passes make out.
     Opt,
@@ -70,13 +67,12 @@ pub enum Ported {
 }
 
 impl Ported {
-    pub const ALL: [Ported; 3] = [Ported::Check, Ported::Opt, Ported::Code];
+    pub const ALL: [Ported; 2] = [Ported::Opt, Ported::Code];
 
     /// The name `HD_SELFHOST` and the `selfhost/` package use.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
-            Ported::Check => "check",
             Ported::Opt => "opt",
             Ported::Code => "code",
         }
@@ -90,7 +86,6 @@ impl Ported {
 
 struct Installed {
     runner: Arc<dyn StageRunner>,
-    check: bool,
     opt: bool,
     identity: String,
 }
@@ -146,7 +141,6 @@ fn installs(
     let selected = |stage| stages.iter().any(|(s, _)| *s == stage);
     Installed {
         runner,
-        check: selected(Ported::Check),
         opt: selected(Ported::Opt),
         identity,
     }
@@ -349,11 +343,9 @@ impl Held<'_> {
             .map(drop)
     }
 
-    /// The bodies the ported checker gives for `job`, of the unit at
-    /// `path`: one table for each of its `modules`. The front stage
-    /// makes them from the build it holds of the unit. The Rust checker
-    /// takes every body a table leaves out; `HD_WORK`'s `stage_bodies`
-    /// counts those the stage gave.
+    /// What the checker gives for `job`, of the unit at `path`: one table for
+    /// each of its `modules`, made from the build this instance holds of the
+    /// unit. `HD_WORK`'s `stage_bodies` counts the bodies.
     ///
     /// # Errors
     /// As [`Self::syntax`]'s.
@@ -364,18 +356,49 @@ impl Held<'_> {
         job: Vec<u8>,
         serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
     ) -> Result<Vec<hd_check::ported::Ported>, NotImplemented> {
+        self.checked(path, job, serve, |bytes| {
+            crate::unit_stage::bodies(names, bytes, modules)
+        })
+    }
+
+    /// What the templates of a module ask of the members of a tuple or a
+    /// union ([`crate::unit_stage::plans`]), for `job`, of the module at
+    /// `path`.
+    ///
+    /// # Errors
+    /// As [`Self::syntax`]'s.
+    pub(crate) fn plans(
+        &mut self,
+        names: &Names<'_>,
+        path: &str,
+        job: Vec<u8>,
+        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
+    ) -> Result<Vec<crate::unit_stage::TemplatePlan>, NotImplemented> {
+        self.checked(path, job, serve, |bytes| {
+            crate::unit_stage::plans(names, bytes)
+        })
+    }
+
+    /// The first column that `job`, a check of what is at `path`, gives, which
+    /// `read` reads.
+    fn checked<T>(
+        &mut self,
+        path: &str,
+        job: Vec<u8>,
+        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
+        read: impl FnOnce(&[u8]) -> Option<T>,
+    ) -> Result<T, NotImplemented> {
         let bug = |why: &str| {
             NotImplemented::bug(
                 Stage::Body,
-                format!("the front stage failed on the bodies of unit {path}: {why}"),
+                format!("the front stage failed on the bodies of {path}: {why}"),
             )
         };
         match self.run(job, Given::Unit(Box::default()), serve, bug)? {
             Given::Unit(columns) => {
-                let [bodies, ..] = *columns;
-                let bytes = bodies.ok_or_else(|| bug(NOTHING))?;
-                crate::unit_stage::bodies(names, &bytes, modules)
-                    .ok_or_else(|| bug("its bodies do not read"))
+                let [answer, ..] = *columns;
+                read(&answer.ok_or_else(|| bug(NOTHING))?)
+                    .ok_or_else(|| bug("its answer does not read"))
             }
             // ruled out: a job's columns stay the kind it was given.
             Given::Syntax(_) => Err(bug("a unit's job gave a file")),
@@ -399,6 +422,14 @@ pub(crate) struct OrderRun {
     pub part: usize,
     pub stmts: std::ops::Range<u32>,
     pub insts: std::ops::Range<u32>,
+}
+
+/// Two implementations that overlap, each its unit's path and its own: the one
+/// at fault, and an earlier one.
+pub(crate) struct Overlap {
+    pub item: (String, String),
+    pub beside: (String, String),
+    pub message: String,
 }
 
 /// Reads what `write_told` of `selfhost/src/check/joint.hd` wrote.
@@ -453,6 +484,35 @@ impl Held<'_> {
         })
     }
 
+    /// The implementations that overlap in `units`, each a path and whether
+    /// the check stage judges its modules, and that no unit's check finds:
+    /// `apart` of `selfhost/src/check/coherence.hd`.
+    ///
+    /// # Errors
+    /// As [`Self::check`]'s.
+    pub(crate) fn apart<'u>(
+        &mut self,
+        units: impl Iterator<Item = (&'u str, bool)>,
+        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
+    ) -> Result<Vec<Overlap>, NotImplemented> {
+        let mut job = String::from("apart\n");
+        for (path, judged) in units {
+            job.push(if judged { '+' } else { '-' });
+            job.push_str(path);
+            job.push('\n');
+        }
+        self.answer("apart", Stage::Coherence, job.into_bytes(), serve, |r| {
+            let at = |r: &mut hd_base::wire::Reader<'_>| (r.str().to_owned(), r.str().to_owned());
+            let count = r.count();
+            let one = |_| Overlap {
+                item: at(r),
+                beside: at(r),
+                message: r.str().to_owned(),
+            };
+            Some((0..count).map(one).collect())
+        })
+    }
+
     /// The answer to the job `ask` about `parts`, which `read` reads.
     fn ask<T>(
         &mut self,
@@ -467,12 +527,31 @@ impl Held<'_> {
         for part in parts {
             job.blob(part);
         }
+        self.answer(
+            ask,
+            Stage::PackageResult,
+            job.bytes,
+            &mut |_| Vec::new(),
+            read,
+        )
+    }
+
+    /// The answer to `job`, which `read` reads: the job `ask`, of the stage
+    /// `stage`.
+    fn answer<T>(
+        &mut self,
+        ask: &str,
+        stage: Stage,
+        job: Vec<u8>,
+        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
+        read: impl FnOnce(&mut hd_base::wire::Reader<'_>) -> Option<T>,
+    ) -> Result<T, NotImplemented> {
         let bug = |why: &str| {
             let what = format!("the front stage failed on the job `{ask}`: {why}");
-            NotImplemented::bug(Stage::PackageResult, what)
+            NotImplemented::bug(stage, what)
         };
         let given = Given::Unit(Box::default());
-        let Given::Unit(columns) = self.run(job.bytes, given, &mut |_| Vec::new(), bug)? else {
+        let Given::Unit(columns) = self.run(job, given, serve, bug)? else {
             // ruled out: a job's columns stay the kind it was given.
             return Err(bug("a job of modules gave a file"));
         };
@@ -572,12 +651,6 @@ impl Session {
                 .unwrap_or_else(PoisonError::into_inner);
         }
     }
-}
-
-/// Whether `HD_SELFHOST` names the checker, whose job
-/// [`Held::check`] is.
-pub(crate) fn checks() -> bool {
-    installed().is_some_and(|i| i.check)
 }
 
 /// Why a job that gave no column failed.
@@ -810,6 +883,9 @@ pub fn crew_answers(
 /// ([`hd_wasm::ported`]). It holds the
 /// run's tables, which write a request and read an answer.
 pub(crate) struct Emit<'a> {
+    pub(super) env: &'a super::Env<'a>,
+    /// The table of each host trait whose provider is a C library's.
+    pub(crate) c_tables: &'a hd_base::HashMap<hd_base::DefId, hd_host_abi::c::Table>,
     pub(crate) pool: &'a hd_types::InternPool,
     pub(crate) paths: &'a hd_intern::PathTable,
     pub(crate) syms: &'a hd_intern::ShardedInterner,
@@ -837,6 +913,13 @@ impl hd_wasm::ported::Emitter for Emit<'_> {
         request.settle(&mut units);
         hd_base::work::add(Counter::StageUnits, units.len() as u64);
         Ok(units)
+    }
+
+    fn tables(
+        &self,
+        asks: &hd_wasm::ported::TableAsks<'_>,
+    ) -> hd_base::StageResult<hd_wasm::ported::Program> {
+        self.env.program_tables(asks, self.c_tables)
     }
 
     fn link(&self, request: Vec<u8>) -> hd_base::StageResult<Vec<u8>> {

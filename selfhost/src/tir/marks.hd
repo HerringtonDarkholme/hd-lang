@@ -15,12 +15,14 @@
 ## Cost: one forward walk a sub-body, a bit for each move path and each
 ## `borrow` read: the instructions times `bits / 64`, and at each access
 ## the bits of its local.
+use std.cmp.max
 use std.testing.{assert, assert_equal}
 use pkg.tir.bits.BitArena
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
     CAP_MOVE,
+    L_PARAM,
     PROJ_FIELD,
     PROJ_INDEX,
     PROJ_KIND,
@@ -34,11 +36,24 @@ use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.flow.{Forward, Suites, flow, forward}
 use pkg.tir.paths.{Paths, ROOT_PATH, paths}
 use pkg.tir.slots.{Operand, Use, operands}
-use pkg.tir.tag.{BLOCK, CLOSURE, COPY_STRUCT, READ, REF, STORE}
-use pkg.tir.topo.{topology, view}
+use pkg.tir.tag.{
+    BLOCK,
+    BREAK,
+    CLOSURE,
+    COPY_STRUCT,
+    DEFER,
+    IF,
+    MATCH,
+    READ,
+    REF,
+    SCOPE,
+    STORE,
+    TO_ARM,
+}
+use pkg.tir.topo.{Topology, topology, view}
 use pkg.tir.verify.VerifyError
 use pkg.types.intern.NONE
-use pkg.types.pool.{I32, VOID}
+use pkg.types.pool.{I32, NEVER, VOID}
 
 let INVARIANT: u8 = 26
 
@@ -86,6 +101,8 @@ fn root_value(b: &Body, i: usize) -> u32:
 struct ReadUses:
     # Every use is the root of a place, so the read is no use of its own.
     link: List[bool]
+    # The last instruction that uses each value, 0 for none.
+    last: List[u32]
     # Every use is the base of a copy update, and the fields each such
     # update replaces, which it never takes from its base.
     base_only: List[bool]
@@ -94,6 +111,7 @@ struct ReadUses:
 fn read_uses(b: &Body, acc: &List[Access?]) -> ReadUses:
     n := b.len()
     let mut used: List[bool] = List::filled(n, false)
+    let mut last: List[u32] = List::filled(n, 0)
     let mut rooted: List[bool] = List::filled(n, true)
     let mut base_only: List[bool] = List::filled(n, true)
     let mut replaced: Map[u32, List[u32]] = {}
@@ -105,6 +123,7 @@ fn read_uses(b: &Body, acc: &List[Access?]) -> ReadUses:
         for op in &ops:
             v := usize(op.value)
             used[v] = true
+            last[v] = word(i)
             if root != op.value:
                 rooted[v] = false
             if b.tags[i] == COPY_STRUCT && b.a[i] == op.value:
@@ -117,7 +136,144 @@ fn read_uses(b: &Body, acc: &List[Access?]) -> ReadUses:
             else if root != op.value:
                 base_only[v] = false
     link := [for i in 0..n => b.tags[i] == READ && acc[i].is_some() && used[i] && rooted[i]]
-    ReadUses { link, base_only, replaced }
+    ReadUses { link, last, base_only, replaced }
+
+# How the instructions of a body use each of its locals.
+struct Uses:
+    # The stores of the whole local, and the loop of the last.
+    stores: List[u32]
+    loops: List[u32]
+    # Whatever else names it: reads, references, stores into a part, and the
+    # closures that take or share it.
+    others: List[u32]
+    # Whether a part of it is stored into, or a closure takes it.
+    parts: List[bool]
+    # Its one read that moves it or a part of it, or [`MANY`], and the last
+    # instruction that otherwise uses it or a value borrowed from it.
+    only: List[u32]
+    last: List[u32]
+    # By instruction, whether it is in what a `match` decides by, which runs
+    # before the arms, wherever it is numbered. `.None` where instructions run
+    # in another order than their numbers' for more than that.
+    decides: List[bool]?
+
+# More than one read.
+let MANY: u32 = 0xFFFFFFFE
+
+# [`Uses.decides`] of `b`.
+fn decides(b: &Body, topo: &Topology) -> List[bool]?:
+    if !b.cancel.is_empty() || !b.exits.is_empty():
+        return .None
+    n := b.len()
+    let mut out: List[bool] = List::filled(n, false)
+    let i = n
+    while i > 0:
+        i -= 1
+        tag := b.tags[i]
+        if tag == DEFER || tag == SCOPE:
+            return .None
+        if tag == BLOCK:
+            # A call's arguments may run in another order than they are checked.
+            list := usize(b.a[i])
+            let before: u32 = 0
+            for k in list + 1..=list + b.record_len(b.a[i]):
+                x := b.extra[k]
+                if x < before || usize(x) >= i:
+                    return .None
+                before = x
+        up := if topo.is_root[i]:
+            NONE
+        else if topo.owner[i] == NONE:
+            topo.blk[i]
+        else:
+            topo.owner[i]
+        if up == NONE:
+            continue
+        if usize(up) <= i:
+            return .None
+        out[i] = (
+            out[usize(up)]
+            || (b.tags[usize(up)] == MATCH && b.at(usize(b.b[usize(up)]) + 1) == .Some(word(i)))
+        )
+    .Some(out)
+
+fn uses_of(
+    b: &Body,
+    topo: &Topology,
+    acc: &List[Access?],
+    reads: &ReadUses,
+    closure_uses: &Map[u32, List[u32]],
+) -> Uses:
+    n := b.local_ty.len()
+    let mut out = Uses {
+        stores: List::filled(n, 0),
+        loops: List::filled(n, NONE),
+        others: List::filled(n, 0),
+        parts: List::filled(n, false),
+        only: List::filled(n, NONE),
+        last: List::filled(n, 0),
+        decides: .None,
+    }
+    for i in 0..b.len():
+        if b.tags[i] == CLOSURE && !b.is_instantiation(i):
+            for l in closure_locals(b, i):
+                out.others[usize(l)] += 1
+                out.parts[usize(l)] = true
+                out.last[usize(l)] = NONE
+        let .Some(a) = &acc[i] else:
+            continue
+        l := usize(a.local)
+        if b.tags[i] == STORE && a.exact && a.path == ROOT_PATH:
+            out.stores[l] += 1
+            out.loops[l] = topo.loop_of[i]
+        else if !reads.link[i]:
+            out.others[l] += 1
+            if a.exact && b.tags[i] == STORE:
+                out.parts[l] = true
+            if a.exact && b.tags[i] == READ && b.b[i] == READ_MOVE:
+                out.only[l] = if out.only[l] == NONE: word(i) else: MANY
+            else:
+                until := if b.tags[i] == READ: reads.last[i] else: 0
+                out.last[l] = max(out.last[l], max(word(i), until))
+    for (_, locals) in closure_uses:
+        for l in locals:
+            out.others[usize(*l)] += 1
+            out.last[usize(*l)] = NONE
+    for l in 0..n:
+        if out.last[l] != 0 && out.last[l] < out.only[l] && out.only[l] < MANY:
+            out.decides = decides(b, topo)
+            break
+    out
+
+impl Uses:
+    # Whether nothing can come of what read `i` takes of local `l`. It moves
+    # the local where nothing uses it later, and no round of a loop comes back
+    # to it but through its declaration. Or it borrows from one that nothing
+    # changes after its declaration, but such a move.
+    fn settled(&self, b: &Body, topo: &Topology, i: usize, l: u32) -> bool:
+        k := usize(l)
+        if b.b[i] == READ_MOVE:
+            return self.ends(b, topo, k, i)
+        only := self.only[k]
+        kept := only == NONE || (only != MANY && self.ends(b, topo, k, usize(only)))
+        !self.parts[k] && self.stores[k] <= self.declared(b, k) && kept
+
+    # The stores that declare local `k`: a parameter's declaration is none.
+    fn declared(&self, b: &Body, k: usize) -> u32:
+        if b.local_flags[k] & L_PARAM != 0: 0 else: 1
+
+    # Whether the move `i` of local `k` or of a part of it is the last that a
+    # round of each loop around the local's declaration does with it.
+    fn ends(&self, b: &Body, topo: &Topology, k: usize, i: usize) -> bool:
+        again := topo.loop_of[i]
+        anew := self.declared(b, k) == 1 && self.stores[k] == 1 && self.loops[k] == again
+        if again != NONE && !anew:
+            return false
+        if self.others[k] == 1:
+            return true
+        match &self.decides:
+            .Some(of) => self.only[k] == word(i) && self.last[k] < word(i) && !of[i]
+            .None => false
 
 ## A use of a local after a move of it, or of a part of it, on some path:
 ## the first of its local.
@@ -341,9 +497,10 @@ struct Walked:
 ## The uses of moved values in `b`, by instruction. Whether a read's value
 ## copies is taken from its mark. `closure_uses` holds, by instruction, the
 ## locals that a closure it uses shares, which the closure then uses.
+## `topo` is the block structure of `b`.
 ## `.None` when a borrowed value is used after its place changed.
-pub fn reuses(b: &Body, closure_uses: Map[u32, List[u32]]) -> List[Reuse]?:
-    seen := walked(b, closure_uses)
+pub fn reuses(b: &Body, topo: &Topology, closure_uses: Map[u32, List[u32]]) -> List[Reuse]?:
+    seen := walked(b, topo, closure_uses, true)
     let mut out: List[Reuse] = []
     let .Some(walk) = &seen.walk else:
         return .Some(out)
@@ -384,18 +541,25 @@ pub fn verify_marks(b: &Body, copies: fn(u32) -> bool) -> List[VerifyError]:
             if !last._1:
                 what := "a `copy` read of a type that does not copy"
                 errs.push(VerifyError { invariant: INVARIANT, inst: word(i), what })
-    for (l, inst, broken) in &walked(b, {}).found:
+    for (l, inst, broken) in &walked(b, &topology(b), {}, false).found:
         what := match broken:
             .Moved(_) => "a use of `\$$l` after a `move` of it"
             .Changed(v) => "a use of `borrow` read %$v after its place `\$$l` changed"
         errs.push(VerifyError { invariant: INVARIANT, inst, what })
     errs
 
-fn walked(b: &Body, closure_uses: Map[u32, List[u32]]) -> Walked:
+# With `scoped`, a declaration runs before each use of its local, as in every
+# body that the checker makes: the walk then follows only the locals that
+# [`Uses`] does not settle.
+fn walked(b: &Body, topo: &Topology, closure_uses: Map[u32, List[u32]], scoped: bool) -> Walked:
     n := b.len()
     let mut table = paths()
     acc := accesses(b, &mut table)
     let mut uses = read_uses(b, &acc)
+    let known_uses: Uses? = if scoped:
+        .Some(uses_of(b, topo, &acc, &uses, &closure_uses))
+    else:
+        .None
     let mut moves: List[(u32, u32)] = []
     let mut known: Map[(u32, u32), u32] = {}
     let mut move_bit: List[u32] = List::filled(n, NONE)
@@ -407,7 +571,7 @@ fn walked(b: &Body, closure_uses: Map[u32, List[u32]]) -> Walked:
         if b.tags[i] == READ && !uses.link[i]:
             let .Some(a) = acc[i] else:
                 continue
-            if !a.exact:
+            if !a.exact || known_uses.as_ref().is_some_and(fn(u): u.settled(b, topo, i, a.local)):
                 continue
             if b.b[i] == READ_MOVE:
                 move_bit[i] = path_bit(&mut moves, &mut known, (a.local, a.path))
@@ -430,7 +594,6 @@ fn walked(b: &Body, closure_uses: Map[u32, List[u32]]) -> Walked:
     let mut borrows_of: Map[u32, List[u32]] = {}
     for k in 0..borrows.len():
         row_push(&mut borrows_of, borrows[k]._0, word(k))
-    topo := topology(b)
     let mut s = flow(moves.len() + borrows.len())
     let mut walk = Walk {
         table,
@@ -452,7 +615,7 @@ fn walked(b: &Body, closure_uses: Map[u32, List[u32]]) -> Walked:
     for root in &b.sub_root:
         if b.tags.get(usize(*root)) == .Some(BLOCK):
             st := s.arena.alloc()
-            _ := forward(b, &topo, &mut s, &mut walk, *root, st)
+            _ := forward(b, topo, &mut s, &mut walk, *root, st)
             s.arena.free(st)
     let mut found: List[(u32, u32, Broken)] = [for (l, at) in &walk.found => (*l, at._0, at._1)]
     found.sort_by_key(fn(f: &(u32, u32, Broken)) -> (u32, u32): (f._1, f._0))
@@ -477,7 +640,103 @@ fn yes(t: u32) -> bool:
 fn no(t: u32) -> bool:
     false
 
+# A body made from `seed`: declarations, stores, moves, reads and references
+# of a few locals, in branches, loops and `match`es, and some statements that
+# run before earlier ones.
+fn mixed(seed: u32) -> Body:
+    let mut state = seed
+    next := fn(state: &mut u32, n: u32) -> u32:
+        *state = state.wrapping_mul(1664525).wrapping_add(1013904223)
+        (*state >> 16) % n
+    let mut t = builder(1, 0)
+    root := t.open_block()
+    param := t.local(u32(I32), 0, L_PARAM, 0)
+    # The locals in scope, each kind of block that is open with how many there
+    # were, and the borrowed values that a later statement may use.
+    let mut known: List[u32] = [param]
+    let mut open: List[(u32, usize, usize, u32)] = []
+    let mut lent: List[u32] = []
+    for step in 0..24u32:
+        let what = next(&mut state, 9)
+        l := known[usize(next(&mut state, u32(known.len())))]
+        if what < 2:
+            new := t.local(u32(I32), 0, 0, 0)
+            t.set(new, t.const_value(u32(I32), 1), step)
+            known.push(new)
+        else if what == 2:
+            t.set(l, t.const_value(u32(I32), 2), step)
+        else if what == 3:
+            _ := t.get(l, READ_MOVE, u32(I32), step)
+        else if what == 4:
+            mode := [READ_COPY, READ_BORROW][usize(next(&mut state, 2))]
+            if next(&mut state, 3) != 0:
+                lent.push(t.get(l, mode, u32(I32), step))
+                continue
+            # A move that is numbered after this read, and runs before it.
+            place := t.keep_place()
+            _ := t.get(l, mode, u32(I32), step)
+            from := t.here()
+            _ := t.get(l, READ_MOVE, u32(I32), step)
+            t.put_in_place(place, from)
+        else if what == 5 && !lent.is_empty():
+            _ := t.prim(0, &[lent[usize(next(&mut state, u32(lent.len())))]], u32(I32), step)
+        else if what == 6 && open.len() < 4:
+            kind := next(&mut state, 4)
+            label := if kind == 1: t.open_loop() else: 0
+            open.push((kind, known.len(), t.open_block(), label))
+            lent = []
+        else if what > 6 && !open.is_empty():
+            let (kind, had, mark, label) = open.pop().unwrap()
+            shut(&mut t, kind, mark, label, param, step)
+            known.truncate(had)
+            lent = []
+    while true:
+        let .Some((kind, _, mark, label)) = open.pop() else:
+            break
+        shut(&mut t, kind, mark, label, param, 30)
+    end := t.close_block(root, NONE, VOID, 0)
+    t.finish(end, &[], &[]).unwrap()
+
+# Closes the block that [`mixed`] opened as `kind`.
+fn shut(t: &mut TirBuilder, kind: u32, mark: usize, label: u32, param: u32, syn: u32) -> void:
+    if kind == 1:
+        inside := t.open_block()
+        _ := t.emit(BREAK, label, NONE, NEVER, syn)
+        leave := t.close_block(inside, NONE, VOID, syn)
+        _ := t.emit(IF, t.const_value(u32(I32), 1), t.record(&[leave, NONE]), VOID, syn)
+        body := t.close_block(mark, NONE, VOID, syn)
+        _ := t.close_loop(label, body, VOID, syn)
+        return
+    arm := t.close_block(mark, NONE, VOID, syn)
+    if kind == 2:
+        _ := t.emit(IF, t.const_value(u32(I32), 1), t.record(&[arm, NONE]), VOID, syn)
+        return
+    # What decides is numbered after the arm.
+    first := t.open_block()
+    _ := t.get(param, if kind == 3: READ_MOVE else: READ_COPY, u32(I32), syn)
+    _ := t.emit(TO_ARM, 0, NONE, NEVER, syn)
+    decision := t.close_block(first, NONE, NEVER, syn)
+    _ := t.emit(MATCH, t.const_value(u32(I32), 1), t.record(&[decision, arm]), VOID, syn)
+
 tests:
+    it("follows only the locals that a later use or a loop may reach after a move"):
+        let settled = 0
+        let broken = 0
+        for seed in 0..600u32:
+            b := mixed(seed)
+            topo := topology(&b)
+            all := walked(&b, &topo, {}, false)
+            few := walked(&b, &topo, {}, true)
+            told := fn(w: &Walked) -> List[(u32, u32)]: [for f in &w.found => (f._0, f._1)]
+            assert_equal(told(&few), told(&all), reason="seed $seed")
+            broken += all.found.len()
+            followed := fn(w: &Walked) -> usize:
+                match &w.walk:
+                    .Some(walk) => walk.moves.len() + walk.borrows.len()
+                    .None => 0
+            settled += followed(&all) - followed(&few)
+        assert(settled > 500 && broken > 200, reason="$settled $broken")
+
     it("finds a use after a move, unless a store refills the place"):
         errs := verify_marks(&reads(&[READ_MOVE, READ_COPY], 9), yes)
         assert_equal(errs.len(), 1)
@@ -486,7 +745,8 @@ tests:
         assert(verify_marks(&reads(&[READ_MOVE, READ_COPY], 0), yes).is_empty())
 
     it("names the moves that reach a use"):
-        found := reuses(&reads(&[READ_MOVE, READ_MOVE, READ_COPY], 9), {}).unwrap()
+        b := reads(&[READ_MOVE, READ_MOVE, READ_COPY], 9)
+        found := reuses(&b, &topology(&b), {}).unwrap()
         assert_equal([for r in &found => (r.inst, r.local)], [(1, 0)])
         assert_equal(&found[0].sites, &[0, 1])
         assert(found[0].part == .Whole && !found[0].by_closure)

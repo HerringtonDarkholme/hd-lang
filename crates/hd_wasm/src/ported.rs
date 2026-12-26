@@ -34,11 +34,11 @@
 
 use hd_base::SliceSort as _;
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, Hash128, HashMap, InstId, NotImplemented, Stage, StageResult};
+use hd_base::{DefId, Hash128, HashMap, HashSet, InstId, NotImplemented, Stage, StageResult};
 use hd_intern::{PathTable, ShardedInterner};
 use hd_layout::rows::Row;
 use hd_mono::dyn_graph::DynPaths;
-use hd_mono::{Sub, Target, TargetKind};
+use hd_mono::{Sub, Target, TargetKind, VTableId};
 use hd_tir::ir::{Body, Callee as IrCallee, Coercion, PlaceRoot, Proj, Tag};
 use hd_tir::own::pointer::Crossed;
 use hd_types::wire::{TableWriter, Tables};
@@ -46,7 +46,7 @@ use hd_types::{AdtId, InternPool, Ty, TyData, TyList};
 
 use crate::emit::{ctx, dyn_value};
 use crate::module::wire::{Out, Stored, Wire};
-use crate::module::{Address, InitValue, Module, ShimRequest};
+use crate::module::{Address, Facts, InitValue, Module, ShimRequest};
 use crate::{Input, Reads as _};
 
 /// The version of [`Link::encode`]'s form, which the port checks.
@@ -430,7 +430,7 @@ impl Making<'_, '_> {
     }
 
     /// The host leaf `task_step_frame` call `i` of `b` makes, which holds
-    /// boundary codecs. A module of its own takes what the codecs add.
+    /// boundary codecs (`pkg.tables.host.step_leaf`).
     fn step_leaf(&self, b: &Body, i: u32) -> Option<Stored> {
         let input = self.input;
         let bytes = b.value_ty(*b.call_args(i as usize).first()?)?;
@@ -438,9 +438,12 @@ impl Making<'_, '_> {
             return None;
         };
         let answer = *input.pool.list_items(args).first()?;
-        let mut m = Module::beside(self.m.shared());
-        let leaf = crate::boundary::step_leaf(input, &mut m, bytes, answer).ok()?;
-        crate::module::wire::symbol(&crate::module::Sym::Helper(leaf))
+        let asks = TableAsks {
+            step: Some((bytes, answer)),
+            ..TableAsks::new(input, self.m)
+        };
+        // It names no type: the stage refuses one that does.
+        Some((input.ported.tables(&asks).ok()?.bytes, Vec::new()))
     }
 
     /// The vtable walks of `b`'s coercions between trait values. Cost: one
@@ -490,12 +493,87 @@ impl Making<'_, '_> {
 /// One unit's stored bytes and the types they name.
 pub type Unit = (Vec<u8>, Vec<Ty>);
 
+/// What a link asks of the program's tables (`pkg.tables.program`).
+pub struct TableAsks<'a> {
+    /// Each distinct coercion to a trait value that a unit names: collection's
+    /// table for it, and its payload's type.
+    pub coercions: Vec<(VTableId, Ty)>,
+    /// The functions the entry runs, as it lists them.
+    pub roots: Vec<DefId>,
+    /// The type of a step's frame bytes and of its answer's, which ask for
+    /// that call's host leaf alone.
+    pub step: Option<(Ty, Ty)>,
+    /// [`Input::host_refs`].
+    pub refs: &'a [(Ty, Hash128)],
+    /// The methods whose tables carry a drive slot, one for `block_on`, and
+    /// no other slot.
+    pub driven: [&'a HashSet<DefId>; 3],
+    /// The instances that complete at once.
+    pub ready: &'a HashSet<Hash128>,
+    /// `std.core.Result`.
+    pub result: DefId,
+    pub open: bool,
+    /// Whether the program runs steps.
+    pub steps: bool,
+    /// What collection found of them ([`hd_mono::Collected::for_tables`]).
+    pub collected: &'a [u8],
+}
+
+impl<'a> TableAsks<'a> {
+    /// What every ask of `input`'s link says.
+    pub(crate) fn new(input: &'a Input<'_>, m: &'a Facts) -> Self {
+        TableAsks {
+            coercions: Vec::new(),
+            roots: Vec::new(),
+            step: None,
+            refs: input.host_refs,
+            driven: [&m.driven, &m.blocking_driven, &m.drive_only],
+            ready: &m.ready,
+            result: input.result,
+            open: m.open_world,
+            steps: input.entry.steps(),
+            collected: &input.collected.for_tables,
+        }
+    }
+}
+
+/// A program's tables in the stored form of `pkg.emit.tables`, which the
+/// linker alone reads, or a host leaf's symbol; and the count shims they ask
+/// for, each with its shape.
+pub struct Program {
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) shims: Vec<(Hash128, ShimRequest)>,
+}
+
+impl Program {
+    /// The tables `bytes`, which ask for the shims stored as `shims` over
+    /// `types`; `None` when these do not read.
+    #[must_use]
+    pub fn read(bytes: Vec<u8>, shims: &[u8], types: &[Ty]) -> Option<Self> {
+        let shims = crate::module::wire::read(shims, types)?;
+        Some(Program { bytes, shims })
+    }
+}
+
+/// Whether an object that holds a value of type `t` can be on a cycle, and
+/// whether releasing one may reach the same glue again ([`crate::cycle`]).
+#[must_use]
+pub fn cycles(pool: &InternPool, env: &dyn hd_mono::ProgramEnv, t: Ty) -> (bool, bool) {
+    (
+        crate::cycle::holding(pool, env, &[t]),
+        crate::cycle::recursive_object(pool, env, t),
+    )
+}
+
 /// The emitter, outside this crate: the driver's, which has the program's
 /// tables to write a [`Link`] with and runs the stage.
 pub trait Emitter: Sync {
     /// The units of `link`'s instances and count shims, in order, each or
     /// why the stage refused it.
     fn emit(&self, link: &Link<'_>) -> StageResult<Vec<Result<Unit, String>>>;
+    /// The program's tables that `asks` asks for, or the host leaf of a
+    /// step's call.
+    fn tables(&self, asks: &TableAsks<'_>) -> StageResult<Program>;
     /// The module of the link that `request` asks for
     /// (`crate::module::request`).
     fn link(&self, request: Vec<u8>) -> StageResult<Vec<u8>>;

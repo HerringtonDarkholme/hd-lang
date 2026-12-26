@@ -1,0 +1,5 @@
+pub trait Pick[A, B]:
+    fn pick(&self, a: &A, b: &B) -> i32
+
+pub struct Target:
+    pub n: i32

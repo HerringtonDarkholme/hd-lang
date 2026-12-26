@@ -28,6 +28,9 @@ fn is_name_char(c: char) -> bool:
 ## Decodes a string piece's text: escapes, and `$name` references, each
 ## with its range in `raw` (`decode_piece_spanned`).
 pub fn decode_piece_spanned(raw: string) -> List[Spanned]:
+    # Most pieces have no escape, no name and no line ending to join.
+    if !raw.contains("\\") && !raw.contains("$") && !raw.contains("\r"):
+        return if raw.is_empty(): [] else: [Spanned { piece: .Text(raw), lo: 0, hi: raw.len() }]
     # The characters, without the carriage return of each CRLF.
     let mut chars: List[(usize, char)] = []
     let mut prev: (usize, char)? = .None

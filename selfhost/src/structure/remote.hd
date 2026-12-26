@@ -1,0 +1,357 @@
+## The generated parts of remote traits (`module.remote.stub`,
+## `module.remote.handle-call`): a `Stub` as `*mut dyn T`, each method of
+## std's `Stub` at a remote trait, and the dispatchers of a root's traits and
+## of the lifted crossing literals. Each is a few calls of `std.remote`,
+## which frames, encodes, decodes and refuses; only what names a trait's
+## methods is generated.
+use pkg.resolve.item.FnSig
+use pkg.resolve.names.Names
+use pkg.structure.dbg.REMOTE
+use pkg.structure.gen.{Cx, Gen, generator, param}
+use pkg.structure.methods.subst_sig
+use pkg.tir.body.{
+    Body,
+    CHOICE_IMPL,
+    CHOICE_TRAIT_VALUE,
+    Callee,
+    KIND_DERIVE_INSTANCE,
+    L_PARAM,
+    Place,
+    READ_BORROW,
+    READ_COPY,
+    READ_MOVE,
+    REF_LOCAL,
+    REF_MUT,
+}
+use pkg.tir.tag.{
+    AWAIT,
+    CALL_VALUE,
+    C_REF_TO_TRAIT_VALUE,
+    IF,
+    NEW_TUPLE,
+    P_EQ,
+    READ,
+    REF,
+    REF_DYN,
+    SWITCH_INT,
+    SWITCH_TAG,
+}
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, POISON, U32, U64, VOID}
+
+let SYN: u32 = NONE
+
+## A remote trait that a root implements, at the root's trait arguments, a
+## type list; the impl that answers it, `NONE` for a trait value's own
+## dispatch; and its interface number (`module.remote.interface`).
+pub struct Served:
+    pub trait_: u32
+    pub args: u32
+    pub impl_: u32
+    pub interface: u64
+
+# The type of trait value `trait_` over its own parameters.
+fn open_trait_value(cx: &Cx, trait_: u32) -> u32:
+    names := cx.names
+    own := [for k in 1..=cx.arity(trait_) => param(names, trait_, k)]
+    list := names.pool.list(&own)
+    names.pool.intern_ty(&.TraitValue(trait_, list, []))
+
+# The signature of `def`, whose one type parameter is `ty`.
+fn sig_at(cx: &Cx, def: u32, ty: u32) -> FnSig:
+    subst_sig(cx.names, &cx.method_sig(def), fn(o: u32, _index: u16) -> u32?:
+        if o == def: .Some(ty) else: .None
+    )
+
+## `stub_as[T]`'s body at the trait value `ty`: its `*mut Stub` argument as
+## `*mut dyn T`, which `Stub: T` answers (`module.remote.stub`).
+pub fn stub_as_body(cx: &Cx, item: u32, ty: u32) -> Body:
+    sig := sig_at(cx, item, ty)
+    let mut g = generator(cx, ty, item, KIND_DERIVE_INSTANCE, .Supplied)
+    let (held, boxed) = g.params(&sig)[0]
+    block := g.b.open_block()
+    inner := g.b.open_block()
+    source := g.b.get(held, READ_COPY, boxed, SYN)
+    value := g.b.coerce(C_REF_TO_TRAIT_VALUE, NONE, source, ty, SYN)
+    at := g.b.close_block(inner, value, ty, SYN)
+    made := g.b.emit(REF_DYN, at, NONE, sig.ret, SYN)
+    g.close(block, made, sig.ret)
+
+## The method `method` of the remote trait `trait_` at std's `Stub` type
+## `stub`: one `stub_call!` with the interface of `trait_` itself, so a
+## supertrait's method names its own interface whatever trait the stub was
+## made for; the method's number, its place in the declaration; and its
+## arguments as one tuple (`module.remote.stub.send`). The trait's own
+## parameters stay, so the body serves every instance.
+pub fn stub_method_body(cx: &Cx, trait_: u32, method: u32, stub: u32) -> Body:
+    names := cx.names
+    let number: usize = 0
+    methods := cx.trait_data(trait_).methods
+    for k in 0..methods.len():
+        if methods[k]._1 == method:
+            number = k
+    sig := subst_sig(names, &cx.method_sig(method), fn(o: u32, index: u16) -> u32?:
+        if o == trait_ && index == 0: .Some(stub) else: .None
+    )
+    let mut g = generator(cx, stub, method, KIND_DERIVE_INSTANCE, .Supplied)
+    params := g.params(&sig)
+    let (value, error) = public_parts(names, sig.ret)
+    block := g.b.open_block()
+    receiver := g.b.get(params[0]._0, READ_COPY, params[0]._1, SYN)
+    given := [for k in 1..params.len() => params[k]]
+    let mut fields: List[u32] = []
+    for (l, ty) in &given:
+        fields.push(g.b.get(l, READ_MOVE, ty, SYN))
+    args_ty := tuple(names, &[for p in &given => p._1])
+    rec := g.b.record(&fields)
+    args := g.b.emit(NEW_TUPLE, NONE, rec, args_ty, SYN)
+    k := g.b.const_value(u32(U64), u64(number))
+    tv := open_trait_value(cx, trait_)
+    interface := std_call(&mut g, "interface_of", &[tv], &[], u32(U64))
+    sent := std_call(
+        &mut g,
+        "stub_call",
+        &[args_ty, value, error],
+        &[receiver, interface, k, args],
+        sig.ret,
+    )
+    g.b.body.tags[usize(sent)] = AWAIT
+    g.close(block, sent, sig.ret)
+
+## `serve[S]`'s body at `root`, a root type or a returned object's trait
+## value, for a frame whose head `serve_open!` accepted: for each remote
+## trait of `served` a test of its interface, and for each of its methods an
+## arm that decodes the arguments, calls the implementation and encodes its
+## public result. Any other frame is `WrongHome`. Cost: a comparison a served
+## trait, and one a method of the trait the frame names.
+pub fn serve_body(cx: &Cx, item: u32, root: u32, served: &List[Served]) -> Body:
+    sig := sig_at(cx, item, root)
+    let mut g = generator(cx, root, item, KIND_DERIVE_INSTANCE, .Supplied)
+    params := g.params(&sig)
+    let (s, head) = (params[0], params[1])
+    bytes := sig.ret
+    block := g.b.open_block()
+    interface := read_field(&mut g, head._0, 1, READ_COPY, u32(U64))
+    # The `else` of each test holds the next one: the blocks open in order
+    # and close from the last.
+    let mut open: List[(u32, u32, usize)] = []
+    for one in served:
+        methods := serve_methods(&mut g, one, s, head, root, bytes)
+        number := g.b.const_value(u32(U64), one.interface)
+        same := g.b.prim(P_EQ, &[interface, number], u32(BOOL), SYN)
+        open.push((same, methods, g.b.open_block()))
+    let tail = wrong_home(&mut g, bytes)
+    while true:
+        let .Some((same, methods, other)) = open.pop() else:
+            break
+        rest := g.b.close_block(other, tail, bytes, SYN)
+        rec := g.b.record(&[methods, rest])
+        tail = g.b.emit(IF, same, rec, bytes, SYN)
+    g.close(block, tail, bytes)
+
+# The block that switches on the frame's method number over the methods of
+# `one`, each arm one call of the root's implementation, or through the trait
+# value `root` when `one` names no impl.
+fn serve_methods(
+    g: &mut Gen,
+    one: &Served,
+    s: (u32, u32),
+    head: (u32, u32),
+    root: u32,
+    bytes: u32,
+) -> u32:
+    names := g.names
+    trait_ := one.trait_
+    targs := names.pool.list_items(one.args)
+    block := g.b.open_block()
+    number := read_field(g, head._0, 2, READ_COPY, u32(U32))
+    let mut open: List[(u32, usize)] = []
+    for (_, method) in &g.cx.trait_data(trait_).methods:
+        own := targs.clone()
+        sig := subst_sig(names, &g.cx.method_sig(method), fn(o: u32, index: u16) -> u32?:
+            if o != trait_: .None else if index == 0: .Some(root) else: own.get(usize(index) - 1)
+        )
+        types := [for k in 1..sig.params.len() => sig.params[k]._1]
+        args_ty := tuple(names, &types)
+        arm := g.b.open_block()
+        # `serve_args` decodes from the frame in place, `&mut head`;
+        # `serve_ran` takes the head itself, its last use.
+        at := g.b.place(&Place { root: .Local(head._0), proj: [] })
+        lent := names.pool.reference(head._1, true, false)
+        h := g.b.emit(REF, at, REF_LOCAL | REF_MUT, lent, SYN)
+        decoded := names.pool.applied(names.known.option, args_ty)
+        a := std_call(g, "serve_args", &[args_ty], &[h], decoded)
+        some := g.b.open_block()
+        given := g.b.payload(a, 1, 0, READ_MOVE, args_ty, SYN)
+        args := g.b.local(args_ty, names.sym("\$args"), 0, SYN)
+        g.b.set(args, given, SYN)
+        receiver := if one.impl_ != NONE:
+            g.b.get(s._0, READ_COPY, s._1, SYN)
+        else:
+            held := g.b.place(&Place { root: .Local(s._0), proj: [.Deref] })
+            g.b.emit(READ, held, READ_BORROW, root, SYN)
+        let mut values = [receiver]
+        for k in 0..types.len():
+            values.push(read_field(g, args, u32(k), READ_MOVE, types[k]))
+        let (choice, by) = if one.impl_ == NONE:
+            (CHOICE_TRAIT_VALUE, trait_)
+        else:
+            (CHOICE_IMPL, one.impl_)
+        callee := Callee.TraitMethod(trait_, method, root, one.args, choice, by)
+        result := g.b.call(&callee, &values, &.None, sig.ret, SYN)
+        g.b.body.tags[usize(result)] = AWAIT
+        last := g.b.get(head._0, READ_MOVE, head._1, SYN)
+        ran := std_call(g, "serve_ran", &[sig.ret], &[last, result], bytes)
+        then := g.b.close_block(some, ran, bytes, SYN)
+        none := g.b.open_block()
+        wrong := wrong_home(g, bytes)
+        other := g.b.close_block(none, wrong, bytes, SYN)
+        chosen := g.switch(SWITCH_TAG, a, 1, then, other, bytes)
+        open.push((g.b.close_block(arm, chosen, bytes, SYN), g.b.open_block()))
+    let tail = wrong_home(g, bytes)
+    while true:
+        let .Some((arm, other)) = open.pop() else:
+            break
+        rest := g.b.close_block(other, tail, bytes, SYN)
+        tail = g.switch(SWITCH_INT, number, open.len(), arm, rest, bytes)
+    g.b.close_block(block, tail, bytes, SYN)
+
+## `crossing_run(number, captures)`'s body over the lifted `Wire` crossing
+## literals that do not suspend (`fn.crossing.lift`): `arms[n]` is the
+## function type of the literal numbered `n`, or `.None` for one no worker
+## runs. Each arm calls its lifted function on the decoded captures, which
+## collection makes direct, to that literal's code, and encodes its result
+## with `crossing_reply`.
+pub fn crossing_run_body(cx: &Cx, item: u32, arms: &List[u32?]) -> Body:
+    dispatch(cx, item, arms, false)
+
+## `step_pick(number, captures)`'s body over the lifted literals that suspend
+## (`std-remote.steps.serve`), numbered apart from those that do not: each
+## arm starts its lifted function cold on the decoded captures, under the
+## open context, which serves its row, and returns `step_ran`'s cold run of
+## it, which encodes the result.
+pub fn step_pick_body(cx: &Cx, item: u32, arms: &List[u32?]) -> Body:
+    dispatch(cx, item, arms, true)
+
+# A crossing dispatcher: its parameters are the literal's number, a `u32`,
+# and its encoded captures. Numbers are dense from 0, so one `SwitchInt` on
+# the number, whose cases are the numbers in order, picks the arm, which the
+# backend emits as one table jump, as LLVM lowers a dense `switch`. A number
+# with no code, another number, and captures that do not decode answer that
+# they are unknown. Cost: a case a number, one jump.
+fn dispatch(cx: &Cx, item: u32, arms: &List[u32?], steps: bool) -> Body:
+    names := cx.names
+    sig := cx.method_sig(item)
+    let mut g = generator(cx, VOID, item, KIND_DERIVE_INSTANCE, .Supplied)
+    params := g.params(&sig)
+    let ((number, number_ty), (captures, captures_ty)) = (params[0], params[1])
+    out := sig.ret
+    block := g.b.open_block()
+    n := g.b.get(number, READ_COPY, number_ty, SYN)
+    unknown := if steps: "step_unknown" else: "crossing_unknown"
+    let mut cases: List[u32] = []
+    for k in 0..arms.len():
+        arm := g.b.open_block()
+        lifted := match arms[k]:
+            .Some(code) => lifted_parts(names, code)
+            .None => .None
+        value := match lifted:
+            .Some((held, result)) =>
+                code := arms[k].unwrap_or(NONE)
+                bytes := g.b.get(captures, READ_MOVE, captures_ty, SYN)
+                option := names.pool.applied(names.known.option, held)
+                decoded := std_call(&mut g, "wire_decode", &[held], &[bytes], option)
+                some := g.b.open_block()
+                given := g.b.payload(decoded, 1, 0, READ_MOVE, held, SYN)
+                absent := names.item(REMOTE, "crossing_absent")
+                f := g.item_ref(absent, &[held, result], code)
+                ran := if steps:
+                    step_ran(&mut g, f, given, result, out)
+                else:
+                    reply := call_value(&mut g, f, given, result)
+                    std_call(&mut g, "crossing_reply", &[result], &[reply], out)
+                then := g.b.close_block(some, ran, out, SYN)
+                none := g.b.open_block()
+                failed := std_call(&mut g, unknown, &[], &[], out)
+                other := g.b.close_block(none, failed, out, SYN)
+                g.switch(SWITCH_TAG, decoded, 1, then, other, out)
+            .None => std_call(&mut g, unknown, &[], &[], out)
+        cases.push(u32(k))
+        cases.push(g.b.close_block(arm, value, out, SYN))
+    other := g.b.open_block()
+    rest := std_call(&mut g, unknown, &[], &[], out)
+    cases.push(g.b.close_block(other, rest, out, SYN))
+    rec := g.b.record(&cases)
+    tail := g.b.emit(SWITCH_INT, n, rec, out, SYN)
+    g.close(block, tail, out)
+
+# The one parameter's type of a lifted literal's function type, its captures,
+# and its result.
+fn lifted_parts(names: &Names, code: u32) -> (u32, u32)?:
+    match names.pool.get(code):
+        .Fn(params, result, _, _, _, _) =>
+            held := names.pool.list_items(params)
+            if held.len() == 1: .Some((held[0], result)) else: .None
+        _ => .None
+
+fn call_value(g: &mut Gen, f: u32, given: u32, ty: u32) -> u32:
+    rec := g.b.call_args_record(&[given], &.None)
+    g.b.emit(CALL_VALUE, f, rec, ty, SYN)
+
+# The cold run of `f` on `given`, as `step_ran` gives it, in `out`'s `.Some`.
+fn step_ran(g: &mut Gen, f: u32, given: u32, result: u32, out: u32) -> u32:
+    pool := &mut g.names.pool
+    run_ty := pool.applied(g.names.known.suspend, result)
+    let (_, args) = pool.adt_parts(out)
+    started := pool.list_items(args).get(0).unwrap_or(out)
+    run := call_value(g, f, given, run_ty)
+    ran := std_call(g, "step_ran", &[result], &[run], started)
+    g.variant(1, &[ran], out)
+
+## `crossing_sent[T](code)`'s body at `code`, the type of the crossing
+## parameter's code (`fn.crossing.lift`): the frame it gives for `true`, its
+## literal's number and encoded captures, which a domain sends. `.None` for
+## a type that is no function.
+pub fn crossing_sent_body(cx: &Cx, item: u32, code: u32) -> Body?:
+    let .Fn(_, result, _, _, _, _) = cx.names.pool.get(code) else:
+        return .None
+    ret := cx.method_sig(item).ret
+    let mut g = generator(cx, code, item, KIND_DERIVE_INSTANCE, .Supplied)
+    held := g.b.local(code, cx.names.sym("code"), L_PARAM, SYN)
+    block := g.b.open_block()
+    f := g.b.get(held, READ_MOVE, code, SYN)
+    yes := g.b.const_value(u32(BOOL), 1)
+    given := call_value(&mut g, f, yes, result)
+    frame := g.b.payload(given, 1, 0, READ_MOVE, ret, SYN)
+    .Some(g.close(block, frame, ret))
+
+fn tuple(names: *mut Names, elems: &List[u32]) -> u32:
+    pool := &mut names.pool
+    list := pool.list(elems)
+    pool.product(list, NONE)
+
+# `V` and `E` of `Result[V, E | CrossError]` (`module.remote.r2.result`),
+# which the checker fixes for every method of a remote trait.
+fn public_parts(names: &Names, ret: u32) -> (u32, u32):
+    pool := &names.pool
+    let (_, args) = pool.adt_parts(ret)
+    parts := pool.list_items(args)
+    if parts.len() != 2:
+        return (POISON, POISON)
+    error := match pool.get(parts[1]):
+        .Adt(.Sum, members) => pool.list_items(members)[0]
+        _ => POISON
+    (parts[0], error)
+
+# A call of `std.remote`'s `name` at `targs`.
+fn std_call(g: &mut Gen, name: string, targs: &List[u32], args: &List[u32], ret: u32) -> u32:
+    def := g.names.item(REMOTE, name)
+    g.call_of(def, targs, args, ret)
+
+fn wrong_home(g: &mut Gen, ret: u32) -> u32:
+    std_call(g, "serve_wrong_home", &[], &[], ret)
+
+# `Read mode [$l .k]`.
+fn read_field(g: &mut Gen, l: u32, k: u32, mode: u32, ty: u32) -> u32:
+    at := g.b.place(&Place { root: .Local(l), proj: [.Field(k)] })
+    g.b.emit(READ, at, mode, ty, SYN)

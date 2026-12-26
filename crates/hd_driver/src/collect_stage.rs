@@ -28,7 +28,7 @@ use hd_types::{Ty, TyData, TyList};
 
 use super::opt_answers::{flags, opt, unhex};
 use super::opt_stage::{COLLECT, Made, Message};
-use super::own::Settling;
+use super::own::{Marking, Node, Settling};
 use super::{Env, lock};
 
 /// What a collection starts from (`pkg.mono.collect.Roots`).
@@ -48,7 +48,7 @@ pub(super) struct Roots<'a> {
 /// What one collection's answers gave: the bodies and the errors its result
 /// names by number, and the solver's memo.
 #[derive(Default)]
-struct Given {
+pub(super) struct Given {
     held: Vec<Arc<Body>>,
     errors: Vec<NotImplemented>,
     memo: BodyMemo,
@@ -59,6 +59,7 @@ const COLLECTED: u8 = 0;
 const BUG: u8 = 1;
 const TOO_DEEP: u8 = 2;
 const BITCAST_SIZE: u8 = 3;
+const UNWRITTEN: u8 = 5;
 
 /// An impl and its arguments, or what the compiler supplies.
 enum Picked {
@@ -68,13 +69,13 @@ enum Picked {
 }
 
 /// Words that follow their tables, whose rows they hold.
-struct Rows<'a> {
+pub(super) struct Rows<'a> {
     tables: TableWriter<'a>,
-    words: Writer,
+    pub(super) words: Writer,
 }
 
 impl Rows<'_> {
-    fn def(&mut self, def: DefId) {
+    pub(super) fn def(&mut self, def: DefId) {
         let row = if def == DefId::NONE {
             NONE
         } else {
@@ -83,7 +84,7 @@ impl Rows<'_> {
         self.words.u32(row);
     }
 
-    fn ty(&mut self, ty: Ty) -> Option<()> {
+    pub(super) fn ty(&mut self, ty: Ty) -> Option<()> {
         let row = self.tables.ty(ty).ok()?;
         self.words.u32(row);
         Some(())
@@ -103,7 +104,7 @@ impl Rows<'_> {
         Some(())
     }
 
-    fn defs(&mut self, defs: &[DefId]) {
+    pub(super) fn defs(&mut self, defs: &[DefId]) {
         self.words.len_of(defs);
         for &def in defs {
             self.def(def);
@@ -126,7 +127,7 @@ impl Rows<'_> {
         }
     }
 
-    fn count(&mut self, n: usize) {
+    pub(super) fn count(&mut self, n: usize) {
         self.words.u32(u32_of(n));
     }
 }
@@ -135,18 +136,6 @@ fn defs(r: &mut Reader<'_>, t: &Tables) -> Option<Vec<DefId>> {
     let mut out = Vec::new();
     while !r.at_end() {
         out.push(t.def(r.u32())?);
-    }
-    r.ok().then_some(out)
-}
-
-/// A dispatcher's arms: a type each, or none for a number with no code.
-fn arms(r: &mut Reader<'_>, t: &Tables) -> Option<Vec<Option<Ty>>> {
-    let mut out = Vec::new();
-    while !r.at_end() {
-        out.push(match r.u32() {
-            NONE => None,
-            row => Some(t.ty(row)?),
-        });
     }
     r.ok().then_some(out)
 }
@@ -228,12 +217,12 @@ impl Env<'_> {
             return Some(Ok(Ok(program)));
         }
         let message = match status {
-            BUG | TOO_DEEP => r.str().to_owned(),
+            BUG | TOO_DEEP | UNWRITTEN => r.str().to_owned(),
             _ => String::new(),
         };
         let error = match status {
             BUG => NotImplemented::bug(Stage::Collect, message.clone()),
-            TOO_DEEP => NotImplemented::new(Stage::Collect, message.clone()),
+            TOO_DEEP | UNWRITTEN => NotImplemented::new(Stage::Collect, message.clone()),
             BITCAST_SIZE => NotImplemented::limit(
                 Stage::Collect,
                 hd_base::Limit::BitcastSize,
@@ -261,7 +250,7 @@ impl Env<'_> {
 
     /// Writes tables, then the words `write` gives with their rows; `None`
     /// for a type with no wire form.
-    fn rows<T>(
+    pub(super) fn rows<T>(
         &self,
         w: &mut Message<'_>,
         write: impl FnOnce(&mut Rows<'_>) -> Option<T>,
@@ -279,15 +268,26 @@ impl Env<'_> {
 
     /// The answer to `request`, a question of `pkg.mono.asked`; `None` for
     /// one that does not read.
-    fn collect_answer(&self, request: &str, told: &mut Told, given: &mut Given) -> Option<Vec<u8>> {
+    pub(super) fn collect_answer(
+        &self,
+        request: &str,
+        told: &mut Told,
+        given: &mut Given,
+    ) -> Option<Vec<u8>> {
         let (kind, words) = request.split_once(' ')?;
         let bytes = unhex(words)?;
         let r = &mut Reader::new(&bytes);
         if kind == "c_owned" {
+            // A body the stage wrote: at its instance's arguments, or for all.
+            let marking = if r.u8() == 0 {
+                Marking::Template
+            } else {
+                Marking::Instance
+            };
             let (pool, paths, syms) = self.tables();
             let body = hd_tir::wire::read_told_body(r, pool, paths, syms, told)?;
             let mut w = Message::new(told);
-            self.give(self.own_generated(body), given, &mut w)?;
+            self.give(self.owned_generated(body, marking), given, &mut w)?;
             return Some(w.finish());
         }
         let t = self.read_told(r, told)?;
@@ -350,8 +350,12 @@ impl Env<'_> {
                 let node = (t.def(r.u32())?, t.list(r.u32())?);
                 self.answer_instance(kind, node, r, given, w)
             }
-            "c_supplied" | "c_written" | "c_crossing" | "c_step" => {
-                self.answer_generated(kind, r, t, given, w)
+            "c_supplied" => {
+                let made = self.supplied_body(t.def(r.u32())?, t.ty(r.u32())?);
+                self.give_supplied(made, given, w)
+            }
+            "c_number" | "c_code" | "c_served" => {
+                self.answer_written(kind, t.def(r.u32())?, t.ty(r.u32())?, w)
             }
             "c_inlined" => {
                 match self.inlined_instance((t.def(r.u32())?, t.list(r.u32())?)) {
@@ -365,8 +369,12 @@ impl Env<'_> {
                 Some(())
             }
             "c_settling" => {
-                let (item, args) = (t.def(r.u32())?, t.list(r.u32())?);
+                // The body's own instance, then those its calls run.
+                let nodes = (0..r.u32()).map(|_| Some((t.def(r.u32())?, t.list(r.u32())?)));
+                let nodes: Vec<Node> = nodes.collect::<Option<_>>()?;
+                let (&(item, args), callees) = nodes.split_first()?;
                 let (fact, declared) = (r.u32() != 0, r.u32() != 0);
+                self.own_callees(callees);
                 let settling = Settling {
                     marking: self.marking(item, fact, args),
                     lent: declared && self.return_loan_layout(item, args).is_some(),
@@ -504,28 +512,13 @@ impl Env<'_> {
         }
     }
 
-    /// Answers of bodies the compiler writes.
-    fn answer_generated(
+    /// A byte that is 0 where there is none, or 1, a count and the bodies.
+    fn give_supplied(
         &self,
-        kind: &str,
-        r: &mut Reader<'_>,
-        t: &Tables,
+        made: StageResult<Option<Vec<Body>>>,
         given: &mut Given,
         w: &mut Message<'_>,
     ) -> Option<()> {
-        let item = t.def(r.u32())?;
-        let made = match kind {
-            "c_supplied" => self.supplied_body(item, t.ty(r.u32())?),
-            "c_written" => {
-                let (ty, holds) = (t.ty(r.u32())?, r.u32() != 0);
-                let key = ProgramEnv::intrinsic(self, item)?;
-                (self.dbg_body(item, &key, ty, holds)).map(|body| Some(vec![body]))
-            }
-            "c_crossing" => {
-                (self.crossing_run_body(item, &arms(r, t)?)).map(|body| Some(vec![body]))
-            }
-            _ => (self.step_pick_body(item, &arms(r, t)?)).map(|body| Some(vec![body])),
-        };
         match made {
             Err(error) => Self::give_error(error, given, w),
             Ok(None) => w.u8(0),
@@ -539,6 +532,42 @@ impl Env<'_> {
             }
         }
         Some(())
+    }
+
+    /// What the body that the stage writes for the function `item` of std at
+    /// `ty` holds and the driver alone knows (`pkg.program.written.Says`).
+    fn answer_written(&self, kind: &str, item: DefId, ty: Ty, w: &mut Message<'_>) -> Option<()> {
+        match kind {
+            "c_number" => {
+                let key = ProgramEnv::intrinsic(self, item)?;
+                w.u64(match &*key {
+                    "build_id" => self.build_id(),
+                    "type_number" => self.type_number(ty),
+                    _ => {
+                        // ruled out: std instantiates `interface_of` only at
+                        // the trait value of `remote::[T]` or of a remote
+                        // reference.
+                        let TyData::TraitValue { def, args, .. } = self.run.pool.get(ty) else {
+                            return None;
+                        };
+                        self.interface(def, args)
+                    }
+                });
+                Some(())
+            }
+            "c_code" => self.write_ty(self.crossing_code(item, ty)?, w),
+            _ => self.rows(w, |rows| {
+                let served = self.served(ty);
+                rows.count(served.len());
+                for one in served {
+                    rows.def(one.trait_);
+                    rows.list(one.args)?;
+                    rows.def(one.impl_.unwrap_or(DefId::NONE));
+                    rows.words.u64(one.interface);
+                }
+                Some(())
+            }),
+        }
     }
 
     /// A byte that is 1, then the body; or an error.

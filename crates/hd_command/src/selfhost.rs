@@ -1,15 +1,15 @@
 //! The compiler's stages that are written in hd (#3389), as this `hd` runs
 //! them (`hd_driver::selfhost`).
 //!
-//! The front stage, the parser and the resolver, and the code stage, the
-//! emitter and the linker, always run. Their modules are in the binary
+//! The front stage, the parser, the resolver and the checker, and the code
+//! stage, the emitter and the linker, always run. Their modules are in the binary
 //! (`hd_stages`, built by the last release), and only their native images are
 //! made here and cached: Wasm, not a native image, so the `hd` that built them
 //! need not have this one's Wasmtime. A program's first call makes its image,
 //! so a command that links nothing never waits for the code stage's.
 //!
-//! `HD_SELFHOST` is a comma list of stage names. `check` runs the checker of
-//! the front stage, and `opt` runs `opt-stage`, each in place of the Rust one;
+//! `HD_SELFHOST` is a comma list of stage names. `opt` runs `opt-stage` in
+//! place of the Rust one;
 //! `code` runs `code-stage` in place of the embedded one. The last two are
 //! executables of the one `selfhost` package, whose other
 //! executables print the views the equivalence harness compares or replay
@@ -75,8 +75,7 @@ pub(crate) fn install() -> Result<(), String> {
         }
     }
     let selected = load(&stages, |program| {
-        // The checker is in the front stage, which is always the embedded one.
-        if program != Program::Front && named.iter().any(|s| program_of(*s) == program) {
+        if named.iter().any(|s| program_of(*s) == program) {
             image(program)
         } else {
             given_image(program)
@@ -147,7 +146,6 @@ fn load(
 /// The program that runs `stage`.
 fn program_of(stage: Ported) -> Program {
     match stage {
-        Ported::Check => Program::Front,
         Ported::Opt => Program::Opt,
         Ported::Code => Program::Code,
     }

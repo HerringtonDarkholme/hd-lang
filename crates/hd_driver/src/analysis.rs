@@ -334,11 +334,9 @@ impl Run<'_> {
 }
 
 /// Encodes one module's policy-free findings with line-relative spans.
-/// Root keys are checker-local identities and cannot cross a cache boundary.
 fn encode_cache(findings: &DiagBuf, lines: &Lines<'_>, file: FileId) -> Option<Vec<u8>> {
     let foreign = |span: &Span| span.file != file;
-    if findings.root.iter().any(Option::is_some)
-        || findings.primary.iter().any(foreign)
+    if findings.primary.iter().any(foreign)
         || findings.edits.iter().any(|e| foreign(&e.span))
         || (0..findings.len()).any(|i| findings.labels(i).iter().any(|(s, _)| foreign(s)))
     {
