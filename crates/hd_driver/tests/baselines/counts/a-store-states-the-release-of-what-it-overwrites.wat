@@ -51,12 +51,11 @@
       call $rt:release_ref
     end
   )
-  (func $element_over (param $xs i32) (param $i i32) (param $k i32) (local $value.0 i32) (local $t0 i32)
+  (func $element_over (param $xs i32) (param $i i32) (param $k i32) (local $t0 i32)
     ;; 28 |     xs[i] = make(k)
     local.get $k
     call $make
     local.set $k
-    local.set $value.0
     local.get $i
     local.get $xs
     i32.load $heap offset=8
@@ -90,8 +89,10 @@
     i32.const 8
     i32.mul
     i32.add
-    local.tee $xs
-    local.get $value.0
+    local.set $xs
+    local.set $i
+    local.get $xs
+    local.get $i
     i32.store $heap
     local.get $xs
     local.get $k

@@ -6,7 +6,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (func $"impl Display for FsError.to_string" (param $self i32) (result i32 i32) (local $path.0 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $"impl Display for FsError.to_string" (param $self i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     ;; 15 |         match *self:
     local.get $self
     i32.load $heap
@@ -14,31 +14,31 @@
     i32.load $heap offset=4
     ;; 16 |             FsError.NotFound(path) => "not found: " + path
     local.set $self
-    local.set $path.0
+    local.set $t0
     i32.const 11
     local.get $self
     i32.add
-    local.tee $t0
-    call $rt:str
     local.tee $t1
+    call $rt:str
     local.tee $t2
     local.tee $t3
+    local.tee $t4
     i32.const 32
     i32.store8 $heap offset=10
-    local.get $t3
+    local.get $t4
     i32.const 14948
     i32.store16 $heap offset=8 align=1
-    local.get $t3
+    local.get $t4
     i64.const 7959390400869068654
     i64.store $heap align=1
-    local.get $t2
+    local.get $t3
     i32.const 11
     i32.add
-    local.get $path.0
+    local.get $t0
     local.get $self
     call $rt:memory_copy/0/0
+    local.get $t2
     local.get $t1
-    local.get $t0
   )
   (func $load (param $path.0 i32) (param $path.1 i32) (result i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 24 |     text := read_config(path)?

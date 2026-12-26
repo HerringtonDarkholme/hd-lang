@@ -52,10 +52,8 @@
               i32.add
               i32.load $heap
               local.tee $value'2
-              i32.load8_u $heap offset=1
-              local.set $self'1
               local.get $value'2
-              local.get $self'1
+              i32.load8_u $heap offset=1
               i32.store8 $heap
               ;; ...
             end

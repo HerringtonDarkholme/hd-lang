@@ -88,6 +88,7 @@ pub mod selfhost;
 mod skims;
 mod stamps;
 mod stdlib;
+mod table_stage;
 #[cfg(feature = "testing")]
 pub mod testing;
 mod texts;
@@ -2144,12 +2145,6 @@ struct RunCaches {
     /// (`Env::holds_drop_value`): each type and its parts answered once,
     /// however many bodies ask.
     drop_types: Mutex<HashMap<Ty, bool>>,
-    /// How each parameter of a callee passes its argument, by the
-    /// callee's item, the parameter and the argument count (`own.rs`).
-    own_params: Mutex<HashMap<(DefId, u32, u32), hd_tir::own::Pass>>,
-    /// Selected cold parameter types and whether the slot lends its receiver,
-    /// keyed by the fixed-width callee record.
-    own_cold: Mutex<HashMap<Vec<u32>, Option<own::ColdSignature>>>,
     /// Checked-body pass-through result facts, independent of summary order.
     own_return_shapes: Mutex<HashMap<DefId, Arc<OnceLock<Option<u8>>>>>,
     /// Borrowed-result layout eligibility at a concrete instance, queried once.
@@ -9510,10 +9505,16 @@ impl Run<'_> {
             .owned
             .get_or_init(|| {
                 let (owned, reads) = own::reading(|| self.own_body(p, raw, *hash));
-                if let (Some(key), Some(owned)) = (key, &owned) {
-                    named = self.store_owned(p, (def, TyList::EMPTY), key, owned, reads);
+                let (owned, callees) = owned?;
+                if let Some(key) = key {
+                    let store = own::Store {
+                        key,
+                        reads,
+                        callees,
+                    };
+                    named = self.store_owned(p, (def, TyList::EMPTY), &owned, store);
                 }
-                owned
+                Some(owned)
             })
             .as_ref();
         if let (Some((body, _)), Some(named)) = (owned, named) {
@@ -9573,14 +9574,14 @@ impl Run<'_> {
             Some((names.text(f.name).to_owned(), pool.erase_fn_deps(ft)))
         };
         let text = hd_check::render(&names, body, &fields);
-        // The function values each call may keep (`hd_tir::own::kept_args`).
-        let mut kept = Vec::new();
+        // The function values each call may keep (`Env::kept_args`).
+        let mut kept = (self.with_env(p, |env| self.stage(Stage::Collect, env.kept_args(body))))
+            .unwrap_or_default();
         // The shared locals that may live in frame slots (`CaptureMode::Frame`).
         let cells: Vec<u32> = (body.cap_local.iter().zip(&body.cap_mode))
             .filter(|(_, m)| **m == hd_tir::ir::CaptureMode::Frame)
             .map(|(l, _)| l.raw())
             .collect();
-        self.with_env(p, |cx| hd_tir::own::kept_args(body, cx, &mut kept));
         kept.retain(|&(_, v)| {
             matches!(
                 names.pool.get(body.ty[v as usize]),
@@ -9915,7 +9916,9 @@ impl Run<'_> {
                 let _ = self.chunk_cases.set(cases);
                 let _ = self.chunk_collects.set(chunks);
             } else {
-                self.own_program(p, env, &mut out);
+                if self.own_program(p, env, &mut out).is_none() {
+                    return;
+                }
                 let _ = self.collect.set(Box::new(out));
             }
             sp.add(TaskKind::Ext(ExtTask::Link), &[]);
@@ -10318,7 +10321,9 @@ impl Run<'_> {
                 table: &c.table,
                 order: &full.order,
                 body: &body,
-            });
+            })
+            // The program linked whole stops at the same calls, and says so.
+            .ok()?;
         }
         let bounds: Vec<(usize, usize)> = std::iter::once(0)
             .chain(cuts.iter().copied())
@@ -10549,7 +10554,9 @@ impl Run<'_> {
                 roots: Roots::Fixture(keep),
                 host_refs: Vec::new(),
             };
-            self.own_program(p, env, &mut out);
+            if self.own_program(p, env, &mut out).is_none() {
+                return;
+            }
             let _ = self.collect.set(Box::new(out));
             sp.add(TaskKind::Ext(ExtTask::Link), &[]);
         });
@@ -11198,7 +11205,7 @@ impl Run<'_> {
                         identity.trait_path.clone(),
                         library.to_owned(),
                         hd_host_abi::c::Table {
-                            module: hd_wasm::package_module(&identity, handle),
+                            module: identity.module(handle),
                             ..table
                         },
                     ));
@@ -11505,7 +11512,7 @@ impl Run<'_> {
             out.insert(
                 d,
                 hd_host_abi::c::Table {
-                    module: hd_wasm::package_module(&identity, handle),
+                    module: identity.module(handle),
                     trait_name: name(d),
                     handle,
                     methods,
@@ -11635,19 +11642,22 @@ impl Run<'_> {
     /// (`Env::own_program`), then how each call passes its arguments,
     /// decided once and put on the call
     /// (`hd_mono::Collected::decide_lending`): the link reads nothing else.
-    fn own_program(&self, p: &ProgramTables, env: &Env<'_>, out: &mut CollectOut) {
+    /// `None` once a stop is reported.
+    fn own_program(&self, p: &ProgramTables, env: &Env<'_>, out: &mut CollectOut) -> Option<()> {
         {
             let c = &out.collected;
             let body = |id| self.collected_body(p, c, id);
             let _span = phase("link: own program");
-            env.own_program(&hd_opt::whole::Instances {
+            let done = env.own_program(&hd_opt::whole::Instances {
                 table: &c.table,
                 order: &out.order,
                 body: &body,
             });
+            self.stage(Stage::Collect, done)?;
         }
         out.collected
             .decide_lending(&|item, args| env.decided_lent_mask(env.node(item, args)));
+        Some(())
     }
 
     /// `link`: one linear-memory module
@@ -11935,8 +11945,6 @@ impl Run<'_> {
                 rem: float_key(hd_wasm::FLOAT_REM_F64),
                 pow_f32: float_key(hd_wasm::FLOAT_POW_F32),
             };
-            let package_trait = |d| self.package_trait_identity(d);
-            let package_host = |d| self.package_host_identity(d);
             // The root package is 0 and std the last (`HostPackage::package`).
             let packages = self.table.packages.len();
             let data_rank = |d| {
@@ -11950,13 +11958,10 @@ impl Run<'_> {
                     _ => DataRank::Toolchain,
                 }
             };
-            let package_trait = |d| package_trait(d).map(|(_, identity)| identity);
-            let package_selectors = |d| self.package_host_selectors(d);
             let c_tables = self.c_link_tables(env);
-            let package_c = |d| c_tables.get(&d).cloned();
             // The entry poll creates the contract roots from its requirement
             // row. A returned handle and an unused declaration are not roots.
-            // Resolve bridges exactly as rt::root_provider does. One probe
+            // Resolve bridges exactly as `pkg.tables.program.key` does. One probe
             // per row key, no work for fixed targets or host-free packages.
             let features = if self.host_contract_key.is_some()
                 && self.features != HostTargets::fixed(self.features.default)
@@ -12031,6 +12036,8 @@ impl Run<'_> {
             };
             let link_syms = self.paths.symbols();
             let ported = selfhost::Emit {
+                env,
+                c_tables: &c_tables,
                 pool: &self.pool,
                 paths: &self.paths,
                 syms: &link_syms,
@@ -12042,10 +12049,6 @@ impl Run<'_> {
                 shim_items: (self.known.retain_value, self.known.release_value),
                 path: &path,
                 data_rank: &data_rank,
-                package_host: &package_host,
-                package_trait: &package_trait,
-                package_selectors: &package_selectors,
-                package_c: &package_c,
                 collected: &c.collected,
                 order: &c.order,
                 body: &body,
@@ -12056,6 +12059,7 @@ impl Run<'_> {
                 runtime,
                 features,
                 host_refs: &c.host_refs,
+                body_calls: &|body, named| env.body_calls(body, named),
                 own_cx: env,
                 mutation_targets: &mutation_targets,
                 coinductive_flags: &coinductive_flags,
@@ -13068,8 +13072,6 @@ struct Env<'r> {
     p: &'r ProgramTables,
     impls: Impls<'r>,
     sealed: SealedTraits,
-    /// What the owner of a component keeps while its passes run.
-    task: &'r own::OwnTask,
 }
 
 impl ProgramTables {
@@ -13623,15 +13625,7 @@ impl Env<'_> {
         if !family.index.contains_key(&method) {
             return Ok(None);
         }
-        // The bodies are independent: each is owned as it was generated.
-        let bodies = hd_sched::par_map(&family.bodies, |body| {
-            self.run.with_env(self.p, |env| {
-                env.owned_generated(body.clone(), own::Marking::Template)
-            })
-        });
-        bodies
-            .into_iter()
-            .collect::<StageResult<Vec<_>>>()
+        self.owned_family(family.bodies.clone(), own::Marking::Template)
             .map(Some)
     }
 

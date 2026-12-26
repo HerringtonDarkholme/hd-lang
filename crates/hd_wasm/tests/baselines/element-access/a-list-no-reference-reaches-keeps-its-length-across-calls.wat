@@ -18,7 +18,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block i32) (local $t1 i32) (local $t2 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $destination i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block i32) (local $t1 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $destination i32)
     ;; 74 |     let mut b = Bag { items: [1i64, 2, 3, 4] }
     global.get $stack
     global.get $stack_limit
@@ -89,25 +89,23 @@
     i64.const 4
     call $"impl[T] List[T].push[i64]"
     local.get $t0
+    local.get $t0
     i32.load $heap offset=8
-    local.set $block
     local.get $t0
     i32.load $heap offset=12
-    local.set $t1
+    local.set $block
     local.get $t0
     i32.load $heap offset=16
-    local.set $t2
+    local.set $t1
     local.get $t0
     i64.const 0
     i64.store $heap offset=24
-    local.get $t0
-    local.get $block
     i32.store $heap offset=32
     local.get $t0
-    local.get $t1
+    local.get $block
     i32.store $heap offset=36
     local.get $t0
-    local.get $t2
+    local.get $t1
     i32.store $heap offset=40
     local.get $t0
     i32.const 1
@@ -477,7 +475,7 @@
     global.set $stack
     return_call $"println[i64]"
   )
-  (func $captured (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i64) (local $out.buffer.capacity i32) (local $alignment i32) (local $out.len i32) (local $t0 i32) (local $t1 i32) (local $value'1 i32) (local $value'2 i64) (local $out i32)
+  (func $captured (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i64) (local $capacity i32) (local $alignment i32) (local $out.len i32) (local $t0 i32) (local $t1 i32) (local $value'1 i32) (local $value'2 i64) (local $out i32)
     ;; 65 |     f := fn() -> i64:
     global.get $stack
     global.get $stack_limit
@@ -526,7 +524,7 @@
         i64.extend_i32_u
         i64.add
         local.set $value'2
-        local.get $out.buffer.capacity
+        local.get $capacity
         local.get $out.len
         i32.le_u
         if
@@ -552,7 +550,7 @@
           local.get $alignment
           i32.store $heap
           local.get $out
-          local.get $out.buffer.capacity
+          local.get $capacity
           i32.store $heap offset=4
           local.get $out
           local.get $out.len
@@ -564,7 +562,7 @@
           i32.load $heap
           local.get $out
           i32.load $heap offset=4
-          local.set $out.buffer.capacity
+          local.set $capacity
           local.set $alignment
           i32.const 1
           local.set $t0
@@ -588,7 +586,7 @@
     local.get $t0
     if
       local.get $alignment
-      local.get $out.buffer.capacity
+      local.get $capacity
       local.get $out.len
       call $rt:release_spilled
     end
@@ -662,11 +660,9 @@
     local.get $whole
     if (result i32)
       local.get $b
-      i32.load $heap offset=8
-      local.set $whole
-      local.get $b
       i32.const 0
-      local.get $whole
+      local.get $b
+      i32.load $heap offset=8
       call $"impl[T < Clone] List[T] #2.cloned[i64]"
       local.set $whole
       local.set $ys.buffer.capacity
@@ -746,7 +742,7 @@
     i32.add
     global.set $stack
   )
-  (func $copy_twice (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i64) (local $out.buffer.capacity i32) (local $alignment i32) (local $out.len i32) (local $t0 i32) (local $t1 i32) (local $value'1 i32) (local $value'2 i64) (local $out i32) (local $s i64)
+  (func $copy_twice (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i64) (local $capacity i32) (local $alignment i32) (local $out.len i32) (local $t0 i32) (local $t1 i32) (local $value'1 i32) (local $value'2 i64) (local $out i32) (local $s i64)
     ;; 27 |     n := xs.len()
     global.get $stack
     global.get $stack_limit
@@ -792,7 +788,7 @@
         i32.add
         i64.load $heap
         local.set $value'2
-        local.get $out.buffer.capacity
+        local.get $capacity
         local.get $out.len
         i32.le_u
         if
@@ -818,7 +814,7 @@
           local.get $alignment
           i32.store $heap
           local.get $out
-          local.get $out.buffer.capacity
+          local.get $capacity
           i32.store $heap offset=4
           local.get $out
           local.get $out.len
@@ -830,7 +826,7 @@
           i32.load $heap
           local.get $out
           i32.load $heap offset=4
-          local.set $out.buffer.capacity
+          local.set $capacity
           local.set $alignment
           i32.const 1
           local.set $t0
@@ -882,7 +878,7 @@
     local.get $t0
     if
       local.get $alignment
-      local.get $out.buffer.capacity
+      local.get $capacity
       local.get $out.len
       call $rt:release_spilled
     end
@@ -901,7 +897,7 @@
     i32.add
     global.set $stack
   )
-  (func $lent_between (param $n i32) (param $alignment i32) (param $t1 i32) (result i64) (local $t0 i32) (local $out.buffer.capacity i32) (local $out.len i32) (local $t2 i32) (local $value'1 i32) (local $value'2 i64) (local $s i64) (local $front i32)
+  (func $lent_between (param $n i32) (param $alignment i32) (param $t1 i32) (result i64) (local $t0 i32) (local $capacity i32) (local $out.len i32) (local $t2 i32) (local $value'1 i32) (local $value'2 i64) (local $s i64) (local $front i32)
     ;; 43 |     n := xs.len()
     global.get $stack
     global.get $stack_limit
@@ -991,7 +987,7 @@
         i32.add
         i64.load $heap
         local.set $value'2
-        local.get $out.buffer.capacity
+        local.get $capacity
         local.get $out.len
         i32.le_u
         if
@@ -1017,7 +1013,7 @@
           local.get $alignment
           i32.store $heap offset=40
           local.get $t0
-          local.get $out.buffer.capacity
+          local.get $capacity
           i32.store $heap offset=44
           local.get $t0
           local.get $out.len
@@ -1031,7 +1027,7 @@
           i32.load $heap offset=40
           local.get $t0
           i32.load $heap offset=44
-          local.set $out.buffer.capacity
+          local.set $capacity
           local.set $alignment
           i32.const 1
           local.set $t1
@@ -1177,7 +1173,7 @@
     local.get $t1
     if
       local.get $alignment
-      local.get $out.buffer.capacity
+      local.get $capacity
       local.get $out.len
       call $rt:release_spilled
     end
@@ -1192,7 +1188,7 @@
     i32.add
     global.set $stack
   )
-  (func $shrunk_between (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i64) (local $n i32) (local $out.buffer.capacity i32) (local $alignment i32) (local $out.len i32) (local $t0 i32) (local $t1 i32) (local $value'1 i32) (local $value'2 i64) (local $out i32) (local $s i64)
+  (func $shrunk_between (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i64) (local $n i32) (local $capacity i32) (local $alignment i32) (local $out.len i32) (local $t0 i32) (local $t1 i32) (local $value'1 i32) (local $value'2 i64) (local $out i32) (local $s i64)
     ;; 53 |     let mut ys = xs
     global.get $stack
     global.get $stack_limit
@@ -1245,7 +1241,7 @@
           i32.add
           i64.load $heap
           local.set $value'2
-          local.get $out.buffer.capacity
+          local.get $capacity
           local.get $out.len
           i32.le_u
           if
@@ -1271,7 +1267,7 @@
             local.get $alignment
             i32.store $heap
             local.get $out
-            local.get $out.buffer.capacity
+            local.get $capacity
             i32.store $heap offset=4
             local.get $out
             local.get $out.len
@@ -1283,7 +1279,7 @@
             i32.load $heap
             local.get $out
             i32.load $heap offset=4
-            local.set $out.buffer.capacity
+            local.set $capacity
             local.set $alignment
             i32.const 1
             local.set $t0
@@ -1335,7 +1331,7 @@
           i32.add
           i64.load $heap
           local.set $value'2
-          local.get $out.buffer.capacity
+          local.get $capacity
           local.get $out.len
           i32.le_u
           if
@@ -1361,7 +1357,7 @@
             local.get $alignment
             i32.store $heap
             local.get $out
-            local.get $out.buffer.capacity
+            local.get $capacity
             i32.store $heap offset=4
             local.get $out
             local.get $out.len
@@ -1373,7 +1369,7 @@
             i32.load $heap
             local.get $out
             i32.load $heap offset=4
-            local.set $out.buffer.capacity
+            local.set $capacity
             local.set $alignment
             i32.const 1
             local.set $t0
@@ -1484,7 +1480,7 @@
     local.get $t0
     if
       local.get $alignment
-      local.get $out.buffer.capacity
+      local.get $capacity
       local.get $out.len
       call $rt:release_spilled
     end

@@ -13,7 +13,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $wrap_all (param $errors.buffer.ptr i32) (param $errors.buffer.capacity i32) (param $errors.len i32) (result i32 i32 i32) (local $t0 i32) (local $bytes i64) (local $t1 i32) (local $item.1 i32) (local $item.0 i32) (local $t2 i32)
+  (func $wrap_all (param $errors.buffer.ptr i32) (param $errors.buffer.capacity i32) (param $errors.len i32) (result i32 i32 i32) (local $t0 i32) (local $bytes i64) (local $t1 i32) (local $item.1 i32) (local $t2 i32)
     ;; 15 |     [for e in errors => SyncError.Fs(e)]
     global.get $stack
     global.get $stack_limit
@@ -78,9 +78,7 @@
       i64.mul
       local.tee $bytes
       i64.eqz
-      if
-        br 1
-      end
+      br_if 0
       local.get $bytes
       i64.const 4294836224
       i64.gt_u
@@ -120,8 +118,6 @@
         local.get $item.1
         i32.eqz
         br_if 1
-        i32.const 0
-        local.set $item.0
         local.get $errors.buffer.ptr
         local.get $t1
         i32.le_u
@@ -170,12 +166,12 @@
         i32.const 12
         i32.mul
         i32.add
-        local.get $item.0
+        i32.const 0
         local.get $item.1
         local.get $errors.buffer.capacity
         call $"retain_value[SyncError]"
         local.tee $t2
-        local.get $item.0
+        i32.const 0
         i32.store $heap
         local.get $t2
         local.get $item.1

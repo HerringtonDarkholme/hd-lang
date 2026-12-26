@@ -3,17 +3,6 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
   (func $mutated (param $text.0 i32) (param $text.1 i32) (param $from i32) (result i32) (local $at'1 i32) (local $hits i32) (local $at'2 i32) (local $t0 v128) (local $t1 v128)
-    ;; 36 |     let (at, hits, k) = (0usize, 0usize, from)
-    i32.const 0
-    i32.const 0
-    local.set $hits
-    local.set $at'1
-    block
-      block
-        br 0
-      end
-      br 0
-    end
     ;; 37 |     if k < 32:
     local.get $from
     i32.const 32
@@ -22,9 +11,6 @@
     ;; 38 |         while text.len() - at >= 64:
       block
         loop
-          block
-            br 0
-          end
           local.get $text.1
           local.get $at'1
           i32.sub
@@ -121,7 +107,14 @@
     local.get $t1
     i8x16.eq
   )
-  (func $unguarded (param $text.0 i32) (param $text.1 i32) (param $k i32) (result i32) (local $at'1 i32) (local $hits i32) (local $at'2 i32) (local $t0 v128) (local $t1 v128)
+  (func $unguarded (param $text.0 i32) (param $text.1 i32) (param $k i32) (result i32) (local $hits i32) (local $at'1 i32) (local $at'2 i32) (local $t0 v128) (local $t1 v128)
+    ;; 27 |     let (at, hits) = (0usize, 0usize)
+    block
+      block
+        br 0
+      end
+      br 0
+    end
     ;; 28 |     if k < 32:
     local.get $k
     i32.const 32
@@ -200,7 +193,14 @@
     ;; 33 |     hits
     local.get $hits
   )
-  (func $guarded (param $text.0 i32) (param $text.1 i32) (param $k i32) (param $j i32) (result i32) (local $at'1 i32) (local $hits i32) (local $next i32) (local $at'2 i32) (local $t0 v128) (local $t1 v128) (local $t2 v128)
+  (func $guarded (param $text.0 i32) (param $text.1 i32) (param $k i32) (param $j i32) (result i32) (local $hits i32) (local $at'1 i32) (local $next i32) (local $at'2 i32) (local $t0 v128) (local $t1 v128) (local $t2 v128)
+    ;; 14 |     let (at, hits) = (0usize, 0usize)
+    block
+      block
+        br 0
+      end
+      br 0
+    end
     ;; 15 |     if k < 32 && j < 32:
     local.get $k
     i32.const 32

@@ -48,7 +48,7 @@
     local.set $t1
     block
       block
-        local.get $t1
+        i32.const 0
         local.get $n
         i32.ge_u
         i32.eqz
@@ -57,8 +57,7 @@
       end
       local.get $n
       i64.extend_i32_u
-      local.get $t1
-      i64.extend_i32_u
+      i64.const 0
       i64.sub
       i64.const 1
       i64.sub
@@ -266,7 +265,7 @@
     local.set $t1
     block
       block
-        local.get $t1
+        i32.const 0
         local.get $n
         i32.ge_u
         i32.eqz
@@ -275,8 +274,7 @@
       end
       local.get $n
       i64.extend_i32_u
-      local.get $t1
-      i64.extend_i32_u
+      i64.const 0
       i64.sub
       i64.const 1
       i64.sub
@@ -460,7 +458,7 @@
     i32.add
     global.set $stack
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $s.0 i32) (local $block i32) (local $t1 i32) (local $t2 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $s.0 i32) (local $block i32) (local $t1 i32) (local $t3 i32) (local $t2 i32)
     ;; 51 |     s := "hd" + "!"
     global.get $stack
     global.get $stack_limit
@@ -541,27 +539,25 @@
     i32.const 506 ;; &"c"
     i32.const 1
     call $"impl[T] List[T].push[string]"
-    local.get $t0
-    i32.load $heap offset=8
-    local.set $block
-    local.get $t0
-    i32.load $heap offset=12
-    local.set $t1
-    local.get $t0
-    i32.load $heap offset=16
-    local.set $t2
     ;; 51 |     s := "hd" + "!"
     local.get $t0
     ;; 52 |     words := ["a", "b", "c"]
-    local.get $block
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
+    local.set $block
+    local.get $t0
+    i32.load $heap offset=16
+    local.set $t1
     ;; 51 |     s := "hd" + "!"
     i32.store $heap offset=32
     ;; 52 |     words := ["a", "b", "c"]
     local.get $t0
-    local.get $t1
+    local.get $block
     i32.store $heap offset=36
     local.get $t0
-    local.get $t2
+    local.get $t1
     i32.store $heap offset=40
     ;; 53 |     n := flags(3).len() + bytes(2).len() + ones(words.clone()).len() + sevens(words).len()
     i32.const 3
@@ -570,22 +566,34 @@
     call $rt:release_spilled'1
     i32.const 2
     call $bytes
-    local.tee $t1
-    call $rt:release_spilled'1
+    local.set $t1
+    local.set $t2
+    local.set $t3
     local.get $block
     local.get $t1
+    local.get $t3
+    local.get $t2
+    local.get $t1
+    call $rt:release_spilled'1
     i32.add
+    local.get $t0
+    i32.load $heap offset=40
+    local.set $block
     local.get $t0
     i32.const 32
     i32.add
     i32.const 0
-    local.get $t0
-    i32.load $heap offset=40
+    local.get $block
     call $"impl[T < Clone] List[T] #2.cloned[string]"
     call $ones
-    local.tee $block
-    call $rt:release_spilled'2
+    local.set $block
+    local.set $t1
+    local.set $t2
     local.get $block
+    local.get $t2
+    local.get $t1
+    local.get $block
+    call $rt:release_spilled'2
     i32.add
     local.get $t0
     i32.load $heap offset=32
@@ -594,9 +602,14 @@
     local.get $t0
     i32.load $heap offset=40
     call $sevens
-    local.tee $block
-    call $rt:release_spilled'2
+    local.set $block
+    local.set $t1
+    local.set $t2
     local.get $block
+    local.get $t2
+    local.get $t1
+    local.get $block
+    call $rt:release_spilled'2
     i32.add
     ;; 54 |     m := wide(2).len() + zeros(3).len() + halves([1, 2]).len() + names(3, s).len()
     i32.const 2
@@ -605,10 +618,15 @@
     call $rt:release_spilled'3
     i32.const 3
     call $zeros
-    local.tee $t1
-    call $rt:release_spilled'3
+    local.set $t1
+    local.set $t2
+    local.set $t3
     local.get $block
     local.get $t1
+    local.get $t3
+    local.get $t2
+    local.get $t1
+    call $rt:release_spilled'3
     i32.add
     i32.const 24
     call $alloc
@@ -650,17 +668,27 @@
     local.get $t0
     i32.load $heap offset=64
     call $halves
-    local.tee $block
-    call $rt:release_spilled'3
+    local.set $block
+    local.set $t1
+    local.set $t2
     local.get $block
+    local.get $t2
+    local.get $t1
+    local.get $block
+    call $rt:release_spilled'3
     i32.add
     i32.const 3
     local.get $s.0
     i32.const 3
     call $names
-    local.tee $block
-    call $rt:release_spilled'4
+    local.set $block
+    local.set $t1
+    local.set $t2
     local.get $block
+    local.get $t2
+    local.get $t1
+    local.get $block
+    call $rt:release_spilled'4
     i32.add
     ;; 55 |     println(n + m + points([1], s).len() + shades(2, s).len() + plains(2).len())
     i32.add
@@ -712,14 +740,21 @@
     local.get $s.0
     i32.const 3
     call $points
-    local.tee $block
-    call $rt:release_spilled'5
+    local.set $block
+    local.set $t1
+    local.set $t2
     local.get $block
+    local.get $t2
+    local.get $t1
+    local.get $block
+    call $rt:release_spilled'5
     i32.add
     i32.const 2
     local.get $s.0
     i32.const 3
     call $shades
+    local.set $block
+    local.set $t1
     local.get $s.0
     global.get $heap_floor
     i32.ge_u
@@ -727,15 +762,23 @@
       local.get $s.0
       call $rt:release_known
     end
-    local.tee $s.0
-    call $rt:release_spilled'4
+    local.set $s.0
+    local.get $block
     local.get $s.0
+    local.get $t1
+    local.get $block
+    call $rt:release_spilled'4
     i32.add
     i32.const 2
     call $plains
-    local.tee $s.0
-    call $rt:release_spilled'4
+    local.set $s.0
+    local.set $block
+    local.set $t1
     local.get $s.0
+    local.get $t1
+    local.get $block
+    local.get $s.0
+    call $rt:release_spilled'4
     i32.add
     local.get $provider0
     local.get $provider0.vtable
@@ -765,7 +808,7 @@
     local.set $t1
     block
       block
-        local.get $t1
+        i32.const 0
         local.get $n
         i32.ge_u
         i32.eqz
@@ -774,8 +817,7 @@
       end
       local.get $n
       i64.extend_i32_u
-      local.get $t1
-      i64.extend_i32_u
+      i64.const 0
       i64.sub
       i64.const 1
       i64.sub
@@ -942,7 +984,7 @@
     local.set $xs.buffer.capacity
     local.set $t1
     local.get $xs.len
-    local.get $xs.buffer.ptr
+    i32.const 0
     i32.sub
     local.tee $capacity'1
     local.set $capacity'2
@@ -955,7 +997,9 @@
       i64.mul
       local.tee $bytes
       i64.eqz
-      br_if 0
+      if
+        br 1
+      end
       local.get $bytes
       i64.const 4294836224
       i64.gt_u
@@ -1082,7 +1126,7 @@
     local.set $t1
     block
       block
-        local.get $t1
+        i32.const 0
         local.get $n
         i32.ge_u
         i32.eqz
@@ -1091,8 +1135,7 @@
       end
       local.get $n
       i64.extend_i32_u
-      local.get $t1
-      i64.extend_i32_u
+      i64.const 0
       i64.sub
       i64.const 1
       i64.sub
@@ -1208,7 +1251,6 @@
         i32.const 8
         i32.mul
         i32.add
-        local.tee $capacity'2
         local.get $s.0
         global.get $heap_floor
         i32.ge_u
@@ -1216,6 +1258,7 @@
           local.get $s.0
           call $retain
         end
+        local.tee $capacity'2
         local.get $s.0
         i32.store $heap
         local.get $capacity'2
@@ -1256,7 +1299,7 @@
     local.set $t1
     block
       block
-        local.get $t1
+        i32.const 0
         local.get $n
         i32.ge_u
         i32.eqz
@@ -1265,8 +1308,7 @@
       end
       local.get $n
       i64.extend_i32_u
-      local.get $t1
-      i64.extend_i32_u
+      i64.const 0
       i64.sub
       i64.const 1
       i64.sub
@@ -1419,7 +1461,7 @@
     local.set $t1
     block
       block
-        local.get $t1
+        i32.const 0
         local.get $n
         i32.ge_u
         i32.eqz
@@ -1428,8 +1470,7 @@
       end
       local.get $n
       i64.extend_i32_u
-      local.get $t1
-      i64.extend_i32_u
+      i64.const 0
       i64.sub
       i64.const 1
       i64.sub
@@ -1588,7 +1629,7 @@
     local.set $t1
     block
       block
-        local.get $t1
+        i32.const 0
         local.get $n
         i32.ge_u
         i32.eqz
@@ -1597,8 +1638,7 @@
       end
       local.get $n
       i64.extend_i32_u
-      local.get $t1
-      i64.extend_i32_u
+      i64.const 0
       i64.sub
       i64.const 1
       i64.sub
@@ -1805,7 +1845,7 @@
     local.set $xs.buffer.capacity
     local.set $t1
     local.get $xs.len
-    local.get $xs.buffer.ptr
+    i32.const 0
     i32.sub
     local.tee $capacity'1
     local.set $capacity'2
@@ -1864,8 +1904,6 @@
           local.get $s.0
           call $retain
         end
-        i64.const 7
-        local.set $bytes
         local.get $capacity'1
         local.get $t2
         i32.le_u
@@ -1913,7 +1951,7 @@
         i32.mul
         i32.add
         local.tee $capacity'2
-        local.get $bytes
+        i64.const 7
         i64.store $heap offset=8
         local.get $capacity'2
         local.get $s.0
@@ -2159,7 +2197,7 @@
     local.set $t1
     block
       block
-        local.get $t1
+        i32.const 0
         local.get $xs.len
         i32.ge_u
         i32.eqz
@@ -2168,8 +2206,7 @@
       end
       local.get $xs.len
       i64.extend_i32_u
-      local.get $t1
-      i64.extend_i32_u
+      i64.const 0
       i64.sub
       i64.const 1
       i64.sub

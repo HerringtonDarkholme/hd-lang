@@ -55,15 +55,7 @@
                     block
                       block
                         block
-                          block
-                            br 2
-                          end
                           br 1
-                        end
-                        block
-                          i32.const 0
-                          local.set $value'2
-                          br 2
                         end
                       end
                       block
@@ -165,15 +157,7 @@
                   block
                     block
                       block
-                        block
-                          br 2
-                        end
                         br 1
-                      end
-                      block
-                        i32.const 0
-                        local.set $value'1
-                        br 2
                       end
                     end
                     block
@@ -260,15 +244,7 @@
                   block
                     block
                       block
-                        block
-                          br 2
-                        end
                         br 1
-                      end
-                      block
-                        i32.const 0
-                        local.set $w'1
-                        br 2
                       end
                     end
                     block
@@ -355,15 +331,7 @@
                   block
                     block
                       block
-                        block
-                          br 2
-                        end
                         br 1
-                      end
-                      block
-                        i32.const 0
-                        local.set $t0
-                        br 2
                       end
                     end
                     block

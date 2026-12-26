@@ -7,91 +7,85 @@
       block
         block
           block
-            block
-              block
     ;; (no span)
-                br 2
-              end
-              br 1
-            end
+            br 1
           end
-          local.get $self
-          i32.const 8
-          i32.add
-          local.set $value
+        end
+        local.get $self
+        i32.const 8
+        i32.add
+        local.set $value
+        block
           block
             block
-              block
-                local.get $other
-                i32.const 8
-                i32.add
-                local.set $t0
-                local.get $value
-                f64.load $heap
-                local.get $t0
-                f64.load $heap
-                f64.eq
-                br_if 2
-                br 1
-              end
-            end
-            block
-              br 4
-            end
-          end
-          local.get $self
-          i32.const 16
-          i32.add
-          local.set $value
-          block
-            block
-              block
-                local.get $other
-                i32.const 16
-                i32.add
-                local.set $t0
-                local.get $value
-                i64.load $heap
-                local.get $t0
-                i64.load $heap
-                i64.eq
-                br_if 2
-                br 1
-              end
-            end
-            block
-              br 4
-            end
-          end
-          block
-            block
-              local.get $self
-              i32.load $heap offset=4
               local.get $other
-              i32.load $heap offset=4
-              i32.eq
-              if
-                local.get $self
-                i32.load $heap
-                local.get $self
-                i32.load $heap offset=4
-                local.get $other
-                i32.load $heap
-                local.get $other
-                i32.load $heap offset=4
-                call $rt:bytes_mismatch
-                local.get $self
-                i32.load $heap offset=4
-                i32.eq
-                br_if 4
-              end
+              i32.const 8
+              i32.add
+              local.set $t0
+              local.get $value
+              f64.load $heap
+              local.get $t0
+              f64.load $heap
+              f64.eq
+              br_if 2
               br 1
             end
           end
           block
             br 3
           end
-          br 1
+        end
+        local.get $self
+        i32.const 16
+        i32.add
+        local.set $value
+        block
+          block
+            block
+              local.get $other
+              i32.const 16
+              i32.add
+              local.set $t0
+              local.get $value
+              i64.load $heap
+              local.get $t0
+              i64.load $heap
+              i64.eq
+              br_if 2
+              br 1
+            end
+          end
+          block
+            br 3
+          end
+        end
+        block
+          block
+            local.get $self
+            i32.load $heap offset=4
+            local.get $other
+            i32.load $heap offset=4
+            i32.eq
+            if
+              local.get $self
+              i32.load $heap
+              local.get $self
+              i32.load $heap offset=4
+              local.get $other
+              i32.load $heap
+              local.get $other
+              i32.load $heap offset=4
+              call $rt:bytes_mismatch
+              local.get $self
+              i32.load $heap offset=4
+              i32.eq
+              br_if 3
+            end
+            br 1
+          end
+        end
+        block
+          br 2
         end
       end
       i32.const 1

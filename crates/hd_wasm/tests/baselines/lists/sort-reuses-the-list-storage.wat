@@ -12,7 +12,7 @@
     local.get $items
     return_call $"impl[T < Ord] List[T].sort[u32]"
   )
-  (func $"impl[T] List[T].sort_by[(i64, string, List[i32]), counted#closure1]" (param $t1 i32) (param $t4 i32) (local $t2 i32) (local $t3 i32) (local $t0 i32)
+  (func $"impl[T] List[T].sort_by[(i64, string, List[i32]), counted#closure1]" (param $t1 i32) (param $t3 i32) (local $t2 i32) (local $t0 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -34,20 +34,18 @@
     local.get $t1
     i32.const 0
     i32.store $heap offset=8
+    local.get $t0
     local.get $t1
     i32.load $heap
-    local.set $t3
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t4
+    local.get $t3
     i32.store $heap offset=8
     local.get $t0
     i64.const 0
     i64.store $heap offset=16
-    local.get $t0
-    local.get $t3
     i32.store $heap offset=24
     local.get $t0
     i32.const 24
@@ -65,7 +63,7 @@
     i32.add
     global.set $stack
   )
-  (func $"impl[T < Ord] List[T].sort[u32]" (param $t1 i32) (local $t2 i32) (local $t3 i32) (local $t0 i32)
+  (func $"impl[T < Ord] List[T].sort[u32]" (param $t1 i32) (local $t2 i32) (local $t0 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -87,9 +85,9 @@
     local.get $t1
     i32.const 0
     i32.store $heap offset=8
+    local.get $t0
     local.get $t1
     i32.load $heap
-    local.set $t3
     local.get $t0
     i64.const 0
     i64.store $heap
@@ -99,8 +97,6 @@
     local.get $t0
     i64.const 0
     i64.store $heap offset=16
-    local.get $t0
-    local.get $t3
     i32.store $heap offset=24
     local.get $t0
     i32.const 24
@@ -210,14 +206,12 @@
     i32.const 1
     i32.store $heap offset=36
     local.get $t0
-    i32.load $heap offset=16
-    local.set $t1
-    local.get $t0
     local.get $t0
     i32.const 8
     i32.add
     i32.const 0
-    local.get $t1
+    local.get $t0
+    i32.load $heap offset=16
     call $"impl[T < Clone] List[T] #2.cloned[u32]"
     local.set $t1
     local.set $t2

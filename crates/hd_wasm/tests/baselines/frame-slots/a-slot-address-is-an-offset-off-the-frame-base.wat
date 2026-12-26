@@ -7,7 +7,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $sum (param $n i32) (result i32) (local $alignment i32) (local $t0 i32) (local $s i32) (local $value i32) (local $size i32)
+  (func $sum (param $n i32) (result i32) (local $alignment i32) (local $t0 i32) (local $s i32) (local $value i32) (local $size i32) (local $t1 i32)
     ;; 10 |     let mut xs: List[usize] = []
     global.get $stack
     global.get $stack_limit
@@ -235,15 +235,15 @@
         end
         local.get $t0
         i32.load $heap offset=48
+        local.set $t1
+        local.get $s
+        local.get $size
+        local.get $t1
         local.get $value
         i32.const 4
         i32.mul
         i32.add
         i32.load $heap
-        local.set $value
-        local.get $s
-        local.get $size
-        local.get $value
         i32.add
         i32.add
         local.set $s

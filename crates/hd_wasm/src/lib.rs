@@ -9,7 +9,7 @@
 //! and encodes them. An optional `UnitStore` reuses emitted instance units;
 //! [`build`] still links one whole program at a time.
 
-mod boundary;
+mod asked;
 #[cfg(feature = "checked-report")]
 mod count_audit;
 mod cycle;
@@ -17,14 +17,12 @@ mod cycle_graph;
 mod drive;
 mod emission;
 mod emit;
-mod layout;
 mod module;
 mod origins;
 pub mod ported;
-mod rt;
-mod task;
 #[cfg(feature = "testing")]
 pub mod testing;
+use hd_layout as layout;
 use module::units;
 pub mod views;
 pub mod work;
@@ -35,12 +33,10 @@ use hd_opt::steps::Gates;
 use hd_tir::ir::Body;
 use hd_types::{InternPool, Ty};
 
-pub use boundary::package_module;
 #[cfg(feature = "checked-report")]
 pub use count_audit::resolve as resolve_count_audit;
-pub use module::{Session, Sym, shared_heap_pages};
+pub use module::{Session, shared_heap_pages};
 pub use origins::{FunctionOrigins, InstructionOrigin, MappedModule, StaticData};
-pub use rt::{DISPATCH_ARMS, Helper};
 
 /// Where a data symbol's code comes from, which orders the layout
 /// (`selfhost/src/link/data.hd`): data the toolchain's code names (std and the runtime)
@@ -169,8 +165,17 @@ pub struct ReplInput {
 }
 
 impl Entry {
-    /// The poll entries whose rows supply root provider vtables (`rt::poll`).
-    /// A step also uses its caller's context, already among these roots.
+    /// Whether the program runs steps in instances of their own.
+    fn steps(&self) -> bool {
+        matches!(
+            self,
+            Self::Main { step: Some(_), .. } | Self::Tests { step: Some(_), .. }
+        )
+    }
+
+    /// The functions the entry polls, in its order, whose rows supply the
+    /// host's providers (`pkg.tables.program`). A step also uses its
+    /// caller's context, already among these roots.
     #[must_use]
     pub fn provider_roots(&self) -> Vec<DefId> {
         match self {
@@ -328,13 +333,6 @@ pub struct Input<'a> {
     /// The rank of an item's package, which orders the static data its
     /// instances name ([`DataRank`]).
     pub data_rank: &'a (dyn Fn(DefId) -> DataRank + Sync),
-    /// Declared package host roots, and identities for their returned handles.
-    pub package_host: &'a (dyn Fn(DefId) -> Option<hd_host_abi::schema::Identity> + Sync),
-    pub package_trait: &'a (dyn Fn(DefId) -> Option<hd_host_abi::schema::Identity> + Sync),
-    pub package_selectors: &'a (dyn Fn(DefId) -> Vec<String> + Sync),
-    /// The C table of a package host root bound to a C provider
-    /// (`module.host.package.c-types`), whose methods lower as C calls.
-    pub package_c: &'a (dyn Fn(DefId) -> Option<hd_host_abi::c::Table> + Sync),
     pub collected: &'a Collected,
     /// The instances in content order (`InstanceTable::content_order`).
     pub order: &'a [InstId],
@@ -359,6 +357,9 @@ pub struct Input<'a> {
     /// The `std.rt.host_provider` instance per entry row key whose host
     /// provider is installed behind a reference (`req.ref.host.reference-values`).
     pub host_refs: &'a [(Ty, Hash128)],
+    /// What the calls of a body do ([`BodyCalls`]), asked once per body
+    /// whose units a link makes; the second word: the build names its counts.
+    pub body_calls: &'a (dyn Fn(&Body, bool) -> StageResult<BodyCalls> + Sync),
     /// The facts the ownership passes read (`hd_tir::own::OwnCx`). Every
     /// body went through the passes (`hd_tir::own`), so emission lowers
     /// their read modes, `Drop`s and exit sets and decides no count itself
@@ -384,6 +385,24 @@ pub struct Input<'a> {
     /// The stages written in hd ([`ported`], #3384): the emitter, which makes
     /// this link's units, and the linker.
     pub ported: &'a dyn ported::Emitter,
+}
+
+/// What a body's calls do with counts and memory, which their callees'
+/// declarations and summaries say. The emitter decides what each value and
+/// parameter does with its count from these (`selfhost/src/emit/boundary.hd`).
+/// Each list is in instruction order.
+#[derive(Default)]
+pub struct BodyCalls {
+    /// Each argument a call takes with its count, by the call and the
+    /// argument's position.
+    pub owned: Vec<(u32, u32)>,
+    /// In a build that names its counts: those of them whose thin counts
+    /// stay with the caller, as a function value's may.
+    pub kept: Vec<(u32, u32)>,
+    /// The calls that write no memory their caller can reach, of a body that
+    /// refers to a pointer's target or of a build that names its counts: only
+    /// a short loan and the reason of a copy depend on them.
+    pub quiet: Vec<u32>,
 }
 
 /// The store of emitted units (#2423): what one instance's emission made,
@@ -954,10 +973,6 @@ fn link_hooked(
         shim_items: input.shim_items,
         path: input.path,
         data_rank: input.data_rank,
-        package_host: input.package_host,
-        package_trait: input.package_trait,
-        package_selectors: input.package_selectors,
-        package_c: input.package_c,
         collected: input.collected,
         order: input.order,
         body: &body,
@@ -968,6 +983,7 @@ fn link_hooked(
         runtime: input.runtime,
         features: input.features,
         host_refs: input.host_refs,
+        body_calls: input.body_calls,
         own_cx: input.own_cx,
         mutation_targets: input.mutation_targets,
         coinductive_flags: input.coinductive_flags,
@@ -1429,7 +1445,7 @@ fn const_globals(
     }
     let mut slots = std::collections::BTreeMap::<Hash128, Vec<(Hash128, Ty, u64)>>::new();
     let mut values = std::collections::BTreeMap::<Hash128, Vec<module::InitValue>>::new();
-    let stored = previous.map_or_default(Session::stored_bindings);
+    let stored = previous.map(Session::stored_bindings);
     // The cycle start that stores binding `h` of init `key`, which `reset`
     // says is no runtime module's: the session build's or program's first
     // init, a test
@@ -1480,7 +1496,7 @@ fn const_globals(
             let held = if m.addressed.contains_key(&h) {
                 previous.is_some_and(|p| p.has_binding(h))
             } else {
-                stored.contains(&h)
+                stored.is_some_and(|s| s.contains(&h))
             };
             if held {
                 continue;

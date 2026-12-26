@@ -28,7 +28,7 @@ use hd_types::{Ty, TyData, TyList};
 
 use super::opt_answers::{flags, opt, unhex};
 use super::opt_stage::{COLLECT, Made, Message};
-use super::own::Settling;
+use super::own::{Node, Settling};
 use super::{Env, lock};
 
 /// What a collection starts from (`pkg.mono.collect.Roots`).
@@ -48,7 +48,7 @@ pub(super) struct Roots<'a> {
 /// What one collection's answers gave: the bodies and the errors its result
 /// names by number, and the solver's memo.
 #[derive(Default)]
-struct Given {
+pub(super) struct Given {
     held: Vec<Arc<Body>>,
     errors: Vec<NotImplemented>,
     memo: BodyMemo,
@@ -68,13 +68,13 @@ enum Picked {
 }
 
 /// Words that follow their tables, whose rows they hold.
-struct Rows<'a> {
+pub(super) struct Rows<'a> {
     tables: TableWriter<'a>,
-    words: Writer,
+    pub(super) words: Writer,
 }
 
 impl Rows<'_> {
-    fn def(&mut self, def: DefId) {
+    pub(super) fn def(&mut self, def: DefId) {
         let row = if def == DefId::NONE {
             NONE
         } else {
@@ -83,7 +83,7 @@ impl Rows<'_> {
         self.words.u32(row);
     }
 
-    fn ty(&mut self, ty: Ty) -> Option<()> {
+    pub(super) fn ty(&mut self, ty: Ty) -> Option<()> {
         let row = self.tables.ty(ty).ok()?;
         self.words.u32(row);
         Some(())
@@ -103,7 +103,7 @@ impl Rows<'_> {
         Some(())
     }
 
-    fn defs(&mut self, defs: &[DefId]) {
+    pub(super) fn defs(&mut self, defs: &[DefId]) {
         self.words.len_of(defs);
         for &def in defs {
             self.def(def);
@@ -126,7 +126,7 @@ impl Rows<'_> {
         }
     }
 
-    fn count(&mut self, n: usize) {
+    pub(super) fn count(&mut self, n: usize) {
         self.words.u32(u32_of(n));
     }
 }
@@ -261,7 +261,7 @@ impl Env<'_> {
 
     /// Writes tables, then the words `write` gives with their rows; `None`
     /// for a type with no wire form.
-    fn rows<T>(
+    pub(super) fn rows<T>(
         &self,
         w: &mut Message<'_>,
         write: impl FnOnce(&mut Rows<'_>) -> Option<T>,
@@ -279,7 +279,12 @@ impl Env<'_> {
 
     /// The answer to `request`, a question of `pkg.mono.asked`; `None` for
     /// one that does not read.
-    fn collect_answer(&self, request: &str, told: &mut Told, given: &mut Given) -> Option<Vec<u8>> {
+    pub(super) fn collect_answer(
+        &self,
+        request: &str,
+        told: &mut Told,
+        given: &mut Given,
+    ) -> Option<Vec<u8>> {
         let (kind, words) = request.split_once(' ')?;
         let bytes = unhex(words)?;
         let r = &mut Reader::new(&bytes);
@@ -365,8 +370,12 @@ impl Env<'_> {
                 Some(())
             }
             "c_settling" => {
-                let (item, args) = (t.def(r.u32())?, t.list(r.u32())?);
+                // The body's own instance, then those its calls run.
+                let nodes = (0..r.u32()).map(|_| Some((t.def(r.u32())?, t.list(r.u32())?)));
+                let nodes: Vec<Node> = nodes.collect::<Option<_>>()?;
+                let (&(item, args), callees) = nodes.split_first()?;
                 let (fact, declared) = (r.u32() != 0, r.u32() != 0);
+                self.own_callees(callees);
                 let settling = Settling {
                     marking: self.marking(item, fact, args),
                     lent: declared && self.return_loan_layout(item, args).is_some(),

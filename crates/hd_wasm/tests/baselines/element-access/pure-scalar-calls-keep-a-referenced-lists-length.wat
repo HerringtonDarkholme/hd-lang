@@ -11,27 +11,25 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $wrap (param $xs i32) (result i32) (local $s i32) (local $t1 i32) (local $t0 i32) (local $value i32)
+  (func $wrap (param $xs i32) (result i32) (local $s i32) (local $self.end i32) (local $t0 i32) (local $value i32)
     ;; 15 |     for i in 0..xs.len():
-    i32.const 0
     local.get $xs
     i32.load $heap offset=8
-    local.set $t0
-    local.set $t1
+    local.set $self.end
     local.get $xs
     i32.load $heap
     local.set $xs
     block
       loop
-        local.get $t1
         local.get $t0
+        local.get $self.end
         i32.ge_u
         br_if 1
-        local.get $t1
+        local.get $t0
         local.tee $value
         i32.const 1
         i32.add
-        local.set $t1
+        local.set $t0
     ;; 16 |         s = s.wrapping_add(xs[i])
         local.get $s
         local.get $xs
@@ -49,7 +47,7 @@
     ;; 17 |     s
     local.get $s
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block i32) (local $t1 i32) (local $t2 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block i32) (local $t1 i32)
     ;; 20 |     let xs = [1.5, -2.5]
     global.get $stack
     global.get $stack_limit
@@ -101,25 +99,23 @@
     f64.const -0x1.4p+1
     call $"impl[T] List[T].push[f64]"
     local.get $t0
+    local.get $t0
     i32.load $heap offset=8
-    local.set $block
     local.get $t0
     i32.load $heap offset=12
-    local.set $t1
+    local.set $block
     local.get $t0
     i32.load $heap offset=16
-    local.set $t2
+    local.set $t1
     local.get $t0
     i64.const 0
     i64.store $heap offset=24
-    local.get $t0
-    local.get $block
     i32.store $heap offset=32
     local.get $t0
-    local.get $t1
+    local.get $block
     i32.store $heap offset=36
     local.get $t0
-    local.get $t2
+    local.get $t1
     i32.store $heap offset=40
     local.get $t0
     i32.const 1
@@ -182,30 +178,28 @@
     i32.add
     i32.const 2
     call $"impl[T] List[T].push[usize]"
+    ;; 20 |     let xs = [1.5, -2.5]
+    local.get $t0
+    ;; 22 |     let ys: List[usize] = [1, 2]
     local.get $t0
     i32.load $heap offset=72
-    local.set $block
     local.get $t0
     i32.load $heap offset=76
-    local.set $t1
+    local.set $block
     local.get $t0
     i32.load $heap offset=80
-    local.set $t2
+    local.set $t1
     ;; 20 |     let xs = [1.5, -2.5]
     local.get $t0
     i64.const 0
     i64.store $heap offset=88
-    local.get $t0
-    ;; 22 |     let ys: List[usize] = [1, 2]
-    local.get $block
-    ;; 20 |     let xs = [1.5, -2.5]
     i32.store $heap offset=96
     ;; 22 |     let ys: List[usize] = [1, 2]
     local.get $t0
-    local.get $t1
+    local.get $block
     i32.store $heap offset=100
     local.get $t0
-    local.get $t2
+    local.get $t1
     i32.store $heap offset=104
     local.get $t0
     i32.const 1
@@ -239,27 +233,25 @@
     global.set $stack
     return_call $"println[usize]"
   )
-  (func $total (param $xs i32) (result f64) (local $s f64) (local $t1 i32) (local $t0 i32) (local $value i32)
+  (func $total (param $xs i32) (result f64) (local $s f64) (local $self.end i32) (local $t0 i32) (local $value i32)
     ;; 9 |     for i in 0..xs.len():
-    i32.const 0
     local.get $xs
     i32.load $heap offset=8
-    local.set $t0
-    local.set $t1
+    local.set $self.end
     local.get $xs
     i32.load $heap
     local.set $xs
     block
       loop
-        local.get $t1
         local.get $t0
+        local.get $self.end
         i32.ge_u
         br_if 1
-        local.get $t1
+        local.get $t0
         local.tee $value
         i32.const 1
         i32.add
-        local.set $t1
+        local.set $t0
     ;; 10 |         s = s + xs[i].abs() + xs[i].floor() + xs[i].copysign(1.0)
         local.get $s
         local.get $xs

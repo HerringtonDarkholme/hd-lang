@@ -102,22 +102,18 @@
     local.get $text.1
     i32.const 0
   )
-  (func $line_cursor (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32) (local $t1 i32) (local $t0 i32)
+  (func $line_cursor (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32)
     ;; 16 |     text.lines()
+    local.get $text.0
+    local.get $text.1
     i32.const 153 ;; &"\n"
     i32.load8_u $heap
-    local.tee $t0
-    local.get $t0
+    local.tee $text.0
+    local.get $text.0
     i64.extend_i32_u
     i64.const 4294967295
     i64.and
     i32.wrap_i64
-    local.set $t0
-    local.set $t1
-    local.get $text.0
-    local.get $text.1
-    local.get $t1
-    local.get $t0
     i32.const 0
     i64.const 0
     i32.const 0

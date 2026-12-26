@@ -27,7 +27,6 @@ hd_tir = { workspace = true }
 hd_opt = { workspace = true }
 hd_mono = { workspace = true }
 hd_layout = { workspace = true }
-hd_host_abi = { workspace = true }
 hd_sched = { workspace = true }
 # The audited functions' operators, in a checked report alone.
 wasm-encoder = { version = "0.261.0", default-features = false, features = ["std"], optional = true }

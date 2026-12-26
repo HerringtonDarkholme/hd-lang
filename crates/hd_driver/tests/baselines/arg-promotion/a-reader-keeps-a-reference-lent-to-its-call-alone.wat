@@ -2,7 +2,7 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $"impl Leaf.fill" (param $self i32) (local $t0 i64)
+  (func $"impl Leaf.fill" (param $self i32)
     ;; 16 |         if self.cached.is_none():
     local.get $self
     i32.load $heap
@@ -10,13 +10,11 @@
     if
     ;; 17 |             self.cached = .Some(self.value)
       local.get $self
+      local.get $self
       i64.load $heap offset=16
-      local.set $t0
       local.get $self
       i32.const 1
       i32.store $heap
-      local.get $self
-      local.get $t0
       i64.store $heap offset=8
     ;; 16 |         if self.cached.is_none():
     end

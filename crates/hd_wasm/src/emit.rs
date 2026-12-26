@@ -9,7 +9,6 @@ use hd_tir::ir::{Body, Tag, local_flags};
 use hd_types::{AdtId, Ty, TyData, TyList};
 
 use crate::Input;
-use crate::module::Module;
 
 mod bodies;
 pub(crate) mod borrow;
@@ -20,10 +19,7 @@ pub(crate) use borrow::lent_receiver_reads;
 pub(crate) use hd_tir::own::pointer::LoanSite;
 pub(crate) use hd_tir::own::pointer::global_root;
 pub(crate) mod ctx;
-pub(crate) use ctx::key_id;
-pub(crate) use ctx::slot_ctx;
 pub(crate) mod dyn_value;
-pub(crate) use dyn_value::slot_call;
 mod excl;
 pub(crate) use excl::collect_loans;
 mod indirect;
@@ -102,21 +98,10 @@ pub(crate) fn forwards<'t>(
     }
 }
 
-/// The parameter types of instance `key` of `item` at `args`, as its own
-/// body's parameter locals have them ([`param_locals`]), substituted: what
-/// the callee itself counts by (`count.rs`). An instance without a body of
-/// its own has its item's declared parameters.
-pub(crate) fn callee_params(
-    input: &Input<'_>,
-    m: &Module,
-    key: hd_base::Hash128,
-    item: DefId,
-    args: TyList,
-) -> Vec<Ty> {
-    params_of(input, m.inst(key), item, args)
-}
-
-/// [`callee_params`] of the callee whose instance is `inst`, if any.
+/// The parameter types of `item` at `args`, whose instance is `inst`, if any:
+/// as its own body's parameter locals have them ([`param_locals`]),
+/// substituted, which is what the callee itself counts by (`count.rs`). An
+/// instance without a body of its own has its item's declared parameters.
 pub(crate) fn params_of(
     input: &Input<'_>,
     inst: Option<hd_base::InstId>,

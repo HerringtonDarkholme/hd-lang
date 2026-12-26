@@ -43,6 +43,10 @@ pub enum TargetKind:
     ## trait's compiler-supplied impl, at a concrete self type.
     Builtin(self_ty: u32, op: u32?)
 
+## The operation of a compiler-supplied `runtime_type`
+## (`hd_base::BuiltinOp`).
+pub let RUNTIME_TYPE: u32 = 22
+
 ## Where one call goes: the callee instance's key, its item, arguments and
 ## result type under its own arguments (an erased result is cast back at
 ## the caller).
@@ -218,6 +222,8 @@ pub struct Collected:
     pub step: (u32, Hash128)? = .None
     ## Whether the program starts threads, so its heap is shared.
     pub threads: bool = false
+    ## In a program that runs steps, each key a context can hold.
+    pub context_keys: Set[u32] = Set::new()
 
 impl Collected:
     ## The compiler-supplied body of an instance; `build_id`'s, which has
@@ -317,6 +323,16 @@ pub fn dispatches_through_table(
     self_ty: u32,
     trait_: u32,
 ) -> bool:
+    dispatches_through(pool, self_ty, trait_, fn(t): env.supertraits(t))
+
+## [`dispatches_through_table`], where `supertraits` gives a trait's own. It
+## may write `pool` to answer.
+pub fn dispatches_through(
+    pool: *mut Pool,
+    self_ty: u32,
+    trait_: u32,
+    supertraits: fn(u32) -> List[u32],
+) -> bool:
     let mut stack: List[u32] = []
     match pool.get(self_ty):
         .TraitValue(_, _, _) => return true
@@ -332,7 +348,7 @@ pub fn dispatches_through_table(
         if t == trait_:
             return true
         if seen.insert(t):
-            for p in env.supertraits(t):
+            for p in supertraits(t):
                 match pool.get(p):
                     .TraitValue(def, _, _) => stack.push(def)
                     _ => pass
@@ -576,9 +592,9 @@ fn calls_out(tag: u8) -> bool:
     )
 
 tests:
-    use std.testing.assert_equal
+    use std.testing.{assert, assert_equal}
     use pkg.mono.instances.FRESH
-    use pkg.types.pool.EMPTY_LIST
+    use pkg.types.pool.{EMPTY_LIST, new_pool}
 
     fn at(item: u32) -> CallTarget:
         key := Hash128 { hi: 0, lo: u64(item) }
@@ -587,6 +603,21 @@ tests:
     fn note(seen: &mut List[(u32, u64)], calls: &List[CallTarget]) -> void:
         for c in calls:
             seen.push((c.item, c.lends))
+
+    # A driver's answer may name a type the pool does not have yet.
+    it("a table dispatches a supertrait whose answer writes the pool"):
+        let mut pool = box(new_pool())
+        value := pool.intern_ty(&.TraitValue(1, EMPTY_LIST, []))
+        shared := pool.reference(value, false, false)
+        let mut asked: *mut List[u32] = box([])
+        supertraits := fn(t: u32) -> List[u32]:
+            asked.push(t)
+            if t < 3: [pool.intern_ty(&.TraitValue(t + 1, EMPTY_LIST, []))] else: []
+        assert(dispatches_through(pool, shared, 3, supertraits))
+        assert(!dispatches_through(pool, shared, 4, supertraits))
+        assert_equal((*asked).clone(), [1, 2, 1, 2, 3])
+        assert(dispatches_through(pool, value, 9, supertraits))
+        assert(!dispatches_through(pool, u32(VOID), 3, supertraits))
 
     # Every place collection keeps a target gets the mask of its item
     # (#3309).

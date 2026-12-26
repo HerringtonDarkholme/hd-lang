@@ -21,7 +21,7 @@
     i64.sub
     call $walk'1
   )
-  (func $walk.poll (param $t0 i32) (result i32 i64) (local $t3 i64) (local $t2 i32) (local $t1 i32)
+  (func $walk.poll (param $t0 i32) (result i32 i64) (local $t2 i32) (local $t1 i32)
     ;; 6 |     if n == 0:
     local.get $t0
     if
@@ -61,10 +61,10 @@
     i32.const 1
     i32.or
     i32.store $heap offset=12
+    i32.const 1
     local.get $t0
     i64.load $heap offset=24
     call $walk'1
-    local.set $t3
     local.get $t0
     local.get $t0
     i32.load $heap offset=12
@@ -77,8 +77,6 @@
     i32.const 68
     i32.or
     i32.store $heap offset=12
-    i32.const 1
-    local.get $t3
     local.get $t0
     if
       local.get $t0

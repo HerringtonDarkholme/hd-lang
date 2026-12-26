@@ -94,16 +94,14 @@
     end
     local.get $t0
   )
-  (func $redirect (param $command i32) (param $path.0 i32) (param $path.1 i32) (result i32) (local $t0 i64)
+  (func $redirect (param $command i32) (param $path.0 i32) (param $path.1 i32) (result i32)
     ;; 10 |     command.stdout(.Append(path)).stderr(.Null)
     local.get $command
     i32.const 2
-    local.get $path.1
-    i64.extend_i32_u
-    local.set $t0
     local.get $path.0
     local.get $path.1
-    local.get $t0
+    local.get $path.1
+    i64.extend_i32_u
     i32.const 0
     call $"impl Command.stdout"
     i32.const 1

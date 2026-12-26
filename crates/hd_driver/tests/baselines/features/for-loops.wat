@@ -48,7 +48,7 @@
     ;; 17 |     n
     local.get $n
   )
-  (func $keep_each (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32 i32 i32) (local $out.buffer.capacity i32) (local $alignment i32) (local $out.len i32) (local $t0 i32)
+  (func $keep_each (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32 i32 i32) (local $capacity i32) (local $alignment i32) (local $out.len i32) (local $t0 i32)
     ;; 24 |     let mut out: List[string] = []
     global.get $stack
     global.get $stack_limit
@@ -119,7 +119,7 @@
         i32.eqz
         br_if 1
     ;; 26 |         out.push(x)
-        local.get $out.buffer.capacity
+        local.get $capacity
         local.get $out.len
         i32.le_u
         if
@@ -145,7 +145,7 @@
           local.get $alignment
           i32.store $heap offset=48
           local.get $t0
-          local.get $out.buffer.capacity
+          local.get $capacity
           i32.store $heap offset=52
           local.get $t0
           local.get $out.len
@@ -159,7 +159,7 @@
           i32.load $heap offset=48
           local.get $t0
           i32.load $heap offset=52
-          local.set $out.buffer.capacity
+          local.set $capacity
           local.set $alignment
         end
         local.get $alignment
@@ -187,7 +187,7 @@
     call $"release_value[std.collections.list.ListIntoIter[string]]"
     ;; 27 |     out
     local.get $alignment
-    local.get $out.buffer.capacity
+    local.get $capacity
     local.get $out.len
     ;; 24 |     let mut out: List[string] = []
     local.get $t0
@@ -195,11 +195,11 @@
     i32.add
     global.set $stack
   )
-  (func $over_mut (param $xs i32) (local $t0 i32) (local $remaining i32) (local $t2 i32) (local $t1 i32)
+  (func $over_mut (param $xs i32) (local $front i32) (local $remaining i32) (local $t1 i32) (local $t0 i32)
     ;; 20 |     for x in &mut *xs:
     local.get $xs
     i32.load $heap
-    local.set $t0
+    local.set $front
     local.get $xs
     i32.load $heap offset=8
     local.set $remaining
@@ -209,11 +209,11 @@
           local.get $remaining
           i32.eqz
           br_if 0
-          local.get $t0
+          local.get $front
           local.tee $xs
           i32.const 8
           i32.add
-          local.set $t0
+          local.set $front
           local.get $remaining
           i32.const 1
           i32.sub
@@ -232,15 +232,15 @@
           i32.const 474 ;; &"!"
           i32.const 1
           call $rt:str_append
+          local.set $t0
           local.set $t1
-          local.set $t2
           local.get $xs
           i32.load $heap
           local.get $xs
-          local.get $t2
+          local.get $t1
           i32.store $heap
           local.get $xs
-          local.get $t1
+          local.get $t0
           i32.store $heap offset=4
           local.tee $xs
           global.get $heap_floor

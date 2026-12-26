@@ -322,23 +322,41 @@ impl Effects:
             calls = []
         Told { direct, calls }
 
-    ## Writes `made`: tables, what the body writes itself, and each call by
-    ## its item, arguments and transfer (`pkg.program.memory`). It asks
-    ## nothing, as the driver reads a job's result after its questions.
-    pub fn tell_equation(&self, made: &Told, out: &mut Writer) -> void:
+    ## Writes what the walk reads of an inlined body: tables, the instances
+    ## `runs` whose bodies its calls run, and in a whole build what it writes,
+    ## a byte, then what it writes itself and each call by its item,
+    ## arguments and transfer (`pkg.program.memory`). It asks nothing, as the
+    ## driver reads a job's result after its questions.
+    pub fn tell_walk(&self, runs: &List[(u32, u32)], made: &Told?, out: &mut Writer) -> void:
         let mut tables = self.build.tables()
         let mut words: List[u32] = []
-        for call in &made.calls:
-            if !self.name(&mut tables, &mut words, call.callee):
+        for (def, args) in runs:
+            if !self.name(&mut tables, &mut words, def, args):
+                return
+        let none: List[Call] = []
+        calls := match made:
+            .Some(made) => &made.calls
+            .None => &none
+        for call in calls:
+            let (def, args) = self.found.nodes[call.callee]
+            if !self.name(&mut tables, &mut words, def, args):
                 return
         let mut told = self.build.told
         tables.tell(&*self.build.paths, &mut *told, out)
+        out.len(runs.len())
+        named := 2 * runs.len()
+        for w in words.slice(0, named):
+            out.u32(w)
+        let .Some(made) = made else:
+            out.u8(0)
+            return
+        out.u8(1)
         write_writes(&made.direct, out)
-        out.len(made.calls.len())
-        for k in 0..made.calls.len():
-            out.u32(words[2 * k])
-            out.u32(words[2 * k + 1])
-            write_transfer(&made.calls[k].transfer, out)
+        out.len(calls.len())
+        for k in 0..calls.len():
+            out.u32(words[named + 2 * k])
+            out.u32(words[named + 2 * k + 1])
+            write_transfer(&calls[k].transfer, out)
 
     ## Whether `b`, an owned body, writes memory its caller reaches, where a
     ## call writes what `of` says.
@@ -352,8 +370,15 @@ impl Effects:
                 .None => return true
         out.any()
 
-    # Whether a type of `args` names a parameter, or is not known yet.
-    fn open(&self, args: u32) -> bool:
+    ## The instance that a call of `c` runs, where it names one, as its
+    ## summary is kept.
+    pub fn instance(&self, c: &Callee) -> (u32, u32)?:
+        let (def, args) = self.reading(NONE, NONE).node(c)?
+        k := self.node(def, args)
+        .Some(self.found.nodes[k])
+
+    ## Whether a type of `args` names a parameter, or is not known yet.
+    pub fn open(&self, args: u32) -> bool:
         pool := &*self.build.pool
         for k in 0..pool.list_len(args):
             t := pool.list_at(args, k)
@@ -398,7 +423,8 @@ impl Effects:
         let mut tables = self.build.tables()
         let mut words = [u32(wanted.len())]
         for k in &wanted:
-            if !self.name(&mut tables, &mut words, *k):
+            let (def, args) = self.found.nodes[*k]
+            if !self.name(&mut tables, &mut words, def, args):
                 return
         let (mut r, _) = self.build.ask("summaries", &tables, &words)
         for k in &wanted:
@@ -412,14 +438,14 @@ impl Effects:
         let mut tables = self.build.tables()
         let mut words = [u32(made.len())]
         for k in made:
-            if !self.name(&mut tables, &mut words, *k):
+            let (def, args) = self.found.nodes[*k]
+            if !self.name(&mut tables, &mut words, def, args):
                 return
             write_summary(&*self.found.known[k], &mut words)
         _ := self.build.ask("summarized", &tables, &words)
 
-    # The rows of instance `k`'s item and arguments.
-    fn name(&self, tables: &mut TableWriter, words: &mut List[u32], k: usize) -> bool:
-        let (def, args) = self.found.nodes[k]
+    # The rows of `def` and of its arguments.
+    fn name(&self, tables: &mut TableWriter, words: &mut List[u32], def: u32, args: u32) -> bool:
         words.push(tables.def(&*self.build.paths, def))
         match tables.list(&*self.build.pool, &*self.build.paths, args):
             .Some(row) => words.push(row)
@@ -427,6 +453,13 @@ impl Effects:
                 self.build.decline("type arguments with no wire form")
                 return false
         true
+
+    ## Whether instance `(def, args)` runs a checked body, or one that the
+    ## compiler supplies for a structure's walk.
+    pub fn runs_body(&self, def: u32, args: u32) -> bool:
+        if self.build.item(def).has_body():
+            return true
+        self.supplied_walk(def) && self.build.member(def, args).is_some()
 
     # The body that instance `(def, args)` runs, before any pass: a supplied
     # family's for one of its own, else the item's.

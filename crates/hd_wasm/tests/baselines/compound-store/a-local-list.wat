@@ -389,12 +389,10 @@
     i32.mul
     i32.add
     local.tee $at
+    local.get $at
     i32.load $heap
     local.get $amount
     i32.add
-    local.set $amount
-    local.get $at
-    local.get $amount
     i32.store $heap
     ;; 10 |     cells
     local.get $cells.buffer.ptr
