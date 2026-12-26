@@ -801,13 +801,12 @@ mod packed {
     /// | `depfiles` | a package result and a caller's result are keyed by content stamps; a source record holds each file's stamp, and a skim whose stamp differs is skimmed again |
     /// | `owned` | its reader checks the bodies and declarations it recorded (`own::owned_from`, the release ask log) |
     /// | `unit` | its reader checks the reads and summaries it recorded |
-    /// | `scans` | its reader checks what the owned form it stands beside was made from, and the bodies it recorded |
     /// | `decls` | its key holds all that it was made from |
     /// | `effects` | its reader checks each query of the program that it holds, and what each callee does |
     /// | `linked` | each of its parts holds a hash of all that it was made from, which its reader checks |
     ///
     /// `iface` has no reader or writer, and `clpack` is a loose file.
-    const RECORDED: [EntryKind; 13] = [
+    const RECORDED: [EntryKind; 12] = [
         EntryKind::Check,
         EntryKind::Uses,
         EntryKind::Lint,
@@ -817,7 +816,6 @@ mod packed {
         EntryKind::Depfiles,
         EntryKind::Owned,
         EntryKind::Unit,
-        EntryKind::Scans,
         EntryKind::Decls,
         EntryKind::Effects,
         EntryKind::Linked,

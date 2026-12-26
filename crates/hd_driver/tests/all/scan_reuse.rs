@@ -1,7 +1,8 @@
-//! A dev rebuild scans only the instances an edit changed (#3384): the
-//! collection asks again for what the others' scans asked for, which the
-//! store keeps beside their owned forms (`own::scans`), and none of their
-//! bodies goes to the stage. Each warm module is the cold build's.
+//! A dev build scans each body in the job that owns it (#3384,
+//! `pkg.mono.scanning`): the collection asks for what the scans asked for,
+//! which the store keeps with the owned forms, and none of those bodies goes
+//! to it. So a rebuild scans only the instances an edit changed. Each warm
+//! module is the cold build's.
 
 use std::fmt::Write as _;
 
@@ -63,20 +64,20 @@ fn parts(n: usize, step: usize) -> String {
 }
 
 #[test]
-fn an_edit_sends_the_changed_bodies_at_any_size() {
+fn a_build_sends_the_same_bodies_at_any_size() {
     let trust = CacheVerification::TrustValidated;
     let sent = [6, 24].map(|n| {
         let store = MemoryStore::default();
         let cold = build(&store, &parts(n, 1), trust);
-        assert!(cold.counters.collected_bodies > 4 * n, "n = {n}");
         let warm = build(&store, &parts(n, 2), trust);
         let clean = build(&MemoryStore::default(), &parts(n, 2), trust);
         assert!(warm.wasm == clean.wasm, "n = {n}: another module");
         let made = &warm.counters;
         let owned = made.miss("owned") + made.uncached_owned;
-        (made.collected_bodies, owned)
+        let cold = cold.counters.collected_bodies;
+        (cold, made.collected_bodies, owned)
     });
-    assert_eq!(sent[0], sent[1], "bodies sent and owned after one edit");
+    assert_eq!(sent[0], sent[1], "bodies sent, and owned after one edit");
 }
 
 /// `n` parts, each with a body the compiler writes for its type (`dbg`'s)

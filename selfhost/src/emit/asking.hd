@@ -19,14 +19,10 @@ use pkg.emit.layout.{
 use pkg.layout.answers.row
 use pkg.layout.cycles.{Cycles, OBJECT, RECURSIVE as RECURSES, VALUE, cycles}
 use pkg.mono.asked.asked
-use pkg.mono.env.{FactFold, FactFolds, Held, Outcome, ProgramEnv, Reads, bug}
-use pkg.mono.origins.{Item, Origin, Origins}
-use pkg.mono.value.Defaults
+use pkg.mono.env.{NoFolds, ProgramEnv}
 use pkg.program.asker.Asker
 use pkg.program.build.{Build, new_build}
 use pkg.program.settings.read_settings
-use pkg.tir.body.Body
-use pkg.types.pool.Pool
 use pkg.types.wire.reader
 
 pub struct Asking:
@@ -47,7 +43,8 @@ pub fn asking(asker: *mut dyn Asker, settings: List[u8]) -> Asking?:
         return .None
     # It asks nothing that takes what `Build.know` learns.
     build := new_build(asker, &given, false)
-    program := asked(&build, given.pipeline, box(NoFolds {}))?
+    # The emitter makes no body.
+    program := asked(&build, given.pipeline, box(NoFolds {}), .None)?
     .Some(Asking { build, env: box(program) })
 
 impl Answers for Asking:
@@ -79,33 +76,3 @@ impl Answers for Asking:
         if types.input_thin(t):
             bits = bits | INPUT_THIN
         bits
-
-# The emitter makes no body, so it folds no fact into one.
-struct NoFolds:
-    pass
-
-impl FactFolds for NoFolds:
-    fn find(
-        &self,
-        _pool: *mut Pool,
-        _def: u32,
-        _args: u32,
-        _slot: usize?,
-        _promoted: u64,
-    ) -> Outcome[FactFold?]:
-        .Ok(.None)
-
-    fn context(
-        &self,
-        _pool: *mut Pool,
-        _def: u32,
-        _args: u32,
-        _defaults: &Defaults,
-        _params: &List[Origin],
-        _origins: &mut Origins,
-        _sources: &mut Map[Item, Origin],
-    ) -> Outcome[FactFold?]:
-        .Ok(.None)
-
-    fn written(&self, _b: Body, _args: u32, _reader: Reads) -> Outcome[Held]:
-        bug("the emitter owns no body")

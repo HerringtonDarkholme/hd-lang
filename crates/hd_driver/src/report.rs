@@ -130,8 +130,8 @@ pub struct Counters {
     /// (`pkg.wasm_opt.kept`).
     pub linked_functions: usize,
     /// How many bodies went to the stage for collection to read (#3384): in
-    /// a dev rebuild, those of the instances an edit changed and those the
-    /// compiler writes.
+    /// a dev build, only those whose scans the job that owned them could not
+    /// keep, and those the compiler writes.
     pub collected_bodies: usize,
     /// How many nodes the ownership walks probed the store for an owned
     /// form (#2106): none in release, which keys each component's owned

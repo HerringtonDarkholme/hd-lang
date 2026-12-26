@@ -24,9 +24,9 @@ pub(crate) struct Facts {
     /// are all whose summaries its passes read, but for those past
     /// collection's depth limit (`pkg.program.reached`).
     pub(crate) callees: Vec<Node>,
-    /// In release, what else it reaches, whose summaries no pass reads: the
-    /// lists of `Reached` in `pkg.program.reached`, whose trait methods are
-    /// nodes of no arguments. A dev build has the first among `callees`.
+    /// What else it reaches, whose summaries no pass reads: the lists of
+    /// `Reached` in `pkg.program.reached`, whose trait methods are nodes of
+    /// no arguments.
     pub(crate) others: [Vec<Node>; 3],
     /// In release, the nodes it calls that `equation` names, by place, and
     /// what it writes itself and through them, which only the stage reads

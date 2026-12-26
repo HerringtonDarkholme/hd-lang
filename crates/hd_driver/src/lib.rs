@@ -910,9 +910,9 @@ struct ProgramTables {
     /// The nodes that the dev ownership walks reached, or probed the store
     /// for (`own::Run::owned_bottom_up`).
     probed: Mutex<HashSet<own::Node>>,
-    /// Where the scans of each instance owned in dev are kept
-    /// ([`own::scans`]).
-    scans: Mutex<HashMap<own::Node, Arc<own::scans::Scans>>>,
+    /// What the scans of each body owned in dev ask for
+    /// (`pkg.mono.scans`), which only the stage reads.
+    scans: Mutex<HashMap<own::Node, Arc<[u8]>>>,
     /// Each stored owned form's content hash and names, by its body's
     /// address (`own::keep_wire`), for the dev link's unit keys.
     /// In shards by address, so the link's threads read it without

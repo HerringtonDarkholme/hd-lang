@@ -1,8 +1,7 @@
 ## What collection gives: the program as one file, which the driver keeps and
 ## each later job reads what it needs of (`pkg.mono.file`), then what the
-## driver itself reads of the program (`crates/hd_mono/src/told.rs`), what the
-## scans asked for and the bodies made here. A body the driver gave is named by
-## its number there.
+## driver itself reads of the program (`crates/hd_mono/src/told.rs`) and the
+## bodies made here. A body the driver gave is named by its number there.
 ##
 ## Cost: the output's size, each distinct target once.
 use std.collections.Set
@@ -18,7 +17,6 @@ use pkg.mono.merging.Merging
 use pkg.mono.program.{BoundaryCodecs, CallTarget, Collected, Target}
 use pkg.mono.stable.{Stable, ZERO, hash_order, stable}
 use pkg.mono.starts.Starts
-use pkg.mono.trace.Trace
 use pkg.mono.unit_facts.{UnitFacts, unit_facts}
 use pkg.mono.value.promoted_mask
 use pkg.mono.whole.Whole
@@ -485,16 +483,6 @@ impl Teller:
         self.out.len(rows.len())
         self.out.words(rows)
 
-    fn trace(&mut self, t: &Trace) -> void:
-        self.out.u32(t.closed)
-        self.flag(t.derived)
-        reads := [for d in &t.reads => self.def(*d)]
-        defs := [for d in &t.defs => self.def(*d)]
-        types := [for x in &t.types => self.ty(*x)]
-        lists := [for l in &t.lists => self.list(*l)]
-        for column in [&reads, &defs, &types, &lists, &t.words, &t.nodes]:
-            self.column(column)
-
     # What was written since the last one.
     fn part(&mut self) -> List[u8]:
         replace(&mut self.out, writer()).bytes
@@ -565,10 +553,11 @@ fn sub_word(sub: Sub) -> u32:
         .Adapter => NONE
 
 ## Writes `out`, what its scans `found` and its `loans` after `w`: the
-## program's file, then with the rows of `tables` what the driver reads of it
-## and what its scans asked for, then the bodies made here. `slots` are its
-## bindings' that need an address, `merging` is what the merge
-## of its units reads, `starts` is what runs, and `repr` is `UnitFacts`'s. Whether every type and body it names has a wire form.
+## program's file, then with the rows of `tables` what the driver reads of it,
+## then the bodies made here. `slots` are its bindings' that need an address,
+## `merging` is what the merge of its units reads, `starts` is what runs, and
+## `repr` is `UnitFacts`'s. Whether every type and body it names has a wire
+## form.
 pub fn tell(
     out: &mut Collected,
     found: &Whole,
@@ -590,10 +579,6 @@ pub fn tell(
     w.take_blob(t.file(out, found, loans, slots, merging, starts))
     t.tables = tables
     t.driver(out, starts)
-    t.out.len(out.traces.len())
-    for (id, trace) in &out.traces:
-        t.out.u32(id)
-        t.trace(trace)
     t.tables.tell(paths, told, w)
     w.append(t.part())
     let ok = t.ok

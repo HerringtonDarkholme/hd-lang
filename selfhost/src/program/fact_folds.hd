@@ -182,7 +182,13 @@ impl FactFolds for Folding:
             )
         .Ok(.Some(self.proven(owned, .Some(first))))
 
-    fn written(&self, b: Body, args: u32, reader: Reads) -> Outcome[Held]:
+    fn written(
+        &self,
+        b: Body,
+        args: u32,
+        reader: Reads,
+        scan: fn(*Body) -> List[u8],
+    ) -> Outcome[Held]:
         # A release build's passes read what the callees' summaries say, so
         # their forms are for that program alone.
         let place = NONE
@@ -192,11 +198,18 @@ impl FactFolds for Folding:
                 .At(at) => place = at
         let mut reads = self.build.reads
         reads.begin()
+        scanned := match reader:
+            .Scan => place != NONE
+            _ => false
         owned := self.owned(b, args, args == EMPTY_LIST, false)
+            .map(fn(made: Body) -> (*Body, List[u8]):
+                body := box(made)
+                (body, if scanned: scan(body) else: [])
+            )
         frame := reads.end()
-        made := owned?
-        held := if place == NONE: NONE else: self.store(place, &made, frame)?
-        .Ok(Held { body: box(made), held })
+        let (made, scans) = owned?
+        held := if place == NONE: NONE else: self.store(place, made, frame, scans)?
+        .Ok(Held { body: made, held })
 
 impl Folding:
     # Whether `def` is a lookup, which gives the fact or lends it.
@@ -260,11 +273,11 @@ impl Folding:
                 build.decline("a written body's owned form")
                 bug("a written body does not read")
 
-    # Keeps `made` at `place`, with the answers that frame `frame` read: its
-    # number.
-    fn store(&self, place: u32, made: &Body, frame: u32) -> Outcome[u32]:
+    # Keeps `made` at `place`, with the answers that frame `frame` read and
+    # what its scans ask for: its number.
+    fn store(&self, place: u32, made: *Body, frame: u32, scans: List[u8]) -> Outcome[u32]:
         build := &self.build
-        let .Some(bytes) = write_body(made, &*build.pool, &*build.paths) else:
+        let .Some(bytes) = write_body(&*made, &*build.pool, &*build.paths) else:
             return bug("an owned body with no wire form")
         let mut out = writer()
         let mut told = build.told
@@ -273,6 +286,7 @@ impl Folding:
         let mut reads = build.reads
         build.write_reads(&reads.notes_of(frame), &mut out)
         out.blob(&bytes)
+        out.take_blob(scans)
         let mut r = build.ask_body("c_store", &out.bytes)
         number := r.u32()
         if r.ok(): .Ok(number) else: bug("the driver kept no owned form")
