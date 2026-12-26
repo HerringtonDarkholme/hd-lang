@@ -1,0 +1,11 @@
+# The program that `hd_testkit::warm_std_store` builds. Every program reaches
+# most of std; the uses add the modules that a program without them leaves out.
+use std.archive
+use std.cli
+use std.compress
+use std.durable
+use std.regex
+use std.thread
+use std.validate
+
+pub fn main() -> void: pass

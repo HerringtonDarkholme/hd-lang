@@ -11,12 +11,12 @@
 
 use std::fmt::Write as _;
 
-use hd_cache::MemoryStore;
+use hd_cache::CacheStore;
 use hd_driver::{CacheVerification, Goal, Output, Packages, build_packages};
 use hd_project::MemorySources;
 use hd_wasm::work::{LoanRead, forget_loan_reads};
 
-fn build(store: &MemoryStore, files: &[(&str, &str)], verify: bool) -> Output {
+fn build(store: &dyn CacheStore, files: &[(&str, &str)], verify: bool) -> Output {
     let mut src = MemorySources::default();
     for (path, text) in files {
         src.insert(path, text);
@@ -76,7 +76,7 @@ fn cells(n: usize, first: usize) -> String {
 #[test]
 fn an_edit_derives_only_the_loan_facts_it_changes() {
     for n in [8, 32] {
-        let store = MemoryStore::default();
+        let store = hd_testkit::warm_std_store();
         let cold = build(&store, &[("main.hd", &cells(n, 100))], false);
         assert!(cold.wasm.is_some(), "{}", cold.render());
         assert_eq!(cold.counters.loans_reused, 0, "n = {n}");
@@ -89,7 +89,7 @@ fn an_edit_derives_only_the_loan_facts_it_changes() {
             cold.counters.loans_derived.len(),
             "n = {n}"
         );
-        let fresh = build(&MemoryStore::default(), &[("main.hd", &after)], false);
+        let fresh = build(&hd_testkit::warm_std_store(), &[("main.hd", &after)], false);
         assert!(
             warm.wasm == fresh.wasm,
             "n = {n}: not a cold build's module"
@@ -147,7 +147,7 @@ fn derived(out: &Output, path: &str) -> bool {
 
 /// The warm build after `e`, on a store its `before` filled.
 fn warm(e: &Edit, verify: bool) -> Output {
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let cold = build(&store, &[("main.hd", e.before)], verify);
     assert!(cold.wasm.is_some(), "{}", cold.render());
     build(&store, &[("main.hd", e.after)], verify)
@@ -168,7 +168,11 @@ fn each_loan_read_left_out_reuses_stale_facts() {
             e.reader,
             out.counters.loans_derived
         );
-        let cold = build(&MemoryStore::default(), &[("main.hd", e.after)], false);
+        let cold = build(
+            &hd_testkit::warm_std_store(),
+            &[("main.hd", e.after)],
+            false,
+        );
         assert!(out.wasm == cold.wasm, "{read:?}: not a cold build's module");
         forget_loan_reads(Some(read));
         let stale = warm(&e, false);

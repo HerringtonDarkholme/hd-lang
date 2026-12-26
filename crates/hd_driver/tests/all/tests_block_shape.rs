@@ -12,7 +12,7 @@ const LIB: &str = "pub fn double(n: i32) -> i32: n * 2\n";
 const BLOCK: &str = "tests:\n    it(\"first\"):\n        pass\n";
 const SECOND: &str = "\ntests:\n    it(\"second\"):\n        pass\n";
 
-fn analyze(store: &hd_cache::MemoryStore, files: &[(&str, &str)]) -> Output {
+fn analyze(store: &dyn hd_cache::CacheStore, files: &[(&str, &str)]) -> Output {
     let mut src = MemorySources::default();
     for (path, text) in files {
         src.insert(path, text);
@@ -31,7 +31,7 @@ fn found(out: &Output) -> Vec<(Code, u32)> {
 
 #[test]
 fn editing_a_block_in_and_out_updates_the_report() {
-    let store = hd_cache::MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let good = format!("{LIB}{BLOCK}");
     let bad = format!("{LIB}{BLOCK}{SECOND}");
     let out = analyze(&store, &[("src/main.hd", &good)]);
@@ -43,7 +43,7 @@ fn editing_a_block_in_and_out_updates_the_report() {
     assert_eq!(found(&out), [], "{}", out.render());
 }
 
-fn check_roles(store: &hd_cache::MemoryStore, lib: &str, goal: &Goal) -> Output {
+fn check_roles(store: &dyn hd_cache::CacheStore, lib: &str, goal: &Goal) -> Output {
     let mut src = MemorySources::default();
     src.insert("src/lib.hd", lib);
     src.insert("src/other.hd", SECOND);
@@ -59,10 +59,10 @@ fn a_library_without_a_tests_block_is_checked_once_in_either_order() {
         filter: None,
     };
     for (first, second) in [(&Goal::Analyze, &tests), (&tests, &Goal::Analyze)] {
-        let store = hd_cache::MemoryStore::default();
+        let store = hd_testkit::warm_std_store();
         let cold = check_roles(&store, LIB, first);
         let warm = check_roles(&store, LIB, second);
-        let separate = hd_cache::MemoryStore::default();
+        let separate = hd_testkit::warm_std_store();
         let fresh = check_roles(&separate, LIB, second);
         assert!(!cold.diags.has_errors(), "{}", cold.render());
         assert!(!warm.diags.has_errors(), "{}", warm.render());
@@ -92,17 +92,13 @@ fn a_library_without_a_tests_block_is_checked_once_in_either_order() {
 
 #[test]
 fn a_shared_library_diagnostic_keeps_its_anchors_after_a_comment_edit() {
-    let store = hd_cache::MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let bad = LIB.replace("n * 2", "n + unknown");
     let cold = check_roles(&store, &bad, &Goal::Analyze);
     assert!(cold.diags.has_errors());
     let edited = format!("# shift\n{bad}");
     let warm = check_roles(&store, &edited, &Goal::CheckTests);
-    let fresh = check_roles(
-        &hd_cache::MemoryStore::default(),
-        &edited,
-        &Goal::CheckTests,
-    );
+    let fresh = check_roles(&hd_testkit::warm_std_store(), &edited, &Goal::CheckTests);
     assert!(!warm.counters.modules_checked.iter().any(|m| m == "app"));
     assert_eq!(warm.render(), fresh.render());
     assert_eq!(found(&warm), found(&fresh));

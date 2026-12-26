@@ -1,5 +1,7 @@
 //! Shared native std fixture loaded from the same manifest as the CLI, and a
 //! small std of a test's own.
+use hd_base::Hash128;
+use hd_cache::{CacheStore, EntryKind, MemoryStore, OverlayStore};
 use hd_project::{MemorySources, SourceSet};
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
@@ -72,6 +74,73 @@ pub fn serial_host<'a>(
     store: &'a dyn hd_cache::CacheStore,
 ) -> hd_driver::Host<'a> {
     hd_driver::Host::serial(std_library(), sources, store)
+}
+
+/// The kinds of entry that [`warm_std_store`] shares: std's interfaces, its
+/// checked bodies and its clean parses. No key of theirs holds anything of
+/// the program (`crates/hd_cache/DESIGN.md` §5.3), so they are what a build
+/// from an empty store makes. An owned body, a unit, loan facts or a link
+/// can depend on the program, so every test makes its own.
+const STD_KINDS: [EntryKind; 3] = [EntryKind::Depfiles, EntryKind::Check, EntryKind::Parse];
+
+/// Keeps what a build writes of [`STD_KINDS`].
+struct StdEntries<'a>(&'a MemoryStore);
+
+impl CacheStore for StdEntries<'_> {
+    fn get(&self, kind: EntryKind, key: &Hash128) -> Option<Arc<[u8]>> {
+        self.0.get(kind, key)
+    }
+    fn put(&self, kind: EntryKind, key: &Hash128, bytes: &[u8]) {
+        if STD_KINDS.contains(&kind) {
+            self.0.put(kind, key, bytes);
+        }
+    }
+    fn touch(&self, kind: EntryKind, key: &Hash128) {
+        self.0.touch(kind, key);
+    }
+}
+
+/// A test's store: empty, over the checked std that every test of the
+/// process reads and none changes. A build in it does all the work of the
+/// program's own modules and none of std's front half, most of a small
+/// program's cold build.
+///
+/// A test takes a `MemoryStore` of its own when it counts or compares std's
+/// own checks, or the order std is built in.
+///
+/// Cost: two builds of `warm_std.hd`, about 3 s of one core, once a process.
+/// What is shared does not depend on which test asks first: every later build
+/// writes to its own memory.
+#[must_use]
+pub fn warm_std_store() -> OverlayStore<'static> {
+    static STD: OnceLock<MemoryStore> = OnceLock::new();
+    // On a thread of its own, so the build adds nothing to what the asking
+    // test counts and is not keyed as the compiler that test plays.
+    OverlayStore::new(STD.get_or_init(|| {
+        // cost: one thread and two builds of a small program, once a process.
+        std::thread::spawn(build_std)
+            .join()
+            .expect("std builds for the shared store")
+    }))
+}
+
+fn build_std() -> MemoryStore {
+    let store = MemoryStore::default();
+    let mut sources = MemorySources::default();
+    sources.insert("main.hd", include_str!("warm_std.hd"));
+    let entries = StdEntries(&store);
+    // A test build has interface records of its own.
+    for goal in [
+        hd_driver::Goal::Program {
+            entry: "main".into(),
+        },
+        hd_driver::Goal::CheckTests,
+    ] {
+        // No test's package, so no test finds this program's own entries.
+        let out = hd_driver::build(&serial_host(&sources, &entries), "warm_std", &goal);
+        assert!(out.diags.is_empty(), "{}", out.render());
+    }
+    store
 }
 
 #[must_use]
@@ -195,4 +264,59 @@ pub fn std_archive(files: &[(&str, &str)], version: Option<&str>) -> Vec<u8> {
     };
     let identity = hd_base::hash128(&w.bytes).0.to_le_bytes();
     [&magic[..], &identity, &w.bytes].concat()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{build_std, serial_host, warm_std_store};
+    use hd_cache::{CacheStore, EntryKind, MemoryStore};
+    use hd_driver::{Goal, OptLevel, Output, Packages, build_packages};
+
+    fn hello(store: &dyn CacheStore, level: OptLevel) -> Output {
+        let mut sources = hd_project::MemorySources::default();
+        sources.insert(
+            "main.hd",
+            "pub fn main() -> void $ Console:\n    println(\"${[+1, +2].len()}\")\n",
+        );
+        let packages = Packages {
+            level,
+            ..Packages::default()
+        };
+        let goal = Goal::Program {
+            entry: "main".into(),
+        };
+        let out = build_packages(&serial_host(&sources, store), "app", &packages, &goal);
+        assert!(out.diags.is_empty(), "{}", out.render());
+        out
+    }
+
+    /// A build over the shared std checks the program's module alone, and
+    /// gives the interfaces, the check keys and the module of a build from
+    /// an empty store, whose own std entries are the shared ones, byte for
+    /// byte. So a test loses nothing by reading std from there.
+    #[test]
+    fn the_shared_std_is_the_one_an_empty_store_makes() {
+        let shared = build_std();
+        for level in OptLevel::ALL {
+            let empty = MemoryStore::default();
+            let cold = hello(&empty, level);
+            let warm = hello(&warm_std_store(), level);
+            assert!(cold.counters.modules_checked.len() > 50);
+            assert_eq!(warm.counters.modules_checked, ["app.main"]);
+            assert_eq!(warm.counters.ifaces_built, ["app.main"]);
+            assert_eq!(warm.counters.check_keys, cold.counters.check_keys);
+            assert_eq!(warm.ifaces, cold.ifaces);
+            assert!(warm.wasm.is_some() && warm.wasm == cold.wasm, "{level:?}");
+            // What only the passes and the link make is no part of it.
+            assert_eq!(warm.counters.bodies_owned, cold.counters.bodies_owned);
+            assert_eq!(warm.counters.units_emitted, cold.counters.units_emitted);
+            for (module, key) in &cold.counters.check_keys {
+                if module.starts_with("std") {
+                    let made = empty.get(EntryKind::Check, key);
+                    assert!(made.is_some(), "{module}");
+                    assert!(made == shared.get(EntryKind::Check, key), "{module}");
+                }
+            }
+        }
+    }
 }

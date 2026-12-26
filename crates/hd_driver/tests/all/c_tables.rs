@@ -205,7 +205,7 @@ fn provider_changes_recheck_only_the_boundary() -> Result<(), String> {
         "src/lib.hd",
         include_str!("programs/track_caller_dependency/place.hd"),
     );
-    let run = |store: &hd_cache::MemoryStore, binding: &str| -> Result<_, String> {
+    let run = |store: &dyn hd_cache::CacheStore, binding: &str| -> Result<_, String> {
         let declarations =
             hd_testkit::manifest(&format!("[host]\n\"disk.Disk\" = {binding}\n")).host;
         Ok(hd_driver::build_packages(
@@ -237,10 +237,11 @@ fn provider_changes_recheck_only_the_boundary() -> Result<(), String> {
     let c = r#"{ c = "hd_disk" }"#;
     let script = r#""disk.ts""#;
     for (a, b) in [(c, script), (script, c)] {
+        // Empty, so the first build checks std and the second must not.
         let store = hd_cache::MemoryStore::default();
         let first = run(&store, a)?;
         let second = run(&store, b)?;
-        let cold = run(&hd_cache::MemoryStore::default(), b)?;
+        let cold = run(&hd_testkit::warm_std_store(), b)?;
         let checked = &first.counters.modules_checked;
         eprintln!(
             "provider change: {} -> {:?}",

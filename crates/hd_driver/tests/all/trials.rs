@@ -5,7 +5,6 @@
 //! `type-mismatch` listing the instantiations. A failed trial leaves no
 //! trace in the body.
 
-use hd_cache::MemoryStore;
 use hd_diag::{Code, Severity};
 use hd_driver::{Goal, Host, Output, build};
 use hd_project::MemorySources;
@@ -13,7 +12,7 @@ use hd_project::MemorySources;
 fn analyze(main: &str, render: &[&str]) -> Output {
     let mut src = MemorySources::default();
     src.insert("main.hd", main);
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let host = Host {
         render_tir: render,
         ..hd_testkit::serial_host(&src, &store)

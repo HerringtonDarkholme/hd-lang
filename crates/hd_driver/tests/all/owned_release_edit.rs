@@ -6,7 +6,7 @@
 
 use std::fmt::Write as _;
 
-use hd_cache::MemoryStore;
+use hd_cache::CacheStore;
 use hd_driver::{Goal, OptLevel, Output, Packages, build_packages};
 use hd_project::MemorySources;
 
@@ -48,7 +48,7 @@ fn program(k: usize, bump: u32) -> Vec<(String, String)> {
     files
 }
 
-fn build(store: &MemoryStore, files: &[(String, String)]) -> Output {
+fn build(store: &dyn CacheStore, files: &[(String, String)]) -> Output {
     let mut src = MemorySources::default();
     for (path, text) in files {
         src.insert(path, text);
@@ -72,14 +72,14 @@ fn build(store: &MemoryStore, files: &[(String, String)]) -> Output {
 #[test]
 fn a_release_body_edit_owns_only_the_edited_body_at_25_modules() {
     let k = 25;
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let cold = build(&store, &program(k, 1));
     assert!(cold.counters.bodies_owned.len() > 21 * k);
     let again = build(&store, &program(k, 1));
     assert_eq!(again.counters.bodies_owned, Vec::<String>::new());
     let edited = program(k, 2);
     let warm = build(&store, &edited);
-    let fresh = build(&MemoryStore::default(), &edited);
+    let fresh = build(&hd_testkit::warm_std_store(), &edited);
     assert_eq!(warm.wasm, fresh.wasm);
     assert_eq!(warm.counters.bodies_owned, ["own/m0/run"]);
 }
@@ -105,7 +105,7 @@ fn a_callee_that_starts_keeping_owns_its_caller_again() {
     };
     let reads = include_str!("programs/owned_release_edit/m1_reads.hd");
     let keeps = include_str!("programs/owned_release_edit/m1_keeps.hd");
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     build(&store, &files(reads));
     for (body, owned) in [
         (keeps, ["own/m1/touch", "own/main/main"].as_slice()),
@@ -113,7 +113,7 @@ fn a_callee_that_starts_keeping_owns_its_caller_again() {
         (keeps, [].as_slice()),
     ] {
         let warm = build(&store, &files(body));
-        let fresh = build(&MemoryStore::default(), &files(body));
+        let fresh = build(&hd_testkit::warm_std_store(), &files(body));
         assert_eq!(warm.wasm, fresh.wasm, "{body}");
         assert_eq!(warm.counters.bodies_owned, owned, "{body}");
     }
@@ -136,7 +136,7 @@ fn a_body_with_a_function_value_in_its_frame_is_owned_once() {
             ("main.hd".to_owned(), main),
         ]
     };
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let cold = build(&store, &files(1));
     let owned = |out: &Output, name: &str| out.counters.bodies_owned.iter().any(|b| b == name);
     assert!(
@@ -145,7 +145,7 @@ fn a_body_with_a_function_value_in_its_frame_is_owned_once() {
         cold.counters.bodies_owned
     );
     let warm = build(&store, &files(2));
-    let fresh = build(&MemoryStore::default(), &files(2));
+    let fresh = build(&hd_testkit::warm_std_store(), &files(2));
     assert_eq!(warm.wasm, fresh.wasm);
     assert_eq!(warm.counters.bodies_owned, ["own/main/main"]);
 }
@@ -173,7 +173,7 @@ fn a_callee_edit_inlines_again_only_the_bodies_that_copied_it() {
             ),
         ]
     };
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let cold = build(&store, &files(3));
     assert!(
         cold.counters.bodies_inlined.len() > 20,
@@ -188,7 +188,7 @@ fn a_callee_edit_inlines_again_only_the_bodies_that_copied_it() {
         (3, [].as_slice()),
     ] {
         let warm = build(&store, &files(factor));
-        let fresh = build(&MemoryStore::default(), &files(factor));
+        let fresh = build(&hd_testkit::warm_std_store(), &files(factor));
         assert_eq!(warm.wasm, fresh.wasm, "{factor}");
         assert_eq!(warm.counters.bodies_inlined, inlined, "{factor}");
     }
@@ -217,7 +217,7 @@ fn a_new_writer_of_a_let_binding_inlines_its_readers_again() {
     let plus = include_str!("programs/owned_release_edit/ops_plus.hd");
     let minus = include_str!("programs/owned_release_edit/ops_minus.hd");
     let swap = include_str!("programs/owned_release_edit/ops_swap.hd");
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     build(&store, &files(plus));
     let again = build(&store, &files(plus));
     assert_eq!(again.counters.bodies_inlined, Vec::<String>::new());
@@ -229,7 +229,7 @@ fn a_new_writer_of_a_let_binding_inlines_its_readers_again() {
         (minus, "minus", true),
     ] {
         let warm = build(&store, &files(m1));
-        let fresh = build(&MemoryStore::default(), &files(m1));
+        let fresh = build(&hd_testkit::warm_std_store(), &files(m1));
         assert_eq!(warm.wasm, fresh.wasm, "{name}");
         for reader in readers {
             assert_eq!(
@@ -243,7 +243,7 @@ fn a_new_writer_of_a_let_binding_inlines_its_readers_again() {
     // A reassigned `OPS` is read, so the fold made a difference.
     assert_ne!(
         again.wasm,
-        build(&MemoryStore::default(), &files(swap)).wasm
+        build(&hd_testkit::warm_std_store(), &files(swap)).wasm
     );
 }
 
@@ -268,7 +268,7 @@ fn an_edit_to_a_callee_of_a_simplified_copy_inlines_its_caller_again() {
     };
     let skips = include_str!("programs/owned_release_edit/m1_guard_pass.hd");
     let checks = include_str!("programs/owned_release_edit/m1_guard_check.hd");
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let cold = build(&store, &files(skips));
     assert!(
         cold.counters
@@ -278,7 +278,7 @@ fn an_edit_to_a_callee_of_a_simplified_copy_inlines_its_caller_again() {
     );
     for (body, again) in [(checks, true), (skips, false), (checks, false)] {
         let warm = build(&store, &files(body));
-        let fresh = build(&MemoryStore::default(), &files(body));
+        let fresh = build(&hd_testkit::warm_std_store(), &files(body));
         assert_eq!(warm.wasm, fresh.wasm, "{body}");
         let inlined = &warm.counters.bodies_inlined;
         assert_eq!(
@@ -301,11 +301,14 @@ fn an_edit_to_a_callee_of_a_simplified_copy_inlines_its_caller_again() {
 /// decode nothing. Each module is a cold build's.
 #[test]
 fn a_warm_release_walk_decodes_only_the_inlined_bodies_whose_passes_run() {
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     build(&store, &program(25, 1));
     let edited = program(25, 2);
     let warm = build(&store, &edited);
-    assert_eq!(warm.wasm, build(&MemoryStore::default(), &edited).wasm);
+    assert_eq!(
+        warm.wasm,
+        build(&hd_testkit::warm_std_store(), &edited).wasm
+    );
     assert_eq!(warm.counters.inlined_decoded, Vec::<String>::new());
     let files = |m1: &str| {
         vec![
@@ -316,14 +319,14 @@ fn a_warm_release_walk_decodes_only_the_inlined_bodies_whose_passes_run() {
             ),
         ]
     };
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     build(
         &store,
         &files(include_str!("programs/owned_release_edit/m1_reads.hd")),
     );
     let keeps = files(include_str!("programs/owned_release_edit/m1_keeps.hd"));
     let warm = build(&store, &keeps);
-    assert_eq!(warm.wasm, build(&MemoryStore::default(), &keeps).wasm);
+    assert_eq!(warm.wasm, build(&hd_testkit::warm_std_store(), &keeps).wasm);
     assert_eq!(
         warm.counters.bodies_owned,
         ["own/m1/touch", "own/main/main"]
@@ -336,7 +339,7 @@ fn a_warm_release_walk_decodes_only_the_inlined_bodies_whose_passes_run() {
 /// (#2826); a dev build, which keys each node's, probes for them.
 #[test]
 fn a_release_walk_probes_the_store_for_no_owned_node() {
-    let store = MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let cold = build(&store, &program(3, 1));
     assert_eq!(cold.counters.owned_probes, 0);
     let warm = build(&store, &program(3, 2));
@@ -345,7 +348,7 @@ fn a_release_walk_probes_the_store_for_no_owned_node() {
     for (path, text) in &program(3, 1) {
         src.insert(path, text);
     }
-    let dev_store = MemoryStore::default();
+    let dev_store = hd_testkit::warm_std_store();
     let host = hd_testkit::serial_host(&src, &dev_store);
     let goal = Goal::Program {
         entry: "main".into(),
@@ -363,7 +366,7 @@ fn a_release_walk_probes_the_store_for_no_owned_node() {
 #[test]
 fn a_second_use_invalidates_the_sole_caller_bonus() {
     const ONE: &str = include_str!("../cases/inline/sole-loop-caller.hd");
-    let compile = |store: &MemoryStore, text: &str| {
+    let compile = |store: &dyn CacheStore, text: &str| {
         let mut src = MemorySources::default();
         src.insert("main.hd", text);
         let host = hd_testkit::serial_host(&src, store);
@@ -394,7 +397,7 @@ fn a_second_use_invalidates_the_sole_caller_bonus() {
     let exported = ONE.replace("fn score(", "pub fn score(");
     let recursive = ONE.replace("return total", "return score(data, path)");
     for text in [exported, recursive] {
-        let cold = compile(&MemoryStore::default(), &text);
+        let cold = compile(&hd_testkit::warm_std_store(), &text);
         assert!(kept(&cold), "{:?}", cold.counters.bodies_owned);
     }
     let call = "score(data, path)";
@@ -405,10 +408,10 @@ fn a_second_use_invalidates_the_sole_caller_bonus() {
             "\nfn other(data: &List[List[i32]], path: &List[(usize, usize)]) -> i32:\n    ";
         let before = format!("{ONE}{prefix}0\n");
         let after = format!("{ONE}{prefix}{use_site}\n");
-        let store = MemoryStore::default();
+        let store = hd_testkit::warm_std_store();
         let first = compile(&store, &before);
         let warm = compile(&store, &after);
-        let cold = compile(&MemoryStore::default(), &after);
+        let cold = compile(&hd_testkit::warm_std_store(), &after);
         assert_eq!(warm.wasm, cold.wasm, "{use_site}");
         assert!(
             warm.counters
