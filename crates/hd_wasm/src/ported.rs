@@ -760,9 +760,6 @@ impl<'a> Link<'a> {
             return Ok(inst);
         };
         inst.body = Some(self.body(making, at)?);
-        if let Some(reads) = (input.settling)(id) {
-            crate::absorb(input, &reads);
-        }
         inst.calls = calls.iter().map(|(&i, c)| (i, c.clone())).collect();
         inst.calls.sort_stable_by_key(|c| c.0);
         self.callees(input, m, &inst.calls, reads);

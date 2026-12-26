@@ -120,7 +120,6 @@ pub(crate) fn params_of(
         && let Some(b) = (input.body)(id)
     {
         return param_locals(b)
-            .into_iter()
             .map(|l| b.local_ty[l.idx()])
             .collect();
     }
@@ -133,7 +132,7 @@ pub(crate) fn params_of(
 
 /// The parameter locals of the body's own function, in order: those
 /// flagged as parameters that belong to no closure.
-pub(super) fn param_local_ids(b: &Body) -> impl Iterator<Item = hd_base::LocalId> + '_ {
+fn param_locals(b: &Body) -> impl Iterator<Item = hd_base::LocalId> + '_ {
     let mut in_sub = vec![false; b.local_ty.len()];
     for sub in 1..b.sub_params.len() {
         for &l in b.sub_param_locals(sub) {
@@ -148,8 +147,4 @@ pub(super) fn param_local_ids(b: &Body) -> impl Iterator<Item = hd_base::LocalId
         .map(hd_base::LocalId::from_raw)
         .take(b.local_ty.len())
         .filter(move |l| b.local_flags[l.idx()] & local_flags::PARAM != 0 && !in_sub[l.idx()])
-}
-
-pub(super) fn param_locals(b: &Body) -> Vec<hd_base::LocalId> {
-    param_local_ids(b).collect()
 }

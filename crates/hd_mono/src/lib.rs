@@ -90,9 +90,6 @@ pub trait ProgramEnv: LayoutEnv {
     /// A selected convention needs a normal owned call body to perform
     /// ownership cleanup that a raw argument-count bridge cannot express.
     fn transfer_adapter(&self, def: DefId, args: TyList) -> bool;
-    /// Whether the function is a method with an `&self` or `&mut self`
-    /// receiver, as whether that receiver is mutable.
-    fn local_ref_receiver(&self, def: DefId) -> Option<bool>;
     /// Whether the function is marked `@cold`: each direct call of it goes
     /// through the function table (`annot.inline.cold`).
     fn cold(&self, _def: DefId) -> bool;
@@ -421,25 +418,6 @@ pub enum SlotRecv {
     /// The payload is a reference (`&T`) and the target takes
     /// the value: the adapter reads the value through the reference first.
     ReadThrough,
-}
-
-/// Whether a fresh reference coercion reads an erased referent's data and
-/// vtable. Materialized supertrait coercions are handled by the caller.
-/// Identity erasure describes the immediate referent, including a reference
-/// value; it does not peel through that value to its erased referent.
-#[must_use]
-pub fn trait_value_widens(pool: &InternPool, env: &dyn ProgramEnv, from: Ty, to: Ty) -> bool {
-    let sealed = env.decls().sealed();
-    if matches!(pool.get(to), TyData::TraitValue { def, .. }
-        if def == sealed.inspectable || def == sealed.any)
-    {
-        return false;
-    }
-    let mut value = from;
-    while let TyData::Ref { inner, .. } = pool.get(value) {
-        value = inner;
-    }
-    is_trait_value(pool, value)
 }
 
 #[derive(Clone, Copy, Debug)]

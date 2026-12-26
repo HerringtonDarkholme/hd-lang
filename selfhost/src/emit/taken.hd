@@ -86,14 +86,14 @@ pub struct Signature:
 ## no worker.
 pub fn by_address(cx: &mut Cx, of: &Signature, taken: &List[u32]) -> List[bool]:
     let mut out: List[bool] = List::filled(of.params.len() + 1, false)
-    let mut any = of.gives && cx.by_address(of.ret)
+    let any = of.gives && cx.by_address(of.ret)
     out[of.params.len()] = any
-    let mut at = 0usize
+    let at: usize = 0
     while at < taken.len():
         k := usize(taken[at] >> 1)
         drops := taken[at] & 1 != 0
         t := of.params[k]
-        let mut kept = cx.by_address(t)
+        let kept = cx.by_address(t)
         # A drop counts one that holds counts, and leaves out what a move took
         # only through fields kept by address. One that holds none has no
         # drop, and its moves are copies.
