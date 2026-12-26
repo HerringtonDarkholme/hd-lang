@@ -50,6 +50,7 @@ use pkg.tir.tag.{
     C_REF_TO_TRAIT_VALUE,
     C_ROW_ADAPT,
     DEFAULT_CALL,
+    REF,
     is_simd_key,
 }
 use pkg.types.intern.{NONE, Paths}
@@ -117,7 +118,8 @@ pub struct Cx:
     # How often one was taken.
     censuses: usize = 0
     scanners: Map[(u32, bool), *Scanner] = {}
-    plans: Map[(u32, u32), *BodyPlan?] = {}
+    ## Each body's plan, asked for once.
+    pub plans: Map[(u32, u32), *BodyPlan?] = {}
     spec: Map[u32, List[bool]?] = {}
     scopes: Map[u32, *List[List[(u32, u32)]]] = {}
     ## Each item's deepest closed type in its source body (§13.4).
@@ -349,6 +351,10 @@ impl Cx:
     # The arguments call `at` of `b` may promote, and those of them lent for
     # the whole call.
     fn promotable(&mut self, b: BodyRef, at: usize) -> (u64, u64):
+        # Few calls lend a new reference, and a census reads the whole body.
+        lends := fn(v: &u32) -> bool: !is_const(*v) && b.body.tags[usize(*v)] == REF
+        if !b.body.call_args(at).any(lends):
+            return (0, 0)
         let known: *Census? = match self.census:
             .Some((id, found)) if id == b.id => .Some(found)
             _ => .None
@@ -1253,6 +1259,11 @@ impl Cx:
         def: u32,
         targs: u32,
     ) -> Outcome[Specialize]:
+        # The callee's plan reads its whole body, and few calls pass anything
+        # that it could specialize on.
+        own_known := self.out.table.known[usize(at.id)].clone()
+        if !at.sources.any(fn(source): may_know(source, calls, at.own, &own_known)):
+            return .Ok(.Plain)
         let .Some(marked) = self.spec_params(def) else:
             return .Ok(.Plain)
         params := self.env.params(def).unwrap_or([])
@@ -1261,7 +1272,6 @@ impl Cx:
             return .Ok(.Plain)
         if at.sources.len() != args.len():
             return .Ok(.Plain)
-        own_known := self.out.table.known[usize(at.id)].clone()
         let mut found: List[(usize, Hash128)] = []
         for p in 0..args.len():
             if !marked[p]:
@@ -1308,6 +1318,18 @@ impl Cx:
             .None => pass
         out
 
+# Whether an argument from `source` may be a closure that the scanned instance
+# knows; one it passes on from outside its `own` sub-body may be another's.
+fn may_know(source: &(Source?), calls: &Map[u32, Target], own: bool, known: &Known) -> bool:
+    match source:
+        .Some(.Made(m)) =>
+            match calls.get(&m):
+                .Some(.Closure(_)) => true
+                _ => false
+        .Some(.Param(q)) =>
+            !own || known.any(fn(k): k._0 == q)
+        .None => false
+
 enum Observes:
     No
     Yes
@@ -1337,27 +1359,86 @@ fn lane_bytes(pool: &Pool, lane: u32, count: u32) -> u64?:
 
 tests:
     use std.testing.assert_equal
-    use pkg.mono.collect_cases.{calls_of, program}
+    use pkg.mono.collect_cases.{Program, calls_of, finished, program}
+    use pkg.mono.stable.ZERO
     use pkg.mono.table_env.table_env
-    use pkg.tir.tag.CALL
+    use pkg.tir.body.{L_ASSIGNED, Place, READ_COPY}
+    use pkg.tir.builder.builder
+    use pkg.tir.tag.STORE
+    use pkg.types.intern.NONE
     use pkg.types.pool.I32
 
+    fn context(p: Program) -> Cx:
+        paths := box(p.paths)
+        env := table_env(paths, &p.defs, p.tables)
+        new_cx(box(p.pool), paths, env, env, false)
+
+    # How many calls `body` makes and how often it was read to say what they
+    # may promote.
+    fn asked(p: Program, body: Body) -> (usize, usize):
+        let mut cx = context(p)
+        b := cx.adopt(Held { body: box(body) })
+        let calls: usize = 0
+        for at in 0..b.body.len():
+            if b.body.tags[at] == CALL:
+                _ := cx.promotable(b, at)
+                calls += 1
+        (calls, cx.censuses)
+
     # Scanning the body again for each of its calls cost their square (#1914).
-    it("one census of a body answers for all its calls"):
+    it("one census of a body answers for all its calls that lend a reference"):
         for n in [50usize, 200]:
             let mut p = program()
             main := p.def("main")
             id := p.generic("id")
             i := u32(I32)
-            row := p.pool.list(&[i])
-            body := calls_of(main, id, &[for _ in 0..n => (i, row)])
-            paths := box(p.paths)
-            env := table_env(paths, &p.defs, p.tables)
-            let mut cx = new_cx(box(p.pool), paths, env, env, false)
-            b := cx.adopt(Held { body: box(body) })
-            let calls: usize = 0
-            for at in 0..b.body.len():
-                if b.body.tags[at] == CALL:
-                    _ := cx.promotable(b, at)
-                    calls += 1
-            assert_equal((calls, cx.censuses), (n, 1))
+            lent := p.pool.reference(i, false, false)
+            row := p.pool.list(&[lent])
+            let mut b = builder(main, 0)
+            root := b.open_block()
+            x := b.local(i, 0, L_ASSIGNED, 1)
+            _ := b.emit(
+                STORE,
+                b.place(&Place { root: .Local(x), proj: [] }),
+                b.const_value(i, 1),
+                VOID,
+                1,
+            )
+            for _ in 0..n:
+                r := b.emit(REF, b.place(&Place { root: .Local(x), proj: [] }), 0, lent, 1)
+                _ := b.call(&.Item(id, row), &[r], &.None, VOID, 1)
+            end := b.close_block(root, NONE, VOID, 1)
+            assert_equal(asked(p, finished(b, end)), (n, 1))
+
+    it("calls that lend no reference need no census"):
+        let mut p = program()
+        main := p.def("main")
+        id := p.generic("id")
+        i := u32(I32)
+        row := p.pool.list(&[i])
+        body := calls_of(main, id, &[for _ in 0..50 => (i, row)])
+        assert_equal(asked(p, body), (50, 0))
+
+    it("only a call that may pass a known closure reads its callee's plan"):
+        let mut p = program()
+        main := p.def("main")
+        id := p.generic("id")
+        i := u32(I32)
+        row := p.pool.list(&[i])
+        body := calls_of(main, id, &[(i, row)])
+        let mut cx = context(p)
+        _ := cx.push(main, .Body(0), EMPTY_LIST, NONE)
+        b := cx.adopt(Held { body: box(body) })
+        at := u32(b.body.tags.position(fn(tag): *tag == CALL).unwrap())
+        plans := fn(cx: &mut Cx, source: Source?, made: Target, own: bool) -> usize:
+            cx.spec.clear()
+            site := Site { id: 0, body: b, at, sources: [source], own }
+            _ := cx.copy_target(&site, &{ 0u32: made }, id, row)
+            cx.spec.len()
+        let plain: Target = .ConstDefault(1)
+        assert_equal(plans(&mut cx, .None, plain, true), 0)
+        assert_equal(plans(&mut cx, .Some(.Param(0)), plain, true), 0)
+        assert_equal(plans(&mut cx, .Some(.Made(0)), plain, true), 0)
+        assert_equal(plans(&mut cx, .Some(.Made(0)), .Closure(ZERO), true), 1)
+        # Its own instance may know what this one does not.
+        assert_equal(plans(&mut cx, .Some(.Param(0)), plain, false), 1)
