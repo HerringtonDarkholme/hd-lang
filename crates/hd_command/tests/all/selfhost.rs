@@ -391,15 +391,12 @@ fn a_program_checks_through_the_front_stage_which_parses_each_file_once() {
 }
 
 /// The work of an import cycle grows with its modules, not with their
-/// square. A unit resolved from cached syntax parses its files then, and
-/// each is asked for by its module, so its text is hashed once more. The
-/// unit is built once, for the checks of all its modules, and each module,
-/// which has one function, is checked once. An edit that leaves its
+/// square. The unit is built once, for the checks of all its modules, and each
+/// module, which has one function, is checked once. An edit that leaves its
 /// interface builds no unit: only the module edited is checked.
 #[test]
 fn a_cycle_of_modules_is_built_once_and_costs_its_modules() {
-    // The cycle's bytes, and what the check after an edit of one module's
-    // interface hashes and copies.
+    // The bytes that the check after an edit of one module's interface copies.
     let edited = |modules: usize| {
         let dir = empty_package(&format!("cycle-{modules}"));
         // Module `k` of the cycle, which calls the next one's function,
@@ -410,10 +407,11 @@ fn a_cycle_of_modules_is_built_once_and_costs_its_modules() {
                 .replace("NEXT", &next)
                 .replace("HERE", &k.to_string())
                 .replace(from, to);
-            std::fs::write(dir.join(format!("src/m{k}.hd")), &text).unwrap();
-            text.len() as u64
+            std::fs::write(dir.join(format!("src/m{k}.hd")), text).unwrap();
         };
-        let text: u64 = (0..modules).map(|k| module(k, ("", ""))).sum();
+        for k in 0..modules {
+            module(k, ("", ""));
+        }
         let work = dir.join("work.json");
         let check = || {
             let out = check(&dir, &work);
@@ -421,7 +419,7 @@ fn a_cycle_of_modules_is_built_once_and_costs_its_modules() {
             let report = std::fs::read_to_string(&work).unwrap();
             let of = |name| counter(&report, name);
             let built = ["stage_ifaces", "stage_bodies"].map(of);
-            (built, [of("stage_key_bytes"), of("stage_copied_bytes")])
+            (built, of("stage_copied_bytes"))
         };
         check();
         let interface = ("(n: i32)", "(n: i32, more: i32 = 0)");
@@ -435,17 +433,11 @@ fn a_cycle_of_modules_is_built_once_and_costs_its_modules() {
         check();
         module(0, ("== 0: 0", "== 0: 2"));
         assert_eq!(check().0, [0, 1]);
-        (text, bytes)
+        bytes
     };
-    let (small, few) = edited(8);
-    let (large, many) = edited(40);
-    // A file is named once for its own columns and once in its unit's job.
-    assert!(
-        many[0] - few[0] <= 3 * (large - small),
-        "{few:?} bytes for {small}, {many:?} for {large}"
-    );
+    let (few, many) = (edited(8), edited(40));
     // What crosses for one more module: its job, columns and answers.
-    assert!(many[1] - few[1] <= 32 * 5000, "{few:?} {many:?}");
+    assert!(many - few <= 32 * 5000, "{few} {many}");
 }
 
 /// A name no `use` brought in: the front stage builds std's import index

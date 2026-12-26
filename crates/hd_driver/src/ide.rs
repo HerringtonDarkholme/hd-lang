@@ -10,14 +10,10 @@
 
 use std::sync::Arc;
 
-use hd_base::SliceSort as _;
-use hd_base::wire::Writer;
 use hd_iface::MarkKind;
 use hd_project::{Overlay, repl_input};
-use hd_types::wire::TableWriter;
 
-use crate::unit_stage::Notes;
-use crate::{CheckOutput, Counters, Goal, Host, Packages, Reads, Run, Stage, Texts};
+use crate::{CheckOutput, Counters, Goal, Host, Packages, Run, Stage, Texts};
 
 /// A position to ask about: byte `offset` of the package-relative `file`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -125,6 +121,15 @@ pub fn analyze(
     }
 }
 
+/// What a check gives an editor beside its bodies.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Told {
+    /// What may be written at the query's offset.
+    Completion,
+    /// The map of the names the module writes (`selfhost/src/ide/names.hd`).
+    Names,
+}
+
 impl Run<'_> {
     /// Whether module `m` is one the query is about.
     pub(crate) fn queried(&self, m: usize) -> bool {
@@ -140,20 +145,18 @@ impl Run<'_> {
     }
 
     /// What the check of module `m` gives an editor beside its bodies, until
-    /// the run has it: what may be written at the query's offset, or the map
-    /// of the names the module writes, for a queried module and, for a search
-    /// of references, for each of the root package.
-    pub(crate) fn asked_of(&self, m: usize) -> Option<Notes> {
+    /// the run has it: for a queried module and, for a search of references,
+    /// for each of the root package (`asked` of `selfhost/src/resolve/job.hd`).
+    pub(crate) fn asked_of(&self, m: usize) -> Option<Told> {
         let q = self.query.as_ref()?;
-        let queried = self.queried(m);
-        if self.told[m].get().is_some() {
+        let every = q.ask == Ask::Uses && self.table.modules[m].package == 0;
+        if self.told[m].get().is_some() || !(every || self.queried(m)) {
             return None;
         }
-        match q.ask {
-            Ask::Complete => queried.then_some(Notes::Completion { offset: q.offset }),
-            Ask::Refers | Ask::Annotate => queried.then_some(Notes::Names),
-            Ask::Uses => (queried || self.table.modules[m].package == 0).then_some(Notes::Names),
-        }
+        Some(match q.ask {
+            Ask::Complete => Told::Completion,
+            Ask::Refers | Ask::Annotate | Ask::Uses => Told::Names,
+        })
     }
 
     /// The front stage's answer to the run's query, once the modules it is
@@ -180,7 +183,7 @@ impl Run<'_> {
             job.push('\n');
         }
         let unit = self.table.modules[first].unit.idx();
-        let given = self.serving((unit, Reads::Every), &mut |_, _| {}, |instance, serve| {
+        let given = self.serving((unit, first), |instance, serve| {
             instance.editor(job.into_bytes(), serve)
         });
         self.stage(Stage::Body, given)
@@ -197,45 +200,10 @@ impl Run<'_> {
                     .and_then(|m| self.told[m.idx()].get());
                 Some(map.cloned().unwrap_or_default())
             }
-            "key" => {
-                let key = self.table.module(key).map(|m| self.file_key(m.idx()));
-                Some(key.unwrap_or_default().as_bytes().to_vec())
-            }
-            "anchors" => Some(self.anchors_of(key).unwrap_or_default()),
             "modules" => Some(self.module_lines().into_bytes()),
             "session" => Some(self.session_lines(key).unwrap_or_default().into_bytes()),
             _ => None,
         }
-    }
-
-    /// Where unit `unit` declares its items: the tables of their paths, its
-    /// modules, then for each item its row, its module and its anchor. Cost:
-    /// the items.
-    fn anchors_of(&self, unit: &str) -> Option<Vec<u8>> {
-        let unit = self.table.unit_at(unit)?;
-        let iface = self.iface_of(unit)?;
-        let mut paths = TableWriter::new(&self.pool, &self.paths, &self.syms);
-        let mut rows = Writer::default();
-        let modules = &self.table.units[unit.idx()].modules;
-        rows.len_of(modules);
-        for m in modules {
-            rows.str(&self.table.modules[m.idx()].path);
-        }
-        let mut items: Vec<_> = (iface.spans.iter())
-            .filter(|((_, slot), _)| *slot == 0)
-            .map(|((def, _), at)| (*def, *at))
-            .collect();
-        items.sort_stable_by_key(|(def, _)| def.raw());
-        rows.len_of(&items);
-        for (def, (module, at)) in items {
-            for word in [paths.def(def), module, at.decl, at.member, at.tok, at.count] {
-                rows.u32(word);
-            }
-        }
-        let mut w = Writer::default();
-        paths.write(&mut w);
-        w.bytes.extend(rows.bytes);
-        Some(w.bytes)
     }
 
     /// The path of each module that a `use` may name, on a line after

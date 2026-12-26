@@ -615,7 +615,7 @@ impl[C < RowCost] Inliner[C]:
             &mut round.facts,
             &mut round.pending,
             &asking,
-            &*made,
+            made,
             t.loops_only,
         )
         match found:

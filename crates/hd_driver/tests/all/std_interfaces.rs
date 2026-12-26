@@ -373,7 +373,8 @@ fn std_typed_signatures_compile_through_headers() {
     let t = out.report.tally(Stage::UnitIface);
     assert_eq!((t.not_implemented, t.blocked), (0, 0));
     assert_eq!(out.report.tally(Stage::HeaderCheck).ok, t.ok);
-    assert_eq!(out.report.tally(Stage::Coherence).ok, 1);
+    let apart = out.report.tally(Stage::Coherence);
+    assert_eq!((apart.not_implemented, apart.blocked), (0, 0));
     let text = out.render();
     assert!(
         !text.contains("unknown-type") && !text.contains("unknown-import"),

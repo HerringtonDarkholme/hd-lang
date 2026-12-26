@@ -46,7 +46,8 @@ fn every_stage_runs_on_std() {
         files
     );
     assert_eq!(r.tally(Stage::UnitGraph).ok, 1);
-    for st in Stage::ALL {
+    // Std's own units need no job that compares them apart: each is checked.
+    for st in Stage::ALL.into_iter().filter(|st| *st != Stage::Coherence) {
         let t = r.tally(st);
         assert!(
             t.ok + t.not_implemented + t.blocked > 0,

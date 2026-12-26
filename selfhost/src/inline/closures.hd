@@ -5,7 +5,7 @@
 use std.collections.Set
 use std.mem.replace
 use std.ops.{Fn, FnMut}
-use pkg.inline.calls.{Copied, Site, copyable, inline_sites}
+use pkg.inline.calls.{Copied, Site, copyable, inline_sites, unshared}
 use pkg.inline.extract.{Index, captures_of, index}
 use pkg.inline.flow.flow
 use pkg.inline.price.{RowCost, sized, EachRow}
@@ -162,7 +162,13 @@ pub fn inline_local_closures[C < RowCost](
                 for call in again.calls(made):
                     let mut copy = e._0.clone()
                     if fits(b, usize(call), &mut copy):
-                        sites.push(Site { call: usize(call), copy, environment: e._1.clone() })
+                        sites.push(
+                            Site {
+                                call: usize(call),
+                                copy: unshared(copy),
+                                environment: e._1.clone(),
+                            },
+                        )
             .None => pass
     sites.sort_by_key(fn(s: &Site) -> usize: usize(NONE) - s.call)
     done := inline_sites(b, .None, sites)?
@@ -705,7 +711,7 @@ fn in_caller(copy: Body) -> Body:
     root := t.close_block(block, call, VOID, N)
     let mut b = t.body.clone()
     b.sub_root[0] = root
-    match inline_sites(&mut b, .None, [Site { call: usize(call), copy }]):
+    match inline_sites(&mut b, .None, [Site { call: usize(call), copy: unshared(copy) }]):
         .Ok(done) => assert_equal(done.sites, [true])
         .Err(e) => panic(e)
     b
