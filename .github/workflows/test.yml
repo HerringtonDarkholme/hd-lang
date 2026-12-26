@@ -1489,9 +1489,9 @@ jobs:
     needs: [dedupe, build, lint]
     env:
       HD_VERIFY: "1"
-      # The limit is for a hung binary. `checked optimized` takes 535 to 546 s
-      # on a usual runner and over 600 s on a slow one (run 51847176743).
-      CI_TEST_LIMIT: "900"
+      # The limit is for a hung binary. `checked optimized` takes 580 to 970 s,
+      # by the runner, and was stopped at 900 s on a slow one (run 51899475051).
+      CI_TEST_LIMIT: "1300"
     # Only in the driver scope (Already tested, scripts/ci-scope.sh).
     if: github.event_name != 'schedule' && needs.dedupe.outputs.conformance != 'false'
     runs-on: ubuntu-latest
