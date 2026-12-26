@@ -97,6 +97,7 @@ impl Run<'_> {
                 .filter(|b| !b.mutable() && (b.short() || (!shared && !b.written())))
                 .map(|b| b.def)
                 .collect(),
+            passed: summary.passed.clone(),
             flow: summary.flow.clone(),
             dbg: (summary.dbg.iter())
                 .map(|&(at, call)| hd_check::DbgRef {

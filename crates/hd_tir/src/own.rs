@@ -11,7 +11,6 @@ use crate::ir::{Body, u32_of};
 pub(crate) mod full_copy;
 
 mod reason;
-mod work;
 
 pub use reason::Reason;
 
@@ -23,17 +22,6 @@ pub enum Tri {
     /// It holds a type parameter without a `Copy` bound, which an instance
     /// decides: only a generic item's own body holds one.
     Maybe,
-}
-
-pub mod return_loan;
-
-pub use crate::ir::{Operand, Role, operands};
-
-/// Clears `v` and refills it with `n` copies of `x`, as a pass resets one
-/// of its tables.
-pub(crate) fn fill<T: Clone>(v: &mut Vec<T>, n: usize, x: T) {
-    v.clear();
-    v.resize(n, x);
 }
 
 /// A copy of a value whose type is not `Copy`, after the passes: a `Read`
