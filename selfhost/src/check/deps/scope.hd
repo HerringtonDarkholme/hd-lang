@@ -26,12 +26,12 @@ type Above = (u32, u32)
 
 let NO_LOOP: (u32, u32) = (0, 0)
 
-## For each syntax node of one function, what encloses it.
+## For each syntax node that one body is made from, what encloses it.
 pub struct Nodes:
     src: *Src
-    # The function's node, which is the first asked about.
+    # The first of them.
     base: usize
-    # The node that holds each; the function's own holds itself.
+    # The node that holds each; `NONE` where the body is not made from it.
     parent: List[u32]
 
 ## Where a local is in scope: the nodes `lo..hi`, the nodes of the loop that
@@ -62,10 +62,13 @@ pub fn within(nodes: (u32, u32), n: u32) -> bool:
     nodes._0 <= n && n < nodes._1
 
 impl Nodes:
-    pub fn new(src: *Src, base: usize) -> Nodes:
-        let mut parent: List[u32] = List::filled(src.end(base) - base, u32(base))
-        for n in base..src.end(base):
-            end := src.end(n)
+    ## The nodes `made_from._0..made_from._1`: a function's with all in it, or
+    ## those that a body with no header uses and what is between them.
+    pub fn new(src: *Src, made_from: (usize, usize)) -> Nodes:
+        let (base, to) = made_from
+        let mut parent: List[u32] = List::filled(to - base, NONE)
+        for n in base..to:
+            end := if src.end(n) < to: src.end(n) else: to
             let c = n + 1
             while c < end:
                 parent[c - base] = u32(n)
@@ -79,7 +82,7 @@ impl Nodes:
     # a `suite` the nearest block, closure or function.
     fn above(&self, n: u32, suite: bool) -> Above:
         let c = usize(n)
-        while c != self.base:
+        while self.parent[c - self.base] != NONE:
             p := usize(self.parent[c - self.base])
             kind := self.src.kind(p)
             if is_suite(kind) || (!suite && is_anchor(kind)):
@@ -91,7 +94,7 @@ impl Nodes:
     # closure or a function; empty for none.
     fn loop_around(&self, n: u32) -> (u32, u32):
         let c = usize(n)
-        while c != self.base:
+        while self.parent[c - self.base] != NONE:
             p := usize(self.parent[c - self.base])
             kind := self.src.kind(p)
             if kind == CLOSURE_EXPR || kind == FN_DECL:
@@ -169,7 +172,7 @@ impl Nodes:
             return .None
         let lo = usize(n)
         let around = NO_LOOP
-        while lo != self.base:
+        while self.parent[lo - self.base] != NONE:
             p := usize(self.parent[lo - self.base])
             kind := self.src.kind(p)
             if kind == CONTEXT_EXPR && self.src.child(p, BLOCK) == .Some(lo):
@@ -199,10 +202,13 @@ tests:
                 left -= 1
         0
 
+    fn whole(src: &Src, n: usize) -> (usize, usize):
+        (n, src.end(n))
+
     it("a provider is in scope for the block or the function that has it (req.use.value.local)"):
         source := "fn f() -> void $ K:\n    while true:\n        $.with(K = a):\n            if b: $.use(K) else: a\n        if b: $.use(K) else: a\n"
         src := box(Src::new(0, source.to_utf8()))
-        nodes := Nodes::new(src, node(&*src, FN_DECL, 0))
+        nodes := Nodes::new(src, whole(&*src, node(&*src, FN_DECL, 0)))
         let mut seen: List[(string, bool)] = []
         # The `$.with` is the first context expression.
         for k in 1..3:
@@ -219,10 +225,10 @@ tests:
         source := "fn f() -> void:\n    a := 1\n    while true:\n        b := a\n        g(b)\n    g(a)\n"
         src := box(Src::new(0, source.to_utf8()))
         f := node(&*src, FN_DECL, 0)
-        nodes := Nodes::new(src, f)
-        whole := node(&*src, WHILE_EXPR, 0)
+        nodes := Nodes::new(src, whole(&*src, f))
+        around := node(&*src, WHILE_EXPR, 0)
         let mut seen: List[(bool, bool)] = []
         for k in 0..2:
             s := nodes.scope(u32(node(&*src, BINDING_EXPR, k)) + 1, false).unwrap()
-            seen.push((within((s.lo, s.hi), u32(src.end(f) - 1)), within(s.around, u32(whole))))
+            seen.push((within((s.lo, s.hi), u32(src.end(f) - 1)), within(s.around, u32(around))))
         assert_equal(seen, [(true, false), (false, true)])
