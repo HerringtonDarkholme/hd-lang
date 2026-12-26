@@ -792,7 +792,7 @@ fn a_hundred_edits_keep_the_cache_under_its_cap() {
 }
 
 /// `hd clean --cache` takes a cache that commands filled: a check leaves the
-/// image of the package stage there, and `hd doc --std` its pages
+/// image of the program `hd` there, and `hd doc --std` its pages
 /// (`cli.clean.cache.owned-entries`).
 #[test]
 fn clean_takes_a_cache_that_commands_filled() {

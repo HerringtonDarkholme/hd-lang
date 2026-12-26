@@ -195,8 +195,9 @@ Wasmtime in this process, or on Node where a build has no Wasmtime. Its files,
 processes, clock and terminal are std's traits. What std has no name for is the
 one host trait `host.Launcher`: this toolchain's version, lock files that an
 `hd` of another version sees too, and, until the compiler is one program with
-them, its compiles and the C libraries that an application grants (`native_fetch.rs`), which
-`hd add`, `update`, `remove` and `fetch` ask for only when one is missing. The
+them, its compiles. The program loads every package itself and hands it to the
+compiler, which asks the disk for the listed files alone; a job may ask the
+program something while it runs (`asked.rs`). The
 launcher answers it and decides nothing. A wait for a lock takes a thread, so it
 stops one task of the program alone. Node has no file locks, so there `hd --launcher` holds them, a process
 that answers `host/launcher.ts` one JSON line a call and gives every lock back
@@ -301,13 +302,13 @@ each edit is an anchor of its first token plus byte distances from it.
 
 ### 7.7 `hd doc`
 
-- **Whole package** (`doc_cmd.rs`): check the package as `hd check`
-  does; when that reports no error, write its pages, HTML and Markdown
-  together, with the documentation's stage (`selfhost/src/doc`, an hd
-  program). `doc_stage.rs` gives it one job: the sources, the units'
-  interfaces, the scopes, the examples' facts and the page templates of
-  `doc-ui/`, whose [DESIGN.md](doc-ui/DESIGN.md) specifies the pages.
-  The stage asks for each included file as it reaches it.
+- **Whole package** (`selfhost/src/command/doc.hd`): check the package as
+  `hd check` does; when that reports no error, write its pages, HTML and
+  Markdown together (`selfhost/src/doc`). The driver does two jobs for it
+  (`doc_job.rs`): the check, whose answer has the files, the units'
+  interfaces and the scopes, and the check of the examples. The page
+  templates are those of `doc-ui/`, whose [DESIGN.md](doc-ui/DESIGN.md)
+  specifies the pages. The program reads the sources and each included file.
 - **`hd doc NAME`:** check the package the same way, then print one item,
   module or standard library entry to standard output and write no file.
 
@@ -316,11 +317,15 @@ asks for it.
 
 ### 7.8 The REPL
 
-`hd` with no arguments on a terminal opens the REPL (`repl.rs`). The
+`hd` with no arguments on a terminal opens the REPL
+(`selfhost/src/command/repl.hd`). The
 terminal REPL runs on wasmtime; a scripted session (`hd --repl FILE`)
 takes `--engine` and also runs on Node (`cli.repl.script.engine`). Its
-rules are an hd program in the editor's stage (`selfhost/src/lsp/repl.hd`),
-which says what to read, build and run next; `repl.rs` does it.
+rules are `selfhost/src/lsp/repl.hd`, which says what to read, build and run
+next. `repl.rs` holds the session, on a thread of its own, and `prompt.rs` the
+terminal's line editor. On a build that runs programs on Node the program that
+an input runs has the standard streams of `hd` through that program, since
+those of `hd --launcher` carry its answers.
 
 1. In package mode the session acts as code inside `src/lib.hd`
    ([`cli.repl.package.lib`](../../spec/cli/command-line.md#r-cli.repl.package.lib)):
@@ -404,12 +409,12 @@ release does, so the compiler needs no spec decision. The full table:
 
 ### 7.11 `hd lsp`
 
-`lsp_cmd.rs` passes standard input to the editor's stage, an hd program,
-and writes what it answers
+`selfhost/src/command/lsp.hd` reads standard input, and asks `lsp_job.rs` for
+one run of the driver per question
 ([language-server.md](../../docs/compiler/language-server.md),
 [`cli.lsp.*`](../../spec/cli/command-line.md#language-server)).
 
-1. One thread reads and serves the messages, so each is handled in the
+1. A message is answered before the next is read, so each is handled in the
    order it came.
 2. A document's project is chosen as `hd check FILE` chooses it: the
    package that holds it under a root, else the file alone.

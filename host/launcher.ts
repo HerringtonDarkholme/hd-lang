@@ -233,6 +233,7 @@ export function launcher(path: string, version: string, threads: number, flags: 
     version: () => version,
     default_jobs: () => threads,
     compile: (job: Uint8Array) => host.bytes({ compile: Array.from(job) }),
+    prompt: async () => ({ ok: false, error: "this build of hd has no line editor" }),
     send: (member: number, job: Uint8Array) => crew.send(member, job),
     next: async (answer: Uint8Array) => (jobs ? jobs.next(answer) : null),
     releases: () => "https://github.com/",

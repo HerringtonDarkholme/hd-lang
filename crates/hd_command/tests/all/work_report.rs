@@ -49,7 +49,7 @@ fn a_serial_run_reports_every_counter_and_repeats_its_counts() {
     };
     assert!(check(&dir, &work).status.success());
     // A first run that outlasts `disk::SETTLE`, as one that makes the
-    // package stage's image can, keeps the files as settled, and the next
+    // program `hd`'s image can, keeps the files as settled, and the next
     // run takes that back: this one, which is not compared.
     save();
     assert!(check(&dir, &work).status.success());
