@@ -1,6 +1,0 @@
-# @host
-let host: string = "@host"
-
-@derive(Eq)
-struct Site:
-    host: string

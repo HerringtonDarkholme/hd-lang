@@ -1,12 +1,13 @@
 //! The lexer of texts outside a file's parse, on the `lex` stage
-//! (`selfhost/src/bin/lex_stage.hd`): what `hd_syntax::lex` calls.
+//! (`selfhost/src/bin/lex_stage.hd`): what `hd_syntax::lex` calls,
+//! and what reads documentation ([`crate::examples`]).
 
 use std::sync::{Mutex, PoisonError};
 
 use hd_syntax::Lexed;
 use hd_syntax::columns::Columns;
 
-use crate::{Front, Given};
+use crate::{Front, Given, UnitColumns};
 
 /// One instance of the stage, started by the first text and kept for the
 /// texts after it. One that fails is dropped, and the next text starts
@@ -34,21 +35,57 @@ impl Texts {
     /// # Errors
     /// The stage failed, or its columns make no tokens.
     pub fn lex(&self, text: &str) -> Result<Lexed, String> {
-        // The byte after the text tells an empty one from the last job.
-        let job = [text.as_bytes(), b"\n"].concat();
         let given = Given::Syntax(Box::new(Columns::new(text.as_bytes())));
+        let Given::Syntax(columns) = self.job(text.as_bytes(), b't', given, &mut |_| Vec::new())?
+        else {
+            return Err("the `lex` stage gave no tokens".to_owned());
+        };
+        columns.finish_tokens().map_err(|e| e.0)
+    }
+
+    /// The answer to `job`, one of documentation, whose requests `ask`
+    /// answers.
+    pub(crate) fn answer(
+        &self,
+        job: &[u8],
+        ask: &mut dyn FnMut(&[u8]) -> Vec<u8>,
+    ) -> Result<Vec<u8>, String> {
+        let [Some(answer), ..] = self.columns(job, b'd', ask)? else {
+            return Err("the `lex` stage gave no answer".to_owned());
+        };
+        Ok(answer)
+    }
+
+    fn columns(
+        &self,
+        text: &[u8],
+        what: u8,
+        ask: &mut dyn FnMut(&[u8]) -> Vec<u8>,
+    ) -> Result<UnitColumns, String> {
+        match self.job(text, what, Given::Unit(Box::default()), ask)? {
+            Given::Unit(columns) => Ok(*columns),
+            Given::Syntax(_) => Err("the `lex` stage gave tokens it was not asked for".to_owned()),
+        }
+    }
+
+    fn job(
+        &self,
+        text: &[u8],
+        what: u8,
+        given: Given,
+        ask: &mut dyn FnMut(&[u8]) -> Vec<u8>,
+    ) -> Result<Given, String> {
+        let mut job = Vec::with_capacity(text.len() + 1);
+        job.extend_from_slice(text);
+        job.push(what);
         let mut slot = self.running.lock().unwrap_or_else(PoisonError::into_inner);
         let mut running = match slot.take() {
             Some(running) => running,
             None => (self.start)()?,
         };
-        let given = running.run(job, given, &mut |_| Vec::new())?;
+        let given = running.run(job, given, ask)?;
         *slot = Some(running);
-        drop(slot);
-        let Given::Syntax(columns) = given else {
-            return Err("the `lex` stage gave no tokens".to_owned());
-        };
-        columns.finish_tokens().map_err(|e| e.0)
+        Ok(given)
     }
 }
 

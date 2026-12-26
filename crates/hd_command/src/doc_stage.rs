@@ -82,9 +82,7 @@ fn templates() -> Vec<(String, String)> {
 /// One example's doc test, which was checked as module `module`.
 pub(crate) struct Checked {
     pub(crate) module: String,
-    pub(crate) test: hd_project::DocTest,
-    /// The place of the text it was read from in [`Examples::sources`].
-    pub(crate) source: usize,
+    pub(crate) test: hd_stages::examples::DocTest,
 }
 
 /// The examples checked as the doc tests they are (`module.test.doc.block`),
@@ -92,8 +90,6 @@ pub(crate) struct Checked {
 #[derive(Default)]
 pub(crate) struct Examples {
     pub(crate) tests: Vec<Checked>,
-    /// The texts that hold them, with their includes expanded.
-    pub(crate) sources: Vec<String>,
     pub(crate) facts: Vec<u8>,
 }
 
@@ -102,15 +98,14 @@ impl Examples {
         job.list(&self.tests, |job, c| {
             job.text(&c.module);
             job.text(&c.test.program);
-            job.list(&c.test.lines, |job, line| job.number(*line as usize));
-            job.list(&c.test.shifts, |job, shift| {
-                job.flag(*shift < 0);
-                job.number(shift.unsigned_abs() as usize);
+            job.text(&c.test.code);
+            job.list(&c.test.lines, |job, line| {
+                job.number(line.at);
+                job.flag(line.shift < 0);
+                job.number(line.shift.unsigned_abs() as usize);
             });
-            job.number(c.source);
-            job.text(&c.test.repl_input());
+            job.text(c.test.repl_input.as_deref().unwrap_or_default());
         });
-        job.list(&self.sources, |job, text| job.text(text));
         job.bytes(&self.facts);
     }
 }

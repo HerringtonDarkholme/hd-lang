@@ -4,6 +4,8 @@ pub use self.{
     directory,
     entry,
     example_facts,
+    example_job,
+    examples,
     exports,
     fields,
     html,

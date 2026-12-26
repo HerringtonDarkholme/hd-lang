@@ -1,9 +1,10 @@
-//! External std source archive shared by the build script and consumers.
+//! External std source archive, as its consumers and the build script read it.
 //! Like a compiler's sysroot archive, this is data rather than linked code.
-//! The build hashes sorted sources once; reading validates framing, not hashes.
+//! `selfhost/src/bin/std_files.hd` writes it and hashes the sorted sources
+//! once; reading validates framing, not hashes.
 
-use crate::file_skim::FileSkim;
-use hd_base::{Hash128, StableHasher};
+use hd_base::Hash128;
+use hd_syntax::FileSkim;
 use std::ops::Range;
 
 const MAGIC: &[u8; 8] = b"HDSTD\0\0\x01";
@@ -63,102 +64,17 @@ fn valid_path(path: &str) -> bool {
         && path.split('/').all(|p| !matches!(p, "" | "." | ".."))
 }
 
-/// Input is in the source set's canonical path order. The wire directory holds
-/// path length, path, payload offset, payload length and content stamp,
-/// all little endian. Per-file stamps avoid rehashing during source loading.
-/// cost: O(B+P+F) time and O(B+P+F) output for text bytes B, path bytes P,
-/// files F. No sorting, recursive traversal or per-file process.
-pub fn encode(files: &[(&str, &str)]) -> Result<Vec<u8>, &'static str> {
-    let sources: Vec<_> = files
-        .iter()
-        .map(|&(path, text)| (path, text, None))
-        .collect();
-    encode_with(&sources, None)
-}
-
-/// Native ships the original source tree; only its build-time directory and
-/// hashes belong in this file. Same framing and ordering as the web archive.
-/// Sources and included documents share one sorted directory, so each is
-/// found, read and verified one way. A source comes with its skim, which a
-/// document has none of ([`Kind`]). `version` is the release version of
-/// the `hd` that builds it, which a compiler it does not match names
-/// (`cli.command.std-version`).
-pub fn encode_manifest(
-    files: &[(&str, &str, Option<&FileSkim>)],
-    version: &str,
-) -> Result<Vec<u8>, &'static str> {
-    encode_with(files, Some(version))
-}
-
-/// A manifest has a `version`; the browser bundle, its payload instead.
-fn encode_with(
-    files: &[(&str, &str, Option<&FileSkim>)],
-    version: Option<&str>,
-) -> Result<Vec<u8>, &'static str> {
-    let payload = version.is_none();
-    let count = u32::try_from(files.len()).map_err(|_| "std bundle file count exceeds u32")?;
-    // Native identity covers derived facts too, so changed skim output cannot
-    // silently use an old manifest. Browser source stays compiler-independent.
-    let mut hash = StableHasher::new(if payload {
-        "std-sources"
-    } else {
-        "native-std-manifest"
-    });
-    let mut previous = None;
-    for &(path, text, _) in files {
-        if !valid_path(path) || previous.is_some_and(|p| p >= path) {
-            return Err("std bundle paths must be normalized, unique and sorted");
-        }
-        u32::try_from(path.len()).map_err(|_| "std bundle path length exceeds u32")?;
-        hash.str(path);
-        hash.bytes(text.as_bytes());
-        previous = Some(path);
-    }
-    let mut out = Vec::new();
-    out.extend_from_slice(if payload { MAGIC } else { MANIFEST_MAGIC });
-    out.extend_from_slice(&hash.finish().0.to_le_bytes());
-    if let Some(version) = version {
-        let len = u32::try_from(version.len()).map_err(|_| "std manifest version exceeds u32")?;
-        out.extend_from_slice(&len.to_le_bytes());
-        out.extend_from_slice(version.as_bytes());
-    }
-    out.extend_from_slice(&count.to_le_bytes());
-    let mut offset = 0_u64;
-    for &(path, text, skim) in files {
-        // ruled out: the first pass checked each path's u32 wire length.
-        let len = u32::try_from(path.len()).map_err(|_| "std bundle path length exceeds u32")?;
-        let text_len =
-            u64::try_from(text.len()).map_err(|_| "std bundle text length exceeds u64")?;
-        out.extend_from_slice(&len.to_le_bytes());
-        out.extend_from_slice(path.as_bytes());
-        out.extend_from_slice(&offset.to_le_bytes());
-        out.extend_from_slice(&text_len.to_le_bytes());
-        let mut stamp = StableHasher::new("source-content-stamp");
-        stamp.bytes(text.as_bytes());
-        out.extend_from_slice(&stamp.finish().0.to_le_bytes());
-        if !payload {
-            let mut writer = hd_base::wire::Writer::default();
-            if let Some(skim) = skim {
-                skim.write(&mut writer);
-            }
-            let len =
-                u32::try_from(writer.bytes.len()).map_err(|_| "std file metadata exceeds u32")?;
-            out.extend_from_slice(&len.to_le_bytes());
-            out.extend_from_slice(&writer.bytes);
-            hash.u32(len);
-            hash.bytes(&writer.bytes);
-        }
-        offset = offset
-            .checked_add(text_len)
-            .ok_or("std bundle payload exceeds u64")?;
-    }
-    if payload {
-        for &(_, text, _) in files {
-            out.extend_from_slice(text.as_bytes());
-        }
-    }
-    out[8..24].copy_from_slice(&hash.finish().0.to_le_bytes());
-    Ok(out)
+/// The manifest `bytes`, which names no version, as the `hd` of `version`
+/// builds it: a version is no part of its identity.
+/// cost: one copy of the bytes.
+#[must_use]
+pub fn with_version(bytes: &[u8], version: &str) -> Vec<u8> {
+    let (head, rest) = bytes.split_at_checked(24).unwrap_or((bytes, &[]));
+    let mut out = head.to_vec();
+    out.extend_from_slice(&u32::try_from(version.len()).unwrap_or(0).to_le_bytes());
+    out.extend_from_slice(version.as_bytes());
+    out.extend_from_slice(rest.get(4..).unwrap_or_default());
+    out
 }
 
 struct Reader<'a>(&'a [u8]);

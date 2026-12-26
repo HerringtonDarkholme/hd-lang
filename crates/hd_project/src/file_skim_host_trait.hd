@@ -1,3 +1,0 @@
-@host
-pub trait Db:
-    fn get(&self) -> i64

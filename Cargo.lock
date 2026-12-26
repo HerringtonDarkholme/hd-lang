@@ -803,6 +803,7 @@ dependencies = [
  "hd_diag",
  "hd_project",
  "hd_stages",
+ "hd_syntax",
  "hd_testkit",
  "serde",
  "serde_json",
@@ -944,7 +945,6 @@ version = "0.0.14"
 dependencies = [
  "hd_base",
  "hd_diag",
- "hd_stages",
  "hd_syntax",
  "serde",
  "unicode-ident",

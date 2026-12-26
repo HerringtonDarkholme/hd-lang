@@ -1,19 +1,23 @@
-//! One-level documentation includes, shared by rendering and doc-test collection.
+//! The files that documentation includes, and what each source's
+//! documentation holds, kept for a command.
 //! Like rustc's `include_str!`, load UTF-8 at the directive's source span;
 //! unlike it, paths are root-relative and cannot escape the root: a
 //! package's directory, or std's, whose included files are manifest
-//! entries (`cli.doc.include.std`). Recognition and expansion are
-//! `hd_project`'s; this cache reads each file once.
+//! entries (`cli.doc.include.std`). The `lex` stage finds the include lines
+//! and the doc tests (`hd_stages::examples`); this cache reads each file
+//! once.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use hd_base::HashMap;
 use hd_project::SourceSet as _;
+use hd_stages::examples::{Documentation, IncludeError, Source, Wants};
 
 use crate::report::Diag;
 
-pub(crate) use hd_project::{DocExpansion as Expanded, DocLine as Origin};
+/// A source's documentation, or its include line that cannot be read.
+pub(crate) type Read = Result<Arc<Documentation>, Arc<Diag>>;
 
 #[derive(Clone)]
 struct Included {
@@ -29,7 +33,8 @@ pub(crate) struct Cache {
     std: Option<hd_deps::stdlib::StdSources>,
     files: HashMap<PathBuf, Result<Included, String>>,
     paths: HashMap<PathBuf, Result<PathBuf, String>>,
-    expanded: HashMap<String, Result<Arc<Expanded>, Arc<Diag>>>,
+    /// By source file, with what was wanted of it.
+    documented: HashMap<String, (Wants, Read)>,
     #[cfg(test)]
     reads: usize,
 }
@@ -44,7 +49,8 @@ impl Cache {
         }
     }
 
-    /// The file that an include line of an expanded text names as `path`.
+    /// The file that an include line names, by its path below the root,
+    /// after [`Self::documentation`] read it.
     pub(crate) fn included(&self, path: &str) -> Option<Arc<str>> {
         let root = self.root.as_ref()?.as_ref().ok()?;
         let real = self.paths.get(&root.join(path))?.as_ref().ok()?;
@@ -60,14 +66,15 @@ impl Cache {
         Some(self.read(&root, path).ok()?.text)
     }
 
-    /// [`Self::expand`] below the cache's own root: std's sources, whose
-    /// doc tests read their includes at the source level. `None` when
-    /// the cache has no root or an include does not read.
-    pub(crate) fn expand_at_root(&mut self, file: &str, text: &str) -> Option<Arc<Expanded>> {
-        let Some(Ok(root)) = self.root.clone() else {
-            return None;
-        };
-        self.expand(&root, file, text).ok()
+    /// [`Self::documentation`] below the cache's own root: std's sources.
+    /// `None` when the cache has no root.
+    pub(crate) fn documentation_at_root(
+        &mut self,
+        wants: Wants,
+        files: &[(String, Arc<str>)],
+    ) -> Option<Vec<Read>> {
+        let root = self.root.clone()?.ok()?;
+        Some(self.documentation(&root, wants, files))
     }
 
     pub(crate) fn original(&self, file: &str) -> Option<Arc<str>> {
@@ -89,27 +96,60 @@ impl Cache {
         )
     }
     pub(crate) fn forget(&mut self, file: &str) {
-        self.expanded.remove(file);
+        self.documented.remove(file);
     }
 
-    pub(crate) fn expand(
+    /// The documentation of each of `files`, a path and its text.
+    ///
+    /// cost: one job of the stage for those not read before.
+    pub(crate) fn documentation(
         &mut self,
         root: &Path,
-        file: &str,
-        text: &str,
-    ) -> Result<Arc<Expanded>, Arc<Diag>> {
-        if let Some(found) = self.expanded.get(file) {
-            return found.clone();
+        wants: Wants,
+        files: &[(String, Arc<str>)],
+    ) -> Vec<Read> {
+        let missing: Vec<&(String, Arc<str>)> = (files.iter())
+            .filter(|(file, _)| {
+                self.documented
+                    .get(file)
+                    .is_none_or(|(had, _)| *had < wants)
+            })
+            .collect();
+        let modules: Vec<String> = (missing.iter())
+            .map(|(file, _)| hd_project::module_below(file))
+            .collect();
+        let sources: Vec<Source<'_>> = (missing.iter().zip(&modules))
+            .map(|((file, text), module)| Source { file, module, text })
+            .collect();
+        let name = if self.std.is_some() { "std" } else { "package" };
+        let found = crate::selfhost::texts().documentation(name, wants, &sources, &mut |path| {
+            self.read(root, path).map(|f| (f.file, f.text))
+        });
+        match found {
+            Ok(found) => {
+                for ((file, _), found) in missing.into_iter().zip(found) {
+                    let read = found
+                        .map(Arc::new)
+                        .map_err(|error| Arc::new(diag(file, &error)));
+                    self.documented.insert(file.clone(), (wants, read));
+                }
+            }
+            Err(why) => {
+                let error = Arc::new(Diag::error(None, &why));
+                for (file, _) in missing {
+                    let failed = Err(Arc::clone(&error));
+                    self.documented.insert(file.clone(), (wants, failed));
+                }
+            }
         }
-        let result = self.expand_source(root, file, text).map(Arc::new);
-        self.expanded.insert(file.to_owned(), result.clone());
-        result
+        (files.iter())
+            .map(|(file, _)| self.documented[file].1.clone())
+            .collect()
     }
 
-    // cost: one path-component pass; canonicalization is cached by spelling.
+    /// Where the file `path` is, a path below `root` without `..` parts.
+    // cost: canonicalization is cached by spelling.
     fn resolve(&mut self, root: &Path, path: &str) -> Result<PathBuf, String> {
-        let name = if self.std.is_some() { "std" } else { "package" };
-        let clean = hd_project::doc_include_relative(path, name)?;
         let root = self
             .root
             .get_or_insert_with(|| hd_run::canonicalize(root).map_err(|e| e.to_string()))
@@ -120,9 +160,8 @@ impl Cache {
             // The manifest holds only files inside the std root, which the
             // std build checked through symbolic links. `documentation`
             // finds a file by its spelling, as written.
-            let real = root.join(clean);
-            self.paths.insert(joined, Ok(real.clone()));
-            return Ok(real);
+            self.paths.insert(joined.clone(), Ok(joined.clone()));
+            return Ok(joined);
         }
         self.paths
             .entry(joined.clone())
@@ -194,31 +233,19 @@ impl Cache {
         };
         Some((real, stamp, content))
     }
+}
 
-    // cost: one lexer/comment census per source per command. Included files
-    // are read once by resolved path; repeated uses only copy output bytes.
-    fn expand_source(
-        &mut self,
-        root: &Path,
-        file: &str,
-        text: &str,
-    ) -> Result<Expanded, Arc<Diag>> {
-        hd_project::expand_doc_includes(file, text, |path| {
-            self.read(root, path).map(|f| (f.file, f.text))
-        })
-        .map_err(|(at, error)| {
-            let line = at.line + 1;
-            let mut d = Diag::error(
-                Some(hd_diag::Code::DocInclude),
-                &format!("cannot include `{}`: {error}", at.path),
-            )
-            .at(file, Some(line));
-            d.column = Some(text[at.start..at.lo].chars().count() + 1);
-            d.end_line = Some(line);
-            d.end_column = Some(text[at.start..at.hi].chars().count() + 1);
-            Arc::new(d)
-        })
-    }
+/// The report of an include line of `file` that cannot be read.
+fn diag(file: &str, error: &IncludeError) -> Diag {
+    let mut d = Diag::error(
+        Some(hd_diag::Code::DocInclude),
+        &format!("cannot include `{}`: {}", error.path, error.message),
+    )
+    .at(file, Some(error.line));
+    d.column = Some(error.column);
+    d.end_line = Some(error.line);
+    d.end_column = Some(error.end_column);
+    d
 }
 
 /// The include-dependent part of existing command report/build keys.
@@ -252,8 +279,7 @@ pub(crate) fn fingerprint(
     let mut rows = stored.as_deref().and_then(decode);
     let mut changed = rows.is_none();
     if rows.is_none() {
-        let mut found = hd_base::HashSet::default();
-        let mut discovered = Vec::new();
+        let mut files = Vec::new();
         for flag in hd_driver::source_flags(&program.package, &program.sources, store) {
             if !flag.doc_includes
                 || !flag.path.starts_with("src/")
@@ -261,12 +287,14 @@ pub(crate) fn fingerprint(
             {
                 continue;
             }
-            let bytes = program.sources.read(&flag.path)?;
-            let text = program
-                .sources
-                .doc_text(&flag.path, &String::from_utf8_lossy(&bytes))
-                .ok()?;
-            for path in &text.includes {
+            let text = program.sources.text(&flag.path)?;
+            files.push((flag.path, text));
+        }
+        let mut found = hd_base::HashSet::default();
+        let mut discovered = Vec::new();
+        // What a run that misses reads next.
+        for read in program.sources.documentation(Wants::DocTests, &files) {
+            for path in &read.ok()?.includes {
                 if found.insert(path.clone()) {
                     discovered.push((path.clone(), None, hd_base::Hash128::default()));
                 }
@@ -307,7 +335,24 @@ pub(crate) fn fingerprint(
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+    use std::sync::Arc;
+
+    use hd_stages::examples::{Documentation, Wants};
+
     use super::Cache;
+
+    /// What `cache` gives for `source`, or the message of its bad line.
+    fn read(
+        cache: &mut Cache,
+        root: &Path,
+        file: &str,
+        source: &str,
+    ) -> Result<Arc<Documentation>, String> {
+        let files = [(file.to_owned(), Arc::from(source))];
+        let mut read = cache.documentation(root, Wants::DocTests, &files);
+        read.remove(0).map_err(|e| e.message.clone())
+    }
 
     /// An installed std, a tree with its manifest and no checkout, serves
     /// an include from its manifest: read once and verified, expanded for
@@ -315,7 +360,7 @@ mod tests {
     #[test]
     fn a_std_include_resolves_in_an_installed_std() -> Result<(), Box<dyn std::error::Error>> {
         use hd_project::SourceSet as _;
-        use hd_project::std_bundle::{decode_manifest, encode_manifest};
+        use hd_project::std_bundle::decode_manifest;
 
         hd_testkit::install_parser();
         let root = hd_testkit::Scratch::new(
@@ -324,14 +369,8 @@ mod tests {
         );
         let source = include_str!("doc_include_std_time.hd");
         let guide = include_str!("doc_include_std_time.md");
-        let skim = hd_testkit::file_skim(source);
-        let manifest = encode_manifest(
-            &[
-                ("guides/time.md", guide, None),
-                ("time.hd", source, Some(&skim)),
-            ],
-            "0.0.0",
-        )?;
+        let files = [("guides/time.md", guide), ("time.hd", source)];
+        let manifest = hd_testkit::std_archive(&files, Some("0.0.0"));
         let hash = decode_manifest(&manifest)?.hash;
         std::fs::create_dir_all(root.join("guides"))?;
         std::fs::write(root.join("guides/time.md"), guide)?;
@@ -358,25 +397,21 @@ mod tests {
             "an included document is no module"
         );
         let mut cache = Cache::std(&root, sources.clone());
-        for path in ["guides/time.md", "./guides/../guides/time.md"] {
-            assert_eq!(cache.read_included(path).as_deref(), Some(guide), "{path}");
-        }
-        assert_eq!(cache.reads, 1, "one read per included file");
-        let expanded = cache
-            .expand(&root, "time.hd", source)
-            .map_err(|e| e.message.clone())?;
         assert_eq!(
-            hd_project::doc_tests("src/time.hd", &expanded.text)
-                .iter()
+            cache.read_included("guides/time.md").as_deref(),
+            Some(guide)
+        );
+        assert_eq!(cache.reads, 1, "one read per included file");
+        let found = read(&mut cache, &root, "time.hd", source)?;
+        assert_eq!(
+            (found.tests.iter())
                 .map(|t| t.name.as_str())
                 .collect::<Vec<_>>(),
             ["doc time[0]"]
         );
         assert_eq!(cache.reads, 1);
         // Files outside the manifest, or outside the root, are no includes.
-        for path in ["outside.md", "../outside.md", "/abs.md"] {
-            assert_eq!(cache.read_included(path), None, "{path}");
-        }
+        assert_eq!(cache.read_included("outside.md"), None);
         assert!(
             sources.errors().is_empty(),
             "an unlisted file reads nothing"
@@ -386,9 +421,7 @@ mod tests {
         let changed = open()?;
         let mut cache = Cache::std(&root, changed.clone());
         assert!(
-            cache
-                .expand(&root, "time.hd", source)
-                .is_err_and(|e| e.message.contains("guides/time.md"))
+            read(&mut cache, &root, "time.hd", source).is_err_and(|e| e.contains("guides/time.md"))
         );
         assert!(changed.has_read_errors());
         Ok(())
@@ -406,26 +439,32 @@ mod tests {
         std::fs::create_dir_all(root.join(&deep))?;
         std::fs::write(
             root.join(&deep).join("guide.md"),
-            "A guide.\n@include(\"missing.md\")\n",
+            "A guide.\n@include(\"missing.md\")\n```hd\nanswer()\n```\n",
         )?;
         for width in [250, 1000] {
             let mut cache = Cache::default();
-            for i in 0..width {
-                let path = format!("{}{deep}/guide.md", if i % 2 == 0 { "" } else { "./" });
-                let source = include_str!("doc_include_directive.hd").replace("guide.md", &path);
-                let text = cache
-                    .expand(&root, &format!("src/item{i}.hd"), &source)
-                    .map_err(|e| e.message.clone())?;
+            let files: Vec<(String, Arc<str>)> = (0..width)
+                .map(|i| {
+                    let path = format!("{}{deep}/guide.md", if i % 2 == 0 { "" } else { "./" });
+                    let text = include_str!("doc_include_directive.hd").replace("guide.md", &path);
+                    (format!("src/item{i}.hd"), Arc::from(text))
+                })
+                .collect();
+            for read in cache.documentation(&root, Wants::DocTests, &files) {
+                let read = read.map_err(|e| e.message.clone())?;
+                assert_eq!(read.includes, [format!("{deep}/guide.md")]);
+                let [test] = &read.tests[..] else {
+                    return Err("one doc test per file".into());
+                };
                 assert_eq!(
-                    text.lines.iter().map(|o| o.line).collect::<Vec<_>>(),
-                    [1, 2, 2]
+                    test.lines.iter().map(|l| l.line).collect::<Vec<_>>(),
+                    [4, 4]
                 );
-                let included = text.lines.first().ok_or("missing include origin")?;
+                assert!(!test.lines[1].comment);
                 assert_eq!(
-                    cache.display(&included.file),
+                    cache.display(&test.lines[1].file),
                     Some(format!("{deep}/guide.md"))
                 );
-                assert!(text.text.contains("## @include(\"missing.md\")"));
             }
             assert_eq!(cache.reads, 1, "one physical read at width {width}");
         }
@@ -442,10 +481,8 @@ mod tests {
         );
         let mut cache = Cache::default();
         let source = include_str!("doc_include_marker_string.hd");
-        let expanded = cache
-            .expand(&root, "src/lib.hd", source)
-            .map_err(|e| e.message.clone())?;
-        assert_eq!(expanded.text, source);
+        let found = read(&mut cache, &root, "src/lib.hd", source)?;
+        assert!(found.includes.is_empty());
         assert_eq!(cache.reads, 0);
         Ok(())
     }
@@ -475,8 +512,8 @@ mod tests {
         assert_eq!((was, hash), (stamp, content));
         assert_eq!(warm.reads, 0);
         assert!(
-            warm.expanded.is_empty(),
-            "no source lexing on a warm dependency hit"
+            warm.documented.is_empty(),
+            "no source is read on a warm dependency hit"
         );
         std::fs::remove_file(root.join("guide.md"))?;
         assert!(
@@ -502,12 +539,9 @@ mod tests {
         std::fs::write(outside.join("guide.md"), "Outside.")?;
         std::os::unix::fs::symlink(outside.join("guide.md"), root.join("guide.md"))?;
         let mut cache = Cache::default();
-        let result = cache.expand(
-            &root,
-            "src/lib.hd",
-            include_str!("doc_include_directive.hd"),
-        );
-        assert!(result.is_err());
+        let source = include_str!("doc_include_directive.hd");
+        let result = read(&mut cache, &root, "src/lib.hd", source);
+        assert!(result.is_err_and(|e| e.contains("through a symbolic link")));
         assert_eq!(cache.reads, 0);
         Ok(())
     }

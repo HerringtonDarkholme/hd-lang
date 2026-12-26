@@ -7,8 +7,8 @@
 #   NAME.wasm    the module, which runs on V8 and on Wasmtime
 #   NAME.inputs  stage0's pin and the inputs it was built from, which
 #                crates/hd_stages/build.rs compares with the checkout
-# and for a line with `of`, NAME.columns in place of the module: what
-# src/bin/columns.hd writes of the files after `of`.
+# and for a line with `of`, NAME.files in place of the module: what
+# src/bin/std_files.hd writes of the files after `of`.
 #
 # cost: one read of each input; a stage whose inputs are those of its module
 # builds nothing, and stage0 is not asked for. An edit of std lexes all of it
@@ -38,9 +38,9 @@ while read -r name inputs; do
   name="${name%:}"
   entry="src/bin/${name}_stage.hd" made="$name.wasm" texts=
   if [[ "$inputs" == *" of "* ]]; then
-    entry=src/bin/columns.hd made="$name.columns"
+    entry=src/bin/std_files.hd made="$name.files"
     # shellcheck disable=SC2086 # the folders are words
-    texts="$(cd "$root" && find ${inputs##* of } -type f -name '*.hd' | LC_ALL=C sort)"
+    texts="$(cd "$root" && find ${inputs##* of } -type f \( -name '*.hd' -o -name '*.md' \) | LC_ALL=C sort)"
     inputs="${inputs%% of *}"
   fi
   # shellcheck disable=SC2086 # the inputs are words
