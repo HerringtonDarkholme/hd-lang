@@ -28,7 +28,7 @@ use pkg.check.deps.regions.{
     TOP_LEVEL,
 }
 use pkg.check.deps.scope.{Nodes, Scope, within}
-use pkg.check.deps.run.no_regions
+use pkg.check.deps.run.{Regions, no_regions}
 use pkg.check.deps.sig.{DepSig, NO_SOURCE, PATH, STATIC, within as slots_within}
 use pkg.check.deps.words.{CALLER_PLACE_MESSAGE, Row, Words, kept_message}
 use pkg.tir.body.{Body, L_PARAM, is_const, word}
@@ -604,13 +604,19 @@ struct Within:
     looped: bool = false
     of: List[Origin] = []
 
+# Whether instruction `i` reads what the place it names holds: a store does so
+# only to reach the place.
+fn reads(b: &Body, i: usize) -> bool:
+    tag := b.tags[i]
+    tag == READ || tag == REF || (tag == STORE && view(b, b.a[i]).has_deref(b))
+
 struct Uses['a]:
     g: &'a Gen['a]
     sol: &'a Solution
     nodes: Nodes? = .None
     base: usize
     scopes: Map[Origin, Scope?] = {}
-    by_comp: Map[u32, *mut Within] = {}
+    by_set: List[(*mut Within)?]
 
 impl['a] Uses['a]:
     # The node that declares `o`, and whether it is a temporary; `.None` for
@@ -641,12 +647,12 @@ impl['a] Uses['a]:
         found
 
     fn within(&mut self, r: u32) -> *mut Within:
-        c := self.sol.component(r)
-        match self.by_comp.get(&c):
-            .Some(known) => return *known
+        at := self.sol.set_id(r)
+        match self.by_set[at]:
+            .Some(known) => return known
             .None => pass
         kept := box(self.summed(&[for l in self.sol.loans(r) => self.g.loans[usize(l)]]))
-        self.by_comp[c] = kept
+        self.by_set[at] = .Some(kept)
         kept
 
     fn summed(&mut self, origins: &List[Origin]) -> Within:
@@ -708,10 +714,30 @@ impl['a] Uses['a]:
                     if !self.fits(r, .None, at):
                         return false
             .None => pass
+        if !reads(b, i):
+            return true
+        # Most places lie in one storage, whose regions need no list.
+        match self.g.storage(word(i), b.a[i]):
+            .Some(st) =>
+                for r in self.held(&st):
+                    if !self.fits(r, .Some(st), at):
+                        return false
+                return true
+            .None => pass
         for (r, st) in self.read(i):
             if !self.fits(r, .Some(st), at):
                 return false
         true
+
+    # The regions that the local or temporary `st` holds.
+    fn held(&self, st: &Origin) -> Regions:
+        match st:
+            .Local(l) => self.g.tops(&self.g.local(l))
+            .Hidden(h) =>
+                match self.g.hidden.get(&h):
+                    .Some(v) => self.g.tops(v)
+                    .None => no_regions()
+            _ => no_regions()
 
     # What instruction `i` reads of a place: the regions that each local or
     # temporary holds that the place lies in, or that the reference it
@@ -719,19 +745,10 @@ impl['a] Uses['a]:
     fn read(&self, i: usize) -> List[(u32, Origin)]:
         b := self.g.f.b
         let mut out: List[(u32, Origin)] = []
-        tag := b.tags[i]
-        if tag != READ && tag != REF && (tag != STORE || !view(b, b.a[i]).has_deref(b)):
-            return out
-        for st in self.g.storages(word(i), b.a[i], self.sol):
-            let held = match &st:
-                .Local(l) => self.g.tops(&self.g.local(l))
-                .Hidden(h) =>
-                    match self.g.hidden.get(&h):
-                        .Some(v) => self.g.tops(v)
-                        .None => no_regions()
-                _ => no_regions()
-            for r in held:
-                out.push((r, st))
+        if reads(b, i):
+            for st in self.g.storages(word(i), b.a[i], self.sol):
+                for r in self.held(&st):
+                    out.push((r, st))
         out
 
     # The first bad use of each origin by instruction `i`, of those that
@@ -807,7 +824,7 @@ pub fn unscoped(
     returned: &Seen[u32],
     words: &Words,
 ) -> List[Row]:
-    let mut uses = Uses { g, sol, base }
+    let mut uses = Uses { g, sol, base, by_set: List::filled(sol.count(), .None) }
     let mut out: List[Row] = []
     let mut used: List[usize] = []
     let sound = true

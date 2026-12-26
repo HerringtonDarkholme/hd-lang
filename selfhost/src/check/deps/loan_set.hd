@@ -119,6 +119,10 @@ impl Builder:
     pub fn new() -> Builder:
         Builder {}
 
+    pub fn clear(&mut self) -> void:
+        self.members.clear()
+        self.words.clear()
+
     pub fn insert(&mut self, x: u32) -> void:
         self.members.push(x)
 
@@ -142,6 +146,9 @@ impl Builder:
     pub fn finish(&mut self) -> LoanSet:
         if self.members.is_empty() && self.words.is_empty():
             return .Sparse([])
+        # Most sets have one member.
+        if self.members.len() == 1 && self.words.is_empty():
+            return .Sparse([self.members[0]])
         let lo: u32 = 0xFFFFFFFF
         let hi: u32 = 0
         for x in &self.members:
@@ -159,6 +166,16 @@ impl Builder:
             members.sort()
             members.dedup()
             return from_sorted(members)
+        if span == 1:
+            let bits: u64 = 0
+            for (_, w) in &self.words:
+                bits |= w
+            for x in &self.members:
+                bits |= 1u64 << u64(*x % 64)
+            len := usize(bits.count_ones())
+            if len > 1:
+                return .Dense(lo, len, [bits])
+            return .Sparse([lo * 64 + bits.trailing_zeros()])
         let mut bits: List[u64] = List::filled(span, 0)
         for (i, w) in &self.words:
             bits[usize(i - lo)] |= w

@@ -2340,3 +2340,5 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2026-12-25 | the link's rule order (#3384) | syntax | `n: u32 := v` for a binding with a type. | `missing-let` | Yes | `let n: u32 = v`. | Opus 5.6 |
 | 2026-12-25 | the link's rule order (#3384) | trait | `assert_equal` on a `List[Ins]?`, where `Ins` derives no `Debug`. | `unsatisfied-trait-bound` | Yes | `assert(a == b)`, or a count compared. | Opus 5.6 |
 | 2026-12-25 | the link's rule order (#3384) | api | `u32.max_value()` without an import. | `unknown-method` | Partly: it does not name `std.num.Integer`. | `use std.num.Integer`. | Opus 5.6 |
+| 2026-12-26 | the checker's speed (#3384) | api | `range.is_empty()` and `(0..n).any(…)` on a `Range[usize]`. | `unknown-method` | Partly: it does not say that a range has none of a list's methods. | `r.start == r.end`, and a `for` loop with a `break`. | Opus 5.6 |
+| 2026-12-26 | the checker's speed (#3384) | semantic | A module's `let` used by a function above it. | `binding-not-yet-visible` | Yes | The binding moved above its first use. | Opus 5.6 |
