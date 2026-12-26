@@ -46,7 +46,6 @@ use super::selfhost::{self, Front, Given};
 /// What a job asks for (`pkg.program.job`).
 const INSTANCE: u8 = 0;
 pub(super) const OWN: u8 = 1;
-const CALLEES: u8 = 2;
 pub(super) const VERIFY: u8 = 3;
 #[cfg(feature = "testing")]
 pub(super) const PRICE: u8 = 4;
@@ -61,7 +60,6 @@ const OPEN: u8 = 1;
 #[cfg(feature = "testing")]
 pub(super) const CALLS: u8 = 8;
 pub(super) const TABLES: u8 = 10;
-pub(super) const WRITE: u8 = 11;
 #[cfg(feature = "fixtures")]
 pub(super) const LAYOUTS: u8 = 12;
 const KEYS: u8 = 13;
@@ -243,20 +241,6 @@ impl Env<'_> {
         self.plain_job("the effects", ask, |r| Some(r.hash()))
     }
 
-    /// The instances whose bodies the calls of `bodies` run.
-    pub(super) fn callees_of(&self, bodies: &[Body]) -> StageResult<Vec<Node>> {
-        let ask = |w: &mut Message<'_>| {
-            w.u8(CALLEES);
-            w.len_of(bodies);
-            (bodies.iter()).try_for_each(|body| self.tell_body(body, w))
-        };
-        let facts = self.told_job("the callees of a body", ask, |r, told| {
-            let t = self.read_told(r, told)?;
-            walk::Facts::read(r, &t)
-        })?;
-        Ok(facts.callees)
-    }
-
     /// What the calls of finished `bodies` do with their arguments
     /// (`pkg.program.sites`), each a word and an argument.
     fn call_args(
@@ -389,9 +373,9 @@ impl Env<'_> {
         )
     }
 
-    /// Runs a job that asks of declarations and of the bodies the compiler
-    /// writes, which another instance of the stage answers. So an answer to
-    /// a body's job may wait for it.
+    /// Runs a job that asks of declarations and of where bodies are from,
+    /// which the driver says itself. So an answer to a body's job may wait
+    /// for it.
     pub(super) fn nested_job<T>(
         &self,
         what: &str,

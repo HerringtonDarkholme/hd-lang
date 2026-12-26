@@ -19,12 +19,13 @@ use pkg.emit.layout.{
 use pkg.layout.answers.row
 use pkg.layout.cycles.{Cycles, OBJECT, RECURSIVE as RECURSES, VALUE, cycles}
 use pkg.mono.asked.asked
-use pkg.mono.env.{FactFold, FactFolds, Outcome, ProgramEnv}
+use pkg.mono.env.{FactFold, FactFolds, Held, Outcome, ProgramEnv, Reads, bug}
 use pkg.mono.origins.{Item, Origin, Origins}
 use pkg.mono.value.Defaults
 use pkg.program.asker.Asker
 use pkg.program.build.{Build, new_build}
 use pkg.program.settings.read_settings
+use pkg.tir.body.Body
 use pkg.types.pool.Pool
 use pkg.types.wire.reader
 
@@ -104,3 +105,6 @@ impl FactFolds for NoFolds:
         _sources: &mut Map[Item, Origin],
     ) -> Outcome[FactFold?]:
         .Ok(.None)
+
+    fn written(&self, _b: Body, _args: u32, _reader: Reads) -> Outcome[Held]:
+        bug("the emitter owns no body")

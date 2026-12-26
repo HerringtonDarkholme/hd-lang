@@ -26,17 +26,20 @@ use hd_types::{Ty, TyList};
 
 use super::opt_answers::{opt, unhex};
 use super::opt_stage::{COLLECT, Made, Message};
+use super::own::made::Place;
+use super::own::reads::Reads;
 use super::own::scans::Scans;
 use super::own::{Marking, Node, Settling};
 use super::starts::Starts;
 use super::{Env, lock};
 
 /// What one collection's answers gave: the bodies and the errors its result
-/// names by number.
+/// names by number, and the places of the owned forms it makes.
 #[derive(Default)]
 pub(super) struct Given {
     held: Vec<Arc<Body>>,
     errors: Vec<NotImplemented>,
+    places: Vec<Place>,
 }
 
 impl Given {
@@ -271,16 +274,6 @@ impl Env<'_> {
         let (kind, words) = request.split_once(' ')?;
         let bytes = unhex(words)?;
         let r = &mut Reader::new(&bytes);
-        if kind == "c_owned" {
-            // A body the stage wrote (`pkg.mono.asked.Written`).
-            let t = self.read_told(r, told)?;
-            let (reader, ty) = (r.u32(), t.ty(r.u32()));
-            let (pool, paths, syms) = self.tables();
-            let body = Body::read_told(r, (pool, paths, syms), told)?;
-            let mut w = Message::new(told);
-            self.give_owned(body, reader, ty, given, &mut w)?;
-            return Some(w.stated());
-        }
         let t = self.read_told(r, told)?;
         let had = told.types().len();
         let mut w = Message::new(told);
@@ -340,20 +333,6 @@ impl Env<'_> {
                 let node = (t.def(r.u32())?, t.list(r.u32())?);
                 self.answer_instance(kind, node, given, w)
             }
-            "c_supplied" => {
-                match self.supplied_family(t.def(r.u32())?, t.ty(r.u32())?) {
-                    Ok(family) => {
-                        if let Some(family) = opt(family, w) {
-                            return self.rows(w, |rows| {
-                                rows.defs(&family);
-                                Some(())
-                            });
-                        }
-                    }
-                    Err(error) => Self::give_error(error, given, w),
-                }
-                Some(())
-            }
             "c_build" => {
                 w.u64(self.build_id());
                 Some(())
@@ -391,14 +370,31 @@ impl Env<'_> {
                 let nodes = (0..r.u32()).map(|_| Some((t.def(r.u32())?, t.list(r.u32())?)));
                 let nodes: Vec<Node> = nodes.collect::<Option<_>>()?;
                 let (&(item, args), callees) = nodes.split_first()?;
-                let (fact, declared) = (r.u32() != 0, r.u32() != 0);
+                let (kind, declared) = (r.u32(), r.u32() != 0);
                 self.own_callees(callees);
                 let settling = Settling {
-                    marking: self.marking(item, fact, args),
+                    // 2 is a written body that all of its item's instances
+                    // share, and 1 a fact's.
+                    marking: match kind {
+                        2 => Marking::Template,
+                        _ => self.marking(item, kind == 1, args),
+                    },
                     declared,
                     silent: false,
                 };
                 self.own_words(item, settling, w);
+                Some(())
+            }
+            "c_written" => {
+                let node = (t.def(r.u32())?, t.list(r.u32())?);
+                let (reader, wire) = (r.u8(), r.blob());
+                self.give_written(node, reader, wire, given, w)
+            }
+            "c_store" => {
+                let place = given.places.get(r.u32() as usize)?;
+                let (reads, wire) = (Reads::of(r.blob()), r.blob());
+                let body = self.store_written(place, reads, wire)?;
+                w.u32(given.hold(Arc::new(body)));
                 Some(())
             }
             "c_closure" => {
@@ -431,39 +427,36 @@ impl Env<'_> {
         Some(())
     }
 
-    /// The body that the stage wrote, after the ownership passes. A call's
-    /// body (0) is its number alone: its one call is known, so only the link
-    /// reads the owned form. So is that of an instance at `ty` (1) whose
-    /// scan by an earlier build stands. A dispatcher (2) goes whole.
-    fn give_owned(
+    /// The number of the owned form that an earlier build kept of a body the
+    /// stage wrote, after 1 where `reader` (`pkg.mono.env.Reads`) needs no
+    /// more: a call's body (0) is for the link, and so is that of an instance
+    /// (1) whose scan by an earlier build stands. After 2, its form follows.
+    /// After 0, the number is of the place to keep one at.
+    fn give_written(
         &self,
-        body: Body,
-        reader: u32,
-        ty: Option<Ty>,
+        node: Node,
+        reader: u8,
+        wire: &[u8],
         given: &mut Given,
         w: &mut Message<'_>,
     ) -> Option<()> {
-        let (about, marking) = match ty {
-            Some(ty) => (self.run.pool.list(&[ty]), Marking::Instance),
-            None => (TyList::EMPTY, Marking::Template),
-        };
-        let item = body.item;
-        let body = match self.owned_generated(body, about, marking) {
+        let body = match self.kept_written(node, wire)? {
             Ok(body) => Arc::new(body),
-            Err(error) => {
-                Self::give_error(error, given, w);
+            Err(place) => {
+                given.places.push(place);
+                w.u8(0);
+                w.u32(u32_of(given.places.len() - 1));
                 return Some(());
             }
         };
-        let scanned = || !self.kept_scans(&[self.node(item, about)]).is_empty();
-        if reader == 0 || reader == 1 && scanned() {
-            w.u8(3);
-            w.u32(given.hold(body));
+        let scanned = || !self.kept_scans(&[self.node(node.0, node.1)]).is_empty();
+        let known = reader == 0 || reader == 1 && scanned();
+        w.u8(if known { 1 } else { 2 });
+        w.u32(given.hold(Arc::clone(&body)));
+        if known {
             return Some(());
         }
-        w.u8(1);
-        w.u32(1);
-        self.give_body(Some(&body), &body, given, w)
+        self.tell_body(&body, w).ok()
     }
 
     /// A byte that is 2, then the error's number.

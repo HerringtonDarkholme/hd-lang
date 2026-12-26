@@ -32,7 +32,7 @@ use super::own_answers::{Decided, Member};
 use super::{Env, LazyBody, ProgramTables, Run, lock};
 
 mod facts;
-mod made;
+pub(super) mod made;
 pub(super) mod names;
 mod program;
 pub(crate) mod reads;
@@ -40,7 +40,6 @@ pub(crate) mod recorded;
 mod reuse;
 mod rounds;
 pub(super) mod scans;
-pub(super) mod supplied;
 pub(super) mod walk;
 
 thread_local! {
@@ -371,23 +370,6 @@ impl Env<'_> {
         (def, pool.list(&all))
     }
 
-    /// The generated family and the index of the body that instance
-    /// `(def, args)` runs, where `def` is a `Structure` method or a hidden
-    /// tuple factory: collection chose it as supplied at self type
-    /// `args[0]` (`hd_mono` `supplied_target`, a `dbg` body's private
-    /// structure included), so no selection is asked again here. `None`
-    /// for any other item. Cost: one family probe
-    /// (`raw_supplied_family`, memoized per method and self type).
-    pub(super) fn supplied_member(
-        &self,
-        (def, args): Node,
-    ) -> Option<(std::sync::Arc<super::SuppliedFamily>, usize)> {
-        let &target = self.run.pool.list_items(args).first()?;
-        let family = self.raw_supplied_family(def, target).ok()??;
-        let at = *family.index.get(&def)?;
-        Some((family, at))
-    }
-
     /// A lifted generic local function's own body shows as `path#k` in
     /// the own and WAT views.
     fn render_lifted(&self, (def, args): Node, owned: &Body) {
@@ -562,7 +544,6 @@ impl Env<'_> {
                 },
                 body,
                 args,
-                told: true,
             });
         }
         let made = self.own_passes(&members, recursive, reads)?;

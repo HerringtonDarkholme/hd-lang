@@ -22,7 +22,6 @@ use hd_types::{Ty, TyList};
 
 use super::Env;
 use super::opt_stage::Message;
-use super::own::Node;
 
 /// One word, a bit for each of `bits` in order.
 pub(super) fn flags(bits: &[bool]) -> u32 {
@@ -259,7 +258,6 @@ impl Env<'_> {
             "impls" => self.impls_of(r, t, w)?,
             "plans" => self.plans_of(r, t, w)?,
             "body" | "sole_caller" | "constant" => self.body_answer(kind, r, t, w)?,
-            "member" => self.family_answer((t.def(r.u32())?, t.list(r.u32())?), w)?,
             "source" => self.write_source(t.def(r.u32())?, w),
             _ => return None,
         }
@@ -335,8 +333,6 @@ impl Env<'_> {
             hd_iface::put_item(w, tables, item).ok()?;
         } else {
             w.u32(tables.def(self.generics_owner(def)));
-            let gives = super::lock(&self.p.supplied_rets).get(&def).copied();
-            w.u32(gives.map_or(Some(NONE), |t| tables.ty(t).ok())?);
         }
         let Some(body) = typed else {
             return Some(());
@@ -489,18 +485,6 @@ impl Env<'_> {
         }
         let init = self.constant_init(def, &mut w.reads);
         self.write_def(init.unwrap_or(DefId::NONE), w);
-        Some(())
-    }
-
-    /// The body that the compiler wrote for an instance, and whether a caller
-    /// may copy it (`pkg.program.build.Build.family_body`).
-    fn family_answer(&self, node: Node, w: &mut Message<'_>) -> Option<()> {
-        let family = self.supplied_member(node);
-        let code = family.as_ref().map(|(f, at)| (&f.bodies[*at], f.hash));
-        self.write_code(code, w)?;
-        if let Some((family, at)) = &family {
-            w.u8(u8::from(*at < family.copied));
-        }
         Some(())
     }
 

@@ -144,14 +144,26 @@ impl Reads:
         let .Some(job) = self.open.pop() else:
             return []
         self.open.push(frame())
-        # The walk's own turn: what it has seen is what it stamped.
-        walk := self.turn + 1
+        # The walk's own turn, before that of the next job's frame.
         self.turn += 2
         self.current = self.turn
+        self.gathered(&job.notes, &job.inner, self.turn - 1)
+
+    ## The notes that closed frame `id` read, in order; none for `NONE`.
+    pub fn notes_of(&mut self, id: u32) -> List[u32]:
+        if id == NONE:
+            return []
+        self.turn += 1
+        self.gathered(&[], &[id], self.turn)
+
+    # `notes` and those of the frames `inner` reaches, each once, in order:
+    # what turn `walk` has seen is what it stamped. What a frame still open
+    # noted before may be noted there again.
+    fn gathered(&mut self, notes: &List[u32], inner: &List[u32], walk: u32) -> List[u32]:
         let mut out: List[u32] = []
         let mut left: List[u32] = []
-        fresh(&job.notes, walk, &mut self.noted, &mut out)
-        fresh(&job.inner, walk, &mut self.taken, &mut left)
+        fresh(notes, walk, &mut self.noted, &mut out)
+        fresh(inner, walk, &mut self.taken, &mut left)
         while true:
             let .Some(id) = left.pop() else:
                 break
@@ -196,6 +208,24 @@ tests:
         r.take_in(inner)
         assert_equal(r.take(), [2])
         assert_equal(r.take(), [])
+
+    it("gives one closed frame's notes while the job goes on"):
+        let mut r = reads()
+        r.note(5)
+        r.begin()
+        r.note(4)
+        r.begin()
+        r.note(2)
+        _ := r.end()
+        outer := r.end()
+        assert_equal(r.notes_of(outer), [2, 4])
+        assert_equal(r.notes_of(outer), [2, 4])
+        assert_equal(r.notes_of(NONE), [])
+        # What was gathered is still the job's, once.
+        r.note(4)
+        r.note(5)
+        r.take_in(outer)
+        assert_equal(r.take(), [2, 4, 5])
 
     it("keeps a repeated note in each frame that read it"):
         let mut r = reads()

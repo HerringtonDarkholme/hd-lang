@@ -2597,3 +2597,8 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2026-12-26 | store keys (#3384) | name | A struct with a private field made by `Naming {}` in another module. | `private-member` | Yes | A function that makes it. | Opus 5.6 |
 | 2026-12-26 | store keys (#3384) | reference | `paths.def_module(paths.item(..))`: the argument writes what the call reads. | `conflicting-access` | Yes | The argument in a name first. | Opus 5.6 |
 | 2026-12-26 | store keys (#3384) | std | `paths.path(def)`, a method of the Rust type that this one ports. | `unknown-method` | Partly: it does not name `display`. | A comparison of the modules. | Opus 5.6 |
+| 2026-12-26 | generated families (#3384) | module | `program/written.hd` used `mono/remote.hd`, which uses `program/build.hd`, which uses `program/written.hd`. | `module-cycle` | Yes | The function moved to `Build`, which each of them has. | Opus 5.6 |
+| 2026-12-26 | generated families (#3384) | logic | `paths.find(structure, MEMBER, "walk")?` for a name that another stage had made: this one had not yet, and gave no body. | None: 9 of the driver's tests failed on it. | No | `paths.intern`, and a test with fresh paths. | Opus 5.6 |
+| 2026-12-26 | generated families (#3384) | types | `"${names}"` of a `List[string]`. | `unsatisfied-trait-bound` | Yes: it names `debug`. | `debug(names)`. | Opus 5.6 |
+| 2026-12-26 | written bodies (#3384) | types | `pool.list([ty])` for a parameter of type `&List[u32]`. | `type-mismatch` | Yes | `&[ty]`. | Opus 5.6 |
+| 2026-12-26 | written bodies (#3384) | name | `made := make()`, then `made := made?` two lines on. | `duplicate-binding` | Yes | Another name. | Opus 5.6 |
