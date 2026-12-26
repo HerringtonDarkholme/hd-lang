@@ -123,8 +123,10 @@ HD_CONFORMANCE_ENGINE=wasmtime cargo test --features wasmtime -p hd_driver --tes
 The version-cut command, binary workflow, draft validation and recovery
 procedure are in [RELEASING.md](../RELEASING.md).
 
-Release archives contain `hd`, `.node-version`, and the original plain
-`lib/std` tree with `hd-std.manifest`. The binary contains no std sources.
+Release archives contain `hd`, `.node-version`, the original plain
+`lib/std` tree with `hd-std.manifest`, and `lib/stages`, the machine code of
+the compiler's own stages (`crates/hd_command/DESIGN.md`). The binary contains
+no std sources.
 The manifest supplies source hashes and lexical facts generated at build
 time, and the hashes of the files std's documentation includes
 (`cli.doc.include.std`); native commands read only the files they need. `HD_STD`

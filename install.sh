@@ -7,7 +7,7 @@
 #   HD_VERSION  release tag to install, for example v0.0.8 (default: latest)
 #   HD_INSTALL  installation directory (default: ~/.local/hd)
 #
-# The archive holds `hd` and its matching `lib/std`; the whole directory is
+# The archive holds `hd` and its matching `lib/`; the whole directory is
 # replaced, as an upgrade must replace both together. Windows: use install.ps1.
 set -eu
 
