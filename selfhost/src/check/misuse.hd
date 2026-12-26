@@ -11,7 +11,7 @@ use pkg.check.advice.unknown_method
 use pkg.check.body.{Ck, Declined}
 use pkg.check.normalize.rigid
 use pkg.check.report.{REPORTED, above, meet_declared, report, shown}
-use pkg.resolve.item.{Field, TEMPLATE, TUPLE_TEMPLATE, UNION_TEMPLATE}
+use pkg.resolve.item.{Field, MustUse, TEMPLATE, TUPLE_TEMPLATE, UNION_TEMPLATE}
 use pkg.resolve.src.Span
 use pkg.resolve.suggest.{best_of, did_you_mean, near}
 use pkg.syntax.kind.{ASSIGNMENT_STMT, PATH_EXPR, TYPE_ARGS_EXPR}
@@ -290,11 +290,32 @@ fn mentions(pool: &Pool, t: u32, def: u32) -> bool:
             _ => pool.children(at, &mut work)
     false
 
+## The `@must_use` line of the function or the type `def`.
+pub fn must_use(ck: &Ck, def: u32) -> MustUse?:
+    match &ck.m.u.item(def)?.data:
+        .Fn(_, attrs) => attrs.must_use
+        .Struct(_, attrs) => attrs.must_use
+        .Enum(_, _, attrs) => attrs.must_use
+        .Newtype(_, _, attrs) => attrs.must_use
+        .Builtin(attrs) => attrs.must_use
+        _ => .None
+
 ## The value of the type `t` is dropped, though it must be used
-## (`flow.must-use.discard`); a `call`'s result when its function says so.
-pub fn discarded(ck: &mut Ck, t: u32, call: bool, n: usize) -> void:
-    what := if call: "the result of this call" else: "a ${shown(ck, t)} value"
-    report(ck, "discarded-must-use-value", n, "$what is discarded; handle it or write `_ := ...`")
+## (`flow.must-use.discard`), or is the result of `call`, a function that says
+## so. Each declared message follows, the function's first
+## (`flow.must-use.message`).
+pub fn discarded(ck: &mut Ck, t: u32, call: u32?, n: usize) -> void:
+    let mut message = match call:
+        .Some(def) => "the result of `${ck.names.display_name(def)}`"
+        .None => "a ${shown(ck, t)} value"
+    message += " is discarded; handle it or write `_ := ...`"
+    of := ck.nominal(t).map(fn(d): d._0)
+    for asked in [call, of]:
+        let .Some(def) = asked else:
+            continue
+        for text in must_use(ck, def).and_then(fn(m): m.message):
+            message += ": ${ck.names.text(text)}"
+    report(ck, "discarded-must-use-value", n, message)
 
 ## What the cast of a value of type `t` to `to` is (`types.cast.nonnumeric`).
 pub fn no_cast(ck: &mut Ck, t: u32, to: u32, numeric: bool, n: usize) -> void:
