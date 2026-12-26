@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use hd_base::wire::{Reader, Writer};
 use hd_base::work::Counter;
-use hd_base::{Hash128, NotImplemented, SliceSort as _, Stage, StageResult, WasmTarget};
+use hd_base::{DefId, Hash128, NotImplemented, SliceSort as _, Stage, StageResult, WasmTarget};
 use hd_opt::inline::CopyReads;
 use hd_tir::ir::Body;
 use hd_tir::own::Writes;
@@ -58,8 +58,13 @@ const SITES: u8 = 9;
 #[cfg(feature = "testing")]
 pub(super) const CALLS: u8 = 8;
 pub(super) const TABLES: u8 = 10;
-pub(super) const LAYOUTS: u8 = 12;
 pub(super) const WRITE: u8 = 11;
+pub(super) const LAYOUTS: u8 = 12;
+const TYPES: u8 = 13;
+
+/// Of each declaration asked about, the keys that its row requires; and each
+/// type asked about, closed ([`Env::told_types`]).
+type TypeAnswers = (Vec<Vec<Ty>>, Vec<Option<Ty>>);
 
 /// Which traversal every caller of an instance shares, whose hooks the stage
 /// copies into it first.
@@ -376,6 +381,32 @@ impl Env<'_> {
         plain("the calls of a body", made)
     }
 
+    /// The keys that `defs`' rows require, and each of `types` with its
+    /// projections and hidden types replaced; `None` for one the program does
+    /// not settle (`pkg.program.job.Stage.type_answers`).
+    pub(super) fn told_types(&self, defs: &[DefId], types: &[Ty]) -> StageResult<TypeAnswers> {
+        let ask = |w: &mut Message<'_>| {
+            w.u8(TYPES);
+            let named = self.rows(w, |rows| {
+                rows.count(defs.len());
+                for &def in defs {
+                    rows.def(def);
+                }
+                rows.count(types.len());
+                types.iter().try_for_each(|&t| rows.ty(t))
+            });
+            named.ok_or_else(|| "a type has no wire form".to_owned())
+        };
+        self.told_job("the types of a program", ask, |r, told| {
+            let t = self.read_told(r, told)?;
+            let keys = defs
+                .iter()
+                .map(|_| (0..r.u32()).map(|_| t.ty(r.u32())).collect())
+                .collect::<Option<_>>()?;
+            Some((keys, types.iter().map(|_| t.ty(r.u32())).collect()))
+        })
+    }
+
     /// Runs a job that is about no one body, whose result names no type.
     fn plain_job<T>(
         &self,
@@ -602,9 +633,8 @@ impl Env<'_> {
             w.bytes.extend(answer.unwrap_or_default());
             return w.bytes;
         }
-        // A kept answer is the ownership view's, never a link's.
         self.noted(notes, || {
-            let answer = self.owning(|| self.opt_answer(request, told));
+            let answer = self.opt_answer(request, told);
             (answer.unwrap_or_default(), true)
         })
     }

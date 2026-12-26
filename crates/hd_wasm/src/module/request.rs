@@ -26,10 +26,10 @@ const VERSION: u32 = 5;
 
 /// The bits of an instance's flags word.
 mod flags {
-    pub const COLD: u32 = 1;
-    pub const NEVER: u32 = 1 << 1;
-    pub const RUNTIME: u32 = 1 << 2;
-    pub const COLLECTOR: u32 = 1 << 3;
+    pub(crate) const COLD: u32 = 1;
+    pub(crate) const NEVER: u32 = 1 << 1;
+    pub(crate) const RUNTIME: u32 = 1 << 2;
+    pub(crate) const COLLECTOR: u32 = 1 << 3;
 }
 
 /// The link of one input of a REPL session: what its earlier modules define,
@@ -52,7 +52,6 @@ pub(crate) fn encode(
     input: &Input<'_>,
     m: &mut Module,
     keys: Option<&crate::units::Keys<'_, '_>>,
-    layouts: u64,
     units: Vec<Made>,
     tools: bool,
     epoch: Option<Epoch<'_>>,
@@ -111,12 +110,12 @@ pub(crate) fn encode(
         m.queue_shim(request);
     }
     let at = o.w.bytes.len();
-    let mut shims = emission::shim_units(input, m, keys, layouts)?;
+    let mut shims = emission::shim_units(input, m, keys)?;
     let mut made = 0u32;
     while let Some(request) = m.shim_queue.pop() {
         // ruled out: `shim_units` follows every request of every unit.
-        let unit = emit::required(shims.remove(&request.4), "a requested count shim");
-        emission::put_shim_sym(input, &request, unit.width, &mut o);
+        let unit = emit::required(shims.remove(&request.key), "a requested count shim");
+        emission::put_shim_sym(&request, unit.width, &mut o);
         settle(m, &unit);
         put_unit(&unit, &mut o);
         made += 1;

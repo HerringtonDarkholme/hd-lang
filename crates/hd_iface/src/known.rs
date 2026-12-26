@@ -14,7 +14,7 @@ use hd_types::BoundaryItems;
 pub const CORE_MODULE: &str = "std.core";
 /// `Marker`, `Send` and `Wire` (`module.marker.std`), `Inspectable`,
 /// `Structure` and its records, `annotate`, and the call-site decoders.
-pub const META_MODULE: &str = "std.meta";
+pub(crate) const META_MODULE: &str = "std.meta";
 /// `std.remote`, whose language items stubs and dispatchers name.
 pub const REMOTE_MODULE: &str = "std.remote";
 pub(crate) const TASK_MODULE: &str = "std.task";
@@ -26,13 +26,13 @@ pub const ENGINE_MODULE: &str = "std.testing.engine";
 pub const ENTRY_MODULE: &str = "std.rt.entry";
 pub(crate) const CHECKED_MODULE: &str = "std.rt.checked";
 pub const RUNTIME_MODULE: &str = "std.rt";
-pub const FORMAT_MODULE: &str = "std.format";
+pub(crate) const FORMAT_MODULE: &str = "std.format";
 pub(crate) const HASH_RUNTIME_MODULE: &str = "std.rt.hash";
 /// The modules of the collections whose raw buffers std walks, each with
 /// its walk; `std.collections` re-exports the types.
 /// The module of std's inherent `List` methods.
-pub const LIST_MODULE: &str = "std.collections.list";
-pub const MAP_MODULE: &str = "std.collections.map";
+pub(crate) const LIST_MODULE: &str = "std.collections.list";
+pub(crate) const MAP_MODULE: &str = "std.collections.map";
 pub(crate) const OPTION_MODULE: &str = "std.option";
 pub(crate) const RESULT_MODULE: &str = "std.result";
 pub(crate) const TEXT_MODULE: &str = "std.text";
@@ -403,41 +403,6 @@ impl KnownItems {
             pool.list(&[value, bytes]),
         ));
         pool.fn_led(f, Ty::BOOL, Some((result, false))).unwrap_or(f)
-    }
-
-    /// A struct declaration.
-    #[must_use]
-    pub fn is_struct(&self, item: &crate::Item) -> bool {
-        matches!(item.data, crate::ItemData::Struct(_, _))
-    }
-
-    /// The sealed traits the solver's compiler-supplied rows answer
-    /// (`crates/hd_check/DESIGN.md` (trait solver) §3.9).
-    #[must_use]
-    pub fn sealed(&self) -> hd_types::solver::SealedTraits {
-        hd_types::solver::SealedTraits {
-            any: self.any,
-            any_val: self.any_val,
-            any_ref: self.any_ref,
-            inspectable: self.inspectable,
-            tuple: self.tuple,
-            fn_trait: self.fn_trait,
-            fn_mut_trait: self.fn_mut_trait,
-            structure: self.structure,
-            union_type: self.union_type,
-            static_bound: self.static_bound,
-            copy: self.copy,
-            clone: self.clone,
-            list: self.list,
-            map: self.map,
-            suspend: self.suspend,
-            marker: self.marker,
-            send: self.send,
-            sync: self.sync,
-            wire: self.wire,
-            remote: self.remote,
-            ptr: self.ptr,
-        }
     }
 
     /// Every known item, by its path. The ids exist whether or not the run

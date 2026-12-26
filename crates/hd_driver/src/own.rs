@@ -28,7 +28,7 @@ use hd_base::{DefId, Hash128, NotImplemented, StableHasher, Stage, StageResult};
 use hd_mono::ProgramEnv;
 use hd_opt::steps::{Input::Release, Step};
 use hd_tir::ir::Body;
-use hd_tir::own::{Pass, Summary, Tri, Uncopied, Writes};
+use hd_tir::own::{Summary, Tri, Uncopied, Writes};
 use hd_types::{InternPool, Ty, TyData, TyList};
 
 use self::supplied::GeneratedBody;
@@ -130,11 +130,12 @@ pub(super) enum Marking {
 }
 
 /// What the ownership passes do to their input first: they mark it, and
-/// `lent`, they make its result borrowed (`pkg.own.return_loan`).
+/// where its parameters and result are still its item's `declared` ones,
+/// they may make its result borrowed (`pkg.own.return_loan`).
 #[derive(Clone, Copy)]
 pub(super) struct Settling {
     pub(super) marking: Marking,
-    pub(super) lent: bool,
+    pub(super) declared: bool,
     /// Whether the walk found that the input writes nothing its caller
     /// reaches: a build that verifies holds the output to it.
     pub(super) silent: bool,
@@ -218,13 +219,6 @@ impl Summaries {
     }
 }
 
-/// One run's shared Copy answers and associated-type normal forms.
-#[derive(Default)]
-pub(super) struct CopyFacts {
-    memo: HashMap<Ty, hd_check::CopyAnswer>,
-    normal: hd_types::solver::ConcreteNorm,
-}
-
 /// The most bytes a room holds on `target`, which bounds a list's length
 /// (`pkg.program.types.Types.field_max`): its block's pages, with the
 /// 128 KiB the allocator keeps, fit the target's address space
@@ -263,229 +257,16 @@ impl Env<'_> {
             .get()
             .is_some_and(|roots| roots.contains(&item))
     }
-
-    /// Whether a value of `ty` may be copied (`ref.copy.structure`): `No`
-    /// when it holds a type declared `!Copy` by value, `Maybe` when it
-    /// holds a type parameter without a `Copy` bound, which an instance
-    /// decides. A `&mut` counts as copied here: a copy of one is a reborrow,
-    /// which takes no count.
-    pub(super) fn copies(&self, ty: Ty) -> Tri {
-        let run = self.run.layout_key;
-        if let Some(known) = thread_facts(run, |f| f.copies.get(&ty).copied()) {
-            return known;
-        }
-        let answer = self.copies_in_run(ty);
-        thread_facts(run, |f| f.copies.insert(ty, answer));
-        answer
-    }
 }
+
+impl Env<'_> {}
 
 impl Env<'_> {
-    /// Runs `f` in the ownership view: as ownership work ([`OwnWork`]),
-    /// over the run's layout cache, never a link's
-    /// ([`hd_mono::held::cached_apart_for_run`]). The run memoizes the policy
-    /// the passes and emission share (a parameter's mode, a function
-    /// input, a type's counted and drop facts, a return loan) once per
-    /// type, for every caller; each answer is made here, so it is the
-    /// passes' answer whether they or a link asked first. A closure's own
-    /// type is its signature's function value here and its tuple in a
-    /// link (`Env::closure_repr`), so an answer a link made first gave
-    /// emission another convention than the body's passes had (#2641).
-    /// Cost: O(1) in ownership work, else a swap of the thread's layout
-    /// caches per memo miss.
-    pub(super) fn owning<R>(&self, f: impl FnOnce() -> R) -> R {
-        let _work = OwnWork::enter();
-        hd_mono::held::cached_apart_for_run(self.run.layout_key, f)
-    }
-
-    /// Whether a value of `t` holds a `std.rt.Drop` value
-    /// ([`hd_mono::held::holds_drop_in`]), over the run's memo: the growing
-    /// types of many bodies (`W^i` in the instance for level `i` of a
-    /// generic nest) cost each new type once, not its depth (#1912).
-    pub(crate) fn holds_drop_value(&self, t: Ty) -> bool {
-        let run = self.run.layout_key;
-        if let Some(known) = thread_facts(run, |f| f.drops.get(&t).copied()) {
-            return known;
-        }
-        let answer = self.owning(|| {
-            let mut memo = lock(&self.run.drop_types);
-            hd_mono::held::holds_drop_in(&self.run.pool, self, t, &mut memo)
-        });
-        thread_facts(run, |f| f.drops.insert(t, answer));
-        answer
-    }
-
-    /// [`Env::copies`] from the run's memo, under its lock.
-    fn copies_in_run(&self, ty: Ty) -> Tri {
-        let mut query = lock(&self.run.copy_types);
-        let CopyFacts { memo, normal } = &mut *query;
-        let mut answered = Vec::new();
-        let answer = hd_check::copy_answer(
-            self.run.pool.types(),
-            &|d| self.p.items.get(d),
-            self.run.known.copy,
-            ty,
-            &mut |t| {
-                normal
-                    .normalize(self.run.pool.types(), self.impls, t)
-                    .unwrap_or(t)
-            },
-            &mut |t| {
-                memo.get(&t).copied().or_else(|| {
-                    self.run
-                        .memo
-                        .copy_blocker(t)
-                        .filter(|blocker| {
-                            blocker.is_none_or(|t| {
-                                !matches!(self.run.pool.get(t), TyData::Ref { counted: false, .. })
-                            })
-                        })
-                        .map(|blocker| hd_check::CopyAnswer {
-                            blocker,
-                            open: false,
-                        })
-                })
-            },
-            &mut |t, answer| answered.push((t, answer)),
-        );
-        memo.extend(answered);
-        memo.insert(ty, answer);
-        match answer.blocker {
-            None => Tri::Yes,
-            Some(t)
-                if matches!(
-                    self.run.pool.get(t),
-                    TyData::Param(_) | TyData::Assoc { .. }
-                ) =>
-            {
-                Tri::Maybe
-            }
-            Some(_) => Tri::No,
-        }
-    }
-}
-
-/// The run's layout memo (`Run::own_types`): one [`TypeFacts`] per type,
-/// in a table indexed by the type's id, as Cranelift's `SecondaryMap`
-/// keeps a fact per entity. The ownership passes ask a fact of a value's
-/// type at each instruction they visit, so a question is one index, not a
-/// hash. A body-local type (`Ty::is_local`), which no pool index names,
-/// keeps its entry in a map.
-#[derive(Debug, Default)]
-pub struct TypeTable {
-    pub global: Vec<Option<TypeFacts>>,
-    pub local: HashMap<Ty, TypeFacts>,
-}
-
-impl TypeTable {
-    #[must_use]
-    pub fn get(&self, t: Ty) -> Option<&TypeFacts> {
-        if t.is_local() {
-            self.local.get(&t)
-        } else {
-            self.global.get(index(t))?.as_ref()
-        }
-    }
-
-    /// The entry of `t`, which says nothing yet where it is a new one.
-    pub fn entry(&mut self, t: Ty) -> &mut TypeFacts {
-        if t.is_local() {
-            return self.local.entry(t).or_default();
-        }
-        let i = index(t);
-        if i >= self.global.len() {
-            // Doubling growth: amortized O(1) per entry.
-            self.global.resize((i + 1).max(2 * self.global.len()), None);
-        }
-        self.global[i].get_or_insert_default()
-    }
-}
-
-/// A pool type's index in [`TypeTable`].
-fn index(t: Ty) -> usize {
-    // A `u32` id fits `usize` on hd's 32- and 64-bit hosts, as
-    // `hd_base`'s `idx` reads its ids.
-    t.0 as usize
-}
-
-/// One type's entry in the run's layout memo (`Run::own_types`), keyed by
-/// type id: how a parameter of the type takes its argument, each fact kept
-/// the first time it is asked for.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct TypeFacts {
-    /// Whether it holds a counted leaf, and its reference ownership.
-    pub layout: Option<(bool, Option<bool>)>,
-    pub pass: Option<Pass>,
-}
-
-impl Env<'_> {
-    /// The declared type of value parameter `k` of a body with signature
-    /// `sig`, as the backend reads it: past the written ones, the hidden
-    /// call-site record, a `string`.
-    fn param_ty(&self, sig: &hd_iface::FnSig, k: usize) -> Ty {
-        sig.params.get(k).map_or(Ty::STRING, |&(_, t)| self.low(t))
-    }
-
     /// Whether `t` names a type parameter, an associated type or an opaque
     /// type, which an instance decides.
     pub(super) fn is_open(&self, t: Ty) -> bool {
         let types = self.run.pool.types();
         types.has_param(t) || types.has_assoc(t) || types.has_opaque(t)
-    }
-
-    /// How a parameter of declared type `t` takes its argument: owned when
-    /// it is a value, or may be one in an instance (a type parameter, an
-    /// associated type, a newtype over a type parameter); lent when it is
-    /// a local reference or holds nothing counted. Counted `*` references
-    /// are owned values too. Instance substitution preserves borrowing for
-    /// local `&` references and counting nothing for uncounted values.
-    pub(super) fn value_parameter(&self, t: Ty) -> Pass {
-        if let Some(hit) = lock(&self.run.own_types).get(t).and_then(|f| f.pass) {
-            return hit;
-        }
-        let (counted, reference) = match self.run.pool.get(t) {
-            TyData::Ref { counted, .. } => (counted, Some(counted)),
-            _ if self.is_open(t) => (true, None),
-            _ => self.layout_facts(t),
-        };
-        let answer = if counted && reference != Some(false) {
-            Pass::Owned
-        } else {
-            Pass::Lent
-        };
-        lock(&self.run.own_types).entry(t).pass = Some(answer);
-        answer
-    }
-
-    /// Whether a value of type `t`, which names no parameter, holds a
-    /// counted leaf, and its reference ownership (None for a value, false
-    /// for a local loan, true for a counted reference): one normalized kind
-    /// query per distinct type, with constant-time warm lookup.
-    fn layout_facts(&self, t: Ty) -> (bool, Option<bool>) {
-        if let Some(facts) = known_facts(self.run.layout_key, t).and_then(|f| f.layout) {
-            return facts;
-        }
-        let entry = lock(&self.run.own_types).get(t).copied();
-        if let Some(facts) = entry.and_then(|f| {
-            keep_facts(self.run.layout_key, t, f);
-            f.layout
-        }) {
-            return facts;
-        }
-        // The backend's queries may ask this run's other facts: no lock
-        // is held across them.
-        let pool = &self.run.pool;
-        let facts = self.owning(|| {
-            (
-                hd_mono::held::counted_type(pool, self, t),
-                hd_mono::held::reference_ownership(pool, self, t),
-            )
-        });
-        let mut memo = lock(&self.run.own_types);
-        let entry = memo.entry(t);
-        entry.layout = Some(facts);
-        keep_facts(self.run.layout_key, t, *entry);
-        facts
     }
 
     /// Owns the bodies `members` of one component ([`Env::own_in_stage`]).
@@ -626,17 +407,6 @@ impl Env<'_> {
         note_reads(&[init]);
         Some(init)
     }
-
-    /// The parameters `node` takes with no count by its declaration alone:
-    /// [`Env::lent_mask`] without the summary, which `node`'s own component
-    /// does not have while it is built. An answer the stage keeps must not
-    /// depend on when it was asked.
-    pub(super) fn declared_lends(&self, node: Node) -> u64 {
-        let returned = self
-            .return_loan_layout(node.0, node.1)
-            .map_or(0, |p| 1u64 << p);
-        returned | self.default_borrows(node)
-    }
 }
 
 impl Env<'_> {
@@ -719,8 +489,7 @@ impl Env<'_> {
     /// [`Env::fold_and_inline`]'s.
     pub(super) fn inlined_instance(&self, node: Node) -> StageResult<Option<Expanded>> {
         let _span = super::phase("collect: inline");
-        // The inliner asks a referent's layout per call site: once per run instead.
-        hd_mono::held::cached_for_run(self.run.layout_key, || self.instance_uncached(node))
+        self.instance_uncached(node)
     }
 
     /// Whether `def` is an intrinsic other than a `std.simd` one, whose
@@ -809,7 +578,6 @@ impl Env<'_> {
             self.render_lifted(node, &owned);
             return Ok(Some(owned));
         }
-        let _work = OwnWork::enter();
         let Some(Expanded { body, hash, .. }) = self.inlined_instance(node)? else {
             return Ok(None);
         };
@@ -908,7 +676,7 @@ impl Env<'_> {
             members.push(Member {
                 settling: Settling {
                     marking: self.marking(body.item, body.kind == hd_tir::BodyKind::Fact, args),
-                    lent: self.return_loan_layout(body.item, args).is_some(),
+                    declared: true,
                     silent: self.run.summarizes() && !writes,
                 },
                 body,
@@ -1016,56 +784,13 @@ impl Env<'_> {
         })
     }
 
-    /// [`Env::return_loan_layout`] of `node`, at its type arguments
-    /// `args`, once per run.
-    fn memo_return_loan(&self, node: Node, args: TyList) -> Option<u8> {
-        let item = node.0;
-        let run = self.run.layout_key;
-        if let Some(known) = thread_facts(run, |f| f.return_layouts.get(&node).copied()) {
-            return known;
-        }
-        let cell = lock(&self.run.own_return_layouts)
-            .entry(node)
-            .or_default()
-            .clone();
-        let answer = *cell.get_or_init(|| {
-            let parameter = self.return_loan_shape(item)?;
-            let signature = self.sig(item)?;
-            let declared = self.param_ty(signature, usize::from(parameter));
-            let ty = hd_mono::subst(&self.run.pool, self, item, args, declared);
-            let ret = hd_mono::subst(&self.run.pool, self, item, args, self.low(signature.ret));
-            [ret, ty]
-                .into_iter()
-                .all(|t| self.shared_value(t))
-                .then_some(parameter)
-        });
-        thread_facts(run, |f| f.return_layouts.insert(node, answer));
-        answer
-    }
-
-    /// Whether a value of `t` holds a count, copies, and drops nothing of
-    /// its own: a return can lend one.
-    fn shared_value(&self, t: Ty) -> bool {
-        // A generic body's open type may count, or drop, in an instance.
-        !self.is_open(t)
-            && self.layout_facts(t).0
-            && self.copies(t) == Tri::Yes
-            && !self.holds_drop_value(t)
-    }
-
-    pub(super) fn lent_mask(&self, node: Node) -> u64 {
-        self.declared_lends(node)
-            | (self.run.summaries.as_ref())
-                .and_then(|all| all.recorded.lent(self.run, node))
-                .unwrap_or(0)
-    }
-
-    /// What `node` receives lent, decided once after the whole-program
-    /// pass (`Env::own_program`); collection puts it on each call
+    /// What the whole-program pass (`Env::own_program`) decided that `node`
+    /// receives lent beside what its declaration lends
+    /// (`pkg.program.build.Build.lends`), which collection puts on each call
     /// (`hd_mono::Collected::decide_lending`). The decision only turns a
     /// lend into an owned pass, never the reverse: every answer read
     /// before it lends at least what it lends. Those answers are the
-    /// summary's mask ([`Env::lent_mask`], [`Env::summary_masks`]), which is
+    /// summary's mask ([`Env::summary_masks`]), which is
     /// final when its component is owned, before any caller's passes, and
     /// `own_program` only clears bits. A call compiled to lend
     /// an argument the decision passes owned gives it a count of its own
@@ -1073,14 +798,13 @@ impl Env<'_> {
     /// a copy it admitted replaces the call, and a call it keeps is such a
     /// call. The reverse would move a value the callee only borrows. A
     /// checked build asserts the rule.
-    pub(super) fn decided_lent_mask(&self, node: Node) -> u64 {
-        let fixed = self.declared_lends(node);
+    pub(super) fn program_lent(&self, node: Node) -> u64 {
         let Some(all) = &self.run.summaries else {
-            return fixed;
+            return 0;
         };
         let program = all.recorded.program_lent(node).unwrap_or(0);
         if self.run.checked() {
-            let summary = fixed | all.recorded.summary_lent(node).unwrap_or(0);
+            let summary = all.recorded.summary_lent(node).unwrap_or(0);
             assert!(
                 program & !summary == 0,
                 "{}: lending decided after collection lends {program:#x}, more than \
@@ -1088,70 +812,13 @@ impl Env<'_> {
                 self.run.names().path(node.0)
             );
         }
-        fixed | program
-    }
-
-    /// A default body's earlier arguments that do not copy, which it
-    /// borrows from its call (`crates/hd_tir/DESIGN.md` invariant 15): the
-    /// call passes them lent in every build, and the body moves none.
-    fn default_borrows(&self, (def, args): Node) -> u64 {
-        // A default is a body of its owner's, not a declaration: one that is
-        // declared is no default, and its caller reads nothing of its body.
-        if self.p.items.get(def).is_some() {
-            return 0;
-        }
-        // Whether any other body is a default's is no part of its text, so an
-        // edit to it leaves this answer as it is.
-        let (found, _) = reading(|| self.checked_body(def));
-        let Some((body, _)) = found.filter(|(b, _)| b.kind == hd_tir::BodyKind::Default) else {
-            return 0;
-        };
-        note_reads(&[def]);
-        let pool = &self.run.pool;
-        hd_tir::own::params(body)
-            .iter()
-            .take(64)
-            .enumerate()
-            .filter(|&(_, &l)| {
-                let ty = hd_mono::subst(pool, self, def, args, body.local_ty[l as usize]);
-                self.copies(ty) != Tri::Yes
-            })
-            .fold(0, |mask, (k, _)| mask | 1 << k)
+        program
     }
 }
 
 thread_local! {
     /// The bodies each running [`reading`] call has read, innermost last.
     static READS: RefCell<Vec<Vec<DefId>>> = const { RefCell::new(Vec::new()) };
-    /// Whether this thread is doing ownership work ([`OwnWork`]).
-    static OWN_WORK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// This thread's copies of the run's read-mostly answers it has read
-    /// ([`ThreadFacts`]).
-    static THREAD_FACTS: RefCell<ThreadFacts> = RefCell::new(ThreadFacts::default());
-}
-
-/// Marks this thread as doing ownership work until dropped, panic or not:
-/// a walk ([`Run::owned_bottom_up`]), a component's members, or a body's
-/// inlining and passes. Ownership work sees each closure type as its
-/// signature's function value (`Env::closure_repr`), so what it makes is
-/// the same whatever was owned before it or on another thread (#2485).
-pub(super) struct OwnWork(bool);
-
-impl OwnWork {
-    pub(super) fn enter() -> Self {
-        Self(OWN_WORK.replace(true))
-    }
-
-    /// Whether this thread is doing ownership work.
-    pub(super) fn active() -> bool {
-        OWN_WORK.get()
-    }
-}
-
-impl Drop for OwnWork {
-    fn drop(&mut self) {
-        OWN_WORK.set(self.0);
-    }
 }
 
 /// The one of `made`, which a component of one body gave.
@@ -1162,41 +829,6 @@ fn one<T>(made: Vec<StageResult<T>>) -> StageResult<T> {
 fn no_body() -> NotImplemented {
     // ruled out: a job gives a result for each body.
     NotImplemented::bug(Stage::Collect, "the passes gave no body")
-}
-
-/// One thread's copies of answers the run memoizes behind a mutex, and
-/// the run they are of (`Run::layout_key`): a warm read takes no lock, so
-/// the threads that own components do not queue on the run's tables
-/// (#2383). Each answer is fixed for the run once made, so a copy reads
-/// what the table would. Cost: one entry per type or instance a thread
-/// reads, in each map.
-#[derive(Default)]
-struct ThreadFacts {
-    run: u64,
-    /// `Run::own_types`. A type's facts never change once made, but its
-    /// layout facts are added later, so a copy without them asks the
-    /// table again.
-    types: HashMap<Ty, TypeFacts>,
-    /// `Run::drop_types` ([`Env::holds_drop_value`]).
-    drops: HashMap<Ty, bool>,
-    /// `Run::copy_types` (`Env::copies`).
-    copies: HashMap<Ty, Tri>,
-    /// `Run::own_return_layouts` ([`Env::return_loan_layout`]).
-    return_layouts: HashMap<Node, Option<u8>>,
-}
-
-/// Runs `f` over this thread's copies of run `run`'s facts, emptied
-/// first when they are another run's.
-fn thread_facts<R>(run: u64, f: impl FnOnce(&mut ThreadFacts) -> R) -> R {
-    THREAD_FACTS.with_borrow_mut(|facts| {
-        if facts.run != run {
-            *facts = ThreadFacts {
-                run,
-                ..ThreadFacts::default()
-            };
-        }
-        f(facts)
-    })
 }
 
 /// One strongly connected component [`Run::owned_bottom_up`] owns: its
@@ -1214,16 +846,6 @@ type Inlined = HashMap<Node, (walk::Form, Hash128, Option<Store>)>;
 
 /// [`Inlined`] with each body decoded, for the component's passes.
 type Decoded = HashMap<Node, (Body, Hash128, Option<Store>)>;
-
-/// Type `t`'s facts, when this thread has read them in run `run`.
-fn known_facts(run: u64, t: Ty) -> Option<TypeFacts> {
-    thread_facts(run, |f| f.types.get(&t).copied())
-}
-
-/// Keeps a copy of type `t`'s facts in run `run` for this thread.
-fn keep_facts(run: u64, t: Ty, entry: TypeFacts) {
-    thread_facts(run, |f| f.types.insert(t, entry));
-}
 
 /// Records reads of `defs` for the innermost [`reading`] call running.
 pub(super) fn note_reads(defs: &[DefId]) {
@@ -1259,31 +881,6 @@ pub(super) fn reading<T>(f: impl FnOnce() -> T) -> (T, Vec<DefId>) {
     (out, close_reading())
 }
 
-impl hd_types::lookup::UnitContext for Run<'_> {
-    fn get(&self, unit: usize) -> Option<&hd_types::lookup::UnitImpls> {
-        self.unit_impls.get(unit)?;
-        self.unit_impls(hd_base::UnitId::from_raw(u32::try_from(unit).ok()?))
-    }
-    fn units_at(
-        &self,
-        codes: [Option<u64>; 3],
-    ) -> Box<dyn Iterator<Item = (usize, &hd_types::lookup::UnitImpls)> + '_> {
-        let built = self.built_units.get_or_init(|| {
-            (0..self.table.units.len())
-                .map(super::u32_of)
-                .filter(|&u| self.unit_impls(hd_base::UnitId::from_raw(u)).is_some())
-                .collect()
-        });
-        Box::new(built.iter().filter_map(move |&u| {
-            let table = self.unit_impls(hd_base::UnitId::from_raw(u))?;
-            table
-                .table
-                .has_rows_at(codes)
-                .then_some((u as usize, table))
-        }))
-    }
-}
-
 impl Run<'_> {
     /// The body table's entry for `def`.
     pub(super) fn lazy_body<'p>(&self, p: &'p ProgramTables, def: DefId) -> Option<&'p LazyBody> {
@@ -1291,31 +888,9 @@ impl Run<'_> {
         p.body_entry(self.paths.hash(hd_base::PathId::from_raw(def.raw())), def)
     }
 
-    /// Runs `f` with the passes' view of the program: every `Env` is built
-    /// here. Its impls (`crates/hd_check/DESIGN.md` (trait solver) §3.2)
-    /// are owner lookup over every unit, read from the run's own table,
-    /// so no body pays for them: the built units' ids are listed once
-    /// per run. A test program's `tests:` impls are its own table
-    /// ([`ProgramTables::test_impls`]); a layout normalizes associated
-    /// types through them.
+    /// Runs `f` with the passes' view of the program.
     pub(super) fn with_env<T>(&self, p: &ProgramTables, f: impl FnOnce(&Env<'_>) -> T) -> T {
-        let view = hd_types::lookup::ImplView {
-            paths: &self.paths,
-            owners: self.owners(),
-            own: (!p.test_impls.def.is_empty()).then_some(&p.test_impls),
-            units: self,
-            universe: p.universe,
-            extra: &p.extra,
-            arity: &p.arity(),
-            hidden: hd_types::lookup::Unseen::default(),
-            plans: Some(self),
-        };
-        f(&Env {
-            run: self,
-            p,
-            impls: hd_types::solver::Impls::Owned(&view),
-            sealed: self.known.sealed(),
-        })
+        f(&Env { run: self, p })
     }
 
     /// Body `body`, with TIR hash `hash`, after the ownership passes, and
@@ -1328,7 +903,6 @@ impl Run<'_> {
         body: &Body,
         hash: Hash128,
     ) -> Option<((Body, Hash128), Vec<Node>)> {
-        let _work = OwnWork::enter();
         let mut callees = Vec::new();
         let owned = self.with_env(p, |env| {
             let start = Start {
@@ -1339,12 +913,10 @@ impl Run<'_> {
                 walks: false,
                 shared: Shared::None,
             };
-            // As in `Env::inlined_instance`: each layout once per run.
-            let Expanded { body, hash, facts } =
-                hd_mono::held::cached_for_run(self.layout_key, || {
-                    let _span = super::phase("collect: inline");
-                    env.fold_and_inline((body.item, TyList::EMPTY), &start)
-                })?;
+            let Expanded { body, hash, facts } = {
+                let _span = super::phase("collect: inline");
+                env.fold_and_inline((body.item, TyList::EMPTY), &start)
+            }?;
             callees = facts.callees;
             if self.summaries.is_none() {
                 return env.own_inlined(body, hash, TyList::EMPTY);
@@ -2021,7 +1593,6 @@ impl Run<'_> {
         while !batch.is_empty() {
             let serial = batch.len() == 1;
             let prepare = |&n: &Node| {
-                let _work = OwnWork::enter();
                 self.with_env(p, |env| {
                     let probe = lock(&p.probes).made.remove(&n);
                     let probe = probe.or_else(|| {
@@ -2115,7 +1686,6 @@ impl Run<'_> {
         batch.retain(|&n| seen.insert(n));
         while !batch.is_empty() {
             let made = hd_sched::par_map(&batch, |&n| {
-                let _work = OwnWork::enter();
                 if self.is_owned(p, n) || deep(&self.pool, &mut lock(&p.probes).depths, n) {
                     return None;
                 }
@@ -2181,7 +1751,6 @@ impl Run<'_> {
             return;
         }
         let _span = super::phase("collect: own bottom-up");
-        let _work = OwnWork::enter();
         // No step that records its reads asks for a walk, which would read
         // on other threads what the job's own reading wants
         // ([`reading`]).
@@ -2266,7 +1835,6 @@ impl Run<'_> {
         let mut fresh = fresh_callees(p, callees);
         while fresh.len() >= PROBE_BATCH {
             let got = hd_sched::par_map(&fresh, |&c| {
-                let _work = OwnWork::enter();
                 self.with_env(p, |env| {
                     let probe = self.probe_owned(env, c)?;
                     let next = probe.stored.as_ref().map(|stored| stored.callees.clone());
@@ -2356,7 +1924,6 @@ impl Run<'_> {
         let Some((members, recursive, bodies)) = lock(c).take() else {
             return;
         };
-        let _work = OwnWork::enter();
         // Release: the component from the store while every summary its
         // passes read answers the same (`reuse`).
         let key = (self.summaries.as_ref())

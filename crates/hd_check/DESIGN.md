@@ -1723,14 +1723,15 @@ schedule, and messages that name the root cause.
 
 ### 1.1 Who Owns What
 
-The solver lives in `hd_types::solver`; other crates call it rather than
-owning a second solver.
+The solver lives in `selfhost/src/types/solver.hd`; the checker, the header
+checks and collection call it rather than owning a second solver. The Rust
+signatures below show its shape.
 
 | Component | Owns | Does not own |
 | --- | --- | --- |
 | Resolution (`selfhost/src/resolve`) | impl heads, bound plans and derived heads in the interface; every header check that needs no solver: orphan, module ownership, targets, unconstrained parameters, sealed traits, per-member `dyn` availability, template placement, associated-type bindings | goals |
-| **Trait solver (`hd_types::solver`, this document)** | `Implements`, `Instantiations` and the trait part of `Methods`; canonical goals and the memo; selection for codegen (`select`, `normalize_concrete`); `FailInfo` | inference variables (it reads them, never writes them), diagnostic text, spans |
-| Candidate lookup (`hd_types::lookup`) | owner units, unowned rows, the candidate directory, impl universes | answers |
+| **Trait solver (`pkg.types.solver`, this document)** | `Implements`, `Instantiations` and the trait part of `Methods`; canonical goals and the memo; selection for codegen (`select`, `normalize_concrete`); `FailInfo` | inference variables (it reads them, never writes them), diagnostic text, spans |
+| Candidate lookup (`pkg.types.impls`) | owner units, unowned rows, the candidate directory, impl universes | answers |
 | Header checks (`header.hd`, for each module) | each impl's supertrait checks, newtype bases, delegation targets: goals under the item's environment ([crates/hd_iface/DESIGN.md §4.10.1](../hd_iface/DESIGN.md#4101-header-validation-stages)) | the answers |
 | Type checker (`hd_check`) | when to ask, environment elaboration, normalization of projections, applying learned bindings, pending goals, the instantiation choice by trial, every diagnostic | impl search |
 | Coherence (the `Coherence` task) | overlap across the program graph | goals |
@@ -1783,7 +1784,7 @@ declared bound and walks its supertraits (section 4.2), and
 `body::add_projection_bounds` adds a projection's associated-type bounds
 the first time a body names it.
 
-`TableSolver` implements it. Not in scope: implied bounds
+Not in scope: implied bounds
 ([Declared Bounds Are Not Implied](../../spec/lang/09-traits.md#declared-bounds-are-not-implied)),
 structural conformance, and any goal at run time.
 
@@ -2117,7 +2118,7 @@ under the impl's own bounds
 That check runs in the unit's `HeaderCheck(F)` stage, from headers and
 impl tables only, so a dependency's impls are checked even when its
 bodies are not. `hd_check::header` asks each supertrait `Implements` goal
-through `TableSolver` under the item's environment, with the unit's
+through the solver under the item's environment, with the unit's
 closure universe and no own table. The findings are cached in one `graph`
 entry per unit keyed by `hdr_key`. Supertrait bindings are not asked
 as `Project` goals; an `Overflow` in a header goal is
@@ -2787,7 +2788,7 @@ A tuple template instance is an `Impl` choice and needs none of its own.
 ### 8.3 What Codegen Does With It
 
 **Rule TS-6. Codegen selects at concrete types.**
-`TableSolver::select` solves a concrete `Implements` goal using the
+`select` solves a concrete `Implements` goal using the
 program's build context and shared memo, with its own
 `Fuel::BODY_DEFAULT` and the trait-depth limit. `apply_binds_in` resolves
 impl arguments during head matching. An unsuccessful selection is an

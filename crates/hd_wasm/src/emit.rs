@@ -2,7 +2,7 @@
 //! bodies ([`crate::ported`], `selfhost/src/emit`).
 
 use hd_base::{Hash128, InstId};
-use hd_mono::{Sub, Target, TargetKind};
+use hd_mono::Sub;
 use hd_tir::ir::{Body, Tag, local_flags};
 use hd_types::Ty;
 
@@ -24,8 +24,8 @@ pub(crate) fn required<T>(value: Option<T>, producer: &str) -> T {
     }
 }
 
-/// The key of the function that makes the call of adapter `id`, which does
-/// not forward ([`forwards`]), and its one `Call`; `b` is its body.
+/// The key of the function that makes the call of adapter `id`, which has
+/// a body of its own, and its one `Call`; `b` is its body.
 pub(crate) fn call_body(input: &Input<'_>, id: InstId, b: &Body) -> (Hash128, u32) {
     // cost: the same first-match scan, retaining instruction ids.
     // ruled out: collection built this body with one `Call`.
@@ -33,22 +33,6 @@ pub(crate) fn call_body(input: &Input<'_>, id: InstId, b: &Body) -> (Hash128, u3
     let mut k = hd_base::StableHasher::new("linear-adapter-call");
     k.hash(input.collected.table.key[id.idx()]);
     (k.finish(), hd_tir::ir::u32_of(at))
-}
-
-/// The call an adapter of `target` forwards to itself; `None` when it needs
-/// a call body ([`call_body`]).
-pub(crate) fn forwards<'t>(
-    input: &Input<'_>,
-    target: &'t Target,
-) -> Option<&'t hd_mono::CallTarget> {
-    match target {
-        Target::Call(ct)
-            if ct.kind == TargetKind::Instance && !input.env.transfer_adapter(ct.item, ct.args) =>
-        {
-            Some(ct)
-        }
-        _ => None,
-    }
 }
 
 /// The parameter types of instance `id` as its own body's locals have them,

@@ -29,9 +29,9 @@ use pkg.types.wire.Reader
 pub trait Passes:
     ## The folds and the inlining of `b`, its item's instance at `args`.
     fn fold(&self, b: &mut Body, args: u32, hash: Hash128) -> Result[void, string]
-    ## The ownership passes over `b`, as `how`, the words of an ownership
-    ## job, says.
-    fn own(&self, b: Body, how: &mut Reader) -> Result[Body, string]
+    ## The ownership passes over `b`, its item's instance at `args`, as
+    ## `how`, the words of an ownership job, says.
+    fn own(&self, b: Body, args: u32, how: &mut Reader) -> Result[Body, string]
     ## The instances whose bodies the calls of `b` run.
     fn runs(&self, b: &Body) -> List[(u32, u32)]
     fn cx(&self) -> Cx
@@ -259,7 +259,7 @@ impl Folding:
         words.push(if body.kind == KIND_FACT: 1 else: 0)
         words.push(if declared: 1 else: 0)
         let (mut how, _) = build.ask("c_settling", &tables, &words)
-        sound(self.passes.own(body, &mut how))
+        sound(self.passes.own(body, args, &mut how))
 
     # `body` with each value whose dynamic type a lookup proved. A lookup at
     # its slot has one downcast, of the element whose concrete type selected
