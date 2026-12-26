@@ -141,7 +141,6 @@ impl Env<'_> {
             "impls" => self.impls_of(r, t, w)?,
             "plans" => self.plans_of(r, t, w)?,
             "body" | "sole_caller" | "constant" => self.body_answer(kind, r, t, w)?,
-            "source" => self.write_source(t.def(r.u32())?, w),
             _ => return None,
         }
         Some(())
@@ -357,34 +356,5 @@ impl Env<'_> {
         let init = self.constant_init(def, &mut w.reads);
         self.write_def(init.unwrap_or(DefId::NONE), w);
         Some(())
-    }
-
-    /// Where item `def`'s checked body is from, for what the store calls the
-    /// instances made of it (`pkg.program.stored.Naming.source`). A name is a
-    /// part of a key, so it says no reads.
-    fn write_source(&self, def: DefId, w: &mut Message<'_>) {
-        let run = self.run;
-        let body = run.lazy_body(self.p, def);
-        let body = body.filter(|_| !self.collection_writes(def));
-        let source = body.and_then(|b| Some((b.wire.as_ref()?, b.tir_hash()?)));
-        let Some(((module, entry, at), hash)) = source else {
-            w.u8(0);
-            return;
-        };
-        let package = usize::from(run.table.modules[*module].package);
-        // The views show the owned form's node indices, which the body's own
-        // hash leaves out. Emission reads only whether one is present, so in
-        // any other build a body moved in its file keeps its entry.
-        let views = !run.host.render_tir.is_empty();
-        let std = package + 1 == run.table.packages.len();
-        let bits = [true, std, self.entry_root(def), run.fetched[package], views];
-        w.u8(u8::try_from(flags(&bits)).unwrap_or_default());
-        w.hash(hash);
-        if views {
-            let bytes = entry.get(at.clone()).unwrap_or_default();
-            let mut shown = hd_base::StableHasher::new("shown-body");
-            shown.bytes(bytes);
-            w.hash(shown.finish());
-        }
     }
 }
