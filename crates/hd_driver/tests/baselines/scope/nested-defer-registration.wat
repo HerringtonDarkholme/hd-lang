@@ -9,6 +9,74 @@
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
+  (func $nested#1 (param $env i32) (param $ctx i32)
+    ;; 8 |     defer(fn() -> void: log.push(+1))
+    local.get $env
+    i32.load $heap offset=4
+    local.tee $env
+    if
+      local.get $env
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $env
+        call $retain_known
+      end
+    end
+    local.get $env
+    i32.load $heap offset=8
+    local.set $ctx
+    local.get $env
+    i32.load $heap offset=4
+    local.get $ctx
+    i32.le_u
+    if
+      i32.const 1
+      i32.const -1
+      local.get $ctx
+      i32.sub
+      i32.gt_u
+      if
+        i32.const 16 ;; &"heap-exhausted"
+        i32.const 14
+        i32.const 341 ;; &"collection capacity does not fit the address space"
+        i32.const 50
+        i32.const 0
+        call_indirect $table0 (param i32 i32 i32 i32)
+        unreachable
+      end
+      local.get $env
+      local.get $ctx
+      i32.const 1
+      i32.add
+      call $"impl[T] List[T].reserve_for[i32]"
+    end
+    local.get $env
+    i32.load $heap
+    local.get $ctx
+    i32.const 4
+    i32.mul
+    i32.add
+    i32.const 1
+    i32.store $heap
+    local.get $env
+    local.get $ctx
+    i32.const 1
+    i32.add
+    i32.store $heap offset=8
+    local.get $env
+    if
+      local.get $env
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $env
+        call $rt:release_known
+      end
+    end
+  )
   (func $nested#2 (param $env i32) (param $ctx i32)
     ;; 10 |         defer(fn() -> void: log.push(+2))
     local.get $env
@@ -241,73 +309,5 @@
     i32.const 16
     i32.add
     global.set $stack
-  )
-  (func $nested#1 (param $env i32) (param $ctx i32)
-    ;; 8 |     defer(fn() -> void: log.push(+1))
-    local.get $env
-    i32.load $heap offset=4
-    local.tee $env
-    if
-      local.get $env
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $env
-        call $retain_known
-      end
-    end
-    local.get $env
-    i32.load $heap offset=8
-    local.set $ctx
-    local.get $env
-    i32.load $heap offset=4
-    local.get $ctx
-    i32.le_u
-    if
-      i32.const 1
-      i32.const -1
-      local.get $ctx
-      i32.sub
-      i32.gt_u
-      if
-        i32.const 16 ;; &"heap-exhausted"
-        i32.const 14
-        i32.const 341 ;; &"collection capacity does not fit the address space"
-        i32.const 50
-        i32.const 0
-        call_indirect $table0 (param i32 i32 i32 i32)
-        unreachable
-      end
-      local.get $env
-      local.get $ctx
-      i32.const 1
-      i32.add
-      call $"impl[T] List[T].reserve_for[i32]"
-    end
-    local.get $env
-    i32.load $heap
-    local.get $ctx
-    i32.const 4
-    i32.mul
-    i32.add
-    i32.const 1
-    i32.store $heap
-    local.get $env
-    local.get $ctx
-    i32.const 1
-    i32.add
-    i32.store $heap offset=8
-    local.get $env
-    if
-      local.get $env
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $env
-        call $rt:release_known
-      end
-    end
   )
 )

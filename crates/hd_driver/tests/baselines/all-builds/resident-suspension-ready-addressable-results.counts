@@ -158,16 +158,16 @@ use std.meta.inline
 fn read!(value: &i32) -> i32:
     pause := fn!() -> i32: 0
 > app/main/read
->   retain counted reference (by design)
-> app/main/read
->   retain counted reference (stored)
-> app/main/read
 >   release counted reference (by design)
 > app/main/read
 >   release counted reference (last use)
 >   release counted reference (last use)
 > app/main/read
+>   retain counted reference (by design)
+> app/main/read
 >   release counted reference (last use)
+> app/main/read
+>   retain counted reference (stored)
     pause!() + *value
 >   retain counted reference (stored)
 >   release counted reference (last use)
@@ -196,15 +196,15 @@ fn ready!(early: bool) -> (i32, string):
 pub fn main!() -> void $ Console:
     let (a, first) = ready!(true)
 > app/main/main
+>   release counted reference (last use)
+>   release counted reference (last use)
+>   release string (last use)
+>   release string (last use)
+> app/main/main
+>   release counted reference (last use)
+>   release counted reference (last use)
+> app/main/main
 >   retain counted reference (stored)
-> app/main/main
->   release counted reference (last use)
->   release counted reference (last use)
->   release string (last use)
->   release string (last use)
-> app/main/main
->   release counted reference (last use)
->   release counted reference (last use)
 > app/main/main
 >   retain counted reference (stored)
     let (b, second) = ready!(false)
@@ -227,16 +227,16 @@ use std.meta.inline
 fn read!(value: &i32) -> i32:
     pause := fn!() -> i32: 0
 > app/main/read
->   retain counted reference (by design)
-> app/main/read
->   retain counted reference (stored)
-> app/main/read
 >   release counted reference (by design)
 > app/main/read
 >   release counted reference (last use)
 >   release counted reference (last use)
 > app/main/read
+>   retain counted reference (by design)
+> app/main/read
 >   release counted reference (last use)
+> app/main/read
+>   retain counted reference (stored)
     pause!() + *value
 >   retain counted reference (stored)
 >   release counted reference (last use)
@@ -265,15 +265,15 @@ fn ready!(early: bool) -> (i32, string):
 pub fn main!() -> void $ Console:
     let (a, first) = ready!(true)
 > app/main/main
+>   release counted reference (last use)
+>   release counted reference (last use)
+>   release string (last use)
+>   release string (last use)
+> app/main/main
+>   release counted reference (last use)
+>   release counted reference (last use)
+> app/main/main
 >   retain counted reference (stored)
-> app/main/main
->   release counted reference (last use)
->   release counted reference (last use)
->   release string (last use)
->   release string (last use)
-> app/main/main
->   release counted reference (last use)
->   release counted reference (last use)
 > app/main/main
 >   retain counted reference (stored)
     let (b, second) = ready!(false)

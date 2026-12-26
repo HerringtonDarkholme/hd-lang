@@ -2,44 +2,6 @@
 (module
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
-  (func $read_nested (param $s.0 i32) (param $s.1 i32) (param $s.2 i32) (param $s.3 i32) (param $s.4 i32) (param $s.5 i32) (result i32)
-    ;; 15 |     match s:
-    block
-      block
-        block
-    ;; 16 |         .Dot(User { name, age: 0 }) => name.len()
-          local.get $s.0
-          i32.eqz
-          if
-            local.get $s.3
-            i32.eqz
-            if
-              br 2
-            else
-              br 3
-            end
-          else
-            br 3
-          end
-    ;; 15 |     match s:
-        end
-    ;; 16 |         .Dot(User { name, age: 0 }) => name.len()
-        local.get $s.2
-    ;; 15 |     match s:
-        return
-      end
-    ;; 17 |         .Dot(User { name: n }) => n.len() + 1
-      local.get $s.2
-      i32.const 1
-      i32.add
-    ;; 15 |     match s:
-      return
-    end
-    ;; 18 |         .Line(start=User { name: a }, end=User { name: b }) => a.len() + b.len()
-    local.get $s.1
-    local.get $s.4
-    i32.add
-  )
   (func $owner (param $s.0 i32) (param $s.1 i32) (param $s.2 i32) (param $s.3 i32) (param $s.4 i32) (param $s.5 i32) (result i32 i32)
     ;; 21 |     match s:
     block
@@ -77,5 +39,43 @@
     end
     local.get $s.3
     local.get $s.4
+  )
+  (func $read_nested (param $s.0 i32) (param $s.1 i32) (param $s.2 i32) (param $s.3 i32) (param $s.4 i32) (param $s.5 i32) (result i32)
+    ;; 15 |     match s:
+    block
+      block
+        block
+    ;; 16 |         .Dot(User { name, age: 0 }) => name.len()
+          local.get $s.0
+          i32.eqz
+          if
+            local.get $s.3
+            i32.eqz
+            if
+              br 2
+            else
+              br 3
+            end
+          else
+            br 3
+          end
+    ;; 15 |     match s:
+        end
+    ;; 16 |         .Dot(User { name, age: 0 }) => name.len()
+        local.get $s.2
+    ;; 15 |     match s:
+        return
+      end
+    ;; 17 |         .Dot(User { name: n }) => n.len() + 1
+      local.get $s.2
+      i32.const 1
+      i32.add
+    ;; 15 |     match s:
+      return
+    end
+    ;; 18 |         .Line(start=User { name: a }, end=User { name: b }) => a.len() + b.len()
+    local.get $s.1
+    local.get $s.4
+    i32.add
   )
 )

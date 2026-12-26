@@ -18,11 +18,11 @@ fn length!(text: string) -> usize:
 fn pause!() -> void:
     step := fn!() -> void: pass
 > app/main/pause
+>   release counted reference (last use)
+> app/main/pause
 >   retain counted reference (stored)
 > app/main/pause
 >   release Suspend[()] (last use)
-> app/main/pause
->   release counted reference (last use)
 > app/main/pause
 >   release counted reference (last use)
     step!()

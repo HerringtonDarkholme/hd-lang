@@ -232,6 +232,24 @@
     global.set $stack
     return_call $"println[usize]"
   )
+  (func $waste'2 (param $f i32) (param $x i32) (result i32)
+    ;; 19 |     if f.find::[Missing]().is_some(): x + 1 else: x
+    local.get $f
+    call $"impl Facts.find[Missing]"
+    local.set $f
+    block (result i32)
+      local.get $f
+      if
+        local.get $x
+        i32.const 1
+        i32.add
+    ;; (no span)
+        br 1
+    ;; 19 |     if f.find::[Missing]().is_some(): x + 1 else: x
+      end
+      local.get $x
+    end
+  )
   (func $waste'1 (param $t1 i32) (param $x i32) (result i32) (local $t0 i32)
     ;; 19 |     if f.find::[Missing]().is_some(): x + 1 else: x
     global.get $stack
@@ -259,23 +277,5 @@
     i32.const 16
     i32.add
     global.set $stack
-  )
-  (func $waste'2 (param $f i32) (param $x i32) (result i32)
-    ;; 19 |     if f.find::[Missing]().is_some(): x + 1 else: x
-    local.get $f
-    call $"impl Facts.find[Missing]"
-    local.set $f
-    block (result i32)
-      local.get $f
-      if
-        local.get $x
-        i32.const 1
-        i32.add
-    ;; (no span)
-        br 1
-    ;; 19 |     if f.find::[Missing]().is_some(): x + 1 else: x
-      end
-      local.get $x
-    end
   )
 )

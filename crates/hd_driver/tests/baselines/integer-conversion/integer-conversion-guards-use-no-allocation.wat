@@ -1424,6 +1424,29 @@
     i32.const 0
     local.get $value
   )
+  (func $narrow (param $value i64) (result i32 i32)
+    ;; 8 |     i8::try_from(value)
+    block
+      local.get $value
+      i64.const -128
+      i64.lt_s
+      i32.eqz
+      if
+        local.get $value
+        i64.const 127
+        i64.gt_s
+        i32.eqz
+        br_if 1
+      end
+      i32.const 1
+      i32.const 0
+      return
+    end
+    i32.const 0
+    local.get $value
+    i32.wrap_i64
+    i32.extend8_s
+  )
   (func $target_width (param $value i64) (result i32 i32)
     ;; 17 |     usize::try_from(value)
     local.get $value
@@ -1450,29 +1473,6 @@
     end
     i32.const 0
     local.get $value
-  )
-  (func $narrow (param $value i64) (result i32 i32)
-    ;; 8 |     i8::try_from(value)
-    block
-      local.get $value
-      i64.const -128
-      i64.lt_s
-      i32.eqz
-      if
-        local.get $value
-        i64.const 127
-        i64.gt_s
-        i32.eqz
-        br_if 1
-      end
-      i32.const 1
-      i32.const 0
-      return
-    end
-    i32.const 0
-    local.get $value
-    i32.wrap_i64
-    i32.extend8_s
   )
   (func $through_bound (param $value i64) (result i32 i32)
     ;; 23 |     generic::[i64, i32](value)

@@ -2,12 +2,38 @@
 (module
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
+  (func $"impl Probes.same" (param $a i32) (param $b i32) (result i32)
+    ;; 25 |         a is b
+    local.get $a
+    local.get $b
+    i32.eq
+  )
+  (func $"impl Probes.variant" (param $value i32) (result i32)
+    ;; 39 |         match value:
+    block
+      block
+    ;; 40 |             .Empty => 0
+        local.get $value
+        i32.load $heap
+        i32.eqz
+        br_if 0
+        br 1
+    ;; 39 |         match value:
+      end
+      i32.const 0
+      return
+    end
+    ;; 42 |                 borrowed := &text.label
+    local.get $value
+    ;; 43 |                 borrowed.len()
+    i32.load $heap offset=4
+  )
   (func $"impl Probes.captured_copy#1" (param $env i32) (param $ctx i32) (result i32)
     ;; 53 |         fn() -> usize:
     local.get $env
@@ -30,6 +56,32 @@
       local.get $ctx
       call $rt:release_ref
     end
+  )
+  (func $"impl Probes.reborrow" (param $value i32) (result i32)
+    ;; 29 |         borrowed := &*value
+    local.get $value
+    ;; 30 |         Probes::same(borrowed, value)
+    local.get $value
+    return_call $"impl Probes.same"
+  )
+  (func $"impl Probes.captured_copy" (param $value.0 i32) (param $value.1 i32) (result i32) (local $t0 i32)
+    ;; 53 |         fn() -> usize:
+    i32.const 12
+    i32.const 2
+    call $rt:new/class-2
+    local.tee $t0
+    i32.const 5
+    i32.store $heap
+    local.get $t0
+    local.get $value.0
+    i32.store $heap offset=4
+    local.get $t0
+    local.get $value.1
+    i32.store $heap offset=8
+    local.get $t0
+    i32.load $heap offset=4
+    call $retain
+    local.get $t0
   )
   (func $"impl Probes.new_object" (param $value.0 i32) (param $value.1 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 47 |         borrowed := &(value + "!")
@@ -61,62 +113,10 @@
     end
     i32.add
   )
-  (func $"impl Probes.captured_copy" (param $value.0 i32) (param $value.1 i32) (result i32) (local $t0 i32)
-    ;; 53 |         fn() -> usize:
-    i32.const 12
-    i32.const 1
-    call $rt:new/class-2
-    local.tee $t0
-    i32.const 3
-    i32.store $heap
-    local.get $t0
-    local.get $value.0
-    i32.store $heap offset=4
-    local.get $t0
-    local.get $value.1
-    i32.store $heap offset=8
-    local.get $t0
-    i32.load $heap offset=4
-    call $retain
-    local.get $t0
-  )
-  (func $"impl Probes.reborrow" (param $value i32) (result i32)
-    ;; 29 |         borrowed := &*value
-    local.get $value
-    ;; 30 |         Probes::same(borrowed, value)
-    local.get $value
-    return_call $"impl Probes.same"
-  )
-  (func $"impl Probes.same" (param $a i32) (param $b i32) (result i32)
-    ;; 25 |         a is b
-    local.get $a
-    local.get $b
-    i32.eq
-  )
   (func $"impl Probes.pointer" (param $value i32) (result i32)
     ;; 34 |         borrowed := &value.label
     local.get $value
     ;; 35 |         borrowed.len()
-    i32.load $heap offset=4
-  )
-  (func $"impl Probes.variant" (param $value i32) (result i32)
-    ;; 39 |         match value:
-    block
-      block
-    ;; 40 |             .Empty => 0
-        local.get $value
-        i32.load $heap
-        i32.eqz
-        br_if 0
-        br 1
-    ;; 39 |         match value:
-      end
-      i32.const 0
-      return
-    end
-    ;; 42 |                 borrowed := &text.label
-    local.get $value
-    ;; 43 |                 borrowed.len()
     i32.load $heap offset=4
   )
 )

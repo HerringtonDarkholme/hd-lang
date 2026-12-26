@@ -26,35 +26,6 @@
     i32.const 4
     i32.store $heap offset=4
   )
-  (func $phrase_len (param $s i32) (result i32)
-    ;; 13 |     s.phrase.len()
-    block
-      block
-        block
-          block
-            local.get $s
-            i32.eqz
-            br_if 0
-            local.get $s
-            i32.const 1
-            i32.eq
-            br_if 1
-            br 2
-          end
-          i32.const 16 ;; &HttpStatus.Ok.phrase
-          local.set $s
-          br 2
-        end
-        i32.const 24 ;; &HttpStatus.NotFound.phrase
-        local.set $s
-        br 1
-      end
-      i32.const 32 ;; &HttpStatus.Busy.phrase
-      local.set $s
-    end
-    local.get $s
-    i32.load $heap offset=4
-  )
   (func $phrase_of (param $s i32) (result i32 i32) (local $t0 i32)
     ;; 16 |     s.phrase
     block
@@ -115,5 +86,34 @@
     end
     local.get $t0
     local.get $s
+  )
+  (func $phrase_len (param $s i32) (result i32)
+    ;; 13 |     s.phrase.len()
+    block
+      block
+        block
+          block
+            local.get $s
+            i32.eqz
+            br_if 0
+            local.get $s
+            i32.const 1
+            i32.eq
+            br_if 1
+            br 2
+          end
+          i32.const 16 ;; &HttpStatus.Ok.phrase
+          local.set $s
+          br 2
+        end
+        i32.const 24 ;; &HttpStatus.NotFound.phrase
+        local.set $s
+        br 1
+      end
+      i32.const 32 ;; &HttpStatus.Busy.phrase
+      local.set $s
+    end
+    local.get $s
+    i32.load $heap offset=4
   )
 )

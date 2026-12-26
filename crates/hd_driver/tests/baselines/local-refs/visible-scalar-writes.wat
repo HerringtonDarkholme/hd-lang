@@ -5,23 +5,6 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $observe'1 (param $state.word i32) (param $state.salt i32) (result i32)
-    ;; 25 |     state.word
-    local.get $state.word
-  )
-  (func $observed (param $value i32) (result i32)
-    ;; 28 |     let mut state = State { word: value, salt: +7 }
-    local.get $value
-    ;; 29 |     observe(&state)
-    i32.const 7
-    i32.const 0
-    call_indirect $table0 (param i32 i32) (result i32)
-  )
-  (func $observe'2 (param $state i32) (result i32)
-    ;; 25 |     state.word
-    local.get $state
-    i32.load $heap
-  )
   (func $visible (param $value i32) (result i32)
     ;; 20 |     mix(alias, value)
     i32.const 15
@@ -33,23 +16,17 @@
     ;; 21 |     state.word + state.salt
     i32.add
   )
-  (func $mix (param $state i32) (param $value i32)
-    ;; 13 |     state.word = state.word * 3 + value
-    local.get $state
-    local.get $state
-    i32.load $heap
-    i32.const 3
-    i32.mul
+  (func $observed (param $value i32) (result i32)
+    ;; 28 |     let mut state = State { word: value, salt: +7 }
     local.get $value
-    i32.add
-    i32.store $heap
-    ;; 14 |     state.salt += value
-    local.get $state
-    local.get $state
-    i32.load $heap offset=4
-    local.get $value
-    i32.add
-    i32.store $heap offset=4
+    ;; 29 |     observe(&state)
+    i32.const 7
+    i32.const 0
+    call_indirect $table0 (param i32 i32) (result i32)
+  )
+  (func $observe'1 (param $state.word i32) (param $state.salt i32) (result i32)
+    ;; 25 |     state.word
+    local.get $state.word
   )
   (func $identity (param $value i32) (result i32) (local $t0 i32)
     ;; 32 |     let mut state = State { word: value, salt: +7 }
@@ -91,5 +68,28 @@
     i32.const 16
     i32.add
     global.set $stack
+  )
+  (func $observe'2 (param $state i32) (result i32)
+    ;; 25 |     state.word
+    local.get $state
+    i32.load $heap
+  )
+  (func $mix (param $state i32) (param $value i32)
+    ;; 13 |     state.word = state.word * 3 + value
+    local.get $state
+    local.get $state
+    i32.load $heap
+    i32.const 3
+    i32.mul
+    local.get $value
+    i32.add
+    i32.store $heap
+    ;; 14 |     state.salt += value
+    local.get $state
+    local.get $state
+    i32.load $heap offset=4
+    local.get $value
+    i32.add
+    i32.store $heap offset=4
   )
 )

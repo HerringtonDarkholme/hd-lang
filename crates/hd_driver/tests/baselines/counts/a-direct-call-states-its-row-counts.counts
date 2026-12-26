@@ -14,18 +14,18 @@ fn forward[$ R](callback: fn() -> i32 $ R) -> i32 $ R:
 fn later![$ R](callback: fn() -> i32 $ R) -> i32 $ R:
     pause!()
 > app/main/later
->   retain counted reference (stored)
-> app/main/later
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release fn() -> i32 $ {open row} (last use)
 >   release fn() -> i32 $ {open row} (last use)
-> app/main/later
->   retain counted reference (stored)
 > app/main/later
 >   release fn() -> i32 $ {open row} (cancelled)
 >   release counted reference (last use)
 >   release counted reference (last use)
+> app/main/later
+>   retain counted reference (stored)
+> app/main/later
+>   retain counted reference (stored)
     callback()
 
 fn ordinary(callback: fn() -> i32 $ Tag) -> i32 $ Tag:
@@ -44,11 +44,11 @@ fn awaited!(callback: fn() -> i32 $ Tag) -> i32 $ Tag:
     later!(callback)
 > app/main/awaited
 >   retain counted reference (stored)
+>   release counted reference (last use)
+>   release counted reference (last use)
+>   release counted reference (last use)
 > app/main/awaited
 >   retain counted reference (stored)
->   release counted reference (last use)
->   release counted reference (last use)
->   release counted reference (last use)
 > app/main/awaited
 >   retain counted reference (stored)
 
@@ -60,11 +60,11 @@ fn empty(callback: fn() -> i32) -> i32:
 fn pause!() -> void:
     step := fn!() -> void: pass
 > app/main/pause
+>   release counted reference (last use)
+> app/main/pause
 >   retain counted reference (stored)
 > app/main/pause
 >   release Suspend[()] (last use)
-> app/main/pause
->   release counted reference (last use)
 > app/main/pause
 >   release counted reference (last use)
     step!()

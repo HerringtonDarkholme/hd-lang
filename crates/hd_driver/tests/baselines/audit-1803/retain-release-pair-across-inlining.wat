@@ -6,11 +6,6 @@
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (func $id (param $s.0 i32) (param $s.1 i32) (result i32 i32)
-    ;; 9 |     s
-    local.get $s.0
-    local.get $s.1
-  )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $at i32) (local $t0 i32) (local $remaining i64) (local $t1 i32)
     ;; 17 |     println("${twice("ab" + "c")}")
     i32.const 3
@@ -95,5 +90,10 @@
     local.get $s.1
     ;; 14 |     t.len() + t.len()
     i32.add
+  )
+  (func $id (param $s.0 i32) (param $s.1 i32) (result i32 i32)
+    ;; 9 |     s
+    local.get $s.0
+    local.get $s.1
   )
 )

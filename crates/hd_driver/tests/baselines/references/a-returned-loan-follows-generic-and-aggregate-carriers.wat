@@ -927,191 +927,6 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $"unwrap[&string]" (param $value.padding i32) (param $value.value i32) (result i32)
-    ;; 30 |     value.value
-    local.get $value.value
-  )
-  (func $"keep[(usize, &string)]" (param $value.0 i32) (param $value.1 i32) (result i32 i32)
-    ;; 20 |     value
-    local.get $value.0
-    local.get $value.1
-  )
-  (func $through_generic (param $p i32) (param $alias i32) (result i32 i32) (local $t0 i32) (local $size i32) (local $t1 i32)
-    ;; 33 |     held := keep((42, p.get_ref().expect("slot")))
-    local.get $p
-    i32.const 4
-    i32.sub
-    local.tee $t0
-    i32.load $heap
-    i32.const 2097152
-    i32.and
-    if
-      call $rt:panic'1
-      unreachable
-    end
-    local.get $t0
-    i32.load $heap
-    local.tee $size
-    i32.const 2031616
-    i32.and
-    i32.const 2031616
-    i32.eq
-    if
-      local.get $t0
-      call $loan_share
-    else
-      local.get $t0
-      local.get $size
-      i32.const 65536
-      i32.add
-      i32.store $heap
-    end
-    local.get $p
-    i32.load $heap offset=8
-    if (result i32)
-      i32.const 0
-      local.get $p
-      i32.load $heap offset=8
-      i32.ge_u
-      if
-        i32.const 480 ;; &"index-out-of-bounds"
-        i32.const 19
-        i32.const 499 ;; &"list index out of bounds"
-        i32.const 24
-        i32.const 0
-        call_indirect $table0 (param i32 i32 i32 i32)
-        unreachable
-      end
-      local.get $p
-      i32.load $heap
-    else
-      i32.const 0
-    end
-    local.tee $p
-    local.set $size
-    block
-      block
-        local.get $size
-        i32.eqz
-        br_if 0
-        br 1
-      end
-      i32.const 523 ;; &"slot"
-      i32.const 4
-      i32.const 1
-      call_indirect $table0 (param i32 i32)
-      unreachable
-    end
-    i32.const 42
-    local.get $p
-    call $"keep[(usize, &string)]"
-    local.set $p
-    drop
-    ;; 34 |     alias.items.push("grown")
-    local.get $alias
-    i32.const 4
-    i32.sub
-    local.tee $size
-    i32.load $heap
-    i32.const 2097152
-    i32.and
-    if
-      call $rt:panic'1
-      unreachable
-    end
-    local.get $size
-    if
-      local.get $size
-      i32.load $heap
-      i32.const 4128768
-      i32.and
-      if
-        call $rt:panic'2
-        unreachable
-      end
-    end
-    local.get $alias
-    i32.load $heap offset=8
-    local.set $size
-    local.get $alias
-    i32.load $heap offset=4
-    local.get $size
-    i32.le_u
-    if
-      i32.const 1
-      i32.const -1
-      local.get $size
-      i32.sub
-      i32.gt_u
-      if
-        i32.const 16 ;; &"heap-exhausted"
-        i32.const 14
-        i32.const 532 ;; &"collection capacity does not fit the address space"
-        i32.const 50
-        i32.const 0
-        call_indirect $table0 (param i32 i32 i32 i32)
-        unreachable
-      end
-      local.get $alias
-      local.get $size
-      i32.const 1
-      i32.add
-      call $"impl[T] List[T].reserve_for[string]"
-    end
-    local.get $alias
-    i32.load $heap
-    local.get $size
-    i32.const 8
-    i32.mul
-    i32.add
-    local.tee $t1
-    i32.const 527 ;; &"grown"
-    i32.store $heap
-    local.get $t1
-    i32.const 5
-    i32.store $heap offset=4
-    local.get $alias
-    local.get $size
-    i32.const 1
-    i32.add
-    i32.store $heap offset=8
-    ;; 35 |     *held._1
-    local.get $p
-    i32.load $heap
-    local.get $p
-    i32.load $heap offset=4
-    local.set $p
-    local.tee $alias
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $alias
-      call $retain
-    end
-    local.get $t0
-    if
-      local.get $t0
-      i32.load $heap
-      local.tee $size
-      i32.const 2031616
-      i32.and
-      i32.const 2031616
-      i32.eq
-      if
-        local.get $t0
-        call $loan_unshare
-      else
-        local.get $t0
-        local.get $size
-        i32.const 65536
-        i32.sub
-        i32.store $heap
-      end
-    end
-    ;; 33 |     held := keep((42, p.get_ref().expect("slot")))
-    local.get $alias
-    local.get $p
-  )
   (func $through_struct (param $p i32) (param $alias i32) (result i32 i32) (local $t0 i32) (local $size i32) (local $t1 i32)
     ;; 43 |     held := unwrap(Carrier { padding: 42, value: p.get_ref().expect("slot") })
     local.get $p
@@ -1286,6 +1101,10 @@
     ;; 43 |     held := unwrap(Carrier { padding: 42, value: p.get_ref().expect("slot") })
     local.get $alias
     local.get $p
+  )
+  (func $"unwrap[&string]" (param $value.padding i32) (param $value.value i32) (result i32)
+    ;; 30 |     value.value
+    local.get $value.value
   )
   (func $through_optional (param $p i32) (param $q i32) (param $alias i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 38 |     held := optional(.Some(p.get_ref().expect("slot")), q.get_ref().expect("slot"))
@@ -1560,6 +1379,182 @@
     ;; 26 |         .None => fallback
     local.get $fallback
   )
+  (func $through_generic (param $p i32) (param $alias i32) (result i32 i32) (local $t0 i32) (local $size i32) (local $t1 i32)
+    ;; 33 |     held := keep((42, p.get_ref().expect("slot")))
+    local.get $p
+    i32.const 4
+    i32.sub
+    local.tee $t0
+    i32.load $heap
+    i32.const 2097152
+    i32.and
+    if
+      call $rt:panic'1
+      unreachable
+    end
+    local.get $t0
+    i32.load $heap
+    local.tee $size
+    i32.const 2031616
+    i32.and
+    i32.const 2031616
+    i32.eq
+    if
+      local.get $t0
+      call $loan_share
+    else
+      local.get $t0
+      local.get $size
+      i32.const 65536
+      i32.add
+      i32.store $heap
+    end
+    local.get $p
+    i32.load $heap offset=8
+    if (result i32)
+      i32.const 0
+      local.get $p
+      i32.load $heap offset=8
+      i32.ge_u
+      if
+        i32.const 480 ;; &"index-out-of-bounds"
+        i32.const 19
+        i32.const 499 ;; &"list index out of bounds"
+        i32.const 24
+        i32.const 0
+        call_indirect $table0 (param i32 i32 i32 i32)
+        unreachable
+      end
+      local.get $p
+      i32.load $heap
+    else
+      i32.const 0
+    end
+    local.tee $p
+    local.set $size
+    block
+      block
+        local.get $size
+        i32.eqz
+        br_if 0
+        br 1
+      end
+      i32.const 523 ;; &"slot"
+      i32.const 4
+      i32.const 1
+      call_indirect $table0 (param i32 i32)
+      unreachable
+    end
+    i32.const 42
+    local.get $p
+    call $"keep[(usize, &string)]"
+    local.set $p
+    drop
+    ;; 34 |     alias.items.push("grown")
+    local.get $alias
+    i32.const 4
+    i32.sub
+    local.tee $size
+    i32.load $heap
+    i32.const 2097152
+    i32.and
+    if
+      call $rt:panic'1
+      unreachable
+    end
+    local.get $size
+    if
+      local.get $size
+      i32.load $heap
+      i32.const 4128768
+      i32.and
+      if
+        call $rt:panic'2
+        unreachable
+      end
+    end
+    local.get $alias
+    i32.load $heap offset=8
+    local.set $size
+    local.get $alias
+    i32.load $heap offset=4
+    local.get $size
+    i32.le_u
+    if
+      i32.const 1
+      i32.const -1
+      local.get $size
+      i32.sub
+      i32.gt_u
+      if
+        i32.const 16 ;; &"heap-exhausted"
+        i32.const 14
+        i32.const 532 ;; &"collection capacity does not fit the address space"
+        i32.const 50
+        i32.const 0
+        call_indirect $table0 (param i32 i32 i32 i32)
+        unreachable
+      end
+      local.get $alias
+      local.get $size
+      i32.const 1
+      i32.add
+      call $"impl[T] List[T].reserve_for[string]"
+    end
+    local.get $alias
+    i32.load $heap
+    local.get $size
+    i32.const 8
+    i32.mul
+    i32.add
+    local.tee $t1
+    i32.const 527 ;; &"grown"
+    i32.store $heap
+    local.get $t1
+    i32.const 5
+    i32.store $heap offset=4
+    local.get $alias
+    local.get $size
+    i32.const 1
+    i32.add
+    i32.store $heap offset=8
+    ;; 35 |     *held._1
+    local.get $p
+    i32.load $heap
+    local.get $p
+    i32.load $heap offset=4
+    local.set $p
+    local.tee $alias
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $alias
+      call $retain
+    end
+    local.get $t0
+    if
+      local.get $t0
+      i32.load $heap
+      local.tee $size
+      i32.const 2031616
+      i32.and
+      i32.const 2031616
+      i32.eq
+      if
+        local.get $t0
+        call $loan_unshare
+      else
+        local.get $t0
+        local.get $size
+        i32.const 65536
+        i32.sub
+        i32.store $heap
+      end
+    end
+    ;; 33 |     held := keep((42, p.get_ref().expect("slot")))
+    local.get $alias
+    local.get $p
+  )
   (func $"impl Slots.get_ref" (param $self i32) (result i32) (local $t0 i32)
     ;; 12 |         if self.items.len() > 0: .Some(&self.items[0]) else: .None
     local.get $self
@@ -1583,5 +1578,10 @@
     else
       i32.const 0
     end
+  )
+  (func $"keep[(usize, &string)]" (param $value.0 i32) (param $value.1 i32) (result i32 i32)
+    ;; 20 |     value
+    local.get $value.0
+    local.get $value.1
   )
 )

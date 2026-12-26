@@ -6,6 +6,32 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
+  (func $wildcard (param $n i32) (result i32) (local $text.1 i32)
+    ;; 17 |     match make(n):
+    block
+      block
+        local.get $n
+        i32.eqz
+        if
+          i32.const 5
+          local.set $text.1
+          br 1
+        else
+          local.get $n
+          i32.const 1
+          i32.eq
+          i32.eqz
+          br_if 2
+          br 2
+        end
+      end
+    ;; 18 |         .Text(text) => text.len()
+      local.get $text.1
+    ;; 17 |     match make(n):
+      return
+    end
+    i32.const 0
+  )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $value i32) (local $text.1 i32) (local $remaining i64) (local $t1 i32)
     ;; 22 |     for n in 0..3:
     loop
@@ -107,32 +133,6 @@
       end
       br 0
     end
-  )
-  (func $wildcard (param $n i32) (result i32) (local $text.1 i32)
-    ;; 17 |     match make(n):
-    block
-      block
-        local.get $n
-        i32.eqz
-        if
-          i32.const 5
-          local.set $text.1
-          br 1
-        else
-          local.get $n
-          i32.const 1
-          i32.eq
-          i32.eqz
-          br_if 2
-          br 2
-        end
-      end
-    ;; 18 |         .Text(text) => text.len()
-      local.get $text.1
-    ;; 17 |     match make(n):
-      return
-    end
-    i32.const 0
   )
   (func $make (param $n i32) (result i32 i32 i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 14 |     if n == 0: .Text("hello") else if n == 1: .Pair("hi", "there") else: .Empty

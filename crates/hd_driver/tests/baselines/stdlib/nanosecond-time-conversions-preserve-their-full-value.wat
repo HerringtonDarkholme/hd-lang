@@ -3369,7 +3369,7 @@
       i64.const 1500000000
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 3
+      i32.const 6
       call_indirect $table0 (param i64 i64 i32 i32)
       unreachable
     end
@@ -3393,7 +3393,7 @@
       i64.const 1750000000
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 3
+      i32.const 6
       call_indirect $table0 (param i64 i64 i32 i32)
       unreachable
     end
@@ -3421,7 +3421,7 @@
       i32.const 1000000
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 4
+      i32.const 7
       call_indirect $table0 (param i64 i32 i64 i32 i32 i32)
       unreachable
     end
@@ -3496,7 +3496,7 @@
       end
       local.get $t3
       local.get $t2
-      i32.const 5
+      i32.const 8
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -3509,7 +3509,7 @@
       i64.const 9
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 3
+      i32.const 6
       call_indirect $table0 (param i64 i64 i32 i32)
       unreachable
     end
@@ -3518,6 +3518,174 @@
     i32.const 24
     i32.add
     global.set $stack
+  )
+  (func $parsed (param $text.0 i32) (param $text.1 i32) (result i64) (local $t2 i32) (local $t1 i32) (local $value i64) (local $t0 i32)
+    ;; 16 |     Duration::parse(text).unwrap().as_nanos()
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 24
+    i32.lt_u
+    if
+      call $rt:panic'1
+      unreachable
+    end
+    global.get $stack
+    i32.const 24
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    local.get $text.0
+    local.get $text.1
+    call $parse_duration_text
+    local.set $text.0
+    local.set $value
+    local.set $text.1
+    local.set $t1
+    local.set $t2
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    block
+      block
+        block
+          local.get $t2
+          i32.eqz
+          if
+            br 1
+          else
+            local.get $t0
+            local.get $t1
+            i32.store $heap offset=8
+            local.get $t0
+            local.get $text.1
+            i32.store $heap offset=12
+            local.get $t0
+            local.get $text.0
+            i32.store $heap offset=16
+            br 2
+          end
+        end
+        br 1
+      end
+      local.get $t0
+      i32.const 8
+      i32.add
+      call $"debug[&std.time.ParseTimeError]"
+      local.set $t0
+      local.set $text.0
+      i32.const 45
+      local.get $t0
+      i32.add
+      local.tee $text.1
+      i32.const 16
+      local.set $t1
+      if
+        local.get $text.1
+        i32.const 0
+        call $rt:new
+        local.set $t1
+      end
+      local.get $t1
+      i32.const 1244 ;; &"called `Result::unwrap()` on an `Err` value: "
+      i32.const 45
+      memory.copy $heap $heap
+      local.get $t1
+      i32.const 45
+      i32.add
+      local.get $text.0
+      local.get $t0
+      call $rt:memory_copy/0/0
+      local.get $text.0
+      global.get $heap_floor
+      i32.ge_u
+      if
+        local.get $text.0
+        call $rt:release_ref
+      end
+      local.get $t1
+      local.get $text.1
+      i32.const 8
+      call_indirect $table0 (param i32 i32)
+      unreachable
+    end
+    local.get $value
+    local.get $t0
+    i32.const 24
+    i32.add
+    global.set $stack
+  )
+  (func $checked_point_sub (param $t4 i64) (param $t2 i32) (param $t0 i64) (result i32 i64 i32) (local $t1 i32) (local $t3 i32)
+    ;; (no span)
+    local.get $t0
+    i64.const 1000000000
+    i64.rem_s
+    i32.wrap_i64
+    local.set $t1
+    local.get $t2
+    local.get $t1
+    i32.lt_u
+    local.set $t3
+    local.get $t0
+    i64.const 1000000000
+    i64.div_s
+    local.get $t3
+    i64.extend_i32_u
+    i64.add
+    local.set $t0
+    local.get $t3
+    if (result i32)
+      local.get $t2
+      i32.const 1000000000
+      i32.add
+      local.get $t1
+      i32.sub
+    else
+      local.get $t2
+      local.get $t1
+      i32.sub
+    end
+    local.set $t2
+    block
+      block
+        local.get $t0
+        i64.const 0
+        i64.gt_s
+        if
+          local.get $t4
+          i64.const -9223372036854775808
+          local.get $t0
+          i64.add
+          i64.lt_s
+          br_if 1
+        end
+        local.get $t0
+        i64.const 0
+        i64.lt_s
+        if
+          local.get $t4
+          i64.const 9223372036854775807
+          local.get $t0
+          i64.add
+          i64.gt_s
+          br_if 1
+        end
+        local.get $t4
+        local.get $t0
+        i64.sub
+        local.set $t4
+        br 1
+      end
+      block
+        i32.const 0
+        i64.const 0
+        i32.const 0
+        return
+      end
+    end
+    i32.const 1
+    local.get $t4
+    local.get $t2
   )
   (func $"impl Duration.from_secs_f64" (param $t0 f64) (result i64) (local $t1 i64) (local $t2 i64) (local $t3 i64) (local $t5 i32) (local $t4 i32) (local $t6 i32) (local $t7 i32) (local $t8 i64)
     ;; (no span)
@@ -3542,7 +3710,7 @@
       if
         i32.const 626 ;; &"Duration::from_secs_f64 with NaN"
         i32.const 32
-        i32.const 5
+        i32.const 8
         call_indirect $table0 (param i32 i32)
         unreachable
       end
@@ -3592,7 +3760,7 @@
         end
         local.get $t7
         local.get $t6
-        i32.const 5
+        i32.const 8
         call_indirect $table0 (param i32 i32)
         unreachable
       end
@@ -3605,7 +3773,7 @@
       i32.const 16
       i32.const 705 ;; &"Duration::from_secs_f64 with an infinite value"
       i32.const 46
-      i32.const 6
+      i32.const 3
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -3724,7 +3892,7 @@
         i32.const 16
         local.get $t7
         local.get $t6
-        i32.const 6
+        i32.const 3
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
@@ -3834,7 +4002,7 @@
         i32.const 16
         i32.const 786 ;; &"Duration::from_secs_f64 overflows"
         i32.const 33
-        i32.const 6
+        i32.const 3
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
@@ -3894,7 +4062,7 @@
         i32.const 16
         i32.const 786 ;; &"Duration::from_secs_f64 overflows"
         i32.const 33
-        i32.const 6
+        i32.const 3
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
@@ -3953,7 +4121,7 @@
       i32.const 16
       local.get $t7
       local.get $t6
-      i32.const 6
+      i32.const 3
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -4023,7 +4191,7 @@
       i32.const 16
       i32.const 786 ;; &"Duration::from_secs_f64 overflows"
       i32.const 33
-      i32.const 6
+      i32.const 3
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -4054,7 +4222,7 @@
       end
       i32.const 1289 ;; &"called `Option::unwrap()` on a `None` value"
       i32.const 43
-      i32.const 5
+      i32.const 8
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -4090,83 +4258,11 @@
       end
       i32.const 1289 ;; &"called `Option::unwrap()` on a `None` value"
       i32.const 43
-      i32.const 5
+      i32.const 8
       call_indirect $table0 (param i32 i32)
       unreachable
     end
     unreachable
-  )
-  (func $checked_point_sub (param $t4 i64) (param $t2 i32) (param $t0 i64) (result i32 i64 i32) (local $t1 i32) (local $t3 i32)
-    ;; (no span)
-    local.get $t0
-    i64.const 1000000000
-    i64.rem_s
-    i32.wrap_i64
-    local.set $t1
-    local.get $t2
-    local.get $t1
-    i32.lt_u
-    local.set $t3
-    local.get $t0
-    i64.const 1000000000
-    i64.div_s
-    local.get $t3
-    i64.extend_i32_u
-    i64.add
-    local.set $t0
-    local.get $t3
-    if (result i32)
-      local.get $t2
-      i32.const 1000000000
-      i32.add
-      local.get $t1
-      i32.sub
-    else
-      local.get $t2
-      local.get $t1
-      i32.sub
-    end
-    local.set $t2
-    block
-      block
-        local.get $t0
-        i64.const 0
-        i64.gt_s
-        if
-          local.get $t4
-          i64.const -9223372036854775808
-          local.get $t0
-          i64.add
-          i64.lt_s
-          br_if 1
-        end
-        local.get $t0
-        i64.const 0
-        i64.lt_s
-        if
-          local.get $t4
-          i64.const 9223372036854775807
-          local.get $t0
-          i64.add
-          i64.gt_s
-          br_if 1
-        end
-        local.get $t4
-        local.get $t0
-        i64.sub
-        local.set $t4
-        br 1
-      end
-      block
-        i32.const 0
-        i64.const 0
-        i32.const 0
-        return
-      end
-    end
-    i32.const 1
-    local.get $t4
-    local.get $t2
   )
   (func $duration_fraction (param $t7 i32) (param $t1 i32) (param $t0 i32) (param $t2 i64) (result i32 i64) (local $t3 i64) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t8 i64) (local $t9 i32) (local $t10 i64) (local $t11 i64)
     ;; (no span)
@@ -4265,7 +4361,7 @@
           i32.const 19
           i32.const 224 ;; &"list index out of bounds"
           i32.const 24
-          i32.const 6
+          i32.const 3
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -4415,101 +4511,5 @@
     local.set $t2
     i32.const 1
     local.get $t2
-  )
-  (func $parsed (param $text.0 i32) (param $text.1 i32) (result i64) (local $t2 i32) (local $t1 i32) (local $value i64) (local $t0 i32)
-    ;; 16 |     Duration::parse(text).unwrap().as_nanos()
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 24
-    i32.lt_u
-    if
-      call $rt:panic'1
-      unreachable
-    end
-    global.get $stack
-    i32.const 24
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    local.get $text.0
-    local.get $text.1
-    call $parse_duration_text
-    local.set $text.0
-    local.set $value
-    local.set $text.1
-    local.set $t1
-    local.set $t2
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    block
-      block
-        block
-          local.get $t2
-          i32.eqz
-          if
-            br 1
-          else
-            local.get $t0
-            local.get $t1
-            i32.store $heap offset=8
-            local.get $t0
-            local.get $text.1
-            i32.store $heap offset=12
-            local.get $t0
-            local.get $text.0
-            i32.store $heap offset=16
-            br 2
-          end
-        end
-        br 1
-      end
-      local.get $t0
-      i32.const 8
-      i32.add
-      call $"debug[&std.time.ParseTimeError]"
-      local.set $t0
-      local.set $text.0
-      i32.const 45
-      local.get $t0
-      i32.add
-      local.tee $text.1
-      i32.const 16
-      local.set $t1
-      if
-        local.get $text.1
-        i32.const 0
-        call $rt:new
-        local.set $t1
-      end
-      local.get $t1
-      i32.const 1244 ;; &"called `Result::unwrap()` on an `Err` value: "
-      i32.const 45
-      memory.copy $heap $heap
-      local.get $t1
-      i32.const 45
-      i32.add
-      local.get $text.0
-      local.get $t0
-      call $rt:memory_copy/0/0
-      local.get $text.0
-      global.get $heap_floor
-      i32.ge_u
-      if
-        local.get $text.0
-        call $rt:release_ref
-      end
-      local.get $t1
-      local.get $text.1
-      i32.const 5
-      call_indirect $table0 (param i32 i32)
-      unreachable
-    end
-    local.get $value
-    local.get $t0
-    i32.const 24
-    i32.add
-    global.set $stack
   )
 )

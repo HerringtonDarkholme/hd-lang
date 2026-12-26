@@ -3,28 +3,6 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $"impl Cells.at" (param $self i32) (param $i i32) (result i32)
-    ;; 16 |         if i >= self.items.len():
-    local.get $i
-    local.get $self
-    i32.load $heap offset=8
-    i32.ge_u
-    if
-    ;; 17 |             panic("cell out of range")
-      i32.const 217 ;; &"cell out of range"
-      i32.const 17
-      i32.const 1
-      call_indirect $table0 (param i32 i32)
-      unreachable
-    ;; 16 |         if i >= self.items.len():
-    end
-    ;; 18 |         self.items[i]
-    local.get $self
-    i32.load $heap
-    local.get $i
-    i32.add
-    i32.load8_u $heap
-  )
   (func $"impl Tape.get" (param $self i32) (result i32) (local $i i32)
     ;; 26 |         self.cells.at(self.position)
     local.get $self
@@ -36,7 +14,7 @@
     if
       i32.const 217 ;; &"cell out of range"
       i32.const 17
-      i32.const 1
+      i32.const 0
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -68,7 +46,7 @@
         if
           i32.const 217 ;; &"cell out of range"
           i32.const 17
-          i32.const 1
+          i32.const 0
           call_indirect $table0 (param i32 i32)
           unreachable
         end
@@ -106,5 +84,27 @@
     end
     ;; 33 |     sum
     local.get $sum
+  )
+  (func $"impl Cells.at" (param $self i32) (param $i i32) (result i32)
+    ;; 16 |         if i >= self.items.len():
+    local.get $i
+    local.get $self
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+    ;; 17 |             panic("cell out of range")
+      i32.const 217 ;; &"cell out of range"
+      i32.const 17
+      i32.const 0
+      call_indirect $table0 (param i32 i32)
+      unreachable
+    ;; 16 |         if i >= self.items.len():
+    end
+    ;; 18 |         self.items[i]
+    local.get $self
+    i32.load $heap
+    local.get $i
+    i32.add
+    i32.load8_u $heap
   )
 )

@@ -6,8 +6,16 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 8 funcref))
-  (func $through_row (param $callback i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t0 i32)
-    ;; 20 |     forward(callback)
+  (func $plain (param $callback i32) (result i32)
+    ;; 14 |     callback()
+    local.get $callback
+    i32.const 0
+    local.get $callback
+    i32.load $heap
+    return_call_indirect $table0 (param i32 i32) (result i32)
+  )
+  (func $ordinary (param $callback i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t0 i32)
+    ;; 8 |     callback()
     local.get $callback
     i32.const 1
     i32.const 0
@@ -74,8 +82,8 @@
       call $rt:release_ref
     end
   )
-  (func $ordinary (param $callback i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t0 i32)
-    ;; 8 |     callback()
+  (func $through_row (param $callback i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t0 i32)
+    ;; 20 |     forward(callback)
     local.get $callback
     i32.const 1
     i32.const 0
@@ -107,14 +115,6 @@
       local.get $t0
       call $rt:release_ref
     end
-  )
-  (func $plain (param $callback i32) (result i32)
-    ;; 14 |     callback()
-    local.get $callback
-    i32.const 0
-    local.get $callback
-    i32.load $heap
-    return_call_indirect $table0 (param i32 i32) (result i32)
   )
   (func $through_empty (param $callback i32) (result i32)
     ;; 23 |     forward(callback)

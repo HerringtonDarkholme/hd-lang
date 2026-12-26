@@ -5,14 +5,14 @@
 fn read!(value: &i32) -> i32:
     pause!()
 > app/main/read
->   retain counted reference (by design)
-> app/main/read
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release counted reference (by design)
 > app/main/read
 >   release counted reference (last use)
 >   release counted reference (last use)
+> app/main/read
+>   retain counted reference (by design)
     *value
 
 fn plain(value: &i32) -> i32:
@@ -22,11 +22,11 @@ fn plain(value: &i32) -> i32:
 fn pause!() -> void:
     step := fn!() -> void: pass
 > app/main/pause
+>   release counted reference (last use)
+> app/main/pause
 >   retain counted reference (stored)
 > app/main/pause
 >   release Suspend[()] (last use)
-> app/main/pause
->   release counted reference (last use)
 > app/main/pause
 >   release counted reference (last use)
     step!()

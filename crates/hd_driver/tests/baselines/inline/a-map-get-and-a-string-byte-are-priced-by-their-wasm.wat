@@ -244,7 +244,7 @@
               end
               i32.const 374 ;; &"map found a deleted entry"
               i32.const 25
-              i32.const 2
+              i32.const 0
               call_indirect $table0 (param i32 i32)
               unreachable
             end

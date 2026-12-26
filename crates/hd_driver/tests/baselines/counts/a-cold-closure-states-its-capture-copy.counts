@@ -5,19 +5,19 @@
 fn text(value: string) -> fn!() -> string:
     fn!() -> string: value
 > app/main/text
+>   retain string (stored)
+> app/main/text
 >   release string (cancelled)
-> app/main/text
->   retain string (stored)
-> app/main/text
->   retain counted reference (stored)
->   retain string (stored)
 > app/main/text
 >   release string (cancelled)
 >   release counted reference (last use)
+> app/main/text
+>   retain counted reference (stored)
+>   retain string (stored)
 
 fn number(value: usize) -> fn!() -> usize:
     fn!() -> usize: value
 > app/main/number
->   retain counted reference (stored)
-> app/main/number
 >   release counted reference (last use)
+> app/main/number
+>   retain counted reference (stored)

@@ -2,14 +2,6 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 1 funcref))
-  (func $sum_to (param $limit i32) (result i32)
-    ;; 8 |     sum(limit)
-    i32.const 244 ;; &vtable[sum_to#1]
-    local.get $limit
-    i32.const 0
-    i32.const 0
-    call_indirect $table0 (param i32 i32 i32) (result i32)
-  )
   (func $sum_to#1 (param $env i32) (param $n i32) (param $ctx i32) (result i32)
     ;; 6 |         if n == 0: 0
     local.get $n
@@ -30,5 +22,13 @@
       i32.add
     ;; 6 |         if n == 0: 0
     end
+  )
+  (func $sum_to (param $limit i32) (result i32)
+    ;; 8 |     sum(limit)
+    i32.const 244 ;; &vtable[sum_to#1]
+    local.get $limit
+    i32.const 0
+    i32.const 0
+    call_indirect $table0 (param i32 i32 i32) (result i32)
   )
 )

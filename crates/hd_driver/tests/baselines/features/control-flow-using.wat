@@ -99,64 +99,6 @@
       end
     end
   )
-  (func $by_ref (param $r i32) (result i32) (local $self.1 i32) (local $t0 i32) (local $t1 i32)
-    ;; 29 |     using held = r
-    local.get $r
-    ;; 30 |     held.name.len()
-    i32.load $heap offset=4
-    local.set $self.1
-    ;; 29 |     using held = r
-    global.get $forbid
-    i32.const 1
-    i32.add
-    global.set $forbid
-    local.get $r
-    i32.load $heap offset=8
-    local.tee $t0
-    if
-      local.get $t0
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $t0
-        call $retain_known
-      end
-    end
-    local.get $r
-    i32.load $heap
-    local.get $r
-    i32.load $heap offset=4
-    local.set $r
-    local.tee $t1
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t1
-      call $retain
-    end
-    local.get $t0
-    local.get $t1
-    local.get $r
-    call $"impl[T] List[T].push[string]"
-    local.get $t0
-    if
-      local.get $t0
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $t0
-        call $rt:release_known
-      end
-    end
-    global.get $forbid
-    i32.const -1
-    i32.add
-    global.set $forbid
-    ;; 30 |     held.name.len()
-    local.get $self.1
-  )
   (func $two (param $log i32) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $t0 i32)
     ;; 19 |     using first = Res { name: a, log: log }
     local.get $log
@@ -220,6 +162,64 @@
     drop
     local.get $t0
     call $rt:release_known
+  )
+  (func $by_ref (param $r i32) (result i32) (local $self.1 i32) (local $t0 i32) (local $t1 i32)
+    ;; 29 |     using held = r
+    local.get $r
+    ;; 30 |     held.name.len()
+    i32.load $heap offset=4
+    local.set $self.1
+    ;; 29 |     using held = r
+    global.get $forbid
+    i32.const 1
+    i32.add
+    global.set $forbid
+    local.get $r
+    i32.load $heap offset=8
+    local.tee $t0
+    if
+      local.get $t0
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $t0
+        call $retain_known
+      end
+    end
+    local.get $r
+    i32.load $heap
+    local.get $r
+    i32.load $heap offset=4
+    local.set $r
+    local.tee $t1
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $t1
+      call $retain
+    end
+    local.get $t0
+    local.get $t1
+    local.get $r
+    call $"impl[T] List[T].push[string]"
+    local.get $t0
+    if
+      local.get $t0
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $t0
+        call $rt:release_known
+      end
+    end
+    global.get $forbid
+    i32.const -1
+    i32.add
+    global.set $forbid
+    ;; 30 |     held.name.len()
+    local.get $self.1
   )
   (func $per_round (param $log i32) (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 24 |     for x in xs:

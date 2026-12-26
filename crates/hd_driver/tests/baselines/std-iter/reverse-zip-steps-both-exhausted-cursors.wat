@@ -7,25 +7,8 @@
     ;; 20 |         0
     i32.const 0
   )
-  (func $"impl Iterable[usize] for Cursor.into_iter" (param $self i32) (result i32)
-    ;; 25 |         self
-    local.get $self
-  )
   (func $"impl Iterator[usize] for Cursor.next" (param $self i32) (result i32 i32)
     ;; 11 |         .None
-    i32.const 0
-    i32.const 0
-  )
-  (func $"impl DoubleEndedIterator[usize] for Cursor.next_back" (param $self i32) (result i32 i32)
-    ;; 15 |         *self.calls += 1
-    local.get $self
-    i32.load $heap
-    local.tee $self
-    local.get $self
-    i32.load $heap
-    i32.const 1
-    i32.add
-    i32.store $heap
     i32.const 0
     i32.const 0
   )
@@ -107,5 +90,22 @@
     call $rt:release_known
     local.get $t0
     call $rt:release_known
+  )
+  (func $"impl Iterable[usize] for Cursor.into_iter" (param $self i32) (result i32)
+    ;; 25 |         self
+    local.get $self
+  )
+  (func $"impl DoubleEndedIterator[usize] for Cursor.next_back" (param $self i32) (result i32 i32)
+    ;; 15 |         *self.calls += 1
+    local.get $self
+    i32.load $heap
+    local.tee $self
+    local.get $self
+    i32.load $heap
+    i32.const 1
+    i32.add
+    i32.store $heap
+    i32.const 0
+    i32.const 0
   )
 )

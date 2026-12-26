@@ -15,36 +15,36 @@ impl Measure for Reader:
     fn measure!(&self, values: List[string]) -> usize $ Clock:
         sleep!(ms(1))
 > app/main/impl Measure for Reader.measure
->   retain counted reference (stored)
-> app/main/impl Measure for Reader.measure
->   retain counted reference (by design)
->   retain counted reference (stored)
-> app/main/impl Measure for Reader.measure
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release List[string] (last use)
 >   release List[string] (last use)
 >   release counted reference (by design)
-> app/main/impl Measure for Reader.measure
->   retain counted reference (stored)
 > app/main/impl Measure for Reader.measure
 >   release List[string] (cancelled)
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release counted reference (last use)
+> app/main/impl Measure for Reader.measure
+>   retain counted reference (stored)
+> app/main/impl Measure for Reader.measure
+>   retain counted reference (by design)
+>   retain counted reference (stored)
+> app/main/impl Measure for Reader.measure
+>   retain counted reference (stored)
         values.len()
 
 pub fn known!(reader: &Reader, values: List[string]) -> usize $ Clock:
     reader.measure!(values)
 > app/main/known
->   retain counted reference (by design)
->   retain counted reference (stored)
-> app/main/known
->   retain counted reference (stored)
-> app/main/known
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release counted reference (by design)
+> app/main/known
+>   retain counted reference (stored)
+> app/main/known
+>   retain counted reference (by design)
+>   retain counted reference (stored)
 > app/main/known
 >   retain counted reference (stored)
 
@@ -52,8 +52,6 @@ pub fn dynamic!(reader: *dyn Measure, values: List[string]) -> usize $ Clock:
     reader.measure!(values)
 > app/main/dynamic
 >   retain counted reference (stored)
-> app/main/dynamic
->   retain counted reference (stored)
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release counted reference (last use)
@@ -64,6 +62,8 @@ pub fn dynamic!(reader: *dyn Measure, values: List[string]) -> usize $ Clock:
 >   release List[string] (cancelled)
 >   release counted reference (last use)
 >   release counted reference (last use)
+> app/main/dynamic
+>   retain counted reference (stored)
 > app/main/dynamic
 >   retain counted reference (stored)
 

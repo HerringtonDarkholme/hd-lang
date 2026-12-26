@@ -688,14 +688,14 @@
 == @build: release
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
+  (import "fixture" "rt:panic'2" (func $rt:panic'2))
+  (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
+  (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
   (import "fixture" "loan_share" (func $loan_share (param i32)))
@@ -706,6 +706,81 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
+  (func $maybe_change (param $alias i32) (param $change i32) (local $t0 i32)
+    ;; 18 |     if change:
+    local.get $change
+    if
+    ;; 19 |         alias.items.push("alias")
+      local.get $alias
+      i32.const 4
+      i32.sub
+      local.tee $change
+      i32.load $heap
+      i32.const 2097152
+      i32.and
+      if
+        call $rt:panic'1
+        unreachable
+      end
+      local.get $change
+      if
+        local.get $change
+        i32.load $heap
+        i32.const 4128768
+        i32.and
+        if
+          call $rt:panic'2
+          unreachable
+        end
+      end
+      local.get $alias
+      i32.load $heap offset=8
+      local.set $change
+      local.get $alias
+      i32.load $heap offset=4
+      local.get $change
+      i32.le_u
+      if
+        i32.const 1
+        i32.const -1
+        local.get $change
+        i32.sub
+        i32.gt_u
+        if
+          i32.const 64 ;; &"heap-exhausted"
+          i32.const 14
+          i32.const 113 ;; &"collection capacity does not fit the address space"
+          i32.const 50
+          i32.const 2
+          call_indirect $table0 (param i32 i32 i32 i32)
+          unreachable
+        end
+        local.get $alias
+        local.get $change
+        i32.const 1
+        i32.add
+        call $"impl[T] List[T].reserve_for[string]"
+      end
+      local.get $alias
+      i32.load $heap
+      local.get $change
+      i32.const 8
+      i32.mul
+      i32.add
+      local.tee $t0
+      i32.const 667 ;; &"alias"
+      i32.store $heap
+      local.get $t0
+      i32.const 5
+      i32.store $heap offset=4
+      local.get $alias
+      local.get $change
+      i32.const 1
+      i32.add
+      i32.store $heap offset=8
+    ;; 18 |     if change:
+    end
+  )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 30 |     p := box(Slots { items: ["held"] })
     global.get $stack
@@ -714,7 +789,7 @@
     i32.const 24
     i32.lt_u
     if
-      call $rt:panic'1
+      call $rt:panic'3
       unreachable
     end
     global.get $stack
@@ -816,7 +891,7 @@
     i32.const 2097152
     i32.and
     if
-      call $rt:panic'2
+      call $rt:panic'1
       unreachable
     end
     local.get $block
@@ -826,7 +901,7 @@
       i32.const 4128768
       i32.and
       if
-        call $rt:panic'3
+        call $rt:panic'2
         unreachable
       end
     end
@@ -848,7 +923,7 @@
         i32.const 14
         i32.const 113 ;; &"collection capacity does not fit the address space"
         i32.const 50
-        i32.const 1
+        i32.const 2
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
@@ -902,7 +977,7 @@
     i32.const 2097152
     i32.and
     if
-      call $rt:panic'2
+      call $rt:panic'1
       unreachable
     end
     local.get $block
@@ -912,7 +987,7 @@
       i32.const 4128768
       i32.and
       if
-        call $rt:panic'3
+        call $rt:panic'2
         unreachable
       end
     end
@@ -934,7 +1009,7 @@
         i32.const 14
         i32.const 113 ;; &"collection capacity does not fit the address space"
         i32.const 50
-        i32.const 1
+        i32.const 2
         call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
@@ -993,7 +1068,7 @@
     i32.const 2097152
     i32.and
     if
-      call $rt:panic'2
+      call $rt:panic'1
       unreachable
     end
     local.get $t0
@@ -1109,86 +1184,11 @@
       i32.const 19
       i32.const 705 ;; &"list index out of bounds"
       i32.const 24
-      i32.const 1
+      i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
     local.get $self
     i32.load $heap
-  )
-  (func $maybe_change (param $alias i32) (param $change i32) (local $t0 i32)
-    ;; 18 |     if change:
-    local.get $change
-    if
-    ;; 19 |         alias.items.push("alias")
-      local.get $alias
-      i32.const 4
-      i32.sub
-      local.tee $change
-      i32.load $heap
-      i32.const 2097152
-      i32.and
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $change
-      if
-        local.get $change
-        i32.load $heap
-        i32.const 4128768
-        i32.and
-        if
-          call $rt:panic'3
-          unreachable
-        end
-      end
-      local.get $alias
-      i32.load $heap offset=8
-      local.set $change
-      local.get $alias
-      i32.load $heap offset=4
-      local.get $change
-      i32.le_u
-      if
-        i32.const 1
-        i32.const -1
-        local.get $change
-        i32.sub
-        i32.gt_u
-        if
-          i32.const 64 ;; &"heap-exhausted"
-          i32.const 14
-          i32.const 113 ;; &"collection capacity does not fit the address space"
-          i32.const 50
-          i32.const 1
-          call_indirect $table0 (param i32 i32 i32 i32)
-          unreachable
-        end
-        local.get $alias
-        local.get $change
-        i32.const 1
-        i32.add
-        call $"impl[T] List[T].reserve_for[string]"
-      end
-      local.get $alias
-      i32.load $heap
-      local.get $change
-      i32.const 8
-      i32.mul
-      i32.add
-      local.tee $t0
-      i32.const 667 ;; &"alias"
-      i32.store $heap
-      local.get $t0
-      i32.const 5
-      i32.store $heap offset=4
-      local.get $alias
-      local.get $change
-      i32.const 1
-      i32.add
-      i32.store $heap offset=8
-    ;; 18 |     if change:
-    end
   )
 )

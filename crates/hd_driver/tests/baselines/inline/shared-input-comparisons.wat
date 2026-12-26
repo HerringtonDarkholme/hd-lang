@@ -2,240 +2,14 @@
 == @build: wasmtime release
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "derive Ord for Entry.cmp" (func $"derive Ord for Entry.cmp" (param i32 i32) (result i32)))
-  (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32)))
-  (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32)))
   (import "fixture" "derive Ord for Point.cmp" (func $"derive Ord for Point.cmp" (param i32 i32) (result i32)))
+  (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32)))
+  (import "fixture" "derive Ord for Entry.cmp" (func $"derive Ord for Entry.cmp" (param i32 i32) (result i32)))
+  (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $ascending_entries (param $entries.buffer.ptr i32) (param $entries.buffer.capacity i32) (param $entries.len i32) (result i32) (local $n i32) (local $t1 i32) (local $value i32) (local $key i32) (local $t0 i32)
-    ;; 27 |     let mut n = 0
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 16
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 16
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    ;; 28 |     for i in 1..entries.len():
-    i32.const 1
-    local.set $t1
-    block
-      loop
-        local.get $t1
-        local.get $entries.len
-        i32.ge_u
-        br_if 1
-        local.get $t1
-        local.tee $value
-        i32.const 1
-        i32.add
-        local.set $t1
-    ;; 29 |         if entries[i - 1].cmp(&entries[i]) == .Less:
-        local.get $value
-        i32.const 1
-        i32.sub
-        local.tee $key
-        local.get $entries.len
-        i32.ge_u
-        if
-          i32.const 358 ;; &"index-out-of-bounds"
-          i32.const 19
-          i32.const 377 ;; &"list index out of bounds"
-          i32.const 24
-          i32.const 0
-          call_indirect $table0 (param i32 i32 i32 i32)
-          unreachable
-        end
-        local.get $entries.buffer.ptr
-        local.get $key
-        i32.const 28
-        i32.mul
-        i32.add
-        local.get $entries.buffer.ptr
-        local.get $value
-        i32.const 28
-        i32.mul
-        i32.add
-        call $"derive Ord for Entry.cmp"
-        local.set $value
-    ;; 28 |     for i in 1..entries.len():
-        local.get $t0
-        i64.const 0
-        i64.store $heap
-        local.get $t0
-    ;; 29 |         if entries[i - 1].cmp(&entries[i]) == .Less:
-        local.get $value
-    ;; 28 |     for i in 1..entries.len():
-        i32.store8 $heap offset=8
-    ;; 29 |         if entries[i - 1].cmp(&entries[i]) == .Less:
-        block
-          block
-            block
-              block
-                block
-                  local.get $t0
-                  i32.load8_u $heap offset=8
-                  local.tee $value
-                  i32.eqz
-                  br_if 0
-                  local.get $value
-                  i32.const 1
-                  i32.eq
-                  br_if 1
-                  br 2
-                end
-                block
-                  block
-                    br 1
-                  end
-                end
-                br 2
-              end
-              block
-                block
-                  br 1
-                end
-              end
-              block
-                i32.const 0
-                local.set $value
-                br 3
-              end
-            end
-            block
-              block
-                br 1
-              end
-            end
-            block
-              i32.const 0
-              local.set $value
-              br 2
-            end
-          end
-          i32.const 1
-          local.set $value
-        end
-    ;; 30 |             n += 1
-        local.get $n
-    ;; 29 |         if entries[i - 1].cmp(&entries[i]) == .Less:
-        local.get $value
-    ;; 30 |             n += 1
-        i32.add
-        local.set $n
-    ;; 28 |     for i in 1..entries.len():
-        br 0
-      end
-    end
-    ;; 27 |     let mut n = 0
-    local.get $entries.buffer.ptr
-    local.get $entries.buffer.capacity
-    local.get $entries.len
-    call $rt:release_spilled'1
-    ;; 31 |     n
-    local.get $n
-    ;; 27 |     let mut n = 0
-    local.get $t0
-    i32.const 16
-    i32.add
-    global.set $stack
-  )
-  (func $ascending_by_hand (param $points.buffer.ptr i32) (param $points.buffer.capacity i32) (param $points.len i32) (result i32) (local $n i32) (local $t0 i32) (local $value i32) (local $key i32)
-    ;; 47 |     for i in 1..points.len():
-    i32.const 1
-    local.set $t0
-    block
-      loop
-        local.get $t0
-        local.get $points.len
-        i32.ge_u
-        br_if 1
-        local.get $t0
-        local.tee $value
-        i32.const 1
-        i32.add
-        local.set $t0
-    ;; 48 |         if precedes(&points[i - 1], &points[i]):
-        local.get $value
-        i32.const 1
-        i32.sub
-        local.tee $key
-        local.get $points.len
-        i32.ge_u
-        if
-          i32.const 358 ;; &"index-out-of-bounds"
-          i32.const 19
-          i32.const 377 ;; &"list index out of bounds"
-          i32.const 24
-          i32.const 0
-          call_indirect $table0 (param i32 i32 i32 i32)
-          unreachable
-        end
-        local.get $points.buffer.ptr
-        local.get $key
-        i32.const 8
-        i32.mul
-        i32.add
-        local.get $points.buffer.ptr
-        local.get $value
-        i32.const 8
-        i32.mul
-        i32.add
-        local.set $value
-        local.tee $key
-        i32.load $heap
-        local.get $value
-        i32.load $heap
-        i32.lt_s
-        i32.eqz
-        if (result i32)
-          local.get $key
-          i32.load $heap
-          local.get $value
-          i32.load $heap
-          i32.eq
-          if (result i32)
-            local.get $key
-            i32.load $heap offset=4
-            local.get $value
-            i32.load $heap offset=4
-            i32.lt_s
-          else
-            i32.const 0
-          end
-        else
-          i32.const 1
-        end
-        local.set $value
-    ;; 49 |             n += 1
-        local.get $n
-    ;; 48 |         if precedes(&points[i - 1], &points[i]):
-        local.get $value
-    ;; 49 |             n += 1
-        i32.add
-        local.set $n
-    ;; 47 |     for i in 1..points.len():
-        br 0
-      end
-    end
-    ;; 46 |     let mut n = 0
-    local.get $points.buffer.ptr
-    local.get $points.buffer.capacity
-    local.get $points.len
-    call $rt:release_spilled'2
-    ;; 50 |     n
-    local.get $n
-  )
   (func $ascending (param $points.buffer.ptr i32) (param $points.buffer.capacity i32) (param $points.len i32) (result i32) (local $n i32) (local $t1 i32) (local $value i32) (local $key i32) (local $t0 i32)
     ;; 20 |     let mut n = 0
     global.get $stack
@@ -367,7 +141,7 @@
     local.get $points.buffer.ptr
     local.get $points.buffer.capacity
     local.get $points.len
-    call $rt:release_spilled'2
+    call $rt:release_spilled'1
     ;; 24 |     n
     local.get $n
     ;; 20 |     let mut n = 0
@@ -791,7 +565,7 @@
     local.get $points.buffer.ptr
     local.get $points.buffer.capacity
     local.get $points.len
-    call $rt:release_spilled'2
+    call $rt:release_spilled'1
     ;; 40 |     n
     local.get $n
     ;; 34 |     let mut n = 0
@@ -799,6 +573,92 @@
     i32.const 32
     i32.add
     global.set $stack
+  )
+  (func $ascending_by_hand (param $points.buffer.ptr i32) (param $points.buffer.capacity i32) (param $points.len i32) (result i32) (local $n i32) (local $t0 i32) (local $value i32) (local $key i32)
+    ;; 47 |     for i in 1..points.len():
+    i32.const 1
+    local.set $t0
+    block
+      loop
+        local.get $t0
+        local.get $points.len
+        i32.ge_u
+        br_if 1
+        local.get $t0
+        local.tee $value
+        i32.const 1
+        i32.add
+        local.set $t0
+    ;; 48 |         if precedes(&points[i - 1], &points[i]):
+        local.get $value
+        i32.const 1
+        i32.sub
+        local.tee $key
+        local.get $points.len
+        i32.ge_u
+        if
+          i32.const 358 ;; &"index-out-of-bounds"
+          i32.const 19
+          i32.const 377 ;; &"list index out of bounds"
+          i32.const 24
+          i32.const 0
+          call_indirect $table0 (param i32 i32 i32 i32)
+          unreachable
+        end
+        local.get $points.buffer.ptr
+        local.get $key
+        i32.const 8
+        i32.mul
+        i32.add
+        local.get $points.buffer.ptr
+        local.get $value
+        i32.const 8
+        i32.mul
+        i32.add
+        local.set $value
+        local.tee $key
+        i32.load $heap
+        local.get $value
+        i32.load $heap
+        i32.lt_s
+        i32.eqz
+        if (result i32)
+          local.get $key
+          i32.load $heap
+          local.get $value
+          i32.load $heap
+          i32.eq
+          if (result i32)
+            local.get $key
+            i32.load $heap offset=4
+            local.get $value
+            i32.load $heap offset=4
+            i32.lt_s
+          else
+            i32.const 0
+          end
+        else
+          i32.const 1
+        end
+        local.set $value
+    ;; 49 |             n += 1
+        local.get $n
+    ;; 48 |         if precedes(&points[i - 1], &points[i]):
+        local.get $value
+    ;; 49 |             n += 1
+        i32.add
+        local.set $n
+    ;; 47 |     for i in 1..points.len():
+        br 0
+      end
+    end
+    ;; 46 |     let mut n = 0
+    local.get $points.buffer.ptr
+    local.get $points.buffer.capacity
+    local.get $points.len
+    call $rt:release_spilled'1
+    ;; 50 |     n
+    local.get $n
   )
   (func $precedes (param $left i32) (param $right i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 43 |     left.x < right.x || (left.x == right.x && left.y < right.y)
@@ -826,211 +686,160 @@
     else
       i32.const 1
     end
+  )
+  (func $ascending_entries (param $entries.buffer.ptr i32) (param $entries.buffer.capacity i32) (param $entries.len i32) (result i32) (local $n i32) (local $t1 i32) (local $value i32) (local $key i32) (local $t0 i32)
+    ;; 27 |     let mut n = 0
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 16
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 16
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    ;; 28 |     for i in 1..entries.len():
+    i32.const 1
+    local.set $t1
+    block
+      loop
+        local.get $t1
+        local.get $entries.len
+        i32.ge_u
+        br_if 1
+        local.get $t1
+        local.tee $value
+        i32.const 1
+        i32.add
+        local.set $t1
+    ;; 29 |         if entries[i - 1].cmp(&entries[i]) == .Less:
+        local.get $value
+        i32.const 1
+        i32.sub
+        local.tee $key
+        local.get $entries.len
+        i32.ge_u
+        if
+          i32.const 358 ;; &"index-out-of-bounds"
+          i32.const 19
+          i32.const 377 ;; &"list index out of bounds"
+          i32.const 24
+          i32.const 0
+          call_indirect $table0 (param i32 i32 i32 i32)
+          unreachable
+        end
+        local.get $entries.buffer.ptr
+        local.get $key
+        i32.const 28
+        i32.mul
+        i32.add
+        local.get $entries.buffer.ptr
+        local.get $value
+        i32.const 28
+        i32.mul
+        i32.add
+        call $"derive Ord for Entry.cmp"
+        local.set $value
+    ;; 28 |     for i in 1..entries.len():
+        local.get $t0
+        i64.const 0
+        i64.store $heap
+        local.get $t0
+    ;; 29 |         if entries[i - 1].cmp(&entries[i]) == .Less:
+        local.get $value
+    ;; 28 |     for i in 1..entries.len():
+        i32.store8 $heap offset=8
+    ;; 29 |         if entries[i - 1].cmp(&entries[i]) == .Less:
+        block
+          block
+            block
+              block
+                block
+                  local.get $t0
+                  i32.load8_u $heap offset=8
+                  local.tee $value
+                  i32.eqz
+                  br_if 0
+                  local.get $value
+                  i32.const 1
+                  i32.eq
+                  br_if 1
+                  br 2
+                end
+                block
+                  block
+                    br 1
+                  end
+                end
+                br 2
+              end
+              block
+                block
+                  br 1
+                end
+              end
+              block
+                i32.const 0
+                local.set $value
+                br 3
+              end
+            end
+            block
+              block
+                br 1
+              end
+            end
+            block
+              i32.const 0
+              local.set $value
+              br 2
+            end
+          end
+          i32.const 1
+          local.set $value
+        end
+    ;; 30 |             n += 1
+        local.get $n
+    ;; 29 |         if entries[i - 1].cmp(&entries[i]) == .Less:
+        local.get $value
+    ;; 30 |             n += 1
+        i32.add
+        local.set $n
+    ;; 28 |     for i in 1..entries.len():
+        br 0
+      end
+    end
+    ;; 27 |     let mut n = 0
+    local.get $entries.buffer.ptr
+    local.get $entries.buffer.capacity
+    local.get $entries.len
+    call $rt:release_spilled'2
+    ;; 31 |     n
+    local.get $n
+    ;; 27 |     let mut n = 0
+    local.get $t0
+    i32.const 16
+    i32.add
+    global.set $stack
   )
 )
 == @build: v8 release
 (module
-  (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "derive Ord for Entry.cmp" (func $"derive Ord for Entry.cmp" (param i32 i32) (result i32)))
-  (import "fixture" "derive Eq for Ordering.eq" (func $"derive Eq for Ordering.eq" (param i32 i32) (result i32)))
-  (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32)))
   (import "fixture" "derive Ord for Point.cmp" (func $"derive Ord for Point.cmp" (param i32 i32) (result i32)))
+  (import "fixture" "derive Eq for Ordering.eq" (func $"derive Eq for Ordering.eq" (param i32 i32) (result i32)))
+  (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32)))
+  (import "fixture" "derive Ord for Entry.cmp" (func $"derive Ord for Entry.cmp" (param i32 i32) (result i32)))
+  (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $ascending_by_hand (param $points.buffer.ptr i32) (param $points.buffer.capacity i32) (param $points.len i32) (result i32) (local $n i32) (local $t0 i32) (local $value i32) (local $key i32)
-    ;; 47 |     for i in 1..points.len():
-    i32.const 1
-    local.set $t0
-    block
-      loop
-        local.get $t0
-        local.get $points.len
-        i32.ge_u
-        br_if 1
-        local.get $t0
-        local.tee $value
-        i32.const 1
-        i32.add
-        local.set $t0
-    ;; 48 |         if precedes(&points[i - 1], &points[i]):
-        local.get $value
-        i32.const 1
-        i32.sub
-        local.tee $key
-        local.get $points.len
-        i32.ge_u
-        if
-          i32.const 358 ;; &"index-out-of-bounds"
-          i32.const 19
-          i32.const 377 ;; &"list index out of bounds"
-          i32.const 24
-          i32.const 0
-          call_indirect $table0 (param i32 i32 i32 i32)
-          unreachable
-        end
-        local.get $points.buffer.ptr
-        local.get $key
-        i32.const 8
-        i32.mul
-        i32.add
-        local.get $points.buffer.ptr
-        local.get $value
-        i32.const 8
-        i32.mul
-        i32.add
-        local.set $value
-        local.tee $key
-        i32.load $heap
-        local.get $value
-        i32.load $heap
-        i32.lt_s
-        i32.eqz
-        if (result i32)
-          local.get $key
-          i32.load $heap
-          local.get $value
-          i32.load $heap
-          i32.eq
-          if (result i32)
-            local.get $key
-            i32.load $heap offset=4
-            local.get $value
-            i32.load $heap offset=4
-            i32.lt_s
-          else
-            i32.const 0
-          end
-        else
-          i32.const 1
-        end
-        local.set $value
-    ;; 49 |             n += 1
-        local.get $n
-    ;; 48 |         if precedes(&points[i - 1], &points[i]):
-        local.get $value
-    ;; 49 |             n += 1
-        i32.add
-        local.set $n
-    ;; 47 |     for i in 1..points.len():
-        br 0
-      end
-    end
-    ;; 46 |     let mut n = 0
-    local.get $points.buffer.ptr
-    local.get $points.buffer.capacity
-    local.get $points.len
-    call $rt:release_spilled'1
-    ;; 50 |     n
-    local.get $n
-  )
-  (func $ascending_entries (param $entries.buffer.ptr i32) (param $entries.buffer.capacity i32) (param $entries.len i32) (result i32) (local $n i32) (local $t1 i32) (local $value i32) (local $key i32) (local $t0 i32)
-    ;; 27 |     let mut n = 0
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 32
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 32
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    ;; 28 |     for i in 1..entries.len():
-    i32.const 1
-    local.set $t1
-    block
-      loop
-        local.get $t1
-        local.get $entries.len
-        i32.ge_u
-        br_if 1
-        local.get $t1
-        local.tee $value
-        i32.const 1
-        i32.add
-        local.set $t1
-    ;; 29 |         if entries[i - 1].cmp(&entries[i]) == .Less:
-        local.get $value
-        i32.const 1
-        i32.sub
-        local.tee $key
-        local.get $entries.len
-        i32.ge_u
-        if
-          i32.const 358 ;; &"index-out-of-bounds"
-          i32.const 19
-          i32.const 377 ;; &"list index out of bounds"
-          i32.const 24
-          i32.const 0
-          call_indirect $table0 (param i32 i32 i32 i32)
-          unreachable
-        end
-        local.get $entries.buffer.ptr
-        local.get $key
-        i32.const 28
-        i32.mul
-        i32.add
-        local.get $entries.buffer.ptr
-        local.get $value
-        i32.const 28
-        i32.mul
-        i32.add
-        call $"derive Ord for Entry.cmp"
-        local.set $value
-    ;; 28 |     for i in 1..entries.len():
-        local.get $t0
-        i64.const 0
-        i64.store $heap
-        local.get $t0
-    ;; 29 |         if entries[i - 1].cmp(&entries[i]) == .Less:
-        local.get $value
-    ;; 28 |     for i in 1..entries.len():
-        i32.store8 $heap offset=8
-        local.get $t0
-        i64.const 0
-        i64.store $heap offset=16
-        local.get $t0
-    ;; 29 |         if entries[i - 1].cmp(&entries[i]) == .Less:
-        i32.const 0
-    ;; 28 |     for i in 1..entries.len():
-        i32.store8 $heap offset=24
-    ;; 30 |             n += 1
-        local.get $n
-    ;; 29 |         if entries[i - 1].cmp(&entries[i]) == .Less:
-        local.get $t0
-        i32.const 8
-        i32.add
-        local.get $t0
-        i32.const 24
-        i32.add
-        call $"derive Eq for Ordering.eq"
-    ;; 30 |             n += 1
-        i32.add
-        local.set $n
-    ;; 28 |     for i in 1..entries.len():
-        br 0
-      end
-    end
-    ;; 27 |     let mut n = 0
-    local.get $entries.buffer.ptr
-    local.get $entries.buffer.capacity
-    local.get $entries.len
-    call $rt:release_spilled'2
-    ;; 31 |     n
-    local.get $n
-    ;; 27 |     let mut n = 0
-    local.get $t0
-    i32.const 32
-    i32.add
-    global.set $stack
-  )
   (func $ascending (param $points.buffer.ptr i32) (param $points.buffer.capacity i32) (param $points.len i32) (result i32) (local $n i32) (local $t1 i32) (local $value i32) (local $key i32) (local $t0 i32)
     ;; 20 |     let mut n = 0
     global.get $stack
@@ -1420,6 +1229,92 @@
     i32.add
     global.set $stack
   )
+  (func $ascending_by_hand (param $points.buffer.ptr i32) (param $points.buffer.capacity i32) (param $points.len i32) (result i32) (local $n i32) (local $t0 i32) (local $value i32) (local $key i32)
+    ;; 47 |     for i in 1..points.len():
+    i32.const 1
+    local.set $t0
+    block
+      loop
+        local.get $t0
+        local.get $points.len
+        i32.ge_u
+        br_if 1
+        local.get $t0
+        local.tee $value
+        i32.const 1
+        i32.add
+        local.set $t0
+    ;; 48 |         if precedes(&points[i - 1], &points[i]):
+        local.get $value
+        i32.const 1
+        i32.sub
+        local.tee $key
+        local.get $points.len
+        i32.ge_u
+        if
+          i32.const 358 ;; &"index-out-of-bounds"
+          i32.const 19
+          i32.const 377 ;; &"list index out of bounds"
+          i32.const 24
+          i32.const 0
+          call_indirect $table0 (param i32 i32 i32 i32)
+          unreachable
+        end
+        local.get $points.buffer.ptr
+        local.get $key
+        i32.const 8
+        i32.mul
+        i32.add
+        local.get $points.buffer.ptr
+        local.get $value
+        i32.const 8
+        i32.mul
+        i32.add
+        local.set $value
+        local.tee $key
+        i32.load $heap
+        local.get $value
+        i32.load $heap
+        i32.lt_s
+        i32.eqz
+        if (result i32)
+          local.get $key
+          i32.load $heap
+          local.get $value
+          i32.load $heap
+          i32.eq
+          if (result i32)
+            local.get $key
+            i32.load $heap offset=4
+            local.get $value
+            i32.load $heap offset=4
+            i32.lt_s
+          else
+            i32.const 0
+          end
+        else
+          i32.const 1
+        end
+        local.set $value
+    ;; 49 |             n += 1
+        local.get $n
+    ;; 48 |         if precedes(&points[i - 1], &points[i]):
+        local.get $value
+    ;; 49 |             n += 1
+        i32.add
+        local.set $n
+    ;; 47 |     for i in 1..points.len():
+        br 0
+      end
+    end
+    ;; 46 |     let mut n = 0
+    local.get $points.buffer.ptr
+    local.get $points.buffer.capacity
+    local.get $points.len
+    call $rt:release_spilled'1
+    ;; 50 |     n
+    local.get $n
+  )
   (func $precedes (param $left i32) (param $right i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 43 |     left.x < right.x || (left.x == right.x && left.y < right.y)
     local.get $left
@@ -1446,5 +1341,110 @@
     else
       i32.const 1
     end
+  )
+  (func $ascending_entries (param $entries.buffer.ptr i32) (param $entries.buffer.capacity i32) (param $entries.len i32) (result i32) (local $n i32) (local $t1 i32) (local $value i32) (local $key i32) (local $t0 i32)
+    ;; 27 |     let mut n = 0
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 32
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 32
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    ;; 28 |     for i in 1..entries.len():
+    i32.const 1
+    local.set $t1
+    block
+      loop
+        local.get $t1
+        local.get $entries.len
+        i32.ge_u
+        br_if 1
+        local.get $t1
+        local.tee $value
+        i32.const 1
+        i32.add
+        local.set $t1
+    ;; 29 |         if entries[i - 1].cmp(&entries[i]) == .Less:
+        local.get $value
+        i32.const 1
+        i32.sub
+        local.tee $key
+        local.get $entries.len
+        i32.ge_u
+        if
+          i32.const 358 ;; &"index-out-of-bounds"
+          i32.const 19
+          i32.const 377 ;; &"list index out of bounds"
+          i32.const 24
+          i32.const 0
+          call_indirect $table0 (param i32 i32 i32 i32)
+          unreachable
+        end
+        local.get $entries.buffer.ptr
+        local.get $key
+        i32.const 28
+        i32.mul
+        i32.add
+        local.get $entries.buffer.ptr
+        local.get $value
+        i32.const 28
+        i32.mul
+        i32.add
+        call $"derive Ord for Entry.cmp"
+        local.set $value
+    ;; 28 |     for i in 1..entries.len():
+        local.get $t0
+        i64.const 0
+        i64.store $heap
+        local.get $t0
+    ;; 29 |         if entries[i - 1].cmp(&entries[i]) == .Less:
+        local.get $value
+    ;; 28 |     for i in 1..entries.len():
+        i32.store8 $heap offset=8
+        local.get $t0
+        i64.const 0
+        i64.store $heap offset=16
+        local.get $t0
+    ;; 29 |         if entries[i - 1].cmp(&entries[i]) == .Less:
+        i32.const 0
+    ;; 28 |     for i in 1..entries.len():
+        i32.store8 $heap offset=24
+    ;; 30 |             n += 1
+        local.get $n
+    ;; 29 |         if entries[i - 1].cmp(&entries[i]) == .Less:
+        local.get $t0
+        i32.const 8
+        i32.add
+        local.get $t0
+        i32.const 24
+        i32.add
+        call $"derive Eq for Ordering.eq"
+    ;; 30 |             n += 1
+        i32.add
+        local.set $n
+    ;; 28 |     for i in 1..entries.len():
+        br 0
+      end
+    end
+    ;; 27 |     let mut n = 0
+    local.get $entries.buffer.ptr
+    local.get $entries.buffer.capacity
+    local.get $entries.len
+    call $rt:release_spilled'2
+    ;; 31 |     n
+    local.get $n
+    ;; 27 |     let mut n = 0
+    local.get $t0
+    i32.const 32
+    i32.add
+    global.set $stack
   )
 )

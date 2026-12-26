@@ -6,47 +6,60 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (func $"impl From[ReadError] for AppError.from" (param $value.0 i32) (param $value.1 i32) (result i32 i32)
-    ;; 17 |         AppError.Read(value)
-    local.get $value.0
-    local.get $value.1
-  )
-  (func $read (param $path.0 i32) (param $path.1 i32) (result i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
-    ;; 20 |     if path.len() > 0: .Ok(path + "/") else: .Err(ReadError.Missing(path))
-    local.get $path.1
-    if (result i32)
-      local.get $path.1
-      local.tee $t0
-      i32.const 1
-      i32.add
-      local.tee $path.1
-      i32.const 0
-      call $rt:new
-      local.tee $t1
-      local.tee $t2
-      local.get $path.0
-      local.get $t0
-      call $rt:memory_copy/0/0
-      local.get $t2
-      local.get $t0
-      i32.add
-      i32.const 47
-      i32.store8 $heap
-      local.get $path.0
-      global.get $heap_floor
-      i32.ge_u
-      if
-        local.get $path.0
-        call $rt:release_ref
+  (func $result_try (param $path.0 i32) (param $path.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+    ;; 23 |     text := read(path)?
+    block
+      block
+        block
+          local.get $path.1
+          if
+            local.get $path.1
+            i32.const 1
+            i32.add
+            local.tee $t0
+            i32.const 0
+            call $rt:new
+            local.tee $t1
+            local.tee $t2
+            local.get $path.0
+            local.get $path.1
+            call $rt:memory_copy/0/0
+            local.get $t2
+            local.get $path.1
+            i32.add
+            i32.const 47
+            i32.store8 $heap
+            br 1
+          else
+            br 2
+          end
+        end
+        br 1
       end
-      i32.const 0
-      local.get $t1
-      local.set $path.0
-    else
-      i32.const 1
+      block
+        local.get $path.0
+        local.get $path.1
+        return
+      end
     end
     local.get $path.0
-    local.get $path.1
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $path.0
+      call $rt:release_ref
+    end
+    local.get $t1
+    ;; 24 |     .Ok(text.len())
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $t1
+      call $rt:release_known
+    end
+    ;; 23 |     text := read(path)?
+    i32.const 0
+    local.get $t0
   )
   (func $converted (param $path.0 i32) (param $path.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 27 |     text := read(path)?
@@ -103,59 +116,46 @@
     i32.const 0
     local.get $t0
   )
-  (func $result_try (param $path.0 i32) (param $path.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
-    ;; 23 |     text := read(path)?
-    block
-      block
-        block
-          local.get $path.1
-          if
-            local.get $path.1
-            i32.const 1
-            i32.add
-            local.tee $t0
-            i32.const 0
-            call $rt:new
-            local.tee $t1
-            local.tee $t2
-            local.get $path.0
-            local.get $path.1
-            call $rt:memory_copy/0/0
-            local.get $t2
-            local.get $path.1
-            i32.add
-            i32.const 47
-            i32.store8 $heap
-            br 1
-          else
-            br 2
-          end
-        end
-        br 1
-      end
-      block
+  (func $read (param $path.0 i32) (param $path.1 i32) (result i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+    ;; 20 |     if path.len() > 0: .Ok(path + "/") else: .Err(ReadError.Missing(path))
+    local.get $path.1
+    if (result i32)
+      local.get $path.1
+      local.tee $t0
+      i32.const 1
+      i32.add
+      local.tee $path.1
+      i32.const 0
+      call $rt:new
+      local.tee $t1
+      local.tee $t2
+      local.get $path.0
+      local.get $t0
+      call $rt:memory_copy/0/0
+      local.get $t2
+      local.get $t0
+      i32.add
+      i32.const 47
+      i32.store8 $heap
+      local.get $path.0
+      global.get $heap_floor
+      i32.ge_u
+      if
         local.get $path.0
-        local.get $path.1
-        return
+        call $rt:release_ref
       end
+      i32.const 0
+      local.get $t1
+      local.set $path.0
+    else
+      i32.const 1
     end
     local.get $path.0
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $path.0
-      call $rt:release_ref
-    end
-    local.get $t1
-    ;; 24 |     .Ok(text.len())
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t1
-      call $rt:release_known
-    end
-    ;; 23 |     text := read(path)?
-    i32.const 0
-    local.get $t0
+    local.get $path.1
+  )
+  (func $"impl From[ReadError] for AppError.from" (param $value.0 i32) (param $value.1 i32) (result i32 i32)
+    ;; 17 |         AppError.Read(value)
+    local.get $value.0
+    local.get $value.1
   )
 )

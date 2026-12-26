@@ -16,21 +16,6 @@
     i32.const 0
     i32.and
   )
-  (func $probe (param $value i32) (result i32 i32 i32 i32) (local $t0 i32)
-    ;; 25 |     (and_false(value), or_true(value), choose_int(), choose_char())
-    i32.const 2
-    drop
-    i32.const 20
-    local.set $value
-    i32.const 946
-    drop
-    i32.const 20
-    local.set $t0
-    i32.const 0
-    i32.const 1
-    local.get $value
-    local.get $t0
-  )
   (func $choose_int (param $value i32) (result i32)
     ;; 13 |     match value:
     block
@@ -84,5 +69,20 @@
       return
     end
     i32.const 30
+  )
+  (func $probe (param $value i32) (result i32 i32 i32 i32) (local $t0 i32)
+    ;; 25 |     (and_false(value), or_true(value), choose_int(), choose_char())
+    i32.const 2
+    drop
+    i32.const 20
+    local.set $value
+    i32.const 946
+    drop
+    i32.const 20
+    local.set $t0
+    i32.const 0
+    i32.const 1
+    local.get $value
+    local.get $t0
   )
 )

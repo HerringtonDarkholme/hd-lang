@@ -7,32 +7,19 @@
     ;; 42 |     nominal_read
     i32.const 244 ;; &vtable[nominal_read#adapter]
   )
-  (func $own_view (result i32)
-    ;; 23 |     keep
-    i32.const 256 ;; &vtable[keep#adapter]
-  )
-  (func $lend_view (result i32)
-    ;; 20 |     read
-    i32.const 268 ;; &vtable[read#adapter]
-  )
-  (func $keep (param $value i32) (result i32)
-    ;; 16 |     value
-    local.get $value
-  )
-  (func $nominal_read (param $value i32) (result i32)
-    ;; 39 |     7
-    i32.const 7
-  )
-  (func $read (param $value i32) (result i32)
-    ;; 12 |     *value
-    local.get $value
-    i32.load $heap
-  )
   (func $nested_view (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32 i32 i32)
     ;; 26 |     values
     local.get $values.buffer.ptr
     local.get $values.buffer.capacity
     local.get $values.len
+  )
+  (func $own_view (result i32)
+    ;; 23 |     keep
+    i32.const 256 ;; &vtable[keep#adapter]
+  )
+  (func $keep (param $value i32) (result i32)
+    ;; 16 |     value
+    local.get $value
   )
   (func $"invoke[*i32]" (param $call i32) (param $value i32) (result i32)
     ;; 30 |     call(value)
@@ -43,13 +30,22 @@
     i32.load $heap
     return_call_indirect $table0 (param i32 i32 i32) (result i32)
   )
+  (func $read (param $value i32) (result i32)
+    ;; 12 |     *value
+    local.get $value
+    i32.load $heap
+  )
+  (func $nominal_read (param $value i32) (result i32)
+    ;; 39 |     7
+    i32.const 7
+  )
   (func $use_lent (param $value i32) (result i32) (local $t0 i32)
     ;; 33 |     invoke(lend_view(), value)
-    i32.const 6
+    i32.const 5
     call_indirect $table0 (result i32)
     local.tee $t0
     local.get $value
-    i32.const 7
+    i32.const 6
     call_indirect $table0 (param i32 i32) (result i32)
     local.get $t0
     if
@@ -62,5 +58,9 @@
         call $rt:release_known
       end
     end
+  )
+  (func $lend_view (result i32)
+    ;; 20 |     read
+    i32.const 268 ;; &vtable[read#adapter]
   )
 )

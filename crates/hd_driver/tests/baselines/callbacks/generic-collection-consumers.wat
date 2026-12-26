@@ -2,48 +2,30 @@
 (module
   ;; @helper std/collections.list/impl[T < Clone] List[T].any: inlined or removed by this build
   ;; @helper std/iter/Iterator.fold: inlined or removed by this build
-  (import "fixture" "impl[T < Ord] List[T].sort[i32]" (func $"impl[T < Ord] List[T].sort[i32]" (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
+  (import "fixture" "impl[T < Ord] List[T].sort[i32]" (func $"impl[T < Ord] List[T].sort[i32]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $sorted (param $values i32)
-    ;; 14 |     values.sort()
-    local.get $values
-    return_call $"impl[T < Ord] List[T].sort[i32]"
-  )
-  (func $folded (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $scale i32) (result i32) (local $cursor.at i32) (local $total i32) (local $item i32)
+  (func $folded#1 (param $env i32) (param $total i32) (param $value i32) (param $ctx i32) (result i32)
     ;; 11 |     values.into_iter().fold(+0, fn(total: i32, value: i32) -> i32: total + value * scale)
-    block
-      loop
-        local.get $cursor.at
-        local.get $values.len
-        i32.ge_u
-        br_if 1
-        local.get $values.buffer.ptr
-        local.get $cursor.at
-        local.get $cursor.at
-        i32.const 1
-        i32.add
-        local.set $cursor.at
-        i32.const 4
-        i32.mul
-        i32.add
-        i32.load $heap
-        local.set $item
-        local.get $total
-        local.get $item
-        local.get $scale
-        i32.mul
-        i32.add
-        local.set $total
-        br 0
-      end
-    end
-    local.get $values.buffer.ptr
-    local.get $values.buffer.capacity
-    local.get $cursor.at
-    local.get $values.len
-    call $rt:release_spilled
     local.get $total
+    local.get $value
+    local.get $env
+    i32.load $heap offset=4
+    i32.mul
+    i32.add
+  )
+  (func $projected (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (result i32 i32)
+    ;; 17 |     value.map(fn(entry: (i32, i32)) -> i32: entry._0)
+    block
+      local.get $value.0
+      i32.eqz
+      br_if 0
+      i32.const 1
+      local.get $value.1
+      return
+    end
+    i32.const 0
+    i32.const 0
   )
   (func $"drift_insertion_sort[i32, std.collections.sort.DriftByOrd]" (param $t0 i32) (param $t2 i32) (param $t1 i32) (param $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32)
     ;; (no span)
@@ -158,14 +140,40 @@
       end
     end
   )
-  (func $folded#1 (param $env i32) (param $total i32) (param $value i32) (param $ctx i32) (result i32)
+  (func $folded (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $scale i32) (result i32) (local $cursor.at i32) (local $total i32) (local $item i32)
     ;; 11 |     values.into_iter().fold(+0, fn(total: i32, value: i32) -> i32: total + value * scale)
+    block
+      loop
+        local.get $cursor.at
+        local.get $values.len
+        i32.ge_u
+        br_if 1
+        local.get $values.buffer.ptr
+        local.get $cursor.at
+        local.get $cursor.at
+        i32.const 1
+        i32.add
+        local.set $cursor.at
+        i32.const 4
+        i32.mul
+        i32.add
+        i32.load $heap
+        local.set $item
+        local.get $total
+        local.get $item
+        local.get $scale
+        i32.mul
+        i32.add
+        local.set $total
+        br 0
+      end
+    end
+    local.get $values.buffer.ptr
+    local.get $values.buffer.capacity
+    local.get $cursor.at
+    local.get $values.len
+    call $rt:release_spilled
     local.get $total
-    local.get $value
-    local.get $env
-    i32.load $heap offset=4
-    i32.mul
-    i32.add
   )
   (func $any#1 (param $env i32) (param $value i32) (param $ctx i32) (result i32)
     ;; 8 |     values.any(fn(value: &i32) -> bool: *value == target)
@@ -176,19 +184,6 @@
     i32.load $heap
     local.get $env
     i32.eq
-  )
-  (func $projected (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (result i32 i32)
-    ;; 17 |     value.map(fn(entry: (i32, i32)) -> i32: entry._0)
-    block
-      local.get $value.0
-      i32.eqz
-      br_if 0
-      i32.const 1
-      local.get $value.1
-      return
-    end
-    i32.const 0
-    i32.const 0
   )
   (func $any (param $values i32) (param $target i32) (result i32) (local $index i32)
     ;; 8 |     values.any(fn(value: &i32) -> bool: *value == target)
@@ -221,5 +216,10 @@
       end
     end
     i32.const 0
+  )
+  (func $sorted (param $values i32)
+    ;; 14 |     values.sort()
+    local.get $values
+    return_call $"impl[T < Ord] List[T].sort[i32]"
   )
 )

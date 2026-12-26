@@ -7,93 +7,6 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $unbounded (param $start i32) (param $step i32) (result i32 i32)
-    ;; 13 |     let mut cursor = (start..).step_by(step)
-    local.get $step
-    i32.eqz
-    if
-      i32.const 251 ;; &"step_by requires a nonzero step"
-      i32.const 31
-      i32.const 1
-      call_indirect $table0 (param i32 i32)
-      unreachable
-    end
-    ;; 15 |     cursor.next()
-    i32.const 1
-    ;; 13 |     let mut cursor = (start..).step_by(step)
-    local.get $start
-    ;; 15 |     cursor.next()
-    i64.extend_i32_u
-    ;; 13 |     let mut cursor = (start..).step_by(step)
-    local.get $step
-    ;; 15 |     cursor.next()
-    i64.extend_i32_u
-    i64.add
-    i32.wrap_i64
-    i32.const 255
-    i32.and
-  )
-  (func $bounded (param $start i64) (param $end i64) (param $step i32) (result i32 i64) (local $t0 i32)
-    ;; 8 |     let mut cursor = (start..end).step_by(step)
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 40
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 40
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    local.get $step
-    i32.eqz
-    if
-      i32.const 251 ;; &"step_by requires a nonzero step"
-      i32.const 31
-      i32.const 1
-      call_indirect $table0 (param i32 i32)
-      unreachable
-    end
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $start
-    i64.store $heap offset=8
-    local.get $t0
-    local.get $end
-    i64.store $heap offset=16
-    local.get $t0
-    i32.const 0
-    i32.store8 $heap offset=24
-    local.get $t0
-    i32.const 0
-    i32.store8 $heap offset=25
-    local.get $t0
-    local.get $step
-    i32.store $heap offset=32
-    ;; 9 |     _ := cursor.next()
-    local.get $t0
-    i32.const 8
-    i32.add
-    call $"impl[T < Integer] Iterator[T] for RangeStepBy[T].next[i64]"
-    drop
-    drop
-    ;; 10 |     cursor.next()
-    local.get $t0
-    i32.const 8
-    i32.add
-    call $"impl[T < Integer] Iterator[T] for RangeStepBy[T].next[i64]"
-    ;; 8 |     let mut cursor = (start..end).step_by(step)
-    local.get $t0
-    i32.const 40
-    i32.add
-    global.set $stack
-  )
   (func $"impl[T < Integer] Iterator[T] for RangeStepBy[T].next[i64]" (param $t0 i32) (result i32 i64) (local $t1 i64) (local $t3 i32) (local $t2 i64) (local $t4 i64)
     block
     ;; (no span)
@@ -211,5 +124,92 @@
     end
     local.get $t3
     local.get $t2
+  )
+  (func $bounded (param $start i64) (param $end i64) (param $step i32) (result i32 i64) (local $t0 i32)
+    ;; 8 |     let mut cursor = (start..end).step_by(step)
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 40
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 40
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    local.get $step
+    i32.eqz
+    if
+      i32.const 251 ;; &"step_by requires a nonzero step"
+      i32.const 31
+      i32.const 0
+      call_indirect $table0 (param i32 i32)
+      unreachable
+    end
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $start
+    i64.store $heap offset=8
+    local.get $t0
+    local.get $end
+    i64.store $heap offset=16
+    local.get $t0
+    i32.const 0
+    i32.store8 $heap offset=24
+    local.get $t0
+    i32.const 0
+    i32.store8 $heap offset=25
+    local.get $t0
+    local.get $step
+    i32.store $heap offset=32
+    ;; 9 |     _ := cursor.next()
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"impl[T < Integer] Iterator[T] for RangeStepBy[T].next[i64]"
+    drop
+    drop
+    ;; 10 |     cursor.next()
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"impl[T < Integer] Iterator[T] for RangeStepBy[T].next[i64]"
+    ;; 8 |     let mut cursor = (start..end).step_by(step)
+    local.get $t0
+    i32.const 40
+    i32.add
+    global.set $stack
+  )
+  (func $unbounded (param $start i32) (param $step i32) (result i32 i32)
+    ;; 13 |     let mut cursor = (start..).step_by(step)
+    local.get $step
+    i32.eqz
+    if
+      i32.const 251 ;; &"step_by requires a nonzero step"
+      i32.const 31
+      i32.const 0
+      call_indirect $table0 (param i32 i32)
+      unreachable
+    end
+    ;; 15 |     cursor.next()
+    i32.const 1
+    ;; 13 |     let mut cursor = (start..).step_by(step)
+    local.get $start
+    ;; 15 |     cursor.next()
+    i64.extend_i32_u
+    ;; 13 |     let mut cursor = (start..).step_by(step)
+    local.get $step
+    ;; 15 |     cursor.next()
+    i64.extend_i32_u
+    i64.add
+    i32.wrap_i64
+    i32.const 255
+    i32.and
   )
 )

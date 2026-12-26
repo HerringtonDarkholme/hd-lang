@@ -19,22 +19,20 @@ fn size!(text: &string) -> usize $ Clock:
 >   release counted reference (last use)
 >   release counted reference (by design)
 > app/main/size
+>   release counted reference (last use)
+>   release counted reference (last use)
+>   release counted reference (last use)
+> app/main/size
 >   retain counted reference (stored)
 > app/main/size
 >   retain counted reference (by design)
 >   retain counted reference (stored)
 > app/main/size
 >   retain counted reference (stored)
-> app/main/size
->   release counted reference (last use)
->   release counted reference (last use)
->   release counted reference (last use)
     text.len()
 
 fn later!(n: usize) -> usize $ Clock:
     let text = "x".repeat(n)
-> app/main/later
->   retain counted reference (stored)
 > app/main/later
 >   release string (last use)
 >   release Suspend[usize] (last use)
@@ -42,6 +40,8 @@ fn later!(n: usize) -> usize $ Clock:
 > app/main/later
 >   release counted reference (last use)
 >   release counted reference (last use)
+> app/main/later
+>   retain counted reference (stored)
 > app/main/later
 >   retain counted reference (stored)
     f := size(&text)
@@ -55,12 +55,12 @@ fn later!(n: usize) -> usize $ Clock:
 fn both!(n: usize) -> usize $ Clock:
     let a = "a".repeat(n)
 > app/main/both
->   retain counted reference (stored)
-> app/main/both
 >   release string (last use)
 >   release counted reference (last use)
 > app/main/both
 >   release counted reference (last use)
+> app/main/both
+>   retain counted reference (stored)
 > app/main/both
 >   retain counted reference (stored)
     let b = "b".repeat(n)
@@ -81,12 +81,12 @@ fn both!(n: usize) -> usize $ Clock:
 fn first!(n: usize) -> usize $ Clock:
     let a = "a".repeat(n)
 > app/main/first
->   retain counted reference (stored)
-> app/main/first
 >   release string (last use)
 > app/main/first
 >   release counted reference (last use)
 >   release counted reference (last use)
+> app/main/first
+>   retain counted reference (stored)
 > app/main/first
 >   retain counted reference (stored)
     let b = "b".repeat(n)

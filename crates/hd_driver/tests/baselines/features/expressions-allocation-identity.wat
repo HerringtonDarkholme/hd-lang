@@ -3,14 +3,6 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (func $same_dyn (param $user i32) (result i32)
-    ;; 17 |     let first: &mut dyn Named = user
-    local.get $user
-    ;; 18 |     let second: &mut dyn Named = user
-    local.get $user
-    ;; 19 |     first is second
-    i32.eq
-  )
   (func $"impl Named for User.name" (param $self i32) (result i32 i32) (local $t0 i32)
     ;; 14 |         self.name
     local.get $self
@@ -27,5 +19,13 @@
     end
     local.get $t0
     local.get $self
+  )
+  (func $same_dyn (param $user i32) (result i32)
+    ;; 17 |     let first: &mut dyn Named = user
+    local.get $user
+    ;; 18 |     let second: &mut dyn Named = user
+    local.get $user
+    ;; 19 |     first is second
+    i32.eq
   )
 )

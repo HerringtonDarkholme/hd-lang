@@ -4,6 +4,31 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 3 funcref))
+  (func $sum_to#1 (param $env i32) (param $n i32) (param $ctx i32) (result i32)
+    ;; 6 |     sum := fn(n: i32) -> i32:
+    local.get $env
+    i32.load $heap offset=4
+    local.set $ctx
+    ;; 7 |         if n == 0: seed
+    local.get $n
+    i32.eqz
+    if (result i32)
+      local.get $ctx
+    else
+    ;; 8 |         else: n + sum(n - 1)
+      local.get $n
+      local.get $env
+      local.get $n
+      i32.const 1
+      i32.sub
+      i32.const 0
+      local.get $env
+      i32.load $heap
+      call_indirect $table0 (param i32 i32 i32) (result i32)
+      i32.add
+    ;; 7 |         if n == 0: seed
+    end
+  )
   (func $sum_to (param $limit i32) (param $seed i32) (result i32) (local $t0 i32)
     ;; 6 |     sum := fn(n: i32) -> i32:
     i32.const 8
@@ -33,31 +58,6 @@
         local.get $t0
         call $rt:release_known
       end
-    end
-  )
-  (func $sum_to#1 (param $env i32) (param $n i32) (param $ctx i32) (result i32)
-    ;; 6 |     sum := fn(n: i32) -> i32:
-    local.get $env
-    i32.load $heap offset=4
-    local.set $ctx
-    ;; 7 |         if n == 0: seed
-    local.get $n
-    i32.eqz
-    if (result i32)
-      local.get $ctx
-    else
-    ;; 8 |         else: n + sum(n - 1)
-      local.get $n
-      local.get $env
-      local.get $n
-      i32.const 1
-      i32.sub
-      i32.const 0
-      local.get $env
-      i32.load $heap
-      call_indirect $table0 (param i32 i32 i32) (result i32)
-      i32.add
-    ;; 7 |         if n == 0: seed
     end
   )
 )

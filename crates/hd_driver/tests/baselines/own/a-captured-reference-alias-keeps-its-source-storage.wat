@@ -5,12 +5,6 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $read#1 (param $env i32) (param $ctx i32) (result i32)
-    ;; 18 |     invoke(fn(): reference.x)
-    local.get $env
-    i32.load $heap offset=4
-    i32.load $heap
-  )
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 21 |     println(read())
     call $read
@@ -84,5 +78,11 @@
     i32.const 16
     i32.add
     global.set $stack
+  )
+  (func $read#1 (param $env i32) (param $ctx i32) (result i32)
+    ;; 18 |     invoke(fn(): reference.x)
+    local.get $env
+    i32.load $heap offset=4
+    i32.load $heap
   )
 )

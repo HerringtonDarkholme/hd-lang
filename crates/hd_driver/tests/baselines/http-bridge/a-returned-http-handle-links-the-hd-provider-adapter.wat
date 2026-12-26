@@ -640,7 +640,7 @@
     local.set $t18
     local.set $t19
     i32.const 224
-    i32.const -2147483646
+    i32.const -2147483647
     call $rt:new/class-11
     local.tee $t20
     local.get $t0
@@ -881,7 +881,7 @@
     local.set $t18
     local.set $t19
     i32.const 224
-    i32.const -2147483646
+    i32.const -2147483647
     call $rt:new
     local.tee $t20
     local.get $t0

@@ -12,14 +12,6 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $rebuild (param $text.0 i32) (param $text.1 i32) (result i32 i32)
-    ;; 6 |     text.chars().collect()
-    local.get $text.0
-    local.get $text.1
-    i32.const 0
-    local.get $text.1
-    return_call $"impl FromIterator[char] for string.from_iter[std.text.Chars]"
-  )
   (func $"impl FromIterator[char] for string.from_iter[std.text.Chars]" (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (result i32 i32) (local $t0 i32)
     ;; (no span)
     global.get $stack
@@ -170,6 +162,14 @@
     i32.add
     global.set $stack
   )
+  (func $rebuild (param $text.0 i32) (param $text.1 i32) (result i32 i32)
+    ;; 6 |     text.chars().collect()
+    local.get $text.0
+    local.get $text.1
+    i32.const 0
+    local.get $text.1
+    return_call $"impl FromIterator[char] for string.from_iter[std.text.Chars]"
+  )
 )
 == @build: checked release
 (module
@@ -186,14 +186,6 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $rebuild (param $text.0 i32) (param $text.1 i32) (result i32 i32)
-    ;; 6 |     text.chars().collect()
-    local.get $text.0
-    local.get $text.1
-    i32.const 0
-    local.get $text.1
-    return_call $"impl FromIterator[char] for string.from_iter[std.text.Chars]"
-  )
   (func $"impl FromIterator[char] for string.from_iter[std.text.Chars]" (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (result i32 i32) (local $t0 i32)
     ;; (no span)
     global.get $stack
@@ -341,5 +333,13 @@
     i32.const 48
     i32.add
     global.set $stack
+  )
+  (func $rebuild (param $text.0 i32) (param $text.1 i32) (result i32 i32)
+    ;; 6 |     text.chars().collect()
+    local.get $text.0
+    local.get $text.1
+    i32.const 0
+    local.get $text.1
+    return_call $"impl FromIterator[char] for string.from_iter[std.text.Chars]"
   )
 )

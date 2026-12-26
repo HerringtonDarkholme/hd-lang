@@ -387,7 +387,7 @@
     local.set $value.1'2
     local.set $value.0
     i32.const 16
-    i32.const 15
+    i32.const 8
     call $rt:new/class-2
     local.tee $error
     i32.const 0
@@ -421,7 +421,7 @@
       i32.const 9
       local.get $error
       i32.const 2800 ;; &vtable[rt:dyn_slot]
-      i32.const 43
+      i32.const 35
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end

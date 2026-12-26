@@ -2,10 +2,6 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $name_of (param $u i32) (result i32)
-    ;; 10 |     &u.name
-    local.get $u
-  )
   (func $apply'1 (param $f i32) (param $u i32) (result i32)
     ;; 13 |     f(u).len()
     local.get $f
@@ -15,6 +11,10 @@
     i32.load $heap
     call_indirect $table0 (param i32 i32 i32) (result i32)
     i32.load $heap offset=4
+  )
+  (func $name_of (param $u i32) (result i32)
+    ;; 10 |     &u.name
+    local.get $u
   )
   (func $apply'2 (param $f i32) (param $u i32) (result i32) (local $t0 i32)
     ;; 13 |     f(u).len()

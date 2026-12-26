@@ -3,26 +3,6 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (func $"impl Stamp.by_len" (param $self i32) (result i32)
-    ;; 13 |         self.by.len()
-    local.get $self
-    i32.load $heap offset=4
-  )
-  (func $promoted (param $p.Stamp.by.0 i32) (param $p.Stamp.by.1 i32) (param $p.title.0 i32) (param $p.title.1 i32) (result i32)
-    ;; 23 |     p.by.len() + p.by_len() + p.title.len()
-    local.get $p.Stamp.by.1
-    local.get $p.Stamp.by.1
-    i32.add
-    local.get $p.title.1
-    i32.add
-  )
-  (func $make (param $s.0 i32) (param $s.1 i32) (param $t.0 i32) (param $t.1 i32) (result i32 i32 i32 i32)
-    ;; 20 |     Post { Stamp: Stamp { by: s }, title: t }
-    local.get $s.0
-    local.get $s.1
-    local.get $t.0
-    local.get $t.1
-  )
   (func $stamp_of (param $p i32) (result i32 i32) (local $t0 i32)
     ;; 26 |     p.Stamp
     local.get $p
@@ -39,5 +19,25 @@
     end
     local.get $t0
     local.get $p
+  )
+  (func $promoted (param $p.Stamp.by.0 i32) (param $p.Stamp.by.1 i32) (param $p.title.0 i32) (param $p.title.1 i32) (result i32)
+    ;; 23 |     p.by.len() + p.by_len() + p.title.len()
+    local.get $p.Stamp.by.1
+    local.get $p.Stamp.by.1
+    i32.add
+    local.get $p.title.1
+    i32.add
+  )
+  (func $"impl Stamp.by_len" (param $self i32) (result i32)
+    ;; 13 |         self.by.len()
+    local.get $self
+    i32.load $heap offset=4
+  )
+  (func $make (param $s.0 i32) (param $s.1 i32) (param $t.0 i32) (param $t.1 i32) (result i32 i32 i32 i32)
+    ;; 20 |     Post { Stamp: Stamp { by: s }, title: t }
+    local.get $s.0
+    local.get $s.1
+    local.get $t.0
+    local.get $t.1
   )
 )

@@ -9,12 +9,12 @@ use std.task.{join, race}
 fn label!(s: string) -> string:
     pause!()
 > app/main/label
->   release string (cancelled)
+>   release counted reference (last use)
+>   release counted reference (last use)
+>   release string (last use)
+>   release string (last use)
 > app/main/label
->   release counted reference (last use)
->   release counted reference (last use)
->   release string (last use)
->   release string (last use)
+>   release string (cancelled)
     s + "!"
 
 fn one!(s: string) -> usize:
@@ -62,11 +62,11 @@ fn either!(a: string, b: string) -> usize:
 fn pause!() -> void:
     step := fn!() -> void: pass
 > app/main/pause
+>   release counted reference (last use)
+> app/main/pause
 >   retain counted reference (stored)
 > app/main/pause
 >   release Suspend[()] (last use)
-> app/main/pause
->   release counted reference (last use)
 > app/main/pause
 >   release counted reference (last use)
     step!()

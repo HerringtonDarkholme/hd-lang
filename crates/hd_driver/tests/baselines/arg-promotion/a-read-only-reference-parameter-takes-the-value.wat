@@ -3,16 +3,6 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "heap" (memory $heap 1))
-  (func $use_point (result i32)
-    ;; 32 |     norm(&p)
-    i32.const 144
-  )
-  (func $use_total (result i32)
-    ;; 35 |     total(+3, +4)
-    i32.const 3
-    i32.const 4
-    return_call $"total[i32]"
-  )
   (func $"total[i32]" (param $x i32) (param $n i32) (result i32) (local $s i32) (local $t0 i32) (local $t1 i32) (local $t2 i64)
     ;; 26 |     for _ in 0..n:
     block
@@ -134,6 +124,16 @@
     end
     local.get $t0
     i32.wrap_i64
+  )
+  (func $use_total (result i32)
+    ;; 35 |     total(+3, +4)
+    i32.const 3
+    i32.const 4
+    return_call $"total[i32]"
+  )
+  (func $use_point (result i32)
+    ;; 32 |     norm(&p)
+    i32.const 144
   )
   (func $norm (param $p i32) (result i32) (local $t0 i32) (local $t1 i64)
     ;; 22 |     (p.x + 1) * (p.y + 2) * (p.x + 3) * (p.y + 4) * (p.x + 5) / (p.y + 6)

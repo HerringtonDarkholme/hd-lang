@@ -2,7 +2,7 @@
 app/main/impl Probes.captured_copy
   retain string (stored)
   release string (last use)
-app/main/impl Probes.new_object
-  release string (last use)
 app/main/impl Probes.captured_copy
   retain counted reference (stored)
+app/main/impl Probes.new_object
+  release string (last use)

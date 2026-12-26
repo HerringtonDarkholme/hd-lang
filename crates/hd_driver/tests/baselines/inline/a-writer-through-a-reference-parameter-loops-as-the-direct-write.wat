@@ -2,30 +2,6 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $put (param $buf i32) (param $i i32) (param $v f64)
-    ;; 13 |     buf[i] = v
-    local.get $i
-    local.get $buf
-    i32.load $heap offset=8
-    i32.ge_u
-    if
-      i32.const 159 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 178 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 0
-      call_indirect $table0 (param i32 i32 i32 i32)
-      unreachable
-    end
-    local.get $buf
-    i32.load $heap
-    local.get $i
-    i32.const 8
-    i32.mul
-    i32.add
-    local.get $v
-    f64.store $heap
-  )
   (func $direct (param $buf i32) (local $i i32) (local $t0 i32) (local $t1 f64)
     ;; 17 |     while i < buf.len():
     local.get $buf
@@ -69,5 +45,29 @@
         br 0
       end
     end
+  )
+  (func $put (param $buf i32) (param $i i32) (param $v f64)
+    ;; 13 |     buf[i] = v
+    local.get $i
+    local.get $buf
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      i32.const 159 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 178 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 0
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $buf
+    i32.load $heap
+    local.get $i
+    i32.const 8
+    i32.mul
+    i32.add
+    local.get $v
+    f64.store $heap
   )
 )

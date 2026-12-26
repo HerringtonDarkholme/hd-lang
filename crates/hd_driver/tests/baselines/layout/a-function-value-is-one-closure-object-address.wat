@@ -8,32 +8,11 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 5 funcref))
-  (func $named (result i32 i32)
-    ;; 20 |     Handler { run: double, maybe: .None }
-    i32.const 356 ;; &vtable[double#adapter]
-    i32.const 0
-  )
   (func $double (param $x i32) (result i32)
     ;; 16 |     x * 2
     local.get $x
     i32.const 2
     i32.mul
-  )
-  (func $call_field'1 (param $h.run i32) (param $h.maybe i32) (param $x i32) (result i32)
-    ;; 28 |     (h.run)(x)
-    local.get $h.run
-    local.get $x
-    i32.const 0
-    local.get $h.run
-    i32.load $heap
-    return_call_indirect $table0 (param i32 i32 i32) (result i32)
-  )
-  (func $capturing#1 (param $env i32) (param $x i32) (param $ctx i32) (result i32)
-    ;; 24 |     Handler { run: fn(x: i32) -> i32: x + k, maybe: .Some(double) }
-    local.get $x
-    local.get $env
-    i32.load $heap offset=4
-    i32.add
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $c.run i32) (local $c.maybe i32) (local $value'1 i64) (local $value'2 i64) (local $width i32) (local $value'3 i64) (local $value'4 i64) (local $value'5 i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $destination i32) (local $at i32)
     ;; 35 |     h := named()
@@ -342,28 +321,10 @@
       call $rt:release_known
     end
   )
-  (func $capturing (param $k i32) (result i32 i32) (local $t0 i32)
-    ;; 24 |     Handler { run: fn(x: i32) -> i32: x + k, maybe: .Some(double) }
-    i32.const 8
-    i32.const 0
-    call $rt:new/class-1
-    local.tee $t0
-    i32.const 2
-    i32.store $heap
-    local.get $t0
-    local.get $k
-    i32.store $heap offset=4
-    local.get $t0
+  (func $named (result i32 i32)
+    ;; 20 |     Handler { run: double, maybe: .None }
     i32.const 356 ;; &vtable[double#adapter]
-  )
-  (func $call_local (param $f i32) (param $x i32) (result i32)
-    ;; 32 |     f(x)
-    local.get $f
-    local.get $x
     i32.const 0
-    local.get $f
-    i32.load $heap
-    return_call_indirect $table0 (param i32 i32 i32) (result i32)
   )
   (func $call_field'2 (param $h i32) (param $x i32) (result i32)
     ;; 28 |     (h.run)(x)
@@ -373,6 +334,45 @@
     local.get $x
     i32.const 0
     local.get $h
+    i32.load $heap
+    return_call_indirect $table0 (param i32 i32 i32) (result i32)
+  )
+  (func $capturing (param $k i32) (result i32 i32) (local $t0 i32)
+    ;; 24 |     Handler { run: fn(x: i32) -> i32: x + k, maybe: .Some(double) }
+    i32.const 8
+    i32.const 0
+    call $rt:new/class-1
+    local.tee $t0
+    i32.const 3
+    i32.store $heap
+    local.get $t0
+    local.get $k
+    i32.store $heap offset=4
+    local.get $t0
+    i32.const 356 ;; &vtable[double#adapter]
+  )
+  (func $capturing#1 (param $env i32) (param $x i32) (param $ctx i32) (result i32)
+    ;; 24 |     Handler { run: fn(x: i32) -> i32: x + k, maybe: .Some(double) }
+    local.get $x
+    local.get $env
+    i32.load $heap offset=4
+    i32.add
+  )
+  (func $call_field'1 (param $h.run i32) (param $h.maybe i32) (param $x i32) (result i32)
+    ;; 28 |     (h.run)(x)
+    local.get $h.run
+    local.get $x
+    i32.const 0
+    local.get $h.run
+    i32.load $heap
+    return_call_indirect $table0 (param i32 i32 i32) (result i32)
+  )
+  (func $call_local (param $f i32) (param $x i32) (result i32)
+    ;; 32 |     f(x)
+    local.get $f
+    local.get $x
+    i32.const 0
+    local.get $f
     i32.load $heap
     return_call_indirect $table0 (param i32 i32 i32) (result i32)
   )

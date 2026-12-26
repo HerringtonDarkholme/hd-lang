@@ -10,14 +10,6 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $read_top (result i32)
-    ;; 11 |     greeting.len() + names.len()
-    i32.const 16 ;; &greeting
-    i32.load $heap offset=4
-    i32.const 24 ;; &names
-    i32.load $heap offset=8
-    i32.add
-  )
   (func $init.init (local $remaining i64) (local $at i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t0 i32) (local $t4 i32)
     ;; (no span)
     global.get $stack
@@ -222,5 +214,13 @@
     end
     local.get $t1
     local.get $t0
+  )
+  (func $read_top (result i32)
+    ;; 11 |     greeting.len() + names.len()
+    i32.const 16 ;; &greeting
+    i32.load $heap offset=4
+    i32.const 24 ;; &names
+    i32.load $heap offset=8
+    i32.add
   )
 )

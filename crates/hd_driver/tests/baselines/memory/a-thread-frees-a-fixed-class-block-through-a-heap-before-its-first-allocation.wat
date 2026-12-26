@@ -9,9 +9,25 @@
   (import "fixture" "heap" (memory $heap 1 65536 shared))
   (func $run (param $n i32) (result i32)
     ;; 14 |     scope(fn(s: &mut Scope) -> bool: s.spawn(fn() -> bool: n > 0).join())
-    i32.const 2
+    i32.const 3
     local.get $n
     call $"scope[bool, std.rt_tests.stage_case.run#closure1]"
+  )
+  (func $run#2 (param $env i32) (param $ctx i32) (result i32)
+    ;; 14 |     scope(fn(s: &mut Scope) -> bool: s.spawn(fn() -> bool: n > 0).join())
+    local.get $env
+    i32.load $heap offset=4
+    local.get $env
+    i32.const 4
+    i32.sub
+    local.tee $env
+    local.get $env
+    i32.load $heap
+    i32.const -65536
+    i32.and
+    i32.store $heap
+    i32.const 0
+    i32.gt_s
   )
   (func $run#1 (param $env i32) (param $s i32) (param $ctx i32) (result i32)
     ;; 14 |     scope(fn(s: &mut Scope) -> bool: s.spawn(fn() -> bool: n > 0).join())
@@ -23,7 +39,7 @@
     i32.const 0
     call $rt:new/class-1
     local.tee $s
-    i32.const 3
+    i32.const 4
     i32.store $heap
     local.get $s
     local.get $env
@@ -64,21 +80,5 @@
     end
     local.get $t2
     call $free_block
-  )
-  (func $run#2 (param $env i32) (param $ctx i32) (result i32)
-    ;; 14 |     scope(fn(s: &mut Scope) -> bool: s.spawn(fn() -> bool: n > 0).join())
-    local.get $env
-    i32.load $heap offset=4
-    local.get $env
-    i32.const 4
-    i32.sub
-    local.tee $env
-    local.get $env
-    i32.load $heap
-    i32.const -65536
-    i32.and
-    i32.store $heap
-    i32.const 0
-    i32.gt_s
   )
 )

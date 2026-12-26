@@ -5,23 +5,23 @@
 fn make(value: string) -> fn!(usize) -> string:
     read := fn!(n: usize) -> string:
 > app/main/make
->   release string (cancelled)
-> app/main/make
->   retain counted reference (stored)
->   retain counted reference (stored)
->   retain string (stored)
-> app/main/make
->   retain counted reference (stored)
-> app/main/make
 >   retain string (stored)
 >   retain fn!(usize) -> string (stored)
 >   release fn!(usize) -> string (last use)
 >   release fn!(usize) -> string (last use)
 > app/main/make
 >   release string (cancelled)
+> app/main/make
+>   release string (cancelled)
 >   release fn!(usize) -> string (cancelled)
 >   release counted reference (last use)
 >   release counted reference (last use)
+> app/main/make
+>   retain counted reference (stored)
+>   retain counted reference (stored)
+>   retain string (stored)
+> app/main/make
+>   retain counted reference (stored)
         if n == 0: value else: read!(n - 1)
 >   retain counted reference (stored)
 >   release counted reference (last use)
@@ -36,9 +36,6 @@ fn make(value: string) -> fn!(usize) -> string:
 fn generic[T < 'static & Copy](value: T) -> fn!() -> T:
     fn!() -> T: value
 > app/main/generic
->   retain counted reference (stored)
-> app/main/generic
->   retain counted reference (stored)
 >   retain string (stored)
 > app/main/generic
 >   release string (cancelled)
@@ -46,9 +43,12 @@ fn generic[T < 'static & Copy](value: T) -> fn!() -> T:
 >   release string (cancelled)
 >   release counted reference (last use)
 > app/main/generic
+>   retain counted reference (stored)
+>   retain string (stored)
+> app/main/generic
 >   release counted reference (last use)
 > app/main/generic
->   retain string (stored)
+>   retain counted reference (stored)
 
 pub fn main!() -> void $ Console:
     read := make("kept")

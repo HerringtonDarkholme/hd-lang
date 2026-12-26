@@ -157,7 +157,7 @@
       end
       i32.const 640 ;; &"child"
       i32.const 5
-      i32.const 4
+      i32.const 3
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -201,7 +201,7 @@
       end
       i32.const 640 ;; &"child"
       i32.const 5
-      i32.const 4
+      i32.const 3
       call_indirect $table0 (param i32 i32)
       unreachable
     end

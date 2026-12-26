@@ -74,6 +74,66 @@
     i32.add
     global.set $stack
   )
+  (func $list_spread_two (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $ys.buffer.ptr i32) (param $ys.buffer.capacity i32) (param $ys.len i32) (result i32 i32 i32) (local $alignment i32) (local $t0 i32)
+    ;; 15 |     [xs..., ys...]
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 24
+    i32.lt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    global.get $stack
+    i32.const 24
+    i32.sub
+    local.tee $t0
+    global.set $stack
+    i32.const 4
+    local.set $alignment
+    block
+      block
+        br 1
+      end
+    end
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $t0
+    local.get $alignment
+    i32.store $heap offset=8
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=12
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=16
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.get $xs.buffer.ptr
+    local.get $xs.buffer.capacity
+    local.get $xs.len
+    call $"impl[T] List[T].extend[string, List[string]]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.get $ys.buffer.ptr
+    local.get $ys.buffer.capacity
+    local.get $ys.len
+    call $"impl[T] List[T].extend[string, List[string]]"
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
+    local.get $t0
+    i32.load $heap offset=16
+    local.get $t0
+    i32.const 24
+    i32.add
+    global.set $stack
+  )
   (func $map_of (param $k.0 i32) (param $k.1 i32) (param $v.0 i32) (param $v.1 i32) (result i32 i32 i32 i32 i32 i64) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t0 i32)
     ;; 18 |     { k: v, "fixed": v }
     global.get $stack
@@ -208,66 +268,6 @@
     local.get $b.0
     local.get $b.1
     call $"impl[T] List[T].push[string]"
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $t0
-    i32.load $heap offset=12
-    local.get $t0
-    i32.load $heap offset=16
-    local.get $t0
-    i32.const 24
-    i32.add
-    global.set $stack
-  )
-  (func $list_spread_two (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $ys.buffer.ptr i32) (param $ys.buffer.capacity i32) (param $ys.len i32) (result i32 i32 i32) (local $alignment i32) (local $t0 i32)
-    ;; 15 |     [xs..., ys...]
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 24
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 24
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    i32.const 4
-    local.set $alignment
-    block
-      block
-        br 1
-      end
-    end
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $alignment
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=16
-    local.get $t0
-    i32.const 8
-    i32.add
-    local.get $xs.buffer.ptr
-    local.get $xs.buffer.capacity
-    local.get $xs.len
-    call $"impl[T] List[T].extend[string, List[string]]"
-    local.get $t0
-    i32.const 8
-    i32.add
-    local.get $ys.buffer.ptr
-    local.get $ys.buffer.capacity
-    local.get $ys.len
-    call $"impl[T] List[T].extend[string, List[string]]"
     local.get $t0
     i32.load $heap offset=8
     local.get $t0

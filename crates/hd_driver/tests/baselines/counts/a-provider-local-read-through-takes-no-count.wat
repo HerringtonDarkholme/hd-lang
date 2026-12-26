@@ -150,6 +150,15 @@
       end
     end
   )
+  (func $"impl Sink for Count.put" (param $self i32) (param $text.0 i32) (param $text.1 i32)
+    ;; 14 |         self.n = self.n + text.len()
+    local.get $self
+    local.get $self
+    i32.load $heap
+    local.get $text.1
+    i32.add
+    i32.store $heap
+  )
   (func $swapped (param $text.0 i32) (param $text.1 i32) (param $other.0 i32) (param $other.1 i32) (param $provider0 i32) (param $provider0.vtable i32)
     ;; 22 |     let mut sink: &mut dyn Sink = $.use(Sink)
     local.get $provider0
@@ -171,15 +180,6 @@
     ;; 25 |     sink.put("!")
     i32.load $heap
     call_indirect $table0 (param i32 i32 i32)
-  )
-  (func $"impl Sink for Count.put" (param $self i32) (param $text.0 i32) (param $text.1 i32)
-    ;; 14 |         self.n = self.n + text.len()
-    local.get $self
-    local.get $self
-    i32.load $heap
-    local.get $text.1
-    i32.add
-    i32.store $heap
   )
   (func $line (param $text.0 i32) (param $text.1 i32) (param $provider0 i32) (param $provider0.vtable i32)
     ;; 17 |     let sink: &mut dyn Sink = $.use(Sink)

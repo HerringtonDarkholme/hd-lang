@@ -24,7 +24,7 @@
       end
       i32.const 251 ;; &"first"
       i32.const 5
-      i32.const 1
+      i32.const 0
       call_indirect $table0 (param i32 i32)
       unreachable
     end

@@ -5,32 +5,6 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (func $word_cursor (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32)
-    ;; 19 |     text.split_whitespace()
-    local.get $text.0
-    local.get $text.1
-    i32.const 0
-  )
-  (func $line_cursor (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32)
-    ;; 16 |     text.lines()
-    local.get $text.0
-    local.get $text.1
-    i32.const 153 ;; &"\n"
-    i32.load8_u $heap
-    local.tee $text.0
-    local.get $text.0
-    i64.extend_i32_u
-    i64.const 4294967295
-    i64.and
-    i32.wrap_i64
-    i32.const 0
-    i64.const 0
-    i32.const 0
-    i32.const 0
-    i32.const 3
-    i32.const 0
-    i32.const 0
-  )
   (func $split_cursor (param $text.0 i32) (param $text.1 i32) (param $separator.0 i32) (param $separator.1 i32) (result i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i64) (local $t1 i32) (local $t0 i32)
     ;; 13 |     text.split(separator)
     block
@@ -119,6 +93,32 @@
     local.get $t1
     local.get $t0
     local.get $separator.1
+    i32.const 0
+    i32.const 0
+  )
+  (func $word_cursor (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32)
+    ;; 19 |     text.split_whitespace()
+    local.get $text.0
+    local.get $text.1
+    i32.const 0
+  )
+  (func $line_cursor (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32)
+    ;; 16 |     text.lines()
+    local.get $text.0
+    local.get $text.1
+    i32.const 153 ;; &"\n"
+    i32.load8_u $heap
+    local.tee $text.0
+    local.get $text.0
+    i64.extend_i32_u
+    i64.const 4294967295
+    i64.and
+    i32.wrap_i64
+    i32.const 0
+    i64.const 0
+    i32.const 0
+    i32.const 0
+    i32.const 3
     i32.const 0
     i32.const 0
   )

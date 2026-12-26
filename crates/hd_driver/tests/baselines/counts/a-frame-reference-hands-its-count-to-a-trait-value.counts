@@ -18,17 +18,17 @@ impl Meter for Counter:
 pub fn main!() -> void $ Console + Clock:
     counter := box(Counter { n: 0 })
 > app/main/main
->   retain counted reference (stored)
->   retain counted reference (stored)
-> app/main/main
->   retain counted reference (stored)
->   retain counted reference (stored)
-> app/main/main
 >   release string (last use)
 > app/main/main
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release counted reference (last use)
+> app/main/main
+>   retain counted reference (stored)
+>   retain counted reference (stored)
+> app/main/main
+>   retain counted reference (stored)
+>   retain counted reference (stored)
     $.with(Meter=counter):
 >   retain *mut app.main.Counter (stored)
 >   release app.main.Meter (last use)

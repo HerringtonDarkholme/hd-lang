@@ -38,7 +38,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 7
+    i32.const 8
     call_indirect $table0 (param i32) (result i32)
     i32.load $heap offset=4
     ;; 29 |     reader := fn() -> usize:

@@ -2,6 +2,45 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 2 funcref))
+  (func $bump (param $ys i32) (local $value i64)
+    ;; 10 |     ys[0] = ys[0] + 1
+    i32.const 0
+    local.get $ys
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      i32.const 159 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 178 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 0
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $ys
+    i32.load $heap
+    i64.load $heap
+    i64.const 1
+    i64.add
+    local.set $value
+    i32.const 0
+    local.get $ys
+    i32.load $heap offset=8
+    i32.ge_u
+    if
+      i32.const 159 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 178 ;; &"list index out of bounds"
+      i32.const 24
+      i32.const 0
+      call_indirect $table0 (param i32 i32 i32 i32)
+      unreachable
+    end
+    local.get $ys
+    i32.load $heap
+    local.get $value
+    i64.store $heap
+  )
   (func $fold (param $xs i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32) (local $value i32)
     ;; 14 |     for i in 0..xs.len():
     local.get $xs
@@ -51,44 +90,5 @@
     end
     ;; 17 |     s
     local.get $s
-  )
-  (func $bump (param $ys i32) (local $value i64)
-    ;; 10 |     ys[0] = ys[0] + 1
-    i32.const 0
-    local.get $ys
-    i32.load $heap offset=8
-    i32.ge_u
-    if
-      i32.const 159 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 178 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 0
-      call_indirect $table0 (param i32 i32 i32 i32)
-      unreachable
-    end
-    local.get $ys
-    i32.load $heap
-    i64.load $heap
-    i64.const 1
-    i64.add
-    local.set $value
-    i32.const 0
-    local.get $ys
-    i32.load $heap offset=8
-    i32.ge_u
-    if
-      i32.const 159 ;; &"index-out-of-bounds"
-      i32.const 19
-      i32.const 178 ;; &"list index out of bounds"
-      i32.const 24
-      i32.const 0
-      call_indirect $table0 (param i32 i32 i32 i32)
-      unreachable
-    end
-    local.get $ys
-    i32.load $heap
-    local.get $value
-    i64.store $heap
   )
 )

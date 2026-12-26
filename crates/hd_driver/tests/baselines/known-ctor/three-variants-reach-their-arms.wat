@@ -12,6 +12,45 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
+  (func $area (param $k i64) (result i64) (local $h i64)
+    ;; 23 |     match pick(k):
+    block
+      block
+        block
+          block
+            local.get $k
+            i64.eqz
+            br_if 1
+            local.get $k
+            i64.const 10
+            i64.lt_s
+            if
+              local.get $k
+              i64.const 2
+              i64.mul
+              local.set $k
+              br 3
+            end
+            local.get $k
+            i64.const 1
+            i64.add
+            local.set $h
+            br 3
+          end
+        end
+        i64.const 0
+        return
+      end
+    ;; 25 |         .Line(n) => n
+      local.get $k
+    ;; 23 |     match pick(k):
+      return
+    end
+    ;; 26 |         .Box(w, h) => w * h
+    local.get $k
+    local.get $h
+    i64.mul
+  )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $s i64) (local $block i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32) (local $k i64) (local $h i64) (local $value'1 i64) (local $value'2 i64) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $remaining i64) (local $at i32)
     ;; 29 |     let mut s: i64 = 0
     global.get $stack
@@ -497,44 +536,5 @@
     ;; 20 |     .Box(k, k + 1)
     local.get $k
     local.get $t0
-  )
-  (func $area (param $k i64) (result i64) (local $h i64)
-    ;; 23 |     match pick(k):
-    block
-      block
-        block
-          block
-            local.get $k
-            i64.eqz
-            br_if 1
-            local.get $k
-            i64.const 10
-            i64.lt_s
-            if
-              local.get $k
-              i64.const 2
-              i64.mul
-              local.set $k
-              br 3
-            end
-            local.get $k
-            i64.const 1
-            i64.add
-            local.set $h
-            br 3
-          end
-        end
-        i64.const 0
-        return
-      end
-    ;; 25 |         .Line(n) => n
-      local.get $k
-    ;; 23 |     match pick(k):
-      return
-    end
-    ;; 26 |         .Box(w, h) => w * h
-    local.get $k
-    local.get $h
-    i64.mul
   )
 )

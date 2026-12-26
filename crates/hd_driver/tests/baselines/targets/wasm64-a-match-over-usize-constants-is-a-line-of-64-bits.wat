@@ -12,16 +12,6 @@
   (import "fixture" "stack" (global $stack (mut i64)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i64)))
   (import "fixture" "heap" (memory $heap i64 129))
-  (func $falling (param $s i32) (result i64)
-    ;; 16 |     match s:
-    local.get $s
-    ;; 17 |         .Small => 7
-    i64.extend_i32_u
-    i64.const -2
-    i64.mul
-    i64.const 7
-    i64.add
-  )
   (func $main (param $provider0 i64) (param $provider0.vtable i64) (local $remaining i64) (local $at i64) (local $t0 i64) (local $t1 i64)
     ;; 29 |     println("${total()}")
     call $total
@@ -79,6 +69,16 @@
       local.get $t1
       call $rt:release_ref
     end
+  )
+  (func $falling (param $s i32) (result i64)
+    ;; 16 |     match s:
+    local.get $s
+    ;; 17 |         .Small => 7
+    i64.extend_i32_u
+    i64.const -2
+    i64.mul
+    i64.const 7
+    i64.add
   )
   (func $total (result i64) (local $total i64) (local $block i64) (local $t0 i64) (local $t2 i64) (local $t1 i64) (local $t3 i64) (local $s i32)
     ;; 23 |     let total: usize = 0

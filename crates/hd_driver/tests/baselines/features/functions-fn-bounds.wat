@@ -9,9 +9,16 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $width (param $s.0 i32) (param $s.1 i32) (result i32)
-    ;; 11 |     s.len()
-    local.get $s.1
+  (func $fn_mut#1 (param $env i32) (param $x.0 i32) (param $x.1 i32) (param $ctx i32)
+    ;; 25 |     each(xs, fn(x: string) -> void: n += x.len())
+    local.get $env
+    i32.load $heap offset=4
+    local.tee $env
+    local.get $env
+    i32.load $heap
+    local.get $x.1
+    i32.add
+    i32.store $heap
   )
   (func $static_bound (param $s.0 i32) (param $s.1 i32) (result i32)
     ;; 17 |     invoke(width, s) + invoke(fn(x: string) -> usize: x.len() + 1, s)
@@ -20,6 +27,10 @@
     i32.const 1
     i32.add
     i32.add
+  )
+  (func $width (param $s.0 i32) (param $s.1 i32) (result i32)
+    ;; 11 |     s.len()
+    local.get $s.1
   )
   (func $fn_mut (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 24 |     let n: usize = 0
@@ -101,16 +112,5 @@
     i32.const 40
     i32.add
     global.set $stack
-  )
-  (func $fn_mut#1 (param $env i32) (param $x.0 i32) (param $x.1 i32) (param $ctx i32)
-    ;; 25 |     each(xs, fn(x: string) -> void: n += x.len())
-    local.get $env
-    i32.load $heap offset=4
-    local.tee $env
-    local.get $env
-    i32.load $heap
-    local.get $x.1
-    i32.add
-    i32.store $heap
   )
 )

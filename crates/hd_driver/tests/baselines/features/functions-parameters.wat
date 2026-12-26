@@ -12,8 +12,8 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $last_use (param $t.name.0 i32) (param $t.name.1 i32) (param $t.tags.buffer.ptr i32) (param $t.tags.buffer.capacity i32) (param $t.tags.len i32) (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32 i32 i32) (local $t1 i32) (local $t0 i32)
-    ;; 21 |     bumped(t, s)
+  (func $bumped (param $t.name.0 i32) (param $t.name.1 i32) (param $t.tags.buffer.ptr i32) (param $t.tags.buffer.capacity i32) (param $t.tags.len i32) (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32 i32 i32) (local $t1 i32) (local $t0 i32)
+    ;; 13 |     t.tags.push(s)
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -89,11 +89,13 @@
     i32.const 1
     i32.add
     local.set $t.tags.len
+    ;; 14 |     t
     local.get $t.name.0
     local.get $t.name.1
     local.get $t.tags.buffer.ptr
     local.get $t.tags.buffer.capacity
     local.get $t.tags.len
+    ;; 13 |     t.tags.push(s)
     local.get $t0
     i32.const 24
     i32.add
@@ -213,8 +215,8 @@
     i32.add
     global.set $stack
   )
-  (func $bumped (param $t.name.0 i32) (param $t.name.1 i32) (param $t.tags.buffer.ptr i32) (param $t.tags.buffer.capacity i32) (param $t.tags.len i32) (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32 i32 i32) (local $t1 i32) (local $t0 i32)
-    ;; 13 |     t.tags.push(s)
+  (func $last_use (param $t.name.0 i32) (param $t.name.1 i32) (param $t.tags.buffer.ptr i32) (param $t.tags.buffer.capacity i32) (param $t.tags.len i32) (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32 i32 i32) (local $t1 i32) (local $t0 i32)
+    ;; 21 |     bumped(t, s)
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -290,13 +292,11 @@
     i32.const 1
     i32.add
     local.set $t.tags.len
-    ;; 14 |     t
     local.get $t.name.0
     local.get $t.name.1
     local.get $t.tags.buffer.ptr
     local.get $t.tags.buffer.capacity
     local.get $t.tags.len
-    ;; 13 |     t.tags.push(s)
     local.get $t0
     i32.const 24
     i32.add

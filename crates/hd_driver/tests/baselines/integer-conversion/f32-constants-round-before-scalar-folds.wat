@@ -130,10 +130,17 @@
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (import "fixture" "println[bool]" (func $"println[bool]" (param i32 i32 i32)))
   (import "fixture" "println[i64]" (func $"println[i64]" (param i64 i32 i32)))
-  (func $truncated (param $value f32) (result i64)
-    ;; 23 |     i64(value)
+  (func $promoted (param $value f32) (result i64)
+    ;; 20 |     i64(f64(value))
     local.get $value
-    i64.trunc_sat_f32_s
+    f64.promote_f32
+    i64.trunc_sat_f64_s
+  )
+  (func $different (param $value f32) (result i32)
+    ;; 14 |     value != 1.0
+    local.get $value
+    f32.const 0x1p+0
+    f32.ne
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 26 |     println(pick(-0.1))
@@ -167,29 +174,16 @@
     local.get $provider0.vtable
     return_call $"println[i64]"
   )
-  (func $promoted (param $value f32) (result i64)
-    ;; 20 |     i64(f64(value))
-    local.get $value
-    f64.promote_f32
-    i64.trunc_sat_f64_s
-  )
-  (func $different (param $value f32) (result i32)
-    ;; 14 |     value != 1.0
-    local.get $value
-    f32.const 0x1p+0
-    f32.ne
-  )
   (func $same (param $value f32) (result i32)
     ;; 11 |     value == 1.0
     local.get $value
     f32.const 0x1p+0
     f32.eq
   )
-  (func $greater (param $value f32) (result i32)
-    ;; 17 |     value > 1.0
+  (func $truncated (param $value f32) (result i64)
+    ;; 23 |     i64(value)
     local.get $value
-    f32.const 0x1p+0
-    f32.gt
+    i64.trunc_sat_f32_s
   )
   (func $pick (param $value f32) (result i32)
     ;; 6 |     match value:
@@ -205,6 +199,12 @@
       return
     end
     i32.const 9
+  )
+  (func $greater (param $value f32) (result i32)
+    ;; 17 |     value > 1.0
+    local.get $value
+    f32.const 0x1p+0
+    f32.gt
   )
 )
 == @build: release checked
@@ -212,6 +212,18 @@
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (import "fixture" "println[bool]" (func $"println[bool]" (param i32 i32 i32)))
   (import "fixture" "println[i64]" (func $"println[i64]" (param i64 i32 i32)))
+  (func $promoted (param $value f32) (result i64)
+    ;; 20 |     i64(f64(value))
+    local.get $value
+    f64.promote_f32
+    i64.trunc_sat_f64_s
+  )
+  (func $different (param $value f32) (result i32)
+    ;; 14 |     value != 1.0
+    local.get $value
+    f32.const 0x1p+0
+    f32.ne
+  )
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 26 |     println(pick(-0.1))
     i32.const 7
@@ -244,34 +256,16 @@
     local.get $provider0.vtable
     return_call $"println[i64]"
   )
-  (func $truncated (param $value f32) (result i64)
-    ;; 23 |     i64(value)
-    local.get $value
-    i64.trunc_sat_f32_s
-  )
-  (func $promoted (param $value f32) (result i64)
-    ;; 20 |     i64(f64(value))
-    local.get $value
-    f64.promote_f32
-    i64.trunc_sat_f64_s
-  )
-  (func $different (param $value f32) (result i32)
-    ;; 14 |     value != 1.0
-    local.get $value
-    f32.const 0x1p+0
-    f32.ne
-  )
   (func $same (param $value f32) (result i32)
     ;; 11 |     value == 1.0
     local.get $value
     f32.const 0x1p+0
     f32.eq
   )
-  (func $greater (param $value f32) (result i32)
-    ;; 17 |     value > 1.0
+  (func $truncated (param $value f32) (result i64)
+    ;; 23 |     i64(value)
     local.get $value
-    f32.const 0x1p+0
-    f32.gt
+    i64.trunc_sat_f32_s
   )
   (func $pick (param $value f32) (result i32)
     ;; 6 |     match value:
@@ -287,5 +281,11 @@
       return
     end
     i32.const 9
+  )
+  (func $greater (param $value f32) (result i32)
+    ;; 17 |     value > 1.0
+    local.get $value
+    f32.const 0x1p+0
+    f32.gt
   )
 )

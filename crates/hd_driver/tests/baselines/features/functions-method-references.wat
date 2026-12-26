@@ -9,10 +9,6 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"impl User.name_len" (param $self.name.0 i32) (param $self.name.1 i32) (result i32)
-    ;; 13 |         self.name.len()
-    local.get $self.name.1
-  )
   (func $bound (param $u.name.0 i32) (param $u.name.1 i32) (result i32)
     ;; 24 |     f() + f()
     local.get $u.name.1
@@ -20,25 +16,6 @@
     local.get $u.name.1
     ;; (no span)
     i32.add
-  )
-  (func $bound_mut (param $u i32) (param $n.0 i32) (param $n.1 i32)
-    ;; 27 |     f := u::rename
-    local.get $u
-    ;; (no span)
-    i32.load $heap
-    local.get $u
-    local.get $n.0
-    i32.store $heap
-    local.get $u
-    local.get $n.1
-    i32.store $heap offset=4
-    local.tee $u
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $u
-      call $rt:release_ref
-    end
   )
   (func $"impl User.rename" (param $self i32) (param $n.0 i32) (param $n.1 i32)
     ;; 16 |         self.name = n
@@ -135,5 +112,28 @@
     i32.const 24
     i32.add
     global.set $stack
+  )
+  (func $"impl User.name_len" (param $self.name.0 i32) (param $self.name.1 i32) (result i32)
+    ;; 13 |         self.name.len()
+    local.get $self.name.1
+  )
+  (func $bound_mut (param $u i32) (param $n.0 i32) (param $n.1 i32)
+    ;; 27 |     f := u::rename
+    local.get $u
+    ;; (no span)
+    i32.load $heap
+    local.get $u
+    local.get $n.0
+    i32.store $heap
+    local.get $u
+    local.get $n.1
+    i32.store $heap offset=4
+    local.tee $u
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $u
+      call $rt:release_ref
+    end
   )
 )

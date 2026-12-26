@@ -9,60 +9,14 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (func $sum (param $a i64) (param $b i64) (result i32 i32 i32 i64) (local $t1 i32) (local $t0 i32)
-    ;; 23 |     x := parse(a)?
+  (func $parse (param $a i64) (result i32 i32 i32 i64) (local $value'1 i64) (local $width i32) (local $value'2 i64) (local $t0 i32) (local $t1 i32) (local $destination i32) (local $t2 i32)
+    ;; 12 |     if a < 0:
     local.get $a
-    call $parse
-    local.set $a
-    local.set $t0
-    local.set $t1
-    i32.eqz
+    i64.const 0
+    i64.lt_s
     if
-    else
-      i32.const 1
-      local.get $t1
-      local.get $t0
-      local.get $t0
-      i64.extend_i32_u
-      return
-    end
-    ;; 24 |     y := parse(b)?
-    local.get $b
-    call $parse
-    local.set $b
-    local.set $t0
-    local.set $t1
-    i32.eqz
-    if
-    else
-      i32.const 1
-      local.get $t1
-      local.get $t0
-      local.get $t0
-      i64.extend_i32_u
-      return
-    end
-    ;; 25 |     .Ok(x + y)
-    local.get $a
-    local.get $b
-    i64.add
-    local.set $a
-    i32.const 0
-    i32.const 0
-    local.get $a
-    i64.const 4294967295
-    i64.and
-    i32.wrap_i64
-    local.get $a
-  )
-  (func $optional (param $r.0 i32) (param $r.1 i64) (result i32 i32) (local $value'1 i64) (local $value'2 i64) (local $t0 i32) (local $t1 i32) (local $destination i32)
-    ;; 47 |     match r:
-    block
-    ;; 48 |         .Some(v) => "${v}"
-      local.get $r.0
-      i32.eqz
-      br_if 0
-      local.get $r.1
+    ;; 13 |         return .Err("negative ${a}")
+      local.get $a
       local.tee $value'1
       local.tee $value'2
       i64.const 0
@@ -83,7 +37,10 @@
       i64.const 0
       i64.lt_s
       i32.add
-      local.tee $r.0
+      local.set $width
+      i32.const 9
+      local.get $width
+      i32.add
       local.tee $t0
       i32.const 16
       local.set $t1
@@ -94,32 +51,42 @@
         local.set $t1
       end
       local.get $t1
+      local.tee $destination
+      local.tee $t2
+      i32.const 32
+      i32.store8 $heap offset=8
+      local.get $t2
+      i64.const 7311146993653867886
+      i64.store $heap align=1
+      local.get $destination
+      i32.const 9
+      i32.add
       local.set $destination
-      local.get $r.1
+      local.get $a
       i64.const 0
       i64.lt_s
       if (result i64)
         i64.const 0
-        local.get $r.1
+        local.get $a
         i64.const 1
         i64.add
         i64.sub
         i64.const 1
         i64.add
       else
-        local.get $r.1
+        local.get $a
       end
       local.set $value'1
       local.get $destination
-      local.get $r.0
+      local.get $width
       i32.add
-      local.set $r.0
+      local.set $width
       block
         loop
-          local.get $r.0
+          local.get $width
           i32.const 1
           i32.sub
-          local.tee $r.0
+          local.tee $width
           local.get $value'1
           i64.const 10
           i64.rem_u
@@ -138,7 +105,7 @@
           br 0
         end
       end
-      local.get $r.1
+      local.get $a
       i64.const 0
       i64.lt_s
       if
@@ -146,13 +113,26 @@
         i32.const 45
         i32.store8 $heap
       end
-    ;; 47 |     match r:
+      i32.const 1
       local.get $t1
       local.get $t0
+      local.get $t0
+      i64.extend_i32_u
       return
+    ;; 12 |     if a < 0:
     end
-    i32.const 361 ;; &"none"
-    i32.const 4
+    ;; 14 |     .Ok(a * 2)
+    local.get $a
+    i64.const 2
+    i64.mul
+    local.set $a
+    i32.const 0
+    i32.const 0
+    local.get $a
+    i64.const 4294967295
+    i64.and
+    i32.wrap_i64
+    local.get $a
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $x i64) (local $t3 i64) (local $t4 i32) (local $text.0'1 i32) (local $text.0'3 i32) (local $text.0'2 i32) (local $text.0'4 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t5 i32)
     ;; 52 |     println("${shown(sum(1, 2))} | ${shown(sum(-1, 2))} | ${shown(sum(3, -4))}")
@@ -730,14 +710,156 @@
       call $rt:release_known
     end
   )
-  (func $parse (param $a i64) (result i32 i32 i32 i64) (local $value'1 i64) (local $width i32) (local $value'2 i64) (local $t0 i32) (local $t1 i32) (local $destination i32) (local $t2 i32)
-    ;; 12 |     if a < 0:
+  (func $opaque (param $a i64) (result i32 i32 i32 i64)
+    ;; 33 |     if a > 100:
     local.get $a
-    i64.const 0
-    i64.lt_s
+    i64.const 100
+    i64.gt_s
     if
-    ;; 13 |         return .Err("negative ${a}")
+    ;; 34 |         return .Err("big")
+      i32.const 1
+      i32.const 358 ;; &"big"
+      i32.const 3
+      i64.const 3
+      return
+    ;; 33 |     if a > 100:
+    end
+    ;; 35 |     .Ok(a)
+    i32.const 0
+    i32.const 0
+    local.get $a
+    i64.const 4294967295
+    i64.and
+    i32.wrap_i64
+    local.get $a
+  )
+  (func $quarter (param $a i64) (result i32 i64)
+    ;; 28 |     h := half(a)?
+    block
+      block
+        block
+          block
+            local.get $a
+            i64.const 2
+            i64.rem_s
+            i64.eqz
+            if
+              local.get $a
+              i64.const 2
+              i64.div_s
+              local.set $a
+              br 2
+            end
+            br 2
+          end
+        end
+        br 1
+      end
+      block
+        i32.const 0
+        i64.const 0
+        return
+      end
+    end
+    local.get $a
+    ;; 29 |     half(h)
+    i64.const 2
+    i64.rem_s
+    i64.eqz
+    if
+      i32.const 1
       local.get $a
+      i64.const 2
+      i64.div_s
+      return
+    end
+    i32.const 0
+    i64.const 0
+  )
+  (func $checked (param $a i64) (result i32 i32 i32 i64) (local $t1 i32) (local $t0 i32)
+    ;; 38 |     x := opaque(a)?
+    local.get $a
+    call $opaque
+    local.set $a
+    local.set $t0
+    local.set $t1
+    i32.eqz
+    if
+    else
+      i32.const 1
+      local.get $t1
+      local.get $t0
+      local.get $t0
+      i64.extend_i32_u
+      return
+    end
+    ;; 39 |     .Ok(x + 1)
+    local.get $a
+    i64.const 1
+    i64.add
+    local.set $a
+    i32.const 0
+    i32.const 0
+    local.get $a
+    i64.const 4294967295
+    i64.and
+    i32.wrap_i64
+    local.get $a
+  )
+  (func $sum (param $a i64) (param $b i64) (result i32 i32 i32 i64) (local $t1 i32) (local $t0 i32)
+    ;; 23 |     x := parse(a)?
+    local.get $a
+    call $parse
+    local.set $a
+    local.set $t0
+    local.set $t1
+    i32.eqz
+    if
+    else
+      i32.const 1
+      local.get $t1
+      local.get $t0
+      local.get $t0
+      i64.extend_i32_u
+      return
+    end
+    ;; 24 |     y := parse(b)?
+    local.get $b
+    call $parse
+    local.set $b
+    local.set $t0
+    local.set $t1
+    i32.eqz
+    if
+    else
+      i32.const 1
+      local.get $t1
+      local.get $t0
+      local.get $t0
+      i64.extend_i32_u
+      return
+    end
+    ;; 25 |     .Ok(x + y)
+    local.get $a
+    local.get $b
+    i64.add
+    local.set $a
+    i32.const 0
+    i32.const 0
+    local.get $a
+    i64.const 4294967295
+    i64.and
+    i32.wrap_i64
+    local.get $a
+  )
+  (func $optional (param $r.0 i32) (param $r.1 i64) (result i32 i32) (local $value'1 i64) (local $value'2 i64) (local $t0 i32) (local $t1 i32) (local $destination i32)
+    ;; 47 |     match r:
+    block
+    ;; 48 |         .Some(v) => "${v}"
+      local.get $r.0
+      i32.eqz
+      br_if 0
+      local.get $r.1
       local.tee $value'1
       local.tee $value'2
       i64.const 0
@@ -758,10 +880,7 @@
       i64.const 0
       i64.lt_s
       i32.add
-      local.set $width
-      i32.const 9
-      local.get $width
-      i32.add
+      local.tee $r.0
       local.tee $t0
       i32.const 16
       local.set $t1
@@ -772,42 +891,32 @@
         local.set $t1
       end
       local.get $t1
-      local.tee $destination
-      local.tee $t2
-      i32.const 32
-      i32.store8 $heap offset=8
-      local.get $t2
-      i64.const 7311146993653867886
-      i64.store $heap align=1
-      local.get $destination
-      i32.const 9
-      i32.add
       local.set $destination
-      local.get $a
+      local.get $r.1
       i64.const 0
       i64.lt_s
       if (result i64)
         i64.const 0
-        local.get $a
+        local.get $r.1
         i64.const 1
         i64.add
         i64.sub
         i64.const 1
         i64.add
       else
-        local.get $a
+        local.get $r.1
       end
       local.set $value'1
       local.get $destination
-      local.get $width
+      local.get $r.0
       i32.add
-      local.set $width
+      local.set $r.0
       block
         loop
-          local.get $width
+          local.get $r.0
           i32.const 1
           i32.sub
-          local.tee $width
+          local.tee $r.0
           local.get $value'1
           i64.const 10
           i64.rem_u
@@ -826,7 +935,7 @@
           br 0
         end
       end
-      local.get $a
+      local.get $r.1
       i64.const 0
       i64.lt_s
       if
@@ -834,26 +943,13 @@
         i32.const 45
         i32.store8 $heap
       end
-      i32.const 1
+    ;; 47 |     match r:
       local.get $t1
       local.get $t0
-      local.get $t0
-      i64.extend_i32_u
       return
-    ;; 12 |     if a < 0:
     end
-    ;; 14 |     .Ok(a * 2)
-    local.get $a
-    i64.const 2
-    i64.mul
-    local.set $a
-    i32.const 0
-    i32.const 0
-    local.get $a
-    i64.const 4294967295
-    i64.and
-    i32.wrap_i64
-    local.get $a
+    i32.const 361 ;; &"none"
+    i32.const 4
   )
   (func $shown (param $r.0 i32) (param $r.1 i32) (param $r.2 i32) (param $r.3 i64) (result i32 i32) (local $value'1 i64) (local $value'2 i64) (local $destination i32) (local $t0 i32)
     ;; 42 |     match r:
@@ -983,59 +1079,6 @@
     local.get $r.1
     local.get $r.2
   )
-  (func $checked (param $a i64) (result i32 i32 i32 i64) (local $t1 i32) (local $t0 i32)
-    ;; 38 |     x := opaque(a)?
-    local.get $a
-    call $opaque
-    local.set $a
-    local.set $t0
-    local.set $t1
-    i32.eqz
-    if
-    else
-      i32.const 1
-      local.get $t1
-      local.get $t0
-      local.get $t0
-      i64.extend_i32_u
-      return
-    end
-    ;; 39 |     .Ok(x + 1)
-    local.get $a
-    i64.const 1
-    i64.add
-    local.set $a
-    i32.const 0
-    i32.const 0
-    local.get $a
-    i64.const 4294967295
-    i64.and
-    i32.wrap_i64
-    local.get $a
-  )
-  (func $opaque (param $a i64) (result i32 i32 i32 i64)
-    ;; 33 |     if a > 100:
-    local.get $a
-    i64.const 100
-    i64.gt_s
-    if
-    ;; 34 |         return .Err("big")
-      i32.const 1
-      i32.const 358 ;; &"big"
-      i32.const 3
-      i64.const 3
-      return
-    ;; 33 |     if a > 100:
-    end
-    ;; 35 |     .Ok(a)
-    i32.const 0
-    i32.const 0
-    local.get $a
-    i64.const 4294967295
-    i64.and
-    i32.wrap_i64
-    local.get $a
-  )
   (func $half (param $a i64) (result i32 i64)
     ;; 18 |     if a % 2 == 0:
     local.get $a
@@ -1050,49 +1093,6 @@
       i64.div_s
       return
     ;; 18 |     if a % 2 == 0:
-    end
-    i32.const 0
-    i64.const 0
-  )
-  (func $quarter (param $a i64) (result i32 i64)
-    ;; 28 |     h := half(a)?
-    block
-      block
-        block
-          block
-            local.get $a
-            i64.const 2
-            i64.rem_s
-            i64.eqz
-            if
-              local.get $a
-              i64.const 2
-              i64.div_s
-              local.set $a
-              br 2
-            end
-            br 2
-          end
-        end
-        br 1
-      end
-      block
-        i32.const 0
-        i64.const 0
-        return
-      end
-    end
-    local.get $a
-    ;; 29 |     half(h)
-    i64.const 2
-    i64.rem_s
-    i64.eqz
-    if
-      i32.const 1
-      local.get $a
-      i64.const 2
-      i64.div_s
-      return
     end
     i32.const 0
     i64.const 0
