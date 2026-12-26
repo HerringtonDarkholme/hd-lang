@@ -38,7 +38,7 @@
       end
     end
   )
-  (func $clone_count (param $arc i32) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $clone_count (param $arc i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 13 |     copy := arc.clone()
     global.get $stack
     global.get $stack_limit
@@ -77,7 +77,13 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"impl[T] Drop for Arc[T].drop[i64]"
+    local.tee $t2
+    i32.load $heap
+    local.tee $t3
+    if
+      local.get $t2
+      call $"impl[T] Drop for Arc[T].drop[i64]"
+    end
     local.get $t0
     i32.const 16
     i32.add

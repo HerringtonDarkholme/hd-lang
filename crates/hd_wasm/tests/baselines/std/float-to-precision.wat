@@ -131,7 +131,7 @@
     i32.const 3
     return_call $precision_text
   )
-  (func $precision_text (param $t0 f64) (param $t7 i32) (result i32 i32) (local $t1 i64) (local $t2 i64) (local $t3 i64) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t8 i32) (local $t9 i64) (local $t10 i64) (local $t11 i32) (local $t12 i32) (local $t13 i64) (local $t14 i64) (local $t15 i64) (local $t17 i32) (local $t18 i32) (local $t16 i32)
+  (func $precision_text (param $t0 f64) (param $t7 i32) (result i32 i32) (local $t1 i64) (local $t2 i64) (local $t3 i64) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t8 i32) (local $t9 i64) (local $t10 i64) (local $t11 i32) (local $t12 i32) (local $t13 i64) (local $t14 i64) (local $t15 i64) (local $t17 i32) (local $t18 i32) (local $t16 i32) (local $t19 i32) (local $t20 i32)
     ;; (no span)
     local.get $t0
     i64.reinterpret_f64
@@ -994,7 +994,16 @@
     end
     local.get $t4
     i32.const 512
-    call $free_room
+    local.set $t19
+    local.tee $t20
+    i32.const 16
+    i32.le_u
+    i32.eqz
+    if
+      local.get $t20
+      local.get $t19
+      call $free_room
+    end
     local.get $t7
     local.get $t12
   )

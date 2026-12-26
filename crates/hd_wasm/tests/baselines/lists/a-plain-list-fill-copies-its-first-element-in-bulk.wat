@@ -82,12 +82,21 @@
     local.get $t4
     i32.store $heap offset=4
   )
-  (func $rename (param $names i32)
+  (func $rename (param $names i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 8 |     names.fill("x")
     local.get $names
     i32.const 235 ;; &"x"
     i32.const 1
-    return_call $"impl[T < Clone] List[T] #2.fill[string]"
+    local.set $t0
+    local.set $t1
+    local.tee $t2
+    i32.load $heap offset=8
+    if
+      local.get $t2
+      local.get $t1
+      local.get $t0
+      return_call $"impl[T < Clone] List[T] #2.fill[string]"
+    end
   )
   (func $"impl[T < Clone] List[T] #2.fill[u8]" (param $t0 i32) (param $t1 i32) (local $t2 i32) (local $t3 i32)
     block
@@ -143,10 +152,17 @@
       end
     end
   )
-  (func $clear (param $counts i32)
+  (func $clear (param $counts i32) (local $t0 i32) (local $t1 i32)
     ;; 5 |     counts.fill(0)
     local.get $counts
     i32.const 0
-    return_call $"impl[T < Clone] List[T] #2.fill[u8]"
+    local.set $t0
+    local.tee $t1
+    i32.load $heap offset=8
+    if
+      local.get $t1
+      local.get $t0
+      return_call $"impl[T < Clone] List[T] #2.fill[u8]"
+    end
   )
 )

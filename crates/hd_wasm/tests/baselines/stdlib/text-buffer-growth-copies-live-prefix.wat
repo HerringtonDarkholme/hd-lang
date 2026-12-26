@@ -15,7 +15,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $"impl[T] Buffer[T].grow[u8]" (param $t1 i32) (param $t0 i32) (local $t2 i32) (local $t3 i64) (local $t4 i32)
+  (func $"impl[T] Buffer[T].grow[u8]" (param $t1 i32) (param $t0 i32) (local $t2 i32) (local $t3 i64) (local $t4 i32) (local $t5 i32) (local $t6 i32)
     block
     ;; (no span)
       local.get $t0
@@ -74,7 +74,16 @@
         i32.load $heap
         local.get $t1
         i32.load $heap offset=4
-        call $free_room
+        local.set $t5
+        local.tee $t6
+        i32.const 16
+        i32.le_u
+        i32.eqz
+        if
+          local.get $t6
+          local.get $t5
+          call $free_room
+        end
       end
       local.get $t1
       local.get $t2
@@ -158,7 +167,7 @@
       end
     end
   )
-  (func $grow_raw (result i32) (local $block i32) (local $t0 i32)
+  (func $grow_raw (result i32) (local $block i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 17 |     let mut room = Buffer::[u8].new(64)
     global.get $stack
     global.get $stack_limit
@@ -205,7 +214,18 @@
     i32.const 8
     i32.add
     i32.const 128
-    call $"impl[T] Buffer[T].grow[u8]"
+    local.set $t1
+    local.set $t2
+    local.get $t1
+    local.get $t2
+    i32.load $heap offset=4
+    i32.le_u
+    i32.eqz
+    if
+      local.get $t2
+      local.get $t1
+      call $"impl[T] Buffer[T].grow[u8]"
+    end
     ;; 20 |     room.at(63).read()
     local.get $t0
     i32.load $heap offset=8

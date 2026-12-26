@@ -9,7 +9,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $top (param $n i32) (result i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32) (local $t0 i32) (local $best i32) (local $min_tags i32) (local $t3 i32)
+  (func $top (param $n i32) (result i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32) (local $t0 i32) (local $best i32) (local $min_tags i32) (local $t5 i32) (local $t3 i32) (local $t4 i32)
     ;; 12 |     let mut counts: List[u8] = [for _ in 0..n => 0]
     global.get $stack
     global.get $stack_limit
@@ -229,7 +229,14 @@
     i32.const 8
     i32.add
     i32.const 0
-    call $"impl[T < Clone] List[T] #2.fill[u8]"
+    local.set $t3
+    local.tee $t4
+    i32.load $heap offset=8
+    if
+      local.get $t4
+      local.get $t3
+      call $"impl[T < Clone] List[T] #2.fill[u8]"
+    end
     ;; 16 |     for x in 0..n:
     block
       local.get $t0
@@ -249,15 +256,15 @@
             loop
               block
                 block
-                  local.get $t3
+                  local.get $t5
                   local.get $n
                   i32.ge_u
                   br_if 3
-                  local.get $t3
+                  local.get $t5
                   local.tee $t1
                   i32.const 1
                   i32.add
-                  local.set $t3
+                  local.set $t5
     ;; 17 |         if counts[x] > min_tags:
                   local.get $t0
                   i32.load $heap offset=8
@@ -295,15 +302,15 @@
         loop
           block
             block
-              local.get $t3
+              local.get $t5
               local.get $n
               i32.ge_u
               br_if 3
-              local.get $t3
+              local.get $t5
               local.tee $t1
               i32.const 1
               i32.add
-              local.set $t3
+              local.set $t5
     ;; 17 |         if counts[x] > min_tags:
               local.get $t1
               local.get $t0
