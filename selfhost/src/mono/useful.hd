@@ -20,7 +20,7 @@ use pkg.tir.facts.params
 use pkg.tir.slots.{Operand, slots}
 use pkg.tir.stores.{LocalStores, local_stores}
 use pkg.tir.tag.{BREAK, CLOSURE, OPS_A, OPS_B, OP_PLACE, RETURN}
-use pkg.tir.topo.{topology, view}
+use pkg.tir.topo.{subs, view}
 use pkg.types.intern.NONE
 use pkg.types.pool.PRIMS
 
@@ -107,13 +107,13 @@ impl Group:
             .Some(hit) => return hit
             .None => pass
         b := self.body
-        topo := topology(b)
+        sub := subs(b)
         let mut returns: List[List[u32]] = [for _ in 0..b.sub_root.len() => []]
         let mut breaks: Map[u32, List[u32]] = {}
         for i in 0..b.len():
             work.control_rows += 1
             if b.tags[i] == RETURN:
-                returns[usize(topo.sub[i])].push(word(i))
+                returns[usize(sub[i])].push(word(i))
             else if b.tags[i] == BREAK:
                 match b.label_inst.get(usize(b.a[i])):
                     .Some(target) => breaks.get_or_insert(target, []).push(word(i))

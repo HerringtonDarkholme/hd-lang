@@ -17,7 +17,7 @@ use pkg.tir.tag.{
     ITEM_REF,
     PRIM,
 }
-use pkg.tir.topo.topology
+use pkg.tir.topo.subs as subs_of
 use pkg.types.wire.{Writer, reader}
 
 @derive(Eq, Debug)
@@ -81,7 +81,7 @@ pub struct Scanner:
     rows: Rows
 
 ## `threads` is whether a thread can start. Cost: one guard analysis, one
-## topology and one counting sort.
+## counting sort, and one topology of a body with closures.
 pub fn scanner[F < FnMut(u32) -> bool](b: &Body, threads: bool, mut is_guard: F) -> Scanner:
     let mut asked: List[(u32, bool)] = []
     found := guards(b, fn(i, d):
@@ -90,7 +90,7 @@ pub fn scanner[F < FnMut(u32) -> bool](b: &Body, threads: bool, mut is_guard: F)
         answer
     )
     dead := found.dead(b, threads)
-    subs := topology(b).sub
+    subs := subs_of(b)
     Scanner {
         asked,
         guarded: !threads && dead.contains(&true),
