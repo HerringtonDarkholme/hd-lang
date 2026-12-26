@@ -74,6 +74,7 @@ fn answer<A: DeserializeOwned>(
     match ask {
         Ask::Read { path } => found(std::fs::read(root.join(path))),
         Ask::List { path } => {
+            // cost: one read of a folder per folder that a job asks for, in test runs.
             let entries = found(std::fs::read_dir(root.join(path)))?;
             let names = entries.map(|entries| {
                 entries
