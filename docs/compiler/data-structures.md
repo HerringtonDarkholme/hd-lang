@@ -226,8 +226,8 @@ Each body's columns are built fresh, not reused per worker.
 - In a `check` entry, positions are written relative to the module's
   code lines (the skim's `code_lines`), so a comment or blank-line
   edit moves them without changing the module's semantic key.
-- **Token anchors.** An interface row stores locations as
-  `hd_iface::anchor::Anchor { decl, member, tok, count }`: the
+- **Token anchors.** An interface row stores locations as an `Anchor`
+  (`selfhost/src/resolve/anchor.hd`), `(decl, member, tok, count)`: the
   declaration's index among the file's top-level nodes, the block
   member, the first token counted from the declaration's first token,
   and the token count. A blank line above a declaration, or spaces and
@@ -240,11 +240,15 @@ Each body's columns are built fresh, not reused per worker.
 
 ### 3.8 Diagnostic Records
 
-Every pass reports through a `DiagBuf`. The driver sorts diagnostics
-into content order, keeps one of each, and writes them to the
-`check` entry. The renderer reads them at output; `hd check --fix` and
-`hd lint --fix` read
-fix-its.
+The stages in hd report into `Diags` (`selfhost/src/resolve/diag.hd`), a
+list of records, and store them in the entry of the unit or module with
+their positions as anchors and code lines (§3.7). At the end of a run one
+job, `report` (`selfhost/src/check/reported.hd`), takes the rows of every
+unit and module, built and stored alike, and places all of them in the
+files. The Rust passes report through a `DiagBuf`, which also holds the
+placed rows. `selfhost/src/diag/buf.hd` orders them all, keeps one of each,
+and gives each its file, line and column. The renderer reads them at output;
+`hd check --fix` and `hd lint --fix` read fix-its.
 
 **Layout.** A `DiagBuf` is columns, one row per diagnostic: `code`,
 `severity`, `primary` span, `message` and `fixes`, plus pooled fix-it
@@ -259,10 +263,7 @@ and edit columns and one `text` buffer.
   used: text is simpler and deterministic.
 - `--max-errors` caps output, not storage, so summary counts stay exact.
 
-**The stages in hd** report into `Diags` (`selfhost/src/resolve/diag.hd`),
-a list of records. `selfhost/src/diag/buf.hd` orders them, keeps one of
-each, and gives each its file, line and column. No diagnostic names its
-root cause, since a poisoned type or name already stops a second report.
+No diagnostic names its root cause, since a poisoned type or name already stops a second report.
 
 **Structured `NotImplemented` carries an optional span.**
 `hd_base::unsupported::NotImplemented` has `span: Option<Span>`;

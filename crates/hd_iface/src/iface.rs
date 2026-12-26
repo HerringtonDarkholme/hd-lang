@@ -898,9 +898,6 @@ pub struct UnitIface {
     /// lookup by `&str` allocates nothing, as one keyed by an owned
     /// `(String, Symbol)` pair would per call.
     pub export_index: HashMap<String, HashMap<Symbol, usize>>,
-    /// Where each item and written type sits: `(item, slot)` to (module
-    /// index in the unit, anchor). Outside every hash; diagnostics only.
-    pub spans: HashMap<(DefId, u32), (u32, crate::anchor::Anchor)>,
     /// The private-name index (`crates/hd_iface/DESIGN.md` §4.9): each
     /// top-level declaration without `pub`, as (module path, name). A
     /// failed export lookup that finds a row is `private-import`. Outside
@@ -2168,7 +2165,6 @@ pub fn unit_iface(
         by_def,
         exports,
         export_index,
-        spans: HashMap::default(),
         private_names: hd_base::HashSet::default(),
         loop_names: hd_base::HashSet::default(),
         broken_names: hd_base::HashSet::default(),

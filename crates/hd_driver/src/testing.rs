@@ -159,12 +159,6 @@ pub fn texts_ready(texts: Vec<std::sync::Arc<str>>) -> crate::Texts<'static> {
     crate::Texts::ready(texts)
 }
 
-/// The overlap graph of `found` over no unit interfaces.
-#[must_use]
-pub fn encode_overlaps(found: &[(hd_base::DefId, hd_base::DefId, String)]) -> Option<Vec<u8>> {
-    crate::front::encode_overlaps(found, &[])
-}
-
 /// The checked entry of module `m` in `out`, if it was checked.
 #[must_use]
 pub fn checked_entry(out: &crate::Output, m: usize) -> Option<&std::sync::Arc<[u8]>> {
@@ -176,13 +170,6 @@ pub fn checked_entry(out: &crate::Output, m: usize) -> Option<&std::sync::Arc<[u
 pub fn body_index(entry: &[u8]) -> Option<Vec<(hd_base::Hash128, std::ops::Range<usize>)>> {
     crate::body_index(entry)
 }
-
-/// The driver's immutable unit set, for internal cost and algebra checks.
-pub use crate::contexts::UnitSet;
-
-#[path = "../tests/support/context_graphs.rs"]
-mod context_graphs;
-pub use context_graphs::unit_contexts;
 
 pub use crate::own::test_hooks::{
     CallEffect, Price, arm_call_effects, arm_prices, take_call_effects, take_prices,

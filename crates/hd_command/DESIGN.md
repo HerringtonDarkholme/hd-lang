@@ -21,8 +21,8 @@ Part of the [compiler design](../../docs/compiler/ARCHITECTURE.md).
    the unit's files and run `UnitIface`.
 5. For each module, compute `check_key`; on a hit take its result, on a
    miss parse it and run M1 to M3.
-6. Run `HeaderCheck` per unit, `Coherence` once and `InitOrder` per
-   unit, each looked up by its key first.
+6. Run `HeaderCheck` per unit, and the jobs that judge several modules
+   together (`Together`), each looked up by its key first.
 7. Print diagnostics in content order once every task that can add one
    is done (§6.5). A clean check prints `check result: ok.`; a default
    check with diagnostics needs no summary. `--summary`
@@ -48,7 +48,7 @@ stored.
 The driver checks FILE's module, its doc tests and the modules they use,
 deeply (`Packages::check_roots`, `Run::check_scope`). It builds the
 interfaces of their closures' units, including all modules of each unit.
-Coherence runs over those interfaces. `check_cmd.rs` filters output to
+The overlaps of units that do not name each other are found over those interfaces. `check_cmd.rs` filters output to
 the reached modules and emits no per-unit notes.
 
 A FILE under no root is a single-file program

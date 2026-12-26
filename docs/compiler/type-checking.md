@@ -1277,7 +1277,7 @@ top-level bindings it reads and the same-module functions it calls.
 Definite initialization of top-level bindings combines them over the call
 graph and reports `top-level-read-before-initialization`
 ([`module.init.definite`](../../spec/lang/10-modules.md#r-module.init.definite)).
-Across a module cycle, `InitOrder(F)` orders statements from the
+Across a module cycle, one job per unit orders statements from the
 summaries
 ([§4.13.10](../../crates/hd_tir/DESIGN.md#41310-module-initialization)).
 
@@ -1731,7 +1731,7 @@ signatures below show its shape.
 | Candidate lookup (`pkg.types.impls`) | owner units, unowned rows, the candidate directory, impl universes | answers |
 | Header checks (`header.hd`, for each module) | each impl's supertrait checks, newtype bases, delegation targets: goals under the item's environment ([crates/hd_iface/DESIGN.md §4.10.1](../../crates/hd_iface/DESIGN.md#4101-header-validation-stages)) | the answers |
 | Type checker (`selfhost/src/check`) | when to ask, environment elaboration, normalization of projections, applying learned bindings, pending goals, the instantiation choice by trial, every diagnostic | impl search |
-| Coherence (the `Coherence` task) | overlap across the program graph | goals |
+| Coherence (`selfhost/src/check/coherence.hd`) | overlap across the program graph | goals |
 | Codegen collection (`hd_mono`) | instances and vtables | anything but a selection at concrete types (rule TS-6) |
 
 **Rule TS-1. The solver is a pure function of its memo key.** An answer
@@ -2397,7 +2397,7 @@ binding-constrained parameters the same way.
 | a second template; `@derive` beside a written impl or a block for the same trait | the module's heads | unit interface | `overlapping-impl` |
 | law partners all derived or all written | the module's heads | unit interface | `mixed-derived-law` |
 | supertraits of an impl | the solver, under the impl's environment | `HeaderCheck(F)` | `missing-supertrait-implementation` |
-| overlap between impls | heads of one trait in the units its impls name | body stage; `Coherence` for units that do not name each other | `overlapping-impl` |
+| overlap between impls | heads of one trait in the units its impls name | body stage; one job for units that do not name each other | `overlapping-impl` |
 | duplicate inherent members | inherent heads of one type, in its module | unit interface | `duplicate-inherent-member` |
 | a written impl missing trait methods or binding an undeclared associated type | the impl and its trait | body stage | `missing-trait-method`, `extra-trait-member` |
 
@@ -2412,8 +2412,7 @@ the target and first trait argument. It unifies compatible candidates,
 reports content-ordered witnesses, and detects written tuple impls beside
 a tuple template directly. Constructor-disjoint heads avoid pairwise
 unification; wildcard heads compare with compatible earlier heads. What a
-unit's own check compares, and what one `Coherence` task
-(`hd_driver::Run::coherence`) compares for the program, is in
+unit's own check compares, and what one job compares for the program, is in
 [crates/hd_iface/DESIGN.md §4.12.3](../../crates/hd_iface/DESIGN.md#4123-coherence).
 
 ### 5.3 Why No Global Index

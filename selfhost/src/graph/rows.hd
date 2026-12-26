@@ -2,8 +2,9 @@
 ## module's check found, each unit's interface and what its uses reported,
 ## each with the keys it was found under.
 ##
-## A set has two records, one of its modules and one of its units, since the
-## edit of a body changes no interface. A record is an index, which this
+## A set has two records, one of its units and one of its modules, which also
+## says what was judged of several together, since the edit of a body changes
+## no interface. A record is an index, which this
 ## program reads and writes, and the bytes of its rows, which it never sees:
 ## the index says where each row's bytes are. So a run decides what it takes
 ## from its keys alone, and only what it takes is read.
@@ -20,6 +21,11 @@ use pkg.types.wire.{Writer, reader, writer}
 pub let CHECK: u8 = 0
 pub let INTERFACE: u8 = 1
 pub let HEADER: u8 = 2
+## The order of the statements in a unit's module cycles, and that no
+## implementations of units apart from each other overlap. Neither has bytes:
+## the note of an order is what its job gave.
+pub let ORDER: u8 = 3
+pub let APART: u8 = 4
 
 ## A row of a record.
 pub struct Row:
@@ -31,7 +37,8 @@ pub struct Row:
     pub key: Hash128
     pub source: Hash128
     ## What an interface's keys read of it: the hash of the files that it was
-    ## last found under, all of which parse, its read list and its digest.
+    ## last found under, all of which parse, its read list and its digest. And
+    ## what an order is.
     pub note: List[u8]
     ## Where its bytes are among those of the rows, and how many they are.
     pub at: usize
@@ -163,7 +170,8 @@ pub fn write_record(
         w.len(at)
         w.len(len)
         at += len
-        bytes.push(place)
+        if len > 0:
+            bytes.push(place)
     Written { index: w.bytes, bytes, changed }
 
 tests:
