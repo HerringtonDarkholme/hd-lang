@@ -659,7 +659,8 @@ fn test_one(
     // doc-test skim, no per-module entry. The outcomes are never stored:
     // they depend on capabilities, not only on the sources.
     let stored = stored_build(&program, (file, member, alone), o, &store);
-    let hit = stored.and_then(|(key, client)| decode_prepared(&key.read(&store, client)?, root));
+    let hit =
+        stored.and_then(|(key, client)| decode_prepared(&key.read_program(&store, client)?, root));
     let prep = if let Some(prep) = hit {
         prep
     } else {
@@ -675,7 +676,7 @@ fn test_one(
             && !prep.diags.iter().any(report::Diag::is_error)
             && let Some(bytes) = encode_prepared(&prep)
         {
-            key.write(&store, client, &bytes);
+            key.write_program(&store, client, &bytes);
         }
         prep
     };
@@ -2440,7 +2441,7 @@ mod stored_build_tests {
             let load = || disk::load_package(&dir).expect("package");
             let (key, client) =
                 stored_build(&load(), (None, None, false), &o, &store).expect("a key");
-            assert!(key.read(&store, client).is_none(), "{n}: cold");
+            assert!(key.read_program(&store, client).is_none(), "{n}: cold");
             let mut stamps = affected::Stamps::at(&dir, false);
             let prep = prepare(
                 &mut load(),

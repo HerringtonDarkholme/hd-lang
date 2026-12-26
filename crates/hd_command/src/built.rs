@@ -36,7 +36,7 @@ pub(crate) fn artifact(
 ) -> Result<(Vec<Diag>, Option<Artifact>), String> {
     let stored =
         stored_key(program, settings, store, "cli-build-artifact-v1").filter(|_| !wat::requested());
-    if let Some(wasm) = stored.and_then(|(key, client)| key.read(store, client)) {
+    if let Some(wasm) = stored.and_then(|(key, client)| key.read_program(store, client)) {
         let artifact = (!program.problems.iter().any(Diag::is_error)).then_some(Artifact {
             wasm,
             text: None,
@@ -82,7 +82,7 @@ pub(crate) fn artifact(
     if let Some((key, client)) = stored
         && diags.is_empty()
     {
-        key.write(store, client, &wasm);
+        key.write_program(store, client, &wasm);
     }
     let artifact = Artifact {
         wasm,

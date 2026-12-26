@@ -278,6 +278,15 @@ impl DiskStore {
         self
     }
 
+    /// The same store, for the compiler `build` that runs from `path`: a
+    /// rebuilt compiler's settlement removes what the builds before the
+    /// last one of that path wrote (`crates/hd_cache/DESIGN.md` §5.7).
+    #[must_use]
+    pub fn with_compiler(mut self, path: &str, build: Hash128) -> Self {
+        self.packed.with_compiler(path, build);
+        self
+    }
+
     /// The store's directory. The Windows code cache checks its owner and
     /// DACL (`hd_run_wasmtime::code_cache`, `cfg(windows)`).
     #[must_use]
@@ -788,7 +797,7 @@ mod packed {
     /// | `check`, `uses`, `lint` | keyed by the module's sources and the interfaces it reads |
     /// | `graph` | keyed by the rows and coherence inputs it holds |
     /// | `parse` | an empty marker under the file's content key |
-    /// | `link` | keyed by every module's check entry, or the toolchain's std |
+    /// | `link` | keyed by every module's check entry, the toolchain's std, or a build's content stamps |
     /// | `depfiles` | a package result and a caller's result are keyed by content stamps; a source record holds each file's stamp, and a skim whose stamp differs is skimmed again |
     /// | `owned` | its reader checks the bodies and declarations it recorded (`own::owned_from`, the release ask log) |
     /// | `unit` | its reader checks the reads and summaries it recorded |
@@ -875,6 +884,113 @@ mod packed {
         }
     }
 
+    /// The compiler that runs ([`Store::with_compiler`]).
+    struct Compiler {
+        /// Where its executable is.
+        path: String,
+        build: u128,
+        /// The toolchains of the entries this run published.
+        made: Mutex<BTreeSet<u128>>,
+    }
+
+    impl Compiler {
+        /// Its file's name in `compilers/`.
+        fn name(&self) -> String {
+            let mut h = StableHasher::new("cache-compiler");
+            h.str(&self.path);
+            format!("{:032x}", h.finish().0)
+        }
+
+        fn made(&self) -> MutexGuard<'_, BTreeSet<u128>> {
+            self.made
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+        }
+    }
+
+    /// A file of `compilers/`: the last builds of the `hd` at `path`, the
+    /// newest first, each with the toolchains it published entries of. A
+    /// build has several, one per Wasm target and set of options.
+    #[derive(Debug, PartialEq, Eq)]
+    struct Builds {
+        path: String,
+        last: Vec<(u128, BTreeSet<u128>)>,
+    }
+
+    impl Builds {
+        /// How many builds of one path keep their entries.
+        const KEPT: usize = 2;
+        const MAGIC: &[u8; 8] = b"HDBUILD1";
+
+        /// Adds what `build` published. The toolchains of the builds this
+        /// drops, or `None` when nothing changed.
+        fn add(&mut self, build: u128, made: BTreeSet<u128>) -> Option<BTreeSet<u128>> {
+            let at = self.last.iter().position(|(b, _)| *b == build);
+            if at == Some(0) && made.is_subset(&self.last[0].1) {
+                return None;
+            }
+            let mut all = at.map_or_else(BTreeSet::new, |at| self.last.remove(at).1);
+            all.extend(made);
+            self.last.insert(0, (build, all));
+            let dropped = self.last.split_off(self.last.len().min(Self::KEPT));
+            Some(dropped.into_iter().flat_map(|(_, made)| made).collect())
+        }
+
+        fn toolchains(&self) -> BTreeSet<u128> {
+            (self.last.iter())
+                .flat_map(|(_, made)| made.iter().copied())
+                .collect()
+        }
+
+        /// The magic, a checksum of the rest, and for each build its hash,
+        /// the count of its toolchains and those; a count of builds leads,
+        /// and the path ends it.
+        fn encode(&self) -> Vec<u8> {
+            let mut body = (self.last.len() as u64).to_le_bytes().to_vec();
+            for (build, made) in &self.last {
+                body.extend(build.to_le_bytes());
+                body.extend((made.len() as u64).to_le_bytes());
+                body.extend(made.iter().flat_map(|toolchain| toolchain.to_le_bytes()));
+            }
+            body.extend(self.path.as_bytes());
+            let mut out = Self::MAGIC.to_vec();
+            out.extend(checksum(&body).to_le_bytes());
+            out.extend(body);
+            out
+        }
+
+        fn decode(bytes: &[u8]) -> Option<Self> {
+            let (magic, rest) = bytes.split_first_chunk::<8>()?;
+            let (sum, mut body) = rest.split_first_chunk::<16>()?;
+            if magic != Self::MAGIC || checksum(body) != u128::from_le_bytes(*sum) {
+                return None;
+            }
+            let mut last = Vec::new();
+            for _ in 0..take_u64(&mut body)? {
+                let build = take_u128(&mut body)?;
+                let count = take_u64(&mut body)?;
+                let made = (0..count)
+                    .map(|_| take_u128(&mut body))
+                    .collect::<Option<_>>()?;
+                last.push((build, made));
+            }
+            let path = std::str::from_utf8(body).ok()?.to_owned();
+            Some(Self { path, last })
+        }
+    }
+
+    fn take_u64(bytes: &mut &[u8]) -> Option<u64> {
+        let (head, rest) = bytes.split_first_chunk()?;
+        *bytes = rest;
+        Some(u64::from_le_bytes(*head))
+    }
+
+    fn take_u128(bytes: &mut &[u8]) -> Option<u128> {
+        let (head, rest) = bytes.split_first_chunk()?;
+        *bytes = rest;
+        Some(u128::from_le_bytes(*head))
+    }
+
     /// A month without a hit expires a toolchain.
     pub(super) const RETENTION: std::time::Duration = std::time::Duration::from_hours(30 * 24);
 
@@ -906,6 +1022,8 @@ mod packed {
     /// A pack this large is never merged; compaction still reclaims it.
     /// One merge copies at most `FANOUT` times this.
     const FULL: u64 = 8 << 20;
+    /// An entry this large gets a pack of its own ([`Store::publish`]).
+    pub(super) const ALONE: usize = 1 << 20;
     const LOG_MAGIC: &[u8; 8] = b"HDLOG001";
     /// A log header: magic, epoch, a head copy, the total, a checksum.
     const LOG_HEADER: usize = 112;
@@ -1045,6 +1163,13 @@ mod packed {
         start: SystemTime,
         /// This run's record ([`Record`]), when the caller names the run.
         pub(super) record: Option<Record>,
+        /// Whether this run published a linked program ([`Store::retire_programs`]).
+        linked: AtomicBool,
+        /// Where the large entries lay that this run replaced
+        /// ([`Store::drop_replaced`]).
+        replaced: Mutex<Vec<Location>>,
+        /// The compiler that runs ([`Store::with_compiler`]).
+        compiler: Option<Compiler>,
         /// Called at a collection's walk and a rewrite's copy, so a test can
         /// act while one is in progress.
         #[cfg(test)]
@@ -1277,11 +1402,32 @@ mod packed {
     /// ULID leads with its time, then 80 unique bits. So a table lists a
     /// shard's packs oldest first, and the packs a group of runs made are
     /// known by their IDs alone ([`born`]). IDs stay storage addresses.
-    fn pack_id(home: u8) -> u128 {
+    ///
+    /// The low 16 bits tell a pack of one large entry ([`is_alone`]), so a
+    /// merge leaves it out with no read of it.
+    fn pack_id(home: u8, alone: bool) -> u128 {
         let ms = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .map_or(0, |d| d.as_millis());
-        (u128::from(home) << 124) | ((ms & BORN_MASK).max(1) << 80) | (unique() & ((1 << 80) - 1))
+        let id = (u128::from(home) << 124)
+            | ((ms & BORN_MASK).max(1) << 80)
+            | (unique() & ((1 << 80) - 1));
+        match (alone, is_alone(id)) {
+            (true, _) => id & !0xffff | ALONE_MARK,
+            (false, true) => id ^ 1,
+            (false, false) => id,
+        }
+    }
+
+    /// The low 16 bits of the ID of a pack of one large entry.
+    const ALONE_MARK: u128 = 0xa10e;
+
+    /// Whether pack `id` was made for one large entry. An earlier `hd` made
+    /// these bits at random, so one of its packs in 65,536 looks so: no
+    /// command merges it, and [`Store::drop_replaced`] checks a pack's
+    /// length before it takes the pack for its entry's.
+    fn is_alone(id: u128) -> bool {
+        id & 0xffff == ALONE_MARK
     }
 
     /// The Unix milliseconds pack `id` was made at ([`pack_id`]).
@@ -3325,6 +3471,9 @@ mod packed {
                 #[cfg(test)]
                 window: Arc::new(files::Window::new(super::DEFAULT_OPEN_FILES)),
                 used: AtomicU64::new(0),
+                linked: AtomicBool::new(false),
+                replaced: Mutex::new(Vec::new()),
+                compiler: None,
                 published: AtomicU32::new(0),
                 active: Mutex::new(None),
                 start: SystemTime::now(),
@@ -3517,10 +3666,10 @@ mod packed {
         /// a separate marker. Lock `.new` before renaming it `.pending`, so
         /// GC never sees an unlocked live marker. The payload stays readable
         /// when it becomes `.pack`, while the lease spans all shard commits.
-        fn lease(&self, home: u8) -> io::Result<Lease> {
+        fn lease(&self, home: u8, alone: bool) -> io::Result<Lease> {
             self.ensure_root()?;
             loop {
-                let id = pack_id(home);
+                let id = pack_id(home, alone);
                 if self.path(id).try_exists()? {
                     continue;
                 }
@@ -3757,7 +3906,9 @@ mod packed {
                 let mut guard = self.state(shard_of(k.1));
                 Self::snapshot(&mut guard).touched.insert(k, at);
             }
-            record.seen().insert(k, loc);
+            // A hit on a program that a later link replaced makes it current.
+            let used = if loc.used == 0 { at } else { loc.used };
+            record.seen().insert(k, Location { used, ..loc });
             Some(bytes)
         }
 
@@ -3935,7 +4086,14 @@ mod packed {
         /// place after recording its bytes. Runs whose keys lie in other
         /// shards never wait for this one. A store beside other runs, which
         /// publishes as each claimed entry is put, appends to one pack
-        /// instead ([`Store::append`]). Cost: one appended batch of 59
+        /// instead ([`Store::append`]).
+        ///
+        /// An entry of [`ALONE`] bytes or more gets a pack of its own, as
+        /// `RocksDB` keeps values over `min_blob_size` in blob files and drops
+        /// a file once all of it is garbage. The large entries are those of a
+        /// whole program or source set, which each edit writes again, so the
+        /// old one's bytes go with its pack ([`Store::drop_replaced`]) and no
+        /// pack is copied for them. Cost: one appended batch of 59
         /// bytes per entry in each of at most min(entries, 16) shards, and
         /// a fold of a log that passes [`FOLD_AT`].
         pub(super) fn publish(&self, batch: &Batch) -> io::Result<()> {
@@ -3957,11 +4115,36 @@ mod packed {
                     .collect();
                 return self.publish(&kept);
             }
+            if let Some(compiler) = &self.compiler {
+                let mut made = compiler.made();
+                made.extend(batch.iter().filter_map(|(_, _, bytes)| {
+                    Some(crate::store::decode_header(bytes).ok()?.toolchain.0)
+                }));
+            }
+            if batch.iter().any(|(_, _, bytes)| bytes.len() >= ALONE) {
+                // The last bytes of each key: a key's entries go to two packs.
+                let last: BTreeMap<Key, usize> = (batch.iter().enumerate())
+                    .map(|(i, (kind, key, _))| ((*kind as u16, key.0), i))
+                    .collect();
+                let (alone, rest): (Vec<_>, Vec<_>) = (batch.iter().enumerate())
+                    .filter(|(i, (kind, key, _))| last[&(*kind as u16, key.0)] == *i)
+                    .map(|(_, entry)| entry.clone())
+                    .partition(|(_, _, bytes)| bytes.len() >= ALONE);
+                for entry in alone {
+                    self.publish_pack(&[entry], true)?;
+                }
+                return self.publish(&rest);
+            }
             if self.crowded.load(Ordering::Relaxed) {
                 return self.append(batch);
             }
+            self.publish_pack(batch, false)
+        }
+
+        /// Writes `batch` as one new pack and commits its rows.
+        fn publish_pack(&self, batch: &Batch, alone: bool) -> io::Result<()> {
             let home = shard_of(batch[0].1.0);
-            let mut lease = self.lease(home)?;
+            let mut lease = self.lease(home, alone)?;
             let mut frames = Frames::with_capacity(batch.len());
             let (rows, offset) = Self::write_frames(&mut lease, batch, 0, &mut frames)?;
             let foot = footer(&frames);
@@ -3970,7 +4153,9 @@ mod packed {
             self.commit_rows(&mut lease, home, rows, pack_len, Some(pack_len), true)?;
             // Every row is committed: a collection may judge the pack now.
             drop(lease);
-            self.published.fetch_or(1 << home, Ordering::Relaxed);
+            if !alone {
+                self.published.fetch_or(1 << home, Ordering::Relaxed);
+            }
             Ok(())
         }
 
@@ -4027,6 +4212,9 @@ mod packed {
                     .collect(),
                 None => Vec::new(),
             };
+            if (published.iter()).any(|((kind, _), _)| *kind == EntryKind::Link as u16) {
+                self.linked.store(true, Ordering::Relaxed);
+            }
             let home_rows = rows.remove(&home).unwrap_or_default();
             self.commit_shard(
                 home,
@@ -4034,7 +4222,7 @@ mod packed {
                 || if new { self.finish(lease) } else { Ok(()) },
                 |shard| {
                     for (key, loc) in home_rows {
-                        shard.set(key, loc);
+                        self.set_row(shard, key, loc)?;
                     }
                     if let Some(len) = len {
                         shard.track(id, len);
@@ -4049,7 +4237,7 @@ mod packed {
                     || Ok(()),
                     |shard| {
                         for (key, loc) in rows {
-                            shard.set(key, loc);
+                            self.set_row(shard, key, loc)?;
                         }
                         Ok(())
                     },
@@ -4058,6 +4246,50 @@ mod packed {
             if let Some(record) = &self.record {
                 record.seen().extend(published);
             }
+            Ok(())
+        }
+
+        /// Sets `key`'s row to `loc`, noting the pack of the large entry it
+        /// replaces. Only a `depfiles` key names other bytes over time, and
+        /// a large entry may be written twice by runs beside each other.
+        /// Cost: for those the key's page, else nothing.
+        fn set_row(&self, shard: &mut Shard, key: Key, loc: Location) -> io::Result<()> {
+            if (key.0 == EntryKind::Depfiles as u16 || is_alone(loc.pack))
+                && let Some(old) = shard.get(key)?
+                && old.pack != loc.pack
+            {
+                self.note_replaced(old);
+            }
+            shard.set(key, loc);
+            Ok(())
+        }
+
+        /// Notes the pack of `old`, a location that no row has any more, for
+        /// [`Store::drop_replaced`].
+        fn note_replaced(&self, old: Location) {
+            if is_alone(old.pack) {
+                (self.replaced.lock())
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .push(old);
+            }
+        }
+
+        /// Removes the packs whose one entry this run replaced: rows never
+        /// move into a pack, so nothing names them again. A run that ends
+        /// before it does leaves them to the collection. Cost: per pack one
+        /// `stat`, one op in its home shard's log and an unlink.
+        fn drop_replaced(&self) -> io::Result<()> {
+            let replaced = std::mem::take(
+                &mut *(self.replaced.lock()).unwrap_or_else(std::sync::PoisonError::into_inner),
+            );
+            let packs: Vec<u128> = (replaced.iter())
+                .filter(|old| {
+                    std::fs::symlink_metadata(self.path(old.pack))
+                        .is_ok_and(|m| m.len() == old.len + (FOOT_ROW + HEADER) as u64)
+                })
+                .map(|old| old.pack)
+                .collect();
+            self.drop_packs(&packs)?;
             Ok(())
         }
 
@@ -4082,7 +4314,7 @@ mod packed {
             if new {
                 let home = shard_of(batch[0].1.0);
                 *guard = Some(Active {
-                    lease: self.lease(home)?,
+                    lease: self.lease(home, false)?,
                     home,
                     len: 0,
                     frames: Frames::new(),
@@ -4841,7 +5073,7 @@ mod packed {
                 .iter()
                 .find_map(|s| s.copy.first())
                 .map_or_else(|| shard_of(sources[0].id), |first| shard_of(first.0.1));
-            let mut lease = self.lease(home)?;
+            let mut lease = self.lease(home, false)?;
             #[cfg(test)]
             self.pause("copy");
             let mut offset = 0_u64;
@@ -4975,7 +5207,7 @@ mod packed {
                     };
                 }
                 for (id, len) in table {
-                    if len < FULL {
+                    if len < FULL && !is_alone(id) {
                         classes.entry(len.max(1).ilog2()).or_default().push(id);
                     }
                 }
@@ -5049,7 +5281,7 @@ mod packed {
             let mut snapshot = Snapshot::default();
             let mut sources = Vec::new();
             for (id, len) in self.tables()? {
-                if born(id) < start || len >= FULL || self.leased(id) {
+                if born(id) < start || len >= FULL || is_alone(id) || self.leased(id) {
                     continue;
                 }
                 // A pack merged or evicted since, or a crashed run's that
@@ -5111,6 +5343,8 @@ mod packed {
             if let Some(start) = self.leave() {
                 self.consolidate(start)?;
             }
+            self.drop_replaced()?;
+            self.retire_compilers()?;
             Ok(match self.total() {
                 None => true,
                 Some(total) if total > cap => self.evict_packs(cap, total)? > cap,
@@ -5174,8 +5408,15 @@ mod packed {
                 victims.push(id);
                 freed = freed.saturating_add(len);
             }
+            Ok(total.saturating_sub(self.evict(&victims, rows)?))
+        }
+
+        /// Removes the packs `victims`: first `rows`, their footers' keys by
+        /// shard, where a row still names its victim, then the files. The
+        /// bytes removed. Cost: the pages of those keys, one commit per shard
+        /// they fall in and per home shard, and an unlink per victim.
+        fn evict(&self, victims: &[u128], rows: BTreeMap<u8, Vec<(Key, u128)>>) -> io::Result<u64> {
             count!(packs_evicted, victims.len());
-            // One commit per shard of the victims' keys, then one per home.
             for (shard, rows) in rows {
                 self.commit_shard(
                     shard,
@@ -5191,7 +5432,7 @@ mod packed {
                     },
                 )?;
             }
-            Ok(total.saturating_sub(self.drop_packs(&victims)?))
+            self.drop_packs(victims)
         }
 
         /// The cache's bytes: the sum of the shards' running totals, read
@@ -5249,8 +5490,12 @@ mod packed {
         /// run used, written whole.
         pub(super) fn write_record(&self) {
             let Some(record) = &self.record else { return };
-            let seen = std::mem::take(&mut *record.seen());
-            if seen.is_empty() || record.loaded.get() == Some(&seen) {
+            let mut seen = std::mem::take(&mut *record.seen());
+            if seen.is_empty() {
+                return;
+            }
+            let _ = self.retire_programs(record, &mut seen);
+            if record.loaded.get() == Some(&seen) {
                 return;
             }
             let Some(len) = record_len(seen.len()).filter(|&l| l <= MAX_INDEX) else {
@@ -5288,6 +5533,171 @@ mod packed {
                     }
                 },
             );
+        }
+
+        /// Removes the linked programs that this command replaced. A `link`
+        /// key holds the program's content, so an edit leaves the last
+        /// program behind whole, where cargo overwrites one file. The record
+        /// names the programs of this command's last runs in this directory.
+        /// Once this run links another, those it did not use are one link
+        /// old, which the record keeps as a last use of 0, so that undoing
+        /// an edit still hits; those already so go. A run that linked
+        /// nothing, as one with an error, only keeps them recorded. A
+        /// program that went is linked again from its units. Cost: the
+        /// record's rows, and one commit per program removed.
+        fn retire_programs(&self, record: &Record, seen: &mut Entries) -> io::Result<()> {
+            let linked = self.linked.swap(false, Ordering::Relaxed);
+            for (&key, &loc) in record.loaded() {
+                if key.0 != EntryKind::Link as u16 || seen.contains_key(&key) {
+                    continue;
+                }
+                if !linked {
+                    seen.insert(key, loc);
+                } else if loc.used != 0 {
+                    seen.insert(key, Location { used: 0, ..loc });
+                } else {
+                    self.commit_shard(
+                        shard_of(key.1),
+                        0,
+                        || Ok(()),
+                        |shard| {
+                            if let Some(old) = shard.get(key)? {
+                                shard.remove(key)?;
+                                self.note_replaced(old);
+                            }
+                            Ok(())
+                        },
+                    )?;
+                }
+            }
+            Ok(())
+        }
+
+        /// Names the compiler that runs, for [`Store::retire_compilers`].
+        pub(super) fn with_compiler(&mut self, path: &str, build: Hash128) {
+            self.compiler = Some(Compiler {
+                path: path.to_owned(),
+                build: build.0,
+                made: Mutex::new(BTreeSet::new()),
+            });
+        }
+
+        /// Removes the packs of the compilers that a rebuilt one replaced.
+        /// Every key holds the compiler's build, so a rebuilt `hd` reads
+        /// nothing the last build wrote, and a compiler's developer left a
+        /// whole cache behind per build. `compilers/` has a file for each
+        /// path an `hd` ran from, naming the toolchains of its last two
+        /// builds: two, so that switching back once still hits. The
+        /// toolchains of the build before those go, and those of a path
+        /// that is gone, unless another path names them, as Nix keeps what
+        /// a live root reaches. A pack that a merge made of two builds'
+        /// keeps the bytes of what goes until the next merge of it.
+        ///
+        /// Cost: nothing for a run that published nothing, and one small
+        /// read for one whose toolchains its file names. When a build is
+        /// new, a read of `compilers/`, [`Store::made_by`] for each tracked
+        /// pack, and [`Store::evict`] of the victims.
+        fn retire_compilers(&self) -> io::Result<()> {
+            let Some(compiler) = &self.compiler else {
+                return Ok(());
+            };
+            let made = std::mem::take(&mut *compiler.made());
+            if made.is_empty() {
+                return Ok(());
+            }
+            let dir = self.root.join("compilers");
+            let name = compiler.name();
+            let mut builds = read_small(&dir.join(&name), MAX_INDEX)?
+                .and_then(|bytes| Builds::decode(&bytes))
+                .filter(|builds| builds.path == compiler.path)
+                .unwrap_or_else(|| Builds {
+                    path: compiler.path.clone(),
+                    last: Vec::new(),
+                });
+            let Some(mut dropped) = builds.add(compiler.build, made) else {
+                return Ok(());
+            };
+            std::fs::create_dir_all(&dir)?;
+            replace_file(&dir, &name, &builds.encode())?;
+            let mut live = builds.toolchains();
+            for entry in std::fs::read_dir(&dir)? {
+                let path = entry?.path();
+                if path.file_name().is_some_and(|n| *n == *name) {
+                    continue;
+                }
+                let Some(other) = read_small(&path, MAX_INDEX)
+                    .ok()
+                    .flatten()
+                    .and_then(|bytes| Builds::decode(&bytes))
+                else {
+                    continue;
+                };
+                if matches!(Path::new(&other.path).try_exists(), Ok(false)) {
+                    dropped.extend(other.toolchains());
+                    let _ = files::remove(&path);
+                } else {
+                    live.extend(other.toolchains());
+                }
+            }
+            dropped.retain(|toolchain| !live.contains(toolchain));
+            if dropped.is_empty() {
+                return Ok(());
+            }
+            let mut victims = Vec::new();
+            let mut rows = BTreeMap::<u8, Vec<(Key, u128)>>::new();
+            for id in self.tables()?.into_keys() {
+                if self.leased(id) {
+                    continue;
+                }
+                // A pack that is gone or damaged is the collection's to judge.
+                let Ok((keys, all)) = self.made_by(id, &dropped) else {
+                    continue;
+                };
+                for key in keys {
+                    rows.entry(shard_of(key.1)).or_default().push((key, id));
+                }
+                if all {
+                    victims.push(id);
+                }
+            }
+            self.evict(&victims, rows)?;
+            Ok(())
+        }
+
+        /// The keys of the entries in pack `id` that `toolchains` made, and
+        /// whether those are all. A pack of [`FULL`] bytes is judged whole by
+        /// its first and last entry: one run wrote it, or a merge of
+        /// [`FANOUT`] smaller ones, where an entry of another build may lie
+        /// between and is compiled again. Cost: two headers for such a pack
+        /// and one per entry for a smaller one, and its footer.
+        fn made_by(&self, id: u128, toolchains: &BTreeSet<u128>) -> io::Result<(Vec<Key>, bool)> {
+            let file = files::open(&self.path(id))?;
+            let len = file.metadata()?.len();
+            let made = |offset: u64| -> io::Result<bool> {
+                let mut header = [0; crate::store::HEADER_LEN];
+                files::read_exact_at(&file, &mut header, offset)?;
+                Ok(crate::store::decode_header(&header)
+                    .is_ok_and(|h| toolchains.contains(&h.toolchain.0)))
+            };
+            if len >= FULL {
+                let mut row = [0; FOOT_ROW + HEADER];
+                files::read_exact_at(&file, &mut row, len - (FOOT_ROW + HEADER) as u64)?;
+                if !made(0)? || !made(u64_at(&row, 18))? {
+                    return Ok((Vec::new(), false));
+                }
+                let frames = read_footer(&file, len)?;
+                return Ok((frames.into_iter().map(|(key, _, _)| key).collect(), true));
+            }
+            let frames = read_footer(&file, len)?;
+            let count = frames.len();
+            let mut keys = Vec::new();
+            for (key, offset, len) in frames {
+                if len >= crate::store::HEADER_LEN as u64 && made(offset)? {
+                    keys.push(key);
+                }
+            }
+            let all = keys.len() == count;
+            Ok((keys, all))
         }
 
         pub(super) fn was_used(&self) -> bool {
@@ -5535,7 +5945,7 @@ mod packed {
         fn a_published_pack_is_readable_before_its_lease_ends() {
             let root = scratch("readable-live-lease");
             let store = Store::new(&root);
-            let mut lease = store.lease(0).unwrap();
+            let mut lease = store.lease(0, false).unwrap();
             lease.file.write_all(b"published bytes").unwrap();
             store.finish(&mut lease).unwrap();
             let data = LockFile::from(File::open(store.path(lease.id)).unwrap());
@@ -6707,6 +7117,186 @@ mod packed {
 
         /// Publishing runs merge small packs as they go, so the pack count
         /// stays bounded with no directory walk.
+        /// The packs of `root` and their bytes together.
+        fn packs(root: &Path) -> (usize, u64) {
+            // cost: a test listing one small directory.
+            std::fs::read_dir(root.join(NAMESPACE))
+                .unwrap()
+                .filter_map(Result::ok)
+                .filter(|e| e.file_name().to_string_lossy().ends_with(".pack"))
+                .fold((0, 0), |(n, len), e| {
+                    (n + 1, len + e.metadata().unwrap().len())
+                })
+        }
+
+        /// A record that each run writes again keeps the bytes of one (#3396),
+        /// alone and beside another run, whatever else the run writes, and
+        /// the total follows.
+        #[test]
+        fn a_large_entry_written_again_leaves_nothing_of_the_last_one() {
+            for beside in [false, true] {
+                let root = scratch(if beside { "again-beside" } else { "again" });
+                let peer = beside.then(|| {
+                    let peer = DiskStore::new(root.clone()).with_claims();
+                    assert!(peer.get(EntryKind::Check, &Hash128(9)).is_none());
+                    peer
+                });
+                for n in 0..12_u8 {
+                    let store = DiskStore::new(root.clone()).with_claims();
+                    assert!(store.get(EntryKind::Check, &Hash128(10)).is_none());
+                    store.abandon(EntryKind::Check, &Hash128(10));
+                    store.put_many(&[
+                        item(100 + u128::from(n), &[n; 100]),
+                        (EntryKind::Depfiles, Hash128(1), Arc::from(vec![n; ALONE])),
+                    ]);
+                    drop(store);
+                    let reader = Store::new(&root);
+                    let got = reader.get(EntryKind::Depfiles, &Hash128(1)).unwrap();
+                    assert!(got.len() == ALONE && got[0] == n);
+                    let (_, bytes) = packs(&root);
+                    assert!(bytes < ALONE as u64 + 10_000, "{n}: {bytes}");
+                }
+                drop(peer);
+                let store = Store::new(&root);
+                for n in 0..12_u8 {
+                    let got = store.get(EntryKind::Check, &Hash128(100 + u128::from(n)));
+                    assert_eq!(got.as_deref(), Some([n; 100].as_slice()));
+                }
+                let total = store.total().unwrap() - logs(&store);
+                let index: u64 = (0..SHARDS)
+                    .map(|shard| store.index_dir(shard))
+                    .filter(|dir| dir.exists())
+                    .flat_map(|dir| std::fs::read_dir(dir).unwrap())
+                    .map(|e| e.unwrap().metadata().unwrap().len())
+                    .sum();
+                assert_eq!(total, packs(&root).1 + index);
+            }
+        }
+
+        /// One batch that writes a key twice, at both sizes, keeps the last.
+        #[test]
+        fn a_key_written_large_and_small_in_one_batch_keeps_the_last() {
+            let root = scratch("large-small");
+            let large = vec![7; ALONE];
+            let store = DiskStore::new(root.clone());
+            store.put_many(&[
+                item(1, &large),
+                item(1, b"one"),
+                item(2, b"two"),
+                item(2, &large),
+            ]);
+            assert_eq!(
+                store.get(EntryKind::Check, &Hash128(1)).as_deref(),
+                Some(b"one".as_slice())
+            );
+            assert_eq!(
+                store.get(EntryKind::Check, &Hash128(2)).as_deref(),
+                Some(large.as_slice())
+            );
+        }
+
+        /// A command keeps the programs of its last two links in a directory
+        /// (#3396): an undone edit hits, and a run that links nothing drops
+        /// nothing. Another command's stay.
+        #[test]
+        fn a_command_keeps_the_programs_of_its_last_two_links() {
+            for len in [100, ALONE] {
+                let root = scratch(&format!("links-{len}"));
+                let program = |n: u8| Hash128(u128::from(n) << 120 | u128::from(n));
+                let run = |name: u128, link: Option<u8>, reads: &[u8]| {
+                    let store = DiskStore::new(root.clone()).with_record(Hash128(name));
+                    for &n in reads {
+                        assert!(store.get(EntryKind::Link, &program(n)).is_some(), "{n}");
+                    }
+                    if let Some(n) = link {
+                        store.put(EntryKind::Link, &program(n), &vec![n; len]);
+                    }
+                };
+                let left = || -> Vec<u8> {
+                    let store = Store::new(&root);
+                    (0..20)
+                        .filter(|&n| store.get(EntryKind::Link, &program(n)).is_some())
+                        .collect()
+                };
+                run(1, Some(10), &[]);
+                for n in 0..5 {
+                    run(2, Some(n), &[]);
+                }
+                assert_eq!(left(), [3, 4, 10]);
+                // An error, twice: these runs read and write another kind.
+                for key in 0..2 {
+                    let store = DiskStore::new(root.clone()).with_record(Hash128(2));
+                    store.put(EntryKind::Check, &Hash128(key), b"check");
+                }
+                assert_eq!(left(), [3, 4, 10]);
+                // The edit undone, then another: 3 is the last program again.
+                run(2, None, &[3]);
+                run(2, Some(5), &[]);
+                assert_eq!(left(), [3, 4, 5, 10], "{len}");
+                run(2, Some(6), &[]);
+                assert_eq!(left(), [5, 6, 10], "{len}");
+                if len == ALONE {
+                    assert_eq!(packs(&root).0, 5, "three programs, two checks");
+                }
+            }
+        }
+
+        /// A rebuilt compiler removes what the builds before the last one
+        /// wrote (#3396), unless another path still has such a build. What a
+        /// removed executable wrote goes too, and a warm run looks at none.
+        #[test]
+        fn a_rebuilt_compiler_removes_the_entries_of_older_builds() {
+            let root = scratch("compilers");
+            let [here, there] = ["here", "there"].map(|name| root.join(name));
+            for path in [&here, &there] {
+                std::fs::write(path, b"hd").unwrap();
+            }
+            let key = |build: u128, n: u128| Hash128(n << 124 | build << 8 | n);
+            let run = |path: &Path, build: u128| {
+                let store = DiskStore::new(root.join("obj"))
+                    .with_compiler(path.to_str().unwrap(), Hash128(build));
+                let entries: Vec<_> = (0..40)
+                    .map(|n| {
+                        let key = key(build, n);
+                        let toolchain = Hash128(1000 + build);
+                        let sections: &[(u16, u32, &[u8])] = &[(0, 0, &[7; 100])];
+                        let kind = EntryKind::Check;
+                        let bytes = crate::encode_entry(kind, 1, key, toolchain, 0, sections);
+                        (kind, key, Arc::from(bytes))
+                    })
+                    .collect();
+                store.put_many(&entries);
+            };
+            let left = || -> Vec<u128> {
+                let store = Store::new(&root.join("obj"));
+                (0..10)
+                    .filter(|&build| {
+                        let there: Vec<_> = (0..40)
+                            .map(|n| store.get(EntryKind::Check, &key(build, n)).is_some())
+                            .collect();
+                        assert!(there.iter().all(|t| *t == there[0]), "{build}: {there:?}");
+                        there[0]
+                    })
+                    .collect()
+            };
+            run(&here, 1);
+            run(&there, 1);
+            for build in 2..5 {
+                run(&here, build);
+            }
+            assert_eq!(left(), [1, 3, 4]);
+            // Back to the last build, and on: 3 is in use again.
+            run(&here, 3);
+            run(&here, 5);
+            assert_eq!(left(), [1, 3, 5]);
+            std::fs::remove_file(&there).unwrap();
+            run(&here, 6);
+            assert_eq!(left(), [5, 6]);
+            cost::take();
+            run(&here, 6);
+            assert_eq!(cost::take().packs_evicted, 0);
+        }
+
         #[test]
         fn a_thousand_publishing_runs_leave_a_bounded_pack_count() {
             let root = scratch("pack-count");
@@ -6873,7 +7463,7 @@ mod packed {
                 states.push(("another process collecting", collecting, DEFAULT, true));
                 let crashed = cache(n, false);
                 let store = Store::new(&crashed);
-                let mut lease = { store.lease(0).unwrap() };
+                let mut lease = { store.lease(0, false).unwrap() };
                 lease.file.write_all(b"partial").unwrap();
                 lease.committed = true;
                 drop(lease);

@@ -342,12 +342,19 @@ enum Said {
 /// each, until they end. A wait takes a thread, and its answer comes when it
 /// ends.
 ///
-/// With `--cache-warned` the command has said already that its cache cannot
-/// be written. The flag before that is the file for what the command runs
-/// last.
+/// The first flag is the file for what the command runs last, and the second
+/// the name of its run record, which this process's own command line does not
+/// give. With `--cache-warned` the command has said already that its cache
+/// cannot be written.
 pub(crate) fn serve(mut flags: impl Iterator<Item = OsString>) -> ExitCode {
     if let Some(file) = flags.next() {
         crate::asked::run::hand_over(file.into());
+    }
+    if let Some(name) = flags
+        .next()
+        .and_then(|name| u128::from_str_radix(name.to_str()?, 16).ok())
+    {
+        let _ = crate::RUN_RECORD.set(hd_base::Hash128(name));
     }
     if flags.any(|flag| flag == "--cache-warned") {
         crate::CACHE_WARNED.call_once(|| {});
