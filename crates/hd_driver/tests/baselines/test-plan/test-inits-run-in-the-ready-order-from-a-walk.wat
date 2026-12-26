@@ -25,7 +25,7 @@
     i32.const 4
     call $app/log/record
   )
-  (func $$test0 (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t7 i32) (local $t8 i64) (local $t9 i64) (local $t10 i32)
+  (func $$test0 (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t7 i32) (local $t0 i32) (local $t8 i64) (local $t9 i64) (local $t10 i32)
     ;; 18 |         assert_equal(recorded(), ["a", "b", "c", "main"], reason="identity order among ready cycles")
     global.get $stack
     global.get $stack_limit
@@ -41,9 +41,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     block
       call $app/log/recorded
       local.set $t1
@@ -54,6 +51,9 @@
       local.set $t4
       local.set $t5
       local.set $t6
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       local.get $t0
       i32.const 8
       i32.add

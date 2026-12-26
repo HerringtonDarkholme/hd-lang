@@ -1677,10 +1677,9 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
-  (import "fixture" "rt:cancel_enter" (func $rt:cancel_enter (result i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
@@ -1695,6 +1694,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
+  (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 30 funcref))
   (func $charge#2 (param $env i32) (param $t2 i32) (param $ctx i32) (result i32 i32 i32 i32) (local $t0 i64) (local $t1 i64) (local $t4 i32) (local $t3 i32)
@@ -1940,7 +1940,8 @@
           local.set $provider0
           if
             local.get $provider0.vtable
-            call $rt:str
+            i32.const 0
+            call $rt:new
             local.set $provider0
           end
           local.get $value'1
@@ -2121,7 +2122,9 @@
   )
   (func $main.cancel (param $t1 i32) (local $t0 i32)
     ;; 22 |     println("${checkout!()}")
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -2555,7 +2558,9 @@
   )
   (func $charge.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 16 |     cents + 1
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -2732,7 +2737,9 @@
   )
   (func $charge#1.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 16 |     cents + 1
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1
@@ -3066,7 +3073,9 @@
   )
   (func $checkout.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 19 |     charge!(1999)
-    call $rt:cancel_enter
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
     local.set $t0
     block
       local.get $t1

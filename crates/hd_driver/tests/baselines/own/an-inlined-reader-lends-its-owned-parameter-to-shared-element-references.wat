@@ -29,7 +29,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t5 i64) (local $t6 i32) (local $t7 i64) (local $t8 i32) (local $t9 i64) (local $t10 i64) (local $t11 i64) (local $t12 i32) (local $t13 i32) (local $t14 i32) (local $t15 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32) (local $t5 i64) (local $t6 i32) (local $t7 i64) (local $t8 i32) (local $t9 i64) (local $t10 i64) (local $t11 i64) (local $t12 i32) (local $t13 i32) (local $t14 i32) (local $t15 i32)
     ;; 78 |     println("${indexed([7, 8]).unwrap_or(9)} ${twice(["ab", "c"])} ${after_call([5], nothing)}")
     global.get $stack
     global.get $stack_limit
@@ -45,21 +45,15 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=48
     block
       i32.const 2
       call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]"
       local.set $t1
       local.set $t2
       local.set $t3
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       local.get $t0
       i32.const 8
       i32.add
@@ -119,6 +113,9 @@
       local.set $t3
       local.set $t4
       local.get $t0
+      i64.const 0
+      i64.store $heap offset=24
+      local.get $t0
       i32.const 32
       i32.add
       local.set $t6
@@ -172,6 +169,9 @@
       local.set $t3
       local.set $t4
       local.set $t6
+      local.get $t0
+      i64.const 0
+      i64.store $heap offset=48
       local.get $t0
       i32.const 56
       i32.add
@@ -332,14 +332,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 112
+    i32.const 96
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 112
+    i32.const 96
     i32.sub
     local.tee $t0
     global.set $stack
@@ -359,21 +359,6 @@
     local.get $xs
     local.get $self'2
     i32.store $heap offset=8
-    local.get $xs
-    i32.const 1
-    i32.store $heap offset=12
-    local.get $xs
-    i32.const 1
-    i32.store $heap offset=16
-    local.get $xs
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $xs
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $xs
-    i32.const 1
-    i32.store $heap offset=28
     block
       i32.const 0
       local.set $n
@@ -389,9 +374,9 @@
           local.set $self'3
           local.get $t0
           i64.const 0
-          i64.store $heap offset=88
+          i64.store $heap offset=72
           local.get $t0
-          i32.const 96
+          i32.const 80
           i32.add
           local.set $self'4
           local.get $self'4
@@ -460,9 +445,9 @@
     ;; 59 |     let n: usize = 0
       local.get $t0
       i64.const 0
-      i64.store $heap offset=40
+      i64.store $heap offset=24
       local.get $t0
-      i32.const 48
+      i32.const 32
       i32.add
       local.set $self'1
     ;; 60 |     for x in xs.walk():
@@ -536,7 +521,7 @@
               local.set $t3
               local.set $t4
               local.get $t0
-              i32.const 72
+              i32.const 56
               i32.add
               local.set $self'5
               local.get $self'5
@@ -755,29 +740,26 @@
     end
     local.get $n
     local.get $t0
-    i32.const 112
+    i32.const 96
     i32.add
     global.set $stack
   )
-  (func $indexed (param $self'1 i32) (param $self'2 i32) (param $self'3 i32) (result i32 i32) (local $t0 i32) (local $values i32) (local $at i32) (local $t3 i32) (local $self'5 i32) (local $self'4 i32) (local $t1 i64) (local $t2 i64) (local $cursor i32)
+  (func $indexed (param $self'1 i32) (param $self'2 i32) (param $self'3 i32) (result i32 i32) (local $values i32) (local $t0 i32) (local $at i32) (local $t3 i32) (local $self'5 i32) (local $self'4 i32) (local $t1 i64) (local $t2 i64) (local $cursor i32)
     ;; 52 |     let mut cursor = values.walk().enumerate()
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 120
+    i32.const 104
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 120
+    i32.const 104
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=72
     local.get $t0
     i64.const 0
     i64.store $heap
@@ -794,21 +776,6 @@
     local.get $values
     local.get $self'3
     i32.store $heap offset=8
-    local.get $values
-    i32.const 1
-    i32.store $heap offset=12
-    local.get $values
-    i32.const 1
-    i32.store $heap offset=16
-    local.get $values
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $values
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $values
-    i32.const 1
-    i32.store $heap offset=28
     block
       local.get $values
       local.set $self'1
@@ -821,9 +788,9 @@
           local.set $self'3
           local.get $t0
           i64.const 0
-          i64.store $heap offset=96
+          i64.store $heap offset=80
           local.get $t0
-          i32.const 104
+          i32.const 88
           i32.add
           local.set $self'4
           local.get $self'4
@@ -903,9 +870,9 @@
       local.set $self'5
       local.get $t0
       i64.const 0
-      i64.store $heap offset=40
+      i64.store $heap offset=24
       local.get $t0
-      i32.const 48
+      i32.const 32
       i32.add
       local.set $cursor
       local.get $cursor
@@ -984,7 +951,10 @@
               local.set $self'1
               local.set $t3
               local.get $t0
-              i32.const 80
+              i64.const 0
+              i64.store $heap offset=56
+              local.get $t0
+              i32.const 64
               i32.add
               local.set $self'5
               local.get $self'5
@@ -1248,29 +1218,26 @@
     local.get $at
     local.get $self'3
     local.get $t0
-    i32.const 120
+    i32.const 104
     i32.add
     global.set $stack
   )
-  (func $after_call (param $self'1 i32) (param $self'2 i32) (param $self'3 i32) (param $f i32) (result i32) (local $t0 i32) (local $values i32) (local $at i32) (local $t3 i32) (local $self'5 i32) (local $self'4 i32) (local $t1 i64) (local $t2 i64)
+  (func $after_call (param $self'1 i32) (param $self'2 i32) (param $self'3 i32) (param $f i32) (result i32) (local $values i32) (local $t0 i32) (local $at i32) (local $t3 i32) (local $self'5 i32) (local $self'4 i32) (local $t1 i64) (local $t2 i64)
     ;; 68 |     f()
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 120
+    i32.const 104
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 120
+    i32.const 104
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=72
     local.get $t0
     i64.const 0
     i64.store $heap
@@ -1287,21 +1254,6 @@
     local.get $values
     local.get $self'3
     i32.store $heap offset=8
-    local.get $values
-    i32.const 1
-    i32.store $heap offset=12
-    local.get $values
-    i32.const 1
-    i32.store $heap offset=16
-    local.get $values
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $values
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $values
-    i32.const 1
-    i32.store $heap offset=28
     block
       local.get $f
       i32.const 0
@@ -1320,9 +1272,9 @@
           local.set $self'3
           local.get $t0
           i64.const 0
-          i64.store $heap offset=96
+          i64.store $heap offset=80
           local.get $t0
-          i32.const 104
+          i32.const 88
           i32.add
           local.set $self'4
           local.get $self'4
@@ -1391,9 +1343,9 @@
     ;; 68 |     f()
       local.get $t0
       i64.const 0
-      i64.store $heap offset=40
+      i64.store $heap offset=24
       local.get $t0
-      i32.const 48
+      i32.const 32
       i32.add
       local.set $self'1
     ;; 69 |     let mut cursor = values.walk()
@@ -1466,7 +1418,10 @@
           local.set $self'2
           local.set $t3
           local.get $t0
-          i32.const 80
+          i64.const 0
+          i64.store $heap offset=56
+          local.get $t0
+          i32.const 64
           i32.add
           local.set $self'5
           local.get $self'5
@@ -1656,7 +1611,7 @@
     end
     local.get $at
     local.get $t0
-    i32.const 120
+    i32.const 104
     i32.add
     global.set $stack
   )
@@ -1668,17 +1623,18 @@
   (import "fixture" "impl[T] List[T].push[i32]" (func $"impl[T] List[T].push[i32]" (param i32 i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
-  (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
-  (import "fixture" "release_value[List[i32]]" (func $"release_value[List[i32]]" (param i32)))
+  (import "fixture" "impl[T] Drop for List[T].drop[string]" (func $"impl[T] Drop for List[T].drop[string]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[string]" (func $"impl[T] Drop for Buffer[T].drop[string]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[i32]" (func $"impl[T] Drop for Buffer[T].drop[i32]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $block'1 i32) (local $block'2 i32) (local $fallback i32) (local $remaining'1 i64) (local $remaining'2 i64) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $at i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block'1 i32) (local $t0 i32) (local $block'2 i32) (local $fallback i32) (local $remaining'1 i64) (local $remaining'2 i64) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $at i32)
     ;; 78 |     println("${indexed([7, 8]).unwrap_or(9)} ${twice(["ab", "c"])} ${after_call([5], nothing)}")
     global.get $stack
     global.get $stack_limit
@@ -1694,15 +1650,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=48
     i32.const 16
     call $alloc
     local.tee $block'1
@@ -1715,6 +1662,9 @@
     local.get $block'1
     i32.const 8
     i32.add
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     local.get $t0
     i32.const 2
@@ -1770,6 +1720,9 @@
     local.get $block'2
     i32.const 8
     i32.add
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=24
     i32.store $heap offset=32
     local.get $t0
     i32.const 2
@@ -1812,6 +1765,9 @@
     local.get $fallback
     i32.const 8
     i32.add
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=48
     i32.store $heap offset=56
     local.get $t0
     i32.const 1
@@ -1872,7 +1828,8 @@
     local.set $t5
     if
       local.get $t4
-      call $rt:str
+      i32.const 0
+      call $rt:new
       local.set $t5
     end
     local.get $t5
@@ -2016,19 +1973,19 @@
     i32.add
     global.set $stack
   )
-  (func $twice (param $self.end i32) (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32) (local $n i32) (local $t3 i32) (local $index i32)
+  (func $twice (param $self.end i32) (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32) (local $n i32) (local $t3 i32) (local $index i32) (local $t4 i32)
     ;; 59 |     let n: usize = 0
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
@@ -2044,21 +2001,6 @@
     local.get $t0
     local.get $t2
     i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
     ;; 60 |     for x in xs.walk():
     block
       local.get $t0
@@ -2180,12 +2122,15 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[string]]"
+    local.tee $t4
+    call $"impl[T] Drop for List[T].drop[string]"
+    local.get $t4
+    call $"impl[T] Drop for Buffer[T].drop[string]"
     ;; 62 |     n
     local.get $n
     ;; 59 |     let n: usize = 0
     local.get $t0
-    i32.const 40
+    i32.const 24
     i32.add
     global.set $stack
   )
@@ -2194,14 +2139,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
@@ -2217,21 +2162,6 @@
     local.get $t0
     local.get $cursor.source.view.items
     i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
     local.get $t0
     i32.const 8
     i32.add
@@ -2290,13 +2220,13 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[i32]]"
+    call $"impl[T] Drop for Buffer[T].drop[i32]"
     ;; 53 |     match cursor.next():
     local.get $t1
     i32.const 0
     ;; 52 |     let mut cursor = values.walk().enumerate()
     local.get $t0
-    i32.const 40
+    i32.const 24
     i32.add
     global.set $stack
   )
@@ -2305,14 +2235,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
@@ -2328,21 +2258,6 @@
     local.get $t0
     local.get $cursor.view.items
     i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
     local.get $f
     i32.const 0
     local.get $f
@@ -2403,12 +2318,12 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[i32]]"
+    call $"impl[T] Drop for Buffer[T].drop[i32]"
     ;; 70 |     match cursor.next():
     local.get $t1
     ;; 68 |     f()
     local.get $t0
-    i32.const 40
+    i32.const 24
     i32.add
     global.set $stack
   )
@@ -2425,7 +2340,7 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
   (import "fixture" "release_value[List[string]]" (func $"release_value[List[string]]" (param i32)))
-  (import "fixture" "release_value[List[i32]]" (func $"release_value[List[i32]]" (param i32)))
+  (import "fixture" "release_value[std.rt.memory.Buffer[i32]]" (func $"release_value[std.rt.memory.Buffer[i32]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -2448,19 +2363,13 @@
     local.tee $t0
     global.set $stack
     local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=48
-    local.get $t0
     i32.const 2
     i32.const 4
     i32.const 4
     call $room
+    local.get $t0
+    i64.const 0
+    i64.store $heap
     i32.store $heap offset=8
     local.get $t0
     i32.const 2
@@ -2509,6 +2418,9 @@
     i32.const 8
     i32.const 4
     call $room
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=24
     i32.store $heap offset=32
     local.get $t0
     i32.const 2
@@ -2544,6 +2456,9 @@
     i32.const 4
     i32.const 4
     call $room
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=48
     i32.store $heap offset=56
     local.get $t0
     i32.const 1
@@ -2755,14 +2670,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
@@ -2778,21 +2693,6 @@
     local.get $t0
     local.get $t2
     i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
     ;; 60 |     for x in xs.walk():
     block
       local.get $t0
@@ -2919,7 +2819,7 @@
     local.get $n
     ;; 59 |     let n: usize = 0
     local.get $t0
-    i32.const 40
+    i32.const 24
     i32.add
     global.set $stack
   )
@@ -2928,14 +2828,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
@@ -2951,21 +2851,6 @@
     local.get $t0
     local.get $cursor.source.view.items
     i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
     local.get $t0
     i32.const 8
     i32.add
@@ -3024,13 +2909,13 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[i32]]"
+    call $"release_value[std.rt.memory.Buffer[i32]]"
     ;; 53 |     match cursor.next():
     local.get $t1
     i32.const 0
     ;; 52 |     let mut cursor = values.walk().enumerate()
     local.get $t0
-    i32.const 40
+    i32.const 24
     i32.add
     global.set $stack
   )
@@ -3039,14 +2924,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
@@ -3062,21 +2947,6 @@
     local.get $t0
     local.get $cursor.view.items
     i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=36
     local.get $f
     i32.const 0
     local.get $f
@@ -3137,12 +3007,12 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"release_value[List[i32]]"
+    call $"release_value[std.rt.memory.Buffer[i32]]"
     ;; 70 |     match cursor.next():
     local.get $t1
     ;; 68 |     f()
     local.get $t0
-    i32.const 40
+    i32.const 24
     i32.add
     global.set $stack
   )

@@ -76,5 +76,6 @@ pub fn main() -> void $ Console:
     call_between(&mut items, 0)
     println(used_after(&mut items, 0) + o.item.r + shared[0].r + local_part())
 > app/main/main
+>   release List[app.main.Item] (last use)
 >   release app.main.Outer [item.batches, item.depots, tag.0] (last use)
 >   release List[app.main.Item] (last use)

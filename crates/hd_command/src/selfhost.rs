@@ -100,8 +100,6 @@ fn shipped(dir: Option<&Path>, key: hd_base::Hash128, path: &Path) -> Option<Pat
 
 /// The programs that a command may run: all but those for tests.
 #[cfg(feature = "wasmtime")]
-/// The programs that a command may run: all but those for tests.
-#[cfg(feature = "wasmtime")]
 const RUN: [Program; 8] = [
     Program::Code,
     Program::Diag,

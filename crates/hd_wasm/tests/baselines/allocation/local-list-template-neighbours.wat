@@ -14,7 +14,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $short (result i32 i32 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32)
+  (func $short (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32)
     ;; 6 |     [1.5, 2.5, 3.5]
     global.get $stack
     global.get $stack_limit
@@ -30,15 +30,15 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     block
       i32.const 3
       call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u64]"
       local.set $t1
       local.set $t2
       local.set $t3
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       local.get $t0
       i32.const 8
       i32.add
@@ -91,7 +91,7 @@
     i32.add
     global.set $stack
   )
-  (func $dynamic (param $value i32) (result i32 i32 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32)
+  (func $dynamic (param $value i32) (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32)
     ;; 9 |     [0, 1, 2, 3, 4, 5, 6, value]
     global.get $stack
     global.get $stack_limit
@@ -107,15 +107,15 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     block
       i32.const 8
       call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]"
       local.set $t1
       local.set $t2
       local.set $t3
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       local.get $t0
       i32.const 8
       i32.add
@@ -203,7 +203,7 @@
     i32.add
     global.set $stack
   )
-  (func $spread (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32 i32 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32)
+  (func $spread (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32)
     ;; 12 |     [0, values..., 1, 2, 3, 4, 5, 6, 7]
     global.get $stack
     global.get $stack_limit
@@ -219,15 +219,15 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     block
       i32.const 8
       call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[i32]"
       local.set $t1
       local.set $t2
       local.set $t3
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       local.get $t0
       i32.const 8
       i32.add
@@ -336,7 +336,7 @@
     i32.add
     global.set $stack
   )
-  (func $counted (result i32 i32 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32)
+  (func $counted (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32)
     ;; 15 |     ["a", "b", "c", "d", "e", "f", "g", "h"]
     global.get $stack
     global.get $stack_limit
@@ -352,15 +352,15 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     block
       i32.const 8
       call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]"
       local.set $t1
       local.set $t2
       local.set $t3
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       local.get $t0
       i32.const 8
       i32.add
@@ -456,7 +456,7 @@
     i32.add
     global.set $stack
   )
-  (func $short_zero_wide (result i32 i32 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32)
+  (func $short_zero_wide (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32)
     ;; 22 |     [0, 0, 0, 0]
     global.get $stack
     global.get $stack_limit
@@ -472,15 +472,15 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     block
       i32.const 4
       call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u64]"
       local.set $t1
       local.set $t2
       local.set $t3
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       local.get $t0
       i32.const 8
       i32.add
@@ -540,7 +540,7 @@
     i32.add
     global.set $stack
   )
-  (func $below_crossover (result i32 i32 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32)
+  (func $below_crossover (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32)
     ;; 29 |     [
     global.get $stack
     global.get $stack_limit
@@ -556,15 +556,15 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     block
       i32.const 64
       call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u64]"
       local.set $t1
       local.set $t2
       local.set $t3
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       local.get $t0
       i32.const 8
       i32.add
@@ -1048,7 +1048,7 @@
     i32.add
     global.set $stack
   )
-  (func $short_mixed_wide (result i32 i32 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32)
+  (func $short_mixed_wide (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32)
     ;; 25 |     [1, 2, 3, 4]
     global.get $stack
     global.get $stack_limit
@@ -1064,15 +1064,15 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     block
       i32.const 4
       call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u64]"
       local.set $t1
       local.set $t2
       local.set $t3
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       local.get $t0
       i32.const 8
       i32.add
@@ -1132,7 +1132,7 @@
     i32.add
     global.set $stack
   )
-  (func $repeated_word_below_crossover (result i32 i32 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32)
+  (func $repeated_word_below_crossover (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32)
     ;; 37 |     [
     global.get $stack
     global.get $stack_limit
@@ -1148,15 +1148,15 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     block
       i32.const 128
       call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u64]"
       local.set $t1
       local.set $t2
       local.set $t3
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       local.get $t0
       i32.const 8
       i32.add
@@ -2090,7 +2090,7 @@
     i32.add
     global.set $stack
   )
-  (func $aggregate (result i32 i32 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t6 i64) (local $t5 i64) (local $t8 i64) (local $t7 i64) (local $t10 i64) (local $t9 i64) (local $t12 i64) (local $t11 i64)
+  (func $aggregate (result i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32) (local $t6 i64) (local $t5 i64) (local $t8 i64) (local $t7 i64) (local $t10 i64) (local $t9 i64) (local $t12 i64) (local $t11 i64)
     ;; 18 |     [(1, 2), (3, 4), (5, 6), (7, 8)]
     global.get $stack
     global.get $stack_limit
@@ -2106,15 +2106,15 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
     block
       i32.const 4
       call $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[(i64, i64)]"
       local.set $t1
       local.set $t2
       local.set $t3
+      local.get $t0
+      i64.const 0
+      i64.store $heap
       local.get $t0
       i32.const 8
       i32.add

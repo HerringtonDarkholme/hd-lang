@@ -209,6 +209,24 @@ it("reports each forwarder that a call skips"):
         ].join("\n"),
     )
 
+# The link copies functions of a few instructions into their callers
+# (`selfhost/src/link/tiny.hd`): here each of a pair that call each other into
+# the other, and `main` into the export that calls it, which has no frame of its
+# own. A trace has the frames that the calls had.
+it("reports each frame of a copy that the link makes"):
+    root := shop!("main", "a_copy_that_the_link_makes_reports_each_frame")
+    frames := [
+        "panic: integer-division-by-zero: division by zero",
+        "    src/main.hd:2 shop.main.ping",
+        "    src/main.hd:5 shop.main.pong",
+        "    src/main.hd:2 shop.main.ping",
+        "    src/main.hd:8 shop.main.main",
+        "",
+    ].join("\n")
+    assert_equal(root.hd!(["run"]).stderr, frames)
+    build!(&root, RELEASE.clone())
+    assert_equal(root.hd!(["build/release/shop.wasm"]).stderr, frames)
+
 # A derived instance's body is the template's, so its instructions map to no
 # line of the deriving module: building a program that derives writes
 # `hd.positions` without reading another source's syntax (#311).
