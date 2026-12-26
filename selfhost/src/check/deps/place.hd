@@ -41,9 +41,7 @@ pub fn is_mut_local(pool: &Pool, t: u32) -> bool:
     pool.ref_kind(t).is_some_and(fn(k): k._0 && !k._1)
 
 pub fn is_counted(pool: &Pool, t: u32) -> bool:
-    match pool.get(t):
-        .Ref(_, _, counted) => counted
-        _ => false
+    pool.is_counted(t)
 
 pub fn is_uncounted(pool: &Pool, t: u32) -> bool:
     pool.ref_kind(t).is_some_and(fn(k): !k._1)

@@ -18,6 +18,7 @@
 ## code, then a sort of the rows it found.
 use std.collections.Set
 
+use pkg.types.few.Seen
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.Pool
 
@@ -629,7 +630,7 @@ impl ImplView:
         # apart what a third table adds.
         let mut defs: List[u32] = []
         let step: usize = 0
-        let mut met: Set[u32] = Set::new()
+        let mut met: Seen[u32] = Seen::new()
         for at in &refs:
             table := match &of:
                 .Some((module, t)) if module == at.module => t
@@ -644,7 +645,7 @@ impl ImplView:
                     step += 1
                     continue
                 if met.is_empty():
-                    met.extend(defs.clone())
+                    met.extend(&defs)
                 if !met.insert(def):
                     continue
             else:

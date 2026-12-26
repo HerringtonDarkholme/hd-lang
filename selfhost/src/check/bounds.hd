@@ -34,6 +34,7 @@ use pkg.resolve.show.show_ty
 use pkg.resolve.state.{STATIC_LIFETIME, Unit}
 use pkg.types.answer.{Answer, Evidence, NO_PROOF, Proofs, proofs}
 use pkg.types.canon.{IMPLEMENTS, INSTANTIATIONS, TraitRef}
+use pkg.types.few.Seen
 use pkg.types.fuel.{Fuel, fuel}
 use pkg.types.impls.{
     ImplOrigin,
@@ -179,7 +180,7 @@ impl Declarations for Decls:
 
     # `trait_implies_copy`: one visit a supertrait.
     fn trait_requires_copy(&self, pool: &Pool, trait_: u32) -> bool:
-        let mut seen: Set[u32] = Set::new()
+        let mut seen: Seen[u32] = Seen::new()
         let mut work = [trait_]
         while true:
             let .Some(at) = work.pop() else:
@@ -978,7 +979,7 @@ impl Bounds:
         if self.poisoned.contains(&NONE):
             return true
         let mut work = [goal.self_ty, self.u.names.pool.list_items(goal.args)...]
-        let mut seen: Set[u32] = Set::new()
+        let mut seen: Seen[u32] = Seen::new()
         while true:
             let .Some(t) = work.pop() else:
                 break
@@ -1265,7 +1266,7 @@ impl Bounds:
     ## which is `trait_` or above it. Cost: each trait it reaches once.
     pub fn above(&mut self, self_ty: u32, trait_: u32, args: u32, wanted: u32) -> u32?:
         let mut work = [(trait_, args)]
-        let mut seen: Set[u32] = Set::new()
+        let mut seen: Seen[u32] = Seen::new()
         while true:
             let .Some((def, of)) = work.pop() else:
                 break
@@ -1415,7 +1416,7 @@ impl Bounds:
             of := pool.subst_owner(bound, def, &items)
             # An open parameter stands for itself.
             let mut work = [of]
-            let mut seen: Set[u32] = Set::new()
+            let mut seen: Seen[u32] = Seen::new()
             while true:
                 let .Some(x) = work.pop() else:
                     break
@@ -1520,7 +1521,7 @@ impl Bounds:
             return grew
         let mut work = self.u.names.pool.list_items(goal.args)
         work.push(goal.self_ty)
-        let mut seen: Set[u32] = Set::new()
+        let mut seen: Seen[u32] = Seen::new()
         while true:
             let .Some(t) = work.pop() else:
                 break
@@ -1645,7 +1646,7 @@ impl Bounds:
 fn params_in(pool: &Pool, t: u32, owner: u32) -> Set[u16]:
     let mut out: Set[u16] = Set::new()
     let mut work = [t]
-    let mut seen: Set[u32] = Set::new()
+    let mut seen: Seen[u32] = Seen::new()
     while true:
         let .Some(x) = work.pop() else:
             break

@@ -15,7 +15,18 @@ use std.num.Integer
 use std.mem.{replace, take}
 use pkg.syntax.codes.CODES
 use pkg.syntax.green.{Events, GreenTree, START, build}
-use pkg.syntax.lexer.{CONTINUES_STRING, DOC, Diagnostic, Edit, Fix, Lexed, NONE, TokenBuf, lex}
+use pkg.syntax.lexer.{
+    CONTINUES_STRING,
+    DOC,
+    Diagnostic,
+    Edit,
+    Fix,
+    Lexed,
+    NONE,
+    TokenBuf,
+    copied,
+    lex,
+}
 use pkg.syntax.layout.{
     DEDENT,
     EOF,
@@ -978,7 +989,7 @@ impl Parser:
                 greatest = reach_hi
             reach.push(greatest)
         unclosed := unclosed_scopes(&toks, lexed)
-        text := match string::from_utf8(src.clone()):
+        text := match string::from_utf8(copied(&src)):
             .Ok(text) => text
             .Err(_) => ""
         comments := toks.com_kind.len()

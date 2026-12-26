@@ -36,6 +36,7 @@ use pkg.resolve.state.Lower
 use pkg.tir.body.{Body, L_ASSIGNED, L_PARAM, Place, Proj, READ_USE, REF_LOCAL, word}
 use pkg.tir.builder.builder
 use pkg.tir.tag.{NEW_STRUCT, NEW_VARIANT, READ, REF, SWITCH_TAG, UNREACHABLE}
+use pkg.types.few.Few
 use pkg.types.fuel.fuel
 use pkg.types.intern.{HIDDEN, MEMBER, NONE}
 use pkg.types.pool.{EMPTY_ROW, NEVER, STRING}
@@ -343,7 +344,7 @@ fn written(ck: &mut Ck, t: &Target, x: &Making, k: usize, text: usize) -> Result
     let mut used: Set[string] = Set::new()
     for name in interpolated(ck.src, text):
         _ := used.insert(name)
-    let mut scope: Map[u32, u32] = {}
+    let mut scope: Few[u32, u32] = Few::new()
     for j in 0..t.fields[k].len():
         f := &t.fields[k][j]
         name := label(names, f)
@@ -360,16 +361,16 @@ fn written(ck: &mut Ck, t: &Target, x: &Making, k: usize, text: usize) -> Result
         sym := names.sym(name)
         l := ck.b.local(bound, sym, L_ASSIGNED, at)
         ck.b.set(l, r, at)
-        scope[sym] = l
+        scope.set(sym, l)
     for f in &t.shared:
         name := names.text(f.name)
-        if !used.contains(&name) || scope.contains_key(&f.name):
+        if !used.contains(&name) || scope.contains(&f.name):
             continue
         def := names.child(t.variants[k]._1, HIDDEN, name)
         r := ck.b.read_global(def, READ_USE, f.ty, word(text))
         l := ck.b.local(f.ty, f.name, L_ASSIGNED, word(text))
         ck.b.set(l, r, word(text))
-        scope[f.name] = l
+        scope.set(f.name, l)
     ck.scopes.push(scope)
     let (r, found) = ck.expr(text, .Some(u32(STRING)))?
     _ := ck.scopes.pop()

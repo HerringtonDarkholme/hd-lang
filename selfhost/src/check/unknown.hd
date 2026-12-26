@@ -157,8 +157,8 @@ pub fn misspelt(ck: &mut Ck, name: string, n: usize, role: Role) -> string?:
     call := role == .Call
     let mut candidates: List[string] = []
     for frame in &ck.scopes:
-        for (sym, _) in frame:
-            candidates.push(ck.names.text(*sym))
+        for (sym, _) in frame.entries():
+            candidates.push(ck.names.text(sym))
     candidates.extend(ck.scope.name.clone())
     for (top, _) in &ck.m.tops:
         candidates.push(*top)

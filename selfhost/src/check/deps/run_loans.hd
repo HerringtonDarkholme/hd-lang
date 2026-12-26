@@ -26,6 +26,7 @@ use pkg.tir.body.{
 use pkg.tir.loans.{Holder, Loans, Site}
 use pkg.tir.tag.{READ, REF, STORE}
 use pkg.tir.topo.{PlaceView, view}
+use pkg.types.few.Seen
 use pkg.types.intern.NONE
 use pkg.types.pool.{Pool, STRING}
 
@@ -56,7 +57,7 @@ fn lent_param(b: &Body, pool: &Pool, l: u32) -> bool:
 pub fn runtime_sites(b: &Body, pool: &Pool) -> List[bool]:
     let mut crosses: List[bool] = List::filled(b.len(), false)
     let mut sites: List[bool] = List::filled(b.len(), false)
-    let mut captured: Set[u32] = Set::new()
+    let mut captured: Seen[u32] = Seen::new()
     for l in &b.cap_local:
         _ := captured.insert(*l)
     for i in 0..b.len():
@@ -100,30 +101,31 @@ pub fn runtime_sites(b: &Body, pool: &Pool) -> List[bool]:
 # each local holds.
 struct Held:
     rows: List[(Holder, u32)] = []
-    seen: Set[(bool, u32, u32)] = Set::new()
-    values: Map[u32, List[u32]] = {}
-    locals: Map[u32, List[u32]] = {}
+    values: Map[u32, Seen[u32]] = {}
+    locals: Map[u32, Seen[u32]] = {}
 
 impl Held:
     fn value(&mut self, v: u32, k: u32) -> void:
-        if !self.seen.insert((false, v, k)):
-            return
-        match self.values.get_mut(&v):
-            .Some(ks) => ks.push(k)
-            .None => self.values[v] = [k]
-        self.rows.push((.Value(v), k))
+        if add(&mut self.values, v, k):
+            self.rows.push((.Value(v), k))
 
     fn local(&mut self, l: u32, k: u32) -> void:
-        if !self.seen.insert((true, l, k)):
-            return
-        match self.locals.get_mut(&l):
-            .Some(ks) => ks.push(k)
-            .None => self.locals[l] = [k]
-        self.rows.push((.Local(l), k))
+        if add(&mut self.locals, l, k):
+            self.rows.push((.Local(l), k))
 
-fn of(m: &Map[u32, List[u32]], k: u32) -> List[u32]:
+# Adds `k` to what `of` holds; whether it was not there.
+fn add(m: &mut Map[u32, Seen[u32]], of: u32, k: u32) -> bool:
+    match m.get_mut(&of):
+        .Some(ks) => return ks.insert(k)
+        .None => pass
+    let mut ks: Seen[u32] = Seen::new()
+    _ := ks.insert(k)
+    m[of] = ks
+    true
+
+fn of(m: &Map[u32, Seen[u32]], k: u32) -> List[u32]:
     match m.get(&k):
-        .Some(list) => list.clone()
+        .Some(ks) => ks.items().clone()
         .None => []
 
 # The sites found so far, with each one's place in the list.
@@ -134,9 +136,9 @@ struct Sites:
 ## The run-time loans of the solved body.
 pub fn run_loans(g: &Gen, sol: &Solution) -> Loans:
     b := g.f.b
-    let mut lent_mut: Set[u32] = Set::new()
+    let mut lent_mut: Seen[u32] = Seen::new()
     let mut phased: Map[u32, u32] = {}
-    let mut lent_reads: Set[u32] = Set::new()
+    let mut lent_reads: Seen[u32] = Seen::new()
     for (arg, excl, activate) in &g.f.lent:
         if excl:
             _ := lent_mut.insert(arg)
@@ -305,11 +307,11 @@ fn through_locals(b: &Body, held: &mut Held) -> void:
 # through, so it holds the value's loans (`ref.excl.alias.path-pointer`),
 # but for a scalar's copy and for a pointer no place is reached through
 # afterwards.
-fn through_pointers(b: &Body, pool: &Pool, lent_reads: &Set[u32], held: &mut Held) -> void:
+fn through_pointers(b: &Body, pool: &Pool, lent_reads: &Seen[u32], held: &mut Held) -> void:
     let mut from_of: Map[u32, List[u32]] = {}
     for (v, ks) in &held.values:
-        from_of[*v] = ks.clone()
-    let mut holds: Set[u32] = Set::new()
+        from_of[*v] = ks.items().clone()
+    let mut holds: Seen[u32] = Seen::new()
     let mut places: Map[u32, List[u32]] = {}
     let mut pointers: List[(u32, List[u32])] = []
     for i in 0..b.len():
@@ -322,7 +324,9 @@ fn through_pointers(b: &Body, pool: &Pool, lent_reads: &Set[u32], held: &mut Hel
         counted := is_counted(pool, b.ty[i])
         if is_const(x) || (!counted && !is_counted(pool, b.ty[usize(x)])):
             continue
-        from := of(&from_of, x)
+        from := match from_of.get(&x):
+            .Some(ks) => ks.clone()
+            .None => []
         if from.is_empty():
             continue
         copy := tag == READ && !lent_reads.contains(&at)
