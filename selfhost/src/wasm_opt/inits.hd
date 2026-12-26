@@ -148,6 +148,8 @@ pub fn constants(
                     number(0, f.memory64)
                 else:
                     constant
+                # The passes that read it alone have more to fold.
+                f.cleaned = false
             .None => pass
     # The stores that go, with their constants, by function.
     let mut gone: List[List[usize]] = []
@@ -167,6 +169,7 @@ pub fn constants(
                 for at in &gone[id]:
                     rows[*at] = true
                 drop_rows(f, &rows)
+                f.cleaned = false
             .None => pass
     folded
 
@@ -238,6 +241,7 @@ pub fn null_releases(f: &mut Func) -> bool:
             _ => pass
     if any:
         drop_rows(f, &gone)
+        f.cleaned = false
     any
 
 tests:
@@ -267,6 +271,17 @@ tests:
             ran("i32 7; global.set 0", "global.get 0; call 1"),
             (["", "i32 7; call 1"], [0, 1]),
         )
+
+    it("a function that a constant came into has its own passes again"):
+        let mut funcs: List[Func?] = [for body in [
+            "i32 7; global.set 0",
+            "global.get 0; call 1",
+            "i32 8; call 1",
+        ] => .Some(Func { ...case(0, 1, body), cleaned: true })]
+        names := [Sym.Inst(key(1)), .Inst(key(2)), .Inst(key(3))]
+        marks := [true, false, false]
+        _ := constants(&mut funcs, &names, &[.Storage(key(5), 0, 0)], &{}, &marks, &Env {})
+        assert_equal([for f in &funcs => f.as_ref().unwrap().cleaned], [false, false, true])
 
     it("a constant held in a local across the release of the old value folds"):
         let (bodies, folded) = ran(

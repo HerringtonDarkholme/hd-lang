@@ -68,7 +68,7 @@
       if
         i32.const 16 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 388 ;; &"collection capacity does not fit the address space"
+        i32.const 354 ;; &"collection capacity does not fit the address space"
         i32.const 50
         i32.const 0
         call_indirect $table0 (param i32 i32 i32 i32)
@@ -159,7 +159,7 @@
     ;; 46 |     match answer:
       return
     end
-    i32.const 438 ;; &"no answer"
+    i32.const 404 ;; &"no answer"
     i32.const 9
   )
   (func $target (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32)
@@ -174,7 +174,7 @@
     local.get $a.0
     local.get $a.1
     ;; 11 |     t += "x"
-    i32.const 447 ;; &"x"
+    i32.const 413 ;; &"x"
     i32.const 1
     call $rt:str_append
     local.set $a.0
@@ -257,7 +257,7 @@
       if
         i32.const 16 ;; &"heap-exhausted"
         i32.const 14
-        i32.const 388 ;; &"collection capacity does not fit the address space"
+        i32.const 354 ;; &"collection capacity does not fit the address space"
         i32.const 50
         i32.const 0
         call_indirect $table0 (param i32 i32 i32 i32)
@@ -327,7 +327,7 @@
     local.get $a.0
     local.get $a.1
     ;; 30 |     t += "x"
-    i32.const 447 ;; &"x"
+    i32.const 413 ;; &"x"
     i32.const 1
     call $rt:str_append
     local.set $a.0
@@ -352,7 +352,7 @@
     local.get $a.0
     local.get $a.1
     ;; 17 |     t += "x"
-    i32.const 447 ;; &"x"
+    i32.const 413 ;; &"x"
     i32.const 1
     call $rt:str_append
     local.set $a.0

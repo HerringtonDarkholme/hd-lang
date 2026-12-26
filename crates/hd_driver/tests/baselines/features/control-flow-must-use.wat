@@ -30,7 +30,7 @@
       i32.store8 $heap
       i32.const 0
     else
-      i32.const 283 ;; &"empty"
+      i32.const 249 ;; &"empty"
       local.set $t1
       i32.const 5
       local.set $t0
@@ -61,7 +61,7 @@
       i32.store8 $heap
       i32.const 0
     else
-      i32.const 283 ;; &"empty"
+      i32.const 249 ;; &"empty"
       local.set $t1
       i32.const 5
       local.set $t0
@@ -91,7 +91,7 @@
       i32.store8 $heap
       i32.const 0
     else
-      i32.const 283 ;; &"empty"
+      i32.const 249 ;; &"empty"
       local.set $t1
       i32.const 5
       local.set $t0

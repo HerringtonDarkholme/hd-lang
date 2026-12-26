@@ -29,7 +29,7 @@
   )
   (func $demo (param $a i32) (result i32) (local $t0 i32)
     ;; 16 |     apply(name_of, a) + apply(fn(u): &u.name, a)
-    i32.const 244 ;; &vtable[name_of#adapter]
+    i32.const 212 ;; &vtable[name_of#adapter]
     local.get $a
     i32.const 0
     drop
@@ -37,7 +37,7 @@
     drop
     local.get $t0
     i32.load $heap offset=4
-    i32.const 256 ;; &vtable[name_of#adapter]
+    i32.const 224 ;; &vtable[name_of#adapter]
     local.get $a
     i32.const 0
     drop

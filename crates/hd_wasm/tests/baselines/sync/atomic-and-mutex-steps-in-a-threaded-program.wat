@@ -203,7 +203,7 @@
   (func $main#1 (param $env i32) (param $s i32) (param $ctx i32) (result i64)
     ;; 37 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: bump() + u64(seen()) + add(2)).join())
     local.get $s
-    i32.const 768 ;; &vtable[main#2]
+    i32.const 736 ;; &vtable[main#2]
     call $"impl['s] Scope['s].spawn[u64]"
     return_call $"impl[T < Send] Handle[T].join[u64]"
   )

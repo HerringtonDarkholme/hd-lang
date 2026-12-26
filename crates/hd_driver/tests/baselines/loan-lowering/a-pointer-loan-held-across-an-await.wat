@@ -1756,7 +1756,7 @@
       i32.mul
       i32.add
       local.tee $t0
-      i32.const 840 ;; &"alias"
+      i32.const 804 ;; &"alias"
       i32.store $heap
       local.get $t0
       i32.const 5
@@ -1874,7 +1874,7 @@
             i32.const 0
             i32.store $heap offset=8
             local.get $provider0
-            i32.const 845 ;; &"held"
+            i32.const 809 ;; &"held"
             i32.const 4
             call $"impl[T] List[T].push[string]"
             local.get $provider0
@@ -2179,7 +2179,7 @@
           i32.mul
           i32.add
           local.tee $t3
-          i32.const 849 ;; &"after"
+          i32.const 813 ;; &"after"
           i32.store $heap
           local.get $t3
           i32.const 5
@@ -3133,9 +3133,9 @@
     i32.load $heap offset=8
     i32.ge_u
     if
-      i32.const 854 ;; &"index-out-of-bounds"
+      i32.const 818 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 873 ;; &"list index out of bounds"
+      i32.const 837 ;; &"list index out of bounds"
       i32.const 24
       i32.const 8
       call_indirect $table0 (param i32 i32 i32 i32)

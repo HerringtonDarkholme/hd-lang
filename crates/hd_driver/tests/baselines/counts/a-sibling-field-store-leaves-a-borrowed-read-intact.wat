@@ -27,7 +27,7 @@
     local.tee $links
     i32.load $heap
     local.get $links
-    i32.const 235 ;; &"new"
+    i32.const 201 ;; &"new"
     i32.store $heap
     local.get $links
     i32.const 3
@@ -54,7 +54,7 @@
     local.get $p
     i32.load $heap
     local.get $p
-    i32.const 235 ;; &"new"
+    i32.const 201 ;; &"new"
     i32.store $heap
     local.get $p
     i32.const 3
@@ -85,7 +85,7 @@
     local.get $p
     i32.load $heap
     local.get $p
-    i32.const 235 ;; &"new"
+    i32.const 201 ;; &"new"
     i32.store $heap
     local.get $p
     i32.const 3
@@ -137,7 +137,7 @@
     local.get $p
     i32.load $heap
     local.get $p
-    i32.const 235 ;; &"new"
+    i32.const 201 ;; &"new"
     i32.store $heap
     local.get $p
     i32.const 3
@@ -180,7 +180,7 @@
     local.get $q
     i32.load $heap
     local.get $q
-    i32.const 235 ;; &"new"
+    i32.const 201 ;; &"new"
     i32.store $heap
     local.get $q
     i32.const 3
@@ -258,7 +258,7 @@
     local.tee $links
     i32.load $heap
     local.get $links
-    i32.const 235 ;; &"new"
+    i32.const 201 ;; &"new"
     i32.store $heap
     local.get $links
     i32.const 3
@@ -285,7 +285,7 @@
     local.get $p
     i32.load $heap
     local.get $p
-    i32.const 235 ;; &"new"
+    i32.const 201 ;; &"new"
     i32.store $heap
     local.get $p
     i32.const 3
@@ -316,7 +316,7 @@
     local.get $p
     i32.load $heap
     local.get $p
-    i32.const 235 ;; &"new"
+    i32.const 201 ;; &"new"
     i32.store $heap
     local.get $p
     i32.const 3
@@ -368,7 +368,7 @@
     local.get $p
     i32.load $heap
     local.get $p
-    i32.const 235 ;; &"new"
+    i32.const 201 ;; &"new"
     i32.store $heap
     local.get $p
     i32.const 3
@@ -411,7 +411,7 @@
     local.get $q
     i32.load $heap
     local.get $q
-    i32.const 235 ;; &"new"
+    i32.const 201 ;; &"new"
     i32.store $heap
     local.get $q
     i32.const 3

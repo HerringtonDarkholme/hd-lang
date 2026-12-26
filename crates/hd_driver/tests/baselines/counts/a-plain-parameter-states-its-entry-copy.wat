@@ -476,7 +476,7 @@
   )
   (func $make (result i32)
     ;; 27 |     fn(value: string) -> string: value
-    i32.const 552 ;; &vtable[make#1]
+    i32.const 520 ;; &vtable[make#1]
   )
   (func $read (param $value.0 i32) (param $value.1 i32) (result i32)
     ;; 31 |     value.len()

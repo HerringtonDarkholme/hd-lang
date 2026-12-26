@@ -188,9 +188,9 @@
     i32.sub
     i32.gt_u
     if
-      i32.const 220 ;; &"heap-exhausted"
+      i32.const 184 ;; &"heap-exhausted"
       i32.const 14
-      i32.const 234 ;; &"collection capacity does not fit the address space"
+      i32.const 198 ;; &"collection capacity does not fit the address space"
       i32.const 50
       i32.const 1
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -202,6 +202,6 @@
   )
   (func $addition (result i32)
     ;; 17 |     collection_capacity_sum
-    i32.const 216 ;; &vtable[std/rt.bytes/collection_capacity_sum#adapter]
+    i32.const 180 ;; &vtable[std/rt.bytes/collection_capacity_sum#adapter]
   )
 )
