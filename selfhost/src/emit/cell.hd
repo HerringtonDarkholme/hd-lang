@@ -17,7 +17,7 @@
 use pkg.emit.code.{Code, HEAP}
 use pkg.emit.count.{ALL, Lies}
 use pkg.emit.emitter.Em
-use pkg.emit.layout.{CYCLE_VALUE, Mem, RECURSIVE}
+use pkg.emit.layout.{CYCLE_VALUE, HEADER, Mem, RECURSIVE}
 use pkg.emit.op
 use pkg.emit.op.mem
 use pkg.emit.own
@@ -29,7 +29,6 @@ use pkg.emit.rt.frame.F_SAVED
 use pkg.emit.susp
 use pkg.emit.sym.{Counted, DataAddr, Helper, Sym, with_parts}
 use pkg.emit.unit.Address
-use pkg.emit.value.HEADER
 use pkg.hash.xxh3.xxh3_128
 use pkg.tir.body.{L_PARAM, L_UNREAD_SLOT, PlaceRoot, Proj, READ_MOVE}
 use pkg.tir.tag
@@ -44,7 +43,7 @@ pub let STATIC: u32 = 2
 let ZERO: u32 = 0x100
 
 ## The descriptor bit of an object that takes part in cycle collection
-## (`module::CYCLIC`).
+## (`gc.descriptor.cyclic`).
 let CYCLIC: u32 = 0x8000_0000
 
 ## The largest object a class allocator makes, header and all.

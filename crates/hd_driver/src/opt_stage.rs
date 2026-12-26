@@ -38,6 +38,7 @@ use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{Ty, TyList};
 
 use super::Env;
+use super::Runtime;
 use super::own::walk;
 use super::own::{Expanded, Node, note_reads, reuse};
 use super::selfhost::{self, Front, Given};
@@ -61,12 +62,10 @@ const OPEN: u8 = 1;
 pub(super) const CALLS: u8 = 8;
 pub(super) const TABLES: u8 = 10;
 pub(super) const WRITE: u8 = 11;
+#[cfg(feature = "fixtures")]
 pub(super) const LAYOUTS: u8 = 12;
-const TYPES: u8 = 13;
-
-/// Of each declaration asked about, the keys that its row requires; and each
-/// type asked about, closed ([`Env::told_types`]).
-type TypeAnswers = (Vec<Vec<Ty>>, Vec<Option<Ty>>);
+const KEYS: u8 = 13;
+const RUNTIME: u8 = 14;
 
 /// Which traversal every caller of an instance shares, whose hooks the stage
 /// copies into it first.
@@ -212,7 +211,7 @@ fn plain<T>(what: &str, made: Result<Made<T>, String>) -> StageResult<T> {
 
 impl Env<'_> {
     /// The folds and inlining a body takes before the ownership passes, for
-    /// an item's own body and for one instance's (`ProgramEnv::instance_body`)
+    /// an item's own body and for one instance's (`Env::instance_body`)
     /// alike, in the order `pkg.opt.stage` gives. The stage makes the
     /// instance too, from `start`.
     /// The result's hash: the fold is a function of the bodies it reads, whose
@@ -346,29 +345,42 @@ impl Env<'_> {
             .collect())
     }
 
-    /// The keys that `defs`' rows require, and each of `types` with its
-    /// projections and hidden types replaced; `None` for one the program does
-    /// not settle (`pkg.program.job.Stage.type_answers`).
-    pub(super) fn told_types(&self, defs: &[DefId], types: &[Ty]) -> StageResult<TypeAnswers> {
+    /// The runtime's functions that a program of this build holds.
+    pub(super) fn told_runtime(&self) -> StageResult<Runtime> {
         let ask = |w: &mut Message<'_>| {
-            w.u8(TYPES);
+            w.u8(RUNTIME);
+            w.u8(u8::from(self.run.checked()));
+            w.u8(u8::from(self.run.report()));
+            Ok(())
+        };
+        self.plain_job("the functions of the runtime", ask, |r| {
+            let init = r.str().to_owned();
+            let functions = (0..r.count())
+                .map(|_| (r.str().to_owned(), r.str().to_owned()))
+                .collect();
+            Some(Runtime { init, functions })
+        })
+    }
+
+    /// The keys that each of `defs`' rows requires
+    /// (`pkg.program.job.Stage.required`).
+    pub(super) fn told_keys(&self, defs: &[DefId]) -> StageResult<Vec<Vec<Ty>>> {
+        let ask = |w: &mut Message<'_>| {
+            w.u8(KEYS);
             let named = self.rows(w, |rows| {
                 rows.count(defs.len());
                 for &def in defs {
                     rows.def(def);
                 }
-                rows.count(types.len());
-                types.iter().try_for_each(|&t| rows.ty(t))
+                Some(())
             });
-            named.ok_or_else(|| "a type has no wire form".to_owned())
+            named.ok_or_else(|| "an item has no wire form".to_owned())
         };
-        self.told_job("the types of a program", ask, |r, told| {
+        self.told_job("the keys of an item", ask, |r, told| {
             let t = self.read_told(r, told)?;
-            let keys = defs
-                .iter()
+            defs.iter()
                 .map(|_| (0..r.u32()).map(|_| t.ty(r.u32())).collect())
-                .collect::<Option<_>>()?;
-            Some((keys, types.iter().map(|_| t.ty(r.u32())).collect()))
+                .collect()
         })
     }
 

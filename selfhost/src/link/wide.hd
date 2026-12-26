@@ -528,7 +528,7 @@ fn exit(f: &Func, b: &Base, i: &Ins, depth: u32, selector: u32, out: &mut List[I
 
 tests:
     use pkg.emit.rt.probe.key
-    use pkg.link.data.TOOLCHAIN
+    use pkg.emit.tables.TOOLCHAIN
     use pkg.link.probe.{body, made}
     use pkg.wasm_opt.case.{case, fill}
     use std.testing.{assert, assert_equal}

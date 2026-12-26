@@ -209,13 +209,18 @@ pub(super) const fn room_bytes(target: hd_base::WasmTarget) -> u64 {
     }
 }
 
+/// Whether the item at `path` is in a runtime module, `std.rt` or one under it
+/// (`module.rt.std-only`), whose arithmetic wraps in every profile.
+fn runtime_item(path: &str) -> bool {
+    ["std/rt/", "std/rt."].iter().any(|p| path.starts_with(p))
+}
+
 impl Env<'_> {
     /// Whether integer `+`, `-`, `*` and unary `-` in a body of `item` panic
     /// on overflow (`types.arith.checked`) rather than wrap: a debug or test
     /// build, outside the runtime modules, whose arithmetic always wraps.
     pub(super) fn checked_item(&self, item: DefId) -> bool {
-        !self.run.gates.reads(Step::Prove, Release)
-            && !hd_wasm::runtime_item(&self.run.names().path(item))
+        !self.run.gates.reads(Step::Prove, Release) && !runtime_item(&self.run.names().path(item))
     }
 
     /// The run's tables, which name the ids of a stage's request.
@@ -452,9 +457,9 @@ impl Env<'_> {
     /// Whether `def` is an intrinsic other than a `std.simd` one, whose
     /// instances have no body here: its source body is a placeholder, and
     /// collection writes and owns any body one runs (a `dbg` body,
-    /// `ProgramEnv::dbg_body`). So none is stored or looked up.
+    /// `Env::dbg_body`). So none is stored or looked up.
     fn collection_writes(&self, def: DefId) -> bool {
-        ProgramEnv::intrinsic(self, def).is_some_and(|k| !k.starts_with("simd_"))
+        self.intrinsic(def).is_some_and(|k| !k.starts_with("simd_"))
     }
 
     /// [`Env::inlined_instance`] without the run's layout cache in place.
@@ -522,7 +527,7 @@ impl Env<'_> {
     }
 
     /// Generic instance `node`'s body after the passes
-    /// (`ProgramEnv::instance_body`), owned once by the bottom-up walk
+    /// (`Env::instance_body`), owned once by the bottom-up walk
     /// ([`Run::owned_bottom_up`]), or taken from the store there in dev;
     /// `None` when it has no body. One the walk left unowned is built
     /// here again, to report the passes' refusal.
@@ -580,8 +585,8 @@ impl Env<'_> {
     /// member facts name its parameters and are reached at its arguments.
     /// Cost: the item's generics.
     pub(super) fn marking(&self, item: DefId, fact: bool, args: TyList) -> Marking {
-        let owner = ProgramEnv::generics_owner(self, item);
-        if args != TyList::EMPTY || ProgramEnv::generic_rows(self, owner).is_empty() {
+        let owner = self.generics_owner(item);
+        if args != TyList::EMPTY || self.generic_rows(owner).is_empty() {
             Marking::Instance
         } else if fact {
             Marking::ClosedFact
@@ -662,7 +667,7 @@ impl Env<'_> {
     /// Whether what the summary of instance `node` says is final: it has none,
     /// as a declaration with no body never does, or its component is owned.
     pub(super) fn settled(&self, node: Node) -> bool {
-        if !ProgramEnv::has_body(self, node.0) {
+        if !self.has_body(node.0) {
             return true;
         }
         if node.1 == TyList::EMPTY {
@@ -704,7 +709,7 @@ impl Env<'_> {
         let &(item, param) = self.run.body_facts(*m)?.returned.get(&id)?;
         (self.run.summarizes()
             && !self.called_by_glue(item)
-            && !ProgramEnv::suspends(self, item)
+            && !self.suspends(item)
             && self.intrinsic(item).is_none())
         .then_some(param)
     }
@@ -799,7 +804,7 @@ fn close_reading() -> Vec<DefId> {
 /// Runs `f`, and returns the bodies it read through [`Run::lazy_body`].
 /// A body's owned form read under another's reading would hold its reads
 /// there; no dev build does, since only collection and release argument
-/// promotion read one (`ProgramEnv::body`).
+/// promotion read one (`Env::body`).
 pub(super) fn reading<T>(f: impl FnOnce() -> T) -> (T, Vec<DefId>) {
     open_reading();
     let out = f();
@@ -815,7 +820,11 @@ impl Run<'_> {
 
     /// Runs `f` with the passes' view of the program.
     pub(super) fn with_env<T>(&self, p: &ProgramTables, f: impl FnOnce(&Env<'_>) -> T) -> T {
-        f(&Env { run: self, p })
+        let env = Env { run: self, p };
+        // The answers to a job read it, and may start none.
+        self.runtime
+            .get_or_init(|| (self.stage(Stage::Collect, env.told_runtime())).unwrap_or_default());
+        f(&env)
     }
 
     /// Body `body`, with TIR hash `hash`, after the ownership passes, and

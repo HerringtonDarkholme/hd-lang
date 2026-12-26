@@ -6,6 +6,14 @@ use pkg.types.pool.{F32, F64, I16, I32, I64, I8, Pool, U16, U64, U8, USIZE, is_i
 ## The most lanes a `std.simd` vector has (`types.simd.lane-count`).
 let SIMD_LANES: u64 = 64
 
+## Whether a vector has `lanes` lanes: a power of two up to the most.
+pub fn lanes_allowed(lanes: u64) -> bool:
+    lanes != 0 && lanes & (lanes - 1) == 0 && lanes <= SIMD_LANES
+
+## The `simd-lane-count` message for type `shown`.
+pub fn lane_count_message(shown: string, lanes: u64) -> string:
+    "`$shown` has $lanes lanes, but a lane count is 1, 2, 4, 8, 16, 32 or 64"
+
 ## A `std.simd` vector's lanes: `lanes` lanes of primitive `lane`.
 @derive(Eq, Debug)
 pub struct VectorShape:
@@ -41,7 +49,7 @@ pub fn vector_shape(pool: &Pool, mask: bool, lane: u32, args: u32) -> Result[Vec
         return .Err("a vector lane that is no `Lane`")
     let .Const(.Int(_, bits)) = pool.get(pool.list_at(args, 1)) else:
         return .Err("a vector lane count that is no `usize`")
-    if bits == 0 || bits & (bits - 1) != 0 || bits > SIMD_LANES:
+    if !lanes_allowed(bits):
         return .Err("simd-lane-count")
     kept := if mask: mask_lane(lane) else: lane
     .Ok(VectorShape { lane: kept, lanes: u32(bits), mask })
@@ -55,3 +63,9 @@ fn mask_lane(lane: u8) -> u8:
     if lane == I64 || lane == U64 || lane == F64:
         return I64
     I32
+
+tests:
+    use std.testing.assert_equal
+
+    it("lane counts are the powers of two to 64"):
+        assert_equal([for n in 0u64..5000 if lanes_allowed(n) => n], [1, 2, 4, 8, 16, 32, 64])

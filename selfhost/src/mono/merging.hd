@@ -1,0 +1,134 @@
+## What the merge of a program's units reads of its instances, and the
+## runtime's functions that the units and the finished module call.
+##
+## Cost: one look at each instance and at each module that declares one.
+use pkg.emit.runtime.{Runtime, runtime_items}
+use pkg.emit.tables.{COLD, COLLECTOR, DEPENDENCY, NEVER, ROOT, RUNTIME, TOOLCHAIN, rank_bits}
+use pkg.hash.xxh3.Hash128
+use pkg.mono.keys.Sub
+use pkg.mono.program.Collected
+use pkg.types.intern.{NONE, Paths}
+use pkg.types.pool.EMPTY_LIST
+
+## What it reads beside the units.
+pub struct Merging:
+    ## By an instance's row, its flags and its package's rank
+    ## (`pkg.emit.tables`).
+    pub marks: List[u8] = []
+    ## `.None` where some function of the runtime is not in the program, which
+    ## no link then takes.
+    pub runtime: Runtime? = .None
+    ## The instances that floating power, remainder and `f32` power call,
+    ## where some code does.
+    pub floats: List[Hash128?] = []
+
+## What a build says of its runtime: whether it links the checked one, and that
+## one's report; and the items of `std.num` that the operators which Wasm lacks
+## call: power, remainder and `f32` power.
+pub struct Links:
+    pub checked: bool = false
+    pub report: bool = false
+    pub floats: List[u32] = []
+
+# What the module of an instance's item says of it.
+fn module_marks(paths: &Paths, module: u32, root: string) -> u8:
+    text := paths.display(module)
+    package := match text.find("/"):
+        .Some(at) => text.slice(0, at)
+        .None => text
+    rank := if package == root: ROOT else if package == "std": TOOLCHAIN else: DEPENDENCY
+    let out = rank_bits(rank)
+    if text == "std/rt" || text.starts_with("std/rt."):
+        out |= RUNTIME
+    if text == "std/rt.cycle":
+        out |= COLLECTOR
+    out
+
+## The marks of `out`'s instances. The root package is `root`, and `calls` says
+## whether an item is `@cold`, and whether its calls stay.
+pub fn marks(
+    out: &Collected,
+    paths: &Paths,
+    root: string,
+    calls: fn(u32) -> (bool, bool),
+) -> List[u8]:
+    let mut modules: Map[u32, u8] = {}
+    let mut all: List[u8] = List::with_capacity(out.table.len())
+    for item in &out.table.item:
+        module := paths.def_module(*item)
+        if !modules.contains_key(&module):
+            modules[module] = module_marks(paths, module, root)
+        let (cold, stays) = calls(*item)
+        let flags = modules[&module]
+        if cold:
+            flags |= COLD
+        if stays:
+            flags |= NEVER
+        all.push(flags)
+    all
+
+## The runtime of `out`, and what its float operators call.
+pub fn runtime_of(out: &Collected, paths: *mut Paths, links: &Links) -> (Runtime?, List[Hash128?]):
+    let mut at: Map[u32, Hash128] = {}
+    for k in 0..out.table.len():
+        if out.table.sub[k] == .Body(0) && out.table.args[k] == EMPTY_LIST:
+            at[out.table.item[k]] = out.table.key[k]
+    let mut keys: List[Hash128?] = []
+    for (module, name) in runtime_items(links.checked, links.report):
+        def := paths.item("std", module.replace("std.", ""), name)
+        keys.push(at.get(&def).copied())
+    floats := [for def in &links.floats => at.get(def).copied()]
+    (Runtime::of(links.checked, links.report, &keys), floats)
+
+tests:
+    use pkg.mono.instances.FRESH
+    use std.testing.{assert, assert_equal}
+
+    fn program(items: &List[u32]) -> Collected:
+        let mut out = Collected {}
+        for i in 0..items.len():
+            key := Hash128 { lo: u64(i), hi: 0 }
+            _ := out.table.push(items[i], .Body(0), EMPTY_LIST, &[], &[], FRESH, NONE, key)
+        out
+
+    it("an instance's marks are its declaration's and its module's"):
+        let mut paths = Paths::new()
+        items := [
+            paths.item("app", "main", "cold"),
+            paths.item("lib", "util", "kept"),
+            paths.item("std", "list", "push"),
+            paths.item("std", "rt.cycle", "collect"),
+            paths.item("std", "rtx", "f"),
+        ]
+        all := marks(
+            &program(&items),
+            &paths,
+            "app",
+            fn(item): (item == items[0], item == items[0] || item == items[1])
+        )
+        assert_equal(
+            all,
+            [
+                rank_bits(ROOT) | COLD | NEVER,
+                rank_bits(DEPENDENCY) | NEVER,
+                rank_bits(TOOLCHAIN),
+                rank_bits(TOOLCHAIN) | RUNTIME | COLLECTOR,
+                rank_bits(TOOLCHAIN),
+            ],
+        )
+
+    it("the runtime's functions are found by name, or there is no runtime"):
+        paths := box(Paths::new())
+        let mut items = [for (module, name) in runtime_items(true, false) => paths.item(
+            "std",
+            module.replace("std.", ""),
+            name,
+        )]
+        pow := paths.item("std", "num", "float_pow_f64")
+        items.push(pow)
+        links := Links { checked: true, floats: [pow, NONE] }
+        let (found, floats) = runtime_of(&program(&items), paths, &links)
+        assert(found.unwrap().checked.is_some())
+        assert_equal([for f in &floats => f.is_some()], [true, false])
+        items.remove(0)
+        assert(runtime_of(&program(&items), paths, &links)._0.is_none())

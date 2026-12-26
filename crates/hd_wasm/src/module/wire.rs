@@ -337,34 +337,6 @@ wire_tuple!(A a, B b, C c);
 wire_tuple!(A a, B b, C c, D d);
 wire_tuple!(A a, B b, C c, D d, E e);
 
-wire_enum!(crate::module::Val {
-    0 => I32,
-    1 => I64,
-    2 => F32,
-    3 => F64,
-    4 => V128,
-});
-
-/// The codec of a one-field tuple struct.
-macro_rules! wire_newtype {
-    ($t:ty) => {
-        impl Wire for $t {
-            fn put(&self, o: &mut Out) {
-                self.0.put(o);
-            }
-            fn get(i: &mut In<'_>) -> Option<Self> {
-                Some(Self(Wire::get(i)?))
-            }
-        }
-    };
-}
-wire_newtype!(super::DataId);
-wire_struct!(super::DataAddr { data, offset });
-wire_enum!(super::Address {
-    0 => Static(at),
-    1 => Binding(key),
-});
-
 use crate::module::{Portion, Shim};
 use crate::views::CountAction;
 use hd_tir::own::Reason;

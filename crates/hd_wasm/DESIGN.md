@@ -1046,7 +1046,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
     offset, so `&mut x` in a loop over a local declared outside it
     allocates nothing;
   - a top-level binding some reference refers to lives in a static slot
-    of its layout instead of Wasm globals (`Module::addressed`), whose
+    of its layout instead of Wasm globals (`pkg.mono.bindings.slots`), whose
     address no count changes;
   - a local in a structure handle's body (kind `Handle`), which runs once
     per instance, lives in a static cell: a zero count word, then the
@@ -1244,7 +1244,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   static cell) holds the loans of references into it, and a place
   rooted at it, or at a read of it, crosses the cell first
   (`ROOT_STEP`). So is a top-level binding that a reference reaches
-  and a place writes (`Module::objects`): `address_globals` puts its
+  and a place writes: `pkg.mono.bindings` puts its
   static slot after a zero header (every binding of a REPL session, as a
   later input may write it), so an access from any function checks the
   loans in its descriptor. A binding no reference reaches stays a Wasm
@@ -1700,8 +1700,8 @@ is unchanged.
   freed. The entry's poll (`Helper::CheckedPoll`) audits once it answers
   anything but Pending. It frees the wake table, which is the runtime's
   own, and releases and zeroes every top-level binding's counted
-  references (`Helper::Teardown`, from `Module::stored`, which emission
-  fills). Then no block may be live. A test case's instance serves the
+  references (`Helper.Teardown`, from the link's `Linker.stored`, which the
+  units fill). Then no block may be live. A test case's instance serves the
   next case, so the poll then runs every module's init again, but
   `std.rt`'s: the next case starts from the bindings a fresh instance
   has, as `flow.panic.isolation` describes. A scenario's host reads its
@@ -2797,9 +2797,11 @@ object files.
   settings; not the program's declarations), the link's
   program-wide facts (flags, runtime, driven methods, addressed bindings,
   loan types, coinductive flags), the instance's key and its content: its
-  body without node indices (`hd_tir::body::tir_hash`), sub-body,
-  masks, entry root, call targets by stable names, loan rows, and its
-  slot facts (`Collected::slot_facts`): the kept slots of each trait whose
+  body without node indices (`hd_tir::body::tir_hash`), entry root, what
+  it and its callees receive lent, and what collection found of it, which it
+  hashes itself (`selfhost/src/mono/unit_facts.hd`): its call targets by
+  stable names, the closures its types reach with what each captures, its
+  loan rows, and its slot facts (`Collected.slot_facts`): the kept slots of each trait whose
   table layout its code reads and the final digest of each table it
   builds. A vtable keeps only the slots some trait-value call names,
   so a dyn call's slot index and a widening's parent
@@ -2995,27 +2997,31 @@ request for each level. So a link makes no host call per
 function, a rebuild sends what the edit reaches, and one whose units are all
 stored makes no call.
 
-- **The request** (`ported::Link`) holds the asked instances alone, and
-  what emission reads outside their
-  bodies: the build's settings, the bodies with their IDs as rows of the
-  request's tables (`hd_tir::body::Body::put`), their
-  ownership boundaries, the callees, and each instance's call targets, kept pointer loans, captures, provider
-  rows and source anchors. Types and declarations are named by
-  position in one table each. It is linear in the bodies and the calls.
+- **The request** (`ported::Link`) holds, of the asked instances, what the
+  driver alone has: the build's settings, the bodies with their IDs as rows of the
+  request's tables (`hd_tir::body::Body::put`),
+  what their calls do, and which constants an initializer writes. Beside them
+  is the program's file (`pkg.mono.file`), as collection wrote it: its call
+  targets and instances, each behind an index of where its rows start, then
+  what a link reads of the whole program. The stage reads the rows of the
+  asked instances, of the targets their calls name and of the types those
+  name, and no others, as rustc reads a crate's metadata. The program's tables
+  (`pkg.tables.program`) are made from the same file.
 - **What the stage asks.** The emitter lays types out itself
   (`pkg.emit.layout`). The first time it reads a type's facts it computes
   them from the declarations (`pkg.emit.asking`), which it asks the compiler
-  for as the other jobs do (`pkg.program.build`), and it asks once for the
-  types that the program writes, which decide what can be on a cycle. A unit's
+  for as the other jobs do (`pkg.program.build`). A unit's
   key holds each declaration its types name (§23.41), so these reads need
   no record of their own. Each request asks afresh.
 - **Signatures.** What a callee takes and gives (`request.hd`,
   `sign_callee`), the rows and key ids of function values and contexts, and
   the slot and the walks of a call through a trait value (`signed.hd`) come
-  from the declarations too: the request names an instance by its
+  from the declarations too: the program names an instance by its
   declaration and its type arguments. One question takes the records of all
-  the declarations that a request names, and one for each trait says which
-  of its methods the program's calls name, await or block on.
+  the declarations that a request names, one says what the callees' own
+  bodies count their parameters by, and one what each target receives lent,
+  which is decided once a program's bodies are owned. Which methods
+  the program's calls name, await or block on is in its file.
 - **The answer** is the number of steps the emitter took, then a unit in
   its stored form (§23.41) per instance, or why it refused one. A step is
   one row, place, part, case or exit that a loop of the emitter visits, so
@@ -3028,23 +3034,24 @@ stored makes no call.
   code that asked for the instance, or the refusal is a compiler bug and
   says so. The refusal names the type and the limit.
 - **What a unit read.** A stored unit
-  (§23.41) needs the instances and summaries its emission read, and
-  the stage reports nothing. It sees only the request and declarations, and
-  answers for each instance from that instance's part, so what making the
-  part read is all the unit can depend on. `Link::new` makes each part
-  under a recording of its own (`UnitStore::record`), and lists each callee
-  whose facts it holds. A callee's row, shared by its callers, keeps its
-  own recording, which each caller's part takes in. A
-  read set reported by the stage would be as sound only while the stage
-  forgets none, and a missing read leaves a stale unit. rustc derives a
+  (§23.41) needs the instances and summaries its emission read. The
+  emitter sees no instance but those `read_link` makes for it, so the
+  stage lists for each unit the callees that its instance's calls name, whether
+  its code reads them or not, and the `Drop` hooks that a shim calls.
+  The driver records what it read of other bodies itself: one recording
+  (`UnitStore::record`) for each callee whose body it told of and for what each
+  body's calls do, which the unit takes in. A read set of what the emitter
+  used would be as sound only while no use of a callee forgets to say so, and
+  a missing read leaves a stale unit. rustc derives a
   query's dependencies the same way, from what the query asked of its
   context, not from what the query says it used. This may record a fact
   the unit did not use, such as a callee whose call is dead; the unit is
   then made again, never kept stale. A compiler that verifies its cache
   hits asks for each reused unit again and compares it.
-- **Callees.** The request lists a callee once per instance it calls it
-  at, by its key and its type arguments, and says of the instance itself
-  whether its parameters transfer their count (`Inst.transfers`).
+- **Callees.** A callee is one row for each instance it is and each list of
+  type arguments it is called at, by its key and those, and says of the
+  instance itself whether its parameters transfer their count
+  (`Inst.transfers`).
 - **Suspending bodies** (`susp.hd`, `susp_end.hd`, `resident.hd`,
   `drive.hd`) are §23.21's state machine, frame and `block_on`. The
   frame's layout, its vtable slots and its symbols are what the kernels of
@@ -3060,9 +3067,9 @@ stored makes no call.
   (`Body.taken`). Whoever emits the function, or a call of it, asks its own
   layouts which of them do.
 - **What stays in Rust**: which coercions the program's tables answer
-  (`hd_driver/src/table_stage.rs`), and what an instance reads of other
-  bodies, such as whose loan its result carries, which its unit's key
-  records.
+  (`hd_driver/src/table_stage.rs`), the units' keys (§23.41), and what an
+  instance reads of other bodies, such as whose loan its result carries, which
+  its unit's key records.
 
 The stage computes the range test of a checked operation with a constant
 in saturating 64-bit arithmetic. That loses nothing against exact

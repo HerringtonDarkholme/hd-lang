@@ -17,6 +17,7 @@ pub use self.{
     sealed,
     show,
     solver,
+    sought,
     unify,
     vectors,
     view,

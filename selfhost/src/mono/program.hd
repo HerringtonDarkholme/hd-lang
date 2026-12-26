@@ -5,10 +5,11 @@
 use std.collections.Set
 use std.ops.FnMut
 use pkg.hash.xxh3.Hash128
+use pkg.mono.bindings.Constant
 use pkg.mono.env.{BodyRef, Outcome, ProgramEnv, bug}
 use pkg.mono.instance.argument_bindings
 use pkg.mono.instances.{Instances, instances}
-use pkg.mono.keys.is_trait_value
+use pkg.mono.keys.{Canons, canons, is_trait_value}
 use pkg.mono.links.Link
 use pkg.mono.rows.slot_methods
 use pkg.mono.stable.ZERO
@@ -32,7 +33,7 @@ use pkg.tir.tag.{
 }
 use pkg.tir.topo.{step, view}
 use pkg.types.intern.NONE
-use pkg.types.pool.{AdtId, Pool, STRING, VOID}
+use pkg.types.pool.{Pool, STRING, VOID}
 
 ## How a call is lowered.
 @derive(Eq, Hash, Debug)
@@ -201,12 +202,12 @@ pub struct Collected:
     pub traces: List[(u32, Trace)] = []
     ## What the link asks of the instances whose scans were not made again.
     pub played: Map[u32, *Link] = {}
-    ## Per instance: the hash of what its code reads besides its own TIR.
-    pub callee_reps: List[Hash128] = []
-    ## The data types the program builds or reads.
-    pub data: Set[u32] = Set::new()
+    ## The types' digests that collection made.
+    pub canons: Canons = canons()
     ## The init bodies' instances, in initialization order.
     pub inits: List[Hash128] = []
+    ## The constants that an init's bindings start with, by its instance.
+    pub constants: Map[u32, List[Constant]] = {}
     ## The extra roots' instances, in the caller's order.
     pub extra: List[Hash128] = []
     ## The bodies the compiler writes for one type that instances share, by

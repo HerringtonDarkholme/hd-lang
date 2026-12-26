@@ -3,15 +3,12 @@
 ## `Module` of `crates/hd_wasm`).
 use std.collections.Set
 
-use pkg.emit.codec.{Coded, In, Out, read}
 use pkg.emit.rt.write.{Asm, new_asm}
+use pkg.emit.runtime.Runtime
 use pkg.emit.sym.{LTy, Sym}
+use pkg.emit.tables.ConstInit
 use pkg.emit.unit.{FrameSpill, StoredBinding}
 use pkg.hash.xxh3.Hash128
-
-## An object's header: its count and its descriptor, 4 bytes each
-## (`module::HEADER`).
-pub let HEADER: u32 = 8
 
 ## The descriptor's fields: the release glue's table slot plus one, the
 ## allocation class, and the two collector flags. The glue field's top bit
@@ -29,40 +26,6 @@ pub let CYCLIC: u32 = 0x8000_0000
 pub let LIST_LEN: u32 = 4
 pub let LIST_ELEMS: u32 = 16
 
-## The checked build's audit.
-pub struct Checked:
-    pub audit: Hash128
-    pub observe_unique: Hash128
-    pub drain_quarantine: Hash128
-    ## Told of each block the collector frees, in a build with the report.
-    pub collected: Hash128? = .None
-
-## std's runtime functions, by instance. The link puts the ones without
-## collector hooks in `free`, `release` and `release_known` when the program
-## is acyclic.
-pub struct Runtime:
-    pub alloc: Hash128
-    pub free: Hash128
-    pub retain: Hash128
-    pub release: Hash128
-    pub retain_known: Hash128
-    pub release_known: Hash128
-    pub block_of: Hash128
-    pub block_bytes: Hash128
-    ## The collector's.
-    pub collect: Hash128
-    pub adopt_deferred: Hash128
-    pub due: Hash128
-    pub opaque: Hash128
-    pub visit: Hash128
-    pub cycle_release: Hash128
-    ## The free that skips the collector's candidate test.
-    pub raw_free: Hash128
-    ## The small classes' tables, and their slow path.
-    pub small_metadata: Hash128
-    pub small_alloc: Hash128
-    pub checked: Checked? = .None
-
 ## The owned-address masks the descriptors hold: those of recursive layouts,
 ## which the drain runs unrolled, whether there are others, and whether the
 ## collector meets one.
@@ -70,24 +33,6 @@ pub struct Masks:
     pub unrolled: List[u32] = []
     pub walked: bool = false
     pub traced: bool = false
-
-## A constant-initialized binding in a Wasm global: its class, its first
-## bits, and whether a checked teardown gives it them back.
-pub struct ConstInit:
-    pub key: Hash128
-    pub val: u8
-    pub bits: u64
-    pub reset: bool
-
-impl Coded for ConstInit:
-    fn put(&self, o: &mut Out) -> void:
-        self.key.put(o)
-        self.val.put(o)
-        self.bits.put(o)
-        self.reset.put(o)
-
-    fn get(i: &mut In) -> ConstInit?:
-        .Some(ConstInit { key: read(i)?, val: read(i)?, bits: read(i)?, reset: read(i)? })
 
 pub struct Program:
     pub runtime: Runtime

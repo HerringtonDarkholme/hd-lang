@@ -14,7 +14,7 @@ use pkg.emit.place.{memory, note_stored, write_leaf}
 use pkg.emit.request.Aggregate
 use pkg.emit.sym.DataAddr
 use pkg.emit.unit.Static
-use pkg.emit.value.HEADER
+use pkg.emit.layout.HEADER
 
 ## The forms of a constant's words (`hd_tir::ir::const_value`).
 let SCALAR: u32 = 0

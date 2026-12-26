@@ -13,15 +13,13 @@ use crate::ProgramEnv;
 const ROW: u32 = hd_types::CANON_MARKERS + 1;
 
 /// The open row (see [`ROW`]).
-#[must_use]
-pub fn open_row(pool: &InternPool) -> Ty {
+fn open_row(pool: &InternPool) -> Ty {
     pool.intern_ty(&TyData::Canon(ROW))
 }
 
 /// Whether an item or its parent declares a row parameter (`$R`): it takes the
 /// context of those rows' keys.
-#[must_use]
-pub fn has_row_params(env: &dyn ProgramEnv, def: DefId) -> bool {
+fn has_row_params(env: &dyn ProgramEnv, def: DefId) -> bool {
     env.generic_rows(env.generics_owner(def))
         .into_iter()
         .any(|r| r)

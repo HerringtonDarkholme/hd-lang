@@ -10,7 +10,7 @@ use std.collections.Set
 
 use pkg.emit.code.{I32, I64}
 use pkg.emit.codec.{Coded, In, Out, read}
-use pkg.emit.rt.program.{Checked, Program, Runtime}
+use pkg.emit.rt.program.Program
 use pkg.emit.sym.{DataAddr, Helper, RootProvider, Sym, TestGraph, with_parts}
 use pkg.emit.tables.ProgramTables
 use pkg.emit.unit.{LOCAL, ShimRequest, Static}
@@ -54,27 +54,9 @@ pub enum Entry:
     Tests(*Tests)
     Inputs(List[Input])
 
-## The functions only a checked build exports: its totals, and its report.
-@derive(Eq, Debug)
-pub struct Audits:
-    pub retained: Hash128
-    pub released: Hash128
-    pub uniques: Hash128
-    pub no_ops: Hash128
-    pub skipped: Hash128
-    ## The cycles' and the pairs' pointer and length.
-    pub report: List[Hash128]?
-
 ## The program's section.
 pub struct Asked:
     pub shims: List[ShimRequest]
-    pub runtime: Runtime
-    ## The runtime's functions without collector hooks: `release` and
-    ## `release_known`.
-    pub acyclic: (Hash128, Hash128)
-    pub audits: Audits?
-    ## Allocations report their kinds.
-    pub kinds: bool
     pub entry: Entry
 
 ## What the link adds for the entry.
@@ -169,130 +151,15 @@ impl Coded for Entry:
             5 => .Some(.Inputs(read(i)?))
             _ => .None
 
-fn put_keys(keys: &List[Hash128], o: &mut Out) -> void:
-    for key in keys:
-        key.put(o)
-
-fn read_keys(i: &mut In, n: usize) -> List[Hash128]:
-    [for _ in 0..n => i.r.hash()]
-
-fn put_runtime(asked: &Asked, o: &mut Out) -> void:
-    r := &asked.runtime
-    let (release, release_known) = asked.acyclic
-    put_keys(
-        &[
-            r.alloc,
-            r.free,
-            r.retain,
-            r.release,
-            r.retain_known,
-            r.release_known,
-            r.block_of,
-            r.block_bytes,
-            r.collect,
-            r.adopt_deferred,
-            r.due,
-            r.opaque,
-            r.visit,
-            r.cycle_release,
-            r.raw_free,
-            release,
-            release_known,
-            r.small_metadata,
-            r.small_alloc,
-        ],
-        o,
-    )
-    match (&r.checked, &asked.audits):
-        (.Some(c), .Some(a)) =>
-            o.w.u8(1)
-            put_keys(
-                &[
-                    c.audit,
-                    c.observe_unique,
-                    c.drain_quarantine,
-                    a.retained,
-                    a.released,
-                    a.uniques,
-                    a.no_ops,
-                    a.skipped,
-                ],
-                o,
-            )
-            match (&c.collected, &a.report):
-                (.Some(collected), .Some(report)) =>
-                    o.w.u8(1)
-                    collected.put(o)
-                    put_keys(report, o)
-                _ => o.w.u8(0)
-        _ => o.w.u8(0)
-
-type Audited = (Checked, Audits)
-
-fn read_checked(i: &mut In) -> Audited??:
-    let on: bool = read(i)?
-    if !on:
-        return .Some(.None)
-    k := read_keys(i, 8)
-    let mut collected: Hash128? = .None
-    let mut report: List[Hash128]? = .None
-    let reports: bool = read(i)?
-    if reports:
-        collected = .Some(i.r.hash())
-        report = .Some(read_keys(i, 4))
-    checked := Checked { audit: k[0], observe_unique: k[1], drain_quarantine: k[2], collected }
-    audits := Audits {
-        retained: k[3],
-        released: k[4],
-        uniques: k[5],
-        no_ops: k[6],
-        skipped: k[7],
-        report,
-    }
-    .Some(.Some((checked, audits)))
-
 impl Coded for Asked:
     fn put(&self, o: &mut Out) -> void:
         self.shims.put(o)
-        put_runtime(self, o)
-        self.kinds.put(o)
         self.entry.put(o)
 
     fn get(i: &mut In) -> Asked?:
         let shims: List[ShimRequest] = read(i)?
-        k := read_keys(i, 19)
-        let mut checked: Checked? = .None
-        let mut audits: Audits? = .None
-        match read_checked(i)?:
-            .Some((c, a)) =>
-                checked = .Some(c)
-                audits = .Some(a)
-            .None => pass
-        runtime := Runtime {
-            alloc: k[0],
-            free: k[1],
-            retain: k[2],
-            release: k[3],
-            retain_known: k[4],
-            release_known: k[5],
-            block_of: k[6],
-            block_bytes: k[7],
-            collect: k[8],
-            adopt_deferred: k[9],
-            due: k[10],
-            opaque: k[11],
-            visit: k[12],
-            cycle_release: k[13],
-            raw_free: k[14],
-            small_metadata: k[17],
-            small_alloc: k[18],
-            checked,
-        }
-        let kinds: bool = read(i)?
         let entry: Entry = read(i)?
-        if !i.r.ok():
-            return .None
-        .Some(Asked { shims, runtime, acyclic: (k[15], k[16]), audits, kinds, entry })
+        if i.r.ok(): .Some(Asked { shims, entry }) else: .None
 
 impl Asked:
     ## How many functions the entry polls (`ProgramTables.roots`).
@@ -375,16 +242,14 @@ impl['a] Making['a]:
             self.run("hd.abandon", .EntryCancel(true))
 
     fn reports(&mut self) -> void:
-        report := match &self.asked.audits:
-            .Some(a) => a.report.clone()
-            .None => .None
-        match report:
-            .Some(keys) =>
-                self.export("hd.cycles.pointer", .Inst(keys[0]))
-                self.export("hd.cycles.length", .Inst(keys[1]))
-                self.export("hd.count.pairs.pointer", .Inst(keys[2]))
-                self.export("hd.count.pairs.length", .Inst(keys[3]))
-            .None => pass
+        let .Some(checked) = &self.p.runtime.checked else:
+            return
+        let .Some(report) = &checked.report else:
+            return
+        self.export("hd.cycles.pointer", .Inst(report.cycles._0))
+        self.export("hd.cycles.length", .Inst(report.cycles._1))
+        self.export("hd.count.pairs.pointer", .Inst(report.pairs._0))
+        self.export("hd.count.pairs.length", .Inst(report.pairs._1))
 
     ## `hd.init` and `hd.poll` of the program's one root, with the audit at
     ## its end where a checked build has one.
@@ -403,8 +268,7 @@ impl['a] Making['a]:
             .Some(c) => with_parts(.CheckedPoll(box(poll), c.audit))
             .None => collecting(poll)
         self.run("hd.poll", ended)
-        asked := self.asked
-        match &asked.audits:
+        match &self.p.runtime.checked:
             .Some(a) =>
                 self.export("hd.retained", .Inst(a.retained))
                 self.export("hd.released", .Inst(a.released))
@@ -529,23 +393,7 @@ tests:
     use std.testing.{assert, assert_equal}
 
     fn asked(entry: Entry) -> Asked:
-        Asked {
-            shims: [],
-            runtime: runtime(true),
-            acyclic: (key(30), key(31)),
-            audits: .Some(
-                Audits {
-                    retained: key(32),
-                    released: key(33),
-                    uniques: key(34),
-                    no_ops: key(35),
-                    skipped: key(36),
-                    report: .Some([key(37), key(38), key(39), key(40)]),
-                },
-            ),
-            kinds: true,
-            entry,
-        }
+        Asked { shims: [], entry }
 
     # `roots` roots with a key each, over a trait with a parent; key `k`
     # supplies 100 too.

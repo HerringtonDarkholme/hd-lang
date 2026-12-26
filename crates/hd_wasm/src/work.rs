@@ -45,20 +45,6 @@ pub(crate) fn link_bodies(n: usize) {
     add(&LINK_BODIES, n);
 }
 
-/// Counts the types whose closure set the emit units' keys make on this
-/// thread (`units::closures_in`): one per distinct type for the link,
-/// however many instances name it (#3342).
-pub fn count_closure_type_visits<R>(run: impl FnOnce() -> R) -> (R, u64) {
-    count(&CLOSURE_TYPE_VISITS, run)
-}
-
-pub(crate) fn closure_type_visits(n: u64) {
-    add(
-        &CLOSURE_TYPE_VISITS,
-        usize::try_from(n).unwrap_or(usize::MAX),
-    );
-}
-
 /// Counts indexed case items and entry-root membership probes.
 pub fn count_entry_roots<R>(run: impl FnOnce() -> R) -> (R, u64) {
     count(&ENTRY_ROOTS, run)

@@ -21,7 +21,7 @@ use pkg.emit.op.mem
 use pkg.emit.place
 use pkg.emit.request.{LENDS, RETURNED_LOANS}
 use pkg.emit.sym.{Helper, Reason, Sym}
-use pkg.emit.value.HEADER
+use pkg.emit.layout.HEADER
 use pkg.own.pointer.facts.{Crossed, Origin, READ_STEP, ROOT_STEP}
 use pkg.own.pointer.packed.unpacked
 use pkg.tir.body.{
@@ -1134,7 +1134,7 @@ fn conflict(em: &mut Em, header: u32, mask: u32, k: u32, unkeyed: u32) -> Result
     em.code.op(op.I32_EQ)
     em.code.if_giving(I32)
     em.code.get(header)
-    em.code.call(Sym.Inst(em.link.loan_shared))
+    em.code.call(Sym.Inst(em.link.runtime.loan_shared))
     em.code.op(op.ELSE)
     em.code.get(state)
     em.code.i32(16)
@@ -1224,7 +1224,7 @@ fn add_state(em: &mut Em, header: u32, delta: u32, takes: bool) -> void:
     em.code.op(op.I32_EQ)
     em.code.block(op.IF)
     em.code.get(header)
-    em.code.call(Sym.Inst(if takes: em.link.loan_share else: em.link.loan_unshare))
+    em.code.call(Sym.Inst(if takes: em.link.runtime.loan_share else: em.link.runtime.loan_unshare))
     em.code.op(op.ELSE)
     em.code.get(header)
     em.code.get(state)

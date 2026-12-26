@@ -2,14 +2,15 @@
 ## have and where each lies, what a call through a trait value passes its
 ## slot, and the walks from one table to another
 ## (`crates/hd_wasm/DESIGN.md` §23.8, §23.19, §23.39). The declarations are
-## answered as `pkg.mono.asked` asks for them; which methods the program's
-## calls name, the compiler tells here.
+## answered as `pkg.mono.asked` asks for them, and which methods the program's
+## calls name is in its file (`pkg.mono.file`).
 ##
-## Cost: one question for each trait that a call goes through, one walk of the
-## traits above it, and a lookup a call.
+## Cost: each trait that a call goes through once, one walk of the traits
+## above it, and a lookup a call.
 use pkg.emit.layout.Cx
 use pkg.mono.dyn_graph.{DynPaths, dyn_paths}
 use pkg.mono.env.ProgramEnv
+use pkg.mono.file.Linking
 use pkg.mono.rows.{arg_is_open, at_trait_value, drivable, slot_context, slot_methods}
 use pkg.mono.subst.subst
 use pkg.program.build.Build
@@ -17,9 +18,9 @@ use pkg.tir.body.{Body, word}
 use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_LIST, Pool}
 
-# What the compiler says of a method (`Env::slots_of`): some call names it,
-# some await and some `block_on` drive one, and every implementation that one
-# reaches completes at once.
+# What a program's calls say of a method: some call names it, some await and
+# some `block_on` drive one, and every implementation that one reaches
+# completes at once.
 let CALLED: u8 = 1
 let AWAITED: u8 = 2
 let BLOCKING: u8 = 4
@@ -83,14 +84,29 @@ impl Slots:
 pub struct Signed:
     build: Build
     pub env: *dyn ProgramEnv
+    # Which methods the program's calls name.
+    calls: *Linking
     # Later inputs can call the program's tables.
     open: bool
     slots: Map[u32, *Slots] = {}
     # The walks from the table of each trait value type.
     walks: Map[u32, DynPaths] = {}
 
-pub fn signed(build: &Build, env: *dyn ProgramEnv, open: bool) -> Signed:
-    Signed { build: build.clone(), env, open }
+pub fn signed(build: &Build, env: *dyn ProgramEnv, calls: *Linking, open: bool) -> Signed:
+    Signed { build: build.clone(), env, calls, open }
+
+# What the program's calls through trait values say of `method`'s slot.
+fn says(calls: &Linking, method: u32) -> u8:
+    let mut out: u8 = 0
+    for (on, bit) in [
+        (calls.all_slots || calls.dyn_methods.contains(&method), CALLED),
+        (calls.awaited.contains(&method), AWAITED),
+        (calls.blocking.contains(&method), BLOCKING),
+        (calls.ready_slots.contains(&method), COMPLETES),
+    ]:
+        if on:
+            out = out | bit
+    out
 
 impl Signed:
     fn slots(&mut self, trait_: u32) -> *Slots:
@@ -99,13 +115,10 @@ impl Signed:
             .None => pass
         env := self.env
         all := slot_methods(env, trait_)
-        let mut tables = self.build.tables()
-        rows := [for m in &all => tables.def(&*self.build.paths, *m)]
-        let (mut r, _) = self.build.ask("e_slots", &tables, &rows)
         supplied := env.sealed().supplies(trait_)
         let mut out = Slots { supers: env.supertraits(trait_).len() }
         for m in &all:
-            says := r.u8()
+            says := says(&*self.calls, *m)
             # Every table of the program numbers its slots by these alone
             # (`Collected.keeps`).
             if says & CALLED == 0 && !supplied:
@@ -121,8 +134,6 @@ impl Signed:
                 else:
                     (says & AWAITED != 0, says & BLOCKING != 0)
             )
-        if !r.ok():
-            self.build.decline("the slots of a trait")
         kept := box(out)
         self.slots[trait_] = kept
         kept

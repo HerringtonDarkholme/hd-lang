@@ -8,14 +8,19 @@ use std.collections.Set
 use std.mem.replace
 use std.testing.{assert, assert_equal}
 
-use pkg.emit.layout.{cx_over, new_env}
-use pkg.layout.answers.answered
+use pkg.emit.layout.{Cx as Sizes, Mem, cx_over, new_env, too_large}
+use pkg.layout.answers.{Answered, answered}
 use pkg.layout.cycles.{OBJECT, cycles}
 use pkg.layout.shown.write_layout
 use pkg.opt.builds.{optimizes, verifies}
 use pkg.mono.asked.{Asked, asked}
+use pkg.mono.bindings.{slots, stored_at}
+use pkg.mono.declarations.Declarations
+use pkg.mono.chunks.{Split, read_split}
 use pkg.mono.collect.{Roots, Stopped, collect}
+use pkg.mono.env.{ProgramEnv, Stop}
 use pkg.mono.links.links
+use pkg.mono.naming.{refused_lanes, shown_type}
 use pkg.mono.stable.ZERO
 use pkg.mono.told.tell
 use pkg.mono.whole.whole
@@ -55,6 +60,7 @@ use pkg.program.passes.{Copies, Factories, Layouts, choose, declared_facts}
 use pkg.program.settings.read_settings
 use pkg.program.cost.Lowered
 use pkg.program.written.{Bodies, family, stub_method}
+use pkg.emit.runtime.{REPORT, runtime_items}
 use pkg.hash.xxh3.{Hash128}
 use pkg.inline.driver.{Work, inliner as inliner_of}
 use pkg.inline.policy.{Policy, Priced}
@@ -116,6 +122,7 @@ let TOO_DEEP: u8 = 2
 let BITCAST_SIZE: u8 = 3
 let DRIVER: u8 = 4
 let UNWRITTEN: u8 = 5
+let VALUE_SIZE: u8 = 6
 let EFFECTS: u8 = 6
 let WALK: u8 = 7
 let CALLS: u8 = 8
@@ -123,11 +130,24 @@ let SITES: u8 = 9
 let TABLES: u8 = 10
 let WRITE: u8 = 11
 let LAYOUTS: u8 = 12
-let TYPES: u8 = 13
+let KEYS: u8 = 13
+let RUNTIME: u8 = 14
 
 # Which shared traversal an instance is; 0 for none.
 let SHARED_WALK: u8 = 1
 let SHARED_BUILD: u8 = 2
+
+# The layouts of types, each asked about once.
+struct Sizing:
+    env: *Build
+    laid: Answered
+    cx: Sizes
+
+impl Sizing:
+    # What a value of `t` takes in memory; `.None` for one that is too large.
+    fn mem(&mut self, t: u32) -> *Mem?:
+        self.laid.note(&mut self.cx, self.env, t, fn(_t: u32) -> u32: 0)
+        self.cx.mem(t)
 
 ## The stage: its passes, over one build. The inliner keeps its copies from
 ## one body to the next.
@@ -191,6 +211,25 @@ pub fn new_stage(asker: *mut dyn Asker, settings: List[u8]) -> Stage:
         prepared: box(false),
     }
 
+# The runtime's functions that each program holds (`pkg.emit.runtime`): the job
+# is two bytes, whether the build is checked and whether it reports. The result
+# is the module whose init runs first, then each function's module and name.
+fn runtime(r: &mut Reader) -> List[u8]:
+    checked := r.u8() != 0
+    report := r.u8() != 0
+    if !r.ok():
+        return flagged(FAILED, "the job does not read")
+    all := runtime_items(checked, report)
+    let mut out = writer()
+    out.u8(MADE)
+    # The report's init starts its observer.
+    out.str(if checked && report: REPORT else: all[0]._0)
+    out.len(all.len())
+    for (module, name) in all:
+        out.str(module)
+        out.str(name)
+    out.bytes
+
 fn flagged(status: u8, why: string) -> List[u8]:
     let mut out = writer()
     out.u8(status)
@@ -226,10 +265,12 @@ impl Stage:
             self.walk(&mut r)
         else if kind == SITES:
             self.sites(&mut r)
+        else if kind == RUNTIME:
+            runtime(&mut r)
         else if kind == LAYOUTS:
             self.layouts(&mut r)
-        else if kind == TYPES:
-            self.type_answers(&mut r)
+        else if kind == KEYS:
+            self.required(&mut r)
         else if verifies() && kind == VERIFY:
             self.verify(&mut r)
         else if verifies() && kind == PRICE:
@@ -476,23 +517,22 @@ impl Stage:
             .None => out.u64(0)
         .None
 
-    # Why the body did not lower, or an empty text: then its row at fault,
-    # and its vector type, or `NONE` each.
+    # Why the body did not lower, or an empty text; whether a vector type of the
+    # program has a lane count that none may have; and the row at fault, or
+    # `NONE`.
     fn unlowered(&self, why: &Refused, out: &mut Writer) -> void:
-        out.str(why.what)
+        let lanes: string? = .None
+        if why.ty != NONE:
+            match self.program():
+                .Some(program) => lanes = refused_lanes(self.build.pool, box(program), why.ty)
+                .None => pass
+        out.u8(if lanes.is_some(): 1 else: 0)
+        out.str(lanes.unwrap_or(why.what))
         out.u32(
             match why.at:
                 .Some(at) => word(at)
                 .None => NONE
         )
-        let mut tables = self.build.tables()
-        row := if why.ty == NONE:
-            NONE
-        else:
-            tables.ty(&*self.build.pool, &*self.build.paths, why.ty).unwrap_or(NONE)
-        let mut told = self.build.told
-        tables.tell(&*self.build.paths, &mut *told, out)
-        out.u32(row)
 
     # Every instance a program reaches (`pkg.mono.collect`), then what its
     # link reads of the whole (`pkg.mono.whole`). The job is
@@ -500,10 +540,16 @@ impl Stage:
     # roots, each an item's row and its arguments', two bytes: whether
     # each init is a root of the host boundary, and whether later inputs
     # extend the program; the row of the item whose polls a test holds, or
-    # `NONE`; and whether the link asks which types the program writes. The result is what `pkg.mono.told` writes; or why
+    # `NONE`; whether the link asks which types the program writes; and for a
+    # test program that may be split, a byte 1 and what that reads
+    # (`pkg.mono.chunks`). The result is what `pkg.mono.told` writes and, for
+    # such a program, the first case of each chunk after the first; or why
     # collection stopped and where.
     fn collected(&self, r: &mut Reader) -> List[u8]:
         let .Some((roots, held, closed)) = self.roots(r) else:
+            return flagged(FAILED, "the job does not read")
+        let split: Split? = if r.u8() != 0: .Some(read_split(r)) else: .None
+        if !r.ok():
             return flagged(FAILED, "the job does not read")
         self.prepare()
         let .Some(program) = self.program() else:
@@ -547,22 +593,43 @@ impl Stage:
                     linking,
                     fn(def: u32) -> bool: asked_of.runtime(def)
                 )
-                unknown := build.take_declined()
-                if !unknown.is_empty():
-                    return flagged(DECLINED, unknown)
+                let mut sizing = self.sizing()
+                slots := match slots(program, &loans, fn(t: u32):
+                    sizing.mem(t).map(fn(m): (m.size, m.align))
+                ):
+                    .Ok(slots) => slots
+                    .Err((binding, ty)) =>
+                        at := stored_at(program, binding, fn(item: u32): env.body(item))
+                        stop := Stop.TooLarge(shown_type(build.pool, env, ty))
+                        self.stopped(&Stopped { stop, at: .Some(at) }, &mut out)
+                        return out.bytes
                 out.u8(COLLECTED)
                 tables := build.tables()
+                pool := build.pool
+                merging := env.merging(&*program)
                 if !tell(
-                    &*program,
+                    program,
                     &found,
                     &loans,
+                    &slots,
+                    &merging,
                     build.pool,
                     build.paths,
                     build.told,
+                    fn(t): env.closure_repr(pool, t),
                     tables,
                     &mut out,
                 ):
                     return flagged(DECLINED, "a program with no wire form")
+                match &split:
+                    .Some(split) =>
+                        cuts := split.cuts(&*program)
+                        out.len(cuts.len())
+                        out.words(&cuts)
+                    .None => pass
+                unknown := build.take_declined()
+                if !unknown.is_empty():
+                    return flagged(DECLINED, unknown)
             .Err(why) => self.stopped(&why, &mut out)
         out.bytes
 
@@ -670,6 +737,9 @@ impl Stage:
             .Unwritten(what) =>
                 out.u8(UNWRITTEN)
                 out.str(what)
+            .TooLarge(what) =>
+                out.u8(VALUE_SIZE)
+                out.str(too_large(what))
         let mut tables = self.build.tables()
         row := match &at:
             .Some(site) => tables.def(&*self.build.paths, site.item)
@@ -683,53 +753,53 @@ impl Stage:
                 out.u32(site.node)
             .None => pass
 
-    # What each type a job names takes in memory, after a 0 for one that is too
-    # large for a value and has no layout, else a 1: its size and alignment;
-    # or, for a tool, its whole layout (`pkg.layout.shown`), after whether an
-    # object of it can be on a cycle where the program may write any type.
+    fn sizing(&self) -> Sizing:
+        vectors := &self.build.known.types.vectors
+        Sizing {
+            env: box(self.build.clone()),
+            laid: answered(Vectors { simd: vectors.simd, mask: vectors.mask }),
+            cx: cx_over(self.build.pool, new_env(), self.build.wasm64),
+        }
+
+    # What each type a job names takes in memory, for a tool: a 0 for one that is
+    # too large for a value and has no layout, else a 1, whether an object of it
+    # can be on a cycle where the program may write any type, and its whole
+    # layout (`pkg.layout.shown`).
     fn layouts(&self, r: &mut Reader) -> List[u8]:
-        whole := r.u8() != 0
         let .Some(t) = self.build.read(r) else:
             return flagged(FAILED, "the job does not read")
         tys := [for _ in 0..r.count() => t.ty(r.u32()).unwrap_or(NONE)]
         if !r.ok() || tys.contains(&NONE):
             return flagged(FAILED, "the job does not read")
         self.prepare()
+        let .Some(program) = self.program() else:
+            return self.refused("the build says nothing of itself")
         env := box(self.build.clone())
-        vectors := &self.build.known.types.vectors
-        let mut laid = answered(Vectors { simd: vectors.simd, mask: vectors.mask })
-        let mut cx = cx_over(self.build.pool, new_env(), self.build.wasm64)
+        named := box(program)
+        let mut sizing = self.sizing()
         let mut out = writer()
         out.u8(MADE)
         for t in &tys:
-            laid.note(&mut cx, env, *t, fn(_t: u32) -> u32: 0)
-            match cx.mem(*t):
-                .None => out.u8(0)
-                .Some(m) if !whole =>
-                    out.u8(1)
-                    out.u32(m.size)
-                    out.u32(m.align)
+            match sizing.mem(*t):
+                .None =>
+                    out.u8(0)
+                    out.str(too_large(shown_type(self.build.pool, named, *t)))
                 .Some(_) =>
                     out.u8(1)
                     on := cycles(.None).of(self.build.pool, env, *t) & OBJECT != 0
                     out.u8(if on: 1 else: 0)
-                    let .Some(program) = self.program() else:
-                        return self.refused("the build says nothing of itself")
-                    write_layout(&mut cx, &self.build, box(program), *t, &mut out)
+                    write_layout(&mut sizing.cx, &self.build, named, *t, &mut out)
         unknown := self.build.take_declined()
         if unknown.is_empty(): out.bytes else: flagged(DECLINED, unknown)
 
-    # For each of a count of items, the keys of the context it takes, a count
-    # and rows; then for each of a count of types, the row of the type with
-    # its opaque results opened and its projections normalized, `NONE` where
-    # that cannot be.
-    fn type_answers(&self, r: &mut Reader) -> List[u8]:
+    # For each of a count of items, the keys of the context it takes: a count
+    # and rows.
+    fn required(&self, r: &mut Reader) -> List[u8]:
         build := &self.build
         let .Some(t) = build.read(r) else:
             return flagged(FAILED, "the job does not read")
         defs := [for _ in 0..r.count() => t.def(r.u32()).unwrap_or(NONE)]
-        tys := [for _ in 0..r.count() => t.ty(r.u32()).unwrap_or(NONE)]
-        if !r.ok() || defs.contains(&NONE) || tys.contains(&NONE):
+        if !r.ok() || defs.contains(&NONE):
             return flagged(FAILED, "the job does not read")
         self.prepare()
         let mut tables = build.tables()
@@ -739,13 +809,6 @@ impl Stage:
             words.push(u32(keys.len()))
             for key in keys:
                 words.push(tables.ty(&*build.pool, &*build.paths, key).unwrap_or(NONE))
-        for ty in &tys:
-            shown := build.closed(*ty, false)
-            let named: u32? = if shown == NONE:
-                .None
-            else:
-                tables.ty(&*build.pool, &*build.paths, shown)
-            words.push(named.unwrap_or(NONE))
         unknown := build.take_declined()
         if !unknown.is_empty():
             return flagged(DECLINED, unknown)
@@ -1332,22 +1395,18 @@ tests:
                 args := pool.list(&[t])
                 t = pool.intern_ty(&.Adt(.Declared(list), args))
                 let mut w = writer()
-                w.u8(TYPES)
+                w.u8(KEYS)
                 let mut tables = table_telling(talk.told)
-                row := tables.ty(&*pool, &*paths, t).unwrap()
+                _ := tables.ty(&*pool, &*paths, t).unwrap()
                 talk.tell(&tables, &mut w)
-                # No item, and one type.
+                # No item.
                 w.len(0)
-                w.len(1)
-                w.u32(row)
                 bytes += w.bytes.len()
                 made := stage.run(w.bytes)
                 bytes += made.len()
                 let (mut r, _) = result(made)
                 assert_equal(r.u8(), MADE)
-                named := read_told(&mut r, &mut *pool, &mut *paths, &mut *told).unwrap()
-                # It has nothing to open.
-                assert_equal(named.ty(r.u32()), .Some(t))
+                _ := read_told(&mut r, &mut *pool, &mut *paths, &mut *told).unwrap()
             # The leaf, then a level each.
             assert_equal(talk.told.len(), depth + 1)
             sent.push(bytes)

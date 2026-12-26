@@ -1,30 +1,41 @@
-## What a link asks of the emitter: a port of the reading side of
-## `crates/hd_wasm/src/ported.rs`. One blob holds the link's options, its instances' bodies and what their
-## calls do, its callees and its instances; types and
-## declarations are named by position in two lists at its front. What a type
-## is, the emitter asks when it first lays one out (`pkg.emit.asking`).
+## What a link asks of the emitter, whose writing side is
+## `crates/hd_wasm/src/ported.rs`. One blob holds the link's options, its
+## instances' bodies and what their calls do, what the driver alone knows of
+## each instance, the count shims it asks for, and the program's file
+## (`pkg.mono.file`), where the instances and what they call are read. What a
+## type is, the emitter asks when it first lays one out (`pkg.emit.asking`).
 ##
-## Cost: linear in the blob, plus one intern per type row. A body is read
-## when an instance first asks for it.
+## Cost: linear in the instances asked for and in what they call, one step
+## for each row of the program's tables, and one question each about the
+## callees and about what they receive lent. A body is read when an instance
+## first asks for it.
 use std.collections.Set
 use std.mem.replace
 
-use pkg.emit.codec.{In, new_in, read}
+use pkg.emit.codec.{In, read}
 use pkg.emit.asking.{Asking, asking}
 use pkg.emit.layout
 use pkg.emit.layout.{Cx, cx_over}
+use pkg.emit.runtime.Runtime
 use pkg.emit.signed.{DynCall, Row, Signed, signed}
 use pkg.emit.taken.{Signature, by_address}
-use pkg.emit.sym.Sym
+use pkg.emit.sym.Helper
 use pkg.emit.unit.{Address, ShimRequest}
 use pkg.hash.xxh3.Hash128
 use pkg.layout.shown.{Shown, shown}
+use pkg.mono.bindings.{Bindings, Held, held}
 use pkg.mono.env.ProgramEnv
+use pkg.mono.file.{Instance, Linking, ProgramFile, program_file}
 use pkg.mono.keys.{Canons, canons}
 use pkg.mono.naming.{printed_type_name, type_name}
-use pkg.mono.rows.{declared_row_keys, row_args_open, row_is_open, row_param_keys}
+use pkg.mono.program.{CallTarget, Collected, Target as Collects}
+use pkg.mono.rows.{declared_row_keys, has_row_params, row_args_open, row_is_open, row_param_keys}
+use pkg.mono.stable.stable
 use pkg.mono.subst.subst
-use pkg.tir.body.Body
+use pkg.program.build.Build
+use pkg.tables.cx.{Cx as Host, new_cx}
+use pkg.tables.host.step_leaf
+use pkg.tir.body.{Body, word}
 use pkg.tir.wire.read_body_in
 use pkg.emit.sites.{Sites, no_sites, sites_of}
 use pkg.program.asker.Asker
@@ -33,7 +44,7 @@ use pkg.types.pool.{Pool, VOID}
 use pkg.types.wire.{Reader, Tables, read_tables, reader}
 
 ## The version of the request this reads (`hd_wasm::ported::VERSION`).
-pub let VERSION: u32 = 15
+pub let VERSION: u32 = 18
 
 ## The bits of a link's options word.
 pub let WASM64: u32 = 1
@@ -51,8 +62,9 @@ pub let RETURNED_LOANS: u32 = 1024
 ## the names of counts and locals.
 pub let ORIGINS: u32 = 2048
 
-## The bits of an instance's or a callee's flags word
-## (`hd_wasm::ported::flags`).
+## The bits of an instance's or a callee's flags word; the driver gives
+## [`ROOT`], [`HELD`] and [`HELD_ACTIVE`] (`hd_wasm::ported::flags`), and the
+## rest is worked out here.
 pub let ADAPTER: u32 = 1
 pub let SUSPENDS: u32 = 2
 pub let ROOT: u32 = 4
@@ -64,7 +76,6 @@ pub let ROW_PARAMS: u32 = 64
 ## values by address, and with [`GIVES`] give its result so.
 pub let WORKER: u32 = 128
 pub let INIT: u32 = 256
-pub let COLD: u32 = 512
 ## Its held poll flags the frame active.
 pub let HELD_ACTIVE: u32 = 1024
 pub let GIVES: u32 = 2048
@@ -92,8 +103,7 @@ pub struct Callee:
     ## parameter with its count.
     pub transfers: List[bool]
 
-## A constant-initialized binding of several values
-## (`crate::module::InitValue`).
+## A constant-initialized binding of several values.
 pub struct Aggregate:
     pub binding: Hash128
     pub ty: u32
@@ -158,6 +168,8 @@ pub struct Inst:
     pub row: List[u32]
     ## As [`Callee.transfers`].
     pub transfers: List[bool]
+    ## Its calls by instruction; the one call of an adapter's body is at
+    ## `NONE`.
     pub calls: Map[u32, Target]
     ## The pointer loans elision keeps: the instruction that takes one, and
     ## the step it lies at.
@@ -166,16 +178,14 @@ pub struct Inst:
     ## each one's bits; and those of several values.
     pub consts: List[(Hash128, u32, u64)]
     pub aggregates: List[Aggregate]
-    ## The host leaf each `task_step_frame` call makes.
-    pub leaves: Map[u32, Sym]
 
 ## One link's request.
 pub struct Link:
     pub options: u32
     ## The instances floating power, remainder and `f32` power call.
     pub float_ops: List[Hash128?]
-    ## The instance that retains any address.
-    pub retain: Hash128
+    ## std's runtime functions.
+    pub runtime: Runtime
     ## The pool, the type answers and the layouts.
     pub cx: Cx
     pub paths: *mut Paths
@@ -193,11 +203,6 @@ pub struct Link:
     pub addressed: Map[Hash128, Address]
     ## Those of them that hold a loan state (`ref.excl.alias.global`).
     pub objects: Set[Hash128] = Set::new()
-    ## The instances of `std.rt.loan` that keep shared loans past the inline
-    ## count: one more, one less, and how many there are.
-    pub loan_share: Hash128
-    pub loan_unshare: Hash128
-    pub loan_shared: Hash128
     ## The types whose objects a pointer loan may hold, and whether one may
     ## be exclusive; and the same of the trait values a call lends.
     pub lent: Map[u32, bool]
@@ -210,8 +215,6 @@ pub struct Link:
     rows: Map[u32, *List[u32]]
     ## With [`ORIGINS`], by type, how tools show it.
     shown: Map[u32, *Shown]
-    ## The runtime's test for a collection that traces a frame.
-    pub marking: Hash128
     pub insts: List[Inst]
     ## What each adapter among them gives, by its position.
     pub adapts: Map[usize, Adapts]
@@ -226,6 +229,12 @@ pub struct Link:
     pub shim_items: List[u32]
     pub hooks: Map[u32, (u32, u32)]
     pub hook_at: Map[(u32, u32), (u32, u64)]
+    ## Which callees each instance's unit is made from, by their rows, the
+    ## instances first and then those of the shims a unit is made of.
+    pub reads: List[List[u32]]
+    # The program, and once a step's frame is made, what makes its host leaf.
+    program: ProgramFile?
+    host: (*mut Host)?
 
 impl Inst:
     ## An instance of body `body` with nothing to say about it.
@@ -246,7 +255,6 @@ impl Inst:
             kept: [],
             consts: [],
             aggregates: [],
-            leaves: {},
         }
 
 impl Link:
@@ -255,7 +263,7 @@ impl Link:
         Link {
             options: 0,
             float_ops: [.None, .None, .None],
-            retain: Hash128 { lo: 0, hi: 0 },
+            runtime: Runtime::unset(),
             cx,
             paths: box(paths),
             asking: .None,
@@ -265,16 +273,12 @@ impl Link:
             sites: no_sites(),
             callees: [],
             addressed: {},
-            loan_share: Hash128 { lo: 0, hi: 0 },
-            loan_unshare: Hash128 { lo: 0, hi: 0 },
-            loan_shared: Hash128 { lo: 0, hi: 0 },
             lent: {},
             dyn_lent: {},
             signed: .None,
             canons: canons(),
             rows: {},
             shown: {},
-            marking: Hash128 { lo: 0, hi: 0 },
             insts: [],
             adapts: {},
             shims: [],
@@ -282,6 +286,9 @@ impl Link:
             shim_items: [0, 0],
             hooks: {},
             hook_at: {},
+            reads: [],
+            program: .None,
+            host: .None,
         }
 
     pub fn on(&self, option: u32) -> bool:
@@ -358,142 +365,342 @@ impl Link:
     pub fn body_count(&self) -> u32:
         u32(self.bodies.len())
 
-## The blob's reader past its tables: its types by position are `In`'s, and
-## its declarations are `defs`.
-struct Asked:
-    i: In
-    defs: List[u32]
+    ## The host leaf that starts a step whose frame's bytes are a `bytes` and
+    ## whose answer is a `reply`; `.None` when one of them has no form at a
+    ## host's boundary.
+    pub fn step_leaf(&mut self, bytes: u32, reply: u32) -> Helper?:
+        if self.host.is_none():
+            asking := self.asking?
+            let mut crossing = Collected {}
+            match &mut self.program:
+                .Some(program) => program.crossings(&mut crossing)?
+                .None => return .None
+            let mut made = new_cx(&asking.build, asking.env, crossing)
+            made.written = asking.written.clone()
+            self.host = .Some(box(made))
+        let mut host = self.host?
+        step_leaf(&mut *host, bytes, reply).ok()
 
-impl Asked:
-    fn tys(&mut self) -> List[u32]?:
-        n := self.i.r.count()
-        let mut out: List[u32] = List::with_capacity(n)
-        for _ in 0..n:
-            out.push(self.i.ty()?)
-        .Some(out)
+# What the driver alone knows of an instance.
+struct Part:
+    row: u32
+    body: u32?
+    # The driver's bits of its flags.
+    flags: u32
 
-    fn def(&mut self) -> u32?:
-        self.defs.get(usize(self.i.r.u32()))
+fn part(i: &mut In) -> Part?:
+    row := i.r.u32()
+    let body: u32? = read(i)?
+    flags := i.r.u32()
+    .Some(Part { row, body, flags })
 
-    fn callee(&mut self) -> Callee?:
-        let key: Hash128 = read(&mut self.i)?
-        item := self.def()?
-        flags := self.i.r.u32()
-        promoted := self.i.r.u64()
-        args := self.tys()?
-        bodied := self.i.r.u8() != 0
-        params := if bodied: self.tys()? else: []
-        let taken: List[u32] = read(&mut self.i)?
-        .Some(
-            Callee {
-                key,
-                item,
-                flags,
-                promoted,
-                args,
-                params,
-                bodied,
+fn nothing() -> Part:
+    Part { row: NONE, body: .None, flags: 0 }
+
+# What the driver says of a callee's body: it has none, one of some other
+# kind, or one of a function.
+let NO_BODY: u8 = 0
+let FUNCTION: u8 = 2
+
+# What an instance's calls and a type's hooks reach, on the way to a link:
+# each target once at its type arguments, since a row-polymorphic function is
+# one instance for every row (`req.poly.one-body`) and what a call passes it
+# depends on the row.
+struct Reached:
+    build: Build
+    env: *dyn ProgramEnv
+    linking: *Linking
+    targets: List[CallTarget] = []
+    # Each instance's row, `NONE` for one the program does not hold.
+    rows: List[u32] = []
+    at: Map[(Hash128, u32), u32] = {}
+    # What each item's instance receives lent at its arguments.
+    lent: Map[(u32, u32), u64] = {}
+
+impl Reached:
+    fn note(&mut self, c: &CallTarget, row: u32) -> void:
+        self.lent[(c.item, c.args)] = 0
+        if c.kind == .Instance && !self.at.contains_key(&(c.key, c.args)):
+            self.at[(c.key, c.args)] = word(self.targets.len())
+            self.targets.push(c.clone())
+            self.rows.push(row)
+
+    # Asks what each target receives lent: the driver decides it for a whole
+    # program once its bodies are owned.
+    fn ask_lent(&mut self) -> void:
+        if !self.build.whole || self.lent.is_empty():
+            return
+        let mut tables = self.build.tables()
+        let mut words: List[u32] = List::with_capacity(2 * self.lent.len())
+        for ((item, args), _) in &self.lent:
+            words.push(tables.def(&*self.build.paths, item))
+            words.push(tables.list(&*self.build.pool, &*self.build.paths, args).unwrap_or(NONE))
+        let (mut r, _) = self.build.ask("t_lent", &tables, &words)
+        for (_, mask) in &mut self.lent:
+            *mask = r.u64()
+        if !r.ok():
+            self.build.decline("what a target receives lent")
+
+    # The callees' rows: their instances' in the program's `file`, and what
+    # their bodies say, which the driver holds.
+    fn callees(&mut self, file: &mut ProgramFile) -> List[Callee]?:
+        let mut held: List[Instance?] = []
+        let mut asked: List[u32] = []
+        for row in &self.rows:
+            if *row == NONE:
+                held.push(.None)
+                continue
+            of := file.callee(*row)?
+            if of.sub == .Body(0):
+                asked.push(*row)
+            held.push(.Some(of))
+        let mut r = reader([])
+        let mut tables = Tables { paths: [], syms: [], rows: [], tags: [] }
+        if !asked.is_empty():
+            r = self.build.ask("e_callees", &self.build.tables(), &asked)._0
+            tables = self.build.read(&mut r)?
+        let mut out: List[Callee] = List::with_capacity(held.len())
+        for k in 0..held.len():
+            c := &self.targets[k]
+            let mut one = Callee {
+                key: c.key,
+                item: c.item,
+                flags: 0,
+                promoted: 0,
+                args: self.build.pool.list_items(c.args),
+                params: [],
+                bodied: false,
                 ret: u32(VOID),
                 row: [],
                 param_row: Row.empty(),
-                taken,
+                taken: [],
                 by_address: [],
                 transfers: [],
-            },
-        )
+            }
+            match &held[k]:
+                .Some(of) =>
+                    let gives = false
+                    if of.sub == .Body(0):
+                        kind := r.u8()
+                        gives = kind == FUNCTION
+                        if kind != NO_BODY:
+                            one.bodied = true
+                            one.params = [for _ in 0..r.count() => tables.ty(r.u32())?]
+                            taken := r.count()
+                            one.taken = r.words(taken)
+                    one.promoted = of.promoted
+                    one.flags = self.flags(of, self.rows[k], c.item, gives)
+                .None => pass
+            out.push(one)
+        if !r.ok():
+            self.build.decline("what a callee's body says")
+        .Some(out)
 
-    fn call(&mut self) -> Call?:
-        ret := self.i.ty()?
-        lends := self.i.r.u64()
-        let kind: CallKind = match self.i.r.u8():
-            0 => .Instance(self.i.r.u32())
-            1 =>
-                key := self.i.r.str()
-                .Intrinsic(key, self.tys()?)
-            2 =>
-                self_ty := self.i.ty()?
-                let op: u8? = read(&mut self.i)?
-                reads := self.i.r.u64()
-                .Builtin(self_ty, op, reads, self.def()?)
-            _ => return .None
-        .Some(Call { ret, lends, kind })
+    # The flags of instance `of` of `item`, at `row`, but the driver's; `gives`
+    # when its body is a function's own.
+    fn flags(&self, of: &Instance, row: u32, item: u32, gives: bool) -> u32:
+        suspends := self.env.suspends(item)
+        works := of.sub == .Body(0) && !suspends
+        cyclic := self.linking.cyclic.contains(&row)
+        let mut out: u32 = 0
+        for (on, bit) in [
+            (of.sub == .Adapter, ADAPTER),
+            (suspends, SUSPENDS),
+            (cyclic, COINDUCTIVE),
+            (self.linking.ready.contains(&row), READY),
+            (has_row_params(self.env, item), ROW_PARAMS),
+            (works, WORKER),
+            (works && gives && !cyclic, GIVES),
+            (self.linking.inits.contains(&of.key), INIT),
+        ]:
+            if on:
+                out = out | bit
+        out
 
-    fn target(&mut self) -> Target?:
-        match self.i.r.u8():
-            0 => .Some(.Call(self.call()?))
-            1 =>
-                call := self.call()?
-                .Some(.CrossingNumber(call, self.i.r.u64()))
-            2 =>
-                call := self.call()?
-                bracket := self.i.r.u8() != 0
-                .Some(.Default(call, bracket, self.i.r.u8() != 0))
-            3 => .Some(.ConstDefault(self.i.r.u64()))
-            4 => .Some(.VTable(self.i.r.u64()))
-            5 => .Some(.Dyn(.None))
-            6 => .Some(.Closure(self.i.r.hash()))
-            7 => .Some(.KnownClosure(self.i.r.hash()))
-            8 => .Some(.Dead)
-            _ => .None
+    fn call(&self, c: &CallTarget) -> Call:
+        kind := match &c.kind:
+            .Instance => CallKind.Instance(self.at[&(c.key, c.args)])
+            .Intrinsic(key) => .Intrinsic(key.clone(), self.build.pool.list_items(c.args))
+            .Builtin(self_ty, op) =>
+                reads := self.build.item(c.item).reads.unwrap_or(0)
+                .Builtin(self_ty, op.map(fn(op): u8(op)), reads, c.item)
+        Call { ret: c.ret, lends: c.lends | self.lent[&(c.item, c.args)], kind }
 
-    fn inst(&mut self) -> Inst?:
-        let key: Hash128 = read(&mut self.i)?
-        item := self.def()?
-        name := self.i.r.str()
-        let body: u32? = read(&mut self.i)?
-        sub := self.i.r.u32()
-        flags := self.i.r.u32()
-        lends := self.i.r.u64()
-        args := self.tys()?
+    fn target(&self, t: &Collects) -> Target:
+        match t:
+            .Call(c) => .Call(self.call(&c))
+            .CrossingNumber(c, number) => .CrossingNumber(self.call(&c), number)
+            .Default(c, bracket, owned) => .Default(self.call(&c), bracket, owned)
+            .ConstDefault(bits) => .ConstDefault(bits)
+            .VTable(id) => .VTable(u64(id))
+            .Dyn => .Dyn(.None)
+            .Closure(key) => .Closure(key)
+            .KnownClosure(key) => .KnownClosure(key)
+            .Dead => .Dead
+
+    # The instance `of`, which the driver says `part` of, and what it gives
+    # when it is an adapter.
+    fn inst(&self, of: Instance, part: Part, borrows: bool) -> (Inst, Adapts?):
+        name := self.build.paths.display(of.item)
+        adapter := of.sub == .Adapter
+        sub := match of.sub:
+            .Body(k) => u32(k)
+            .Adapter => 0
         let mut calls: Map[u32, Target] = {}
-        for _ in 0..self.i.r.count():
-            at := self.i.r.u32()
-            calls[at] = self.target()?
-        let kept: List[(u32, u32)] = read(&mut self.i)?
-        let mut consts: List[(Hash128, u32, u64)] = []
-        for _ in 0..self.i.r.count():
-            h := self.i.r.hash()
-            t := self.i.ty()?
-            consts.push((h, t, self.i.r.u64()))
-        let mut aggregates: List[Aggregate] = []
-        for _ in 0..self.i.r.count():
-            binding := self.i.r.hash()
-            ty := self.i.ty()?
-            let words: List[u32] = read(&mut self.i)?
-            written := self.i.r.u8() != 0
-            aggregates.push(Aggregate { binding, ty, words, written, reruns: self.i.r.u8() != 0 })
-        let mut leaves: Map[u32, Sym] = {}
-        for _ in 0..self.i.r.count():
-            at := self.i.r.u32()
-            if self.i.r.u8() != 0:
-                tys := self.tys()?
-                leaves[at] = read(&mut new_in(self.i.r.blob(), tys))?
-        .Some(
-            Inst {
-                key,
-                item,
-                name,
-                body,
-                sub,
-                flags,
-                lends,
-                ret: u32(VOID),
-                args,
-                row: [],
-                transfers: [],
-                calls,
-                kept,
-                consts,
-                aggregates,
-                leaves,
-            },
-        )
+        for (at, target) in &of.calls:
+            calls[at] = self.target(&target)
+        own := self.flags(&of, part.row, of.item, part.flags & GIVES != 0)
+        flags := own | part.flags & (ROOT | HELD | HELD_ACTIVE)
+        args := self.build.pool.list_items(of.args)
+        let mut gives: Adapts? = .None
+        if adapter:
+            let mut makes: Inst? = .None
+            # A body of its own makes its one call: a plain function whatever
+            # its item, so it takes nothing of the adapter's own.
+            if part.body.is_some():
+                let mut key = stable("linear-adapter-call")
+                key.hash(of.key)
+                let mut call = Inst.of_body("$name#0", NONE, u32(VOID))
+                call.key = key.finish()
+                call.item = of.item
+                call.body = part.body
+                call.flags = flags & (SUSPENDS | ROW_PARAMS)
+                call.args = args.clone()
+                # Collection records the one call at 0, and the emitter
+                # finds where in the body it is.
+                call.calls = { NONE: self.target(&of.calls[0]._1) }
+                makes = .Some(call)
+            gives = .Some(Adapts { params: [], borrowed_result: borrows, call: makes })
+        inst := Inst {
+            key: of.key,
+            item: of.item,
+            name: if adapter: "$name#adapter" else: "$name#$sub",
+            body: if adapter: .None else: part.body,
+            sub,
+            flags,
+            lends: of.lent | self.lent[&(of.item, of.args)] | of.promoted,
+            ret: u32(VOID),
+            args,
+            row: [],
+            transfers: [],
+            calls,
+            kept: of.kept,
+            consts: [],
+            aggregates: [],
+        }
+        (inst, gives)
 
-    ## What the instance just read gives, when it is an adapter.
-    fn adapts(&mut self) -> Adapts?:
-        borrowed_result := self.i.r.u8() != 0
-        let call: Inst? = if self.i.r.u8() != 0: .Some(self.inst()?) else: .None
-        .Some(Adapts { params: [], borrowed_result, call })
+    # The callees that an instance's calls name, each once.
+    fn named(&self, of: &Instance) -> List[u32]:
+        let mut seen: Set[u32] = Set::new()
+        let mut out: List[u32] = []
+        for (_, target) in &of.calls:
+            match target.call():
+                .Some(c) if c.kind == .Instance =>
+                    at := self.at[&(c.key, c.args)]
+                    if seen.insert(at):
+                        out.push(at)
+                _ => pass
+        out
+
+# The constants that a link's inits give their bindings.
+struct Starting:
+    bound: Bindings
+    # Those of `bound.inits` whose bindings an init gives their values, by that
+    # init's key.
+    at: Map[Hash128, List[usize]]
+    session: Held?
+    # Whether an init runs again, as a test program's does before each test.
+    reruns: bool
+    # The bindings that live in memory.
+    addressed: Map[Hash128, Address] = {}
+
+# `units` are the inits of a test program's module cycles, and `first` is the
+# init that a session's module runs first (`module.init.constant`). A binding
+# in memory has its value before any statement of its module cycle runs, so a
+# cycle-mate that runs first reads it.
+#
+# Each unit of a test program runs its first init whenever it runs. A program
+# runs every init once, in order, so its first one that is not the runtime's
+# takes them all: an init before a binding's cycle cannot name it, as only a
+# module that imports the binding's runs after it. A runtime module's go with
+# its own init, which every thread's instance runs again.
+#
+# A session's module runs each input's inits that no earlier one ran, then the
+# input's own. Its first takes the constants of every init it runs, the
+# runtime's too (#3102): there each is a slot in the session's memory, and a
+# cycle-mate whose init runs before the runtime module's may allocate. So does
+# a binding whose init an earlier module ran, when this one is the first to
+# read it and so gives it its slot: that init does not run again.
+fn starting(
+    bound: Bindings,
+    session: Held?,
+    first: Hash128?,
+    units: &List[List[Hash128]],
+) -> Starting:
+    let mut unit_of: Map[Hash128, Hash128] = {}
+    for unit in units:
+        for key in unit:
+            unit_of[*key] = unit[0]
+    reruns := !unit_of.is_empty()
+    let mut at: Map[Hash128, List[usize]] = {}
+    for k in 0..bound.inits.len():
+        init := &bound.inits[k]
+        start := match (first, unit_of.get(&init.key).copied()):
+            (.Some(first), _) => first
+            _ if init.runtime => init.key
+            (_, .Some(unit)) => unit
+            _ if reruns => init.key
+            _ => bound.first.unwrap_or(init.key)
+        match at.get_mut(&start):
+            .Some(of) => of.push(k)
+            .None => at[start] = [k]
+    let mut out = Starting { bound, at, session, reruns }
+    places := out.bound.addresses(&out.session)
+    for k in 0..places.len():
+        key := out.bound.slots[k].key
+        out.addressed[key] = match places[k]:
+            .Some(place) if out.session.is_none() => .Static(place)
+            _ => .Binding(key)
+    out
+
+impl Starting:
+    # Gives `inst` what it stores before its own code. A binding of one value in a
+    # Wasm global starts with it (`pkg.tables.program`), and one that an
+    # earlier module of a session holds as this one does keeps the values it
+    # stored then: a later module places none of their data again.
+    fn begin(&self, inst: &mut Inst, program: &mut ProgramFile) -> void?:
+        let .Some(inits) = self.at.get(&inst.key) else:
+            return .Some(())
+        for k in inits:
+            init := &self.bound.inits[*k]
+            for (key, ty, bits) in &init.values:
+                if self.addressed.contains_key(&key) && !self.placed(&key):
+                    inst.consts.push((key, ty, bits))
+            for v in program.several(init)?:
+                before := if self.addressed.contains_key(&v.key):
+                    self.placed(&v.key)
+                else:
+                    match &self.session:
+                        .Some(held) => held.stored.contains(&v.key)
+                        .None => false
+                if !before:
+                    let (ty, words, written) = (v.ty, v.words, v.written)
+                    aggregate := Aggregate {
+                        binding: v.key,
+                        ty,
+                        words,
+                        written,
+                        reruns: self.reruns,
+                    }
+                    inst.aggregates.push(aggregate)
+        .Some(())
+
+    # Whether an earlier module of the session gives `key` its address.
+    fn placed(&self, key: &Hash128) -> bool:
+        match &self.session:
+            .Some(held) => held.places.contains(key)
+            .None => false
 
 # The parameter types of `def` at `args`.
 fn params_at(pool: *mut Pool, env: *dyn ProgramEnv, def: u32, args: u32) -> List[u32]:
@@ -568,79 +775,119 @@ pub fn read_link(asker: *mut dyn Asker, bytes: List[u8]) -> Link?:
     if r.u32() != VERSION:
         return .None
     asking := box(asking(asker, r.blob())?)
-    let mut pool = asking.build.pool
-    let mut paths = asking.build.paths
+    let (build, env) = (asking.build.clone(), asking.env)
+    let (mut pool, mut paths) = (build.pool, build.paths)
     t := read_tables(&mut r, &mut *pool, &mut *paths, &[])?
     let mut i = In { r, tys: [] }
-    tys := named(&mut i, &t)?
-    i.tys = tys
-    n := i.r.count()
-    let mut defs: List[u32] = List::with_capacity(n)
-    for _ in 0..n:
-        defs.push(t.def(i.r.u32())?)
-    let mut a = Asked { i, defs }
-    options := a.i.r.u32()
-    let mut float_ops: List[Hash128?] = []
-    for _ in 0..3:
-        float_ops.push(read(&mut a.i)?)
-    retain := a.i.r.hash()
+    i.tys = named(&mut i, &t)?
+    shim_items := [t.def(i.r.u32())?, t.def(i.r.u32())?]
+    let mut options = i.r.u32()
     let mut bodies: List[(usize, usize)] = []
-    for _ in 0..a.i.r.count():
-        start := a.i.r.pos() + 4
-        a.i.r.skip_blob()
-        bodies.push((start, a.i.r.pos()))
-    let mut callees: List[Callee] = []
-    for _ in 0..a.i.r.count():
-        callees.push(a.callee()?)
-    let mut addressed: Map[Hash128, Address] = {}
-    let mut objects: Set[Hash128] = Set::new()
-    for _ in 0..a.i.r.count():
-        h := a.i.r.hash()
-        addressed[h] = read(&mut a.i)?
-        if a.i.r.u8() != 0:
-            _ := objects.insert(h)
-    loan_share := a.i.r.hash()
-    loan_unshare := a.i.r.hash()
-    loan_shared := a.i.r.hash()
-    let mut lent: Map[u32, bool] = {}
-    let mut dyn_lent: Map[u32, bool] = {}
-    for _ in 0..a.i.r.count():
-        t := a.i.ty()?
-        exclusive := a.i.r.u8() != 0
-        if a.i.r.u8() != 0:
-            dyn_lent[t] = exclusive
-        else:
-            lent[t] = exclusive
-    marking := a.i.r.hash()
-    let mut insts: List[Inst] = []
-    let mut adapts: Map[usize, Adapts] = {}
-    for k in 0..a.i.r.count():
-        insts.push(a.inst()?)
-        if a.i.r.u8() != 0:
-            adapts[k] = a.adapts()?
+    for _ in 0..i.r.count():
+        start := i.r.pos() + 4
+        i.r.skip_blob()
+        bodies.push((start, i.r.pos()))
+    let session: Held? = if i.r.u8() == 0:
+        .None
+    else:
+        let places: List[Hash128] = read(&mut i)?
+        let stored: List[Hash128] = read(&mut i)?
+        .Some(held(&places, &stored))
+    let first: Hash128? = read(&mut i)?
+    let units: List[List[Hash128]] = read(&mut i)?
+    let mut parts: List[Part] = []
+    for _ in 0..i.r.count():
+        parts.push(part(&mut i)?)
     let mut shims: List[ShimRequest] = []
-    for _ in 0..a.i.r.count():
-        shims.push(read(&mut a.i)?)
-    shims_had := read(&mut a.i)?
-    shim_items := [a.def()?, a.def()?]
+    for _ in 0..i.r.count():
+        shims.push(read(&mut i)?)
+    let shims_had: List[Hash128]? = read(&mut i)?
+    let mut program = program_file(i.r.blob(), pool, paths)?
+    if !i.r.ok() || !i.r.at_end():
+        return .None
+
+    let mut facts = program.linking()?
+    let mut starting = starting(program.bindings()?, session, first, &units)
+    let mut objects: Set[Hash128] = Set::new()
+    for s in &starting.bound.slots:
+        if s.object(starting.session.is_some()):
+            _ := objects.insert(s.key)
+    let .Some(runtime) = facts.runtime.take() else:
+        build.decline("a function of the runtime")
+        return .None
+    if runtime.checked.is_some():
+        options = options | CHECKED
+    if facts.threads:
+        options = options | THREADS
+    if !facts.lent.is_empty():
+        options = options | LENDS
+    if facts.returned:
+        options = options | RETURNED_LOANS
+    let mut asks = asking
+    asks.written = replace(&mut facts.written, .None)
+    # A shim's code checks no loan.
+    lent := if parts.is_empty(): {} else: replace(&mut facts.lent, {})
+    linking := box(facts)
+    let mut held: List[Instance] = List::with_capacity(parts.len())
+    for p in &parts:
+        held.push(program.instance(p.row)?)
+    let mut reached = Reached { build, env, linking }
+    for of in &held:
+        reached.lent[(of.item, of.args)] = 0
+        for (_, target) in &of.calls:
+            match target.call():
+                .Some(c) => reached.note(&c, program.row_of(c.key))
+                .None => pass
+    let mut hooked: List[(u32, CallTarget)] = []
+    if !shims.is_empty():
+        for (ty, key, row) in &linking.hooks:
+            if row == NONE:
+                continue
+            of := program.callee(row)?
+            c := CallTarget {
+                key,
+                item: of.item,
+                args: of.args,
+                ret: u32(VOID),
+                kind: .Instance,
+                lends: of.lent,
+            }
+            reached.note(&c, row)
+            hooked.push((ty, c))
+    reached.ask_lent()
+    let mut names = [for c in &reached.targets => c.item]
+    names.extend([for of in &held => of.item])
+    env.declare(&names)
+    let mut callees = reached.callees(&mut program)?
+
+    let mut dyn_lent: Map[u32, bool] = {}
+    let mut insts: List[Inst] = List::with_capacity(held.len())
+    let mut adapts: Map[usize, Adapts] = {}
+    let mut reads: List[List[u32]] = List::with_capacity(held.len())
+    let k: usize = 0
+    for of in held:
+        for (ty, exclusive, dynamic) in &of.reached:
+            if dynamic && !dyn_lent.contains_key(&ty):
+                dyn_lent[ty] = exclusive
+        reads.push(reached.named(&of))
+        p := replace(&mut parts[k], nothing())
+        borrows := linking.borrowing.contains(&p.row)
+        let (mut inst, gives) = reached.inst(of, p, borrows)
+        starting.begin(&mut inst, &mut program)?
+        insts.push(inst)
+        match gives:
+            .Some(gives) => adapts[k] = gives
+            .None => pass
+        k += 1
     let mut hooks: Map[u32, (u32, u32)] = {}
     let mut hook_at: Map[(u32, u32), (u32, u64)] = {}
-    for _ in 0..a.i.r.count():
-        t := a.i.ty()?
-        at := a.i.r.u32()
-        lends := a.i.r.u64()
-        of := callees.get_ref(usize(at))?
-        hook := (of.item, pool.list(&of.args))
-        hooks[t] = hook
-        hook_at[hook] = (at, lends)
-    if !a.i.r.ok() || !a.i.r.at_end():
-        return .None
+    for (ty, c) in &hooked:
+        hooks[ty] = (c.item, c.args)
+        at := reached.at[&(c.key, c.args)]
+        hook_at[(c.item, c.args)] = (at, c.lends | reached.lent[&(c.item, c.args)])
+
     let mut cx = cx_over(pool, layout.asking(asking), options & WASM64 != 0)
-    env := asking.env
-    signed := signed(&asking.build, env, options & OPEN_WORLD != 0)
-    let mut named = [for c in &callees => c.item]
-    named.extend([for i in &insts => i.item])
-    env.declare(&named)
+    signed := signed(&asking.build, env, linking, options & OPEN_WORLD != 0)
     for c in &mut callees:
         sign_callee(&mut cx, &signed, c)
     for k in 0..insts.len():
@@ -661,28 +908,24 @@ pub fn read_link(asker: *mut dyn Asker, bytes: List[u8]) -> Link?:
     .Some(
         Link {
             options,
-            float_ops,
-            retain,
+            float_ops: replace(&mut linking.floats, []),
+            runtime,
             cx,
             paths,
             asking: .Some(asking),
-            request: a.i.r,
+            request: i.r,
             bodies,
             tables: t,
             sites: sites_of(&asking.build, options & (ORIGINS | CHECKED) != 0),
             callees,
-            addressed,
+            addressed: replace(&mut starting.addressed, {}),
             objects,
-            loan_share,
-            loan_unshare,
-            loan_shared,
             lent,
             dyn_lent,
             signed: .Some(signed),
             canons: canons(),
             rows: {},
             shown: {},
-            marking,
             insts,
             adapts,
             shims,
@@ -690,5 +933,8 @@ pub fn read_link(asker: *mut dyn Asker, bytes: List[u8]) -> Link?:
             shim_items,
             hooks,
             hook_at,
+            reads,
+            program: .Some(program),
+            host: .None,
         },
     )

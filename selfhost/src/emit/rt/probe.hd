@@ -7,7 +7,8 @@ use std.console.{Console, eprintln, print}
 use pkg.emit.code.{ABSOLUTE, I32, I64}
 use pkg.emit.encode.{Placed, body, class, leb, sleb}
 use pkg.emit.rt.helper
-use pkg.emit.rt.program.{Checked, Program, Runtime}
+use pkg.emit.rt.program.Program
+use pkg.emit.runtime.{Checked, Hooks, Report, Runtime}
 use pkg.emit.sym.{Global, Helper, Sym}
 use pkg.emit.unit.{LOCAL, Unit}
 use pkg.hash.xxh3.Hash128
@@ -31,7 +32,27 @@ pub fn runtime(checked: bool) -> Runtime:
                 audit: key(18),
                 observe_unique: key(19),
                 drain_quarantine: key(20),
-                collected: .Some(key(21)),
+                retained: key(32),
+                released: key(33),
+                uniques: key(34),
+                no_ops: key(35),
+                skipped: key(36),
+                skipped_test: key(37),
+                report: .Some(
+                    Report {
+                        collected: key(21),
+                        cycles: (key(38), key(39)),
+                        pairs: (key(40), key(41)),
+                        hooks: Hooks {
+                            mark: key(42),
+                            generated: key(43),
+                            observe: key(44),
+                            header: key(45),
+                            escape: key(46),
+                            escape_range: key(47),
+                        },
+                    },
+                ),
             },
         )
     else:
@@ -51,9 +72,14 @@ pub fn runtime(checked: bool) -> Runtime:
         opaque: key(12),
         visit: key(13),
         cycle_release: key(14),
+        marking: key(22),
         raw_free: key(15),
+        acyclic: (key(30), key(31)),
         small_metadata: key(16),
         small_alloc: key(17),
+        loan_share: key(23),
+        loan_unshare: key(24),
+        loan_shared: key(25),
         checked: audit,
     }
 
