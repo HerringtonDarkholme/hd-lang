@@ -25,6 +25,7 @@ use pkg.resolve.state.Unit
 use pkg.resolve.unit.{UnitOut, build_unit}
 use pkg.resolve.uses.UseRoots
 use pkg.resolve.world.{Answers, Iface, ModIn, Place, Questions, Store, UnitIn, decode_iface, new_store}
+use pkg.tir.verify.verify_checked
 use pkg.tir.view.read as read_tir
 use pkg.tir.wire.write_body
 use pkg.types.intern.NONE
@@ -276,9 +277,28 @@ pub fn judge_fact_bodies(cases: List[(string, List[string])]) -> void:
         got.append(&mut left)
         assert_equal(got, want, reason=source)
 
-# The module `k` of `unit` and its checked bodies.
-fn checked_in(unit: &UnitIn, built: &UnitOut, k: usize) -> (*Module, List[Checked]):
-    checked_module(built.unit, &unit.mods[k], &built.scopes[k], &built.heads[k])
+# The module `k` of `unit` and its checked bodies, which the verifier takes.
+# `told` is what one run was told, for modules checked one after another.
+fn checked_in(
+    unit: &UnitIn,
+    built: &UnitOut,
+    k: usize,
+    told: *mut Told = box(nothing_told()),
+) -> (*Module, List[Checked]):
+    let (m, bodies) = checked_module(
+        built.unit,
+        &unit.mods[k],
+        &built.scopes[k],
+        &built.heads[k],
+        told,
+    )
+    for c in &bodies:
+        match &c.body:
+            .Ok(b) =>
+                broken := [for e in &verify_checked(b) => "${e.invariant} ${e.what}"]
+                assert_equal(broken, [], reason=built.unit.names.path(c.def))
+            .Err(_) => pass
+    (m, bodies)
 
 ## Each case is a source, and the errors of its declarations as [`declarations`]
 ## gives them. A fault it does not name is a failure.
@@ -432,8 +452,7 @@ pub fn laid_out_across(mods: List[(string, string)]) -> List[usize]:
     let mut out: List[usize] = []
     let last: usize = 0
     for k in 0..unit.mods.len() - 1:
-        at := &unit.mods[k]
-        let (m, bodies) = checked_module(built.unit, at, &built.scopes[k], &built.heads[k], told)
+        let (m, bodies) = checked_in(&unit, &built, k, told)
         all_taken(&functions(bodies))
         out.push(m.known.ls.work - last)
         last = m.known.ls.work

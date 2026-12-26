@@ -602,6 +602,11 @@ tests:
         assert(found[3][0].contains("repl#2"))
         assert(found[4][0].starts_with("unknown-type"))
 
+    it("says nothing of a projection from a type that has its own error"):
+        found := session_codes(&["fn f(r: Lost::Out) -> void: pass\n"])
+        assert_equal(found[0].len(), 1, reason=found[0].join("; "))
+        assert(found[0][0].starts_with("unknown-type"), reason=found[0][0])
+
     it("a session is one module: an input redeclares no name of another"):
         first := "struct Taken:\n    x: i32\nfn helper() -> void: pass\n"
         found := session_codes(

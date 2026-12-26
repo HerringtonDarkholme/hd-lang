@@ -972,9 +972,9 @@ impl Bounds:
         self.holds_any[d] = found
         found
 
-    # Whether a type that `goal` names has the head of one that may have any
-    # trait. Cost: a visit of each part, when a proof fails.
-    fn may_have_any(&mut self, goal: TraitRef) -> bool:
+    ## Whether a type that `goal` names has the head of one that may have any
+    ## trait. Cost: a visit of each part, when a proof fails.
+    pub fn may_have_any(&mut self, goal: TraitRef) -> bool:
         if self.poisoned.contains(&NONE):
             return true
         let mut work = [goal.self_ty, self.u.names.pool.list_items(goal.args)...]
@@ -1317,6 +1317,12 @@ impl Bounds:
             && !pool.has_param(t)
             && !pool.has_opaque(t)
         )
+
+    ## Whether what this body proved of types that mean the same in every body
+    ## holds in each: no implementation has a place, no `where` condition of
+    ## the body may be what proved it, and no proof marks the body it is for.
+    pub fn proves_for_all(&self) -> bool:
+        self.view.hidden.extents.is_empty() && !self.wheres && !self.regional && !self.excused
 
     ## The normal form of `t`, when [`Bounds.keep_normal`] was told it.
     pub fn normal_of(&self, t: u32) -> u32?:

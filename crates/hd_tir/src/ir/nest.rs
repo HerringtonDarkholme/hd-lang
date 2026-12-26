@@ -18,10 +18,6 @@ pub struct Nest {
     exit: Vec<u32>,
     /// The instructions in preorder.
     order: Vec<u32>,
-    /// Each loop's own instructions, those whose innermost loop it is,
-    /// in index order: `own[own_at[l]..own_at[l + 1]]`.
-    own_at: Vec<u32>,
-    own: Vec<u32>,
 }
 
 impl Nest {
@@ -69,14 +65,7 @@ impl Nest {
         let exit = (0..n)
             .map(|i| entry[i].saturating_add(size[i] - 1))
             .collect();
-        let (own_at, own) = buckets(n, |i| topo.loop_of[i]);
-        Self {
-            entry,
-            exit,
-            order,
-            own_at,
-            own,
-        }
+        Self { entry, exit, order }
     }
 
     /// Instruction `i`'s preorder number, `NONE` under no root.
@@ -96,12 +85,6 @@ impl Nest {
     #[must_use]
     pub fn preorder(&self) -> &[u32] {
         &self.order
-    }
-
-    /// The instructions whose innermost loop is `l`, in index order.
-    #[must_use]
-    pub fn own(&self, l: u32) -> &[u32] {
-        &self.own[self.own_at[l as usize] as usize..self.own_at[l as usize + 1] as usize]
     }
 }
 
@@ -148,45 +131,4 @@ pub fn csr(n: usize, pairs: impl Iterator<Item = (u32, u32)> + Clone) -> (Vec<u3
         fill[r as usize] += 1;
     }
     (at, out)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::ir::{BodyKind, PrimOp, TirBuilder};
-    use hd_base::{DefId, NodeIdx};
-    use hd_types::Ty;
-
-    /// `s0; loop { s1; if s1 { break }; s2 }; s3`: the loop holds its
-    /// body's instructions, not those around it.
-    #[test]
-    fn a_loop_owns_its_body() {
-        let n = NodeIdx::from_raw(1);
-        let us = Ty::prim(hd_types::Prim::Usize);
-        let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
-        let root = b.open_block();
-        let one = b.const_value(us, 1);
-        let s0 = b.prim(PrimOp::Add as u32, &[one, one], us, n);
-        let lp = b.open_loop();
-        let body = b.open_block();
-        let s1 = b.prim(PrimOp::Lt as u32, &[s0, one], Ty::BOOL, n);
-        let tb = b.open_block();
-        b.emit(Tag::Break, lp.0.raw(), NONE, Ty::NEVER, n);
-        let then = b.close_block(tb, None, Ty::VOID, n);
-        let eb = b.open_block();
-        let els = b.close_block(eb, None, Ty::VOID, n);
-        let arms = b.refs_record(&[then, els]);
-        b.emit(Tag::If, s1.0, arms, Ty::VOID, n);
-        let s2 = b.prim(PrimOp::Add as u32, &[s0, one], us, n);
-        let body = b.close_block(body, None, Ty::VOID, n);
-        let l = b.close_loop(lp, body, Ty::VOID, n);
-        let s3 = b.prim(PrimOp::Add as u32, &[s0, one], us, n);
-        let root = b.close_block(root, Some(s3), us, n);
-        let b = b.finish(root, &[]).expect("verifies");
-        let topo = Topology::new(&b);
-        let nest = Nest::new(&b, &topo);
-        let [s0, s1, s2, s3, l] = [s0, s1, s2, s3, l].map(|r| r.0);
-        assert!(nest.own(l).contains(&s1) && nest.own(l).contains(&s2));
-        assert!(!nest.own(l).contains(&s0) && !nest.own(l).contains(&s3));
-    }
 }

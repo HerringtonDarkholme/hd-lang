@@ -1,0 +1,131 @@
+## Which calls may run a callee's exclusive copy (#1118): a copy that
+## relies on parameters no alias reaches while it runs. A port of
+## `hd_tir::own::{exclusive_call, exclusive_loans, forwarded_local}`.
+##
+## Cost: one pass over a body for its loans; a call costs its relied
+## arguments, each a place.
+use pkg.own.promote.suspends
+use pkg.tir.body.{Body, LOAN_ACTIVATE, LOAN_EXCL, Proj, is_const}
+use pkg.tir.facts.params
+use pkg.tir.tag.{CALL, LOAN_BEGIN, READ, REF}
+
+## What [`exclusive_call`] reads of a whole body, made once for its calls.
+pub struct Loans:
+    ## The values it loans exclusively, sorted.
+    pub values: List[u32]
+    suspends: bool
+
+pub fn exclusive_loans(b: &Body) -> Loans:
+    let mut values: List[u32] = []
+    for i in 0..b.len():
+        if b.tags[i] == LOAN_BEGIN && b.b[i] & (LOAN_EXCL | LOAN_ACTIVATE) != 0:
+            values.push(b.a[i])
+    values.sort()
+    Loans { values, suspends: suspends(b) }
+
+## Whether call `at` of `b` may run a copy that relies on the exclusive
+## parameters `relies`: each of those arguments is loaned exclusively for
+## the call, forwards a parameter `b` itself relies on, one of `own`, or
+## refers to a part of a local no closure captures. A body that suspends
+## holds no argument that long.
+pub fn exclusive_call(b: &Body, at: usize, relies: u64, own: u64, loaned: &Loans) -> bool:
+    if b.tags[at] != CALL || loaned.suspends:
+        return false
+    args := b.call_args(at)
+    for k in 0..64usize:
+        if relies & (1 << u64(k)) == 0:
+            continue
+        let .Some(v) = args.get(k) else:
+            return false
+        if is_const(v):
+            return false
+        if loaned.values.binary_search(&v).is_ok():
+            continue
+        match forwarded_local(b, usize(v)):
+            .Some(l) =>
+                if !relied(b, l, own):
+                    return false
+            .None =>
+                if !refers_to_own_local(b, usize(v)):
+                    return false
+    true
+
+# Whether local `l` is a parameter in `own`.
+fn relied(b: &Body, l: u32, own: u64) -> bool:
+    match params(b).position(fn(p: &u32): *p == l):
+        .Some(k) => k < 64 && own & (1 << u64(k)) != 0
+        .None => false
+
+# A closure's capture is the only way to a local besides the call.
+fn refers_to_own_local(b: &Body, i: usize) -> bool:
+    if b.tags[i] != REF:
+        return false
+    let .Some(place) = b.decode_place(b.a[i]) else:
+        return false
+    match place.root:
+        .Local(l) => !b.cap_local.contains(&l) && place.proj.all(is_part)
+        _ => false
+
+fn is_part(p: &Proj) -> bool:
+    match p:
+        .Field(_) => true
+        .Variant(_) => true
+        .Deref => false
+
+# The local whose reference value `i` passes on: a read of all of it, or a
+# reference to a part of its referent.
+fn forwarded_local(b: &Body, i: usize) -> u32?:
+    if b.tags[i] == READ:
+        return whole_read(b, i)
+    if b.tags[i] != REF:
+        return .None
+    place := b.decode_place(b.a[i])?
+    if place.proj.get(0) != .Some(.Deref) || !place.proj.slice(1, place.proj.len()).all(is_part):
+        return .None
+    match place.root:
+        .Local(l) => .Some(l)
+        .Value(v) if !is_const(v) => whole_read(b, usize(v))
+        _ => .None
+
+# The local value `i` reads whole.
+fn whole_read(b: &Body, i: usize) -> u32?:
+    if b.tags[i] != READ:
+        return .None
+    place := b.decode_place(b.a[i])?
+    match place.root:
+        .Local(l) if place.proj.is_empty() => .Some(l)
+        _ => .None
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.tir.body.{L_PARAM, Place, READ_COPY}
+    use pkg.tir.builder.builder
+    use pkg.types.pool.{EMPTY_LIST, I32, VOID, new_pool}
+
+    it("a call relies on what its caller lends nobody else"):
+        let mut pool = new_pool()
+        i := u32(I32)
+        at := pool.reference(i, true, false)
+        let mut b = builder(1, 0)
+        root := b.open_block()
+        given := b.local(at, 0, L_PARAM, 0)
+        own := b.local(i, 0, 0, 0)
+        # The parameter as it is, then a reference to a local.
+        passed := b.get(given, READ_COPY, at, 0)
+        first := b.call(&.Item(9, EMPTY_LIST), &[passed], &.None, VOID, 0)
+        place := b.place(&Place { root: .Local(own), proj: [] })
+        made := b.emit(REF, place, 0, at, 0)
+        second := b.call(&.Item(9, EMPTY_LIST), &[made], &.None, VOID, 0)
+        lent := b.get(given, READ_COPY, at, 0)
+        loan := b.emit(LOAN_BEGIN, lent, LOAN_EXCL, VOID, 0)
+        third := b.call(&.Item(9, EMPTY_LIST), &[lent], &.None, VOID, 0)
+        end := b.close_block(root, loan, VOID, 0)
+        body := b.finish(end, &[], &[]).unwrap()
+        loans := exclusive_loans(&body)
+        assert_equal(loans.values.clone(), [lent])
+        assert(!exclusive_call(&body, usize(first), 1, 0, &loans))
+        assert(exclusive_call(&body, usize(first), 1, 1, &loans))
+        assert(exclusive_call(&body, usize(second), 1, 0, &loans))
+        assert(exclusive_call(&body, usize(third), 1, 0, &loans))
+        # An argument it does not have.
+        assert(!exclusive_call(&body, usize(third), 2, 3, &loans))

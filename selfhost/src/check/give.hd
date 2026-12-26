@@ -85,6 +85,9 @@ let CHECKED: u8 = 0
 let REFUSED: u8 = 1
 let DECLINED: u8 = 2
 
+# Why a module that two files give is not checked.
+let TWICE: string = "ruled out: two files of one module (the package reader reports them)"
+
 ## The bodies of the modules of `unit`, whose build is `built`, made with
 ## `store`, and what the build recorded of them, `parts`. They may be some of
 ## the unit's: then no other holds a public function that is always copied
@@ -165,8 +168,8 @@ pub fn checked_bodies(
         twice := files[&unit.mods[k].path] > 1
         if twice:
             out.take_blob(encode_rows(&[]))
-            out.str("two files of one module")
-            write_derived(names, &Derived { left: .Some("two files of one module") }, &mut out)
+            out.str(TWICE)
+            write_derived(names, &Derived { left: .Some(TWICE) }, &mut out)
         else:
             out.take_blob(encode_rows(&errors[k].rows))
             out.str(errors[k].left.iter().next().map(fn(why): *why).unwrap_or(""))

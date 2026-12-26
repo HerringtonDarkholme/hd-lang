@@ -783,7 +783,7 @@ pub fn void_final(ck: &mut Ck, v: u32, t: u32, n: usize) -> Result[void, Decline
 pub fn no_propagation(ck: &mut Ck, t: u32, ret: u32, n: usize) -> Result[(u32, u32), Declined]:
     if spoiled(ck, t) || spoiled(ck, ret):
         return .Ok(error_value(ck, n))
-    let (kind, args) = ck.names.pool.adt(t).unwrap_or((NONE, EMPTY_LIST))
+    let (kind, _) = ck.names.pool.adt(t).unwrap_or((NONE, EMPTY_LIST))
     result := ck.names.known.result
     fits := kind == ck.names.known.option || kind == result
     if !fits && ck.is_open(ret):
@@ -1136,7 +1136,11 @@ impl Failed:
             .Some(found) => leaf = found
             # Only what the implementation binds differs.
             .None if !bindings.is_empty() => pass
-            .None => return .Err(UNPROVED)
+            .None =>
+                if ck.m.bounds.may_have_any(asked):
+                    meet_declared(ck)
+                    return .Ok(())
+                return .Err(UNPROVED)
         if keyed(ck, t, leaf):
             return .Ok(())
         told := why != .Written && self.written.contains(&(stmt, t))
@@ -1292,6 +1296,9 @@ pub fn position(ck: &Ck, n: usize) -> string:
         return "value"
     if [LITERAL_PATTERN, RANGE_PATTERN, TUPLE_PATTERN].contains(&ck.src.kind(n)):
         return "pattern"
+    # A compound assignment stores what its operator gives.
+    if ck.src.kind(n) == ASSIGNMENT_STMT:
+        return "assignment"
     parents := above(ck)
     let at = n
     while at != 0:
@@ -1664,6 +1671,14 @@ fn closure(c: bool) -> void:
                 reason=body,
             )
 
+    it("reports a type without a trait after one that may have any"):
+        # `P` names an unknown trait, so it may have any (`grammar.recovery.item`).
+        source := "trait Show:\n    fn show(&self) -> i32\n\nstruct P: pass\n\nstruct Q: pass\n\nimpl Lost for P\n\nfn see[T < Show](a: T) -> void: pass\n\nfn f(p: P, q: Q) -> void:\n    see(p)\n    see(q)\n"
+        assert(
+            errors(source).contains("14 unsatisfied-trait-bound: Q does not implement Show"),
+            reason=errors(source),
+        )
+
     it("names the part of a type that lacks the trait"):
         source := "trait Show:\n    fn show(&self) -> i32\n\nstruct Pair[T]:\n    a: T\n\nimpl[T < Show] Show for Pair[T]:\n    fn show(&self) -> i32: 1\n\nfn see[T < Show](a: T) -> void: pass\n\nfn f(p: Pair[bool]) -> void:\n    see(p)\n    see(p)\n"
         why := "Pair[bool] does not implement Show, since bool does not implement Show"
@@ -1831,6 +1846,19 @@ fn closure(c: bool) -> void:
                 .split("\n")
                 .count(),
             1,
+        )
+
+    it("says once that a local function's result has several sources"):
+        # ref.dep.elide: the written signature's check and the function's say it.
+        source := "fn f() -> void:\n    fn view(a: &i32, b: &i32) -> &i32: a\n    pass\n"
+        assert_equal(
+            errors(source)
+                .split("\n")
+                .filter(fn(l): l.contains("ambiguous"))
+                .collect::[List[string]](),
+            [
+                "2 ambiguous-reference-source: the result may borrow from more than one reference parameter, and a local function writes no lifetime to name one; declare it outside this body",
+            ],
         )
 
     it("says of two counted references how to compare them"):

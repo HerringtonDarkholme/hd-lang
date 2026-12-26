@@ -239,6 +239,7 @@ use pkg.check.binds.{
     unpicked,
 }
 use pkg.check.goals.{
+    Made,
     PENDING,
     UNPROVED,
     choose,
@@ -362,6 +363,7 @@ use pkg.check.promote.{
     promoted_field,
     promoted_part,
 }
+use pkg.check.same.drop_same
 use pkg.check.store.{element_store, tuple_store}
 use pkg.check.step.step_body
 use pkg.check.suspend.{
@@ -811,6 +813,9 @@ pub struct Module:
     # result type, and those with no written row: their bodies decide them.
     pub open_results: Set[u32] = Set::new()
     pub open_rows: Set[u32] = Set::new()
+    # The rows of those that another job found, as an earlier input's of a
+    # REPL session: no body here says what they need.
+    pub given_rows: *mut Map[u32, u32] = box({})
     # What the functions of `open_rows` checked so far use, and the rows that
     # a body already asked for ([`row_now`]).
     pub used_rows: *mut Map[u32, Uses]
@@ -830,6 +835,12 @@ pub struct Module:
     pub known: *mut Known
     # By token, the symbol of its text, or `NONE` until a body asks.
     pub symbols: *mut List[u32]
+    # The calls of trait methods that forms made, by the method, the type and
+    # the first argument's.
+    pub made: *mut Map[(u32, u32, u32), *Made]
+    # The operands that calls of a trait took: the trait, the closed type, and
+    # the operand's type or its kind of literal, with the type it got.
+    pub taken: *mut Map[(u32, u32, u32, u8), u32]
     # The bounds proved for the module's bodies.
     pub bounds: *mut Bounds
     # The methods of the traits in the module's scope, by name: each trait
@@ -1342,6 +1353,8 @@ fn opened(
         projected: box(Projected::new()),
         known: told.known(u),
         symbols: box(List::filled(src.parse.tokens.kind.len(), NONE)),
+        made: box({}),
+        taken: box({}),
         bounds: solver,
         by_method,
         crowds: box({}),
@@ -1919,6 +1932,9 @@ pub struct Ck:
     # The open places where values join into their least common type, by
     # the type variable they join (`types.lct`).
     pub joins: Map[u32, List[Joined]] = {}
+    # Whether a joined value has the type that its place settled on, so its
+    # conversion is none ([`drop_same`]).
+    pub same: bool = false
     # The open type that is expected where the values of each variable of
     # [`Ck.joins`] go, which the body's bounds may solve before they join.
     pub awaited: Map[u32, u32] = {}
@@ -2576,6 +2592,7 @@ impl Ck:
                 C_ROW_SUBSUME
             else:
                 C_VARIANCE
+            self.same = self.same || how == C_IDENTITY
             kind := self.b.record(&[how, NONE])
             _ := self.b.fill(x.slot, COERCE, x.value, kind, var, x.syn)
 
@@ -5480,9 +5497,11 @@ impl Ck:
             .Prim(p) => .Prim(p)
             .Param => return family_method(self, solved, sym)
             .Any =>
-                # A closure's own type has the methods of its traits.
+                # A closure's own type has the methods of its traits, and a
+                # projection that nothing binds has those of its bounds.
                 own := match self.names.pool.get(solved):
                     .Closure(_, _, _, _, _, _) => true
+                    .Assoc(_, _, _, _) => !self.names.pool.has_infer(solved)
                     _ => solved == NEVER
                 if own:
                     return .Ok(.None)
@@ -7653,12 +7672,12 @@ impl Ck:
             return .Err("ruled out: bare variant pattern (the parser builds no other)")
         last := names[names.len() - 1]
         if names.len() > 1:
-            self.names_subject(&names.slice(0, names.len() - 1), def, p)
+            _ := self.names_subject(&names.slice(0, names.len() - 1), def, p)
         .Ok(last)
 
     # Reports the pattern `p` when its type, written by the tokens `names`, is
     # not the matched value's own, `def` (`flow.match.data.nominal`).
-    fn names_subject(&mut self, names: &List[u32], def: u32, p: usize) -> void:
+    fn names_subject(&mut self, names: &List[u32], def: u32, p: usize) -> bool:
         text := self.src.text(names[0])
         let of = NONE
         if names.len() == 1 && text == "Self":
@@ -7698,14 +7717,17 @@ impl Ck:
                                 .unwrap_or(NONE)
                         _ => pass
                 .None => pass
-        if of == def || failed_use(self, text):
-            return
+        if of == def:
+            return true
+        if failed_use(self, text):
+            return false
         written := [for t in names => self.src.text(*t)].join(".")
         if self.m.u.item(of).is_none():
             report(self, "unknown-type", p, "no type named `$written`")
-            return
+            return false
         wanted := self.names.display_name(def)
         report(self, "type-mismatch", p, "in pattern: expected $wanted, found $written")
+        false
 
     pub fn data_pattern(
         &mut self,
@@ -7716,6 +7738,9 @@ impl Ck:
     ) -> Result[What, Declined]:
         let mut parts: List[Part] = []
         let mut named: Set[u32] = Set::new()
+        # Whether the pattern names the value's struct; else its error is said,
+        # and nothing is known of what its fields bind.
+        let fits = true
         let count: usize? = match self.names.pool.adt(t):
             .Some((def, _)) =>
                 match self.m.u.item(def):
@@ -7723,7 +7748,7 @@ impl Ck:
                         match &item.data:
                             .Struct(fields, _) =>
                                 written := type_tokens(self.src, p)
-                                self.names_subject(&written, def, p)
+                                fits = self.names_subject(&written, def, p)
                                 .Some(fields.len())
                             .Enum(_, _, _) => .None
                             _ =>
@@ -7741,6 +7766,10 @@ impl Ck:
                 repeated_field(self, name, f)
                 _ := reject(self, f, seen)?
                 continue
+            if !fits:
+                seen.rejected = true
+                _ := reject(self, f, seen)?
+                continue
             let .Some((k, ty)) = pattern_field(self, t, name, f)? else:
                 _ := reject(self, f, seen)?
                 continue
@@ -7756,6 +7785,7 @@ impl Ck:
                 self.pattern(subs[0], ty, below, seen)?
             parts.push(Part { k, ty, at: word(f), pattern, short: subs.is_empty() })
         match count:
+            .Some(_) if !fits => .Ok(.Wild)
             .Some(n) => .Ok(.Data(word(n), parts))
             # A value of another kind has no field, and each one named is an
             # error.
@@ -8051,17 +8081,19 @@ impl Ck:
             taken.draft = .Some(replace(&mut self.b, builder(0, 0)).body)
             return .Err(REFUSED)
         match self.top:
-            .Some(top) => finish_statements(&mut self.b.body, &*topo, &loans, &mut top.first)?
-            .None => finish_places(&mut self.b.body, &*topo, &loans)?
+            .Some(top) =>
+                finish_statements(&mut self.b.body, &*topo, &loans, &mut top.first)?
+                if self.same:
+                    drop_same(&mut self.b.body, &mut top.first)?
+            .None =>
+                finish_places(&mut self.b.body, &*topo, &loans)?
+                if self.same:
+                    drop_same(&mut self.b.body, &mut [])?
         end := self.b.body.sub_root[0]
         modes := capture_modes(self, &crossing)?
-        match replace(&mut self.b, builder(0, 0)).finish(end, &modes, &[]):
-            .Ok(body) =>
-                let mut done = body
-                erase_deps(&mut done, &mut self.names.pool)
-                .Ok(done)
-            .Err(errs) =>
-                .Err("ruled out: verifier: ${errs[0].what} (the verifier takes each body)")
+        let mut done = replace(&mut self.b, builder(0, 0)).close(end, &modes)
+        erase_deps(&mut done, &mut self.names.pool)
+        .Ok(done)
 
 # [`finish_places`] of a module's initialization, which adds and folds
 # instructions: `first`, the first one of each statement, is kept to their

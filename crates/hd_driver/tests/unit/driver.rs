@@ -1269,9 +1269,9 @@ mod instantiation_chain_tests {
     /// each distinct type arguments make one instance of its enclosing
     /// item, which emits that sub-body. `n` types, each instantiating it
     /// twice, build `n` more instances than one type does, at n and 10n,
-    /// in dev and release. In release each call inlines its function's
-    /// copy, built once per instance (`OptEnv::lifted_body`) and not
-    /// once per call.
+    /// in dev. In release each call inlines the copy that the stage makes
+    /// of its function, once per instance (`selfhost/src/inline`, "makes
+    /// each callee once for a wide caller"), so no instance is left to build.
     #[test]
     fn each_local_instantiation_is_one_instance() {
         use std::fmt::Write as _;
@@ -1317,7 +1317,8 @@ mod instantiation_chain_tests {
             };
             let base = made(1);
             for n in [10, 100] {
-                assert_eq!(made(n) - base, n - 1, "{name}, n = {n}");
+                let more = if name == "dev" { n - 1 } else { 0 };
+                assert_eq!(made(n) - base, more, "{name}, n = {n}");
             }
         }
     }

@@ -10,7 +10,7 @@ fn total(left: &i32, right: &i32) -> i32:
 >   local $1 right: &i32 [param read]
 >   local $2 a: &i32 [read]
 >   local $3 b: &i32 [read]
->   %11 = Block %10 : i32
+>   %10 = Block %9 : i32
     by(left, right)
 >   %0 = Read borrow [$0] : &i32
 >   %1 = Read borrow [$1] : &i32
@@ -19,8 +19,7 @@ fn total(left: &i32, right: &i32) -> i32:
 >   %4 = Read copy [*$2] : i32
 >   %5 = Read copy [*$3] : i32
 >   %6 = Prim Add [%4 %5] : i32
->   %7 = Coerce %6 [Identity -] : i32
->   %8 = Break L0 %7 : never
->   %9 = Block - : i32
->   %10 = Scope %9 [] : i32
+>   %7 = Break L0 %6 : never
+>   %8 = Block - : i32
+>   %9 = Scope %8 [] : i32
 >   summary kept []

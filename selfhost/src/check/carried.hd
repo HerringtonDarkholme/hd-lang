@@ -151,7 +151,6 @@ impl Carried:
         let mut moving: List[u32] = []
         let mut work = [t]
         let mut parts: List[u32] = []
-        let own_bounds = false
         while true:
             let .Some(at) = work.pop() else:
                 break

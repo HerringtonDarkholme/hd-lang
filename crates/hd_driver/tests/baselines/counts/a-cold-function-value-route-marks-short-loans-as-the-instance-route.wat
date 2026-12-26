@@ -2,11 +2,11 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_with_capacity[string, string]" (func $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_with_capacity[string, string]" (param i32) (result i32 i32 i32 i32 i32 i64)))
-  (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]" (func $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]" (param i32 i32 i32 i32 i32)))
   (import "fixture" "rt:new/class-5" (func $rt:new/class-5 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
+  (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "rt:free_frame" (func $rt:free_frame (param i32)))
@@ -171,36 +171,16 @@
               local.set $f
               i64.const 0
               local.set $t5
+              local.get $t11
+              local.set $f
+              local.get $f
               i32.const 728 ;; &"key"
               i32.const 3
-              local.set $f
-              local.set $t6
-              local.get $t6
-              call $retain
               i32.const 731 ;; &"payload"
               i32.const 7
-              local.set $t7
-              local.set $t8
-              local.get $t8
-              call $retain
-              local.get $t11
-              local.set $t9
-              local.get $t9
-              local.get $t6
-              local.get $f
-              local.get $t8
-              local.get $t7
               call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]"
               i32.const 0
-              local.set $t6
-              i32.const 0
               local.set $f
-              i32.const 0
-              local.set $t8
-              i32.const 0
-              local.set $t7
-              i32.const 0
-              local.set $t9
               local.get $t11
               i32.load $heap
               local.set $f

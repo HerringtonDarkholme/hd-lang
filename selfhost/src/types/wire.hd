@@ -11,6 +11,7 @@
 ## with an explicit stack, so the native stack stays flat at any type
 ## depth (#2423). The bytes are the Rust writer's, byte for byte.
 use std.mem.replace
+use std.simd.Simd
 use pkg.hash.xxh3.Hash128
 use pkg.types.intern.{KINDS, NONE, Paths}
 use pkg.types.pool.{
@@ -118,9 +119,40 @@ impl Reader:
     ## A length, then that many bytes, copied out.
     pub fn blob(&mut self) -> List[u8]:
         n := usize(self.u32())
-        match self.take(n):
-            .Some(at) => self.bytes.slice(at, at + n)
-            .None => []
+        self.raw(n)
+
+    ## The next `n` bytes, copied out sixteen at a time: the published std's
+    ## `List.slice` copies each element on its own.
+    pub fn raw(&mut self, n: usize) -> List[u8]:
+        let .Some(at) = self.take(n) else:
+            return []
+        let mut out: List[u8] = List::filled(n, 0)
+        let k: usize = 0
+        while n - k >= 16:
+            Simd::[u8, 16]::load(&self.bytes, at + k).store(&mut out, k)
+            k += 16
+        while k < n:
+            out[k] = self.bytes[at + k]
+            k += 1
+        out
+
+    ## The next `n` words, each four bytes ([`Writer.words`]).
+    pub fn words(&mut self, n: usize) -> List[u32]:
+        if n > self.left() / 4:
+            self.bad = true
+            return []
+        let mut out: List[u32] = List::filled(n, 0)
+        let k: usize = 0
+        while n - k >= 4:
+            Simd::[u8, 16]::load(&self.bytes, self.pos + 4 * k)
+                .bitcast::[u32, 4]()
+                .store(&mut out, k)
+            k += 4
+        self.pos += 4 * k
+        while k < n:
+            out[k] = self.u32()
+            k += 1
+        out
 
     ## A blob that must be UTF-8; else the reader is bad and the text empty.
     pub fn str(&mut self) -> string:
@@ -194,13 +226,40 @@ impl Writer:
     ## Length then bytes.
     pub fn blob(&mut self, b: &List[u8]) -> void:
         self.u32(u32(b.len()))
-        for x in b:
-            self.bytes.push(*x)
+        self.raw(b)
+
+    ## `b` with no length before it, sixteen bytes at a time.
+    pub fn raw(&mut self, b: &List[u8]) -> void:
+        n := b.len()
+        let mut out: List[u8] = List::filled(n, 0)
+        let k: usize = 0
+        while n - k >= 16:
+            Simd::[u8, 16]::load(b, k).store(&mut out, k)
+            k += 16
+        while k < n:
+            out[k] = b[k]
+            k += 1
+        self.append(out)
 
     ## `bytes` as they are, in one copy.
     pub fn append(&mut self, bytes: List[u8]) -> void:
         let mut bytes = bytes
         self.bytes.append(&mut bytes)
+
+    ## Each word's four bytes, the lowest first: a block, four words at a
+    ## time, with no length before it.
+    pub fn words(&mut self, words: &List[u32]) -> void:
+        n := words.len()
+        let mut out: List[u8] = List::filled(4 * n, 0)
+        let k: usize = 0
+        while n - k >= 4:
+            Simd::[u32, 4]::load(words, k).bitcast::[u8, 16]().store(&mut out, 4 * k)
+            k += 4
+        while k < n:
+            for (j, b) in words[k].to_le_bytes().into_iter().enumerate():
+                out[4 * k + j] = b
+            k += 1
+        self.append(out)
 
     ## [`Writer.blob`] of bytes that nothing else reads: one block copy.
     pub fn take_blob(&mut self, b: List[u8]) -> void:
@@ -1076,6 +1135,26 @@ fn bytes_of(w: &TableWriter, paths: &Paths) -> List[u8]:
     out.bytes
 
 tests:
+    it("copies bytes and words as blocks of any length"):
+        for n in 0usize..40:
+            bytes := [for k in 0..n => u8(k * 7)]
+            words := [for k in 0..n => u32(k) * 0x0102_0304]
+            let mut w = writer()
+            w.u8(9)
+            w.blob(&bytes)
+            w.words(&words)
+            let mut each = writer()
+            for v in &words:
+                each.u32(*v)
+            assert_equal(w.bytes.slice(5 + n, 5 + 5 * n), each.bytes)
+            let mut r = reader(w.bytes)
+            _ := r.u8()
+            assert_equal(r.blob(), bytes)
+            assert_equal(r.words(n), words)
+            assert(r.ok() && r.at_end())
+            _ := r.words(1)
+            assert(!r.ok())
+
     use std.num.Integer
     use pkg.types.intern.{MEMBER}
     use pkg.types.pool.{BOOL, I32, REST, TUPLE, new_pool, sum}

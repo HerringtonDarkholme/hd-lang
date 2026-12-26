@@ -1,4 +1,6 @@
 # @dump: stdout
+# `Envelope` may have any trait while one of its implementations names none,
+# whatever its argument is, so the unknown name is the one error.
 
 struct Envelope[T]:
     value: T

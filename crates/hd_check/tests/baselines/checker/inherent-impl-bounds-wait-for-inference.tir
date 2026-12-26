@@ -36,7 +36,7 @@ pub fn fine() -> List[i32]:
 > error: main.hd:444..456: unsatisfied-trait-bound: f64 does not implement Ord; NaN is unordered; use `total_cmp` for a total order, e.g. `sort_by(fn(a, b): a.total_cmp(*b))`
 > error: main.hd:521..534: unsatisfied-trait-bound: f64 does not implement Ord; NaN is unordered; use `total_cmp` for a total order, e.g. `sort_by(fn(a, b): a.total_cmp(*b))`
 > error: main.hd:579..590: unsatisfied-trait-bound: f64 does not implement Ord; NaN is unordered; use `total_cmp` for a total order, e.g. `sort_by(fn(a, b): a.total_cmp(*b))`
-> error: main.hd:595..609: unsatisfied-trait-bound: f64 does not implement Ord; NaN is unordered; use `total_cmp` for a total order, e.g. `sort_by(fn(a, b): a.total_cmp(*b))`
 > error: main.hd:648..658: unsatisfied-trait-bound: f64 does not implement Hash
-> error: main.hd:663..681: unsatisfied-trait-bound: f64 does not implement Hash
 > error: main.hd:727..729: unsatisfied-trait-bound: f64 does not implement Hash
+> error: main.hd:749..776: unsatisfied-trait-bound: MapKeys[f64, usize] does not implement Iterator[&f64], since f64 does not implement Hash
+> error: main.hd:749..786: unsatisfied-trait-bound: MapIter[MapKeys[f64, usize], &f64, f64, closure fn(&f64) -> f64] does not implement Iterator[f64], since f64 does not implement Hash

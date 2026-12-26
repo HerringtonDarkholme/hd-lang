@@ -1,7 +1,6 @@
-## The templates of an item with generic local functions: a port of
-## `item_template` and `function_template` of `hd_tir::ir::lift`. Each
-## generic local function is an instance of its own, so an instance is made
-## from a body of its own part: the item's without those functions, or a
+## The templates of an item with generic local functions. Each generic
+## local function is an instance of its own, so an instance is made from a
+## body of its own part: the item's without those functions, or a
 ## function set's without the rest.
 ##
 ## Cost: one resolution per sub-body and one copy of the kept part, for any

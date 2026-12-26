@@ -3,7 +3,7 @@
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] FromIterator[T] for List[T].from_iter[char, std.text.Chars]" (func $"impl[T] FromIterator[T] for List[T].from_iter[char, std.text.Chars]" (param i32 i32 i32 i32) (result i32 i32 i32)))
-  (import "fixture" "impl[T < Clone] Clone for List[T].clone[char]" (func $"impl[T < Clone] Clone for List[T].clone[char]" (param i32) (result i32 i32 i32)))
+  (import "fixture" "impl[T < Clone] List[T] #2.cloned[char]" (func $"impl[T < Clone] List[T] #2.cloned[char]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[char]" (func $"impl[T] List[T].reserve_for[char]" (param i32 i32)))
   (import "fixture" "release_value[Parser]" (func $"release_value[Parser]" (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
@@ -247,7 +247,10 @@
     local.get $t0
     i32.const 8
     i32.add
-    call $"impl[T < Clone] Clone for List[T].clone[char]"
+    i32.const 0
+    local.get $t0
+    i32.load $heap offset=16
+    call $"impl[T < Clone] List[T] #2.cloned[char]"
     local.set $text.0
     local.set $text.1
     local.set $chars.buffer.ptr

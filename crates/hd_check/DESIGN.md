@@ -38,7 +38,7 @@ Section 1.6 states the interface between the two.
    as Zig (Sema to AIR) and Carbon (SemIR) do. TIR holds types,
    desugaring, explicit coercions, match decisions, cleanup scopes,
    suspension points and structured control flow. A generic instance is a TIR body with concrete types,
-   which `hd_mono::instantiate` makes from the checked one. The instruction
+   which `pkg.mono.instance.instantiate` makes from the checked one. The instruction
    catalog, builder and invariants are
    [crates/hd_tir/DESIGN.md §4.13.11](../hd_tir/DESIGN.md#41311-the-typed-ir-tir).
 2. **Data-oriented storage.** Types live in an InternPool; TIR is
