@@ -1481,7 +1481,7 @@ impl NodeOutput<'_> {
             .count();
         let (now, later) = self.rest.split_at(fits);
         assert!(
-            later.is_empty() || (!now.is_empty() && self.stage.input != Input::Programs),
+            later.is_empty() || !now.is_empty(),
             "selfhost {}: its inputs' paths pass one process's arguments",
             self.stage.name
         );

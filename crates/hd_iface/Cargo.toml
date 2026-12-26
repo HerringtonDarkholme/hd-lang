@@ -23,5 +23,7 @@ workspace = true
 
 [dev-dependencies]
 hd_iface = { path = ".", features = ["testing"] }
+hd_driver = { path = "../hd_driver" }
+hd_project = { path = "../hd_project" }
 hd_sched = { path = "../hd_sched" }
 hd_testkit = { path = "../hd_testkit" }
