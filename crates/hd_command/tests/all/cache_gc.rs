@@ -661,11 +661,13 @@ fn cache_shape_skips_only_the_stores_folded_directories() {
 
 /// Eight `hd check`s of one package at once, twice, leave the files one
 /// check leaves alone (#2842): each shard's log and lock, the run files
-/// and the package stage's image, with every entry in one pack, where one
-/// check has a pack for each answer of that stage and one for its build. The
-/// front stage's image is there before (`own_images`). Each entry is
+/// and the stages' images, in no more packs. One check has a pack for each
+/// answer of the package stage and one for its build. Each entry is
 /// published once; the runs that met share one pack each, which the last to
-/// leave merges, and it removes the claim files, `waits` and `group`. A stall, which a loaded machine may
+/// leave merges, and it removes the claim files, `waits` and `group`. A pack
+/// that the first run made before it met another stays, as when it runs alone.
+/// So how many there are depends on when the processes start; `hd_cache`'s
+/// tests of a group have the merge itself. A stall, which a loaded machine may
 /// cause, adds its log and nothing else. A run that reads a shard's total
 /// while another writes it does not know the total, so it asks for a
 /// collection, whose record is `obj/gc`. Runs that meet append more index
@@ -715,7 +717,13 @@ fn eight_checks_of_one_package_at_once_leave_the_files_of_one_check() {
     }
     files.retain(|name| name != "obj/gc");
     let mut want = shape(&alone);
-    want.dedup_by(|a, b| a == b && a.ends_with("*.pack"));
+    let packs = |files: &mut Vec<String>| {
+        let all = files.len();
+        files.retain(|name| !name.ends_with("*.pack"));
+        all - files.len()
+    };
+    let (made, most) = (packs(&mut files), packs(&mut want));
+    assert!((1..=most).contains(&made), "{made} packs, alone {most}");
     assert_eq!(files, want);
 }
 
