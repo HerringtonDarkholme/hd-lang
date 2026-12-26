@@ -1,6 +1,9 @@
 //! Host-only formatting of the checked collector's descriptor counters.
 use hd_base::SliceSort as _;
+use std::borrow::Cow;
+use std::cell::UnsafeCell;
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicU8, Ordering};
 
 use crate::host::Host;
 use wasmtime::{Instance, Store, Val};
@@ -64,17 +67,33 @@ fn exported(instance: Instance, store: &mut Store<Host>, name: &str) -> Option<u
 }
 
 /// The bytes of the `u64` counters whose address the export `pointer`
-/// answers and whose number the export `length` answers.
+/// answers and whose number the export `length` answers. A program with
+/// threads imports its heap, which they share, so its counters are copied.
 fn counters<'a>(
     instance: Instance,
     store: &'a mut Store<Host>,
     pointer: &str,
     length: &str,
-) -> Option<&'a [u8]> {
+) -> Option<Cow<'a, [u8]>> {
     let start = exported(instance, store, pointer)?;
     let bytes = exported(instance, store, length)?.checked_mul(8)?;
+    let place = start..start.checked_add(bytes)?;
+    if let Some(heap) = &store.data().workers.heap {
+        return Some(Cow::Owned(shared(heap.data().get(place)?)));
+    }
     let heap = instance.get_memory(&mut *store, "hd.heap")?;
-    heap.data(&*store).get(start..start.checked_add(bytes)?)
+    heap.data(&*store).get(place).map(Cow::Borrowed)
+}
+
+/// A copy of `bytes` of a heap that other threads may be writing.
+#[allow(unsafe_code)]
+fn shared(bytes: &[UnsafeCell<u8>]) -> Vec<u8> {
+    let read = |byte: &UnsafeCell<u8>| {
+        // SAFETY: the pointer is valid for as long as `byte` is borrowed, a
+        // `u8` has no alignment to keep, and this side only loads.
+        unsafe { AtomicU8::from_ptr(byte.get()) }.load(Ordering::Relaxed)
+    };
+    bytes.iter().map(read).collect()
 }
 
 impl Report {
@@ -154,7 +173,7 @@ impl Report {
             }
         }
         let counts = counters(instance, store, "hd.cycles.pointer", "hd.cycles.length")?;
-        self.format(counts)
+        self.format(&counts)
     }
 
     fn pairs(
@@ -169,7 +188,7 @@ impl Report {
             "hd.count.pairs.pointer",
             "hd.count.pairs.length",
         )?;
-        self.pair_rows(counts, previous)
+        self.pair_rows(&counts, previous)
     }
 
     pub fn pair_rows(
