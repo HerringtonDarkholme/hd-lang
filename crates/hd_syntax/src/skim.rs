@@ -5,9 +5,6 @@
 use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
 
-/// A byte range of a text: start and end.
-type Range = (u32, u32);
-
 /// A library `use` line past its path: whether it is `pub`, whether it is
 /// grouped, and each grouped name with the local name it binds
 /// (`use M.{a, b as c}` gives `(a, a)` and `(b, c)`).

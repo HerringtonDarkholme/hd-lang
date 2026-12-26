@@ -3,9 +3,9 @@
 
 use super::{
     Arc, CheckInput, CheckOut, CheckOutput, CheckedModule, EntryKind, ExtTask, Found, Goal,
-    Hash128, HashMap, Item, Lines, ModuleId, Mutex, NotImplemented, OwnerMap, Plans, Reader, Role,
-    Run, Spawn, Stage, TaskKind, UnitId, UnitImpls, Writer, is, join_sections, lock, parse_key,
-    u32_of, unit_stage,
+    Hash128, HashMap, Item, ModuleId, Mutex, NotImplemented, OwnerMap, Plans, Reader, Run, Spawn,
+    Stage, TaskKind, UnitId, UnitImpls, Writer, is, join_sections, lock, parse_key, u32_of,
+    unit_stage,
 };
 use crate::ide::Told;
 use crate::unit_stage::UnitGoal;
@@ -137,7 +137,8 @@ impl Run<'_> {
     pub(super) fn code_lines(&self, m: &str) -> Vec<u8> {
         let mut w = Writer::default();
         if let Some(m) = m.parse().ok().filter(|m| *m < self.skim.len()) {
-            let Lines { starts, len } = self.lines(m);
+            let skim = &self.skim_of(m).file;
+            let (starts, len) = (&skim.code_lines, skim.len);
             w.u32(len);
             w.len_of(starts);
             for at in starts {
@@ -145,14 +146,6 @@ impl Run<'_> {
             }
         }
         w.bytes
-    }
-
-    /// The module's code lines, which place the `check` entry's positions.
-    pub(crate) fn lines(&self, m: usize) -> Lines<'_> {
-        Lines {
-            starts: &self.skim_of(m).file.code_lines,
-            len: self.skim_of(m).file.len,
-        }
     }
 
     /// Which unit declares what: every module's path node.
