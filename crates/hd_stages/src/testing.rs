@@ -190,8 +190,9 @@ fn length(rest: &mut &[u8]) -> usize {
     }
 }
 
-/// The editor's stage's answer to `job`, from an instance of its own, with
-/// `serve` for what it asks.
+/// The answer to `job`, one of the page's editor's
+/// (`selfhost/src/bin/edit_stage.hd`), from an instance of its own, with `serve`
+/// for what it asks.
 ///
 /// # Errors
 /// The build holds no such stage, or it failed.
@@ -201,11 +202,11 @@ pub fn editor(
 ) -> Result<Vec<u8>, String> {
     static STAGE: OnceLock<Result<NodeStages, String>> = OnceLock::new();
     let stages = STAGE
-        .get_or_init(|| runner(Program::Lsp, crate::LSP))
+        .get_or_init(|| runner(Program::Edit, crate::EDIT))
         .as_ref()
         .map_err(Clone::clone)?;
     let none = Given::Unit(Box::default());
-    match stages.tool(Program::Lsp)?.run(job, none, serve)? {
+    match stages.tool(Program::Edit)?.run(job, none, serve)? {
         Given::Unit(columns) => columns[0]
             .clone()
             .ok_or("the stage gave no answer".to_owned()),

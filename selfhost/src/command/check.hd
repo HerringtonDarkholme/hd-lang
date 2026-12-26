@@ -127,7 +127,7 @@ impl Package for Here:
         for i in 0..texts.len():
             if texts[i] != self.before[i]:
                 changed.push((self.files[i].listed, texts[i]))
-        found := $.with(Launcher=self.launcher):
+        found := $.with(FsRead=self.read, Launcher=self.launcher):
             fixed!(self.levels.clone(), &changed)
         match found:
             .Ok(reports) => reports
@@ -173,10 +173,12 @@ fn fix!(
 
 tests:
     use pkg.command.machine.FakeLauncher
-    use pkg.diag.record.{Edit, Fix, Place, write_reports}
+    use pkg.command.testing.write_material
+    use pkg.diag.record.{Edit, Fix, Place, read_reports, write_reports}
+    use pkg.syntax.std_manifest.{MANIFEST, archive, identity}
     use pkg.types.wire.{Writer, reader, writer}
     use std.console.MemoryConsole
-    use std.fs.{MemoryFs, write_text}
+    use std.fs.{MemoryFs, write_bytes, write_text}
     use std.testing.it_each
 
     ## An error in `src/a.hd` whose fix-it puts an `a` first.
@@ -195,6 +197,7 @@ tests:
         let mut w = writer()
         match r.str():
             "check" =>
+                w.u8(0)
                 w.u64(3)
                 write_reports(&mut w, &(if r.u8() == 0: [] else: [found()]))
             "files" =>
@@ -209,6 +212,7 @@ tests:
                 changed := r.count() == 1
                 if changed && (r.str(), r.str()) != ("a.hd", "ab\n"):
                     return .Err("another text")
+                w.u8(0)
                 write_reports(&mut w, &(if changed: [] else: [report]))
         .Ok(w.bytes)
 
@@ -249,6 +253,52 @@ tests:
         ("lint --fix --tests", "101 b |error: `hd lint --fix` works on one whole package"),
     ], body=fn!(row: (string, string)):
         said := ran!(row._0)
+        assert(said.starts_with(row._1), said)
+    )
+
+    ## A compiler that asks for the links of the package in `/w`, and reports
+    ## what it hears of them.
+    fn asks(job: List[u8]) -> Result[List[u8], string]:
+        std := archive(MANIFEST, "native-std-manifest", &[])
+        let mut r = reader(job)
+        let mut w = writer()
+        match r.str():
+            "std" =>
+                for text in ["/std", "/std/m", "reinstall"]:
+                    w.str(text)
+                w.hash(identity(&std).unwrap()._0)
+            "check" =>
+                w.u8(1)
+                write_material(&mut w, "shop", "/w", &["src/lib.hd"], &["shop"], "money", "/m")
+            _ =>
+                let mut reply = reader(r.blob())
+                let mut errors = reader(reply.blob())
+                let mut reports = read_reports(&mut errors)
+                for _ in 0..reply.count():
+                    reports.push(error("${reply.str()} ${reply.str()} ${reply.u8()}"))
+                w.u8(0)
+                w.u64(1)
+                write_reports(&mut w, &reports)
+        .Ok(w.bytes)
+
+    it_each("lint hears of each link that leads to nothing", [
+        ("## Of [`gone`] and [`shown`].", "error: shop gone 0\n"),
+        ("## @include(\"a.md\")", "error: src/lib.hd:1:1: doc-include: cannot include `a.md`"),
+    ], body=fn!(row: (string, string)):
+        console := MemoryConsole::new()
+        disk := MemoryFs::new()
+        $.with(
+            Console=console,
+            FsRead=disk,
+            FsWrite=disk,
+            Launcher=box(FakeLauncher { compiled: asks }),
+        ):
+            for directory in ["/w/src", "/std"]:
+                $.use(FsWrite).create_dir_all!(Path(directory)).unwrap()
+            write_bytes!(Path("/std/m"), archive(MANIFEST, "native-std-manifest", &[])).unwrap()
+            write_text!(Path("/w/src/lib.hd"), "${row._0}\npub fn shown() -> void: pass\n").unwrap()
+            assert_equal(run!("lint", []), 101)
+        said := console.error_output().join("")
         assert(said.starts_with(row._1), said)
     )
 

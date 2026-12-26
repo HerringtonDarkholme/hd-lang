@@ -176,14 +176,6 @@ impl Reporter {
         errors > 0
     }
 
-    /// A JSON line that is no diagnostic, such as a test object; nothing in
-    /// text mode.
-    pub(crate) fn json_line(&self, json: &str) {
-        if self.json {
-            self.write(&format!("{json}\n"));
-        }
-    }
-
     /// An error with no code, such as a rejected command line, and the end
     /// of the command with status 101 (`cli.exit.hd-failure`).
     pub(crate) fn fail(&mut self, message: &str) -> std::process::ExitCode {

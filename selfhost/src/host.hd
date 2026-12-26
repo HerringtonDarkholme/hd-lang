@@ -62,6 +62,10 @@ pub trait Launcher:
     ## each holds: the bytes of its answer, or why it has none. The driver is
     ## still in Rust; once it is hd, these jobs are calls of it.
     fn compile!(*mut self, job: List[u8]) -> Result[List[u8], string]
+    ## Has the line editor of the terminal go on with `said`, and gives what
+    ## happened at its keys next; `pkg.command.prompt` says what each holds. A
+    ## build that runs programs on Node has none.
+    fn prompt!(*mut self, said: List[u8]) -> Result[List[u8], string]
     ## How many threads the command uses when no flag says it (`cli.jobs.env`,
     ## `cli.jobs.default`).
     fn default_jobs(&self) -> u32

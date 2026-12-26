@@ -12,19 +12,16 @@ mod asked;
 mod caps;
 mod check_cmd;
 mod disk;
-mod doc_cmd;
-mod doc_facts;
 mod doc_include;
-mod doc_stage;
+mod doc_job;
 mod durable_cmd;
-mod editor;
 mod engine;
 mod host_text;
 mod install_cmd;
 mod launcher;
 mod linter;
 #[cfg(any(unix, windows))]
-mod lsp_cmd;
+mod lsp_job;
 mod native_assets;
 #[cfg(feature = "wasmtime")]
 mod native_fetch;
@@ -54,6 +51,8 @@ mod jobs_tests {
 }
 #[cfg(any(unix, windows))]
 mod process_job;
+#[cfg(feature = "wasmtime")]
+mod prompt;
 mod repl;
 mod report;
 mod snapshot_update;
@@ -204,11 +203,11 @@ fn dispatch_command() -> ExitCode {
         // `cli.repl.open.terminal`: `hd` with no arguments on a terminal
         // opens the REPL. `cli.stdin.program`: without a terminal, it runs
         // standard input as a single-file program.
+        if std::io::stdin().is_terminal() {
+            return launcher::command(&["--terminal".into()]);
+        }
         if let Err(error) = selfhost::install() {
             return fail(&error);
-        }
-        if std::io::stdin().is_terminal() {
-            return repl_command();
         }
         return run_stdin_command();
     };
@@ -235,16 +234,12 @@ fn dispatch_command() -> ExitCode {
             ExitCode::SUCCESS
         }
         ("test", rest) => test_cmd::command(rest),
-        ("--repl", rest) => repl_script_command(rest),
         ("install", rest) => install_cmd::install(rest),
         ("uninstall", rest) => install_cmd::uninstall(rest),
         ("--installed", rest) => install_cmd::run(rest),
         ("run", rest) => run_command(rest),
         ("resume", rest) => durable_cmd::command(rest),
         ("build", rest) => build_command(rest),
-        ("doc", rest) => doc_cmd::command(rest),
-        #[cfg(any(unix, windows))]
-        ("lsp", rest) => lsp_cmd::command(rest),
         ("fix", _) => fail("`fix` is no command of hd; `hd help` lists them"),
         _ if arguments
             .iter()
@@ -264,62 +259,10 @@ fn dispatch_command() -> ExitCode {
     }
 }
 
-/// `hd` on a terminal (`cli.repl.open.terminal`): the REPL, which runs on
-/// wasmtime only.
-#[cfg(feature = "wasmtime")]
-fn repl_command() -> ExitCode {
-    repl::command()
-}
-
-/// `hd` on a terminal, in a build without wasmtime, which the REPL needs.
-#[cfg(not(feature = "wasmtime"))]
-fn repl_command() -> ExitCode {
-    fail(
-        "the REPL runs on wasmtime, and this build of hd has none; rebuild with `--features wasmtime`",
-    )
-}
-
-/// `hd --repl [--engine NAME] FILE` (`cli.repl.script`): a session whose
-/// inputs are the lines of FILE, run on the selected engine.
-fn repl_script_command(args: &[OsString]) -> ExitCode {
-    let mut script: Option<PathBuf> = None;
-    let mut flags = Flags::default();
-    let mut i = 0;
-    while i < args.len() {
-        match flags.take(args, &mut i, &[Flag::Engine]) {
-            Ok(true) => continue,
-            Ok(false) => {}
-            Err(error) => return fail(&error),
-        }
-        if script.is_none() && !args[i].to_string_lossy().starts_with('-') {
-            script = Some(PathBuf::from(&args[i]));
-            i += 1;
-        } else {
-            return usage();
-        }
-    }
-    // The REPL's own engine is wasmtime, so it is the default when neither
-    // `--engine` nor HD_ENGINE names one (`cli.repl.script.engine`).
-    let engine = match flags.engine {
-        Some(kind) => kind,
-        None if std::env::var_os("HD_ENGINE").is_none_or(|v| v.is_empty()) => {
-            engine::EngineKind::Wasmtime
-        }
-        None => match engine::from_env() {
-            Ok(kind) => kind,
-            Err(error) => return fail(&error),
-        },
-    };
-    let Some(script) = script else {
-        return usage();
-    };
-    repl::script(&script, engine)
-}
-
 /// Follow command dispatch: a FILE after a command is not a program run.
 fn compiles(command: &str, arguments: &[OsString]) -> bool {
     match command {
-        "run" | "build" | "test" | "doc" | "lsp" | "--repl" => true,
+        "run" | "build" | "test" => true,
         "install" => !arguments.iter().any(|a| a == "--list"),
         "uninstall" | "--installed" => false,
         "--version" | "cache" => false,
@@ -805,26 +748,13 @@ pub(crate) fn build_goal(
     profile: BuildProfile,
     rep: &mut Reporter,
 ) -> Result<Output, ExitCode> {
-    build_goal_with(program, goal, profile, false, rep)
-}
-
-/// [`build_goal`], with `doc_scopes` asking for each module's scope in the
-/// output (`hd doc` resolves its links in them). Such a build emits no
-/// module that runs, so it keeps the program's default pipeline.
-pub(crate) fn build_goal_with(
-    program: &disk::Program,
-    goal: &Goal,
-    profile: BuildProfile,
-    doc_scopes: bool,
-    rep: &mut Reporter,
-) -> Result<Output, ExitCode> {
     let packages = program.packages();
     let pipeline = Pipeline {
         target: packages.target,
         level: packages.level,
         features: packages.features,
     };
-    build_goal_in(program, goal, (profile, pipeline), doc_scopes, rep)
+    build_goal_in(program, goal, (profile, pipeline), rep)
 }
 
 /// The optimization level `--release` selects (`cli.profile.pipeline.one`).
@@ -902,7 +832,7 @@ pub(crate) fn take_built() -> Vec<Pipeline> {
     BUILT.take()
 }
 
-/// [`build_goal_with`], with the pipeline chosen apart from the profile:
+/// [`build_goal`], with the pipeline chosen apart from the profile:
 /// `hd test --release` builds checked and runs the optimized pipeline
 /// (`cli.profile.pipeline.one`), and every build that runs is tuned for
 /// the engine that runs it.
@@ -910,13 +840,12 @@ pub(crate) fn build_goal_in(
     program: &disk::Program,
     goal: &Goal,
     settings: (BuildProfile, Pipeline),
-    doc_scopes: bool,
     rep: &mut Reporter,
 ) -> Result<Output, ExitCode> {
     // Print, then publish (`crates/hd_cache/DESIGN.md` §5.4): the entries
     // reach the disk when the store drops, after the diagnostics.
     let store = hd_cache::DeferredStore::new(disk_store());
-    build_goal_through(program, goal, settings, doc_scopes, rep, &store)
+    build_goal_through(program, goal, settings, rep, &store)
 }
 
 /// [`build_goal_in`] through `store`.
@@ -924,14 +853,13 @@ fn build_goal_through(
     program: &disk::Program,
     goal: &Goal,
     settings: (BuildProfile, Pipeline),
-    doc_scopes: bool,
     rep: &mut Reporter,
     store: &dyn hd_cache::CacheStore,
 ) -> Result<Output, ExitCode> {
     if rep.diags(&program.problems) {
         return Err(rep.finish(HD_FAILURE));
     }
-    let out = build_output(program, goal, settings, doc_scopes, store);
+    let out = build_output(program, goal, settings, store);
     let mut diags = report::from_output(&out, program.as_written.as_deref());
     diags.extend(caps::required(program, &out));
     report::relocate(&mut diags, |f| program.sources.display(f));
@@ -947,7 +875,6 @@ fn build_output(
     program: &disk::Program,
     goal: &Goal,
     (profile, pipeline): (BuildProfile, Pipeline),
-    doc_scopes: bool,
     store: &dyn hd_cache::CacheStore,
 ) -> Output {
     let clock = Wall(Instant::now());
@@ -964,8 +891,6 @@ fn build_output(
         target: pipeline.target,
         level: pipeline.level,
         features: pipeline.features,
-
-        doc_scopes,
         ..program.packages()
     };
     let out: Output = hd_driver::build_packages(&host, &program.package, &packages, goal);
@@ -1144,7 +1069,7 @@ impl Compiled<'_> {
         let goal = Goal::Program {
             entry: program.entry.clone(),
         };
-        let out = build_output(program, &goal, settings, false, store);
+        let out = build_output(program, &goal, settings, store);
         if out.wasm.as_deref() != Some(self.wasm.as_slice()) {
             return Vec::new();
         }
@@ -1211,7 +1136,7 @@ fn build_traced<'a>(
     let goal = Goal::Program {
         entry: program.entry.clone(),
     };
-    let out = build_goal_through(program, &goal, settings, false, rep, store)?;
+    let out = build_goal_through(program, &goal, settings, rep, store)?;
     if program.c_tables
         && let Some(root) = &program.package_dir
     {

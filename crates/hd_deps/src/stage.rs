@@ -391,13 +391,6 @@ pub fn capability_insertion(
     })
 }
 
-/// The version of the package in a directory of a worktree, if a tag of
-/// its commit gives one.
-pub fn package_version(directory: &Path) -> Result<Option<String>, String> {
-    let directory = utf8(directory)?;
-    shared(|stage| stage.run::<Result<Option<String>, String>>(&Job::PackageVersion { directory }))?
-}
-
 impl Sum {
     /// Reads an `hd.sum` (`module.sum.*`). When the stage itself fails, the
     /// error says so, at the first line.

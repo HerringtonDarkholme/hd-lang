@@ -25,16 +25,31 @@ use hd_cache::LockFile;
 use hd_host_abi::schema::Contract;
 use hd_run::{Consent, GrantValue, Grants, HostSetup, Limits, RunEnd};
 
+use crate::repl::Desk;
 use crate::{HD_FAILURE, disk, fail};
 
 #[cfg(feature = "wasmtime")]
 mod native;
 
 /// The commands that the program has. The others are still in Rust.
-pub(crate) const PORTED: [&str; 13] = [
-    "help", "--help", "add", "cache", "check", "clean", "fetch", "fmt", "lint", "new", "release",
-    "remove", "update",
+pub(crate) const PORTED: [&str; 16] = [
+    "help", "--help", "--repl", "add", "cache", "check", "clean", "doc", "fetch", "fmt", "lint",
+    "lsp", "new", "release", "remove", "update",
 ];
+
+/// Runs the program with the words `args` and its standard streams on `io`, in
+/// a unit test of its REPL, which is at `desk`.
+#[cfg(all(test, feature = "wasmtime"))]
+pub(crate) fn command_at(
+    args: &[&str],
+    io: hd_run_wasmtime::HostIo,
+    desk: &Arc<Desk>,
+) -> Result<RunEnd, String> {
+    let contract = hd_host_abi::schema::from_wasm(hd_stages::HD)?.unwrap_or_default();
+    let args = args.iter().map(|a| (*a).to_owned()).collect();
+    let image = crate::selfhost::program_image()?;
+    native::command(&image, &contract, &setup(&contract, args), io, desk)
+}
 
 /// Runs the command line `args` as the program does.
 pub(crate) fn command(args: &[OsString]) -> ExitCode {
@@ -84,7 +99,8 @@ fn setup(contract: &Contract, args: Vec<String>) -> HostSetup {
 #[cfg(feature = "wasmtime")]
 fn run_on_engine(contract: &Contract, host: &HostSetup) -> Result<RunEnd, String> {
     let image = crate::selfhost::program_image()?;
-    native::command(&image, contract, host, hd_run_wasmtime::HostIo::process())
+    let io = hd_run_wasmtime::HostIo::process();
+    native::command(&image, contract, host, io, &Arc::default())
 }
 
 #[cfg(not(feature = "wasmtime"))]
@@ -109,6 +125,8 @@ enum Asked {
     Target,
     DefaultEngine,
     Compile(Vec<u8>),
+    #[cfg(feature = "wasmtime")]
+    Prompt(Vec<u8>),
     Granted {
         members: Vec<String>,
         edited: Option<(String, String)>,
@@ -163,12 +181,15 @@ impl Answer {
     }
 }
 
-/// The launcher's own answer.
-fn launcher(asked: Asked) -> Answer {
+/// The launcher's own answer, to a program whose REPL is at `desk`.
+fn launcher(asked: Asked, desk: &Arc<Desk>) -> Answer {
+    let desk = Arc::clone(desk);
     match asked {
         Asked::Compile(job) => Answer::Later(Box::new(move || {
-            crate::asked::answer(&job).map(Value::Bytes)
+            crate::asked::answer(&job, &desk).map(Value::Bytes)
         })),
+        #[cfg(feature = "wasmtime")]
+        Asked::Prompt(said) => Answer::Later(Box::new(move || desk.prompt(said).map(Value::Bytes))),
         Asked::Granted { members, edited } => {
             Answer::Later(Box::new(move || granted(&members, edited.as_ref())))
         }
@@ -353,6 +374,7 @@ pub(crate) fn serve(mut flags: impl Iterator<Item = OsString>) -> ExitCode {
         let _ = writeln!(out, "{line}").and_then(|()| out.flush());
     };
     let mut files: Vec<Held> = Vec::new();
+    let desk = Arc::new(Desk::default());
     for line in std::io::stdin().lock().lines() {
         let Ok(line) = line else { break };
         let request: Request = match serde_json::from_str(&line) {
@@ -361,7 +383,7 @@ pub(crate) fn serve(mut flags: impl Iterator<Item = OsString>) -> ExitCode {
         };
         let id = request.id;
         let answer = match request.file {
-            None => launcher(request.ask),
+            None => launcher(request.ask, &desk),
             Some(file) => match files.get_mut(file) {
                 Some(held) => held.answer(request.ask),
                 None => Answer::Now(Err(format!("there is no lock file {file}"))),

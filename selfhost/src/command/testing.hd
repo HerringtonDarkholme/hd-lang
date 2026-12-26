@@ -3,6 +3,7 @@ use pkg.command.machine.FakeLauncher
 use pkg.deps.machine.Machine
 use pkg.deps.testing.{FakeMachine, json_repository}
 use pkg.host.Launcher
+use pkg.types.wire.Writer
 use std.console.MemoryConsole
 use std.fs.{Entry, FsError, FsRead, FsWrite, MemoryFs, create_dir_all, read_text, walk, write_text}
 use std.host.{Env, ScriptedEnv, ScriptedSys, Sys}
@@ -99,3 +100,36 @@ impl FsRead for Counted:
     fn canonicalize!(&self, path: Path) -> Result[Path, FsError]:
         self.asked.push("canonicalize $path")
         self.files.canonicalize!(path)
+
+## What a check of the package `name` in `directory` with
+## `files` says, which requires the package `key` in `required`.
+pub fn write_material(
+    w: &mut Writer,
+    name: string,
+    directory: string,
+    files: &List[string],
+    pages: &List[string],
+    key: string,
+    required: string,
+) -> void:
+    w.len(2)
+    for (key, name, directory, files) in [
+        ("", name, directory, files.clone()),
+        (key, key, required, ["src/lib.hd"]),
+    ]:
+        w.str(key)
+        w.str(name)
+        w.u8(0)
+        w.str(directory)
+        w.len(files.len())
+        for file in files:
+            w.str(file)
+            w.str(file)
+            w.u8(0)
+    # No executable but `src/main.hd`; then the pages, no scope and no unit.
+    w.len(0)
+    w.len(pages.len())
+    for page in pages:
+        w.str(*page)
+    w.len(0)
+    w.len(0)

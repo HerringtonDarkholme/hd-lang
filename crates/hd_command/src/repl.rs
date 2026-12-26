@@ -1,20 +1,15 @@
-//! The REPL (spec `cli.repl.*`, docs/compiler/live-execution.md): `hd` with no
-//! arguments on a terminal (`cli.repl.open.terminal`). It runs on wasmtime
-//! for terminal input; scripted sessions also run on Node.
+//! The session of a REPL (spec `cli.repl.*`, docs/compiler/live-execution.md)
+//! for the program `hd`, whose commands and rules say what to build and run
+//! (`selfhost/src/command/session.hd` has the jobs): the loaded package, the
+//! inputs, and the engine's [`ReplSession`], which holds the record of their
+//! host calls.
 //!
-//! Its rules are an hd program (`selfhost/src/lsp/repl.hd`): when an input is
-//! complete, what a command does, which inputs the session keeps, and what Tab
-//! offers. This reads lines, and builds and runs what that says.
-//!
-//! Two threads share the work. The main thread reads inputs at the prompt
-//! ([`Lines`]: rustyline on a terminal, a script in tests) and waits while
-//! an input runs; Ctrl-C then interrupts the input through its session's
-//! [`SessionStopper`]: an input that computes is stopped (`cli.repl.stop`), and
-//! one that waits on the host is cancelled at once, running its `defer`
-//! suites (`cli.repl.cancel`). The session picks which by the input's
-//! state. The session thread, with the stack a guest needs, owns the rules'
-//! program and the [`ReplSession`], and does one [`Job`] at a time: a line
-//! read, a word to complete, an input to run.
+//! A session has a thread, with the stack a guest needs, that does one job at a
+//! time. On a terminal Ctrl-C interrupts the input that runs through the
+//! session's [`SessionStopper`]: an input that computes is stopped
+//! (`cli.repl.stop`), and one that waits on the host is cancelled at once,
+//! running its `defer` suites (`cli.repl.cancel`). The session picks which by
+//! the input's state.
 //!
 //! Each input `N` builds as `repl#N` with `Goal::ReplInput`, importing
 //! completed inputs through the driver's initialized session ABI. Its
@@ -23,434 +18,238 @@
 //! for `:reload`.
 
 use std::collections::BTreeMap;
-use std::io::Write;
-use std::path::{Path, PathBuf};
-use std::process::ExitCode;
-use std::sync::mpsc;
+use std::io::Write as _;
+use std::path::PathBuf;
+use std::sync::{Mutex, PoisonError, mpsc};
+use std::thread::JoinHandle;
 use std::time::Instant;
 
+use hd_base::wire::{Reader, Writer};
+use hd_driver::diagnostics::{Diag, encode};
 use hd_driver::ide::{Answered, Ask, Query, analyze};
 use hd_driver::{Goal, Host, OptLevel};
 use hd_run::RunEnd;
 use hd_run::journal::End;
-use hd_stages::fields::{Answer, Job};
 
-use crate::editor::{Stage, ask_of, outcome, reply};
 use crate::engine::{EngineKind, HostIo, Ran, ReplSession, SessionStopper};
-use crate::{HD_FAILURE, Wall, disk, report};
-
+use crate::lsp_job::ask_of;
 #[cfg(feature = "wasmtime")]
-mod prompt;
+use crate::prompt::{self, Prompt};
+use crate::{Wall, disk, report};
 
-/// How large a session may grow: its journal's cap in bytes. Tests lower
-/// it.
-#[derive(Clone, Copy)]
-pub(crate) struct Bounds {
-    pub(crate) journal_cap: usize,
+/// What a session has of its process, or of its test.
+pub(crate) struct Given {
+    /// Where the session starts; the working directory when there is none.
+    cwd: Option<PathBuf>,
+    /// The engine of a test's session, whatever the program names.
+    kind: Option<EngineKind>,
+    /// The guest's standard streams.
+    io: HostIo,
+    /// The cap of the journal, in bytes.
+    journal_cap: usize,
+    /// Has Ctrl-C stop the input that runs. What it gives lives as long as the
+    /// session.
+    stops: Box<dyn FnOnce(SessionStopper) -> Box<dyn std::any::Any + Send> + Send>,
 }
 
-impl Default for Bounds {
-    fn default() -> Bounds {
-        Bounds {
+impl Default for Given {
+    fn default() -> Self {
+        Given {
+            cwd: None,
+            kind: None,
+            io: guest_io(),
             journal_cap: hd_run::journal::SESSION_CAP,
+            stops: Box::new(on_interrupt),
         }
     }
 }
 
-/// The way to the session thread for a job of the rules' program
-/// (`selfhost/src/lsp/job.hd`), which it answers when the job is done.
-#[derive(Clone)]
-pub(crate) struct Rules(mpsc::Sender<Asked>);
+/// This process's own streams, which the program `hd` shares.
+#[cfg(feature = "wasmtime")]
+fn guest_io() -> HostIo {
+    HostIo::process()
+}
+
+/// The program's streams, since this process's own are the program's way to it
+/// (`crate::launcher::serve`).
+#[cfg(not(feature = "wasmtime"))]
+fn guest_io() -> HostIo {
+    HostIo {
+        out: Box::new(Relay(1)),
+        err: Box::new(Relay(2)),
+        input: Some(Box::new(std::io::BufReader::new(Relay(3)))),
+    }
+}
+
+/// One of the standard streams of the program `hd`, by the kind of what it is
+/// asked.
+#[cfg(not(feature = "wasmtime"))]
+struct Relay(u8);
+
+#[cfg(not(feature = "wasmtime"))]
+impl std::io::Write for Relay {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let mut say = Writer::default();
+        say.u8(self.0);
+        say.blob(bytes);
+        crate::asked::ask(say.bytes).map_err(std::io::Error::other)?;
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[cfg(not(feature = "wasmtime"))]
+impl std::io::Read for Relay {
+    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+        let mut say = Writer::default();
+        say.u8(self.0);
+        say.u32(u32::try_from(into.len()).unwrap_or(u32::MAX));
+        let bytes = crate::asked::ask(say.bytes).map_err(std::io::Error::other)?;
+        let given = bytes.get(..into.len()).unwrap_or(&bytes);
+        into[..given.len()].copy_from_slice(given);
+        Ok(given.len())
+    }
+}
+
+/// Ctrl-C reaches the process as SIGINT only while an input runs: at the
+/// prompt the line editor reads it as a key. The handler stops or cancels the
+/// input that runs and never ends the process; a stop while none runs is
+/// dropped when the next input starts.
+#[cfg(feature = "wasmtime")]
+fn on_interrupt(stopper: SessionStopper) -> Box<dyn std::any::Any + Send> {
+    let kinds = [hd_run::signals::Kind::Interrupt];
+    match hd_run::signals::fallback(&kinds, move |_| stopper.stop()) {
+        Ok(subscription) => Box::new(subscription),
+        Err(error) => {
+            eprintln!("warning: Ctrl-C cannot stop an input: {error}");
+            Box::new(())
+        }
+    }
+}
+
+/// Only Wasmtime has a terminal's session.
+#[cfg(not(feature = "wasmtime"))]
+fn on_interrupt(_: SessionStopper) -> Box<dyn std::any::Any + Send> {
+    Box::new(())
+}
+
+/// The session of one run of the program `hd`, and the terminal's editor.
+#[derive(Default)]
+pub(crate) struct Desk {
+    given: Mutex<Given>,
+    running: Mutex<Option<Running>>,
+    #[cfg(feature = "wasmtime")]
+    prompt: Prompt,
+    /// Makes a test's lines, which it has in place of the terminal's.
+    #[cfg(feature = "wasmtime")]
+    lines: Mutex<Option<prompt::Open>>,
+}
 
 /// A job, and where its answer goes.
 type Asked = (Vec<u8>, mpsc::Sender<Result<Vec<u8>, String>>);
 
-impl Rules {
-    /// The answer to `job`. Cost: a job on another thread, which waits for
-    /// nothing while a line is read.
-    fn ask(&self, job: Job) -> Result<Vec<u8>, String> {
-        let (send, answer) = mpsc::channel();
-        let ended = || "the session ended".to_owned();
-        (self.0.send((job.finish(), send))).map_err(|_| ended())?;
-        answer.recv().map_err(|_| ended())?
+struct Running {
+    jobs: mpsc::Sender<Asked>,
+    thread: JoinHandle<()>,
+    /// What stops an input on Ctrl-C.
+    _stops: Option<Box<dyn std::any::Any + Send>>,
+}
+
+fn lock<T>(shared: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    shared.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Desk {
+    /// The desk of a test's session.
+    #[cfg(all(test, feature = "wasmtime"))]
+    fn new(given: Given, lines: prompt::Open) -> Self {
+        Desk {
+            given: Mutex::new(given),
+            lines: Mutex::new(Some(lines)),
+            ..Desk::default()
+        }
     }
 
-    /// What to do after `job`, whose answer says that.
-    fn next(&self, job: Job) -> Result<Next, String> {
-        let answer = self.ask(job)?;
-        let mut answer = Answer::new(&answer);
-        Ok(match answer.text()? {
-            "read" => Next::Read {
-                prompt: answer.text()?.to_owned(),
-                typed: answer.text()?.to_owned(),
-            },
-            "run" => Next::Run,
-            _ => Next::Quit,
+    /// Has the terminal's editor go on (`Launcher.prompt!`).
+    #[cfg(feature = "wasmtime")]
+    pub(crate) fn prompt(&self, said: Vec<u8>) -> Result<Vec<u8>, String> {
+        self.prompt.answer(said, || {
+            let lines = lock(&self.lines).take();
+            lines.unwrap_or_else(|| Box::new(prompt::editor))
         })
     }
 
-    /// `line` in color.
-    #[cfg(feature = "wasmtime")]
-    fn painted(&self, line: &str) -> Result<String, String> {
-        let mut job = Job::new("paint");
-        job.text(line);
-        Answer::new(&self.ask(job)?).text().map(str::to_owned)
-    }
-
-    /// Where the word before byte `at` of `line` starts, and what completes
-    /// it.
-    #[cfg(feature = "wasmtime")]
-    fn complete(&self, line: &str, at: usize) -> Result<(usize, Vec<String>), String> {
-        let mut job = Job::new("tab");
-        job.text(line);
-        job.number(at);
-        let answer = self.ask(job)?;
-        let mut answer = Answer::new(&answer);
-        Ok((answer.number()?, answer.texts()?))
-    }
-}
-
-/// What the rules say to do next.
-enum Next {
-    /// Read a line after `prompt`, with `typed` already there: the
-    /// indentation a continuation line starts with.
-    Read {
-        prompt: String,
-        typed: String,
-    },
-    /// Run what was read, and start again.
-    Run,
-    Quit,
-}
-
-/// What reading one line at a prompt gave.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Line {
-    Text(String),
-    /// Ctrl-C at the prompt: the input so far is dropped.
-    #[cfg(feature = "wasmtime")]
-    Interrupted,
-    /// Ctrl-D at an empty prompt, or the end of a script.
-    Eof,
-}
-
-/// Where the REPL reads its lines: the terminal's line editor, or in tests
-/// a script.
-pub(crate) trait Lines {
-    /// Reads one line after `prompt`, with `initial` already typed: the
-    /// indentation a continuation line starts with.
-    fn read(&mut self, prompt: &str, initial: &str) -> Line;
-    /// Remembers a line for the session's history (no history file).
-    fn remember(&mut self, line: &str);
-    /// Takes the way to the rules, for what a key press needs of them; `None`
-    /// at the session's end.
-    fn follow(&mut self, _rules: Option<Rules>) {}
-}
-
-/// The terminal's line editor, with the session's history in memory, and
-/// where warnings go while it reads a line: its external printer, which
-/// prints above the prompt and draws the line again (`cli.repl.warnings`).
-/// `None` when the terminal has no external printer; a warning then waits
-/// for the line to be read.
-#[cfg(feature = "wasmtime")]
-struct Editor {
-    editor: rustyline::Editor<prompt::Helper, rustyline::history::DefaultHistory>,
-    printer: Option<std::sync::mpsc::Sender<String>>,
-}
-
-#[cfg(feature = "wasmtime")]
-impl Editor {
-    fn new(
-        mut editor: rustyline::Editor<prompt::Helper, rustyline::history::DefaultHistory>,
-    ) -> Self {
-        let printer = editor.create_external_printer().ok().and_then(|mut out| {
-            use rustyline::ExternalPrinter as _;
-            // The printer's own thread: a print waits until the editor next
-            // polls its input, which a Tab completion still running holds
-            // up, so the completion never waits on it.
-            let (to, lines) = std::sync::mpsc::channel::<String>();
-            std::thread::Builder::new()
-                .name("hd-repl-warnings".into())
-                // cost: one thread per REPL session, idle but for warnings.
-                .spawn(move || {
-                    for line in lines {
-                        let _ = out.print(format!("{line}\n"));
-                    }
-                })
-                .ok()?;
-            Some(to)
-        });
-        Editor { editor, printer }
-    }
-}
-
-#[cfg(feature = "wasmtime")]
-impl Lines for Editor {
-    fn read(&mut self, prompt: &str, initial: &str) -> Line {
-        // Without a printer, a warning waits for the read: printed now it
-        // would land inside the line.
-        let (held, waiting) = std::sync::mpsc::channel();
-        crate::route_warnings(Some(self.printer.clone().unwrap_or(held)));
-        let line = match self.editor.readline_with_initial(prompt, (initial, "")) {
-            Ok(text) => Line::Text(text),
-            Err(rustyline::error::ReadlineError::Interrupted) => Line::Interrupted,
-            // Ctrl-D, or a terminal that went away.
-            Err(_) => Line::Eof,
+    /// Starts a session on `kind`: what the package around it reports, encoded.
+    /// An error among that starts none.
+    pub(crate) fn open(&self, kind: EngineKind, terminal: bool) -> Result<Vec<u8>, String> {
+        let given = std::mem::take(&mut *lock(&self.given));
+        let cwd = match given.cwd {
+            Some(cwd) => cwd,
+            None => std::env::current_dir().map_err(|e| format!("the working directory: {e}"))?,
         };
-        crate::route_warnings(None);
-        for warning in waiting.try_iter() {
-            eprintln!("{warning}");
+        let program = disk::load_session(&cwd)?;
+        let reports = encode(&program.problems);
+        if program.problems.iter().any(Diag::is_error) {
+            return Ok(reports);
         }
-        line
-    }
-
-    fn remember(&mut self, line: &str) {
-        let _ = self.editor.add_history_entry(line);
-    }
-
-    fn follow(&mut self, rules: Option<Rules>) {
-        if let Some(helper) = self.editor.helper_mut() {
-            helper.rules = rules;
-        }
-    }
-}
-
-/// The streams of a session: the guest's standard streams, and where the
-/// REPL writes diagnostics and its own messages.
-pub(crate) struct Streams {
-    pub(crate) io: HostIo,
-    pub(crate) diags: Box<dyn Write + Send>,
-}
-
-/// `hd` on a terminal: a session in the package around the working
-/// directory, or outside any package, until Ctrl-D or `:quit`.
-#[cfg(feature = "wasmtime")]
-pub(crate) fn command() -> ExitCode {
-    let cwd = match std::env::current_dir() {
-        Ok(cwd) => cwd,
-        Err(e) => return crate::fail(&format!("the working directory: {e}")),
-    };
-    let program = match disk::load_session(&cwd) {
-        Ok(program) => program,
-        Err(e) => return crate::fail(&e),
-    };
-    let mut rep = report::Reporter::stderr(false);
-    if rep.diags(&program.problems) {
-        return rep.finish(HD_FAILURE);
-    }
-    let config = rustyline::Config::builder().auto_add_history(false).build();
-    let mut editor = match rustyline::Editor::with_config(config) {
-        Ok(editor) => editor,
-        Err(e) => return crate::fail(&format!("the terminal: {e}")),
-    };
-    editor.set_helper(Some(prompt::Helper::new(prompt::color_enabled())));
-    let streams = Streams {
-        io: HostIo::process(),
-        diags: Box::new(std::io::stderr()),
-    };
-    // Ctrl-C reaches the process as SIGINT only while an input runs: at the
-    // prompt the line editor reads it as a key. The handler stops or
-    // cancels the input that runs and never ends the process; a stop while
-    // none runs is dropped when the next input starts.
-    let mut signal_subscription = Vec::new();
-    let on_start = |stopper: SessionStopper| match hd_run::signals::fallback(
-        &[hd_run::signals::Kind::Interrupt],
-        move |_| stopper.stop(),
-    ) {
-        Ok(subscription) => signal_subscription = subscription,
-        Err(error) => eprintln!("warning: Ctrl-C cannot stop an input: {error}"),
-    };
-    let bounds = Bounds::default();
-    let result = run(
-        &mut Editor::new(editor),
-        &cwd,
-        program,
-        streams,
-        bounds,
-        on_start,
-    );
-    drop(signal_subscription);
-    match result {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => crate::fail(&e),
-    }
-}
-
-/// The lines of a session script (`hd --repl FILE`): each input line is
-/// echoed after its prompt, as a terminal shows what a user typed, so the
-/// standard output is the session's transcript (`cli.repl.script.echo`).
-struct ScriptLines {
-    lines: std::vec::IntoIter<String>,
-}
-
-impl Lines for ScriptLines {
-    fn read(&mut self, prompt: &str, _initial: &str) -> Line {
-        let Some(line) = self.lines.next() else {
-            return Line::Eof;
-        };
-        let prompt = prompt.trim_end();
-        let mut out = std::io::stdout().lock();
-        let _ = if line.is_empty() {
-            writeln!(out, "{prompt}")
-        } else {
-            writeln!(out, "{prompt} {line}")
-        };
-        let _ = out.flush();
-        Line::Text(line)
-    }
-
-    fn remember(&mut self, _line: &str) {}
-}
-
-/// `hd --repl FILE` (`cli.repl.script`): a session over the lines of
-/// `file`, in the package around the working directory or outside any
-/// package, until the end of `file` or `:quit`.
-pub(crate) fn script(file: &Path, kind: EngineKind) -> ExitCode {
-    let text = match std::fs::read_to_string(file) {
-        Ok(text) => text,
-        Err(e) => return crate::fail(&format!("{}: {e}", file.display())),
-    };
-    let cwd = match std::env::current_dir() {
-        Ok(cwd) => cwd,
-        Err(e) => return crate::fail(&format!("the working directory: {e}")),
-    };
-    let program = match disk::load_session(&cwd) {
-        Ok(program) => program,
-        Err(e) => return crate::fail(&e),
-    };
-    let mut rep = report::Reporter::stderr(false);
-    if rep.diags(&program.problems) {
-        return rep.finish(HD_FAILURE);
-    }
-    let streams = Streams {
-        io: HostIo::process(),
-        diags: Box::new(std::io::stderr()),
-    };
-    let mut lines = ScriptLines {
-        lines: text
-            .lines()
-            .map(str::to_owned)
-            .collect::<Vec<_>>()
-            .into_iter(),
-    };
-    match run_on(
-        kind,
-        &mut lines,
-        &cwd,
-        program,
-        streams,
-        Bounds::default(),
-        |_| {},
-    ) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => crate::fail(&e),
-    }
-}
-
-/// The session loop: reads inputs from `lines` until its end or `:quit`,
-/// and runs each in a session over `program`, loaded from `cwd`, within
-/// `bounds`. `:reload` loads the session's
-/// scope from `cwd` again. `on_start` gets the session's stopper before the
-/// first input. `Err` is a session that could not start or whose thread
-/// ended.
-#[cfg(feature = "wasmtime")]
-pub(crate) fn run(
-    lines: &mut dyn Lines,
-    cwd: &Path,
-    program: disk::Program,
-    streams: Streams,
-    bounds: Bounds,
-    on_start: impl FnOnce(SessionStopper),
-) -> Result<(), String> {
-    run_on(
-        EngineKind::Wasmtime,
-        lines,
-        cwd,
-        program,
-        streams,
-        bounds,
-        on_start,
-    )
-}
-
-fn run_on(
-    kind: EngineKind,
-    lines: &mut dyn Lines,
-    cwd: &Path,
-    program: disk::Program,
-    streams: Streams,
-    bounds: Bounds,
-    on_start: impl FnOnce(SessionStopper),
-) -> Result<(), String> {
-    let cwd = cwd.to_path_buf();
-    let (send_job, jobs) = mpsc::channel::<Asked>();
-    let (send_start, started) = mpsc::channel::<Result<SessionStopper, String>>();
-    let thread = std::thread::Builder::new()
-        .name("hd-repl".into())
-        .stack_size(kind.worker_stack(OptLevel::Dev).unwrap_or(8 * 1024 * 1024))
-        .spawn(move || {
-            // Before the engine, so its inputs reuse earlier runs' functions.
-            #[cfg(feature = "wasmtime")]
-            let _code = crate::engine::code_cache();
-            let mut shell = match Shell::new(kind, cwd, program, bounds, streams) {
-                Ok(shell) => shell,
-                Err(e) => {
-                    let _ = send_start.send(Err(e));
-                    return;
-                }
-            };
-            let _ = send_start.send(Ok(shell.session.stopper()));
-            let mut stage = Stage::default();
-            for (job, answer) in jobs {
-                let done = stage.run(job, &mut |kind, asked| shell.answer(kind, asked));
-                let _ = shell.diags.flush();
-                if answer.send(done).is_err() {
-                    return;
-                }
-            }
-        })
-        .map_err(|e| format!("the session thread: {e}"))?;
-    let stopper = started
-        .recv()
-        .map_err(|_| "the session thread ended".to_owned())??;
-    on_start(stopper);
-    let rules = Rules(send_job);
-    lines.follow(Some(rules.clone()));
-    let result = read(lines, &rules);
-    // The thread ends once nothing can send it a job.
-    drop(rules);
-    lines.follow(None);
-    let _ = thread.join();
-    result
-}
-
-/// Reads inputs and has each run, until the end of the lines or `:quit`.
-fn read(lines: &mut dyn Lines, rules: &Rules) -> Result<(), String> {
-    let mut next = rules.next(Job::new("start"))?;
-    loop {
-        next = match next {
-            Next::Read { prompt, typed } => match lines.read(&prompt, &typed) {
-                Line::Text(line) => {
-                    if !line.trim().is_empty() {
-                        lines.remember(&line);
-                    }
-                    let mut job = Job::new("typed");
-                    job.text(&line);
-                    rules.next(job)?
-                }
+        let kind = given.kind.unwrap_or(kind);
+        let (io, cap) = (given.io, given.journal_cap);
+        let (jobs, asked) = mpsc::channel::<Asked>();
+        let (start, started) = mpsc::channel();
+        let thread = std::thread::Builder::new()
+            .name("hd-repl".into())
+            .stack_size(kind.worker_stack(OptLevel::Dev).unwrap_or(8 * 1024 * 1024))
+            // cost: one thread for each session.
+            .spawn(move || {
+                // Before the engine, so its inputs reuse earlier runs' functions.
                 #[cfg(feature = "wasmtime")]
-                Line::Interrupted => rules.next(Job::new("start"))?,
-                Line::Eof => return Ok(()),
-            },
-            Next::Run => {
-                rules.ask(Job::new("run"))?;
-                // The input's output that ends without a line ending shows
-                // before the next prompt.
-                let _ = std::io::stdout().flush();
-                rules.next(Job::new("start"))?
-            }
-            Next::Quit => return Ok(()),
+                let _code = crate::engine::code_cache();
+                let mut shell = match Shell::new(kind, cwd, program, cap, io) {
+                    Ok(shell) => shell,
+                    Err(e) => {
+                        let _ = start.send(Err(e));
+                        return;
+                    }
+                };
+                let _ = start.send(Ok(shell.session.stopper()));
+                for (job, answer) in asked {
+                    if answer.send(shell.answer(&job)).is_err() {
+                        return;
+                    }
+                }
+            })
+            .map_err(|e| format!("the session thread: {e}"))?;
+        let stopper = (started.recv()).map_err(|_| "the session thread ended".to_owned())??;
+        *lock(&self.running) = Some(Running {
+            jobs,
+            thread,
+            _stops: terminal.then(|| (given.stops)(stopper)),
+        });
+        Ok(reports)
+    }
+
+    /// The answer to a job of the session, which `close` ends.
+    pub(crate) fn answer(&self, job: Vec<u8>) -> Result<Vec<u8>, String> {
+        let ended = || "the session ended".to_owned();
+        let answer = {
+            let running = lock(&self.running);
+            let (send, answer) = mpsc::channel();
+            let running = running.as_ref().ok_or_else(ended)?;
+            running.jobs.send((job, send)).map_err(|_| ended())?;
+            answer
         };
+        let answer = answer.recv().map_err(|_| ended())??;
+        if answer.is_empty() {
+            // The thread ends once nothing can send it a job.
+            if let Some(Running { jobs, thread, .. }) = lock(&self.running).take() {
+                drop(jobs);
+                let _ = thread.join();
+            }
+        }
+        Ok(answer)
     }
 }
 
@@ -460,7 +259,7 @@ fn read(lines: &mut dyn Lines, rules: &Rules) -> Result<(), String> {
 pub(crate) const PIPELINE: crate::Pipeline =
     crate::Pipeline::of(crate::engine::EngineKind::Wasmtime, false);
 
-/// What the session thread does for the rules: the engine's session, which
+/// What the session thread does for the program: the engine's session, which
 /// holds the journal, and what builds its inputs.
 struct Shell {
     session: ReplSession,
@@ -472,14 +271,13 @@ struct Shell {
     reuse: hd_driver::Reuse,
     /// Source/check entries and initialized code ABI of completed inputs.
     metadata: hd_driver::Session,
-    /// The text of each input that the rules keep, by number; each one's file
+    /// The text of each input that the program keeps, by number; each one's file
     /// is among `program`'s sources.
     inputs: BTreeMap<u32, String>,
     /// The last build's program, and what it adds to `metadata`.
     built: Option<(Vec<u8>, Option<hd_driver::Session>)>,
     /// The last run about a name.
     asked: Option<Answered>,
-    diags: Box<dyn Write + Send>,
 }
 
 impl Shell {
@@ -487,11 +285,11 @@ impl Shell {
         kind: EngineKind,
         cwd: PathBuf,
         program: disk::Program,
-        bounds: Bounds,
-        streams: Streams,
+        journal_cap: usize,
+        io: HostIo,
     ) -> Result<Shell, String> {
-        let mut session = ReplSession::new(kind, streams.io, &cwd)?;
-        session.set_journal_cap(bounds.journal_cap);
+        let mut session = ReplSession::new(kind, io, &cwd)?;
+        session.set_journal_cap(journal_cap);
         Ok(Shell {
             session,
             cwd,
@@ -502,79 +300,83 @@ impl Shell {
             inputs: BTreeMap::new(),
             built: None,
             asked: None,
-            diags: streams.diags,
         })
     }
 
-    /// Answers one question of the rules (`Session` in
-    /// `selfhost/src/lsp/repl.hd`).
-    fn answer(&mut self, kind: &str, asked: &mut Answer<'_>) -> Result<Vec<u8>, String> {
-        Ok(match kind {
-            "keep" => {
-                self.keep(asked.number()?, asked.text()?);
-                Vec::new()
-            }
-            "drop" => {
-                for number in asked.list(Answer::number)? {
-                    self.inputs.remove(&number);
-                    (self.program.sources).remove_synthetic(&hd_project::repl_file(number));
-                }
-                Vec::new()
-            }
+    /// The answer to a job of the session. Only that of `close` is empty.
+    fn answer(&mut self, job: &[u8]) -> Result<Vec<u8>, String> {
+        let mut r = Reader::new(job);
+        let joined = r.u8();
+        let dropped = numbers(&mut r);
+        let kept: Vec<_> = (0..r.count()).map(|_| (r.u32(), r.str())).collect();
+        let kind = r.str();
+        if joined != 0 {
+            self.commit(joined == 2);
+        }
+        for number in dropped {
+            self.inputs.remove(&number);
+            (self.program.sources).remove_synthetic(&hd_project::repl_file(number));
+        }
+        for (number, text) in kept {
+            self.keep(number, text);
+        }
+        let mut out = Writer::default();
+        match kind {
             "build" => {
-                let (number, afresh) = (asked.number()?, asked.flag()?);
-                let found = self.build(number, &asked.list(Answer::number)?, afresh);
-                reply(|r| {
-                    r.flag(self.built.is_some());
-                    r.list(&found, |r, d| {
-                        r.text(d.file.as_deref().unwrap_or_default());
-                        r.flag(d.is_error());
-                        r.text(&report::lines(std::slice::from_ref(d), false));
-                    });
-                })
+                let (number, failed) = (r.u32(), numbers(&mut r));
+                let found = self.build(number, &failed, r.u8() == 1);
+                out.u8(self.built.is_some().into());
+                out.bytes.extend(encode(&found));
             }
             "run" => {
-                let live = asked.list(Answer::number)?.pop();
-                let before = asked.list(Answer::number)?.pop();
-                outcome(self.run(live, before), put_ran)
+                let (live, before) = (numbers(&mut r).pop(), numbers(&mut r).pop());
+                match self.run(live, before) {
+                    Ok(ran) => {
+                        out.u8(1);
+                        put_ran(&mut out, ran);
+                    }
+                    Err(why) => {
+                        out.u8(0);
+                        out.str(&why);
+                    }
+                }
+                self.put_state(&mut out);
+                // The input's output that ends without a line ending shows
+                // before the next prompt.
+                let _ = std::io::stdout().flush();
             }
-            "clear" => outcome(self.session.clear(), |_, ()| ()),
-            "commit" => {
-                self.commit(asked.flag()?);
-                Vec::new()
+            "clear" => {
+                self.session.clear()?;
+                self.put_state(&mut out);
             }
-            "recording" => reply(|r| r.flag(self.session.recording())),
-            "filled" => {
-                let filled = self.session.take_journal_notice();
-                reply(|r| r.flag(filled))
+            "load" => out.bytes.extend(encode(&self.load()?)),
+            "ask" => {
+                let (number, failed, line) = (r.u32(), numbers(&mut r), r.str());
+                let (ask, offset) = (ask_of(r.u8())?, r.u32());
+                out.blob(self.ask(number, &failed, line, ask, offset));
             }
-            "load" => outcome(self.load(), |r, (shown, stops)| {
-                r.text(&shown);
-                r.flag(stops);
-            }),
-            "line" => {
-                let number = asked.number()?;
-                let (ask, line) = (ask_of(asked.text()?)?, asked.text()?);
-                let offset = asked.number()?;
-                let failed = asked.list(Answer::number)?;
-                let answer = self.ask(number, &failed, line, ask, offset);
-                outcome(Ok(answer), Job::bytes)
-            }
-            "text" => {
-                let module = asked.text()?;
+            "source" => {
+                let module = r.str();
                 let file = self.asked.as_ref().and_then(|ran| ran.file(module));
-                reply(|r| r.maybe(file.map(|(_, text)| &**text)))
+                out.u8(file.is_some().into());
+                if let Some((_, text)) = file {
+                    out.str(text);
+                }
             }
-            "print" => {
-                print!("{}", asked.text()?);
-                Vec::new()
-            }
-            "report" => {
-                let _ = write!(self.diags, "{}", asked.text()?);
-                Vec::new()
-            }
-            _ => return Err(format!("no answer to `{kind}`")),
-        })
+            "close" => {}
+            _ => return Err(format!("a session has no job `{kind}`")),
+        }
+        if r.ok() && r.at_end() {
+            return Ok(out.bytes);
+        }
+        Err("a malformed job for the session".to_owned())
+    }
+
+    /// Whether the record of host calls has room, and whether it became full
+    /// since this was asked last.
+    fn put_state(&mut self, out: &mut Writer) {
+        out.u8(self.session.recording().into());
+        out.u8(self.session.take_journal_notice().into());
     }
 
     /// Puts input `number` among the session's sources.
@@ -594,7 +396,7 @@ impl Shell {
         }
     }
 
-    /// Builds the program of input `number`: every input that the rules keep,
+    /// Builds the program of input `number`: every input that the program keeps,
     /// as one module, with those of `failed` hidden from later ones
     /// (`hd_driver::Packages::failed_inputs`). It builds over `metadata`, which
     /// has the earlier inputs, or `afresh` all of them from the first. What it
@@ -654,20 +456,19 @@ impl Shell {
     }
 
     /// Loads the session's scope from disk again, so that edited package files
-    /// are read anew. What it reports, and whether an error among that stops
-    /// it: a package whose manifest is broken leaves the session as it was.
-    fn load(&mut self) -> Result<(String, bool), String> {
+    /// are read anew. An error among what it reports, as a broken manifest
+    /// has, leaves the session as it was.
+    fn load(&mut self) -> Result<Vec<Diag>, String> {
         let mut program = disk::load_session(&self.cwd)?;
-        let shown = report::lines(&program.problems, false);
-        if program.problems.iter().any(report::Diag::is_error) {
-            return Ok((shown, true));
+        let problems = std::mem::take(&mut program.problems);
+        if !problems.iter().any(Diag::is_error) {
+            for (n, text) in &self.inputs {
+                (program.sources).add_synthetic(&hd_project::repl_file(*n), text);
+            }
+            self.program = program;
+            self.reuse = hd_driver::Reuse::default();
         }
-        for (n, text) in &self.inputs {
-            (program.sources).add_synthetic(&hd_project::repl_file(*n), text);
-        }
-        self.program = program;
-        self.reuse = hd_driver::Reuse::default();
-        Ok((shown, false))
+        Ok(problems)
     }
 
     /// The front stage's answer about byte `offset` of `line`, read as input
@@ -708,24 +509,32 @@ impl Shell {
     }
 }
 
-/// What a run did, as the rules read it.
-fn put_ran(r: &mut Job, ran: Ran) {
-    r.number(ran.kept.len());
+fn numbers(r: &mut Reader<'_>) -> Vec<u32> {
+    (0..r.count()).map(|_| r.u32()).collect()
+}
+
+/// What a run did, as `read_ran` of `session.hd` reads it.
+fn put_ran(out: &mut Writer, ran: Ran) {
+    out.u32(u32::try_from(ran.kept.len()).unwrap_or(u32::MAX));
     for list in [&ran.skipped, &ran.dropped] {
-        r.list(list, |r, n| r.number(*n as usize));
-    }
-    r.text(ran.reason.as_deref().unwrap_or_default());
-    r.list(ran.live, |r, (outcome, end)| {
-        r.text(match end {
-            End::Exit(0) => "joined",
-            End::Stopped => "stopped",
-            End::Cancelled => "cancelled",
-            End::Exit(_) | End::Trapped | End::Failed => "failed",
-        });
-        match outcome {
-            RunEnd::Internal(why) => r.text(&why),
-            _ => r.text(""),
+        out.len_of(list);
+        for n in list {
+            out.u32(*n);
         }
+    }
+    out.str(ran.reason.as_deref().unwrap_or_default());
+    let Some((outcome, end)) = ran.live else {
+        return out.u8(0);
+    };
+    out.u8(match end {
+        End::Exit(0) => 1,
+        End::Exit(_) | End::Trapped | End::Failed => 2,
+        End::Stopped => 3,
+        End::Cancelled => 4,
+    });
+    out.str(match &outcome {
+        RunEnd::Internal(why) => why,
+        _ => "",
     });
 }
 

@@ -112,11 +112,6 @@ module = "bin.own_sweep"
 name = "opt-stage"
 module = "bin.opt_stage"
 
-# The documentation's stage.
-[[executable]]
-name = "doc-stage"
-module = "bin.doc_stage"
-
 # Writes modules of the runtime's functions, which `tests/rt.test.ts` runs.
 [[executable]]
 name = "rt"

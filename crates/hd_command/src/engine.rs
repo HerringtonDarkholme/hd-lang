@@ -467,17 +467,6 @@ pub(crate) struct HostIo {
     pub(crate) input: Option<Box<dyn std::io::BufRead + Send>>,
 }
 
-#[cfg(not(feature = "wasmtime"))]
-impl HostIo {
-    pub(crate) fn process() -> Self {
-        Self {
-            out: Box::new(std::io::stdout()),
-            err: Box::new(std::io::stderr()),
-            input: Some(Box::new(std::io::BufReader::new(std::io::stdin()))),
-        }
-    }
-}
-
 #[derive(Clone)]
 pub(crate) enum SessionStopper {
     // Scripted sessions install no interrupt handler, on either engine.

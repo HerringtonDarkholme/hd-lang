@@ -3,7 +3,6 @@
 use pkg.deps.assets.{Assets, Refusal, Wanted}
 use pkg.deps.cache.Cache
 use pkg.deps.commands.install_source
-use pkg.deps.git.Git
 use pkg.deps.machine.Machine
 use pkg.deps.place.{file_in, targets}
 use pkg.deps.program.{Choice, Loaded, Loader}
@@ -66,8 +65,6 @@ pub enum Job:
     FetchLibraries(wanted: List[Wanted], entries: Map[string, string])
     ## The `Installed` that `hd install` builds.
     Install(word: string)
-    ## The version of the package in a directory of a worktree.
-    PackageVersion(directory: string)
 
 ## What an `hd.toml` says, and which of its rules it breaks.
 @derive(Serialize)
@@ -143,14 +140,6 @@ impl Server:
                 said(found)
             .FetchLibraries(wanted, entries) => said(assets.fetch!(&wanted, &entries))
             .Install(word) => said(installed!(word, windows, toolchain, fetching, remote))
-            .PackageVersion(directory) =>
-                said(
-                    Git::new()
-                        .package_version!(directory)
-                        .map(fn(v):
-                            v.map(fn(v): "$v")
-                        )
-                )
 
 ## The package that `hd install` builds: the program of `loaded`.
 @derive(Serialize)

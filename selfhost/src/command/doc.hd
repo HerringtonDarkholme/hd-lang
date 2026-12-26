@@ -1,0 +1,687 @@
+## `hd doc [--private] [--out DIR] [--site-nav FILE] [--open] [--format json]
+## [-p NAME]` (`cli.doc.*`): checks the package as `hd check` does, and when
+## that reports no error writes its documentation pages, HTML and Markdown
+## together ([`pkg.doc.site`]). `hd doc NAME` (`cli.doc.name`) checks the
+## package the same way, then prints one item, module or standard library entry
+## and writes no file. `hd doc --std` (`cli.doc.std`) checks std itself, and
+## caches the pages by version.
+##
+## Cost: the compiler's check, and for pages one more of the examples in them;
+## one read of std's sources; and the pages' texts.
+use pkg.command.compile.{documented, examples, open_std, page_files, std_place}
+use pkg.command.material.{Material, Sources, Std, checked, program, programs}
+use pkg.command.places.{cache_root, here}
+use pkg.command.report.{HD_FAILURE, Reporter, fail}
+use pkg.command.words.{Flag, Flags, Words}
+use pkg.deps.git.Git
+use pkg.deps.machine.Machine
+use pkg.deps.place.targets
+use pkg.deps.sources.has
+use pkg.deps.workspace.Manifests
+use pkg.diag.render.push_quoted
+use pkg.disk.includes.Includes
+use pkg.doc.data.Example
+use pkg.doc.directory.{browse, module_summary}
+use pkg.doc.example_facts.{Checked, examples_of}
+use pkg.doc.examples.DocTest
+use pkg.doc.exports.Package
+use pkg.doc.html.Templates
+use pkg.doc.lookup.Found
+use pkg.doc.shell.Bar
+use pkg.doc.site.{DocFile, Rendered, render}
+use pkg.doc.text.expand_includes
+use pkg.host.Launcher
+use pkg.ide.wire.read_facts
+use pkg.modules.paths.package_ident
+use pkg.project.version.host_path
+use std.console.{eprintln, print, println}
+use std.convert.From
+use std.fs.{FsError, FsRead, FsWrite, create_dir_all, read_text, write_bytes, write_text}
+use std.host.{Env, Sys}
+use std.path.Path
+use std.process.{Command, Process, status}
+use std.text.StringBuilder
+
+struct Options:
+    std: bool = false
+    all: bool = false
+    json: bool = false
+    private: bool = false
+    open: bool = false
+    out: string? = .None
+    ## `--site-nav FILE`: the HTML that the top bar of every page starts with
+    ## (`cli.doc.site-nav`), read when the options are.
+    site_nav: string? = .None
+    packages: List[string] = []
+    name: string? = .None
+
+fn options!(args: List[string]) -> Result[Options, string] $ FsRead:
+    let mut words = Words::new(args)
+    let mut flags = Flags {}
+    let mut o = Options {}
+    while true:
+        let .Some(word) = words.next() else:
+            break
+        if flags.take(&mut words, word, &[.Format, .Package])?:
+            continue
+        match words.value(word, "--out", "`--out` needs a DIR")?:
+            .Some(directory) =>
+                o.out = .Some(directory)
+                continue
+            .None => ()
+        match words.value(word, "--site-nav", "`--site-nav` needs a FILE")?:
+            .Some(file) =>
+                text := read_text!(Path(file)).map_err(fn(e): "--site-nav $file: $e")?
+                o.site_nav = .Some(text)
+                continue
+            .None => ()
+        match word:
+            "--all" => o.all = true
+            "--std" => o.std = true
+            "--private" => o.private = true
+            "--open" => o.open = true
+            _ if word.starts_with("-") => return .Err("`hd doc` has no option `$word`")
+            _ if o.name.is_some() => return .Err("`hd doc` takes at most one NAME")
+            _ => o.name = .Some(word)
+    o.json = flags.json
+    o.packages = flags.packages
+    if o.std && (o.private || !o.packages.is_empty() || o.name.is_some()):
+        return .Err("`hd doc --std` cannot take NAME, -p or --private")
+    # The cached std pages are the plain ones (`cli.doc.site-nav.std`).
+    if o.std && o.site_nav.is_some() && o.out.is_none():
+        return .Err("`hd doc --std --site-nav` needs `--out DIR`")
+    if o.name.is_some() && o.site_nav.is_some():
+        return .Err("`hd doc NAME` writes no page, so it takes no `--site-nav`")
+    if o.all && o.name.is_none():
+        return .Err("`hd doc --all` needs a NAME")
+    .Ok(o)
+
+## The package that the command documents (`cli.doc.local.package`): the one
+## member that `-p NAME` selects in a workspace (`cli.doc.local.workspace`),
+## else the package of the working directory.
+fn package_here!(packages: &List[string]) -> Result[string, string] $ FsRead + Sys:
+    found := targets!("${here()?}", packages)?
+    if !packages.is_empty():
+        members := found.members.unwrap_or([])
+        if members.len() != 1:
+            return .Err("`hd doc` documents one workspace member; select it with one `-p NAME`")
+        return .Ok(members[0].directory)
+    if found.workspace.is_some():
+        return .Err("this is a workspace; select the member to document with `-p NAME`")
+    found.package.ok_or(
+        "`hd doc` works on a package, and no `hd.toml` is at or above here; create a package with `hd new`",
+    )
+
+## Whether NAME is one of std's, which needs no package: it starts with `std`,
+## or there is no package here whose name it could be.
+fn names_std!(name: string, packages: &List[string]) -> bool $ FsRead + Sys:
+    if name == "std" || name.starts_with("std."):
+        return true
+    head := name.split(".").next().unwrap_or("")
+    if !packages.is_empty() || head == "pkg" || head == "dep":
+        return false
+    match here():
+        .Ok(start) =>
+            targets!("$start", &[]).is_ok_and(fn(t): t.package.is_none() && t.workspace.is_none())
+        .Err(_) => false
+
+pub fn run!(
+    args: List[string],
+) -> u8 $ Console + Env + FsRead + FsWrite + Launcher + Machine + Process + Sys:
+    o := match options!(args):
+        .Ok(o) => o
+        .Err(why) => return fail(why)
+    let mut reporter = Reporter::new(o.json)
+    done := match &o.name:
+        .Some(name) => print_name!(name, &o, &mut reporter)
+        .None => pages!(&o, &mut reporter)
+    match done:
+        .Ok(_) => reporter.finish(0)
+        .Err(.Said) => reporter.finish(HD_FAILURE)
+        .Err(.Because(why)) => reporter.fail(why)
+
+## Why the command failed.
+enum Stopped:
+    ## The reports said it.
+    Said
+    Because(why: string)
+
+impl From[string] for Stopped:
+    fn from(why: string) -> Stopped:
+        .Because(why)
+
+## Checks the package in `directory`, or std, and prints its reports
+## (`cli.doc.check`).
+fn material!(
+    directory: string?,
+    reporter: &mut Reporter,
+) -> Result[Material, Stopped] $ Console + Launcher:
+    let (reports, material) = documented!(directory)?
+    if reporter.reports(&reports):
+        return .Err(.Said)
+    match material:
+        .Some(material) => .Ok(material)
+        .None => .Err(.Because("the compiler gave nothing to document"))
+
+## Writes the pages, and opens them if asked to.
+fn pages!(
+    o: &Options,
+    reporter: &mut Reporter,
+) -> Result[void, Stopped] $ Console + Env + FsRead + FsWrite + Launcher + Machine + Process + Sys:
+    directory := if o.std:
+        match o.out:
+            .Some(out) =>
+                write_pages!(out, &std_pages!(reporter, o.site_nav)?)?
+                out
+            .None => std_cached!(reporter)?
+    else:
+        root := package_here!(&o.packages)?
+        found := package_pages!(root, o, reporter)?
+        # `cli.doc.local.dir`: `build/doc`, or `--out DIR` below the working
+        # directory.
+        out := o.out.unwrap_or("${Path(root).join("build").join("doc")}")
+        write_pages!(out, &found)?
+        out
+    index := "${Path(directory).join("index.html")}"
+    if o.std && o.json:
+        line := StringBuilder.new()
+        line.push("{\"kind\":\"doc\",\"path\":")
+        push_quoted(line, directory)
+        line.push("}")
+        println(line.build())
+    else if o.std:
+        # Says what the path is, and names the page to open
+        # (`cli.doc.std.json`); scripts read the JSON form. The path uses `/`
+        # on every host, as `hd clean` and `hd test` print theirs.
+        println("std documentation: ${index.replace("\\", "/")}")
+    if o.open && !opened!(index):
+        return .Err(.Because("could not open $index"))
+    .Ok(())
+
+## The pages of the package in `root`.
+fn package_pages!(
+    root: string,
+    o: &Options,
+    reporter: &mut Reporter,
+) -> Result[Pages, Stopped] $ Console + Env + FsRead + Launcher + Machine:
+    material := material!(.Some(root), reporter)?
+    package := &material.packages[0]
+    found := match material.documented!(package, o.private, true):
+        .Ok(found) => found
+        .Err(report) =>
+            _ := reporter.reports(&[report])
+            return .Err(.Said)
+    std := open_std!(false)?
+    let mut p = material.package(package, &found, &std, true)
+    p.private = o.private
+    bar := bar_of!(root, o.site_nav)
+    .Ok(made!(p, bar, found.examples)?)
+
+## The package's own top bar facts (`cli.doc.top-bar`): its version from git,
+## and its repository and links from its `hd.toml`, whose values the check read
+## already.
+fn bar_of!(root: string, site_nav: string?) -> Bar $ FsRead + Machine:
+    # A version that git cannot tell leaves the bar without one.
+    version := Git::new().package_version!(root).unwrap_or(.None).map(fn(v): "$v")
+    let mut bar = Bar { site_nav, version }
+    let .Ok(.Some(manifest)) = Manifests::new().manifest!(root) else:
+        return bar
+    bar.repository = manifest.repository.and_then(fn(r): r.value)
+        .and_then(fn(path): host_path(path).ok())
+        .map(fn(at):
+            base := "https://${at.repository}"
+            # On GitHub the package's directory in the default branch.
+            if at.subdirectory == "" || !at.repository.starts_with("github.com/"):
+                base
+            else:
+                "$base/tree/HEAD/${at.subdirectory}"
+        )
+    for link in &manifest.doc_links:
+        match (link.name, link.url):
+            (.Some(name), .Some(url)) => bar.links.push((name, url))
+            _ => ()
+    bar
+
+## Files to write, by path below the output directory.
+struct Pages:
+    files: List[DocFile]
+    # What goes beside them.
+    assets: List[(string, List[u8])]
+    # Public re-exports without exactly one full item on their published page.
+    export_errors: List[string]
+
+## Every output file for `p` (`cli.doc.files`), with what the names in its
+## examples mean in their data files (#3318).
+fn made!(
+    p: Package,
+    bar: Bar,
+    examples: List[DocTest],
+) -> Result[Pages, string] $ Console + Env + FsRead + Launcher:
+    let (embedded, assets) = page_files!()?
+    templates := templates!(embedded)
+    facts := facts!(examples)
+    let Rendered { files, export_errors, broken: _ } = render(
+        box(p),
+        box(bar),
+        box(templates),
+        &facts,
+    )
+    .Ok(Pages { files, assets, export_errors })
+
+## The templates, which `HD_DOC_TEMPLATES` names another folder for
+## (`pnpm doc:dev`).
+fn templates!(embedded: List[(string, string)]) -> Templates $ Console + Env + FsRead:
+    let mut sources: Map[string, string] = {}
+    folder := $.use(Env).get("HD_DOC_TEMPLATES")
+    for (name, text) in embedded:
+        sources[name] = text
+        for folder in folder:
+            file := "$name.html"
+            match read_text!(Path(folder).join(file)):
+                .Ok(text) => sources[name] = text
+                .Err(e) => eprintln("hd doc template $file: $e. Using the embedded template.")
+    Templates { sources }
+
+## What the names of the examples mean: each is checked as the doc test that
+## it is (`module.test.doc.block`), compile-fail ones aside. A check that says
+## nothing leaves them without.
+fn facts!(written: List[DocTest]) -> Map[string, Example] $ Launcher:
+    to_check := programs(written)
+    if to_check.is_empty():
+        return {}
+    let texts: List[(string, string)] = [for (path, test) in &to_check => (path, program(test))]
+    match examples!(&texts):
+        .Ok((modules, facts)) =>
+            let mut read: List[Checked] = []
+            for i in 0..to_check.len():
+                for module in modules[i]:
+                    read.push(checked(&to_check[i]._1, module))
+            examples_of(&read, read_facts(facts).unwrap_or([]))
+        .Err(_) => {}
+
+fn write_pages!(directory: string, pages: &Pages) -> Result[void, string] $ FsWrite:
+    root := Path(directory)
+    for file in &pages.files:
+        path := root.join(file.path)
+        written := match make_parent!(path):
+            .Ok(_) => write_text!(path, file.text)
+            failed => failed
+        written.map_err(fn(e): "$path: $e")?
+    for (name, bytes) in &pages.assets:
+        path := root.join(name)
+        written := match make_parent!(path):
+            .Ok(_) => write_bytes!(path, bytes.clone())
+            failed => failed
+        written.map_err(fn(e): "$path: $e")?
+    .Ok(())
+
+fn make_parent!(path: Path) -> Result[void, FsError] $ FsWrite:
+    match path.parent():
+        .Some(parent) => create_dir_all!(parent)
+        .None => .Ok(())
+
+## Where std's source is published: its top bar's repository link
+## (`cli.doc.top-bar.std`).
+let STD_REPOSITORY: string = "https://github.com/HerringtonDarkholme/hd-lang/tree/HEAD/lib/std"
+
+## std's own pages.
+fn std_pages!(
+    reporter: &mut Reporter,
+    site_nav: string?,
+) -> Result[Pages, Stopped] $ Console + Env + FsRead + Launcher:
+    material := material!(.None, reporter)?
+    std := open_std!(true)?
+    bar := Bar {
+        site_nav,
+        version: .Some($.use(Launcher).version()),
+        repository: .Some(STD_REPOSITORY),
+    }
+    pages := made!(material.std(&std), bar, std.examples.clone())?
+    if !pages.export_errors.is_empty():
+        return .Err(.Because(pages.export_errors.join("\n")))
+    # An include that std could not read stays as written on its page: never
+    # keep those pages.
+    match std.problem():
+        .Some(why) => .Err(.Because(why))
+        .None => .Ok(pages)
+
+## The directory of the cached page set of this toolchain's std, written when
+## it is not there. The set is complete before it gets its name, so that
+## commands that run together never see half of one. Cost: one look for its
+## index; a miss checks std once and writes each page once.
+fn std_cached!(
+    reporter: &mut Reporter,
+) -> Result[string, Stopped] $ Console + Env + FsRead + FsWrite + Launcher + Machine + Sys:
+    cache := cache_root()?
+    let (_, identity) = std_place!()?
+    parent := cache.join("doc").join($.use(Launcher).version())
+    # v12 is the first of the renderer in hd.
+    directory := "${parent.join("v12-${identity.hex()}")}"
+    index := Path(directory).join("index.html")
+    if has!(index, .File):
+        return .Ok(directory)
+    pages := std_pages!(reporter, .None)?
+    machine := $.use(Machine)
+    scratch := machine.scratch!("${cache.join("tmp")}")?
+    write_pages!(scratch, &pages)?
+    machine.make_directories!("$parent")?
+    match machine.rename!(scratch, directory):
+        .Err(why) if !has!(index, .File) => .Err(.Because("$directory: $why"))
+        # Another command's set may be there first.
+        _ => .Ok(directory)
+
+## `cli.doc.open`: opens the entry page with the platform's default program,
+## and says whether that worked.
+fn opened!(page: string) -> bool $ Process + Sys:
+    os := $.use(Sys).os().unwrap_or("linux")
+    let (program, args): (string, List[string]) = match os:
+        "macos" => ("open", [page])
+        "windows" => ("cmd", ["/C", "start", "", page])
+        _ => ("xdg-open", [page])
+    status!(Command { program, args }).is_ok_and(fn(code): code == 0)
+
+## `hd doc NAME` (`cli.doc.name`): prints the section, page or entry that NAME
+## names.
+fn print_name!(
+    name: string,
+    o: &Options,
+    reporter: &mut Reporter,
+) -> Result[void, Stopped] $ Console + Env + FsRead + FsWrite + Launcher + Machine + Sys:
+    if names_std!(name, &o.packages):
+        # std's entries need only its installed sources.
+        std := open_std!(false)?
+        return found!(&std.names(), name, name, o.all, reporter)
+    root := package_here!(&o.packages)?
+    material := material!(.Some(root), reporter)?
+    if name == "dep":
+        return dependencies!(&material)
+    let .Some(rest) = name.strip_prefix("dep.") else:
+        package := &material.packages[0]
+        std := open_std!(false)?
+        let mut p = documented_package!(&material, package, o, reporter, &std)?
+        p.private = o.private
+        return found!(&p, name, name, o.all, reporter)
+    # A NAME under `dep.KEY.` is looked up in that dependency's `pub` items
+    # only (`cli.doc.name.dependency`).
+    let (key, item) = rest.split_once(".").unwrap_or((rest, ""))
+    let .Some(package) = (
+        material.packages.iter()
+            .find(fn(p): p.key != "" && package_ident(p.key) == key)
+    ) else:
+        return .Err(missing(name, &[for (key, _) in material.keys() => "dep.$key"]))
+    std := open_std!(false)?
+    p := documented_package!(&material, package, o, reporter, &std)?
+    head := item.split(".").next().unwrap_or("")
+    path := if item == "":
+        "pkg"
+    else if head == "pkg" || p.modules.iter().any(fn(m): m.path == head):
+        item
+    else:
+        "pkg.$item"
+    found!(&p, path, name, o.all, reporter)
+
+fn documented_package!(
+    material: &Material,
+    package: &Sources,
+    o: &Options,
+    reporter: &mut Reporter,
+    std: &Std,
+) -> Result[Package, Stopped] $ Console + FsRead:
+    match material.documented!(package, o.private && package.key == "", false):
+        .Ok(found) => .Ok(material.package(package, &found, std, o.all))
+        .Err(report) =>
+            _ := reporter.reports(&[report])
+            .Err(.Said)
+
+## `hd doc dep`: each dependency's key, version and summary.
+fn dependencies!(material: &Material) -> Result[void, Stopped] $ Console + FsRead:
+    for package in &material.packages:
+        if package.key == "":
+            continue
+        line := "dep.${package_ident(package.key)}  ${package.version.unwrap_or("local")}"
+        summary := match package.root_text!():
+            .Some(text) => summary!(text, package.directory)
+            .None => ""
+        println(if summary == "": line else: "$line  $summary")
+    .Ok(())
+
+## The first sentence of a module's documentation, from its text.
+fn summary!(text: string, directory: string) -> string $ FsRead:
+    includes := box(Includes::new(.Package(directory)))
+    _ := includes.documentation!(text, "", false)
+    module_summary(text, fn(doc):
+        expand_includes(doc, fn(path): includes.held(path))
+    )
+
+## Prints what is documented as `path` in `p`, for the NAME of the command.
+## With `--all`, `browse` may read a page of std's cached set: it first says
+## which, and runs again with that text. Cost: one lookup, and one more for
+## each such page.
+fn found!(
+    p: &Package,
+    path: string,
+    name: string,
+    all: bool,
+    reporter: &mut Reporter,
+) -> Result[void, Stopped] $ Console + Env + FsRead + FsWrite + Launcher + Machine + Sys:
+    let pages: *mut Map[string, string?] = box({})
+    let asked: *mut List[string] = box([])
+    while true:
+        found := browse(p, path, all, fn(stem):
+            match pages.get(&stem):
+                .Some(text) => *text
+                .None =>
+                    asked.push(stem)
+                    .None
+        )
+        let .Some(stem) = asked.pop() else:
+            return match found:
+                .Text(text) =>
+                    print(text)
+                    .Ok(())
+                .Missing(names) => .Err(missing(name, &names))
+        directory := std_cached!(reporter)?
+        pages[stem] = read_text!(Path(directory).join("$stem.md")).ok()
+    .Ok(())
+
+## `cli.doc.name.missing`: the error for a NAME that names nothing, with the
+## closest documented names.
+fn missing(name: string, candidates: &List[string]) -> Stopped:
+    tail := if candidates.is_empty(): "" else: "; candidates: ${candidates.join(", ")}"
+    .Because("`hd doc $name`: no documented item has this name$tail")
+
+# std in the tests.
+let STD_TEXT: string = "## @include(\"text.md\")\n\npub fn split() -> void: pass\n"
+
+tests:
+    use pkg.command.machine.FakeLauncher
+    use pkg.command.testing.write_material
+    use pkg.deps.testing.{FakeMachine, answered}
+    use pkg.diag.record.{Report, error, write_reports}
+    use pkg.syntax.std_manifest.{File, MANIFEST, archive, identity}
+    use pkg.types.wire.{Writer, reader, writer}
+    use std.console.MemoryConsole
+    use std.fs.MemoryFs
+    use std.host.{ScriptedEnv, ScriptedSys}
+    use std.process.{ProcessError, ScriptedProcess}
+    use std.testing.it_each
+
+    fn std_manifest() -> List[u8]:
+        archive(
+            MANIFEST,
+            "native-std-manifest",
+            &[
+                File { path: "text.hd", text: STD_TEXT, skim: [1] },
+                File { path: "text.md", text: "Text helpers.\n", skim: [] },
+            ],
+        )
+
+    ## A compiler whose check of the package in `/w` finds its files, `n` of
+    ## them beside the root module, and with `warned` a warning too.
+    fn compiler(n: usize, found: List[Report]) -> fn(List[u8]) -> Result[List[u8], string]:
+        fn(job):
+            let mut r = reader(job)
+            let mut w = writer()
+            match r.str():
+                "std" =>
+                    for text in ["/std", "/std/m", "reinstall"]:
+                        w.str(text)
+                    w.hash(identity(&std_manifest()).unwrap()._0)
+                "doc" =>
+                    write_reports(&mut w, &found)
+                    if found.iter().any(fn(r): r.is_error()):
+                        w.u8(0)
+                    else:
+                        w.u8(1)
+                        let mut files: List[string] = ["src/lib.hd", "src/main.hd"]
+                        for i in 0..n:
+                            files.push("src/m$i.hd")
+                        write_material(&mut w, "shop", "/w", &files, &["shop"], "money", "/m")
+                "examples" =>
+                    for _ in 0..r.count():
+                        w.u8(0)
+                    w.blob(&[])
+                "page-files" =>
+                    w.len(1)
+                    w.str("page")
+                    w.str("<main></main>")
+                    w.len(1)
+                    w.str("fonts/a.woff2")
+                    w.blob(&[1, 2])
+                kind => return .Err("no $kind here")
+            .Ok(w.bytes)
+
+    struct Shop:
+        files: *mut MemoryFs
+        process: *mut ScriptedProcess
+
+    impl Shop:
+        fn new!(n: usize) -> Shop:
+            files := MemoryFs::new()
+            $.with(FsWrite=files):
+                for directory in ["/w/src", "/m/src", "/std"]:
+                    create_dir_all!(Path(directory)).unwrap()
+                for (path, text) in [
+                    ("/w/hd.toml", "[package]\nname = \"shop\"\n"),
+                    ("/w/src/lib.hd", "## Größe. More.\npub fn size() -> i32: +1\n"),
+                    ("/w/src/main.hd", "pub fn main() -> void: pass\n"),
+                    ("/m/src/lib.hd", "## @include(\"about.md\")\n\nlet a: i32 = 1\n"),
+                    ("/m/about.md", "Money helpers."),
+                    ("/std/text.hd", STD_TEXT),
+                    ("/std/text.md", "Text helpers.\n"),
+                ]:
+                    write_text!(Path(path), text).unwrap()
+                for i in 0..n:
+                    write_text!(Path("/w/src/m$i.hd"), "## @include(\"a.md\")\n").unwrap()
+                write_bytes!(Path("/std/m"), std_manifest()).unwrap()
+            Shop { files, process: ScriptedProcess::new() }
+
+        ## `hd doc` with the words of `line`: its status, and what it wrote.
+        fn run!(&self, line: string, compiled: fn(List[u8]) -> Result[List[u8], string]) -> string:
+            console := MemoryConsole::new()
+            machine := FakeMachine::new()
+            machine.files = self.files
+            machine.reply("rev-parse", answered(""))
+            launcher := box(FakeLauncher { compiled })
+            $.with(
+                Console=console,
+                Env=ScriptedEnv::new({ "HD_CACHE": "/c" }),
+                FsRead=self.files,
+                FsWrite=self.files,
+                Launcher=launcher,
+                Machine=machine,
+                Process=self.process,
+                Sys=ScriptedSys::new({ "current_dir": "/w", "os": "linux" }),
+            ):
+                let words: List[string] = line.split(" ").filter(fn(w): *w != "").collect()
+                status := run!(words)
+                said := "${console.output().join("")}|${console.error_output().join("")}"
+                "$status $said"
+
+        fn has!(&self, path: string) -> bool:
+            $.with(FsRead=self.files):
+                has!(Path(path), .File)
+
+    it_each("the command line", [
+        ("--out", "101 |error: `--out` needs a DIR"),
+        ("--site-nav", "101 |error: `--site-nav` needs a FILE"),
+        ("--site-nav=x", "101 |error: --site-nav x: "),
+        ("--bad", "101 |error: `hd doc` has no option `--bad`"),
+        ("a b", "101 |error: `hd doc` takes at most one NAME"),
+        ("--std a", "101 |error: `hd doc --std` cannot take NAME, -p or --private"),
+        ("--std --private", "101 |error: `hd doc --std` cannot take NAME, -p or --private"),
+        ("--std --site-nav hd.toml", "101 |error: `hd doc --std --site-nav` needs `--out DIR`"),
+        ("a --site-nav hd.toml", "101 |error: `hd doc NAME` writes no page"),
+        ("--all", "101 |error: `hd doc --all` needs a NAME"),
+        ("-p money", "101 |error: "),
+        ("pkg.size", "0 ## `size`\n"),
+        ("std.text", "0 # Module `std.text`\n\nText helpers.\n\nstd.text.split  pub fn split"),
+        ("dep", "0 dep.money  local  Money helpers.\n|"),
+        (
+            "dep.cash",
+            "101 |error: `hd doc dep.cash`: no documented item has this name; candidates: dep.money\n",
+        ),
+        (
+            "pkg.sise",
+            "101 |error: `hd doc pkg.sise`: no documented item has this name; candidates: pkg.size\n",
+        ),
+    ], body=fn!(row: (string, string)):
+        shop := Shop::new!(0)
+        $.with(FsWrite=shop.files):
+            write_text!(Path("hd.toml"), "").unwrap()
+        said := shop.run!(row._0, compiler(0, []))
+        assert(said.starts_with(row._1), said)
+    )
+
+    it("writes the pages, their assets, and opens them when asked"):
+        shop := Shop::new!(0)
+        assert_equal(shop.run!("", compiler(0, [])), "0 |")
+        for path in ["index.html", "index.md", "pkg.html", "pkg.md", "llms.txt", "fonts/a.woff2"]:
+            assert(shop.has!("/w/build/doc/$path"), path)
+        # An executable's module has a page with `--private` alone.
+        assert(!shop.has!("/w/build/doc/main.md"))
+        assert_equal(shop.run!("--private --out /o", compiler(0, [])), "0 |")
+        assert(shop.has!("/o/main.md"))
+        shop.process.reply_status("xdg-open", .Ok(0))
+        shop.process.reply_status("xdg-open", .Ok(3))
+        shop.process.reply_status("xdg-open", .Err(ProcessError.NotFound("xdg-open")))
+        assert_equal(shop.run!("--open", compiler(0, [])), "0 |")
+        for _ in 0..2:
+            assert_equal(
+                shop.run!("--open --out /p", compiler(0, [])),
+                "101 |error: could not open /p/index.html\n",
+            )
+        assert(shop.has!("/p/index.html"))
+
+    it("an error of the check writes no page, and a warning does"):
+        shop := Shop::new!(0)
+        let mut warning = error("w")
+        warning.severity = .Warning
+        assert_equal(shop.run!("", compiler(0, [error("no")])), "101 |error: no\n")
+        assert(!shop.has!("/w/build/doc/index.html"))
+        assert_equal(shop.run!("", compiler(0, [warning])), "0 |warning: w\n")
+        assert(shop.has!("/w/build/doc/index.html"))
+
+    it("an include line without its file is an error at its place"):
+        shop := Shop::new!(1)
+        said := shop.run!("", compiler(1, []))
+        assert(
+            said.starts_with("101 |error: src/m0.hd:1:1: doc-include: cannot include `a.md`: "),
+            said,
+        )
+
+    it("std's pages are written once, whole, and named"):
+        shop := Shop::new!(0)
+        said := shop.run!("--std", compiler(0, []))
+        assert(said.starts_with("0 std documentation: /c/doc/9.8.7/v12-"), said)
+        assert_equal(
+            shop.run!("--std", fn(job):
+                if reader(job.clone()).str() == "std": compiler(0, [])(job) else: .Err("again")
+            ),
+            said,
+        )
+        json := shop.run!("--std --out /s --format json", compiler(0, []))
+        assert(
+            json.starts_with("0 {\"kind\":\"doc\",\"path\":\"/s\"}\n{\"kind\":\"summary\""),
+            json,
+        )

@@ -7,6 +7,7 @@ pub use self.{
     commands,
     git,
     machine,
+    place,
     remote,
     select,
     serve,

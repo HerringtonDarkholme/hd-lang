@@ -192,6 +192,8 @@ pub struct FakeLauncher:
     pub libraries: List[u8] = []
     ## What the compiler answers to a job.
     pub compiled: fn(List[u8]) -> Result[List[u8], string] = no_compiler
+    ## What the editor of the terminal says.
+    pub prompted: fn(List[u8]) -> Result[List[u8], string] = no_compiler
 
 fn no_answer(_job: List[u8]) -> List[u8]?:
     .None
@@ -204,6 +206,9 @@ impl Launcher for FakeLauncher:
         $.with(Clock=ManualClock::new(Timestamp::from_unix_milliseconds(0))):
             sleep!(Duration::milliseconds(1))
         (self.compiled)(job)
+
+    fn prompt!(*mut self, said: List[u8]) -> Result[List[u8], string]:
+        (self.prompted)(said)
 
     fn version(&self) -> string:
         "9.8.7"

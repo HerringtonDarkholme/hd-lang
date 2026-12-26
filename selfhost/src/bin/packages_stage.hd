@@ -295,10 +295,9 @@ tests:
         exited := fn(stdout: string) -> List[u8]:
             head := """{"Exited":{"status":0,"signal":null,"stdout":"""
             reply(1, "$head${stdout.to_utf8().len()}}}\n${stdout}a warning\n")
-        program := ran!(["{\"PackageVersion\": {\"directory\": \"/w\"}}"], fn(asked):
-            exited(if asked.contains("--points-at"): "refs/tags/v1.2.0\n" else: "/w/.git\n\nabc\n")
-        )
-        assert_equal(program.given.clone(), ["{\"Ok\":\"1.2.0\"}"])
+        program := box(Program { jobs: [], replies: fn(_asked): exited("/w/.git\n\nabc\n") })
+        output := box(Host { compiler: program }).run!(Command { program: "git" }, 120).unwrap()
+        assert_equal(string::from_utf8(output.stdout), .Ok("/w/.git\n\nabc\n"))
         first := program.asked.get(0).expect("git is asked")
         starts := first.starts_with("{\"Run\":{\"program\":\"git\",")
         if !starts || !first.ends_with("\"seconds\":120}}"):

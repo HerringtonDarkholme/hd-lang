@@ -162,7 +162,7 @@ fn a_path_that_is_not_text_is_refused() {
     use std::os::unix::ffi::OsStringExt as _;
     install();
     let path = std::path::PathBuf::from(std::ffi::OsString::from_vec(vec![b'/', 0xff]));
-    let error = hd_deps::package_version(&path).expect_err("no text");
+    let error = hd_deps::targets(&path, &[]).expect_err("no text");
     assert!(error.ends_with("its path is not UTF-8"), "{error}");
     let sum = Sum {
         entries: BTreeMap::new(),

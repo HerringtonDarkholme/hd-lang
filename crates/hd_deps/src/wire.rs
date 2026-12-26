@@ -85,9 +85,6 @@ pub(crate) enum Job<'a> {
     Install {
         word: &'a str,
     },
-    PackageVersion {
-        directory: &'a str,
-    },
 }
 
 /// What an `hd.toml` says, and which of its rules it breaks.

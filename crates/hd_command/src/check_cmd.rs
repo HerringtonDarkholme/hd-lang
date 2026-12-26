@@ -443,7 +443,7 @@ fn check_role(
             Ok(findings) => {
                 out.diags.append(&findings);
                 if matches!(goal, Goal::Analyze) && !policy.allows_links {
-                    command_findings = crate::doc_cmd::lint_broken_links(
+                    command_findings = crate::doc_job::lint_broken_links(
                         &t.program,
                         &out,
                         (linter, policy),

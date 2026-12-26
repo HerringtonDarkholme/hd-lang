@@ -35,6 +35,9 @@ export default {
   async compile(): Promise<{ ok: false; error: string }> {
     return { ok: false, error: "no compiler" };
   },
+  async prompt(): Promise<{ ok: false; error: string }> {
+    return { ok: false, error: "no terminal" };
+  },
   async lock_file(): Promise<{ ok: false; error: string }> {
     return { ok: false, error: "no launcher" };
   },

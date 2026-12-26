@@ -95,7 +95,7 @@ tuned for wasmtime, which `hd --engine wasmtime FILE.wasm` runs. Every
 target's module runs on every engine; a mismatch costs only speed. The
 REPL builds for wasmtime and `hd_web` for the browser.
 
-The REPL (`hd` with no arguments on a terminal, `hd_command/src/repl.rs`) runs on
+The REPL (`hd` with no arguments on a terminal, `selfhost/src/command/repl.hd`) runs on
 wasmtime only, so its line editor (`rustyline`) and Ctrl-C handler (`ctrlc`)
 come with the feature too. An `hd` without it says the REPL needs wasmtime
 and exits with status 101; piped standard input still runs as a program.

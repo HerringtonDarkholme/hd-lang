@@ -1,0 +1,238 @@
+## The session of a REPL: the inputs, the program they build and the record of
+## their host calls, which the driver and the engine hold in Rust
+## (`crates/hd_command/src/repl.rs`). The rules of the REPL say what to do with
+## it ([`pkg.lsp.repl`]).
+##
+## The job `session` holds the engine, 1 for Wasmtime, and whether the session is
+## a terminal's, where Ctrl-C stops the input that runs. Its answer has the
+## reports of the package, and without an error among them starts the session.
+##
+## The job `repl` holds what changed since the last one, a kind and its fields:
+##
+## | kind | holds | answer |
+## | --- | --- | --- |
+## | `build` | an input's number, the inputs that failed, and whether to build all afresh | whether it made a program, and the reports |
+## | `run` | the input to run, if one, and the input to replay up to, if one | a [`Ran`] or why there is none, and the record's state |
+## | `clear` | | the record's state |
+## | `load` | | the reports of the package |
+## | `ask` | an input's number, the inputs that failed, its line, the question and its byte | the front stage's answer |
+## | `source` | a module | its text in the run of the last `ask`, if it has it |
+## | `close` | | |
+##
+## Before its answer such a job may say, on a build that runs programs on Node,
+## what the program that runs wants of the standard streams, which are this
+## program's. What it says starts with a byte: 0 for the answer, and 1 for what
+## it wants, whose kind is the next byte: 1 for bytes to the standard output, 2
+## to the standard error, and 3 for a read of the standard input, with the most
+## bytes to give. The reply to each is the job `reply`.
+##
+## Cost: two jobs for each input, its build and its run.
+use pkg.command.compile.{asked, job, number_of, whole}
+use pkg.command.engine.Engine
+use pkg.diag.record.{Report, read_reports}
+use pkg.diag.render.lines
+use pkg.host.Launcher
+use pkg.lsp.repl.{End, Found, Ran, Session}
+use pkg.lsp.server.Ask
+use pkg.types.wire.{Reader, Writer, reader, writer}
+use std.console.{ConsoleInput, eprint, print}
+use std.io.{Read, Write}
+
+pub struct Shell:
+    launcher: *mut dyn Launcher
+    console: *mut dyn Console
+    input: *mut dyn ConsoleInput
+    # What the next job tells the driver of the session: how the last build's
+    # names join it (1 beside the ones it has, 2 in place of them), the inputs
+    # dropped, and those added with their texts.
+    joined: u8 = 0
+    dropped: List[usize] = []
+    kept: List[(usize, string)] = []
+    # Whether the record of host calls has room, and became full.
+    room: bool = true
+    full: bool = false
+
+## Starts a session in the package around the working directory, or outside any
+## package: the reports of the package, and the session if none is an error.
+pub fn open_session!(
+    engine: Engine,
+    terminal: bool,
+) -> Result[(List[Report], (*mut Shell)?), string] $ Console + ConsoleInput + Launcher:
+    let mut w = job("session")
+    w.u8(if engine == .Wasmtime: 1 else: 0)
+    w.u8(if terminal: 1 else: 0)
+    reports := asked!(w, read_reports)?
+    if reports.iter().any(fn(r): r.is_error()):
+        return .Ok((reports, .None))
+    shell := box(
+        Shell { launcher: $.use(Launcher), console: $.use(Console), input: $.use(ConsoleInput) },
+    )
+    .Ok((reports, .Some(shell)))
+
+fn put_numbers(w: &mut Writer, list: &List[usize]) -> void:
+    w.len(list.len())
+    for n in list:
+        w.u32(u32(*n))
+
+fn put_maybe(w: &mut Writer, n: usize?) -> void:
+    put_numbers(w, &[for n in n => n])
+
+fn numbers(r: &mut Reader) -> List[usize]:
+    [for _ in 0..r.count() => usize(r.u32())]
+
+fn text(r: &mut Reader) -> string?:
+    if r.u8() == 1: .Some(r.str()) else: .None
+
+fn read_ran(r: &mut Reader) -> Result[Ran, string]:
+    if r.u8() == 0:
+        return .Err(r.str())
+    kept := usize(r.u32())
+    skipped := numbers(r)
+    dropped := numbers(r)
+    reason := r.str()
+    let live: (End, string)? = match r.u8():
+        0 => .None
+        1 => .Some((.Joined, r.str()))
+        2 => .Some((.Failed, r.str()))
+        3 => .Some((.Stopped, r.str()))
+        _ => .Some((.Cancelled, r.str()))
+    .Ok(Ran { kept, skipped, dropped, reason, live })
+
+impl Shell:
+    # A `repl` job of `kind`, with what changed.
+    fn job(&mut self, kind: string) -> Writer:
+        let mut w = job("repl")
+        w.u8(self.joined)
+        put_numbers(&mut w, &self.dropped)
+        w.len(self.kept.len())
+        for (number, text) in &self.kept:
+            w.u32(u32(number))
+            w.str(text)
+        self.joined = 0
+        self.dropped = []
+        self.kept = []
+        w.str(kind)
+        w
+
+    fn asked![T](&mut self, w: Writer, read: fn(&mut Reader) -> T) -> Result[T, string]:
+        let bytes = w.bytes
+        while true:
+            let mut r = reader(self.launcher.compile!(bytes)?)
+            if r.u8() == 0:
+                return whole(&mut r, read)
+            let mut reply = job("reply")
+            match r.u8():
+                1 =>
+                    _ := self.console.stdout().write!(r.blob())
+                    reply.blob(&[])
+                2 =>
+                    _ := self.console.stderr().write!(r.blob())
+                    reply.blob(&[])
+                _ => reply.blob(&self.input.stdin().read!(usize(r.u32())).unwrap_or([]))
+            bytes = reply.bytes
+        panic("a job ends")
+
+    # The state of the record of host calls, after a run.
+    fn recorded(&mut self, state: (bool, bool)) -> void:
+        self.room = state._0
+        self.full = self.full || state._1
+
+    ## Ends the session and what it started.
+    pub fn close!(&mut self) -> void:
+        w := self.job("close")
+        _ := self.asked!(w, fn(_r): pass)
+
+fn read_state(r: &mut Reader) -> (bool, bool):
+    room := r.u8() == 1
+    (room, r.u8() == 1)
+
+impl Session for Shell:
+    fn keep(&mut self, number: usize, text: string) -> void:
+        self.kept.push((number, text))
+
+    fn drop(&mut self, numbers: &List[usize]) -> void:
+        self.dropped.extend(numbers.clone())
+        self.kept.retain(fn(k): !numbers.contains(&k._0))
+
+    fn build!(&mut self, number: usize, failed: &List[usize], afresh: bool) -> (bool, List[Found]):
+        let mut w = self.job("build")
+        w.u32(u32(number))
+        put_numbers(&mut w, failed)
+        w.u8(if afresh: 1 else: 0)
+        built := self.asked!(w, fn(r):
+            made := r.u8() == 1
+            (made, read_reports(r))
+        )
+        match built:
+            .Ok((made, reports)) => (made, reports.map(found))
+            .Err(why) =>
+                file := "repl#$number"
+                (false, [Found { file, error: true, shown: "error: $file: $why\n" }])
+
+    fn run!(&mut self, live: usize?, before: usize?) -> Result[Ran, string]:
+        let mut w = self.job("run")
+        put_maybe(&mut w, live)
+        put_maybe(&mut w, before)
+        let (ran, state) = self.asked!(w, fn(r):
+            ran := read_ran(r)
+            (ran, read_state(r))
+        )?
+        self.recorded(state)
+        ran
+
+    fn clear!(&mut self) -> Result[void, string]:
+        w := self.job("clear")
+        state := self.asked!(w, read_state)?
+        self.recorded(state)
+        .Ok(())
+
+    fn commit(&mut self, afresh: bool) -> void:
+        self.joined = if afresh: 2 else: 1
+
+    fn recording(&mut self) -> bool:
+        self.room
+
+    fn filled(&mut self) -> bool:
+        full := self.full
+        self.full = false
+        full
+
+    fn load!(&mut self) -> Result[(string, bool), string]:
+        w := self.job("load")
+        reports := self.asked!(w, read_reports)?
+        stops := reports.iter().any(fn(r): r.is_error())
+        .Ok((lines(&reports, false), stops))
+
+    fn ask!(
+        &mut self,
+        number: usize,
+        failed: &List[usize],
+        line: string,
+        ask: Ask,
+        offset: usize,
+    ) -> Result[List[u8], string]:
+        let mut w = self.job("ask")
+        w.u32(u32(number))
+        put_numbers(&mut w, failed)
+        w.str(line)
+        w.u8(number_of(&ask))
+        w.u32(u32(offset))
+        self.asked!(w, fn(r): r.blob())
+
+    fn source!(&mut self, module: string) -> string?:
+        let mut w = self.job("source")
+        w.str(module)
+        self.asked!(w, text).unwrap_or(.None)
+
+    fn print(&mut self, text: string) -> void:
+        $.with(Console=self.console):
+            print(text)
+
+    fn report(&mut self, text: string) -> void:
+        $.with(Console=self.console):
+            eprint(text)
+
+fn found(report: &Report) -> Found:
+    error := report.is_error()
+    file := report.place.file.unwrap_or("")
+    Found { file, error, shown: lines(&[report.clone()], false) }

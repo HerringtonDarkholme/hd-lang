@@ -158,11 +158,6 @@ fn program_of(stage: Ported) -> Program {
     }
 }
 
-/// Starts the language server's and the REPL's program.
-pub(crate) fn start_editor() -> Result<Box<dyn Front>, String> {
-    start_tool(Program::Lsp, hd_stages::LSP)
-}
-
 /// Starts the linter.
 pub(crate) fn start_linter() -> Result<Box<dyn Front>, String> {
     start_tool(Program::Lint, hd_stages::LINT)
@@ -238,11 +233,6 @@ fn start_packages() -> Result<Box<dyn Front>, String> {
         .as_ref()
         .map_err(Clone::clone)?
         .tool(Program::Packages)
-}
-
-/// Starts the documentation's stage.
-pub(crate) fn start_doc() -> Result<Box<dyn Front>, String> {
-    start_tool(Program::Doc, hd_stages::DOC)
 }
 
 /// Starts the host bindings' generators (`selfhost/src/host_abi`).

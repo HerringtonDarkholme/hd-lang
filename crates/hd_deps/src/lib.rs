@@ -16,7 +16,7 @@ mod wire;
 pub use cache::{Cache, Scratch};
 pub use stage::{
     Remote, Setup, capability_insertion, file_in, grant_problem, install, member_to_run,
-    package_version, parse_manifest, targets,
+    parse_manifest, targets,
 };
 pub use wire::{
     Edits, Fetched, FileIn, Files, Installed, Loaded, ManifestError, ManifestProblem, Member, Mode,

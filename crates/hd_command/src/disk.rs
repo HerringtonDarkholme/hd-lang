@@ -172,10 +172,9 @@ impl DiskSources {
         docs.documentation(&self.root, wants, files)
     }
 
-    /// A file that a documentation text of this package includes, by its
-    /// path below the package's root, after [`Self::documentation`] read it.
-    pub(crate) fn included(&self, path: &str) -> Option<Arc<str>> {
-        self.docs.lock().ok()?.included(path)
+    /// The package's directory.
+    pub(crate) fn directory(&self) -> &Path {
+        &self.root
     }
 
     pub(crate) fn with_doc_cache<R>(
@@ -874,12 +873,6 @@ impl Program {
 fn install() {
     #[cfg(test)]
     crate::selfhost::install_packages();
-}
-
-/// What the `hd.toml` `text` says ([`hd_deps::parse_manifest`]).
-pub(crate) fn parse_manifest(text: &str) -> Result<hd_deps::Read, hd_deps::ManifestError> {
-    install();
-    hd_deps::parse_manifest(text)
 }
 
 /// What a command that starts in the working directory works on, with the

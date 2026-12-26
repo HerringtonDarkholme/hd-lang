@@ -14,6 +14,8 @@ use hd_run_wasmtime::native::{
     PendingCall, pending,
 };
 
+use crate::repl::Desk;
+
 use super::{Answer, Answered, Asked, Held, Value, launcher};
 
 mod crew;
@@ -28,7 +30,7 @@ struct Traits {
     handle: u32,
 }
 
-struct Launcher(Arc<Traits>, Role);
+struct Launcher(Arc<Traits>, Role, Arc<Desk>);
 
 struct File {
     held: Held,
@@ -47,19 +49,20 @@ struct Program {
 }
 
 /// Runs the program's image `file`, whose module has `contract`, to its end,
-/// with its standard streams on `io`.
+/// with its standard streams on `io` and its REPL at `desk`.
 pub(super) fn command(
     file: &Path,
     contract: &Contract,
     host: &HostSetup,
     io: HostIo,
+    desk: &Arc<Desk>,
 ) -> Result<RunEnd, String> {
     let program = Arc::new(program(file, contract)?);
     let role = Role::Command {
         program: Arc::clone(&program),
         workers: crew::Workers::default(),
     };
-    run(&program, host, io, role)
+    run(&program, host, io, role, desk)
 }
 
 fn program(file: &Path, contract: &Contract) -> Result<Program, String> {
@@ -97,14 +100,24 @@ fn program(file: &Path, contract: &Contract) -> Result<Program, String> {
 
 /// Runs one instance of `program`, which is `role`.
 #[allow(unsafe_code)]
-fn run(program: &Program, host: &HostSetup, io: HostIo, role: Role) -> Result<RunEnd, String> {
+fn run(
+    program: &Program,
+    host: &HostSetup,
+    io: HostIo,
+    role: Role,
+    desk: &Arc<Desk>,
+) -> Result<RunEnd, String> {
     let role = Mutex::new(Some(role));
     let bindings = || {
         let mut bindings = Bindings::new(program.encoded);
         let mut role = role.lock().unwrap_or_else(PoisonError::into_inner);
         // ruled out: a run makes its bindings once.
         if let Some(role) = role.take() {
-            let provider = Box::new(Launcher(Arc::clone(&program.traits), role));
+            let provider = Box::new(Launcher(
+                Arc::clone(&program.traits),
+                role,
+                Arc::clone(desk),
+            ));
             bindings.register_dispatch(program.identity, program.module, provider, ask_launcher);
         }
         bindings
@@ -146,6 +159,7 @@ fn asked(methods: &[String], at: usize, args: &[u8]) -> Result<Asked, Failure> {
         "target" => Asked::Target,
         "default_engine" => Asked::DefaultEngine,
         "compile" => decoded(|d| Ok(Asked::Compile(d.bytes()?)))?,
+        "prompt" => decoded(|d| Ok(Asked::Prompt(d.bytes()?)))?,
         "granted" => decoded(|d| {
             let count = d.list_len()?;
             let mut members = Vec::with_capacity(d.capacity(count));
@@ -177,7 +191,7 @@ fn ask_launcher(
     _: &mut Borrowed<'_>,
     handles: &mut Handles,
 ) -> Dispatched {
-    let Launcher(traits, role) = wire::provider(provider)?;
+    let Launcher(traits, role, desk) = wire::provider(provider)?;
     if let Some(name @ ("send" | "next")) = traits.launcher.get(method).map(String::as_str) {
         let mut decoder = Decoder::new(args);
         let call = if name == "send" {
@@ -190,7 +204,7 @@ fn ask_launcher(
         return wire::answer(call, encode_frame, handles);
     }
     let asked = asked(&traits.launcher, method, args)?;
-    let answered = match launcher(asked) {
+    let answered = match launcher(asked, desk) {
         Answer::Now(answered) => answered,
         Answer::Later(wait) => return answer(NativeCall::Pending(later(wait)), handles),
     };
@@ -336,6 +350,7 @@ mod tests {
             &contract,
             &super::super::setup(&contract, vec![path]),
             io,
+            &Arc::default(),
         )?;
         assert_eq!(end, RunEnd::Exit(0));
         let expected = include_str!("../../tests/all/programs/launcher/locks.txt");

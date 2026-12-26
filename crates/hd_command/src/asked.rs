@@ -5,28 +5,84 @@
 //!
 //! cost: a job's bytes and its answer's, once each way.
 
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::path::Path;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, mpsc};
 
 use hd_base::SliceSort as _;
 use hd_base::wire::{Reader, Writer};
 use hd_driver::diagnostics::{Diag, encode};
+use hd_driver::ide::Query;
 use hd_project::SourceSet as _;
 
 use crate::check_cmd::{self, Options};
+use crate::engine::EngineKind;
 use crate::linter::{Level, Linter};
-use crate::{disk, stdlib};
+use crate::repl::Desk;
+use crate::{disk, doc_job, lsp_job, stdlib};
 
-/// The answer to `job`, or why it has none.
-pub(crate) fn answer(job: &[u8]) -> Result<Vec<u8>, String> {
+/// The answer to `job`, or why it has none. `desk` has the program's session
+/// of a REPL.
+pub(crate) fn answer(job: &[u8], desk: &Arc<Desk>) -> Result<Vec<u8>, String> {
     static READY: OnceLock<Result<(), String>> = OnceLock::new();
     READY
-        .get_or_init(|| crate::cache_cap().and_then(|_| crate::selfhost::install()))
+        .get_or_init(|| {
+            crate::cache_cap()?;
+            // A unit test's driver has the embedded stages already.
+            if cfg!(test) {
+                return Ok(());
+            }
+            crate::selfhost::install()
+        })
         .clone()?;
     let mut r = Reader::new(job);
     let answer = match r.str() {
         "check" => check(&mut r),
         "files" => files(&mut r),
         "fixed" => fixed(&mut r),
+        "std" => whole(&r).and_then(|()| doc_job::std()),
+        "doc" => {
+            let directory = text(&mut r);
+            whole(&r).and_then(|()| doc_job::checked(directory.map(Path::new)))
+        }
+        "examples" => {
+            let texts: Vec<_> = (0..r.count()).map(|_| (r.str(), r.str())).collect();
+            whole(&r).and_then(|()| doc_job::examples(&texts))
+        }
+        "page-files" => whole(&r).map(|()| doc_job::page_files()),
+        "analyze" => {
+            let (root, kind) = (r.str(), r.u8());
+            let (file, offset) = (r.str().to_owned(), r.u32());
+            let open: Vec<_> = (0..r.count()).map(|_| (r.str(), r.str())).collect();
+            whole(&r)?;
+            let ask = lsp_job::ask_of(kind)?;
+            lsp_job::run(root, Query { file, offset, ask }, &open).map(|answer| {
+                let mut out = Writer::default();
+                out.blob(&answer);
+                out.bytes
+            })
+        }
+        "source" => {
+            let (root, module, completed) = (r.str(), r.str(), r.u8() == 1);
+            whole(&r).map(|()| lsp_job::source(root, module, completed))
+        }
+        "close" => {
+            let root = r.str();
+            whole(&r).map(|()| {
+                lsp_job::close(root);
+                Vec::new()
+            })
+        }
+        "session" => {
+            let (engine, terminal) = (r.u8(), r.u8() == 1);
+            let engine = if engine == 1 {
+                EngineKind::Wasmtime
+            } else {
+                EngineKind::Node
+            };
+            whole(&r).and_then(|()| desk.open(engine, terminal))
+        }
+        "repl" => in_session(r.rest().to_vec(), desk),
+        "reply" => reply(r.blob().to_vec()),
         kind => Err(format!("the compiler has no job `{kind}`")),
     };
     // A std that cannot be read fails the command, whatever it found.
@@ -61,17 +117,114 @@ fn check(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     if jobs > 0 {
         crate::set_jobs(usize::try_from(jobs).unwrap_or(usize::MAX));
     }
-    let (diags, checked) = check_cmd::checked(&Options {
+    let options = Options {
         file,
         packages,
         tests,
         all,
         lint: linter(levels)?,
-    });
-    let mut out = Writer::default();
-    out.u64(checked as u64);
-    out.bytes.extend(encode(&diags));
-    Ok(out.bytes)
+    };
+    talk(move || {
+        let (diags, checked) = check_cmd::checked(&options);
+        let mut out = Writer::default();
+        out.u64(checked as u64);
+        out.bytes.extend(encode(&diags));
+        Ok(out.bytes)
+    })
+}
+
+/// A job of a REPL's session. What the program that runs writes and reads
+/// there is this process's.
+#[cfg(feature = "wasmtime")]
+fn in_session(job: Vec<u8>, desk: &Arc<Desk>) -> Result<Vec<u8>, String> {
+    let mut out = vec![0];
+    out.extend(desk.answer(job)?);
+    Ok(out)
+}
+
+/// The same, where it asks for that.
+#[cfg(not(feature = "wasmtime"))]
+fn in_session(job: Vec<u8>, desk: &Arc<Desk>) -> Result<Vec<u8>, String> {
+    let desk = Arc::clone(desk);
+    talk(move || desk.answer(job))
+}
+
+/// A job that asks the program something while it runs ([`ask`]), as `hd
+/// lint` has it render the documentation whose links it checks. What such a
+/// job answers starts with a byte: 0 for its end, 1 for a question, whose
+/// answer the program gives with the job `reply`.
+struct Talk {
+    said: mpsc::Receiver<(bool, Result<Vec<u8>, String>)>,
+    replies: mpsc::Sender<Vec<u8>>,
+}
+
+/// The job that waits for a reply.
+static TALK: Mutex<Option<Talk>> = Mutex::new(None);
+
+/// The other end, for the job's threads, of which one asks at a time.
+type Asking = (
+    mpsc::Sender<(bool, Result<Vec<u8>, String>)>,
+    mpsc::Receiver<Vec<u8>>,
+);
+static ASKING: Mutex<Option<Asking>> = Mutex::new(None);
+
+/// Runs `job` until it ends or asks.
+fn talk(job: impl FnOnce() -> Result<Vec<u8>, String> + Send + 'static) -> Result<Vec<u8>, String> {
+    /// Ends the talk with the job, so that nothing waits for one that
+    /// panicked.
+    struct Ends;
+    impl Drop for Ends {
+        fn drop(&mut self) {
+            *lock(&ASKING) = None;
+        }
+    }
+    let (says, said) = mpsc::channel();
+    let (replies, answers) = mpsc::channel();
+    *lock(&ASKING) = Some((says.clone(), answers));
+    // cost: one thread for each such job.
+    std::thread::Builder::new()
+        .stack_size(hd_sched::pool::WORKER_STACK)
+        .spawn(move || {
+            let ends = Ends;
+            let answer = job();
+            // Before the program hears of the end, and starts the next talk.
+            drop(ends);
+            // The program that reads it may have ended.
+            let _ = says.send((false, answer));
+        })
+        .map_err(|e| e.to_string())?;
+    listen(Talk { said, replies })
+}
+
+/// What the job of `talk` says next.
+fn listen(talk: Talk) -> Result<Vec<u8>, String> {
+    let (asks, said) = (talk.said.recv()).map_err(|_| "the compiler failed".to_owned())?;
+    if asks {
+        *lock(&TALK) = Some(talk);
+    }
+    let mut out = vec![u8::from(asks)];
+    out.extend(said?);
+    Ok(out)
+}
+
+/// Gives the job that asked `answer`, and runs it on.
+fn reply(answer: Vec<u8>) -> Result<Vec<u8>, String> {
+    let talk = lock(&TALK).take().ok_or("no job of the compiler asked")?;
+    (talk.replies.send(answer)).map_err(|_| "the compiler failed".to_owned())?;
+    listen(talk)
+}
+
+/// Asks the program `question`, from a job of [`talk`].
+pub(crate) fn ask(question: Vec<u8>) -> Result<Vec<u8>, String> {
+    let gone = || "the program hd ended".to_owned();
+    let asking = lock(&ASKING);
+    let (says, replied) = asking.as_ref().ok_or_else(gone)?;
+    says.send((true, Ok(question))).map_err(|_| gone())?;
+    replied.recv().map_err(|_| gone())
+}
+
+fn lock<T>(shared: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    shared.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn text<'a>(r: &mut Reader<'a>) -> Option<&'a str> {
@@ -104,7 +257,7 @@ fn linter(levels: Option<Vec<(String, Level)>>) -> Result<Option<Arc<Linter>>, S
     let Some(levels) = levels else {
         return Ok(None);
     };
-    let mut kept = LINTER.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut kept = lock(&LINTER);
     if let Some(linter) = kept.as_ref().filter(|l| l.levels() == levels) {
         return Ok(Some(Arc::clone(linter)));
     }
@@ -162,9 +315,11 @@ fn fixed(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     whole(r)?;
     let lint = linter(levels)?;
     let root = disk::targets(&[])?.package.ok_or("the package is gone")?;
-    let diags = match disk::load_package_with(&root, &texts) {
-        Ok(program) => check_cmd::fix_package(program, lint),
-        Err(e) => vec![Diag::error(None, &e)],
-    };
-    Ok(encode(&diags))
+    let program = disk::load_package_with(&root, &texts);
+    talk(move || {
+        Ok(encode(&match program {
+            Ok(program) => check_cmd::fix_package(program, lint),
+            Err(e) => vec![Diag::error(None, &e)],
+        }))
+    })
 }
