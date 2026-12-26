@@ -24,7 +24,7 @@ fn fill(dir: &Scratch) {
 
 fn check(dir: &Scratch, work: &std::path::Path) -> std::process::Output {
     hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"))
-        .env("HD_CACHE", crate::shared_images(dir.cache()))
+        .env("HD_CACHE", crate::counted_images(dir.cache()))
         .env("HD_JOBS", "1")
         .env("HD_WORK", work)
         .current_dir(dir)
@@ -221,7 +221,7 @@ fn a_resave_within_the_settle_window_costs_one_file_over_a_settled_run() {
 /// `hd doc NAME` in `dir`, writing its work counters to `work`.
 fn doc(dir: &Scratch, work: &std::path::Path, name: &str) -> std::process::Output {
     hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"))
-        .env("HD_CACHE", crate::shared_images(dir.cache()))
+        .env("HD_CACHE", crate::counted_images(dir.cache()))
         .env("HD_JOBS", "1")
         .env("HD_WORK", work)
         .current_dir(dir)
@@ -454,7 +454,7 @@ fn instance_fingerprints_keep_nested_list_build_work_linear() {
         let work = dir.join("work.json");
         let build = || {
             let out = hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"))
-                .env("HD_CACHE", crate::shared_images(dir.cache()))
+                .env("HD_CACHE", crate::counted_images(dir.cache()))
                 .env("HD_JOBS", "1")
                 .env("HD_WORK", &work)
                 .current_dir(&dir)
